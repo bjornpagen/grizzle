@@ -36,26 +36,18 @@
  * RangeFeature, PairFeature), the vocabularies its coverage requires.
  */
 
-import { runProgram } from "@bjornpagen/testing/commands"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import {
-	applied,
-	type MutationStatement as FamilyStatement,
-	machineOf,
-	realOf
-} from "#test/support/families/mutate.ts"
-import { type Families, storedOf } from "#test/support/families/theorem.ts"
-import {
 	BOX_RULES,
 	boxGen,
+	exploredGen,
 	finBoxGen,
-	PAIR_KINDS,
+	pairGen,
 	RANGE_BOX_RULES,
-	rangeBoxGen,
-	VARIANTS
+	rangeBoxGen
 } from "#test/support/native/generate.ts"
 import {
 	RULE_KINDS,
@@ -64,11 +56,12 @@ import {
 	rangeLawsOf,
 	rangeRuleText
 } from "#test/support/native/schemas.ts"
+import { witnessed } from "#test/support/witnesses/search.ts"
 import {
-	exploredSpaceOf,
-	familyProgramSpaceOf,
-	finProgramSpaceOf,
-	pairSpaceOf
+	exploredWitnesses,
+	familyWitnesses,
+	finWitnesses,
+	pairWitnesses
 } from "#test/unit/laws/native-witnesses.fixtures.ts"
 import {
 	brokenIn,
@@ -82,22 +75,25 @@ import {
 	type FinFeature,
 	finNeed,
 	finState,
-	holdsEverySide,
 	HOST_ORACLE,
 	install,
 	installed,
 	installRules,
+	exploredSituations,
+	familySituations,
+	finSituations,
+	judgeExplored,
 	judgeFamily,
+	judgeFamilyProgram,
 	judgeFamilyState,
-	judgeFamilyTransaction,
-	judgePair,
-	judgePut,
+	judgeFinProgram,
+	judgePairEffect,
+	pairSituations,
 	judgePuts,
 	judgeState,
 	judgeWrites,
 	LEMMA_ORACLE,
 	PAIR_ORACLE,
-	PAIRED_KINDS,
 	type PairFeature,
 	programs,
 	relations,
@@ -108,67 +104,8 @@ import {
 	VERDICTS
 } from "#test/unit/laws/native.fixtures.ts"
 
-/** The situations its property requires. */
-const exploredSituations = [
-	...RULE_KINDS,
-	...VERDICTS,
-	"a put",
-	...VARIANTS,
-	...Arr.flatMap(
-		PAIRED_KINDS,
-		(kind): ReadonlyArray<readonly [ExploredFeature, ExploredFeature]> => [
-			[kind, "accepted"],
-			[kind, "accepted with a row on every side"],
-			[kind, "refused"]
-		]
-	)
-] as const satisfies ReadonlyArray<Reached<ExploredFeature>>
-
-/** The situations its property requires. */
-const finSituations = [
-	"the theorem holds",
-	"breach twice",
-	"breach orphan",
-	"breach beyond",
-	"breach gap",
-	"violates identity",
-	"violates key",
-	"violates holding",
-	"violates last",
-	"violates closure"
-] as const satisfies ReadonlyArray<Reached<FinFeature>>
-
-/** The situations its property requires. */
-const familySituations = [
-	"ordered",
-	"counted",
-	"committed",
-	"refused at a statement",
-	"refused at commit",
-	"a count update",
-	"refused by identity",
-	"refused by key",
-	"refused by holding",
-	"refused by last",
-	"refused by closure",
-	["ordered", "refused by closure"],
-	["counted", "refused by closure"],
-	["ordered", "a count update"],
-	["counted", "a count update"]
-] as const satisfies ReadonlyArray<Reached<FamilyFeature>>
-
-/** The situations its property requires. */
-const pairSituations = [
-	...PAIR_KINDS,
-	...Arr.map(PAIR_KINDS, (kind): readonly [PairFeature, PairFeature] => [
-		kind,
-		"two laws over selections of one relation"
-	]),
-	"two laws over selections of one relation",
-	"a comparison stated in both orientations",
-	"a law of a pair refused alone",
-	"a selected closure's member at slot 0, its pred undefined"
-] as const satisfies ReadonlyArray<Reached<PairFeature>>
+/** The module the explored properties' witnesses are read from, test/unit/witnesses/write.child.ts's output. */
+const witnessesModule = "test/unit/laws/native-witnesses.fixtures.ts"
 
 /** The native constraints grizzle installs accept every state of a rule's box exactly when its laws hold, each broken law refused by its own constraint, in every order a writer sends. */
 export const theNativeConstraintsGrizzleInstallsAcceptEveryStateOfARulesBoxExactlyWhenItsLawsHoldEachBrokenLawRefusedByItsOwnConstraintInEveryOrderAWriterSends =
@@ -227,34 +164,16 @@ export const theNativeConstraintsGrizzleInstallsAcceptEveryStateOfARulesBoxExact
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation runs 1000, its suite's before it was a property (test/unit/laws/native.test.ts at 4ca3036a); steered, one
  *   case per situation: each steered case reaches the situation its turn aims at by construction
- *   (native-witnesses.fixtures.ts exploredSpaceOf, each situation's witness), and the runner's turns aim a window's
+ *   (native-witnesses.fixtures.ts, each situation's witness), and the runner's turns aim a window's
  *   cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many
  *   steered cases as there are situations
  */
 export const theNativeConstraintsGrizzleInstallsAcceptADrawnSchemasStatesExactlyWhenItsLawsHoldOverSelectionsOfTheWholePredicateLanguagePutsIncluded =
-	property.explore(exploredSpaceOf(exploredSituations), {
+	property.explore(witnessed(exploredGen, exploredSituations, exploredWitnesses, witnessesModule), {
 		needs: {},
 		budget: { floor: 250, steered: exploredSituations.length },
 		situations: exploredSituations,
-		check: (_, c: Case<ExploredFeature>) => (e) =>
-			Effect.sync(() => {
-				const installed = installRules(e.rules)
-				for (const variant of e.applied) {
-					c.note(variant)
-				}
-				const broken = judgeState(installed, relations, e.state, c)
-				for (const r of e.rules) {
-					c.note(r.rule)
-					c.pair(r.rule, broken.size === 0 ? "accepted" : "refused")
-					if (broken.size === 0 && holdsEverySide(r, e.state)) {
-						c.pair(r.rule, "accepted with a row on every side")
-					}
-				}
-				judgeWrites(installed, relations, e.state, broken.size === 0, c)
-				if (broken.size === 0) {
-					judgePut(installed, relations, e.state, c)
-				}
-			}),
+		check: (_, c: Case<ExploredFeature>) => (e) => judgeExplored(e, c),
 		oracle: HOST_ORACLE,
 		kept: [],
 		kills: [
@@ -328,38 +247,19 @@ export const theNativeConstraintsGrizzleInstallsHoldTheFinLemmasLawsExactlyAsThe
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation runs 300, its suite's before it was a property (test/unit/laws/native.test.ts at 4ca3036a); steered, one
  *   case per situation: each steered case reaches the situation its turn aims at by construction
- *   (native-witnesses.fixtures.ts finProgramSpaceOf, each situation's witness program), and the runner's turns aim a
+ *   (native-witnesses.fixtures.ts, each situation's witness program), and the runner's turns aim a
  *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
  *   as many steered cases as there are situations
  */
 export const theNativeConstraintsGrizzleInstallsHoldTheFinLemmasLawsOnEveryStateAFamilyProgramsStatementsLeaveLawfulBreakingAndMisordered =
-	property.explore(finProgramSpaceOf(programs, finSituations), {
+	property.explore(witnessed(programs, finSituations, finWitnesses, witnessesModule), {
 		needs: { finNeed },
 		budget: { floor: 75, steered: finSituations.length },
 		situations: finSituations,
 		check:
 			({ finNeed }, c: Case<FinFeature>) =>
 			(p) =>
-				Effect.gen(function* () {
-					const installed = yield* finNeed
-					return yield* Effect.suspend(() => {
-						const every = (before: Families, statements: ReadonlyArray<FamilyStatement>) =>
-							Effect.sync(() => {
-								for (const stored of Arr.scan(statements, storedOf(before), applied)) {
-									judgeFamily(installed, stored, c)
-								}
-							})
-						return runProgram(
-							machineOf(p.shape, p.families, p.forms),
-							realOf({
-								lawful: (_form, m, before) => every(before, m.statements),
-								breaking: (_form, m, before) => every(before, m.statements),
-								misordered: (m, before) => every(before, m.statements)
-							}),
-							p.steps
-						)
-					})
-				}),
+				Effect.flatMap(finNeed, (installed) => judgeFinProgram(installed, p, c)),
 		oracle: FAMILY_ORACLE,
 		kept: [],
 		kills: [
@@ -421,39 +321,19 @@ export const theNativeConstraintsGrizzleInstallsHoldGrizzlesOwnFamiliesOrderedAn
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation runs 300, its suite's before it was a property (test/unit/laws/native.test.ts at 4ca3036a); steered, one
  *   case per situation: each steered case reaches the situation its turn aims at by construction
- *   (native-witnesses.fixtures.ts familyProgramSpaceOf, each situation's witness program), and the runner's turns aim a
+ *   (native-witnesses.fixtures.ts, each situation's witness program), and the runner's turns aim a
  *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
  *   as many steered cases as there are situations
  */
 export const theNativeConstraintsGrizzleInstallsRunEveryFamilyProgramsTransactionsOnGrizzlesOwnFamiliesAsTheFamilyModelRunsThemDrawnSuccessorsCountUpdatesAndEachAxissDeferral =
-	property.explore(familyProgramSpaceOf(programs, familySituations), {
+	property.explore(witnessed(programs, familySituations, familyWitnesses, witnessesModule), {
 		needs: { familiesNeed },
 		budget: { floor: 75, steered: familySituations.length },
 		situations: familySituations,
 		check:
 			({ familiesNeed }, c: Case<FamilyFeature>) =>
 			(p) =>
-				Effect.gen(function* () {
-					const installed = yield* familiesNeed
-					return yield* Effect.suspend(() => {
-						const every = (before: Families, statements: ReadonlyArray<FamilyStatement>) =>
-							Effect.sync(() => {
-								judgeFamilyTransaction(installed[p.shape], p.shape, before, statements, c)
-								for (const stored of Arr.scan(statements, storedOf(before), applied)) {
-									judgeFamilyState(installed[p.shape], p.shape, stored, c)
-								}
-							})
-						return runProgram(
-							machineOf(p.shape, p.families, p.forms),
-							realOf({
-								lawful: (_form, m, before) => every(before, m.statements),
-								breaking: (_form, m, before) => every(before, m.statements),
-								misordered: (m, before) => every(before, m.statements)
-							}),
-							p.steps
-						)
-					})
-				}),
+				Effect.flatMap(familiesNeed, (installed) => judgeFamilyProgram(installed, p, c)),
 		oracle: LEMMA_ORACLE,
 		kept: [],
 		kills: [
@@ -525,16 +405,16 @@ export const theNativeConstraintsGrizzleInstallsAcceptEveryStateOfARangeRulesBox
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation runs 100, its suite's before it was a property (test/unit/laws/native.test.ts at 4ca3036a); steered, one
  *   case per situation: each steered case reaches the situation its turn aims at by construction
- *   (native-witnesses.fixtures.ts pairSpaceOf, each situation's witness pair), and the runner's turns aim a window's
+ *   (native-witnesses.fixtures.ts, each situation's witness pair), and the runner's turns aim a window's
  *   cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many
  *   steered cases as there are situations
  */
 export const theNativeConstraintsGrizzleInstallsKeepTwoLawsOverSelectionsOfOneRelationApartEachRefusedByItsOwnConstraintAndInstallARuleStatedInBothOrientationsAsOneLaw =
-	property.explore(pairSpaceOf(pairSituations), {
+	property.explore(witnessed(pairGen, pairSituations, pairWitnesses, witnessesModule), {
 		needs: {},
 		budget: { floor: 25, steered: pairSituations.length },
 		situations: pairSituations,
-		check: (_, c: Case<PairFeature>) => (p) => Effect.sync(() => judgePair(p, c)),
+		check: (_, c: Case<PairFeature>) => (p) => judgePairEffect(p, c),
 		oracle: PAIR_ORACLE,
 		kept: [],
 		kills: [

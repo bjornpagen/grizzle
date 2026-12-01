@@ -2,6 +2,8 @@
 
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { assert, assertVariant, nonEmpty } from "@bjornpagen/testing/assert"
+import { runProgram } from "@bjornpagen/testing/commands"
+import type { Reached } from "@bjornpagen/testing/features"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Need, Case, Oracle } from "@bjornpagen/testing/property"
@@ -9,9 +11,12 @@ import { Array as Arr, Effect, Formatter, Option, Record as Rec, Result } from "
 import type { LawId } from "#compiler/core/ids.ts"
 import { fixtureNeedBudget } from "#test/support/budgets.ts"
 import {
+	applied,
 	type MutationStatement as FamilyStatement,
+	machineOf,
 	type Program,
 	programGen,
+	realOf,
 	run
 } from "#test/support/families/mutate.ts"
 import {
@@ -38,7 +43,15 @@ import {
 } from "#test/support/fixtures/ir/desc.ts"
 import { lawNamesOf } from "#test/support/kernel/naming.ts"
 import { type HostFact, type HostValue, violations } from "#test/support/laws/model.ts"
-import { finBoxGen, type Pair, type PairKind, type Variant } from "#test/support/native/generate.ts"
+import {
+	type Explored,
+	finBoxGen,
+	type Pair,
+	PAIR_KINDS,
+	type PairKind,
+	type Variant,
+	VARIANTS
+} from "#test/support/native/generate.ts"
 import {
 	immediateReferences,
 	type NativeConstraint,
@@ -87,7 +100,7 @@ import {
 export const relations = RELATIONS
 
 /** A schema compiled: both readings, and the native model's installation of its law model. */
-interface Installed {
+export interface Installed {
 	readonly schema: Compiled
 	readonly installation: NativeInstallation
 }
@@ -396,7 +409,7 @@ export const judgePuts = <F extends string>(
  * A put on a lawful state: one row, drawn, replaced by its twin at the same key, as one DELETE and one INSERT of its
  * table, which a reference into that table sees in passing.
  */
-export const judgePut = <F extends string>(
+const judgePut = <F extends string>(
 	installed: Installed,
 	on: Relations,
 	state: State,
@@ -462,7 +475,7 @@ const readsOf = (law: Law): ReadonlyArray<Read> => {
 }
 
 /** Whether `state` holds a row on every side `rule`'s laws read, each in its selection. */
-export const holdsEverySide = (rule: Rule, state: State): boolean =>
+const holdsEverySide = (rule: Rule, state: State): boolean =>
 	Arr.every(Arr.flatMap(lawsOf(rule), readsOf), (read) =>
 		Arr.some(state[read.relation] ?? [], (row) =>
 			Option.match(read.where, { onNone: () => true, onSome: (phi) => phiHolds(phi, row) })
@@ -470,7 +483,7 @@ export const holdsEverySide = (rule: Rule, state: State): boolean =>
 	)
 
 /** The rule kinds the explored schemas pair with their verdict, accepted and refused: every kind but natural fields. */
-export const PAIRED_KINDS: ReadonlyArray<RuleKind> = Arr.filter(
+const PAIRED_KINDS: ReadonlyArray<RuleKind> = Arr.filter(
 	RULE_KINDS,
 	(kind) => kind !== "natural fields"
 )
@@ -540,7 +553,7 @@ const FIN_LAWS: ReadonlyArray<readonly [Constraint, Law]> = [
 ]
 
 /** The fin lemma's installation, compiled once by each suite that judges it, before its search. */
-const finInstallation = (): Installed =>
+export const finInstallation = (): Installed =>
 	install(
 		"the fin lemma",
 		FIN,
@@ -682,9 +695,9 @@ const familyInstalled = (shape: Shape): FamilyInstalled => {
 }
 
 /** Each family shape's installation, which a search compiles once before its cases run. */
-type FamiliesInstalled = { readonly [S in Shape]: FamilyInstalled }
+export type FamiliesInstalled = { readonly [S in Shape]: FamilyInstalled }
 
-const familiesInstalled = (): FamiliesInstalled => ({
+export const familiesInstalled = (): FamiliesInstalled => ({
 	ordered: familyInstalled("ordered"),
 	counted: familyInstalled("counted")
 })
@@ -880,7 +893,7 @@ const judgeBroken = (
  * (test/support/families/mutate.ts run), which states when PostgreSQL checks each of the lemma's constraints: both
  * commit, to one state, or both refuse at one statement or at COMMIT, with one set of constraints broken there.
  */
-export const judgeFamilyTransaction = (
+const judgeFamilyTransaction = (
 	fam: FamilyInstalled,
 	shape: Shape,
 	before: Families,
@@ -1141,7 +1154,7 @@ export const PAIR_ORACLE: Oracle = {
  * whole (brokenIn); a rule restated installs the constraints of the rule alone; and the schema accepts a state, and
  * each order of its writes, exactly when its laws hold.
  */
-export const judgePair = (p: Pair, c: Case<PairFeature>): void => {
+const judgePair = (p: Pair, c: Case<PairFeature>): void => {
 	const { on, first, second } = pairLaws(p)
 	const installed = install(pairLiteral(p), on, [...first, ...second])
 	const ones = heldOf(installed, first, 0)
@@ -1284,3 +1297,138 @@ export const familiesNeed = {
 		return Effect.succeed(installed)
 	})
 } as const satisfies Need<unknown>
+
+/** The situations its property requires. */
+export const exploredSituations = [
+	...RULE_KINDS,
+	...VERDICTS,
+	"a put",
+	...VARIANTS,
+	...Arr.flatMap(
+		PAIRED_KINDS,
+		(kind): ReadonlyArray<readonly [ExploredFeature, ExploredFeature]> => [
+			[kind, "accepted"],
+			[kind, "accepted with a row on every side"],
+			[kind, "refused"]
+		]
+	)
+] as const satisfies ReadonlyArray<Reached<ExploredFeature>>
+
+/** The situations its property requires. */
+export const finSituations = [
+	"the theorem holds",
+	"breach twice",
+	"breach orphan",
+	"breach beyond",
+	"breach gap",
+	"violates identity",
+	"violates key",
+	"violates holding",
+	"violates last",
+	"violates closure"
+] as const satisfies ReadonlyArray<Reached<FinFeature>>
+
+/** The situations its property requires. */
+export const familySituations = [
+	"ordered",
+	"counted",
+	"committed",
+	"refused at a statement",
+	"refused at commit",
+	"a count update",
+	"refused by identity",
+	"refused by key",
+	"refused by holding",
+	"refused by last",
+	"refused by closure",
+	["ordered", "refused by closure"],
+	["counted", "refused by closure"],
+	["ordered", "a count update"],
+	["counted", "a count update"]
+] as const satisfies ReadonlyArray<Reached<FamilyFeature>>
+
+/** The situations its property requires. */
+export const pairSituations = [
+	...PAIR_KINDS,
+	...Arr.map(PAIR_KINDS, (kind): readonly [PairFeature, PairFeature] => [
+		kind,
+		"two laws over selections of one relation"
+	]),
+	"two laws over selections of one relation",
+	"a comparison stated in both orientations",
+	"a law of a pair refused alone",
+	"a selected closure's member at slot 0, its pred undefined"
+] as const satisfies ReadonlyArray<Reached<PairFeature>>
+
+/** The explored schemas' property's check: the installation of a drawn schema's rules judged on its state, its writes and a put. */
+export const judgeExplored = (e: Explored, c: Case<ExploredFeature>): Effect.Effect<void> =>
+	Effect.sync(() => {
+		const installed = installRules(e.rules)
+		for (const variant of e.applied) {
+			c.note(variant)
+		}
+		const broken = judgeState(installed, relations, e.state, c)
+		for (const r of e.rules) {
+			c.note(r.rule)
+			c.pair(r.rule, broken.size === 0 ? "accepted" : "refused")
+			if (broken.size === 0 && holdsEverySide(r, e.state)) {
+				c.pair(r.rule, "accepted with a row on every side")
+			}
+		}
+		judgeWrites(installed, relations, e.state, broken.size === 0, c)
+		if (broken.size === 0) {
+			judgePut(installed, relations, e.state, c)
+		}
+	})
+
+/** The fin programs' property's check: every state each of a program's transactions leaves judged against the fin lemma. */
+export const judgeFinProgram = (installed: Installed, p: Program, c: Case<FinFeature>) =>
+	Effect.suspend(() => {
+		const every = (before: Families, statements: ReadonlyArray<FamilyStatement>) =>
+			Effect.sync(() => {
+				for (const stored of Arr.scan(statements, storedOf(before), applied)) {
+					judgeFamily(installed, stored, c)
+				}
+			})
+		return runProgram(
+			machineOf(p.shape, p.families, p.forms),
+			realOf({
+				lawful: (_form, m, before) => every(before, m.statements),
+				breaking: (_form, m, before) => every(before, m.statements),
+				misordered: (m, before) => every(before, m.statements)
+			}),
+			p.steps
+		)
+	})
+
+/**
+ * Grizzle's own families' programs' property's check: each of a program's transactions and every state it leaves
+ * judged against the family model.
+ */
+export const judgeFamilyProgram = (
+	installed: FamiliesInstalled,
+	p: Program,
+	c: Case<FamilyFeature>
+) =>
+	Effect.suspend(() => {
+		const every = (before: Families, statements: ReadonlyArray<FamilyStatement>) =>
+			Effect.sync(() => {
+				judgeFamilyTransaction(installed[p.shape], p.shape, before, statements, c)
+				for (const stored of Arr.scan(statements, storedOf(before), applied)) {
+					judgeFamilyState(installed[p.shape], p.shape, stored, c)
+				}
+			})
+		return runProgram(
+			machineOf(p.shape, p.families, p.forms),
+			realOf({
+				lawful: (_form, m, before) => every(before, m.statements),
+				breaking: (_form, m, before) => every(before, m.statements),
+				misordered: (m, before) => every(before, m.statements)
+			}),
+			p.steps
+		)
+	})
+
+/** The pairs' property's check: a pair of laws judged by the native model. */
+export const judgePairEffect = (p: Pair, c: Case<PairFeature>): Effect.Effect<void> =>
+	Effect.sync(() => judgePair(p, c))

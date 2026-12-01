@@ -49,61 +49,52 @@
  * oracle's (test/pg/derived), whose tables hold their unique indexes.
  */
 
-import { indices, maxOf } from "@bjornpagen/grizzle-text/base/array"
+import { indices } from "@bjornpagen/grizzle-text/base/array"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { assert, assertVariant, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { boolean, finite, int } from "@bjornpagen/testing/gen"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option, Order, Record as Rec } from "effect"
-import { derivedKeyLayout } from "#compiler/analysis/derived/keys.ts"
+import { Array as Arr, Effect, Order, Record as Rec } from "effect"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { derivedBuilder as runtimeDerived } from "#compiler/schema/relation.ts"
 import { schemaBuilder as runtimeSchema } from "#compiler/schema/schema.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
 import { analysesOf } from "#test/support/derived.ts"
-import { buildSchema } from "#test/support/pg/derived/oracle/gen.ts"
 import { checkedIn } from "#test/support/policy.ts"
 import {
-	aboveOf,
+	joinSpace,
+	productSpace,
+	storableSpace,
+	unitLocalSpace
+} from "#test/unit/derived/keys-aims.fixtures.ts"
+import {
 	type CallKeyCase,
 	callKeyCase,
 	callKeyModel,
 	callKeySchema,
 	callSources,
-	headName,
 	type JoinFeature,
-	joinFeatures,
-	joinOf,
 	joinSituations,
-	joinSpace,
 	Keyed,
 	keyedBase,
 	type KeyFeature,
 	keyName,
 	keySituations,
-	keyOrder,
 	keyRules,
-	minimalKeys,
 	type NamedKey,
 	ordinalUses,
 	productSituations,
-	productSpace,
 	type ProductFeature,
-	productFeatures,
-	productLaws,
-	productMinimal,
-	productOf,
-	sameColumns,
 	storableSituations,
-	storableSpace,
 	type StorableFeature,
-	storableModel,
-	storableOf,
-	unitLocalSpace,
-	viewStated
+	viewStated,
+	judgeJoin,
+	judgeProduct,
+	judgeStorable,
+	judgeUnitLocal
 } from "#test/unit/derived/keys.fixtures.ts"
 
 /**
@@ -116,7 +107,7 @@ import {
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation runs 100, what its suite stated before it became a property (test/unit/derived/keys.test.ts:1450 at
  *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims at by
- *   construction (keys.fixtures.ts unitLocalSpace, a level over a numeric conditional count beneath a negation, or a
+ *   construction (keys-aims.fixtures.ts unitLocalSpace, a level over a numeric conditional count beneath a negation, or a
  *   witness for each), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
  *   features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
@@ -125,45 +116,7 @@ export const derivedRelationKeysAreProvenKeysInHeadingOrderNarrowestFirstNoneImp
 		needs: {},
 		budget: { floor: 25, steered: keySituations.length },
 		situations: keySituations satisfies ReadonlyArray<Reached<KeyFeature>>,
-		check: (_, c: Case<KeyFeature>) => (sketch) =>
-			Effect.sync(() => {
-				const built = buildSchema(sketch, { name: "Gen" })
-				if (Arr.some(built.derived, (d) => d.negationOverCond)) {
-					c.note("a negation over a level whose conditional count is numeric")
-				}
-				const analysis = succeeded(Result.flatMap(checkedIn(built.value), analysesOf))
-				for (const r of analysis.order) {
-					const name = r.name
-					keyRules(r)
-					const keys = Arr.map(r.keys, (k) => k.fields)
-					if (keys.length > 1) {
-						c.note("several keys")
-					}
-					if (r.wholeHeading) {
-						c.note("the whole heading")
-						assert.deepEqual<ReadonlyArray<ReadonlyArray<string>>>(keys, [keyOrder(r)])
-					}
-					if (r.card === "atMostOne") {
-						c.note("at most one fact")
-						const first = Arr.findFirst(r.heading, (col) => derivedKeyLayout([col]).ok)
-						assert.ok(Option.isSome(first), `${name}'s first representable column`)
-						assert.deepEqual(keys, [[first.value.name]])
-						assert.equal(r.wholeHeading, false)
-					}
-					assert.deepEqual(
-						Arr.map(r.read.keys, (k) => k.fields),
-						keys
-					)
-					const below = Arr.flatMap(r.reads, (read) => {
-						const lower = analysis.relations[read]
-						return lower === undefined ? [] : [lower.level]
-					})
-					if (below.length > 0) {
-						c.note("a level over a derived relation")
-					}
-					assert.equal(r.level, 1 + maxOf(below, 0), `${name}'s level`)
-				}
-			}),
+		check: (_, c: Case<KeyFeature>) => (sketch) => judgeUnitLocal(sketch, c),
 		oracle: {
 			kind: "specification",
 			name: "proven keys in key order, narrowest first, none implied by another, the whole heading only alone, one fact by its first representable column, a level one above what it reads"
@@ -189,7 +142,7 @@ export const derivedRelationKeysAreProvenKeysInHeadingOrderNarrowestFirstNoneImp
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation runs 200, what its suite stated before it became a property (test/unit/derived/keys.test.ts:1524 at
  *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims at by
- *   construction (keys.fixtures.ts joinSpace, a key of two factors, or a witness for each), and the runner's turns aim
+ *   construction (keys-aims.fixtures.ts joinSpace, a key of two factors, or a witness for each), and the runner's turns aim
  *   a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending
  *   after as many steered cases as there are situations
  */
@@ -198,53 +151,7 @@ export const derivedRelationKeysStateExactlyTheMinimalSetsOfHeadColumnsAJoinsKey
 		needs: {},
 		budget: { floor: 50, steered: joinSituations.length },
 		situations: joinSituations satisfies ReadonlyArray<Reached<JoinFeature>>,
-		check: (_, c: Case<JoinFeature>) => (sketch) =>
-			Effect.gen(function* () {
-				const j = joinOf(sketch)
-				return yield* Effect.sync(() => {
-					const expected = minimalKeys(j, (r) => r.keys)
-					const d = defined(
-						succeeded(
-							Result.flatMap(
-								checkedIn(
-									runtimeSchema.extend(
-										[j.base.schema],
-										"Level5",
-										[runtimeDerived("D", j.definition, [])],
-										[],
-										[]
-									)
-								),
-								analysesOf
-							)
-						).relations["D"]
-					)
-					keyRules(d)
-					const minimal = Arr.map(expected, (k) => Arr.map(k, headName))
-					assert.ok(
-						Arr.every(d.keys, (k) => Arr.some(minimal, (m) => sameColumns(m, k.fields))),
-						"every key the view indexes is a minimal key of the join"
-					)
-					assertThat(
-						viewStated(d.read.keys),
-						setOf<ReadonlyArray<string>>(Arr.map(minimal, (k) => Arr.sort(k, Order.String)))
-					)
-					const reached = joinFeatures(j, expected)
-					c.noteAll(reached)
-					if (
-						Arr.contains(reached, "a join of several relations") &&
-						Arr.contains(reached, "a key narrower than the heading")
-					) {
-						c.pair("a join of several relations", "a key narrower than the heading")
-					}
-					if (
-						Arr.contains(reached, "a head out of its variables' order") &&
-						Arr.contains(reached, "several keys")
-					) {
-						c.pair("a head out of its variables' order", "several keys")
-					}
-				})
-			}),
+		check: (_, c: Case<JoinFeature>) => (sketch) => judgeJoin(sketch, c),
 		oracle: {
 			kind: "second-implementation",
 			name: "the closure of the head's variables under each matched relation's keys bound whole, the head's minimal sets whose closure holds it"
@@ -271,7 +178,7 @@ export const derivedRelationKeysStateExactlyTheMinimalSetsOfHeadColumnsAJoinsKey
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation runs 200, what its suite stated before it became a property (test/unit/derived/keys.test.ts:1608 at
  *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims at by
- *   construction (keys.fixtures.ts productSpace, the planted products, or a witness for each), and the runner's turns
+ *   construction (keys-aims.fixtures.ts productSpace, the planted products, or a witness for each), and the runner's turns
  *   aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending
  *   after as many steered cases as there are situations
  */
@@ -280,46 +187,7 @@ export const derivedRelationKeysIndexAProductOfRelationsKeyedByEitherOfTwoFields
 		needs: {},
 		budget: { floor: 50, steered: productSituations.length },
 		situations: productSituations satisfies ReadonlyArray<Reached<ProductFeature>>,
-		check: (_, c: Case<ProductFeature>) => (sketch) =>
-			Effect.gen(function* () {
-				const p = productOf(sketch)
-				return yield* Effect.sync(() => {
-					const minimal = productMinimal(p)
-					const view = runtimeDerived("D", p.definition, [])
-					const level = runtimeSchema.extend([p.base.schema], "Level1", [view], [], [])
-					const above = aboveOf(p, minimal, view, level)
-					const analysis = succeeded(
-						Result.flatMap(
-							checkedIn(
-								above === undefined
-									? level
-									: runtimeSchema.extend(
-											[level],
-											"Level6",
-											[runtimeDerived("E", above.definition, [])],
-											[],
-											[]
-										)
-							),
-							analysesOf
-						)
-					)
-					productLaws(defined(analysis.relations["D"]), minimal)
-					if (above !== undefined) {
-						productLaws(defined(analysis.relations["E"]), above.minimal)
-					}
-					const reached = productFeatures(p, minimal)
-					c.noteAll(reached)
-					for (const first of ["four factors of two minimal keys each", "several rules"] as const) {
-						if (
-							Arr.contains(reached, first) &&
-							Arr.contains(reached, "a level reading the view whole")
-						) {
-							c.pair(first, "a level reading the view whole")
-						}
-					}
-				})
-			}),
+		check: (_, c: Case<ProductFeature>) => (sketch) => judgeProduct(sketch, c),
 		oracle: {
 			kind: "second-implementation",
 			name: "the head's minimal sets whose closure under each matched relation's keys holds it in every rule, beside the rules' tag when there are several, a level above's those with each key of the relation beside the view, and the finest partition of their columns they are the product of, found over every part"
@@ -352,7 +220,7 @@ export const derivedRelationKeysIndexAProductOfRelationsKeyedByEitherOfTwoFields
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation runs 200, what its suite stated before it became a property (test/unit/derived/keys.test.ts:1689 at
  *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims at by
- *   construction (keys.fixtures.ts storableSpace, one fact keyed past its first column, or a witness for each cause),
+ *   construction (keys-aims.fixtures.ts storableSpace, one fact keyed past its first column, or a witness for each cause),
  *   and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so
  *   no situation is pending after as many steered cases as there are situations
  */
@@ -361,56 +229,7 @@ export const derivedRelationKeysRefuseADefinitionNoViewCanStoreOrIndexWithItsTyp
 		needs: {},
 		budget: { floor: 50, steered: storableSituations.length },
 		situations: storableSituations satisfies ReadonlyArray<Reached<StorableFeature>>,
-		check: (_, k: Case<StorableFeature>) => (c) =>
-			Effect.sync(() => {
-				const { base, definition } = storableOf(c)
-				const analyzed = Result.flatMap(
-					checkedIn(
-						runtimeSchema.extend([base], "Level2", [runtimeDerived("D", definition, [])], [], [])
-					),
-					analysesOf
-				)
-				const expected = storableModel(c)
-				if (expected.kind === "named") {
-					k.note(expected.feature)
-					const { reason } = refused(analyzed, "Refused", "a definition no view stores is refused")
-					assertVariant(reason, "_tag", "Refused")
-					assert.equal(reason.refusal, expected.refusal)
-					return
-				}
-				if (expected.kind === "refused") {
-					k.note(expected.cause.kind)
-					if (
-						expected.cause.kind === "wholeHeading" ||
-						expected.cause.kind === "inheritedKey" ||
-						expected.cause.kind === "oneFact"
-					) {
-						k.note(`fault ${expected.cause.fault.kind}`)
-					}
-					const { reason } = refused(
-						analyzed,
-						"DerivedRefused",
-						"a definition no view stores is refused"
-					)
-					assertVariant(reason, "_tag", "DerivedRefused")
-					assert.deepEqual(reason.cause, expected.cause)
-					return
-				}
-				k.note("admitted")
-				const d = defined(succeeded(analyzed).relations["D"])
-				keyRules(d)
-				assert.deepEqual<ReadonlyArray<ReadonlyArray<string>>>(
-					Arr.map(d.keys, (key) => key.fields),
-					expected.keys
-				)
-				assert.equal(d.wholeHeading, expected.wholeHeading)
-				if (
-					c.shape.kind === "global" &&
-					Arr.headNonEmpty(Arr.headNonEmpty(expected.keys)) !== "a0"
-				) {
-					k.note("one fact keyed past its first column")
-				}
-			}),
+		check: (_, k: Case<StorableFeature>) => (c) => judgeStorable(c, k),
 		oracle: {
 			kind: "specification",
 			name: "the spine's obstacle, the empty heading, then the proven key refused at its first faulting layout"

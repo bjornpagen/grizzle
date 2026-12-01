@@ -1,11 +1,10 @@
 /** What the properties of keys.test.ts read: its spaces, models and helpers. */
 
-import { indices } from "@bjornpagen/grizzle-text/base/array"
-import { assert, deepEquals, defined, nonEmpty } from "@bjornpagen/testing/assert"
+import { indices, maxOf } from "@bjornpagen/grizzle-text/base/array"
+import * as Result from "@bjornpagen/grizzle-text/base/result"
+import { assert, assertVariant, deepEquals, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import {
-	aimed,
-	type Aimed,
 	array,
 	boolean,
 	constant,
@@ -18,7 +17,8 @@ import {
 	weighted
 } from "@bjornpagen/testing/gen"
 import { assertThat, isSortedBy, setOf } from "@bjornpagen/testing/matcher"
-import { Array as Arr, Option, Order, Record as Rec, String as Str } from "effect"
+import type { Case } from "@bjornpagen/testing/property"
+import { Array as Arr, Effect, Option, Order, Record as Rec, String as Str } from "effect"
 import { derivedKeyLayout } from "#compiler/analysis/derived/keys.ts"
 import { keyCarried } from "#compiler/analysis/logical/derived.ts"
 import type { DerivedRefusal, KeyFault } from "#compiler/core/causes.ts"
@@ -44,13 +44,12 @@ import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { derivedBuilder as runtimeDerived, relationBuilder } from "#compiler/schema/relation.ts"
 import { schemaBuilder as runtimeSchema } from "#compiler/schema/schema.ts"
 import type { FieldBase } from "#compiler/types/fields/field.ts"
+import { refused, succeeded } from "#test/support/assert.ts"
+import { analysesOf } from "#test/support/derived.ts"
 import { Id } from "#test/support/ids.ts"
 import { nonEmptyArgumentsOf } from "#test/support/list.ts"
-import {
-	type CaseSketch,
-	unitLocalCondNegationSketchGen,
-	unitLocalSketchGen
-} from "#test/support/pg/derived/oracle/gen.ts"
+import { buildSchema, type CaseSketch } from "#test/support/pg/derived/oracle/gen.ts"
+import { checkedIn } from "#test/support/policy.ts"
 import { descOf, regex, wildcard } from "#test/support/unit/schema/support.ts"
 import { upTo } from "#test/support/up-to.ts"
 
@@ -65,7 +64,7 @@ export type KeyFeature =
  * A derived relation's heading in key order, its columns' names: those its definition carries from a declared key first
  * (analysis/logical/derived.ts keyCarried), every other after, each part in heading order.
  */
-export const keyOrder = (r: {
+const keyOrder = (r: {
 	readonly name: string
 	readonly heading: ReadonlyArray<{ readonly name: string }>
 	readonly query: LogicalQuery
@@ -79,7 +78,7 @@ export const keyOrder = (r: {
 }
 
 /** Whether two keys hold the same columns, whatever their order. */
-export const sameColumns = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean =>
+const sameColumns = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean =>
 	deepEquals<ReadonlyArray<string>>(Arr.sort(a, Order.String), Arr.sort(b, Order.String))
 
 /**
@@ -136,7 +135,7 @@ type Binding = { readonly kind: "free" } | { readonly kind: "bound"; readonly va
 const variableOf = (b: Binding): ReadonlyArray<number> => (b.kind === "bound" ? [b.variable] : [])
 
 /** A base relation of a join: its uuid fields, and its keys, the primary first, each a set of its fields as a mask. */
-interface JoinRelation {
+export interface JoinRelation {
 	readonly width: number
 	readonly keys: Arr.NonEmptyReadonlyArray<number>
 }
@@ -152,7 +151,7 @@ interface Matched {
  * and the variables its head finds, as a mask. No relation is matched twice, so no two of its facts meet under one key
  * and the closure of the head's variables under each relation's keys is every dependency the definition holds.
  */
-interface JoinSketch {
+export interface JoinSketch {
 	readonly matched: Arr.NonEmptyReadonlyArray<Matched>
 	readonly head: number
 	/** The order the head names the variables in: a permutation of them. */
@@ -185,7 +184,7 @@ const matchedGen: Gen<Matched> = (source) => {
 	}
 }
 
-const joinSketchGen: Gen<JoinSketch> = (source) => ({
+export const joinSketchGen: Gen<JoinSketch> = (source) => ({
 	matched: nonEmpty(source.draw(array(matchedGen, { min: 1, max: 3 })), "the relations"),
 	head: source.draw(int(0, 2 ** joinVariables - 1)),
 	order: source.draw(shuffled(indices(joinVariables), { min: joinVariables, max: joinVariables }))
@@ -199,7 +198,7 @@ const eitherKeyed: JoinRelation = { width: 2, keys: [1, 2] }
  * variable in the head: its keys are two factors, each with an alternative, which joinSketchGen draws too rarely to rely
  * on.
  */
-const twoFactorSketchGen: Gen<JoinSketch> = (source) => {
+export const twoFactorSketchGen: Gen<JoinSketch> = (source) => {
 	const variables = source.draw(
 		shuffled(indices(joinVariables), { min: joinVariables, max: joinVariables })
 	)
@@ -222,7 +221,7 @@ const bitsOf = (mask: number, width: number): ReadonlyArray<number> =>
 
 const fieldName = (i: number): string => `f${i}`
 
-export const headName = (variable: number): string => `v${variable}`
+const headName = (variable: number): string => `v${variable}`
 
 type JoinRelationValue = Relation<
 	string,
@@ -274,7 +273,7 @@ interface Join {
 }
 
 /** A sketch resolved: a relation that binds no field binds its first to a variable of its own. */
-export const joinOf = (sketch: JoinSketch): Join => {
+const joinOf = (sketch: JoinSketch): Join => {
 	const matched = Arr.map(sketch.matched, (m, i): Matched =>
 		Arr.some(m.bindings, (b) => b.kind === "bound")
 			? m
@@ -388,7 +387,7 @@ const minimalHeadSets = (
  * The oracle: the minimal sets of head variables whose closure under each relation's keys among `keysOf` holds the
  * head (determinesHead), each in heading order.
  */
-export const minimalKeys = (
+const minimalKeys = (
 	j: Join,
 	keysOf: (r: JoinRelation) => ReadonlyArray<number>
 ): ReadonlyArray<ReadonlyArray<number>> => minimalHeadSets(j, determinesHead(j, keysOf))
@@ -469,7 +468,7 @@ const twoFactors = (keys: ReadonlyArray<ReadonlyArray<number>>): boolean =>
  * What a join's keys reached: several, one narrower than its heading or the whole heading alone, a key of two factors
  * each with an alternative, a candidate key whose dependency the keys need, and a join of several relations.
  */
-export const joinFeatures = (
+const joinFeatures = (
 	j: Join,
 	keys: ReadonlyArray<ReadonlyArray<number>>
 ): ReadonlyArray<JoinFeature> => [
@@ -489,7 +488,7 @@ export const joinFeatures = (
 ]
 
 /** What reads a product's view a level above: nothing, the view whole, or the view whole beside a relation of its base. */
-type Above =
+export type Above =
 	| { readonly kind: "none" }
 	| { readonly kind: "whole" }
 	| { readonly kind: "beside"; readonly relation: number }
@@ -501,7 +500,7 @@ type Above =
  * relations of the same fields bound alike but keyed by a drawn part of their keys, every rule's head telling it apart
  * by a literal; and what reads its view a level above.
  */
-interface ProductSketch {
+export interface ProductSketch {
 	readonly join: JoinSketch
 	/** Each further rule's keys of each relation, in the join's relation order. */
 	readonly rules: ReadonlyArray<ReadonlyArray<Arr.NonEmptyReadonlyArray<number>>>
@@ -589,7 +588,7 @@ const productGen =
 		}
 	}
 
-const productSketchGen: Gen<ProductSketch> = productGen(
+export const productSketchGen: Gen<ProductSketch> = productGen(
 	map(array(productRelationGen, { min: 1, max: 4 }), (relations) =>
 		nonEmpty(relations, "the relations")
 	),
@@ -611,7 +610,7 @@ const productSketchGen: Gen<ProductSketch> = productGen(
  * alone, the third R1 by f0 alone. R0's f1 is R1's f0, so the union's keys over them are that variable, or R0's f0 with
  * R1's f1: a key no rule's keys hold alone.
  */
-const crosswiseSketchGen: Gen<ProductSketch> = (source) => {
+export const crosswiseSketchGen: Gen<ProductSketch> = (source) => {
 	const more = source.draw(
 		array(
 			map(int(2, 3), (width): JoinRelation => ({ width, keys: [1, 2] })),
@@ -662,7 +661,7 @@ interface Product {
 	readonly above: Above
 }
 
-export const productOf = (sketch: ProductSketch): Product => {
+const productOf = (sketch: ProductSketch): Product => {
 	const join = joinOf(sketch.join)
 	const first = Arr.map(join.matched, (m) => m.relation)
 	if (sketch.rules.length === 0) {
@@ -708,7 +707,7 @@ export const productOf = (sketch: ProductSketch): Product => {
  * The oracle over a product's rules: the minimal sets of head variables whose closure holds the head under every rule's
  * relations' keys, each in heading order; beside the tag, which tells every two rules apart, when there are several.
  */
-export const productMinimal = (p: Product): ReadonlyArray<ReadonlyArray<string>> => {
+const productMinimal = (p: Product): ReadonlyArray<ReadonlyArray<string>> => {
 	const j = p.join
 	const keyed = Arr.map(p.rules, (relations) =>
 		determinesHead(
@@ -797,7 +796,7 @@ const productIndexes = (keys: ReadonlyArray<ReadonlyArray<string>>): number =>
  * states, each key's factors chosen among their alternatives, exactly the minimal keys; and one unique index for the key
  * and each alternative of each factor of their finest product, k + 1 for k factors of two keys each.
  */
-export const productLaws = (
+const productLaws = (
 	r: Parameters<typeof keyRules>[0] & {
 		readonly read: { readonly keys: Parameters<typeof viewStated>[0] }
 	},
@@ -862,7 +861,7 @@ const ruleMinimal = (
 	)
 
 /** What a product and its view's minimal keys reached. */
-export const productFeatures = (
+const productFeatures = (
 	p: Product,
 	keys: ReadonlyArray<ReadonlyArray<string>>
 ): ReadonlyArray<ProductFeature> => {
@@ -908,7 +907,7 @@ export const productFeatures = (
  * a variable of the head under its own name, whose keys are the view's; or beside a relation of the base, each of its
  * fields in the head, whose keys are each of the view's with each of the relation's, its keys apart from each other.
  */
-export const aboveOf = (
+const aboveOf = (
 	p: Product,
 	minimal: ReadonlyArray<ReadonlyArray<string>>,
 	view: ReturnType<typeof runtimeDerived>,
@@ -996,7 +995,7 @@ type Shape =
 	  }
 	| { readonly kind: "wide"; readonly width: number }
 
-interface StorableCase {
+export interface StorableCase {
 	readonly stored: Arr.NonEmptyReadonlyArray<StoredType>
 	readonly shape: Shape
 }
@@ -1088,7 +1087,7 @@ const shapeGen =
 		)
 	}
 
-const storableCaseGen: Gen<StorableCase> = (source) => {
+export const storableCaseGen: Gen<StorableCase> = (source) => {
 	const stored = nonEmpty(
 		source.draw(array(storedTypeGen, { min: 1, max: 4 })),
 		"the stored fields"
@@ -1101,7 +1100,7 @@ const storableCaseGen: Gen<StorableCase> = (source) => {
  * a count and an aggregate drawn as storableCaseGen draws it, or none: one fact keyed past its first column, its count,
  * which storableCaseGen seldom draws.
  */
-const pastFirstColumnCaseGen: Gen<StorableCase> = (source) => {
+export const pastFirstColumnCaseGen: Gen<StorableCase> = (source) => {
 	const stored: Arr.NonEmptyReadonlyArray<StoredType> = [
 		{ kind: "wildcard" },
 		...source.draw(array(storedTypeGen, { min: 0, max: 3 }))
@@ -1143,7 +1142,7 @@ const columnName = (column: number): string => (column === 0 ? "id" : `f${column
 const wideName = (column: number): string => `c${column}`
 
 /** The base schema and the definition a case draws, built as a JavaScript caller builds them. */
-export const storableOf = (c: StorableCase) => {
+const storableOf = (c: StorableCase) => {
 	const Org: JoinRelationValue = relation(
 		"Org",
 		{
@@ -1293,7 +1292,7 @@ const keyed = (
 }
 
 /** The model of what the analysis answers a case. */
-export const storableModel = (c: StorableCase): Expected => {
+const storableModel = (c: StorableCase): Expected => {
 	const column = (i: number): ModelColumn => ({
 		name: columnName(i),
 		desc: i === 0 ? descOf(Id) : descOf(storedField(storedAt(c, i)))
@@ -1690,99 +1689,6 @@ export const keySituations = [
 	"a negation over a level whose conditional count is numeric"
 ] as const satisfies ReadonlyArray<KeyFeature>
 
-/**
- * A unit-local case that reaches `situation` on every draw: a level reading a derived relation whose conditional count
- * is numeric beneath a negation (unitLocalCondNegationSketchGen); or the situation's witness, a case of
- * unitLocalSketchGen's found by a search of its cases and the shortest of those that reached it: a definition over a
- * relation of a uuid key and one field, keyed by its whole heading; one whose aggregate over the unit makes one fact.
- */
-const keyAim = (situation: (typeof keySituations)[number]): Gen<CaseSketch> => {
-	switch (situation) {
-		case "the whole heading":
-			return constant<CaseSketch>({
-				unit: true,
-				relations: [{ fields: [{ kind: 2 }, { kind: 6 }], key: 0 }],
-				levels: [
-					{
-						definitions: [
-							{
-								rule: {
-									matches: [{ source: 0, binds: [{ how: 0, share: 2, n: 4 }] }],
-									preds: [{ variable: 0, op: 3, n: 1 }],
-									not: 0,
-									head: [0],
-									aggregate: false,
-									aggs: [{ fn: 1, variable: 1 }],
-									count: false,
-									cond: true
-								},
-								form: 0,
-								k: 2,
-								desc: false
-							}
-						],
-						naming: 2
-					}
-				]
-			})
-		case "at most one fact":
-			return constant<CaseSketch>({
-				unit: true,
-				relations: [
-					{ fields: [{ kind: 2 }], key: 3 },
-					{ fields: [{ kind: 2 }], key: 2 }
-				],
-				levels: [
-					{
-						definitions: [
-							{
-								rule: {
-									matches: [
-										{
-											source: 1,
-											binds: [
-												{ how: 1, share: 0, n: 7 },
-												{ how: 1, share: 0, n: 1 },
-												{ how: 1, share: 0, n: 5 }
-											]
-										}
-									],
-									preds: [{ variable: 6, op: 0, n: 4 }],
-									not: 1,
-									head: [0, 4, 5],
-									aggregate: true,
-									aggs: [
-										{ fn: 1, variable: 6 },
-										{ fn: 0, variable: 5 },
-										{ fn: 3, variable: 2 }
-									],
-									count: true,
-									cond: false
-								},
-								form: 0,
-								k: 3,
-								desc: true
-							}
-						],
-						naming: 4
-					}
-				]
-			})
-		case "a level over a derived relation":
-		case "a negation over a level whose conditional count is numeric":
-			return unitLocalCondNegationSketchGen
-	}
-}
-
-/**
- * The unit-local keys property's space: unitLocalSketchGen, and a steered case whose turn aims at a pending situation
- * drawn at it (keyAim), so the steered phase reaches every situation in at most as many cases as there are.
- */
-export const unitLocalSpace: Aimed<CaseSketch, KeyFeature> = aimed(
-	unitLocalSketchGen,
-	Arr.map(keySituations, (situation) => [situation, keyAim(situation)] as const)
-)
-
 /** The join keys property's situations, each its own. */
 export const joinSituations = [
 	"the whole heading",
@@ -1795,151 +1701,6 @@ export const joinSituations = [
 	["a join of several relations", "a key narrower than the heading"],
 	["a head out of its variables' order", "several keys"]
 ] as const satisfies ReadonlyArray<Reached<JoinFeature>>
-
-/**
- * A join that reaches `situation` on every draw: a key of two factors (twoFactorSketchGen); or the situation's
- * witness, the shortest of joinSketchGen's cases a search found reaching it.
- */
-const joinAim = (situation: (typeof joinSituations)[number]): Gen<JoinSketch> => {
-	if (typeof situation !== "string") {
-		return situation[0] === "a join of several relations"
-			? constant<JoinSketch>({
-					matched: [
-						{
-							relation: { width: 3, keys: [4] },
-							bindings: [{ kind: "free" }, { kind: "free" }, { kind: "free" }]
-						},
-						{
-							relation: { width: 2, keys: [2] },
-							bindings: [
-								{ kind: "bound", variable: 2 },
-								{ kind: "bound", variable: 0 }
-							]
-						}
-					],
-					head: 13,
-					order: [0, 3, 1, 2]
-				})
-			: constant<JoinSketch>({
-					matched: [
-						{
-							relation: { width: 2, keys: [1, 2] },
-							bindings: [
-								{ kind: "bound", variable: 1 },
-								{ kind: "bound", variable: 3 }
-							]
-						},
-						{
-							relation: { width: 2, keys: [1, 2] },
-							bindings: [
-								{ kind: "bound", variable: 0 },
-								{ kind: "bound", variable: 2 }
-							]
-						}
-					],
-					head: 15,
-					order: [3, 2, 0, 1]
-				})
-	}
-	switch (situation) {
-		case "a key of two factors, each with an alternative":
-			return twoFactorSketchGen
-		case "the whole heading":
-			return constant<JoinSketch>({
-				matched: [
-					{ relation: { width: 2, keys: [3] }, bindings: [{ kind: "free" }, { kind: "free" }] }
-				],
-				head: 0,
-				order: [1, 2, 0, 3]
-			})
-		case "a key narrower than the heading":
-			return constant<JoinSketch>({
-				matched: [
-					{
-						relation: { width: 2, keys: [2] },
-						bindings: [
-							{ kind: "bound", variable: 0 },
-							{ kind: "bound", variable: 3 }
-						]
-					}
-				],
-				head: 9,
-				order: [2, 0, 3, 1]
-			})
-		case "several keys":
-			return constant<JoinSketch>({
-				matched: [
-					{
-						relation: { width: 2, keys: [1, 2] },
-						bindings: [
-							{ kind: "bound", variable: 1 },
-							{ kind: "bound", variable: 0 }
-						]
-					},
-					{
-						relation: { width: 2, keys: [1, 2] },
-						bindings: [
-							{ kind: "bound", variable: 2 },
-							{ kind: "bound", variable: 3 }
-						]
-					}
-				],
-				head: 15,
-				order: [0, 1, 2, 3]
-			})
-		case "a candidate key determines":
-			return constant<JoinSketch>({
-				matched: [
-					{
-						relation: { width: 3, keys: [3, 6] },
-						bindings: [
-							{ kind: "bound", variable: 1 },
-							{ kind: "bound", variable: 3 },
-							{ kind: "bound", variable: 3 }
-						]
-					}
-				],
-				head: 10,
-				order: [2, 3, 0, 1]
-			})
-		case "a join of several relations":
-			return constant<JoinSketch>({
-				matched: [
-					{
-						relation: { width: 2, keys: [3] },
-						bindings: [{ kind: "bound", variable: 2 }, { kind: "free" }]
-					},
-					{ relation: { width: 2, keys: [3] }, bindings: [{ kind: "free" }, { kind: "free" }] }
-				],
-				head: 4,
-				order: [0, 3, 1, 2]
-			})
-		case "a head out of its variables' order":
-			return constant<JoinSketch>({
-				matched: [
-					{
-						relation: { width: 3, keys: [4] },
-						bindings: [
-							{ kind: "bound", variable: 2 },
-							{ kind: "bound", variable: 0 },
-							{ kind: "bound", variable: 0 }
-						]
-					}
-				],
-				head: 7,
-				order: [2, 1, 3, 0]
-			})
-	}
-}
-
-/**
- * The join keys property's space: joinSketchGen, and a steered case whose turn aims at a pending situation drawn at it
- * (joinAim), so the steered phase reaches every situation in at most as many cases as there are.
- */
-export const joinSpace: Aimed<JoinSketch, JoinFeature> = aimed(
-	joinSketchGen,
-	Arr.map(joinSituations, (situation) => [situation, joinAim(situation)] as const)
-)
 
 /** The product keys property's situations, each its own. */
 export const productSituations = [
@@ -1957,273 +1718,6 @@ export const productSituations = [
 	["several rules", "a level reading the view whole"]
 ] as const satisfies ReadonlyArray<Reached<ProductFeature>>
 
-/**
- * A product that reaches `situation` on every draw: the planted crosswise key; or the situation's witness, the
- * shortest of productSketchGen's cases a search found reaching it (four relations keyed by either field, read whole
- * above or in a second rule keyed alike, among them).
- */
-const productAim = (situation: (typeof productSituations)[number]): Gen<ProductSketch> => {
-	if (typeof situation !== "string") {
-		return situation[0] === "several rules"
-			? constant<ProductSketch>({
-					join: {
-						matched: [
-							{
-								relation: { width: 2, keys: [1, 2] },
-								bindings: [
-									{ kind: "bound", variable: 0 },
-									{ kind: "bound", variable: 0 }
-								]
-							}
-						],
-						head: 1,
-						order: [0]
-					},
-					rules: [[[1, 2]]],
-					above: { kind: "whole" }
-				})
-			: constant<ProductSketch>({
-					join: {
-						matched: [
-							{
-								relation: { width: 2, keys: [1, 2] },
-								bindings: [
-									{ kind: "bound", variable: 0 },
-									{ kind: "bound", variable: 1 }
-								]
-							},
-							{
-								relation: { width: 2, keys: [1, 2] },
-								bindings: [
-									{ kind: "bound", variable: 2 },
-									{ kind: "bound", variable: 3 }
-								]
-							},
-							{
-								relation: { width: 2, keys: [1, 2] },
-								bindings: [
-									{ kind: "bound", variable: 4 },
-									{ kind: "bound", variable: 5 }
-								]
-							},
-							{
-								relation: { width: 2, keys: [1, 2] },
-								bindings: [
-									{ kind: "bound", variable: 6 },
-									{ kind: "bound", variable: 7 }
-								]
-							}
-						],
-						head: 255,
-						order: [0, 5, 3, 6, 2, 7, 4, 1]
-					},
-					rules: [],
-					above: { kind: "whole" }
-				})
-	}
-	switch (situation) {
-		case "a key no rule's keys hold alone":
-			return crosswiseSketchGen
-		case "several rules":
-		case "several rules of four factors of two minimal keys each":
-			return constant<ProductSketch>({
-				join: {
-					matched: [
-						{
-							relation: { width: 2, keys: [1, 2] },
-							bindings: [
-								{ kind: "bound", variable: 0 },
-								{ kind: "bound", variable: 1 }
-							]
-						},
-						{
-							relation: { width: 2, keys: [1, 2] },
-							bindings: [
-								{ kind: "bound", variable: 2 },
-								{ kind: "bound", variable: 3 }
-							]
-						},
-						{
-							relation: { width: 2, keys: [1, 2] },
-							bindings: [
-								{ kind: "bound", variable: 4 },
-								{ kind: "bound", variable: 5 }
-							]
-						},
-						{
-							relation: { width: 2, keys: [1, 2] },
-							bindings: [
-								{ kind: "bound", variable: 6 },
-								{ kind: "bound", variable: 7 }
-							]
-						}
-					],
-					head: 255,
-					order: [6, 1, 2, 0, 7, 5, 4, 3]
-				},
-				rules: [
-					[
-						[1, 2],
-						[1, 2],
-						[1, 2],
-						[1, 2]
-					]
-				],
-				above: { kind: "none" }
-			})
-		case "four factors of two minimal keys each":
-			return constant<ProductSketch>({
-				join: {
-					matched: [
-						{
-							relation: { width: 2, keys: [1, 2] },
-							bindings: [
-								{ kind: "bound", variable: 0 },
-								{ kind: "bound", variable: 1 }
-							]
-						},
-						{
-							relation: { width: 2, keys: [1, 2] },
-							bindings: [
-								{ kind: "bound", variable: 2 },
-								{ kind: "bound", variable: 3 }
-							]
-						},
-						{
-							relation: { width: 2, keys: [1, 2] },
-							bindings: [
-								{ kind: "bound", variable: 4 },
-								{ kind: "bound", variable: 5 }
-							]
-						},
-						{
-							relation: { width: 2, keys: [1, 2] },
-							bindings: [
-								{ kind: "bound", variable: 6 },
-								{ kind: "bound", variable: 7 }
-							]
-						}
-					],
-					head: 255,
-					order: [0, 5, 3, 6, 2, 7, 4, 1]
-				},
-				rules: [],
-				above: { kind: "whole" }
-			})
-		case "a level reading the view whole":
-		case "relations joined on a variable":
-			return constant<ProductSketch>({
-				join: {
-					matched: [
-						{
-							relation: { width: 2, keys: [2, 1] },
-							bindings: [
-								{ kind: "bound", variable: 0 },
-								{ kind: "bound", variable: 0 }
-							]
-						}
-					],
-					head: 1,
-					order: [0]
-				},
-				rules: [],
-				above: { kind: "whole" }
-			})
-		case "a factor's minimal key of several columns":
-			return constant<ProductSketch>({
-				join: {
-					matched: [
-						{
-							relation: { width: 3, keys: [5, 3] },
-							bindings: [
-								{ kind: "bound", variable: 0 },
-								{ kind: "bound", variable: 1 },
-								{ kind: "bound", variable: 2 }
-							]
-						},
-						{
-							relation: { width: 3, keys: [2, 5] },
-							bindings: [
-								{ kind: "bound", variable: 3 },
-								{ kind: "bound", variable: 4 },
-								{ kind: "bound", variable: 5 }
-							]
-						}
-					],
-					head: 63,
-					order: [3, 2, 1, 4, 0, 5]
-				},
-				rules: [
-					[
-						[5, 3],
-						[2, 5]
-					]
-				],
-				above: { kind: "beside", relation: 1 }
-			})
-		case "a projection dropping a column":
-			return constant<ProductSketch>({
-				join: {
-					matched: [
-						{
-							relation: { width: 2, keys: [1, 2] },
-							bindings: [
-								{ kind: "bound", variable: 0 },
-								{ kind: "bound", variable: 1 }
-							]
-						}
-					],
-					head: 1,
-					order: [0, 1]
-				},
-				rules: [],
-				above: { kind: "none" }
-			})
-		case "a level reading the view beside one of its relations":
-			return constant<ProductSketch>({
-				join: {
-					matched: [
-						{
-							relation: { width: 2, keys: [3] },
-							bindings: [{ kind: "bound", variable: 0 }, { kind: "free" }]
-						}
-					],
-					head: 1,
-					order: [0]
-				},
-				rules: [],
-				above: { kind: "beside", relation: 0 }
-			})
-		case "rules keying a relation apart":
-			return constant<ProductSketch>({
-				join: {
-					matched: [
-						{
-							relation: { width: 2, keys: [1, 2] },
-							bindings: [
-								{ kind: "bound", variable: 0 },
-								{ kind: "bound", variable: 0 }
-							]
-						}
-					],
-					head: 0,
-					order: [0]
-				},
-				rules: [[[2]]],
-				above: { kind: "none" }
-			})
-	}
-}
-
-/**
- * The product keys property's space: productSketchGen, and a steered case whose turn aims at a pending situation drawn
- * at it (productAim), so the steered phase reaches every situation in at most as many cases as there are.
- */
-export const productSpace: Aimed<ProductSketch, ProductFeature> = aimed(
-	productSketchGen,
-	Arr.map(productSituations, (situation) => [situation, productAim(situation)] as const)
-)
-
 /** The storable property's situations, each its own. */
 export const storableSituations = [
 	"attachment",
@@ -2239,74 +1733,183 @@ export const storableSituations = [
 	"one fact keyed past its first column"
 ] as const satisfies ReadonlyArray<StorableFeature>
 
-/**
- * A case that reaches `situation` on every draw: one fact keyed past its first column (pastFirstColumnCaseGen); or the
- * situation's witness, the shortest of storableCaseGen's cases a search found reaching it, each read by storableModel:
- * an attachment; heading groups; an empty heading; 34 vectors of 646 dimensions, a whole heading past an entry's
- * columns; a grouping by two texts of no bound; the least of a vector past an entry, one fact; a uuid, admitted; a
- * text of no bound first; a vector and a text past an entry.
- */
-const storableAim = (situation: (typeof storableSituations)[number]): Gen<StorableCase> => {
-	switch (situation) {
-		case "one fact keyed past its first column":
-			return pastFirstColumnCaseGen
-		case "wholeHeading":
-		case "fault columns":
-			return constant<StorableCase>({
-				stored: [{ kind: "vector", dimensions: 646 }],
-				shape: { kind: "wide", width: 34 }
+/** The unit-local keys property's check: a drawn level's derived relations keyed as proven, narrowest first. */
+export const judgeUnitLocal = (sketch: CaseSketch, c: Case<KeyFeature>): Effect.Effect<void> =>
+	Effect.sync(() => {
+		const built = buildSchema(sketch, { name: "Gen" })
+		if (Arr.some(built.derived, (d) => d.negationOverCond)) {
+			c.note("a negation over a level whose conditional count is numeric")
+		}
+		const analysis = succeeded(Result.flatMap(checkedIn(built.value), analysesOf))
+		for (const r of analysis.order) {
+			const name = r.name
+			keyRules(r)
+			const keys = Arr.map(r.keys, (k) => k.fields)
+			if (keys.length > 1) {
+				c.note("several keys")
+			}
+			if (r.wholeHeading) {
+				c.note("the whole heading")
+				assert.deepEqual<ReadonlyArray<ReadonlyArray<string>>>(keys, [keyOrder(r)])
+			}
+			if (r.card === "atMostOne") {
+				c.note("at most one fact")
+				const first = Arr.findFirst(r.heading, (col) => derivedKeyLayout([col]).ok)
+				assert.ok(Option.isSome(first), `${name}'s first representable column`)
+				assert.deepEqual(keys, [[first.value.name]])
+				assert.equal(r.wholeHeading, false)
+			}
+			assert.deepEqual(
+				Arr.map(r.read.keys, (k) => k.fields),
+				keys
+			)
+			const below = Arr.flatMap(r.reads, (read) => {
+				const lower = analysis.relations[read]
+				return lower === undefined ? [] : [lower.level]
 			})
-		case "attachment":
-			return constant<StorableCase>({
-				stored: [{ kind: "uuid" }],
-				shape: { kind: "attached", head: [] }
-			})
-		case "headingGroups":
-			return constant<StorableCase>({
-				stored: [{ kind: "uuid" }],
-				shape: { kind: "groups", head: [1], extra: 0 }
-			})
-		case "emptyHeading":
-			return constant<StorableCase>({
-				stored: [{ kind: "integer" }],
-				shape: { kind: "plain", head: [] }
-			})
-		case "inheritedKey":
-			return constant<StorableCase>({
-				stored: [{ kind: "uuid" }, { kind: "wildcard" }, { kind: "wildcard" }],
-				shape: { kind: "grouped", group: [1, 2, 3] }
-			})
-		case "oneFact":
-			return constant<StorableCase>({
-				stored: [{ kind: "uuid" }, { kind: "wildcard" }, { kind: "vector", dimensions: 660 }],
-				shape: { kind: "global", aggregates: [{ kind: "min", column: 2 }] }
-			})
-		case "admitted":
-			return constant<StorableCase>({
-				stored: [{ kind: "uuid" }],
-				shape: { kind: "plain", head: [0] }
-			})
-		case "fault unboundedText":
-			return constant<StorableCase>({
-				stored: [{ kind: "wildcard" }, { kind: "uuid" }],
-				shape: { kind: "plain", head: [1] }
-			})
-		case "fault btreeEntry":
-			return constant<StorableCase>({
-				stored: [
-					{ kind: "vector", dimensions: 671 },
-					{ kind: "text", max: 185 }
-				],
-				shape: { kind: "grouped", group: [2, 1] }
-			})
-	}
-}
+			if (below.length > 0) {
+				c.note("a level over a derived relation")
+			}
+			assert.equal(r.level, 1 + maxOf(below, 0), `${name}'s level`)
+		}
+	})
 
-/**
- * The storable property's space: storableCaseGen, and a steered case whose turn aims at a pending situation drawn at
- * it (storableAim), so the steered phase reaches every situation in at most as many cases as there are.
- */
-export const storableSpace: Aimed<StorableCase, StorableFeature> = aimed(
-	storableCaseGen,
-	Arr.map(storableSituations, (situation) => [situation, storableAim(situation)] as const)
-)
+/** The join keys property's check: a join's view keyed by exactly the minimal sets its relations' keys determine. */
+export const judgeJoin = (sketch: JoinSketch, c: Case<JoinFeature>): Effect.Effect<void> =>
+	Effect.gen(function* () {
+		const j = joinOf(sketch)
+		return yield* Effect.sync(() => {
+			const expected = minimalKeys(j, (r) => r.keys)
+			const d = defined(
+				succeeded(
+					Result.flatMap(
+						checkedIn(
+							runtimeSchema.extend(
+								[j.base.schema],
+								"Level5",
+								[runtimeDerived("D", j.definition, [])],
+								[],
+								[]
+							)
+						),
+						analysesOf
+					)
+				).relations["D"]
+			)
+			keyRules(d)
+			const minimal = Arr.map(expected, (k) => Arr.map(k, headName))
+			assert.ok(
+				Arr.every(d.keys, (k) => Arr.some(minimal, (m) => sameColumns(m, k.fields))),
+				"every key the view indexes is a minimal key of the join"
+			)
+			assertThat(
+				viewStated(d.read.keys),
+				setOf<ReadonlyArray<string>>(Arr.map(minimal, (k) => Arr.sort(k, Order.String)))
+			)
+			const reached = joinFeatures(j, expected)
+			c.noteAll(reached)
+			if (
+				Arr.contains(reached, "a join of several relations") &&
+				Arr.contains(reached, "a key narrower than the heading")
+			) {
+				c.pair("a join of several relations", "a key narrower than the heading")
+			}
+			if (
+				Arr.contains(reached, "a head out of its variables' order") &&
+				Arr.contains(reached, "several keys")
+			) {
+				c.pair("a head out of its variables' order", "several keys")
+			}
+		})
+	})
+
+/** The product keys property's check: a product's view, and a level above it, keyed by exactly their minimal keys. */
+export const judgeProduct = (sketch: ProductSketch, c: Case<ProductFeature>): Effect.Effect<void> =>
+	Effect.gen(function* () {
+		const p = productOf(sketch)
+		return yield* Effect.sync(() => {
+			const minimal = productMinimal(p)
+			const view = runtimeDerived("D", p.definition, [])
+			const level = runtimeSchema.extend([p.base.schema], "Level1", [view], [], [])
+			const above = aboveOf(p, minimal, view, level)
+			const analysis = succeeded(
+				Result.flatMap(
+					checkedIn(
+						above === undefined
+							? level
+							: runtimeSchema.extend(
+									[level],
+									"Level6",
+									[runtimeDerived("E", above.definition, [])],
+									[],
+									[]
+								)
+					),
+					analysesOf
+				)
+			)
+			productLaws(defined(analysis.relations["D"]), minimal)
+			if (above !== undefined) {
+				productLaws(defined(analysis.relations["E"]), above.minimal)
+			}
+			const reached = productFeatures(p, minimal)
+			c.noteAll(reached)
+			for (const first of ["four factors of two minimal keys each", "several rules"] as const) {
+				if (
+					Arr.contains(reached, first) &&
+					Arr.contains(reached, "a level reading the view whole")
+				) {
+					c.pair(first, "a level reading the view whole")
+				}
+			}
+		})
+	})
+
+/** The storable property's check: a definition refused with its typed cause, or keyed as it proves. */
+export const judgeStorable = (c: StorableCase, k: Case<StorableFeature>): Effect.Effect<void> =>
+	Effect.sync(() => {
+		const { base, definition } = storableOf(c)
+		const analyzed = Result.flatMap(
+			checkedIn(
+				runtimeSchema.extend([base], "Level2", [runtimeDerived("D", definition, [])], [], [])
+			),
+			analysesOf
+		)
+		const expected = storableModel(c)
+		if (expected.kind === "named") {
+			k.note(expected.feature)
+			const { reason } = refused(analyzed, "Refused", "a definition no view stores is refused")
+			assertVariant(reason, "_tag", "Refused")
+			assert.equal(reason.refusal, expected.refusal)
+			return
+		}
+		if (expected.kind === "refused") {
+			k.note(expected.cause.kind)
+			if (
+				expected.cause.kind === "wholeHeading" ||
+				expected.cause.kind === "inheritedKey" ||
+				expected.cause.kind === "oneFact"
+			) {
+				k.note(`fault ${expected.cause.fault.kind}`)
+			}
+			const { reason } = refused(
+				analyzed,
+				"DerivedRefused",
+				"a definition no view stores is refused"
+			)
+			assertVariant(reason, "_tag", "DerivedRefused")
+			assert.deepEqual(reason.cause, expected.cause)
+			return
+		}
+		k.note("admitted")
+		const d = defined(succeeded(analyzed).relations["D"])
+		keyRules(d)
+		assert.deepEqual<ReadonlyArray<ReadonlyArray<string>>>(
+			Arr.map(d.keys, (key) => key.fields),
+			expected.keys
+		)
+		assert.equal(d.wholeHeading, expected.wholeHeading)
+		if (c.shape.kind === "global" && Arr.headNonEmpty(Arr.headNonEmpty(expected.keys)) !== "a0") {
+			k.note("one fact keyed past its first column")
+		}
+	})
