@@ -816,7 +816,7 @@ const inUseFix = (failure: StatementFailure): string =>
  * refused folder is partially applied and resumes where it stopped, a change outside any migration, an immutable
  * relation's rows deleted and inserted again, never updated, which their guard refuses. Nothing for any other failure.
  */
-const rowsFix = (failure: StatementFailure): string =>
+export const rowsFix = (failure: StatementFailure): string =>
 	failure._tag === "ServerError" &&
 	failure.sqlstate === sqlstates.checkViolation &&
 	failure.column !== undefined &&

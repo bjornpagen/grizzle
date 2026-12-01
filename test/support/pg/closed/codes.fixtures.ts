@@ -24,6 +24,7 @@ import {
 } from "#compiler/public/schema.ts"
 import { closedBuilder } from "#compiler/schema/relation.ts"
 import { roleBuilder as role } from "#compiler/schema/world.ts"
+import type { SqlStatement } from "#compiler/sql/ast.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import { hexOfText, setText, setWidth } from "#test/support/closed/bit-text.ts"
 import {
@@ -38,6 +39,7 @@ import { generatedDraft, type Installed, type Version } from "#test/support/inst
 import { migrated, noObservation } from "#test/support/installed.ts"
 import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { fromSnapshot, noDeclarations } from "#test/support/migrate/kit.ts"
+import { planStatements } from "#test/support/migrate/review.ts"
 import { type RealInstallPlan } from "#test/support/oracle/install/real.ts"
 import { apply, noFurther, openMigrator } from "#test/support/pg/migrate/support.ts"
 import { type RawSession } from "#test/support/substrate/session.ts"
@@ -54,6 +56,8 @@ export interface Drafted {
 	readonly plan: RealInstallPlan
 	readonly snapshot: DeploySnapshot
 	readonly folder: FolderTexts
+	/** The statements the folder runs, as its draft states them (review.ts planStatements). */
+	readonly statements: ReadonlyArray<SqlStatement>
 	readonly codes: Codebook
 }
 
@@ -86,6 +90,7 @@ export const draftNext = (
 			plan: drafted.plan,
 			snapshot: drafted.snapshot,
 			folder: drafted.folder,
+			statements: planStatements(drafted.generated.plan),
 			codes: codebookOf(drafted.snapshot)
 		})
 	)

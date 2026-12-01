@@ -40,6 +40,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
+import { assertThat, containsElement, not } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
@@ -57,7 +58,7 @@ import {
 	type RowFeature,
 	rowCaseGen,
 	rowsOf,
-	validates,
+	validating,
 	versionOf
 } from "#test/pg/closed/row-renames.fixtures.ts"
 import {
@@ -194,8 +195,9 @@ export const aFunctionNamedByItsContentStandsAcrossARosterChangeExactlyWhenItsCo
 								)
 							}
 							if (keptBy(c, "heavy") && keptBy(c, "domain") && keptBy(c, "sets") && bitsKeptBy(c)) {
-								assert.ok(
-									!validates(next.folder),
+								assertThat(
+									next.statements,
+									not(containsElement(validating)),
 									"the migration validates nothing when heavy, the roster domain's CHECK and the bits domain's CHECK stand"
 								)
 							}

@@ -3,9 +3,9 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { array, element, type Gen, int, shuffled } from "@bjornpagen/testing/gen"
+import { anyOf, containsElement, fieldsAre, type Matcher } from "@bjornpagen/testing/matcher"
 import { type Swarm, swarm, weightOf } from "@bjornpagen/testing/swarm"
-import { Array as Arr, Effect, Option, String as Str } from "effect"
-import type { FolderTexts } from "#adapter/migrate/input.ts"
+import { Array as Arr, Effect, Option } from "effect"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import type { Declarations, Rename } from "#compiler/deploy/diff/plan.ts"
@@ -16,8 +16,8 @@ import { bit, closedId, generated, int4 } from "#compiler/public/fields.ts"
 import { type AnyRole, check, closed, relation, schema } from "#compiler/public/schema.ts"
 import { closedBuilder } from "#compiler/schema/relation.ts"
 import { roleBuilder as role } from "#compiler/schema/world.ts"
+import type { AlterDomainAction, AlterTableAction, SqlStatement } from "#compiler/sql/ast.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
-import { joined } from "#test/support/chunked.ts"
 import { setText, setWidth } from "#test/support/closed/bit-text.ts"
 import { type Installed, type Version } from "#test/support/install-migrate.ts"
 import { parsedName, roleNamesOf } from "#test/support/kernel/naming.ts"
@@ -521,9 +521,20 @@ export const insertItem = (m: Installed, id: number, code: number, size: number)
 	return `INSERT INTO ${printObjectName({ schema: table.schema, name: table.name })} (${column("id")}, ${column("kind")}, ${column("flags")}) VALUES (${id}::integer, ${code}::smallint, B'${setText(size, [code])}')`
 }
 
-/** Whether a drafted folder validates a constraint: a statement of its files holding VALIDATE CONSTRAINT. */
-export const validates = (folder: FolderTexts): boolean =>
-	Arr.some(folder.files, (file) => Str.includes("VALIDATE CONSTRAINT")(joined(file.text)))
+/**
+ * A statement that validates a constraint: an ALTER TABLE one of whose actions is a VALIDATE CONSTRAINT, or an ALTER
+ * DOMAIN whose action is, a domain's CHECK the roster's codes or a set's bits read among them.
+ */
+export const validating: Matcher<SqlStatement> = anyOf<SqlStatement>([
+	fieldsAre<Extract<SqlStatement, { readonly kind: "alterTable" }>>({
+		kind: "alterTable",
+		actions: containsElement(fieldsAre<AlterTableAction>({ kind: "validateConstraint" }))
+	}),
+	fieldsAre<Extract<SqlStatement, { readonly kind: "alterDomain" }>>({
+		kind: "alterDomain",
+		action: fieldsAre<AlterDomainAction>({ kind: "validateConstraint" })
+	})
+])
 
 /** Every caller, in its roster's order. */
 export const everyCaller: Arr.NonEmptyReadonlyArray<Caller> = callers
