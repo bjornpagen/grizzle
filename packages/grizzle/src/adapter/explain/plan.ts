@@ -18,9 +18,11 @@ import type { ServedTable, ServedTables } from "#compiler/plan/serve.ts"
  * What a node reads is named by the login's served file (served/forms.ts ServedFile tables), never parsed from
  * PostgreSQL's names: its table by schema and name, an index by name among its table's index names, a Bitmap Index
  * Scan's, which names no relation, among the table of its nearest ancestor that names one, its Bitmap Heap Scan. A
- * ChangeSet's carrier is no table: its rows are a function's of its settings' arrays (write/carriers/carriers.ts
- * carrierRead), a node that reads no relation. A table or index the file does not name is a plan the explain cannot
- * read, refused like an answer that is no plan.
+ * Function Scan of one function names it ("Function Name", and under VERBOSE its "Schema"), PostgreSQL's names kept as
+ * they are, since the served file names no function; a Function Scan of several (ROWS FROM) names none and reads none.
+ * A ChangeSet's carrier is no table: its rows are unnest's of its settings' arrays (write/carriers/carriers.ts
+ * carrierRead), a Function Scan. A table or index the file does not name is a plan the explain cannot read, refused like
+ * an answer that is no plan.
  */
 
 /** A node as PostgreSQL prints it, read for the members a Plan keeps; a relation, a schema or an index it does not name
@@ -102,6 +104,13 @@ const indexUnder = (heap: Heap, name: string): Result.Result<PlanTarget, string>
 /** What a node reads of `named`'s table whole: the relation the table stores. */
 const wholeOf = (named: Named): PlanTarget => ({ kind: "relation", relation: named.table.relation })
 
+/** The function `name` of `schema` a Function Scan evaluates, as PostgreSQL names it, or why none is: VERBOSE prints
+ * the schema of every function it names. */
+const functionOf = (name: string, schema: string | undefined): Result.Result<PlanTarget, string> =>
+	schema === undefined
+		? Result.fail(`the function ${name}, which the plan names in no schema`)
+		: Result.succeed({ kind: "function", function: { schema, name } })
+
 /** The table `relation` of `schema` by `installed`: the file's, or why none is. */
 const namedOf = (
 	relation: string,
@@ -123,6 +132,10 @@ const readingOf = (
 ): Result.Result<Reading, string> => {
 	const relation = node["Relation Name"]
 	const index = node["Index Name"]
+	const fn = node["Function Name"]
+	if (fn !== undefined) {
+		return Result.map(functionOf(fn, node.Schema), (on) => ({ on, heap }))
+	}
 	if (relation === undefined) {
 		return Result.map(
 			index === undefined ? Result.succeed(nothing) : indexUnder(heap, index),

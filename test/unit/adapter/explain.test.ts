@@ -34,6 +34,8 @@ export const eXPLAINFORMATJSONVERBOSEDecodingKeepsEachNodesTypeEstimatesAndChild
 			"a table read whole",
 			"an index scan",
 			"a bitmap index scan under its heap",
+			"a scan of one function",
+			"a scan of several functions",
 			"a plan refused",
 			"a temporary table refused"
 		] satisfies ReadonlyArray<Reached<PlanFeature>>,
@@ -69,6 +71,14 @@ export const eXPLAINFORMATJSONVERBOSEDecodingKeepsEachNodesTypeEstimatesAndChild
 					}
 					if (Arr.some(plans(expected), (p) => p.node === "Bitmap Index Scan")) {
 						k.note("a bitmap index scan under its heap")
+					}
+					if (Arr.some(targets, (t) => t.kind === "function")) {
+						k.note("a scan of one function")
+					}
+					if (
+						Arr.some(plans(expected), (p) => p.node === "Function Scan" && p.on.kind === "none")
+					) {
+						k.note("a scan of several functions")
 					}
 				}
 				if (c.root.children.length === 0) {
@@ -110,6 +120,19 @@ export const eXPLAINFORMATJSONVERBOSEDecodingKeepsEachNodesTypeEstimatesAndChild
 				replacement:
 					'\tif (relation === undefined || node.Schema === "pg_temp") {\n\t\treturn Result.map(',
 				why: "A node of the session's temporary schema is read as reading nothing, as a format 8 carrier's was, rather than refused as a table the served file does not name."
+			},
+			{
+				file: "packages/grizzle/src/adapter/explain/plan.ts",
+				original: '\t\t: Result.succeed({ kind: "function", function: { schema, name } })',
+				replacement:
+					'\t\t: Result.succeed({ kind: "function", function: { schema: "pg_catalog", name } })',
+				why: "A Function Scan's function is read in PostgreSQL's own schema whatever schema the plan names, so a declared function's call reads as one of PostgreSQL's of its name, and no test can tell machine's evaluation from another."
+			},
+			{
+				file: "packages/grizzle/src/adapter/explain/plan.ts",
+				original: "\tif (fn !== undefined) {",
+				replacement: "\tif (fn !== undefined && fn === node.Schema) {",
+				why: "A Function Scan names no function, read as reading nothing, as before the function target: a function's evaluation is no node a test can count."
 			}
 		]
 	})

@@ -17,16 +17,17 @@ import type { Json } from "#compiler/core/canonical.ts"
  * PostgreSQL names, its estimates drawn apart from each other so no two coincide by accident, reading nothing, a table
  * whole, a table through an index, a table by a bitmap whose Bitmap Index Scans name their index alone, or a table of
  * the session's temporary schema, which no served statement names (write/carriers/carriers.ts: a ChangeSet's carriers
- * travel in its transaction's settings), read whole, through an index or by a bitmap, beside members PostgreSQL prints
- * that the Plan drops. The answer's json text decodes to the tree's projection onto the Plan's fields, or is refused
+ * travel in its transaction's settings), read whole, through an index or by a bitmap, a Function Scan of one function,
+ * a declared one's or PostgreSQL's, or of several at once (ROWS FROM), beside members PostgreSQL prints that the Plan
+ * drops. The answer's json text decodes to the tree's projection onto the Plan's fields, or is refused
  * exactly where some node names a table the file does not hold, a temporary one among them, or an index its table does
  * not. The oracle is that projection, written from the documented mapping ("Node Type" to node, "Startup Cost", "Total
  * Cost", "Plan Rows" and "Plan Width" to the estimates, "Plans" to the children, "Schema" and "Relation Name" to the
  * relation the file names for that table, "Index Name" to that table's index by its name, under a Bitmap Heap Scan the
- * heap's table).
+ * heap's table, "Function Name" and "Schema" to the function a Function Scan evaluates, as PostgreSQL names it).
  *
  * Features: a leaf, a node with several children, a tree nested three deep, members the Plan drops, a table read
- * whole, an index scan, a bitmap index scan under its heap, a plan refused for a table or an index the file does not
+ * whole, an index scan, a bitmap index scan under its heap, a scan of one function, a scan of several, a plan refused for a table or an index the file does not
  * name, and one refused for a temporary table.
  */
 
@@ -36,6 +37,12 @@ const schemaNames = ["s0", "s1"] as const
 const tableNames = ["t0", "t1"] as const
 
 const indexNames = ["i0", "i1"] as const
+
+/** The schemas a Function Scan's function is drawn in, a case's own and PostgreSQL's, and the names it is drawn by, each
+ * name shared across schemas so a reading must keep its schema. */
+const functionSchemas = ["s0", "s1", "pg_catalog"] as const
+
+const functionNames = ["machine", "unnest"] as const
 
 /** A table the served file names: its place, the relation it stores, and its indexes. */
 interface TableDraw {
@@ -91,8 +98,8 @@ export const installedJson = (tables: ReadonlyArray<TableDraw>): Json =>
 /** How a node reads a temporary table: whole, through an index, or by a bitmap. */
 type TemporaryAccess = "whole" | "key" | "bitmap"
 
-/** What a drawn node reads: nothing, a table whole, a table through an index, a bitmap of a table, or a temporary
- * table. */
+/** What a drawn node reads: nothing, a table whole, a table through an index, a bitmap of a table, a temporary
+ * table, one function, or several functions at once. */
 type Read =
 	| { readonly kind: "none" }
 	| { readonly kind: "scan"; readonly schema: number; readonly table: number }
@@ -109,6 +116,8 @@ type Read =
 			readonly bitmaps: ReadonlyArray<number>
 	  }
 	| { readonly kind: "temporary"; readonly access: TemporaryAccess }
+	| { readonly kind: "function"; readonly schema: number; readonly name: number }
+	| { readonly kind: "functions" }
 
 interface Estimates {
 	readonly startup: number
@@ -178,7 +187,9 @@ const readGen: Gen<Read> = oneOf<Read>([
 	(source) => ({
 		kind: "temporary",
 		access: source.draw(element(["whole", "key", "bitmap"] as const))
-	})
+	}),
+	(source) => ({ kind: "function", schema: source.draw(int(0, 2)), name: source.draw(place) }),
+	() => ({ kind: "functions" })
 ])
 
 /** The types PostgreSQL names a node reading a temporary table by, by how it reads it. */
@@ -201,6 +212,9 @@ const typeOf = (read: Read): Gen<string> => {
 			return element(["Bitmap Heap Scan"] as const)
 		case "temporary":
 			return temporaryTypes[read.access]
+		case "function":
+		case "functions":
+			return element(["Function Scan"] as const)
 	}
 }
 
@@ -274,6 +288,13 @@ const readJson = (read: Read): Readonly<Record<string, Json>> => {
 				Schema: "pg_temp",
 				...(read.access === "key" ? { "Index Name": temporaryKey } : {})
 			}
+		case "function":
+			return {
+				"Function Name": functionNames[read.name] ?? "",
+				Schema: functionSchemas[read.schema] ?? ""
+			}
+		case "functions":
+			return {}
 	}
 }
 
@@ -328,9 +349,18 @@ const indexTarget = (table: TableDraw, index: number): PlanTarget | undefined =>
 const targetOf = (c: Case, read: Read): PlanTarget | undefined => {
 	switch (read.kind) {
 		case "none":
+		case "functions":
 			return { kind: "none" }
 		case "temporary":
 			return undefined
+		case "function":
+			return {
+				kind: "function",
+				function: {
+					schema: functionSchemas[read.schema] ?? "",
+					name: functionNames[read.name] ?? ""
+				}
+			}
 		case "scan":
 		case "heap": {
 			const table = tableAt(c, read.schema, read.table)
@@ -402,5 +432,7 @@ export type PlanFeature =
 	| "a table read whole"
 	| "an index scan"
 	| "a bitmap index scan under its heap"
+	| "a scan of one function"
+	| "a scan of several functions"
 	| "a plan refused"
 	| "a temporary table refused"

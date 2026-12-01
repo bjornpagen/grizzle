@@ -2,7 +2,6 @@
 
 import { aimed, array, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Order, Record as Rec, Result } from "effect"
-import type { Plan } from "#adapter/types/db.ts"
 import { checkQuery } from "#compiler/check/index.ts"
 import { isRecord } from "#compiler/core/record.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
@@ -46,9 +45,9 @@ import { fullWorld } from "#test/support/worlds.ts"
  * GRADING-SQL's machine reads its bound queries: `alone` reads a's rows at the session and the seed its parameters bind;
  * `pair` a's and b's in one rule; `either` a's and c's, a union of two rules; `each` a's and b's in one rule per
  * Session(session, seed), the call over its region's variables; and `land`, a ChangeSet of one stratum, writes a's rows
- * into OutA, b's into OutB and c's into OutC at its parameters, three members of one statement. No program reads a
- * relation parameter, so the Function Scans a statement plans are its calls of machine and one unnest of each field it
- * reads.
+ * into OutA, b's into OutB and c's into OutC at its parameters, three members of one statement. A statement's plan
+ * names the function each Function Scan evaluates, so its calls of machine are its scans of machine, apart from the
+ * unnest of each field it reads.
  */
 
 /** A text of a field, short: an item's v and the row's flow. */
@@ -590,19 +589,6 @@ export const answeredTexts = (rows: ReadonlyArray<unknown>): ReadonlyArray<strin
 		Arr.map(rows, (r) => (isRecord(r) ? rowText(r) : "not a row")),
 		Order.String
 	)
-
-/** The fields of machine's row a program reads (readSlots), and so the unnests its statement plans. */
-const fieldReads = (program: Program): number => readSlots[program].length
-
-/**
- * The calls of machine a statement plans: its Function Scans beyond the one unnest each field it reads plans
- * (fieldReads), every other Function Scan of its plan a call of machine (functionScans).
- */
-export const machineScans = (
-	plans: ReadonlyArray<{ readonly plan: Plan }>,
-	program: Program,
-	scans: (plan: Plan) => number
-): number => Arr.reduce(plans, 0, (n: number, p) => n + scans(p.plan)) - fieldReads(program)
 
 /** What a case reaches beside its program, by its draw and its outcome. */
 export type OutcomeFeature =

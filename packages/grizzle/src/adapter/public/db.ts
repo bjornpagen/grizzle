@@ -53,6 +53,7 @@ export type {
 	MemberCalls,
 	MemberHandle,
 	Plan,
+	PlanFunction,
 	PlanIndex,
 	PlanTarget,
 	ReadExplain,

@@ -265,18 +265,34 @@ export interface PlanIndex {
 }
 
 /**
- * What a plan node reads or writes, as the login's served file names the installation, never parsed back from
- * PostgreSQL's names:
- * - `relation`: a relation's table, an authored or a stored derived relation's, by the relation's declared name, read
- *   whole or by a bitmap (Seq Scan, Bitmap Heap Scan), or written (Insert, Update, Delete, Merge);
- * - `index`: a relation read through one of its indexes (Index Scan, Index Only Scan, Bitmap Index Scan);
- * - `none`: no relation, as a join, a sort, an aggregate or a scan of a CTE, a function or VALUES reads none, a
- *   ChangeSet's carrier among them, whose rows are its settings' arrays (write/carriers/carriers.ts carrierRead).
+ * A function a Function Scan evaluates, as PostgreSQL's EXPLAIN (VERBOSE) names it: its schema and its name, a
+ * declared function's in the installation's schema, one of PostgreSQL's in pg_catalog (unnest among them). Unlike a
+ * relation, a function is not named by the served file, which names no function.
+ */
+export interface PlanFunction {
+	readonly schema: string
+	readonly name: string
+}
+
+/**
+ * What a plan node reads or writes:
+ * - `relation`: a relation's table, an authored or a stored derived relation's, by the relation's declared name as the
+ *   login's served file names it, never parsed back from PostgreSQL's names, read whole or by a bitmap (Seq Scan,
+ *   Bitmap Heap Scan), or written (Insert, Update, Delete, Merge);
+ * - `index`: a relation read through one of its indexes, as the served file names both (Index Scan, Index Only Scan,
+ *   Bitmap Index Scan);
+ * - `function`: the one function a Function Scan evaluates (PlanFunction), a declared function's call or one of
+ *   PostgreSQL's, as the unnest a field of a function's row is read by, or a ChangeSet's carrier of one column, whose
+ *   rows are its setting's array (write/carriers/carriers.ts carrierRead);
+ * - `none`: no relation and no one function, as a join, a sort, an aggregate, a scan of a CTE or of VALUES, or a
+ *   Function Scan of several functions at once (ROWS FROM), which PostgreSQL names none of, a carrier of several
+ *   columns among them.
  */
 export type PlanTarget =
 	| { readonly kind: "none" }
 	| { readonly kind: "relation"; readonly relation: string }
 	| { readonly kind: "index"; readonly relation: string; readonly index: PlanIndex }
+	| { readonly kind: "function"; readonly function: PlanFunction }
 
 /**
  * One node of PostgreSQL's plan of a statement: its node type as PostgreSQL names it ("Index Scan", "Hash Join", ...),

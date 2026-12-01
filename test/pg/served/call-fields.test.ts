@@ -11,17 +11,18 @@
  *   the served call fails, and its statement, run, raises SQLSTATE 22004, null_value_not_allowed.
  * - **Property (the evaluation):** a case draws the same and one statement that reads several fields of one call:
  *   `pair`, `either`, `each`, or `land`, a ChangeSet of one stratum whose three members write a's, b's and c's rows.
- *   Each statement's plan calls machine once, a Function Scan of its own beyond one unnest of each field it reads, which
- *   a correlated call runs once per binding of its rule; and `land` writes exactly machine's model's rows of each
- *   field, or nothing where the call is refused.
+ *   Each statement's plans evaluate machine exactly once, one Function Scan of machine and of no other declared
+ *   function (test/support/calls.ts declaredEvaluations), which a correlated call runs once per binding of its rule;
+ *   and `land` writes exactly machine's model's rows of each field, or nothing where the call is refused.
  * - **Oracle:** the reference evaluator over machine's model, a second reading of its body, and PostgreSQL's plan.
  * - **Features:** each program and statement, an empty field, a repeated row read once, each refusal, rows answered.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
+import { assertThat, elementsAre, fieldsAre } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Result } from "effect"
+import { Effect, Formatter, Result } from "effect"
 import { memberExplains, memberCalls } from "#adapter/db/handles.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import {
@@ -37,7 +38,6 @@ import {
 	fieldsTemplate,
 	landedOf,
 	landingOf,
-	machineScans,
 	paramsOf,
 	programsOf,
 	readCaseGen,
@@ -45,7 +45,7 @@ import {
 	sharingCaseGen,
 	worldOf
 } from "#test/pg/served/call-fields.fixtures.ts"
-import { functionScans, readOnce, writeOnce } from "#test/support/calls.ts"
+import { declaredEvaluations, readOnce, writeOnce } from "#test/support/calls.ts"
 import { loadMigrated } from "#test/support/install-migrate.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -218,10 +218,10 @@ export const aStatementThatReadsSeveralFieldsOfOneCallCallsItOnce = property.exp
 										const input = { params: paramsOf(c), facts: {} }
 										const explains = memberExplains(db, loaded.tables, read)
 										const plans = yield* explains.explain(input)
-										assert.equal(
-											machineScans(plans, statement, functionScans),
-											1,
-											`${statement} plans one call of machine for every field it reads: ${Formatter.format(Arr.map(plans, (p) => functionScans(p.plan)))}`
+										assertThat(
+											declaredEvaluations(plans),
+											elementsAre([fieldsAre({ name: "machine" })]),
+											`${statement} evaluates machine once for every field it reads`
 										)
 										if (statement !== "land") {
 											return
@@ -346,10 +346,10 @@ export const aReadWhoseAttachmentsReadOneCallAtTheirParentsKeyAnswersWhatEachFie
 										}
 										notes.note(c.sessions.length > 1 ? "several sessions" : "one session")
 										const plans = yield* explains.explain(input)
-										assert.equal(
-											Arr.reduce(plans, 0, (n: number, p) => n + functionScans(p.plan)) - 2,
-											1,
-											`attached plans one call of machine beside its two fields' unnests: ${Formatter.format(Arr.map(plans, (p) => functionScans(p.plan)))}`
+										assertThat(
+											declaredEvaluations(plans),
+											elementsAre([fieldsAre({ name: "machine" })]),
+											"attached evaluates machine once for both its attachments"
 										)
 										for (const [field, each] of [
 											["a", a.success],

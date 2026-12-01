@@ -5,8 +5,9 @@
  * - **Property:** a case draws sessions with their shifts and lines, closes some by an Attempt, and answers one, which
  *   may be none of them. The served ChangeSet `answer` inserts, in one stratum, the session's Attempt and its Values,
  *   both from `graded`, the rows of grade's call at the session's lines and shift read only where Open, the derived
- *   relation of sessions no Attempt holds, holds the session. Its explain plans one Function Scan of grade in each
- *   statement, the call both members read; and after it applies, Attempt and Value hold exactly what PostgreSQL's own
+ *   relation of sessions no Attempt holds, holds the session. Its statements' plans evaluate grade exactly once, one
+ *   Function Scan of grade and of no other declared function (test/support/calls.ts declaredEvaluations), the call both
+ *   members read; and after it applies, Attempt and Value hold exactly what PostgreSQL's own
  *   call gives an open session, beside the closed sessions' Attempts, and nothing new for a closed session or none.
  * - **Oracle:** PostgreSQL: the owner's direct call of grade at the session's array of lines and its shift, and the
  *   catalog's plan of each statement.
@@ -17,8 +18,9 @@
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { steered } from "@bjornpagen/testing/gen"
+import { assertThat, elementsAre, fieldsAre } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Result } from "effect"
+import { Effect, Formatter, Result } from "effect"
 import { memberExplains, memberCalls } from "#adapter/db/handles.ts"
 import {
 	drawnFeatures,
@@ -31,7 +33,7 @@ import {
 	worldOf,
 	writtenOf
 } from "#test/pg/served/call-writes.fixtures.ts"
-import { functionScans, writeOnce } from "#test/support/calls.ts"
+import { declaredEvaluations, writeOnce } from "#test/support/calls.ts"
 import { loadMigrated } from "#test/support/install-migrate.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -79,11 +81,10 @@ export const writesFromACallGuardedByADerivedRelationCallItOnceAndWriteTheGuarde
 											return assert.fail("a ChangeSet explains as a change")
 										}
 										const plans = yield* explains.explain(input)
-										const scans = Arr.map(plans, (p) => functionScans(p.plan))
-										assert.deepEqual(
-											Arr.filter(scans, (n) => n > 0),
-											[1],
-											`one statement calls grade, once, for both members: ${Formatter.format(scans)}`
+										assertThat(
+											declaredEvaluations(plans),
+											elementsAre([fieldsAre({ name: "grade" })]),
+											"answer evaluates grade once for both members"
 										)
 										const applied = yield* Effect.result(writeOnce(memberCalls(db, answer))(input))
 										if (Result.isFailure(applied)) {

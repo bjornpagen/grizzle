@@ -134,7 +134,10 @@ const nodesOf = (plan: ExecutedPlan): ReadonlyArray<ExecutedPlan> => [
 const scansOf = (statement: ExecutedStatement, relation: string): ReadonlyArray<ExecutedPlan> =>
 	Arr.filter(
 		nodesOf(statement.plan),
-		(n) => n.on.kind !== "none" && n.on.relation === relation && n.node !== "Bitmap Index Scan"
+		(n) =>
+			(n.on.kind === "relation" || n.on.kind === "index") &&
+			n.on.relation === relation &&
+			n.node !== "Bitmap Index Scan"
 	)
 
 /**

@@ -1,7 +1,7 @@
 import { Array as Arr, Effect, Option } from "effect"
 import type { OnceCalls, WrittenOutcome } from "#adapter/db/handles.ts"
 import type { DecodedRow } from "#adapter/reader/stream.ts"
-import type { Plan } from "#adapter/types/db.ts"
+import type { Plan, PlanFunction } from "#adapter/types/db.ts"
 import type { CallError, CallErrorOf } from "#compiler/live/index.ts"
 import { defect } from "#compiler/plan/runtime.ts"
 
@@ -67,10 +67,22 @@ export const writeOnce =
 			? calls.once(input)
 			: Effect.sync(() => defect("a write of a read member"))
 
+/** The functions a plan's Function Scans evaluate, one per scan, at any depth, each as PostgreSQL names it. */
+const evaluatedIn = (plan: Plan): ReadonlyArray<PlanFunction> => [
+	...(plan.on.kind === "function" ? [plan.on.function] : []),
+	...Arr.flatMap(plan.children, evaluatedIn)
+]
+
 /**
- * The Function Scan nodes of a plan, at any depth: each a function in a FROM list the statement calls once per row that
- * drives it, a declared function's or one of PostgreSQL's (unnest).
+ * The declared functions a member's statements evaluate, one per Function Scan of any of its plans: each a function in
+ * a FROM list a statement calls once per row that drives it, every one but PostgreSQL's own (pg_catalog's, the unnest
+ * a field of a function's row and a carrier are read by among them). A function a member evaluates once appears once,
+ * so a law of one evaluation per group is a count of its own scans, never of every Function Scan less PostgreSQL's.
  */
-export const functionScans = (plan: Plan): number =>
-	(plan.node === "Function Scan" ? 1 : 0) +
-	Arr.reduce(plan.children, 0, (n: number, child) => n + functionScans(child))
+export const declaredEvaluations = (
+	plans: ReadonlyArray<{ readonly plan: Plan }>
+): ReadonlyArray<PlanFunction> =>
+	Arr.filter(
+		Arr.flatMap(plans, (p) => evaluatedIn(p.plan)),
+		(f) => f.schema !== "pg_catalog"
+	)
