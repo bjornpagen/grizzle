@@ -20,7 +20,7 @@ export const isolationWrites = programProperty({
 	installs: docsInstalls,
 	focus: crossing,
 	steps: 10,
-	budget: { runs: 25, steered: 128 },
+	budget: { floor: 7, steered: 128 },
 	required: writesRequired,
 	realities: docsTenantRealities,
 	lead: leadsOf(directTransaction(writesRequired), dbSession(writesRequired)),

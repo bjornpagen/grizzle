@@ -20,6 +20,9 @@ import * as W from "#test/schedules/platform/world.ts"
 import { JAN } from "#test/support/platform/generate.ts"
 import { platformRange } from "#test/support/platform/model.ts"
 
+/** What this suite's own specification reaches, beside the races every suite notes: its planted situations. */
+type Planted = "a request one micro over the cap refused" | "the cap is hit exactly"
+
 const opFeatures = ["prior spend", "cap put", "caps given", "duplicate"] as const
 
 type OpFeature = (typeof opFeatures)[number]
@@ -82,7 +85,7 @@ export const capSketchGen: Gen<CapSketch> = weighted([
 const windowOf = (n: number) => platformRange(JAN + 60n * BigInt(n), JAN + 60n * BigInt(n) + 30n)
 
 export const resolveCap =
-	(k: CapSketch): Gen<Race> =>
+	(k: CapSketch): Gen<Race<Planted>> =>
 	(source) => {
 		const on = (feature: OpFeature): boolean => source.draw(keep(k.ops, feature))
 		const charges = Arr.map(k.charges, (c) => BigInt(c))
@@ -131,8 +134,11 @@ export const resolveCap =
 const judgeCap = (
 	e: ExplainedRun,
 	requestAt: (id: number) => { readonly charge: bigint } | undefined
-): { readonly departure: string | undefined; readonly reached: ReadonlyArray<RaceFeature> } => {
-	const reached: Array<RaceFeature> = []
+): {
+	readonly departure: string | undefined
+	readonly reached: ReadonlyArray<RaceFeature<Planted>>
+} => {
+	const reached: Array<RaceFeature<Planted>> = []
 	const committed = committedOf(e)
 	if (Option.contains(W.capIn(committed), W.spentIn(committed))) {
 		reached.push("planted: the cap is hit exactly")

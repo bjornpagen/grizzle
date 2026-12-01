@@ -126,7 +126,7 @@ export const transactionControlInAMigrationFileRefusesExactlyTheStatementsPostgr
 			kind: "specification",
 			name: "PostgreSQL's grammar of transaction control (gram.y TransactionStmt), per statement form"
 		},
-		budget: { runs: 600, steered: 0 },
+		budget: { floor: 150, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -211,7 +211,7 @@ export const theInputCheckBeforeAnyConnectionOrdersTheFoldersByNameAndTheFilesBy
 			kind: "specification",
 			name: "the chain's drafts in name order, each fault's refusal planted at its folder"
 		},
-		budget: { runs: 150, steered: inputSituations.length },
+		budget: { floor: 38, steered: inputSituations.length },
 		kept: [],
 		kills: [
 			{
@@ -523,7 +523,7 @@ export const thePlanSkipResumeRunOrRefuseBeforeAnyStatementRunsExactlyTheFolders
 			kind: "specification",
 			name: "the planner's documented order, restated over the chain's positions"
 		},
-		budget: { runs: 200, steered: planSituations.length },
+		budget: { floor: 50, steered: planSituations.length },
 		kept: [],
 		kills: [
 			{

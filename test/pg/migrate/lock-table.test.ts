@@ -77,7 +77,7 @@ export const lockTable = property.explore(aimed(caseGen, [["the ledger's lock", 
 	needs: { caseSubstrate: Substrate.fresh(baseSubstrate) },
 	situations: places satisfies ReadonlyArray<Reached<LockPlace>>,
 	/** Its pre-conversion budget: runs 12, coverage cases 32 (lock-table.test.ts at bf4f43bb). */
-	budget: { runs: 12, steered: 32 },
+	budget: { floor: 3, steered: 32 },
 	check:
 		({ caseSubstrate }, c: CaseOf<LockPlace>) =>
 		(x) =>
@@ -236,7 +236,7 @@ export const lockTablePreflight = property.explore(preflightGen, {
 	situations: ["the demand", "one below"] satisfies ReadonlyArray<
 		Reached<"the demand" | "one below">
 	>,
-	budget: { runs: 6, steered: 8 },
+	budget: { floor: 2, steered: 8 },
 	check:
 		({ caseSubstrate }, c: CaseOf<"the demand" | "one below">) =>
 		(x) =>

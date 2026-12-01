@@ -75,7 +75,7 @@ export const bodyFlags = property.explore(bodySpace, {
 			since: "2026-11-30"
 		}
 	],
-	budget: { runs: 43, steered: 52 },
+	budget: { floor: 11, steered: 52 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/names/flatten.ts",

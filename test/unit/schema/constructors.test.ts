@@ -29,10 +29,11 @@ import {
 	uniqueKeys,
 	weighted
 } from "@bjornpagen/testing/gen"
+import { assertThat, isSortedBy, multisetOf } from "@bjornpagen/testing/matcher"
 import { matching } from "@bjornpagen/testing/pattern"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { regex as arkregex } from "arkregex"
-import { Array as Arr, Effect, Option, Order, Record as Rec } from "effect"
+import { Array as Arr, Effect, Option, Order, Predicate, Record as Rec } from "effect"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import {
 	conjunctsOf,
@@ -174,7 +175,7 @@ export const relationRequiresANonemptyNameBuiltDescriptorsAndANonemptyDistinctPr
 		},
 		{
 			needs: {},
-			budget: { runs: 300, steered: 300 },
+			budget: { floor: 75, steered: 300 },
 			situations: [...relationDefects, "add a field", "drop a field"] satisfies ReadonlyArray<
 				Reached<RelationDefect | Mutation>
 			>,
@@ -291,7 +292,7 @@ export const closedRecordsARostersHandlesInDeclaredOrderTypesEachHandleAsACodeOf
 		},
 		{
 			needs: {},
-			budget: { runs: 200, steered: 200 },
+			budget: { floor: 50, steered: 200 },
 			situations: rosterDefects satisfies ReadonlyArray<Reached<RosterDefect>>,
 			check: (_, c: Case<RosterDefect>) => (s) =>
 				Effect.sync(() => {
@@ -382,7 +383,7 @@ export const closedRecordsAClosedRelationsRowsOnePerKeyOfItsRosterAgainstItsFiel
 		},
 		{
 			needs: {},
-			budget: { runs: 300, steered: 300 },
+			budget: { floor: 75, steered: 300 },
 			situations: [
 				...closedDefects,
 				"no payload",
@@ -485,15 +486,20 @@ export const closedRecordsAClosedRelationsRowsOnePerKeyOfItsRosterAgainstItsFiel
 					const desc = admitted.desc
 					assert.deepEqual(desc.key, ["id"])
 					assert.deepEqual(desc.fields["id"], descOf(rawClosedId(Key)))
-					const inSet = Arr.sort(rowHandles, Order.String)
-					assert.deepEqual(
-						Arr.map(desc.rows, (row) => row["id"]),
-						inSet,
-						"one fact per key, a repeat one fact, in the order of their keys"
+					const ids = Arr.map(desc.rows, (row) => row["id"])
+					assertThat(
+						ids,
+						multisetOf<LiteralDesc | undefined>(rowHandles),
+						"one fact per key, a repeat one fact"
+					)
+					assertThat(
+						Arr.filter(ids, Predicate.isString),
+						isSortedBy(Order.String),
+						"in the order of their keys"
 					)
 					assert.deepEqual(
-						Arr.map(desc.rows, (row) => admitted.written.get(row)),
-						Arr.map(inSet, (h) => rowHandles.indexOf(h)),
+						Arr.map(desc.rows, (row) => Option.fromUndefinedOr(admitted.written.get(row))),
+						Arr.map(desc.rows, (row) => Arr.findFirstIndex(rowHandles, (h) => h === row["id"])),
 						"each fact's row, the first written of its key"
 					)
 					for (const h of rowHandles) {
@@ -547,7 +553,7 @@ export const aLiteralOppositeAFieldRecordsTheValueAsWrittenInAComparisonAndAsThe
 		}),
 		{
 			needs: {},
-			budget: { runs: 600, steered: 600 },
+			budget: { floor: 150, steered: 600 },
 			situations: [
 				"real: rounded",
 				"real: special",
@@ -699,7 +705,7 @@ export const statementsOnNamesANonemptyListOfDistinctTermsOfTheHeadingInTheOrder
 		}),
 		{
 			needs: {},
-			budget: { runs: 200, steered: 200 },
+			budget: { floor: 50, steered: 200 },
 			situations: Arr.map(fieldListCases, featureOf) satisfies ReadonlyArray<
 				Reached<FieldListFeature>
 			>,
@@ -814,7 +820,7 @@ export const statementsContainedAndMirrorsRelateTwoSidesBuiltByOnOfOneWidth = pr
 	}),
 	{
 		needs: {},
-		budget: { runs: 200, steered: 200 },
+		budget: { floor: 50, steered: 200 },
 		situations: Arr.flatMap(["contained", "mirrors"] as const, (st) =>
 			Arr.map(
 				["related", "widths differ", "a bare relation"] as const,
@@ -881,7 +887,7 @@ export const statementsCheckRecordsTheRowPredicateOverItsOwnRowLiteralsAdoptingT
 		}),
 		{
 			needs: {},
-			budget: { runs: 300, steered: 300 },
+			budget: { floor: 75, steered: 300 },
 			situations: [...checkDefects, "a sum", "an untyped sum"] satisfies ReadonlyArray<
 				Reached<CheckDefect | "a sum" | "an untyped sum">
 			>,
@@ -959,7 +965,7 @@ export const schemaAndSchemaExtendRecordsEachRelationOfItsListUnderTheNameItCarr
 		},
 		{
 			needs: {},
-			budget: { runs: 200, steered: 200 },
+			budget: { floor: 50, steered: 200 },
 			situations: [...schemaDefects, "mirrors expanded"] satisfies ReadonlyArray<
 				Reached<SchemaDefect | "mirrors expanded">
 			>,
@@ -1066,7 +1072,7 @@ export const schemaAndSchemaExtendExtendsUnderItsOwnNameAndComputesDerivedLevels
 		}),
 		{
 			needs: {},
-			budget: { runs: 300, steered: 900 },
+			budget: { floor: 75, steered: 900 },
 			situations: [
 				...levelDefects,
 				"level 2",

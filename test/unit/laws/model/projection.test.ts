@@ -73,7 +73,7 @@ import {
 export const partialProjectionsLowerBy51sRulesEveryDrawnLawInstallsItsDDLGeneratedCASEColumnsKeysAndReferencesOverThemConstantColumnsDeferralAndMirrorsAsItsContainments =
 	property.explore(lawSpace, {
 		needs: {},
-		budget: { runs: 32, steered: situations.length },
+		budget: { floor: 8, steered: situations.length },
 		situations: situations satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, c: Case<Feature>) => (law) =>
 			Effect.sync(() => {

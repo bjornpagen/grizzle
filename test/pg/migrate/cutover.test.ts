@@ -98,7 +98,7 @@ export const theMigratorUnderTheIdentityCutoversDeltasEveryMigrationOfACutoverHi
 			kind: "second-implementation",
 			name: "the world model and its key mapping, judged by PostgreSQL's rows, a fresh install's catalog and its table_rewrite events"
 		},
-		budget: { runs: 3, steered: 32 },
+		budget: { floor: 1, steered: 32 },
 		kept: [],
 		kills: [
 			{

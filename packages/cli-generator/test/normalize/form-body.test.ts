@@ -68,7 +68,7 @@ export const formEncoding = property.explore(formSpace, {
 		name: "design 6.3's form rules and default contentType table, applied to the drawn body"
 	},
 	kept: [],
-	budget: { runs: 70, steered: 512 },
+	budget: { floor: 18, steered: 512 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/resolve/index.ts",

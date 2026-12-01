@@ -58,7 +58,7 @@ export const releasesEveryRoleUnderItsPrefix = property.explore(aimed(releasingG
 	 *   headroom: a situation the steered phase stops reaching fails the search, never passes it
 	 * @revalidate a change to releasingGen, releaseAims or releaseFeatures; a kill added; the runner's floor or steering
 	 */
-	budget: { runs: 1, steered: 3 },
+	budget: { floor: 1, steered: 3 },
 	situations: releaseFeatures satisfies ReadonlyArray<Reached<ReleaseFeature>>,
 	check: (resources, c: Case<ReleaseFeature>) => (p) =>
 		Effect.provideServiceEffect(

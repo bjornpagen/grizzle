@@ -74,7 +74,7 @@ export const thePublicBoundaryAnswersEveryPagedMembersWindowByTheREADMEsSpecific
 			kind: "specification",
 			name: "README Reading's window: its four anchors, a size of at least 1, a key its comparators' codecs admit"
 		},
-		budget: { runs: 2000, steered: 0 },
+		budget: { floor: 500, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -121,7 +121,7 @@ export const thePublicBoundaryAdmitsABuiltSchemaAtTheSchemaDoorAndRefusesEveryOt
 				kind: "specification",
 				name: "a schema door takes a value schema(...) built and refuses anything else"
 			},
-			budget: { runs: 500, steered: 0 },
+			budget: { floor: 125, steered: 0 },
 			kept: [],
 			kills: [
 				{

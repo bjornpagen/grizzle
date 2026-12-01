@@ -68,7 +68,7 @@ import { Lab } from "#test/unit/check/schemas.ts"
 export const aLiteralAtATypedSlotIsNoLiteralOfAnotherHostKindOrRangeRefusedOutsideItsDomainOrLanguageAndAdmittedWithin =
 	property.explore(slotSpace, {
 		needs: {},
-		budget: { runs: 300, steered: literalSituations.length },
+		budget: { floor: 75, steered: literalSituations.length },
 		situations: literalSituations satisfies ReadonlyArray<Reached<LiteralFeature>>,
 		check:
 			(_, c: Case<LiteralFeature>) =>
@@ -125,7 +125,7 @@ export const aLiteralAtATypedSlotIsNoLiteralOfAnotherHostKindOrRangeRefusedOutsi
 export const aQuerysDomainsAreOneDescriptorPerNameAcrossTheQueryAndItsSchemaANameDeclaredWithTwoRefusedWithThatName =
 	property.explore(domainCaseSpace, {
 		needs: {},
-		budget: { runs: 100, steered: domainSituations.length },
+		budget: { floor: 25, steered: domainSituations.length },
 		situations: domainSituations satisfies ReadonlyArray<Reached<DomainFeature>>,
 		check: (_, k: Case<DomainFeature>) => (c) =>
 			Effect.sync(() => {
@@ -181,7 +181,7 @@ export const aQuerysDomainsAreOneDescriptorPerNameAcrossTheQueryAndItsSchemaANam
 export const aFaultPlantedInAGeneratedQueryIsRefusedWithItsReasonAtTheLocationItDeterminesAndTheQueryWithoutItIsAdmitted =
 	property.explore(faultSpace, {
 		needs: {},
-		budget: { runs: 200, steered: faultSituations.length },
+		budget: { floor: 50, steered: faultSituations.length },
 		situations: faultSituations satisfies ReadonlyArray<Reached<FaultFeature>>,
 		check: (_, k: Case<FaultFeature>) => (sketch) =>
 			Effect.sync(() => {

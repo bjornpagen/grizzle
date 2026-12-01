@@ -108,7 +108,7 @@ export const contentParameters = property.explore(runs, {
 		name: "the query's pairs parsed back to the values given, the header's and the cookie's text as given, and exit 2 with no connection for a fault"
 	},
 	kept: [],
-	budget: { runs: 12, steered: 30 },
+	budget: { floor: 3, steered: 30 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",

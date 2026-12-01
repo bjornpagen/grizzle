@@ -105,7 +105,7 @@ export const netContainmentOnPostgreSQL19PostgreSQLsTheHostsAndASecondImplementa
 			kind: "second-implementation",
 			name: "Node's BlockList's subnet of an address, beside PostgreSQL's own operators"
 		},
-		budget: { runs: 60, steered: 60 },
+		budget: { floor: 15, steered: 60 },
 		kept: [],
 		kills: [
 			{

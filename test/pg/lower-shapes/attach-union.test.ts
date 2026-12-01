@@ -63,7 +63,7 @@ export const anAttachmentOverAUnionOfRulesReadsEachArmByItsParentsKeysSoItsWorkI
 			kind: "universal",
 			name: "the host's files of every document of the package read, and bound: the rows each arm's relations' scans read are at most those the documents' keys match at two corpus sizes, and the buffers they touch grow by less than half as much as the corpus does"
 		},
-		budget: { runs: 1, steered: 200 },
+		budget: { floor: 1, steered: 200 },
 		kept: [],
 		kills: [
 			{

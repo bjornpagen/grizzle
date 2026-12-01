@@ -150,7 +150,7 @@ export const theWhiteSpacePreimagesOfALanguageHoldExactlyTheTextsTheirFacetSends
 			kind: "second-implementation",
 			name: "ECMAScript's RegExp test of the language and of each pre-image, against grizzle-text's replaced and collapsed of each text"
 		},
-		budget: { runs: 600, steered: 0 },
+		budget: { floor: 150, steered: 0 },
 		kept: [],
 		kills: [
 			{

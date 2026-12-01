@@ -153,7 +153,7 @@ export const worldRaceSuite = <C>(spec: {
 			kind: "second-implementation",
 			name: "the worlds model, stepped through every serial order of the race's actions: each run's observations and what it committed, read back as the owner"
 		},
-		budget: { runs: raceRuns, steered: raceRuns },
+		budget: { floor: Math.ceil(raceRuns / 4), steered: raceRuns },
 		kept: spec.kept,
 		kills: spec.kills
 	})

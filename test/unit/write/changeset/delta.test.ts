@@ -113,7 +113,7 @@ const zsetKills = [
 export const aWritesChangeSummedAsAZSetEqualsTheOraclesNettingOfDeltasAndCountsForEverySequenceOfPerStratumChanges =
 	property.explore(sequences, {
 		needs: {},
-		budget: { runs: 1000, steered: 200 },
+		budget: { floor: 250, steered: 200 },
 		situations: [
 			"a fact two members of a stratum made present",
 			"a fact two members of a stratum made absent",
@@ -279,7 +279,7 @@ export const relationIdentityIdentifiesAConvertedFactExactlyAsTheBoundarysFactId
 			] as const,
 		{
 			needs: {},
-			budget: { runs: 200, steered: 0 },
+			budget: { floor: 50, steered: 0 },
 			situations: [],
 			check:
 				() =>

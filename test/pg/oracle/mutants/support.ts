@@ -1,4 +1,5 @@
 import type { Gen } from "@bjornpagen/testing/gen"
+import { property } from "@bjornpagen/testing/property"
 import type { PgCluster } from "@bjornpagen/testing/resources"
 import { Array as Arr, type Context, Effect } from "effect"
 import type { QueryCase } from "#test/support/oracle/gen/case.ts"
@@ -60,7 +61,7 @@ export const runMutant = (
 			gen,
 			{
 				situations: ["mutation applied", "nonempty"] satisfies ReadonlyArray<MutantFeature>,
-				budget: { runs: within, steered: within },
+				budget: { floor: Math.ceil(within / 4), steered: within },
 				oracle: {
 					kind: "second-implementation",
 					name: "the conservative lowering, whose raw text sets the mutant must break"
@@ -99,7 +100,8 @@ export const runMutant = (
 					if (!outcome.comparison.equal) {
 						return yield* comparisonFailed(outcome)
 					}
-				})
+				}),
+			property.explore
 		)
 		return { result, harnessErrors }
 	}).pipe(Effect.scoped)
@@ -127,7 +129,7 @@ export const runAgainstReference = (
 			{
 				situations: [],
 				/** The old reference suite's kill population: runs 500, no coverage (reference.test.ts at 4fbc3e95). */
-				budget: { runs: within, steered: 0 },
+				budget: { floor: Math.ceil(within / 4), steered: 0 },
 				oracle: {
 					kind: "second-implementation",
 					name: "the brute-force reference evaluator, which the I1 mutant must break"
@@ -146,7 +148,8 @@ export const runAgainstReference = (
 					if (outcome !== undefined && !outcome.comparison.equal) {
 						return yield* comparisonFailed(outcome)
 					}
-				})
+				}),
+			property.explore
 		)
 		return { result, harnessErrors }
 	}).pipe(Effect.scoped)

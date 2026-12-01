@@ -334,7 +334,7 @@ export const decidesAsTheReferenceOn = (config: GenConfig, stated: OracleStated)
 		),
 		{
 			needs: {},
-			budget: { runs: 1500, steered: stated.situations.length },
+			budget: { floor: 375, steered: stated.situations.length },
 			situations: stated.situations,
 			check: (_, c: Case<OracleFeature>) => (drawn) =>
 				Effect.sync(() => {

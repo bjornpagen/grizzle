@@ -889,7 +889,7 @@ const rebuiltWithMeta = (dag: ValidDag, analysis: LogicalAnalysis): ValidDag => 
 export const restatedOn = <S>(draw: CaseDraw<S>, stated: Stated<RestatedFeature>): Property =>
 	property.explore(aimedAt(draw, stated.situations, restatedAim), {
 		needs: {},
-		budget: { runs: evidenceRuns, steered: stated.situations.length },
+		budget: { floor: Math.ceil(evidenceRuns / 4), steered: stated.situations.length },
 		situations: stated.situations,
 		check:
 			(_, c: Case<RestatedFeature>) =>
@@ -986,7 +986,7 @@ interface Stated<F extends string> {
 export const holdsOn = <S>(draw: CaseDraw<S>, stated: Stated<HoldsFeature>): Property =>
 	property.explore(aimedAt(draw, stated.situations, holdsAim), {
 		needs: {},
-		budget: { runs: evidenceRuns, steered: stated.situations.length },
+		budget: { floor: Math.ceil(evidenceRuns / 4), steered: stated.situations.length },
 		situations: stated.situations,
 		check:
 			(_, c: Case<EvidenceFeature>) =>
@@ -1077,7 +1077,7 @@ const claimsOf = (props: Props) => ({
 export const sharedOn = <S>(draw: CaseDraw<S>, stated: Stated<SharedFeature>): Property =>
 	property.explore(aimedAt(draw, stated.situations, sharedAim), {
 		needs: {},
-		budget: { runs: evidenceRuns, steered: stated.situations.length },
+		budget: { floor: Math.ceil(evidenceRuns / 4), steered: stated.situations.length },
 		situations: stated.situations,
 		check:
 			(_, c: Case<SharedFeature>) =>
@@ -1181,7 +1181,7 @@ type VersionFeature =
 export const versionsOn = <S>(draw: CaseDraw<S>, stated: Stated<VersionFeature>): Property =>
 	property.explore(aimedAt(draw, stated.situations, versionsAim), {
 		needs: {},
-		budget: { runs: evidenceRuns, steered: stated.situations.length },
+		budget: { floor: Math.ceil(evidenceRuns / 4), steered: stated.situations.length },
 		situations: stated.situations,
 		check:
 			(_, c: Case<VersionFeature>) =>
@@ -1257,7 +1257,7 @@ export const versionsOn = <S>(draw: CaseDraw<S>, stated: Stated<VersionFeature>)
 export const idempotentOn = <S>(draw: CaseDraw<S>, stated: Stated<IdempotenceFeature>): Property =>
 	property.explore(aimedAt(draw, stated.situations, idempotentAim), {
 		needs: {},
-		budget: { runs: evidenceRuns, steered: stated.situations.length },
+		budget: { floor: Math.ceil(evidenceRuns / 4), steered: stated.situations.length },
 		situations: stated.situations,
 		check:
 			(_, c: Case<IdempotenceFeature>) =>

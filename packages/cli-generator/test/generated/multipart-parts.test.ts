@@ -82,7 +82,7 @@ export const multipartParts = property.explore(parts, {
 		name: "the reference multipart reader (multipart.ts), and exit 2 with no connection for a planted fault"
 	},
 	kept: [],
-	budget: { runs: 12, steered: 30 },
+	budget: { floor: 3, steered: 30 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/multipart.ts",

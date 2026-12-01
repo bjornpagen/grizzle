@@ -49,7 +49,7 @@ export const admission = property.explore(steered(editGen), {
 	needs: { caseSubstrate: Substrate.fresh(baseSubstrate) },
 	situations: Arr.map(editKinds, featureOf) satisfies ReadonlyArray<Reached<EditFeature>>,
 	/** Its pre-conversion budget: runs 6, coverage cases 120 (admission.test.ts at bf4f43bb). */
-	budget: { runs: 6, steered: 120 },
+	budget: { floor: 2, steered: 120 },
 	check:
 		({ caseSubstrate }, c: Case<EditFeature>) =>
 		(edit) =>

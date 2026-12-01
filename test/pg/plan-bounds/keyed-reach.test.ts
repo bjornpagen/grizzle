@@ -53,7 +53,7 @@ export const everyScanOfAKeyedRelationBindsEveryKeyColumnTheCallBindsThroughEver
 			kind: "postgresql",
 			name: "PostgreSQL's plan of every statement a call sends under the advice its frame held, as installed and replanned at scale: the plan laws, and each scan's binding by its target against the read's model"
 		},
-		budget: { runs: 16, steered: 16 },
+		budget: { floor: 4, steered: 16 },
 		show: Formatter.format,
 		kept: [
 			{

@@ -52,7 +52,7 @@ export const renames = property.explore(planGen, {
 		"two relations"
 	] satisfies ReadonlyArray<Reached<RenameFeature>>,
 	/** Its pre-conversion budget: runs 4, coverage cases 16 (renames.test.ts at bf4f43bb). */
-	budget: { runs: 4, steered: 16 },
+	budget: { floor: 1, steered: 16 },
 	check:
 		({ substrate }, c: Case<RenameFeature>) =>
 		(value) =>

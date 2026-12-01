@@ -138,7 +138,7 @@ export const emittedPackage = property.explore(packageSpace, {
 		name: "tsc over the emitted package, oxfmt's fixed point, the runtime's sources byte for byte and the lazy root's imports"
 	},
 	kept: [],
-	budget: { runs: 8, steered: 40 },
+	budget: { floor: 2, steered: 40 },
 	caseDeadline: 300_000,
 	kills: [
 		{
@@ -203,6 +203,6 @@ export const droppedService = property.explore(commandedCaseGen, {
 		name: "tsc refuses the package and names Servers, the service its commands require"
 	},
 	kept: [],
-	budget: { runs: 8, steered: 0 },
+	budget: { floor: 2, steered: 0 },
 	kills: []
 })

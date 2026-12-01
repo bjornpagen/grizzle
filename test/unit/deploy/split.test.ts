@@ -53,7 +53,7 @@ import {
 export const splittingANoTransactionFileIntoItsStatementsGeneratedSplitsExactlyAtTheSemicolonsThatEndStatements =
 	property.explore(fileSpace, {
 		needs: {},
-		budget: { runs: 500, steered: splitFeatures.length },
+		budget: { floor: 125, steered: splitFeatures.length },
 		situations: splitFeatures satisfies ReadonlyArray<Reached<SplitFeature>>,
 		check:
 			(_, c: Case<SplitFeature>) =>
@@ -149,7 +149,7 @@ const asciiLower = (text: string): string =>
 export const aReviewedStatementReadAgainstItsDraftIsWrittenAsDraftedExactlyWhenItHoldsTheDraftsTokensEachPlaceholderFilledByABalancedRun =
 	property.explore(draftSpace, {
 		needs: {},
-		budget: { runs: 300, steered: writtenSituations.length },
+		budget: { floor: 75, steered: writtenSituations.length },
 		situations: writtenSituations satisfies ReadonlyArray<Reached<WrittenFeature>>,
 		check: (_, c: Case<WrittenFeature>) => (d) =>
 			Effect.sync(() => {

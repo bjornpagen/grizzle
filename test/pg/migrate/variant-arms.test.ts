@@ -57,7 +57,7 @@ export const aVariantsArmsGrowByMigrationKeepingEveryStoredValue = property.expl
 		kind: "second-implementation",
 		name: "the values written, under the second version's handles"
 	},
-	budget: { runs: 12, steered: 12 },
+	budget: { floor: 3, steered: 12 },
 	kept: [],
 	kills: [
 		{
@@ -116,7 +116,7 @@ export const aVariantsSubsetWidensAndNarrowsByMigration = property.explore(subse
 		kind: "second-implementation",
 		name: "the values written, under the second version's subset"
 	},
-	budget: { runs: 12, steered: 12 },
+	budget: { floor: 3, steered: 12 },
 	kept: [],
 	kills: [
 		{

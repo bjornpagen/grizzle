@@ -19,6 +19,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { array, element, finite, int } from "@bjornpagen/testing/gen"
+import { allOf, assertThat, isSortedBy, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Order, String as Str } from "effect"
 import { maxStringLength } from "#compiler/core/canonical.ts"
@@ -148,15 +149,19 @@ export const aChangeSetKeysNoNativeMapByABoundValuesTextV8HashesByItsLength = pr
 							? note["body"]
 							: assert.fail("a bound note's body")
 					})
-					const distinct = Arr.sort(Arr.dedupe(bodies), Order.String)
-					assert.deepEqual(held, distinct, "one parameter per distinct body, in their texts' order")
+					const distinct = Arr.dedupe(bodies)
+					assertThat(
+						held,
+						allOf([isSortedBy(Order.String), setOf(distinct)]),
+						"one parameter per distinct body, in their texts' order"
+					)
 					c.note(distinct.length < bodies.length ? "equal bodies bound twice" : "different bodies")
 				}),
 		oracle: {
 			kind: "specification",
 			name: "one parameter per distinct value, no native keying by it"
 		},
-		budget: { runs: 40, steered: 0 },
+		budget: { floor: 10, steered: 0 },
 		kept: [],
 		kills: [
 			{

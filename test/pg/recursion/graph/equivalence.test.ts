@@ -1,3 +1,4 @@
+import { property } from "@bjornpagen/testing/property"
 /**
  * The optimized lowering with graph recognition against the conservative lowering on PostgreSQL 19.
  *
@@ -91,7 +92,7 @@ export const general = agreeOn({
 	 *   file or name), its generator or its situations; the runner's floor and steering (the toolchain's runner/search.ts,
 	 *   random.ts and limits.ts)
 	 */
-	budget: { runs: 61, steered: 48 },
+	budget: { floor: 16, steered: 48 },
 	kills: [
 		{
 			file: "packages/engine/src/lower/shapes/recursion/index.ts",
@@ -140,7 +141,7 @@ export const attached = agreeOn({
 	 *   file or name), its generator or its situations; the runner's floor and steering (the toolchain's runner/search.ts,
 	 *   random.ts and limits.ts)
 	 */
-	budget: { runs: 1, steered: 0 },
+	budget: { floor: 1, steered: 0 },
 	kills: [
 		{
 			file: "packages/engine/src/lower/shapes/attach-recursive/index.ts",
@@ -190,7 +191,7 @@ export const originFilter = agreeOn({
 	 *   file or name), its generator or its situations; the runner's floor and steering (the toolchain's runner/search.ts,
 	 *   random.ts and limits.ts)
 	 */
-	budget: { runs: 1, steered: 0 },
+	budget: { floor: 1, steered: 0 },
 	kills: [
 		{
 			file: "packages/engine/src/lower/optimize/graph/index.ts",
@@ -236,7 +237,7 @@ export const endpointFilter = agreeOn({
 	 *   file or name), its generator or its situations; the runner's floor and steering (the toolchain's runner/search.ts,
 	 *   random.ts and limits.ts)
 	 */
-	budget: { runs: 1, steered: 0 },
+	budget: { floor: 1, steered: 0 },
 	kills: [
 		{
 			file: "packages/engine/src/ir/expr.ts",
@@ -249,99 +250,103 @@ export const endpointFilter = agreeOn({
 })
 
 /** Fixed-length connected matches give the same set through joins and recursive CTEs, both optimized. */
-export const fixedLength = oracleProperty(fixedLengthCaseGen(defaultGraphLimits), {
-	situations: ["recursive CTE"] satisfies ReadonlyArray<Reached<GraphFeature>>,
-	perturb: "all",
-	oracle: {
-		kind: "universal",
-		name: "a fixed-length match through joins and through a hop-counting recursive CTE are one set, both optimized"
-	},
-	kept: [],
-	/**
-	 * Its search budget: 1 run of its rotating stream, so a floor of 1 (a quarter of the runs, rounded up), and no steered
-	 * case: its floor reaches every required situation. Its floor is fixed by its identity, so every run seed reaches its
-	 * situations and judges its kills alike.
-	 *
-	 * @limitKind measured
-	 * @owner test/pg/recursion/graph/equivalence.test.ts's property fixedLength, its search
-	 * @unit cases: the rotating stream's runs, and the steered phase's most
-	 * @scope one run of the property, on any run seed: its kept cases, its floor, its steered phase and its rotating
-	 *   stream
-	 * @evidence ~/.cache/grizzle/CULL-PAGEREC-notes: kills0.log, `toolchain-test kills test/pg/recursion
-	 *   test/pg/page/generated-optimized.test.ts` at the pre-conversion budgets, each kill's first red witness printed by
-	 *   a local line in the kills command's report, never committed; m1run.log and m2run.log with their run records
-	 *   m1run.json and m2run.json, `toolchain-test run` of the module at the budgets in @workload, every kill judged after
-	 *   its search and none answered by a cached verdict; final1.log and final1.json, the same at this budget under a
-	 *   verdict cache of its own; each run under TEST_SEED=2219874524, its budget rewritten for the run
-	 * @observed 2026-11-23 03:27 to 04:39 UTC
-	 * @environment cassowary, Ubuntu 26.04 on arm64 in AWS, 64 cores and 247 GiB, shared with other lanes' runs (1-minute
-	 *   load 390 to 550); PostgreSQL 19.0, the in-memory family grizzle-m-cull-pagerec, two members settled by
-	 *   toolchain-pg settle; grizzle f87b2aaab with test/pg/page's cull; vendor/toolchain 2cc4817; Node 26.13.1
-	 * @workload this property at { runs, steered } of { 250, 250 }, its pre-conversion budget (equivalence.test.ts
-	 *   `fixedLength` at 4fbc3e95), then { 1, 2000 }
-	 * @result At { 250, 250 }, 313 cases at f1bf91a2f's gate, its kill went red on floor case 0. Green, every required
-	 *   situation reached by a witness, and every kill killed at { 1, 2000 } (2 cases, 0 steered); and at { 1, 0 } again
-	 *   under a verdict cache of its own (final1). Worker CPU is a loaded machine's and not compared
-	 * @decision runs 1, the fewest a rotating stream runs, and steered 0: a floor of one case reaches its situation, and
-	 *   its kill is red on floor case 0 at every budget measured. The steered phase stops once every situation is reached,
-	 *   so its cap costs no case beyond those it runs. No headroom: a run that reaches fewer situations says which
-	 * @revalidate a red naming an unreached situation; a kill added or changed; an edit to the property's identity (its
-	 *   file or name), its generator or its situations; the runner's floor and steering (the toolchain's runner/search.ts,
-	 *   random.ts and limits.ts)
-	 */
-	budget: { runs: 1, steered: 0 },
-	kills: [
-		{
-			file: "packages/engine/src/core/identity.ts",
-			original:
-				"const isConversion = (text: string): boolean => parsedName(text).ok && conversionOf(text) === text",
-			replacement: "const isConversion = (text: string): boolean => false",
-			why: "Operator mutant (boolean-return) at packages/engine/src/core/identity.ts:432 in isConversion: `parsedName(text).ok && conversionOf(text) === text` becomes `false`; the property fails (lane CATCH, grizzle 0baff5d6)."
-		}
-	],
-	show: Formatter.format,
-	check: (notes: Case<GraphFeature>) => (c) =>
-		Effect.gen(function* () {
-			const seat = yield* OracleSeat
-			const schema = yield* seat.schema("graphfixed")
-			/** The features each root's lowering noted, the joins' and the recursive relation's. */
-			const noting: Note = (fs) => {
-				notes.noteAll(fs)
+export const fixedLength = oracleProperty(
+	fixedLengthCaseGen(defaultGraphLimits),
+	{
+		situations: ["recursive CTE"] satisfies ReadonlyArray<Reached<GraphFeature>>,
+		perturb: "all",
+		oracle: {
+			kind: "universal",
+			name: "a fixed-length match through joins and through a hop-counting recursive CTE are one set, both optimized"
+		},
+		kept: [],
+		/**
+		 * Its search budget: 1 run of its rotating stream, so a floor of 1 (a quarter of the runs, rounded up), and no steered
+		 * case: its floor reaches every required situation. Its floor is fixed by its identity, so every run seed reaches its
+		 * situations and judges its kills alike.
+		 *
+		 * @limitKind measured
+		 * @owner test/pg/recursion/graph/equivalence.test.ts's property fixedLength, its search
+		 * @unit cases: the rotating stream's runs, and the steered phase's most
+		 * @scope one run of the property, on any run seed: its kept cases, its floor, its steered phase and its rotating
+		 *   stream
+		 * @evidence ~/.cache/grizzle/CULL-PAGEREC-notes: kills0.log, `toolchain-test kills test/pg/recursion
+		 *   test/pg/page/generated-optimized.test.ts` at the pre-conversion budgets, each kill's first red witness printed by
+		 *   a local line in the kills command's report, never committed; m1run.log and m2run.log with their run records
+		 *   m1run.json and m2run.json, `toolchain-test run` of the module at the budgets in @workload, every kill judged after
+		 *   its search and none answered by a cached verdict; final1.log and final1.json, the same at this budget under a
+		 *   verdict cache of its own; each run under TEST_SEED=2219874524, its budget rewritten for the run
+		 * @observed 2026-11-23 03:27 to 04:39 UTC
+		 * @environment cassowary, Ubuntu 26.04 on arm64 in AWS, 64 cores and 247 GiB, shared with other lanes' runs (1-minute
+		 *   load 390 to 550); PostgreSQL 19.0, the in-memory family grizzle-m-cull-pagerec, two members settled by
+		 *   toolchain-pg settle; grizzle f87b2aaab with test/pg/page's cull; vendor/toolchain 2cc4817; Node 26.13.1
+		 * @workload this property at { runs, steered } of { 250, 250 }, its pre-conversion budget (equivalence.test.ts
+		 *   `fixedLength` at 4fbc3e95), then { 1, 2000 }
+		 * @result At { 250, 250 }, 313 cases at f1bf91a2f's gate, its kill went red on floor case 0. Green, every required
+		 *   situation reached by a witness, and every kill killed at { 1, 2000 } (2 cases, 0 steered); and at { 1, 0 } again
+		 *   under a verdict cache of its own (final1). Worker CPU is a loaded machine's and not compared
+		 * @decision runs 1, the fewest a rotating stream runs, and steered 0: a floor of one case reaches its situation, and
+		 *   its kill is red on floor case 0 at every budget measured. The steered phase stops once every situation is reached,
+		 *   so its cap costs no case beyond those it runs. No headroom: a run that reaches fewer situations says which
+		 * @revalidate a red naming an unreached situation; a kill added or changed; an edit to the property's identity (its
+		 *   file or name), its generator or its situations; the runner's floor and steering (the toolchain's runner/search.ts,
+		 *   random.ts and limits.ts)
+		 */
+		budget: { floor: 1, steered: 0 },
+		kills: [
+			{
+				file: "packages/engine/src/core/identity.ts",
+				original:
+					"const isConversion = (text: string): boolean => parsedName(text).ok && conversionOf(text) === text",
+				replacement: "const isConversion = (text: string): boolean => false",
+				why: "Operator mutant (boolean-return) at packages/engine/src/core/identity.ts:432 in isConversion: `parsedName(text).ok && conversionOf(text) === text` becomes `false`; the property fails (lane CATCH, grizzle 0baff5d6)."
 			}
-			const both = yield* runOracle(c, optimizedAt(noting, 0), optimizedAt(noting, 1), {
-				...defaultRunOptions,
-				schema: { kind: "named", name: schema }
-			})
-			const cmp = both.comparison
-			if (!cmp.equal) {
-				return yield* comparisonFailed(both)
-			}
-			if (both.right.kind === "reference") {
-				return yield* new PropertyFailed({
-					report: `no optimized program of root 1\n${printOutcome(both)}`
+		],
+		show: Formatter.format,
+		check: (notes: Case<GraphFeature>) => (c) =>
+			Effect.gen(function* () {
+				const seat = yield* OracleSeat
+				const schema = yield* seat.schema("graphfixed")
+				/** The features each root's lowering noted, the joins' and the recursive relation's. */
+				const noting: Note = (fs) => {
+					notes.noteAll(fs)
+				}
+				const both = yield* runOracle(c, optimizedAt(noting, 0), optimizedAt(noting, 1), {
+					...defaultRunOptions,
+					schema: { kind: "named", name: schema }
 				})
-			}
-			/**
-			 * Each root shows the form of what it reaches: the joins no recursion, the recursive relation
-			 * its one.
-			 */
-			const sides = [
-				[0, both.left.program],
-				[1, both.right.program]
-			] as const
-			for (const [which, program] of sides) {
-				const root = c.query.dag.roots[which]
-				if (root === undefined) {
+				const cmp = both.comparison
+				if (!cmp.equal) {
+					return yield* comparisonFailed(both)
+				}
+				if (both.right.kind === "reference") {
 					return yield* new PropertyFailed({
-						report: `no optimized program of root ${which}\n${printOutcome(both)}`
+						report: `no optimized program of root 1\n${printOutcome(both)}`
 					})
 				}
-				const unseen = formsBroken(root, program)
-				if (unseen !== undefined) {
-					return yield* new PropertyFailed({
-						report: `root ${which}: ${unseen}\n${printOutcome(both)}`
-					})
+				/**
+				 * Each root shows the form of what it reaches: the joins no recursion, the recursive relation
+				 * its one.
+				 */
+				const sides = [
+					[0, both.left.program],
+					[1, both.right.program]
+				] as const
+				for (const [which, program] of sides) {
+					const root = c.query.dag.roots[which]
+					if (root === undefined) {
+						return yield* new PropertyFailed({
+							report: `no optimized program of root ${which}\n${printOutcome(both)}`
+						})
+					}
+					const unseen = formsBroken(root, program)
+					if (unseen !== undefined) {
+						return yield* new PropertyFailed({
+							report: `root ${which}: ${unseen}\n${printOutcome(both)}`
+						})
+					}
 				}
-			}
-		})
-})
+			})
+	},
+	property.explore
+)

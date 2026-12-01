@@ -193,7 +193,7 @@ export const everyWorldTheExecutorPlansInstallsItsStrangerAndAnOpenBesideARolesO
 			kind: "second-implementation",
 			name: "the worlds model's open of a role beside its own login, against Db.open over the planned world's served files"
 		},
-		budget: { runs: 24, steered: 0 },
+		budget: { floor: 6, steered: 0 },
 		kept: [
 			{
 				token: ReplayToken(

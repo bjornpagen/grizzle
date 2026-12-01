@@ -62,7 +62,7 @@ export const aComparisonOfTextsThatReadNoRowInstallsAndJudgesEachRowByItsValueIn
 			kind: "specification",
 			name: "SQL's three-valued logic over the drawn texts ordered by code point, a closed read at an absent key NULL, a list value longer than a concatenation of literals DomainLiteral, and a schema that compiles installs"
 		},
-		budget: { runs: 24, steered: 48 },
+		budget: { floor: 6, steered: 48 },
 		kept: [
 			{
 				token: ReplayToken(

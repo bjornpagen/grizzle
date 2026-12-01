@@ -88,7 +88,7 @@ export const aReadOfTheFieldsOfAFunctionsRowAnswersTheReferencesRowsOfItsModel =
 	{
 		needs: Substrate.oneOf({ fields: fieldsTemplate }, Substrate.fresh),
 		situations: readFeatures,
-		budget: { runs: 32, steered: readFeatures.length },
+		budget: { floor: 8, steered: readFeatures.length },
 		check: (templates, notes: Case<FieldsFeature<ReadProgram>>) => (c) =>
 			Effect.scoped(
 				Effect.gen(function* () {
@@ -220,7 +220,7 @@ export const aStatementThatReadsSeveralFieldsOfOneCallCallsItOnce = property.exp
 	{
 		needs: Substrate.oneOf({ fields: fieldsTemplate }, Substrate.fresh),
 		situations: onceFeatures,
-		budget: { runs: 16, steered: onceFeatures.length },
+		budget: { floor: 4, steered: onceFeatures.length },
 		check: (templates, notes: Case<FieldsFeature<SharingProgram>>) => (c) =>
 			Effect.scoped(
 				Effect.gen(function* () {
@@ -346,7 +346,7 @@ export const aReadWhoseAttachmentsReadOneCallAtTheirParentsKeyAnswersWhatEachFie
 	property.explore(attachedCaseGen, {
 		needs: Substrate.oneOf({ fields: fieldsTemplate }, Substrate.fresh),
 		situations: attachedFeatures,
-		budget: { runs: 16, steered: attachedFeatures.length },
+		budget: { floor: 4, steered: attachedFeatures.length },
 		check: (templates, notes: Case<AttachedFeature>) => (c) =>
 			Effect.scoped(
 				Effect.gen(function* () {

@@ -104,7 +104,7 @@ export const theTextBoundAWrittenTextIsExactlyItsLinesJoinedWhenItFitsAndRefused
 		}),
 		{
 			needs: {},
-			budget: { runs: 300, steered: 300 },
+			budget: { floor: 75, steered: 300 },
 			situations: ["far within", "at the limit", "one past", "far past"] satisfies ReadonlyArray<
 				Reached<Bound>
 			>,
@@ -162,7 +162,7 @@ export const theTextBoundATextPastJavaScriptsLongestStringIsRefusedWithItsLength
 		}),
 		{
 			needs: {},
-			budget: { runs: 8, steered: 8 },
+			budget: { floor: 2, steered: 8 },
 			situations: ["the fewest lines past", "more lines past"] satisfies ReadonlyArray<
 				Reached<Past>
 			>,
@@ -217,7 +217,7 @@ export const theTextBoundAnEnclosureIsExactlyItsFrameAroundItsPartsWhenItFitsAnd
 		}),
 		{
 			needs: {},
-			budget: { runs: 300, steered: 300 },
+			budget: { floor: 75, steered: 300 },
 			situations: ["far within", "at the limit", "one past", "far past"] satisfies ReadonlyArray<
 				Reached<Bound>
 			>,

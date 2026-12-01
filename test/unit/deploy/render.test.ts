@@ -36,7 +36,7 @@ import {
 export const aMigrationFilesMarkersGeneratedAreFoundOnExactlyTheLinesTheModelReadsGeneratePrintsEachWithItsOwnKindsFixAndAFileRunsStatementByStatementExactlyWhenItsFirstLineIsTheMarker =
 	property.explore(fileSpace, {
 		needs: {},
-		budget: { runs: 400, steered: markerSituations.length },
+		budget: { floor: 100, steered: markerSituations.length },
 		situations: markerSituations satisfies ReadonlyArray<Reached<MarkerFeature>>,
 		check: (_, c: Case<MarkerFeature>) => (file) =>
 			Effect.sync(() => {

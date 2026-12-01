@@ -98,7 +98,7 @@ export const nULLInEveryPositionIsJudgedByPostgreSQLsThreeValuedLogicInEveryRule
 				kind: "postgresql",
 				name: "each expression written in plain SQL from its meaning alone and evaluated by one SELECT at every row it is judged at, with the model of language.ts agreeing; grizzle's host evaluator, writer and reader held to its values"
 			},
-			budget: { runs: 1, steered: 48 },
+			budget: { floor: 1, steered: 48 },
 			kept: [
 				{
 					token: ReplayToken(

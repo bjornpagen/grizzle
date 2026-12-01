@@ -24,7 +24,7 @@ import {
 export const typedRowsAtBindRefuseAStatedDeliveryTheFactsBreakAndBindOneTheProgramProves =
 	property.explore((source) => [source.draw(caseSketchGen), source.draw(plantGen)] as const, {
 		needs: {},
-		budget: { runs: 100, steered: 100 },
+		budget: { floor: 25, steered: 100 },
 		situations: [
 			"option the facts break: refused",
 			"one the facts break: refused",
@@ -95,7 +95,7 @@ export const typedRowsAtBindRefuseALayoutWithoutOneOfTheRecordsKeys = property.e
 	caseSketchGen,
 	{
 		needs: {},
-		budget: { runs: 60, steered: 60 },
+		budget: { floor: 15, steered: 60 },
 		situations: ["column removed: refused", "attachment removed: refused"] satisfies ReadonlyArray<
 			Reached<LayoutFeature>
 		>,
@@ -132,7 +132,7 @@ export const typedRowsAtBindRefuseToReadAQueryRebuiltFromItsDescription = proper
 	caseSketchGen,
 	{
 		needs: {},
-		budget: { runs: 40, steered: 40 },
+		budget: { floor: 10, steered: 40 },
 		situations: [
 			"rebuilt: refused",
 			"rebuilt arm beside a typed arm: refused"
@@ -170,7 +170,7 @@ export const typedRowsAtBindRefuseToReadAQueryRebuiltFromItsDescription = proper
 export const typedRowsAtBindDecodeEachHeadingGroupOfAHeterogeneousUnionAsItsOwnRecord =
 	property.explore(caseSketchGen, {
 		needs: {},
-		budget: { runs: 60, steered: 60 },
+		budget: { floor: 15, steered: 60 },
 		situations: mixedForms satisfies ReadonlyArray<Reached<MixedForm>>,
 		check: (_, notes: Case<MixedForm>) => (sketch) =>
 			Effect.sync(() => {

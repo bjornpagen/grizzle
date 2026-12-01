@@ -53,7 +53,7 @@ import { generatedProperty } from "#test/pg/page/generated.ts"
  *   file or name), its generator or its situations; the runner's floor and steering (the toolchain's runner/search.ts,
  *   random.ts and limits.ts)
  */
-const budget: Budget = { runs: 1, steered: 1136 }
+const budget: Budget = { floor: 1, steered: 1136 }
 
 /**
  * The page runtime cuts generated ordered queries into windows through the optimized artifact at a drawn size per

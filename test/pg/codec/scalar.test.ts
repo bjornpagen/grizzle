@@ -90,7 +90,7 @@ export const exactScalarCodecsAgainstPostgreSQLRoundTripsEveryCarrierExactlyThro
 			cases,
 			(c): RoundTripFeature => `round-trips ${c.label}`
 		) satisfies ReadonlyArray<Reached<RoundTripFeature>>,
-		budget: { runs: 53, steered: roundTripRuns * cases.length },
+		budget: { floor: 14, steered: roundTripRuns * cases.length },
 		check:
 			({ tx }, c: Case<RoundTripFeature>) =>
 			(trip) =>
@@ -152,7 +152,7 @@ export const exactScalarCodecsAgainstPostgreSQLStoresFactsThroughTheirArraysAndD
 	property.explore(uniqueArray(anyUuid, factOf, { min: 1, max: 100 }), {
 		needs: { tx: Substrate.rolledBack(baseSubstrate) },
 		situations: [],
-		budget: { runs: 1, steered: 0 },
+		budget: { floor: 1, steered: 0 },
 		check:
 			({ tx }) =>
 			(facts) =>
@@ -245,7 +245,7 @@ export const exactScalarCodecsAgainstPostgreSQLWritesARoutableCarriersValueAsPos
 			routableCases,
 			(c): RoutableFeature => `routes ${c.label}`
 		) satisfies ReadonlyArray<Reached<RoutableFeature>>,
-		budget: { runs: 125, steered: roundTripRuns * routableCases.length },
+		budget: { floor: 32, steered: roundTripRuns * routableCases.length },
 		check:
 			({ tx }, c: Case<RoutableFeature>) =>
 			(trip) =>

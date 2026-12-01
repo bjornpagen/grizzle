@@ -79,7 +79,7 @@ export const theAssertionDoorHoldsRefusedExactlyForAFailureOfItsReasonAndSucceed
 					}
 				}),
 		oracle: { kind: "specification", name: "the planted outcome and its reason" },
-		budget: { runs: 200, steered: plantedSituations.length },
+		budget: { floor: 50, steered: plantedSituations.length },
 		kept: [],
 		kills: [
 			{
@@ -140,7 +140,7 @@ export const theAssertionDoorHoldsThrowsRefusedExactlyForAThunkThatThrowsACompil
 					}
 				}),
 		oracle: { kind: "specification", name: "the planted thunk's outcome and its reason" },
-		budget: { runs: 300, steered: thunkSituations.length },
+		budget: { floor: 75, steered: thunkSituations.length },
 		kept: [],
 		kills: [
 			{

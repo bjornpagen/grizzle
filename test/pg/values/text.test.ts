@@ -59,7 +59,7 @@ export const textAgreementWithPostgreSQLOrdersByCodePointExactlyAsORDERBYCOLLATE
 		situations: ["JavaScript's order differs"] satisfies ReadonlyArray<
 			Reached<"JavaScript's order differs">
 		>,
-		budget: { runs: 1, steered: 2 },
+		budget: { floor: 1, steered: 2 },
 		check:
 			({ tx }, c: Case<"JavaScript's order differs">) =>
 			(sample) =>

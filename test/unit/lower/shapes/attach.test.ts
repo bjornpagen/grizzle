@@ -44,7 +44,7 @@ import {
 export const theFusedAttachmentCodecReadsEachChildsTextsBackFromTheColumnPostgreSQLWritesTheCorrelatedOnesFromTheParentRow =
 	property.explore(fusedCaseGen, {
 		needs: {},
-		budget: { runs: 200, steered: 200 },
+		budget: { floor: 50, steered: 200 },
 		situations: [
 			"no element field",
 			"one element field",
@@ -125,7 +125,7 @@ export const theFusedAttachmentCodecReadsEveryArrayOutTextAsTheStrictReadingDoes
 	array(textGen, { min: 0, max: 5 }),
 	{
 		needs: {},
-		budget: { runs: 200, steered: 200 },
+		budget: { floor: 50, steered: 200 },
 		situations: ["empty", "quoted"] satisfies ReadonlyArray<Reached<"empty" | "quoted">>,
 		check: (_, note: Case<"empty" | "quoted">) => (elements) =>
 			Effect.sync(() => {

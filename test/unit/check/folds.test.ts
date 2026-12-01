@@ -35,7 +35,7 @@ import {
 export const aFoldReadsEachFactItMatchesOnceByAKeyIsRefusedExactlyWhereAMatchBindsNoKeyOfItsSourceAndOtherwiseFoldsEveryMatchedFact =
 	property.explore(foldSpace, {
 		needs: {},
-		budget: { runs: 400, steered: foldSituations.length },
+		budget: { floor: 100, steered: foldSituations.length },
 		situations: foldSituations satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, k: Case<Feature>) => (c) =>
 			Effect.sync(() => {

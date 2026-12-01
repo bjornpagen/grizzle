@@ -111,7 +111,7 @@ export const latePayloadFetchSelectsTheNarrowKeyUnderTheBoundThenJoinsThePayload
 export const latePayloadFetchRefusesACorrelatedTakeWhoseRowsAreSelectedPerOuterRow =
 	property.explore(wideCaseGen, {
 		needs: {},
-		budget: { runs: 200, steered: 200 },
+		budget: { floor: 50, steered: 200 },
 		situations: ["fetched", "a correlated take held back"] satisfies ReadonlyArray<
 			Reached<"fetched" | "a correlated take held back">
 		>,

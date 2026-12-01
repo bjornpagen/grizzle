@@ -127,7 +127,7 @@ export const theCommandLineGeneratedReadsEveryLineOfTheGrammarAsExactlyWhatItSay
 			kind: "specification",
 			name: "the grammar's meaning of each line, whatever its flags' order and spelling"
 		},
-		budget: { runs: 200, steered: 0 },
+		budget: { floor: 50, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -167,7 +167,7 @@ export const theCommandLineGeneratedRefusesOneFaultInjectedIntoALineOfTheGrammar
 			kind: "specification",
 			name: "the fault each injection plants into a line of the grammar"
 		},
-		budget: { runs: 300, steered: 0 },
+		budget: { floor: 75, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -199,7 +199,7 @@ export const theCommandLineGeneratedPrintsTheUsageForHelpOrHAnywhereAndForNoArgu
 			kind: "specification",
 			name: "the usage for a line holding --help or -h anywhere, and for no argument"
 		},
-		budget: { runs: 100, steered: 0 },
+		budget: { floor: 25, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -262,7 +262,7 @@ export const folderTimestampsGeneratedAreTheUTCSecondAsFourteenDigitsReadBackAsT
 			kind: "second-implementation",
 			name: "day arithmetic of the Gregorian calendar, and the documented rule: one second past the chain's last folder's, the epoch for none"
 		},
-		budget: { runs: 400, steered: stampSituations.length },
+		budget: { floor: 100, steered: stampSituations.length },
 		kept: [],
 		kills: [
 			{
@@ -412,7 +412,7 @@ export const theConfigurationFileGeneratedResolvesToExactlyItsSchemasLoginsAndMi
 			kind: "specification",
 			name: "the configuration's documented settings, resolved by hand, and the refusal each planted fault names"
 		},
-		budget: { runs: 200, steered: 0 },
+		budget: { floor: 50, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -506,7 +506,7 @@ export const theBinsConfigurationFileIsNamedByTheCommandLineLoadedAndCheckedBefo
 			kind: "specification",
 			name: "the exit statuses run.ts documents: 1 for a refusal, 2 for a usage error; and a refusal writes nothing"
 		},
-		budget: { runs: 8, steered: loadingSituations.length },
+		budget: { floor: 2, steered: loadingSituations.length },
 		kept: [],
 		kills: [
 			{

@@ -187,7 +187,7 @@ export const aFreshCountedGroupDrawnByTheHostIsStoredAsTheFamilysScanDrawsItAndA
 	property.explore(freshCaseGen, {
 		needs: { caseSubstrate: Substrate.fresh(baseSubstrate) },
 		situations: features satisfies ReadonlyArray<Reached<Feature>>,
-		budget: { runs: 32, steered: 32 },
+		budget: { floor: 8, steered: 32 },
 		check:
 			({ caseSubstrate }, c: Case<Feature>) =>
 			(k) =>

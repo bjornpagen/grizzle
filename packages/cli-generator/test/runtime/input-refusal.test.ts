@@ -52,7 +52,7 @@ export const bodyRefusal = property.explore(faults, {
 		name: "the planted fault's RFC 6901 pointer and the keyword it breaks, and no planted value in the message"
 	},
 	kept: [],
-	budget: { runs: 40, steered: 40 },
+	budget: { floor: 10, steered: 40 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/read.ts",

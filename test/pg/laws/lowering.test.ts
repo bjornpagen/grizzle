@@ -141,7 +141,7 @@ export const aLoweredShapeCommitsAndRefusesEveryHistoryExactlyAsTheContainmentsT
 						name: "the same schema installed through conservativeInstallation, every rule over a query discharged by its triggers"
 					},
 					show: Formatter.format,
-					budget: { runs: 32, steered: 240 },
+					budget: { floor: 8, steered: 240 },
 					kept: keptOf[planned.shape],
 					kills: [servedContainmentKill]
 				})

@@ -205,7 +205,7 @@ const annotations = Object.freeze({
 export const theClaimsOfACompilesRewritePipelineCostTheNodesItsPassesBuildAtMostItsInputsAndEachRebuiltFormsNewNodes =
 	property.explore(plans, {
 		needs: {},
-		budget: { runs: 120, steered: 120 },
+		budget: { floor: 30, steered: 120 },
 		situations: ["a pass that rewrote the DAG", "context transaction"],
 		check:
 			(_, c: Case<Feature>) =>

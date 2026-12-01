@@ -34,7 +34,7 @@ import { type Feature, property, sketchGen } from "#test/unit/write/nested-sourc
 export const aWritesNestedSourcesSendEveryStatementTheBytesItSendsAsItsFlightsOnlyStatement =
 	propertyOf.explore(sketchGen, {
 		needs: {},
-		budget: { runs: 64, steered: 48 },
+		budget: { floor: 16, steered: 48 },
 		situations: [
 			"several sources in one stratum",
 			"a statement inline",

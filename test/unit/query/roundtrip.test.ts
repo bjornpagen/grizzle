@@ -123,7 +123,7 @@ export const rebuildingFromADescriptionKeepsTheAttachmentNamesOfARebuiltQueryRef
 export const rebuildingFromADescriptionTypesARebuiltRecursiveRowUnderTheSchemasRostersAsTheOriginalWasTyped =
 	property.explore(handleSpace, {
 		needs: {},
-		budget: { runs: 60, steered: handleSituations.length },
+		budget: { floor: 15, steered: handleSituations.length },
 		situations: handleSituations satisfies ReadonlyArray<Reached<Handle>>,
 		check: (_, c: Case<Handle>) => (handle) =>
 			Effect.sync(() => {
@@ -177,7 +177,7 @@ export const rebuildingFromADescriptionTypesARebuiltRecursiveRowUnderTheSchemasR
 export const generatedQueriesOverTheWorkedExamplesSchemaDecodeAreCanonicalAndDeterministicAndRebuildToTheSameQuery =
 	property.explore(generatedChains(work), {
 		needs: {},
-		budget: { runs: 300, steered: chainFeatures.length },
+		budget: { floor: 75, steered: chainFeatures.length },
 		situations: chainFeatures satisfies ReadonlyArray<Reached<ChainFeature>>,
 		check: (_, c: Case<ChainFeature>) => (value) => chainRoundTrip(work)(value, c),
 		oracle: {
@@ -211,7 +211,7 @@ export const generatedQueriesOverTheWorkedExamplesSchemaDecodeAreCanonicalAndDet
 export const generatedQueriesOverRangesDecodeAreCanonicalAndDeterministicAndRebuildToTheSameQuery =
 	property.explore(generatedChains(ranges), {
 		needs: {},
-		budget: { runs: 150, steered: chainFeatures.length },
+		budget: { floor: 38, steered: chainFeatures.length },
 		situations: chainFeatures satisfies ReadonlyArray<Reached<ChainFeature>>,
 		check: (_, c: Case<ChainFeature>) => (value) => chainRoundTrip(ranges)(value, c),
 		oracle: {

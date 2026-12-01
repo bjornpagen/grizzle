@@ -45,7 +45,7 @@ const textsOf = (check: PatternCheck): ReadonlyArray<string> =>
 /** The bytes the analysis states a check prints in are the printer's. */
 export const aChecksStatedBytesAreThePrintersBytesOfItsPredicate = property.explore(checks, {
 	needs: {},
-	budget: { runs: 200, steered: 100 },
+	budget: { floor: 50, steered: 100 },
 	situations: ["a finite check", "a regex check", "a text holding a quote"] satisfies ReadonlyArray<
 		Reached<Situation>
 	>,

@@ -118,7 +118,7 @@ export const aRelationParameterBoundToAHigherLevelsQueryReadsItsRowsInTheLowerLe
 	property.explore(boundCaseGen, {
 		needs: Substrate.oneOf({ bound: boundRowsTemplate }, Substrate.fresh),
 		situations: features,
-		budget: { runs: 16, steered: features.length },
+		budget: { floor: 4, steered: features.length },
 		check: (templates, notes: Case<BoundFeature>) => (c) =>
 			Effect.scoped(
 				Effect.gen(function* () {

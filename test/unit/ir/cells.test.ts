@@ -223,7 +223,7 @@ export const aRelationsArraysDecodeBackToExactlyItsTuplesInLiteralsOfORowsThatRe
 export const aRelationsStringOfCellsIsTheSameForItsRowsInAnyOrderAndRepeatedAndRefusesTwoPayloadsAtOneKey =
 	property.explore(statements, {
 		needs: {},
-		budget: { runs: 400, steered: statedSituations.length },
+		budget: { floor: 100, steered: statedSituations.length },
 		situations: statedSituations,
 		check: (_, c: Case<Stated>) => (value) => setOfRows(value, c),
 		oracle: {
@@ -257,7 +257,7 @@ export const aRelationsStringOfCellsIsTheSameForItsRowsInAnyOrderAndRepeatedAndR
 export const aConstantStatesItsPayloadSpacesPointsExactlyPast253AndOneForASpaceOfNone =
 	property.explore(payloadSpaces, {
 		needs: {},
-		budget: { runs: 300, steered: payloadSituations.length },
+		budget: { floor: 75, steered: payloadSituations.length },
 		situations: payloadSituations,
 		check: (_, c: Case<Payload>) => (value) => exact(value, c),
 		oracle: {
@@ -321,7 +321,7 @@ export const aRostersCodesLeaveAHoleForEachRemovedHandleNeverReusedUnderEveryHol
 export const aRostersCodesKeepEachHandlesCodeThroughRenamesAppendNewHandlesPastEveryCodeMintedAndRefuseAnOrderedRostersReorder =
 	property.explore(historySpace, {
 		needs: {},
-		budget: { runs: 400, steered: declarationSituations.length },
+		budget: { floor: 100, steered: declarationSituations.length },
 		situations: declarationSituations,
 		check: (_, c: Case<Declaration>) => (value) => histories(value, c),
 		oracle: {

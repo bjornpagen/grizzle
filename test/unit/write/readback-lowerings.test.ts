@@ -110,7 +110,7 @@ const agree = (
 export const aWriteCompileLowersEachDistinctReadBackOnceALoweringAskedForAgainUnderTheSameNamesTakingTheProgramKeptForIt =
 	property.explore(drawnGen, {
 		needs: {},
-		budget: { runs: 40, steered: 40 },
+		budget: { floor: 10, steered: 40 },
 		situations: [
 			"a sketch compiled again, its read-back's lowerings all kept",
 			"a ChangeSet of other writes taking a program another kept",

@@ -94,7 +94,7 @@ export const aNodeRequestsBodyReachesItsHandlerAsReadableStreamFromDeliversIt = 
 	{
 		needs: {},
 		situations: bodySituations satisfies ReadonlyArray<Reached<BodyFeature>>,
-		budget: { runs: 200, steered: bodySituations.length },
+		budget: { floor: 50, steered: bodySituations.length },
 		check: (_, c: Case<BodyFeature>) => (chunks) =>
 			Effect.gen(function* () {
 				c.note(

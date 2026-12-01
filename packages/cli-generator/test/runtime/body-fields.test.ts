@@ -92,7 +92,7 @@ export const bodyMerge = property.explore(
 			name: "the merge model: source conflict and read, verbatim without fields, pointer overrides in order, schema check, one stdin claimant"
 		},
 		kept: [],
-		budget: { runs: 32, steered: 48 },
+		budget: { floor: 8, steered: 48 },
 		kills: [
 			{
 				file: "packages/cli-generator/src/runtime-src/runtime/input.ts",

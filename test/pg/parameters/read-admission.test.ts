@@ -80,7 +80,7 @@ export const aReadsParametersAdmittedWhateverItsLogicReadsAgainstPostgreSQL19APa
 			"relation answered, filtered by none",
 			"relation answered, filtered by false"
 		] satisfies ReadonlyArray<Reached<Feature>>,
-		budget: { runs: 13, steered: 40 },
+		budget: { floor: 4, steered: 40 },
 		check:
 			({ fixture }, c: CaseOf<Feature>) =>
 			(k) =>

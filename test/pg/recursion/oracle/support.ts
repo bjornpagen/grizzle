@@ -1,6 +1,7 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { Reached } from "@bjornpagen/testing/features"
 import type { Gen } from "@bjornpagen/testing/gen"
+import { property } from "@bjornpagen/testing/property"
 import type { Budget, Case, Kill, Oracle } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import type { CompileError } from "#compiler/core/errors.ts"
@@ -91,31 +92,35 @@ export const recursiveEquivalence = <C extends RecursiveCase>(
 	right: RunnerSide,
 	spec: EquivalenceSpec
 ) =>
-	oracleProperty(generator, {
-		situations: spec.situations,
-		perturb: spec.perturb,
-		oracle: spec.oracle,
-		kept: [],
-		kills: spec.kills,
-		budget: spec.budget,
-		show: Formatter.format,
-		check: (notes: Case<RecursionOracleFeature>) => (c) =>
-			Effect.gen(function* () {
-				const seat = yield* OracleSeat
-				const schema = yield* seat.schema("recursion")
-				notes.noteAll(c.features)
-				const outcome = yield* runOracle(c, forCase(left, c), right, {
-					...defaultRunOptions,
-					schema: { kind: "named", name: schema }
+	oracleProperty(
+		generator,
+		{
+			situations: spec.situations,
+			perturb: spec.perturb,
+			oracle: spec.oracle,
+			kept: [],
+			kills: spec.kills,
+			budget: spec.budget,
+			show: Formatter.format,
+			check: (notes: Case<RecursionOracleFeature>) => (c) =>
+				Effect.gen(function* () {
+					const seat = yield* OracleSeat
+					const schema = yield* seat.schema("recursion")
+					notes.noteAll(c.features)
+					const outcome = yield* runOracle(c, forCase(left, c), right, {
+						...defaultRunOptions,
+						schema: { kind: "named", name: schema }
+					})
+					if (!outcome.comparison.equal) {
+						return yield* comparisonFailed(outcome)
+					}
+					if (deliveredRows(outcome)) {
+						notes.note("nonempty")
+					}
 				})
-				if (!outcome.comparison.equal) {
-					return yield* comparisonFailed(outcome)
-				}
-				if (deliveredRows(outcome)) {
-					notes.note("nonempty")
-				}
-			})
-	})
+		},
+		property.explore
+	)
 
 /** The conservative lowering of another root of the case's DAG. */
 const atRoot = (name: string, root: (c: QueryCase) => RelNode): Lowering => ({

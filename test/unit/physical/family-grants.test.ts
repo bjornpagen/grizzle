@@ -67,7 +67,7 @@ import {
 export const aMemberWritersHoldOnItsFamilysOwnerExactColumnGrantsTheOwnerRowsItsPolicyAdmitsTranslationRefusalsAndTheAdvanceClosure =
 	property.explore(worldGen, {
 		needs: {},
-		budget: { runs: 160, steered: 160 },
+		budget: { floor: 40, steered: 160 },
 		situations: features,
 		check: (_, c) => (w) =>
 			Effect.sync(() => {

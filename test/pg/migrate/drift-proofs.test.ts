@@ -119,7 +119,7 @@ export const driftProofs = property.explore(caseGen, {
 		"nothing changed",
 		...Arr.map(handEdits, (edit) => `hand edit: ${edit}` as const)
 	] satisfies ReadonlyArray<Reached<ProofFeature>>,
-	budget: { runs: 6, steered: 24 },
+	budget: { floor: 2, steered: 24 },
 	check:
 		({ caseSubstrate }, c: Case<ProofFeature>) =>
 		(x) =>

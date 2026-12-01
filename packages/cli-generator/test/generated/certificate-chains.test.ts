@@ -103,7 +103,7 @@ export const certificateChains = property.explore(runOf, {
 		name: "the redirect loop's model (redirect-model.ts), with the certificate on exactly the hops to the bound origin"
 	},
 	kept: [],
-	budget: { runs: 20, steered: 40 },
+	budget: { floor: 5, steered: 40 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/auth.ts",
@@ -177,7 +177,7 @@ export const certificateStops = property.explore(stops, {
 		name: "no connection, the exit code and the one error each planted fault names, and no path printed"
 	},
 	kept: [],
-	budget: { runs: 12, steered: 30 },
+	budget: { floor: 3, steered: 30 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/emit/entry.ts",

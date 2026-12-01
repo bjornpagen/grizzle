@@ -100,7 +100,7 @@ import {
 export const lawsOfListsExactlyTheLawsTheInstallationCanReportEachOnceInTheSchemasCanonicalOrder =
 	property.explore(caseGen, {
 		needs: {},
-		budget: { runs: 120, steered: 120 },
+		budget: { floor: 30, steered: 120 },
 		situations: [
 			"a pattern grizzle erases",
 			"one domain over two fields",

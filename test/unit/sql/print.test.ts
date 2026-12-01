@@ -80,7 +80,7 @@ export const pLPgSQLThroughTheLineSinkWritesABlockOfEveryWidthWiderThanOneCallsA
 		),
 		{
 			needs: {},
-			budget: { runs: 96, steered: 96 },
+			budget: { floor: 24, steered: 96 },
 			situations: [
 				"narrow",
 				"wide statement list",
@@ -138,7 +138,7 @@ export const pLPgSQLThroughTheLineSinkWritesABlockOfEveryWidthWiderThanOneCallsA
 export const dollarQuotingQuotesABlocksLinesWithATagNoneOfThemHoldsSoADOBlockAndAFunctionBodyEachLexBackAsOneDollarStringOfTheSameLines =
 	property.explore(plBlockGen, {
 		needs: {},
-		budget: { runs: 300, steered: 300 },
+		budget: { floor: 75, steered: 300 },
 		situations: ["$$", "$gz$", "$gzN$"] satisfies ReadonlyArray<Reached<DollarTag>>,
 		check: (_, c: Case<DollarTag>) => (block) =>
 			Effect.sync(() => {
@@ -183,7 +183,7 @@ export const dollarQuotingQuotesABlocksLinesWithATagNoneOfThemHoldsSoADOBlockAnd
 export const aCommentedAlternativeHoldsNoLiveSQLEveryPhysicalLineALiteralsLineBreaksOfBothKindsIncludedBeginsWithAndLexesAsNothing =
 	property.explore(commentable, {
 		needs: {},
-		budget: { runs: 300, steered: 300 },
+		budget: { floor: 75, steered: 300 },
 		situations: [
 			"statement",
 			"function",
@@ -251,7 +251,7 @@ export const aCommentedAlternativeHoldsNoLiveSQLEveryPhysicalLineALiteralsLineBr
 export const identifiersTypesAndLiteralsQuotesEveryIdentifierSoThatItLexesBackAsThatOneName =
 	property.explore(nameGen, {
 		needs: {},
-		budget: { runs: 400, steered: 0 },
+		budget: { floor: 100, steered: 0 },
 		situations: [],
 		check: () => (name) =>
 			Effect.sync(() => {
@@ -293,7 +293,7 @@ export const identifiersTypesAndLiteralsAFloatLiteralOfEveryDoubleSurvivesTheSna
 		]),
 		{
 			needs: {},
-			budget: { runs: 300, steered: 300 },
+			budget: { floor: 75, steered: 300 },
 			situations: ["NaN", "infinity", "negative zero", "finite"] satisfies ReadonlyArray<
 				Reached<FloatFeature>
 			>,

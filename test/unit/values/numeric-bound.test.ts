@@ -41,7 +41,7 @@ import {
 export const aNumericWithinItsComputedBoundIsAdmittedAsItselfNaNAndTheInfinitiesAmongThemAndEveryOtherRefusedAsPastTheBoundNeverRounded =
 	property.explore(boundSpace, {
 		needs: {},
-		budget: { runs: 800, steered: 200 },
+		budget: { floor: 200, steered: 200 },
 		situations: [
 			"a finite value within admitted",
 			"a value just below 10^digits admitted",
@@ -98,7 +98,7 @@ export const aNumericWithinItsComputedBoundIsAdmittedAsItselfNaNAndTheInfinities
 export const aCastIntoAComputedNumericsBoundStandsExactlyWhereItsOperandsBoundsProveEveryValueWithinIt =
 	property.explore(castSpace, {
 		needs: {},
-		budget: { runs: 120, steered: 40 },
+		budget: { floor: 30, steered: 40 },
 		situations: [
 			"a cast proved within admitted",
 			"a cast past the bound refused"

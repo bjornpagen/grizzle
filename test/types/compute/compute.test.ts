@@ -7,7 +7,7 @@
  * admitted and, where the catalogue can refuse it, refused, every Refusal the scalar catalogue names and every
  * inference the program asserts; the kept cases, a box of their own, reach by construction what a drawn case may miss.
  */
-import { ReplayToken } from "@bjornpagen/testing/property"
+import { ReplayToken, property } from "@bjornpagen/testing/property"
 import {
 	computeAimed,
 	computeKeptRequired,
@@ -35,88 +35,92 @@ import { computeKept } from "#test/types/compute/compute.dictionary.ts"
  *   features.ts Turns), so no situation is pending after as many steered cases as there are situations, where 1200
  *   were measured, a search that needed 1050 and once 750, its aims drawn toward a situation rather than at it
  */
-export const compute = agreement(computeAimed, {
-	situations: computeSituations,
-	budget: { runs: 150, steered: computeSituations.length },
-	notes: computeReached,
-	program: computeProgram,
-	oracle: {
-		kind: "second-implementation",
-		name: "the engine's construction and compilation of each case"
+export const compute = agreement(
+	computeAimed,
+	{
+		situations: computeSituations,
+		budget: { floor: 38, steered: computeSituations.length },
+		notes: computeReached,
+		program: computeProgram,
+		oracle: {
+			kind: "second-implementation",
+			name: "the engine's construction and compilation of each case"
+		},
+		kept: [
+			{
+				token: ReplayToken(
+					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.1.3.0.0.0.0"
+				),
+				reason:
+					"a cast of Cell's id into its own type, Type.cast(cell.id, Cell.fields.id, idKey), the id the tests' Id domain over uuid since 74d2ff677: the program names the domain's host type through Cell.fields.id, where the case died drawing it, no field of Cell named as the Id domain's (NEGZERO2's replay at main)",
+				since: "2026-11-20"
+			},
+			{
+				token: ReplayToken(
+					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.7.0.0.2f"
+				),
+				reason:
+					"rotating seed 0xc529d80d, case 126, shrunk: a read of Time.wall, a member the catalogue gained after the agreement listed its namespaces by hand",
+				since: "2026-11-24"
+			},
+			{
+				token: ReplayToken(
+					"test/types/compute/compute.test.ts#compute:-:1k.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.3.0.0.0.4.0.0.0.0.0"
+				),
+				reason:
+					'steered phase at 0x60b58fe0, case 36, shrunk: Logic.le(0, Type.literal(Cell.fields.id, toId("2.50"))), two faults in one case, the literal first and a uuid its field refuses, where the engine stops at the typed literal it builds first and the types name the literal first: a case carries one fault (besideOperand); minted again on main after the cut by the kill it holds, the comparison drawn opposite as any other operand; minted again unsteered once every situation had a case of its own, the situation its turn aimed at, le, now drawn by its aim: its tape a swarm of le, literal first and typed operand at full weight, the literal 0 first and the operand beside it drawn over the id of Cell as a typed literal, "2.50", which besideOperand keeps as the field',
+				since: "2026-11-30"
+			}
+		],
+		kills: [
+			{
+				file: "packages/engine/src/scalar/compute/builders.ts",
+				original: "\tif (fault !== undefined) {\n\t\tthrow fault\n\t}\n",
+				replacement: "",
+				why: "A constant pattern refused only where the match is typed, after every call around it is built: a body's own fault met first, the engine names it where the types name the pattern; the kept when of case 808 fails."
+			},
+			{
+				file: "test/support/agreement/compute.ts",
+				original: '\t\t\treturn { kind: "compare", op: kind, a, b: besideOperand(d, a, 1) }\n',
+				replacement: '\t\t\treturn { kind: "compare", op: kind, a, b: otherOperand(d, a, 1) }\n',
+				why: "A comparison whose first operand is a literal draws its other operand as any other, a typed literal its field refuses among them: two faults in one case, the engine stopping at the typed literal it builds first where the types name the literal first; the kept comparison over Cell's id fails."
+			},
+			{
+				file: "packages/engine/src/types/compute/scalar.ts",
+				original: "export type NoLiteralPattern<B> = [LiteralValueOf<B>] extends [never]\n",
+				replacement: "export type NoLiteralPattern<B> = [B] extends [B]\n",
+				why: "A constant admitted as Text.matches's pattern again, Type.literal(Cell.fields.text, \"2.50\"), which the engine refuses, any text being no pattern; the agreement's program fails."
+			},
+			{
+				file: "test/support/agreement/compute.ts",
+				original: '\t...Rec.filter(computeApi, (exported) => typeof exported === "object"),\n',
+				replacement:
+					'\t...Rec.filter(computeApi, (exported) => typeof exported === "object" && exported !== computeApi.Time),\n',
+				why: "The agreement's catalogue lacks a namespace the public compute module exports, Time, as its hand-written list did: a read of Time.wall, which the types admit, is expected refused; the kept read fails."
+			},
+			{
+				file: "test/support/agreement/compute.ts",
+				original: '\t[idName]: "id",\n',
+				replacement: "",
+				why: "The Id domain is no domain of a field of Cell, so a case that reads Cell's id dies drawing its program, no host type to name it by: the kept cast of the id fails."
+			},
+			{
+				file: "packages/engine/src/types/compute/scalar.ts",
+				original:
+					'export type FirstTerm<A> = A extends FirstValue\n\t? Refusal<"a term first: a literal takes its place opposite a term, never first">',
+				replacement: "export type FirstTerm<A> = A extends FirstValue\n\t? unknown",
+				why: "A literal is admitted as an operation's first operand (types/compute/scalar.ts FirstTerm answers unknown for a JavaScript value); the agreement's program fails."
+			},
+			{
+				file: "packages/engine/src/types/compute/scalar.ts",
+				original: "\t: [TypeOfTerm<A>] extends [Unordered]\n\t\t? true\n\t\t: false",
+				replacement: "\t: [TypeOfTerm<A>] extends [Unordered]\n\t\t? false\n\t\t: false",
+				why: "A closed id of a closed.unordered roster reads as ordered (types/compute/scalar.ts HasNoOrder answers false for it), so the types admit a comparison, a range, LEAST, GREATEST, min and max over it, which the engine refuses; the agreement's program fails."
+			}
+		]
 	},
-	kept: [
-		{
-			token: ReplayToken(
-				"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.1.3.0.0.0.0"
-			),
-			reason:
-				"a cast of Cell's id into its own type, Type.cast(cell.id, Cell.fields.id, idKey), the id the tests' Id domain over uuid since 74d2ff677: the program names the domain's host type through Cell.fields.id, where the case died drawing it, no field of Cell named as the Id domain's (NEGZERO2's replay at main)",
-			since: "2026-11-20"
-		},
-		{
-			token: ReplayToken(
-				"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.7.0.0.2f"
-			),
-			reason:
-				"rotating seed 0xc529d80d, case 126, shrunk: a read of Time.wall, a member the catalogue gained after the agreement listed its namespaces by hand",
-			since: "2026-11-24"
-		},
-		{
-			token: ReplayToken(
-				"test/types/compute/compute.test.ts#compute:-:1k.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.3.0.0.0.4.0.0.0.0.0"
-			),
-			reason:
-				'steered phase at 0x60b58fe0, case 36, shrunk: Logic.le(0, Type.literal(Cell.fields.id, toId("2.50"))), two faults in one case, the literal first and a uuid its field refuses, where the engine stops at the typed literal it builds first and the types name the literal first: a case carries one fault (besideOperand); minted again on main after the cut by the kill it holds, the comparison drawn opposite as any other operand; minted again unsteered once every situation had a case of its own, the situation its turn aimed at, le, now drawn by its aim: its tape a swarm of le, literal first and typed operand at full weight, the literal 0 first and the operand beside it drawn over the id of Cell as a typed literal, "2.50", which besideOperand keeps as the field',
-			since: "2026-11-30"
-		}
-	],
-	kills: [
-		{
-			file: "packages/engine/src/scalar/compute/builders.ts",
-			original: "\tif (fault !== undefined) {\n\t\tthrow fault\n\t}\n",
-			replacement: "",
-			why: "A constant pattern refused only where the match is typed, after every call around it is built: a body's own fault met first, the engine names it where the types name the pattern; the kept when of case 808 fails."
-		},
-		{
-			file: "test/support/agreement/compute.ts",
-			original: '\t\t\treturn { kind: "compare", op: kind, a, b: besideOperand(d, a, 1) }\n',
-			replacement: '\t\t\treturn { kind: "compare", op: kind, a, b: otherOperand(d, a, 1) }\n',
-			why: "A comparison whose first operand is a literal draws its other operand as any other, a typed literal its field refuses among them: two faults in one case, the engine stopping at the typed literal it builds first where the types name the literal first; the kept comparison over Cell's id fails."
-		},
-		{
-			file: "packages/engine/src/types/compute/scalar.ts",
-			original: "export type NoLiteralPattern<B> = [LiteralValueOf<B>] extends [never]\n",
-			replacement: "export type NoLiteralPattern<B> = [B] extends [B]\n",
-			why: "A constant admitted as Text.matches's pattern again, Type.literal(Cell.fields.text, \"2.50\"), which the engine refuses, any text being no pattern; the agreement's program fails."
-		},
-		{
-			file: "test/support/agreement/compute.ts",
-			original: '\t...Rec.filter(computeApi, (exported) => typeof exported === "object"),\n',
-			replacement:
-				'\t...Rec.filter(computeApi, (exported) => typeof exported === "object" && exported !== computeApi.Time),\n',
-			why: "The agreement's catalogue lacks a namespace the public compute module exports, Time, as its hand-written list did: a read of Time.wall, which the types admit, is expected refused; the kept read fails."
-		},
-		{
-			file: "test/support/agreement/compute.ts",
-			original: '\t[idName]: "id",\n',
-			replacement: "",
-			why: "The Id domain is no domain of a field of Cell, so a case that reads Cell's id dies drawing its program, no host type to name it by: the kept cast of the id fails."
-		},
-		{
-			file: "packages/engine/src/types/compute/scalar.ts",
-			original:
-				'export type FirstTerm<A> = A extends FirstValue\n\t? Refusal<"a term first: a literal takes its place opposite a term, never first">',
-			replacement: "export type FirstTerm<A> = A extends FirstValue\n\t? unknown",
-			why: "A literal is admitted as an operation's first operand (types/compute/scalar.ts FirstTerm answers unknown for a JavaScript value); the agreement's program fails."
-		},
-		{
-			file: "packages/engine/src/types/compute/scalar.ts",
-			original: "\t: [TypeOfTerm<A>] extends [Unordered]\n\t\t? true\n\t\t: false",
-			replacement: "\t: [TypeOfTerm<A>] extends [Unordered]\n\t\t? false\n\t\t: false",
-			why: "A closed id of a closed.unordered roster reads as ordered (types/compute/scalar.ts HasNoOrder answers false for it), so the types admit a comparison, a range, LEAST, GREATEST, min and max over it, which the engine refuses; the agreement's program fails."
-		}
-	]
-})
+	property.batched
+)
 
 /**
  * Over the kept cases, the types admit exactly what the engine compiles, name its refusal, and infer its types: a

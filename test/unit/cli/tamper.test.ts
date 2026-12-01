@@ -81,7 +81,7 @@ export const aCommittedMigrationsDirectoryTamperedWithGeneratedGenerateRefusesBy
 			kind: "specification",
 			name: "the reason and the finding the committed directory's reading gives each tampering"
 		},
-		budget: { runs: 2, steered: 0 },
+		budget: { floor: 1, steered: 0 },
 		kept: [
 			{
 				token: ReplayToken(
@@ -167,7 +167,7 @@ export const aMetaJsonEditedByHandUnderItsSealIsRefusedByEveryReaderOfMetaJsonEa
 			kind: "specification",
 			name: "every reader decodes meta.json through its seal: the refusal and the finding a meta.json that does not decode gives each reader"
 		},
-		budget: { runs: 4, steered: 0 },
+		budget: { floor: 1, steered: 0 },
 		kept: [],
 		kills: [
 			{

@@ -97,7 +97,7 @@ export const mediaNegotiation = property.explore(negotiationSpace, {
 		name: "a media precedence model: an exact type, then its type range, then any, the first among equals"
 	},
 	kept: [],
-	budget: { runs: 68, steered: 68 },
+	budget: { floor: 17, steered: 68 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/negotiate.ts",

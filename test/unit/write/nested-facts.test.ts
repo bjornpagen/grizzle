@@ -52,7 +52,7 @@ import {
 export const aNestedAdditionsFactsBindExactlyWhenEveryFactStatesItsCallersFieldsAloneRefusingADrawnAccumulatedOrForeignFieldAtAnyDepth =
 	property.explore(additionsGen, {
 		needs: {},
-		budget: { runs: 200, steered: 200 },
+		budget: { floor: 50, steered: 200 },
 		situations: [
 			"the owner states its accumulated end",
 			"a member states its drawn index",

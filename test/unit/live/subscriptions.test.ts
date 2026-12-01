@@ -262,7 +262,7 @@ export const theLiveRegistryRoutingIsExactFoldingASubscriptionsEventsEqualsRunni
 						})
 					),
 			oracle: { kind: "second-implementation", name: "the model table and its reads" },
-			budget: { runs: 300, steered: 0 },
+			budget: { floor: 75, steered: 0 },
 			kept: [],
 			kills: [
 				{
@@ -359,7 +359,7 @@ export const theLiveRegistryALiveReadEndsWithTokenExpiredAtItsTokensExpiryEachCh
 						})
 					),
 			oracle: { kind: "specification", name: "the Db's expiry instant" },
-			budget: { runs: 100, steered: 0 },
+			budget: { floor: 25, steered: 0 },
 			kept: [],
 			kills: [
 				{

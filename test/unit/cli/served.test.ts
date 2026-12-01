@@ -145,7 +145,7 @@ export const servedFilesCheckRefusesAServedFileThatIsNotItsLoginsCompileOneMissi
 			kind: "specification",
 			name: "the first draft's own served file, which check passes and generate writes back"
 		},
-		budget: { runs: 8, steered: 32 },
+		budget: { floor: 2, steered: 32 },
 		kept: [],
 		kills: [
 			{

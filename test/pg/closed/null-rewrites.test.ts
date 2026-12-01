@@ -62,7 +62,7 @@ export const aComparisonsRewriteOverANULLOperandIsThreeValuedAsItsPlainMeaningIs
 			kind: "specification",
 			name: "each comparison's plain meaning over the drawn values: strict operations NULL at a NULL operand, Kleene's AND, OR and NOT, and IEEE 754's division and order"
 		},
-		budget: { runs: 24, steered: 64 },
+		budget: { floor: 6, steered: 64 },
 		kept: [
 			{
 				token: ReplayToken(

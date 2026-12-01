@@ -44,7 +44,7 @@ export const jsonTree = property.explore(treeSpace, {
 		name: "a reference walk: kinds by JSON's own types, own members alone, children first in insertion order"
 	},
 	kept: [],
-	budget: { runs: 6, steered: 20 },
+	budget: { floor: 2, steered: 20 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/model/json-tree.ts",

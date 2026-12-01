@@ -14,6 +14,7 @@
  * A batch's cases are one program, checked disarmed. Oracle: the engine's records of each drawn query.
  */
 import type { Reached } from "@bjornpagen/testing/features"
+import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Option } from "effect"
 import type { RecordsShape, StatedShape } from "#test/support/agreement/records.ts"
 import { statedPath, statedShapeGen } from "#test/support/agreement/records.ts"
@@ -86,97 +87,102 @@ const notes = (stated: StatedShape): ReadonlyArray<RecordsFeature> => {
 }
 
 /** The types of records(...) agree with the engine's records of each drawn query, its level, read and insert. */
-export const recordsAgree = agreement(statedShapeGen, {
-	situations: [
-		"an option",
-		"one child",
-		"a nested array",
-		"a third level",
-		"a repeated name",
-		"a moved place",
-		"a stated name",
-		"a stated name above a repeated name"
-	] satisfies ReadonlyArray<Reached<RecordsFeature>>,
-	notes,
-	program: recordsProgram,
-	oracle: { kind: "second-implementation", name: "the engine's records of each drawn query" },
-	kept: [],
-	kills: [
-		{
-			file: "test/support/programs/records.ts",
-			original: 'export { int4 } from "#compiler/public/fields.ts"\n',
-			replacement: "",
-			why: "The prelude exports no int4, which the run owner's key field types (agreement/records.ts ownerText), so the generated program names int4 bare and fails as TS2304 where the engine builds the records."
-		},
-		{
-			file: "packages/engine/src/types/schema/records.ts",
-			original: "| AttachmentPaths<ChildrenOf<At[N]>, ",
-			replacement: "| AttachmentPaths<ChildrenOf<never>, ",
-			why: "The paths stop at the books (types/schema/records.ts AttachmentPaths): RecordPaths types no path under them where recordPaths lists the chapters' and the rest, and a name stated for the chapters' path is refused as no path."
-		},
-		{
-			file: "packages/engine/src/types/schema/records.ts",
-			original:
-				'\t? Nm["names"][Path] & string\n\t: AttachedName<Nm["stem"], Nm["paths"], Parent, N>',
-			replacement:
-				'\t? AttachedName<Nm["stem"], Nm["paths"], Parent, N>\n\t: AttachedName<Nm["stem"], Nm["paths"], Parent, N>',
-			why: "A stated name is read nowhere (types/schema/records.ts NameAt), so the relation at its path, and each repeated name under it, are typed by their derived names where the engine names them as stated; the names disagree."
-		},
-		{
-			file: "packages/engine/src/types/schema/records.ts",
-			original:
-				"\t\t: Refusal<\"records' names name only the query's attachments, each by its path\">",
-			replacement: "\t\t: Names[P]",
-			why: "A name stated for a path no attachment has is taken (types/schema/records.ts StatedNames), so the stray line compiles."
-		},
-		{
-			file: "packages/engine/src/types/schema/records.ts",
-			original:
-				"\tC extends Carrier<infer A, infer S, infer D, infer F, infer L> ? Field<A, S, D, F, L> : never",
-			replacement:
-				"\tC extends Carrier<infer A, infer S, infer D, infer F, infer L> ? Field<unknown, S, D, F, L> : never",
-			why: "A stored field forgets its column's host type (types/schema/records.ts StoredField), so every relation's facts hold unknown where the query's records hold the column's value; the stored columns disagree."
-		},
-		{
-			file: "packages/engine/src/types/schema/records.ts",
-			original:
-				"\treadonly [K in keyof Hc as IsHeadLiteral<Hc[K]> extends true ? never : K]: StoredField<Hc[K]>",
-			replacement: "\treadonly [K in keyof Hc]: StoredField<Hc[K]>",
-			why: "A head literal is typed as a stored field (types/schema/records.ts StoredFieldsOf), so a books relation heading its literal types a field the engine stores nowhere; its fields disagree."
-		},
-		{
-			file: "packages/engine/src/types/schema/records.ts",
-			original:
-				"\tPhantomOf<C> extends { readonly origin: LiteralOrigin } ? IsOneValue<ValueOfTerm<C>> : false",
-			replacement:
-				"\tPhantomOf<C> extends { readonly origin: LiteralOrigin } ? IsOneValue<C extends Carrier<infer A> ? A : ValueOfTerm<C>> : false",
-			why: "A head literal's values are read off its carrier whole (types/schema/records.ts IsHeadLiteral), as at 02a9bfab4: `Carrier<infer A>` reads A from the column, the domain and the language at once, so a books relation's `source: \"shelf\"` delivers string, no one value, and is typed as a stored field the engine stores nowhere; its fields disagree."
-		},
-		{
-			file: "packages/engine/src/types/schema/records.ts",
-			original: "\t? C extends Taken\n\t\t? Fresh<B, Taken, readonly [...Count, unknown]>\n\t\t: C",
-			replacement: "\t? C",
-			why: "A carried key field or a place is named as its base whatever the child's columns and attachments take (types/schema/records.ts Fresh), so a books relation heading `at` types its place `at`, where the engine moves it to `at2`; its key and fields disagree."
-		},
-		{
-			file: "packages/engine/src/types/schema/records.ts",
-			original: "\ttrue extends Repeats<Paths, Capitalize<N>>",
-			replacement: "\tfalse extends Repeats<Paths, Capitalize<N>>",
-			why: "An attachment's relation is qualified by its parent's name where its name is the tree's alone (types/schema/records.ts AttachedName), so the names disagree with the engine's."
-		},
-		{
-			file: "packages/engine/src/types/schema/records.ts",
-			original:
-				'\t? { [N in keyof At & string]: DeliveryOf<At[N]> extends "array" ? N : never }[keyof At & string]',
-			replacement: "\t? { [N in keyof At & string]: never }[keyof At & string]",
-			why: "An array attachment's count is no field of its parent (types/schema/records.ts ArrayNames), so the parent's fields disagree with the engine's and the ordered family's fin names no field."
-		},
-		{
-			file: "packages/engine/src/types/schema/records.ts",
-			original:
-				'\t? Carried extends ReadonlyArray<AnyKeyField>\n\t\t? readonly [...Carried, KeyField<Fresh<"at", Taken | NamesIn<Carried>>, DrawnField>]\n\t\t: never',
-			replacement: "\t? Carried",
-			why: "An array child's key is its carried key alone, its place left out (types/schema/records.ts KeyOfChild), so every array relation's key and fields disagree with the engine's, and its children carry no place."
-		}
-	]
-})
+export const recordsAgree = agreement(
+	statedShapeGen,
+	{
+		situations: [
+			"an option",
+			"one child",
+			"a nested array",
+			"a third level",
+			"a repeated name",
+			"a moved place",
+			"a stated name",
+			"a stated name above a repeated name"
+		] satisfies ReadonlyArray<Reached<RecordsFeature>>,
+		notes,
+		program: recordsProgram,
+		oracle: { kind: "second-implementation", name: "the engine's records of each drawn query" },
+		kept: [],
+		kills: [
+			{
+				file: "test/support/programs/records.ts",
+				original: 'export { int4 } from "#compiler/public/fields.ts"\n',
+				replacement: "",
+				why: "The prelude exports no int4, which the run owner's key field types (agreement/records.ts ownerText), so the generated program names int4 bare and fails as TS2304 where the engine builds the records."
+			},
+			{
+				file: "packages/engine/src/types/schema/records.ts",
+				original: "| AttachmentPaths<ChildrenOf<At[N]>, ",
+				replacement: "| AttachmentPaths<ChildrenOf<never>, ",
+				why: "The paths stop at the books (types/schema/records.ts AttachmentPaths): RecordPaths types no path under them where recordPaths lists the chapters' and the rest, and a name stated for the chapters' path is refused as no path."
+			},
+			{
+				file: "packages/engine/src/types/schema/records.ts",
+				original:
+					'\t? Nm["names"][Path] & string\n\t: AttachedName<Nm["stem"], Nm["paths"], Parent, N>',
+				replacement:
+					'\t? AttachedName<Nm["stem"], Nm["paths"], Parent, N>\n\t: AttachedName<Nm["stem"], Nm["paths"], Parent, N>',
+				why: "A stated name is read nowhere (types/schema/records.ts NameAt), so the relation at its path, and each repeated name under it, are typed by their derived names where the engine names them as stated; the names disagree."
+			},
+			{
+				file: "packages/engine/src/types/schema/records.ts",
+				original:
+					"\t\t: Refusal<\"records' names name only the query's attachments, each by its path\">",
+				replacement: "\t\t: Names[P]",
+				why: "A name stated for a path no attachment has is taken (types/schema/records.ts StatedNames), so the stray line compiles."
+			},
+			{
+				file: "packages/engine/src/types/schema/records.ts",
+				original:
+					"\tC extends Carrier<infer A, infer S, infer D, infer F, infer L> ? Field<A, S, D, F, L> : never",
+				replacement:
+					"\tC extends Carrier<infer A, infer S, infer D, infer F, infer L> ? Field<unknown, S, D, F, L> : never",
+				why: "A stored field forgets its column's host type (types/schema/records.ts StoredField), so every relation's facts hold unknown where the query's records hold the column's value; the stored columns disagree."
+			},
+			{
+				file: "packages/engine/src/types/schema/records.ts",
+				original:
+					"\treadonly [K in keyof Hc as IsHeadLiteral<Hc[K]> extends true ? never : K]: StoredField<Hc[K]>",
+				replacement: "\treadonly [K in keyof Hc]: StoredField<Hc[K]>",
+				why: "A head literal is typed as a stored field (types/schema/records.ts StoredFieldsOf), so a books relation heading its literal types a field the engine stores nowhere; its fields disagree."
+			},
+			{
+				file: "packages/engine/src/types/schema/records.ts",
+				original:
+					"\tPhantomOf<C> extends { readonly origin: LiteralOrigin } ? IsOneValue<ValueOfTerm<C>> : false",
+				replacement:
+					"\tPhantomOf<C> extends { readonly origin: LiteralOrigin } ? IsOneValue<C extends Carrier<infer A> ? A : ValueOfTerm<C>> : false",
+				why: "A head literal's values are read off its carrier whole (types/schema/records.ts IsHeadLiteral), as at 02a9bfab4: `Carrier<infer A>` reads A from the column, the domain and the language at once, so a books relation's `source: \"shelf\"` delivers string, no one value, and is typed as a stored field the engine stores nowhere; its fields disagree."
+			},
+			{
+				file: "packages/engine/src/types/schema/records.ts",
+				original:
+					"\t? C extends Taken\n\t\t? Fresh<B, Taken, readonly [...Count, unknown]>\n\t\t: C",
+				replacement: "\t? C",
+				why: "A carried key field or a place is named as its base whatever the child's columns and attachments take (types/schema/records.ts Fresh), so a books relation heading `at` types its place `at`, where the engine moves it to `at2`; its key and fields disagree."
+			},
+			{
+				file: "packages/engine/src/types/schema/records.ts",
+				original: "\ttrue extends Repeats<Paths, Capitalize<N>>",
+				replacement: "\tfalse extends Repeats<Paths, Capitalize<N>>",
+				why: "An attachment's relation is qualified by its parent's name where its name is the tree's alone (types/schema/records.ts AttachedName), so the names disagree with the engine's."
+			},
+			{
+				file: "packages/engine/src/types/schema/records.ts",
+				original:
+					'\t? { [N in keyof At & string]: DeliveryOf<At[N]> extends "array" ? N : never }[keyof At & string]',
+				replacement: "\t? { [N in keyof At & string]: never }[keyof At & string]",
+				why: "An array attachment's count is no field of its parent (types/schema/records.ts ArrayNames), so the parent's fields disagree with the engine's and the ordered family's fin names no field."
+			},
+			{
+				file: "packages/engine/src/types/schema/records.ts",
+				original:
+					'\t? Carried extends ReadonlyArray<AnyKeyField>\n\t\t? readonly [...Carried, KeyField<Fresh<"at", Taken | NamesIn<Carried>>, DrawnField>]\n\t\t: never',
+				replacement: "\t? Carried",
+				why: "An array child's key is its carried key alone, its place left out (types/schema/records.ts KeyOfChild), so every array relation's key and fields disagree with the engine's, and its children carry no place."
+			}
+		]
+	},
+	property.batched
+)

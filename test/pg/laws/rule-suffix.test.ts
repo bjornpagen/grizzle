@@ -87,7 +87,7 @@ export const aForbiddenSuffixIsJudgedByASeekOfItsReferencesBesideAnyNumberOfOthe
 			name: "invariance: the judge of a forbidden suffix reads the same rows and takes the same SIRead locks whatever other references are stored"
 		},
 		show: Formatter.format,
-		budget: { runs: 6, steered: 0 },
+		budget: { floor: 2, steered: 0 },
 		kept: [
 			{
 				token: ReplayToken(

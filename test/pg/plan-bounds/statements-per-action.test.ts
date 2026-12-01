@@ -81,7 +81,7 @@ export const aCallSendsItsPrologueAStatementPerStratumAndAFillPerCarriedBinding 
 					Effect.map(substrate, (taken) => taken.substrate)
 				),
 		oracle: { kind: "postgresql", name: "the wire: every statement a call executes" },
-		budget: { runs: 8, steered: 8 },
+		budget: { floor: 2, steered: 8 },
 		show: Formatter.format,
 		kept: [],
 		kills: [

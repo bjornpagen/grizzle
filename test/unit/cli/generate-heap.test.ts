@@ -99,7 +99,7 @@ export const generatesLiveHeapHoldsItsCompileAndOneArtifactInFlightAndItsFolderR
 			kind: "specification",
 			name: "the compile's heap and one artifact in flight, twice its UTF-8 bytes at most"
 		},
-		budget: { runs: 2, steered: 0 },
+		budget: { floor: 1, steered: 0 },
 		kept: [],
 		kills: [
 			{

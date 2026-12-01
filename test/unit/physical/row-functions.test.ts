@@ -165,7 +165,7 @@ const plannedOf = (s: SqlStatement): ReadonlyArray<Planned> => {
 /** No table's CHECK or stored generation plans a constant: each calls a row function or reads nothing past the bound. */
 export const noStatementPlansAConstantOfATablesChecksOrGenerations = property.explore(rowCaseGen, {
 	needs: {},
-	budget: { runs: 40, steered: 40 },
+	budget: { floor: 10, steered: 40 },
 	situations: [
 		"a CHECK calling a row function",
 		"a generation calling a row function",
@@ -345,7 +345,7 @@ export const aRowAHoistedConjunctionsInlineOperandsDecideCallsNoRowFunction = pr
 	leadCaseGen,
 	{
 		needs: {},
-		budget: { runs: 40, steered: 40 },
+		budget: { floor: 10, steered: 40 },
 		situations: [
 			"a selection's row outside its kinds",
 			"a selection's row outside its one kind, which the law model holds after its pattern",

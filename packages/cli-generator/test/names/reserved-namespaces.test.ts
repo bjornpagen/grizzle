@@ -68,7 +68,7 @@ export const reservedNamespaces = property.explore(nameSpace, {
 		name: "the site's namespace alone decides a refusal (design 4.4)"
 	},
 	kept: [],
-	budget: { runs: 43, steered: 100 },
+	budget: { floor: 11, steered: 100 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/generate.ts",

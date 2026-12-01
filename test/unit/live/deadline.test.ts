@@ -118,7 +118,7 @@ export const theLeadersStreamDeadlineAStreamEndsWithReplicationSilentExactlyOnce
 					})
 				),
 		oracle: { kind: "specification", name: "the first gap at least the deadline" },
-		budget: { runs: 300, steered: 0 },
+		budget: { floor: 75, steered: 0 },
 		kept: [],
 		kills: [
 			{

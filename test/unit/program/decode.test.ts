@@ -85,7 +85,7 @@ const domainRefusalOf = (
 export const decodeRefusesExactlyWhereTheInsertsOwnAdmissionRefusesAtTheSameFieldByTheSameFault =
 	property.explore(caseSpace, {
 		needs: {},
-		budget: { runs: 200, steered: 200 },
+		budget: { floor: 50, steered: 200 },
 		situations: decodeFeatures satisfies ReadonlyArray<Reached<DecodeFeature>>,
 		check: (_, k: Case<DecodeFeature>) => (c) =>
 			Effect.sync(() => {
@@ -251,7 +251,7 @@ const decodeAll = (rows: Readonly<Record<Top, ReadonlyArray<unknown>>>) =>
 export const aDecoderPlansEachHeadingParsesEachPatternAndSplitsEachNestingOnceWhateverTheRowsItDecodes =
 	property.explore(doubledGen, {
 		needs: {},
-		budget: { runs: 12, steered: 0 },
+		budget: { floor: 3, steered: 0 },
 		situations: [],
 		check: () => (rows) =>
 			Effect.gen(function* () {
@@ -303,7 +303,7 @@ const decodedAll = (rows: ArrayRows): ReadonlyArray<Top> =>
 export const theInsertOfRowsDecodeAdmittedIsTheInsertOfTheSameRowsUndecodedRefusalsIncluded =
 	property.explore(takenSpace, {
 		needs: {},
-		budget: { runs: 150, steered: 150 },
+		budget: { floor: 38, steered: 150 },
 		situations: takenFeatures satisfies ReadonlyArray<Reached<TakenFeature>>,
 		check: (_, k: Case<TakenFeature>) => (c) =>
 			Effect.gen(function* () {
@@ -390,7 +390,7 @@ const readSites = Object.freeze({
  */
 export const decodeAndTheInsertOfWhatItAdmittedReadEachRowOnceInAll = property.explore(doubledGen, {
 	needs: {},
-	budget: { runs: 12, steered: 0 },
+	budget: { floor: 3, steered: 0 },
 	situations: [],
 	check: () => (drawn) =>
 		Effect.gen(function* () {
@@ -455,7 +455,7 @@ export const decodeKeepsOfANestedRowItsLevelsReadsAndItsNestingsShapeAlone = pro
 	doubledGen,
 	{
 		needs: {},
-		budget: { runs: 40, steered: 0 },
+		budget: { floor: 10, steered: 0 },
 		situations: [],
 		check: () => (drawn) =>
 			Effect.sync(() => {

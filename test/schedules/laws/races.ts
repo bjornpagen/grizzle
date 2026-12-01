@@ -59,6 +59,7 @@ import {
 	resolveStep,
 	stepFeatures
 } from "#test/support/laws/support.ts"
+import type { BelowSerializable } from "#test/support/substrate/session.ts"
 
 import {
 	type Below,
@@ -1285,7 +1286,7 @@ const runsPerTest = 30
  * What a race case notes: each threat it draws (and the first two transactions' threats as a pair), each shape its
  * threats give, a direct replacement, a step issued between a replacement's deletion and its insertion, a lock wait, a
  * deadlock PostgreSQL broke (and one broken while another session could move), the strategy, every recorded outcome
- * and abort cause, each planted writer's case, and the law, the variant and the writer mix it ran.
+ * and abort cause, each planted writer's case, and the writer mix it ran, each transaction by its kind (a law or a variant is an identity, never a feature).
  */
 type RaceFeature =
 	| `threat: ${ThreatKind}`
@@ -1300,10 +1301,25 @@ type RaceFeature =
 	| `${WriterKind} ${(Outcome | GrizzleSettled)["kind"]}`
 	| `aborted: ${DirectAbort["kind"]}`
 	| BelowFeature
-	| `law ${string}`
-	| `variant: ${string}`
-	| `mix: ${string}`
+	| `mix: ${TxnMix} vs ${TxnMix}`
 	| Mode
+
+/** What one transaction of a race is: grizzle's write, a direct one (its constraints deferred or immediate), or below SERIALIZABLE. */
+type TxnMix =
+	| "grizzle"
+	| "direct"
+	| `direct, ${Exclude<Immediacy, "deferred">} immediate`
+	| `below at ${BelowSerializable}`
+
+/** A transaction's place in the writer mix. */
+const txnMix = (x: LawTxn): TxnMix =>
+	x.kind === "direct"
+		? x.immediate === "deferred"
+			? "direct"
+			: `direct, ${x.immediate} immediate`
+		: x.kind === "below"
+			? `below at ${x.below.level}`
+			: "grizzle"
 
 /**
  * What every race suite's population must reach: every threat, a source moved out of the anchor's group, a lock wait,
@@ -1374,7 +1390,6 @@ const runRace = <P>(
 		const s = yield* Substrate
 		const env = yield* h.connect(install)
 		const actors = yield* lawActors(env)
-		c.note(`law ${race.law}`)
 		for (const kinds of race.threats) {
 			for (const k of kinds) {
 				c.note(`threat: ${k}`)
@@ -1397,17 +1412,9 @@ const runRace = <P>(
 				c.pair(`threat: ${a}`, `threat: ${b}`)
 			}
 		}
+		const [one, other] = race.txns
 		c.note(
-			`mix: ${Arr.join(
-				Arr.map(race.txns, (x) =>
-					x.kind === "direct"
-						? `direct${x.immediate === "deferred" ? "" : `, ${x.immediate} immediate`}`
-						: x.kind === "below"
-							? `below at ${x.below.level}`
-							: "grizzle"
-				),
-				" vs "
-			)}`
+			`mix: ${txnMix(defined(one, "a race's first transaction"))} vs ${txnMix(defined(other, "a race's second transaction"))}`
 		)
 		const spec = yield* lawExploration(
 			env,
@@ -1576,7 +1583,6 @@ export const raceSuite = <P>(
 							c.note(mode)
 						}
 					}
-					modal.note(`variant: ${h.family.describe(variant)}`)
 					/** The race on its variant's model, the one the variant's installation holds. */
 					const race = c.draw(resolveRaceGen({ host, domains: h.family.domains }, rc.race))
 					const taken = yield* defined(
@@ -1595,7 +1601,7 @@ export const raceSuite = <P>(
 			kind: "specification",
 			name: "the host model of the family's laws, as a serial reference of every interleaving"
 		},
-		budget: { runs: 2 * runsPerTest, steered: 8 * runsPerTest },
+		budget: { floor: Math.ceil((2 * runsPerTest) / 4), steered: 8 * runsPerTest },
 		kept: [],
 		kills
 	})

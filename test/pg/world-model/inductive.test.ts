@@ -73,7 +73,7 @@ export const inductive = property.explore(inductiveSpace, {
 		}
 	],
 	show: Formatter.format,
-	budget: { runs: 64, steered: 640 },
+	budget: { floor: 16, steered: 640 },
 	check: (resources, c: Case<WorldFeature>) => (sketch) =>
 		Effect.scoped(
 			Effect.gen(function* () {

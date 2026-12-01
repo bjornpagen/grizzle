@@ -152,7 +152,7 @@ export const aFullRolesDeclaredContextsAreWhatItsServedDbDecodesFromTheTokenSoAP
 		 *   which records the student where Acting reads the token's top-level sub and nothing where the served role
 		 *   drops Acting; and no act recorded nothing, which records the student where Acting reads that sub
 		 */
-		budget: { runs: 24, steered: situations.length },
+		budget: { floor: 6, steered: situations.length },
 		kept: [],
 		kills: [
 			{

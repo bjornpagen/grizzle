@@ -135,7 +135,7 @@ export const theLiveRouterAKeyReachesExactlyTheSubscriptionsItMatchesAndDeregist
 				kind: "second-implementation",
 				name: "a filter of the registered subscriptions"
 			},
-			budget: { runs: 600, steered: 0 },
+			budget: { floor: 150, steered: 0 },
 			kept: [],
 			kills: [
 				{
@@ -237,7 +237,7 @@ export const theLiveRouterKeysNoNativeMapByAValueV8HashesByItsLength = property.
 			kind: "specification",
 			name: "the subscriptions registered at each value, no native keying by it"
 		},
-		budget: { runs: 40, steered: 0 },
+		budget: { floor: 10, steered: 0 },
 		kept: [],
 		kills: [
 			{

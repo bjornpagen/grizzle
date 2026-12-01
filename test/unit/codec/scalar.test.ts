@@ -92,7 +92,7 @@ export const eachCarriersCodecWritesPostgreSQLsOutputFormReadsItBackAndRefusesEa
 			kind: "second-implementation",
 			name: "the kernel's strict reading of PostgreSQL's output text (test/support/kernel/strict.ts)"
 		},
-		budget: { runs: 1500, steered: 144 },
+		budget: { floor: 375, steered: 144 },
 		kept: [],
 		kills: [
 			{
@@ -135,7 +135,7 @@ export const integerAndRangeTextScannedWithoutRegExpReadsInt8rangeTextExactlyWhe
 			kind: "specification",
 			name: "range_out's grammar as a reference RegExp, its ends int8s in order"
 		},
-		budget: { runs: 20000, steered: 0 },
+		budget: { floor: 5000, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -192,7 +192,7 @@ export const vectorsRoundTripsRandomFloat32VectorsOfTheCosineDomain = property.e
 					assert.equal(Vector.equals(asVector(vector3.convert(text)), v), true)
 				}),
 		oracle: { kind: "universal", name: "a vector's text reads back as the vector" },
-		budget: { runs: 2000, steered: 0 },
+		budget: { floor: 500, steered: 0 },
 		kept: [],
 		kills: [
 			{

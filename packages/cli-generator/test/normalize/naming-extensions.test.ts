@@ -59,7 +59,7 @@ export const namingExtensions = property.explore(namingSpace, {
 		name: "design 4.4's reading of naming extensions, applied to the drawn operation"
 	},
 	kept: [],
-	budget: { runs: 40, steered: 256 },
+	budget: { floor: 10, steered: 256 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/normalize/operations.ts",

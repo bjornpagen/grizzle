@@ -22,7 +22,7 @@ import { admission, type Feature, Forged } from "#test/unit/values/digest-book.f
 export const aWritesDigestBookHoldsAValueExactlyWhenItsDigestNamesNoOtherBytesBeforeIt =
 	property.explore(array(admission, { min: 1, max: 12 }), {
 		needs: {},
-		budget: { runs: 200, steered: 24 },
+		budget: { floor: 50, steered: 24 },
 		situations: [
 			"a first value of its digest",
 			"the same bytes again",

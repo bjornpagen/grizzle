@@ -81,7 +81,7 @@ export const aFragmentsDependencyTableClosesIdentifiesAndKeysExactlyAsTheBruteFo
 		),
 		{
 			needs: {},
-			budget: { runs: 400, steered: tableSituations.length },
+			budget: { floor: 100, steered: tableSituations.length },
 			situations: tableSituations,
 			check: (_, c: Case<DependencyFeature>) => (s) =>
 				Effect.sync(() => {

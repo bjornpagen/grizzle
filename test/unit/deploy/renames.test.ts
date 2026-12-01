@@ -126,7 +126,7 @@ export const declaredRenamesAndDropsDropAFieldGrizzleDrawsAgainWithNoDeclaration
 export const declaredRenamesAndDropsARelationAFieldOrARosterRespelledToAnAlikeNameIsOneInstalledObjectAndSoIsALawColumnThatReadsItDraftedWithNoDeclarationAndNothingDropped =
 	property.explore(respellingSpace, {
 		needs: {},
-		budget: { runs: 64, steered: respelledSituations.length },
+		budget: { floor: 16, steered: respelledSituations.length },
 		situations: respelledSituations satisfies ReadonlyArray<Reached<RespelledFeature>>,
 		check: (_, c: Case<RespelledFeature>) => (respelling) =>
 			Effect.sync(() => {

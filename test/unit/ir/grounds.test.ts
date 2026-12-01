@@ -48,7 +48,7 @@ const groundingSites = {
 export const aProofsGroundsAreItsDerivationsAndEachDerivationIsGroundedOnceHoweverManyProofsCarryIt =
 	property.explore(groundsSpace, {
 		needs: {},
-		budget: { runs: 300, steered: groundsSituations.length },
+		budget: { floor: 75, steered: groundsSituations.length },
 		situations: groundsSituations,
 		check: (_, c: Case<GroundsFeature>) => (recipe) =>
 			Effect.gen(function* () {

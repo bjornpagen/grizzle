@@ -56,7 +56,7 @@ import {
 export const totalityRefusesAPartialOperationOverLiteralsExactlyWhereTheirValuesLeaveItUndefined =
 	property.explore(literalSpace, {
 		needs: {},
-		budget: { runs: 600, steered: refusalSituations.length },
+		budget: { floor: 150, steered: refusalSituations.length },
 		situations: refusalSituations satisfies ReadonlyArray<Reached<RefusalFeature>>,
 		check:
 			(_, c: Case<RefusalFeature>) =>
@@ -148,7 +148,7 @@ export const totalityRefusesAPartialOperationOverLiteralsExactlyWhereTheirValues
 export const totalityComputesAGuardsBranchExactlyWhereTheGuardHoldsOverColumnsAndParameters =
 	property.explore(guardedSpace, {
 		needs: {},
-		budget: { runs: 300, steered: guardSituations.length },
+		budget: { floor: 75, steered: guardSituations.length },
 		situations: guardSituations satisfies ReadonlyArray<Reached<GuardFeature>>,
 		check:
 			(_, c: Case<GuardFeature>) =>

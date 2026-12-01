@@ -79,7 +79,7 @@ export const aReadsRoutesReachEveryChangeOfARowThatAltersTheReadsAnswer = proper
 			kind: "specification",
 			name: "the reference's answer over the case's facts with and without each fact (meaning.ts expectedQuery)"
 		},
-		budget: { runs: 60, steered: 0 },
+		budget: { floor: 15, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -148,7 +148,7 @@ export const aReadsRoutesReachEveryChangeOfARowThatAltersAReadThroughAQueryEntry
 			kind: "specification",
 			name: "the reference's answer over the read's inlined IR, the case's facts with and without each fact"
 		},
-		budget: { runs: 60, steered: 0 },
+		budget: { floor: 15, steered: 0 },
 		kept: [],
 		kills: [
 			{

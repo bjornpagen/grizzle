@@ -76,7 +76,7 @@ export const theLoweringShapesOnPostgreSQL19R24TheConditionalCountAndSumAgreeWit
 		situations: ["none qualify", "some qualify", "all qualify"] satisfies ReadonlyArray<
 			Reached<Qualifying>
 		>,
-		budget: { runs: 1, steered: 60 },
+		budget: { floor: 1, steered: 60 },
 		check:
 			({ shapes }, k: Case<Qualifying>) =>
 			(c) =>

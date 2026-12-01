@@ -49,7 +49,7 @@ import {
 export const structuralObligationVerificationReportsEachBreakOfAPlacedPlanUnderItsRuleAndPassesThePlanUnbroken =
 	property.explore(brokenSpace(planSubjectGen, planFeatures), {
 		needs: {},
-		budget: { runs: 250, steered: 300 },
+		budget: { floor: 63, steered: 300 },
 		situations: planFeatures satisfies ReadonlyArray<Reached<PlanFeature>>,
 		check:
 			(_, c: Case<PlanFeature>) =>
@@ -125,7 +125,7 @@ export const structuralObligationVerificationReportsEachBreakOfAPlacedPlanUnderI
 export const codecAndResultChannelAlignmentReportsEachBreakOfALoweredProgramsStatementsUnderItsRuleAndPassesTheProgramUnbroken =
 	property.explore(brokenSpace(programSubjectGen, channelBreakNames), {
 		needs: {},
-		budget: { runs: 300, steered: 300 },
+		budget: { floor: 75, steered: 300 },
 		situations: channelBreakNames satisfies ReadonlyArray<Reached<ChannelBreak>>,
 		check:
 			(_, c: Case<ChannelBreak>) =>
@@ -178,7 +178,7 @@ export const codecAndResultChannelAlignmentReportsEachBreakOfALoweredProgramsSta
 export const codecAndResultChannelAlignmentReportsEachArtifactThatDeliversOtherRowsChannelsThanItsTwinInBothDirections =
 	property.explore(brokenSpace(programSubjectGen, artifactBreakNames), {
 		needs: {},
-		budget: { runs: 150, steered: 200 },
+		budget: { floor: 38, steered: 200 },
 		situations: artifactBreakNames satisfies ReadonlyArray<Reached<ArtifactBreak>>,
 		check:
 			(_, c: Case<ArtifactBreak>) =>

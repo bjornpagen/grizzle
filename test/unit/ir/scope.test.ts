@@ -49,7 +49,7 @@ import {
 export const aNodesScopeIsTheDefinitionsTheReferencesBelowItNoNodeOnTheWayBindsAndTheVariablesTheyName =
 	property.explore(aimedPopulation, {
 		needs: {},
-		budget: { runs: 400, steered: scopeSituations.length },
+		budget: { floor: 100, steered: scopeSituations.length },
 		situations: scopeSituations satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, c: Case<Feature>) => (d) =>
 			Effect.sync(() => {

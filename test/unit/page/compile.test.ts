@@ -78,7 +78,7 @@ export const thePageCompilerRefusesABoundedHeterogeneousUnionWhateverItsBoundAnd
 				kind: "specification",
 				name: "no page over a bounded heterogeneous union, refused as UnsupportedOperation"
 			},
-			budget: { runs: 30, steered: 0 },
+			budget: { floor: 8, steered: 0 },
 			kept: [],
 			kills: [
 				{

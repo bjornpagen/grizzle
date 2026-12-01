@@ -37,7 +37,7 @@ export const closedLiteralsAHandleLowersToItsCodeInTheRostersHistoryNeverItsDecl
 		}),
 		{
 			needs: {},
-			budget: { runs: 300, steered: 300 },
+			budget: { floor: 75, steered: 300 },
 			situations: [
 				["holes 0", "literal aligned"],
 				["holes 1", "literal aligned"],

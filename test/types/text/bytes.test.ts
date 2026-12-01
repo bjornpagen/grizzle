@@ -1,3 +1,4 @@
+import { property } from "@bjornpagen/testing/property"
 /**
  * str.bytes's types (test/support/text/bytes.ts): a text a byte bound refines has its pattern's own type, both ways,
  * and so does a finite language's text under each drawn bound, whose type is no string; and it meets every text its
@@ -15,19 +16,23 @@ import { agreement } from "#test/support/types/batch/agreement.ts"
  * every situation reached and every kill killed alike (budgets/bytes.*.txt)
  * (~/.cache/grizzle-release/TESTSYS/GZ-TYPES/measure/budgets, 2026-11-16, load 470 to 670).
  */
-export const bytes = agreement(meetCaseGen, {
-	budget: { runs: 24, steered: 200 },
-	situations: meetFeatures,
-	notes: featuresOf,
-	program: bytesProgram,
-	oracle: { kind: "second-implementation", name: "the pattern-refined text's own type" },
-	kept: [],
-	kills: [
-		{
-			file: "packages/engine/src/text/field.ts",
-			original: "\ttext: RegexText<Host>\n): RegexText<Host> => {",
-			replacement: "\ttext: RegexText<Host>\n): RegexText<string> => {",
-			why: "str.bytes is typed as a text whose host is string, no pattern's (text/field.ts bytesConstructor), so a finite language's bounded text is no longer its pattern's type; the program fails."
-		}
-	]
-})
+export const bytes = agreement(
+	meetCaseGen,
+	{
+		budget: { floor: 6, steered: 200 },
+		situations: meetFeatures,
+		notes: featuresOf,
+		program: bytesProgram,
+		oracle: { kind: "second-implementation", name: "the pattern-refined text's own type" },
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/text/field.ts",
+				original: "\ttext: RegexText<Host>\n): RegexText<Host> => {",
+				replacement: "\ttext: RegexText<Host>\n): RegexText<string> => {",
+				why: "str.bytes is typed as a text whose host is string, no pattern's (text/field.ts bytesConstructor), so a finite language's bounded text is no longer its pattern's type; the program fails."
+			}
+		]
+	},
+	property.batched
+)

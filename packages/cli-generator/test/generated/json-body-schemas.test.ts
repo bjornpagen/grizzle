@@ -75,7 +75,7 @@ export const jsonBodySchemas = property.explore(cases, {
 		name: "a reference check of the body against each schema's rules"
 	},
 	kept: [],
-	budget: { runs: 6, steered: 24 },
+	budget: { floor: 2, steered: 24 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/read.ts",

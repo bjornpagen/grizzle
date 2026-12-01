@@ -87,7 +87,7 @@ export const aSlottedClosedRelationsPlannedConstantsPacksExactlyTheDependentSumE
 export const aFaultPlantedInAValidSlottedDeclarationAdmitsAValidDeclarationAndRefusesItWithAnyOneFaultPlantedAtTheSiteTheFaultBreaks =
 	property.explore(faultedGen, {
 		needs: {},
-		budget: { runs: 200, steered: 400 },
+		budget: { floor: 50, steered: 400 },
 		situations: faultKinds satisfies ReadonlyArray<Reached<FaultKind>>,
 		check: (_, k: Case<FaultKind>) => (c) =>
 			Effect.sync(() => {
@@ -122,7 +122,7 @@ export const aFaultPlantedInAValidSlottedDeclarationAdmitsAValidDeclarationAndRe
 export const aBigintPayloadCodeRefusesAPayloadSpaceExactlyWhenItsGreatestCodeIsPastBigintsGreatestValueNamingTheConstantTheBoundAndTheCodes =
 	property.explore(codesGen, {
 		needs: {},
-		budget: { runs: 200, steered: 100 },
+		budget: { floor: 50, steered: 100 },
 		situations: [
 			"at the bound",
 			"one past the bound",
@@ -167,7 +167,7 @@ export const aBigintPayloadCodeRefusesAPayloadSpaceExactlyWhenItsGreatestCodeIsP
 export const aBigintPayloadCodePlansADeclaredRelationExactlyWhenTheProductOfItsPayloadRostersSizesIsWithinTheBound =
 	property.explore(sizesGen, {
 		needs: {},
-		budget: { runs: 12, steered: 16 },
+		budget: { floor: 3, steered: 16 },
 		situations: [
 			"a payload within the bound planned",
 			"a payload past the bound refused"

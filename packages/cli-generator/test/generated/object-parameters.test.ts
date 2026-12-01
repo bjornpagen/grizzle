@@ -111,7 +111,7 @@ export const objectsInPath = property.explore(pathCases, {
 		name: "each style's RFC 6570 expansion of the drawn object, byte for byte against what reached the server"
 	},
 	kept: [],
-	budget: { runs: 6, steered: 24 },
+	budget: { floor: 2, steered: 24 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",
@@ -144,7 +144,7 @@ export const objectsInQuery = property.explore(queryCases, {
 		name: "each style's RFC 6570 expansion of the drawn object, byte for byte against what reached the server"
 	},
 	kept: [],
-	budget: { runs: 6, steered: 24 },
+	budget: { floor: 2, steered: 24 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",
@@ -178,7 +178,7 @@ export const objectsInHeaders = property.explore(headerCases, {
 		name: "each style's RFC 6570 expansion of the drawn object, byte for byte against what reached the server"
 	},
 	kept: [],
-	budget: { runs: 6, steered: 24 },
+	budget: { floor: 2, steered: 24 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",

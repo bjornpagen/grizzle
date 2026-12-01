@@ -54,7 +54,7 @@ import {
 export const theTextAnalysisRunsOnceForEachDistinctPatternASchemasFieldsDeclareWhateverReadsIt =
 	property.explore(caseGen, {
 		needs: {},
-		budget: { runs: 60, steered: 60 },
+		budget: { floor: 15, steered: 60 },
 		situations: [
 			"one pattern",
 			"several patterns",

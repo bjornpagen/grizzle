@@ -52,7 +52,7 @@ export const vectorConstructionAdmitsAFloat32ArrayOfItsDimensionCountIn116000Nev
 		}),
 		{
 			needs: {},
-			budget: { runs: 400, steered: 400 },
+			budget: { floor: 100, steered: 400 },
 			situations: [
 				...Arr.map(buffers, (b) => `buffer ${b}` as const),
 				...Arr.map(counts, (c) => `count ${c}` as const)
@@ -139,7 +139,7 @@ export const vectorAdmissionOfAJavaScriptCallersValueAdmitsAFloat32ArrayOfItsDim
 		}),
 		{
 			needs: {},
-			budget: { runs: 500, steered: 500 },
+			budget: { floor: 125, steered: 500 },
 			situations: [
 				"live",
 				...Arr.map(WILD_KINDS, (kind): DrawnFeature<never> => `wild ${kind}`)
@@ -195,7 +195,7 @@ export const vectorInTheCanonicalSerializerRevivesOnlyCanonicalPayloads = proper
 	}),
 	{
 		needs: {},
-		budget: { runs: 300, steered: 300 },
+		budget: { floor: 75, steered: 300 },
 		situations: payloadCorruptions satisfies ReadonlyArray<Reached<PayloadCorruption>>,
 		check:
 			(_, c: Case<PayloadCorruption>) =>
@@ -246,7 +246,7 @@ export const vectorInTheCanonicalSerializerRevivesOnlyCanonicalPayloads = proper
 export const vectorInTheCanonicalSerializerRoundTripsEveryFloat32VectorBitForBitAHostVectorOneTextWithItsCanonicalForm =
 	property.explore(array(componentGen, { min: 1, max: 8 }), {
 		needs: {},
-		budget: { runs: 2000, steered: 200 },
+		budget: { floor: 500, steered: 200 },
 		situations: ["a -0 component", "one component", "several components"] satisfies ReadonlyArray<
 			Reached<RoundTripFeature>
 		>,

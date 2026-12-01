@@ -89,7 +89,7 @@ import {
 export const derivedFieldInferenceGivesBackTheDescriptorOfEveryDeclarableFieldType =
 	property.explore(declaredSpace, {
 		needs: {},
-		budget: { runs: 100, steered: declaredSituations.length },
+		budget: { floor: 25, steered: declaredSituations.length },
 		situations: declaredSituations satisfies ReadonlyArray<Reached<DeclaredFeature>>,
 		check: (_, c: Case<DeclaredFeature>) => (d) =>
 			Effect.sync(() => {
@@ -167,7 +167,7 @@ export const derivedFieldInferenceGivesBackTheDescriptorOfEveryDeclarableFieldTy
 export const aDomainADerivedFieldIsCastToIsTheSchemasWhetherARelationOrTheCastAloneDeclaresItAndIsTheFieldsDescriptor =
 	property.explore(domainCaseSpace, {
 		needs: {},
-		budget: { runs: 40, steered: castSituations.length },
+		budget: { floor: 10, steered: castSituations.length },
 		situations: castSituations satisfies ReadonlyArray<Reached<CastDomainFeature>>,
 		check: (_, c: Case<CastDomainFeature>) => (k) =>
 			Effect.sync(() => {
@@ -404,7 +404,7 @@ const storedField = (k: StoredKind): FieldBase => {
 export const aStoredFieldOfEachKindARecordsRelationKeepsIsOfItsColumnsTypeAgainItsCallersAndOfOneDescriptor =
 	property.explore(storedKindSpace, {
 		needs: {},
-		budget: { runs: 60, steered: storedSituations.length },
+		budget: { floor: 15, steered: storedSituations.length },
 		situations: storedSituations satisfies ReadonlyArray<Reached<StoredKindFeature>>,
 		check: (_, c: Case<StoredKindFeature>) => (k) =>
 			Effect.sync(() => {

@@ -19,31 +19,35 @@
  * second to commit finds the card it retires gone and its own first part colliding with the first split's.
  */
 
+import { property } from "@bjornpagen/testing/property"
 import { commonRequired, raceSuite } from "#test/schedules/platform/support.ts"
 
 import { rateSketchGen, resolveRates } from "#test/schedules/platform/rates.fixtures.ts"
 
-export const aRateChangeRacingUsageEveryRaceIsExplainedByTheBillingModelAndConverges = raceSuite({
-	sketch: rateSketchGen,
-	resolve: resolveRates,
-	required: [
-		...commonRequired,
-		"law family hit: coverage",
-		"planted: a request at the split priced by the new rate",
-		"planted: a request at the split priced by the old rate",
-		"planted: a second split refused",
-		"planted: a retirement refused by the charges it priced",
-		"planted: a request priced after the card's end refused",
-		"write: quoted usage",
-		"write: card retired"
-	],
-	kills: [
-		{
-			file: "packages/engine/src/physical/ddl/tables.ts",
-			original:
-				'\t\tdeclareInline(inline, relation, constraint)\n\t\tplans.push({ kind: "inlineKey"',
-			replacement: '\t\tplans.push({ kind: "inlineKey"',
-			why: "Candidate and range keys are planned but never declared: a card's range key stands nowhere, so a second split of one card over the same validity is recorded where it is refused."
-		}
-	]
-})
+export const aRateChangeRacingUsageEveryRaceIsExplainedByTheBillingModelAndConverges = raceSuite(
+	{
+		sketch: rateSketchGen,
+		resolve: resolveRates,
+		required: [
+			...commonRequired,
+			"law family hit: coverage",
+			"planted: a request at the split priced by the new rate",
+			"planted: a request at the split priced by the old rate",
+			"planted: a second split refused",
+			"planted: a retirement refused by the charges it priced",
+			"planted: a request priced after the card's end refused",
+			"write: quoted usage",
+			"write: card retired"
+		],
+		kills: [
+			{
+				file: "packages/engine/src/physical/ddl/tables.ts",
+				original:
+					'\t\tdeclareInline(inline, relation, constraint)\n\t\tplans.push({ kind: "inlineKey"',
+				replacement: '\t\tplans.push({ kind: "inlineKey"',
+				why: "Candidate and range keys are planned but never declared: a card's range key stands nowhere, so a second split of one card over the same validity is recorded where it is refused."
+			}
+		]
+	},
+	property.explore
+)

@@ -177,7 +177,7 @@ export const applyErrorThroughThePublicAPIAValueItsCodecRefusesIsRefusedAsInputN
 			kind: "specification",
 			name: "the codecs' fault vocabulary: each invalid class's one fault, a parameter's at its slot"
 		},
-		budget: { runs: 200, steered: 200 },
+		budget: { floor: 50, steered: 200 },
 		kept: [
 			{
 				token: ReplayToken(

@@ -271,7 +271,7 @@ export const aDerivedLawNameSpellsItsSelectionAsTheAuthorsPredicate = property.e
 	{
 		needs: {},
 		situations: features satisfies ReadonlyArray<Reached<NameFeature>>,
-		budget: { runs: 200, steered: 100 },
+		budget: { floor: 50, steered: 100 },
 		check: (_, c: Case<NameFeature>) => (shape) =>
 			Effect.sync(() => {
 				for (const kind of kindsOf(shape)) {

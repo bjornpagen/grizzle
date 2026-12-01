@@ -79,7 +79,7 @@ export const theInputBoundaryAgainstPostgreSQL19StoresExactlyTheValueParsedOrRef
 			],
 			"the features"
 		) satisfies ReadonlyArray<Reached<ExactFeature>>,
-		budget: { runs: 45, steered: 400 },
+		budget: { floor: 12, steered: 400 },
 		check:
 			({ tx }, c: CaseOf<ExactFeature>) =>
 			({ column, values }) =>

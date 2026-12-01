@@ -163,7 +163,7 @@ export const rangeLawsRefusesAContainmentPairingMoreThanOneRangeFieldWhateverEls
 export const fieldCompatibilityClassesAdmitAContainmentsPairingOfTwoFieldsExactlyWhenTheirBaseCarriersAreOneKeepingADomainATypmodAndARefinementInsideOneClass =
 	property.explore(pairingSpace, {
 		needs: {},
-		budget: { runs: 300, steered: pairingSituations.length },
+		budget: { floor: 75, steered: pairingSituations.length },
 		situations: pairingSituations,
 		check:
 			(_, c: Case<ClassFeature>) =>
@@ -246,7 +246,7 @@ export const fieldCompatibilityClassesAdmitAContainmentsPairingOfTwoFieldsExactl
 export const violationQueriesMeanWhatTheirLawsSayEveryLawsViolationQueryNamesExactlyTheWitnessesItsStatementsMeaningGivesOverDrawnFactsOfWork =
 	property.explore(factsSpace, {
 		needs: {},
-		budget: { runs: 300, steered: factsSituations.length },
+		budget: { floor: 75, steered: factsSituations.length },
 		situations: factsSituations,
 		check: (_, c: Case<FactsFeature>) => (facts) =>
 			Effect.sync(() => {
@@ -407,7 +407,7 @@ export const violationQueriesMeanWhatTheirLawsSayACandidateKeysWitnessesAreTheVa
 export const evidenceAndItsValidityContextKeysAndChecksAreImmediateStorageFactsUnderOwnershipsConstraintNamesAContainmentIntoAClosedRelationHoldsAtEveryStatementAndAnyOtherInCommittedSnapshots =
 	property.explore(evidenceSpace, {
 		needs: {},
-		budget: { runs: 150, steered: evidenceSituations.length },
+		budget: { floor: 38, steered: evidenceSituations.length },
 		situations: evidenceSituations,
 		check: (_, c: Case<EvidenceFeature>) => (desc) =>
 			Effect.sync(() => {
@@ -494,7 +494,7 @@ export const evidenceAndItsValidityContextKeysAndChecksAreImmediateStorageFactsU
 export const evidenceAndItsValidityContextLawSpecializationStatesWhichContainmentsAreImmediateThroughTheImmediateSetTheoryEvidenceReads =
 	property.explore(namedSpace, {
 		needs: {},
-		budget: { runs: 100, steered: namedSituations.length },
+		budget: { floor: 25, steered: namedSituations.length },
 		situations: namedSituations,
 		check:
 			(_, c: Case<NamedFeature>) =>
@@ -575,7 +575,7 @@ const sameStatements = Arr.makeEquivalence((a: number, b: number) => a === b)
 export const lawIdentitiesAreDeterministicIndependentOfDeclarationOrderAndOfUnrelatedStatements =
 	property.explore(identitySpace, {
 		needs: {},
-		budget: { runs: 50, steered: identitySituations.length },
+		budget: { floor: 13, steered: identitySituations.length },
 		situations: identitySituations,
 		check:
 			(_, c: Case<IdentityFeature>) =>

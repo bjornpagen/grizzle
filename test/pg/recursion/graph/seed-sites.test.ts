@@ -62,7 +62,7 @@ export const graphSeedPushdownAtTheConstantAndRegionSitesAgainstTheReferenceEach
 		 *   file or name), its generator or its situations; the runner's floor and steering (the toolchain's
 		 *   runner/search.ts, random.ts and limits.ts)
 		 */
-		budget: { runs: 9, steered: 0 },
+		budget: { floor: 3, steered: 0 },
 		check:
 			({ tx }, c: Case<SiteFeature>) =>
 			(k) =>

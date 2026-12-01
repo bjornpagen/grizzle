@@ -74,7 +74,7 @@ export const postgreSQLsLimitsAdmitWhatReachesEachLimitAndRefuseOnePastItAsResou
 export const postgreSQLsLimitsCompileAQueryWhoseLiteralIsDrawnPast2MiBEachStatementHoldingIt =
 	property.explore((source) => [source.draw(literalUnit), source.draw(repetitions)] as const, {
 		needs: {},
-		budget: { runs: 4, steered: 8 },
+		budget: { floor: 1, steered: 8 },
 		situations: ["a short literal", "a literal past 2 MiB"] satisfies ReadonlyArray<
 			Reached<LengthFeature>
 		>,

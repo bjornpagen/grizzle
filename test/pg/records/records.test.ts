@@ -115,7 +115,7 @@ export const aRowAQueryFoundReadsBackFromItsRecordsExactlyAsTheQueryFoundIt = pr
 				),
 		oracle: { kind: "second-implementation", name: "the query's own read of Item" },
 		show: Formatter.format,
-		budget: { runs: 6, steered: 6 },
+		budget: { floor: 2, steered: 6 },
 		kept: [],
 		kills: [
 			{

@@ -227,7 +227,7 @@ export const pgInetAndPgCidrOnPostgreSQL19GrizzleReadsEveryTextAsPostgreSQLDoesA
 			kind: "specification",
 			name: "PostgreSQL 19's inet_in, cidr_in, inet_out and cidr_out over each drawn text"
 		},
-		budget: { runs: 40, steered: 40 },
+		budget: { floor: 10, steered: 40 },
 		kept: [],
 		kills: [
 			{
@@ -455,7 +455,7 @@ export const netContainmentOfAContextsAddressItsDbReadsTheNetworksPostgreSQLsHol
 			kind: "specification",
 			name: "PostgreSQL's own `address <<= network` over the stored networks, and the context's one source"
 		},
-		budget: { runs: 40, steered: 40 },
+		budget: { floor: 10, steered: 40 },
 		kept: [],
 		kills: [
 			{

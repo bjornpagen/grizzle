@@ -40,7 +40,7 @@ import {
 export const aSearchDocumentsTextIsAdmittedExactlyWhereItIsTsvectorinsOneFormOfItAsItselfAndRefusedAsOutOfItsFormOrPastItsSizeOtherwise =
 	property.explore(documentSpace, {
 		needs: {},
-		budget: { runs: 600, steered: 200 },
+		budget: { floor: 150, steered: 200 },
 		situations: [
 			"the empty document",
 			"a document in its one form admitted",

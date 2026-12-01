@@ -30,7 +30,7 @@ import {
 export const theGuardTriggerPerRelationNoGuardExactlyOnARelationSomeRoleWritesEveryWriterREADCOMMITTEDAndInserting =
 	property.explore(rolesGen, {
 		needs: {},
-		budget: { runs: 400, steered: 200 },
+		budget: { floor: 100, steered: 200 },
 		situations: [
 			"a relation no role holds",
 			"a relation a role only reads",

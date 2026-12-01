@@ -105,7 +105,7 @@ export const theWiresOneTableEncodesEveryValueOfATypeToJSONItsSchemaAdmitsWhichT
 			kind: "specification",
 			name: "the carrier's JSON Schema, judged by the pinned validator, and the value itself by its one form"
 		},
-		budget: { runs: 1500, steered: wireSituations.length },
+		budget: { floor: 375, steered: wireSituations.length },
 		kept: [
 			{
 				token: ReplayToken(
@@ -185,7 +185,7 @@ export const theWiresOneTableParsesNothingItsSchemaRefusesAndRefusesWhatItsSchem
 			kind: "specification",
 			name: "the carrier's JSON Schema and the gaps it lists, the language the wire's parse takes"
 		},
-		budget: { runs: 3000, steered: 0 },
+		budget: { floor: 750, steered: 0 },
 		kept: [
 			{
 				token: ReplayToken(
@@ -266,7 +266,7 @@ export const theWiresOneTableParsesToExactlyWhatTheHostDoorParsesEveryValueItRea
 			kind: "second-implementation",
 			name: "scalar/values/identity.ts parseValue, the one door for every caller's host value"
 		},
-		budget: { runs: 2000, steered: 0 },
+		budget: { floor: 500, steered: 0 },
 		kept: [
 			{
 				token: ReplayToken(

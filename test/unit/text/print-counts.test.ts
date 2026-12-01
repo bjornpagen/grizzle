@@ -115,7 +115,7 @@ export const aRepetitionPast255PrintsAsPiecesEachOfCountsAtMost255WhichReadBackA
 			kind: "second-implementation",
 			name: "grizzle's parse of the printed source matched over texts of the counts' lengths, against the counts"
 		},
-		budget: { runs: 200, steered: 0 },
+		budget: { floor: 50, steered: 0 },
 		kept: [],
 		kills: [
 			{

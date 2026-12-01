@@ -67,7 +67,7 @@ export const documentRead = property.explore(deliveries, {
 		name: "the loader's reading of each carrier: whole from a regular file, the format by its first character, unreadable otherwise"
 	},
 	kept: [],
-	budget: { runs: 10, steered: 24 },
+	budget: { floor: 3, steered: 24 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/load/index.ts",
@@ -127,7 +127,7 @@ export const memberRead = property.explore(members, {
 		name: "a boundary member's reading: its bytes from the checked handle, or unreadable before any check"
 	},
 	kept: [],
-	budget: { runs: 6, steered: 14 },
+	budget: { floor: 2, steered: 14 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/load/read.ts",
@@ -160,7 +160,7 @@ export const refusalKept = property.explore(askedRefusals, {
 		}),
 	oracle: { kind: "specification", name: "the refusal's fields, as refuse was asked for them" },
 	kept: [],
-	budget: { runs: 4, steered: 4 },
+	budget: { floor: 1, steered: 4 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/load/read.ts",

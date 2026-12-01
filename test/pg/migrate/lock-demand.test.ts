@@ -72,7 +72,7 @@ export const statedLocksBoundTheHeld = property.explore(renamedDrawGen, {
 	situations: ["a fresh install", "a migration over rows"] satisfies ReadonlyArray<
 		Reached<Feature>
 	>,
-	budget: { runs: 4, steered: 8 },
+	budget: { floor: 1, steered: 8 },
 	check:
 		({ substrate }, notes: Case<Feature>) =>
 		(draw) =>

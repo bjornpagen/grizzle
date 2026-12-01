@@ -6,7 +6,7 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
-import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
+import { allOf, assertThat, isSortedBy, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Layer, Option, Order, Result, String as Str } from "effect"
 import { Db } from "#adapter/public/db.ts"
@@ -193,9 +193,9 @@ export const aVariantRoundTrips = property.explore(space, {
 								)
 								assert.equal(bagged._tag, "accepted", "a bag's distinct members are written")
 								const bags = yield* rowsOf(db.workload.allBags.once({ params: {}, facts: {} }))
-								assert.deepEqual(
+								assertThat(
 									Arr.map(bags, (row) => row.member),
-									Arr.sort(members, Order.make(compareHeld)),
+									allOf([isSortedBy(Order.make(compareHeld)), multisetOf(members)]),
 									"a bag reads back in its key's order: its tag's code, then its arm's fields"
 								)
 								const first = defined(members[0], "a member")

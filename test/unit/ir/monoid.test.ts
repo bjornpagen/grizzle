@@ -90,7 +90,7 @@ export const theClosedMonoidsKeepTheMonoidLawsOnEveryAdmittedCarrier = property.
 export const theClosedMonoidsAdmitExactlyTheCarriersWhoseIdentityAndCombineTheirValidatorsAdmitCountNaturalAlone =
 	property.explore(aimed(admitsCaseGen, admitsAims), {
 		needs: {},
-		budget: { runs: 400, steered: admitsSituations.length },
+		budget: { floor: 100, steered: admitsSituations.length },
 		situations: admitsSituations satisfies ReadonlyArray<Reached<AdmitsFeature>>,
 		check:
 			(_, c: Case<AdmitsFeature>) =>

@@ -95,7 +95,7 @@ export const everyServedReadDeliversItsRowsInItsKeysDeclaredOrderWhateverTheTabl
 	property.explore(caseGen, {
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
 		situations,
-		budget: { runs: 12, steered: situations.length },
+		budget: { floor: 3, steered: situations.length },
 		check:
 			({ substrate }, notes: Case<ResultOrderFeature>) =>
 			(c: ResultOrderCase) =>

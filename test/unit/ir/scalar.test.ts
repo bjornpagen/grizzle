@@ -145,7 +145,7 @@ export const scalarTypeDecodesEveryGeneratedTypeAsItselfAndRefusesEachCorruption
 		),
 		{
 			needs: {},
-			budget: { runs: 500, steered: scalarCorruptionSituations.length },
+			budget: { floor: 125, steered: scalarCorruptionSituations.length },
 			situations: scalarCorruptionSituations satisfies ReadonlyArray<
 				Reached<CorruptedFeature<ScalarRule>>
 			>,
@@ -201,7 +201,7 @@ export const literalsAdmitsExactlyTheLiteralsEachTypeHoldsADomainsByItsBase = pr
 	aimed(literalCaseGen, literalAims),
 	{
 		needs: {},
-		budget: { runs: 3000, steered: literalSituations.length },
+		budget: { floor: 750, steered: literalSituations.length },
 		situations: literalSituations satisfies ReadonlyArray<Reached<LiteralFeature>>,
 		check:
 			(_, c: Case<LiteralFeature>) =>
@@ -303,7 +303,7 @@ export const literalsNumericLiteralsUnderATypmodAdmitsExactlyTheValuesNumericPSS
 		),
 		{
 			needs: {},
-			budget: { runs: 2000, steered: typmodSituations.length },
+			budget: { floor: 500, steered: typmodSituations.length },
 			situations: typmodSituations satisfies ReadonlyArray<Reached<TypmodFeature>>,
 			check:
 				(_, c: Case<TypmodFeature>) =>
@@ -431,7 +431,7 @@ export const moneyAndVectorValuesAgreeWithTheOwnedMoneyCarrier = property.explor
 	aimed(bigint(-(2n ** 63n), 2n ** 63n - 1n), moneyAims),
 	{
 		needs: {},
-		budget: { runs: 500, steered: moneyAims.length },
+		budget: { floor: 125, steered: moneyAims.length },
 		situations: Arr.map(moneyAims, ([s]) => s),
 		check: (_, c: Case<"a negative count" | "a count of no sign">) => (units) =>
 			Effect.sync(() => {
@@ -502,7 +502,7 @@ export const moneyAndVectorValuesAgreeWithTheOwnedMoneyCarriersReviver = propert
 	),
 	{
 		needs: {},
-		budget: { runs: 1000, steered: reviverAims.length },
+		budget: { floor: 250, steered: reviverAims.length },
 		situations: Arr.map(reviverAims, ([s]) => s),
 		check: (_, c: Case<"a payload" | "no payload">) => (text) =>
 			Effect.sync(() => {
@@ -546,7 +546,7 @@ export const moneyAndVectorValuesAgreeWithTheVectorCarrier = property.explore(
 	aimed(array(float(-floatMax, floatMax), { min: 1, max: 8 }), vectorAims),
 	{
 		needs: {},
-		budget: { runs: 500, steered: vectorAims.length },
+		budget: { floor: 125, steered: vectorAims.length },
 		situations: Arr.map(vectorAims, ([s]) => s),
 		check: (_, c: Case<"one component" | "several components">) => (components) =>
 			Effect.sync(() => {
@@ -597,7 +597,7 @@ export const moneyAndVectorValuesAgreeWithTheVectorCarrier = property.explore(
 export const decimalsAdmitOnlyTheCanonicalNumericOutTextAndTheSpecialValuesAndKeepAndCarryItByteForByte =
 	property.explore(aimed(texts, decimalAims), {
 		needs: {},
-		budget: { runs: 2000, steered: decimalAims.length },
+		budget: { floor: 500, steered: decimalAims.length },
 		situations: Arr.map(decimalAims, ([s]) => s),
 		check: (_, c: Case<"a payload" | "a special value" | "no payload">) => (text) =>
 			Effect.sync(() => {

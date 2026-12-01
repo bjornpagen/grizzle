@@ -136,7 +136,7 @@ export const lexReadsEveryRunOfUpToThreeTokensAndSeparatorsEdgeToEdgeAsPostgreSQ
 export const lexReadsEveryGeneratedTokenSequenceAsTheScannerDoesEachTokenBackAtTheOffsetItWasRenderedAt =
 	property.explore(sequenceGen, {
 		needs: {},
-		budget: { runs: 400, steered: 400 },
+		budget: { floor: 100, steered: 400 },
 		situations: [
 			"word",
 			"quotedIdent",
@@ -204,7 +204,7 @@ export const lexReadsEveryGeneratedTokenSequenceAsTheScannerDoesEachTokenBackAtT
 export const lexReportsAQuotedTokenThatLostItsClosingQuoteAsUnterminatedAtItsOwnOffset =
 	property.explore((source) => [source.draw(sequenceGen), source.draw(tokenGen)] as const, {
 		needs: {},
-		budget: { runs: 300, steered: 300 },
+		budget: { floor: 75, steered: 300 },
 		situations: [
 			"quotedIdent",
 			"string",
@@ -256,7 +256,7 @@ export const lexReportsAQuotedTokenThatLostItsClosingQuoteAsUnterminatedAtItsOwn
 export const lexReadsEveryStatementTheKernelsGeneratorDrawsPrintedAsTheScannerDoes =
 	property.explore(statementGen(sqlCatalog), {
 		needs: {},
-		budget: { runs: 100, steered: 100 },
+		budget: { floor: 25, steered: 100 },
 		situations: [
 			"word",
 			"quotedIdent",
@@ -299,7 +299,7 @@ export const lexEndsEveryGeneratedStatementWherePsqlsScannerEndsIt = property.ex
 	statementsGen,
 	{
 		needs: {},
-		budget: { runs: 400, steered: 400 },
+		budget: { floor: 100, steered: 400 },
 		situations: statementFeatures satisfies ReadonlyArray<Reached<StatementEndFeature>>,
 		check: (_, c: Case<StatementEndFeature>) => (drawnStatements) =>
 			Effect.sync(() => {

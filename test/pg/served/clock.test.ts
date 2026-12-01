@@ -53,7 +53,7 @@ export const aMemberBoundToTheDatabasesClockReadsTheInstantItsCallsTransactionBe
 		 *   reads apart; its readings in both units, swapped; its one reading past half its millisecond, which a rounding
 		 *   reads a millisecond on; and its clocked read's answer, which ends in `end`
 		 */
-		budget: { runs: 16, steered: situations.length },
+		budget: { floor: 4, steered: situations.length },
 		check: (clocks, notes: Case<Feature>) => (c) =>
 			Effect.scoped(
 				Effect.gen(function* () {

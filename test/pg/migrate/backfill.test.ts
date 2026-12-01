@@ -116,7 +116,7 @@ export const populatedFamilies = property.explore(aimed(familyGen, familyAims), 
 		"a fold without a copy"
 	] satisfies ReadonlyArray<Reached<FamilyFeature>>,
 	/** Its pre-conversion budget: runs 3, coverage cases 12 (backfill.test.ts at bf4f43bb). */
-	budget: { runs: 3, steered: 12 },
+	budget: { floor: 1, steered: 12 },
 	check:
 		({ substrate }, c: Case<FamilyFeature>) =>
 		(family: Family) =>
@@ -202,7 +202,7 @@ export const populatedFamilies = property.explore(aimed(familyGen, familyAims), 
 export const everyMonoid = property.explore(aimed(seatFamilyGen, seatAims), {
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
 	situations: Arr.map(monoidSeats, (seat) => seat.label),
-	budget: { runs: 12, steered: 24 },
+	budget: { floor: 3, steered: 24 },
 	check:
 		({ substrate }, c: Case<MonoidSeat["label"]>) =>
 		({ seat, family }: SeatFamily) =>
@@ -272,7 +272,7 @@ export const keyedForest = property.explore(aimed(forestGen, treeAims), {
 		"a grandchild"
 	] satisfies ReadonlyArray<Reached<TreeFeature>>,
 	/** Its pre-conversion budget: runs 3, coverage cases 12 (backfill.test.ts at bf4f43bb). */
-	budget: { runs: 3, steered: 12 },
+	budget: { floor: 1, steered: 12 },
 	check:
 		({ substrate }, c: Case<TreeFeature>) =>
 		(forest: StoredForest) =>
@@ -377,7 +377,7 @@ export const vectorKey = property.explore(aimed(vectorKeyedGen, vectorKeyAims), 
 		"members written out of their key order"
 	] satisfies ReadonlyArray<Reached<VectorKeyFeature>>,
 	/** Its pre-conversion budget: runs 3, coverage cases 12 (backfill.test.ts at bf4f43bb). */
-	budget: { runs: 3, steered: 12 },
+	budget: { floor: 1, steered: 12 },
 	check:
 		({ substrate }, c: Case<VectorKeyFeature>) =>
 		(f: VectorKeyedFamily) =>
@@ -458,7 +458,7 @@ export const rekeyedOrder = property.explore(aimed(rekeyGen, rekeyAims), {
 		"a regroup redrawn as declared"
 	] satisfies ReadonlyArray<Reached<RekeyFeature>>,
 	/** Its pre-conversion budget: runs 3, coverage cases 12 (backfill.test.ts at bf4f43bb). */
-	budget: { runs: 3, steered: 12 },
+	budget: { floor: 1, steered: 12 },
 	check:
 		({ substrate }, c: Case<RekeyFeature>) =>
 		(r: Rekey) =>

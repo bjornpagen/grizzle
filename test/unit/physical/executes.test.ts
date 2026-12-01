@@ -49,7 +49,7 @@ import { type Feature, sorted } from "#test/unit/physical/executes.fixtures.ts"
 export const theEXECUTEGrantsOfARoleAreExactlyTheConstantsItsStatementsEvaluateThroughConstantsBodiesAndDomainsCastsAndCHECKs =
 	property.explore(executesWorldGen, {
 		needs: {},
-		budget: { runs: 128, steered: 64 },
+		budget: { floor: 32, steered: 64 },
 		situations: [
 			"a constant only a written table's casts reach",
 			"a role that writes nothing",

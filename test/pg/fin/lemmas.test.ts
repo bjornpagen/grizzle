@@ -92,7 +92,7 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
  * @revalidate a change of the property, its space, its situations or the code its cases run, which moves its witnesses;
  *   a red that reaches no situation (FeaturesUnreached) or a kill that survives
  */
-const statesBudget = { runs: 13, steered: 16 } as const
+const statesBudget = { floor: 4, steered: 16 } as const
 
 /**
  * Commit exactly the drawn states the families theorem holds of, through grizzle's seat of each shape, each case on a
@@ -252,7 +252,7 @@ export const refuseExactlyTheStepsOfRandomProgramsTheModelRefusesAndCommitTheRes
 			),
 		oracle: lemmaOracle,
 		show: Formatter.format,
-		budget: { runs: 200, steered: 400 },
+		budget: { floor: 50, steered: 400 },
 		kept: [],
 		kills: [
 			{

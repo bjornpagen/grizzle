@@ -38,7 +38,7 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 export const drops = property.explore(aimed(caseGen, aims), {
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
 	situations: features satisfies ReadonlyArray<Reached<Feature>>,
-	budget: { runs: 24, steered: 2 * features.length },
+	budget: { floor: 6, steered: 2 * features.length },
 	check:
 		({ substrate }, cx: Case<Feature>) =>
 		(c) =>

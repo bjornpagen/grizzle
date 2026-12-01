@@ -68,7 +68,7 @@ export const racesAtARangeCandidateKeyAnApplyBesideDirectWritersEveryRaceOfAnApp
 			kind: "specification",
 			name: "serializability: the apply and the direct transactions run alone in a real-time order show and leave what the run did"
 		},
-		budget: { runs: runs, steered: runs },
+		budget: { floor: Math.ceil(runs / 4), steered: runs },
 		kept: [],
 		kills: [
 			{

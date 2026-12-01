@@ -46,6 +46,7 @@ import { chunksOf } from "@bjornpagen/grizzle-text/chunks"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
+import { allOf, assertThat, isSortedBy, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Order, Record as Rec } from "effect"
 import {
@@ -112,7 +113,7 @@ import {
 export const theCanonicalTextIsRFC8785OverTheSpecifiedJSONFormWhateverTheKeyInsertionOrder =
 	property.explore(textGen, {
 		needs: {},
-		budget: { runs: 1000, steered: 1000 },
+		budget: { floor: 250, steered: 1000 },
 		situations: [
 			"a bigint",
 			"a vector",
@@ -185,7 +186,7 @@ export const theCanonicalTextIsRFC8785OverTheSpecifiedJSONFormWhateverTheKeyInse
 export const theCanonicalTextRoundTripsTheJSONFormAndTheTextBigintsTaggedValuesAndTildeStringsIncluded =
 	property.explore(value, {
 		needs: {},
-		budget: { runs: 500, steered: 500 },
+		budget: { floor: 125, steered: 500 },
 		situations: [
 			"a bigint",
 			"a vector",
@@ -232,7 +233,7 @@ export const theCanonicalTextRoundTripsTheJSONFormAndTheTextBigintsTaggedValuesA
 export const aValueOutsideTheModelIsRefusedAtItsPathInTheDirectionItArisesAndNeverThrownTheCallersValueAsMalformedDescriptionCanonicalTextReadBackAsMalformedArtifact =
 	property.explore(outsideGen, {
 		needs: {},
-		budget: { runs: 600, steered: 600 },
+		budget: { floor: 150, steered: 600 },
 		situations: outsides satisfies ReadonlyArray<Reached<OutsideKind>>,
 		check:
 			(_, c: Case<OutsideKind>) =>
@@ -388,7 +389,7 @@ export const aValueOutsideTheModelIsRefusedAsACycleWhereItMeetsItselfWhenItHolds
 export const theOmittedMembersLeaveOutAnUndefinedPropertyAndUnderOmitSourceLocsExactlyASourceLocUnderLoc =
 	property.explore(omittedGen, {
 		needs: {},
-		budget: { runs: 300, steered: 300 },
+		budget: { floor: 75, steered: 300 },
 		situations: [
 			"an undefined property",
 			"a SourceLoc under loc",
@@ -447,7 +448,7 @@ export const theOmittedMembersLeaveOutAnUndefinedPropertyAndUnderOmitSourceLocsE
 export const theOmittedMembersReadAValueAsItIsNowAChangedValueIsWrittenAsChangedAFrozenOneAsItStays =
 	property.explore(memoGen, {
 		needs: {},
-		budget: { runs: 200, steered: 200 },
+		budget: { floor: 50, steered: 200 },
 		situations: [
 			"unfrozen",
 			"frozen at the top",
@@ -517,7 +518,7 @@ export const theOmittedMembersReadAValueAsItIsNowAChangedValueIsWrittenAsChanged
 export const canonicalComparisonIsEqualityOfSpecifiedTextSameContentsTooAndSortsASetByItRefusingAMemberOutsideTheModelAtItsPlace =
 	property.explore(compareGen, {
 		needs: {},
-		budget: { runs: 300, steered: 300 },
+		budget: { floor: 75, steered: 300 },
 		situations: ["a repeated member", "two distinct members"] satisfies ReadonlyArray<
 			Reached<"a repeated member" | "two distinct members">
 		>,
@@ -541,9 +542,9 @@ export const canonicalComparisonIsEqualityOfSpecifiedTextSameContentsTooAndSorts
 						}
 					}
 					const sorted = succeeded(canonicalSortKeyed(items, everyProperty))
-					assert.deepEqual(
+					assertThat(
 						Arr.map(sorted, (k) => specified(k.item)),
-						Arr.sort(Arr.map(items, specified), Order.String)
+						allOf([isSortedBy(Order.String), multisetOf(Arr.map(items, specified))])
 					)
 					const place = at % (items.length + 1)
 					const withOutside = [...items.slice(0, place), null, ...items.slice(place)]
@@ -609,7 +610,7 @@ export const canonicalComparisonIsEqualityOfSpecifiedTextSameContentsTooAndSorts
 export const canonicalTokensSpellTheCanonicalTextAreOneListExactlyWhenTheTextsAreOneAndOrderAsTheTextsDoByCodeUnit =
 	property.explore(tokensSpace, {
 		needs: {},
-		budget: { runs: 3000, steered: 3000 },
+		budget: { floor: 750, steered: 3000 },
 		situations: [
 			"equal texts",
 			"two strings",

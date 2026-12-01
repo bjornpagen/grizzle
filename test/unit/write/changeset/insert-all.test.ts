@@ -36,7 +36,7 @@ import {
 export const changeSetInsertAllIsTheInsertsOfItsKeysInAnyOrderOneDescriptionTheSameInputsAndValuesAndOnePlan =
 	property.explore(caseGen, {
 		needs: {},
-		budget: { runs: 200, steered: 400 },
+		budget: { floor: 50, steered: 400 },
 		situations: [
 			"one key",
 			"four keys or more",

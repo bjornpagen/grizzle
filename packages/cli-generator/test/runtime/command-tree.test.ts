@@ -67,7 +67,7 @@ export const groupSelection = property.explore(
 			name: "selection by a whole name or alias token or any trigger spelling; loaded once if selected, else a header stub"
 		},
 		kept: [],
-		budget: { runs: 13, steered: 20 },
+		budget: { floor: 4, steered: 20 },
 		kills: [
 			{
 				file: "packages/cli-generator/src/runtime-src/runtime/groups.ts",
@@ -147,7 +147,7 @@ export const describeDocument = property.explore(
 			name: "the describe document of the drawn tree: bound commands in tree order, sorted flags, effective servers"
 		},
 		kept: [],
-		budget: { runs: 11, steered: 18 },
+		budget: { floor: 3, steered: 18 },
 		kills: [
 			{
 				file: "packages/cli-generator/src/runtime-src/runtime/describe.ts",

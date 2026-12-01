@@ -69,7 +69,7 @@ export const lexicalParseTheHostAndPostgreSQL19AgreeOnEveryCandidatesMembershipI
 	property.explore(array(candidateGen, { min: 1, max: 160 }), {
 		needs: { tx: Substrate.rolledBack(baseSubstrate) },
 		situations: shapes satisfies ReadonlyArray<Reached<Shape>>,
-		budget: { runs: 1, steered: 300 },
+		budget: { floor: 1, steered: 300 },
 		check:
 			({ tx }, c: Case<Shape>) =>
 			(batch) =>

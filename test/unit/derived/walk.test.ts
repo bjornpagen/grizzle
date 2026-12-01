@@ -50,7 +50,7 @@ import {
 export const queryUsesOverImportsNeedsExactlyTheParametersAnImportsBindingLeavesOpenOrUsesBesideItsOwnAndReadsTheImportsRelations =
 	property.explore(importCaseSpace, {
 		needs: {},
-		budget: { runs: 200, steered: importFeatures.length },
+		budget: { floor: 50, steered: importFeatures.length },
 		situations: importFeatures satisfies ReadonlyArray<Reached<ImportFeature>>,
 		check: (_, k: Case<ImportFeature>) => (c) =>
 			Effect.sync(() => {

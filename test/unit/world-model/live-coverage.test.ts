@@ -48,7 +48,7 @@ export const aLoginsServedReadsAreCoveredByTheLiveSourceOfAnInstallationMigrated
 			kind: "second-implementation",
 			name: "generate's served file of the login, against the test door's compile of its own workloads"
 		},
-		budget: { runs: 16, steered: 0 },
+		budget: { floor: 4, steered: 0 },
 		kept: [
 			{
 				token: ReplayToken(

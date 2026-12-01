@@ -78,7 +78,7 @@ import {
 export const theQueryBuildersUntypedCoreBuildsACanonicalDescriptionFromALiveArgumentRefusesAStaleOneAndFromAnyOtherRefusesWithATypedErrorOrBuildsOne =
 	property.explore(aimed(caseGen, aims), {
 		needs: {},
-		budget: { runs: 1500, steered: situations.length },
+		budget: { floor: 375, steered: situations.length },
 		situations: situations satisfies ReadonlyArray<Reached<MisuseFeature>>,
 		check: (_, c: Case<MisuseFeature>) => (misuse) =>
 			Effect.sync(() => {

@@ -33,7 +33,7 @@ import {
 export const theRolePrefixUsedVerbatimInstallsEveryDrawnValidPrefixDigitsAndSingleUnderscoresAndAllAsExactlyPrefixAndTheStem =
 	property.explore(validGen, {
 		needs: {},
-		budget: { runs: 256, steered: 32 },
+		budget: { floor: 64, steered: 32 },
 		situations: [
 			"a digit inside a word",
 			"a leading underscore",
@@ -56,7 +56,7 @@ export const theRolePrefixUsedVerbatimInstallsEveryDrawnValidPrefixDigitsAndSing
 export const theRolePrefixUsedVerbatimParsesADrawnTextAsAPrefixExactlyWhenItIsALowercaseIdentifierSegmentWithNoNotLedByPgWithinThe43BytesTheLongestHashedRoleNameLeavesAndRefusesEveryOther =
 	property.explore(textGen, {
 		needs: {},
-		budget: { runs: 256, steered: 32 },
+		budget: { floor: 64, steered: 32 },
 		situations: [
 			"a prefix",
 			"a character",

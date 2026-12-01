@@ -77,7 +77,7 @@ export const multipartEncoding = property.explore(multipartSpace, {
 		name: "design 6.3's multipart part rules and default table, applied to the drawn body"
 	},
 	kept: [],
-	budget: { runs: 70, steered: 512 },
+	budget: { floor: 18, steered: 512 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/normalize/bodies.ts",
@@ -157,7 +157,7 @@ export const positionalEncoding = property.explore(positionalSpace, {
 		name: "design 6.3's positional and nested encoding rules, applied to the drawn 3.2 body"
 	},
 	kept: [],
-	budget: { runs: 24, steered: 256 },
+	budget: { floor: 6, steered: 256 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/normalize/bodies.ts",

@@ -47,7 +47,7 @@ export const aDateColumnHoldsTheDaysACalendarDateSpellsAgainstPostgreSQL19ADirec
 			"refused past 9999"
 		] satisfies ReadonlyArray<Reached<Feature>>,
 		/** Its pre-conversion budget: runs 60, coverage cases 60 (range.test.ts at 4fbc3e95). */
-		budget: { runs: 60, steered: 60 },
+		budget: { floor: 15, steered: 60 },
 		check:
 			({ fixture }, c: Case<Feature>) =>
 			(d) =>

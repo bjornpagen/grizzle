@@ -135,7 +135,7 @@ const widthSpace = aimed(windowOf(oneOf([constant(15), int(14, 16), int(1, 60)])
 export const rangeParametersAndWindowsBindsAWindowOrAnEquatedValueOfAFixedWidthRangeAtItsDeclaredWidthAndRefusesAnotherWidthAtBind =
 	property.explore(widthSpace, {
 		needs: { equatedChecksNeed },
-		budget: { runs: 100, steered: widthSituations.length },
+		budget: { floor: 25, steered: widthSituations.length },
 		situations: widthSituations satisfies ReadonlyArray<
 			Reached<"the column's width" | "a width one unit off it" | "another width">
 		>,

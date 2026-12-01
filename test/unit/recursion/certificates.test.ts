@@ -85,7 +85,7 @@ export const generatedRecursionsAgainstTheTerminationProofRulesGivesEveryGenerat
 		]),
 		{
 			needs: {},
-			budget: { runs: 400, steered: 400 },
+			budget: { floor: 100, steered: 400 },
 			situations: [
 				...Arr.map(featureTests, ([name]) => name),
 				"a fixpoint reached",

@@ -70,7 +70,7 @@ export const ledgerMachine = property.explore(
 		 * stream's cases, since a refused COMMIT and the failures in the third folder's no-transaction file need two folders
 		 * recorded first, a state a program of uniformly drawn commands reaches about one time in twenty).
 		 */
-		budget: { runs: 3, steered: 240 },
+		budget: { floor: 1, steered: 240 },
 		check:
 			({ substrate }, c: Case<Feature>) =>
 			(value) =>

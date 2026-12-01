@@ -64,7 +64,7 @@ export const bytesWrittenAndReadBackWholeStoresEveryDrawnValueExactlySingleOrBat
 		 * unreached (measured at TEST_SEED=1 on grizzle 01506d52; the witnesses are fixed by the property's identity). The
 		 * old suite ran 8 cases and no coverage case at that seed; a whole steering window of 16 ran 26 cases a run.
 		 */
-		budget: { runs: 8, steered: 7 },
+		budget: { floor: 2, steered: 7 },
 		check:
 			({ fixture }, c: Case<Feature>) =>
 			(d: Drawn) =>

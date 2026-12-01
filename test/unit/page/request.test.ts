@@ -84,7 +84,7 @@ export const aWindowAdmitsExactlyAnAnchorAndASizeAsItsTemplatesCallAndRefusesEve
 				)
 			}),
 		oracle: { kind: "specification", name: "the window rule restated (expectedOf)" },
-		budget: { runs: 2000, steered: 640 },
+		budget: { floor: 500, steered: 640 },
 		kept: [
 			{
 				token: ReplayToken(

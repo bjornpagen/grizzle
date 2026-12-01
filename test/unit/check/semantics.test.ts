@@ -80,7 +80,7 @@ import {
 export const theCheckersParameterMemberAndBoundRulesGiveEveryGeneratedReadsCheckedQueryExactlyTheReadsOwnParametersEachOfTheTypeItIsDeclaredAt =
 	property.explore(declaredSpace, {
 		needs: {},
-		budget: { runs: 200, steered: declaredSituations.length },
+		budget: { floor: 50, steered: declaredSituations.length },
 		situations: declaredSituations satisfies ReadonlyArray<Reached<DeclaredFeature>>,
 		check: (_, k: Case<DeclaredFeature>) => (sketch) =>
 			Effect.sync(() => {
@@ -134,7 +134,7 @@ export const theCheckersParameterMemberAndBoundRulesGiveEveryGeneratedReadsCheck
 export const theCheckersParameterMemberAndBoundRulesTypeEachQuerysOwnParametersByTheDeclarationsTheirUsesShareNeverAnImportsOwnJoinAVariablesFieldsWithinOneFamilyAndRefuseWhatThoseRulesRefuse =
 	property.explore(paramCaseSpace, {
 		needs: {},
-		budget: { runs: 300, steered: paramSituations.length },
+		budget: { floor: 75, steered: paramSituations.length },
 		situations: paramSituations,
 		check: (_, k: Case<ParamFeature>) => (c) =>
 			Effect.sync(() => {
@@ -205,7 +205,7 @@ export const theCheckersParameterMemberAndBoundRulesTypeEachQuerysOwnParametersB
 export const theCheckersParameterMemberAndBoundRulesHoldAMembersHeadToItsRelationsHeadingForItsOpEveryColumnEnteringItsFieldAtTheFieldsOwnTypeOneHeadingAndNoAttachmentRefusedAtTheMemberOrTheAttachment =
 	property.explore(memberCaseSpace, {
 		needs: {},
-		budget: { runs: 300, steered: memberSituations.length },
+		budget: { floor: 75, steered: memberSituations.length },
 		situations: memberSituations satisfies ReadonlyArray<Reached<MemberFeature>>,
 		check: (_, k: Case<MemberFeature>) => (c) =>
 			Effect.sync(() => {
@@ -286,7 +286,7 @@ export const theCheckersParameterMemberAndBoundRulesHoldAMembersHeadToItsRelatio
 export const theCheckersParameterMemberAndBoundRulesBoundTakesParameterWhichAnImportBindsToALiteralByInt4sPositiveRange =
 	property.explore(takeBoundSpace, {
 		needs: {},
-		budget: { runs: 60, steered: takeBoundFeatures.length },
+		budget: { floor: 15, steered: takeBoundFeatures.length },
 		situations: takeBoundFeatures satisfies ReadonlyArray<Reached<TakeBoundFeature>>,
 		check: (_, c: Case<TakeBoundFeature>) => (bound) =>
 			Effect.sync(() => {
@@ -350,7 +350,7 @@ export const theCheckersParameterMemberAndBoundRulesBoundTakesParameterWhichAnIm
 export const theCheckersParameterMemberAndBoundRulesBindANegatedMatchsParameterWhichAnImportBindsToALiteralToThatLiteral =
 	property.explore(taggedCaseSpace, {
 		needs: {},
-		budget: { runs: 60, steered: taggedSituations.length },
+		budget: { floor: 15, steered: taggedSituations.length },
 		situations: taggedSituations,
 		check: (_, k: Case<(typeof taggedSituations)[number]>) => (c) =>
 			Effect.sync(() => {

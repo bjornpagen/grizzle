@@ -70,7 +70,7 @@ import {
 export const workloadIndexesOnADerivedRelationIndexAViewColumnItsKeyOnItsKeyIndexAndAComputedNumericsByItsProvedBound =
 	property.explore(indexSpace, {
 		needs: {},
-		budget: { runs: 40, steered: indexFeatures.length },
+		budget: { floor: 10, steered: indexFeatures.length },
 		situations: indexFeatures satisfies ReadonlyArray<Reached<IndexFeature>>,
 		check: (_, k: Case<IndexFeature>) => (c) =>
 			Effect.sync(() => {
@@ -144,7 +144,7 @@ export const workloadIndexesOnADerivedRelationIndexAViewColumnItsKeyOnItsKeyInde
 export const workloadIndexesOnADerivedRelationBuildALaterProgramsViewIndexConcurrentlyAndCreateEveryOneAgainAfterTheViewARedefinitionRecreates =
 	property.explore(draftSpace, {
 		needs: {},
-		budget: { runs: 30, steered: draftFeatures.length },
+		budget: { floor: 8, steered: draftFeatures.length },
 		situations: draftFeatures satisfies ReadonlyArray<Reached<DraftFeature>>,
 		check: (_, k: Case<DraftFeature>) => (c) =>
 			Effect.sync(() => {

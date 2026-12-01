@@ -107,7 +107,7 @@ import {
 export const computesTextTermsMatchesAgreesWithECMAScriptOnTheHostAndInTheReferenceEvaluator =
 	property.explore(matchSpace, {
 		needs: {},
-		budget: { runs: 400, steered: matchSituations.length },
+		budget: { floor: 100, steered: matchSituations.length },
 		situations: matchSituations satisfies ReadonlyArray<Reached<MatchFeature>>,
 		check: (_, k: Case<MatchFeature>) => (c) =>
 			Effect.sync(() => {
@@ -217,7 +217,7 @@ export const computesTextTermsMatchesAgreesWithECMAScriptOnTheHostAndInTheRefere
 export const computesTextTermsConcatStartsWithEndsWithAndContainsAgreeBetweenTheHostAndTheReferencesCodePoints =
 	property.explore(affixSpace, {
 		needs: {},
-		budget: { runs: 600, steered: affixSituations.length },
+		budget: { floor: 150, steered: affixSituations.length },
 		situations: affixSituations satisfies ReadonlyArray<Reached<AffixFeature>>,
 		check: (_, k: Case<AffixFeature>) => (a) =>
 			Effect.sync(() => {
@@ -317,7 +317,7 @@ export const computesTextTermsConcatStartsWithEndsWithAndContainsAgreeBetweenThe
 export const computesTextTermsRefusesEachFaultPlantedInAValidTermByItsReasonAndFieldsAndCompilesTheTermWithoutIt =
 	property.explore(plantedSpace, {
 		needs: {},
-		budget: { runs: 400, steered: faults.length },
+		budget: { floor: 100, steered: faults.length },
 		situations: faults satisfies ReadonlyArray<Reached<Fault>>,
 		check: (_, k: Case<Fault>) => (p) =>
 			Effect.sync(() => {
@@ -559,7 +559,7 @@ export const computesTextTermsHandsTheAREOfEveryValueItsPatternTakesNeverASource
 	spellingSpace,
 	{
 		needs: {},
-		budget: { runs: 100, steered: spellingSituations.length },
+		budget: { floor: 25, steered: spellingSituations.length },
 		situations: spellingSituations satisfies ReadonlyArray<Reached<Spelling>>,
 		check: (_, k: Case<Spelling>) => (spelling) =>
 			Effect.sync(() => {

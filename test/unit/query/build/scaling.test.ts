@@ -46,7 +46,7 @@ import {
 export const aQueryBuilderStepReadsOnlyWhatItAddsBuildsAFixedNumberOfContainersAStepWhateverTheChainsLength =
 	property.explore(chainSpace, {
 		needs: {},
-		budget: { runs: 16, steered: stepKinds.length },
+		budget: { floor: 4, steered: stepKinds.length },
 		situations: stepKinds satisfies ReadonlyArray<Reached<StepKind>>,
 		check:
 			(_, c: Case<StepKind>) =>
@@ -90,7 +90,7 @@ export const aQueryBuilderStepReadsOnlyWhatItAddsBuildsAFixedNumberOfContainersA
 export const aQueryBuilderStepReadsOnlyWhatItAddsGivesTheDescriptionTheWholeDecodeGivesOverGeneratedChains =
 	property.explore(stepsSpace, {
 		needs: {},
-		budget: { runs: 200, steered: stepKinds.length },
+		budget: { floor: 50, steered: stepKinds.length },
 		situations: stepKinds satisfies ReadonlyArray<Reached<StepKind>>,
 		check:
 			(_, c: Case<StepKind>) =>

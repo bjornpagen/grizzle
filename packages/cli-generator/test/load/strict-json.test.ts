@@ -49,7 +49,7 @@ export const strictJson = property.explore(documentGen, {
 		name: "the document's value, or the refusal's code, pointer and position, derived from the tree it was rendered from"
 	},
 	kept: [],
-	budget: { runs: 600, steered: 2000 },
+	budget: { floor: 150, steered: 2000 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/load/json.ts",

@@ -40,7 +40,7 @@ export const aWritesDecodeAndBindingKeyNoNativeMapByATextV8HashesByItsLength = p
 	longTextsCase,
 	{
 		needs: {},
-		budget: { runs: 40, steered: 40 },
+		budget: { floor: 10, steered: 40 },
 		situations: [
 			"a family of one text",
 			"a family of several texts",

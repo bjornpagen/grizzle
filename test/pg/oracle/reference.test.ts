@@ -63,7 +63,7 @@ export const structure = property.explore(structureSpace, {
 	 *   parent of one column, whose parent's statement a delivered heading of one column read as the unit's no longer
 	 *   delivers as itself
 	 */
-	budget: { runs: 5, steered: structureSituations.length },
+	budget: { floor: 2, steered: structureSituations.length },
 	check:
 		({ tx }, c: Case<StructureFeature>) =>
 		(sketch) =>

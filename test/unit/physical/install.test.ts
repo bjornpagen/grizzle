@@ -62,7 +62,7 @@ import {
 export const theFreshInstallationIsInInstallOrderEveryObjectNeededAndJustifiedEveryEdgeKept =
 	property.explore(generatedGen, {
 		needs: {},
-		budget: { runs: 100, steered: 100 },
+		budget: { floor: 25, steered: 100 },
 		situations: [
 			"a foreign key",
 			"a constant",
@@ -178,7 +178,7 @@ export const theFreshInstallationCompilesByteIdenticalSQLWhateverOrderTheRelatio
 		},
 		{
 			needs: {},
-			budget: { runs: 60, steered: 60 },
+			budget: { floor: 15, steered: 60 },
 			situations: ["relations reordered", "statements reordered"] satisfies ReadonlyArray<
 				Reached<"relations reordered" | "statements reordered">
 			>,
@@ -215,7 +215,7 @@ export const theFreshInstallationCompilesByteIdenticalSQLWhateverOrderTheRelatio
 export const theFreshInstallationNamesItsSchemaVectorSchemaAndExtensionSchemaByAdmittedIdentifiersOnly =
 	property.explore(namesGen, {
 		needs: {},
-		budget: { runs: 200, steered: 200 },
+		budget: { floor: 50, steered: 200 },
 		situations: [
 			"a leading underscore refused",
 			"a leading digit refused",

@@ -88,7 +88,7 @@ export const rosterMigrations = property.explore(steered(runGen), {
 		"closed rows changed"
 	] satisfies ReadonlyArray<Reached<Feature>>,
 	/** Its pre-conversion budget: runs 6, coverage cases 24 (migrations.test.ts at bf4f43bb). */
-	budget: { runs: 6, steered: 24 },
+	budget: { floor: 2, steered: 24 },
 	check:
 		({ caseSubstrate }, kase: Case<Feature>) =>
 		(run) =>

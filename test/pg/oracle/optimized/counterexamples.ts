@@ -1,6 +1,6 @@
 import type { Reached } from "@bjornpagen/testing/features"
 import { aimed, type Gen } from "@bjornpagen/testing/gen"
-import { type Case as PropertyCase, family } from "@bjornpagen/testing/property"
+import { type Case as PropertyCase, family, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Record as Rec } from "effect"
 import { owedDistinctGen } from "#test/pg/oracle/optimized/suite.ts"
 import {
@@ -122,7 +122,7 @@ const nonReproduction = (population: Population) => {
 			 * repeat, which no placement leaves repeated and its situation unreached, where it was a floor or steered case
 			 * of each member's population, I6's the floor's case 8 and I8's case 15.
 			 */
-			budget: { runs: population.runs, steered: 500 },
+			budget: { floor: Math.ceil(population.runs / 4), steered: 500 },
 			kills: [
 				{
 					file: "packages/engine/src/lower/optimize/dedup/place.ts",
@@ -167,7 +167,8 @@ const nonReproduction = (population: Population) => {
 						})
 					}
 				})
-		}
+		},
+		property.explore
 	)
 }
 

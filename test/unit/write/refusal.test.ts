@@ -47,7 +47,7 @@ export const theWriteRefusalChannelItsDETAILReadsBackALawsRefusalAndAConcurrentC
 			[source.draw(storable), source.draw(keyGen), source.draw(element(reasons))] as const,
 		{
 			needs: {},
-			budget: { runs: 1000, steered: 200 },
+			budget: { floor: 250, steered: 200 },
 			situations: [
 				"spelled itself",
 				"spelled short",
@@ -142,7 +142,7 @@ export const theWriteRefusalChannelItsDETAILReadsADETAILUnderAnyOtherTagAsForeig
 		]),
 		{
 			needs: {},
-			budget: { runs: 300, steered: 100 },
+			budget: { floor: 75, steered: 100 },
 			situations: [
 				...Arr.map(foreignTags, (tag): ForeignFeature => `under ${tag}`),
 				"a concurrent change"

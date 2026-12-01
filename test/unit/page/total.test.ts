@@ -141,7 +141,7 @@ export const thePageCompilerAndThePageRuntimeTemplateCompileEveryGeneratedOrdere
 			kind: "universal",
 			name: "totality: a page or a typed refusal of no malformed structure"
 		},
-		budget: { runs: 200, steered: 0 },
+		budget: { floor: 50, steered: 0 },
 		kept: [],
 		kills: [
 			{

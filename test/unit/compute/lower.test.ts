@@ -66,7 +66,7 @@ import {
 export const loweringInQueryModeRefusesAnUntypedLeafStandingFirstTypesTwoUntypedBranchesByTheLiteralTypingRuleAndRefusesAFractionForANumeric =
 	property.explore(untypedSpace, {
 		needs: {},
-		budget: { runs: 300, steered: untypedSituations.length },
+		budget: { floor: 75, steered: untypedSituations.length },
 		situations: untypedSituations satisfies ReadonlyArray<Reached<UntypedFeature>>,
 		check:
 			(_, c: Case<UntypedFeature>) =>
@@ -183,7 +183,7 @@ export const aConversionIntoADomainCanFailWhereverTheDomainHasACHECKNeverTotal =
 	castSpace,
 	{
 		needs: {},
-		budget: { runs: 200, steered: castSituations.length },
+		budget: { floor: 50, steered: castSituations.length },
 		situations: castSituations satisfies ReadonlyArray<Reached<CastFeature>>,
 		check: (_, c: Case<CastFeature>) => (sketch) =>
 			Effect.sync(() => {
@@ -254,7 +254,7 @@ export const aConversionIntoADomainCanFailWhereverTheDomainHasACHECKNeverTotal =
 export const aCombinationOfTwoCompatibleTermsCombinesInOneCommonTypeWhicheverComesFirstAndWidensEachBranchIntoIt =
 	property.explore(combinedSpace, {
 		needs: {},
-		budget: { runs: 400, steered: combinedSituations.length },
+		budget: { floor: 100, steered: combinedSituations.length },
 		situations: combinedSituations satisfies ReadonlyArray<Reached<CombinedFeature>>,
 		check: (_, c: Case<CombinedFeature>) => (sketch) =>
 			Effect.sync(() => {

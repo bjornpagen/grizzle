@@ -113,7 +113,7 @@ const cpuOf = (pid: number): Effect.Effect<number> =>
 export const aStatementOfSingleUseCtesPlansInTimeLinearInItsSize = property.explore(
 	int(pairs, 2 * pairs),
 	{
-		budget: { runs: 2, steered: 2 },
+		budget: { floor: 1, steered: 2 },
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
 		situations: ["planned at k and 8k"] as const,
 		check:

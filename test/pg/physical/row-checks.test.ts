@@ -55,7 +55,7 @@ type RowFeature = "a statement of many rows" | "a row function called a row"
 /** A write of many rows calls no SQL function of the installation's schema more than a write of one row does. */
 export const aWriteCallsNoSqlFunctionPerRow = property.explore(rowCaseGen, {
 	needs: { substrate2: Substrate.fresh(baseSubstrate) },
-	budget: { runs: 8, steered: 8 },
+	budget: { floor: 2, steered: 8 },
 	situations: ["a statement of many rows", "a row function called a row"] satisfies ReadonlyArray<
 		Reached<RowFeature>
 	>,

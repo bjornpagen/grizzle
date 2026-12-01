@@ -157,7 +157,7 @@ export const unionCellsDecodesAUnionsRowsToExactlyTheRecordsItsArmsDecodeToEachR
 			kind: "second-implementation",
 			name: "each arm read alone as a query of its own, its records' set union"
 		},
-		budget: { runs: 60, steered: 240 },
+		budget: { floor: 15, steered: 240 },
 		kept: [
 			{
 				token: ReplayToken(

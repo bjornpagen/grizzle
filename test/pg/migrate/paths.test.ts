@@ -68,7 +68,7 @@ export const renamedPaths = property.explore(steered(renamedCaseSteered), {
 		Reached<Feature>
 	>,
 	/** Its pre-conversion budget: runs 4, coverage cases 4 * runs, 16 (paths.test.ts at bf4f43bb). */
-	budget: { runs: 4, steered: 16 },
+	budget: { floor: 1, steered: 16 },
 	check:
 		({ substrate }, notes: Case<Feature>) =>
 		(c) =>
@@ -164,7 +164,7 @@ export const intentPaths = property.explore(steered(intentsCaseSteered), {
 	 * Its pre-conversion budget: runs 4, coverage cases one per legal intent (paths.test.ts at bf4f43bb: each steered case
 	 * aims its first B intent at the pending one its turn falls on).
 	 */
-	budget: { runs: 4, steered: legalIntents.length },
+	budget: { floor: 1, steered: legalIntents.length },
 	check:
 		({ substrate }, notes: Case<Feature>) =>
 		(sketch) =>

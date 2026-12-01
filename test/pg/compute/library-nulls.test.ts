@@ -109,7 +109,7 @@ export const grizzlesLibraryOnPostgreSQL19EveryLibraryFunctionsValueOverEverySet
 			kind: "second-implementation",
 			name: "the host evaluator's value of the term, beside PostgreSQL's of the library function's SQL"
 		},
-		budget: { runs: 1, steered: situations.length },
+		budget: { floor: 1, steered: situations.length },
 		kept: [],
 		kills: [
 			{

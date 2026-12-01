@@ -15,7 +15,7 @@ import {
 export const aTemplateRestsOnCommittedSnapshotEvidenceOnlyForASnapshotAndSharesOneConservativeArtifact =
 	property.explore(sketchGen, {
 		needs: {},
-		budget: { runs: 100, steered: 100 },
+		budget: { floor: 25, steered: 100 },
 		situations: [
 			"rows",
 			"page",

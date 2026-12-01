@@ -92,7 +92,7 @@ export const hostNFAMembershipEqualsECMAScriptOnTheHandwrittenFamilyPatternsOver
 		]),
 		{
 			needs: {},
-			budget: { runs: 6000, steered: 6000 },
+			budget: { floor: 1500, steered: 6000 },
 			situations: [
 				...Arr.map(admittedPatterns, (p): FamilyFeature => `${p.label} accepts`),
 				...Arr.map(refusals, ([p]): FamilyFeature => `${p.label} refuses`)
@@ -132,7 +132,7 @@ export const hostNFAMembershipEqualsECMAScriptOnGeneratedPatterns = property.exp
 	patternSketchGen,
 	{
 		needs: {},
-		budget: { runs: 2000, steered: 2000 },
+		budget: { floor: 500, steered: 2000 },
 		situations: ["admitted", "empty", "witness"] satisfies ReadonlyArray<Reached<GeneratedFeature>>,
 		check:
 			(_, c: Case<GeneratedFeature>) =>
@@ -192,7 +192,7 @@ export const hostNFAMembershipEqualsECMAScriptAcceptsNoStringThatIsNotAdmittedTe
 		(source) => [source.draw(plantedTextGen), source.draw(element(familyPatterns))] as const,
 		{
 			needs: {},
-			budget: { runs: 1000, steered: 1000 },
+			budget: { floor: 250, steered: 1000 },
 			situations: [
 				"live",
 				"nul middle",
@@ -239,7 +239,7 @@ export const hostNFAMembershipEqualsECMAScriptAcceptsNoStringThatIsNotAdmittedTe
 export const everyClaimedFactHoldsOnTheSamplesTautologiesAcceptFiniteLanguagesAreExactlyTheirMembersBoundsBound =
 	property.explore(membershipCaseGen, {
 		needs: {},
-		budget: { runs: 2000, steered: 2000 },
+		budget: { floor: 500, steered: 2000 },
 		situations: ["tautology", "finite", "bounded"] satisfies ReadonlyArray<
 			Reached<"tautology" | "finite" | "bounded">
 		>,
@@ -300,7 +300,7 @@ export const everyClaimedFactHoldsOnTheSamplesEqualCanonicalKeysNeverDisagree = 
 	]),
 	{
 		needs: {},
-		budget: { runs: 2000, steered: 2000 },
+		budget: { floor: 500, steered: 2000 },
 		situations: [
 			"equal keys",
 			"distinct keys",
@@ -360,7 +360,7 @@ export const everyClaimedFactHoldsOnTheSamplesEqualCanonicalKeysNeverDisagree = 
 export const languageEquivalentSpellingsShareOneCanonicalKeyGivesAFiniteLanguagesPatternAndTheAlternationOfItsMembersInAnyOrderOneKeyWhereBothAreKeyedByTheirAutomaton =
 	property.explore(twoSpellings, {
 		needs: {},
-		budget: { runs: 400, steered: 400 },
+		budget: { floor: 100, steered: 400 },
 		situations: [
 			"one member",
 			"several members",

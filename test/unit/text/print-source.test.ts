@@ -62,7 +62,7 @@ const languageOf = (node: RegexNode): string => {
 export const printSourcesTextOfANodeParsesBackAsItsLanguageTheEmptyLanguagesIncluded =
 	property.explore(nodeGen, {
 		needs: {},
-		budget: { runs: 200, steered: 40 },
+		budget: { floor: 50, steered: 40 },
 		situations: [
 			"the empty language",
 			"an anchored language",

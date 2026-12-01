@@ -65,7 +65,7 @@ export const aReadThatJoinsAFoldByItsKeysFoldsEachBindingsGroupAloneSoItsWorkIsT
 			kind: "universal",
 			name: "the host's pairs of the asked standard with each end's count of supports, and bound: the read's scans of Supports read, over every loop, at most the supports of its delivered pairs' ends"
 		},
-		budget: { runs: 5, steered: 200 },
+		budget: { floor: 2, steered: 200 },
 		kept: [],
 		kills: [
 			{

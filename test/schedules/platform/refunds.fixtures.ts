@@ -20,6 +20,14 @@ import {
 import * as W from "#test/schedules/platform/world.ts"
 import { rowsIn } from "#test/support/platform/laws.ts"
 
+/** What this suite's own specification reaches, beside the races every suite notes: its planted situations. */
+type Planted =
+	| "a refund of an unpaid invoice refused"
+	| "a refund one micro over what is left refused"
+	| "a settlement refused by refunds"
+	| "a settlement unchanged after another settled it"
+	| "refunds summing to the invoice exactly"
+
 const opFeatures = ["open", "void", "prior refund", "dispute"] as const
 
 type OpFeature = (typeof opFeatures)[number]
@@ -74,7 +82,7 @@ export const refundSketchGen: Gen<RefundSketch> = (source) => {
 }
 
 export const resolveRefunds =
-	(k: RefundSketch): Gen<Race> =>
+	(k: RefundSketch): Gen<Race<Planted>> =>
 	(source) => {
 		const on = (feature: OpFeature): boolean => source.draw(keep(k.ops, feature))
 		const refunds = Arr.map(k.refunds, (r) => BigInt(r))
@@ -105,8 +113,11 @@ export const resolveRefunds =
 const judgeRefunds = (
 	e: ExplainedRun,
 	refundAt: (id: number) => bigint | undefined
-): { readonly departure: string | undefined; readonly reached: ReadonlyArray<RaceFeature> } => {
-	const reached: Array<RaceFeature> = []
+): {
+	readonly departure: string | undefined
+	readonly reached: ReadonlyArray<RaceFeature<Planted>>
+} => {
+	const reached: Array<RaceFeature<Planted>> = []
 	const committed = committedOf(e)
 	const charged = amountOf(defined(rowsIn(committed, "Invoice")[0], "the invoice"), "amount")
 	if (W.refundedIn(committed) === charged) {

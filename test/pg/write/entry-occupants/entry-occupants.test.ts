@@ -186,7 +186,7 @@ export const aQueryEntrysWriteMeetsEveryUniqueObjectOfItsTargetAStoredFactAtAnyU
 			kind: "specification",
 			name: "each unique object's conflict over the drawn seats, its law and the submitted key as witness"
 		},
-		budget: { runs: 60, steered: 60 },
+		budget: { floor: 15, steered: 60 },
 		kept: [
 			{
 				token: ReplayToken(

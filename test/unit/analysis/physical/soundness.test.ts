@@ -75,7 +75,7 @@ export const everyPhysicalClaimHoldsOnTheDeliveredRowsGeneratedCasesPlainRealiza
 		),
 		{
 			needs: {},
-			budget: { runs: 400, steered: claimFeatures.length },
+			budget: { floor: 100, steered: claimFeatures.length },
 			situations: claimFeatures satisfies ReadonlyArray<Reached<PhysicalSoundnessFeature>>,
 			check: (_, c: Case<PhysicalSoundnessFeature>) => (q) =>
 				Effect.sync(() => {
@@ -118,7 +118,7 @@ export const everyPhysicalClaimHoldsOnTheDeliveredRowsGeneratedCasesEveryNodeDed
 		),
 		{
 			needs: {},
-			budget: { runs: 200, steered: claimFeatures.length },
+			budget: { floor: 50, steered: claimFeatures.length },
 			situations: claimFeatures satisfies ReadonlyArray<Reached<PhysicalSoundnessFeature>>,
 			check: (_, c: Case<PhysicalSoundnessFeature>) => (q) =>
 				Effect.sync(() => {
@@ -182,7 +182,7 @@ export const everyPhysicalClaimHoldsOnTheDeliveredRowsTheSoundnessPopulationBoth
 		),
 		{
 			needs: {},
-			budget: { runs: 400, steered: populationSituations.length },
+			budget: { floor: 100, steered: populationSituations.length },
 			situations: populationSituations,
 			check:
 				(_, c: Case<PhysicalSoundnessFeature>) =>
@@ -259,7 +259,7 @@ export const everyPhysicalClaimHoldsOnTheDeliveredRowsTheCounterexampleRootsProj
 		),
 		{
 			needs: {},
-			budget: { runs: 80, steered: counterexampleRoots.length },
+			budget: { floor: 20, steered: counterexampleRoots.length },
 			situations: Arr.map(
 				counterexampleRoots,
 				([root]): `root ${CounterexampleRoot}` => `root ${root}`
@@ -309,7 +309,7 @@ export const everyPhysicalClaimHoldsOnTheDeliveredRowsNoninjectiveKeyExpressions
 	noninjectiveKeyCaseGen,
 	{
 		needs: {},
-		budget: { runs: 100, steered: noninjectiveSituations.length },
+		budget: { floor: 25, steered: noninjectiveSituations.length },
 		situations: noninjectiveSituations,
 		check: (_, c: Case<PhysicalSoundnessFeature>) => (q) =>
 			Effect.sync(() => {
@@ -357,7 +357,7 @@ export const neitherAnalysisReadsTheOrderOfAFiltersConjunctsGeneratedCasesEveryF
 		),
 		{
 			needs: {},
-			budget: { runs: 400, steered: orderSituations.length },
+			budget: { floor: 100, steered: orderSituations.length },
 			situations: orderSituations,
 			check: (_, c: Case<OrderFeature>) => (q) =>
 				Effect.sync(() => {

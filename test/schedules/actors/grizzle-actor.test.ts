@@ -130,7 +130,7 @@ export const grizzleActorsAGrizzleActorIsTheBackendItsDbsCallsRunOnWhateverSessi
 			kind: "postgresql",
 			name: "pg_stat_activity: the backend that ran a writer's statement, and its user"
 		},
-		budget: { runs: 16, steered: 32 },
+		budget: { floor: 4, steered: 32 },
 		kept: [],
 		kills: [
 			{

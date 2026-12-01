@@ -78,7 +78,7 @@ export const aDecodedTransactionPlacedInTheLeadersSnapshotStandsWhereItsFullIdSt
 			kind: "specification",
 			name: "XidInMVCCSnapshot's placement over full 64-bit ids"
 		},
-		budget: { runs: 400, steered: 0 },
+		budget: { floor: 100, steered: 0 },
 		kept: [],
 		kills: [
 			{

@@ -30,7 +30,7 @@ export const valueFaultsNeverCarryTheRefusedValue = property.explore(
 	}),
 	{
 		needs: {},
-		budget: { runs: 100, steered: 100 },
+		budget: { floor: 25, steered: 100 },
 		situations: ["out of range", "misspelt"] satisfies ReadonlyArray<Reached<Refused>>,
 		check:
 			(_, c: Case<Refused>) =>

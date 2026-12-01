@@ -111,7 +111,7 @@ import {
 export const computesTranslateAndLowerAsciiTranslateAndLowerAsciiAgreeWithTheMapOnTheHostAndInTheReference =
 	property.explore(translationSpace, {
 		needs: {},
-		budget: { runs: 300, steered: translationSituations.length },
+		budget: { floor: 75, steered: translationSituations.length },
 		situations: translationSituations satisfies ReadonlyArray<Reached<TranslationFeature>>,
 		check: (_, k: Case<TranslationFeature>) => (c) =>
 			Effect.sync(() => {
@@ -203,7 +203,7 @@ export const computesTranslateAndLowerAsciiTranslateAndLowerAsciiAgreeWithTheMap
 export const computesTranslateAndLowerAsciiTypesATranslationAsTextOfExactlyTheImageOfItsOperandsLanguage =
 	property.explore(imageSpace, {
 		needs: {},
-		budget: { runs: 400, steered: imageSituations.length },
+		budget: { floor: 100, steered: imageSituations.length },
 		situations: imageSituations satisfies ReadonlyArray<Reached<ImageFeature>>,
 		check: (_, k: Case<ImageFeature>) => (c) =>
 			Effect.sync(() => {
@@ -322,7 +322,7 @@ export const computesTranslateAndLowerAsciiTypesATranslationAsTextOfExactlyTheIm
 export const computesTranslateAndLowerAsciiRefusesEachFaultPlantedInAValidTranslationOrCollapseByItsReasonAndPlaceAndCompilesTheTermWithoutIt =
 	property.explore(plantedSpace, {
 		needs: {},
-		budget: { runs: 300, steered: faults.length },
+		budget: { floor: 75, steered: faults.length },
 		situations: faults satisfies ReadonlyArray<Reached<Fault>>,
 		check: (_, k: Case<Fault>) => (p) =>
 			Effect.sync(() => {
@@ -492,7 +492,7 @@ export const computesTranslateAndLowerAsciiRefusesEachFaultPlantedInAValidTransl
 export const computesTranslateAndLowerAsciiProvesACastIntoARefinedTextExactlyByTheImagesInclusionAndNamesTheAnalysisBoundsItCannotPass =
 	property.explore(castSpace, {
 		needs: {},
-		budget: { runs: 200, steered: castSituations.length },
+		budget: { floor: 50, steered: castSituations.length },
 		situations: castSituations satisfies ReadonlyArray<Reached<TranslatedInclusion>>,
 		check:
 			(_, k: Case<TranslatedInclusion>) =>
@@ -669,7 +669,7 @@ export const computesTranslateAndLowerAsciiProvesACastIntoARefinedTextExactlyByT
 export const computesTranslateAndLowerAsciiCollapseAndReplaceWhitespaceAgreeWithXMLSchemasDefinition =
 	property.explore(spaceTexts, {
 		needs: {},
-		budget: { runs: 200, steered: spaceSituations.length },
+		budget: { floor: 50, steered: spaceSituations.length },
 		situations: spaceSituations satisfies ReadonlyArray<Reached<CollapseFeature>>,
 		check: (_, k: Case<CollapseFeature>) => (texts) =>
 			Effect.sync(() => {
@@ -745,7 +745,7 @@ export const computesTranslateAndLowerAsciiCollapseAndReplaceWhitespaceAgreeWith
 export const computesTranslateAndLowerAsciiTypesACollapseAsTextHoldingItsImageWithinTheOperandsLengthBound =
 	property.explore(collapseSpace, {
 		needs: {},
-		budget: { runs: 400, steered: collapseSituations.length },
+		budget: { floor: 100, steered: collapseSituations.length },
 		situations: collapseSituations satisfies ReadonlyArray<Reached<CollapseImageFeature>>,
 		check: (_, k: Case<CollapseImageFeature>) => (c) =>
 			Effect.sync(() => {

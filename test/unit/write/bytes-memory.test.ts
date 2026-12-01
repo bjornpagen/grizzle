@@ -61,7 +61,7 @@ import {
 export const aWriteOfLargeBytesValuesRefusesAMemberPastTheMessageFromItsLengthsAloneAllocatingNoneOfItAndCopiesAMemberThatFitsOnce =
 	property.explore(cases, {
 		needs: { valueNeed },
-		budget: { runs: 8, steered: 12 },
+		budget: { floor: 2, steered: 12 },
 		situations: [
 			"a member refused from its lengths",
 			"a member bound",

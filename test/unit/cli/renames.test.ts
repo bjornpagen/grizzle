@@ -112,7 +112,7 @@ export const theRenameDeclarationReaderReadsEveryRenameAsD9DoesOneReadingOfTwoSi
 					}
 				}),
 		oracle: { kind: "specification", name: "D9's grammar, read as every split at an =" },
-		budget: { runs: 300, steered: 0 },
+		budget: { floor: 75, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -173,7 +173,7 @@ export const theRenameDeclarationReaderReadsEveryDropAsD9ReadsASideAndARenameOfO
 				)
 			}),
 		oracle: { kind: "specification", name: "D9's grammar of a side" },
-		budget: { runs: 200, steered: 0 },
+		budget: { floor: 50, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -226,7 +226,7 @@ export const theRenameDeclarationReaderRefusesACommandLineThatRenamesOrDropsANam
 			kind: "specification",
 			name: "D9: one declaration per old name and per new name, names alike being one"
 		},
-		budget: { runs: 300, steered: 0 },
+		budget: { floor: 75, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -295,7 +295,7 @@ export const theRenameDeclarationReaderResolvesAHandleRenamesRosterToTheSchemasA
 				c.note("resolved")
 			}),
 		oracle: { kind: "specification", name: "declaredAlike rosters are one roster" },
-		budget: { runs: 200, steered: 0 },
+		budget: { floor: 50, steered: 0 },
 		kept: [],
 		kills: [
 			{

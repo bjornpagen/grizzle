@@ -44,7 +44,7 @@ export const rolePrefix = property.explore(spacesGen, {
 		"an uninstall refused, then done"
 	] satisfies ReadonlyArray<Reached<SpaceFeature>>,
 	/** Its pre-conversion budget: runs 4, coverage cases 8 (role-prefix.test.ts at bf4f43bb). */
-	budget: { runs: 4, steered: 8 },
+	budget: { floor: 1, steered: 8 },
 	check:
 		({ substrate }, c: Case<SpaceFeature>) =>
 		(value) =>

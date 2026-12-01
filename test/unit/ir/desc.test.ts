@@ -130,7 +130,7 @@ export const descriptionsLocatesEveryNodeAJavaScriptAuthorLeavesUnlocatedByItsPa
 		}, locatedAims),
 		{
 			needs: {},
-			budget: { runs: 300, steered: locatedAims.length },
+			budget: { floor: 75, steered: locatedAims.length },
 			situations: Arr.map(locatedAims, ([s]) => s) satisfies ReadonlyArray<Reached<LocatedFeature>>,
 			check:
 				(_, c: Case<LocatedFeature>) =>
@@ -208,7 +208,7 @@ export const descriptionsKeepsTheOrderOfAQuerysCombinatorsTwoChainsAreOneDescrip
 		}, chainAims),
 		{
 			needs: {},
-			budget: { runs: 500, steered: chainAims.length },
+			budget: { floor: 125, steered: chainAims.length },
 			situations: Arr.map(chainAims, ([s]) => s) satisfies ReadonlyArray<Reached<ChainFeature>>,
 			check:
 				(_, c: Case<ChainFeature>) =>
@@ -283,7 +283,7 @@ export const descriptionsAdmitsAnOrderedExactlyWhereAWholeQueryStands = property
 	),
 	{
 		needs: {},
-		budget: { runs: 200, steered: orderedPlaceAims.length },
+		budget: { floor: 50, steered: orderedPlaceAims.length },
 		situations: Arr.map(orderedPlaceAims, ([s]) => s) satisfies ReadonlyArray<Reached<QueryPlace>>,
 		check:
 			(_, c: Case<QueryPlace>) =>
@@ -408,7 +408,7 @@ export const descriptionsDecodesAScaleAndAnAggregatesArgumentExactlyWhereTheirAr
 export const descriptionsRefusesEveryDescriptionBrokenAtOnePartOrOneRuleAndDecodesEveryOther =
 	property.explore(aimed(descCaseGen, descCorruptionAims), {
 		needs: {},
-		budget: { runs: 500, steered: descCorruptionAims.length },
+		budget: { floor: 125, steered: descCorruptionAims.length },
 		situations: Arr.map(descCorruptionAims, ([s]) => s) satisfies ReadonlyArray<
 			Reached<CorruptedFeature<DescRule>>
 		>,
@@ -581,7 +581,7 @@ export const descriptionsCarriesBigintDecimalMoneyAndVectorAsTaggedStringsAndEsc
 		),
 		{
 			needs: {},
-			budget: { runs: 500, steered: everyTagAims.length },
+			budget: { floor: 125, steered: everyTagAims.length },
 			situations: Arr.map(everyTagAims, ([s]) => s) satisfies ReadonlyArray<Reached<TagFeature>>,
 			check: (_, c: Case<TagFeature>) => (e) =>
 				Effect.sync(() => {
@@ -641,7 +641,7 @@ export const descriptionsRoundTripsGeneratedExpressions = property.explore(
 	aimed(exprsGen, exprTagAims),
 	{
 		needs: {},
-		budget: { runs: 300, steered: exprTagAims.length },
+		budget: { floor: 75, steered: exprTagAims.length },
 		situations: Arr.map(exprTagAims, ([s]) => s) satisfies ReadonlyArray<Reached<TagFeature>>,
 		check: (_, c: Case<TagFeature>) => (e) =>
 			Effect.sync(() => {
@@ -690,7 +690,7 @@ export const descriptionsRoundTripsGeneratedExpressions = property.explore(
 export const descriptionsDecodesAnEmptyAndOrOrToTheConstantItsBuilderBuildsOfNoPredicate =
 	property.explore(aimed(emptiedGen, emptiedAims), {
 		needs: {},
-		budget: { runs: 200, steered: emptiedAims.length },
+		budget: { floor: 50, steered: emptiedAims.length },
 		situations: Arr.map(emptiedAims, ([s]) => s) satisfies ReadonlyArray<Reached<EmptyFeature>>,
 		check: (_, c: Case<EmptyFeature>) => (s) =>
 			Effect.sync(() => {

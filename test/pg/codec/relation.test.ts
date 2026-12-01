@@ -81,7 +81,7 @@ export const relationInputsAgainstPostgreSQLPartitionsGeneratedCasesExactlyAsPos
 		situations: ["equal facts spelled apart"] satisfies ReadonlyArray<
 			Reached<"equal facts spelled apart">
 		>,
-		budget: { runs: 5, steered: 20 },
+		budget: { floor: 2, steered: 20 },
 		check:
 			({ tx }, c: Case<"equal facts spelled apart">) =>
 			(cases) =>
@@ -194,7 +194,7 @@ export const relationInputsAgainstPostgreSQLSendsPostgreSQLASetTheEncodersArrays
 	property.explore(collidingFactsGen(40), {
 		needs: { tx: Substrate.rolledBack(baseSubstrate) },
 		situations: ["deduplicated"] satisfies ReadonlyArray<Reached<"deduplicated">>,
-		budget: { runs: 5, steered: 200 },
+		budget: { floor: 2, steered: 200 },
 		check:
 			({ tx }, c: Case<"deduplicated">) =>
 			(facts) =>

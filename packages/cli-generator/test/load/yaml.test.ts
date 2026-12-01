@@ -62,7 +62,7 @@ export const yamlValue = property.explore(documents, {
 		name: "the YAML rendering of a drawn value loads as that value, aliases as their anchors' own values"
 	},
 	kept: [],
-	budget: { runs: 8, steered: 32 },
+	budget: { floor: 2, steered: 32 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/load/yaml.ts",
@@ -121,7 +121,7 @@ export const yamlHazard = property.explore(planted, {
 		name: "each planted hazard's refusal code, and its pointer, line, column and byte offset where the plant fixes them"
 	},
 	kept: [],
-	budget: { runs: 14, steered: 30 },
+	budget: { floor: 4, steered: 30 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/model/diagnostic.ts",

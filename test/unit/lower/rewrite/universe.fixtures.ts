@@ -190,7 +190,7 @@ export const searchDepthThree = (spec: {
 			[source.draw(element(among)), source.draw(plansUpTo(grammar, 3))] as const,
 		{
 			needs: {},
-			budget: { runs: 200, steered: 400 },
+			budget: { floor: 50, steered: 400 },
 			situations: [
 				...Arr.map(coreSteps, (op): UniverseFeature => `${op} at depth three`),
 				"context snapshot",

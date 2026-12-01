@@ -60,7 +60,7 @@ import {
 export const stackFrameParsingReadsEveryEnginesFrameAsItsFileLineAndColumnAndNoSiteFromAnyOtherLine =
 	property.explore(linesGen, {
 		needs: {},
-		budget: { runs: 300, steered: 300 },
+		budget: { floor: 75, steered: 300 },
 		situations: [
 			"V8 in a function",
 			"V8 at top level",
@@ -142,7 +142,7 @@ export const stackFrameParsingReadsEveryEnginesFrameAsItsFileLineAndColumnAndNoS
 export const callSiteCaptureLocatesADeclarationAtTheLineOfItsInnermostCallerOutsideTheLibrary =
 	property.explore(captureGen, {
 		needs: {},
-		budget: { runs: 50, steered: 50 },
+		budget: { floor: 13, steered: 50 },
 		situations: [
 			"the caller's own call",
 			"through the library",
@@ -190,7 +190,7 @@ export const callSiteCaptureLocatesADeclarationAtTheLineOfItsInnermostCallerOuts
 /** SourceLoc is recognized by its exact structure. Its budget is its suite's before it was a property (test/unit/core/loc.test.ts at 4ca3036a): 200 runs and 200 steered cases. */
 export const sourceLocIsRecognizedByItsExactStructure = property.explore(structureGen, {
 	needs: {},
-	budget: { runs: 200, steered: 200 },
+	budget: { floor: 50, steered: 200 },
 	situations: [
 		"a location",
 		"a location with a site",
@@ -245,7 +245,7 @@ export const sourceLocIsRecognizedByItsExactStructure = property.explore(structu
 export const sourceLocRelocatesARefusalInsideAValueByPrefixingItsPathKeepingItsLabelSiteReasonAndCapability =
 	property.explore(withinGen, {
 		needs: {},
-		budget: { runs: 200, steered: 200 },
+		budget: { floor: 50, steered: 200 },
 		situations: ["a site", "no site"] satisfies ReadonlyArray<Reached<"a site" | "no site">>,
 		check:
 			(_, c: Case<"a site" | "no site">) =>

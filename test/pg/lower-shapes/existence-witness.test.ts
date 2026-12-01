@@ -76,7 +76,7 @@ export const aReadThatTestsAJoinOrAFoldByTheTestsKeysReadsTheStoreAtTheAskedKeys
 			kind: "universal",
 			name: "the host's asked keys the right side does not match, and bound: the read's scans of the store read at most the facts at the asked keys where the right side is read per left row, and the whole fold once where its count is bound"
 		},
-		budget: { runs: 1, steered: 200 },
+		budget: { floor: 1, steered: 200 },
 		kept: [],
 		kills: [
 			{

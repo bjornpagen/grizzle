@@ -72,7 +72,7 @@ import {
 export const aNestedWritesIdentitiesDedupeItsFactsAndRowsByTheirWholeContentRefuseTwoAtOneKeyAndKeyEachByItsTextsThemselvesAtAnyContentLength =
 	property.explore(caseGen, {
 		needs: {},
-		budget: { runs: 200, steered: 200 },
+		budget: { floor: 50, steered: 200 },
 		situations: [
 			"a fact stated twice",
 			"two facts at one id differing in their title alone",
@@ -220,7 +220,7 @@ export const aNestedWritesIdentitiesDedupeItsFactsAndRowsByTheirWholeContentRefu
 export const aNestedWritesSetIsTheSameSetHoweverItsFactsAreStatedAndNamesItsConflictByItsKeysOrder =
 	property.explore(setSpace, {
 		needs: {},
-		budget: { runs: 200, steered: 200 },
+		budget: { floor: 50, steered: 200 },
 		situations: [
 			"accepted",
 			"a fact stated twice",
@@ -318,7 +318,7 @@ const keySites = Object.freeze({
  */
 export const aNestedWriteKeysEachFactAndEachRowOnce = property.explore(setGen, {
 	needs: {},
-	budget: { runs: 40, steered: 0 },
+	budget: { floor: 10, steered: 0 },
 	situations: [],
 	check: () => (facts) =>
 		Effect.gen(function* () {

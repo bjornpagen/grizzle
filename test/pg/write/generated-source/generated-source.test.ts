@@ -170,7 +170,7 @@ export const aQuerySourcedWriteIntoGeneratedFieldsAgainstPostgreSQL19AnInsertOrA
 			kind: "specification",
 			name: "the write restated over the drawn rows, each generated field its expression's value"
 		},
-		budget: { runs: 60, steered: 60 },
+		budget: { floor: 15, steered: 60 },
 		kept: [
 			{
 				token: ReplayToken(

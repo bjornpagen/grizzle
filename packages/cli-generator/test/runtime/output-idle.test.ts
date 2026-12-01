@@ -53,7 +53,7 @@ export const idleBound = property.explore(aimedRuns, {
 		name: "design 9 I5: the idle timeout's sources and precedence, and each read's end under it"
 	},
 	kept: [],
-	budget: { runs: 13, steered: 30 },
+	budget: { floor: 4, steered: 30 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/output.ts",

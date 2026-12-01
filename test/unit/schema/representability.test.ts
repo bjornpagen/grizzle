@@ -106,7 +106,7 @@ import { bareDomain, descOf, rawPg, rawRange, regex } from "#test/support/unit/s
 export const patternByteBoundsBoundsAPatternsKeyByAtLeastItsLongestMatchInUTF8BytesAndByNothingWhenItsLanguageIsInfinite =
 	property.explore(patternSketchGen, {
 		needs: {},
-		budget: { runs: 400, steered: 400 },
+		budget: { floor: 100, steered: 400 },
 		situations: [
 			"bounded",
 			"exact",
@@ -206,7 +206,7 @@ export const lengthBoundsReadsACharLengthBoundFourBytesACodePointAndAnOctetLengt
 		}),
 		{
 			needs: {},
-			budget: { runs: 400, steered: 400 },
+			budget: { floor: 100, steered: 400 },
 			situations: [
 				"charLength bounded",
 				"octetLength bounded",
@@ -289,7 +289,7 @@ export const lengthBoundsReadsACharLengthBoundFourBytesACodePointAndAnOctetLengt
 export const keyTextBytesIsTheMostBytesATextHoldsAsItselfBesideItsFieldsInEveryIndexGrizzlePlansOverThemAndOneByteMoreIsRefusedWhereAnIndexsLayoutMeetsTheBound =
 	property.explore(budgetCaseGen, {
 		needs: {},
-		budget: { runs: 200, steered: 200 },
+		budget: { floor: 50, steered: 200 },
 		situations: [
 			"declared key",
 			"key over a selection",
@@ -350,7 +350,7 @@ export const keyTextBytesIsTheMostBytesATextHoldsAsItselfBesideItsFieldsInEveryI
 export const aSelectedKeyOverATextOfNoByteBoundIsRefusedAsUnrepresentableKeyNamingTheText =
 	property.explore(guardedTextCaseGen, {
 		needs: {},
-		budget: { runs: 12, steered: 12 },
+		budget: { floor: 3, steered: 12 },
 		situations: ["the text alone", "the text beside companions"] satisfies ReadonlyArray<
 			Reached<"the text alone" | "the text beside companions">
 		>,
@@ -403,7 +403,7 @@ export const bTreeEntriesNbtreeHBTMaxItemSizeRefuseAKeyWhoseEntryInAnyOrderCanPa
 		}),
 		{
 			needs: {},
-			budget: { runs: 150, steered: 150 },
+			budget: { floor: 38, steered: 150 },
 			situations: [
 				"admitted",
 				"refused",
@@ -485,7 +485,7 @@ export const bTreeEntriesNbtreeHBTMaxItemSizeRefusesAKeyOfMoreThan32FieldsPostgr
 		}),
 		{
 			needs: {},
-			budget: { runs: 120, steered: 120 },
+			budget: { floor: 30, steered: 120 },
 			situations: [
 				"primary admitted",
 				"primary refused",
@@ -542,7 +542,7 @@ export const giSTEntriesForRangeKeysGistCGistSplitLaysARangeKeyOutOverBtreeGists
 		}),
 		{
 			needs: {},
-			budget: { runs: 120, steered: 120 },
+			budget: { floor: 30, steered: 120 },
 			situations: [
 				"two ranges",
 				"the range alone, refused as a primary key",
@@ -656,7 +656,7 @@ export const giSTEntriesForRangeKeysGistCGistSplitLaysARangeKeyOutOverBtreeGists
 export const giSTEntriesForRangeKeysGistCGistSplitBoundsAGiSTEntryByBtreeGistsTwoBoundKeyRepresentationRefusingAVector =
 	property.explore(array(gistDatumGen, { min: 0, max: 5 }), {
 		needs: {},
-		budget: { runs: 200, steered: 200 },
+		budget: { floor: 50, steered: 200 },
 		situations: [
 			"vector refused",
 			"within a GiST page",
@@ -715,7 +715,7 @@ export const giSTEntriesForRangeKeysGistCGistSplitBoundsAGiSTEntryByBtreeGistsTw
 export const aVectorFieldIsAKeyFieldLikeAnyOtherEveryVectorHasOneFormSoItsEqualityIsIdentityAdmitsAKeyHoldingAVectorWhereItsBTreeEntryFitsAndRefusesOneBesideARangeWhichBtreeGistCannotIndex =
 	property.explore(vectorKeySketchGen, {
 		needs: {},
-		budget: { runs: 100, steered: 100 },
+		budget: { floor: 25, steered: 100 },
 		situations: [
 			"vector in the primary key",
 			"vector in a candidate key",

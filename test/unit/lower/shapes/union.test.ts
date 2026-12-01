@@ -183,7 +183,7 @@ export const theBoundedUnionConsumedInsideAStatementBoundsEveryArmByKDeduplicati
 export const theRuntimeMergeOfHeadingGroupsKeepsTheFirstKOfEveryGroupsRowsUnderTheCommonOrderNaNAboveAllAndTheRosterBreakingTies =
 	property.explore(mergeCaseGen, {
 		needs: {},
-		budget: { runs: 200, steered: 200 },
+		budget: { floor: 50, steered: 200 },
 		situations: ["every row", "first k", "a NaN", "descending"] satisfies ReadonlyArray<
 			Reached<"every row" | "first k" | "a NaN" | "descending">
 		>,
@@ -249,7 +249,7 @@ export const theRuntimeMergeOfHeadingGroupsKeepsTheFirstKOfEveryGroupsRowsUnderT
 export const theRuntimeMergeOfHeadingGroupsComparesExactDecimalsByValueWhateverTheirScale =
 	property.explore(decimalPairs, {
 		needs: {},
-		budget: { runs: 200, steered: 200 },
+		budget: { floor: 50, steered: 200 },
 		situations: ["equal at different scales", "ordered"] satisfies ReadonlyArray<
 			Reached<"equal at different scales" | "ordered">
 		>,

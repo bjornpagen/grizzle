@@ -62,7 +62,7 @@ export const thePayrollExamplesRacesAtARangePrimaryKeyEveryRaceOfALeaveInsertAnd
 			kind: "specification",
 			name: "a serial order of the insert and the direct writer's transaction, each run alone from stateA, explains every run"
 		},
-		budget: { runs: runs, steered: runs },
+		budget: { floor: Math.ceil(runs / 4), steered: runs },
 		kept: [],
 		kills: [
 			{

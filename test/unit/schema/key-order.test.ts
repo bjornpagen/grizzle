@@ -45,7 +45,7 @@ export const aDeclaredFunctionsHeadingsAndArgumentsInstallInTheirNamesCodePointO
 	property.explore(keyOrdersGen, {
 		needs: {},
 		situations: features,
-		budget: { runs: 24, steered: features.length },
+		budget: { floor: 6, steered: features.length },
 		check: (_, notes: Case<KeyOrderFeature>) => (o) =>
 			Effect.gen(function* () {
 				for (const feature of featuresOf(o)) {

@@ -957,7 +957,7 @@ export const unboundedComputedStateThroughACorrelatedImportRefusesACounterLaunde
 export const theSeenStateEstimateCountsACountdownsStatesFromItsSeedToItsBoundAndAdmitsEveryEstimateAndRefusesTheStepOverASeedThatMayBeBigintsLeastValue =
 	property.explore(seedSpace, {
 		needs: {},
-		budget: { runs: 64, steered: countdownSituations.length },
+		budget: { floor: 16, steered: countdownSituations.length },
 		situations: countdownSituations satisfies ReadonlyArray<Reached<CountdownFeature>>,
 		check: (_, c: Case<CountdownFeature>) => (seeded) =>
 			Effect.sync(() => {

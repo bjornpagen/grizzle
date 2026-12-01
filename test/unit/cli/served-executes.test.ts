@@ -35,7 +35,7 @@ export const everyFunctionOfTheInstallationsOwnARolesServedFileCallsIsGrantedToT
 			"a served file calling none of the installation's functions",
 			"two roles"
 		] satisfies ReadonlyArray<Reached<Feature>>,
-		budget: { runs: 16, steered: 64 },
+		budget: { floor: 4, steered: 64 },
 		check: (_, notes: CaseOf<Feature>) => (c) =>
 			Effect.gen(function* () {
 				if (c.roles.length === 2) {

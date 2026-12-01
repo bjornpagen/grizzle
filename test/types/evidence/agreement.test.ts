@@ -86,122 +86,126 @@ import { argumentBox, admissionBox } from "#test/types/evidence/agreement.dictio
  *   after as many steered cases as there are situations, where the runner's 200 ran out: a producer over date ranges
  *   was drawn by about one case in 55 (a census of 1,000 cases on one stream)
  */
-export const evidence = agreement(evidenceSpace, {
-	budget: { runs: 150, steered: evidenceRequired.length },
-	situations: evidenceRequired,
-	notes: agreementReached,
-	program: evidenceProgram,
-	oracle: { kind: "second-implementation", name: "the engine's verdict on each drawn query" },
-	kept: [
-		{
-			token: ReplayToken(
-				"test/types/evidence/agreement.test.ts#evidence:-:1m.2.1.2.1.2.2.1.1.2.0.2.2.1.0.1.1.3.0.3.1.0.2.0.0.1.1.1.2.3.2.0.3.0.0.1.3.2.1.2.2.1.2.0.1.3.1.3.3.0.1.3.0.3.3.3.3.1.3.2.2.3.1.1.2.1.0.0.4.2.4.2.0.0.1.1.1.2.1.0.1.0.1.4.2.0.1.0.1.0.0.0.6.2.1.1.1.1.3.2.1.2.1.1.2.5.0.1.1.4.1"
-			),
-			reason:
-				"a rule fixing Slot's key by a constant item and r.allen(slot.during, ALLEN.converse(ALLEN.equals), a range parameter): the engine proves get, an equality its equals mask lowers to, where the types read every mask as stating nothing (TEST_SEED=2458598146); its head's cosine distance reads Slot's embedding, which the fixed key determines, one value per delivered row, so the head's rows are natively distinct and keyed (trunk red at 055ecb6fd, where every float a projection computed told its rows apart as members)",
-			since: "2026-11-16"
-		},
-		{
-			token: ReplayToken(
-				"test/types/evidence/agreement.test.ts#evidence:-:13.2.1.0.1.2.1.0.0.3.1.2.0.1.3.2.1.1.2.3.2.2.3.1.0.1.1.0.2.3.3.3.2.1.2.0.1.3.2.0.3.0.1.3.3.2.2.0.2.1.2.2.2.0.1.1.3.2.2.3.0.1.3.3.3.0.0.1.1.1.0.0.3.1.0.0.0.6.3.0.2.0.0.0.1.1.3.2.0.0.0.0.1.1.1.1.0.3.3.1.1.0.0.1.0.1.1.0.1.2.2.0.0.0.0.0.1.t.1.1.9.c.1.1.1.4.0.0.a.1.2.1.0.2.1.0.0.5.1.0.1.0.0.0.0.0.1.2"
-			),
-			reason:
-				"a union of three rules of constants, h0 low throughout and b y, x, x, two rules alike: the engine keys it by b, the fields its rules do not all fix alike, where the types, which required every two rules told apart, keyed it by its whole heading (TEST_SEED=1635200356)",
-			since: "2026-11-16"
-		},
-		{
-			token: ReplayToken(
-				"test/types/evidence/agreement.test.ts#evidence:-:c.0.0.0.0.3.0.0.0.0.2.0.0.2.2.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.2.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.2.2.3.3.0.4.1.2.0.1.2.0.2.0.0"
-			),
-			reason:
-				"a union of three rules of constants, d z, y, x and b x, z, z: the engine keeps d alone, which tells all three apart, and drops b, the first separator of two pairs that d tells apart too, so the union is keyed by d, not by b and d",
-			since: "2026-11-16"
-		},
-		{
-			token: ReplayToken(
-				"test/types/evidence/agreement.test.ts#evidence:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.5.0.0.1.0.0.1.0.0"
-			),
-			reason:
-				"ToneWeight matched with a flag fixing its tone by p0 or its weight by p1, its tone in the head: the engine proves at most one row under both readings, its weights distinct, where the types, which read its declared key, the tone, prove many under the weight's; the declared class, a closed relation's column of distinct constant values (TEST_SEED=669114265)",
-			since: "2026-11-18"
-		},
-		{
-			token: ReplayToken(
-				"test/types/evidence/agreement.test.ts#evidence:-:0.0.0.1.1.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.0.3.0.0.0.0.0.3.1.3.1.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.1.1.0.0.3.0.3.1.0.1.0.2.0.2.0.2.0.2.0.0.0.0.2.0.0.0.1.0.2.0.0.0.0.0.0.0.1.p.0.0.0.0.0"
-			),
-			reason:
-				"an approximate search over a region of Item, a relation parameter, Owned bound and Slot that negates OwnerCounts at the parameter's id: OwnerCounts is computed at the keys the region reads, a key set of the statement's WITH that reads the region's own sources, Slot among them, which its first read defined inside the scope that reads Slot through the search's ordered stream, so the key set read that very stream again, its query spliced into the WITH a second time under a column list of Slot's heading, short of the stream's distance, and a second search that may find fewer rows than the region's, the negation then missing keys; the key set reads Slot itself (TEST_SEED=2219874524, trunk red since 7c0f2c554; its token restated unsteered once every situation had an aim of its own, its turn's situation, intersection, now drawn by its aim)",
-			since: "2026-11-24"
-		},
-		{
-			token: ReplayToken(
-				"test/types/evidence/agreement.test.ts#evidence:-:0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.1.0.0.0.1.0.0.0.0.0.0.0.0.1.0.0.0.1.0.1.0.0.0.0.0.0.0"
-			),
-			reason:
-				"an approximate search over Item, an interior stage of Item equated to the item by a where, and Slot under a range filter: the semi-join rewrite took the stage out of the region and left the projection restoring the region's heading between it and the filter, which the lowering's trace of the search stopped at, refusing a search the checker admitted (UnsupportedOperation, the ranked vector from a rule whose head produces ranges); the trace passes the projections a rewrite leaves between the region and the rule's filters (check/approximate/trace.ts toRegion; floor seed 0xa72d70a7, base red at b2a268bd4; its token restated unsteered once every situation had an aim of its own, its turn's situation, constantBinding, now drawn by its aim)",
-			since: "2026-11-27"
-		}
-	],
-	kills: [
-		{
-			file: "packages/engine/src/logical/props.ts",
-			original: "\t\t\t\treaches(reached, c)",
-			replacement: "\t\t\t\tfalse",
-			why: "A float a projection computes from columns its delivered row determines is held apart in a zero's sign (logical/props.ts oneValuePerRow), so the kept allen-mask query's head claims no key, where the types prove one; the program fails."
-		},
-		{
-			file: "packages/engine/src/types/db/workload.ts",
-			original:
-				'type PagedArgument<O> = O extends OrderedBase ? PageOf<O> : Refusal<"page needs an ordered query">',
-			replacement: "type PagedArgument<O> = O extends OrderedBase ? PageOf<O> : unknown",
-			why: "paged takes a query no orderBy made (types/db/workload.ts PagedArgument answers unknown for it), so a paged query's unordered self is admitted; the agreements' program fails."
-		},
-		{
-			file: "packages/engine/src/check/approximate/trace.ts",
-			original: "\tconst scored = canonicalPeeled(out.expr).term\n",
-			replacement: "\tconst scored = out.expr\n",
-			why: "An approximate search's score is read without its canonical zero, which the merge completion puts on a float its head delivers (check/complete.ts), so the lowering refuses a cosine distance the checker admitted; a clean drawn query's nearest search dies."
-		},
-		{
-			file: "packages/engine/src/types/query/terms.ts",
-			original: "	readonly [K in AnyKeyOf<Head>]: BindingAt<C, K> | StatedAt<C, K>",
-			replacement: "	readonly [K in AnyKeyOf<Head>]: BindingAt<C, K>",
-			why: "A negation's binding meets its field as a match's does, of one identity: a Cents variable bound to a natural field in r.not is refused by the types, where the engine correlates the two by base carrier; the program of the witness of a negation across refining types fails."
-		},
-		{
-			file: "packages/engine/src/query/build/terms.ts",
-			original: "export const negationPairing = sameCarrier",
-			replacement: "export const negationPairing = compatible",
-			why: "The builder binds a negation's variable only to a field of its identity: a Cents variable in r.not of a natural field is refused when the rule is built, where the types admit it; the program of the witness of a negation across refining types fails."
-		},
-		{
-			file: "packages/engine/src/types/query/rule.ts",
-			original: "\t\tb: B & RefinedEquality<A, B>",
-			replacement: "\t\tb: B & Operand<T<A>, SqlOfTerm<A>, LanguageOf<A>>",
-			why: "r.eq takes only an operand that meets its first's type: a Cents variable equated with a natural one is refused by the types, where the engine types the equality at their carrier; the program of the witness of an equality across refining types fails."
-		},
-		{
-			file: "packages/engine/src/scalar/compute/typing.ts",
-			original: "\t\tif (!meets(against, term.nominal) && !refinedPair(against, term.nominal)) {",
-			replacement: "\t\tif (!meets(against, term.nominal)) {",
-			why: "The engine refuses an equality of two refinements of one base carrier, where the types admit it: the program of the witness of an equality across refining types fails."
-		},
-		{
-			file: "packages/engine/src/scalar/compute/typing.ts",
-			original:
-				"const refinedPair = (a: ScalarType, b: ScalarType): boolean => !meets(a, b) && sameCarrier(a, b)",
-			replacement:
-				"const refinedPair = (a: ScalarType, b: ScalarType): boolean =>\n\t!meets(a, b) && sameCarrier(a, b) && a.domain !== undefined && b.domain !== undefined",
-			why: "The engine types an equality at the carrier only between two domains, as Cents and natural are, and refuses a domain beside its own base, metis's r.eq(stage, Type.base(number)): a variable of Cents or natural equated with Type.base of a variable is refused where the types admit it, and the witness of an equality of a variable and a computed term of its base carrier dies."
-		},
-		{
-			file: "packages/engine/src/lower/shapes/index.ts",
-			original: "\t\t\t\tconst statement = cx.atStatementRoot(dispatch)\n",
-			replacement: "\t\t\t\tconst statement = cx\n",
-			why: "A statement's CTE and the key set it is computed at are lowered in the scope of the read that first defines them (lower/shapes/index.ts dispatchIn), so the kept search's negation's key set reads Slot through the search's ordered stream, spliced into the WITH a second time; the lowering fails its audit."
-		}
-	]
-})
+export const evidence = agreement(
+	evidenceSpace,
+	{
+		budget: { floor: 38, steered: evidenceRequired.length },
+		situations: evidenceRequired,
+		notes: agreementReached,
+		program: evidenceProgram,
+		oracle: { kind: "second-implementation", name: "the engine's verdict on each drawn query" },
+		kept: [
+			{
+				token: ReplayToken(
+					"test/types/evidence/agreement.test.ts#evidence:-:1m.2.1.2.1.2.2.1.1.2.0.2.2.1.0.1.1.3.0.3.1.0.2.0.0.1.1.1.2.3.2.0.3.0.0.1.3.2.1.2.2.1.2.0.1.3.1.3.3.0.1.3.0.3.3.3.3.1.3.2.2.3.1.1.2.1.0.0.4.2.4.2.0.0.1.1.1.2.1.0.1.0.1.4.2.0.1.0.1.0.0.0.6.2.1.1.1.1.3.2.1.2.1.1.2.5.0.1.1.4.1"
+				),
+				reason:
+					"a rule fixing Slot's key by a constant item and r.allen(slot.during, ALLEN.converse(ALLEN.equals), a range parameter): the engine proves get, an equality its equals mask lowers to, where the types read every mask as stating nothing (TEST_SEED=2458598146); its head's cosine distance reads Slot's embedding, which the fixed key determines, one value per delivered row, so the head's rows are natively distinct and keyed (trunk red at 055ecb6fd, where every float a projection computed told its rows apart as members)",
+				since: "2026-11-16"
+			},
+			{
+				token: ReplayToken(
+					"test/types/evidence/agreement.test.ts#evidence:-:13.2.1.0.1.2.1.0.0.3.1.2.0.1.3.2.1.1.2.3.2.2.3.1.0.1.1.0.2.3.3.3.2.1.2.0.1.3.2.0.3.0.1.3.3.2.2.0.2.1.2.2.2.0.1.1.3.2.2.3.0.1.3.3.3.0.0.1.1.1.0.0.3.1.0.0.0.6.3.0.2.0.0.0.1.1.3.2.0.0.0.0.1.1.1.1.0.3.3.1.1.0.0.1.0.1.1.0.1.2.2.0.0.0.0.0.1.t.1.1.9.c.1.1.1.4.0.0.a.1.2.1.0.2.1.0.0.5.1.0.1.0.0.0.0.0.1.2"
+				),
+				reason:
+					"a union of three rules of constants, h0 low throughout and b y, x, x, two rules alike: the engine keys it by b, the fields its rules do not all fix alike, where the types, which required every two rules told apart, keyed it by its whole heading (TEST_SEED=1635200356)",
+				since: "2026-11-16"
+			},
+			{
+				token: ReplayToken(
+					"test/types/evidence/agreement.test.ts#evidence:-:c.0.0.0.0.3.0.0.0.0.2.0.0.2.2.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.2.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.2.2.3.3.0.4.1.2.0.1.2.0.2.0.0"
+				),
+				reason:
+					"a union of three rules of constants, d z, y, x and b x, z, z: the engine keeps d alone, which tells all three apart, and drops b, the first separator of two pairs that d tells apart too, so the union is keyed by d, not by b and d",
+				since: "2026-11-16"
+			},
+			{
+				token: ReplayToken(
+					"test/types/evidence/agreement.test.ts#evidence:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.5.0.0.1.0.0.1.0.0"
+				),
+				reason:
+					"ToneWeight matched with a flag fixing its tone by p0 or its weight by p1, its tone in the head: the engine proves at most one row under both readings, its weights distinct, where the types, which read its declared key, the tone, prove many under the weight's; the declared class, a closed relation's column of distinct constant values (TEST_SEED=669114265)",
+				since: "2026-11-18"
+			},
+			{
+				token: ReplayToken(
+					"test/types/evidence/agreement.test.ts#evidence:-:0.0.0.1.1.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.0.3.0.0.0.0.0.3.1.3.1.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.1.1.0.0.3.0.3.1.0.1.0.2.0.2.0.2.0.2.0.0.0.0.2.0.0.0.1.0.2.0.0.0.0.0.0.0.1.p.0.0.0.0.0"
+				),
+				reason:
+					"an approximate search over a region of Item, a relation parameter, Owned bound and Slot that negates OwnerCounts at the parameter's id: OwnerCounts is computed at the keys the region reads, a key set of the statement's WITH that reads the region's own sources, Slot among them, which its first read defined inside the scope that reads Slot through the search's ordered stream, so the key set read that very stream again, its query spliced into the WITH a second time under a column list of Slot's heading, short of the stream's distance, and a second search that may find fewer rows than the region's, the negation then missing keys; the key set reads Slot itself (TEST_SEED=2219874524, trunk red since 7c0f2c554; its token restated unsteered once every situation had an aim of its own, its turn's situation, intersection, now drawn by its aim)",
+				since: "2026-11-24"
+			},
+			{
+				token: ReplayToken(
+					"test/types/evidence/agreement.test.ts#evidence:-:0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.1.0.0.0.1.0.0.0.0.0.0.0.0.1.0.0.0.1.0.1.0.0.0.0.0.0.0"
+				),
+				reason:
+					"an approximate search over Item, an interior stage of Item equated to the item by a where, and Slot under a range filter: the semi-join rewrite took the stage out of the region and left the projection restoring the region's heading between it and the filter, which the lowering's trace of the search stopped at, refusing a search the checker admitted (UnsupportedOperation, the ranked vector from a rule whose head produces ranges); the trace passes the projections a rewrite leaves between the region and the rule's filters (check/approximate/trace.ts toRegion; floor seed 0xa72d70a7, base red at b2a268bd4; its token restated unsteered once every situation had an aim of its own, its turn's situation, constantBinding, now drawn by its aim)",
+				since: "2026-11-27"
+			}
+		],
+		kills: [
+			{
+				file: "packages/engine/src/logical/props.ts",
+				original: "\t\t\t\treaches(reached, c)",
+				replacement: "\t\t\t\tfalse",
+				why: "A float a projection computes from columns its delivered row determines is held apart in a zero's sign (logical/props.ts oneValuePerRow), so the kept allen-mask query's head claims no key, where the types prove one; the program fails."
+			},
+			{
+				file: "packages/engine/src/types/db/workload.ts",
+				original:
+					'type PagedArgument<O> = O extends OrderedBase ? PageOf<O> : Refusal<"page needs an ordered query">',
+				replacement: "type PagedArgument<O> = O extends OrderedBase ? PageOf<O> : unknown",
+				why: "paged takes a query no orderBy made (types/db/workload.ts PagedArgument answers unknown for it), so a paged query's unordered self is admitted; the agreements' program fails."
+			},
+			{
+				file: "packages/engine/src/check/approximate/trace.ts",
+				original: "\tconst scored = canonicalPeeled(out.expr).term\n",
+				replacement: "\tconst scored = out.expr\n",
+				why: "An approximate search's score is read without its canonical zero, which the merge completion puts on a float its head delivers (check/complete.ts), so the lowering refuses a cosine distance the checker admitted; a clean drawn query's nearest search dies."
+			},
+			{
+				file: "packages/engine/src/types/query/terms.ts",
+				original: "	readonly [K in AnyKeyOf<Head>]: BindingAt<C, K> | StatedAt<C, K>",
+				replacement: "	readonly [K in AnyKeyOf<Head>]: BindingAt<C, K>",
+				why: "A negation's binding meets its field as a match's does, of one identity: a Cents variable bound to a natural field in r.not is refused by the types, where the engine correlates the two by base carrier; the program of the witness of a negation across refining types fails."
+			},
+			{
+				file: "packages/engine/src/query/build/terms.ts",
+				original: "export const negationPairing = sameCarrier",
+				replacement: "export const negationPairing = compatible",
+				why: "The builder binds a negation's variable only to a field of its identity: a Cents variable in r.not of a natural field is refused when the rule is built, where the types admit it; the program of the witness of a negation across refining types fails."
+			},
+			{
+				file: "packages/engine/src/types/query/rule.ts",
+				original: "\t\tb: B & RefinedEquality<A, B>",
+				replacement: "\t\tb: B & Operand<T<A>, SqlOfTerm<A>, LanguageOf<A>>",
+				why: "r.eq takes only an operand that meets its first's type: a Cents variable equated with a natural one is refused by the types, where the engine types the equality at their carrier; the program of the witness of an equality across refining types fails."
+			},
+			{
+				file: "packages/engine/src/scalar/compute/typing.ts",
+				original: "\t\tif (!meets(against, term.nominal) && !refinedPair(against, term.nominal)) {",
+				replacement: "\t\tif (!meets(against, term.nominal)) {",
+				why: "The engine refuses an equality of two refinements of one base carrier, where the types admit it: the program of the witness of an equality across refining types fails."
+			},
+			{
+				file: "packages/engine/src/scalar/compute/typing.ts",
+				original:
+					"const refinedPair = (a: ScalarType, b: ScalarType): boolean => !meets(a, b) && sameCarrier(a, b)",
+				replacement:
+					"const refinedPair = (a: ScalarType, b: ScalarType): boolean =>\n\t!meets(a, b) && sameCarrier(a, b) && a.domain !== undefined && b.domain !== undefined",
+				why: "The engine types an equality at the carrier only between two domains, as Cents and natural are, and refuses a domain beside its own base, metis's r.eq(stage, Type.base(number)): a variable of Cents or natural equated with Type.base of a variable is refused where the types admit it, and the witness of an equality of a variable and a computed term of its base carrier dies."
+			},
+			{
+				file: "packages/engine/src/lower/shapes/index.ts",
+				original: "\t\t\t\tconst statement = cx.atStatementRoot(dispatch)\n",
+				replacement: "\t\t\t\tconst statement = cx\n",
+				why: "A statement's CTE and the key set it is computed at are lowered in the scope of the read that first defines them (lower/shapes/index.ts dispatchIn), so the kept search's negation's key set reads Slot through the search's ordered stream, spliced into the WITH a second time; the lowering fails its audit."
+			}
+		]
+	},
+	property.batched
+)
 
 /**
  * Over drawn queries each planting one fault, the types refuse exactly the faults the engine refuses, at the fault's
@@ -210,60 +214,64 @@ export const evidence = agreement(evidenceSpace, {
  * whole process tree took 95.9 CPU-s against the old count's 104.4, both reaching every situation
  * (~/.cache/grizzle-release/TESTSYS/GZ-TYPES/measure/budgets/r2/faults.*.txt, 2026-11-16, load 470 to 670).
  */
-export const faults = agreement(faultSpace, {
-	situations: faultsRequired,
-	notes: agreementReached,
-	program: faultProgram,
-	oracle: { kind: "second-implementation", name: "the engine's verdict on each faulted query" },
-	kept: [
-		{
-			token: ReplayToken(
-				"test/types/evidence/agreement.test.ts#faults:-:6.h.0.0.0.0.0.0.0.3.1.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.1.0.0.0.0.0.3.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.2.1.0.1.0.1.1.1.1.1.0.3.1.0.1.2.1.1.1.1.1.0.0"
-			),
-			reason:
-				"a union of two rules whose constant heads differ at four fields, three of them roster handles: the types keyed it by each of the four, where the engine keeps the first in heading order, d (TEST_SEED=1635200356)",
-			since: "2026-11-16"
-		},
-		{
-			token: ReplayToken(
-				"test/types/evidence/agreement.test.ts#faults:-:0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0"
-			),
-			reason:
-				"a Reader query over Item binding its cost, a Cents domain that declares nonnegative, to a parameter: its map's entry is ParamType of the declared domain, its brand and declared fact with it, where the oracle wrote the plain base's, bigint, once a domain's descriptor held its carrier and domain alone (011a72711) and its domain was read off the base (test/support/agreement/heading.ts paramDomain)",
-			since: "2026-11-19"
-		},
-		{
-			token: ReplayToken(
-				"test/types/evidence/agreement.test.ts#faults:-:b.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.3.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.1.0.0.0"
-			),
-			reason:
-				"Item, Owned bound at the item's id and matched at a variable a where equates to it, an interior stage and Slot: Owned's rows read the id's class and bind it, which the existence rule told apart by name, so they passed for its binder, Item's match became an existence test, and the region had no order in which Owned follows what it reads (UnsupportedOperation at the lowering); reads and bindings are told apart by class (lower/optimize/existence unreadBindings; seed 0xc0714ea1, base red at b2a268bd4)",
-			since: "2026-11-27"
-		}
-	],
-	kills: [
-		{
-			file: "packages/engine/src/query/build/terms.ts",
-			original: "export const matchPairing = compatible",
-			replacement: "export const matchPairing = sameCarrier",
-			why: "The builder binds a match's variable at any field of its base carrier, as a negation's: a Cents variable at Cell's plain bigint or its natural, and Cell's bigint or natural at its Cents, are admitted when the rule is built, where the types refuse each (TS2322); the program of the witness of each misbinding fails."
-		},
-		{
-			file: "packages/engine/src/types/query/terms.ts",
-			original:
-				"export type Bindings<Head, C> = { readonly [K in AnyKeyOf<Head>]: BindingAt<C, K> }",
-			replacement:
-				"export type Bindings<Head, C> = { readonly [K in AnyKeyOf<Head>]: BindingAt<C, K> | StatedAt<C, K> }",
-			why: "A match's binding pairs with its field by base carrier, as a negation's does: a Cents variable at Cell's plain bigint is admitted by the types, where the builder refuses it as a variable bound to fields of its own type; the directive of the witness of each misbinding is unused."
-		},
-		{
-			file: "packages/engine/src/types/query/rule.ts",
-			original: "\t{ readonly [K in Name]: ParamType<D, Sql, H> },",
-			replacement: "\t{ readonly [K in Name]: ParamType<H, Sql, H> },",
-			why: "A scalar parameter's map entry is typed by its descriptor's host values, not its domain (types/query/rule.ts ParamTerm), so a domain's declared facts leave it; the kept Cents parameter's entry disagrees with the engine's."
-		}
-	]
-})
+export const faults = agreement(
+	faultSpace,
+	{
+		situations: faultsRequired,
+		notes: agreementReached,
+		program: faultProgram,
+		oracle: { kind: "second-implementation", name: "the engine's verdict on each faulted query" },
+		kept: [
+			{
+				token: ReplayToken(
+					"test/types/evidence/agreement.test.ts#faults:-:6.h.0.0.0.0.0.0.0.3.1.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.1.0.0.0.0.0.3.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.2.1.0.1.0.1.1.1.1.1.0.3.1.0.1.2.1.1.1.1.1.0.0"
+				),
+				reason:
+					"a union of two rules whose constant heads differ at four fields, three of them roster handles: the types keyed it by each of the four, where the engine keeps the first in heading order, d (TEST_SEED=1635200356)",
+				since: "2026-11-16"
+			},
+			{
+				token: ReplayToken(
+					"test/types/evidence/agreement.test.ts#faults:-:0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0"
+				),
+				reason:
+					"a Reader query over Item binding its cost, a Cents domain that declares nonnegative, to a parameter: its map's entry is ParamType of the declared domain, its brand and declared fact with it, where the oracle wrote the plain base's, bigint, once a domain's descriptor held its carrier and domain alone (011a72711) and its domain was read off the base (test/support/agreement/heading.ts paramDomain)",
+				since: "2026-11-19"
+			},
+			{
+				token: ReplayToken(
+					"test/types/evidence/agreement.test.ts#faults:-:b.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.3.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.1.0.0.0"
+				),
+				reason:
+					"Item, Owned bound at the item's id and matched at a variable a where equates to it, an interior stage and Slot: Owned's rows read the id's class and bind it, which the existence rule told apart by name, so they passed for its binder, Item's match became an existence test, and the region had no order in which Owned follows what it reads (UnsupportedOperation at the lowering); reads and bindings are told apart by class (lower/optimize/existence unreadBindings; seed 0xc0714ea1, base red at b2a268bd4)",
+				since: "2026-11-27"
+			}
+		],
+		kills: [
+			{
+				file: "packages/engine/src/query/build/terms.ts",
+				original: "export const matchPairing = compatible",
+				replacement: "export const matchPairing = sameCarrier",
+				why: "The builder binds a match's variable at any field of its base carrier, as a negation's: a Cents variable at Cell's plain bigint or its natural, and Cell's bigint or natural at its Cents, are admitted when the rule is built, where the types refuse each (TS2322); the program of the witness of each misbinding fails."
+			},
+			{
+				file: "packages/engine/src/types/query/terms.ts",
+				original:
+					"export type Bindings<Head, C> = { readonly [K in AnyKeyOf<Head>]: BindingAt<C, K> }",
+				replacement:
+					"export type Bindings<Head, C> = { readonly [K in AnyKeyOf<Head>]: BindingAt<C, K> | StatedAt<C, K> }",
+				why: "A match's binding pairs with its field by base carrier, as a negation's does: a Cents variable at Cell's plain bigint is admitted by the types, where the builder refuses it as a variable bound to fields of its own type; the directive of the witness of each misbinding is unused."
+			},
+			{
+				file: "packages/engine/src/types/query/rule.ts",
+				original: "\t{ readonly [K in Name]: ParamType<D, Sql, H> },",
+				replacement: "\t{ readonly [K in Name]: ParamType<H, Sql, H> },",
+				why: "A scalar parameter's map entry is typed by its descriptor's host values, not its domain (types/query/rule.ts ParamTerm), so a domain's declared facts leave it; the kept Cents parameter's entry disagrees with the engine's."
+			}
+		]
+	},
+	property.batched
+)
 
 /**
  * Every constant kind at every position, under every value and stage of its kind, every combinator over every shape

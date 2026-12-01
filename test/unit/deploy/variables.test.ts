@@ -44,7 +44,7 @@ import {
 export const theVariablesOfADraftedMigrationFillEveryDraftedStatementUnderEachDrawnRoleSpaceAsPsqlInterpolatesItByteForByteUnderNoneNameEveryCreatedRoleByItsVariableAndRefuseEveryVariableThatIsNeitherDBNAMENorARolesStemAsideOrLiveSourceName =
 	property.explore(draftingSpace, {
 		needs: {},
-		budget: { runs: 24, steered: draftSituations.length },
+		budget: { floor: 6, steered: draftSituations.length },
 		situations: draftSituations satisfies ReadonlyArray<Reached<DraftFeature>>,
 		check: (_, c: Case<DraftFeature>) => (value) => draftCase(value, c),
 		oracle: {

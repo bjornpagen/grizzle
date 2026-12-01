@@ -22,7 +22,7 @@ import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
-import { assertThat, setOf } from "@bjornpagen/testing/matcher"
+import { allOf, assertThat, isSortedBy, multisetOf, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order } from "effect"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"
@@ -96,7 +96,7 @@ import {
 export const minimalKeysAreExactlyTheTablesMinimalKeysEveryOneFoundFromTheWholeHeading =
 	property.explore(tableSpace, {
 		needs: {},
-		budget: { runs: 500, steered: tableSituations.length },
+		budget: { floor: 125, steered: tableSituations.length },
 		situations: tableSituations,
 		check: (_, c: Case<KeysFeature>) => (table) =>
 			Effect.sync(() => {
@@ -135,15 +135,12 @@ export const minimalKeysAreExactlyTheTablesMinimalKeysEveryOneFoundFromTheWholeH
 					Order.mapInput(Order.Number, (key: ReadonlyArray<string>) => key.length),
 					Arr.makeOrder(Order.mapInput(Order.Number, (column: string) => columns.indexOf(column)))
 				)
-				const oracle = Arr.sort(
-					Arr.map(
-						Arr.filter(
-							keyMasks,
-							(mask) => !Arr.some(keyMasks, (other) => other !== mask && (other & mask) === other)
-						),
-						of
+				const oracle = Arr.map(
+					Arr.filter(
+						keyMasks,
+						(mask) => !Arr.some(keyMasks, (other) => other !== mask && (other & mask) === other)
 					),
-					keyOrder
+					of
 				)
 				c.note(oracle.length > 1 ? "several minimal keys" : "one minimal key")
 				if (Arr.some(oracle, (key) => key.length > 1)) {
@@ -154,7 +151,7 @@ export const minimalKeysAreExactlyTheTablesMinimalKeysEveryOneFoundFromTheWholeH
 					from: bitsOf(attributes, d.from),
 					to: bitsOf(attributes, d.to)
 				}))
-				assert.deepEqual(
+				assertThat(
 					Arr.map(
 						minimalKeys(
 							attributes.heading,
@@ -164,7 +161,7 @@ export const minimalKeysAreExactlyTheTablesMinimalKeysEveryOneFoundFromTheWholeH
 						),
 						(k) => namesOf(attributes, k.key)
 					),
-					oracle
+					allOf([isSortedBy(keyOrder), multisetOf(oracle)])
 				)
 			}),
 		oracle: {
@@ -212,7 +209,7 @@ export const minimalKeysAreExactlyTheTablesMinimalKeysEveryOneFoundFromTheWholeH
 export const keysOverClassesOfEqualColumnsAreOneKeyForKPairsOfEqualColumnsNever2KEachClasssFirstColumnTheOthersItsMembers =
 	property.explore(classedSpace, {
 		needs: {},
-		budget: { runs: 300, steered: classedSituations.length },
+		budget: { floor: 75, steered: classedSituations.length },
 		situations: classedSituations,
 		check: (_, c: Case<ClassFeature>) => (drawnCase) =>
 			Effect.sync(() => {
@@ -363,7 +360,7 @@ export const keysOfAUnionAreClosedUnderTheColumnsEveryArmMakesEqualAndOnlyThose 
 	unionSpace,
 	{
 		needs: {},
-		budget: { runs: 300, steered: unionSituations.length },
+		budget: { floor: 75, steered: unionSituations.length },
 		situations: unionSituations,
 		check: (_, c: Case<KeyUnionFeature>) => (drawnCase) =>
 			Effect.sync(() => {
@@ -531,7 +528,7 @@ export const keysOfAUnionAreClosedUnderTheColumnsEveryArmMakesEqualAndOnlyThose 
 export const theKeyKernelsUnionEqualitiesRefusesAForgedEqualStepWhoseArmsOnlyDetermineTheColumnOrThatCitesAColumnPairNoneHas =
 	property.explore(forgeSpace, {
 		needs: {},
-		budget: { runs: 200, steered: forgeSituations.length },
+		budget: { floor: 50, steered: forgeSituations.length },
 		situations: forgeSituations,
 		check: (_, c: Case<ForgeFeature>) => (sketch) =>
 			Effect.gen(function* () {
@@ -702,7 +699,7 @@ export const theKeyKernelsUnionEqualitiesRefusesAForgedEqualStepWhoseArmsOnlyDet
 export const aNodeKeepingARelationParametersFactsUnmergedClaimsNoKeyWhereTwoMayBeApartInAFloatZerosSignAlone =
 	property.explore(keepingSpace, {
 		needs: {},
-		budget: { runs: 100, steered: keepingSituations.length },
+		budget: { floor: 25, steered: keepingSituations.length },
 		situations: keepingSituations,
 		check: (_, c: Case<KeepingFeature>) => (keeping) =>
 			Effect.sync(() => {

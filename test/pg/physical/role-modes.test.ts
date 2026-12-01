@@ -81,7 +81,7 @@ export const eachRolesCatalogGrantsAreItsListsRelationByRelationAndPostgreSQLRef
 		 *   run whose situation went unreached
 		 * @revalidate a change of its space, situations, check or kills, or of how the runner draws floor and steered cases
 		 */
-		budget: { runs: 4, steered: 40 },
+		budget: { floor: 1, steered: 40 },
 		situations: modesFeatures satisfies ReadonlyArray<Reached<ModesFeature>>,
 		check:
 			({ substrate }, c: Case<ModesFeature>) =>

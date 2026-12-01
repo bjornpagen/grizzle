@@ -107,7 +107,7 @@ export const textContainsSqlInAQueryAndInACheckIsTheHostsVerdictAndTheReferences
 			kind: "second-implementation",
 			name: "the host evaluator's includes and the reference evaluator's code point search"
 		},
-		budget: { runs: 5, steered: 200 },
+		budget: { floor: 2, steered: 200 },
 		kept: [],
 		kills: [
 			{
@@ -156,7 +156,7 @@ export const aStaffSearchWhoseTermIsAQueryParameterFindsExactlyTheMembersWhoseNa
 			kind: "second-implementation",
 			name: "the reference evaluator's code point search over the names, folded by the host's ASCII case fold"
 		},
-		budget: { runs: 1, steered: 200 },
+		budget: { floor: 1, steered: 200 },
 		kept: [],
 		kills: [
 			{

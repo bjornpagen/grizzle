@@ -81,7 +81,7 @@ export const binRun = property.explore(invocation, {
 			}),
 	oracle: { kind: "universal", name: "the invocation a bin reports is the one it was given" },
 	kept: [],
-	budget: { runs: 20, steered: 60 },
+	budget: { floor: 5, steered: 60 },
 	kills: [
 		{
 			file: "packages/cli-generator/test/support/cli-package.ts",

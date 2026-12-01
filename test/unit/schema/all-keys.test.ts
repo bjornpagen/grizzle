@@ -22,6 +22,7 @@
 import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { array, boolean, element, finite } from "@bjornpagen/testing/gen"
+import { assertThat, isSortedBy } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order } from "effect"
 import { catchCompileError } from "#compiler/core/canonical.ts"
@@ -80,9 +81,9 @@ export const everyUnrepresentableKeyOfASchemaIsRefusedAtOnceInTheOrderItsChecksM
 						const stages = Arr.map(keys, (k) =>
 							defined(stageOf.get(k.subject), "a key the model refuses")
 						)
-						assert.deepEqual(
+						assertThat(
 							stages,
-							Arr.sort(stages, Order.Number),
+							isSortedBy(Order.Number),
 							"the keys stand in the order the compile's checks meet them"
 						)
 						c.noteAll(

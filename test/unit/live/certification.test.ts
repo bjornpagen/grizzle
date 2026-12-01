@@ -97,7 +97,7 @@ export const aRolesCertificateIsTheSameWithTheLiveSourceOfAnyReadsAsWithNoneForT
 			kind: "second-implementation",
 			name: "the certifier's verdict over the same logins' draft with no read, which holds no live source"
 		},
-		budget: { runs: 12, steered: certificationSituations.length },
+		budget: { floor: 3, steered: certificationSituations.length },
 		kept: [],
 		kills: [
 			{

@@ -16,7 +16,7 @@ import {
 export const theBuilderAndTheCheckerGiveEveryGeneratedQueryReadTheMeaningItsProgramStatesByTheReference =
 	property.explore(sketchSpace, {
 		needs: {},
-		budget: { runs: 400, steered: 400 },
+		budget: { floor: 100, steered: 400 },
 		situations: situations satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, k: Case<Feature>) => (sketch) =>
 			Effect.sync(() => {

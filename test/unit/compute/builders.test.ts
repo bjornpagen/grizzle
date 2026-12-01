@@ -218,7 +218,7 @@ export const computeBuildersTypeAndRefuseOperandsByTheBuildersTypingRules = prop
 export const aJavaScriptCallersOperandsBuildFromADescriptorAndAnInt8LiteralAndRefuseEveryWildDescriptorAndValueAsMalformed =
 	property.explore(boundarySpace, {
 		needs: {},
-		budget: { runs: 1000, steered: boundarySituations.length },
+		budget: { floor: 250, steered: boundarySituations.length },
 		situations: boundarySituations satisfies ReadonlyArray<Reached<BoundaryFeature>>,
 		check:
 			(_, c: Case<BoundaryFeature>) =>

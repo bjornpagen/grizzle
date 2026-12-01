@@ -1,11 +1,12 @@
 import { type ClosedVocabulary, type Reached, type Situations } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { type Aimed, aimed } from "@bjornpagen/testing/gen"
 import {
 	type Case,
+	type ExploreStated,
 	type Kept,
 	type Kill,
-	type Property,
-	property
+	type Needs,
+	type Property
 } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import type { NodeId } from "#compiler/core/ids.ts"
@@ -21,6 +22,7 @@ import { genCatalog } from "#test/support/evidence.ts"
 import {
 	type GenConfig,
 	type QueryCase,
+	type QueryCaseSketch,
 	queryCaseSketchGen,
 	resolveQueryCase,
 	rewriteGenConfig
@@ -203,19 +205,25 @@ type Passes = ReadonlyArray<Pass<LogicalQuery, LogicalQuery>>
  * Its budget is the calling property's `runs`, and three times as many steered cases while a situation is unreached,
  * as this harness searched before it built a property (guarded.ts:209-227 at 8cad5bce: `cases: 3 * spec.runs`).
  */
-export const guardSearch = <const F extends string>(spec: {
-	readonly passes: Passes
-	readonly evidence: TemplateContext
-	readonly situations: Situations<ClosedVocabulary<GuardFeature | F>>
-	readonly aims: ReadonlyArray<
-		readonly [Reached<GuardFeature | F>, Arr.NonEmptyReadonlyArray<QueryForm>]
-	>
-	readonly holds: (q: QueryCase, input: LogicalQuery, ran: Ran, c: Case<GuardFeature | F>) => void
-	readonly runs: number
-	readonly kept: ReadonlyArray<Kept>
-	readonly kills: ReadonlyArray<Kill>
-}): Property =>
-	property.explore(
+export const guardSearch = <const F extends string>(
+	spec: {
+		readonly passes: Passes
+		readonly evidence: TemplateContext
+		readonly situations: Situations<ClosedVocabulary<GuardFeature | F>>
+		readonly aims: ReadonlyArray<
+			readonly [Reached<GuardFeature | F>, Arr.NonEmptyReadonlyArray<QueryForm>]
+		>
+		readonly holds: (q: QueryCase, input: LogicalQuery, ran: Ran, c: Case<GuardFeature | F>) => void
+		readonly runs: number
+		readonly kept: ReadonlyArray<Kept>
+		readonly kills: ReadonlyArray<Kill>
+	},
+	explore: (
+		space: Aimed<QueryCaseSketch, GuardFeature | F>,
+		spec: ExploreStated<QueryCaseSketch, GuardFeature | F, Needs, never>
+	) => Property
+): Property =>
+	explore(
 		aimed(
 			queryCaseSketchGen(guardPopulation),
 			Arr.map(
@@ -226,7 +234,7 @@ export const guardSearch = <const F extends string>(spec: {
 		),
 		{
 			needs: {},
-			budget: { runs: spec.runs, steered: 3 * spec.runs },
+			budget: { floor: Math.ceil(spec.runs / 4), steered: 3 * spec.runs },
 			situations: spec.situations,
 			check: (_, c: Case<GuardFeature | F>) => (sketch) =>
 				Effect.sync(() => {

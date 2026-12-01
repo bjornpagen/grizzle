@@ -262,7 +262,7 @@ export const aSetRoundTripsThroughItsBitColumnDecodesUnchangedAfterGrowthAndARem
 			name: "the history model's positional text of each set, and its live handles after each step"
 		},
 		show: Formatter.format,
-		budget: { runs: 4, steered: 12 },
+		budget: { floor: 1, steered: 12 },
 		kept: [],
 		kills: [
 			{

@@ -44,7 +44,7 @@ import {
 export const twoRecordedNodesComputeOneValueOneWayExactlyWhereTheirEmissionsStateOneComputation =
 	property.explore(descriptions, {
 		needs: {},
-		budget: { runs: 600, steered: situations.length },
+		budget: { floor: 150, steered: situations.length },
 		situations: situations satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, c: Case<Feature>) => (desc) =>
 			Effect.sync(() => {

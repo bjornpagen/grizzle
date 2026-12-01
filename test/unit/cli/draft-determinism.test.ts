@@ -48,7 +48,7 @@ export const oneSourceDraftedTwiceFromNothingAndOnItsCommittedChainByTwoProcesse
 			kind: "second-implementation",
 			name: "the two runs agree byte for byte, and each newest folder's timestamp is the documented rule's by the calendar's day arithmetic: the epoch for a chain of none, the second after the chain's last folder's"
 		},
-		budget: { runs: 2, steered: draftFeatures.length },
+		budget: { floor: 1, steered: draftFeatures.length },
 		kept: [],
 		kills: [
 			{

@@ -52,7 +52,7 @@ export const schemeCredentials = property.explore(credentialSpace, {
 		name: "design 4.4's token and certificate names, their collisions, empty names and unmatched overrides"
 	},
 	kept: [],
-	budget: { runs: 9, steered: 26 },
+	budget: { floor: 3, steered: 26 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/normalize/security.ts",

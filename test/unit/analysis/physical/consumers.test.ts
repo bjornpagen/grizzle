@@ -38,7 +38,7 @@ export const theObservedNodesAreThoseAnObservationPathsLastStepObserves = proper
 	),
 	{
 		needs: {},
-		budget: { runs: 200, steered: situations.length },
+		budget: { floor: 50, steered: situations.length },
 		situations,
 		check: (_, c: Case<EndsFeature>) => (q) =>
 			Effect.sync(() => {

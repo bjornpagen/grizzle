@@ -61,7 +61,7 @@ const edgeSpace = aimed(
 /** Every object a manifest's statements name is one its edges create it after, and the install order keeps every edge. Its rotating stream runs 40 cases, its count when it was written; its space is aimed at each of its situations (edgeSpace), so its steered phase is one case per situation, derived. */
 export const everyObjectAStatementNamesIsOneItsEdgesCreateItAfter = property.explore(edgeSpace, {
 	needs: {},
-	budget: { runs: 40, steered: edgeSituations.length },
+	budget: { floor: 10, steered: edgeSituations.length },
 	situations: edgeSituations satisfies ReadonlyArray<Reached<EdgeFeature>>,
 	check: (_, c: Case<EdgeFeature>) => (desc) =>
 		Effect.sync(() => {

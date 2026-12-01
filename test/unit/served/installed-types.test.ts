@@ -80,7 +80,7 @@ export const aServedCompileUnderASnapshotCastsAParameterOnlyToATypeTheSnapshotsI
 			kind: "specification",
 			name: "the parameter types the login declares against those snapshot.json records (derived.params)"
 		},
-		budget: { runs: 60, steered: 128 },
+		budget: { floor: 15, steered: 128 },
 		kept: [
 			{
 				token: ReplayToken(

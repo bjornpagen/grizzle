@@ -57,7 +57,7 @@ export const documentSet = property.explore(setSpace, {
 		name: "the inlined twin of the drawn set, and design 5's canonical keys and sites"
 	},
 	kept: [],
-	budget: { runs: 16, steered: 128 },
+	budget: { floor: 4, steered: 128 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/resolve/index.ts",

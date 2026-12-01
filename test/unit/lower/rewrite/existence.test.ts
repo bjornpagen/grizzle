@@ -388,36 +388,40 @@ export const scopeAnOccurrenceOverACorrelatedSourceOrWhoseSourceAnotherOccurrenc
 	guardSearch<
 		| "a scoped occurrence stayed in its region"
 		| "an existence-only occurrence over a correlated source"
-	>({
-		runs: 150,
-		passes: [existencePass],
-		evidence: "snapshot",
-		situations: [
-			"an occurrence over a correlated source",
-			"an occurrence whose source another occurrence reads laterally",
-			"a scoped occurrence stayed in its region",
-			"an existence-only occurrence over a correlated source",
-			"R02.semiJoin"
-		],
-		aims: [["an existence-only occurrence over a correlated source", ["union"]]],
-		holds: (_q, input, ran, c) => {
-			if (scopedStay(input.dag, ran.query.dag) > 0) {
-				c.note("a scoped occurrence stayed in its region")
-			}
-			if (existenceOnlyOverCorrelated(input.dag)) {
-				c.note("an existence-only occurrence over a correlated source")
-			}
+	>(
+		{
+			runs: 150,
+			passes: [existencePass],
+			evidence: "snapshot",
+			situations: [
+				"an occurrence over a correlated source",
+				"an occurrence whose source another occurrence reads laterally",
+				"a scoped occurrence stayed in its region",
+				"an existence-only occurrence over a correlated source",
+				"R02.semiJoin"
+			],
+			aims: [["an existence-only occurrence over a correlated source", ["union"]]],
+			holds: (_q, input, ran, c) => {
+				if (scopedStay(input.dag, ran.query.dag) > 0) {
+					c.note("a scoped occurrence stayed in its region")
+				}
+				if (existenceOnlyOverCorrelated(input.dag)) {
+					c.note("an existence-only occurrence over a correlated source")
+				}
+			},
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/lower/optimize/existence/index.ts",
+					original:
+						"\t\treturn !DagEditor.correlated(o.source) && !cx.cells.feedback.has(o.source)",
+					replacement: "\t\treturn !cx.cells.feedback.has(o.source)",
+					why: "An occurrence over a correlated source is moved into a semi-join; the existence-scope search fails."
+				}
+			]
 		},
-		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/lower/optimize/existence/index.ts",
-				original: "\t\treturn !DagEditor.correlated(o.source) && !cx.cells.feedback.has(o.source)",
-				replacement: "\t\treturn !cx.cells.feedback.has(o.source)",
-				why: "An occurrence over a correlated source is moved into a semi-join; the existence-scope search fails."
-			}
-		]
-	})
+		property.explore
+	)
 
 /**
  * The existence pass works a region's existence-only occurrences out again only where an edit reached its subtree
@@ -437,7 +441,7 @@ export const theExistencePassWorksARegionsShapeOutAgainOnlyWhereAnEditReachedIts
 		(s) => ({ query: s.draw(queryCaseGen(defaultGenConfig)), edits: s.draw(reachEdits) }),
 		{
 			needs: {},
-			budget: { runs: 120, steered: 120 },
+			budget: { floor: 30, steered: 120 },
 			situations: [
 				"a region an edit reached",
 				"a region an edit left as it was"

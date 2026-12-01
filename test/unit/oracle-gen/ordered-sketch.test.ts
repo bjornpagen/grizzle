@@ -42,7 +42,7 @@ export const everyReadOfAnOrderedSketchIsDeliveredInOrderWhereItsHeadHasAColumn 
 			kind: "specification",
 			name: "orderedCaseSketchGen's doc: a read whose head has columns keeps an ordered delivery, never by a draw"
 		},
-		budget: { runs: 200, steered: 0 },
+		budget: { floor: 50, steered: 0 },
 		kept: [],
 		kills: [
 			{

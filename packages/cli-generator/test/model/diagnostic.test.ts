@@ -58,7 +58,7 @@ export const diagnosticCodec = property.explore(diagnosticSpace, {
 		name: "the encoded fields back in declared order, the factory's diagnostic, the predicates by severity and scope"
 	},
 	kept: [],
-	budget: { runs: 12, steered: 32 },
+	budget: { floor: 3, steered: 32 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/model/diagnostic.ts",
@@ -105,7 +105,7 @@ export const diagnosticOrder = property.explore(sortSpace, {
 		name: "design 3.7's order: document place, then pointer token by token with array indices by number, then code"
 	},
 	kept: [],
-	budget: { runs: 2, steered: 8 },
+	budget: { floor: 1, steered: 8 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/model/diagnostic.ts",

@@ -245,7 +245,7 @@ export const aStatementsRowsAreASetARowTheAnswerHoldsTwiceInAnySpellingIsUnreada
 			kind: "specification",
 			name: "the delivered set: the generated rows, distinct until the case plants a repeat"
 		},
-		budget: { runs: 500, steered: 0 },
+		budget: { floor: 125, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -345,7 +345,7 @@ export const aReadsRowsKeyNoNativeMapByATextV8HashesByItsLength = property.explo
 			kind: "specification",
 			name: "each tag once with its notes, no native keying by a text"
 		},
-		budget: { runs: 40, steered: 0 },
+		budget: { floor: 10, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -444,7 +444,7 @@ export const aWindowsRowsStrictlyIncreaseInTheFetchOrderAndStopAtTheLIMITSoAnEqu
 			kind: "specification",
 			name: "a window the first min(size, n) of n increasing rows"
 		},
-		budget: { runs: 500, steered: 0 },
+		budget: { floor: 125, steered: 0 },
 		kept: [],
 		kills: [
 			{

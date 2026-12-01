@@ -82,7 +82,7 @@ export const emitRefusals = property.explore(caseGen, {
 		name: "each planted family's EMT-1 reason, once at its pointer, and nothing written under --strict"
 	},
 	kept: [],
-	budget: { runs: 40, steered: 100 },
+	budget: { floor: 10, steered: 100 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/generate.ts",

@@ -78,7 +78,7 @@ export const theHostsComparisonOfValuesOrdersEveryCarriersValuesAsPostgreSQLsOrd
 			orderCases,
 			(c): OrderFeature => `orders ${c.label}`
 		) satisfies ReadonlyArray<Reached<OrderFeature>>,
-		budget: { runs: 429, steered: roundTripRuns * orderCases.length },
+		budget: { floor: 108, steered: roundTripRuns * orderCases.length },
 		check:
 			({ tx }, c: Case<OrderFeature>) =>
 			(batch) =>

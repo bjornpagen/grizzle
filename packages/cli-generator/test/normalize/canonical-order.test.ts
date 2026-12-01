@@ -45,7 +45,7 @@ export const canonicalOrder = property.explore(canonicalSpace, {
 		name: "a document and its member-reversed twin generate the same package"
 	},
 	kept: [],
-	budget: { runs: 2, steered: 8 },
+	budget: { floor: 1, steered: 8 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/generate.ts",

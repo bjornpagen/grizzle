@@ -102,7 +102,7 @@ export const theWorldsModelsStepKeepsEveryInvariantOnEveryBranchAndAgreesWithIts
 			kind: "specification",
 			name: "invariantsOf on every branch, and each outcome read back by observedNext as the real system shows it"
 		},
-		budget: { runs: 150, steered: 0 },
+		budget: { floor: 38, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -167,7 +167,7 @@ export const theWorldsModelsMigrationFoldersDraftsAFoldersFilesInTheOrderAndNumb
 				kind: "second-implementation",
 				name: "the phases of the folder grizzle's generate drafts"
 			},
-			budget: { runs: 30, steered: 0 },
+			budget: { floor: 8, steered: 0 },
 			kept: [
 				{
 					token: ReplayToken(

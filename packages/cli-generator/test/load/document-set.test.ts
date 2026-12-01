@@ -66,7 +66,7 @@ export const documentPairs = property.explore(pairLoads, {
 		name: "the set the pairs make in order: members under their URIs as written, or the first pair's refusal"
 	},
 	kept: [],
-	budget: { runs: 14, steered: 26 },
+	budget: { floor: 4, steered: 26 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/load/document-set.ts",

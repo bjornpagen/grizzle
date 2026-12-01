@@ -38,7 +38,7 @@ import {
 export const theDescriptionBoundarysDefaultsAQueryOmittingAnImportsEmptyBindMapAndOneStatingItDecodeToOneCanonicalText =
 	property.explore(querySpace, {
 		needs: {},
-		budget: { runs: 400, steered: situations.length },
+		budget: { floor: 100, steered: situations.length },
 		situations: situations satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, c: Case<Feature>) => (query) =>
 			Effect.sync(() => {

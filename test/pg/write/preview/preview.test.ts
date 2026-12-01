@@ -55,7 +55,7 @@ export const thePreviewsRowsAreTheRowsTheSameInsertAllStoresFreshAndMigratedAndI
 	property.explore(caseGen, {
 		needs: { caseSubstrate: Substrate.fresh(baseSubstrate) },
 		situations: previewFeatures satisfies ReadonlyArray<Reached<PreviewFeature>>,
-		budget: { runs: 32, steered: 32 },
+		budget: { floor: 8, steered: 32 },
 		check:
 			({ caseSubstrate }, c: Case<PreviewFeature>) =>
 			(k) =>

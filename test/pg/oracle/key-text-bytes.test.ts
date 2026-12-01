@@ -98,7 +98,7 @@ export const exactlyKeyTextBytes = property.explore(caseSpace, {
 	 *   the null bitmap a budget one byte past its room overflows; and a slot companion's, which a slot read as itself
 	 *   refuses
 	 */
-	budget: { runs: 1, steered: bytesSituations.length },
+	budget: { floor: 1, steered: bytesSituations.length },
 	situations: bytesSituations,
 	check:
 		({ substrate }, k: Case<BytesFeature>) =>

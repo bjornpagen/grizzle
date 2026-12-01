@@ -52,7 +52,7 @@ import {
 export const anAttachmentsParentKeySetDeduplicatesExactlyWhereItIsUnprovedOnGeneratedProgramsTheirPagesIncluded =
 	property.explore(keySetCases, {
 		needs: {},
-		budget: { runs: 200, steered: 200 },
+		budget: { floor: 50, steered: 200 },
 		situations: [
 			"a proved key set",
 			"an unproved key set",

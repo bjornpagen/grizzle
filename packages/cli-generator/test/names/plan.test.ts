@@ -64,7 +64,7 @@ export const namePlan = property.explore(planSpace, {
 			since: "2026-11-19"
 		}
 	],
-	budget: { runs: 49, steered: 28 },
+	budget: { floor: 13, steered: 28 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/names/index.ts",

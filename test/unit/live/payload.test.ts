@@ -88,7 +88,7 @@ export const aSealedBatchOfTheFanOutOpensToExactlyItsNotificationsEveryValueByte
 			kind: "specification",
 			name: "the sealed notifications themselves, and 0xFF, which no well-formed UTF-8 holds"
 		},
-		budget: { runs: 200, steered: 0 },
+		budget: { floor: 50, steered: 0 },
 		kept: [],
 		kills: [
 			{

@@ -57,7 +57,7 @@ import {
 export const theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARuleForAGeneratedRead =
 	property.explore(caseSketchGen, {
 		needs: {},
-		budget: { runs: 300, steered: 300 },
+		budget: { floor: 75, steered: 300 },
 		situations: [
 			"an option or bare child over an identity projection's input"
 		] satisfies ReadonlyArray<Reached<IdentityFeature>>,
@@ -230,7 +230,7 @@ export const theOptimizedLoweringOfCheckedPublicProgramsLowersARosterMatchAnImpo
 		},
 		{
 			needs: {},
-			budget: { runs: 40, steered: 40 },
+			budget: { floor: 10, steered: 40 },
 			situations: [
 				"an import bound to a variable only a roster match binds",
 				"roster match dropped beside a plain binder"

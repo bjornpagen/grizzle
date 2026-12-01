@@ -56,7 +56,7 @@ export const responseWritten = property.explore(aimedWrites, {
 		name: "design 4.6's dispatch: framed lines or bytes as received, to the file or stdout"
 	},
 	kept: [],
-	budget: { runs: 9, steered: 24 },
+	budget: { floor: 3, steered: 24 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/sequential.ts",

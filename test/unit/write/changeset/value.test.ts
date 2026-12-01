@@ -83,7 +83,7 @@ export const theChangeSetAlgebraBuildsTheModelsChangeSetAtEveryStepCanonicalSeal
 		{
 			size: { min: 1, max: 20 },
 			needs: {},
-			budget: { runs: 300, steered: 400 },
+			budget: { floor: 75, steered: 400 },
 			situations: [
 				"an array member",
 				"a query member",
@@ -144,7 +144,7 @@ export const theChangeSetAlgebraBuildsTheModelsChangeSetAtEveryStepCanonicalSeal
 export const theLevelCheckAdmitsAQueryOverASchemaExactlyWhereTheQueryCompilerCompilesItAgainstTheChangeSetsSchema =
 	property.explore(levelPairSpace, {
 		needs: {},
-		budget: { runs: 200, steered: 200 },
+		budget: { floor: 50, steered: 200 },
 		situations: [
 			"the schema itself",
 			"a level",
@@ -238,7 +238,7 @@ export const bindReadsTheCallersMapOnceAMapOrAFactWhoseReadingThrowsIsRefusedALi
 		}),
 		{
 			needs: {},
-			budget: { runs: 100, steered: 100 },
+			budget: { floor: 25, steered: 100 },
 			situations: [
 				"a live map",
 				"throwing-getter as the map",

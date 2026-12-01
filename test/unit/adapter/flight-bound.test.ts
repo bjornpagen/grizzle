@@ -120,7 +120,7 @@ export const theFlightBoundRefusesAFlightLongerThanOneWriteCarriesBeforeAnyByteO
 			kind: "second-implementation",
 			name: "the wire: every message a twin session's server reads of the same call under the production bound"
 		},
-		budget: { runs: 160, steered: features.length },
+		budget: { floor: 40, steered: features.length },
 		kept: [],
 		kills: [
 			{
@@ -219,7 +219,7 @@ export const aFlightWhoseConnectionIsResetIsALostConnectionWhenItsWriteFailedBef
 			kind: "second-implementation",
 			name: "the wire: whether the server read the call's COMMIT whole and ran it"
 		},
-		budget: { runs: 120, steered: resetFeatures.length },
+		budget: { floor: 30, steered: resetFeatures.length },
 		kept: [],
 		kills: [
 			{
@@ -297,7 +297,7 @@ export const aStatementsParseMessageIsRefusedBeforeAnyByteOfItsFlightIsWrittenEx
 			kind: "second-implementation",
 			name: "the wire: each Parse's length word a twin session's server reads of the same call"
 		},
-		budget: { runs: 160, steered: 0 },
+		budget: { floor: 40, steered: 0 },
 		kept: [],
 		kills: [
 			{

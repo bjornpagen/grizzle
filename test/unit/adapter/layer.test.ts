@@ -118,7 +118,7 @@ export const dbLayerMakeBuildsEveryValidConfigAndRefusesEveryFaultInjectedIntoOn
 			kind: "specification",
 			name: "DbConfig's documented settings: a valid config builds, each injected fault is DbConfigRefused naming its setting"
 		},
-		budget: { runs: 400, steered: configSituations.length },
+		budget: { floor: 100, steered: configSituations.length },
 		kept: [],
 		kills: [
 			{
@@ -196,7 +196,7 @@ export const dbLayerMakeRefusesAtStageConfigExactlyTheProcessEnvironmentsThatSet
 			kind: "specification",
 			name: "a login's layer is refused exactly when PGREPLICATION holds a text"
 		},
-		budget: { runs: 200, steered: 0 },
+		budget: { floor: 50, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -334,7 +334,7 @@ export const dbLayerMakeJudgesATokenAtStageTokenBeforeAnyConnectionNoToken68ATok
 			kind: "specification",
 			name: "the README's order of Db.open's stages and their reasons, over the drawn verify and payload"
 		},
-		budget: { runs: 150, steered: tokenSituations.length },
+		budget: { floor: 38, steered: tokenSituations.length },
 		kept: [],
 		kills: [
 			{

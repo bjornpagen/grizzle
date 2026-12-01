@@ -13,7 +13,8 @@ import {
 	stated,
 	statementsOf,
 	textOf,
-	type Write
+	type Write,
+	type WriteKind
 } from "#test/schedules/platform/support.ts"
 import * as P from "#test/support/fixtures/api/platform.ts"
 import {
@@ -270,7 +271,7 @@ export const quotedUsageWrite = (priced: P.UsageRecord, tokens: bigint, label: s
 	}
 }
 
-const rateChangeWrite = (kind: string, label: string, change: P.RateChange): Write => {
+const rateChangeWrite = (kind: WriteKind, label: string, change: P.RateChange): Write => {
 	const ops = [
 		deleteOp("RateTier", change.retired.tiers),
 		deleteOp("RateCard", [change.retired.card]),
@@ -298,7 +299,12 @@ const rateChangeWrite = (kind: string, label: string, change: P.RateChange): Wri
  * The card in force split at an instant: the fixture's changeRate, its first part keeping its id and tier and the new
  * card taking `rate` from the instant on.
  */
-export const splitWrite = (kind: string, at: bigint, card: IdValue, rate: bigint): Write =>
+export const splitWrite = (
+	kind: "rate split" | "second split",
+	at: bigint,
+	card: IdValue,
+	rate: bigint
+): Write =>
 	rateChangeWrite(kind, `the rate split at ${at} to ${rate}`, {
 		retired: {
 			card: cardOf(ids.card, platformRange(JAN, FAR)),
@@ -365,7 +371,7 @@ export const capsGivenWrite = (caps: ReadonlyArray<Addition<typeof P.WorkspaceLi
  * A grant given another payload at its key: a put of the grant, by grizzle or a direct writer, its debits kept.
  */
 export const grantWrite = (
-	kind: string,
+	kind: "expiry",
 	to: Addition<typeof P.CreditGrant>,
 	label: string
 ): Write => ({

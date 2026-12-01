@@ -34,7 +34,7 @@ import {
 export const rosterContinuityCarriesEveryRostersCodesOnThroughRenamesRespellingsTakesAndSwapsAndConvertsAFieldWhoseValuesMoveToAnotherRostersMeaningAtItsPlaceholder =
 	property.explore(sketchSpace, {
 		needs: {},
-		budget: { runs: 40, steered: featureNames.length },
+		budget: { floor: 10, steered: featureNames.length },
 		situations: featureNames satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, c: Case<Feature>) => (sketch) => Effect.sync(() => run(sketch, c)),
 		oracle: {

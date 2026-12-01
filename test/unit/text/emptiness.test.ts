@@ -50,7 +50,7 @@ export const aPatternNoTextMatchesIsNeverInTheIRRefusedByAnalyzeTextAndMatchedBy
 		]),
 		{
 			needs: {},
-			budget: { runs: 600, steered: 1000 },
+			budget: { floor: 150, steered: 1000 },
 			situations: [
 				"empty through an anchor",
 				"empty through a class",

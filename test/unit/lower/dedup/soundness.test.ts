@@ -45,7 +45,7 @@ import {
 export const placementDeliversTheReferenceSetWithNoRepeatsOnGeneratedRootedAndNoninjectiveCasesInEitherContextOrderedOrNot =
 	property.explore(soundCases, {
 		needs: {},
-		budget: { runs: 1000, steered: 1000 },
+		budget: { floor: 250, steered: 1000 },
 		situations: dedupFeatures satisfies ReadonlyArray<Reached<DedupFeature>>,
 		check: (_, c: Case<DedupFeature>) => (k) =>
 			Effect.sync(() => {

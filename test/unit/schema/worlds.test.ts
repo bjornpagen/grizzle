@@ -78,7 +78,7 @@ import {
 export const contextAdmissionAdmitsAContextOfScalarClaimsItsCallerStatesAndRefusesOneAtTheFirstFieldNoClaimIs =
 	property.explore(contextCaseGen, {
 		needs: {},
-		budget: { runs: 100, steered: 200 },
+		budget: { floor: 25, steered: 200 },
 		situations: [
 			"admitted",
 			"refused",
@@ -178,7 +178,7 @@ export const contextAdmissionAdmitsAContextOfScalarClaimsItsCallerStatesAndRefus
 export const roleAdmissionRefusesEveryPlantedBreachOfARolesRulesByThatRuleAtTheBuilderAndAtOwnershipAndAdmitsItsHealthyTwin =
 	property.explore(roleCaseGen, {
 		needs: {},
-		budget: { runs: 200, steered: 400 },
+		budget: { floor: 50, steered: 400 },
 		situations: [
 			"none",
 			"described",
@@ -247,7 +247,7 @@ export const roleAdmissionRefusesEveryPlantedBreachOfARolesRulesByThatRuleAtTheB
 export const queryEntryTotalityAdmitsEveryDefinitionAProgramAdmitsAsAQueryEntryAndLowersAQueryReadingIt =
 	property.explore((source) => ({ sketch: source.draw(caseSketchGen), at: source.draw(pickGen) }), {
 		needs: {},
-		budget: { runs: 40, steered: 100 },
+		budget: { floor: 10, steered: 100 },
 		situations: [
 			"a union",
 			"a take",
@@ -318,7 +318,7 @@ export const queryEntryTotalityAdmitsEveryDefinitionAProgramAdmitsAsAQueryEntryA
 export const loginAdmissionRefusesEachLoginAtItsFirstRoleBreakingALoginRuleByThatRuleAndAdmitsTheRest =
 	property.explore(loginProgramGen, {
 		needs: {},
-		budget: { runs: 100, steered: 200 },
+		budget: { floor: 25, steered: 200 },
 		situations: [
 			"admitted",
 			"roleBase",

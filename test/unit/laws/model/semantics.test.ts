@@ -47,7 +47,7 @@ import { modelOf, schemaOf } from "#test/unit/laws/model/support.ts"
 export const aSchemaThatStatesNoLawCompilesRostersAndClosedRelationsToNaturalsLawModelAloneAndInstalls =
 	property.explore(rostersSpace, {
 		needs: {},
-		budget: { runs: 30, steered: semanticsSituations.length },
+		budget: { floor: 8, steered: semanticsSituations.length },
 		situations: semanticsSituations satisfies ReadonlyArray<Reached<SemanticsFeature>>,
 		check: (_, n: Case<SemanticsFeature>) => (sketch) =>
 			Effect.gen(function* () {

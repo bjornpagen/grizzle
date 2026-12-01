@@ -58,7 +58,7 @@ const functionsSql =
 export const everyFunctionAnInstallationEmitsOfEveryConstantKindPassesTheInstalledCatalogChecker =
 	property.explore(functionCaseGen, {
 		needs: { substrate2: Substrate.fresh(baseSubstrate) },
-		budget: { runs: 16, steered: 16 },
+		budget: { floor: 4, steered: 16 },
 		situations: [
 			"a closed relation's constant",
 			"a roster's constant",

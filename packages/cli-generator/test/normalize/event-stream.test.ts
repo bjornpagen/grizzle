@@ -74,7 +74,7 @@ export const eventContract = property.explore(itemSpace, {
 		name: "the event lifecycle's reading, applied to the generated branches"
 	},
 	kept: [],
-	budget: { runs: 500, steered: 2000 },
+	budget: { floor: 125, steered: 2000 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/normalize/event-stream.ts",

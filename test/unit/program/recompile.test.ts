@@ -19,7 +19,7 @@ import {
 export const compilingAgainEveryGeneratedReadCompilesAsADbCompilesItAndCompilingItAgainAfterOtherReadsGivesTheSameTemplate =
 	property.explore(caseGen, {
 		needs: {},
-		budget: { runs: 200, steered: 200 },
+		budget: { floor: 50, steered: 200 },
 		situations: ["compiled", "compiled again after another read"] satisfies ReadonlyArray<
 			Reached<RecompileFeature>
 		>,

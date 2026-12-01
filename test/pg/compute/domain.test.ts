@@ -117,7 +117,7 @@ export const domainPredicatesRoundALiteralToTheDomainsScaleBeforeItsPredicateAsP
 					assert.deepEqual(disagreements, [])
 				}),
 		oracle: { kind: "postgresql", name: "the domain cast of each literal into numeric(7, 6)" },
-		budget: { runs: 1, steered: situations.length },
+		budget: { floor: 1, steered: situations.length },
 		kept: [],
 		kills: [
 			{

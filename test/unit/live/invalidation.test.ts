@@ -164,7 +164,7 @@ export const aLiveSourcesInvalidationEndsExactlyTheSourcesStandingOnASlotMadeBef
 			kind: "specification",
 			name: "the model's record of which slot was made when"
 		},
-		budget: { runs: 400, steered: invalidationSituations.length },
+		budget: { floor: 100, steered: invalidationSituations.length },
 		kept: [],
 		kills: [
 			{

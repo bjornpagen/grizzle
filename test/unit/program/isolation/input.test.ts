@@ -47,7 +47,7 @@ import { caseGen, type Feature, run } from "#test/unit/program/isolation/input.f
 export const isolationFactsGiveOneFactForEveryRelationAndEveryMemberEachItsBuildersAnswerEveryKeyEnforcedLawColumnsAmongThemAndTheCountedGroupsOfImmutableOwners =
 	property.explore(caseGen, {
 		needs: {},
-		budget: { runs: 120, steered: 120 },
+		budget: { floor: 30, steered: 120 },
 		situations: [
 			"an immutable owner's family",
 			"a mutable owner's family",

@@ -69,7 +69,7 @@ export const eachRewritePassPreservesTheDeliveredResultOnGeneratedCasesEveryPass
 		}),
 		{
 			needs: {},
-			budget: { runs: 150, steered: 150 },
+			budget: { floor: 38, steered: 150 },
 			situations: Arr.map(
 				passNames,
 				(name): SinglePassFeature => `pass ${name}`
@@ -126,7 +126,7 @@ export const eachRewritePassPreservesTheDeliveredResultOnGeneratedCasesEveryPass
  */
 export const eachRewritePassPreservesTheDeliveredResultOnGeneratedCasesLateFetchOverWidePayloadWhereItFires =
 	exploreCases({
-		budget: { runs: 200, steered: 200 },
+		budget: { floor: 50, steered: 200 },
 		cases: wideCaseGen,
 		passes: [lateFetchPass],
 		evidence: "snapshot",
@@ -153,7 +153,7 @@ export const eachRewritePassPreservesTheDeliveredResultOnGeneratedCasesLateFetch
  */
 export const eachRewritePassPreservesTheDeliveredResultOnGeneratedCasesTheComposedPipelineOverWidePayloadInATransaction =
 	exploreCases({
-		budget: { runs: 100, steered: 0 },
+		budget: { floor: 25, steered: 0 },
 		cases: wideCaseGen,
 		passes: fullPipeline,
 		evidence: "transaction",
@@ -178,7 +178,7 @@ export const eachRewritePassPreservesTheDeliveredResultOnGeneratedCasesTheCompos
  */
 export const theComposedRewritePhasesPreserveTheDeliveredResultDemandSemanticSimplificationAndRelationalRewritesInASnapshotReadFiringEveryRuleFamily =
 	exploreSteered({
-		budget: { runs: 400, steered: 400 },
+		budget: { floor: 100, steered: 400 },
 		passes: fullPipeline,
 		evidence: "snapshot",
 		situations: [...pipelineRules, "simplify.mergeProjections", "node Take"],
@@ -228,7 +228,7 @@ export const theComposedRewritePhasesPreserveTheDeliveredResultDemandSemanticSim
  */
 export const theComposedRewritePhasesPreserveTheDeliveredResultTheSameInATransactionWhereOnlyImmediateEvidenceHolds =
 	exploreSteered({
-		budget: { runs: 200, steered: 0 },
+		budget: { floor: 50, steered: 0 },
 		passes: fullPipeline,
 		evidence: "transaction",
 		situations: [],
@@ -359,7 +359,7 @@ export const theMutantSuitesCounterexampleShapes = family(
 		},
 		({ root, kills }) =>
 			exploreCases({
-				budget: { runs: 120, steered: 0 },
+				budget: { floor: 30, steered: 0 },
 				cases: rootedCaseGen(root, defaultGenConfig),
 				passes: fullPipeline,
 				evidence: "snapshot",

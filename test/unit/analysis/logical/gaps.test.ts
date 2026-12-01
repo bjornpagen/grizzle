@@ -70,7 +70,7 @@ import {
 export const aClosedRelationsColumnsOfIdenticalValuesAreOneClassOfOneTypeAColumnOfDistinctValuesIsAKeyAndEveryClaimHoldsOnTheFacts =
 	property.explore(closedSpace, {
 		needs: {},
-		budget: { runs: 300, steered: closedSituations.length },
+		budget: { floor: 75, steered: closedSituations.length },
 		situations: closedSituations,
 		check: (_, c: Case<ClosedFeature>) => (cs) =>
 			Effect.sync(() => {
@@ -178,7 +178,7 @@ export const aClosedRelationsColumnsOfIdenticalValuesAreOneClassOfOneTypeAColumn
 export const aLateralSourcesColumnFixedToARegionColumnEqualsThatColumnsVariableBothWaysTheRegionsKeysExactlyItsMinimalKeysEveryClaimHoldingOnTheFacts =
 	property.explore(lateralSpace, {
 		needs: {},
-		budget: { runs: 300, steered: lateralSituations.length },
+		budget: { floor: 75, steered: lateralSituations.length },
 		situations: lateralSituations,
 		check: (_2, c: Case<LateralFeature>) => (lc) =>
 			Effect.sync(() => {
@@ -338,7 +338,7 @@ export const aLateralSourcesColumnFixedToARegionColumnEqualsThatColumnsVariableB
 export const keysOfJoinedRelationsAreOneProofOverIndependentFactorsWhoseChoicesAreExactlyTheJoinsMinimalKeysEachHoldingOnTheFacts =
 	property.explore(joinSpace, {
 		needs: {},
-		budget: { runs: 300, steered: joinSituations.length },
+		budget: { floor: 75, steered: joinSituations.length },
 		situations: joinSituations,
 		check: (_, c: Case<JoinFeature>) => (j) =>
 			Effect.sync(() => {
@@ -404,7 +404,7 @@ export const keysOfJoinedRelationsAreOneProofOverIndependentFactorsWhoseChoicesA
 export const projectionsOfAJoinDetermineExactlyWhatTheJoinDeterminesAmongTheirColumnsADependencyThroughADroppedColumnIncluded =
 	property.explore(projectionSpace, {
 		needs: {},
-		budget: { runs: 300, steered: projectionSituations.length },
+		budget: { floor: 75, steered: projectionSituations.length },
 		situations: projectionSituations,
 		check: (_, c: Case<ProjectionFeature>) => (j) =>
 			Effect.sync(() => {

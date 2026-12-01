@@ -46,7 +46,7 @@ import {
 export const completingAnOrderIsThePolicysCompletionTheUsersFieldsTheLeastNarrowerKeyOrTheHeading =
 	property.explore(orderSpace, {
 		needs: {},
-		budget: { runs: 3000, steered: orderSituations.length },
+		budget: { floor: 750, steered: orderSituations.length },
 		situations: orderSituations,
 		check:
 			(_, c: Case<OrderFeature>) =>

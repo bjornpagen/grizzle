@@ -107,7 +107,7 @@ export const theNamingDoorsByteLimitAdmitsADeclaredNameExactlyWhenItsConversionF
 			kind: "specification",
 			name: "the generator's own segments, lowercased and joined by underscores, and the limit on their bytes"
 		},
-		budget: { runs: 400, steered: limitSituations.length },
+		budget: { floor: 100, steered: limitSituations.length },
 		kept: [],
 		kills: [
 			{
@@ -235,7 +235,7 @@ export const aRelationsFieldIsAdmittedExactlyWhenItsConversionIsNoneOfPostgreSQL
 			kind: "specification",
 			name: "PostgreSQL 19's system columns, as src/backend/catalog/heap.c's SysAtt spells them, which a table refuses a column of (42701)"
 		},
-		budget: { runs: 200, steered: systemColumnSituations.length },
+		budget: { floor: 50, steered: systemColumnSituations.length },
 		kept: [],
 		kills: [
 			{

@@ -26,7 +26,7 @@ export const parameterNamesBindARelationParameterUnderAnyDictionaryNameAsOneName
 		(source) => source.draw(element(nonEmpty(parameterNames, "the parameter names"))),
 		{
 			needs: { itemsNeed },
-			budget: { runs: 192, steered: 0 },
+			budget: { floor: 48, steered: 0 },
 			situations: [],
 			check:
 				({ itemsNeed }) =>

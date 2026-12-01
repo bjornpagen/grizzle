@@ -107,7 +107,7 @@ const querySituations: Arr.NonEmptyReadonlyArray<QueryFeature> = Arr.map(queryAi
 export const anExpressionReadsEveryVariableAndParameterItsDescriptionHoldsOutsideTheQueriesItImportsABindMapsAmongThemAndARewriteReplacesEachOfThem =
 	property.explore(aimed(exprs, exprAims), {
 		needs: {},
-		budget: { runs: 300, steered: situations.length },
+		budget: { floor: 75, steered: situations.length },
 		situations,
 		check: (_, c: Case<Feature>) => (e) =>
 			Effect.sync(() => {
@@ -198,7 +198,7 @@ export const anExpressionReadsEveryVariableAndParameterItsDescriptionHoldsOutsid
 export const eachNodesChildrenAreTheTermsItsDescriptionHoldsInItsOwnScopeInItsOrderAndAMapOfThemReplacesEachAndNothingElse =
 	property.explore(aimed(exprs, childAims), {
 		needs: {},
-		budget: { runs: 300, steered: childSituations.length },
+		budget: { floor: 75, steered: childSituations.length },
 		situations: childSituations,
 		check: (_, c: Case<Feature>) => (e) =>
 			Effect.sync(() => {
@@ -292,7 +292,7 @@ const spelledNames = (q: InferredQuery): ReadonlyArray<string> => {
 export const aQuerysParametersReadWithoutRebuildingItAreTheOnesItsRebuildSpellsInItsOrderAndTheReadEntersNoImportedQuery =
 	property.explore(aimed(walkedQueries, queryAims), {
 		needs: {},
-		budget: { runs: 300, steered: querySituations.length },
+		budget: { floor: 75, steered: querySituations.length },
 		situations: querySituations,
 		check: (_, c: Case<QueryFeature>) => (walked) =>
 			Effect.sync(() => {
@@ -421,7 +421,7 @@ const callAims = [
 export const theFunctionsADescriptionCallsAreReadOnceForEachPartItSharesAndAreEveryOneItsCallsName =
 	property.explore(aimed(exprs, callAims), {
 		needs: {},
-		budget: { runs: 300, steered: callAims.length },
+		budget: { floor: 75, steered: callAims.length },
 		situations: Arr.map(callAims, ([s]) => s),
 		check: (_, c: Case<"a call named">) => (e) =>
 			Effect.gen(function* () {

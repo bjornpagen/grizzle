@@ -43,7 +43,7 @@ export const redefinedChecksOverReexpressedFields = property.explore(aimed(store
 		"a row the new expression takes past the first CHECK",
 		"a row the new expression keeps within the first CHECK"
 	] satisfies ReadonlyArray<Reached<Feature>>,
-	budget: { runs: 4, steered: 8 },
+	budget: { floor: 1, steered: 8 },
 	check:
 		({ substrate }, c: Case<Feature>) =>
 		(stored: Stored) =>

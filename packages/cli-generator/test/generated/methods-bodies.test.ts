@@ -105,7 +105,7 @@ export const methodsBodies = property.explore(send, {
 		name: "the document and the invocation: the method as spelled, the path, the body's bytes and its framing"
 	},
 	kept: [],
-	budget: { runs: 30, steered: 60 },
+	budget: { floor: 8, steered: 60 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",

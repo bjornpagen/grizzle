@@ -121,7 +121,7 @@ export const everyDeclaredParameterAdmittedAtTheReadBoundaryRefusesAScalarParame
 			kind: "specification",
 			name: "every declared parameter is admitted at the read boundary, whatever the optimizer eliminated"
 		},
-		budget: { runs: 100, steered: 0 },
+		budget: { floor: 25, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -258,7 +258,7 @@ export const aReadsRelationInputIsItsDistinctFactsInArraysOfEveryColumnOrderASlo
 			kind: "specification",
 			name: "the input's distinct facts, projected onto each column order a slot reads"
 		},
-		budget: { runs: 120, steered: inputSituations.length },
+		budget: { floor: 30, steered: inputSituations.length },
 		kept: [],
 		kills: [
 			{

@@ -207,7 +207,7 @@ export const domainIdentityIsADomainOverItsBaseAndItsOwnBrandOneIdentityPerEqual
 				kind: "specification",
 				name: "the base's own description, and the field identity text of each declaration"
 			},
-			budget: { runs: 300, steered: 0 },
+			budget: { floor: 75, steered: 0 },
 			kept: [],
 			kills: [
 				{
@@ -296,7 +296,7 @@ export const domainAdmissionBuildsExactlyFromADeclaredNameADescriptorAndNoExtraA
 			kind: "specification",
 			name: "the declared-name rule, and a descriptor a builder made"
 		},
-		budget: { runs: 1000, steered: 0 },
+		budget: { floor: 250, steered: 0 },
 		kept: [],
 		kills: [
 			{

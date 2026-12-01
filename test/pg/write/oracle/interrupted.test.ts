@@ -98,7 +98,7 @@ export const anInterruptedWriteRunAWriteRunInterruptedMidCaseLeavesNoSessionOfIt
 			kind: "specification",
 			name: "the connections the process holds as the interrupted run's fiber has ended, against those it held as the run began: none of the run's left"
 		},
-		budget: { runs: 1, steered: 1 },
+		budget: { floor: 1, steered: 1 },
 		kept: [
 			{
 				token: ReplayToken(

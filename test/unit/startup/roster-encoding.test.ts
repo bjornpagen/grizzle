@@ -59,7 +59,7 @@ export const aPredicatesCanonicalEncodingHoldsTheSameCharactersWhateverTheSizeOf
 			kind: "universal",
 			name: "a guard's canonical encoding is the same at two sizes of the roster it reads"
 		},
-		budget: { runs: 40, steered: 0 },
+		budget: { floor: 10, steered: 0 },
 		kept: [],
 		kills: [
 			{

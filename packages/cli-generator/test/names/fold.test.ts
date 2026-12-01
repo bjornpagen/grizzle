@@ -60,7 +60,7 @@ export const foldLaws = property.explore(foldSpace, {
 		name: "design 4.4's folds as a walk over NFKD code points, and the brands' patterns and reserved sets"
 	},
 	kept: [],
-	budget: { runs: 17, steered: 38 },
+	budget: { floor: 5, steered: 38 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/names/fold.ts",
@@ -166,7 +166,7 @@ export const domainNames = property.explore(domainSpace, {
 		name: "design 4.4's Pascal fold, held names from the emitter's own lists, suffixes from 2 in code-point order"
 	},
 	kept: [],
-	budget: { runs: 8, steered: 12 },
+	budget: { floor: 2, steered: 12 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/names/domain.ts",

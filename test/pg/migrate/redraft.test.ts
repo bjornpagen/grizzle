@@ -50,7 +50,7 @@ export const redraft = property.explore(aimed(caseGen, aims), {
 		"a regeneration resuming at a no-transaction file refused"
 	] satisfies ReadonlyArray<Reached<Feature>>,
 	/** Its pre-conversion budget: runs 12, coverage cases 72 (redraft.test.ts at bf4f43bb). */
-	budget: { runs: 12, steered: 72 },
+	budget: { floor: 3, steered: 72 },
 	check:
 		({ substrate }, c2: Case<Feature>) =>
 		(value) =>

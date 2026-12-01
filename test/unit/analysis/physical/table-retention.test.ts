@@ -75,7 +75,7 @@ export const aDependencyTableKeepsNoQuestionsClosureStateAndItsEmptyListsAreOne 
 	),
 	{
 		needs: {},
-		budget: { runs: 20, steered: situations.length },
+		budget: { floor: 5, steered: situations.length },
 		situations,
 		check: (_, c: Case<Situation>) => (s) =>
 			Effect.sync(() => {

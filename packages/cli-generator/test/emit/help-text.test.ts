@@ -119,7 +119,7 @@ export const helpFacts = property.explore(helpInputGen, {
 			since: "2026-11-17"
 		}
 	],
-	budget: { runs: 400, steered: 2000 },
+	budget: { floor: 100, steered: 2000 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/emit/help.ts",

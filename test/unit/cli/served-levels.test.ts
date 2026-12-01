@@ -128,7 +128,7 @@ export const aLoginsServedFileIsTheSameTextFromTheDraftsWorkloadPlanAndFromTheCo
 			kind: "second-implementation",
 			name: "the snapshot-only compile of each login (adapter/served/compile.ts snapshotServedEntry)"
 		},
-		budget: { runs: 24, steered: 0 },
+		budget: { floor: 6, steered: 0 },
 		kept: [],
 		kills: [
 			{

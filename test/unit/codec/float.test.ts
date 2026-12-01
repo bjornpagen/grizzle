@@ -82,7 +82,7 @@ export const exactBinary32ReadingReadsEveryBinary32ValuesShortestTextBackToThatV
 			kind: "second-implementation",
 			name: "an exact rational reading against the value's rounding interval"
 		},
-		budget: { runs: 5000, steered: 0 },
+		budget: { floor: 1250, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -138,7 +138,7 @@ export const exactBinary32ReadingReadsADecimalAtOrBesideABinary32MidpointOnceTie
 				kind: "specification",
 				name: "the midpoint as an exact rational, ties to even"
 			},
-			budget: { runs: 300, steered: 0 },
+			budget: { floor: 75, steered: 0 },
 			kept: [],
 			kills: [
 				{
@@ -202,7 +202,7 @@ export const exactBinary32ReadingAgreesWithAnIndependentRationalReadingOnRandomD
 			kind: "second-implementation",
 			name: "the decimal as an exact rational, rounded to nearest by hand"
 		},
-		budget: { runs: 5000, steered: 0 },
+		budget: { floor: 1250, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -276,7 +276,7 @@ export const theFloatTextGrammarScannedWithoutRegExpAdmitsExactlyTheTextsTheGram
 			kind: "specification",
 			name: "the text grammar, and the specials each reader admits"
 		},
-		budget: { runs: 20000, steered: 0 },
+		budget: { floor: 5000, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -320,7 +320,7 @@ export const doublePrecisionTextRoundTripsEveryBinary64ValueThroughItsShortestTe
 			kind: "universal",
 			name: "a double's shortest text reads back as the double, each zero with its sign"
 		},
-		budget: { runs: 10000, steered: 0 },
+		budget: { floor: 2500, steered: 0 },
 		kept: [],
 		kills: [
 			{

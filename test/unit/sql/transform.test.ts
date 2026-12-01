@@ -28,7 +28,7 @@ import { leaves, marker } from "#test/unit/sql/transform.fixtures.ts"
 export const theSQLASTTraversalsKeepAnUnchangedStatementAndRebuildExactlyTheChangedLeafOfEveryGeneratedStatement =
 	property.explore(statementGen(sqlCatalog), {
 		needs: {},
-		budget: { runs: 200, steered: 200 },
+		budget: { floor: 50, steered: 200 },
 		situations: [
 			"statement select",
 			"statement insert",

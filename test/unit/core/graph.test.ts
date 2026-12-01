@@ -114,7 +114,7 @@ export const aChainOfAnyDepthPastWhatASmallStacksRecursionHoldsWalksOpenOrClosed
 		(source): Chain => ({ depth: 1 + source.draw(chainDepth), closed: source.draw(boolean) }),
 		{
 			needs: {},
-			budget: { runs: 6, steered: 12 },
+			budget: { floor: 2, steered: 12 },
 			situations: [
 				"a chain of one component per vertex",
 				"a chain closed into one component",

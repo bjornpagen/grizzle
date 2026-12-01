@@ -72,7 +72,7 @@ export const refRoot = property.explore(trees, {
 		name: "the reference root's walk: every spec file once by its real path, in name order, or the hazard's refusal"
 	},
 	kept: [],
-	budget: { runs: 17, steered: 32 },
+	budget: { floor: 5, steered: 32 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/load/document-set.ts",
@@ -129,7 +129,7 @@ export const entryMembers = property.explore(entryCases, {
 		name: "the entry's own file under its exact URI is the entry; another file or spelling under it is a duplicate"
 	},
 	kept: [],
-	budget: { runs: 4, steered: 8 },
+	budget: { floor: 1, steered: 8 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/generate.ts",

@@ -117,7 +117,7 @@ export const generatedFieldsOnPostgreSQL19EveryGeneratedColumnHoldsWhatTheHostEv
 			"nothing drafted"
 		] satisfies ReadonlyArray<Reached<Feature>>,
 		/** Its pre-conversion budget: runs 6, coverage cases 96 (derived.test.ts at 4fbc3e95). */
-		budget: { runs: 6, steered: 96 },
+		budget: { floor: 2, steered: 96 },
 		check:
 			({ substrate2 }, kase: Case<Feature>) =>
 			(run) =>

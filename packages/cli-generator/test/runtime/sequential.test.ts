@@ -65,7 +65,7 @@ export const sequentialRecords = property.explore(bodies, {
 		name: "the records a body's tokens make, compacted, in order, up to the first record's failure"
 	},
 	kept: [],
-	budget: { runs: 68, steered: 68 },
+	budget: { floor: 17, steered: 68 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/sequential.ts",
@@ -136,7 +136,7 @@ export const jsonSeqPaced = property.explore(paced, {
 		name: "each record emitted at its LF, before the next chunk's pull"
 	},
 	kept: [],
-	budget: { runs: 8, steered: 0 },
+	budget: { floor: 2, steered: 0 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/sequential.ts",

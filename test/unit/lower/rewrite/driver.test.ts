@@ -64,7 +64,7 @@ export const theKeptOrderIsTheWalksPostorderOfTheCellsTheRootsReachAfterAnyEdits
 	(s) => ({ query: s.draw(sharedDags), edits: s.draw(orderEdits) }),
 	{
 		needs: {},
-		budget: { runs: 120, steered: 120 },
+		budget: { floor: 30, steered: 120 },
 		situations: [
 			"a kept segment moved",
 			"a cell left the order",
@@ -237,7 +237,7 @@ export const aQuietCellIsJudgedAgainOnceAnythingItsVerdictReadMovesAsAScanOfEver
 		}),
 		{
 			needs: {},
-			budget: { runs: 120, steered: 120 },
+			budget: { floor: 30, steered: 120 },
 			situations: [
 				"a pass that emptied a cell",
 				"a pass that emptied nothing"
@@ -349,7 +349,7 @@ export const theDriverFiresTheRuleAScanOfEveryCellFromTheFirstFiresAtEveryState 
 	queryCaseGen(defaultGenConfig),
 	{
 		needs: {},
-		budget: { runs: 120, steered: 120 },
+		budget: { floor: 30, steered: 120 },
 		situations: [
 			"a simplification that rewrote",
 			"a simplification that changed nothing"

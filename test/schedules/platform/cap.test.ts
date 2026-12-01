@@ -14,30 +14,34 @@
  * writers (its keys make the second no-change or refused, never a second charge).
  */
 
+import { property } from "@bjornpagen/testing/property"
 import { commonRequired, raceSuite } from "#test/schedules/platform/support.ts"
 
 import { capSketchGen, resolveCap } from "#test/schedules/platform/cap.fixtures.ts"
 
-export const usageAgainstASpendCapEveryRaceIsExplainedByTheBillingModelAndConverges = raceSuite({
-	sketch: capSketchGen,
-	resolve: resolveCap,
-	required: [
-		...commonRequired,
-		"law family hit: check",
-		"planted: the cap is hit exactly",
-		"planted: a request one micro over the cap refused",
-		"write: cap put",
-		"write: caps given",
-		"write: usage again",
-		"direct refused"
-	],
-	kills: [
-		{
-			file: "packages/engine/src/physical/ddl/tables.ts",
-			original:
-				'\t\tdeclareInline(inline, relation.name, constraint)\n\t\tplans.push({ kind: "inlineCheck"',
-			replacement: '\t\tplans.push({ kind: "inlineCheck"',
-			why: "A row check is planned but never declared: SpendWithinCap stands nowhere, so the planted request one micro over the cap is recorded."
-		}
-	]
-})
+export const usageAgainstASpendCapEveryRaceIsExplainedByTheBillingModelAndConverges = raceSuite(
+	{
+		sketch: capSketchGen,
+		resolve: resolveCap,
+		required: [
+			...commonRequired,
+			"law family hit: check",
+			"planted: the cap is hit exactly",
+			"planted: a request one micro over the cap refused",
+			"write: cap put",
+			"write: caps given",
+			"write: usage again",
+			"direct refused"
+		],
+		kills: [
+			{
+				file: "packages/engine/src/physical/ddl/tables.ts",
+				original:
+					'\t\tdeclareInline(inline, relation.name, constraint)\n\t\tplans.push({ kind: "inlineCheck"',
+				replacement: '\t\tplans.push({ kind: "inlineCheck"',
+				why: "A row check is planned but never declared: SpendWithinCap stands nowhere, so the planted request one micro over the cap is recorded."
+			}
+		]
+	},
+	property.explore
+)

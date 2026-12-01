@@ -32,7 +32,7 @@ export const sharedMembers = property.explore(steered(aimedGen), {
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
 	situations: features satisfies ReadonlyArray<Reached<Feature>>,
 	/** Its pre-conversion budget: runs 6, coverage cases 2 * features.length (backfill-shared.test.ts at bf4f43bb). */
-	budget: { runs: 6, steered: 2 * features.length },
+	budget: { floor: 2, steered: 2 * features.length },
 	check:
 		({ substrate }, notes: Case<Feature>) =>
 		(c) =>

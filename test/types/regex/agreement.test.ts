@@ -1,3 +1,4 @@
+import { property } from "@bjornpagen/testing/property"
 /**
  * The regex agreement (test/types/regex/agreement.ts): over drawn str.regex calls, a literal call typechecks exactly
  * when the engine admits its pattern, the declared classes apart; a finite language within the scan infers exactly its
@@ -28,29 +29,33 @@ import { regexNotes, regexProgram, regexRequired, regexSpace } from "#test/types
  *   situations, where 200 measured ones left one window of 50 past the 150 the floor's misses needed, emptyLanguage
  *   drawn by about one generated pattern in 300
  */
-export const regex = agreement(regexSpace, {
-	budget: { runs: 120, steered: regexRequired.length },
-	situations: regexRequired,
-	notes: regexNotes,
-	program: regexProgram,
-	oracle: {
-		kind: "second-implementation",
-		name: "the engine's admission of each pattern, and ECMAScript's acceptance of each member"
-	},
-	kept: [],
-	kills: [
-		{
-			file: "packages/engine/src/types/fields/regex.ts",
-			original: "\t\t\t\t: OnePlaceholderPerRun<regex.infer<N, F>>",
-			replacement: "\t\t\t\t: OnePlaceholderPerRun<regex.infer<N, F>> | string",
-			why: "Every inferred host type widens to string (types/fields/regex.ts RegexInfer); the agreement's program fails."
+export const regex = agreement(
+	regexSpace,
+	{
+		budget: { floor: 30, steered: regexRequired.length },
+		situations: regexRequired,
+		notes: regexNotes,
+		program: regexProgram,
+		oracle: {
+			kind: "second-implementation",
+			name: "the engine's admission of each pattern, and ECMAScript's acceptance of each member"
 		},
-		{
-			file: "packages/engine/src/types/fields/source.ts",
-			original:
-				"\t\t? [StepRejected<C, R, [K] extends [ClassFlag] ? true : false>] extends [never]",
-			replacement: "\t\t? [never] extends [never]",
-			why: "The scan reads every construct outside PostgreSQL's fragment as ArkRegex does, so the types admit a lookaround, a backreference, a lazy quantifier or an escaped NUL the engine refuses (types/fields/source.ts StepRejected); the agreement's program fails."
-		}
-	]
-})
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/types/fields/regex.ts",
+				original: "\t\t\t\t: OnePlaceholderPerRun<regex.infer<N, F>>",
+				replacement: "\t\t\t\t: OnePlaceholderPerRun<regex.infer<N, F>> | string",
+				why: "Every inferred host type widens to string (types/fields/regex.ts RegexInfer); the agreement's program fails."
+			},
+			{
+				file: "packages/engine/src/types/fields/source.ts",
+				original:
+					"\t\t? [StepRejected<C, R, [K] extends [ClassFlag] ? true : false>] extends [never]",
+				replacement: "\t\t? [never] extends [never]",
+				why: "The scan reads every construct outside PostgreSQL's fragment as ArkRegex does, so the types admit a lookaround, a backreference, a lazy quantifier or an escaped NUL the engine refuses (types/fields/source.ts StepRejected); the agreement's program fails."
+			}
+		]
+	},
+	property.batched
+)

@@ -122,12 +122,20 @@ const checkAllOf =
 			return verdicts
 		})
 
-/** The agreement of `space`'s cases with the engine, as `spec` states it: a batched search of its drawn cases. */
+/**
+ * The agreement of `space`'s cases with the engine, as `spec` states it: a batched search of its drawn cases, built here
+ * and searched by the `batched` its property's module hands it (property.batched), typed there, where the property's
+ * features are its own closed union (the runner's FiniteVocabulary), which this helper's F cannot be judged as.
+ */
 export const agreement = <C, const F extends string>(
 	space: Space<C> | Aimed<C, F>,
-	spec: AgreementSpec<C, F>
+	spec: AgreementSpec<C, F>,
+	batched: (
+		space: Space<C> | Aimed<C, F>,
+		spec: BatchedSpec<C, F, typeof agreementNeeds, AgreementFailure>
+	) => Property
 ): Property =>
-	property.batched<C, F, typeof agreementNeeds, AgreementFailure>(space, {
+	batched(space, {
 		caseDeadline: agreementCaseDeadline,
 		...spec,
 		window: typeWindow,

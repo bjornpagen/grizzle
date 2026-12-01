@@ -54,7 +54,7 @@ export const authorConfig = property.explore(configSpace, {
 		name: "the config itself, its security's credentials apart from add, or one CFG-1 document refusal per planted fault at its pointer, in pointer order"
 	},
 	kept: [],
-	budget: { runs: 31, steered: 32 },
+	budget: { floor: 8, steered: 32 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/model/author-config.ts",

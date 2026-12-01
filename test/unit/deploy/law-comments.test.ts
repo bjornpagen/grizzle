@@ -268,7 +268,7 @@ export const aLawsCommentReadsItsSelectionAsTheAuthorWroteItAndARenameRestatesIt
 	{
 		needs: {},
 		situations: commentSituations satisfies ReadonlyArray<Reached<CommentFeature>>,
-		budget: { runs: 60, steered: commentSituations.length },
+		budget: { floor: 15, steered: commentSituations.length },
 		check: (_, c: Case<CommentFeature>) => (shape) =>
 			Effect.sync(() => {
 				for (const kind of kindsOf(shape)) {

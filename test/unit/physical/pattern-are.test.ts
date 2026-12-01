@@ -192,7 +192,7 @@ export const aStrPatternFieldsMatchReadsEachPatternsAREByItsKeyFromItsAREDiction
 			kind: "specification",
 			name: "the dictionary's own values each translated, and the CHECK's expression read node by node"
 		},
-		budget: { runs: 60, steered: 0 },
+		budget: { floor: 15, steered: 0 },
 		kept: [],
 		kills: [
 			{

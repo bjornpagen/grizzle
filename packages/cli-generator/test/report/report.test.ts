@@ -1,3 +1,5 @@
+import { assert } from "@bjornpagen/testing/assert"
+import type { Reached } from "@bjornpagen/testing/features"
 /**
  * The generation report and the generator's exit status (report/index.ts, design 8.1): a run's report, printed and read
  * back, is the report design 8.1 makes of the run, its servers, inputs and their digests in the order given, its
@@ -5,10 +7,9 @@
  * printed sorted; and a run exits 1 when another run holds the lock, on a document refusal and on any refusal under
  * --strict, and 0 otherwise.
  */
-import { assert } from "@bjornpagen/testing/assert"
-import type { Reached } from "@bjornpagen/testing/features"
+import { assertThat, isSortedBy } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order, Result } from "effect"
+import { Effect, Order, Result } from "effect"
 import { Digest } from "effect/crypto"
 import { generatorExitStatus, makeGenerationReport, printGenerationReport } from "#report/index.ts"
 import { type InvalidJsonText, parseJson } from "#runtime/json.ts"
@@ -50,7 +51,7 @@ export const reportBytes = property.explore(runSpace, {
 			)
 			const text = printGenerationReport(makeGenerationReport(input), reportEntry)
 			const keys = topLevelKeys(text)
-			assert.deepEqual(keys, Arr.sort(keys, Order.String))
+			assertThat(keys, isSortedBy(Order.String))
 			assert.deepEqual<Result.Result<unknown, InvalidJsonText>>(
 				parseJson(text),
 				Result.succeed(expectedReport(input, diagnostics))

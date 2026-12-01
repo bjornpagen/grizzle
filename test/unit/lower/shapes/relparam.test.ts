@@ -43,7 +43,7 @@ import {
 export const aWritesEnumeratedMembersLowerToArraysAndAnInputOfAnyCountBindsEveryStatementWithNoRefusalEachArrayCarryingEveryFact =
 	property.explore(factCount, {
 		needs: {},
-		budget: { runs: 2, steered: 6 },
+		budget: { floor: 1, steered: 6 },
 		situations: ["a few facts", "a hundred thousand facts or more"] satisfies ReadonlyArray<
 			Reached<CountFeature>
 		>,

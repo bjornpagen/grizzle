@@ -86,7 +86,7 @@ export const parameterRules = property.explore(parameterSpace, {
 		name: "design 6.1's style table and parameter rules, applied to the drawn parameter"
 	},
 	kept: [],
-	budget: { runs: 100, steered: 512 },
+	budget: { floor: 25, steered: 512 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/normalize/parameters.ts",

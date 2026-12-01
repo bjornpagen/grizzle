@@ -121,7 +121,7 @@ export const whatGenerateKeepsOfALoginsServedCompileHoldsItsTextsAloneNoPartOfIt
 				}
 			}),
 		oracle: { kind: "specification", name: "what the write reads of a login's served compile" },
-		budget: { runs: 12, steered: 0 },
+		budget: { floor: 3, steered: 0 },
 		kept: [],
 		kills: [
 			{

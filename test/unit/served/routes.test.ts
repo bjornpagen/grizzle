@@ -55,7 +55,7 @@ export const aLoginsServedReadsCarryTheFootprintTheirProgramReadsRoutedByTheFiel
 			kind: "second-implementation",
 			name: "the footprint climbed from each Base up the program's fixed facts (test/support/served-routes.ts), and the completed orders of the optimized root"
 		},
-		budget: { runs: 60, steered: 0 },
+		budget: { floor: 15, steered: 0 },
 		kept: [],
 		kills: [
 			{

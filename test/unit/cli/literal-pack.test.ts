@@ -172,7 +172,7 @@ export const grizzleCheckOverAClosedRelationsLiteralPassesADraftedLiteralAndRefu
 			kind: "second-implementation",
 			name: "the grid's cells row-major, read off the oracle's reading of each literal"
 		},
-		budget: { runs: 2, steered: 12 },
+		budget: { floor: 1, steered: 12 },
 		kept: [
 			{
 				token: ReplayToken(

@@ -56,7 +56,7 @@ export const theSettingsALockTableRefusalNamesAreTheLeastThatHoldItsLocks = prop
 			"max_locks_per_transaction at its least",
 			"max_connections at its least"
 		] satisfies ReadonlyArray<Reached<Feature>>,
-		budget: { runs: 200, steered: 0 },
+		budget: { floor: 50, steered: 0 },
 		check: (_, c: Case<Feature>) => (x) =>
 			Effect.sync(() => {
 				const slots = maxLocksPerTransactionFor(x.locks, x.table)

@@ -83,7 +83,7 @@ export const aServedLoginsClassifierClassifiesEveryRefusalARolesWritesCanRaiseEx
 			kind: "second-implementation",
 			name: "the installation's full classifier (adapter/served/refusals.ts installationWitness), over the refusals test/support/served-reach.ts computes"
 		},
-		budget: { runs: 60, steered: 0 },
+		budget: { floor: 15, steered: 0 },
 		kept: [
 			{
 				token: ReplayToken(

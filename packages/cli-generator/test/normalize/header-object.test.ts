@@ -43,7 +43,7 @@ export const headerMarksRead = property.explore(headerSpace, {
 		name: "the Header Object's boolean marks, read at the end of the use site's references"
 	},
 	kept: [],
-	budget: { runs: 8, steered: 64 },
+	budget: { floor: 2, steered: 64 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/resolve/index.ts",

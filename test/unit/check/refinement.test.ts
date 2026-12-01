@@ -282,7 +282,7 @@ export const theJoinOfTwoTextsIsTheLeastTypeGrizzleCanStateThatHoldsBoth = prope
 export const refinedConstantsListExactlyTheClosedPayloadCellsOfATypeWhoseDomainCarriesACHECKEachAtItsFieldsType =
 	property.explore(closedCaseSpace, {
 		needs: {},
-		budget: { runs: 100, steered: constantSituations.length },
+		budget: { floor: 25, steered: constantSituations.length },
 		situations: constantSituations satisfies ReadonlyArray<Reached<ConstantFeature>>,
 		check: (_, k: Case<ConstantFeature>) => (c) =>
 			Effect.sync(() => {

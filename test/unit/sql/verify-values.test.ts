@@ -37,7 +37,7 @@ import {
 export const theAuditsChecksOfValuesGeneratedAnIdentifierIsNonemptyWithoutNULWellFormedAndAtMost63Bytes =
 	property.explore(oneOf([unitsGen(8), byteEdgeGen]), {
 		needs: {},
-		budget: { runs: 400, steered: 0 },
+		budget: { floor: 100, steered: 0 },
 		situations: [],
 		check: () => (name) =>
 			Effect.sync(() => {
@@ -94,7 +94,7 @@ export const theAuditsChecksOfValuesGeneratedADecimalLiteralIsDigitsWithAnOption
 		]),
 		{
 			needs: {},
-			budget: { runs: 300, steered: 0 },
+			budget: { floor: 75, steered: 0 },
 			situations: [],
 			check: () => (text) =>
 				Effect.sync(() => {

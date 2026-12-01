@@ -103,7 +103,7 @@ export const redirectChains = property.explore(chains, {
 		name: "the redirect loop's specification as a model (redirect-model.ts)"
 	},
 	kept: [],
-	budget: { runs: 20, steered: 60 },
+	budget: { floor: 5, steered: 60 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/client.ts",

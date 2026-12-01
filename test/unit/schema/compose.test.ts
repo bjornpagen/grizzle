@@ -72,7 +72,7 @@ export const composingRelationsIntoASchemaRefusesTwoDeclarationsOfOneNameDifferi
 		},
 		{
 			needs: {},
-			budget: { runs: 600, steered: 600 },
+			budget: { floor: 150, steered: 600 },
 			situations: [
 				"admitted",
 				"a clash within a level",

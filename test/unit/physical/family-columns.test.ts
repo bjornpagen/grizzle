@@ -50,7 +50,7 @@ import {
 export const aFamilysColumnsAndReferencesKeepTheEmissionDisciplineAndDrawnLawColumnsGeneratedFieldsAndForeignKeyActionsFollowTheirNativesWhateverRolesWriteThem =
 	propertyOf.explore(familyCaseGen, {
 		needs: {},
-		budget: { runs: 60, steered: 200 },
+		budget: { floor: 15, steered: 200 },
 		situations: [
 			"a drawn law column",
 			"a drawn law column a query entry writes",

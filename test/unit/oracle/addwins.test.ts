@@ -89,7 +89,7 @@ export const theAddWinsTransitionIsSSDAPerStratumWithKeysCheckedAfterEachStratum
 			kind: "second-implementation",
 			name: "the definition S' = (S \\ D) ∪ A per stratum, written out apart, keys checked after each"
 		},
-		budget: { runs: 2000, steered: 0 },
+		budget: { floor: 500, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -156,7 +156,7 @@ export const buildOrderIndependenceDoesNotDependOnMemberOrderMemberSplittingOrHo
 			kind: "universal",
 			name: "the outcome is unchanged by member order, member splitting and how strata are unioned"
 		},
-		budget: { runs: 1000, steered: 0 },
+		budget: { floor: 250, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -217,7 +217,7 @@ export const putIsSugarForADescribedDeletionOfTheOccupantsAtItsKeysPlusAnInserti
 			kind: "specification",
 			name: "put is a described deletion of the occupants at its keys plus an insertion, counted as put"
 		},
-		budget: { runs: 1000, steered: 0 },
+		budget: { floor: 250, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -277,7 +277,7 @@ export const countsAcrossStrataNettedOverThePerStratumChangesAgreesWithThePerStr
 			kind: "second-implementation",
 			name: "the per-stratum netting reference, written out apart"
 		},
-		budget: { runs: 4000, steered: 0 },
+		budget: { floor: 1000, steered: 0 },
 		kept: [],
 		kills: [
 			{

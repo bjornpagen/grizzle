@@ -59,7 +59,7 @@ export const pointerEvaluation = property.explore(pointerSpace, {
 		name: "a reference RFC 6901 parser and evaluator, sections 3, 4 and 6, written from the RFC"
 	},
 	kept: [],
-	budget: { runs: 52, steered: 28 },
+	budget: { floor: 13, steered: 28 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/model/pointer.ts",
@@ -133,7 +133,7 @@ export const pointerNames = property.explore(nameSpace, {
 		name: "token-wise ancestry, `~1` and `~0` unescaping alone, and the case-sensitive `x-` prefix"
 	},
 	kept: [],
-	budget: { runs: 8, steered: 18 },
+	budget: { floor: 2, steered: 18 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/model/pointer.ts",

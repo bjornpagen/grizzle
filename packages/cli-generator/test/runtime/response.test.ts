@@ -58,7 +58,7 @@ export const responseDispatch = property.explore(answers, {
 		name: "design 7.1/7.3: the matched key's precedence, the error's fields, its exit, and the request id's scrub"
 	},
 	kept: [],
-	budget: { runs: 96, steered: 96 },
+	budget: { floor: 24, steered: 96 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/response.ts",
@@ -156,7 +156,7 @@ export const transportReason = property.explore(clientFailures, {
 		name: "the transport table: timeout, aborted, tls, dns in that order of strength, else connect; other failures defects"
 	},
 	kept: [],
-	budget: { runs: 36, steered: 36 },
+	budget: { floor: 9, steered: 36 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/response.ts",

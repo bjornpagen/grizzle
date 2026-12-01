@@ -169,7 +169,7 @@ export const aRuleOverAQueryWhoseProbesReadAPatternTypedFieldOnPostgreSQL19Commi
 			kind: "specification",
 			name: "the containment as a checker: every Item's tag an Allowed tag no Closed row holds"
 		},
-		budget: { runs: 1, steered: 200 },
+		budget: { floor: 1, steered: 200 },
 		kept: [],
 		kills: [
 			{

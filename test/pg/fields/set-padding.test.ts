@@ -54,7 +54,7 @@ export const theSetAlgebraOverADraftedBitsDomainComputesEverySetWithItsPaddingBi
 			"a full set computed"
 		] satisfies ReadonlyArray<Reached<Feature>>,
 		/** Its pre-conversion budget: runs 12, coverage cases 16 (set-padding.test.ts at 4fbc3e95). */
-		budget: { runs: 12, steered: 16 },
+		budget: { floor: 3, steered: 16 },
 		check:
 			({ substrate }, c: Case<Feature>) =>
 			(d: Drawn) =>

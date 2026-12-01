@@ -133,7 +133,7 @@ export const substrateNamesAllocateExactlyTheNamesTheWordRuleAndTheByteLimitAdmi
 				kind: "specification",
 				name: "the word rule on the generator's own words, and the bytes of the names they spell"
 			},
-			budget: { runs: 400, steered: 0 },
+			budget: { floor: 100, steered: 0 },
 			kept: [
 				{
 					token: ReplayToken(

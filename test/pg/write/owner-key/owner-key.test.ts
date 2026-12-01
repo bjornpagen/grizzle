@@ -175,7 +175,7 @@ export const insertsIntoAFamilyOwnersPrimaryKeyAgreeWithTheKeysModelOnDrawnStore
 			kind: "second-implementation",
 			name: "a host model of the owner's key over the stored and requested owners"
 		},
-		budget: { runs: 80, steered: 80 },
+		budget: { floor: 20, steered: 80 },
 		kept: [
 			{
 				token: ReplayToken(

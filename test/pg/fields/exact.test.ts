@@ -77,7 +77,7 @@ export const anExactFieldStoresAndReadsBackEveryDrawnValueBitExactlyItsExactSums
 			"a parameter of the exact integer",
 			...Arr.map(refusedWrites, (w): Feature => `${w.column} refusing ${w.breaks}`)
 		] satisfies ReadonlyArray<Reached<Feature>>,
-		budget: { runs: 24, steered: 0 },
+		budget: { floor: 6, steered: 0 },
 		check:
 			({ fixture }, c: Case<Feature>) =>
 			(d) =>

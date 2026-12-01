@@ -71,7 +71,7 @@ const features = [
 export const aServedProgramsCallsAnswerPostgresqlsOwnRowsOfThem = property.explore(caseGen, {
 	needs: Substrate.oneOf(callsTemplates, Substrate.fresh),
 	situations: features,
-	budget: { runs: 16, steered: features.length },
+	budget: { floor: 4, steered: features.length },
 	check: (templates, notes: Case<CallsFeature>) => (c) =>
 		Effect.scoped(
 			Effect.gen(function* () {

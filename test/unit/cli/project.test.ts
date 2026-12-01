@@ -75,7 +75,7 @@ export const theLoopOverAGeneratedProjectEveryCommandsExitStatusRefusalAndFolder
 			kind: "second-implementation",
 			name: "a model of the documented loop, and the pure generator fed the committed snapshot read before each generate"
 		},
-		budget: { runs: 40, steered: 64 },
+		budget: { floor: 10, steered: 64 },
 		kept: [],
 		kills: [
 			{

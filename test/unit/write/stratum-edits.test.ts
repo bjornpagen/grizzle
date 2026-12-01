@@ -39,7 +39,7 @@ import { type Feature, property, sketchGen } from "#test/unit/write/stratum-edit
 export const aChangeSetsFamilyStatementsPlanEachStratumsOwnEditsAndNestedWritesInThatStratumAlone =
 	propertyOf.explore(sketchGen, {
 		needs: {},
-		budget: { runs: 64, steered: 48 },
+		budget: { floor: 16, steered: 48 },
 		situations: [
 			"a nested insert before the edits",
 			"a nested insert after the edits",

@@ -59,7 +59,7 @@ export const forgedCarrierInputsAgainstPostgreSQLSendPostgreSQLASetTheArraysHold
 			"two values",
 			"every input refused"
 		] satisfies ReadonlyArray<Reached<BatchFeature>>,
-		budget: { runs: 49, steered: 200 },
+		budget: { floor: 13, steered: 200 },
 		check:
 			({ tx }, c: Case<BatchFeature>) =>
 			({ carrier, type, inputs }) =>

@@ -37,7 +37,7 @@ export const theFillOrderOnTheClusterAnAdmittedSchemaWhoseGeneratedFieldsReadFie
 			kind: "second-implementation",
 			name: "the reference writer (test/support/families/fill.ts writtenRows), rowEvaluator and insertPreview"
 		},
-		budget: { runs: 16, steered: 60 },
+		budget: { floor: 4, steered: 60 },
 		kept: [
 			{
 				token: ReplayToken(
@@ -84,7 +84,7 @@ export const theFillOrderOnTheClusterAnAdmittedSchemaInstallsAndItsInstancesFirs
 				kind: "second-implementation",
 				name: "the reference writer (test/support/families/fill.ts writtenRows)"
 			},
-			budget: { runs: 16, steered: 60 },
+			budget: { floor: 4, steered: 60 },
 			kept: [
 				{
 					token: ReplayToken(

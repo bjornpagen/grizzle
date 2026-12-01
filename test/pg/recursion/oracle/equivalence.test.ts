@@ -82,7 +82,7 @@ export const conservativeAgainstReference = recursiveEquivalence(
 		 *   file or name), its generator or its situations; the runner's floor and steering (the toolchain's
 		 *   runner/search.ts, random.ts and limits.ts)
 		 */
-		budget: { runs: 61, steered: 32 },
+		budget: { floor: 16, steered: 32 },
 		kills: [
 			{
 				file: "packages/engine/src/lower/conservative/recursive/index.ts",

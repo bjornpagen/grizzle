@@ -124,7 +124,7 @@ export const traversalsOfGeneratedDAGsOrderEveryReachableNodeAfterItsInputsAndCl
 		aimedDags(traversalSituations, () => everyKindDag),
 		{
 			needs: {},
-			budget: { runs: 300, steered: traversalSituations.length },
+			budget: { floor: 75, steered: traversalSituations.length },
 			situations: traversalSituations,
 			check: (_, c: Case<(typeof traversalSituations)[number]>) => (d) =>
 				Effect.sync(() => {
@@ -224,7 +224,7 @@ const dependencyDagAt = (feature: DependencyFeature): Gen<ValidDag> => {
 export const theDependencyListsOfGeneratedNodesAndExpressionsAreTheUnionOfTheirPartsAndAListAddingNothingIsItsPartsVeryList =
 	property.explore(aimedDags(dependencySituations, dependencyDagAt), {
 		needs: {},
-		budget: { runs: 300, steered: dependencySituations.length },
+		budget: { floor: 75, steered: dependencySituations.length },
 		situations: dependencySituations,
 		check: (_, c: Case<DependencyFeature>) => (d) =>
 			Effect.sync(() => {
@@ -351,7 +351,7 @@ const walkDagAt = (feature: WalkFeature): Gen<ValidDag> => {
 export const aTopologicalOrderWalksEachNodesEdgesAsThePostorderOverItsInputsAndBuildsNoInputList =
 	property.explore(aimedDags(walkSituations, walkDagAt), {
 		needs: {},
-		budget: { runs: 300, steered: walkSituations.length },
+		budget: { floor: 75, steered: walkSituations.length },
 		situations: walkSituations,
 		check: (_, c: Case<WalkFeature>) => (d) =>
 			Effect.gen(function* () {
@@ -424,7 +424,7 @@ export const aTopologicalOrderWalksEachNodesEdgesAsThePostorderOverItsInputsAndB
 export const traversalsOfGeneratedDAGsHandleAChainOfAnyDepthPastWhatTheCallStackHoldsAtEveryEntryPoint =
 	property.explore(chainDepths, {
 		needs: {},
-		budget: { runs: 6, steered: chainSituations.length },
+		budget: { floor: 2, steered: chainSituations.length },
 		situations: chainSituations,
 		check: (_, c: Case<ChainFeature>) => (depth) =>
 			Effect.sync(() => {
@@ -525,7 +525,7 @@ export const traversalsOfGeneratedDAGsHandleAChainOfAnyDepthPastWhatTheCallStack
 export const validateDagOverADAGOfDirectReferencesRefusesTwoDistinctNodesOrTwoDistinctExpressionsUnderOneLabelWhereverTheyStand =
 	property.explore(clashSketches, {
 		needs: {},
-		budget: { runs: 100, steered: clashSituations.length },
+		budget: { floor: 25, steered: clashSituations.length },
 		situations: clashSituations,
 		check:
 			(_, c: Case<Clash>) =>
@@ -605,7 +605,7 @@ export const dagDigestIgnoresAllocationOrderLabelSpellingAndSourceLocations = pr
 	invarianceSketches,
 	{
 		needs: {},
-		budget: { runs: 200, steered: invariances.length },
+		budget: { floor: 50, steered: invariances.length },
 		situations: invariances satisfies ReadonlyArray<Reached<Invariance>>,
 		check:
 			(_, c: Case<Invariance>) =>
@@ -684,7 +684,7 @@ export const dagDigestIgnoresAllocationOrderLabelSpellingAndSourceLocations = pr
  */
 export const dagDigestChangesWithAnySemanticChange = property.explore(aimedLabelled, {
 	needs: {},
-	budget: { runs: 100, steered: changeSituations.length },
+	budget: { floor: 25, steered: changeSituations.length },
 	situations: changeSituations,
 	check: (_, c: Case<Change>) => (d) =>
 		Effect.sync(() => {
@@ -743,7 +743,7 @@ export const dagDigestChangesWithAnySemanticChange = property.explore(aimedLabel
 export const normalizeDagRenamesPositionallyIgnoresLabelSpellingAndGivesATableTheReReaderAccepts =
 	property.explore(normalSketches, {
 		needs: {},
-		budget: { runs: 100, steered: normalSituations.length },
+		budget: { floor: 25, steered: normalSituations.length },
 		situations: normalSituations,
 		check:
 			(_, c: Case<NormalFeature>) =>

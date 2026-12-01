@@ -82,7 +82,7 @@ export const builtExits = property.explore(invocations, {
 		name: "a documented exit code, and a second run of the same invocation exits and prints the same"
 	},
 	kept: [],
-	budget: { runs: 12, steered: 24 },
+	budget: { floor: 3, steered: 24 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/domain/errors.ts",

@@ -209,7 +209,7 @@ export const familyProgramsCommitLawfulMutationsToTheirFamiliesRefuseBreakingOne
 			kind: "specification",
 			name: "the theorem read from every state a program's statements leave, and each mutation form's claim"
 		},
-		budget: { runs: 300, steered: 200 },
+		budget: { floor: 75, steered: 200 },
 		kept: [],
 		kills: [
 			{

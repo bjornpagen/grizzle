@@ -51,7 +51,7 @@ export const aServedChangeSetsArrayMembersWriteExactlyTheFactsEachCallSuppliesAn
 		 *   situations, where it was 32, its pre-conversion count. The kill's witness is no plant's case, which deletes
 		 *   at least one stored item, so a call that deletes nothing stores another set of items
 		 */
-		budget: { runs: 32, steered: situations.length },
+		budget: { floor: 8, steered: situations.length },
 		check:
 			({ labelled }, notes: Case<Feature>) =>
 			([{ stored, facts }, plant]) =>

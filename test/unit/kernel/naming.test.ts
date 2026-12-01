@@ -1,6 +1,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
+import { allOf, assertThat, isSortedBy, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Order, Record as Rec } from "effect"
 import { maxIdentifierBytes, conversionOf, identifierOf } from "#compiler/core/identity.ts"
@@ -231,9 +232,12 @@ export const productionNamesFromSrcAgreeWithSrcsRecordsAtEveryNamedNativeKeyAlte
 								`${typed.relation}.${typed.field} states its own domain's law under the domain's CHECK`
 							)
 						}
-						assert.deepEqual<ReadonlyArray<LawId>>(
+						assertThat<ReadonlyArray<LawId>>(
 							reported,
-							Arr.sort(Arr.dedupe(Arr.map(stored, (use) => use.law.law)), Order.String),
+							allOf([
+								isSortedBy(Order.String),
+								setOf(Arr.dedupe(Arr.map(stored, (use) => use.law.law)))
+							]),
 							`${domainName}'s domain names every law its uses state, ${first.law.law} among them, each once, in code point order`
 						)
 					}
@@ -272,7 +276,7 @@ export const productionNamesFromSrcAgreeWithSrcsRecordsAtEveryNamedNativeKeyAlte
 			kind: "specification",
 			name: "src's law model and installation records, and the naming door's rule restated: readable a row check's conversion, hashed __stem_digest of its identity"
 		},
-		budget: { runs: 40, steered: 200 },
+		budget: { floor: 10, steered: 200 },
 		kept: [
 			{
 				token: ReplayToken(

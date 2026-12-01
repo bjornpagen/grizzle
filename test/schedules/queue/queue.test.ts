@@ -65,7 +65,7 @@ export const theWorkQueuesRacesEveryRaceOfTwoWorkersClaimsAndSettlementsIsSerial
 			kind: "specification",
 			name: "serializability: the race's writes run alone in a real-time order answer and leave what the run did"
 		},
-		budget: { runs: runs, steered: runs },
+		budget: { floor: Math.ceil(runs / 4), steered: runs },
 		kept: [],
 		kills: [
 			{

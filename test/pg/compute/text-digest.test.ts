@@ -67,7 +67,7 @@ export const aTextsDigestIsTheSHA256BytesOfItsUTF8OnPostgreSQLAndOnTheHostAndAKe
 			kind: "specification",
 			name: "SHA-256 of the text's UTF-8, by Web Crypto: PostgreSQL's stored digest, its length, and the host's bytes, of every text"
 		},
-		budget: { runs: 1, steered: situations.length },
+		budget: { floor: 1, steered: situations.length },
 		kept: [],
 		kills: [
 			{

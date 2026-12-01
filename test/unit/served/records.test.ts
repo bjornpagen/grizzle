@@ -70,7 +70,7 @@ export const aServedLoginsRecordsReadEveryRowAsTheirQueryAndValueDo = property.e
 			"a third level",
 			"an owner of two fields"
 		] satisfies ReadonlyArray<Reached<ServedRecordsFeature>>,
-		budget: { runs: 24, steered: 24 },
+		budget: { floor: 6, steered: 24 },
 		check: (_, notes: Case<ServedRecordsFeature>) => (shape) =>
 			Effect.sync(() => {
 				for (const feature of reached(shape)) {

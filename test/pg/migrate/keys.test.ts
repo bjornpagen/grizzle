@@ -39,7 +39,7 @@ export const movedKeys = property.explore(aimed(caseGen, aims), {
 		"a primary key moved over rows that repeat it in the first of two pending folders, refused naming its law"
 	] satisfies ReadonlyArray<Reached<Feature>>,
 	/** Its pre-conversion budget: runs 12, coverage cases 30 (keys.test.ts at bf4f43bb). */
-	budget: { runs: 12, steered: 30 },
+	budget: { floor: 3, steered: 30 },
 	check:
 		({ substrate }, cx: Case<Feature>) =>
 		(c) =>

@@ -125,7 +125,7 @@ export const guardedFloatFormsBindTheirOperandsOncePerRowAndComputeTheReferences
 			kind: "second-implementation",
 			name: "the reference evaluator, the conservative lowering, and EXPLAIN ANALYZE"
 		},
-		budget: { runs: 13, steered: situations.length },
+		budget: { floor: 4, steered: situations.length },
 		kept: [
 			{
 				token: ReplayToken(

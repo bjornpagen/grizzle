@@ -86,7 +86,7 @@ export const boundedUnion = property.explore(aimed(caseGen, aims), {
 	 *   stored out of its order, which a group statement taking its rows as stored delivers otherwise; and the kept
 	 *   narrowing match of a done arm, whose memo texts a restated import fails to compile
 	 */
-	budget: { runs: 1, steered: unionSituations.length },
+	budget: { floor: 1, steered: unionSituations.length },
 	situations: unionSituations,
 	check:
 		({ unions }, c: Case<Feature>) =>

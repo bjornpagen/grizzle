@@ -61,7 +61,7 @@ export const readme = property.explore(caseGen, {
 		name: "the README's contract, fact by fact, against the model, config, plan and diagnostics it is written from"
 	},
 	kept: [],
-	budget: { runs: 200, steered: 800 },
+	budget: { floor: 50, steered: 800 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/normalize/parameters.ts",

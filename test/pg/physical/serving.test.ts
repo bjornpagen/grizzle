@@ -75,7 +75,7 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 			kind: "postgresql",
 			name: "PostgreSQL 19's plans under the carried advice in every pg_class state: each served read's and routine's, and each planned request's probe through the index it resolves to, its generated advice, feedback, index conditions and buffers; every created index needed"
 		},
-		budget: { runs: 10, steered: 10 },
+		budget: { floor: 3, steered: 10 },
 		show: Formatter.format,
 		kept: [
 			{
@@ -231,7 +231,7 @@ export const everyDrawnRequestIsServedAndEveryIndexTheEngineCreatesForThemIsNeed
 			kind: "postgresql",
 			name: "PostgreSQL 19's plans of each drawn request's probe through the index it resolves to, under the advice that plan prints, in every pg_class state: its generated advice, feedback, index conditions and buffers; every created index needed"
 		},
-		budget: { runs: 16, steered: 16 },
+		budget: { floor: 4, steered: 16 },
 		show: Formatter.format,
 		kept: [
 			{

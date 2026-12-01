@@ -20,6 +20,12 @@ import { FAR, JAN } from "#test/support/platform/generate.ts"
 import { rowsIn } from "#test/support/platform/laws.ts"
 import { platformRange } from "#test/support/platform/model.ts"
 
+/** What this suite's own specification reaches, beside the races every suite notes: its planted situations. */
+type Planted =
+	| "a request after the revocation refused"
+	| "a request ending at the revocation recorded"
+	| "the revocation refused by later usage"
+
 /** The revocation's instant, an hour into the month. */
 const revokedAt = JAN + 3600n
 
@@ -66,7 +72,7 @@ export const revokeSketchGen: Gen<RevokeSketch> = (source) => ({
 
 /** A revocation race: its sketch has no swarm to thin, so its resolution draws nothing. */
 export const resolveRevoke =
-	(k: RevokeSketch): Gen<Race> =>
+	(k: RevokeSketch): Gen<Race<Planted>> =>
 	() => {
 		const initial = W.world(1_000_000_000n)
 		const requests = Arr.map(k.requests, (q, i) => ({
@@ -90,8 +96,11 @@ export const resolveRevoke =
 const judgeRevoke = (
 	e: ExplainedRun,
 	requestAt: (id: number) => { readonly where: Placement } | undefined
-): { readonly departure: string | undefined; readonly reached: ReadonlyArray<RaceFeature> } => {
-	const reached: Array<RaceFeature> = []
+): {
+	readonly departure: string | undefined
+	readonly reached: ReadonlyArray<RaceFeature<Planted>>
+} => {
+	const reached: Array<RaceFeature<Planted>> = []
 	const revoked = rowsIn(committedOf(e), "Revocation").length > 0
 	for (const id of explainedIds(e)) {
 		const observed = ranOf(e, id).observed
@@ -120,7 +129,7 @@ const judgeRevoke = (
 const revocationCases: ReadonlyArray<{
 	readonly why: string
 	readonly value: RevokeSketch
-	readonly reaches: ReadonlyArray<RaceFeature>
+	readonly reaches: ReadonlyArray<RaceFeature<Planted>>
 }> = [
 	{
 		why: "the revocation after a request recorded before its cut: the key's active range is replaced by the cut range, which still covers the request, so the PERIOD reference into it is checked at COMMIT, not between the deletion and the insertion",
@@ -133,7 +142,8 @@ const revocationCases: ReadonlyArray<{
 ]
 
 /** The property's aims (revocation): each kept case's value at every situation it reaches. */
-export const revocationAims: ReadonlyArray<readonly [Reached<RaceFeature>, Gen<RevokeSketch>]> =
-	Arr.flatMap(revocationCases, (c) =>
-		Arr.map(c.reaches, (situation) => [situation, constant(c.value)] as const)
-	)
+export const revocationAims: ReadonlyArray<
+	readonly [Reached<RaceFeature<Planted>>, Gen<RevokeSketch>]
+> = Arr.flatMap(revocationCases, (c) =>
+	Arr.map(c.reaches, (situation) => [situation, constant(c.value)] as const)
+)

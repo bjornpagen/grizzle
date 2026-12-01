@@ -245,7 +245,7 @@ export const generatesArtifactsReadAsTheirChunksAreReadAsTheirWholeTexts = prope
 			kind: "second-implementation",
 			name: "JSON.parse, the whole-text readers and the string writers over each artifact's whole text"
 		},
-		budget: { runs: 12, steered: 0 },
+		budget: { floor: 3, steered: 0 },
 		kept: [],
 		kills: [
 			{

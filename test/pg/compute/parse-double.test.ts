@@ -84,7 +84,7 @@ export const computeParseDoubleOnPostgreSQL19AStoredParseTheHostEvaluatorAndIEEE
 			kind: "second-implementation",
 			name: "IEEE 754's decimal-to-binary64 conversion in exact rational arithmetic, against the host evaluator and a stored generated field"
 		},
-		budget: { runs: 1, steered: features.length },
+		budget: { floor: 1, steered: features.length },
 		kept: [
 			{
 				token: ReplayToken(

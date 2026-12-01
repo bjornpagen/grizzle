@@ -235,7 +235,7 @@ export const theNamingDoorRefusesTwoDeclaredNamesOfOneNamespaceThatConvertAlikeA
 export const theNamingDoorAdmitsDistinctHashedIdentitiesAndRefusesTwoDistinctIdentitiesOfOneIdentifierAsDigestCollision =
 	property.explore(censusGen, {
 		needs: {},
-		budget: { runs: 200, steered: 50 },
+		budget: { floor: 50, steered: 50 },
 		situations: ["admitted", "a digest collision"] satisfies ReadonlyArray<
 			Reached<"admitted" | "a digest collision">
 		>,
@@ -312,7 +312,7 @@ export const theNamingDoorAdmitsDistinctHashedIdentitiesAndRefusesTwoDistinctIde
 export const theNamingDoorAdmitsAMigrationsDistinctTemporariesAndRefusesOneMeetingAStandingNameOrAnotherTemporaryAsDigestCollisionWhereItIsMinted =
 	property.explore(temporariesGen, {
 		needs: {},
-		budget: { runs: 300, steered: 50 },
+		budget: { floor: 75, steered: 50 },
 		situations: [
 			"admitted",
 			"minted again",

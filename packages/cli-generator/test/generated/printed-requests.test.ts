@@ -126,7 +126,7 @@ export const printedRequests = property.explore(requests, {
 		name: "the dry run, the verbose send and what reached the capture server, each against the others"
 	},
 	kept: [],
-	budget: { runs: 4, steered: 16 },
+	budget: { floor: 1, steered: 16 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/output.ts",

@@ -80,7 +80,7 @@ export const theHTTPSurfacesRoutesAreExactlyTheLoginsServedMembersOneRouteEach =
 			kind: "specification",
 			name: "the programs each drawn role's workload was built with, by their drawn names"
 		},
-		budget: { runs: 60, steered: 0 },
+		budget: { floor: 15, steered: 0 },
 		kept: [
 			{
 				token: ReplayToken(

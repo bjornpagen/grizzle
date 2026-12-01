@@ -84,7 +84,7 @@ export const theConfigurationsConnectionGeneratedResolvesToExactlyTheDrawnRoleAn
 			kind: "specification",
 			name: "the drawn connection, its role and password as given and the parse's fields"
 		},
-		budget: { runs: 200, steered: 0 },
+		budget: { floor: 50, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -118,7 +118,7 @@ export const theConfigurationsConnectionGeneratedRefusesARoleThatIsNoNonemptyStr
 			kind: "specification",
 			name: "a role that is no nonempty string is refused at stage config, naming connection.role"
 		},
-		budget: { runs: 100, steered: 0 },
+		budget: { floor: 25, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -179,7 +179,7 @@ export const theConfigurationsConnectionGeneratedRefusesAConnectionThatThrowsAtS
 				kind: "specification",
 				name: "what a refusal states of a thrown value (cli/errors.ts Said), and the value itself"
 			},
-			budget: { runs: 100, steered: 0 },
+			budget: { floor: 25, steered: 0 },
 			kept: [],
 			kills: [
 				{
@@ -254,7 +254,7 @@ export const theMigrationsProcessEnvironmentGeneratedRefusesAtStageEnvironmentEx
 				kind: "specification",
 				name: "an environment that sets PGREPLICATION to a text is refused, its value never quoted, and PGOPTIONS admitted"
 			},
-			budget: { runs: 100, steered: 0 },
+			budget: { floor: 25, steered: 0 },
 			kept: [],
 			kills: [
 				{

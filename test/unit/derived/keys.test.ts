@@ -123,7 +123,7 @@ import {
 export const derivedRelationKeysAreProvenKeysInHeadingOrderNarrowestFirstNoneImpliedByAnotherTheWholeHeadingOnlyAlone =
 	property.explore(unitLocalSpace, {
 		needs: {},
-		budget: { runs: 100, steered: keySituations.length },
+		budget: { floor: 25, steered: keySituations.length },
 		situations: keySituations satisfies ReadonlyArray<Reached<KeyFeature>>,
 		check: (_, c: Case<KeyFeature>) => (sketch) =>
 			Effect.sync(() => {
@@ -196,7 +196,7 @@ export const derivedRelationKeysAreProvenKeysInHeadingOrderNarrowestFirstNoneImp
 export const derivedRelationKeysStateExactlyTheMinimalSetsOfHeadColumnsAJoinsKeysDetermineTheHeadByThroughEveryRelationItMatches =
 	property.explore(joinSpace, {
 		needs: {},
-		budget: { runs: 200, steered: joinSituations.length },
+		budget: { floor: 50, steered: joinSituations.length },
 		situations: joinSituations satisfies ReadonlyArray<Reached<JoinFeature>>,
 		check: (_, c: Case<JoinFeature>) => (sketch) =>
 			Effect.gen(function* () {
@@ -278,7 +278,7 @@ export const derivedRelationKeysStateExactlyTheMinimalSetsOfHeadColumnsAJoinsKey
 export const derivedRelationKeysIndexAProductOfRelationsKeyedByEitherOfTwoFieldsOncePerAlternativeOfAFactorThroughProjectionsJoinsSeveralRulesAndALevelAboveStatingExactlyItsMinimalKeys =
 	property.explore(productSpace, {
 		needs: {},
-		budget: { runs: 200, steered: productSituations.length },
+		budget: { floor: 50, steered: productSituations.length },
 		situations: productSituations satisfies ReadonlyArray<Reached<ProductFeature>>,
 		check: (_, c: Case<ProductFeature>) => (sketch) =>
 			Effect.gen(function* () {
@@ -359,7 +359,7 @@ export const derivedRelationKeysIndexAProductOfRelationsKeyedByEitherOfTwoFields
 export const derivedRelationKeysRefuseADefinitionNoViewCanStoreOrIndexWithItsTypedCauseAndKeyEveryOtherAsItProves =
 	property.explore(storableSpace, {
 		needs: {},
-		budget: { runs: 200, steered: storableSituations.length },
+		budget: { floor: 50, steered: storableSituations.length },
 		situations: storableSituations satisfies ReadonlyArray<Reached<StorableFeature>>,
 		check: (_, k: Case<StorableFeature>) => (c) =>
 			Effect.sync(() => {

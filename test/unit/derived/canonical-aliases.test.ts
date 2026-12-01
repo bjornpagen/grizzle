@@ -66,7 +66,7 @@ export const aliasesOfOneDefinitionPlanTheOneTableKeyAndIndexesOfTheirCanonicalR
 			kind: "second-implementation",
 			name: "the installation of the first alias alone, every read over it"
 		},
-		budget: { runs: 48, steered: aliasSituations.length },
+		budget: { floor: 12, steered: aliasSituations.length },
 		show: Formatter.format,
 		kept: [],
 		kills: [

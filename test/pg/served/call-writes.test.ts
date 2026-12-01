@@ -66,7 +66,7 @@ export const writesFromACallGuardedByADerivedRelationCallItOnceAndWriteTheGuarde
 	property.explore(gradingCases, {
 		needs: Substrate.oneOf({ grading: gradingTemplate }, Substrate.fresh),
 		situations: features,
-		budget: { runs: 16, steered: features.length },
+		budget: { floor: 4, steered: features.length },
 		check: (templates, notes: Case<GradingFeature>) => (c) =>
 			Effect.scoped(
 				Effect.gen(function* () {

@@ -66,7 +66,7 @@ export const theWalksExampleThroughTheOptimizedLoweringEachWalksPlanHasOneRecurs
 		 *   file or name), its generator or its situations; the runner's floor and steering (the toolchain's
 		 *   runner/search.ts, random.ts and limits.ts)
 		 */
-		budget: { runs: 1, steered: 0 },
+		budget: { floor: 1, steered: 0 },
 		check:
 			({ tx }) =>
 			(k) =>
@@ -158,7 +158,7 @@ export const theWalksExampleThroughTheOptimizedLoweringDroppingTheHopCountDedupl
 		 *   file or name), its generator or its situations; the runner's floor and steering (the toolchain's
 		 *   runner/search.ts, random.ts and limits.ts)
 		 */
-		budget: { runs: 1, steered: 16 },
+		budget: { floor: 1, steered: 16 },
 		check:
 			({ tx }, c: Case<ReachedFeature>) =>
 			(k) =>
@@ -263,7 +263,7 @@ export const counterShapesThroughTheOptimizedLoweringEachLowersToTheRecursiveCTE
 		 *   file or name), its generator or its situations; the runner's floor and steering (the toolchain's
 		 *   runner/search.ts, random.ts and limits.ts)
 		 */
-		budget: { runs: 1, steered: 16 },
+		budget: { floor: 1, steered: 16 },
 		check:
 			({ tx }, c: Case<CounterFeature>) =>
 			(k) =>

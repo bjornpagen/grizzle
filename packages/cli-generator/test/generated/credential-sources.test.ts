@@ -140,7 +140,7 @@ export const credentialValues = property.explore(valueCases, {
 		name: "the credential in exactly its scheme's place on the one request, and its value nowhere in what the run prints"
 	},
 	kept: [],
-	budget: { runs: 8, steered: 20 },
+	budget: { floor: 2, steered: 20 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/auth.ts",
@@ -219,7 +219,7 @@ export const credentialPrompt = property.explore(typedCases, {
 		name: "the typed credential in its scheme's place on the one request, and the typed value nowhere the terminal shows"
 	},
 	kept: [],
-	budget: { runs: 7, steered: 20 },
+	budget: { floor: 2, steered: 20 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/auth.ts",

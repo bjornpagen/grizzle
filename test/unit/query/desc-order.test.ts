@@ -37,7 +37,7 @@ import {
 export const aQuerysDescriptionAsItsBuilderMakesItIsTheDescriptionItsDecoderGivesForItEveryObjectsKeysInTheDecodersOrderAndFrozenThroughout =
 	property.explore(caseSketchGen, {
 		needs: {},
-		budget: { runs: 200, steered: 200 },
+		budget: { floor: 50, steered: 200 },
 		situations: [
 			"a query",
 			...Arr.map(requiredKinds, (kind) => `a node of kind ${kind}` as const)

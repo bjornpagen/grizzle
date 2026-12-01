@@ -39,7 +39,7 @@ export const scrubbedEchoes = property.explore(aimedEchoes, {
 		name: "the design's wire forms of each recorded value, each replaced by its placeholder on every print path"
 	},
 	kept: [],
-	budget: { runs: 68, steered: 68 },
+	budget: { floor: 17, steered: 68 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/redact.ts",

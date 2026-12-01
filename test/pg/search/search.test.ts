@@ -95,7 +95,7 @@ export const aMatchAndItsRanksAreWhatPostgreSQLsOwnParseOfTheStoredTextsAnswersI
 	property.explore(searchCaseGen, {
 		needs: { fixture: Substrate.fresh(searchTemplate) },
 		situations: matchSituations,
-		budget: { runs: 21, steered: matchSituations.length },
+		budget: { floor: 6, steered: matchSituations.length },
 		check:
 			({ fixture }, k: Case<MatchFeature>) =>
 			(c: SearchCase) =>
@@ -245,7 +245,7 @@ export const atScaleAMatchOfAMarkerWordFewLessonsHoldReadsLessonThroughTheGINInd
 	property.explore(scaledGen, {
 		needs: { fixture: Substrate.fresh(searchTemplate) },
 		situations: scaleSituations,
-		budget: { runs: 1, steered: scaleSituations.length },
+		budget: { floor: 1, steered: scaleSituations.length },
 		check:
 			({ fixture }, k: Case<"a match at scale served by the GIN index">) =>
 			(c: Scaled) =>

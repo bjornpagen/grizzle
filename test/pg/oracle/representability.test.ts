@@ -63,7 +63,7 @@ export const acceptsTheWidestFact = property.explore(keyGen, {
 	 *   bounded by its characters at the computed maximum, of four-byte code points, which a bound of three bytes a code
 	 *   point sizes past the item limit
 	 */
-	budget: { runs: 29, steered: reprSituations.length },
+	budget: { floor: 8, steered: reprSituations.length },
 	situations: reprSituations,
 	check:
 		({ tx }, k: Case<ReprFeature>) =>

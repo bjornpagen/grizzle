@@ -88,7 +88,7 @@ export const eXPLAINFORMATJSONVERBOSEDecodingKeepsEachNodesTypeEstimatesAndChild
 			kind: "specification",
 			name: "the plan tree's projection onto the Plan's documented fields, its targets named by the drawn installed tables"
 		},
-		budget: { runs: 300, steered: planSituations.length },
+		budget: { floor: 75, steered: planSituations.length },
 		kept: [],
 		kills: [
 			{

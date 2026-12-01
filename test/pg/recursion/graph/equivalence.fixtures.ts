@@ -1,6 +1,7 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { Reached, Situations } from "@bjornpagen/testing/features"
+import { property } from "@bjornpagen/testing/property"
 import type { Budget, Case, Kill } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import { rooted } from "#compiler/ir/dag.ts"
@@ -108,50 +109,54 @@ interface Population {
 }
 
 export const agreeOn = (population: Population) =>
-	oracleProperty(recursiveCaseGen(population.limits), {
-		situations: population.situations,
-		perturb: "all",
-		oracle: {
-			kind: "second-implementation",
-			name: "the conservative lowering's raw text sets, no repeated row on the optimized side"
-		},
-		kept: [],
-		kills: population.kills,
-		budget: population.budget,
-		show: Formatter.format,
-		check: (notes: Case<GraphFeature>) => (c) =>
-			Effect.gen(function* () {
-				const seat = yield* OracleSeat
-				const schema = yield* seat.schema("graph")
-				notes.noteAll(c.features)
-				const noted: Array<GraphOptimizedFeature> = []
-				const left = optimizedLoweringWith((fs) => {
-					notes.noteAll(fs)
-					appendAll(noted, fs)
-				}, "snapshot")
-				const outcome = yield* runOracle(hostNormalized(c), left, conservative, {
-					...defaultRunOptions,
-					schema: { kind: "named", name: schema }
-				})
-				if (!outcome.comparison.equal) {
-					return yield* comparisonFailed(outcome)
-				}
-				if (Arr.some(outcome.left.run.statements, (st) => st.rows.length > 0)) {
-					notes.note("nonempty")
-				}
-				const program = outcome.left.program
-				const unseen = formsBroken(c.query.dag.roots[0], program)
-				if (unseen !== undefined) {
-					return yield* new PropertyFailed({ report: `${unseen}\n${printOutcome(outcome)}` })
-				}
-				const broken = population.check({ c, program, noted })
-				if (broken.length > 0) {
-					return yield* new PropertyFailed({
-						report: `${Arr.join(broken, "\n")}\n${printOutcome(outcome)}`
+	oracleProperty(
+		recursiveCaseGen(population.limits),
+		{
+			situations: population.situations,
+			perturb: "all",
+			oracle: {
+				kind: "second-implementation",
+				name: "the conservative lowering's raw text sets, no repeated row on the optimized side"
+			},
+			kept: [],
+			kills: population.kills,
+			budget: population.budget,
+			show: Formatter.format,
+			check: (notes: Case<GraphFeature>) => (c) =>
+				Effect.gen(function* () {
+					const seat = yield* OracleSeat
+					const schema = yield* seat.schema("graph")
+					notes.noteAll(c.features)
+					const noted: Array<GraphOptimizedFeature> = []
+					const left = optimizedLoweringWith((fs) => {
+						notes.noteAll(fs)
+						appendAll(noted, fs)
+					}, "snapshot")
+					const outcome = yield* runOracle(hostNormalized(c), left, conservative, {
+						...defaultRunOptions,
+						schema: { kind: "named", name: schema }
 					})
-				}
-			})
-	})
+					if (!outcome.comparison.equal) {
+						return yield* comparisonFailed(outcome)
+					}
+					if (Arr.some(outcome.left.run.statements, (st) => st.rows.length > 0)) {
+						notes.note("nonempty")
+					}
+					const program = outcome.left.program
+					const unseen = formsBroken(c.query.dag.roots[0], program)
+					if (unseen !== undefined) {
+						return yield* new PropertyFailed({ report: `${unseen}\n${printOutcome(outcome)}` })
+					}
+					const broken = population.check({ c, program, noted })
+					if (broken.length > 0) {
+						return yield* new PropertyFailed({
+							report: `${Arr.join(broken, "\n")}\n${printOutcome(outcome)}`
+						})
+					}
+				})
+		},
+		property.explore
+	)
 
 /**
  * The optimized lowering of one root of a case's DAG: a fixed-length case carries its connected match through joins as

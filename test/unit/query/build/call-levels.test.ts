@@ -47,7 +47,7 @@ import {
 export const aCallOfRowsIsOverTheHighestOfItsRowsArgumentsLevelsComparedByContentHoweverManyQueryCallsBuiltThem =
 	property.explore(callSpace, {
 		needs: {},
-		budget: { runs: 200, steered: callSituations.length },
+		budget: { floor: 50, steered: callSituations.length },
 		situations: callSituations,
 		check: (_, c: Case<CallFeature>) => (call) =>
 			Effect.sync(() => {

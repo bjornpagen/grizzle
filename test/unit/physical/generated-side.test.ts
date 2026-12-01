@@ -21,7 +21,7 @@ import {
 export const aLawColumnOverAGeneratedFieldReadsTheRowsWrittenFieldsAloneNeverAGeneratedColumn =
 	property.explore(sideCaseGen, {
 		needs: {},
-		budget: { runs: 60, steered: 60 },
+		budget: { floor: 15, steered: 60 },
 		situations: [
 			"a term over a generated field",
 			"a selection over a generated field",

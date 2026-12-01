@@ -68,7 +68,7 @@ export const commandNames = property.explore(namesSpace, {
 		name: "design 8.1's commandNames in design 8.3's command order, its EMT-1 refusals and authorSuppliedSchemes"
 	},
 	kept: [],
-	budget: { runs: 4, steered: 40 },
+	budget: { floor: 1, steered: 40 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/generate.ts",

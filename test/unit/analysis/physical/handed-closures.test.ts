@@ -37,7 +37,7 @@ const situations = [] as const satisfies ReadonlyArray<Reached<never>>
 export const aPhysicalAnalysissOfIsMadeOutsideItsScopeReadingNeitherTheEnvNorTheEdges =
 	property.explore(queryCaseGen(defaultGenConfig), {
 		needs: {},
-		budget: { runs: 60, steered: situations.length },
+		budget: { floor: 15, steered: situations.length },
 		situations,
 		check: () => (q) =>
 			Effect.sync(() => {

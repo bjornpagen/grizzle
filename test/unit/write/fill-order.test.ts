@@ -82,7 +82,7 @@ import {
 export const theFillOrderASchemaGenerateAcceptsIsOneEveryWriteOfFillsDrawnSchemasCompileExactlyWhereTheReferenceModelAdmitsThemAndThenWrite =
 	propertyOf.explore(fillDraw, {
 		needs: {},
-		budget: { runs: 100, steered: 240 },
+		budget: { floor: 25, steered: 240 },
 		situations: fillSituations satisfies ReadonlyArray<Reached<FillSituation>>,
 		check:
 			(_, c: Case<FillSituation>) =>
@@ -143,7 +143,7 @@ export const theFillOrderASchemaGenerateAcceptsIsOneEveryWriteOfFillsDrawnSchema
 export const theFillOrderASchemaGenerateAcceptsIsOneEveryWriteOfFillsGeneratedFieldsReadingDrawnOrAccumulatedFieldsCompileExactlyWhereTheReferenceModelAdmitsThem =
 	propertyOf.explore(generationDraw, {
 		needs: {},
-		budget: { runs: 100, steered: 240 },
+		budget: { floor: 25, steered: 240 },
 		situations: generationSituations satisfies ReadonlyArray<Reached<GenerationSituation>>,
 		check:
 			(_, c: Case<GenerationSituation>) =>

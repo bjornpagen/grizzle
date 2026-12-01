@@ -125,7 +125,7 @@ export const theCosineDomainAdmitsExactlyTheBuffersOfTheFieldsDimensionsFiniteOf
 			kind: "specification",
 			name: "the cosine domain's verdict on the float32 buffer: its dimensions, finite components, norm in the domain"
 		},
-		budget: { runs: 300, steered: 0 },
+		budget: { floor: 75, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -173,7 +173,7 @@ export const theCosineDomainRefusesAVectorLiteralOutsideTheDomainWhenTheQueryIsB
 			kind: "specification",
 			name: "the cosine domain's verdict on the literal's float32 buffer"
 		},
-		budget: { runs: 60, steered: 0 },
+		budget: { floor: 15, steered: 0 },
 		kept: [],
 		kills: [
 			{

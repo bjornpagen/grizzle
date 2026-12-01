@@ -44,7 +44,7 @@ export const callerInputRefusesAUnionOfCarriersThatMeetNoColumnAndUnitesEveryOth
 		]),
 		{
 			needs: {},
-			budget: { runs: 200, steered: 200 },
+			budget: { floor: 50, steered: 200 },
 			situations: [
 				"united",
 				"refused",

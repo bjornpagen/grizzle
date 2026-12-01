@@ -69,7 +69,7 @@ export const aRoleThatWritesNothingRunsTheReadBacksItsLoginServesEachDeliveringE
 		 *   steered cases as there are situations, where it was 16. The kill's witness is every case's, its read-back's
 		 *   plan calling the refusal function, which PostgreSQL checks EXECUTE on as the plan starts
 		 */
-		budget: { runs: 16, steered: situations.length },
+		budget: { floor: 4, steered: situations.length },
 		check:
 			({ family }, notes: Case<Feature>) =>
 			(c) =>

@@ -25,7 +25,7 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 export const aStatementIsPlannedUnderItsTransactionsAdvice = property.explore(timingCases, {
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
 	situations: ["read whole", "read through the key's index"],
-	budget: { runs: 8, steered: 16 },
+	budget: { floor: 2, steered: 16 },
 	check:
 		({ substrate }, c) =>
 		(x) =>

@@ -332,7 +332,7 @@ export const concatFoldsCarriedByTheirDigestsStoreTheREADMEsFoldOfTextsPastTheBT
 			kind: "second-implementation",
 			name: "the README's concat fold of each sequence with node:crypto's SHA-256 of each text, and PostgreSQL's verdict on each direct copy"
 		},
-		budget: { runs: 8, steered: 24 },
+		budget: { floor: 2, steered: 24 },
 		kept: [],
 		kills: [
 			{

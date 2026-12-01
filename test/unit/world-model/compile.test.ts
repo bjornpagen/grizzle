@@ -129,7 +129,7 @@ export const theWorldsModelsCompileRulesCompileAWriteExactlyWhereTheModelAdmitsI
 			kind: "second-implementation",
 			name: "the worlds model's compile rules, against grizzle's served compile of the write"
 		},
-		budget: { runs: 80, steered: 16 },
+		budget: { floor: 20, steered: 16 },
 		kept: [
 			{
 				token: ReplayToken(

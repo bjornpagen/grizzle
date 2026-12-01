@@ -5,7 +5,12 @@ import type { Situations } from "@bjornpagen/testing/features"
 import { type Aimed, array, constant, type Gen, int, map, oneOf } from "@bjornpagen/testing/gen"
 import { type PctSchedule, pctSchedule } from "@bjornpagen/testing/interleave"
 import { multisetOf } from "@bjornpagen/testing/matcher"
-import { type Case, type Kill, property } from "@bjornpagen/testing/property"
+import {
+	type Case,
+	type ExploreStated,
+	type Kill,
+	type Property
+} from "@bjornpagen/testing/property"
 import { type Swarm, swarm, swarmChoice } from "@bjornpagen/testing/swarm"
 import {
 	Array as Arr,
@@ -90,7 +95,11 @@ import {
 } from "#test/support/schedules/interleave.ts"
 import { type Rig, rigIn, rigTemplate } from "#test/support/schedules/rig.ts"
 import { type PsqlProcessError, reportedOwnerOf } from "#test/support/substrate/errors.ts"
-import { Substrate, type SubstrateCase } from "#test/support/substrate/substrate.ts"
+import {
+	Substrate,
+	type SubstrateCase,
+	type TemplateNeed
+} from "#test/support/substrate/substrate.ts"
 import { untilAnswered } from "#test/support/transient.ts"
 
 import { openServed } from "#adapter/db/served.ts"
@@ -289,9 +298,27 @@ export const stated = (apply: Program["apply"], ops: ReadonlyArray<PlatformOp>):
 	program(apply, () => ops)
 
 /** One write of the application, as a grizzle writer and as a direct writer make it. */
+/** The application's program kinds a race writes (world.ts), each a feature and a report's name. */
+export type WriteKind =
+	| "usage"
+	| "usage again"
+	| "quoted usage"
+	| "rate split"
+	| "second split"
+	| "card retired"
+	| "cap put"
+	| "cap put again"
+	| "caps given"
+	| "expiry"
+	| "refund"
+	| "pay"
+	| "dispute"
+	| "void"
+	| "revoke"
+
 export interface Write {
-	/** The program kind, for features and reports: "usage", "caps given", "refund", ... */
-	readonly kind: string
+	/** The program kind, for features and reports. */
+	readonly kind: WriteKind
 	readonly label: string
 	readonly grizzle: GrizzleWrite
 	/**
@@ -411,12 +438,12 @@ export const explainedIds = (e: ExplainedRun): ReadonlyArray<number> =>
  * A race: the initial state, its transactions, and its specification on every explained run, which names why the run departs
  * from it (or none) and what the run reached.
  */
-export interface Race {
+export interface Race<P extends string> {
 	readonly initial: PlatformFacts
 	readonly txns: ReadonlyArray<RaceTxn>
 	readonly judge: (e: ExplainedRun) => {
 		readonly departure: string | undefined
-		readonly reached: ReadonlyArray<RaceFeature>
+		readonly reached: ReadonlyArray<RaceFeature<P>>
 	}
 }
 
@@ -426,20 +453,20 @@ export interface Race {
  * checked; two transactions that overlapped in real time, a deadlock PostgreSQL broke, a lock wait; exact repeats run;
  * and what the race's own specification reached.
  */
-export type RaceFeature =
+export type RaceFeature<P extends string> =
 	| "every interleaving"
 	| "pct"
-	| `write: ${string}`
+	| `write: ${WriteKind}`
 	| `${WriterSpec["kind"]} ${Observed["kind"]}`
 	| `law family hit: ${LawFamily}`
 	| `aborted with ${"40001" | "40P01"}`
-	| `retried after ${string}`
+	| `retried after ${TransientTag}`
 	| `direct checked ${Checked}`
 	| "overlapping"
 	| "deadlock"
 	| "blocked"
 	| "exact repeats"
-	| `planted: ${string}`
+	| `planted: ${P}`
 
 const writerFeatures = ["grizzle", "direct", "at COMMIT", "before COMMIT"] as const
 type WriterFeature = (typeof writerFeatures)[number]
@@ -1196,7 +1223,7 @@ type Placed =
 			readonly checked: Checked
 	  }
 
-const placedTxns = (race: Race): ReadonlyArray<Placed> => {
+const placedTxns = <P extends string>(race: Race<P>): ReadonlyArray<Placed> => {
 	let grizzles = 0
 	let directs = 0
 	return Arr.map(race.txns, (txn, id): Placed =>
@@ -1471,7 +1498,11 @@ const explain = (
 	return { order: Arr.map(explained.order, (r) => r.id), states: explained.states, refusals }
 }
 
-const noteRun = (e: ExplainedRun, run: Interleaving, note: (f: RaceFeature) => void): void => {
+const noteRun = (
+	e: ExplainedRun,
+	run: Interleaving,
+	note: (f: RaceFeature<never>) => void
+): void => {
 	if (run.waits.length > 0) {
 		note("blocked")
 	}
@@ -1540,7 +1571,7 @@ const exactRepeats = (
 const exhaustiveMoves = 5
 
 /** One race case on the installation: it opens the case's writers, explores the race, and notes what it reached. */
-const runRace = (i: RaceInstall, race: Race, c: Case<RaceFeature>) =>
+const runRace = <P extends string>(i: RaceInstall, race: Race<P>, c: Case<RaceFeature<P>>) =>
 	Effect.gen(function* () {
 		const connected = yield* connect(i)
 		const placed = placedTxns(race)
@@ -1560,7 +1591,7 @@ const runRace = (i: RaceInstall, race: Race, c: Case<RaceFeature>) =>
 				? every
 				: { kind: "pct", schedule: c.draw(raceSchedule(txns, moves)), nature: c }
 		c.note(strategy.kind === "every" ? "every interleaving" : "pct")
-		const reached: Array<RaceFeature> = []
+		const reached: Array<RaceFeature<P>> = []
 		const direct: Partial<Record<DirectSession, DirectActor>> = {}
 		const grizzle: Partial<Record<GrizzleSession, GrizzleActor>> = {}
 		for (const p of placed) {
@@ -1694,18 +1725,29 @@ const runsPerTest = 40
  *
  * Its pre-conversion budget: runs 40, coverage cases 40 (test/schedules/platform/support.ts at 1061bc026).
  */
-export const raceSuite = <S>(suite: {
-	readonly sketch: Gen<S> | Aimed<S, RaceFeature>
-	readonly resolve: (sketch: S) => Gen<Race>
-	readonly required: Situations<RaceFeature>
-	/** The bugs the suite must catch, each an engine mutant its races rule out. */
-	readonly kills: ReadonlyArray<Kill>
-}) =>
-	property.explore(suite.sketch, {
+export const raceSuite = <S, const P extends string>(
+	suite: {
+		readonly sketch: Gen<S> | Aimed<S, RaceFeature<P>>
+		readonly resolve: (sketch: S) => Gen<Race<P>>
+		readonly required: Situations<RaceFeature<P>>
+		/** The bugs the suite must catch, each an engine mutant its races rule out. */
+		readonly kills: ReadonlyArray<Kill>
+	},
+	explore: (
+		space: Gen<S> | Aimed<S, RaceFeature<P>>,
+		spec: ExploreStated<
+			S,
+			RaceFeature<P>,
+			{ rigged: TemplateNeed<SubstrateCase<Generated>> },
+			unknown
+		>
+	) => Property
+): Property =>
+	explore(suite.sketch, {
 		needs: { rigged: Substrate.fresh(racesRig) },
 		situations: suite.required,
 		check:
-			({ rigged }, c: Case<RaceFeature>) =>
+			({ rigged }, c: Case<RaceFeature<P>>) =>
 			(sketch) =>
 				Effect.scoped(
 					Effect.flatMap(rigged, (taken) =>
@@ -1722,13 +1764,13 @@ export const raceSuite = <S>(suite: {
 			kind: "second-implementation",
 			name: "the host billing model applying a serial order that respects real time explains every run"
 		},
-		budget: { runs: runsPerTest, steered: runsPerTest },
+		budget: { floor: Math.ceil(runsPerTest / 4), steered: runsPerTest },
 		kept: [],
 		kills: suite.kills
 	})
 
 /** The features every platform race suite reaches. */
-export const commonRequired: Arr.NonEmptyReadonlyArray<RaceFeature> = [
+export const commonRequired: Arr.NonEmptyReadonlyArray<RaceFeature<never>> = [
 	"overlapping",
 	"grizzle accepted",
 	"grizzle refused",

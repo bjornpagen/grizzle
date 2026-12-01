@@ -81,7 +81,7 @@ export const aRuleOverAQuerysWitnessesAreTheShapesItsArmsGiveItsViolationEveryOc
 		),
 		{
 			needs: {},
-			budget: { runs: 200, steered: situations.length },
+			budget: { floor: 50, steered: situations.length },
 			situations,
 			check: (_, k: Case<Feature>) => (plan) =>
 				Effect.sync(() => {

@@ -24,8 +24,9 @@ import { membersWithin, minimalDfa } from "@bjornpagen/grizzle-text/regex/dfa"
 import { regexDfaLimits } from "@bjornpagen/grizzle-text/regex/limits"
 import { buildNfa, type Nfa } from "@bjornpagen/grizzle-text/regex/nfa"
 import { parsePattern } from "@bjornpagen/grizzle-text/regex/parse"
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
+import { allOf, assertThat, isSortedBy, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Order } from "effect"
 import { callCounts } from "#test/support/kernel/calls.ts"
@@ -130,9 +131,12 @@ export const theCanonicalDfaOfAnAlternationOfWordsHoldsExactlyItsWordsInOneState
 					const label = sourceOf(alternation)
 					const outcome = minimalDfa(nfaOf(alternation), regexDfaLimits)
 					assert.ok(outcome.kind === "minimal", `${label}: within the limits`)
-					assert.deepEqual(
-						membersWithin(outcome.dfa, 0, Number.MAX_SAFE_INTEGER),
-						Arr.sort(words, Order.String),
+					assertThat(
+						defined(
+							membersWithin(outcome.dfa, 0, Number.MAX_SAFE_INTEGER),
+							`${label}: its members`
+						),
+						allOf([isSortedBy(Order.String), multisetOf(words)]),
 						`${label}: exactly its words`
 					)
 					assert.equal(

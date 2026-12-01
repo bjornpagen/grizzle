@@ -40,7 +40,7 @@ export const errorRendering = property.explore(aimedFailings, {
 		name: "design 7.4's text and JSON forms of each error, scrubbed, sanitized, with its exit"
 	},
 	kept: [],
-	budget: { runs: 42, steered: 42 },
+	budget: { floor: 11, steered: 42 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/redact.ts",

@@ -142,7 +142,7 @@ export const formDataBody = property.explore(formDataSpace, {
 		name: "a multipart reader of RFC 2046's delimiters over the design 6.3 parts a reference writes"
 	},
 	kept: [],
-	budget: { runs: 92, steered: 92 },
+	budget: { floor: 23, steered: 92 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",
@@ -265,7 +265,7 @@ export const mixedBody = property.explore(mixedSpace, {
 		name: "a multipart reader of RFC 2046's delimiters over design 6.3's positional rules"
 	},
 	kept: [],
-	budget: { runs: 24, steered: 24 },
+	budget: { floor: 6, steered: 24 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",
@@ -363,7 +363,7 @@ export const formAssertion = property.explore(assertSpace, {
 		name: "design 4.5's form assertion over a checker of each part kind's schema, and ENC-10's split of keyed parts"
 	},
 	kept: [],
-	budget: { runs: 80, steered: 80 },
+	budget: { floor: 20, steered: 80 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",

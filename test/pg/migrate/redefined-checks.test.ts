@@ -48,7 +48,7 @@ export const redefinedChecksOverRedrawnColumns = property.explore(aimed(storedGe
 		"an owner the second fold keeps within the first CHECK",
 		"an owner of no members"
 	] satisfies ReadonlyArray<Reached<Feature>>,
-	budget: { runs: 4, steered: 12 },
+	budget: { floor: 1, steered: 12 },
 	check:
 		({ substrate }, c: Case<Feature>) =>
 		(stored: Stored) =>

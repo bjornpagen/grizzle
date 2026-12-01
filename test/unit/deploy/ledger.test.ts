@@ -34,7 +34,7 @@ import {
 export const theLedgersStateIsTheModelsForEveryLedgerAnApplyLeavesInAnyRowOrderAndRefusesEveryDamageNoApplyLeavesNamingItsFolder =
 	property.explore(ledgerSpace, {
 		needs: {},
-		budget: { runs: 300, steered: ledgerSituations.length },
+		budget: { floor: 75, steered: ledgerSituations.length },
 		situations: ledgerSituations satisfies ReadonlyArray<Reached<LedgerFeature>>,
 		check: (_, c: Case<LedgerFeature>) => (l) =>
 			Effect.sync(() => {

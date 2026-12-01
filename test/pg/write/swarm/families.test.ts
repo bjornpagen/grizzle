@@ -225,7 +225,7 @@ export const theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRo
 			kind: "second-implementation",
 			name: "the reference writer (families/fill.ts writtenRows) and the law model (laws/model.ts) over the facts written"
 		},
-		budget: { runs: 24, steered: 160 },
+		budget: { floor: 6, steered: 160 },
 		kept: [
 			{
 				token: ReplayToken(

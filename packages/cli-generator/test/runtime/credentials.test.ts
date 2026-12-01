@@ -118,7 +118,7 @@ export const credentialChoice = property.explore(
 			name: "design 6.5's run-time choice: file flag over variable over prompt, first full alternative, then anonymous, then CredentialMissing"
 		},
 		kept: [],
-		budget: { runs: 30, steered: 48 },
+		budget: { floor: 8, steered: 48 },
 		kills: [
 			{
 				file: "packages/cli-generator/src/runtime-src/runtime/auth.ts",
@@ -262,7 +262,7 @@ export const credentialPlacement = property.explore(
 			name: "a credential placement model: strip every managed name, then write each credential on a bound origin, refusing what no header or cookie carries"
 		},
 		kept: [],
-		budget: { runs: 30, steered: 40 },
+		budget: { floor: 8, steered: 40 },
 		kills: [
 			{
 				file: "packages/cli-generator/src/runtime-src/runtime/auth.ts",
@@ -410,7 +410,7 @@ export const plaintextHosts = property.explore(
 			name: "design 6.5's loopback hosts over every IPv4 notation, IPv6 form and localhost name; the R3 warning line"
 		},
 		kept: [],
-		budget: { runs: 15, steered: 24 },
+		budget: { floor: 4, steered: 24 },
 		kills: [
 			{
 				file: "packages/cli-generator/src/runtime-src/runtime/auth.ts",
@@ -479,7 +479,7 @@ export const sentCredentials = property.explore(
 			name: "send's contract: the choice, the credential gate per hop, the notices before the request, a scrubbed error body"
 		},
 		kept: [],
-		budget: { runs: 18, steered: 26 },
+		budget: { floor: 5, steered: 26 },
 		kills: [
 			{
 				file: "packages/cli-generator/src/runtime-src/runtime/output.ts",
@@ -556,7 +556,7 @@ export const authHelp = property.explore(
 			name: "the AUTH line: alternatives joined by or, uses by and, `no authentication` for `{}`, `[deprecated]` on a deprecated scheme"
 		},
 		kept: [],
-		budget: { runs: 4, steered: 12 },
+		budget: { floor: 1, steered: 12 },
 		kills: [
 			{
 				file: "packages/cli-generator/src/emit/help.ts",

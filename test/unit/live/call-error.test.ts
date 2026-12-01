@@ -325,7 +325,7 @@ export const aSessionNeverHadReadsAsTheOracleTablesKindAndReasonByItsSQLSTATEOrI
 			kind: "specification",
 			name: 'PostgreSQL 19\'s errcodes.txt and docs/errors-and-concurrency.md "Errors and outcomes", as a table of kinds and reasons'
 		},
-		budget: { runs: 400, steered: metSituations.length },
+		budget: { floor: 100, steered: metSituations.length },
 		kept: [],
 		kills: [
 			{

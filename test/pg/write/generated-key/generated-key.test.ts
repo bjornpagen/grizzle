@@ -91,7 +91,7 @@ export const aWriteMeetsAKeyOverGeneratedFieldsAtTheValuesPostgreSQLStoresInside
 			name: "the law model's add-wins transition over facts whose generated fields the model computes from their texts"
 		},
 		show: Formatter.format,
-		budget: { runs: 80, steered: 120 },
+		budget: { floor: 20, steered: 120 },
 		kept: [
 			{
 				token: ReplayToken(

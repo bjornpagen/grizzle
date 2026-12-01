@@ -85,7 +85,7 @@ export const theEncodersRefuseEveryValueWithAWordOfTheVocabularyOrAdmitItToAText
 			kind: "universal",
 			name: "a word of the codec's vocabulary, or a text that converts back and encodes to itself"
 		},
-		budget: { runs: 3000, steered: 0 },
+		budget: { floor: 750, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -129,7 +129,7 @@ export const theEncodersNameTheSlotAndTheWordInATemplateSlotsRefusalNeverTheValu
 			kind: "specification",
 			name: "the slot and the word named, the value's marker absent"
 		},
-		budget: { runs: 500, steered: 0 },
+		budget: { floor: 125, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -183,7 +183,7 @@ export const admissionReadsAValueOnceAdmitsAGettersFirstAnswerAndEncodesFromItHo
 			kind: "specification",
 			name: "the getter's first answer, as admission kept it"
 		},
-		budget: { runs: 300, steered: 0 },
+		budget: { floor: 75, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -231,7 +231,7 @@ export const factIdentityRefusesEveryFactWithAWordAndItsFieldOrAdmitsEveryFieldA
 			kind: "specification",
 			name: "a word and the field it refuses, or every field admitted"
 		},
-		budget: { runs: 1000, steered: 0 },
+		budget: { floor: 250, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -298,7 +298,7 @@ export const theTupleConverterConvertsEveryRowToAFrozenTupleEachPositionTheValue
 			kind: "universal",
 			name: "each cell's text encodes the value the tuple holds"
 		},
-		budget: { runs: 1000, steered: 0 },
+		budget: { floor: 250, steered: 0 },
 		kept: [],
 		kills: [
 			{

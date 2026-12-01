@@ -49,7 +49,7 @@ export const isolationGuard = property.explore(aimed(caseGen, aims), {
 		"a READ COMMITTED write refused by its table's guard after a migration"
 	] satisfies ReadonlyArray<Reached<Feature>>,
 	/** Its pre-conversion budget: runs 24, coverage cases 40 (isolation-guard.test.ts at bf4f43bb). */
-	budget: { runs: 24, steered: 40 },
+	budget: { floor: 6, steered: 40 },
 	check:
 		({ substrate }, cx: Case<Feature>) =>
 		(c) =>

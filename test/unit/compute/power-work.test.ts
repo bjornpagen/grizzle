@@ -43,7 +43,7 @@ import {
 export const numericPowersEvaluationDoesNoMoreDigitWorkThanNumericCDoesWithinTheMeasuredLimitForEveryPowerTheSuitesDraw =
 	property.explore(batchSpace, {
 		needs: {},
-		budget: { runs: 4, steered: situations.length },
+		budget: { floor: 1, steered: situations.length },
 		situations: situations satisfies ReadonlyArray<Reached<WorkFeature>>,
 		check: (_, c: Case<WorkFeature>) => (batch) =>
 			Effect.gen(function* () {

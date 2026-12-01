@@ -125,7 +125,7 @@ const plantMismatch = (
 export const declaredFunctions = property.explore(functionCaseSpace, {
 	needs: { caseSubstrate: Substrate.fresh(baseSubstrate) },
 	situations: features satisfies ReadonlyArray<Reached<FunctionFeature>>,
-	budget: { runs: 24, steered: features.length },
+	budget: { floor: 6, steered: features.length },
 	check:
 		({ caseSubstrate }, cx: Case<FunctionFeature>) =>
 		(c) =>

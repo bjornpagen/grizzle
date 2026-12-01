@@ -82,7 +82,7 @@ export const aFailuresMessageStatesACompileErrorByItsReasonLocationAndSentenceAC
 			kind: "specification",
 			name: "the reason's tag, its location formatted, its sentence (compileReasonText) and a collision's other location, each in the report"
 		},
-		budget: { runs: 80, steered: compileErrorSituations.length },
+		budget: { floor: 20, steered: compileErrorSituations.length },
 		kept: [],
 		kills: [
 			{
@@ -139,7 +139,7 @@ export const aFailuresMessageStatesATaggedFailureByItsTagAndEveryFieldDownTheCha
 			kind: "specification",
 			name: "the tag, every field and every cause's facts, each in the report"
 		},
-		budget: { runs: 80, steered: taggedSituations.length },
+		budget: { floor: 20, steered: taggedSituations.length },
 		kept: [],
 		kills: [
 			{
@@ -185,7 +185,7 @@ export const aFailuresMessageStatesAnEndThatIsNoErrorOrAnErrorOfNoMessageByWhatI
 				}
 			}),
 		oracle: { kind: "specification", name: "the end's own formatting, in the report" },
-		budget: { runs: 60, steered: endSituations.length },
+		budget: { floor: 15, steered: endSituations.length },
 		kept: [],
 		kills: [
 			{

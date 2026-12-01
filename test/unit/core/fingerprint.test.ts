@@ -70,7 +70,7 @@ export const fingerprintsCoverEveryPartTheSpecificationNamesAndNothingElse = pro
 	partsGen,
 	{
 		needs: {},
-		budget: { runs: 400, steered: 400 },
+		budget: { floor: 100, steered: 400 },
 		situations: changes satisfies ReadonlyArray<Reached<Change>>,
 		check:
 			(_, c: Case<Change>) =>
@@ -136,7 +136,7 @@ export const fingerprintsSeparateTheirDomainsAndRefuseADomainOfNoSingleLine = pr
 	domainGen,
 	{
 		needs: {},
-		budget: { runs: 200, steered: 200 },
+		budget: { floor: 50, steered: 200 },
 		situations: ["two domains", "an empty domain", "a domain of two lines"] satisfies ReadonlyArray<
 			Reached<DomainFeature>
 		>,
@@ -227,7 +227,7 @@ export const aDigestAllocatesNoHeapForEachCharacterOfTheStringsItEncodes = prope
 	longStringGen,
 	{
 		needs: {},
-		budget: { runs: 16, steered: 0 },
+		budget: { floor: 4, steered: 0 },
 		situations: [],
 		check: () => (unit) =>
 			Effect.sync(() => {
@@ -419,7 +419,7 @@ const statedMargin = 64
 export const aDigestOverACanonicalTextPastV8sLongestStringIsADigestWhereEncodeWhichBuildsItRefusesIt =
 	property.explore(pastLongestGen, {
 		needs: {},
-		budget: { runs: 1, steered: 0 },
+		budget: { floor: 1, steered: 0 },
 		situations: [],
 		check: () => (p) =>
 			Effect.sync(() => {

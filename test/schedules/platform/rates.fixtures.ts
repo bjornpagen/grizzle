@@ -21,6 +21,14 @@ import { FAR, JAN } from "#test/support/platform/generate.ts"
 import { rowsIn, type State } from "#test/support/platform/laws.ts"
 import { chargeOf, platformRange, type RangeV } from "#test/support/platform/model.ts"
 
+/** What this suite's own specification reaches, beside the races every suite notes: its planted situations. */
+type Planted =
+	| "a request at the split priced by the new rate"
+	| "a request at the split priced by the old rate"
+	| "a request priced after the card's end refused"
+	| "a retirement refused by the charges it priced"
+	| "a second split refused"
+
 /** The change's instant, an hour into the month, and the second split's, half an hour later. */
 const splitAt = JAN + 3600n
 
@@ -102,7 +110,7 @@ interface Priced {
 }
 
 export const resolveRates =
-	(k: RateSketch): Gen<Race> =>
+	(k: RateSketch): Gen<Race<Planted>> =>
 	(source) => {
 		const on = (feature: OpFeature): boolean => source.draw(keep(k.ops, feature))
 		const initial = W.world(1_000_000_000n)
@@ -156,9 +164,12 @@ const judgeRates = (
 	e: ExplainedRun,
 	changes: ReadonlyArray<Change>,
 	requests: ReadonlyArray<Priced>
-): { readonly departure: string | undefined; readonly reached: ReadonlyArray<RaceFeature> } => {
+): {
+	readonly departure: string | undefined
+	readonly reached: ReadonlyArray<RaceFeature<Planted>>
+} => {
 	const committed = committedOf(e)
-	const reached: Array<RaceFeature> = []
+	const reached: Array<RaceFeature<Planted>> = []
 	const accepted = Arr.filter(changes, (c) => ranOf(e, c.id).observed.kind === "accepted")
 	/**
 	 * The cards cover all of time from January on, each meeting the next, up to the retirement's end if it committed.

@@ -364,7 +364,7 @@ export const theSessionPoolKeepsExactlyTheOpenConnectionsAndRecoversFromEveryInt
 			kind: "second-implementation",
 			name: "a model of the leases held, against the server's open connections and pg's Pool's counts"
 		},
-		budget: { runs: 40, steered: situations.length },
+		budget: { floor: 10, steered: situations.length },
 		kept: [
 			{
 				token: ReplayToken(

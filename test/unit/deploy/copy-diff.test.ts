@@ -28,7 +28,7 @@ import {
 export const oneChangeToAnAxissCopiesOrAMembersGeneratedFieldTouchesOnlyItAndWhatReadsIt =
 	property.explore(copyCases, {
 		needs: {},
-		budget: { runs: 200, steered: copySituations.length },
+		budget: { floor: 50, steered: copySituations.length },
 		situations: copySituations satisfies ReadonlyArray<Reached<CopyFeature>>,
 		check: (_, c: Case<CopyFeature>) => (copyCase) =>
 			Effect.sync(() => {

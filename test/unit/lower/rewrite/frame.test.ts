@@ -176,7 +176,7 @@ export const aDAGsRootsARootStaysAtItsPositionAmongTheDAGsRootsWhenARewriteRepla
 export const determinismTheSameInputRewritesToTheSameDAGCertificatesAndSQLRunAfterRun =
 	property.explore(queryCaseGen(defaultGenConfig), {
 		needs: { passesNeed },
-		budget: { runs: 120, steered: 0 },
+		budget: { floor: 30, steered: 0 },
 		situations: [],
 		check:
 			({ passesNeed }) =>
@@ -241,7 +241,7 @@ export const determinismTheSameInputRewritesToTheSameDAGCertificatesAndSQLRunAft
 export const determinismAFrameThatChangesNothingInADAGAFrameDeliveredDeliversItAgainAsCollectingAndAnnotatingWould =
 	property.explore(queryCaseGen(defaultGenConfig), {
 		needs: {},
-		budget: { runs: 60, steered: 60 },
+		budget: { floor: 15, steered: 60 },
 		situations: ["a pass delivered the settled DAG"] satisfies ReadonlyArray<Reached<FrameFeature>>,
 		check: (_, c: Case<FrameFeature>) => (q) =>
 			Effect.sync(() => {
@@ -298,7 +298,7 @@ export const determinismAFrameThatChangesNothingInADAGAFrameDeliveredDeliversItA
 export const determinismAPassComputedColdFromAFreshCopyOfADAGEqualsThePassComputedWarmFromTheCachedOne =
 	property.explore(queryCaseGen(defaultGenConfig), {
 		needs: { chainNeed },
-		budget: { runs: 150, steered: 150 },
+		budget: { floor: 38, steered: 150 },
 		situations: ["a pass changed the DAG"] satisfies ReadonlyArray<Reached<FrameFeature>>,
 		check:
 			({ chainNeed }, c: Case<FrameFeature>) =>
@@ -357,7 +357,7 @@ export const determinismAPassComputedColdFromAFreshCopyOfADAGEqualsThePassComput
 export const aFinishAfterAnEditKeepsTheNodeOfEveryCellTheEditLeftAsItWasAndFoldsTheRedefinedCellAndEveryCellAboveItAnew =
 	property.explore(queryCaseGen(defaultGenConfig), {
 		needs: {},
-		budget: { runs: 120, steered: 120 },
+		budget: { floor: 30, steered: 120 },
 		situations: [
 			"a redefinition that changes a node's content",
 			"a cell an edit kept",
@@ -493,7 +493,7 @@ export const aFinishAfterAnEditKeepsTheNodeOfEveryCellTheEditLeftAsItWasAndFolds
 export const aRewriteReadsHowEachCellIsReadOffTheStatesCellsWorkedOutOnceAStateAndComputesNoDemand =
 	property.explore(queryCaseGen(defaultGenConfig), {
 		needs: {},
-		budget: { runs: 120, steered: 120 },
+		budget: { floor: 30, steered: 120 },
 		situations: [
 			"a simplification that rewrote",
 			"a simplification that changed nothing"
@@ -576,7 +576,7 @@ export const howEachCellIsReadIsTheEditorsReachKeptAsEveryEditMovesItAndAStateRe
 		(s) => ({ query: s.draw(queryCaseGen(defaultGenConfig)), edits: s.draw(reachEdits) }),
 		{
 			needs: {},
-			budget: { runs: 120, steered: 120 },
+			budget: { floor: 30, steered: 120 },
 			situations: [
 				"a cell's inputs taken out of reach",
 				"a cell's inputs brought back into reach",
@@ -765,7 +765,7 @@ export const howEachCellIsReadIsTheEditorsReachKeptAsEveryEditMovesItAndAStateRe
 export const aRedirectionRewritesExactlyTheCellsThatReadTheRedirectedCellAndLeavesEveryOtherCellsNodeAsItWas =
 	property.explore(queryCaseGen(defaultGenConfig), {
 		needs: {},
-		budget: { runs: 120, steered: 120 },
+		budget: { floor: 30, steered: 120 },
 		situations: [
 			"a reader through a data edge",
 			"a reader through a column reference",
@@ -862,7 +862,7 @@ export const aRedirectionRewritesExactlyTheCellsThatReadTheRedirectedCellAndLeav
 export const theSimplificationPotentialReadsEachFilterOnceWhileItsInputHoldsOneNodeAndIsAtEveryStateThePotentialReadAfresh =
 	property.explore(queryCaseGen(defaultGenConfig), {
 		needs: {},
-		budget: { runs: 120, steered: 120 },
+		budget: { floor: 30, steered: 120 },
 		situations: [
 			"a simplification that rewrote",
 			"a filter read again over its input's new node"
@@ -989,7 +989,7 @@ export const aRewriteReadsEachStatesReadersOffItsCellsWorkedOutAtMostOnceAState 
 	queryCaseGen(defaultGenConfig),
 	{
 		needs: {},
-		budget: { runs: 120, steered: 120 },
+		budget: { floor: 30, steered: 120 },
 		situations: readersFeatures satisfies ReadonlyArray<Reached<ReadersFeature>>,
 		check: (_, c: Case<ReadersFeature>) => (generated) =>
 			Effect.gen(function* () {
@@ -1038,7 +1038,7 @@ export const aStateOfTheCellsReadsWhatEachNodeReadsOffTheNodeWorkedOutOnceANode 
 	queryCaseGen(defaultGenConfig),
 	{
 		needs: {},
-		budget: { runs: 120, steered: 120 },
+		budget: { floor: 30, steered: 120 },
 		situations: ["a pass that set a node"] satisfies ReadonlyArray<
 			Reached<"a pass that set a node">
 		>,

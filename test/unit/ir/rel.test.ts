@@ -79,7 +79,7 @@ const keepingSituations: ReadonlyArray<Reached<`keeps rows of a ${RelKind}` | "k
 export const theRelNodeFamilyListsANodesEdgesAndExpressionsExactlyAsItsStructuralMapMeetsThemAndRestatesItUnchanged =
 	property.explore(aimedDags(nodeKinds), {
 		needs: {},
-		budget: { runs: 100, steered: nodeKinds.length },
+		budget: { floor: 25, steered: nodeKinds.length },
 		situations: nodeKinds,
 		check: (_, c: Case<`a ${RelKind}`>) => (dag) =>
 			Effect.sync(() => {
@@ -144,7 +144,7 @@ export const theRelNodeFamilyListsANodesEdgesAndExpressionsExactlyAsItsStructura
 export const theRelNodeFamilyKeepsRowsOnlyOfADataInputWhoseHeadingIsItsOwnForEveryKind =
 	property.explore(aimedDags(keepingSituations), {
 		needs: {},
-		budget: { runs: 100, steered: keepingSituations.length },
+		budget: { floor: 25, steered: keepingSituations.length },
 		situations: keepingSituations,
 		check: (_, c: Case<`keeps rows of a ${RelKind}` | "keeps every row">) => (dag) =>
 			Effect.sync(() => {

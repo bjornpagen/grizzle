@@ -73,7 +73,7 @@ export const serversRules = property.explore(serversSpace, {
 		name: "design 6.4's server levels and baked-default rules, applied to the drawn templates"
 	},
 	kept: [],
-	budget: { runs: 72, steered: 512 },
+	budget: { floor: 18, steered: 512 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/normalize/servers.ts",

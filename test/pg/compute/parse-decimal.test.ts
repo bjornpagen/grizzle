@@ -120,7 +120,7 @@ export const computeParseDecimalOnPostgreSQL19TheParsesSQLAStoredRangeTheHostEva
 			kind: "second-implementation",
 			name: "XML Schema 1.1's decimal lexical mapping in BigInt, against the host evaluator, the parse's SQL and a stored range's generated fields"
 		},
-		budget: { runs: 1, steered: features.length },
+		budget: { floor: 1, steered: features.length },
 		kept: [
 			{
 				token: ReplayToken(

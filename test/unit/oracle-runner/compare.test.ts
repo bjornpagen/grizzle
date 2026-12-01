@@ -81,7 +81,7 @@ export const rowMultisetsNameExactlyTheRowsEachSideHoldsMoreOftenAgainstACountBy
 			kind: "second-implementation",
 			name: "a count of each row, compared as multisets"
 		},
-		budget: { runs: 400, steered: 0 },
+		budget: { floor: 100, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -138,7 +138,7 @@ export const canonicalCellKeyedSetsAgreeExactlyWhenEachRunsCellsSpellASetOfValue
 			kind: "second-implementation",
 			name: "a count of the value classes each run's cells spell"
 		},
-		budget: { runs: 400, steered: 0 },
+		budget: { floor: 100, steered: 0 },
 		kept: [],
 		kills: [
 			{

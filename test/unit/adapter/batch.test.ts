@@ -96,7 +96,7 @@ export const aFlightKeepsItsPromiseAtEveryInterruptionPointOfDrawnFlights = prop
 			kind: "second-implementation",
 			name: "the flight model (test/support/flight/model.ts) over the answers made and given"
 		},
-		budget: { runs: 500, steered: drawnRequired.length },
+		budget: { floor: 125, steered: drawnRequired.length },
 		kept: [
 			{
 				token: ReplayToken(
@@ -199,7 +199,7 @@ export const joinedFlightsSendEveryPartsStatementsInPartOrderAndHandEachPartExac
 			kind: "specification",
 			name: "each part's statements in part order, and each part's own outcomes back"
 		},
-		budget: { runs: 200, steered: 0 },
+		budget: { floor: 50, steered: 0 },
 		kept: [],
 		kills: [
 			{

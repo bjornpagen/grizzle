@@ -215,7 +215,7 @@ export const theIsolationCertifierRunsARoleREADCOMMITTEDExactlyWhenEveryConditio
 		),
 		{
 			needs: {},
-			budget: { runs: 500, steered: 500 },
+			budget: { floor: 125, steered: 500 },
 			situations: [
 				"a role certified READ COMMITTED",
 				...Arr.map(conditions, (c) => `a role SERIALIZABLE by ${c}` as const),
@@ -677,7 +677,7 @@ export const theIsolationCertifierRunsARoleREADCOMMITTEDExactlyWhenEveryConditio
 export const theIsolationCertifierRunsARoleWithAChangeMemberThatHasNoREADCOMMITTEDFormSERIALIZABLEFromTheFirstRoundNamingEachSuchMemberAndJudgesTheOthersByItsSERIALIZABLEFormAlone =
 	property.explore(formCaseGen, {
 		needs: {},
-		budget: { runs: 300, steered: 300 },
+		budget: { floor: 75, steered: 300 },
 		situations: [
 			"a role SERIALIZABLE by form",
 			"a role certified READ COMMITTED beside a role with no READ COMMITTED form",
@@ -786,7 +786,7 @@ export const theIsolationCertifierReadsAStatementsQueryCTEInstancesAsTheirExpans
 		]),
 		{
 			needs: {},
-			budget: { runs: 500, steered: 500 },
+			budget: { floor: 125, steered: 500 },
 			situations: [
 				"an instance read at two sites",
 				"an instance read beneath a probe of its site",

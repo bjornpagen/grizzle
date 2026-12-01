@@ -16,31 +16,35 @@
  * UPDATE in place, its debits kept), and a request submitted twice.
  */
 
+import { property } from "@bjornpagen/testing/property"
 import { commonRequired, raceSuite } from "#test/schedules/platform/support.ts"
 
 import { creditSketchGen, resolveCredits } from "#test/schedules/platform/credits.fixtures.ts"
 
-export const usageAgainstCreditGrantsEveryRaceIsExplainedByTheBillingModelAndConverges = raceSuite({
-	sketch: creditSketchGen,
-	resolve: resolveCredits,
-	required: [
-		...commonRequired,
-		"law family hit: check",
-		"law family hit: coverage",
-		"planted: a grant debited to its last micro",
-		"planted: a request one micro over its grant refused",
-		"planted: an event split across two grants",
-		"planted: a debit outside its grant's validity refused",
-		"write: expiry",
-		"write: usage again"
-	],
-	kills: [
-		{
-			file: "packages/engine/src/physical/ddl/tables.ts",
-			original:
-				'\t\tdeclareInline(inline, relation.name, constraint)\n\t\tplans.push({ kind: "inlineCheck"',
-			replacement: '\t\tplans.push({ kind: "inlineCheck"',
-			why: "A row check is planned but never declared: GrantWithinAmount stands nowhere, so requests that together over-debit the grant are all recorded, which no serial order of them does."
-		}
-	]
-})
+export const usageAgainstCreditGrantsEveryRaceIsExplainedByTheBillingModelAndConverges = raceSuite(
+	{
+		sketch: creditSketchGen,
+		resolve: resolveCredits,
+		required: [
+			...commonRequired,
+			"law family hit: check",
+			"law family hit: coverage",
+			"planted: a grant debited to its last micro",
+			"planted: a request one micro over its grant refused",
+			"planted: an event split across two grants",
+			"planted: a debit outside its grant's validity refused",
+			"write: expiry",
+			"write: usage again"
+		],
+		kills: [
+			{
+				file: "packages/engine/src/physical/ddl/tables.ts",
+				original:
+					'\t\tdeclareInline(inline, relation.name, constraint)\n\t\tplans.push({ kind: "inlineCheck"',
+				replacement: '\t\tplans.push({ kind: "inlineCheck"',
+				why: "A row check is planned but never declared: GrantWithinAmount stands nowhere, so requests that together over-debit the grant are all recorded, which no serial order of them does."
+			}
+		]
+	},
+	property.explore
+)

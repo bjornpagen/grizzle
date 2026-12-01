@@ -53,7 +53,7 @@ import {
 export const aRelationsRowsFitOneHeapTupleARowIsRefusedExactlyWhenItTakesMoreThanTheLimitAtTheBoundary =
 	property.explore(columnsSpace, {
 		needs: {},
-		budget: { runs: 300, steered: features.length },
+		budget: { floor: 75, steered: features.length },
 		situations: features satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, c: Case<Feature>) => (columns) =>
 			Effect.sync(() => {
@@ -105,7 +105,7 @@ export const aRelationsRowsFitOneHeapTupleARowIsRefusedExactlyWhenItTakesMoreTha
 export const aRelationsRowsFitOneHeapTupleTheLawModelAdmitsARelationWhoseRowReachesMaxHeapTupleSizeAndRefusesOneABigintPastIt =
 	property.explore(boundSpace, {
 		needs: {},
-		budget: { runs: 40, steered: boundFeatures.length },
+		budget: { floor: 10, steered: boundFeatures.length },
 		situations: boundFeatures satisfies ReadonlyArray<Reached<BoundFeature>>,
 		check:
 			(_, c: Case<BoundFeature>) =>

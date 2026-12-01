@@ -120,7 +120,7 @@ export const callsThatStampOneScopesKeyTakeTurnsAndStampAsTheirSerialRunInCommit
 			kind: "specification",
 			name: "the serial run of the committed calls in commit order: each scope key's instants rise from the first call's clock across every clock and child of the scope, each the greater of its clock and one past the one before, each group's places from 0, no stamp lost or repeated; every call succeeds at READ COMMITTED, and at SERIALIZABLE a call after a committed stamp of its key is refused with 40001; a call at one key waits on an open one before it, and one at another key waits on none"
 		},
-		budget: { runs: 1, steered: raceSituations.length },
+		budget: { floor: 1, steered: raceSituations.length },
 		kept: [],
 		kills: [
 			{

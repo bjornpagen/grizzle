@@ -43,7 +43,7 @@ export const aReadsStatementScansEachRelationAtMostOncePerOccurrenceItsDefinitio
 			kind: "postgresql",
 			name: "PostgreSQL's generic plan of each read's statement, its scans by relation against its definition's occurrences"
 		},
-		budget: { runs: 16, steered: 16 },
+		budget: { floor: 4, steered: 16 },
 		show: Formatter.format,
 		kept: [
 			{

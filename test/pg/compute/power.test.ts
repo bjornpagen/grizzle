@@ -167,7 +167,7 @@ export const numericPowerAgainstPostgreSQL19AgreesOnTheValueDisplayScaleAndFailu
 			kind: "postgresql",
 			name: "power's value or failure, beside the reference evaluator"
 		},
-		budget: { runs: 1, steered: powerSituations.length },
+		budget: { floor: 1, steered: powerSituations.length },
 		kept: [
 			{
 				token: ReplayToken(
@@ -279,7 +279,7 @@ export const numericPowerAgainstPostgreSQL19NeverProvesAPowerOverAGuardedBaseTha
 					)
 				),
 		oracle: { kind: "postgresql", name: "power's failure at the guard's ends" },
-		budget: { runs: 1, steered: guardedSituations.length },
+		budget: { floor: 1, steered: guardedSituations.length },
 		kept: [
 			{
 				token: ReplayToken(
@@ -406,7 +406,7 @@ export const numericPowerAgainstPostgreSQL19NeverProvesAFloatPowerOverBasesOfEve
 			kind: "postgresql",
 			name: "dpow's 22003 on a zero result of a nonzero base or an infinite one (float.c)"
 		},
-		budget: { runs: 1, steered: floatSituations.length },
+		budget: { floor: 1, steered: floatSituations.length },
 		kept: [
 			{
 				token: ReplayToken(

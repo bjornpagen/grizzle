@@ -50,7 +50,7 @@ export const normalizationAgainstTheAddWinsMeaningRefusesOnlyWhatAddWinsRejectsW
 		]),
 		{
 			needs: {},
-			budget: { runs: 1500, steered: 300 },
+			budget: { floor: 375, steered: 300 },
 			situations: [
 				"two strata",
 				"three strata",
@@ -103,7 +103,7 @@ export const normalizationAgainstTheAddWinsMeaningRefusesAPlantedFactNoRelationA
 			[source.draw(array(memberGen, { min: 0, max: 2 })), source.draw(element(faults))] as const,
 		{
 			needs: {},
-			budget: { runs: 200, steered: 100 },
+			budget: { floor: 50, steered: 100 },
 			situations: faults satisfies ReadonlyArray<Reached<Fault>>,
 			check:
 				(_, c: Case<Fault>) =>

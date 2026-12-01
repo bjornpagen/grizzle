@@ -60,7 +60,7 @@ export const informationalAccounting = property.explore(informationalSpace, {
 		name: "design 2.4's accounting of informational elements, in the walk's fixed order"
 	},
 	kept: [],
-	budget: { runs: 36, steered: 256 },
+	budget: { floor: 9, steered: 256 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/normalize/informational.ts",

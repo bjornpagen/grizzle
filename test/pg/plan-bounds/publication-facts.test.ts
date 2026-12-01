@@ -38,7 +38,7 @@ export const noStatementACallSendsDerivesAPublicationFactAgain = property.explor
 		kind: "postgresql",
 		name: "PostgreSQL's generic plan of every statement a call sends, and the installation's holding of the publication fact"
 	},
-	budget: { runs: 8, steered: 8 },
+	budget: { floor: 2, steered: 8 },
 	show: Formatter.format,
 	kept: [],
 	kills: [

@@ -105,7 +105,7 @@ export const aCallOfANumericOfNoTypmodPassesItsValueAsItIsThroughReadsAndWrites 
 	{
 		needs: Substrate.oneOf({ numeric: numericTemplate }, Substrate.fresh),
 		situations: features,
-		budget: { runs: 16, steered: features.length },
+		budget: { floor: 4, steered: features.length },
 		check: (templates, notes: Case<NumericSituation>) => (c) =>
 			Effect.scoped(
 				Effect.gen(function* () {

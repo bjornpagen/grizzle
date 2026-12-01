@@ -174,7 +174,7 @@ export const anHTTPHandlersRoutesAreExactlyTheServedMembersAndEveryRequestIsAnsw
 				kind: "specification",
 				name: "the served file's members, their roles' contexts, and the order of a call's checks"
 			},
-			budget: { runs: 60, steered: 0 },
+			budget: { floor: 15, steered: 0 },
 			kept: [],
 			kills: [
 				{

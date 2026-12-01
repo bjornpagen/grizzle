@@ -304,7 +304,7 @@ export const twoWritersStampingOneGroupsPlaceStampItsPlacesGaplessFromItsHeadInT
 			kind: "specification",
 			name: "a group's places run on from its head, one per call, in commit order, two calls at one group taking turns at its head, none retried"
 		},
-		budget: { runs: 100, steered: 100 },
+		budget: { floor: 25, steered: 100 },
 		kept: [],
 		kills: [
 			{

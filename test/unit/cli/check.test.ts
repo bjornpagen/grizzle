@@ -83,7 +83,7 @@ export const grizzleCheckReportsEveryPlantedFaultAtOnceEachAtItsEntryExactlyAsTh
 			kind: "specification",
 			name: "each planted fault's own finding at its own entry, as the documented chain walk reaches it"
 		},
-		budget: { runs: 40, steered: plantedSituations.length },
+		budget: { floor: 10, steered: plantedSituations.length },
 		kept: [],
 		kills: [
 			{

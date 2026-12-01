@@ -60,7 +60,7 @@ export const secretFields = property.explore(secretSpace, {
 		name: "design 4.5 and 13.1 R4's secret-file flags, 6.3's base64 file flags and FMT-05, by each property's shape and line"
 	},
 	kept: [],
-	budget: { runs: 21, steered: 42 },
+	budget: { floor: 6, steered: 42 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/normalize/schemas.ts",

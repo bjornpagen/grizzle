@@ -51,7 +51,7 @@ export const aFamilysBytesMembersReadTheirStoredSuffixInChunksAndWriteEachRePlac
 		 * TEST_SEED=1 on grizzle 01506d52; the witnesses are fixed by the property's identity). The old suite ran 4
 		 * coverage cases at that seed; 12 ran 27 cases a run.
 		 */
-		budget: { runs: 12, steered: 2 },
+		budget: { floor: 3, steered: 2 },
 		check:
 			({ fixture }, c: Case<Feature>) =>
 			(d: Drawn) =>

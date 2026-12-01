@@ -187,7 +187,7 @@ export const printedModule = property.explore(moduleSpace, {
 			since: "2026-11-20"
 		}
 	],
-	budget: { runs: 300, steered: 1500 },
+	budget: { floor: 75, steered: 1500 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/emit/printer.ts",
@@ -279,7 +279,7 @@ export const refusedConstruct = property.explore(faultyGen, {
 			since: "2026-11-20"
 		}
 	],
-	budget: { runs: 300, steered: 600 },
+	budget: { floor: 75, steered: 600 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/emit/printer.ts",
@@ -339,7 +339,7 @@ export const printedJson = property.explore(jsonGen(3), {
 		name: "the printed text reads back as the value, its keys sorted, and oxfmt leaves it unchanged"
 	},
 	kept: [],
-	budget: { runs: 300, steered: 1000 },
+	budget: { floor: 75, steered: 1000 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/emit/printer.ts",
@@ -412,7 +412,7 @@ export const printedManifest = property.explore(manifestCaseGen, {
 		name: "the manifest's documented key order and sorted maps, and oxfmt's fixed point"
 	},
 	kept: [],
-	budget: { runs: 200, steered: 600 },
+	budget: { floor: 50, steered: 600 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/emit/printer.ts",

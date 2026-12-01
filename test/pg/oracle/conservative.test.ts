@@ -52,7 +52,7 @@ import { defaultGenConfig, queryCaseGen } from "#test/support/oracle/gen/case.ts
  *   library draws a floor or steered case; the kill gate (toolchain-test kills, affected) reports a kill that
  *   survives
  */
-const generatedBudget: Budget = { runs: 1, steered: 2000 }
+const generatedBudget: Budget = { floor: 1, steered: 2000 }
 
 /**
  * Its search budget: the fewest runs at which each kill it declares still fails a witness, the cull rule's measure
@@ -85,7 +85,7 @@ const generatedBudget: Budget = { runs: 1, steered: 2000 }
  *   library draws a floor or steered case; the kill gate (toolchain-test kills, affected) reports a kill that
  *   survives
  */
-const denseBudget: Budget = { runs: 1373, steered: 2000 }
+const denseBudget: Budget = { floor: 344, steered: 2000 }
 
 /** The conservative lowering agrees with the reference evaluator on generated cases, raw text sets, no repeated row. */
 export const generated = conservativeAgreement(

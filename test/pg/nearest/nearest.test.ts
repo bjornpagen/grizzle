@@ -68,7 +68,7 @@ export const aSearchWhoseQueryVectorIsAStoredItemsByItsKeyAnswersWhatReadingTheI
 			"one HNSW scan, ordered by the stored item's vector",
 			"an absent item's HNSW scan never executed"
 		] satisfies ReadonlyArray<Reached<KeyedFeature>>,
-		budget: { runs: 12, steered: 24 },
+		budget: { floor: 3, steered: 24 },
 		check:
 			({ fixture }, k: Case<KeyedFeature>) =>
 			(c: NearestCase) =>
@@ -206,7 +206,7 @@ export const aRecordOfReadsAnswersOneRowHoldingEachReadsOwnAnswerTheSearchsCandi
 			"an empty read",
 			"a nearest read in the record served by one HNSW scan"
 		] satisfies ReadonlyArray<Reached<RecordFeature>>,
-		budget: { runs: 12, steered: 24 },
+		budget: { floor: 3, steered: 24 },
 		check:
 			({ fixture }, k: Case<RecordFeature>) =>
 			(c: NearestCase) =>

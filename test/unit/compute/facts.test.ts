@@ -63,7 +63,7 @@ import {
 export const aDomainsFactsAreExactlyTheFactsItsProvesDeclaresEachOfWhichItsPredicateImplies =
 	property.explore(factSpace, {
 		needs: {},
-		budget: { runs: 400, steered: situations.length },
+		budget: { floor: 100, steered: situations.length },
 		situations: situations satisfies ReadonlyArray<Reached<Feature>>,
 		check:
 			(_, c: Case<Feature>) =>

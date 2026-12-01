@@ -56,7 +56,7 @@ export const strBytesGeneratedStoresExactlyTheTextsOfItsPatternOfAtMostNBytesAsT
 	property.explore(array(caseGen, { min: cases, max: cases }), {
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
 		situations: requiredFeatures satisfies ReadonlyArray<Reached<BytesFeature>>,
-		budget: { runs: 1, steered: 1 },
+		budget: { floor: 1, steered: 1 },
 		check:
 			({ substrate }, c: CaseOf<BytesFeature>) =>
 			(b) =>

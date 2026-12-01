@@ -76,7 +76,7 @@ export const referencesIntoOneRelationsSuperkeysInDifferentOrdersOneUniqueIndexP
 			kind: "specification",
 			name: "the keys T declares and its references' sets, against its installed unique indexes and PostgreSQL's foreign-key verdicts"
 		},
-		budget: { runs: 12, steered: 12 },
+		budget: { floor: 3, steered: 12 },
 		kept: [
 			{
 				token: ReplayToken(

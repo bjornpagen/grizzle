@@ -234,7 +234,7 @@ export const theNativeConstraintsGrizzleInstallsAcceptEveryStateOfARulesBoxExact
 export const theNativeConstraintsGrizzleInstallsAcceptADrawnSchemasStatesExactlyWhenItsLawsHoldOverSelectionsOfTheWholePredicateLanguagePutsIncluded =
 	property.explore(exploredSpaceOf(exploredSituations), {
 		needs: {},
-		budget: { runs: 1000, steered: exploredSituations.length },
+		budget: { floor: 250, steered: exploredSituations.length },
 		situations: exploredSituations,
 		check: (_, c: Case<ExploredFeature>) => (e) =>
 			Effect.sync(() => {
@@ -335,7 +335,7 @@ export const theNativeConstraintsGrizzleInstallsHoldTheFinLemmasLawsExactlyAsThe
 export const theNativeConstraintsGrizzleInstallsHoldTheFinLemmasLawsOnEveryStateAFamilyProgramsStatementsLeaveLawfulBreakingAndMisordered =
 	property.explore(finProgramSpaceOf(programs, finSituations), {
 		needs: { finNeed },
-		budget: { runs: 300, steered: finSituations.length },
+		budget: { floor: 75, steered: finSituations.length },
 		situations: finSituations,
 		check:
 			({ finNeed }, c: Case<FinFeature>) =>
@@ -428,7 +428,7 @@ export const theNativeConstraintsGrizzleInstallsHoldGrizzlesOwnFamiliesOrderedAn
 export const theNativeConstraintsGrizzleInstallsRunEveryFamilyProgramsTransactionsOnGrizzlesOwnFamiliesAsTheFamilyModelRunsThemDrawnSuccessorsCountUpdatesAndEachAxissDeferral =
 	property.explore(familyProgramSpaceOf(programs, familySituations), {
 		needs: { familiesNeed },
-		budget: { runs: 300, steered: familySituations.length },
+		budget: { floor: 75, steered: familySituations.length },
 		situations: familySituations,
 		check:
 			({ familiesNeed }, c: Case<FamilyFeature>) =>
@@ -532,7 +532,7 @@ export const theNativeConstraintsGrizzleInstallsAcceptEveryStateOfARangeRulesBox
 export const theNativeConstraintsGrizzleInstallsKeepTwoLawsOverSelectionsOfOneRelationApartEachRefusedByItsOwnConstraintAndInstallARuleStatedInBothOrientationsAsOneLaw =
 	property.explore(pairSpaceOf(pairSituations), {
 		needs: {},
-		budget: { runs: 100, steered: pairSituations.length },
+		budget: { floor: 25, steered: pairSituations.length },
 		situations: pairSituations,
 		check: (_, c: Case<PairFeature>) => (p) => Effect.sync(() => judgePair(p, c)),
 		oracle: PAIR_ORACLE,

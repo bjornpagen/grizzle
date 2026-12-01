@@ -38,7 +38,7 @@ import {
 export const realAdmissionStoresADoubleAsItsNearestBinary32ValueTiesToEvenEachZeroWithItsSignAndRefusesExactlyWhatTheCastRefuses =
 	property.explore(doubleGen, {
 		needs: {},
-		budget: { runs: 5000, steered: 400 },
+		budget: { floor: 1250, steered: 400 },
 		situations: [
 			"rounded",
 			"stored exactly",
@@ -71,7 +71,7 @@ export const realAdmissionStoresADoubleAsItsNearestBinary32ValueTiesToEvenEachZe
 export const postgreSQLsFloatOrderIsTheModelsTotalOrderAndItsEqualityIsTheIdentityTextsButForTheTwoZeros =
 	property.explore((source) => [source.draw(orderedGen), source.draw(orderedGen)] as const, {
 		needs: {},
-		budget: { runs: 5000, steered: 400 },
+		budget: { floor: 1250, steered: 400 },
 		situations: [
 			"a NaN against another value",
 			"two NaNs",

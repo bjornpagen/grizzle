@@ -44,7 +44,7 @@ import {
 } from "#compiler/ir/desc.ts"
 
 import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
-import { assertThat, setOf } from "@bjornpagen/testing/matcher"
+import { assertThat, isSortedBy, setOf } from "@bjornpagen/testing/matcher"
 import { closed, relation, schema } from "#compiler/public/schema.ts"
 import { queryOver as query, type QueryValue, varsOver as v } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
@@ -1126,19 +1126,16 @@ const readBackValue = (value: ChangeSetValue): Canon => {
 	const parsed = defined(parseChangeSet(value), "a ChangeSet value's parse")
 	const desc = parsed.desc
 	const bindings = new Set(desc.bindings)
-	assert.deepEqual([...desc.bindings], Arr.sort(desc.bindings, Order.String), "bindings by name")
+	assertThat(desc.bindings, isSortedBy(Order.String), "bindings by name")
 	assertThat([...parsed.values.keys()], setOf(desc.bindings), "a value for every binding")
 	const used = usedParams(desc)
 	assert.ok(
 		Arr.every(desc.bindings, (name) => used.has(name)),
 		"every binding is used"
 	)
-	assert.deepEqual(
+	assertThat(
 		Arr.map(desc.reads, (r) => r.name),
-		Arr.sort(
-			Arr.map(desc.reads, (r) => r.name),
-			Order.String
-		),
+		isSortedBy(Order.String),
 		"read-backs by name"
 	)
 	let slots = 0
@@ -1154,10 +1151,9 @@ const readBackValue = (value: ChangeSetValue): Canon => {
 						? identityOf(m.member.fields)
 						: ""
 		}))
-		assert.deepEqual(
+		assertThat(
 			sortKeys,
-			Arr.sort(
-				sortKeys,
+			isSortedBy(
 				Order.combineAll([
 					Order.mapInput(Order.String, (k: (typeof sortKeys)[number]) => k.relation),
 					Order.mapInput(Order.String, (k: (typeof sortKeys)[number]) => k.op),

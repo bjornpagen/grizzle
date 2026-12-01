@@ -622,7 +622,7 @@ const agreementOf = (fi: number, family: Family) => {
 			kind: "second-implementation",
 			name: "ECMAScript's RegExp membership, against the host NFA, PostgreSQL's ~ and the installed domain"
 		},
-		budget: { runs: familyRuns[family.name] ?? 1, steered: 10 },
+		budget: { floor: Math.ceil((familyRuns[family.name] ?? 1) / 4), steered: 10 },
 		kept: [],
 		kills: familyKills[family.name] ?? []
 	})

@@ -85,7 +85,7 @@ export const r37ARecursiveAttachmentSeededOnceFromTheParentKeysReadsOnlyTheEdges
 		 *   file or name), its generator or its situations; the runner's floor and steering (the toolchain's
 		 *   runner/search.ts, random.ts and limits.ts)
 		 */
-		budget: { runs: 5, steered: 0 },
+		budget: { floor: 2, steered: 0 },
 		check:
 			({ tx }, k: Case<ForestFeature>) =>
 			(f) =>

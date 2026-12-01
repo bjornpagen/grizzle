@@ -42,7 +42,7 @@ import {
 export const twoSpellingsOfAPatternInstallOneIdentityExactlyWhenTheySpellOneLanguage =
 	property.explore(spellingCases, {
 		needs: {},
-		budget: { runs: 60, steered: spellingSituations.length },
+		budget: { floor: 15, steered: spellingSituations.length },
 		situations: spellingSituations satisfies ReadonlyArray<Reached<SpellingCaseFeature>>,
 		check: (_, c: Case<SpellingCaseFeature>) => (s) =>
 			Effect.sync(() => {
@@ -153,7 +153,7 @@ export const aDeclaredFieldRenameRenamesTheLawColumnsOverItByTheirDefinitions = 
 	renameCases,
 	{
 		needs: {},
-		budget: { runs: 16, steered: renameSituations.length },
+		budget: { floor: 4, steered: renameSituations.length },
 		situations: renameSituations satisfies ReadonlyArray<Reached<"renamed">>,
 		check: (_, c: Case<"renamed">) => (r) =>
 			Effect.sync(() => {

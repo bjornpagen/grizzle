@@ -664,7 +664,7 @@ export const aServerErrorAtAWriteMeansWhatTheClassificationRulesSayOfTheFieldsGr
 			kind: "specification",
 			name: "the classification rules of outcomes/index.ts and witness/classify.ts, restated over the installation's constraints, laws and rosters"
 		},
-		budget: { runs: 1500, steered: 0 },
+		budget: { floor: 375, steered: 0 },
 		kept: [],
 		kills: [
 			{

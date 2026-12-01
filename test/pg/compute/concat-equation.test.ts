@@ -93,7 +93,7 @@ export const anEquationWithAConcatenationOfAnyNumberOfPartsIsOnPostgreSQLTheWhol
 			kind: "specification",
 			name: "the equation's plain meaning, the whole against the parts' texts joined in order, NULL at a NULL operand"
 		},
-		budget: { runs: 1, steered: equationSituations.length },
+		budget: { floor: 1, steered: equationSituations.length },
 		kept: [],
 		kills: [
 			{
@@ -155,7 +155,7 @@ export const aReferenceSplitOverAJoinAndARowCheckRefuseExactlyTheReferencesWhose
 			kind: "specification",
 			name: "a reference split as its lexical form is exactly where that form is its lead, target, params and trail joined in order: the judge and the CHECK refuse exactly the others, each naming its law"
 		},
-		budget: { runs: 1, steered: splitSituations.length },
+		budget: { floor: 1, steered: splitSituations.length },
 		kept: [],
 		kills: [
 			{

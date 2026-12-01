@@ -69,7 +69,7 @@ export const moneyAgreementWithPostgreSQLRoundTripsEveryInt64MinorUnitCountThrou
 	property.explore(batchOf(units, 5000), {
 		needs: { tx: Substrate.rolledBack(baseSubstrate) },
 		situations: [],
-		budget: { runs: 1, steered: 0 },
+		budget: { floor: 1, steered: 0 },
 		check:
 			({ tx }) =>
 			(sample) =>
@@ -148,7 +148,7 @@ export const moneyAgreementWithPostgreSQLRoundsEveryAmountTheHostAdmitsToMoneyAs
 		{
 			needs: { tx: Substrate.rolledBack(baseSubstrate) },
 			situations: [],
-			budget: { runs: 1, steered: 0 },
+			budget: { floor: 1, steered: 0 },
 			check:
 				({ tx }) =>
 				(sample) =>
@@ -220,7 +220,7 @@ export const moneyAgreementWithPostgreSQLRefusesExactlyTheAmountsPostgreSQLRefus
 			situations: ["out of range", "admitted at the edge"] satisfies ReadonlyArray<
 				Reached<EdgeFeature>
 			>,
-			budget: { runs: 17, steered: 60 },
+			budget: { floor: 5, steered: 60 },
 			check:
 				({ tx }, c: Case<EdgeFeature>) =>
 				(sample) =>
@@ -281,7 +281,7 @@ export const moneyAgreementWithPostgreSQLOrdersAndDeduplicatesMoneyByItsMinorUni
 	property.explore(batchOf(bigint(-50n, 50n), 500), {
 		needs: { tx: Substrate.rolledBack(baseSubstrate) },
 		situations: [],
-		budget: { runs: 1, steered: 0 },
+		budget: { floor: 1, steered: 0 },
 		check:
 			({ tx }) =>
 			(sample) =>

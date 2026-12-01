@@ -34,7 +34,7 @@ import {
 export const aFixedTargetsUNIQUEBesideTheReverseProbesOutOfItsSelectionPlansNoRedundantPairAUniqueIndexPerReferencedSetAndNoneBeyondTheKeysAndReferencesNoMoreObjectsThanTheImpliedKeysRestatedAConstantOnlyWhereItSavesOneAndReportsAKeyEveryDuplicateBreaks =
 	property.explore(sketchSpace, {
 		needs: {},
-		budget: { runs: 300, steered: FEATURES.length },
+		budget: { floor: 75, steered: FEATURES.length },
 		situations: FEATURES satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, c: Case<Feature>) => (s) =>
 			Effect.sync(() => {

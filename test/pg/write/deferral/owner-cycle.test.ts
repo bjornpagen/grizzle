@@ -215,7 +215,7 @@ export const aLawsKeyOnACycleWithAFamilysOwnerAxisIsDeferredSoEveryLawfulWriteOf
 			kind: "second-implementation",
 			name: "the laws over the facts written, judged directly"
 		},
-		budget: { runs: 16, steered: 60 },
+		budget: { floor: 4, steered: 60 },
 		kept: [
 			{
 				token: ReplayToken(

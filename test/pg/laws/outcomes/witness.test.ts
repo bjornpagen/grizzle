@@ -60,7 +60,7 @@ export const aRefusedWriteNamesOneLawItsAccountsBreakAndTheKeyOfAnAccountThatBre
 			name: "each account's rules restated over its drawn fields, and a witness naming an account that breaks the law"
 		},
 		show: Formatter.format,
-		budget: { runs: 60, steered: 60 },
+		budget: { floor: 15, steered: 60 },
 		kept: [
 			{
 				token: ReplayToken(
@@ -137,7 +137,7 @@ export const statementTimeNativeViolationsAreRaisedUnderTheirLawsConstraintAndAS
 			name: "each kind's constraint, read through the naming door, as PostgreSQL raises it, and the outcome a served write must report"
 		},
 		show: Formatter.format,
-		budget: { runs: 60, steered: 60 },
+		budget: { floor: 15, steered: 60 },
 		kept: [
 			{
 				token: ReplayToken(
@@ -208,7 +208,7 @@ export const aCellBreakingOneToThreeRulesIsRefusedNamingEveryRuleItBreaksUnderAn
 			name: "the four rules restated over the drawn values, the count the parts' number and the end their sum"
 		},
 		show: Formatter.format,
-		budget: { runs: 100, steered: 100 },
+		budget: { floor: 25, steered: 100 },
 		kept: [
 			{
 				token: ReplayToken(

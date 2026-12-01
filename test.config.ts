@@ -17,11 +17,14 @@ import { grizzleCluster } from "#test/support/runner.ts"
  * @measure twice report.metered of PIN 3's final gate, a whole run with a fresh verdict cache, its run report the
  *   evidence, with the run's interval, machine, load and width
  * @origin twice the largest whole run on record, 33,234,066 ms of its processes' CPU with no backend counted
- *   (STAMPRC-chk8, 1,994 properties, ~/.cache/toolchain-test/runs/2219874524-4083661.json): set from PIN 3's final
- *   gate, replaced before landing
- * @recorded 2026-11-27
+ *   (STAMPRC-chk8, 1,994 properties, ~/.cache/toolchain-test/runs/2219874524-4083661.json), 66,468,133 ms, scaled by the
+ *   rotating cases the derived rule runs over those hand-stated before it: 706,768 against 457,819 (1.544, toolchain
+ *   fa46e17d's rotating stream run to its bound at RISK_TARGET 0.02, each property's derived length estimated from
+ *   census 9's streams, ~/.cache/grizzle/TESTRES-audit/runs-before-after.tsv), applied to the whole run as its bound
+ *   from above, since floors, steered phases and exhaustions are unchanged; PIN 3's final gate replaces it
+ * @recorded 2026-12-01
  */
-const runBudgetMillis = 66_468_133
+const runBudgetMillis = 102_611_621
 
 /**
  * The CPU one worker may spend importing one property's module as it readies the property (the runner's rows'

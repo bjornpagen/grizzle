@@ -35,7 +35,7 @@ import { type Feature, servedGen, tabled } from "#test/unit/text/served-matcher.
 export const servedMatchersReadBackFromTheServedFormAsBuildNfaMakesThemAndJudgeEveryTextAsTheCompiledTableDoes =
 	property.explore(servedGen, {
 		needs: {},
-		budget: { runs: 400, steered: 400 },
+		budget: { floor: 100, steered: 400 },
 		situations: [
 			"a pattern under u",
 			"a pattern under su",

@@ -353,7 +353,7 @@ export const aMigrationsValidatePhaseOverViolatingRowsEveryKindOfLawRefusesWithI
 			kind: "specification",
 			name: "every law the constructed data violates refuses once, by its identity, leaving the rows as they were, and holds once fixed"
 		},
-		budget: { runs: violatingRuns, steered: 200 },
+		budget: { floor: Math.ceil(violatingRuns / 4), steered: 200 },
 		kept: [],
 		kills: [
 			{

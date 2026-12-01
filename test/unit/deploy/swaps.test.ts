@@ -38,7 +38,7 @@ import { caseGen, type Feature, swapSituations, swaps } from "#test/unit/deploy/
 export const keysOverARetypedFieldAndKeySwapsAddARetypedKeyAgainInTheConversionsTransactionAndBuildAMovedPrimaryKeyUnderASwapNameNoInstallationRegisters =
 	property.explore(caseGen, {
 		needs: {},
-		budget: { runs: 60, steered: swapSituations.length },
+		budget: { floor: 15, steered: swapSituations.length },
 		situations: swapSituations satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, c: Case<Feature>) => (value) => Effect.sync(() => swaps(c, value)),
 		oracle: {

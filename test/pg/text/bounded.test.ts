@@ -92,7 +92,7 @@ export const inAQueryAMatchOfATextWhoseTypeBoundsNoBytesGuardedByABoundOnItsOcte
 			kind: "second-implementation",
 			name: "the host evaluator and the reference evaluator over grizzle's own automaton"
 		},
-		budget: { runs: 1, steered: 200 },
+		budget: { floor: 1, steered: 200 },
 		kept: [],
 		kills: [
 			{

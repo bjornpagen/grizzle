@@ -97,7 +97,7 @@ export const numDivOfFloatsOnPostgreSQL19AQuotientByEitherZeroIsOneValueTheHosts
 			kind: "specification",
 			name: "grizzle's quotient by zero, the infinity of the dividend's sign or NaN over a zero or NaN dividend, a function of the dividend alone"
 		},
-		budget: { runs: 1, steered: situations.length },
+		budget: { floor: 1, steered: situations.length },
 		kept: [],
 		kills: [
 			{

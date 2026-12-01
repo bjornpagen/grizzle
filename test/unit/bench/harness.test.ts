@@ -74,7 +74,7 @@ export const outcomesRetriesAndLoadsRetryExactlyWhatGrizzleClassifiesAsATransien
 			kind: "second-implementation",
 			name: "a model of grizzle's documented TransientFailure classification over scripted attempts"
 		},
-		budget: { runs: 400, steered: 0 },
+		budget: { floor: 100, steered: 0 },
 		kept: [],
 		kills: [
 			{

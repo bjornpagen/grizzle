@@ -32,7 +32,7 @@ import {
 export const theOneReaderOfUTF8BytesAsTextReadsWellFormedBytesAsExactlyTheirTextALeadingUFEFFKeptRefusesEveryFaultAndReadsChunksAsItReadsTheWhole =
 	property.explore(caseGen, {
 		needs: {},
-		budget: { runs: 300, steered: 40 },
+		budget: { floor: 75, steered: 40 },
 		situations: [
 			"a text that begins with U+FEFF",
 			"a text holding U+FEFF after its start",

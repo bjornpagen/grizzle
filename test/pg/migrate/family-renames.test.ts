@@ -92,7 +92,7 @@ export const declaredRenames = property.explore(renameCaseGen, {
 		"stored members"
 	] satisfies ReadonlyArray<Reached<RenameFeature>>,
 	/** Its pre-conversion budget: runs 4, coverage cases 48 (family-renames.test.ts at bf4f43bb). */
-	budget: { runs: 4, steered: 48 },
+	budget: { floor: 1, steered: 48 },
 	check:
 		({ substrate }, c: Case<RenameFeature>) =>
 		(value) =>
@@ -187,7 +187,7 @@ export const changedFills = property.explore(aimed(changeCaseGen, changeAims), {
 		"group redrawn as declared on an ordered family"
 	] satisfies ReadonlyArray<Reached<ChangeFeature>>,
 	/** Its pre-conversion budget: runs 4, coverage cases 60 (family-renames.test.ts at bf4f43bb). */
-	budget: { runs: 4, steered: 60 },
+	budget: { floor: 1, steered: 60 },
 	check:
 		({ substrate }, c: Case<ChangeFeature>) =>
 		(value) =>
@@ -244,7 +244,7 @@ export const redrawWrites = property.explore(aimed(redrawCaseGen, redrawAims), {
 		"a table the re-draw writes no row of",
 		"a table the re-draw writes some rows of"
 	] satisfies ReadonlyArray<Reached<RedrawFeature>>,
-	budget: { runs: 4, steered: 40 },
+	budget: { floor: 1, steered: 40 },
 	check:
 		({ substrate }, c: Case<RedrawFeature>) =>
 		(value) =>

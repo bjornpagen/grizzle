@@ -84,7 +84,7 @@ export const proxyRouting = property.explore(runs, {
 		name: "the routing rule's route for each hop, the proxy's heads, and where the credentials and Proxy-Authorization went"
 	},
 	kept: [],
-	budget: { runs: 12, steered: 30 },
+	budget: { floor: 3, steered: 30 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/client.ts",

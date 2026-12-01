@@ -185,7 +185,7 @@ export const ridingAFamilyAxis21TheTheoryLowersEachContainmentOntoTheAxis21sRule
 		),
 		{
 			needs: {},
-			budget: { runs: 200, steered: theoryRideSituations.length },
+			budget: { floor: 50, steered: theoryRideSituations.length },
 			situations: theoryRideSituations,
 			check:
 				(_, k: Case<TheoryRideFeature>) =>
@@ -346,7 +346,7 @@ export const ridingAFamilyAxis21ATreesParentCopyRidesItsOwnerAxisExactlyWhenItsS
 		),
 		{
 			needs: {},
-			budget: { runs: 300, steered: treeSituations.length },
+			budget: { floor: 75, steered: treeSituations.length },
 			situations: treeSituations,
 			check:
 				(_, k: Case<"rides" | "a wrong selection" | "another spelling of the members">) =>

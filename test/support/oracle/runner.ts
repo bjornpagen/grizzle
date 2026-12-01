@@ -17,8 +17,11 @@ import {
 	type Kept as KeptToken,
 	type Budget,
 	type Kill,
+	type NeedFailed,
+	type ExploreStated,
+	type Needs,
 	type Oracle,
-	property
+	type Property
 } from "@bjornpagen/testing/property"
 import { fnv1a32 } from "@bjornpagen/testing/random"
 import type { PgCluster } from "@bjornpagen/testing/resources"
@@ -137,8 +140,11 @@ import type { PgConnection, PipelineRefused, SqlError } from "#test/support/pg.t
 import type { WorkerBudgets } from "#test/support/runner.ts"
 import { pgErrorFields } from "#test/support/substrate/errors.ts"
 import {
+	type RolledBack,
 	Substrate,
+	type SubstrateCase,
 	type SubstrateTemplate,
+	type TemplateNeed,
 	baseSubstrate
 } from "#test/support/substrate/substrate.ts"
 import { outputRows } from "#test/support/wire.ts"
@@ -1286,6 +1292,19 @@ export interface OracleSpec<S, F extends string, E> {
 /** What an oracle property draws its cases from: a space, aimed at its situations or read of its case's steering. */
 type OracleSpace<S, F extends string> = Space<S> | Aimed<S, F> | Steered<S, F>
 
+/**
+ * property.explore as the property's own module hands it to a helper (oracleProperty and its kin): the helper builds the
+ * search, and the call is typed where the property's features are its own closed union, the one place the runner's
+ * FiniteVocabulary can be judged (a helper's F is a type parameter, which it cannot resolve).
+ */
+export type Explore<S, F extends string, N extends Needs> = (
+	space: OracleSpace<S, F>,
+	spec: ExploreStated<S, F, N, CaseFailure>
+) => Property
+
+/** How an oracle property's case fails: its verdict's report (underPerturbation), or a need its case could not take. */
+type CaseFailure = PropertyFailed | ComparisonFailed | NeedFailed
+
 /** A space's values, each drawn with the conditions it runs under after it, so the two shrink together. */
 const conditioned =
 	<S>(space: Space<S>, perturb: Perturb): Space<readonly [S, Conditions]> =>
@@ -1321,9 +1340,10 @@ const conditionedSpace = <S, F extends string>(
  */
 export const oracleProperty = <S, const F extends string, E>(
 	space: OracleSpace<S, F>,
-	spec: OracleSpec<S, F, E>
-) =>
-	property.explore(conditionedSpace(space, spec.perturb), {
+	spec: OracleSpec<S, F, E>,
+	explore: Explore<readonly [S, Conditions], F, { tx: TemplateNeed<RolledBack<void>> }>
+): Property =>
+	explore(conditionedSpace(space, spec.perturb), {
 		needs: { tx: Substrate.rolledBack(baseSubstrate) },
 		situations: spec.situations,
 		check:
@@ -1367,9 +1387,10 @@ export const seatedOracleProperty = <K extends string, T, S, const F extends str
 	templates: Readonly<Record<K, SubstrateTemplate<T>>>,
 	seatOf: (value: S) => K,
 	space: OracleSpace<S, F>,
-	spec: SeatedOracleSpec<S, T, F, E>
-) =>
-	property.explore(conditionedSpace(space, spec.perturb), {
+	spec: SeatedOracleSpec<S, T, F, E>,
+	explore: Explore<readonly [S, Conditions], F, Readonly<Record<K, TemplateNeed<SubstrateCase<T>>>>>
+): Property =>
+	explore(conditionedSpace(space, spec.perturb), {
 		needs: Substrate.oneOf(templates, Substrate.fresh),
 		situations: spec.situations,
 		check:
@@ -1413,9 +1434,10 @@ export interface InstalledOracleSpec<S, T, F extends string, E> extends Omit<
 export const installedOracleProperty = <S, T, const F extends string, E>(
 	template: SubstrateTemplate<T>,
 	space: OracleSpace<S, F>,
-	spec: InstalledOracleSpec<S, T, F, E>
-) =>
-	property.explore(conditionedSpace(space, spec.perturb), {
+	spec: InstalledOracleSpec<S, T, F, E>,
+	explore: Explore<readonly [S, Conditions], F, { installed: TemplateNeed<RolledBack<T>> }>
+): Property =>
+	explore(conditionedSpace(space, spec.perturb), {
 		needs: { installed: Substrate.rolledBack(template) },
 		situations: spec.situations,
 		check:
@@ -1498,7 +1520,8 @@ export const killSearched = <S, const F extends string>(
 	spec: KillSpec<S, F>,
 	check: (
 		c: PropertyCase<F>
-	) => (value: S) => Effect.Effect<void, Verdict | PropertyFailed, OracleSeat | Scope.Scope>
+	) => (value: S) => Effect.Effect<void, Verdict | PropertyFailed, OracleSeat | Scope.Scope>,
+	explore: Explore<readonly [S, Conditions], F, Needs>
 ): Effect.Effect<KillFound<S>, never, OracleSeat | CheckContext> =>
 	Effect.gen(function* () {
 		const seat = yield* OracleSeat
@@ -1522,7 +1545,7 @@ export const killSearched = <S, const F extends string>(
 						)
 		const verdict = yield* Effect.provideContext(
 			searchInline(
-				property.explore(conditioned(space, "none"), {
+				explore(conditioned(space, "none"), {
 					needs: {},
 					situations: spec.situations,
 					check:

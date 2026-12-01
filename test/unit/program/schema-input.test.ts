@@ -177,7 +177,7 @@ export const theArtifactsOfASchemaAreOneValueWhicheverInputReachesTheSchemaUnder
 export const aLevelIsItsContentNotItsNameAdmitsAQueryOnItsSchemaRenamedAndNamingTheDbsSchemaAndRefusesItOnOneOfOtherContent =
 	property.explore(contentGen, {
 		needs: { changed: changedCases },
-		budget: { runs: 100, steered: 100 },
+		budget: { floor: 25, steered: 100 },
 		situations: [
 			...Arr.map(identifierFeatures, (feature) => `renamed: ${feature}` as const),
 			...contentChanges
@@ -320,7 +320,7 @@ export const aLevelIsItsContentNotItsNameAdmitsAQueryOnItsSchemaRenamedAndNaming
 export const aSchemaTheDecoderRefusesIsRefusedAtTheDecodersPathByTheSchemaParserAndByAWorkloadCompiledAgainstIt =
 	property.explore(liveSketchGen, {
 		needs: {},
-		budget: { runs: 100, steered: 100 },
+		budget: { floor: 25, steered: 100 },
 		situations: [
 			"live",
 			"wild an unnamed relation",

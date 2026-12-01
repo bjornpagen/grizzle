@@ -12,7 +12,7 @@ import {
 	string,
 	weighted
 } from "@bjornpagen/testing/gen"
-import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
+import { allOf, assertThat, isSortedBy, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case as PropertyCase } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Order, pipe, Result, String as Str } from "effect"
 import { Db } from "#adapter/public/db.ts"
@@ -450,13 +450,16 @@ export const hostCase = (
 					"the witnessed account breaks the law"
 				)
 			} else {
-				assert.deepEqual(
+				assertThat(
 					named,
-					Arr.sortWith(
-						Arr.filter(patternRules, (rule) => breaks.has(rule)),
-						(rule) => names.columnIdent(Account, rule),
-						Order.String
-					),
+					allOf([
+						isSortedBy(
+							Order.mapInput(Order.String, (rule: (typeof named)[number]) =>
+								names.columnIdent(Account, rule)
+							)
+						),
+						multisetOf(Arr.filter(patternRules, (rule) => breaks.has(rule)))
+					]),
 					"the pattern's domain names exactly the witnessed account's fields it refuses, in their columns' canonical order"
 				)
 				if (patterns.length > 1) {

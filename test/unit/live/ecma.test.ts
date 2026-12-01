@@ -82,7 +82,7 @@ export const aRefinedTextsECMA262PatternCompilesUnderUAndHoldsOfExactlyTheTextsT
 			kind: "specification",
 			name: "nfa.ts buildNfa over the pattern's parse, judged by match.ts Matcher"
 		},
-		budget: { runs: 800, steered: 0 },
+		budget: { floor: 200, steered: 0 },
 		kept: [],
 		kills: [
 			{

@@ -64,7 +64,7 @@ export const endpointExistenceDuringDeferredViolationsTheTransactionArtifactOfEa
 		 *   file or name), its generator or its situations; the runner's floor and steering (the toolchain's
 		 *   runner/search.ts, random.ts and limits.ts)
 		 */
-		budget: { runs: 13, steered: 0 },
+		budget: { floor: 4, steered: 0 },
 		check:
 			({ tx }, c: Case<AgreedFeature>) =>
 			(k) =>

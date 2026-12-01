@@ -115,7 +115,7 @@ export const bitStringsOnTheHostReadPostgreSQLsTextAsTheModelsPositionsTotalPast
 		] satisfies ReadonlyArray<Reached<Read>>,
 		check: (_, c: Case<Read>) => (value) => readAny(value, c),
 		oracle: { kind: "second-implementation", name: "the model of PostgreSQL's text" },
-		budget: { runs: 1000, steered: 0 },
+		budget: { floor: 250, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -154,7 +154,7 @@ export const bitStringsOnTheHostAddEachBitInPlaceAsSetUnionSoACodeAlreadyThereCh
 			] satisfies ReadonlyArray<Reached<Added>>,
 			check: (_, c: Case<Added>) => (value) => setMembers(value, c),
 			oracle: { kind: "second-implementation", name: "the model's set union" },
-			budget: { runs: 1000, steered: 0 },
+			budget: { floor: 250, steered: 0 },
 			kept: [],
 			kills: [
 				{
@@ -201,7 +201,7 @@ export const bitStringsOnTheHostCombineTwoStringsOfOneLengthIntoTheFirstAsTheMod
 				kind: "second-implementation",
 				name: "the model's union, intersection and difference"
 			},
-			budget: { runs: 1000, steered: 0 },
+			budget: { floor: 250, steered: 0 },
 			kept: [],
 			kills: [
 				{
@@ -278,7 +278,7 @@ export const bitStringsOnTheHostReadAWBitCellAsPostgreSQLCastsItsSubstringToInt4
 				kind: "specification",
 				name: "PostgreSQL's substring cast to int4, restated on the text"
 			},
-			budget: { runs: 1000, steered: 0 },
+			budget: { floor: 250, steered: 0 },
 			kept: [],
 			kills: [
 				{

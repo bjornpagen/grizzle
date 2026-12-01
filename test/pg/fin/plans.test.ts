@@ -86,7 +86,7 @@ import { upTo } from "#test/support/up-to.ts"
  * @revalidate a change of the property, its space, its situations or the code its cases run, which moves its witnesses;
  *   a red that reaches no situation (FeaturesUnreached) or a kill that survives
  */
-const plansBudget = { runs: 29, steered: 32 } as const
+const plansBudget = { floor: 8, steered: 32 } as const
 
 /**
  * Read a tree in document order with no sort, each subtree's descendants by a range scan of T1's index, and a family's

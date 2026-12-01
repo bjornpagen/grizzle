@@ -71,7 +71,7 @@ export const numericAgreementWithPostgreSQLParsesEveryLiteralToTheValueNumericIn
 	property.explore(caseBatch, {
 		needs: { tx: Substrate.rolledBack(baseSubstrate) },
 		situations: [],
-		budget: { runs: 1, steered: 0 },
+		budget: { floor: 1, steered: 0 },
 		check:
 			({ tx }) =>
 			(chunk) =>
@@ -134,7 +134,7 @@ export const numericAgreementWithPostgreSQLNormalizesLiteralsToNumericPSExactlyA
 			"negative scale",
 			"scale above precision"
 		] satisfies ReadonlyArray<Reached<CoercionFeature>>,
-		budget: { runs: 1, steered: 6 },
+		budget: { floor: 1, steered: 6 },
 		check:
 			({ tx }, k: CaseOf<CoercionFeature>) =>
 			(chunk) =>
@@ -248,7 +248,7 @@ export const numericAgreementWithPostgreSQLOrdersEquatesAndDeduplicatesNumericsA
 	property.explore(array(value, { min: 1, max: 3000 }), {
 		needs: { tx: Substrate.rolledBack(baseSubstrate) },
 		situations: [],
-		budget: { runs: 1, steered: 0 },
+		budget: { floor: 1, steered: 0 },
 		check:
 			({ tx }) =>
 			(values) =>

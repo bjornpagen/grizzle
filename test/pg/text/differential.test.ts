@@ -85,7 +85,7 @@ export const regexMembershipCompilesTheLargestPatternTheLimitsAdmitAlongADrawnSh
 		 * Its steered cap, the steered cases its witnesses need: its floor and 3 steered cases reach every limit's edge, 2 do
 		 * not (measured at TEST_SEED=1 on grizzle 01506d52; the witnesses are fixed by the property's identity).
 		 */
-		budget: { runs: 13, steered: 3 },
+		budget: { floor: 4, steered: 3 },
 		show: showGrowth,
 		check:
 			({ tx }, k: Case<EdgeFeature>) =>
@@ -161,7 +161,7 @@ export const regexMembershipCompilesGeneratedAdmittedNestedQuantifierPatterns = 
 	{
 		needs: { tx: Substrate.rolledBack(baseSubstrate) },
 		situations: ["a large pattern"] satisfies ReadonlyArray<Reached<NestedFeature>>,
-		budget: { runs: 1061, steered: nestedRuns },
+		budget: { floor: 266, steered: nestedRuns },
 		check:
 			({ tx }, k: Case<NestedFeature>) =>
 			(source) =>

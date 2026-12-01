@@ -28,7 +28,7 @@ import {
 export const aFirstMigrationCreatesEachTableWholeEveryColumnAndOwnConstraintInItsOneCreateTable =
 	property.explore(wholeSpace, {
 		needs: {},
-		budget: { runs: 60, steered: wholeSituations.length },
+		budget: { floor: 15, steered: wholeSituations.length },
 		situations: wholeSituations satisfies ReadonlyArray<Reached<WholeFeature>>,
 		check: (_, c: Case<WholeFeature>) => (spec) => Effect.sync(() => judgedWhole(spec, c.note)),
 		oracle: {

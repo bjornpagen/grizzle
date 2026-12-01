@@ -50,7 +50,7 @@ export const finMigrations = property.explore(
 			"a count grown under stored probes"
 		] satisfies ReadonlyArray<Reached<FinFeature>>,
 		/** Its pre-conversion budget: runs 3, coverage cases 16 (fin-migrations.test.ts at bf4f43bb). */
-		budget: { runs: 3, steered: 16 },
+		budget: { floor: 1, steered: 16 },
 		check:
 			({ substrate }, c: Case<FinFeature>) =>
 			(value) =>

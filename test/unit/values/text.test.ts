@@ -70,7 +70,7 @@ import {
 export const textValidationAdmitsExactlyTheWellFormedNULFreeStringsAndRefusesEveryPlantedNULLoneSurrogateAndNonStringByItsFault =
 	property.explore(plantedTextGen, {
 		needs: {},
-		budget: { runs: 1000, steered: 1000 },
+		budget: { floor: 250, steered: 1000 },
 		situations: [
 			"live",
 			"not a string",
@@ -115,7 +115,7 @@ export const codePointOrderMatchesUTF8ByteOrder = property.explore(
 	(source) => [source.draw(text), source.draw(text)] as const,
 	{
 		needs: { bytesNeed },
-		budget: { runs: 5000, steered: 400 },
+		budget: { floor: 1250, steered: 400 },
 		situations: [
 			"a unit past the surrogates against an astral scalar",
 			"one text the other's prefix",
@@ -151,7 +151,7 @@ export const codePointOrderMatchesUTF8ByteOrder = property.explore(
 export const textTuplesOrderAsJSONArraysByCodeUnitAndByCodePointAndAsIdentitiesByTheirTextsCodePoints =
 	property.explore((source) => [source.draw(tuple), source.draw(tuple)] as const, {
 		needs: {},
-		budget: { runs: 2000, steered: 2000 },
+		budget: { floor: 500, steered: 2000 },
 		situations: [
 			"equal tuples",
 			"one tuple the other's prefix",
@@ -300,7 +300,7 @@ const lookupCompares = <V>(map: TextsMap<V>, key: ReadonlyArray<string>) =>
 export const aTextsMapHoldsListsWhoseDigestsMeetApartAndALookupComparesAtMostItsBucketsHeight =
 	property.explore(spelledText, {
 		needs: {},
-		budget: { runs: 4, steered: 0 },
+		budget: { floor: 1, steered: 0 },
 		situations: [],
 		check: () => (prefix) =>
 			Effect.gen(function* () {
@@ -423,7 +423,7 @@ type ColumnSorted =
 export const aSetOfIdentitiesSortedThroughItsColumnsStandsInCodePointOrderReadingEachIdentityOnce =
 	property.explore((source) => source.draw(array(tuple, { min: 0, max: 64 })), {
 		needs: {},
-		budget: { runs: 300, steered: 0 },
+		budget: { floor: 75, steered: 0 },
 		situations: [
 			"a set out of its order",
 			"a set already in its order",

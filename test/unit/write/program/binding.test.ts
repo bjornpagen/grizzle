@@ -31,7 +31,7 @@ import {
 export const aCompiledWritesBindingHoldsTheLawModelsJudgmentsAndBindsByItsSliceAsByTheWhole =
 	propertyOf.explore(caseGen, {
 		needs: {},
-		budget: { runs: 60, steered: 120 },
+		budget: { floor: 15, steered: 120 },
 		situations: situations satisfies ReadonlyArray<Reached<BindingSituation>>,
 		check: (_, at: Case<BindingSituation>) => (c) => property(c, (s) => at.note(s)),
 		oracle: {

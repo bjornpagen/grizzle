@@ -77,7 +77,7 @@ export const computesTextTermsOnPostgreSQLAnInstalledCHECKOverAClosedDictionaryO
 					)
 				}),
 		oracle: { kind: "second-implementation", name: "ECMAScript's own RegExp test" },
-		budget: { runs: 1, steered: situations.length },
+		budget: { floor: 1, steered: situations.length },
 		kept: [],
 		kills: [
 			{

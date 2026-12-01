@@ -50,7 +50,7 @@ import {
 export const theRawNFAPostgreSQLsParserBuildsHoldsTheStatesAndArcsItsFoldCountsNoWalkOfItIsDeeperThanItsFoldsDepthAndItsColorsAreItsPrintedSetsClasses =
 	property.explore(patternGen, {
 		needs: {},
-		budget: { runs: 400, steered: 400 },
+		budget: { floor: 100, steered: 400 },
 		situations: [
 			"a pattern",
 			"sets that cut one another",
@@ -132,7 +132,7 @@ export const theRawNFAPostgreSQLsParserBuildsHoldsTheStatesAndArcsItsFoldCountsN
 export const postgreSQLsRegexCompileLimitsRefuseAPatternAsResourceBoundWithTheLimitItCrossesAndAdmitItInsideEveryLimit =
 	property.explore(shapeSpace, {
 		needs: {},
-		budget: { runs: 32, steered: 64 },
+		budget: { floor: 8, steered: 64 },
 		situations: [
 			"depth",
 			"arcs",
@@ -211,7 +211,7 @@ export const postgreSQLsRegexCompileLimitsRefuseAPatternAsResourceBoundWithTheLi
 export const theRFC3986URIReferenceGrammarAsOnePatternIsAdmittedAndAcceptsExactlyTheStringsECMAScriptsRegExpAcceptsOnStringsOverItsAlphabetAndWalksOfItsOwnNFA =
 	property.explore(oneOf([parts, walked]), {
 		needs: {},
-		budget: { runs: 2000, steered: 2000 },
+		budget: { floor: 500, steered: 2000 },
 		situations: ["a member", "no member", "a walked member"] satisfies ReadonlyArray<
 			ReachedOf<Membership>
 		>,

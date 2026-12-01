@@ -89,7 +89,7 @@ export const aWorkloadReadDerivesEachDerivedRelationOncePerStatementSoNoScanRead
 			kind: "universal",
 			name: "the host's count of every term's current packages and items and of every current package's terms, and bound: every scan either read runs more than once, of a stored relation or of a CTE it derived, reads fewer rows a run than the packages stored, at two sizes, in each pg_class state, a parallel scan's processes one run"
 		},
-		budget: { runs: 17, steered: 200 },
+		budget: { floor: 5, steered: 200 },
 		kept: [],
 		kills: [
 			{

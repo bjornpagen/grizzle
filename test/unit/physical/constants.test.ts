@@ -61,7 +61,7 @@ import { upTo } from "#test/support/up-to.ts"
 export const rosterAndClosedConstantsDomainsThatAdmitExactlyTheLiveCodesNamesThatAreContentEXECUTEByRuleDecodedViewColumns =
 	property.explore(worldGen, {
 		needs: {},
-		budget: { runs: 120, steered: 120 },
+		budget: { floor: 30, steered: 120 },
 		situations: features,
 		check: (_2, c) => (w) =>
 			Effect.sync(() => {

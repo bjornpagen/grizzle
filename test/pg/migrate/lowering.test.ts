@@ -57,7 +57,7 @@ export const lowering = property.explore(aimed(caseGen, aims), {
 		"a refused write names the law by its trigger"
 	] satisfies ReadonlyArray<Reached<Feature>>,
 	/** Its pre-conversion budget: runs 24, coverage cases 60 (lowering.test.ts at bf4f43bb). */
-	budget: { runs: 24, steered: 60 },
+	budget: { floor: 6, steered: 60 },
 	check:
 		({ substrate }, cx: Case<Feature>) =>
 		(c) =>

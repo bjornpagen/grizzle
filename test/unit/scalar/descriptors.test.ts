@@ -141,7 +141,7 @@ export const descriptorIdentityMakesTwoDescriptorsOneTypeExactlyWhenTheirPartsNa
 			kind: "specification",
 			name: "a type is its SQL type, typmod, roster, endpoint, width and domain name"
 		},
-		budget: { runs: 1000, steered: 0 },
+		budget: { floor: 250, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -178,7 +178,7 @@ export const descriptorIdentityBuildsEveryDescriptorsDescriptionThroughItsDecode
 				assert.equal(Object.isFrozen(field), true)
 			}),
 		oracle: { kind: "universal", name: "decode ∘ describe = describe, key order kept" },
-		budget: { runs: 1000, steered: 0 },
+		budget: { floor: 250, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -251,7 +251,7 @@ export const typmodValidationAgreesWithTheCarriersNumericTypmodRuleOnEveryIntege
 			kind: "specification",
 			name: "the numeric typmod rule restated (numericTypmodOf)"
 		},
-		budget: { runs: 2000, steered: 0 },
+		budget: { floor: 500, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -311,7 +311,7 @@ export const typmodValidationAdmitsVectorDimensions116000AloneAndRefusesTheRest 
 			kind: "specification",
 			name: "pgvector's dimensions, an integer from 1 to vectorMaxDimensions"
 		},
-		budget: { runs: 1000, steered: 0 },
+		budget: { floor: 250, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -374,7 +374,7 @@ export const typmodValidationAdmitsAPositiveRangeWidthOfTheEndpointsBaseTypeAndR
 			kind: "specification",
 			name: "the README's widths: a positive integer within the endpoint's base type"
 		},
-		budget: { runs: 1000, steered: 0 },
+		budget: { floor: 250, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -424,7 +424,7 @@ export const rangeEndpointEligibilityAdmitsIntegerBigintAndDomainsOverThemAsInt4
 			kind: "specification",
 			name: "the README's range endpoints: integer or bigint, or a domain over one"
 		},
-		budget: { runs: 1000, steered: 0 },
+		budget: { floor: 250, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -486,7 +486,7 @@ export const closedIdNamesTheRosterKeepsTheClosedRelationAndKeepsDeclaredHandleO
 			kind: "specification",
 			name: "the roster of the drawn name and handles, in declared order (Roster.of)"
 		},
-		budget: { runs: 100, steered: 0 },
+		budget: { floor: 25, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -529,7 +529,7 @@ export const closedIdRefusesAnythingThatIsNotAClosedRelation = property.explore(
 		kind: "specification",
 		name: "the one rule of a closed relation each forgery breaks"
 	},
-	budget: { runs: 500, steered: 0 },
+	budget: { floor: 125, steered: 0 },
 	kept: [],
 	kills: [
 		{

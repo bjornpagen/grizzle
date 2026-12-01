@@ -51,7 +51,7 @@ export const scannersThatReplaceARegExpUnderSrcSqlstateParseReadsExactly09AZ5AsT
 			kind: "second-implementation",
 			name: "the RegExp /^[0-9A-Z]{5}$/ it replaced"
 		},
-		budget: { runs: 2000, steered: 0 },
+		budget: { floor: 500, steered: 0 },
 		kept: [],
 		kills: [
 			{

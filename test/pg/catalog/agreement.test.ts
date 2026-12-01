@@ -125,7 +125,7 @@ export const everyCompositionOfTheCatalogAgreesWithItsNativeRewriteWhichAppliesE
 			name: "the composition's conservative lowering, as raw text sets, and the catalog's specification of the rules each shape admits"
 		},
 		show: Formatter.format,
-		budget: { runs: 120, steered: 120 },
+		budget: { floor: 30, steered: 120 },
 		kept: [],
 		kills: [
 			{

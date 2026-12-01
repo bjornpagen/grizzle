@@ -57,7 +57,7 @@ import { fullWorld } from "#test/support/worlds.ts"
  * @revalidate a change of the property, its space, its situations or the code its cases run, which moves its witnesses;
  *   a red that reaches no situation (FeaturesUnreached) or a kill that survives
  */
-const countedSetBudget = { runs: 1, steered: 16 } as const
+const countedSetBudget = { floor: 1, steered: 16 } as const
 
 /**
  * A counted set keyed by three fields and a name stores each owner's count and folds of exactly the model's members after every insert, delete, move and refill.

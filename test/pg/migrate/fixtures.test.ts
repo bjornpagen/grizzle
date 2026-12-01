@@ -60,7 +60,7 @@ export const workedExamples = property.explore(steered(historySteered), {
 		"a version drafted again"
 	] satisfies ReadonlyArray<Reached<FixtureFeature>>,
 	/** Its pre-conversion budget: runs 2, coverage cases 16 (fixtures.test.ts at bf4f43bb). */
-	budget: { runs: 2, steered: 16 },
+	budget: { floor: 1, steered: 16 },
 	check:
 		({ substrate }, c: Case<FixtureFeature>) =>
 		(history) =>

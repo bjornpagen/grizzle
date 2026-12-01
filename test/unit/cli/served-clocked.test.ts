@@ -125,7 +125,7 @@ export const aMemberBoundToTheDatabasesClockCertifiesAsItsProgramWithTheCallsNow
 			kind: "second-implementation",
 			name: "the same programs compiled with the call's now: their certificates, statements and live plan"
 		},
-		budget: { runs: 24, steered: 0 },
+		budget: { floor: 6, steered: 0 },
 		kept: [],
 		kills: [
 			{

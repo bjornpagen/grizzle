@@ -66,7 +66,7 @@ export const scrubbedRuns = property.explore(aimedScenes, {
 		name: "design 7.5's scrub by trying every form at every place, its runs merged and labelled as recheck N1 says, around 7.4's strip"
 	},
 	kept: [],
-	budget: { runs: 33, steered: 33 },
+	budget: { floor: 9, steered: 33 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/redact.ts",

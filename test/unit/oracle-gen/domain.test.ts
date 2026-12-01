@@ -167,7 +167,7 @@ export const valueDomainsSpellEveryStoredValueAsItsOneValueInEachOfItsTwinSpelli
 			kind: "specification",
 			name: "a stored value is its class's one value, in its canonical spelling or a twin of the twin table"
 		},
-		budget: { runs: 300, steered: 0 },
+		budget: { floor: 75, steered: 0 },
 		kept: [],
 		kills: [
 			{

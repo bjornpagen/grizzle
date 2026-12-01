@@ -31,7 +31,7 @@ export const worldsScheduleTheLedgersFenceADbNeverWaitsOnAMigrationWhichWaitsOnl
 			kind: "second-implementation",
 			name: "the worlds model in the state a running migration leaves, every call answered while the migration waits behind the transaction in flight"
 		},
-		budget: { runs: cases, steered: 4 * cases },
+		budget: { floor: Math.ceil(cases / 4), steered: 4 * cases },
 		kept: [],
 		kills: [
 			{

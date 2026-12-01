@@ -156,7 +156,7 @@ export const ordersAs = (type: "float8" | "real") => {
 		 * @revalidate a change of its space, situations, kept cases or kills, of its label (the floor stream's seed), or of the
 		 *   runner's floor rule
 		 */
-		budget: { runs: 1, steered: 2 },
+		budget: { floor: 1, steered: 2 },
 		check:
 			({ tx }, c: Case<FloatFeature>) =>
 			(sample) =>

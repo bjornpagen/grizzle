@@ -143,7 +143,7 @@ const shownOf = (plan: LawNode): string =>
 export const aReadsCanonicalOrderSortsOnlyTheRowsItsKeyRestricts = property.explore(caseGen, {
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
 	situations,
-	budget: { runs: 8, steered: 8 },
+	budget: { floor: 2, steered: 8 },
 	check:
 		({ substrate }, notes: Case<OrderShapeFeature>) =>
 		(c: OrderShapeCase) =>
@@ -268,7 +268,7 @@ const ownNodesOf = (node: PlanNode): ReadonlyArray<PlanNode> => [
 export const aDeduplicatedReadsOrderSortsOnlyTheRowsItDelivers = property.explore(caseGen, {
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
 	situations,
-	budget: { runs: 4, steered: 4 },
+	budget: { floor: 1, steered: 4 },
 	check:
 		({ substrate }, notes: Case<OrderShapeFeature>) =>
 		(c: OrderShapeCase) =>

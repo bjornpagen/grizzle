@@ -107,7 +107,7 @@ export const aServedFileReadsBackEveryDrawnLoginsFileAsTheRuntimeReadsItAndNoMem
 				kind: "specification",
 				name: "the file the compile served, compared as the runtime reads it"
 			},
-			budget: { runs: 60, steered: 0 },
+			budget: { floor: 15, steered: 0 },
 			kept: [
 				{
 					token: ReplayToken(
@@ -216,7 +216,7 @@ export const aServedFileReadsBackEveryServedChangeSetAsTheRuntimeReadsItAndNoMem
 				kind: "specification",
 				name: "the served change forms, compared as the runtime reads them"
 			},
-			budget: { runs: 60, steered: 16 },
+			budget: { floor: 15, steered: 16 },
 			kept: [],
 			kills: [
 				{
@@ -285,7 +285,7 @@ export const aServedFileReadsBackEveryVectorAServedChangeSetBindsBitForBitAsItWa
 				kind: "specification",
 				name: "the vector bound, bit for bit with -0 as 0, or its refusal by name where it is not finite"
 			},
-			budget: { runs: 60, steered: 16 },
+			budget: { floor: 15, steered: 16 },
 			kept: [
 				{
 					token: ReplayToken(

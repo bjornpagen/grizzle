@@ -117,7 +117,7 @@ export const theComputeCatalogueAgainstPostgreSQL19AgreesWithPostgreSQLOnTheResu
 				kind: "postgresql",
 				name: "each operation's value and type, beside the host and the reference evaluators"
 			},
-			budget: { runs: 1, steered: situations.length },
+			budget: { floor: 1, steered: situations.length },
 			kept: [],
 			kills: [
 				{

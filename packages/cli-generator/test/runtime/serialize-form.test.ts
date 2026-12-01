@@ -125,7 +125,7 @@ export const formBody = property.explore(formSpace, {
 		name: "Node's URLSearchParams serializer per name and value, under the design's Encoding Object and guard rules"
 	},
 	kept: [],
-	budget: { runs: 328, steered: 328 },
+	budget: { floor: 82, steered: 328 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",

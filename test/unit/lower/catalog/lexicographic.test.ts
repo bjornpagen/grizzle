@@ -46,7 +46,7 @@ import {
 export const theLexicographicRecognizerDecidesEveryArrangementOfUpToSixPairsExactlyAsTheEnumerationOfEverySignVectorDoes =
 	property.explore(caseGen, {
 		needs: {},
-		budget: { runs: 600, steered: 600 },
+		budget: { floor: 150, steered: 600 },
 		situations: [
 			"recognized",
 			"not lexicographic",
@@ -110,7 +110,7 @@ export const theLexicographicRecognizerRecognizesTheNestedSpellingOfAnyOrderOfSe
 		},
 		{
 			needs: {},
-			budget: { runs: 40, steered: 40 },
+			budget: { floor: 10, steered: 40 },
 			situations: ["inclusive", "strict"] satisfies ReadonlyArray<Reached<"inclusive" | "strict">>,
 			check: (_, c: CaseOf<"inclusive" | "strict">) => (s) =>
 				Effect.sync(() => {
@@ -155,7 +155,7 @@ export const theLexicographicRecognizerRecognizesTheNestedSpellingOfAnyOrderOfSe
 export const theLexicographicRecognizerRecognizesOrRefusesAPredicateNestedAHundredThousandConnectivesDeepExactlyAsItsShallowEquivalent =
 	property.explore(deepGen, {
 		needs: {},
-		budget: { runs: 24, steered: 24 },
+		budget: { floor: 6, steered: 24 },
 		situations: ["recognized", "not lexicographic"] satisfies ReadonlyArray<
 			Reached<"recognized" | "not lexicographic">
 		>,

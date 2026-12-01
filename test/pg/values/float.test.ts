@@ -66,7 +66,7 @@ export const floatAgreementWithPostgreSQLRoundsEveryBinary64ValueToTheRealPostgr
 	property.explore(batchOf(doubles, 10_000), {
 		needs: { tx: Substrate.rolledBack(baseSubstrate) },
 		situations: ["admitted"] satisfies ReadonlyArray<Reached<FloatFeature>>,
-		budget: { runs: 1, steered: 2 },
+		budget: { floor: 1, steered: 2 },
 		check:
 			({ tx }, c: Case<FloatFeature>) =>
 			(doubles) =>
@@ -142,7 +142,7 @@ export const floatAgreementWithPostgreSQLRefusesExactlyTheOverflowsAndUnderflows
 			situations: ["admitted", "overflow", "underflow"] satisfies ReadonlyArray<
 				Reached<FloatFeature>
 			>,
-			budget: { runs: 1, steered: 60 },
+			budget: { floor: 1, steered: 60 },
 			check:
 				({ tx }, c: Case<FloatFeature>) =>
 				(sample) =>

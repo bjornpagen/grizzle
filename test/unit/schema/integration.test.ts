@@ -48,7 +48,7 @@ export const rowChecksOverTheFieldRegistryAndComputeComposesComputeArithmeticCas
 		}),
 		{
 			needs: {},
-			budget: { runs: 60, steered: 60 },
+			budget: { floor: 15, steered: 60 },
 			situations: ["arithmetic", "a cast", "charLength and a handle"] satisfies ReadonlyArray<
 				Reached<Composed>
 			>,
@@ -106,7 +106,7 @@ export const rowChecksOverTheFieldRegistryAndComputeRefusesARowFieldsLiteralOfAn
 		}),
 		{
 			needs: {},
-			budget: { runs: 60, steered: 60 },
+			budget: { floor: 15, steered: 60 },
 			situations: [
 				"a number for a bigint",
 				"a handle off the roster",

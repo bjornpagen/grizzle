@@ -50,7 +50,7 @@ import {
 export const validateDagAcceptsEveryLiveDAGAndItsLiveVariantsAndRaisesADefectForEachOneACorruptionBreaksAtAnySite =
 	property.explore(aimed(drawnCase, dagAims), {
 		needs: {},
-		budget: { runs: 150, steered: dagSituations.length },
+		budget: { floor: 38, steered: dagSituations.length },
 		situations: dagSituations satisfies ReadonlyArray<Reached<DagFeature>>,
 		check:
 			(_, n: Case<DagFeature>) =>

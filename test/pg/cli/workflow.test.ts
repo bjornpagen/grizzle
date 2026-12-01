@@ -69,7 +69,7 @@ export const commandLineWorkflow = property.explore(
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
 		situations: commandKinds satisfies ReadonlyArray<Reached<CommandKind>>,
 		/** Its pre-conversion budget: runs 3, coverage cases 30 (workflow.test.ts at bf4f43bb). */
-		budget: { runs: 3, steered: 30 },
+		budget: { floor: 1, steered: 30 },
 		check:
 			({ substrate }, c: Case<CommandKind>) =>
 			(steps) =>

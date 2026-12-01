@@ -272,7 +272,7 @@ export const twoWritersStampingOneClockStampEachChildsInstantsInTheOrderItsCalls
 			kind: "specification",
 			name: "a child's instants increase in commit order, one per call, above its head, F + k over a future head"
 		},
-		budget: { runs: 200, steered: 200 },
+		budget: { floor: 50, steered: 200 },
 		kept: [],
 		kills: [
 			{

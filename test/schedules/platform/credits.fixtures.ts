@@ -31,6 +31,13 @@ import { FAR, JAN } from "#test/support/platform/generate.ts"
 import { rowsIn, type State } from "#test/support/platform/laws.ts"
 import { covers, type GrantM, settle, platformRange } from "#test/support/platform/model.ts"
 
+/** What this suite's own specification reaches, beside the races every suite notes: its planted situations. */
+type Planted =
+	| "a debit outside its grant's validity refused"
+	| "a grant debited to its last micro"
+	| "a request one micro over its grant refused"
+	| "an event split across two grants"
+
 const opFeatures = [
 	"second grant",
 	"crossing window",
@@ -137,7 +144,7 @@ interface Priced {
 }
 
 export const resolveCredits =
-	(k: CreditSketch): Gen<Race> =>
+	(k: CreditSketch): Gen<Race<Planted>> =>
 	(source) => {
 		const on = (feature: OpFeature): boolean => source.draw(keep(k.ops, feature))
 		const n = k.charges.length
@@ -208,8 +215,11 @@ export const resolveCredits =
 const judgeCredits = (
 	e: ExplainedRun,
 	requestAt: (id: number) => Priced | undefined
-): { readonly departure: string | undefined; readonly reached: ReadonlyArray<RaceFeature> } => {
-	const reached: Array<RaceFeature> = []
+): {
+	readonly departure: string | undefined
+	readonly reached: ReadonlyArray<RaceFeature<Planted>>
+} => {
+	const reached: Array<RaceFeature<Planted>> = []
 	for (const id of explainedIds(e)) {
 		const q = requestAt(id)
 		if (q === undefined) {
@@ -222,7 +232,7 @@ const judgeCredits = (
 		if (observed.kind === "refused") {
 			appendAll(
 				reached,
-				Arr.flatMap(debits, (d): ReadonlyArray<RaceFeature> =>
+				Arr.flatMap(debits, (d): ReadonlyArray<RaceFeature<Planted>> =>
 					Option.match(
 						Arr.findFirst(grants, (x) => x.id === d.grant),
 						{

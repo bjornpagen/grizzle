@@ -14,7 +14,13 @@ import {
 	weighted
 } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
-import { type Budget, type Case, type Kept, type Kill } from "@bjornpagen/testing/property"
+import {
+	type Budget,
+	type Case,
+	type Kept,
+	type Kill,
+	property
+} from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Order, Record as Rec, Result } from "effect"
 import { DatabaseError } from "pg"
 import { type ReadError, ReadFailure } from "#adapter/errors/execution.ts"
@@ -1568,17 +1574,21 @@ export const generatedProperty = (
 			)
 		)
 
-	return oracleProperty(steeredOrderedCases, {
-		situations,
-		perturb: "all",
-		oracle: {
-			kind: "second-implementation",
-			name: "the baseline lowering's ordered answer, cut into windows by the window domain"
+	return oracleProperty(
+		steeredOrderedCases,
+		{
+			situations,
+			perturb: "all",
+			oracle: {
+				kind: "second-implementation",
+				name: "the baseline lowering's ordered answer, cut into windows by the window domain"
+			},
+			budget,
+			kept,
+			kills,
+			show: Formatter.format,
+			check: (c: Case<PageFeature>) => (o) => runCase(o, c)
 		},
-		budget,
-		kept,
-		kills,
-		show: Formatter.format,
-		check: (c: Case<PageFeature>) => (o) => runCase(o, c)
-	})
+		property.explore
+	)
 }

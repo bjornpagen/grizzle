@@ -59,7 +59,7 @@ export const aStatementsBindMessageIsAsLongAsPgWritesItAndAFlightIsRefusedBefore
 			kind: "second-implementation",
 			name: "pg's own Connection writing each Bind message, its length word the length"
 		},
-		budget: { runs: 300, steered: 0 },
+		budget: { floor: 75, steered: 0 },
 		kept: [],
 		kills: [
 			{

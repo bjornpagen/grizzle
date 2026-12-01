@@ -59,7 +59,7 @@ export const aDeliveryAtChunkBoundariesReadsBackEveryRowStoredInTheStatementsOrd
 		] satisfies ReadonlyArray<Reached<Feature>>,
 		show: showDrawn,
 		/** Its pre-conversion budget: runs 24, coverage cases 24 (delivery.test.ts at 4fbc3e95). */
-		budget: { runs: 24, steered: 24 },
+		budget: { floor: 6, steered: 24 },
 		check:
 			({ blobs }, c: Case<Feature>) =>
 			(d: Drawn) =>

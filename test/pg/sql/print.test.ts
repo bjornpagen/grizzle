@@ -112,7 +112,7 @@ export const printedSQLOnPostgreSQL19ReadsACatalogReadOfSeveralArmsAsTheSetUnion
 		situations: ["a row two arms share", "arms apart"] satisfies ReadonlyArray<
 			Reached<"a row two arms share" | "arms apart">
 		>,
-		budget: { runs: 1, steered: 60 },
+		budget: { floor: 1, steered: 60 },
 		check:
 			({ tx }, c: Case<"a row two arms share" | "arms apart">) =>
 			(texts) =>
@@ -186,7 +186,7 @@ export const printedSQLOnPostgreSQL19EvaluatesGeneratedCROSSJOINsAndWindowsOverD
 			"descending window",
 			"empty frame"
 		] satisfies ReadonlyArray<Reached<RelationalFeature>>,
-		budget: { runs: 1, steered: 120 },
+		budget: { floor: 1, steered: 120 },
 		check:
 			({ tx }, notes: Case<RelationalFeature>) =>
 			(sketch) =>
@@ -347,7 +347,7 @@ export const printedSQLOnPostgreSQL19EvaluatesGeneratedExpressionsAsTheHostDoesS
 		situations: ["int", "bool", "text", "collated between bound"] satisfies ReadonlyArray<
 			Reached<Evaluated["type"] | "collated between bound">
 		>,
-		budget: { runs: 1, steered: 60 },
+		budget: { floor: 1, steered: 60 },
 		check:
 			({ tx }, c: Case<Evaluated["type"] | "collated between bound">) =>
 			(cases) =>
@@ -419,7 +419,7 @@ export const printedSQLOnPostgreSQL19EvaluatesGeneratedSetOperationTreesAsSQLsSe
 	property.explore(setCaseGen, {
 		needs: { tx: Substrate.rolledBack(baseSubstrate) },
 		situations: [],
-		budget: { runs: 9, steered: 0 },
+		budget: { floor: 3, steered: 0 },
 		check:
 			({ tx }) =>
 			(c) =>
@@ -479,7 +479,7 @@ export const printedSQLOnPostgreSQL19EvaluatesGeneratedAggregatesWithDISTINCTThe
 	property.explore(aggregateCaseGen, {
 		needs: { tx: Substrate.rolledBack(baseSubstrate) },
 		situations: [],
-		budget: { runs: 17, steered: 0 },
+		budget: { floor: 5, steered: 0 },
 		check:
 			({ tx }) =>
 			(c) =>
@@ -538,7 +538,7 @@ export const printedSQLOnPostgreSQL19RaisesEveryGeneratedRAISEWithTheSQLSTATEMes
 	property.explore(raiseGen, {
 		needs: { tx: Substrate.rolledBack(baseSubstrate) },
 		situations: [],
-		budget: { runs: 1, steered: 0 },
+		budget: { floor: 1, steered: 0 },
 		check:
 			({ tx }) =>
 			({ message, code, detail, hint }) =>
@@ -635,7 +635,7 @@ export const printedSQLOnPostgreSQL19DeliversEveryTypedLiteralExactly = property
 		situations: ["an integer type's bound"] satisfies ReadonlyArray<
 			Reached<"an integer type's bound">
 		>,
-		budget: { runs: 1, steered: 60 },
+		budget: { floor: 1, steered: 60 },
 		check:
 			({ tx }, c: Case<"an integer type's bound">) =>
 			(sample) =>

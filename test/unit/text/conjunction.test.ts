@@ -94,7 +94,7 @@ export const aConjunctionsLanguageIsEveryMembersAtOnceByTheHostAndByTheIntersect
 		},
 		{
 			needs: {},
-			budget: { runs: 1200, steered: 1200 },
+			budget: { floor: 300, steered: 1200 },
 			situations: [
 				"a pair",
 				"a triple",
@@ -211,7 +211,7 @@ export const aConjunctionsInclusionHoldsExactlyWhenNoShortTextOrInnerWalkHoldsEv
 		]),
 		{
 			needs: {},
-			budget: { runs: 1500, steered: 1500 },
+			budget: { floor: 375, steered: 1500 },
 			situations: [
 				"included",
 				"refuted",
@@ -301,7 +301,7 @@ export const aMatchGuardOverARefinedSubjectTypesItsBranchByTheSubjectsPatternsAn
 		aimed<GuardCase, GuardFeature>(guardCaseGen, [["admitted", digitsUnderLengthGen]]),
 		{
 			needs: {},
-			budget: { runs: 600, steered: 600 },
+			budget: { floor: 150, steered: 600 },
 			situations: ["admitted", "refused"] satisfies ReadonlyArray<Reached<GuardFeature>>,
 			check:
 				(_, k: Case<GuardFeature>) =>
@@ -381,7 +381,7 @@ export const aMatchGuardOverARefinedSubjectTypesItsBranchByTheSubjectsPatternsAn
 export const aConjunctionsCHECKPrintsInNoMoreBytesThanItsMembersOwnTestsJoinedByAND =
 	property.explore(sizeCaseGen, {
 		needs: {},
-		budget: { runs: 400, steered: 400 },
+		budget: { floor: 100, steered: 400 },
 		situations: ["a regex check of several patterns", "an IN list"] satisfies ReadonlyArray<
 			Reached<SizeFeature>
 		>,

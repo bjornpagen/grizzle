@@ -80,7 +80,7 @@ export const aConjunctionOfPatternsECMAScriptHostProductDFAAndPostgreSQLsCHECKAg
 			"a text of the conjunction",
 			"refused as matching no text"
 		] satisfies ReadonlyArray<Reached<ConjunctionFeature>>,
-		budget: { runs: 13, steered: 200 },
+		budget: { floor: 4, steered: 200 },
 		check:
 			({ tx }, k: Case<ConjunctionFeature>) =>
 			({ family, patterns, texts }) =>

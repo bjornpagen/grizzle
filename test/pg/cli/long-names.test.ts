@@ -42,7 +42,7 @@ export const longNames = property.explore(namesGen, {
 		"one byte past"
 	] satisfies ReadonlyArray<Reached<LimitFeature>>,
 	/** Its pre-conversion budget: runs 4, coverage cases 16 (long-names.test.ts at bf4f43bb). */
-	budget: { runs: 4, steered: 16 },
+	budget: { floor: 1, steered: 16 },
 	check:
 		({ substrate }, c: Case<LimitFeature>) =>
 		(value) =>

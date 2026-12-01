@@ -1,5 +1,6 @@
 import type { Reached } from "@bjornpagen/testing/features"
 import type { Gen } from "@bjornpagen/testing/gen"
+import { property } from "@bjornpagen/testing/property"
 import type { Budget, Case, Kill } from "@bjornpagen/testing/property"
 import { Data, Effect, Formatter } from "effect"
 import {
@@ -133,33 +134,37 @@ export interface Kills {
 export const everyCase: Kills["about"] = { holds: () => true, otherwise: "" }
 
 export const killsEvery = (generator: Gen<RecursiveCase>, kills: Kills) =>
-	oracleProperty(generator, {
-		situations: kills.situations,
-		perturb: "none",
-		oracle: {
-			kind: "second-implementation",
-			name: "the conservative lowering's raw text sets, which each invalid rewrite must break as its population states"
+	oracleProperty(
+		generator,
+		{
+			situations: kills.situations,
+			perturb: "none",
+			oracle: {
+				kind: "second-implementation",
+				name: "the conservative lowering's raw text sets, which each invalid rewrite must break as its population states"
+			},
+			kept: [],
+			kills: kills.kills,
+			budget: kills.budget,
+			show: Formatter.format,
+			check: (notes: Case<RecursionOracleFeature>) => (c) =>
+				Effect.gen(function* () {
+					notes.noteAll(c.features)
+					if (!kills.about.holds(c)) {
+						return yield* new NotKilled({
+							message: `outside the population: ${kills.about.otherwise}`
+						})
+					}
+					const outcome = yield* run(c, conservative, forCase(kills.mutant, c))
+					if (!kills.shape(outcome)) {
+						return yield* new NotKilled({
+							message: `not killed as expected:\n${printOutcome(outcome)}`
+						})
+					}
+				})
 		},
-		kept: [],
-		kills: kills.kills,
-		budget: kills.budget,
-		show: Formatter.format,
-		check: (notes: Case<RecursionOracleFeature>) => (c) =>
-			Effect.gen(function* () {
-				notes.noteAll(c.features)
-				if (!kills.about.holds(c)) {
-					return yield* new NotKilled({
-						message: `outside the population: ${kills.about.otherwise}`
-					})
-				}
-				const outcome = yield* run(c, conservative, forCase(kills.mutant, c))
-				if (!kills.shape(outcome)) {
-					return yield* new NotKilled({
-						message: `not killed as expected:\n${printOutcome(outcome)}`
-					})
-				}
-			})
-	})
+		property.explore
+	)
 
 export const parallelLimits = (parallel: "always" | "never") =>
 	({

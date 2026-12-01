@@ -63,7 +63,7 @@ const blocksOf = (
 export const everyPlpgsqlBlockResolvesItsLinesInOnePassAndOneRescanOfItsDeclarations =
 	property.explore(generatedGen, {
 		needs: {},
-		budget: { runs: 40, steered: 40 },
+		budget: { floor: 10, steered: 40 },
 		situations: ["a function's body", "a compound statement"] satisfies ReadonlyArray<
 			Reached<LinesFeature>
 		>,

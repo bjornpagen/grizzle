@@ -21,7 +21,7 @@ import { countGen, type Feature, featuresOf } from "#test/unit/values/money.fixt
 /** Money round-trips its minor units through numeric. Its budget is its suite's before it was a property (test/unit/values/money.test.ts at 4ca3036a): 2000 runs and 200 steered cases. */
 export const moneyRoundTripsItsMinorUnitsThroughNumeric = property.explore(countGen, {
 	needs: {},
-	budget: { runs: 2000, steered: 200 },
+	budget: { floor: 500, steered: 200 },
 	situations: [
 		"a negative count",
 		"less than one whole unit",

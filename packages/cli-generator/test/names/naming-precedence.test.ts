@@ -53,7 +53,7 @@ export const namingPrecedence = property.explore(precedenceSpace, {
 		name: "design 4.4's precedence of naming sources for groups, commands and aliases, from commandName's stated rules"
 	},
 	kept: [],
-	budget: { runs: 29, steered: 30 },
+	budget: { floor: 8, steered: 30 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/names/index.ts",

@@ -115,7 +115,7 @@ export const descriptorsAgainstThePostgreSQL19CatalogAcceptsExactlyTheNumericTyp
 	property.explore(array(typmodGen, { min: 1, max: 400 }), {
 		needs: { tx: Substrate.rolledBack(baseSubstrate) },
 		situations: ["admitted", "refused"] satisfies ReadonlyArray<Reached<"admitted" | "refused">>,
-		budget: { runs: 1, steered: 2 },
+		budget: { floor: 1, steered: 2 },
 		check:
 			({ tx }, c: Case<"admitted" | "refused">) =>
 			(pairs) =>

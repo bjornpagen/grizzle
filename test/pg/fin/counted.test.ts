@@ -90,7 +90,7 @@ import {
  * @revalidate a change of the property, its space, its situations or the code its cases run, which moves its witnesses;
  *   a red that reaches no situation (FeaturesUnreached) or a kill that survives
  */
-const swapBudget = { runs: 13, steered: 64 } as const
+const swapBudget = { floor: 4, steered: 64 } as const
 
 /**
  * Counted swap-with-last through grizzle's lowering on PostgreSQL 19: remove each member of a counted family of

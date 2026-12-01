@@ -97,7 +97,7 @@ const minimal = (nfa: Nfa): DfaOutcome => minimalDfa(nfa, regexDfaLimits)
 export const aGuardOverATransformedTextProvesAPartialOperationExactlyWhenTheTransformsImageAndTheGuardsPatternTogetherLieInsideItsForm =
 	property.explore(guardSpace, {
 		needs: {},
-		budget: { runs: 800, steered: guardSituations.length },
+		budget: { floor: 200, steered: guardSituations.length },
 		situations: guardSituations satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, run: CaseOf<Feature>) => (c) =>
 			Effect.sync(() => {
@@ -163,7 +163,7 @@ export const aGuardOverATransformedTextProvesAPartialOperationExactlyWhenTheTran
 export const aTransformedTextsByteBoundAdmitsACastIntoABoundedTextExactlyWhenTheBoundItsOperationsProveAndTheirLanguageFitIt =
 	property.explore(byteCaseSpace, {
 		needs: {},
-		budget: { runs: 400, steered: byteSituations.length },
+		budget: { floor: 100, steered: byteSituations.length },
 		situations: byteSituations satisfies ReadonlyArray<Reached<ByteFeature>>,
 		check: (_, run: CaseOf<ByteFeature>) => (c) =>
 			Effect.sync(() => {

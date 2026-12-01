@@ -43,7 +43,7 @@ export const requiredHeaders = property.explore(aimedExchanges, {
 		name: "HDR-03: one warning per missing required header of the matched key, before the body, nothing else changed"
 	},
 	kept: [],
-	budget: { runs: 5, steered: 18 },
+	budget: { floor: 2, steered: 18 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/output.ts",

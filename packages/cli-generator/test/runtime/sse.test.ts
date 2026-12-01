@@ -92,7 +92,7 @@ export const sseParser = property.explore(framing, {
 		name: "a transcription of WHATWG's event-stream parsing over the whole body, each value read decoded on its own"
 	},
 	kept: [],
-	budget: { runs: 1000, steered: 2000 },
+	budget: { floor: 250, steered: 2000 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/sse.ts",
@@ -149,7 +149,7 @@ export const eventStream = property.explore(controlSpace, {
 		name: "the event contract: each event's line or bytes through the first stop event, and the failure an error event names"
 	},
 	kept: [],
-	budget: { runs: 1000, steered: 2000 },
+	budget: { floor: 250, steered: 2000 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/sse.ts",

@@ -53,7 +53,7 @@ export const bodySunk = property.explore(aimedSinkings, {
 		name: "design 4.6 and 13.1: each destination's bytes, refusals and faults"
 	},
 	kept: [],
-	budget: { runs: 12, steered: 24 },
+	budget: { floor: 3, steered: 24 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/output.ts",

@@ -36,7 +36,7 @@ import {
 export const outermostOnlyPublicRenamingNamesTheOutputByTheHeadingInEveryArmAndItsORDERBYAndNothingNested =
 	property.explore(renamedGen, {
 		needs: {},
-		budget: { runs: 300, steered: 300 },
+		budget: { floor: 75, steered: 300 },
 		situations: ["core", "set operation", "passthrough arm", "wrong width"] satisfies ReadonlyArray<
 			Reached<RenameFeature>
 		>,

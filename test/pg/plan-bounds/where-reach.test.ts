@@ -44,7 +44,7 @@ export const aBindingStatedByAWhereCarriesEveryColumnItBindsIntoEveryScan = prop
 			kind: "postgresql",
 			name: "PostgreSQL's plan of every statement a call sends under the advice its frame held: the plan laws, and each scan's binding by its target against the where's"
 		},
-		budget: { runs: 48, steered: 48 },
+		budget: { floor: 12, steered: 48 },
 		show: Formatter.format,
 		kept: [
 			{

@@ -57,7 +57,7 @@ import { reverseSpace } from "#test/unit/laws/model/reverse-index.fixtures.ts"
 export const aContainmentsReverseIndexIsABTreeOverTheLongestLeadingBoundedRunThatFitsElseAHashIndexAndNeverRefusesTheContainment =
 	property.explore(reverseSpace, {
 		needs: {},
-		budget: { runs: 300, steered: reverseFeatures.length },
+		budget: { floor: 75, steered: reverseFeatures.length },
 		situations: reverseFeatures satisfies ReadonlyArray<Reached<ReverseFeature>>,
 		check: (_, k: Case<ReverseFeature>) => (c) =>
 			Effect.sync(() => {

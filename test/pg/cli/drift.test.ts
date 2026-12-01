@@ -84,7 +84,7 @@ export const drift = property.explore(steered(aimedPlantsGen), {
 		"several planted"
 	] satisfies ReadonlyArray<Reached<DriftFeature>>,
 	/** Its pre-conversion budget: runs 4, coverage cases 16 (drift.test.ts at bf4f43bb). */
-	budget: { runs: 4, steered: 16 },
+	budget: { floor: 1, steered: 16 },
 	check:
 		({ caseSubstrate }, c: Case<DriftFeature>) =>
 		(plants) =>

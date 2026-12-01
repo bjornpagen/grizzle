@@ -101,7 +101,7 @@ export const twinProjectsOfOneSourceGiveOneKeyAndARealGenerateTracedInOneReadsNo
 			kind: "specification",
 			name: "the roster's members as its own predicates name them, and the twin runs' keys against each other"
 		},
-		budget: { runs: 2, steered: runSituations.length },
+		budget: { floor: 1, steered: runSituations.length },
 		kept: [],
 		kills: [
 			{
@@ -135,7 +135,7 @@ export const oneInputOfTheRosterChangedMovesTheKeyAndAChangeOfNothingTheRosterNa
 			kind: "specification",
 			name: "the roster's members: a change of one moves the key, a change of none leaves it"
 		},
-		budget: { runs: 24, steered: changes.length },
+		budget: { floor: 6, steered: changes.length },
 		kept: [],
 		kills: [
 			{

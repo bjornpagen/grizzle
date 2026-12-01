@@ -83,7 +83,7 @@ export const optimizer = differentialProperty(
 		 *   library draws a floor or steered case; the kill gate (toolchain-test kills, affected) reports a kill that
 		 *   survives
 		 */
-		budget: { runs: 1, steered: 2500 },
+		budget: { floor: 1, steered: 2500 },
 		kept: [
 			{
 				token: ReplayToken(

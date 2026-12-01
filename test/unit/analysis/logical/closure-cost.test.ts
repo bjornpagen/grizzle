@@ -168,7 +168,7 @@ export const aClosureFiresEachRowAsPassesInTableOrderWouldVisitingEachAtMostOnce
 	closureSpace,
 	{
 		needs: {},
-		budget: { runs: 300, steered: closureSituations.length },
+		budget: { floor: 75, steered: closureSituations.length },
 		situations: closureSituations,
 		check:
 			(_, c: Case<ClosureFeature>) =>
@@ -258,7 +258,7 @@ export const aClosureFiresEachRowAsPassesInTableOrderWouldVisitingEachAtMostOnce
  */
 export const aNamingClosureNamesAndFiresAsPassesInTableOrderWould = property.explore(namingSpace, {
 	needs: {},
-	budget: { runs: 300, steered: namingSituations.length },
+	budget: { floor: 75, steered: namingSituations.length },
 	situations: namingSituations,
 	check:
 		(_, c: Case<NamingFeature>) =>
@@ -331,7 +331,7 @@ export const everyClosureOverOneTableAnswersAsAClosureOfATableOfItsOwn = propert
 	sharedSpace,
 	{
 		needs: {},
-		budget: { runs: 300, steered: sharedSituations.length },
+		budget: { floor: 75, steered: sharedSituations.length },
 		situations: sharedSituations,
 		check:
 			(_, c: Case<SharedFeature>) =>
@@ -426,7 +426,7 @@ export const aClosureThroughAStageReadsTheRowsHoldingThroughItAlone = property.e
 	stagedSpace,
 	{
 		needs: {},
-		budget: { runs: 300, steered: stagedSituations.length },
+		budget: { floor: 75, steered: stagedSituations.length },
 		situations: stagedSituations,
 		check:
 			(_, c: Case<StagedFeature>) =>

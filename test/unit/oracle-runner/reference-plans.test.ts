@@ -52,7 +52,7 @@ import {
  */
 export const theReferenceEvaluatorsPlansAgreeWithItsNestedLoopsOnTheOraclePopulations = family({
 	conservative: agree(queryCaseGen(defaultGenConfig), {
-		budget: { runs: 480, steered: 0 },
+		budget: { floor: 120, steered: 0 },
 		kills: [
 			{
 				file: "packages/engine/src/ir/scalar.ts",
@@ -64,7 +64,7 @@ export const theReferenceEvaluatorsPlansAgreeWithItsNestedLoopsOnTheOraclePopula
 		]
 	}),
 	optimized: agree(queryCaseGen(optimizerGenConfig), {
-		budget: { runs: 480, steered: 0 },
+		budget: { floor: 120, steered: 0 },
 		kills: [
 			{
 				file: "packages/engine/src/ir/scalar.ts",
@@ -91,7 +91,7 @@ export const theReferenceEvaluatorsPlansAgreeWithItsNestedLoopsWhereJoinsAndMerg
 				spelling: "twinned"
 			}),
 			{
-				budget: { runs: 480, steered: 0 },
+				budget: { floor: 120, steered: 0 },
 				kills: [
 					{
 						file: "packages/engine/src/ir/scalar.ts",
@@ -113,7 +113,7 @@ export const theReferenceEvaluatorsPlansAgreeWithItsNestedLoopsWhereJoinsAndMerg
 				}
 			}),
 			{
-				budget: { runs: 480, steered: 0 },
+				budget: { floor: 120, steered: 0 },
 				kills: [
 					{
 						file: "packages/text/src/regex/parse.ts",
@@ -134,7 +134,7 @@ export const theReferenceEvaluatorsPlansAgreeWithItsNestedLoopsWhereJoinsAndMerg
  */
 export const theReferenceEvaluatorsPlansAgreeWithItsNestedLoopsOnRecursions = family({
 	recursive: agree(recursiveCaseGen(defaultRecursiveLimits), {
-		budget: { runs: 480, steered: 0 },
+		budget: { floor: 120, steered: 0 },
 		kills: [
 			{
 				file: "packages/engine/src/scalar/compute/term.ts",
@@ -145,7 +145,7 @@ export const theReferenceEvaluatorsPlansAgreeWithItsNestedLoopsOnRecursions = fa
 		]
 	}),
 	fixedLength: agree(fixedLengthCaseGen(defaultGraphLimits), {
-		budget: { runs: 480, steered: 0 },
+		budget: { floor: 120, steered: 0 },
 		kills: [
 			{
 				file: "packages/engine/src/ir/scalar.ts",

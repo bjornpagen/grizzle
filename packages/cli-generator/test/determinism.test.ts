@@ -39,7 +39,7 @@ export const generatedTwiceAlike = property.explore(generationSpace, {
 		name: "a document generated twice into fresh directories leaves the same files"
 	},
 	kept: [],
-	budget: { runs: 2, steered: 8 },
+	budget: { floor: 1, steered: 8 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/write/index.ts",

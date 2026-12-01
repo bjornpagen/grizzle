@@ -79,7 +79,7 @@ export const bodyAlternatives = property.explore(bodySpace, {
 		name: "design 6.3's alternative rules and codec table, applied to the drawn body"
 	},
 	kept: [],
-	budget: { runs: 60, steered: 256 },
+	budget: { floor: 15, steered: 256 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/normalize/bodies.ts",
@@ -180,7 +180,7 @@ export const discriminatorHint = property.explore(discriminatorSpace, {
 		name: "design D-OQ9's discriminator hint, applied to the drawn body"
 	},
 	kept: [],
-	budget: { runs: 12, steered: 128 },
+	budget: { floor: 3, steered: 128 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/check/structure.ts",
@@ -213,7 +213,7 @@ export const sharedAllOf = property.explore(sharedSpace, {
 		}),
 	oracle: { kind: "specification", name: "the one part the shared schema declares" },
 	kept: [],
-	budget: { runs: 6, steered: 0 },
+	budget: { floor: 2, steered: 0 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/model/pointer.ts",
@@ -244,7 +244,7 @@ export const invalidMediaKeyOnce = property.explore(invalidKeySpace, {
 		name: "one MED-24 refusal per content key that is no media type"
 	},
 	kept: [],
-	budget: { runs: 2, steered: 0 },
+	budget: { floor: 1, steered: 0 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/generate.ts",

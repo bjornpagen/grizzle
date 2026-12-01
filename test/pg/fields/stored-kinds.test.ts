@@ -63,7 +63,7 @@ export const eachStoredKindIsWrittenAndReadBackExactlyAsAReadDeliveredItACompute
 			"a put of another row's document",
 			"a direct writer's amount past the bound refused"
 		] satisfies ReadonlyArray<Reached<StoredFeature>>,
-		budget: { runs: 12, steered: 24 },
+		budget: { floor: 3, steered: 24 },
 		check:
 			({ fixture }, c: Case<StoredFeature>) =>
 			(d: StoredCase) =>

@@ -107,7 +107,7 @@ import {
 export const everyLiveStatementPassesBothAuditsPrintsAsItsTwinDoesSurvivesTheSnapshotsCodecAndEmitAndLowersDeterministically =
 	property.explore(liveSketchGen, {
 		needs: {},
-		budget: { runs: 120, steered: 120 },
+		budget: { floor: 30, steered: 120 },
 		situations: liveSituations satisfies ReadonlyArray<Reached<AuditLiveFeature>>,
 		check: (_, c: Case<AuditLiveFeature>) => (sketch) =>
 			Effect.sync(() => {
@@ -158,7 +158,7 @@ export const everyLiveStatementPassesBothAuditsPrintsAsItsTwinDoesSurvivesTheSna
 export const everyStatementAGeneratedWriteProgramPlacesPassesBothAuditsPrintsAsItsTwinDoesSurvivesTheSnapshotsCodecAndEmitAndCompilesDeterministically =
 	property.explore(writtenSketchGen, {
 		needs: {},
-		budget: { runs: 60, steered: 60 },
+		budget: { floor: 15, steered: 60 },
 		situations: writtenSituations satisfies ReadonlyArray<Reached<AuditLiveFeature>>,
 		check: (_, c: Case<AuditLiveFeature>) => (sketch) =>
 			Effect.sync(() => {
@@ -246,7 +246,7 @@ export const aStatementBrokenAtOneSiteIsRefusedByTheAuditForExactlyTheRuleItBrea
 		),
 		{
 			needs: {},
-			budget: { runs: 300, steered: 600 },
+			budget: { floor: 75, steered: 600 },
 			situations: breakSituations satisfies ReadonlyArray<Reached<BreakFeature>>,
 			check:
 				(_, c: Case<BreakFeature>) =>
@@ -358,7 +358,7 @@ export const aStatementBrokenAtOneSiteIsAdmittedWhenTheRewriteIsFaithfulAndPrint
 		),
 		{
 			needs: {},
-			budget: { runs: 300, steered: 300 },
+			budget: { floor: 75, steered: 300 },
 			situations: faithfulSituations satisfies ReadonlyArray<Reached<FaithfulFeature>>,
 			check:
 				(_, c: Case<FaithfulFeature>) =>
@@ -421,7 +421,7 @@ export const aPrintedStatementBrokenAtOneTokenIsRefusedByTheTextAuditForExactlyT
 		),
 		{
 			needs: {},
-			budget: { runs: 400, steered: 400 },
+			budget: { floor: 100, steered: 400 },
 			situations: textBreakSituations satisfies ReadonlyArray<Reached<TextBreakFeature>>,
 			check:
 				(_, c: Case<TextBreakFeature>) =>

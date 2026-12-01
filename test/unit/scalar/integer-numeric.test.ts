@@ -95,7 +95,7 @@ export const aNumericDescriptorsColumnAndItsReaderReadItsOutputAsItsValueSpacesH
 				kind: "specification",
 				name: "numeric(p, 0)'s values are bigints, every other numeric's Decimals"
 			},
-			budget: { runs: 300, steered: 0 },
+			budget: { floor: 75, steered: 0 },
 			kept: [],
 			kills: [
 				{
@@ -176,7 +176,7 @@ export const numericP0RefusesNaNAtEveryDoor = property.explore(int(1, 1000), {
 			c.note("the wire refuses NaN")
 		}),
 	oracle: { kind: "specification", name: "numeric(p, 0) holds no NaN" },
-	budget: { runs: 60, steered: 0 },
+	budget: { floor: 15, steered: 0 },
 	kept: [],
 	kills: [
 		{

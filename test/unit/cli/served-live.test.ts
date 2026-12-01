@@ -48,7 +48,7 @@ export const anInstallationsLivePlanIsExactlyTheUnionOfWhatItsServedReadsRouteBy
 			kind: "second-implementation",
 			name: "the union of the served files' read footprints, named back by the drafted snapshot's theory"
 		},
-		budget: { runs: 16, steered: 0 },
+		budget: { floor: 4, steered: 0 },
 		kept: [
 			{
 				token: ReplayToken(

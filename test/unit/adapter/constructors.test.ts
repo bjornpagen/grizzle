@@ -192,7 +192,7 @@ export const thePublicFailureAndOutcomeConstructorsBuildEveryFailureAndOutcomeEx
 			kind: "specification",
 			name: "each constructor carries its facts as given, and the adapter's classification of the same facts is the public value"
 		},
-		budget: { runs: 1000, steered: 0 },
+		budget: { floor: 250, steered: 0 },
 		kept: [
 			{
 				token: ReplayToken(

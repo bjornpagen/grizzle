@@ -124,7 +124,7 @@ const countedCodes = (
 export const aWriteWorksOutEachNestedAndFreshValuesCanonicalTextOnceAtItsAdmission =
 	property.explore(docsGen, {
 		needs: {},
-		budget: { runs: 200, steered: 200 },
+		budget: { floor: 50, steered: 200 },
 		situations: [
 			"a node holding no attribute beside one holding some",
 			"every node holding some",

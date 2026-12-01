@@ -76,7 +76,7 @@ export const configurations = property.explore(aimed(configGen, refusalAims), {
 		"a role that does not own the schemas refused, run by in process"
 	] satisfies ReadonlyArray<Reached<CliFeature>>,
 	/** Its pre-conversion budget: runs 3, coverage cases 32 (cli.test.ts at bf4f43bb). */
-	budget: { runs: 3, steered: 32 },
+	budget: { floor: 1, steered: 32 },
 	check:
 		({ caseSubstrate }, c: Case<CliFeature>) =>
 		(sketch) =>

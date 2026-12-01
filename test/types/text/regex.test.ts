@@ -1,3 +1,4 @@
+import { property } from "@bjornpagen/testing/property"
 /**
  * str.regex's host types are sound (test/types/text/contained.ts): every value ECMAScript accepts of an admitted
  * pattern, drawn from a family's strings and walks of the pattern's own NFA, inhabits `Infer` of its str.regex, and
@@ -19,21 +20,25 @@ import {
 import { keptPatterns, handwrittenPatterns } from "#test/types/text/regex.dictionary.ts"
 
 /** Infers a host type that contains every accepted value, of a pattern and of two patterns' conjunction. */
-export const contained = agreement(containedCases, {
-	situations: containedSituations,
-	notes: containedNotes,
-	program: containedProgram,
-	oracle: { kind: "second-implementation", name: "ECMAScript's own matcher" },
-	kept: [],
-	kills: [
-		{
-			file: "packages/engine/src/text/field.ts",
-			original: "\t? H & JoinedHost<Rest>\n\t: string",
-			replacement: "\t? H & JoinedHost<Rest>\n\t: never",
-			why: "The conjunction of no further text holds no value (text/field.ts JoinedHost), so str.and's host type is never, and a value both patterns accept inhabits no conjunction's host type; the program fails at every case that reaches a conjunction's member."
-		}
-	]
-})
+export const contained = agreement(
+	containedCases,
+	{
+		situations: containedSituations,
+		notes: containedNotes,
+		program: containedProgram,
+		oracle: { kind: "second-implementation", name: "ECMAScript's own matcher" },
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/text/field.ts",
+				original: "\t? H & JoinedHost<Rest>\n\t: string",
+				replacement: "\t? H & JoinedHost<Rest>\n\t: never",
+				why: "The conjunction of no further text holds no value (text/field.ts JoinedHost), so str.and's host type is never, and a value both patterns accept inhabits no conjunction's host type; the program fails at every case that reaches a conjunction's member."
+			}
+		]
+	},
+	property.batched
+)
 
 /** Infers, for each kept pattern, a host type that contains the members it once refused. */
 export const kept = boxAgreement(keptPatterns, {

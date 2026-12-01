@@ -56,7 +56,7 @@ export const theWriteProgramsRelationParametersBindsADescribedMembersRelationPar
 			})),
 		{
 			needs: {},
-			budget: { runs: 200, steered: 100 },
+			budget: { floor: 50, steered: 100 },
 			situations: [
 				"every parameter given",
 				"a parameter left out",

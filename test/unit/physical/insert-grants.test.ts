@@ -87,7 +87,7 @@ import {
 export const rolesThatWriteEachRelationUnderItsListTheDeclarationItsGrantsAndTheRefusalOfProgramsBeyondThem =
 	property.explore(worldSpace, {
 		needs: {},
-		budget: { runs: 160, steered: 160 },
+		budget: { floor: 40, steered: 160 },
 		situations: features,
 		check: (_, c: Case<InsertFeature>) => (w: InsertWorld) =>
 			Effect.sync(() => {

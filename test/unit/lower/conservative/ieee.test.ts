@@ -36,7 +36,7 @@ import {
 export const iEEE754FormsRenderANestedFloatExpressionInSQLWhoseSizeIsLinearInItsOperationsEachOperandsTextOnce =
 	property.explore(caseGen, {
 		needs: {},
-		budget: { runs: 100, steered: 100 },
+		budget: { floor: 25, steered: 100 },
 		situations: [
 			"an operation over an operation",
 			"an operand bound to a compound expression"

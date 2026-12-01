@@ -51,7 +51,7 @@ import {
 export const anAdmittedPatternIsParsedWhereItsProgramCompilesOnceATableWhateverReadsItAndNeverPerRow =
 	property.explore(caseGen, {
 		needs: {},
-		budget: { runs: 40, steered: 40 },
+		budget: { floor: 10, steered: 40 },
 		situations: [
 			"one pattern",
 			"several patterns",

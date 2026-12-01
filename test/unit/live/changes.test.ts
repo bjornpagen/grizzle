@@ -125,7 +125,7 @@ export const theLiveLeadersReadingOfAReplicationStreamATransactionsKeysAreTheCov
 			kind: "second-implementation",
 			name: "the coverage rule over the drawn changes"
 		},
-		budget: { runs: 500, steered: 0 },
+		budget: { floor: 125, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -208,7 +208,7 @@ export const theLiveLeaderKeysNoNativeMapByATransactionsKeyV8HashesByItsLength =
 			kind: "specification",
 			name: "each routed value's keyed key once, no native keying by it"
 		},
-		budget: { runs: 40, steered: 0 },
+		budget: { floor: 10, steered: 0 },
 		kept: [],
 		kills: [
 			{

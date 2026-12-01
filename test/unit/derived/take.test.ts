@@ -44,7 +44,7 @@ export const aDefinitionThatEndsInATakeInstallsItsTakesOrderAndNoOrderBesideIt =
 	sketchSpace,
 	{
 		needs: {},
-		budget: { runs: 120, steered: situations.length },
+		budget: { floor: 30, steered: situations.length },
 		situations: situations satisfies ReadonlyArray<Reached<TakeFeature>>,
 		check: (_, k: Case<TakeFeature>) => (s) =>
 			Effect.sync(() => {

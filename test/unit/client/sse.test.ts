@@ -102,7 +102,7 @@ export const theClientsEventStreamReaderReadsEveryFramingOfAnEventStreamIntoExac
 			kind: "second-implementation",
 			name: "the events the drawn stream means, and the WHATWG grammar read over the whole text at once"
 		},
-		budget: { runs: 400, steered: 0 },
+		budget: { floor: 100, steered: 0 },
 		kept: [],
 		kills: [
 			{

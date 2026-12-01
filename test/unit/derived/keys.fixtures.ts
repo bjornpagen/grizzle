@@ -17,7 +17,7 @@ import {
 	shuffled,
 	weighted
 } from "@bjornpagen/testing/gen"
-import { assertThat, setOf } from "@bjornpagen/testing/matcher"
+import { assertThat, isSortedBy, setOf } from "@bjornpagen/testing/matcher"
 import { Array as Arr, Option, Order, Record as Rec, String as Str } from "effect"
 import { derivedKeyLayout } from "#compiler/analysis/derived/keys.ts"
 import { keyCarried } from "#compiler/analysis/logical/derived.ts"
@@ -98,11 +98,7 @@ export const keyRules = (r: {
 	const keys = Arr.map(r.keys, (k) => k.fields)
 	assert.ok(keys.length > 0, `${r.name} has a key`)
 	for (const k of keys) {
-		assert.deepEqual(
-			Arr.sort(k, Order.mapInput(Order.Number, at)),
-			[...k],
-			`${r.name}: a key in key order`
-		)
+		assertThat(k, isSortedBy(Order.mapInput(Order.Number, at)), `${r.name}: a key in key order`)
 	}
 	for (const [i, k] of keys.entries()) {
 		for (const other of Arr.remove(keys, i)) {

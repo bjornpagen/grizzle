@@ -152,7 +152,7 @@ export const lexicalFormsEachFormsPatternAndItsScanAgreeOnEveryCandidateAndAMemb
 			kind: "specification",
 			name: "XML Schema's lexical spaces built from their parts, against the form's pattern and its scan"
 		},
-		budget: { runs: 4000, steered: 0 },
+		budget: { floor: 1000, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -219,7 +219,7 @@ export const aFieldsLexicalFormIsItsDeclaredTypesWhateverKindOfFieldItIs = prope
 			kind: "specification",
 			name: "XML Schema's lexical spaces built from their parts, against the patterns lexicalForm and lexical give for a field of every kind"
 		},
-		budget: { runs: 1000, steered: 0 },
+		budget: { floor: 250, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -341,7 +341,7 @@ export const languageInclusionAnIncludedPairAdmitsNoMemberOfTheInnerPatternOutsi
 				kind: "second-implementation",
 				name: "the host NFA's membership (scalar/regex/nfa.ts)"
 			},
-			budget: { runs: 1500, steered: 0 },
+			budget: { floor: 375, steered: 0 },
 			kept: [],
 			kills: [
 				{
@@ -407,7 +407,7 @@ export const aParsesLexicalPreconditionIsProvedExactlyWhenTheOperandsLanguageIsI
 				kind: "second-implementation",
 				name: "language inclusion of the pattern in the form (scalar/regex/inclusion.ts)"
 			},
-			budget: { runs: 600, steered: 16 },
+			budget: { floor: 150, steered: 16 },
 			kept: [],
 			kills: [
 				{
@@ -510,7 +510,7 @@ export const aDecimalsParseIsProvedExactlyWhenTheOperandsLanguageIsInsideDecimal
 				kind: "second-implementation",
 				name: "language inclusion of the pattern in numericText (scalar/regex/inclusion.ts) and the bytes of its longest member within the bound the text analysis and the str.bytes prove, by the host matcher's walk"
 			},
-			budget: { runs: 600, steered: 240 },
+			budget: { floor: 150, steered: 240 },
 			kept: [],
 			kills: [
 				{

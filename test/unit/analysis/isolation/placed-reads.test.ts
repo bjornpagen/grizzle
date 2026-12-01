@@ -65,7 +65,7 @@ export const theCertifierPlacesEachReadOfAStatementOnceForEveryModeItTakesHoweve
 		),
 		{
 			needs: {},
-			budget: { runs: 60, steered: situations.length },
+			budget: { floor: 15, steered: situations.length },
 			situations,
 			check: (_, c: Case<Situation>) => (drawn) =>
 				Effect.gen(function* () {

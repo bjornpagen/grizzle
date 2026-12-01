@@ -139,7 +139,7 @@ export const anNCNameAndATrimmedTextAreExactlyWhatXMLSchemasProductionsState = p
 			kind: "second-implementation",
 			name: "grizzle's XSD reader of the NCName production matched whole, and ECMAScript's replacement of the outer whitespace runs"
 		},
-		budget: { runs: 300, steered: 0 },
+		budget: { floor: 75, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -277,7 +277,7 @@ export const whitespaceFacetsAndTokensAreTheCodePointWalksAndReadATextByCodeUnit
 			kind: "second-implementation",
 			name: "the code-point walk of each facet, translate's map and one space a run between two characters, and ECMAScript's split at the whitespace runs"
 		},
-		budget: { runs: 150, steered: 0 },
+		budget: { floor: 38, steered: 0 },
 		kept: [],
 		kills: [
 			{

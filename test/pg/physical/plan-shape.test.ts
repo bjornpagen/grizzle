@@ -71,7 +71,7 @@ export const everyRoutinePlansAsItsAdviceCarriesInEveryState = property.explore(
 		kind: "postgresql",
 		name: "PostgreSQL 19's generated advice, its feedback on the supplied, its scans' conditions and its buffers, under each routine's own advice in each pg_class state"
 	},
-	budget: { runs: 24, steered: 12 },
+	budget: { floor: 6, steered: 12 },
 	show: Formatter.format,
 	kept: [
 		{

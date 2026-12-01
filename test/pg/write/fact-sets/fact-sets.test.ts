@@ -196,7 +196,7 @@ export const aParameterRelationsFactsAreStoredWithTheBitsTheyWereWrittenWithByBo
 			kind: "specification",
 			name: "the fact identity: a parameter relation is a set of facts by their bits but NaN's, and a write stores each fact it states"
 		},
-		budget: { runs: 1, steered: features.length - 1 },
+		budget: { floor: 1, steered: features.length - 1 },
 		kept: [],
 		kills: [
 			{
@@ -331,7 +331,7 @@ export const aReadOfAParameterRelationDeliversEachOfItsFactsByBothLoweringsAndAP
 			kind: "specification",
 			name: "the fact identity: a read delivers each fact of a parameter relation by its bits but NaN's, and a projection's merge the canonical zero"
 		},
-		budget: { runs: 1, steered: readFeatures.length - 1 },
+		budget: { floor: 1, steered: readFeatures.length - 1 },
 		kept: [],
 		kills: [
 			{

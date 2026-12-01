@@ -49,7 +49,7 @@ export const concurrent = property.explore(aimed(caseGen, aims), {
 		"three installations at once"
 	] satisfies ReadonlyArray<Reached<Feature>>,
 	/** Its pre-conversion budget: runs 6, coverage cases 8 (concurrent.test.ts at bf4f43bb). */
-	budget: { runs: 6, steered: 8 },
+	budget: { floor: 2, steered: 8 },
 	check:
 		({ substrate }, cx: Case<Feature>) =>
 		(c) =>

@@ -131,7 +131,7 @@ export const theWorkedExamplesWorkloadInTheInstallationHoldsExactlyTheObjectsALa
 			kind: "second-implementation",
 			name: "the whole workload's installation, the laws' alone and each program's alone: a sub-workload's objects are exactly those"
 		},
-		budget: { runs: 20, steered: 16 },
+		budget: { floor: 5, steered: 16 },
 		kept: [
 			{
 				token: ReplayToken(
@@ -191,7 +191,7 @@ export const aWorkloadThatCannotInstallIsRefusedWithItsReasonAnotherSchemasOrAnU
 			kind: "specification",
 			name: "a workload installs only on its own schema, and with keys whose B-tree entry its patterns bound"
 		},
-		budget: { runs: 40, steered: 32 },
+		budget: { floor: 10, steered: 32 },
 		kept: [],
 		kills: [
 			{

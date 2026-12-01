@@ -1422,7 +1422,9 @@ const educationProperty = (spec: EducationSuite) => {
 			kind: "second-implementation",
 			name: "the worlds model (test/support/worlds/model) at every action, and each suite's education property: a world shows its role's own records, a witness only what its caller submitted or holds whole"
 		},
-		...(spec.cases === "runner's" ? {} : { budget: { runs: spec.cases, steered: spec.cases } }),
+		...(spec.cases === "runner's"
+			? {}
+			: { budget: { floor: Math.ceil(spec.cases / 4), steered: spec.cases } }),
 		kept: spec.kept,
 		kills: [
 			...spec.kills,

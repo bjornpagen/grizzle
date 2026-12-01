@@ -34,7 +34,7 @@ export const theOneEncoderWritesAWellFormedTextsUTF8InPlaceThePlatformsBytesOfIt
 	wellFormedTexts,
 	{
 		needs: {},
-		budget: { runs: 500, steered: 200 },
+		budget: { floor: 125, steered: 200 },
 		situations: [
 			"a one-byte point",
 			"a two-byte point",
@@ -95,7 +95,7 @@ export const theOneEncoderWritesAWellFormedTextsUTF8InPlaceThePlatformsBytesOfIt
 /** Sha256Hex hashes a text as its UTF-8 bytes. Its budget is its suite's before it was a property (test/unit/core/sha256.test.ts at 4ca3036a): 300 runs and 200 steered cases. */
 export const sha256HexHashesATextAsItsUTF8Bytes = property.explore(wellFormedTexts, {
 	needs: {},
-	budget: { runs: 300, steered: 200 },
+	budget: { floor: 75, steered: 200 },
 	situations: ["a two-byte point", "a four-byte point"] satisfies ReadonlyArray<Reached<Feature>>,
 	check: (_, c: Case<Feature>) => (text) =>
 		Effect.sync(() => {

@@ -93,7 +93,7 @@ import {
 export const shapesDecodeALiveValueIntoAnEqualFreshCopyAndRefuseOneBrokenAtOneSiteNamingThatSite =
 	property.explore(breakSketches, {
 		needs: {},
-		budget: { runs: 300, steered: breakNames.length },
+		budget: { floor: 75, steered: breakNames.length },
 		situations: breakNames satisfies ReadonlyArray<Reached<Break>>,
 		check:
 			(_, c: Case<Break>) =>
@@ -206,7 +206,7 @@ export const shapesDecodeADecodedValueAgainIntoAnEqualFreshCopyKeyOrderIncluded 
 	decodedLives,
 	{
 		needs: {},
-		budget: { runs: 100, steered: decodedSituations.length },
+		budget: { floor: 25, steered: decodedSituations.length },
 		situations: decodedSituations,
 		check: (_, c: Case<Decoded>) => (live) =>
 			Effect.sync(() => {
@@ -251,7 +251,7 @@ export const shapesDecodeADecodedValueAgainIntoAnEqualFreshCopyKeyOrderIncluded 
  */
 export const shapesRefuseAValueWhoseReadingThrowsAtItsPath = property.explore(unreadableSketches, {
 	needs: {},
-	budget: { runs: 200, steered: unreadableSituations.length },
+	budget: { floor: 50, steered: unreadableSituations.length },
 	situations: unreadableSituations,
 	check:
 		(_, c: Case<UnreadableFeature>) =>
@@ -358,7 +358,7 @@ export const shapesLetADecodersOwnDefectEscape = property.exhaust(
 export const shapesAcceptExactlyTheDistinctNonemptyNamesTheNonemptyListsAndTheSafeAndPositiveIntegers =
 	property.explore(refinementSketches, {
 		needs: {},
-		budget: { runs: 200, steered: refinementSituations.length },
+		budget: { floor: 50, steered: refinementSituations.length },
 		situations: refinementSituations,
 		check:
 			(_, c: Case<RefinementFeature>) =>
@@ -430,7 +430,7 @@ export const shapesAcceptExactlyTheDistinctNonemptyNamesTheNonemptyListsAndTheSa
 export const aRecordsKeysKeepProtoAnOrdinaryKeyOfARecordInThisProcessAndWhereObjectPrototypeProtoExists =
 	property.explore(recordSketches, {
 		needs: { checkout: Checkout.dir },
-		budget: { runs: 100, steered: recordSituations.length },
+		budget: { floor: 25, steered: recordSituations.length },
 		situations: recordSituations,
 		check:
 			({ checkout }, c: Case<`an own __proto__ key in ${DecodedIn}`>) =>
@@ -508,7 +508,7 @@ export const aRecordsKeysKeepProtoAnOrdinaryKeyOfARecordInThisProcessAndWhereObj
 export const aValueNestedThroughARecursiveShapeDecodeAtAnyDepthTheCallStackNoDeeperForItAFreshCopyDecoded =
 	property.explore(nestedSketches, {
 		needs: {},
-		budget: { runs: 12, steered: nestedSituations.length },
+		budget: { floor: 3, steered: nestedSituations.length },
 		situations: nestedSituations,
 		check:
 			(_, c: Case<NestingFeature>) =>
@@ -557,7 +557,7 @@ export const aValueNestedThroughARecursiveShapeDecodeAtAnyDepthTheCallStackNoDee
 export const aValueNestedThroughARecursiveShapeRefuseAValueThatHoldsItselfAsACycleWhereItMeetsItselfHoweverLongTheCycle =
 	property.explore(cycleSketches, {
 		needs: {},
-		budget: { runs: 12, steered: cycleSituations.length },
+		budget: { floor: 3, steered: cycleSituations.length },
 		situations: cycleSituations,
 		check:
 			(_, c: Case<NestingFeature>) =>

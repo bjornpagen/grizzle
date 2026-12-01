@@ -104,7 +104,7 @@ export const constructs = property.explore(aimed(caseGen, AIMS), {
 		name: "each planted construct's row: its refusals and notices at the plant, its command, and the emitted modules' text"
 	},
 	kept: [],
-	budget: { runs: 48, steered: 58 },
+	budget: { floor: 12, steered: 58 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/names/fold.ts",

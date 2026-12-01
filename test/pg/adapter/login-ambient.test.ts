@@ -238,7 +238,7 @@ export const aLoginUnderHostileDatabaseDefaultsAnswersExactlyAsUnderTheDatabases
 			kind: "universal",
 			name: "the program under the drawn defaults answers as under the database's own"
 		},
-		budget: { runs: 16, steered: 64 },
+		budget: { floor: 4, steered: 64 },
 		kept: [
 			{
 				token: ReplayToken(

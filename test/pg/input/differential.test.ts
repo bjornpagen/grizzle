@@ -80,7 +80,7 @@ export const theDeletedHostValidatorsAgainstPostgreSQL19PostgreSQLRefusesExactly
 			]),
 			"the features"
 		) satisfies ReadonlyArray<Reached<DifferentialFeature>>,
-		budget: { runs: 1, steered: 200 },
+		budget: { floor: 1, steered: 200 },
 		check:
 			({ shop }, c: CaseOf<DifferentialFeature>) =>
 			({ lookup, values }) =>

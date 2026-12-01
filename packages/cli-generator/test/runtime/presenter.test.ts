@@ -54,7 +54,7 @@ export const presented = property.explore(aimedPresentations, {
 		name: "design 7.4's routing table: each text's stream, its exit, sanitized and value-free"
 	},
 	kept: [],
-	budget: { runs: 8, steered: 24 },
+	budget: { floor: 2, steered: 24 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/output.ts",
@@ -99,7 +99,7 @@ export const helpExit = property.explore(helpExits, {
 		name: "help with errors exits 2, help without exits 0, any other failure keeps its own"
 	},
 	kept: [],
-	budget: { runs: 6, steered: 6 },
+	budget: { floor: 2, steered: 6 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/output.ts",

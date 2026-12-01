@@ -151,7 +151,7 @@ export const pathExpansion = property.explore(pathSpace, {
 		name: "RFC 6570's simple, label and matrix operators over RFC 3986 percent-encoding, with the design's refusals"
 	},
 	kept: [],
-	budget: { runs: 252, steered: 252 },
+	budget: { floor: 63, steered: 252 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",
@@ -250,7 +250,7 @@ export const queryExpansion = property.explore(querySpace, {
 		name: "OAS query styles as RFC 6570 form expansion over RFC 3986 percent-encoding, with the design's refusals"
 	},
 	kept: [],
-	budget: { runs: 280, steered: 280 },
+	budget: { floor: 70, steered: 280 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",
@@ -313,7 +313,7 @@ export const headerExpansion = property.explore(headerSpace, {
 		name: "RFC 6570 simple expansion with no percent-encoding, refused where RFC 9110 field values cannot carry it"
 	},
 	kept: [],
-	budget: { runs: 80, steered: 80 },
+	budget: { floor: 20, steered: 80 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",
@@ -376,7 +376,7 @@ export const cookieExpansion = property.explore(cookieSpace, {
 		name: "OAS 3.2 cookie and form styles, RFC 6265 cookie-octet, OAS Appendix D's form-cookie rule"
 	},
 	kept: [],
-	budget: { runs: 112, steered: 112 },
+	budget: { floor: 28, steered: 112 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",
@@ -448,7 +448,7 @@ export const contentParameters = property.explore(contentSpace, {
 		name: "OAS content parameters: the media type's codec, then each location's encoding and refusals"
 	},
 	kept: [],
-	budget: { runs: 88, steered: 88 },
+	budget: { floor: 22, steered: 88 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",
@@ -538,7 +538,7 @@ export const requestAssembly = property.explore(requestSpace, {
 		name: "design 4.5's request assembly over each descriptor's reference expansion"
 	},
 	kept: [],
-	budget: { runs: 64, steered: 64 },
+	budget: { floor: 16, steered: 64 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",
@@ -631,7 +631,7 @@ export const requestBody = property.explore(bodySpace, {
 		name: "JSON text through effect's formatter with each digit text spliced in, the media type's codec otherwise"
 	},
 	kept: [],
-	budget: { runs: 88, steered: 88 },
+	budget: { floor: 22, steered: 88 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/serialize.ts",
@@ -780,7 +780,7 @@ export const chosenCodec = property.explore(alternativeSpace, {
 		}),
 	oracle: { kind: "universal", name: "a chosen alternative sends what its own codec sends alone" },
 	kept: [],
-	budget: { runs: 16, steered: 16 },
+	budget: { floor: 4, steered: 16 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/sequential.ts",

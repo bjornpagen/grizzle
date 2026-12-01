@@ -40,7 +40,7 @@ import {
 export const aContainmentIntoAKeyShapedConjunctionOfStoredRelationsLowersToOneDeferredForeignKeyPerMatchExactlyWhenItsDefinitionMeetsTheSevenConditionsAndTheConservativeInstallationKeepsTheRuleForTheJudgeUnderTheSameLaw =
 	property.explore(caseSpace, {
 		needs: {},
-		budget: { runs: 400, steered: loweringSituations.length },
+		budget: { floor: 100, steered: loweringSituations.length },
 		situations: loweringSituations satisfies ReadonlyArray<Reached<Shape>>,
 		check: (_, k: Case<Shape>) => (c) =>
 			Effect.sync(() => {

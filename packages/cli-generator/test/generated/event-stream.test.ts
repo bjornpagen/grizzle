@@ -105,7 +105,7 @@ export const streamFeed = property.explore(feeds, {
 		name: "the events' own lines, through the stop point the command's flags name"
 	},
 	kept: [],
-	budget: { runs: 4, steered: 16 },
+	budget: { floor: 1, steered: 16 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/sse.ts",

@@ -80,7 +80,7 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
  * @revalidate a change of the property, its space, its situations or the code its cases run, which moves its witnesses;
  *   a red that reaches no situation (FeaturesUnreached) or a kill that survives
  */
-const foldBudget = { runs: 13, steered: 80 } as const
+const foldBudget = { floor: 4, steered: 80 } as const
 
 /**
  * Folds through grizzle's lowering on PostgreSQL 19 commit the reference fold of a family of at most four members over

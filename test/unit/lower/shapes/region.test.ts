@@ -45,7 +45,7 @@ import {
 export const aRegionsFromStartsAtTheRestrictedOccurrenceAndJoinsEachLaterOneToOneBeforeIt =
 	property.explore(pathSketchGen, {
 		needs: {},
-		budget: { runs: 60, steered: 60 },
+		budget: { floor: 15, steered: 60 },
 		situations: [
 			"restricted first written",
 			"restricted written later",

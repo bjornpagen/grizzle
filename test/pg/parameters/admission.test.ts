@@ -116,7 +116,7 @@ export const aWritesParametersAdmittedBeforeItsStatementsAgainstPostgreSQL19APar
 			"guarded accepted",
 			"scanned answered"
 		] satisfies ReadonlyArray<Reached<Feature>>,
-		budget: { runs: 13, steered: 40 },
+		budget: { floor: 4, steered: 40 },
 		check:
 			({ fixture }, c: CaseOf<Feature>) =>
 			(k) =>

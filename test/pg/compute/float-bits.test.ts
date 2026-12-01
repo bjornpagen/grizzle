@@ -70,7 +70,7 @@ export const aBagKeyedByAFloatsIdentityImageHoldsBothZerosAsTwoRowsAndEveryNaNAs
 			kind: "specification",
 			name: "IEEE 754's encoding of each value with NaN in one form, and the multiset model of the bag"
 		},
-		budget: { runs: 1, steered: situations.length },
+		budget: { floor: 1, steered: situations.length },
 		kept: [],
 		kills: [
 			{

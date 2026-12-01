@@ -40,7 +40,7 @@ import { textOfParam } from "#test/support/wire.ts"
 export const aForgedCarrierInstanceIsRefusedOrAdmittedAsThePostgreSQLValueItHoldsSoOneValueIsOneFactWhateverItsCallerWritesLater =
 	property.explore(forgedCases(carriers), {
 		needs: {},
-		budget: { runs: 1500, steered: 3000 },
+		budget: { floor: 375, steered: 3000 },
 		situations: [
 			"refused at admission",
 			"thrown out at construction",

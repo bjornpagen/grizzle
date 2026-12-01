@@ -44,7 +44,7 @@ export const retrySchedule = property.explore(aimedSchedules, {
 		name: "design D-AD7's retry policy: the server's delay waited unless it passes the timeout, the budget, the retried statuses"
 	},
 	kept: [],
-	budget: { runs: 8, steered: 24 },
+	budget: { floor: 2, steered: 24 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/client.ts",

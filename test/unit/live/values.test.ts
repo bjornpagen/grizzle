@@ -122,7 +122,7 @@ export const theLiveModelsValuesAReadsEventsFoldIntoTheModelsValueAndAReSentUpse
 					assert.deepEqual(readySpecs(fold(opening<Row>(), again)), model)
 				}),
 		oracle: { kind: "second-implementation", name: "the model's list of specs" },
-		budget: { runs: 400, steered: 0 },
+		budget: { floor: 100, steered: 0 },
 		kept: [
 			{
 				token: ReplayToken(
@@ -219,7 +219,7 @@ export const theLiveModelsValuesDiffCarriesOneValueToTheOtherWithTheLeastChanges
 			kind: "specification",
 			name: "the next value, and the least changes counted by a longest increasing subsequence"
 		},
-		budget: { runs: 400, steered: 0 },
+		budget: { floor: 100, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -274,7 +274,7 @@ export const theLiveModelsValuesCoalesceIsTheNetChangeOfTwoBatches = property.ex
 				)
 			}),
 	oracle: { kind: "specification", name: "the value the second batch was diffed to" },
-	budget: { runs: 400, steered: 0 },
+	budget: { floor: 100, steered: 0 },
 	kept: [],
 	kills: [
 		{
@@ -368,7 +368,7 @@ export const theLiveModelsValuesFoldIsAReadsLifecycleAndAWritesOutcomeIsItsValue
 			kind: "specification",
 			name: "provisional from reset, a value from ready on, an error voiding any value"
 		},
-		budget: { runs: 300, steered: 0 },
+		budget: { floor: 75, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -528,7 +528,7 @@ export const aLiveValueKeysNoNativeMapByAKeyV8HashesByItsLength = property.explo
 			kind: "specification",
 			name: "a value's rows by key, each upserted in place or last"
 		},
-		budget: { runs: 40, steered: 0 },
+		budget: { floor: 10, steered: 0 },
 		kept: [],
 		kills: [
 			{

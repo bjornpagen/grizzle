@@ -54,7 +54,7 @@ export const aRulesProbeOfTheRowsATransactionAddsReadsThemFromItsNetWriteNeverFr
 		),
 		{
 			needs: {},
-			budget: { runs: 60, steered: features.length },
+			budget: { floor: 15, steered: features.length },
 			situations: features satisfies ReadonlyArray<Reached<Feature>>,
 			check: (_, c: Case<Feature>) => (shape) => Effect.sync(() => judged(shape, c.note)),
 			oracle: {

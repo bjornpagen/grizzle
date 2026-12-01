@@ -143,7 +143,7 @@ export const lowerAsciisOneSqlInAQueryAndInACheckIsTranslatesByTheAsciiCapitalsA
 					)
 				}),
 		oracle: { kind: "second-implementation", name: "the host's ASCII case fold over code points" },
-		budget: { runs: 1, steered: 200 },
+		budget: { floor: 1, steered: 200 },
 		kept: [],
 		kills: [
 			{
@@ -192,7 +192,7 @@ export const lowerAsciisOneSqlInAQueryAndInACheckFoldsATextPastEveryOperandTrans
 		needs: { tx: Substrate.rolledBack(baseSubstrate) },
 		situations: [],
 		/** Each case allocates about a gigabyte on its backend: the text, its fold, its fold's own repeat and lower's copy. */
-		budget: { runs: 1, steered: 0 },
+		budget: { floor: 1, steered: 0 },
 		check:
 			({ tx }) =>
 			({ unit, extra }) =>
@@ -282,7 +282,7 @@ export const theReproCompilesAndHoldsAQueryFoldsEachAttributesUnboundedTextAsThe
 			kind: "specification",
 			name: "the host's fold of each attribute's text, and the rule restated over the rows"
 		},
-		budget: { runs: 1, steered: 200 },
+		budget: { floor: 1, steered: 200 },
 		kept: [],
 		kills: [
 			{

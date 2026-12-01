@@ -66,7 +66,7 @@ export const aLoginsServedFileHoldsExactlyTheRostersAndTheLawsTheLoginsCodeCanRe
 			kind: "specification",
 			name: "the reach computed from the compiled program and its installation (test/support/served-reach.ts)"
 		},
-		budget: { runs: 60, steered: 0 },
+		budget: { floor: 15, steered: 0 },
 		kept: [
 			{
 				token: ReplayToken(

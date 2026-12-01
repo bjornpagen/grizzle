@@ -134,7 +134,7 @@ export const theCapabilityRegistryGivesEveryDescriptorItsCarriersCapabilitiesAnd
 			kind: "specification",
 			name: "a type's capabilities are its carrier's, which the catalog suite holds to PostgreSQL's"
 		},
-		budget: { runs: 1000, steered: 0 },
+		budget: { floor: 250, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -235,7 +235,7 @@ export const scalarTypeOfAFieldDescToItsScalarTypeReadsEveryDescriptorKindAndAgr
 			kind: "second-implementation",
 			name: "the descriptor's own ScalarType, against scalarTypeOf of its Description"
 		},
-		budget: { runs: 1000, steered: 0 },
+		budget: { floor: 250, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -302,7 +302,7 @@ export const scalarTypeOfAFieldDescToItsScalarTypeTakesTheCheckersPredicateTable
 			kind: "second-implementation",
 			name: "the checker's predicate table over the base"
 		},
-		budget: { runs: 50, steered: 48 },
+		budget: { floor: 13, steered: 48 },
 		kept: [],
 		kills: [
 			{
@@ -355,7 +355,7 @@ export const scalarTypeOfBuildsEachTypeFromItsContentGivesEachDescriptionItsOwnC
 			kind: "specification",
 			name: "the readings' contents, compared apart from their text"
 		},
-		budget: { runs: 200, steered: 0 },
+		budget: { floor: 50, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -423,7 +423,7 @@ export const literalDescForLiteralOperandsAdoptTheBasesHostTypeReturnsTheLiteral
 					c.note("vector snapshot at build")
 				}),
 		oracle: { kind: "specification", name: "each carrier's host kind, judged per carrier" },
-		budget: { runs: 3000, steered: 0 },
+		budget: { floor: 750, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -510,7 +510,7 @@ export const describeFieldReadsEveryDescriptorABuilderMadeAndAWrittenFieldAsItsV
 			kind: "specification",
 			name: "a descriptor a builder made, against every look-alike and wild value"
 		},
-		budget: { runs: 1000, steered: 0 },
+		budget: { floor: 250, steered: 0 },
 		kept: [],
 		kills: [
 			{

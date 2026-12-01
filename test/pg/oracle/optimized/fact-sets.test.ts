@@ -16,7 +16,7 @@
  */
 
 import type { Reached } from "@bjornpagen/testing/features"
-import { type Case as PropertyCase, ReplayToken } from "@bjornpagen/testing/property"
+import { type Case as PropertyCase, ReplayToken, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Order } from "effect"
 import { canonicalTextOf } from "#compiler/core/canonical.ts"
 import {
@@ -82,7 +82,7 @@ export const twoFactsApartInAZerosSignAreTwoRowsUnderBothLoweringsCountedTwo = o
 		 *   situation's case: the count over either carrier, which a DISTINCT placed over the parameter, or a fact set
 		 *   grouped without its zeros' signs, counts 1
 		 */
-		budget: { runs: 13, steered: factSetSituations.length },
+		budget: { floor: 4, steered: factSetSituations.length },
 		kills: [
 			{
 				file: "packages/engine/src/analysis/physical/analyze.ts",
@@ -115,5 +115,6 @@ export const twoFactsApartInAZerosSignAreTwoRowsUnderBothLoweringsCountedTwo = o
 					})
 				}
 			})
-	}
+	},
+	property.explore
 )

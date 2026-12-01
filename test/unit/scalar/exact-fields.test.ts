@@ -159,7 +159,7 @@ export const anExactFieldIsArithmeticsExactTypeAtNumericsOwnLimitAndHoldsEveryVa
 			kind: "specification",
 			name: "an exact field is exactType(carrier, numericMaxIntegerDigits), its values their own text"
 		},
-		budget: { runs: 200, steered: 0 },
+		budget: { floor: 50, steered: 0 },
 		kept: [],
 		kills: [
 			{

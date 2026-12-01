@@ -102,7 +102,7 @@ export const theHostClaimsDecoderDecodesAVerifysObjectToExactlyTheOwnPropertyFac
 			kind: "second-implementation",
 			name: "the worlds model's host decoder of a verified payload (model/session/claims.ts payloadFacts)"
 		},
-		budget: { runs: 2000, steered: 0 },
+		budget: { floor: 500, steered: 0 },
 		kept: [],
 		kills: [
 			{

@@ -41,7 +41,7 @@ import {
 export const theOraclesClassesOfEvaluationClaimsNumericPowersOutcomeOnlyWhereBothEndsOfTheLibmErrorModelGiveIt =
 	property.explore(powerSpace, {
 		needs: {},
-		budget: { runs: 300, steered: situations.length },
+		budget: { floor: 75, steered: situations.length },
 		situations: situations satisfies ReadonlyArray<Reached<PowerFeature>>,
 		check: (_, c: Case<PowerFeature>) => (power) =>
 			Effect.sync(() => {

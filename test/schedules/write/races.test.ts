@@ -85,7 +85,7 @@ export const writeRacesJudgedByASerialModelInserterRunsCasesOfCertifiedREADCOMMI
 			kind: "second-implementation",
 			name: "the serial model (model.ts judgeRun): a real-time serial order of the calls explains every answer and the state, each call answered on its one try"
 		},
-		budget: { runs: inserterRuns, steered: inserterRuns },
+		budget: { floor: Math.ceil(inserterRuns / 4), steered: inserterRuns },
 		kept: [],
 		kills: [
 			{
@@ -128,7 +128,7 @@ export const writeRacesJudgedByASerialModelInserterRunsCasesOfCertifiedREADCOMMI
 			kind: "second-implementation",
 			name: "the serial model (model.ts judgeRun), raced tables meeting a held key, and each call's read-backs against the final state"
 		},
-		budget: { runs: inserterRuns, steered: inserterRuns },
+		budget: { floor: Math.ceil(inserterRuns / 4), steered: inserterRuns },
 		kept: [],
 		kills: [
 			{
@@ -161,7 +161,7 @@ export const writeRacesJudgedByASerialModelInserterRunsCasesOfAnInserterCallAlon
 			kind: "second-implementation",
 			name: "the serial model (model.ts judgeRun) of the one call, and its one flight framed at the certified level"
 		},
-		budget: { runs: inserterRuns, steered: inserterRuns },
+		budget: { floor: Math.ceil(inserterRuns / 4), steered: inserterRuns },
 		kept: [],
 		kills: [
 			{
@@ -194,7 +194,7 @@ export const writeRacesJudgedByASerialModelRunsCasesOfPlantedAndDrawnRacesEveryR
 			kind: "second-implementation",
 			name: "the serial model (model.ts judgeRun): a real-time serial order of the committed operations explains every outcome, refusal and the committed state"
 		},
-		budget: { runs: runs, steered: runs },
+		budget: { floor: Math.ceil(runs / 4), steered: runs },
 		kept: [],
 		kills: [
 			{

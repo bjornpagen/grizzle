@@ -113,7 +113,7 @@ export const featureOf = (query: RangeQuery, endpoint: RangeEndpointKind): Allen
  *   there are situations. The kill fails every case at pointIn:domain:param, which the steered phase reaches unless the
  *   floor did
  */
-export const oracleBudget: Budget = { runs: 1, steered: allenOracleFeatures.length }
+export const oracleBudget: Budget = { floor: 1, steered: allenOracleFeatures.length }
 
 const schemaOf = (endpoint: RangeEndpointKind, left: boolean, right: boolean): RangeSchema => ({
 	endpoint,

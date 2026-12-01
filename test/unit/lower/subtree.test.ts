@@ -77,7 +77,7 @@ export const aNodesSubtreeReadsAndCostAreItsOwnAndItsInputsEachWorkedOutOnce = p
 	generatedDags,
 	{
 		needs: {},
-		budget: { runs: 300, steered: 300 },
+		budget: { floor: 75, steered: 300 },
 		situations: [
 			"a node over a shared input",
 			"a node reading outside its subtree",

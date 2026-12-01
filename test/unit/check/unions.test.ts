@@ -45,7 +45,7 @@ import { caseDesc, verdictOf } from "#test/unit/check/unions.ts"
 export const aUnionOfRulesIsGroupedByHeadingTypedPerColumnToldApartByItsDiscriminantOrderedGroupByGroupAndNarrowedByAMatchsConstantsAsTheModelOfItsRulesDecides =
 	property.explore(unionCaseSpace, {
 		needs: {},
-		budget: { runs: 400, steered: unionSituations.length },
+		budget: { floor: 100, steered: unionSituations.length },
 		situations: unionSituations satisfies ReadonlyArray<Reached<UnionFeature>>,
 		check: (_, k: Case<UnionFeature>) => (c) =>
 			Effect.sync(() => {

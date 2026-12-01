@@ -95,7 +95,7 @@ export const theServedWorkloadRecordsEachProgramsAccessByNameAndAsksExactlyThePa
 			kind: "specification",
 			name: "the served access records each program's access by name and asks exactly what its programs read through, whatever their names and order"
 		},
-		budget: { runs: 30, steered: 0 },
+		budget: { floor: 8, steered: 0 },
 		kept: [],
 		kills: [
 			{

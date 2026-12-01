@@ -168,7 +168,7 @@ export const theCharSetAlgebrasWalksGiveCanonicalSetsHoldingExactlyTheCodePoints
 			kind: "second-implementation",
 			name: "membership of each operation's definition, probed at every segment the two sets' bounds and the domain's cut"
 		},
-		budget: { runs: 400, steered: 0 },
+		budget: { floor: 100, steered: 0 },
 		kills: [
 			{
 				file: "packages/text/src/regex/charset.ts",

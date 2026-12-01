@@ -79,7 +79,7 @@ export const anXmlSchemaPatternOfACountPast255TheHostsAutomatonAndPostgreSQLsARE
 			"a text the pattern does not hold"
 		] satisfies ReadonlyArray<Reached<CountsFeature>>,
 		show: showCounts,
-		budget: { runs: 1, steered: 24 },
+		budget: { floor: 1, steered: 24 },
 		check:
 			({ tx }, k: Case<CountsFeature>) =>
 			(c) =>

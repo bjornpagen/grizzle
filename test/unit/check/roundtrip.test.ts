@@ -17,7 +17,7 @@ import {
 export const generatedQueriesRoundTripThroughTheirDescriptionsALiveDescriptionReadsBackAsTheSameDescriptionAndIRAndABrokenOneIsRefusedWithItsRulesReason =
 	property.explore(caseSpace, {
 		needs: {},
-		budget: { runs: 800, steered: 800 },
+		budget: { floor: 200, steered: 800 },
 		situations: [
 			"live",
 			...Arr.map(rewrites, (r) => r.feature),

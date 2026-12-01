@@ -48,7 +48,7 @@ import {
 export const anOwnerOfCountedFamiliesReadFromAQueryIsRefusedBesideAnInsertOrPutOfItsMembersInItsStratumExactlyWhenTheQueryMayInsertIt =
 	property.explore(strataGen, {
 		needs: {},
-		budget: { runs: 300, steered: 300 },
+		budget: { floor: 75, steered: 300 },
 		situations: [
 			"insert of given ledgers beside insert of an entry: refused",
 			"insert of given ledgers beside put of an entry: refused",

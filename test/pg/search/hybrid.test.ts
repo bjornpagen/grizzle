@@ -32,8 +32,9 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
+import { assertThat, isSortedBy } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter } from "effect"
+import { Array as Arr, Effect, Formatter, Order } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import {
 	armTake,
@@ -91,7 +92,7 @@ export const aHybridSearchFusesItsArmsByReciprocalRankInOneStatementEachArmTheRo
 			seeded: Substrate.fresh(hybridSeededTemplate)
 		},
 		situations,
-		budget: { runs: 5, steered: situations.length },
+		budget: { floor: 2, steered: situations.length },
 		check: (templates, k: Case<HybridFeature>) => (c: HybridCase) =>
 			Effect.flatMap(templates[c.population.kind], (taken) =>
 				Effect.provideService(
@@ -183,18 +184,15 @@ export const aHybridSearchFusesItsArmsByReciprocalRankInOneStatementEachArmTheRo
 										`${at}: text candidate ${row.lesson} a lesson the route admits`
 									)
 								}
-								assert.deepEqual(
+								assertThat(
 									textRows,
-									Arr.sort(textRows, (a: (typeof textRows)[number], b: (typeof textRows)[number]) =>
-										a.rank !== b.rank
-											? a.rank > b.rank
-												? -1
-												: 1
-											: a.lesson < b.lesson
-												? -1
-												: a.lesson > b.lesson
-													? 1
-													: 0
+									isSortedBy(
+										Order.combine(
+											Order.flip(
+												Order.mapInput(Order.Number, (row: (typeof textRows)[number]) => row.rank)
+											),
+											Order.mapInput(Order.Number, (row: (typeof textRows)[number]) => row.lesson)
+										)
 									),
 									`${at}: the best ranked first, ties by lesson`
 								)

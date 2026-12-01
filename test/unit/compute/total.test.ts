@@ -56,7 +56,7 @@ import {
 export const domainPredicateTablesAgreeWithTheQueryModesLoweringOfTheSamePredicateButForTheReadsRoundAndTheFloatAndMoneyArithmeticACheckRefuses =
 	property.explore(predicateSpace, {
 		needs: {},
-		budget: { runs: 400, steered: fragmentSituations.length },
+		budget: { floor: 100, steered: fragmentSituations.length },
 		situations: fragmentSituations satisfies ReadonlyArray<Reached<FragmentFeature>>,
 		check: (_, k: Case<FragmentFeature>) => (c) =>
 			Effect.sync(() => {
@@ -125,7 +125,7 @@ export const domainPredicateTablesAgreeWithTheQueryModesLoweringOfTheSamePredica
 export const theDomainLiteralCheckChecksALiteralOppositeADomainsTermAgainstItsPredicateComparedWithItOrBesideItInArithmetic =
 	property.explore(literalSpace, {
 		needs: {},
-		budget: { runs: 100, steered: literalSituations.length },
+		budget: { floor: 25, steered: literalSituations.length },
 		situations: literalSituations satisfies ReadonlyArray<Reached<LiteralFeature>>,
 		check:
 			(_, c: Case<LiteralFeature>) =>

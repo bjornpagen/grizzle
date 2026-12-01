@@ -264,7 +264,7 @@ export const theWriteOraclesJudgementPassesAFaithfulRealizationAndRefusesEveryPl
 			kind: "specification",
 			name: "the expectation's faithful realization passes the judge and every planted mutant of it fails"
 		},
-		budget: { runs: 400, steered: 200 },
+		budget: { floor: 100, steered: 200 },
 		kept: [],
 		kills: [
 			{

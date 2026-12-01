@@ -53,7 +53,7 @@ import {
 export const theObjectsBeyondAPrimaryKeyAndTheImmediateLawsAreDecidedAsBeforeOnceByGuardsCanonicalTextsAndThePlansImmediateLaws =
 	property.explore(caseSpace, {
 		needs: {},
-		budget: { runs: 200, steered: beyondFeatures.length },
+		budget: { floor: 50, steered: beyondFeatures.length },
 		situations: beyondFeatures satisfies ReadonlyArray<Reached<BeyondFeature>>,
 		check: (_, k: Case<BeyondFeature>) => (c) =>
 			Effect.sync(() => {

@@ -36,7 +36,7 @@ import {
 export const hostNormalizationOfARangeCandidateKeyRefusesAdditionsExactlyWhenTwoHoldOneRoomOverOverlappingRangesBeforeAnySQL =
 	property.explore(array(bookedGen, { min: 1, max: 4 }), {
 		needs: {},
-		budget: { runs: 300, steered: 200 },
+		budget: { floor: 75, steered: 200 },
 		situations: [
 			"overlapping ranges in one room refused",
 			"adjacent ranges in one room admitted",

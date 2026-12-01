@@ -115,7 +115,7 @@ export const fieldFlags = property.explore(aimed(caseGen, AIMS), {
 		name: "the JSON grammar of each numeric kind (RFC 8259) and each flag's help contract: its label, description and note"
 	},
 	kept: [],
-	budget: { runs: 9, steered: 40 },
+	budget: { floor: 3, steered: 40 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/input.ts",

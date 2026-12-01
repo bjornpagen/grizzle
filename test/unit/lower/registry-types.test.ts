@@ -55,7 +55,7 @@ export const theScalarTypesOfLoweredStatementsAreTheRegistrysEveryPlainOrWildcar
 		}),
 		{
 			needs: {},
-			budget: { runs: 200, steered: 200 },
+			budget: { floor: 50, steered: 200 },
 			situations: ["plain root", "attached root", "heterogeneous union"] satisfies ReadonlyArray<
 				Reached<RootFeature>
 			>,

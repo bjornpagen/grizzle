@@ -1,3 +1,4 @@
+import { property } from "@bjornpagen/testing/property"
 /**
  * The testing library's type domains, each a generated program a batch checks disarmed:
  *
@@ -26,23 +27,27 @@ import {
  * since its floor of 15 left a situation to a steered window of 150 cases
  * (~/.cache/grizzle-release/TESTSYS/GZ-TYPES/measure/budgets/vocabulary.*.txt, 2026-11-16, load 470 to 670).
  */
-export const vocabulary = agreement(vocabularyCases, {
-	situations: vocabularyRequired,
-	notes: vocabularyNotes,
-	program: vocabularyProgram,
-	oracle: { kind: "specification", name: "membership in the drawn vocabulary" },
-	kept: [],
-	kills: [
-		{
-			file: "packages/engine/src/scalar/compute/typing.ts",
-			original:
-				"exact === undefined\n\t\t\t\t? operands\n\t\t\t\t: operands.map((a) => this.widenTo(a, meetingType(a.nominal, exact.nominal), at))",
-			replacement:
-				"exact === undefined ? operands.map((a) => this.widenTo(a, meetingType(a.nominal, exact.nominal), at)) : operands",
-			why: "Operator mutant 61b29d26cb at packages/engine/src/scalar/compute/typing.ts:3252 in <module>: `exact === undefined     ? operands     : operands.map((a) => this.widenTo(a, meetingType(a.nominal, exact.nominal), at))` becomes `exact === undefined ? operands.map((a) => this.widenTo(a, meetingType(a.nominal, exact.nominal), at)) : operands`; the property fails (the census, lane TESTPOLICY2)."
-		}
-	]
-})
+export const vocabulary = agreement(
+	vocabularyCases,
+	{
+		situations: vocabularyRequired,
+		notes: vocabularyNotes,
+		program: vocabularyProgram,
+		oracle: { kind: "specification", name: "membership in the drawn vocabulary" },
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/scalar/compute/typing.ts",
+				original:
+					"exact === undefined\n\t\t\t\t? operands\n\t\t\t\t: operands.map((a) => this.widenTo(a, meetingType(a.nominal, exact.nominal), at))",
+				replacement:
+					"exact === undefined ? operands.map((a) => this.widenTo(a, meetingType(a.nominal, exact.nominal), at)) : operands",
+				why: "Operator mutant 61b29d26cb at packages/engine/src/scalar/compute/typing.ts:3252 in <module>: `exact === undefined     ? operands     : operands.map((a) => this.widenTo(a, meetingType(a.nominal, exact.nominal), at))` becomes `exact === undefined ? operands.map((a) => this.widenTo(a, meetingType(a.nominal, exact.nominal), at)) : operands`; the property fails (the census, lane TESTPOLICY2)."
+			}
+		]
+	},
+	property.batched
+)
 
 /**
  * Over drawn types and values, assert.equal and assert.deepEqual typecheck exactly when the expected value conforms to
@@ -51,19 +56,23 @@ export const vocabulary = agreement(vocabularyCases, {
  * run's process tree took 11.2 CPU-s against 11.2, every situation reached and every kill killed alike, the two within
  * 0.4% (budgets/door.*.txt) (~/.cache/grizzle-release/TESTSYS/GZ-TYPES/measure/budgets, 2026-11-16, load 470 to 670).
  */
-export const door = agreement(doorCases, {
-	budget: { runs: 120, steered: 200 },
-	situations: doorRequired,
-	notes: doorNotes,
-	program: doorProgram,
-	oracle: { kind: "specification", name: "conformance of a value drawn of the actual's type" },
-	kept: [],
-	kills: [
-		{
-			file: "packages/text/src/regex/ir.ts",
-			original: "table.set(node, compute(node, of))",
-			replacement: "{}",
-			why: "Operator mutant 9b37c8e915 at packages/text/src/regex/ir.ts:305 in folded: `table.set(node, compute(node, of))` becomes `{}`; the property fails (the census, lane TESTPOLICY2)."
-		}
-	]
-})
+export const door = agreement(
+	doorCases,
+	{
+		budget: { floor: 30, steered: 200 },
+		situations: doorRequired,
+		notes: doorNotes,
+		program: doorProgram,
+		oracle: { kind: "specification", name: "conformance of a value drawn of the actual's type" },
+		kept: [],
+		kills: [
+			{
+				file: "packages/text/src/regex/ir.ts",
+				original: "table.set(node, compute(node, of))",
+				replacement: "{}",
+				why: "Operator mutant 9b37c8e915 at packages/text/src/regex/ir.ts:305 in folded: `table.set(node, compute(node, of))` becomes `{}`; the property fails (the census, lane TESTPOLICY2)."
+			}
+		]
+	},
+	property.batched
+)

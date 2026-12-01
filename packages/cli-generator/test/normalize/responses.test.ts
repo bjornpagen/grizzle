@@ -66,7 +66,7 @@ export const responsesRules = property.explore(responsesSpace, {
 		name: "design 6.6's response key grammar, codec table and orders, applied to the drawn Responses Object"
 	},
 	kept: [],
-	budget: { runs: 50, steered: 256 },
+	budget: { floor: 13, steered: 256 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/resolve/index.ts",

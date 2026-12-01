@@ -41,7 +41,7 @@ import { expectedBytes } from "#test/unit/text/bytes.fixtures.ts"
 export const strBytesMeetsATextAByteBoundRefinesMeetsEveryTextItsPatternMeetsAndBoundsItsBytes =
 	property.explore(meetCaseGen, {
 		needs: {},
-		budget: { runs: 200, steered: 200 },
+		budget: { floor: 50, steered: 200 },
 		situations: meetFeatures satisfies ReadonlyArray<Reached<MeetFeature>>,
 		check: (_, k: Case<MeetFeature>) => (c) =>
 			Effect.sync(() => {

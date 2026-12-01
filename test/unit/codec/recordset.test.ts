@@ -200,7 +200,7 @@ export const relationNormalizationAdmitsAMemberRangeOfItsColumnsFixedWidthAndRef
 					})
 				}),
 		oracle: { kind: "specification", name: "a range column's fixed width" },
-		budget: { runs: 300, steered: 0 },
+		budget: { floor: 75, steered: 0 },
 		kept: [
 			{
 				token: ReplayToken(
@@ -261,7 +261,7 @@ export const relationNormalizationEncodesCanonicallyTheSameSetInAnyOrderGivesByt
 			kind: "universal",
 			name: "the encoding of the set as first given, against any order and repetition"
 		},
-		budget: { runs: 500, steered: 0 },
+		budget: { floor: 125, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -317,7 +317,7 @@ export const relationNormalizationWritesEachArrayOfFactsNormalizedOnTheHostAsThe
 			kind: "universal",
 			name: "the raw input's arrays, against the host's normalized facts in any column order"
 		},
-		budget: { runs: 300, steered: 0 },
+		budget: { floor: 75, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -374,7 +374,7 @@ export const relationNormalizationEncodesCanonicallyWhateverInputSpellingEqualFa
 			kind: "universal",
 			name: "the encoding of the set as first spelled, against every other spelling"
 		},
-		budget: { runs: 500, steered: 0 },
+		budget: { floor: 125, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -438,7 +438,7 @@ export const relationNormalizationWritesOneArrayLiteralPerColumnThatArrayInReads
 			kind: "second-implementation",
 			name: "array_in's grammar restated (readArrayLiteral)"
 		},
-		budget: { runs: 300, steered: 0 },
+		budget: { floor: 75, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -505,7 +505,7 @@ export const relationNormalizationRefusesAColumnWhoseLiteralWouldPassTheStringBo
 			kind: "specification",
 			name: "each column's literal written with no bound, against the bound: refused exactly when one is longer, naming one that is"
 		},
-		budget: { runs: 300, steered: 0 },
+		budget: { floor: 75, steered: 0 },
 		kept: [
 			{
 				token: ReplayToken(
@@ -565,7 +565,7 @@ export const theArraysOfEveryFieldTypeCarryEachValuesCanonicalTextWhichArrayInRe
 			kind: "second-implementation",
 			name: "array_in's grammar restated, and each value's canonical text"
 		},
-		budget: { runs: 200, steered: 0 },
+		budget: { floor: 50, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -639,7 +639,7 @@ export const relationNormalizationKeysEachFactOnceAndSortsTheKeysAsTheyAre = pro
 	orderedSets,
 	{
 		needs: {},
-		budget: { runs: 12, steered: 0 },
+		budget: { floor: 3, steered: 0 },
 		situations: [],
 		check: () => (set) =>
 			Effect.gen(function* () {

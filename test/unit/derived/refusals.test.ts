@@ -72,7 +72,7 @@ import {
 export const derivedRelationRefusalsRefuseAStatementWritingADerivedRelationsRowsAtEveryEntryAndARuleOverAnAggregateAcrossUnitsWhereTheLawsCompile =
 	property.explore(lawSpace, {
 		needs: {},
-		budget: { runs: 100, steered: lawSituations.length },
+		budget: { floor: 25, steered: lawSituations.length },
 		situations: lawSituations satisfies ReadonlyArray<Reached<LawFeature>>,
 		check: (_, c: Case<LawFeature>) => (law) =>
 			Effect.sync(() => {
@@ -165,7 +165,7 @@ export const derivedRelationRefusalsRefuseAStatementWritingADerivedRelationsRows
 export const derivedRelationRefusalsRefuseALevelParameterOrContextAnUncheckedDescriptionCanStillWriteDown =
 	property.explore(unwritableSpace, {
 		needs: {},
-		budget: { runs: 40, steered: mutationKinds.length },
+		budget: { floor: 10, steered: mutationKinds.length },
 		situations: mutationKinds satisfies ReadonlyArray<Reached<Mutation["kind"]>>,
 		check: (_, c: Case<Mutation["kind"]>) => (sketch) =>
 			Effect.gen(function* () {

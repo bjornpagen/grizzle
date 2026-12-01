@@ -92,7 +92,7 @@ export const aStatementsDeliveryAssemblesItsResultRowsInAnyOrderIntoTheRowsSentE
 				ords: d.ords,
 				arrival: d.arrival
 			}),
-		budget: { runs: 200, steered: 0 },
+		budget: { floor: 50, steered: 0 },
 		kept: [],
 		kills: [
 			{

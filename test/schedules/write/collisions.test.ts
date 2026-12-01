@@ -358,7 +358,7 @@ export const collidingAdditionsOfACertifiedREADCOMMITTEDRoleAnswerAsTheSerialOrd
 			kind: "specification",
 			name: "the serial order A, then B, over the stated rows: repeat, key refusal, slot refusal or insert"
 		},
-		budget: { runs: 400, steered: 400 },
+		budget: { floor: 100, steered: 400 },
 		kept: [],
 		kills: [
 			{

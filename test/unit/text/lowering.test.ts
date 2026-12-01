@@ -58,7 +58,7 @@ export const constraintLoopsScalarRegexIrTsRepeatLeavesNoRepetitionThatLoopsThro
 			] as const,
 		{
 			needs: {},
-			budget: { runs: 1000, steered: 1000 },
+			budget: { floor: 250, steered: 1000 },
 			situations: ["source loops through an assertion"] satisfies ReadonlyArray<
 				Reached<"source loops through an assertion">
 			>,
@@ -95,7 +95,7 @@ export const constraintLoopsScalarRegexIrTsRepeatLeavesNoRepetitionThatLoopsThro
 export const readingAPrintedAREBackRecognizesTheLanguageOfThePatternItWasPrintedFromOnGeneratedPatternsOfEveryFamily =
 	property.explore((source) => [source.draw(familyPattern), source.draw(flagsGen)] as const, {
 		needs: {},
-		budget: { runs: 1000, steered: 1000 },
+		budget: { floor: 250, steered: 1000 },
 		situations: ["compared", "read back to its own key"] satisfies ReadonlyArray<
 			Reached<"compared" | "read back to its own key">
 		>,
@@ -160,7 +160,7 @@ export const readingAPrintedAREBackRecognizesTheLanguageOfThePatternItWasPrinted
 export const readingAPrintedAREBackAdmitsAPatternExactlyWhenItAdmitsTheAREItPrintsAsReadBack =
 	property.explore(nestedPattern, {
 		needs: {},
-		budget: { runs: 500, steered: 500 },
+		budget: { floor: 125, steered: 500 },
 		situations: [
 			"admitted",
 			"refused at a budget",
@@ -224,7 +224,7 @@ export const theEnforcementOfAFiniteLanguagePrintsNoLongerThanItsOtherFormTheINL
 		),
 		{
 			needs: {},
-			budget: { runs: 1000, steered: 1000 },
+			budget: { floor: 250, steered: 1000 },
 			situations: ["IN list chosen", "regex chosen", "tie"] satisfies ReadonlyArray<
 				Reached<FormFeature>
 			>,

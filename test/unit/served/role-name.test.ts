@@ -70,7 +70,7 @@ export const theOneRoleNameOfNamesALoginsItsRolesItsServedFilesAndItsDecoderLogi
 			kind: "specification",
 			name: "a role space: the naming door's stem, under `<prefix conversion>__` when prefixed"
 		},
-		budget: { runs: 64, steered: 0 },
+		budget: { floor: 16, steered: 0 },
 		kept: [],
 		kills: [
 			{

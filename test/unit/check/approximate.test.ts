@@ -41,7 +41,7 @@ import {
 export const approximateNearestAdmitsExactlyASearchWhoseOneRuleReadOncePerExecutionRanksByAQueryVectorsCosineDistanceToAnIndexableStoredVectorRefusingEveryOtherWithItsReason =
 	property.explore(searchCaseSpace, {
 		needs: {},
-		budget: { runs: 300, steered: eligibilitySituations.length },
+		budget: { floor: 75, steered: eligibilitySituations.length },
 		situations: eligibilitySituations satisfies ReadonlyArray<Reached<EligibilityFeature>>,
 		check: (_, k: Case<EligibilityFeature>) => (c) =>
 			Effect.sync(() => {
@@ -142,7 +142,7 @@ export const approximateNearestAdmitsExactlyASearchWhoseOneRuleReadOncePerExecut
 export const approximateNearestBansAPageOverAndADerivedDefinitionOfExactlyTheResultsComputedFromASearch =
 	property.explore(provenanceSpace, {
 		needs: {},
-		budget: { runs: 60, steered: compositions.length },
+		budget: { floor: 15, steered: compositions.length },
 		situations: compositions satisfies ReadonlyArray<Reached<Composition>>,
 		check: (_, k: Case<Composition>) => (p) =>
 			Effect.sync(() => {

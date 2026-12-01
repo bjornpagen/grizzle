@@ -80,7 +80,7 @@ export const generatedQueriesPassEveryRuleOfTheStatementAuditAndReachEveryClause
 				c.noteAll(shapeFeatures(shapeOf(query)))
 			}),
 		oracle: { kind: "specification", name: "the statement audit" },
-		budget: { runs: 400, steered: clauseSituations.length },
+		budget: { floor: 100, steered: clauseSituations.length },
 		kept: [],
 		kills: [
 			{
@@ -118,7 +118,7 @@ export const generatedQueriesKeepTheirShapeUnderARenamingOfEveryAlias = property
 				assert.deepEqual(shapeOf(renamed(query)), shapeOf(query))
 			}),
 		oracle: { kind: "universal", name: "a shape is invariant under renaming every alias" },
-		budget: { runs: 200, steered: renamingSituations.length },
+		budget: { floor: 50, steered: renamingSituations.length },
 		kept: [],
 		kills: [
 			{
@@ -160,7 +160,7 @@ export const generatedStatementsPassBothAuditsAndReachEveryStatementKindAndEvery
 					c.noteAll(shapeFeatures(shape))
 				}),
 			oracle: { kind: "specification", name: "the statement audit and the text audit" },
-			budget: { runs: 400, steered: 200 },
+			budget: { floor: 100, steered: 200 },
 			kept: [],
 			kills: [
 				{
@@ -195,7 +195,7 @@ export const theOneHoleWalkerListsTheRootStatementsRewritesFirst = property.expl
 			c.note(`statement ${shapeOf(statement).statement}`)
 		}),
 	oracle: { kind: "specification", name: "the root hole's specification" },
-	budget: { runs: 100, steered: kindSituations.length },
+	budget: { floor: 25, steered: kindSituations.length },
 	kept: [],
 	kills: [
 		{
@@ -235,7 +235,7 @@ export const theOneHoleWalkerChangesExactlyOneSitePerRewriteRebuildingOnlyThePat
 			kind: "specification",
 			name: "the marker at one site, and the fresh objects along one path"
 		},
-		budget: { runs: 200, steered: literalSituations.length },
+		budget: { floor: 50, steered: literalSituations.length },
 		kept: [],
 		kills: [
 			{

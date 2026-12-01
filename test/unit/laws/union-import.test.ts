@@ -45,7 +45,7 @@ import { caseSpace, type Feature, features, judged } from "#test/unit/laws/union
 export const aContainmentIntoAUnionOfDerivedRulesThatEachInlineOneImportCompilesAndItsCheckOverEveryRowFindsExactlyTheFactsItsViolationQueryHolds =
 	property.explore(caseSpace, {
 		needs: {},
-		budget: { runs: 200, steered: features.length },
+		budget: { floor: 50, steered: features.length },
 		situations: features satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, c: Case<Feature>) => (drawn) => Effect.sync(() => judged(drawn, c.note)),
 		oracle: {

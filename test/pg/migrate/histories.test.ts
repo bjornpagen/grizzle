@@ -88,7 +88,7 @@ export const renameHistoriesOnPostgreSQLEveryStepOfARenameHistoryMigratesToAFres
 			kind: "second-implementation",
 			name: "the identity model, judged by a fresh install's catalog, every login's and role's OID, and the rows read back"
 		},
-		budget: { runs: 4, steered: 24 },
+		budget: { floor: 1, steered: 24 },
 		kept: [],
 		kills: [
 			{

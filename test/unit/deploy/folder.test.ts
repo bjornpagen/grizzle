@@ -28,6 +28,7 @@
 import { ChunkView } from "@bjornpagen/grizzle-text/chunks"
 import { assert, assertVariant, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
+import { allOf, assertThat, isSortedBy, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Formatter, Option, Order, Result, String as Str } from "effect"
@@ -101,7 +102,7 @@ type FolderNameNote = (typeof folderNameSituations)[number]
 export const migrationFoldersGeneratedAFolderNameIsFourteenASCIIDigitsAnUnderscoreAndLowercaseWords =
 	property.explore(folderNameSpace, {
 		needs: {},
-		budget: { runs: 400, steered: folderNameSituations.length },
+		budget: { floor: 100, steered: folderNameSituations.length },
 		situations: folderNameSituations satisfies ReadonlyArray<Reached<FolderNameNote>>,
 		check: (_, c: Case<FolderNameNote>) => (name) =>
 			Effect.sync(() => {
@@ -142,7 +143,7 @@ export const migrationFoldersGeneratedAFolderNameIsFourteenASCIIDigitsAnUndersco
 export const migrationFoldersGeneratedParseMigrationNameAdmitsExactlyTheWordsOfAtMostMaxMigrationNameLengthBytesAndFolderNameBuildsFromEachExactlyTheNamesIsFolderNameAccepts =
 	property.explore(stampedNameSpace, {
 		needs: {},
-		budget: { runs: 400, steered: stampedNameSituations.length },
+		budget: { floor: 100, steered: stampedNameSituations.length },
 		situations: stampedNameSituations satisfies ReadonlyArray<Reached<StampedNameFeature>>,
 		check:
 			(_, c: Case<StampedNameFeature>) =>
@@ -193,7 +194,7 @@ export const migrationFoldersGeneratedParseMigrationNameAdmitsExactlyTheWordsOfA
 export const migrationFoldersGeneratedAFoldersFilesAreNNWordsSqlBesideMetaJsonOnePerPositiveOrdinalInOrdinalOrder =
 	property.explore(namesSpace, {
 		needs: {},
-		budget: { runs: 400, steered: namesSituations.length },
+		budget: { floor: 100, steered: namesSituations.length },
 		situations: namesSituations satisfies ReadonlyArray<Reached<NamesFeature>>,
 		check: (_, c: Case<NamesFeature>) => (names) =>
 			Effect.sync(() => {
@@ -213,12 +214,14 @@ export const migrationFoldersGeneratedAFoldersFilesAreNNWordsSqlBesideMetaJsonOn
 				const ordered = orderFolderFiles(Arr.map(names, (name) => ({ name })))
 				assert.equal(ordered.ok, valid, Formatter.format(names))
 				if (ordered.ok) {
-					assert.deepEqual(
+					assertThat(
 						Arr.map(ordered.value, ({ file, ordinal }) => ({ name: file.name, ordinal })),
-						Arr.sort(
-							Arr.map(files, (name, i) => ({ name, ordinal: ordinals[i] ?? 0 })),
-							Order.mapInput(Order.Number, (file: { readonly ordinal: number }) => file.ordinal)
-						)
+						allOf([
+							isSortedBy(
+								Order.mapInput(Order.Number, (file: { readonly ordinal: number }) => file.ordinal)
+							),
+							multisetOf(Arr.map(files, (name, i) => ({ name, ordinal: ordinals[i] ?? 0 })))
+						])
 					)
 				}
 			}),
@@ -241,7 +244,7 @@ export const migrationFoldersGeneratedAFoldersFilesAreNNWordsSqlBesideMetaJsonOn
 export const migrationFoldersGeneratedNamesADraftAfterItsFirstChangeAClosedRelationsRefinedPayloadChangedOrAHandleAppendedInAFoldersName =
 	property.explore(labelsSpace, {
 		needs: {},
-		budget: { runs: 60, steered: labelSituations.length },
+		budget: { floor: 15, steered: labelSituations.length },
 		situations: labelSituations satisfies ReadonlyArray<Reached<LabelFeature>>,
 		check: (_, c: Case<LabelFeature>) => (l) =>
 			Effect.sync(() => {
@@ -299,7 +302,7 @@ export const migrationFoldersGeneratedNamesADraftAfterItsFirstChangeAClosedRelat
 export const metaJsonGeneratedReadsBackExactlyWhatItWritesByteForByteItsDeclarationsAndEveryDecisionAndRefusesAValueShortOfTheFormat =
 	property.explore(metaSpace, {
 		needs: {},
-		budget: { runs: 400, steered: metaSituations.length },
+		budget: { floor: 100, steered: metaSituations.length },
 		situations: metaSituations satisfies ReadonlyArray<Reached<MetaFeature>>,
 		check:
 			(_, c: Case<MetaFeature>) =>
@@ -375,7 +378,7 @@ const recordedAs = (s: DraftedStep): MetaStep =>
 export const generateProvesADraftsRecordRefusingADecisionWrittenAsAnotherStatementAndRecordingEveryOtherStatementByItsTokensDigest =
 	property.explore(proofSpace, {
 		needs: {},
-		budget: { runs: 40, steered: proofSituations.length },
+		budget: { floor: 10, steered: proofSituations.length },
 		situations: proofSituations satisfies ReadonlyArray<Reached<ProofFeature>>,
 		check:
 			(_, c: Case<ProofFeature>) =>
@@ -472,7 +475,7 @@ export const generateProvesADraftsRecordRefusingADecisionWrittenAsAnotherStateme
 export const aDraftDraftedAgainRecordsAlikeByteForByteAndItsMetaJsonHoldsEveryFileOfTheRedraftAsWritten =
 	property.explore(labelsSpace, {
 		needs: {},
-		budget: { runs: 20, steered: labelSituations.length },
+		budget: { floor: 5, steered: labelSituations.length },
 		situations: labelSituations satisfies ReadonlyArray<Reached<LabelFeature>>,
 		check: (_, c: Case<LabelFeature>) => (l) =>
 			Effect.sync(() => {

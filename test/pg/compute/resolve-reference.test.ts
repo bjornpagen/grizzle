@@ -86,7 +86,7 @@ export const computeResolveReferenceOnPostgreSQL19TheLibraryFunctionsTargetOfEve
 			kind: "second-implementation",
 			name: "RFC 3986 read by other means (Appendix B's expression, §5.2.4's rules as patterns), and the host's grizzle-text resolver"
 		},
-		budget: { runs: 1, steered: situations.length },
+		budget: { floor: 1, steered: situations.length },
 		kept: [],
 		kills: [
 			{

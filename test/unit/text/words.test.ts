@@ -255,7 +255,7 @@ export const theIRsWrittenOutLanguagesHoldExactlyTheNaturalsDigitRangesTextsAndR
 			kind: "second-implementation",
 			name: "ECMAScript's RegExp test of each language printed in grizzle's grammar, against bigint and string comparisons over the text"
 		},
-		budget: { runs: 400, steered: 0 },
+		budget: { floor: 100, steered: 0 },
 		kept: [],
 		kills: [
 			{

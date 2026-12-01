@@ -135,7 +135,7 @@ export const theLiveLeadershipEndsEveryWaitingReadWithATypedErrorAtAnyEndOfItsCa
 				})
 			),
 		oracle: { kind: "specification", name: "the drawn ends of the candidacies" },
-		budget: { runs: 64, steered: 0 },
+		budget: { floor: 16, steered: 0 },
 		kept: [],
 		kills: [
 			{

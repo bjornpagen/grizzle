@@ -192,7 +192,7 @@ export const carriesEveryTextAWritesSlotsOrAReadsRelationParameterHoldToPostgreS
 			name: "the texts PostgreSQL stores from the text array literal of the texts written"
 		},
 		show: Formatter.format,
-		budget: { runs: 40, steered: 40 },
+		budget: { floor: 10, steered: 40 },
 		kept: [
 			{
 				token: ReplayToken(

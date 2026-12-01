@@ -78,7 +78,7 @@ export const aParametersPatternNoStoredFieldDeclaresAgainstPostgreSQL19AParamete
 			"scalar refused at bind",
 			"scalar refused for a slug alone"
 		] satisfies ReadonlyArray<Reached<Feature>>,
-		budget: { runs: 1, steered: 60 },
+		budget: { floor: 1, steered: 60 },
 		check:
 			({ fixture }, c: CaseOf<Feature>) =>
 			(k) =>

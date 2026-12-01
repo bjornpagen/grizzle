@@ -68,7 +68,7 @@ import {
 export const parseValueStoresEveryValueOfEachCarrierAsItsHostTypeAndRangeSayAndRefusesEveryOtherByItsFaultNeverThrowingUuidParseAdmitsExactlyAsTheUuidCarrierDoes =
 	property.explore(admissionSpace, {
 		needs: {},
-		budget: { runs: 3000, steered: 3000 },
+		budget: { floor: 750, steered: 3000 },
 		situations: Arr.flatMap(carriers, (c): Arr.NonEmptyReadonlyArray<AdmissionFeature> => [
 			`${c.spec.carrier} stored`,
 			`${c.spec.carrier} refused`
@@ -132,7 +132,7 @@ export const factIdentityGivesTwoSpellingsOfOneFactOneIdentityAndAChangedFactAno
 		}),
 		{
 			needs: {},
-			budget: { runs: 300, steered: 300 },
+			budget: { floor: 75, steered: 300 },
 			situations: [
 				...Arr.map(factRewrites, (r) => `same: ${r}` as const),
 				...Arr.map(factChanges, (r) => `changed: ${r}` as const)
@@ -208,7 +208,7 @@ export const factIdentityRefusesFactsThatAreNotExactlyTheHeadingNamingTheFieldWh
 		}),
 		{
 			needs: {},
-			budget: { runs: 300, steered: 300 },
+			budget: { floor: 75, steered: 300 },
 			situations: malformations satisfies ReadonlyArray<Reached<Malformed>>,
 			check:
 				(_2, c: Case<Malformed>) =>

@@ -154,7 +154,7 @@ export const aRegisteredLiveReadsChangesAreTakenOnceASecondTakeDiesWhereverItCom
 				kind: "specification",
 				name: "the drawn point of the second take and the row written"
 			},
-			budget: { runs: 48, steered: 0 },
+			budget: { floor: 12, steered: 0 },
 			kept: [],
 			kills: [
 				{

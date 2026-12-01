@@ -99,7 +99,7 @@ export const aLoginsOpenAPIDocumentValidatesIsCanonicalAndHoldsOneOperationPerPr
 			kind: "specification",
 			name: "the served file the document is read off and the event model's own table"
 		},
-		budget: { runs: 60, steered: 0 },
+		budget: { floor: 15, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -201,7 +201,7 @@ export const aLoginsOpenAPIDocumentIsShortEachTextDependingOnWhatItMayDependOnAl
 			kind: "specification",
 			name: "the served file each document is read off: what each text may depend on"
 		},
-		budget: { runs: 60, steered: 0 },
+		budget: { floor: 15, steered: 0 },
 		kept: [
 			{
 				token: ReplayToken(
@@ -255,7 +255,7 @@ export const aLoginsOpenAPIDocumentBuildsOneWitnessSchemaPerRoleAndOneSetOfSlotS
 			kind: "specification",
 			name: "the served file's roles and members, the counted builds"
 		},
-		budget: { runs: 20, steered: 0 },
+		budget: { floor: 5, steered: 0 },
 		kept: [],
 		kills: [
 			{

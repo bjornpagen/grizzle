@@ -125,7 +125,7 @@ export const bodyConstants = property.explore(runs, {
 		name: "the schema's constants and the drawn values: the body that reached the server, as JSON, or exit 2 and no request"
 	},
 	kept: [],
-	budget: { runs: 30, steered: 60 },
+	budget: { floor: 8, steered: 60 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/names/flatten.ts",

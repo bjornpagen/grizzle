@@ -44,7 +44,7 @@ type Situation =
 export const certificationExtractsEachCompiledWritesFactsOnceHoweverManyRoundsLoweringsAndFencesReadThem =
 	property.explore(drawnGen, {
 		needs: {},
-		budget: { runs: 30, steered: 30 },
+		budget: { floor: 8, steered: 30 },
 		situations: [
 			"a login fenced",
 			"a role lowered",

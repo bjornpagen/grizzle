@@ -138,7 +138,7 @@ export const theOwnedProductFingerprintsCanonicalContentOrderRepeatsAndLocations
 		}),
 		{
 			needs: {},
-			budget: { runs: 200, steered: 200 },
+			budget: { floor: 50, steered: 200 },
 			situations: [
 				"roster order",
 				"check predicate",
@@ -289,7 +289,7 @@ export const conflictingDeclarationsRefusesANameClaimedTwiceWithConflictingMeani
 		}),
 		{
 			needs: {},
-			budget: { runs: 300, steered: 300 },
+			budget: { floor: 75, steered: 300 },
 			situations: Arr.flatMap(conflicts, (k) => [
 				`${k}: refused` as const,
 				`${k}: one declaration` as const
@@ -365,7 +365,7 @@ export const closedRelationsChecksEveryHandleWrittenAgainstAClosedIdFieldAtAnyDo
 		}),
 		{
 			needs: {},
-			budget: { runs: 300, steered: 300 },
+			budget: { floor: 75, steered: 300 },
 			situations: [
 				...Arr.flatMap(handleSites, (site) => [
 					`${site}: on the roster` as const,
@@ -502,7 +502,7 @@ export const closedRelationsRefusesAHandleLongerThanANames63BytesTheMostARosters
 		}),
 		{
 			needs: {},
-			budget: { runs: 200, steered: 200 },
+			budget: { floor: 50, steered: 200 },
 			situations: [
 				"built within",
 				"built above",
@@ -682,7 +682,7 @@ export const scopeAndStructureRefusesADescriptionNamingWhatNoLevelDeclaresOrBrea
 		}),
 		{
 			needs: {},
-			budget: { runs: 400, steered: 400 },
+			budget: { floor: 100, steered: 400 },
 			situations: structures satisfies ReadonlyArray<Reached<Structure>>,
 			check: (_, c: Case<Structure>) => (s) =>
 				Effect.sync(() => {

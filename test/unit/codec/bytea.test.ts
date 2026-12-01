@@ -82,7 +82,7 @@ export const aBytesColumnsBinaryArrayHoldsEachValueAsAdmittedAndRefusesAnArrayAC
 				assert.deepEqual(readArray(written.value), before, "each value as admitted, in order")
 			}),
 		oracle: { kind: "second-implementation", name: "the array binary format read back" },
-		budget: { runs: 200, steered: 0 },
+		budget: { floor: 50, steered: 0 },
 		kept: [],
 		kills: [
 			{

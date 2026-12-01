@@ -83,7 +83,7 @@ export const aRoleMayExecuteExactlyTheDeclaredFunctionsItsProgramsReachThroughEv
 	property.explore(aimed(caseGen, aims), {
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
 		situations: features,
-		budget: { runs: 8, steered: features.length },
+		budget: { floor: 2, steered: features.length },
 		check:
 			({ substrate }, notes: Case<ReachedFeature>) =>
 			(c) =>

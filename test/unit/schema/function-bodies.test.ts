@@ -40,7 +40,7 @@ export const aDeclaredFunctionsBodyNamesOnlyHeadingsItsOwnSignatureOrACalleesTak
 			"a body naming a heading beyond its reach",
 			"a body naming a heading a field of its reach holds"
 		] satisfies ReadonlyArray<Reached<BodySituation>>,
-		budget: { runs: 200, steered: 200 },
+		budget: { floor: 50, steered: 200 },
 		check: (_, c: Case<BodySituation>) => (v) =>
 			Effect.sync(() => {
 				for (const s of situationsOf(v)) {

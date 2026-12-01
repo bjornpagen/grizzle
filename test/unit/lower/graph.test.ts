@@ -84,7 +84,7 @@ import {
 export const carriedStateColumnsShapesAttachRecursiveCarriedTsOnGeneratedRecursionsCarriesExactlyTheOriginTheRecursionKeepsAndEveryOneIsPositiveLinear =
 	property.explore(recursiveCaseGen({ ...defaultRecursiveLimits, consumers: ["state"] }), {
 		needs: {},
-		budget: { runs: 60, steered: 60 },
+		budget: { floor: 15, steered: 60 },
 		situations: [
 			"form:reach",
 			"form:walks",
@@ -283,7 +283,7 @@ export const provedRootPushdownGraphSeedPushdownMovesEachOfTwoConjunctsAlikeButF
 export const provedRootPushdownGraphSeedPushdownOnGeneratedCasesAppliesAnOriginFilterOfEveryVertexTypeInTheSeed =
 	property.explore(originFilterSketches, {
 		needs: {},
-		budget: { runs: 60, steered: 60 },
+		budget: { floor: 15, steered: 60 },
 		situations: [
 			"the seed applies an origin filter",
 			"the seed applies an origin filter over double precision"
@@ -348,7 +348,7 @@ export const provedRootPushdownGraphSeedPushdownOnGeneratedCasesAppliesAnOriginF
 export const provedRootPushdownGraphSeedPushdownOnGeneratedCasesFiresOnNothingElse =
 	property.explore(otherConsumerSketches, {
 		needs: {},
-		budget: { runs: 60, steered: 60 },
+		budget: { floor: 15, steered: 60 },
 		situations: [
 			"consumer:endFilter",
 			"consumer:endNe",

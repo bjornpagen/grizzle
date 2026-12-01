@@ -75,7 +75,7 @@ export const commandLine = property.explore(
 			name: "the entry's command-line contract: JSON grammar per numeric input, the lexer's dash rule, one notice per deprecated input, built-ins on stdout"
 		},
 		kept: [],
-		budget: { runs: 41, steered: 48 },
+		budget: { floor: 11, steered: 48 },
 		kills: [
 			{
 				file: "packages/cli-generator/src/runtime-src/runtime/input.ts",
@@ -214,7 +214,7 @@ export const wholeNumbers = property.explore(
 			name: "ASCII digits within the safe integers (1 or more for an idle timeout), else the setting's one message"
 		},
 		kept: [],
-		budget: { runs: 14, steered: 16 },
+		budget: { floor: 4, steered: 16 },
 		kills: [
 			{
 				file: "packages/cli-generator/src/runtime-src/runtime/client.ts",

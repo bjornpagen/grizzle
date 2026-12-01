@@ -106,7 +106,7 @@ export const computeIsXsdPatternOnPostgreSQL19TheLibraryFunctionsVerdictOnEveryT
 			kind: "second-implementation",
 			name: "grizzle-text's reader of Appendix F's grammar, beside the table PostgreSQL reads, and the host's evaluation of the term"
 		},
-		budget: { runs: 5, steered: situations.length },
+		budget: { floor: 2, steered: situations.length },
 		kept: [],
 		kills: [
 			{

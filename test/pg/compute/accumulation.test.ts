@@ -114,7 +114,7 @@ export const deliversEveryFloatAndMoneySumAndMeanAsTheExactReferenceStatesItInAn
 			name: "the reference evaluator's exact sums and means"
 		},
 		show: Formatter.format,
-		budget: { runs: 1, steered: situations.length },
+		budget: { floor: 1, steered: situations.length },
 		kept: [
 			{
 				token: ReplayToken(

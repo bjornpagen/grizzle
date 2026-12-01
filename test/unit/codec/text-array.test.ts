@@ -95,7 +95,7 @@ export const aTextColumnsBinaryArrayHoldsEachTextAsItsUTF8BytesWhichAStrictDecod
 				kind: "second-implementation",
 				name: "the array binary format read back, each element decoded as strict UTF-8"
 			},
-			budget: { runs: 300, steered: 0 },
+			budget: { floor: 75, steered: 0 },
 			kept: [
 				{
 					token: ReplayToken(

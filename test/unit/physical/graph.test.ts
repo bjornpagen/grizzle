@@ -19,6 +19,7 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { array, element } from "@bjornpagen/testing/gen"
+import { allOf, assertThat, isSortedBy, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Number as Num, Option, Order } from "effect"
 import { compareIdentities, type Identity, identity } from "#compiler/core/identity.ts"
@@ -43,7 +44,7 @@ import {
 export const theObligationGraphOrdersByPhaseThenByDependencyThenByKindAndIdentity =
 	property.explore(graphGen, {
 		needs: {},
-		budget: { runs: 300, steered: 300 },
+		budget: { floor: 75, steered: 300 },
 		situations: [
 			"an order of several phases",
 			"a dependency against identity order",
@@ -158,15 +159,17 @@ export const theObligationGraphOrdersByPhaseThenByDependencyThenByKindAndIdentit
 					const distinct = [
 						...new Map(Arr.map(edges, ([from, to]) => [`${from} ${to}`, { from, to }])).values()
 					]
-					assert.deepEqual(
+					assertThat(
 						manifest.edges,
-						Arr.sort(
-							distinct,
-							Order.combine(
-								Order.mapInput(byIdentity, (e: Edge) => e.from),
-								Order.mapInput(byIdentity, (e: Edge) => e.to)
-							)
-						)
+						allOf([
+							isSortedBy(
+								Order.combine(
+									Order.mapInput(byIdentity, (e: Edge) => e.from),
+									Order.mapInput(byIdentity, (e: Edge) => e.to)
+								)
+							),
+							setOf(distinct)
+						])
 					)
 					return {
 						objects: Arr.map(expected, named),
@@ -222,7 +225,7 @@ export const theObligationGraphKeepsAnObjectsReasonsItsOwnThenEachGivenLaterOnce
 		}),
 		{
 			needs: {},
-			budget: { runs: 200, steered: 200 },
+			budget: { floor: 50, steered: 200 },
 			situations: ["a reason given twice", "reasons added to the object"] satisfies ReadonlyArray<
 				Reached<"a reason given twice" | "reasons added to the object">
 			>,

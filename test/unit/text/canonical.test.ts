@@ -31,7 +31,7 @@ import {
 export const theCanonicalTextAndOrderWritesEachParsedPatternsIRAsJSONStringifyWritesItsShapeAndOrdersEveryAlternationsArmsStrictlyByThatText =
 	property.explore((source) => [source.draw(anyPattern), source.draw(flagsGen)] as const, {
 		needs: {},
-		budget: { runs: 1000, steered: 1000 },
+		budget: { floor: 250, steered: 1000 },
 		situations: ["an alternation", "nested alternations"] satisfies ReadonlyArray<Reached<Ordered>>,
 		check:
 			(_, c: Case<Ordered>) =>

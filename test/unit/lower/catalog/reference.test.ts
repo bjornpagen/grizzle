@@ -37,7 +37,7 @@ import { entries, judged, type JudgedFeature } from "#test/unit/lower/catalog/re
 export const theCatalogsRewritesAgainstTheirCompositionsByTheReferenceDeliverOneKeyedSetOfRowsOverDrawnLabFacts =
 	property.explore(factsGen, {
 		needs: {},
-		budget: { runs: 60, steered: 60 },
+		budget: { floor: 15, steered: 60 },
 		situations: judged satisfies ReadonlyArray<Reached<JudgedFeature>>,
 		check: (_, c: Case<JudgedFeature>) => (facts) =>
 			Effect.sync(() => {

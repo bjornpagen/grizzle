@@ -398,7 +398,7 @@ export const regionsResolveAnOuterReferenceOnlyToASourceOneOccurrenceReads = pro
 export const takeBoundParametersBindsABoundParameterAtItsDeclaredTypeAndRefusesOneTheQueryDoesNotDeclare =
 	property.explore(bounded, {
 		needs: {},
-		budget: { runs: 60, steered: 60 },
+		budget: { floor: 15, steered: 60 },
 		situations: ["a bound parameter"] satisfies ReadonlyArray<Reached<"a bound parameter">>,
 		check: (_, notes: Case<"a bound parameter">) => (c) =>
 			Effect.sync(() => {

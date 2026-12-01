@@ -59,7 +59,7 @@ import {
 export const refusalsWithLocationAndReasonRefusesValidECMAScriptOutsideTheFragmentWhereTheConstructBeginsWhereverItIsPlanted =
 	property.explore(plantedSpace, {
 		needs: {},
-		budget: { runs: 600, steered: 600 },
+		budget: { floor: 150, steered: 600 },
 		situations: Arr.map(unsupported, spelling) satisfies ReadonlyArray<Reached<Spelled>>,
 		check:
 			(_, c: Case<Spelled>) =>
@@ -99,7 +99,7 @@ export const refusalsWithLocationAndReasonIsMalformedDescriptionExactlyWhereECMA
 		]),
 		{
 			needs: {},
-			budget: { runs: 30000, steered: 1000 },
+			budget: { floor: 7500, steered: 1000 },
 			situations: [
 				"malformed",
 				"admitted",
@@ -141,7 +141,7 @@ export const refusalsWithLocationAndReasonRefusesALiteralNULAndALoneSurrogateInT
 		}),
 		{
 			needs: {},
-			budget: { runs: 100, steered: 100 },
+			budget: { floor: 25, steered: 100 },
 			situations: ["a NUL", "a lone surrogate"] satisfies ReadonlyArray<
 				Reached<"a NUL" | "a lone surrogate">
 			>,
@@ -179,7 +179,7 @@ export const refusalsWithLocationAndReasonRefusesExactlyTheFlagsOtherThanUAndSuA
 			[source.draw(sourceGen), source.draw(map(option(flagsGen), Option.getOrUndefined))] as const,
 		{
 			needs: {},
-			budget: { runs: 1000, steered: 1000 },
+			budget: { floor: 250, steered: 1000 },
 			situations: [
 				"admitted flags",
 				"other flags",

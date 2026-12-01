@@ -79,7 +79,7 @@ export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.expl
 		kind: "postgresql",
 		name: "pg_stat_statements, track all and track_planning on, every entry of the case's database one call on a brand-new backend made after its reset, by user and level"
 	},
-	budget: { runs: 8, steered: 8 },
+	budget: { floor: 2, steered: 8 },
 	show: Formatter.format,
 	kept: [],
 	kills: [

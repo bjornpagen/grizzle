@@ -144,7 +144,7 @@ export const readingAnXmlSchemaPatternBuildsASetForEachClassCharacterAndAlternat
 			kind: "specification",
 			name: "the sets charset.ts constructs while xsdPattern reads the pattern, counted by V8's precise coverage, within the budget its atoms state"
 		},
-		budget: { runs: 200, steered: 0 },
+		budget: { floor: 50, steered: 0 },
 		kills: [
 			{
 				file: "packages/text/src/regex/charset.ts",

@@ -336,43 +336,46 @@ export const fusionKeepsTheRegionsHeadingAStageWhoseRegionReadsAVariableBeyondOn
  * (test/unit/lower/rewrite/fuse.test.ts:286 at 8cad5bce, its runs and its coverage's cases).
  */
 export const boundariesAndRefusalsFusesNoStageAcrossAnAggregateBoundaryAndNoneAnExpressionCorrelatesOrAnotherOccurrenceReadsLaterally =
-	guardSearch<"a group kept its bound tuple" | "a scoped stage kept">({
-		runs: 150,
-		passes: [fusePass],
-		evidence: "snapshot",
-		situations: [
-			"R01.fusion",
-			"a region over a group",
-			"an occurrence over a correlated source",
-			"an occurrence whose source another occurrence reads laterally",
-			"a group kept its bound tuple",
-			"a scoped stage kept"
-		],
-		aims: [],
-		holds: (_q, input, ran, c) => {
-			const after = nodesByLabel(ran.query.dag)
-			for (const group of nodesOf(input.dag, "Group")) {
-				const kept = after.get(group.id)
-				assert.deepEqual(
-					kept?.kind === "Group" ? kept.bound.columns : [],
-					group.bound.columns,
-					`the group ${group.id}`
-				)
-				c.note("a group kept its bound tuple")
-			}
-			if (scopedStay(input.dag, ran.query.dag) > 0) {
-				c.note("a scoped stage kept")
-			}
+	guardSearch<"a group kept its bound tuple" | "a scoped stage kept">(
+		{
+			runs: 150,
+			passes: [fusePass],
+			evidence: "snapshot",
+			situations: [
+				"R01.fusion",
+				"a region over a group",
+				"an occurrence over a correlated source",
+				"an occurrence whose source another occurrence reads laterally",
+				"a group kept its bound tuple",
+				"a scoped stage kept"
+			],
+			aims: [],
+			holds: (_q, input, ran, c) => {
+				const after = nodesByLabel(ran.query.dag)
+				for (const group of nodesOf(input.dag, "Group")) {
+					const kept = after.get(group.id)
+					assert.deepEqual(
+						kept?.kind === "Group" ? kept.bound.columns : [],
+						group.bound.columns,
+						`the group ${group.id}`
+					)
+					c.note("a group kept its bound tuple")
+				}
+				if (scopedStay(input.dag, ran.query.dag) > 0) {
+					c.note("a scoped stage kept")
+				}
+			},
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/lower/optimize/fuse/index.ts",
+					original:
+						"\tif (chain.regionCell === cell || inner.correlated.length > 0) {\n\t\treturn false\n\t}\n\tif (cx.cells.feedback.has(cell)) {\n\t\treturn false\n\t}\n\tif (DagEditor.correlated(o.source)) {",
+					replacement:
+						"\tif (chain.regionCell === cell) {\n\t\treturn false\n\t}\n\tif (cx.cells.feedback.has(cell)) {",
+					why: "A correlated stage, its region or its source reading outside it, is fused; the fuse-boundaries search fails."
+				}
+			]
 		},
-		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/lower/optimize/fuse/index.ts",
-				original:
-					"\tif (chain.regionCell === cell || inner.correlated.length > 0) {\n\t\treturn false\n\t}\n\tif (cx.cells.feedback.has(cell)) {\n\t\treturn false\n\t}\n\tif (DagEditor.correlated(o.source)) {",
-				replacement:
-					"\tif (chain.regionCell === cell) {\n\t\treturn false\n\t}\n\tif (cx.cells.feedback.has(cell)) {",
-				why: "A correlated stage, its region or its source reading outside it, is fused; the fuse-boundaries search fails."
-			}
-		]
-	})
+		property.explore
+	)

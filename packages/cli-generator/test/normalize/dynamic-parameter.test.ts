@@ -49,7 +49,7 @@ export const dynamicParameter = property.explore(dynamicSpace, {
 		name: "a schema the generator cannot check refuses its parameter, keeping required"
 	},
 	kept: [],
-	budget: { runs: 22, steered: 128 },
+	budget: { floor: 6, steered: 128 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/resolve/index.ts",

@@ -113,7 +113,7 @@ export const aClosedReadAtAnAbsentKeyIsJudgedByTheRuleThatReadsItNeverRefusedByA
 				kind: "specification",
 				name: "the documented domain over the world's rows: C.at NULL at an absent key, C.row empty where nothing completes its prefix and NULL at a NULL prefix, C.has false at an absent key and NULL at a NULL key value, Kleene's three-valued logic, a selection holding where it is true, and a generated field's NULL refused by its NOT NULL"
 			},
-			budget: { runs: 24, steered: 64 },
+			budget: { floor: 6, steered: 64 },
 			kept: [
 				{
 					token: ReplayToken(

@@ -271,7 +271,7 @@ export const theScriptedSessionAgainstPostgreSQLObservesWhatTheServerObservesFor
 			kind: "postgresql",
 			name: "a real session interrupted at each answer, against the scripted session"
 		},
-		budget: { runs: 25, steered: 200 },
+		budget: { floor: 7, steered: 200 },
 		kept: [
 			{
 				token: ReplayToken(

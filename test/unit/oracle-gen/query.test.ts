@@ -105,7 +105,7 @@ export const generatedQueryCasesAreValidDescriptionFactsUnderTheLawsANormalizedV
 			kind: "specification",
 			name: "the engine's schema admission, ownership, DAG validation, keys, containments and literal checks"
 		},
-		budget: { runs: 2000, steered: 0 },
+		budget: { floor: 500, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -139,7 +139,7 @@ export const generatedQueryCasesHonorAConfigurationThatLeavesFormsOut = family({
 			kind: "specification",
 			name: "a configuration that leaves forms out draws no node of them and no parameter"
 		},
-		budget: { runs: 300, steered: 0 },
+		budget: { floor: 75, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -171,7 +171,7 @@ export const generatedQueryCasesHonorAConfigurationThatLeavesFormsOut = family({
 			kind: "specification",
 			name: "the acyclic configuration filters every closure's edges"
 		},
-		budget: { runs: 300, steered: 0 },
+		budget: { floor: 75, steered: 0 },
 		kept: [],
 		kills: [
 			{

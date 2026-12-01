@@ -67,7 +67,7 @@ import {
 export const theLawModelsPlannedBTreeIndexesFitTheirEntriesOrEveryOneThatOutgrowsItsEntryATextNoPatternBoundsAmongThemIsNamedByOneUnrepresentableKey =
 	property.explore(sketchSpace, {
 		needs: {},
-		budget: { runs: 300, steered: plannedFeatures.length },
+		budget: { floor: 75, steered: plannedFeatures.length },
 		situations: plannedFeatures satisfies ReadonlyArray<Reached<PlannedFeature>>,
 		check: (_, c: Case<PlannedFeature>) => (s) =>
 			Effect.sync(() => {

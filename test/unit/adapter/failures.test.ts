@@ -103,7 +103,7 @@ export const theFailureVocabularyReadsEveryServerReportIntoExactlyOneClassThatCa
 			kind: "specification",
 			name: "PostgreSQL's SQLSTATE domain and the README's promise of a failure's fields, stated here"
 		},
-		budget: { runs: 2000, steered: 0 },
+		budget: { floor: 500, steered: 0 },
 		kept: [],
 		kills: [
 			{

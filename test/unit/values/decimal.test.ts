@@ -91,7 +91,7 @@ export const decimalParsingReadsEveryExactSpellingToNumericInsValueInItsOneForm 
 	spellingGen,
 	{
 		needs: {},
-		budget: { runs: 2000, steered: 2000 },
+		budget: { floor: 500, steered: 2000 },
 		situations: spellingFeatures satisfies ReadonlyArray<Reached<SpellingFeature>>,
 		check: (_, c: Case<SpellingFeature>) => (spelling) =>
 			Effect.sync(() => {
@@ -122,7 +122,7 @@ export const decimalParsingRefusesEverySpellingOneCorruptionBreaks = property.ex
 	corruptionSpace,
 	{
 		needs: {},
-		budget: { runs: 1000, steered: 1000 },
+		budget: { floor: 250, steered: 1000 },
 		situations: [
 			...corruptions,
 			...Arr.map(textCorruptions, (corruption) => [corruption, "an exact spelling"] as const)
@@ -158,7 +158,7 @@ export const decimalParsingRefusesEverySpellingOneCorruptionBreaks = property.ex
 export const decimalParsingAdmitsAValueAtEachOfPostgreSQLsNumericFormatLimitsAsItsOneTextRefusesOnePastAndDropsZerosPastTheFractionLimit =
 	property.explore(formatCaseGen, {
 		needs: {},
-		budget: { runs: 100, steered: 200 },
+		budget: { floor: 25, steered: 200 },
 		situations: [
 			...Arr.flatMap(formatLimits, (limit) => [`${limit} at` as const, `${limit} past` as const]),
 			"by text",
@@ -201,7 +201,7 @@ export const decimalParsingAdmitsAValueAtEachOfPostgreSQLsNumericFormatLimitsAsI
 export const decimalParsingRoundTripsItsOwnTextExactlyItsPartsPaddedByZerosAreTheValueAndRefusesANegativeCoefficient =
 	property.explore((source) => [source.draw(decimalGen), source.draw(trailingZeros)] as const, {
 		needs: {},
-		budget: { runs: 2000, steered: 200 },
+		budget: { floor: 500, steered: 200 },
 		situations: ["unpadded parts", "padded parts", "special"] satisfies ReadonlyArray<
 			Reached<"unpadded parts" | "padded parts" | "special">
 		>,
@@ -251,7 +251,7 @@ export const decimalParsingConvertsNumericOutTextAtEveryDisplayScaleToTheValuesO
 		(source) => [source.draw(decimalGen), source.draw(element([0, 1, 8, 24, 40]))] as const,
 		{
 			needs: {},
-			budget: { runs: 2000, steered: 2000 },
+			budget: { floor: 500, steered: 2000 },
 			situations: ["padded", "canonical", "special"] satisfies ReadonlyArray<
 				Reached<"padded" | "canonical" | "special">
 			>,
@@ -283,7 +283,7 @@ export const decimalParsingConvertsNumericOutTextAtEveryDisplayScaleToTheValuesO
 export const decimalIdentityAndOrderOrdersAsCmpNumericsAndEqualityTextAndPartsAgreeWithTheOrder =
 	property.explore(orderedPairGen, {
 		needs: {},
-		budget: { runs: 2000, steered: 400 },
+		budget: { floor: 500, steered: 400 },
 		situations: [
 			"equal values",
 			"a special against a finite value",
@@ -323,7 +323,7 @@ export const decimalIdentityAndOrderOrdersAsCmpNumericsAndEqualityTextAndPartsAg
 export const decimalInTheCanonicalSerializerWritesEveryValueAsAPayloadOfTheIRsDecimalGrammarIrDecimalTs =
 	property.explore(decimalGen, {
 		needs: {},
-		budget: { runs: 1000, steered: 200 },
+		budget: { floor: 250, steered: 200 },
 		situations: ["finite", "negative", "special"] satisfies ReadonlyArray<
 			Reached<"finite" | "negative" | "special">
 		>,
@@ -356,7 +356,7 @@ export const decimalInTheCanonicalSerializerWritesEveryValueAsAPayloadOfTheIRsDe
 export const decimalInTheCanonicalSerializerTakesATextAsAPayloadExactlyWhenTheReviverRevivesIt =
 	property.explore(payloadTextSpace, {
 		needs: {},
-		budget: { runs: 5000, steered: 200 },
+		budget: { floor: 1250, steered: 200 },
 		situations: ["a payload", "no payload", "a leading zero"] satisfies ReadonlyArray<
 			Reached<PayloadFeature>
 		>,
@@ -388,7 +388,7 @@ export const decimalInTheCanonicalSerializerTakesATextAsAPayloadExactlyWhenTheRe
 export const numericPSNormalizationValidatesPrecisionAndScaleAsNumerictypmodinDoesBothIntegersWithinItsLimitsBothGiven =
 	property.explore((source) => [source.draw(typmodEntry), source.draw(typmodEntry)] as const, {
 		needs: {},
-		budget: { runs: 1000, steered: 400 },
+		budget: { floor: 250, steered: 400 },
 		situations: [
 			"admitted",
 			"refused",
@@ -433,7 +433,7 @@ export const numericPSNormalizationValidatesPrecisionAndScaleAsNumerictypmodinDo
 export const numericPSNormalizationKeepsNaNButAtScale0RefusesAnInfinityOrAValueRoundingPastPDigitsAndStoresTheRestAtScaleSWithinHalfAUnitATieAwayFromZeroIdempotently =
 	property.explore(normalizedGen, {
 		needs: {},
-		budget: { runs: 3000, steered: 600 },
+		budget: { floor: 750, steered: 600 },
 		situations: [
 			"kept",
 			"rounded",
@@ -469,7 +469,7 @@ export const numericPSNormalizationKeepsNaNButAtScale0RefusesAnInfinityOrAValueR
 export const decimalAdmissionOfAJavaScriptCallersValueParsesADecimalStringRefusesAValueOfNoDecimalHostKindAsDecimalTypeAndAdmitRaisesOnlyCompileError =
 	property.explore(lsw<string>({ live: numericTextGen, stale: Option.none(), wild: WILD_KINDS }), {
 		needs: {},
-		budget: { runs: 500, steered: 500 },
+		budget: { floor: 125, steered: 500 },
 		situations: [
 			"live",
 			...Arr.map(WILD_KINDS, (kind): DrawnFeature<never> => `wild ${kind}`)

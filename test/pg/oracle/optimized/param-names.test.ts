@@ -45,7 +45,7 @@ export const paramNames = differentialProperty(
 		 *   R17.placement's, a DISTINCT placed over rows that repeat, which no placement leaves repeated and its
 		 *   situation unreached
 		 */
-		budget: { runs: 25, steered: paramSituations.length },
+		budget: { floor: 7, steered: paramSituations.length },
 		kept: [
 			{
 				token: ReplayToken(

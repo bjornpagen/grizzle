@@ -99,7 +99,7 @@ export const theWorldsModelsHostSemanticsEvaluatesEveryDrawnRuleSetAsTheReferenc
 			kind: "second-implementation",
 			name: "the reference evaluator over the checked DAG of the query an application builds from the rules"
 		},
-		budget: { runs: 200, steered: 64 },
+		budget: { floor: 50, steered: 64 },
 		kept: [],
 		kills: [
 			{
@@ -158,7 +158,7 @@ export const theWorldsModelsHostSemanticsHoldsInAWritableEntryExactlyTheTargetFa
 			kind: "specification",
 			name: "a writable entry's rows are the head projections of the target facts isMember holds"
 		},
-		budget: { runs: 100, steered: 0 },
+		budget: { floor: 25, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -240,7 +240,7 @@ export const theWorldsModelsHostSemanticsProvesARoleRelationsFieldSetAKeyExactly
 			kind: "second-implementation",
 			name: "grizzle's logical keys (ir/rel.ts MetaSpec.logicalKeys) of the read the model keys"
 		},
-		budget: { runs: 60, steered: 0 },
+		budget: { floor: 15, steered: 0 },
 		kept: [
 			{
 				token: ReplayToken(

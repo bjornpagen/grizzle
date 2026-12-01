@@ -63,7 +63,7 @@ export const brandMembership = property.explore(brandSpace, {
 		name: "a recognizer per brand written from its grammar, and the text grammar's own removal"
 	},
 	kept: [],
-	budget: { runs: 18, steered: 56 },
+	budget: { floor: 5, steered: 56 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/model/brands.ts",

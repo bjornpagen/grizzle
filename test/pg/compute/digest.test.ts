@@ -90,7 +90,7 @@ export const computeSha256OnPostgreSQLTheHostsDigestOfAnyBytesIsPostgreSQLsSha25
 			kind: "second-implementation",
 			name: "PostgreSQL's sha256(v)"
 		},
-		budget: { runs: 1, steered: situations.length },
+		budget: { floor: 1, steered: situations.length },
 		kept: [],
 		kills: [
 			{

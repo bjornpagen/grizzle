@@ -40,7 +40,7 @@ export const negation = property.explore(negationSpace, {
 		name: "JSON Schema 2020-12: `true` and a schema of annotations alone admit every instance, so their negation admits none"
 	},
 	kept: [],
-	budget: { runs: 32, steered: 32 },
+	budget: { floor: 8, steered: 32 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/model/annotation.ts",

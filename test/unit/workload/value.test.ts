@@ -112,7 +112,7 @@ export const workloadSchemaProgramsRecordsEachProgramsDescriptionUnderItsNameAnd
 			kind: "second-implementation",
 			name: "the workload value's own compile: its Description compiles to the plan the value does, and over another schema is refused"
 		},
-		budget: { runs: 40, steered: 0 },
+		budget: { floor: 10, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -158,7 +158,7 @@ export const workloadSchemaProgramsCompilesAChangeSetOverASchemaOfTheSameContent
 			kind: "second-implementation",
 			name: "the plan of the same ChangeSet over Work itself"
 		},
-		budget: { runs: 10, steered: 0 },
+		budget: { floor: 3, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -211,7 +211,7 @@ export const workloadSchemaProgramsRefusesAProgramTheCheckerRefusesNamingTheProg
 			kind: "specification",
 			name: "a program the checker refuses is refused by its typed refusal at the program's own path"
 		},
-		budget: { runs: 20, steered: 0 },
+		budget: { floor: 5, steered: 0 },
 		kept: [],
 		kills: [
 			{
@@ -267,7 +267,7 @@ export const workloadSSignatureAdmitsASchemaAndARecordOfNamedProgramsOverItOrALe
 			kind: "specification",
 			name: "workload(schema, programs): a schema, a plain record of named programs over it or a level below, nothing more"
 		},
-		budget: { runs: 100, steered: 48 },
+		budget: { floor: 25, steered: 48 },
 		kept: [
 			{
 				token: ReplayToken(
@@ -328,7 +328,7 @@ export const workloadSSignatureRefusesAProgramsRecordOrAProgramWhoseReadingThrow
 			kind: "specification",
 			name: "a reading that throws is MalformedDescription, never a defect"
 		},
-		budget: { runs: 40, steered: 16 },
+		budget: { floor: 10, steered: 16 },
 		kept: [],
 		kills: [
 			{

@@ -149,7 +149,7 @@ export const filePart = property.explore(fileSpace, {
 		name: "design 4.5's file part reading: a regular readable file, stdin once, every other path refused by its flag"
 	},
 	kept: [],
-	budget: { runs: 32, steered: 32 },
+	budget: { floor: 8, steered: 32 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/multipart.ts",

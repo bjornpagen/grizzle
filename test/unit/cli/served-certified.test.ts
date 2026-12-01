@@ -284,7 +284,7 @@ export const aRolesIsolationLevelIsDecidedOnceFromTheStatementsItsWritesSendEver
 			kind: "second-implementation",
 			name: "the certificates the plan holds, against the names grizzle installs and the levels the served files and the installation record"
 		},
-		budget: { runs: 24, steered: 200 },
+		budget: { floor: 6, steered: 200 },
 		kept: [
 			{
 				token: ReplayToken(

@@ -69,7 +69,7 @@ export const securityRules = property.explore(securitySpace, {
 		name: "design 6.5's schemes and alternatives, applied to the drawn document and author config"
 	},
 	kept: [],
-	budget: { runs: 44, steered: 256 },
+	budget: { floor: 11, steered: 256 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/normalize/security.ts",

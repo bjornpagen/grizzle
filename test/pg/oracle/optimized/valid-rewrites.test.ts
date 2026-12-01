@@ -14,7 +14,7 @@
  *
  * Features: V1's certificate recorded.
  */
-import type { Case as PropertyCase } from "@bjornpagen/testing/property"
+import { type Case as PropertyCase, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import {
 	agrees,
@@ -37,57 +37,61 @@ const validSituations = [
 ] as const satisfies ReadonlyArray<ValidFeature>
 
 /** V1 is performed and certified on its mutant's population: fewer DISTINCT cores wherever its certificate is recorded. */
-export const retainedPrimaryKeyElided = oracleProperty(projectedCases, {
-	situations: validSituations,
-	perturb: "all",
-	oracle: {
-		kind: "second-implementation",
-		name: "the conservative lowering's raw text sets, and V1's certificate read from the statements' ASTs"
+export const retainedPrimaryKeyElided = oracleProperty(
+	projectedCases,
+	{
+		situations: validSituations,
+		perturb: "all",
+		oracle: {
+			kind: "second-implementation",
+			name: "the conservative lowering's raw text sets, and V1's certificate read from the statements' ASTs"
+		},
+		kept: [],
+		/**
+		 * Its budget:
+		 *
+		 * @limitKind derived
+		 * @owner test/pg/oracle/optimized/valid-rewrites.test.ts retainedPrimaryKeyElided
+		 * @unit cases: the rotating stream's runs, and the steered phase's most
+		 * @scope one search of this property in one run, on any run seed: its floor, its steered phase and its rotating
+		 *   stream
+		 * @derivation runs 9, the rotating stream's exploration as it stood, which no claim reads; steered, one case per
+		 *   situation: each steered case reaches the situation its turn aims at by construction (valid-rewrites.fixtures.ts
+		 *   projectedCases, an aim for every situation), and the runner's turns aim a window's cases at distinct pending
+		 *   situations (the toolchain's features.ts Turns), so none is pending after as many steered cases as there are
+		 *   situations, where it was 300 and the kill's witness the floor's case 2. The kill's witness is R17.placement's
+		 *   case, a DISTINCT placed over rows that repeat, which no placement leaves repeated and its situation unreached
+		 */
+		budget: { floor: 3, steered: validSituations.length },
+		kills: [
+			{
+				file: "packages/engine/src/lower/optimize/dedup/place.ts",
+				original: "\t\tconst outstanding = a.obligations.flatMap((o) => (o.discharged ? [] : [o]))",
+				replacement: "\t\tconst outstanding = a.obligations.flatMap(() => [])",
+				why: "The dedup placement discharges no obligation (lower/optimize/dedup/place.ts), so a DISTINCT owed is never placed and the optimized artifact repeats rows."
+			}
+		],
+		show: Formatter.format,
+		check: (k: PropertyCase<ValidFeature>) => (c) =>
+			Effect.gen(function* () {
+				const placement = yield* namedPlacement("valid")
+				const o = yield* differentialCase(c, { ...plainDifferential, placement })
+				if (Arr.some(o.certificates, (cert) => cert.rule === "R17.placement")) {
+					k.note("R17.placement")
+				}
+				if (!baselineIsSet(o) || !agrees(o)) {
+					return yield* new PropertyFailed({ report: printDifferential(o) })
+				}
+				if (!Arr.some(o.certificates, (cert) => cert.rule === retainedPrimaryKey)) {
+					return
+				}
+				k.note(retainedPrimaryKey)
+				if (!fewerDistinctCores(o)) {
+					return yield* new PropertyFailed({
+						report: `V1: ${retainedPrimaryKey} is recorded but the SQL has no fewer DISTINCT cores than the conservative statements\n${printDifferential(o)}`
+					})
+				}
+			})
 	},
-	kept: [],
-	/**
-	 * Its budget:
-	 *
-	 * @limitKind derived
-	 * @owner test/pg/oracle/optimized/valid-rewrites.test.ts retainedPrimaryKeyElided
-	 * @unit cases: the rotating stream's runs, and the steered phase's most
-	 * @scope one search of this property in one run, on any run seed: its floor, its steered phase and its rotating
-	 *   stream
-	 * @derivation runs 9, the rotating stream's exploration as it stood, which no claim reads; steered, one case per
-	 *   situation: each steered case reaches the situation its turn aims at by construction (valid-rewrites.fixtures.ts
-	 *   projectedCases, an aim for every situation), and the runner's turns aim a window's cases at distinct pending
-	 *   situations (the toolchain's features.ts Turns), so none is pending after as many steered cases as there are
-	 *   situations, where it was 300 and the kill's witness the floor's case 2. The kill's witness is R17.placement's
-	 *   case, a DISTINCT placed over rows that repeat, which no placement leaves repeated and its situation unreached
-	 */
-	budget: { runs: 9, steered: validSituations.length },
-	kills: [
-		{
-			file: "packages/engine/src/lower/optimize/dedup/place.ts",
-			original: "\t\tconst outstanding = a.obligations.flatMap((o) => (o.discharged ? [] : [o]))",
-			replacement: "\t\tconst outstanding = a.obligations.flatMap(() => [])",
-			why: "The dedup placement discharges no obligation (lower/optimize/dedup/place.ts), so a DISTINCT owed is never placed and the optimized artifact repeats rows."
-		}
-	],
-	show: Formatter.format,
-	check: (k: PropertyCase<ValidFeature>) => (c) =>
-		Effect.gen(function* () {
-			const placement = yield* namedPlacement("valid")
-			const o = yield* differentialCase(c, { ...plainDifferential, placement })
-			if (Arr.some(o.certificates, (cert) => cert.rule === "R17.placement")) {
-				k.note("R17.placement")
-			}
-			if (!baselineIsSet(o) || !agrees(o)) {
-				return yield* new PropertyFailed({ report: printDifferential(o) })
-			}
-			if (!Arr.some(o.certificates, (cert) => cert.rule === retainedPrimaryKey)) {
-				return
-			}
-			k.note(retainedPrimaryKey)
-			if (!fewerDistinctCores(o)) {
-				return yield* new PropertyFailed({
-					report: `V1: ${retainedPrimaryKey} is recorded but the SQL has no fewer DISTINCT cores than the conservative statements\n${printDifferential(o)}`
-				})
-			}
-		})
-})
+	property.explore
+)

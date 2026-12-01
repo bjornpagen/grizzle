@@ -51,7 +51,7 @@ export const graphShapedRecursiveGeneratorsBuildEachGraphShapeAsNamed = property
 	graphSketchGen,
 	{
 		needs: { plainNeed },
-		budget: { runs: 600, steered: graphSituations.length },
+		budget: { floor: 150, steered: graphSituations.length },
 		situations: graphSituations,
 		check:
 			({ plainNeed }) =>
@@ -141,7 +141,7 @@ export const graphShapedRecursiveGeneratorsBuildEachGraphShapeAsNamed = property
 export const graphShapedRecursiveGeneratorsMarkTheCasesWhoseRecursionsTerminateWithoutFeedbackDeduplication =
 	property.explore(recursiveCaseSketchGen, {
 		needs: {},
-		budget: { runs: 300, steered: 300 },
+		budget: { floor: 75, steered: 300 },
 		situations: [
 			"reach forward terminates",
 			"reach forward loops",

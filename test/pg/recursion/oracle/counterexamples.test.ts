@@ -113,7 +113,7 @@ export const diamondKillsFeedbackUnionAll = killsEvery(
 		 *   file or name), its generator or its situations; the runner's floor and steering (the toolchain's
 		 *   runner/search.ts, random.ts and limits.ts)
 		 */
-		budget: { runs: 1, steered: 32 },
+		budget: { floor: 1, steered: 32 },
 		kills: [
 			{
 				file: "packages/engine/src/lower/conservative/recursive/index.ts",
@@ -193,7 +193,7 @@ export const parallelEdgesKillABagRecursion = killsEvery(
 		 *   file or name), its generator or its situations; the runner's floor and steering (the toolchain's
 		 *   runner/search.ts, random.ts and limits.ts)
 		 */
-		budget: { runs: 1, steered: 0 },
+		budget: { floor: 1, steered: 0 },
 		kills: [
 			{
 				file: "packages/engine/src/sql/ast.ts",
@@ -248,7 +248,7 @@ export const parallelEdgesKillTheErasedEdgeIdentity = killsEvery(
 		 *   file or name), its generator or its situations; the runner's floor and steering (the toolchain's
 		 *   runner/search.ts, random.ts and limits.ts)
 		 */
-		budget: { runs: 1, steered: 0 },
+		budget: { floor: 1, steered: 0 },
 		kills: [
 			{
 				file: "packages/engine/src/sql/ast.ts",
@@ -311,7 +311,7 @@ export const withoutParallelEdgesTheErasedEdgeIdentityAgrees = recursiveEquivale
 		 *   file or name), its generator or its situations; the runner's floor and steering (the toolchain's
 		 *   runner/search.ts, random.ts and limits.ts)
 		 */
-		budget: { runs: 1, steered: 0 },
+		budget: { floor: 1, steered: 0 },
 		kills: [
 			{
 				file: "packages/engine/src/sql/ast.ts",
@@ -376,7 +376,7 @@ export const anEndpointFilterInTheSeedIsKilled = killsEvery(
 		 *   file or name), its generator or its situations; the runner's floor and steering (the toolchain's
 		 *   runner/search.ts, random.ts and limits.ts)
 		 */
-		budget: { runs: 13, steered: 0 },
+		budget: { floor: 4, steered: 0 },
 		kills: [
 			{
 				file: "packages/engine/src/sql/ast.ts",
@@ -434,7 +434,7 @@ export const anInequalityAtEveryStateIsKilled = killsEvery(
 		 *   file or name), its generator or its situations; the runner's floor and steering (the toolchain's
 		 *   runner/search.ts, random.ts and limits.ts)
 		 */
-		budget: { runs: 5, steered: 0 },
+		budget: { floor: 2, steered: 0 },
 		kills: [
 			{
 				file: "packages/engine/src/sql/ast.ts",

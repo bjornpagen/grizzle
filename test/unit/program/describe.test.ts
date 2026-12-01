@@ -33,7 +33,7 @@ import { named, sentForms, text } from "#test/unit/program/describe.fixtures.ts"
 export const describeQueryQueryFromDescriptionAndLowerQueryRebuildEveryGeneratedQueryReadAsTheSameDescriptionWhichLowersToTheSameStatements =
 	property.explore(caseSketchGen, {
 		needs: {},
-		budget: { runs: 300, steered: 300 },
+		budget: { floor: 75, steered: 300 },
 		situations: programForms satisfies ReadonlyArray<Reached<ProgramFeature>>,
 		check: (_, k: Case<ProgramFeature>) => (sketch) =>
 			Effect.sync(() => {
@@ -93,7 +93,7 @@ export const describeQueryQueryFromDescriptionAndLowerQueryRebuildEveryGenerated
 export const describeQueryQueryFromDescriptionAndLowerQueryCheckADescriptionAgainstTheSchemaItIsGiven =
 	property.explore(named, {
 		needs: {},
-		budget: { runs: 20, steered: 20 },
+		budget: { floor: 5, steered: 20 },
 		situations: ["elsewhere"] satisfies ReadonlyArray<Reached<"elsewhere">>,
 		check: (_, k: Case<"elsewhere">) => (name) =>
 			Effect.sync(() => {

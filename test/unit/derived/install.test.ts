@@ -63,7 +63,7 @@ import {
 export const derivedRelationViewColumnsKeepLiveTwoHeadNamesConvertingToOneColumnIdentifierAndInstallNamesConvertingApart =
 	property.explore(pairSpace, {
 		needs: {},
-		budget: { runs: 100, steered: installFeatures.length },
+		budget: { floor: 25, steered: installFeatures.length },
 		situations: installFeatures satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, c: Case<Feature>) => (p) =>
 			Effect.sync(() => {

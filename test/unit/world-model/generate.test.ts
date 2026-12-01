@@ -81,7 +81,7 @@ export const theWorldsGeneratorsEnumerateAFiniteBoxDuplicateFreeUpToRenamingCove
 			kind: "specification",
 			name: "the box's canonical form up to renaming, the offered kinds and the serial rule"
 		},
-		budget: { runs: 24, steered: 0 },
+		budget: { floor: 6, steered: 0 },
 		kept: [
 			{
 				token: ReplayToken(

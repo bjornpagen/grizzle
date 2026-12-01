@@ -71,7 +71,7 @@ export const aCallTakesItsLocksInTheOrderOfTheirIdsEachOnceAtTheStrongestModeItB
 			kind: "specification",
 			name: "the lock plan's claim: equal keys under equality share one lock and no others do, a lower rank's ids come first, a call takes its locks in id order at their strongest modes, so a waiter holds exactly its locks below the first that conflicts with another session's held or awaited lock, and once through holds them all; no call deadlocks"
 		},
-		budget: { runs: 1, steered: 8 },
+		budget: { floor: 1, steered: 8 },
 		kept: [],
 		kills: [
 			{

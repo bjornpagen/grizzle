@@ -78,7 +78,7 @@ const objectsOf = (value: unknown): ReadonlySet<object> => {
 export const aMembersFactsHoldNoWalkNoStatementsExtractionStateAndNoNodeOfItsStatements =
 	property.explore(caseGen, {
 		needs: {},
-		budget: { runs: 40, steered: 20 },
+		budget: { floor: 10, steered: 20 },
 		situations: [
 			"a member whose statements read a query CTE",
 			"a member of several statements"

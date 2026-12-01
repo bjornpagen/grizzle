@@ -40,7 +40,7 @@ export const aNestedInsertsWireProjectsEveryNestingTheWriteCompilerAcceptsAndRou
 			kind: "specification",
 			name: "the write compiler's acceptance of the ChangeSet and the codec's own encode of each drawn instance"
 		},
-		budget: { runs: 60, steered: 0 },
+		budget: { floor: 15, steered: 0 },
 		kept: [],
 		kills: [
 			{

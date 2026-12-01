@@ -36,7 +36,7 @@ import {
 export const headLiteralTypingTypesAHeadLiteralByTheFieldItWritesItsUnionsTermTypedArmsOrItsValueAndAHandleByItsRoster =
 	property.explore(armsSpace, {
 		needs: {},
-		budget: { runs: 400, steered: headLiteralSituations.length },
+		budget: { floor: 100, steered: headLiteralSituations.length },
 		situations: headLiteralSituations satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, c: Case<Feature>) => (drawnArms) =>
 			Effect.sync(() => {

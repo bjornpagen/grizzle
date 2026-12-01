@@ -80,7 +80,7 @@ export const aValuesTextIsOnePerValueAndReadsBackInEveryInstallation = property.
 	{
 		needs: { tx: Substrate.rolledBack(baseSubstrate) },
 		situations: textSituations satisfies ReadonlyArray<Reached<TextFeature>>,
-		budget: { runs: 109, steered: roundTripRuns * textSituations.length },
+		budget: { floor: 28, steered: roundTripRuns * textSituations.length },
 		check:
 			({ tx }, c: Case<TextFeature>) =>
 			(batch) =>

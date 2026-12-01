@@ -81,7 +81,7 @@ export const aChangeSetBuilderStepReadsOnlyWhatItAddsAssemblesTheDescriptionTheW
 			),
 		{
 			needs: {},
-			budget: { runs: 300, steered: 0 },
+			budget: { floor: 75, steered: 0 },
 			situations: [],
 			check: () => (ops) =>
 				Effect.sync(() => {

@@ -177,7 +177,7 @@ export const timeWallOnPostgreSQL19EveryProbesWallClockIsTheTzifReferencesOverTh
 			name: "RFC 8536's TZif read over the server's own zone files (test/support/oracle/reference/tzif.ts)"
 		},
 		show: Formatter.format,
-		budget: { runs: 1, steered: wallSituations.length },
+		budget: { floor: 1, steered: wallSituations.length },
 		kept: [],
 		kills: [
 			{
@@ -302,7 +302,7 @@ export const aZoneRostersMigrationReadsEachHandleAsATimeZoneOneTheServersTzdataL
 			name: "PostgreSQL's timezone(text, timestamptz) over each handle"
 		},
 		show: Formatter.format,
-		budget: { runs: 4, steered: rosterSituations.length },
+		budget: { floor: 1, steered: rosterSituations.length },
 		kept: [],
 		kills: [
 			{
@@ -421,7 +421,7 @@ export const timeEpochDayAndDateOfEpochDayOnPostgreSQL19AndTheHostAreHinnantsDay
 			name: "Hinnant's days_from_civil and civil_from_days (test/support/oracle/reference/calendar.ts)"
 		},
 		show: Formatter.format,
-		budget: { runs: 1, steered: daySituations.length },
+		budget: { floor: 1, steered: daySituations.length },
 		kept: [],
 		kills: [
 			{

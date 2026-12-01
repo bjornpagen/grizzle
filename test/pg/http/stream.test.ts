@@ -137,7 +137,7 @@ export const anAnsweredLoginIsServedOverHTTPWithNoLiveSourceEachReadAnsweredOnce
 			kind: "second-implementation",
 			name: "the same layer's in-process answer of the member (adapter/db/handles.ts memberCalls)"
 		},
-		budget: { runs: 24, steered: 24 },
+		budget: { floor: 6, steered: 24 },
 		kept: [],
 		kills: [
 			{

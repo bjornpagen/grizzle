@@ -82,7 +82,7 @@ export const rangeAndVectorAgreementWithPostgreSQLOrdersRangesAsRangeCmpDoes = p
 	{
 		needs: { tx: Substrate.rolledBack(baseSubstrate) },
 		situations: [],
-		budget: { runs: 1, steered: 0 },
+		budget: { floor: 1, steered: 0 },
 		check:
 			({ tx }) =>
 			(ranges) =>
@@ -143,7 +143,7 @@ export const rangeAndVectorAgreementWithPostgreSQLRoundsBinary64ComponentsAsPost
 	property.explore(batchOf(components, 1000), {
 		needs: { tx: Substrate.rolledBack(baseSubstrate) },
 		situations: [],
-		budget: { runs: 1, steered: 0 },
+		budget: { floor: 1, steered: 0 },
 		check:
 			({ tx }) =>
 			(inputs) =>
@@ -237,7 +237,7 @@ export const rangeAndVectorAgreementWithPostgreSQLRefusesWhatPgvectorRefusesByTe
 			"past the storage limit",
 			"an underflow read as zero"
 		] satisfies ReadonlyArray<Reached<InputFeature>>,
-		budget: { runs: 45, steered: 60 },
+		budget: { floor: 12, steered: 60 },
 		check:
 			({ tx }, c: Case<InputFeature>) =>
 			(sketch) =>
@@ -353,7 +353,7 @@ export const rangeAndVectorAgreementWithPostgreSQLOrdersVectorsAsVectorCmpDoes =
 	{
 		needs: { tx: Substrate.rolledBack(baseSubstrate) },
 		situations: [],
-		budget: { runs: 1, steered: 0 },
+		budget: { floor: 1, steered: 0 },
 		check:
 			({ tx }) =>
 			(vectors) =>

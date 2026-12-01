@@ -112,7 +112,7 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 		aimed(caseGen, [["a group bound by the row a query CTE's read finds", cteStoredGen]]),
 		{
 			needs: {},
-			budget: { runs: 500, steered: 500 },
+			budget: { floor: 125, steered: 500 },
 			situations: [
 				"a positive read",
 				"a negated read",

@@ -9,6 +9,7 @@ import {
 	int,
 	type Space
 } from "@bjornpagen/testing/gen"
+import { property } from "@bjornpagen/testing/property"
 import type {
 	Budget,
 	Case as PropertyCase,
@@ -565,17 +566,21 @@ export const differentialProperty = <S>(
 		readonly kept: ReadonlyArray<KeptToken>
 	}
 ) =>
-	oracleProperty(space, {
-		situations: spec.situations,
-		perturb: "all",
-		oracle: conservativeSets,
-		kept: spec.kept,
-		kills: spec.kills,
-		budget: spec.budget,
-		show: Formatter.format,
-		check: (k: PropertyCase<OptimizedFeature>) => (sketch) =>
-			Effect.flatMap(placing, (placement) => differentialOf(resolve(sketch), placement, k))
-	})
+	oracleProperty(
+		space,
+		{
+			situations: spec.situations,
+			perturb: "all",
+			oracle: conservativeSets,
+			kept: spec.kept,
+			kills: spec.kills,
+			budget: spec.budget,
+			show: Formatter.format,
+			check: (k: PropertyCase<OptimizedFeature>) => (sketch) =>
+				Effect.flatMap(placing, (placement) => differentialOf(resolve(sketch), placement, k))
+		},
+		property.explore
+	)
 
 /**
  * The multiplicity certificates of the mutant suite's five valid transformations: V1 retainedPrimaryKey, V2

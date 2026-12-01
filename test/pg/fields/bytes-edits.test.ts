@@ -56,7 +56,7 @@ export const countsEachPutOfAnotherValueAndEachExactDelete = property.explore(ca
 		"no change"
 	] satisfies ReadonlyArray<Reached<Feature>>,
 	/** Its pre-conversion budget: runs 24, coverage cases 24 (bytes-edits.test.ts at 4fbc3e95). */
-	budget: { runs: 24, steered: 24 },
+	budget: { floor: 6, steered: 24 },
 	check:
 		({ fixture }, c: Case<Feature>) =>
 		(d: Drawn) =>

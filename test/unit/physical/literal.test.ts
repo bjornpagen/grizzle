@@ -96,7 +96,7 @@ import {
 export const aDraftedMigrationWritesEveryBitStringAsOneHexConstantAndEveryArrayOfAClosedConstantAsOneLiteral =
 	property.explore(schemas, {
 		needs: {},
-		budget: { runs: 80, steered: 160 },
+		budget: { floor: 20, steered: 160 },
 		situations: [
 			"no payload",
 			"a closed-id payload",
@@ -232,7 +232,7 @@ const statedArrays = (constant: Constant): ReadonlyArray<Stated> => {
 export const aClosedConstantsLiteralsDecodeToItsArraysAreTheOraclesSpellingOfThemReadBackPrintedAndRefuseEveryEdit =
 	property.explore(strings, {
 		needs: {},
-		budget: { runs: 300, steered: 300 },
+		budget: { floor: 75, steered: 300 },
 		situations: [
 			"a set",
 			"a function",
@@ -398,7 +398,7 @@ export const aClosedConstantsLiteralsDecodeToItsArraysAreTheOraclesSpellingOfThe
 export const anEditOfAnInstalledRelationsArraysNamesTheRelationTheFirstCellItChangesAndItsKeyOrItsLayoutFault =
 	property.explore(draws, {
 		needs: {},
-		budget: { runs: 60, steered: 120 },
+		budget: { floor: 15, steered: 120 },
 		situations: [
 			"a set",
 			"a function",

@@ -167,7 +167,7 @@ export const commitExactlyTheTransactionsWhoseStateTheRulesWholeCheckFindsLawful
 					name: "the rule's whole violation query, the migration's check over every row, unseeded: a transaction commits exactly when it finds nothing in the state the transaction leaves"
 				},
 				show: Formatter.format,
-				budget: { runs: 80, steered: 200 },
+				budget: { floor: 20, steered: 200 },
 				kept: [],
 				kills: equivalenceKills[shape]
 			})
@@ -278,7 +278,7 @@ export const readTheSameRowsAndTakeTheSameSireadLocksBesideHundredsMoreKeys = fa
 					name: "invariance: a probe of a key reads the same rows and its triggers take the same SIRead locks whatever other keys hold"
 				},
 				show: Formatter.format,
-				budget: { runs: 6, steered: 0 },
+				budget: { floor: 2, steered: 0 },
 				kept: [],
 				kills: [unpinned, ...(negating.has(shape) ? [decorrelated] : [])]
 			})

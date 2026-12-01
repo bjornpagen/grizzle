@@ -260,7 +260,7 @@ export const aLiveAnswerOverTheProtocolsResultsSendsReadyOnlyAfterItsCOMMITAnswe
 			kind: "specification",
 			name: "each fault's meaning: whether anything may have committed, and whether the failure is the call's own"
 		},
-		budget: { runs: 200, steered: flightSituations.length },
+		budget: { floor: 50, steered: flightSituations.length },
 		kept: [],
 		kills: [
 			{

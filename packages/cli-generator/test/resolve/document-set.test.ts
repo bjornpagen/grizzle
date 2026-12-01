@@ -69,7 +69,7 @@ export const documentChains = property.explore(aimedChains, {
 		name: "design 3.3: each reference against its holder's base, the chain to its target or its first refusal"
 	},
 	kept: [],
-	budget: { runs: 10, steered: 33 },
+	budget: { floor: 3, steered: 33 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/resolve/index.ts",
@@ -127,7 +127,7 @@ export const schemaCycles = property.explore(aimedCycles, {
 		name: "design 2.2 and 3.3: a schema reference is one hop, its target lifted under its canonical key"
 	},
 	kept: [],
-	budget: { runs: 4, steered: 12 },
+	budget: { floor: 1, steered: 12 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/resolve/canonical.ts",

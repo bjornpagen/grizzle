@@ -71,7 +71,7 @@ export const variants = differentialProperty(sketchGen, resolve, installedPlacem
 	 *   library draws a floor or steered case; the kill gate (toolchain-test kills, affected) reports a kill that
 	 *   survives
 	 */
-	budget: { runs: 1, steered: 250 },
+	budget: { floor: 1, steered: 250 },
 	kept: [],
 	kills: [
 		{

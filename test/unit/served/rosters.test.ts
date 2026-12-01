@@ -48,7 +48,7 @@ export const aServedFilesRostersReadBackAsTheCodesTheyWereWrittenFromACodeAfterA
 		check: (_, notes: Case<Feature>) => (rosters) =>
 			Effect.sync(() => roundTrip(rosters, notes.note)),
 		oracle: { kind: "specification", name: "the codes written, and their codebook" },
-		budget: { runs: 60, steered: 0 },
+		budget: { floor: 15, steered: 0 },
 		kept: [],
 		kills: [
 			{

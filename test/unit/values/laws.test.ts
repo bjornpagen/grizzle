@@ -34,7 +34,7 @@ import {
 export const theValueCarriersLawsEqualityIsValueIdentityEveryImplementationAgreesAndEqualValuesHaveOneIdentityText =
 	property.explore(pairSpace, {
 		needs: {},
-		budget: { runs: 2000, steered: 2000 },
+		budget: { floor: 500, steered: 2000 },
 		situations: [
 			"decimal equal",
 			"decimal unequal",
@@ -84,7 +84,7 @@ export const theValueCarriersLawsEqualityIsValueIdentityEveryImplementationAgree
 export const theValueCarriersLawsEveryValueAConstructorReturnsIsFrozenAndSoIsEveryObjectItReaches =
 	property.explore(constructedSpace, {
 		needs: {},
-		budget: { runs: 400, steered: 400 },
+		budget: { floor: 100, steered: 400 },
 		situations: [
 			"Numeric.fromString",
 			"Money.fromCanonical",
@@ -132,7 +132,7 @@ export const theValueCarriersLawsEveryValueAConstructorReturnsIsFrozenAndSoIsEve
 export const theValueCarriersLawsAWrittenPayloadRevivesToItsValueAndOnlyAWrittenPayloadRevives =
 	property.explore(offeredSpace, {
 		needs: {},
-		budget: { runs: 3000, steered: 3000 },
+		budget: { floor: 750, steered: 3000 },
 		situations: [
 			"d written",
 			"d near miss refused",

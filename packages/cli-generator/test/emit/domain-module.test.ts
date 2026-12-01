@@ -108,7 +108,7 @@ export const domainModule = property.explore(caseGen, {
 			since: "2026-11-20"
 		}
 	],
-	budget: { runs: 200, steered: 800 },
+	budget: { floor: 50, steered: 800 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/emit/domain.ts",
@@ -160,7 +160,7 @@ export const domainRefusal = property.explore(plantedGen, {
 		),
 	oracle: { kind: "specification", name: "each planted fault's refusal reason" },
 	kept: [],
-	budget: { runs: 100, steered: 200 },
+	budget: { floor: 25, steered: 200 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/emit/domain.ts",

@@ -74,7 +74,7 @@ import {
 export const backfillingAFamilyAddedToStoredRowsGeneratedDrawsEveryValueItsReferencesStateOverAnyStoredRowsInAnyStorageOrderEndsAtTheCatalogItsTargetInstallsFromNothingAndAddsItsConstraintsAfterTheBackfill =
 	property.explore(backfillSpace, {
 		needs: {},
-		budget: { runs: 200, steered: backfillSituations.length },
+		budget: { floor: 50, steered: backfillSituations.length },
 		situations: backfillSituations satisfies ReadonlyArray<Reached<BackfillFeature>>,
 		check: (_, c: Case<BackfillFeature>) => (b) =>
 			Effect.sync(() => {
@@ -126,7 +126,7 @@ export const backfillingAFamilyAddedToStoredRowsGeneratedDrawsEveryValueItsRefer
 export const backfillingAFamilyAddedToStoredRowsGeneratedRemovingAFamilyKeepsEveryRowAndDropsItsColumnsLeavingItsFieldsToTheCallerKeepsTheirValuesAndDrawingOverACallersValuesDrawsThemAnew =
 	property.explore(reversalSpace, {
 		needs: {},
-		budget: { runs: 100, steered: reversalSituations.length },
+		budget: { floor: 25, steered: reversalSituations.length },
 		situations: reversalSituations satisfies ReadonlyArray<Reached<Reversal["kind"]>>,
 		check: (_, c: Case<Reversal["kind"]>) => (r) =>
 			Effect.sync(() => {
@@ -152,7 +152,7 @@ export const backfillingAFamilyAddedToStoredRowsGeneratedRemovingAFamilyKeepsEve
 export const aPlaceAMigrationAddsToStoredRowsNumbersEachGroupByItsByFromZeroAndEachColumnAContainmentCarriesFromItTakesTheValueOfTheRowThePreviousContainmentNamed =
 	property.explore(placedSpace, {
 		needs: {},
-		budget: { runs: 100, steered: placedSituations.length },
+		budget: { floor: 25, steered: placedSituations.length },
 		situations: placedSituations satisfies ReadonlyArray<Reached<BackfillFeature>>,
 		check: (_, c: Case<BackfillFeature>) => (b) =>
 			Effect.sync(() => {
@@ -218,7 +218,7 @@ export const aPlaceAMigrationAddsToStoredRowsNumbersEachGroupByItsByFromZeroAndE
 export const aClockThatJoinsAUnitsScopeOverStoredRowsLeavesTheUnitsHeadAtTheGreatestInstantTheUnitHoldsAtEachKey =
 	property.explore(joinedSpace, {
 		needs: {},
-		budget: { runs: 50, steered: joinedSituations.length },
+		budget: { floor: 13, steered: joinedSituations.length },
 		situations: joinedSituations satisfies ReadonlyArray<Reached<JoinedFeature>>,
 		check: (_, c: Case<JoinedFeature>) => (joined) =>
 			Effect.sync(() => {
@@ -245,7 +245,7 @@ export const aClockThatJoinsAUnitsScopeOverStoredRowsLeavesTheUnitsHeadAtTheGrea
 export const aClockOrAnUnorderedPlaceAMigrationAddsToStoredRowsGivesEveryOneItsOneValueWhereTheNewKeyHoldsTheOldOneAndIsRefusedWhereItDoesNot =
 	property.explore(clockedSpace, {
 		needs: {},
-		budget: { runs: 50, steered: clockedSituations.length },
+		budget: { floor: 13, steered: clockedSituations.length },
 		situations: clockedSituations satisfies ReadonlyArray<Reached<ClockedFeature>>,
 		check: (_, c: Case<ClockedFeature>) => (clocked) =>
 			Effect.sync(() => {

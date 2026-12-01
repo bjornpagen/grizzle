@@ -1121,7 +1121,7 @@ export const grizzleOnce = property.explore(
 				since: "2026-11-29"
 			}
 		],
-		budget: { runs: 16, steered: 32 },
+		budget: { floor: 4, steered: 32 },
 		kills: [
 			{
 				file: "packages/cli-generator/src/runtime-src/runtime/sse.ts",
@@ -1208,7 +1208,7 @@ export const grizzleFollowsLiveReadsAlone = property.explore(
 			name: "each read's liveness as the login declares it: answered(...) and clocked reads answered once, every other live"
 		},
 		kept: [],
-		budget: { runs: 6, steered: 6 },
+		budget: { floor: 2, steered: 6 },
 		kills: [
 			{
 				file: "packages/cli-generator/src/emit/cli.ts",
