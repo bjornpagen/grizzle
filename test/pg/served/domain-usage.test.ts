@@ -3,8 +3,8 @@
  * PostgreSQL 19: a write that stands up a carrier of a domain's, a closed id's and a set's fields and casts its values
  * into their domains as it writes them, and a read by a refined and a closed id parameter beside the session's claim of
  * a closed id, judged by its domain. PostgreSQL checks a type's USAGE only where a statement creates an object of it,
- * and a role's one object, its session's carrier, holds its values by their session types (ir/physical.ts
- * sessionTypeRef), so the installation grants USAGE on no domain (physical/ddl/roles.ts addRole).
+ * and a role creates none: a carrier travels in its transaction's settings (write/carriers), so the installation
+ * grants USAGE on no domain and revokes PUBLIC's (physical/ddl/roles.ts publicRevokes).
  *
  * Oracle: PostgreSQL itself: the writer holds USAGE on no domain of the installation (has_type_privilege), and every
  * call succeeds, the read finding the note the write put.
@@ -47,10 +47,10 @@ export const aRoleHoldingUsageOnNoDomainRunsEveryServedStatementOverValuesOfTheI
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/ir/physical.ts",
-				original: "\t\t: baseTypeRef(names, t)\n",
-				replacement: "\t\t: fieldColumnType(names, t).type\n",
-				why: "USAGE deleted while a carrier still names a domain: the writer's stand-up of its carrier, a column of it typed by Words, is refused 42501, permission denied for type."
+				file: "packages/engine/src/physical/ddl/roles.ts",
+				original: "\tconst { domains } = objects\n",
+				replacement: "\tconst domains: ReadonlyArray<ObjectName> = []\n",
+				why: "The installation revokes nothing of PUBLIC on its domains (physical/ddl/roles.ts publicRevokes), so PUBLIC's USAGE on every type, which PostgreSQL grants each domain it creates, stands, and the writer holds USAGE on the installation's domains through it."
 			}
 		]
 	})
