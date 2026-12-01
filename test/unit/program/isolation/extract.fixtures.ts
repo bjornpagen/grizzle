@@ -1768,7 +1768,7 @@ export const expectedOf = (
 			: Arr.join(
 					Arr.map(r.group.bound, ({ by }) =>
 						by.kind === "stored"
-							? `stored ${Arr.getUnsafe(storedBody(body, by.uses, statement).reads, by.read).relation}.${by.field}`
+							? `stored ${Arr.getUnsafe(storedBody(body, by.at[0].uses, statement).reads, by.at[0].read).relation}.${by.at[0].field}`
 							: bindingText(by)
 					),
 					","

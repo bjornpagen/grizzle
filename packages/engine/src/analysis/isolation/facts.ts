@@ -221,7 +221,9 @@ export type SiteCore = number | "site" | undefined
  *   columns it reads) computes from `inputs`, each column it reads by what the call or its own rows bind it to, in
  *   column order: PostgreSQL holds a generation expression immutable (42P17, "generation expression is not
  *   immutable"), so the value is one wherever its inputs' values are, one for the call where every input is one;
- * - `stored`: a field of the row another read of the statement finds, by the field and that read's place: the query
+ * - `stored`: a field of the row another read of the statement finds, each such field the column's equality class holds
+ *   (`at`, StoredField, the class's anchor first, program/isolation/extract.ts bindingsOf), every one of which holds its
+ *   one value, so a reader takes the first it can prove, by the field and that read's place: the query
  *   CTE uses it is reached through from the body the binding stands in (`uses`, each by its place in the `uses` of the
  *   body the one before it reaches, none for a read of that body itself), and its place in the `reads` of the body they
  *   reach (BodyFacts): a value no binding of the call holds, the row that read finds holds it. A query CTE's column
@@ -250,12 +252,17 @@ export type ReadBinding =
 			readonly spelled: string
 			readonly inputs: ReadonlyArray<{ readonly column: string; readonly by: ReadBinding }>
 	  }
-	| {
-			readonly kind: "stored"
-			readonly uses: ReadonlyArray<number>
-			readonly read: number
-			readonly field: string
-	  }
+	| { readonly kind: "stored"; readonly at: NonEmptyReadonlyArray<StoredField> }
+
+/**
+ * A field of the row another read of the statement finds (ReadBinding `stored`): the query CTE uses it is reached
+ * through from the body the binding stands in (`uses`), its place in the `reads` of the body they reach, and the field.
+ */
+export interface StoredField {
+	readonly uses: ReadonlyArray<number>
+	readonly read: number
+	readonly field: string
+}
 
 /** One field a read binds, by its name, and what it is bound to (ReadBinding). */
 export interface FieldBinding {
@@ -328,7 +335,7 @@ export const bindingText = (b: ReadBinding): string => {
 		case "computed":
 			return `computed ${b.spelled} [${b.inputs.map((i) => `${i.column} ${bindingText(i.by)}`).join(", ")}]`
 		case "stored":
-			return `read ${[...b.uses.map((u) => `use ${u}`), b.read].join(" ")}.${b.field}`
+			return `read ${b.at.map((f) => `${[...f.uses.map((u) => `use ${u}`), f.read].join(" ")}.${f.field}`).join(" = ")}`
 	}
 }
 

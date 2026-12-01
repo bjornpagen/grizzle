@@ -13,6 +13,22 @@ export const equalityClosure = <T>(
 	nameOf: (term: T) => string | undefined,
 	held: (term: T) => boolean
 ): ((name: string) => T | undefined) => {
+	const members = equalityMembers(equalities, nameOf, held)
+	return (name) => members(name)[0]
+}
+
+/**
+ * Every term `held` admits that each named term's class holds, through any chain of the equalities (equalityClosure):
+ * first each term a member is equated with directly that names nothing, in the equalities' order, then each member
+ * `held` admits itself, in the order the equalities name it, each term once. Every one of them holds the class's one
+ * value, so a reader that can use only some of them, such as a column a lookup it can prove finds, takes the first it
+ * can; the first is the class's anchor (equalityClosure).
+ */
+export const equalityMembers = <T>(
+	equalities: ReadonlyArray<readonly [T, T]>,
+	nameOf: (term: T) => string | undefined,
+	held: (term: T) => boolean
+): ((name: string) => ReadonlyArray<T>) => {
 	const parent = new Map<string, string>()
 	const root = (name: string): string => {
 		const up = parent.get(name)
@@ -30,10 +46,14 @@ export const equalityClosure = <T>(
 			parent.set(ra, rb)
 		}
 	}
-	const anchors = new Map<string, T>()
-	const anchor = (name: string, term: T): void => {
-		if (!anchors.has(root(name))) {
-			anchors.set(root(name), term)
+	const classes = new Map<string, Array<T>>()
+	const seen = new Map<string, Set<T>>()
+	const add = (name: string, term: T): void => {
+		const at = root(name)
+		const terms = seen.getOrInsertComputed(at, () => new Set())
+		if (!terms.has(term)) {
+			terms.add(term)
+			classes.getOrInsertComputed(at, () => []).push(term)
 		}
 	}
 	for (const [left, right] of equalities) {
@@ -43,7 +63,7 @@ export const equalityClosure = <T>(
 		] as const) {
 			const name = nameOf(named)
 			if (name !== undefined && nameOf(term) === undefined && held(term)) {
-				anchor(name, term)
+				add(name, term)
 			}
 		}
 	}
@@ -51,9 +71,9 @@ export const equalityClosure = <T>(
 		for (const side of [left, right]) {
 			const name = nameOf(side)
 			if (name !== undefined && held(side)) {
-				anchor(name, side)
+				add(name, side)
 			}
 		}
 	}
-	return (name) => anchors.get(root(name))
+	return (name) => classes.get(root(name)) ?? []
 }

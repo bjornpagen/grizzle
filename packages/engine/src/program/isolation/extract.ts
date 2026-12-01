@@ -1,4 +1,4 @@
-import { equalityClosure } from "@bjornpagen/grizzle-text/base/equality"
+import { equalityClosure, equalityMembers } from "@bjornpagen/grizzle-text/base/equality"
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	isNonEmpty,
@@ -227,8 +227,22 @@ interface Scoped {
 /** A column a read's conditions bind, and what it is bound to (BoundTo). */
 interface Bound {
 	readonly column: string
-	readonly by: BoundTo
+	readonly by: BoundTo | ClassBound
 }
+
+/**
+ * A column whose equality class holds no binding the call holds or its own rows carry, but two or more columns of
+ * stored tables' sources (BoundTo `column`), each in the order the class holds them (equalityMembers), its anchor first:
+ * every one holds the column's value, so its facts name each (ReadBinding `stored` `at`) and a rule takes the first it
+ * can prove.
+ */
+interface ClassBound {
+	readonly kind: "class"
+	readonly members: readonly [ColumnBound, ColumnBound, ...Array<ColumnBound>]
+}
+
+/** A column of a stored table's source in scope, as a column is bound to it (BoundTo `column`). */
+type ColumnBound = Extract<BoundTo, { readonly kind: "column" }>
 
 /**
  * What a column a read's conditions bind is bound to as the walk finds it: a binding the call holds or its own rows
@@ -2398,7 +2412,24 @@ const bindingsOf = (
 		equatedName,
 		(t) => callOf(bindingOf(t)) !== undefined
 	)
-	const learned = equalityClosure(equalities, equatedName, (t) => bindingOf(t) !== undefined)
+	const learned = equalityMembers(equalities, equatedName, (t) => bindingOf(t) !== undefined)
+	/** The binding a column's class holds: a call binding where it holds one, else each stored column it holds. */
+	const classBinding = (name: string): BoundTo | ClassBound | undefined => {
+		const anchor = once(name) ?? carried(name)
+		if (anchor !== undefined) {
+			return bindingOf(anchor)
+		}
+		const stored = learned(name).flatMap((t) => {
+			const by = bindingOf(t)
+			return by?.kind === "column" ? [by] : []
+		})
+		const [one, two, ...more] = stored
+		return one === undefined
+			? undefined
+			: two === undefined
+				? one
+				: { kind: "class", members: [one, two, ...more] }
+	}
 	const out = new Map<string, Bound>()
 	for (const pair of equalities) {
 		for (const { expr } of pair) {
@@ -2407,8 +2438,7 @@ const bindingsOf = (
 			}
 			const column = columns === undefined ? expr.column : columns.get(expr.column)
 			const name = JSON.stringify([alias, expr.column])
-			const anchor = once(name) ?? carried(name) ?? learned(name)
-			const by = anchor === undefined ? undefined : bindingOf(anchor)
+			const by = classBinding(name)
 			if (column !== undefined && by !== undefined) {
 				out.getOrInsert(column, { column, by })
 			}
@@ -2518,7 +2548,17 @@ const statementFacts = (sent: SqlStatement, statement: Statement): StatementFact
 	 * source's read, among `body`'s or a query CTE's it reads, through the CTEs' sources it is carried up through
 	 * (storedPlace); none where no read of the body it reaches is that source's.
 	 */
-	const resolved = (body: Body, by: BoundTo): ReadBinding | undefined => {
+	const resolved = (body: Body, by: BoundTo | ClassBound): ReadBinding | undefined => {
+		if (by.kind === "class") {
+			const each = by.members.flatMap((m) => resolved(body, m) ?? [])
+			const held = each.find((b) => b.kind !== "stored")
+			const at = [
+				...new Map(
+					each.flatMap((b) => (b.kind === "stored" ? b.at : [])).map((f) => [JSON.stringify(f), f])
+				).values()
+			]
+			return held ?? (isNonEmpty(at) ? { kind: "stored", at } : undefined)
+		}
 		if (by.kind !== "column") {
 			return by
 		}
@@ -2527,7 +2567,7 @@ const statementFacts = (sent: SqlStatement, statement: Statement): StatementFact
 			return undefined
 		}
 		const held = foundField(body, by)
-		return held ?? { kind: "stored", uses: place.uses, read: place.read, field: by.field }
+		return held ?? { kind: "stored", at: [{ uses: place.uses, read: place.read, field: by.field }] }
 	}
 	/**
 	 * What the read of a stored source binds a field of its rows to, where the call holds that binding by itself
@@ -2585,7 +2625,11 @@ const statementFacts = (sent: SqlStatement, statement: Statement): StatementFact
 	 * constant. The ctid names exactly the row that read found (PostgreSQL 19 nodeTidscan.c TidListEval, one tuple per
 	 * TID), so the read reads that row or none, at that read's key; none for any other binding.
 	 */
-	const identifiedFields = (body: Body, rel: string, by: BoundTo): ReadonlyArray<FieldBinding> => {
+	const identifiedFields = (
+		body: Body,
+		rel: string,
+		by: BoundTo | ClassBound
+	): ReadonlyArray<FieldBinding> => {
 		if (by.kind !== "column" || by.field !== rowIdentity) {
 			return []
 		}

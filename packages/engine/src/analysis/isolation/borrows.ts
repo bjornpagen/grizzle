@@ -79,6 +79,7 @@ import {
 	type FamilyGroup,
 	type Reference,
 	type RelationFacts,
+	type StoredField,
 	type StatementFacts,
 	type TriggerLaw,
 	type WriteFact
@@ -301,7 +302,7 @@ const reachOf = (member: MemberFacts): Reach => {
 const storedRead = (
 	reach: Reach,
 	reads: ReadonlyArray<ReadFact>,
-	by: Extract<FieldBinding["by"], { readonly kind: "stored" }>
+	by: StoredField
 ): SiteRead | undefined => {
 	const body = by.uses.reduce<ReadonlyArray<ReadFact> | undefined>(
 		(at, use) => (at === undefined ? undefined : reach(at, use)),
@@ -340,16 +341,19 @@ const fieldAt = (
 		case "union":
 			return { kind: "sources", sources: by.members }
 		case "stored": {
-			const lookup = storedRead(reach, reads, by)
-			if (lookup === undefined || seen.has(lookup.read)) {
-				return undefined
+			for (const stored of by.at) {
+				const lookup = storedRead(reach, reads, stored)
+				if (lookup === undefined || seen.has(lookup.read)) {
+					continue
+				}
+				const learned = lookup.read.group?.bound.find((b) => b.field === stored.field)?.by
+				const earlier =
+					learned === undefined
+						? undefined
+						: fieldAt(reach, lookup.reads, learned, new Set([...seen, lookup.read]))
+				return earlier ?? { kind: "lookup", lookup, field: stored.field }
 			}
-			const learned = lookup.read.group?.bound.find((b) => b.field === by.field)?.by
-			const earlier =
-				learned === undefined
-					? undefined
-					: fieldAt(reach, lookup.reads, learned, new Set([...seen, lookup.read]))
-			return earlier ?? { kind: "lookup", lookup, field: by.field }
+			return undefined
 		}
 		case "own":
 		case "proposed":
@@ -369,18 +373,27 @@ const onceAt = (
 	reads: ReadonlyArray<ReadFact>,
 	by: FieldBinding["by"]
 ): boolean => {
-	const field = fieldAt(reach, reads, by, new Set())
-	if (field === undefined) {
-		return false
-	}
-	if (field.kind === "source") {
-		return field.source.kind !== "input"
-	}
-	if (field.kind === "sources") {
-		return false
-	}
-	return lookupSite(at, reach, field.lookup, [field.field], new Set())?.kind === "learned"
+	return eachStored(by).some((one) => {
+		const field = fieldAt(reach, reads, one, new Set())
+		if (field === undefined) {
+			return false
+		}
+		if (field.kind === "source") {
+			return field.source.kind !== "input"
+		}
+		if (field.kind === "sources") {
+			return false
+		}
+		return lookupSite(at, reach, field.lookup, [field.field], new Set())?.kind === "learned"
+	})
 }
+
+/**
+ * A binding as each of the values it may be read at: a stored binding as each field of its class (ReadBinding
+ * `stored` `at`), every one of which holds its value, so a rule that can prove one reads that one; any other as itself.
+ */
+const eachStored = (by: FieldBinding["by"]): ReadonlyArray<FieldBinding["by"]> =>
+	by.kind === "stored" ? by.at.map((f) => ({ kind: "stored", at: [f] })) : [by]
 
 /**
  * A read outside every unit as the borrow rules seal it (seals.ts ReadSeal): its seal over the call's own values
@@ -440,12 +453,14 @@ const groupText = (
 		if (by.kind !== "stored") {
 			return `${field}=${bindingText(by)}`
 		}
-		const lookup = storedRead(reach, reads, by)
-		return `${field}=${
-			lookup === undefined
-				? bindingText(by)
-				: `${groupText(reach, lookup.read, lookup.reads, within)}.${by.field}`
-		}`
+		return `${field}=${by.at
+			.map((stored) => {
+				const lookup = storedRead(reach, reads, stored)
+				return lookup === undefined
+					? bindingText({ kind: "stored", at: [stored] })
+					: `${groupText(reach, lookup.read, lookup.reads, within)}.${stored.field}`
+			})
+			.join(" = ")}`
 	})
 	return `${read.relation}(${bound.join(",")})`
 }
@@ -463,18 +478,20 @@ const keyValue = (
 	by: FieldBinding["by"],
 	seen: ReadonlySet<ReadFact>
 ): KeySource | FoundKey | undefined => {
-	const field = fieldAt(reach, reads, by, seen)
-	if (field === undefined) {
-		return undefined
+	for (const one of eachStored(by)) {
+		const field = fieldAt(reach, reads, one, seen)
+		if (field?.kind === "source") {
+			return field.source
+		}
+		const site =
+			field?.kind === "lookup"
+				? lookupSite(at, reach, field.lookup, [field.field], seen)
+				: undefined
+		if (site !== undefined && field?.kind === "lookup") {
+			return { kind: "found", site, column: field.field }
+		}
 	}
-	if (field.kind === "source") {
-		return field.source
-	}
-	if (field.kind === "sources") {
-		return undefined
-	}
-	const site = lookupSite(at, reach, field.lookup, [field.field], seen)
-	return site === undefined ? undefined : { kind: "found", site, column: field.field }
+	return undefined
 }
 
 /** A read of a stored relation, and the reads of the body it stands in. */
@@ -510,10 +527,11 @@ const keyOf = (
 ): KeyBinding => {
 	const fields = mapNonEmpty(place.fields, (f) => {
 		const by = fieldBinding(at, site.read, f.field)
-		return {
-			...f,
-			at: by === undefined ? undefined : fieldAt(reach, site.reads, by, new Set())
-		}
+		const ats =
+			by === undefined
+				? []
+				: eachStored(by).flatMap((one) => fieldAt(reach, site.reads, one, new Set()) ?? [])
+		return { ...f, ats, at: ats.find((a) => a.kind !== "lookup") ?? ats[0] }
 	})
 	const missing = fields.flatMap((f) => (f.at === undefined ? [f.field] : []))
 	if (isNonEmpty(missing)) {
@@ -535,22 +553,24 @@ const keyOf = (
 			}))
 		}
 	}
-	const lookups = fields.flatMap((f) => (f.at?.kind === "lookup" ? [f.at] : []))
-	const learned =
-		isNonEmpty(lookups) &&
-		lookups.length === fields.length &&
-		lookups.every((l) => l.lookup.read === lookups[0].lookup.read)
-			? lookupSite(
-					at,
-					reach,
-					lookups[0].lookup,
-					mapNonEmpty(lookups, (l) => l.field),
-					new Set()
-				)
-			: undefined
-	return learned === undefined || foundUnder(learned, place.unit)
-		? { kind: "missing", fields: heldBy(place) }
-		: { kind: "site", sites: [learned] }
+	const [first, ...rest] = fields
+	for (const one of first.ats) {
+		if (one.kind !== "lookup") {
+			continue
+		}
+		const others = rest.map((f) =>
+			f.ats.find((a) => a.kind === "lookup" && a.lookup.read === one.lookup.read)
+		)
+		const found = others.flatMap((o) => (o?.kind === "lookup" ? [o.field] : []))
+		const learned =
+			found.length === rest.length
+				? lookupSite(at, reach, one.lookup, [one.field, ...found], new Set())
+				: undefined
+		if (learned !== undefined && !foundUnder(learned, place.unit)) {
+			return { kind: "site", sites: [learned] }
+		}
+	}
+	return { kind: "missing", fields: heldBy(place) }
 }
 
 /**
