@@ -40,7 +40,7 @@ export const everyValueOfEveryCarriedTypeACarrierHoldsReadsBackAsItselfPairedWit
 	property.explore(exactGen, {
 		needs: { tx: Substrate.rolledBack(baseSubstrate) },
 		situations: [
-			...Arr.map(catalogue, (c): ExactFeature => `carries ${c.label}`),
+			...Arr.dedupe(Arr.map(catalogue, (c) => c.feature)),
 			"an empty carrier"
 		] satisfies ReadonlyArray<Reached<ExactFeature>>,
 		check:
@@ -69,7 +69,7 @@ export const everyValueOfEveryCarriedTypeACarrierHoldsReadsBackAsItselfPairedWit
 								assert.deepEqual(byOrdinal(readRows), byOrdinal(sentRows), exact.label)
 							})
 						)
-						c.note(`carries ${exact.label}`)
+						c.note(carriedOf(exact.label).feature)
 						if (exact.values.length === 0) {
 							c.note("an empty carrier")
 						}

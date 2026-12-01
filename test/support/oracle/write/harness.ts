@@ -214,13 +214,27 @@ type RefusalFeature =
 	| "refused at COMMIT by a containment"
 	| "refused by a projected key"
 
+/** How many strata a drawn ChangeSet holds: one to three (changeset.ts strataGen). */
+const strataCounts = [1, 2, 3] as const
+
+type StrataCount = (typeof strataCounts)[number]
+
+/** The feature of a ChangeSet of `n` strata, one of strataCounts; any other count is a defect of the generator. */
+const strataFeature = (n: number): `strata:${StrataCount}` => {
+	const count = Option.getOrThrowWith(
+		Arr.findFirst(strataCounts, (k) => k === n),
+		() => new Error(`a drawn ChangeSet of ${n} strata, past the generator's one to three`)
+	)
+	return `strata:${count}`
+}
+
 /**
  * Every feature a write case notes through its Case: the shapes it drew, what the compiler and the database decided,
  * and the run's statistics.
  */
 export type WriteOracleFeature =
 	| AmbientFeature
-	| `strata:${number}`
+	| `strata:${StrataCount}`
 	| `${MemberOp} ${WSourceKind}`
 	| `read ${ReadSource}`
 	| `parameters ${WBinding}`
@@ -772,7 +786,7 @@ const refusalKind = (t: WriteTarget, group: WGroup, law: LawId): Option.Option<R
  * refuses a value outside it, a deletion's comparison among them.
  */
 const noteShapes = (group: WGroup, c: WChangeSet, note: Case<WriteOracleFeature>["note"]): void => {
-	note(`strata:${c.strata.length}`)
+	note(strataFeature(c.strata.length))
 	for (const s of c.strata) {
 		for (const m of s) {
 			note(`${m.op} ${m.source.kind}`)

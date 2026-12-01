@@ -14,7 +14,7 @@ import {
 	variantAttributeType,
 	variantTagAttribute
 } from "#compiler/ir/physical.ts"
-import { type Carrier, carriers, type ScalarType } from "#compiler/ir/scalar.ts"
+import { baseOf, type Carrier, carriers, type ScalarType } from "#compiler/ir/scalar.ts"
 import { roleDefaultSettings } from "#compiler/physical/ddl/startup.ts"
 import { numericOwnLimits as computedNumeric } from "#compiler/scalar/registry.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
@@ -36,12 +36,32 @@ import { kindCodes } from "#test/support/unit/codec/support.ts"
 import { decoded, written } from "#test/support/unit/codec/wild.fixtures.ts"
 import { decimalGen } from "#test/support/unit/values/support.ts"
 
-/** A carried type: a scalar type a carrier column holds a value of, and its values. */
+/** A carried type: a scalar type a carrier column holds a value of, its values, and the feature a case reaching it notes. */
 interface Carried {
 	readonly label: string
 	readonly type: ScalarType
 	readonly values: Gen<unknown>
+	readonly feature: ExactFeature
 }
+
+/** The carried types past the codec catalogue's, each the edges of a carrier's text (`edges`), by its label. */
+const edgeLabels = [
+	"float4 edges",
+	"float8 edges",
+	"float8 at binary32",
+	"numeric of no typmod",
+	"text of any characters"
+] as const
+
+type EdgeLabel = (typeof edgeLabels)[number]
+
+/** An edge's carried type, its feature its label's. */
+const edge = (label: EdgeLabel, type: ScalarType, values: Gen<unknown>): Carried => ({
+	label,
+	type,
+	values,
+	feature: `carries ${label}`
+})
 
 /** The spellings a double's text trips on: both zeros, the least subnormal, the greatest, a third, NaN, the infinities. */
 const doubleEdges = [
@@ -131,23 +151,32 @@ const anyNumericValue: Gen<Numeric> = oneOf([
  * float's text, numeric of no typmod, and text of any characters.
  */
 const edges: Readonly<Partial<Record<Carrier, ReadonlyArray<Carried>>>> = {
-	float4: [{ label: "float4 edges", type: decodedType("float4"), values: element(realEdges) }],
+	float4: [edge("float4 edges", decodedType("float4"), element(realEdges))],
 	float8: [
-		{
-			label: "float8 edges",
-			type: decodedType("float8"),
-			values: oneOf([element(doubleEdges), double(-Number.MAX_VALUE, Number.MAX_VALUE)])
-		},
-		{ label: "float8 at binary32", type: decodedType("float8"), values: float(-1e30, 1e30) }
+		edge(
+			"float8 edges",
+			decodedType("float8"),
+			oneOf([element(doubleEdges), double(-Number.MAX_VALUE, Number.MAX_VALUE)])
+		),
+		edge("float8 at binary32", decodedType("float8"), float(-1e30, 1e30))
 	],
-	numeric: [{ label: "numeric of no typmod", type: computedNumeric, values: anyNumericValue }],
-	text: [{ label: "text of any characters", type: decodedType("text"), values: anyText }]
+	numeric: [edge("numeric of no typmod", computedNumeric, anyNumericValue)],
+	text: [edge("text of any characters", decodedType("text"), anyText)]
 }
 
-/** A descriptor of the codec catalogue's form decoded, with its values (test/support/unit/codec/wild.fixtures.ts decoded). */
+/**
+ * A descriptor of the codec catalogue's form decoded, with its values (test/support/unit/codec/wild.fixtures.ts
+ * decoded), its feature its carrier's: the catalogue keys its descriptors by carrier, the roster its features close
+ * over.
+ */
 function decodedCarried(w: Parameters<typeof decoded>[0]): Carried {
 	const d = decoded(w)
-	return { label: d.label, type: d.type, values: d.live }
+	return {
+		label: d.label,
+		type: d.type,
+		values: d.live,
+		feature: `carries ${baseOf(d.type).carrier}`
+	}
 }
 
 /** The type of a carrier's first descriptor in the codec catalogue. */
@@ -187,8 +216,8 @@ export const carriedOf = (label: string): Carried =>
 		() => new Error(`no carried type ${label}`)
 	)
 
-/** A carried type a case reached, by its label, and an empty carrier. */
-export type ExactFeature = `carries ${string}` | "an empty carrier"
+/** A carried type a case reached, by its carrier or its edge's label, and an empty carrier. */
+export type ExactFeature = `carries ${Carrier}` | `carries ${EdgeLabel}` | "an empty carrier"
 
 /**
  * The login defaults a value's text depends on (sql/ast.ts textParameters): extra_float_digits, DateStyle, bytea_output
