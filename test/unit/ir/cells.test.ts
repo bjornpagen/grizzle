@@ -20,20 +20,21 @@
  */
 
 import { type Reached } from "@bjornpagen/testing/features"
-import { aimed, finite } from "@bjornpagen/testing/gen"
+import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import {
 	addressed,
 	bijection,
 	box,
 	type Declaration,
+	declarationSituations,
 	dense,
 	type Dependent,
 	type Edited,
 	exact,
 	headings,
 	histories,
-	history,
+	historySpace,
 	holePattern,
 	type Holes,
 	type Keyed,
@@ -42,7 +43,8 @@ import {
 	owners,
 	patterns,
 	type Payload,
-	payloadSizes,
+	payloadSituations,
+	payloadSpaces,
 	type Relation,
 	roundTrip,
 	setOfRows,
@@ -51,9 +53,9 @@ import {
 	small,
 	spaces,
 	type Stated,
-	statement,
-	theorem,
-	widePayloadSizes
+	statedSituations,
+	statements,
+	theorem
 } from "#test/unit/ir/cells.fixtures.ts"
 
 /** The row-major index is a bijection from the in-range digits onto the odometer's count, and aliases no digit out of range. */
@@ -208,20 +210,21 @@ export const aRelationsArraysDecodeBackToExactlyItsTuplesInLiteralsOfORowsThatRe
  * A relation's string of cells is the same for its rows in any order and repeated, and refuses two payloads at one
  * key.
  *
- * Budget: 400 runs and 300 steered cases, what its suite stated before it became a property
- * (test/unit/ir/cells.test.ts:732 at 8cad5bce, its runs and its coverage's cases).
+ * @limitKind derived
+ * @owner test/unit/ir/cells.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 400, what its suite stated before it became a property (test/unit/ir/cells.test.ts:732 at
+ *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims
+ *   at by construction (cells.fixtures.ts statements), and the runner's turns aim a window's cases at distinct pending
+ *   situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there
+ *   are situations
  */
 export const aRelationsStringOfCellsIsTheSameForItsRowsInAnyOrderAndRepeatedAndRefusesTwoPayloadsAtOneKey =
-	property.explore(statement, {
+	property.explore(statements, {
 		needs: {},
-		budget: { runs: 400, steered: 300 },
-		situations: [
-			"rows out of index order",
-			"a row stated twice",
-			"a key collision",
-			"a set",
-			"a function"
-		] satisfies ReadonlyArray<Reached<Stated>>,
+		budget: { runs: 400, steered: statedSituations.length },
+		situations: statedSituations,
 		check: (_, c: Case<Stated>) => (value) => setOfRows(value, c),
 		oracle: {
 			kind: "universal",
@@ -241,18 +244,21 @@ export const aRelationsStringOfCellsIsTheSameForItsRowsInAnyOrderAndRepeatedAndR
 /**
  * A constant states its payload space's points exactly, past 2^53, and 1 for a space of no point.
  *
- * Budget: 300 runs and 200 steered cases, what its suite stated before it became a property
- * (test/unit/ir/cells.test.ts:790 at 8cad5bce, its runs and its coverage's cases).
+ * @limitKind derived
+ * @owner test/unit/ir/cells.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 300, what its suite stated before it became a property (test/unit/ir/cells.test.ts:790 at
+ *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims
+ *   at by construction (cells.fixtures.ts payloadSpaces), and the runner's turns aim a window's cases at distinct pending
+ *   situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there
+ *   are situations
  */
 export const aConstantStatesItsPayloadSpacesPointsExactlyPast253AndOneForASpaceOfNone =
-	property.explore(aimed(payloadSizes, [["a payload space past 2^53 points", widePayloadSizes]]), {
+	property.explore(payloadSpaces, {
 		needs: {},
-		budget: { runs: 300, steered: 200 },
-		situations: [
-			"a set",
-			"an empty payload space",
-			"a payload space past 2^53 points"
-		] satisfies ReadonlyArray<Reached<Payload>>,
+		budget: { runs: 300, steered: payloadSituations.length },
+		situations: payloadSituations,
 		check: (_, c: Case<Payload>) => (value) => exact(value, c),
 		oracle: {
 			kind: "specification",
@@ -302,23 +308,21 @@ export const aRostersCodesLeaveAHoleForEachRemovedHandleNeverReusedUnderEveryHol
  * A roster's codes keep each handle's code through renames, append new handles past every code minted, and refuse an
  * ordered roster's reorder; an unordered roster's declaration holds its codes in any order.
  *
- * Budget: 400 runs and 300 steered cases, what its suite stated before it became a property
- * (test/unit/ir/cells.test.ts:1111 at 8cad5bce, its runs and its coverage's cases).
+ * @limitKind derived
+ * @owner test/unit/ir/cells.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 400, what its suite stated before it became a property (test/unit/ir/cells.test.ts:1111 at
+ *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims
+ *   at by construction (cells.fixtures.ts historySpace), and the runner's turns aim a window's cases at distinct pending
+ *   situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there
+ *   are situations
  */
 export const aRostersCodesKeepEachHandlesCodeThroughRenamesAppendNewHandlesPastEveryCodeMintedAndRefuseAnOrderedRostersReorder =
-	property.explore(history, {
+	property.explore(historySpace, {
 		needs: {},
-		budget: { runs: 400, steered: 300 },
-		situations: [
-			"a removal",
-			"a rename",
-			"a growth",
-			"a name used again",
-			"a name renamed away and declared again",
-			"a reorder",
-			"an unordered roster declared out of its codes' order",
-			"an unordered roster growing past a reorder"
-		] satisfies ReadonlyArray<Reached<Declaration>>,
+		budget: { runs: 400, steered: declarationSituations.length },
+		situations: declarationSituations,
 		check: (_, c: Case<Declaration>) => (value) => histories(value, c),
 		oracle: {
 			kind: "specification",

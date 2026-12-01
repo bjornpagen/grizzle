@@ -11,7 +11,6 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
-import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { premiseText } from "#compiler/ir/evidence.ts"
@@ -20,15 +19,11 @@ import { callCounts } from "#test/support/kernel/calls.ts"
 import {
 	built,
 	derivationHoldsPremise,
-	recipes,
+	type GroundsFeature,
+	groundsSituations,
+	groundsSpace,
 	walkedGrounds
 } from "#test/unit/ir/grounds.fixtures.ts"
-
-type GroundsFeature =
-	| "a derivation carried by several proofs"
-	| "a proof carried by a derivation"
-	| "a context stronger than query-local"
-	| "a premise"
 
 /** What the property counts: each derivation's grounds worked out (ir/keys.ts implicationGrounding). */
 const groundingSites = {
@@ -41,19 +36,20 @@ const groundingSites = {
  * them, and the derivations of a sequence of proofs are grounded once each, however many proofs carry them; a derivation
  * keeps grounds of its own only where it holds a premise, sharing a carried derivation's or one value of no premise.
  *
- * Budget: 300 runs and 300 steered cases, enough for the steered phase to reach a derivation several proofs carry beside
- * a proof a derivation carries.
+ * @limitKind derived
+ * @owner test/unit/ir/grounds.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 300, as its suite stated; steered, one case per situation: each steered case reaches the situation
+ *   its turn aims at by construction (grounds.fixtures.ts groundsSpace, a sequence grown from items that reach it), and
+ *   the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
+ *   situation is pending after as many steered cases as there are situations
  */
 export const aProofsGroundsAreItsDerivationsAndEachDerivationIsGroundedOnceHoweverManyProofsCarryIt =
-	property.explore(recipes, {
+	property.explore(groundsSpace, {
 		needs: {},
-		budget: { runs: 300, steered: 300 },
-		situations: [
-			"a derivation carried by several proofs",
-			"a proof carried by a derivation",
-			"a context stronger than query-local",
-			"a premise"
-		] satisfies ReadonlyArray<Reached<GroundsFeature>>,
+		budget: { runs: 300, steered: groundsSituations.length },
+		situations: groundsSituations,
 		check: (_, c: Case<GroundsFeature>) => (recipe) =>
 			Effect.gen(function* () {
 				const [items, counts] = yield* callCounts(

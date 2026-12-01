@@ -16,7 +16,7 @@ import { Effect } from "effect"
 import {
 	decodedText,
 	type Feature,
-	queryGen,
+	querySpace,
 	situations,
 	Writer
 } from "#test/unit/ir/defaults.fixtures.ts"
@@ -25,13 +25,20 @@ import {
  * The Description boundary's defaults a query omitting an import's empty bind map and one stating it decode to one
  * canonical text.
  *
- * Budget: 400 runs and 400 steered cases, what its suite stated before it became a property
- * (test/unit/ir/defaults.test.ts:180 at 8cad5bce, its runs and its coverage's cases).
+ * @limitKind derived
+ * @owner test/unit/ir/defaults.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 400, what its suite stated before it became a property (test/unit/ir/defaults.test.ts:180 at
+ *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (defaults.fixtures.ts querySpace, an import under the bind map that writes it), and the runner's turns
+ *   aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending
+ *   after as many steered cases as there are situations
  */
 export const theDescriptionBoundarysDefaultsAQueryOmittingAnImportsEmptyBindMapAndOneStatingItDecodeToOneCanonicalText =
-	property.explore((source) => source.draw(queryGen(2)), {
+	property.explore(querySpace, {
 		needs: {},
-		budget: { runs: 400, steered: 400 },
+		budget: { runs: 400, steered: situations.length },
 		situations: situations satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, c: Case<Feature>) => (query) =>
 			Effect.sync(() => {

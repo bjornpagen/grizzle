@@ -1,7 +1,7 @@
 /** What the properties of grounds.test.ts read: its space of derivations and proofs, and its oracle. */
 
 import { defined } from "@bjornpagen/testing/assert"
-import { array, element, type Gen, int } from "@bjornpagen/testing/gen"
+import { aimed, type Aimed, array, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, String as Str } from "effect"
 import { NodeId, ParamId } from "#compiler/core/ids.ts"
 import {
@@ -68,60 +68,130 @@ export type ItemRecipe =
  * a derivation or a proof, and of rules that state premises and contexts, and proofs over them, several over one
  * derivation, so derivations are carried by many proofs.
  */
-export const recipes: Gen<ReadonlyArray<ItemRecipe>> = (source) => {
-	const items: Array<ItemRecipe> = []
-	const count = source.draw(int(2, 12))
-	for (let i = 0; i < count; i++) {
-		const indexed = Arr.map(items, (item, at) => [item, at] as const)
-		const derivations = Arr.map(
-			Arr.filter(indexed, ([item]) => item.kind === "derivation"),
-			([, at]) => at
-		)
-		const proofs = Arr.map(
-			Arr.filter(indexed, ([item]) => item.kind === "proof"),
-			([, at]) => at
-		)
-		const [first, ...rest] = derivations
-		if (first !== undefined && source.draw(int(0, 2)) === 0) {
-			const any = element([first, ...rest])
-			items.push({
-				kind: "proof",
-				determines: source.draw(any),
-				member: source.draw(int(0, 1)) === 0 ? undefined : source.draw(any),
-				alternative: source.draw(int(0, 1)) === 0 ? undefined : source.draw(any)
-			})
-			continue
-		}
-		const step: Gen<StepRecipe> = (s) => {
-			const choice = s.draw(int(0, 6))
-			if (first !== undefined && choice <= 2) {
+const grown =
+	(prefix: ReadonlyArray<ItemRecipe>): Gen<ReadonlyArray<ItemRecipe>> =>
+	(source) => {
+		const items: Array<ItemRecipe> = [...prefix]
+		const count = source.draw(int(2, 12))
+		for (let i = prefix.length; i < count; i++) {
+			const indexed = Arr.map(items, (item, at) => [item, at] as const)
+			const derivations = Arr.map(
+				Arr.filter(indexed, ([item]) => item.kind === "derivation"),
+				([, at]) => at
+			)
+			const proofs = Arr.map(
+				Arr.filter(indexed, ([item]) => item.kind === "proof"),
+				([, at]) => at
+			)
+			const [first, ...rest] = derivations
+			if (first !== undefined && source.draw(int(0, 2)) === 0) {
 				const any = element([first, ...rest])
-				const kinds = ["kept", "projection", "grouped", "intersected"] as const
-				return choice === 0
-					? { rule: s.draw(element(kinds)), input: s.draw(any) }
-					: choice === 1
-						? { rule: "agreed", arms: [s.draw(any), ...s.draw(array(any, { min: 0, max: 1 }))] }
-						: { rule: "paired", input: s.draw(any) }
+				items.push({
+					kind: "proof",
+					determines: source.draw(any),
+					member: source.draw(int(0, 1)) === 0 ? undefined : source.draw(any),
+					alternative: source.draw(int(0, 1)) === 0 ? undefined : source.draw(any)
+				})
+				continue
 			}
-			const [proof, ...more] = proofs
-			if (proof !== undefined && choice === 3) {
-				return {
-					rule: s.draw(element(["unionKey", "produced"] as const)),
-					proof: s.draw(element([proof, ...more]))
+			const step: Gen<StepRecipe> = (s) => {
+				const choice = s.draw(int(0, 6))
+				if (first !== undefined && choice <= 2) {
+					const any = element([first, ...rest])
+					const kinds = ["kept", "projection", "grouped", "intersected"] as const
+					return choice === 0
+						? { rule: s.draw(element(kinds)), input: s.draw(any) }
+						: choice === 1
+							? { rule: "agreed", arms: [s.draw(any), ...s.draw(array(any, { min: 0, max: 1 }))] }
+							: { rule: "paired", input: s.draw(any) }
 				}
-			}
-			return choice === 4
-				? { rule: "closedValue" }
-				: {
-						rule: "declared",
-						premises: s.draw(array(int(0, premisePool.length - 1), { min: 0, max: 2 })),
-						context: s.draw(element(evidenceContexts))
+				const [proof, ...more] = proofs
+				if (proof !== undefined && choice === 3) {
+					return {
+						rule: s.draw(element(["unionKey", "produced"] as const)),
+						proof: s.draw(element([proof, ...more]))
 					}
+				}
+				return choice === 4
+					? { rule: "closedValue" }
+					: {
+							rule: "declared",
+							premises: s.draw(array(int(0, premisePool.length - 1), { min: 0, max: 2 })),
+							context: s.draw(element(evidenceContexts))
+						}
+			}
+			items.push({ kind: "derivation", steps: source.draw(array(step, { min: 1, max: 3 })) })
 		}
-		items.push({ kind: "derivation", steps: source.draw(array(step, { min: 1, max: 3 })) })
+		return items
 	}
-	return items
+
+/** The space of grounds.test.ts: sequences of derivations and proofs grown from nothing. */
+const recipes: Gen<ReadonlyArray<ItemRecipe>> = grown([])
+
+/** What the grounds property must reach. */
+export type GroundsFeature =
+	| "a derivation carried by several proofs"
+	| "a proof carried by a derivation"
+	| "a context stronger than query-local"
+	| "a premise"
+
+/** A derivation of one step that carries nothing, so it holds no premise and is query-local. */
+const closedValue: ItemRecipe = { kind: "derivation", steps: [{ rule: "closedValue" }] }
+
+/** A proof resting on the derivation at `at` alone. */
+const proofOver = (at: number): ItemRecipe => ({
+	kind: "proof",
+	determines: at,
+	member: undefined,
+	alternative: undefined
+})
+
+/** A proof over a derivation declared with `premises` from the pool, in `context`. */
+const declaredThenProved = (
+	premises: ReadonlyArray<number>,
+	context: EvidenceContext
+): ReadonlyArray<ItemRecipe> => [
+	{ kind: "derivation", steps: [{ rule: "declared", premises, context }] },
+	proofOver(0)
+]
+
+/**
+ * The items that reach `feature` whatever follows them, each feature a property of some proof or derivation among the
+ * items: a premise declared below a proof; an immediate context declared below a proof, the strongest; a derivation
+ * two proofs rest on; a derivation whose union key carries a proof.
+ */
+const prefixOf = (feature: GroundsFeature): ReadonlyArray<ItemRecipe> => {
+	switch (feature) {
+		case "a premise":
+			return declaredThenProved([0], "queryLocal")
+		case "a context stronger than query-local":
+			return declaredThenProved([], "immediate")
+		case "a derivation carried by several proofs":
+			return [closedValue, proofOver(0), proofOver(0)]
+		case "a proof carried by a derivation":
+			return [
+				closedValue,
+				proofOver(0),
+				{ kind: "derivation", steps: [{ rule: "unionKey", proof: 1 }] }
+			]
+	}
 }
+
+export const groundsSituations = [
+	"a derivation carried by several proofs",
+	"a proof carried by a derivation",
+	"a context stronger than query-local",
+	"a premise"
+] as const satisfies ReadonlyArray<GroundsFeature>
+
+/**
+ * The grounds property's space: recipes, and a steered case whose turn aims at a pending situation grown from the
+ * items that reach it (prefixOf), so the steered phase reaches every situation in at most as many cases as there are.
+ */
+export const groundsSpace: Aimed<ReadonlyArray<ItemRecipe>, GroundsFeature> = aimed(
+	recipes,
+	Arr.map(groundsSituations, (feature) => [feature, grown(prefixOf(feature))] as const)
+)
 
 /** The built items of a recipe: each derivation by implication, each proof by rowsKey, over the items before it. */
 export const built = (

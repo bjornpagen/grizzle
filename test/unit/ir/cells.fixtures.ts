@@ -4,6 +4,8 @@ import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonemp
 import type * as EngineResult from "@bjornpagen/grizzle-text/base/result"
 import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import {
+	aimed,
+	type Aimed,
 	array,
 	boolean,
 	constant,
@@ -555,43 +557,114 @@ const insertedAt = <A>(items: ReadonlyArray<A>, at: number, item: A): ReadonlyAr
 ]
 
 /**
+ * What a statement is made to reach: its payload space drawn or fixed, at least `present` rows (its key's leading
+ * coordinate then of two codes or more), its rows in a drawn order or in reverse index order, at least `repeats` rows
+ * stated again, and a key collision drawn, made or never.
+ */
+interface Making {
+	readonly payload: Gen<ReadonlyArray<number>>
+	readonly present: number
+	readonly reversed: boolean
+	readonly repeats: number
+	readonly collide: Gen<boolean>
+}
+
+/** A collision in one case in four. */
+const drawnCollision: Gen<boolean> = weighted([
+	[3, constant(false)],
+	[1, constant(true)]
+])
+
+/** A statement made to `making`: see statement. */
+const statementMade =
+	(making: Making): Gen<Statement> =>
+	(s) => {
+		const drawnKey = nonEmpty(Array.from({ length: s.draw(int(1, 3)) }, () => s.draw(int(1, 3))))
+		const key =
+			making.present >= 2 && drawnKey[0] < 2 ? nonEmpty([2, ...drawnKey.slice(1)]) : drawnKey
+		const payload = s.draw(making.payload)
+		const payloads = odometer(payload)
+		const relation = Arr.flatMap(odometer(key), (point, at): ReadonlyArray<Tuple> => {
+			const present = s.draw(boolean) || at < making.present
+			return present
+				? [{ key: point, payload: defined(payloads[s.draw(int(0, payloads.length - 1))]) }]
+				: []
+		})
+		let stated = making.reversed
+			? Arr.reverse(relation)
+			: s.draw(shuffled(relation, { min: relation.length, max: relation.length }))
+		const repeats = relation.length === 0 ? 0 : s.draw(int(making.repeats, 3))
+		for (let n = 0; n < repeats; n += 1) {
+			const row = defined(stated[s.draw(int(0, stated.length - 1))])
+			stated = insertedAt(stated, s.draw(int(0, stated.length)), row)
+		}
+		const collide = relation.length > 0 && payloads.length >= 2 && s.draw(making.collide)
+		if (collide) {
+			const row = defined(relation[s.draw(int(0, relation.length - 1))])
+			const others = Arr.filter(payloads, (p) => pointKey(p) !== pointKey(row.payload))
+			const other = defined(others[s.draw(int(0, others.length - 1))])
+			stated = insertedAt(stated, s.draw(int(0, stated.length)), { key: row.key, payload: other })
+		}
+		return { layout: { key, payload }, relation, stated }
+	}
+
+/**
  * A relation past the exhaustive box (keys of up to three coordinates of 1 to 3 codes, payloads of up to two
  * coordinates of 3, w up to 4), stated in a drawn order with up to three repeated rows, and in one case in four a
  * second row at a present key with another payload: the named invalid case.
  */
-export const statement: Gen<Statement> = (s) => {
-	const key = nonEmpty(Array.from({ length: s.draw(int(1, 3)) }, () => s.draw(int(1, 3))))
-	const payload = s.draw(element<ReadonlyArray<number>>([[], [2], [3], [3, 3]]))
-	const payloads = odometer(payload)
-	const relation = Arr.flatMap(odometer(key), (point): ReadonlyArray<Tuple> => {
-		const present = s.draw(boolean)
-		return present
-			? [{ key: point, payload: defined(payloads[s.draw(int(0, payloads.length - 1))]) }]
-			: []
-	})
-	let stated = s.draw(shuffled(relation, { min: relation.length, max: relation.length }))
-	const repeats = relation.length === 0 ? 0 : s.draw(int(0, 3))
-	for (let n = 0; n < repeats; n += 1) {
-		const row = defined(stated[s.draw(int(0, stated.length - 1))])
-		stated = insertedAt(stated, s.draw(int(0, stated.length)), row)
+const statement: Gen<Statement> = statementMade({
+	payload: element<ReadonlyArray<number>>([[], [2], [3], [3, 3]]),
+	present: 0,
+	reversed: false,
+	repeats: 0,
+	collide: drawnCollision
+})
+
+/**
+ * The statement made to reach `stated` on every draw: a set of no payload and a function of two payload codes, each
+ * never colliding; a collision made at a present row of a function; a row stated again; two rows stated in reverse
+ * index order, which no repeat inserted among them puts back in order.
+ */
+const statementAt = (stated: Stated): Gen<Statement> => {
+	const making: Making = {
+		payload: constant([2]),
+		present: 0,
+		reversed: false,
+		repeats: 0,
+		collide: constant(false)
 	}
-	const collide =
-		relation.length > 0 &&
-		payloads.length >= 2 &&
-		s.draw(
-			weighted([
-				[3, constant(false)],
-				[1, constant(true)]
-			])
-		)
-	if (collide) {
-		const row = defined(relation[s.draw(int(0, relation.length - 1))])
-		const others = Arr.filter(payloads, (p) => pointKey(p) !== pointKey(row.payload))
-		const other = defined(others[s.draw(int(0, others.length - 1))])
-		stated = insertedAt(stated, s.draw(int(0, stated.length)), { key: row.key, payload: other })
+	switch (stated) {
+		case "a set":
+			return statementMade({ ...making, payload: constant([]) })
+		case "a function":
+			return statementMade(making)
+		case "a key collision":
+			return statementMade({ ...making, present: 1, collide: constant(true) })
+		case "a row stated twice":
+			return statementMade({ ...making, present: 1, repeats: 1 })
+		case "rows out of index order":
+			return statementMade({ ...making, present: 2, reversed: true })
 	}
-	return { layout: { key, payload }, relation, stated }
 }
+
+/** What a relation's statement must reach. */
+export const statedSituations = [
+	"rows out of index order",
+	"a row stated twice",
+	"a key collision",
+	"a set",
+	"a function"
+] as const satisfies ReadonlyArray<Stated>
+
+/**
+ * The statement property's space: statement, and a steered case whose turn aims at a pending situation made to reach
+ * it (statementAt), so the steered phase reaches every situation in at most as many cases as there are.
+ */
+export const statements: Aimed<Statement, Stated> = aimed(
+	statement,
+	Arr.map(statedSituations, (stated) => [stated, statementAt(stated)] as const)
+)
 
 /**
  * A relation is a set of rows: stated in any order and with repeats it encodes to the constant of its rows in index
@@ -637,7 +710,7 @@ export const setOfRows = ({ layout, relation, stated }: Statement, c: Case<State
 export type Payload = "a set" | "an empty payload space" | "a payload space past 2^53 points"
 
 /** A payload space's coordinate sizes: none to six coordinates, each of no code, a few, or up to a roster's whole code space. */
-export const payloadSizes: Gen<ReadonlyArray<number>> = array(
+const payloadSizes: Gen<ReadonlyArray<number>> = array(
 	weighted([
 		[1, constant(0)],
 		[3, int(1, 9)],
@@ -647,13 +720,35 @@ export const payloadSizes: Gen<ReadonlyArray<number>> = array(
 )
 
 /**
- * A payload space of six coordinates, each of up to a roster's whole code space: the space a case aimed past 2^53
- * points draws, whose sizes' binary lengths sum past 53 but where the drawn sizes are small.
+ * The payload space made to reach `payload` on every draw: no coordinate; a coordinate of no code before up to five of a
+ * few; six coordinates of 1,024 codes or more, past 2^60 points.
  */
-export const widePayloadSizes: Gen<ReadonlyArray<number>> = array(int(1, 32_768), {
-	min: 6,
-	max: 6
-})
+const payloadSizesAt = (payload: Payload): Gen<ReadonlyArray<number>> => {
+	switch (payload) {
+		case "a set":
+			return constant([])
+		case "an empty payload space":
+			return (s) => [0, ...s.draw(array(int(1, 9), { min: 0, max: 5 }))]
+		case "a payload space past 2^53 points":
+			return array(int(1_024, 32_768), { min: 6, max: 6 })
+	}
+}
+
+/** What a payload space must reach. */
+export const payloadSituations = [
+	"a set",
+	"an empty payload space",
+	"a payload space past 2^53 points"
+] as const satisfies ReadonlyArray<Payload>
+
+/**
+ * The payload property's space: payloadSizes, and a steered case whose turn aims at a pending situation made to reach
+ * it (payloadSizesAt), so the steered phase reaches every situation in at most as many cases as there are.
+ */
+export const payloadSpaces: Aimed<ReadonlyArray<number>, Payload> = aimed(
+	payloadSizes,
+	Arr.map(payloadSituations, (payload) => [payload, payloadSizesAt(payload)] as const)
+)
 
 /**
  * Past the box, at payload spaces of up to six coordinates of up to 32,768 codes (a roster's whole code space), a
@@ -827,7 +922,7 @@ const oneOf =
  * ordered roster's declaration may swap two neighbours, the named invalid case, and its history ends at the first that
  * does; an unordered roster's may list its handles in any order, which is no invalid case, and its history goes on.
  */
-export const history: Gen<History> = (s) => {
+const history: Gen<History> = (s) => {
 	const order = s.draw(element(rosterOrders))
 	const steps: Array<Step> = []
 	let live: ReadonlyArray<string> = []
@@ -893,6 +988,90 @@ export const history: Gen<History> = (s) => {
 	}
 	return { order, steps }
 }
+
+/** A handle declared new. */
+const added = (handle: string): Declared => ({ handle, was: { kind: "new" } })
+
+/** A handle kept. */
+const kept = (handle: string): Declared => ({ handle, was: { kind: "kept", previous: handle } })
+
+/** One declaration of `declared`, with `renames` beside it. */
+const declaration = (
+	declared: NonEmptyReadonlyArray<Declared>,
+	renames: ReadonlyArray<readonly [from: string, to: string]>
+): Step => ({ declared, renames })
+
+/** a and b declared, then b and a: their codes' order reversed. */
+const reversedPair: ReadonlyArray<Step> = [
+	declaration([added("a"), added("b")], []),
+	declaration([kept("b"), kept("a")], [])
+]
+
+/**
+ * The history that reaches `declaration` on every draw, its order drawn where either reaches it: a handle added; one of
+ * two dropped; one renamed; one dropped and declared new again; one renamed away and its name declared new beside it;
+ * two reversed under an ordered roster, under an unordered one, and an unordered roster grown after it.
+ */
+const historyAt = (reached: Declaration): Gen<History> => {
+	const under =
+		(steps: ReadonlyArray<Step>): Gen<History> =>
+		(s) => ({ order: s.draw(element(rosterOrders)), steps })
+	switch (reached) {
+		case "a growth":
+			return under([declaration([added("a")], [])])
+		case "a removal":
+			return under([declaration([added("a"), added("b")], []), declaration([kept("a")], [])])
+		case "a rename":
+			return under([
+				declaration([added("a")], []),
+				declaration([{ handle: "b", was: { kind: "renamed", previous: "a" } }], [["a", "b"]])
+			])
+		case "a name used again":
+			return under([
+				declaration([added("a"), added("b")], []),
+				declaration([kept("a")], []),
+				declaration([kept("a"), added("b")], [])
+			])
+		case "a name renamed away and declared again":
+			return under([
+				declaration([added("a")], []),
+				declaration(
+					[{ handle: "b", was: { kind: "renamed", previous: "a" } }, added("a")],
+					[["a", "b"]]
+				)
+			])
+		case "a reorder":
+			return constant({ order: "ordered", steps: reversedPair })
+		case "an unordered roster declared out of its codes' order":
+			return constant({ order: "unordered", steps: reversedPair })
+		case "an unordered roster growing past a reorder":
+			return constant({
+				order: "unordered",
+				steps: [...reversedPair, declaration([kept("b"), kept("a"), added("c")], [])]
+			})
+	}
+}
+
+/** What a roster's declaration history must reach. */
+export const declarationSituations = [
+	"a removal",
+	"a rename",
+	"a growth",
+	"a name used again",
+	"a name renamed away and declared again",
+	"a reorder",
+	"an unordered roster declared out of its codes' order",
+	"an unordered roster growing past a reorder"
+] as const satisfies ReadonlyArray<Declaration>
+
+/**
+ * The roster property's space: history, and a steered case whose turn aims at a pending situation drawn as a history
+ * that reaches it (historyAt), so the steered phase reaches every situation in at most as many cases as there are.
+ */
+export const historySpace: Aimed<History, Declaration> = aimed(
+	history,
+	Arr.map(declarationSituations, (reached) => [reached, historyAt(reached)] as const)
+)
 
 /**
  * Through a history of declarations, each handle keeps its code across renames, new handles take the codes past every

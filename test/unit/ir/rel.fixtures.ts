@@ -1,17 +1,34 @@
 /** What the properties of rel.test.ts read: its spaces, models and helpers. */
 
-import { constant, weighted } from "@bjornpagen/testing/gen"
+import { type Reached } from "@bjornpagen/testing/features"
+import { aimed, type Aimed, constant, type Gen, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr, Record } from "effect"
 import { makeIdSupply } from "#compiler/core/ids.ts"
 import { isRecord } from "#compiler/core/record.ts"
+import type { ValidDag } from "#compiler/ir/rel.ts"
 import { everyKind } from "#test/support/unit/ir/fixture.ts"
 import { generatedDags } from "#test/support/unit/ir/population.ts"
 
+/** The every-kind fixture's DAG: a node of every kind, each kind that keeps rows among them, three keeping every row. */
+const everyKindDag: Gen<ValidDag> = constant(everyKind(makeIdSupply()).dag)
+
 /** A DAG of the every-kind fixture or a generated one, the generated four times in five. */
 export const dags = weighted([
-	[1, constant(everyKind(makeIdSupply()).dag)],
+	[1, everyKindDag],
 	[4, generatedDags]
 ])
+
+/**
+ * `dags`, and a steered case whose turn aims at a pending situation drawn as the every-kind fixture, which holds a node
+ * of every kind and so reaches every situation a node's kind decides on every draw.
+ */
+export const aimedDags = <const F extends string>(
+	situations: ReadonlyArray<Reached<F>>
+): Aimed<ValidDag, F> =>
+	aimed(
+		dags,
+		Arr.map(situations, (situation) => [situation, everyKindDag] as const)
+	)
 
 /** The kinds of node that keep rows of their data input. */
 export type Keeping = "Filter" | "Take" | "OrderedResult" | "Attach" | "Forbid"

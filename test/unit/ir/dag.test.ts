@@ -21,19 +21,7 @@
 import { postorder } from "@bjornpagen/grizzle-text/base/graph"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import {
-	array,
-	boolean,
-	codePoint,
-	constant,
-	element,
-	finite,
-	int,
-	map,
-	shuffled,
-	string,
-	weighted
-} from "@bjornpagen/testing/gen"
+import { boolean, element, finite, type Gen, int, map, shuffled } from "@bjornpagen/testing/gen"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
@@ -63,7 +51,8 @@ import {
 	exprsOf,
 	fieldParams,
 	inputsOf,
-	type RelNode
+	type RelNode,
+	type ValidDag
 } from "#compiler/ir/rel.ts"
 import { decodeScalarType } from "#compiler/ir/scalar-shape.ts"
 import { refusalLoc, refused, succeeded, throwsDefect } from "#test/support/assert.ts"
@@ -71,22 +60,19 @@ import { normalizeDag, toTable } from "#test/support/dag.ts"
 import { normalizeExprTable } from "#test/support/fixtures/ir/scalar.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import { validateDag, validateTable } from "#test/support/oracle/dag-validate.ts"
-import { pickFrom, pickGen } from "#test/support/pick.ts"
+import { pickFrom } from "#test/support/pick.ts"
 import {
 	build,
 	buildNeed,
 	cents,
-	chainDepth,
 	type ChainFeature,
 	type Change,
 	changedLiteral,
 	type Clash,
-	dag,
 	digest,
 	exprsIn,
 	type Invariance,
 	invariances,
-	labelled,
 	type NormalFeature,
 	pool,
 	positional,
@@ -100,81 +86,121 @@ import {
 	spellingOf
 } from "#test/support/unit/ir/dag.fixtures.ts"
 import { everyKind, fail, heading, scalarTypes } from "#test/support/unit/ir/fixture.ts"
-import { generatedDags } from "#test/support/unit/ir/population.ts"
 import { Q, Task } from "#test/support/unit/lower/conservative/fixtures.ts"
+import {
+	aimedDags,
+	aimedLabelled,
+	chainDepths,
+	chainSituations,
+	changeSituations,
+	clashSituations,
+	clashSketches,
+	everyKindDag,
+	invarianceSketches,
+	normalSituations,
+	normalSketches,
+	regionDags
+} from "#test/unit/ir/dag.fixtures.ts"
+
+/** What the traversal property must reach, each a DAG of the every-kind fixture's. */
+const traversalSituations = ["a shared input", "a closure past its arguments"] as const
 
 /**
  * Traversals of generated DAGs order every reachable node after its inputs, and close expressions over their
  * arguments.
  *
- * Budget: 300 runs and 300 steered cases, what its suite stated before it became a property
- * (test/unit/ir/dag.test.ts:249 at 8cad5bce, its runs and its coverage's cases).
+ * @limitKind derived
+ * @owner test/unit/ir/dag.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 300, what its suite stated before it became a property (test/unit/ir/dag.test.ts:249 at
+ *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims
+ *   at by construction (dag.fixtures.ts everyKindDag, the every-kind fixture, which shares an input and closes an
+ *   expression past its arguments), and the runner's turns aim a window's cases at distinct pending situations (the
+ *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const traversalsOfGeneratedDAGsOrderEveryReachableNodeAfterItsInputsAndCloseExpressionsOverTheirArguments =
-	property.explore(generatedDags, {
-		needs: {},
-		budget: { runs: 300, steered: 300 },
-		situations: ["a shared input", "a closure past its arguments"] satisfies ReadonlyArray<
-			Reached<"a shared input" | "a closure past its arguments">
-		>,
-		check: (_, c: Case<"a shared input" | "a closure past its arguments">) => (d) =>
-			Effect.sync(() => {
-				const reachable = reach(d.roots, (node) => inputsOf(node))
-				const order = topoOrder(d)
-				assert.deepEqual<ReadonlySet<RelNode>>(
-					new Set(order),
-					reachable,
-					"topoOrder lists exactly the reachable nodes"
-				)
-				assert.equal(order.length, reachable.size, "topoOrder lists each node once")
-				const position = new Map(Arr.map(order, (node, i) => [node, i]))
-				for (const node of order) {
-					for (const input of inputsOf(node)) {
-						assert.ok(
-							(position.get(input) ?? -1) < (position.get(node) ?? -1),
-							`${input.id} before ${node.id}`
-						)
+	property.explore(
+		aimedDags(traversalSituations, () => everyKindDag),
+		{
+			needs: {},
+			budget: { runs: 300, steered: traversalSituations.length },
+			situations: traversalSituations,
+			check: (_, c: Case<(typeof traversalSituations)[number]>) => (d) =>
+				Effect.sync(() => {
+					const reachable = reach(d.roots, (node) => inputsOf(node))
+					const order = topoOrder(d)
+					assert.deepEqual<ReadonlySet<RelNode>>(
+						new Set(order),
+						reachable,
+						"topoOrder lists exactly the reachable nodes"
+					)
+					assert.equal(order.length, reachable.size, "topoOrder lists each node once")
+					const position = new Map(Arr.map(order, (node, i) => [node, i]))
+					for (const node of order) {
+						for (const input of inputsOf(node)) {
+							assert.ok(
+								(position.get(input) ?? -1) < (position.get(node) ?? -1),
+								`${input.id} before ${node.id}`
+							)
+						}
 					}
-				}
-				const readers = new Map<RelNode, number>()
-				for (const node of reachable) {
-					for (const input of inputsOf(node)) {
-						readers.set(input, (readers.get(input) ?? 0) + 1)
+					const readers = new Map<RelNode, number>()
+					for (const node of reachable) {
+						for (const input of inputsOf(node)) {
+							readers.set(input, (readers.get(input) ?? 0) + 1)
+						}
 					}
-				}
-				if (Arr.some([...readers.values()], (n) => n > 1)) {
-					c.note("a shared input")
-				}
-				for (const e of exprsIn(d)) {
-					const expected = reach<ScalarExpr>([e], (x) => x.args)
-					const closed = exprClosure([e])
-					assert.equal(closed[0], e)
-					assert.deepEqual<ReadonlySet<ScalarExpr>>(new Set(closed), expected)
-					assert.equal(closed.length, expected.size)
-					if (expected.size > 1 + new Set(e.args).size) {
-						c.note("a closure past its arguments")
+					if (Arr.some([...readers.values()], (n) => n > 1)) {
+						c.note("a shared input")
 					}
+					for (const e of exprsIn(d)) {
+						const expected = reach<ScalarExpr>([e], (x) => x.args)
+						const closed = exprClosure([e])
+						assert.equal(closed[0], e)
+						assert.deepEqual<ReadonlySet<ScalarExpr>>(new Set(closed), expected)
+						assert.equal(closed.length, expected.size)
+						if (expected.size > 1 + new Set(e.args).size) {
+							c.note("a closure past its arguments")
+						}
+					}
+				}),
+			oracle: {
+				kind: "second-implementation",
+				name: "a naive reachability over each node's inputs and each expression's arguments"
+			},
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/ir/dag.ts",
+					original: "\tpostorder(dag.roots, (node) => edgesOf(node))",
+					replacement: "\tpostorder(dag.roots, (node) => edgesOf(node)).toReversed()",
+					why: "topoOrder lists a node before its inputs; the traversal property fails."
 				}
-			}),
-		oracle: {
-			kind: "second-implementation",
-			name: "a naive reachability over each node's inputs and each expression's arguments"
-		},
-		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/ir/dag.ts",
-				original: "\tpostorder(dag.roots, (node) => edgesOf(node))",
-				replacement: "\tpostorder(dag.roots, (node) => edgesOf(node)).toReversed()",
-				why: "topoOrder lists a node before its inputs; the traversal property fails."
-			}
-		]
-	})
+			]
+		}
+	)
 
 /** What the dependency-list property reaches: a list one part's very list among two or more, and one merged anew. */
 type DependencyFeature =
 	| "a list that is one of several parts' lists"
 	| "a list merged from two parts'"
+
+/** What the dependency-list property must reach. */
+const dependencySituations = [
+	"a list that is one of several parts' lists",
+	"a list merged from two parts'"
+] as const satisfies ReadonlyArray<Reached<DependencyFeature>>
+
+/** A DAG reaching `feature` on every draw: the every-kind fixture's, or a region whose reads merge its occurrences'. */
+const dependencyDagAt = (feature: DependencyFeature): Gen<ValidDag> => {
+	switch (feature) {
+		case "a list that is one of several parts' lists":
+			return everyKindDag
+		case "a list merged from two parts'":
+			return regionDags
+	}
+}
 
 /**
  * The dependency lists of every node and expression of a generated DAG are the union of their parts' (ir/dag.ts
@@ -186,16 +212,20 @@ type DependencyFeature =
  * Oracle: the union of the parts' lists, sorted and deduplicated (sortedUnique, the old construction), and identity
  * with the part whose content it equals.
  *
- * Budget: 300 runs and 300 steered cases, the traversal property's, over its space.
+ * @limitKind derived
+ * @owner test/unit/ir/dag.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 300, the traversal property's, over its space; steered, one case per situation: each steered case reaches the situation its turn aims
+ *   at by construction (dag.fixtures.ts everyKindDag, whose lists include one that is one
+ *   of several parts', and regionDags, a region whose reads merge its two occurrences'), and the runner's turns aim a window's cases at distinct pending situations (the
+ *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const theDependencyListsOfGeneratedNodesAndExpressionsAreTheUnionOfTheirPartsAndAListAddingNothingIsItsPartsVeryList =
-	property.explore(generatedDags, {
+	property.explore(aimedDags(dependencySituations, dependencyDagAt), {
 		needs: {},
-		budget: { runs: 300, steered: 300 },
-		situations: [
-			"a list that is one of several parts' lists",
-			"a list merged from two parts'"
-		] satisfies ReadonlyArray<Reached<DependencyFeature>>,
+		budget: { runs: 300, steered: dependencySituations.length },
+		situations: dependencySituations,
 		check: (_, c: Case<DependencyFeature>) => (d) =>
 			Effect.sync(() => {
 				/** `list`, built of `own`, the constructor's own items, and `parts`, its parts' lists, checked. */
@@ -278,6 +308,28 @@ export const theDependencyListsOfGeneratedNodesAndExpressionsAreTheUnionOfTheirP
 		]
 	})
 
+/** What the walk property reaches. */
+type WalkFeature = "a node reading one input twice" | "a region of expressions"
+
+/** What the walk property must reach. */
+const walkSituations = [
+	"a node reading one input twice",
+	"a region of expressions"
+] as const satisfies ReadonlyArray<Reached<WalkFeature>>
+
+/**
+ * A DAG reaching `feature` on every draw: any, the check's own union of one projection twice reading one input twice;
+ * a region of a constant.
+ */
+const walkDagAt = (feature: WalkFeature): Gen<ValidDag> => {
+	switch (feature) {
+		case "a node reading one input twice":
+			return everyKindDag
+		case "a region of expressions":
+			return regionDags
+	}
+}
+
 /**
  * A DAG's topological order walks each node's data edges, repeats and all, and builds no list of distinct inputs
  * (ir/dag.ts topoOrder): the walk meets a repeated input seen and passes it, so its order is the postorder over each
@@ -287,19 +339,21 @@ export const theDependencyListsOfGeneratedNodesAndExpressionsAreTheUnionOfTheirP
  * Oracle: the postorder over inputsOf, and the region's expressions spelled as the spread they replace (second
  * implementations: the old constructions); V8's call counts of inputsOf during the walk.
  *
- * Budget: 300 runs and 300 steered cases, the traversal property's, over its space.
+ * @limitKind derived
+ * @owner test/unit/ir/dag.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 300, the traversal property's, over its space; steered, one case per situation: each steered case reaches the situation its turn aims
+ *   at by construction (the check's own union of one projection twice, a node
+ *   reading one input twice, in every case; dag.fixtures.ts regionDags, a region of a constant), and the runner's turns aim a window's cases at distinct pending situations (the
+ *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const aTopologicalOrderWalksEachNodesEdgesAsThePostorderOverItsInputsAndBuildsNoInputList =
-	property.explore(generatedDags, {
+	property.explore(aimedDags(walkSituations, walkDagAt), {
 		needs: {},
-		budget: { runs: 300, steered: 300 },
-		situations: [
-			"a node reading one input twice",
-			"a region of expressions"
-		] satisfies ReadonlyArray<
-			Reached<"a node reading one input twice" | "a region of expressions">
-		>,
-		check: (_, c: Case<"a node reading one input twice" | "a region of expressions">) => (d) =>
+		budget: { runs: 300, steered: walkSituations.length },
+		situations: walkSituations,
+		check: (_, c: Case<WalkFeature>) => (d) =>
 			Effect.gen(function* () {
 				const [order, counts] = yield* callCounts(
 					Effect.sync(() => topoOrder(d)),
@@ -357,17 +411,21 @@ export const aTopologicalOrderWalksEachNodesEdgesAsThePostorderOverItsInputsAndB
 /**
  * Traversals of generated DAGs handle a chain of any depth, past what the call stack holds, at every entry point.
  *
- * Budget: 6 runs and 12 steered cases, what its suite stated before it became a property (test/unit/ir/dag.test.ts:316
- * at 8cad5bce, its runs and its coverage's cases).
+ * @limitKind derived
+ * @owner test/unit/ir/dag.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 6, what its suite stated before it became a property (test/unit/ir/dag.test.ts:316 at
+ *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims
+ *   at by construction (dag.fixtures.ts chainDepths, a depth within the small stack's recursion or
+ *   past it), and the runner's turns aim a window's cases at distinct pending situations (the
+ *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const traversalsOfGeneratedDAGsHandleAChainOfAnyDepthPastWhatTheCallStackHoldsAtEveryEntryPoint =
-	property.explore(chainDepth, {
+	property.explore(chainDepths, {
 		needs: {},
-		budget: { runs: 6, steered: 12 },
-		situations: [
-			"a chain a recursion holds",
-			"a chain past a small stack's recursion"
-		] satisfies ReadonlyArray<Reached<ChainFeature>>,
+		budget: { runs: 6, steered: chainSituations.length },
+		situations: chainSituations,
 		check: (_, c: Case<ChainFeature>) => (depth) =>
 			Effect.sync(() => {
 				c.note(
@@ -454,106 +512,100 @@ export const traversalsOfGeneratedDAGsHandleAChainOfAnyDepthPastWhatTheCallStack
  * ValidateDag over a DAG of direct references refuses two distinct nodes, or two distinct expressions, under one
  * label, wherever they stand.
  *
- * Budget: 100 runs and 100 steered cases, what its suite stated before it became a property
- * (test/unit/ir/dag.test.ts:424 at 8cad5bce, its runs and its coverage's cases).
+ * @limitKind derived
+ * @owner test/unit/ir/dag.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 100, what its suite stated before it became a property (test/unit/ir/dag.test.ts:424 at
+ *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims
+ *   at by construction (dag.fixtures.ts clashSketches, the every-kind fixture clashing its
+ *   expressions or its nodes), and the runner's turns aim a window's cases at distinct pending situations (the
+ *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const validateDagOverADAGOfDirectReferencesRefusesTwoDistinctNodesOrTwoDistinctExpressionsUnderOneLabelWhereverTheyStand =
-	property.explore(
-		(source) =>
-			[
-				source.draw(labelled),
-				source.draw(boolean),
-				source.draw(pickGen),
-				source.draw(pickGen)
-			] as const,
-		{
-			needs: {},
-			budget: { runs: 100, steered: 100 },
-			situations: ["two nodes", "two expressions"] satisfies ReadonlyArray<Reached<Clash>>,
-			check:
-				(_, c: Case<Clash>) =>
-				([d, overExprs, first, second]) =>
-					Effect.sync(() => {
-						const twoOf = <A>(pool: ReadonlyArray<A>): Option.Option<readonly [A, A]> => {
-							if (!Arr.isReadonlyArrayNonEmpty(pool)) {
-								return Option.none()
-							}
-							const kept = pickFrom(pool, first)
-							const rest = Arr.filter(pool, (x) => x !== kept)
-							return Arr.isReadonlyArrayNonEmpty(rest)
-								? Option.some([kept, pickFrom(rest, second)] as const)
-								: Option.none()
+	property.explore(clashSketches, {
+		needs: {},
+		budget: { runs: 100, steered: clashSituations.length },
+		situations: clashSituations,
+		check:
+			(_, c: Case<Clash>) =>
+			([d, overExprs, first, second]) =>
+				Effect.sync(() => {
+					const twoOf = <A>(pool: ReadonlyArray<A>): Option.Option<readonly [A, A]> => {
+						if (!Arr.isReadonlyArrayNonEmpty(pool)) {
+							return Option.none()
 						}
-						const exprPair = twoOf(exprsIn(d))
-						const nodePair = twoOf(topoOrder(d))
-						const clashExprs = ([kept, relabelled]: Option.Option.Value<typeof exprPair>) => {
-							c.note("two expressions")
-							const clashed = replacedExpr(d, relabelled, builtExpr(relabelled, kept.id))
-							assert.deepEqual(refusalLoc(refused(toTable(clashed), "MalformedDescription")).path, [
-								"exprs",
-								kept.id
-							])
-							throwsDefect(() => validateDag(clashed))
-						}
-						const clashNodes = ([kept, relabelled]: Option.Option.Value<typeof nodePair>) => {
-							c.note("two nodes")
-							const clashed = replacedNode(d, relabelled, relNode(kept.id, relabelled))
-							assert.deepEqual(refusalLoc(refused(toTable(clashed), "MalformedDescription")).path, [
-								"nodes",
-								kept.id
-							])
-							throwsDefect(() => validateDag(clashed))
-						}
-						if (overExprs && Option.isSome(exprPair)) {
-							clashExprs(exprPair.value)
-							return
-						}
-						if (Option.isSome(nodePair)) {
-							clashNodes(nodePair.value)
-							return
-						}
-						if (Option.isSome(exprPair)) {
-							clashExprs(exprPair.value)
-							return
-						}
-						c.note("a DAG holding no two of a kind")
-					}),
-			oracle: { kind: "specification", name: "one node and one expression per label" },
-			kept: [],
-			kills: [
-				{
-					file: "packages/engine/src/ir/expr.ts",
-					original:
-						"\tconst seen = new Set<ScalarExpr>()\n\tconst queue = [...roots]\n\tfor (const e of queue) {\n\t\tif (seen.has(e)) {\n\t\t\tcontinue\n\t\t}\n\t\tseen.add(e)\n\t\tappendAll(queue, e.args)\n\t}\n\treturn [...seen]",
-					replacement:
-						"\tconst seen = new Map<ExprId, ScalarExpr>()\n\tconst queue = [...roots]\n\tfor (const e of queue) {\n\t\tif (seen.has(e.id)) {\n\t\t\tcontinue\n\t\t}\n\t\tseen.set(e.id, e)\n\t\tappendAll(queue, e.args)\n\t}\n\treturn [...seen.values()]",
-					why: "exprClosure takes two expressions under one label as one, so their clash is never refused; the label property fails."
-				}
-			]
-		}
-	)
+						const kept = pickFrom(pool, first)
+						const rest = Arr.filter(pool, (x) => x !== kept)
+						return Arr.isReadonlyArrayNonEmpty(rest)
+							? Option.some([kept, pickFrom(rest, second)] as const)
+							: Option.none()
+					}
+					const exprPair = twoOf(exprsIn(d))
+					const nodePair = twoOf(topoOrder(d))
+					const clashExprs = ([kept, relabelled]: Option.Option.Value<typeof exprPair>) => {
+						c.note("two expressions")
+						const clashed = replacedExpr(d, relabelled, builtExpr(relabelled, kept.id))
+						assert.deepEqual(refusalLoc(refused(toTable(clashed), "MalformedDescription")).path, [
+							"exprs",
+							kept.id
+						])
+						throwsDefect(() => validateDag(clashed))
+					}
+					const clashNodes = ([kept, relabelled]: Option.Option.Value<typeof nodePair>) => {
+						c.note("two nodes")
+						const clashed = replacedNode(d, relabelled, relNode(kept.id, relabelled))
+						assert.deepEqual(refusalLoc(refused(toTable(clashed), "MalformedDescription")).path, [
+							"nodes",
+							kept.id
+						])
+						throwsDefect(() => validateDag(clashed))
+					}
+					if (overExprs && Option.isSome(exprPair)) {
+						clashExprs(exprPair.value)
+						return
+					}
+					if (Option.isSome(nodePair)) {
+						clashNodes(nodePair.value)
+						return
+					}
+					if (Option.isSome(exprPair)) {
+						clashExprs(exprPair.value)
+						return
+					}
+					c.note("a DAG holding no two of a kind")
+				}),
+		oracle: { kind: "specification", name: "one node and one expression per label" },
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/ir/expr.ts",
+				original:
+					"\tconst seen = new Set<ScalarExpr>()\n\tconst queue = [...roots]\n\tfor (const e of queue) {\n\t\tif (seen.has(e)) {\n\t\t\tcontinue\n\t\t}\n\t\tseen.add(e)\n\t\tappendAll(queue, e.args)\n\t}\n\treturn [...seen]",
+				replacement:
+					"\tconst seen = new Map<ExprId, ScalarExpr>()\n\tconst queue = [...roots]\n\tfor (const e of queue) {\n\t\tif (seen.has(e.id)) {\n\t\t\tcontinue\n\t\t}\n\t\tseen.set(e.id, e)\n\t\tappendAll(queue, e.args)\n\t}\n\treturn [...seen.values()]",
+				why: "exprClosure takes two expressions under one label as one, so their clash is never refused; the label property fails."
+			}
+		]
+	})
 
 /**
  * DagDigest ignores allocation order, label spelling and source locations.
  *
- * Budget: 200 runs and 100 steered cases, what its suite stated before it became a property
- * (test/unit/ir/dag.test.ts:515 at 8cad5bce, its runs and its coverage's cases).
+ * @limitKind derived
+ * @owner test/unit/ir/dag.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 200, what its suite stated before it became a property (test/unit/ir/dag.test.ts:515 at
+ *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims
+ *   at by construction (dag.fixtures.ts invarianceSketches, the invariance the check notes), and the runner's turns aim a window's cases at distinct pending situations (the
+ *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const dagDigestIgnoresAllocationOrderLabelSpellingAndSourceLocations = property.explore(
-	(source) => ({
-		invariance: source.draw(element(invariances)),
-		d: source.draw(labelled),
-		burn: source.draw(
-			array(element(["node", "expr", "var", "occurrence", "scope"] as const), {
-				min: 0,
-				max: 40
-			})
-		),
-		salt: source.draw(string(codePoint(0x20, 0x7e), { min: 0, max: 4 }))
-	}),
+	invarianceSketches,
 	{
 		needs: {},
-		budget: { runs: 200, steered: 100 },
+		budget: { runs: 200, steered: invariances.length },
 		situations: invariances satisfies ReadonlyArray<Reached<Invariance>>,
 		check:
 			(_, c: Case<Invariance>) =>
@@ -620,15 +672,20 @@ export const dagDigestIgnoresAllocationOrderLabelSpellingAndSourceLocations = pr
 /**
  * DagDigest changes with any semantic change.
  *
- * Budget: 100 runs and 100 steered cases, what its suite stated before it became a property
- * (test/unit/ir/dag.test.ts:585 at 8cad5bce, its runs and its coverage's cases).
+ * @limitKind derived
+ * @owner test/unit/ir/dag.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 100, what its suite stated before it became a property (test/unit/ir/dag.test.ts:585 at
+ *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims
+ *   at by construction (dag.fixtures.ts everyKindDag, the every-kind fixture, of several roots
+ *   and a literal to change, and another domain in every case), and the runner's turns aim a window's cases at distinct pending situations (the
+ *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
-export const dagDigestChangesWithAnySemanticChange = property.explore(labelled, {
+export const dagDigestChangesWithAnySemanticChange = property.explore(aimedLabelled, {
 	needs: {},
-	budget: { runs: 100, steered: 100 },
-	situations: ["a literal changed", "another domain", "the roots reversed"] satisfies ReadonlyArray<
-		Reached<Change>
-	>,
+	budget: { runs: 100, steered: changeSituations.length },
+	situations: changeSituations,
 	check: (_, c: Case<Change>) => (d) =>
 		Effect.sync(() => {
 			const digest = succeeded(dagDigest(d, "dag", new DagTemplates("derivation")))
@@ -673,64 +730,57 @@ export const dagDigestChangesWithAnySemanticChange = property.explore(labelled, 
 /**
  * NormalizeDag renames positionally, ignores label spelling, and gives a table the re-reader accepts.
  *
- * Budget: 100 runs and 100 steered cases, what its suite stated before it became a property
- * (test/unit/ir/dag.test.ts:794 at 8cad5bce, its runs and its coverage's cases).
+ * @limitKind derived
+ * @owner test/unit/ir/dag.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 100, what its suite stated before it became a property (test/unit/ir/dag.test.ts:794 at
+ *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims
+ *   at by construction (dag.fixtures.ts normalSketches, the every-kind fixture, of several
+ *   roots and an input several nodes read), and the runner's turns aim a window's cases at distinct pending situations (the
+ *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const normalizeDagRenamesPositionallyIgnoresLabelSpellingAndGivesATableTheReReaderAccepts =
-	property.explore(
-		(source) =>
-			[
-				source.draw(
-					weighted([
-						[1, constant(dag)],
-						[4, generatedDags]
-					])
-				),
-				source.draw(string(codePoint(0x20, 0x7e), { min: 0, max: 3 }))
-			] as const,
-		{
-			needs: {},
-			budget: { runs: 100, steered: 100 },
-			situations: ["several roots", "a shared input"] satisfies ReadonlyArray<
-				Reached<NormalFeature>
-			>,
-			check:
-				(_, c: Case<NormalFeature>) =>
-				([d, salt]) =>
-					Effect.sync(() => {
-						if (new Set(d.roots).size > 1) {
-							c.note("several roots")
-						}
-						const inputs = Arr.flatMap(topoOrder(d), (node) => inputsOf(node))
-						if (new Set(inputs).size < inputs.length) {
-							c.note("a shared input")
-						}
-						const normal = succeeded(normalizeDag(d))
-						validateTable(normal)
-						assertThat(Rec.keys(normal.nodes), setOf(positional("n", Rec.size(normal.nodes))))
-						assertThat(Rec.keys(normal.exprs), setOf(positional("e", Rec.size(normal.exprs))))
-						assert.equal(normal.roots[0], NodeId("n#0"))
-						const other = succeeded(normalizeDag(respelled(d, (label) => `${salt}~${label}`)))
-						assert.equal(
-							succeeded(encode(other, everyProperty)),
-							succeeded(encode(normal, everyProperty))
-						)
-					}),
-			oracle: {
-				kind: "universal",
-				name: "the normal form is positional, the same however the DAG's labels are spelled"
-			},
-			kept: [],
-			kills: [
-				{
-					file: "packages/engine/src/ir/dag-digest.ts",
-					original: "\t\tconst index = this.#indices.size\n",
-					replacement: "\t\tconst index = this.#indices.size + 1\n",
-					why: "The normal form's positional names are counted from one; the normal form property fails."
-				}
-			]
-		}
-	)
+	property.explore(normalSketches, {
+		needs: {},
+		budget: { runs: 100, steered: normalSituations.length },
+		situations: normalSituations,
+		check:
+			(_, c: Case<NormalFeature>) =>
+			([d, salt]) =>
+				Effect.sync(() => {
+					if (new Set(d.roots).size > 1) {
+						c.note("several roots")
+					}
+					const inputs = Arr.flatMap(topoOrder(d), (node) => inputsOf(node))
+					if (new Set(inputs).size < inputs.length) {
+						c.note("a shared input")
+					}
+					const normal = succeeded(normalizeDag(d))
+					validateTable(normal)
+					assertThat(Rec.keys(normal.nodes), setOf(positional("n", Rec.size(normal.nodes))))
+					assertThat(Rec.keys(normal.exprs), setOf(positional("e", Rec.size(normal.exprs))))
+					assert.equal(normal.roots[0], NodeId("n#0"))
+					const other = succeeded(normalizeDag(respelled(d, (label) => `${salt}~${label}`)))
+					assert.equal(
+						succeeded(encode(other, everyProperty)),
+						succeeded(encode(normal, everyProperty))
+					)
+				}),
+		oracle: {
+			kind: "universal",
+			name: "the normal form is positional, the same however the DAG's labels are spelled"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/ir/dag-digest.ts",
+				original: "\t\tconst index = this.#indices.size\n",
+				replacement: "\t\tconst index = this.#indices.size + 1\n",
+				why: "The normal form's positional names are counted from one; the normal form property fails."
+			}
+		]
+	})
 
 /** NormalizeDag ignores the allocation order of a region's variables, and finds them free in the child that reads them. */
 export const normalizeDagIgnoresTheAllocationOrderOfARegionsVariablesAndFindsThemFreeInTheChildThatReadsThem =

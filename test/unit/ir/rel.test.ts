@@ -43,23 +43,44 @@ import {
 	relKinds,
 	type RelNode
 } from "#compiler/ir/rel.ts"
-import { copiedApart, dags, type Keeping } from "#test/unit/ir/rel.fixtures.ts"
+import { aimedDags, copiedApart, dags, type Keeping } from "#test/unit/ir/rel.fixtures.ts"
 import { drawnKinds, literalArms } from "#test/unit/ir/scalar.fixtures.ts"
+
+/** Every node kind, as a node of it is noted. */
+const nodeKinds: ReadonlyArray<Reached<`a ${RelKind}`>> = Arr.map(
+	relKinds,
+	(kind): `a ${RelKind}` => `a ${kind}`
+)
+
+/** A node keeping every row of its input, and each kind that keeps rows. */
+const keepingSituations: ReadonlyArray<Reached<`keeps rows of a ${RelKind}` | "keeps every row">> =
+	[
+		"keeps every row",
+		...Arr.map(
+			["Filter", "Take", "OrderedResult", "Attach", "Forbid"] satisfies ReadonlyArray<Keeping>,
+			(kind): `keeps rows of a ${RelKind}` => `keeps rows of a ${kind}`
+		)
+	]
 
 /**
  * The RelNode family lists a node's edges and expressions exactly as its structural map meets them, and restates it
  * unchanged.
  *
- * Budget: 100 runs and 100 steered cases, what its suite stated before it became a property
- * (test/unit/ir/rel.test.ts:47 at 8cad5bce, its runs and its coverage's cases).
+ * @limitKind derived
+ * @owner test/unit/ir/rel.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 100, what its suite stated before it became a property (test/unit/ir/rel.test.ts:47 at
+ *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (rel.fixtures.ts aimedDags, the every-kind fixture, a node of every kind), and the runner's turns aim
+ *   a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending
+ *   after as many steered cases as there are situations
  */
 export const theRelNodeFamilyListsANodesEdgesAndExpressionsExactlyAsItsStructuralMapMeetsThemAndRestatesItUnchanged =
-	property.explore(dags, {
+	property.explore(aimedDags(nodeKinds), {
 		needs: {},
-		budget: { runs: 100, steered: 100 },
-		situations: Arr.map(relKinds, (kind): `a ${RelKind}` => `a ${kind}`) satisfies ReadonlyArray<
-			Reached<`a ${RelKind}`>
-		>,
+		budget: { runs: 100, steered: nodeKinds.length },
+		situations: nodeKinds,
 		check: (_, c: Case<`a ${RelKind}`>) => (dag) =>
 			Effect.sync(() => {
 				for (const node of topoOrder(dag)) {
@@ -110,20 +131,21 @@ export const theRelNodeFamilyListsANodesEdgesAndExpressionsExactlyAsItsStructura
 /**
  * The RelNode family keeps rows only of a data input whose heading is its own, for every kind.
  *
- * Budget: 100 runs and 100 steered cases, what its suite stated before it became a property
- * (test/unit/ir/rel.test.ts:107 at 8cad5bce, its runs and its coverage's cases).
+ * @limitKind derived
+ * @owner test/unit/ir/rel.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 100, what its suite stated before it became a property (test/unit/ir/rel.test.ts:107 at
+ *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (rel.fixtures.ts aimedDags, the every-kind fixture, a node of every kind), and the runner's turns aim
+ *   a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending
+ *   after as many steered cases as there are situations
  */
 export const theRelNodeFamilyKeepsRowsOnlyOfADataInputWhoseHeadingIsItsOwnForEveryKind =
-	property.explore(dags, {
+	property.explore(aimedDags(keepingSituations), {
 		needs: {},
-		budget: { runs: 100, steered: 100 },
-		situations: [
-			"keeps every row",
-			...Arr.map(
-				["Filter", "Take", "OrderedResult", "Attach", "Forbid"] satisfies ReadonlyArray<Keeping>,
-				(kind): `keeps rows of a ${RelKind}` => `keeps rows of a ${kind}`
-			)
-		] satisfies ReadonlyArray<Reached<`keeps rows of a ${RelKind}` | "keeps every row">>,
+		budget: { runs: 100, steered: keepingSituations.length },
+		situations: keepingSituations,
 		check: (_, c: Case<`keeps rows of a ${RelKind}` | "keeps every row">) => (dag) =>
 			Effect.sync(() => {
 				for (const node of topoOrder(dag)) {

@@ -1,8 +1,17 @@
 /** What the properties of defaults.test.ts read: its spaces, models and helpers. */
 
-import { boolean, constant, element, type Gen, map, oneOf } from "@bjornpagen/testing/gen"
+import {
+	aimed,
+	type Aimed,
+	boolean,
+	constant,
+	element,
+	type Gen,
+	map,
+	oneOf
+} from "@bjornpagen/testing/gen"
 import { type Case } from "@bjornpagen/testing/property"
-import { type Array as Arr } from "effect"
+import { Array as Arr } from "effect"
 import type { Json } from "#compiler/core/canonical.ts"
 import { decodeDesc, type DescKind, descText, descToJson } from "#compiler/ir/desc.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -66,7 +75,7 @@ const bindGen: Gen<BindSketch> = oneOf<BindSketch>([
 ])
 
 /** A query whose imports nest at most `depth` deep. */
-export const queryGen = (depth: number): Gen<QuerySketch> => {
+const queryGen = (depth: number): Gen<QuerySketch> => {
 	const leaves: Arr.NonEmptyReadonlyArray<Gen<SourceSketch>> = [
 		constant<SourceSketch>({ kind: "relation" }),
 		map(fieldGen, (field): SourceSketch => ({ kind: "param", field }))
@@ -166,3 +175,33 @@ export const situations: Arr.NonEmptyReadonlyArray<Feature> = [
 	"bind stated",
 	"bind nonempty"
 ]
+
+/** A query importing a drawn query under `bind`, so the drawn writing writes that bind map and notes it. */
+const importingUnder =
+	(bind: BindSketch): Gen<QuerySketch> =>
+	(sketch) => ({
+		source: { kind: "import", query: sketch.draw(queryGen(1)), bind },
+		cast: sketch.draw(castGen)
+	})
+
+/** A query that reaches `feature` on every draw: its one match imports a query under the bind map that writes it. */
+const aimOf = (feature: Feature): Gen<QuerySketch> => {
+	switch (feature) {
+		case "bind omitted":
+			return importingUnder({ kind: "empty", omit: true })
+		case "bind stated":
+			return importingUnder({ kind: "empty", omit: false })
+		case "bind nonempty":
+			return importingUnder({ kind: "bound" })
+	}
+}
+
+/**
+ * The defaults property's space: queries whose imports nest at most two deep, and a steered case whose turn aims at a
+ * pending situation drawn at it (aimOf), so the steered phase reaches every situation in at most as many cases as
+ * there are.
+ */
+export const querySpace: Aimed<QuerySketch, Feature> = aimed(
+	(source) => source.draw(queryGen(2)),
+	Arr.map(situations, (feature) => [feature, aimOf(feature)] as const)
+)
