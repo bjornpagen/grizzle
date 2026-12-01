@@ -124,6 +124,7 @@ export const catalogFunctions = [
 	"string_to_array",
 	"strpos",
 	"to_regnamespace",
+	"to_regrole",
 	"to_regprocedure",
 	"to_regtype",
 	"unnest"

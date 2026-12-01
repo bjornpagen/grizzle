@@ -39,6 +39,10 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
+	adviceCases,
+	type AdviceFeature,
+	adviceFeatures,
+	adviceOf,
 	reachOf,
 	situationNames,
 	type SituationName,
@@ -148,6 +152,54 @@ export const aCatalogReadExaminesItsSchemasRowsAndNoneOfTheDatabasesOthers = pro
 				original: '["d", "pg_attrdef_adrelid_adnum_index"]',
 				replacement: "",
 				why: "A column's default is read by a scan of pg_attrdef, every default of the database."
+			}
+		]
+	}
+)
+
+/**
+ * Every scan of a catalog a pinned read's plan performs is one its advice states, under every statistics state: the
+ * scans the planner generated advice for, every level's, each among the scans the read's advice states, so none is
+ * chosen by the catalogs' statistics, whatever they say.
+ */
+export const everyScanOfAPinnedCatalogReadIsOneItsAdviceStates = property.exhaust(
+	finite((source) => source.draw(element(adviceCases))),
+	{
+		needs: { substrate: Substrate.fresh(baseSubstrate) },
+		situations: adviceFeatures satisfies ReadonlyArray<Reached<AdviceFeature>>,
+		check:
+			({ substrate }, k: Case<AdviceFeature>) =>
+			(c) =>
+				Effect.provideServiceEffect(
+					Effect.sync(() => k.note(c.feature)).pipe(Effect.andThen(adviceOf(c.read, c.statistics))),
+					Substrate,
+					Effect.map(substrate, (taken) => taken.substrate)
+				),
+		oracle: {
+			kind: "postgresql",
+			name: "the scans pg_plan_advice generates advice for from the plan the read is planned to, against the read's own advice"
+		},
+		box: "the description and the privileges read over a schema of four units, the database doubled once, its catalogs as grown and analyzed",
+		kept: [],
+		kills: [
+			{
+				file: "packages/grizzle/src/adapter/admission/roles.ts",
+				original: '\t\tC.namespaceMemberAdvice,\n\t\t...C.armAdvice(judgedRelation, "relation"),',
+				replacement: '\t\t...C.armAdvice(judgedRelation, "relation"),',
+				why: "The privileges read's namespace members are read by any plan, a scan of pg_depend among them."
+			},
+			{
+				file: "packages/engine/src/sql/catalog.ts",
+				original: "\t\t...sublinkAdvice(arm.core)\n",
+				replacement: "",
+				why: "A pinned arm's scalar reads are planned by the catalogs' statistics."
+			},
+			{
+				file: "packages/grizzle/src/adapter/admission/roles.ts",
+				original:
+					'\tC.cast(C.catalogCall("to_regrole", [C.catalogCall("quote_ident", [C.param(1, "text")])]), "oid")',
+				replacement: '\tC.roleOid(C.param(1, "text"))',
+				why: "The grantee is read from pg_roles, a scan of pg_authid, every role of the cluster."
 			}
 		]
 	}

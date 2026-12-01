@@ -209,11 +209,13 @@ const judgedRelation: C.PinnedArm = (() => {
 const judgedRelations = (): C.CatalogCte =>
 	C.cte("relation", ["oid", "relkind"], C.select(judgedRelation.core))
 
-/** The grantee's oid, read from the privileges read's grantee CTE. */
-const granteeOid = (): C.CatalogExpr => {
-	const r = C.fromCte("grantee", "r")
-	return C.scalar(C.query([r.col("oid")], [r.item], undefined))
-}
+/**
+ * The grantee's oid, the role $1 names, quoted and resolved by to_regrole, a lookup of the role's syscache by its name
+ * (pg_authid_rolname_index on a miss), never a read of pg_roles, whose plan would read pg_authid as its statistics
+ * choose, every role of the cluster; NULL for a name no role holds, which every privilege function answers NULL of.
+ */
+const granteeOid = (): C.CatalogExpr =>
+	C.cast(C.catalogCall("to_regrole", [C.catalogCall("quote_ident", [C.param(1, "text")])]), "oid")
 
 /** The kinds of relation a table privilege applies to. */
 const privilegedRelations = C.letters(["r", "p", "m", "v", "f"])
@@ -502,7 +504,6 @@ const privilegesSelect = (): {
 	readonly select: C.CatalogSelect
 	readonly advice: ReadonlyArray<string>
 } => {
-	const r = C.from("pg_roles", "r")
 	const u = C.fromRows(
 		[
 			C.catalogCall("unnest", [C.arrayParam(4, "text")]),
@@ -572,11 +573,6 @@ const privilegesSelect = (): {
 	)
 	const select = C.withCtes(
 		[
-			C.cte(
-				"grantee",
-				["oid"],
-				C.query([r.col("oid")], [r.item], C.eq(r.col("rolname"), C.param(1, "text")))
-			),
 			judgedMembers(),
 			judgedRelations(),
 			C.cte("held", ["family", "oid", "attname", "privilege"], heldUnion.select),
