@@ -1,7 +1,6 @@
 /** What the property of literal-opposite.test.ts reads: each place a bare literal meets a column, and its compile. */
 
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { Array as Arr, String as Str } from "effect"
 import { catchCompileError } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { identity } from "#compiler/core/identity.ts"
@@ -191,8 +190,8 @@ const compiled = (c: Placed): Result.Result<unknown, CompileError> => {
 }
 
 /**
- * The compile of a case: compiled, or refused for its literal, MalformedDescription naming the literal and the type it
- * is compared at, whether the compile returns the refusal or a builder throws it as it types the predicate; any other
+ * The compile of a case: compiled, or refused for its literal, MalformedDescription's literalOutside naming the literal
+ * and the type it is compared at, for its digits, whether the compile returns the refusal or a builder throws it as it types the predicate; any other
  * refusal is its own message.
  */
 export type Verdict =
@@ -202,8 +201,12 @@ export type Verdict =
 
 const verdictOfError = (c: Placed, error: CompileError): Verdict => {
 	const { reason } = error
+	const [literal, type] = refusedFor(c)
 	return reason._tag === "MalformedDescription" &&
-		Arr.every(refusedFor(c), (named) => Str.includes(named)(reason.what))
+		reason.what.kind === "literalOutside" &&
+		reason.what.outside.literal === literal &&
+		reason.what.outside.type === type &&
+		reason.what.outside.fault === "digits"
 		? { kind: "refused for its digits" }
 		: { kind: "refused otherwise", message: error.message }
 }

@@ -136,7 +136,7 @@ export const computeKeptCases = boxAgreement(computeKept, {
 		{
 			file: "test/support/agreement/compute.ts",
 			original:
-				'\t\treturn Str.includes(" has more digits than ")(text)\n\t\t\t? engineDecides.digits\n\t\t\t: engineDecides.literal\n',
+				'\t\treturn reason.what.outside.fault === "digits" ? engineDecides.digits : engineDecides.literal\n',
 			replacement: "\t\treturn undefined\n",
 			why: "A bare literal compared with a term that does not hold it as written is a refusal the types share: the kept guard's bounds of more digits than cell.dec's numeric(10, 2) holds are held to a refusal the types never state, which they admit, and the property fails."
 		},

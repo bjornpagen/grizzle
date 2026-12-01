@@ -43,7 +43,7 @@ const Held = schema(
 )
 
 /** The type a read of one holder's id delivers: its column's own. */
-const deliveredBy = (holder: Refinement): ScalarType => {
+export const deliveredBy = (holder: Refinement): ScalarType => {
 	const read = query(Held).rule((r) => {
 		const { child } = v(holders[holder], "held")
 		return r.match(holders[holder], { n: r.param("n", int8), child }).find({ child })
@@ -181,3 +181,6 @@ export const paramOf = (c: ParamCase): Result.Result<ScalarType, CompileError> =
 
 /** The declared refinement's own type, which the parameter's rows take. */
 export const declaredTypeOf = (c: ParamCase): ScalarType => deliveredBy(c.declared)
+
+/** The type the query bound to a case's parameter delivers: its holder's own. */
+export const deliveredTypeOf = (c: ParamCase): ScalarType => deliveredBy(c.delivered)

@@ -7,7 +7,7 @@ import { Array as Arr, Effect, Option, Record as Rec, Result, String as Str } fr
 import { collectInputs } from "#adapter/apply/collect.ts"
 import { readParams } from "#adapter/reader/params.ts"
 import { bindFrame } from "#adapter/wire/batch.ts"
-import { CompileError, type CompileReason } from "#compiler/core/errors.ts"
+import { CompileError, type CompileReason, compileReasonText } from "#compiler/core/errors.ts"
 import { unkeyedAggregateRefusals } from "#compiler/core/refusals.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
 import { isSequence } from "#compiler/ir/family.ts"
@@ -2345,7 +2345,8 @@ const claimOf = (reason: CompileReason, spec: CaseSpec): Claim => {
 		return { kind: "refusal", refusal: reason.refusal }
 	}
 	if (reason._tag === "MalformedDescription") {
-		return Str.startsWith("one query under each read-back name")(reason.what)
+		const what = compileReasonText(reason)
+		return Str.startsWith("one query under each read-back name")(what)
 			? {
 					kind: "refusal",
 					refusal:
@@ -2353,18 +2354,17 @@ const claimOf = (reason: CompileReason, spec: CaseSpec): Claim => {
 							? "a read-back name reads one query: this ChangeSet already reads this name, over rows of another type"
 							: "a read-back name reads one query: the ChangeSets read one name over rows of two types"
 				}
-			: Str.includes("closed relation")(reason.what) ||
-				  Str.includes("derived relation")(reason.what)
+			: Str.includes("closed relation")(what) || Str.includes("derived relation")(what)
 				? {
 						kind: "refusal",
 						refusal:
 							"a ChangeSet writes only the ordinary relations of its schema and the world relations its role writes"
 					}
-				: Str.includes("levels of one schema")(reason.what)
+				: Str.includes("levels of one schema")(what)
 					? { kind: "refusal", refusal: "the ChangeSets' schemas are not levels of one another" }
-					: Str.startsWith("a literal of")(reason.what)
+					: Str.startsWith("a literal of")(what)
 						? { kind: "refusal", refusal: "the query's head is not a fact of the relation" }
-						: { kind: "prose", why: `the engine: ${oneLine(reason.what)}` }
+						: { kind: "prose", why: `the engine: ${oneLine(what)}` }
 	}
 	if (reason._tag === "UnstatedKey") {
 		return {
@@ -2374,7 +2374,7 @@ const claimOf = (reason: CompileReason, spec: CaseSpec): Claim => {
 		}
 	}
 	if (reason._tag === "UnsupportedOperation") {
-		const refusal = unplannedOf(reason.capability)
+		const refusal = unplannedOf(compileReasonText(reason))
 		if (refusal !== undefined) {
 			return { kind: "refusal", refusal }
 		}

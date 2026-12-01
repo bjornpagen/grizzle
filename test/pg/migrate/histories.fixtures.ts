@@ -1175,7 +1175,9 @@ const exchange = (h: History, before: Model, p: Params["exchange a login's and a
 		const error = drafted.failure
 		const reason = error.reason
 		assert.ok(
-			reason._tag === "UnsupportedOperation" && reason.capability === loginRoleExchange,
+			reason._tag === "UnsupportedOperation" &&
+				reason.capability.kind === "prose" &&
+				reason.capability.sentence === loginRoleExchange,
 			`step ${h.steps}: the exchange is refused as another unsupported change`
 		)
 		const roles = worldRoles(before, h.plan)

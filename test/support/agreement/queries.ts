@@ -3566,7 +3566,8 @@ const refusalOf = (spec: QuerySpec, reason: CompileReason): RefusedQuery | undef
 		case "refiningBinding":
 			return malformed &&
 				Str.startsWith("r.match(Cell)")(label) &&
-				Str.startsWith("a variable bound to fields of its own type")(reason.what)
+				reason.what.kind === "prose" &&
+				Str.startsWith("a variable bound to fields of its own type")(reason.what.sentence)
 				? prose("a variable bound at a field of another type over its base")
 				: undefined
 		case "clean":

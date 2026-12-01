@@ -4,7 +4,7 @@ import type { Source } from "@bjornpagen/testing/source"
 import { keep, type Swarm, swarm, swarmChoice } from "@bjornpagen/testing/swarm"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Option, Record as Rec, Result, String as Str } from "effect"
-import { CompileError, type CompileReason } from "#compiler/core/errors.ts"
+import { CompileError, type CompileReason, compileReasonText } from "#compiler/core/errors.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
 import { toCalendarDate } from "#compiler/ir/date.ts"
 import type { ParamDecl } from "#compiler/ir/products.ts"
@@ -2623,36 +2623,37 @@ const claimOf = (reason: CompileReason): Claim => {
 			: { kind: "refusal", refusal }
 	}
 	if (reason._tag === "MalformedDescription") {
-		return Str.startsWith(familyRefusal)(reason.what)
+		const what = compileReasonText(reason)
+		return Str.startsWith(familyRefusal)(what)
 			? { kind: "refusal", refusal: familyRefusal }
-			: Str.includes("a literal never stands first")(reason.what)
+			: Str.includes("a literal never stands first")(what)
 				? {
 						kind: "refusal",
 						refusal: "a term first: a literal takes its place opposite a term, never first"
 					}
-				: Str.startsWith("the range's own endpoint descriptor")(reason.what)
+				: Str.startsWith("the range's own endpoint descriptor")(what)
 					? {
 							kind: "refusal",
 							refusal:
 								"the range's own endpoint descriptor: a descriptor of another type is no endpoint of the range"
 						}
-					: { kind: "prose", why: `the engine: ${oneLine(reason.what)}` }
+					: { kind: "prose", why: `the engine: ${oneLine(what)}` }
 	}
 	if (reason._tag === "UnsupportedOperation") {
-		return Str.startsWith("cast:")(reason.capability)
+		const capability = compileReasonText(reason)
+		return Str.startsWith("cast:")(capability)
 			? {
 					kind: "refusal",
 					refusal: "PostgreSQL has no cast between these types that grizzle admits"
 				}
-			: (Str.startsWith("ordering:")(reason.capability) ||
-						Str.startsWith("minMax:")(reason.capability)) &&
-				  Str.includes("unordered code ")(reason.capability)
+			: (Str.startsWith("ordering:")(capability) || Str.startsWith("minMax:")(capability)) &&
+				  Str.includes("unordered code ")(capability)
 				? {
 						kind: "refusal",
 						refusal:
 							"a closed id of a closed.unordered roster has no order: declare its roster closed.ordered to compare or order by its handles"
 					}
-				: { kind: "prose", why: `the engine: ${oneLine(reason.capability)}` }
+				: { kind: "prose", why: `the engine: ${oneLine(capability)}` }
 	}
 	if (reason._tag === "Refused") {
 		return Option.match(
@@ -2973,19 +2974,19 @@ const decidedBy = (thrown: unknown): DecidedNote | undefined => {
 	if (reason._tag === "GeneratedRefused" && reason.rule.kind === "disjoint") {
 		return engineDecides.language
 	}
+	if (
+		reason._tag === "MalformedDescription" &&
+		reason.what.kind === "literalOutside" &&
+		reason.what.place.kind === "comparison"
+	) {
+		return reason.what.outside.fault === "digits" ? engineDecides.digits : engineDecides.literal
+	}
 	const text =
-		reason._tag === "MalformedDescription"
-			? reason.what
-			: reason._tag === "UnsupportedOperation"
-				? reason.capability
-				: undefined
+		reason._tag === "MalformedDescription" || reason._tag === "UnsupportedOperation"
+			? compileReasonText(reason)
+			: undefined
 	if (text === undefined) {
 		return undefined
-	}
-	if (Str.startsWith("a literal compared with ")(text)) {
-		return Str.includes(" has more digits than ")(text)
-			? engineDecides.digits
-			: engineDecides.literal
 	}
 	return Str.startsWith("a literal of exact ")(text) && Str.includes(" lies outside exact ")(text)
 		? engineDecides.literal

@@ -54,11 +54,13 @@
  * admitted and refused, for the fourth.
  */
 
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, assertVariant } from "@bjornpagen/testing/assert"
 import { type Reached as ReachedOf } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
+import { assertThat, fieldsAre, unorderedElementsAre, where } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
+import type { BoundColumn, LiteralOutsideFault } from "#compiler/core/causes.ts"
 import { refused } from "#test/support/assert.ts"
 import {
 	amountSchemaOf,
@@ -204,12 +206,15 @@ export const aRuleOverAQueryCompilesWheneverTheBuildersAdmitItCorrelatingTextsOf
  * the bare literal, is refused for (scalar/compute/literal.ts oppositeLiteralProblem): the infinities, and one past
  * numeric(p, s)'s greatest precision or scale. NaN is a value of numeric(4, 2), and 1.5 is 1.50.
  */
-const outsideAmount: ReadonlySet<string> = new Set([
-	"Infinity",
-	"-Infinity",
-	"past precision",
-	"past scale"
+const outsideAmount: ReadonlyMap<string, LiteralOutsideFault> = new Map([
+	["Infinity", "outside"],
+	["-Infinity", "outside"],
+	["past precision", "digits"],
+	["past scale", "digits"]
 ])
+
+/** Amount's amount's type, as a refusal names it (ir/scalar.ts typeLabel). */
+const amountType = "numeric(4,2)"
 
 /**
  * Whether a case's definition binds one variable to Amount's numeric(4, 2) and to the column a Numeric head literal
@@ -255,17 +260,28 @@ export const aRuleOverAQueryCompilesWheneverTheBuildersAdmitItAHeadLiteralReadWh
 				const compiled = compiledOf(
 					c.literal === "text" ? tagSchemaOf(c) : amountSchemaOf(c, decimalOf[c.literal])
 				)
-				if (
-					bindsAcrossNumerics(c) ||
-					(c.literal !== "text" && c.rule === "selection" && outsideAmount.has(c.literal))
-				) {
-					refused(
-						compiled,
-						"MalformedDescription",
-						bindsAcrossNumerics(c)
-							? `${Formatter.format(c)}: one variable bound to Amount's numeric(4,2) and the literal's computed numeric, neither guaranteeing the other, is refused`
-							: `${Formatter.format(c)}: Read's selection compares Amount's numeric(4,2) with a literal no value of it, refused for it`
+				if (bindsAcrossNumerics(c)) {
+					const why = `${Formatter.format(c)}: one variable bound to Amount's numeric(4,2) and the literal's computed numeric, neither guaranteeing the other, is refused naming both`
+					const { reason } = refused(compiled, "MalformedDescription", why)
+					assertVariant(reason, "_tag", "MalformedDescription", why)
+					assertVariant(reason.what, "kind", "incomparableBinding", why)
+					assertThat(
+						reason.what.columns,
+						unorderedElementsAre([
+							fieldsAre<BoundColumn>({ column: "amount", type: amountType }),
+							where("whose type", (b: BoundColumn) => b.type === amountType, false)
+						]),
+						why
 					)
+					return
+				}
+				const fault = c.literal === "text" ? undefined : outsideAmount.get(c.literal)
+				if (fault !== undefined && c.rule === "selection") {
+					const why = `${Formatter.format(c)}: Read's selection compares Amount's numeric(4,2) with a literal no value of it, refused for it`
+					const { reason } = refused(compiled, "MalformedDescription", why)
+					assertVariant(reason, "_tag", "MalformedDescription", why)
+					assertVariant(reason.what, "kind", "literalOutside", why)
+					assertThat(reason.what.outside, fieldsAre({ type: amountType, fault }), why)
 					return
 				}
 				assert.deepEqual(

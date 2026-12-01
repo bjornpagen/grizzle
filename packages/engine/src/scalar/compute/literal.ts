@@ -1,6 +1,7 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { floatSpecials, isFloatSpecialName, taggedValueOf } from "#compiler/core/canonical.ts"
+import type { LiteralOutsideFault, LiteralOutside } from "#compiler/core/causes.ts"
 import { isSha256Text, sha256FromText, sha256Octets, sha256Text } from "#compiler/core/digest.ts"
 import { isRecord } from "#compiler/core/record.ts"
 import { floatLiteral, VectorText, vectorTag } from "#compiler/ir/carriers.ts"
@@ -145,16 +146,22 @@ const decimalOfLiteral = (value: LiteralDesc): Result.Result<Numeric, unknown> =
  * (irLiteral). A stored value, an insert's field or a default, meets its
  * column's type as an assignment does (irLiteral).
  */
-export const oppositeLiteralProblem = (value: LiteralDesc, t: ScalarType): string | undefined => {
+export const oppositeLiteralProblem = (
+	value: LiteralDesc,
+	t: ScalarType
+): LiteralOutside | undefined => {
 	const base = baseOf(t)
-	const more = (shown: string) =>
-		`${shown} has more digits than ${typeLabel(t)} holds, which a comparison reads as written, never rounded`
+	const outside = (literal: string, fault: LiteralOutsideFault): LiteralOutside => ({
+		literal,
+		type: typeLabel(t),
+		fault
+	})
 	if (base.carrier === "float4") {
 		if (typeof value !== "number") {
 			return undefined
 		}
 		const real = parseReal(value)
-		return !real.ok && real.error === "float4Inexact" ? more(String(value)) : undefined
+		return !real.ok && real.error === "float4Inexact" ? outside(String(value), "digits") : undefined
 	}
 	if (base.carrier !== "numeric" || base.typmod === undefined || typeof value === "number") {
 		return undefined
@@ -168,28 +175,38 @@ export const oppositeLiteralProblem = (value: LiteralDesc, t: ScalarType): strin
 		return undefined
 	}
 	const shown = parsed.value.toString()
-	return exact.error === "numericScale" || exact.error === "numericOverflow"
-		? more(shown)
-		: `${shown} is no value of ${typeLabel(t)}`
+	return outside(
+		shown,
+		exact.error === "numericScale" || exact.error === "numericOverflow" ? "digits" : "outside"
+	)
 }
 
 /**
- * The typed IR literal of a bare literal opposite a term of type `t`, at t as written (oppositeLiteralProblem), or why
- * it is no value of t: a selector's, which fixes its field at it.
+ * Why a literal is no value of the type it meets (LiteralMeeting): its host kind or range is none of the type's, as
+ * irLiteral states it (`host`); or, compared, the type does not hold it as written (`outside`, oppositeLiteralProblem).
  */
-export const oppositeLiteral = (
+export type LiteralMiss =
+	| { readonly kind: "host"; readonly what: string }
+	| { readonly kind: "outside"; readonly outside: LiteralOutside }
+
+/** The typed IR literal of a literal at `t` as a value it states (irLiteral), or why its host kind is none of t's. */
+const hostLiteral = (value: LiteralDesc, t: ScalarType): Result.Result<TypedLiteral, LiteralMiss> =>
+	Result.mapError(irLiteral(value, t), (what) => ({ kind: "host", what }))
+
+/** `literal`, the host literal of `value` at `t`, where t holds `value` as written (oppositeLiteralProblem). */
+const asWritten = (
 	value: LiteralDesc,
-	t: ScalarType
-): Result.Result<TypedLiteral, string> =>
-	Result.flatMap(irLiteral(value, t), (literal) => {
-		const problem = oppositeLiteralProblem(value, t)
-		return problem === undefined ? Result.ok(literal) : Result.err(problem)
-	})
+	t: ScalarType,
+	literal: TypedLiteral
+): Result.Result<TypedLiteral, LiteralMiss> => {
+	const outside = oppositeLiteralProblem(value, t)
+	return outside === undefined ? Result.ok(literal) : Result.err({ kind: "outside", outside })
+}
 
 /**
  * How a literal meets the type it is typed at: `compared`, a bare literal opposite a term in a comparison, a match's
  * binding, a negated match's, a side's selector or a predicate's operand, a value of the term's type as written
- * (oppositeLiteral); `stored`, every other, a value it states at the type, an insert's field, a default, a bound
+ * (oppositeLiteralProblem); `stored`, every other, a value it states at the type, an insert's field, a default, a bound
  * constant, a head's literal or an arithmetic operand, which an assignment coerces to its typmod (irLiteral). Each
  * reader states which it reads.
  */
@@ -200,8 +217,12 @@ export const literalAt: {
 	readonly [M in LiteralMeeting]: (
 		value: LiteralDesc,
 		t: ScalarType
-	) => Result.Result<TypedLiteral, string>
-} = { stored: (value, t) => irLiteral(value, t), compared: (value, t) => oppositeLiteral(value, t) }
+	) => Result.Result<TypedLiteral, LiteralMiss>
+} = {
+	stored: (value, t) => hostLiteral(value, t),
+	compared: (value, t) =>
+		Result.flatMap(hostLiteral(value, t), (literal) => asWritten(value, t, literal))
+}
 
 /**
  * The typed IR literal of an admitted closed relation's cell at its field's type (ir/desc.ts AdmittedClosedRelation):

@@ -3564,11 +3564,17 @@ export class Checker {
 				})
 			}
 			if (!guarantees(delivered.type, f.type, this.patterns)) {
-				refuse(
-					"MalformedDescription",
-					childLoc(loc, f.name),
-					`a query delivering ${f.name} of ${typeLabel(f.type)} for relation parameter ${name}; it delivers ${typeLabel(delivered.type)}, which ${typeLabel(f.type)} does not hold every value of: deliver ${f.name} at ${typeLabel(f.type)}, or declare the field at the type the query delivers`
-				)
+				refuseWith({
+					_tag: "MalformedDescription",
+					at: childLoc(loc, f.name),
+					what: {
+						kind: "widerDelivery",
+						parameter: name,
+						field: f.name,
+						declared: typeLabel(f.type),
+						delivered: typeLabel(delivered.type)
+					}
+				})
 			}
 		}
 		if (stray.length > 0) {
@@ -4448,11 +4454,15 @@ class RuleCheck {
 			columns.every((d) => guarantees(c.type, d.type, this.cx.patterns))
 		)?.type
 		if (settled === undefined) {
-			return refuse(
-				"MalformedDescription",
-				loc,
-				`variable ${slot.name} bound to columns no one of whose types guarantees the others' (${columns.map((c) => `${c.at}'s ${c.column} of ${typeLabel(c.type)}`).join(", ")}): bind it at one type, or Type.cast a column to another's`
-			)
+			return refuseWith({
+				_tag: "MalformedDescription",
+				at: loc,
+				what: {
+					kind: "incomparableBinding",
+					variable: slot.name,
+					columns: columns.map((c) => ({ at: c.at, column: c.column, type: typeLabel(c.type) }))
+				}
+			})
 		}
 		if (sameScalarType(settled, provisional)) {
 			return

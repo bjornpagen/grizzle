@@ -26,6 +26,13 @@ import {
 	roleRuleText,
 	type ScopeRule,
 	scopeRuleText,
+	type UnsupportedCapability,
+	unsupportedCapabilityText,
+	type FoldRule,
+	type LawCapability,
+	lawCapabilityText,
+	type Malformation,
+	malformationText,
 	type StaleCause,
 	staleDerivedReadText,
 	type UncheckedDelta,
@@ -447,7 +454,8 @@ const keyRefusalText = (key: KeyRefusal): string => keyFaultText(key.subject, ke
  *
  * - `Refused`: the user's schema or program value breaks a rule the types name too, `refusal`, the message of the one
  *   vocabulary (core/refusals.ts) the type's Refusal names, verbatim; `at` locates what it names.
- * - `MalformedDescription`: the user's schema or program value is malformed: `what` is the rule it breaks.
+ * - `MalformedDescription`: the user's schema or program value is malformed: `what` is the rule it breaks, with the
+ *   facts it names (core/causes.ts Malformation).
  * - `MalformedArtifact`: what grizzle reads back (Artifact) is malformed at `at`: `what` is the rule it breaks.
  * - `ArtifactFormat`: a file grizzle reads back, a committed snapshot or a served file (core/format.ts FormattedFile),
  *   records another format than this grizzle's, `expected`, or none: `recorded`, what it records, refused at its
@@ -558,7 +566,7 @@ const keyRefusalText = (key: KeyRefusal): string => keyFaultText(key.subject, ke
  */
 export type CompileReason =
 	| { readonly _tag: "Refused"; readonly at: SourceLoc; readonly refusal: Refused }
-	| { readonly _tag: "MalformedDescription"; readonly at: SourceLoc; readonly what: string }
+	| { readonly _tag: "MalformedDescription"; readonly at: SourceLoc; readonly what: Malformation }
 	| {
 			readonly _tag: "MalformedArtifact"
 			readonly artifact: Artifact
@@ -572,10 +580,18 @@ export type CompileReason =
 			readonly recorded: RecordedFormat
 			readonly expected: string
 	  }
-	| { readonly _tag: "UnsupportedOperation"; readonly at: SourceLoc; readonly capability: string }
+	| {
+			readonly _tag: "UnsupportedOperation"
+			readonly at: SourceLoc
+			readonly capability: UnsupportedCapability
+	  }
 	| { readonly _tag: "UndeclaredDrop"; readonly at: SourceLoc; readonly dropped: Named }
 	| { readonly _tag: "Misdeclared"; readonly at: SourceLoc; readonly misdeclared: Misdeclaration }
-	| { readonly _tag: "UnsupportedLawFamily"; readonly at: SourceLoc; readonly capability: string }
+	| {
+			readonly _tag: "UnsupportedLawFamily"
+			readonly at: SourceLoc
+			readonly capability: LawCapability
+	  }
 	| { readonly _tag: "UnrepresentableKey"; readonly keys: NonEmptyReadonlyArray<KeyRefusal> }
 	| {
 			readonly _tag: "FoldOverProjection"
@@ -833,10 +849,16 @@ const namedSideText = (named: NamedSide): string => `delta.${named.side}(${named
 const readBackCrossingText = (read: string, delta: NamedSide): string =>
 	`read-back ${read} reads ${namedSideText(delta)}, which more than one statement of the write makes, or which a statement of another stratum nets against, so it is the rows of no one statement, inside which the read-back would read it or out of which it would carry it: write ${delta.relation} in one action of one stratum, or read ${delta.relation} back by its key after the change`
 
-/** The reasons whose one fact is a sentence: built by prose (a check's or builder's refusal helper). */
+/**
+ * The reasons a sentence states: those whose one fact is the sentence, and those whose sentence is one kind of their
+ * fact, `prose`, beside the kinds that name their facts (Malformation, UnsupportedCapability, LawCapability). Built by prose (a
+ * check's or builder's refusal helper).
+ */
 export type ProseTag =
 	| Extract<CompileReason, { readonly capability: string }>["_tag"]
 	| "MalformedDescription"
+	| "UnsupportedOperation"
+	| "UnsupportedLawFamily"
 
 /**
  * A name a draft's declarations speak of, as `--rename` and `--drop` spell it (namedSpelling): a relation
@@ -983,30 +1005,41 @@ const unstatedKeyText = (
 }
 
 /**
- * What a rule finds broken, before where: a rule the types name too, `refusal` (Refused), or one in the rule's own
- * words, `what` (MalformedDescription).
+ * What a fold's rule finds broken, before where: a rule the types name too, `refusal` (Refused), or one only the engine
+ * names, `rule` (FoldRule, a MalformedDescription).
  */
 export type RuleBreach =
 	| { readonly kind: "named"; readonly refusal: Refused }
-	| { readonly kind: "prose"; readonly what: string }
+	| { readonly kind: "fold"; readonly rule: FoldRule }
 
 /** A breach of a rule the types name too. */
 export const namedBreach = (refusal: Refused): RuleBreach => ({ kind: "named", refusal })
 
-/** A breach of a rule in its own words. */
-export const proseBreach = (what: string): RuleBreach => ({ kind: "prose", what })
+/** A breach of a fold's rule only the engine names. */
+export const foldBreach = (rule: FoldRule): RuleBreach => ({ kind: "fold", rule })
 
 /** The reason a breach found at `at` is. */
 export const breachReason = (at: SourceLoc, breach: RuleBreach): CompileReason =>
 	breach.kind === "named"
 		? { _tag: "Refused", at, refusal: breach.refusal }
-		: { _tag: "MalformedDescription", at, what: breach.what }
+		: { _tag: "MalformedDescription", at, what: { kind: "fold", rule: breach.rule } }
 
 /** A reason whose one fact is the sentence `text`, at `at`. */
-export const prose = (tag: ProseTag, at: SourceLoc, text: string): CompileReason =>
-	tag === "MalformedDescription"
-		? { _tag: tag, at, what: text }
-		: { _tag: tag, at, capability: text }
+export const prose = (tag: ProseTag, at: SourceLoc, text: string): CompileReason => {
+	switch (tag) {
+		case "MalformedDescription":
+			return { _tag: tag, at, what: { kind: "prose", sentence: text } }
+		case "UnsupportedOperation":
+		case "UnsupportedLawFamily":
+			return { _tag: tag, at, capability: { kind: "prose", sentence: text } }
+		case "MissingDiscriminant":
+		case "AttachedParentUnbound":
+		case "AttachedPage":
+		case "DescribedHeadingMismatch":
+		case "DomainLiteral":
+			return { _tag: tag, at, capability: text }
+	}
+}
 
 /** Why an insert into `relation`, whose primary key holds a range, has no READ COMMITTED form (NoReadCommittedForm). */
 export const noReadCommittedFormText = (relation: string): string =>
@@ -1018,6 +1051,7 @@ export const compileReasonText = (reason: CompileReason): string => {
 		case "Refused":
 			return reason.refusal
 		case "MalformedDescription":
+			return malformationText(reason.what)
 		case "MalformedArtifact":
 			return reason.what
 		case "ArtifactFormat": {
@@ -1025,7 +1059,9 @@ export const compileReasonText = (reason: CompileReason): string => {
 			return `${problem}: ${recordedFormatText(reason.recorded, reason.expected)}: ${fix}`
 		}
 		case "UnsupportedOperation":
+			return unsupportedCapabilityText(reason.capability)
 		case "UnsupportedLawFamily":
+			return lawCapabilityText(reason.capability)
 		case "MissingDiscriminant":
 		case "AttachedParentUnbound":
 		case "AttachedPage":
@@ -1265,7 +1301,7 @@ export const undeclaredRelation = (at: SourceLoc, name: string): CompileReason =
 
 /** The user's schema or program value, malformed at `at`: `what` is the rule it breaks. */
 export const malformedDescription = (at: SourceLoc, what: string): CompileError =>
-	new CompileError({ _tag: "MalformedDescription", at, what })
+	new CompileError(prose("MalformedDescription", at, what))
 
 /** What grizzle reads back, `artifact`, malformed at the path `at`: `what` is the rule it breaks. */
 export const malformedArtifact = (artifact: Artifact, at: Path, what: string): CompileError =>
@@ -1286,7 +1322,7 @@ export const formatRefused = (file: FormattedFile, value: unknown): CompileError
 
 /** A capability the compiler does not have, refused at `at`. */
 export const unsupported = (at: SourceLoc, capability: string): CompileError =>
-	new CompileError({ _tag: "UnsupportedOperation", at, capability })
+	new CompileError(prose("UnsupportedOperation", at, capability))
 
 /** A drop no declaration names, at `at`. */
 export const undeclaredDrop = (at: SourceLoc, dropped: Named): CompileError =>

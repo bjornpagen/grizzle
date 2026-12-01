@@ -1036,3 +1036,269 @@ export const staleDerivedReadText = (read: {
 	const why = staleCauseText(read.member, read.cause)
 	return `${how}${carried}; ${derivedReaderText(read.reader)} reads it, a value grizzle draws again by refilling its family's groups, and ${why}`
 }
+
+/** A monoid a fold combines by (ir/desc.ts MonoidName), as a fold's refusal names it. */
+type FoldMonoid = "count" | "sum" | "or" | "twos" | "max" | "concat"
+
+/** How a field is written other than accumulated (ir/desc.ts Writing), as a fold's refusal names an accumulator's. */
+export type UnaccumulatedWriting =
+	| "caller"
+	| "instant"
+	| "generated"
+	| "keyGenerated"
+	| "drawn"
+	| "place"
+
+/**
+ * A running value a fold's side names (analysis/theory/families.ts RunningValue): a field of `relation` holding the
+ * value itself (`value`), or `digest`, the SHA-256 digest of `field`, a generated field of `relation`.
+ */
+export type RunningValueName =
+	| { readonly kind: "value"; readonly relation: string; readonly field: string }
+	| {
+			readonly kind: "digest"
+			readonly relation: string
+			readonly field: string
+			readonly digest: string
+	  }
+
+/**
+ * Why a fold's fields are not its monoid's, a rule only the engine names (check/fold.ts foldRule,
+ * analysis/theory/families.ts carrierOf):
+ * - `stepNamed`: a fold of `monoid`, which steps by one, whose step side names `value` after its group;
+ * - `stepUnnamed`: a fold of `monoid`, which steps by a value, whose step side names none;
+ * - `pairs`: a fold whose step names `pairs` (before, after) pairs, neither none nor one per plane of `planes`;
+ * - `endCarrier`: a fold whose end `end` is of `type`, a carrier `monoid` does not admit;
+ * - `accumulatorWriting`: an accumulator `field` written by `writing`, not accumulated;
+ * - `accumulatorStart`: an accumulator `field` that starts elsewhere than its monoid's identity;
+ * - `unalike`: a plane whose `before`, `after` and `end` name its running value and its digest unalike.
+ */
+export type FoldRule =
+	| { readonly kind: "stepNamed"; readonly monoid: FoldMonoid; readonly value: string }
+	| { readonly kind: "stepUnnamed"; readonly monoid: FoldMonoid }
+	| {
+			readonly kind: "pairs"
+			readonly monoid: FoldMonoid
+			readonly planes: number
+			readonly pairs: number
+	  }
+	| {
+			readonly kind: "endCarrier"
+			readonly monoid: FoldMonoid
+			readonly end: string
+			readonly type: string
+	  }
+	| {
+			readonly kind: "accumulatorWriting"
+			readonly field: string
+			readonly writing: UnaccumulatedWriting
+	  }
+	| { readonly kind: "accumulatorStart"; readonly field: string }
+	| {
+			readonly kind: "unalike"
+			readonly before: RunningValueName
+			readonly after: RunningValueName
+			readonly end: RunningValueName
+	  }
+
+/** A running value as a fold's refusal names it. */
+const runningValueText = (v: RunningValueName): string =>
+	v.kind === "digest"
+		? `${v.relation}.${v.digest} (the digest of ${v.field})`
+		: `${v.relation}.${v.field}`
+
+/** A fold rule's sentence: what the fold names, against its monoid's rule. */
+const foldRuleText = (rule: FoldRule): string => {
+	switch (rule.kind) {
+		case "stepNamed":
+			return `a ${rule.monoid} fold steps by one, so its step side names no value after its group; it names ${rule.value}`
+		case "stepUnnamed":
+			return `a ${rule.monoid} fold steps by a value: its step side names it after its group`
+		case "pairs":
+			return `a ${rule.monoid} fold's step names no accumulator or one (before, after) pair per plane, ${rule.planes}; it names ${rule.pairs}`
+		case "endCarrier":
+			return `a ${rule.monoid} fold's end of a carrier it admits; ${rule.end} is ${rule.type}`
+		case "accumulatorWriting":
+			return `a fold's accumulator is an accumulated field, filled on the host, or a text's SHA-256 digest, a generated field Crypto.sha256(row.v) over the accumulated v; ${rule.field} is written by ${rule.writing}`
+		case "accumulatorStart":
+			return `a fold's accumulator starts at its monoid's identity; ${rule.field} starts elsewhere`
+		case "unalike":
+			return `a fold's sides name a plane's before, after and end alike, each its running value or each its SHA-256 digest, since its axes pair a digest only with a digest; they name ${runningValueText(rule.before)}, ${runningValueText(rule.after)} and ${runningValueText(rule.end)}`
+	}
+}
+
+/** A column a variable is bound to, at the occurrence `at` that binds it, of `type` (a type label). */
+export interface BoundColumn {
+	readonly at: string
+	readonly column: string
+	readonly type: string
+}
+
+/**
+ * Where a bare literal meets a term whose type does not hold it as written: a comparison with the term
+ * (`comparison`), a side's selection on `relation`.`field` (`selection`), or a typed slot it is compared at, a match's
+ * binding or a predicate's operand (`slot`, scalar/compute/evaluate.ts admitLiteral).
+ */
+export type LiteralPlace =
+	| { readonly kind: "comparison" }
+	| { readonly kind: "selection"; readonly relation: string; readonly field: string }
+	| { readonly kind: "slot" }
+
+/**
+ * Why a bare literal is no value of the type it meets as written (scalar/compute/literal.ts oppositeLiteralProblem):
+ * it has more digits than the type holds (`digits`), or lies outside it otherwise, an infinity or NaN (`outside`).
+ */
+export type LiteralOutsideFault = "digits" | "outside"
+
+/**
+ * A bare literal `literal`, as its value is shown, opposite a term of `type`, which does not hold it as written
+ * (LiteralOutsideFault): a comparison reads it as written, never rounded.
+ */
+export interface LiteralOutside {
+	readonly literal: string
+	readonly type: string
+	readonly fault: LiteralOutsideFault
+}
+
+/** Where a literal meets a term of `type` that does not hold it as written: a literal refusal's opening. */
+const literalPlaceText = (place: LiteralPlace, type: string): string => {
+	switch (place.kind) {
+		case "comparison":
+			return `a literal compared with ${type}`
+		case "selection":
+			return `a selection on ${place.relation}.${place.field}`
+		case "slot":
+			return `a literal of ${type}`
+	}
+}
+
+/** Why `type` does not hold a literal as written: the clause after a literal refusal's place. */
+const literalOutsideText = (outside: LiteralOutside): string => {
+	switch (outside.fault) {
+		case "digits":
+			return `${outside.literal} has more digits than ${outside.type} holds, which a comparison reads as written, never rounded`
+		case "outside":
+			return `${outside.literal} is no value of ${outside.type}`
+	}
+}
+
+/**
+ * What makes a description malformed (MalformedDescription), each with the facts its sentence names:
+ * - `prose`: a rule in its own words, `sentence`, whose facts no field holds yet;
+ * - `incomparableBinding`: a variable bound to `columns`, no one of whose types guarantees the others'
+ *   (check/checker.ts settle);
+ * - `widerDelivery`: a query delivering `field` of relation parameter `parameter` at `delivered`, which `declared`, the
+ *   field's declared type, does not hold every value of (check/checker.ts deliversHeading);
+ * - `literalOutside`: a bare literal at `place` its term's type does not hold as written;
+ * - `fold`: a fold's fields that are not its monoid's (FoldRule).
+ */
+export type Malformation =
+	| { readonly kind: "prose"; readonly sentence: string }
+	| {
+			readonly kind: "incomparableBinding"
+			readonly variable: string
+			readonly columns: ReadonlyArray<BoundColumn>
+	  }
+	| {
+			readonly kind: "widerDelivery"
+			readonly parameter: string
+			readonly field: string
+			readonly declared: string
+			readonly delivered: string
+	  }
+	| {
+			readonly kind: "literalOutside"
+			readonly place: LiteralPlace
+			readonly outside: LiteralOutside
+	  }
+	| { readonly kind: "fold"; readonly rule: FoldRule }
+
+/** A malformation's sentence. */
+export const malformationText = (m: Malformation): string => {
+	switch (m.kind) {
+		case "prose":
+			return m.sentence
+		case "incomparableBinding":
+			return `variable ${m.variable} bound to columns no one of whose types guarantees the others' (${m.columns.map((c) => `${c.at}'s ${c.column} of ${c.type}`).join(", ")}): bind it at one type, or Type.cast a column to another's`
+		case "widerDelivery":
+			return `a query delivering ${m.field} of ${m.declared} for relation parameter ${m.parameter}; it delivers ${m.delivered}, which ${m.declared} does not hold every value of: deliver ${m.field} at ${m.declared}, or declare the field at the type the query delivers`
+		case "literalOutside":
+			return `${literalPlaceText(m.place, m.outside.type)}: ${literalOutsideText(m.outside)}`
+		case "fold":
+			return foldRuleText(m.rule)
+	}
+}
+
+/**
+ * The bytes a concatenation's operands' patterns bound its result within: none, where an operand's pattern bounds no
+ * length (`unbounded`), or `bytes` (`bounded`).
+ */
+export type ConcatBound =
+	| { readonly kind: "unbounded" }
+	| { readonly kind: "bounded"; readonly bytes: number }
+
+/**
+ * What a compile does not support (UnsupportedOperation), each with the facts its sentence names:
+ * - `prose`: an operation in its own words, `sentence`, whose facts no field holds yet;
+ * - `unboundedResolve`: resolveReference in a query over texts whose patterns bound its target, a concatenation, at
+ *   `bound`, past `limit`, the bytes PostgreSQL builds a value of (scalar/compute/typing.ts resolveReference): a read
+ *   never fails on a value, so it is resolved in a domain predicate, row check or generated field.
+ */
+export type UnsupportedCapability =
+	| { readonly kind: "prose"; readonly sentence: string }
+	| { readonly kind: "unboundedResolve"; readonly limit: number; readonly bound: ConcatBound }
+
+/** What a compile does not support, as its sentence. */
+export const unsupportedCapabilityText = (c: UnsupportedCapability): string => {
+	switch (c.kind) {
+		case "prose":
+			return c.sentence
+		case "unboundedResolve":
+			return `resolveReference in a query over texts whose patterns bound the target within ${c.limit} bytes: its target is built by concatenation, which PostgreSQL refuses past 1 GB, and a read never fails on a value; ${c.bound.kind === "unbounded" ? "an operand's pattern bounds no length" : `the operands' patterns bound it at ${c.bound.bytes} bytes`}, so bound them, or resolve in a domain predicate, row check or generated field`
+	}
+}
+
+/**
+ * The repair of a law over an aggregate whose probes range a unit (LawCapability aggregateAcrossUnits): group within
+ * the unit, adding its fields to the grouping, where the groups themselves cross the units (`groupWithinUnit`); or
+ * bind the unit's fields in the law, read at `terms`, which leave them free (`bindUnit`).
+ */
+export type UnitRemedy =
+	| { readonly kind: "groupWithinUnit" }
+	| { readonly kind: "bindUnit"; readonly terms: Names }
+
+/**
+ * A law family a compile does not support (UnsupportedLawFamily), each with the facts its sentence names:
+ * - `prose`: a law in its own words, `sentence`, whose facts no field holds yet;
+ * - `aggregateAcrossUnits`: a rule over `relation`, which reads an aggregate grouped by `grouping` whose probes would
+ *   fold again every row across the units of `unit.relation`, keyed by `unit.fields`, and its repair (UnitRemedy)
+ *   (analysis/theory/query.ts refuseAggregatesAcrossUnits).
+ */
+export type LawCapability =
+	| { readonly kind: "prose"; readonly sentence: string }
+	| {
+			readonly kind: "aggregateAcrossUnits"
+			readonly relation: string
+			readonly grouping: Names
+			readonly unit: { readonly relation: string; readonly fields: Names }
+			readonly remedy: UnitRemedy
+	  }
+
+/** A law family a compile does not support, as its sentence. */
+export const lawCapabilityText = (c: LawCapability): string => {
+	switch (c.kind) {
+		case "prose":
+			return c.sentence
+		case "aggregateAcrossUnits": {
+			const grouping = c.grouping.join(", ")
+			const fields = c.unit.fields.join(", ")
+			const unit = c.unit.relation
+			switch (c.remedy.kind) {
+				case "groupWithinUnit":
+					return `a rule judged by its probes over an aggregate whose groups lie inside one unit; ${c.relation} reads an aggregate grouped by (${grouping}), whose groups do not hold ${unit}'s unit fields (${fields}), so a write would fold again every row of a group that crosses ${unit}'s units, its work growing with them however few rows it wrote: group within a unit, adding the unit's fields (${fields}) to the grouping`
+				case "bindUnit":
+					return `a rule judged by its probes over an aggregate read inside one unit; ${c.relation} is read at (${c.remedy.terms.join(", ")}), which leaves ${unit}'s unit fields (${fields}) free in its aggregate grouped by (${grouping}), so each probe would fold again every group at its terms across ${unit}'s units, its work growing with them however few rows a write wrote: bind the unit's fields (${fields}) in the law`
+			}
+		}
+	}
+}

@@ -280,9 +280,9 @@ export const aConcatenationTermStandsInAQueryExactlyWhereItsPartsBoundItsBytesWi
 			{
 				file: "packages/engine/src/scalar/compute/typing.ts",
 				original:
-					'\t\tif (bytes === undefined || bytes > byteaMaxLength) {\n\t\t\tthis.refusedAt(\n\t\t\t\t"query",\n\t\t\t\tat,\n\t\t\t\t`concat in a query',
+					'\t\tif (bytes === undefined || bytes > byteaMaxLength) {\n\t\t\tthis.refusedAt("query", at, {\n\t\t\t\tkind: "prose",\n\t\t\t\tsentence: `concat in a query',
 				replacement:
-					'\t\tif (bytes === undefined) {\n\t\t\tthis.refusedAt(\n\t\t\t\t"query",\n\t\t\t\tat,\n\t\t\t\t`concat in a query',
+					'\t\tif (bytes === undefined) {\n\t\t\tthis.refusedAt("query", at, {\n\t\t\t\tkind: "prose",\n\t\t\t\tsentence: `concat in a query',
 				why: "A query holds a concatenation whose parts' bounds sum past the most bytes one varlena holds, so a read of long enough texts fails on its value, where it must be refused where it compiles."
 			},
 			{

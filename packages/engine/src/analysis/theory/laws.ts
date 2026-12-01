@@ -67,6 +67,7 @@ import {
 	catchRefusal,
 	ownedText,
 	refuse,
+	refuseWith,
 	unwrap,
 	withoutSourceLocs
 } from "#compiler/core/canonical.ts"
@@ -120,7 +121,7 @@ import type { RelNode } from "#compiler/ir/rel.ts"
 import { conservativeMeta, type HeadingColumn } from "#compiler/ir/rel.ts"
 import { baseOf, type DomainInfo, type ScalarType, rangeOf } from "#compiler/ir/scalar.ts"
 import { countOverload, unaryOverload } from "#compiler/scalar/aggregate.ts"
-import { irLiteral, oppositeLiteral } from "#compiler/scalar/compute/literal.ts"
+import { irLiteral, oppositeLiteralProblem } from "#compiler/scalar/compute/literal.ts"
 import {
 	type LowerEnv,
 	type Lowered,
@@ -810,16 +811,32 @@ export class LawSides {
 		loc: SourceLoc
 	): ResolvedSelector | undefined {
 		const col = relationField(r, field, loc)
-		const at = oppositeLiteral(literal.value, col.type)
+		const typed = irLiteral(literal.value, col.type)
+		const outside = typed.ok ? oppositeLiteralProblem(literal.value, col.type) : undefined
 		if (literal.type === undefined) {
-			if (!at.ok) {
-				return refuse("MalformedDescription", loc, `a selection on ${r.name}.${field}: ${at.error}`)
+			if (!typed.ok) {
+				return refuse(
+					"MalformedDescription",
+					loc,
+					`a selection on ${r.name}.${field}: ${typed.error}`
+				)
 			}
-			return { column: field, value: at.value, col }
+			if (outside !== undefined) {
+				return refuseWith({
+					_tag: "MalformedDescription",
+					at: loc,
+					what: {
+						kind: "literalOutside",
+						place: { kind: "selection", relation: r.name, field },
+						outside
+					}
+				})
+			}
+			return { column: field, value: typed.value, col }
 		}
 		const own = irLiteral(literal.value, this.type(literal.type, loc))
-		return at.ok && own.ok && canonicalEquals(own.value, at.value)
-			? { column: field, value: at.value, col }
+		return typed.ok && outside === undefined && own.ok && canonicalEquals(own.value, typed.value)
+			? { column: field, value: typed.value, col }
 			: undefined
 	}
 

@@ -257,7 +257,7 @@ export const sourceLocRelocatesARefusalInsideAValueByPrefixingItsPathKeepingItsL
 					assert.deepEqual(moved.reason, {
 						_tag: "MalformedDescription",
 						at: sitedLoc(label, [...prefix, ...path], site),
-						what: "a planted rule"
+						what: { kind: "prose", sentence: "a planted rule" }
 					})
 				}),
 		oracle: { kind: "specification", name: "the location built at the prefixed path" },

@@ -11,8 +11,10 @@ import {
 } from "@bjornpagen/grizzle-text/text"
 import { resolveReference } from "@bjornpagen/grizzle-text/uri"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
-import { regexTextMaxBytes } from "#compiler/core/errors.ts"
+import type { LiteralOutside } from "#compiler/core/causes.ts"
+import { type CompileReason, prose, regexTextMaxBytes } from "#compiler/core/errors.ts"
 import type { ExprId, ParamId } from "#compiler/core/ids.ts"
+import type { SourceLoc } from "#compiler/core/loc.ts"
 import { sha256Digest } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
 import { declaredOrder } from "#compiler/ir/codes.ts"
@@ -1497,11 +1499,27 @@ type LiteralJudgment =
 	| { readonly kind: "refinements"; readonly patterns: PatternReads }
 	| { readonly kind: "shape" }
 
-/** A literal's refusal at a typed slot. */
-interface LiteralRefusal {
-	readonly reason: "MalformedDescription" | "DomainLiteral" | "UnsupportedOperation"
-	readonly capability: string
-}
+/**
+ * A literal's refusal at a typed slot: in a sentence, of `reason` (`prose`), or a literal compared at a type that does
+ * not hold it as written (`outside`, a MalformedDescription's literalOutside).
+ */
+type LiteralRefusal =
+	| {
+			readonly kind: "prose"
+			readonly reason: "MalformedDescription" | "DomainLiteral" | "UnsupportedOperation"
+			readonly capability: string
+	  }
+	| { readonly kind: "outside"; readonly outside: LiteralOutside }
+
+/** The reason a literal's refusal at a typed slot is, found at `at`. */
+export const literalRefusalReason = (refusal: LiteralRefusal, at: SourceLoc): CompileReason =>
+	refusal.kind === "prose"
+		? prose(refusal.reason, at, refusal.capability)
+		: {
+				_tag: "MalformedDescription",
+				at,
+				what: { kind: "literalOutside", place: { kind: "slot" }, outside: refusal.outside }
+			}
 
 /**
  * The pure evaluator of a check's scalar expression IR over exact carriers: the language's one semantics, on the host.
@@ -1543,10 +1561,15 @@ export const admitLiteral = (
 ): Result.Result<TypedLiteral, LiteralRefusal> => {
 	const typed = literalAt[meeting](value, type)
 	if (!typed.ok) {
-		return Result.err({
-			reason: "MalformedDescription",
-			capability: `a literal of ${typeLabel(type)}: ${typed.error}`
-		})
+		return Result.err(
+			typed.error.kind === "outside"
+				? typed.error
+				: {
+						kind: "prose",
+						reason: "MalformedDescription",
+						capability: `a literal of ${typeLabel(type)}: ${typed.error.what}`
+					}
+		)
 	}
 	return judgment.kind === "shape"
 		? Result.ok(typed.value)
@@ -1570,12 +1593,14 @@ export const refined = (
 	const member = membership(hostOfLiteral(baseOf(type).carrier, literal), type, patterns)
 	if (!member.ok) {
 		return Result.err({
+			kind: "prose",
 			reason: "UnsupportedOperation",
 			capability: `the DomainLiteral check of ${typeLabel(type)}: ${member.error.kind === "unsupported" ? member.error.what : `an operation its predicate holds undefined at the literal (${member.error.precondition})`}`
 		})
 	}
 	if (!member.value) {
 		return Result.err({
+			kind: "prose",
 			reason: "DomainLiteral",
 			capability: `a literal of ${typeLabel(type)}: the literal violates its ${type.domain === undefined ? "regex refinement" : "domain"}`
 		})

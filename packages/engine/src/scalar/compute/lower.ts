@@ -6,7 +6,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { regexDfaMaxStates, regexDfaMaxWork } from "@bjornpagen/grizzle-text/regex/limits"
-import { catchRefusal, int4Max, Refusal, unwrap } from "#compiler/core/canonical.ts"
+import { catchRefusal, int4Max, Refusal, refuseWith, unwrap } from "#compiler/core/canonical.ts"
 import { clockReadingRange } from "#compiler/core/clock.ts"
 import {
 	CompileError,
@@ -76,7 +76,12 @@ import {
 	tenTo
 } from "#compiler/scalar/compute/bounds.ts"
 import { parseBy } from "#compiler/scalar/compute/cast.ts"
-import { admitLiteral, literalMember, refined } from "#compiler/scalar/compute/evaluate.ts"
+import {
+	admitLiteral,
+	literalMember,
+	literalRefusalReason,
+	refined
+} from "#compiler/scalar/compute/evaluate.ts"
 import { nativeProof } from "#compiler/scalar/compute/native.ts"
 import type { NativeFn } from "#compiler/scalar/compute/registry.ts"
 import { spelling } from "#compiler/scalar/compute/spelling.ts"
@@ -630,7 +635,7 @@ class Lowering<R extends Refs> {
 					break
 				case "refused":
 					if (this.env.mode === entry.site) {
-						stop("UnsupportedOperation", entry.at, entry.capability)
+						refuseWith({ _tag: "UnsupportedOperation", at: entry.at, capability: entry.capability })
 					}
 					break
 				case "digits":
@@ -653,7 +658,7 @@ class Lowering<R extends Refs> {
 						"stored"
 					)
 					if (!judged.ok) {
-						stop(judged.error.reason, entry.at, judged.error.capability)
+						refuseWith(literalRefusalReason(judged.error, entry.at))
 					}
 					break
 				}
@@ -674,7 +679,7 @@ class Lowering<R extends Refs> {
 			case "literal": {
 				const admitted = refined(node.spec.value, node.refinements, this.env.patterns)
 				if (!admitted.ok) {
-					return stop(admitted.error.reason, node.at, admitted.error.capability)
+					return refuseWith(literalRefusalReason(admitted.error, node.at))
 				}
 				return this.emit(node.spec)
 			}

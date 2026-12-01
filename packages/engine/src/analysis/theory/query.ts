@@ -28,8 +28,10 @@ import {
 	encode,
 	ownedText,
 	refuse,
+	refuseWith,
 	withoutSourceLocs
 } from "#compiler/core/canonical.ts"
+import type { UnitRemedy } from "#compiler/core/causes.ts"
 import type { ColumnIdent, StoredRelationName } from "#compiler/core/ids.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
@@ -1208,21 +1210,25 @@ export const refuseAggregatesAcrossUnits = (
 			})
 		)
 		const crossing = freeUnitIn(found.body, groups, unitOf)
-		const grouping = keys.join(", ")
+		const across = (
+			unit: { readonly relation: string; readonly fields: ReadonlyArray<string> },
+			remedy: UnitRemedy
+		): never =>
+			refuseWith({
+				_tag: "UnsupportedLawFamily",
+				at: loc,
+				capability: {
+					kind: "aggregateAcrossUnits",
+					relation,
+					grouping: keys,
+					unit: { relation: unit.relation, fields: unit.fields },
+					remedy
+				}
+			})
 		if (crossing !== undefined) {
-			const fields = crossing.fields.join(", ")
-			refuse(
-				"UnsupportedLawFamily",
-				loc,
-				`a rule judged by its probes over an aggregate whose groups lie inside one unit; ${relation} reads an aggregate grouped by (${grouping}), whose groups do not hold ${crossing.relation}'s unit fields (${fields}), so a write would fold again every row of a group that crosses ${crossing.relation}'s units, its work growing with them however few rows it wrote: group within a unit, adding the unit's fields (${fields}) to the grouping`
-			)
+			across(crossing, { kind: "groupWithinUnit" })
 		}
-		const fields = found.free.fields.join(", ")
-		refuse(
-			"UnsupportedLawFamily",
-			loc,
-			`a rule judged by its probes over an aggregate read inside one unit; ${relation} is read at (${terms.map(termText).join(", ")}), which leaves ${found.free.relation}'s unit fields (${fields}) free in its aggregate grouped by (${grouping}), so each probe would fold again every group at its terms across ${found.free.relation}'s units, its work growing with them however few rows a write wrote: bind the unit's fields (${fields}) in the law`
-		)
+		across(found.free, { kind: "bindUnit", terms: terms.map(termText) })
 	}
 }
 

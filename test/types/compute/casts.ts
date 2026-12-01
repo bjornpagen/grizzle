@@ -158,7 +158,11 @@ const engineAdmits = (cell: CastCell): boolean => {
 		return true
 	}
 	const reason = compiled.error.reason
-	if (reason._tag === "UnsupportedOperation" && Str.startsWith("cast:")(reason.capability)) {
+	if (
+		reason._tag === "UnsupportedOperation" &&
+		reason.capability.kind === "prose" &&
+		Str.startsWith("cast:")(reason.capability.sentence)
+	) {
 		return false
 	}
 	throw new Error(

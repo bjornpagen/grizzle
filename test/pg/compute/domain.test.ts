@@ -105,7 +105,11 @@ export const domainPredicatesRoundALiteralToTheDomainsScaleBeforeItsPredicateAsP
 									{
 										literal: l,
 										pg: answer,
-										stored: stored.ok ? "admitted" : stored.error.reason,
+										stored: stored.ok
+											? "admitted"
+											: stored.error.kind === "prose"
+												? stored.error.reason
+												: stored.error.kind,
 										compared: compared.ok ? "admitted" : compared.error.reason._tag
 									}
 								]
@@ -126,8 +130,9 @@ export const domainPredicatesRoundALiteralToTheDomainsScaleBeforeItsPredicateAsP
 			},
 			{
 				file: "packages/engine/src/scalar/compute/literal.ts",
-				original: "stored: (value, t) => irLiteral(value, t),",
-				replacement: "stored: (value, t) => oppositeLiteral(value, t),",
+				original: "\tstored: (value, t) => hostLiteral(value, t),",
+				replacement:
+					"\tstored: (value, t) => Result.flatMap(hostLiteral(value, t), (literal) => asWritten(value, t, literal)),",
 				why: "A literal stated as a value of the domain is held to its type as written: 0.0000005 is refused, where PostgreSQL's domain cast rounds it to 0.000001 and admits it."
 			}
 		]

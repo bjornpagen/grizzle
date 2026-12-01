@@ -2,6 +2,7 @@
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option } from "effect"
+import type { RunningValueName } from "#compiler/core/causes.ts"
 import type { FieldDesc } from "#compiler/ir/desc.ts"
 import {
 	type AuthoredStatementDesc,
@@ -201,6 +202,26 @@ export const verdictOf = (s: Shape): Verdict => {
 		return { kind: "admitted", carried: "digest" }
 	}
 	return s.bound === "unbounded" ? { kind: "unbounded" } : { kind: "admitted", carried: "text" }
+}
+
+/**
+ * The running values a shape's fold names its plane's before, after and end by, as a refusal of them named unalike
+ * names them (core/causes.ts RunningValueName): each side's text itself, or its digest generated beside it, the before
+ * and after on the member and the end on the owner. A lowering names no running value, which refuses the fold first.
+ */
+export const runningValuesOf = (
+	s: Shape
+): Readonly<Record<"before" | "after" | "end", RunningValueName>> => {
+	const l = layoutOf(s)
+	const named = (v: string, n: Naming, relation: string): RunningValueName =>
+		n === "digest"
+			? { kind: "digest", relation, field: v, digest: namedField(v, n) }
+			: { kind: "value", relation, field: namedField(v, n) }
+	return {
+		before: named("before", s.before, l.member),
+		after: named("after", s.after, l.member),
+		end: named("text", s.end, l.owner)
+	}
 }
 
 export type Feature =

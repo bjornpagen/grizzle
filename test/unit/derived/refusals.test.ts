@@ -27,11 +27,12 @@
  */
 
 import { type Reached } from "@bjornpagen/testing/features"
+import { assertThat, fieldsAre } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
 import { isCompileError } from "#compiler/core/errors.ts"
 
-import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
+import { assert, assertVariant, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { admitDerived } from "#compiler/schema/relation.ts"
@@ -51,8 +52,6 @@ import {
 	unwritableGen,
 	writesRows
 } from "#test/unit/derived/refusals.fixtures.ts"
-
-/** The remedy a rule over AccountBudget is refused with: its groups, by account, range Task's units, keyed by id. */
 
 /**
  * Derived relation refusals refuse a statement writing a derived relation's rows at every entry, and a rule over an
@@ -100,10 +99,22 @@ export const derivedRelationRefusalsRefuseAStatementWritingADerivedRelationsRows
 				const [owned, analyzed, installed] = entries(desc)
 				assert.ok(owned?.ok === true, "ownership owns a rule over a derived relation")
 				assert.ok(analyzed?.ok === true, "the analysis of derived relations reads it")
-				refused(
+				const why =
+					"the entry that compiles the laws refuses the rule, naming the remedy: its groups, by account, range Task's units, keyed by id, so it groups within a unit, adding id"
+				const { reason } = refused(
 					defined(installed, "the installation's entry"),
 					"UnsupportedLawFamily",
-					"the entry that compiles the laws refuses the rule"
+					why
+				)
+				assertVariant(reason, "_tag", "UnsupportedLawFamily", why)
+				assertVariant(reason.capability, "kind", "aggregateAcrossUnits", why)
+				assertThat(
+					reason.capability,
+					fieldsAre<typeof reason.capability>({
+						unit: fieldsAre<(typeof reason.capability)["unit"]>({ fields: ["id"] }),
+						remedy: { kind: "groupWithinUnit" }
+					}),
+					why
 				)
 			}),
 		oracle: {

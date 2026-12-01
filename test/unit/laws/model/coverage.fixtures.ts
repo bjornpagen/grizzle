@@ -116,9 +116,13 @@ export const checkShape = (s: Shape): void => {
 	const result = compiledModel(schemaOf(s))
 	if (!s.keyed) {
 		const reason = refused(result, "UnsupportedLawFamily").reason
-		assert.equal(
+		assert.deepEqual(
 			reason._tag === "UnsupportedLawFamily" ? reason.capability : undefined,
-			"a coverage target needs a `WITHOUT OVERLAPS` key over its range; coalesce the ranges, or key them",
+			{
+				kind: "prose",
+				sentence:
+					"a coverage target needs a `WITHOUT OVERLAPS` key over its range; coalesce the ranges, or key them"
+			},
 			"fin.md §7's refusal of a target whose ranges may overlap within a key"
 		)
 		return

@@ -1787,7 +1787,8 @@ const scopeVerdict = (
 			}
 			if (
 				reason._tag === "MalformedDescription" &&
-				Str.startsWith("compatible uses of parameter")(reason.what)
+				reason.what.kind === "prose" &&
+				Str.startsWith("compatible uses of parameter")(reason.what.sentence)
 			) {
 				return {
 					admitted: false,

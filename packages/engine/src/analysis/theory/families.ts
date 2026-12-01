@@ -15,6 +15,8 @@ import {
 } from "#compiler/analysis/theory/spelling.ts"
 import { foldRule } from "#compiler/check/fold.ts"
 import { refuse, sameContent } from "#compiler/core/canonical.ts"
+import type { RunningValueName } from "#compiler/core/causes.ts"
+import { foldBreach } from "#compiler/core/errors.ts"
 import { identifierOf, identity, type LawColumnStatement } from "#compiler/core/identity.ts"
 import type { ColumnIdent, Identifier, LawId } from "#compiler/core/ids.ts"
 import { childLoc, type SourceLoc } from "#compiler/core/loc.ts"
@@ -928,14 +930,18 @@ const carrierOf = (
 	if (before.kind === "value" && after.kind === "value" && end.kind === "value") {
 		return valuesCarried
 	}
-	const spelled = (v: RunningValue, r: RelationInfo): string =>
+	const named = (v: RunningValue, r: RelationInfo): RunningValueName =>
 		v.kind === "digest"
-			? `${r.name}.${v.digest.name} (the digest of ${v.field.name})`
-			: `${r.name}.${v.field.name}`
-	return refuse(
-		"MalformedDescription",
+			? { kind: "digest", relation: r.name, field: v.field.name, digest: v.digest.name }
+			: { kind: "value", relation: r.name, field: v.field.name }
+	return refuseBreach(
 		loc,
-		`a fold's sides name a plane's before, after and end alike, each its running value or each its SHA-256 digest, since its axes pair a digest only with a digest; they name ${spelled(before, f.member)}, ${spelled(after, f.member)} and ${spelled(end, f.owner)}`
+		foldBreach({
+			kind: "unalike",
+			before: named(before, f.member),
+			after: named(after, f.member),
+			end: named(end, f.owner)
+		})
 	)
 }
 

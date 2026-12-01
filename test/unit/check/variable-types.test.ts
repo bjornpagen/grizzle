@@ -24,8 +24,10 @@
 
 import { assert, assertVariant } from "@bjornpagen/testing/assert"
 import { finite } from "@bjornpagen/testing/gen"
+import { assertThat, elementsAre, fieldsAre } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
+import type { BoundColumn } from "#compiler/core/causes.ts"
 import { sameScalarType, typeLabel } from "#compiler/ir/scalar.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
 import {
@@ -34,6 +36,8 @@ import {
 	bindingFeature,
 	boundOf,
 	declaredTypeOf,
+	deliveredBy,
+	deliveredTypeOf,
 	narrowestOf,
 	type ParamFeature,
 	paramCaseGen,
@@ -62,10 +66,21 @@ export const aVariableTakesTheTypeItsColumnsSettleOnWhateverTheOrderOfItsMatches
 				}
 				const bound = boundOf(c)
 				if (feature === "incomparable") {
-					refused(
-						bound,
-						"MalformedDescription",
-						`${Formatter.format(c)}: a variable of two incomparable refinements is refused`
+					const why = `${Formatter.format(c)}: a variable of two incomparable refinements is refused, naming each column's type in the order its matches bind it`
+					const { reason } = refused(bound, "MalformedDescription", why)
+					assertVariant(reason, "_tag", "MalformedDescription", why)
+					assertVariant(reason.what, "kind", "incomparableBinding", why)
+					assertThat(
+						reason.what,
+						fieldsAre({
+							variable: "child",
+							columns: elementsAre(
+								Arr.map([c.first, c.second], (holder) =>
+									fieldsAre<BoundColumn>({ column: "child", type: typeLabel(deliveredBy(holder)) })
+								)
+							)
+						}),
+						why
 					)
 					return
 				}
@@ -114,16 +129,25 @@ export const aRelationParametersRowsAreOfItsDeclaredHeadingWhereverItIsBound = p
 				k.note(feature)
 				const read = paramOf(c)
 				if (feature === "a wider one delivered") {
-					const { reason } = refused(
-						read,
-						"MalformedDescription",
-						`${Formatter.format(c)}: a query delivering a wider type than the parameter declares is refused`
-					)
-					assertVariant(reason, "_tag", "MalformedDescription")
+					const why = `${Formatter.format(c)}: a query delivering a wider type than the parameter declares is refused, naming the field, its declared type and the type delivered`
+					const { reason } = refused(read, "MalformedDescription", why)
+					assertVariant(reason, "_tag", "MalformedDescription", why)
 					assert.deepEqual(
 						Arr.last(reason.at.path),
 						Option.some("child"),
 						`${Formatter.format(c)}: refused at the parameter's field it delivers wider`
+					)
+					assertVariant(reason.what, "kind", "widerDelivery", why)
+					assertThat(
+						reason.what,
+						{
+							kind: "widerDelivery",
+							parameter: "sittings",
+							field: "child",
+							declared: typeLabel(declaredTypeOf(c)),
+							delivered: typeLabel(deliveredTypeOf(c))
+						},
+						why
 					)
 					return
 				}

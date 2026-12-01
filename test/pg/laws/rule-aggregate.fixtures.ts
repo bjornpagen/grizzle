@@ -1,19 +1,11 @@
 /** What the properties of rule-aggregate.test.ts read: the shapes' box and schemas, the model, the spaces and each case's run. */
 
-import { assert, defined } from "@bjornpagen/testing/assert"
+import { assert, assertVariant, defined } from "@bjornpagen/testing/assert"
 import { boolean, element, type Gen, int, subset } from "@bjornpagen/testing/gen"
+import { assertThat, fieldsAre } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
-import {
-	Array as Arr,
-	Data,
-	Effect,
-	Formatter,
-	Option,
-	Order,
-	Record as Rec,
-	Result,
-	String as Str
-} from "effect"
+import { Array as Arr, Data, Effect, Formatter, Option, Order, Record as Rec, Result } from "effect"
+import type { UnitRemedy } from "#compiler/core/causes.ts"
 import { natural, bool, int4, numeric } from "#compiler/public/fields.ts"
 import type { AnyDerived, AnySchema, Relation, Statement } from "#compiler/public/schema.ts"
 import { type QueryValue, queryOver, varsOver } from "#compiler/query/build/query.ts"
@@ -1287,9 +1279,8 @@ const unitsOf = (shape: Shape): ReadonlyArray<GroupColumn> =>
  * group there across the units.
  */
 interface AcrossUnits {
-	readonly kind: "groups" | "key"
 	readonly free: GroupColumn
-	readonly remedy: string
+	readonly remedy: UnitRemedy["kind"]
 }
 
 const acrossUnitsOf = (shape: Shape): Option.Option<AcrossUnits> => {
@@ -1299,22 +1290,14 @@ const acrossUnitsOf = (shape: Shape): Option.Option<AcrossUnits> => {
 	const units = unitsOf(shape)
 	const crossing = Arr.findFirst(units, (u) => !Arr.contains(shape.groups, u))
 	if (Option.isSome(crossing)) {
-		return Option.some({
-			kind: "groups",
-			free: crossing.value,
-			remedy: `group within a unit, adding the unit's fields (${crossing.value}) to the grouping`
-		})
+		return Option.some({ free: crossing.value, remedy: "groupWithinUnit" })
 	}
 	return Arr.findFirst(
 		Arr.flatMap(shape.laws, (law) => (law.kind === "key" ? [law.terms] : [])),
 		(terms) => Arr.some(units, (u) => !Arr.contains(terms, u))
 	).pipe(
 		Option.flatMap((terms) => Arr.findFirst(units, (u) => !Arr.contains(terms, u))),
-		Option.map((free): AcrossUnits => ({
-			kind: "key",
-			free,
-			remedy: `bind the unit's fields (${free}) in the law`
-		}))
+		Option.map((free): AcrossUnits => ({ free, remedy: "bindUnit" }))
 	)
 }
 
@@ -1371,18 +1354,25 @@ const installedWithinUnits = (
 		const outcome = yield* Effect.result(installing)
 		if (Result.isSuccess(outcome)) {
 			assert.equal(
-				across.value.kind,
-				"key",
+				across.value.remedy,
+				"bindUnit",
 				`${Formatter.format(shape)}: its groups leave ${across.value.free} free, so it is refused naming the remedy ${across.value.remedy}`
 			)
 			return Option.some(outcome.success)
 		}
 		const refusal = outcome.failure
-		assert.ok(
-			refusal._tag === "CompileError" &&
-				refusal.reason._tag === "UnsupportedLawFamily" &&
-				Str.includes(across.value.remedy)(refusal.reason.capability),
-			`${Formatter.format(shape)}: refused when its schema compiles, its laws leaving ${across.value.free} free, naming the remedy ${across.value.remedy}: ${refusal.message}`
+		const why = `${Formatter.format(shape)}: refused when its schema compiles, its laws leaving ${across.value.free} free, naming the remedy ${across.value.remedy}`
+		assertVariant(refusal, "_tag", "CompileError", why)
+		const { reason } = refusal
+		assertVariant(reason, "_tag", "UnsupportedLawFamily", why)
+		assertVariant(reason.capability, "kind", "aggregateAcrossUnits", why)
+		assertThat(
+			reason.capability,
+			fieldsAre<typeof reason.capability>({
+				unit: fieldsAre<(typeof reason.capability)["unit"]>({ fields: [across.value.free] }),
+				remedy: fieldsAre({ kind: across.value.remedy })
+			}),
+			why
 		)
 		return Option.none()
 	})

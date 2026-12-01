@@ -17,9 +17,11 @@ import {
 	int4Max,
 	Refusal,
 	refuse,
+	refuseWith,
 	sameContent,
 	unwrap
 } from "#compiler/core/canonical.ts"
+import type { UnsupportedCapability } from "#compiler/core/causes.ts"
 import { clockReadingRange, wallRange } from "#compiler/core/clock.ts"
 import { CompileError, type ProseTag, maxAllocSize, ruleRefused } from "#compiler/core/errors.ts"
 import type { FunctionDigest } from "#compiler/core/fingerprint.ts"
@@ -142,7 +144,7 @@ import {
 	subBounds
 } from "#compiler/scalar/compute/bounds.ts"
 import { binary64MinExponent, floatNumericDigits } from "#compiler/scalar/compute/cast.ts"
-import { admitLiteral } from "#compiler/scalar/compute/evaluate.ts"
+import { admitLiteral, literalRefusalReason } from "#compiler/scalar/compute/evaluate.ts"
 import { bareLiteralKind, oppositeLiteralProblem } from "#compiler/scalar/compute/literal.ts"
 import { type FloatCarrier, resultBounds } from "#compiler/scalar/compute/native.ts"
 import { numericMaxDisplayScale } from "#compiler/scalar/compute/numeric.ts"
@@ -824,7 +826,7 @@ export type TapeEntry<R extends Refs> =
 			readonly kind: "refused"
 			readonly site: LowerSite
 			readonly at: SourceLoc
-			readonly capability: string
+			readonly capability: UnsupportedCapability
 	  }
 	| { readonly kind: "digits"; readonly at: SourceLoc; readonly needed: number }
 	| {
@@ -1886,7 +1888,7 @@ class Typing<R extends Refs> {
 	}
 
 	/** The refusal at `site` of what the term holds there (UnsupportedOperation), recorded where the lowering refuses it. */
-	refusedAt(site: LowerSite, at: SourceLoc, capability: string): void {
+	refusedAt(site: LowerSite, at: SourceLoc, capability: UnsupportedCapability): void {
 		this.#tape.push({ kind: "refused", site, at, capability })
 	}
 
@@ -1938,9 +1940,13 @@ class Typing<R extends Refs> {
 
 	/** A bare literal compared with a term of type `t`: refused where t does not hold it as written (oppositeLiteralProblem). */
 	asWritten(value: LiteralDesc, t: ScalarType, at: SourceLoc): void {
-		const problem = oppositeLiteralProblem(value, t)
-		if (problem !== undefined) {
-			stop("MalformedDescription", at, `a literal compared with ${typeLabel(t)}: ${problem}`)
+		const outside = oppositeLiteralProblem(value, t)
+		if (outside !== undefined) {
+			refuseWith({
+				_tag: "MalformedDescription",
+				at,
+				what: { kind: "literalOutside", place: { kind: "comparison" }, outside }
+			})
 		}
 	}
 
@@ -2139,7 +2145,7 @@ class Typing<R extends Refs> {
 		const { op } = how
 		if (!op.partial) {
 			if (op.totality.kind === "ieee") {
-				this.refusedAt("check", at, floatArithmeticText("cast", to))
+				this.refusedAt("check", at, { kind: "prose", sentence: floatArithmeticText("cast", to) })
 			}
 			const type = provedType(to, bounds)
 			return this.emitAt(
@@ -2269,7 +2275,7 @@ class Typing<R extends Refs> {
 		}
 		const admitted = admitLiteral(value, type, { kind: "shape" }, "stored")
 		if (!admitted.ok) {
-			return stop(admitted.error.reason, at, admitted.error.capability)
+			return refuseWith(literalRefusalReason(admitted.error, at))
 		}
 		return this.literalNode(admitted.value, type, { refinements: type, at })
 	}
@@ -2689,11 +2695,10 @@ class Typing<R extends Refs> {
 		const node = this.native(op, [a, b], wildcardText, undefined, at, spelling.concat)
 		const bytes = concatBytes([a, b])
 		if (bytes === undefined || bytes > byteaMaxLength) {
-			this.refusedAt(
-				"query",
-				at,
-				`concat in a query over texts whose patterns bound the concatenation within ${byteaMaxLength} bytes: it allocates its result, which PostgreSQL refuses past 1 GB, and a read never fails on a value; ${bytes === undefined ? "an operand's pattern bounds no length" : `the operands' patterns bound it at ${bytes} bytes`}, so bound them, compare a text with the concatenation, which a query decides over texts of any length, or concatenate in a domain predicate, row check, generated field or fold`
-			)
+			this.refusedAt("query", at, {
+				kind: "prose",
+				sentence: `concat in a query over texts whose patterns bound the concatenation within ${byteaMaxLength} bytes: it allocates its result, which PostgreSQL refuses past 1 GB, and a read never fails on a value; ${bytes === undefined ? "an operand's pattern bounds no length" : `the operands' patterns bound it at ${bytes} bytes`}, so bound them, compare a text with the concatenation, which a query decides over texts of any length, or concatenate in a domain predicate, row check, generated field or fold`
+			})
 		}
 		return this.restate(node, this.textWithinBytes(bytes, at), node.actual, node.facts)
 	}
@@ -2731,11 +2736,11 @@ class Typing<R extends Refs> {
 				? undefined
 				: baseBytes + referenceBytes + mergedSlashBytes
 		if (bytes === undefined || bytes > byteaMaxLength) {
-			this.refusedAt(
-				"query",
-				at,
-				`resolveReference in a query over texts whose patterns bound the target within ${byteaMaxLength} bytes: its target is built by concatenation, which PostgreSQL refuses past 1 GB, and a read never fails on a value; ${bytes === undefined ? "an operand's pattern bounds no length" : `the operands' patterns bound it at ${bytes} bytes`}, so bound them, or resolve in a domain predicate, row check or generated field`
-			)
+			this.refusedAt("query", at, {
+				kind: "unboundedResolve",
+				limit: byteaMaxLength,
+				bound: bytes === undefined ? { kind: "unbounded" } : { kind: "bounded", bytes }
+			})
 		}
 		return this.restate(node, this.textWithinBytes(bytes, at), node.actual, node.facts)
 	}
@@ -2792,11 +2797,10 @@ class Typing<R extends Refs> {
 					? xBytes
 					: xBytes + Math.floor(xBytes / fromBytes) * Math.max(0, toBytes - fromBytes)
 		if (bytes === undefined || bytes > byteaMaxLength) {
-			this.refusedAt(
-				"query",
-				at,
-				`replace in a query over texts whose patterns bound its result within ${byteaMaxLength} bytes: it allocates its result, which PostgreSQL refuses past 1 GB, and a read never fails on a value; ${bytes === undefined ? "the subject's or the replacement's pattern bounds no length" : `the operands' patterns bound it at ${bytes} bytes`}, so bound them, or replace in a domain predicate, row check or generated field`
-			)
+			this.refusedAt("query", at, {
+				kind: "prose",
+				sentence: `replace in a query over texts whose patterns bound its result within ${byteaMaxLength} bytes: it allocates its result, which PostgreSQL refuses past 1 GB, and a read never fails on a value; ${bytes === undefined ? "the subject's or the replacement's pattern bounds no length" : `the operands' patterns bound it at ${bytes} bytes`}, so bound them, or replace in a domain predicate, row check or generated field`
+			})
 		}
 		return this.restate(node, this.textWithinBytes(bytes, at), node.actual, node.facts)
 	}
@@ -3051,11 +3055,10 @@ class Typing<R extends Refs> {
 		}
 		const bytes = textBytes(x)
 		if (bytes === undefined || bytes > translateMaxBytes) {
-			this.refusedAt(
-				"query",
-				at,
-				`translate in a query over a text whose pattern bounds it within ${translateMaxBytes} bytes: PostgreSQL's translate allocates four bytes for every byte of its operand and refuses past 1 GB, and a read never fails on a value; ${bytes === undefined ? "the operand's pattern bounds no length" : `the operand's pattern bounds it at ${bytes} bytes`}, so bound it, or translate in a domain predicate, row check or generated field`
-			)
+			this.refusedAt("query", at, {
+				kind: "prose",
+				sentence: `translate in a query over a text whose pattern bounds it within ${translateMaxBytes} bytes: PostgreSQL's translate allocates four bytes for every byte of its operand and refuses past 1 GB, and a read never fails on a value; ${bytes === undefined ? "the operand's pattern bounds no length" : `the operand's pattern bounds it at ${bytes} bytes`}, so bound it, or translate in a domain predicate, row check or generated field`
+			})
 		}
 		const f = this.literal(from, wildcardText, childLoc(at, 1))
 		const t = this.literal(to, wildcardText, childLoc(at, 2))
@@ -3229,11 +3232,11 @@ class Typing<R extends Refs> {
 	 * it stands in; nothing else does, so no law that reads it raises on a long text.
 	 */
 	utf16Length(subjectDesc: ExprDesc<Located, R>, at: SourceLoc): Typed {
-		this.refusedAt(
-			"query",
-			at,
-			"utf16Length in a query: it exists only in domain predicates and row checks, because queries have no text functions"
-		)
+		this.refusedAt("query", at, {
+			kind: "prose",
+			sentence:
+				"utf16Length in a query: it exists only in domain predicates and row checks, because queries have no text functions"
+		})
 		const x = this.term(subjectDesc, childLoc(at, 0))
 		if (baseOf(x.actual).carrier !== "text") {
 			return stop(
@@ -3463,11 +3466,11 @@ class Typing<R extends Refs> {
 	 * only through a match, which a check refuses.
 	 */
 	textDocument(args: ReadonlyArray<ExprDesc<Located, R>>, at: SourceLoc): Typed {
-		this.refusedAt(
-			"query",
-			at,
-			"textDocument in a query: a search document is a generated field's, which PostgreSQL parses where it writes its row, and a query matches and ranks the document the field stores"
-		)
+		this.refusedAt("query", at, {
+			kind: "prose",
+			sentence:
+				"textDocument in a query: a search document is a generated field's, which PostgreSQL parses where it writes its row, and a query matches and ranks the document the field stores"
+		})
 		const [configurationDesc, ...parts] = args
 		const configuration =
 			configurationDesc?.kind === "literal" &&
@@ -3567,11 +3570,10 @@ class Typing<R extends Refs> {
 		}
 		const bytes = textBytes(query)
 		if (bytes === undefined || bytes > textQueryMaxBytes) {
-			this.refusedAt(
-				"query",
-				queryAt,
-				`${fn} in a query over a text whose pattern bounds it within ${textQueryMaxBytes} bytes: PostgreSQL refuses a query whose operands pass ${textSearchStringMaxBytes} bytes, and a read never fails on a value; ${bytes === undefined ? "the query's pattern bounds no length" : `the query's pattern bounds it at ${bytes} bytes`}, so bound it by its type or by Logic.when(Num.within(Text.octetLength(q), 0, ${textQueryMaxBytes}), ...)`
-			)
+			this.refusedAt("query", queryAt, {
+				kind: "prose",
+				sentence: `${fn} in a query over a text whose pattern bounds it within ${textQueryMaxBytes} bytes: PostgreSQL refuses a query whose operands pass ${textSearchStringMaxBytes} bytes, and a read never fails on a value; ${bytes === undefined ? "the query's pattern bounds no length" : `the query's pattern bounds it at ${bytes} bytes`}, so bound it by its type or by Logic.when(Num.within(Text.octetLength(q), 0, ${textQueryMaxBytes}), ...)`
+			})
 		}
 		const op = this.overload(fn, [document.actual, query.actual], at)
 		if (fn === "websearchMatches" || fn === "plainMatches") {
@@ -4588,11 +4590,10 @@ class Typing<R extends Refs> {
 		const { fn } = desc
 		const here = childLoc(at, fn)
 		if (!computeSpecs[fn].check) {
-			this.refusedAt(
-				"check",
-				here,
-				`${fn} in a domain predicate or row check: a check admits the operations the host evaluates for the DomainLiteral check, which are comparisons, between, in, boolean composition, abs, sign, arithmetic, Logic.cond, Logic.when, casts, charLength, octetLength, utf16Length, range endpoints, greatest and the set algebra`
-			)
+			this.refusedAt("check", here, {
+				kind: "prose",
+				sentence: `${fn} in a domain predicate or row check: a check admits the operations the host evaluates for the DomainLiteral check, which are comparisons, between, in, boolean composition, abs, sign, arithmetic, Logic.cond, Logic.when, casts, charLength, octetLength, utf16Length, range endpoints, greatest and the set algebra`
+			})
 		}
 		const expected = computeSpecs[fn].arity
 		if (expected !== "variadic" && desc.args.length !== expected) {
@@ -4824,11 +4825,11 @@ class Typing<R extends Refs> {
 			case "charLength":
 			case "octetLength": {
 				if (desc.fn === "charLength") {
-					this.refusedAt(
-						"query",
-						here,
-						"charLength in a query: it exists only in domain predicates and row checks, because queries have no text functions"
-					)
+					this.refusedAt("query", here, {
+						kind: "prose",
+						sentence:
+							"charLength in a query: it exists only in domain predicates and row checks, because queries have no text functions"
+					})
 				}
 				const a = this.term(arg(0), here)
 				if (baseOf(a.actual).carrier !== "text") {
@@ -4969,7 +4970,7 @@ class Typing<R extends Refs> {
 		const b0 = this.operand(right, a0.nominal, "arithmetic", at)
 		const va = baseOf(a0.nominal)
 		if (isFloat(va) || va.carrier === "money" || va.carrier === "exactMoney") {
-			this.refusedAt("check", at, floatArithmeticText(fn, va))
+			this.refusedAt("check", at, { kind: "prose", sentence: floatArithmeticText(fn, va) })
 		}
 		const operation = `${spelling[fn]}(${nodeText(a0.node)}, ${nodeText(b0.node)})`
 		if (va.carrier === "date") {

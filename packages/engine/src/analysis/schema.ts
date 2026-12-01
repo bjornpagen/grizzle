@@ -109,7 +109,7 @@ import {
 } from "#compiler/ir/scalar.ts"
 import { queryEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
 import type { ClosedTable } from "#compiler/runtime/write/fill.ts"
-import { admitLiteral, refined } from "#compiler/scalar/compute/evaluate.ts"
+import { admitLiteral, literalRefusalReason, refined } from "#compiler/scalar/compute/evaluate.ts"
 import { admittedLiteral, type LiteralMeeting } from "#compiler/scalar/compute/literal.ts"
 import { exprEmitter, lowerTerm } from "#compiler/scalar/compute/lower.ts"
 import { binaryCoercion } from "#compiler/scalar/compute/registry.ts"
@@ -1974,7 +1974,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 		}
 		const admitted = admitLiteral(value, type, { kind: "refinements", patterns }, meeting)
 		if (!admitted.ok) {
-			return refuse(admitted.error.reason, loc, admitted.error.capability)
+			return refuseWith(literalRefusalReason(admitted.error, loc))
 		}
 		return admitted.value
 	}
@@ -1996,9 +1996,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 		}
 		return (value, row) => {
 			const judged = refined(admittedLiteral(value, type), type, patterns)
-			return judged.ok
-				? judged.value
-				: refuse(judged.error.reason, at(row), judged.error.capability)
+			return judged.ok ? judged.value : refuseWith(literalRefusalReason(judged.error, at(row)))
 		}
 	}
 

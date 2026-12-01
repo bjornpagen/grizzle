@@ -18,9 +18,10 @@
  * Features: each sequence carried by its digests over each bound, and by its texts; each refusal.
  */
 
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, assertVariant } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
+import { assertThat } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, String as Str } from "effect"
 import type { LawModel } from "#compiler/laws/model/model.ts"
@@ -38,6 +39,7 @@ import {
 	type Feature,
 	featureOf,
 	layoutOf,
+	runningValuesOf,
 	type Shape,
 	schemaOf,
 	shapeGen,
@@ -173,18 +175,25 @@ export const aConcatFoldsAxesCarryItsTextsOrTheDigestsItsSidesNameInTheirPlacesA
 						return
 					}
 					case "lowered": {
-						refused(compiled, "MalformedDescription", `${shape} is refused`)
+						const why = `${shape} is refused for its accumulator ${verdict.field}, written by generated, no accumulated field`
+						const { reason } = refused(compiled, "MalformedDescription", why)
+						assertVariant(reason, "_tag", "MalformedDescription", why)
+						assertVariant(reason.what, "kind", "fold", why)
+						assertVariant(reason.what.rule, "kind", "accumulatorWriting", why)
+						assertThat(
+							reason.what.rule,
+							{ kind: "accumulatorWriting", field: verdict.field, writing: "generated" },
+							why
+						)
 						return
 					}
 					case "unalike": {
-						const reason = refused(compiled, "MalformedDescription", `${shape} is refused`).reason
-						assert.ok(
-							reason._tag === "MalformedDescription" &&
-								Str.startsWith(
-									"a fold's sides name a plane's before, after and end alike, each its running value or each its SHA-256 digest"
-								)(reason.what),
-							`${shape} is refused as named unalike, not ${reason._tag}`
-						)
+						const why = `${shape} is refused as named unalike, naming each running value`
+						const { reason } = refused(compiled, "MalformedDescription", why)
+						assertVariant(reason, "_tag", "MalformedDescription", why)
+						assertVariant(reason.what, "kind", "fold", why)
+						assertVariant(reason.what.rule, "kind", "unalike", why)
+						assertThat(reason.what.rule, { kind: "unalike", ...runningValuesOf(s) }, why)
 						return
 					}
 					case "unbounded": {

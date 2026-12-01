@@ -21,9 +21,10 @@
 import { codePoints } from "@bjornpagen/grizzle-text/text"
 import { resolveReference } from "@bjornpagen/grizzle-text/uri"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, assertVariant } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { element, type Gen, weighted } from "@bjornpagen/testing/gen"
+import { assertThat } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import type { ExprDesc } from "#compiler/ir/desc.ts"
@@ -151,11 +152,15 @@ export const computeResolveReferenceIsRFC3986sTargetOfEveryReferenceAgainstEvery
 						lowerWith("query", resolved, bounded, false, baseParams),
 						`a query over bounded texts: ${label}`
 					)
-					refused(
+					const why = `a query over unbounded texts is refused for its concatenation, which no pattern bounds: ${label}`
+					const { reason } = refused(
 						lowerWith("query", resolved, { b: textColumn, r: textColumn }, false, baseParams),
 						"UnsupportedOperation",
-						`a query over unbounded texts: ${label}`
+						why
 					)
+					assertVariant(reason, "_tag", "UnsupportedOperation", why)
+					assertVariant(reason.capability, "kind", "unboundedResolve", why)
+					assertThat(reason.capability.bound, { kind: "unbounded" }, why)
 				}),
 		oracle: {
 			kind: "second-implementation",

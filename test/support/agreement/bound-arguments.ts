@@ -266,7 +266,11 @@ const verdictOf = (cell: BoundCell): Verdict => {
 		}
 	}
 	const reason = template.error.reason
-	if (reason._tag === "MalformedDescription" && Str.endsWith(unboundReason)(reason.what)) {
+	if (
+		reason._tag === "MalformedDescription" &&
+		reason.what.kind === "prose" &&
+		Str.endsWith(unboundReason)(reason.what.sentence)
+	) {
 		return { kind: "refused" }
 	}
 	throw new Error(

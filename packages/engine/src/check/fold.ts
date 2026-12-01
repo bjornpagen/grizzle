@@ -4,8 +4,8 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { canonicalEquals } from "#compiler/core/canonical.ts"
 import {
 	type RuleBreach,
-	proseBreach,
 	compileReasonText,
+	foldBreach,
 	namedBreach
 } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
@@ -58,14 +58,10 @@ export const foldPlane: Refused =
 export const foldRule = (monoid: MonoidSpec, fold: FoldTyping): RuleBreach | undefined => {
 	const x = fold.step
 	if (monoid.step === "none" && x !== undefined) {
-		return proseBreach(
-			`a ${monoid.name} fold steps by one, so its step side names no value after its group; it names ${x.name}`
-		)
+		return foldBreach({ kind: "stepNamed", monoid: monoid.name, value: x.name })
 	}
 	if (monoid.step === "value" && x === undefined) {
-		return proseBreach(
-			`a ${monoid.name} fold steps by a value: its step side names it after its group`
-		)
+		return foldBreach({ kind: "stepUnnamed", monoid: monoid.name })
 	}
 	if (x !== undefined && !monoid.admits(x.type)) {
 		return namedBreach(
@@ -88,9 +84,12 @@ export const foldRule = (monoid: MonoidSpec, fold: FoldTyping): RuleBreach | und
 		)
 	}
 	if (fold.pairs.length !== 0 && fold.pairs.length !== monoid.planes.length) {
-		return proseBreach(
-			`a ${monoid.name} fold's step names no accumulator or one (before, after) pair per plane, ${monoid.planes.length}; it names ${fold.pairs.length}`
-		)
+		return foldBreach({
+			kind: "pairs",
+			monoid: monoid.name,
+			planes: monoid.planes.length,
+			pairs: fold.pairs.length
+		})
 	}
 	const [firstEnd] = fold.ends
 	if (firstEnd === undefined || fold.ends.length !== monoid.planes.length) {
@@ -98,9 +97,12 @@ export const foldRule = (monoid: MonoidSpec, fold: FoldTyping): RuleBreach | und
 	}
 	const plane = x?.type ?? firstEnd.type
 	if (!monoid.admits(plane)) {
-		return proseBreach(
-			`a ${monoid.name} fold's end of a carrier it admits; ${firstEnd.name} is ${typeLabel(firstEnd.type)}`
-		)
+		return foldBreach({
+			kind: "endCarrier",
+			monoid: monoid.name,
+			end: firstEnd.name,
+			type: typeLabel(firstEnd.type)
+		})
 	}
 	const identity = monoid.identity(plane)
 	const accumulator = (f: LawField, i: number): RuleBreach | undefined => {
@@ -108,15 +110,11 @@ export const foldRule = (monoid: MonoidSpec, fold: FoldTyping): RuleBreach | und
 			return namedBreach(foldPlane)
 		}
 		if (f.writing.kind !== "accumulated") {
-			return proseBreach(
-				`a fold's accumulator is an accumulated field, filled on the host, or a text's SHA-256 digest, a generated field Crypto.sha256(row.v) over the accumulated v; ${f.name} is written by ${f.writing.kind}`
-			)
+			return foldBreach({ kind: "accumulatorWriting", field: f.name, writing: f.writing.kind })
 		}
 		const start = defined(identity[i], "a monoid's identity holds one value per plane")
 		if (!canonicalEquals(f.writing.start, start)) {
-			return proseBreach(
-				`a fold's accumulator starts at its monoid's identity; ${f.name} starts elsewhere`
-			)
+			return foldBreach({ kind: "accumulatorStart", field: f.name })
 		}
 		return undefined
 	}
