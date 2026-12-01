@@ -17,6 +17,7 @@ import {
 	param,
 	proved,
 	select,
+	setOp,
 	targetAs,
 	types
 } from "#compiler/sql/build.ts"
@@ -25,13 +26,16 @@ import {
 export type Equality = "t.c_a = o.x" | "o.x = $1" | "t.c_id = d.v"
 
 /**
- * How the derived table d carries $2 in its column v: a core of it; a core over a query CTE of its own WITH; or a core
- * of VALUES whose column its WHERE equates with $2, which fixes it.
+ * How the derived table d carries $2 in its column v: a core of it; a core over a query CTE of its own WITH; a core
+ * of VALUES whose column its WHERE equates with $2, which fixes it; or a UNION of `SELECT $2` and an arm whose
+ * LATERAL read of R equates the column it delivers with the column y of a derived table q to its left,
+ * `(SELECT $2 AS y) AS q`.
  */
 export type Carrier =
 	| "a plain query"
 	| "a query of its own WITH"
 	| "a query fixing its column by its WHERE"
+	| "a UNION whose arm reads LATERAL at a source left of it"
 
 /**
  * A case: d's carrier; the order its WHERE states the equalities in; and whether it states `t.c_a = o.x` and
@@ -58,7 +62,8 @@ export const boundCaseGen: Gen<Case> = (s) => ({
 		element([
 			"a plain query",
 			"a query of its own WITH",
-			"a query fixing its column by its WHERE"
+			"a query fixing its column by its WHERE",
+			"a UNION whose arm reads LATERAL at a source left of it"
 		] as const)
 	),
 	order: s.draw(element(orders)),
@@ -73,12 +78,42 @@ const valuesSource: FromSource = {
 	columns: ["x"]
 }
 
-/** The query d reads: `SELECT $2`; `WITH k AS (SELECT $2 AS v) SELECT kk.v FROM k AS kk`; or `SELECT w.x FROM
- * (VALUES (1), (2)) AS w(x) WHERE w.x = $2`. */
+/** The query d reads: `SELECT $2`; `WITH k AS (SELECT $2 AS v) SELECT kk.v FROM k AS kk`; `SELECT w.x FROM
+ * (VALUES (1), (2)) AS w(x) WHERE w.x = $2`; or `SELECT $2 UNION SELECT e.v FROM (SELECT $2 AS y) AS q, LATERAL
+ * (SELECT u.c_id FROM app.r AS u WHERE u.c_id = q.y OFFSET 0) AS e(v)`. */
 const carrierQuery = (carrier: Carrier): OperandSelect => {
 	const two = targetAs(param(2, types.integer), "v")
 	if (carrier === "a plain query") {
 		return operandSelect(core([two], [], undefined))
+	}
+	if (carrier === "a UNION whose arm reads LATERAL at a source left of it") {
+		const read = {
+			...operandSelect(
+				core(
+					[targetAs(col("u", "c_id"), "v")],
+					[{ kind: "table", table: objectName("app", "r"), alias: "u" }],
+					eq(col("u", "c_id"), col("q", "y"))
+				)
+			),
+			offset: lit.int(0, types.bigint)
+		}
+		return operandSelect(
+			setOp("UNION", [
+				core([two], [], undefined),
+				core(
+					[targetAs(col("e", "v"), "v")],
+					[
+						derived(
+							operandSelect(core([targetAs(param(2, types.integer), "y")], [], undefined)),
+							"q",
+							false
+						),
+						derived(read, "e", true)
+					],
+					undefined
+				)
+			])
+		)
 	}
 	if (carrier === "a query fixing its column by its WHERE") {
 		return operandSelect(

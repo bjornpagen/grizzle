@@ -963,6 +963,53 @@ const equalitiesOf = (e: Expr): ReadonlyArray<readonly [Expr, Expr]> => {
 /** An expression through its casts and collations, which keep the value it is equal to. */
 const uncast = (e: Expr): Expr => (e.kind === "cast" || e.kind === "collate" ? uncast(e.expr) : e)
 
+/**
+ * The equalities every row a derived table yields holds between its columns and what stands outside it: where its core's
+ * conditions, through every chain of their equalities and those its own derived tables yield, equate the column of its
+ * own sources a target carries out as the table's column `c` with a column of an enclosing source (a lateral table's
+ * join to the sources left of it) or a value the call holds, each row holds `alias.c` equal to that, whatever OFFSET or
+ * LIMIT keeps of them. So a lateral read joined to an input yields the input's binding in the columns it carries out,
+ * which a UNION arm over it carries as its own (unionOf), as the input itself would. None of a grouped body or another
+ * than a core.
+ */
+const yieldedEqualities = (
+	source: FromSource,
+	slotOf: (n: number) => SlotFill
+): ReadonlyArray<readonly [Expr, Expr]> => {
+	if (source.kind !== "derived" || source.query.body.kind !== "core") {
+		return []
+	}
+	const body = source.query.body
+	if (body.groupBy.length > 0 || body.having !== undefined) {
+		return []
+	}
+	const sources = sourcesOf(body.from)
+	const own = new Set(sources.map(({ source: s }) => nameOf(s)[0]))
+	const outside = (e: Expr): boolean => {
+		const u = uncast(e)
+		return u.kind === "column"
+			? u.table !== undefined && !own.has(u.table)
+			: valueBinding(u, slotOf) !== undefined
+	}
+	const closure = equalityClosure(
+		[
+			...[...conjunctsOf(body.where), ...innerConditions(sources)].flatMap(equalitiesOf),
+			...sources.flatMap(({ source: s }) => yieldedEqualities(s, slotOf))
+		],
+		columnName,
+		outside
+	)
+	const names = selectColumns(source.query)
+	return body.targets.flatMap((t, i): ReadonlyArray<readonly [Expr, Expr]> => {
+		const name = columnName(t.expr)
+		const column = names[i]
+		const held = name === undefined ? undefined : closure(name)
+		return column === undefined || held === undefined || !outside(held)
+			? []
+			: [[col(source.alias, column), held]]
+	})
+}
+
 /** The name a closure joins a column of a source by (equalityClosure): its alias and its name, none for any other
  * expression, through its casts. */
 const columnName = (e: Expr): string | undefined => {
@@ -2114,9 +2161,10 @@ export class Statement {
 			case "core": {
 				const sources = sourcesOf(body.from)
 				const named = new Map(sources.map(({ source }) => namedIn(source, ctes, this)))
-				const equalities = [...conjunctsOf(body.where), ...innerConditions(sources)].flatMap(
-					equalitiesOf
-				)
+				const equalities = [
+					...[...conjunctsOf(body.where), ...innerConditions(sources)].flatMap(equalitiesOf),
+					...sources.flatMap(({ source }) => yieldedEqualities(source, this.slotOf))
+				]
 				const bindingOf = (e: Expr): BoundTo | undefined => carriedBinding(e, named, this.slotOf)
 				const once = equalityClosure(equalities, columnName, (e) => {
 					const b = callOf(bindingOf(e))

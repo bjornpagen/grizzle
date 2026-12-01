@@ -4,15 +4,18 @@
  * and no spelling of them as a row equality can matter.
  *
  * The box: one SELECT over W as `t`, VALUES of two rows as `o`, whose column x carries no binding, and a derived table
- * `d` whose one column v carries the parameter $2, by a core of it, by a core over a query CTE of its own WITH, or by a
- * core of VALUES whose WHERE equates the column it delivers with $2; its WHERE states `t.c_a = o.x`, `o.x = $1` and
- * `t.c_id = d.v` in each of their six orders, `t.c_a = o.x` and `t.c_id = d.v` written apart or as one row equality
- * `(t.c_a, t.c_id) = (o.x, d.v)`: 36 cases.
+ * `d` whose one column v carries the parameter $2, by a core of it, by a core over a query CTE of its own WITH, by a
+ * core of VALUES whose WHERE equates the column it delivers with $2, or by a UNION of $2 and an arm whose LATERAL read
+ * of R, `OFFSET 0`, equates the column it delivers with a column of a source to its left that carries $2 (den's
+ * chainRequestChainRun: a UNION arm's lateral read of ChainRequestedWith joined to the relation parameter
+ * `requested`); its WHERE states `t.c_a = o.x`, `o.x = $1` and `t.c_id = d.v` in each of their six orders,
+ * `t.c_a = o.x` and `t.c_id = d.v` written apart or as one row equality `(t.c_a, t.c_id) = (o.x, d.v)`: 48 cases.
  *
  * Oracle: the specification. Every member of a class holds one value: t.c_a's class holds o.x and $1, so t's field `a`
  * is bound to :a, the value the call holds once, whatever the order, never to o.x, one per row; t.c_id's holds d.v,
- * whose query carries $2 through its own WITH as through none, or through its WHERE's class of its column, so `id`
- * is bound to :b; and the read is of one group for the call.
+ * whose query carries $2 through its own WITH as through none, through its WHERE's class of its column, or, in each
+ * arm of its UNION, through the equality every row of a lateral read holds with the source it is joined to
+ * (yieldedEqualities), so `id` is bound to :b; and the read is of one group for the call.
  *
  * Features: each carrier, each first equality, each row form.
  */
@@ -40,12 +43,13 @@ type Feature =
 /** A read binds each column by its class of equalities, whatever their order, their row form and its derived table's WITH. */
 export const aReadBindsEachColumnByItsClassOfEqualitiesWhateverTheirOrderTheirRowFormAndADerivedTablesOwnWith =
 	property.exhaust(finite(boundCaseGen), {
-		box: "a SELECT over W, two VALUES rows and a derived table carrying $2 by a plain query or one of its own WITH, its WHERE t.c_a = o.x, o.x = $1 and t.c_id = d.v in every order, the two over t apart or one row equality",
+		box: "a SELECT over W, two VALUES rows and a derived table carrying $2 by a plain query, one of its own WITH, its WHERE or a UNION with an arm's lateral read joined to a source carrying it, its WHERE t.c_a = o.x, o.x = $1 and t.c_id = d.v in every order, the two over t apart or one row equality",
 		needs: {},
 		situations: [
 			"a plain query",
 			"a query of its own WITH",
 			"a query fixing its column by its WHERE",
+			"a UNION whose arm reads LATERAL at a source left of it",
 			"first t.c_a = o.x",
 			"first o.x = $1",
 			"first t.c_id = d.v",
@@ -76,6 +80,13 @@ export const aReadBindsEachColumnByItsClassOfEqualitiesWhateverTheirOrderTheirRo
 		},
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/program/isolation/extract.ts",
+				original:
+					"\t\t\t\t\t...sources.flatMap(({ source }) => yieldedEqualities(source, this.slotOf))\n",
+				replacement: "",
+				why: "A derived table's rows hold no equality its own conditions state with what stands outside it: d's second arm's lateral read of R at u.c_id = q.y carries u.c_id out, a stored row's column, so the UNION's v carries no binding and t's id is bound to d.v, one per row, not to :b (den's chainRequestChainRun: ChainRequestedWith's arbitration at `root` from a UNION whose second arm reads it LATERAL at the relation parameter's root, refused as binding no key of DenRoot)."
+			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
 				original:
