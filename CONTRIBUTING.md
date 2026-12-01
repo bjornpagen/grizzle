@@ -613,7 +613,7 @@ Tests that inject such faults are not written.
      catalog reader's records), never its OID or name; an unordered result by `setOf` or `multisetOf`, never both sides
      sorted; a name through the naming door (`lawIdOf`, `constraintOf`), never spelled. The text is the property for
      migration DDL a person reviews and the printer's own round trip; an OID is for "this object was not rebuilt";
-     results leaving the database are ordered by result key, so that order is a contract.
+     results leaving the database are ordered by result key, so that order is the law.
    - **An oracle states the outcome set PostgreSQL may legally produce, never one implementation's path.** Where a
      write breaks several laws, PostgreSQL raises whichever it meets first, so the refusal may name any law the write
      breaks (`each(oneOf(broken))` over the laws it names); a plan, a catalog order or a lock order the server
