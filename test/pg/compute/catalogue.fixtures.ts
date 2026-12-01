@@ -299,13 +299,20 @@ const floatGen: Gen<FloatDraw> = weighted<FloatDraw>([
 const paddingGen: Gen<number> = element<number>([0, ...numericPaddings])
 
 /** Numeric operands: a batch of drawn values, each with its padding, and the padding of each boundary class. */
-const numericOperandsGen: Gen<NumericOperands> = (source) => ({
-	carrier: "numeric",
-	drawn: source.draw(batchOf((s) => [s.draw(numericTextGen), s.draw(paddingGen)] as const, 120)),
-	boundaryPaddings: source.draw(
-		array(paddingGen, { min: boundaries.numeric.length, max: boundaries.numeric.length })
-	)
-})
+const numericOperandsOf =
+	(boundaryPadding: Gen<number>): Gen<NumericOperands> =>
+	(source) => ({
+		carrier: "numeric",
+		drawn: source.draw(batchOf((s) => [s.draw(numericTextGen), s.draw(paddingGen)] as const, 120)),
+		boundaryPaddings: source.draw(
+			array(boundaryPadding, { min: boundaries.numeric.length, max: boundaries.numeric.length })
+		)
+	})
+
+const numericOperandsGen: Gen<NumericOperands> = numericOperandsOf(paddingGen)
+
+/** Numeric operands whose every boundary class is padded, so each class is read through a padded spelling. */
+const paddedOperandsGen: Gen<NumericOperands> = numericOperandsOf(element(numericPaddings))
 
 /** The operands of a case of carrier `c`. */
 const operandsGen = (c: Gate): Gen<Operands> => {
@@ -754,10 +761,32 @@ const situationsOf = (label: EntryLabel, c: Gate): Arr.NonEmptyReadonlyArray<Cat
 				...spelledOf(label, c)
 			]
 
-/** A catalogue entry: the case a turn aimed at it draws, and every situation a case of it reaches. */
+/**
+ * A catalogue entry: the case a rotating turn draws of it, every situation a case of it reaches, and each situation's
+ * aim: the entry's case, or, at a numeric's padded spelling, one whose every boundary class is padded.
+ */
 interface Entry {
 	readonly gen: Gen<CatalogueCase>
 	readonly situations: Arr.NonEmptyReadonlyArray<CatalogueFeature>
+	readonly aims: ReadonlyArray<readonly [CatalogueFeature, Gen<CatalogueCase>]>
+}
+
+/** An entry of these situations, its case drawn over `operands`, a padded spelling's over `padded`. */
+const entryOf = <O extends Operands>(
+	caseOver: (operands: Gen<O>) => Gen<CatalogueCase>,
+	operands: Gen<O>,
+	padded: Gen<O>,
+	situations: Arr.NonEmptyReadonlyArray<CatalogueFeature>
+): Entry => {
+	const gen = caseOver(operands)
+	return {
+		gen,
+		situations,
+		aims: Arr.map(
+			situations,
+			(s) => [s, Str.startsWith("padded ")(s) ? caseOver(padded) : gen] as const
+		)
+	}
 }
 
 /** The admitted operations and casts of carrier `c`, each an entry. */
@@ -766,27 +795,42 @@ const carrierEntries = (c: Gate): ReadonlyArray<Entry> => {
 	return [
 		...Arr.map(
 			Arr.filter(Rec.keys(ops), (op) => admitted(() => ops[op].build(terms, c))),
-			(op): Entry => ({
-				gen: (source) => ({
-					kind: "operation",
-					op,
-					operands: source.draw(operandsGen(c)),
-					walk: source.draw(walkGen)
-				}),
-				situations: situationsOf(operationLabel(op, c), c)
-			})
+			(op): Entry =>
+				entryOf(
+					(operands) => (source) => ({
+						kind: "operation",
+						op,
+						operands: source.draw(operands),
+						walk: source.draw(walkGen)
+					}),
+					operandsGen(c),
+					paddedOperandsGen,
+					situationsOf(operationLabel(op, c), c)
+				)
 		),
 		...Arr.map(
 			Arr.filter(Rec.keys(castTargets), (target) =>
 				admitted(() => computeCore.cast(terms[0], castTargets[target]))
 			),
-			(target): Entry => ({
-				gen: (source) => ({ kind: "cast", target, operands: source.draw(operandsGen(c)) }),
-				situations: situationsOf(castLabel(c, target), c)
-			})
+			(target): Entry =>
+				entryOf(
+					(operands) => (source) => ({ kind: "cast", target, operands: source.draw(operands) }),
+					operandsGen(c),
+					paddedOperandsGen,
+					situationsOf(castLabel(c, target), c)
+				)
 		)
 	]
 }
+
+/**
+ * Fractional lcm's case: 0.3 and 0.7, whose lcm 2.1 has an integer digit where they have none, then eight to forty
+ * drawn pairs, so every case holds a pair past its operands' integer digits.
+ */
+const fractionalLcm: Gen<CatalogueCase> = (source) => ({
+	kind: "fractional lcm",
+	pairs: [["0.3", "0.7"], ...source.draw(array(fractionalPairGen, { min: 8, max: 40 }))]
+})
 
 /**
  * The catalogue: each gate carrier's admitted operations and casts, numeric's width_bucket, and lcm over fractional
@@ -795,38 +839,33 @@ const carrierEntries = (c: Gate): ReadonlyArray<Entry> => {
 export const catalogue: Arr.NonEmptyReadonlyArray<Entry> = Arr.appendAll(
 	Arr.flatMap(gateCarriers, carrierEntries),
 	[
-		{
-			gen: (source) => ({
+		entryOf(
+			(operands) => (source) => ({
 				kind: "width bucket",
-				operands: source.draw(numericOperandsGen),
+				operands: source.draw(operands),
 				walk: source.draw(walkGen)
 			}),
-			situations: situationsOf("widthBucket/numeric", "numeric")
-		},
+			numericOperandsGen,
+			paddedOperandsGen,
+			situationsOf("widthBucket/numeric", "numeric")
+		),
 		{
-			gen: (source) => ({
-				kind: "fractional lcm",
-				pairs: source.draw(array(fractionalPairGen, { min: 8, max: 40 }))
-			}),
-			situations: ["lcm/numeric past its operands' integer digits"]
+			gen: fractionalLcm,
+			situations: ["lcm/numeric past its operands' integer digits"],
+			aims: [["lcm/numeric past its operands' integer digits", fractionalLcm]]
 		}
 	]
 )
 
 /**
  * Every entry's first situation, then the rest of each entry's. A window's cases aim at consecutive pending
- * situations, so in this order they aim at distinct entries, and one case of an entry reaches all its situations.
+ * situations, so in this order they aim at distinct entries, and a case of an entry reaches every situation of it
+ * but a numeric's padded spelling, which its own aim reaches.
  */
 export const situations: Arr.NonEmptyReadonlyArray<CatalogueFeature> = Arr.appendAll(
 	Arr.map(catalogue, (e) => Arr.headNonEmpty(e.situations)),
 	Arr.flatMap(catalogue, (e) => Arr.tailNonEmpty(e.situations))
 )
-
-/**
- * One case for each entry: the rotating stream's fresh sample, and the steered phase's budget past the floor's cases,
- * one aimed case reaching every situation of its entry.
- */
-export const casePerEntry = catalogue.length
 
 /** A case, the spelling of the operands its expression reads, and their boundary classes. */
 interface ReadCase {
