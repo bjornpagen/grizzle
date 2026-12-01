@@ -182,14 +182,29 @@ export const aParameterThatDeterminesNoUnitDrivesNoUnitsRead = stageProperty("gr
 		original: "\t\t!leftLeads(node)\n",
 		replacement: "\t\ttrue\n",
 		why: "A semi-join's right side drives it whatever its left side's own values bind: the grade's seats drive the child's, every child's seats of the grade read at their keys, past three times the child's rows."
-	},
-	{
-		file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
-		original: "\t\t(!restrictedWithin(node.right, node) || leftLeads(node)) &&\n",
-		replacement: "\t\t!restrictedWithin(node.right, node) &&\n",
-		why: "A right side its parameters restrict stays in a bare EXISTS whatever its left side's values bind: PostgreSQL pulls the test up into a join and reads the grade's every seat first, probing the child's seats once for each, past three times the child's rows."
 	}
 ])
+
+/**
+ * A child's seats of one grade, at the parameters, whose existence test reads the grade's seats through a union of two
+ * rules: the parameters restrict the test's right side, and the child's user binds its left side at a better rank, so
+ * the right side is read per left row, each arm at the child's seat (cte-policy rightPerLeftRow), the child's rows alone
+ * however many children's seats the grade holds, never the union derived at the grade and tested as a set.
+ *
+ * Its budget is the runner's: a new property, with no suite before it to carry a count from.
+ */
+export const aRightSideItsParametersRestrictIsReadPerLeftRowWhereTheLeftSideLeads = stageProperty(
+	"gradeUnion",
+	boundOracle,
+	[
+		{
+			file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
+			original: "\t\t(!restrictedWithin(node.right, node) || leftLeads(node)) &&\n",
+			replacement: "\t\t!restrictedWithin(node.right, node) &&\n",
+			why: "A right side its parameters restrict is read as a set whatever its left side's values bind: the union of the grade's seats is derived at the grade for every child's seats of it and the child's seats tested against it, 900 rows of the stage's 8 beside ten children, past three times its rows."
+		}
+	]
+)
 
 /**
  * The open ones of a range of seats, at the parameters: the flag a parameter holds is a code, a boolean every child's
@@ -252,8 +267,9 @@ export const aCallsRowsArgumentBoundAtAFoldsAggregateReadsTheFoldAtItsGroupingKe
 )
 
 /**
- * A sitting's stage's latest attempts, the sitting read only as an existence test of the head's rows, reads that stage's
- * rows alone however many children the store holds beside it: the test's right side drives the fold's read.
+ * A child's stage's latest attempts at the call's keys, a relation parameter read only as an existence test of the fold's
+ * rows, reads that stage's rows alone however many children the store holds beside it: the test's right side, the
+ * statement's own rows, drives the fold's read.
  *
  * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
@@ -265,7 +281,7 @@ export const aFoldAHeadReadsBesideAnExistenceTestIsReadAtTheTestsRowsKeys = stag
 			file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
 			original: "\t\trestrictedByValues(node.right) &&\n\t\tkeyPrefixBound(\n",
 			replacement: "\t\trestrictedByValues(node.right) && false &&\n\t\tkeyPrefixBound(\n",
-			why: "A semi-join is never driven by its right side: the sitting's existence test is a bare EXISTS beside the fold's region, which PostgreSQL reads by its estimates, every attempt of the child first, past three times the stage's rows."
+			why: "A semi-join is never driven by its right side: the asked keys' existence test is a bare EXISTS beside the fold's region, the fold derived for every child stored and tested per row, 398 rows of the stage's 6 beside ten children, past three times its rows."
 		}
 	]
 )

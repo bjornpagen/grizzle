@@ -302,17 +302,54 @@ const latestCreditRead = query(Ledger).rule((r) => {
 })
 
 /**
- * A sitting's stage's latest attempts, the sitting read only as an existence test of the head's child and stage (no
- * column of it delivered): the test's right side drives it (cte-policy semiJoinDriven), the fold read at the sitting's
- * keys alone, its chain led by the stage's sessions, never every attempt of the child first, as PostgreSQL's estimates
- * chose under a bare EXISTS.
+ * A child's stage's latest attempts at the call's keys, a relation parameter read only as an existence test of the
+ * fold's child and stage (no column of it delivered, its rows free to repeat a key, so the test keeps each fold row
+ * once): the test's right side, the statement's own rows, drives it (cte-policy semiJoinDriven), the fold read at each
+ * asked key alone, its chain led by the stage's sessions, never every child's attempts first, as a bare EXISTS beside the
+ * fold's region reads them, the fold derived for the store and tested per row. A sitting read by its key is no such
+ * test: its one row is joined (lower/optimize/existence), and the region's chain leads with it.
  */
 const existsRead = query(Ledger).rule((r) => {
+	const asked = r.relation("asked", { child: i, stage: i })
 	const { child, stage, n, at } = v(latest, "latest")
 	return r
-		.match(Sitting, { sitting: r.param("sitting", i), child, stage })
+		.match(asked, { child, stage })
 		.match(latest, { child, stage, n, at })
 		.find({ child, stage, n, at })
+})
+
+/**
+ * Every seat a grade holds, a union of two rules, every graded seat and every graded open seat, so its arms are no one
+ * stored relation's region: an existence test reads it where its left side's values bind a better rank.
+ */
+const gradedSeats = query(Ledger)
+	.rule((r) => {
+		const { seat, grade, track } = v(SeatGrade, "graded")
+		return r.match(SeatGrade, { seat, grade, track }).find({ seat, grade, track })
+	})
+	.rule((r) => {
+		const { seat, grade, track } = v(SeatGrade, "gradedOpen")
+		const { set } = v(SeatFlag, "flag")
+		return r
+			.match(SeatGrade, { seat, grade, track })
+			.match(SeatFlag, { open: true, seat, set })
+			.find({ seat, grade, track })
+	})
+
+/**
+ * A child's seats of one grade, at the parameters, the grade's seats a union (`gradedSeats`) the read keeps none of:
+ * its existence test's right side, which the grade and track parameters restrict, is read per left row, at each of the
+ * child's seats, the union's arms each at the seat (cte-policy rightPerLeftRow, its left side leading), the child's rows
+ * alone however many children's seats the grade holds, never the union derived at the grade for every child's seats of
+ * it and tested as a set.
+ */
+const gradeUnionRead = query(Ledger).rule((r) => {
+	const { seat } = v(gradedSeats, "grade")
+	const { since } = v(Seat, "seat")
+	return r
+		.match(gradedSeats, { seat, grade: r.param("grade", i), track: r.param("track", i) })
+		.match(Seat, { seat, user: r.param("user", i), since })
+		.find({ seat, since })
 })
 
 /** The head both attachment reads attach to: a sitting by its number, its child and stage, and when it opened. */
@@ -381,6 +418,7 @@ export type StageRead =
 	| "literal"
 	| "slot"
 	| "grade"
+	| "gradeUnion"
 	| "open"
 	| "credit"
 	| "latest"
@@ -419,7 +457,16 @@ const stageReads = (stages: number) =>
 		open: { read: openRead, params: { open: true, low: stages, high: 2 * stages - 1 } },
 		credit: { read: creditRead, params: { sitting: stages } },
 		latest: { read: latestCreditRead, params: { sitting: stages } },
-		exists: { read: existsRead, params: { sitting: stages } },
+		gradeUnion: { read: gradeUnionRead, params: { grade: 0, track: 0, user: userOf(1) } },
+		exists: {
+			read: existsRead,
+			params: {
+				asked: [
+					{ child: 1, stage: 0 },
+					{ child: 1, stage: 0 }
+				]
+			}
+		},
 		nested: { read: nestedRead, params: { sitting: stages } },
 		pairs: { read: pairsRead, params: { sitting: stages } }
 	}) as const
@@ -435,6 +482,7 @@ export const stageTemplate = fullWorldTemplate({
 		literalRead,
 		slotRead,
 		gradeRead,
+		gradeUnionRead,
 		openRead,
 		creditRead,
 		latestCreditRead,
@@ -588,15 +636,16 @@ export const runStage = (
 		const explained = servedRun(caseTransaction(connection), read, at)
 		/**
 		 * The stage's stored rows: child 1's sitting of stage 0 where the read reaches it, its sessions, their attempts and
-		 * marks; for the slot read, the course, child 1's seats and their grades; for the grade read, child 1's seats and
+		 * marks; for the slot read, the course, child 1's seats and their grades; for the grade reads, child 1's seats and
 		 * their grades; for the open read, the range of child 1's seats, from `stages` on, and their flags.
 		 */
 		const own =
 			by === "slot"
 				? 1 + 2 * c.stages
-				: by === "grade" || by === "open"
+				: by === "grade" || by === "gradeUnion" || by === "open"
 					? 2 * c.stages
-					: (by === "parameters" || by === "literal" ? 0 : 1) + c.sessions * (1 + 2 * c.attempts)
+					: (by === "parameters" || by === "literal" || by === "exists" ? 0 : 1) +
+						c.sessions * (1 + 2 * c.attempts)
 		/**
 		 * The rows the read may scan: three times the stage's. The pairs read derives its fold once per key, held in the
 		 * key's query (lower/conservative/context.ts heldEnv), each of its two reads a scan of the stage's latest attempts,
