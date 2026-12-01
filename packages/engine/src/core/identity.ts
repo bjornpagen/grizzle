@@ -696,20 +696,32 @@ export type RoleNameForm = "stem" | "aside" | "liveSource" | "functionOwner"
 const isDigest = (text: string): boolean =>
 	text.length === digestChars && Array.from(text).every((ch) => base32.includes(ch))
 
+/** The stem of a hashed name, read off it by the inverse of mint's rendering (`__<stem>_<digest>` less its lead, its
+ * separator and its digest), or undefined for a name of no hashed name's shape. */
+const hashedStem = (name: string): string | undefined => {
+	const digestAt = name.length - digestChars
+	return name.startsWith(hashedLead) &&
+		utf8Length(name) <= maxIdentifierBytes &&
+		name.slice(digestAt - digestSeparator.length, digestAt) === digestSeparator &&
+		isDigest(name.slice(digestAt))
+		? name.slice(hashedLead.length, digestAt - digestSeparator.length)
+		: undefined
+}
+
+/**
+ * What an installed identifier says it is: a hashed one's stem (hashedStem), and a readable one whole, which is its
+ * conversion or a name the naming door spells readably under the lead (`__instant`), of no hashed name's shape.
+ */
+export const stemOf = (identifier: string): string => hashedStem(identifier) ?? identifier
+
 /** The form `name` names a role of the installation in, or undefined for any other text. */
 export const roleNameForm = (name: string): RoleNameForm | undefined => {
 	const at = name.indexOf("__")
 	if (at > 0 && isConversion(name.slice(0, at)) && isConversion(name.slice(at + 2))) {
 		return "stem"
 	}
-	const digestAt = name.length - digestChars
-	const lead = name.slice(hashedLead.length, digestAt - digestSeparator.length)
-	if (
-		!name.startsWith(hashedLead) ||
-		utf8Length(name) > maxIdentifierBytes ||
-		name.slice(digestAt - digestSeparator.length, digestAt) !== digestSeparator ||
-		!isDigest(name.slice(digestAt))
-	) {
+	const lead = hashedStem(name)
+	if (lead === undefined) {
 		return undefined
 	}
 	if (lead === asideSegment) {

@@ -1,7 +1,7 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { canonicalTextOf } from "#compiler/core/canonical.ts"
-import { conversionOf } from "#compiler/core/identity.ts"
+import { stemOf } from "#compiler/core/identity.ts"
 import {
 	type Comparator,
 	combineAll,
@@ -17,9 +17,7 @@ import {
 	updateMigrationName
 } from "#compiler/deploy/render/folder.ts"
 import type { DeploySnapshot, SnapshotField } from "#compiler/deploy/snapshot/types.ts"
-import { targetKey } from "#compiler/physical/install/comments.ts"
 import { type GraphIdent, innerIdent, parseIdent } from "#compiler/physical/obligations/graph.ts"
-import type { CommentTarget } from "#compiler/sql/ast.ts"
 
 interface Change {
 	readonly verb: ChangeVerb
@@ -94,80 +92,15 @@ const nameOf = (ident: GraphIdent): string => {
 	}
 }
 
-/** What a COMMENT names for an object identity: its object's target, or none for an identity no comment names (a
- * statistics object, an extension, a membership, a role's privileges, row security, a replica identity, a
- * publication, a validation). */
-const commentTarget = (ident: GraphIdent): CommentTarget | undefined => {
-	switch (ident.kind) {
-		case "schema":
-			return { kind: "SCHEMA", name: ident.name }
-		case "role":
-			return { kind: "ROLE", name: ident.name }
-		case "table":
-			return { kind: "TABLE", name: { schema: ident.schema, name: ident.name } }
-		case "view":
-			return { kind: "VIEW", name: { schema: ident.schema, name: ident.name } }
-		case "domain":
-			return { kind: "DOMAIN", name: { schema: ident.schema, name: ident.name } }
-		case "type":
-			return { kind: "TYPE", name: { schema: ident.schema, name: ident.name } }
-		case "index":
-			return { kind: "INDEX", name: { schema: ident.schema, name: ident.name } }
-		case "function":
-			return { kind: "FUNCTION", name: { schema: ident.schema, name: ident.name, args: [] } }
-		case "column":
-			return {
-				kind: "COLUMN",
-				relation: { schema: ident.schema, name: ident.relation },
-				column: ident.name
-			}
-		case "constraint":
-		case "trigger":
-		case "policy":
-			return {
-				kind:
-					ident.kind === "constraint"
-						? "CONSTRAINT"
-						: ident.kind === "trigger"
-							? "TRIGGER"
-							: "POLICY",
-				name: ident.name,
-				on: { schema: ident.schema, name: ident.relation }
-			}
-		case "statistics":
-		case "extension":
-		case "membership":
-		case "privileges":
-		case "rowSecurity":
-		case "replicaIdentity":
-		case "publication":
-		case "other":
-			return undefined
-	}
+/** What an object identity names, as a migration's name reads it (folder.ts changeMigrationName takes its words): its
+ * name without its schema, each name in it a readable one's whole, which spells what it is (`task.note` of
+ * `add_task_note`), and a hashed one's stem (core/identity.ts stemOf: `__capability_live_<digest>` reads
+ * `capability_live`), so no digest and no prose reaches the name; the whole text of an identity that names no kind. */
+const label = (ident: string, schema: string): string => {
+	const rest = nameOf(parseIdent(ident))
+	const local = rest.startsWith(`${schema}.`) ? rest.slice(schema.length + 1) : rest
+	return local.split(".").map(stemOf).join(".")
 }
-
-/** What an object identity names, as a migration's name reads it (folder.ts changeMigrationName takes its words): a
- * hashed object's COMMENT's words, what the naming door says it is (`drop_btree_index_account_region`), or its name
- * without its schema, for a readable name, which spells what it is (`add_task_note`), and for an identity no comment
- * names. */
-const label = (ident: string, schema: string, comments: ReadonlyMap<string, string>): string => {
-	const parsed = parseIdent(ident)
-	const target = commentTarget(parsed)
-	const text = target === undefined ? undefined : comments.get(targetKey(target))
-	if (text !== undefined) {
-		return conversionOf(text)
-	}
-	const rest = nameOf(parsed)
-	return rest.startsWith(`${schema}.`) ? rest.slice(schema.length + 1) : rest
-}
-
-/** Each comment of a snapshot by its target's key. */
-const commentsOf = (snapshot: DeploySnapshot): ReadonlyMap<string, string> =>
-	new Map(
-		snapshot.manifest.comments.flatMap((c) =>
-			c.kind === "comment" ? [[targetKey(c.on), c.text] as const] : []
-		)
-	)
 
 /** Whether `inner`'s identity lies inside `outer`'s: `column:s.t.c` inside `table:s.t`. */
 const inside = (inner: string, outer: string): boolean =>
@@ -176,8 +109,8 @@ const inside = (inner: string, outer: string): boolean =>
 /** The name `grizzle generate` gives a drafted migration when no `--name` is given.
  *
  * Drizzle draws a random name; grizzle names a folder after what it does, read off the two snapshots, so the history
- * says what each migration changed, each object named by its readable name or a hashed one's COMMENT: `add_task_note`,
- * `drop_btree_index_account_region`, `change_shop_writer` (the privileges of the role `shop__writer`). A
+ * says what each migration changed, each object named by its readable name or a hashed one's stem: `add_task_note`,
+ * `add_capability_live`, `change_shop_writer` (the privileges of the role `shop__writer`). A
  * migration that does several things is named after the first, `<first change>_and_more`. The changes are the
  * manifest objects the target adds, drops or changes (another DDL under the same identity), and the fields the schema's
  * theory adds, drops or retypes (a table's DDL changes with its columns). A change of an object is left out when an
@@ -246,10 +179,5 @@ export const derivedMigrationName = (
 		return updateMigrationName
 	}
 	const [first] = named
-	const comments = first.verb === "drop" ? commentsOf(previous) : commentsOf(next)
-	return changeMigrationName(
-		first.verb,
-		label(first.ident, next.schema, comments),
-		named.length > 1
-	)
+	return changeMigrationName(first.verb, label(first.ident, next.schema), named.length > 1)
 }

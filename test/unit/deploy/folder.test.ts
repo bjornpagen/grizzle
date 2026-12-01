@@ -33,6 +33,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Formatter, Option, Order, Result, String as Str } from "effect"
 import { decodeMeta, readMeta } from "#adapter/boundary/meta.ts"
+import { stemOf } from "#compiler/core/identity.ts"
 import {
 	type DraftedStep,
 	folderName,
@@ -282,13 +283,39 @@ export const migrationFoldersGeneratedNamesADraftAfterItsFirstChangeAClosedRelat
 					name === "update" || regex("^(add|drop|change)_[a-z0-9_-]+$").test(name),
 					`${name} leads with its change's verb`
 				)
+				/** Every word an object's identity names, a hashed name read by its stem alone: the words a derived name may
+				 * spell beside its verb and `and_more`, so no digest and no COMMENT's prose reaches it. */
+				const named = new Set([
+					"add",
+					"drop",
+					"change",
+					"and",
+					"more",
+					"update",
+					...Arr.flatMap(
+						[...first.snapshot.manifest.objects, ...g.snapshot.manifest.objects],
+						(o) =>
+							Arr.flatMap(Str.split(regex("[^a-z0-9_]"))(o.ident), (part) =>
+								Str.split("_")(stemOf(part))
+							)
+					)
+				])
+				for (const word of Str.split(regex("[_-]"))(name)) {
+					assert.ok(named.has(word), `${name}: ${word} is a word of an object's name or stem`)
+				}
 			}),
 		oracle: {
 			kind: "specification",
-			name: "the derived name's rule: its change's verb and words, or update, in the folder grammar's words"
+			name: "the derived name's rule: its change's verb and its object's words, a hashed object's stem's, or update, in the folder grammar's words"
 		},
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/deploy/render/naming.ts",
+				original: '\treturn local.split(".").map(stemOf).join(".")',
+				replacement: '\treturn local.split(".").join(".")',
+				why: "A hashed object's identifier read whole, its digest with it, where its stem names it (R76): a closed relation's changed constant names the folder by its digest's letters and digits."
+			},
 			{
 				file: "packages/engine/src/deploy/diff/diff.ts",
 				original: '\t\t\tif (w.kind !== "lawColumn") {',
