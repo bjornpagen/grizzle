@@ -634,7 +634,8 @@ const rowEqualitiesIn = (condition: string): ReadonlyArray<readonly [ColumnRef, 
  * the occurrence's target (none where it scans none: see `targetsOf`), the index it reads, whether the planner disabled it (`Disabled: true`, a path advice forbade that nothing
  * could replace), and its conditions' columns: its index condition's (a TID scan's TID condition among them), its
  * filter's, and a join's, the Join Filter, Hash Cond and Merge Cond it pairs its sides by, with each equality its Join
- * Filter states between two columns; and whether it scans a stored relation. A Bitmap Heap Scan's Recheck Cond repeats
+ * Filter states between two columns and each its Hash Cond or Merge Cond pairs its sides by; and whether it scans a
+ * stored relation. A Bitmap Heap Scan's Recheck Cond repeats
  * its Bitmap Index Scan's index condition, and is no filter.
  */
 export interface LawNode {
@@ -650,6 +651,8 @@ export interface LawNode {
 	readonly related: ReadonlyArray<readonly [ColumnRef, ColumnRef]>
 	readonly joined: ReadonlyArray<ColumnRef>
 	readonly equated: ReadonlyArray<readonly [ColumnRef, ColumnRef]>
+	/** Each equality of two columns its Hash Cond or Merge Cond states, a set join's pairing of its outer and inner side. */
+	readonly paired: ReadonlyArray<readonly [ColumnRef, ColumnRef]>
 	readonly stored: boolean
 	/** The stored relation it scans, `schema.name` where VERBOSE prints its schema, its name alone where not. */
 	readonly relation: Option.Option<string>
@@ -711,6 +714,9 @@ const lawNodeOf = (targets: ReadonlyMap<number, string>, o: Json): LawNode => ({
 	}),
 	joined: columnsAt(o, ["Join Filter", "Hash Cond", "Merge Cond"]),
 	equated: Option.match(textAt(o, "Join Filter"), { onNone: () => [], onSome: equalitiesIn }),
+	paired: Arr.flatMap(["Hash Cond", "Merge Cond"], (k) =>
+		Option.match(textAt(o, k), { onNone: () => [], onSome: equalitiesIn })
+	),
 	stored: o["Relation Name"] !== undefined,
 	relation: Option.map(textAt(o, "Relation Name"), (name) =>
 		Option.match(textAt(o, "Schema"), {
@@ -1387,8 +1393,10 @@ const planIdentity = (scope: LawScope, planned: PlannedScope): ReadonlyArray<str
  * row's own columns, which no index condition can hold (a match binding one variable at two fields, one of them bound:
  * `bool = jsonb_insert` beside bool's membership), and none it binds is in a condition
  * a join of that statement pairs its sides by; and no join's filter equates a column of a stored read with another's, a
- * binding the statement's shape lost to a plain join, which the binder makes a probe (sql/bind.ts: a stored table an
- * earlier item binds is never a set join's inner).
+ * binding the statement's shape lost to a plain join, which the binder makes a probe, nor does a hash or merge join pair
+ * a column of a stored read on its inner side with a column of its outer side, a binding lost to a set join (sql/bind.ts:
+ * a stored table an earlier item binds is never a set join's inner, whether the equality is a Join Filter, a Hash Cond or
+ * a Merge Cond).
  */
 const binding = (scope: LawScope, planned: PlannedScope): ReadonlyArray<string> => {
 	const statements = Arr.map(planned.plans, (p) => [...lawNodes(p.root)])
@@ -1401,11 +1409,16 @@ const binding = (scope: LawScope, planned: PlannedScope): ReadonlyArray<string> 
 			Arr.filter(refs, (r) => r.alias === alias && r.column === column).length
 		return at(n.filter) > at(Arr.flatMap(n.related, ([a, b]) => [a, b]))
 	}
+	/** The aliases of the scans under `n`, of the stored ones alone where `stored`. */
+	const scannedUnder = (n: LawNode, stored: boolean): ReadonlySet<string> =>
+		new Set(
+			Arr.flatMap([...lawNodes(n)], (m) => (!stored || m.stored ? Option.toArray(m.alias) : []))
+		)
 	const lost = Arr.flatMap(statements, (nodes) => {
 		const storedAliases = new Set(
 			Arr.flatMap(nodes, (n) => (n.stored ? Option.toArray(n.alias) : []))
 		)
-		return Arr.flatMap(nodes, (n) =>
+		const filtered = Arr.flatMap(nodes, (n) =>
 			Arr.flatMap(n.equated, ([a, b]) =>
 				storedAliases.has(a.alias) || storedAliases.has(b.alias)
 					? [
@@ -1414,6 +1427,22 @@ const binding = (scope: LawScope, planned: PlannedScope): ReadonlyArray<string> 
 					: []
 			)
 		)
+		const setJoined = Arr.flatMap(nodes, (n) => {
+			const [outer, inner] = n.children
+			if (outer === undefined || inner === undefined || !Arr.isReadonlyArrayNonEmpty(n.paired)) {
+				return []
+			}
+			const before = scannedUnder(outer, false)
+			const bound = scannedUnder(inner, true)
+			return Arr.flatMap(n.paired, ([a, b]) =>
+				(bound.has(a.alias) && before.has(b.alias)) || (bound.has(b.alias) && before.has(a.alias))
+					? [
+							`${scope.label}: its ${nodeText(n)} pairs ${a.alias}.${a.column} = ${b.alias}.${b.column} as a set join, a stored read on its inner side that its outer side binds, which no index condition holds`
+						]
+					: []
+			)
+		})
+		return [...filtered, ...setJoined]
 	})
 	return [
 		...lost,

@@ -16,8 +16,8 @@
  *   rolls back, the judge stood up: every routine of the installation (physical/install/compile.ts Installation
  *   `routines`, each query PL/pgSQL hands the planner) is planned under the advice its own SET clause holds, and
  *   - Law 1: its generated advice is the advice it carries, atom for atom, each atom matched, no node disabled;
- *   - Law 2: every column a read binds is in its scan's index condition, and no join's filter equates a stored read's
- *     column with another's;
+ *   - Law 2: every column a read binds is in its scan's index condition, no join's filter equates a stored read's
+ *     column with another's, and no hash or merge join pairs a stored read on its inner side with its outer side;
  *   - Law 3: no two items of its plan share an alias, no two levels a name, and each atom is matched in exactly one of
  *     its queries;
  *   - the budget: each of its queries that reads no parameter, run on the filled tables, reads within the pages its plan
@@ -27,7 +27,8 @@
  *   (GENERIC_PLAN, COSTS OFF, PLAN_ADVICE, VERBOSE, FORMAT JSON)), each scan's conditions, and EXPLAIN ANALYZE's buffers.
  * - **Kills:** a level's first scan atom dropped from the advice, so PostgreSQL's own choice reads it; every request of a
  *   relation resolved to the relation's last index, a sibling, which leaves a bound column in a filter; a keyed read of
- *   a second relation printed as a plain join instead of a probe; a sublink's query read at a level PostgreSQL names,
+ *   a second relation printed as a plain join instead of a probe; the judge's delta log read at the tuple id its walk
+ *   follows hashed whole as a set join's inner instead; a sublink's query read at a level PostgreSQL names,
  *   which it flattens into a join; the advice scope minting one alias over and over, so two relations of a routine
  *   share it; and the judge of an installation that judges no table reading the sentinel no stand-up makes.
  */
@@ -81,6 +82,22 @@ export const everyRoutinePlansAsItsAdviceCarriesInEveryState = property.explore(
 			reason:
 				"two members of a unit and no judged relation (LAWS's run at 6230b6610): the installation held no stand-up, so no session ever stood the sentinel, and its judge's one query, DELETE FROM the sentinel, could not be planned (42P01), a function no capture fires; the judge with no table judged is an empty body (physical/ddl/rules.ts `judging`)",
 			since: "2026-11-27"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/physical/plan-shape.test.ts#everyRoutinePlansAsItsAdviceCarriesInEveryState:-:0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.1.0.0.1.0.1.0.0.0"
+			),
+			reason:
+				"R1's rows contained in R0's f0 within the unit, a containment the rule judge reads through its law's index on R0 (doc, f0), beside a workload lookup on R0's f1 alone, whose index the set holds after the law's: the judge's read of R0 lands on the law's index, not R0's last (physical/indexes/coverage.ts landingIn), and its walk reads each delta log row at the tuple id the row before it links, a TID scan, never the whole log hashed on ctid (sql/bind.ts tableEntry atTid). Re-derived from both kills (TC21, 2026-12-01), which no witness reached once the shapes moved: no case drew a law's index beside a later sibling, and Law 2 read only a Join Filter, never a Hash Cond",
+			since: "2026-12-01"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/physical/plan-shape.test.ts#everyRoutinePlansAsItsAdviceCarriesInEveryState:-:1.1.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1"
+			),
+			reason:
+				"a mutable member R0 referenced by R1, a containment R1's own row probe holds (physical/ddl/rules.ts addRowProbes): the probe of R1's added side asks whether each written row still stands, its query R1 first and the written rows' unnest after it, which the binder bound as a set join of the whole of R1, the key's equalities a Nested Loop's Join Filter (Law 2, rotating seeds at 6230b6610 and 346a22b6), until it moved a stored item an entry keys only from a later one to just after it (sql/bind.ts #drivenOrder, e404b237), so R1 is a probe of the unnest at its key. And the shape the e3 P1 kill needs: no other plan-shape routine binds a stored read to an earlier item's column (sql/bind.ts probeEntry) (TC21, 2026-12-01)",
+			since: "2026-12-01"
 		}
 	],
 	kills: [
@@ -95,7 +112,7 @@ export const everyRoutinePlansAsItsAdviceCarriesInEveryState = property.explore(
 			original: "\tconst host = hostIn(hosts, covered.value)\n",
 			replacement:
 				"\tconst host = hosts.byRelation.get(relation)?.at(-1) ?? hostIn(hosts, covered.value)\n",
-			why: "Every request of a relation resolved to its last index, a sibling of the one that serves it: the advice is obeyed and matched, and a column the read binds that the sibling does not lead with is a filter (Law 2)."
+			why: "Every request of a relation resolved to its last index, a sibling of the one that serves it: the judge's read of R0 at (doc, f0) is advised the workload lookup's index on f1, which holds none of the columns it binds, so PostgreSQL disables the advised scan and plans the law's index, an atom grizzle does not carry (Law 1)."
 		},
 		{
 			file: "packages/engine/src/sql/bind.ts",
@@ -107,7 +124,7 @@ export const everyRoutinePlansAsItsAdviceCarriesInEveryState = property.explore(
 			file: "packages/engine/src/sql/bind.ts",
 			original: "\t\tif (stored !== undefined && atTid !== undefined) {",
 			replacement: "\t\tif (false) {",
-			why: "A read of the rule judge's delta log at the tuple id its walk follows bound as a set join: grizzle advises a hash join of the whole log, which PostgreSQL scans, a scan grizzle does not carry, where each step reads one row by its TID (Law 1)."
+			why: "A read of the rule judge's delta log at the tuple id its walk follows bound as a set join: grizzle advises a hash join of the whole log on `r2.ctid = r1.c1`, the stored log on its inner side, which the walk's tuple ids bind, where each step reads one row by its TID (Law 2)."
 		},
 		{
 			file: "packages/engine/src/sql/bind.ts",
