@@ -1783,14 +1783,45 @@ const regionExprs = <E>(
 	return out.length === 0 ? noScopeExprs : out
 }
 
-/** The expressions a node holds itself, in structural order (mapNode's), repeats kept. */
+/**
+ * The expressions a node holds itself, in structural order (mapNode's), repeats kept: its scope expressions or its row
+ * expressions, since no kind holds both (scopeExprs, rowExprsOf).
+ */
 export const exprsOf = <E>(n: NodeOver<ExprRefs<E>>): ReadonlyArray<E> => {
+	const scope = scopeExprs(n)
+	return scope.length > 0 ? scope : (rowExprsOf(n)?.exprs ?? noScopeExprs)
+}
+
+/** A node of any form read for its data edges and its expressions both (EdgeRefs, ExprRefs). */
+interface EdgeExprRefs<N, E> extends RefKinds {
+	readonly node: N
+	readonly expr: E
+}
+
+/** The one input a node evaluates its row expressions over, and those expressions, in structural order (rowExprsOf). */
+export interface RowExprs<N, E> {
+	readonly input: N
+	readonly exprs: ReadonlyArray<E>
+}
+
+/**
+ * The expressions a node evaluates over its one input's rows, with that input: a filter's predicate, a projection's
+ * outputs, a group's aggregates' arguments and filters, a producer's arguments, a window's arguments and filter, an
+ * ordered-set aggregate's fractions; none for a kind that holds no such expression. Each reads that input's rows alone,
+ * since outer values enter a node only through its scope expressions (scopeExprs), which are every other kind's
+ * expressions: the one constructor refuses a row expression that reads any other node (dag.ts relNode), so a reader of
+ * one (logical/props.ts filterDependencies) reads every column it names as its input's.
+ */
+export const rowExprsOf = <N, E>(n: NodeOver<EdgeExprRefs<N, E>>): RowExprs<N, E> | undefined => {
 	switch (n.kind) {
 		case "Base":
 		case "Closed":
 		case "Context":
 		case "InputSet":
 		case "Delta":
+		case "MatchRegion":
+		case "Take":
+		case "Call":
 		case "SemiJoin":
 		case "AntiJoin":
 		case "Union":
@@ -1803,25 +1834,22 @@ export const exprsOf = <E>(n: NodeOver<ExprRefs<E>>): ReadonlyArray<E> => {
 		case "Attach":
 		case "Forbid":
 		case "Step":
-			return []
-		case "MatchRegion":
-			return regionExprs(n)
+			return undefined
 		case "Filter":
-			return [n.pred]
+			return { input: n.input, exprs: [n.pred] }
 		case "ProjectSet":
-			return n.out.map((o) => o.expr)
-		case "Take":
-			return n.correlation.map((c) => c.expr)
+			return { input: n.input, exprs: n.out.map((o) => o.expr) }
 		case "Group":
-			return n.aggs.flatMap((a) => (a.filter === undefined ? a.args : [...a.args, a.filter]))
+			return {
+				input: n.input,
+				exprs: n.aggs.flatMap((a) => (a.filter === undefined ? a.args : [...a.args, a.filter]))
+			}
 		case "Produce":
-			return n.args
+			return { input: n.input, exprs: n.args }
 		case "Window":
-			return n.filter === undefined ? n.args : [...n.args, n.filter]
+			return { input: n.input, exprs: n.filter === undefined ? n.args : [...n.args, n.filter] }
 		case "OrderedSetAggregate":
-			return n.fractions
-		case "Call":
-			return callValues(n.args)
+			return { input: n.input, exprs: n.fractions }
 	}
 }
 

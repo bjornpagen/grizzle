@@ -9,6 +9,7 @@ import {
 	catchRefusal,
 	maxStringLength,
 	ownedText,
+	Refusal,
 	withoutSourceLocs
 } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
@@ -81,6 +82,7 @@ import {
 	type Rooted,
 	type RootedDag,
 	type Roots,
+	rowExprsOf,
 	type SpecRefs,
 	scopeExprs,
 	type TableNode,
@@ -110,12 +112,31 @@ const freeze = <A>(value: A): A => {
  * and its inputs'; its stored reads are a Base's relation and its inputs'. Both are lexical: a SelfRef's feedback is a
  * name and is not followed, and a Recursive, whose base, step and SelfRef are its inputs, covers its region. Every
  * input is a node this constructor built, so its fields are final, and so are the new node's.
+ *
+ * It refuses a row expression (rel.ts rowExprsOf) that reads a node other than its input, a MalformedDescription thrown
+ * as a Refusal as every builder's is: outer values enter a node only through its scope expressions (nodeScopes), so a
+ * filter, projection or aggregate that reads an enclosing region's column is no node, and no analysis reads one. Its
+ * work is the row expressions' dependencies, which each expression holds already (ir/expr.ts deps.nodes).
  */
 export const relNode = (id: NodeId, spec: NodeSpec): RelNode => {
 	const own = fieldParams(spec)
 	let paramDeps: ReadonlyArray<ParamId> = own.length === 0 ? noIds : sortedUnique(own)
 	for (const e of exprsOf(spec)) {
 		paramDeps = sortedUnion(paramDeps, e.deps.params)
+	}
+	const rows = rowExprsOf(spec)
+	if (rows !== undefined) {
+		for (const e of rows.exprs) {
+			const outside = e.deps.nodes.find((n) => n !== rows.input.id)
+			if (outside !== undefined) {
+				throw new Refusal(
+					malformed(
+						["nodes", id],
+						`a ${spec.kind}'s expression reading its input ${rows.input.id} alone, not ${outside}: outer values enter a node only through a take's correlation or a region's constants and correlated variables`
+					)
+				)
+			}
+		}
 	}
 	let reads: ReadonlyArray<string> = spec.kind === "Base" ? sortedUnique([spec.relation]) : noIds
 	for (const input of edgesOf(spec)) {

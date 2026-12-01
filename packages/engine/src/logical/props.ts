@@ -486,7 +486,8 @@ export const valueAt = (e: ScalarExpr, locals: ReadonlySet<NodeId>): ValueAt => 
 /**
  * The input column an expression a Filter or a ProjectSet evaluates over its input copies: its compared value's column.
  * Such an expression reads its input alone, since outer values enter a node only through the scope expressions of a
- * region or a take (ir/dag.ts nodeScopes), so every column it names is one of its input's.
+ * region or a take (ir/dag.ts nodeScopes), and the one constructor refuses a row expression that reads any other node
+ * (ir/dag.ts relNode), so every column it names is one of its input's.
  */
 const copiedColumn = (e: ScalarExpr): string | undefined => {
 	const u = comparedValue(e)
