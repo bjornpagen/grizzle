@@ -1,3 +1,4 @@
+import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined, invariant } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	extendNonEmpty,
@@ -7,7 +8,8 @@ import {
 	type NonEmptyReadonlyArray,
 	sortNonEmpty
 } from "@bjornpagen/grizzle-text/base/nonempty"
-import type * as Result from "@bjornpagen/grizzle-text/base/result"
+import * as Result from "@bjornpagen/grizzle-text/base/result"
+import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import { canonicalTextOf, catchRefusal } from "#compiler/core/canonical.ts"
 import type { KeyFault } from "#compiler/core/causes.ts"
 import { CompileError } from "#compiler/core/errors.ts"
@@ -179,26 +181,44 @@ const returnsOf = (method: IndexMethod, carriers: ReadonlyArray<string>): boolea
 const askedLabel = (asked: AskedIndexRequest): string =>
 	`${requestLabel(asked.request)}, asked by ${asked.askedBy.map(askerText).join("; ")}`
 
+/** A request as planning reads it (`everyAsker`): what it asks, every reader that asked for a request equal to it, in
+ * the order they asked, and its label naming them all (`askedLabel`), which a refusal of it is located at. */
+interface Gathered extends AskedIndexRequest {
+	readonly label: string
+}
+
 /**
- * Each request of `asked` with every asker of a request equal to it, in the order they asked (AskedIndexRequest): two
- * requests are equal where their texts are one (core/canonical.ts canonicalTextOf), so a refusal of a request many
- * reads make names them all, whichever of them planning meets first.
+ * Each request of `asked` with every asker of a request equal to it, in the order they asked, and its label (Gathered):
+ * two requests are equal where their texts are one (core/canonical.ts canonicalTextOf), so a refusal of a request many
+ * reads make names them all, whichever of them planning meets first. Each text's askers and label are derived once,
+ * in one pass over the requests, and shared by every request of that text, so the requests of one text asked by k
+ * readers hold one label of k askers between them, where each request spelled its own of every asker of its text and
+ * the askers were copied at each one met (metis's suite installation at grizzle d7eb312e: 32,594 requests, 453 MB of
+ * labels, an average of 14 KB each, live from index planning to the draft).
  */
-const everyAsker = (asked: ReadonlyArray<AskedIndexRequest>): ReadonlyArray<AskedIndexRequest> => {
+const everyAsker = (asked: ReadonlyArray<AskedIndexRequest>): ReadonlyArray<Gathered> => {
 	const texts = asked.map((a) => canonicalTextOf(a.request))
-	const askers = new Map<string, NonEmptyReadonlyArray<IndexAsker>>()
+	const askers = new Map<string, Array<IndexAsker>>()
 	for (const [at, a] of asked.entries()) {
-		const text = defined(texts[at], "a text per request")
-		const known = askers.get(text)
-		askers.set(text, known === undefined ? a.askedBy : extendNonEmpty(known, a.askedBy))
-	}
-	return asked.map((a, at) => ({
-		request: a.request,
-		askedBy: defined(
-			askers.get(defined(texts[at], "a text per request")),
-			"the askers of a request"
+		appendAll(
+			askers.getOrInsertComputed(defined(texts[at], "a text per request"), () => []),
+			a.askedBy
 		)
-	}))
+	}
+	const gathered = new Map<string, Pick<Gathered, "askedBy" | "label">>()
+	return asked.map((a, at): Gathered => {
+		const { askedBy, label } = gathered.getOrInsertComputed(
+			defined(texts[at], "a text per request"),
+			(text) => {
+				const every = extendNonEmpty(
+					a.askedBy,
+					defined(askers.get(text), "the askers of a request").slice(a.askedBy.length)
+				)
+				return { askedBy: every, label: askedLabel({ request: a.request, askedBy: every }) }
+			}
+		)
+		return { request: a.request, askedBy, label }
+	})
 }
 
 const reasonOf = (r: IndexRequest): PhysicalReason =>
@@ -683,11 +703,33 @@ export const planIndexes = (
 	b: InstallBuilder,
 	keyIndexes: ReadonlyArray<KeyIndex>,
 	asked: ReadonlyArray<AskedIndexRequest>
-): Result.Result<IndexPlan, CompileError> => b.keys.settle(planOver(b, keyIndexes, asked))
+): Result.Result<IndexPlan, CompileError> =>
+	b.keys.settle(
+		Result.map(planOver(b, keyIndexes, asked), (walked) => resolvedPlan(walked, b.checked))
+	)
+
+/** The indexes a walk of the requests planned (`planOver`), before what resolves a request among them is derived. */
+type WalkedPlan = Pick<IndexPlan, "indexes" | "set">
 
 /**
- * The indexes `asked` need beside `keyIndexes` and the index each access request resolves to (see `planIndexes`), before
- * the plan is settled against the keys the installation met: a request refused here, or a key refused before, leaves no
+ * A walked plan with the index each request resolves to among its set, and the index serving each a data step reads
+ * (coverage.ts resolverOf, servingOf), of its set and the relations as `checked` installs them alone: built outside the
+ * walk, whose scope holds every request it planned and its label, which a resolver made inside it held as long as the
+ * installation lived (metis's suite installation at grizzle d7eb312e: 471 MB, every landed request's, live from index
+ * planning to the draft).
+ */
+const resolvedPlan = (walked: WalkedPlan, checked: CheckedSchema): IndexPlan => {
+	const installedAs = (relation: string): string => checked.installedAs(relation)
+	return {
+		...walked,
+		resolve: resolverOf(walked.set, installedAs),
+		serving: servingOf(walked.set, installedAs)
+	}
+}
+
+/**
+ * The indexes `asked` need beside `keyIndexes` (see `planIndexes`), before the plan is settled against the keys the
+ * installation met and its resolver derived (`resolvedPlan`): a request refused here, or a key refused before, leaves no
  * resolver, since the installation that met it is refused. Each request lands on the index resolution sends it to
  * (`hostIn`), the one derivation of both, its reasons added to that index's object.
  */
@@ -695,8 +737,8 @@ const planOver = (
 	b: InstallBuilder,
 	keyIndexes: ReadonlyArray<KeyIndex>,
 	asked: ReadonlyArray<AskedIndexRequest>
-): Result.Result<IndexPlan, CompileError> =>
-	catchRefusal((): IndexPlan => {
+): Result.Result<WalkedPlan, CompileError> =>
+	catchRefusal((): WalkedPlan => {
 		/** Each request on the relation it is installed as (analysis/schema.ts CheckedSchema installedAs): an alias's of
 		 * one definition on its canonical relation, whose table, keys and indexes are planned and named once, by it; any
 		 * other request as it was asked, the one its index's `requests` hold; each with the askers of every request equal
@@ -792,7 +834,7 @@ const planOver = (
 		const plan = requests
 			.flatMap((a): ReadonlyArray<Planned> => {
 				const r = a.request
-				const label = askedLabel(a)
+				const label = a.label
 				const table = tableOf(r.relation, label)
 				if (table === undefined) {
 					return []
@@ -948,9 +990,7 @@ const planOver = (
 		}
 		return {
 			indexes: candidates.map((c): PlannedIndex => ({ ...c.index, requests: c.requests })),
-			set,
-			resolve: resolverOf(set, (relation) => b.checked.installedAs(relation)),
-			serving: servingOf(set, (relation) => b.checked.installedAs(relation))
+			set
 		}
 	})
 

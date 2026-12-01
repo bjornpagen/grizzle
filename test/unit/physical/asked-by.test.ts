@@ -15,12 +15,29 @@
  * text read by its login, its name and its Description's call site in this box's fixtures, and no other read.
  *
  * Features: one text read refused; both refused, named in one refusal; the key read beside them; the key read alone.
+ *
+ * Budget: a request many reads make is labelled once, of every asker once (physical/indexes/engine.ts everyAsker), so
+ * its labels' work is linear in its askers. The box: a login serving 1 to 32 copies of the key read, each its own
+ * program asking the one request of Note's key. Oracle: the counted calls of the draft's labels (kernel/calls.ts
+ * callCounts), each copy's draft against one copy's: as many labels, and one more asker spelled for each copy more.
+ * Where each request spelled its own label of every asker of its text, k copies spelled k labels of k askers each,
+ * metis's suite installation 32,594 labels of 453 MB live from index planning to its draft, which ran it out of heap
+ * (grizzle d7eb312e).
  */
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
+import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case as CaseOf, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
-import { caseGen, refusalOf, textReads } from "#test/unit/physical/asked-by.fixtures.ts"
+import { callCounts } from "#test/support/kernel/calls.ts"
+import {
+	caseGen,
+	copiesOf,
+	draftedLabels,
+	labelSites,
+	refusalOf,
+	textReads
+} from "#test/unit/physical/asked-by.fixtures.ts"
 
 type Feature =
 	| "one text read refused"
@@ -93,10 +110,56 @@ export const aRefusedRequestNamesEveryReadThatAskedForIt = property.exhaust(case
 		},
 		{
 			file: "packages/engine/src/physical/indexes/engine.ts",
-			original:
-				"\t\taskers.set(text, known === undefined ? a.askedBy : extendNonEmpty(known, a.askedBy))\n",
-			replacement: "\t\taskers.set(text, known === undefined ? a.askedBy : known)\n",
+			original: "\t\t\ta.askedBy\n\t\t)\n",
+			replacement:
+				'\t\t\taskers.has(defined(texts[at], "a text per request")) ? [] : a.askedBy\n\t\t)\n',
 			why: "A request two reads make keeps its first asker alone: a login serving byText and alsoByText is refused naming one of them, the other read asking the same refused request unnamed."
 		}
 	]
 })
+
+/** The label counts of the draft of a login serving `copies` copies of the key read (labelSites). */
+const labelCounts = (copies: number) =>
+	Effect.flatMap(copiesOf(copies), (configured) =>
+		Effect.map(callCounts(draftedLabels(configured), labelSites), ([, counted]) => counted)
+	)
+
+/**
+ * A request many reads make is labelled once, of every asker once: a login serving k copies of one read spells as many
+ * labels as one serving one copy, and k - 1 more askers.
+ *
+ * Budget: 2, 3, 8 and 32 copies, each counted against one.
+ */
+export const aRequestManyReadsMakeIsLabelledOnceOfEveryAskerOnce = property.exhaust(
+	finite((source) => source.draw(element([2, 3, 8, 32]))),
+	{
+		needs: {},
+		situations: [],
+		check: () => (copies) =>
+			Effect.gen(function* () {
+				const one = yield* labelCounts(1)
+				const many = yield* labelCounts(copies)
+				assert.equal(
+					many.askedLabel,
+					one.askedLabel,
+					`${String(copies)} copies of one read spell as many labels as one copy`
+				)
+				assert.equal(
+					many.askerText - one.askerText,
+					copies - 1,
+					`${String(copies)} copies of one read spell one asker more for each copy more`
+				)
+			}),
+		oracle: { kind: "specification", name: "the counted calls of the draft's labels" },
+		box: "a login serving 1, 2, 3, 8 or 32 copies of Note's key read, each its own program asking one request",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/physical/indexes/engine.ts",
+				original: "\t\t\t\tconst label = a.label\n",
+				replacement: "\t\t\t\tconst label = askedLabel(a)\n",
+				why: "Each request spells its own label of every asker of its text: k copies of one read spell k labels of k askers each, metis's suite installation 32,594 labels of 453 MB, which ran its generate out of heap."
+			}
+		]
+	}
+)
