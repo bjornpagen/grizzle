@@ -16,11 +16,11 @@
  * itself; an importer's parameter named as an import's; a parameterless importer of a parameterized import.
  */
 
-import { assert, defined } from "@bjornpagen/testing/assert"
+import { defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { queryValueDesc } from "#compiler/query/build/query.ts"
 import { queryUses } from "#compiler/schema/walk.ts"
 import {
@@ -55,8 +55,8 @@ export const queryUsesOverImportsNeedsExactlyTheParametersAnImportsBindingLeaves
 			Effect.sync(() => {
 				const desc = defined(queryValueDesc(importerOf(c)), "a query value the builder made")
 				const uses = queryUses(desc)
-				const inputs = Arr.sort([...uses.inputs], Order.String)
-				assert.deepEqual<ReadonlyArray<string>>(inputs, expectedInputs(c))
+				const inputs = [...uses.inputs]
+				assertThat(inputs, setOf(expectedInputs(c)), "the parameters the importer needs")
 				assertThat(
 					[...uses.relations],
 					setOf(Arr.dedupe([`R${c.imported}`, `R${c.importer}`])),

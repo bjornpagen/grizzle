@@ -3,6 +3,7 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { assert, assertVariant, nonEmpty } from "@bjornpagen/testing/assert"
 import { type Aimed, aimed, element, type Gen } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Need, Case, Oracle } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Record as Rec, Result } from "effect"
 import type { LawId } from "#compiler/core/ids.ts"
@@ -856,14 +857,11 @@ const constraintOf = (v: NativeViolation, constraints: ReadonlyArray<NativeConst
 	return lemmaName(k.value)
 }
 
-const sortedRows = (stored: Stored): ReadonlyArray<string> =>
-	Arr.sort(
-		[
-			...Arr.map([...stored.owners], ([o, n]) => `owner ${o} ${n}`),
-			...Arr.map(stored.rows, (r) => `row ${r.member} ${r.group} ${r.at} ${r.next}`)
-		],
-		(a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
-	)
+/** A state's stored rows, each owner's count and each member's row, by its text. */
+const rowsOf = (stored: Stored): ReadonlyArray<string> => [
+	...Arr.map([...stored.owners], ([o, n]) => `owner ${o} ${n}`),
+	...Arr.map(stored.rows, (r) => `row ${r.member} ${r.group} ${r.at} ${r.next}`)
+]
 
 export type FamilyFeature =
 	| Shape
@@ -931,9 +929,9 @@ export const judgeFamilyTransaction = (
 				"committed",
 				"the installation commits what the family model commits"
 			)
-			assert.deepEqual(
-				sortedRows(familyStored(fam, verdict.state)),
-				sortedRows(storedOf(expected.after)),
+			assertThat(
+				rowsOf(familyStored(fam, verdict.state)),
+				multisetOf(rowsOf(storedOf(expected.after))),
 				"to the families the family model commits to"
 			)
 			c.note("committed")
@@ -1140,12 +1138,9 @@ const factsOf = (phis: ReadonlyArray<Phi>): ReadonlyArray<HostFact> => {
 	)
 }
 
-/** The names of an installation's constraints, sorted. */
+/** The names of an installation's constraints. */
 const constraintNames = (installed: Installed): ReadonlyArray<string> =>
-	Arr.sort(
-		Arr.map(installed.installation.constraints, (k) => k.name),
-		(a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
-	)
+	Arr.map(installed.installation.constraints, (k) => k.name)
 
 export type PairFeature =
 	| PairKind
@@ -1220,9 +1215,9 @@ export const judgePair = (p: Pair, c: Case<PairFeature>): void => {
 			}
 			break
 		case "restated":
-			assert.deepEqual(
+			assertThat(
 				constraintNames(installed),
-				constraintNames(install(`${pairLiteral(p)}, its first rule alone`, on, first)),
+				multisetOf(constraintNames(install(`${pairLiteral(p)}, its first rule alone`, on, first))),
 				"a rule restated installs the constraints of the rule alone"
 			)
 			if (Arr.some(Arr.flatMap(first, lawSelections), holdsComparison)) {

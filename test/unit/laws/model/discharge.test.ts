@@ -39,8 +39,9 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case as CaseOf, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { refused, succeeded } from "#test/support/assert.ts"
 import {
 	asDrafted,
@@ -215,18 +216,12 @@ export const aContainmentIsJudgedIntoAMutableTargetOrWhereItIsUnitLocalAndSelect
 					)
 					k.note("the existence evidence of a judged containment")
 				}
-				assert.deepEqual(
-					Arr.sort(
-						Arr.map(theory.evidence.containments, (e) => String(e.law)),
-						Order.String
-					),
-					Arr.sort(
-						[
-							...Arr.map(evidenced, (of) => String(lawOf(theory.laws, of).id)),
-							...Arr.map(judged, (law) => String(law.id))
-						],
-						Order.String
-					),
+				assertThat(
+					Arr.map(theory.evidence.containments, (e) => String(e.law)),
+					multisetOf([
+						...Arr.map(evidenced, (of) => String(lawOf(theory.laws, of).id)),
+						...Arr.map(judged, (law) => String(law.id))
+					]),
 					`the containments that give evidence, each whose source selects by fixed fields alone, whichever way it is discharged, ${c.mutable} mutable, ${c.unkeyed}`
 				)
 			}),

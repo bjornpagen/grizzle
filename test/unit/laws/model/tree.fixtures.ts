@@ -2,6 +2,7 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { boolean, type Gen, subarray } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { Array as Arr, Order, Record as Rec } from "effect"
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
@@ -33,7 +34,6 @@ import {
 	drawnColumn,
 	familyLaw,
 	foldLaws,
-	foreignKeyOrder,
 	type ForeignKeyShape,
 	foreignKeyShapes,
 	generatedColumn,
@@ -198,65 +198,62 @@ const checkFold = (model: LawModel): void => {
 const expectedForeignKeys = (s: Shape): ReadonlyArray<ForeignKeyShape> => {
 	const copies = copiesOf(s)
 	const native = !judgedInto(s)
-	return Arr.sort(
-		[
-			...(native && Arr.isArrayNonEmpty(copies)
-				? [
-						{
-							from: "Node",
-							to: "Node",
-							pairs: sortText([
-								"doc → doc",
-								`${parent0} → start`,
-								...Arr.map(copies, (c) => `${c.from} → ${c.to}`)
-							]),
-							onUpdate: "noAction" as const,
-							deferrable: false
-						}
-					]
-				: []),
-			...(native
-				? [
-						{
-							from: "Node",
-							to: "Node",
-							pairs: sortText(["doc → ‹generated doc›", `${parent0} → start`]),
-							onUpdate: "noAction" as const,
-							deferrable: true
-						}
-					]
-				: []),
-			{
-				from: "Node",
-				to: "Node",
-				pairs: sortText([
-					"doc → doc",
-					`${parent0} → ${parent0}`,
-					"‹generated at› → at",
-					"at → ‹next›",
-					"start → end",
-					...(s.fold ? ["‹before 0.0› → ‹after 0.0›"] : [])
-				]),
-				onUpdate: "noAction" as const,
-				deferrable: false
-			},
-			{
-				from: "Node",
-				to: "Node",
-				pairs: sortText([
-					"doc → doc",
-					`start → ${parent0}`,
-					"‹generated children› → at",
-					"‹generated children› → ‹next›",
-					"end → end",
-					...(s.fold ? ["size → ‹after 0.0›"] : [])
-				]),
-				onUpdate: "noAction" as const,
-				deferrable: true
-			}
-		],
-		foreignKeyOrder
-	)
+	return [
+		...(native && Arr.isArrayNonEmpty(copies)
+			? [
+					{
+						from: "Node",
+						to: "Node",
+						pairs: sortText([
+							"doc → doc",
+							`${parent0} → start`,
+							...Arr.map(copies, (c) => `${c.from} → ${c.to}`)
+						]),
+						onUpdate: "noAction" as const,
+						deferrable: false
+					}
+				]
+			: []),
+		...(native
+			? [
+					{
+						from: "Node",
+						to: "Node",
+						pairs: sortText(["doc → ‹generated doc›", `${parent0} → start`]),
+						onUpdate: "noAction" as const,
+						deferrable: true
+					}
+				]
+			: []),
+		{
+			from: "Node",
+			to: "Node",
+			pairs: sortText([
+				"doc → doc",
+				`${parent0} → ${parent0}`,
+				"‹generated at› → at",
+				"at → ‹next›",
+				"start → end",
+				...(s.fold ? ["‹before 0.0› → ‹after 0.0›"] : [])
+			]),
+			onUpdate: "noAction" as const,
+			deferrable: false
+		},
+		{
+			from: "Node",
+			to: "Node",
+			pairs: sortText([
+				"doc → doc",
+				`start → ${parent0}`,
+				"‹generated children› → at",
+				"‹generated children› → ‹next›",
+				"end → end",
+				...(s.fold ? ["size → ‹after 0.0›"] : [])
+			]),
+			onUpdate: "noAction" as const,
+			deferrable: true
+		}
+	]
 }
 
 /** The primary key, the family key, its successor key (doc, ‹parent₀›, ‹p›), each node the predecessor of at most one
@@ -434,7 +431,11 @@ export const checkShape = (s: Shape): void => {
 	assertWellFormed(model)
 	const owned = owning(desc)
 	assertReferencesServed(succeeded(compileInstallation(owned, installOptions(owned))).statements)
-	assert.deepEqual(foreignKeyShapes(model), expectedForeignKeys(s))
+	assertThat(
+		foreignKeyShapes(model),
+		multisetOf(expectedForeignKeys(s)),
+		"the model's foreign keys"
+	)
 	assert.deepEqual(keySets(model, "Node"), expectedKeys(s))
 	assert.deepEqual(
 		reverseSets(model, "Node"),

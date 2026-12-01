@@ -124,7 +124,7 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { aimed } from "@bjornpagen/testing/gen"
-import { assertThat, setOf } from "@bjornpagen/testing/matcher"
+import { assertThat, multisetOf, setOf } from "@bjornpagen/testing/matcher"
 import { type Case as CaseOf, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order, String as Str } from "effect"
 import { certify, isolationOf, readSeal } from "#compiler/analysis/isolation/certify.ts"
@@ -161,7 +161,6 @@ import {
 	modeFeatures,
 	modeKey,
 	modesTaken,
-	type ModeTaken,
 	oracle,
 	oracleFrom,
 	oracleRound,
@@ -823,12 +822,13 @@ export const theIsolationCertifierReadsAStatementsQueryCTEInstancesAsTheirExpans
 								(st) => st,
 								(_, at) => at
 							)
-							const sorted = (taken: ReadonlyArray<ModeTaken>): ReadonlyArray<string> =>
-								Arr.sort(Arr.map(taken, modeKey), Order.String)
-							assert.deepEqual(
-								sorted(own),
-								sorted(
-									modesTaken(c, members, flatFacts, (st, at) => expanded(st).origins[at.read])
+							assertThat(
+								Arr.map(own, modeKey),
+								multisetOf(
+									Arr.map(
+										modesTaken(c, members, flatFacts, (st, at) => expanded(st).origins[at.read]),
+										modeKey
+									)
 								),
 								"each read takes the modes its reads again at each site take"
 							)

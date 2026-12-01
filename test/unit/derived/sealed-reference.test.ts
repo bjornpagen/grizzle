@@ -31,8 +31,9 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Option, Order } from "effect"
+import { Array as Arr, Effect, Formatter, Option } from "effect"
 import { succeeded } from "#test/support/assert.ts"
 import { compiledOf } from "#test/support/unit/analysis/theory/rule-query.fixtures.ts"
 import {
@@ -99,10 +100,9 @@ export const aDerivedRelationReadsASealedUnitsRelationsByReferenceExactlyWhereAL
 								`${Formatter.format(drawn)}: no gained rule reads a reference's delta`
 							)
 						}
-						const named: ReadonlyArray<string> = Arr.sort(upkeep.stored.references, Order.String)
-						assert.deepEqual(
-							named,
-							expected.references,
+						assertThat(
+							upkeep.stored.references,
+							setOf(expected.references),
 							`${Formatter.format(drawn)}: its stored unit names each reference, which a data step's re-check refills it over`
 						)
 						break

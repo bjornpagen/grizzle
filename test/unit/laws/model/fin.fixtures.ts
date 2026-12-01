@@ -2,6 +2,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { array, boolean, element, type Gen, subarray } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { Array as Arr, Option, Order, Record as Rec } from "effect"
 import type { AxisKind } from "#compiler/ir/family.ts"
 import type { NativeColumn } from "#compiler/ir/law.ts"
@@ -31,7 +32,6 @@ import {
 	checksOf,
 	drawnColumn,
 	familyLaw,
-	foreignKeyOrder,
 	type ForeignKeyShape,
 	foreignKeyShapes,
 	generatedColumn,
@@ -195,56 +195,53 @@ export const expectedForeignKeys = (s: Shape): ReadonlyArray<ForeignKeyShape> =>
 		deferrable: boolean
 	): ForeignKeyShape => ({ from, to, pairs: sortText(pairs), onUpdate, deferrable })
 	const ownerCopies = named("owner", s.owner)
-	return Arr.sort(
-		[
-			...(Arr.isArrayNonEmpty(ownerCopies)
-				? [
-						fk(
-							"Member",
-							"Owner",
-							[
-								...Arr.map(groupPairs, ({ g, k }) => `${g} → ${k}`),
-								...Arr.map(ownerCopies, (c) => `${c.from} → ${c.to}`)
-							],
-							"cascade",
-							false
-						)
-					]
-				: []),
-			fk(
-				"Member",
-				"Owner",
-				Arr.map(holdingPairs, ({ g, k }) => `${g} → ${k}`),
-				"noAction",
-				true
-			),
-			fk(
-				"Member",
-				"Member",
-				[
-					...Arr.map(group(s), (g) => `${g} → ${g}`),
-					`${p} → ${i}`,
-					`${i} → ‹next›`,
-					...Arr.map(named("pred", s.predecessor), (c) => `${c.from} → ${c.to}`)
-				],
-				"noAction",
-				s.order === "counted"
-			),
-			fk(
-				"Owner",
-				"Member",
-				[
-					...Arr.map(groupPairs, ({ g, k }) => `${k} → ${g}`),
-					`‹generated n› → ${i}`,
-					"‹generated n› → ‹next›",
-					...Arr.map(named("last", s.last), (c) => `${c.from} → ${c.to}`)
-				],
-				"noAction",
-				true
-			)
-		],
-		foreignKeyOrder
-	)
+	return [
+		...(Arr.isArrayNonEmpty(ownerCopies)
+			? [
+					fk(
+						"Member",
+						"Owner",
+						[
+							...Arr.map(groupPairs, ({ g, k }) => `${g} → ${k}`),
+							...Arr.map(ownerCopies, (c) => `${c.from} → ${c.to}`)
+						],
+						"cascade",
+						false
+					)
+				]
+			: []),
+		fk(
+			"Member",
+			"Owner",
+			Arr.map(holdingPairs, ({ g, k }) => `${g} → ${k}`),
+			"noAction",
+			true
+		),
+		fk(
+			"Member",
+			"Member",
+			[
+				...Arr.map(group(s), (g) => `${g} → ${g}`),
+				`${p} → ${i}`,
+				`${i} → ‹next›`,
+				...Arr.map(named("pred", s.predecessor), (c) => `${c.from} → ${c.to}`)
+			],
+			"noAction",
+			s.order === "counted"
+		),
+		fk(
+			"Owner",
+			"Member",
+			[
+				...Arr.map(groupPairs, ({ g, k }) => `${k} → ${g}`),
+				`‹generated n› → ${i}`,
+				"‹generated n› → ‹next›",
+				...Arr.map(named("last", s.last), (c) => `${c.from} → ${c.to}`)
+			],
+			"noAction",
+			true
+		)
+	]
 }
 
 const setText = (xs: ReadonlyArray<string>): string => Arr.join(sortText(xs), ", ")
@@ -343,11 +340,7 @@ const checkCopies = (model: LawModel, s: Shape): void => {
 		const riding = ridingLaws(model, axis)
 		assert.equal(riding.length, s[axis].length, `every ${axis} copy rides its axis`)
 		assert.equal(fk.lawIds[0], law, `the ${axis} axis reports the family's law first`)
-		assert.deepEqual(
-			sortText(fk.lawIds),
-			sortText([law, ...riding]),
-			`the ${axis} axis states its copies' laws`
-		)
+		assertThat(fk.lawIds, multisetOf([law, ...riding]), `the ${axis} axis states its copies' laws`)
 		const copies = named(axis === "predecessor" ? "pred" : axis, s[axis])
 		for (const r of riding) {
 			assert.ok(
@@ -416,7 +409,11 @@ export const checkShape = (s: Shape): void => {
 	assertWellFormed(model)
 	const owned = owning(desc)
 	assertReferencesServed(succeeded(compileInstallation(owned, installOptions(owned))).statements)
-	assert.deepEqual(foreignKeyShapes(model), expectedForeignKeys(s))
+	assertThat(
+		foreignKeyShapes(model),
+		multisetOf(expectedForeignKeys(s)),
+		"the model's foreign keys"
+	)
 	const expected = expectedKeys(s)
 	assert.deepEqual(keySets(model, "Member"), expected.Member)
 	assert.deepEqual(keySets(model, "Owner"), expected.Owner)

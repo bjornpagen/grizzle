@@ -34,6 +34,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import type { NativeOf } from "#compiler/ir/law.ts"
@@ -135,9 +136,9 @@ export const aFamilysNativesAre21sThreeAxesARestatedLemmaRidesItsAxisWithNoPairI
 					...desc,
 					statements: [...desc.statements, lemmaOf(r)]
 				})
-				assert.deepEqual(
+				assertThat(
 					foreignKeyShapes(model),
-					expectedForeignKeys(r.shape),
+					multisetOf(expectedForeignKeys(r.shape)),
 					"a restated lemma adds no foreign key"
 				)
 				const law = familyLaw(model, { owner: "Owner", count: "n" })

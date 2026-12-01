@@ -137,7 +137,7 @@ const foreignKeyShape = (model: LawModel, fk: NativeOf<"ForeignKey">): ForeignKe
 })
 
 /** The order foreign key shapes are compared in: by their relations, then their pairs. */
-export const foreignKeyOrder: Order.Order<ForeignKeyShape> = Order.mapInput(
+const foreignKeyOrder: Order.Order<ForeignKeyShape> = Order.mapInput(
 	Order.String,
 	(fk: ForeignKeyShape) => `${fk.from} ${fk.to} ${Arr.join(fk.pairs, ";")}`
 )

@@ -33,9 +33,9 @@
 import { assert, assertVariant, containsEqual, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { boolean, element, finite } from "@bjornpagen/testing/gen"
-import { assertThat, setOf } from "@bjornpagen/testing/matcher"
+import { assertThat, fieldsAre, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Option, Order } from "effect"
+import { Array as Arr, Effect, Formatter, Option } from "effect"
 import { checkQuery } from "#compiler/check/index.ts"
 import type { RecursionRefusal } from "#compiler/core/causes.ts"
 import { int8Max, int8Min } from "#compiler/ir/carriers.ts"
@@ -908,10 +908,18 @@ export const unboundedComputedStateThroughACorrelatedImportRefusesACounterLaunde
 							return
 						}
 						c.note(`refused ${via}`)
-						assert.deepEqual(refusedFor(outcome).cause, {
-							...unboundedHops,
-							reads: Arr.sort([...reads], Order.String)
-						})
+						const { cause } = refusedFor(outcome)
+						assertVariant(cause, "kind", "unboundedState", "refused for its unbounded hops")
+						assertThat(
+							cause,
+							fieldsAre<typeof cause>({
+								kind: unboundedHops.kind,
+								recursion: unboundedHops.recursion,
+								column: unboundedHops.column,
+								reads: setOf([...reads])
+							}),
+							"refused for its unbounded hops, naming each column the bind map reads"
+						)
 					}),
 			oracle: {
 				kind: "specification",
