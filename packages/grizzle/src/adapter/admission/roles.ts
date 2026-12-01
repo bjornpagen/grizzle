@@ -68,7 +68,7 @@ const settingsOf = (role: C.CatalogExpr): CatalogQuery<StoredSetting> => ({
 			[C.crossJoin(settingRows.item, settingTexts.item)],
 			C.and([
 				C.eq(settingRows.col("setrole"), C.roleOid(role)),
-				C.inList(settingRows.col("setdatabase"), [noOid, C.currentDatabaseOid()])
+				C.inList(settingRows.col("setdatabase"), [noOid, C.currentDatabaseOid(C.levels())])
 			])
 		)
 	),
@@ -250,21 +250,21 @@ const heldArms = (): readonly [C.PinnedArm, ...Array<C.PinnedArm>] => {
 	const sequence = typesOf("sequence")
 	const type = typesOf("type")
 	const fn = typesOf("function")
-	return [
+	const schemasNamed = (names: C.CatalogExpr): C.PinnedArm =>
 		C.pinned(
 			C.catalogCore(
 				[C.text("schema"), n.col("oid"), none, schema.col("t")],
 				[C.crossJoin(n.item, schema.item)],
 				C.and([
-					C.or([
-						C.any(n.col("nspname"), C.arrayParam(2, "text")),
-						C.any(n.col("nspname"), C.arrayParam(3, "text"))
-					]),
+					C.any(n.col("nspname"), names),
 					C.catalogCall("has_schema_privilege", [granteeOid(), n.col("oid"), schema.col("t")])
 				])
 			),
-			C.plan(["n"], [])
-		),
+			C.plan(["n"], [["n", "pg_namespace_nspname_index"]])
+		)
+	return [
+		schemasNamed(C.arrayParam(2, "text")),
+		schemasNamed(C.arrayParam(3, "text")),
 		C.pinned(
 			C.catalogCore(
 				[C.text("table"), c.col("oid"), none, table.col("t")],
@@ -338,12 +338,12 @@ const heldArms = (): readonly [C.PinnedArm, ...Array<C.PinnedArm>] => {
 				[C.text("database"), d.col("oid"), none, C.asText(x.col("privilege_type"))],
 				[C.crossJoin(d.item, x.item)],
 				C.and([
-					C.eq(d.col("oid"), C.currentDatabaseOid()),
+					C.eq(d.col("datname"), C.catalogCall("current_database", [])),
 					C.eq(x.col("grantee"), granteeOid()),
 					C.any(C.asText(x.col("privilege_type")), typesArray("database"))
 				])
 			),
-			C.plan(["d"], [])
+			C.plan(["d"], [["d", "pg_database_datname_index"]])
 		)
 	]
 }
@@ -352,27 +352,25 @@ const heldArms = (): readonly [C.PinnedArm, ...Array<C.PinnedArm>] => {
 const heldUnion = C.pinnedUnion(0, heldArms())
 
 /**
- * The advice the privileges read is planned under (privilegesSelect): its namespace members by the reference index,
- * its relations each by its oid, and each of its held arms' probes, so no statistics state plans a scan of a catalog.
- */
-export const privilegesAdvice: string = Arr.join(
-	[C.namespaceMemberAdvice, ...C.armAdvice(judgedRelation, "relation"), ...heldUnion.advice],
-	" "
-)
-
-/**
  * The relation of an expected privilege `e`, found through the catalog by its schema and name, which needs no USAGE on
  * the role's schema, as a lookup by qualified name does.
  */
-const relationOid = (e: C.CatalogSource): C.CatalogExpr => {
+const relationOid = (names: C.Levels, e: C.CatalogSource): C.CatalogExpr => {
 	const c = C.from("pg_class", "c")
 	const n = C.from("pg_namespace", "n")
-	return C.scalar(
-		C.query(
+	const namespace = C.pinnedScalar(
+		names,
+		C.catalogCore([n.col("oid")], [n.item], C.eq(n.col("nspname"), e.col("schema"))),
+		C.plan(["n"], [["n", "pg_namespace_nspname_index"]])
+	)
+	return C.pinnedScalar(
+		names,
+		C.catalogCore(
 			[c.col("oid")],
-			[C.inNamespace(c.item, n, c.col("relnamespace"))],
-			C.and([C.eq(n.col("nspname"), e.col("schema")), C.eq(c.col("relname"), e.col("name"))])
-		)
+			[c.item],
+			C.and([C.eq(c.col("relname"), e.col("name")), C.eq(c.col("relnamespace"), namespace)])
+		),
+		C.plan(["c"], [["c", "pg_class_relname_nsp_index"]])
 	)
 }
 
@@ -380,7 +378,7 @@ const relationOid = (e: C.CatalogSource): C.CatalogExpr => {
  * The object an expected privilege `e` names; NULL when nothing of that name exists. A schema, a type of the installed
  * schema and a function of it resolve by their quoted qualified names, which needs no USAGE on a role's schema.
  */
-const resolvedOid = (e: C.CatalogSource): C.CatalogExpr =>
+const resolvedOid = (names: C.Levels, e: C.CatalogSource): C.CatalogExpr =>
 	C.caseOf(
 		e.col("family"),
 		[
@@ -388,9 +386,9 @@ const resolvedOid = (e: C.CatalogSource): C.CatalogExpr =>
 				when: C.text("schema"),
 				result: C.cast(C.catalogCall("to_regnamespace", [e.col("object")]), "oid")
 			},
-			{ when: C.text("table"), result: relationOid(e) },
-			{ when: C.text("column"), result: relationOid(e) },
-			{ when: C.text("sequence"), result: relationOid(e) },
+			{ when: C.text("table"), result: relationOid(names, e) },
+			{ when: C.text("column"), result: relationOid(names, e) },
+			{ when: C.text("sequence"), result: relationOid(names, e) },
 			{
 				when: C.text("type"),
 				result: C.cast(C.catalogCall("to_regtype", [e.col("object")]), "oid")
@@ -399,7 +397,7 @@ const resolvedOid = (e: C.CatalogSource): C.CatalogExpr =>
 				when: C.text("function"),
 				result: C.cast(C.catalogCall("to_regprocedure", [e.col("object")]), "oid")
 			},
-			{ when: C.text("database"), result: C.currentDatabaseOid() }
+			{ when: C.text("database"), result: C.currentDatabaseOid(names) }
 		],
 		undefined
 	)
@@ -433,28 +431,42 @@ const heldName = (h: C.CatalogSource): C.CatalogExpr => {
 	)
 }
 
+/** The index that probes a namespaced catalog by its oid. */
+const oidIndex = {
+	pg_class: "pg_class_oid_index",
+	pg_type: "pg_type_oid_index",
+	pg_proc: "pg_proc_oid_index"
+} as const satisfies { readonly [K in "pg_class" | "pg_type" | "pg_proc"]: C.CatalogIndex }
+
 /**
  * Where the catalog holds a held object `h` (PrivilegeDifference schema and name): its namespace's name, or its own,
  * by its family's catalog; a schema's own name for both; empty for the database, which lives in no schema.
  */
-const heldWhere = (h: C.CatalogSource, part: "schema" | "name"): C.CatalogExpr => {
+const heldWhere = (names: C.Levels, h: C.CatalogSource, part: "schema" | "name"): C.CatalogExpr => {
 	const n = C.from("pg_namespace", "n")
+	const namespaceName = (oid: C.CatalogExpr): C.CatalogExpr =>
+		C.pinnedScalar(
+			names,
+			C.catalogCore([C.asText(n.col("nspname"))], [n.item], C.eq(n.col("oid"), oid)),
+			C.plan(["n"], [["n", "pg_namespace_oid_index"]])
+		)
 	const of = (
 		catalog: "pg_class" | "pg_type" | "pg_proc",
 		namespace: string,
 		name: string
 	): C.CatalogExpr => {
 		const o = C.from(catalog, "o")
-		return C.scalar(
-			C.query(
-				[C.asText(part === "schema" ? n.col("nspname") : o.col(name))],
-				[C.join(o.item, n.item, C.eq(n.col("oid"), o.col(namespace)))],
+		return C.pinnedScalar(
+			names,
+			C.catalogCore(
+				[part === "schema" ? namespaceName(o.col(namespace)) : C.asText(o.col(name))],
+				[o.item],
 				C.eq(o.col("oid"), h.col("oid"))
-			)
+			),
+			C.plan(["o"], [["o", oidIndex[catalog]]])
 		)
 	}
-	const schema = (): C.CatalogExpr =>
-		C.scalar(C.query([C.asText(n.col("nspname"))], [n.item], C.eq(n.col("oid"), h.col("oid"))))
+	const schema = (): C.CatalogExpr => namespaceName(h.col("oid"))
 	const relation = (): C.CatalogExpr => of("pg_class", "relnamespace", "relname")
 	return C.coalesce([
 		C.caseOf(
@@ -486,7 +498,10 @@ const samePrivilege = (a: C.CatalogSource, b: C.CatalogSource): C.CatalogExpr =>
  * The privileges of the role $1 on the judged schemas $2 and the other schemas $3 against the expected ones ($4
  * families, $5 objects, $6 columns, $7 types, $8 schemas, $9 names): every difference, none when they agree.
  */
-const privilegesSelect = (): C.CatalogSelect => {
+const privilegesSelect = (): {
+	readonly select: C.CatalogSelect
+	readonly advice: ReadonlyArray<string>
+} => {
 	const r = C.from("pg_roles", "r")
 	const u = C.fromRows(
 		[
@@ -503,7 +518,59 @@ const privilegesSelect = (): C.CatalogSelect => {
 	const e = C.fromCte("expected", "e")
 	const x = C.fromCte("resolved", "x")
 	const h = C.fromCte("held", "h")
-	return C.withCtes(
+	const names = C.levels()
+	const resolved = C.catalogCore(
+		[
+			e.col("family"),
+			e.col("object"),
+			e.col("attname"),
+			e.col("privilege"),
+			resolvedOid(names, e),
+			e.col("schema"),
+			e.col("name")
+		],
+		[e.item],
+		undefined
+	)
+	const missing = C.catalogCore(
+		[
+			C.text("missing"),
+			x.col("family"),
+			C.caseOf(
+				x.col("family"),
+				[
+					{
+						when: C.text("column"),
+						result: C.concat([
+							x.col("object"),
+							C.text("."),
+							C.catalogCall("quote_ident", [x.col("attname")])
+						])
+					},
+					{ when: C.text("database"), result: databaseName }
+				],
+				x.col("object")
+			),
+			x.col("privilege"),
+			x.col("schema"),
+			x.col("name")
+		],
+		[x.item],
+		C.notExists(C.anyRow([h.item], samePrivilege(h, x)))
+	)
+	const unexpected = C.catalogCore(
+		[
+			C.text("unexpected"),
+			h.col("family"),
+			heldName(h),
+			h.col("privilege"),
+			heldWhere(names, h, "schema"),
+			heldWhere(names, h, "name")
+		],
+		[h.item],
+		C.notExists(C.anyRow([x.item], samePrivilege(x, h)))
+	)
+	const select = C.withCtes(
 		[
 			C.cte(
 				"grantee",
@@ -525,67 +592,38 @@ const privilegesSelect = (): C.CatalogSelect => {
 			C.cte(
 				"resolved",
 				["family", "object", "attname", "privilege", "oid", "schema", "name"],
-				C.query(
-					[
-						e.col("family"),
-						e.col("object"),
-						e.col("attname"),
-						e.col("privilege"),
-						resolvedOid(e),
-						e.col("schema"),
-						e.col("name")
-					],
-					[e.item],
-					undefined
-				)
+				C.select(resolved)
 			)
 		],
-		C.union([
-			C.catalogCore(
-				[
-					C.text("missing"),
-					x.col("family"),
-					C.caseOf(
-						x.col("family"),
-						[
-							{
-								when: C.text("column"),
-								result: C.concat([
-									x.col("object"),
-									C.text("."),
-									C.catalogCall("quote_ident", [x.col("attname")])
-								])
-							},
-							{ when: C.text("database"), result: databaseName }
-						],
-						x.col("object")
-					),
-					x.col("privilege"),
-					x.col("schema"),
-					x.col("name")
-				],
-				[x.item],
-				C.notExists(C.anyRow([h.item], samePrivilege(h, x)))
-			),
-			C.catalogCore(
-				[
-					C.text("unexpected"),
-					h.col("family"),
-					heldName(h),
-					h.col("privilege"),
-					heldWhere(h, "schema"),
-					heldWhere(h, "name")
-				],
-				[h.item],
-				C.notExists(C.anyRow([x.item], samePrivilege(x, h)))
-			)
-		])
+		C.union([missing, unexpected])
 	)
+	return {
+		select,
+		advice: Arr.flatMap([resolved, missing, unexpected], (core) => C.sublinkAdvice(core))
+	}
 }
+
+/** The privileges read and the advice of the catalog reads beside its held arms (privilegesSelect). */
+const privileges = privilegesSelect()
+
+/**
+ * The advice the privileges read is planned under (privilegesSelect): its namespace members by the reference index,
+ * its relations each by its oid, each of its held arms' probes, and each object's schema and name by their oids, so no
+ * statistics state plans a scan of a catalog.
+ */
+export const privilegesAdvice: string = Arr.join(
+	[
+		C.namespaceMemberAdvice,
+		...C.armAdvice(judgedRelation, "relation"),
+		...heldUnion.advice,
+		...privileges.advice
+	],
+	" "
+)
 
 /** The privileges of the role $1 against the expected ones (privilegesSelect): every difference. */
 export const privilegesQuery: CatalogQuery<PrivilegeDifference> = {
-	sql: emitCatalog(privilegesSelect()),
+	sql: emitCatalog(privileges.select),
 	what: "a privilege difference",
 	row: ([kindText, familyText, object, privilege, schema, name]) => {
 		const kind =

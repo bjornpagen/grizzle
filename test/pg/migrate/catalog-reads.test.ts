@@ -114,9 +114,9 @@ export const aCatalogReadExaminesItsSchemasRowsAndNoneOfTheDatabasesOthers = pro
 			{
 				file: "packages/grizzle/src/adapter/admission/drift.ts",
 				original:
-					'\t\t\t\t[C.namespaceMembers("pg_proc", "p").item],\n\t\t\t\tnotExtensionMember("pg_proc", p.col("oid"))',
+					'\t\t\t\t[C.namespaceMembers("pg_proc", "p").item],\n\t\t\t\tnotExtensionMember(names, "pg_proc", p.col("oid"))',
 				replacement:
-					'\t\t\t\t[C.inNamespace(p.item, n, p.col("pronamespace"))],\n\t\t\t\tC.and([inSchema(n), notExtensionMember("pg_proc", p.col("oid"))])',
+					'\t\t\t\t[C.inNamespace(p.item, n, p.col("pronamespace"))],\n\t\t\t\tC.and([inSchema(n), notExtensionMember(names, "pg_proc", p.col("oid"))])',
 				why: "A description reads its schema's functions by a scan of pg_proc, every function of the database."
 			},
 			{
@@ -138,11 +138,16 @@ export const aCatalogReadExaminesItsSchemasRowsAndNoneOfTheDatabasesOthers = pro
 				why: "A description is planned under no advice, so analyzed catalogs plan its arms by hash joins over scans of pg_constraint and pg_statistic_ext."
 			},
 			{
-				file: "packages/grizzle/src/adapter/admission/roles.ts",
-				original:
-					'\t[C.namespaceMemberAdvice, ...C.armAdvice(judgedRelation, "relation"), ...heldUnion.advice],',
-				replacement: '\t[...C.armAdvice(judgedRelation, "relation"), ...heldUnion.advice],',
-				why: "The privileges read's namespace members are read by any plan, a scan of pg_depend among them."
+				file: "packages/engine/src/sql/catalog.ts",
+				original: "\t\t...sublinkAdvice(arm.core)\n",
+				replacement: "",
+				why: "A pinned arm's scalar reads are planned by the catalogs' statistics, scans of pg_attrdef, pg_sequence and pg_collation, every schema's defaults, sequences and collations."
+			},
+			{
+				file: "packages/grizzle/src/adapter/admission/drift.ts",
+				original: '["d", "pg_attrdef_adrelid_adnum_index"]',
+				replacement: "",
+				why: "A column's default is read by a scan of pg_attrdef, every default of the database."
 			}
 		]
 	}

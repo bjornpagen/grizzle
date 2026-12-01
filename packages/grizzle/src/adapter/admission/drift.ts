@@ -301,11 +301,16 @@ const scratchTypes = nominal<string, TypeSchema>()
  * read every dependency of the catalog's kind, the database's whole (subselect.c convert_EXISTS_sublink_to_join,
  * convert_EXISTS_to_ANY), and an aggregate's subquery into neither (simplify_EXISTS_query).
  */
-const notExtensionMember = (catalog: C.CatalogRelation, oid: C.CatalogExpr): C.CatalogExpr => {
+const notExtensionMember = (
+	names: C.Levels,
+	catalog: C.CatalogRelation,
+	oid: C.CatalogExpr
+): C.CatalogExpr => {
 	const x = C.from("pg_depend", "x")
 	return C.eq(
-		C.scalar(
-			C.query(
+		C.pinnedScalar(
+			names,
+			C.catalogCore(
 				[C.countStar],
 				[x.item],
 				C.and([
@@ -313,7 +318,8 @@ const notExtensionMember = (catalog: C.CatalogRelation, oid: C.CatalogExpr): C.C
 					C.eq(x.col("objid"), oid),
 					C.eq(x.col("deptype"), C.letter("e"))
 				])
-			)
+			),
+			C.plan(["x"], [["x", "pg_depend_depender_index"]])
 		),
 		C.literal(0n, "bigint")
 	)
@@ -366,22 +372,26 @@ const quoted = (name: C.CatalogExpr): C.CatalogExpr =>
 	C.catalogCall("quote_ident", [C.asText(name)])
 
 /** A collation as `<schema>.<name>`; no row, and so no part of the description, for none. */
-const collationOf = (oid: C.CatalogExpr): C.CatalogExpr => {
+const collationOf = (names: C.Levels, oid: C.CatalogExpr): C.CatalogExpr => {
 	const co = C.from("pg_collation", "co")
 	const cn = C.from("pg_namespace", "cn")
-	return C.scalar(
-		C.query(
-			[
-				C.concat([
-					C.text("collation "),
-					quoted(cn.col("nspname")),
-					C.text("."),
-					quoted(co.col("collname"))
-				])
-			],
-			[C.join(co.item, cn.item, C.eq(cn.col("oid"), co.col("collnamespace")))],
+	const namespace = C.pinnedScalar(
+		names,
+		C.catalogCore(
+			[quoted(cn.col("nspname"))],
+			[cn.item],
+			C.eq(cn.col("oid"), co.col("collnamespace"))
+		),
+		C.plan(["cn"], [["cn", "pg_namespace_oid_index"]])
+	)
+	return C.pinnedScalar(
+		names,
+		C.catalogCore(
+			[C.concat([C.text("collation "), namespace, C.text("."), quoted(co.col("collname"))])],
+			[co.item],
 			C.eq(co.col("oid"), oid)
-		)
+		),
+		C.plan(["co"], [["co", "pg_collation_oid_index"]])
 	)
 }
 
@@ -449,9 +459,13 @@ const containerIdent = (r: C.CatalogSource): C.CatalogExpr => {
 }
 
 /** The identity of the relation of oid `oid` as something lies in it (containerIdent), by a scalar read. */
-const containerOf = (oid: C.CatalogExpr): C.CatalogExpr => {
+const containerOf = (names: C.Levels, oid: C.CatalogExpr): C.CatalogExpr => {
 	const r = C.from("pg_class", "r")
-	return C.scalar(C.query([containerIdent(r)], [r.item], C.eq(r.col("oid"), oid)))
+	return C.pinnedScalar(
+		names,
+		C.catalogCore([containerIdent(r)], [r.item], C.eq(r.col("oid"), oid)),
+		C.plan(["r"], [["r", "pg_class_oid_index"]])
+	)
 }
 
 /**
@@ -461,13 +475,14 @@ const containerOf = (oid: C.CatalogExpr): C.CatalogExpr => {
  * constraint an index backs lies in the table the index indexes, so it is read by that table's constraints
  * (pg_constraint_conrelid_contypid_conname_index), never by conindid, which no index of pg_constraint holds.
  */
-const relationIdent = (c: C.CatalogSource): C.CatalogExpr => {
+const relationIdent = (names: C.Levels, c: C.CatalogSource): C.CatalogExpr => {
 	const backed = (): C.CatalogExpr => {
 		const i = C.from("pg_index", "i")
 		const k = C.from("pg_constraint", "k")
 		const t = C.from("pg_class", "t")
-		return C.scalar(
-			C.query(
+		return C.pinnedScalar(
+			names,
+			C.catalogCore(
 				[identOf("constraint", [t.col("relname"), k.col("conname")])],
 				[
 					C.join(
@@ -481,6 +496,14 @@ const relationIdent = (c: C.CatalogSource): C.CatalogExpr => {
 					C.eq(k.col("conindid"), c.col("oid")),
 					C.inList(k.col("contype"), C.letters(["p", "u", "x"]))
 				])
+			),
+			C.plan(
+				["i", "k", "t"],
+				[
+					["i", "pg_index_indexrelid_index"],
+					["k", "pg_constraint_conrelid_contypid_conname_index"],
+					["t", "pg_class_oid_index"]
+				]
 			)
 		)
 	}
@@ -503,19 +526,26 @@ const relationIdent = (c: C.CatalogSource): C.CatalogExpr => {
  * The identity of the relation a relation row `c` lies in: an index's, the relation it indexes; a sequence's, the table
  * of the column that owns it, its own where none does; every other relation's, its own (relationIdent).
  */
-const relationWithin = (c: C.CatalogSource): C.CatalogExpr => {
+const relationWithin = (names: C.Levels, c: C.CatalogSource): C.CatalogExpr => {
 	const indexed = (): C.CatalogExpr => {
 		const i = C.from("pg_index", "i")
-		return C.scalar(
-			C.query([containerOf(i.col("indrelid"))], [i.item], C.eq(i.col("indexrelid"), c.col("oid")))
+		return C.pinnedScalar(
+			names,
+			C.catalogCore(
+				[containerOf(names, i.col("indrelid"))],
+				[i.item],
+				C.eq(i.col("indexrelid"), c.col("oid"))
+			),
+			C.plan(["i"], [["i", "pg_index_indexrelid_index"]])
 		)
 	}
 	const owning = (): C.CatalogExpr => {
 		const d = C.from("pg_depend", "d")
-		return C.scalar(
-			C.select({
+		return C.pinnedScalar(
+			names,
+			{
 				...C.catalogCore(
-					[containerOf(d.col("refobjid"))],
+					[containerOf(names, d.col("refobjid"))],
 					[d.item],
 					C.and([
 						C.eq(d.col("classid"), C.catalogRegclass("pg_class")),
@@ -526,7 +556,8 @@ const relationWithin = (c: C.CatalogSource): C.CatalogExpr => {
 				),
 				orderBy: [d.col("refobjid")],
 				limit: 1
-			})
+			},
+			C.plan(["d"], [["d", "pg_depend_depender_index"]])
 		)
 	}
 	return C.caseOf(
@@ -534,9 +565,9 @@ const relationWithin = (c: C.CatalogSource): C.CatalogExpr => {
 		[
 			{ when: C.letter("i"), result: indexed() },
 			{ when: C.letter("I"), result: indexed() },
-			{ when: C.letter("S"), result: C.coalesce([owning(), relationIdent(c)]) }
+			{ when: C.letter("S"), result: C.coalesce([owning(), relationIdent(names, c)]) }
 		],
-		relationIdent(c)
+		relationIdent(names, c)
 	)
 }
 
@@ -561,13 +592,13 @@ const relationColumns = [
  * and no command moves an index alone). So a description reads its schema's relations by index probes, each
  * relation's row and membership once, never a scan of pg_class.
  */
-const relationArms: NonEmptyReadonlyArray<C.PinnedArm> = (() => {
+const relationArmsOf = (names: C.Levels): NonEmptyReadonlyArray<C.PinnedArm> => {
 	const m = C.namespaceMembers("pg_class", "m")
 	const t = C.namespaceMembers("pg_type", "t")
 	const i = C.from("pg_index", "i")
 	const c = C.from("pg_class", "c")
 	const row = (of: C.CatalogSource): NonEmptyReadonlyArray<C.CatalogExpr> => [
-		notExtensionMember("pg_class", of.col("oid")),
+		notExtensionMember(names, "pg_class", of.col("oid")),
 		...Arr.map(relationColumns, (column) => of.col(column))
 	]
 	return [
@@ -611,9 +642,9 @@ const relationArms: NonEmptyReadonlyArray<C.PinnedArm> = (() => {
 			)
 		)
 	]
-})()
+}
 
-const relationsOf = (): C.CatalogCte =>
+const relationsOf = (relationArms: NonEmptyReadonlyArray<C.PinnedArm>): C.CatalogCte =>
 	C.cte("relation", ["own", ...relationColumns], C.union(Arr.map(relationArms, (arm) => arm.core)))
 
 /**
@@ -640,6 +671,8 @@ const relationsOf = (): C.CatalogCte =>
  * array and a relation's row type are not described, by construction, a composite type's own among those described.
  */
 const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice: string } => {
+	const names = C.levels()
+	const relationArms = relationArmsOf(names)
 	const n = C.from("pg_namespace", "n")
 	const c = C.fromCte("relation", "c")
 	const a = C.from("pg_attribute", "a")
@@ -652,21 +685,24 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 	const rule = C.from("pg_rewrite", "r")
 	const notValid = (): C.CatalogExpr => {
 		const i = C.from("pg_index", "i")
-		return C.scalar(
-			C.query(
+		return C.pinnedScalar(
+			names,
+			C.catalogCore(
 				[C.text("not valid")],
 				[i.item],
 				C.and([
 					C.eq(i.col("indexrelid"), c.col("oid")),
 					C.not(C.and([i.col("indisvalid"), i.col("indisready"), i.col("indislive")]))
 				])
-			)
+			),
+			C.plan(["i"], [["i", "pg_index_indexrelid_index"]])
 		)
 	}
 	const sequence = (): C.CatalogExpr => {
 		const q = C.from("pg_sequence", "q")
-		return C.scalar(
-			C.query(
+		return C.pinnedScalar(
+			names,
+			C.catalogCore(
 				[
 					C.concat([
 						C.text("as "),
@@ -684,15 +720,17 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 				],
 				[q.item],
 				C.eq(q.col("seqrelid"), c.col("oid"))
-			)
+			),
+			C.plan(["q"], [["q", "pg_sequence_seqrelid_index"]])
 		)
 	}
 	const ownedBy = (): C.CatalogExpr => {
 		const d = C.from("pg_depend", "d")
 		const o = C.from("pg_class", "o")
 		const oa = C.from("pg_attribute", "a")
-		return C.scalar(
-			C.select({
+		return C.pinnedScalar(
+			names,
+			{
 				...C.catalogCore(
 					[
 						C.concat([
@@ -722,13 +760,22 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 				),
 				orderBy: [o.col("relname"), oa.col("attname")],
 				limit: 1
-			})
+			},
+			C.plan(
+				["d", "o", "a"],
+				[
+					["d", "pg_depend_depender_index"],
+					["o", "pg_class_oid_index"],
+					["a", "pg_attribute_relid_attnum_index"]
+				]
+			)
 		)
 	}
 	const columnDefault = (): C.CatalogExpr => {
 		const d = C.from("pg_attrdef", "d")
-		return C.scalar(
-			C.query(
+		return C.pinnedScalar(
+			names,
+			C.catalogCore(
 				[
 					C.concat([
 						C.caseOf(
@@ -744,14 +791,16 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 				],
 				[d.item],
 				C.and([C.eq(d.col("adrelid"), a.col("attrelid")), C.eq(d.col("adnum"), a.col("attnum"))])
-			)
+			),
+			C.plan(["d"], [["d", "pg_attrdef_adrelid_adnum_index"]])
 		)
 	}
 	const statisticsColumns = (): C.CatalogExpr => {
 		const u = C.fromFunction(C.catalogCall("unnest", [x.col("stxkeys")]), "u", ["n"], false)
 		const sa = C.from("pg_attribute", "a")
-		return C.scalar(
-			C.query(
+		return C.pinnedScalar(
+			names,
+			C.catalogCore(
 				[labelled("on ", C.joinedSet(C.collateC(quoted(sa.col("attname"))), C.text(", ")))],
 				[
 					C.join(
@@ -761,17 +810,20 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 					)
 				],
 				undefined
-			)
+			),
+			C.plan(["u", "a"], [["a", "pg_attribute_relid_attnum_index"]])
 		)
 	}
 	const statisticsTable = (): C.CatalogExpr => {
 		const r = C.from("pg_class", "r")
-		return C.scalar(
-			C.query(
+		return C.pinnedScalar(
+			names,
+			C.catalogCore(
 				[labelled("from ", quoted(r.col("relname")))],
 				[r.item],
 				C.eq(r.col("oid"), x.col("stxrelid"))
-			)
+			),
+			C.plan(["r"], [["r", "pg_class_oid_index"]])
 		)
 	}
 	const policyRoles = (): C.CatalogExpr => {
@@ -782,8 +834,9 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 			false
 		)
 		const roleName = C.asText(C.catalogCall("pg_get_userbyid", [o.col("role")]))
-		return C.scalar(
-			C.query(
+		return C.pinnedScalar(
+			names,
+			C.catalogCore(
 				[
 					labelled(
 						"to ",
@@ -792,7 +845,8 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 				],
 				[o.item],
 				undefined
-			)
+			),
+			C.plan(["o"], [])
 		)
 	}
 	/** A domain's identity, `domain:`, and any other type's, `type:`. */
@@ -822,8 +876,8 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 			C.catalogCore(
 				[
 					keyOf("relation", [c.col("relname")]),
-					relationIdent(c),
-					relationWithin(c),
+					relationIdent(names, c),
+					relationWithin(names, c),
 					parts([
 						labelled("kind ", C.asText(c.col("relkind"))),
 						owner(c.col("relowner")),
@@ -902,7 +956,7 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 					containerIdent(c),
 					parts([
 						C.catalogCall("format_type", [a.col("atttypid"), a.col("atttypmod")]),
-						collationOf(a.col("attcollation")),
+						collationOf(names, a.col("attcollation")),
 						when(a.col("attnotnull"), C.text("not null")),
 						C.caseOf(
 							a.col("attidentity"),
@@ -947,7 +1001,7 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 					C.catalogCall("pg_get_constraintdef", [k.col("oid")])
 				],
 				[C.join(types.item, k.item, C.eq(k.col("contypid"), t.col("oid")))],
-				notExtensionMember("pg_type", t.col("oid"))
+				notExtensionMember(names, "pg_type", t.col("oid"))
 			),
 			C.plan(
 				["t_member", "t", "k"],
@@ -973,7 +1027,7 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 								C.catalogCall("format_type", [t.col("typbasetype"), t.col("typtypmod")])
 							)
 						),
-						collationOf(t.col("typcollation")),
+						collationOf(names, t.col("typcollation")),
 						when(t.col("typnotnull"), C.text("not null")),
 						labelled(
 							"default ",
@@ -982,7 +1036,7 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 					])
 				],
 				[types.item],
-				notExtensionMember("pg_type", t.col("oid"))
+				notExtensionMember(names, "pg_type", t.col("oid"))
 			),
 			C.plan(["t_member", "t"], [["t", "pg_type_oid_index"]])
 		),
@@ -1028,7 +1082,7 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 					])
 				],
 				[C.namespaceMembers("pg_proc", "p").item],
-				notExtensionMember("pg_proc", p.col("oid"))
+				notExtensionMember(names, "pg_proc", p.col("oid"))
 			),
 			C.plan(["p_member", "p"], [["p", "pg_proc_oid_index"]])
 		),
@@ -1056,7 +1110,7 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 				[
 					keyOf("statistics", [x.col("stxname")]),
 					identOf("statistics", [x.col("stxname")]),
-					containerOf(x.col("stxrelid")),
+					containerOf(names, x.col("stxrelid")),
 					parts([
 						owner(x.col("stxowner")),
 						labelled("kinds ", C.asText(x.col("stxkind"))),
@@ -1117,7 +1171,7 @@ const descriptionRead = (): { readonly select: C.CatalogSelect; readonly advice:
 		)
 	])
 	return {
-		select: C.withCtes([C.namespaceMemberCte(schemaRead), relationsOf()], arms.select),
+		select: C.withCtes([C.namespaceMemberCte(schemaRead), relationsOf(relationArms)], arms.select),
 		advice: Arr.join(
 			[
 				C.namespaceMemberAdvice,
@@ -1171,6 +1225,7 @@ export const descriptions: CatalogQuery<Fact> = {
  * SourceDigest).
  */
 const sourcesQuery: CatalogQuery<readonly [string, string, string]> = (() => {
+	const names = C.levels()
 	const n = C.from("pg_namespace", "n")
 	const p = C.from("pg_proc", "p")
 	return {
@@ -1192,7 +1247,7 @@ const sourcesQuery: CatalogQuery<readonly [string, string, string]> = (() => {
 					C.and([
 						C.eq(p.col("prokind"), C.letter("f")),
 						stringBodied(p.col("prosrc")),
-						notExtensionMember("pg_proc", p.col("oid"))
+						notExtensionMember(names, "pg_proc", p.col("oid"))
 					])
 				)
 			)

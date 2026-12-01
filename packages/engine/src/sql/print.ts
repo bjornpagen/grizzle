@@ -3058,6 +3058,11 @@ export const catalogExpr = (e: CatalogExpr): Printed => {
 				: printedOf(`EXISTS (${catalogSelectText(e.query)})`, "atom")
 		case "scalar":
 			return printedOf(`(${catalogSelectText(e.query)})`, "atom")
+		case "pinnedScalar":
+			return printedOf(
+				`(SELECT * FROM (${catalogCoreText(e.arm.core, [])} OFFSET 0) AS ${quoteIdent(e.level)})`,
+				"atom"
+			)
 		case "arrayRead":
 			return printedOf(`ARRAY(${catalogSelectText(e.query)})`, "atom")
 		case "case": {

@@ -1,3 +1,4 @@
+import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	isNonEmpty,
 	lastNonEmpty,
@@ -190,6 +191,16 @@ export type CatalogExpr =
 	| { readonly kind: "any"; readonly expr: CatalogExpr; readonly array: CatalogExpr }
 	| { readonly kind: "exists"; readonly query: CatalogSelect; readonly not: boolean }
 	| { readonly kind: "scalar"; readonly query: CatalogSelect }
+	| {
+			/**
+			 * A scalar read whose plan is pinned (pinnedScalar), printed `(SELECT * FROM (<arm> OFFSET 0) AS <level>)`: the
+			 * fence keeps PostgreSQL from pulling the arm up, so it plans the arm apart under the level's own name, which
+			 * the advice names (armAdvice), never a level PostgreSQL numbers itself (`expr_N`).
+			 */
+			readonly kind: "pinnedScalar"
+			readonly level: string
+			readonly arm: PinnedArm
+	  }
 	| {
 			/** ARRAY(<query>): the values of a read of one column, as an array, empty for none. */
 			readonly kind: "arrayRead"
@@ -454,14 +465,21 @@ export const inNamespace = (
 export type NamespacedCatalog = "pg_class" | "pg_type" | "pg_proc" | "pg_statistic_ext"
 
 /**
- * The oids of the namespaces `names` (a text[]) names, a read of pg_namespace by name: none for a name no namespace
- * holds. A plan cannot know them before it runs (an InitPlan), so a read keyed by them is estimated by the column's
+ * The oids of the namespaces `names` (a text[]) names, each name quoted and resolved by to_regnamespace, a lookup of
+ * the namespace's syscache by its name, never a scan of pg_namespace, NULL for a name no namespace holds, which no
+ * oid equals. A plan cannot know them before it runs (an InitPlan), so a read keyed by them is estimated by the column's
  * average: a read of one schema states its oid itself (namespaceOid), which a custom plan estimates by the schema's own
  * count.
  */
 export const namespacesNamed = (names: CatalogExpr): CatalogExpr => {
-	const n = from("pg_namespace", "n")
-	return arrayRead(query([n.col("oid")], [n.item], any(n.col("nspname"), names)))
+	const u = fromFunction(catalogCall("unnest", [names]), "u", ["name"], false)
+	return arrayRead(
+		query(
+			[cast(catalogCall("to_regnamespace", [catalogCall("quote_ident", [u.col("name")])]), "oid")],
+			[u.item],
+			undefined
+		)
+	)
 }
 
 /**
@@ -661,6 +679,38 @@ export const notExists = (query: CatalogSelect): CatalogExpr => ({
 /** A scalar subquery: its one value, or NULL for no row. */
 export const scalar = (query: CatalogSelect): CatalogExpr => ({ kind: "scalar", query })
 
+/**
+ * The names of one statement's pinned scalar reads (pinnedScalar), `scalar_<n>` for the nth it mints, so no two levels
+ * of the statement share a name, which PostgreSQL would make unique by a suffix of its own that no advice names
+ * (planner.c choose_plan_name). A statement mints its levels from one Levels of its own.
+ */
+export interface Levels {
+	readonly mint: () => string
+}
+
+/** A statement's Levels, none minted yet. */
+export const levels = (): Levels => {
+	let minted = 0
+	return {
+		mint: () => {
+			minted += 1
+			return `scalar_${String(minted)}`
+		}
+	}
+}
+
+/**
+ * A scalar read of one arm and its plan (PinnedArm), its one value or NULL for no row, at a level of its own that
+ * `names` mints: a level PostgreSQL numbers itself (`expr_N`, choose_plan_name) is numbered in the order it plans the
+ * statement's sublinks, which no read states, so advice cannot name it and the planner would choose its scans by the
+ * catalogs' statistics. A read whose arms are pinned reads every sublink of a catalog so (armAdvice).
+ */
+export const pinnedScalar = (names: Levels, core: CatalogCore, armPlan: ArmPlan): CatalogExpr => ({
+	kind: "pinnedScalar",
+	level: names.mint(),
+	arm: pinned(core, armPlan)
+})
+
 /** ARRAY(<query>): the values `query`, a read of one column, reads, as an array. */
 export const arrayRead = (query: CatalogSelect): CatalogExpr => ({ kind: "arrayRead", query })
 
@@ -775,11 +825,17 @@ export const withCtes = (
 export const anyRow = (items: ReadonlyArray<CatalogFrom>, where: CatalogExpr): CatalogSelect =>
 	query([literal(1n, "integer")], items, where)
 
-/** The current database's oid. */
-export const currentDatabaseOid = (): CatalogExpr => {
+/** The current database's oid, at a level `names` mints. */
+export const currentDatabaseOid = (names: Levels): CatalogExpr => {
 	const b = from("pg_database", "b")
-	return scalar(
-		query([b.col("oid")], [b.item], eq(b.col("datname"), catalogCall("current_database", [])))
+	return pinnedScalar(
+		names,
+		catalogCore(
+			[b.col("oid")],
+			[b.item],
+			eq(b.col("datname"), catalogCall("current_database", []))
+		),
+		plan(["b"], [["b", "pg_database_datname_index"]])
 	)
 }
 
@@ -1139,15 +1195,23 @@ export const databaseLock: Select = provedSelect(
 
 /** A catalog index a pinned read probes (ArmPlan). */
 export type CatalogIndex =
+	| "pg_attrdef_adrelid_adnum_index"
 	| "pg_attribute_relid_attnum_index"
 	| "pg_class_oid_index"
+	| "pg_class_relname_nsp_index"
+	| "pg_collation_oid_index"
 	| "pg_constraint_conrelid_contypid_conname_index"
 	| "pg_constraint_contypid_index"
+	| "pg_database_datname_index"
+	| "pg_depend_depender_index"
+	| "pg_index_indexrelid_index"
 	| "pg_index_indrelid_index"
 	| "pg_namespace_nspname_index"
+	| "pg_namespace_oid_index"
 	| "pg_policy_polrelid_polname_index"
 	| "pg_proc_oid_index"
 	| "pg_rewrite_rel_rulename_index"
+	| "pg_sequence_seqrelid_index"
 	| "pg_statistic_ext_oid_index"
 	| "pg_trigger_tgrelid_tgname_index"
 	| "pg_type_oid_index"
@@ -1181,9 +1245,130 @@ export const pinned = (core: CatalogCore, armPlan: ArmPlan): PinnedArm => ({ cor
  */
 export const setopLevel = (n: number): string => `setop_${String(n)}`
 
+/** A pinned scalar read (pinnedScalar). */
+type PinnedScalar = Extract<CatalogExpr, { readonly kind: "pinnedScalar" }>
+
+/** Whether a FROM item reads a relation of the catalogs, which only a pinned level's probe may read. */
+const fromReadsCatalog = (item: CatalogFrom): boolean => {
+	switch (item.kind) {
+		case "catalog":
+			return true
+		case "object":
+		case "cte":
+		case "function":
+		case "rowsFrom":
+		case "values":
+			return false
+		case "join":
+		case "crossJoin":
+			return fromReadsCatalog(item.left) || fromReadsCatalog(item.right)
+	}
+}
+
+/**
+ * The pinned scalar reads of a sublink no plan pins, a level PostgreSQL numbers itself (`expr_N`) and no advice names:
+ * it reads no relation of the catalogs (a CTE's rows, a function's), or it is an internal compiler error, its scans
+ * chosen by the catalogs' statistics, a scan of every schema's rows among them; read it by pinnedScalar.
+ */
+const unpinnedSublinks = (kind: string, read: CatalogSelect): ReadonlyArray<PinnedScalar> => [
+	...read.with.flatMap((c) => unpinnedSublinks(kind, c.query)),
+	...read.arms.flatMap((arm) =>
+		arm.from.some(fromReadsCatalog)
+			? defect(
+					`a pinned catalog read holds a ${kind} sublink reading a catalog no advice pins: read it by pinnedScalar`
+				)
+			: coreSublinks(arm)
+	)
+]
+
+/**
+ * The pinned scalar reads an expression holds (pinnedScalar), outermost first, each read apart at its own level, and
+ * those of each sublink no plan pins (unpinnedSublinks).
+ */
+const sublinksOf = (e: CatalogExpr): ReadonlyArray<PinnedScalar> => {
+	switch (e.kind) {
+		case "pinnedScalar":
+			return [e]
+		case "scalar":
+		case "exists":
+		case "arrayRead":
+			return unpinnedSublinks(e.kind, e.query)
+		case "column":
+		case "param":
+		case "literal":
+		case "null":
+		case "countStar":
+		case "currentUser":
+		case "regclass":
+			return []
+		case "cast":
+		case "not":
+		case "collateC":
+			return sublinksOf(e.expr)
+		case "call":
+			return e.args.flatMap(sublinksOf)
+		case "joinedSet":
+			return [...sublinksOf(e.value), ...sublinksOf(e.separator)]
+		case "compare":
+		case "distinctFrom":
+		case "arithmetic":
+			return [...sublinksOf(e.left), ...sublinksOf(e.right)]
+		case "concat":
+			return e.parts.flatMap(sublinksOf)
+		case "and":
+		case "or":
+		case "coalesce":
+			return e.args.flatMap(sublinksOf)
+		case "in":
+			return [...sublinksOf(e.expr), ...e.list.flatMap(sublinksOf)]
+		case "any":
+			return [...sublinksOf(e.expr), ...sublinksOf(e.array)]
+		case "case":
+			return [
+				...(e.operand === undefined ? [] : sublinksOf(e.operand)),
+				...e.whens.flatMap((w) => [...sublinksOf(w.when), ...sublinksOf(w.result)]),
+				...(e.else === undefined ? [] : sublinksOf(e.else))
+			]
+		case "array":
+			return e.items.flatMap(sublinksOf)
+	}
+}
+
+/** The pinned scalar reads of a FROM item of a pinned arm (sublinksOf): its join conditions' and its calls' arguments'. */
+const fromSublinks = (item: CatalogFrom): ReadonlyArray<PinnedScalar> => {
+	switch (item.kind) {
+		case "catalog":
+		case "object":
+		case "cte":
+			return []
+		case "function":
+			return item.call.args.flatMap(sublinksOf)
+		case "rowsFrom":
+			return item.calls.flatMap((c) => c.args.flatMap(sublinksOf))
+		case "values":
+			return item.rows.flatMap((row) => row.flatMap(sublinksOf))
+		case "join":
+			return [...fromSublinks(item.left), ...fromSublinks(item.right), ...sublinksOf(item.on)]
+		case "crossJoin":
+			return [...fromSublinks(item.left), ...fromSublinks(item.right)]
+	}
+}
+
+/** The pinned scalar reads of an arm's core: its targets', FROM items', WHERE's, GROUP BY's, HAVING's and ORDER BY's. */
+const coreSublinks = (core: CatalogCore): ReadonlyArray<PinnedScalar> => [
+	...core.targets.flatMap(sublinksOf),
+	...core.from.flatMap(fromSublinks),
+	...(core.where === undefined ? [] : sublinksOf(core.where)),
+	...core.groupBy.flatMap(sublinksOf),
+	...(core.having === undefined ? [] : sublinksOf(core.having)),
+	...core.orderBy.flatMap(sublinksOf)
+]
+
 /**
  * The advice atoms of `arm` at its level `level` (pg_plan_advice README "Relation Identifiers", `<alias>@<level>`):
- * its join order, a plain nested loop for each item after the first, and each probe's index scan.
+ * its join order, a plain nested loop for each item after the first, and each probe's index scan; then each pinned
+ * scalar read's it holds, at its own level, and theirs in turn (pinnedScalar), so every level of the arm is planned
+ * as its plan states, none by the catalogs' statistics.
  */
 export const armAdvice = (arm: PinnedArm, level: string): ReadonlyArray<string> => {
 	const at = (alias: string): string => `${alias}@${level}`
@@ -1191,9 +1376,17 @@ export const armAdvice = (arm: PinnedArm, level: string): ReadonlyArray<string> 
 	return [
 		...(inner.length === 0 ? [] : [`JOIN_ORDER(${[first, ...inner].map(at).join(" ")})`]),
 		...inner.map((alias) => `NESTED_LOOP_PLAIN(${at(alias)})`),
-		...arm.plan.probes.map(([alias, index]) => `INDEX_SCAN(${at(alias)} pg_catalog.${index})`)
+		...arm.plan.probes.map(([alias, index]) => `INDEX_SCAN(${at(alias)} pg_catalog.${index})`),
+		...sublinkAdvice(arm.core)
 	]
 }
+
+/**
+ * The advice of the pinned scalar reads `core` holds (coreSublinks), each at its own level (armAdvice), whatever level
+ * `core` itself is planned at: a level no plan pins reads no catalog but through them.
+ */
+export const sublinkAdvice = (core: CatalogCore): ReadonlyArray<string> =>
+	coreSublinks(core).flatMap((sub) => armAdvice(sub.arm, sub.level))
 
 /**
  * The UNION of `arms`, planned after the `before` arms of UNIONs the statement plans first (its CTEs'), and their
