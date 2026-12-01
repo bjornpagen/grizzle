@@ -279,12 +279,7 @@ const closedOf = (c: SparseCase): ClosedConstant => {
 			]
 		},
 		rows: { starts: startsFunction, bits: bitsFunction, width: rowWidth(c) },
-		payload: Arr.map(c.payload, (radix, i) => ({
-			field: `p${i}`,
-			radix,
-			dictionary: undefined,
-			are: undefined
-		})),
+		payload: Arr.map(c.payload, (radix, i) => ({ field: `p${i}`, radix })),
 		functions: [f.cells]
 	}
 }

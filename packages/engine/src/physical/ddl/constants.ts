@@ -907,8 +907,8 @@ const namedClosedOf = (plan: PlannedRelation): NamedClosed => {
 			return {
 				field: space.field.name,
 				radix: radixOf(space),
-				dictionary: dictionary === undefined ? undefined : identifierOf(dictionary.named),
-				are: are === undefined ? undefined : identifierOf(are.named)
+				...(dictionary === undefined ? {} : { dictionary: identifierOf(dictionary.named) }),
+				...(are === undefined ? {} : { are: identifierOf(are.named) })
 			}
 		}),
 		functions: [constant.cells, ...others]
@@ -961,8 +961,8 @@ export const qualifiedClosed = (
 				payload: c.payload.map((p) => ({
 					field: p.field,
 					radix: p.radix,
-					dictionary: p.dictionary === undefined ? undefined : qualified(p.dictionary),
-					are: p.are === undefined ? undefined : qualified(p.are)
+					...(p.dictionary === undefined ? {} : { dictionary: qualified(p.dictionary) }),
+					...(p.are === undefined ? {} : { are: qualified(p.are) })
 				})),
 				functions: mapNonEmpty(c.functions, qualified)
 			}

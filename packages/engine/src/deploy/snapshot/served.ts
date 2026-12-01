@@ -32,8 +32,8 @@ import type { RoleOfLogin } from "#compiler/physical/install/extension.ts"
 import type { DescribedLaw } from "#compiler/physical/install/plan.ts"
 import type { PlannedGraph } from "#compiler/physical/planned/graph.ts"
 
-/** A level of a snapshot in its JSON form, as the layer reads it: its name, schema and fingerprint, whose JSON form is
- * their value, and its laws. */
+/** A level of a snapshot in its JSON form, as the layer reads it: its name, schema, fingerprint and laws, each revived
+ * where it is read. */
 interface LevelJson {
 	readonly name: string
 	readonly schema: string
@@ -62,14 +62,28 @@ const underived = (at: Path): CompileError =>
 	)
 
 /**
- * The derived runtime facts snapshot.json records, as one required record of required members, each read as it is
- * (names and numbers alone): refused at the first member it does not record, so no partial record is ever served. It
- * returns SnapshotDerived whole, so a fact added to it is no fact the layer reads until it is read here too.
+ * A member of a snapshot's JSON form at `path`, its canonical tags revived: the one reading of every member of
+ * snapshot.json the layer reads, the inverse of the canonical form generate writes it in (deploy/snapshot/read.ts
+ * writeJsonText), so no value it serves keeps a tag or an escape (a bigint's `~n:`, a string's doubled `~`).
  */
-const servedDerived = (derived: unknown): Result.Result<SnapshotDerived, CompileError> => {
-	if (!isRecord(derived)) {
+const revived = (value: unknown, path: Path): Result.Result<unknown, CompileError> =>
+	Result.mapError(fromJson(value, noRevivers), (e) => within(e, path))
+
+/**
+ * The derived runtime facts snapshot.json records, as one required record of required members, its canonical tags
+ * revived as every member of snapshot.json the layer reads is (servedRead): refused at the first member it does not
+ * record, so no partial record is ever served. It returns SnapshotDerived whole, so a fact added to it is no fact the
+ * layer reads until it is read here too.
+ */
+const servedDerived = (recorded: unknown): Result.Result<SnapshotDerived, CompileError> => {
+	if (!isRecord(recorded)) {
 		return Result.err(underived(["derived"]))
 	}
+	const revivedDerived = revived(recorded, ["derived"])
+	if (!revivedDerived.ok) {
+		return revivedDerived
+	}
+	const derived = trusted<Readonly<Record<string, unknown>>>(revivedDerived.value)
 	const closed = derived["closed"]
 	const fkCycles = derived["fkCycles"]
 	const references = derived["references"]
@@ -144,10 +158,6 @@ const servedDerived = (derived: unknown): Result.Result<SnapshotDerived, Compile
 	})
 }
 
-/** A member of a snapshot's JSON form at `path`, its canonical tags revived. */
-const revived = (value: unknown, path: Path): Result.Result<unknown, CompileError> =>
-	Result.mapError(fromJson(value, noRevivers), (e) => within(e, path))
-
 /**
  * The snapshot an application's DbLayer serves over its level `level` (its base's, the last of the base's own levels),
  * from the JSON value an import of snapshot.json yields, refused unless it records this grizzle's format
@@ -156,7 +166,8 @@ const revived = (value: unknown, path: Path): Result.Result<unknown, CompileErro
  * schema and recorded fingerprint, and the laws of each level above `level`, their canonical tags revived (`fromJson`);
  * its constraint-to-law map and its rosters' codes, revived; and the installation's derived runtime facts
  * (SnapshotDerived), each closed relation's constants as readers address them, the foreign key graph's cycles and the
- * installed tables and their indexes, which hold names and numbers alone, so their JSON form is their value. Nothing else of it is read: the laws of `level` and
+ * installed tables and their indexes. Every member it reads is revived (`revived`), none read as its JSON form: a
+ * closed relation's key cells are a bigint. Nothing else of it is read: the laws of `level` and
  * the levels below it are the layer's own artifacts', and manifest.json, the rest of the snapshot, is generate's,
  * check's, drift's and migrate's.
  */
@@ -182,8 +193,32 @@ export const servedSnapshot = (
 		if (!laws.ok) {
 			return laws
 		}
-		above.push({ name: l.name, laws: trusted<ReadonlyArray<DescribedLaw>>(laws.value) })
+		const name = revived(l.name, ["levels", first + i, "name"])
+		if (!name.ok) {
+			return name
+		}
+		above.push({
+			name: trusted<string>(name.value),
+			laws: trusted<ReadonlyArray<DescribedLaw>>(laws.value)
+		})
 	}
+	const heads = revived(
+		{
+			fingerprint: served.fingerprint,
+			levels: served.levels.map((l) => ({ schema: l.schema, fingerprint: l.fingerprint }))
+		},
+		[]
+	)
+	if (!heads.ok) {
+		return heads
+	}
+	const head = trusted<{
+		readonly fingerprint: SchemaFingerprint
+		readonly levels: ReadonlyArray<{
+			readonly schema: string
+			readonly fingerprint: SchemaFingerprint
+		}>
+	}>(heads.value)
 	const constraintToLaw = revived(served.constraintToLaw, ["constraintToLaw"])
 	if (!constraintToLaw.ok) {
 		return constraintToLaw
@@ -197,9 +232,9 @@ export const servedSnapshot = (
 		rosters.push([trusted<HeldName>(name), trusted<RosterCodes>(codes.value)])
 	}
 	return Result.ok({
-		fingerprint: served.fingerprint,
-		schemas: served.levels.map((l) => l.schema),
-		fingerprints: served.levels.map((l) => l.fingerprint),
+		fingerprint: head.fingerprint,
+		schemas: head.levels.map((l) => l.schema),
+		fingerprints: head.levels.map((l) => l.fingerprint),
 		above,
 		constraintToLaw: trusted<ConstraintLaws>(constraintToLaw.value),
 		codes: rosterCodebook(rosters),

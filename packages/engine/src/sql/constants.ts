@@ -119,9 +119,10 @@ export interface ClosedConstant<F = ObjectName> {
 	readonly payload: ReadonlyArray<{
 		readonly field: string
 		readonly radix: number
-		readonly dictionary: F | undefined
-		/** A str.pattern field's ARE dictionary, each value's ARE in code order; none for any other field. */
-		readonly are: F | undefined
+		/** The field's dictionary, where its values are spelled by one; absent for any other field. */
+		readonly dictionary?: F
+		/** A str.pattern field's ARE dictionary, each value's ARE in code order; absent for any other field. */
+		readonly are?: F
 	}>
 	readonly functions: NonEmptyReadonlyArray<F>
 }
