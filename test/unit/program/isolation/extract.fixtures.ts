@@ -2748,7 +2748,10 @@ class Expect {
 								: d.params
 									? undefined
 									: held(constantText(ONE))
-					const sourced = carried?.kind === "call" ? carried.text : undefined
+					/** The value the source carries c_id at: one the call holds, or a stored row's field, which binds the
+					 * proposed row's c_id to that row's (extract.ts insertValues). */
+					const sourced =
+						carried?.kind === "call" || carried?.kind === "stored" ? carried : undefined
 					/** An ON CONFLICT's conflict columns, none for a constraint's; an INSERT of no ON CONFLICT every column it
 					 * writes, each row judged by every unique index of its table. */
 					const arbitrated: ReadonlyArray<ReadonlyArray<Column>> =
@@ -2770,7 +2773,7 @@ class Expect {
 										? paramText(slot.value + 1)
 										: constantText(ONE)
 									: column === "c_id"
-										? sourced
+										? sourced?.text
 										: undefined
 							if (onConflict && sourced !== undefined && column === "c_id") {
 								this.shapes.add("an ON CONFLICT bound by the value its source query fixes")
@@ -2779,7 +2782,12 @@ class Expect {
 								{
 									field,
 									text: carried ?? `excluded.${column}`,
-									rows: carried === undefined ? ("many" as const) : ("one" as const)
+									rows:
+										carried === undefined
+											? ("many" as const)
+											: column === "c_id" && !stated && sourced?.kind === "stored"
+												? ("stored" as const)
+												: ("one" as const)
 								}
 							]
 						})

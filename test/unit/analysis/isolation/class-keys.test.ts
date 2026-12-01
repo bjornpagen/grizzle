@@ -171,10 +171,8 @@ export const aUnitKeyReadAtAClassHoldingALearnedLookupIsHeldThereWhicheverColumn
 		kills: [
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original:
-					"\t\t\t\t: eachStored(by).flatMap((one) => fieldAt(reach, site.reads, one, new Set()) ?? [])\n",
-				replacement:
-					"\t\t\t\t: eachStored(by)\n\t\t\t\t\t\t.slice(0, 1)\n\t\t\t\t\t\t.flatMap((one) => fieldAt(reach, site.reads, one, new Set()) ?? [])\n",
+				original: "\t\t\t\tfor (const stored of one.at) {\n",
+				replacement: "\t\t\t\tfor (const stored of one.at.slice(0, 1)) {\n",
 				why: "A unit key follows the class's anchor alone, as before GREEN4: anchored on Open.child, whose read binds no child, Assignment faults `key` at Learner; the property fails."
 			}
 		]

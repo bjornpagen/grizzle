@@ -316,54 +316,70 @@ const storedRead = (
  * What one field a read binds holds the unit key field at, from the body the read stands in (`reads`): a binding the call
  * holds before its first snapshot (KeySource) or a constant, a stored row's field bound to one included, as the
  * equality makes it the same value; or the field of the row another read of the statement finds (`lookup`), in its body
- * or a query CTE's it reaches (storedRead), the earliest such: where that row's field is bound in turn to another row's,
- * that row's, as the equality makes it the same value, the reads `seen` on the way apart, which closes a cycle of stored
- * bindings; none for any other. A constant is a source, one value the statement spells, which keys its lock as a
- * parameter's value does.
+ * or a query CTE's it reaches (storedRead). A constant is a source, one value the statement spells, which keys its lock as
+ * a parameter's value does.
  */
 type FieldAt =
 	| { readonly kind: "source"; readonly source: KeySource }
 	| { readonly kind: "sources"; readonly sources: NonEmptyReadonlyArray<KeySource> }
 	| { readonly kind: "lookup"; readonly lookup: SiteRead; readonly field: string }
 
-const fieldAt = (
+/**
+ * Every value a field a read binds holds (FieldAt), through every chain of stored bindings: each field of its class
+ * (ReadBinding `stored` `at`) a row another read finds, and in turn whatever that read binds its field to, each read
+ * once, the reads `seen` apart. Every one of them holds the field's one value, as each equality makes it the same, so a
+ * rule that can prove any one of them reads that one: the sources first, then the lookups, each read's chain before it,
+ * so the first is the end of the first chain. Each read is visited once, so the walk is linear in the reads, however
+ * the classes join them, where a chain followed only the first field of each class it met, which in a class whose
+ * reads are bound to one another (a LATERAL's driver and its correlated reads) ended at a read no rule can key and
+ * never reached the one that holds the key.
+ */
+const fieldAts = (
 	reach: Reach,
 	reads: ReadonlyArray<ReadFact>,
 	by: FieldBinding["by"],
 	seen: ReadonlySet<ReadFact>
-): FieldAt | undefined => {
-	switch (by.kind) {
-		case "param":
-		case "context":
-		case "input":
-		case "constant":
-			return { kind: "source", source: by }
-		case "union":
-			return { kind: "sources", sources: by.members }
-		case "stored": {
-			for (const stored of by.at) {
-				const lookup = storedRead(reach, reads, stored)
-				if (lookup === undefined || seen.has(lookup.read)) {
-					continue
+): ReadonlyArray<FieldAt> => {
+	const visited = new Set(seen)
+	const sources: Array<FieldAt> = []
+	const lookups: Array<FieldAt> = []
+	const visit = (body: ReadonlyArray<ReadFact>, one: FieldBinding["by"]): void => {
+		switch (one.kind) {
+			case "param":
+			case "context":
+			case "input":
+			case "constant":
+				sources.push({ kind: "source", source: one })
+				return
+			case "union":
+				sources.push({ kind: "sources", sources: one.members })
+				return
+			case "stored":
+				for (const stored of one.at) {
+					const lookup = storedRead(reach, body, stored)
+					if (lookup === undefined || visited.has(lookup.read)) {
+						continue
+					}
+					visited.add(lookup.read)
+					const learned = lookup.read.group?.bound.find((b) => b.field === stored.field)?.by
+					if (learned !== undefined) {
+						visit(lookup.reads, learned)
+					}
+					lookups.push({ kind: "lookup", lookup, field: stored.field })
 				}
-				const learned = lookup.read.group?.bound.find((b) => b.field === stored.field)?.by
-				const earlier =
-					learned === undefined
-						? undefined
-						: fieldAt(reach, lookup.reads, learned, new Set([...seen, lookup.read]))
-				return earlier ?? { kind: "lookup", lookup, field: stored.field }
-			}
-			return undefined
+				return
+			case "own":
+			case "proposed":
+			case "computed":
+				return
 		}
-		case "own":
-		case "proposed":
-		case "computed":
-			return undefined
 	}
+	visit(reads, by)
+	return [...sources, ...lookups]
 }
 
 /**
- * Whether a field a read binds takes one value for the call before its first snapshot (fieldAt): a parameter, a
+ * Whether a field a read binds takes one value for the call before its first snapshot (fieldAts): a parameter, a
  * context's field, a constant, or the field of a row a learned point lookup finds (lookupSite `learned`),
  * which is the call's before any write; never an input's field, one per row.
  */
@@ -373,11 +389,7 @@ const onceAt = (
 	reads: ReadonlyArray<ReadFact>,
 	by: FieldBinding["by"]
 ): boolean => {
-	return eachStored(by).some((one) => {
-		const field = fieldAt(reach, reads, one, new Set())
-		if (field === undefined) {
-			return false
-		}
+	return fieldAts(reach, reads, by, new Set()).some((field) => {
 		if (field.kind === "source") {
 			return field.source.kind !== "input"
 		}
@@ -387,13 +399,6 @@ const onceAt = (
 		return lookupSite(at, reach, field.lookup, [field.field], new Set())?.kind === "learned"
 	})
 }
-
-/**
- * A binding as each of the values it may be read at: a stored binding as each field of its class (ReadBinding
- * `stored` `at`), every one of which holds its value, so a rule that can prove one reads that one; any other as itself.
- */
-const eachStored = (by: FieldBinding["by"]): ReadonlyArray<FieldBinding["by"]> =>
-	by.kind === "stored" ? by.at.map((f) => ({ kind: "stored", at: [f] })) : [by]
 
 /**
  * A read outside every unit as the borrow rules seal it (seals.ts ReadSeal): its seal over the call's own values
@@ -467,27 +472,31 @@ const groupText = (
 
 /**
  * What the call holds a field a lookup binds at, from the body the lookup stands in (`reads`): a binding it holds
- * before its first snapshot (KeySource), a stored row's field bound to one included (fieldAt); or the column of the row
+ * before its first snapshot (KeySource), a stored row's field bound to one included (fieldAts); or the column of the row
  * another point lookup finds at a key site of its own (FoundKey), in turn (lookupSite), the lookups `seen` on the way
- * to it apart, which closes a cycle of stored bindings; none for a constant, which keys no lock, or any other.
+ * to it apart, which closes a cycle of stored bindings, and none read under `unit` (foundUnder), the unit the lookup is
+ * held under, which the call would take at a key it learns only under the unit at another; none for a constant, which
+ * keys no lock, or any other.
  */
 const keyValue = (
 	at: BorrowInstallation,
 	reach: Reach,
 	reads: ReadonlyArray<ReadFact>,
 	by: FieldBinding["by"],
-	seen: ReadonlySet<ReadFact>
+	seen: ReadonlySet<ReadFact>,
+	unit: string | undefined
 ): KeySource | FoundKey | undefined => {
-	for (const one of eachStored(by)) {
-		const field = fieldAt(reach, reads, one, seen)
-		if (field?.kind === "source") {
+	for (const field of fieldAts(reach, reads, by, seen)) {
+		if (field.kind === "source") {
 			return field.source
 		}
 		const site =
-			field?.kind === "lookup"
-				? lookupSite(at, reach, field.lookup, [field.field], seen)
-				: undefined
-		if (site !== undefined && field?.kind === "lookup") {
+			field.kind === "lookup" ? lookupSite(at, reach, field.lookup, [field.field], seen) : undefined
+		if (
+			site !== undefined &&
+			field.kind === "lookup" &&
+			(unit === undefined || !foundUnder(site, unit))
+		) {
 			return { kind: "found", site, column: field.field }
 		}
 	}
@@ -527,10 +536,7 @@ const keyOf = (
 ): KeyBinding => {
 	const fields = mapNonEmpty(place.fields, (f) => {
 		const by = fieldBinding(at, site.read, f.field)
-		const ats =
-			by === undefined
-				? []
-				: eachStored(by).flatMap((one) => fieldAt(reach, site.reads, one, new Set()) ?? [])
+		const ats = by === undefined ? [] : fieldAts(reach, site.reads, by, new Set([site.read]))
 		return { ...f, ats, at: ats.find((a) => a.kind !== "lookup") ?? ats[0] }
 	})
 	const missing = fields.flatMap((f) => (f.at === undefined ? [f.field] : []))
@@ -585,7 +591,7 @@ const foundUnder = (site: LookupSite, unit: string): boolean =>
  * What a read binds its relation's field `field` to: its group's binding of the field; else the binding of a law column
  * generated from the field (facts.ts GeneratedColumn): where the column holds a value the row's field holds it, so a
  * read at `CASE WHEN φ THEN f END = :v` reads rows at f = :v alone. Only a value that is never NULL keys a unit there
- * (fieldAt): a value the call holds, a UNION's of such, or a field of a row another read finds; a proposed row's
+ * (fieldAts): a value the call holds, a UNION's of such, or a field of a row another read finds; a proposed row's
  * column and an own source's, which may be NULL where φ fails, key none. None where it binds neither.
  */
 const fieldBinding = (
@@ -635,7 +641,8 @@ const everyChoice = (
  * of an immutable fact or a relation no role writes, read positively where every probe above it is neutral (its base
  * mode), as the gate holds such a fact, the lookup's own placement judging whether they are; none where it binds no
  * whole declared key to what the call holds (keyValue: bindings, or the columns of rows other lookups find at key sites
- * of their own, a chain of lookups, each row fixed once the borrows before it are taken), or its row may change while
+ * of their own, a chain of lookups, each row fixed once the borrows before it are taken, a `held` site's none read
+ * under the unit it is held under), or its row may change while
  * the call holds no borrow of it. `seen` are the lookups a chain has passed through to it, none of which it reads again.
  */
 const lookupSite = (
@@ -645,27 +652,66 @@ const lookupSite = (
 	columns: NonEmptyReadonlyArray<string>,
 	seen: ReadonlySet<ReadFact>
 ): LookupSite | undefined => {
+	const memo = lookupSites.getOrInsertComputed(at, () => ({ sites: new WeakMap(), closed: 0 }))
+	const found = memo.sites.get(lookup.read)
+	if (found !== undefined) {
+		return found.site === undefined ? undefined : { ...found.site, columns }
+	}
 	if (seen.has(lookup.read)) {
+		memo.closed += 1
 		return undefined
 	}
+	const closed = memo.closed
+	const site = siteOfLookup(at, reach, lookup, columns, seen)
+	if (site !== undefined || memo.closed === closed) {
+		memo.sites.set(lookup.read, { site })
+	}
+	return site
+}
+
+/**
+ * Each lookup's site, by the installation and the read (lookupSite), found once: a site found is a chain of lookups
+ * each at a key the call holds, whatever chain reached it, so it holds wherever the read is looked up again; no site is
+ * kept only where its search cut no search short at a lookup on its own path (`closed`, the searches so cut, counted),
+ * so it reached every lookup it could, and none is found again. So each read's site is searched once, where a search
+ * of each path to it searched again every lookup its key's classes reach, exponential in the reads a class joins.
+ */
+const lookupSites = new WeakMap<
+	BorrowInstallation,
+	{ readonly sites: WeakMap<ReadFact, { readonly site: LookupSite | undefined }>; closed: number }
+>()
+
+/** A lookup's site (lookupSite), searched: see there. */
+const siteOfLookup = (
+	at: BorrowInstallation,
+	reach: Reach,
+	lookup: SiteRead,
+	columns: NonEmptyReadonlyArray<string>,
+	seen: ReadonlySet<ReadFact>
+): LookupSite | undefined => {
 	const within = new Set([...seen, lookup.read])
 	const relation = lookup.read.relation
 	const facts = at.relations.get(relation)
-	const bound = (lookup.read.group?.bound ?? []).flatMap((b): ReadonlyArray<KeyField> => {
-		const source = keyValue(at, reach, lookup.reads, b.by, within)
-		return source === undefined ? [] : [{ field: b.field, source }]
-	})
-	const declared =
-		facts === undefined
-			? undefined
-			: keyIn(
-					facts,
-					bound.map((b) => b.field)
-				)
-	const point = declared?.flatMap((field) => bound.filter((b) => b.field === field))
+	/** The fields the lookup binds to what the call holds, none found under `unit` (keyValue), and its declared key
+	 * among them, each field's bindings in the key's order. */
+	const keyed = (unit: string | undefined) => {
+		const bound = (lookup.read.group?.bound ?? []).flatMap((b): ReadonlyArray<KeyField> => {
+			const source = keyValue(at, reach, lookup.reads, b.by, within, unit)
+			return source === undefined ? [] : [{ field: b.field, source }]
+		})
+		const declared =
+			facts === undefined
+				? undefined
+				: keyIn(
+						facts,
+						bound.map((b) => b.field)
+					)
+		return { bound, point: declared?.flatMap((field) => bound.filter((b) => b.field === field)) }
+	}
 	const places = at.units.has(relation) ? writtenPlaces(at, relation) : []
 	if (isNonEmpty(places)) {
 		const held = places.flatMap((place): ReadonlyArray<LookupSite> => {
+			const { bound, point } = keyed(place.unit)
 			const covers = (key: ReadonlyArray<KeyField>): boolean =>
 				place.fields.every((f) => key.some((k) => k.field === f.field))
 			const key = point !== undefined && covers(point) ? point : covers(bound) ? bound : undefined
@@ -675,6 +721,7 @@ const lookupSite = (
 		})
 		return held[0]
 	}
+	const { point } = keyed(undefined)
 	return point === undefined ||
 		!isNonEmpty(point) ||
 		at.changed.has(relation) ||

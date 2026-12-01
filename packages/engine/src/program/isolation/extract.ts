@@ -458,7 +458,7 @@ const viewRow = "?view"
 interface Arbitration {
 	readonly table: ObjectName
 	readonly columns: ReadonlyArray<string> | undefined
-	readonly values: ReadonlyMap<string, CallBinding>
+	readonly values: ReadonlyMap<string, BoundTo>
 }
 
 /** The parts of one core the walk reads. */
@@ -560,6 +560,10 @@ const operandsOf = (e: Expr): ReadonlyArray<Expr> => {
 
 /** Whether an expression computes over many rows in its own operands (overRowsOf), a subquery's calls its own. */
 const holdsRows = (e: Expr): boolean => overRowsOf(e) !== undefined || operandsOf(e).some(holdsRows)
+
+/** Whether an expression aggregates rows in its own operands (overRowsOf), a subquery's aggregates its own. */
+const aggregating = (e: Expr): boolean =>
+	overRowsOf(e) === "aggregate" || operandsOf(e).some(aggregating)
 
 /**
  * A FROM source with its join: `inner`, the first source, an inner join's with its ON condition or a cross join's with
@@ -1037,6 +1041,50 @@ const yieldedEqualities = (
 	})
 }
 
+/**
+ * The conditions every row of an inner-joined LATERAL derived table holds, which so key the reads of its core beside it:
+ * its core's WHERE and inner joins' conditions and those of the inner-joined LATERAL tables within it, each seeing its
+ * own sources' names over the core's (`c`'s scope). A row of the core is a row of the sources left of the table joined
+ * to one row the table yields at it, and every row it yields holds its conditions, whatever DISTINCT, OFFSET or LIMIT
+ * keeps of them; so a column of a source left of it the conditions equate with a column of the table's own sources is
+ * that column in every row (metis G2: `FROM open AS o, LATERAL (SELECT ... FROM clerk_account AS a WHERE o.child =
+ * a.person ...)`, o's child the person of the account the call's session holds). None for a grouped or aggregating
+ * core, which yields a row its conditions need not hold, for a renaming projection, which has no condition, or for any
+ * other source.
+ */
+const lateralConditions = (
+	source: FromSource,
+	c: Context,
+	statement: Statement
+): ReadonlyArray<Scoped> => {
+	if (source.kind !== "derived" || !source.lateral || projectionOf(source) !== undefined) {
+		return []
+	}
+	const q = source.query
+	const body = q.body
+	if (
+		q.with !== undefined ||
+		body.kind !== "core" ||
+		body.groupBy.length > 0 ||
+		body.having !== undefined ||
+		body.targets.some((t) => aggregating(t.expr))
+	) {
+		return []
+	}
+	const sources = sourcesOf(body.from)
+	const scope: Scope = new Map([
+		...c.scope,
+		...sources.map(({ source: s }) => namedIn(s, c.ctes, statement))
+	])
+	const inner: Context = { ...c, scope }
+	return [
+		...[...conjunctsOf(body.where), ...innerConditions(sources)].map((expr) => ({ expr, scope })),
+		...sources.flatMap((s) =>
+			s.join === "inner" ? lateralConditions(s.source, inner, statement) : []
+		)
+	]
+}
+
 /** The name a closure joins a column of a source by (equalityClosure): its alias and its name, none for any other
  * expression, through its casts. */
 const columnName = (e: Expr): string | undefined => {
@@ -1262,24 +1310,20 @@ const definedOf = (
 }
 
 /**
- * The binding each column an INSERT writes carries, where the call holds it or its own rows carry it: each item of its
- * one VALUES row that carries one (carriedBinding, over no source), or each column its source query carries one in
- * (Statement.columnBindings), a stored table's column left out.
+ * The binding each column an INSERT writes carries, where the call holds it, its own rows carry it or a stored row the
+ * statement reads holds it: each item of its one VALUES row that carries one (carriedBinding, over no source), or each
+ * column its source query carries one in (Statement.columnBindings), a stored table's column among them, the row its
+ * source's read finds (BoundTo `column`), so the row proposed there holds that row's field, and a key the borrow rules
+ * prove of that row's read is the proposed row's (metis claimSession: PlayerSession's child, the child of the
+ * Assignment the session's ClerkAccount keys).
  */
 const insertValues = (
 	s: Insert,
 	ctes: Ctes,
 	statement: Statement
-): ReadonlyMap<string, CallBinding> => {
+): ReadonlyMap<string, BoundTo> => {
 	if (s.source.kind === "query") {
-		return new Map(
-			[...statement.columnBindings(s.source.query, s.columns, ctes)].flatMap(
-				([column, by]): ReadonlyArray<readonly [string, CallBinding]> => {
-					const call = callOf(by)
-					return call === undefined ? [] : [[column, call]]
-				}
-			)
-		)
+		return statement.columnBindings(s.source.query, s.columns, ctes)
 	}
 	const [only, ...rest] = s.source.rows
 	const out = new Map<string, CallBinding>()
@@ -1736,7 +1780,13 @@ export class Walk<Top extends Arrival> {
 			},
 			parts.groups ? core : undefined
 		)
-		const keying = [...conditions.map((expr) => ({ expr, scope: here.scope })), ...pushed]
+		const keying = [
+			...conditions.map((expr) => ({ expr, scope: here.scope })),
+			...sources.flatMap((s) =>
+				s.join === "inner" ? lateralConditions(s.source, here, this.#statement) : []
+			),
+			...pushed
+		]
 		const rows = sources.flatMap((s) => {
 			const read = this.#source(
 				s.source,
@@ -2576,23 +2626,44 @@ const statementFacts = (sent: SqlStatement, statement: Statement): StatementFact
 	 * being resolved (`resolving`), two reads joined on each other's columns.
 	 */
 	const resolving = new Set<Found>()
+	/** The reads being resolved a resolution has found again on its own path, counted, so a resolution knows whether
+	 * its own did: one that found none is the read's whatever path reaches it, and is kept (`heldFields`). */
+	let cut = 0
+	/** Each read's columns' bindings (bindingsOf), stated once per read. */
+	const boundOf = new Map<Found, ReadonlyArray<Bound>>()
+	const boundAt = (f: Extract<Found, { readonly kind: "table" }>): ReadonlyArray<Bound> =>
+		boundOf.getOrInsertComputed(f, () =>
+			bindingsOf(f.alias, f.conditions, f.columns, names.generatedOf(relation(f.table)), slotOf)
+		)
+	/** Each read's field bindings the call holds by itself (foundField), by the read and the field, resolved once:
+	 * a read joined on a class of n others is resolved once, where each path to it resolved it again, n^depth. */
+	const heldFields = new Map<Found, Map<string, { readonly by: ReadBinding | undefined }>>()
 	const foundField = (
 		body: Body,
 		by: Extract<BoundTo, { readonly kind: "column" }>
 	): ReadBinding | undefined => {
 		const at = by.field === rowIdentity ? undefined : foundAt(body, by.of.at, by.via)
-		if (at === undefined || at.found.kind === "opaque" || resolving.has(at.found)) {
+		if (at === undefined || at.found.kind === "opaque") {
 			return undefined
 		}
 		const f = at.found
+		const kept = heldFields.get(f)?.get(by.field)
+		if (kept !== undefined) {
+			return kept.by
+		}
+		if (resolving.has(f)) {
+			cut += 1
+			return undefined
+		}
+		const before = cut
 		resolving.add(f)
-		const held = fields(
-			at.body,
-			relation(f.table),
-			bindingsOf(f.alias, f.conditions, f.columns, names.generatedOf(relation(f.table)), slotOf),
-			false
-		).find((b) => b.field === by.field && heldByCall(b.by))?.by
+		const held = fields(at.body, relation(f.table), boundAt(f), false).find(
+			(b) => b.field === by.field && heldByCall(b.by)
+		)?.by
 		resolving.delete(f)
+		if (cut === before) {
+			heldFields.getOrInsertComputed(f, () => new Map()).set(by.field, { by: held })
+		}
 		return held
 	}
 	/**
@@ -2634,22 +2705,16 @@ const statementFacts = (sent: SqlStatement, statement: Statement): StatementFact
 			return []
 		}
 		const at = foundAt(body, by.of.at, by.via)
-		if (
-			at === undefined ||
-			at.found.kind === "opaque" ||
-			relation(at.found.table) !== rel ||
-			resolving.has(at.found)
-		) {
+		if (at === undefined || at.found.kind === "opaque" || relation(at.found.table) !== rel) {
+			return []
+		}
+		if (resolving.has(at.found)) {
+			cut += 1
 			return []
 		}
 		const f = at.found
 		resolving.add(f)
-		const held = fields(
-			at.body,
-			rel,
-			bindingsOf(f.alias, f.conditions, f.columns, names.generatedOf(relation(f.table)), slotOf),
-			false
-		).filter((b) => heldByCall(b.by))
+		const held = fields(at.body, rel, boundAt(f), false).filter((b) => heldByCall(b.by))
 		resolving.delete(f)
 		return held
 	}
@@ -2678,20 +2743,7 @@ const statementFacts = (sent: SqlStatement, statement: Statement): StatementFact
 				base: baseOf(arbiter),
 				probes: f.context.probes,
 				own: false,
-				group: boundGroup(
-					fields(
-						body,
-						rel,
-						bindingsOf(
-							f.alias,
-							f.conditions,
-							f.columns,
-							names.generatedOf(relation(f.table)),
-							slotOf
-						),
-						arbiter
-					)
-				)
+				group: boundGroup(fields(body, rel, boundAt(f), arbiter))
 			},
 			feeds: f.feeds
 		}
@@ -2714,15 +2766,13 @@ const statementFacts = (sent: SqlStatement, statement: Statement): StatementFact
 			probes: [],
 			own: false,
 			group: boundGroup(
-				fields(
-					walk,
-					rel,
-					(a.columns ?? []).map((column): Bound => ({
-						column,
-						by: a.values.get(column) ?? { kind: "proposed", column }
-					})),
-					true
-				)
+				(a.columns ?? []).flatMap((column) => {
+					const proposed = fields(walk, rel, [{ column, by: { kind: "proposed", column } }], true)
+					const value = a.values.get(column)
+					const carried =
+						value === undefined ? [] : fields(walk, rel, [{ column, by: value }], true)
+					return carried.length > 0 ? carried : proposed
+				})
 			)
 		}
 	})
