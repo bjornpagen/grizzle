@@ -678,6 +678,8 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 	)
 	const faults: Array<BorrowFault> = []
 	const gathered = new Map<string, Gathered>()
+	/** The bound sites each write of a unit's relation keys its written rows at, by the write. */
+	const writeSites = new Map<WriteFact, NonEmptyReadonlyArray<KeySite>>()
 	const take = (unit: string, mode: Borrow["mode"], site: KeySite): void => {
 		const held = gathered.getOrInsertComputed(unit, () => ({
 			lock: { kind: "unit", unit },
@@ -739,6 +741,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 				})
 				continue
 			}
+			writeSites.set(w, bound)
 			for (const site of bound) {
 				take(place.unit, "exclusive", site)
 			}
@@ -807,7 +810,45 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 		}
 	}
 	appendAll(faults, gateFaults(member, reach, placed, fed, at))
-	appendAll(faults, lawFaults(member, at))
+	/**
+	 * Whether the member borrows the unit `o` sits in at `o`'s key, each of the unit's key fields of one class with a
+	 * field of the written row `written` whose binding at every bound site of `w` is the site field's of the borrow
+	 * (WitnessAt `held`): no other call makes `o` true there while the call holds that key, shared or exclusively.
+	 */
+	const borrowedAt = (w: WriteFact, written: WitnessOccurrence, o: WitnessOccurrence): boolean => {
+		const home = at.units.get(w.relation)
+		const place = at.units.get(o.relation)
+		const sites = writeSites.get(w)
+		const held = place === undefined ? undefined : gathered.get(place.unit)
+		if (home === undefined || place === undefined || sites === undefined || held === undefined) {
+			return false
+		}
+		return sites.every((site) => {
+			if (site.kind !== "bound") {
+				return false
+			}
+			const sourceOf = new Map<number, KeyField["source"]>()
+			for (const [i, f] of home.fields.entries()) {
+				const c = written.fields.get(f.field)
+				const bound = site.fields[i]
+				if (c !== undefined && bound !== undefined) {
+					sourceOf.set(c, bound.source)
+				}
+			}
+			const fields = place.fields.map((f): KeyField | undefined => {
+				const c = o.fields.get(f.field)
+				const source = c === undefined ? undefined : sourceOf.get(c)
+				return source === undefined ? undefined : { field: f.key, source }
+			})
+			const whole = fields.flatMap((f) => (f === undefined ? [] : [f]))
+			return (
+				whole.length === fields.length &&
+				isNonEmpty(whole) &&
+				held.keys.has(siteText({ kind: "bound", fields: whole }))
+			)
+		})
+	}
+	appendAll(faults, lawFaults(member, at, borrowedAt))
 	appendAll(faults, checkFaults(member, at))
 	const borrows = [...gathered.values()]
 		.toSorted((a, b) => compareStrings(lockName(a.lock), lockName(b.lock)))
@@ -1037,7 +1078,11 @@ const gateFaults = (
  * written row may be (`mine`), every other occurrence some role's write can make true that the write's borrows do not
  * hold (WitnessAt `held`), none where another occurrence takes the witness over (WitnessAt `passed`).
  */
-const lawFaults = (member: MemberFacts, at: BorrowInstallation): ReadonlyArray<BorrowFault> =>
+const lawFaults = (
+	member: MemberFacts,
+	at: BorrowInstallation,
+	borrowedAt: (w: WriteFact, written: WitnessOccurrence, o: WitnessOccurrence) => boolean
+): ReadonlyArray<BorrowFault> =>
 	member.statements.flatMap((s, statement) =>
 		s.writes.flatMap((w) => {
 			const made = new Set(madeBy(w.op))
@@ -1051,7 +1096,9 @@ const lawFaults = (member: MemberFacts, at: BorrowInstallation): ReadonlyArray<B
 							if (o.occurrence.relation !== w.relation || !made.has(o.makes)) {
 								continue
 							}
-							const view = witnessAt(at, law, occurrences, mine, w.op)
+							const view = witnessAt(at, law, occurrences, mine, w.op, (written, other) =>
+								borrowedAt(w, written, other)
+							)
 							if (view.passed) {
 								continue
 							}
@@ -1095,7 +1142,9 @@ const needsOf = (witness: Witness): ReadonlyArray<Need> => [
  * - `held`, of each other occurrence by its place, whether no other call makes it true unseen by the write's judge: a
  *   row of the declared unit that holds a whole rule (facts.ts LawHolding `unit`); a row of the written row's own unit
  *   at its key, each of the unit's key fields of one class in both (WitnessOccurrence `fields`), which the write borrows
- *   exclusively and every other writer of it there too; or a row it needs present of an insert-only relation that the
+ *   exclusively and every other writer of it there too; a row of a unit the call borrows at that row's key, each of the
+ *   unit's key fields of one class with a field of the written row the call holds at the borrow's binding (`borrowed`),
+ *   which every writer of it there borrows exclusively; or a row it needs present of an insert-only relation that the
  *   written row, or such a held row it needs present, references by a foreign key at a whole declared key
  *   of it, each referenced column of one class with the referencing column, which PostgreSQL found committed when that
  *   row was written and no write changes or removes since;
@@ -1113,7 +1162,8 @@ const witnessAt = (
 	law: TriggerLaw,
 	needs: ReadonlyArray<Need>,
 	mine: number,
-	op: WriteFact["op"]
+	op: WriteFact["op"],
+	borrowed: (written: WitnessOccurrence, o: WitnessOccurrence) => boolean
 ): WitnessAt => {
 	const written = defined(needs[mine], "the written row's occurrence").occurrence
 	const homes = writtenPlaces(at, written.relation)
@@ -1146,7 +1196,10 @@ const witnessAt = (
 			const n = needs[i]
 			return (
 				n !== undefined &&
-				(unitHeld(n.occurrence) || implied(n) || anchors.some((h) => founds(at, h, n.occurrence)))
+				(unitHeld(n.occurrence) ||
+					borrowed(written, n.occurrence) ||
+					implied(n) ||
+					anchors.some((h) => founds(at, h, n.occurrence)))
 			)
 		},
 		passed:

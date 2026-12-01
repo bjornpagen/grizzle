@@ -147,6 +147,12 @@ export const theWorkedExamplesWorkloadInTheInstallationHoldsExactlyTheObjectsALa
 				original: "\t\t\tb.graph.addReasons(candidate.index.object, [reasonOf(entry.request)])",
 				replacement: "\t\t\tb.graph.addReasons(candidate.index.object, [])",
 				why: "A request that lands on an index already planned adds no reason to it (indexes/engine.ts planIndexes), so a key or law index a program asks for stands on no access; the sub-workload property fails."
+			},
+			{
+				file: "packages/engine/src/analysis/isolation/borrows.ts",
+				original: "\t\t\t\t\tborrowed(written, n.occurrence) ||\n",
+				replacement: "",
+				why: "A law's occurrence in another unit than the written row's is held only where the whole rule's unit holds it: switchToManualDescribed, which borrows Entity at the task it updates and Task at the arms it moves, is refused on the mirror laws between Task and its arms, which no other call can make true at that task while it holds both, and the worked example installs no workload."
 			}
 		]
 	})
