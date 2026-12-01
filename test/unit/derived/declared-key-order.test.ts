@@ -15,8 +15,9 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order as Ord } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
@@ -51,9 +52,9 @@ export const aKeyLawOverAStoredDerivedRelationIsHeldByAnIndexInTheLawsOrder = pr
 				const table = identifierOf(identity.view(placed.digest))
 				const declared = Arr.join(Arr.map(fieldsOf(order), columnOf), ", ")
 				const primary = Arr.join(Arr.map(["doc", "at"], columnOf), ", ")
-				assert.deepEqual(
-					Arr.sort(keysOn(installation, table), Ord.String),
-					Arr.sort(Arr.dedupe([primary, declared]), Ord.String),
+				assertThat(
+					keysOn(installation, table),
+					setOf(Arr.dedupe([primary, declared])),
 					"the table's primary key, led by its unit, and the law's key in the law's order"
 				)
 				c.note(`order ${order}`)

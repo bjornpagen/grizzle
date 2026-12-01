@@ -159,7 +159,7 @@ export const pathsOf = (box: Box): number =>
  * Whether the bottom query is refused where the box reads it: a stranger variable and a self source wherever it is,
  * and a parent variable where some read of it is an import, which enters it as a query of its own.
  */
-export const refusedAt = (box: Box): boolean => {
+export const bottomRefused = (box: Box): boolean => {
 	switch (box.plant) {
 		case "none":
 			return false

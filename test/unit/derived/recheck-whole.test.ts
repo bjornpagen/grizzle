@@ -20,10 +20,11 @@
  * Features: a cell of a text of no byte bound, and one of a bound past the B-tree's entry; Flagged read at the cell's
  * literal alone, and beside a partner binding the sitting.
  */
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, nonEmpty } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, String as Str } from "effect"
+import { Array as Arr, Effect } from "effect"
+import { succeeded } from "#test/support/assert.ts"
 import {
 	type Cell,
 	installationOf,
@@ -48,22 +49,21 @@ export const aDataStepsRecheckAsksNoIndexOfItsOwn = property.exhaust(shapeGen, {
 			notes.note(`a cell of ${shape.cell}`)
 			notes.note(shape.partnered ? "read beside a partner" : "read at the literal alone")
 			const installation = installationOf(shape)
-			assert.ok(
-				installation.ok,
-				`the installation compiles: ${installation.ok ? "" : String(installation.error)}`
-			)
+			const installed = succeeded(installation, "the installation compiles")
 			assert.deepEqual(
-				Arr.filter(snapIndexes(installation.value), (keys) => Arr.contains(keys, "value")),
+				Arr.filter(snapIndexes(installed), (keys) => Arr.contains(keys, "value")),
 				[],
 				"no index of Snap holds the cell"
 			)
-			const reads = recheckReadsOfSnap(installation.value)
+			const reads = recheckReadsOfSnap(installed)
 			if (shape.partnered) {
-				assert.ok(
-					Arr.isReadonlyArrayNonEmpty(reads) &&
-						Arr.every(reads, (read) => Str.startsWith("index __snap_pk_")(read)),
-					`the re-check reads Snap through its key's index, which stands for its key, at the sitting its partner binds: ${Arr.join(reads, ", ")}`
-				)
+				for (const read of nonEmpty(reads, "the re-check reads Snap through an index")) {
+					assert.deepEqual(
+						read,
+						{ scan: "index", keys: new Set(["child", "at", "variable"]), unique: true },
+						"the re-check reads Snap through its key's index, which stands for its key, at the sitting its partner binds"
+					)
+				}
 			} else {
 				assert.deepEqual(reads, [], "the re-check reads Snap whole, beside the cell's filter")
 			}

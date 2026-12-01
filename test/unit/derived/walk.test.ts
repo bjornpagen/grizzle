@@ -18,6 +18,7 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Order } from "effect"
 import { queryValueDesc } from "#compiler/query/build/query.ts"
@@ -56,9 +57,10 @@ export const queryUsesOverImportsNeedsExactlyTheParametersAnImportsBindingLeaves
 				const uses = queryUses(desc)
 				const inputs = Arr.sort([...uses.inputs], Order.String)
 				assert.deepEqual<ReadonlyArray<string>>(inputs, expectedInputs(c))
-				assert.deepEqual<ReadonlyArray<string>>(
-					Arr.sort([...uses.relations], Order.String),
-					Arr.sort(Arr.dedupe([`R${c.imported}`, `R${c.importer}`]), Order.String)
+				assertThat(
+					[...uses.relations],
+					setOf(Arr.dedupe([`R${c.imported}`, `R${c.importer}`])),
+					"the relations the importer reads, its own and its import's"
 				)
 				k.noteAll(featuresOf(c, inputs))
 			}),

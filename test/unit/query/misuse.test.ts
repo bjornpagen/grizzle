@@ -44,7 +44,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { readSite } from "#compiler/core/loc.ts"
 import { queryValueDesc } from "#compiler/query/build/query.ts"
-import { refused } from "#test/support/assert.ts"
+import { refused, succeeded } from "#test/support/assert.ts"
 import { compileTemplate, testCompile } from "#test/support/compile.ts"
 import {
 	admitted,
@@ -163,11 +163,12 @@ export const namedScopesARulesTwoScopesOfTwoNamesCompileOneRelationsAndAFieldOfA
 				const built = twoScoped(c)
 				const [name, again] = c.names
 				if (name !== again) {
-					assert.ok(
-						built.ok && compileTemplate(built.value, undefined, testCompile).ok,
+					const scoped = succeeded(built, "two scopes of two names build")
+					succeeded(
+						compileTemplate(scoped, undefined, testCompile),
 						"two scopes of two names compile"
 					)
-					const stage = queryValueDesc(built.value)?.stage
+					const stage = queryValueDesc(scoped)?.stage
 					const spelled: ReadonlyArray<string> =
 						stage?.kind === "rules" ? Arr.map(stage.arms[0].vars, (d) => d.id) : []
 					assert.deepEqual(

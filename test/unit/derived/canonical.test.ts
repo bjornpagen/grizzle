@@ -21,8 +21,9 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compiledOf } from "#test/support/unit/analysis/theory/rule-query.fixtures.ts"
@@ -91,14 +92,14 @@ export const alphaEquivalentSubQueriesNamedOrNotInstallOneTableTheLiveReaderRead
 						assert.ok(checked.canonicalOf(joinedName) === only, "the named relation is its alias")
 						break
 				}
-				assert.deepEqual(
-					Arr.sort(readsOf(artifacts, linkedRead(), new Set()), Order.String),
-					Arr.sort(["Link", only.subject.name], Order.String),
+				assertThat(
+					[...readsOf(artifacts, linkedRead(), new Set())],
+					setOf(["Link", only.subject.name]),
 					"the live relation's read reads the stored table in the join's place"
 				)
-				assert.deepEqual(
-					Arr.sort(readsOf(artifacts, linkedRead(), new Set(["Doc"])), Order.String),
-					["Doc", "Link", "Note"],
+				assertThat(
+					[...readsOf(artifacts, linkedRead(), new Set(["Doc"]))],
+					setOf(["Doc", "Link", "Note"]),
 					"a write of a relation the join reads reads the join's definition, never its table"
 				)
 				c.note(`named ${naming}`)

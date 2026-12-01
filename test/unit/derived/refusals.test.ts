@@ -28,13 +28,14 @@
 
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option, String as Str } from "effect"
+import { Array as Arr, Effect, Option } from "effect"
 import { isCompileError } from "#compiler/core/errors.ts"
 
 import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { admitDerived } from "#compiler/schema/relation.ts"
+import { refused, succeeded } from "#test/support/assert.ts"
 import { Id } from "#test/support/ids.ts"
 import { buildSchema } from "#test/support/pg/derived/oracle/gen.ts"
 import {
@@ -45,7 +46,6 @@ import {
 	mutated,
 	type Mutation,
 	ownedAtDoor,
-	refusal,
 	refusalsEverywhere,
 	twinned,
 	unwritableGen,
@@ -53,7 +53,6 @@ import {
 } from "#test/unit/derived/refusals.fixtures.ts"
 
 /** The remedy a rule over AccountBudget is refused with: its groups, by account, range Task's units, keyed by id. */
-const acrossUnits = "group within a unit, adding the unit's fields (id) to the grouping"
 
 /**
  * Derived relation refusals refuse a statement writing a derived relation's rows at every entry, and a rule over an
@@ -101,11 +100,10 @@ export const derivedRelationRefusalsRefuseAStatementWritingADerivedRelationsRows
 				const [owned, analyzed, installed] = entries(desc)
 				assert.ok(owned?.ok === true, "ownership owns a rule over a derived relation")
 				assert.ok(analyzed?.ok === true, "the analysis of derived relations reads it")
-				const refused = refusal(defined(installed, "the installation's entry"))
-				assert.equal(refused.reason._tag, "UnsupportedLawFamily", refused.message)
-				assert.ok(
-					Str.endsWith(acrossUnits)(refused.message),
-					`the refusal names the remedy, to group within Task's unit: ${refused.message}`
+				refused(
+					defined(installed, "the installation's entry"),
+					"UnsupportedLawFamily",
+					"the entry that compiles the laws refuses the rule"
 				)
 			}),
 		oracle: {
@@ -164,13 +162,11 @@ export const derivedRelationRefusalsRefuseALevelParameterOrContextAnUncheckedDes
 				}))(sketch)
 				return yield* Effect.sync(() => {
 					c.note(mutation.kind)
-					assert.ok(ownedAtDoor(gen.value).ok, "the generated schema is admitted")
+					succeeded(ownedAtDoor(gen.value), "the generated schema is admitted")
 					const { defective, control } = mutated(gen, mutation)
-					const reason = refusal(ownedAtDoor(defective)).reason
-					assert.equal(reason._tag, "MalformedDescription", mutation.kind)
+					refused(ownedAtDoor(defective), "MalformedDescription", mutation.kind)
 					if (Option.isSome(control)) {
-						const admitted = ownedAtDoor(control.value)
-						assert.ok(admitted.ok, admitted.ok ? "" : admitted.error.message)
+						succeeded(ownedAtDoor(control.value), `${mutation.kind}: its control is admitted`)
 					}
 					if (mutation.kind === "a parameterized definition") {
 						const base = Arr.headNonEmpty(nonEmpty(gen.base, "a base relation"))

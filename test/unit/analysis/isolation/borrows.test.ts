@@ -17,8 +17,9 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { aimed } from "@bjornpagen/testing/gen"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { memberBorrows } from "#compiler/analysis/isolation/borrows.ts"
 import {
 	type BorrowFeature,
@@ -63,9 +64,9 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 						c.note(f)
 					}
 					const proof = memberBorrows(memberOf(drawn), installationOf(drawn))
-					assert.deepEqual(
-						Arr.sort(Arr.dedupe(Arr.map(proof.faults, faultKey)), Order.String),
-						Arr.sort([...expected.faults], Order.String),
+					assertThat(
+						Arr.dedupe(Arr.map(proof.faults, faultKey)),
+						setOf([...expected.faults]),
 						"the member's faults"
 					)
 					assert.deepEqual(

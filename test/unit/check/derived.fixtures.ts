@@ -3,6 +3,7 @@
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { array, boolean, element, type Gen, int, subset } from "@bjornpagen/testing/gen"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { Array as Arr, Option, Order, Record as Rec } from "effect"
 import type { GeneratedRule } from "#compiler/core/causes.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
@@ -111,12 +112,9 @@ export const judged = (desc: SchemaDesc, expected: Expected, why: string): void 
 		case "admitted": {
 			const checked = succeeded(checkedIn(desc), why)
 			const info = defined(checked.relations.get(relationName), `${why}: R is checked`)
-			assert.deepEqual(
-				Arr.sort(
-					Arr.flatMap(info.fields, (x) => (x.writing.kind === "generated" ? [x.name] : [])),
-					Order.String
-				),
-				Arr.sort(expected.generated, Order.String),
+			assertThat(
+				Arr.flatMap(info.fields, (x) => (x.writing.kind === "generated" ? [x.name] : [])),
+				setOf(expected.generated),
 				`${why}: exactly the generated fields are written as generated`
 			)
 			return

@@ -1,8 +1,8 @@
 /** What the properties of claims.test.ts read: the universe's truth of a plan, the judge of a plan's claims against it, and the harness each property is one call of. */
 
-import { unorderedEqual } from "@bjornpagen/testing/assert"
 import type { Reached, Situations } from "@bjornpagen/testing/features"
 import { element, finite, type Gen } from "@bjornpagen/testing/gen"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import {
 	type Case,
 	type Kept,
@@ -302,9 +302,9 @@ const keysExact = (shared: SharedChild, c: Case<ClaimFeature>, at: string): void
 	if (truth.length > 1) {
 		c.note("a shared child of several minimal keys")
 	}
-	unorderedEqual(
+	assertThat(
 		claimed,
-		truth,
+		setOf(truth),
 		`the shared child of ${shared.attach.name} claims exactly the minimal keys the universe shows\n${at}`
 	)
 }

@@ -23,6 +23,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
+import { succeeded } from "#test/support/assert.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import {
 	installed,
@@ -43,7 +44,7 @@ export const aColumnARulesHeadFixesAtALiteralCompilesWhereverANavigatedRuleReads
 				Effect.sync(() => {
 					c.note(use)
 					const compiled = installed(use)
-					assert.ok(compiled.ok, compiled.ok ? "compiled" : compiled.error.message)
+					succeeded(compiled, `${use}: the installation compiles`)
 				}),
 			oracle: {
 				kind: "specification",
@@ -123,7 +124,8 @@ export const anImportsHeadingIsCheckedOncePerInstallationHoweverManyProbesNaviga
 						Effect.sync(() => installedReaders(readers)),
 						headingChecks
 					)
-					assert.ok(one.ok && read.ok, "both installations compile")
+					succeeded(one, "one reader's installation compiles")
+					succeeded(read, `${readers}' installation compiles`)
 					assert.ok(once.check > 0, "the import's heading is checked")
 					assert.ok(
 						counted.check === once.check,
@@ -181,7 +183,7 @@ export const aWholeRulesWalkCopiesOnlyTheQueriesItChanges = property.exhaust(
 					Effect.sync(() => installedReaders(readers)),
 					walkCopies
 				)
-				assert.ok(read.ok, "the installation compiles")
+				succeeded(read, "the installation compiles")
 				const laws = readers === "one reader" ? 1 : 3
 				assert.ok(
 					counted.copy === laws,

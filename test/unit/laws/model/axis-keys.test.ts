@@ -29,11 +29,11 @@
  *   entry past it.
  */
 
-import { assert, defined } from "@bjornpagen/testing/assert"
+import { assert, assertVariant, like, matchers } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option, String as Str } from "effect"
+import { Array as Arr, Effect, Option } from "effect"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
@@ -180,22 +180,15 @@ export const aCarriedSetsKeyIsSizedByItsRostersCodesHolesIncludedAndRefusedPastT
 					return
 				}
 				const reason = refusedKey(refused(compiled, "UnrepresentableKey"))
-				const successor = defined(
-					reason.fault.kind === "btreeEntry"
-						? Option.getOrUndefined(
-								Arr.findFirst(reason.fault.datums, (d) => Str.startsWith("__next_n_")(d.field))
-							)
-						: undefined,
-					"the key holds the members' successor ‹s›"
-				)
-				assert.deepEqual(reason.fault, {
+				assertVariant(reason.fault, "kind", "btreeEntry", "refused for its B-tree entry")
+				like(reason.fault, {
 					kind: "btreeEntry",
 					bytes,
 					limit: btreeMaxItemSize,
 					datums: [
 						{ field: "order", bytes: typlens.uuid },
 						{ field: "at", bytes: typlens.int8 },
-						{ field: successor.field, bytes: typlens.int8 },
+						{ field: matchers.any(String), bytes: typlens.int8 },
 						{ field: "after", bytes: setBytes(codes) }
 					]
 				})

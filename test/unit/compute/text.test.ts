@@ -48,7 +48,7 @@ import { matchAre } from "#compiler/scalar/regex/admit.ts"
 import type { Expr } from "#compiler/sql/ast.ts"
 import { lit, types } from "#compiler/sql/build.ts"
 import { analyzeText } from "#compiler/text/refinement.ts"
-import { refused, succeeded, throwsRefused } from "#test/support/assert.ts"
+import { failed, refused, succeeded, throwsRefused } from "#test/support/assert.ts"
 import { spelled } from "#test/support/fixtures/ir/scalar.ts"
 import { jsMatcher } from "#test/support/regex.ts"
 import {
@@ -378,10 +378,9 @@ export const computesTextTermsRefusesEachFaultPlantedInAValidTermByItsReasonAndF
 						 * A pattern value is admitted where it is made: computeCore.pattern refuses one past the compile
 						 * space (a literal past the compile space at the builder), and so does a decode.
 						 */
-						const refusal = admitSpelling(pastSpace)
-						assert.ok(!refusal.ok, label)
-						assertVariant(refusal.error, "kind", "compileSpace", label)
-						assert.deepEqual(refusal.error.measure, pastBound.measure, label)
+						const refusal = failed(admitSpelling(pastSpace), label)
+						assertVariant(refusal, "kind", "compileSpace", label)
+						assert.deepEqual(refusal.measure, pastBound.measure, label)
 						forgedRefused(pastSpace)
 						compiles(valid, p.mode)
 						return

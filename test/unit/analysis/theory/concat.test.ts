@@ -24,7 +24,7 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
-import { refused } from "#test/support/assert.ts"
+import { refused, succeeded } from "#test/support/assert.ts"
 import {
 	type HostFacts,
 	lawOfShape,
@@ -117,7 +117,7 @@ export const aConcatFoldFoldsOnlyASequenceAndNamesItsBeforeAfterPairThere = prop
 				const built = theoryResult(concatSchema(d.order, d.pair))
 				const admitted = d.order === "ordered" && d.pair
 				if (admitted) {
-					assert.ok(built.ok, `${Formatter.format(d)} builds its theory`)
+					succeeded(built, `${Formatter.format(d)} builds its theory`)
 					k.note("an ordered family's named pair admitted")
 					return
 				}

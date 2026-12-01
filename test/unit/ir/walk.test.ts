@@ -18,8 +18,9 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Effect, Record as Rec } from "effect"
 import { boundIn, mapLeaves, varsOf } from "#compiler/analysis/theory/leaves.ts"
 import { leavesOf } from "#compiler/check/scan.ts"
 import {
@@ -46,8 +47,9 @@ import {
 	walkedQueries
 } from "#test/unit/ir/walk.fixtures.ts"
 
-const sorted = (names: Iterable<unknown>): ReadonlyArray<string> =>
-	Arr.sort(Arr.map(Arr.fromIterable(names), String), Str.Order)
+/** The names an iterable holds, each as its text: the set setOf matches. */
+const namesIn = (names: Iterable<unknown>): ReadonlyArray<string> =>
+	Arr.map(Arr.fromIterable(names), String)
 
 const noted = (e: InferredExpr, c: Case<Feature>): void => {
 	for (const kind of exprKinds) {
@@ -93,47 +95,47 @@ export const anExpressionReadsEveryVariableAndParameterItsDescriptionHoldsOutsid
 		check: (_, c: Case<Feature>) => (e) =>
 			Effect.sync(() => {
 				noted(e, c)
-				const vars = sorted(leafNames(e, "var", true))
-				const params = sorted(leafNames(e, "param", true))
-				assert.deepEqual(sorted(varsOf(e, new Set())), vars, "varsOf reads every own variable")
+				const vars = namesIn(leafNames(e, "var", true))
+				const params = namesIn(leafNames(e, "param", true))
+				assertThat(namesIn(varsOf(e, new Set())), setOf(vars), "varsOf reads every own variable")
 				const leaves = leavesOf(e)
-				assert.deepEqual(sorted(leaves.vars), vars, "leavesOf reads every own variable")
-				assert.deepEqual(
-					sorted(new Set(Arr.map(leaves.params, (p) => p.name))),
-					sorted(new Set([...params, ...leafNames(e, "relationParam", true)])),
+				assertThat(namesIn(leaves.vars), setOf(vars), "leavesOf reads every own variable")
+				assertThat(
+					namesIn(new Set(Arr.map(leaves.params, (p) => p.name))),
+					setOf(namesIn(new Set([...params, ...leafNames(e, "relationParam", true)]))),
 					"leavesOf reads every own parameter, a bind map's relation parameters among them"
 				)
 				const renamed = mapLeaves(e, {
 					var: (id) => ({ kind: "var", var: `renamed.${id}` }),
 					field: () => undefined
 				})
-				assert.deepEqual(
-					sorted(leafNames(renamed, "var", true)),
-					sorted(Arr.map(vars, (v) => `renamed.${v}`)),
+				assertThat(
+					namesIn(leafNames(renamed, "var", true)),
+					setOf(namesIn(Arr.map(vars, (v) => `renamed.${v}`))),
 					"mapLeaves renames every own variable"
 				)
-				assert.deepEqual(
-					sorted(leafNames(renamed, "var", false)),
-					sorted(leafNames(e, "var", false)),
+				assertThat(
+					namesIn(leafNames(renamed, "var", false)),
+					setOf(namesIn(leafNames(e, "var", false))),
 					"mapLeaves renames no imported query's variable"
 				)
 				const rebound = boundIn(
 					e,
 					new Map(Arr.map(params, (p) => [p, { kind: "var", var: `bound.${p}` }] as const))
 				)
-				assert.deepEqual(
-					sorted(leafNames(rebound, "param", true)),
-					[],
+				assertThat(
+					namesIn(leafNames(rebound, "param", true)),
+					setOf<string>([]),
 					"boundIn replaces every own parameter"
 				)
-				assert.deepEqual(
-					sorted(leafNames(rebound, "var", true)),
-					sorted([...vars, ...Arr.map(params, (p) => `bound.${p}`)]),
+				assertThat(
+					namesIn(leafNames(rebound, "var", true)),
+					setOf(namesIn([...vars, ...Arr.map(params, (p) => `bound.${p}`)])),
 					"boundIn binds each own parameter to its term"
 				)
-				assert.deepEqual(
-					sorted(leafNames(rebound, "param", false)),
-					sorted(leafNames(e, "param", false)),
+				assertThat(
+					namesIn(leafNames(rebound, "param", false)),
+					setOf(namesIn(leafNames(e, "param", false))),
 					"boundIn replaces no imported query's parameter"
 				)
 			}),
@@ -300,9 +302,9 @@ export const aQuerysParametersReadWithoutRebuildingItAreTheOnesItsRebuildSpellsI
 				if (Arr.some(ownSites(walked.query), (site) => site.kind === "paramOf")) {
 					c.note("a relation parameter as a source")
 				}
-				assert.deepEqual(
-					sorted(names),
-					sorted(ownParamNames(walked.query)),
+				assertThat(
+					namesIn(names),
+					setOf(namesIn(ownParamNames(walked.query))),
 					"queryParamNames reads every parameter of the query's own namespace"
 				)
 			}),
@@ -404,7 +406,7 @@ export const theFunctionsADescriptionCallsAreReadOnceForEachPartItSharesAndAreEv
 					{ walk: { file: "packages/engine/src/ir/desc.ts", name: "walk" } }
 				)
 				const expected = calledInTree(e)
-				assert.deepEqual(sorted(found), sorted(expected), "every function a call names")
+				assertThat(namesIn(found), setOf(namesIn(expected)), "every function a call names")
 				if (expected.size > 0) {
 					c.note("a call named")
 				}

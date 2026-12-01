@@ -22,11 +22,12 @@
  */
 
 import { indices } from "@bjornpagen/grizzle-text/base/array"
-import { assert, nonEmpty, unorderedEqual } from "@bjornpagen/testing/assert"
+import { assert, nonEmpty } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import type { Reached } from "@bjornpagen/testing/features"
 import { array, constant, element, finite, int, map, weighted } from "@bjornpagen/testing/gen"
 import { type Drawn, passed, wild } from "@bjornpagen/testing/lsw"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Record as Rec } from "effect"
 import { trustedJson } from "#compiler/core/trusted.ts"
@@ -471,7 +472,7 @@ export const aRecordsKeysKeepProtoAnOrdinaryKeyOfARecordInThisProcessAndWhereObj
 							const out = succeeded(
 								S.decodeWith(S.recordShape(S.integer, S.nonEmptyString), input, "v")
 							)
-							unorderedEqual(Rec.toEntries(out), Rec.toEntries(input))
+							assertThat(Rec.toEntries(out), setOf(Rec.toEntries(input)))
 							assert.equal(Object.getPrototypeOf(out), Object.prototype)
 							return
 						}
@@ -487,7 +488,10 @@ export const aRecordsKeysKeepProtoAnOrdinaryKeyOfARecordInThisProcessAndWhereObj
 							)
 							assert.equal(answer.decoded.kind, "decoded", Formatter.format(answer.decoded))
 							if (answer.decoded.kind === "decoded") {
-								unorderedEqual(answer.decoded.entries, Rec.toEntries(input))
+								assertThat(
+									answer.decoded.entries,
+									setOf<readonly [string, number]>(Rec.toEntries(input))
+								)
 								assert.equal(
 									answer.decoded.plain,
 									true,

@@ -7,7 +7,7 @@ import type { Installation } from "#compiler/physical/install/compile.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { natural, int8 } from "#compiler/public/fields.ts"
-import { relation, schema, unit } from "#compiler/public/schema.ts"
+import { relation, schema, sealed, unit } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
@@ -26,13 +26,17 @@ export type Column =
 	| { readonly kind: "bigint"; readonly literal: 7n }
 
 /**
- * A case: the column, whether the literal's arm is the union's first or second, and whether the term arm reads its
- * rows beside a negation, as metis's Withdrawn reads an invalidation unreinstated.
+ * A case: the column, whether the literal's arm is the union's first or second, whether the term arm reads its rows
+ * beside a negation, as metis's Withdrawn reads an invalidation unreinstated, and whether the unit that stores the union
+ * is sealed at founding. An unsealed unit's upkeep is the union's delta form, which reads no head literal of the
+ * definition (analysis/theory/upkeep.ts deltaUpkeep); a sealed one's is its founded form, which reads each rule of the
+ * union apart, per unit a founding write founded (upkeep.ts storedUpkeep), so its literal arm alone delivers its column.
  */
 export interface Shape {
 	readonly column: Column
 	readonly literalFirst: boolean
 	readonly negated: boolean
+	readonly sealed: boolean
 }
 
 const columns: readonly [Column, ...Array<Column>] = [
@@ -45,7 +49,8 @@ const columns: readonly [Column, ...Array<Column>] = [
 export const shapeGen: FiniteSpace<Shape> = finite((source) => ({
 	column: source.draw(element(columns)),
 	literalFirst: source.draw(element([false, true])),
-	negated: source.draw(element([false, true]))
+	negated: source.draw(element([false, true])),
+	sealed: source.draw(element([false, true]))
 }))
 
 /** The descriptor of the column the term arm reads: its relation's. */
@@ -63,10 +68,10 @@ const fieldOf = (column: Column) => {
 /**
  * The installation of a schema whose derived relation W is the case's union: Change's rows at their `change` beside
  * Held's rows at the case's literal, Change's read where no Lifted row of the same key stands where the case negates;
- * every relation keyed by its child and a number, the child a unit the schema declares where `stored`, so W is unit-local
- * there, a key wider than its unit's, and
- * the installation stores it (analysis/derived/storage.ts), its upkeep restricting it to the units a transaction wrote
- * (analysis/theory/unit.ts storedUpkeep), and reads it live otherwise.
+ * every relation keyed by its child and a number, the child a unit the schema declares where `stored`, sealed at
+ * founding where the case seals it, so W is unit-local there, a key wider than its unit's, and the installation stores
+ * it (analysis/derived/storage.ts), its upkeep restricting it to the units a transaction wrote, by its delta form or,
+ * its unit sealed, its founded form (analysis/theory/upkeep.ts), and reads it live otherwise.
  */
 export const installationOf = (
 	shape: Shape,
@@ -84,8 +89,12 @@ export const installationOf = (
 		"change"
 	])
 	const Held = relation("Held", { child: int8, number: int8 }, ["child", "number"])
-	const Kid = unit("Kid", { child: int8 })
-	const base = schema("Base", [Change, Lifted, Held], stored ? [Kid] : [])
+	const kid = unit("Kid", { child: int8 })
+	const base = schema(
+		"Base",
+		[Change, Lifted, Held],
+		stored ? [shape.sealed ? sealed(kid) : kid] : []
+	)
 	const literal = shape.column.literal
 	const termArm = (r: RuleValue) => {
 		const { child, number, change } = varsOver(Change, "c")

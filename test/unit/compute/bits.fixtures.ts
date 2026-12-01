@@ -2,8 +2,9 @@
 
 import { assert, assertNot, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import { type Gen, int } from "@bjornpagen/testing/gen"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order, String as Str } from "effect"
+import { Array as Arr, Effect, String as Str } from "effect"
 import { scalarCodec } from "#compiler/codec/scalar.ts"
 import { parseDeclaredName } from "#compiler/core/identity.ts"
 import { ExprId } from "#compiler/core/ids.ts"
@@ -252,11 +253,7 @@ export const agrees = ({ live, a, b }: Pattern, c: Case<Situation>) =>
 			if (!(result instanceof Set)) {
 				return assert.fail(`${fn} is a set`)
 			}
-			assert.deepEqual(
-				Arr.sort(Arr.map([...result], String), Order.String),
-				Arr.sort(Arr.map([...model[fn]], handleOf), Order.String),
-				fn
-			)
+			assertThat(Arr.map([...result], String), setOf(Arr.map([...model[fn]], handleOf)), fn)
 			assert.equal(
 				succeeded(codec.encode(result)),
 				paramText(bitText(model[fn])),

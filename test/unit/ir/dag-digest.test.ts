@@ -12,10 +12,10 @@
  * Features: names followed and labelled; a DAG of every kind of node and generated DAGs.
  */
 
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, assertVariant } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { maxStringLength } from "#compiler/core/canonical.ts"
 import { DagDigests, DagTemplates } from "#compiler/ir/dag-digest.ts"
 import { nodesByLabel, topoOrder } from "#compiler/ir/dag.ts"
@@ -115,9 +115,12 @@ export const aKeyWhoseTablesTextPassesItsLimitIsRefusedItsLengthStatedAsATrueLow
 						new DagTemplates("derivation")
 					).digest(roots, "bound", k.outer)
 					const reason = refused(under, "ResourceBound").reason
-					assert.ok(
-						reason._tag === "ResourceBound" && reason.bound.kind === "stringLengthAtLeast",
-						`a table of ${length} code units under a limit of ${limit}: ${Formatter.format(reason)}`
+					assertVariant(reason, "_tag", "ResourceBound")
+					assertVariant(
+						reason.bound,
+						"kind",
+						"stringLengthAtLeast",
+						`a table of ${length} code units under a limit of ${limit}`
 					)
 					assert.equal(reason.bound.limit, limit, "the limit it states")
 					assert.ok(

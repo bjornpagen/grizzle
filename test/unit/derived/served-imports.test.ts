@@ -26,7 +26,8 @@ import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, String as Str } from "effect"
+import { Array as Arr, Effect } from "effect"
+import { isCanonicalName } from "#compiler/analysis/derived/canonical.ts"
 import { succeeded } from "#test/support/assert.ts"
 import {
 	contentRelations,
@@ -39,9 +40,6 @@ import {
 } from "#test/unit/derived/served-imports.fixtures.ts"
 
 type ServedFeature = `${Program} ${Placement} ${Verdict}`
-
-/** The canonical tables' names' lead (analysis/derived/canonical.ts canonicalName). */
-const canonicalLead = "__canonical_"
 
 /**
  * A served program's closed, parameter-free derivation is read from the table admission stores it in, never computed
@@ -67,7 +65,7 @@ export const aServedProgramsClosedDerivationIsReadFromTheTableAdmissionStoresItI
 					case "stored": {
 						const reads = succeeded(compiled, "a program over a stored derivation compiles")
 						assert.ok(
-							Arr.some(reads, Str.startsWith(canonicalLead)),
+							Arr.some(reads, isCanonicalName),
 							"the statement reads the derivation's table"
 						)
 						assert.ok(
@@ -82,7 +80,7 @@ export const aServedProgramsClosedDerivationIsReadFromTheTableAdmissionStoresItI
 							"a program over a derivation local to the package its visit names compiles"
 						)
 						assert.ok(
-							Arr.every(reads, (r) => !Str.startsWith(canonicalLead)(r)),
+							Arr.every(reads, (r) => !isCanonicalName(r)),
 							"the statement reads no table of a live derivation"
 						)
 						assert.ok(

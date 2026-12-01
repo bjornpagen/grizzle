@@ -24,11 +24,12 @@
  *   later draft keeps.
  */
 
-import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
+import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { array } from "@bjornpagen/testing/gen"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option, Order } from "effect"
+import { Array as Arr, Effect, Option } from "effect"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
 import { draftChain, fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
@@ -88,12 +89,10 @@ export const workloadIndexesOnADerivedRelationIndexAViewColumnItsKeyOnItsKeyInde
 					if (expected.length > 1) {
 						k.note("two columns indexed")
 					}
-					assert.deepEqual<ReadonlyArray<ReadonlyArray<string>>>(
-						Arr.sort(
-							Arr.map(created, (x) => Arr.map(x.keys, keyColumn)),
-							Order.mapInput(Order.String, (keys: ReadonlyArray<string>) => Arr.join(keys, ","))
-						),
-						Arr.map(expected, (column) => [column])
+					assertThat(
+						Arr.map(created, (x) => Arr.map(x.keys, keyColumn)),
+						setOf<ReadonlyArray<string>>(Arr.map(expected, (column) => [column])),
+						"one index of each column the workload reads by"
 					)
 					for (const x of created) {
 						assert.ok(
@@ -177,11 +176,13 @@ export const workloadIndexesOnADerivedRelationBuildALaterProgramsViewIndexConcur
 					if (!recreated && Arr.some(after, (col) => Arr.contains(before, col))) {
 						k.note("a standing index the later draft keeps")
 					}
-					unorderedEqual<ReadonlyArray<string>>(
+					assertThat(
 						Arr.map(indexes, (p) =>
 							p.statement.kind === "createIndex" ? Arr.map(p.statement.keys, keyIdent) : []
 						),
-						Arr.map(expected, (col) => [identifierOf(identity.column(parsedName(col)))]),
+						setOf<ReadonlyArray<string>>(
+							Arr.map(expected, (col) => [identifierOf(identity.column(parsedName(col)))])
+						),
 						"one workload index of each column the draft adds"
 					)
 					const view = Arr.findFirstIndex(steps, (p) => p.statement.kind === "createStoredTable")

@@ -14,8 +14,9 @@ import {
 	subarray,
 	weighted
 } from "@bjornpagen/testing/gen"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option, Order } from "effect"
+import { Array as Arr, Effect, Option } from "effect"
 import { maxStringLength } from "#compiler/core/canonical.ts"
 import {
 	type BlockCoordinate,
@@ -1055,12 +1056,9 @@ export const keying = ({ fields, keys, terms }: Heading, c: Case<Keyed>) =>
 		}))
 		const keyText = (key: ReadonlyArray<number>): string => Arr.join(Arr.map(key, String), ",")
 		const byKey = new Map(Arr.map(projected, (row) => [keyText(row.key), row] as const))
-		assert.deepEqual(
-			Arr.sort(
-				Arr.map([...side.rows.values()], (row) => keyText(row.key)),
-				Order.String
-			),
-			Arr.sort([...byKey.keys()], Order.String),
+		assertThat(
+			Arr.map([...side.rows.values()], (row) => keyText(row.key)),
+			setOf([...byKey.keys()]),
 			"one row per key of the projection"
 		)
 		for (const row of side.rows.values()) {

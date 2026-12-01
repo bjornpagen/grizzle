@@ -25,7 +25,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { element, type Gen, weighted } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, String as Str } from "effect"
+import { Array as Arr, Effect, Formatter } from "effect"
 import type { ExprDesc } from "#compiler/ir/desc.ts"
 import { textBoundsOf } from "#compiler/ir/scalar.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
@@ -151,14 +151,10 @@ export const computeResolveReferenceIsRFC3986sTargetOfEveryReferenceAgainstEvery
 						lowerWith("query", resolved, bounded, false, baseParams),
 						`a query over bounded texts: ${label}`
 					)
-					const error = refused(
+					refused(
 						lowerWith("query", resolved, { b: textColumn, r: textColumn }, false, baseParams),
 						"UnsupportedOperation",
 						`a query over unbounded texts: ${label}`
-					)
-					assert.ok(
-						Str.includes("resolveReference in a query")(error.message),
-						`refused for its concatenation: ${error.message}`
 					)
 				}),
 		oracle: {

@@ -22,6 +22,7 @@ import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order } from "effect"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"
@@ -278,16 +279,12 @@ export const keysOverClassesOfEqualColumnsAreOneKeyForKPairsOfEqualColumnsNever2
 						Arr.filter(columns, (column) => Arr.some(present, (members) => members[0] === column)),
 						"the key is each class's first column in heading order"
 					)
-					assert.deepEqual(
-						Arr.sort(
-							Arr.map(proof.members, (m) => `${m.of}->${m.column}`),
-							Order.String
-						),
-						Arr.sort(
+					assertThat(
+						Arr.map(proof.members, (m) => `${m.of}->${m.column}`),
+						setOf(
 							Arr.flatMap(present, ([first, ...others]) =>
 								Arr.map(others, (other) => `${first}->${other}`)
-							),
-							Order.String
+							)
 						),
 						"its members are every other column of its classes, each standing for its class's first"
 					)
@@ -430,18 +427,14 @@ export const keysOfAUnionAreClosedUnderTheColumnsEveryArmMakesEqualAndOnlyThose 
 						[],
 						"the key kernel accepts the union's key"
 					)
-					assert.deepEqual(
-						Arr.sort(
-							Arr.map(proof.members, (m) => `${m.of}->${m.column}`),
-							Order.String
-						),
-						Arr.sort(
+					assertThat(
+						Arr.map(proof.members, (m) => `${m.of}->${m.column}`),
+						setOf(
 							Arr.flatMap(proof.key, (k) =>
 								Arr.flatMap(columns, (o) =>
 									k !== "tag" && o !== k && everyArm(index(k), index(o)) ? [`${k}->${o}`] : []
 								)
-							),
-							Order.String
+							)
 						),
 						"its members are exactly the columns equal to a key column in every arm"
 					)

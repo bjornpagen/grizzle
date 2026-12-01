@@ -18,9 +18,10 @@
  * Features: each search's verdicts, pairings and contexts.
  */
 
-import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
+import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { array, finite, int, shuffled, subarray } from "@bjornpagen/testing/gen"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec } from "effect"
 import { immediateEvidence, lawIdentityOf } from "#compiler/analysis/theory/theory.ts"
@@ -416,15 +417,23 @@ export const evidenceAndItsValidityContextKeysAndChecksAreImmediateStorageFactsU
 						onSome: (o) => o.keys
 					})
 					c.note(keys.length > 1 ? "a candidate key" : "a primary key alone")
-					unorderedEqual(
-						Arr.map(
-							Arr.filter(t.evidence.keys, (k) => k.relation === r.name),
-							(k) => [k.fields, k.kind, k.constraint, k.context] as const
-						),
-						Arr.map(
-							keys,
-							(k) =>
-								[k.fields, k.primary ? "primaryKey" : "unique", k.constraint, "immediate"] as const
+					const evidenced = Arr.map(
+						Arr.filter(t.evidence.keys, (k) => k.relation === r.name),
+						(k) => [k.fields, k.kind, k.constraint, k.context] as const
+					)
+					assertThat(
+						evidenced,
+						setOf<(typeof evidenced)[number]>(
+							Arr.map(
+								keys,
+								(k) =>
+									[
+										k.fields,
+										k.primary ? "primaryKey" : "unique",
+										k.constraint,
+										"immediate"
+									] as const
+							)
 						)
 					)
 				}
@@ -501,7 +510,7 @@ export const evidenceAndItsValidityContextLawSpecializationStatesWhichContainmen
 								k.from.relation
 							)
 						}
-						unorderedEqual(
+						assertThat(
 							Arr.map(
 								Arr.filter(
 									immediateEvidence(t.evidence).containments,
@@ -509,12 +518,14 @@ export const evidenceAndItsValidityContextLawSpecializationStatesWhichContainmen
 								),
 								(k) => k.law
 							),
-							Arr.map(
-								Arr.filter(
-									t.evidence.containments,
-									(k) => intoClosed(k) || Arr.some(named, (n) => n === k.law)
-								),
-								(k) => k.law
+							setOf(
+								Arr.map(
+									Arr.filter(
+										t.evidence.containments,
+										(k) => intoClosed(k) || Arr.some(named, (n) => n === k.law)
+									),
+									(k) => k.law
+								)
 							)
 						)
 					}),

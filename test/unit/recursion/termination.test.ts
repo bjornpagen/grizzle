@@ -11,13 +11,13 @@
  * column's type, a computed column, two tags, the widest grid; each roster size.
  */
 
-import { assert, nonEmpty } from "@bjornpagen/testing/assert"
+import { assert, assertVariant, nonEmpty } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { boolean, element, finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import type { FieldDesc } from "#compiler/ir/desc.ts"
-import { succeeded } from "#test/support/assert.ts"
+import { refused, succeeded } from "#test/support/assert.ts"
 import { type HeadTermDesc } from "#test/support/fixtures/ir/desc.ts"
 import { idDesc } from "#test/support/ids.ts"
 import { checkAuthored, checking, checkOptions } from "#test/support/policy.ts"
@@ -246,13 +246,14 @@ export const theSeenStateEstimateRefusesASetStateColumnWhichNoHashOperatorClassD
 					},
 					checkOptions("query")
 				)
-				assert.ok(!r.ok, "a set state column is refused")
-				const reason = r.error.reason
-				if (reason._tag !== "RecursionRefused") {
-					return assert.fail(`refused as ${reason._tag}, not by recursion admission`)
-				}
+				const { reason } = refused(
+					r,
+					"RecursionRefused",
+					"a set state column is refused by recursion admission"
+				)
+				assertVariant(reason, "_tag", "RecursionRefused")
 				const cause = reason.cause
-				assert.ok(cause.kind === "unhashableState", `refused for ${cause.kind}`)
+				assertVariant(cause, "kind", "unhashableState", "refused for its unhashable state")
 				const { recursion, column } = cause
 				assert.deepEqual({ recursion, column }, { recursion: "Marks", column: "m" })
 			}),

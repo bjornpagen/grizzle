@@ -11,8 +11,9 @@
  * that is no region, and a scope shared with an input.
  */
 
-import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
+import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record as Rec } from "effect"
 import { NodeId } from "#compiler/core/ids.ts"
@@ -67,7 +68,7 @@ export const aNodesScopeIsTheDefinitionsTheReferencesBelowItNoNodeOnTheWayBindsA
 					assert.ok(refs !== undefined, `${n.id} has a scope`)
 					assert.deepEqual(listed(scope.outer), listed(refs), `the outer references of ${n.id}`)
 					const vars = namedVars(d, refs)
-					unorderedEqual(freeVars(labels, scope), vars, `the free variables of ${n.id}`)
+					assertThat(freeVars(labels, scope), setOf(vars), `the free variables of ${n.id}`)
 					const noted = [
 						...(vars.length > 0 ? ["a free variable" as const] : []),
 						...(Arr.some([...refs.keys()], (id) => d.nodes[id]?.kind !== "MatchRegion")

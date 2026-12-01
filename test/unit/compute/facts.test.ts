@@ -26,6 +26,7 @@ import { SourceLoc } from "#compiler/core/loc.ts"
 import { computeCore, scalarTerm } from "#compiler/scalar/compute/builders.ts"
 import { domainPredicateTable } from "#compiler/scalar/compute/total.ts"
 import { bareEnv, scalarTypeOf } from "#compiler/scalar/registry.ts"
+import { succeeded } from "#test/support/assert.ts"
 import { referencePatterns } from "#test/support/oracle/reference/evaluate.ts"
 import {
 	baseParams,
@@ -111,7 +112,7 @@ export const aDomainsFactsAreExactlyTheFactsItsProvesDeclaresEachOfWhichItsPredi
 					const declares = declared.includes(needs)
 					if (byType || (declares && form !== "conditional")) {
 						c.note(byType ? "finite by its type" : `${needs} admitted by its declaration`)
-						assert.ok(lowered.ok, `${needs} over domain ${name}, which has it, is admitted`)
+						succeeded(lowered, `${needs} over domain ${name}, which has it, is admitted`)
 						return
 					}
 					if (lowered.ok) {

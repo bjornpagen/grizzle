@@ -18,6 +18,7 @@ import { installOptions } from "#compiler/physical/install/compile.ts"
 import { parseSchemaInput } from "#compiler/program/input.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
+import { failed } from "#test/support/assert.ts"
 import {
 	check as checkDesc,
 	contained,
@@ -44,13 +45,6 @@ import { ownedInput, ownInput } from "#test/support/policy.ts"
 
 /** The ownership of a generated value at the schema door: parsed there once, then owned. */
 export const ownedAtDoor = (value: unknown) => Result.flatMap(parseSchemaInput(value), ownInput)
-
-export const refusal = (r: Result.Result<unknown, CompileError>): CompileError => {
-	if (r.ok) {
-		throw new Error("expected a refusal")
-	}
-	return r.error
-}
 
 const budget = defined(ReportsDesc.relations[0], "AccountBudget")
 
@@ -212,7 +206,7 @@ export const entries = (desc: SchemaDesc): ReadonlyArray<Result.Result<unknown, 
 
 /** Every entry that reads a schema refuses it alike: the refusal, at each. */
 export const refusalsEverywhere = (desc: SchemaDesc): ReadonlyArray<CompileError> =>
-	Arr.map(entries(desc), refusal)
+	Arr.map(entries(desc), (entry) => failed(entry, "every entry refuses it"))
 
 /** Whether a drawn statement names the rows grizzle writes, which ownership refuses over a derived relation. */
 export const writesRows = (law: LawSketch): boolean =>

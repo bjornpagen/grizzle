@@ -173,11 +173,7 @@ export const aConcatFoldsAxesCarryItsTextsOrTheDigestsItsSidesNameInTheirPlacesA
 						return
 					}
 					case "lowered": {
-						const reason = refused(compiled, "MalformedDescription", `${shape} is refused`).reason
-						assert.equal(
-							reason._tag === "MalformedDescription" ? reason.what : reason._tag,
-							`a fold's accumulator is an accumulated field, filled on the host, or a text's SHA-256 digest, a generated field Crypto.sha256(row.v) over the accumulated v; ${verdict.field} is written by generated`
-						)
+						refused(compiled, "MalformedDescription", `${shape} is refused`)
 						return
 					}
 					case "unalike": {

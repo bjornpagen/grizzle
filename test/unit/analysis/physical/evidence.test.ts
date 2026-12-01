@@ -6,9 +6,10 @@
  * Oracle: the rules above, a specification. Features: no key proves the scan, a key proves the scan, a key not read.
  */
 
-import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
+import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite, subset } from "@bjornpagen/testing/gen"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec } from "effect"
 import { theoryCatalog } from "#compiler/analysis/physical/evidence.ts"
@@ -87,10 +88,7 @@ export const catalogsResolvesEachPersonKeyToItsConstraintAndAScanProvesExactlyTh
 							conservativeMeta
 						)
 						const a = physical(m.build(scan).dag, { ...snapshotOver(m), catalog, context })
-						unorderedEqual(
-							keyColumns(a, scan),
-							Arr.map(proving, (k) => k.fields)
-						)
+						assertThat(keyColumns(a, scan), setOf(Arr.map(proving, (k) => k.fields)))
 						const base = Option.getOrThrow(
 							Arr.findFirst(topoOrder(a.dag), (n) => n.kind === "Base")
 						)

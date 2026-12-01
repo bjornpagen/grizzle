@@ -1,7 +1,7 @@
 /** What the property of literal-opposite.test.ts reads: each place a bare literal meets a column, and its compile. */
 
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { String as Str } from "effect"
+import { Array as Arr, String as Str } from "effect"
 import { catchCompileError } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { identity } from "#compiler/core/identity.ts"
@@ -54,11 +54,11 @@ const decimals = { "as written": "1.3", "more digits": "1.25" } as const
 /** Each literal opposite real: 0.5, a binary32 value, and 0.1, which its coercion rounds to binary32's nearest. */
 const reals = { "as written": 0.5, "more digits": 0.1 } as const
 
-/** The refusal's words for a case's literal: the literal as written and the type it is compared at. */
-const refusedFor = (c: Placed): string =>
+/** What the refusal of a case's literal names: the literal as written and the type it is compared at. */
+const refusedFor = (c: Placed): readonly [literal: string, type: string] =>
 	c.place === "a real's match binding" || c.place === "a real's eq"
-		? `${reals[c.literal]} has more digits than real holds`
-		: `${decimals[c.literal]} has more digits than numeric(5,1) holds`
+		? [`${reals[c.literal]}`, "real"]
+		: [decimals[c.literal], "numeric(5,1)"]
 
 /** One case: a place and a literal. */
 export interface Placed {
@@ -200,10 +200,13 @@ export type Verdict =
 	| { readonly kind: "refused for its digits" }
 	| { readonly kind: "refused otherwise"; readonly message: string }
 
-const verdictOfError = (c: Placed, error: CompileError): Verdict =>
-	error.reason._tag === "MalformedDescription" && Str.includes(refusedFor(c))(error.message)
+const verdictOfError = (c: Placed, error: CompileError): Verdict => {
+	const { reason } = error
+	return reason._tag === "MalformedDescription" &&
+		Arr.every(refusedFor(c), (named) => Str.includes(named)(reason.what))
 		? { kind: "refused for its digits" }
 		: { kind: "refused otherwise", message: error.message }
+}
 
 export const verdictOf = (c: Placed): Verdict => {
 	const result = Result.flatMap(

@@ -1,7 +1,7 @@
 /** What the properties of keys.test.ts read: its spaces, models and helpers. */
 
 import { indices } from "@bjornpagen/grizzle-text/base/array"
-import { assert, deepEquals, defined, nonEmpty, unorderedEqual } from "@bjornpagen/testing/assert"
+import { assert, deepEquals, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import {
 	array,
@@ -15,6 +15,7 @@ import {
 	shuffled,
 	weighted
 } from "@bjornpagen/testing/gen"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { Array as Arr, Option, Order, Record as Rec, String as Str } from "effect"
 import { derivedKeyLayout } from "#compiler/analysis/derived/keys.ts"
 import { keyCarried } from "#compiler/analysis/logical/derived.ts"
@@ -821,9 +822,9 @@ export const productLaws = (
 		Arr.every(r.keys, (k) => Arr.some(minimal, (m) => sameColumns(m, k.fields))),
 		`every key ${r.name} indexes is a minimal key`
 	)
-	unorderedEqual(
+	assertThat(
 		viewStated(r.read.keys),
-		Arr.map(minimal, (k) => Arr.sort(k, Order.String))
+		setOf<ReadonlyArray<string>>(Arr.map(minimal, (k) => Arr.sort(k, Order.String)))
 	)
 	assert.equal(
 		r.keys.length,

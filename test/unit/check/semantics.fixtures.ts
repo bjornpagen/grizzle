@@ -32,6 +32,7 @@ import {
 	subarray,
 	weighted
 } from "@bjornpagen/testing/gen"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { double } from "@bjornpagen/testing/values"
 import { Array as Arr, Option } from "effect"
 import type { SourceLoc } from "#compiler/core/loc.ts"
@@ -166,15 +167,9 @@ export const judgeDeclared = (read: QueryRead, q: LogicalQuery): ReadonlyArray<D
 	const scalars = Arr.flatMap(q.params, (p) =>
 		p.kind === "scalar" ? [{ name: p.name, type: p.type }] : []
 	)
-	assert.deepEqual(
-		Arr.sort(
-			Arr.map(scalars, (p) => p.name),
-			(a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
-		),
-		Arr.sort(
-			Arr.map(read.params, (p) => p.name),
-			(a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
-		),
+	assertThat(
+		Arr.map(scalars, (p) => p.name),
+		setOf(Arr.map(read.params, (p) => p.name)),
 		"the read's own scalar parameters"
 	)
 	for (const p of read.params) {

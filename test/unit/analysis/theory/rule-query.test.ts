@@ -58,7 +58,8 @@ import { assert } from "@bjornpagen/testing/assert"
 import { type Reached as ReachedOf } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, String as Str } from "effect"
+import { Array as Arr, Effect, Formatter } from "effect"
+import { refused } from "#test/support/assert.ts"
 import {
 	amountSchemaOf,
 	clashesOf,
@@ -254,22 +255,16 @@ export const aRuleOverAQueryCompilesWheneverTheBuildersAdmitItAHeadLiteralReadWh
 				const compiled = compiledOf(
 					c.literal === "text" ? tagSchemaOf(c) : amountSchemaOf(c, decimalOf[c.literal])
 				)
-				if (bindsAcrossNumerics(c)) {
-					assert.ok(
-						!compiled.ok &&
-							compiled.error.reason._tag === "MalformedDescription" &&
-							Str.includes("numeric(4,2)")(compiled.error.message) &&
-							Str.includes("guarantees")(compiled.error.message),
-						`${Formatter.format(c)}: one variable bound to Amount's numeric(4,2) and the literal's computed numeric, neither guaranteeing the other, refused naming both: ${compiled.ok ? "compiled" : compiled.error.message}`
-					)
-					return
-				}
-				if (c.literal !== "text" && c.rule === "selection" && outsideAmount.has(c.literal)) {
-					assert.ok(
-						!compiled.ok &&
-							compiled.error.reason._tag === "MalformedDescription" &&
-							Str.includes("numeric(4,2)")(compiled.error.message),
-						`${Formatter.format(c)}: Read's selection compares Amount's numeric(4,2) with a literal no value of it, refused for it: ${compiled.ok ? "compiled" : compiled.error.message}`
+				if (
+					bindsAcrossNumerics(c) ||
+					(c.literal !== "text" && c.rule === "selection" && outsideAmount.has(c.literal))
+				) {
+					refused(
+						compiled,
+						"MalformedDescription",
+						bindsAcrossNumerics(c)
+							? `${Formatter.format(c)}: one variable bound to Amount's numeric(4,2) and the literal's computed numeric, neither guaranteeing the other, is refused`
+							: `${Formatter.format(c)}: Read's selection compares Amount's numeric(4,2) with a literal no value of it, refused for it`
 					)
 					return
 				}

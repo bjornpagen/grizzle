@@ -33,6 +33,7 @@ import { str } from "#compiler/public/text.ts"
 import { generatedField } from "#compiler/schema/relation.ts"
 import { regexField } from "#compiler/text/field.ts"
 import { analyzeText } from "#compiler/text/refinement.ts"
+import { refused } from "#test/support/assert.ts"
 import { Id } from "#test/support/ids.ts"
 import { checkedIn } from "#test/support/policy.ts"
 import { jsMatcher } from "#test/support/regex.ts"
@@ -97,8 +98,9 @@ export const aGuardOverATransformedTextProvesAPartialOperationExactlyWhenTheTran
 				const checked = checkedIn(schema("Transformed", [relationOf(c)], []))
 				run.note(`${c.transform.kind} ${checked.ok ? "admitted" : "refused"}`)
 				if (!analyzeText([{ source: c.guard, flags: "u" }, image], SourceLoc("guard", [])).ok) {
-					assert.ok(
-						!checked.ok && checked.error.reason._tag === "UnsupportedOperation",
+					refused(
+						checked,
+						"UnsupportedOperation",
 						`${Formatter.format(c)}: a guard no image value matches is refused`
 					)
 					return
@@ -110,7 +112,7 @@ export const aGuardOverATransformedTextProvesAPartialOperationExactlyWhenTheTran
 				).kind
 				const label = `${Formatter.format(c)}: ${verdict}`
 				if (verdict === "bounded") {
-					assert.ok(!checked.ok && checked.error.reason._tag === "ResourceBound", label)
+					refused(checked, "ResourceBound", label)
 					return
 				}
 				assert.equal(
@@ -210,7 +212,7 @@ export const aTransformedTextsByteBoundAdmitsACastIntoABoundedTextExactlyWhenThe
 				const longest = longestWithin(typed.language, bound)
 				const label = `${Formatter.format(c)}: ${verdict} within ${bound} bytes, its longest text ${longest}, cast into ${bytes}`
 				if (verdict === "bounded") {
-					assert.ok(!checked.ok && checked.error.reason._tag === "ResourceBound", label)
+					refused(checked, "ResourceBound", label)
 					return
 				}
 				assert.equal(

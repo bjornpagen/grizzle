@@ -4,7 +4,7 @@ import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { compileInstallation, conservativeInstallation } from "#compiler/program/install.ts"
-import { succeeded } from "#test/support/assert.ts"
+import { refused, succeeded } from "#test/support/assert.ts"
 import {
 	KEYS,
 	caseSpace,
@@ -129,10 +129,7 @@ export const aContainmentAcrossLevelsReachesARelationOfTheOtherLevelExactlyThrou
 					succeeded(result)
 					return
 				}
-				assert.ok(
-					!result.ok && result.error.reason._tag === "LevelRefused",
-					"the containment is LevelRefused"
-				)
+				refused(result, "LevelRefused", "the containment is LevelRefused")
 			}),
 		oracle: {
 			kind: "specification",

@@ -63,6 +63,7 @@ import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite, int } from "@bjornpagen/testing/gen"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Order, String as Str } from "effect"
 import { analyzePhysical, type PhysicalEnv, unplaced } from "#compiler/analysis/physical/analyze.ts"
@@ -264,17 +265,7 @@ export const aNamingClosureNamesAndFiresAsPassesInTableOrderWould = property.exp
 						"each column by the passes' row"
 					)
 					assert.deepEqual(reached.fired, passes.fired, "the rows that fired, in the passes' order")
-					assert.deepEqual(
-						Arr.sort(
-							[...reached.named],
-							Order.mapInput(Order.Number, ([p]: readonly [number, number]) => p)
-						),
-						Arr.sort(
-							[...passes.named],
-							Order.mapInput(Order.Number, ([p]: readonly [number, number]) => p)
-						),
-						"every value the passes name"
-					)
+					assertThat([...reached.named], setOf([...passes.named]), "every value the passes name")
 					if (passes.askedAgain) {
 						c.note("a row asked again once a value is named")
 					}

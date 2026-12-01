@@ -19,7 +19,7 @@
  */
 
 import { postorder } from "@bjornpagen/grizzle-text/base/graph"
-import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
+import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import {
 	array,
@@ -34,6 +34,7 @@ import {
 	string,
 	weighted
 } from "@bjornpagen/testing/gen"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
 import { encode, everyProperty } from "#compiler/core/canonical.ts"
@@ -706,8 +707,8 @@ export const normalizeDagRenamesPositionallyIgnoresLabelSpellingAndGivesATableTh
 						}
 						const normal = succeeded(normalizeDag(d))
 						validateTable(normal)
-						unorderedEqual<string>(Rec.keys(normal.nodes), positional("n", Rec.size(normal.nodes)))
-						unorderedEqual<string>(Rec.keys(normal.exprs), positional("e", Rec.size(normal.exprs)))
+						assertThat(Rec.keys(normal.nodes), setOf(positional("n", Rec.size(normal.nodes))))
+						assertThat(Rec.keys(normal.exprs), setOf(positional("e", Rec.size(normal.exprs))))
 						assert.equal(normal.roots[0], NodeId("n#0"))
 						const other = succeeded(normalizeDag(respelled(d, (label) => `${salt}~${label}`)))
 						assert.equal(
@@ -750,7 +751,7 @@ export const normalizeDagIgnoresTheAllocationOrderOfARegionsVariablesAndFindsThe
 					succeeded(encode(succeeded(normalizeDag(d)), everyProperty)),
 					succeeded(encode(succeeded(normalizeDag(reference)), everyProperty))
 				)
-				unorderedEqual(freeVars(nodesByLabel(d), nodeScopes().of(child)), vars)
+				assertThat(freeVars(nodesByLabel(d), nodeScopes().of(child)), setOf(vars))
 				assert.equal(nodeScopes().of(defined(d.roots[0])).outer.size, 0)
 			}),
 		oracle: {

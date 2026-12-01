@@ -16,6 +16,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { lockName, lockOrder } from "#compiler/analysis/isolation/borrows.ts"
+import { failed, succeeded } from "#test/support/assert.ts"
 import {
 	type Drawn,
 	drawnGen,
@@ -45,16 +46,14 @@ export const theLockOrderIsTheLeastByNameOfTheOrdersTheMembersBorrowsNeedOrOneCy
 				}
 				const got = lockOrder(drawn)
 				if (expected.order !== undefined) {
-					assert.ok(got.ok, "an order where one is")
 					assert.deepEqual(
-						Arr.map(got.value, lockName),
+						Arr.map(succeeded(got, "an order where one is"), lockName),
 						[...expected.order],
 						"the least order by name"
 					)
 					return
 				}
-				assert.ok(!got.ok, "a cycle where no order is")
-				const cycle = Arr.map(got.error, statedOf)
+				const cycle = Arr.map(failed(got, "a cycle where no order is"), statedOf)
 				for (const [i, e] of cycle.entries()) {
 					assert.equal(
 						e.to,

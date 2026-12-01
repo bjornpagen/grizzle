@@ -1,5 +1,6 @@
-import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
+import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import { checkQuery } from "#compiler/check/index.ts"
@@ -362,11 +363,14 @@ export const theCheckersParameterMemberAndBoundRulesBindANegatedMatchsParameterW
 				}).eval(q.dag.roots[0], noBindings)
 				const tagged = (item: number, at: (label: number) => boolean): boolean =>
 					Arr.some(c.tags, ([i, l]) => i === item && at(l))
-				unorderedEqual(
-					Arr.map(answer.rows, (row) => row[0]),
-					Arr.map(
-						Arr.filter(c.items, (item) => !tagged(item, (l) => l === c.label)),
-						(item) => BigInt(item)
+				const answered = Arr.map(answer.rows, (row) => row[0])
+				assertThat(
+					answered,
+					setOf<(typeof answered)[number]>(
+						Arr.map(
+							Arr.filter(c.items, (item) => !tagged(item, (l) => l === c.label)),
+							(item) => BigInt(item)
+						)
 					)
 				)
 				for (const item of c.items) {

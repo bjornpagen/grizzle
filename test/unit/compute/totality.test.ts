@@ -25,6 +25,7 @@ import { Effect, Result } from "effect"
 import { ParamId } from "#compiler/core/ids.ts"
 import type { LiteralDesc } from "#compiler/ir/desc.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
+import { succeeded } from "#test/support/assert.ts"
 import { constantEnv, evaluate } from "#test/support/oracle/evaluate/catalog.ts"
 import { baseParams, lowerWith, param, spelledExpr, v } from "#test/support/unit/compute/support.ts"
 import {
@@ -149,8 +150,10 @@ export const totalityComputesAGuardsBranchExactlyWhereTheGuardHoldsOverColumnsAn
 						const operand = (name: string) =>
 							subject === "parameters" ? param(name, form.field) : v(name, form.field)
 						const term = form.build(operand("a"), operand("b")).expr
-						const lowered = lowerWith("query", spelledExpr(term), columns, false, baseParams)
-						assert.ok(lowered.ok, `${form.name} compiles over ${subject}`)
+						const lowered = succeeded(
+							lowerWith("query", spelledExpr(term), columns, false, baseParams),
+							`${form.name} compiles over ${subject}`
+						)
 						const literal = (x: LiteralDesc) =>
 							lowerWith(
 								"query",
@@ -176,7 +179,7 @@ export const totalityComputesAGuardsBranchExactlyWhereTheGuardHoldsOverColumnsAn
 						) {
 							return
 						}
-						const row = evaluate(lowered.value.root.expr, {
+						const row = evaluate(lowered.root.expr, {
 							kind: "row",
 							column: (ref) =>
 								ref.name === "a" ? va.success : ref.name === "b" ? vb.success : undefined,

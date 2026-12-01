@@ -20,6 +20,7 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
+import { succeeded } from "#test/support/assert.ts"
 import { v } from "#test/support/unit/compute/support.ts"
 import {
 	type Feature,
@@ -75,15 +76,19 @@ export const aPartialOperationsRefusalNamesItsPreconditionAndAGuardItsOperandsTy
 						const mended = plant.mended
 						switch (mended.kind) {
 							case "guarded": {
-								const admitted = lowered(kind, mended.term(x), plant.operand)
-								assert.ok(admitted.ok, `the ${kind} operation under its named guard is admitted`)
+								succeeded(
+									lowered(kind, mended.term(x), plant.operand),
+									`the ${kind} operation under its named guard is admitted`
+								)
 								c.note("a named guard, written, admitted")
 								return
 							}
 							case "typed": {
 								assert.equal(reason.guard.remedy.kind, "typed")
-								const admitted = lowered(kind, mended.term(), plant.operand)
-								assert.ok(admitted.ok, `the ${kind} operation over a typed parameter is admitted`)
+								succeeded(
+									lowered(kind, mended.term(), plant.operand),
+									`the ${kind} operation over a typed parameter is admitted`
+								)
 								c.note("a named guard, written, admitted")
 								return
 							}

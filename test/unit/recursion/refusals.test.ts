@@ -30,9 +30,10 @@
  * Features: each verdict and each cause of each family, several rules refusing one definition, and the admitted controls.
  */
 
-import { assert, containsEqual, defined } from "@bjornpagen/testing/assert"
+import { assert, assertVariant, containsEqual, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { boolean, element, finite } from "@bjornpagen/testing/gen"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Order } from "effect"
 import { checkQuery } from "#compiler/check/index.ts"
@@ -41,7 +42,7 @@ import { int8Max, int8Min } from "#compiler/ir/carriers.ts"
 import { DecimalText } from "#compiler/ir/decimal.ts"
 import { type FieldDesc } from "#compiler/ir/desc.ts"
 import { subsumes } from "#compiler/ir/scalar.ts"
-import { placeOf, succeeded } from "#test/support/assert.ts"
+import { placeOf, refused, succeeded } from "#test/support/assert.ts"
 import { type AuthoredExprDesc as ExprDesc } from "#test/support/fixtures/ir/desc.ts"
 import { idDesc } from "#test/support/ids.ts"
 import { checkAuthored, checking, checkOptions } from "#test/support/policy.ts"
@@ -420,15 +421,10 @@ export const theFeedbacksShapeRefusesFeedbackReadTwiceNegatedAggregatedMisplaced
 							m.negatesBlocked,
 							"a fixed relation is negated exactly where the step negates it"
 						)
-						assert.deepEqual(
-							Arr.sort(
-								Arr.map(q.params, (p) => p.name),
-								Order.String
-							),
-							Arr.sort(
-								[...(base === "seed" ? ["start"] : []), ...(m.avoids ? ["avoid"] : [])],
-								Order.String
-							)
+						assertThat(
+							Arr.map(q.params, (p) => p.name),
+							setOf([...(base === "seed" ? ["start"] : []), ...(m.avoids ? ["avoid"] : [])]),
+							"the recursion's parameters: its seed's start and its avoided set's"
 						)
 						lower(q)
 						if (base === "aggregate") {
@@ -564,17 +560,15 @@ export const rPackOverARecursiveArmRefusesRPackOverSelfAsAnAggregateAtItsHeadTer
 					succeeded(r)
 					return
 				}
-				assert.ok(
-					!r.ok && r.error.reason._tag === "RecursionRefused",
-					"refused by recursion admission"
-				)
-				assert.deepEqual(r.error.reason.cause, {
+				const { reason } = refused(r, "RecursionRefused", "refused by recursion admission")
+				assertVariant(reason, "_tag", "RecursionRefused")
+				assert.deepEqual(reason.cause, {
 					kind: "recursiveAggregation",
 					recursion: "Covered",
 					fold: "pack"
 				})
 				assert.deepEqual(
-					placeOf(r.error.reason.at),
+					placeOf(reason.at),
 					armPlace(descOf(covered(pack)), "rec", "head", "during"),
 					"at the packed head term"
 				)
@@ -997,9 +991,12 @@ export const theSeenStateEstimateCountsACountdownsStatesFromItsSeedToItsBoundAnd
 					seeded.kind === "param" ? "refused a parameter" : "refused from bigint's least value"
 				)
 				const r = checkAuthored(checking(Graph), desc, checkOptions("query"))
-				assert.ok(!r.ok, "the step over bigint's least value is refused")
-				const reason = r.error.reason
-				assert.ok(reason._tag === "PartialOperation", `refused as ${reason._tag}`)
+				const { reason } = refused(
+					r,
+					"PartialOperation",
+					"the step over bigint's least value is refused"
+				)
+				assertVariant(reason, "_tag", "PartialOperation")
 				assert.deepEqual(
 					{ precondition: reason.precondition, operand: reason.operand },
 					{ precondition: "fits", operand: "n" }

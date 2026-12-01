@@ -29,6 +29,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { validateQueryStructure } from "#compiler/check/description.ts"
 import { CheckSession } from "#compiler/check/session.ts"
+import { failed, succeeded } from "#test/support/assert.ts"
 import {
 	type Box,
 	boxGen,
@@ -37,7 +38,7 @@ import {
 	memberOf,
 	type Plant,
 	pathsOf,
-	refusedAt
+	bottomRefused
 } from "#test/unit/check/structure-sharing.fixtures.ts"
 
 type Situation =
@@ -77,16 +78,22 @@ export const aSharedQueryIsRefusedExactlyWhereItIsMalformedAsItIsEnteredAsItIsRe
 			Effect.sync(() => {
 				const { root, bottom } = descriptionOf(box, { count: 0 })
 				const checked = validateQueryStructure(root, { read: "rows", session: CheckSession.own() })
-				if (refusedAt(box)) {
-					assert.ok(!checked.ok, `the description over a bottom query with ${box.plant} is refused`)
+				if (bottomRefused(box)) {
+					const refusal = failed(
+						checked,
+						`the description over a bottom query with ${box.plant} is refused`
+					)
 					const alone = validateQueryStructure(bottom, {
 						read: "rows",
 						session: CheckSession.own()
 					})
-					assert.ok(!alone.ok, "the bottom query alone is refused")
-					assert.deepEqual(checked.error, alone.error, "the refusal is the bottom query's own")
+					assert.deepEqual(
+						refusal,
+						failed(alone, "the bottom query alone is refused"),
+						"the refusal is the bottom query's own"
+					)
 				} else {
-					assert.ok(checked.ok, `the description over a bottom query with ${box.plant} is valid`)
+					succeeded(checked, `the description over a bottom query with ${box.plant} is valid`)
 				}
 				noteBox(box, c)
 			}),
@@ -168,21 +175,23 @@ export const theMembersOfOneCompileAreEachRefusedAsTheSharedQueryAloneIsOrEnterI
 					for (let i = 1; i <= members; i++) {
 						checks.push(validateQueryStructure(memberOf(root, i, reads), { read: "rows", session }))
 					}
-					if (refusedAt(box)) {
+					if (bottomRefused(box)) {
 						const alone = validateQueryStructure(bottom, {
 							read: "rows",
 							session: CheckSession.own()
 						})
-						assert.ok(!alone.ok, "the bottom query alone is refused")
+						const own = failed(alone, "the bottom query alone is refused")
 						for (const checked of checks) {
-							assert.ok(!checked.ok, "every member over a malformed chain is refused")
-							assert.deepEqual(checked.error, alone.error, "each refusal is the bottom query's own")
+							assert.deepEqual(
+								failed(checked, "every member over a malformed chain is refused"),
+								own,
+								"each refusal is the bottom query's own"
+							)
 						}
 					} else {
-						assert.ok(
-							Arr.every(checks, (checked) => checked.ok),
-							"every member is valid"
-						)
+						for (const checked of checks) {
+							succeeded(checked, "every member is valid")
+						}
 						assert.equal(
 							reads.count,
 							members + entriesOf(box),

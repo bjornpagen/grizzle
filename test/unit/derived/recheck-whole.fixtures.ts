@@ -89,25 +89,42 @@ export const installationOf = (shape: Shape): Result.Result<Installation, Compil
 	)
 }
 
+/** The columns of an index's keys, a field by its name and any other column by its kind. */
+const keyColumns = (index: Installation["indexes"][number]): ReadonlyArray<string> =>
+	Arr.map(index.keys, (k) => (k.column.kind === "field" ? k.column.field : k.column.kind))
+
 /** Every index of Snap the installation plans, by its keys' columns. */
 export const snapIndexes = (installation: Installation): ReadonlyArray<ReadonlyArray<string>> =>
 	Arr.map(
 		Arr.filter(installation.indexes, (i) => i.relation === "Snap"),
-		(i) => Arr.map(i.keys, (k) => (k.column.kind === "field" ? k.column.field : k.column.kind))
+		keyColumns
 	)
 
-/** How the data step's re-check reads Snap: each read's scan, by kind. */
-export const recheckReadsOfSnap = (installation: Installation): ReadonlyArray<string> => {
+/** A read of Snap through one of its indexes: how the scan reads it, and the index by its definition. */
+export interface SnapRead {
+	readonly scan: "index" | "bitmap"
+	readonly keys: ReadonlySet<string>
+	readonly unique: boolean
+}
+
+/**
+ * How the data step's re-check reads Snap: each read through an index of Snap, the index as the installation plans it
+ * (its keys' columns and whether it is unique), matched to the scan by the identifier the scan names it by.
+ */
+export const recheckReadsOfSnap = (installation: Installation): ReadonlyArray<SnapRead> => {
 	const rechecks: ReadonlyArray<Installation["routines"][number]> = Arr.filter(
 		installation.routines,
 		(r) => Str.endsWith(dataStepRecheckName)(r.fn.name)
 	)
+	const snaps = Arr.filter(installation.indexes, (i) => i.relation === "Snap")
 	return Arr.flatMap(rechecks, (r) =>
 		Arr.flatMap(r.plan.levels, (level) =>
-			Arr.flatMap(scannedItems(level), (item) =>
-				(item.scan.kind === "index" || item.scan.kind === "bitmap") &&
-				Str.includes("snap")(item.scan.index.name.name)
-					? [`${item.scan.kind} ${item.scan.index.name.name}`]
+			Arr.flatMap(scannedItems(level), ({ scan }) =>
+				scan.kind === "index" || scan.kind === "bitmap"
+					? Arr.map(
+							Arr.filter(snaps, (i) => i.index.name === scan.index.name.name),
+							(i): SnapRead => ({ scan: scan.kind, keys: new Set(keyColumns(i)), unique: i.unique })
+						)
 					: []
 			)
 		)

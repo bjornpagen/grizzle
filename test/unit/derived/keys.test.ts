@@ -51,9 +51,10 @@
 
 import { indices, maxOf } from "@bjornpagen/grizzle-text/base/array"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
+import { assert, assertVariant, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { aimed, boolean, finite, int } from "@bjornpagen/testing/gen"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order, Record as Rec } from "effect"
 import { derivedKeyLayout } from "#compiler/analysis/derived/keys.ts"
@@ -61,7 +62,7 @@ import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { derivedBuilder as runtimeDerived } from "#compiler/schema/relation.ts"
 import { schemaBuilder as runtimeSchema } from "#compiler/schema/schema.ts"
-import { succeeded } from "#test/support/assert.ts"
+import { refused, succeeded } from "#test/support/assert.ts"
 import { analysesOf } from "#test/support/derived.ts"
 import {
 	buildSchema,
@@ -234,9 +235,9 @@ export const derivedRelationKeysStateExactlyTheMinimalSetsOfHeadColumnsAJoinsKey
 							Arr.every(d.keys, (k) => Arr.some(minimal, (m) => sameColumns(m, k.fields))),
 							"every key the view indexes is a minimal key of the join"
 						)
-						unorderedEqual(
+						assertThat(
 							viewStated(d.read.keys),
-							Arr.map(minimal, (k) => Arr.sort(k, Order.String))
+							setOf<ReadonlyArray<string>>(Arr.map(minimal, (k) => Arr.sort(k, Order.String)))
 						)
 						const reached = joinFeatures(j, expected)
 						c.noteAll(reached)
@@ -396,9 +397,12 @@ export const derivedRelationKeysRefuseADefinitionNoViewCanStoreOrIndexWithItsTyp
 					const expected = storableModel(c)
 					if (expected.kind === "named") {
 						k.note(expected.feature)
-						assert.ok(!analyzed.ok, "a definition no view stores is refused")
-						const reason = analyzed.error.reason
-						assert.ok(reason._tag === "Refused", analyzed.error.message)
+						const { reason } = refused(
+							analyzed,
+							"Refused",
+							"a definition no view stores is refused"
+						)
+						assertVariant(reason, "_tag", "Refused")
 						assert.equal(reason.refusal, expected.refusal)
 						return
 					}
@@ -411,9 +415,12 @@ export const derivedRelationKeysRefuseADefinitionNoViewCanStoreOrIndexWithItsTyp
 						) {
 							k.note(`fault ${expected.cause.fault.kind}`)
 						}
-						assert.ok(!analyzed.ok, "a definition no view stores is refused")
-						const reason = analyzed.error.reason
-						assert.ok(reason._tag === "DerivedRefused", analyzed.error.message)
+						const { reason } = refused(
+							analyzed,
+							"DerivedRefused",
+							"a definition no view stores is refused"
+						)
+						assertVariant(reason, "_tag", "DerivedRefused")
 						assert.deepEqual(reason.cause, expected.cause)
 						return
 					}
@@ -500,9 +507,9 @@ export const derivedRelationKeysStateEachNameAViewsHeadGivesItsKeysVariableAsAKe
 					for (const name of ["D", "E"]) {
 						const r = defined(analysis.relations[name], name)
 						keyRules(r)
-						unorderedEqual(
+						assertThat(
 							viewStated(r.read.keys),
-							Arr.map(names, (n) => [n])
+							setOf<ReadonlyArray<string>>(Arr.map(names, (n) => [n]))
 						)
 					}
 					k.note(c.names === 1 ? "one name" : c.names === 2 ? "two names" : "three names")
@@ -543,15 +550,15 @@ export const aStoredRelationOverACallsRowsIsKeyedByThePlaceThatNumbersThemAtItsA
 				const expected = callKeyModel(c)
 				const label = `${c.call}, ${c.ordinal}`
 				if (expected.kind === "refused") {
-					assert.ok(!analyzed.ok, `${label}: a key of a token is refused`)
-					const reason = analyzed.error.reason
-					assert.ok(
-						reason._tag === "DerivedRefused" && reason.cause.kind === "wholeHeading",
-						`${label}: ${analyzed.error.message}`
+					const { reason } = refused(
+						analyzed,
+						"DerivedRefused",
+						`${label}: a key of a token is refused`
 					)
+					assertVariant(reason, "_tag", "DerivedRefused")
+					assert.equal(reason.cause.kind, "wholeHeading", `${label}: refused for its whole heading`)
 				} else {
-					assert.ok(analyzed.ok, `${label}: ${analyzed.ok ? "" : analyzed.error.message}`)
-					const d = defined(analyzed.value.relations["D"])
+					const d = defined(succeeded(analyzed, label).relations["D"])
 					keyRules(d)
 					assert.deepEqual<ReadonlyArray<ReadonlyArray<string>>>(
 						Arr.map(d.keys, (key) => Arr.sort(key.fields, Order.String)),

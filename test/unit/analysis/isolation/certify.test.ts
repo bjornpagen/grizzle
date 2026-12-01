@@ -124,6 +124,7 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { aimed } from "@bjornpagen/testing/gen"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case as CaseOf, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order, String as Str } from "effect"
 import { certify, isolationOf, readSeal } from "#compiler/analysis/isolation/certify.ts"
@@ -851,15 +852,12 @@ export const theIsolationCertifierReadsAStatementsQueryCTEInstancesAsTheirExpans
 					}
 					for (const [i, role] of counted.value.roles.entries()) {
 						const expected = unjoinedOracle(plain, i)
-						assert.deepEqual(
-							Arr.sort(
-								Arr.filter(
-									Arr.map(role.level === "serializable" ? reasonsOf(role.why) : [], unmaskedKey),
-									(key) => Str.includes(unjoinedReason)(key)
-								),
-								Order.String
+						assertThat(
+							Arr.filter(
+								Arr.map(role.level === "serializable" ? reasonsOf(role.why) : [], unmaskedKey),
+								(key) => Str.includes(unjoinedReason)(key)
 							),
-							Arr.sort(Arr.dedupe(Arr.map(expected, (u) => u.key)), Order.String),
+							setOf(Arr.dedupe(Arr.map(expected, (u) => u.key))),
 							`r${i}'s writes joined with none of some outside reads, each read counted once, each reason once`
 						)
 						if (Arr.some(expected, (u) => u.places < u.reads)) {
