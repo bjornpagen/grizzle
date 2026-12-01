@@ -9,17 +9,27 @@
  * type, which stops typechecking once the budget moves.
  */
 import { agreement } from "#test/support/types/batch/agreement.ts"
-import { regexCases, regexNotes, regexProgram, regexRequired } from "#test/types/regex/agreement.ts"
+import { regexNotes, regexProgram, regexRequired, regexSpace } from "#test/types/regex/agreement.ts"
 
 /**
  * Over drawn str.regex calls, the types admit exactly what the engine admits and infer what the oracle states. Its
- * budget, 120 runs and the runner's 200 steered cases, is the pre-conversion suite's rotating count (120), restored
- * because it costs no more: at TEST_SEED=777, run beside the runner's default of 150, the whole run's process tree took
- * 37.8 CPU-s against 41.9, every situation reached and every kill killed alike (budgets/regex.*.txt)
- * (~/.cache/grizzle-release/TESTSYS/GZ-TYPES/measure/budgets, 2026-11-16, load 470 to 670).
+ * space is aimed (regexSpace): a steered case whose turn aims at a pending situation is drawn at it, so the steered
+ * phase reaches every situation the floor left in at most as many cases as there are situations.
+ *
+ * @limitKind derived
+ * @owner test/types/regex/agreement.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 120, the pre-conversion suite's rotating count, which cost no more than the runner's default
+ *   (budgets/regex.*.txt, ~/.cache/grizzle-release/TESTSYS/GZ-TYPES/measure/budgets, 2026-11-16); steered, one case
+ *   per situation: each steered case reaches the situation its turn aims at by construction (regex/agreement.ts
+ *   regexAim, a call for every situation), and the runner's turns aim a window's cases at distinct pending situations
+ *   (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are
+ *   situations, where 200 measured ones left one window of 50 past the 150 the floor's misses needed, emptyLanguage
+ *   drawn by about one generated pattern in 300
  */
-export const regex = agreement(regexCases, {
-	budget: { runs: 120, steered: 200 },
+export const regex = agreement(regexSpace, {
+	budget: { runs: 120, steered: regexRequired.length },
 	situations: regexRequired,
 	notes: regexNotes,
 	program: regexProgram,

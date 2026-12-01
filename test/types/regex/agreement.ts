@@ -1,5 +1,5 @@
 import { parsePattern } from "@bjornpagen/grizzle-text/regex/parse"
-import { element, type Gen, int } from "@bjornpagen/testing/gen"
+import { type Aimed, aimed, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import type { CompileReasonTag } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
@@ -428,172 +428,272 @@ const outsidePattern: Gen<string> = (source) => {
 	return source.draw(element([construct, `^${word}${construct}$`, `${construct}${word}`]))
 }
 
-/** A drawn str.regex call, the engine's verdict on it, and what the program states of it. */
-export const regexCases: Gen<RegexCase> = (source) => {
-	const form = source.draw(element(regexForms))
-	const flags: Flags = source.draw(element(["u", "su"] as const))
-	switch (form) {
-		case "generated":
-			return literalCase(
-				form,
-				source.draw(patternOver(source.draw(element(families)).alphabet)),
-				flags,
-				undefined
-			)
-		case "finite": {
-			const [pattern, members] = source.draw(finiteGen(int(1, 4), int(1, 3), flags, true))
-			return literalCase(form, pattern, flags, members)
-		}
-		case "long": {
-			const [pattern, members] = source.draw(finiteGen(int(8, 12), int(4, 4), flags, false))
-			return literalCase(form, pattern, flags, members)
-		}
-		case "malformed":
-			return literalCase(
-				form,
-				source.draw(splice(source.draw(wordsPattern(flags)), source.draw(element(malformations)))),
-				flags,
-				undefined
-			)
-		case "longMalformed":
-			return literalCase(form, source.draw(pastScan), flags, undefined)
-		case "reversedBounds": {
-			const lo = source.draw(int(1, 300))
-			const hi = source.draw(int(0, lo - 1))
-			const word = Arr.join(source.draw(wordGen(int(1, 3))), "")
-			return literalCase(form, `^(?:${word}){${lo},${hi}}$`, flags, undefined)
-		}
-		case "boundAbove": {
-			const above = source.draw(int(256, 2000))
-			const bounds = source.draw(
-				element([`${above}`, `${above},`, `0,${above}`, `${source.draw(int(0, 255))},${above}`])
-			)
-			const word = Arr.join(source.draw(wordGen(int(1, 2))), "")
-			return literalCase(form, `^(?:${word}){${bounds}}$`, flags, undefined)
-		}
-		case "countedBounds": {
-			const lo = source.draw(int(0, 4))
-			const hi = lo + source.draw(int(0, 3))
-			const zeros = Str.repeat(source.draw(int(0, 2)))("0")
-			const word = Arr.join(source.draw(wordGen(int(1, 2))), "")
-			const counted = source.draw(element([`{${zeros}${lo}}`, `{${zeros}${lo},${zeros}${hi}}`]))
-			const pattern = `^(?:${word})${counted}$`
-			const members = Arr.map(
-				upTo((Str.includes(",")(counted) ? hi : lo) - lo + 1, (i) => lo + i),
-				(n) => Str.repeat(n)(word)
-			)
-			const ofPattern = jsMatcher(pattern, flags)
-			for (const member of members) {
-				if (!ofPattern(member)) {
+/** The longest repetition of a class of k characters whose strings of that one length number at most `target`. */
+const lengthFor = (k: number, target: number): number =>
+	Arr.reduce(Arr.range(1, 40), 1, (m, j) => (repeatedMembers(k, j, j) <= target ? j : m))
+
+/**
+ * A cross product of `band`: the first k characters of the class alphabet, repeated from m to n times, its count
+ * against the union limit deciding what the program claims of its host type.
+ */
+const crossProductOf = (
+	flags: Flags,
+	band: (typeof crossBands)[number],
+	k: number,
+	m: number,
+	n: number
+): RegexCase => {
+	const form: RegexForm = "crossProduct"
+	const chars = Arr.take(classAlphabet, k)
+	const count = repeatedMembers(k, m, n)
+	const pattern = `^[${Arr.join(chars, "")}]{${m}${n === m ? "" : `,${n}`}}$`
+	const written = (): ReadonlyArray<string> =>
+		Arr.flatMap(
+			upTo(n - m + 1, (i) => m + i),
+			(j) => stringsOfLength(chars, j)
+		)
+	const host: HostClaim =
+		count >= typeUnionLimit
+			? { kind: "string" }
+			: count > writtenMembers
+				? {
+						kind: "member",
+						member: Str.repeat(m)(Arr.headNonEmpty(classAlphabet)),
+						outside: Str.repeat(m)("z")
+					}
+				: Arr.match(written(), {
+						onEmpty: (): HostClaim => ({ kind: "none" }),
+						onNonEmpty: (members): HostClaim => ({ kind: "exact", members })
+					})
+	const admission = admissionOf(pattern, flags)
+	if (admission !== "admitted") {
+		throw new Error(`the engine refuses /${pattern}/${flags}, a defect of the generator`)
+	}
+	return {
+		form,
+		band,
+		declarations: () => [],
+		args: () => `${literal(pattern)}, ${literal(flags)}`,
+		flags,
+		admission,
+		stated: { kind: "typechecks" },
+		declared: undefined,
+		host
+	}
+}
+
+/** A cross product drawn in `band`: its class's size, and its repetition's bounds for the band's count. */
+const crossProductCase =
+	(flags: Flags, band: (typeof crossBands)[number]): Gen<RegexCase> =>
+	(source) => {
+		const k = source.draw(int(2, classAlphabet.length))
+		const m =
+			band === "small"
+				? source.draw(int(1, lengthFor(k, writtenMembers / 2)))
+				: band === "mid"
+					? source.draw(int(lengthFor(k, writtenMembers) + 1, lengthFor(k, 5000)))
+					: band === "near"
+						? lengthFor(k, typeUnionLimit / 2) + 1
+						: lengthFor(k, typeUnionLimit) + source.draw(int(1, 3))
+		const n = band === "small" || band === "near" ? m : m + source.draw(int(0, 2))
+		return crossProductOf(flags, band, k, m, n)
+	}
+
+/** The admitted flags a case draws, where its form does not draw its own. */
+const flagsGen = element(["u", "su"] as const)
+
+/** A drawn str.regex call of `form` under `flags`, the engine's verdict on it, and what the program states of it. */
+const formCase =
+	(form: RegexForm, flags: Flags): Gen<RegexCase> =>
+	(source) => {
+		switch (form) {
+			case "generated":
+				return literalCase(
+					form,
+					source.draw(patternOver(source.draw(element(families)).alphabet)),
+					flags,
+					undefined
+				)
+			case "finite": {
+				const [pattern, members] = source.draw(finiteGen(int(1, 4), int(1, 3), flags, true))
+				return literalCase(form, pattern, flags, members)
+			}
+			case "long": {
+				const [pattern, members] = source.draw(finiteGen(int(8, 12), int(4, 4), flags, false))
+				return literalCase(form, pattern, flags, members)
+			}
+			case "malformed":
+				return literalCase(
+					form,
+					source.draw(
+						splice(source.draw(wordsPattern(flags)), source.draw(element(malformations)))
+					),
+					flags,
+					undefined
+				)
+			case "longMalformed":
+				return literalCase(form, source.draw(pastScan), flags, undefined)
+			case "reversedBounds": {
+				const lo = source.draw(int(1, 300))
+				const hi = source.draw(int(0, lo - 1))
+				const word = Arr.join(source.draw(wordGen(int(1, 3))), "")
+				return literalCase(form, `^(?:${word}){${lo},${hi}}$`, flags, undefined)
+			}
+			case "boundAbove": {
+				const above = source.draw(int(256, 2000))
+				const bounds = source.draw(
+					element([`${above}`, `${above},`, `0,${above}`, `${source.draw(int(0, 255))},${above}`])
+				)
+				const word = Arr.join(source.draw(wordGen(int(1, 2))), "")
+				return literalCase(form, `^(?:${word}){${bounds}}$`, flags, undefined)
+			}
+			case "countedBounds": {
+				const lo = source.draw(int(0, 4))
+				const hi = lo + source.draw(int(0, 3))
+				const zeros = Str.repeat(source.draw(int(0, 2)))("0")
+				const word = Arr.join(source.draw(wordGen(int(1, 2))), "")
+				const counted = source.draw(element([`{${zeros}${lo}}`, `{${zeros}${lo},${zeros}${hi}}`]))
+				const pattern = `^(?:${word})${counted}$`
+				const members = Arr.map(
+					upTo((Str.includes(",")(counted) ? hi : lo) - lo + 1, (i) => lo + i),
+					(n) => Str.repeat(n)(word)
+				)
+				const ofPattern = jsMatcher(pattern, flags)
+				for (const member of members) {
+					if (!ofPattern(member)) {
+						throw new Error(
+							`ECMAScript refuses ${member} of /${pattern}/${flags}, a defect of the generator`
+						)
+					}
+				}
+				return literalCase(
+					form,
+					pattern,
+					flags,
+					Arr.isReadonlyArrayNonEmpty(members) ? members : undefined
+				)
+			}
+			case "quantifiedAssertion": {
+				const quantified = `${source.draw(element(assertions))}${source.draw(element(quantifiers))}`
+				const word = Arr.join(source.draw(wordGen(int(1, 3))), "")
+				return literalCase(
+					form,
+					source.draw(element([`${quantified}${word}`, `${word}${quantified}`])),
+					flags,
+					undefined
+				)
+			}
+			case "outside":
+				return literalCase(form, source.draw(outsidePattern), flags, undefined)
+			case "nul":
+				return literalCase(form, `^a\\0${source.draw(element(wordAlphabet))}$`, flags, undefined)
+			case "overDepth": {
+				const pair = source.draw(element(["ab", "xc"] as const))
+				const repeats = regexMaxDepth / 2 + 1 + source.draw(int(0, 3))
+				return literalCase(form, `^${Str.repeat(repeats)(pair)}$`, flags, undefined)
+			}
+			case "flags":
+				return literalCase(
+					form,
+					`^${Arr.join(source.draw(wordGen(int(1, 3))), "")}$`,
+					source.draw(element(refusedFlags)),
+					undefined
+				)
+			case "crossProduct":
+				return source.draw(crossProductCase(flags, source.draw(element(crossBands))))
+			case "nonLiteral": {
+				const call = source.draw(element(nonLiteralCalls))
+				const admission = admissionOf(call.source, call.flags)
+				if (admission !== "admitted") {
 					throw new Error(
-						`ECMAScript refuses ${member} of /${pattern}/${flags}, a defect of the generator`
+						"the engine refuses the value a nonLiteral call holds, a defect of the generator"
 					)
 				}
-			}
-			return literalCase(
-				form,
-				pattern,
-				flags,
-				Arr.isReadonlyArrayNonEmpty(members) ? members : undefined
-			)
-		}
-		case "quantifiedAssertion": {
-			const quantified = `${source.draw(element(assertions))}${source.draw(element(quantifiers))}`
-			const word = Arr.join(source.draw(wordGen(int(1, 3))), "")
-			return literalCase(
-				form,
-				source.draw(element([`${quantified}${word}`, `${word}${quantified}`])),
-				flags,
-				undefined
-			)
-		}
-		case "outside":
-			return literalCase(form, source.draw(outsidePattern), flags, undefined)
-		case "nul":
-			return literalCase(form, `^a\\0${source.draw(element(wordAlphabet))}$`, flags, undefined)
-		case "overDepth": {
-			const pair = source.draw(element(["ab", "xc"] as const))
-			const repeats = regexMaxDepth / 2 + 1 + source.draw(int(0, 3))
-			return literalCase(form, `^${Str.repeat(repeats)(pair)}$`, flags, undefined)
-		}
-		case "flags":
-			return literalCase(
-				form,
-				`^${Arr.join(source.draw(wordGen(int(1, 3))), "")}$`,
-				source.draw(element(refusedFlags)),
-				undefined
-			)
-		case "crossProduct": {
-			const band = source.draw(element(crossBands))
-			const k = source.draw(int(2, classAlphabet.length))
-			const chars = Arr.take(classAlphabet, k)
-			const lengthFor = (target: number): number =>
-				Arr.reduce(Arr.range(1, 40), 1, (m, j) => (repeatedMembers(k, j, j) <= target ? j : m))
-			const m =
-				band === "small"
-					? source.draw(int(1, lengthFor(writtenMembers / 2)))
-					: band === "mid"
-						? source.draw(int(lengthFor(writtenMembers) + 1, lengthFor(5000)))
-						: band === "near"
-							? lengthFor(typeUnionLimit / 2) + 1
-							: lengthFor(typeUnionLimit) + source.draw(int(1, 3))
-			const n = band === "small" || band === "near" ? m : m + source.draw(int(0, 2))
-			const count = repeatedMembers(k, m, n)
-			const pattern = `^[${Arr.join(chars, "")}]{${m}${n === m ? "" : `,${n}`}}$`
-			const written = (): ReadonlyArray<string> =>
-				Arr.flatMap(
-					upTo(n - m + 1, (i) => m + i),
-					(j) => stringsOfLength(chars, j)
-				)
-			const host: HostClaim =
-				count >= typeUnionLimit
-					? { kind: "string" }
-					: count > writtenMembers
-						? {
-								kind: "member",
-								member: Str.repeat(m)(Arr.headNonEmpty(classAlphabet)),
-								outside: Str.repeat(m)("z")
-							}
-						: Arr.match(written(), {
-								onEmpty: (): HostClaim => ({ kind: "none" }),
-								onNonEmpty: (members): HostClaim => ({ kind: "exact", members })
-							})
-			const admission = admissionOf(pattern, flags)
-			if (admission !== "admitted") {
-				throw new Error(`the engine refuses /${pattern}/${flags}, a defect of the generator`)
-			}
-			return {
-				form,
-				band,
-				declarations: () => [],
-				args: () => `${literal(pattern)}, ${literal(flags)}`,
-				flags,
-				admission,
-				stated: { kind: "typechecks" },
-				declared: undefined,
-				host
+				return {
+					form,
+					band: undefined,
+					declarations: call.declarations,
+					args: call.args,
+					flags: call.flags,
+					admission,
+					stated: { kind: "refused", why: call.why },
+					declared: "nonLiteral",
+					host: { kind: "none" }
+				}
 			}
 		}
-		case "nonLiteral": {
-			const call = source.draw(element(nonLiteralCalls))
-			const admission = admissionOf(call.source, call.flags)
-			if (admission !== "admitted") {
-				throw new Error(
-					"the engine refuses the value a nonLiteral call holds, a defect of the generator"
-				)
+	}
+
+/** A drawn str.regex call: a form, its flags, and the call of that form. */
+const regexCases: Gen<RegexCase> = (source) => {
+	const form = source.draw(element(regexForms))
+	return source.draw(formCase(form, source.draw(flagsGen)))
+}
+
+/** A call of `form` under drawn flags. */
+const ofForm =
+	(form: RegexForm): Gen<RegexCase> =>
+	(source) =>
+		source.draw(formCase(form, source.draw(flagsGen)))
+
+/**
+ * A source of the fragment's grammar whose language holds no text: an anchor between two literal words, `a^b` or
+ * `a$b`, which the engine refuses as UnsupportedOperation and the types read as the declared class emptyLanguage.
+ */
+const anchorInside: Gen<RegexCase> = (source) => {
+	const before = Arr.join(source.draw(wordGen(int(1, 2))), "")
+	const anchor = source.draw(element(["^", "$"] as const))
+	const after = Arr.join(source.draw(wordGen(int(1, 2))), "")
+	return literalCase("generated", `${before}${anchor}${after}`, source.draw(flagsGen), undefined)
+}
+
+/** Whether a situation is a form. */
+const isForm = (note: RegexNote): note is RegexForm => Arr.some(regexForms, (form) => form === note)
+
+/** Whether a situation is a cross product's band. */
+const isBand = (note: RegexNote): note is (typeof crossBands)[number] =>
+	Arr.some(crossBands, (band) => band === note)
+
+/**
+ * The call that reaches each situation, by construction: each form drawn as itself, each band as a cross product of it,
+ * and each verdict, declared class and host claim as a form that reaches it on every draw: a cross product is
+ * admitted, refused flags are MalformedDescription and refused, a bound above PostgreSQL's is UnsupportedOperation, a
+ * source past the regex compiler's depth is ResourceBound, past the scan and so string, a counted repetition of a word
+ * infers exactly its members, a cross product at the least length of the mid band holds more members than the program
+ * writes and fewer than the union limit, and a finite language is drawn under su. The switch is exhaustive over
+ * RegexNote, so a situation with no call does not compile.
+ */
+const regexAim = (note: RegexNote): Gen<RegexCase> => {
+	if (isForm(note)) {
+		return ofForm(note)
+	}
+	if (isBand(note)) {
+		return (source) => source.draw(crossProductCase(source.draw(flagsGen), note))
+	}
+	switch (note) {
+		case "admitted":
+			return ofForm("crossProduct")
+		case "MalformedDescription":
+		case "refused":
+			return ofForm("flags")
+		case "UnsupportedOperation":
+			return ofForm("boundAbove")
+		case "ResourceBound":
+		case "beyondScan":
+		case "string":
+			return ofForm("overDepth")
+		case "emptyLanguage":
+			return anchorInside
+		case "exact":
+			return ofForm("countedBounds")
+		case "member":
+			return (source) => {
+				const k = source.draw(int(2, classAlphabet.length))
+				const m = lengthFor(k, writtenMembers) + 1
+				return crossProductOf(source.draw(flagsGen), "mid", k, m, m)
 			}
-			return {
-				form,
-				band: undefined,
-				declarations: call.declarations,
-				args: call.args,
-				flags: call.flags,
-				admission,
-				stated: { kind: "refused", why: call.why },
-				declared: "nonLiteral",
-				host: { kind: "none" }
-			}
-		}
+		case "su":
+			return formCase("finite", "su")
 	}
 }
 
@@ -650,6 +750,15 @@ export const regexRequired: Arr.NonEmptyReadonlyArray<RegexNote> = [
 	"refused",
 	"su"
 ]
+
+/**
+ * The regex agreement's space: regexCases, and a steered case whose turn aims at a pending situation drawn at it
+ * (regexAim), so the steered phase reaches every situation the floor left in at most as many cases as there are.
+ */
+export const regexSpace: Aimed<RegexCase, RegexNote> = aimed(
+	regexCases,
+	Arr.map(regexRequired, (note) => [note, regexAim(note)] as const)
+)
 
 /** The regex program's prelude (test/support/programs/regex.ts), every repository name it reads. */
 const prelude = await Effect.runPromise(preludeAt("test/support/programs/regex.ts"))
