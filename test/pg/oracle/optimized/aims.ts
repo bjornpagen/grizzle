@@ -8,10 +8,13 @@
 import { casesToTarget, RISK_TARGET } from "@bjornpagen/testing/features"
 import { type Aimed, aimed, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
+import { trusted } from "#compiler/core/trusted.ts"
 import { conservativeMeta } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { optimizerSituations } from "#test/pg/oracle/optimized/optimizer.fixtures.ts"
 import { perEvaluationRequired } from "#test/pg/oracle/optimized/per-evaluation.fixtures.ts"
+import { strataWitnesses } from "#test/pg/oracle/optimized/strata-witnesses.fixtures.ts"
+import { resolvedStratum, strataSearched } from "#test/pg/oracle/optimized/strata.fixtures.ts"
 import {
 	foldKeyTwiceGen,
 	type OptimizedFeature,
@@ -28,7 +31,6 @@ import {
 	everyColumn,
 	inputRead,
 	K0,
-	keyedInts,
 	R0,
 	R1,
 	rosterRegion,
@@ -37,7 +39,7 @@ import {
 	smallInt,
 	storedInt
 } from "#test/pg/oracle/shaped.ts"
-import type { QueryCase } from "#test/support/oracle/gen/case.ts"
+import type { QueryCase, QueryCaseSketch } from "#test/support/oracle/gen/case.ts"
 import {
 	boolType,
 	canonicallySpelled,
@@ -50,6 +52,7 @@ import { closedHeading, closedIdType, type GenRelation } from "#test/support/ora
 import { elementAt } from "#test/support/oracle/pick.ts"
 import { keyed as keyedMeta, plainRegion } from "#test/support/unit/lower/conservative/fixtures.ts"
 import { acrossParentsCase, withinOneParentCase } from "#test/support/unit/lower/dedup/cases.ts"
+import { witnessAim } from "#test/support/witnesses/search.ts"
 
 /** What the dense population must reach: a delivered row, and a DISTINCT placed where its rows repeat. */
 export const denseSituations = [
@@ -70,7 +73,10 @@ type AimedSituation =
  * on one stream each, 2026-12-01): a seed pushed into a closure (one case in 1,500 of the dense population by its
  * constant), a recursion read by a recursion as its CTE (one in 1,500), an occurrence eliminated through a containment, a
  * membership test of a roster, an emptied arm, merged filters, an equality of two variables, a union without DISTINCT and
- * a late fetch. Each is a stratum of every optimized population (stratified).
+ * a late fetch, each aimed by a construction; and those only the optimized lowering's certificates decide, a
+ * containment's owed equality (one in 750, the dense population's last first sighting at case 2,302), arms told apart by
+ * a tag (one in 430), a column restricted and substituted at the value the statement holds it at, each aimed by a
+ * searched witness (strata.fixtures.ts strataSearched). Each is a stratum of every optimized population (stratified).
  */
 export const strataFeatures = [
 	"graph.seedPushdown.constant",
@@ -83,7 +89,8 @@ export const strataFeatures = [
 	"simplify.mergeFilters",
 	"simplify.equality",
 	"R17.unionAll",
-	"R06.lateFetch"
+	"R06.lateFetch",
+	...strataSearched
 ] as const satisfies ReadonlyArray<OptimizedFeature>
 
 /** Unbounded text, the wide payload a late fetch reads after its take. */
@@ -579,6 +586,32 @@ const rosterMember = shaped({
 	})
 })
 
+/**
+ * The case a searched witness resolves to (strata-witnesses.fixtures.ts, written by test/unit/witnesses/write.child.ts):
+ * R03.containedEquality's region of R1 and R0 under the containment R1(a, b, c, d, e) -> R0(a, b, c, d, e), the fields
+ * of R0 its occurrence binds to R1's variables holding a key of R0, so the containment owes the region the rest of the
+ * pairs equal; R17.elide.disjointArms' union of two reads of R1 each tagged and fixing R1's d to a handle of its own,
+ * read as a set by the filter over it, its arms told apart by the tag; propagate.restrict's region of R1 binding a and
+ * c to one variable, filtered to a = p1, so the region keeps R1's read at p1; propagate.substitute's projections of
+ * R0's region filtered to a = p1, the column the projection delivers held at p1 and read as it.
+ */
+const searchedWitness =
+	(feature: (typeof strataSearched)[number]): Gen<QueryCase> =>
+	(source) =>
+		source.draw(
+			resolvedStratum(
+				trusted<QueryCaseSketch>(
+					source.draw(
+						witnessAim(
+							strataWitnesses,
+							feature,
+							"test/pg/oracle/optimized/strata-witnesses.fixtures.ts"
+						)
+					)
+				)
+			)
+		)
+
 /** The population's share of each stratum: a draw lands on it with the chance stratumChance gives. */
 const strataWidth = Math.ceil(1 / (1 - RISK_TARGET ** (1 / casesToTarget(0, 0))))
 
@@ -656,7 +689,11 @@ const situationAims: { readonly [S in AimedSituation]: Gen<QueryCase> } = {
 	"a correlated child under a nested attachment": () => withinOneParentCase(),
 	"a key set read without DISTINCT": () => acrossParentsCase(),
 	"cte.recursive": closureOfClosure,
-	"R07.closedMembership": rosterMember
+	"R07.closedMembership": rosterMember,
+	"R03.containedEquality": searchedWitness("R03.containedEquality"),
+	"R17.elide.disjointArms": searchedWitness("R17.elide.disjointArms"),
+	"propagate.restrict": searchedWitness("propagate.restrict"),
+	"propagate.substitute": searchedWitness("propagate.substitute")
 }
 
 /**

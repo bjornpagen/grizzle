@@ -12,6 +12,11 @@ import type { Case } from "@bjornpagen/testing/property"
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { Array as Arr, Console, Effect, FileSystem } from "effect"
+import {
+	judgeStratum,
+	strataSearched,
+	strataSketchGen
+} from "#test/pg/oracle/optimized/strata.fixtures.ts"
 import { exploredGen, pairGen } from "#test/support/native/generate.ts"
 import { unitLocalSketchGen } from "#test/support/pg/derived/oracle/gen.ts"
 import { run, runOptions } from "#test/support/process.ts"
@@ -54,6 +59,7 @@ const writer = "test/unit/witnesses/write.child.ts"
 
 const nativeModule = "test/unit/laws/native-witnesses.fixtures.ts"
 const keysModule = "test/unit/derived/keys-witnesses.fixtures.ts"
+const strataModule = "test/pg/oracle/optimized/strata-witnesses.fixtures.ts"
 const fin = finInstallation()
 const families = familiesInstalled()
 
@@ -128,6 +134,19 @@ const modules: Arr.NonEmptyReadonlyArray<WitnessModule> = [
 				space: storableCaseGen,
 				situations: witnessedOf(storableSituations, ["one fact keyed past its first column"]),
 				judge: judgeStorable
+			})
+		]
+	},
+	{
+		path: strataModule,
+		doc: "the optimized populations' strata whose reaching only the optimized lowering's certificates decide (strata.fixtures.ts)",
+		imports: ['import type { Json } from "#compiler/core/canonical.ts"'],
+		tables: [
+			witnessTable("strataWitnesses", "Json", {
+				label: `${strataModule} strataWitnesses`,
+				space: strataSketchGen,
+				situations: strataSearched,
+				judge: judgeStratum
 			})
 		]
 	}
