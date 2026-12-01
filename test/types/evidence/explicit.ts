@@ -6,7 +6,8 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  * The explicit-evidence program: each public type that takes an evidence, a query, an ordered query and a finished arm,
  * written by its caller with an evidence of each kind. An Evidence is admitted, its origins each an Origin; an evidence
  * whose card is no Card, whose origins hold a value that is no Origin, or whose values are no record is refused where it
- * is written (TS2344), as the type's own parameter holds it to Evidence whole. What a site that infers an evidence
+ * is written, `refused` at the alias that writes it, whichever diagnostic the checker raises there, as the type's own
+ * parameter holds it to Evidence whole. What a site that infers an evidence
  * requires of it, its keys and card alone (types/evidence/evidence.ts InferredEvidence), is no weaker bound on a type a
  * caller writes.
  */
@@ -70,7 +71,7 @@ const cellLines = (c: EvidenceTaker, at: number): ReadonlyArray<string> => [
 		...(e.admitted
 			? []
 			: [
-					`// @ts-expect-error -- TS2344: ${c.name}'s evidence is held to Evidence whole: ${e.label}`
+					`// @ts-expect-error -- refused: ${c.name}'s evidence is held to Evidence whole: ${e.label}`
 				]),
 		`export type t${at}x${i} = ${c.written(e.type)}`
 	]),

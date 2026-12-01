@@ -22,8 +22,8 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  * neither, an integer type grizzle refuses NaN in at every door. A guard tests exactly what its subject may hold, so it
  * is no guard of a type that holds nothing but finite values, which is finite by its type and casts into bigint
  * unguarded where its digits fit. The types are held to the table by the program's directives, and compilation by the
- * engine's verdict on each case, built and compiled beside it (engineOutcome), its guard's SQL comparing the subject
- * with exactly the values its type holds that are not finite.
+ * engine's verdict on each case, built and compiled beside it (engineOutcome), its guard's SQL naming of the values
+ * its type holds that are not finite exactly a set that excludes them all.
  */
 
 /** The subjects: a field of each numeric and float type the guard reads, and the numeric a double is cast into. */
@@ -258,23 +258,46 @@ const refusalOutcome = (error: unknown): Outcome | undefined => {
 	return undefined
 }
 
-/** The SQL a guard compares its subject with: exactly the values its type holds that are not finite. */
-const guardComparisons: { readonly [H in Holds]: ReadonlyArray<readonly [string, boolean]> } = {
-	"NaN and the infinities": [
-		["'-Infinity'", true],
-		["'Infinity'", true],
-		["<> 'NaN'", false]
-	],
-	NaN: [
-		["<> 'NaN'", true],
-		["Infinity", false]
-	],
+/** The values PostgreSQL 19 lets a type hold that are not finite, as the guard's SQL spells their literals. */
+const special = { nan: "NaN", low: "-Infinity", high: "Infinity" } as const
+
+type Special = (typeof special)[keyof typeof special]
+
+const everySpecial: ReadonlyArray<Special> = [special.nan, special.low, special.high]
+
+/** The values each subject's type holds that are not finite. */
+const heldSpecials: { readonly [H in Holds]: ReadonlyArray<Special> } = {
+	"NaN and the infinities": everySpecial,
+	NaN: [special.nan],
 	nothing: []
 }
 
+/** Every non-finite literal a statement's SQL names, once each, in the order of everySpecial. */
+const namedSpecials = (sql: string): ReadonlyArray<Special> =>
+	Arr.filter(everySpecial, (value) => Str.includes(`'${value}'`)(sql))
+
 /**
- * The engine's verdict on a case, held to the table: built, then compiled; a guard admitted states the comparisons of
- * exactly the values its subject's type holds that are not finite (guardComparisons).
+ * Whether a guard over a type holding `held` may name exactly `named`, PostgreSQL's legal set: it names no value its
+ * type cannot hold, every infinity its type holds, since only a comparison with it excludes it, and NaN where its type
+ * holds no infinity; beside an infinity it names NaN or not, a comparison below 'Infinity' excluding NaN as well, which
+ * PostgreSQL sorts above every other value (numeric.c cmp_numerics, float.c float8_cmp_internal).
+ */
+const guardNamesLegally = (
+	held: ReadonlyArray<Special>,
+	named: ReadonlyArray<Special>
+): boolean => {
+	const infinities = Arr.filter(held, (value) => value !== special.nan)
+	return (
+		Arr.every(named, (value) => Arr.contains(held, value)) &&
+		Arr.every(infinities, (value) => Arr.contains(named, value)) &&
+		(infinities.length > 0 || Arr.every(held, (value) => Arr.contains(named, value)))
+	)
+}
+
+/**
+ * The engine's verdict on a case, held to the table: built, then compiled; a guard admitted names, of the values that
+ * are not finite, a set its subject's type makes legal (guardNamesLegally), read off the literals its SQL names, never
+ * its spelling of the comparisons.
  */
 const engineOutcome = (c: FiniteCase): Outcome => {
 	const built = Result.try(() => engineQuery(c))
@@ -293,13 +316,12 @@ const engineOutcome = (c: FiniteCase): Outcome => {
 	}
 	if (c.operation === "guard") {
 		const sql = template.value.run.statement.sql.text
-		for (const [fragment, present] of guardComparisons[subjectOf[c.subject].holds]) {
-			assert.equal(
-				Str.includes(fragment)(sql),
-				present,
-				`the guard over ${c.subject} ${present ? "compares" : "never compares"} it by ${fragment}: ${sql}`
-			)
-		}
+		const held = heldSpecials[subjectOf[c.subject].holds]
+		const named = namedSpecials(sql)
+		assert.ok(
+			guardNamesLegally(held, named),
+			`the guard over ${c.subject}, whose type holds ${Arr.join(held, ", ")} beyond its finite values, names ${Arr.join(named, ", ")}: ${sql}`
+		)
 	}
 	return "admitted"
 }

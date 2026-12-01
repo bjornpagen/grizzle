@@ -10,27 +10,23 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  * refuses the term as its argument's type, where its builder refuses it at run time, a term being no descriptor the
  * registry owns.
  *
- * The oracle: a term is never a field. Each cell's line is refused at the term, by the code its reader's parameter
- * raises: a member of an object literal that is no field, TS2741 ([field] missing), and an argument that is none,
- * TS2345 where the parameter intersects its field with what it reads of it.
+ * The oracle: a term is never a field. Each cell's line is refused, `refused`: it does not compile, whichever
+ * diagnostic the checker elaborates the reader's parameter to, a member missing from an object literal or an argument
+ * the parameter does not admit, which is the checker's choice and no part of the law.
  */
 
-/** Each reader of the box, by its line over the batch's term, and the code its refusal raises. */
+/** Each reader of the box, by its line over the batch's term. */
 const readers = {
-	"a relation's field": ['relation("T", { id: term }, ["id"])', "TS2741"],
-	"a generated relation's written field": [
+	"a relation's field": 'relation("T", { id: term }, ["id"])',
+	"a generated relation's written field":
 		'relation.generated("T", { id: term }, ["id"], () => ({}))',
-		"TS2741"
-	],
-	"accumulated's type": ["accumulated(term, 0n)", "TS2741"],
-	"generated's type": [
+	"accumulated's type": "accumulated(term, 0n)",
+	"generated's type":
 		'relation.generated("T", { id: Id, n: int8 }, ["id"], (r) => ({ g: generated(term, r.n) }))',
-		"TS2345"
-	],
-	"a domain's base": ['domain<typeof probeKey>()("C", term, (v) => Logic.gt(v, 0n))', "TS2345"],
-	"codecText's field": ["codecText(term)", "TS2345"],
-	"lexicalForm's type": ["lexicalForm(term)", "TS2741"],
-	"lexical's type": ["lexical(term)", "TS2741"]
+	"a domain's base": 'domain<typeof probeKey>()("C", term, (v) => Logic.gt(v, 0n))',
+	"codecText's field": "codecText(term)",
+	"lexicalForm's type": "lexicalForm(term)",
+	"lexical's type": "lexical(term)"
 } as const
 
 type Reader = keyof typeof readers
@@ -65,17 +61,14 @@ export const fieldsProgram = (cells: Arr.NonEmptyReadonlyArray<Reader>, entry: E
 		preludeFrom(prelude, entry),
 		[
 			{ owner: batchOwned, lines: fieldsHeader },
-			...Arr.map(cells, (reader, at) => {
-				const [line, code] = readers[reader]
-				return {
-					owner: caseOwned(at),
-					lines: [
-						`// ${reader}`,
-						`// @ts-expect-error -- ${code}: a term is no field`,
-						`export const r${at} = ${line}`
-					]
-				}
-			})
+			...Arr.map(cells, (reader, at) => ({
+				owner: caseOwned(at),
+				lines: [
+					`// ${reader}`,
+					"// @ts-expect-error -- refused: a term is no field",
+					`export const r${at} = ${readers[reader]}`
+				]
+			}))
 		]
 	)
 ]
