@@ -1,6 +1,6 @@
 import { utf8Text } from "@bjornpagen/grizzle-text/utf8"
 import { defined } from "@bjornpagen/testing/assert"
-import { Array as Arr, Effect, Option, String as Str } from "effect"
+import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
 import { hostInputs, type InputFailure, valuesFailure } from "#adapter/apply/run.ts"
 import { fromEngine } from "#adapter/engine.ts"
 import type { CallInputRefused } from "#adapter/errors/failures.ts"
@@ -267,14 +267,13 @@ const inlined = (sql: string, params: ReadonlyArray<Param>): Effect.Effect<strin
 		}
 	)
 
-/** The one statement a call the host refuses before any SQL sends: a constant SELECT naming the refusal. */
-const hostRefused = `SELECT 'host refused'::text AS refused`
-
 /**
  * The statements of `call` a race interleaves, in the order its served write's one flight sends them: each statement
  * its binding does not skip, each execution its own, every placeholder inlined, the admission's among them
- * (write/program/admission.ts), an entry no query reads, whose parameters are the race's own. A write the host refuses
- * before any SQL sends one constant SELECT naming the refusal, which a serial run of it shows alike.
+ * (write/program/admission.ts), an entry no query reads, whose parameters are the race's own. A call the host refuses
+ * before any SQL, or one that binds no statement, sends nothing a race could interleave, so no schedule of it tests the
+ * write path: drawing one is a defect of the race's space, reported as itself, never raced as a stand-in statement whose
+ * serial run agrees with any interleaving.
  */
 export const callStatements = (
 	s: InstalledShape,
@@ -297,7 +296,11 @@ export const callStatements = (
 						)
 		const inputs = yield* hostInputs(change.entry, host)
 		if (inputs.kind !== "bound") {
-			return [hostRefused] as const
+			return yield* Effect.die(
+				new Error(
+					`${call.role}'s ${call.member} is refused by the host before any SQL (${Formatter.format(inputs.refused)}): a race of it sends nothing to interleave`
+				)
+			)
 		}
 		const statements: Array<string> = []
 		for (const statement of change.entry.program.statements) {
@@ -315,7 +318,11 @@ export const callStatements = (
 		}
 		const [first, ...rest] = statements
 		return first === undefined
-			? ([`SELECT 'no statement'::text AS sent`] as const)
+			? yield* Effect.die(
+					new Error(
+						`${call.role}'s ${call.member} binds no statement: a race of it sends nothing to interleave`
+					)
+				)
 			: [first, ...rest]
 	})
 

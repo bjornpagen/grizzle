@@ -110,10 +110,10 @@ export const writesFromACallGuardedByADerivedRelationCallItOnceAndWriteTheGuarde
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
-				original: '\t"ApproximateNearest",\n\t"Call"\n]',
-				replacement: '\t"ApproximateNearest"\n]',
-				why: "A declared function's call is no expensive node, so the stratum shares no copy of graded and each member's statement calls grade itself."
+				file: "packages/engine/src/lower/shapes/share/statements.ts",
+				original: '\t\tcase "expensive":\n\t\t\treturn true\n',
+				replacement: '\t\tcase "expensive":\n\t\t\treturn false\n',
+				why: "An expensive node, grade's call among them, is computed at each read (lower/shapes/share/statements.ts sharedOnce), so the stratum carries no copy of graded and each member's statement calls grade itself."
 			}
 		]
 	})

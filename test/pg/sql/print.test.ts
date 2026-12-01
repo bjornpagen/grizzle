@@ -28,8 +28,9 @@
 import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { array, element, finite } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Option, Order, String as Str } from "effect"
+import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
 import { quoteIdent } from "#compiler/core/text.ts"
 import type { RaiseOption } from "#compiler/sql/ast.ts"
 import {
@@ -125,12 +126,9 @@ export const printedSQLOnPostgreSQL19ReadsACatalogReadOfSeveralArmsAsTheSetUnion
 						)
 					)
 					const rows = yield* admin.queryValues(emitCatalog(read), [])
-					assert.deepEqual(
-						Arr.sort(
-							Arr.map(rows, (row) => String(row[0])),
-							Order.String
-						),
-						Arr.sort(Arr.dedupe(texts), Order.String),
+					assertThat(
+						Arr.map(rows, (row) => String(row[0])),
+						setOf<string>(Arr.dedupe(texts)),
 						"the read's rows, each once"
 					)
 					c.note(Arr.dedupe(texts).length < texts.length ? "a row two arms share" : "arms apart")
@@ -430,11 +428,11 @@ export const printedSQLOnPostgreSQL19EvaluatesGeneratedSetOperationTreesAsSQLsSe
 
 					const text = sql(c.statement)
 					const rows = yield* admin.queryValues(text, [])
-					const got: ReadonlyArray<number> = Arr.sort(
-						Arr.map(rows, (row) => Number(row[0])),
-						Order.Number
+					assertThat(
+						Arr.map(rows, (row): number => Number(row[0])),
+						multisetOf(c.rows),
+						text
 					)
-					assert.deepEqual(got, c.rows, text)
 				}),
 		oracle: {
 			kind: "second-implementation",

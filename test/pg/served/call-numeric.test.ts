@@ -18,6 +18,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Result } from "effect"
 import { memberExplains, memberCalls } from "#adapter/db/handles.ts"
@@ -70,16 +71,12 @@ const decimalAt = (row: unknown, key: string): string => {
 const idOf = (row: unknown): number =>
 	isRecord(row) && typeof row["id"] === "number" ? row["id"] : -1
 
-/** The rows of a read by id, each column `key`'s Numeric text. */
-const byId = (
+/** The rows of a read, each its id and column `key`'s Numeric text, in the order delivered. */
+const idTexts = (
 	rows: ReadonlyArray<unknown>,
 	key: string
 ): ReadonlyArray<readonly [number, string]> =>
-	Arr.sort(
-		Arr.map(rows, (row) => [idOf(row), decimalAt(row, key)] as const),
-		(a: readonly [number, string], b: readonly [number, string]) =>
-			a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0
-	)
+	Arr.map(rows, (row) => [idOf(row), decimalAt(row, key)] as const)
 
 /** The model's rows by id: each drawn value's image under `f`, as its one text. */
 const modelById = (
@@ -139,26 +136,26 @@ export const aCallOfANumericOfNoTypmodPassesItsValueAsItIsThroughReadsAndWrites 
 											)
 										const identity = (d: Numeric) => d
 										const fromText = yield* read("fromText")
-										assert.deepEqual(
-											byId(fromText, "of"),
-											modelById(c, identity),
+										assertThat(
+											idTexts(fromText, "of"),
+											setOf(modelById(c, identity)),
 											"decimalOf returns each text's value exactly"
 										)
 										const heldRows = yield* read("held")
-										assert.deepEqual(
-											byId(heldRows, "value"),
-											modelById(c, identity),
+										assertThat(
+											idTexts(heldRows, "value"),
+											setOf(modelById(c, identity)),
 											"a numeric field holds each written Numeric exactly"
 										)
-										assert.deepEqual(
-											byId(heldRows, "negated"),
-											modelById(c, negatedModel),
+										assertThat(
+											idTexts(heldRows, "negated"),
+											setOf(modelById(c, negatedModel)),
 											"negated takes and returns each value exactly"
 										)
 										const written = yield* read("written")
-										assert.deepEqual(
-											byId(written, "value"),
-											modelById(c, identity),
+										assertThat(
+											idTexts(written, "value"),
+											setOf(modelById(c, identity)),
 											"a call's value is written exactly"
 										)
 										const sums = Arr.map(c.drawn, (d) => doubledModel(modelOf(d.text)))
@@ -188,15 +185,17 @@ export const aCallOfANumericOfNoTypmodPassesItsValueAsItIsThroughReadsAndWrites 
 											return assert.fail(`doubled answers: ${Formatter.format(doubled.failure)}`)
 										}
 										notes.note("every sum answered")
-										assert.deepEqual(
-											byId(doubled.success, "twice"),
-											Arr.map(
-												sums,
-												(s, id) =>
-													[
-														id,
-														Option.match(s, { onNone: () => "none", onSome: (d) => d.text })
-													] as const
+										assertThat(
+											idTexts(doubled.success, "twice"),
+											setOf(
+												Arr.map(
+													sums,
+													(s, id) =>
+														[
+															id,
+															Option.match(s, { onNone: () => "none", onSome: (d) => d.text })
+														] as const
+												)
 											),
 											"doubled answers numeric_add's sums"
 										)

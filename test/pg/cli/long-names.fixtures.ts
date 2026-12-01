@@ -11,21 +11,14 @@ import {
 	string
 } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
-import {
-	Array as Arr,
-	Effect,
-	FileSystem,
-	Option,
-	Order,
-	Record as Rec,
-	String as Str
-} from "effect"
+import { Array as Arr, Effect, FileSystem, Option, Record as Rec, String as Str } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import { roleNameOf } from "#adapter/served/served.ts"
 import { maxIdentifierBytes, conversionOf } from "#compiler/core/identity.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 
 import { assert } from "@bjornpagen/testing/assert"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import {
 	type AnyLogin,
 	type AnyRole,
@@ -139,12 +132,9 @@ interface Declared {
 
 /** The role names of `rows` that can log in, or that cannot, sorted: each row a name and its rolcanlogin as text. */
 const loginColumn = (rows: ReadonlyArray<readonly [string, string]>, logins: boolean) =>
-	Arr.sort(
-		Arr.map(
-			Arr.filter(rows, ([, canLogin]) => (canLogin === "true") === logins),
-			([name]) => name
-		),
-		Order.String
+	Arr.map(
+		Arr.filter(rows, ([, canLogin]) => (canLogin === "true") === logins),
+		([name]) => name
 	)
 
 const notesOf = (n: Names): ReadonlyArray<LimitFeature> => [
@@ -227,14 +217,14 @@ export const limitCase = (n: Names, c: Case<LimitFeature>) =>
 				[rolePrefix(allocated)]
 			)
 			const heldRoles = trusted<ReadonlyArray<readonly [string, string]>>(roleRows)
-			assert.deepEqual(
+			assertThat(
 				loginColumn(heldRoles, true),
-				[loginRole],
+				setOf([loginRole]),
 				"roleNameOf names the one login role"
 			)
-			assert.deepEqual(
+			assertThat(
 				loginColumn(heldRoles, false),
-				Arr.sort(roles, Order.String),
+				setOf(roles),
 				"roleNameOf names every role the installation holds, and only those"
 			)
 			const schemaRows = yield* substrate.admin.queryValues(

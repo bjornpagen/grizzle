@@ -10,8 +10,9 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import {
 	elementsOf,
@@ -51,11 +52,11 @@ export const aSeriesDeliversExactlyTheIntegersFromItsLowEndToItsHighEndNoneWhere
 									})
 								)
 								const expected = elementsOf(lo, hi)
-								const delivered = Arr.sort(
+								assertThat(
 									Arr.map(rows, (row) => row.at),
-									Order.BigInt
+									setOf(expected),
+									`the series from ${lo} to ${hi}, each element once`
 								)
-								assert.deepEqual(delivered, expected, `the series from ${lo} to ${hi}`)
 								assert.ok(
 									Arr.every(rows, (row) => BigInt(row.small) === row.at),
 									`each element of the series from ${lo} to ${hi} is itself as a Small`

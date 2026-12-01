@@ -1,9 +1,9 @@
 /** What slot-wait.test.ts reads: its cases, the slot checks a tap's sessions sent, and the case itself. */
 
-import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Fiber, Formatter, Order } from "effect"
+import { Array as Arr, Effect, Fiber, Formatter } from "effect"
 import { worldSurfaces } from "#test/support/live/calls.ts"
 import { installLive } from "#test/support/live/harness.ts"
 import { standingOn } from "#test/support/live/standing.ts"
@@ -131,9 +131,9 @@ export const slotWaitCase = (value: SlotWaitCase, c: Case<SlotWaitFeature>) =>
 				yield* Fiber.join(standing)
 			}).pipe(withLayer(live.layer))
 			const checks = Arr.filter(slotChecks(live.tap.sessions(), check), (n) => n > 0)
-			assert.deepEqual(
-				Arr.sort(checks, Order.Number),
-				[1, 2],
+			assertThat(
+				checks,
+				multisetOf([1, 2]),
 				"the leader checks the slot once, and the listener once before the slot stood and once at its stands, however long the slot took"
 			)
 		})

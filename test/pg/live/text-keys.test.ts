@@ -29,8 +29,9 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Option, Order } from "effect"
+import { Array as Arr, Effect, Formatter, Option } from "effect"
 import { served } from "#adapter/public/layer.ts"
 import {
 	BYTE_ORDER_MARK,
@@ -163,9 +164,9 @@ export const aStoredTextsLiveReadersHearTheCommitThatWritesItByteForByteALeading
 							const stored = Arr.flatMap(Arr.fromIterable(all), (row) =>
 								"tag" in row && typeof row.tag === "string" ? [row.tag] : []
 							)
-							assert.deepEqual(
-								Arr.sort(stored, Order.String),
-								Arr.sort(texts, Order.String),
+							assertThat(
+								stored,
+								multisetOf(texts),
 								`the served read of every note, ${printKeyed(all)}, holds each text as drawn`
 							)
 						}).pipe(withLayer(layerOf))

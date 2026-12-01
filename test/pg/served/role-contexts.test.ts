@@ -1,13 +1,14 @@
+import { assert } from "@bjornpagen/testing/assert"
+import { type Reached } from "@bjornpagen/testing/features"
 /**
  * A full role's declared contexts are what its served Db decodes from the token: a program over the schema matching
  * them writes exactly as the token's claims say.
  *
  * Its budget: 24 runs and 24 steered cases, beside a space of 24 cases, every one of which the floor reaches.
  */
-import { assert } from "@bjornpagen/testing/assert"
-import { type Reached } from "@bjornpagen/testing/features"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Order, Result } from "effect"
+import { Array as Arr, Effect, Formatter, Result } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import {
 	Account,
@@ -113,17 +114,14 @@ export const aFullRolesDeclaredContextsAreWhatItsServedDbDecodesFromTheTokenSoAP
 										`SELECT ${names.column(ActedAs, "number")}, ${names.column(ActedAs, "actor")} FROM ${names.table(ActedAs)}`,
 										[]
 									)
-									assert.deepEqual(
-										Arr.sort(
-											Arr.map(started, (row) => Number(row[0])),
-											Order.Number
-										),
-										[...answer.started],
+									assertThat(
+										Arr.map(started, (row) => Number(row[0])),
+										multisetOf(answer.started),
 										"the sittings started: the student's own alone"
 									)
-									assert.deepEqual(
+									assertThat(
 										Arr.map(acted, (row) => [Number(row[0]), String(row[1])] as const),
-										[...answer.acted],
+										multisetOf(answer.acted),
 										"the acts recorded: the act claim's staff member alone"
 									)
 								}).pipe(Effect.scoped, withLayer(served.layer))

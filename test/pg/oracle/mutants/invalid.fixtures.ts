@@ -1,7 +1,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import type { Gen } from "@bjornpagen/testing/gen"
-import { assertThat, containsElement, fieldsAre } from "@bjornpagen/testing/matcher"
-import { Array as Arr, Option, Order, Record as Rec, Result } from "effect"
+import { assertThat, containsElement, fieldsAre, setOf } from "@bjornpagen/testing/matcher"
+import { Array as Arr, Option, Record as Rec, Result } from "effect"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import type { RelNode } from "#compiler/ir/rel.ts"
 import {
@@ -73,18 +73,14 @@ export type KilledFeature = `killed ${InvalidId}` | "the reference told I1 apart
 export const killedFeature = (search: KillSearch): KilledFeature =>
 	search.judge === "conservative" ? `killed ${search.id}` : "the reference told I1 apart"
 
-const distinctKeys = (run: Run, label: string): ReadonlyArray<string> =>
-	Arr.sort(
-		[
-			...rowMultiset(
-				Option.match(
-					Arr.findFirst(run.statements, (s) => s.label === label),
-					{ onNone: () => [], onSome: (s) => s.rows }
-				)
-			).keys()
-		],
-		Order.String
-	)
+const distinctKeys = (run: Run, label: string): ReadonlyArray<string> => [
+	...rowMultiset(
+		Option.match(
+			Arr.findFirst(run.statements, (s) => s.label === label),
+			{ onNone: () => [], onSome: (s) => s.rows }
+		)
+	).keys()
+]
 
 /**
  * What a kill is judged on: the case, the run the mutant is judged against on the left, the mutant's run on the right,
@@ -124,9 +120,9 @@ const expectDuplicates = (j: Judged, c: Comparison): void => {
 	assert.ok(repeatsOn(c, "right") > 0, "the mutant repeats a row")
 	assert.equal(repeatsOn(c, "left"), 0, "the left run repeats no row")
 	for (const s of j.left.statements) {
-		assert.deepEqual(
+		assertThat(
 			distinctKeys(j.right, s.label),
-			distinctKeys(j.left, s.label),
+			setOf(distinctKeys(j.left, s.label)),
 			`${s.label}: the same distinct rows`
 		)
 	}

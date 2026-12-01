@@ -3,8 +3,9 @@
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { assert } from "@bjornpagen/testing/assert"
 import { boolean, element, type Gen } from "@bjornpagen/testing/gen"
+import { assertThat, isEmpty, setOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Exit, Option, Order, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Effect, Exit, Option, Record as Rec, String as Str } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import { roleNameOf } from "#adapter/served/served.ts"
 import { identifierOf, identity, maxIdentifierBytes } from "#compiler/core/identity.ts"
@@ -67,10 +68,7 @@ const named = (i: Installation) =>
 
 /** The lines a command printed on stdout, sorted. */
 const lines = (ran: CliRun): ReadonlyArray<string> =>
-	Arr.sort(
-		Arr.filter(Str.split("\n")(ran.stdout), (line) => line.length > 0),
-		Order.String
-	)
+	Arr.filter(Str.split("\n")(ran.stdout), (line) => line.length > 0)
 
 export const spaceCase = (s: Spaces, c: Case<SpaceFeature>) =>
 	Effect.scoped(
@@ -111,15 +109,11 @@ export const spaceCase = (s: Spaces, c: Case<SpaceFeature>) =>
 				assert.equal(ran.code, 0, `grizzle ${command}: ${ran.stderr}`)
 			}
 			const served = yield* servedAt(`${dir}/migrations/${schema}`, shop.server)
-			const expected = (i: Installation): ReadonlyArray<string> =>
-				Arr.sort(
-					[
-						roleNameOf(served, named(i)),
-						...Arr.map(Rec.values(shop.server.roles), (r) => roleNameOf(r.role, named(i))),
-						roleNameOf(served.decoder, named(i))
-					],
-					Order.String
-				)
+			const expected = (i: Installation): ReadonlyArray<string> => [
+				roleNameOf(served, named(i)),
+				...Arr.map(Rec.values(shop.server.roles), (r) => roleNameOf(r.role, named(i))),
+				roleNameOf(served.decoder, named(i))
+			]
 			for (const role of [...expected(first), ...expected(second)]) {
 				assert.ok(
 					utf8Length(role) <= maxIdentifierBytes,
@@ -134,14 +128,14 @@ export const spaceCase = (s: Spaces, c: Case<SpaceFeature>) =>
 			const rolesOfSecond = yield* run(second, "roles")
 			const listedFirst = lines(rolesOfFirst)
 			const listedSecond = lines(rolesOfSecond)
-			assert.deepEqual(
+			assertThat(
 				listedFirst,
-				expected(first),
+				setOf(expected(first)),
 				"grizzle roles lists exactly the first's roles"
 			)
-			assert.deepEqual(
+			assertThat(
 				listedSecond,
-				expected(second),
+				setOf(expected(second)),
 				"grizzle roles lists exactly the second's roles"
 			)
 			assert.deepEqual(
@@ -218,26 +212,23 @@ export const spaceCase = (s: Spaces, c: Case<SpaceFeature>) =>
 					`grizzle uninstall is refused with 2BP01 while ${readerRole} holds USAGE on ${held} elsewhere: ${refused.stderr}`
 				)
 				const kept = yield* run(first, "roles")
-				assert.deepEqual(lines(kept), expected(first), "nothing was dropped")
+				assertThat(lines(kept), setOf(expected(first)), "nothing was dropped")
 				const drift = yield* run(first, "drift")
 				assert.equal(drift.code, 0, `the installation stands whole: ${drift.stderr}`)
 				yield* substrate.admin.query(`REVOKE USAGE ON SCHEMA "${held}" FROM "${readerRole}"`, [])
 			}
-			const installedFirst = Arr.sort(expected(first), Order.String)
+			const installedFirst = expected(first)
 			const uninstalled = yield* run(first, "uninstall")
 			assert.equal(uninstalled.code, 0, `grizzle uninstall: ${uninstalled.stderr}`)
-			assert.deepEqual(
+			assertThat(
 				lines(uninstalled),
-				Arr.sort(
-					[
-						...Arr.map(
-							[schema, identifierOf(identity.wholeSchema(schema))],
-							(n) => `dropped schema ${n}`
-						),
-						...Arr.map(installedFirst, (r) => `dropped role ${r}`)
-					],
-					Order.String
-				),
+				setOf([
+					...Arr.map(
+						[schema, identifierOf(identity.wholeSchema(schema))],
+						(n) => `dropped schema ${n}`
+					),
+					...Arr.map(installedFirst, (r) => `dropped role ${r}`)
+				]),
 				"uninstall drops exactly the installation's schemas and roles, its decoder login as the cluster names it"
 			)
 			const leftUnder = yield* substrate.admin.queryValues(
@@ -271,8 +262,8 @@ export const spaceCase = (s: Spaces, c: Case<SpaceFeature>) =>
 			const secondLeft = yield* run(second, "roles")
 			const stillRead = yield* read(second, second.database, 2)
 			const bystanding = yield* substrate.roleExists(bystander)
-			assert.deepEqual(lines(left), [], "none of its roles is left")
-			assert.deepEqual(lines(secondLeft), expected(second), "the second's roles are all there")
+			assertThat(lines(left), isEmpty(), "none of its roles is left")
+			assertThat(lines(secondLeft), setOf(expected(second)), "the second's roles are all there")
 			assert.ok(Option.isSome(stillRead), "the second still reads")
 			assert.ok(bystanding, "the bystander outside its namespace stays")
 			const last = yield* run(second, "uninstall")

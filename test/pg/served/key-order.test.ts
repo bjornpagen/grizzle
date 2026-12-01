@@ -20,8 +20,9 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Order, Result } from "effect"
+import { Array as Arr, Effect, Formatter, Result } from "effect"
 import { memberCalls } from "#adapter/db/handles.ts"
 import {
 	caseGen,
@@ -82,9 +83,9 @@ export const aDeclaredCallReceivesEachArgumentByItsNameAndARowEachValueByItsFiel
 									if (Result.isFailure(answered)) {
 										return assert.fail(`the program answers: ${Formatter.format(answered.failure)}`)
 									}
-									assert.deepEqual(
-										Arr.sort(Arr.map(answered.success, rowText), Order.String),
-										Arr.sort(expectedTexts(c), Order.String),
+									assertThat(
+										Arr.map(answered.success, rowText),
+										multisetOf(expectedTexts(c)),
 										"each seed's row holds each of its values under its own name"
 									)
 								})

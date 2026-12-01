@@ -23,6 +23,7 @@
 import { openApiText } from "@bjornpagen/grizzle-openapi/openapi"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Order, Redacted, String as Str } from "effect"
 import { HttpClient } from "effect/http"
@@ -438,11 +439,11 @@ export const netContainmentOfAContextsAddressItsDbReadsTheNetworksPostgreSQLsHol
 										HttpClient.HttpClient,
 										edge
 									)
-									const overHttp = Arr.sort(
+									assertThat(
 										Arr.map([...value], (row) => rowId(row)),
-										Order.Number
+										multisetOf(originIds),
+										"over HTTP, as in process"
 									)
-									assert.deepEqual(overHttp, originIds, "over HTTP, as in process")
 								}).pipe(Effect.scoped, withLayer(served.layer))
 							}),
 							Substrate,
