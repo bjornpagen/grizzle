@@ -732,6 +732,16 @@ export interface MatchRegion<R extends RefKinds> extends NodeCommon<R> {
 	readonly correlated: ReadonlyArray<{ readonly var: R["var"]; readonly expr: R["expr"] }>
 }
 
+/**
+ * The nodes local to a region, which its own expressions read by column: the region itself (its variables) and each of
+ * its occurrences' sources (a correlation or constant reading another occurrence's row). Every other node an expression
+ * of the region reads is an outer row's, one value for each evaluation of the region.
+ */
+export const regionLocals = (region: {
+	readonly id: NodeId
+	readonly occurrences: ReadonlyArray<{ readonly source: { readonly id: NodeId } }>
+}): ReadonlySet<NodeId> => new Set([region.id, ...region.occurrences.map((o) => o.source.id)])
+
 export interface Filter<R extends RefKinds> extends NodeCommon<R> {
 	readonly kind: "Filter"
 	readonly input: R["node"]

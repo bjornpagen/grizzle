@@ -127,6 +127,14 @@ export const perEvaluation = differentialProperty(
 				reason:
 					"built by hand from the sixth: its tested region, its first region read once more by a region of its own, read twice by one region beside R0, shared as a CTE of the statement, the first region held inside that CTE's body (cte-policy holderOf's first holder); the sixth reaches that branch no more, its tested region read once, inline, holding no CTE either way",
 				since: "2026-11-26"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/oracle/optimized/per-evaluation.test.ts#perEvaluation:-:9.0.0.0.0.0.0.0.0.1.0"
+				),
+				reason:
+					"seed 0x65864fa3, case 4, built by hand: an attachment's child region whose occurrence holds a constant at another occurrence's column, beside two regions correlated to that occurrence's source",
+				since: "2026-12-01"
 			}
 		],
 		kills: [
@@ -141,6 +149,12 @@ export const perEvaluation = differentialProperty(
 				original: "\t\t\tif (read.size === 0) {\n\t\t\t\tbreak\n\t\t\t}\n",
 				replacement: "",
 				why: "A node that reads no outer value is held in the outermost region on its chain of dominators: the eighth kept case's first region is held in the root region's query while every read of it stands in the body of the CTE the statement shares its tested region as, out of its reach, which the printer refuses."
+			},
+			{
+				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
+				original: "\treturn e.deps.nodes.every((n) => !locals.has(n))",
+				replacement: "\treturn e.deps.nodes.every((n) => n !== region.id)",
+				why: "A constant reading another occurrence's column counted as an outer row's: the ninth kept case's child region is read at a correlated site whose restriction, that constant, is lowered where only the attachment's parent is in scope, and the optimized lowering refuses the query."
 			}
 		]
 	}

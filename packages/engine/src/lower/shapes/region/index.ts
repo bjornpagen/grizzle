@@ -12,6 +12,7 @@ import {
 	type NodeOf,
 	type Occurrence,
 	type RelNode,
+	regionLocals,
 	regionVarClasses,
 	type VarDecl
 } from "#compiler/ir/rel.ts"
@@ -688,7 +689,7 @@ const keyScope = (
 					] as const
 			)
 	]
-	const local = new Set([region.id, ...region.occurrences.map((q) => q.source.id)])
+	const local = regionLocals(region)
 	const unheld = outerOf(o.source).some(
 		(c) =>
 			local.has(c.node) &&

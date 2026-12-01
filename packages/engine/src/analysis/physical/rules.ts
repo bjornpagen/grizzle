@@ -72,6 +72,7 @@ import {
 	type PlaceholderInput,
 	type RelKind,
 	type RelNode,
+	regionLocals,
 	unionArms,
 	type VarDecl
 } from "#compiler/ir/rel.ts"
@@ -1378,7 +1379,7 @@ const regionProps = (node: NodeOf<"MatchRegion">, cx: RuleContext): PhysicalProp
 	const universe = node.vars.map((v) => v.name)
 	const fds = new DependencyDraft(universe)
 	const fixed = new Map<string, FixedFacts>()
-	const locals = new Set<NodeId>([node.id, ...node.occurrences.map((o) => o.source.id)])
+	const locals = regionLocals(node)
 	const joined: Array<JoinedOccurrence> = []
 	const cards: Array<Cardinality> = []
 	const eqJust = (vars: ReadonlyArray<string>) =>

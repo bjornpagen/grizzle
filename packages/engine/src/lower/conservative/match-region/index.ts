@@ -9,7 +9,13 @@ import { canonicalEquals } from "#compiler/core/canonical.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
 import { exprClosure, type ScalarExpr } from "#compiler/ir/expr.ts"
 import type { SelectionKey } from "#compiler/ir/physical.ts"
-import type { HeadingColumn, NodeOf, Occurrence, VarDecl } from "#compiler/ir/rel.ts"
+import {
+	type HeadingColumn,
+	type NodeOf,
+	type Occurrence,
+	regionLocals,
+	type VarDecl
+} from "#compiler/ir/rel.ts"
 import { sameScalarType } from "#compiler/ir/scalar.ts"
 import { equalityOperands } from "#compiler/logical/props.ts"
 import {
@@ -167,10 +173,6 @@ const withLawColumns = (
 		probed: new Map(added.map((a) => [a.key.field, col(source.alias, a.column)] as const))
 	}
 }
-
-/** The labels of the nodes local to the region, which column references name: itself and its occurrences' sources. */
-const localNodes = (node: Region): ReadonlySet<NodeId> =>
-	new Set([node.id, ...node.occurrences.map((o) => o.source.id)])
 
 /** The labels of the source nodes that more than one occurrence of the region matches. */
 const sharedSources = (node: Region): ReadonlySet<NodeId> => {
@@ -380,7 +382,7 @@ export const regionParts = (
 	sites: RowSites
 ): RegionParts => {
 	const at = nodeLabel(node)
-	const local = localNodes(node)
+	const local = regionLocals(node)
 	const varOf = new Map(node.vars.map((v) => [v.name, v]))
 	/** Every comparison of a variable is at its type: a vector compares through the extension's qualified operator. */
 	const equal = (v: VarDecl, a: Expr, b: Expr): Expr => cx.equal(v.type, a, b)

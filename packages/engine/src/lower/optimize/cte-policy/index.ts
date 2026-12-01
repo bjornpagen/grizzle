@@ -29,6 +29,7 @@ import {
 	keptRowsOf,
 	type NodeOf,
 	type Occurrence,
+	regionLocals,
 	regionVarClasses,
 	type RelKind,
 	type RelNode,
@@ -367,18 +368,27 @@ const restrictedByKeys = (node: RelNode, columns: ReadonlyArray<string>): boolea
 	return kept !== undefined && restrictedByKeys(kept.input, columns)
 }
 
-/** Whether an expression a region holds reads an outer row: a node, every one outside the region, one value for each evaluation. */
+/**
+ * Whether an expression a region holds reads an outer row: a node, every one outside the region's locals (ir/rel.ts
+ * regionLocals: the region and its occurrences' sources), one value for each evaluation. A constant reading another
+ * occurrence's column reads that occurrence's row, local to the region and in scope only where the region reads it.
+ */
 const readsOuterRow = (region: NodeOf<"MatchRegion">, e: ScalarExpr): boolean =>
-	e.deps.nodes.length > 0 && e.deps.nodes.every((n) => n !== region.id)
+	e.deps.nodes.length > 0 && readsNoLocal(region, e)
+
+/** Whether an expression a region holds reads no node local to it (ir/rel.ts regionLocals). */
+const readsNoLocal = (region: NodeOf<"MatchRegion">, e: ScalarExpr): boolean => {
+	const locals = regionLocals(region)
+	return e.deps.nodes.every((n) => !locals.has(n))
+}
 
 /**
  * Whether an expression a region holds is a value fixed where the region is evaluated: a parameter or an outer row's
- * column (`readsOuterRow`), and no column of the region, one value for each evaluation as a parameter is one for the
+ * column (`readsOuterRow`), and no column local to the region, one value for each evaluation as a parameter is one for the
  * statement. A literal alone is none: a closed code every key's rows share.
  */
 const heldFixed = (region: NodeOf<"MatchRegion">, e: ScalarExpr): boolean =>
-	(e.deps.params.length > 0 || e.deps.nodes.length > 0) &&
-	e.deps.nodes.every((n) => n !== region.id)
+	(e.deps.params.length > 0 || e.deps.nodes.length > 0) && readsNoLocal(region, e)
 
 /**
  * Whether a type is a code's (ir/scalar.ts fewValued): a closed id, one of a roster's handles, or a boolean. A column of

@@ -315,6 +315,47 @@ const unheldCorrelationCase = (): QueryCase =>
 		])
 	})
 
+/**
+ * A lateral constant under an attachment: the child region matches R0 and, beside it, two regions over R0 correlated
+ * to that R0's a, the first of them read with its key k held at the same R0's a, a constant reading another
+ * occurrence's row (lateralConstantCase's shape) on a key of its source, which makes the source a correlated site. Its parent, R0's region, attaches it on a.
+ * The optimized lowering counted every node the constant read other than the region itself as an outer row's
+ * (cte-policy readsOuterRow), so the child region was read at a correlated site whose restriction, the constant, it
+ * lowered where only the attachment's parent is in scope ("a column n#5.a of a node in scope", the per-evaluation
+ * population's rotating stream at seed 0x65864fa3, case 4, R0 empty there); a node read by a region's expressions is an
+ * outer row's only outside the region's locals (ir/rel.ts regionLocals). R0 holds (1, 1), (2, 2) and (3, 1).
+ */
+const attachedLateralConstantCase = (): QueryCase => {
+	const r0 = keyed("R0", ["k", "a"])
+	return keptCase(
+		[
+			[
+				r0,
+				[
+					[1, 1],
+					[2, 2],
+					[3, 1]
+				]
+			]
+		],
+		(q, base) => {
+			const lead = base(r0)
+			const correlatedToLead = (): RelNode =>
+				q.regionWith([{ source: base(r0), bind: { k: "k", a: "a" }, constants: {} }], {
+					...plainRegion,
+					correlated: [{ name: "at", type: int4Type, expr: q.col(lead, "a") }]
+				})
+			const child = q.region([
+				{ source: lead, bind: { k: "k", a: "a" }, constants: {} },
+				{ source: correlatedToLead(), bind: { a: "a2" }, constants: { k: q.col(lead, "a") } },
+				{ source: correlatedToLead(), bind: { k: "k3", at: "at" }, constants: {} }
+			])
+			const parent = q.region([{ source: base(r0), bind: { k: "k", a: "a" }, constants: {} }])
+			return q.attach(parent, child, "child", [["a", "a"]], "array", undefined)
+		}
+	)
+}
+
 /** An integer stored in its canonical spelling. */
 const storedInt = (value: number): SpelledValue =>
 	canonicallySpelled(literalOfValue(BigInt(value), int4Type))
@@ -328,7 +369,8 @@ const storedInt = (value: number): SpelledValue =>
  * region another reads laterally under a semi-join (lateralReaderCase), and a chain's take correlated to a column of
  * the lead its key set holds no class of (unheldCorrelationCase), which the key-sets population reaches never: the kept
  * case of the fallback that reads such a source per row; and lateralReaderCase's tested region shared as a statement CTE
- * (sharedLateralReaderCase), the kept case of a first region held in the first holder.
+ * (sharedLateralReaderCase), the kept case of a first region held in the first holder; and a lateral constant in an
+ * attachment's child beside two regions correlated to its source (attachedLateralConstantCase, seed 0x65864fa3, case 4).
  */
 const escapedCounterexamples: Arr.NonEmptyReadonlyArray<QueryCase> = [
 	lateralConstantCase((s0) => ({ source: s0, bind: { a: "a" }, constants: {} })),
@@ -345,7 +387,8 @@ const escapedCounterexamples: Arr.NonEmptyReadonlyArray<QueryCase> = [
 	),
 	lateralReaderCase(),
 	unheldCorrelationCase(),
-	sharedLateralReaderCase()
+	sharedLateralReaderCase(),
+	attachedLateralConstantCase()
 ]
 
 /**
