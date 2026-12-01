@@ -27,8 +27,9 @@
  *   (families/tree.ts descendantsOf) or the family as written, a second implementation that reads no interval.
  */
 import { assert, deepEquals, defined } from "@bjornpagen/testing/assert"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Option, Order } from "effect"
+import { Array as Arr, Effect, Formatter, Option } from "effect"
 import { explain, explainServerStatement, type PlanMode } from "#bench/harness/explain.ts"
 import {
 	byDepth,
@@ -211,9 +212,9 @@ export const familyAndTreeReadsGoThroughGrizzlesInstalledIndexesWithNoSortSequen
 							case "descendants": {
 								const { row } = subjectAt(read.depth, read.pick)
 								assert.equal(facts.read, row.end - row.start - 1, `${name} reads exactly them`)
-								assert.deepEqual(
-									Arr.sort(got, Order.Number),
-									Arr.sort(Arr.map(descendantsOf(rows, row.id), startOf), Order.Number),
+								assertThat(
+									got,
+									multisetOf(Arr.map(descendantsOf(rows, row.id), startOf)),
 									`${name} are the rows under it by their parent links`
 								)
 								break

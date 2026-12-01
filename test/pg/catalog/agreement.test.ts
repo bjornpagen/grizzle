@@ -16,8 +16,9 @@
  * only zero of its group, whose canonical zero the native form must take as the composition's merged head does.
  */
 import { assert } from "@bjornpagen/testing/assert"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Order } from "effect"
+import { Array as Arr, Effect, Formatter } from "effect"
 import {
 	type AgreementFeature,
 	agreementSpace,
@@ -85,7 +86,7 @@ export const everyCompositionOfTheCatalogAgreesWithItsNativeRewriteWhichAppliesE
 							)
 							assert.equal(outcome.comparison.equal, true, printOutcome(outcome))
 							const applied = appliedRules(side.last())
-							assert.deepEqual(applied, Arr.sort([...rulesOf(entry)], Order.String), label)
+							assertThat(applied, multisetOf([...rulesOf(entry)]), label)
 							for (const op of nativeTargets(side.last())) {
 								const resolved = yield* held.connection.queryValues(
 									"SELECT (to_regprocedure($1) IS NOT NULL)::int4",

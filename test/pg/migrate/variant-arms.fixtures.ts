@@ -2,8 +2,9 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { aimed, array, boolean, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import { identity } from "#compiler/core/identity.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
@@ -210,10 +211,6 @@ const keyOf = (value: Before | After): string => {
 const distinct = (values: ReadonlyArray<Before>): ReadonlyArray<Before> =>
 	Arr.dedupeWith(values, (x, y) => keyOf(x) === keyOf(y))
 
-/** Spellings in one order, so two lists of values compare as bags. */
-const spelled = (values: ReadonlyArray<Before | After>): ReadonlyArray<string> =>
-	Arr.sort(Arr.map(values, keyOf), Order.String)
-
 /**
  * A first version's value as the second reads it: flag under its new handle, bit. No stored value holds green once the
  * second version's migration commits, since its validation refuses one.
@@ -409,9 +406,9 @@ export const armsCase = (k: ArmsCase, c: Case<ArmsFeature>) =>
 			)
 			assert.equal(wrote._tag, "accepted", "the appended arms' values are seen")
 			const values = yield* rowsOf(db.workload.allSeen.once({ params: {}, facts: {} }))
-			assert.deepEqual(
-				spelled(Arr.map(values, (row) => row.value)),
-				spelled([...Arr.map(seen, renamed), ...appended]),
+			assertThat(
+				Arr.map(values, (row) => keyOf(row.value)),
+				setOf(Arr.map([...Arr.map(seen, renamed), ...appended], keyOf)),
 				"Seen's key holds each value once: a stored one seen again under the second version meets itself"
 			)
 		}).pipe(Effect.scoped, withLayer(servedAfter.layer))

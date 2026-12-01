@@ -4,7 +4,8 @@ import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { ChunkView } from "@bjornpagen/grizzle-text/chunks"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, Option, Order, String as Str } from "effect"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
+import { Array as Arr, Effect, Option } from "effect"
 import { readMeta } from "#adapter/boundary/meta.ts"
 import { advisedSteps } from "#adapter/migrate/apply.ts"
 import {
@@ -36,7 +37,7 @@ import {
 	withDataStep
 } from "#test/support/migrate/keyed-tree.ts"
 import { asDrafted, compile, draftedAt, fromSnapshot, generate } from "#test/support/migrate/kit.ts"
-import { review } from "#test/support/migrate/review.ts"
+import { review, unterminated } from "#test/support/migrate/review.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
 import { apply, noFurther, openMigrator } from "#test/support/pg/migrate/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -105,17 +106,11 @@ const backfillTexts = (g: ReturnType<typeof keyedDraft>): ReadonlySet<string> =>
 			Arr.flatMap(f.drafts, (bound, at) => {
 				const drafted = f.file.drafts[at]
 				return drafted !== undefined && backfills.has(drafted) && bound.kind === "step"
-					? [normalized(printStatement(bound.statement))]
+					? [unterminated(printStatement(bound.statement))]
 					: []
 			})
 		)
 	)
-}
-
-/** A statement's text without its surrounding blanks and its closing semicolon. */
-const normalized = (statement: string): string => {
-	const text = Str.trim(statement)
-	return Str.endsWith(";")(text) ? Str.trim(Str.slice(0, -1)(text)) : text
 }
 
 /** A step of a folder's transaction as the runner sends it: an advice set, or a statement of a file. */
@@ -125,9 +120,6 @@ type Sent =
 
 /** The column every row's tid is read by. */
 const rowColumn = "ctid"
-
-/** Rows of texts in one order, each compared whole. */
-const byRow = Order.mapInput(Order.String, (row: ReadonlyArray<string>) => Arr.join(row, "\u0000"))
 
 /** The keyed tree drafted from the stored tree (keyed-tree.ts docTree), its document dropped. */
 const keyedDraft = (tree: DocTree) =>
@@ -188,14 +180,14 @@ export const costAt = (shape: Shape, size: number) =>
 			})
 			const statements = Arr.map(sent, (x) => (x.kind === "statement" ? x.sql : ""))
 
-			const last = Arr.findLastIndex(statements, (s) => backfill.has(normalized(s)))
+			const last = Arr.findLastIndex(statements, (s) => backfill.has(unterminated(s)))
 			const through = Option.getOrThrowWith(
 				last,
 				() => new Error("the keyed tree's folder holds its backfill's UPDATE")
 			)
-			const dataStep = new Set(Arr.map(treeDataStep(tree, c), normalized))
+			const dataStep = new Set(Arr.map(treeDataStep(tree, c), unterminated))
 			const firstStep = Option.getOrThrowWith(
-				Arr.findFirstIndex(statements, (s) => dataStep.has(normalized(s))),
+				Arr.findFirstIndex(statements, (s) => dataStep.has(unterminated(s))),
 				() => new Error("the reviewed folder holds the data step")
 			)
 			const table = nodeTable(tree.snapshot)
@@ -232,14 +224,14 @@ export const costAt = (shape: Shape, size: number) =>
 							loaded.set(id, tid)
 						}
 					}
-					if (backfill.has(normalized(s))) {
+					if (backfill.has(unterminated(s))) {
 						const moved = yield* tids
 						assert.ok(
 							loaded.size > 0 && Arr.every([...loaded], ([id, tid]) => moved.get(id) !== tid),
 							"the data step moves every row before the backfill, so no tid is where the rows were loaded"
 						)
 						const rows = yield* pinned.queryValues(
-							explainStatementWith(normalized(s), {
+							explainStatementWith(unterminated(s), {
 								serialize: { kind: "off" },
 								wal: false,
 								verbose: false
@@ -261,9 +253,9 @@ export const costAt = (shape: Shape, size: number) =>
 				const read: ReadonlyArray<ReadonlyArray<string>> = Arr.map(drawn, (row) =>
 					Arr.map(row, String)
 				)
-				assert.deepEqual(
-					Arr.sort(read, byRow),
-					Arr.sort(keyedRows(c), byRow),
+				assertThat(
+					read,
+					multisetOf(keyedRows(c)),
 					`the backfill over ${shape} of ${size} nodes draws the reference's rows (${Arr.join(keyedFields, ", ")})`
 				)
 				return plans

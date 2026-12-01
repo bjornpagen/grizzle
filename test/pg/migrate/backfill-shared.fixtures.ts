@@ -2,6 +2,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Gen, int, shuffled, type Steered } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Order, String as Str } from "effect"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
@@ -101,10 +102,7 @@ const sizesOf = (owners: number, groups: ReadonlyArray<number>): ReadonlyArray<n
 
 /** Each owner's id and count as the read below spells them, sorted. */
 const countsOf = (owners: number, groups: ReadonlyArray<number>): ReadonlyArray<string> =>
-	Arr.sort(
-		Arr.map(sizesOf(owners, groups), (n, i) => `${i + 1} ${n}`),
-		Order.String
-	)
+	Arr.map(sizesOf(owners, groups), (n, i) => `${i + 1} ${n}`)
 
 /** What a case reaches. */
 const reached = (c: SharedCase): ReadonlyArray<Feature> => {
@@ -213,27 +211,27 @@ export const sharedCase = (c: SharedCase, notes: Case<Feature>) =>
 						`SELECT ${column("id")}::text || ' ' || ${column(count)}::text FROM ${table(relation)}`,
 						[]
 					),
-					(rows) =>
-						Arr.sort(
-							Arr.map(rows, (row) => String(Arr.getUnsafe(row, 0))),
-							Order.String
-						)
+					(rows) => Arr.map(rows, (row) => String(Arr.getUnsafe(row, 0)))
 				)
 			const owners: ReadonlyArray<string> = yield* read("Owner", "n")
 			const others: ReadonlyArray<string> = yield* read("Other", "m")
-			assert.deepEqual(
+			assertThat(
 				owners,
-				countsOf(
-					c.owners,
-					Arr.map(c.members, (mb) => mb.g)
+				multisetOf(
+					countsOf(
+						c.owners,
+						Arr.map(c.members, (mb) => mb.g)
+					)
 				),
 				"each Owner's count is its members'"
 			)
-			assert.deepEqual(
+			assertThat(
 				others,
-				countsOf(
-					c.others,
-					Arr.map(c.members, (mb) => mb.h)
+				multisetOf(
+					countsOf(
+						c.others,
+						Arr.map(c.members, (mb) => mb.h)
+					)
 				),
 				"each Other's count is its members'"
 			)

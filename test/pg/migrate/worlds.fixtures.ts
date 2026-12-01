@@ -72,7 +72,9 @@ export const versionOf = (name: string, k: Knobs) => {
 			return r.match(Doc, { id, words }).find({ id, words })
 		})
 	)
-	const ext = schema.extend([base], `${name}_1`, [Busy], [])
+	/** A relation of the extension's own: its whole view stands in the extension's schema of whole views. */
+	const Tag = relation("Tag", { doc: Id, label: int4 }, ["doc", "label"])
+	const ext = schema.extend([base], `${name}_1`, [Busy, Tag], [])
 	const mine = () => {
 		switch (k.mine) {
 			case "owned":
@@ -123,9 +125,10 @@ export const versionOf = (name: string, k: Knobs) => {
 	)
 	/** Relations of the base alone, so it holds USAGE on the base's schema of whole views alone. */
 	const viewer = role(ext, "viewer", { Tier, Org })
-	/** The documents alone: it reads Busy in full, so it holds Busy's whole view beside the documents', one in each
-	 * level's schema of whole views. */
-	const tally = role(ext, "tally", { Doc })
+	/** The documents and the extension's tags whole: it holds Tag's whole view beside the documents', one in each level's
+	 * schema of whole views, so the extension's schema of whole views stands, which the viewer, of the base's relations
+	 * alone, holds no USAGE on. */
+	const tally = role(ext, "tally", { Doc, Tag })
 	return {
 		schema: ext,
 		editor,

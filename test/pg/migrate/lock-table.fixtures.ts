@@ -1,11 +1,17 @@
 /** What the properties of lock-table.test.ts read: its spaces, models and helpers. */
 
+import { assert } from "@bjornpagen/testing/assert"
 import { constant, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, Result, String as Str } from "effect"
+import { Array as Arr, Effect, Option, Result, String as Str } from "effect"
 import type { DriftReplay, ReplayRange } from "#adapter/admission/drift.ts"
 import { BatchRefused, ServerError } from "#adapter/errors/failures.ts"
 import { LockTableExhausted, type MigrateError } from "#adapter/migrate/errors.ts"
-import { type LockTableSettings, specialWorkerProcesses } from "#adapter/migrate/locks.ts"
+import {
+	type LockTableSettings,
+	lockTableColumns,
+	lockTableOf,
+	specialWorkerProcesses
+} from "#adapter/migrate/locks.ts"
 import type { MigrationSession } from "#adapter/migrate/session.ts"
 import { type BatchStatement, oneShotStatement } from "#adapter/wire/batch.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
@@ -201,40 +207,51 @@ export const reasonAt: { readonly [P in LockPlace]: MigrateError["reason"]["_tag
 
 /**
  * `m`, whose survey reads the server's lock-table settings as `table` (adapter/migrate/locks.ts lockTableColumns, the
- * last six cells of the survey's first row): every other answer as the server gave it.
+ * last cells of the survey's first row, one per setting): every other answer as the server gave it. The cells are
+ * written in the order the survey reads them back (lockTableOf), so a reordered survey fails here, never as a swapped
+ * setting.
  */
 export const answeringLockTable = (
 	m: MigrationSession,
 	table: LockTableSettings
-): MigrationSession => ({
-	...m,
-	apart: (statements) =>
-		Effect.map(m.apart(statements), (answers) =>
-			Arr.map(answers, (answer, i) => {
-				const statement = statements[i]
-				return statement !== undefined &&
-					Str.includes("max_locks_per_transaction")(sentSql(statement))
-					? Result.map(answer, (outcome) => ({
-							...outcome,
-							rows: Arr.map(outcome.rows, (row) => [
-								...row.slice(0, -6),
-								...Arr.map(
-									[
-										table.maxLocksPerTransaction,
-										table.maxConnections,
-										table.autovacuumWorkerSlots,
-										table.maxWorkerProcesses,
-										table.maxWalSenders,
-										table.maxPreparedTransactions
-									],
-									(n) => outputText(String(n))
-								)
-							])
-						}))
-					: answer
-			})
-		)
-})
+): MigrationSession => {
+	const cells = Arr.map(
+		[
+			table.maxLocksPerTransaction,
+			table.maxConnections,
+			table.autovacuumWorkerSlots,
+			table.maxWorkerProcesses,
+			table.maxWalSenders,
+			table.maxPreparedTransactions
+		],
+		String
+	)
+	assert.equal(cells.length, lockTableColumns.length, "a cell for each setting the survey reads")
+	assert.deepEqual(
+		lockTableOf(cells),
+		Option.some(table),
+		"the cells read back as the table, in the survey's order"
+	)
+	return {
+		...m,
+		apart: (statements) =>
+			Effect.map(m.apart(statements), (answers) =>
+				Arr.map(answers, (answer, i) => {
+					const statement = statements[i]
+					return statement !== undefined &&
+						Str.includes("max_locks_per_transaction")(sentSql(statement))
+						? Result.map(answer, (outcome) => ({
+								...outcome,
+								rows: Arr.map(outcome.rows, (row) => [
+									...row.slice(0, -lockTableColumns.length),
+									...Arr.map(cells, outputText)
+								])
+							}))
+						: answer
+				})
+			)
+	}
+}
 
 /**
  * A preflight's case: the server's max_locks_per_transaction `slots`, and its lock table sized at the apply's demand

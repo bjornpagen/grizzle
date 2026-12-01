@@ -49,6 +49,7 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { aimed } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Order } from "effect"
 import {
@@ -168,14 +169,13 @@ export const populatedFamilies = property.explore(aimed(familyGen, familyAims), 
 						return
 					}
 					const tagged = yield* rowsOf(m.declared, "Member", ["member", "ownerTag"])
-					assert.deepEqual(
+					assertThat(
 						tagged,
-						Arr.sort(
+						multisetOf(
 							Arr.map(
 								family.members,
 								(mb) => `${mb.member} ${defined(family.tags[mb.g], "its owner's tag")}`
-							),
-							Order.String
+							)
 						),
 						"each member holds its owner's tag"
 					)
@@ -312,9 +312,9 @@ export const keyedForest = property.explore(aimed(forestGen, treeAims), {
 						"total",
 						"parentKind"
 					])
-					assert.deepEqual(
+					assertThat(
 						migratedRows,
-						Arr.sort(
+						multisetOf(
 							Arr.map(rows, (r) =>
 								Arr.join(
 									Arr.map(
@@ -334,8 +334,7 @@ export const keyedForest = property.explore(aimed(forestGen, treeAims), {
 									),
 									" "
 								)
-							),
-							Order.String
+							)
 						),
 						"each tree's stored numbering kept, NP's lawful count fold, each parent's kind in its own tree"
 					)
@@ -411,24 +410,22 @@ export const vectorKey = property.explore(aimed(vectorKeyedGen, vectorKeyAims), 
 						)
 					const members = yield* rowsOf(m.declared, "Member", ["g", "at", "x"])
 					const owning = yield* rowsOf(m.declared, "Owner", ["id", "n", "end"])
-					assert.deepEqual(
+					assertThat(
 						members,
-						Arr.sort(
+						multisetOf(
 							Arr.flatMap(owners, (owner) =>
 								Arr.map(ownedInKeyOrder(owner), (mb, at) => `${owner} ${at} ${mb.x}`)
-							),
-							Order.String
+							)
 						),
 						"each member's index is its place in its owner's vector key order"
 					)
-					assert.deepEqual(
+					assertThat(
 						owning,
-						Arr.sort(
+						multisetOf(
 							Arr.map(owners, (owner) => {
 								const mine = ownedInKeyOrder(owner)
 								return `${owner} ${mine.length} ${Arr.reduce(mine, 0, (sum, mb) => sum + mb.x)}`
-							}),
-							Order.String
+							})
 						),
 						"each owner counts its members and sums their x"
 					)
@@ -496,9 +493,9 @@ export const rekeyedOrder = property.explore(aimed(rekeyGen, rekeyAims), {
 		},
 		{
 			file: "test/support/install-migrate.ts",
-			original: "\t\t\t\ttimestamp: draftedAt(at.step),\n",
-			replacement: "\t\t\t\ttimestamp: draftedAt(at.step + 1),\n",
-			why: "The history drafts each version a second late on the tests' clock: the refusal is in the re-key's folder, drafted at ordinal 2, which the property no longer finds at ordinal 1."
+			original: "\t\t\tfolderName(draftedAt(at.step), parsedMigrationName(installName))\n",
+			replacement: "\t\t\tfolderName(draftedAt(at.step + 1), parsedMigrationName(installName))\n",
+			why: "The history names each generated version's folder a second late on the tests' clock (generatedDrafting, the path a version of a schema and its logins takes): the refusal is in the re-key's folder, named at ordinal 2, which the property no longer finds at ordinal 1."
 		},
 		{
 			file: "packages/engine/src/deploy/diff/declared.ts",

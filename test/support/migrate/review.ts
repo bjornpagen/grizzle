@@ -1,7 +1,6 @@
 import { ChunkView, type TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { Array as Arr, Data, pipe, Result, String as Str } from "effect"
 import { readMeta } from "#adapter/boundary/meta.ts"
-import type { FolderTexts } from "#adapter/migrate/input.ts"
 import {
 	type Action,
 	alterationStatement,
@@ -373,12 +372,14 @@ export const holdsDataStepSlot = (file: { readonly text: TextChunks }): boolean 
 	Str.includes(dataStepSlot)(joined(file.text))
 
 /** `folder` with `statements` written at its data-step slot (dataStepSlot), in order, as a reviewer writes them. */
-export const writtenAtDataStepSlot = (
-	folder: FolderTexts,
+export const writtenAtDataStepSlot = <
+	D extends { readonly files: ReadonlyArray<{ readonly text: TextChunks }> }
+>(
+	folder: D,
 	statements: ReadonlyArray<string>
-): FolderTexts => ({
+): Omit<D, "files"> & { readonly files: ReadonlyArray<D["files"][number]> } => ({
 	...folder,
-	files: Arr.map(folder.files, (f) =>
+	files: Arr.map(folder.files, (f): D["files"][number] =>
 		holdsDataStepSlot(f)
 			? {
 					...f,
@@ -389,3 +390,9 @@ export const writtenAtDataStepSlot = (
 			: f
 	)
 })
+
+/** A statement's text without its surrounding blanks and its closing semicolon, as a file's split gives it. */
+export const unterminated = (statement: string): string => {
+	const text = Str.trim(statement)
+	return Str.endsWith(";")(text) ? Str.trim(Str.slice(0, -1)(text)) : text
+}

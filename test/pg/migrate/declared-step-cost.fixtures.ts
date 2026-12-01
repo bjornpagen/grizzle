@@ -26,7 +26,7 @@ import {
 	withDataStep
 } from "#test/support/migrate/keyed-tree.ts"
 import { asDrafted, compile, draftedAt, fromSnapshot, generate } from "#test/support/migrate/kit.ts"
-import { review } from "#test/support/migrate/review.ts"
+import { review, unterminated } from "#test/support/migrate/review.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
 import { apply, noFurther, openMigrator } from "#test/support/pg/migrate/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -174,12 +174,7 @@ export const costAt = ({ shape, state }: Tree, size: number) =>
 					)
 				]
 			})
-			/** A statement's text without its surrounding blanks and its closing semicolon, as a file's split gives it. */
-			const normalized = (text: string): string => {
-				const trimmed = Str.trim(text)
-				return Str.endsWith(";")(trimmed) ? Str.trim(Str.slice(0, -1)(trimmed)) : trimmed
-			}
-			const stepText = Arr.map(step, normalized)
+			const stepText = Arr.map(step, unterminated)
 			const pinned = yield* substrate.admin.pin
 			yield* pinned.query("BEGIN", [])
 			const run = Effect.gen(function* () {
@@ -192,7 +187,7 @@ export const costAt = ({ shape, state }: Tree, size: number) =>
 						)
 						continue
 					}
-					if (from === undefined && stepText.includes(normalized(x.sql))) {
+					if (from === undefined && stepText.includes(unterminated(x.sql))) {
 						const [row] = yield* pinned.queryValues(rowsRead(tree.snapshot.schema), [])
 						from = Number(row?.[0])
 					}

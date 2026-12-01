@@ -46,9 +46,10 @@
  */
 
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
-import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
+import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { aimed } from "@bjornpagen/testing/gen"
+import { assertThat, isEmpty, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec } from "effect"
 import { roleNameOf } from "#adapter/served/served.ts"
@@ -96,6 +97,22 @@ SELECT n.nspname::text, c.relname::text FROM reach AS r
 JOIN pg_catalog.pg_class AS c ON c.oid = r.oid
 JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
 WHERE c.relkind IN ('r', 'p')`
+
+/**
+ * The schemas of views (holding a view and no table) on which role $1 holds USAGE and of whose views it may SELECT
+ * none: a schema it is let into for nothing it reads.
+ */
+const idleViewSchemasQuery = `SELECT n.nspname::text FROM pg_catalog.pg_namespace AS n
+WHERE pg_catalog.has_schema_privilege($1::text, n.oid, 'USAGE')
+	AND EXISTS (SELECT FROM pg_catalog.pg_class AS c WHERE c.relnamespace = n.oid AND c.relkind = 'v')
+	AND NOT EXISTS (
+		SELECT FROM pg_catalog.pg_class AS c WHERE c.relnamespace = n.oid AND c.relkind IN ('r', 'p', 'f', 'm')
+	)
+	AND NOT EXISTS (
+		SELECT FROM pg_catalog.pg_class AS c
+		WHERE c.relnamespace = n.oid AND c.relkind = 'v' AND pg_catalog.has_table_privilege($1::text, c.oid, 'SELECT')
+	)
+ORDER BY 1`
 
 /** A version's worlds as PostgreSQL holds them: its login and each of its roles, as the login declares them. */
 const worldsOf = (b: Built) => [b.login, ...Arr.map(Rec.values(b.login.roles), (r) => r.role)]
@@ -225,10 +242,16 @@ export const worlds = property.explore(aimed(historyGen, aims), {
 							return relation === undefined ? [] : [relation]
 						})
 						const stored = new Set(tabled.values())
-						unorderedEqual(
+						assertThat(
 							Arr.filter(readableRelations(m.installation.laws, checked), (r) => stored.has(r)),
-							reached,
+							setOf(reached),
 							`${name} reads by its grants exactly what PostgreSQL lets it read`
+						)
+						const idleSchemas = yield* m.owner.values(idleViewSchemasQuery, [pgRole])
+						assertThat(
+							Arr.map(idleSchemas, (row) => String(row[0])),
+							isEmpty(),
+							`${name} holds USAGE on no schema of views where it reads none of them`
 						)
 					}
 				}),

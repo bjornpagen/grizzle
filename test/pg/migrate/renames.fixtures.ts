@@ -2,11 +2,11 @@
 
 import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import { array, boolean, element, type Gen, int, option } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option, Order, Record as Rec } from "effect"
+import { Array as Arr, Effect, Option, Record as Rec } from "effect"
 import type { Named } from "#compiler/core/errors.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
-import { isRecord } from "#compiler/core/record.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import type { Declarations, Rename } from "#compiler/deploy/diff/plan.ts"
 import { codebookOf } from "#compiler/deploy/snapshot/build.ts"
@@ -215,9 +215,6 @@ const rowsAfter = (p: Plan, r: RelationPlan): ReadonlyArray<Readonly<Record<stri
 			])
 		)
 	)
-
-/** A decoded row's key: what orders a relation's rows read back. */
-const keyOfRow = (row: unknown): number => (isRecord(row) ? Number(row["id"]) : Number.NaN)
 
 /** What the migration declares: every relation, field and handle renamed, and every field dropped. */
 const declarationsOf = (p: Plan): Declarations => {
@@ -436,17 +433,14 @@ export const renamesCase = (p: Plan, c: Case<RenameFeature>) =>
 				Arr.map(kept, ({ field }) => field),
 				"a field renamed or kept keeps its column and every value"
 			)
-			assert.deepEqual(
+			assertThat(
 				now.columns,
-				Arr.sort(
-					[
-						columnOf("id"),
-						...Arr.flatMap(r.fields, (f, j) =>
-							f.fate === "dropped" ? [] : [columnOf(fieldName(j, true, f))]
-						)
-					],
-					Order.String
-				),
+				multisetOf([
+					columnOf("id"),
+					...Arr.flatMap(r.fields, (f, j) =>
+						f.fate === "dropped" ? [] : [columnOf(fieldName(j, true, f))]
+					)
+				]),
 				"exactly the fields the schema keeps stand, a dropped one gone"
 			)
 		}
@@ -483,9 +477,9 @@ export const renamesCase = (p: Plan, c: Case<RenameFeature>) =>
 			})
 		).pipe(Effect.scoped, Effect.orDie)
 		for (const [i, r] of p.relations.entries()) {
-			assert.deepEqual<ReadonlyArray<unknown>>(
-				Arr.sortWith(defined(decoded[i], `relation ${i}'s rows`), keyOfRow, Order.Number),
-				rowsAfter(p, r),
+			assertThat<ReadonlyArray<unknown>>(
+				defined(decoded[i], `relation ${i}'s rows`),
+				multisetOf<unknown>(rowsAfter(p, r)),
 				"every stored row reads back through the served file, each code as the handle the next version names it by"
 			)
 		}

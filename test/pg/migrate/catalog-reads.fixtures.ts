@@ -1,6 +1,7 @@
 /** What the properties of catalog-reads.test.ts read: the stray objects' situations, the reaches and the work counted. */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { Array as Arr, Effect, Order, pipe, String as Str } from "effect"
 import { descriptionAdvice, descriptions } from "#adapter/admission/drift.ts"
 import { privilegesAdvice, privilegesQuery } from "#adapter/admission/roles.ts"
@@ -247,16 +248,11 @@ const texts = (
 ): ReadonlyArray<string> =>
 	Arr.map(rows, (row) => String(defined(row[column], `column ${String(column)}`)))
 
-const sortedKeys = (keys: ReadonlyArray<string>): ReadonlyArray<string> =>
-	Arr.sort(keys, Order.String)
-
 /** The keys of the facts a description of `schema` holds of each kind a reach decides. */
 const describedKeys = (admin: PgConnection, schema: string) =>
 	Effect.map(admin.queryValues(descriptions.sql, [schema, schema]), (rows) =>
-		sortedKeys(
-			Arr.filter(texts(rows, 0), (key) =>
-				Arr.some(reachedKinds, (kind) => Str.startsWith(`${kind} `)(key))
-			)
+		Arr.filter(texts(rows, 0), (key) =>
+			Arr.some(reachedKinds, (kind) => Str.startsWith(`${kind} `)(key))
 		)
 	)
 
@@ -278,9 +274,9 @@ export const reachOf = (situation: Situation) =>
 		}
 		const reach = yield* substrate.admin.queryValues(columnReach, [s])
 		const described = yield* describedKeys(substrate.admin, s)
-		assert.deepEqual(
+		assertThat(
 			described,
-			sortedKeys(texts(reach, 0)),
+			setOf(texts(reach, 0)),
 			`${name}: the description's keys are the namespace columns' reach`
 		)
 		const held = new Set(Arr.zipWith(texts(reach, 1), texts(reach, 2), (k, n) => `${k} ${n}`))

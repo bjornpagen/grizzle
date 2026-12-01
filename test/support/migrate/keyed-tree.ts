@@ -9,7 +9,7 @@
  * growing size.
  */
 import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Array as Arr, Option } from "effect"
 import type { FolderTexts } from "#adapter/migrate/input.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
@@ -31,7 +31,6 @@ import {
 	treeBuilder
 } from "#compiler/schema/statements.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { chunked, joined } from "#test/support/chunked.ts"
 import { type KeyedRow, numbered, treeOfParents } from "#test/support/families/tree.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
 import {
@@ -42,7 +41,12 @@ import {
 	generate,
 	noDeclarations
 } from "#test/support/migrate/kit.ts"
-import { type Placeholder, review } from "#test/support/migrate/review.ts"
+import {
+	holdsDataStepSlot,
+	type Placeholder,
+	review,
+	writtenAtDataStepSlot
+} from "#test/support/migrate/review.ts"
 
 /** A quoted identifier. */
 export const q = quoteIdent
@@ -61,9 +65,6 @@ export const valuesOf = (rows: Arr.NonEmptyReadonlyArray<ReadonlyArray<string>>)
 		Arr.map(rows, (row) => `(${Arr.join(row, ", ")})`),
 		", "
 	)})`
-
-/** The statement the draft makes every data step follow (the slot structure.immediate), as it spells it. */
-const immediate = "SET CONSTRAINTS ALL IMMEDIATE;"
 
 /** One stored document's tree: its parents as the testing library draws them and each node's kind. */
 export interface StoredDocument {
@@ -424,27 +425,11 @@ export const withDataStep = (g: GenerateResult, step: ReadonlyArray<string>): Ge
 	if (step.length === 0) {
 		return g
 	}
-	const at = (text: string): Option.Option<number> =>
-		Arr.findFirstIndex(Str.split(text, "\n"), (l) => Str.trim(l) === immediate)
 	assert.ok(
-		Arr.some(g.folder.files, (f) => Option.isSome(at(joined(f.text)))),
-		`the draft ${g.folder.name} drafts no ${immediate} for its data step to follow`
+		Arr.some(g.folder.files, holdsDataStepSlot),
+		`the draft ${g.folder.name} drafts no data-step slot for its data step to follow`
 	)
-	const files = Arr.map(g.folder.files, (f) =>
-		Option.match(at(joined(f.text)), {
-			onNone: () => f,
-			onSome: (end) => {
-				const lines = Str.split(joined(f.text), "\n")
-				return {
-					...f,
-					text: chunked(
-						Arr.join([...lines.slice(0, end + 1), "", ...step, ...lines.slice(end + 1)], "\n")
-					)
-				}
-			}
-		})
-	)
-	return { ...g, folder: { ...g.folder, files } }
+	return { ...g, folder: writtenAtDataStepSlot(g.folder, ["", ...step]) }
 }
 
 /**

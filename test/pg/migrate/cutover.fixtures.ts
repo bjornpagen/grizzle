@@ -14,6 +14,7 @@ import {
 	took
 } from "@bjornpagen/testing/commands"
 import { boolean, element, type Gen, int, subset, type Steered } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { fullSwarm, type Swarm, swarm } from "@bjornpagen/testing/swarm"
 import {
 	Array as Arr,
@@ -1262,9 +1263,6 @@ const fileFindings = (
 const sameRows = (h: History, w: World, facts: Facts, what: string) =>
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
-		const byRow = Order.mapInput(Order.String, (row: ReadonlyArray<string>) =>
-			Arr.join(row, "\u0000")
-		)
 		for (const r of indices(w.rels.length)) {
 			const fields = visibleFields(w, r)
 			const read = yield* substrate.admin.queryValues(
@@ -1274,19 +1272,15 @@ const sameRows = (h: History, w: World, facts: Facts, what: string) =>
 				)} FROM ${tableOf(h, r)}`,
 				[]
 			)
-			const actual: ReadonlyArray<ReadonlyArray<string>> = Arr.sort(
-				Arr.map(read, (row) =>
-					Arr.map(row, (cell) => (typeof cell === "string" ? cell : Formatter.format(cell)))
-				),
-				byRow
+			const actual: ReadonlyArray<ReadonlyArray<string>> = Arr.map(read, (row) =>
+				Arr.map(row, (cell) => (typeof cell === "string" ? cell : Formatter.format(cell)))
 			)
-			const expected: ReadonlyArray<ReadonlyArray<string>> = Arr.sort(
-				Arr.map(nth(facts, r, "facts"), (f) => expectedRow(w, facts, r, f)),
-				byRow
+			const expected: ReadonlyArray<ReadonlyArray<string>> = Arr.map(nth(facts, r, "facts"), (f) =>
+				expectedRow(w, facts, r, f)
 			)
-			assert.deepEqual(
+			assertThat(
 				actual,
-				expected,
+				multisetOf(expected),
 				`${what}: ${relName(r)} (${Arr.join(fields, ", ")}) holds the model's rows`
 			)
 		}
@@ -1433,31 +1427,28 @@ const migration = (
 						`${what}: a placeholder of ${printObjectName(p.table)}.${p.column.name}, a field the model does not add`
 					)
 			})
-			assert.deepEqual(
-				Arr.sort(
-					Arr.flatMap(reviewed.plan, (file) =>
-						Arr.flatMap(file.actions, (a) =>
-							a.kind === "alteration"
-								? Arr.flatMap(a.actions, (sub) =>
-										sub.kind === "addColumnPlaceholder"
-											? [placeholderKey({ ...sub, table: a.table })]
-											: []
+			assertThat(
+				Arr.flatMap(reviewed.plan, (file) =>
+					Arr.flatMap(file.actions, (a) =>
+						a.kind === "alteration"
+							? Arr.flatMap(a.actions, (sub) =>
+									sub.kind === "addColumnPlaceholder"
+										? [placeholderKey({ ...sub, table: a.table })]
+										: []
+								)
+							: a.kind === "fill"
+								? Arr.map(a.fields, (f) =>
+										placeholderKey({
+											kind: "placeholderRetype",
+											table: a.table,
+											column: f.column,
+											reason: f.reason
+										})
 									)
-								: a.kind === "fill"
-									? Arr.map(a.fields, (f) =>
-											placeholderKey({
-												kind: "placeholderRetype",
-												table: a.table,
-												column: f.column,
-												reason: f.reason
-											})
-										)
-									: []
-						)
-					),
-					Order.String
+								: []
+					)
 				),
-				Arr.sort([...expected.keys()], Order.String),
+				multisetOf([...expected.keys()]),
 				`${what}: the draft asks a value of exactly the caller fields the version adds to stored relations`
 			)
 			assert.deepEqual(fileFindings(g, reviewed.files), [], `${what}: grizzle check's findings`)

@@ -10,6 +10,7 @@ import {
 	parents,
 	shuffled
 } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
 import { type Swarm, swarm, swarmChoice } from "@bjornpagen/testing/swarm"
 import {
@@ -1777,9 +1778,9 @@ export const redrawCase = (r: RedrawCase, k: Case<RedrawFeature>) =>
 						: "a table the re-draw writes some rows of"
 				)
 			}
-			assert.deepEqual(
-				Arr.sort([...written], Order.String),
-				Arr.sort([...changed], Order.String),
+			assertThat(
+				[...written],
+				multisetOf([...changed]),
 				`the re-draw of ${now.table} writes exactly the rows whose values it changes\n${Formatter.format(r)}`
 			)
 		}

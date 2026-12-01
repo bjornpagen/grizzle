@@ -21,10 +21,11 @@
  *   unexpected and differing.
  */
 
-import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
+import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
+import { assertThat, multisetOf, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option, String as Str } from "effect"
+import { Array as Arr, Effect, Option } from "effect"
 import { recordedSources } from "#compiler/deploy/admission/manifest.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import {
@@ -77,9 +78,9 @@ export const recordedDrift = property.exhaust(caseSpace, {
 							observe: noObservation
 						})
 						const installation = m.installation
-						unorderedEqual<string>(
+						assertThat(
 							plpgsqlKindsOf(installation),
-							editedKinds,
+							setOf<string>(editedKinds),
 							"a source edit picks among every kind of PL/pgSQL function the schema installs"
 						)
 						if (holdsControlCharacter(installation)) {
@@ -94,15 +95,9 @@ export const recordedDrift = property.exhaust(caseSpace, {
 									Arr.filter(recordedSources(m.snapshot), (r) => r.function.schema === m.schema),
 									(r) => [r.function.name, r.source]
 								)
-								assert.deepEqual(
-									Arr.sort(
-										Arr.map(held, ([name, digest]) => `${String(name)} ${String(digest)}`),
-										Str.Order
-									),
-									Arr.sort(
-										Arr.map(expected, ([name, digest]) => `${name} ${digest}`),
-										Str.Order
-									),
+								assertThat(
+									Arr.map(held, ([name, digest]) => `${String(name)} ${String(digest)}`),
+									multisetOf(Arr.map(expected, ([name, digest]) => `${name} ${digest}`)),
 									"every PL/pgSQL function's source as PostgreSQL stores it digests to the record's"
 								)
 								return

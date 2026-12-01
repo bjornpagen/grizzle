@@ -12,9 +12,10 @@ import {
 	took
 } from "@bjornpagen/testing/commands"
 import { constant, element, type Gen, int } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
-import { Array as Arr, Effect, Formatter, Option, Order, Result, String as Str } from "effect"
+import { Array as Arr, Effect, Formatter, Option, Result, String as Str } from "effect"
 import { applyLockKey, readLedger, type SchemaApplyReport } from "#adapter/migrate/apply.ts"
 import type {
 	AppliedEdit,
@@ -492,13 +493,6 @@ const inject = (text: string, point: Point): string => {
 /** A loss's place: the folder and the file that record it. */
 type Place = Readonly<{ folder: string; file: string }>
 
-/**
- * Losses by their place, a folder and a file, in that order: a file may record several losses, so the losses a refusal
- * names are a multiset of places, compared in this order, whatever order the refusal lists them in.
- */
-const inPlaceOrder = (places: ReadonlyArray<Place>): ReadonlyArray<Place> =>
-	Arr.sort(places, Order.Struct({ folder: Order.String, file: Order.String }))
-
 /** The markers a drafted folder's files hold, and the losses of stored data its meta.json records, each drafted
  * commented, so unreviewed every one is unresolved. */
 const unreviewedOf = (g: GenerateResult) => ({
@@ -892,9 +886,9 @@ const realOf = (
 					const reason = e.reason
 					assert.ok(reason._tag === "LossesUndecided", e.message)
 					const named: ReadonlyArray<UnresolvedLoss> = reason.losses
-					assert.deepEqual(
-						inPlaceOrder(Arr.map(named, (l) => ({ folder: l.folder, file: l.file }))),
-						inPlaceOrder(losses),
+					assertThat(
+						Arr.map(named, (l): Place => ({ folder: l.folder, file: l.file })),
+						multisetOf(losses),
 						"the losses named, one per loss, in any order"
 					)
 					return

@@ -25,6 +25,7 @@ import {
 	noDeclarations,
 	type Previous
 } from "#test/support/migrate/kit.ts"
+import { unterminated } from "#test/support/migrate/review.ts"
 import type { RealInstallPlan } from "#test/support/oracle/install/real.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
 import { apply, checkedAdmission, openMigrator } from "#test/support/pg/migrate/support.ts"
@@ -101,12 +102,6 @@ const naming = (draft: DraftedVersion, name: string) =>
 			})
 		)
 	)
-
-/** A statement's text without its terminator, as one of `naming` reads. */
-const unterminated = (statement: string): string => {
-	const trimmed = Str.trim(statement)
-	return Str.endsWith(";")(trimmed) ? Str.trim(Str.slice(0, -1)(trimmed)) : trimmed
-}
 
 export type Feature = "immediate then deferred" | "deferred then immediate" | "its deferral kept"
 

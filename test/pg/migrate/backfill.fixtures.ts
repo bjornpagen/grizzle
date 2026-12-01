@@ -12,6 +12,7 @@ import {
 	parents,
 	shuffled
 } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Swarm, swarm, swarmChoice } from "@bjornpagen/testing/swarm"
 import {
 	Array as Arr,
@@ -1706,6 +1707,9 @@ export const rekeyed = (r: Rekey) =>
 		const s = yield* Substrate
 		const owners = r.keys.length
 		let declared = ""
+		/** The re-key's folder's files the review edited, and the data steps it wrote in them, by their SQL. */
+		const reviewed = { folder: false }
+		const placed = new Set<string>()
 		const outcome = yield* Effect.result(
 			migrated({
 				label: "rekey",
@@ -1718,10 +1722,19 @@ export const rekeyed = (r: Rekey) =>
 				apply: {
 					kind: "reviewed",
 					value: rekeyPlaceholder(r),
-					edit: (version, file) =>
-						version === 0
-							? file.text
-							: Arr.reduce(rekeyDataSteps(declared, r), file.text, writtenBefore)
+					edit: (version, file) => {
+						if (version === 0) {
+							return file.text
+						}
+						reviewed.folder = true
+						return Arr.reduce(rekeyDataSteps(declared, r), file.text, (text, step) => {
+							const written = writtenBefore(text, step)
+							if (written !== text) {
+								placed.add(step.sql)
+							}
+							return written
+						})
+					}
 				},
 				declared: (version) => (version === 0 ? noDeclarations : rekeyDeclarations(r)),
 				observe: Option.some((v: number, owner: RawSession) =>
@@ -1729,6 +1742,16 @@ export const rekeyed = (r: Rekey) =>
 				)
 			})
 		)
+		if (reviewed.folder) {
+			assert.deepEqual(
+				Arr.filter(
+					Arr.map(rekeyDataSteps(declared, r), (step) => step.sql),
+					(sql) => !placed.has(sql)
+				),
+				[],
+				"the review writes every data step of the re-key before the DROP DEFAULT of its table's placeholder, which the draft holds"
+			)
+		}
 		const broken = Arr.filter(
 			Arr.map(r.families, (family, i) => ({ family, i })),
 			({ family }) => !keepsSequences(family, owners)
@@ -1785,9 +1808,9 @@ export const rekeyed = (r: Rekey) =>
 				...(family.folded ? [endName(i)] : [])
 			])
 		])
-		assert.deepEqual(
+		assertThat(
 			ownerRows,
-			Arr.sort(
+			multisetOf(
 				Arr.map(r.keys, (_, o) =>
 					Arr.join(
 						[
@@ -1805,8 +1828,7 @@ export const rekeyed = (r: Rekey) =>
 						],
 						" "
 					)
-				),
-				Order.String
+				)
 			),
 			"each owner under its new key counts its members after the data step and ends its fold over them"
 		)
@@ -1817,9 +1839,9 @@ export const rekeyed = (r: Rekey) =>
 				"at",
 				...(family.folded ? ["before", "after"] : [])
 			])
-			assert.deepEqual(
+			assertThat(
 				memberRows,
-				Arr.sort(
+				multisetOf(
 					Arr.map(defined(states[i], "a family's state").rows, (row) =>
 						Arr.join(
 							[
@@ -1832,8 +1854,7 @@ export const rekeyed = (r: Rekey) =>
 							],
 							" "
 						)
-					),
-					Order.String
+					)
 				),
 				family.fate === "redrawn"
 					? "each member's index is its place in its new owner's member-key order, its fold run in that order"
