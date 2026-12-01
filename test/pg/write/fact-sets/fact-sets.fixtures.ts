@@ -195,7 +195,7 @@ const writes = [
 export type Write = (typeof writes)[number]
 
 /** The artifact a case's write runs by: the optimized one generate serves, or the conservative realization
- * (test/support/served-db.ts conservativeServedJson). */
+ * (test/support/served-db.ts conservativeServed). */
 const artifacts = ["optimized", "conservative"] as const
 export type Artifact = (typeof artifacts)[number]
 

@@ -57,6 +57,12 @@ const loginRules = {
 				Option.some(servedPartingText(servedDifference(expected, committed)))
 			)
 	},
+	module: {
+		missing: "moduleMissing",
+		stale: "moduleStale",
+		extra: "moduleExtra",
+		parting: () => Effect.succeed(Option.none<string>())
+	},
 	openapi: {
 		missing: "documentMissing",
 		stale: "documentStale",
@@ -91,7 +97,7 @@ const loginFinding = (
 ): Effect.Effect<ReadonlyArray<CheckFinding>, never, FileSystem.FileSystem> => {
 	const rules = loginRules[kind]
 	const path = committed.get(entry.login)
-	const expected = loginText(entry, kind)
+	const expected = loginText(schema, entry, kind)
 	if (path === undefined) {
 		return Effect.succeed([
 			finding(
@@ -241,7 +247,7 @@ const checkSchema = Effect.fn("checkSchema")(function* (
 					const of = (kind: LoginFileKind) =>
 						loginFinding(schema, kind, entry, committed.logins[kind], where(kind))
 					return Effect.map(
-						Effect.all({ served: of("served"), openapi: of("openapi") }),
+						Effect.all({ served: of("served"), module: of("module"), openapi: of("openapi") }),
 						(found) => ({
 							login: entry.login,
 							found

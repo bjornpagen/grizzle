@@ -18,7 +18,7 @@ import { type Json, writeCanonicalJson } from "#compiler/core/canonical.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { trusted, trustedJson } from "#compiler/core/trusted.ts"
 import { paramDomainIdentity } from "#compiler/physical/ddl/domains.ts"
-import { type ServedFile, servedPath } from "#compiler/served/forms.ts"
+import { type ServedFile, servedDirectory, servedPath } from "#compiler/served/forms.ts"
 import { servedFile, servedText } from "#compiler/served/json.ts"
 import { defineConfig } from "#index.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -63,7 +63,8 @@ const placesOf = (picked: Picked, programs: number): ReadonlyArray<number> => {
 /**
  * One fault planted into the committed served directory: the programs `picked` names in the file's order edited, the
  * character `char` inserted into each one's first SQL text at `at`, counted around its length; the login's file
- * deleted; a stray file of the login `login` written beside it; or the login's file's text mutated.
+ * deleted; a stray file of the login `login` written beside it; the login's file's text mutated; or the login's served
+ * module (`served/<login>.ts`) edited, the character `char` inserted at `at`, counted around its length, or deleted.
  */
 type Plant =
 	| {
@@ -75,6 +76,12 @@ type Plant =
 	| { readonly kind: "missing" }
 	| { readonly kind: "stray"; readonly login: string }
 	| { readonly kind: "mutated"; readonly mutation: Mutation }
+	| {
+			readonly kind: "module"
+			readonly edit: "edited" | "missing"
+			readonly at: number
+			readonly char: string
+	  }
 
 /**
  * An edit of a served file's text: the character `char` inserted at `at` or put in place of the character there, or
@@ -107,6 +114,8 @@ export type Situation =
 	| "a character deleted"
 	| "a member dropped"
 	| "another layout"
+	| "the module edited"
+	| "the module missing"
 
 const servedShop = Object.freeze(shopV1("ServedShop", "full"))
 
@@ -130,6 +139,9 @@ const firstDraftSql = (fs: FileSystem.FileSystem, dir: string) =>
 	})
 
 const ident = identifierOf(identity.schema(parsedSchemaName("ServedShop")))
+/** The served module of a login, beside its served file (cli/files.ts loginFiles `module`). */
+export const servedModulePath = (name: string): string => `${servedDirectory}/${name}.ts`
+
 export const schemaDir = `migrations/${ident}`
 export const login = "server"
 
@@ -249,6 +261,25 @@ const layoutGen: Gen<Plant> = (source) => ({
 
 const missingGen = constant<Plant>({ kind: "missing" })
 
+/** A plant editing the login's served module, or deleting it, by `edit`. */
+const moduleGen =
+	(edit: Gen<"edited" | "missing">): Gen<Plant> =>
+	(source) => ({
+		kind: "module",
+		edit: source.draw(edit),
+		at: source.draw(int(0, 4096)),
+		char: source.draw(unicodeScalar)
+	})
+
+/** The served module's text with the plant's character inserted at its place, counted around its length. */
+export const editedModule = (
+	text: string,
+	plant: Extract<Plant, { readonly kind: "module" }>
+): string => {
+	const place = plant.at % (text.length + 1)
+	return `${Str.slice(0, place)(text)}${plant.char}${Str.slice(place)(text)}`
+}
+
 /** A plant writing a stray file of a login the configuration does not list beside the login's. */
 const strayGen: Gen<Plant> = map(
 	dictionaryNameGenOtherThan(
@@ -269,7 +300,8 @@ const plantGen: Gen<Plant> = oneOf<Plant>([
 	droppedGen,
 	layoutGen,
 	missingGen,
-	strayGen
+	strayGen,
+	moduleGen(element(["edited", "missing"] as const))
 ])
 
 /**
@@ -287,7 +319,9 @@ const aims: Arr.NonEmptyReadonlyArray<readonly [Situation, Gen<Plant>]> = [
 	["a character replaced", characterGen(constant("replace" as const))],
 	["a character deleted", characterGen(constant("delete" as const))],
 	["a member dropped", droppedGen],
-	["another layout", layoutGen]
+	["another layout", layoutGen],
+	["the module edited", moduleGen(constant("edited" as const))],
+	["the module missing", moduleGen(constant("missing" as const))]
 ]
 
 /** The situations a case must reach, each one an aim reaches. */
@@ -301,7 +335,7 @@ export const plantSpace = aimed(plantGen, aims)
 
 /** The finding a plant makes: its kind, the served file it names, and what its problem must say. */
 interface Expected {
-	readonly kind: "servedStale" | "servedMissing" | "servedExtra"
+	readonly kind: "servedStale" | "servedMissing" | "servedExtra" | "moduleStale" | "moduleMissing"
 	readonly file: string
 	readonly says: string
 }
@@ -345,6 +379,14 @@ export const expectedOf = (
 					says: `login ${plant.login}:`
 				}
 			]
+		case "module":
+			return [
+				{
+					kind: plant.edit === "edited" ? "moduleStale" : "moduleMissing",
+					file: `${schemaDir}/${servedModulePath(login)}`,
+					says: `login ${login}`
+				}
+			]
 		case "mutated":
 			return planted === text
 				? []
@@ -381,6 +423,8 @@ export const situationsOf = (
 			return ["the file missing"]
 		case "stray":
 			return ["a stray file"]
+		case "module":
+			return [plant.edit === "edited" ? "the module edited" : "the module missing"]
 		case "mutated":
 			switch (plant.mutation.kind) {
 				case "character":

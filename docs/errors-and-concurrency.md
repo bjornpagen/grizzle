@@ -664,7 +664,7 @@ counts of it. Each fence follows the roles. The conditions:
 | `writers`    | a SERIALIZABLE role writing what it writes, or keeping a stored relation it keeps, or writing what it reads by a statement or a rule's judge while reading other calls' rows or making a check of a row that can change |
 
 A role's level is in its login's served file, so a change that moves it shows as a stale served file in `grizzle
-check`, like any change to the workload. The served login reads it: `served<typeof Web>(webFile, "web").roles.member.isolation`
+check`, like any change to the workload. The served login reads it: `WebServed.roles.member.isolation`, its served module's login,
 is `readCommitted` or `serializable`, for every role of the login.
 
 **Reads stay SERIALIZABLE READ ONLY.** A query, a key and a window run SERIALIZABLE READ ONLY whatever the role's level,

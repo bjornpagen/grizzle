@@ -1,5 +1,4 @@
 import { Array as Arr, Effect } from "effect"
-import { served } from "#adapter/public/layer.ts"
 import type { AnyLogin } from "#compiler/public/schema.ts"
 import {
 	Answered,
@@ -15,7 +14,7 @@ import {
 	Writes,
 	WritesTwice
 } from "#test/support/agreement/decoder-logins.ts"
-import { compiledServedFile } from "#test/support/compiled-served.ts"
+import { compiledServed } from "#test/support/compiled-served.ts"
 import { preludeAt, preludeFrom, preludeModule } from "#test/support/prelude.ts"
 import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/types/batch/batch.ts"
 
@@ -23,7 +22,7 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  * The decoder agreement: the type of a served login's `decoder` (adapter/types/layer.ts DecoderOf, by its login's
  * ReadsOf, the decision LiveOf reads) against the decoder its real served file names. The oracle is the runtime: each
  * login of the box (test/support/agreement/decoder-logins.ts) is compiled with no database as `grizzle generate`
- * compiles it (compiled-served.ts compiledServedFile) and served (adapter/served/served.ts served), and its decoder's
+ * compiles it (compiled-served.ts compiledServed) and served (adapter/served/served.ts served), and its decoder's
  * kind read off the value. The one program the type tier checks (test/types/api/decoder.test.ts) states, for each
  * login, that ServedLogin<typeof L>["decoder"] is exactly the arm its file holds, NoDecoder or DecoderLogin, and that
  * DbLayer.make of L requires a live source (LiveOf) exactly where its file names a decoder login, so a login whose reads
@@ -49,8 +48,7 @@ const box = [
 const armOf = { none: "NoDecoder", decoderLogin: "DecoderLogin" } as const
 
 /** The arm of the decoder a login's real served file names. */
-const decoderOf = (value: AnyLogin): keyof typeof armOf =>
-	served<AnyLogin>(compiledServedFile(value), value.name).decoder.kind
+const decoderOf = (value: AnyLogin): keyof typeof armOf => compiledServed(value).decoder.kind
 
 /** A cell of the box: one login of it, by its binding, or AnyLogin, whose decoder's type must be every arm. */
 type DecoderCell =

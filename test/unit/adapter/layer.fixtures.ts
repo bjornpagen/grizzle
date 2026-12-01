@@ -30,13 +30,12 @@ import pgDriver from "pg"
 import { type StartupVariable, startupVariableNames } from "#adapter/connection/environment.ts"
 import { OpenError } from "#adapter/errors/execution.ts"
 import { ClaimRefused, type SettingRule } from "#adapter/errors/failures.ts"
-import { served } from "#adapter/public/layer.ts"
 import type { DbConfigShape, SslRequestConnection, Transport } from "#adapter/types/layer.ts"
 
 import { nonEmpty } from "@bjornpagen/testing/assert"
 import { query, v } from "#compiler/public/query.ts"
 import { context, login, relation, role, schema } from "#compiler/public/schema.ts"
-import { compiledServedFile } from "#test/support/compiled-served.ts"
+import { compiledServed } from "#test/support/compiled-served.ts"
 import { Id } from "#test/support/ids.ts"
 import { tlsMaterial } from "#test/support/memory-tls.ts"
 import { processValue, variableGen, type VariableValue } from "#test/support/process-env.ts"
@@ -145,9 +144,9 @@ export const Claiming = login(Shelf, "claiming", [
  * Each login served as its type, over its real served file, compiled with no database
  * (test/support/compiled-served.ts): what every config names, neither login owning a workload.
  */
-const PlainServed = served<typeof Plain>(compiledServedFile(Plain), "plain")
+const PlainServed = compiledServed(Plain)
 
-export const ClaimingServed = served<typeof Claiming>(compiledServedFile(Claiming), "claiming")
+export const ClaimingServed = compiledServed(Claiming)
 
 /**
  * A valid config: every rule parseConnection states holds; over the network the password a Redacted or an Effect

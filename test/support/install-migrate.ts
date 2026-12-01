@@ -8,7 +8,7 @@ import { applyOnSession, type SchemaApplyReport } from "#adapter/migrate/apply.t
 import type { MigrateError } from "#adapter/migrate/errors.ts"
 import { type FolderTexts, folderSource } from "#adapter/migrate/input.ts"
 import { migrationSession } from "#adapter/migrate/session.ts"
-import { served as servedLogin } from "#adapter/public/layer.ts"
+import { served as servedLogin } from "#adapter/served/served.ts"
 import { roleNameOf } from "#adapter/served/served.ts"
 import type { Installations } from "#adapter/types/config.ts"
 import { resolveConfig } from "#cli/config.ts"

@@ -237,12 +237,19 @@ export const migrationFolders = (entries: ReadonlyArray<string>): Array<string> 
  */
 export type LoginFilesState = "missing" | "stale"
 
-/** The finding `grizzle check` names a login's file of each kind by, in each LoginFilesState. */
+/**
+ * The finding `grizzle check` names a login's file of each kind by, in each LoginFilesState, none for a file the state
+ * leaves as it is: a login's served module, whose text is its login's name and its configuration's path alone, is never
+ * stale.
+ */
 const loginFileFinding = {
 	served: { missing: "servedMissing", stale: "servedStale" },
+	module: { missing: "moduleMissing", stale: undefined },
 	openapi: { missing: "documentMissing", stale: "documentStale" }
 } as const satisfies {
-	readonly [K in LoginFileKind]: { readonly [S in LoginFilesState]: keyof typeof refusalText }
+	readonly [K in LoginFileKind]: {
+		readonly [S in LoginFilesState]: keyof typeof refusalText | undefined
+	}
 }
 
 /** One of check's findings on a login's files: its kind, and the kind of file it names. */
@@ -253,10 +260,13 @@ export interface LoginFileFinding {
 
 /**
  * What `grizzle check` finds of one login's files in `state` (LoginFilesState): each kind of file generate writes per
- * login found so, in the order check reads them, the served file's finding, then its document's.
+ * login found so, in the order check reads them, the served file's finding, then its module's, then its document's.
  */
 export const loginFileFindings = (state: LoginFilesState): ReadonlyArray<LoginFileFinding> =>
-	Arr.map(loginFileKinds, (file) => ({ kind: loginFileFinding[file][state], file }))
+	Arr.flatMap(loginFileKinds, (file) => {
+		const kind = loginFileFinding[file][state]
+		return kind === undefined ? [] : [{ kind, file }]
+	})
 
 /** A migration name a test gives, parsed as `--name` is (folder.ts parseMigrationName): one it refuses is a defect of
  * the test. */

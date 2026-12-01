@@ -1,7 +1,7 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, type Layer, type Scope } from "effect"
 import type { OpenError } from "#adapter/errors/execution.ts"
-import { served } from "#adapter/public/layer.ts"
+import { served } from "#adapter/served/served.ts"
 import type { DbLayerOf, PoolBounds, ServedLogin } from "#adapter/types/layer.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { AnyLogin } from "#compiler/public/schema.ts"

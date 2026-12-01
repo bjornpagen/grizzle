@@ -1,4 +1,4 @@
-import { ChunkView, readJson, type TextChunks } from "@bjornpagen/grizzle-text/chunks"
+import { ChunkView, chunksOf, readJson, type TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import {
 	Array as Arr,
 	Effect,
@@ -73,7 +73,9 @@ import {
 	type InstalledArtifacts,
 	type QueryDesc,
 	type SchemaContent,
-	servedTogether
+	servedTogether,
+	jsonText,
+	wellFormed
 } from "#compiler/plan/common.ts"
 import {
 	type AbandonedSchema,
@@ -269,6 +271,7 @@ type ServedWrites = { readonly [K in LoginFileKind]: LoginWrites }
 /** A custom folder leaves the login files as they are. */
 const noServedWrites: ServedWrites = {
 	served: { write: [], remove: [] },
+	module: { write: [], remove: [] },
 	openapi: { write: [], remove: [] }
 }
 
@@ -1051,9 +1054,51 @@ const servedEntries = Effect.fn("eachServedFile")(function* <A, E, R>(
 	})
 })
 
-/** The text of a login's file of `kind` its compile gives: its served file's, or its OpenAPI document's. */
-export const loginText = (entry: ServedEntry, kind: LoginFileKind): TextChunks =>
-	kind === "served" ? entry.text : entry.openapi
+/**
+ * The served module of the login `login`, `served/<login>.ts` beside its served file, of a schema whose configuration's
+ * file its modules import as `configModule` (installations.ts ConfiguredSchema): the module an application imports for
+ * the login, its default export the served login, typed as the configuration's login of its name (servedLogin), the
+ * configuration's type imported alone, so no schema module is evaluated.
+ */
+export const servedModuleText = (login: string, configModule: string): TextChunks =>
+	chunksOf(
+		wellFormed(
+			Arr.join(
+				[
+					"/**",
+					` * The served workload of login ${login}, its served file ${login}.json, typed as the configuration's login of its`,
+					" * name: an application imports it whole. Written by grizzle generate; grizzle check holds it to the compile.",
+					" */",
+					'import { servedLogin } from "@bjornpagen/grizzle/runtime"',
+					`import type config from ${jsonText(configModule)}`,
+					`import file from ${jsonText(`./${login}.json`)} with { type: "json" }`,
+					"",
+					`export default servedLogin<typeof config, ${jsonText(login)}>(file, ${jsonText(login)})`,
+					""
+				],
+				"\n"
+			)
+		)
+	)
+
+/**
+ * The text of a login's file of `kind` its compile gives, of the schema `schema`: its served file's, its served
+ * module's (servedModuleText), or its OpenAPI document's.
+ */
+export const loginText = (
+	schema: ConfiguredSchema,
+	entry: ServedEntry,
+	kind: LoginFileKind
+): TextChunks => {
+	switch (kind) {
+		case "served":
+			return entry.text
+		case "module":
+			return servedModuleText(entry.login, schema.configModule)
+		case "openapi":
+			return entry.openapi
+	}
+}
 
 /** What staging one login's files did (stageServed): the login, and whether its file of each kind was staged. */
 interface LoginStaged {
@@ -1076,12 +1121,12 @@ const stageServed =
 				schema.declared,
 				Arr.map(loginFileKinds, (kind) => ({
 					file: loginFiles[kind].path(entry.login),
-					text: loginText(entry, kind)
+					text: loginText(schema, entry, kind)
 				})),
 				generatedFileMaxBytes
 			)
 			const staged = Effect.fn("stagedLoginFile")(function* (kind: LoginFileKind) {
-				const text = loginText(entry, kind)
+				const text = loginText(schema, entry, kind)
 				const path = committed[kind].get(entry.login)
 				const parting =
 					path === undefined
@@ -1099,7 +1144,11 @@ const stageServed =
 			})
 			return {
 				login: entry.login,
-				staged: { served: yield* staged("served"), openapi: yield* staged("openapi") }
+				staged: {
+					served: yield* staged("served"),
+					module: yield* staged("module"),
+					openapi: yield* staged("openapi")
+				}
 			}
 		})
 
@@ -1130,7 +1179,7 @@ const stagedServed = Effect.fn("stagedServed")(function* (
 		write: Arr.flatMap(staged, (s) => (s.staged[kind] ? [s.login] : [])),
 		remove: Arr.filter(Arr.fromIterable(committed[kind].keys()), (login) => !listed.has(login))
 	})
-	return { served: writes("served"), openapi: writes("openapi") }
+	return { served: writes("served"), module: writes("module"), openapi: writes("openapi") }
 })
 
 /**

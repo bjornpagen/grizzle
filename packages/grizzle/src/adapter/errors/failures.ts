@@ -260,7 +260,7 @@ export const isAcquireRefusal = (failure: { readonly _tag: string }): failure is
  * - `certificates`: PEM certificate text or a nonempty list of them; `readableCertificates`: PEM text TLS reads as
  *   certificates;
  * - `password`: a Redacted or an Effect yielding one;
- * - `servedLogin`: a login served(...) built; `builtLogin`: a login login(...) built; `snapshot`: the committed
+ * - `servedLogin`: a served login, a served module's or compileServed's; `builtLogin`: a login login(...) built; `snapshot`: the committed
  *   snapshot.json, as an import of it yields;
  * - `function`; `verifier`: a function, since `role` of `login` declares a token's context; `attester`: a function, since
  *   `role` of `login` declares a context its server attests;
@@ -341,7 +341,7 @@ const ruleText = (rule: SettingRule): string => {
 		case "password":
 			return "must be a Redacted or an Effect yielding one, evaluated for each connection attempt"
 		case "servedLogin":
-			return "must be a served login built by served(...)"
+			return "must be a served login, its served module's or compileServed's"
 		case "builtLogin":
 			return "must be a login built by login(...)"
 		case "snapshot":
@@ -391,7 +391,7 @@ export class ConnectionEnvironmentRefused extends Data.TaggedError("ConnectionEn
 }
 
 /**
- * DbLayer.make was handed a served file of another login: served(file, name) was given the file of the login `file`
+ * DbLayer.make was handed a served file of another login: a served login was built from the file of the login `file`
  * names, as the login `login`. `grizzle generate` writes each login's file under its own name, so the import named the
  * wrong file.
  */

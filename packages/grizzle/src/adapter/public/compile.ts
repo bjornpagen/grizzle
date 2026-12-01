@@ -12,6 +12,8 @@ import {
 } from "#adapter/served/compile.ts"
 import { builtLogin, ownLoginOver } from "#adapter/served/login.ts"
 import { type PlannedLogin, plannedLogin } from "#adapter/served/planned.ts"
+import { served } from "#adapter/served/served.ts"
+import type { ServedLogin } from "#adapter/types/layer.ts"
 import {
 	type AnyLogin,
 	type AnyWorkload,
@@ -61,16 +63,18 @@ const servedInput = (
 	})
 
 /**
- * The served file's JSON value of `login` with `workloads` in place of its own, under `snapshot`, by `entry`, the
- * compile of a login under a snapshot alone, called `caller` in a refusal of a value login(...) did not build.
+ * The served login `login` with `workloads` in place of its own, under `snapshot`, by `entry`, the compile of a login
+ * under a snapshot alone, called `caller` in a refusal of a value login(...) did not build: the served file the compile
+ * writes, served as L, the login it compiled (served/served.ts served), as the login's generated served module serves
+ * the committed one.
  */
-const compiledJson = (
+const compiledLogin = <L extends AnyLogin>(
 	caller: string,
-	login: AnyLogin,
+	login: L,
 	snapshot: unknown,
 	workloads: ReadonlyArray<AnyWorkload>,
 	entry: (login: ServedInput, snapshot: unknown) => Effect.Effect<ServedEntry, ServedRefusal>
-): Effect.Effect<unknown, ServedRefusal> =>
+): Effect.Effect<ServedLogin<L>, ServedRefusal> =>
 	Effect.gen(function* () {
 		const input = yield* servedInput(caller, login, workloads)
 		const compiled = yield* entry(input, snapshot)
@@ -78,18 +82,18 @@ const compiledJson = (
 		if (!read.ok) {
 			defect(`the compile's own served file reads as JSON: ${read.error.expected}`)
 		}
-		return read.value
+		return served<L>(read.value, login.name)
 	})
 
 /**
- * compileServed(login, snapshot, workloads): the served file of `login` with `workloads` in place of its own, compiled in
+ * compileServed(login, snapshot, workloads): the served login `login` with `workloads` in place of its own, compiled in
  * process by the one compile `grizzle generate` commits and `grizzle check` holds the committed file to
  * (adapter/served/compile.ts snapshotServedEntry), under `snapshot`, the JSON value of the snapshot.json the file is
- * committed beside, as an import of it yields it. The result is the file's JSON value, as an import of the committed
- * `served/<login>.json` yields it: what served(file, name) and DbLayer.make take.
+ * committed beside, as an import of it yields it, and served as `login`'s own type, as its generated served module
+ * serves the committed file: what DbLayer.make takes.
  *
  * It is an application's test's way to a program the login's committed workload does not hold: compile it into a served
- * file of its own over the database's snapshot, then serve that file. `workloads` is `login.workload` for the login's own
+ * login of its own over the database's snapshot, then serve it. `workloads` is `login.workload` for the login's own
  * file. A value login(...) did not build, a base that does not compile, a role the snapshot's installation does not
  * install (UninstalledRole: a login or a role no configuration lists has no grants and no views, so list it and run
  * grizzle generate), a program that does not compile for a role it runs on, and a live read whose footprint the
@@ -97,27 +101,27 @@ const compiledJson = (
  * installation migrated without the program's workload), are each its ServedRefusal, naming where the compile refused;
  * an answered read (workload answered), which no change wakes, needs none of the source.
  */
-export const compileServed = (
-	login: AnyLogin,
+export const compileServed = <L extends AnyLogin>(
+	login: L,
 	snapshot: unknown,
 	workloads: ReadonlyArray<AnyWorkload>
-): Effect.Effect<unknown, ServedRefusal> =>
-	compiledJson("compileServed", login, snapshot, workloads, snapshotServedEntry)
+): Effect.Effect<ServedLogin<L>, ServedRefusal> =>
+	compiledLogin("compileServed", login, snapshot, workloads, snapshotServedEntry)
 
 /**
- * compileServedMoved(login, snapshot, workloads): compileServed's file of `login` with `workloads`, compiled for a moved
+ * compileServedMoved(login, snapshot, workloads): compileServed's login `login` with `workloads`, compiled for a moved
  * clock (adapter/served/compile.ts snapshotMovedEntry): every clocked read and every ChangeSet of it declares the
  * clock's stated instant and reads each instant of the database's clock, its clocked parameters' and its stamps' alike,
- * as it, which a Db over a moved clock states at each call (Db.openMoved). A test's file alone: served by its login's
- * DbLayer as any served file is, its roles opened by Db.openMoved, so a test reads a time-dependent law, and stamps its
+ * as it, which a Db over a moved clock states at each call (Db.openMoved). A test's login alone: served by its
+ * DbLayer as any served login is, its roles opened by Db.openMoved, so a test reads a time-dependent law, and stamps its
  * rows, at exactly the instant it states. Every other program compiles as compileServed compiles it.
  */
-export const compileServedMoved = (
-	login: AnyLogin,
+export const compileServedMoved = <L extends AnyLogin>(
+	login: L,
 	snapshot: unknown,
 	workloads: ReadonlyArray<AnyWorkload>
-): Effect.Effect<unknown, ServedRefusal> =>
-	compiledJson("compileServedMoved", login, snapshot, workloads, snapshotMovedEntry)
+): Effect.Effect<ServedLogin<L>, ServedRefusal> =>
+	compiledLogin("compileServedMoved", login, snapshot, workloads, snapshotMovedEntry)
 
 /**
  * plannedQueriesOf(login, snapshot, workloads): the bound of the pg_stat_statements entries one call of each program of

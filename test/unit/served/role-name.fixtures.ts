@@ -13,7 +13,7 @@ import {
 import type { Case } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Formatter, Option, Result, String as Str } from "effect"
-import { served } from "#adapter/public/layer.ts"
+import { served } from "#adapter/served/served.ts"
 import { roleNameOf } from "#adapter/served/served.ts"
 import type { DecoderLogin, ServedLogin } from "#adapter/types/layer.ts"
 import {

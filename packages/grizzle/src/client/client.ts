@@ -199,7 +199,7 @@ export const clientCalls = <E = never>(
 
 /**
  * clientOf<typeof Login>(document, name, options): the client of a login's served programs over HTTP, typed from the
- * login's type alone, as served<typeof Login>(file, name) types a served login, so no schema module is evaluated:
+ * login's type alone, as a served module types its served login, so no schema module is evaluated:
  * `client.<role>.<program>.watch(input)` and `.once(input)`. Its calls are clientCalls' over the same document, each
  * typed as the login's type states its program: the document is L's, the one site of that trust. A document of
  * another login is ClientDocumentRefused, as clientCalls refuses it.

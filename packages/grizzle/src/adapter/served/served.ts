@@ -3,9 +3,10 @@ import * as Formatter from "effect/Formatter"
 import type {
 	DecoderLogin,
 	DecoderOf,
-	ServedConstructor,
+	LoginNamed,
 	ServedDecoder,
 	ServedLogin,
+	ServedLoginConstructor,
 	ServedRole,
 	ServedRoles
 } from "#adapter/types/layer.ts"
@@ -27,21 +28,25 @@ import {
 import type { ServedLive } from "#compiler/plan/serve.ts"
 
 /**
- * served(file, name): a login's served workload, as an application holds it, and the tokens of its roles.
+ * A login's served workload, as an application holds it, and the tokens of its roles.
  *
- * `grizzle generate` writes each login's workload as `migrations/<schema>/served/<login>.json`, and the application
- * imports it (`import file from "./migrations/qti/served/app.json" with { type: "json" }`) or reads and parses it, then
- * serves it as its login's type: `served<typeof App>(file, "app")`. The type is the login's alone, `import type`, so
- * no schema module is evaluated; the name is L's, which the layer checks the file against when it is built
- * (ServedLoginRefused). grizzle trusts its own file: `grizzle check` holds every committed file to the compile of the
- * snapshot it was written under, and every Db's prologue guards the database with the file's fingerprint.
+ * `grizzle generate` writes each login's workload as `migrations/<schema>/served/<login>.json`, and beside it the
+ * login's served module, `served/<login>.ts`, which imports the file and the configuration's type (`import type`, so no
+ * schema module is evaluated) and builds the login from them (servedLogin): the application imports the module, `import
+ * Web from "./migrations/blog/served/web.ts"`, never the file. The login's type is the configuration's login of the
+ * module's name, looked up, never asserted; the name is the one the layer checks the file against when it is built
+ * (ServedLoginRefused). grizzle trusts its own file and module: `grizzle check` holds every committed file and module to
+ * the compile of the snapshot it was written under, and every Db's prologue guards the database with the file's
+ * fingerprint. An application's test compiles one in process, typed by the login it was given (public/compile.ts
+ * compileServed).
  *
- * served reads the file once, through the one reader of a served file's JSON value (served/json.ts servedFile), which
- * rebuilds every value JSON cannot hold and takes every other member as it is: no code reads the file's JSON form but
- * that reader. A value that reader refuses, one no `grizzle generate` wrote or one of another format, is thrown as its
- * CompileError (MalformedArtifact, ArtifactFormat), as every public builder throws its refusal. The login holds the file read, whose roles' names are each a token Db.open takes, each with the level
- * generate certified its writes at, whose login's PostgreSQL role names its credential (roleNameOf), and whose live
- * source names the installation's decoder login; DbLayer.make loads the rest from it, once, when the layer is built.
+ * The login is built from the file once, through the one reader of a served file's JSON value (served/json.ts
+ * servedFile), which rebuilds every value JSON cannot hold and takes every other member as it is: no code reads the
+ * file's JSON form but that reader. A value that reader refuses, one no `grizzle generate` wrote or one of another
+ * format, is thrown as its CompileError (MalformedArtifact, ArtifactFormat), as every public builder throws its refusal.
+ * The login holds the file read, whose roles' names are each a token Db.open takes, each with the level generate
+ * certified its writes at, whose login's PostgreSQL role names its credential (roleNameOf), and whose live source names
+ * the installation's decoder login; DbLayer.make loads the rest from it, once, when the layer is built.
  */
 
 /** The token of the role `role` of the served login `login` over the base `base`, its writes begun at `isolation`. */
@@ -87,14 +92,11 @@ const isServedRoles = <L>(roles: object, names: ReadonlyArray<string>): roles is
 	Arr.every(names, (name) => Reflect.has(roles, name))
 
 /**
- * served(file, name): a login's committed workload, `migrations/<root>/served/<login>.json`, which `grizzle generate`
- * compiles and `grizzle check` holds to the compile, served as the login's type: `served<typeof App>(file, "app")`, the
- * type imported with `import type`, so no schema module is evaluated. The public barrel (public/layer.ts) re-exports it.
+ * The served login L of the file `file`, under L's name `name`: the one builder of a ServedLogin, whose L its caller
+ * states, which a served module (servedLogin) looks up by name in its configuration's type and compileServed reads off
+ * the login it compiled. No barrel exports it.
  */
-export const served: ServedConstructor = <L extends AnyLogin>(
-	file: unknown,
-	name: NoInfer<L["name"]>
-): ServedLogin<L> => {
+export const served = <L extends AnyLogin>(file: unknown, name: string): ServedLogin<L> => {
 	const reading = servedFile(file)
 	if (!reading.ok) {
 		throw reading.error
@@ -119,6 +121,17 @@ export const served: ServedConstructor = <L extends AnyLogin>(
 		file: read
 	})
 }
+
+/**
+ * servedLogin<C, N>(file, name): the login the configuration C lists under the name N, served from its committed file,
+ * `migrations/<schema>/served/<login>.json`: the call a login's generated served module makes (`served/<login>.ts`),
+ * typed by C's login of the name N (LoginNamed), C the type of the configuration's default export, `import type`, so
+ * no schema module is evaluated. The public barrel (public/layer.ts) re-exports it.
+ */
+export const servedLogin: ServedLoginConstructor = <C, const N extends string>(
+	file: unknown,
+	name: N
+): ServedLogin<LoginNamed<C, N>> => served<LoginNamed<C, N>>(file, name)
 
 /** A value's stem, where its refusal is reported, and whether it is a login's or a role's (roleNameOf). */
 interface Stemmed {

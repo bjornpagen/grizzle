@@ -56,7 +56,7 @@ export type Attest<Ls extends ReadonlyArray<AnyLogin>> = (
 ) => AttestedFactsOf<RolesOf<Ls[number]>>
 
 /**
- * httpHandler's config: the served logins whose roles' members it serves, each a login served(...) built, whose
+ * httpHandler's config: the served logins whose roles' members it serves, each a served login, whose
  * DbLayer the handler's Effect requires; the interval of the heartbeat every answer carries, in milliseconds, an
  * integer from 1 to 2,147,483,647: the caller's, since grizzle states no interval of its own; and `attest`, the facts
  * the server attests of each request (Attest), required exactly when a served role declares an attested context and

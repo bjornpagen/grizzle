@@ -32,7 +32,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
-import { served } from "#adapter/public/layer.ts"
+import { served } from "#adapter/served/served.ts"
 import {
 	BYTE_ORDER_MARK,
 	caseGen,

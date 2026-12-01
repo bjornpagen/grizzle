@@ -18,6 +18,13 @@ export const readme = boxAgreement(statedRefusals, {
 	kept: [],
 	kills: [
 		{
+			file: "packages/grizzle/src/adapter/types/layer.ts",
+			original:
+				'\t? Refusal<"a served module serves a login its configuration lists, by its declared name">',
+			replacement: "\t? unknown",
+			why: "A served module serves a login its configuration does not list (adapter/types/layer.ts ListedLogin admits every name), so the README application's served login of the tracker, a login readme.ts's configuration does not list, compiles: the line under its directive raises nothing."
+		},
+		{
 			file: "packages/engine/src/types/query/rule.ts",
 			original: '\t\t\t: Refusal<(typeof unkeyedAggregateRefusals)[X["aggregate"]]>',
 			replacement: '\t\t\t: Refusal<(typeof unkeyedAggregateRefusals)["count"]>',

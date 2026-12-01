@@ -18,13 +18,12 @@ import {
 } from "#adapter/connection/config.ts"
 import { TokenRefused } from "#adapter/errors/failures.ts"
 import { parseServedConfig } from "#adapter/pool/served.ts"
-import { served } from "#adapter/served/served.ts"
 import type { DbConfigShape, Transport, Verify } from "#adapter/types/layer.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
 import { queryUses } from "#compiler/schema/walk.ts"
 import { loginDescOf } from "#compiler/schema/world.ts"
 import { PlainLogin, WebLogin } from "#test/support/agreement/access-schema.ts"
-import { compiledServedFile } from "#test/support/compiled-served.ts"
+import { compiledServed } from "#test/support/compiled-served.ts"
 import { preludeAt, preludeFrom, preludeModule } from "#test/support/prelude.ts"
 import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/types/batch/batch.ts"
 
@@ -62,11 +61,11 @@ type LoginName = keyof typeof logins
 
 /**
  * Each login served as its type, over its real served file, compiled with no database (compiled-served.ts
- * compiledServedFile): served(...) reads it whole, and the reader reads the login it makes.
+ * compiledServed), its file read whole, and the reader reads the login it makes.
  */
 const servedOf = {
-	PlainLogin: served<typeof PlainLogin>(compiledServedFile(PlainLogin), "plain"),
-	WebLogin: served<typeof WebLogin>(compiledServedFile(WebLogin), "web")
+	PlainLogin: compiledServed(PlainLogin),
+	WebLogin: compiledServed(WebLogin)
 } as const
 
 /**

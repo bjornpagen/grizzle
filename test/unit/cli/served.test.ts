@@ -36,12 +36,14 @@ import { cliOver, configName, resolvedConfig, workspace } from "#test/support/pg
 import {
 	baseNeed,
 	config,
+	editedModule,
 	editedText,
 	expectedOf,
 	login,
 	mutatedText,
 	plantSpace,
 	schemaDir,
+	servedModulePath,
 	servedSituations,
 	type Situation,
 	situationsOf
@@ -67,12 +69,15 @@ export const servedFilesCheckRefusesAServedFileThatIsNotItsLoginsCompileOneMissi
 					const ws = yield* workspace("served-planted")
 					yield* fs.copy(base, ws, { overwrite: true })
 					const planted = `${ws}/${schemaDir}/${servedPath(login)}`
+					const plantedModule = `${ws}/${schemaDir}/${servedModulePath(login)}`
+					const moduleText = yield* fs.readFileString(plantedModule)
 					const written = ((): string => {
 						switch (plant.kind) {
 							case "edited":
 								return editedText(text, programs, plant)
 							case "missing":
 							case "stray":
+							case "module":
 								return text
 							case "mutated":
 								return mutatedText(text, json, paths, plant.mutation)
@@ -88,6 +93,11 @@ export const servedFilesCheckRefusesAServedFileThatIsNotItsLoginsCompileOneMissi
 							break
 						case "stray":
 							yield* fs.writeFileString(`${ws}/${schemaDir}/${servedPath(plant.login)}`, text)
+							break
+						case "module":
+							yield* plant.edit === "edited"
+								? fs.writeFileString(plantedModule, editedModule(moduleText, plant))
+								: fs.remove(plantedModule)
 							break
 					}
 					const expected = expectedOf(plant, programs, written, text)
@@ -122,11 +132,16 @@ export const servedFilesCheckRefusesAServedFileThatIsNotItsLoginsCompileOneMissi
 					const served = yield* fs.readDirectory(`${ws}/${schemaDir}/${servedDirectory}`)
 					unorderedEqual(
 						served,
-						[`${login}.json`],
-						"the served directory holds the login's file alone"
+						[`${login}.json`, `${login}.ts`],
+						"the served directory holds the login's file and its served module alone"
 					)
 					const rewritten = yield* fs.readFileString(planted)
 					assert.equal(rewritten, text, "the served file is the first draft's again")
+					assert.equal(
+						yield* fs.readFileString(plantedModule),
+						moduleText,
+						"the served module is the first draft's again"
+					)
 					const again = yield* cliOver(ws, config, ["check", configName])
 					assert.equal(again.code, 0, again.stdout)
 				}),
@@ -144,6 +159,14 @@ export const servedFilesCheckRefusesAServedFileThatIsNotItsLoginsCompileOneMissi
 				replacement:
 					'\t...membersForm(s, forms.relation),\n\tmanifest: forms.manifest({ ...s.manifest, objects: s.manifest.objects.filter((o) => !o.ident.includes(".__param_")), edges: s.manifest.edges.filter((e) => !e.to.includes(".__param_")) }, units)',
 				why: "The snapshot is recorded without the parameters' pattern domains its migration installs, so every generate drafts them again."
+			},
+			{
+				file: "packages/grizzle/src/cli/check.ts",
+				original:
+					'\t\t\t\t\t\tEffect.all({ served: of("served"), module: of("module"), openapi: of("openapi") }),',
+				replacement:
+					'\t\t\t\t\t\tEffect.all({ served: of("served"), module: Effect.succeed([]), openapi: of("openapi") }),',
+				why: "check holds no login's served module to the one generate writes, so an edited or deleted module, which types a file as another login's, passes."
 			},
 			{
 				file: "packages/engine/src/served/json.ts",

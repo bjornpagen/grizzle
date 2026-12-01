@@ -53,7 +53,7 @@ import type { ServedFile } from "#compiler/plan/serve.ts"
  * Every session of the pool logs in as the login's role (the role roleNameOf names), which no Db outlives: each of a
  * Db's transactions enters the Db's own role by its prologue (wire/batch.ts runFramed), two statements run as the
  * login. So one pool serves every role of the login. The pool lives as long as the layer, in its scope, never on
- * globalThis. A file of another login than the one served(...) was given fails the layer at stage config.
+ * globalThis. A file of another login than the one its served module names fails the layer at stage config.
  *
  * One key per login. The requirement DbLayer<R> names the role only as a type; Db.open(Web.roles.member) resolves it
  * through the token's login, whose layer is stored under that login's key, so a program may provide the layers of
@@ -132,7 +132,7 @@ const tokenKeys: ReadonlySet<string> = new Set()
 /**
  * The address of the role a JavaScript caller hands Db.open, read once at the boundary (core/host.ts readCaller): an
  * object that is no list, its every own property data, whose kind is a served role's and whose base, login and role are
- * strings, which served(...)'s tokens alone hold. A value that is none, or whose reading throws (a proxy's trap, a
+ * strings, which a served login's tokens alone hold. A value that is none, or whose reading throws (a proxy's trap, a
  * getter), is no token, refused at stage schema with no verify call, never escaping as a defect; every later read is of
  * the copy.
  */
@@ -184,7 +184,7 @@ export const servedSessions = <R>(
 		Effect.fromResult(heldRole(context, address))
 	)
 
-/** A served login as a config's read names it: its declared name, its base's, and its file as served(...) read it. */
+/** A served login as a config's read names it: its declared name, its base's, and its file as its served login read it. */
 export interface ReadLogin {
 	readonly name: string
 	readonly base: string
@@ -192,7 +192,7 @@ export interface ReadLogin {
 }
 
 /**
- * A DbConfig parsed: the served login it names, its file as served(...) read it and its name, its connection, its pool's
+ * A DbConfig parsed: the served login it names, its file as its served login read it and its name, its connection, its pool's
  * bounds and its token check.
  */
 interface ParsedDbConfig extends ParsedConnection {

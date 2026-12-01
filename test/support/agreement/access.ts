@@ -6,7 +6,6 @@ import type { Source } from "@bjornpagen/testing/source"
 import { Array as Arr, Effect, Result as EffectResult, Record as Rec } from "effect"
 import { openOptions } from "#adapter/db/served.ts"
 import { readServedRole } from "#adapter/pool/served.ts"
-import { served } from "#adapter/served/served.ts"
 import { catchCompileError } from "#compiler/core/canonical.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
@@ -53,7 +52,7 @@ import {
 	Work
 } from "#test/support/agreement/access-schema.ts"
 import { compileTemplate, testCompile } from "#test/support/compile.ts"
-import { compiledServedFile } from "#test/support/compiled-served.ts"
+import { compiledServed } from "#test/support/compiled-served.ts"
 import { preludeAt, preludeFrom, preludeModule } from "#test/support/prelude.ts"
 import {
 	batchOwned,
@@ -732,7 +731,7 @@ const verdictOf = (spec: AccessSpec): AccessVerdict => {
 	const first = spec.roles[0].name
 	const opened: unknown =
 		spec.opener === "served role"
-			? served(compiledServedFile(built), "agreement").roles[first]
+			? compiledServed(built).roles[first]
 			: spec.opener === "login role"
 				? built.roles[first]
 				: spec.opener === "role value"

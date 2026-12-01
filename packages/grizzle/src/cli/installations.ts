@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Option, Path, Predicate, Result } from "effect"
+import { Array as Arr, Effect, Option, Path, Predicate, Result, String as Str } from "effect"
 import { toResult } from "#adapter/engine.ts"
 import {
 	type BuiltLogin,
@@ -38,6 +38,7 @@ import {
 	SourceLoc,
 	unrepresentableKeys
 } from "#compiler/plan/common.ts"
+import { servedDirectory } from "#compiler/plan/migrate.ts"
 
 /**
  * A configuration's installations: the module its `installations` imports, read by the commands that compile them,
@@ -72,6 +73,11 @@ export interface ConfiguredSchema extends Installation {
 	readonly index: number
 	readonly built: BuiltSchema
 	readonly logins: ReadonlyArray<ConfiguredLogin>
+	/**
+	 * The configuration file as its logins' served modules import its type (`import type config from "<specifier>"`):
+	 * its path relative to the schema's served directory, `./` or `../` first, `/` between segments.
+	 */
+	readonly configModule: string
 }
 
 /**
@@ -224,6 +230,12 @@ export const compileSchema = (schema: ConfiguredSchema): Result.Result<CompiledS
 			)
 	)
 
+/** The specifier a module in `directory` imports the file `file` by: its relative path, `./` or `../` first, `/` between segments. */
+const moduleSpecifier = (path: Path.Path, directory: string, file: string): string => {
+	const relative = Arr.join(Str.split(path.relative(directory, file), path.sep), "/")
+	return Str.startsWith("../")(relative) ? relative : `./${relative}`
+}
+
 /**
  * The installations module's exports `module`, of the configuration file `file`, read against `config`'s settings: the
  * read loadedConfig makes once its import has answered, a Result, so a caller that holds the module already reads it
@@ -275,7 +287,8 @@ export const loadedWith = (
 			root: root.name,
 			ident,
 			logins: [],
-			directory: path.join(migrations, ident)
+			directory: path.join(migrations, ident),
+			configModule: moduleSpecifier(path, path.join(migrations, ident, servedDirectory), file)
 		})
 	}
 	if (!isList(loginValues)) {

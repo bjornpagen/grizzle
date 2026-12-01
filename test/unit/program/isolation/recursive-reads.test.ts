@@ -12,7 +12,7 @@
  * as its base, and one or two recursive arms, each stepping along an edge from the node its row reached, forward, or
  * forward and back, each row carrying the node it started from, so the self-reference's columns feed the arm's
  * binding; and the form it is served by. Each is compiled as generate drafts it, the snapshot and the login's served
- * file over it (test/support/compiled-served.ts compiledServedFile), through the full world of Tree, whose role holds
+ * file over it (test/support/compiled-served.ts compiledServed), through the full world of Tree, whose role holds
  * and writes every relation whole.
  *
  * Oracle: universal, the compile ends and its file serves the member. The box is exhausted: the base, the arms and the
@@ -32,7 +32,7 @@ import { contained, on, relation, schema } from "#compiler/public/schema.ts"
 import { type QueryValue, queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { FinishedValue, RuleValue } from "#compiler/query/build/rule.ts"
 import { changeSetOver } from "#compiler/write/changeset/value.ts"
-import { compiledServedFile } from "#test/support/compiled-served.ts"
+import { compiledServed } from "#test/support/compiled-served.ts"
 import { fullWorld } from "#test/support/worlds.ts"
 
 /** A tree's nodes. */
@@ -137,7 +137,7 @@ export const generateCompilesARecursiveReadThroughEveryPublicFormTheOracleServes
 				c.note(drawn.arms === 1 ? "one recursive arm" : "two recursive arms")
 				c.note(drawn.form)
 				const programs = programsOf(drawn)
-				const file = compiledServedFile(fullWorld(Tree, programs, []).server)
+				const file = compiledServed(fullWorld(Tree, programs, []).server).file
 				assert.ok(isRecord(file), "the login's served file")
 			}),
 		oracle: { kind: "universal", name: "the compile ends and its file serves the member" },

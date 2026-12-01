@@ -224,10 +224,10 @@ export const coveredWhereMigrated = (install: InstallSpec, c: Case<Feature>) =>
 				)
 			}
 			assert.deepEqual(
-				door.success,
-				jsonOf(entry.text),
+				door.success.file,
+				succeeded(servedFile(jsonOf(entry.text)), "generate's served file"),
 				`the door's file of ${value.name} is generate's\n${printed}`
 			)
-			notedReads(succeeded(servedFile(door.success), "the door's served file"), c.note)
+			notedReads(door.success.file, c.note)
 		}
 	})

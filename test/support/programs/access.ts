@@ -19,7 +19,8 @@ export {
 } from "#index.ts"
 export { lawsOf } from "#compiler/plan/common.ts"
 export { Db } from "#adapter/public/db.ts"
-export { DbLayer, served } from "#adapter/public/layer.ts"
+export { DbLayer } from "#adapter/public/layer.ts"
+export { served } from "#adapter/served/served.ts"
 export type { WriteListOf } from "#index.ts"
 export type { OpenError } from "#adapter/public/errors.ts"
 export {

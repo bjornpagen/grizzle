@@ -5,18 +5,21 @@ import * as gRuntime from "@bjornpagen/grizzle/runtime"
 import { verifyToken } from "@clerk/backend"
 import { Config, Effect, Layer, ManagedRuntime, Redacted, Schema } from "effect"
 import pgDriver from "pg"
-import type { Indexer, TrackerApp, UsageApi, Web } from "#test/types/examples/fixtures/readme.ts"
+import type config from "#test/types/examples/fixtures/readme.ts"
+import type { Indexer, TrackerApp, UsageApi } from "#test/types/examples/fixtures/readme.ts"
 
 /**
  * The README's application: every ```ts block of README.md that runs in the application, reading a login's served
- * file, is below, in order, with one mechanical substitution: each served file the README imports from
- * migrations/<schema>/served/<login>.json is a declared value, since this directory holds no migrations. The logins are
+ * module, is below, in order, with one mechanical substitution: each served module the README imports from
+ * migrations/<schema>/served/<login>.ts is bound here, since this directory holds no migrations: the web login's, a
+ * login of readme.ts's configuration, as its module's own line, over its served file, a declared value; each other
+ * login's, which no configuration lists, as a declared value of the type its module exports. The logins are
  * readme.ts's, imported as types alone, as the README's application imports them. Typechecked, never executed.
  */
 declare const webFile: unknown
-declare const trackerFile: unknown
-declare const usageFile: unknown
-declare const indexerFile: unknown
+declare const TrackerServed: gRuntime.ServedLogin<typeof TrackerApp>
+declare const UsageServed: gRuntime.ServedLogin<typeof UsageApi>
+declare const IndexerServed: gRuntime.ServedLogin<typeof Indexer>
 /** The CA bundle and Clerk's public key the README's ./certs.ts exports. */
 declare const caPem: string
 declare const clerkJwtKey: string
@@ -25,8 +28,11 @@ type Equals<A, B> =
 	(<X>(x: X) => X extends A ? 1 : 2) extends <X>(x: X) => X extends B ? 1 : 2 ? true : false
 type Expect<T extends true> = T
 
-/** The web login's compiled programs, as `grizzle generate` wrote them: the app runs no schema code. */
-const WebServed = gRuntime.served<typeof Web>(webFile, "web")
+/** The web login's served module's line, as `grizzle generate` wrote it: the app runs no schema code. */
+const WebServed = gRuntime.servedLogin<typeof config, "web">(webFile, "web")
+
+// @ts-expect-error -- refusal: a served module serves a login its configuration lists, by its declared name
+gRuntime.servedLogin<typeof config, "tracker">(webFile, "tracker")
 
 const connection = {
 	driver: pgDriver,
@@ -75,8 +81,6 @@ export const GET = (request: Request) =>
 		})
 	)
 
-const TrackerServed = gRuntime.served<typeof TrackerApp>(trackerFile, "tracker")
-
 /** The caller's token names their organization; every read and write is held to it. */
 export const projectTasks = (token: string, project: string) =>
 	Effect.gen(function* () {
@@ -87,8 +91,6 @@ export const projectTasks = (token: string, project: string) =>
 export const tokenless =
 	// @ts-expect-error -- refused: Db.open of a role that reads the token takes the token
 	gRuntime.Db.open(TrackerServed.roles.teammate, {})
-
-const UsageServed = gRuntime.served<typeof UsageApi>(usageFile, "usage_api")
 
 /** The first 50 calls, then the 50 after the last one shown. */
 export const calls = (workspace: string) =>
@@ -110,8 +112,6 @@ export const calls = (workspace: string) =>
 		})
 		return [...first, ...next]
 	})
-
-const IndexerServed = gRuntime.served<typeof Indexer>(indexerFile, "indexer")
 
 /** The indexer signs a fresh RDS IAM token for every connection it opens. */
 export const IndexerLayer = gRuntime.DbLayer.make({

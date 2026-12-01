@@ -2,7 +2,6 @@ import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, Option, Predicate, Record as Rec, type Ref, Result } from "effect"
 import type { ServedDbContext } from "#adapter/db/context.ts"
-import { fromEngine } from "#adapter/engine.ts"
 import type { ReadError } from "#adapter/errors/execution.ts"
 import { compileServed, type ServedRefusal } from "#adapter/public/compile.ts"
 import type { DecodedRow } from "#adapter/reader/stream.ts"
@@ -14,7 +13,6 @@ import { int2, int4, int8 } from "#compiler/public/fields.ts"
 import { queryOver, type QueryValue, varsOver } from "#compiler/query/build/query.ts"
 import type { FinishedValue, RuleValue } from "#compiler/query/build/rule.ts"
 import type { ServedFile } from "#compiler/served/forms.ts"
-import { servedFile } from "#compiler/served/json.ts"
 import { regexField } from "#compiler/text/field.ts"
 import type { LoginRole } from "#compiler/types/schema/world.ts"
 import { changeSetOver, type ChangeSetValue } from "#compiler/write/changeset/value.ts"
@@ -134,7 +132,7 @@ const servedFileOf = (
 		(served) =>
 			Effect.flatMap(
 				Effect.suspend(() => compileServed(session.reached.login, session.snapshot, [served])),
-				(json) => fromEngine(servedFile(json))
+				(compiled) => Effect.succeed(compiled.file)
 			)
 	)
 

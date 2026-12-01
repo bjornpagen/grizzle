@@ -5,6 +5,7 @@ import { fromEngine } from "#adapter/engine.ts"
 import { compileServed } from "#adapter/public/compile.ts"
 import { atRole, planRefusal, type ServedRefusal } from "#adapter/served/compile.ts"
 import { artifactsOver, type BuiltLogin, builtLogin, ownLoginOver } from "#adapter/served/login.ts"
+import type { ServedLogin } from "#adapter/types/layer.ts"
 import { CompileError } from "#compiler/core/errors.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
 import {
@@ -180,13 +181,13 @@ export const compiledSnapshot = (
 const atLogin = (error: CompileError): ServedRefusal => ({ place: { kind: "login" }, error })
 
 /**
- * The served file of `login` with its own workloads, as an import of the committed `served/<login>.json` yields it,
- * compiled with no database: the snapshot.json generate writes for its base serving it (compiledSnapshot), and the
- * login's file compiled over that snapshot by the one compile generate commits
- * (adapter/public/compile.ts compileServed). What a test gives served(file, name) when it needs a login's real file and
- * no installation.
+ * The served login `login` with its own workloads, as its generated served module serves the committed
+ * `served/<login>.json`, compiled with no database: the snapshot.json generate writes for its base serving it
+ * (compiledSnapshot), and the login's file compiled over that snapshot by the one compile generate commits
+ * (adapter/public/compile.ts compileServed), typed as `login`. What a test serves when it needs a login's real file and
+ * no installation; its `file` is the file read.
  */
-export const compiledServedFile = (login: AnyLogin): unknown => {
+export const compiledServed = <L extends AnyLogin>(login: L): ServedLogin<L> => {
 	const built = defined(builtLogin(login), "a login built by login(...)")
 	const owned = succeeded(built.base.content.owned(), "the login's base")
 	return Effect.runSync(

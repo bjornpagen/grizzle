@@ -8,7 +8,7 @@ export { workload } from "#compiler/public/workload.ts"
 export type { Workload } from "#compiler/public/workload.ts"
 export { login } from "#index.ts"
 export { Db } from "#adapter/public/db.ts"
-export { served } from "#adapter/public/layer.ts"
+export { served } from "#adapter/served/served.ts"
 export type { LoginRole, ProgramsOf } from "#compiler/plan/common.ts"
 export {
 	Account,

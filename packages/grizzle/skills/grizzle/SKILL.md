@@ -223,8 +223,9 @@ export default g.defineConfig({
 
 1. Edit the schema, its roles and logins in code. Every program the application runs belongs in a workload of its
    login: its access paths earn indexes, and `grizzle generate` compiles it for every role of its login and commits
-   the login's compiled workload as `migrations/<root>/served/<login>.json`, which the application serves
-   (`served<typeof Login>(file, name)`) and compiles nothing. A program that does not compile fails generate with its
+   the login's compiled workload as `migrations/<root>/served/<login>.json`, with the login's served module
+   `served/<login>.ts` beside it, which the application imports (`import Web from "./migrations/blog/served/web.ts"`)
+   and compiles nothing. A program that does not compile fails generate with its
    CompileError, naming the role and the program.
 2. Run `grizzle generate grizzle.config.ts`, declaring what became of every name the schema no longer holds: a
    `--rename <old>=<new>` for each rename and a `--drop <old>` for each drop ([Renames and drops](#renames-and-drops)).
@@ -546,6 +547,14 @@ back as PostgreSQL's scanner reads it: whitespace, comments and the case of unqu
   `check` compiles every login again and holds each file to it byte for byte: the login's served file differs from
   what its workload compiles to under snapshot.json (an ungenerated change), naming the login and the first program
   where they part; run grizzle generate, which writes the served file again.
+- `served/<login>.ts`: the login's served module, the one an application imports, `import Web from
+  "./migrations/blog/served/web.ts"`, its default export the served login DbLayer.make takes. It imports the served
+  file beside it and the configuration's type alone (`import type`), and serves the file as the configuration's login
+  of its name, so no schema module is evaluated and no hand-written call can type a file as another login. The
+  application's tsconfig resolves JSON modules (`resolveJsonModule`) and `.ts` specifiers. `check` holds it to the one
+  generate writes, byte for byte: the login's served module differs from the one generate writes beside its served
+  file (an edited or ungenerated module); run grizzle generate, which writes the served module again; never edit it by
+  hand.
 - `openapi/<login>.json`: a login's OpenAPI 3.2 document, read off its served file alone: one
   `POST /<login>/<role>/<program>` per program of each role, its request body the program's `{ params, facts }`
   (a paged program's `{ params, facts, window }`), its answer a `text/event-stream` of the program's events, and the
@@ -610,6 +619,9 @@ schema or workload that does not compile) are `check`'s alone.
 | the login's OpenAPI document differs from the one its served file gives (an ungenerated change) | run grizzle generate, which writes the OpenAPI document again |
 | the login has no OpenAPI document beside snapshot.json (an ungenerated change) | run grizzle generate, which writes the OpenAPI document |
 | the OpenAPI document is of a login the configuration does not list over the schema | run grizzle generate, which removes the OpenAPI document |
+| the login's served module differs from the one generate writes beside its served file (an edited or ungenerated module) | run grizzle generate, which writes the served module again; never edit it by hand |
+| the login has no served module beside its served file (an ungenerated change) | run grizzle generate, which writes the served module |
+| the served module is of a login the configuration does not list over the schema | run grizzle generate, which removes the served module |
 | the schema or a login's workload does not compile | fix the schema or workload it names, then run grizzle generate |
 | grizzle mints no ids (a `serial` or `uuidv7` field) | key the relation by what identifies its fact: its parent's key and its own name or place, `sha256` of its content, a published name and version, or an outside system's id under a domain of its own (docs/schema.md "Identity: natural keys") |
 | a variant's arms changed otherwise than in place: an arm of a code past every arm's (appended to its roster or taken into its subset), an arm of no field taken in or left out, or a field appended to the arm of its greatest code migrate in place; an arm with fields left out of the subset or taken in below an arm's code, and a field removed, retyped or added to another arm, rewrite every stored value: a custom migration | write a custom migration (`generate --custom`) that converts the stored values, or append the change as a new arm |
@@ -732,15 +744,14 @@ to fix, or the compiler's refusal of a schema or login with its fix, and no line
   decide which rows an `approximateNearest` read returns and how many; JIT is the owner's too, and on a server built
   with LLVM `jit_above_cost` can make a large statement compile its plan first; and the server's messages come in its
   `lc_messages` language.
-- Serve the login's committed workload, pass it to the login's `DbLayer.make`, and open each `Db` through it, all from
-  `@bjornpagen/grizzle/runtime`, importing the login as a type alone, so the application evaluates no schema module:
+- Import the login's served module, pass its served login to the login's `DbLayer.make`, and open each `Db` through
+  it, all from `@bjornpagen/grizzle/runtime`; the module imports the configuration as a type alone, so the application
+  evaluates no schema module:
 
   ```ts
   import * as gRuntime from "@bjornpagen/grizzle/runtime"
-  import webFile from "./migrations/blog/served/web.json" with { type: "json" }
-  import type { Web } from "./schema.ts"
+  import WebServed from "./migrations/blog/served/web.ts"
 
-  export const WebServed = gRuntime.served<typeof Web>(webFile, "web")
   export const WebLayer = gRuntime.DbLayer.make({ ...connection, login: WebServed, password, pool, verify })
   const db = yield* gRuntime.Db.open(WebServed.roles.member, { token })
   const feed = yield* db.workload.memberFeed.once({ params: {}, facts: {} })
@@ -758,7 +769,7 @@ to fix, or the compiler's refusal of a schema or login with its fix, and no line
   has, and its session is never used again.
 
   `DbLayer.make` loads the served file once and compiles nothing; it refuses, at stage `config`, a file of another
-  login than the name `served` was given. `grizzle check` refuses a served file that is not its login's compile under
+  login than the name its served module was given. `grizzle check` refuses a served file that is not its login's compile under
   the committed snapshot: a program added, renamed, dropped or edited since the file was generated; run `grizzle
   generate`. `roleNameOf(WebServed, connection)` is the login's PostgreSQL role, the file's stem under the connection's
   `rolePrefix`. `WebServed.decoder` is the installation's decoder login the file names, typed by the login: a

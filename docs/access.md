@@ -74,8 +74,9 @@ which the installation creates only for a role holding one; each is the same in 
 function, so take it from there and never spell one. Each throws `CompileError` for a value no builder made and for a
 name the installation refuses, as `grizzle generate` does.
 
-`served<typeof Web>(file, "web")` is a login's committed workload, `migrations/<root>/served/<login>.json`, served as
-the login's type; `roleNameOf(WebServed, connection)` is its PostgreSQL role, its file's stem under the connection's
+`import WebServed from "./migrations/<root>/served/web.ts"` is a login's committed workload, the served module
+`grizzle generate` writes beside its served file `served/<login>.json`, served as the configuration's login of its
+name; `roleNameOf(WebServed, connection)` is its PostgreSQL role, its file's stem under the connection's
 prefix. `WebServed.decoder` is the installation's decoder login as the file names it, typed by the login: a
 `DecoderLogin` where its type proves it serves a read, `{ kind: "none" }` where it proves it serves none, either where it
 cannot tell; `roleNameOf(WebServed.decoder, connection)` is the role `LiveSource.layer` logs in as. `WebServed.roles.member.isolation` is the level `grizzle generate` certified the role's writes at,

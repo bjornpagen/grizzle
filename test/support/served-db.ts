@@ -6,10 +6,10 @@ import { openServed } from "#adapter/db/served.ts"
 import { fromEngine, toResult } from "#adapter/engine.ts"
 import type { ApplyError, OpenError } from "#adapter/errors/execution.ts"
 import { compileServed, compileServedMoved, type ServedRefusal } from "#adapter/public/compile.ts"
-import { served } from "#adapter/public/layer.ts"
 import { compiledWrite } from "#adapter/served/forms.ts"
 import { type LoadedMember, loadServed } from "#adapter/served/load.ts"
 import type { RoleContext } from "#adapter/served/role.ts"
+import { served } from "#adapter/served/served.ts"
 import type { ApplyOutcome } from "#adapter/types/db.ts"
 import type { ServedLogin, ServedRole } from "#adapter/types/layer.ts"
 import type { Json } from "#compiler/core/canonical.ts"
@@ -21,11 +21,10 @@ import { programsOn } from "#compiler/program/workload/roles.ts"
 import { answeredMember, isAnswerableRead, workload } from "#compiler/program/workload/value.ts"
 import type { AnyLogin, AnyLoginRole, AnyRole } from "#compiler/public/schema.ts"
 import type { ServedMember, ServedRoleForm, ServedVariants } from "#compiler/served/forms.ts"
-import { servedFile, servedText } from "#compiler/served/json.ts"
+import { servedText } from "#compiler/served/json.ts"
 import type { UnservedMember } from "#compiler/served/unserved.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import type { AnyWorkload } from "#compiler/types/db/workload.ts"
-import { succeeded } from "#test/support/assert.ts"
 import { jsonOf } from "#test/support/chunked.ts"
 import { conservativeChange } from "#test/support/conservative.ts"
 import type { Generated, Installed } from "#test/support/install-migrate.ts"
@@ -58,34 +57,33 @@ import { testVerify, tokenOf } from "#test/support/worlds.ts"
  *   live.
  * - servedOn: the same `load` and `serve` over a served Db's context a test opened itself.
  *
- * The served file of `login` with `workloads` in place of its own, compiled under the snapshot the installation reached
- * and parsed: what an application imports. A program the compile refuses is its ServedRefusal, naming the role and the
- * program.
+ * The served login `login` with `workloads` in place of its own, compiled under the snapshot the installation reached:
+ * what an application's served module serves. A program the compile refuses is its ServedRefusal, naming the role and
+ * the program.
  */
-const servedJson = (
+const servedOver = <L extends AnyLogin>(
 	installed: Installed,
-	login: AnyLogin,
+	login: L,
 	workloads: ReadonlyArray<AnyWorkload>
-): Effect.Effect<unknown, ServedRefusal> =>
+): Effect.Effect<ServedLogin<L>, ServedRefusal> =>
 	Effect.suspend(() =>
 		compileServed(login, snapshotValue(installed.snapshot, installed.installation), workloads)
 	)
 
 /**
- * `login`'s served file over `installed` with `workloads` (servedJson), each change member's program its conservative
+ * `login`'s served file over `installed` with `workloads` (servedOver), each change member's program its conservative
  * realization (test/support/conservative.ts conservativeChange) in place of the optimized one generate serves, each
  * variant compiled for the contexts its path holds (adapter/served/load.ts LoadedVariants), for its role as generate
  * reads it (test/support/served-role.ts servedRoleContext): a file a suite serves beside the optimized one, so a write's
  * two artifacts run through two served Dbs of one installation and are held to each other.
  */
-export const conservativeServedJson = (
+export const conservativeServed = <L extends AnyLogin>(
 	installed: Installed,
-	login: AnyLogin,
+	login: L,
 	workloads: ReadonlyArray<AnyWorkload>
-): Effect.Effect<unknown, ServedRefusal | CompileError | UnservedMember | RoleSetupError> =>
+): Effect.Effect<ServedLogin<L>, ServedRefusal | CompileError | UnservedMember | RoleSetupError> =>
 	Effect.gen(function* () {
-		const json = yield* servedJson(installed, login, workloads)
-		const file = yield* fromEngine(servedFile(json))
+		const file = (yield* servedOver(installed, login, workloads)).file
 		const roles: Array<ServedRoleForm> = []
 		for (const form of file.roles) {
 			const reached = defined(
@@ -122,7 +120,7 @@ export const conservativeServedJson = (
 			roles.push({ ...form, members })
 		}
 		const text = yield* fromEngine(servedText({ ...file, roles }))
-		return jsonOf(text)
+		return served<L>(jsonOf(text), login.name)
 	})
 
 /**
@@ -176,16 +174,15 @@ export interface ServedFixture<L> {
 }
 
 /**
- * `login` serving the served file `json` over `installed`: the file served under L's type, and the DbLayer of it on the
- * cluster's connection with the login's password, the test pool and testVerify, in the database the installation was
- * migrated in, given the installation's live source (test/support/live-layer.ts).
+ * The served login `file` over `installed`: the login, and the DbLayer of it on the cluster's connection with the
+ * login's password, the test pool and testVerify, in the database the installation was migrated in, given the
+ * installation's live source (test/support/live-layer.ts).
  */
 export const servedFixtureOf = <L extends AnyLogin>(
 	installed: Installed,
 	login: L,
-	json: unknown
+	file: ServedLogin<L>
 ): ServedFixture<L> => {
-	const file = served<L>(json, login.name)
 	return {
 		login: file,
 		layer: sourcedDbLayer(installed, {
@@ -208,10 +205,13 @@ export const servedGenerated = <L extends AnyLogin>(
 	servedFixtureOf(
 		generated.installed,
 		login,
-		defined(generated.served.get(login.name), `the served file of login ${login.name}`)
+		served<L>(
+			defined(generated.served.get(login.name), `the served file of login ${login.name}`),
+			login.name
+		)
 	)
 
-/** `login` serving its own workloads over `installed` (servedFixtureOf), its served file compiled by servedJson. */
+/** `login` serving its own workloads over `installed` (servedFixtureOf), its served login compiled by servedOver. */
 export const servedFixture = <L extends AnyLogin>(
 	installed: Installed,
 	login: L
@@ -219,7 +219,7 @@ export const servedFixture = <L extends AnyLogin>(
 	servedFixtureServing(installed, login, login.workload)
 
 /**
- * `login` over `installed` (servedFixtureOf), its served file compiled by servedJson with `workloads`: a writer that
+ * `login` over `installed` (servedFixtureOf), its served login compiled by servedOver with `workloads`: a writer that
  * serves each program when it runs (servedOn) serves none of its login's own, which its installation was planned from.
  */
 export const servedFixtureServing = <L extends AnyLogin>(
@@ -227,8 +227,8 @@ export const servedFixtureServing = <L extends AnyLogin>(
 	login: L,
 	workloads: ReadonlyArray<AnyWorkload>
 ): Effect.Effect<ServedFixture<L>, ServedRefusal> =>
-	Effect.map(servedJson(installed, login, workloads), (json) =>
-		servedFixtureOf(installed, login, json)
+	Effect.map(servedOver(installed, login, workloads), (file) =>
+		servedFixtureOf(installed, login, file)
 	)
 
 /**
@@ -248,7 +248,7 @@ export const movedServedFixture = <L extends AnyLogin>(
 				login.workload
 			)
 		),
-		(json) => servedFixtureOf(installed, login, json)
+		(file) => servedFixtureOf(installed, login, file)
 	)
 
 /** A case serving a login over its own installation: its substrate, the installation, and the login's fixture over it. */
@@ -333,7 +333,7 @@ const servedRoleOf = (
 /**
  * Opens `role`, a role reached through its login, over `installed`, with a token whose payload is `payload`, through a
  * served layer of its login of its own, built in the caller's scope, so each open is a Db with a pool of its own. Each
- * `serve` compiles its programs into one served file of the login (servedJson), the role's workload holding exactly
+ * `serve` compiles its programs into one served file of the login (servedOver), the role's workload holding exactly
  * them, loads it, and runs its members on the opened Db's context, so a case's programs share its Db's pool and claims.
  */
 export const openServedDb = (
@@ -415,12 +415,10 @@ const servedOn = (snapshot: unknown, role: AnyLoginRole, ctx: ServedDbContext): 
 	const login = role.login
 	const loadWithTables: ServedDb["loadWithTables"] = (programs) =>
 		Effect.gen(function* () {
-			const json = yield* Effect.suspend(() =>
+			const compiled = yield* Effect.suspend(() =>
 				compileServed(login, snapshot, [workload(role.role, answeredPrograms(programs))])
 			)
-			const loaded = yield* Effect.fromResult(
-				loadServed(succeeded(servedFile(json), "the answered file of the login"), login.name)
-			)
+			const loaded = yield* Effect.fromResult(loadServed(compiled.file, login.name))
 			return {
 				members: new Map(
 					Arr.map(

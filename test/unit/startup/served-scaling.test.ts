@@ -3,7 +3,7 @@
  * the schema: over the compile benchmark's generated schema (bench/compile/schema.ts) with its full role and a login
  * whose workload looks up the first relations by key, as the benchmark builds them, compiled with no database as
  * generate drafts it, the snapshot and the login's served file over it (test/support/compiled-served.ts
- * compiledServedFile), at a scale, twice it and three times it, every count of which grows with the factor, each
+ * compiledServed), at a scale, twice it and three times it, every count of which grows with the factor, each
  * counted site's calls are the exact function of the factor its work is:
  *
  * - certify's group of an outside read (analysis/isolation/certify.ts groupOf), once per outside read, 12 calls a
@@ -36,7 +36,7 @@ import { finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Record as Rec } from "effect"
 import { generatedSchema, type Scale } from "#bench/compile/schema.ts"
-import { compiledServedFile } from "#test/support/compiled-served.ts"
+import { compiledServed } from "#test/support/compiled-served.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import { fullWorld } from "#test/support/worlds.ts"
 
@@ -75,7 +75,7 @@ const callsAt = (scale: Scale) =>
 				const programs = Rec.fromEntries(
 					Array.from({ length: lookedUp }, (_, i) => [`byR${i}`, base.relations[`R${i}`]] as const)
 				)
-				return compiledServedFile(fullWorld(base, programs, []).server)
+				return compiledServed(fullWorld(base, programs, []).server)
 			}),
 			sites
 		),

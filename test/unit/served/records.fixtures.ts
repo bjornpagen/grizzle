@@ -10,7 +10,6 @@ import { defined } from "@bjornpagen/testing/assert"
 import { type Aimed, aimed } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option } from "effect"
 import { rowOptions, toResult } from "#adapter/engine.ts"
-import { served } from "#adapter/public/layer.ts"
 import { type Recorded, recordedOf } from "#adapter/public/records.ts"
 import { type DecoderForm, type FieldForm, formFields } from "#compiler/core/decoder.ts"
 import { frozenRecordOf } from "#compiler/core/record.ts"
@@ -27,7 +26,6 @@ import {
 } from "#compiler/public/schema.ts"
 import { conversionSpec } from "#compiler/scalar/values/convert.ts"
 import type { ServedFile } from "#compiler/served/forms.ts"
-import { servedFile } from "#compiler/served/json.ts"
 import type { AnyRecords } from "#compiler/types/schema/records.ts"
 import {
 	ownerOf,
@@ -39,7 +37,7 @@ import {
 	shapeQuery
 } from "#test/support/agreement/records.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { compiledServedFile } from "#test/support/compiled-served.ts"
+import { compiledServed } from "#test/support/compiled-served.ts"
 import { shelvesNamed } from "#test/support/fixtures/records/shelves.ts"
 import { Id, toId } from "#test/support/ids.ts"
 
@@ -156,9 +154,8 @@ const rowOf = (form: DecoderForm, handles: (roster: string) => ReadonlyArray<str
 /** The served file's records of a case, its text read back, and what each reads of a drawn row. */
 export const recordsCase = (shape: RecordsShape) => {
 	const built = builtOf(shape)
-	const compiled = compiledServedFile(built.keeping)
-	const file: ServedFile = succeeded(servedFile(compiled), "the served file read back")
-	const keeping = served<typeof built.keeping>(compiled, "keeping")
+	const keeping = compiledServed(built.keeping)
+	const file: ServedFile = keeping.file
 	const kept = file.records.get("Kept")
 	const recorded: Recorded<typeof built.level, AnyRecords> = recordedOf(keeping, "Kept")
 	const handles = (roster: string): ReadonlyArray<string> =>

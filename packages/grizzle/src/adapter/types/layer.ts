@@ -15,6 +15,7 @@ import type {
 	LoginRole,
 	Phantom,
 	ProgramsOf,
+	Refusal,
 	RolesOf,
 	phantom
 } from "#compiler/plan/common.ts"
@@ -177,7 +178,7 @@ type VerifyOf<L> =
  * base and the login by their declared names, and itself by its name in the login, the key its layer is provided under
  * and the role the layer serves; R, the role, and P, the programs of the login's workloads a Db of it runs, are a
  * phantom no runtime value holds, so its Db is typed exactly as the login's type states and nothing of the schema is
- * evaluated. Only served(...) builds one.
+ * evaluated. Only a served module (servedLogin) and compileServed build one.
  */
 export interface ServedRole<R, P> extends Phantom<{
 	readonly role: Invariant<R>
@@ -199,7 +200,7 @@ export interface ServedRole<R, P> extends Phantom<{
  * REPLICATION, which LiveSource.layer over that served login logs in as, its `password` that login's credential, and
  * whose PostgreSQL role roleNameOf names under the installation's role prefix. `login` is the served login whose file
  * names it, where a refusal of its role is reported; `stem` is the role `grizzle generate` committed, the live source's
- * name, which roleNameOf alone reads. Only served(...) builds one: the brand no barrel exports keeps a decoder login
+ * name, which roleNameOf alone reads. Only a served module (servedLogin) and compileServed build one: the brand no barrel exports keeps a decoder login
  * spelled by hand from roleNameOf, so its name stays the compiler's.
  */
 export interface DecoderLogin extends Built {
@@ -233,10 +234,10 @@ export type ServedRoles<L> = L extends { readonly roles: infer Rs }
 
 /**
  * A login's served workload, the file `grizzle generate` committed as `migrations/<schema>/served/<login>.json`, read
- * once by served(file, name), under the login type L it serves: its name, L's, its base's, its roles, the tokens
+ * once by the login's generated served module, `served/<login>.ts`, under the login type L it serves: its name, L's, its base's, its roles, the tokens
  * Db.open takes, each with the isolation level generate certified it at, and the installation's decoder login its file
  * names. Nothing of it is loaded until DbLayer.make builds the layer over it, and no schema module is evaluated: L is a
- * type alone. Only served(...) builds one.
+ * type alone. Only a served module (servedLogin) and compileServed build one.
  */
 export interface ServedLogin<L> extends Phantom<{ readonly login: Invariant<L> }> {
 	readonly kind: "servedLogin"
@@ -249,7 +250,7 @@ export interface ServedLogin<L> extends Phantom<{ readonly login: Invariant<L> }
 	 * proves (DecoderOf): `roleNameOf(WebServed.decoder, connection)` for a login that reads, no narrowing.
 	 */
 	readonly decoder: DecoderOf<L>
-	/** The file, read once by served(...) (served/json.ts servedFile); DbLayer.make loads it. */
+	/** The file, read once by servedLogin (served/json.ts servedFile); DbLayer.make loads it. */
 	readonly file: ServedFile
 }
 
@@ -382,7 +383,7 @@ export interface LiveSourceConstructor {
  * no connection can use (a driver that is no driver, an empty host or one that is a path, a socket directory that is no
  * absolute path, a port outside 1 to 65535, an empty CA bundle, no servername, a setting of the other transport's, a
  * password beside a Unix socket, a pool bound outside its range) fails the layer with
- * OpenError{stage: "config"}, as does a served file of another login than the name served(...) was given.
+ * OpenError{stage: "config"}, as does a served file of another login than the name its served module was given.
  * Building the layer reads the served file once and rebuilds what runs each of its programs (codecs, readers,
  * decoders, the refusal classifier and the prologue); it compiles nothing and evaluates no schema. L is read off the
  * served login alone, and the rest of the config is checked against it (NoInfer), so a setting left out or mistyped is
@@ -394,8 +395,32 @@ export interface DbLayerConstructor {
 	): Layer.Layer<DbLayerOf<L>, OpenError, LiveOf<L>>
 }
 
-/** served(file, name), building a ServedLogin of L from its committed file and L's name. */
-export type ServedConstructor = <L extends AnyLogin>(
+/**
+ * Each login a configuration C lists, read off its type alone: the `logins` of the module its `installations` imports
+ * (adapter/types/config.ts Installations), so no schema module is evaluated.
+ */
+export type ConfiguredLoginOf<C> = C extends {
+	readonly installations: () => Promise<infer I>
+}
+	? I extends { readonly logins: infer Ls extends ReadonlyArray<AnyLogin> }
+		? Ls[number]
+		: never
+	: never
+
+/** The login the configuration C lists under the name N (ConfiguredLoginOf). */
+export type LoginNamed<C, N extends string> = Extract<ConfiguredLoginOf<C>, { readonly name: N }>
+
+/**
+ * servedLogin<C, N>(file, name), building the ServedLogin of the login C lists under the name N from its committed
+ * file: the call each login's generated served module makes (`migrations/<schema>/served/<login>.ts`), its login's type
+ * looked up by its name in the configuration's, never asserted.
+ */
+export type ServedLoginConstructor = <C, const N extends string>(
 	file: unknown,
-	name: NoInfer<L["name"]>
-) => ServedLogin<L>
+	name: N & ListedLogin<C, N>
+) => ServedLogin<LoginNamed<C, N>>
+
+/** A name the configuration C lists a login under, or its refusal, at the name (servedLogin). */
+type ListedLogin<C, N extends string> = [LoginNamed<C, N>] extends [never]
+	? Refusal<"a served module serves a login its configuration lists, by its declared name">
+	: unknown

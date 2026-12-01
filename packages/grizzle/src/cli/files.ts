@@ -81,30 +81,51 @@ export interface SchemaTree {
 	readonly logins: LoginPaths
 }
 
+/** The extension of a login's served module, after its login's declared name, in its served file's directory. */
+const servedModuleExtension = ".ts"
+
+/** The served module of a login, `served/<login>.ts`, within its schema's migrations directory. */
+const servedModulePath = (login: string): string =>
+	`${servedDirectory}/${login}${servedModuleExtension}`
+
 /**
  * The files generate writes beside the snapshot, one per login, by kind: a login's served file (served/forms.ts
- * servedPath) and its OpenAPI document (packages/openapi/src/openapi.ts openApiPath), each in its own directory, each
- * refused there as the fault its kind names when that directory holds anything else.
+ * servedPath), its served module beside it (`served/<login>.ts`, which an application imports), and its OpenAPI document
+ * (packages/openapi/src/openapi.ts openApiPath), each a file `<login><extension>` in its kind's directory, each refused
+ * there as the fault its kind names when that directory holds anything no kind of it names.
  */
 export const loginFiles = {
-	served: { directory: servedDirectory, path: servedPath, stray: "strayServed" },
-	openapi: { directory: openApiDirectory, path: openApiPath, stray: "strayDocument" }
+	served: {
+		directory: servedDirectory,
+		extension: ".json",
+		path: servedPath,
+		stray: "strayServed"
+	},
+	module: {
+		directory: servedDirectory,
+		extension: servedModuleExtension,
+		path: servedModulePath,
+		stray: "strayServed"
+	},
+	openapi: {
+		directory: openApiDirectory,
+		extension: ".json",
+		path: openApiPath,
+		stray: "strayDocument"
+	}
 } as const
 
 /** A kind of file generate writes per login (loginFiles). */
 export type LoginFileKind = keyof typeof loginFiles
 
 /** The kinds of file generate writes per login, in the order it writes them. */
-export const loginFileKinds: ReadonlyArray<LoginFileKind> = ["served", "openapi"]
+export const loginFileKinds: ReadonlyArray<LoginFileKind> = ["served", "module", "openapi"]
 
 /** Each kind's files' paths, by login (SchemaTree logins). */
 export type LoginPaths = { readonly [K in LoginFileKind]: ReadonlyMap<string, string> }
 
 /** A schema directory's per-login files before generate wrote any. */
-export const noLoginPaths: LoginPaths = { served: new Map(), openapi: new Map() }
-
-/** The extension of a login's file, after its login's declared name (loginFiles). */
-const loginExtension = ".json"
+export const noLoginPaths: LoginPaths = { served: new Map(), module: new Map(), openapi: new Map() }
 
 /** The refusal of a schema's migrations directory that holds what no generator writes. */
 const strayIn = (schema: string, fault: TreeRefused["fault"]): CliError =>
@@ -174,33 +195,37 @@ const readFolder = Effect.fnUntraced(function* (schema: string, directory: strin
 })
 
 /**
- * Reads a schema's directory of one kind of login file (loginFiles): every entry a file named `<login>.json`, its path by
- * the login's declared name. Anything else is no file generate writes there, refused as the kind's stray fault.
+ * Reads a schema's directory of login files of the kinds `kinds` (loginFiles), every kind whose directory it is: every
+ * entry a file named `<login><extension>` of one of them, its path by the login's declared name, under its kind.
+ * Anything else is no file generate writes there, refused as the first kind's stray fault.
  */
 const readLoginFiles = Effect.fnUntraced(function* (
 	schema: string,
 	directory: string,
-	kind: LoginFileKind
+	kinds: Arr.NonEmptyReadonlyArray<LoginFileKind>
 ) {
 	const fs = yield* FileSystem.FileSystem
 	const paths = yield* Path.Path
-	const files = new Map<string, string>()
+	const files = new Map<LoginFileKind, Map<string, string>>(
+		Arr.map(kinds, (kind) => [kind, new Map<string, string>()] as const)
+	)
 	for (const entry of yield* visibleEntries(fs, directory)) {
 		const file = paths.join(directory, entry)
-		const login = Str.endsWith(loginExtension)(entry)
-			? Str.slice(0, -loginExtension.length)(entry)
-			: ""
-		if (login.length === 0 || (yield* entryType(fs, file)) !== "File") {
-			return yield* strayIn(schema, { kind: loginFiles[kind].stray, directory, entry })
+		const kind = Arr.findFirst(kinds, (k) => {
+			const extension = loginFiles[k].extension
+			return Str.endsWith(extension)(entry) && entry.length > extension.length
+		})
+		if (Option.isNone(kind) || (yield* entryType(fs, file)) !== "File") {
+			return yield* strayIn(schema, { kind: loginFiles[kinds[0]].stray, directory, entry })
 		}
-		files.set(login, file)
+		files.get(kind.value)?.set(Str.slice(0, -loginFiles[kind.value].extension.length)(entry), file)
 	}
 	return files
 })
 
-/** The kind of login file a schema directory's entry `entry` holds the directory of, none for any other entry. */
-const loginDirectoryKind = (entry: string): Option.Option<LoginFileKind> =>
-	Arr.findFirst(loginFileKinds, (kind) => loginFiles[kind].directory === entry)
+/** The kinds of login file a schema directory's entry `entry` holds the directory of, none for any other entry. */
+const loginDirectoryKinds = (entry: string): ReadonlyArray<LoginFileKind> =>
+	Arr.filter(loginFileKinds, (kind) => loginFiles[kind].directory === entry)
 
 /**
  * Reads one schema's directory; a missing directory is a schema with no migration yet.
@@ -249,16 +274,15 @@ export const readSchemaTree = Effect.fn("readSchemaTree")(
 				snapshotTexts.set(file.name, text)
 				continue
 			}
-			const loginKind = loginDirectoryKind(file.name)
+			const loginKinds = loginDirectoryKinds(file.name)
 			if (file.entries.length > 1 || entry === undefined || type !== "Directory") {
 				return yield* strayIn(schema, { kind: "strayEntry", directory, entry: entry ?? file.name })
 			}
-			if (Option.isSome(loginKind)) {
-				logins[loginKind.value] = yield* readLoginFiles(
-					schema,
-					path.join(directory, entry),
-					loginKind.value
-				)
+			if (Arr.isReadonlyArrayNonEmpty(loginKinds)) {
+				const read = yield* readLoginFiles(schema, path.join(directory, entry), loginKinds)
+				for (const [kind, paths] of read) {
+					logins[kind] = paths
+				}
 				continue
 			}
 			const folder = yield* readFolder(schema, directory, entry)

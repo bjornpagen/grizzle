@@ -431,7 +431,7 @@ const loadRole = (
 const refusedFile = (reason: ServedLoginRefused): OpenError => new OpenError({ reason })
 
 /**
- * The served login a layer serves, loaded from its file as served(...) read it (served/json.ts servedFile), for the
+ * The served login a layer serves, loaded from its file as its served login read it (served/json.ts servedFile), for the
  * login named `name`: refused at stage config when the file is another login's; then everything its programs run,
  * rebuilt under the codebook of its own rosters (see the header). A form the file holds that its own compile would not
  * bind is a refusal at stage schema, which `grizzle check` keeps from any committed file.

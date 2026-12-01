@@ -9,7 +9,6 @@ import type { FolderTexts } from "#adapter/migrate/input.ts"
 import { statementsFor } from "#adapter/migrate/ledger.ts"
 import { compileServed } from "#adapter/public/compile.ts"
 import { Db } from "#adapter/public/db.ts"
-import { served } from "#adapter/public/layer.ts"
 import type { Named } from "#compiler/core/errors.ts"
 import { identity } from "#compiler/core/identity.ts"
 import type { Declarations } from "#compiler/deploy/diff/plan.ts"
@@ -339,14 +338,13 @@ export const migrates = (h: History) =>
 				() => new Error(`the installation's login ${login.name}`)
 			)
 			const credentials = yield* substrate.login(installedLogin.role)
-			const json = yield* compileServed(
+			const file = yield* compileServed(
 				login,
 				snapshotJson(
 					succeeded(writeRuntimeSnapshot(committed.snapshot, committed.derived), "snapshot.json")
 				),
 				login.workload
 			)
-			const file = served<AnyLogin>(json, login.name)
 			const loginLayer = servedSourcedLayer(decoderOf, {
 				...clusterConnection(substrate.cluster, substrate.database, credentials.password),
 				pool: clusterPool,

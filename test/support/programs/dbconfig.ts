@@ -11,6 +11,7 @@ export type {
 	UnixSocketTransport,
 	Verify
 } from "#adapter/types/layer.ts"
-export { DbLayer, served } from "#adapter/public/layer.ts"
+export { DbLayer } from "#adapter/public/layer.ts"
+export { served } from "#adapter/served/served.ts"
 export type { CredentialError } from "#index.ts"
 export { PlainLogin, WebLogin } from "#test/support/agreement/access-schema.ts"

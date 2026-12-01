@@ -30,7 +30,7 @@ import {
 	Record as Rec,
 	String as Str
 } from "effect"
-import { served } from "#adapter/public/layer.ts"
+import { served } from "#adapter/served/served.ts"
 import { roleNameOf } from "#adapter/served/served.ts"
 import { type Json, writeCanonicalJson } from "#compiler/core/canonical.ts"
 import { formatOf, type RecordedFormat } from "#compiler/core/format.ts"

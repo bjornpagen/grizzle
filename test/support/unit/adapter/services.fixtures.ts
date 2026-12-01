@@ -5,12 +5,11 @@ import { jsonText } from "@bjornpagen/grizzle-text/utf8"
 import { Array as Arr, Context, Effect, Option, Tracer } from "effect"
 import pgDriver from "pg"
 import { CredentialError } from "#adapter/errors/credential.ts"
-import { served } from "#adapter/public/layer.ts"
 import type { DbConfigShape } from "#adapter/types/layer.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { login, relation, role, schema } from "#compiler/public/schema.ts"
 import { workload } from "#compiler/public/workload.ts"
-import { compiledServedFile } from "#test/support/compiled-served.ts"
+import { compiledServed } from "#test/support/compiled-served.ts"
 import { Id, toId } from "#test/support/ids.ts"
 import { memoryEndpoint, memoryTransport, tlsMaterial } from "#test/support/memory-tls.ts"
 import { clusterPool } from "#test/support/pg.ts"
@@ -74,7 +73,7 @@ const Shelving = login(Shelf, "shelving", [shelver], {
 })
 
 /** The login served as its type, over its real served file compiled with no database. */
-export const ShelvingServed = served<typeof Shelving>(compiledServedFile(Shelving), "shelving")
+export const ShelvingServed = compiledServed(Shelving)
 
 /** PostgreSQL's AuthenticationCleartextPassword: `R`, its length, and the request's code, 3. */
 const passwordRequest = (() => {

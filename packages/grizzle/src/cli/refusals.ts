@@ -62,6 +62,19 @@ export const refusalText = {
 		problem: "the served file is of a login the configuration does not list over the schema",
 		fix: "run grizzle generate, which removes the served file"
 	},
+	moduleStale: {
+		problem:
+			"the login's served module differs from the one generate writes beside its served file (an edited or ungenerated module)",
+		fix: "run grizzle generate, which writes the served module again; never edit it by hand"
+	},
+	moduleMissing: {
+		problem: "the login has no served module beside its served file (an ungenerated change)",
+		fix: "run grizzle generate, which writes the served module"
+	},
+	moduleExtra: {
+		problem: "the served module is of a login the configuration does not list over the schema",
+		fix: "run grizzle generate, which removes the served module"
+	},
 	documentStale: {
 		problem:
 			"the login's OpenAPI document differs from the one its served file gives (an ungenerated change)",

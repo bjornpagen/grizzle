@@ -67,7 +67,7 @@ export const routeTable = <Role extends RoutedRole>(
 }
 
 /**
- * The routes of `logins`, each a login served(...) built, by request line: each login's roles by their members, as its
+ * The routes of `logins`, each a served login, by request line: each login's roles by their members, as its
  * served file holds them (routeTable), the routes a handler built over the logins serves. Two logins of one name are
  * refused with the route they both give.
  */

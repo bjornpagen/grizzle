@@ -60,6 +60,7 @@ import {
 	struct
 } from "#runtime/read.ts"
 import { type Cluster, connectionTo, unboundedMillis } from "#test/grizzle/connection.ts"
+import type config from "#test/grizzle/grizzle.config.ts"
 import type { Server } from "#test/grizzle/world.ts"
 import { cliNeedBudget } from "#test/support/budgets.ts"
 import { buildPackage, type BuiltPackage, generateFixture } from "#test/support/cli-package.ts"
@@ -305,7 +306,7 @@ const twinOf = (
 		const rolePrefix = database.name
 		const login = yield* Effect.try({
 			try: (): gRuntime.ServedLogin<typeof Server> =>
-				gRuntime.served<typeof Server>(draft.file, loginName),
+				gRuntime.servedLogin<typeof config, typeof loginName>(draft.file, loginName),
 			catch: setupFailed("reading the login's served file")
 		})
 		const env = {

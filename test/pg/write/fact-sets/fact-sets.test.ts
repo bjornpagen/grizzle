@@ -44,7 +44,7 @@ import {
 } from "#test/support/compile.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
-import { conservativeServedJson, servedFixtureOf } from "#test/support/served-db.ts"
+import { conservativeServed, servedFixtureOf } from "#test/support/served-db.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { outputRows } from "#test/support/wire.ts"
 
@@ -75,14 +75,14 @@ export const aParameterRelationsFactsAreStoredWithTheBitsTheyWereWrittenWithByBo
 						Effect.provideService(
 							Effect.gen(function* () {
 								const o = yield* openedIn(Facts, {}, factsInstall, taken)
-								const conservativeJson =
+								const conservative =
 									s.artifact === "conservative"
-										? yield* conservativeServedJson(o.installed, o.server, o.server.workload)
+										? yield* conservativeServed(o.installed, o.server, o.server.workload)
 										: undefined
 								const served =
-									conservativeJson === undefined
+									conservative === undefined
 										? o.served
-										: servedFixtureOf(o.installed, o.server, conservativeJson)
+										: servedFixtureOf(o.installed, o.server, conservative)
 								const context = yield* Layer.build(served.layer)
 								const db = yield* Db.open(served.login.roles.app, {}).pipe(
 									Effect.provideContext(context)

@@ -12,9 +12,8 @@ import { workload } from "#compiler/program/workload/value.ts"
 import { closedId, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { closed, login, relation, role, schema, wholeEntriesOf } from "#compiler/public/schema.ts"
-import { servedFile } from "#compiler/served/json.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { compiledServedFile } from "#test/support/compiled-served.ts"
+import { compiledServed } from "#test/support/compiled-served.ts"
 import { fatalStates, fenceRefusal, prologueStepOf } from "#test/support/flight/model.ts"
 import {
 	answeringScript,
@@ -60,9 +59,7 @@ const server = login(Edu, "server", [app], {
 })
 
 /** The fixture's login, loaded from its served file as a layer loads it. */
-export const loaded = succeeded(
-	loadServed(succeeded(servedFile(compiledServedFile(server)), "the served file"), "server")
-)
+export const loaded = succeeded(loadServed(compiledServed(server).file, "server"))
 
 export const loadedApp = defined(loaded.roles[0], "the role app")
 

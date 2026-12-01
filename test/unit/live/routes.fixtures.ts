@@ -3,7 +3,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { Result as Answered, Array as Arr, Effect, Formatter } from "effect"
-import { served } from "#adapter/public/layer.ts"
+import { served } from "#adapter/served/served.ts"
 import { httpRoutes } from "#http/index.ts"
 import { type LawLevel } from "#test/support/oracle/public/laws.ts"
 import { printCase } from "#test/support/oracle/public/print.ts"

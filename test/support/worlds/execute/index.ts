@@ -23,7 +23,7 @@ import { fromEngine } from "#adapter/engine.ts"
 import { OpenError } from "#adapter/errors/execution.ts"
 import type { FolderTexts } from "#adapter/migrate/input.ts"
 import { compileServed, type ServedRefusal } from "#adapter/public/compile.ts"
-import { served } from "#adapter/public/layer.ts"
+import { served } from "#adapter/served/served.ts"
 import type { DbLayerOf, DbLayerService, ServedLogin, ServedRole } from "#adapter/types/layer.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { type Identity, identity } from "#compiler/core/identity.ts"
@@ -224,7 +224,7 @@ type Session =
 /**
  * One version's pure part: its spec, its values under the installed schema name, its names, plan and snapshot, the JSON
  * value of its snapshot.json, and each login's served file compiled under it (servedOver), by the login's name, as a
- * served login and as the JSON generate writes (`files`), whose decoder logins an install gives their passwords.
+ * served login, whose decoder logins an install gives their passwords.
  */
 interface VersionPlan {
 	readonly spec: InstallSpec
@@ -235,7 +235,6 @@ interface VersionPlan {
 	readonly snapshot: DeploySnapshot
 	readonly snapshotJson: Fingerprinted
 	readonly served: Readonly<Record<string, ServedLogin<BuiltLogin>>>
-	readonly files: ReadonlyMap<string, unknown>
 }
 
 /** One installed version (VersionPlan), each login's credentials and its layer over its served file. */
@@ -367,10 +366,7 @@ const servedOver = (
 	login: BuiltLogin,
 	snapshot: unknown
 ): Effect.Effect<ServedLogin<BuiltLogin>, ServedRefusal> =>
-	Effect.map(
-		Effect.suspend(() => compileServed(login, snapshot, login.workload)),
-		(json) => served<BuiltLogin>(json, login.name)
-	)
+	Effect.suspend(() => compileServed(login, snapshot, login.workload))
 
 /**
  * The served file of each unheld login (unheldServed) of a planned world, by the fingerprint of the version it was
@@ -443,7 +439,7 @@ const versionPlanOf = (
 			Effect.flatMap(get(built.logins, l.name, "login"), (value) =>
 				Effect.map(
 					Effect.orDie(Effect.suspend(() => compileServed(value, snapshotJson, value.workload))),
-					(json) => [l.name, json] as const
+					(file) => [l.name, file] as const
 				)
 			)
 		)
@@ -455,10 +451,7 @@ const versionPlanOf = (
 			installation: plan.installation,
 			snapshot,
 			snapshotJson,
-			served: Rec.fromEntries(
-				Arr.map(compiled, ([login, json]) => [login, served<BuiltLogin>(json, login)] as const)
-			),
-			files: new Map(compiled)
+			served: Rec.fromEntries(compiled)
 		}
 	})
 

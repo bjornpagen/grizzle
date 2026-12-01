@@ -20,7 +20,7 @@ import { ChildProcess, type ChildProcessSpawner } from "effect/process"
 import pgDriver from "pg"
 import { mismatchFact } from "#adapter/admission/drift.ts"
 import { defineConfig } from "#adapter/config/define.ts"
-import { served } from "#adapter/public/layer.ts"
+import { served } from "#adapter/served/served.ts"
 import { roleNameOf } from "#adapter/served/served.ts"
 import type {
 	GrizzleConfig,
