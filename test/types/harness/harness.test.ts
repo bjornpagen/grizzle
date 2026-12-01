@@ -29,7 +29,6 @@ import {
 export const vocabulary = agreement(vocabularyCases, {
 	situations: vocabularyRequired,
 	notes: vocabularyNotes,
-	checking: "disarmed",
 	program: vocabularyProgram,
 	oracle: { kind: "specification", name: "membership in the drawn vocabulary" },
 	kept: [],
@@ -56,7 +55,6 @@ export const door = agreement(doorCases, {
 	budget: { runs: 120, steered: 200 },
 	situations: doorRequired,
 	notes: doorNotes,
-	checking: "disarmed",
 	program: doorProgram,
 	oracle: { kind: "specification", name: "conformance of a value drawn of the actual's type" },
 	kept: [],

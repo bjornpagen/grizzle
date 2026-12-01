@@ -16,7 +16,6 @@ export const storedKinds = boxAgreement(finite(word(storedKindsBox)), {
 	box: "an insert of host rows stating a stored document from a read's or a string, a parameter, a relation parameter's column and a domain of a document's type, and an insert stating a stored computed numeric from a Numeric, a read's sum or a bigint, and one compared with a numeric",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: storedKindsProgram,
 	oracle: {
 		kind: "specification",

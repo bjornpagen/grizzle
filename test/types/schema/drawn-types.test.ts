@@ -21,7 +21,6 @@ export const drawnTypes = boxAgreement(finite(word(drawnTypesBox)), {
 	box: "every index type with every count type of an ordered family: natural, a domain over smallint, integer and bigint, a domain over a numeric and over a text, and a plain integer, each with a field of the index's type contained in the indexes and they in it",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: drawnTypesProgram,
 	oracle: {
 		kind: "specification",

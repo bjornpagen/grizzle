@@ -20,7 +20,6 @@ export const untyped = boxAgreement(finite(word(untypedBox)), {
 	box: "every builder that captures a list or a record (schema, schema.extend, role, login, workload) by every typing of the lists and records it captures, and the Object.values leak",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: untypedProgram,
 	oracle: { kind: "specification", name: "the box's own typing of each captured list and record" },
 	kept: [],

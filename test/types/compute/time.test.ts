@@ -15,7 +15,6 @@ export const timeTypes = boxAgreement(finite(word(timeBox)), {
 	box: "a zone's wall clock at a bigint, at a closed id of an ordered roster, at an integer, at an instant and at a literal; a date's epoch day and a bigint's; the date of an integer, a bigint and a date epoch day; and what each delivers, a bigint, a number and a CalendarDate",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: timeProgram,
 	oracle: {
 		kind: "specification",

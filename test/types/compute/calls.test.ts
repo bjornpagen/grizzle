@@ -18,7 +18,6 @@ export const calls = boxAgreement(finite(word(callsBox)), {
 	box: "every form a call of a declared function passes an argument of a closed id by: a term, a handle, a name, a code and rows of a query, of its own roster and of another; a query's call of a function of one row, of rows that hold rows, and taking one row; a query's read of a field of a function's one row, of rows of its roster's ids read as its own and as another's, of a value, of one row and of rows that hold rows, and of the fields of a volatile function's row and of a function of rows; and a declaration by its null input, strict, called, unstated and of another spelling, and a strict function's value",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: callsProgram,
 	oracle: {
 		kind: "specification",

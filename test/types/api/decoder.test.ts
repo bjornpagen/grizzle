@@ -4,7 +4,7 @@
  * holds, NoDecoder for a login that serves no live read and DecoderLogin for one that does, which roleNameOf takes with
  * no narrowing, DbLayer.make of L requires a live source (LiveOf) exactly where it does, a login of answered reads and
  * writes none, and AnyLogin's decoder is every arm. Each login is a cell of the box, and so is AnyLogin; a batch's cells are one
- * program, checked armed. Oracle: the decoder of each login's served file, compiled as generate compiles it and read
+ * program, checked disarmed. Oracle: the decoder of each login's served file, compiled as generate compiles it and read
  * off the served value.
  */
 import { word } from "@bjornpagen/testing/dictionary"
@@ -21,7 +21,6 @@ export const decoder = boxAgreement(finite(word(decoderBox)), {
 	box: "a login for each kind of member a login's live reads decide by (none, a ChangeSet alone, two workloads of ChangeSets, a clocked read alone, an answered query, paged query or key beside a ChangeSet, a query, a paged query, a key, a ChangeSet beside a query, an answered query beside a live one), and AnyLogin",
 	situations: [],
 	notes: () => [],
-	checking: "armed",
 	program: decoderProgram,
 	oracle: {
 		kind: "second-implementation",

@@ -27,7 +27,6 @@ export const schemas = agreement(schemaAimed, {
 	budget: { runs: 48, steered: 200 },
 	situations: schemaRequired,
 	notes: (c) => c.notes,
-	checking: "disarmed",
 	program: schemaProgram,
 	oracle: { kind: "second-implementation", name: "the engine's description of each drawn schema" },
 	kept: [
@@ -126,7 +125,6 @@ export const keptFaults = boxAgreement(schemaKeptBox, {
 	box: "every kept fault, each alone on one base",
 	situations: [],
 	notes: (fault) => keptFaultCase(fault).notes,
-	checking: "disarmed",
 	program: (faults, entry) => schemaProgram(Arr.map(faults, keptFaultCase), entry),
 	oracle: { kind: "second-implementation", name: "the engine's description of the kept base" },
 	kept: [],

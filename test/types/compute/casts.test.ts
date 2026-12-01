@@ -16,7 +16,6 @@ export const casts = boxAgreement(finite(word(castsBox)), {
 	box: "every pair of smallint, integer, bigint, numeric, real, double precision, money, exact integer and exact money, a constant of the first, or the exact sum of two, cast into the second",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: castsProgram,
 	oracle: { kind: "second-implementation", name: "the engine's compilation of each cell's cast" },
 	kept: [],

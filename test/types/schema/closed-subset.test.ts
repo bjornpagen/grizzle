@@ -16,7 +16,6 @@ export const closedSubset = boxAgreement(finite(word(closedSubsetBox)), {
 	box: "a relation keyed by a closed id of `only` a subset, one of every handle `except` one, and one of the whole roster, each written at every handle of the roster",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: closedSubsetProgram("addition"),
 	oracle: {
 		kind: "specification",
@@ -59,7 +58,6 @@ export const aClosedIdOfASubsetEquatesToEveryHandleOfItsRoster = boxAgreement(
 		box: "a relation keyed by a closed id of `only` a subset, one of every handle `except` one, and one of the whole roster, each equated to every handle of the roster in a query and a row check",
 		situations: [],
 		notes: () => [],
-		checking: "disarmed",
 		program: closedSubsetProgram("equality"),
 		oracle: {
 			kind: "specification",
@@ -90,7 +88,6 @@ export const aClosedIdOfASubsetIsContainedInASetOverItsRoster = boxAgreement(
 		box: "a relation keyed by a closed id of `only` a subset, one of every handle `except` one, and one of the whole roster, each key's singleton held in a set over the roster of each handle",
 		situations: [],
 		notes: () => [],
-		checking: "disarmed",
 		program: closedSubsetProgram("containment"),
 		oracle: {
 			kind: "specification",

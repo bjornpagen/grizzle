@@ -799,8 +799,9 @@ text match. A type agreement's requirements are its property's situations, which
   (`pnpm kills`) judges on each pin.
 - **Type tests** (`test/types`): properties on the toolchain's runner whose cases are entries of a generated program.
   A batch of cases is one program (`test/support/types/batch/batch.ts`), checked once by tsgo in the batch's own directory,
-  armed or disarmed: disarmed, every `@ts-expect-error` must fail with exactly the diagnostic it names, printing
-  `Refusal<"<message>">` exactly where the directive names that refusal, and no other line may fail. Each diagnostic
+  every directive disarmed: every `@ts-expect-error` must fail with exactly the diagnostic it names, printing
+  `Refusal<"<message>">` exactly where the directive names that refusal, never by a name the program cannot resolve,
+  and no other line may fail. Each diagnostic
   belongs to whoever answers for its line, one case or the batch, so each case's verdict is its own lines' and a
   failing case prints, shrinks and replays alone. A drawn population is an `agreement` (a batched search of its
   generator); a box of the source's own rosters is a `boxAgreement` (an exhaustion of its cells); a type cost gate is an

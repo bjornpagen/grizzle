@@ -15,9 +15,15 @@ export const surface = boxAgreement(finite(word(surfaceBox)), {
 	box: "every kind of the query facade's builders: QueryBuilder, Rule, Finished, Query and Ordered",
 	situations: [],
 	notes: () => [],
-	checking: "armed",
 	program: surfaceProgram,
 	oracle: { kind: "second-implementation", name: "the methods the builders' runtime values carry" },
 	kept: [],
-	kills: []
+	kills: [
+		{
+			file: "packages/engine/src/types/query/query.ts",
+			original: "\tnamed(name: string): Query<S, Head, Ev, P, IHead, Hc, Cx, Arms, At>\n",
+			replacement: "",
+			why: "Query's public type hides named, a method every query's runtime value carries (query/build/query.ts), so a typed caller cannot reach it; the program's Query cell fails."
+		}
+	]
 })

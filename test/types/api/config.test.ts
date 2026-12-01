@@ -20,7 +20,6 @@ export const config = boxAgreement(finite(word(configBox)), {
 	box: "each block's keys, each transport's by its kind, every setting of the reader's rosters left out and a stranger in each block over either transport, and every setting of the other transport's kind beside each, for a login whose role reads no context and one whose role reads Session; every transport, password or none, verify and driver by login; and every config by the login it names",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: configProgram,
 	oracle: {
 		kind: "second-implementation",

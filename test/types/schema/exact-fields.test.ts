@@ -15,7 +15,6 @@ export const exactFields = boxAgreement(finite(word(exactFieldsBox)), {
 	box: "an exact field's descriptor type, an insert of host rows of its host value and of another, a query member's exact sums into it and into a plain field, its own arithmetic written back, a parameter and a literal compared with it, a generated field of it, and a domain over it",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: exactFieldsProgram,
 	oracle: {
 		kind: "specification",

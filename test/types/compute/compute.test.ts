@@ -31,7 +31,6 @@ export const compute = agreement(computeAimed, {
 	situations: computeSituations,
 	budget: { runs: 150, steered: computeSteeredCases },
 	notes: computeReached,
-	checking: "disarmed",
 	program: computeProgram,
 	oracle: {
 		kind: "second-implementation",
@@ -121,7 +120,6 @@ export const computeKeptCases = boxAgreement(computeKept, {
 	box: "every kept scalar case",
 	situations: computeKeptRequired,
 	notes: computeReached,
-	checking: "disarmed",
 	program: computeProgram,
 	oracle: {
 		kind: "second-implementation",

@@ -17,7 +17,6 @@ export const boundArguments = boxAgreement(finite(word(boundBox)), {
 	box: "every form of rows argument a call of a declared function passes, by Fn.rows and by Fn.row: a query of no parameters; a query of a scalar parameter unbound, unbound beside its caller's parameter of its name, and bound to the caller's parameter, a variable and a constant; a query of a relation parameter unbound and bound to the caller's; a union whose second arm, a take whose count and an attachment whose child reads a parameter, each unbound and bound; and a query of no parameters beside a value argument of the caller's parameter",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: boundProgram,
 	oracle: { kind: "second-implementation", name: "the engine's compile of each cell's query" },
 	kept: [],

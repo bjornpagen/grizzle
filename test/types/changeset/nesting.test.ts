@@ -18,7 +18,6 @@ export const nesting = boxAgreement(finite(word(nestingBox)), {
 	box: "every form of member type (interface, alias, intersection) by every chain of one to three node member types, every back edge of the last, and every field a type states beyond its nesting's, or none",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: nestingProgram,
 	oracle: { kind: "specification", name: "the box's rule over the types each case declares" },
 	kept: [],

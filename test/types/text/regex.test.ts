@@ -3,7 +3,7 @@
  * pattern, drawn from a family's strings and walks of the pattern's own NFA, inhabits `Infer` of its str.regex, and
  * every value two admitted patterns of one family both accept inhabits `Infer` of their str.and; and so does every
  * handwritten pattern's and every kept pattern's, each a box checked whole on every run. Each case is a block of one
- * program a batch checks armed, which must raise no diagnostic. Oracle: ECMAScript's own matcher. The witnesses
+ * program a batch checks, which must raise no diagnostic. Oracle: ECMAScript's own matcher. The witnesses
  * reach every family with a member, and the empty string as a member of a handwritten pattern.
  */
 import { agreement, boxAgreement } from "#test/support/types/batch/agreement.ts"
@@ -21,7 +21,6 @@ import { keptPatterns, handwrittenPatterns } from "#test/types/text/regex.dictio
 export const contained = agreement(containedCases, {
 	situations: containedSituations,
 	notes: containedNotes,
-	checking: "armed",
 	program: containedProgram,
 	oracle: { kind: "second-implementation", name: "ECMAScript's own matcher" },
 	kept: [],
@@ -33,7 +32,6 @@ export const kept = boxAgreement(keptPatterns, {
 	box: "every kept pattern and the members its host type once refused",
 	situations: [],
 	notes: () => [],
-	checking: "armed",
 	program: keptProgram,
 	oracle: { kind: "second-implementation", name: "ECMAScript's own matcher" },
 	kept: [],
@@ -57,7 +55,6 @@ export const handwritten = boxAgreement(handwrittenPatterns, {
 	box: "every handwritten pattern of the regex families the engine admits",
 	situations: [],
 	notes: () => [],
-	checking: "armed",
 	program: handwrittenProgram,
 	oracle: { kind: "second-implementation", name: "ECMAScript's own matcher" },
 	kept: [],

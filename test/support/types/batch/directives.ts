@@ -17,11 +17,13 @@ export const lineKey = (p: FileLine): string => `${p.file}:${p.line}`
  *   code is itself the claim, as TS2590 is of TypeScript's union limit;
  * - `refusal`, `// @ts-expect-error -- refusal: <message>`: the line does not compile, and a diagnostic of it prints the
  *   refusal grizzle's type names, `Refusal<"<message>">`, one of the vocabulary (core/refusals.ts), whatever its code;
- * - `refused`, `// @ts-expect-error -- refused: <why>`: the line does not compile, whatever diagnostic the checker
- *   raises there, and prints no refusal;
+ * - `refused`, `// @ts-expect-error -- refused: <why>`: the line does not compile, whatever diagnostic of its types
+ *   the checker raises there, and prints no refusal;
  * - `twin`, `// @ts-expect-error -- twin <label>: <why>`: the line does not compile, and every line of its label in the
  *   unit raises the same diagnostics, each code with the refusal it prints: one probe written at two places, so the
  *   verdict of one is the other's oracle.
+ * Under every claim but a code, a line that raises a name the program cannot resolve (batch.ts unresolvedCodes)
+ * contradicts it: a typo or a vanished import refuses nothing a probe's types decide.
  */
 export type Claim =
 	| { readonly kind: "code"; readonly code: string; readonly reason: string }

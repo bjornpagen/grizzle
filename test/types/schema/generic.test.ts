@@ -20,7 +20,6 @@ export const generic = boxAgreement(finite(word(genericBox)), {
 	box: "every construct over each shape of its source family (members, indexed members, owners, trees), and every fault over each shape whose relations share one heading",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: genericProgram,
 	oracle: {
 		kind: "second-implementation",

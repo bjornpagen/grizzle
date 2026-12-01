@@ -20,7 +20,6 @@ export const access = agreement(accessCases, {
 	budget: { runs: 60, steered: 200 },
 	situations: accessRequired,
 	notes: (c) => c.notes,
-	checking: "disarmed",
 	program: accessProgram,
 	oracle: { kind: "second-implementation", name: "the engine's reading of each drawn role" },
 	kept: [],

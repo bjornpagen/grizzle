@@ -16,7 +16,6 @@ export const rosterGeneric = boxAgreement(finite(word(rosterGenericBox)), {
 	box: "a helper generic over closed relations whose headings differ only in a closed id's roster, instantiated at each: over an ordered roster, an unordered one and another ordered one",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: rosterGenericProgram,
 	oracle: { kind: "second-implementation", name: "the join written by hand over each relation" },
 	kept: [],

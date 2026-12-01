@@ -18,7 +18,6 @@ export const noServedStatementIsDdl = boxAgreement(finite(word(servedDdlBox)), {
 	box: "each statement family of SqlStatement (Dml, Ddl, TransactionControl, FillStored) through each door that holds a served statement's AST, and the PL/pgSQL statement's kinds",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: servedDdlProgram,
 	oracle: {
 		kind: "specification",

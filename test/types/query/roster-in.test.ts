@@ -18,7 +18,6 @@ export const rosterIn = boxAgreement(finite(word(rosterInBox)), {
 	box: "a rule over a roster status, its mirror and a text label, its WHERE a membership test alone, by Logic.in, in a conjunction, in a disjunction, twice, as one of two predicates either of which runs, with an equated variable found, or over the text term",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: rosterInProgram,
 	oracle: { kind: "specification", name: "the WHERE's own restriction of the roster term" },
 	kept: [],

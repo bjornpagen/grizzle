@@ -21,7 +21,6 @@ import { agreement } from "#test/support/types/batch/agreement.ts"
 export const workload = agreement(workloadCases, {
 	situations: workloadRequired,
 	notes: (c) => c.notes,
-	checking: "disarmed",
 	program: workloadProgram,
 	oracle: {
 		kind: "second-implementation",

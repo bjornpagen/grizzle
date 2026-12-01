@@ -17,7 +17,6 @@ export const unionJoin = boxAgreement(finite(word(unionJoinBox)), {
 	box: "a union of four arms of one heading and a further arm: one that meets them, one whose field meets none, one whose field some deliver at another type, one of another heading told from none, one attached beside their heading",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: unionJoinProgram,
 	oracle: {
 		kind: "second-implementation",

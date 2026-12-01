@@ -21,7 +21,6 @@ export const semiJoin = boxAgreement(finite(word(semiJoinBox)), {
 	box: "every node kind of the IR's roster (rel.ts relKinds), built, and the editor's cell",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: semiJoinProgram,
 	oracle: {
 		kind: "specification",

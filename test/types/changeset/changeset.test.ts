@@ -35,7 +35,6 @@ export const changeSet = agreement(changeSetAimed, {
 		...changeSetRequired
 	],
 	notes: changeSetReached,
-	checking: "disarmed",
 	program: changeSetProgram,
 	oracle: {
 		kind: "second-implementation",

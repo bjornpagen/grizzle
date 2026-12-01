@@ -4,7 +4,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { type Aimed, aimed, element, type Gen } from "@bjornpagen/testing/gen"
 import type { Source } from "@bjornpagen/testing/source"
 import { keep, type Swarm, swarm, swarmChoice } from "@bjornpagen/testing/swarm"
-import { Array as Arr, Effect, Option, pipe, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Data, Effect, Option, pipe, Record as Rec, String as Str } from "effect"
 import { catchCompileError } from "#compiler/core/canonical.ts"
 import { headingsOf } from "#compiler/core/decoder.ts"
 import type { CompileReason } from "#compiler/core/errors.ts"
@@ -3643,11 +3643,23 @@ const cardinalityOf = (
 /** The root of a compiled query, whose meta states what the engine proves of it. */
 type RootOf = QueryTemplate["analyzed"]["roots"][0]
 
+/**
+ * The engine refusing a query at no site of its fault: of a query as drawn, the generator's defect, and of the same
+ * query with its filters in the other order (reorderedVerdicts), a verdict the order moved.
+ */
+class StrayRefusal extends Data.TaggedError("StrayRefusal")<{
+	readonly fault: Planted
+	readonly what: string
+	readonly message: string
+}> {}
+
 const verdictOf = (spec: QuerySpec, source: string): Verdict => {
 	const failed = (what: string): never => {
-		throw new Error(
-			`the engine refuses a drawn query at no site of its fault (${spec.fault}), a defect of the generator: ${what}\n${source}`
-		)
+		throw new StrayRefusal({
+			fault: spec.fault,
+			what,
+			message: `the engine refuses a drawn query at no site of its fault (${spec.fault}), a defect of the generator: ${what}\n${source}`
+		})
 	}
 	const variants = flagVariants(spec)
 	const compiled = Arr.map(variants, (variant) =>
@@ -4454,14 +4466,21 @@ export const faultsRequired: ReadonlyArray<Reached<AgreementNote | FaultNote>> =
 /**
  * A case's verdict as written and with each rule's filters, and every connective's operands, in the other order
  * (reordered): the two must be one, since the order of a rule's filters is no part of what it means, so a value two
- * filters fix a variable to is one value whichever comes first.
+ * filters fix a variable to is one value whichever comes first. The written query's verdict is the case's, drawn at
+ * one of its fault's sites; an engine that refuses the reordered one at no site of its fault has moved the verdict, and
+ * the property's failure says so, where it was reported as the generator's defect.
  */
 export const reorderedVerdicts = (
 	c: AgreementCase
-): Readonly<{ written: string; reordered: string }> => ({
-	written: verdictText(c.verdict),
-	reordered: verdictText(verdictOf(reordered(c.spec), c.source))
-})
+): Readonly<{ written: string; reordered: string }> => {
+	const turned = Result.catchSignal(StrayRefusal, () => verdictOf(reordered(c.spec), c.source))
+	return {
+		written: verdictText(c.verdict),
+		reordered: turned.ok
+			? verdictText(turned.value)
+			: `refused at no site of its fault (${turned.error.fault}): ${turned.error.what}`
+	}
+}
 
 /** The evidence program's prelude (test/support/programs/evidence.ts), every name its modules read. */
 const prelude = await Effect.runPromise(preludeAt("test/support/programs/evidence.ts"))

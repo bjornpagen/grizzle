@@ -20,7 +20,6 @@ export const callKeys = boxAgreement(finite(word(callKeysBox)), {
 	box: "a row keyed by its id matched with each call at its fields (its cell's arm, its list's tokens, pieces, rest, path, target within its base and split at its last comma, a series of its ends, a declared function's rows and a field of a declared function's row), its id pinned by a parameter or not, and a numbered call's place delivered, fixed to a literal or dropped",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: callKeysProgram,
 	oracle: { kind: "second-implementation", name: "the engine's verdict on each cell's query" },
 	kept: [],

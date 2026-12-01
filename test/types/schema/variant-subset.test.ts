@@ -17,7 +17,6 @@ export const aVariantOverASubsetIsTheUnionOfItsArms = boxAgreement(finite(word(v
 	box: "a variant whose arms name two of its roster's four handles, out of the roster's order, a value of it written and made at every handle of the roster",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: variantSubsetProgram,
 	oracle: {
 		kind: "specification",

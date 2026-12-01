@@ -22,7 +22,6 @@ export const genericBase = boxAgreement(finite(word(genericBaseBox)), {
 	box: "every content of a level (its own relations, a containment into the bound's relation or into one above it, a relation named as the bound's or as one above it, a derived relation over the bound, the bound's relation listed again), over a base parameter bounded by SchemaOver<Root> and by AnySchema, instantiated over Root and over Graded above it, beside the same level over the built base",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: genericBaseProgram,
 	oracle: {
 		kind: "specification",

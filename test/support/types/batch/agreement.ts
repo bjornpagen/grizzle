@@ -14,7 +14,6 @@ import {
 import { Scratch } from "@bjornpagen/testing/resources"
 import { Array as Arr, Effect } from "effect"
 import {
-	type Checking,
 	caseOwned,
 	checkedBatch,
 	type Entry,
@@ -40,7 +39,6 @@ export type AgreementSpec<C, F extends string> = Omit<
 	Readonly<{
 		/** What a case reaches: each feature it notes, and each pair of features it reaches together. */
 		notes: (value: C) => Iterable<Reached<F>>
-		checking: Checking
 		/** The program of a batch's cases, each case's lines owned by its place among them. */
 		program: (cases: Arr.NonEmptyReadonlyArray<C>, entry: Entry) => Program
 	}>
@@ -114,7 +112,6 @@ const checkAllOf =
 			const verdicts: ReadonlyArray<Effect.Effect<void, AgreementFailure>> = yield* checkedBatch(
 				checkout,
 				dir,
-				spec.checking,
 				cases.length,
 				(entry) =>
 					spec.program(

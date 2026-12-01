@@ -17,7 +17,6 @@ export const explicitEvidence = boxAgreement(finite(word(explicitEvidenceBox)), 
 	box: "each public type that takes an evidence, a query, an ordered query and a finished arm, written with an Evidence and with three evidences that are none",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: explicitEvidenceProgram,
 	oracle: {
 		kind: "second-implementation",

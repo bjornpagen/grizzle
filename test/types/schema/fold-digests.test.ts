@@ -16,7 +16,6 @@ export const foldDigests = boxAgreement(finite(word(foldDigestsBox)), {
 	box: "a concat fold naming its running texts or their digests, and a sum fold naming a generated before, after or end",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: foldDigestsProgram,
 	oracle: {
 		kind: "specification",

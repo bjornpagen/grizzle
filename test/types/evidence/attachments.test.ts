@@ -31,7 +31,6 @@ import { agreement } from "#test/support/types/batch/agreement.ts"
 export const attachments = agreement(attachAimed, {
 	situations: attachRequired,
 	notes: (c) => c.notes,
-	checking: "disarmed",
 	program: attachProgram,
 	oracle: {
 		kind: "second-implementation",

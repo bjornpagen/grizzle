@@ -4,7 +4,7 @@
  * decode's, and indexesOf's, is
  * Effect's Result of its own success and failure, and neither shape of the engine's own Result (core/result.ts Ok and
  * Err) is assignable to it, so a caller reads one Result. Each answer is a cell of the box; a batch's cells are one
- * program, checked armed. Oracle: the specification, one public Result.
+ * program, checked disarmed. Oracle: the specification, one public Result.
  */
 import { word } from "@bjornpagen/testing/dictionary"
 import { finite } from "@bjornpagen/testing/gen"
@@ -17,7 +17,6 @@ export const results = boxAgreement(finite(word(resultsBox)), {
 	box: "every answer a public reader gives that can refuse with a value: codecText's text, rowEvaluator's compile, an admission, a generated value, a check's verdict, a selection, insertPreview's compile, a preview, factsDecoder's compile, a decode and indexesOf's index map",
 	situations: [],
 	notes: () => [],
-	checking: "armed",
 	program: resultsProgram,
 	oracle: { kind: "specification", name: "grizzle answers one Result, Effect's" },
 	kept: [],

@@ -4,7 +4,7 @@
  * (generate's "the configuration has no setting ..." at its configuration stage) is refused where it is written: each
  * setting left out, and a setting no configuration has beside them all, qti-pie's `domains` among them, which
  * typechecked while defineConfig's one type parameter took every subtype of its configuration. Each configuration is a
- * cell of the box; a batch's cells are one program, checked armed. Oracle: the loader's roster (cli/errors.ts
+ * cell of the box; a batch's cells are one program, checked disarmed. Oracle: the loader's roster (cli/errors.ts
  * configSettings, cli/config.ts onlyKeys).
  */
 import { word } from "@bjornpagen/testing/dictionary"
@@ -18,7 +18,6 @@ export const configSettingsAgree = boxAgreement(finite(word(configSettingsBox)),
 	box: "every setting, each one left out, and a setting no configuration has beside them all",
 	situations: [],
 	notes: () => [],
-	checking: "armed",
 	program: configSettingsProgram,
 	oracle: {
 		kind: "specification",

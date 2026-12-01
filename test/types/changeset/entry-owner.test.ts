@@ -19,7 +19,6 @@ export const entryOwner = boxAgreement(finite(word(entryOwnerBox)), {
 	box: "every declared case of the entry-owner box: what the entry's head holds of the family, its filter, the op and the fact",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: entryOwnerProgram,
 	oracle: {
 		kind: "second-implementation",

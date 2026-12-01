@@ -18,7 +18,6 @@ export const refiningContainment = boxAgreement(finite(word(refiningBox)), {
 	box: "every pair of ten types: int8, natural, a domain over each, a clock and a stored instant, int4, a closed id of each of two rosters of the same handles, and a domain over the first's",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: refiningProgram,
 	oracle: {
 		kind: "specification",

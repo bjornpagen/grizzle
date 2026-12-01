@@ -17,7 +17,6 @@ export const hosted = boxAgreement(finite(word(hostedBox)), {
 	box: "every scalar function computeSpecs marks check false but widthBucket, abs, and a declared function's call, each in a row check of a stored relation, a domain predicate, a generated field, a row check of a derived relation and a selection",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: hostedProgram,
 	oracle: {
 		kind: "specification",

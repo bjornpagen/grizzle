@@ -11,7 +11,7 @@
  * the query's own records under either reading, HeadOf and ImmediateHeadOf; each relation's facts, but its key and its
  * arrays' counts, are the query's records at its level, but their attachments and head literals: a domain's brand, a
  * closed id's handles and each column's host type kept; and insertAll over the level takes their insert (recordsFacts).
- * A batch's cases are one program, checked armed. Oracle: the engine's records of each drawn query.
+ * A batch's cases are one program, checked disarmed. Oracle: the engine's records of each drawn query.
  */
 import type { Reached } from "@bjornpagen/testing/features"
 import { Array as Arr, Option } from "effect"
@@ -98,7 +98,6 @@ export const recordsAgree = agreement(statedShapeGen, {
 		"a stated name above a repeated name"
 	] satisfies ReadonlyArray<Reached<RecordsFeature>>,
 	notes,
-	checking: "armed",
 	program: recordsProgram,
 	oracle: { kind: "second-implementation", name: "the engine's records of each drawn query" },
 	kept: [],

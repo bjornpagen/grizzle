@@ -85,7 +85,7 @@ export const projectTasks = (token: string, project: string) =>
 	})
 
 export const tokenless =
-	// @ts-expect-error -- TS2345: Property 'token' is missing in type '{}' but required in type '{ readonly token: string; }'.
+	// @ts-expect-error -- refused: Db.open of a role that reads the token takes the token
 	gRuntime.Db.open(TrackerServed.roles.teammate, {})
 
 const UsageServed = gRuntime.served<typeof UsageApi>(usageFile, "usage_api")

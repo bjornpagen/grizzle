@@ -15,7 +15,6 @@ export const take = boxAgreement(finite(word(takeBox)), {
 	box: "Ordered.take(k) and approximateNearest({ by, take }) by every spelling of the bound: number literals in range, at each range's edge and past it, zero, a negative, a fraction and an exponent's; a union of literals; a widened number; and for Ordered.take a parameter's declared name, a name of other characters, the empty name and a widened string",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: takeProgram,
 	oracle: {
 		kind: "second-implementation",

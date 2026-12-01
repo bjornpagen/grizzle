@@ -29,7 +29,6 @@ export const parameter = boxAgreement(finite(word(parameterBox)), {
 	box: "every schema of the probe (comments within the nodes, and one for every node) by every delivery (array, option, one), and each schema's comment keyed by an equality with the node's id",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: parameterProgram,
 	oracle: {
 		kind: "second-implementation",

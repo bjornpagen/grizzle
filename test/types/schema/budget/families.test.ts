@@ -44,7 +44,6 @@ export const invariance = boxAgreement(familyProbes, {
 	box: "every probe of the 2,040-family program against its twin",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: familyProgram,
 	oracle: {
 		kind: "second-implementation",

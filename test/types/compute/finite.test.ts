@@ -21,7 +21,6 @@ export const finiteGuards = boxAgreement(finite(word(finiteBox)), {
 	box: "Num.isFinite, a guarded and an unguarded bigint cast, a bigint cast under Num.within and Num.minScale, each over numeric, numeric(10, 2), numeric(18, 0), numeric(19, 0), double precision and a double's numeric",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: finiteProgram,
 	oracle: {
 		kind: "specification",

@@ -22,7 +22,6 @@ export const regex = agreement(regexCases, {
 	budget: { runs: 120, steered: 200 },
 	situations: regexRequired,
 	notes: regexNotes,
-	checking: "disarmed",
 	program: regexProgram,
 	oracle: {
 		kind: "second-implementation",

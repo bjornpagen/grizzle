@@ -21,7 +21,6 @@ export const invariance = boxAgreement(statementProbes, {
 	box: "every probe of the 2,000-relation schema against its twin",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: statementProgram,
 	oracle: {
 		kind: "second-implementation",

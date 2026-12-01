@@ -20,7 +20,6 @@ export const invariance = boxAgreement(skeletonProbes, {
 	box: "every probe of the 200-relation ChangeSet program against its twin",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: skeletonProgram,
 	oracle: {
 		kind: "second-implementation",

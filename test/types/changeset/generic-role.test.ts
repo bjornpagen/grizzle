@@ -23,7 +23,6 @@ export const genericRole = boxAgreement(finite(word(genericRoleBox)), {
 	box: "a program over Root and one over Graded, each taken over RootWriter, GradedWriter, SittingWriter (a role over Graded holding Root's relation alone) and ElsewhereWriter, the role built, or a parameter bounded by RoleOver<Root>, RoleOver<Graded> or AnyRole",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: genericRoleProgram,
 	oracle: {
 		kind: "specification",

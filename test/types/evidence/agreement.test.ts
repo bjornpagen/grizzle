@@ -77,7 +77,6 @@ import { argumentBox, admissionBox } from "#test/types/evidence/agreement.dictio
 export const evidence = agreement(evidenceSpace, {
 	situations: evidenceRequired,
 	notes: agreementReached,
-	checking: "disarmed",
 	program: evidenceProgram,
 	oracle: { kind: "second-implementation", name: "the engine's verdict on each drawn query" },
 	kept: [
@@ -201,7 +200,6 @@ export const evidence = agreement(evidenceSpace, {
 export const faults = agreement(faultSpace, {
 	situations: faultsRequired,
 	notes: agreementReached,
-	checking: "disarmed",
 	program: faultProgram,
 	oracle: { kind: "second-implementation", name: "the engine's verdict on each faulted query" },
 	kept: [
@@ -262,7 +260,6 @@ export const admission = boxAgreement(admissionBox, {
 	box: "every position against every constant kind, under every value and stage of the kind; every combinator over every shape under every wrapper; every level, relation source, write binding and negation place of the scope axis",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: (cells, entry) => admissionProgram(cells, evidencePrelude(entry)),
 	oracle: {
 		kind: "second-implementation",
@@ -340,7 +337,6 @@ export const argumentForms = boxAgreement(argumentBox, {
 	box: "every parameter shape against every form of argument it has one of",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: (cells, entry) => argumentProgram(cells, evidencePrelude(entry)),
 	oracle: { kind: "second-implementation", name: "the runtime's reading of each argument" },
 	kept: [],

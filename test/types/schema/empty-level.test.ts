@@ -15,7 +15,6 @@ export const emptyLevel = boxAgreement(finite(word(emptyLevelBox)), {
 	box: "a read over the empty level served by a role holding nothing of the base and by one holding it whole, its rows committed by the first, one bound to a relation parameter of a read over the base, one a role's query entry, and one bound by a rule's parameters and matched by a rule over the first role, den's census, and over the base's extension, and reads of the base's relation over the base and over an extension of no relation of its own, served by the first and matched by a rule over it",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: emptyLevelProgram,
 	oracle: {
 		kind: "specification",

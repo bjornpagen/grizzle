@@ -3,7 +3,7 @@
  * of its own program, over a role of the program's level and over a role of an extension of it, for every kind of
  * served program, each read kind's explain fails with its read's error, and each kind's handle holds a watch exactly
  * where its program is live, an answered read's none. Each pairing is a cell of the box, and so is each explain and each
- * watch; a batch's cells are one program, checked armed. Oracle: whether the handle is of the function's own program,
+ * watch; a batch's cells are one program, checked disarmed. Oracle: whether the handle is of the function's own program,
  * and whether its program is live.
  */
 import { word } from "@bjornpagen/testing/dictionary"
@@ -21,7 +21,6 @@ export const handle = boxAgreement(finite(word(handleBox)), {
 	box: "every kind of served program (a query, a paged query, a key, an answered query, paged query and key, a ChangeSet of query members, one of array members) by a Db of the level and of its extension by the function's own program's handle and the other's, each read kind's explain, and each kind's watch",
 	situations: [],
 	notes: () => [],
-	checking: "armed",
 	program: handleProgram,
 	oracle: {
 		kind: "specification",

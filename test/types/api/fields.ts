@@ -10,23 +10,26 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  * refuses the term as its argument's type, where its builder refuses it at run time, a term being no descriptor the
  * registry owns.
  *
- * The oracle: a term is never a field. Each cell's line is refused, `refused`: it does not compile, whichever
- * diagnostic the checker elaborates the reader's parameter to, a member missing from an object literal or an argument
- * the parameter does not admit, which is the checker's choice and no part of the law.
+ * The oracle: a term is never a field. Each cell is two lines of one reader, its field written once as int8 and once
+ * as the term over int8: the first compiles and the second is refused, `refused`, whichever diagnostic the checker
+ * elaborates the reader's parameter to, a member missing from an object literal or an argument the parameter does not
+ * admit, which is the checker's choice and no part of the law. The lines differ at the term alone, so the refusal is
+ * the term's: a reader the program cannot name, or a line ill-formed elsewhere, breaks the admitted line too, an error
+ * no directive claims.
  */
 
-/** Each reader of the box, by its line over the batch's term. */
+/** Each reader of the box, by its line over a field written `x`. */
 const readers = {
-	"a relation's field": 'relation("T", { id: term }, ["id"])',
-	"a generated relation's written field":
-		'relation.generated("T", { id: term }, ["id"], () => ({}))',
-	"accumulated's type": "accumulated(term, 0n)",
-	"generated's type":
-		'relation.generated("T", { id: Id, n: int8 }, ["id"], (r) => ({ g: generated(term, r.n) }))',
-	"a domain's base": 'domain<typeof probeKey>()("C", term, (v) => Logic.gt(v, 0n))',
-	"codecText's field": "codecText(term)",
-	"lexicalForm's type": "lexicalForm(term)",
-	"lexical's type": "lexical(term)"
+	"a relation's field": (x: string) => `relation("T", { id: ${x} }, ["id"])`,
+	"a generated relation's written field": (x: string) =>
+		`relation.generated("T", { id: ${x} }, ["id"], () => ({}))`,
+	"accumulated's type": (x: string) => `accumulated(${x}, 0n)`,
+	"generated's type": (x: string) =>
+		`relation.generated("T", { id: Id, n: int8 }, ["id"], (r) => ({ g: generated(${x}, r.n) }))`,
+	"a domain's base": (x: string) => `domain<typeof probeKey>()("C", ${x}, (v) => Logic.gt(v, 0n))`,
+	"codecText's field": (x: string) => `codecText(${x})`,
+	"lexicalForm's type": (x: string) => `lexicalForm(${x})`,
+	"lexical's type": (x: string) => `lexical(${x})`
 } as const
 
 type Reader = keyof typeof readers
@@ -46,7 +49,7 @@ export const fieldsBoxItems: Arr.NonEmptyReadonlyArray<Reader> = [
 /** The program's prelude (test/support/programs/fields.ts). */
 const prelude = await Effect.runPromise(preludeAt("test/support/programs/fields.ts"))
 
-/** The term every cell passes where its reader takes a field: a bigint literal, of a type every reader admits. */
+/** The term every cell passes where its reader takes a field: a bigint literal over int8, the field it passes beside. */
 const fieldsHeader: ReadonlyArray<string> = [
 	"export const term = Type.literal(int8, 1n)",
 	'export const probeKey = Symbol("Probe")',
@@ -65,8 +68,9 @@ export const fieldsProgram = (cells: Arr.NonEmptyReadonlyArray<Reader>, entry: E
 				owner: caseOwned(at),
 				lines: [
 					`// ${reader}`,
+					`export const f${at} = ${readers[reader]("int8")}`,
 					"// @ts-expect-error -- refused: a term is no field",
-					`export const r${at} = ${readers[reader]}`
+					`export const r${at} = ${readers[reader]("term")}`
 				]
 			}))
 		]

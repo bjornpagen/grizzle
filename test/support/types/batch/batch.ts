@@ -29,9 +29,9 @@ import {
  * sources' type graph is most of a small program's check, so a batch amortizes it over its cases, and a failing case
  * still prints, shrinks and replays alone (a batch of one).
  *
- * A program is checked armed, as written, or disarmed: every directive (directives.ts Claim) disarmed, so its line
- * must raise an error, and the error must hold what the directive claims of it (a code, a refusal grizzle's type names,
- * no refusal unnamed, or its twins' diagnostics), and no line under no directive may raise one. A program's directory
+ * A program is checked with every directive (directives.ts Claim) disarmed, so its line must raise an error, and the
+ * error must hold what the directive claims of it (a code, a refusal grizzle's type names, no refusal unnamed, or its
+ * twins' diagnostics, and never a name the program cannot resolve), and no line under no directive may raise one. A program's directory
  * resolves packages as the repository's root does (its node_modules is the root's), its tsconfig extends the
  * repository's base configuration with the compiler's strictness alone (no Effect language service, no truncation, no
  * build info), and a module reaches a repository file through the specifier its Entry spells.
@@ -58,9 +58,6 @@ export type ProgramModule = Readonly<{ file: string; parts: ReadonlyArray<Part> 
 /** A batch's program: its modules, the compiler's root files. */
 export type Program = Arr.NonEmptyReadonlyArray<ProgramModule>
 
-/** How a program is checked: as written, or with every directive disarmed. */
-export type Checking = "armed" | "disarmed"
-
 /** How a program spells the repository path `path` as a module specifier, from the program's directory. */
 export type Entry = (path: string) => string
 
@@ -76,6 +73,7 @@ export type Problem =
 	| Readonly<{ kind: "code"; at: FileLine; claimed: string; raised: ReadonlyArray<string> }>
 	| Readonly<{ kind: "refusal missing"; at: FileLine; refusal: string }>
 	| Readonly<{ kind: "refusal unnamed"; at: FileLine; printed: string }>
+	| Readonly<{ kind: "unresolved"; at: FileLine; raised: ReadonlyArray<string> }>
 	| Readonly<{ kind: "twin alone"; label: string; at: FileLine }>
 	| Readonly<{
 			kind: "twins differ"
@@ -92,6 +90,8 @@ const problemText = (problem: Problem): string => {
 			return `${lineKey(problem.at)}: the diagnostic carries no Refusal<"${problem.refusal}">`
 		case "refusal unnamed":
 			return `${lineKey(problem.at)}: the diagnostic carries ${problem.printed}: name it, "// @ts-expect-error -- refusal: <message>"`
+		case "unresolved":
+			return `${lineKey(problem.at)}: raises ${Arr.join(problem.raised, ", ")}, a name the program cannot resolve, which refuses nothing its directive claims`
 		case "twin alone":
 			return `${lineKey(problem.at)}: twin ${problem.label} stands on this line alone, which compares it with nothing`
 		case "twins differ":
@@ -267,9 +267,34 @@ const signatureAt = (errors: ReadonlyArray<ErrorDiagnostic>, at: FileLine): Read
 	)
 
 /**
+ * TypeScript's diagnostics of a name it cannot resolve: an identifier, a namespace, a module or a module's member no
+ * declaration has, with or without a suggestion (diagnosticMessages.json). A line refused by one of them is a program
+ * naming what does not exist, a typo or an import gone, never a type refusing a value, so no claim but the code's own is
+ * met by it.
+ */
+const unresolvedCodes: ReadonlySet<string> = new Set([
+	"TS2304",
+	"TS2305",
+	"TS2307",
+	"TS2503",
+	"TS2552",
+	"TS2580",
+	"TS2581",
+	"TS2582",
+	"TS2583",
+	"TS2584",
+	"TS2613",
+	"TS2614",
+	"TS2694",
+	"TS2724",
+	"TS18004"
+])
+
+/**
  * What each directive's line contradicts in its own claim (directives.ts Claim): a code other than the one claimed, a
- * named refusal the line does not print, or a refusal it prints that the directive does not name. A line that raises
- * nothing is the expected/actual mismatch of its owner, never a problem of its own.
+ * named refusal the line does not print, a refusal it prints that the directive does not name, or, under any claim but
+ * a code, a name it cannot resolve (unresolvedCodes), so that a refusal is met by the probe's types alone. A line that
+ * raises nothing is the expected/actual mismatch of its owner, never a problem of its own.
  */
 const contradicted = (
 	directives: ReadonlyArray<Directive>,
@@ -288,6 +313,11 @@ const contradicted = (
 				]
 			})
 		const claim = directive.claim
+		const unresolved = Arr.filter(codes, (code) => unresolvedCodes.has(code))
+		const resolves: ReadonlyArray<Problem> =
+			claim.kind === "code" || !Arr.isReadonlyArrayNonEmpty(unresolved)
+				? []
+				: [{ kind: "unresolved", at, raised: unresolved }]
 		switch (claim.kind) {
 			case "code":
 				return [
@@ -297,14 +327,17 @@ const contradicted = (
 					...unnamed()
 				]
 			case "refusal":
-				return !Arr.isReadonlyArrayNonEmpty(matched) ||
+				return [
+					...(!Arr.isReadonlyArrayNonEmpty(matched) ||
 					Arr.some(matched, (e) => Str.includes(printedRefusal(claim.refusal))(e.text))
-					? []
-					: [{ kind: "refusal missing", at, refusal: claim.refusal }]
+						? []
+						: [{ kind: "refusal missing", at, refusal: claim.refusal } satisfies Problem]),
+					...resolves
+				]
 			case "refused":
-				return unnamed()
+				return [...unnamed(), ...resolves]
 			case "twin":
-				return []
+				return resolves
 		}
 	})
 
@@ -377,11 +410,12 @@ class DirectiveUnreadable extends Data.TaggedError("DirectiveUnreadable")<{
 const ambientDeclarations = ["packages/grizzle/src/cli/config-module.d.ts"] as const
 
 /**
- * Writes `program` into `dir`, checked as `checking` says: its modules, a package.json that makes them modules, its
+ * Writes `program` into `dir`, every directive disarmed (directives.ts disarm), so the checker reports each line it
+ * claims and the batch judges the claim: its modules, a package.json that makes them modules, its
  * node_modules (the repository root's), and its tsconfig over its modules and the packages' ambient declarations
  * (ambientDeclarations), extending the root's base configuration.
  */
-const place = (root: string, dir: string, program: Program, checking: Checking) =>
+const place = (root: string, dir: string, program: Program) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
@@ -407,22 +441,19 @@ const place = (root: string, dir: string, program: Program, checking: Checking) 
 			Effect.gen(function* () {
 				const owners = ownersOf(module)
 				const text = moduleText(module)
-				const armed =
-					checking === "disarmed"
-						? yield* Effect.try({
-								try: () => disarm(module.file, text),
-								catch: (thrown) =>
-									new DirectiveUnreadable({
-										reason: Error.isError(thrown) ? thrown.message : String(thrown)
-									})
-							})
-						: { source: text, directives: [] }
+				const disarmed = yield* Effect.try({
+					try: () => disarm(module.file, text),
+					catch: (thrown) =>
+						new DirectiveUnreadable({
+							reason: Error.isError(thrown) ? thrown.message : String(thrown)
+						})
+				})
 				yield* fs.makeDirectory(path.dirname(path.join(dir, module.file)), { recursive: true })
-				yield* fs.writeFileString(path.join(dir, module.file), armed.source)
+				yield* fs.writeFileString(path.join(dir, module.file), disarmed.source)
 				return {
 					file: module.file,
 					owners,
-					directives: Arr.map(armed.directives, (directive) => ({
+					directives: Arr.map(disarmed.directives, (directive) => ({
 						directive,
 						owner: Arr.getUnsafe(owners, directive.line - 2)
 					}))
@@ -552,13 +583,12 @@ export const entryFrom =
 
 /**
  * Checks the program `write` gives for `dir`'s Entry against the repository checked out at `checkout` (a mutant's
- * worker tree under the mutator), written into the empty directory `dir` and checked as `checking` says, by the
+ * worker tree under the mutator), written into the empty directory `dir` with its directives disarmed, by the
  * checkout's compiler under its stall guard: each of its `count` cases' verdict, in place order.
  */
 export const checkedBatch = (
 	checkout: string,
 	dir: string,
-	checking: Checking,
 	count: number,
 	write: (entry: Entry) => Program
 ) =>
@@ -568,7 +598,7 @@ export const checkedBatch = (
 		const root = yield* fs.realPath(checkout)
 		const at = yield* fs.realPath(dir)
 		const program = write(entryFrom(path, root, at))
-		const placed = yield* place(root, at, program, checking)
+		const placed = yield* place(root, at, program)
 		const ran = yield* compiled(root, at, ["--pretty", "false", "-p", "tsconfig.json"])
 		const attributed = yield* attribute(ran, at, placed, count)
 		return verdictsOf(program, attributed)

@@ -22,7 +22,6 @@ export const recursion = agreement(recursionCases, {
 	budget: { runs: 80, steered: 200 },
 	situations: recursionRequired,
 	notes: (c) => c.notes,
-	checking: "disarmed",
 	program: recursionProgram,
 	oracle: { kind: "second-implementation", name: "the engine's compile of each drawn recursion" },
 	kept: [],

@@ -34,7 +34,6 @@ export const domainHost = boxAgreement(finite(word(domainHostBox)), {
 	box: "every kind of base a domain is over: each pg type, numeric at scale 0 and at another, uuid, natural, date, a pattern of infinite language, of finite language and of a fixed prefix, a pattern held to its bytes, two patterns intersected, a closed id of an ordered roster, of an unordered one and of a subset, a range, a vector, another domain, and a domain that checks and proves",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: domainHostProgram,
 	oracle: {
 		kind: "specification",
@@ -67,7 +66,6 @@ export const domainValue = boxAgreement(finite(word(domainValueBox)), {
 	box: "every position a value stands at opposite a domain's term, a typed constant, a conditional's other arm, a comparison and a match's binding, by every kind of value, a plain bigint, the key's mint of one and another domain's value",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: domainValueProgram,
 	oracle: {
 		kind: "specification",
@@ -99,7 +97,6 @@ export const domainKey = boxAgreement(finite(word(domainKeyBox)), {
 	box: "every kind of key, a unique symbol and a value of type symbol, at a domain's first call and at mintOf",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: domainKeyProgram,
 	oracle: {
 		kind: "specification",
@@ -134,7 +131,6 @@ export const domainMint = boxAgreement(finite(word(domainMintBox)), {
 	box: "every position the database makes a domain's values at: a cast, a drawn field and an accumulated field, into a consumer's domain, a domain over another, natural and bigint, under its keys, none, another domain's, or one of a chain's alone; a clock of bigint, natural, a domain and a domain over another, under its key, none or another's; a declared function's result of its base, a domain and a domain over another, as a value, rows, one row and a variant's arm, under its keys, none, another's or one of a chain's alone; and a domain over another under a key of its own and under its base's",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: domainMintProgram,
 	oracle: {
 		kind: "specification",

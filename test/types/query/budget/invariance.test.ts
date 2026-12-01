@@ -19,7 +19,6 @@ export const invariance = boxAgreement(queryProbes, {
 	box: "every probe of the 200-relation query program against its twin",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: queryProgram,
 	oracle: {
 		kind: "second-implementation",

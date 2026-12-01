@@ -18,7 +18,6 @@ export const insertAllComputed = boxAgreement(finite(word(insertAllComputedBox))
 	box: "an owner nesting its ordered members, a tree nesting its nodes, two relations, and one fault each: a relation lacking the field, an ordered member by its own key, a record of no field, a field of another type, a field no relation holds, a row or a nested row stating the field",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: insertAllComputedProgram,
 	oracle: {
 		kind: "second-implementation",

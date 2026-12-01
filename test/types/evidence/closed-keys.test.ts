@@ -15,7 +15,6 @@ export const closedKeys = boxAgreement(finite(word(closedKeysBox)), {
 	box: "a closed relation keyed by two closed ids, neither distinct alone, pinned on each set of its three columns",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: closedKeysProgram,
 	oracle: { kind: "second-implementation", name: "the engine's verdict on each cell's query" },
 	kept: [],

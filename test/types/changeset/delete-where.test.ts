@@ -16,7 +16,6 @@ export const deleteWhere = boxAgreement(finite(word(deleteWhereBox)), {
 	box: "every relation a deleteWhere's key may name by every selection shape its fields take",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: deleteWhereProgram,
 	oracle: { kind: "second-implementation", name: "the engine's build and compile of each case" },
 	kept: [],

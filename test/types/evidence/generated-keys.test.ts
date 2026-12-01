@@ -17,7 +17,6 @@ export const generatedKeys = boxAgreement(finite(word(generatedKeysBox)), {
 	box: "a relation of two unbounded texts and a float keyed by the digests of the first text and of both and by the float's negation, matched binding every column and pinned on each set of its texts, its float and its three generated fields, or binding its written columns and pinned on each set of its texts and its float",
 	situations: [],
 	notes: () => [],
-	checking: "disarmed",
 	program: generatedKeysProgram,
 	oracle: { kind: "second-implementation", name: "the engine's verdict on each cell's query" },
 	kept: [],
