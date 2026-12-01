@@ -32,7 +32,7 @@ export const mirrorTsconfig = (include: ReadonlyArray<string>): string => `{
 
 /**
  * The README's and SKILL.md's mirrored programs, which the type batch holds to their blocks, each the modules a consumer
- * checks: the README's two, and SKILL.md's beside the README's it imports.
+ * checks: the README's three, and SKILL.md's beside the README's it imports.
  */
 export const mirrors = {
 	readme: readmeModules,

@@ -87,10 +87,15 @@ export const Child = g.role(
 )
 export const LedgerApp = g.login(Ledger, "app", [Child], { workload: [childWork] })
 
+// EduLLM: src/installations.ts
+export const schemas = [Ledger] as const
+export const logins = [AuthorApp, LedgerApp] as const
+
+// EduLLM: grizzle.config.ts
 export default g.defineConfig({
-	schemas: [Ledger],
-	logins: [AuthorApp, LedgerApp],
+	installations: () => import("./src/installations.ts"),
 	migrations: "migrations",
+	rolePrefixBytes: 0,
 	connection
 })
 ```
@@ -309,8 +314,8 @@ one lock to fence. Adding a level on top keeps the folder, which C would move.
 - A login holds USAGE on the root's schema, SELECT on its ledger and EXECUTE on its guard. That is the fence, wherever
   its level sits.
 
-**Worked example (A):** `schemas: [Ledger], logins: [AuthorApp, LedgerApp]` installs both logins. `schemas: [Qti,
-Ledger]` is refused: `Qti` is a level of `Ledger`. Today the first is refused too, with `otherVersion`.
+**Worked example (A):** `schemas = [Ledger]` with `logins = [AuthorApp, LedgerApp]` installs both logins.
+`schemas = [Qti, Ledger]` is refused: `Qti` is a level of `Ledger`. Today the first is refused too, with `otherVersion`.
 
 **Recommendation: A.** EduLLM needs a chain, and B can come later on the same root-keyed layout.
 
@@ -473,7 +478,7 @@ comes with a planted bug that some suite must catch, through `pnpm mutate`'s ope
   - **It spells `qti__author_app` and `qti__author`** in `src/db/layer.ts`, `src/test/direct-sql.ts` and four tests.
     Those names don't change. Taking them from `roleNameOf` would be the grizzle way, but nothing requires it.
 - **EduLLM** then pins `vendor/qti-pie` at that trunk and builds `packages/data/qti-database` with
-  `schemas: [Ledger]`.
+  `schemas = [Ledger]`.
 
 ## Open questions for the grizzle session
 

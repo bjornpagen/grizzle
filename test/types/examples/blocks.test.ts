@@ -1,12 +1,13 @@
 /**
  * README.md's and packages/grizzle/skills/grizzle/SKILL.md's ```ts blocks are checked code. Each block is mirrored, line
  * for line and in order, in a fixture of test/types/examples: README.md's in exactly one of fixtures/readme.ts (what
- * grizzle compiles) and fixtures/readme.app.ts (the application), SKILL.md's in fixtures/skill.ts. `pnpm typecheck`
- * checks the fixtures as they stand, examples.test.ts the README's refusals and generates.test.ts its programs, and this
- * property holds every block to its fixture (blocks.fixtures.ts): its lines found in one fixture in order, no # subpath
- * import, every imported name imported or bound by that fixture, and every served file declared. So an edit to a block
- * alone fails here, and an edit that breaks a mirrored line fails the typecheck. Oracle: the documentation's fixtures,
- * the programs the documented lines stand in.
+ * grizzle compiles), fixtures/src/installations.ts (its schemas and logins) and fixtures/readme.app.ts (the
+ * application), SKILL.md's in fixtures/skill.ts. `pnpm typecheck` checks the fixtures as they stand, examples.test.ts
+ * the README's refusals and generates.test.ts its programs, and this property holds every block to its fixture
+ * (blocks.fixtures.ts): its lines found in one fixture in order, no # subpath import, every imported name imported or
+ * bound by that fixture, and every served file declared. So an edit to a block alone fails here, and an edit that
+ * breaks a mirrored line fails the typecheck. Oracle: the documentation's fixtures, the programs the documented lines
+ * stand in.
  */
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"

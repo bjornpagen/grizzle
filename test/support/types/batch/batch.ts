@@ -52,7 +52,7 @@ export const caseOwned = (at: number): Owner => ({ kind: "case", at })
 /** Consecutive lines of a module, and who answers for them. */
 export type Part = Readonly<{ owner: Owner; lines: ReadonlyArray<string> }>
 
-/** One module of a batch's program: its file name in the program's directory, and its parts in order. */
+/** One module of a batch's program: its path in the program's directory, and its parts in order. */
 export type ProgramModule = Readonly<{ file: string; parts: ReadonlyArray<Part> }>
 
 /** A batch's program: its modules, the compiler's root files. */
@@ -417,6 +417,7 @@ const place = (root: string, dir: string, program: Program, checking: Checking) 
 									})
 							})
 						: { source: text, directives: [] }
+				yield* fs.makeDirectory(path.dirname(path.join(dir, module.file)), { recursive: true })
 				yield* fs.writeFileString(path.join(dir, module.file), armed.source)
 				return {
 					file: module.file,

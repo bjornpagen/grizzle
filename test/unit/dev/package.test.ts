@@ -1,6 +1,6 @@
 /**
  * The package as a git submodule consumer takes it (consumer.ts): the README's and SKILL.md's programs, mirrored line
- * for line in test/types/examples/fixtures (the README's two modules, readme.ts and readme.app.ts), typecheck as a consumer's, against the package's source reached through its
+ * for line in test/types/examples/fixtures (the README's three modules, readme.ts, src/installations.ts and readme.app.ts), typecheck as a consumer's, against the package's source reached through its
  * exports under a consumer's tsconfig: the repository's strictness and Node's types, and nothing of the repository's
  * own: no project references and no paths. A refusal the README states by `@ts-expect-error` would leave its directive
  * unused were a type `any`.
@@ -11,7 +11,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, FileSystem, Path } from "effect"
-import { outsideTheRepository } from "#test/support/readme.ts"
+import { outsidePath, outsideTheRepository } from "#test/support/readme.ts"
 import { consumerProject, exitedCleanly, runChild } from "#test/support/unit/dev/consumer.ts"
 import { type Mirror, mirrorBox, mirrors, mirrorTsconfig } from "#test/unit/dev/package.fixtures.ts"
 
@@ -22,7 +22,7 @@ import { type Mirror, mirrorBox, mirrors, mirrorTsconfig } from "#test/unit/dev/
  */
 export const thePackageAsASubmoduleConsumerTakesItTypechecksTheREADMEsAndSKILLmdsProgramsAgainstItsSourceThroughItsExports =
 	property.exhaust(mirrorBox, {
-		box: "each mirrored program, the README's two modules and SKILL.md's, which imports the README's",
+		box: "each mirrored program, the README's three modules and SKILL.md's, which imports the README's",
 		needs: {},
 		situations: ["readme", "skill"] satisfies ReadonlyArray<Reached<Mirror>>,
 		check: (_, c: Case<Mirror>) => (mirror) =>
@@ -34,15 +34,20 @@ export const thePackageAsASubmoduleConsumerTakesItTypechecksTheREADMEsAndSKILLmd
 					const modules = mirrors[mirror]
 					yield* Effect.forEach(modules, (module) =>
 						Effect.flatMap(fs.readFileString(path.join(root, module)), (text) =>
-							fs.writeFileString(
-								path.join(project, path.basename(module)),
-								outsideTheRepository(text)
+							Effect.andThen(
+								fs.makeDirectory(path.dirname(path.join(project, outsidePath(module))), {
+									recursive: true
+								}),
+								fs.writeFileString(
+									path.join(project, outsidePath(module)),
+									outsideTheRepository(module, text)
+								)
 							)
 						)
 					)
 					yield* fs.writeFileString(
 						path.join(project, "tsconfig.json"),
-						mirrorTsconfig(Arr.map(modules, (module) => path.basename(module)))
+						mirrorTsconfig(Arr.map(modules, outsidePath))
 					)
 					const checked = yield* runChild(
 						process.execPath,

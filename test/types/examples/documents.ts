@@ -11,10 +11,11 @@ import { readmeModules } from "#test/support/readme.ts"
 
 /**
  * Each document with ts blocks, and the fixtures that mirror its blocks: every block found, line for line, in exactly
- * one of them, each fixture's blocks in document order. The README's program is two modules, as an application's is:
+ * one of them, each fixture's blocks in document order. The README's program is three modules, as an application's is:
  * readme.ts, what grizzle compiles (schemas, roles, logins, workloads, programs and the configuration), which
- * generates.test.ts imports and generates; and readme.app.ts, the application, which reads the served files generate
- * writes and imports readme.ts's logins as types alone.
+ * generates.test.ts imports and generates; src/installations.ts, the schemas and logins its configuration imports
+ * lazily; and readme.app.ts, the application, which reads the served files generate writes and imports readme.ts's
+ * logins as types alone.
  */
 const mirrors = [
 	{ doc: "README.md", fixtures: readmeModules },
