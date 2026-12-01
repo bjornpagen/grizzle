@@ -2,7 +2,8 @@
  * Emitted packages against the compiler. A generated document and an author config that fits it generate a package, and
  * tsc, run as the package's own typecheck script runs it with the workspace's installed dependencies, reports nothing:
  * whatever the generator emits for a document it accepts, its domain, api, cli and entry modules type-check against the
- * runtime it ships. Every file the printer wrote is an oxfmt fixed point under the options docs/printer.md names; the
+ * runtime it ships. Its manifest names every dependency `catalog:`, each one grizzle's catalog holds, so it installs as a
+ * member of a strict-catalog workspace, under its lockfile. Every file the printer wrote is an oxfmt fixed point under the options docs/printer.md names; the
  * runtime's sources sit under src/ byte for byte as under src/runtime-src; and the root command module is lazy: it
  * imports no command module and no group's api module statically, every command module is loaded exactly once, by the
  * root's `import()` or by its parent group's import, each entry of the root's table names the group its module's
@@ -35,6 +36,7 @@ import {
 	packageSpace,
 	runRecordFindings,
 	typecheckReport,
+	uncataloged,
 	unformatted,
 	UNPROVIDED_SERVERS,
 	unshipped
@@ -122,25 +124,46 @@ export const emittedPackage = property.explore(packageSpace, {
 				const kept = yield* unformatted(generated.dir)
 				const shipped = yield* unshipped(generated.dir)
 				const typecheck = yield* typecheckReport(generated)
+				const foreign = yield* uncataloged(generated.dir)
 				assert.deepEqual(
 					{
 						typecheck,
+						uncataloged: foreign,
 						unformatted: kept,
 						unshipped: shipped,
 						lazyRoot: lazyRootFindings(modules),
 						runRecord: runRecordFindings(modules)
 					},
-					{ typecheck: "", unformatted: [], unshipped: [], lazyRoot: [], runRecord: [] }
+					{
+						typecheck: "",
+						uncataloged: [],
+						unformatted: [],
+						unshipped: [],
+						lazyRoot: [],
+						runRecord: []
+					}
 				)
 			}),
 	oracle: {
 		kind: "specification",
-		name: "tsc over the emitted package, oxfmt's fixed point, the runtime's sources byte for byte and the lazy root's imports"
+		name: "tsc over the emitted package, grizzle's catalog, oxfmt's fixed point, the runtime's sources byte for byte and the lazy root's imports"
 	},
 	kept: [],
 	budget: { floor: 2, steered: 40 },
 	caseDeadline: 300_000,
 	kills: [
+		{
+			file: "packages/cli-generator/src/emit/package.ts",
+			original: '\tRecord.fromEntries(Arr.map(names, (name) => [name, "catalog:"] as const))',
+			replacement: '\tRecord.fromEntries(Arr.map(names, (name) => [name, "4.1.4"] as const))',
+			why: "The package pins an exact version where its workspace's catalog should state it, so it cannot join a strict-catalog workspace and installs outside its lockfile (S7, R61); the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/emit/package.ts",
+			original: '\tdevDependencies: ["@types/node", "typescript"]',
+			replacement: '\tdevDependencies: ["@types/node", "typescript", "@types/pg-not-cataloged"]',
+			why: "The package names a dependency grizzle's catalog does not hold, which a workspace carrying it refuses to install; the property fails (R61)."
+		},
 		{
 			file: "packages/cli-generator/src/emit/cli.ts",
 			original: "value: pipe(make, [recording, ...annotationsOf(command, meta, context)])",

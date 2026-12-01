@@ -30,6 +30,7 @@ import type { CorpusEntry } from "#corpus/tools/fetch.ts"
 import { readGeneration, reportFile } from "#corpus/tools/generate.ts"
 import type { GenerationRequest } from "#corpus/tools/generate.ts"
 import { walk } from "#corpus/tools/walk.ts"
+import { catalogWorkspace, workspaceRoot } from "#corpus/tools/workspace.ts"
 import { GenerateRefused } from "#generate.ts"
 import { loadBytes } from "#load/index.ts"
 import { isDocumentUri } from "#model/brands.ts"
@@ -119,9 +120,10 @@ export interface Built {
 
 export interface Context {
 	/**
-	 * How a generated package is built: `installed` as a user installs it (`pnpm install` from the
-	 * store, then its build script), or `linked` to the workspace's installed dependencies, which are
-	 * the very versions it pins, then its build script, with no install and no network.
+	 * How a generated package is built: `installed` as a user installs it, the root of a workspace
+	 * whose catalog is grizzle's (catalogWorkspace), `pnpm install` from the store, then its build
+	 * script; or `linked` to the workspace's installed dependencies, which are the very versions its
+	 * `catalog:` dependencies name, then its build script, with no install and no network.
 	 */
 	readonly build: "installed" | "linked"
 	readonly cacheDir: string
@@ -376,18 +378,20 @@ const generateApart = (id: string, request: GenerationRequest) =>
 			: generation
 	})
 
-/** The workspace root, whose installed dependencies a `linked` build resolves. */
-const workspaceRoot = new URL("../../../..", import.meta.url).pathname
-
 /** Makes a generated package runnable the way `context.build` names. */
 const buildPackage = (id: string, dir: string, build: Context["build"]) =>
 	build === "installed"
-		? spawn(
-				id,
-				"install",
-				["pnpm", "install", "--prefer-offline", "--ignore-scripts", "--ignore-workspace"],
-				{ cwd: dir }
-			).pipe(Effect.andThen(spawn(id, "build", ["pnpm", "run", "build"], { cwd: dir })))
+		? catalogWorkspace(dir).pipe(
+				Effect.mapError(
+					(cause) => new CorpusRunFailed({ id, output: String(cause), step: "workspace" })
+				),
+				Effect.andThen(
+					spawn(id, "install", ["pnpm", "install", "--prefer-offline", "--ignore-scripts"], {
+						cwd: dir
+					})
+				),
+				Effect.andThen(spawn(id, "build", ["pnpm", "run", "build"], { cwd: dir }))
+			)
 		: Effect.gen(function* linked() {
 				const fs = yield* FileSystem.FileSystem
 				const path = yield* Path.Path

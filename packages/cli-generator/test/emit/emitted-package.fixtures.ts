@@ -10,12 +10,15 @@ import {
 	JsonPointer,
 	Option,
 	Path,
+	Predicate,
 	Record,
 	String as Str
 } from "effect"
 import { format } from "oxfmt"
 import type { FormatConfig } from "oxfmt"
+import { grizzleCatalog } from "#corpus/tools/workspace.ts"
 import { runtimeSources } from "#emit/runtime.ts"
+import { parseJson } from "#runtime/json.ts"
 import { typecheckPackage } from "#test/support/cli-package.ts"
 import { BINDING_TAGS, configGen, documentGen } from "#test/support/openapi-gen.ts"
 import type {
@@ -822,6 +825,26 @@ export const unformatted = (dir: string) =>
 			})
 		)
 		return Arr.getSomes(changed)
+	})
+
+/**
+ * Each dependency the package's manifest names other than from its workspace's catalog, as `<field> <name> <spec>`:
+ * one written as anything but `catalog:`, or one grizzle's catalog (grizzleCatalog) does not hold, which a workspace
+ * carrying that catalog refuses to install.
+ */
+export const uncataloged = (dir: string) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const path = yield* Path.Path
+		const catalog = yield* grizzleCatalog()
+		const text = yield* fs.readFileString(path.join(dir, "package.json"))
+		const manifest = yield* Effect.fromResult(parseJson(text))
+		return Arr.flatMap(["dependencies", "devDependencies"] as const, (field) => {
+			const named: unknown = Predicate.isObject(manifest) ? manifest[field] : undefined
+			return Arr.flatMap(Record.toEntries(Predicate.isObject(named) ? named : {}), ([name, spec]) =>
+				spec === "catalog:" && Record.has(catalog, name) ? [] : [`${field} ${name} ${String(spec)}`]
+			)
+		})
 	})
 
 /** Each runtime source the package does not hold byte for byte under src/, by its path. */

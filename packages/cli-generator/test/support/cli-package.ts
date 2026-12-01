@@ -26,6 +26,7 @@ import {
 } from "effect"
 import { Digest } from "effect/crypto"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
+import { catalogWorkspace } from "#corpus/tools/workspace.ts"
 import { generate, type GenerateResult } from "#generate.ts"
 import { type DocumentUri, isDocumentUri } from "#model/brands.ts"
 import { parseJson } from "#runtime/json.ts"
@@ -190,8 +191,9 @@ const buildStep = Effect.fn("cliPackage.step")(function* (
 })
 
 /**
- * Builds a generated package as a user would: `pnpm install --prefer-offline --ignore-workspace` (the store's packages
- * resolve locally, only what is missing is fetched), then its own `build` script. The build's tsc checks every source
+ * Builds a generated package as a user would: the root of a workspace whose catalog is grizzle's (catalogWorkspace),
+ * `pnpm install --prefer-offline` (the store's packages resolve locally, only what is missing is fetched), then its own
+ * `build` script. The build's tsc checks every source
  * the package's `typecheck` script checks (tsconfig.build.json extends tsconfig.json over the same src, changing only
  * how it emits) and exits non-zero on any error, so running `typecheck` first would compute the same answer again; the
  * emitted-package suite runs that script itself over every package it draws (typecheckPackage). Answers the package
@@ -200,7 +202,8 @@ const buildStep = Effect.fn("cliPackage.step")(function* (
 export const buildPackage = Effect.fn("cliPackage.build")(function* (generated: GeneratedPackage) {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
-	yield* buildStep(generated.dir, "install", ["install", "--prefer-offline", "--ignore-workspace"])
+	yield* catalogWorkspace(generated.dir)
+	yield* buildStep(generated.dir, "install", ["install", "--prefer-offline"])
 	yield* buildStep(generated.dir, "build", ["run", "build"])
 	const manifestPath = path.join(generated.dir, "package.json")
 	const manifestText = yield* fs.readFileString(manifestPath)
@@ -217,7 +220,7 @@ export const buildPackage = Effect.fn("cliPackage.build")(function* (generated: 
 
 /**
  * Type-checks a generated package without installing it: its `node_modules` is a link to the workspace root's, whose
- * packages are the very versions the package pins, read from their installed manifests; then its own `typecheck`
+ * packages are the very versions grizzle's catalog, which the package's `catalog:` dependencies name, holds; then its own `typecheck`
  * script runs through `node --run`, never pnpm, which would take the linked directory for the package's own install
  * and rewrite the workspace's. A refusal is the `typecheck` step's BuildStepFailed, with the compiler's output.
  */
