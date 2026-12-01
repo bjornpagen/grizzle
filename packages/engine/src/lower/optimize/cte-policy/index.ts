@@ -11,7 +11,7 @@ import {
 	localCertificate,
 	makeCertificate
 } from "#compiler/ir/certificate.ts"
-import { DagTemplates, ShareKeys } from "#compiler/ir/dag-digest.ts"
+import { DagTemplates, ShareKeys, shareOutlines } from "#compiler/ir/dag-digest.ts"
 import {
 	type NodeScope,
 	freeVars,
@@ -1944,6 +1944,12 @@ interface CopyClasses {
  * per node, each was inlined, or, read twice in each, computed as a CTE of its own, edullm's sittingItem computing one
  * key-set read of its item sessions in five MATERIALIZED CTEs of one text. Classed, the copies are one node read at
  * every copy's reads.
+ *
+ * Only a candidate whose outline (ir/dag-digest.ts shareOutlines) another candidate shares is keyed: every other is a
+ * class of one, its own first node and its own reads, which its key would give it too. A key writes the template of
+ * every node and expression of its block (ir/dag-digest.ts DagTemplates) and the blocks of the sealed nodes under it,
+ * so keying every candidate wrote the DAG whole for each compile, where an outline is a few names a node: on metis's
+ * judged statements one candidate in nine shares its outline with another.
  */
 const copyClasses = (
 	d: ReturnType<typeof analyzeDemand>,
@@ -1952,6 +1958,22 @@ const copyClasses = (
 	feedback: ReadonlySet<RelNode>,
 	realization: (node: RelNode) => Realization
 ): CopyClasses => {
+	const outline = shareOutlines()
+	const candidates = d.order.filter(
+		(node) =>
+			node.kind !== "Recursive" &&
+			node.kind !== "SelfRef" &&
+			(costClass(node) !== "scan" || readWhole(node, realization)) &&
+			outerOf(node).length === 0 &&
+			freeVars(labels, scopes.of(node)).length === 0 &&
+			!d.lateral(node) &&
+			!feedback.has(node)
+	)
+	const shared = new Map<number, number>()
+	for (const node of candidates) {
+		const o = outline.of(node)
+		shared.set(o, (shared.get(o) ?? 0) + 1)
+	}
 	const keys = new ShareKeys(
 		() => labels,
 		maxStringLength,
@@ -1961,16 +1983,8 @@ const copyClasses = (
 	const keyOf = new Map<RelNode, string>()
 	const firsts = new Map<string, RelNode>()
 	const reads = new Map<string, number>()
-	for (const node of d.order) {
-		if (
-			node.kind === "Recursive" ||
-			node.kind === "SelfRef" ||
-			(costClass(node) === "scan" && !readWhole(node, realization)) ||
-			outerOf(node).length > 0 ||
-			freeVars(labels, scopes.of(node)).length > 0 ||
-			d.lateral(node) ||
-			feedback.has(node)
-		) {
+	for (const node of candidates) {
+		if (defined(shared.get(outline.of(node)), "a candidate's outline, counted") < 2) {
 			continue
 		}
 		const key = unwrap(keys.key(node))

@@ -48,7 +48,7 @@ import {
 	type TableArgs,
 	withArgs
 } from "#compiler/ir/expr.ts"
-import { drive } from "#compiler/ir/fold.ts"
+import { drive, Fold } from "#compiler/ir/fold.ts"
 import {
 	conservativeMeta,
 	inputsOf,
@@ -1087,6 +1087,32 @@ class BlockNumbering implements Numbering, EntryNames {
 interface Place {
 	readonly path: string
 	readonly block: BlockNumbering
+}
+
+/**
+ * Each node's outline, numbered by the fold (its memo, the fold's state): its kind, a scan's relation, its heading's
+ * names and its inputs' outlines in their order. Each is a field of its derivation form (derivationForm; rel.ts mapNode
+ * keeps every kind's own fields), and each input is an entry of the node's block, met by the same data edge, or a
+ * sealed node of its own key (ShareKeys): so two nodes of one share key are of one outline, by induction on their
+ * height, and a node whose outline no other node of a population has is of a key no other has, its key never worked
+ * out.
+ */
+export const shareOutlines = (): Fold<RelNode, number> => {
+	const numbers = new Map<string, number>()
+	return new Fold<RelNode, number>(function* (node) {
+		const inputs: Array<number> = []
+		for (const input of inputsOf(node)) {
+			const outline: number = yield input
+			inputs.push(outline)
+		}
+		const text = JSON.stringify([
+			node.kind,
+			node.kind === "Base" ? node.relation : "",
+			node.heading.map((c) => c.name),
+			inputs
+		])
+		return numbers.getOrInsertComputed(text, () => numbers.size)
+	})
 }
 
 /**
