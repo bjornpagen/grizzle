@@ -1,7 +1,9 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
+import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
 import type { CharSet } from "@bjornpagen/grizzle-text/regex/charset"
 import { type DfaOutcome, minimalDfa } from "@bjornpagen/grizzle-text/regex/dfa"
+import type { Inclusion } from "@bjornpagen/grizzle-text/regex/inclusion"
 import type { LiveNode, RegexNode } from "@bjornpagen/grizzle-text/regex/ir"
 import { regexDfaLimits } from "@bjornpagen/grizzle-text/regex/limits"
 import { Matcher } from "@bjornpagen/grizzle-text/regex/match"
@@ -149,7 +151,19 @@ export interface PatternAutomata extends PatternReads {
 	 * textLanguage), a refusal located at the patterns: what a typing types a text a computation makes by.
 	 */
 	readonly language: TextLookup
+	/**
+	 * The inclusion judgments of the compile, each of two bounded languages judged once (scalar/regex/inclusion.ts
+	 * languageIncludes, Judged): a judgment is its languages' alone, each a conjunction's flags and sources and its byte
+	 * bound, so every guarantee, cast and parse of the compile that asks it again reads the one verdict.
+	 */
+	readonly judgments: Judged
 }
+
+/**
+ * Inclusion judgments by their languages (scalar/regex/inclusion.ts judgmentKey): the inner language's byte bound and
+ * its count of patterns, each pattern's flags and source, then the outer language's bound and its patterns'.
+ */
+type Judged = TupleMap<ReadonlyArray<string | number | undefined>, Inclusion["kind"]>
 
 /**
  * The patterns one compile meets, by flags and then source, each entered the first time it is met (PatternEntry) and
@@ -189,6 +203,8 @@ export class CompilePatterns implements PatternReads {
 
 	readonly matches = (source: string, text: string): boolean =>
 		this.parse({ source, flags: matchFlags }).matcher.matches(text)
+
+	readonly judgments: Judged = new TupleMap()
 }
 
 /** Parses, by flags and then source. */

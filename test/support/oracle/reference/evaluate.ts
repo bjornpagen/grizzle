@@ -273,6 +273,7 @@ export const referencePatterns = (): PatternAutomata => {
 		parse: compiled.parse,
 		minimal: compiled.minimal,
 		language: compiled.language,
+		judgments: compiled.judgments,
 		member: patternMember,
 		matches: (source, text) => patternMember({ patterns: [{ source, flags: matchFlags }] }, text)
 	}

@@ -17,7 +17,7 @@ import { formSource, type LexicalTarget } from "#compiler/scalar/lexical.ts"
 import type { PatternAutomata } from "#compiler/scalar/regex/patterns.ts"
 
 /** What the inclusion and length proofs read of admitted patterns: each one's canonical DFA (PatternAutomata minimal). */
-export type PatternDfas = Pick<PatternAutomata, "minimal">
+export type PatternDfas = Pick<PatternAutomata, "minimal" | "judgments">
 
 /** The most UTF-8 bytes a conjunction's value within a byte bound takes, or unknown past the analysis's bounds. */
 export type Within =
@@ -134,6 +134,31 @@ export type Judgment = Inclusion["kind"]
  * user of 255 characters, `^.{1,255}$`, only within its bound.
  */
 export const languageIncludes = (
+	inner: BoundedLanguage,
+	outer: BoundedLanguage,
+	patterns: PatternDfas
+): Judgment =>
+	patterns.judgments.getOrInsertComputed(judgmentKey(inner, outer), () =>
+		judgedInclusion(inner, outer, patterns)
+	)
+
+/**
+ * The key of the judgment of `inner` inside `outer` (PatternAutomata `judgments`): the inner language's byte bound and
+ * its count of patterns, so no two pairs of languages share a key, each pattern's flags and source, then the outer's.
+ */
+const judgmentKey = (
+	inner: BoundedLanguage,
+	outer: BoundedLanguage
+): ReadonlyArray<string | number | undefined> => [
+	inner.octets,
+	inner.patterns.length,
+	...inner.patterns.flatMap((p) => [p.flags, p.source]),
+	outer.octets,
+	...outer.patterns.flatMap((p) => [p.flags, p.source])
+]
+
+/** Whether every value of language `inner` is a value of language `outer`, judged (languageIncludes, uncached). */
+const judgedInclusion = (
 	inner: BoundedLanguage,
 	outer: BoundedLanguage,
 	patterns: PatternDfas
