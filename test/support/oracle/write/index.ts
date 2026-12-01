@@ -8,7 +8,7 @@ import { type AmbientSession, ambientFeatures, ambientSessionGen } from "#test/s
 import { type Restorage, restorageGen } from "#test/support/oracle/gen/restorage.ts"
 import { type Perturbation, perturbationGen } from "#test/support/oracle/perturb.ts"
 import { plantedArms, type WChangeSet } from "#test/support/oracle/write/changeset.ts"
-import { unorderableStrata } from "#test/support/oracle/write/expect.ts"
+import { undigestedReads, unorderableStrata } from "#test/support/oracle/write/expect.ts"
 import {
 	CaseFailed,
 	drawnCase,
@@ -254,7 +254,9 @@ export const runWrite = (
  * A settled run's schema installed, in the scope, its privileges checked. The installation installs the parameter
  * types of every ChangeSet the run applies (run.ts installTarget), each settled (harness.ts settledCase), so it holds no
  * read-back its compile refuses as crossing statements: a ChangeSet whose stratum the keys order in a cycle is refused
- * as it compiles (expect.ts unorderableStrata), so its case applies nothing and the installation leaves it out.
+ * as it compiles (expect.ts unorderableStrata), and one that reads a text of no byte bound by equality alone is refused
+ * as generate drafts its workload (expect.ts undigestedReads), so its case applies nothing and the installation leaves
+ * it out.
  */
 export const installRun = (
 	run: WriteRun,
@@ -269,7 +271,12 @@ export const installRun = (
 			settled.schema,
 			run.statistics,
 			run.ambient,
-			Arr.filter(settled.cases, (rc) => unorderableStrata(rc.group, rc.changes).length === 0)
+			Arr.filter(
+				settled.cases,
+				(rc) =>
+					unorderableStrata(rc.group, rc.changes).length === 0 &&
+					undigestedReads(rc.group, rc.changes).length === 0
+			)
 		)
 		const privileges = yield* privilegeProblems(installation)
 		if (privileges.length > 0) {

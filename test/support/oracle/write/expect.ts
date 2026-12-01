@@ -16,7 +16,7 @@ import {
 	oracleChangeSet,
 	type WChangeSet
 } from "#test/support/oracle/write/changeset.ts"
-import { fitsField, narrowText } from "#test/support/oracle/write/domain.ts"
+import { fitsField, narrowText, typeInfo } from "#test/support/oracle/write/domain.ts"
 import { keyOf, type WFacts } from "#test/support/oracle/write/facts.ts"
 import {
 	columnOf,
@@ -428,6 +428,59 @@ export const unorderableStrata = (group: WGroup, c: WChangeSet): ReadonlyArray<C
 			Arr.map(members, (m): OrderMember => ({ relation: m.relation, op: m.op }))
 		)
 		return unorderable(order) ? [{ stratum, order }] : []
+	})
+}
+
+/** An equality read of a text of no byte bound, `field` of `relation`, whose other equalities bind none of its keys. */
+export interface UndigestedRead {
+	readonly relation: string
+	readonly field: string
+}
+
+/**
+ * The equality reads of `c` that bind a text of no byte bound (a text column no key holds, `memo`, domain.ts typeInfo;
+ * a float8 is no key for its zeros, never for its width, and its index takes it) and
+ * whose other equalities bind none of its relation's keys: a described member's filter on its source, a scoped
+ * deletion's scope, a field-equality deletion's fields, and a top read's parent column. The installation's index
+ * engine refuses each as UnrepresentableKey (KeyFault `undigestedText`, physical/indexes/engine.ts refusedUndigested,
+ * the settled ruling on keys at PostgreSQL's natural limits): no B-tree entry holds the text, and no digest of it
+ * stands beside it in these schemas. So `grizzle generate` refuses a workload holding `c`.
+ */
+export const undigestedReads = (group: WGroup, c: WChangeSet): ReadonlyArray<UndigestedRead> => {
+	/** The reads of `relation` binding `bound` by equality that the index engine refuses. */
+	const refused = (
+		relation: string,
+		bound: ReadonlyArray<string>
+	): ReadonlyArray<UndigestedRead> => {
+		const r = relationIn(group, relation)
+		const unbounded = Arr.filter(bound, (f) => {
+			const info = typeInfo[columnOf(r, f).kind]
+			return info.spec.carrier === "text" && !info.keyable
+		})
+		const others = Arr.filter(bound, (f) => !unbounded.includes(f))
+		const keyed = Arr.some([r.primaryKey, ...r.keys], (key) =>
+			Arr.every(key, (f) => others.includes(f))
+		)
+		return keyed ? [] : Arr.map(unbounded, (field) => ({ relation, field }))
+	}
+	return Arr.flatMap(Arr.flatten(c.strata), (m) => {
+		const source = m.source
+		switch (source.kind) {
+			case "project":
+				return source.filter === undefined ? [] : refused(source.from, [source.filter.column])
+			case "scoped":
+				return refused(m.relation, [source.scope.column])
+			case "equal":
+				return refused(
+					m.relation,
+					Arr.map(source.fields, (f) => f.column)
+				)
+			case "top":
+				return refused(source.from, [source.on])
+			case "array":
+			case "param":
+				return []
+		}
 	})
 }
 

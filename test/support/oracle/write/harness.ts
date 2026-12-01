@@ -73,6 +73,8 @@ import {
 	type DomainRefusal,
 	type Expected,
 	expectChangeSet,
+	type UndigestedRead,
+	undigestedReads,
 	type Violations
 } from "#test/support/oracle/write/expect.ts"
 
@@ -88,6 +90,7 @@ import {
 
 import {
 	applyWith,
+	draftedAlone,
 	type GroupState,
 	type OutcomeWitness,
 	type WriteOutcome,
@@ -277,6 +280,7 @@ export type WriteOracleFeature =
 	| "a fact respelled on a second reading"
 	| "a read-back refused as crossing statements"
 	| "an unorderable stratum refused"
+	| "an equality on an unbounded text refused"
 	| "an addition a later stratum removes"
 	| "a deletion meeting nowhere unordered beside an addition"
 
@@ -606,6 +610,36 @@ const unorderableProblems = (
 					", then "
 				)}, no cycle of the strata's keys`
 			]
+}
+
+/**
+ * The problems of generate's draft of a workload holding a ChangeSet whose equality reads bind a text of no byte bound
+ * (expect.ts undigestedReads): refused as UnrepresentableKey, a key of it `undigestedText` at one of those fields; or,
+ * where a stratum's writes the keys also order in a cycle, refused with UnorderableStratum as unorderableProblems
+ * judges it, the two refusals each the compile's to meet first.
+ */
+const undigestedProblems = (
+	undigested: Arr.NonEmptyReadonlyArray<UndigestedRead>,
+	expected: Expected,
+	drafted: Result.Result<void, CompileError>
+): ReadonlyArray<string> => {
+	if (Result.isSuccess(drafted)) {
+		return ["generate drafts the workload"]
+	}
+	const reason = drafted.failure.reason
+	if (reason._tag === "UnrepresentableKey") {
+		return Arr.some(
+			reason.keys,
+			(k) =>
+				k.fault.kind === "undigestedText" &&
+				Arr.some(undigested, (u) => k.fault.kind === "undigestedText" && u.field === k.fault.field)
+		)
+			? []
+			: [`refused naming no undigested equality of the ChangeSet: ${drafted.failure.message}`]
+	}
+	return expected.kind === "unorderable"
+		? unorderableProblems(expected, Result.fail(drafted.failure))
+		: [`generate refuses the workload otherwise: ${drafted.failure.message}`]
 }
 
 /** The problems of one side's outcome and committed state against the expectation. */
@@ -1165,6 +1199,28 @@ export const runCase = (
 				"\n"
 			)
 		const expected = expectChangeSet({ group, laws: t.laws }, facts, c)
+		const undigested = undigestedReads(group, c)
+		if (Arr.isReadonlyArrayNonEmpty(undigested)) {
+			const drafted = yield* draftedAlone(t.schema, { group, changes: c })
+			const refused = undigestedProblems(undigested, expected, drafted)
+			if (Arr.isReadonlyArrayNonEmpty(refused)) {
+				return yield* new CaseFailed({
+					report: Arr.join(
+						[
+							header(),
+							`expected: UnrepresentableKey, an equality on ${Arr.join(
+								Arr.map(undigested, (u) => `${u.relation}.${u.field}`),
+								", "
+							)} undigested`,
+							...refused
+						],
+						"\n"
+					)
+				})
+			}
+			note("an equality on an unbounded text refused")
+			return { group, reads: [] }
+		}
 		const entry = programOf(t, changes)
 		if (expected.kind === "unorderable") {
 			const refused = unorderableProblems(expected, entry)

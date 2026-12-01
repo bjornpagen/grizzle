@@ -31,8 +31,14 @@ import type {
 } from "#compiler/types/changeset/changeset.ts"
 import type { ChangeSetValue } from "#compiler/write/changeset/value.ts"
 import type { AmbientSession } from "#test/support/ambient.ts"
-import { type Installed, installGenerated } from "#test/support/install-migrate.ts"
+import {
+	generatedHistory,
+	type Installed,
+	installGenerated,
+	noPlaceholders
+} from "#test/support/install-migrate.ts"
 import { namesOf, reportedLawId } from "#test/support/kernel/naming.ts"
+import { noDeclarations } from "#test/support/migrate/kit.ts"
 import type { Fact, FactsByTexts } from "#test/support/oracle/addwins.ts"
 import type { FactTexts } from "#test/support/oracle/delta.ts"
 import { factStatements } from "#test/support/oracle/install/load.ts"
@@ -140,6 +146,41 @@ export type OracleContext = ServedDbContext & RoleContext
 
 /** How opening the writer's Db on an installation fails (withTarget). */
 type TargetError = OpenError | ServedRefusal | CompileError | RoleSetupError
+
+/**
+ * What `grizzle generate` answers a workload holding `changes` alone, over `schema` as the run's installation builds it
+ * (installTarget), drafted and never installed: its refusal, or none.
+ */
+export const draftedAlone = (
+	schema: WSchema,
+	changes: { readonly group: WGroup; readonly changes: WChangeSet }
+): Effect.Effect<Result.Result<void, CompileError>> => {
+	const built = buildWSchema(schema, "Wo")
+	const programs = {
+		change0: buildChangeSet(built.value, built.relations, changes.group, changes.changes).changes
+	}
+	return Effect.result(
+		Effect.asVoid(
+			generatedHistory(
+				[
+					(name) => {
+						const value = built.rename(name)
+						const writer = role(value, "writer", wholeEntriesOf(value), wholeWritesOf(value))
+						return {
+							schema: value,
+							logins: [
+								login(value, "server", [writer], { workload: [workload(writer, programs)] })
+							],
+							declarations: noDeclarations
+						}
+					}
+				],
+				"wo_alone",
+				noPlaceholders
+			)
+		)
+	)
+}
 
 /**
  * The database side of the write oracle.

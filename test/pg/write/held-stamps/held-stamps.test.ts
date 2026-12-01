@@ -19,9 +19,12 @@
  * four. Each case installs the schema twice, once a scale.
  *
  * Property, per case: at each scale the call commits and AssignmentReadAloud holds the model's stamps
- * (held-stamps.fixtures.ts modelOf); and the rows the write reads in its transaction of the relations the union's rules
- * read beside the assignments (pg_stat_xact_user_tables) at scale 16 are at most those at scale 1, where PostgreSQL may
- * scan a table of a few dozen rows whole that it reads by its index at sixteen times as many. Oracle: specification, the model, and PostgreSQL's
+ * (held-stamps.fixtures.ts modelOf); and the rows the write reads of the relations the union's rules read beside the
+ * assignments at scale 16 are at most those at scale 1, where PostgreSQL may scan a table of a few dozen rows whole that
+ * it reads by its index at sixteen times as many. A row read is one a scan of its plans returned or removed, over every
+ * loop (bench/query/support/plans.ts rowsReadFrom), each of the write's statements run under EXPLAIN ANALYZE in its
+ * place (bench/write/support/writes.ts explainedChange), never a heap fetch PostgreSQL counts (pg_stat_xact_user_tables
+ * idx_tup_fetch), which an index-only scan of an all-visible page makes none of (key-sets.test.ts). Oracle: specification, the model, and PostgreSQL's
  * own counts.
  *
  * Features: each way of reading the due assignments.
@@ -30,10 +33,13 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
+import { assertThat, atMost } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Order } from "effect"
+import { rowsReadFrom } from "#bench/query/support/plans.ts"
 import {
 	attemptLabel,
+	explainedChange,
 	installWrites,
 	observedChange,
 	openFull,
@@ -130,25 +136,15 @@ const runAt = (due: Due, scale: number) =>
 				])
 			)
 			const db = yield* openFull(fx, S.schema)
-			/** The rows the write read, as its probe counted them: none until the probe runs. */
-			const probed: Array<number> = []
-			const observed = yield* observedChange(db, changeOf(S, due), attemptLabel, {
-				kind: "probe",
-				run: (probe) =>
-					Effect.map(
-						probe.rows(
-							`SELECT (COALESCE(sum(seq_tup_read), 0) + COALESCE(sum(idx_tup_fetch), 0))::text FROM pg_catalog.pg_stat_xact_user_tables WHERE relid = ANY (ARRAY[${Arr.join(
-								Arr.map(counted, (_, i) => `$${i + 1}::regclass`),
-								", "
-							)}])`,
-							Arr.map(counted, (r) => names.table(r))
-						),
-						(rows) => {
-							probed.push(Number(defined(rows[0]?.[0], "the rows read")))
-						}
-					)
-			})
-			const applied = yield* observed.apply({ user, now, test: 1 })
+			const change = changeOf(S, due)
+			const params = { user, now, test: 1 }
+			/** The rows its plans read of the counted relations, each statement explained with ANALYZE in its place. */
+			const explained = yield* explainedChange(db, change, params)
+			const read = Arr.reduce(explained, 0, (sum, e) =>
+				Arr.reduce(counted, sum, (total, r) => total + rowsReadFrom(e.plan, names.tableIdent(r)))
+			)
+			const observed = yield* observedChange(db, change, attemptLabel, { kind: "none" })
+			const applied = yield* observed.apply(params)
 			assert.ok(
 				applied.value.kind === "accepted" || applied.value.kind === "no-change",
 				`${due} at scale ${scale}: the call commits, not ${applied.value.kind}`
@@ -170,13 +166,7 @@ const runAt = (due: Due, scale: number) =>
 						Order.String
 					)
 			)
-			return {
-				stamps,
-				read: defined(
-					probed[probed.length - 1],
-					`${due} at scale ${scale}: the probe counted the rows the write read`
-				)
-			}
+			return { stamps, read }
 		})
 	)
 
@@ -201,9 +191,10 @@ export const aDueAssignmentsStampReadsTheSameRowsOfEveryRelationHoweverManyOther
 						}
 						const [small, large] = runs
 						const grown = defined(large, "the run at the second scale").read
-						assert.ok(
-							grown <= small.read,
-							`${due}: the rows the write reads at scale 16, ${grown}, are at most those at scale 1, ${small.read}: the union read at the due assignments' keys inside each rule's first step`
+						assertThat(
+							grown,
+							atMost(small.read),
+							`${due}: the rows the write reads at scale 16 are at most those at scale 1: the union read at the due assignments' keys inside each rule's first step`
 						)
 					}),
 					Substrate,
