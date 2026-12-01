@@ -1,6 +1,7 @@
 import { ChunkView, type TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { Array as Arr, Data, pipe, Result, String as Str } from "effect"
 import { readMeta } from "#adapter/boundary/meta.ts"
+import type { FolderTexts } from "#adapter/migrate/input.ts"
 import {
 	type Action,
 	alterationStatement,
@@ -20,7 +21,7 @@ import {
 	placeholderMarker
 } from "#compiler/deploy/render/markers.ts"
 import type { AlterTableAction, ColumnDef, ObjectName, SqlStatement } from "#compiler/sql/ast.ts"
-import { placeholderToken } from "#compiler/sql/print.ts"
+import { placeholderToken, printStatement } from "#compiler/sql/print.ts"
 import { chunked, joined } from "#test/support/chunked.ts"
 
 /**
@@ -360,3 +361,31 @@ export const readsBack = (
 			loss.kind === "unresolved" ? [{ kind: "undecided", loss }] : []
 	)
 }
+
+/**
+ * Where a reviewer writes a draft's data steps: right after Structure's SET CONSTRAINTS ALL IMMEDIATE as the draft prints
+ * it (deploy/diff/diff.ts checkedAtOnce), which holds for every data step after it.
+ */
+const dataStepSlot = `${printStatement({ kind: "setConstraintsImmediate" })};`
+
+/** Whether a drafted file holds the data-step slot (dataStepSlot). */
+export const holdsDataStepSlot = (file: { readonly text: TextChunks }): boolean =>
+	Str.includes(dataStepSlot)(joined(file.text))
+
+/** `folder` with `statements` written at its data-step slot (dataStepSlot), in order, as a reviewer writes them. */
+export const writtenAtDataStepSlot = (
+	folder: FolderTexts,
+	statements: ReadonlyArray<string>
+): FolderTexts => ({
+	...folder,
+	files: Arr.map(folder.files, (f) =>
+		holdsDataStepSlot(f)
+			? {
+					...f,
+					text: chunked(
+						Str.replace(dataStepSlot, Arr.join([dataStepSlot, ...statements], "\n"))(joined(f.text))
+					)
+				}
+			: f
+	)
+})

@@ -90,10 +90,9 @@ export const migrateTurn = (turn: Turn) =>
 				})
 			)
 		const triggers = yield* Effect.map(
-			m.owner.values(
-				`SELECT count(*)::text FROM pg_catalog.pg_trigger WHERE tgname = '__sealed'`,
-				[]
-			),
+			m.owner.values("SELECT count(*)::text FROM pg_catalog.pg_trigger WHERE tgname = $1::text", [
+				identifierOf(identity.sealTrigger())
+			]),
 			(rows) => Arr.map(rows, (r) => String(r[0]))
 		)
 		switch (turn) {

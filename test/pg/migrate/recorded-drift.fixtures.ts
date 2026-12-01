@@ -53,7 +53,9 @@ export const editedKinds = [
 	"lawFunction",
 	"refusalFunction",
 	"borrowFunction",
-	"isolationFunction"
+	"isolationFunction",
+	"snapshotGuard",
+	"immutableGuard"
 ] as const
 type EditedKind = (typeof editedKinds)[number]
 
@@ -208,6 +210,16 @@ export const names = (
 /** The installed source digests PostgreSQL computes of every PL/pgSQL function of `schemaName`, by function name. */
 export const installedSourcesQuery =
 	"SELECT p.proname::text, encode(sha256(convert_to(p.prosrc, 'UTF8')), 'hex') FROM pg_catalog.pg_proc AS p JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace JOIN pg_catalog.pg_language AS l ON l.oid = p.prolang WHERE n.nspname = $1::text AND l.lanname = 'plpgsql' ORDER BY 1"
+
+/** The manifest kinds of every PL/pgSQL function `installation` installs, each once: what editedKinds must name. */
+export const plpgsqlKindsOf = (installation: Installation): ReadonlyArray<PhysicalKind> =>
+	Arr.dedupe(
+		Arr.flatMap(installation.manifest.objects, (o) =>
+			Arr.some(o.ddl, (s) => s.kind === "createFunction" && s.language === "plpgsql")
+				? [o.kind]
+				: []
+		)
+	)
 
 /** Whether `installation` installs a PL/pgSQL function whose source holds a tab. */
 export const holdsControlCharacter = (installation: Installation): boolean =>

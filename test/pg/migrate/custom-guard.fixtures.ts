@@ -2,7 +2,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 
-import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Effect, Option, Record as Rec } from "effect"
 import { type FolderTexts } from "#adapter/migrate/input.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { login } from "#compiler/program/workload/login.ts"
@@ -17,6 +17,7 @@ import { type RosterState } from "#test/support/closed/generate.ts"
 import { type Version } from "#test/support/install-migrate.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
 import { customDataStep, noDeclarations } from "#test/support/migrate/kit.ts"
+import { holdsDataStepSlot, writtenAtDataStepSlot } from "#test/support/migrate/review.ts"
 import { draftNext, installFirst, setsOf } from "#test/support/pg/closed/codes.fixtures.ts"
 import { apply, noFurther, openMigrator } from "#test/support/pg/migrate/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -128,19 +129,9 @@ export const draftedSlot = Effect.gen(function* () {
 		noDeclarations
 	)
 	const step = `UPDATE ${table} SET ${members} = X'00'::bit(8) WHERE ${id} = 1;`
-	const immediate = "SET CONSTRAINTS ALL IMMEDIATE;"
-	const slotted = Arr.findFirstIndex(next.folder.files, (f) =>
-		Str.includes(immediate)(joined(f.text))
-	)
+	const slotted = Arr.findFirstIndex(next.folder.files, holdsDataStepSlot)
 	assert.ok(Option.isSome(slotted), "the draft holds a data-step slot")
-	const folder: FolderTexts = {
-		...next.folder,
-		files: Arr.map(next.folder.files, (f) =>
-			Str.includes(immediate)(joined(f.text))
-				? { ...f, text: chunked(Str.replace(immediate, `${immediate}\n${step}`)(joined(f.text))) }
-				: f
-		)
-	}
+	const folder = writtenAtDataStepSlot(next.folder, [step])
 	const held = Effect.map(
 		m.owner.values(`SELECT ${members}::text FROM ${table} WHERE ${id} = 1`, []),
 		(rows) => Arr.map(rows, (r) => String(r[0]))

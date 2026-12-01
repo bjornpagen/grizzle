@@ -13,7 +13,7 @@ import {
 	steered,
 	weighted
 } from "@bjornpagen/testing/gen"
-import { Array as Arr, Option, Order } from "effect"
+import { Array as Arr, Option, Order, Record as Rec } from "effect"
 import type { Direction } from "#compiler/core/order.ts"
 import type { CertificateRule } from "#compiler/ir/certificate.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
@@ -347,19 +347,19 @@ export const selectsNegativeZero = (entry: Entry, facts: Facts): boolean =>
 		)
 	})
 
-/** The entry kinds, each a feature the search must reach. */
-export const entryKinds: Arr.NonEmptyReadonlyArray<Entry["kind"]> = [
-	"ordinal",
-	"running",
-	"bound neighbor",
-	"attached neighbor",
-	"as-of",
-	"grouped share",
-	"keyed share",
-	"discrete percentile",
-	"continuous percentile",
-	"mode"
-]
+/** The entry kinds, each a feature the search must reach: every kind of Entry, as a record over Entry's kinds requires. */
+export const entryKinds: ReadonlyArray<Entry["kind"]> = Rec.keys({
+	ordinal: null,
+	running: null,
+	"bound neighbor": null,
+	"attached neighbor": null,
+	"as-of": null,
+	"grouped share": null,
+	"keyed share": null,
+	"discrete percentile": null,
+	"continuous percentile": null,
+	mode: null
+} satisfies Readonly<Record<Entry["kind"], null>>)
 
 /** A case of the catalog search: an entry and the lab facts it runs over. */
 type AgreementCase = Readonly<{ entry: Entry; facts: Facts }>

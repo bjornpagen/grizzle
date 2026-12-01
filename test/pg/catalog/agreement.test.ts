@@ -88,12 +88,12 @@ export const everyCompositionOfTheCatalogAgreesWithItsNativeRewriteWhichAppliesE
 							assert.deepEqual(applied, Arr.sort([...rulesOf(entry)], Order.String), label)
 							for (const op of nativeTargets(side.last())) {
 								const resolved = yield* held.connection.queryValues(
-									"SELECT to_regprocedure($1)::text",
+									"SELECT (to_regprocedure($1) IS NOT NULL)::int4",
 									[op]
 								)
 								assert.equal(
-									resolved[0]?.[0],
-									op,
+									Number(resolved[0]?.[0]),
+									1,
 									`the native target ${op} is an overload PostgreSQL has`
 								)
 							}

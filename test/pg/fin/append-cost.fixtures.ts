@@ -13,6 +13,7 @@ import {
 	type ProbeSession
 } from "#bench/write/support/writes.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
+import { lawsOfConstraint } from "#compiler/ir/products.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { drawn, natural, int8 } from "#compiler/public/fields.ts"
 import {
@@ -25,6 +26,7 @@ import {
 	schema,
 	unit
 } from "#compiler/public/schema.ts"
+import { reportedOwnerOf } from "#test/support/substrate/errors.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /** A sequence's owner, its count the slots of its lines. */
@@ -117,8 +119,8 @@ const appendOne = (s: Schema, kind: Kind, n: number) => {
 
 /**
  * What one append cost: the pages it read of its family's tables and their indexes, the rows it read of them and the
- * rows it changed there; and the SQLSTATE PostgreSQL refused a dangling member with after it, a member written past the
- * family's last slot.
+ * rows it changed there; and how PostgreSQL answered a dangling member after it, a member written past the family's last
+ * slot (Dangling).
  */
 export interface Cost {
 	readonly n: number
@@ -127,11 +129,25 @@ export interface Cost {
 	readonly membersUpdated: number
 	readonly membersInserted: number
 	readonly rows: number
-	readonly dangling: string
+	readonly dangling: Dangling
 }
 
+/**
+ * How PostgreSQL answered a dangling member: committed, or refused by the constraint it reports, which serves the
+ * family's own law or not (the installation's constraint map, ir/products.ts lawsOfConstraint), whatever kind of
+ * native it is and whatever SQLSTATE it raises.
+ */
+export type Dangling =
+	| { readonly kind: "committed" }
+	| { readonly kind: "refused"; readonly refusal: string; readonly servesTheFamily: boolean }
+
+const danglingText = (d: Dangling): string =>
+	d.kind === "committed"
+		? "committed"
+		: `refused by ${d.refusal}, ${d.servesTheFamily ? "" : "not "}serving the family's law`
+
 export const costText = (c: Cost): string =>
-	`${c.pages} pages and ${c.rows} rows read at ${c.n} members (owner rows updated ${c.ownersUpdated}, member rows updated ${c.membersUpdated}, inserted ${c.membersInserted}; a dangling member ${c.dangling})`
+	`${c.pages} pages and ${c.rows} rows read at ${c.n} members (owner rows updated ${c.ownersUpdated}, member rows updated ${c.membersUpdated}, inserted ${c.membersInserted}; a dangling member ${danglingText(c.dangling)})`
 
 /**
  * The pages a session's transaction has fetched so far of the tables `owner` and `member` and every index on them, shared
@@ -187,6 +203,41 @@ const danglingOf = (fx: Fixture<Schema>, kind: Kind, n: number): string => {
 		}
 	}
 }
+
+/**
+ * PostgreSQL's answer to the dangling member of `kind` at `n` (danglingOf), sent as the bootstrap superuser: a server's
+ * refusal is read by the constraint it reports, against the laws of the family's own law; any other failure, a session
+ * or a harness one, fails the case as itself, never as the family's verdict.
+ */
+const danglingAnswer = (fx: Fixture<Schema>, kind: Kind, n: number) =>
+	Effect.gen(function* () {
+		const substrate = yield* Substrate
+		const { member } = tablesOf[kind]
+		const installation = fx.installed.installation
+		const familyLaws = Arr.flatMap(installation.laws.theory.laws, (l) =>
+			l.detail.kind === "family" && l.detail.family.member.name === member ? [l.id] : []
+		)
+		return yield* Effect.matchEffect(substrate.admin.query(danglingOf(fx, kind, n), []), {
+			onSuccess: (): Effect.Effect<Dangling> => Effect.succeed({ kind: "committed" }),
+			onFailure: (e) => {
+				if (e.reason._tag !== "ServerError") {
+					return Effect.fail(e)
+				}
+				const fields = e.reason.fields
+				const owner = reportedOwnerOf(fields)
+				const constraint = fields.constraint
+				const laws =
+					owner === undefined || constraint === undefined
+						? undefined
+						: lawsOfConstraint(installation.constraintToLaw, owner, constraint)
+				return Effect.succeed<Dangling>({
+					kind: "refused",
+					refusal: `${fields.code} on ${constraint ?? "no constraint"}`,
+					servesTheFamily: laws !== undefined && Arr.some(laws, (l) => Arr.contains(familyLaws, l))
+				})
+			}
+		})
+	})
 
 /**
  * The cost of appending one member to a stored family of `n` of kind `kind`, on a fresh installation whose tables
@@ -246,11 +297,7 @@ export const costOf = (kind: Kind, n: number) =>
 				reading !== undefined && more.length === 0,
 				"the append is read once before its COMMIT"
 			)
-			const dangling = yield* Effect.match(substrate.admin.query(danglingOf(fx, kind, n), []), {
-				onFailure: (e) =>
-					e.reason._tag === "ServerError" ? e.reason.fields.code : "no server error",
-				onSuccess: () => "committed"
-			})
+			const dangling = yield* danglingAnswer(fx, kind, n)
 			return { n, ...reading, dangling } satisfies Cost
 		})
 	)

@@ -46,11 +46,11 @@
  */
 
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
-import { assert, defined } from "@bjornpagen/testing/assert"
+import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { aimed } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option, Order, Record as Rec } from "effect"
+import { Array as Arr, Effect, Option, Record as Rec } from "effect"
 import { roleNameOf } from "#adapter/served/served.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
@@ -96,6 +96,9 @@ SELECT n.nspname::text, c.relname::text FROM reach AS r
 JOIN pg_catalog.pg_class AS c ON c.oid = r.oid
 JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
 WHERE c.relkind IN ('r', 'p')`
+
+/** A version's worlds as PostgreSQL holds them: its login and each of its roles, as the login declares them. */
+const worldsOf = (b: Built) => [b.login, ...Arr.map(Rec.values(b.login.roles), (r) => r.role)]
 
 /** Worlds across migrations every history of the changes a world rests on migrates with its roles kept and its catalog admitted. */
 export const worlds = property.explore(aimed(historyGen, aims), {
@@ -163,7 +166,7 @@ export const worlds = property.explore(aimed(historyGen, aims), {
 							Effect.gen(function* () {
 								const b = defined(built[i], `version ${i}`)
 								const found: Array<string> = []
-								for (const world of [b.login, b.editor, b.viewer, b.tally]) {
+								for (const world of worldsOf(b)) {
 									const rows = yield* owner.values(oidQuery, [roleNameOf(world, {})])
 									for (const row of rows) {
 										found.push(String(row[0]))
@@ -175,7 +178,11 @@ export const worlds = property.explore(aimed(historyGen, aims), {
 					})
 					/** Each version's login and roles are the same PostgreSQL roles. */
 					const first = defined(oids[0], "the first version's roles")
-					assert.equal(first.length, 4, "the first version's login and roles exist")
+					assert.equal(
+						first.length,
+						worldsOf(defined(built[0], "the first version")).length,
+						"the first version's login and roles exist"
+					)
 					for (const later of oids.slice(1)) {
 						assert.deepEqual(later, first, "a login and its roles keep their OIDs")
 					}
@@ -213,15 +220,12 @@ export const worlds = property.explore(aimed(historyGen, aims), {
 							`the installed role ${name}`
 						).role
 						const rows = yield* m.owner.values(reachQuery, [pgRole])
-						const reached = Arr.sort(
-							Arr.flatMap(rows, (row) => {
-								const relation = tabled.get(`${String(row[0])}.${String(row[1])}`)
-								return relation === undefined ? [] : [relation]
-							}),
-							Order.String
-						)
+						const reached = Arr.flatMap(rows, (row) => {
+							const relation = tabled.get(`${String(row[0])}.${String(row[1])}`)
+							return relation === undefined ? [] : [relation]
+						})
 						const stored = new Set(tabled.values())
-						assert.deepEqual(
+						unorderedEqual(
 							Arr.filter(readableRelations(m.installation.laws, checked), (r) => stored.has(r)),
 							reached,
 							`${name} reads by its grants exactly what PostgreSQL lets it read`

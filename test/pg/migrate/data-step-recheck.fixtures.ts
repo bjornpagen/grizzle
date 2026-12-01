@@ -3,7 +3,6 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
 import { type MigrateError } from "#adapter/migrate/errors.ts"
-import { type FolderTexts } from "#adapter/migrate/input.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
 import { type Installation } from "#compiler/physical/install/compile.ts"
@@ -22,9 +21,10 @@ import {
 } from "#compiler/public/schema.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import type { steps } from "#test/pg/migrate/data-step-recheck.dictionary.ts"
-import { chunked, joined } from "#test/support/chunked.ts"
+import { joined } from "#test/support/chunked.ts"
 import { type Version } from "#test/support/install-migrate.ts"
 import { customDataStep, noDeclarations } from "#test/support/migrate/kit.ts"
+import { holdsDataStepSlot, writtenAtDataStepSlot } from "#test/support/migrate/review.ts"
 import { draftNext, installFirst, serverOf } from "#test/support/pg/closed/codes.fixtures.ts"
 import { apply, noFurther, openMigrator } from "#test/support/pg/migrate/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -288,11 +288,8 @@ export const recheckCase = (step: Step) =>
 					m.folders.length + 1,
 					noDeclarations
 				)
-				const immediate = "SET CONSTRAINTS ALL IMMEDIATE;"
 				const expected = draftedOf[change]
-				const structure = Arr.findFirst(next.folder.files, (f) =>
-					Str.includes(immediate)(joined(f.text))
-				).pipe(
+				const structure = Arr.findFirst(next.folder.files, holdsDataStepSlot).pipe(
 					Option.map((f) => joined(f.text)),
 					Option.getOrElse(() => "")
 				)
@@ -324,22 +321,7 @@ export const recheckCase = (step: Step) =>
 						`${name}, re-checked in Structure, is checked in Validate no more`
 					)
 				}
-				const folder: FolderTexts = {
-					...next.folder,
-					files: Arr.map(next.folder.files, (f) =>
-						Str.includes(immediate)(joined(f.text))
-							? {
-									...f,
-									text: chunked(
-										Str.replace(
-											immediate,
-											Arr.join([immediate, ...statements], "\n")
-										)(joined(f.text))
-									)
-								}
-							: f
-					)
-				}
+				const folder = writtenAtDataStepSlot(next.folder, statements)
 				return { snapshot: next.snapshot, folder }
 			})
 		const migrated = (() => {

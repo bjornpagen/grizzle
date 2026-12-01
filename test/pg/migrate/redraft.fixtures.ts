@@ -14,6 +14,7 @@ import type { MigrationSession } from "#adapter/migrate/session.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { once } from "#compiler/core/lazy.ts"
 import { sha256ChunksHex } from "#compiler/core/sha256.ts"
+import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import type { AbandonedSchema, Declarations } from "#compiler/deploy/diff/plan.ts"
 import type { LedgerState } from "#compiler/deploy/ledger/ledger.ts"
@@ -614,7 +615,11 @@ export const runCase = (c: RedraftCase, k: Case<Feature>) =>
 		const startedTarget = original.snapshot.fingerprint
 		if (startedTarget !== target) {
 			const refused = yield* guardOf(schema, startedTarget)
-			assert.equal(refused, "55Z01", "the guard refuses the started draft's target")
+			assert.equal<string>(
+				refused,
+				sqlstates.grizzleMigrated,
+				"the guard refuses the started draft's target"
+			)
 		}
 		const freshAllocated = yield* substrate.schema({ create: false, label: "redraft_fresh" })
 		const fresh = draftsOf(freshAllocated, index, r)

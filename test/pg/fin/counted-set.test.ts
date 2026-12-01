@@ -160,15 +160,15 @@ export const aCountedSetKeyedByThreeFieldsAndANameStoresEachOwnersCountAndFoldsO
 										}
 										assert.ok(
 											Arr.some(keyNamed, (x) => {
-												const keyFields =
-													x.broken === "the owner's key" ? ["a", "b", "k"] : ["a", "b", "k", "name"]
+												const keyed = x.broken === "the owner's key" ? Owner : Attr
 												const row: Readonly<Record<string, unknown>> = { ...x.row }
 												return (
-													witness.relation ===
-														(x.broken === "the owner's key" ? "Owner" : "Attr") &&
+													witness.relation === keyed.name &&
 													deepEquals<unknown>(
 														witness.values,
-														Rec.fromEntries(Arr.map(keyFields, (f) => [f, row[f]] as const))
+														Rec.fromEntries(
+															Arr.map(keyed.primaryKey, (f: string) => [f, row[f]] as const)
+														)
 													)
 												)
 											}),
@@ -179,13 +179,11 @@ export const aCountedSetKeyedByThreeFieldsAndANameStoresEachOwnersCountAndFoldsO
 										 * holding reference, deferred, whose second flight names the member by its key. */
 										const orphanNamed =
 											verdict.broken.has("the family") &&
-											witness.relation === "Attr" &&
+											witness.relation === Attr.name &&
 											Arr.some(verdict.orphans, (x) =>
 												deepEquals<unknown>(
 													witness.values,
-													Rec.fromEntries(
-														Arr.map(["a", "b", "k", "name"] as const, (f) => [f, x[f]] as const)
-													)
+													Rec.fromEntries(Arr.map(Attr.primaryKey, (f) => [f, x[f]] as const))
 												)
 											)
 										assert.ok(

@@ -17,8 +17,10 @@
  * an append, a sequence's put among them, reads the family's table whole, its stored rows reached at their keys, a
  * law column's (the counted slot ‹i›) and an `= ANY` of the keys the write holds among them. And the append updates
  * at most one stored member's row, the one whose slot it follows; and a member a direct writer then inserts past the
- * family's last slot, naming its own slot its successor, is refused by the family's foreign keys (23503): the member
- * at the last slot names its own slot its successor, so the one past it has no predecessor it follows.
+ * family's last slot, naming its own slot its successor, is refused by a native serving the family's law, the
+ * constraint PostgreSQL reports read through the installation's constraint map (whichever native it is and whatever
+ * SQLSTATE it raises; the family installs foreign keys, 23503): the member at the last slot names its own slot its
+ * successor, so the one past it has no predecessor it follows. A failure that is no server's refusal fails as itself.
  *
  * Its red, at 26b4ab22f: every member held its owner's count, ‹n›, and the owner axis's ON UPDATE CASCADE rewrote
  * every stored member at each append, 164, 1,557, 18,351 and 181,342 pages for a sequence's append at 10 to 10,000
@@ -83,10 +85,9 @@ export const anAppendToAStoredFamilyOfNReadsAtMostCTimesLogNPagesAndUpdatesOneSt
 								cost.membersUpdated <= 1,
 								`${sketch.kind}: the append updates its stored members: ${text}`
 							)
-							assert.equal(
-								cost.dangling,
-								"23503",
-								`${sketch.kind}: a member past the last slot is refused by the family's foreign keys: ${text}`
+							assert.ok(
+								cost.dangling.kind === "refused" && cost.dangling.servesTheFamily,
+								`${sketch.kind}: a member past the last slot is refused by a native of the family's law: ${text}`
 							)
 						}
 					}),

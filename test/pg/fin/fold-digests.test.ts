@@ -295,10 +295,19 @@ export const concatFoldsCarriedByTheirDigestsStoreTheREADMEsFoldOfTextsPastTheBT
 								`${junk.kind} is refused by a constraint serving a fold's law, not ${refusalText(copied.fields)}`
 							)
 							const kinds = yield* session.values(
-								"SELECT c.contype::text, coalesce((SELECT string_agg(a.attname::text, ',') FROM pg_catalog.pg_attribute a WHERE a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)), '') FROM pg_catalog.pg_constraint c WHERE c.conname = $1",
-								[constraint]
+								"SELECT c.contype::text, coalesce((SELECT string_agg(a.attname::text, ',') FROM pg_catalog.pg_attribute a WHERE a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)), '') FROM pg_catalog.pg_constraint c JOIN pg_catalog.pg_class r ON r.oid = c.conrelid JOIN pg_catalog.pg_namespace n ON n.oid = r.relnamespace WHERE c.conname = $1 AND r.relname = $2 AND n.nspname = $3",
+								[
+									constraint,
+									Option.getOrUndefined(copied.fields.table),
+									Option.getOrUndefined(copied.fields.schema)
+								]
 							)
-							const [kind, columns] = Arr.getUnsafe(kinds, 0)
+							const [only, ...others] = kinds
+							assert.ok(
+								only !== undefined && others.length === 0,
+								`${junk.kind}'s refusing constraint is one of the table PostgreSQL reported it on: ${refusalText(copied.fields)}`
+							)
+							const [kind, columns] = only
 							assert.equal(
 								kind,
 								due.value.kind === "foreign" ? "f" : "c",

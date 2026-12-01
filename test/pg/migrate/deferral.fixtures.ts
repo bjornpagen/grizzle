@@ -5,9 +5,11 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
+import { alterationStatement } from "#compiler/deploy/diff/plan.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { generated, int4 } from "#compiler/public/fields.ts"
 import { contained, on, relation, schema } from "#compiler/public/schema.ts"
+import { printStatement } from "#compiler/sql/print.ts"
 import { ambientOwner, ordinarySession } from "#test/support/ambient.ts"
 import { joined } from "#test/support/chunked.ts"
 import {
@@ -100,6 +102,12 @@ const naming = (draft: DraftedVersion, name: string) =>
 		)
 	)
 
+/** A statement's text without its terminator, as one of `naming` reads. */
+const unterminated = (statement: string): string => {
+	const trimmed = Str.trim(statement)
+	return Str.endsWith(";")(trimmed) ? Str.trim(Str.slice(0, -1)(trimmed)) : trimmed
+}
+
 export type Feature = "immediate then deferred" | "deferred then immediate" | "its deferral kept"
 
 export const walk = (c: DeferralCase, note: (feature: Feature) => void) =>
@@ -142,13 +150,26 @@ export const walk = (c: DeferralCase, note: (feature: Feature) => void) =>
 			} else {
 				const [only, ...more] = statements
 				assert.deepEqual(more, [], `one statement names ${fk}: ${Formatter.format(statements)}`)
+				const changedInPlace = printStatement(
+					alterationStatement(
+						{
+							schema: identifierOf(installation),
+							name: identifierOf(identity.table(parsedName("Child")))
+						},
+						[
+							{
+								kind: "alterConstraintDeferral",
+								name: fk,
+								deferrable: deferredIn(c.after) ? "INITIALLY DEFERRED" : undefined
+							}
+						]
+					)
+				)
 				assert.ok(
 					only !== undefined &&
 						Str.endsWith("-publish.sql")(only.file) &&
-						Str.includes(
-							`ALTER CONSTRAINT ${quoteIdent(fk)} ${deferredIn(c.after) ? "DEFERRABLE INITIALLY DEFERRED" : "NOT DEFERRABLE"}`
-						)(only.statement),
-					`its deferral changed in place, in Publish: ${Formatter.format(statements)}`
+						unterminated(only.statement) === unterminated(changedInPlace),
+					`its deferral changed in place, in Publish, as ${changedInPlace}: ${Formatter.format(statements)}`
 				)
 				note(deferredIn(c.after) ? "immediate then deferred" : "deferred then immediate")
 			}

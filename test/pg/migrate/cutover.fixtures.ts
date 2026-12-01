@@ -282,7 +282,7 @@ const fitsBeside = (widths: ReadonlyArray<number>): boolean => {
 const widestFitting = (widths: (n: number) => ReadonlyArray<number>): number => {
 	let found = 1
 	let lo = 1
-	let hi = 2704
+	let hi = btreeMaxItemSize
 	while (lo <= hi) {
 		const mid = Math.floor((lo + hi) / 2)
 		if (fitsBeside(widths(mid))) {
@@ -301,8 +301,8 @@ const widestFitting = (widths: (n: number) => ReadonlyArray<number>): number => 
  */
 const nearWidth: number = widestFitting((n) => [n, n])
 
-/** Half of BTMaxItemSize, 2,704 bytes: two texts wider than it make a key no B-tree entry holds. */
-const halfLimit = 1352
+/** Half of BTMaxItemSize: two texts wider than it make a key no B-tree entry holds. */
+const halfLimit = Math.floor(btreeMaxItemSize / 2)
 
 /** The widest one text that fits beside four bigints (`fitsBeside`): the width "near" draws for an identifier. */
 const nearIdentifier: number = widestFitting((n) => [n])

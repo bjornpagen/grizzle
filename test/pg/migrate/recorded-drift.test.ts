@@ -21,7 +21,7 @@
  *   unexpected and differing.
  */
 
-import { assert, defined } from "@bjornpagen/testing/assert"
+import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
@@ -40,6 +40,7 @@ import {
 	names,
 	namesConstant,
 	plants,
+	plpgsqlKindsOf,
 	type RecordedFeature,
 	versionOf
 } from "#test/pg/migrate/recorded-drift.fixtures.ts"
@@ -76,6 +77,11 @@ export const recordedDrift = property.exhaust(caseSpace, {
 							observe: noObservation
 						})
 						const installation = m.installation
+						unorderedEqual<string>(
+							plpgsqlKindsOf(installation),
+							editedKinds,
+							"a source edit picks among every kind of PL/pgSQL function the schema installs"
+						)
 						if (holdsControlCharacter(installation)) {
 							c.note("a source holding a control character")
 						}
