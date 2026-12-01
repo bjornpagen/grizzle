@@ -11,6 +11,7 @@ import {
 	type EditNode,
 	type EditRefs,
 	edgesOf,
+	emptiedBy,
 	type Heading,
 	type KindOver,
 	keptRowsOf,
@@ -223,59 +224,12 @@ const replaceable = (cx: RewriteCx, cell: Cell): boolean => {
 }
 
 /**
- * The inputs whose emptiness makes `node` empty, by `empty`, or undefined when none does.
- *
- * A union of several heading groups is delivered one statement per group, a shape an empty
- * relation does not have, so only its arms are removed.
- *
- * A leaf, or a node an empty input does not empty by these rules.
+ * Whether the empty relation may stand for `node`: it shapes no delivery. An ordered result delivers its order and a
+ * union of several heading groups one statement per group, shapes a closed relation has not, so each is kept, its
+ * empty inputs removed beneath it.
  */
-const emptiedBy = (
-	node: EditNode,
-	empty: (input: Cell) => boolean
-): ReadonlyArray<Cell> | undefined => {
-	switch (node.kind) {
-		case "Filter":
-		case "ProjectSet":
-		case "Take":
-		case "Group":
-			return empty(node.input) ? [node.input] : undefined
-		case "MatchRegion": {
-			const e = node.occurrences.find((o) => empty(o.source))
-			return e === undefined ? undefined : [e.source]
-		}
-		case "SemiJoin":
-		case "Intersect":
-			return empty(node.left) || empty(node.right) ? [node.left, node.right] : undefined
-		case "AntiJoin":
-		case "Difference":
-			return empty(node.left) ? [node.left] : undefined
-		case "Union": {
-			if (node.groups.length > 1) {
-				return undefined
-			}
-			const arms = node.groups.flatMap((g) => g.arms)
-			return arms.every(empty) ? arms : undefined
-		}
-		case "Base":
-		case "Closed":
-		case "Context":
-		case "InputSet":
-		case "Delta":
-		case "Produce":
-		case "Recursive":
-		case "SelfRef":
-		case "ApproximateNearest":
-		case "OrderedResult":
-		case "Attach":
-		case "Forbid":
-		case "Window":
-		case "OrderedSetAggregate":
-		case "Call":
-		case "Step":
-			return undefined
-	}
-}
+const shapesNoDelivery = (node: EditNode): boolean =>
+	node.kind !== "OrderedResult" && !(node.kind === "Union" && node.groups.length > 1)
 
 /**
  * Whether a cell denotes the empty relation by the emptiness rules: an empty closed relation, or a node one of them
@@ -333,7 +287,7 @@ const emptyRule: Rule = {
 		}
 		const emptied = (): boolean => {
 			const inputs = emptiedBy(node, (c) => isEmptyRelation(c.current))
-			if (inputs === undefined || !replaceable(cx, cell)) {
+			if (inputs === undefined || !shapesNoDelivery(node) || !replaceable(cx, cell)) {
 				return false
 			}
 			certifyLocal(cx, simplifyRules.empty, ids(inputs), node.heading, [cell.id])

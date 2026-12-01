@@ -25,6 +25,7 @@ import type { Pass } from "#compiler/ir/pass.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import {
 	deliveredInput,
+	emptiedBy,
 	inputsOf,
 	keptRowsOf,
 	type NodeOf,
@@ -233,49 +234,13 @@ export const closedDerivation = (node: RelNode): boolean => constancyOf(node) !=
 
 /**
  * Whether a node's rows are proved empty where its DAG stands: a closed relation of no row, which the simplifier makes
- * of every relation it proves empty (lower/optimize/simplify `empty`), and each stage of one that keeps rows of its
- * input alone, a region one of whose sources is such, a union whose every arm is, a fold by keys over one. A fold of no
- * key over no row is one row, its aggregates' empty values, so it is none. A reader that reads such a node whole reads
- * no row of it, which it states as a value (a call's rows argument, the empty array) and derives nothing.
+ * of every relation it proves empty (lower/optimize/simplify `empty`), or a node such an input empties by the one rule
+ * of emptiness (ir/rel.ts emptiedBy), a delivery the simplifier keeps above its empty input among them. A reader that
+ * reads such a node whole reads no row of it, which it states as a value (a call's rows argument, the empty array) and
+ * derives nothing.
  */
-export const provedEmpty = (node: RelNode): boolean => {
-	switch (node.kind) {
-		case "Closed":
-			return node.rows.length === 0
-		case "ProjectSet":
-		case "Filter":
-		case "Step":
-		case "Take":
-		case "OrderedResult":
-		case "Window":
-			return provedEmpty(node.input)
-		case "Group":
-			return node.keys.length > 0 && provedEmpty(node.input)
-		case "SemiJoin":
-		case "Intersect":
-			return provedEmpty(node.left) || provedEmpty(node.right)
-		case "AntiJoin":
-		case "Difference":
-			return provedEmpty(node.left)
-		case "Union":
-			return unionArms(node.groups).every(provedEmpty)
-		case "MatchRegion":
-			return node.occurrences.some((o) => provedEmpty(o.source))
-		case "Base":
-		case "Context":
-		case "InputSet":
-		case "Delta":
-		case "Recursive":
-		case "SelfRef":
-		case "Produce":
-		case "Attach":
-		case "Forbid":
-		case "OrderedSetAggregate":
-		case "ApproximateNearest":
-		case "Call":
-			return false
-	}
-}
+export const provedEmpty = (node: RelNode): boolean =>
+	(node.kind === "Closed" && node.rows.length === 0) || emptiedBy(node, provedEmpty) !== undefined
 
 /**
  * Whether every read of a node computes it whole, apart from its reader, whatever the reader restricts: a derivation of

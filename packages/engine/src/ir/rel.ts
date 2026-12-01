@@ -1963,6 +1963,60 @@ export const scopeExprs = <E>(n: NodeOver<ExprRefs<E>>): ReadonlyArray<E> => {
 }
 
 /**
+ * The inputs whose emptiness empties `n`, `empty` judging each, or none where no empty input empties it: the one
+ * statement of which nodes an empty input leaves no row. A stage that reads one input's rows alone (a filter, a
+ * projection, a take, a fold, a step, an ordered result, a window) is empty where its input is; a region where one of
+ * its occurrences' sources is; a semi-join or an intersection where either side is; an anti-join or a difference where
+ * its left side is; a union where every arm is. A fold of no key is no exception: it groups by its input's present
+ * column (lower/conservative/group groupingOf), so over no row it is none. Any other node, a source among them, an empty
+ * input does not empty. The simplifier makes the empty relation of what it proves empty (lower/optimize/simplify
+ * `empty`), and every later reader of emptiness reads this one rule (lower/optimize/cte-policy provedEmpty).
+ */
+export const emptiedBy = <N>(
+	n: NodeOver<EdgeRefs<N>>,
+	empty: (input: N) => boolean
+): ReadonlyArray<N> | undefined => {
+	switch (n.kind) {
+		case "Filter":
+		case "ProjectSet":
+		case "Take":
+		case "Group":
+		case "Step":
+		case "OrderedResult":
+		case "Window":
+			return empty(n.input) ? [n.input] : undefined
+		case "MatchRegion": {
+			const e = n.occurrences.find((o) => empty(o.source))
+			return e === undefined ? undefined : [e.source]
+		}
+		case "SemiJoin":
+		case "Intersect":
+			return empty(n.left) || empty(n.right) ? [n.left, n.right] : undefined
+		case "AntiJoin":
+		case "Difference":
+			return empty(n.left) ? [n.left] : undefined
+		case "Union": {
+			const arms = unionArms(n.groups)
+			return arms.every(empty) ? arms : undefined
+		}
+		case "Base":
+		case "Closed":
+		case "Context":
+		case "InputSet":
+		case "Delta":
+		case "Produce":
+		case "Recursive":
+		case "SelfRef":
+		case "ApproximateNearest":
+		case "Attach":
+		case "Forbid":
+		case "OrderedSetAggregate":
+		case "Call":
+			return undefined
+	}
+}
+
+/**
  * How a node's rows are some of one input's rows under that input's heading: every row unchanged, which a delivering
  * node passes on with something more (an ordered result its order, an attachment its child's statement, a law its
  * violation check), or some rows, which a test of each row (a filter, the left side of a semi-join, anti-join,

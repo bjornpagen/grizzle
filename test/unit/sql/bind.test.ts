@@ -32,7 +32,7 @@
  */
 
 import { assert, nonEmpty } from "@bjornpagen/testing/assert"
-import { element, finite } from "@bjornpagen/testing/gen"
+import { boolean, element, finite } from "@bjornpagen/testing/gen"
 import { aimed } from "@bjornpagen/testing/gen"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -69,6 +69,7 @@ import {
 	literalPointStatement,
 	taggedUnionStatement,
 	emptyUnionStatement,
+	falseOverDerivedStatement,
 	fencedTagsStatement,
 	uuidSpellings,
 	type ExcludedFeature,
@@ -1215,6 +1216,40 @@ export const aSetOperationEveryArmOfWhichIsEmptyIsAnEmptyRead = property.exhaust
 		]
 	}
 )
+
+/**
+ * A level read `WHERE false` plans no read beneath it, a derived table's or its NOT EXISTS's, pulled up or fenced:
+ * PostgreSQL makes the false level's join a dummy relation, so the advice names none of them (sql/bind.ts Binder core).
+ */
+export const aLevelReadWhereFalsePlansNoReadBeneathIt = property.exhaust(finite(boolean), {
+	needs: {},
+	situations: ["a pulled-up derived table", "a fenced derived table"],
+	check: (_, c: Case<"a pulled-up derived table" | "a fenced derived table">) => (fenced) =>
+		Effect.sync(() => {
+			c.note(fenced ? "a fenced derived table" : "a pulled-up derived table")
+			const bound = bindSelect(falseOverDerivedStatement(fenced), new AdviceScope(), catalog)
+			assert.deepEqual(
+				Arr.map(Arr.flatMap(bound.plan.levels, scannedItems), (i) => i.alias),
+				[],
+				`no read is planned beneath the false level\n${printStatement(bound.statement)}`
+			)
+		}),
+	oracle: {
+		kind: "postgresql",
+		name: "PostgreSQL 19's dummy relation of a join under a constant-false qual (initsplan.c, joinrels.c)"
+	},
+	box: "a count over a derived table of T's rows with a NOT EXISTS of S, read WHERE false, pulled up or behind OFFSET 0",
+	kept: [],
+	kills: [
+		{
+			file: "packages/engine/src/sql/bind.ts",
+			original:
+				"\t\t\tconst entry = this.#apart(empty ? entryBeneathEmpty(logical) : logical, viewed)\n",
+			replacement: "\t\t\tconst entry = this.#apart(logical, viewed)\n",
+			why: "A fenced derived table beneath a false level keeps its reads: T's read and its NOT EXISTS of S are advised, r2 and r4, though PostgreSQL excludes the false level's lone entry before it plans its subquery."
+		}
+	]
+})
 
 /**
  * An arm whose own WHERE folds false through its derived table's constant is empty, with no conjunct pushed (sql/bind.ts

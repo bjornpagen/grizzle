@@ -1490,6 +1490,40 @@ export const emptyUnionStatement = (): Select => {
 }
 
 /**
+ * A count of no group over a derived table of T's rows no fact of S holds at its a, read `WHERE false` at its top: the
+ * level a provably false filter leaves no row (lower/conservative/expr ops.ts inMembers, the lowering's literal where
+ * no fold reached the IN), over the derived table pulled up (`fenced` false) or behind OFFSET 0, which PostgreSQL never
+ * pulls up (`fenced` true). PostgreSQL makes the false level's join a dummy relation (initsplan.c, a pseudoconstant of
+ * the top join domain; joinrels.c restriction_is_constant_false), so it plans no read beneath it.
+ */
+export const falseOverDerivedStatement = (fenced: boolean): Select => {
+	const inner = select(
+		keyedSet(
+			[targetAs(col("t1", "a"), "a")],
+			[table("app", "t", "t1")],
+			notExists(
+				operandSelect(
+					core(
+						[target(lit.int(1, types.integer))],
+						[table("app", "s", "s1")],
+						eq(col("s1", "k"), col("t1", "a"))
+					)
+				)
+			),
+			"T's rows S holds no fact at"
+		)
+	)
+	return select(
+		provedCore(
+			"oneRow",
+			[targetAs(countStar(), "n")],
+			[derived(fenced ? { ...inner, offset: lit.int(0, types.bigint) } : inner, "d", false)],
+			lit.bool(false)
+		)
+	)
+}
+
+/**
  * A UNION of two fenced reads of T, each tagging its rows with a constant, `0::smallint` and `1::smallint`, and each
  * reading its own tag `IN (1, 3, 4, 2)`, as a lowering writes a reader's filter of tags into each arm with no push:
  * the tag-0 arm's conjunct folds false through its derived table's constant, so the arm is empty.

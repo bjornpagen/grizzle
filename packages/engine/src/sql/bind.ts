@@ -2719,6 +2719,38 @@ const emptied = <B extends OperandBody>(b: B): B => {
 	}
 }
 
+/**
+ * A body read beneath a level its conditions prove empty: every core of it, each arm of a set operation's among them,
+ * read `WHERE false` beside its placeholders (`emptyWhere`), as PostgreSQL plans no read beneath a level a constant-false
+ * qual makes a dummy relation: a lone entry's false restriction excludes it before its subquery is planned
+ * (allpaths.c set_rel_size, plancat.c relation_excluded_by_constraints), and a join's is a dummy join
+ * (joinrels.c restriction_is_constant_false). So every level beneath reads as empty (`core`) and none is advised.
+ */
+const beneathEmpty = <B extends OperandBody>(b: B): B => {
+	switch (b.kind) {
+		case "core":
+			return { ...b, where: emptyWhere(b.where) }
+		case "select":
+			return { ...b, body: beneathEmpty(b.body) }
+		case "setOp": {
+			const [a0, a1, ...as] = b.arms
+			return { ...b, arms: [beneathEmpty(a0), beneathEmpty(a1), ...as.map(beneathEmpty)] }
+		}
+	}
+}
+
+/** An entry of a level its conditions prove empty: a derived table's query read beneath it (`beneathEmpty`). */
+const entryBeneathEmpty = (e: Entry): Entry =>
+	e.source.kind === "derived"
+		? {
+				...e,
+				source: {
+					...e.source,
+					query: { ...e.source.query, body: beneathEmpty(e.source.query.body) }
+				}
+			}
+		: e
+
 /** Whether a WHERE states the literal `false` among its conjuncts, a level that reads no row. */
 const statesFalse = (where: Expr | undefined): boolean =>
 	conjunctsOf(where).some((c) => c.kind === "literal" && c.value.kind === "bool" && !c.value.value)
@@ -3880,7 +3912,9 @@ class Binder {
 		 * `WHERE false`, which PostgreSQL plans as a Result of a false one-time filter and no scan, so the plan names none
 		 * of its reads and the advice carries none. Its entries are stored tables, its targets read no sublink and no
 		 * aggregate stands outside a GROUP BY (`emptyArm`), so no read of it is planned elsewhere. An empty level another
-		 * joins keeps its reads: what PostgreSQL makes of the join is the emptiness propagation 3.1 states.
+		 * joins keeps its reads: what PostgreSQL makes of the join is the emptiness propagation 3.1 states. Every derived
+		 * table an empty level reads is read beneath it (`entryBeneathEmpty`), empty itself, so no read beneath an empty
+		 * level is advised.
 		 */
 		const marked = !(this.#scope instanceof ViewScope) && statesFalse(c.where)
 		const empty =
@@ -3898,7 +3932,7 @@ class Binder {
 		fixedThrough(entries, where)
 		const driven = this.#drivenOrder(entries, where, here, order)
 		for (const [place, logical] of driven.entries()) {
-			const entry = this.#apart(logical, viewed)
+			const entry = this.#apart(empty ? entryBeneathEmpty(logical) : logical, viewed)
 			const written = writtenOf(entry.source)
 			const alias = this.#alias(written)
 			const read = this.entry(

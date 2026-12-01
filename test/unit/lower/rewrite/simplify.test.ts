@@ -434,6 +434,60 @@ export const branchRemovalAnEmptyInputIsRemovedWhateverEvaluationsItDrops = prop
 	}
 )
 
+/**
+ * Branch removal a fold over an empty input is the empty relation, with keys or without: a fold of no key groups by its
+ * input's present column (lower/conservative/group groupingOf), so over no row it is none, as the reference holds.
+ */
+export const branchRemovalAFoldOverAnEmptyInputIsTheEmptyRelationWithKeysOrWithout =
+	property.exhaust(finite(boolean), {
+		needs: {},
+		situations: ["a fold by a key", "a fold of no key"] satisfies ReadonlyArray<
+			Reached<"a fold by a key" | "a fold of no key">
+		>,
+		check: (_, c: Case<"a fold by a key" | "a fold of no key">) => (keyed) =>
+			Effect.sync(() => {
+				const q = new Q()
+				const p = postings(q)
+				const region = q.region([
+					{
+						source: q.filter(p, predicate(q, p)),
+						bind: { id: "id", account: "account", amount: "amount" },
+						constants: {}
+					},
+					{
+						source: q.closed("Nothing", [{ name: "account", type: T.uuid }], []),
+						bind: { account: "account" },
+						constants: {}
+					}
+				])
+				const group = q.group(
+					region,
+					["id", "account", "amount"],
+					keyed ? ["account"] : [],
+					[{ name: "n", fn: "count", op: "count()", args: [], type: T.int8 }],
+					conservativeMeta
+				)
+				c.note(keyed ? "a fold by a key" : "a fold of no key")
+				const ran = simplified(q.build(group).dag)
+				const [root] = ran.query.dag.roots
+				assert.ok(root.kind === "Closed" && root.rows.length === 0, "the empty relation")
+			}),
+		oracle: {
+			kind: "specification",
+			name: "a fold over the empty relation is the empty relation, by the reference's delivery"
+		},
+		box: "a count over a region one of whose occurrences is the empty relation, grouped by the account or by no key",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/ir/rel.ts",
+				original: '\t\tcase "Group":\n\t\tcase "Step":\n',
+				replacement: '\t\tcase "Step":\n',
+				why: "A fold over the empty relation is left standing, its region emptied beneath it; the simplify-empty-fold search fails."
+			}
+		]
+	})
+
 /** Normalization gives the region the filter's evidence when every conjunct becomes an equality, so an order total by it stays so. */
 export const normalizationGivesTheRegionTheFiltersEvidenceWhenEveryConjunctBecomesAnEqualitySoAnOrderTotalByItStaysSo =
 	property.exhaust(
