@@ -30,7 +30,11 @@ const ids: ReadonlyArray<number> = [1, 2, 3, 4]
 export type Marked = "the target" | "the drawn ids"
 
 /** Where the call logs the target: in its first stratum, in a second one sequenced after it, or nowhere. */
-export type Logged = "in the first stratum" | "in a second stratum" | "nowhere"
+export type Logged =
+	| "in the first stratum"
+	| "in a second stratum"
+	| "in a second part after its own mark"
+	| "nowhere"
 
 /** The read-back of the target, `picked`, which the last part declares: none, the target alone, or the target's items
  * the change marked, delta.added(Mark), which the first stratum's statement makes, joined to `target`. */
@@ -69,11 +73,22 @@ export const onceGen: Gen<OnceCase> = (source) => {
 	const marked = source.draw(element(["the target", "the drawn ids"] as const))
 	const drawn = source.draw(subset(ids, { min: 1, max: 4 }))
 	const logged = source.draw(
-		element(["in the first stratum", "in a second stratum", "nowhere"] as const)
+		element([
+			"in the first stratum",
+			"in a second stratum",
+			"in a second part after its own mark",
+			"nowhere"
+		] as const)
 	)
-	const read = source.draw(
+	const drawnRead = source.draw(
 		element(["no read-back", "the target alone", "the target's marked items"] as const)
 	)
+	/** A second part that marks its own target before it logs it reads back its target alone: the delta of its two
+	 * strata is no first stratum's. */
+	const read =
+		logged === "in a second part after its own mark" && drawnRead === "the target's marked items"
+			? "the target alone"
+			: drawnRead
 	const bound = source.draw(element(["on the whole", "on each part"] as const))
 	const over = source.draw(element(["the unmarked items", "the items"] as const))
 	const unread = logged === "nowhere" && read === "no read-back"
@@ -85,6 +100,7 @@ export const situations = [
 	"the drawn ids",
 	"in the first stratum",
 	"in a second stratum",
+	"in a second part after its own mark",
 	"nowhere",
 	"no read-back",
 	"the target alone",
@@ -96,7 +112,8 @@ export const situations = [
 	"a binding read where the call writes none of what it reads",
 	"a later part's binding, after the earlier part's writes",
 	"a binding read after the first stratum, its re-evaluation another target",
-	"a read-back carried past its part's later binding"
+	"a read-back carried past its part's later binding",
+	"a later part's binding carried past its own mark, after the earlier part's writes"
 ] as const
 
 export type Situation = (typeof situations)[number]
@@ -127,8 +144,15 @@ const markedTarget =
 			return r.match(d.added(Mark), { id }).match(target, { id }).find({ id })
 		})
 
-/** Whether the case has a second part, sequenced after the first: its log of the target. */
-export const twoParts = (c: OnceCase): boolean => c.logged === "in a second stratum"
+/**
+ * Whether the case has a second part, sequenced after the first: its log of the target, or its mark of its target and
+ * then, in a stratum of its own, its log of it.
+ */
+export const twoParts = (c: OnceCase): boolean =>
+	c.logged === "in a second stratum" || c.logged === "in a second part after its own mark"
+
+/** Whether the second part marks its own target before it logs it. */
+const marksAgain = (c: OnceCase): boolean => c.logged === "in a second part after its own mark"
 
 /** Whether the first part reads `target`: its mark of the target, its log, or the read-back it declares as the last. */
 const firstReads = (c: OnceCase): boolean =>
@@ -156,7 +180,15 @@ export const changeOf = (c: OnceCase): ChangeSetValue => {
 	const whole = twoParts(c)
 		? ChangeSet.sequence(
 				part(logged, firstReads(c)),
-				part(reading(ChangeSet.empty(Once).insert(Log, fromTarget())), true)
+				part(
+					marksAgain(c)
+						? ChangeSet.sequence(
+								ChangeSet.empty(Once).insert(Mark, fromTarget()),
+								reading(ChangeSet.empty(Once).insert(Log, fromTarget()))
+							)
+						: reading(ChangeSet.empty(Once).insert(Log, fromTarget())),
+					true
+				)
 			)
 		: part(reading(logged), firstReads(c))
 	return c.bound === "on the whole" ? whole.bind({ target: targetOf(c.over) }) : whole
@@ -212,8 +244,8 @@ const laterTarget = (c: OnceCase): ReadonlyArray<number> =>
  * delta read with the target its part's binding read, after that stratum where the binding is the second part's.
  */
 export const modelOf = (c: OnceCase): Model => {
-	const mark = marksAfter(c)
 	const last = laterTarget(c)
+	const mark = marksAgain(c) ? sorted([...marksAfter(c), ...last]) : marksAfter(c)
 	const added = Arr.filter(mark, (id) => !c.marks.includes(id))
 	return {
 		mark,
@@ -242,8 +274,9 @@ const firstTakes = (c: OnceCase): boolean =>
  * step `bound`): a binding over the items is read the same in every state of the call, so it is a part of every
  * reader's query; one over the unmarked items is carried where a reader reads a state after the first stratum's
  * marks: on the whole, where the second part or a read-back reads it; on each part, the first part's where the
- * read-back of the one part reads it after the marks, and never the second part's, whose readers, its log and the
- * read-back, read the state after the marks, which only the log's insert into Log follows.
+ * read-back of the one part reads it after the marks, and the second part's where it marks its own target before it
+ * logs it, its log reading the state after its own mark; never the second part's otherwise, whose readers, its log
+ * and the read-back, read the state after the marks, which only the log's insert into Log follows.
  */
 export const carriedBindings = (c: OnceCase): number => {
 	if (c.over === "the items") {
@@ -252,8 +285,18 @@ export const carriedBindings = (c: OnceCase): number => {
 	if (c.bound === "on the whole") {
 		return twoParts(c) || c.read !== "no read-back" ? 1 : 0
 	}
-	return firstReads(c) && !twoParts(c) && c.read !== "no read-back" ? 1 : 0
+	return (
+		(firstReads(c) && !twoParts(c) && c.read !== "no read-back" ? 1 : 0) + (marksAgain(c) ? 1 : 0)
+	)
 }
+
+/**
+ * Whether the second part's own binding is carried past the second part's own mark, a stratum after its first, where
+ * the first stratum took an item out of the target: filled before the call's first stratum, it would hold the target
+ * before the first stratum's marks, and the second part's log another target than its binding's.
+ */
+export const laterBindingCarried = (c: OnceCase): boolean =>
+	marksAgain(c) && c.bound === "on each part" && firstTakes(c)
 
 /** Whether the second part's own binding reads the first stratum's writes: on each part, a target the first stratum
  * changed. */

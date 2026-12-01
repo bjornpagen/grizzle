@@ -10,7 +10,7 @@
  * call adds takes its item out of the target.
  *
  * The space, drawn: the stored items, a nonempty subset of 1..4, and marks, a subset; the first stratum marks the
- * target's items or drawn ids; the target logged in the first stratum, in a second one sequenced after it, or nowhere;
+ * target's items or drawn ids; the target logged in the first stratum, in a second one sequenced after it, in a second part that marks its own target first, or nowhere;
  * a read-back `picked`, declared by the last part, of the target alone, of the target's items the change marked
  * (delta.added(Mark) joined to `target`, riding the first stratum's statement that makes it), or none; and `target`
  * bound once on the whole ChangeSet, or by each sequenced part that reads it. Read only by members of the stratum it is
@@ -52,6 +52,7 @@ import {
 	carriedPastBinding,
 	changeOf,
 	Item,
+	laterBindingCarried,
 	laterPartSees,
 	Log,
 	Mark,
@@ -105,6 +106,11 @@ export const aRelationParameterBoundToAQueryIsReadOnceBeforeThePartItIsBoundOnBy
 						}
 						if (reevaluationDiffers(c)) {
 							k.note("a binding read after the first stratum, its re-evaluation another target")
+						}
+						if (laterBindingCarried(c)) {
+							k.note(
+								"a later part's binding carried past its own mark, after the earlier part's writes"
+							)
 						}
 						if (carriedPastBinding(c)) {
 							k.note("a read-back carried past its part's later binding")

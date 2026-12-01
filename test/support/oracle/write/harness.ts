@@ -104,6 +104,7 @@ import {
 import {
 	intoCandidateKey,
 	isImmediate,
+	judgedContainment,
 	printGroup,
 	relationIn,
 	type WBuiltSchema,
@@ -214,7 +215,8 @@ type RefusalFeature =
 	| "refused by a primary key"
 	| "refused by a candidate key"
 	| "refused by an immediate foreign key"
-	| "refused at COMMIT by a containment"
+	| "refused at COMMIT by a containment the rule judge holds"
+	| "refused at COMMIT by a deferred foreign key"
 	| "refused by a projected key"
 
 /** How many strata a drawn ChangeSet holds: one to three (changeset.ts strataGen). */
@@ -796,7 +798,9 @@ const refusalKind = (t: WriteTarget, group: WGroup, law: LawId): Option.Option<R
 						? Option.some(
 								isImmediate(group, c)
 									? "refused by an immediate foreign key"
-									: "refused at COMMIT by a containment"
+									: judgedContainment(group, c)
+										? "refused at COMMIT by a containment the rule judge holds"
+										: "refused at COMMIT by a deferred foreign key"
 							)
 						: Option.none()
 				),
