@@ -259,7 +259,7 @@ export const runBag = (
 				!held || again,
 				`a tally of ${literal(value)} refused where the bag holds its identity and no tally does: ${where}`
 			)
-			if (Object.is(value, -0) && counts.has(floatBits(0))) {
+			if (Object.is(value, -0) && !held && counts.has(floatBits(0))) {
 				c.note("a tally of -0 refused where only 0 is held")
 			}
 		}

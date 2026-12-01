@@ -12,6 +12,7 @@ import {
 	weighted
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Exit, Fiber, Option, Record as Rec, String as Str } from "effect"
+import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { Isolation } from "#compiler/core/isolation.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
@@ -675,10 +676,17 @@ export type DirectFate =
 	| { readonly kind: "admitted" }
 	| { readonly kind: "refused"; readonly code: string; readonly constraint: string | undefined }
 
+/** The constraint a refusal of a clock's insert guard reports: its trigger's name, by the naming door. */
+const clockInsertGuard: string = identifierOf(identity.clockTrigger())
+
+/** The constraint a refusal of a clock's move guard reports: its trigger's name, by the naming door. */
+export const clockMovedGuard: string = identifierOf(identity.clockMoveTrigger())
+
 /**
  * The fate of `c`: a role's move refused by its privileges (42501, no constraint); a write at its transaction's own
- * stamp at its key admitted; every other refused by its clock's guard, 23514 under `__clocked` for an insert and
- * `__clock_moved` for a move.
+ * stamp at its key admitted; every other refused by its clock's guard, 23514 under the clock trigger's name for an
+ * insert and the clock move trigger's for a move, as the naming door names them (identity.clockTrigger,
+ * identity.clockMoveTrigger).
  */
 export const fateOf = (c: DirectCase): DirectFate =>
 	c.writer === "role" && moves(c.states)
@@ -688,7 +696,7 @@ export const fateOf = (c: DirectCase): DirectFate =>
 			: {
 					kind: "refused",
 					code: "23514",
-					constraint: c.states === "a move off its stamp" ? "__clock_moved" : "__clocked"
+					constraint: c.states === "a move off its stamp" ? clockMovedGuard : clockInsertGuard
 				}
 
 /**

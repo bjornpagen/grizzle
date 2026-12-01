@@ -2,6 +2,7 @@ import type { ReadonlyTupleSet } from "@bjornpagen/grizzle-text/base/tuple-map"
 import { assert } from "@bjornpagen/testing/assert"
 import type { Situations } from "@bjornpagen/testing/features"
 import { constant } from "@bjornpagen/testing/gen"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import {
 	type Case,
 	family,
@@ -812,18 +813,33 @@ const rollupReads = (seen: SeenAction, earlier: ReadonlyArray<SeenAction>): Read
 		(read) => read.role === "district_analyst" && read.relation === "SectionPoints"
 	)
 
-/** The grades of every state of the program before this action, as their section and points. */
-const gradesSeen = (earlier: ReadonlyArray<SeenAction>): ReadonlyArray<HostFact> =>
-	Arr.flatMap(earlier, (s) =>
-		Arr.flatMap(factsIn(s.before.reality, "Grade"), (grade) =>
-			Arr.flatMap(present(grade["points"]), (points) =>
-				Arr.map(enrollmentSections(s.before.reality, grade["enrollment"]), (section): HostFact => ({
-					section,
-					points
-				}))
-			)
+/** The grades of a state, as their section and points. */
+const gradesIn = (reality: HostState): ReadonlyArray<HostFact> =>
+	Arr.flatMap(factsIn(reality, "Grade"), (grade) =>
+		Arr.flatMap(present(grade["points"]), (points) =>
+			Arr.map(enrollmentSections(reality, grade["enrollment"]), (section): HostFact => ({
+				section,
+				points
+			}))
 		)
 	)
+
+/**
+ * The grades of every state of the program before this action, as their section and points. A grade among them that
+ * the reality a rollup read saw no longer holds is a deleted one; one it still holds, which the read lacks, lies outside
+ * the reader's world, and is no deletion.
+ */
+const gradesSeen = (earlier: ReadonlyArray<SeenAction>): ReadonlyArray<HostFact> =>
+	Arr.flatMap(earlier, (s) => gradesIn(s.before.reality))
+
+/** The statement kinds that write a table. */
+const writing: ReadonlyArray<DirectStatement["kind"]> = [
+	"insert",
+	"update",
+	"delete",
+	"insert-on-conflict",
+	"merge-delete"
+]
 
 /** Notes what a case reached that the education suites are about, beside the driver's worlds features. */
 const noteSeen = (c: Case<Feature>, seen: SeenAction, earlier: ReadonlyArray<SeenAction>): void => {
@@ -857,10 +873,7 @@ const noteSeen = (c: Case<Feature>, seen: SeenAction, earlier: ReadonlyArray<See
 		action.kind === "direct" &&
 		actor.kind === "direct" &&
 		actor.current === "importer" &&
-		Arr.contains(
-			["insert", "update", "delete", "insert-on-conflict", "merge-delete"],
-			action.statement.kind
-		)
+		Arr.contains(writing, action.statement.kind)
 	) {
 		if (actor.claims === "facts") {
 			c.note("the importer wrote under hand-set claims")
@@ -870,9 +883,12 @@ const noteSeen = (c: Case<Feature>, seen: SeenAction, earlier: ReadonlyArray<See
 		}
 	}
 	for (const read of rollupReads(seen, earlier)) {
+		const standing = gradesIn(read.view)
 		const deleted = Arr.some(
 			gradesSeen(earlier),
-			(grade) => !Arr.some(read.shown, (row) => sameFact(row, grade))
+			(grade) =>
+				!Arr.some(standing, (row) => sameFact(row, grade)) &&
+				!Arr.some(read.shown, (row) => sameFact(row, grade))
 		)
 		if (deleted) {
 			c.note("the rollup lacked a deleted grade")
@@ -1000,15 +1016,6 @@ const importedGrades = (
 			)
 		: []
 }
-
-/** The statement kinds that write a table. */
-const writing: ReadonlyArray<DirectStatement["kind"]> = [
-	"insert",
-	"update",
-	"delete",
-	"insert-on-conflict",
-	"merge-delete"
-]
 
 /** The lead moves an outcome makes, in the state its action ran in. */
 const leadRead =
@@ -1377,9 +1384,9 @@ const educationCase = (
 ) =>
 	Effect.scoped(
 		Effect.gen(function* () {
-			assert.deepEqual(
+			assertThat<Iterable<string>>(
 				Arr.map(educationInstall.roles, (r) => r.name),
-				[...educationRoles, stranger.role],
+				setOf<string>([...educationRoles, stranger.role]),
 				"the suite names the fixture's roles, and the installation holds the stranger's beside them"
 			)
 			const world = yield* realized

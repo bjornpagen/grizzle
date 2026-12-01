@@ -141,7 +141,12 @@ const nonReproduction = (population: Population) => {
 						k.note("mutant killed")
 					}
 				}
-				if (!baselineIsSet(o) || !agrees(o)) {
+				if (!baselineIsSet(o)) {
+					return yield* new PropertyFailed({
+						report: `the conservative baseline repeats a row\n${printDifferential(o)}`
+					})
+				}
+				if (!agrees(o)) {
 					return yield* new PropertyFailed({
 						report: `the optimized lowering reproduces ${mutant.id}'s counterexample\n${printDifferential(o)}`
 					})

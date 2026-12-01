@@ -142,19 +142,6 @@ const shelvesFacts = (facts: ShelvesFacts): Readonly<Record<string, ReadonlyArra
 	}
 }
 
-/** The relations of Shelves an insert writes, in its order. */
-const shelvesRelations = [
-	"Shelf",
-	"Book",
-	"Paper",
-	"Digital",
-	"Blurb",
-	"Spine",
-	"Ink",
-	"Chapter",
-	"Remark"
-] as const
-
 /** A shape's query, its records and the level over Shelves that lists them, all under the installation's `name`. */
 const builtAt = (shape: RecordsShape, name: string) => {
 	const base = shelvesNamed(name)
@@ -192,9 +179,7 @@ export const attachedCase = (c: AttachedCase) =>
 		const keptNames = [at.kept.row.name, ...Arr.map(apart, (r) => r.name)]
 		const db = yield* openServedDb(installed, fullWorld(at.level, {}, []).server.roles.app, {})
 		const served = yield* db.serve({
-			source: changeSetOver
-				.empty(at.base)
-				.insertAll(Rec.fromEntries(Arr.map(shelvesRelations, (n) => [n, []] as const))),
+			source: changeSetOver.empty(at.base).insertAll(Rec.map(shelvesFacts(c.facts), () => [])),
 			found: at.query,
 			keep: changeSetOver
 				.empty(at.level)

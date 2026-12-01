@@ -18,6 +18,7 @@ import {
 	FileSystem,
 	Formatter,
 	Option,
+	Order,
 	pipe,
 	type PlatformError,
 	Redacted,
@@ -209,12 +210,18 @@ const writeText = (path: string, text: string) =>
 		yield* fs.writeFileString(path, text)
 	})
 
-/** The SQL files of a folder, in the order the directory lists them. */
+/**
+ * The SQL files of a folder, in name order: the order a directory lists its entries is the filesystem's, so a case that
+ * edits the first file edits the same file on every run and every replay.
+ */
 const sqlFiles = (dir: string) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const entries = yield* fs.readDirectory(dir)
-		return Arr.filter(entries, (f) => Str.endsWith(".sql")(f))
+		return Arr.sort(
+			Arr.filter(entries, (f) => Str.endsWith(".sql")(f)),
+			Order.String
+		)
 	})
 
 /** Runs a command line in the workspace, and holds the universal property: no password in its output. */

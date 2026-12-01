@@ -2,12 +2,13 @@ import { Array as Arr } from "effect"
 import { flight } from "#compiler/lower/conservative/types.ts"
 import type { Select, SelectCore } from "#compiler/sql/ast.ts"
 import { identityHooks, transformStatement } from "#compiler/sql/transform.ts"
-import { validRewriteRules } from "#test/pg/oracle/optimized/suite.ts"
+import type { validRewriteRules } from "#test/pg/oracle/optimized/suite.ts"
 import type { DifferentialOutcome } from "#test/pg/oracle/optimized/support.ts"
 import { programAsts } from "#test/support/compile.ts"
 
 /** The certificate of the valid transformation V1: a DISTINCT elided where the projection retains a primary key. */
-export const retainedPrimaryKey = validRewriteRules[0]
+export const retainedPrimaryKey =
+	"R17.elide.retainedPrimaryKey" satisfies (typeof validRewriteRules)[number]
 
 /** How many SELECT cores of some statements' ASTs carry a DISTINCT, read through the transform's typed hooks. */
 const distinctCores = (statements: ReadonlyArray<{ readonly ast: Select }>): number => {

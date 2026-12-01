@@ -1,5 +1,6 @@
 /** What the property of call-writes.test.ts reads: its schema, its ChangeSet, its space and its oracle. */
 
+import { assert } from "@bjornpagen/testing/assert"
 import { array, element, type Gen, int, map, oneOf, type Steered } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Order, String as Str } from "effect"
 import { isRecord } from "#compiler/core/record.ts"
@@ -292,17 +293,15 @@ export const writtenOf = (admin: PgConnection, schemaName: string) =>
 export const expectedOf = (admin: PgConnection, schemaName: string, c: GradingCase) =>
 	Effect.gen(function* () {
 		const s = quoteIdent(schemaName)
-		const typed = yield* admin.query(
-			"SELECT pg_catalog.format_type(p.proargtypes[0], NULL) AS t FROM pg_catalog.pg_proc AS p JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace WHERE p.proname = 'grade' AND n.nspname LIKE $1",
-			[`${schemaName}%`]
+		const found = yield* admin.query(
+			"SELECT pg_catalog.format_type(p.proargtypes[0], NULL) AS t, n.nspname::text AS s FROM pg_catalog.pg_proc AS p JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace WHERE p.proname = 'grade' AND pg_catalog.starts_with(n.nspname, $1::text)",
+			[schemaName]
 		)
-		const arrayType = String(typed.rows[0]?.["t"])
+		assert.equal(found.rows.length, 1, `one function grade among the schemas of ${schemaName}`)
+		const [fn] = found.rows
+		const arrayType = String(fn?.["t"])
 		const rowType = Str.slice(0, -2)(arrayType)
-		const fnSchema = yield* admin.query(
-			"SELECT n.nspname::text AS s FROM pg_catalog.pg_proc AS p JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace WHERE p.proname = 'grade' AND n.nspname LIKE $1",
-			[`${schemaName}%`]
-		)
-		const g = quoteIdent(String(fnSchema.rows[0]?.["s"]))
+		const g = quoteIdent(String(fn?.["s"]))
 		const open =
 			Arr.some(c.sessions, (x) => x.session === c.answered) && !Arr.contains(c.closed, c.answered)
 		const graded = open

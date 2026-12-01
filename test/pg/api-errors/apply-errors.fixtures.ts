@@ -17,7 +17,7 @@ import {
 import { type Wild, wild, WILD_KINDS, type WildKind } from "@bjornpagen/testing/lsw"
 import { wildOf } from "@bjornpagen/testing/lsw"
 import { regex } from "arkregex"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, Record as Rec, String as Str } from "effect"
 import type { ValueFault } from "#compiler/core/errors.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import type { ParamMap } from "#compiler/plan/common.ts"
@@ -73,7 +73,10 @@ export const liveParams = {
 
 type Param = keyof typeof liveParams
 
-const paramFields: Arr.NonEmptyReadonlyArray<Param> = ["n", "b", "flag", "label", "during"]
+const paramFields: Arr.NonEmptyReadonlyArray<Param> = nonEmptyList(
+	Rec.keys(liveParams),
+	"liveParams"
+)
 
 /** The fields a value is drawn into, and a live value of each: the key and the described member's parameters. */
 export const live = { id: fresh, ...liveParams } as const
@@ -250,6 +253,11 @@ const undeclaredKeys = {
 
 export type UndeclaredKey = keyof typeof undeclaredKeys
 
+const undeclaredKeyNames: Arr.NonEmptyReadonlyArray<UndeclaredKey> = nonEmptyList(
+	Rec.keys(undeclaredKeys),
+	"undeclaredKeys"
+)
+
 /** A call of a member whose params hold one key more than the member declares, under a live value. */
 export interface UndeclaredCase {
 	readonly form: Form
@@ -262,7 +270,7 @@ export type UndeclaredFeature =
 
 export const undeclaredCaseGen: Gen<UndeclaredCase> = (source) => ({
 	form: source.draw(element(forms)),
-	key: source.draw(element(["titles", "lable", "id"] as const))
+	key: source.draw(element(undeclaredKeyNames))
 })
 
 /** The params a case's call passes: its member's own, the described member's live values, and the undeclared key. */

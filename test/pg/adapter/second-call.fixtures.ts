@@ -24,6 +24,7 @@ import { printObjectName } from "#compiler/sql/print.ts"
 import { autovacuumIdle, statsStood, storedOnce } from "#test/support/advice.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { writeAnswerOf, writeOnce } from "#test/support/calls.ts"
+import { levelNameAt } from "#test/support/compile.ts"
 import { pgCluster } from "#test/support/env.ts"
 import { installGenerated } from "#test/support/install-migrate.ts"
 import { installFullWorld } from "#test/support/installed.ts"
@@ -373,7 +374,7 @@ export const runBelow = (below: Below, c: Case<BelowFeature>) =>
 			{ ambient: ordinarySession, label }
 		)
 		const base = baseOf(done.schema)
-		const above = `${done.schema}_1`
+		const above = levelNameAt(done.schema, 1)
 		yield* withServedDb(done, fullWorld(base, {}, []).server.roles.app, {}, ({ serve }) =>
 			Effect.gen(function* () {
 				const served = yield* serve({ insert: ChangeSet.empty(base).insert(Fixed, []) })

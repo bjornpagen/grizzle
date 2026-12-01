@@ -48,9 +48,13 @@ import {
 } from "#test/pg/oracle/union-take.fixtures.ts"
 
 import { assert } from "@bjornpagen/testing/assert"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { replaceMigrated } from "#test/support/install-migrate.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
+
+/** The union's heading groups, each delivered as a relation of its own: Held is no arm of the union. */
+const headingGroups: ReadonlyArray<KindHandle> = ["Open", "Done"]
 
 /**
  * A bounded heterogeneous union delivered per heading group agrees with the conservative lowering, delivered, consumed
@@ -121,9 +125,11 @@ export const boundedUnion = property.explore(aimed(caseGen, aims), {
 						if (Arr.some(unionCase.tasks, (t) => t.kind === "Done" && !t.memo)) {
 							c.note("a done task without a memo")
 						}
-						/** Delivered: each heading group's first k, whose merge is the union's first k. */
-						const [open, done, ...rest] = yield* agreed(compiled(firstOf(k), installed.declared))
-						assert.deepEqual(rest, [])
+						/**
+						 * Delivered: each heading group's first k, whose merge is the union's first k, one relation a
+						 * group, in whatever order the artifact lists its relations: each row names its group's code.
+						 */
+						const delivered = yield* agreed(compiled(firstOf(k), installed.declared))
 						const group = (kind: KindHandle) => Arr.filter(union, (u) => u.kind === kind)
 						if (group("Open").length > k || group("Done").length > k) {
 							c.note("a heading group the take cuts")
@@ -131,17 +137,16 @@ export const boundedUnion = property.explore(aimed(caseGen, aims), {
 						if (Arr.some(kinds, (kind) => cutOutOfOrder(unionCase, group(kind), k))) {
 							c.note("a cut group stored out of its order")
 						}
-						assert.deepEqual(
-							open,
-							sorted(
-								Arr.map(group("Open").slice(0, k), (u) => `(${u.id},${code(u.kind)},${u.own})`)
-							)
-						)
-						assert.deepEqual(
-							done,
-							sorted(
-								Arr.map(group("Done").slice(0, k), (u) => `(${u.id},${code(u.kind)},${u.own})`)
-							)
+						assertThat(
+							delivered,
+							multisetOf(
+								Arr.map(headingGroups, (kind) =>
+									sorted(
+										Arr.map(group(kind).slice(0, k), (u) => `(${u.id},${code(u.kind)},${u.own})`)
+									)
+								)
+							),
+							"one relation a heading group, each its group's first k, in whatever order the artifact lists them"
 						)
 						/** Consumed: the ids of the first k. */
 						const [ids] = yield* agreed(compiled(idsOf(k), installed.declared))

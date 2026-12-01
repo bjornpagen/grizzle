@@ -36,6 +36,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import {
 	aimedStampRaces,
+	clockMovedGuard,
 	type DirectCase,
 	directGen,
 	fateOf,
@@ -166,7 +167,7 @@ const directFeatureOf = (c: DirectCase): DirectFeature => {
 	if (fate.code === "42501") {
 		return "a role's move refused by its privileges"
 	}
-	return fate.constraint === "__clock_moved"
+	return fate.constraint === clockMovedGuard
 		? "an owner's move refused by the guard"
 		: c.writer === "role"
 			? "a role's insert refused by the guard"

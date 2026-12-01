@@ -1,6 +1,9 @@
 import { assert } from "@bjornpagen/testing/assert"
 import type { Gen } from "@bjornpagen/testing/gen"
+import { assertThat, containsElement, fieldsAre } from "@bjornpagen/testing/matcher"
 import { Array as Arr, Option, Order, Record as Rec, Result } from "effect"
+import { topoOrder } from "#compiler/ir/dag.ts"
+import type { RelNode } from "#compiler/ir/rel.ts"
 import {
 	type Comparison,
 	rawRowKey,
@@ -129,13 +132,16 @@ const expectDuplicates = (j: Judged, c: Comparison): void => {
 	}
 }
 
-/** An incorrect second-value witness: no repeated row, and only left tuples the mutant's semi-join lost. */
+/**
+ * An incorrect second-value witness: no repeated row, and only left tuples the mutant's semi-join lost, in whichever
+ * statement and wherever in the DAG the shrink left the semi-join.
+ */
 const expectLostWitness = (j: Judged, c: Comparison): void => {
 	assert.deepEqual(c.repeated, [], "no repeated row")
-	assert.equal(j.case.query.dag.roots[0].kind, "SemiJoin")
-	assert.deepEqual(
-		Arr.map(c.diffs, (d) => d.label),
-		["main"]
+	assertThat<Iterable<RelNode>>(
+		topoOrder(j.case.query.dag),
+		containsElement(fieldsAre<RelNode>({ kind: "SemiJoin" })),
+		"the shrunk case reads a semi-join, wherever the shrink left it"
 	)
 	assert.deepEqual(
 		Arr.flatMap(c.diffs, (d) => Arr.map(d.extra, (e) => rawRowKey(e.row))),

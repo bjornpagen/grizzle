@@ -29,30 +29,17 @@ export const sameOperands = (a: Operands, b: Operands): boolean =>
 	a.kind === b.kind && sameCarriers(operandCarriers(a), operandCarriers(b))
 
 /**
- * The namespaces of carriers' own overloads, whose OpIds prefix the code that implements them: the exact carriers'
- * over numeric's code, a closed id's over smallint's ("code:int2eq"), a cidr's comparison over inet's ("cidr:network_eq"),
- * a digest's over bytea's ("sha256:byteaeq") and a network containment over an inet and a cidr or two cidrs over
- * inet's, by its operands' carriers ("inet,cidr:network_subeq"), as scalar/compute/registry.ts's OpId rule states them.
+ * The operator's code an entry's OpId lists: the id itself, or, for a carrier's own overload, the code its namespace
+ * prefixes, the text after the namespace's colon: the exact carriers' over numeric's code, a closed id's over
+ * smallint's ("code:int2eq"), a cidr's comparison over inet's ("cidr:network_eq"), a digest's over bytea's
+ * ("sha256:byteaeq") and a network containment over its operands' carriers ("inet,cidr:network_subeq"), as
+ * scalar/compute/registry.ts's OpId rule states them. A pg_proc name holds no colon, so the code is read off the id's
+ * structure, never off a copy of the registry's namespaces.
  */
-const overloadNamespaces: ReadonlyArray<string> = [
-	"exact:",
-	"exactMoney:",
-	"code:",
-	"variant:",
-	"sha256:",
-	"cidr:",
-	"inet,cidr:",
-	"cidr,inet:",
-	"cidr,cidr:"
-]
-
-/** The operator's code an entry's OpId lists: the id itself, or, for a carrier's own overload, the code it prefixes. */
 const listedCode = (id: NativeOp["id"]): string => {
 	const text = typeof id === "string" ? id : id.code
-	return Option.match(
-		Arr.findFirst(overloadNamespaces, (n) => Str.startsWith(n)(text)),
-		{ onNone: () => text, onSome: (n) => Str.slice(n.length)(text) }
-	)
+	const start = Option.match(Str.lastIndexOf(":")(text), { onNone: () => 0, onSome: (i) => i + 1 })
+	return Str.slice(start)(text)
 }
 
 /** What pg_operator says against an operator entry. */
