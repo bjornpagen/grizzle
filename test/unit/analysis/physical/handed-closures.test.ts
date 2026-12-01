@@ -15,18 +15,30 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { type Reached } from "@bjornpagen/testing/features"
 import { property } from "@bjornpagen/testing/property"
 import { Effect, String as Str } from "effect"
 import { analyzePhysical, unplaced } from "#compiler/analysis/physical/analyze.ts"
 import { genCatalog } from "#test/support/evidence.ts"
 import { defaultGenConfig, queryCaseGen } from "#test/support/oracle/gen/case.ts"
 
-/** A physical analysis's `of` is made outside analysisOver's scope: it reads neither the env nor the edges. */
+const situations = [] as const satisfies ReadonlyArray<Reached<never>>
+
+/**
+ * A physical analysis's `of` is made outside analysisOver's scope: it reads neither the env nor the edges.
+ *
+ * @limitKind derived
+ * @owner test/unit/analysis/physical/handed-closures.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor and its rotating stream
+ * @derivation runs 60, the count its suite stated; steered, one case per situation, none: it requires no situation, so
+ *   no steered case runs
+ */
 export const aPhysicalAnalysissOfIsMadeOutsideItsScopeReadingNeitherTheEnvNorTheEdges =
 	property.explore(queryCaseGen(defaultGenConfig), {
 		needs: {},
-		budget: { runs: 60, steered: 60 },
-		situations: [],
+		budget: { runs: 60, steered: situations.length },
+		situations,
 		check: () => (q) =>
 			Effect.sync(() => {
 				const analysis = analyzePhysical(q.query.dag, {

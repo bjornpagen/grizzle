@@ -4,6 +4,7 @@ import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import { boolean, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import { type CorruptedFeature, type Corruption } from "@bjornpagen/testing/lsw"
 import type { Case } from "@bjornpagen/testing/property"
+import type { Source } from "@bjornpagen/testing/source"
 import { bigint } from "@bjornpagen/testing/values"
 import { Array as Arr, Option, Record as Rec } from "effect"
 import { familyShape, type RidingSide } from "#compiler/analysis/theory/families.ts"
@@ -422,6 +423,204 @@ export type TheoryRideFeature =
 	| "an accumulated field no statement fills"
 	| "an accumulated field two statements fill"
 	| "an accumulated field its filler copies from its own predecessor"
+
+/** The box's axis `axis`. */
+const boxAxis = (axis: AxisKind): AxisRule =>
+	defined(Option.getOrUndefined(Arr.findFirst(boxAxes, (a) => a.axis === axis)))
+
+/** An axis's key pairs, in order. */
+const keyPairs = (a: AxisRule): ReadonlyArray<readonly [TermDesc, TermDesc]> =>
+	Arr.zip(a.sourceKey, a.targetKey)
+
+/** The typed pairs of two field terms beside an axis's key, neither term a key term of its side. */
+const fieldPairsBeside = (
+	a: AxisRule,
+	was: boolean
+): ReadonlyArray<readonly [TermDesc, TermDesc]> =>
+	Arr.filter(
+		typedPairs(a.source, a.target, was),
+		([l, r]) =>
+			l.kind === "field" &&
+			r.kind === "field" &&
+			!Arr.some(a.sourceKey, (t) => sameTerm(t, l)) &&
+			!Arr.some(a.targetKey, (t) => sameTerm(t, r))
+	)
+
+/** A containment over an axis's relations, each side selected as `selected` says, of `pairs`. */
+const selectedAlong = (
+	a: AxisRule,
+	pairs: ReadonlyArray<readonly [TermDesc, TermDesc]>,
+	selected: readonly [boolean, boolean]
+): RideCase => ({
+	left: a.source,
+	right: a.target,
+	leftSelected: selected[0],
+	rightSelected: selected[1],
+	pairs
+})
+
+/** A containment over an axis's relations, neither side selected, of `pairs`. */
+const along = (a: AxisRule, pairs: ReadonlyArray<readonly [TermDesc, TermDesc]>): RideCase =>
+	selectedAlong(a, pairs, [false, false])
+
+/** The axes whose source holds `was`, F's: the owner's and the predecessor's. */
+const fromF: Arr.NonEmptyReadonlyArray<AxisRule> = [boxAxis("owner"), boxAxis("predecessor")]
+
+/** Two fresh field pairs beside an axis's key, the first among `first`: the owner's and the predecessor's hold two. */
+const twoFresh =
+	(a: AxisRule, first: ReadonlyArray<readonly [TermDesc, TermDesc]>, was: boolean) =>
+	(source: Source) => {
+		const one = source.draw(freshPairs(first, keyPairs(a), 1))
+		return source.draw(freshPairs(fieldPairsBeside(a, was), one, 1))
+	}
+
+/** A containment that fills `was` from F along `a`: its key, then `was` carried onto a fresh field of its target. */
+const filling = (a: AxisRule, source: Source): RideCase =>
+	along(
+		a,
+		source.draw(
+			freshPairs(
+				Arr.filter(fieldPairsBeside(a, true), ([l]) => l.field === "was"),
+				keyPairs(a),
+				1
+			)
+		)
+	)
+
+/**
+ * A case of the theory's riding property aimed at a feature by construction, §2.1's rule read off the box's axes:
+ * riding an axis is its key in order over unselected sides, then field pairs; a key carried alone is its key and
+ * nothing else; a wrong selection the key under a selected side; a carried pred term the owner's key, then F's
+ * pred(at) onto O's n; a reordered key the predecessor's or the last axis's two key pairs swapped; no axis a
+ * containment of O in O, which no axis joins. A pair two laws carry is two containments along one axis, the second the
+ * first with one more fresh field pair; an accumulated field one statement fills, `was` carried by one containment
+ * from F; none, the key alone; two, the filler and the filler with one more pair; its own predecessor's, the
+ * predecessor's key and `was` onto `was`. Every accumulated case holds `was`, every other none, since a case of `was`
+ * that no statement fills ends before the theory is read.
+ */
+export const theoryRideAim = (
+	feature: TheoryRideFeature
+): Gen<readonly [boolean, ReadonlyArray<RideCase>]> => {
+	switch (feature) {
+		case "rides owner":
+		case "rides predecessor":
+		case "rides last": {
+			const a = boxAxis(
+				feature === "rides owner"
+					? "owner"
+					: feature === "rides predecessor"
+						? "predecessor"
+						: "last"
+			)
+			return (source) =>
+				[
+					false,
+					[
+						along(
+							a,
+							source.draw(
+								freshPairs(fieldPairsBeside(a, false), keyPairs(a), source.draw(int(0, 1)))
+							)
+						)
+					]
+				] as const
+		}
+		case "a key carried alone":
+			return (source) => {
+				const a = source.draw(element(boxAxes))
+				return [false, [along(a, keyPairs(a))]] as const
+			}
+		case "a wrong selection":
+			return (source) => {
+				const a = source.draw(element(boxAxes))
+				const selected = source.draw(
+					element([
+						[true, false],
+						[false, true],
+						[true, true]
+					] as const)
+				)
+				return [false, [selectedAlong(a, keyPairs(a), selected)]] as const
+			}
+		case "a carried pred term":
+			return () => {
+				const a = boxAxis("owner")
+				return [false, [along(a, [...keyPairs(a), [pred("at"), field("n")]])]] as const
+			}
+		case "a reordered key":
+			return (source) => {
+				const a = source.draw(element([boxAxis("predecessor"), boxAxis("last")]))
+				return [false, [along(a, Arr.reverse(keyPairs(a)))]] as const
+			}
+		case "no axis":
+			return (source) =>
+				[
+					false,
+					[
+						{
+							left: "O",
+							right: "O",
+							leftSelected: source.draw(boolean),
+							rightSelected: source.draw(boolean),
+							pairs: source.draw(
+								freshPairs(typedPairs("O", "O", false), [], source.draw(int(1, 3)))
+							)
+						}
+					]
+				] as const
+		case "a pair two laws carry":
+			return (source) => {
+				const a = source.draw(element(fromF))
+				const extended = source.draw(twoFresh(a, fieldPairsBeside(a, false), false))
+				return [false, [along(a, Arr.dropRight(extended, 1)), along(a, extended)]] as const
+			}
+		case "an accumulated field one statement fills":
+			return (source) => [true, [filling(source.draw(element(fromF)), source)]] as const
+		case "an accumulated field no statement fills":
+			return (source) => {
+				const a = source.draw(element(boxAxes))
+				return [true, [along(a, keyPairs(a))]] as const
+			}
+		case "an accumulated field two statements fill":
+			return (source) => {
+				const a = source.draw(element(fromF))
+				const first = filling(a, source)
+				return [
+					true,
+					[first, along(a, source.draw(freshPairs(fieldPairsBeside(a, true), first.pairs, 1)))]
+				] as const
+			}
+		case "an accumulated field its filler copies from its own predecessor":
+			return () => {
+				const a = boxAxis("predecessor")
+				return [true, [along(a, [...keyPairs(a), [field("was"), field("was")]])]] as const
+			}
+	}
+}
+
+/**
+ * A selection of a tree aimed at a feature by construction: start compared above zero, either way round, rides; start
+ * at or above one selects the members spelled otherwise; one comparison of `at`, which holds of a root as of a member
+ * alike, selects no member set.
+ */
+export const treeSelectionAim = (
+	feature: "rides" | "a wrong selection" | "another spelling of the members"
+): Gen<ReadonlyArray<Comparison>> => {
+	switch (feature) {
+		case "rides":
+			return (source) => {
+				const fieldLeft = source.draw(boolean)
+				return [{ op: fieldLeft ? "gt" : "lt", field: "start", literal: 0n, fieldLeft }]
+			}
+		case "another spelling of the members":
+			return (source) => {
+				const fieldLeft = source.draw(boolean)
+				return [{ op: fieldLeft ? "ge" : "le", field: "start", literal: 1n, fieldLeft }]
+			}
+		case "a wrong selection":
+			return (source) => [{ ...source.draw(comparisonGen), field: "at" }]
+	}
+}
 
 export const treeDesc = schemaOf(
 	[

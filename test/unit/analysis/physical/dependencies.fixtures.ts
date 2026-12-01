@@ -90,7 +90,7 @@ const freeSpecGen =
  * spec's own. From (a, b) the less demanding context proves the row, while the whole closure first reaches c through
  * the more demanding dependency, so only the order of the contexts finds the strongest proof.
  */
-const shortcutSpecGen: Gen<Spec> = (source) => {
+export const shortcutSpecGen: Gen<Spec> = (source) => {
 	const free = source.draw(freeSpecGen(3))
 	/** The first three columns of the pool, which a heading of three or more begins with. */
 	const [x, y, t] = columnsPool
@@ -107,6 +107,33 @@ const shortcutSpecGen: Gen<Spec> = (source) => {
 
 /** Every spec of the search: one drawn freely, or one with a shortcut. */
 export const specGen: Gen<Spec> = oneOf([freeSpecGen(1), shortcutSpecGen])
+
+/**
+ * A spec aimed at a situation of the table property by construction: a shortcut's, whose start (a, b) is identified
+ * under the less demanding context; the shortcut alone, its free heading's dependencies, pins and identity left out, so
+ * the whole closure from (a, b) first reaches c through the more demanding dependency and through nothing else; and a
+ * spec of no identity, under which no start identifies a row.
+ */
+export const dependencyAim = (
+	situation: "identified" | "not identified" | "a proof stronger than the whole closure's"
+): Gen<Spec> => {
+	switch (situation) {
+		case "identified":
+			return shortcutSpecGen
+		case "a proof stronger than the whole closure's":
+			return (source) => {
+				const shortcut = source.draw(shortcutSpecGen)
+				return {
+					...shortcut,
+					deps: shortcut.deps.slice(0, 2),
+					pins: [],
+					identity: shortcut.identity.slice(0, 1)
+				}
+			}
+		case "not identified":
+			return (source) => ({ ...source.draw(specGen), identity: [] })
+	}
+}
 
 /** A requirement's hidden attribute, as a rule region names an occurrence's row. */
 const requirementAttr = (alternative: number, requirement: number): string =>

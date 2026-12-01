@@ -1,28 +1,45 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
+import { aimed } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { unplaced } from "#compiler/analysis/physical/analyze.ts"
 import { observedNodes } from "#compiler/analysis/physical/consumers.ts"
 import { genCatalog } from "#test/support/evidence.ts"
-import { defaultGenConfig, queryCaseGen } from "#test/support/oracle/gen/case.ts"
 import { physical } from "#test/support/unit/analysis/physical/support.ts"
-import { type EndsFeature, pathEnds } from "#test/unit/analysis/physical/consumers.fixtures.ts"
+import {
+	endsAim,
+	type EndsFeature,
+	endsSpace,
+	pathEnds
+} from "#test/unit/analysis/physical/consumers.fixtures.ts"
+
+const situations = ["an end that observes", "an end that ignores"] as const satisfies ReadonlyArray<
+	Reached<EndsFeature>
+>
 
 /**
  * The observed nodes are those an observation path's last step observes.
  *
- * Budget: 200 runs and 200 steered cases, what its suite stated before it became a property
- * (test/unit/analysis/physical/consumers.test.ts:53 at 8cad5bce, its runs and its coverage's cases).
+ * @limitKind derived
+ * @owner test/unit/analysis/physical/consumers.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 200, what its suite stated before it became a property (test/unit/analysis/physical/consumers.test.ts:53
+ *   at 8cad5bce); steered, one case per situation: its space is aimed (consumers.fixtures.ts endsAim), each steered
+ *   case reaching the situation its turn aims at by construction, and the runner's turns aim a window's cases at
+ *   distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many steered
+ *   cases as there are situations
  */
 export const theObservedNodesAreThoseAnObservationPathsLastStepObserves = property.explore(
-	queryCaseGen(defaultGenConfig),
+	aimed(
+		endsSpace,
+		Arr.map(situations, (s) => [s, endsAim(s)] as const)
+	),
 	{
 		needs: {},
-		budget: { runs: 200, steered: 200 },
-		situations: ["an end that observes", "an end that ignores"] satisfies ReadonlyArray<
-			Reached<EndsFeature>
-		>,
+		budget: { runs: 200, steered: situations.length },
+		situations,
 		check: (_, c: Case<EndsFeature>) => (q) =>
 			Effect.sync(() => {
 				const analysis = physical(q.query.dag, {

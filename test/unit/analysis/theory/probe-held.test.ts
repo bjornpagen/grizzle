@@ -22,10 +22,12 @@
  */
 
 import { type Reached } from "@bjornpagen/testing/features"
+import { aimed } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Effect } from "effect"
+import { Array as Arr, Effect } from "effect"
 import {
 	type Feature,
+	featureAim,
 	features,
 	judged,
 	shapeGen
@@ -34,41 +36,54 @@ import {
 /**
  * A rule's probe of the rows a transaction adds reads them from its net write, never from its table.
  *
- * Budget: 60 runs and 60 steered cases, what its suite stated before it became a property
- * (test/unit/analysis/theory/probe-held.test.ts:247 at 8cad5bce, its runs and its coverage's cases).
+ * @limitKind derived
+ * @owner test/unit/analysis/theory/probe-held.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 60, what its suite stated before it became a property (test/unit/analysis/theory/probe-held.test.ts:247
+ *   at 8cad5bce); steered, one case per situation: its space is aimed (probe-held.fixtures.ts featureAim), each steered
+ *   case reaching the situation its turn aims at by construction, and the runner's turns aim a window's cases at
+ *   distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many steered
+ *   cases as there are situations
  */
 export const aRulesProbeOfTheRowsATransactionAddsReadsThemFromItsNetWriteNeverFromItsTable =
-	property.explore(shapeGen, {
-		needs: {},
-		budget: { runs: 60, steered: 60 },
-		situations: features satisfies ReadonlyArray<Reached<Feature>>,
-		check: (_, c: Case<Feature>) => (shape) => Effect.sync(() => judged(shape, c.note)),
-		oracle: {
-			kind: "specification",
-			name: "the probe IR: its first match the touched relation's delta.added, each field a variable of its own, T's k1 among them, and no match of the touched relation held at the region's key"
-		},
-		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/analysis/theory/query.ts",
-				original: "\t\tarm.matches.filter((_, j) => j !== at),",
-				replacement: "\t\tarm.matches,",
-				why: "The probe keeps the touched occurrence among the matches it reads as they stand, held at the region's values, so it reads the row again from its table, by the columns it reads, as 12fa0a94 did, and an index of a strict subset of its key, which without statistics PostgreSQL may take, reads every row of that subset."
+	property.explore(
+		aimed(
+			shapeGen,
+			Arr.map(features, (f) => [f, featureAim(f)] as const)
+		),
+		{
+			needs: {},
+			budget: { runs: 60, steered: features.length },
+			situations: features satisfies ReadonlyArray<Reached<Feature>>,
+			check: (_, c: Case<Feature>) => (shape) => Effect.sync(() => judged(shape, c.note)),
+			oracle: {
+				kind: "specification",
+				name: "the probe IR: its first match the touched relation's delta.added, each field a variable of its own, T's k1 among them, and no match of the touched relation held at the region's key"
 			},
-			{
-				file: "packages/engine/src/analysis/theory/query.ts",
-				original:
-					'\t\t\t\t\t\tsource: { kind: "delta", side: region.side, relation: region.relation },',
-				replacement:
-					'\t\t\t\t\t\tsource: { kind: "delta", side: "removed", relation: region.relation },',
-				why: "A probe of the rows a transaction adds reads the rows it removes as its region, so it judges the facts no added row derives and misses every one an added row breaks."
-			},
-			{
-				file: "packages/engine/src/analysis/theory/query.ts",
-				original: "\t\t\t\t\t\t\tregion.fields.map((f) => [f, varRef(regionId(f))] as const)",
-				replacement:
-					"\t\t\t\t\t\t\tregion.fields.slice(1).map((f) => [f, varRef(regionId(f))] as const)",
-				why: "The region binds no variable to the first field its occurrence reads, so the probe reads that field of no row: the variable the occurrence's binding was replaced by stands unbound, and the probe reads T's key from nowhere."
-			}
-		]
-	})
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/analysis/theory/query.ts",
+					original: "\t\tarm.matches.filter((_, j) => j !== at),",
+					replacement: "\t\tarm.matches,",
+					why: "The probe keeps the touched occurrence among the matches it reads as they stand, held at the region's values, so it reads the row again from its table, by the columns it reads, as 12fa0a94 did, and an index of a strict subset of its key, which without statistics PostgreSQL may take, reads every row of that subset."
+				},
+				{
+					file: "packages/engine/src/analysis/theory/query.ts",
+					original:
+						'\t\t\t\t\t\tsource: { kind: "delta", side: region.side, relation: region.relation },',
+					replacement:
+						'\t\t\t\t\t\tsource: { kind: "delta", side: "removed", relation: region.relation },',
+					why: "A probe of the rows a transaction adds reads the rows it removes as its region, so it judges the facts no added row derives and misses every one an added row breaks."
+				},
+				{
+					file: "packages/engine/src/analysis/theory/query.ts",
+					original: "\t\t\t\t\t\t\tregion.fields.map((f) => [f, varRef(regionId(f))] as const)",
+					replacement:
+						"\t\t\t\t\t\t\tregion.fields.slice(1).map((f) => [f, varRef(regionId(f))] as const)",
+					why: "The region binds no variable to the first field its occurrence reads, so the probe reads that field of no row: the variable the occurrence's binding was replaced by stands unbound, and the probe reads T's key from nowhere."
+				}
+			]
+		}
+	)

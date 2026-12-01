@@ -18,13 +18,36 @@
 import { queryObjects } from "node:v8"
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
+import { aimed, type Gen, type GenValue } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
-import { specGen, tableOf } from "#test/unit/analysis/physical/dependencies.fixtures.ts"
+import {
+	shortcutSpecGen,
+	specGen,
+	tableOf
+} from "#test/unit/analysis/physical/dependencies.fixtures.ts"
 
 type Situation =
 	| "a table whose dependencies hold an empty list"
 	| "a batch of tables each asked a key"
+
+const situations = [
+	"a table whose dependencies hold an empty list",
+	"a batch of tables each asked a key"
+] as const satisfies ReadonlyArray<Reached<Situation>>
+
+/**
+ * A spec aimed at a situation by construction: a shortcut's, whose first two dependencies read at no range, for an
+ * empty list; any spec for a batch, which every case asks.
+ */
+const situationAim = (situation: Situation): Gen<GenValue<typeof specGen>> => {
+	switch (situation) {
+		case "a table whose dependencies hold an empty list":
+			return shortcutSpecGen
+		case "a batch of tables each asked a key":
+			return specGen
+	}
+}
 
 /** How many copies of a drawn table the batch holds. */
 const batch = 64
@@ -32,16 +55,28 @@ const batch = 64
 /** The Int32Arrays alive after a full collection. */
 const liveCounts = (): number => queryObjects(Int32Array, { format: "count" })
 
-/** A table keeps no question's closure state once asked, and every empty list of its dependencies is the one frozen list. */
+/**
+ * A table keeps no question's closure state once asked, and every empty list of its dependencies is the one frozen
+ * list.
+ *
+ * @limitKind derived
+ * @owner test/unit/analysis/physical/table-retention.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 20, the count its suite stated, each case a batch of 64 tables; steered, one case per situation: its
+ *   space is aimed (situationAim), each steered case reaching the situation its turn aims at by construction, and the
+ *   runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
+ *   situation is pending after as many steered cases as there are situations
+ */
 export const aDependencyTableKeepsNoQuestionsClosureStateAndItsEmptyListsAreOne = property.explore(
-	specGen,
+	aimed(
+		specGen,
+		Arr.map(situations, (s) => [s, situationAim(s)] as const)
+	),
 	{
 		needs: {},
-		budget: { runs: 20, steered: 20 },
-		situations: [
-			"a table whose dependencies hold an empty list",
-			"a batch of tables each asked a key"
-		] satisfies ReadonlyArray<Reached<Situation>>,
+		budget: { runs: 20, steered: situations.length },
+		situations,
 		check: (_, c: Case<Situation>) => (s) =>
 			Effect.sync(() => {
 				const tables = Array.from({ length: batch }, () => tableOf(s))

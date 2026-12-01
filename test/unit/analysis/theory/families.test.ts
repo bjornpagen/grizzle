@@ -23,7 +23,7 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { array, boolean, finite, weighted } from "@bjornpagen/testing/gen"
+import { aimed, array, boolean, finite, type Gen, weighted } from "@bjornpagen/testing/gen"
 import { corrupted, corruptedFeature } from "@bjornpagen/testing/lsw"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
@@ -65,7 +65,9 @@ import {
 	shape,
 	sideOf,
 	type TheoryRideFeature,
+	theoryRideAim,
 	treeDesc,
+	treeSelectionAim,
 	treeStatementOf
 } from "#test/unit/analysis/theory/families.fixtures.ts"
 
@@ -122,45 +124,69 @@ export const ridingAFamilyAxis21AContainmentRidesAnAxisExactlyWhen21sRuleHoldsCa
 		]
 	})
 
+const theoryRideSituations = [
+	"rides owner",
+	"rides predecessor",
+	"rides last",
+	"a wrong selection",
+	"a reordered key",
+	"a carried pred term",
+	"no axis",
+	"a pair two laws carry",
+	"a key carried alone",
+	"an accumulated field one statement fills",
+	"an accumulated field no statement fills",
+	"an accumulated field two statements fill",
+	"an accumulated field its filler copies from its own predecessor"
+] as const satisfies ReadonlyArray<Reached<TheoryRideFeature>>
+
+/** The riding property's space: whether F holds `was`, and one or two containments of the box. */
+const theoryRideSpace: Gen<readonly [boolean, ReadonlyArray<RideCase>]> = (source) => {
+	const was = source.draw(boolean)
+	return [
+		was,
+		source.draw(
+			weighted([
+				[2, array(ridingCase(was), { min: 1, max: 2 })],
+				[1, extendedCases(was)]
+			])
+		)
+	] as const
+}
+
+const treeSituations = [
+	"rides",
+	"a wrong selection",
+	"another spelling of the members"
+] as const satisfies ReadonlyArray<
+	Reached<"rides" | "a wrong selection" | "another spelling of the members">
+>
+
 /**
  * Riding a family axis (§2.1) the theory lowers each containment onto the axis §2.1's rule names, its axes carrying
  * exactly the riding pairs, and fills an accumulated field by exactly one.
  *
- * Budget: 200 runs and 2000 steered cases, what its suite stated before it became a property
- * (test/unit/analysis/theory/families.test.ts:509 at 8cad5bce, its runs and its coverage's cases).
+ * @limitKind derived
+ * @owner test/unit/analysis/theory/families.test.ts's riding property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 200, what its suite stated before it became a property
+ *   (test/unit/analysis/theory/families.test.ts:509 at 8cad5bce); steered, one case per situation: its space is aimed
+ *   (families.fixtures.ts theoryRideAim), each steered case reaching the situation its turn aims at by construction,
+ *   and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so
+ *   no situation is pending after as many steered cases as there are situations, where 2000 measured ones bounded a
+ *   search the floor's misses needed
  */
 export const ridingAFamilyAxis21TheTheoryLowersEachContainmentOntoTheAxis21sRuleNamesItsAxesCarryingExactlyTheRidingPairsAndFillsAnAccumulatedFieldByExactlyOne =
 	property.explore(
-		(source) => {
-			const was = source.draw(boolean)
-			return [
-				was,
-				source.draw(
-					weighted([
-						[2, array(ridingCase(was), { min: 1, max: 2 })],
-						[1, extendedCases(was)]
-					])
-				)
-			] as const
-		},
+		aimed(
+			theoryRideSpace,
+			Arr.map(theoryRideSituations, (f) => [f, theoryRideAim(f)] as const)
+		),
 		{
 			needs: {},
-			budget: { runs: 200, steered: 2000 },
-			situations: [
-				"rides owner",
-				"rides predecessor",
-				"rides last",
-				"a wrong selection",
-				"a reordered key",
-				"a carried pred term",
-				"no axis",
-				"a pair two laws carry",
-				"a key carried alone",
-				"an accumulated field one statement fills",
-				"an accumulated field no statement fills",
-				"an accumulated field two statements fill",
-				"an accumulated field its filler copies from its own predecessor"
-			] satisfies ReadonlyArray<Reached<TheoryRideFeature>>,
+			budget: { runs: 200, steered: theoryRideSituations.length },
+			situations: theoryRideSituations,
 			check:
 				(_, k: Case<TheoryRideFeature>) =>
 				([was, cases]) =>
@@ -302,83 +328,93 @@ export const ridingAFamilyAxis21TheTheoryLowersEachContainmentOntoTheAxis21sRule
  * Riding a family axis (§2.1) a tree's parent copy rides its owner axis exactly when its selection is one comparison
  * of start with zero that selects the members.
  *
- * Budget: 300 runs and 1000 steered cases, what its suite stated before it became a property
- * (test/unit/analysis/theory/families.test.ts:749 at 8cad5bce, its runs and its coverage's cases).
+ * @limitKind derived
+ * @owner test/unit/analysis/theory/families.test.ts's tree property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 300, what its suite stated before it became a property
+ *   (test/unit/analysis/theory/families.test.ts:749 at 8cad5bce); steered, one case per situation: its space is aimed
+ *   (families.fixtures.ts treeSelectionAim), each steered case reaching the situation its turn aims at by
+ *   construction, and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
+ *   features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const ridingAFamilyAxis21ATreesParentCopyRidesItsOwnerAxisExactlyWhenItsSelectionIsOneComparisonOfStartWithZeroThatSelectsTheMembers =
-	property.explore(array(comparisonGen, { min: 0, max: 2 }), {
-		needs: {},
-		budget: { runs: 300, steered: 1000 },
-		situations: [
-			"rides",
-			"a wrong selection",
-			"another spelling of the members"
-		] satisfies ReadonlyArray<
-			Reached<"rides" | "a wrong selection" | "another spelling of the members">
-		>,
-		check:
-			(_, k: Case<"rides" | "a wrong selection" | "another spelling of the members">) =>
-			(conjuncts) =>
-				Effect.sync(() => {
-					const tt = theoryOf(treeDesc)
-					const tree = treeShape(treeStatementOf(treeDesc), relationsOf(tt))
-					const column = (name: string) =>
-						defined(
-							Arr.findFirst(defined(tt.relations["T"]).fields, (x) => x.name === name).pipe(
-								Option.getOrUndefined
+	property.explore(
+		aimed(
+			array(comparisonGen, { min: 0, max: 2 }),
+			Arr.map(treeSituations, (f) => [f, treeSelectionAim(f)] as const)
+		),
+		{
+			needs: {},
+			budget: { runs: 300, steered: treeSituations.length },
+			situations: treeSituations,
+			check:
+				(_, k: Case<"rides" | "a wrong selection" | "another spelling of the members">) =>
+				(conjuncts) =>
+					Effect.sync(() => {
+						const tt = theoryOf(treeDesc)
+						const tree = treeShape(treeStatementOf(treeDesc), relationsOf(tt))
+						const column = (name: string) =>
+							defined(
+								Arr.findFirst(defined(tt.relations["T"]).fields, (x) => x.name === name).pipe(
+									Option.getOrUndefined
+								)
 							)
+						const ride = ridesOf(
+							[riddenFamily(tree)],
+							{
+								relation: "T",
+								selection: {
+									conjuncts: Arr.map(conjuncts, (c) => ({ predicate: conjunctOf(c) }))
+								}
+							},
+							{ relation: "T", selection: { conjuncts: [] } },
+							[
+								{
+									from: { ...field("doc"), column: column("doc") },
+									to: { ...field("doc"), column: column("doc") }
+								},
+								{
+									from: { ...field("parent"), column: column("parent") },
+									to: { ...field("start"), column: column("start") }
+								},
+								{
+									from: { ...field("kind"), column: column("kind") },
+									to: { ...field("kind"), column: column("kind") }
+								}
+							]
 						)
-					const ride = ridesOf(
-						[riddenFamily(tree)],
-						{
-							relation: "T",
-							selection: {
-								conjuncts: Arr.map(conjuncts, (c) => ({ predicate: conjunctOf(c) }))
-							}
-						},
-						{ relation: "T", selection: { conjuncts: [] } },
-						[
-							{
-								from: { ...field("doc"), column: column("doc") },
-								to: { ...field("doc"), column: column("doc") }
-							},
-							{
-								from: { ...field("parent"), column: column("parent") },
-								to: { ...field("start"), column: column("start") }
-							},
-							{
-								from: { ...field("kind"), column: column("kind") },
-								to: { ...field("kind"), column: column("kind") }
-							}
-						]
-					)
-					const [only, ...more] = conjuncts
-					const spelled =
-						only !== undefined && more.length === 0 && only.field === "start" && only.literal === 0n
-					const members = selectsMembers(conjuncts)
-					if (members && spelled) {
-						k.note("rides")
-						assert.equal(ride?.axis, "owner", "the tree's members ride its owner axis")
-						return
-					}
-					k.note(members ? "another spelling of the members" : "a wrong selection")
-					assert.equal(ride, undefined, "any other selection rides no axis")
-				}),
-		oracle: {
-			kind: "specification",
-			name: "§2.2: a tree's members are select(T, start > 0), evaluated over the naturals"
-		},
-		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/analysis/theory/families.ts",
-				original:
-					"\t\t\tif (carried !== undefined) {\n\t\t\t\treturn { family: f.id, axis: a.axis, carried }\n\t\t\t}",
-				replacement: "\t\t\t{}",
-				why: "Operator mutant (guard) in ridesOf: no containment rides the axis that admits it (`if (carried !== undefined) { return ... }` becomes `{}`); the property fails (lane CATCH, grizzle 0baff5d6)."
-			}
-		]
-	})
+						const [only, ...more] = conjuncts
+						const spelled =
+							only !== undefined &&
+							more.length === 0 &&
+							only.field === "start" &&
+							only.literal === 0n
+						const members = selectsMembers(conjuncts)
+						if (members && spelled) {
+							k.note("rides")
+							assert.equal(ride?.axis, "owner", "the tree's members ride its owner axis")
+							return
+						}
+						k.note(members ? "another spelling of the members" : "a wrong selection")
+						assert.equal(ride, undefined, "any other selection rides no axis")
+					}),
+			oracle: {
+				kind: "specification",
+				name: "§2.2: a tree's members are select(T, start > 0), evaluated over the naturals"
+			},
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/analysis/theory/families.ts",
+					original:
+						"\t\t\tif (carried !== undefined) {\n\t\t\t\treturn { family: f.id, axis: a.axis, carried }\n\t\t\t}",
+					replacement: "\t\t\t{}",
+					why: "Operator mutant (guard) in ridesOf: no containment rides the axis that admits it (`if (carried !== undefined) { return ... }` becomes `{}`); the property fails (lane CATCH, grizzle 0baff5d6)."
+				}
+			]
+		}
+	)
 
 /** Resolution and refusals (§3.4, §3.7, rows-first §4) each lawful family and tree resolves to one Family IR as its statement states it, and each named malformation of one is refused where it is stated. */
 export const resolutionAndRefusals3437RowsFirst4EachLawfulFamilyAndTreeResolvesToOneFamilyIRAsItsStatementStatesItAndEachNamedMalformationOfOneIsRefusedWhereItIsStated =

@@ -29,13 +29,14 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { element, finite, subarray } from "@bjornpagen/testing/gen"
+import { aimed, element, finite, subarray } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { rowAttribute } from "#compiler/analysis/physical/fds.ts"
 import { lessDemanding } from "#compiler/ir/evidence.ts"
 import {
 	cappedKeys,
+	dependencyAim,
 	type DependencyFeature,
 	listed,
 	oldKeyMinimal,
@@ -52,115 +53,130 @@ import {
 	tableOf
 } from "#test/unit/analysis/physical/dependencies.fixtures.ts"
 
+const tableSituations = [
+	"identified",
+	"not identified",
+	"a proof stronger than the whole closure's"
+] as const satisfies ReadonlyArray<Reached<DependencyFeature>>
+
 /**
  * A fragment's dependency table closes, identifies and keys exactly as the brute-force oracle does, and proves every
  * key the capped search found.
  *
- * Budget: 400 runs and 400 steered cases, what its suite stated before it became a property
- * (test/unit/analysis/physical/dependencies.test.ts:322 at 8cad5bce, its runs and its coverage's cases).
+ * @limitKind derived
+ * @owner test/unit/analysis/physical/dependencies.test.ts's table property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 400, what its suite stated before it became a property
+ *   (test/unit/analysis/physical/dependencies.test.ts:322 at 8cad5bce); steered, one case per situation: its space is
+ *   aimed (dependencies.fixtures.ts dependencyAim), each steered case reaching the situation its turn aims at by
+ *   construction, and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
+ *   features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const aFragmentsDependencyTableClosesIdentifiesAndKeysExactlyAsTheBruteForceOracleDoesAndProvesEveryKeyTheCappedSearchFound =
-	property.explore(specGen, {
-		needs: {},
-		budget: { runs: 400, steered: 400 },
-		situations: [
-			"identified",
-			"not identified",
-			"a proof stronger than the whole closure's"
-		] satisfies ReadonlyArray<Reached<DependencyFeature>>,
-		check: (_, c: Case<DependencyFeature>) => (s) =>
-			Effect.sync(() => {
-				const table = tableOf(s)
-				const visible = [...s.heading, rowAttribute]
-				const plainDeps = oracleDeps({ ...s, identity: [] })
-				const oldKey = (cs: ReadonlyArray<string>): boolean =>
-					satisfies(s.identity, oracleClosure(s, cs, 1, false))
-				for (const start of subsetsOf(s.heading)) {
-					const expected = oracleClosure(s, start, 1, true)
-					const closure = table.closure(start)
-					for (const v of visible) {
-						assert.equal(closure.columns.has(v), expected.has(v), `${v} from (${listed(start)})`)
-					}
-					const identified = table.identification(start)
-					assert.equal(
-						identified !== undefined,
-						expected.has(rowAttribute),
-						`the row from (${listed(start)})`
-					)
-					assert.equal(
-						identified !== undefined,
-						oldKey(start),
-						`the identity at (${listed(start)})`
-					)
-					if (identified === undefined) {
-						c.note("not identified")
-						continue
-					}
-					c.note("identified")
-					const least = oracleClosure(s, start, 0, true).has(rowAttribute) ? 0 : 1
-					assert.equal(
-						rank(identified.just.context),
-						least,
-						`the proof's context at (${listed(start)})`
-					)
-					if (least === 0 && Arr.some(s.deps, (d) => d.context === "immediate")) {
-						c.note("a less demanding stage chosen")
-					}
-					/** The proof the whole closure's first derivations give, every dependency admitted at once. */
-					const whole = table.explain(table.closure(start), [rowAttribute])
-					if (rank(whole.context) > least) {
-						c.note("a proof stronger than the whole closure's")
-					}
-					const key = identified.key
-					assert.ok(
-						Arr.every(key, (k) => start.includes(k)),
-						`the key (${listed(key)}) among (${listed(start)})`
-					)
-					const proof = defined(table.proof(key), `the key (${listed(key)}) identifies a row`)
-					for (const k of key) {
-						const narrower = table.proof(Arr.filter(key, (x) => x !== k))
+	property.explore(
+		aimed(
+			specGen,
+			Arr.map(tableSituations, (s) => [s, dependencyAim(s)] as const)
+		),
+		{
+			needs: {},
+			budget: { runs: 400, steered: tableSituations.length },
+			situations: tableSituations,
+			check: (_, c: Case<DependencyFeature>) => (s) =>
+				Effect.sync(() => {
+					const table = tableOf(s)
+					const visible = [...s.heading, rowAttribute]
+					const plainDeps = oracleDeps({ ...s, identity: [] })
+					const oldKey = (cs: ReadonlyArray<string>): boolean =>
+						satisfies(s.identity, oracleClosure(s, cs, 1, false))
+					for (const start of subsetsOf(s.heading)) {
+						const expected = oracleClosure(s, start, 1, true)
+						const closure = table.closure(start)
+						for (const v of visible) {
+							assert.equal(closure.columns.has(v), expected.has(v), `${v} from (${listed(start)})`)
+						}
+						const identified = table.identification(start)
+						assert.equal(
+							identified !== undefined,
+							expected.has(rowAttribute),
+							`the row from (${listed(start)})`
+						)
+						assert.equal(
+							identified !== undefined,
+							oldKey(start),
+							`the identity at (${listed(start)})`
+						)
+						if (identified === undefined) {
+							c.note("not identified")
+							continue
+						}
+						c.note("identified")
+						const least = oracleClosure(s, start, 0, true).has(rowAttribute) ? 0 : 1
+						assert.equal(
+							rank(identified.just.context),
+							least,
+							`the proof's context at (${listed(start)})`
+						)
+						if (least === 0 && Arr.some(s.deps, (d) => d.context === "immediate")) {
+							c.note("a less demanding stage chosen")
+						}
+						/** The proof the whole closure's first derivations give, every dependency admitted at once. */
+						const whole = table.explain(table.closure(start), [rowAttribute])
+						if (rank(whole.context) > least) {
+							c.note("a proof stronger than the whole closure's")
+						}
+						const key = identified.key
 						assert.ok(
-							narrower === undefined || lessDemanding(proof.context, narrower.context),
-							`the key (${listed(key)}) keeps ${k} only for a proof no more demanding`
+							Arr.every(key, (k) => start.includes(k)),
+							`the key (${listed(key)}) among (${listed(start)})`
+						)
+						const proof = defined(table.proof(key), `the key (${listed(key)}) identifies a row`)
+						for (const k of key) {
+							const narrower = table.proof(Arr.filter(key, (x) => x !== k))
+							assert.ok(
+								narrower === undefined || lessDemanding(proof.context, narrower.context),
+								`the key (${listed(key)}) keeps ${k} only for a proof no more demanding`
+							)
+						}
+					}
+					const minimal = Arr.filter(subsetsOf(s.heading), (k) => oldKeyMinimal(k, oldKey)).length
+					if (minimal > 8) {
+						c.note("more minimal keys than the cap")
+					}
+					const options = Arr.flatMap(s.identity, (alternative) => alternative.flat())
+					for (const key of cappedKeys(s.heading, [...options, s.heading], oldKey, 8, plainDeps)) {
+						c.note("a key the capped search found")
+						assert.ok(
+							table.identification(key) !== undefined,
+							`the capped search's key (${listed(key)})`
 						)
 					}
+				}),
+			oracle: {
+				kind: "second-implementation",
+				name: "firing every dependency and point rule by brute force until none adds a fact, under each context"
+			},
+			kept: [
+				{
+					token: ReplayToken(
+						"test/unit/analysis/physical/dependencies.test.ts#aFragmentsDependencyTableClosesIdentifiesAndKeysExactlyAsTheBruteForceOracleDoesAndProvesEveryKeyTheCappedSearchFound:-:0.4.1.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.1.0.0.0.0.0.0.0.2.1.1.1.1.0.0.1.0.0"
+					),
+					reason:
+						"a dependency that reads the point an immediate rule pins and derives that range's column: the row's proof holds the pin, so it is immediate, never the dependency's query-local context alone",
+					since: "2026-11-05"
 				}
-				const minimal = Arr.filter(subsetsOf(s.heading), (k) => oldKeyMinimal(k, oldKey)).length
-				if (minimal > 8) {
-					c.note("more minimal keys than the cap")
+			],
+			kills: [
+				{
+					file: "packages/engine/src/analysis/physical/fds.ts",
+					original: "\t\tfor (let stage = 0; stage <= last; stage++) {",
+					replacement: "\t\tfor (let stage = last; stage >= 0; stage--) {",
+					why: "A start's proof sought in the most demanding context first, so it is not the strongest (analysis/physical/fds.ts #staged); the tables fail."
 				}
-				const options = Arr.flatMap(s.identity, (alternative) => alternative.flat())
-				for (const key of cappedKeys(s.heading, [...options, s.heading], oldKey, 8, plainDeps)) {
-					c.note("a key the capped search found")
-					assert.ok(
-						table.identification(key) !== undefined,
-						`the capped search's key (${listed(key)})`
-					)
-				}
-			}),
-		oracle: {
-			kind: "second-implementation",
-			name: "firing every dependency and point rule by brute force until none adds a fact, under each context"
-		},
-		kept: [
-			{
-				token: ReplayToken(
-					"test/unit/analysis/physical/dependencies.test.ts#aFragmentsDependencyTableClosesIdentifiesAndKeysExactlyAsTheBruteForceOracleDoesAndProvesEveryKeyTheCappedSearchFound:-:0.4.1.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.1.0.0.0.0.0.0.0.2.1.1.1.1.0.0.1.0.0"
-				),
-				reason:
-					"a dependency that reads the point an immediate rule pins and derives that range's column: the row's proof holds the pin, so it is immediate, never the dependency's query-local context alone",
-				since: "2026-11-05"
-			}
-		],
-		kills: [
-			{
-				file: "packages/engine/src/analysis/physical/fds.ts",
-				original: "\t\tfor (let stage = 0; stage <= last; stage++) {",
-				replacement: "\t\tfor (let stage = last; stage >= 0; stage--) {",
-				why: "A start's proof sought in the most demanding context first, so it is not the strongest (analysis/physical/fds.ts #staged); the tables fail."
-			}
-		]
-	})
+			]
+		}
+	)
 
 /** A rule region's dependency table fixes a bound column's variable by the column's constant, as a filter on the variable does. */
 export const aRuleRegionsDependencyTableFixesABoundColumnsVariableByTheColumnsConstantAsAFilterOnTheVariableDoes =

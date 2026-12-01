@@ -1,6 +1,7 @@
 /** What the properties of witnesses.test.ts read: its spaces, models and helpers. */
 
 import { array, element, type Gen, int } from "@bjornpagen/testing/gen"
+import type { Source } from "@bjornpagen/testing/source"
 import { Array as Arr } from "effect"
 import {
 	type Negation,
@@ -191,3 +192,89 @@ export type Feature =
 	| "a self-join"
 	| "a relation an insert and a delete can both break"
 	| "a relation the rule never reads"
+
+/** The plan with its first breaking arm `f` makes of it. */
+const firstArm = (plan: RulePlan, f: (arm: ArmPlan) => ArmPlan): RulePlan => {
+	const [first, ...rest] = plan.arms
+	return { ...plan, arms: [f(first), ...rest] }
+}
+
+/** A contained plan's, with its first target arm `f` makes of it. */
+const firstTarget =
+	(f: (arm: ArmPlan) => ArmPlan): Gen<RulePlan> =>
+	(s) => {
+		const [first, ...rest] = s.draw(armsGen)
+		return { kind: "contained", arms: s.draw(armsGen), target: [f(first), ...rest] }
+	}
+
+/** An arm whose first negated arm, drawn, holds a negation of its own. */
+const doublyNegated =
+	(s: Source) =>
+	(arm: ArmPlan): ArmPlan => {
+		const negated = s.draw(negatedGen)
+		return {
+			...arm,
+			negated: [
+				{ ...negated, negated: [s.draw(relationsGen(2)), ...negated.negated] },
+				...arm.negated
+			]
+		}
+	}
+
+/** The plan with every relation it reads replaced by `relation`. */
+const readingOnly = (plan: RulePlan, relation: number): RulePlan => {
+	const arms = (as: Arr.NonEmptyReadonlyArray<ArmPlan>) =>
+		Arr.map(as, (arm): ArmPlan => ({
+			matches: Arr.map(arm.matches, () => relation),
+			negated: Arr.map(arm.negated, (n) => ({
+				matches: Arr.map(n.matches, () => relation),
+				negated: Arr.map(n.negated, (inner) => Arr.map(inner, () => relation))
+			}))
+		}))
+	return plan.kind === "contained"
+		? { kind: plan.kind, arms: arms(plan.arms), target: arms(plan.target) }
+		: { kind: plan.kind, arms: arms(plan.arms) }
+}
+
+/**
+ * A plan aimed at a feature by construction: its kind fixed; its first breaking or target arm given a negated arm, one
+ * negated in turn, or a match of its first relation again; every relation it reads made one, which leaves the others
+ * unread; or a relation its first arm reads both as a row and, negated, as an absence, which an insert and a delete
+ * can both break.
+ */
+export const featureAim = (feature: Feature): Gen<RulePlan> => {
+	switch (feature) {
+		case "a check":
+		case "a key":
+			return (s) => ({ kind: feature === "a check" ? "check" : "key", arms: s.draw(armsGen) })
+		case "a contained":
+		case "a target match":
+			return firstTarget((arm) => arm)
+		case "a match":
+			return planGen
+		case "a negated match":
+			return (s) =>
+				firstArm(s.draw(planGen), (arm) => ({
+					...arm,
+					negated: [s.draw(negatedGen), ...arm.negated]
+				}))
+		case "a match under two negations":
+			return (s) => firstArm(s.draw(planGen), doublyNegated(s))
+		case "a target negation":
+			return (s) =>
+				s.draw(firstTarget((arm) => ({ ...arm, negated: [s.draw(negatedGen), ...arm.negated] })))
+		case "a target's match under two negations":
+			return (s) => s.draw(firstTarget(doublyNegated(s)))
+		case "a self-join":
+			return (s) =>
+				firstArm(s.draw(planGen), (arm) => ({ ...arm, matches: [arm.matches[0], ...arm.matches] }))
+		case "a relation the rule never reads":
+			return (s) => readingOnly(s.draw(planGen), s.draw(relationGen))
+		case "a relation an insert and a delete can both break":
+			return (s) =>
+				firstArm(s.draw(planGen), (arm) => ({
+					...arm,
+					negated: [{ matches: [arm.matches[0]], negated: [] }, ...arm.negated]
+				}))
+	}
+}

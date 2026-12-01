@@ -28,6 +28,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
+import { aimed } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { touches, witnesses } from "#compiler/analysis/theory/query.ts"
@@ -35,6 +36,7 @@ import {
 	byName,
 	expectedWitnesses,
 	type Feature,
+	featureAim,
 	type Named,
 	nameOf,
 	planGen,
@@ -42,104 +44,119 @@ import {
 	ruleOf
 } from "#test/unit/analysis/theory/witnesses.fixtures.ts"
 
+const situations = [
+	"a check",
+	"a contained",
+	"a key",
+	"a match",
+	"a negated match",
+	"a match under two negations",
+	"a target match",
+	"a target negation",
+	"a target's match under two negations",
+	"a self-join",
+	"a relation an insert and a delete can both break",
+	"a relation the rule never reads"
+] as const satisfies ReadonlyArray<Reached<Feature>>
+
 /**
  * A rule over a query's witnesses are the shapes its arms give its violation, every occurrence counted, and name
  * exactly the writes its triggers fire on.
  *
- * Budget: 200 runs and 200 steered cases, what its suite stated before it became a property
- * (test/unit/analysis/theory/witnesses.test.ts:191 at 8cad5bce, its runs and its coverage's cases).
+ * @limitKind derived
+ * @owner test/unit/analysis/theory/witnesses.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 200, what its suite stated before it became a property (test/unit/analysis/theory/witnesses.test.ts:191
+ *   at 8cad5bce); steered, one case per situation: its space is aimed (witnesses.fixtures.ts featureAim), each steered
+ *   case reaching the situation its turn aims at by construction, and the runner's turns aim a window's cases at
+ *   distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many steered
+ *   cases as there are situations
  */
 export const aRuleOverAQuerysWitnessesAreTheShapesItsArmsGiveItsViolationEveryOccurrenceCountedAndNameExactlyTheWritesItsTriggersFireOn =
-	property.explore(planGen, {
-		needs: {},
-		budget: { runs: 200, steered: 200 },
-		situations: [
-			"a check",
-			"a contained",
-			"a key",
-			"a match",
-			"a negated match",
-			"a match under two negations",
-			"a target match",
-			"a target negation",
-			"a target's match under two negations",
-			"a self-join",
-			"a relation an insert and a delete can both break",
-			"a relation the rule never reads"
-		] satisfies ReadonlyArray<Reached<Feature>>,
-		check: (_, k: Case<Feature>) => (plan) =>
-			Effect.sync(() => {
-				k.note(`a ${plan.kind}`)
-				k.note("a match")
-				if (Arr.some(plan.arms, (a) => a.negated.length > 0)) {
-					k.note("a negated match")
-				}
-				if (Arr.some(plan.arms, (a) => Arr.some(a.negated, (n) => n.negated.length > 0))) {
-					k.note("a match under two negations")
-				}
-				if (plan.kind === "contained") {
-					k.note("a target match")
-					if (Arr.some(plan.target, (a) => a.negated.length > 0)) {
-						k.note("a target negation")
+	property.explore(
+		aimed(
+			planGen,
+			Arr.map(situations, (f) => [f, featureAim(f)] as const)
+		),
+		{
+			needs: {},
+			budget: { runs: 200, steered: situations.length },
+			situations,
+			check: (_, k: Case<Feature>) => (plan) =>
+				Effect.sync(() => {
+					k.note(`a ${plan.kind}`)
+					k.note("a match")
+					if (Arr.some(plan.arms, (a) => a.negated.length > 0)) {
+						k.note("a negated match")
 					}
-					if (Arr.some(plan.target, (a) => Arr.some(a.negated, (n) => n.negated.length > 0))) {
-						k.note("a target's match under two negations")
+					if (Arr.some(plan.arms, (a) => Arr.some(a.negated, (n) => n.negated.length > 0))) {
+						k.note("a match under two negations")
 					}
-				}
-				if (Arr.some(plan.arms, (a) => new Set(a.matches).size < a.matches.length)) {
-					k.note("a self-join")
-				}
-				const rule = ruleOf(plan)
-				const ws = witnesses(rule)
-				const actual: ReadonlyArray<Named> = Arr.map(ws, byName)
-				const expected: ReadonlyArray<Named> = Arr.map(expectedWitnesses(plan), (w) => ({
-					rows: Arr.map(w.rows, nameOf),
-					present: Arr.map(w.present, nameOf),
-					absent: Arr.map(w.absent, nameOf)
-				}))
-				assert.deepEqual(actual, expected, "the witnesses, every occurrence")
-				for (let r = 0; r < RELATIONS; r += 1) {
-					const name = nameOf(r)
-					const added = Arr.some(ws, (w) => w.rows.includes(name) || w.present.includes(name))
-					const withdrawn = Arr.some(ws, (w) => w.absent.includes(name))
-					const t = touches(rule, name, { kind: "none" })
-					assert.equal(
-						t !== undefined && (t.kind === "added" || t.kind === "both"),
-						added,
-						`an INSERT of ${name} can break the rule exactly where a witness reads it as a row or a presence`
-					)
-					assert.equal(
-						t !== undefined && (t.kind === "removed" || t.kind === "both"),
-						withdrawn,
-						`a DELETE of ${name} can break the rule exactly where a witness reads it as an absence`
-					)
-					if (t === undefined) {
-						k.note("a relation the rule never reads")
-					} else if (t.kind === "both") {
-						k.note("a relation an insert and a delete can both break")
+					if (plan.kind === "contained") {
+						k.note("a target match")
+						if (Arr.some(plan.target, (a) => a.negated.length > 0)) {
+							k.note("a target negation")
+						}
+						if (Arr.some(plan.target, (a) => Arr.some(a.negated, (n) => n.negated.length > 0))) {
+							k.note("a target's match under two negations")
+						}
 					}
-				}
-			}),
-		oracle: {
-			kind: "specification",
-			name: "the drawn plan's arms read as a rule's violation shapes, and Touches"
-		},
-		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/analysis/theory/query.ts",
-				original:
-					'\t\t...breaking.flatMap((a) => occurrencesOf(breaking, a, "positive", undefined, relation, memo)),\n',
-				replacement: "",
-				why: "A write that adds or removes a breaking arm's facts read as breaking nothing (query.ts ruleOccurrences, probedTouches): its matches' writes are never captured."
+					if (Arr.some(plan.arms, (a) => new Set(a.matches).size < a.matches.length)) {
+						k.note("a self-join")
+					}
+					const rule = ruleOf(plan)
+					const ws = witnesses(rule)
+					const actual: ReadonlyArray<Named> = Arr.map(ws, byName)
+					const expected: ReadonlyArray<Named> = Arr.map(expectedWitnesses(plan), (w) => ({
+						rows: Arr.map(w.rows, nameOf),
+						present: Arr.map(w.present, nameOf),
+						absent: Arr.map(w.absent, nameOf)
+					}))
+					assert.deepEqual(actual, expected, "the witnesses, every occurrence")
+					for (let r = 0; r < RELATIONS; r += 1) {
+						const name = nameOf(r)
+						const added = Arr.some(ws, (w) => w.rows.includes(name) || w.present.includes(name))
+						const withdrawn = Arr.some(ws, (w) => w.absent.includes(name))
+						const t = touches(rule, name, { kind: "none" })
+						assert.equal(
+							t !== undefined && (t.kind === "added" || t.kind === "both"),
+							added,
+							`an INSERT of ${name} can break the rule exactly where a witness reads it as a row or a presence`
+						)
+						assert.equal(
+							t !== undefined && (t.kind === "removed" || t.kind === "both"),
+							withdrawn,
+							`a DELETE of ${name} can break the rule exactly where a witness reads it as an absence`
+						)
+						if (t === undefined) {
+							k.note("a relation the rule never reads")
+						} else if (t.kind === "both") {
+							k.note("a relation an insert and a delete can both break")
+						}
+					}
+				}),
+			oracle: {
+				kind: "specification",
+				name: "the drawn plan's arms read as a rule's violation shapes, and Touches"
 			},
-			{
-				file: "packages/engine/src/analysis/theory/query.ts",
-				original:
-					'const flipped = (p: Polarity): Polarity => (p === "positive" ? "negative" : "positive")',
-				replacement:
-					'const flipped = (p: Polarity): Polarity => (p === "positive" ? "negative" : "negative")',
-				why: "A negation under a negation read negatively, as one negation is: a relation under two negations, whose insert brings back the breaking facts its row held out, is read as an absence."
-			}
-		]
-	})
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/analysis/theory/query.ts",
+					original:
+						'\t\t...breaking.flatMap((a) => occurrencesOf(breaking, a, "positive", undefined, relation, memo)),\n',
+					replacement: "",
+					why: "A write that adds or removes a breaking arm's facts read as breaking nothing (query.ts ruleOccurrences, probedTouches): its matches' writes are never captured."
+				},
+				{
+					file: "packages/engine/src/analysis/theory/query.ts",
+					original:
+						'const flipped = (p: Polarity): Polarity => (p === "positive" ? "negative" : "positive")',
+					replacement:
+						'const flipped = (p: Polarity): Polarity => (p === "positive" ? "negative" : "negative")',
+					why: "A negation under a negation read negatively, as one negation is: a relation under two negations, whose insert brings back the breaking facts its row held out, is read as an absence."
+				}
+			]
+		}
+	)

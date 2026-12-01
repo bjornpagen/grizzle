@@ -19,82 +19,105 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
+import { aimed } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Effect } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import {
 	flatFacts,
 	sharedCaseGen,
 	sharedCertified
 } from "#test/support/unit/analysis/isolation/certify.fixtures.ts"
-import { sharedRead } from "#test/unit/analysis/isolation/placed-reads.fixtures.ts"
+import {
+	type Situation,
+	sharedRead,
+	situationAim
+} from "#test/unit/analysis/isolation/placed-reads.fixtures.ts"
 
-type Situation = "a read of a query CTE taking one mode at two instances" | "a case of no such read"
+const situations = [
+	"a read of a query CTE taking one mode at two instances",
+	"a case of no such read"
+] as const satisfies ReadonlyArray<Reached<Situation>>
 
 const placings = {
 	file: "packages/engine/src/analysis/isolation/certify.ts",
 	name: "placedRead"
 } as const
 
-/** The certifier places each read of a statement once for every mode it takes, however many instances of its query CTE read it. */
+/**
+ * The certifier places each read of a statement once for every mode it takes, however many instances of its query CTE
+ * read it.
+ *
+ * @limitKind derived
+ * @owner test/unit/analysis/isolation/placed-reads.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 60, the count its suite stated before it became a property; steered, one case per situation: its
+ *   space is aimed (placed-reads.fixtures.ts situationAim), each steered case reaching the situation its turn aims at
+ *   by construction, and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
+ *   features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ */
 export const theCertifierPlacesEachReadOfAStatementOnceForEveryModeItTakesHoweverManyInstancesOfItsQueryCteReadIt =
-	property.explore(sharedCaseGen, {
-		needs: {},
-		budget: { runs: 60, steered: 60 },
-		situations: [
-			"a read of a query CTE taking one mode at two instances",
-			"a case of no such read"
-		] satisfies ReadonlyArray<Reached<Situation>>,
-		check: (_, c: Case<Situation>) => (drawn) =>
-			Effect.gen(function* () {
-				const [, shared] = yield* callCounts(
-					Effect.sync(() => sharedCertified(drawn, (st) => st)),
-					{ placed: placings }
-				)
-				const [, flat] = yield* callCounts(
-					Effect.sync(() => sharedCertified(drawn, flatFacts)),
-					{ placed: placings }
-				)
-				assert.ok(
-					shared.placed <= flat.placed,
-					`the shared facts place ${shared.placed} reads, no more than their expansion's ${flat.placed}`
-				)
-				if (sharedRead(drawn)) {
-					assert.ok(
-						shared.placed < flat.placed,
-						`a read of a query CTE taking one mode at two instances is placed once: ${shared.placed} against the expansion's ${flat.placed}`
+	property.explore(
+		aimed(
+			sharedCaseGen,
+			Arr.map(situations, (s) => [s, situationAim(s)] as const)
+		),
+		{
+			needs: {},
+			budget: { runs: 60, steered: situations.length },
+			situations,
+			check: (_, c: Case<Situation>) => (drawn) =>
+				Effect.gen(function* () {
+					const [, shared] = yield* callCounts(
+						Effect.sync(() => sharedCertified(drawn, (st) => st)),
+						{ placed: placings }
 					)
-					c.note("a read of a query CTE taking one mode at two instances")
-				} else {
-					c.note("a case of no such read")
-				}
-			}),
-		oracle: {
-			kind: "universal",
-			name: "a bound: no more placed reads than the expansion's, fewer where a query CTE's read takes one mode at two instances"
-		},
-		kept: [
-			{
-				token: ReplayToken(
-					"test/unit/analysis/isolation/placed-reads.test.ts#theCertifierPlacesEachReadOfAStatementOnceForEveryModeItTakesHoweverManyInstancesOfItsQueryCteReadIt:-:0.0.1.0.0.1.0.0.0.0.1.0.0.0.0.1.0.0.0.0.1.0.0.0.1.0.0.1.1.2.0.0.1.0.0.0.0.1.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.2.0.0.1.0.0.0.0.0.0.0.0.0.0"
-				),
-				reason:
-					"TOOLTRUST's run at 3c68ea225, rotating seed 0x41ff41a9, case 45, shrunk: two instances of one query whose read binds its key to $p1 at one and $p0 at the other, two read facts, each placed",
-				since: "2026-11-24"
-			}
-		],
-		kills: [
-			{
-				file: "packages/engine/src/analysis/isolation/certify.ts",
-				original: "\t\t\t\tif (place.cte !== undefined && seen.has(key)) {\n",
-				replacement: "\t\t\t\tif (false) {\n",
-				why: "Each instance of a query CTE places its reads again, as at 218b37a8e: a read taking one mode at two instances is placed twice, as its expansion places it, and the property fails."
+					const [, flat] = yield* callCounts(
+						Effect.sync(() => sharedCertified(drawn, flatFacts)),
+						{ placed: placings }
+					)
+					assert.ok(
+						shared.placed <= flat.placed,
+						`the shared facts place ${shared.placed} reads, no more than their expansion's ${flat.placed}`
+					)
+					if (sharedRead(drawn)) {
+						assert.ok(
+							shared.placed < flat.placed,
+							`a read of a query CTE taking one mode at two instances is placed once: ${shared.placed} against the expansion's ${flat.placed}`
+						)
+						c.note("a read of a query CTE taking one mode at two instances")
+					} else {
+						c.note("a case of no such read")
+					}
+				}),
+			oracle: {
+				kind: "universal",
+				name: "a bound: no more placed reads than the expansion's, fewer where a query CTE's read takes one mode at two instances"
 			},
-			{
-				file: "test/unit/analysis/isolation/placed-reads.fixtures.ts",
-				original: "\t\t\t\t\t\tconst read = cte?.reads[r.at.read]\n",
-				replacement: "\t\t\t\t\t\tconst read = undefined\n",
-				why: "The oracle keys a read of a query CTE by its place alone, not the read fact, as it did: two instances of one query reading two facts at one place are expected placed once; the kept pair of bindings fails."
-			}
-		]
-	})
+			kept: [
+				{
+					token: ReplayToken(
+						"test/unit/analysis/isolation/placed-reads.test.ts#theCertifierPlacesEachReadOfAStatementOnceForEveryModeItTakesHoweverManyInstancesOfItsQueryCteReadIt:-:0.0.1.0.0.1.0.0.0.0.1.0.0.0.0.1.0.0.0.0.1.0.0.0.1.0.0.1.1.2.0.0.1.0.0.0.0.1.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.2.0.0.1.0.0.0.0.0.0.0.0.0.0"
+					),
+					reason:
+						"TOOLTRUST's run at 3c68ea225, rotating seed 0x41ff41a9, case 45, shrunk: two instances of one query whose read binds its key to $p1 at one and $p0 at the other, two read facts, each placed",
+					since: "2026-11-24"
+				}
+			],
+			kills: [
+				{
+					file: "packages/engine/src/analysis/isolation/certify.ts",
+					original: "\t\t\t\tif (place.cte !== undefined && seen.has(key)) {\n",
+					replacement: "\t\t\t\tif (false) {\n",
+					why: "Each instance of a query CTE places its reads again, as at 218b37a8e: a read taking one mode at two instances is placed twice, as its expansion places it, and the property fails."
+				},
+				{
+					file: "test/unit/analysis/isolation/placed-reads.fixtures.ts",
+					original: "\t\t\t\t\t\tconst read = cte?.reads[r.at.read]\n",
+					replacement: "\t\t\t\t\t\tconst read = undefined\n",
+					why: "The oracle keys a read of a query CTE by its place alone, not the read fact, as it did: two instances of one query reading two facts at one place are expected placed once; the kept pair of bindings fails."
+				}
+			]
+		}
+	)

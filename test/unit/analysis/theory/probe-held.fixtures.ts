@@ -36,6 +36,26 @@ export const shapeGen: Gen<Shape> = (s) => ({
 	second: s.draw(boolean)
 })
 
+/**
+ * A shape aimed at a feature by construction: the choices that decide its note fixed, the rest drawn. A literal or a
+ * shared b is read by D's match of T, so every probe of T's added rows binds it in its region; a literal b beside a
+ * delivered a, since a shape whose a is a literal and which reads T once holds no probe of T whose region binds b.
+ */
+export const featureAim = (feature: Feature): Gen<Shape> => {
+	switch (feature) {
+		case "a composite key":
+			return (s) => ({ ...s.draw(shapeGen), composite: true })
+		case "a key field bound by a literal":
+			return (s) => ({ ...s.draw(shapeGen), composite: true, k2: "literal" })
+		case "a non-key field held by a literal binding":
+			return (s) => ({ ...s.draw(shapeGen), aDelivered: true, b: "literal" })
+		case "a non-key field held by a variable another match binds":
+			return (s) => ({ ...s.draw(shapeGen), b: "shared" })
+		case "a second occurrence of the touched relation":
+			return (s) => ({ ...s.draw(shapeGen), second: true })
+	}
+}
+
 export type Feature =
 	| "a composite key"
 	| "a key field bound by a literal"
