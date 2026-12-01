@@ -37,14 +37,18 @@
  * the catalog of a fresh install of each version, the OIDs of every login and role, and the rows read back.
  *
  * Features: every command kind, chains of renames, a relation renamed back, a world entry over a renamed relation,
- * renames and drops declared by identity, and a renamed login kept in place.
+ * renames and drops declared by identity, and a renamed login kept in place, each reached by the program aimed at it.
  */
 
 import type { Reached } from "@bjornpagen/testing/features"
-import { steered } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
-import { type Feature, history, stepsSteered } from "#test/pg/migrate/histories.fixtures.ts"
+import {
+	type Feature,
+	history,
+	historyFeatures,
+	historySpace
+} from "#test/pg/migrate/histories.fixtures.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /**
@@ -53,29 +57,9 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
  * Its pre-conversion budget: runs 4, coverage cases 24 (test/pg/migrate/histories.test.ts at d8eed1786).
  */
 export const renameHistoriesOnPostgreSQLEveryStepOfARenameHistoryMigratesToAFreshInstallsCatalogItsWorldsIncludedEveryLoginAndRoleKeepsItsPostgreSQLRoleAndTheRowsFollowTheModelsIdentityMap =
-	property.explore(steered(stepsSteered), {
+	property.explore(historySpace, {
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
-		situations: [
-			"a relation renamed",
-			"two relations' names swapped",
-			"a field renamed",
-			"a field renamed with its type changed",
-			"a relation removed and one of its shape added",
-			"a login renamed",
-			"a login renamed while its roles change",
-			"a login's and a role's names exchanged, refused",
-			"an entry added to a role",
-			"an entry removed from a role",
-			"a context field renamed",
-			"a context field added",
-			"the context renamed",
-			"a chain of renames",
-			"a relation renamed back",
-			"a world entry over a renamed relation",
-			"a rename declared by identity",
-			"a drop declared by identity",
-			"a renamed login kept in place"
-		] satisfies ReadonlyArray<Reached<Feature>>,
+		situations: historyFeatures satisfies ReadonlyArray<Reached<Feature>>,
 		check:
 			({ substrate }, c: Case<Feature>) =>
 			(steps) =>
@@ -88,7 +72,9 @@ export const renameHistoriesOnPostgreSQLEveryStepOfARenameHistoryMigratesToAFres
 			kind: "second-implementation",
 			name: "the identity model, judged by a fresh install's catalog, every login's and role's OID, and the rows read back"
 		},
-		budget: { floor: 1, steered: 24 },
+		/** Every situation is aimed at by the program that reaches it (histories.fixtures.ts historyAims), so its steered
+		 * phase is one case per situation, derived, where its measured cap was 24. */
+		budget: { floor: 1, steered: historyFeatures.length },
 		kept: [],
 		kills: [
 			{

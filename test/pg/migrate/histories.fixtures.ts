@@ -5,16 +5,15 @@ import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import {
 	accepting,
-	type Command,
 	type Machine,
 	type Program,
 	program,
 	type Real,
 	runProgram,
+	type Step,
 	took
 } from "@bjornpagen/testing/commands"
-import type { Pending } from "@bjornpagen/testing/features"
-import { element, type Gen, int, map, type Steered } from "@bjornpagen/testing/gen"
+import { aimed, constant, element, type Gen, int, map } from "@bjornpagen/testing/gen"
 import { fullSwarm } from "@bjornpagen/testing/swarm"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str, Struct } from "effect"
 import type { Named } from "#compiler/core/errors.ts"
@@ -892,26 +891,31 @@ const worldRoles = (m: Model, plan: RealInstallPlan): ReadonlyMap<string, string
 		})
 	)
 
-export type Feature =
-	| "a relation renamed"
-	| "two relations' names swapped"
-	| "a field renamed"
-	| "a field renamed with its type changed"
-	| "a relation removed and one of its shape added"
-	| "a login renamed"
-	| "a login renamed while its roles change"
-	| "a login's and a role's names exchanged, refused"
-	| "an entry added to a role"
-	| "an entry removed from a role"
-	| "a context field renamed"
-	| "a context field added"
-	| "the context renamed"
-	| "a chain of renames"
-	| "a relation renamed back"
-	| "a world entry over a renamed relation"
-	| "a rename declared by identity"
-	| "a drop declared by identity"
-	| "a renamed login kept in place"
+/** What a history reaches: each command kind, three shapes of the history it extends (noteHistory), and three of what
+ * a step declares by identity (noteDeclared). */
+export const historyFeatures = [
+	"a relation renamed",
+	"two relations' names swapped",
+	"a field renamed",
+	"a field renamed with its type changed",
+	"a relation removed and one of its shape added",
+	"a login renamed",
+	"a login renamed while its roles change",
+	"a login's and a role's names exchanged, refused",
+	"an entry added to a role",
+	"an entry removed from a role",
+	"a context field renamed",
+	"a context field added",
+	"the context renamed",
+	"a chain of renames",
+	"a relation renamed back",
+	"a world entry over a renamed relation",
+	"a rename declared by identity",
+	"a drop declared by identity",
+	"a renamed login kept in place"
+] as const
+
+export type Feature = (typeof historyFeatures)[number]
 
 const featureOf: { readonly [K in keyof Params]: Feature } = {
 	"rename a relation": "a relation renamed",
@@ -932,71 +936,78 @@ const featureOf: { readonly [K in keyof Params]: Feature } = {
 /** The size of a history's program: one to five steps. */
 const historySize = { min: 1, max: 5 } as const
 
-/** Every command of the machine at its weight: a history's program draws from all of them. */
-const everyCommand = fullSwarm(Struct.keys(machine.commands))
+/** Alpha (R0, held whole by editor) renamed Gamma: a relation renamed, declared, under an entry of a world. */
+const alphaRenamed: Step<Params> = {
+	command: "rename a relation",
+	parameters: { at: 0, to: "Gamma" }
+}
 
 /**
- * The machine aimed at `aims`: where an aimed command applies, only the aimed ones do, so a program drawn from it runs
- * a pending command wherever the model allows one; elsewhere every command applies as in the machine.
+ * Each situation with the program that reaches it from the initial model, its parameters fixed so every step applies
+ * where it is (runProgram holds it): a command's own feature its one step; a chain Alpha→Gamma→Delta; a rename back
+ * Alpha→Gamma→Alpha; an entry over a renamed relation, a rename declared and a drop declared by the step that renames
+ * Alpha (editor holds it whole) or removes it; a renamed login kept in place by desk renamed clerk.
  */
-const aimedAt = (aims: ReadonlySet<keyof Params>): Machine<Model, Params, never> => {
-	const anyAimed = (m: Model): boolean => Arr.some([...aims], (k) => machine.commands[k].applies(m))
-	const aimed = <K extends keyof Params>(k: K): Command<Model, Params[K], never> => {
-		const command = machine.commands[k]
-		return { ...command, applies: (m) => command.applies(m) && (aims.has(k) || !anyAimed(m)) }
-	}
-	return {
-		initial,
-		commands: {
-			"rename a relation": aimed("rename a relation"),
-			"swap two relations' names": aimed("swap two relations' names"),
-			"rename a field": aimed("rename a field"),
-			"rename a field and change its type": aimed("rename a field and change its type"),
-			"remove a relation and add one of its shape": aimed(
-				"remove a relation and add one of its shape"
-			),
-			"rename a login": aimed("rename a login"),
-			"rename a login while its roles change": aimed("rename a login while its roles change"),
-			"exchange a login's and a role's names": aimed("exchange a login's and a role's names"),
-			"add an entry to a role": aimed("add an entry to a role"),
-			"remove an entry from a role": aimed("remove an entry from a role"),
-			"rename a context field": aimed("rename a context field"),
-			"add a context field": aimed("add a context field"),
-			"rename the context": aimed("rename the context")
+const historyAims: { readonly [F in Feature]: Program<Params> } = {
+	"a relation renamed": [alphaRenamed],
+	"two relations' names swapped": [
+		{ command: "swap two relations' names", parameters: { first: 0, second: 1 } }
+	],
+	"a field renamed": [{ command: "rename a field", parameters: { at: 0, field: 0, to: "b" } }],
+	"a field renamed with its type changed": [
+		{ command: "rename a field and change its type", parameters: { at: 0, field: 0, to: "b" } }
+	],
+	"a relation removed and one of its shape added": [
+		{ command: "remove a relation and add one of its shape", parameters: { at: 0, to: "Gamma" } }
+	],
+	"a login renamed": [{ command: "rename a login", parameters: { login: 0, to: "clerk" } }],
+	"a login renamed while its roles change": [
+		{
+			command: "rename a login while its roles change",
+			parameters: { login: 0, to: "clerk", change: { kind: "add", role: "porter", relation: 1 } }
 		}
-	}
+	],
+	"a login's and a role's names exchanged, refused": [
+		{ command: "exchange a login's and a role's names", parameters: { login: 0, role: 0 } }
+	],
+	"an entry added to a role": [
+		{
+			command: "add an entry to a role",
+			parameters: { role: 1, entry: { kind: "whole", relation: 0 } }
+		}
+	],
+	"an entry removed from a role": [
+		{ command: "remove an entry from a role", parameters: { role: 0, entry: 1 } }
+	],
+	"a context field renamed": [
+		{ command: "rename a context field", parameters: { claim: 0, to: "h" } }
+	],
+	"a context field added": [{ command: "add a context field", parameters: { to: "h" } }],
+	"the context renamed": [{ command: "rename the context", parameters: { to: "Caller" } }],
+	"a chain of renames": [
+		alphaRenamed,
+		{ command: "rename a relation", parameters: { at: 0, to: "Delta" } }
+	],
+	"a relation renamed back": [
+		alphaRenamed,
+		{ command: "rename a relation", parameters: { at: 0, to: "Alpha" } }
+	],
+	"a world entry over a renamed relation": [alphaRenamed],
+	"a rename declared by identity": [alphaRenamed],
+	"a drop declared by identity": [
+		{ command: "remove a relation and add one of its shape", parameters: { at: 0, to: "Gamma" } }
+	],
+	"a renamed login kept in place": [
+		{ command: "rename a login", parameters: { login: 0, to: "clerk" } }
+	]
 }
 
-/**
- * The features a history's shape reaches beside each command's own, each with the commands that build it: a chain of
- * renames and a relation renamed back are a relation renamed again, its names drawn from a pool of four, and a world
- * entry over a renamed relation is an entry added beside a relation's rename.
- */
-const shapeAims: ReadonlyArray<readonly [Feature, ReadonlyArray<keyof Params>]> = [
-	["a chain of renames", ["rename a relation"]],
-	["a relation renamed back", ["rename a relation", "swap two relations' names"]],
-	["a world entry over a renamed relation", ["rename a relation", "add an entry to a role"]]
-]
-
-/** The commands whose features a case's steering leaves pending, a command's own or a shape it builds: none where it
- * steers none. */
-const pendingCommands = (steering: Option.Option<Pending<Feature>>): ReadonlySet<keyof Params> =>
-	Option.match(steering, {
-		onNone: () => new Set<keyof Params>(),
-		onSome: (pending) =>
-			new Set<keyof Params>([
-				...Arr.filter(Struct.keys(featureOf), (k) => pending.has(featureOf[k])),
-				...Arr.flatMap(shapeAims, ([feature, commands]) => (pending.has(feature) ? commands : []))
-			])
-	})
-
-/** A history's program under its steering: drawn from the machine, or, where its steering leaves a command's feature
- * pending, from the machine aimed at those commands. The program is its steps, which the machine runs the same
- * unsteered. */
-export const stepsSteered: Steered<Program<Params>, Feature>["under"] = (steering) => {
-	const aims = pendingCommands(steering)
-	return program(aims.size === 0 ? machine : aimedAt(aims), historySize, everyCommand)
-}
+/** A history's programs: drawn from the machine over every command, and while a situation is pending the program that
+ * reaches it (historyAims). */
+export const historySpace = aimed<Program<Params>, Feature>(
+	program(machine, historySize, fullSwarm(Struct.keys(machine.commands))),
+	Arr.map(historyFeatures, (f) => [f, constant(historyAims[f])] as const)
+)
 
 /** The system a program runs against: one schema, its owner, the folders applied so far, the snapshot they reached and
  * the plan that installed it, the rows the model expects there, how many drafts it made, and the PostgreSQL role's
