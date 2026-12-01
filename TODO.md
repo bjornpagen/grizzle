@@ -178,23 +178,25 @@ post-beta swarm's fixes for the next release.
 
 ### qti-pie's after-pin queue (qti-pie's sweep, relayed by edullm-30 2026-11-09)
 In qti-pie's priority order, each with its lane and a stable label (a closed item is deleted, the others keep theirs);
-each deletes code pantry or edullm keeps today. It lands after the owner's post-pin order (the staged-imports SSI fix,
-the compute test fix, the held fill-order, multi-hop and GiST fixes, LOADER's served matchers and admitted literals),
-Q2 to Q6 first. A new feature still needs its correctness need named in its commit.
-- **Q2.** The rowless ChangeSet builder (CULL, its builder series).
-- **Q3.** lawKeyOf, so pantry drops its committed LawId dictionary (a law's ids ship with lawsOf, public/schema.ts);
-  RefusedLaw names no QTI law-table today (ARTIFACTS2).
+each deletes code pantry or edullm keeps today. A label is what a consumer's `GRIZZLE-PENDING: <label>` marker names,
+so a closed item's markers stop resolving at the repin that carries its fix. R<n> is the item's root in the
+downstream sweep (~/.cache/grizzle-release/sweep/REVIEW.md), and the lane that lands it is that plan's. A new feature
+still needs its correctness need named in its commit.
+- **Q2 (R27).** The rowless ChangeSet builder (CULL, its builder series): `.takes(op, R)` is the one way a served
+  ChangeSet declares a slot, rows written into a served ChangeSet are refused by generate (`literalRows`), and a
+  call's facts name only the slots it fills (G-CHANGESET).
+- **Q3 (R8).** A law's id from its statement: `lawsByStatement(S)(statement)` returns each law with its id
+  (`IdentifiedLaw`), read from the derivation `lawsOf` reads, so pantry's law-namer search (`identifiedByBucket`,
+  `lawIdOf`) goes; and a law's entry name typed by the names its schema declares (`law<const N>`, `LawNameOf<S>`), so
+  a refusal compared with an undeclared name fails to compile and qti-pie's `LedgerLawName` goes (G-EXPORTS).
 - **Q5.** The cost of compiling the law model and building the Qti value (WORKLOAD2).
-- **Q7.** A Text split (SHA256). No substring, split_part or pattern group exists, so pantry splits on the host
-  and writes the pieces as rows (IDREF, header and tolerance tokens, identifier leads and trails, href pieces, reading
-  segments, unordered pairs). It must be total under a matches guard, IMMUTABLE, and carry the byte bound. Repro:
-  ~/.cache/gr8des/lane-k/gap-split/repro.ts.
-- **Q8.** Patterns as data: REGEX2's served matchers (LOADER, its (a)).
-- **Q10.** An installation map, and a ChangeSet host preview (FORMAT).
-- **Q11.** Folds stepped by a closed relation (ONERTT-WRITE2).
+- **Q8 (R19).** Patterns as data: a conjunction of patterns held as a closed row's value (`str.patterns`), matched as
+  every member's `~`, so pantry's DFA product over XSD patterns (grammar/domains.ts, about 690 lines, and about 1.2 MB
+  of install SQL) goes (G-SCALAR).
+- **Q10 (R4, R3).** An installation map, and a ChangeSet host preview (FORMAT): `installationMapOf`, a hard cutover of
+  `plannedQueriesOf`, with served explains that plan judge blocks in their own frame (G-EXPORTS); and
+  `refusalPreview(S)`, a ChangeSet's refusals on the host, agreeing with the database's (G-CHANGESET).
 - **Q12.** An opt-in role namespace, grizzle#10 (GENERATE).
-- **Q13.** A generated term over a drawn field (SHA256), and over a copied (accumulated) field too: pantry's node.ts
-  `ancestry` and attributes.ts `slot` read one.
 - **Q14.** Type checking of a rule's nested sources (NEGATION). A derived relation a rule's side reads whose definition
   matches or negates a query or derived relation that aggregates, orders and takes, attaches, approximates or recurses,
   or negates one that negates in turn, type-checks and is refused only at runtime, UnsupportedLawFamily from
@@ -204,54 +206,50 @@ Q2 to Q6 first. A new feature still needs its correctness need named in its comm
   arms negate, which UnionArm would then carry), find carries their union into the arm it makes, and ArmRefusal adds
   them with the engine's words, linear in the matches and filters; then the schema agreement's derivedProbe draws a
   matched and a negated query that aggregates, and one that negates in turn, as faults.
-- **Q15.** A stream over an ordered query (PORT-Q1), waiting on the owner: every page in one snapshot transaction is n+1
-  round trips, the shape db.snapshot was deleted for, and a page per transaction gives no snapshot; built in neither
-  form until the owner rules.
-- **Q16.** A family whose member side is a selection (ONERTT-WRITE2).
-- **Q18.** A counted family over a derived relation: a family reads stored tables only, which keeps pantry's isNcName
-  name rows (D27/D29) out of the database (CHUNK).
-- **Q19.** collapse of an unbounded text inside a query, refused today without a length bound; it also blocks D27/D29
-  (PORT-Q1).
-- **Q20.** A family that groups by a generated field: a family's group key is caller fields today, which keeps five
-  pantry fields host-written and checked: CatalogRef.token, LomLanguage.tag, SsmlAttribute.value, PlacedId.copy, and
-  DocumentId.id, the one without a GRIZZLE-PENDING marker (CHUNK).
+
+### The downstream sweep's grizzle roots (REVIEW.md section 8, 2026-12-01)
+Each open grizzle root of the sweep's plan without a Q label above, by root number and the lane that lands it; the
+lane deletes its line when it lands.
+- **R1.** pantry derives every fact in the database, the host fold deleted: a tree root's copy along its owner axis
+  starts from a field of another relation its root keys (an included fragment's root reads its Document's context),
+  built here only if Q-SCHEMA's cutover needs it (G-RULES).
+- **R2.** The four borrow-precision classes after the READ COMMITTED flip: CTE provenance through a derived table, an
+  arbiter over a generated partial key, a hoisted graded evaluation, members read at the seal key (RCFLIP2).
+- **R9.** A migration file is a sequence of atomic groups committed under the fence, so lock demand is bounded by the
+  largest group (G-DEPLOY); generate states each served member's largest admissible input and lock demand (G-BULK).
+- **R11.** A served file is a generated typed module, `served/<login>.ts`, and `compileServed` is typed (G-EXPORTS).
+- **R14.** Per-program fingerprints in the ledger guard (one probe), and overlay logins compiled over the committed
+  layout, so a migration stales only the programs whose inputs changed (G-STALE).
+- **R15.** migrate grants each role it creates to the migration identity `WITH INHERIT` (G-DEPLOY).
+- **R16.** `g.rowsOf(R)`, every row of R under its whole heading, a query value (G-RULES).
+- **R17.** `schemaOf(field)`, an Effect Schema decoder of a stored domain or closed roster that agrees with
+  PostgreSQL's cast (G-HOSTCODEC).
+- **R20.** `copyUnit`, a unit's copy under a new key, lawful wherever its source is (G-BULK).
+- **R21.** `r.ordinal(order…)`, a row's 1-based place in its group, lowered to one WindowAgg (G-RULES).
+- **R23.** A variant's `digestOf` on the host, equal to the SQL digest byte for byte; grizzle-text's `framed` and a
+  pure-TS `sha256` (G-HOSTCODEC).
+- **R29.** A connection's password is a function of the role grizzle signs in as (G-RUNTIME).
+- **R35.** `drawn.random`, `Text.trim` and `Text.lower` (G-SCALAR).
+- **R36.** `grizzle generate --fill 'R(field)=<value>'`, recorded in meta.json, so a redraft keeps a fill (G-DEPLOY).
+- **R39.** `ChangeSet.over` lifts to any level (G-CHANGESET).
+- **R40.** A boolean term is a predicate wherever one stands (`where`, `check`, `select`, `Logic.and`/`or`/`not`), and
+  comparing a boolean with a literal is refused, so 42+ `eq(term, true)` sites go (G-RULES).
+- **R51.** `r.countOf(R, binding)`, the count of a correlated match, 0 where it matches nothing, stored with O(1)
+  upkeep per parent, so a zero-including tally is one rule (G-RULES).
+- **R58.** A domain proves a declared interval, which enters the bounds analysis wherever a term of the domain stands
+  (G-SCALAR).
+- **R60.** A config's connection is an Effect run under the CLI's services (G-RUNTIME).
+- **R61.** A generated CLI writes `catalog:` for its dependencies (G-RUNTIME).
+- **R76.** A migration folder is named by its led object's stem (G-DEPLOY).
 
 ### qti-pie's feature asks, by the pantry code each deletes (edullm-side survey, 2026-11-14)
-Logged only: each waits for the owner's go, and for its correctness need named in its commit. Ranked as the survey of
-pantry's grammar/ and qti/ ranks them (~/.cache/gr8des/qti-sweep/pantry-grammar-qti.md, "What grizzle should fix",
-read against main 5b049abf); a Q label points at its entry above.
-1. **Q7, a text split or substring:** a total scalar split or substring under a matches guard, IMMUTABLE and byte
-   bounded. Deletes the host splits and their concat-fold proofs in about 8 relations (Idref, TextIdref, VariableRef,
-   ReferenceSegment, Reading, Tolerance, the Reference pieces, Node's first and last).
-2. **Q16, a family over a selection:** a family whose member side is a selection, and a relation that owns and is a
-   member of one counted family. Deletes about 10 stored copies (GapInteraction, AriaValue, BindingName, PciModuleForm,
-   the LeastCount/MostCount split, BodyXmlLang, PlacedBodyXmlLang, Operand).
-3. **Q8, patterns as data:** a pattern held as a row's value rather than one domain per pattern. Deletes
-   grammar/domains.ts's regex product, about 690 lines, and about 1.2 MB of install SQL.
-4. **Q18, a counted family over a derived relation:** a family whose member is a derived relation. Deletes 5 stored
-   relations, which become queries (TestReference, PlacedReference, PlacedVariableRef, ReferenceDocument,
-   PlacedDocument).
-5. **A name on every law, plus Q3:** `key`, `contained` and `mirrors` take a name as `check` does, and lawKeyOf.
-   Deletes 26 hand-kept law-name tables (the `*LawsByName` records) and test/law-namer.ts.
-6. **A boolean term as a condition:** a boolean term usable where a predicate is. Deletes 15+ `eq(term, true)` sites.
-7. **Q13 over copied fields:** a generated term may read an accumulated field. Makes node.ts `ancestry` and
-   Attribute.slot generated and deletes TableScope, MathAlignScope and SsmlScope.
-8. **Q20:** a family grouped by a generated field. Generates the five host-written fields its entry names.
-9. **Q19, collapse inside a query:** collapse of an unbounded text in a derived relation. ManifestId, ResourceId and
-   Dependency become queries over Attribute, and about 12 copy containments go.
-10. **A fold's text kept out of index keys:** a digest in the axis UNIQUE, the text proved by the fold's CHECK. Deletes
-    node.ts's bounded string-value fold and its hand lists of folded kinds.
-11. **Rules over recursive queries:** a rule side may read a recursive derived relation. Deletes mathml-share.ts's
-    host-computed dominance ranks (MathRank, PlacedMathRank) and closes its foreign-element hole.
-12. **A text digest:** `Crypto.sha256` over text, digesting its UTF-8 bytes; today it reads bytes only (engine
-    registry.ts `bytesDigest`). Lets pantry compare free text by a digest column where it now writes query rules
-    (qti-pie docs/grizzle-findings.md, found on qti-cutover-20261114b).
-13. **A level's snapshot built in-process:** a public `compileSnapshot(login)` on @bjornpagen/grizzle/compile, the
-    snapshot.json value generate would write for the login's base serving the login, so compileServed can compile a
-    level's login offline under its own installation. It must be the one composition generate's draft runs
-    (cli/generate.ts plannedLogins), never a second copy beside test/support/compiled-served.ts compiledSnapshot.
-    Asked by the pantry port's export/scan.test.ts, which compiled ScanProbe under Qti's snapshot and is rightly
-    refused UncoveredRead; an answered(...) read needs no live source, so a login of answered reads compiles there.
+Logged only: each waits for the owner's go, and for its correctness need named in its commit.
+- **A level's snapshot built in-process:** a public `compileSnapshot(login)` on @bjornpagen/grizzle/compile, the
+  snapshot.json value generate would write for the login's base serving the login, so compileServed can compile a
+  level's login offline under its own installation. It must be the one composition generate's draft runs
+  (cli/generate.ts plannedLogins), never a second copy beside test/support/compiled-served.ts compiledSnapshot.
+  Asked by the pantry port's export/scan.test.ts, which compiled ScanProbe under Qti's snapshot and is rightly
+  refused UncoveredRead; compileServedOnce stays unexported (its files are served by onceCalls alone).
 
 ### qti-pie's test-survey asks, for the owner to schedule (2026-11-14)
 From the survey of pantry's test suites (~/.cache/gr8des/qti-sweep/pantry-test.md, section 4), logged only.
@@ -260,7 +258,6 @@ From the survey of pantry's test suites (~/.cache/gr8des/qti-sweep/pantry-test.m
   a witness.
 - **One exhaustion split across Vitest files, checked:** an exhaustion's fibers share one thread, so a CPU-bound
   exhaustion uses one core whatever its concurrency.
-- **Text keys past PostgreSQL's B-tree item size:** so pantry drops its "Key text bound" law.
 - **A severed interrupt is not told apart from a settled one (CANCEL, 2026-11-15; was "An interrupted write settles
   before it resolves", inventory-upstream-cherry-picks, 2026-11-14):** an interrupted call now ends only once the
   server has ended its flight (adapter wire/batch.ts abandon), so a read-back after it sees the outcome, unless the
