@@ -49,7 +49,11 @@ import {
 	pageBound,
 	pagesRead,
 	referencedTemplate,
-	runJudged
+	runJudged,
+	type StandingSize,
+	standingRead,
+	standingSizes,
+	standingTemplate
 } from "#test/pg/laws/judged-containment.fixtures.ts"
 import { type PgClassState, pgClassStates } from "#test/support/advice.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -147,6 +151,67 @@ export const aDeleteOfARowTwentyContainmentsReferenceReadsOneDescentOfEachRefere
 					original: "\tsideReadsAlike(d.from) && sideReadsAlike(d.to) && targetChanges(d.to)\n",
 					replacement: "\tfalse\n",
 					why: "A containment into a mutable target is its foreign key again: PostgreSQL rechecks the deleted test's key in Test, and counted empty its RESTRICT check ties every path at a row and reads each child's narrower sibling (n, test) whole by a skip scan of n; the property fails at its first state."
+				}
+			]
+		}
+	)
+
+/** A standing budget case: the rows the child holds and the pg_class state both tables stand in. */
+type StandingFeature = `a child of ${StandingSize} rows` | `with every table ${PgClassState}`
+
+/**
+ * A refused insert of a row its containment finds unmet reads its table at that row's key alone, whatever the table
+ * holds, in every pg_class state.
+ *
+ * - **budget**: StandingChild, an immutable member keyed (test, k), its rows contained in the mutable StandingTest; one
+ *   row written whose test stands nowhere, beside 256 or 16,384 rows over 64 tests, every table in each pg_class state.
+ *   The bound, from first principles: the row's probe at COMMIT finds its test missing, then checks that the row it
+ *   judges still stands with the image it was written with (physical/ddl/rules.ts addRowProbes `standing`), an EXISTS
+ *   over the child joined to the probe's one delta row at the child's whole key, one seek of the key's index that
+ *   fetches the row; PostgreSQL's fetch of the row for the trigger's event is a fetch by its tuple id, counted by
+ *   neither counter. So the commit's checks read the child's one row through its index and none whole, at both sizes:
+ *   O(rows written), never O(rows stored). Counted (pg_stat_get_xact_tuples_returned, _fetched), never timed. Its red,
+ *   the check as physical/ddl/rules.ts states it, the child first and the delta's unnest second, bound in FROM order at
+ *   5bf56107: the child read whole, a sequential scan per probe that a nested loop filters at the key, 257 and 16,385
+ *   rows returned; bound as sql/bind.ts drivenOrder binds it, the child a probe of the delta row: none whole, at most
+ *   the one row through its key, at both sizes and in every state.
+ *
+ * Its budget is the runner's: a new property, with no suite before it to carry a count from.
+ */
+export const aRefusedInsertReadsItsTableAtTheWrittenRowsKeyAloneAtEverySizeInEveryPgClassState =
+	property.exhaust(
+		finite((s) => [s.draw(element(standingSizes)), s.draw(element(pgClassStates))] as const),
+		{
+			needs: { standing: Substrate.rolledBack(standingTemplate) },
+			situations: [
+				...Arr.map(standingSizes, (n): StandingFeature => `a child of ${n} rows`),
+				...Arr.map(pgClassStates, (s): StandingFeature => `with every table ${s}`)
+			] satisfies ReadonlyArray<Reached<StandingFeature>>,
+			check:
+				({ standing }, c) =>
+				([size, state]) =>
+					Effect.gen(function* () {
+						const { connection, value } = yield* standing
+						const read = yield* standingRead(value, connection, size, state)
+						assert.ok(
+							read.refused === "23503" && read.whole === 0 && read.indexed <= 1,
+							`a child of ${String(size)} rows, every table ${state}: the commit refused under ${String(read.refused)}, past 23503, or its checks read ${String(read.whole)} rows of the child whole, past 0, and ${String(read.indexed)} through an index, past the one row written`
+						)
+						c.note(`a child of ${size} rows`)
+						c.note(`with every table ${state}`)
+					}),
+			oracle: {
+				kind: "universal",
+				name: "bound: the row probe's standing check reads the written row at its key, one row through the key's index and none whole, at every size"
+			},
+			box: "two sizes of the child, 256 and 16,384 rows over 64 tests, each in every pg_class state, one row written whose test stands nowhere",
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original: "\t\tconst driven = this.#drivenOrder(entries, where, here, order)\n",
+					replacement: "\t\tconst driven = entries\n",
+					why: "A level's entries bound in FROM order: the standing check's child, written before the delta's unnest, has no earlier item to drive it, so it is read whole and a nested loop filters it at the key, every row of the child a probe; the property fails at its first case."
 				}
 			]
 		}

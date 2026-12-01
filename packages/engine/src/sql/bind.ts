@@ -3457,6 +3457,96 @@ class Binder {
 	}
 
 	/**
+	 * A level's entries in the order its reads are bound, so a stored table a cross product keys is driven by what keys
+	 * it wherever the FROM states it: each stored table of an item or a cross join that its level's equalities `where`
+	 * bind at no key of it from the entries before it, a value of an enclosing level `here` or the level's fixed ones
+	 * (`fixedIn`), but at a key from the entries up to a later one, moved to just after the first such entry, so it is a
+	 * probe of that entry's row (`tableEntry`, a binding `driven` by an earlier item), never a whole read a nested loop
+	 * filters, its table read once for each row of the entry: `EXISTS (SELECT FROM t AS r1, unnest(<delta>) AS r2 WHERE
+	 * r1.k = r2.k)`, a row probe's check that the row it judges still stands (physical/ddl/rules.ts `standing`), reads t
+	 * at its key once for each delta row, where as written it read t whole. A cross product of inner joins is the same
+	 * set in any order, so the move changes no result; it moves a table past items and cross joins alone, none of which
+	 * reads the table (a lateral source's), so every entry reads only entries before it still and every ON keeps its
+	 * operands, and none a stored table or a derived table a conjunct of the level joins to it, which the binding drives
+	 * by it as it stands (a probe, or a derived table read per row at its stored read's key, `derivedEntry`), so no two
+	 * drivable entries trade places and each moves once: it moves past rows no earlier item binds, a function's, arrays',
+	 * a CTE's or VALUES. The level's first entry stays first where its ORDER BY states the order of its read
+	 * (OrderIntent), and a
+	 * level read whole (`#whole`) joins by hash, no read driven, so it keeps its FROM's order. One rule of the binding, so
+	 * no generator's FROM order can make a keyed read a whole one.
+	 */
+	#drivenOrder(
+		entries: ReadonlyArray<Entry>,
+		where: ReadonlyArray<Expr>,
+		here: Env,
+		order: OrderIntent | undefined
+	): ReadonlyArray<Entry> {
+		if (this.#whole) {
+			return entries
+		}
+		const out = [...entries]
+		const enclosing = enclosingIn(here)
+		const crosswise = (e: Entry): boolean => e.join === "item" || e.join === "cross"
+		const tableOf = (e: Entry) =>
+			e.source.kind === "table" && crosswise(e) ? this.#stored(e.source.table)?.table : undefined
+		/** The columns of `written`'s `table` the level's equalities bind from values reading only `from`'s aliases. */
+		const boundFrom = (
+			table: BindTable,
+			written: string,
+			from: (alias: string) => boolean
+		): ReadonlySet<string> =>
+			new Set(
+				where.flatMap((c) => {
+					const b = bindingOf(c, written)
+					return b?.op === "=" &&
+						btreeColumn(table, b.column) !== undefined &&
+						[...freeQualifiersOf(b.value)].every((a) => from(a) || enclosing(a))
+						? [b.column]
+						: []
+				})
+			)
+		for (let at = order === undefined ? 0 : 1; at < out.length; at += 1) {
+			const entry = defined(out[at], "an entry of its level")
+			const table = tableOf(entry)
+			if (table === undefined || entry.source.kind !== "table") {
+				continue
+			}
+			const written = entry.source.alias
+			/** The aliases of the entries before `upTo`, this one's apart. */
+			const before =
+				(upTo: number) =>
+				(a: string): boolean =>
+					out.some((e, p) => p < upTo && p !== at && writtenOf(e.source) === a)
+			if (holdsKey(table, boundFrom(table, written, before(at)))) {
+				continue
+			}
+			for (let past = at + 1; past < out.length; past += 1) {
+				const next = defined(out[past], "an entry of its level")
+				const nextWritten = writtenOf(next.source)
+				if (
+					!crosswise(next) ||
+					namedBy((t) => t.source(next.source)).has(written) ||
+					((next.source.kind === "table" || next.source.kind === "derived") &&
+						nextWritten !== undefined &&
+						where.some((c) => {
+							const read = freeQualifiersOf(c)
+							return read.has(written) && read.has(nextWritten)
+						}))
+				) {
+					break
+				}
+				if (holdsKey(table, boundFrom(table, written, before(past + 1)))) {
+					out.splice(at, 1)
+					out.splice(past, 0, entry)
+					at -= 1
+					break
+				}
+			}
+		}
+		return out
+	}
+
+	/**
 	 * `entry` as its level reads it, a whole view's read a level of its own where the level reads that view already,
 	 * by its body's alias among `viewed`, a top level's every top level of the scope (Scope `topViews`): a fenced derived
 	 * table under the read's written alias delivering every column the statement reads of it, its read of the view under
@@ -3806,7 +3896,8 @@ class Binder {
 		const viewed = name?.kind === "top" ? this.#scope.topViews : new Set<Alias>()
 		const entries = innerHoisted(entriesOf(c.from), where)
 		fixedThrough(entries, where)
-		for (const [place, logical] of entries.entries()) {
+		const driven = this.#drivenOrder(entries, where, here, order)
+		for (const [place, logical] of driven.entries()) {
 			const entry = this.#apart(logical, viewed)
 			const written = writtenOf(entry.source)
 			const alias = this.#alias(written)

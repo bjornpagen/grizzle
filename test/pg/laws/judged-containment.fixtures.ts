@@ -784,3 +784,109 @@ export const pageBound = (m: Measured): number =>
 /** The pages the commit's checks read of Test and every child, heaps and indexes together. */
 export const pagesRead = (m: Measured): number =>
 	Arr.reduce(m.children, m.test.heap + m.test.index, (sum, p) => sum + p.read.heap + p.read.index)
+
+/** The tests the standing budget's tables hold, each child's rows spread evenly over them. */
+const standingTests = 64
+
+/** The rows each standing budget loads into its child: two sizes, 64 times apart, so a read of the child whole is told
+ * from a read at the written row's key by its count alone. */
+export const standingSizes = [256, 16_384] as const
+
+export type StandingSize = (typeof standingSizes)[number]
+
+/** The standing budget's target: a test, mutable inside its unit, which its child's insert finds unmet. */
+const StandingTest = relation("StandingTest", { test: int4 }, ["test"])
+
+/** The standing budget's child: a member of the unit and immutable, keyed (test, k), its rows contained in tests. */
+const StandingChild = relation("StandingChild", { test: int4, k: int4, v: int4 }, ["test", "k"])
+
+const Standing = schema(
+	"StandingOfNews",
+	[StandingTest, StandingChild],
+	[
+		unit("Exam", { test: int4 }),
+		mutable(StandingTest),
+		contained(on(StandingChild, "test"), on(StandingTest, "test"))
+	]
+)
+
+export const standingTemplate = migratedTemplate({
+	declaredIn: import.meta,
+	name: "standing of news",
+	content: { schema: Standing.name, logins: [] },
+	versions: [{ schema: Standing, declarations: noDeclarations }],
+	options: {
+		label: "standing_of_news",
+		extensions: [],
+		compile: compileInstallation,
+		ambient: ordinarySession,
+		review: noPlaceholders
+	}
+})
+
+/** What a standing budget case read of the child: its rows, by a whole read and through an index apart, and its refusal. */
+interface StandingRead {
+	readonly whole: number
+	readonly indexed: number
+	readonly refused: string | undefined
+}
+
+/**
+ * The commit of one child row whose test stands nowhere, in the case's one transaction, the child loaded with `size`
+ * rows over `standingTests` tests and both tables stood in `state` (test/support/advice.ts standIn): the load judged and
+ * its constraints deferred again, the row inserted, and the rows SET CONSTRAINTS ALL IMMEDIATE reads of the child
+ * counted, by a whole read (pg_stat_get_xact_tuples_returned, the rows its sequential scans return) and through an index
+ * (pg_stat_get_xact_tuples_fetched, the rows its index scans fetch), with the SQLSTATE it refused under, the refusal
+ * undone alone by the savepoint the case's session sets around each statement, which keeps the counts. The child's row probe judges the one row the insert wrote: the containment finds no test,
+ * so its check that the row still stands at COMMIT (physical/ddl/rules.ts addRowProbes `standing`) reads the child, and
+ * nothing else of the commit does.
+ */
+export const standingRead = (
+	installed: Installed,
+	connection: PgConnection,
+	size: StandingSize,
+	state: PgClassState
+) =>
+	Effect.gen(function* () {
+		const names = namesOf(installed)
+		const test = names.table(StandingTest)
+		const child = names.table(StandingChild)
+		const perTest = size / standingTests
+		const load = (from: number, to: number) =>
+			Effect.andThen(
+				connection.query(
+					`INSERT INTO ${test} (${names.column(StandingTest, "test")}) SELECT g FROM pg_catalog.generate_series(${from}, ${to}) AS g`,
+					[]
+				),
+				connection.query(
+					`INSERT INTO ${child} (${names.column(StandingChild, "test")}, ${names.column(StandingChild, "k")}, ${names.column(StandingChild, "v")}) SELECT t, r, 0 FROM pg_catalog.generate_series(${from}, ${to}) AS t, pg_catalog.generate_series(1, ${perTest}) AS r ORDER BY t, r`,
+					[]
+				)
+			)
+		yield* standIn(
+			{ values: connection.queryValues },
+			{ tables: [test, child], units: standingTests, load },
+			state
+		)
+		yield* connection.query("SET CONSTRAINTS ALL IMMEDIATE", [])
+		yield* connection.query("SET CONSTRAINTS ALL DEFERRED", [])
+		yield* connection.query(
+			`INSERT INTO ${child} (${names.column(StandingChild, "test")}, ${names.column(StandingChild, "k")}, ${names.column(StandingChild, "v")}) VALUES (0, 0, 0)`,
+			[]
+		)
+		const counted = Effect.map(
+			connection.queryValues(
+				`SELECT pg_catalog.pg_stat_get_xact_tuples_returned('${child}'::pg_catalog.regclass)::text, pg_catalog.pg_stat_get_xact_tuples_fetched('${child}'::pg_catalog.regclass)::text`,
+				[]
+			),
+			(rows) => ({ whole: Number(rows[0]?.[0]), indexed: Number(rows[0]?.[1]) })
+		)
+		const before = yield* counted
+		const refusal = yield* refusalOf(connection.query("SET CONSTRAINTS ALL IMMEDIATE", []))
+		const after = yield* counted
+		return {
+			whole: after.whole - before.whole,
+			indexed: after.indexed - before.indexed,
+			refused: Option.getOrUndefined(Option.map(refusal, (r) => r.code))
+		} satisfies StandingRead
+	})
