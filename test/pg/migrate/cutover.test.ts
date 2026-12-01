@@ -60,21 +60,16 @@
  * relations, and by a re-keyed relation; an ordered family's owner re-keyed and an ordered member re-keyed; ordered to
  * counted with a fold over the family; a dropped position a fold read; a key near BTMaxItemSize admitted and one past
  * it refused; and a version with all six deltas.
- * Each is aimed at by a steered case, drawn over a world that holds every structure, never by filtering draws.
+ * Each is aimed at by the case that reaches it by construction, over a world that holds every structure and a batch
+ * made to store rows in every relation (cutover.fixtures.ts cutoverAims), never by filtering draws.
  *
  * Each case runs in a database of its own (Substrate.fresh): the rewrite observer's event trigger is the database's.
  */
 
 import type { Reached } from "@bjornpagen/testing/features"
-import { steered } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
-import {
-	cutoverSteered,
-	type Feature,
-	features,
-	history
-} from "#test/pg/migrate/cutover.fixtures.ts"
+import { cutoverSpace, type Feature, features, history } from "#test/pg/migrate/cutover.fixtures.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /**
@@ -83,7 +78,7 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
  * Its pre-conversion budget: runs 3, coverage cases 32 (test/pg/migrate/cutover.test.ts at d8eed1786).
  */
 export const theMigratorUnderTheIdentityCutoversDeltasEveryMigrationOfACutoverHistoryRewritesEachTableAtMostOnceReachesAFreshInstallsCatalogKeepsEveryFactThroughTheModelsKeyMappingAndLeavesNothingToGenerateAndAKeyPastBTMaxItemSizeIsRefusedByTheDraft =
-	property.explore(steered(cutoverSteered), {
+	property.explore(cutoverSpace, {
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
 		situations: features satisfies ReadonlyArray<Reached<Feature>>,
 		check:
@@ -98,7 +93,9 @@ export const theMigratorUnderTheIdentityCutoversDeltasEveryMigrationOfACutoverHi
 			kind: "second-implementation",
 			name: "the world model and its key mapping, judged by PostgreSQL's rows, a fresh install's catalog and its table_rewrite events"
 		},
-		budget: { floor: 1, steered: 32 },
+		/** Every situation is aimed at by the case that reaches it (cutover.fixtures.ts cutoverAims), so its steered phase
+		 * is one case per situation, derived, where its measured cap was 32. */
+		budget: { floor: 1, steered: features.length },
 		kept: [],
 		kills: [
 			{

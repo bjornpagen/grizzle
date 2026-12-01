@@ -4,18 +4,18 @@ import { ChunkView, type TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import {
 	accepted,
-	type Command,
 	type Machine,
 	type Program,
 	program,
 	type Real,
 	refused,
 	runProgram,
+	type Step,
 	took
 } from "@bjornpagen/testing/commands"
-import { boolean, element, type Gen, int, subset, type Steered } from "@bjornpagen/testing/gen"
+import { aimed, boolean, constant, element, type Gen, int, subset } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
-import { fullSwarm, type Swarm, swarm } from "@bjornpagen/testing/swarm"
+import { type Swarm, swarm } from "@bjornpagen/testing/swarm"
 import {
 	Array as Arr,
 	Effect,
@@ -917,25 +917,7 @@ const initialModel = (w: World): Model => ({
 	deltas: []
 })
 
-export type Feature =
-	| "a relation re-keyed"
-	| "several relations re-keyed in one migration"
-	| "a re-keyed relation referenced by two relations"
-	| "a re-keyed relation referenced by a re-keyed relation"
-	| "an ordered family's owner re-keyed"
-	| "an ordered member re-keyed"
-	| "an ordered family switched to counted"
-	| "an ordered family with a fold switched to counted"
-	| "an ordered family's position dropped"
-	| "a dropped position a fold read"
-	| "stored generated columns added in bulk to stored rows"
-	| "a field filled by a data step over stored rows"
-	| "a key near BTMaxItemSize admitted"
-	| "a key past BTMaxItemSize refused"
-	| "a version with all six deltas"
-	| "a reference re-pointed under its own name"
-
-export const features: Arr.NonEmptyReadonlyArray<Feature> = [
+export const features = [
 	"a relation re-keyed",
 	"several relations re-keyed in one migration",
 	"a re-keyed relation referenced by two relations",
@@ -952,7 +934,9 @@ export const features: Arr.NonEmptyReadonlyArray<Feature> = [
 	"a key past BTMaxItemSize refused",
 	"a version with all six deltas",
 	"a reference re-pointed under its own name"
-]
+] as const
+
+export type Feature = (typeof features)[number]
 
 /** Whether a version re-keys a relation a relation it re-keys references: delta 4, re-keyed relations chained. */
 const chainedReKeys = (m: Model): boolean => {
@@ -960,80 +944,6 @@ const chainedReKeys = (m: Model): boolean => {
 	return Arr.some(rekeyed, (s) =>
 		Arr.some(nth(m.pending.rels, s, "relation").refs, (ref) => rekeyed.includes(ref.target))
 	)
-}
-
-/** The commands that advance a pending feature in a model's state: the delta it needs while the version lacks it,
- * else migrate. */
-const aimOf = (f: Feature, m: Model): ReadonlyArray<CommandName> => {
-	const lacking = (kind: Delta["kind"], command: CommandName): ReadonlyArray<CommandName> =>
-		deltasOf(m, kind).length === 0 ? [command] : []
-	const or = (commands: ReadonlyArray<CommandName>): ReadonlyArray<CommandName> =>
-		commands.length > 0 ? commands : ["migrate"]
-	switch (f) {
-		case "a relation re-keyed":
-		case "several relations re-keyed in one migration":
-		case "a re-keyed relation referenced by two relations":
-		case "a re-keyed relation referenced by a re-keyed relation":
-		case "an ordered family's owner re-keyed":
-		case "an ordered member re-keyed":
-		case "a key near BTMaxItemSize admitted":
-			return or(deltasOf(m, "re-key").length < 2 ? ["re-key a relation"] : [])
-		case "an ordered family switched to counted":
-		case "an ordered family with a fold switched to counted":
-			return or(lacking("ordered to counted", "switch an ordered family to counted"))
-		case "an ordered family's position dropped":
-		case "a dropped position a fold read":
-			return or(lacking("position dropped", "drop an ordered family's position"))
-		case "stored generated columns added in bulk to stored rows":
-			return or(lacking("generated in bulk", "add stored generated columns in bulk"))
-		case "a field filled by a data step over stored rows":
-			return or(lacking("data-step field", "add a field filled by a data step"))
-		case "a key past BTMaxItemSize refused":
-			return ["re-key a relation past BTMaxItemSize"]
-		case "a reference re-pointed under its own name":
-			return or(
-				Arr.some(deltasOf(m, "re-key"), (d) => d.key.kind === "identifier")
-					? []
-					: ["re-key a relation to an identifier its references keep their names over"]
-			)
-		case "a version with all six deltas":
-			return or([
-				...(chainedReKeys(m) ? [] : (["re-key a relation"] as const)),
-				...lacking("ordered to counted", "switch an ordered family to counted"),
-				...lacking("position dropped", "drop an ordered family's position"),
-				...lacking("generated in bulk", "add stored generated columns in bulk"),
-				...lacking("data-step field", "add a field filled by a data step")
-			])
-	}
-}
-
-/** The machine aimed at the pending features: where a command that advances one applies, only those do. */
-const aimedAt = (
-	base: Machine<Model, Params, "UnrepresentableKey">,
-	pending: ReadonlySet<Feature>
-): Machine<Model, Params, "UnrepresentableKey"> => {
-	const aims = (m: Model): ReadonlySet<CommandName> =>
-		new Set(Arr.flatMap([...pending], (f) => aimOf(f, m)))
-	const anyAimed = (m: Model): boolean => Arr.some([...aims(m)], (k) => base.commands[k].applies(m))
-	const aimed = <K extends CommandName>(k: K): Command<Model, Params[K], "UnrepresentableKey"> => {
-		const command = base.commands[k]
-		return { ...command, applies: (m) => command.applies(m) && (aims(m).has(k) || !anyAimed(m)) }
-	}
-	return {
-		initial: base.initial,
-		commands: {
-			"re-key a relation": aimed("re-key a relation"),
-			"re-key a relation to an identifier its references keep their names over": aimed(
-				"re-key a relation to an identifier its references keep their names over"
-			),
-			"re-key a relation past BTMaxItemSize": aimed("re-key a relation past BTMaxItemSize"),
-			"switch an ordered family to counted": aimed("switch an ordered family to counted"),
-			"drop an ordered family's position": aimed("drop an ordered family's position"),
-			"add stored generated columns in bulk": aimed("add stored generated columns in bulk"),
-			"add a field filled by a data step": aimed("add a field filled by a data step"),
-			migrate: aimed("migrate")
-		}
-	}
 }
 
 /** A case: its world and its program. */
@@ -1070,30 +980,137 @@ const cutoverGen: Gen<Cutover> = (source) => {
 	}
 }
 
-/** The steered case: the rich world, its program aimed at the pending features with every command on, so no swarm
- * turns off a delta a pending feature needs. */
-const steeredGen =
-	(pending: ReadonlySet<Feature>): Gen<Cutover> =>
-	(source) => {
-		const base = machineOf(
-			initialModel(richWorld),
-			pending.has("a key near BTMaxItemSize admitted")
-		)
-		return {
-			world: richWorld,
-			steps: source.draw(
-				program(aimedAt(base, pending), programSize, fullSwarm([...deltaCommands, "migrate"]))
-			)
-		}
+/**
+ * A batch of new facts in `m`'s installed world, made rather than drawn: two rows of each relation that is no family's
+ * member, one row of a member under each new row of its owner, each other reference naming the last row its target holds,
+ * so every relation holds a row of an even serial (a text at its full width) and every reference names one.
+ */
+const batchOf = (m: Model): Facts => {
+	let serial = m.serial
+	const added: Array<ReadonlyArray<Fact>> = []
+	const fact = (refs: ReadonlyArray<number>): Fact => {
+		const at = serial++
+		return { serial: at, x: (at % 19) - 9, refs }
 	}
+	for (const rel of m.installed.rels) {
+		const last = (t: number): number =>
+			defined(
+				Arr.last([...nth(m.facts, t, "facts"), ...nth(added, t, "batch")]).pipe(
+					Option.getOrUndefined
+				),
+				`a row of ${relName(t)}`
+			).serial
+		/** A row's references, each naming its target's last row. */
+		const named = (): ReadonlyArray<number> => Arr.map(rel.refs, (ref) => last(ref.target))
+		/** A member's references under `owner`: the family's, at `at`, naming it, every other its target's last row. */
+		const under = (at: number, owner: number): ReadonlyArray<number> =>
+			Arr.map(rel.refs, (ref, j) => (j === at ? owner : last(ref.target)))
+		added.push(
+			Option.match(familyOf(rel), {
+				onNone: () => [fact(named()), fact(named())],
+				onSome: (family) =>
+					Arr.map(nth(added, family.ref.target, "batch"), (owner) =>
+						fact(under(family.at, owner.serial))
+					)
+			})
+		)
+	}
+	return added
+}
 
-/** A case under its steering: a plain draw where the case does not steer, else the steered case aimed at the features
- * its steering leaves pending, its world and program the sketch it runs. */
-export const cutoverSteered: Steered<Cutover, Feature>["under"] = (steering) =>
-	Option.match(steering, {
-		onNone: () => cutoverGen,
-		onSome: (pending) => steeredGen(new Set(Arr.filter(features, (f) => pending.has(f))))
-	})
+/** A version's deltas over the rich world, then the migration that applies them over a made batch (batchOf). */
+const migratedOver = (deltas: ReadonlyArray<Step<Params>>): Cutover => ({
+	world: richWorld,
+	steps: [
+		...deltas,
+		{ command: "migrate", parameters: { batch: batchOf(initialModel(richWorld)) } }
+	]
+})
+
+/** Short widths of a compound re-key. */
+const short: Widths = { a: 16, b: 24, near: false }
+
+/** A relation of the rich world re-keyed to the short compound key. */
+const reKey = (rel: number): Step<Params> => ({
+	command: "re-key a relation",
+	parameters: { rel, widths: short }
+})
+
+const switched = (rel: number): Step<Params> => ({
+	command: "switch an ordered family to counted",
+	parameters: { rel }
+})
+
+const dropped = (rel: number): Step<Params> => ({
+	command: "drop an ordered family's position",
+	parameters: { rel }
+})
+
+const generatedOn = (rel: number): Step<Params> => ({
+	command: "add stored generated columns in bulk",
+	parameters: { rel, count: bulk.min }
+})
+
+const filledOn = (rel: number): Step<Params> => ({
+	command: "add a field filled by a data step",
+	parameters: { rel }
+})
+
+/**
+ * Each situation with the case that reaches it over the rich world, its relations fixed so the migration reaches it by
+ * construction: R0 is referenced by R1 and R2 and owns their ordered families, R1 references R0 and is an ordered member
+ * holding a fold, R2's ordered family holds a fold, and the made batch stores rows in every relation. A key past the
+ * limit is its one refused re-key; every other case is its deltas and the migration applying them.
+ */
+const cutoverAims: { readonly [F in Feature]: Cutover } = {
+	"a relation re-keyed": migratedOver([reKey(0)]),
+	"several relations re-keyed in one migration": migratedOver([reKey(0), reKey(1)]),
+	"a re-keyed relation referenced by two relations": migratedOver([reKey(0)]),
+	"a re-keyed relation referenced by a re-keyed relation": migratedOver([reKey(0), reKey(1)]),
+	"an ordered family's owner re-keyed": migratedOver([reKey(0)]),
+	"an ordered member re-keyed": migratedOver([reKey(1)]),
+	"an ordered family switched to counted": migratedOver([switched(1)]),
+	"an ordered family with a fold switched to counted": migratedOver([switched(1)]),
+	"an ordered family's position dropped": migratedOver([dropped(2)]),
+	"a dropped position a fold read": migratedOver([dropped(2)]),
+	"stored generated columns added in bulk to stored rows": migratedOver([generatedOn(0)]),
+	"a field filled by a data step over stored rows": migratedOver([filledOn(0)]),
+	"a key near BTMaxItemSize admitted": migratedOver([
+		{
+			command: "re-key a relation",
+			parameters: { rel: 0, widths: { a: nearWidth, b: nearWidth, near: true } }
+		}
+	]),
+	"a key past BTMaxItemSize refused": {
+		world: richWorld,
+		steps: [
+			{
+				command: "re-key a relation past BTMaxItemSize",
+				parameters: { rel: 0, widths: { a: halfLimit + 1, b: halfLimit + 1, near: false } }
+			}
+		]
+	},
+	"a version with all six deltas": migratedOver([
+		reKey(0),
+		reKey(1),
+		switched(1),
+		dropped(2),
+		generatedOn(3),
+		filledOn(3)
+	]),
+	"a reference re-pointed under its own name": migratedOver([
+		{
+			command: "re-key a relation to an identifier its references keep their names over",
+			parameters: { rel: 0, width: 32, near: false }
+		}
+	])
+}
+
+/** A case: drawn (cutoverGen), and while a situation is pending the case that reaches it (cutoverAims). */
+export const cutoverSpace = aimed<Cutover, Feature>(
+	cutoverGen,
+	Arr.map(features, (f) => [f, constant(cutoverAims[f])] as const)
+)
 
 /** What a history runs on: its schema, the folders applied, the snapshot they reached, the installation the next
  * writes are served from, and how many drafts it made. */
