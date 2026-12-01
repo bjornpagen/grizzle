@@ -290,6 +290,9 @@ const aims: Arr.NonEmptyReadonlyArray<readonly [Situation, Gen<Plant>]> = [
 	["another layout", layoutGen]
 ]
 
+/** The situations a case must reach, each one an aim reaches. */
+export const servedSituations = Arr.map(aims, ([situation]) => situation)
+
 /**
  * The plants a case runs: every plant, or, for a witness while a situation is pending, the arm of the plant generator
  * that reaches it.

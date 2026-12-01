@@ -23,18 +23,13 @@
 
 import { headNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { assert, defined } from "@bjornpagen/testing/assert"
-import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, FileSystem, Option, Order, String as Str } from "effect"
 import { check } from "#cli/check.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
 import { metaFileName } from "#compiler/deploy/render/folder.ts"
 import { splitStatements } from "#compiler/deploy/render/markers.ts"
-import { cellsOfLiteral } from "#compiler/ir/cells.ts"
-import { installOptions } from "#compiler/physical/install/compile.ts"
-import { compileInstallation } from "#compiler/program/install.ts"
-import type { PackConstant } from "#compiler/sql/ast.ts"
-import { printObjectName, printStatement } from "#compiler/sql/print.ts"
+import { printStatement } from "#compiler/sql/print.ts"
 import { defineConfig } from "#index.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { migrationFolders } from "#test/support/migrate/kit.ts"
@@ -48,36 +43,30 @@ import {
 import { owning } from "#test/support/policy.ts"
 import {
 	type Drawn,
-	editOf,
-	faultOf,
-	type GridArray,
 	type Feature,
 	foundOf,
+	gridSituations,
 	grids,
-	gridSchemaOf
+	gridSchemaOf,
+	situationOf
 } from "#test/unit/cli/literal-pack.fixtures.ts"
 
 /**
  * Grizzle check over a closed relation's literal passes a drafted literal, and refuses any edit at its file and
  * statement, naming what it changes.
  *
- * Budget: its suite's count before the conversion (unit/cli/literal-pack: 2 independent cases and 12 steered, Vitest
- * at grizzle 4ca3036a).
+ * Each situation is aimed: every case edits both arrays, and an aimed case picks each array's edit by the kind of fault
+ * the oracle reads in it (literal-pack.fixtures.ts editedGrids).
  */
 export const grizzleCheckOverAClosedRelationsLiteralPassesADraftedLiteralAndRefusesAnyEditAtItsFileAndStatementNamingWhatItChanges =
 	property.explore(grids, {
 		needs: {},
-		situations: [
-			"the cells' literal edited",
-			"the payloads' literal edited",
-			"an edit out of order or range",
-			"an edit of another constant"
-		] satisfies ReadonlyArray<Reached<Feature>>,
+		situations: gridSituations,
 		check: (_, c: Case<Feature>) => (d: Drawn) =>
 			Effect.scoped(
 				Effect.gen(function* () {
 					const fs = yield* FileSystem.FileSystem
-					const gridSchema = gridSchemaOf(d)
+					const gridSchema = gridSchemaOf(d.marks)
 					const config = defineConfig({
 						installations: () => Promise.resolve({ schemas: [gridSchema], logins: [] }),
 						migrations: "migrations",
@@ -85,23 +74,6 @@ export const grizzleCheckOverAClosedRelationsLiteralPassesADraftedLiteralAndRefu
 						connection: () => offlineOwner
 					})
 					const owned = owning(gridSchema)
-					const installation = succeeded(compileInstallation(owned, installOptions(owned)))
-					const grid = installation.names.closed("Grid")
-					const packOf = (name: string): PackConstant =>
-						defined(
-							Arr.flatMap(installation.statements, (s) =>
-								s.kind === "packConstant" && s.function.name === name ? [s] : []
-							)[0],
-							`the pack of ${name}`
-						)
-					if (grid.constant.payloads.kind !== "codes") {
-						return assert.fail("a grid of three marks installs its payloads")
-					}
-					const packs: Readonly<Record<GridArray, PackConstant>> = {
-						cells: packOf(grid.constant.cells.name),
-						payloads: packOf(grid.constant.payloads.function.name)
-					}
-					const cells = succeeded(cellsOfLiteral(packs.cells.text, 6n))
 					const ws = yield* workspace("literal-pack")
 					const drafted = yield* cliOver(ws, config, ["generate", configName, "--name", "init"])
 					assert.equal(drafted.code, 0, drafted.stderr)
@@ -132,7 +104,7 @@ export const grizzleCheckOverAClosedRelationsLiteralPassesADraftedLiteralAndRefu
 					const drafts = yield* findings
 					assert.deepEqual(drafts, [], "the drafted folder holds every literal")
 					for (const array of ["cells", "payloads"] as const) {
-						const p = packs[array]
+						const { pack: p, edit, fault } = d.arrays[array]
 						const literalText = printStatement(p)
 						const file = defined(
 							Option.getOrUndefined(Arr.findFirst(texts, (t) => Str.includes(literalText)(t.text))),
@@ -147,7 +119,6 @@ export const grizzleCheckOverAClosedRelationsLiteralPassesADraftedLiteralAndRefu
 								),
 								"the literal is one of the file's statements"
 							) + 1
-						const edit = editOf(d, array, p.text, p.layout)
 						const path = `${ws}/${folder}/${file.name}`
 						const tamper = Str.replace(`'${p.text}'::`, `'${edit.text}'::`)
 						yield* fs.writeFileString(path, tamper(file.text))
@@ -155,16 +126,11 @@ export const grizzleCheckOverAClosedRelationsLiteralPassesADraftedLiteralAndRefu
 						const found = yield* findings
 						yield* fs.writeFileString(path, file.text)
 						assert.equal(tampered.code, 1, `${edit.what}, ${edit.text} for ${p.text}, is refused`)
-						const fault = faultOf(printObjectName(p.function), p.layout, p.text, edit.text, cells)
 						assert.deepEqual(found, [
 							{ kind: "literalPack", where: `${folder}/${file.name}`, statement, fault }
 						])
 						c.note(array === "cells" ? "the cells' literal edited" : "the payloads' literal edited")
-						c.note(
-							fault.kind === "layout"
-								? "an edit out of order or range"
-								: "an edit of another constant"
-						)
+						c.note(situationOf(fault))
 					}
 				})
 			),
@@ -172,7 +138,7 @@ export const grizzleCheckOverAClosedRelationsLiteralPassesADraftedLiteralAndRefu
 			kind: "second-implementation",
 			name: "the grid's cells row-major, read off the oracle's reading of each literal"
 		},
-		budget: { floor: 1, steered: 12 },
+		budget: { floor: 1, steered: gridSituations.length },
 		kept: [
 			{
 				token: ReplayToken(

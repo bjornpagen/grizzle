@@ -1,7 +1,7 @@
 /** What the properties of served-executes.test.ts read: its spaces, models and helpers. */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { array, element, type Gen } from "@bjornpagen/testing/gen"
+import { type Aimed, aimed, array, element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
 import { resolveConfig } from "#cli/config.ts"
 import { draftSchema, eachServedFile } from "#cli/generate.ts"
@@ -60,16 +60,62 @@ const roleGen: Gen<RoleCase> = (source) => {
 	return { writes, members: Arr.dedupe(source.draw(array(kind, { min: 0, max: 3 }))) }
 }
 
-export const caseGen: Gen<Case> = (source) => {
+const casesOf: Gen<Case> = (source) => {
 	const first = source.draw(roleGen)
 	return { roles: [first, ...source.draw(array(roleGen, { min: 0, max: 1 }))] }
 }
 
-export type Feature =
-	| "a role that writes nothing whose served file calls the refusal function"
-	| "a writer whose served file calls the refusal function"
-	| "a served file calling none of the installation's functions"
-	| "two roles"
+/** The situations a case must reach. */
+export const executesSituations = [
+	"a role that writes nothing whose served file calls the refusal function",
+	"a writer whose served file calls the refusal function",
+	"a served file calling none of the installation's functions",
+	"two roles"
+] as const
+
+export type Feature = (typeof executesSituations)[number]
+
+/** A role that writes where `writes` holds, serving a read-back beside any other members it may serve. */
+const readingBack =
+	(writes: boolean): Gen<RoleCase> =>
+	(source) => {
+		const kind: Gen<MemberKind> = writes ? element(memberKinds) : element(readerKinds)
+		const others = source.draw(array(kind, { min: 0, max: 2 }))
+		const listed: ReadonlyArray<MemberKind> = ["readBack", ...others]
+		return { writes, members: Arr.dedupe(listed) }
+	}
+
+/**
+ * The cases that reach a situation on every draw, one role of the login aimed and any other beside it: a role that
+ * writes nothing serving a read-back, whose delivered option is checked through the refusal function; a writer serving
+ * one; a role serving no member, whose served file calls nothing; and two roles.
+ */
+const casesAt = (situation: Feature): Gen<Case> => {
+	const beside =
+		(aimedRole: Gen<RoleCase>): Gen<Case> =>
+		(source) => ({
+			roles: [source.draw(aimedRole), ...source.draw(array(roleGen, { min: 0, max: 1 }))]
+		})
+	switch (situation) {
+		case "a role that writes nothing whose served file calls the refusal function":
+			return beside(readingBack(false))
+		case "a writer whose served file calls the refusal function":
+			return beside(readingBack(true))
+		case "a served file calling none of the installation's functions":
+			return beside((source) => ({
+				writes: source.draw(element([false, true] as const)),
+				members: []
+			}))
+		case "two roles":
+			return (source) => ({ roles: [source.draw(roleGen), source.draw(roleGen)] })
+	}
+}
+
+/** The box's logins, aimed at each situation (casesAt). */
+export const caseGen: Aimed<Case, Feature> = aimed(
+	casesOf,
+	Arr.map(executesSituations, (situation) => [situation, casesAt(situation)] as const)
+)
 
 const Kind = closed.ordered("Kind", ["Low", "High"])
 const R = relation("R", { k: int4, v: int4, kind: closedId(Kind) }, ["k"])

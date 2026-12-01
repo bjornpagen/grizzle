@@ -1,4 +1,3 @@
-import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, String as Str } from "effect"
 import { check } from "#cli/check.ts"
@@ -43,6 +42,7 @@ import {
 	mutatedText,
 	plantSpace,
 	schemaDir,
+	servedSituations,
 	type Situation,
 	situationsOf
 } from "#test/unit/cli/served.fixtures.ts"
@@ -51,24 +51,13 @@ import {
  * Served files: check refuses a served file that is not its login's compile, one missing and one of no login, each
  * naming the login and an edit its first program, and generate writes the served directory back.
  *
- * Budget: its suite's count before the conversion (unit/cli/served: 8 independent cases and 32 steered, Vitest at
- * grizzle 4ca3036a).
+ * Every situation is aimed: a witness pending one draws the arm of the plant generator that reaches it
+ * (served.fixtures.ts aims), so its steered phase takes one case per situation.
  */
 export const servedFilesCheckRefusesAServedFileThatIsNotItsLoginsCompileOneMissingAndOneOfNoLoginEachNamingTheLoginAndAnEditItsFirstProgramAndGenerateWritesTheServedDirectoryBack =
 	property.explore(plantSpace, {
 		needs: { baseNeed },
-		situations: [
-			"a program edited",
-			"programs of both roles edited",
-			"a program of the second role edited alone",
-			"the file missing",
-			"a stray file",
-			"a character inserted",
-			"a character replaced",
-			"a character deleted",
-			"a member dropped",
-			"another layout"
-		] satisfies ReadonlyArray<Reached<Situation>>,
+		situations: servedSituations,
 		check:
 			({ baseNeed }, c: Case<Situation>) =>
 			(plant) =>
@@ -145,7 +134,7 @@ export const servedFilesCheckRefusesAServedFileThatIsNotItsLoginsCompileOneMissi
 			kind: "specification",
 			name: "the first draft's own served file, which check passes and generate writes back"
 		},
-		budget: { floor: 2, steered: 32 },
+		budget: { floor: 2, steered: servedSituations.length },
 		kept: [],
 		kills: [
 			{

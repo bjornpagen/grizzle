@@ -1605,29 +1605,64 @@ const scripted =
 		return [...steps, ...rest]
 	}
 
+/** A step that builds its parameters whatever the model's state. */
+type Script = (m: Model) => Gen<ProjectStep>
+
+/** A generate with the parameters `naming`, `flag` and `declare` draw. */
+const generateWith =
+	(naming: Gen<Naming>, flag: SchemaFlag, declare: boolean): Script =>
+	() =>
+		map(naming, (n): ProjectStep => ({
+			command: "grizzle generate",
+			parameters: { naming: n, flag, declare }
+		}))
+
+/** A draft named after its change or by --name. */
+const draftNaming: Gen<Naming> = weighted<Naming>([
+	[3, constant({ kind: "derived" })],
+	[2, map(nameGen, (name) => ({ kind: "named", name }))]
+])
+
 /**
  * A generate that drafts every schema as it stands, named after its change or by --name, declaring what it needs where
  * `declare` holds and nothing otherwise.
  */
-const generateStep = (declare: boolean) => (): Gen<ProjectStep> => (source) => ({
-	command: "grizzle generate",
-	parameters: {
-		naming: source.draw(
-			weighted<Naming>([
-				[3, constant({ kind: "derived" })],
-				[2, map(nameGen, (name) => ({ kind: "named", name }))]
-			])
-		),
-		flag: { kind: "none" },
-		declare
-	}
-})
+const generateStep = (declare: boolean): Script =>
+	generateWith(draftNaming, { kind: "none" }, declare)
 
 /** A generate declaring what it needs (generateStep). */
 const draftStep = generateStep(true)
 
 /** A generate declaring nothing, whatever its drafts need (generateStep). */
 const undeclaredStep = generateStep(false)
+
+/** A draft named by --name, of any name. */
+const namedStep = generateWith(
+	map(nameGen, (name) => ({ kind: "named", name })),
+	{ kind: "none" },
+	true
+)
+
+/** A draft named after its change. */
+const derivedStep = generateWith(constant({ kind: "derived" }), { kind: "none" }, true)
+
+/** A draft named by --name with the longest name, at the file name limit once its timestamp prefixes it. */
+const longestStep = generateWith(
+	constant({ kind: "named", name: longestName }),
+	{ kind: "none" },
+	true
+)
+
+/** A custom folder, named by --name. */
+const customStep = generateWith(
+	map(nameGen, (name) => ({ kind: "custom", name })),
+	{ kind: "none" },
+	true
+)
+
+/** A draft of the first schema alone, chosen by `--schema` as `flag` names it. */
+const chosenStep = (flag: "declared" | "ident"): Script =>
+	generateWith(draftNaming, { kind: flag, schema: 0 }, true)
 
 /** An edit of the first schema's code, built in the model's state. */
 const editStep =
@@ -1649,6 +1684,21 @@ const renameSchema = (): Gen<Change> => constant({ kind: "rename a schema", sche
 /** The first leftover directory deleted. */
 const deleteStep = (): Gen<ProjectStep> =>
 	constant({ command: "delete a leftover directory", parameters: 0 })
+
+/** Every placeholder reviewed. */
+const reviewStep = (): Gen<ProjectStep> =>
+	constant({ command: "review the placeholders", parameters: undefined })
+
+/** The first schema's loss decided. */
+const decideStep = (): Gen<ProjectStep> =>
+	constant({ command: "decide the data loss", parameters: 0 })
+
+/** A hidden entry left beside the first schema's folders. */
+const hiddenStep = (): Gen<ProjectStep> =>
+	constant({ command: "leave a hidden entry", parameters: 0 })
+
+/** A schema added to the configuration. */
+const addSchema = (): Gen<Change> => constant({ kind: "add a schema" })
 
 /** A handle appended to the first schema's roster. */
 const appendHandle = (): Gen<Change> => constant({ kind: "append a handle", schema: 0 })
@@ -1675,29 +1725,67 @@ const addField = (): Gen<Change> =>
  */
 const reorderedScript = [draftStep, editStep(appendHandle), editStep(moveLastHandle)] as const
 
+/** The first schema drafted and renamed: its directory is left beside the one its new name drafts into. */
+const abandonedScript = [draftStep, editStep(renameSchema), draftStep] as const
+
+/** The first schema drafted, a field added to its relation, and drafted again: a placeholder. */
+const placeholderScript = [draftStep, editStep(addField), draftStep] as const
+
 /** The programs of the loop, every command at its weight. */
 const programsGen: Gen<Program<ProjectParameters>> = program(machine, programSize, everyCommand)
 
 /**
- * The programs a case runs: any program of the loop, or, for a witness while a situation is pending that a program
- * reaches only through a few steps in order, one that runs those steps first: a roster reordered and then generated or
- * checked; a field added to a relation already drafted, drafted again and checked; a relation drafted, renamed and
- * generated declaring nothing; a file where the first schema's directory goes, checked; and the first schema renamed
- * after its first draft, checked beside the directory it left, and drafted under its new name and the directory
- * deleted.
+ * The steps that reach each situation in order, from the loop's first state, each step one the model accepts there or
+ * refuses as the situation names: a program aimed at it runs them first (scripted).
  */
-export const programSpace = aimed(programsGen, [
-	["generate refused: RosterReordered", scripted([...reorderedScript, draftStep])],
-	["check finds rosterReordered", scripted([...reorderedScript, checkStep])],
-	["check finds placeholder", scripted([draftStep, editStep(addField), draftStep, checkStep])],
-	[
-		"generate refused: UndeclaredDrop",
-		scripted([draftStep, editStep(renameRelation), undeclaredStep])
+const scriptOf: Readonly<Record<ProjectFeature, Arr.NonEmptyReadonlyArray<Script>>> = {
+	"a first draft": [draftStep],
+	"a change drafted": [draftStep, editStep(appendHandle), draftStep],
+	"nothing to draft": [draftStep, draftStep],
+	"a draft named by --name": [namedStep],
+	"a draft named after its change": [derivedStep],
+	"a folder named at the file name limit": [longestStep],
+	"a custom folder": [draftStep, customStep],
+	"a custom folder before the first draft": [customStep],
+	"two schemas drafted at once": [editStep(addSchema), draftStep],
+	"--schema by its declared name": [editStep(addSchema), chosenStep("declared")],
+	"--schema by its PostgreSQL schema": [editStep(addSchema), chosenStep("ident")],
+	"a placeholder drafted": placeholderScript,
+	"the placeholders reviewed": [...placeholderScript, reviewStep],
+	"a first draft beside an abandoned schema": abandonedScript,
+	"the loss decided": [...abandonedScript, decideStep],
+	"renames and drops declared": [draftStep, editStep(renameRelation), draftStep],
+	"a hidden entry ignored": [draftStep, hiddenStep, checkStep],
+	"a leftover directory deleted": [
+		draftStep,
+		editStep(renameSchema),
+		draftStep,
+		deleteStep,
+		checkStep
 	],
-	["check finds strayEntry", scripted([blockStep, checkStep])],
-	["check finds strayInstallation", scripted([draftStep, editStep(renameSchema), checkStep])],
-	[
-		"a leftover directory deleted",
-		scripted([draftStep, editStep(renameSchema), draftStep, deleteStep, checkStep])
-	]
-])
+	"generate refused: SchemaChoiceRefused": [chosenStep("declared")],
+	"generate refused: TreeRefused": [blockStep, draftStep],
+	"generate refused: RosterReordered": [...reorderedScript, draftStep],
+	"generate refused: UndeclaredDrop": [draftStep, editStep(renameRelation), undeclaredStep],
+	"check passes": [draftStep, checkStep],
+	"check finds placeholder": [...placeholderScript, checkStep],
+	"check finds unresolvedLoss": [...abandonedScript, checkStep],
+	"check finds undeclaredDrop": [draftStep, editStep(renameRelation), checkStep],
+	"check finds rosterReordered": [...reorderedScript, checkStep],
+	"check finds ungenerated": [checkStep],
+	"check finds servedMissing": [checkStep],
+	"check finds servedStale": [draftStep, editStep(appendHandle), checkStep],
+	"check finds documentMissing": [checkStep],
+	"check finds documentStale": [draftStep, editStep(appendHandle), checkStep],
+	"check finds strayEntry": [blockStep, checkStep],
+	"check finds strayInstallation": [draftStep, editStep(renameSchema), checkStep]
+}
+
+/**
+ * The programs a case runs: any program of the loop, or, for a witness while a situation is pending, one that runs the
+ * steps that reach it first (scriptOf), and then any program of the loop from the state they leave.
+ */
+export const programSpace = aimed(
+	programsGen,
+	Arr.map(projectFeatures, (feature) => [feature, scripted(scriptOf[feature])] as const)
+)

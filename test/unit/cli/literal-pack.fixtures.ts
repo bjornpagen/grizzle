@@ -1,13 +1,19 @@
 /** What the properties of literal-pack.test.ts read: its spaces, models and helpers. */
 
 import { defined } from "@bjornpagen/testing/assert"
-import { element, type Gen, int } from "@bjornpagen/testing/gen"
-import { Array as Arr } from "effect"
+import { type Aimed, aimed, element, type Gen, int } from "@bjornpagen/testing/gen"
+import { Array as Arr, Option } from "effect"
 import type { CheckFinding } from "#cli/files-check.ts"
+import { cellsOfLiteral } from "#compiler/ir/cells.ts"
 import type { PackFault } from "#compiler/physical/ddl/literal.ts"
+import { installOptions } from "#compiler/physical/install/compile.ts"
+import { compileInstallation } from "#compiler/program/install.ts"
 import { closedId } from "#compiler/public/fields.ts"
 import { closed, schema } from "#compiler/public/schema.ts"
-import type { PackLayout } from "#compiler/sql/ast.ts"
+import type { PackConstant, PackLayout } from "#compiler/sql/ast.ts"
+import { printObjectName } from "#compiler/sql/print.ts"
+import { succeeded } from "#test/support/assert.ts"
+import { owning } from "#test/support/policy.ts"
 import {
 	type Edit,
 	editsOf,
@@ -32,32 +38,135 @@ const markAt = (code: number): "low" | "high" | "top" =>
 /** Which of the grid's two arrays an edit is made to. */
 export type GridArray = "cells" | "payloads"
 
-export type Feature =
-	| "the cells' literal edited"
-	| "the payloads' literal edited"
-	| "an edit out of order or range"
-	| "an edit of another constant"
+export type Feature = (typeof gridSituations)[number]
 
-/** A drawn grid, each of its six cells holding no row or a mark's code, and which edit of each array is made. */
+/** A drawn grid's array as the installation packs it, the edit made to it, and the fault the oracle reads in that edit. */
+export interface Edited {
+	readonly pack: PackConstant
+	readonly edit: Edit
+	readonly fault: PackFault
+}
+
+/**
+ * A drawn grid, each of its six cells holding no row or a mark's code, and each of its two arrays as the installation
+ * packs it, edited: the edit picked among the literal's edits (literal.fixtures.ts editsOf) by the fault the oracle
+ * reads in it (faultOf), so a case's situations are fixed before it runs.
+ */
 export interface Drawn {
 	readonly marks: ReadonlyArray<number | undefined>
-	/** The edit made to each array, by its place among the literal's edits (literal.fixtures.ts editsOf), modulo their count. */
-	readonly edits: Readonly<Record<GridArray, number>>
+	readonly arrays: Readonly<Record<GridArray, Edited>>
 }
 
-export const grids: Gen<Drawn> = (s) => ({
-	marks: Array.from({ length: 6 }, () => s.draw(element([undefined, 0, 1, 2]))),
-	edits: { cells: s.draw(int(0, 999)), payloads: s.draw(int(0, 999)) }
-})
+/** The kind of fault an aimed draw's edits make: one of the literal's spelling, order or range, or one of its content. */
+type FaultKind = "layout" | "content"
 
-/** The edit of a literal over `layout` a draw makes to `array`: its edit at the draw's place modulo the literal's edits. */
-export const editOf = (d: Drawn, array: GridArray, text: string, layout: PackLayout): Edit => {
-	const edits = editsOf(text, layout)
-	return defined(edits[d.edits[array] % edits.length], "a literal has edits")
+/** The grid's literals as its installation packs them, and the cells its cells literal holds. */
+const packsOf = (
+	marks: ReadonlyArray<number | undefined>
+): Readonly<{ packs: Readonly<Record<GridArray, PackConstant>>; cells: ReadonlyArray<bigint> }> => {
+	const owned = owning(gridSchemaOf(marks))
+	const installation = succeeded(compileInstallation(owned, installOptions(owned)))
+	const grid = installation.names.closed("Grid")
+	const packOf = (name: string): PackConstant =>
+		defined(
+			Arr.flatMap(installation.statements, (s) =>
+				s.kind === "packConstant" && s.function.name === name ? [s] : []
+			)[0],
+			`the pack of ${name}`
+		)
+	if (grid.constant.payloads.kind !== "codes") {
+		throw new Error("a grid of three marks installs its payloads")
+	}
+	const cells = packOf(grid.constant.cells.name)
+	return {
+		packs: { cells, payloads: packOf(grid.constant.payloads.function.name) },
+		cells: succeeded(cellsOfLiteral(cells.text, 6n))
+	}
 }
 
-/** The schema of a drawn grid. */
-export const gridSchemaOf = (d: Drawn) =>
+/**
+ * Six cells, each holding no row or a mark's code; under an aim, the first holds one, so each literal has an element
+ * whose spelling an edit breaks, and under the aim at another constant the last holds none, so the cells' literal has
+ * an index an edit may move into it (a grid holding every cell has no other content of its cells to edit into).
+ */
+const marksOf =
+	(aim: Option.Option<FaultKind>): Gen<ReadonlyArray<number | undefined>> =>
+	(s) =>
+		Array.from({ length: 6 }, (_, cell) => {
+			if (Option.isNone(aim)) {
+				return s.draw(element([undefined, 0, 1, 2]))
+			}
+			if (cell === 0) {
+				return s.draw(element([0, 1, 2]))
+			}
+			return cell === 5 && aim.value === "content"
+				? undefined
+				: s.draw(element([undefined, 0, 1, 2]))
+		})
+
+/**
+ * Grids drawn with an edit of each array: any of its edits, or under `aim` one of those whose fault is of that kind.
+ * An aimed grid holds its first cell, so either literal has an element written with a leading 0, a spelling fault; a
+ * grid aimed at another constant leaves its last cell empty, so its last held index one up or the payloads' first code
+ * one off is another constant.
+ */
+const editedGrids =
+	(aim: Option.Option<FaultKind>): Gen<Drawn> =>
+	(s) => {
+		const marks = s.draw(marksOf(aim))
+		const { packs, cells } = packsOf(marks)
+		const editedOf = (array: GridArray): Edited => {
+			const pack = packs[array]
+			const faulted = Arr.map(editsOf(pack.text, pack.layout), (edit) => ({
+				pack,
+				edit,
+				fault: faultOf(printObjectName(pack.function), pack.layout, pack.text, edit.text, cells)
+			}))
+			const offered = Option.match(aim, {
+				onNone: () => faulted,
+				onSome: (kind) => Arr.filter(faulted, (e) => e.fault.kind === kind)
+			})
+			return defined(
+				offered[s.draw(int(0, offered.length - 1))],
+				`the ${array}' literal ${pack.text} has an edit of that fault`
+			)
+		}
+		return { marks, arrays: { cells: editedOf("cells"), payloads: editedOf("payloads") } }
+	}
+
+/** The situation a case reaches by each kind of fault its edits make. */
+export const situationOf = (fault: PackFault): Feature =>
+	fault.kind === "layout" ? "an edit out of order or range" : "an edit of another constant"
+
+/** The situations a case must reach: an edit of either array, and an edit of each kind of fault. */
+export const gridSituations = [
+	"the cells' literal edited",
+	"the payloads' literal edited",
+	"an edit out of order or range",
+	"an edit of another constant"
+] as const
+
+/** The space that reaches a situation on every draw: any grid edits both arrays; an aimed one picks its edits' fault. */
+const gridsAt = (situation: Feature): Gen<Drawn> => {
+	switch (situation) {
+		case "the cells' literal edited":
+		case "the payloads' literal edited":
+			return editedGrids(Option.none())
+		case "an edit out of order or range":
+			return editedGrids(Option.some("layout"))
+		case "an edit of another constant":
+			return editedGrids(Option.some("content"))
+	}
+}
+
+/** Grids, every case editing both arrays, aimed at each kind of fault by edits picked for it. */
+export const grids: Aimed<Drawn, Feature> = aimed(
+	editedGrids(Option.none()),
+	Arr.map(gridSituations, (situation) => [situation, gridsAt(situation)] as const)
+)
+
+/** The schema of a drawn grid's marks. */
+export const gridSchemaOf = (marks: ReadonlyArray<number | undefined>) =>
 	schema(
 		"LitGrid",
 		[
@@ -68,7 +177,7 @@ export const gridSchemaOf = (d: Drawn) =>
 				"Grid",
 				{ row: closedId(Row), col: closedId(Col), mark: closedId(Mark) },
 				["row", "col"],
-				Arr.flatMap(d.marks, (mark, cell) =>
+				Arr.flatMap(marks, (mark, cell) =>
 					mark === undefined
 						? []
 						: [{ row: rowAt(Math.floor(cell / 2)), col: colAt(cell % 2), mark: markAt(mark) }]
@@ -99,7 +208,7 @@ export const foundOf = (f: CheckFinding): Found =>
  * grid's cells `cells` hold at the place it changes, and none where that place lies past every cell, a payload the edit
  * added after the last, which pairs with no cell (the last entry written twice, or an element past every other added).
  */
-export const faultOf = (
+const faultOf = (
 	fn: string,
 	layout: PackLayout,
 	before: string,

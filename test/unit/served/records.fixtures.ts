@@ -7,7 +7,7 @@
  */
 
 import { defined } from "@bjornpagen/testing/assert"
-import type { Gen } from "@bjornpagen/testing/gen"
+import { type Aimed, aimed } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option } from "effect"
 import { rowOptions, toResult } from "#adapter/engine.ts"
 import { served } from "#adapter/public/layer.ts"
@@ -32,6 +32,9 @@ import type { AnyRecords } from "#compiler/types/schema/records.ts"
 import {
 	ownerOf,
 	type RecordsShape,
+	shapeAt,
+	type ShapeFeature,
+	shapeFeatures,
 	shapeGen,
 	shapeQuery
 } from "#test/support/agreement/records.ts"
@@ -40,7 +43,11 @@ import { compiledServedFile } from "#test/support/compiled-served.ts"
 import { shelvesNamed } from "#test/support/fixtures/records/shelves.ts"
 import { Id, toId } from "#test/support/ids.ts"
 
-export const recordsShapeGen: Gen<RecordsShape> = shapeGen
+/** The shapes of a records' query over Shelves, aimed at each feature a shape holds (shapeAt). */
+export const recordsShapeGen: Aimed<RecordsShape, ShapeFeature> = aimed(
+	shapeGen,
+	Arr.map(shapeFeatures, (feature) => [feature, shapeAt(feature)] as const)
+)
 
 /** A relation beside the records that no program of the login reads: its records the served file carries none of. */
 const Aside = (base: ReturnType<typeof shelvesNamed>) =>

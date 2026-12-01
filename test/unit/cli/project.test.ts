@@ -57,10 +57,8 @@ import {
  * The loop over a generated project: every command's exit status, refusal and folders are the model's, and what
  * generate writes is the pure generator's draft byte for byte.
  *
- * Budget: its suite's 64 steered cases (unit/cli/project: 16 independent and 64 steered, Vitest at grizzle 4ca3036a)
- * and 40 runs, measured as the least witnesses that reach every required situation: with a cap of 1,000 steered, 16
- * runs need 272 steered (292 cases), 20 need 144, 24 need 176, 32 need 144, 40 need 64 (114 cases) and 80 need 128
- * (toolchain-test run, 2026-11-16); at TEST_SEED=1 to 5 every kill is killed.
+ * Every situation is aimed: a witness pending one runs the steps that reach it first (project.fixtures.ts scriptOf), so
+ * its steered phase takes one case per situation; its rotating stream explores the loop beyond them.
  */
 export const theLoopOverAGeneratedProjectEveryCommandsExitStatusRefusalAndFoldersAreTheModelsAndWhatGenerateWritesIsThePureGeneratorsDraftByteForByte =
 	property.explore(programSpace, {
@@ -75,7 +73,7 @@ export const theLoopOverAGeneratedProjectEveryCommandsExitStatusRefusalAndFolder
 			kind: "second-implementation",
 			name: "a model of the documented loop, and the pure generator fed the committed snapshot read before each generate"
 		},
-		budget: { floor: 10, steered: 64 },
+		budget: { floor: 10, steered: projectFeatures.length },
 		kept: [],
 		kills: [
 			{

@@ -9,51 +9,18 @@
  * at depths one to three, attachment names that repeat, and an owner of one field or two. The arm delivery is gone
  * with records' arm attachments (271ffecf22, VALUECELL: an arm relation attaches at its header's key as an option).
  *
+ * Each feature a shape holds is aimed: a witness pending it draws a shape that holds it (agreement/records.ts shapeAt).
+ *
  * Oracle: the compile's own readings of the records' value (rowText, recordsFacts), which share the one text and the
  * one insert (runtime/read/text.ts rowTextOf, runtime/records.ts recordsFacts) over its form and its layout.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
-import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Effect, Option } from "effect"
+import { Effect } from "effect"
 import { RecordsUnserved } from "#adapter/errors/failures.ts"
-import type { RecordsShape } from "#test/support/agreement/records.ts"
+import { featuresOf, type ShapeFeature, shapeFeatures } from "#test/support/agreement/records.ts"
 import { recordsCase, recordsShapeGen } from "#test/unit/served/records.fixtures.ts"
-
-/** What a case's records hold below its books: each delivery, a nested array, a third level, a two-field owner. */
-type ServedRecordsFeature =
-	| "an option"
-	| "one child"
-	| "a nested array"
-	| "a third level"
-	| "an owner of two fields"
-
-/** The features a shape reaches. */
-const reached = (shape: RecordsShape): ReadonlyArray<ServedRecordsFeature> => {
-	const b = shape.books
-	const delivered = (a: Option.Option<{ readonly delivery: string }>, delivery: string): boolean =>
-		Option.exists(a, (x) => x.delivery === delivery)
-	const ink = Option.flatMap(b.spine, (spine) => spine.ink)
-	const remark = Option.flatMap(b.chapters, (ch) => ch.remark)
-	const holds = (yes: boolean, f: ServedRecordsFeature): ReadonlyArray<ServedRecordsFeature> =>
-		yes ? [f] : []
-	return [
-		...holds(
-			delivered(b.blurb, "option") ||
-				delivered(b.spine, "option") ||
-				delivered(b.paper, "option") ||
-				delivered(b.digital, "option") ||
-				delivered(ink, "option") ||
-				delivered(remark, "option"),
-			"an option"
-		),
-		...holds(delivered(b.spine, "one"), "one child"),
-		...holds(Option.isSome(b.chapters), "a nested array"),
-		...holds(Option.isSome(remark) || Option.isSome(ink), "a third level"),
-		...holds(shape.owner === "runStep", "an owner of two fields")
-	]
-}
 
 /**
  * A served file carries the records its login's programs read, and recordedOf reads a found row's text and the insert
@@ -63,17 +30,11 @@ export const aServedLoginsRecordsReadEveryRowAsTheirQueryAndValueDo = property.e
 	recordsShapeGen,
 	{
 		needs: {},
-		situations: [
-			"an option",
-			"one child",
-			"a nested array",
-			"a third level",
-			"an owner of two fields"
-		] satisfies ReadonlyArray<Reached<ServedRecordsFeature>>,
-		budget: { floor: 6, steered: 24 },
-		check: (_, notes: Case<ServedRecordsFeature>) => (shape) =>
+		situations: shapeFeatures,
+		budget: { floor: 6, steered: shapeFeatures.length },
+		check: (_, notes: Case<ShapeFeature>) => (shape) =>
 			Effect.sync(() => {
-				for (const feature of reached(shape)) {
+				for (const feature of featuresOf(shape)) {
 					notes.note(feature)
 				}
 				const c = recordsCase(shape)

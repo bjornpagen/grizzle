@@ -16,26 +16,25 @@
  * the installation's manifest creates must be one the manifest grants that role EXECUTE on.
  *
  * Features: a role that writes nothing whose served file calls the refusal function, a writer whose served file calls
- * it, one calling none of the installation's functions, two roles. The box's served files call no function of the
- * installation's but the refusal function.
+ * it, one calling none of the installation's functions, two roles, each aimed (served-executes.fixtures.ts casesAt).
+ * The box's served files call no function of the installation's but the refusal function.
  */
 import { assert } from "@bjornpagen/testing/assert"
-import { type Reached } from "@bjornpagen/testing/features"
 import { type Case as CaseOf, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
-import { caseGen, type Feature, servedRoles } from "#test/unit/cli/served-executes.fixtures.ts"
+import {
+	caseGen,
+	executesSituations,
+	type Feature,
+	servedRoles
+} from "#test/unit/cli/served-executes.fixtures.ts"
 
 /** Every function of the installation's own a role's served file calls is granted to the role. */
 export const everyFunctionOfTheInstallationsOwnARolesServedFileCallsIsGrantedToTheRole =
 	property.explore(caseGen, {
 		needs: {},
-		situations: [
-			"a role that writes nothing whose served file calls the refusal function",
-			"a writer whose served file calls the refusal function",
-			"a served file calling none of the installation's functions",
-			"two roles"
-		] satisfies ReadonlyArray<Reached<Feature>>,
-		budget: { floor: 4, steered: 64 },
+		situations: executesSituations,
+		budget: { floor: 4, steered: executesSituations.length },
 		check: (_, notes: CaseOf<Feature>) => (c) =>
 			Effect.gen(function* () {
 				if (c.roles.length === 2) {

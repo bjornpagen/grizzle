@@ -44,12 +44,13 @@ import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { castsTypmod, resolveChangeSet } from "#test/support/oracle/write/changeset.ts"
 import { expectChangeSet } from "#test/support/oracle/write/expect.ts"
 import { resolveFacts } from "#test/support/oracle/write/facts.ts"
-import { judgeWrite, plantedCase } from "#test/support/oracle/write/harness.ts"
+import { judgeWrite } from "#test/support/oracle/write/harness.ts"
 import type { GroupState, WriteOutcome } from "#test/support/oracle/write/run.ts"
 import { resolveSchema } from "#test/support/oracle/write/schema.ts"
 import { pickFrom } from "#test/support/pick.ts"
 import { nothingReported, serverError } from "#test/support/server-error.ts"
 import {
+	aimedCase,
 	domainRefused,
 	groupLaws,
 	otherKey,
@@ -67,11 +68,8 @@ import {
 /**
  * The write oracle's judgement passes a faithful realization and refuses every planted mutant of it.
  *
- * Budget: its suite's count before the conversion (unit/oracle/write-judge: 400 independent cases and 0 steered,
- * Vitest at grizzle 4ca3036a). At those counts its required situations went unreached at TEST_SEED=1 (faithful refusal
- * at bind, mutant: applied where refused at bind, mutant: a law's refusal where refused at bind, mutant: a parameter's
- * refusal unclassified; toolchain-test run of 2026-11-16 08:21Z), so its steered phase keeps the runner's cap of 200,
- * which it stops short of once every situation is reached.
+ * Every situation is aimed: a witness pending one judges the planted arm whose expectation reaches it
+ * (write-expect.fixtures.ts armOf), on the planted group its schema holds.
  */
 export const theWriteOraclesJudgementPassesAFaithfulRealizationAndRefusesEveryPlantedMutantOfIt =
 	property.explore(writeSpace, {
@@ -98,7 +96,7 @@ export const theWriteOraclesJudgementPassesAFaithfulRealizationAndRefusesEveryPl
 							}
 						},
 						onSome: ({ group: planted, arm }) => {
-							const aimed = plantedCase(planted, arm, factsSketch)
+							const aimed = aimedCase(planted, arm, factsSketch)
 							return { group: aimed.group, facts: aimed.facts, c: aimed.changes }
 						}
 					})
@@ -264,7 +262,7 @@ export const theWriteOraclesJudgementPassesAFaithfulRealizationAndRefusesEveryPl
 			kind: "specification",
 			name: "the expectation's faithful realization passes the judge and every planted mutant of it fails"
 		},
-		budget: { floor: 100, steered: 200 },
+		budget: { floor: 100, steered: situations.length },
 		kept: [],
 		kills: [
 			{

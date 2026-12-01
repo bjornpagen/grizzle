@@ -99,56 +99,133 @@ const namedGen =
 const takenBy = (sibling: Option.Option<{ readonly name: string }>): ReadonlyArray<string> =>
 	Option.match(sibling, { onNone: () => [], onSome: (s) => [s.name] })
 
-/** The books' shape: its head first, so each attachment's name is drawn apart from its columns and its siblings. */
-const booksGen: Gen<BooksShape> = (source) => {
-	const at = source.draw(boolean)
-	const literal = source.draw(boolean)
-	const head = ["id", "kind", "pages", ...(at ? ["at"] : []), ...(literal ? ["source"] : [])]
-	const blurb = source.draw(option(namedGen(head, ["option", "array"])))
-	const spine = source.draw(
-		option((s): SpineShape => ({
-			...s.draw(namedGen([...head, ...takenBy(blurb)], ["one", "option", "array"])),
-			ink: s.draw(option(namedGen(["book", "color"], ["option", "array"])))
-		}))
-	)
-	const paper = source.draw(
-		option(namedGen([...head, ...takenBy(blurb), ...takenBy(spine)], ["option"]))
-	)
-	const digital = source.draw(
-		option(namedGen([...head, ...takenBy(blurb), ...takenBy(spine), ...takenBy(paper)], ["option"]))
-	)
-	const chapters = source.draw(
-		option((s): ChaptersShape => ({
-			name: s.draw(
-				nameApart([
-					...head,
-					...takenBy(blurb),
-					...takenBy(spine),
-					...takenBy(paper),
-					...takenBy(digital)
-				])
-			),
-			remark: s.draw(option(namedGen(["book", "n", "pages"], ["option", "array"])))
-		}))
-	)
-	return {
-		name: source.draw(nameApart(["id", "label"])),
-		descending: source.draw(boolean),
-		at,
-		literal,
-		blurb,
-		spine,
-		paper,
-		digital,
-		chapters
+/**
+ * What a drawn shape's books must hold: nothing more than they draw, a blurb delivered as an option, a spine delivered
+ * as one child, chapters, or chapters each with a remark.
+ */
+type BooksAim = "drawn" | "an optional blurb" | "a spine of one" | "chapters" | "remarked chapters"
+
+/**
+ * The books' shape: its head first, so each attachment's name is drawn apart from its columns and its siblings; under
+ * `aim`, the attachment it names always attached, at the delivery it names.
+ */
+const booksGen =
+	(aim: BooksAim): Gen<BooksShape> =>
+	(source) => {
+		const at = source.draw(boolean)
+		const literal = source.draw(boolean)
+		const head = ["id", "kind", "pages", ...(at ? ["at"] : []), ...(literal ? ["source"] : [])]
+		const attached = <A>(forced: boolean, item: Gen<A>): Gen<Option.Option<A>> =>
+			forced ? (s) => Option.some(s.draw(item)) : option(item)
+		const blurb = source.draw(
+			aim === "an optional blurb"
+				? (s) => Option.some(s.draw(namedGen(head, ["option"])))
+				: option(namedGen(head, ["option", "array"]))
+		)
+		const spineTaken = [...head, ...takenBy(blurb)]
+		const spine = source.draw(
+			attached(aim === "a spine of one", (s): SpineShape => ({
+				...(aim === "a spine of one"
+					? s.draw(namedGen(spineTaken, ["one"]))
+					: s.draw(namedGen(spineTaken, ["one", "option", "array"]))),
+				ink: s.draw(option(namedGen(["book", "color"], ["option", "array"])))
+			}))
+		)
+		const paper = source.draw(
+			option(namedGen([...head, ...takenBy(blurb), ...takenBy(spine)], ["option"]))
+		)
+		const digital = source.draw(
+			option(
+				namedGen([...head, ...takenBy(blurb), ...takenBy(spine), ...takenBy(paper)], ["option"])
+			)
+		)
+		const remarkGen = namedGen(["book", "n", "pages"], ["option", "array"])
+		const chapters = source.draw(
+			attached(aim === "chapters" || aim === "remarked chapters", (s): ChaptersShape => ({
+				name: s.draw(
+					nameApart([
+						...head,
+						...takenBy(blurb),
+						...takenBy(spine),
+						...takenBy(paper),
+						...takenBy(digital)
+					])
+				),
+				remark: s.draw(attached(aim === "remarked chapters", remarkGen))
+			}))
+		)
+		return {
+			name: source.draw(nameApart(["id", "label"])),
+			descending: source.draw(boolean),
+			at,
+			literal,
+			blurb,
+			spine,
+			paper,
+			digital,
+			chapters
+		}
 	}
-}
 
 /** A records case's shape. */
 export const shapeGen: Gen<RecordsShape> = (source) => ({
 	owner: source.draw(element(["run", "runStep"])),
-	books: source.draw(booksGen)
+	books: source.draw(booksGen("drawn"))
 })
+
+/** What a records case's shape holds below its books: each delivery, a nested array, a third level, a two-field owner. */
+export const shapeFeatures = [
+	"an option",
+	"one child",
+	"a nested array",
+	"a third level",
+	"an owner of two fields"
+] as const
+
+export type ShapeFeature = (typeof shapeFeatures)[number]
+
+/** The features a shape holds. */
+export const featuresOf = (shape: RecordsShape): ReadonlyArray<ShapeFeature> => {
+	const b = shape.books
+	const delivered = (a: Option.Option<{ readonly delivery: string }>, delivery: string): boolean =>
+		Option.exists(a, (x) => x.delivery === delivery)
+	const ink = Option.flatMap(b.spine, (spine) => spine.ink)
+	const remark = Option.flatMap(b.chapters, (ch) => ch.remark)
+	const holds = (yes: boolean, f: ShapeFeature): ReadonlyArray<ShapeFeature> => (yes ? [f] : [])
+	return [
+		...holds(
+			Arr.some([b.blurb, b.spine, b.paper, b.digital, ink, remark], (a) => delivered(a, "option")),
+			"an option"
+		),
+		...holds(delivered(b.spine, "one"), "one child"),
+		...holds(Option.isSome(b.chapters), "a nested array"),
+		...holds(Option.isSome(remark) || Option.isSome(ink), "a third level"),
+		...holds(shape.owner === "runStep", "an owner of two fields")
+	]
+}
+
+/**
+ * The shapes that hold `feature` on every draw: a blurb delivered as an option, a spine of one, chapters, chapters
+ * with a remark below them, or an owner of a run and a step; every other part drawn.
+ */
+export const shapeAt = (feature: ShapeFeature): Gen<RecordsShape> => {
+	const shaped =
+		(aim: BooksAim, owner: Gen<"run" | "runStep">): Gen<RecordsShape> =>
+		(source) => ({ owner: source.draw(owner), books: source.draw(booksGen(aim)) })
+	const anyOwner = element(["run", "runStep"] as const)
+	switch (feature) {
+		case "an option":
+			return shaped("an optional blurb", anyOwner)
+		case "one child":
+			return shaped("a spine of one", anyOwner)
+		case "a nested array":
+			return shaped("chapters", anyOwner)
+		case "a third level":
+			return shaped("remarked chapters", anyOwner)
+		case "an owner of two fields":
+			return shaped("drawn", element(["runStep"] as const))
+	}
+}
 
 /**
  * A records case's shape with the name its author states, if any: for the books' path (true), or for the chapters'

@@ -1,5 +1,6 @@
 /** What the properties of write-expect.test.ts read: its spaces, models and helpers. */
 
+import { nonEmpty } from "@bjornpagen/testing/assert"
 import { type Aimed, aimed, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Record, Result } from "effect"
 import { identity } from "#compiler/core/identity.ts"
@@ -9,10 +10,21 @@ import { succeeded } from "#test/support/assert.ts"
 import { codebookFor, firstCodes, schemaInputOf } from "#test/support/compile.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { planRealInstall } from "#test/support/oracle/install/real.ts"
-import { type ChangeSetSketch, changeSetSketchGen } from "#test/support/oracle/write/changeset.ts"
+import {
+	type ChangeSetSketch,
+	changeSetSketchGen,
+	type PlantedArm,
+	type WChangeSet
+} from "#test/support/oracle/write/changeset.ts"
 import { typeInfo } from "#test/support/oracle/write/domain.ts"
 import type { Violations } from "#test/support/oracle/write/expect.ts"
-import { type FactsSketch, factsSketchGen, keyOf } from "#test/support/oracle/write/facts.ts"
+import {
+	type FactsSketch,
+	factsSketchGen,
+	keyOf,
+	type WFacts
+} from "#test/support/oracle/write/facts.ts"
+import { plantedCase } from "#test/support/oracle/write/harness.ts"
 import type { OutcomeWitness, WriteOutcome } from "#test/support/oracle/write/run.ts"
 import {
 	buildWSchema,
@@ -152,40 +164,73 @@ export const situations = [
 
 export type WriteExpectFeature = (typeof situations)[number]
 
-/** The planted arms a witness may judge in place of its drawn case (`plantedAimed`). */
-type AimedArm = "wider member" | "typmod cast" | "unorderable stratum"
+/**
+ * An arm planted beside the planted ChangeSets: "doubled key", "parent present"'s ChangeSet with its first insert's first
+ * fact listed again at its key with another payload, two additions of one stratum at one primary key, which host
+ * normalization refuses before any SQL, naming the key's law and the violating key.
+ */
+type AimedArm = PlantedArm | "doubled key"
 
-/** The arm a case judges: its drawn ChangeSet, or a planted arm aimed at a pending situation. */
+/** The arm a case judges: its drawn ChangeSet, or an arm aimed at a pending situation. */
 type CaseArm = "drawn" | AimedArm
 
 /** A case: its schema, the group it picks, its facts and its ChangeSet, and the arm it judges. */
 type WriteSketch = readonly [SchemaSketch, number, FactsSketch, ChangeSetSketch, CaseArm]
 
-/** A case judging `arm`, its schema, group pick, facts and ChangeSet drawn. */
+/** A case judging `arm`, its schema, group pick, facts and ChangeSet drawn, a planted arm's schema holding its group. */
 const sketchOf =
 	(arm: CaseArm): Gen<WriteSketch> =>
-	(source) => [
-		source.draw(schemaSketchGen),
-		source.draw(pickGen),
-		source.draw(factsSketchGen(5)),
-		source.draw(changeSetSketchGen),
-		arm
-	]
+	(source) => {
+		const schema = source.draw(schemaSketchGen)
+		return [
+			arm === "drawn" ? schema : { ...schema, planted: true },
+			source.draw(pickGen),
+			source.draw(factsSketchGen(5)),
+			source.draw(changeSetSketchGen),
+			arm
+		]
+	}
 
 /**
- * A case: its drawn ChangeSet; and where a witness's turn aims at a pending situation, the planted arm that reaches it:
- * a domain refusal's situations, the "wider member" arm, which reads a stored wide text past the narrow domain into it
- * (changeset.ts plantedChangeSet); the typmod cast's, the "typmod cast" arm, which reads a precise numeric into a
- * rounded one; an unorderable stratum's, the "unorderable stratum" arm, whose one stratum's writes the keys order in a
- * cycle. A drawn ChangeSet reaches each too rarely.
+ * The planted arm (changeset.ts plantedChangeSet) whose expectation reaches each situation, judged on the planted group
+ * every aimed case's schema holds:
+ * - a keyed law's refusal, the group's other laws beside it, a violator's key and a key apart from it: two additions
+ *   of one stratum at one primary key, refused before any SQL ("doubled key");
+ * - a native law's refusal, keyless: a member naming no fact of the pure set, refused at its statement by the immediate
+ *   containment, which PostgreSQL reports only in prose ("immediate violated");
+ * - a domain's refusal naming its two fields' laws: a stored wide text read past the narrow domain ("wider member");
+ * - a refusal at bind: a parameter past the narrow domain ("refused at bind");
+ * - an applied ChangeSet over a group of laws: a child naming its parent ("parent present"); one rounding a precise
+ *   numeric ("typmod cast");
+ * - a ChangeSet refused as it compiles: one stratum whose writes the keys order in a cycle ("unorderable stratum").
  */
-export const writeSpace: Aimed<WriteSketch, WriteExpectFeature> = aimed(sketchOf("drawn"), [
-	["faithful domain refusal", sketchOf("wider member")],
-	["mutant: applied where domain-refused", sketchOf("wider member")],
-	["mutant: a domain's violation unclassified", sketchOf("wider member")],
-	["applied: a typmod cast", sketchOf("typmod cast")],
-	["mutant: applied where unorderable", sketchOf("unorderable stratum")]
-])
+const armOf: Readonly<Record<WriteExpectFeature, AimedArm>> = {
+	"faithful refusal": "doubled key",
+	"faithful domain refusal": "wider member",
+	"mutant: one of a domain's several laws": "wider member",
+	"mutant: an unacceptable law": "doubled key",
+	"mutant: a non-violating key": "doubled key",
+	"mutant: a keyless witness of a keyed law": "doubled key",
+	"mutant: a keyed witness of a native law": "immediate violated",
+	"mutant: refused where applied": "parent present",
+	"mutant: applied where domain-refused": "wider member",
+	"mutant: a domain's violation unclassified": "wider member",
+	"faithful refusal at bind": "refused at bind",
+	"mutant: applied where refused at bind": "refused at bind",
+	"mutant: a law's refusal where refused at bind": "refused at bind",
+	"mutant: a parameter's refusal unclassified": "refused at bind",
+	"mutant: applied where unorderable": "unorderable stratum",
+	"applied: a typmod cast": "typmod cast"
+}
+
+/**
+ * A case: its drawn ChangeSet; and where a witness's turn aims at a pending situation, the planted arm that reaches it
+ * (armOf). A drawn ChangeSet reaches most too rarely.
+ */
+export const writeSpace: Aimed<WriteSketch, WriteExpectFeature> = aimed(
+	sketchOf("drawn"),
+	Arr.map(situations, (situation) => [situation, sketchOf(armOf[situation])] as const)
+)
 
 /**
  * The planted group and arm a case judges in place of its drawn case, as its sketch's arm says, on the schema's planted
@@ -201,3 +246,36 @@ export const plantedAimed = (
 				Arr.findFirst(schema.groups, (g) => g.role === "planted"),
 				(group) => ({ group, arm })
 			)
+
+/** `c` with its first stratum's first insert of facts listing its first fact again, at its key, with another payload. */
+const doubledKey = (c: WChangeSet): WChangeSet => {
+	const [first, ...rest] = c.strata
+	const at = Arr.findFirstIndex(
+		first,
+		(m) => m.op === "insert" && m.source.kind === "array" && m.source.facts.length > 0
+	)
+	const member = Option.flatMap(at, (i) => Arr.get(first, i))
+	if (Option.isNone(at) || Option.isNone(member) || member.value.source.kind !== "array") {
+		throw new Error("an aimed arm's first stratum inserts facts")
+	}
+	const facts = member.value.source.facts
+	const fact = Arr.headNonEmpty(nonEmpty(facts, "the inserted facts"))
+	const doubled = {
+		...member.value,
+		source: { kind: "array", facts: [...facts, { ...fact, b: 1 }] }
+	} as const
+	return { ...c, strata: [Arr.map(first, (m, i) => (i === at.value ? doubled : m)), ...rest] }
+}
+
+/** The group, stored facts and ChangeSet an aimed arm judges on the planted group (harness.ts plantedCase). */
+export const aimedCase = (
+	group: WGroup,
+	arm: AimedArm,
+	facts: FactsSketch
+): { readonly group: WGroup; readonly facts: WFacts; readonly changes: WChangeSet } => {
+	if (arm !== "doubled key") {
+		return plantedCase(group, arm, facts)
+	}
+	const present = plantedCase(group, "parent present", facts)
+	return { ...present, changes: doubledKey(present.changes) }
+}

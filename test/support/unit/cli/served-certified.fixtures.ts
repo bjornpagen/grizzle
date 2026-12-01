@@ -1,6 +1,7 @@
 /** What the properties of served-certified.test.ts read: its spaces, models and helpers. */
 
-import { element, type Gen, subarray } from "@bjornpagen/testing/gen"
+import { nonEmpty } from "@bjornpagen/testing/assert"
+import { type Aimed, aimed, element, type Gen, subarray } from "@bjornpagen/testing/gen"
 import { Array as Arr, Formatter } from "effect"
 import { wholeWritesOf } from "#compiler/public/schema.ts"
 import {
@@ -65,7 +66,8 @@ const nonEmptySubset =
 		return [first, ...Arr.filter(rest, (v) => v !== first)]
 	}
 
-export const caseGen: Gen<Case> = (source) => {
+/** Any case of the box: a writer of either mode, its writes and inserts, and a direct writer or none. */
+const casesOf: Gen<Case> = (source) => {
 	const mode = source.draw(element<Mode>(["insert", "write"]))
 	const writes = source.draw(nonEmptySubset(written))
 	const inserts = source.draw(nonEmptySubset(writes))
@@ -81,14 +83,80 @@ export const caseGen: Gen<Case> = (source) => {
 	}
 }
 
-export type Feature =
-	| "an insert role"
-	| "a write role"
-	| "a role certified READ COMMITTED"
-	| "a role certified SERIALIZABLE for its own statements"
-	| "a role with no change member"
-	| "a direct writer of a relation the writer writes"
-	| "a READ COMMITTED role served from the snapshot alone"
+/** The situations a case must reach. */
+export const certifiedSituations = [
+	"an insert role",
+	"a write role",
+	"a role certified READ COMMITTED",
+	"a role certified SERIALIZABLE for its own statements",
+	"a role with no change member",
+	"a direct writer of a relation the writer writes",
+	"a READ COMMITTED role served from the snapshot alone"
+] as const
+
+export type Feature = (typeof certifiedSituations)[number]
+
+/** Work's relations whose insert writes the relation alone, no family's member and no tree: Tag, Ticket, Budget, Task. */
+const plain = nonEmpty(
+	Arr.filter(written, (w) => w.name !== "Order" && w.name !== "Pool" && w.name !== "Node"),
+	"a plain relation of Work"
+)
+
+/** A case whose writer writes in `mode`, beside no direct writer, inserting a nonempty subset of `inserted`. */
+const alone =
+	(mode: Mode, inserted: Arr.NonEmptyReadonlyArray<Written>): Gen<Case> =>
+	(source) => {
+		const inserts = source.draw(nonEmptySubset(inserted))
+		const others = source.draw(subarray(written))
+		return {
+			mode,
+			writes: [...inserts, ...Arr.filter(others, (w) => !Arr.contains(inserts, w))],
+			inserts,
+			direct: { kind: "none" }
+		}
+	}
+
+/**
+ * The cases that reach a situation on every draw. Each case's reader serves nothing, so every case holds a role with no
+ * change member. A writer inserting only relations whose insert writes them alone, with no direct writer beside it, is
+ * certified READ COMMITTED, and so served from the snapshot alone; a writer that writes, with none beside it, is
+ * SERIALIZABLE for its own statements; a direct writer drawn writing one of the writer's relations writes a relation
+ * the writer writes.
+ */
+const casesAt = (situation: Feature): Gen<Case> => {
+	switch (situation) {
+		case "an insert role":
+			return (source) => ({ ...source.draw(casesOf), mode: "insert" })
+		case "a write role":
+			return (source) => ({ ...source.draw(casesOf), mode: "write" })
+		case "a role certified READ COMMITTED":
+		case "a READ COMMITTED role served from the snapshot alone":
+			return alone("insert", plain)
+		case "a role certified SERIALIZABLE for its own statements":
+			return alone("write", written)
+		case "a role with no change member":
+			return casesOf
+		case "a direct writer of a relation the writer writes":
+			return (source) => {
+				const c = source.draw(casesOf)
+				const shared = source.draw(element(c.writes))
+				const others = source.draw(subarray(written))
+				return {
+					...c,
+					direct: {
+						kind: source.draw(element<Mode>(["insert", "write"])),
+						writes: [shared, ...Arr.filter(others, (w) => w !== shared)]
+					}
+				}
+			}
+	}
+}
+
+/** The box's cases, aimed at each situation (casesAt). */
+export const caseGen: Aimed<Case, Feature> = aimed(
+	casesOf,
+	Arr.map(certifiedSituations, (situation) => [situation, casesAt(situation)] as const)
+)
 
 export const file = `${repoRoot}app/grizzle.config.ts`
 

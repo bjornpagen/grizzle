@@ -36,7 +36,6 @@
  *   login were refused as a malformed snapshot.
  */
 import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
-import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
 import { compileServed } from "#adapter/public/compile.ts"
@@ -63,6 +62,7 @@ import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { offlineOwner } from "#test/support/pg/cli/support.ts"
 import {
 	caseGen,
+	certifiedSituations,
 	type Feature,
 	file,
 	listsOf,
@@ -73,23 +73,13 @@ import {
  * A role's isolation level is decided once from the statements its writes send, every name they reach resolved, and
  * its served file and the installation hold it alike.
  *
- * Budget: its suite's count before the conversion (unit/cli/served-certified: 24 independent cases and 0 steered,
- * Vitest at grizzle 4ca3036a). At those counts its required situations went unreached at TEST_SEED=1 (a role certified
- * READ COMMITTED; toolchain-test run of 2026-11-16 08:21Z), so its steered phase keeps the runner's cap of 200, which
- * it stops short of once every situation is reached.
+ * Every situation is aimed (served-certified.fixtures.ts casesAt): a writer inserting only relations whose insert writes
+ * them alone, with no direct writer beside it, certifies READ COMMITTED, where a drawn case did about once in forty.
  */
 export const aRolesIsolationLevelIsDecidedOnceFromTheStatementsItsWritesSendEveryNameTheyReachResolvedAndItsServedFileAndTheInstallationHoldItAlike =
 	property.explore(caseGen, {
 		needs: {},
-		situations: [
-			"an insert role",
-			"a write role",
-			"a role certified READ COMMITTED",
-			"a role certified SERIALIZABLE for its own statements",
-			"a role with no change member",
-			"a direct writer of a relation the writer writes",
-			"a READ COMMITTED role served from the snapshot alone"
-		] satisfies ReadonlyArray<Reached<Feature>>,
+		situations: certifiedSituations,
 		check: (_, notes: Case<Feature>) => (c) =>
 			Effect.gen(function* () {
 				notes.note(c.mode === "insert" ? "an insert role" : "a write role")
@@ -284,7 +274,7 @@ export const aRolesIsolationLevelIsDecidedOnceFromTheStatementsItsWritesSendEver
 			kind: "second-implementation",
 			name: "the certificates the plan holds, against the names grizzle installs and the levels the served files and the installation record"
 		},
-		budget: { floor: 6, steered: 200 },
+		budget: { floor: 6, steered: certifiedSituations.length },
 		kept: [
 			{
 				token: ReplayToken(
