@@ -636,18 +636,17 @@ export const rootChain = (
 			closedUnder(source, new Set(columns), new Set(o.constants.map((c) => c.column)))
 		)
 	}
-	const [root] = regionRoots({ ...region, occurrences }, keyedAt)
-	const lead = root === undefined ? undefined : occurrences[root]
+	const held = new Set(region.correlated.map((c) => classOf(c.var)))
+	const lead = regionRoots({ ...region, occurrences }, keyedAt)
+		.map((root) => defined(occurrences[root], "a root among the chain's occurrences"))
+		.find((o) => readsChained(region, o, held, []))
 	if (lead === undefined) {
 		return undefined
 	}
 	const steps = extendedChain(
 		region,
 		occurrences.filter((o) => o !== lead),
-		new Set([
-			...region.correlated.map((c) => classOf(c.var)),
-			...lead.bindings.map((b) => classOf(b.var))
-		]),
+		new Set([...held, ...lead.bindings.map((b) => classOf(b.var))]),
 		[
 			{
 				occurrence: lead,
@@ -659,6 +658,27 @@ export const rootChain = (
 	return steps.length === occurrences.length && steps.slice(1).every((s) => s.bound.rank === "key")
 		? steps
 		: undefined
+}
+
+/**
+ * Whether everything occurrence `o`'s source reads of its region from outside itself is in scope at a step of a chain:
+ * each variable it reads one of a class `bound` holds, and each other occurrence's source it reads one of `chained`'s
+ * (a correlation to a column of that source, match-region occurrenceNeeds' sources). A chain's every step, its lead
+ * among them, is one of which this holds, so each correlated source follows what it reads by construction.
+ */
+const readsChained = (
+	region: NodeOf<"MatchRegion">,
+	o: Occurrence,
+	bound: ReadonlySet<VarId>,
+	chained: ReadonlyArray<Occurrence>
+): boolean => {
+	const classOf = regionVarClasses(region)
+	return outerOf(o.source).every((c) =>
+		c.node === region.id
+			? region.vars.some((v) => v.name === c.column && bound.has(classOf(v)))
+			: region.occurrences.every((q) => q === o || q.source.id !== c.node) ||
+				chained.some((q) => q.source.id === c.node)
+	)
 }
 
 /**
@@ -674,13 +694,6 @@ const extendedChain = (
 ): ReadonlyArray<ChainStep> => {
 	const classOf = regionVarClasses(region)
 	const pending = [...occurrences]
-	/** Whether every variable of the region a source reads from outside itself is bound. */
-	const readsBound = (source: RelNode): boolean =>
-		outerOf(source).every(
-			(c) =>
-				c.node !== region.id ||
-				region.vars.some((v) => v.name === c.column && bound.has(classOf(v)))
-		)
 	const none: Bound = { rank: "prefix", length: 0, derived: false }
 	/**
 	 * Whether no equality joins `o` to anything the region reads beside it (Rank `cross`): no variable it binds is one
@@ -710,9 +723,9 @@ const extendedChain = (
 	 * scope of its test, and derived it once for each, 350 rows for one session beside a test of 42 members, where read
 	 * first it is one group and the attempts stated at its scope one seek; and below every such, a
 	 * held set (`heldSet`: rows the statement's values restrict, or a closed relation's constant rows) or a row function
-	 * of values, which reads no store and is evaluated per row of what it follows. A source that reads a variable of the
-	 * region is bound by none of these until every variable it reads is (`readsBound`): it is evaluated per row of the
-	 * steps that bind them, never before them.
+	 * of values, which reads no store and is evaluated per row of what it follows. Only a source that reads nothing of
+	 * the region the chain has not bound is bound at all (readsChained): it is evaluated per row of the steps that bind
+	 * what it reads, never before them.
 	 */
 	const boundOf = (
 		o: Occurrence
@@ -748,9 +761,6 @@ const extendedChain = (
 					derived: false
 				}
 			}
-		}
-		if (!readsBound(source)) {
-			return { at: seek, bound: none }
 		}
 		if (passedIn(source)) {
 			return { at: seek, bound: { rank: "held", length: 1, derived: false } }
@@ -794,7 +804,11 @@ const extendedChain = (
 		let best:
 			| { readonly place: number; readonly at: ReadonlyArray<string>; readonly bound: Bound }
 			| undefined
+		const chained = chain.map((s) => s.occurrence)
 		for (const [place, o] of pending.entries()) {
+			if (!readsChained(region, o, bound, chained)) {
+				continue
+			}
 			const b = boundOf(o)
 			if (
 				(b.bound.length > 0 || (b.bound.rank === "cross" && chain.length > 0)) &&
