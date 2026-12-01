@@ -448,19 +448,60 @@ const widestRoute = (c: CatalogSpec): Route => {
 /**
  * A route of the seeded catalog admitting more lessons than the arm's bound and fewer than a hundredth of the catalog:
  * the first, by grade from 0 and then subject and app, of those whose intervention is both alone, about 420 of 2^16.
+ * Its lessons are the catalog's as drawn: the anchored ones (seededLessons) lie outside it.
  */
-const narrowSeededRoute = (): Route => {
-	const lessons = catalogLessons(seededCatalog)
-	const narrow = Arr.findFirst(
-		Arr.flatMap(Arr.range(0, 12), (grade) =>
-			Arr.filter(routesAt(seededCatalog, grade), (route) => route.intervention === "both")
+const narrowSeededRoute: Route = Option.getOrThrowWith(
+	Arr.findFirst(
+		Arr.flatMap(
+			Array.from({ length: 13 }, (_, grade) => grade),
+			(grade) =>
+				Arr.filter(routesAt(seededCatalog, grade), (route) => route.intervention === "both")
 		),
 		(route) => {
-			const admitted = Arr.filter(lessons, (l) => admits(route, l)).length
+			const admitted = Arr.filter(catalogLessons(seededCatalog), (l) => admits(route, l)).length
 			return admitted > armTake && admitted * 100 < seededCatalog.lessons
 		}
+	),
+	() => new Error("a narrow route of the seeded catalog")
+)
+
+/**
+ * The candidates an HNSW scan returns before its filters, without an iterative scan: pgvector 0.8.7's hnsw.ef_search
+ * default, which the login's searches leave as it is.
+ *
+ * @limitKind published
+ * @owner pgvector 0.8.7's HNSW index
+ * @unit candidates
+ * @scope one HNSW index scan, before the route's filters
+ * @constraint configurable default
+ * @source https://github.com/pgvector/pgvector/blob/v0.8.7/README.md#query-options-1
+ * @quote Specify the size of the dynamic candidate list for search (40 by default)
+ * @verified 2026-12-01
+ */
+export const hnswEfSearch = 40
+
+/** The number the seeded catalog's anchored lessons' embedding is drawn from, and a narrow probe's vector. */
+const anchor = 0
+
+/**
+ * The seeded catalog's lessons (catalogLessons), its first hnswEfSearch lessons the narrow route does not admit each
+ * given the anchor's vector as its embedding: so the hnswEfSearch lessons nearest a probe of the anchor's vector lie
+ * at distance 0, outside the route, and every lesson the route admits lies beyond them.
+ */
+const seededLessons = (): ReadonlyArray<LessonFact> => {
+	const lessons = catalogLessons(seededCatalog)
+	const anchored = new Set(
+		Arr.map(
+			Arr.take(
+				Arr.filter(lessons, (l) => !admits(narrowSeededRoute, l)),
+				hnswEfSearch
+			),
+			(l) => l.lesson
+		)
 	)
-	return Option.getOrThrowWith(narrow, () => new Error("a narrow route of the seeded catalog"))
+	return Arr.map(lessons, (l) =>
+		anchored.has(l.lesson) ? { ...l, embedding: vectorOf(anchor) } : l
+	)
 }
 
 /** The words a websearch query matches a lesson by: no stop word, none english parses into parts. */
@@ -503,7 +544,7 @@ export type HybridFeature =
 	| "a lesson both arms hold"
 	| "a take that cuts the fusion short"
 	| "a nearest arm served by the HNSW index"
-	| "a nearest arm the HNSW index serves filled over a route admitting under a hundredth of its catalog"
+	| "a nearest arm the HNSW index serves filled over a route admitting none of the candidates nearest its vector"
 
 /** A case of `population` and one probe of it, its route `route` and its take `take` draws, the rest drawn. */
 const probing =
@@ -530,7 +571,8 @@ const overLarge =
  * A drawn case, aimed at each situation by a case constructed to reach it: a large drawn catalog probed at its first
  * lesson's route; at a subject past its subjects; at its widest route, which admits more than the arm's bound
  * (widestRoute), whole and with a take of 1; a small catalog probed at a lesson's route by a word it holds
- * (matchedCatalog); and the seeded catalog probed at a narrow route (narrowSeededRoute).
+ * (matchedCatalog); and the seeded catalog probed at a narrow route (narrowSeededRoute), once at the anchor's vector,
+ * whose hnswEfSearch nearest lessons lie outside the route (seededLessons).
  */
 export const hybridCaseGen = aimed<HybridCase, HybridFeature>(drawnCase, [
 	[
@@ -578,11 +620,14 @@ export const hybridCaseGen = aimed<HybridCase, HybridFeature>(drawnCase, [
 	["a take that cuts the fusion short", overLarge(widestRoute, constant(1))],
 	[
 		"a nearest arm served by the HNSW index",
-		probing({ kind: "seeded" }, narrowSeededRoute, drawnTake)
+		probing({ kind: "seeded" }, () => narrowSeededRoute, drawnTake)
 	],
 	[
-		"a nearest arm the HNSW index serves filled over a route admitting under a hundredth of its catalog",
-		probing({ kind: "seeded" }, narrowSeededRoute, drawnTake)
+		"a nearest arm the HNSW index serves filled over a route admitting none of the candidates nearest its vector",
+		(s) => {
+			const probe = s.draw(probing({ kind: "seeded" }, () => narrowSeededRoute, drawnTake))
+			return { ...probe, probes: Arr.map(probe.probes, (p) => ({ ...p, vector: anchor })) }
+		}
 	]
 ])
 
@@ -625,7 +670,7 @@ const seededBudget = 160_000
  */
 export const hybridSeededTemplate = seededGeneratedTemplate(
 	fixtureSpec(import.meta, Catalog, seededInstall),
-	(installed) => loadMigrated(installed, catalogFacts(seededCatalog)),
+	(installed) => loadMigrated(installed, { Lesson: seededLessons() }),
 	seededBudget
 )
 
@@ -702,5 +747,27 @@ export const referenceFusion = (
 							: 0
 		),
 		take
+	)
+}
+
+/**
+ * How many lessons of the whole catalog lie nearer a probe's vector than `distance`, by pgvector's own cosine_distance:
+ * where it is at least hnswEfSearch and `distance` is the nearest the route admits, the scan's candidates hold none
+ * the route admits.
+ */
+export const nearerThan = (
+	session: RawSession,
+	installed: Installed,
+	probe: Probe,
+	distance: string
+) => {
+	const n = namesOf(installed)
+	return Effect.map(
+		session.values(
+			`SELECT count(*)::text FROM ${n.table(Lesson)} AS l
+			 WHERE vector_ext.cosine_distance(l.${n.column(Lesson, "embedding")}, $1::text::vector_ext.vector) < $2::float8`,
+			[vectorText([...vectorOf(probe.vector)]), distance]
+		),
+		(rows) => Number(rows[0]?.[0] ?? 0)
 	)
 }

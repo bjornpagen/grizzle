@@ -47,7 +47,9 @@ import {
 	hybridFacts,
 	hybridInstall,
 	hybridSeededTemplate,
+	hnswEfSearch,
 	hybridTemplate,
+	nearerThan,
 	referenceFusion,
 	servedByHnsw,
 	vectorOf
@@ -63,7 +65,7 @@ const situations = [
 	"a lesson both arms hold",
 	"a take that cuts the fusion short",
 	"a nearest arm served by the HNSW index",
-	"a nearest arm the HNSW index serves filled over a route admitting under a hundredth of its catalog"
+	"a nearest arm the HNSW index serves filled over a route admitting none of the candidates nearest its vector"
 ] as const satisfies ReadonlyArray<Reached<HybridFeature>>
 
 /**
@@ -73,17 +75,16 @@ const situations = [
  *
  * @limitKind derived
  * @owner test/pg/search/hybrid.test.ts, this property's search
- * @unit cases: the rotating stream's runs, and the steered phase's most
- * @scope one search of this property in one run, on any run seed: its kept case, its floor, its steered phase and its
- *   rotating stream
- * @derivation runs 5, the rotating stream's exploration as it stood, which no claim reads; steered, one case per
- *   situation: each steered case reaches the situation its turn aims at by construction (hybrid.fixtures.ts
+ * @unit cases: the floor stream's, and the steered phase's most
+ * @scope one search of this property in one run, on any run seed: its kept case, its floor and its steered phase
+ * @derivation floor 2, as it stood, which no claim reads; steered, one case per situation: each steered case reaches the situation its turn aims at by construction (hybrid.fixtures.ts
  *   hybridCaseGen, an aim for every situation), and the runner's turns aim a window's cases at distinct pending
  *   situations (the toolchain's features.ts Turns), so none is pending after as many steered cases as there are
- *   situations, where it was 48. Each kill's witness is a situation's case: a nearest arm the HNSW index serves over a
- *   route admitting under a hundredth of the seeded catalog, filled, which without the iterative scan holds only those
- *   of hnsw.ef_search's 40 candidates the route admits, about 0.4 of them, never its bound of 12; and a nearest arm
- *   served by the HNSW index, which the stream unfenced never is, so the steered phase leaves it pending
+ *   situations, where it was 48. Each kill's witness is a situation's case: a nearest arm the HNSW index serves filled
+ *   over a route admitting none of the hnswEfSearch lessons nearest its vector (the seeded catalog's anchored lessons, at
+ *   distance 0, outside the route by construction), which without the iterative scan holds only those of the
+ *   candidates the route admits, none, never its bound of 12; and a nearest arm served by the HNSW index, which the
+ *   stream unfenced never is, so the steered phase leaves it pending
  */
 export const aHybridSearchFusesItsArmsByReciprocalRankInOneStatementEachArmTheRoutesOwnCandidatesTheNearestFillingItsBoundBesideTheRoutesFilters =
 	property.explore(hybridCaseGen, {
@@ -218,9 +219,20 @@ export const aHybridSearchFusesItsArmsByReciprocalRankInOneStatementEachArmTheRo
 								assert.equal(executed.length, 1, `${at}: the record is one statement`)
 								if (servedByHnsw(o.installed, executed)) {
 									k.note("a nearest arm served by the HNSW index")
-									if (universe.length > armTake && universe.length * 100 < catalog.lessons) {
+									const nearestAdmitted = Arr.reduce(
+										universe,
+										Number.POSITIVE_INFINITY,
+										(least, row) => Math.min(least, Number(row[1]))
+									)
+									const nearer = yield* nearerThan(
+										reference,
+										o.installed,
+										probe,
+										`${nearestAdmitted}`
+									)
+									if (universe.length > armTake && nearer >= hnswEfSearch) {
 										k.note(
-											"a nearest arm the HNSW index serves filled over a route admitting under a hundredth of its catalog"
+											"a nearest arm the HNSW index serves filled over a route admitting none of the candidates nearest its vector"
 										)
 									}
 								}
