@@ -4,7 +4,8 @@
  * every value two admitted patterns of one family both accept inhabits `Infer` of their str.and; and so does every
  * handwritten pattern's and every kept pattern's, each a box checked whole on every run. Each case is a block of one
  * program a batch checks, which must raise no diagnostic. Oracle: ECMAScript's own matcher. The witnesses
- * reach every family with a member, and the empty string as a member of a handwritten pattern.
+ * reach every family with a member, the empty string as a member of a handwritten pattern, and a member of a
+ * conjunction.
  */
 import { agreement, boxAgreement } from "#test/support/types/batch/agreement.ts"
 import {
@@ -24,7 +25,14 @@ export const contained = agreement(containedCases, {
 	program: containedProgram,
 	oracle: { kind: "second-implementation", name: "ECMAScript's own matcher" },
 	kept: [],
-	kills: []
+	kills: [
+		{
+			file: "packages/engine/src/text/field.ts",
+			original: "\t? H & JoinedHost<Rest>\n\t: string",
+			replacement: "\t? H & JoinedHost<Rest>\n\t: never",
+			why: "The conjunction of no further text holds no value (text/field.ts JoinedHost), so str.and's host type is never, and a value both patterns accept inhabits no conjunction's host type; the program fails at every case that reaches a conjunction's member."
+		}
+	]
 })
 
 /** Infers, for each kept pattern, a host type that contains the members it once refused. */

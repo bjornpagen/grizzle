@@ -26,5 +26,14 @@ export const cost = costGate(roleDimensions, {
 	name: roleDimensionName,
 	measure: roleCost,
 	oracle: { kind: "universal", name: "the compiler's own counts, compared across the two bases" },
-	kills: []
+	kills: [
+		{
+			file: "packages/engine/src/types/schema/world.ts",
+			original:
+				"type KeptIn<St, Relations> = St extends unknown\n\t? KeptWhere<St, HeldEach<NamedBy<St>, Relations>>\n\t: never",
+			replacement:
+				"type KeptIn<St, Relations> = St extends unknown\n\t? [NamedBy<St>] extends [Relations[keyof Relations]]\n\t\t? St\n\t\t: never\n\t: never",
+			why: "A role keeps a law by a tuple of the relations it names against the union of the role's entries (types/schema/world.ts KeptIn), a reference the checker defers and decides by instantiating the law whole, the derived relations it names and the base below them with it: each law over a derived relation costs the role more over the larger base, and the program fails the invariance."
+		}
+	]
 })

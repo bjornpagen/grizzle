@@ -143,18 +143,22 @@ export const containedCases: Gen<ContainedCase> = (source) => {
  */
 const emptyMember = "the empty string, a member of a handwritten pattern"
 
+/** The situation of a case whose two admitted patterns both accept a value, which their conjunction must take. */
+const conjunctionMember = "a value both patterns accept, a member of their conjunction"
+
 /**
- * The situations: every family, which a witness reaches when an admitted pattern of it takes a member, and the empty
- * string taken as a member.
+ * The situations: every family, which a witness reaches when an admitted pattern of it takes a member, the empty
+ * string taken as a member, and a value two patterns both accept, taken by their conjunction.
  */
 export const containedSituations: Arr.NonEmptyReadonlyArray<string> = [
 	...Arr.map(families, (family) => family.name),
-	emptyMember
+	emptyMember,
+	conjunctionMember
 ]
 
 /**
- * What a case reaches: its family, when an admitted pattern of it takes a member, and the empty string as a member of a
- * handwritten pattern.
+ * What a case reaches: its family, when an admitted pattern of it takes a member, the empty string as a member of a
+ * handwritten pattern, and a value of the conjunction of its two patterns.
  */
 export const containedNotes = (c: ContainedCase): ReadonlyArray<string> => {
 	const admitted = Arr.flatMap([c.first, c.second], (p) => (p.kind === "admitted" ? [p] : []))
@@ -162,7 +166,8 @@ export const containedNotes = (c: ContainedCase): ReadonlyArray<string> => {
 		...(Arr.some(admitted, (p) => Arr.isReadonlyArrayNonEmpty(p.members)) ? [c.family] : []),
 		...(Arr.some(admitted, (p) => p.pattern.origin === "handwritten" && Arr.contains(p.members, ""))
 			? [emptyMember]
-			: [])
+			: []),
+		...(Arr.isReadonlyArrayNonEmpty(c.both) ? [conjunctionMember] : [])
 	]
 }
 
