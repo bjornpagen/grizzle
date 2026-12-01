@@ -4,20 +4,11 @@
  * attachment, a parent key set read without DISTINCT, whose parent rows the differential holds to its claim, and a fold
  * attached by a key the attachment pairs with two parent columns, which each evaluation of the fold restricts to both.
  */
-import { aimed, type Gen, recorded } from "@bjornpagen/testing/gen"
 import { Array as Arr, Record } from "effect"
 import { type TypedLiteral } from "#compiler/ir/expr.ts"
 import { conservativeMeta, type RelNode } from "#compiler/ir/rel.ts"
-import {
-	foldKeyTwiceCase,
-	type OptimizedFeature,
-	optimizedAims
-} from "#test/pg/oracle/optimized/suite.ts"
-import {
-	perEvaluationGenConfig,
-	type QueryCase,
-	queryCaseGen
-} from "#test/support/oracle/gen/case.ts"
+import { foldKeyTwiceCase, type OptimizedFeature } from "#test/pg/oracle/optimized/suite.ts"
+import type { QueryCase } from "#test/support/oracle/gen/case.ts"
 import { canonicallySpelled, int4Type, type SpelledValue } from "#test/support/oracle/gen/domain.ts"
 import { canonicalFacts } from "#test/support/oracle/gen/facts.ts"
 import { aggregateOpId, aggregateResult } from "#test/support/oracle/gen/ops.ts"
@@ -30,7 +21,7 @@ import {
 	plainRegion,
 	Q
 } from "#test/support/unit/lower/conservative/fixtures.ts"
-import { acrossParentsCase, withinOneParentCase } from "#test/support/unit/lower/dedup/cases.ts"
+import { withinOneParentCase } from "#test/support/unit/lower/dedup/cases.ts"
 export const perEvaluationRequired = [
 	"correlated take",
 	"correlated region",
@@ -365,7 +356,7 @@ const storedInt = (value: number): SpelledValue =>
  * (sharedLateralReaderCase), the kept case of a first region held in the first holder; and a lateral constant in an
  * attachment's child beside two regions correlated to its source (attachedLateralConstantCase, seed 0x65864fa3, case 4).
  */
-const escapedCounterexamples: Arr.NonEmptyReadonlyArray<QueryCase> = [
+export const escapedCounterexamples: Arr.NonEmptyReadonlyArray<QueryCase> = [
 	lateralConstantCase((s0) => ({ source: s0, bind: { a: "a" }, constants: {} })),
 	lateralConstantCase((s0) => ({ source: s0, bind: {}, constants: {} })),
 	selfSemiJoinCase(),
@@ -383,20 +374,3 @@ const escapedCounterexamples: Arr.NonEmptyReadonlyArray<QueryCase> = [
 	sharedLateralReaderCase(),
 	attachedLateralConstantCase()
 ]
-
-/**
- * The twin of the TEST_SEED=28094260 counterexample, paired on the column that fixes the parent, whose nested key set is
- * proved across parents and read as it is (test/support/unit/lower/dedup/cases.ts acrossParentsCase): kept by value since
- * 52b373df8 beside its counterexample, it never failed but under the plant that failed all three, so it is the aim of the
- * situation it reaches, a key set read without DISTINCT, built where a case's turn aims at it.
- */
-const acrossParentsAim: Gen<QueryCase> = () => acrossParentsCase()
-
-/**
- * The per-evaluation population beside its escaped counterexamples (escapedCounterexamples), aimed at the situations the
- * drawn populations seldom reach (suite.ts optimizedAims) and at a key set read without DISTINCT (acrossParentsAim).
- */
-export const perEvaluationCases = aimed(
-	recorded(queryCaseGen(perEvaluationGenConfig), escapedCounterexamples),
-	[...optimizedAims, ["a key set read without DISTINCT", acrossParentsAim]]
-)

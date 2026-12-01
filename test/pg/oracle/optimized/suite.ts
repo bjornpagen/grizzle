@@ -1,14 +1,6 @@
 import { maxOf } from "@bjornpagen/grizzle-text/base/array"
 import type { Reached } from "@bjornpagen/testing/features"
-import {
-	type Aimed,
-	aimed as aimedSpace,
-	array,
-	element,
-	type Gen,
-	int,
-	type Space
-} from "@bjornpagen/testing/gen"
+import { type Aimed, array, element, type Gen, int, type Space } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import type {
 	Budget,
@@ -366,7 +358,7 @@ const foldKeys = nonEmptyList(
  * drawn (a, b) pairs. The first parent's a and b differ while the fold has a group at each of them, so a lowering that
  * restricts the fold by one of the two pairs alone delivers that parent the group the other pair excludes.
  */
-const foldKeyTwiceGen: Gen<QueryCase> = (source) => {
+export const foldKeyTwiceGen: Gen<QueryCase> = (source) => {
 	const key = source.draw(element(foldKeys))
 	const count = key.values.length
 	const pick = (i: number): TypedLiteral => elementAt(key.values, i, "the aimed fold's key values")
@@ -431,7 +423,7 @@ const sharedJoinCase = (facts: ReadonlyArray<readonly [SpelledValue, SpelledValu
 }
 
 /** A case sharedJoinCase builds, drawn: up to six (a, b) pairs of R0, each value one of three, in a spelling of its own. */
-const sharedJoinGen: Gen<QueryCase> = (source) => {
+export const sharedJoinGen: Gen<QueryCase> = (source) => {
 	const values = valueClasses(int4Type, false)
 	const pick = (s: typeof source): SpelledValue =>
 		spelledAt(
@@ -523,13 +515,6 @@ const differentialOf = (c: QueryCase, placement: Placement, k: PropertyCase<Opti
 			})
 		}
 	})
-
-/**
- * A population's space aimed at the situations the drawn populations seldom reach (aims): a case whose turn aims at
- * one draws the case built to reach it.
- */
-export const optimizedSpace = (gen: Gen<QueryCase>): Aimed<QueryCase, OptimizedFeature> =>
-	aimedSpace(gen, optimizedAims)
 
 /**
  * The optimized differential as a property of the runner (runner.ts oracleProperty): `space`'s values, each resolved
