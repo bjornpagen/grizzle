@@ -599,9 +599,31 @@ Tests that inject such faults are not written.
    as its own parameter, not from large data.
 4. **An escaped bug is a bug in the generator.** Fix the generator so it finds the bug and its relatives, then fix the
    code, then keep the shrunk case.
-5. **Assert exactly the specification:** agreement with the oracle modulo what the specification leaves open, the law outcome and
-   its witness, one plan per statement. Never assert SQL text, statement counts or line numbers unless the text is the
-   domain, as for migration DDL a person reviews.
+5. **Assert the law, not the trace.** A property fails only when something its law needs broke, never when the
+   implementation took another legal path to the same outcome: a brittle red is a missing matcher, so state the
+   property with one (`@bjornpagen/testing/matcher`, gMock's vocabulary) instead of spelling out what the code happens
+   to do today.
+   - **One narrow assertion of what the property claims.** Agreement with the oracle modulo what the specification
+     leaves open: the law outcome and its witness, the fields the claim is about (`fieldsAre`), one plan per
+     statement. A whole object compared deep, or a list of everything one module did, asserts every unrelated
+     behaviour with it.
+   - **No exact SQL text, OIDs, relfilenodes, generated names, statement indices or counts, result order, or digests,
+     unless that is the property.** A statement is found by the structure that states it (a flight's own record of
+     where its parts sit, the AST, `shapeOf`), never by its text or position; a catalog object by its definition (the
+     catalog reader's records), never its OID or name; an unordered result by `setOf` or `multisetOf`, never both sides
+     sorted; a name through the naming door (`lawIdOf`, `constraintOf`), never spelled. The text is the property for
+     migration DDL a person reviews and the printer's own round trip; an OID is for "this object was not rebuilt";
+     results leaving the database are ordered by result key, so that order is a contract.
+   - **An oracle states the outcome set PostgreSQL may legally produce, never one implementation's path.** Where a
+     write breaks several laws, PostgreSQL raises whichever it meets first, so the refusal may name any law the write
+     breaks (`each(oneOf(broken))` over the laws it names); a plan, a catalog order or a lock order the server
+     chooses is one of its choices, not a verdict.
+   - **A bound comes from the structure,** never a hand count or a measured number: pages from the B-tree's height and
+     direction, round trips from the protocol, a steered budget of one case per situation its generator aims at.
+   - **A property reports the failure it saw.** A harness or setup failure (a compile refusal before the interleaving,
+     a fixture that did not install) is that failure, never folded into the oracle's verdict.
+   - **Facts the test needs are derived, never copied:** rule rosters from the installed catalog or the law model,
+     configuration from the program's own modules, so a fixture cannot drift from what it mirrors.
 6. **Waits observe facts, never sleep, and no verdict depends on the clock.** A wait, such as the lock-wait barrier
    (`test/support/substrate/barrier.ts`) or the concurrency driver's, observes a fact (a lock wait in pg_locks, a
    backend gone from pg_stat_activity, a message on the wire) with no deadline; a wait that never ends is a hang, which
@@ -633,6 +655,7 @@ text match. A type agreement's requirements are its property's situations, which
 | Choosing features and options with a floor for every choice; Live, Stale and Wild values at a public boundary | `@bjornpagen/testing/swarm`, `lsw` |
 | A wait that observes a fact | `@bjornpagen/testing/fact` |
 | N implementations agreeing modulo a declared equivalence (exact, order, a set that fails on a repeated item, a projection) | `@bjornpagen/testing/oracle` |
+| A value matched against the property it claims, its mismatch explained: `assertThat` with `eq`, `fieldsAre`, `oneOf`, `setOf`, `multisetOf`, `containsElement`, `each`, `atMost` and the rest | `@bjornpagen/testing/matcher` |
 | grizzle's delivered values compared exactly: a Numeric by `equals`, its one form | `test/support/equivalence.ts` |
 | Picks over 0..0xffff, a choice's floor among options | `test/support/pick.ts` |
 | Identifier and literal dictionaries, admitted by the production validators | `test/support/kernel/dict.ts` |
