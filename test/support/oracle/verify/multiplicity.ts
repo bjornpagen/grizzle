@@ -311,7 +311,6 @@ const placements = (
 	const realized = (node: RelNode): Realization => a.of(node).realization
 	return Arr.flatMap(
 		classifyEdges(dag, a.order, {
-			props: (node) => a.of(node).props,
 			realization: (node) => (node === output ? "plain" : realized(node)),
 			roots: env.roots
 		}),
@@ -319,7 +318,7 @@ const placements = (
 			e.sensitivity === "observes" &&
 			placementTarget(e.input) === input &&
 			consumerOutput(e.consumer, input) === output
-				? [placedDeduplication(input, output, e.requires)]
+				? [placedDeduplication(input, output, a.of(e.input).props.columns)]
 				: []
 	)
 }

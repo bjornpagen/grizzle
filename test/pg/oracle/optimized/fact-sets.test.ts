@@ -86,9 +86,8 @@ export const twoFactsApartInAZerosSignAreTwoRowsUnderBothLoweringsCountedTwo = o
 		kills: [
 			{
 				file: "packages/engine/src/analysis/physical/analyze.ts",
-				original:
-					"\t\t\t(input.columns.every((c) => heading.includes(c)) ? input.facts : undefined)",
-				replacement: "\t\t\tundefined",
+				original: "\t\tconst found = input.facts\n",
+				replacement: "\t\tconst found = input.dependencies.proof(heading)\n",
 				why: "An observer is discharged by a native key alone (analysis/physical/analyze.ts obligations), as at 59d57455f: placement puts a DISTINCT on the region over the parameter, which merges (0, 1) and (-0, 1), and the count is 1."
 			},
 			{

@@ -1,8 +1,8 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
-import type { PhysicalProps, Realization } from "#compiler/analysis/physical/props.ts"
+import type { Realization } from "#compiler/analysis/physical/props.ts"
 import { evaluatesCall } from "#compiler/ir/expr.ts"
 import type { ConsumerSensitivity } from "#compiler/ir/multiplicity.ts"
-import type { KeySet, RelDag, RelNode } from "#compiler/ir/rel.ts"
+import type { RelDag, RelNode } from "#compiler/ir/rel.ts"
 
 /** The role an input plays for the node that consumes it. */
 export type InputRole =
@@ -85,10 +85,8 @@ interface EdgeOf<S extends ConsumerSensitivity, C extends Consumer> {
 	readonly sensitivity: S
 }
 
-/** An observing edge states the input columns its consumer needs distinct. */
-export interface ObservingEdge extends EdgeOf<"observes", Consumer> {
-	readonly requires: KeySet
-}
+/** An observing edge: its consumer needs its input's whole heading distinct (PhysicalProps columns). */
+export type ObservingEdge = EdgeOf<"observes", Consumer>
 
 export type ConsumerEdge =
 	| ObservingEdge
@@ -96,7 +94,6 @@ export type ConsumerEdge =
 	| EdgeOf<"ignores", Consumer>
 
 interface ClassifyEnv {
-	readonly props: (node: RelNode) => PhysicalProps
 	readonly realization: (node: RelNode) => Realization
 	readonly roots: RootObservation
 }
@@ -115,8 +112,6 @@ const rootSensitivity = (roots: RootObservation, root: RelNode): "observes" | "i
 			return "ignores"
 	}
 }
-
-const heading = (props: PhysicalProps): KeySet => props.columns
 
 /**
  * The edges of one consumer, in structural order. A consumer passes its input's repeats on unless its own realization
@@ -137,8 +132,7 @@ const consumerEdges = (node: RelNode, env: ClassifyEnv): ReadonlyArray<ConsumerE
 	const observe = (input: RelNode, role: InputRole): ConsumerEdge => ({
 		consumer: by(role),
 		input,
-		sensitivity: "observes",
-		requires: heading(env.props(input))
+		sensitivity: "observes"
 	})
 	const ignore = (input: RelNode, role: InputRole): ConsumerEdge => ({
 		consumer: by(role),
@@ -204,11 +198,7 @@ const rootEdge = (root: RelNode, env: ClassifyEnv): ConsumerEdge => {
 	const fields = { consumer: programResult, input: root }
 	switch (rootSensitivity(env.roots, root)) {
 		case "observes":
-			return {
-				...fields,
-				sensitivity: "observes",
-				requires: heading(env.props(root))
-			}
+			return { ...fields, sensitivity: "observes" }
 		case "ignores":
 			return { ...fields, sensitivity: "ignores" }
 	}

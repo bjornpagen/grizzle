@@ -10,7 +10,7 @@ import {
 
 import { type Justification, withReason } from "#compiler/analysis/physical/fds.ts"
 
-import { keyedBy, type PhysicalProps, type Realization } from "#compiler/analysis/physical/props.ts"
+import type { PhysicalProps, Realization } from "#compiler/analysis/physical/props.ts"
 
 import {
 	physicalPropsOf,
@@ -179,12 +179,6 @@ class FoldedRules implements RuleContext {
 	}
 }
 
-/** A node's properties under one env, read off its PropsUnder. */
-const propsOf =
-	(props: PropsUnder) =>
-	(node: RelNode): PhysicalProps =>
-		props.of(node)
-
 /** A node's realization under the env's decisions. */
 const realizationIn =
 	(placed: PhysicalEnv["realization"]) =>
@@ -255,7 +249,6 @@ const analysisOver = (
 	const { env } = props
 	const { context } = env
 	const edges = classifyEdges(dag, order, {
-		props: propsOf(props),
 		realization: realizationIn(env.realization),
 		roots: env.roots
 	})
@@ -263,15 +256,16 @@ const analysisOver = (
 		if (edge.sensitivity !== "observes") {
 			return []
 		}
-		const heading = edge.requires
 		const input = props.of(edge.input)
+		/** An observing consumer needs its input's whole heading distinct. */
+		const heading = input.columns
 		/**
 		 * A consumer that observes repeats counts or delivers each row, so rows that are distinct facts discharge it,
-		 * -0 and +0 two (PhysicalProps facts), as a key of its heading does.
+		 * -0 and +0 two (PhysicalProps facts), as a key of its heading does: the input's facts, which its whole heading's
+		 * identification proves first (rules.ts finish), each read off the properties the node holds, with no closure of
+		 * its own, however many rounds of a placement read the edge.
 		 */
-		const found =
-			keyedBy(input, heading)?.just ??
-			(input.columns.every((c) => heading.includes(c)) ? input.facts : undefined)
+		const found = input.facts
 		if (found === undefined) {
 			return [{ edge, heading, discharged: false }]
 		}
