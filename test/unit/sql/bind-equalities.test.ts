@@ -78,7 +78,7 @@ export const everyEqualityOfAStoredTablesColumnsWithDrivingValuesBindsItsReadOrI
 			kind: "second-implementation",
 			name: "a reading of each conjunct apart from the binder's: its equalities column by column (bind-equalities.fixtures.ts outcomeOf)"
 		},
-		box: "nine forms of a conjunct over T's a and b, each at S's columns after S, at literals, and in a DELETE's target using S",
+		box: "eleven forms of a conjunct over T's a and b, each at S's columns after S, at literals, and in a DELETE's target using S",
 		kept: [],
 		kills: [
 			{
@@ -95,9 +95,22 @@ export const everyEqualityOfAStoredTablesColumnsWithDrivingValuesBindsItsReadOrI
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t: (decomposed(e)?.flatMap(conjunctsIn) ?? [asRead(e)])\n",
-				replacement: "\t\t\t: [asRead(e)]\n",
+				original: "\t\t\t: (decomposed(e)?.flatMap(conjunctsIn) ?? [asCompared(asRead(e))])\n",
+				replacement: "\t\t\t: [asCompared(asRead(e))]\n",
 				why: "No conjunct is read column by column: a row equality, a NOT of a row inequality and an IS TRUE each bind nothing, T read whole beside them or the row equality the missed-index error, as scoped-replace's deletion read R whole at its `(R.s, R.a, R.c) = (…)`."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t\t: (decomposed(e)?.flatMap(conjunctsIn) ?? [asCompared(asRead(e))])\n",
+				replacement: "\t\t\t: (decomposed(e)?.flatMap(conjunctsIn) ?? [asRead(e)])\n",
+				why: "A comparison reads its operands as written: a column's identity of arithmetic, `a + 0` or a float's canonical `a + 0::float8` (describe's steered case, `field_0 + '0'::double precision = c8`), is an expression no binding reads, and the keyed read is the missed-index error where an index of the column serves it."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original:
+					'\tconst identity = e.op === "+" || e.op === "-" ? "0" : e.op === "*" ? "1" : undefined\n',
+				replacement: '\tconst identity = e.op === "+" || e.op === "-" ? "0" : undefined\n',
+				why: "A product with one is no identity the comparison reads: `1.00 * (b - 0)` is an expression no binding reads, the missed-index error."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",

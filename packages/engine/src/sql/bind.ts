@@ -527,12 +527,90 @@ const decomposed = (e: Expr): ReadonlyArray<Expr> | undefined => {
 	}))
 }
 
+/** Whether a decimal literal's text is the number `digit`, zero or one, at any scale: `0`, `-0.00`, `1`, `01.0`. */
+const decimalIs = (text: string, digit: "0" | "1"): boolean => {
+	const unsigned = digit === "0" && text.startsWith("-") ? text.slice(1) : text
+	const point = unsigned.indexOf(".")
+	const whole = point < 0 ? unsigned : unsigned.slice(0, point)
+	const fraction = point < 0 ? "" : unsigned.slice(point + 1)
+	let lead = 0
+	while (lead < whole.length - 1 && whole[lead] === "0") {
+		lead++
+	}
+	for (let i = 0; i < fraction.length; i++) {
+		if (fraction[i] !== "0") {
+			return false
+		}
+	}
+	return whole.slice(lead) === digit
+}
+
+/** Whether `e` is a number literal of the value `digit`: an integer's, a numeric's or a float's zero or one. */
+const isNumber = (e: Expr, digit: "0" | "1"): boolean => {
+	if (e.kind !== "literal") {
+		return false
+	}
+	switch (e.value.kind) {
+		case "int":
+			return e.value.value === (digit === "0" ? 0n : 1n)
+		case "float":
+			return e.value.value === (digit === "0" ? 0 : 1)
+		case "decimal":
+			return decimalIs(e.value.value, digit)
+		case "bool":
+		case "floatSpecial":
+		case "text":
+		case "bits":
+		case "null":
+			return false
+	}
+}
+
+/**
+ * An operand of a comparison as the comparison reads it: through every identity of arithmetic with a number literal,
+ * `x + 0`, `0 + x`, `x - 0`, `x * 1` and `1 * x`, each of which compares as `x` does: an integer's and a numeric's is
+ * `x`'s value (a numeric's display scale, which `* 1.00` may raise, no comparison reads), and a float's is `x` but for
+ * -0 written +0 (lower/conservative/expr/ops.ts canonicalForm), which float comparison holds equal, every other value,
+ * NaN among them, as it is. So a comparison of a column's identity is one of the column, which a binding reads and an
+ * index of the column serves, where its arithmetic is an expression no index of the column serves.
+ */
+const comparedOperand = (e: Expr): Expr => {
+	if (e.kind !== "binary") {
+		return e
+	}
+	const identity = e.op === "+" || e.op === "-" ? "0" : e.op === "*" ? "1" : undefined
+	if (identity === undefined) {
+		return e
+	}
+	if (isNumber(e.right, identity)) {
+		return comparedOperand(e.left)
+	}
+	return e.op !== "-" && isNumber(e.left, identity) ? comparedOperand(e.right) : e
+}
+
+/**
+ * A conjunct whose comparison reads its operands as a comparison does (`comparedOperand`): a builtin comparison of two
+ * scalars, an IN list's or an `= ANY`'s probe; any other itself.
+ */
+const asCompared = (e: Expr): Expr => {
+	if (e.kind === "inList" || e.kind === "equalsAny") {
+		return { ...e, expr: comparedOperand(e.expr) }
+	}
+	return e.kind !== "binary" ||
+		e.schema !== undefined ||
+		e.left.kind === "row" ||
+		e.right.kind === "row" ||
+		negators[e.op] === undefined
+		? e
+		: { ...e, left: comparedOperand(e.left), right: comparedOperand(e.right) }
+}
+
 const conjunctsIn = (e: Expr | undefined): ReadonlyArray<Expr> =>
 	e === undefined
 		? []
 		: e.kind === "and"
 			? e.args.flatMap(conjunctsIn)
-			: (decomposed(e)?.flatMap(conjunctsIn) ?? [asRead(e)])
+			: (decomposed(e)?.flatMap(conjunctsIn) ?? [asCompared(asRead(e))])
 
 /**
  * The conjuncts of a condition, each AND's arguments in turn, each as PostgreSQL reads it (`asRead`), each once

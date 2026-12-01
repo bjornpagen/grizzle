@@ -34,6 +34,8 @@ export const equalityForms = [
 	"an IS TRUE of a row equality",
 	"a row's membership in a list of rows",
 	"an equality of a computed column",
+	"equalities of the columns' identities of arithmetic",
+	"a row equality of a column's float zero sum",
 	"an equality of T's columns with each other"
 ] as const
 
@@ -86,7 +88,21 @@ const conjunctOf = (form: EqualityForm, x: Expr, y: Expr): Expr => {
 		case "a row's membership in a list of rows":
 			return isIn(row([a, b]), [row([x, y]), row([y, x])])
 		case "an equality of a computed column":
-			return eq(binary("+", a, lit.int(0, types.integer)), x)
+			return eq(binary("*", a, lit.int(2, types.integer)), x)
+		case "equalities of the columns' identities of arithmetic":
+			return and([
+				eq(binary("+", a, lit.int(0, types.bigint)), x),
+				eq(
+					y,
+					binary(
+						"*",
+						{ kind: "literal", value: { kind: "decimal", value: "1.00" }, type: types.numeric },
+						binary("-", b, lit.int(0, types.integer))
+					)
+				)
+			])
+		case "a row equality of a column's float zero sum":
+			return eq(row([binary("+", a, lit.float(0, types.double)), b]), row([x, y]))
 		case "an equality of T's columns with each other":
 			return eq(a, b)
 	}
@@ -188,8 +204,33 @@ const equalitiesOf = (e: Expr): ReadonlyArray<readonly [Expr, Expr]> | undefined
 	return [[e.left, e.right]]
 }
 
-/** The column of T an equality binds to a value, if it does: a bare column of T on one side, a value on the other. */
-const boundColumn = ([l, r]: readonly [Expr, Expr]): string | undefined => {
+/** Whether `e` is a number literal whose text is `text`: an integer's, a float's or a numeric's at any scale. */
+const isNumberLiteral = (e: Expr, value: number): boolean =>
+	e.kind === "literal" &&
+	(e.value.kind === "int" || e.value.kind === "float" || e.value.kind === "decimal") &&
+	Number(e.value.value) === value
+
+/** A side as an equality compares it: an identity of arithmetic with a number literal, `x + 0`, `x - 0`, `x * 1` and
+ * their mirrors, compares as `x`. */
+const comparedSide = (e: Expr): Expr => {
+	if (e.kind !== "binary") {
+		return e
+	}
+	const zero = e.op === "+" || e.op === "-" ? 0 : e.op === "*" ? 1 : undefined
+	if (zero === undefined) {
+		return e
+	}
+	if (isNumberLiteral(e.right, zero)) {
+		return comparedSide(e.left)
+	}
+	return e.op !== "-" && isNumberLiteral(e.left, zero) ? comparedSide(e.right) : e
+}
+
+/** The column of T an equality binds to a value, if it does: a bare column of T on one side, through its identities of
+ * arithmetic (comparedSide), a value on the other. */
+const boundColumn = ([left, right]: readonly [Expr, Expr]): string | undefined => {
+	const l = comparedSide(left)
+	const r = comparedSide(right)
 	if (l.kind === "column" && l.table === "t" && !readsT(r)) {
 		return l.column
 	}
