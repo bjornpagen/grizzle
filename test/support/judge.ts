@@ -713,8 +713,12 @@ const undoneValues = <E>(values: Values<E>) =>
 		(rows) => ({ detail: rows[0]?.[0] ?? null, hint: rows[0]?.[1] ?? null })
 	)
 
-/** The judge's variables that hold the walked rows' tuple ids and their tags, which every part takes (rules.ts judgeNames). */
+/**
+ * The judge's variables that hold the walked rows' tuple ids and their tags, which every netting takes, and the netted
+ * rows' tuple ids and their tags, which every part takes (rules.ts judgeNames).
+ */
 const walkedNames = { tids: "__tids", tags: "__tags" } as const
+const nettedNames = { tids: "__netted_tids", tags: "__netted_tags" } as const
 
 /**
  * The tuple ids of the transaction's log rows and their tables' tags as the judge's first walk takes them, as text
@@ -763,8 +767,10 @@ const walkedOf = <E>(values: Values<E>, installation: Installation) =>
 	})
 
 /**
- * The part of the judge that sets `variable`, a delta it claims or a selection it makes (physical/ddl/rules.ts
- * partBody): the first among the judge's functions whose body sets it, every part that claims a delta claiming it alike.
+ * The function of the judge that sets `variable`, a delta it claims or a selection it makes (physical/ddl/rules.ts
+ * addRules's nettings, partBody): the first among the judge's functions whose body sets it, a delta's netting, which
+ * claims and nets it from the walked rows, or a part, which makes a selection; every part that claims a delta claims it
+ * off the row its netting logged.
  */
 const partSetting = (installation: Installation, variable: string): JudgeFunction =>
 	defined(
@@ -775,39 +781,87 @@ const partSetting = (installation: Installation, variable: string): JudgeFunctio
 	)
 
 /**
- * The value of `variable` of a part of the judge's as the part sets it where the transaction's log holds what it holds
- * now, as text: the walked rows the judge would pass it (`walkedOf`), then the part's body up to the statement that sets
- * `variable` last, its claims of its deltas, each netted where it is a side of news (physical/ddl/deltas.ts loggedRows,
- * netted), and its making of its selections (deltas.ts selectionsMade), never a call of a block, run under the part's
- * advice and undone (`undoneRead`): the rows `variable` holds, the empty array where none stands.
+ * The judge's first walk's dispatch over the walked tags (physical/ddl/rules.ts markedDue): the FOR over the distinct
+ * walked tags that marks each tag's parts due and runs its table's netting, which logs the netted row a part claims
+ * from, with the judge's declarations it reads.
+ */
+const nettingDispatchOf = (installation: Installation) => {
+	const judge = defined(
+		Arr.findFirst(
+			judgeFunctionsOf(installation),
+			(f) => f.fn.name === identifierOf(identity.ruleJudge())
+		).pipe(Option.getOrUndefined),
+		"the judge"
+	)
+	return {
+		dispatch: defined(
+			Arr.findFirst(judge.body, (s) =>
+				s.kind === "forQuery" && Arr.contains(s.variables, "__tag") ? Option.some(s) : Option.none()
+			).pipe(Option.getOrUndefined),
+			"the judge's dispatch over its first walk's tags"
+		),
+		declare: createdOf(installation, judge).body.declare
+	}
+}
+
+/**
+ * The value of `variable` of a function of the judge's (`partSetting`) as it sets it where the transaction's log holds
+ * what it holds now, as text: the walked rows the judge would pass a netting (`walkedOf`), and for a part the netted
+ * rows the judge's dispatch over them logs (`nettingDispatchOf`); then the function's body up to the statement that sets
+ * `variable` last: a netting's claim of its deltas, each netted where it is a side of news (physical/ddl/deltas.ts
+ * loggedRows, netted), or a part's claims off the netted rows and its making of its selections (deltas.ts
+ * selectionsMade), never a call of a block; run in one block, under the function's advice, and undone (`undoneRead`):
+ * the rows `variable` holds, the empty array where none stands.
  */
 const partValue = <E>(values: Values<E>, installation: Installation, variable: string) =>
 	Effect.gen(function* () {
 		const part = partSetting(installation, variable)
 		const walked = yield* walkedOf(values, installation)
 		const created = createdOf(installation, part)
+		const isPart = part.params.has(nettedNames.tids)
 		const last = Arr.findLastIndex(part.body, (s) => sets([s], variable)).pipe(
 			Option.getOrUndefined
 		)
-		const given = (name: string, text: unknown): PlStatement => ({
+		const netting = isPart ? Option.some(nettingDispatchOf(installation)) : Option.none()
+		const declared = [
+			...Arr.map(created.params, (p) => ({ name: p.name, type: p.type })),
+			...created.body.declare
+		]
+		const judgeDeclared = Option.match(netting, {
+			onNone: () => [],
+			onSome: (n) => Arr.filter(n.declare, (d) => !Arr.some(declared, (o) => o.name === d.name))
+		})
+		/** `name`, a variable of the block, set to `text` read as its type. */
+		const givenIn = (name: string, text: unknown): PlStatement => ({
 			kind: "assign",
 			target: name,
 			value: cast(
 				lit.text(typeof text === "string" ? text : "{}", types.text),
-				defined(part.params.get(name), `the argument ${name} of ${part.fn.name}`)
+				defined(
+					Arr.findFirst([...declared, ...judgeDeclared], (d) =>
+						d.name === name ? Option.some(d.type) : Option.none()
+					).pipe(Option.getOrUndefined),
+					`the type of ${name}`
+				)
 			)
 		})
 		yield* values(routineAdviceHeld(part.fn), [])
 		yield* values(
 			undoneRead(
 				created,
+				[...declared, ...judgeDeclared],
 				[
-					...Arr.map(created.params, (p) => ({ name: p.name, type: p.type })),
-					...created.body.declare
-				],
-				[
-					given(walkedNames.tids, walked.tids),
-					given(walkedNames.tags, walked.tags),
+					givenIn(walkedNames.tids, walked.tids),
+					givenIn(walkedNames.tags, walked.tags),
+					...Option.match(netting, {
+						onNone: () => [],
+						onSome: (n) => [
+							givenIn(nettedNames.tids, "{}"),
+							givenIn(nettedNames.tags, "{}"),
+							givenIn("__due", "{}"),
+							n.dispatch
+						]
+					}),
 					...part.body.slice(0, defined(last, `the statement that sets ${variable}`) + 1)
 				],
 				{ kind: "plVar", name: variable },

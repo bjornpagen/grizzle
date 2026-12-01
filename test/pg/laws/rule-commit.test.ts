@@ -60,9 +60,17 @@ export const aJudgedTransactionWritesNoCatalogRowTakesNoPredicateLockOnTheLogAnd
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
 				original:
-					'\t\t\t\tcall: call("unnest", [binary("||", variable(judgeNames.tids), variable(judgeNames.slot))]),\n',
-				replacement: '\t\t\t\tcall: call("unnest", [variable(judgeNames.tids)]),\n',
+					'\t\t\t\t\t\tbinary("||", variable(judgeNames.tids), variable(judgeNames.nettedTids)),\n\t\t\t\t\t\tvariable(judgeNames.slot)\n',
+				replacement:
+					'\t\t\t\t\t\tbinary("||", variable(judgeNames.tids), variable(judgeNames.nettedTids)),\n\t\t\t\t\t\tvariable(judgeNames.netted)\n',
 				why: "The judge leaves the transaction's head, so the log holds it after the judge and after the COMMIT, and a later statement of the transaction logs beside it and arms no judge; the property fails."
+			},
+			{
+				file: "packages/engine/src/physical/ddl/rules.ts",
+				original:
+					'\t\t\t\t\t\tbinary("||", variable(judgeNames.tids), variable(judgeNames.nettedTids)),\n',
+				replacement: "\t\t\t\t\t\tvariable(judgeNames.tids),\n",
+				why: "The judge leaves each netted row its nettings logged, so the log holds them after the judge and after the COMMIT; the property fails."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",

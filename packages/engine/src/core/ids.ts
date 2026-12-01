@@ -128,6 +128,7 @@ export type IdentityKind =
 	| "ruleJudge"
 	| "dataStepRecheck"
 	| "ruleJudgePart"
+	| "ruleNetting"
 	| "ruleJudgeBlock"
 	| "storedUpkeep"
 	| "ruleDelta"

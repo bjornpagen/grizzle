@@ -2499,6 +2499,23 @@ export const identity = Object.freeze({
 			hashed
 		),
 	/**
+	 * The netting of a judged table's deltas (physical/ddl/rules.ts addRules): the function that claims the sides of
+	 * `relation` the judge's parts read, `deltas`, from the rows the transaction's captures logged of it, nets them and logs
+	 * them as one row, which every part that reads them claims, so a COMMIT nets each delta once however many parts read
+	 * it. Named by its deltas, so a netting whose deltas change is another function, and its stem by `relation`.
+	 */
+	ruleNetting: (
+		relation: string,
+		deltas: NonEmptyReadonlyArray<Identity<"ruleDelta">>
+	): Identity<"ruleNetting"> =>
+		mint(
+			"ruleNetting",
+			deltas,
+			["judge", "net", ...nameSegments(relation)],
+			`the netting of the deltas of ${relation} the rule judge's parts read`,
+			hashed
+		),
+	/**
 	 * A block of the rule judge (physical/ddl/rules.ts addRules): the function that runs one rule's statement over what
 	 * its region reads, a probe's one side of one table or a whole rule's units, which its part runs where one of the
 	 * deltas the region reads holds a row, so a session compiles and plans the statements of the rules its writes can

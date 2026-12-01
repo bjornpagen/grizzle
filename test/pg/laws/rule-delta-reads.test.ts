@@ -11,16 +11,24 @@
  * conditions select, where edullm's upkeeps read Node's news whole, 7.1 s of their own time at a COMMIT (STORED-CONTENT,
  * g9mb).
  *
+ * A delta two parts of the judge read is claimed from the log and netted once, by its table's netting (physical/ddl/rules.ts
+ * addRules's nettings), and each part reads it off the one row the netting logs: a COMMIT's claims and nettings are the
+ * deltas it read, never the parts times the deltas, where each part claimed and netted each delta it read again, a giant
+ * package's Node delta once at each of 11 strata.
+ *
  * On PostgreSQL 19, over T, a document's rows each of a kind, three stored relations each of T's rows of one kind with a
- * check over it, and Kept, U's rows of one kind, stored at the document's unit (rule-delta-reads.fixtures.ts Selection):
+ * check over it, Kept, U's rows of one kind, stored at the document's unit, and Paired, T's rows of kind 1 beside Kind1's
+ * facts, a level up, so its upkeep's part, a stratum above, reads T's delta too (rule-delta-reads.fixtures.ts Paired):
  * each case writes up to 24 rows of each of the three judged kinds and of two kinds no rule reads, the same lawful rows
  * into U, and maybe one breaking row, in one transaction, and runs the judge.
  *
  * Oracle: PostgreSQL's statement statistics (pg_stat_statements, track all, in the case's database alone), each
- * statement that reads T's delta's rows counted with its calls: three passes over it past its captures' at most, each
- * capture's lock ids of its own rows, its part's claim and netting, and its part's one pass grouped by kind; and each stored relation's
- * rows: Kind1, Kind2 and Kind3 each a row of each of T's rows of its
- * kind, Kept one of each of U's rows of the kept kind; a breaking row is refused exactly where a rule reads its kind.
+ * statement that reads T's delta's rows counted with its calls: one claim of it from the log and one netting where the
+ * write put a row of T, none where it put none, though two parts read it; four passes over it past its captures' at
+ * most, each capture's lock ids of its own rows, its netting's claim and netting, the first part's one pass grouped by
+ * kind and Paired's part's one selection; and each stored relation's rows: Kind1, Kind2 and Kind3 each a row of each of
+ * T's rows of its kind, Paired one of each of T's rows of kind 1, Kept one of each of U's rows of the kept kind; a
+ * breaking row is refused exactly where a rule reads its kind.
  *
  * Features: rows of a kind no rule reads in the delta, two judged kinds holding rows, a judged kind holding no row, a
  * breaking row of a judged kind refused and one of a kind no rule reads committed; an upkeep whose selection holds rows
@@ -30,21 +38,21 @@ import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
 	type DeltaReadsFeature,
+	pairedTemplate,
 	runWrites,
-	selectionTemplate,
 	writesGen
 } from "#test/pg/laws/rule-delta-reads.fixtures.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /**
- * A COMMIT's judge passes over a delta once for the column its selections fix, and each selection holds the rows it
- * admits, never the whole delta.
+ * A COMMIT's judge claims and nets a delta once, however many parts read it, passes over it once for the column its
+ * selections fix, and each selection holds the rows it admits, never the whole delta.
  *
  * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
 export const aCommitsJudgePassesOverADeltaOnceForTheColumnItsSelectionsFixAndEachSelectionHoldsTheRowsItAdmits =
 	property.explore(writesGen, {
-		needs: { selection: Substrate.fresh(selectionTemplate) },
+		needs: { selection: Substrate.fresh(pairedTemplate) },
 		situations: [
 			"rows of a kind no rule reads in the delta",
 			"two judged kinds holding rows",
@@ -63,10 +71,16 @@ export const aCommitsJudgePassesOverADeltaOnceForTheColumnItsSelectionsFixAndEac
 				}),
 		oracle: {
 			kind: "postgresql",
-			name: "the case database's statement statistics, each statement reading T's delta's rows with its calls: three passes past the captures' lock ids at most, the claim, the netting and one grouped by kind; and each stored relation's rows, Kind1 to Kind3 each T's rows of its kind, Kept U's rows of the kept kind; a breaking row refused exactly where a rule reads its kind"
+			name: "the case database's statement statistics, each statement reading T's delta's rows with its calls: one claim from the log and one netting though two parts read it, four passes past the captures' lock ids at most, the netting's claim and netting, one grouped by kind and Paired's selection; and each stored relation's rows, Kind1 to Kind3 each T's rows of its kind, Paired T's of kind 1, Kept U's rows of the kept kind; a breaking row refused exactly where a rule reads its kind"
 		},
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/physical/ddl/rules.ts",
+				original: '\t\t\t\t\t\t\t\t\t\tcall: call("unnest", [variable(into.tags)]),\n',
+				replacement: '\t\t\t\t\t\t\t\t\t\tcall: call("unnest", [variable(judgeNames.tags)]),\n',
+				why: "Each walk dispatches every tag the judge walked, its own and every earlier walk's, so T's netting runs again after each stratum whose upkeeps write a judged table, claiming and netting T's delta again at each: more than one claim and netting of T's delta; the property fails."
+			},
 			{
 				file: "packages/engine/src/physical/ddl/deltas.ts",
 				original:

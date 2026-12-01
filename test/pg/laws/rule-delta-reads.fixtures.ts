@@ -17,6 +17,7 @@ import { namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import type { PgConnection } from "#test/support/pg.ts"
 import { openSession, type RawSession } from "#test/support/substrate/session.ts"
+import { superuserClient } from "#test/support/substrate/shared.ts"
 import { ownerSession, type SubstrateCase } from "#test/support/substrate/substrate.ts"
 
 /** The rows of a document, each of a kind. */
@@ -81,7 +82,23 @@ const Selection = schema.extend(
 	]
 )
 
-/** Selection installed through its first migration, with no login. */
+/**
+ * Each of T's rows of kind 1 beside Kind1's fact of its document and `b`: a stored relation a level up, over Kind1 and T,
+ * so its upkeep, a stratum above Kind1's, reads T's delta in a part of its own, the second part of the judge that reads
+ * it, beside the part of Kind1, Kind2 and Kind3's upkeeps.
+ */
+const paired = derived(
+	"Paired",
+	query(Selection).rule((r) => {
+		const { doc, at, b } = v(T, "p")
+		return r.match(T, { doc, at, kind: 1, b }).match(one, { doc, b }).find({ doc, at })
+	})
+)
+
+/** Selection with Paired a level up. */
+const Paired = schema.extend([Selection], "delta_selection_2", [paired], [])
+
+/** Selection installed through its first migration, with no login, which rule-log.fixtures.ts writes through. */
 export const selectionTemplate = migratedTemplate({
 	declaredIn: import.meta,
 	name: "rule delta reads",
@@ -89,6 +106,21 @@ export const selectionTemplate = migratedTemplate({
 	versions: [{ schema: Selection, declarations: noDeclarations }],
 	options: {
 		label: "rule_delta_reads",
+		extensions: [],
+		compile: compileInstallation,
+		ambient: ordinarySession,
+		review: noPlaceholders
+	}
+})
+
+/** Paired installed through its first migration, with no login: T's delta read by two parts. */
+export const pairedTemplate = migratedTemplate({
+	declaredIn: import.meta,
+	name: "rule delta reads, paired",
+	content: { schema: "delta_selection", logins: [] },
+	versions: [{ schema: Paired, declarations: noDeclarations }],
+	options: {
+		label: "rule_delta_paired",
 		extensions: [],
 		compile: compileInstallation,
 		ambient: ordinarySession,
@@ -146,12 +178,34 @@ const passes = (statistics: RawSession, database: string, delta: string) =>
 		(rows) => ({ calls: Number(rows[0]?.[0]), grouped: Number(rows[0]?.[1]) })
 	)
 
+/**
+ * The claims and the nettings of the delta `delta` the cluster's statement statistics count in the case's database: the
+ * calls of every statement that reads the delta's rows out of the judge's log, `unnest(<log row>."<delta>")` (deltas.ts
+ * loggedRows), and of every statement that nets them, a window over `unnest("<delta>")` (deltas.ts netted).
+ */
+const claimsAndNettings = (statistics: RawSession, database: string, delta: string) =>
+	Effect.map(
+		statistics.values(
+			"SELECT COALESCE(sum(s.calls) FILTER (WHERE s.query LIKE '%\"pg_catalog\".\"unnest\"(\"r%\".' || $2::text || ')%'), 0)::int8, COALESCE(sum(s.calls) FILTER (WHERE pg_catalog.strpos(s.query, '\"pg_catalog\".\"unnest\"(' || $2::text || ')') > 0 AND pg_catalog.strpos(s.query, ' OVER (') > 0), 0)::int8 FROM public.pg_stat_statements AS s JOIN pg_catalog.pg_database AS d ON d.oid = s.dbid WHERE d.datname = $1::text",
+			[database, quoteIdent(delta)]
+		),
+		(rows) => ({ claims: Number(rows[0]?.[0]), nettings: Number(rows[0]?.[1]) })
+	)
+
+/** The entries pg_stat_statements has evicted since its last reset of every entry (pg_stat_statements_info). */
+const deallocs = (statistics: RawSession) =>
+	Effect.map(statistics.values("SELECT dealloc FROM public.pg_stat_statements_info", []), (rows) =>
+		Number(rows[0]?.[0])
+	)
+
 /** The rows of `relation`'s table, the session reading it. */
 const rowsIn = (session: RawSession, table: string) =>
 	Effect.map(session.values(`SELECT count(*) FROM ${table}`, []), (rows) => Number(rows[0]?.[0]))
 
 /**
- * One case on a fresh clone: its database counting every statement's calls and rows, functions' included; one session
+ * One case on a fresh clone: its database counting every statement's calls and rows, functions' included, its
+ * statement statistics reset at its start, so its counts are its own, and pg_stat_statements evicting no entry while it
+ * runs (`deallocs`), so they are all of its statements'; one session
  * writes the case's rows of T in one transaction, its lawful rows into U too, and runs the judge by SET CONSTRAINTS ALL
  * IMMEDIATE. A breaking row of a judged kind is refused, one of a kind no rule reads committed. Over a lawful write T's
  * delta is passed over three times past its captures at most: each capture's lock ids of the units its own rows hold,
@@ -199,7 +253,16 @@ export const runWrites = (
 			Array.from({ length: rowsOf(drawn, kind) }, (_, i) => `(1, ${kind * 1000 + i}, ${kind})`)
 		)
 		const where = Formatter.format(drawn)
-		const before = yield* passes(statistics, substrate.database, delta)
+		const superuser = yield* superuserClient(
+			substrate.cluster,
+			pgCluster.owner,
+			"delta reads statistics reset"
+		)
+		yield* superuser.query(
+			"SELECT public.pg_stat_statements_reset(0, d.oid, 0) FROM pg_catalog.pg_database AS d WHERE d.datname = $1::text",
+			[substrate.database]
+		)
+		const evictions = yield* deallocs(statistics)
 		yield* session.begin
 		if (Arr.isReadonlyArrayNonEmpty(values)) {
 			yield* session.query(
@@ -233,9 +296,14 @@ export const runWrites = (
 			c.note("a breaking row of a kind no rule reads committed")
 		}
 		yield* session.commit
-		const after = yield* passes(statistics, substrate.database, delta)
-		const calls = after.calls - before.calls
-		const grouped = after.grouped - before.grouped
+		const { calls, grouped } = yield* passes(statistics, substrate.database, delta)
+		const { claims, nettings } = yield* claimsAndNettings(statistics, substrate.database, delta)
+		const evicted = yield* deallocs(statistics)
+		assert.equal(
+			evicted,
+			evictions,
+			`${where}: pg_stat_statements evicted no entry while the case ran, so its counts are every statement's (the cluster's pg_stat_statements.max is full of other databases' entries otherwise)`
+		)
 		const judgedRows = Arr.map(judgedKinds, (k) => rowsOf(drawn, k))
 		const tRows =
 			Arr.reduce(kinds, 0, (sum, k) => sum + rowsOf(drawn, k)) +
@@ -252,9 +320,19 @@ export const runWrites = (
 		/** The statements that wrote T, each one capture of it, each computing the lock ids of its own rows. */
 		const captures =
 			(Arr.isReadonlyArrayNonEmpty(values) ? 1 : 0) + (drawn.breaking === undefined ? 0 : 1)
+		assert.equal(
+			claims,
+			tRows > 0 ? 1 : 0,
+			`${where}: T's delta is claimed from the log once, by its netting, though two parts read it`
+		)
+		assert.equal(
+			nettings,
+			tRows > 0 ? 1 : 0,
+			`${where}: T's delta is netted once, by its netting, though two parts read it`
+		)
 		assert.ok(
-			calls <= captures + 3,
-			`${where}: T's delta is passed over ${calls} times, where each of its ${captures} captures' lock ids of its own rows, its part's claim, its netting and one grouped pass are ${captures + 3} at most`
+			calls <= captures + 4,
+			`${where}: T's delta is passed over ${calls} times, where each of its ${captures} captures' lock ids of its own rows, its netting's claim and netting, the first part's one grouped pass and Paired's part's one selection are ${captures + 4} at most`
 		)
 		assert.equal(
 			grouped,
@@ -282,6 +360,12 @@ export const runWrites = (
 					: "an upkeep whose selection holds no written row"
 			)
 		}
+		const pairedRows = yield* rowsIn(session, names.table(paired))
+		assert.equal(
+			pairedRows,
+			rowsOf(drawn, 1),
+			`${where}: Paired holds a row of each of T's rows of kind 1 the write put`
+		)
 		const keptRows = yield* rowsIn(session, names.table(kept))
 		assert.equal(
 			keptRows,

@@ -379,6 +379,7 @@ export const builtinFunctions = {
 	range_minus_multi: { reach: "row", volatility: "IMMUTABLE" },
 	unnest: { reach: "set", volatility: "IMMUTABLE" },
 	cardinality: { reach: "row", volatility: "IMMUTABLE" },
+	array_position: { reach: "row", volatility: "IMMUTABLE" },
 	string_to_array: { reach: "row", volatility: "IMMUTABLE" },
 	regexp_split_to_table: { reach: "row", volatility: "IMMUTABLE" },
 	ascii: { reach: "row", volatility: "IMMUTABLE" },
