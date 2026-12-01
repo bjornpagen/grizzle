@@ -13,10 +13,12 @@
  * A writable entry's rows are exactly the head projections of its target's facts that isMember holds in it: over the
  * documents worlds' writable entries and drawn realities and sessions, entryRows and isMember agree.
  *
- * A role relation's field set is a key exactly where grizzle's logical analysis proves the read that binds it at most
- * one row (entryKeyed against the empty key among the compiled template's analyzed root's logical keys, ir/rel.ts
- * MetaSpec), over drawn installations of the documents base, each of which the builder must build: a drawn installation
- * it refuses fails the case.
+ * A role relation's field set is a key wherever grizzle's logical analysis proves the read that binds it at most one
+ * row (the empty key among the compiled template's analyzed root's logical keys, ir/rel.ts MetaSpec): a proof is sound,
+ * a key in the relation's plain semantics (session/keys.ts semanticKey), and over the class of keys grizzle
+ * commits to prove (inCommittedClass) it is complete, proved exactly where the semantics keys it. Over drawn
+ * installations of the documents base, each of which the builder must build: a drawn installation it refuses fails the
+ * case.
  *
  * The draw's weights are explicit: a field's binding is a shared variable three times in eight, a literal twice, and
  * unnamed, another variable or a context field once each; a term of a kind is each bound variable of the kind twice as
@@ -38,7 +40,11 @@ import { pooled } from "#test/support/worlds/generate/domain.ts"
 import { headingOf } from "#test/support/worlds/generate/entries.ts"
 import { docsBase } from "#test/support/worlds/model/bases/docs.ts"
 import { entryRows, evaluateRules, isMember, ruleFaults } from "#test/support/worlds/model/host.ts"
-import { entryKeyed } from "#test/support/worlds/model/session/keys.ts"
+import {
+	entryKeyed,
+	inCommittedClass,
+	semanticKey
+} from "#test/support/worlds/model/session/keys.ts"
 import {
 	answerOf,
 	caseGen,
@@ -50,12 +56,16 @@ import {
 	fieldValue,
 	type HostFeature,
 	hostRows,
+	keyReason,
+	keysSituations,
 	keysSpace,
+	membershipSituations,
 	referenceRows,
 	rulesOfShape,
 	schema,
 	situations,
 	stateOf,
+	viewSituations,
 	worldGen,
 	writableEntries
 } from "#test/unit/world-model/host.fixtures.ts"
@@ -117,15 +127,13 @@ export const theWorldsModelsHostSemanticsEvaluatesEveryDrawnRuleSetAsTheReferenc
  * The worlds model's host semantics holds in a writable entry exactly the target facts whose head projections are its
  * rows.
  *
- * Budget: its suite's count before the conversion (unit/world-model/host membership: 100 independent cases and 0
- * steered, Vitest at grizzle 4ca3036a).
+ * Both situations are aimed: a witness pending one reads a world whose tenant's documents hold one of the tenant's
+ * organization and one of another (host.fixtures.ts worldGen), a member and a non-member of the member's Doc.
  */
 export const theWorldsModelsHostSemanticsHoldsInAWritableEntryExactlyTheTargetFactsWhoseHeadProjectionsAreItsRows =
 	property.explore(worldGen, {
 		needs: {},
-		situations: ["a member", "a non-member"] satisfies ReadonlyArray<
-			Reached<"a member" | "a non-member">
-		>,
+		situations: membershipSituations,
 		check:
 			(_, c: Case<"a member" | "a non-member">) =>
 			({ reality, session }) =>
@@ -160,7 +168,7 @@ export const theWorldsModelsHostSemanticsHoldsInAWritableEntryExactlyTheTargetFa
 			kind: "specification",
 			name: "a writable entry's rows are the head projections of the target facts isMember holds"
 		},
-		budget: { floor: 25, steered: 0 },
+		budget: { floor: 25, steered: membershipSituations.length },
 		kept: [],
 		kills: [
 			{
@@ -176,17 +184,32 @@ export const theWorldsModelsHostSemanticsHoldsInAWritableEntryExactlyTheTargetFa
 
 /**
  * The worlds model's host semantics proves a role relation's field set a key exactly where grizzle's logical analysis
- * proves its read at most one row.
+ * proves its read at most one row, within the class of keys grizzle commits to prove, and every key grizzle proves is
+ * one its semantics holds.
  *
- * Budget: its suite's count before the conversion (unit/world-model/host get keys: 60 independent cases and 0 steered,
- * Vitest at grizzle 4ca3036a).
+ * Two laws, split: soundness, exact everywhere, a key grizzle proves is a key of the relation's plain semantics (a
+ * violation is an engine correctness red, never the model's word); completeness over the committed class, the keys of
+ * primary and declared keys, dependencies through bindings and equalities, a negation as a filter and separated union
+ * arms (session/keys.ts header), proved exactly where the semantics keys them. Outside that class, a view arm its own
+ * negation empties or a union of identical arms, a semantic key grizzle does not prove is a situation noted, never a
+ * failure: grizzle's proofs there are partial (reds/worlds-keys-model-gaps.txt).
+ *
+ * Every situation is aimed (host.fixtures.ts keysAt): an installation holding Doc whole, whose id is a key and whose
+ * words is none; a view of shares beside one organization it matches and negates, which has no row, so its doc is a
+ * key grizzle does not prove; a union of two arms one of which negates what the other matches at the same id, keyed by
+ * the id, a proof beyond the committed class; and a view of one arm twice, keyed by its id by derivation (under set
+ * semantics one arm), which grizzle does not prove. Each reason a semantic key holds beyond the committed rules is a
+ * situation (keyReason). The rotating stream found the split: unions of arms each negating its Doc (seed 0xc076db3f,
+ * case 109), of arms reading Org's plan at one id (TEST_SEED=13, case 52) and of arms one negating what the other
+ * matches (case 277), each keyed by grizzle where the model, which stated the committed rules alone, did not.
  */
 export const theWorldsModelsHostSemanticsProvesARoleRelationsFieldSetAKeyExactlyWhereGrizzlesLogicalAnalysisProvesItsReadAtMostOneRow =
 	property.explore(keysSpace, {
 		needs: {},
-		situations: ["a key", "no key"] satisfies ReadonlyArray<Reached<"a key" | "no key">>,
-		check: (_, c: Case<"a key" | "no key">) => (install) =>
+		situations: keysSituations,
+		check: (_, c: Case<(typeof keysSituations)[number]>) => (install) =>
 			Effect.gen(function* () {
+				c.noteAll(viewSituations(install))
 				const built = yield* Effect.result(buildInstall(install, "worlds_keys"))
 				if (Result.isFailure(built)) {
 					return assert.fail(
@@ -201,11 +224,9 @@ export const theWorldsModelsHostSemanticsProvesARoleRelationsFieldSetAKeyExactly
 					for (const [name, spec] of Rec.toEntries(role.entries)) {
 						const heading = headingOf(install.base, spec)
 						for (const fields of fieldSets(heading)) {
-							const keyed = entryKeyed(
-								install.base,
-								spec,
-								Arr.map(fields, (f) => f.name)
-							)
+							const names = Arr.map(fields, (f) => f.name)
+							const why = semanticKey(install.base, spec, names)
+							const semantic = why !== undefined
 							const value: unknown = Predicate.hasProperty(roleValue.relations, name)
 								? roleValue.relations[name]
 								: undefined
@@ -222,18 +243,30 @@ export const theWorldsModelsHostSemanticsProvesARoleRelationsFieldSetAKeyExactly
 							if (!compiled.ok) {
 								continue
 							}
-							assert.equal(
-								Arr.some(
-									compiled.value.analyzed.roots[0].meta.logicalKeys,
-									(proof) => proof.key.length === 0
-								),
-								keyed,
-								`read of ${role.name}.${name} by ${Arr.join(
-									Arr.map(fields, (f) => f.name),
-									", "
-								)}: the model says ${keyed ? "a key" : "no key"}`
+							const proved = Arr.some(
+								compiled.value.analyzed.roots[0].meta.logicalKeys,
+								(proof) => proof.key.length === 0
 							)
-							c.note(keyed ? "a key" : "no key")
+							const read = `read of ${role.name}.${name} by ${Arr.join(names, ", ")}`
+							assert.ok(
+								!proved || semantic,
+								`${read}: grizzle proves a key its semantics refutes, an unsound proof (an ENGINE correctness red)`
+							)
+							const committed = inCommittedClass(spec) && entryKeyed(install.base, spec, names)
+							if (committed) {
+								assert.ok(
+									proved,
+									`${read}: a key of the class grizzle commits to prove, which it does not prove`
+								)
+							} else if (semantic && !proved) {
+								c.note("a missed proof outside the committed class")
+							} else if (proved) {
+								c.note("a proof beyond the committed class")
+							}
+							c.note(proved ? "a key" : "no key")
+							if (why !== undefined && why !== "committed") {
+								c.note(keyReason[why])
+							}
 						}
 					}
 				}
@@ -242,7 +275,7 @@ export const theWorldsModelsHostSemanticsProvesARoleRelationsFieldSetAKeyExactly
 			kind: "second-implementation",
 			name: "grizzle's logical keys (ir/rel.ts MetaSpec.logicalKeys) of the read the model keys"
 		},
-		budget: { floor: 15, steered: 0 },
+		budget: { floor: 15, steered: keysSituations.length },
 		kept: [
 			{
 				token: ReplayToken(
@@ -254,6 +287,26 @@ export const theWorldsModelsHostSemanticsProvesARoleRelationsFieldSetAKeyExactly
 			}
 		],
 		kills: [
+			{
+				file: "test/support/worlds/model/session/keys.ts",
+				original:
+					"\tArr.some(rule.negations, (negation) =>\n\t\tArr.every(negation, (n) => Arr.some(rule.matches, (o) => impliedBy(n, o)))\n\t)",
+				replacement: "\trule.negations.length < 0",
+				why: "The semantics reads an arm whose negation negates its own match as holding rows: grizzle keys a view of shares beside one organization that does not stand by its doc, which the semantics calls no key, an unsound proof."
+			},
+			{
+				file: "test/support/worlds/model/session/keys.ts",
+				original: "\t\t\tif (isDeepStrictEqual(x.head, y.head)) {\n\t\t\t\tcontinue\n\t\t\t}",
+				replacement: "",
+				why: "The semantics reads no two arms as deriving their heads alike: a view of one arm twice is no key by its id, so no witness reaches a key by derivation."
+			},
+			{
+				file: "test/support/worlds/model/session/keys.ts",
+				original:
+					"\t\t\t\t!negatesOther(x.rule, x.symOf, y.rule, y.symOf) &&\n\t\t\t\t!negatesOther(y.rule, y.symOf, x.rule, x.symOf)",
+				replacement: "\t\t\t\ttrue",
+				why: "The semantics reads no two arms as told apart by a negation: grizzle keys a union of Org's plans where a document names the organization and its zero plan where none does by the id, which the semantics calls no key, an unsound proof."
+			},
 			{
 				file: "packages/engine/src/ir/desc.ts",
 				original:

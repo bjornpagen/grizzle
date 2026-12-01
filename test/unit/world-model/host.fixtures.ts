@@ -1,5 +1,7 @@
 /** What the properties of host.test.ts read: its spaces, models and helpers. */
 
+import { isDeepStrictEqual } from "node:util"
+import { defined } from "@bjornpagen/testing/assert"
 import {
 	type Aimed,
 	aimed,
@@ -55,6 +57,7 @@ import {
 	factKey,
 	impliedNegation
 } from "#test/support/worlds/model/host.ts"
+import type { SemanticKey } from "#test/support/worlds/model/session/keys.ts"
 import { installedRoles } from "#test/support/worlds/model/session/writes.ts"
 import {
 	type Comparison,
@@ -961,11 +964,43 @@ export const caseGen: Aimed<HostCase, HostFeature> = aimed(
 	Arr.map(situations, (feature) => [feature, caseAt(feature)] as const)
 )
 
+/** A world the membership property reads: a reality and a session. */
+type World = Omit<HostCase, "shape">
+
 /** What the membership property draws: a reality and a session. */
-export const worldGen: Gen<Omit<HostCase, "shape">> = (source) => ({
+const drawnWorlds: Gen<World> = (source) => ({
 	reality: source.draw(realityGen),
 	session: source.draw(sessionGen)
 })
+
+/** The situations the membership property must reach. */
+export const membershipSituations = ["a member", "a non-member"] as const
+
+/**
+ * A world whose member's writable Doc, the tenant's documents, holds a member and a non-member: a session holding a
+ * tenant, and a reality holding a document of the tenant's organization beside one of another.
+ */
+const tenantWorld: Gen<World> = (source) => {
+	const seat = source.draw(int(1, pools.org.length))
+	const tenant = defined(pools.org[seat - 1], "the tenant's organization")
+	const other = defined(pools.org[seat % pools.org.length], "another organization")
+	const ofOrg = (org: HostValue) =>
+		knownNonEmpty(
+			Arr.filter(allFactsOf("Doc"), (f) => f["org"] === org),
+			`a document of ${String(org)}`
+		)
+	const facts = [source.draw(element(ofOrg(tenant))), source.draw(element(ofOrg(other)))]
+	return {
+		reality: adjusted(source.draw(realityGen), "Doc", facts, []),
+		session: { ...source.draw(sessionGen), Tenant: { org: tenant, seats: seat } }
+	}
+}
+
+/** Worlds, aimed at both situations by one whose member's writable Doc holds a member and a non-member. */
+export const worldGen: Aimed<World, (typeof membershipSituations)[number]> = aimed(
+	drawnWorlds,
+	Arr.map(membershipSituations, (situation) => [situation, tenantWorld] as const)
+)
 
 /** The documents base built as an application builds it, and the values its rules match. */
 const docsBuilt = await Effect.runPromise(Effect.orDie(buildBase(docsBase, "docs")))
@@ -1092,5 +1127,182 @@ const unionAcrossArmsGen: Gen<InstallSpec> = (source) =>
 		logins: [{ name: "web", roles: ["alpha"] }]
 	})
 
-/** A drawn installation of the documents base, or a union of Doc told apart across its arms (unionAcrossArmsGen). */
-export const keysSpace: Gen<InstallSpec> = oneOf([installGen(docsBase), unionAcrossArmsGen])
+/**
+ * The situations the keys property must reach: both verdicts; a view arm its own negation empties and a union of
+ * identical arms, two forms outside the class of keys grizzle commits to prove; a key grizzle proves beyond that
+ * class; and a key of the plain semantics it does not prove outside it.
+ */
+export const keysSituations = [
+	"a key",
+	"no key",
+	"an arm its own negation empties",
+	"a union of identical arms",
+	"a key of a view with no row",
+	"a key by derivation",
+	"a key of arms told apart by a negation",
+	"a proof beyond the committed class",
+	"a missed proof outside the committed class"
+] as const
+
+type KeysSituation = (typeof keysSituations)[number]
+
+/** The situation each reason a semantic key holds beyond the committed rules reaches (session/keys.ts SemanticKey). */
+export const keyReason: Readonly<Record<Exclude<SemanticKey, "committed">, KeysSituation>> = {
+	"no row": "a key of a view with no row",
+	derived: "a key by derivation",
+	apart: "a key of arms told apart by a negation"
+}
+
+/** An installation whose one role `keeper` holds `entries`. */
+const keeperOf = (entries: InstallSpec["roles"][number]["entries"]): InstallSpec =>
+	installSpec({
+		base: docsBase,
+		roles: [{ name: "keeper", entries, write: [] }],
+		logins: [{ name: "web", roles: ["keeper"] }]
+	})
+
+/**
+ * An installation whose one role holds Doc whole: of its heading's field sets, its id is a key, and its words, which
+ * any number of documents share, is none.
+ */
+const wholeDoc: InstallSpec = keeperOf({ Doc: { kind: "whole", relation: "Doc" } })
+
+/** A variable of a constructed view. */
+const v = (name: string): Term => ({ kind: "var", name })
+
+/** One organization, by its id. */
+const oneOrg: Term = { kind: "literal", value: Arr.headNonEmpty(pools.org) }
+
+/**
+ * A view of shares beside one organization that does not stand: it matches the organization and negates it, so it has
+ * no row, and its doc, which no key of Share lies within, is a key of it, one grizzle does not prove.
+ */
+const selfNegated: InstallSpec = keeperOf({
+	View0: {
+		kind: "query",
+		rules: [
+			{
+				matches: [
+					{
+						source: { kind: "ordinary", name: "Share" },
+						fields: { doc: v("v_doc"), user: v("v_user") }
+					},
+					{ source: { kind: "ordinary", name: "Org" }, fields: { id: oneOrg, plan: v("w_plan") } }
+				],
+				negations: [[{ source: { kind: "ordinary", name: "Org" }, fields: { id: oneOrg } }]],
+				comparisons: [],
+				head: { doc: v("v_doc"), user: v("v_user") }
+			}
+		]
+	}
+})
+
+/** Org read at its id with its plan. */
+const orgPlan: Occurrence = {
+	source: { kind: "ordinary", name: "Org" },
+	fields: { id: v("v_id"), plan: v("v_plan") }
+}
+
+/**
+ * A view of each organization's plan where a document names it, and of 0 for an organization with a document of its
+ * id where none names it: no head field tells its arms apart, but the second negates what the first matches at the
+ * same id, so the id keys the union, a key grizzle proves beyond the committed class (the rotating stream's case 277).
+ */
+const toldApart: InstallSpec = keeperOf({
+	View0: {
+		kind: "query",
+		rules: [
+			{
+				matches: [
+					orgPlan,
+					{ source: { kind: "ordinary", name: "Doc" }, fields: { org: v("v_id") } }
+				],
+				negations: [],
+				comparisons: [],
+				head: { id: v("v_id"), plan: v("v_plan") }
+			},
+			{
+				matches: [
+					orgPlan,
+					{ source: { kind: "ordinary", name: "Doc" }, fields: { id: v("v_id") } }
+				],
+				negations: [[{ source: { kind: "ordinary", name: "Doc" }, fields: { org: v("v_id") } }]],
+				comparisons: [],
+				head: { id: v("v_id"), plan: { kind: "literal", value: 0 } }
+			}
+		]
+	}
+})
+
+/** A view arm of each document's id and organization, which its id keys. */
+const docOrgArm: Rule = {
+	matches: [
+		{ source: { kind: "ordinary", name: "Doc" }, fields: { id: v("v_id"), org: v("w_org") } }
+	],
+	negations: [],
+	comparisons: [],
+	head: { id: v("v_id"), org_via: v("w_org") }
+}
+
+/**
+ * A view of one arm twice: under set semantics one arm, which its id keys, though no head field tells its arms apart;
+ * grizzle, which commits to keys of separated arms, proves none (reds/union-identical-arms.txt).
+ */
+const twinArms: InstallSpec = keeperOf({ View0: { kind: "query", rules: [docOrgArm, docOrgArm] } })
+
+/** The installation that reaches a situation, each built for it. */
+const keysAt = (situation: KeysSituation): InstallSpec => {
+	switch (situation) {
+		case "a key":
+		case "no key":
+			return wholeDoc
+		case "an arm its own negation empties":
+		case "a key of a view with no row":
+			return selfNegated
+		case "a key of arms told apart by a negation":
+		case "a proof beyond the committed class":
+			return toldApart
+		case "a union of identical arms":
+		case "a key by derivation":
+		case "a missed proof outside the committed class":
+			return twinArms
+	}
+}
+
+/** The structural situations an installation's views hold: an arm negating one of its own matches, identical arms. */
+export const viewSituations = (install: InstallSpec): ReadonlyArray<KeysSituation> => {
+	const rules = Arr.flatMap(install.roles, (role) =>
+		Arr.flatMap(Rec.values(role.entries), (e) => (e.kind === "query" ? [e.rules] : []))
+	)
+	const selfNegating = Arr.some(rules, (rs) =>
+		Arr.some(rs, (r) =>
+			Arr.some(r.negations, (n) =>
+				Arr.every(n, (o) =>
+					Arr.some(
+						r.matches,
+						(m) =>
+							isDeepStrictEqual(m.source, o.source) &&
+							Arr.every(Rec.toEntries(o.fields), ([f, t]) => isDeepStrictEqual(m.fields[f], t))
+					)
+				)
+			)
+		)
+	)
+	const twins = Arr.some(rules, (rs) =>
+		Arr.some(rs, (r, i) => Arr.some(rs.slice(i + 1), (q) => isDeepStrictEqual(q, r)))
+	)
+	return [
+		...(selfNegating ? (["an arm its own negation empties"] as const) : []),
+		...(twins ? (["a union of identical arms"] as const) : [])
+	]
+}
+
+/**
+ * A drawn installation of the documents base, or a union of Doc told apart across its arms (unionAcrossArmsGen); aimed
+ * at both verdicts by an installation holding Doc whole (wholeDoc), and at each view situation by a view built for it
+ * (keysAt).
+ */
+export const keysSpace: Aimed<InstallSpec, KeysSituation> = aimed(
+	oneOf([installGen(docsBase), unionAcrossArmsGen]),
+	Arr.map(keysSituations, (situation) => [situation, constant(keysAt(situation))] as const)
+)

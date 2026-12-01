@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util"
 import { Array as Arr, Option, Order, Record as Rec } from "effect"
 import { valueText } from "#test/support/laws/model.ts"
 import { relationSpecOf } from "#test/support/worlds/model/session/state.ts"
@@ -41,6 +42,25 @@ import type {
  *   equalities, the columns fixed alike and the union keys.
  *
  * grizzle finds every minimal key of the dependencies it states, with no bound, and so does the model.
+ *
+ * Those rules are the class of keys grizzle commits to prove (inCommittedClass): keys of primary and declared keys,
+ * dependencies through matches and their literal, variable and context bindings and equalities, a negation as a
+ * filter alone, and a union's arms told apart by their separators. Over a role relation of that class grizzle proves
+ * exactly the keys entryKeyed states. Beyond it the model states the plain semantics (semanticKey), which every
+ * key grizzle proves must meet, and which grizzle need not reach:
+ *
+ * - A rule with no row: one of its negations negates only occurrences its own matches imply (each a match's source,
+ *   every field it binds bound to the match's term there), so every binding its body makes is one the negation refuses. A union's arm with no row contributes none; a world relation every arm of which
+ *   has no row is empty, and a read of it is at most one row whatever it binds.
+ * - A key by derivation: the read binds the fields, and every arm derives every head field from them through its
+ *   sources' keys (a source's one fact at its key's values, the empty key for a context) and its equalities, so a row
+ *   of one arm is a function of the fields; and every two arms derive their heads alike, or are told apart, one negating
+ *   occurrences the other matches at the same derived terms, so no row of one agrees with a row of the other at the
+ *   fields. Two rows agreeing at the fields agree everywhere. Under set semantics identical arms are one arm, and they
+ *   derive alike.
+ *
+ * A world relation is of the committed class when no arm of it has no row and no two of its arms are identical; a key
+ * of the committed class is one entryKeyed states of such a relation.
  */
 
 /** A relation's minimal keys as grizzle proves them, each in heading order. */
@@ -496,6 +516,177 @@ const rulesKeys = (base: BaseSpec, rules: Arr.NonEmptyReadonlyArray<Rule>): Keys
 	)
 }
 
+/** Whether two occurrences' terms at a field are one term: one variable, one literal, one handle or one context field. */
+const sameTerm = (a: Term, b: Term): boolean => isDeepStrictEqual(a, b)
+
+/**
+ * Whether a negated occurrence holds of every fact a positive one matches: both read one source, and each field the
+ * negated one binds is one the positive one binds to the same term, so the fact the positive occurrence matches is one
+ * the negated occurrence finds.
+ */
+const impliedBy = (negated: Occurrence, positive: Occurrence): boolean =>
+	isDeepStrictEqual(negated.source, positive.source) &&
+	Arr.every(Rec.toEntries(negated.fields), ([field, term]) =>
+		Option.exists(Option.fromNullishOr(positive.fields[field]), (t) => sameTerm(t, term))
+	)
+
+/** Whether a rule has no row: one of its negations negates only occurrences its own matches imply (impliedBy). */
+const emptied = (rule: Rule): boolean =>
+	Arr.some(rule.negations, (negation) =>
+		Arr.every(negation, (n) => Arr.some(rule.matches, (o) => impliedBy(n, o)))
+	)
+
+/** A union's arms as its plain semantics reads them: those holding rows (emptied). */
+const semanticArms = (rules: ReadonlyArray<Rule>): ReadonlyArray<Rule> =>
+	Arr.filter(rules, (r) => !emptied(r))
+
+/**
+ * The values a rule's evaluation gives its terms, as symbols, where the read binds `fields`: a bound field's own value,
+ * a constant, a context's field, or a column of a source's one fact at its key's values, each column of one of its
+ * keys bound to a known symbol (context sources have the empty key); a variable equated to a known one takes its
+ * value. None for a term nothing determines. Every source's dependencies hold of the database whatever arm reads it,
+ * so two arms giving a term one symbol give it one value.
+ */
+const derivation = (
+	base: BaseSpec,
+	rule: Rule,
+	fields: ReadonlyArray<string>
+): ((t: Term) => string | undefined) => {
+	const known = new Map<string, string>()
+	const symOf = (t: Term): string | undefined => {
+		switch (t.kind) {
+			case "var":
+				return known.get(t.name)
+			case "literal":
+				return `literal ${valueText(t.value)}`
+			case "handle":
+				return `handle ${t.closed}.${t.member}`
+			case "context":
+				return `context ${t.context}.${t.field}`
+		}
+	}
+	const learn = (t: Term, sym: string): boolean => {
+		if (t.kind !== "var" || known.has(t.name)) {
+			return false
+		}
+		known.set(t.name, sym)
+		return true
+	}
+	for (const field of canonical(fields)) {
+		const t = rule.head[field]
+		if (t !== undefined) {
+			learn(t, `bound ${field}`)
+		}
+	}
+	for (let changed = true; changed;) {
+		changed = false
+		for (const c of rule.comparisons) {
+			if (c.op === "=") {
+				const [l, r] = [symOf(c.left), symOf(c.right)]
+				changed =
+					(r !== undefined && learn(c.left, r)) || (l !== undefined && learn(c.right, l)) || changed
+			}
+		}
+		for (const o of rule.matches) {
+			for (const key of sourceKeys(base, o.source)) {
+				const at = Arr.map(canonical(key), (k) => {
+					const t = o.fields[k]
+					return t === undefined ? undefined : symOf(t)
+				})
+				if (Arr.some(at, (x) => x === undefined)) {
+					continue
+				}
+				const fact = `${o.source.kind} ${o.source.name}(${Arr.join(
+					Arr.map(canonical(key), (k, i) => `${k}=${at[i] ?? ""}`),
+					","
+				)})`
+				for (const [field, t] of Rec.toEntries(o.fields)) {
+					changed = learn(t, `${fact}.${field}`) || changed
+				}
+			}
+		}
+	}
+	return symOf
+}
+
+/** A rule's head fields' symbols in canonical order (derivation). */
+const headOf = (
+	rule: Rule,
+	symOf: (t: Term) => string | undefined
+): ReadonlyArray<string | undefined> =>
+	Arr.map(canonical(Rec.keys(rule.head)), (h) => {
+		const t = rule.head[h]
+		return t === undefined ? undefined : symOf(t)
+	})
+
+/**
+ * Whether arm `a` refuses every row arm `b` holds at the fields: one of a's negations negates only occurrences b
+ * matches, each field of each negated occurrence one the match binds to a term of b's symbol for it.
+ */
+const negatesOther = (
+	a: Rule,
+	symA: (t: Term) => string | undefined,
+	b: Rule,
+	symB: (t: Term) => string | undefined
+): boolean =>
+	Arr.some(a.negations, (negation) =>
+		Arr.every(negation, (n) =>
+			Arr.some(
+				b.matches,
+				(m) =>
+					isDeepStrictEqual(m.source, n.source) &&
+					Arr.every(Rec.toEntries(n.fields), ([field, term]) => {
+						const at = m.fields[field]
+						const x = symA(term)
+						return at !== undefined && x !== undefined && symB(at) === x
+					})
+			)
+		)
+	)
+
+/**
+ * How `fields` key a union beyond the committed rules, by derivation: every arm derives every head field from them
+ * (derivation); and every two arms derive their heads alike ("derived"), or some two are told apart by a negation, one
+ * refusing every row the other holds at those fields, the rest alike ("apart"). None where neither holds.
+ */
+const derivedKey = (
+	base: BaseSpec,
+	arms: Arr.NonEmptyReadonlyArray<Rule>,
+	fields: ReadonlyArray<string>
+): "derived" | "apart" | undefined => {
+	const read = Arr.map(arms, (rule) => {
+		const symOf = derivation(base, rule, fields)
+		return { rule, symOf, head: headOf(rule, symOf) }
+	})
+	if (!Arr.every(read, (r) => Arr.every(r.head, (x) => x !== undefined))) {
+		return undefined
+	}
+	let told = false
+	for (const [i, x] of read.entries()) {
+		for (const y of read.slice(i + 1)) {
+			if (isDeepStrictEqual(x.head, y.head)) {
+				continue
+			}
+			if (
+				!negatesOther(x.rule, x.symOf, y.rule, y.symOf) &&
+				!negatesOther(y.rule, y.symOf, x.rule, x.symOf)
+			) {
+				return undefined
+			}
+			told = true
+		}
+	}
+	return told ? "apart" : "derived"
+}
+
+/** Whether a role relation is of the class of keys grizzle commits to prove (see the header). */
+export const inCommittedClass = (entry: EntrySpec): boolean =>
+	entry.kind === "whole" ||
+	(semanticArms(entry.rules).length === entry.rules.length &&
+		!Arr.some(entry.rules, (r, i) =>
+			Arr.some(entry.rules.slice(i + 1), (q) => isDeepStrictEqual(q, r))
+		))
+
 /** The keys of a role relation: its relation's for a whole entry, its definition's as a view's for a query entry. */
 const entryKeys = (base: BaseSpec, entry: EntrySpec): Keys =>
 	entry.kind === "query"
@@ -527,4 +718,32 @@ export const entryKeyed = (
 		within(fields, heading) &&
 		(within(heading, fields) || Arr.some(entryKeys(base, entry), (k) => within(k, fields)))
 	)
+}
+
+/** Why a field set is a key of a role relation in its plain semantics (see the header). */
+export type SemanticKey = "committed" | "no row" | "derived" | "apart"
+
+/**
+ * Why a field set of a role relation is a key in its plain semantics, or none (see the header): as entryKeyed states, a
+ * view's definition read without its arms with no row; every field set of a view with no row; or by derivation, its
+ * arms alike or told apart by a negation (derivedKey).
+ */
+export const semanticKey = (
+	base: BaseSpec,
+	entry: EntrySpec,
+	fields: ReadonlyArray<string>
+): SemanticKey | undefined => {
+	if (entry.kind === "whole") {
+		return entryKeyed(base, entry, fields) ? "committed" : undefined
+	}
+	if (!within(fields, headingOf(base, entry))) {
+		return undefined
+	}
+	const live = semanticArms(entry.rules)
+	if (!Arr.isReadonlyArrayNonEmpty(live)) {
+		return "no row"
+	}
+	return entryKeyed(base, { ...entry, rules: live }, fields)
+		? "committed"
+		: derivedKey(base, live, fields)
 }
