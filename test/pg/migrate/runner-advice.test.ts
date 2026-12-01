@@ -17,12 +17,13 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option } from "effect"
-import type { BatchStatement } from "#adapter/wire/batch.ts"
+import { Array as Arr, Effect, Option, String as Str } from "effect"
+import type { StagedStatement } from "#adapter/migrate/session.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { ledgerStatements } from "#compiler/deploy/ledger/ledger.ts"
 import {
-	adviceBefore,
+	adviceAtLastStatement,
+	fileOf,
 	keepingSent,
 	type Migration,
 	matchedIn,
@@ -43,7 +44,6 @@ import {
 } from "#test/support/advice.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { firstCodes } from "#test/support/compile.ts"
-import { sentSql } from "#test/support/flight/scripted.ts"
 import { atName, parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { compile, draftChain, fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
 import {
@@ -96,7 +96,7 @@ export const aMigrationFilesTransactionRunsUnderTheAdviceItsRecordHolds = proper
 							migration === "a reviewer's statement among the recorded ones"
 								? { ...kept, edit: writingAtStructure(reviewer) }
 								: kept
-						const sent: Array<ReadonlyArray<BatchStatement>> = []
+						const sent: Array<ReadonlyArray<StagedStatement>> = []
 						const migrator = yield* openMigrator(s, s.owner)
 						yield* apply(
 							keepingSent(migrator, sent),
@@ -104,7 +104,7 @@ export const aMigrationFilesTransactionRunsUnderTheAdviceItsRecordHolds = proper
 							noFurther
 						)
 						const opened = Arr.flatMap(sent, (t) => {
-							const advice = openingAdvice(t, ledger)
+							const advice = openingAdvice(t)
 							return advice === undefined ? [] : [advice]
 						})
 						const advised = Arr.filter(g.files, (f) => f.advice !== "")
@@ -150,14 +150,15 @@ export const aMigrationFilesTransactionRunsUnderTheAdviceItsRecordHolds = proper
 							)
 						}
 						if (migration === "a reviewer's statement among the recorded ones") {
+							/** The reviewer's statement is the last of each Structure file (writingAtStructure). */
 							const transaction = defined(
-								Arr.findFirst(sent, (t) => Arr.some(t, (st) => sentSql(st) === reviewer)).pipe(
+								Arr.findFirst(sent, (t) => Str.endsWith("-structure.sql")(fileOf(t) ?? "")).pipe(
 									Option.getOrUndefined
 								),
-								"the transaction the reviewer's statement runs in"
+								"the transaction of the Structure file the reviewer's statement ends"
 							)
 							const inForce = defined(
-								adviceBefore(transaction, ledger, reviewer),
+								adviceAtLastStatement(transaction),
 								"the advice in force at the reviewer's statement"
 							)
 							const reviewed = yield* planned(

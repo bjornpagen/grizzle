@@ -362,7 +362,7 @@ export const workloadCase = (
 					const found: Array<string> = []
 					for (const scope of scopes) {
 						const planned = yield* plannedScope(session, scope)
-						const budget = yield* budgetOfScope(session, read, scope)
+						const budget = yield* budgetOfScope(session, read, scope, planned)
 						for (const problem of [...lawsOver(scope, planned), ...budget]) {
 							found.push(problem)
 						}

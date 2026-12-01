@@ -1866,10 +1866,23 @@ export interface ReplayRange {
 	readonly objects: ReadonlyArray<string>
 }
 
-/** A flight's statements as they are sent, in order: a command, whose outcome nothing reads, the replay, whose place the
- * flight's failure is located by, or a catalog query, read through the slot it is sent into. */
+/**
+ * A statement of a drift check's flight, and what it is: a command, whose outcome nothing reads, a statement of the
+ * replay among them, or a read of the catalog query `query`, read through the slot it is sent into. A reader of the
+ * flight reads which it is from here, never from its text.
+ */
+export type FlightStatement =
+	| { readonly kind: "command"; readonly statement: BatchStatement }
+	| {
+			readonly kind: "read"
+			readonly query: CatalogQuery<unknown>
+			readonly statement: BatchStatement
+	  }
+
+/** A flight's statements as they are sent, in order (FlightStatement): a command, the replay, whose place the flight's
+ * failure is located by, or a catalog query. */
 interface Sending {
-	readonly statements: ReadonlyArray<BatchStatement>
+	readonly sent: ReadonlyArray<FlightStatement>
 	readonly command: (sql: EmittedText) => void
 	readonly replay: (texts: ReadonlyArray<ReplayText>) => ReplayRange
 	readonly query: <Row>(query: CatalogQuery<Row>, params: ReadonlyArray<ParamText>) => Slot<Row>
@@ -1887,22 +1900,22 @@ const advised = <A>(flight: Sending, advice: string, read: () => A): A => {
 }
 
 const sending = (): Sending => {
-	const statements: Array<BatchStatement> = []
-	const sent = (statement: BatchStatement): number => statements.push(statement) - 1
+	const flight: Array<FlightStatement> = []
+	const sent = (statement: FlightStatement): number => flight.push(statement) - 1
 	return {
-		statements,
+		sent: flight,
 		command: (sql) => {
-			sent(command(sql))
+			sent({ kind: "command", statement: command(sql) })
 		},
 		replay: (texts) => {
-			const from = statements.length
+			const from = flight.length
 			for (const t of texts) {
-				sent(command(t.text))
+				sent({ kind: "command", statement: command(t.text) })
 			}
 			return { from, objects: Arr.map(texts, (t) => t.object) }
 		},
 		query: (query, params) => {
-			const at = sent(oneShotStatement(query.sql, params))
+			const at = sent({ kind: "read", query, statement: oneShotStatement(query.sql, params) })
 			return {
 				rows: (outcomes) => catalogRows(query, outcomeRows(outcomes, at)),
 				row: (outcomes) => catalogRow(query, outcomeRows(outcomes, at))
@@ -2164,11 +2177,11 @@ export interface DriftReplay {
 
 /**
  * The drift check of a snapshot as its two flights (session.ts alongside): `first`, the reads of the installed
- * database, and `after`, the second flight made of the first's outcomes and of the proofs a read beside it found
+ * database, each statement with what it is (FlightStatement), and `after`, the second flight made of the first's outcomes and of the proofs a read beside it found
  * (proofRowsQuery), by object.
  */
 export interface DriftCheck {
-	readonly first: ReadonlyArray<BatchStatement>
+	readonly first: ReadonlyArray<FlightStatement>
 	readonly after: (
 		proofs: ReadonlyMap<string, ProofRow>,
 		first: ReadonlyArray<BatchOutcome>
@@ -2365,7 +2378,7 @@ export const driftCheck = (
 				return out
 			})
 		return {
-			first: flight.statements,
+			first: flight.sent,
 			after: (proofs, first) =>
 				Result.gen(function* () {
 					const names: Array<{ scratch: string; schema: string; printed: string }> = []
@@ -2464,7 +2477,10 @@ export const driftCheck = (
 							}
 							return verdict
 						})
-					return { statements: second.statements, value: { replay, read } }
+					return {
+						statements: Arr.map(second.sent, (st) => st.statement),
+						value: { replay, read }
+					}
 				})
 		}
 	})

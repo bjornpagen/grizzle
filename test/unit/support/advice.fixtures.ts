@@ -723,7 +723,8 @@ const read = (cell: unknown): AdvisedPlan => Result.getOrThrow(advisedPlanOf(cel
 /** The probe's statement and its read of node, bound at (doc, f1, f2). */
 const probeStatement: ScopeStatement = {
 	label: "the probe",
-	sql: "SELECT s.v FROM doc d CROSS JOIN LATERAL (SELECT n.v FROM node n WHERE n.doc = d.doc AND n.f1 = 1 AND n.f2 = $2 LIMIT 1) s WHERE d.owner = $1"
+	sql: "SELECT s.v FROM doc d CROSS JOIN LATERAL (SELECT n.v FROM node n WHERE n.doc = d.doc AND n.f1 = 1 AND n.f2 = $2 LIMIT 1) s WHERE d.owner = $1",
+	params: 2
 }
 const nodeRead: BoundRead = {
 	alias: "n",
@@ -811,7 +812,8 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 			[{ ...nodeRead, target: "n" }],
 			{
 				label: "the plain join",
-				sql: "SELECT n.v FROM doc d JOIN node n ON n.doc = d.doc AND n.f1 = 1 AND n.f2 = $2 WHERE d.owner = $1"
+				sql: "SELECT n.v FROM doc d JOIN node n ON n.doc = d.doc AND n.f1 = 1 AND n.f2 = $2 WHERE d.owner = $1",
+				params: 2
 			}
 		),
 		{
@@ -829,7 +831,8 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 			[{ alias: "n", target: "n", bound: ["f1", "f2"], stores: ["f1", "f2"] }],
 			{
 				label: "the plain join",
-				sql: "SELECT n.v FROM doc d JOIN node n ON n.doc = d.doc AND n.f1 = 1 AND n.f2 = $2 WHERE d.owner = $1"
+				sql: "SELECT n.v FROM doc d JOIN node n ON n.doc = d.doc AND n.f1 = 1 AND n.f2 = $2 WHERE d.owner = $1",
+				params: 2
 			}
 		),
 		{
@@ -854,7 +857,8 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 			],
 			{
 				label: "the EXISTS",
-				sql: "SELECT d.doc FROM doc d WHERE d.owner = $1 AND EXISTS (SELECT FROM node n WHERE n.doc = d.doc AND n.f1 = 1 AND n.f2 = 2 LIMIT 1)"
+				sql: "SELECT d.doc FROM doc d WHERE d.owner = $1 AND EXISTS (SELECT FROM node n WHERE n.doc = d.doc AND n.f1 = 1 AND n.f2 = 2 LIMIT 1)",
+				params: 1
 			}
 		),
 		{
@@ -880,11 +884,13 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 			statements: [
 				{
 					label: "the doc read",
-					sql: "SELECT r1.owner FROM public.doc AS r1 WHERE r1.doc = $1::int8"
+					sql: "SELECT r1.owner FROM public.doc AS r1 WHERE r1.doc = $1::int8",
+					params: 1
 				},
 				{
 					label: "the node read",
-					sql: "SELECT r1.v FROM public.node AS r1 WHERE r1.doc = $1::int8 AND r1.f1 = $2::int8 AND r1.f2 = $3::int8"
+					sql: "SELECT r1.v FROM public.node AS r1 WHERE r1.doc = $1::int8 AND r1.f1 = $2::int8 AND r1.f2 = $3::int8",
+					params: 3
 				}
 			],
 			vehicle: {
@@ -916,11 +922,13 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 			statements: [
 				{
 					label: "the doc read",
-					sql: "SELECT r1.owner FROM public.doc AS r1 WHERE r1.doc = $1::int8"
+					sql: "SELECT r1.owner FROM public.doc AS r1 WHERE r1.doc = $1::int8",
+					params: 1
 				},
 				{
 					label: "the owner's docs",
-					sql: "SELECT r2.doc FROM public.doc AS r2 WHERE r2.owner = $1::int8 AND EXISTS (SELECT FROM (SELECT r3.v FROM public.node AS r3 WHERE r3.doc = r2.doc AND r3.f1 = 1::int8 AND r3.f2 = 2::int8 LIMIT 1) AS r4)"
+					sql: "SELECT r2.doc FROM public.doc AS r2 WHERE r2.owner = $1::int8 AND EXISTS (SELECT FROM (SELECT r3.v FROM public.node AS r3 WHERE r3.doc = r2.doc AND r3.f1 = 1::int8 AND r3.f2 = 2::int8 LIMIT 1) AS r4)",
+					params: 1
 				}
 			],
 			vehicle: {
@@ -944,7 +952,8 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 			[{ alias: "r5", target: "r5@r6", bound: ["doc", "f1", "f2"], stores: ["doc", "f1", "f2"] }],
 			{
 				label: "the EXISTS",
-				sql: "SELECT EXISTS (SELECT FROM (SELECT FROM public.node AS r5 WHERE r5.doc = $1::int8 AND r5.f1 = $2::int8 AND r5.f2 = $3::int8 LIMIT 1) AS r6)"
+				sql: "SELECT EXISTS (SELECT FROM (SELECT FROM public.node AS r5 WHERE r5.doc = $1::int8 AND r5.f1 = $2::int8 AND r5.f2 = $3::int8 LIMIT 1) AS r6)",
+				params: 3
 			}
 		),
 		{ inForce: "INDEX_SCAN(r5@r6 public.node_pkey) NO_GATHER(r5@r6)", plans: [read(resultPlan)] }
@@ -961,7 +970,8 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 			],
 			{
 				label: "the delete",
-				sql: "DELETE FROM public.node AS r9 USING ROWS FROM (pg_catalog.unnest($1::int8[]), pg_catalog.unnest($2::int8[]), pg_catalog.unnest($3::int8[])) AS r7(doc, f1, f2) CROSS JOIN LATERAL (SELECT r10.ctid AS tid FROM public.node AS r10 WHERE r10.doc = r7.doc AND r10.f1 = r7.f1 AND r10.f2 = r7.f2 LIMIT 1) AS r8 WHERE r9.ctid = r8.tid"
+				sql: "DELETE FROM public.node AS r9 USING ROWS FROM (pg_catalog.unnest($1::int8[]), pg_catalog.unnest($2::int8[]), pg_catalog.unnest($3::int8[])) AS r7(doc, f1, f2) CROSS JOIN LATERAL (SELECT r10.ctid AS tid FROM public.node AS r10 WHERE r10.doc = r7.doc AND r10.f1 = r7.f1 AND r10.f2 = r7.f2 LIMIT 1) AS r8 WHERE r9.ctid = r8.tid",
+				params: 3
 			}
 		),
 		{
@@ -973,7 +983,8 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 	disabled: [
 		flight("INDEX_SCAN(n public.node_doc_f1) NO_GATHER(n)", ["n"], ["n"], [], [], {
 			label: "the read by v",
-			sql: "SELECT n.f1 FROM node n WHERE n.v = $1::text"
+			sql: "SELECT n.f1 FROM node n WHERE n.v = $1::text",
+			params: 1
 		}),
 		{ inForce: "INDEX_SCAN(n public.node_doc_f1) NO_GATHER(n)", plans: [read(disabledPlan)] }
 	],
@@ -994,7 +1005,8 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 			statements: [
 				{
 					label: "the owner's docs",
-					sql: "SELECT r1.doc FROM public.doc AS r1 WHERE r1.owner = $1::int8 AND EXISTS (SELECT FROM (SELECT FROM public.wn AS r3 WHERE r3.doc = r1.doc AND r3.f1 = 1::int8 LIMIT 1) AS r4) AND EXISTS (SELECT FROM (SELECT FROM public.wn AS r5 WHERE r5.doc = r1.doc AND r5.f1 = 2::int8 AND r5.f2 = 3::int8 LIMIT 1) AS r6)"
+					sql: "SELECT r1.doc FROM public.doc AS r1 WHERE r1.owner = $1::int8 AND EXISTS (SELECT FROM (SELECT FROM public.wn AS r3 WHERE r3.doc = r1.doc AND r3.f1 = 1::int8 LIMIT 1) AS r4) AND EXISTS (SELECT FROM (SELECT FROM public.wn AS r5 WHERE r5.doc = r1.doc AND r5.f1 = 2::int8 AND r5.f2 = 3::int8 LIMIT 1) AS r6)",
+					params: 1
 				}
 			],
 			vehicle: {
@@ -1013,7 +1025,8 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 		{
 			...flight("", ["r1"], ["r1"], [], [], {
 				label: "the catalog read",
-				sql: "SELECT r1.relname FROM pg_catalog.pg_class AS r1 WHERE r1.oid = $1::oid"
+				sql: "SELECT r1.relname FROM pg_catalog.pg_class AS r1 WHERE r1.oid = $1::oid",
+				params: 1
 			}),
 			catalog: ["r1"]
 		},
@@ -1028,7 +1041,8 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 			[{ alias: "r1", target: "r1", bound: ["doc"], stores: ["doc"] }],
 			{
 				label: "the doc read",
-				sql: "SELECT r1.owner FROM public.doc AS r1 WHERE r1.doc = $1::int8"
+				sql: "SELECT r1.owner FROM public.doc AS r1 WHERE r1.doc = $1::int8",
+				params: 1
 			}
 		),
 		{ inForce: "", plans: [read(unadvisedPlan)] }

@@ -39,8 +39,8 @@ import { applyOnSession, checkDrift, readLedger } from "#adapter/migrate/apply.t
 import { LockTableShort } from "#adapter/migrate/errors.ts"
 import type { MigrationTarget } from "#adapter/migrate/input.ts"
 import { statementsFor } from "#adapter/migrate/ledger.ts"
-import { migrationSession } from "#adapter/migrate/session.ts"
-import { type BatchStatement, oneShotStatement } from "#adapter/wire/batch.ts"
+import { migrationSession, proofsStage, type StagedStatement } from "#adapter/migrate/session.ts"
+import { oneShotStatement } from "#adapter/wire/batch.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import { proofStatements } from "#compiler/deploy/ledger/ledger.ts"
@@ -58,14 +58,15 @@ import {
 	indexAmong,
 	outOfLocks,
 	type LockPlace,
+	placeOf,
 	places,
 	reasonAt,
 	refusingAlongside,
-	refusingTransaction
+	refusingTransaction,
+	serverLockTable
 } from "#test/pg/migrate/lock-table.fixtures.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { firstCodes } from "#test/support/compile.ts"
-import { sentSql } from "#test/support/flight/scripted.ts"
 import { atName, parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { draftChain, fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
 import { kept, parsedTarget, reviewedSource } from "#test/support/pg/migrate/support.ts"
@@ -87,13 +88,9 @@ export const lockTable = property.explore(lockSpace, {
 				Effect.gen(function* () {
 					const substrate = yield* Substrate
 					const owner = substrate.owner.role
-					const settings = yield* substrate.admin.queryValues(
-						"SELECT current_setting('max_locks_per_transaction'), current_setting('max_connections'), current_setting('autovacuum_worker_slots'), current_setting('max_worker_processes'), current_setting('max_wal_senders'), current_setting('max_prepared_transactions')",
-						[]
-					)
-					const [locks, connections, autovacuum, workers, senders, prepared] = trusted<
-						readonly [string, string, string, string, string, string]
-					>(defined(settings[0], "the server's settings"))
+					const held = yield* serverLockTable(substrate.admin)
+					const [locks, connections, autovacuum, workers, senders, prepared] =
+						trusted<readonly [string, string, string, string, string, string]>(held)
 					return yield* Effect.scoped(
 						Effect.gen(function* () {
 							const allocated = yield* substrate.schema({ create: false, label: "locks" })
@@ -143,38 +140,27 @@ export const lockTable = property.explore(lockSpace, {
 							const snapshot = target(1).snapshot
 							/** The place the refused statement is at, which `pick` notes. */
 							let place: LockPlace = "the drift check's replay"
-							/** The case's statement among a file transaction's, at the place its text names. */
-							/** The place a statement of a file's transaction is at, by the text its sender sends. */
-							const placeOf = (statement: BatchStatement): LockPlace => {
-								const sql = sentSql(statement)
-								return sql === ledgerStatements.advise.text
-									? "the file's advice"
-									: sql === ledgerStatements.exclusive.text
-										? "the ledger's lock"
-										: sql === ledgerStatements.recordFolder.text ||
-											  sql === ledgerStatements.recordFile.text ||
-											  sql === ledgerStatements.recordHead.text
-											? "a ledger row"
-											: "a file's statement"
-							}
-							const pick = (statements: ReadonlyArray<BatchStatement>): number => {
+							/** The case's statement among a file transaction's, at the place its stage names (placeOf). */
+							const pick = (statements: ReadonlyArray<StagedStatement>): number => {
 								const index =
 									x.kind === "indexed"
 										? indexAmong(x, statements.length)
 										: defined(
-												Arr.findFirstIndex(statements, (st) => placeOf(st) === x.place).pipe(
+												Arr.findFirstIndex(statements, (st) => placeOf(st.stage) === x.place).pipe(
 													Option.getOrUndefined
 												),
 												`a statement of the first file's transaction at ${x.place}`
 											)
-								place = placeOf(defined(statements[index], "the refused statement"))
+								place = placeOf(defined(statements[index], "the refused statement").stage)
 								return index
 							}
 							/** The case's statement among the drift check's replay, where its second flight places it. */
 							const pickReplay = (replay: ReplayRange): number =>
 								replay.from + (x.kind === "indexed" ? indexAmong(x, replay.objects.length) : 0)
 							if (atReplay(x)) {
-								yield* m.transaction([oneShotStatement(proofs.clear.text, [])])
+								yield* m.transaction([
+									{ stage: proofsStage, statement: oneShotStatement(proofs.clear.text, []) }
+								])
 							}
 							const failed = atReplay(x)
 								? yield* Effect.flip(
@@ -296,9 +282,10 @@ export const lockTablePreflight = property.explore(preflightSpace, {
 						)
 						const total = largest + 1
 						const settings = caseSettings(x, total)
+						const held = yield* serverLockTable(substrate.admin)
 						c.note(x.at)
 						const outcome = yield* Effect.result(
-							applyOnSession(answeringLockTable(m, settings), [
+							applyOnSession(answeringLockTable(m, held, settings), [
 								parsedTarget({ snapshot: g.snapshot, folders: [source] })
 							])
 						)

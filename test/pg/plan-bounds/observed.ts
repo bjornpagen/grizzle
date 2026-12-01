@@ -163,7 +163,7 @@ interface Judged {
 const scopeStatements = (
 	sent: Arr.NonEmptyReadonlyArray<Sent>
 ): Arr.NonEmptyReadonlyArray<ScopeStatement> =>
-	Arr.map(sent, (s): ScopeStatement => ({ label: s.name, sql: s.text }))
+	Arr.map(sent, (s): ScopeStatement => ({ label: s.name, sql: s.text, params: s.params }))
 
 /** The plan an EXPLAIN (FORMAT JSON) outcome answered, read for the laws. */
 const planIn = (outcome: BatchOutcome | undefined): Effect.Effect<AdvisedPlan, MalformedAdvice> =>

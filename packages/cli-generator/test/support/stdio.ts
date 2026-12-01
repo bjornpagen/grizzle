@@ -1,5 +1,5 @@
 import { utf8Chunks, utf8Text } from "@bjornpagen/grizzle-text/utf8"
-import { Array as Arr, Data, Effect, Option, Sink, Stream } from "effect"
+import { Array as Arr, type Cause, Data, Effect, Option, Sink, Stream } from "effect"
 
 /** A reading of UTF-8 bytes as text, or a defect where they are none: a harness reading a stream as text has no other. */
 const decoded = (text: string | undefined): Effect.Effect<string> =>
@@ -44,8 +44,10 @@ export const appendingTo = (into: Array<string>) =>
 		into.push(text)
 	})
 
-/** A live stream whose bytes are no UTF-8 text, which ends its reading. */
-class StreamNotUtf8 extends Data.TaggedError("StreamNotUtf8") {}
+/** A live stream whose bytes are no UTF-8 text, which ends its reading; the cause is the decoder's empty reading. */
+class StreamNotUtf8 extends Data.TaggedError("StreamNotUtf8")<{
+	readonly cause: Cause.NoSuchElementError
+}> {}
 
 /**
  * The text a live stream's bytes carry, read as they arrive: decoded across chunk boundaries, so a character two
@@ -58,7 +60,7 @@ export const streamText = <E, R>(
 	Stream.suspend(() => {
 		const reader = utf8Chunks()
 		const read = (text: string | undefined): Effect.Effect<string, StreamNotUtf8> =>
-			Effect.mapError(Effect.fromNullishOr(text), () => new StreamNotUtf8())
+			Effect.mapError(Effect.fromNullishOr(text), (cause) => new StreamNotUtf8({ cause }))
 		return Stream.concat(
 			Stream.mapEffect(bytes, (chunk) => read(reader.chunk(chunk))),
 			Stream.fromEffect(Effect.suspend(() => read(reader.end())))

@@ -1826,6 +1826,17 @@ export const statementParams = (statement: SqlStatement): number => {
 	return highest
 }
 
+/** The parameters an expression binds: its highest placeholder, inside a sub-query of it too, 0 for none (statementParams). */
+export const exprParams = (e: Expr): number => {
+	let highest = 0
+	new Transform(
+		placeholderHooks((p) => {
+			highest = Math.max(highest, p.number)
+		})
+	).expr(e)
+	return highest
+}
+
 /** Whether an expression holds a placeholder anywhere (placeholderHooks), inside a sub-query of it too. */
 export const holdsPlaceholder = (e: Expr): boolean => {
 	let holds = false

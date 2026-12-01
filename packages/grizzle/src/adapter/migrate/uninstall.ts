@@ -11,6 +11,7 @@ import {
 	decidingFailure,
 	type MigrationConnection,
 	type MigrationSession,
+	type MigrationStage,
 	openMigrationSession
 } from "#adapter/migrate/session.ts"
 import { type BatchStatement, oneShotStatement, sentAnswer } from "#adapter/wire/batch.ts"
@@ -203,6 +204,9 @@ const droppedSlots = (slots: ReadonlyArray<string>): BatchStatement => {
 	)
 }
 
+/** The stage of every statement of the uninstall's transaction (MigrationStage `uninstall`). */
+const uninstallStage: MigrationStage = { kind: "uninstall" }
+
 /**
  * The statements of the transaction that drops `publications`, the slots in `database` of the live sources whose
  * decoder logins are among `roles`, wherever their leaders made one, `schemas` and `roles`, in order
@@ -282,12 +286,16 @@ export const uninstall = Effect.fn("uninstall")(function* (input: {
 	const published = Arr.dedupe(publications)
 	const statements = uninstallStatements(published, schemas, roles, session.installation.database)
 	if (Arr.isReadonlyArrayNonEmpty(statements)) {
-		yield* Effect.mapError(session.transaction(statements), (failure) =>
-			stopped(
-				new UninstallRefused({
-					failure: decidingFailure(failure)
-				})
-			)
+		yield* Effect.mapError(
+			session.transaction(
+				Arr.map(statements, (statement) => ({ stage: uninstallStage, statement }))
+			),
+			(failure) =>
+				stopped(
+					new UninstallRefused({
+						failure: decidingFailure(failure)
+					})
+				)
 		)
 	}
 	return { schemas: Arr.sort(schemas, Order.String), roles: Arr.map(roles, (r) => r.role) }

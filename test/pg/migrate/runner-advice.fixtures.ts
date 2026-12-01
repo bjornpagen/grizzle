@@ -1,20 +1,19 @@
 /** What runner-advice.test.ts reads: its schema, the transactions the apply runner sends, and the runner's own rows' scope. */
 
 import { Array as Arr, Option, String as Str } from "effect"
-import type { MigrationSession } from "#adapter/migrate/session.ts"
-import type { BatchStatement } from "#adapter/wire/batch.ts"
+import type { MigrationSession, StagedStatement } from "#adapter/migrate/session.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import type { LedgerStatements } from "#compiler/deploy/ledger/ledger.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, relation, schema, unit } from "#compiler/public/schema.ts"
+import { statementParams } from "#compiler/sql/transform.ts"
 import {
 	type AdvisedPlan,
 	type LawScope,
 	type ScopeStatement,
 	type Supplied
 } from "#test/support/advice.ts"
-import { sentSql } from "#test/support/flight/scripted.ts"
 
 /**
  * The schema: T's facts by document and place, in the unit Document; and, `withOnes`, Ones, those of T whose `a` is one,
@@ -68,29 +67,38 @@ export const writingAtStructure =
 	(file: { readonly name: string; readonly text: string }): string =>
 		Str.endsWith("-structure.sql")(file.name) ? `${file.text}\n\n${statement};\n` : file.text
 
+/** The advice a statement of the runner's plan advice sets (MigrationStage `advice`, LedgerStatements `advise` $1). */
+const adviceOf = (staged: StagedStatement): string => String(staged.statement.params[0])
+
+/** The file a transaction the runner sent records (its file's row, MigrationStage `record`, $3), none for another. */
+export const fileOf = (transaction: ReadonlyArray<StagedStatement>): string | undefined =>
+	Option.getOrUndefined(
+		Option.map(
+			Arr.findFirst(transaction, (s) => s.stage.kind === "record" && s.stage.row === "file"),
+			(s) => String(s.statement.params[2])
+		)
+	)
+
 /**
- * The advice in force at the statement of `transaction` whose text is `sql`, by the sets of it before it (LedgerStatements
- * `advise`), none where no set comes before it or no statement is `sql`.
+ * The advice in force at the last statement of the file `transaction` runs (MigrationStage `statement`), by the sets of
+ * it before it (MigrationStage `advice`), none where the transaction runs no statement of its file or no set comes
+ * before it.
  */
-export const adviceBefore = (
-	transaction: ReadonlyArray<BatchStatement>,
-	ledger: Pick<LedgerStatements, "advise">,
-	sql: string
+export const adviceAtLastStatement = (
+	transaction: ReadonlyArray<StagedStatement>
 ): string | undefined =>
 	Option.getOrUndefined(
 		Option.flatMap(
-			Arr.findFirstIndex(transaction, (st) => sentSql(st) === sql),
+			Arr.findLastIndex(transaction, (s) => s.stage.kind === "statement"),
 			(at) =>
-				Arr.last(
-					Arr.map(
-						Arr.filter(transaction.slice(0, at), (st) => sentSql(st) === ledger.advise.text),
-						(st) => String(st.params[0])
-					)
+				Option.map(
+					Arr.findLast(transaction.slice(0, at), (s) => s.stage.kind === "advice"),
+					adviceOf
 				)
 		)
 	)
 
-/** One statement's scope under the advice `set`: what plans it, its atoms to read off its plan. */
+/** One statement's scope under the advice `set`, `sql` binding no parameter: what plans it, its atoms to read off its plan. */
 export const statementScope = (label: string, sql: string, set: string): LawScope => ({
 	label,
 	sends: "sent",
@@ -100,14 +108,14 @@ export const statementScope = (label: string, sql: string, set: string): LawScop
 	levels: [],
 	reads: [],
 	catalog: [],
-	statements: [{ label, sql }],
+	statements: [{ label, sql, params: 0 }],
 	vehicle: { kind: "flight", advice: set }
 })
 
 /** `m`, each transaction it sends kept in `sent`, in order, as the runner sends it. */
 export const keepingSent = (
 	m: MigrationSession,
-	sent: Array<ReadonlyArray<BatchStatement>>
+	sent: Array<ReadonlyArray<StagedStatement>>
 ): MigrationSession => ({
 	installation: m.installation,
 	apart: m.apart,
@@ -118,15 +126,10 @@ export const keepingSent = (
 	}
 })
 
-/** The advice a transaction the runner sent opens with (LedgerStatements `advise`), none where it opens otherwise. */
-export const openingAdvice = (
-	transaction: ReadonlyArray<BatchStatement>,
-	ledger: Pick<LedgerStatements, "advise">
-): string | undefined => {
+/** The advice a transaction the runner sent opens with (MigrationStage `advice`), none where it opens otherwise. */
+export const openingAdvice = (transaction: ReadonlyArray<StagedStatement>): string | undefined => {
 	const [first] = transaction
-	return first === undefined || sentSql(first) !== ledger.advise.text
-		? undefined
-		: String(first.params[0])
+	return first === undefined || first.stage.kind !== "advice" ? undefined : adviceOf(first)
 }
 
 /**
@@ -148,7 +151,11 @@ export const rowsScope = (
 	catalog: [],
 	statements: Arr.map(
 		[ledger.recordFolder, ledger.recordFile, ledger.recordHead, ledger.redraftFolder] as const,
-		(e, at): ScopeStatement => ({ label: `row ${at + 1}`, sql: String(e.text) })
+		(e, at): ScopeStatement => ({
+			label: `row ${at + 1}`,
+			sql: String(e.text),
+			params: statementParams(e.bound)
+		})
 	),
 	vehicle: { kind: "flight", advice: set }
 })

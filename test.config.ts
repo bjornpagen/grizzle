@@ -96,7 +96,7 @@ const smallStackModules: ReadonlyArray<string> = [
  * alone, its grizzle tier on the same cluster.
  */
 export default defineRunner({
-	budget: { kind: "cpu", run: runBudgetMillis, import: importBudgetMillis },
+	budget: { run: runBudgetMillis, import: importBudgetMillis },
 	include: ["test/**/*.test.ts", "packages/cli-generator/test/**/*.test.ts"],
 	smallStack: smallStackModules,
 	conditions: [],

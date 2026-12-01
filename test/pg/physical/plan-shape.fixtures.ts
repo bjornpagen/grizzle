@@ -464,7 +464,7 @@ export const shapeCase = (sketch: ShapeSketch, note: (feature: PlanShapeFeature)
 							for (const problem of lawsOver(scope, planned)) {
 								found.push(problem)
 							}
-							const budget = yield* budgetOfScope(session, read, scope)
+							const budget = yield* budgetOfScope(session, read, scope, planned)
 							for (const problem of budget) {
 								found.push(problem)
 							}

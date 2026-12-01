@@ -1,8 +1,8 @@
 /** What the properties of lock-table.test.ts read: its spaces, models and helpers. */
 
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, defined } from "@bjornpagen/testing/assert"
 import { aimed, constant, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, Option, Result, String as Str } from "effect"
+import { Array as Arr, Effect, Option, Result } from "effect"
 import type { DriftReplay, ReplayRange } from "#adapter/admission/drift.ts"
 import { BatchRefused, ServerError } from "#adapter/errors/failures.ts"
 import { LockTableExhausted, type MigrateError } from "#adapter/migrate/errors.ts"
@@ -12,13 +12,13 @@ import {
 	lockTableOf,
 	specialWorkerProcesses
 } from "#adapter/migrate/locks.ts"
-import type { MigrationSession } from "#adapter/migrate/session.ts"
+import type { MigrationSession, MigrationStage, StagedStatement } from "#adapter/migrate/session.ts"
 import { type BatchStatement, oneShotStatement } from "#adapter/wire/batch.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import { C } from "#compiler/plan/catalog.ts"
 import { emitCatalog } from "#compiler/plan/common.ts"
-import { sentSql } from "#test/support/flight/scripted.ts"
+import type { PgConnection } from "#test/support/pg.ts"
 import { outputText } from "#test/support/wire.ts"
 
 export const places = [
@@ -111,12 +111,34 @@ const replaced = (
 ): ReadonlyArray<BatchStatement> => Arr.map(statements, (s, i) => (i === index ? refused : s))
 
 /**
+ * The place a statement of a shop file's transaction stands at, by the stage the runner sends it at (adapter/migrate/
+ * session.ts MigrationStage), never by its text: a shop's file has no data step, so no bracket's laws, and a file's
+ * transaction records no proofs and uninstalls nothing.
+ */
+export const placeOf = (stage: MigrationStage): LockPlace => {
+	switch (stage.kind) {
+		case "advice":
+			return "the file's advice"
+		case "lock":
+			return "the ledger's lock"
+		case "statement":
+			return "a file's statement"
+		case "record":
+			return "a ledger row"
+		case "laws":
+		case "proofs":
+		case "uninstall":
+			throw new Error(`a shop file's transaction sends no statement at the stage ${stage.kind}`)
+	}
+}
+
+/**
  * `m`, whose first transaction is refused at the statement `pick` chooses among its statements, answered as the
  * server's 53200.
  */
 export const refusingTransaction = (
 	m: MigrationSession,
-	pick: (statements: ReadonlyArray<BatchStatement>) => number
+	pick: (statements: ReadonlyArray<StagedStatement>) => number
 ): MigrationSession => {
 	let armed = true
 	return {
@@ -129,7 +151,8 @@ export const refusingTransaction = (
 			}
 			armed = false
 			const index = pick(statements)
-			return Effect.mapError(m.transaction(replaced(statements, index)), (failure) =>
+			const sent = Arr.map(statements, (s, i) => (i === index ? { ...s, statement: refused } : s))
+			return Effect.mapError(m.transaction(sent), (failure) =>
 				failure._tag === "BatchRefused" && failure.index === index
 					? new BatchRefused({ index, failure: outOfLocks })
 					: failure
@@ -214,14 +237,26 @@ export const reasonAt: { readonly [P in LockPlace]: MigrateError["reason"]["_tag
 	"the drift check's replay": "DriftUnchecked"
 }
 
+/** The server's six settings that size its lock table, as it reports them, in the order of LockTableSettings' fields. */
+export const serverLockTable = (admin: PgConnection) =>
+	Effect.map(
+		admin.queryValues(
+			"SELECT current_setting('max_locks_per_transaction'), current_setting('max_connections'), current_setting('autovacuum_worker_slots'), current_setting('max_worker_processes'), current_setting('max_wal_senders'), current_setting('max_prepared_transactions')",
+			[]
+		),
+		(rows) => Arr.map(defined(rows[0], "the server's settings"), String)
+	)
+
 /**
  * `m`, whose survey reads the server's lock-table settings as `table` (adapter/migrate/locks.ts lockTableColumns, the
- * last cells of the survey's first row, one per setting): every other answer as the server gave it. The cells are
- * written in the order the survey reads them back (lockTableOf), so a reordered survey fails here, never as a swapped
- * setting.
+ * last cells of a row, one per setting): the answer whose row ends with the server's own settings, `held`
+ * (serverLockTable), is the survey's read of them, never picked by its statement's text; every other answer as the
+ * server gave it. The cells are written in the order the survey reads them back (lockTableOf), so a reordered survey
+ * fails here, never as a swapped setting.
  */
 export const answeringLockTable = (
 	m: MigrationSession,
+	held: ReadonlyArray<string>,
 	table: LockTableSettings
 ): MigrationSession => {
 	const cells = Arr.map(
@@ -245,10 +280,12 @@ export const answeringLockTable = (
 		...m,
 		apart: (statements) =>
 			Effect.map(m.apart(statements), (answers) =>
-				Arr.map(answers, (answer, i) => {
-					const statement = statements[i]
-					return statement !== undefined &&
-						Str.includes("max_locks_per_transaction")(sentSql(statement))
+				Arr.map(answers, (answer) => {
+					const tail = Result.match(answer, {
+						onFailure: () => [],
+						onSuccess: (outcome) => outcome.rows[0]?.slice(-lockTableColumns.length) ?? []
+					})
+					return tail.length === held.length && Arr.every(tail, (cell, i) => cell === held[i])
 						? Result.map(answer, (outcome) => ({
 								...outcome,
 								rows: Arr.map(outcome.rows, (row) => [

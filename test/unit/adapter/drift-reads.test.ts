@@ -73,7 +73,7 @@ export const aDriftCheckReadsEachJudgedSchemasDescriptionOnceAFlight = property.
 				const snapshot = defined(chain[v.version - 1], "a drafted version")
 				const check = succeeded(driftCheck(snapshot, stemsInstallation, []))
 				const read = Arr.flatMap(check.first, (s) =>
-					s._tag === "oneShot" && s.sql === descriptions.sql ? [String(s.params[0])] : []
+					s.kind === "read" && s.query === descriptions ? [String(s.statement.params[0])] : []
 				)
 				assert.deepEqual(
 					read,

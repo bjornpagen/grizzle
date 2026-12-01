@@ -102,8 +102,9 @@ export const ledgerMachine = property.explore(ledgerSpace(ledgerShape), {
 		{
 			file: "packages/grizzle/src/adapter/migrate/apply.ts",
 			original:
-				"\t\toneShotStatement(statements.recordFile.text, fileParams(folder, file)),\n\t\toneShotStatement(statements.recordHead.text, headParams(folder, file.ordinal))\n",
-			replacement: "\t\toneShotStatement(statements.recordFile.text, fileParams(folder, file))\n",
+				'\t\trecordOf("file", oneShotStatement(statements.recordFile.text, fileParams(folder, file))),\n\t\trecordOf("head", oneShotStatement(statements.recordHead.text, headParams(folder, file.ordinal)))\n',
+			replacement:
+				'\t\trecordOf("file", oneShotStatement(statements.recordFile.text, fileParams(folder, file)))\n',
 			why: "A file's transaction records its row and leaves the ledger's head as it stood: a folder's files committed, the guard still reads its head unwritten or the folder before, so it refuses the Db at the target the ledger reached."
 		}
 	]

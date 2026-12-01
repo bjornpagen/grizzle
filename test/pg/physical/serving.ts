@@ -727,7 +727,7 @@ const probeProblems = (judging: Judging, request: IndexRequest, host: IndexRef) 
 			label,
 			"every",
 			plan,
-			[{ label: "its probe", sql: probe.sql }],
+			[{ label: "its probe", sql: probe.sql, params: probe.values.length }],
 			printAdvice(plan)
 		)
 		const planned = yield* plannedScope(session, scope)

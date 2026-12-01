@@ -75,7 +75,7 @@ import {
 	type OracleTemplate,
 	withConservative
 } from "#test/support/conservative.ts"
-import { ledgerPrologue } from "#test/support/flight/model.ts"
+import { ledgerPrologue, prologueStepOf } from "#test/support/flight/model.ts"
 import { type Installed, installGenerated } from "#test/support/install-migrate.ts"
 import { renamed } from "#test/support/installed.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
@@ -542,15 +542,11 @@ export const runtimeSession = Effect.fn("runtimeSession")(function* <S>(
 			runtime.flights++
 			appendAll(
 				recorded,
-				Arr.filterMap(pipeline, (query) => {
-					if (query._tag !== "prepared") {
-						return Result.failVoid
-					}
-					const sql = query.text.sql
-					return sql !== prologue.fence.text.sql && sql !== prologue.enter.sql
-						? Result.succeed({ sql, params: textsOfParams(query.params) })
+				Arr.filterMap(pipeline, (query) =>
+					query._tag === "prepared" && prologueStepOf(prologue, query) === undefined
+						? Result.succeed({ sql: query.text.sql, params: textsOfParams(query.params) })
 						: Result.failVoid
-				})
+				)
 			)
 			session.send(pipeline, onAnswer, onEnd, onCut)
 		}

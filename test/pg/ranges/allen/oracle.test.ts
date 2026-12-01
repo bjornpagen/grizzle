@@ -8,8 +8,8 @@
  */
 
 import { ReplayToken, property } from "@bjornpagen/testing/property"
-import { regex } from "arkregex"
 import { Array as Arr, Effect, Formatter, Option, Result } from "effect"
+import type { SqlStatement } from "#compiler/sql/ast.ts"
 import {
 	printRangeCase,
 	referenceRows,
@@ -22,6 +22,7 @@ import {
 	rangeVariantOf
 } from "#test/support/oracle/gen/ranges.ts"
 import { PropertyFailed, seatedOracleProperty } from "#test/support/oracle/runner.ts"
+import { sentExprs } from "#test/support/sent.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 
 import {
@@ -35,6 +36,16 @@ import {
 	sameRowSet,
 	oracleRanges
 } from "#test/pg/ranges/allen/oracle.fixtures.ts"
+
+/** How many calls of lower() or upper(), a range's endpoints, `statement` makes, at any depth (sent.ts sentExprs). */
+const endpointCalls = (statement: SqlStatement): number =>
+	Arr.filter(
+		sentExprs(statement),
+		(e) =>
+			e.kind === "call" &&
+			e.fn.kind === "builtin" &&
+			(e.fn.name === "lower" || e.fn.name === "upper")
+	).length
 
 /**
  * Generated range queries against the reference agree with the reference in both artifacts on Allen and pointIn cases,
@@ -101,7 +112,7 @@ export const generatedRangeQueriesAgainstTheReferenceAgreeWithTheReferenceInBoth
 								return [main.failure]
 							}
 							const { spec, rows } = main.success
-							if (regex("\\b(lower|upper)\\(").test(spec.sql)) {
+							if (endpointCalls(template.runs[artifact].statement.sql.bound) > 0) {
 								problems.push(`${artifact}: lower() or upper()`)
 							}
 							const got = rowsAs(spec, rows, columns)

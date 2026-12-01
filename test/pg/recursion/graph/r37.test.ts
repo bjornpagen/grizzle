@@ -28,6 +28,7 @@ import {
 import {
 	advisedExplain,
 	caseTransaction,
+	emittedSent,
 	flightScope,
 	inState,
 	lawsHold,
@@ -166,7 +167,7 @@ export const r37ARecursiveAttachmentSeededOnceFromTheParentKeysReadsOnlyTheEdges
 									const resolve = installation.resolve
 									const scope = flightScope(
 										"the seeded attachment",
-										[statement.sql],
+										[emittedSent(statement.sql)],
 										resolve,
 										printAdvice(resolvePlan(statement.sql.plan, resolve))
 									)

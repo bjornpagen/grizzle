@@ -1,4 +1,4 @@
-import { type Array as Arr, Effect, Result, type Scope } from "effect"
+import { Array as Arr, Effect, Result, type Scope } from "effect"
 import {
 	type BatchFailure,
 	type CatalogRowRefused,
@@ -81,12 +81,45 @@ export interface MigrationSession {
 		transaction: Uncommitting
 	) => Effect.Effect<Alongside<A, E>, ConnectionLost | DriverFailure | InputTooLarge>
 	/**
-	 * One step of statements in one transaction that ends with COMMIT: a transactional file with its ledger rows, or a
-	 * ledger record alone.
+	 * One step of statements in one transaction that ends with COMMIT, each at its stage: a transactional file with its
+	 * ledger rows, a ledger record alone, the drift proofs, or an uninstall's drops. A failure's index is the index of
+	 * the statement among `statements`.
 	 */
 	readonly transaction: (
-		statements: ReadonlyArray<BatchStatement>
+		statements: ReadonlyArray<StagedStatement>
 	) => Effect.Effect<void, BatchFailure | InputTooLarge>
+}
+
+/**
+ * What a statement of a migration's transaction is, as the runner that builds it states it (apply.ts runFile,
+ * recordFolderRow and recordProofs, uninstall.ts): what the server's refusal of it is, and what any reader of the
+ * transaction reads it by, never its text.
+ * - `advice`: the plan advice the file's statements run under (LedgerStatements `advise`), the record's set first and
+ *   set again around a reviewer's statement;
+ * - `lock`: the ledger's lock (LedgerStatements `exclusive`), or a guard's dropping before the file's statements, a
+ *   refusal the ledger left unlocked;
+ * - `statement`: the file's statement at `index`, which its laws can break;
+ * - `laws`: the bracket's statements after the file's, its deferred laws made immediate and its re-checks
+ *   (physical/ddl/immutable.ts dataStepBracket), a refusal the file's laws' as its COMMIT's is;
+ * - `record`: a row of the ledger, `row` the one it writes: its folder's, its file's, its head, or a redraft's re-record
+ *   of its folder (LedgerStatements `recordFolder`, `recordFile`, `recordHead`, `redraftFolder`);
+ * - `proofs`: the drift check's proofs, cleared and recorded again (ProofStatements);
+ * - `uninstall`: a statement of `grizzle uninstall`'s one transaction.
+ */
+export type MigrationStage =
+	| { readonly kind: "advice" | "lock" | "laws" }
+	| { readonly kind: "statement"; readonly index: number }
+	| { readonly kind: "proofs" }
+	| { readonly kind: "uninstall" }
+	| { readonly kind: "record"; readonly row: "folder" | "file" | "head" | "redraft" }
+
+/** The stage of the drift check's proofs, cleared and recorded again (MigrationStage `proofs`). */
+export const proofsStage: MigrationStage = { kind: "proofs" }
+
+/** A statement of a migration's transaction at its stage (MigrationStage). */
+export interface StagedStatement {
+	readonly stage: MigrationStage
+	readonly statement: BatchStatement
 }
 
 /** The rows of a statement apart, each parsed by its query: its refusal, or a row the query refuses, fails. */
@@ -139,7 +172,14 @@ export const migrationSession = (
 	apart: (statements) => runApart(session, statements),
 	alongside: (apart, first, then, transaction) =>
 		runAlongside(session, apart, first, then, transaction),
-	transaction: (statements) => Effect.asVoid(runTransaction(session, statements, fileTransaction))
+	transaction: (statements) =>
+		Effect.asVoid(
+			runTransaction(
+				session,
+				Arr.map(statements, (s) => s.statement),
+				fileTransaction
+			)
+		)
 })
 
 /**

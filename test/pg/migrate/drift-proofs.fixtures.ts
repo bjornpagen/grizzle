@@ -5,7 +5,7 @@ import { aimed, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Result } from "effect"
 import type { DriftMismatch, ProofRow } from "#adapter/admission/drift.ts"
 import type { BatchFailure, InputTooLarge, ServerError } from "#adapter/errors/failures.ts"
-import type { MigrationSession } from "#adapter/migrate/session.ts"
+import { type MigrationSession, proofsStage } from "#adapter/migrate/session.ts"
 import { type ApartFailure, oneShotStatement, sentAnswer } from "#adapter/wire/batch.ts"
 import { textArrayParam } from "#compiler/codec/recordset.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
@@ -133,14 +133,19 @@ export const proofsHeld = (
 	statements: ProofStatements,
 	rows: ReadonlyArray<ProofRow>
 ): Effect.Effect<void, BatchFailure | InputTooLarge> =>
-	m.transaction([
-		oneShotStatement(statements.clear.text, []),
-		oneShotStatement(statements.record.text, [
-			textArrayParam(Arr.map(rows, (r) => r.object)),
-			textArrayParam(Arr.map(rows, (r) => r.ddl)),
-			textArrayParam(Arr.map(rows, (r) => r.description))
-		])
-	])
+	m.transaction(
+		Arr.map(
+			[
+				oneShotStatement(statements.clear.text, []),
+				oneShotStatement(statements.record.text, [
+					textArrayParam(Arr.map(rows, (r) => r.object)),
+					textArrayParam(Arr.map(rows, (r) => r.ddl)),
+					textArrayParam(Arr.map(rows, (r) => r.description))
+				])
+			],
+			(statement) => ({ stage: proofsStage, statement })
+		)
+	)
 
 /**
  * A hand edit's statement, and the one mismatch the drift check finds of it: its kind and the manifest identity of the

@@ -162,6 +162,7 @@ import {
 } from "#compiler/sql/requests.ts"
 import { suffixKeyText } from "#compiler/sql/suffix.ts"
 import {
+	exprParams,
 	identityHooks,
 	inertVisitor,
 	placeholderReadings,
@@ -5722,13 +5723,22 @@ const mapWhens = <W>(whens: NonEmptyReadonlyArray<W>, f: (w: W) => W): NonEmptyR
 }
 
 /**
- * A routine bound under a scope of its own (sql/naming.ts AdviceScope), with the plan of its statements and each query
- * PL/pgSQL hands the planner (`plannedOf`).
+ * A statement a routine hands the planner (`plannedOf`): its text, each PL/pgSQL name it reads a typed placeholder, and
+ * the parameters it binds, its highest placeholder, 0 for none (`params`).
+ */
+export interface PlannedStatement {
+	readonly sql: string
+	readonly params: number
+}
+
+/**
+ * A routine bound under a scope of its own (sql/naming.ts AdviceScope), with the plan of its statements and each
+ * statement PL/pgSQL hands the planner (`plannedOf`).
  */
 export interface BoundRoutine {
 	readonly fn: CreateFunction
 	readonly plan: ReadPlan<AccessIndexRequest>
-	readonly planned: ReadonlyArray<string>
+	readonly planned: ReadonlyArray<PlannedStatement>
 }
 
 /**
@@ -5814,13 +5824,18 @@ interface Placed {
 const plannedOf = (
 	fn: CreateFunction,
 	fired: ReadonlyMap<string, TypeRef> | undefined
-): ReadonlyArray<string> => {
+): ReadonlyArray<PlannedStatement> => {
 	if (fn.language === "sql") {
-		return [printPlannedQuery({ kind: "expr", expr: fn.body })]
+		return [
+			{ sql: printPlannedQuery({ kind: "expr", expr: fn.body }), params: exprParams(fn.body) }
+		]
 	}
 	const declared = new Map([...fn.params, ...fn.body.declare].map((d) => [d.name, d.type] as const))
-	const out: Array<string> = []
-	/** What `print` prints of what `placing` places, each name it reads a placeholder, numbered afresh: one query. */
+	const out: Array<PlannedStatement> = []
+	/**
+	 * What `print` prints of what `placing` places, each name it reads a placeholder, numbered afresh: one statement,
+	 * binding as many parameters as names it read.
+	 */
 	const placed = (print: (t: Transform) => string): void => {
 		const numbers = new Map<string, Placed>()
 		const at = (name: string, type: TypeRef): Expr => {
@@ -5861,7 +5876,8 @@ const plannedOf = (
 		const t = new (class extends Transform {
 			override readonly expr = (x: Expr): Expr => name(x) ?? this.exprChildren(x)
 		})(identityHooks)
-		out.push(print(t))
+		const sql = print(t)
+		out.push({ sql, params: numbers.size })
 	}
 	const query = (q: OperandSelect) =>
 		placed((t) => printPlannedQuery({ kind: "query", query: t.select(q) }))

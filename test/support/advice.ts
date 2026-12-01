@@ -98,6 +98,7 @@ import {
 } from "#compiler/sql/plan.ts"
 import { printPlannedQuery, printStatement, textArrayLiteral } from "#compiler/sql/print.ts"
 import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
+import { placeholderReadings, statementParams } from "#compiler/sql/transform.ts"
 import type { AnyLoginRole } from "#compiler/types/schema/world.ts"
 import { routineAdviceHeld } from "#test/support/advice-held.ts"
 import { paramTexts } from "#test/support/compile.ts"
@@ -856,10 +857,14 @@ export interface BoundRead {
 	readonly stores: ReadonlyArray<string>
 }
 
-/** One statement of a scope: its label, and its text, every parameter a typed placeholder (`$n::type`). */
+/**
+ * One statement of a scope: its label; its text, every parameter a typed placeholder (`$n::type`); and the parameters it
+ * binds, its highest placeholder, 0 for none, counted where the statement is built (`params`), never read off its text.
+ */
 export interface ScopeStatement {
 	readonly label: string
 	readonly sql: string
+	readonly params: number
 }
 
 /**
@@ -943,9 +948,10 @@ const planFacts = (
  */
 export const routineScopes = (installation: Installation): ReadonlyArray<LawScope> =>
 	Arr.flatMap(installation.routines, (routine) => {
-		const [first, ...rest] = Arr.map(routine.planned, (sql, at): ScopeStatement => ({
+		const [first, ...rest] = Arr.map(routine.planned, (planned, at): ScopeStatement => ({
 			label: `query ${at + 1}`,
-			sql
+			sql: planned.sql,
+			params: planned.params
 		}))
 		return first === undefined
 			? []
@@ -987,15 +993,27 @@ const firingOf = (installation: Installation, fn: ObjectName): RoutineFiring => 
 	return table === undefined ? { kind: "called" } : { kind: "capture", table }
 }
 
+/** A statement a flight sends: its text and the plan it was bound with (sql/emit.ts EmittedSql), and its parameters. */
+export interface FlightSent extends Pick<EmittedSql, "text" | "plan"> {
+	readonly params: number
+}
+
+/** An emitted statement as a flight sends it, its parameters counted off its bound statement (statementParams). */
+export const emittedSent = (sql: EmittedSql): FlightSent => ({
+	text: sql.text,
+	plan: sql.plan,
+	params: statementParams(sql.bound)
+})
+
 /**
  * A client flight's scope: the statements `sent` one transaction may send, each its text and the plan it was bound with
- * under the transaction's one scope (sql/emit.ts EmittedSql), their plans' reads resolved by the installation that
- * serves them (`resolve`), its advice what those plans carry (sql/advice.ts printAdvice), and its vehicle the advice its
- * served record ships (`shipped`), which the flight's prologue sets.
+ * under the transaction's one scope (FlightSent), their plans' reads resolved by the installation that serves them
+ * (`resolve`), its advice what those plans carry (sql/advice.ts printAdvice), and its vehicle the advice its served
+ * record ships (`shipped`), which the flight's prologue sets.
  */
 export const flightScope = (
 	label: string,
-	sent: Arr.NonEmptyReadonlyArray<Pick<EmittedSql, "text" | "plan">>,
+	sent: Arr.NonEmptyReadonlyArray<FlightSent>,
 	resolve: IndexResolver,
 	shipped: string
 ): LawScope => {
@@ -1007,7 +1025,8 @@ export const flightScope = (
 		...planFacts(plan),
 		statements: Arr.map(sent, (s, at): ScopeStatement => ({
 			label: `statement ${at + 1}`,
-			sql: s.text
+			sql: s.text,
+			params: s.params
 		})),
 		vehicle: { kind: "flight", advice: shipped }
 	}
@@ -1021,15 +1040,26 @@ export const flightScope = (
  */
 export const draftPlanned = (
 	draft: BoundDraft
-): Option.Option<{ readonly sql: string; readonly plan: ReadPlan<AccessIndexRequest> }> => {
+): Option.Option<{
+	readonly sql: string
+	readonly params: number
+	readonly plan: ReadPlan<AccessIndexRequest>
+}> => {
 	switch (draft.kind) {
 		case "step":
-			return Option.some({ sql: printStatement(draft.statement), plan: draft.plan })
+			return Option.some({
+				sql: printStatement(draft.statement),
+				params: statementParams(draft.statement),
+				plan: draft.plan
+			})
 		case "violation": {
 			const [found, ...more] = draft.block.body
 			return found.kind === "whenFound" && more.length === 0
 				? Option.some({
 						sql: printPlannedQuery({ kind: "found", query: found.query }),
+						params: Arr.reduce(placeholderReadings(found.query), 0, (most, p) =>
+							Math.max(most, p.number)
+						),
 						plan: draft.plan
 					})
 				: assert.fail(`the violation check of ${draft.law} probes its violation query alone`)
@@ -1054,7 +1084,8 @@ export const fileScope = (file: AdvisedFile, resolve: IndexResolver, set: string
 	const steps = Arr.flatMap(file.drafts, (d) => Option.toArray(draftPlanned(d)))
 	const [first, ...rest] = Arr.map(steps, (s, at): ScopeStatement => ({
 		label: `data step ${at + 1}`,
-		sql: s.sql
+		sql: s.sql,
+		params: s.params
 	}))
 	if (first === undefined) {
 		return assert.fail(`${file.file.name} runs a data step`)
@@ -1114,7 +1145,7 @@ export const servedRead = (
 			params: (values) => paramTexts(statement, values, declared),
 			scope: flightScope(
 				label,
-				[{ text: statement.sql, plan: statement.plan }],
+				[{ text: statement.sql, plan: statement.plan, params: statement.paramSlots.length }],
 				context.resolve,
 				readAdvice(template, context.resolve)
 			)
@@ -1212,11 +1243,11 @@ export const servedPageRead = (
 			scope: flightScope(
 				label,
 				[
-					requests.first.program.statement.sql,
-					requests.after.program.statement.sql,
-					requests.last.program.statement.sql,
-					requests.before.program.statement.sql,
-					requests.at.program.statement.sql
+					emittedSent(requests.first.program.statement.sql),
+					emittedSent(requests.after.program.statement.sql),
+					emittedSent(requests.last.program.statement.sql),
+					emittedSent(requests.before.program.statement.sql),
+					emittedSent(requests.at.program.statement.sql)
 				],
 				context.resolve,
 				page.runtime.page.advice
@@ -2475,18 +2506,24 @@ export const budgetOfPlan = (
 		return budgetOver(label, plan, byName, new Map(sized), catalog)
 	})
 
+/** Whether a statement's plan writes: a ModifyTable node anywhere in it, a data-modifying CTE's among them. */
+const writes = (plan: AdvisedPlan): boolean =>
+	Arr.some([...planNodes(plan.root)], (n) => n.nodeType === "ModifyTable")
+
 /**
- * The budget held over each statement of `scope` that reads no parameter, a query (`SELECT`) run on filled data as its
- * vehicle's advice holds it, in the transaction `session` holds open (EXPLAIN (ANALYZE, BUFFERS, VERBOSE, TIMING OFF,
- * SETTINGS, FORMAT JSON), bench/harness/explain.ts explain), each plan's problems `budgetOfPlan` finds. A statement
- * that reads parameters waits on the values a caller binds; its budget is its caller's. A capture's statements read
- * the transition tables of the statement that fires it, the rows that statement wrote, which exist inside its trigger
- * alone (RoutineFiring `capture`): their budget is the firing write's, held where a test writes.
+ * The budget held over each statement of `scope` that binds no parameter (ScopeStatement `params`) and writes nothing,
+ * by its plan in `planned` (plannedScope), run on filled data as its vehicle's advice holds it, in the transaction
+ * `session` holds open (EXPLAIN (ANALYZE, BUFFERS, VERBOSE, TIMING OFF, SETTINGS, FORMAT JSON), bench/harness/explain.ts
+ * explain), each plan's problems `budgetOfPlan` finds. A statement that binds parameters waits on the values a caller
+ * binds; its budget is its caller's. A write's budget is held where a test writes. A capture's statements read the
+ * transition tables of the statement that fires it, the rows that statement wrote, which exist inside its trigger alone
+ * (RoutineFiring `capture`): their budget is the firing write's, held where a test writes.
  */
 export const budgetOfScope = (
 	session: HeldTransaction,
 	read: SuperuserRead,
-	scope: LawScope
+	scope: LawScope,
+	planned: PlannedScope
 ): Effect.Effect<ReadonlyArray<string>, SqlError | MalformedPlan> =>
 	Effect.gen(function* () {
 		if (scope.vehicle.kind === "routine" && scope.vehicle.fires.kind === "capture") {
@@ -2494,8 +2531,9 @@ export const budgetOfScope = (
 		}
 		yield* holdVehicle(session, scope)
 		const problems: Array<string> = []
-		for (const s of scope.statements) {
-			if (Str.includes("$")(s.sql) || !Str.startsWith("SELECT")(s.sql)) {
+		for (const [at, s] of scope.statements.entries()) {
+			const plan = defined(planned.plans[at], `the plan of ${scope.label}, ${s.label}`)
+			if (s.params > 0 || writes(plan)) {
 				continue
 			}
 			const run = yield* explain(session, s.sql, [], {

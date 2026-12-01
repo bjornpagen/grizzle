@@ -213,13 +213,41 @@ const overV = (shape: Shape) => {
 	)
 }
 
-/** The comments among `statements` on the key's constraint and the containment's: those reading either law. */
-const lawComments = (statements: ReadonlyArray<SqlStatement>): ReadonlyArray<Comment> =>
+/**
+ * The names of the constraints `statements` give a table beside its primary key and its foreign keys, created with it
+ * or added after: its candidate keys, exclusions and CHECKs (sql/ast.ts InlineConstraint), each a law's, the key's
+ * and the containment's here.
+ */
+const lawConstraints = (statements: ReadonlyArray<SqlStatement>): ReadonlySet<string> =>
+	new Set(
+		Arr.flatMap(statements, (s): ReadonlyArray<string> => {
+			if (s.kind === "createTable") {
+				return Arr.map(s.secondary, (c) => c.name)
+			}
+			if (s.kind !== "alterTable") {
+				return []
+			}
+			return Arr.flatMap(s.actions, (a) =>
+				a.kind === "addConstraint" &&
+				(a.constraint.kind === "unique" ||
+					a.constraint.kind === "exclude" ||
+					a.constraint.kind === "check")
+					? [a.constraint.name]
+					: a.kind === "addConstraintUsingIndex" && a.constraint === "UNIQUE"
+						? [a.name]
+						: []
+			)
+		})
+	)
+
+/** The comments among `statements` on a constraint of `laws` (lawConstraints): those reading a law, by what they comment. */
+const lawComments = (
+	statements: ReadonlyArray<SqlStatement>,
+	laws: ReadonlySet<string>
+): ReadonlyArray<Comment> =>
 	Arr.filter(
 		statements,
-		(s): s is Comment =>
-			s.kind === "comment" &&
-			(Str.startsWith("key T(")(s.text) || Str.startsWith("check of T for law")(s.text))
+		(s): s is Comment => s.kind === "comment" && s.on.kind === "CONSTRAINT" && laws.has(s.on.name)
 	)
 
 /** The texts the two laws' comments may read, as sets of one text each, over the integer field named `n`. */
@@ -285,7 +313,8 @@ export const aLawsCommentReadsItsSelectionAsTheAuthorWroteItAndARenameRestatesIt
 						name: "installed"
 					})
 				)
-				const first = textsOf(lawComments(statementsOf(installed.plan.steps)))
+				const installedStatements = statementsOf(installed.plan.steps)
+				const first = textsOf(lawComments(installedStatements, lawConstraints(installedStatements)))
 				const overUTexts = commentsOver(shape, "u")
 				assert.ok(
 					Arr.some(overUTexts, (t) => Arr.join(t, "\n") === Arr.join(first, "\n")),
@@ -306,7 +335,9 @@ export const aLawsCommentReadsItsSelectionAsTheAuthorWroteItAndARenameRestatesIt
 					})
 				)
 				const statements = statementsOf(draft.plan.steps)
-				const restated = textsOf(lawComments(statements))
+				const restated = textsOf(
+					lawComments(statements, lawConstraints([...installedStatements, ...statements]))
+				)
 				if (!readsField(shape)) {
 					c.note("a selection the rename leaves")
 					assert.equal(

@@ -4,8 +4,12 @@ import { fromEngine } from "#adapter/engine.ts"
 import { applyOnSession } from "#adapter/migrate/apply.ts"
 import type { MigrateError } from "#adapter/migrate/errors.ts"
 import { type FolderTexts, folderSource } from "#adapter/migrate/input.ts"
-import { type MigrationSession, migrationSession } from "#adapter/migrate/session.ts"
-import { type BatchStatement, oneShotStatement } from "#adapter/wire/batch.ts"
+import {
+	type MigrationSession,
+	migrationSession,
+	type StagedStatement
+} from "#adapter/migrate/session.ts"
+import { oneShotStatement } from "#adapter/wire/batch.ts"
 import type { Session } from "#adapter/wire/session.ts"
 import type { Named } from "#compiler/core/errors.ts"
 import { identifierOf, identity, roleIdentity } from "#compiler/core/identity.ts"
@@ -209,12 +213,17 @@ export type RunOutcome =
 	| { readonly kind: "killed" }
 
 /**
- * Whether a statement writes the file row `at` names: $1 folder, $3 file, of seven parameters, as
- * adapter/migrate/ledger.ts fileParams spells it.
+ * Whether a statement is the file row `at` names: the runner's file row (MigrationStage `record`), of $1 folder and $3
+ * file, as adapter/migrate/ledger.ts fileParams spells it.
  */
-const writesRecord = (at: KillPoint, statement: BatchStatement): boolean => {
-	const params = statement.params
-	return params.length === 7 && params[0] === at.folder && params[2] === at.file
+const writesRecord = (at: KillPoint, staged: StagedStatement): boolean => {
+	const params = staged.statement.params
+	return (
+		staged.stage.kind === "record" &&
+		staged.stage.row === "file" &&
+		params[0] === at.folder &&
+		params[2] === at.file
+	)
 }
 
 /**
@@ -591,7 +600,9 @@ const viewOf = (
 
 /**
  * A view's definition replaced by one of the same rows that reads differently, its query under a WHERE true, as sent
- * into `database`.
+ * into `database`: the CREATE VIEW the view's statement prints (sql/print.ts), made CREATE OR REPLACE, which keeps the
+ * view's grants and comments. A print that no longer opens so is sent as a CREATE VIEW of a view that stands, which the
+ * server refuses (42P07), so the tamper fails loudly, never as a verdict.
  */
 const redefinedView = (view: CreateView, database: string): Effect.Effect<string> => {
 	const alias = "executor_redefined"
@@ -602,9 +613,9 @@ const redefinedView = (view: CreateView, database: string): Effect.Effect<string
 		lit.bool(true)
 	)
 	const [created] = filledStatements([{ ...view, query }], database)
-	return created !== undefined && Str.startsWith("CREATE VIEW ")(created)
-		? Effect.succeed(Str.replace("CREATE VIEW ", "CREATE OR REPLACE VIEW ")(created))
-		: Effect.die(new Error("a view prints as no CREATE VIEW"))
+	return created === undefined
+		? Effect.die(new Error("a view prints as no command"))
+		: Effect.succeed(Str.replace("CREATE VIEW ", "CREATE OR REPLACE VIEW ")(created))
 }
 
 /** A default the column's domain admits, as SQL. */

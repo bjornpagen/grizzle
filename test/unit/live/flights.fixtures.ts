@@ -15,7 +15,7 @@ import { closed, login, relation, role, schema, wholeEntriesOf } from "#compiler
 import { servedFile } from "#compiler/served/json.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compiledServedFile } from "#test/support/compiled-served.ts"
-import { fatalStates, fenceRefusal } from "#test/support/flight/model.ts"
+import { fatalStates, fenceRefusal, prologueStepOf } from "#test/support/flight/model.ts"
 import {
 	answeringScript,
 	immediateDelivery,
@@ -136,11 +136,11 @@ export const retryOf = (kind: CallErrorKind): "safe" | "never" => {
  */
 export const sessionOf = (c: Case, ctx: Pick<ServedDbContext, "prologue">) => {
 	const fault = c.fault
-	/** The prologue's fence is its own statement, its enter a served statement of its text. */
+	/** The prologue's two statements, by the statements they are (prologueStepOf). */
 	const answer = (query: BatchStatement): StatementAnswer => {
-		const fence = query === ctx.prologue.fence
-		if (fence || (query._tag === "prepared" && query.text === ctx.prologue.enter)) {
-			return fault.kind === "fence refused by a migration" && fence
+		const step = prologueStepOf(ctx.prologue, query)
+		if (step !== undefined) {
+			return fault.kind === "fence refused by a migration" && step === "lock"
 				? {
 						_tag: "refused",
 						error: serverError({ ...nothingReported, sqlstate: fenceRefusal("lock", "migrating") })

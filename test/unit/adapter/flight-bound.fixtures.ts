@@ -16,16 +16,7 @@ import {
 	string,
 	weighted
 } from "@bjornpagen/testing/gen"
-import {
-	Array as Arr,
-	Cause,
-	Effect,
-	Exit,
-	Option,
-	Result,
-	type Scope,
-	String as Str
-} from "effect"
+import { Array as Arr, Cause, Effect, Exit, Option, Result, type Scope } from "effect"
 import pgDriver from "pg"
 import type { BatchFailure, ConnectRefusal, InputTooLarge } from "#adapter/errors/failures.ts"
 import type { SslRequestTransport } from "#adapter/types/layer.ts"
@@ -45,7 +36,7 @@ import {
 	type Uncommitting,
 	writeFrame
 } from "#adapter/wire/batch.ts"
-import { connectSession, type Session } from "#adapter/wire/session.ts"
+import { connectSession, controlText, type Session, type TxControl } from "#adapter/wire/session.ts"
 import { prepared } from "#compiler/core/prepared.ts"
 import type { Param } from "#compiler/core/wire.ts"
 import { servedSession } from "#compiler/program/session.ts"
@@ -131,6 +122,26 @@ const sslAccepted = Buffer.from("S", "latin1")
  */
 type ResetAt = "never" | "commit"
 
+/** Every transaction control a session sends, each a simple Query message (wire/session.ts TxControl). */
+const controls: ReadonlyArray<TxControl> = [
+	{ kind: "begin", access: "readOnly" },
+	{ kind: "begin", access: "readWrite", isolation: "serializable" },
+	{ kind: "begin", access: "readWrite", isolation: "readCommitted" },
+	{ kind: "end", end: "COMMIT" },
+	{ kind: "end", end: "ROLLBACK" }
+]
+
+/**
+ * The control a Query message's text is, decoded against the session's own control texts (controlText): a server
+ * receives text and nothing else, so a wire fake reads the text it is sent, exactly, never by a prefix of it.
+ */
+const controlOf = (text: string): TxControl =>
+	defined(
+		Arr.findFirst(controls, (c) => controlText(servedSession, c) === text).pipe(
+			Option.getOrUndefined
+		),
+		`a Query message of no control a session sends: ${text}`
+	)
 /**
  * A PostgreSQL server on the loopback for one session, under trust authentication: it answers the SSLRequest with S and
  * terminates verify-full TLS, answers the startup ready with a cancellation key, then every message as PostgreSQL
@@ -244,12 +255,8 @@ class WireServer {
 				secure.write(closeComplete)
 				return
 			case "Q": {
-				const text = body.toString("utf8", 0, body.length - 1)
-				const tag = Str.startsWith("BEGIN")(text)
-					? "BEGIN"
-					: Str.startsWith("COMMIT")(text)
-						? "COMMIT"
-						: "ROLLBACK"
+				const control = controlOf(body.toString("utf8", 0, body.length - 1))
+				const tag = control.kind === "begin" ? "BEGIN" : control.end
 				this.open = tag === "BEGIN"
 				if (tag === "COMMIT") {
 					this.committed += 1

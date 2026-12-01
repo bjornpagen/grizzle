@@ -23,9 +23,8 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
-import { statementsFor } from "#adapter/migrate/ledger.ts"
+import type { StagedStatement } from "#adapter/migrate/session.ts"
 import { oneShotStatement } from "#adapter/wire/batch.ts"
-import { identifierOf, identity } from "#compiler/core/identity.ts"
 import {
 	createsOf,
 	type DatumKind,
@@ -43,11 +42,15 @@ import {
 	type ProbedTransaction,
 	probingSession
 } from "#test/pg/migrate/lock-demand.fixtures.ts"
-import { succeeded } from "#test/support/assert.ts"
-import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { testSql } from "#test/support/sql.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 import { tappedSession } from "#test/support/wire-tap.ts"
+
+/** The case's statement `sql` as the `index`-th statement of a file's transaction (MigrationStage `statement`). */
+const fileStatement = (sql: string, index: number): StagedStatement => ({
+	stage: { kind: "statement", index },
+	statement: oneShotStatement(testSql(sql), [])
+})
 
 /**
  * Whether a held object is one the case compares by name: any but a system catalog's own relation or index, which the
@@ -82,19 +85,10 @@ export const aDropOfAnOutOfLineDatumHoldsWhatTheLockModelCounts = property.exhau
 							const m = probingSession(
 								tapped.session,
 								{ database: sub.database, roles: { kind: "stems" } },
-								succeeded(statementsFor(identifierOf(identity.schema(parsedSchemaName(schema))))),
 								ran
 							)
-							yield* m.transaction(
-								Arr.map(printed(createsOf(kind, schema), role), (sql) =>
-									oneShotStatement(testSql(sql), [])
-								)
-							)
-							yield* m.transaction(
-								Arr.map(printed([dropOf(kind, schema)], role), (sql) =>
-									oneShotStatement(testSql(sql), [])
-								)
-							)
+							yield* m.transaction(Arr.map(printed(createsOf(kind, schema), role), fileStatement))
+							yield* m.transaction(Arr.map(printed([dropOf(kind, schema)], role), fileStatement))
 							const [, probed] = ran
 							assert.ok(probed !== undefined, "the drop's transaction is probed")
 							const diff = lockDifference(probed.names, probed.before, statedTargets(kind, schema))
@@ -200,20 +194,15 @@ export const aDropHoldsNoMoreObjectsThanTheLockModelCountsForIt = property.exhau
 							const m = probingSession(
 								tapped.session,
 								{ database: sub.database, roles: { kind: "stems" } },
-								succeeded(statementsFor(identifierOf(identity.schema(parsedSchemaName(schema))))),
 								ran
 							)
 							yield* m.transaction(
 								Arr.map(
 									[...setupOf(kind, schema), ...printed(createsOf(kind, schema), role)],
-									(sql) => oneShotStatement(testSql(sql), [])
+									fileStatement
 								)
 							)
-							yield* m.transaction(
-								Arr.map(printed([dropOf(kind, schema)], role), (sql) =>
-									oneShotStatement(testSql(sql), [])
-								)
-							)
+							yield* m.transaction(Arr.map(printed([dropOf(kind, schema)], role), fileStatement))
 							const [, probed] = ran
 							assert.ok(probed !== undefined, "the drop's transaction is probed")
 							const held = heldByTheDrop(probed)

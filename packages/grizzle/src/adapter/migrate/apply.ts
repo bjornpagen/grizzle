@@ -111,7 +111,10 @@ import {
 	connectionInstallation,
 	type MigrationConnection,
 	type MigrationSession,
-	openMigrationSession
+	type MigrationStage,
+	openMigrationSession,
+	proofsStage,
+	type StagedStatement
 } from "#adapter/migrate/session.ts"
 import {
 	type ApartAnswer,
@@ -878,31 +881,28 @@ export const advisedSteps = (stated: StatedAdvice, count: number): ReadonlyArray
 }
 
 /**
- * Where a statement of a file's transaction stands (apply.ts runFile), which says what its refusal is: `advice`, the
- * plan advice it runs under, the record's set first and set again around a reviewer's statement; `lock`, the
- * ledger's lock and a guard's dropping before the file's statements, a refusal the ledger left unlocked; `statement`,
- * the file's statement at `index`, which its laws can break; `laws`, the bracket's statements after them, the deferred
- * laws made immediate and the re-checks (physical/ddl/immutable.ts dataStepBracket), a refusal the file's laws' as its
- * COMMIT's is; `record`, the ledger's rows.
+ * Where a statement of a file's transaction stands (MigrationStage, runFile), which says what its refusal is: every
+ * stage but the drift proofs' and an uninstall's.
  */
-type FileStage =
-	| { readonly kind: "advice" | "lock" | "laws" | "record" }
-	| { readonly kind: "statement"; readonly index: number }
+type FileStage = Exclude<MigrationStage, { readonly kind: "proofs" | "uninstall" }>
 
 const adviceStage: FileStage = { kind: "advice" }
 
 const lockStage: FileStage = { kind: "lock" }
 
-/** The stage of the bracket's statements after the file's (FileStage `laws`). */
+/** The stage of the bracket's statements after the file's (MigrationStage `laws`). */
 const lawsChecked: FileStage = { kind: "laws" }
 
-const recordStage: FileStage = { kind: "record" }
-
 /** A statement of a file's transaction at its stage (FileStage). */
-interface StagedStatement {
+interface FileStatement extends StagedStatement {
 	readonly stage: FileStage
-	readonly statement: BatchStatement
 }
+
+/** The ledger row `statement` writes, `row`, at its stage (MigrationStage `record`). */
+const recordOf = (
+	row: Extract<FileStage, { readonly kind: "record" }>["row"],
+	statement: BatchStatement
+): FileStatement => ({ stage: { kind: "record", row }, statement })
 
 /**
  * Runs one file and records it, a refusal naming the laws it can break (`broken`, brokenLaws), its rows after the ledger
@@ -918,7 +918,7 @@ const runFile = (
 	file: ParsedFile,
 	ledger: LedgerTable,
 	broken: (failure: StatementFailure) => ReadonlyArray<LawId>,
-	redraft: ReadonlyArray<BatchStatement>,
+	redraft: ReadonlyArray<FileStatement>,
 	levels: ReadonlyArray<string>
 ): Effect.Effect<void, MigrateError> => {
 	const at: RecordPlace = { kind: "file", folder: folder.name, file: file.name }
@@ -957,9 +957,9 @@ const runFile = (
 			: stopped(new FileCommitLost({ schema, at }))
 	const record = [
 		...redraft,
-		oneShotStatement(statements.recordFolder.text, folderParams(folder)),
-		oneShotStatement(statements.recordFile.text, fileParams(folder, file)),
-		oneShotStatement(statements.recordHead.text, headParams(folder, file.ordinal))
+		recordOf("folder", oneShotStatement(statements.recordFolder.text, folderParams(folder))),
+		recordOf("file", oneShotStatement(statements.recordFile.text, fileParams(folder, file))),
+		recordOf("head", oneShotStatement(statements.recordHead.text, headParams(folder, file.ordinal)))
 	]
 	/** What a refusal of a statement of the file's transaction at `stage` is (FileStage). */
 	const refusedAt = (stage: FileStage, refusal: StatementFailure): MigrateError => {
@@ -984,9 +984,9 @@ const runFile = (
 	 * the server's refusal (refusalOf).
 	 */
 	const transaction = (count: number, bracket: ReturnType<typeof dataStepBracket>) => {
-		const staged: ReadonlyArray<StagedStatement> = [
+		const staged: ReadonlyArray<FileStatement> = [
 			{ stage: adviceStage, statement: advise(file.advice.advice) },
-			...Arr.map(fence, (statement) => ({ stage: lockStage, statement })),
+			...fence,
 			...Arr.map(bracket.before, (sql) => ({
 				stage: lockStage,
 				statement: oneShotStatement(sql, [])
@@ -1006,33 +1006,30 @@ const runFile = (
 				stage: lawsChecked,
 				statement: oneShotStatement(sql, [])
 			})),
-			...Arr.map(record, (statement) => ({ stage: recordStage, statement }))
+			...record
 		]
-		return Effect.catch(
-			session.transaction(Arr.map(staged, (s) => s.statement)),
-			(failure: BatchFailure | InputTooLarge) => {
-				switch (failure._tag) {
-					case "BatchRefused": {
-						const { stage } = defined(staged[failure.index], "the statement the server refused")
-						return Effect.flatMap(refusalOf(session, failure.failure), (refusal) =>
-							Effect.fail(refusedAt(stage, refusal))
-						)
-					}
-					case "CommitRefused":
-					case "CommitLost":
-						return Effect.fail(commitFailed(failure))
-					case "ConnectionLost":
-					case "DriverFailure":
-					case "UnreadableAnswer":
-					case "InputTooLarge":
-						return Effect.fail(
-							stopped(
-								new TransactionFailed({ schema, folder: folder.name, file: file.name, failure })
-							)
-						)
+		return Effect.catch(session.transaction(staged), (failure: BatchFailure | InputTooLarge) => {
+			switch (failure._tag) {
+				case "BatchRefused": {
+					const { stage } = defined(staged[failure.index], "the statement the server refused")
+					return Effect.flatMap(refusalOf(session, failure.failure), (refusal) =>
+						Effect.fail(refusedAt(stage, refusal))
+					)
 				}
+				case "CommitRefused":
+				case "CommitLost":
+					return Effect.fail(commitFailed(failure))
+				case "ConnectionLost":
+				case "DriverFailure":
+				case "UnreadableAnswer":
+				case "InputTooLarge":
+					return Effect.fail(
+						stopped(
+							new TransactionFailed({ schema, folder: folder.name, file: file.name, failure })
+						)
+					)
 			}
-		)
+		})
 	}
 	if (!file.noTransaction) {
 		return Effect.flatMap(
@@ -1185,12 +1182,12 @@ type LedgerTable = LedgerRead["kind"]
 const fenceOf = (
 	statements: LedgerStatements,
 	ledger: LedgerTable
-): ReadonlyArray<BatchStatement> => {
+): ReadonlyArray<FileStatement> => {
 	switch (ledger) {
 		case "absent":
 			return []
 		case "installed":
-			return [oneShotStatement(statements.exclusive.text, [])]
+			return [{ stage: lockStage, statement: oneShotStatement(statements.exclusive.text, []) }]
 	}
 }
 
@@ -1215,8 +1212,11 @@ const recordFolderRow = (
 	return Effect.mapError(
 		session.transaction([
 			...fence,
-			oneShotStatement(statements.recordFolder.text, folderParams(folder)),
-			oneShotStatement(statements.recordHead.text, headParams(folder, folderOrdinal))
+			recordOf("folder", oneShotStatement(statements.recordFolder.text, folderParams(folder))),
+			recordOf(
+				"head",
+				oneShotStatement(statements.recordHead.text, headParams(folder, folderOrdinal))
+			)
 		]),
 		(failure: BatchFailure | InputTooLarge) => {
 			switch (failure._tag) {
@@ -1253,9 +1253,14 @@ const runPlan = Effect.fn("runPlan")(function* (
 		}
 		const broken = brokenLaws(r.folder.meta.laws)
 		/** A redraft's re-record, which the transaction of the first file it runs carries, and no other. */
-		let redraft: ReadonlyArray<BatchStatement> =
+		let redraft: ReadonlyArray<FileStatement> =
 			r.kind === "redraft"
-				? [oneShotStatement(statements.redraftFolder.text, redraftParams(r.folder, r.record))]
+				? [
+						recordOf(
+							"redraft",
+							oneShotStatement(statements.redraftFolder.text, redraftParams(r.folder, r.record))
+						)
+					]
 				: []
 		for (const f of runFiles(r)) {
 			yield* runFile(
@@ -1433,7 +1438,7 @@ const driftAlongside = Effect.fn("driftAlongside")(function* (
 	const answered = yield* Effect.mapError(
 		session.alongside(
 			apart,
-			drift.first,
+			Arr.map(drift.first, (st) => st.statement),
 			(alone, first) => Result.flatMap(held(alone), (rows) => drift.after(rows, first)),
 			driftTransaction
 		),
@@ -1502,14 +1507,19 @@ const recordProofs = (
 		return Effect.void
 	}
 	return Effect.mapError(
-		session.transaction([
-			oneShotStatement(proofs.clear.text, []),
-			oneShotStatement(proofs.record.text, [
-				textArrayParam(Arr.map(held.rows, (r) => r.object)),
-				textArrayParam(Arr.map(held.rows, (r) => r.ddl)),
-				textArrayParam(Arr.map(held.rows, (r) => r.description))
-			])
-		]),
+		session.transaction(
+			Arr.map(
+				[
+					oneShotStatement(proofs.clear.text, []),
+					oneShotStatement(proofs.record.text, [
+						textArrayParam(Arr.map(held.rows, (r) => r.object)),
+						textArrayParam(Arr.map(held.rows, (r) => r.ddl)),
+						textArrayParam(Arr.map(held.rows, (r) => r.description))
+					])
+				],
+				(statement): StagedStatement => ({ stage: proofsStage, statement })
+			)
+		),
 		(failure: BatchFailure | InputTooLarge) =>
 			stopped(
 				new ProofsUnrecorded({

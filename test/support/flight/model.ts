@@ -291,9 +291,23 @@ export type QueryRole =
 	| { readonly role: "control"; readonly control: TxControl }
 
 /**
- * What `query` is among what the call sends, by the statement it is: one of `sent`'s, flightPrologue's fence (the
- * lock, sent as the prologue's own statement) or its enter (the guard, its text the prologue's), or a control; none for
- * a statement the call does not send.
+ * The step of `prologue` `query` is, by the statement it is, never by its text: its fence (the lock), sent as the
+ * prologue's own statement, or its enter (the guard), a served statement of the prologue's own prepared text, the one
+ * Prepared it holds (wire/batch.ts enterOf); none for any other statement.
+ */
+export const prologueStepOf = (
+	prologue: Prologue,
+	query: BatchStatement
+): Extract<FenceStep, "lock" | "guard"> | undefined =>
+	query === prologue.fence
+		? "lock"
+		: query._tag === "prepared" && query.text === prologue.enter
+			? "guard"
+			: undefined
+
+/**
+ * What `query` is among what the call sends, by the statement it is: one of `sent`'s, a step of flightPrologue
+ * (prologueStepOf), or a control; none for a statement the call does not send.
  */
 export const roleOf =
 	(sent: CallStatements) =>
@@ -305,12 +319,8 @@ export const roleOf =
 		if (planned !== undefined) {
 			return { role: "statement", planned }
 		}
-		if (query === flightPrologue.fence) {
-			return { role: "prologue", step: "lock" }
-		}
-		return query._tag === "prepared" && query.text === flightPrologue.enter
-			? { role: "prologue", step: "guard" }
-			: undefined
+		const step = prologueStepOf(flightPrologue, query)
+		return step === undefined ? undefined : { role: "prologue", step }
 	}
 
 /** The statement `sent` built for `planned`, or a defect of the case: a statement the call sends that it does not plan. */
@@ -541,9 +551,8 @@ const failureData = (failure: FlightFailure | ConnectionLost | DriverFailure): F
 				sqlstate: failure.error.sqlstate
 			}
 		case "AdviceUnloaded":
-			return { tag: "AdviceUnloaded" }
 		case "CommitLost":
-			return { tag: "CommitLost" }
+			return { tag: failure._tag }
 		case "ConnectionLost":
 			return {
 				tag: "ConnectionLost",
