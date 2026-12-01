@@ -128,6 +128,14 @@ export const anAttachmentWhoseCorrelationALiteralHoldsIsReadAtTheStatementsOneKe
 			replacement:
 				"\t\t\treturn read.length === columns.length ? keyPrefixLength(node.input, read) : 0\n",
 			why: "A column held at a literal is a column no declared-key prefix binds: the attachment's child is co-grouped, derived for every stage of the child, which only the parameter restricts, past three times the stage's rows."
+		},
+		{
+			file: "packages/engine/src/lower/shapes/attach/index.ts",
+			original:
+				"\t\t\t\t\tconst source = cx.wrapAs(\n\t\t\t\t\t\tkeyedRows(cx, attach, env, parentMap, attach.correlation),\n\t\t\t\t\t\tchild.heading,\n\t\t\t\t\t\torigin,\n\t\t\t\t\t\ttrue\n\t\t\t\t\t)\n\t\t\t\t\treturn { from: [parent.item, source.item], child: source.map, where: [] }\n",
+			replacement:
+				"\t\t\t\t\tconst source = cx.sourceAs(child, env, true)\n\t\t\t\t\treturn { from: [parent.item, source.item], child: source.map, where: correlationEqualities(cx, attach, child.heading, source.map, parentMap) }\n",
+			why: "A child read per parent key whose rows are no one stored relation's region is joined to its parents' keys beside them, where it was read LATERAL at each key: the attachment's child is derived beside the stage's sessions, 23 rows of the stage's 5 beside ten children, past three times its rows."
 		}
 	]
 )
