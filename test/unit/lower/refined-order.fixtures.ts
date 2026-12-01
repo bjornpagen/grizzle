@@ -111,7 +111,7 @@ const reader = role(Refined, "reader", wholeEntriesOf(Refined))
  * the parameter's program (test/support/compiled-served.ts compiledInstallation), so its pattern domain is installed
  * (physical/install/plan.ts ParamSource `planned`).
  */
-export const installation = Effect.runSync(
+export const installation = await Effect.runPromise(
 	Effect.map(
 		compiledInstallation(
 			defined(

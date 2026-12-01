@@ -27,7 +27,7 @@
  *
  * Oracle: a second implementation, records' builder of the same arguments, and the names stated.
  */
-import { assert, defined } from "@bjornpagen/testing/assert"
+import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -117,11 +117,7 @@ export const aQuerysRecordsHoldEachColumnAsItsOwnFieldAndReadBackThroughItsOwnDe
 							: cell.kind === "sum"
 								? [...cell.columns, sumKey]
 								: cell.columns
-					assert.deepEqual<ReadonlyArray<string>>(
-						Arr.sort(Rcd.keys(fields), Str.Order),
-						Arr.sort(["at", ...stored], Str.Order),
-						`${what}: the root's fields`
-					)
+					unorderedEqual(Rcd.keys(fields), ["at", ...stored], `${what}: the root's fields`)
 					assert.deepEqual<ReadonlyArray<string>>(row.primaryKey, ["at"], `${what}: the root's key`)
 					const forms = formColumns(q.rows.form)
 					for (const column of stored) {

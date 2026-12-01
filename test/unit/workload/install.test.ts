@@ -22,10 +22,10 @@
  * workload; each defect and the healthy workload.
  */
 
-import { assert, defined } from "@bjornpagen/testing/assert"
+import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option, Order, Record as Rec } from "effect"
+import { Array as Arr, Effect, Option, Record as Rec } from "effect"
 import { refused, succeeded } from "#test/support/assert.ts"
 import * as W from "#test/support/fixtures/api/work.ts"
 import {
@@ -109,22 +109,15 @@ export const theWorkedExamplesWorkloadInTheInstallationHoldsExactlyTheObjectsALa
 					}
 					return own
 				})
-				const byIdent = Order.mapInput(Order.String, (o: { readonly ident: string }) => o.ident)
-				assert.deepEqual(
-					Arr.sort(
-						Arr.map(sub.manifest.objects, (o) => ({
-							ident: o.ident,
-							access: hasAccess(o.reasons)
-						})),
-						byIdent
-					),
-					Arr.sort(
-						Arr.map([...keptWhole, ...lawsOwn], (o) => ({
-							ident: o.ident,
-							access: askedAccess.has(o.ident)
-						})),
-						byIdent
-					)
+				unorderedEqual(
+					Arr.map(sub.manifest.objects, (o) => ({
+						ident: o.ident,
+						access: hasAccess(o.reasons)
+					})),
+					Arr.map([...keptWhole, ...lawsOwn], (o) => ({
+						ident: o.ident,
+						access: askedAccess.has(o.ident)
+					}))
 				)
 				assert.deepEqual(lawsOf(sub.manifest.objects), lawsOf(lawsAlone.manifest.objects))
 				/** The same workload listed in reverse installs the same statements. */

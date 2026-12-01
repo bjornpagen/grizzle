@@ -63,6 +63,7 @@ import { printExpr } from "#compiler/sql/print.ts"
 import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
+import { has, shapeOf } from "#test/support/kernel/shape.ts"
 
 /** What a case of the property reaches: each way a read of T is bound, or is not. */
 export type BindFeature =
@@ -1192,6 +1193,70 @@ export const seeksOf = (bound: Select): ReadonlyArray<ReadonlyArray<Expr>> => {
 	return item?.kind === "derived" && item.query.body.kind === "setOp"
 		? Arr.map(item.query.body.arms, bodyConditions)
 		: [[...conjunctsIn(body.where), ...levelConditions(body.from)]]
+}
+
+/** Whether `e` is the literal `false`, a condition no row meets. */
+const statesFalse = (e: Expr): boolean =>
+	e.kind === "literal" && e.value.kind === "bool" && !e.value.value
+
+/** Whether some level of the bound statement states `false` among its WHERE's conjuncts, a level that reads no row. */
+export const readsNoRow = (bound: Select): boolean => {
+	let found = false
+	new Transform({
+		...identityHooks,
+		core: (c) => {
+			found ||= Arr.some(conjunctsIn(c.where), statesFalse)
+			return c
+		}
+	}).statement(bound)
+	return found
+}
+
+/** Whether the bound statement holds a set operation anywhere: a UNION, a UNION ALL, an INTERSECT or an EXCEPT. */
+export const holdsSetOperation = (bound: Select): boolean => {
+	const shape = shapeOf(bound)
+	return Arr.some(["union", "union all", "intersect", "except"] as const, (op) => has(shape, op))
+}
+
+/** The numbers of the value placeholders the bound statement reads, each once, in ascending order. */
+export const placeholdersRead = (bound: Select): ReadonlyArray<number> => {
+	const found = new Set<number>()
+	new Transform({
+		...identityHooks,
+		expr: (e) => {
+			if (e.kind === "param") {
+				found.add(e.slot.number)
+			}
+			return e
+		}
+	}).statement(bound)
+	return Arr.sort([...found], Order.Number)
+}
+
+/**
+ * Where the bound statement states a bound `x < 10`: how many of its top level's conditions are one, its WHERE's and its
+ * reads', and how many of the conditions of the derived tables it reads.
+ */
+export const boundsBelowTen = (
+	bound: Select
+): { readonly top: number; readonly derived: number } => {
+	const below = (e: Expr): boolean =>
+		e.kind === "binary" &&
+		e.op === "<" &&
+		e.right.kind === "literal" &&
+		e.right.value.kind === "int" &&
+		e.right.value.value === 10n
+	const body = bound.body
+	if (body.kind !== "core") {
+		return { top: 0, derived: Arr.filter(bodyConditions(body), below).length }
+	}
+	return {
+		top: Arr.filter([...conjunctsIn(body.where), ...levelConditions(body.from)], below).length,
+		derived: Arr.filter(
+			Arr.flatMap(body.from, (item) => (item.kind === "derived" ? conditionsOf(item.query) : [])),
+			below
+		).length
+	}
 }
 
 /** A value the excluded points' evaluation reads: an integer, a Boolean, or SQL's NULL (`undefined`). */

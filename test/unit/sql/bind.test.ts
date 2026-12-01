@@ -72,12 +72,16 @@ import {
 	uuidSpellings,
 	type ExcludedFeature,
 	excludedStatement,
+	boundsBelowTen,
 	existsFenced,
+	holdsSetOperation,
 	firstItemOf,
 	itemOf,
 	joinedMembers,
+	placeholdersRead,
 	printedTwiceOf,
 	rangeAlone,
+	readsNoRow,
 	seekConditionsOf,
 	seeksOf,
 	specified,
@@ -365,12 +369,10 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 						break
 					}
 					case "fixed through": {
-						const printed = printStatement(bound.statement)
-						const bounds = Str.split(printed, "< 10").length - 1
-						assert.ok(
-							bounds === 1 &&
-								Str.includes("< 10")(Arr.lastNonEmpty(Str.split(printed, "OFFSET 0"))),
-							`the reader's bound over d.a, which d's query fixes to S's key, is S's, never a filter inside d's rows\n${printed}`
+						assert.deepEqual(
+							boundsBelowTen(bound.statement),
+							{ top: 1, derived: 0 },
+							`the reader's bound over d.a, which d's query fixes to S's key, is S's, never a filter inside d's rows\n${printStatement(bound.statement)}`
 						)
 						c.note(
 							"a reader's conjunct over a column its derived table fixes, placed where the value is"
@@ -1024,10 +1026,13 @@ export const theConstantFolderReadsAConstantAsPostgreSqlsInputReadsItOrFoldsItTo
 			],
 			check: (_, c: Case<FoldedInputFeature>) => (drawn) =>
 				Effect.sync(() => {
-					const printed = printStatement(
-						bindSelect(foldedInputStatement(drawn), new AdviceScope(), catalog).statement
-					)
-					const folded = Str.includes("WHERE false")(printed)
+					const statement = bindSelect(
+						foldedInputStatement(drawn),
+						new AdviceScope(),
+						catalog
+					).statement
+					const printed = printStatement(statement)
+					const folded = readsNoRow(statement)
 					if (drawn.kind === "uuid") {
 						const reads = uuidSpellings[drawn.at]?.reads === true
 						c.note(reads ? "a UUID spelling uuid_in reads" : "a UUID spelling uuid_in refuses")
@@ -1141,20 +1146,24 @@ export const anArmProvenEmptyIsPrunedOnlyWhereItReadsNoPlaceholder = property.ex
 			) =>
 			(tag) =>
 				Effect.sync(() => {
-					const printed = printStatement(
-						bindSelect(taggedUnionStatement(tag), new AdviceScope(), catalog).statement
-					)
+					const statement = bindSelect(
+						taggedUnionStatement(tag),
+						new AdviceScope(),
+						catalog
+					).statement
+					const printed = printStatement(statement)
 					if (tag === 1) {
 						c.note("the arm reading no placeholder pruned")
-						assert.ok(!Str.includes("UNION")(printed), `the tag-0 arm is pruned\n${printed}`)
+						assert.ok(!holdsSetOperation(statement), `the tag-0 arm is pruned\n${printed}`)
 						return
 					}
 					c.note("the arm reading $1 kept, read WHERE false")
-					assert.ok(Str.includes("$1")(printed), `$1 stays a slot the text uses\n${printed}`)
-					assert.ok(
-						Str.includes("WHERE false")(printed),
-						`the tag-1 arm reads WHERE false\n${printed}`
+					assert.deepEqual(
+						placeholdersRead(statement),
+						[1],
+						`$1 stays a slot the text uses\n${printed}`
 					)
+					assert.ok(readsNoRow(statement), `the tag-1 arm reads WHERE false\n${printed}`)
 				}),
 		oracle: {
 			kind: "specification",
@@ -1189,12 +1198,10 @@ export const aSetOperationEveryArmOfWhichIsEmptyIsAnEmptyRead = property.exhaust
 		check: (_, c: Case<"a union every arm of which is empty">) => () =>
 			Effect.sync(() => {
 				c.note("a union every arm of which is empty")
-				const printed = printStatement(
-					bindSelect(emptyUnionStatement(), new AdviceScope(), catalog).statement
-				)
+				const statement = bindSelect(emptyUnionStatement(), new AdviceScope(), catalog).statement
 				assert.ok(
-					Str.includes("WHERE false")(printed) && !Str.includes("UNION")(printed),
-					`the union is its first arm read WHERE false\n${printed}`
+					readsNoRow(statement) && !holdsSetOperation(statement),
+					`the union is its first arm read WHERE false\n${printStatement(statement)}`
 				)
 			}),
 		oracle: { kind: "specification", name: "a set operation of empty arms has no row" },
@@ -1226,10 +1233,11 @@ export const anArmWhoseWhereFoldsFalseThroughItsDerivedConstantIsEmpty = propert
 		check: (_, c: Case<"a fenced arm whose tag folds its WHERE false">) => () =>
 			Effect.sync(() => {
 				c.note("a fenced arm whose tag folds its WHERE false")
-				const printed = printStatement(
-					bindSelect(fencedTagsStatement(), new AdviceScope(), catalog).statement
+				const statement = bindSelect(fencedTagsStatement(), new AdviceScope(), catalog).statement
+				assert.ok(
+					!holdsSetOperation(statement),
+					`the tag-0 arm is pruned\n${printStatement(statement)}`
 				)
-				assert.ok(!Str.includes("UNION")(printed), `the tag-0 arm is pruned\n${printed}`)
 			}),
 		oracle: { kind: "specification", name: "PostgreSQL's fold of a pulled-up constant" },
 		box: "one union of two fenced tagged reads",

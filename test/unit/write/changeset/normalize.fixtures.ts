@@ -1,7 +1,7 @@
 /** What the properties of normalize.test.ts read: its spaces, models and helpers. */
 
 import * as Engine from "@bjornpagen/grizzle-text/base/result"
-import { assert, assertVariant, defined } from "@bjornpagen/testing/assert"
+import { assert, assertVariant, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import { array, element, int, shuffled } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import type { Source } from "@bjornpagen/testing/source"
@@ -317,20 +317,14 @@ const slotInvariants = (
 			Arr.filter(del, (f) => insert.includes(f) || put.includes(f)),
 			[]
 		)
-		assert.deepEqual(Arr.sort([...put], Order.String), Arr.sort([...rawPut], Order.String))
-		assert.deepEqual(
-			Arr.sort([...insert], Order.String),
-			Arr.sort(
-				Arr.filter([...rawInsert], (f) => !rawPut.has(f)),
-				Order.String
-			)
+		unorderedEqual([...put], [...rawPut])
+		unorderedEqual(
+			[...insert],
+			Arr.filter([...rawInsert], (f) => !rawPut.has(f))
 		)
-		assert.deepEqual(
-			Arr.sort([...del], Order.String),
-			Arr.sort(
-				Arr.filter([...rawDelete], (f) => !rawInsert.has(f) && !rawPut.has(f)),
-				Order.String
-			)
+		unorderedEqual(
+			[...del],
+			Arr.filter([...rawDelete], (f) => !rawInsert.has(f) && !rawPut.has(f))
 		)
 	}
 }

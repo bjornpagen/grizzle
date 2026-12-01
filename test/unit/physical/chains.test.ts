@@ -26,11 +26,11 @@
  *   degree of every stage but the first over a family whose distinct requests stay the same. Kill: the search run on the
  *   raw requests.
  */
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { constant, finite, oneOf } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { fewestSharingGroups } from "#compiler/ir/chains.ts"
 import { incrementsDoNotGrow } from "#test/support/growth.ts"
 import {
@@ -147,8 +147,8 @@ export const theKeptFamiliesAreGroupedIntoTheirFewestNodesWithinItsPolynomialSta
 			Effect.sync(() => {
 				c.note(family.name)
 				const { groups, steps } = fewestSharingGroups(family.requests)
-				assert.deepEqual(
-					Arr.sort(Arr.flatten(groups), Order.Number),
+				unorderedEqual(
+					Arr.flatten(groups),
 					Arr.map(family.requests, (_, at) => at),
 					"every request is in exactly one group"
 				)

@@ -2,7 +2,7 @@ import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order } from "effect"
+import { Array as Arr, Effect } from "effect"
 import {
 	expected,
 	features,
@@ -25,12 +25,9 @@ export const rowSecurityIsEnabledOnExactlyTheTablesSomeWriterNarrowsAfterOnePoli
 				}
 				const seen = observed(installationOf(p))
 				const want = expected(p)
-				assert.deepEqual(
-					Arr.sort(
-						Arr.map(seen.secured, (s) => s.table),
-						Order.String
-					),
-					Arr.sort(want.secured, Order.String),
+				unorderedEqual(
+					Arr.map(seen.secured, (s) => s.table),
+					want.secured,
 					"the tables under row security"
 				)
 				for (const s of seen.secured) {

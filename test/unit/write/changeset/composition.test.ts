@@ -26,10 +26,10 @@
  * conditions.
  */
 
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import {
 	boundNames,
@@ -102,9 +102,9 @@ export const aUnionMergesOneQueryBoundBeforeOneStratumUnderWhateverNameEachPartG
 					const union = sequenceFirst
 						? ChangeSet.union(sequence, part)
 						: ChangeSet.union(part, sequence)
-					assert.deepEqual(
-						Arr.sort(boundNames(union), Order.String),
-						Arr.sort(boundNames(sequence), Order.String),
+					unorderedEqual(
+						boundNames(union),
+						boundNames(sequence),
 						"the union binds the sequence's names"
 					)
 					const held = new Set(membersOf(union))

@@ -17,11 +17,11 @@
  * S1 whose parameter is empty.
  */
 
-import { assert, defined } from "@bjornpagen/testing/assert"
+import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { prepared } from "#compiler/core/prepared.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
@@ -100,9 +100,9 @@ export const aSingleStatementSendsExactlyThePartsItsCallsInputsMayGiveRowsAssemb
 					],
 					tableOf
 				)
-				assert.deepEqual(
-					Arr.sort(insertedInto(call.form.text.sql), Order.String),
-					Arr.sort(expected, Order.String),
+				unorderedEqual(
+					insertedInto(call.form.text.sql),
+					expected,
 					"the call inserts into exactly the relations its inputs may give rows"
 				)
 				assert.deepEqual(

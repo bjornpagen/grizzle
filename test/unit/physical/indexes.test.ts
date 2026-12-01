@@ -33,7 +33,7 @@
  * one column list, a law request of two blocks, and one beside an index of its columns in another block order.
  */
 
-import { assert, defined } from "@bjornpagen/testing/assert"
+import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order } from "effect"
@@ -102,11 +102,8 @@ export const theIndexRequestEngineLandsEveryRequestOnExactlyOneIndexPlansAlikeIn
 						(x) =>
 							x.index.kind === "created" && sameColumns(Arr.map(x.keys, keyField), planted.columns)
 					)
-					assert.deepEqual(
-						Arr.sort(
-							Arr.map(created, (x) => x.method),
-							Order.String
-						),
+					unorderedEqual(
+						Arr.map(created, (x) => x.method),
 						["btree", "gist"]
 					)
 					assert.equal(new Set(Arr.map(created, (x) => x.index.name)).size, 2, "two names")

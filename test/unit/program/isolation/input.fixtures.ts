@@ -1,7 +1,7 @@
 /** What the properties of input.test.ts read: its spaces, models and helpers. */
 
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import { assert, defined } from "@bjornpagen/testing/assert"
+import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import { array, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
 import type { MemberFacts, StatementFacts, TriggerLaw } from "#compiler/analysis/isolation/facts.ts"
@@ -275,16 +275,12 @@ export const run = (c: Case, note: (feature: Feature) => void) =>
 			}
 		})
 		const owned = Rec.keys(model.owned.relations)
-		assert.deepEqual(
-			Arr.sort([...input.relations.keys()], Str.Order),
-			Arr.sort(owned, Str.Order),
+		unorderedEqual(
+			[...input.relations.keys()],
+			owned,
 			"one fact for each relation the owned schema states"
 		)
-		assert.deepEqual(
-			Arr.sort(recorded.asked, Str.Order),
-			Arr.sort(owned, Str.Order),
-			"triggerLawsOver asked once for each relation"
-		)
+		unorderedEqual(recorded.asked, owned, "triggerLawsOver asked once for each relation")
 		const counted = countedOracle(c.spec)
 		const keys = keysOracle(c.spec)
 		const references = referencesOracle(c.spec)

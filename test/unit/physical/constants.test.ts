@@ -31,9 +31,9 @@
  * payload and one with a closed payload.
  */
 
-import { assert, deepEquals, defined } from "@bjornpagen/testing/assert"
+import { assert, deepEquals, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import { property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Order } from "effect"
+import { Array as Arr, Effect, Formatter } from "effect"
 import { setText, setWidth } from "#test/support/closed/bit-text.ts"
 import { codebookOfStates, codecFor } from "#test/support/closed/generate.ts"
 import { owning } from "#test/support/policy.ts"
@@ -170,9 +170,9 @@ export const rosterAndClosedConstantsDomainsThatAdmitExactlyTheLiveCodesNamesTha
 				}
 
 				const again = installationOf(owning(schemaOf(w)), codes)
-				assert.deepEqual(
-					Arr.sort([...constantsOf(again).keys()], Order.String),
-					Arr.sort([...constants.keys()], Order.String),
+				unorderedEqual(
+					[...constantsOf(again).keys()],
+					[...constants.keys()],
 					"equal codes and content name every constant alike"
 				)
 				const holed = withHole(w)

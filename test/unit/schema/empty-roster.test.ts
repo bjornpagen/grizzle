@@ -20,10 +20,10 @@
  * Oracle: the specification, the roster's handles as drawn.
  */
 
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order } from "effect"
+import { Array as Arr, Effect } from "effect"
 import {
 	compiledCase,
 	type Feature,
@@ -58,21 +58,17 @@ export const aRosterOfAnyNumberOfHandlesNoneAmongThemTypesItsClosedIdsItsSetsIts
 					c.note("an unordered roster")
 				}
 				const compiled = compiledCase(drawn)
-				assert.deepEqual(
-					Arr.sort(compiled.names, Order.String),
-					Arr.sort(drawn.handles, Order.String),
+				unorderedEqual(
+					compiled.names,
+					drawn.handles,
 					"the roster's names constant holds exactly its handles"
 				)
 				assert.ok(compiled.bitsWidth >= 4, `a set's bits domain of ${compiled.bitsWidth} bits`)
-				assert.deepEqual(
-					Arr.sort(compiled.facts, Order.String),
-					Arr.sort(drawn.handles, Order.String),
-					"a read of the roster delivers its handles"
-				)
+				unorderedEqual(compiled.facts, drawn.handles, "a read of the roster delivers its handles")
 				const served = yield* Effect.orDie(servedHandles(compiled))
-				assert.deepEqual(
-					Arr.sort(served, Order.String),
-					Arr.sort(drawn.handles, Order.String),
+				unorderedEqual(
+					served,
+					drawn.handles,
 					"the served file generate writes, read back as a layer loads it, holds the roster's handles"
 				)
 				for (const value of drawn.values) {

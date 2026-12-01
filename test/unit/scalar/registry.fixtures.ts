@@ -2,7 +2,7 @@
 
 import type { TextBounds } from "@bjornpagen/grizzle-text/regex/dfa"
 import type { Patterns, PatternSource } from "@bjornpagen/grizzle-text/regex/parse"
-import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
+import { assert, defined, nonEmpty, unorderedEqual } from "@bjornpagen/testing/assert"
 import {
 	aimed,
 	array,
@@ -27,7 +27,7 @@ import { matching } from "@bjornpagen/testing/pattern"
 import type { Source } from "@bjornpagen/testing/source"
 import { bigint, double, uuid } from "@bjornpagen/testing/values"
 import { regex } from "arkregex"
-import { Array as Arr, Option, Order, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import type { ValueFault } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { hasProperties } from "#compiler/core/record.ts"
@@ -387,7 +387,7 @@ const plain = (t: ScalarType, carrier: Carrier, at: string): void => {
 	assert.equal(t.carrier, carrier, at)
 	assert.deepEqual(capsOf(t), capabilitiesOf(carrier), at)
 	const fields: Readonly<Record<string, unknown>> = { ...t }
-	assert.deepEqual(Arr.sort(Rec.keys(fields), Order.String), ["caps", "carrier", "domain"], at)
+	unorderedEqual(Rec.keys(fields), ["caps", "carrier", "domain"], at)
 	assert.equal(t.domain, undefined, at)
 }
 

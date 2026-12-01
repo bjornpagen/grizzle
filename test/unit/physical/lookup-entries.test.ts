@@ -19,10 +19,10 @@
  * Oracle: PostgreSQL's B-tree item limit and pg_type's sizes and alignments, restated (representability.fixtures.ts).
  */
 
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option, Order, String as Str } from "effect"
+import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { refused, refusedKey, refusedKeys, succeeded } from "#test/support/assert.ts"
 import {
 	btreeTupleBytes,
@@ -85,14 +85,9 @@ export const aDraftedLookupNeverIndexesAColumnThatDoesNotFitItsEntryLeavingEachS
 				switch (verdict.kind) {
 					case "undigested": {
 						const keys = refusedKeys(refused(installed, "UnrepresentableKey"))
-						assert.deepEqual(
-							Arr.sort(
-								Arr.flatMap(keys, (k) =>
-									k.fault.kind === "undigestedText" ? [k.fault.field] : []
-								),
-								Order.String
-							),
-							Arr.sort(verdict.fields, Order.String),
+						unorderedEqual(
+							Arr.flatMap(keys, (k) => (k.fault.kind === "undigestedText" ? [k.fault.field] : [])),
+							verdict.fields,
 							"each text of no bound the request binds by equality refused, with no digest to seek by"
 						)
 						c.note("a text of no bound refused undigested")
@@ -118,12 +113,9 @@ export const aDraftedLookupNeverIndexesAColumnThatDoesNotFitItsEntryLeavingEachS
 						if (fault.kind !== "orderedColumns") {
 							return assert.fail(`refused for its ordered columns, not ${fault.kind}`)
 						}
-						assert.deepEqual(
-							Arr.sort(
-								Arr.map(fault.columns, (col) => col.field),
-								Order.String
-							),
-							Arr.sort(verdict.fields, Order.String),
+						unorderedEqual(
+							Arr.map(fault.columns, (col) => col.field),
+							verdict.fields,
 							"the refusal names the varlenas it reads in their order or matches a prefix of"
 						)
 						c.noteAll(
@@ -170,11 +162,7 @@ export const aDraftedLookupNeverIndexesAColumnThatDoesNotFitItsEntryLeavingEachS
 				})
 				const held = Arr.map(verdict.held, fieldName)
 				const kept = new Set(held)
-				assert.deepEqual(
-					Arr.sort(indexed, Order.String),
-					Arr.sort(held, Order.String),
-					"the created index holds exactly the keys the model keeps"
-				)
+				unorderedEqual(indexed, held, "the created index holds exactly the keys the model keeps")
 				const datums = Arr.flatMap(indexed, (field) => {
 					const sketch = byName.get(field)
 					const datum = sketch === undefined ? undefined : datumOf(sketch)
@@ -195,9 +183,9 @@ export const aDraftedLookupNeverIndexesAColumnThatDoesNotFitItsEntryLeavingEachS
 				)
 				const [comment] = comments
 				assert.ok(comment !== undefined, "the created index carries its comment")
-				assert.deepEqual(
-					Arr.sort(filteredIn(comment), Order.String),
-					Arr.sort(left, Order.String),
+				unorderedEqual(
+					filteredIn(comment),
+					left,
 					"the index's comment names exactly the keys it leaves out as filters"
 				)
 				c.note(left.length === 0 ? "every key held" : "an equality left out")

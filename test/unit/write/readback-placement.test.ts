@@ -33,11 +33,11 @@
  * statement and in a later stratum, two sides two statements make, and a put's displaced side; and the refused side.
  */
 
-import { assert, defined } from "@bjornpagen/testing/assert"
+import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option, Order } from "effect"
+import { Array as Arr, Effect, Option } from "effect"
 import type { CarrierName } from "#compiler/sql/naming.ts"
 import type { WriteArtifact } from "#compiler/write/program/artifact.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -129,9 +129,9 @@ export const aChangeSetsReadBackRidesTheStatementMakingItsDeltaOrRunsAfterTheWri
 						return assert.fail("runs after the writes")
 					}
 					const read = carrierReads(carried.statement.ast)
-					assert.deepEqual<ReadonlyArray<string>>(
-						Arr.sort(carriers, Order.String),
-						Arr.sort([...read], Order.String),
+					unorderedEqual(
+						carriers,
+						[...read],
 						"its carriers are the ones the read-back reads, and no other but a staged slot's"
 					)
 					assert.equal(read.size, verdict.carried.length, "one carrier for each side it names")

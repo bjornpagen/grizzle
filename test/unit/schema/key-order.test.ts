@@ -38,7 +38,7 @@ const features = [
 ] as const satisfies ReadonlyArray<Reached<KeyOrderFeature>>
 
 /** The declarations written in sort-keys' order, made once: what every case is held to. */
-const sorted = Effect.runSync(madeIn(sortedOrders))
+const sorted = await Effect.runPromise(madeIn(sortedOrders))
 
 /** A heading's or a function's record written in any key order installs and serves what its sorted writing does. */
 export const aDeclaredFunctionsHeadingsAndArgumentsInstallInTheirNamesCodePointOrderWhateverOrderTheirRecordsWrite =

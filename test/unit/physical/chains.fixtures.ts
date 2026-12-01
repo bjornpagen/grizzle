@@ -3,7 +3,7 @@
  * oracles, the kept families, and a family grown by repeating its requests and the requests that ride them.
  */
 
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
 import { array, boolean, type Gen, int, shuffled, weighted } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order } from "effect"
@@ -103,8 +103,8 @@ export const coverCase = (family: Family, c: Case<ChainFeature>) =>
 		const { groups } = fewestSharingGroups(
 			Arr.map(sets, (set) => ({ sets: [membersOf(set, columns)] as const, order: undefined }))
 		)
-		assert.deepEqual(
-			Arr.sort(Arr.flatten(groups), Order.Number),
+		unorderedEqual(
+			Arr.flatten(groups),
 			Arr.map(sets, (_, at) => at),
 			"every member is held by exactly one chain"
 		)
@@ -358,8 +358,8 @@ export const groupCase = (family: Requests, c: Case<GroupFeature>) =>
 	Effect.sync(() => {
 		const { requests, columns } = family
 		const { groups } = fewestSharingGroups(Arr.map(requests, (r) => sharingRequestOf(r, columns)))
-		assert.deepEqual(
-			Arr.sort(Arr.flatten(groups), Order.Number),
+		unorderedEqual(
+			Arr.flatten(groups),
 			Arr.map(requests, (_, at) => at),
 			"every request is in exactly one group"
 		)

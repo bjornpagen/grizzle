@@ -19,7 +19,7 @@
  * refusal behind keys and alone; each fault of keyTextBytes, alone and with others.
  */
 
-import { assert, defined } from "@bjornpagen/testing/assert"
+import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { array, boolean, element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -71,12 +71,9 @@ export const everyUnrepresentableKeyOfASchemaIsRefusedAtOnceInTheOrderItsChecksM
 						return
 					case "keys": {
 						const keys = refusedKeys(refused(compiled, "UnrepresentableKey", "the keys met"))
-						assert.deepEqual(
-							Arr.sort(
-								Arr.map(keys, (k) => shown({ subject: k.subject, fault: k.fault.kind })),
-								Order.String
-							),
-							Arr.sort(Arr.map(verdict.keys, shown), Order.String),
+						unorderedEqual(
+							Arr.map(keys, (k) => shown({ subject: k.subject, fault: k.fault.kind })),
+							Arr.map(verdict.keys, shown),
 							"the refusal names exactly the unrepresentable keys met, each once"
 						)
 						const stageOf = new Map(Arr.map(verdict.keys, (k) => [k.subject, k.stage] as const))

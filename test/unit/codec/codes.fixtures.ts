@@ -1,10 +1,10 @@
 /** What the properties of codes.test.ts read: its spaces, models and helpers. */
 
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import { assert, nonEmpty } from "@bjornpagen/testing/assert"
+import { assert, nonEmpty, unorderedEqual } from "@bjornpagen/testing/assert"
 import { type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option, Order, String as Str } from "effect"
+import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { scalarReader } from "#compiler/codec/read.ts"
 import { scalarCodec } from "#compiler/codec/scalar.ts"
 import type { CodecFault } from "#compiler/core/errors.ts"
@@ -228,11 +228,7 @@ export const roundTrips = (
 		if (!(read instanceof Set)) {
 			return assert.fail("a set reads as a Set")
 		}
-		assert.deepEqual(
-			Arr.sort(Arr.map([...read], String), Order.String),
-			Arr.sort(members, Order.String),
-			"a set reads back as its handles"
-		)
+		unorderedEqual(Arr.map([...read], String), members, "a set reads back as its handles")
 		assert.equal(
 			setsRead.cellText(outputText(stored)),
 			text,

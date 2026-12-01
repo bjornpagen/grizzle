@@ -20,11 +20,11 @@
  * Features: each put's statement, the computed insert.
  */
 
-import { assert, defined } from "@bjornpagen/testing/assert"
+import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option, Order, Record, String as Str } from "effect"
+import { Array as Arr, Effect, Option, Record, String as Str } from "effect"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { queryInput } from "#compiler/program/input.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
@@ -63,11 +63,7 @@ export const aKeyGenerationIsAColumnGrizzleWritesProvedByItsKeysCheckAndEveryWri
 			(_, c: Case<KeyFeature>) =>
 			({ primary, form }) =>
 				Effect.sync(() => {
-					assert.deepEqual(
-						Arr.sort(Record.keys(keyHeadsOfR), Order.String),
-						["b", "p"],
-						"R's key is named by its heads"
-					)
+					unorderedEqual(Record.keys(keyHeadsOfR), ["b", "p"], "R's key is named by its heads")
 					const keyed = schemaOf(primary)
 					const owned = owning(keyed.s)
 					const installation = succeeded(
@@ -96,8 +92,8 @@ export const aKeyGenerationIsAColumnGrizzleWritesProvedByItsKeysCheckAndEveryWri
 					)
 					assert.equal(checks.length, 1, "one CHECK compares h with its generation")
 					const lookup = defined(keyLookup(keyed.s, keyed.R), "a lookup through R's key")
-					assert.deepEqual<ReadonlyArray<string>>(
-						Arr.sort(lookup.target.fields, Order.String),
+					unorderedEqual(
+						lookup.target.fields,
 						primary === "(h)" ? ["p"] : ["b", "p"],
 						"a lookup through R's key states its heads, p for h"
 					)
