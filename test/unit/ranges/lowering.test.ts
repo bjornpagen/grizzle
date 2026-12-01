@@ -16,7 +16,7 @@
 
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { Reached } from "@bjornpagen/testing/features"
-import { constant, element, finite, int, oneOf } from "@bjornpagen/testing/gen"
+import { aimed, constant, element, finite, type Gen, int, oneOf } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { catchCompileError } from "#compiler/core/canonical.ts"
@@ -109,71 +109,77 @@ export const rangeParametersAndWindowsAdmitsAPointInOfTwoParametersExactlyWhereT
 		}
 	)
 
+/** A window from a drawn start, of a width `width` draws. */
+const windowOf =
+	(width: Gen<number>): Gen<{ readonly start: number; readonly width: number }> =>
+	(source) => ({ start: source.draw(int(-1000, 1000)), width: source.draw(width) })
+
+/** The situations the width property must reach: the column's width of 15, one off it, and another. */
+const widthSituations = ["the column's width", "a width one unit off it", "another width"] as const
+
+/** Windows of any width, aimed at each situation: 15, 14 or 16, and a width two or more off 15. */
+const widthSpace = aimed(windowOf(oneOf([constant(15), int(14, 16), int(1, 60)])), [
+	["the column's width", windowOf(constant(15))],
+	["a width one unit off it", windowOf(element([14, 16]))],
+	["another width", windowOf(oneOf([int(1, 13), int(17, 60)]))]
+])
+
 /**
  * Range parameters and windows binds a window or an equated value of a fixed-width range at its declared width, and
  * refuses another width at bind.
  *
- * Budget: 100 runs and 100 steered cases, what its suite stated before it became a property
- * (test/unit/ranges/lowering.test.ts:187 at 8cad5bce, its runs and its coverage's cases).
+ * Budget: its rotating stream runs 100 cases, what its suite stated before it became a property
+ * (test/unit/ranges/lowering.test.ts:187 at 8cad5bce); its space is aimed at each of its situations (widthSpace), so
+ * its steered phase is one case per situation, derived.
  */
 export const rangeParametersAndWindowsBindsAWindowOrAnEquatedValueOfAFixedWidthRangeAtItsDeclaredWidthAndRefusesAnotherWidthAtBind =
-	property.explore(
-		(source) => ({
-			start: source.draw(int(-1000, 1000)),
-			width: source.draw(oneOf([constant(15), int(14, 16), int(1, 60)]))
-		}),
-		{
-			needs: { equatedChecksNeed },
-			budget: { runs: 100, steered: 100 },
-			situations: [
-				"the column's width",
-				"a width one unit off it",
-				"another width"
-			] satisfies ReadonlyArray<
-				Reached<"the column's width" | "a width one unit off it" | "another width">
-			>,
-			check:
-				(
-					{ equatedChecksNeed },
-					c: Case<"the column's width" | "a width one unit off it" | "another width">
-				) =>
-				({ start, width }) =>
-					Effect.gen(function* () {
-						yield* equatedChecksNeed
-						return yield* Effect.sync(() => {
-							c.note(
-								width === 15
-									? "the column's width"
-									: Math.abs(width - 15) === 1
-										? "a width one unit off it"
-										: "another width"
-							)
-							/** Each statement's encoder of the parameter, of its declared type: the column's fixed-width range. */
-							const declared = [...encoders(window), ...encoders(equated)]
-							for (const encode of declared) {
-								const encoded = encode({ start, end: start + width })
-								if (width === 15) {
-									assert.deepEqual(encoded, Result.ok(paramText(`[${start},${start + width})`)))
-								} else {
-									refused(encoded, "rangeWidth")
-								}
+	property.explore(widthSpace, {
+		needs: { equatedChecksNeed },
+		budget: { runs: 100, steered: widthSituations.length },
+		situations: widthSituations satisfies ReadonlyArray<
+			Reached<"the column's width" | "a width one unit off it" | "another width">
+		>,
+		check:
+			(
+				{ equatedChecksNeed },
+				c: Case<"the column's width" | "a width one unit off it" | "another width">
+			) =>
+			({ start, width }) =>
+				Effect.gen(function* () {
+					yield* equatedChecksNeed
+					return yield* Effect.sync(() => {
+						c.note(
+							width === 15
+								? "the column's width"
+								: Math.abs(width - 15) === 1
+									? "a width one unit off it"
+									: "another width"
+						)
+						/** Each statement's encoder of the parameter, of its declared type: the column's fixed-width range. */
+						const declared = [...encoders(window), ...encoders(equated)]
+						for (const encode of declared) {
+							const encoded = encode({ start, end: start + width })
+							if (width === 15) {
+								assert.deepEqual(encoded, Result.ok(paramText(`[${start},${start + width})`)))
+							} else {
+								refused(encoded, "rangeWidth")
 							}
-						})
-					}),
-			oracle: {
-				kind: "specification",
-				name: "a fixed-width range parameter binds exactly the ranges of its width, as [start, end)"
-			},
-			kept: [],
-			kills: [
-				{
-					file: "packages/engine/src/scalar/values/range.ts",
-					original:
-						'\treturn units(range.value.end) - units(range.value.start) === width\n\t\t? range\n\t\t: Result.err("rangeWidth")',
-					replacement:
-						'\treturn [width, width + 1n].includes(units(range.value.end) - units(range.value.start))\n\t\t? range\n\t\t: Result.err("rangeWidth")',
-					why: "A fixed width admitting one more unit at bind (scalar/values/range.ts); the fixed-width binding property fails."
-				}
-			]
-		}
-	)
+						}
+					})
+				}),
+		oracle: {
+			kind: "specification",
+			name: "a fixed-width range parameter binds exactly the ranges of its width, as [start, end)"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/scalar/values/range.ts",
+				original:
+					'\treturn units(range.value.end) - units(range.value.start) === width\n\t\t? range\n\t\t: Result.err("rangeWidth")',
+				replacement:
+					'\treturn [width, width + 1n].includes(units(range.value.end) - units(range.value.start))\n\t\t? range\n\t\t: Result.err("rangeWidth")',
+				why: "A fixed width admitting one more unit at bind (scalar/values/range.ts); the fixed-width binding property fails."
+			}
+		]
+	})
