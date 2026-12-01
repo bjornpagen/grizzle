@@ -26,7 +26,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { aimed, element, finite, int } from "@bjornpagen/testing/gen"
+import { element, finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
 import {
@@ -43,113 +43,99 @@ import { closed, relation, schema } from "#compiler/public/schema.ts"
 import { succeeded, throwsRefused } from "#test/support/assert.ts"
 import { ownedInput } from "#test/support/policy.ts"
 import {
-	builderAims,
-	type BuilderCase,
-	builderCaseGen,
 	type BuilderFeature,
+	builderSituations,
+	builderSpace,
 	builtNamed,
-	fieldNamedGen,
+	fieldNamedSpace,
 	type LimitFeature,
-	nameBuilders,
-	nameOf,
+	limitSituations,
+	limitSpace,
 	pgSystemColumns,
 	situationOf,
 	type SystemColumnFeature,
-	targetGen
+	systemColumnSituations
 } from "#test/unit/kernel/declared-names.fixtures.ts"
 
 /**
  * The naming door's byte limit admits a declared name exactly when its conversion fits, and names its table by that
  * conversion, whole.
  *
- * Budget: its suite's count before the conversion (unit/kernel/declared-name-limit: 400 independent cases and 0
- * steered, Vitest at grizzle 4ca3036a).
+ * @limitKind derived
+ * @owner test/unit/kernel/declared-names.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 400, its suite's count before the conversion (unit/kernel/declared-name-limit, Vitest at grizzle
+ *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (declared-names.fixtures.ts limitSpace, two names whose conversions fall where the situation does, or
+ *   two at the limit a last letter apart), and the runner's turns aim a window's cases at distinct pending situations
+ *   (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const theNamingDoorsByteLimitAdmitsADeclaredNameExactlyWhenItsConversionFitsAndNamesItsTableByThatConversionWhole =
-	property.explore(
-		(source) =>
-			[
-				source.draw(nameOf(source.draw(targetGen))),
-				source.draw(nameOf(source.draw(targetGen)))
-			] as const,
-		{
-			needs: {},
-			situations: [
-				"under the limit",
-				"at the limit",
-				"one byte past",
-				"far past",
-				"two at the limit apart"
-			] satisfies ReadonlyArray<Reached<LimitFeature>>,
-			check: (_, c: Case<LimitFeature>) => (names) =>
-				Effect.sync(() => {
-					const identifiers = Arr.map(names, ({ declared, converted }) => {
-						assert.equal(conversionOf(declared), converted, declared)
-						const bytes = Buffer.byteLength(converted)
-						c.note(situationOf(bytes))
-						const parsed = parseDeclaredName(declared)
-						assert.equal(parsed.ok, bytes <= maxIdentifierBytes, declared)
-						if (!parsed.ok) {
-							return undefined
-						}
-						const table = identity.table(parsed.value)
-						assert.equal(table.form, "readable", declared)
-						assert.equal<string>(table.identifier, converted, declared)
-						return table.identifier
-					})
-					const [[a, b], [x, y]] = [names, identifiers]
-					if (x !== undefined && y !== undefined) {
-						assert.equal(x === y, a.converted === b.converted, `${a.declared} beside ${b.declared}`)
-						if (
-							x !== y &&
-							Buffer.byteLength(x) === maxIdentifierBytes &&
-							Buffer.byteLength(y) === maxIdentifierBytes
-						) {
-							c.note("two at the limit apart")
-						}
+	property.explore(limitSpace, {
+		needs: {},
+		situations: limitSituations satisfies ReadonlyArray<Reached<LimitFeature>>,
+		check: (_, c: Case<LimitFeature>) => (names) =>
+			Effect.sync(() => {
+				const identifiers = Arr.map(names, ({ declared, converted }) => {
+					assert.equal(conversionOf(declared), converted, declared)
+					const bytes = Buffer.byteLength(converted)
+					c.note(situationOf(bytes))
+					const parsed = parseDeclaredName(declared)
+					assert.equal(parsed.ok, bytes <= maxIdentifierBytes, declared)
+					if (!parsed.ok) {
+						return undefined
 					}
-				}),
-			oracle: {
-				kind: "specification",
-				name: "the generator's own segments, lowercased and joined by underscores, and the limit on their bytes"
-			},
-			budget: { runs: 400, steered: 0 },
-			kept: [],
-			kills: [
-				{
-					file: "packages/engine/src/core/identity.ts",
-					original:
-						'\treturn bytes > maxIdentifierBytes\n\t\t? Result.err({ kind: "length", conversion, bytes })',
-					replacement:
-						'\treturn bytes >= maxIdentifierBytes\n\t\t? Result.err({ kind: "length", conversion, bytes })',
-					why: "A conversion of exactly maxIdentifierBytes is refused; the byte-limit property fails."
-				},
-				{
-					file: "packages/engine/src/core/identity.ts",
-					original:
-						"\t\t\t\t(isUpper(ch) && isLower(prev)) ||\n\t\t\t\t(isUpper(ch) && isUpper(prev) && isLower(next)))",
-					replacement: "\t\t\t\t(isUpper(ch) && isLower(prev)))",
-					why: "An acronym's last capital stays with it before a lowercase letter (HTTPRoute one segment), so a conversion is not the generator's segments; the byte-limit property fails."
+					const table = identity.table(parsed.value)
+					assert.equal(table.form, "readable", declared)
+					assert.equal<string>(table.identifier, converted, declared)
+					return table.identifier
+				})
+				const [[a, b], [x, y]] = [names, identifiers]
+				if (x !== undefined && y !== undefined) {
+					assert.equal(x === y, a.converted === b.converted, `${a.declared} beside ${b.declared}`)
+					if (
+						x !== y &&
+						Buffer.byteLength(x) === maxIdentifierBytes &&
+						Buffer.byteLength(y) === maxIdentifierBytes
+					) {
+						c.note("two at the limit apart")
+					}
 				}
-			]
-		}
-	)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "the generator's own segments, lowercased and joined by underscores, and the limit on their bytes"
+		},
+		budget: { runs: 400, steered: limitSituations.length },
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/core/identity.ts",
+				original:
+					'\treturn bytes > maxIdentifierBytes\n\t\t? Result.err({ kind: "length", conversion, bytes })',
+				replacement:
+					'\treturn bytes >= maxIdentifierBytes\n\t\t? Result.err({ kind: "length", conversion, bytes })',
+				why: "A conversion of exactly maxIdentifierBytes is refused; the byte-limit property fails."
+			},
+			{
+				file: "packages/engine/src/core/identity.ts",
+				original:
+					"\t\t\t\t(isUpper(ch) && isLower(prev)) ||\n\t\t\t\t(isUpper(ch) && isUpper(prev) && isLower(next)))",
+				replacement: "\t\t\t\t(isUpper(ch) && isLower(prev)))",
+				why: "An acronym's last capital stays with it before a lowercase letter (HTTPRoute one segment), so a conversion is not the generator's segments; the byte-limit property fails."
+			}
+		]
+	})
 
 /**
  * Every builder of a declared name builds a name whose conversion fits the limit, and refuses one past it where it is
  * built: IdentifierTooLong naming the name, its conversion and the conversion's bytes.
  */
 export const everyBuilderOfADeclaredNameBuildsOneWithinTheLimitAndRefusesOnePastItWhereItIsBuilt =
-	property.explore(aimed<BuilderCase, BuilderFeature>(builderCaseGen, builderAims), {
+	property.explore(builderSpace, {
 		needs: {},
-		situations: [
-			...Arr.map(nameBuilders, (b) => `${b} built` as const),
-			...Arr.map(nameBuilders, (b) => `${b} refused` as const),
-			"at the limit",
-			"one byte past",
-			"far past",
-			"a name within the limit whose conversion passes it"
-		] satisfies ReadonlyArray<Reached<BuilderFeature>>,
+		situations: builderSituations satisfies ReadonlyArray<Reached<BuilderFeature>>,
 		check:
 			(_, c: Case<BuilderFeature>) =>
 			([builder, { declared, converted }]) =>
@@ -207,14 +193,21 @@ export const everyBuilderOfADeclaredNameBuildsOneWithinTheLimitAndRefusesOnePast
  * relation declares a field named after one, in any spelling whose conversion is the column's, is refused when it
  * compiles, MalformedDescription at the field, where PostgreSQL would refuse its table (42701); a
  * name one step from one, a digit after it, a letter before it or the column cut in two, is admitted, as is any other.
+ *
+ * @limitKind derived
+ * @owner test/unit/kernel/declared-names.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 200, what its suite stated before it became a property; steered, one case per situation: each
+ *   steered case reaches the situation its turn aims at by construction (declared-names.fixtures.ts fieldNamedSpace,
+ *   the column spelled so its conversion is its own, or a twelve-byte name of segments), and the runner's turns aim a
+ *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
+ *   as many steered cases as there are situations
  */
 export const aRelationsFieldIsAdmittedExactlyWhenItsConversionIsNoneOfPostgreSQLsSystemColumns =
-	property.explore(fieldNamedGen, {
+	property.explore(fieldNamedSpace, {
 		needs: {},
-		situations: [
-			...Arr.map(pgSystemColumns, (c) => `${c} refused` as const),
-			"admitted"
-		] satisfies ReadonlyArray<Reached<SystemColumnFeature>>,
+		situations: systemColumnSituations satisfies ReadonlyArray<Reached<SystemColumnFeature>>,
 		check: (_, c: Case<SystemColumnFeature>) => (field) =>
 			Effect.sync(() => {
 				assert.equal(conversionOf(field.declared), field.converted, field.declared)
@@ -242,7 +235,7 @@ export const aRelationsFieldIsAdmittedExactlyWhenItsConversionIsNoneOfPostgreSQL
 			kind: "specification",
 			name: "PostgreSQL 19's system columns, as src/backend/catalog/heap.c's SysAtt spells them, which a table refuses a column of (42701)"
 		},
-		budget: { runs: 200, steered: 200 },
+		budget: { runs: 200, steered: systemColumnSituations.length },
 		kept: [],
 		kills: [
 			{

@@ -1,7 +1,17 @@
 /** What the properties of refusals.test.ts read: its spaces, models and helpers. */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { boolean, constant, element, type Gen, int, map, oneOf } from "@bjornpagen/testing/gen"
+import {
+	aimed,
+	type Aimed,
+	boolean,
+	constant,
+	element,
+	type Gen,
+	int,
+	map,
+	oneOf
+} from "@bjornpagen/testing/gen"
 import { bigint as bigintIn } from "@bjornpagen/testing/values"
 import { Array as Arr, Formatter, Record as Rec, String as Str } from "effect"
 import type { RecursionRefusal } from "#compiler/core/causes.ts"
@@ -703,13 +713,49 @@ export type CountdownFeature =
 
 const literal = (value: bigint): Seed => ({ kind: "literal", value })
 
-export const seedGen: Gen<Seed> = oneOf<Seed>([
+const seedGen: Gen<Seed> = oneOf<Seed>([
 	constant<Seed>({ kind: "param" }),
 	map(int(0, 3), (d) => literal(int8Min + BigInt(d))),
 	map(int(-3, 3), (d) => literal(BigInt(d))),
 	map(int(0, 3), (d) => literal(int8Max - BigInt(d))),
 	map(bigintIn(int8Min, int8Max), literal)
 ])
+
+export const countdownSituations = [
+	"admitted from zero or above",
+	"admitted from below zero",
+	"admitted from bigint's greatest value",
+	"refused a parameter",
+	"refused from bigint's least value"
+] as const satisfies ReadonlyArray<CountdownFeature>
+
+/**
+ * A seed reaching `feature` on every draw: a literal of zero to three, of minus three to minus one, bigint's greatest
+ * value, the parameter, or bigint's least value.
+ */
+const seedAim = (feature: CountdownFeature): Gen<Seed> => {
+	switch (feature) {
+		case "admitted from zero or above":
+			return map(int(0, 3), (d) => literal(BigInt(d)))
+		case "admitted from below zero":
+			return map(int(-3, -1), (d) => literal(BigInt(d)))
+		case "admitted from bigint's greatest value":
+			return constant(literal(int8Max))
+		case "refused a parameter":
+			return constant<Seed>({ kind: "param" })
+		case "refused from bigint's least value":
+			return constant(literal(int8Min))
+	}
+}
+
+/**
+ * The countdown property's space: seedGen, and a steered case whose turn aims at a pending situation drawn at it
+ * (seedAim), so the steered phase reaches every situation in at most as many cases as there are.
+ */
+export const seedSpace: Aimed<Seed, CountdownFeature> = aimed(
+	seedGen,
+	Arr.map(countdownSituations, (feature) => [feature, seedAim(feature)] as const)
+)
 
 export const heads = element<Head>(["exact", "missing", "extra"])
 

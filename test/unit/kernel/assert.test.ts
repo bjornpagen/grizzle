@@ -12,7 +12,6 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { boolean, element } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Result } from "effect"
 import { CompileError, type CompileReasonTag, prose } from "#compiler/core/errors.ts"
@@ -20,28 +19,34 @@ import { formatLoc, SourceLoc } from "#compiler/core/loc.ts"
 import { refusalLoc, refused, succeeded, throwsRefused } from "#test/support/assert.ts"
 import {
 	assertionFails,
-	namedTags,
-	plantedGen,
-	proseTags,
+	type PlantedFeature,
+	plantedSituations,
+	plantedSpace,
+	type ThunkFeature,
 	thunkOutcomeOf,
-	type ThunkOutcome,
-	thunkOutcomes
+	thunkSituations,
+	thunkSpace
 } from "#test/unit/kernel/assert.fixtures.ts"
 
 /**
  * The assertion door holds refused exactly for a failure of its reason, and succeeded exactly for a success.
  *
- * Budget: its suite's count before the conversion (unit/kernel/refused: 200 independent cases and 0 steered, Vitest at
- * grizzle 4ca3036a).
+ * @limitKind derived
+ * @owner test/unit/kernel/assert.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 200, its suite's count before the conversion (unit/kernel/refused, Vitest at grizzle 4ca3036a);
+ *   steered, one case per situation: each steered case reaches the situation its turn aims at by construction
+ *   (assert.fixtures.ts plantedSpace, a success, or a failure naming its reason or the prose tag after it), and the
+ *   runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
+ *   situation is pending after as many steered cases as there are situations
  */
 export const theAssertionDoorHoldsRefusedExactlyForAFailureOfItsReasonAndSucceededExactlyForASuccess =
-	property.explore(plantedGen(proseTags), {
+	property.explore(plantedSpace, {
 		needs: {},
-		situations: ["success", "same reason", "other reason"] satisfies ReadonlyArray<
-			Reached<"success" | "same reason" | "other reason">
-		>,
+		situations: plantedSituations satisfies ReadonlyArray<Reached<PlantedFeature>>,
 		check:
-			(_, c: Case<"success" | "same reason" | "other reason">) =>
+			(_, c: Case<PlantedFeature>) =>
 			({ outcome, same, other, named: reason }) =>
 				Effect.sync(() => {
 					/** A failure of the named reason is planted half the time: other reasons are many. */
@@ -74,7 +79,7 @@ export const theAssertionDoorHoldsRefusedExactlyForAFailureOfItsReasonAndSucceed
 					}
 				}),
 		oracle: { kind: "specification", name: "the planted outcome and its reason" },
-		budget: { runs: 200, steered: 0 },
+		budget: { runs: 200, steered: plantedSituations.length },
 		kept: [],
 		kills: [
 			{
@@ -89,69 +94,60 @@ export const theAssertionDoorHoldsRefusedExactlyForAFailureOfItsReasonAndSucceed
 /**
  * The assertion door holds throwsRefused exactly for a thunk that throws a CompileError of its reason.
  *
- * Budget: its suite's count before the conversion (unit/kernel/throws-refused: 300 independent cases and 0 steered,
- * Vitest at grizzle 4ca3036a).
+ * @limitKind derived
+ * @owner test/unit/kernel/assert.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 300, its suite's count before the conversion (unit/kernel/throws-refused, Vitest at grizzle
+ *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (assert.fixtures.ts thunkSpace, a thunk of the outcome naming the reason it throws, or the prose tag
+ *   after it), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts
+ *   Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const theAssertionDoorHoldsThrowsRefusedExactlyForAThunkThatThrowsACompileErrorOfItsReason =
-	property.explore(
-		(source) => ({
-			outcome: source.draw(element(thunkOutcomes)),
-			same: source.draw(boolean),
-			located: source.draw(element(proseTags)),
-			named: source.draw(element(namedTags))
-		}),
-		{
-			needs: {},
-			situations: [
-				"returns fails",
-				"a refusal holds",
-				"a refusal fails",
-				"a collision holds",
-				"a collision fails",
-				"a look-alike fails",
-				"an Error fails"
-			] satisfies ReadonlyArray<Reached<`${ThunkOutcome} ${"holds" | "fails"}`>>,
-			check:
-				(_, c: Case<`${ThunkOutcome} ${"holds" | "fails"}`>) =>
-				({ outcome, same, located, named }) =>
-					Effect.sync(() => {
-						const thrownReason: CompileReasonTag =
-							outcome === "a collision" ? "IdentifierCollision" : located
-						/** The reason thrown is named half the time: other reasons are many. */
-						const reason = same ? thrownReason : named
-						const thrown = thunkOutcomeOf(outcome, located)
-						const thunk = (): number => {
-							if (thrown.kind === "throws") {
-								throw thrown.value
-							}
-							return 7
+	property.explore(thunkSpace, {
+		needs: {},
+		situations: thunkSituations satisfies ReadonlyArray<Reached<ThunkFeature>>,
+		check:
+			(_, c: Case<ThunkFeature>) =>
+			({ outcome, same, located, named }) =>
+				Effect.sync(() => {
+					const thrownReason: CompileReasonTag =
+						outcome === "a collision" ? "IdentifierCollision" : located
+					/** The reason thrown is named half the time: other reasons are many. */
+					const reason = same ? thrownReason : named
+					const thrown = thunkOutcomeOf(outcome, located)
+					const thunk = (): number => {
+						if (thrown.kind === "throws") {
+							throw thrown.value
 						}
-						const holds =
-							(outcome === "a refusal" || outcome === "a collision") &&
-							thrown.kind === "throws" &&
-							thrownReason === reason
-						c.note(`${outcome} ${holds ? "holds" : "fails"}`)
-						assert.equal(
-							assertionFails(() => throwsRefused(thunk, reason)),
-							!holds
+						return 7
+					}
+					const holds =
+						(outcome === "a refusal" || outcome === "a collision") &&
+						thrown.kind === "throws" &&
+						thrownReason === reason
+					c.note(`${outcome} ${holds ? "holds" : "fails"}`)
+					assert.equal(
+						assertionFails(() => throwsRefused(thunk, reason)),
+						!holds
+					)
+					if (holds) {
+						assert.ok(
+							Object.is(throwsRefused(thunk, reason), thrown.value),
+							"it returns the error thrown"
 						)
-						if (holds) {
-							assert.ok(
-								Object.is(throwsRefused(thunk, reason), thrown.value),
-								"it returns the error thrown"
-							)
-						}
-					}),
-			oracle: { kind: "specification", name: "the planted thunk's outcome and its reason" },
-			budget: { runs: 300, steered: 0 },
-			kept: [],
-			kills: [
-				{
-					file: "packages/engine/src/core/errors.ts",
-					original: '\tError.isError(value) && "_tag" in value && value._tag === "CompileError"',
-					replacement: '\tError.isError(value) && "_tag" in value && value._tag !== "CompileError"',
-					why: "Operator mutant (comparison) at packages/engine/src/core/errors.ts:1015 in isCompileError: `===` becomes `!==`; the property fails (lane CATCH, grizzle 0baff5d6)."
-				}
-			]
-		}
-	)
+					}
+				}),
+		oracle: { kind: "specification", name: "the planted thunk's outcome and its reason" },
+		budget: { runs: 300, steered: thunkSituations.length },
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/core/errors.ts",
+				original: '\tError.isError(value) && "_tag" in value && value._tag === "CompileError"',
+				replacement: '\tError.isError(value) && "_tag" in value && value._tag !== "CompileError"',
+				why: "Operator mutant (comparison) at packages/engine/src/core/errors.ts:1015 in isCompileError: `===` becomes `!==`; the property fails (lane CATCH, grizzle 0baff5d6)."
+			}
+		]
+	})

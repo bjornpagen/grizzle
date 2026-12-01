@@ -1,6 +1,8 @@
 /** What the properties of message.test.ts read: its spaces, models and helpers. */
 
 import {
+	aimed,
+	type Aimed,
 	array,
 	constant,
 	element,
@@ -41,7 +43,7 @@ export class Statement extends Data.TaggedError("Statement")<{
 }> {}
 
 /** Words a report prints as they are, so a field's value is found in it as drawn. */
-export const word = matching(regex("^[a-z][a-z0-9]{3,9}$"))
+const word = matching(regex("^[a-z][a-z0-9]{3,9}$"))
 
 /** The error a failure is caused by, as data: a tagged one with fields, a fieldless one, a plain Error, or none. */
 export type InnerSketch =
@@ -49,20 +51,6 @@ export type InnerSketch =
 	| { readonly kind: "fieldless" }
 	| { readonly kind: "error"; readonly text: string }
 	| { readonly kind: "none" }
-
-export const innerGen: Gen<InnerSketch> = weighted<InnerSketch>([
-	[
-		1,
-		(source) => ({
-			kind: "tagged",
-			sqlstate: source.draw(matching(regex("^[0-9A-Z]{5}$"))),
-			constraint: Option.getOrUndefined(source.draw(option(word)))
-		})
-	],
-	[1, constant<InnerSketch>({ kind: "fieldless" })],
-	[1, map(word, (text): InnerSketch => ({ kind: "error", text }))],
-	[1, constant<InnerSketch>({ kind: "none" })]
-])
 
 /** The error an inner sketch stands for, made afresh. */
 export const innerOf = (inner: InnerSketch): unknown => {
@@ -107,6 +95,81 @@ export interface TaggedSketch {
 	readonly at: At
 }
 
+/** What the tagged-failure property requires: each kind of cause, and an inner error in the chain and in a field. */
+export type TaggedFeature = `caused: ${InnerSketch["kind"]}` | `inner in ${At}`
+
+export const taggedSituations = [
+	"caused: tagged",
+	"caused: fieldless",
+	"caused: error",
+	"caused: none",
+	"inner in the chain",
+	"inner in a field"
+] as const satisfies ReadonlyArray<TaggedFeature>
+
+/** An inner error sketch of `kind`. */
+const innerOfKind = (kind: InnerSketch["kind"]): Gen<InnerSketch> => {
+	switch (kind) {
+		case "tagged":
+			return (source) => ({
+				kind: "tagged",
+				sqlstate: source.draw(matching(regex("^[0-9A-Z]{5}$"))),
+				constraint: Option.getOrUndefined(source.draw(option(word)))
+			})
+		case "fieldless":
+			return constant<InnerSketch>({ kind: "fieldless" })
+		case "error":
+			return map(word, (text): InnerSketch => ({ kind: "error", text }))
+		case "none":
+			return constant<InnerSketch>({ kind: "none" })
+	}
+}
+
+const innerGen: Gen<InnerSketch> = weighted<InnerSketch>([
+	[1, innerOfKind("tagged")],
+	[1, innerOfKind("fieldless")],
+	[1, innerOfKind("error")],
+	[1, innerOfKind("none")]
+])
+
+/** A tagged failure whose cause `inner` draws, sitting where `at` draws. */
+const taggedOf =
+	(inner: Gen<InnerSketch>, at: Gen<At>): Gen<TaggedSketch> =>
+	(source) => ({
+		stage: source.draw(word),
+		file: source.draw(word),
+		line: source.draw(int(-1000, 1000)),
+		inner: source.draw(inner),
+		at: source.draw(at)
+	})
+
+/** A tagged failure reaching `feature` on every draw: a cause of its kind, or a plain Error cause where it names. */
+const taggedAim = (feature: TaggedFeature): Gen<TaggedSketch> => {
+	switch (feature) {
+		case "caused: tagged":
+			return taggedOf(innerOfKind("tagged"), element<At>(["the chain", "a field"]))
+		case "caused: fieldless":
+			return taggedOf(innerOfKind("fieldless"), element<At>(["the chain", "a field"]))
+		case "caused: error":
+			return taggedOf(innerOfKind("error"), element<At>(["the chain", "a field"]))
+		case "caused: none":
+			return taggedOf(innerOfKind("none"), element<At>(["the chain", "a field"]))
+		case "inner in the chain":
+			return taggedOf(innerOfKind("error"), constant<At>("the chain"))
+		case "inner in a field":
+			return taggedOf(innerOfKind("error"), constant<At>("a field"))
+	}
+}
+
+/**
+ * The tagged-failure property's space: every sketch, and a steered case whose turn aims at a pending situation drawn at
+ * it (taggedAim), so the steered phase reaches every situation in at most as many cases as there are.
+ */
+export const taggedSpace: Aimed<TaggedSketch, TaggedFeature> = aimed(
+	taggedOf(innerGen, element<At>(["the chain", "a field"])),
+	Arr.map(taggedSituations, (feature) => [feature, taggedAim(feature)] as const)
+)
+
 /** What a case ended with that carries no message: a value that is no Error, or an Error whose message is empty. */
 export type End =
 	| { readonly kind: "undefined" }
@@ -114,18 +177,47 @@ export type End =
 	| { readonly kind: "object"; readonly value: { readonly n: number; readonly w: string } }
 	| { readonly kind: "empty Error"; readonly code: string }
 
-export const endGen: Gen<End> = weighted<End>([
-	[1, constant<End>({ kind: "undefined" })],
-	[1, map(word, (value): End => ({ kind: "text", value }))],
-	[
-		1,
-		(source): End => ({
-			kind: "object",
-			value: { n: source.draw(int(-(2 ** 31), 2 ** 31 - 1)), w: source.draw(word) }
-		})
-	],
-	[1, map(word, (code): End => ({ kind: "empty Error", code }))]
+/** An end of `kind`. */
+const endOfKind = (kind: End["kind"]): Gen<End> => {
+	switch (kind) {
+		case "undefined":
+			return constant<End>({ kind: "undefined" })
+		case "text":
+			return map(word, (value): End => ({ kind: "text", value }))
+		case "object":
+			return (source): End => ({
+				kind: "object",
+				value: { n: source.draw(int(-(2 ** 31), 2 ** 31 - 1)), w: source.draw(word) }
+			})
+		case "empty Error":
+			return map(word, (code): End => ({ kind: "empty Error", code }))
+	}
+}
+
+const endGen: Gen<End> = weighted<End>([
+	[1, endOfKind("undefined")],
+	[1, endOfKind("text")],
+	[1, endOfKind("object")],
+	[1, endOfKind("empty Error")]
 ])
+
+/** What the end property requires: each kind of end. */
+export type EndFeature = `ended with ${End["kind"]}`
+
+const endKinds = ["undefined", "text", "object", "empty Error"] as const satisfies ReadonlyArray<
+	End["kind"]
+>
+
+export const endSituations = Arr.map(endKinds, (kind) => `ended with ${kind}` as const)
+
+/**
+ * The end property's space: every end, and a steered case whose turn aims at a pending situation drawn at it, an end
+ * of that kind, so the steered phase reaches every situation in at most as many cases as there are.
+ */
+export const endSpace: Aimed<End, EndFeature> = aimed(
+	endGen,
+	Arr.map(endKinds, (kind) => [`ended with ${kind}`, endOfKind(kind)] as const)
+)
 
 /** A path into a value: words and indices. */
 const pathGen: Gen<ReadonlyArray<string | number>> = array(
@@ -189,35 +281,91 @@ export type CompileErrorSketch = (
 	  }
 ) & { readonly within: ReadonlyArray<string | number> }
 
-export const compileErrorGen: Gen<CompileErrorSketch> = (source) => {
+/** A CompileError sketch of `kind`, found within a value at the path `withinGen` draws. */
+const compileErrorOfKind =
+	(
+		kind: CompileErrorSketch["kind"],
+		withinGen: Gen<ReadonlyArray<string | number>>
+	): Gen<CompileErrorSketch> =>
+	(source) => {
+		const within = source.draw(withinGen)
+		switch (kind) {
+			case "prose":
+				return {
+					kind: "prose",
+					tag: source.draw(element(proseTags)),
+					at: source.draw(locGen),
+					text: source.draw(word),
+					within
+				}
+			case "collision":
+				return {
+					kind: "collision",
+					at: source.draw(locGen),
+					other: source.draw(locGen),
+					identifier: source.draw(word),
+					within
+				}
+			case "artifact":
+				return {
+					kind: "artifact",
+					artifact: source.draw(element(artifacts)),
+					at: source.draw(pathGen),
+					text: source.draw(word),
+					within
+				}
+		}
+	}
+
+const compileErrorGen: Gen<CompileErrorSketch> = (source) => {
 	const within = source.draw(pathGen)
-	switch (source.draw(element(["prose", "collision", "artifact"] as const))) {
+	return source.draw(
+		compileErrorOfKind(
+			source.draw(element(["prose", "collision", "artifact"] as const)),
+			constant(within)
+		)
+	)
+}
+
+/** What the CompileError property requires: each kind of CompileError, and one found within a value. */
+export type CompileErrorFeature = CompileErrorSketch["kind"] | "found within a value"
+
+export const compileErrorSituations = [
+	"prose",
+	"collision",
+	"artifact",
+	"found within a value"
+] as const satisfies ReadonlyArray<CompileErrorFeature>
+
+/** A path of one to three steps: a value an error is found within. */
+const withinPathGen: Gen<ReadonlyArray<string | number>> = array(
+	weighted<string | number>([
+		[1, word],
+		[1, int(0, 9)]
+	]),
+	{ min: 1, max: 3 }
+)
+
+/** A CompileError sketch reaching `feature` on every draw: one of its kind, or a prose refusal found within a value. */
+const compileErrorAim = (feature: CompileErrorFeature): Gen<CompileErrorSketch> => {
+	switch (feature) {
 		case "prose":
-			return {
-				kind: "prose",
-				tag: source.draw(element(proseTags)),
-				at: source.draw(locGen),
-				text: source.draw(word),
-				within
-			}
 		case "collision":
-			return {
-				kind: "collision",
-				at: source.draw(locGen),
-				other: source.draw(locGen),
-				identifier: source.draw(word),
-				within
-			}
 		case "artifact":
-			return {
-				kind: "artifact",
-				artifact: source.draw(element(artifacts)),
-				at: source.draw(pathGen),
-				text: source.draw(word),
-				within
-			}
+			return compileErrorOfKind(feature, pathGen)
+		case "found within a value":
+			return compileErrorOfKind("prose", withinPathGen)
 	}
 }
+
+/**
+ * The CompileError property's space: compileErrorGen, and a steered case whose turn aims at a pending situation drawn
+ * at it (compileErrorAim), so the steered phase reaches every situation in at most as many cases as there are.
+ */
+export const compileErrorSpace: Aimed<CompileErrorSketch, CompileErrorFeature> = aimed(
+	compileErrorGen,
+	Arr.map(compileErrorSituations, (feature) => [feature, compileErrorAim(feature)] as const)
+)
 
 export const compileErrorOf = (k: CompileErrorSketch): CompileError => {
 	switch (k.kind) {

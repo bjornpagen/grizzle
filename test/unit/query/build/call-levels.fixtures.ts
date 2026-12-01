@@ -1,6 +1,6 @@
 /** What the property of call-levels.test.ts reads: its schemas, its calls, its space and its model. */
 
-import { array, element, type Gen } from "@bjornpagen/testing/gen"
+import { aimed, type Aimed, array, constant, element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Record as Rec } from "effect"
 import { Fn } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
@@ -92,18 +92,64 @@ export interface CallCase {
 /** The most rows arguments a case passes: edullm's response_processing_of's, the most a caller passes. */
 const mostArguments = 27
 
-export const callCaseGen: Gen<CallCase> = (source) => ({
+/** A rows argument over a level `over` draws. */
+const argumentOver =
+	(over: Gen<LevelName>): Gen<RowsArgument> =>
+	(s) => ({ over: s.draw(over), bound: s.draw(element([false, true])) })
+
+const callCaseGen: Gen<CallCase> = (source) => ({
 	kind: source.draw(element(callKinds)),
-	args: source.draw(
-		array(
-			(s): RowsArgument => ({
-				over: s.draw(element(levelNames)),
-				bound: s.draw(element([false, true]))
-			}),
-			{ min: 1, max: mostArguments }
-		)
-	)
+	args: source.draw(array(argumentOver(element(levelNames)), { min: 1, max: mostArguments }))
 })
+
+/** A call of `kind` whose arguments are `first`'s and then one to mostArguments - 1 more `rest` draws. */
+const callOf =
+	(
+		kind: CallKind,
+		first: ReadonlyArray<Gen<RowsArgument>>,
+		rest: Gen<RowsArgument>
+	): Gen<CallCase> =>
+	(source) => ({
+		kind,
+		args: [
+			...Arr.map(first, (g) => source.draw(g)),
+			...source.draw(array(rest, { min: 0, max: mostArguments - first.length }))
+		]
+	})
+
+/**
+ * A call of `kind` at `shape` on every draw: one rows argument; two or more over one drawn level; Base's and Upper's
+ * and more over either, Upper holding Base; or Upper's and Aside's and more over any, neither holding the other.
+ */
+const callAt = (kind: CallKind, shape: Shape): Gen<CallCase> => {
+	switch (shape) {
+		case "single":
+			return (source) => ({ kind, args: [source.draw(argumentOver(element(levelNames)))] })
+		case "oneLevel":
+			return (source) => {
+				const over = source.draw(element(levelNames))
+				return source.draw(
+					callOf(
+						kind,
+						[argumentOver(constant(over)), argumentOver(constant(over))],
+						argumentOver(constant(over))
+					)
+				)
+			}
+		case "comparable":
+			return callOf(
+				kind,
+				[argumentOver(constant("base")), argumentOver(constant("upper"))],
+				argumentOver(element(["base", "upper"] as const))
+			)
+		case "incomparable":
+			return callOf(
+				kind,
+				[argumentOver(constant("upper")), argumentOver(constant("aside"))],
+				argumentOver(element(levelNames))
+			)
+	}
+}
 
 /** What the model says of a case: the level its call is over, the highest of its arguments', or none where neither of two is a level of the other. */
 export const modelTop = (args: ReadonlyArray<RowsArgument>): LevelName | undefined => {
@@ -138,6 +184,18 @@ export type CallFeature = `${CallKind}:${Shape}`
 /** Every call kind at every shape. */
 export const callSituations: ReadonlyArray<CallFeature> = Arr.flatMap(callKinds, (k) =>
 	Arr.map(shapes, (s): CallFeature => `${k}:${s}`)
+)
+
+/**
+ * The call property's space: calls of either kind over up to mostArguments rows arguments, and a steered case whose
+ * turn aims at a pending situation drawn at its kind and shape (callAt), so the steered phase reaches every situation in
+ * at most as many cases as there are.
+ */
+export const callSpace: Aimed<CallCase, CallFeature> = aimed(
+	callCaseGen,
+	Arr.flatMap(callKinds, (kind) =>
+		Arr.map(shapes, (shape) => [`${kind}:${shape}` as const, callAt(kind, shape)] as const)
+	)
 )
 
 /** The schemas of a case of `n` rows arguments: Base with its functions, and Upper and Aside over it. */

@@ -14,7 +14,6 @@
 
 import { containsText } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { element, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import { compileReasonText, within } from "#compiler/core/errors.ts"
@@ -22,35 +21,40 @@ import { formatLoc, formatPath } from "#compiler/core/loc.ts"
 import { refusalLoc } from "#test/support/assert.ts"
 import { messageOf } from "#test/support/message.ts"
 import {
-	type At,
-	compileErrorGen,
+	type CompileErrorFeature,
 	compileErrorOf,
-	type CompileErrorSketch,
-	type End,
-	endGen,
-	innerGen,
+	compileErrorSituations,
+	compileErrorSpace,
+	type EndFeature,
+	endSituations,
+	endSpace,
 	innerOf,
-	type InnerSketch,
 	innerStated,
 	Statement,
-	type TaggedSketch,
-	word
+	type TaggedFeature,
+	taggedSituations,
+	taggedSpace
 } from "#test/unit/kernel/message.fixtures.ts"
 
 /**
  * A failure's message states a CompileError by its reason, location and sentence, a collision's other location and an
  * artifact's path.
  *
- * Budget: its suite's count before the conversion (unit/kernel/compile-error-message: 80 independent cases and 0
- * steered, Vitest at grizzle 4ca3036a).
+ * @limitKind derived
+ * @owner test/unit/kernel/message.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 80, its suite's count before the conversion (unit/kernel/compile-error-message, Vitest at grizzle
+ *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (message.fixtures.ts compileErrorSpace, a CompileError of the kind, or a prose refusal found within a
+ *   path of one to three steps), and the runner's turns aim a window's cases at distinct pending situations (the
+ *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const aFailuresMessageStatesACompileErrorByItsReasonLocationAndSentenceACollisionsOtherLocationAndAnArtifactsPath =
-	property.explore(compileErrorGen, {
+	property.explore(compileErrorSpace, {
 		needs: {},
-		situations: ["prose", "collision", "artifact", "found within a value"] satisfies ReadonlyArray<
-			Reached<CompileErrorSketch["kind"] | "found within a value">
-		>,
-		check: (_, c: Case<CompileErrorSketch["kind"] | "found within a value">) => (k) =>
+		situations: compileErrorSituations satisfies ReadonlyArray<Reached<CompileErrorFeature>>,
+		check: (_, c: Case<CompileErrorFeature>) => (k) =>
 			Effect.sync(() => {
 				c.note(k.kind)
 				const made = compileErrorOf(k)
@@ -78,7 +82,7 @@ export const aFailuresMessageStatesACompileErrorByItsReasonLocationAndSentenceAC
 			kind: "specification",
 			name: "the reason's tag, its location formatted, its sentence (compileReasonText) and a collision's other location, each in the report"
 		},
-		budget: { runs: 80, steered: 0 },
+		budget: { runs: 80, steered: compileErrorSituations.length },
 		kept: [],
 		kills: [
 			{
@@ -94,84 +98,77 @@ export const aFailuresMessageStatesACompileErrorByItsReasonLocationAndSentenceAC
  * A failure's message states a tagged failure by its tag and every field, down the chain of its causes and through its
  * fields.
  *
- * Budget: its suite's count before the conversion (unit/kernel/tagged-message: 80 independent cases and 0 steered,
- * Vitest at grizzle 4ca3036a).
+ * @limitKind derived
+ * @owner test/unit/kernel/message.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 80, its suite's count before the conversion (unit/kernel/tagged-message, Vitest at grizzle
+ *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (message.fixtures.ts taggedSpace, a cause of the kind, or a plain Error cause in the chain or in a
+ *   field), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts
+ *   Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const aFailuresMessageStatesATaggedFailureByItsTagAndEveryFieldDownTheChainOfItsCausesAndThroughItsFields =
-	property.explore(
-		(source): TaggedSketch => ({
-			stage: source.draw(word),
-			file: source.draw(word),
-			line: source.draw(int(-1000, 1000)),
-			inner: source.draw(innerGen),
-			at: source.draw(element<At>(["the chain", "a field"]))
-		}),
-		{
-			needs: {},
-			situations: [
-				"caused: tagged",
-				"caused: fieldless",
-				"caused: error",
-				"caused: none",
-				"inner in the chain",
-				"inner in a field"
-			] satisfies ReadonlyArray<Reached<`caused: ${InnerSketch["kind"]}` | `inner in ${At}`>>,
-			check: (_, c: Case<`caused: ${InnerSketch["kind"]}` | `inner in ${At}`>) => (k) =>
-				Effect.sync(() => {
-					const inner = innerOf(k.inner)
-					const failure = new Statement({
-						stage: k.stage,
-						file: k.file,
-						line: k.line,
-						cause: k.at === "the chain" ? inner : undefined,
-						raised: { cause: k.at === "a field" ? inner : undefined }
-					})
-					c.note(`caused: ${k.inner.kind}`)
-					if (inner !== undefined) {
-						c.note(`inner in ${k.at}`)
-					}
-					const stated = messageOf(failure)
-					containsText(stated, "Statement", "the message states the tag")
-					containsText(stated, k.stage, "the message states the stage")
-					containsText(stated, k.file, "the message states the file")
-					containsText(stated, `${k.line}`, "the message states the line")
-					for (const text of innerStated(k.inner)) {
-						containsText(stated, text, `the message states ${text}`)
-					}
-				}),
-			oracle: {
-				kind: "specification",
-				name: "the tag, every field and every cause's facts, each in the report"
-			},
-			budget: { runs: 80, steered: 0 },
-			kept: [],
-			kills: [
-				{
-					file: "packages/engine/src/core/errors.ts",
-					original: '\tError.isError(value) && "_tag" in value && value._tag === "CompileError"',
-					replacement: '\tError.isError(value) && "_tag" in value',
-					why: 'Operator mutant (conjunct) at packages/engine/src/core/errors.ts:1015 in isCompileError: `Error.isError(value) && "_tag" in value && value._tag === "CompileError"` becomes `Error.isError(value) && "_tag" in value`; the property fails (lane CATCH, grizzle 0baff5d6).'
+	property.explore(taggedSpace, {
+		needs: {},
+		situations: taggedSituations satisfies ReadonlyArray<Reached<TaggedFeature>>,
+		check: (_, c: Case<TaggedFeature>) => (k) =>
+			Effect.sync(() => {
+				const inner = innerOf(k.inner)
+				const failure = new Statement({
+					stage: k.stage,
+					file: k.file,
+					line: k.line,
+					cause: k.at === "the chain" ? inner : undefined,
+					raised: { cause: k.at === "a field" ? inner : undefined }
+				})
+				c.note(`caused: ${k.inner.kind}`)
+				if (inner !== undefined) {
+					c.note(`inner in ${k.at}`)
 				}
-			]
-		}
-	)
+				const stated = messageOf(failure)
+				containsText(stated, "Statement", "the message states the tag")
+				containsText(stated, k.stage, "the message states the stage")
+				containsText(stated, k.file, "the message states the file")
+				containsText(stated, `${k.line}`, "the message states the line")
+				for (const text of innerStated(k.inner)) {
+					containsText(stated, text, `the message states ${text}`)
+				}
+			}),
+		oracle: {
+			kind: "specification",
+			name: "the tag, every field and every cause's facts, each in the report"
+		},
+		budget: { runs: 80, steered: taggedSituations.length },
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/core/errors.ts",
+				original: '\tError.isError(value) && "_tag" in value && value._tag === "CompileError"',
+				replacement: '\tError.isError(value) && "_tag" in value',
+				why: 'Operator mutant (conjunct) at packages/engine/src/core/errors.ts:1015 in isCompileError: `Error.isError(value) && "_tag" in value && value._tag === "CompileError"` becomes `Error.isError(value) && "_tag" in value`; the property fails (lane CATCH, grizzle 0baff5d6).'
+			}
+		]
+	})
 
 /**
  * A failure's message states an end that is no Error, or an Error of no message, by what it is.
  *
- * Budget: its suite's count before the conversion (unit/kernel/no-error-message: 60 independent cases and 0 steered,
- * Vitest at grizzle 4ca3036a).
+ * @limitKind derived
+ * @owner test/unit/kernel/message.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 60, its suite's count before the conversion (unit/kernel/no-error-message, Vitest at grizzle
+ *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (message.fixtures.ts endSpace, an end of the kind), and the runner's turns aim a window's cases at
+ *   distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many steered
+ *   cases as there are situations
  */
 export const aFailuresMessageStatesAnEndThatIsNoErrorOrAnErrorOfNoMessageByWhatItIs =
-	property.explore(endGen, {
+	property.explore(endSpace, {
 		needs: {},
-		situations: [
-			"ended with undefined",
-			"ended with text",
-			"ended with object",
-			"ended with empty Error"
-		] satisfies ReadonlyArray<Reached<`ended with ${End["kind"]}`>>,
-		check: (_, c: Case<`ended with ${End["kind"]}`>) => (end) =>
+		situations: endSituations satisfies ReadonlyArray<Reached<EndFeature>>,
+		check: (_, c: Case<EndFeature>) => (end) =>
 			Effect.sync(() => {
 				c.note(`ended with ${end.kind}`)
 				switch (end.kind) {
@@ -188,7 +185,7 @@ export const aFailuresMessageStatesAnEndThatIsNoErrorOrAnErrorOfNoMessageByWhatI
 				}
 			}),
 		oracle: { kind: "specification", name: "the end's own formatting, in the report" },
-		budget: { runs: 60, steered: 0 },
+		budget: { runs: 60, steered: endSituations.length },
 		kept: [],
 		kills: [
 			{

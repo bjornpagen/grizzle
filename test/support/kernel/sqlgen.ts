@@ -263,7 +263,7 @@ const queryFeatures = [
 	"union all"
 ] as const
 
-type QueryFeature = (typeof queryFeatures)[number]
+export type SelectFeature = (typeof queryFeatures)[number]
 
 const typeRefs: { readonly [T in SqlColumnType]: TypeRef } = {
 	bigint: types.bigint,
@@ -309,15 +309,15 @@ const literals: { readonly [T in SqlColumnType]: Gen<Expr> } = {
 
 /** The state of one query: its swarm, the next relation alias and the parameters numbered so far. */
 class Query {
-	readonly swarm: Swarm<QueryFeature>
+	readonly swarm: Swarm<SelectFeature>
 	readonly #params: Array<SqlColumnType> = []
 	#relations = 0
 
-	constructor(drawn: Swarm<QueryFeature>) {
+	constructor(drawn: Swarm<SelectFeature>) {
 		this.swarm = drawn
 	}
 
-	on(feature: QueryFeature): boolean {
+	on(feature: SelectFeature): boolean {
 		return weightOf(this.swarm, feature) > 0
 	}
 
@@ -449,8 +449,17 @@ const queryArm = (
  */
 export const selectGen =
 	(catalog: SqlCatalog): Gen<Select> =>
+	(source) =>
+		source.draw(selectUnder(catalog, source.draw(swarm(queryFeatures))))
+
+/**
+ * The query a swarm draws over a catalog, as selectGen draws it under its drawn swarm: a suite aims a case at a clause
+ * by the swarm that turns it on (a feature on appears wherever it could, the query's features being on or off).
+ */
+export const selectUnder =
+	(catalog: SqlCatalog, drawn: Swarm<SelectFeature>): Gen<Select> =>
 	(source) => {
-		const q = new Query(source.draw(swarm(queryFeatures)))
+		const q = new Query(drawn)
 		const left = source.draw(queryArm(q, catalog, undefined))
 		const union = q.on("union all")
 		const body: SelectBody = union
@@ -2014,14 +2023,39 @@ const statementUnder =
 	(catalog: SqlCatalog, drawn: Swarm<StatementFeature>): Gen<SqlStatement> =>
 	(source) => {
 		const d = new Draw(source, catalog, drawn)
-		const env: Env = { visible: [], ctes: [], depth: 0 }
-		const kind = d.choose<"select" | WriteKind>("select", writeKinds)
-		const scoped = statementWith(d, env, kind)
-		if (kind === "select") {
-			return queryOf(d, env, undefined, true, scoped).select
-		}
-		return writeOf(d, kind, env, false, true, scoped).statement
+		return statementAs(d, d.choose<"select" | WriteKind>("select", writeKinds))
 	}
+
+/** The statement of `kind` a draw makes, under its own WITH. */
+const statementAs = (d: Draw, kind: "select" | WriteKind): SqlStatement => {
+	const env: Env = { visible: [], ctes: [], depth: 0 }
+	const scoped = statementWith(d, env, kind)
+	if (kind === "select") {
+		return queryOf(d, env, undefined, true, scoped).select
+	}
+	return writeOf(d, kind, env, false, true, scoped).statement
+}
+
+/** A statement's kind: a SELECT, or a write. */
+export type StatementKind = "select" | WriteKind
+
+/**
+ * A statement of `kind` over a catalog, under the swarm that turns its write on at full weight and every other feature
+ * off (a SELECT's swarm turns none on): its kind by construction, where statementGen's is drawn.
+ */
+export const statementOfKind =
+	(catalog: SqlCatalog, kind: StatementKind): Gen<SqlStatement> =>
+	(source) =>
+		statementAs(new Draw(source, catalog, kindSwarms[kind]), kind)
+
+/** The swarm a statement of each kind is drawn under: its write on at full weight, and nothing else. */
+const kindSwarms: { readonly [K in StatementKind]: Swarm<StatementFeature> } = {
+	select: {},
+	insert: { insert: 3 },
+	update: { update: 3 },
+	delete: { delete: 3 },
+	merge: { merge: 3 }
+}
 
 /**
  * Statements over a catalog, valid by construction.

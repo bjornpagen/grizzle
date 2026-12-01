@@ -17,104 +17,102 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { array, element, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
 	asTheOldPath,
 	built,
+	chainSpace,
 	counts,
 	type StepKind,
-	stepKinds
+	stepKinds,
+	stepsSpace
 } from "#test/unit/query/build/scaling.fixtures.ts"
 
 /**
  * A query builder step reads only what it adds builds a fixed number of containers a step, whatever the chain's
  * length.
  *
- * Budget: 16 runs and 16 steered cases, what its suite stated before it became a property
- * (test/unit/query/build/scaling.test.ts:190 at 8cad5bce, its runs and its coverage's cases).
+ * @limitKind derived
+ * @owner test/unit/query/build/scaling.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 16, what its suite stated before it became a property (test/unit/query/build/scaling.test.ts:190 at
+ *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (scaling.fixtures.ts chainSpace, a chain of the step kind), and the runner's turns aim a window's
+ *   cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many
+ *   steered cases as there are situations
  */
 export const aQueryBuilderStepReadsOnlyWhatItAddsBuildsAFixedNumberOfContainersAStepWhateverTheChainsLength =
-	property.explore(
-		(source) => ({
-			kind: source.draw(element(stepKinds)),
-			steps: source.draw(int(2, 400))
-		}),
-		{
-			needs: {},
-			budget: { runs: 16, steered: 16 },
-			situations: stepKinds satisfies ReadonlyArray<Reached<StepKind>>,
-			check:
-				(_, c: Case<StepKind>) =>
-				({ kind, steps }) =>
-					Effect.sync(() => {
-						c.note(kind)
-						const counted = counts(kind, steps)
-						const first = defined(counted[0], "the first step")
-						for (const [i, step] of counted.entries()) {
-							assert.equal(step, first, `step ${i + 1} of ${steps}`)
-						}
-					}),
-			oracle: {
-				kind: "specification",
-				name: "every step builds as many containers as the first"
-			},
-			kept: [],
-			kills: [
-				{
-					file: "packages/engine/src/query/build/query.ts",
-					original: "\tconst desc: QueryDesc = deepFreeze({ stage })",
-					replacement: "\tconst desc: QueryDesc = deepFreeze({ stage: structuredClone(stage) })",
-					why: "Every step copies its whole stage into its Description, so it builds as many containers as the chain holds; the step-count search fails."
-				}
-			]
-		}
-	)
+	property.explore(chainSpace, {
+		needs: {},
+		budget: { runs: 16, steered: stepKinds.length },
+		situations: stepKinds satisfies ReadonlyArray<Reached<StepKind>>,
+		check:
+			(_, c: Case<StepKind>) =>
+			({ kind, steps }) =>
+				Effect.sync(() => {
+					c.note(kind)
+					const counted = counts(kind, steps)
+					const first = defined(counted[0], "the first step")
+					for (const [i, step] of counted.entries()) {
+						assert.equal(step, first, `step ${i + 1} of ${steps}`)
+					}
+				}),
+		oracle: {
+			kind: "specification",
+			name: "every step builds as many containers as the first"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/query/build/query.ts",
+				original: "\tconst desc: QueryDesc = deepFreeze({ stage })",
+				replacement: "\tconst desc: QueryDesc = deepFreeze({ stage: structuredClone(stage) })",
+				why: "Every step copies its whole stage into its Description, so it builds as many containers as the chain holds; the step-count search fails."
+			}
+		]
+	})
 
 /**
  * A query builder step reads only what it adds gives the Description the whole decode gives, over generated chains.
  *
- * Budget: 200 runs and 200 steered cases, what its suite stated before it became a property
- * (test/unit/query/build/scaling.test.ts:226 at 8cad5bce, its runs and its coverage's cases).
+ * @limitKind derived
+ * @owner test/unit/query/build/scaling.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 200, what its suite stated before it became a property (test/unit/query/build/scaling.test.ts:226 at
+ *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (scaling.fixtures.ts stepsSpace, a chain whose first step is of the kind), and the runner's turns aim
+ *   a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending
+ *   after as many steered cases as there are situations
  */
 export const aQueryBuilderStepReadsOnlyWhatItAddsGivesTheDescriptionTheWholeDecodeGivesOverGeneratedChains =
-	property.explore(
-		(source) =>
-			[source.draw(array(element(stepKinds), { min: 0, max: 8 })), source.draw(int(1, 5))] as const,
-		{
-			needs: {},
-			budget: { runs: 200, steered: 200 },
-			situations: stepKinds satisfies ReadonlyArray<Reached<StepKind>>,
-			check:
-				(_, c: Case<StepKind>) =>
-				([kinds, take]) =>
-					Effect.sync(() => {
-						c.noteAll(kinds)
-						for (const value of built(kinds, take)) {
-							asTheOldPath(value)
-						}
-					}),
-			oracle: {
-				kind: "second-implementation",
-				name: "the whole decode of a plain copy (decodeDesc)"
-			},
-			kept: [],
-			kills: [
-				{
-					file: "packages/engine/src/core/record.ts",
-					original:
-						'\tif (typeof value !== "object" || value === null || isList(value)) {\n\t\treturn false\n\t}',
-					replacement: "\t{}",
-					why: 'Operator mutant (guard) at packages/engine/src/core/record.ts:29 in isPlainRecord: `if (typeof value !== "object" || value === null || isList(value)) {\n\t\treturn fal` becomes `{}`; the property fails (lane CATCH, grizzle 0baff5d6).'
-				},
-				{
-					file: "packages/engine/src/core/record.ts",
-					original:
-						'\tif (typeof value !== "object" || value === null || isList(value)) {\n\t\treturn false\n\t}',
-					replacement: "\t{}",
-					why: 'Operator mutant (guard) at packages/engine/src/core/record.ts:29 in isPlainRecord: `if (typeof value !== "object" || value === null || isList(value)) {\n\t\treturn fal` becomes `{}`; the property fails (lane CATCH, grizzle 0baff5d6).'
-				}
-			]
-		}
-	)
+	property.explore(stepsSpace, {
+		needs: {},
+		budget: { runs: 200, steered: stepKinds.length },
+		situations: stepKinds satisfies ReadonlyArray<Reached<StepKind>>,
+		check:
+			(_, c: Case<StepKind>) =>
+			([kinds, take]) =>
+				Effect.sync(() => {
+					c.noteAll(kinds)
+					for (const value of built(kinds, take)) {
+						asTheOldPath(value)
+					}
+				}),
+		oracle: {
+			kind: "second-implementation",
+			name: "the whole decode of a plain copy (decodeDesc)"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/core/record.ts",
+				original:
+					'\tif (typeof value !== "object" || value === null || isList(value)) {\n\t\treturn false\n\t}',
+				replacement: "\t{}",
+				why: 'Operator mutant (guard) at packages/engine/src/core/record.ts:29 in isPlainRecord: `if (typeof value !== "object" || value === null || isList(value)) {\n\t\treturn fal` becomes `{}`; the property fails (lane CATCH, grizzle 0baff5d6).'
+			}
+		]
+	})

@@ -21,8 +21,8 @@ import { succeeded, throwsRefused } from "#test/support/assert.ts"
 import { compileTemplate, testCompile } from "#test/support/compile.ts"
 import {
 	type CallFeature,
-	callCaseGen,
 	callSituations,
+	callSpace,
 	holds,
 	levelNames,
 	levelsFor,
@@ -34,13 +34,20 @@ import {
  * A call of rows whose rows arguments are each built by a query(S) call of its own is over the highest of their levels,
  * matched in exactly the rules over a level that holds it, and refused where no level holds every other.
  *
- * Budget: 200 runs and 200 steered cases: every case builds its three schemas and a query(S) for each of up to 27 rows
- * arguments, and the eight situations are reached in the steered phase's first cases.
+ * @limitKind derived
+ * @owner test/unit/query/build/call-levels.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 200, its suite's count, whose every case builds its three schemas and a query(S) for each of up to
+ *   27 rows arguments; steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (call-levels.fixtures.ts callSpace, a call of the kind whose arguments' levels make the shape), and
+ *   the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
+ *   situation is pending after as many steered cases as there are situations
  */
 export const aCallOfRowsIsOverTheHighestOfItsRowsArgumentsLevelsComparedByContentHoweverManyQueryCallsBuiltThem =
-	property.explore(callCaseGen, {
+	property.explore(callSpace, {
 		needs: {},
-		budget: { runs: 200, steered: 200 },
+		budget: { runs: 200, steered: callSituations.length },
 		situations: callSituations,
 		check: (_, c: Case<CallFeature>) => (call) =>
 			Effect.sync(() => {

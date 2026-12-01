@@ -1,21 +1,32 @@
 /** What the properties of sql.test.ts read: its spaces, models and helpers. */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { aimed, type Aimed, type Gen, map } from "@bjornpagen/testing/gen"
 import { regex } from "arkregex"
 import { Array as Arr, Record } from "effect"
-import type { Expr, SqlStatement } from "#compiler/sql/ast.ts"
-import { lit, mapTargets, types } from "#compiler/sql/build.ts"
+import type { Expr, Select, SqlStatement } from "#compiler/sql/ast.ts"
+import { asc, lit, mapTargets, types } from "#compiler/sql/build.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { identityHooks, transformStatement } from "#compiler/sql/transform.ts"
 import { featureCount, type ShapeFeature, shapeOf } from "#test/support/kernel/shape.ts"
-import { noHoles, oneHole, type SqlCatalog } from "#test/support/kernel/sqlgen.ts"
+import {
+	noHoles,
+	oneHole,
+	type SelectFeature,
+	selectGen,
+	selectUnder,
+	type SqlCatalog,
+	statementGen,
+	type StatementKind,
+	statementOfKind
+} from "#test/support/kernel/sqlgen.ts"
 import {
 	auditStatementViolations,
 	auditTextViolations,
 	guardedTermsOf
 } from "#test/support/oracle/verify/sql.ts"
 
-export const catalog: SqlCatalog = [
+const catalog: SqlCatalog = [
 	{
 		schema: "kernel",
 		name: "task",
@@ -244,3 +255,119 @@ export const oneSiteEach = (query: SqlStatement, marker: Expr): number => {
 
 /** The literal the one-hole walker's locality property writes at each site. */
 export const marker: Expr = lit.int(424242, types.integer)
+
+/** The clauses the query property requires of the query generator. */
+export const clauseSituations = [
+	"from table",
+	"join",
+	"union all",
+	"distinct",
+	"order by",
+	"limit param",
+	"count(*)"
+] as const satisfies ReadonlyArray<ShapeFeature>
+
+type Clause = (typeof clauseSituations)[number]
+
+/**
+ * A query over the catalog under the swarm that turns `feature` alone on, at full weight: a feature on appears wherever
+ * it could.
+ */
+const queryWith = (feature: SelectFeature): Gen<Select> => selectUnder(catalog, onlySwarms[feature])
+
+/** The swarm of each query feature that turns it alone on. */
+const onlySwarms: { readonly [F in SelectFeature]: { readonly [G in F]: 3 } } = {
+	where: { where: 3 },
+	param: { param: 3 },
+	literal: { literal: 3 },
+	join: { join: 3 },
+	"order by": { "order by": 3 },
+	limit: { limit: 3 },
+	distinct: { distinct: 3 },
+	count: { count: 3 },
+	"union all": { "union all": 3 }
+}
+
+/**
+ * A query ordered by its first target, wherever its ORDER BY drew no item: the query generator orders by targets only,
+ * so the order is one it could draw.
+ */
+const ordered = (query: Select): Select => {
+	const [first] = query.body.kind === "core" ? query.body.targets : []
+	return query.orderBy.length > 0 || first === undefined
+		? query
+		: { ...query, orderBy: [asc(first.expr)] }
+}
+
+/**
+ * A query reaching `clause` on every draw: every query reads a table, a join's swarm joins its arm to a second, a union
+ * all's swarm makes its body two arms, distinct's makes a core of targets distinct, a limit's bounds it by a parameter
+ * and a count's targets count(*); an ORDER BY's swarm orders the query, by its first target where it drew no item.
+ */
+const clauseAim = (clause: Clause): Gen<Select> => {
+	switch (clause) {
+		case "from table":
+			return selectUnder(catalog, {})
+		case "join":
+			return queryWith("join")
+		case "union all":
+			return queryWith("union all")
+		case "distinct":
+			return queryWith("distinct")
+		case "order by":
+			return map(queryWith("order by"), ordered)
+		case "limit param":
+			return queryWith("limit")
+		case "count(*)":
+			return queryWith("count")
+	}
+}
+
+/**
+ * The query property's space: generated queries, and a steered case whose turn aims at a pending situation drawn at it
+ * (clauseAim), so the steered phase reaches every situation in at most as many cases as there are.
+ */
+export const clauseSpace: Aimed<Select, Clause> = aimed(
+	selectGen(catalog),
+	Arr.map(clauseSituations, (clause) => [clause, clauseAim(clause)] as const)
+)
+
+/**
+ * The renaming property's space: generated queries, and aimed at its one situation a query of no swarm, which reads a
+ * table under an alias.
+ */
+export const renamingSpace: Aimed<Select, "a relation alias renamed"> = aimed(selectGen(catalog), [
+	["a relation alias renamed", selectUnder(catalog, {})]
+])
+
+/**
+ * The one-hole property's space: generated queries, and aimed at its one situation a joined query, whose join holds the
+ * literal true as its condition.
+ */
+export const literalSpace: Aimed<Select, "a literal rewritten"> = aimed(selectGen(catalog), [
+	["a literal rewritten", queryWith("join")]
+])
+
+/** The statement kinds the root-hole property requires. */
+const statementKinds = [
+	"select",
+	"insert",
+	"update",
+	"delete",
+	"merge"
+] as const satisfies ReadonlyArray<StatementKind>
+
+export const kindSituations = Arr.map(statementKinds, (kind) => `statement ${kind}` as const)
+
+/**
+ * The root-hole property's space: generated statements, and a steered case whose turn aims at a pending statement kind
+ * drawn as a statement of it (sqlgen.ts statementOfKind), so the steered phase reaches every situation in at most as
+ * many cases as there are.
+ */
+export const kindSpace: Aimed<SqlStatement, AuditedStatementFeature> = aimed(
+	statementGen(statementCatalog),
+	Arr.map(
+		statementKinds,
+		(kind) => [`statement ${kind}`, statementOfKind(statementCatalog, kind)] as const
+	)
+)

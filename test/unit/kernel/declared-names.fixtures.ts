@@ -1,8 +1,19 @@
 /** What the properties of declared-names.test.ts read: its spaces, models and helpers. */
 
 import { nonEmpty } from "@bjornpagen/testing/assert"
-import { characterOf, element, type Gen, int, string, weighted } from "@bjornpagen/testing/gen"
-import { Array as Arr, String as Str } from "effect"
+import {
+	aimed,
+	type Aimed,
+	characterOf,
+	constant,
+	element,
+	type Gen,
+	int,
+	map,
+	string,
+	weighted
+} from "@bjornpagen/testing/gen"
+import { Array as Arr, Option, String as Str } from "effect"
 import { maxIdentifierBytes } from "#compiler/core/identity.ts"
 import { closed as dynamicClosed, relation as dynamicRelation } from "#compiler/public/dynamic.ts"
 import { closedId, generated, int4 } from "#compiler/public/fields.ts"
@@ -55,8 +66,18 @@ const joined = (before: Kind, after: Kind, underscore: boolean): string =>
 	underscore || (before === after && before !== "word") ? "_" : ""
 
 /** A declared name of words, acronyms and digit runs whose conversion is `target` bytes, its first segment a word. */
-export const nameOf =
-	(target: number): Gen<{ readonly declared: string; readonly converted: string }> =>
+const nameOf = (target: number): Gen<{ readonly declared: string; readonly converted: string }> =>
+	nameJoined(target, element([false, true] as const))
+
+/**
+ * A declared name of words, acronyms and digit runs whose conversion is `target` bytes, each join an underscore where
+ * `underscores` draws one (and where the boundary rule could not split the segments it joins).
+ */
+const nameJoined =
+	(
+		target: number,
+		underscores: Gen<boolean>
+	): Gen<{ readonly declared: string; readonly converted: string }> =>
 	(source) => {
 		const first = source.draw(wordOf(source.draw(int(2, 8))))
 		let declared = first.declared
@@ -68,18 +89,18 @@ export const nameOf =
 			const segment = source.draw(
 				kind === "word" ? wordOf(source.draw(int(2, 8))) : kind === "acronym" ? acronym : digitRun
 			)
-			declared += `${joined(before, kind, source.draw(element([false, true] as const)))}${segment.declared}`
+			declared += `${joined(before, kind, source.draw(underscores))}${segment.declared}`
 			converted.push(segment.converted)
 			before = kind
 		}
 		const last = source.draw(wordOf(Math.max(2, target - length() - 1)))
-		declared += `${joined(before, "word", source.draw(element([false, true] as const)))}${last.declared}`
+		declared += `${joined(before, "word", source.draw(underscores))}${last.declared}`
 		converted.push(last.converted)
 		return { declared, converted: Arr.join(converted, "_") }
 	}
 
 /** A conversion's length around the limit: mostly within two bytes of it, sometimes well under or past. */
-export const targetGen: Gen<number> = weighted<number>([
+const targetGen: Gen<number> = weighted<number>([
 	[4, int(maxIdentifierBytes - 2, maxIdentifierBytes + 2)],
 	[1, int(20, maxIdentifierBytes + 12)]
 ])
@@ -88,6 +109,70 @@ export const targetGen: Gen<number> = weighted<number>([
 export type ByteFeature = "under the limit" | "at the limit" | "one byte past" | "far past"
 
 export type LimitFeature = ByteFeature | "two at the limit apart"
+
+export const limitSituations = [
+	"under the limit",
+	"at the limit",
+	"one byte past",
+	"far past",
+	"two at the limit apart"
+] as const satisfies ReadonlyArray<LimitFeature>
+
+/** A declared name and its conversion. */
+type Named = { readonly declared: string; readonly converted: string }
+
+/** The letter after `letter` in the alphabet, wrapping: a lowercase letter other than it. */
+const nextLetter = (letter: string): string => {
+	const at = Option.getOrElse(
+		Arr.findFirstIndex(lowercase, (l) => l === letter),
+		() => 0
+	)
+	return Arr.getUnsafe(lowercase, (at + 1) % lowercase.length)
+}
+
+/**
+ * A name of the same conversion bytes as `named` whose conversion is another: its last letter, which its last word
+ * ends with lowercase in both spellings, the next letter.
+ */
+const apart = (named: Named): Named => {
+	const respelled = (text: string) => `${Str.slice(0, -1)(text)}${nextLetter(Str.slice(-1)(text))}`
+	return { declared: respelled(named.declared), converted: respelled(named.converted) }
+}
+
+/** Two names whose conversions are drawn from `bytes`. */
+const namesAt =
+	(bytes: Gen<number>): Gen<readonly [Named, Named]> =>
+	(source) =>
+		[source.draw(nameOf(source.draw(bytes))), source.draw(nameOf(source.draw(bytes)))] as const
+
+/**
+ * Two names reaching `feature` on every draw: conversions of bytes where the situation falls against the limit, or two
+ * at the limit whose conversions differ in their last letter.
+ */
+const limitAim = (feature: LimitFeature): Gen<readonly [Named, Named]> => {
+	switch (feature) {
+		case "under the limit":
+			return namesAt(int(20, maxIdentifierBytes - 1))
+		case "at the limit":
+			return namesAt(constant(maxIdentifierBytes))
+		case "one byte past":
+			return namesAt(constant(maxIdentifierBytes + 1))
+		case "far past":
+			return namesAt(int(maxIdentifierBytes + 2, maxIdentifierBytes + 12))
+		case "two at the limit apart":
+			return map(nameOf(maxIdentifierBytes), (named) => [named, apart(named)] as const)
+	}
+}
+
+/**
+ * The byte-limit property's space: two names whose conversions are drawn around the limit (targetGen), and a steered
+ * case whose turn aims at a pending situation drawn at it (limitAim), so the steered phase reaches every situation in
+ * at most as many cases as there are.
+ */
+export const limitSpace: Aimed<readonly [Named, Named], LimitFeature> = aimed(
+	namesAt(targetGen),
+	Arr.map(limitSituations, (feature) => [feature, limitAim(feature)] as const)
+)
 
 export const situationOf = (bytes: number): ByteFeature =>
 	bytes < maxIdentifierBytes
@@ -109,11 +194,18 @@ export interface FieldNamed {
 }
 
 /** Each spelling of a system column whose conversion is the column's own: lowercase, a capital first, all capitals. */
-const systemSpellingGen: Gen<FieldNamed> = (source) => {
-	const column = source.draw(element(pgSystemColumns))
-	const declared = source.draw(element([column, Str.capitalize(column), Str.toUpperCase(column)]))
-	return { declared, converted: column }
-}
+const systemSpellingGen: Gen<FieldNamed> = (source) =>
+	source.draw(spelledAs(source.draw(element(pgSystemColumns))))
+
+/** A spelling of the system column `column` whose conversion is the column's own. */
+const spelledAs =
+	(column: SystemColumn): Gen<FieldNamed> =>
+	(source) => {
+		const declared = source.draw(element([column, Str.capitalize(column), Str.toUpperCase(column)]))
+		return { declared, converted: column }
+	}
+
+type SystemColumn = (typeof pgSystemColumns)[number]
 
 /** A name one step from a system column's whose conversion is another: a digit after it, a letter before it, or the
  * column cut in two segments. */
@@ -135,19 +227,55 @@ const nearSpellingGen: Gen<FieldNamed> = (source) => {
 }
 
 /** A field name: a system column's spelled any way its conversion keeps, one a step from one, or any short name. */
-export const fieldNamedGen: Gen<FieldNamed> = weighted<FieldNamed>([
+const fieldNamedGen: Gen<FieldNamed> = weighted<FieldNamed>([
 	[2, systemSpellingGen],
 	[2, nearSpellingGen],
 	[1, nameOf(12)]
 ])
 
-export type SystemColumnFeature = `${(typeof pgSystemColumns)[number]} refused` | "admitted"
+export type SystemColumnFeature = `${SystemColumn} refused` | "admitted"
+
+export const systemColumnSituations = [
+	...Arr.map(pgSystemColumns, (c) => `${c} refused` as const),
+	"admitted"
+] as const satisfies ReadonlyArray<SystemColumnFeature>
+
+/** A field name reaching `feature` on every draw: the column spelled as itself, or a twelve-byte name of segments. */
+const fieldNamedAim = (feature: SystemColumnFeature): Gen<FieldNamed> =>
+	feature === "admitted" ? nameOf(12) : spelledAs(systemColumnOf(feature))
+
+/** The system column a refusal's situation names. */
+const systemColumnOf = (feature: `${SystemColumn} refused`): SystemColumn => {
+	switch (feature) {
+		case "ctid refused":
+			return "ctid"
+		case "xmin refused":
+			return "xmin"
+		case "cmin refused":
+			return "cmin"
+		case "xmax refused":
+			return "xmax"
+		case "cmax refused":
+			return "cmax"
+		case "tableoid refused":
+			return "tableoid"
+	}
+}
+
+/**
+ * The system-column property's space: fieldNamedGen, and a steered case whose turn aims at a pending situation drawn at
+ * it (fieldNamedAim), so the steered phase reaches every situation in at most as many cases as there are.
+ */
+export const fieldNamedSpace: Aimed<FieldNamed, SystemColumnFeature> = aimed(
+	fieldNamedGen,
+	Arr.map(systemColumnSituations, (feature) => [feature, fieldNamedAim(feature)] as const)
+)
 
 /**
  * The builders that take a declared name for an object grizzle installs under its conversion, each by the callee a
  * caller writes: the box of the builder-boundary property.
  */
-export const nameBuilders = [
+const nameBuilders = [
 	"relation",
 	"relation.generated",
 	"closed.ordered",
@@ -168,7 +296,7 @@ export type BuilderCase = readonly [
 ]
 
 /** A builder and a name whose conversion is drawn around the limit (targetGen). */
-export const builderCaseGen: Gen<BuilderCase> = (source) =>
+const builderCaseGen: Gen<BuilderCase> = (source) =>
 	[source.draw(element(nameBuilders)), source.draw(nameOf(source.draw(targetGen)))] as const
 
 /** `builder` with a name whose conversion is drawn from `bytes`: within the limit, or past it. */
@@ -177,14 +305,51 @@ const builderAt =
 	(source) =>
 		[builder, source.draw(nameOf(source.draw(bytes)))] as const
 
+/** Where a name's bytes fall, and the name within the limit whose conversion passes it: what any builder reaches. */
+type NameFeature =
+	| Exclude<ByteFeature, "under the limit">
+	| "a name within the limit whose conversion passes it"
+
+const nameSituations = [
+	"at the limit",
+	"one byte past",
+	"far past",
+	"a name within the limit whose conversion passes it"
+] as const satisfies ReadonlyArray<NameFeature>
+
 /**
- * The builder property's aims: for each builder, a name within the limit (at most maxIdentifierBytes) and one past it,
- * so each builder's build and its refusal are reached, where a drawn case meets one builder's refusal in about one in
- * twenty-five.
+ * A case reaching `feature` on every draw, at the first builder: a conversion of bytes where the situation falls, or a
+ * conversion one byte past the limit whose segments join with no underscore the boundary rule could do without, so
+ * its declared spelling, at least its last join's underscore shorter, fits.
  */
-export const builderAims: ReadonlyArray<readonly [BuilderFeature, Gen<BuilderCase>]> = Arr.flatMap(
-	nameBuilders,
-	(builder) => [
+const nameAim = (feature: NameFeature): Gen<BuilderCase> => {
+	switch (feature) {
+		case "at the limit":
+			return builderAt("relation", constant(maxIdentifierBytes))
+		case "one byte past":
+			return builderAt("relation", constant(maxIdentifierBytes + 1))
+		case "far past":
+			return builderAt("relation", int(maxIdentifierBytes + 2, maxIdentifierBytes + 12))
+		case "a name within the limit whose conversion passes it":
+			return (source) =>
+				["relation", source.draw(nameJoined(maxIdentifierBytes + 1, constant(false)))] as const
+	}
+}
+
+/** What the builder property requires: each builder building and refusing, and each of nameSituations. */
+export const builderSituations: ReadonlyArray<BuilderFeature> = [
+	...Arr.flatMap(nameBuilders, (b) => [`${b} built` as const, `${b} refused` as const]),
+	...nameSituations
+]
+
+/**
+ * The builder property's space: builderCaseGen, and a steered case whose turn aims at a pending situation drawn at it:
+ * for each builder, a name within the limit (at most maxIdentifierBytes) and one past it, and nameAim's, each from
+ * the same rosters builderSituations is, so the steered phase reaches every situation in at most as many cases as
+ * there are.
+ */
+export const builderSpace: Aimed<BuilderCase, BuilderFeature> = aimed(builderCaseGen, [
+	...Arr.flatMap(nameBuilders, (builder) => [
 		[
 			`${builder} built`,
 			builderAt(builder, int(maxIdentifierBytes - 12, maxIdentifierBytes))
@@ -193,15 +358,12 @@ export const builderAims: ReadonlyArray<readonly [BuilderFeature, Gen<BuilderCas
 			`${builder} refused`,
 			builderAt(builder, int(maxIdentifierBytes + 1, maxIdentifierBytes + 12))
 		] as const
-	]
-)
+	]),
+	...Arr.map(nameSituations, (feature) => [feature, nameAim(feature)] as const)
+])
 
 /** Each builder building a name within the limit and refusing one past it, and where the name's bytes fall. */
-export type BuilderFeature =
-	| `${NameBuilder} built`
-	| `${NameBuilder} refused`
-	| Exclude<ByteFeature, "under the limit">
-	| "a name within the limit whose conversion passes it"
+export type BuilderFeature = `${NameBuilder} built` | `${NameBuilder} refused` | NameFeature
 
 /** The roster a closed relation's key is over, the relation a derived relation reads, and the level they are in. */
 const Kind = closed.ordered("Kind", ["a", "b"])

@@ -76,6 +76,7 @@ import {
 	type Bound,
 	type CounterCarrier,
 	type CountdownFeature,
+	countdownSituations,
 	covered,
 	declared,
 	delivered,
@@ -107,7 +108,7 @@ import {
 	rowPlace,
 	s,
 	seed,
-	seedGen,
+	seedSpace,
 	selfVars,
 	shaped,
 	type ShapeFeature,
@@ -943,20 +944,21 @@ export const unboundedComputedStateThroughACorrelatedImportRefusesACounterLaunde
  * The seen-state estimate counts a countdown's states from its seed to its bound and admits every estimate, and
  * refuses the step over a seed that may be bigint's least value.
  *
- * Budget: 64 runs and 32 steered cases, what its suite stated before it became a property
- * (test/unit/recursion/refusals.test.ts:1419 at 8cad5bce, its runs and its coverage's cases).
+ * @limitKind derived
+ * @owner test/unit/recursion/refusals.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 64, what its suite stated before it became a property (test/unit/recursion/refusals.test.ts:1419 at
+ *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (refusals.fixtures.ts seedSpace, a seed of the literal or the parameter the situation names), and the
+ *   runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
+ *   situation is pending after as many steered cases as there are situations
  */
 export const theSeenStateEstimateCountsACountdownsStatesFromItsSeedToItsBoundAndAdmitsEveryEstimateAndRefusesTheStepOverASeedThatMayBeBigintsLeastValue =
-	property.explore(seedGen, {
+	property.explore(seedSpace, {
 		needs: {},
-		budget: { runs: 64, steered: 32 },
-		situations: [
-			"admitted from zero or above",
-			"admitted from below zero",
-			"admitted from bigint's greatest value",
-			"refused a parameter",
-			"refused from bigint's least value"
-		] satisfies ReadonlyArray<Reached<CountdownFeature>>,
+		budget: { runs: 64, steered: countdownSituations.length },
+		situations: countdownSituations satisfies ReadonlyArray<Reached<CountdownFeature>>,
 		check: (_, c: Case<CountdownFeature>) => (seeded) =>
 			Effect.sync(() => {
 				const desc = recursive(

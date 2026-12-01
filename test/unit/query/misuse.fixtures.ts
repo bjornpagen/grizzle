@@ -950,11 +950,12 @@ const liveOrWild = lsw<"live", StaleSource>({
 })
 
 /**
- * The case each situation but live is aimed at while it is pending, constructed to reach it: a position case handed
- * the stale source or the wild kind it names, a case at the position it names handed a Live or a Wild argument (the
- * arguments a position is noted for), and the near miss it names.
+ * The case each situation is aimed at while it is pending, constructed to reach it: a position case handed the Live
+ * argument, the stale source or the wild kind it names, a case at the position it names handed a Live or a Wild
+ * argument (the arguments a position is noted for), and the near miss it names.
  */
 export const aims: ReadonlyArray<readonly [MisuseFeature, Gen<MisuseCase>]> = [
+	["live", positionWith(constant<Drawn<"live", StaleSource>>({ kind: "live", value: "live" }))],
 	...Arr.map(staleSources, (s): readonly [MisuseFeature, Gen<MisuseCase>] => [
 		`stale ${s.from}`,
 		positionWith(

@@ -1,14 +1,18 @@
 /** What the properties of roundtrip.test.ts read: its spaces, models and helpers. */
 
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, nonEmpty } from "@bjornpagen/testing/assert"
 import {
+	aimed,
+	type Aimed,
 	array,
 	boolean,
+	codePoint,
 	constant,
 	element,
 	type Gen,
 	int,
 	map,
+	string,
 	weighted
 } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
@@ -115,28 +119,43 @@ interface Grammar<A> {
 	readonly child: (p: ParentVars) => QueryValue
 }
 
-const opGen = (armCount: number): Gen<Op> =>
-	weighted<Op>([
-		[1, map(int(0, armCount - 1), (arm): Op => ({ op: "rule", arm }))],
-		[1, constant({ op: "named" })],
-		[1, constant({ op: "attach" })],
-		[
-			1,
-			(source) => ({
+/** An op of `kind` over `armCount` arms. */
+const opOf = (kind: Op["op"], armCount: number): Gen<Op> => {
+	switch (kind) {
+		case "rule":
+			return map(int(0, armCount - 1), (arm): Op => ({ op: "rule", arm }))
+		case "named":
+			return constant({ op: "named" })
+		case "attach":
+			return constant({ op: "attach" })
+		case "take":
+			return (source) => ({
 				op: "take",
 				k: source.draw(int(1, 5)),
 				dir: source.draw(element(directions)),
 				param: source.draw(boolean)
 			})
-		],
-		[1, constant({ op: "import" })]
+		case "import":
+			return constant({ op: "import" })
+	}
+}
+
+const opGen = (armCount: number): Gen<Op> =>
+	weighted<Op>([
+		[1, opOf("rule", armCount)],
+		[1, opOf("named", armCount)],
+		[1, opOf("attach", armCount)],
+		[1, opOf("take", armCount)],
+		[1, opOf("import", armCount)]
 	])
 
-const endingGen: Gen<Ending> = element<Ending>([
+const endings: Arr.NonEmptyReadonlyArray<Ending> = [
 	{ kind: "set" },
 	{ kind: "ordered", dir: "asc" },
 	{ kind: "ordered", dir: "desc" }
-])
+]
+
+const endingGen: Gen<Ending> = element<Ending>(endings)
 
 /** One op applied to the chain so far; `i` numbers its names. */
 const applyOp = <A>(
@@ -176,21 +195,38 @@ const applyOps = <A>(
 const ended = <A>(gen: Grammar<A>, q: QueryValue, ending: Ending): QueryValue | OrderedValue =>
 	ending.kind === "set" ? q : q.orderBy([gen.key, ending.dir])
 
-/** A chain over a grammar: one to three arms, up to four ops after them, an ending, and where to cut it. */
-export const generatedChains =
-	<A>(gen: Grammar<A>): Gen<readonly [ReadonlyArray<A>, ReadonlyArray<Op>, Ending, number]> =>
+/** A generated chain: its arms, its ops, its ending and where it is cut. */
+type Chain<A> = readonly [ReadonlyArray<A>, ReadonlyArray<Op>, Ending, number]
+
+/** A chain over a grammar of the ops, ending and cut drawn: one to three arms before them. */
+const chainOf =
+	<A>(
+		gen: Grammar<A>,
+		ops: Gen<ReadonlyArray<Op>>,
+		ending: Gen<Ending>,
+		cut: Gen<number>
+	): Gen<Chain<A>> =>
 	(source) =>
 		[
 			source.draw(array(gen.arms, { min: 1, max: 3 })),
-			source.draw(array(opGen(3), { min: 0, max: 4 })),
-			source.draw(endingGen),
-			source.draw(int(0, 2 ** 31 - 1))
+			source.draw(ops),
+			source.draw(ending),
+			source.draw(cut)
 		] as const
+
+/** Up to four ops of any kind, and a cut anywhere. */
+const anyOps = array(opGen(3), { min: 0, max: 4 })
+const anyCut = int(0, 2 ** 31 - 1)
+
+/** An op of `kind`, and then up to three of any kind. */
+const opsLeadingWith =
+	(kind: Op["op"]): Gen<ReadonlyArray<Op>> =>
+	(source) => [source.draw(opOf(kind, 3)), ...source.draw(array(opGen(3), { min: 0, max: 3 }))]
 
 /** What a generated chain reaches: each op, each ending, and a cut inside the chain. */
 export type ChainFeature = `op ${Op["op"]}` | `ending ${Ending["kind"]}` | "a cut inside the chain"
 
-export const chainFeatures: Arr.NonEmptyReadonlyArray<ChainFeature> = [
+export const chainFeatures = [
 	"op rule",
 	"op named",
 	"op attach",
@@ -199,7 +235,51 @@ export const chainFeatures: Arr.NonEmptyReadonlyArray<ChainFeature> = [
 	"ending set",
 	"ending ordered",
 	"a cut inside the chain"
-]
+] as const satisfies ReadonlyArray<ChainFeature>
+
+/**
+ * A chain reaching `feature` on every draw: one whose first op is of its kind, one of its ending, or one of two to four
+ * ops cut after its first, which a round trip cuts at the cut modulo the ops' count and one.
+ */
+const chainAim = <A>(gen: Grammar<A>, feature: (typeof chainFeatures)[number]): Gen<Chain<A>> => {
+	switch (feature) {
+		case "op rule":
+			return chainOf(gen, opsLeadingWith("rule"), endingGen, anyCut)
+		case "op named":
+			return chainOf(gen, opsLeadingWith("named"), endingGen, anyCut)
+		case "op attach":
+			return chainOf(gen, opsLeadingWith("attach"), endingGen, anyCut)
+		case "op take":
+			return chainOf(gen, opsLeadingWith("take"), endingGen, anyCut)
+		case "op import":
+			return chainOf(gen, opsLeadingWith("import"), endingGen, anyCut)
+		case "ending set":
+			return chainOf(gen, anyOps, constant(endings[0]), anyCut)
+		case "ending ordered":
+			return chainOf(
+				gen,
+				anyOps,
+				element<Ending>([
+					{ kind: "ordered", dir: "asc" },
+					{ kind: "ordered", dir: "desc" }
+				]),
+				anyCut
+			)
+		case "a cut inside the chain":
+			return chainOf(gen, array(opGen(3), { min: 2, max: 4 }), endingGen, constant(1))
+	}
+}
+
+/**
+ * The generated-chain properties' space over a grammar: one to three arms, up to four ops after them, an ending and
+ * where to cut it, and a steered case whose turn aims at a pending situation drawn at it (chainAim), so the steered
+ * phase reaches every situation in at most as many cases as there are.
+ */
+export const generatedChains = <A>(gen: Grammar<A>): Aimed<Chain<A>, ChainFeature> =>
+	aimed(
+		chainOf(gen, anyOps, endingGen, anyCut),
+		Arr.map(chainFeatures, (feature) => [feature, chainAim(gen, feature)] as const)
+	)
 
 /**
  * The round trip of one generated chain over a grammar: its Description decodes and is canonical, is built alike twice,
@@ -208,10 +288,7 @@ export const chainFeatures: Arr.NonEmptyReadonlyArray<ChainFeature> = [
  */
 export const chainRoundTrip =
 	<A>(gen: Grammar<A>) =>
-	(
-		[armsIn, ops, ending, cut]: readonly [ReadonlyArray<A>, ReadonlyArray<Op>, Ending, number],
-		c: Case<ChainFeature>
-	): Effect.Effect<void> =>
+	([armsIn, ops, ending, cut]: Chain<A>, c: Case<ChainFeature>): Effect.Effect<void> =>
 		Effect.sync(() => {
 			c.noteAll(Arr.map(ops, (op): ChainFeature => `op ${op.op}`))
 			c.note(`ending ${ending.kind}`)
@@ -481,3 +558,36 @@ export const back = rebuilt(descOf(original), Work)
 export const handles: ReadonlyArray<string> = Kind.handles
 
 export type Handle = "a roster handle" | "no handle"
+
+export const handleSituations = [
+	"a roster handle",
+	"no handle"
+] as const satisfies ReadonlyArray<Handle>
+
+/** A text a match compares a rebuilt row's handle with: one of Kind's handles, or a printable text of up to eight. */
+const handleGen: Gen<string> = weighted([
+	[1, element(nonEmpty(handles, "Kind's handles"))],
+	[1, string(codePoint(0x20, 0x7e), { min: 0, max: 8 })]
+])
+
+/**
+ * A text reaching `situation` on every draw: one of Kind's handles, or the empty text, which no roster's handle is (a
+ * roster's handles are names).
+ */
+const handleAim = (situation: Handle): Gen<string> => {
+	switch (situation) {
+		case "a roster handle":
+			return element(nonEmpty(handles, "Kind's handles"))
+		case "no handle":
+			return constant("")
+	}
+}
+
+/**
+ * The rebuilt-row property's space: handleGen, and a steered case whose turn aims at a pending situation drawn at it
+ * (handleAim), so the steered phase reaches every situation in at most as many cases as there are.
+ */
+export const handleSpace: Aimed<string, Handle> = aimed(
+	handleGen,
+	Arr.map(handleSituations, (situation) => [situation, handleAim(situation)] as const)
+)

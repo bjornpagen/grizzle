@@ -1,6 +1,7 @@
 /** What the properties of scaling.test.ts read: its spaces, models and helpers. */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
+import { aimed, type Aimed, array, constant, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { decodeDesc, type QueryDesc } from "#compiler/ir/desc.ts"
 import {
@@ -43,6 +44,52 @@ const importing = (q: QueryValue): QueryValue =>
 export const stepKinds = ["rule", "named", "attach", "import"] as const
 
 export type StepKind = (typeof stepKinds)[number]
+
+/** A chain of steps of one kind, its length drawn from 2 to 400. */
+export interface Chain {
+	readonly kind: StepKind
+	readonly steps: number
+}
+
+/** A chain of `kind`'s steps. */
+const chainOf =
+	(kind: Gen<StepKind>): Gen<Chain> =>
+	(source) => ({ kind: source.draw(kind), steps: source.draw(int(2, 400)) })
+
+/**
+ * The step-count property's space: chains of any step kind, and a steered case whose turn aims at a pending kind drawn
+ * as a chain of it, so the steered phase reaches every situation in at most as many cases as there are.
+ */
+export const chainSpace: Aimed<Chain, StepKind> = aimed(
+	chainOf(element(stepKinds)),
+	Arr.map(stepKinds, (kind) => [kind, chainOf(constant(kind))] as const)
+)
+
+/** Generated steps and how many rows a page of the chain takes. */
+export type Steps = readonly [ReadonlyArray<StepKind>, number]
+
+/** The steps `kinds` draws, and a take of 1 to 5. */
+const stepsOf =
+	(kinds: Gen<ReadonlyArray<StepKind>>): Gen<Steps> =>
+	(source) =>
+		[source.draw(kinds), source.draw(int(1, 5))] as const
+
+/**
+ * The generated-chain property's space: up to eight steps of any kinds, and a steered case whose turn aims at a pending
+ * kind drawn as one step of it followed by up to seven of any kinds, so the steered phase reaches every situation in at
+ * most as many cases as there are.
+ */
+export const stepsSpace: Aimed<Steps, StepKind> = aimed(
+	stepsOf(array(element(stepKinds), { min: 0, max: 8 })),
+	Arr.map(
+		stepKinds,
+		(kind) =>
+			[
+				kind,
+				stepsOf((source) => [kind, ...source.draw(array(element(stepKinds), { min: 0, max: 7 }))])
+			] as const
+	)
+)
 
 /** The i-th step of `kind` on `q`, and the Descriptions built before it that the step's Description holds. */
 const stepOf = (

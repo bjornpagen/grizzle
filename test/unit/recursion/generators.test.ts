@@ -34,18 +34,25 @@ import {
 	plainNeed
 } from "#test/unit/recursion/generators.fixtures.ts"
 
+/** The graph-shape property requires no situation: every case checks every shape it names. */
+const graphSituations = [] as const satisfies ReadonlyArray<Reached<never>>
+
 /**
  * Graph-shaped recursive generators build each graph shape as named.
  *
- * Budget: 600 runs and 0 steered cases, what its suite stated before it became a property
- * (test/unit/recursion/generators.test.ts:39 at 8cad5bce, its runs and its coverage's cases).
+ * @limitKind derived
+ * @owner test/unit/recursion/generators.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 600, what its suite stated before it became a property (test/unit/recursion/generators.test.ts:39
+ *   at 8cad5bce); steered, one case per situation, and it requires none, so its steered phase runs no case
  */
 export const graphShapedRecursiveGeneratorsBuildEachGraphShapeAsNamed = property.explore(
 	graphSketchGen,
 	{
 		needs: { plainNeed },
-		budget: { runs: 600, steered: 0 },
-		situations: [],
+		budget: { runs: 600, steered: graphSituations.length },
+		situations: graphSituations,
 		check:
 			({ plainNeed }) =>
 			(sketch) =>

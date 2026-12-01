@@ -28,50 +28,59 @@ import {
 	shapeFeatures,
 	shapeOf
 } from "#test/support/kernel/shape.ts"
-import {
-	cteInsertGen,
-	selectGen,
-	statementGen,
-	unframedWindowGen
-} from "#test/support/kernel/sqlgen.ts"
+import { cteInsertGen, statementGen, unframedWindowGen } from "#test/support/kernel/sqlgen.ts"
 import { auditStatement } from "#test/support/oracle/verify/sql.ts"
 import {
 	admitted,
-	catalog,
+	clauseSituations,
+	clauseSpace,
+	kindSituations,
+	kindSpace,
+	literalSpace,
 	marker,
 	oneSiteEach,
 	renamed,
+	renamingSpace,
 	requiredStatementFeatures,
 	rootHoleFirst,
 	type AuditedStatementFeature,
 	statementCatalog
 } from "#test/unit/kernel/sql.fixtures.ts"
 
+/** The renaming property's one situation. */
+const renamingSituations = ["a relation alias renamed"] as const satisfies ReadonlyArray<
+	Reached<"a relation alias renamed">
+>
+
+/** The one-hole property's one situation. */
+const literalSituations = ["a literal rewritten"] as const satisfies ReadonlyArray<
+	Reached<"a literal rewritten">
+>
+
 /**
  * Generated queries pass every rule of the statement audit and reach every clause the generator has.
  *
- * Budget: its suite's count before the conversion (unit/kernel/sqlgen-audit: 400 independent cases and 0 steered,
- * Vitest at grizzle 4ca3036a).
+ * @limitKind derived
+ * @owner test/unit/kernel/sql.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 400, its suite's count before the conversion (unit/kernel/sqlgen-audit, Vitest at grizzle 4ca3036a);
+ *   steered, one case per situation: each steered case reaches the situation its turn aims at by construction
+ *   (sql.fixtures.ts clauseSpace, a query under the swarm that turns the clause alone on, ordered by its first target
+ *   where its ORDER BY drew no item), and the runner's turns aim a window's cases at distinct pending situations (the
+ *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const generatedQueriesPassEveryRuleOfTheStatementAuditAndReachEveryClauseTheGeneratorHas =
-	property.explore(selectGen(catalog), {
+	property.explore(clauseSpace, {
 		needs: {},
-		situations: [
-			"from table",
-			"join",
-			"union all",
-			"distinct",
-			"order by",
-			"limit param",
-			"count(*)"
-		] satisfies ReadonlyArray<Reached<ShapeFeature>>,
+		situations: clauseSituations satisfies ReadonlyArray<Reached<ShapeFeature>>,
 		check: (_, c: Case<ShapeFeature>) => (query) =>
 			Effect.sync(() => {
 				succeeded(auditStatement(query), printStatement(query))
 				c.noteAll(shapeFeatures(shapeOf(query)))
 			}),
 		oracle: { kind: "specification", name: "the statement audit" },
-		budget: { runs: 400, steered: 0 },
+		budget: { runs: 400, steered: clauseSituations.length },
 		kept: [],
 		kills: [
 			{
@@ -86,16 +95,21 @@ export const generatedQueriesPassEveryRuleOfTheStatementAuditAndReachEveryClause
 /**
  * Generated queries keep their shape under a renaming of every alias.
  *
- * Budget: its suite's count before the conversion (unit/kernel/shape-renaming: 200 independent cases and 0 steered,
- * Vitest at grizzle 4ca3036a).
+ * @limitKind derived
+ * @owner test/unit/kernel/sql.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 200, its suite's count before the conversion (unit/kernel/shape-renaming, Vitest at grizzle
+ *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (sql.fixtures.ts renamingSpace, a query of no swarm, which reads a table under an alias), and the
+ *   runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
+ *   situation is pending after as many steered cases as there are situations
  */
 export const generatedQueriesKeepTheirShapeUnderARenamingOfEveryAlias = property.explore(
-	selectGen(catalog),
+	renamingSpace,
 	{
 		needs: {},
-		situations: ["a relation alias renamed"] satisfies ReadonlyArray<
-			Reached<"a relation alias renamed">
-		>,
+		situations: renamingSituations,
 		check: (_, c: Case<"a relation alias renamed">) => (query) =>
 			Effect.sync(() => {
 				if (featureCount(shapeOf(query), "from table") > 0) {
@@ -104,7 +118,7 @@ export const generatedQueriesKeepTheirShapeUnderARenamingOfEveryAlias = property
 				assert.deepEqual(shapeOf(renamed(query)), shapeOf(query))
 			}),
 		oracle: { kind: "universal", name: "a shape is invariant under renaming every alias" },
-		budget: { runs: 200, steered: 0 },
+		budget: { runs: 200, steered: renamingSituations.length },
 		kept: [],
 		kills: [
 			{
@@ -162,50 +176,55 @@ export const generatedStatementsPassBothAuditsAndReachEveryStatementKindAndEvery
 /**
  * The one-hole walker lists the root statement's rewrites first.
  *
- * Budget: its suite's count before the conversion (unit/kernel/root-hole: 100 independent cases and 0 steered, Vitest
- * at grizzle 4ca3036a).
+ * @limitKind derived
+ * @owner test/unit/kernel/sql.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 100, its suite's count before the conversion (unit/kernel/root-hole, Vitest at grizzle 4ca3036a);
+ *   steered, one case per situation: each steered case reaches the situation its turn aims at by construction
+ *   (sql.fixtures.ts kindSpace, a statement of the kind, sqlgen.ts statementOfKind), and the runner's turns aim a
+ *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
+ *   as many steered cases as there are situations
  */
-export const theOneHoleWalkerListsTheRootStatementsRewritesFirst = property.explore(
-	statementGen(statementCatalog),
-	{
-		needs: {},
-		situations: [
-			"statement select",
-			"statement insert",
-			"statement update",
-			"statement delete",
-			"statement merge"
-		] satisfies ReadonlyArray<Reached<AuditedStatementFeature>>,
-		check: (_, c: Case<AuditedStatementFeature>) => (statement) =>
-			Effect.sync(() => {
-				rootHoleFirst(statement)
-				c.note(`statement ${shapeOf(statement).statement}`)
-			}),
-		oracle: { kind: "specification", name: "the root hole's specification" },
-		budget: { runs: 100, steered: 0 },
-		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/sql/ast.ts",
-				original: '\t\t\treturn body.distinct !== false || body.rows !== "operand"',
-				replacement: '\t\t\treturn body.distinct !== false || body.rows === "operand"',
-				why: "Operator mutant (comparison) at packages/engine/src/sql/ast.ts:957 in isSetBody: `!==` becomes `===`; the property fails (lane CATCH, grizzle 0baff5d6)."
-			}
-		]
-	}
-)
+export const theOneHoleWalkerListsTheRootStatementsRewritesFirst = property.explore(kindSpace, {
+	needs: {},
+	situations: kindSituations satisfies ReadonlyArray<Reached<AuditedStatementFeature>>,
+	check: (_, c: Case<AuditedStatementFeature>) => (statement) =>
+		Effect.sync(() => {
+			rootHoleFirst(statement)
+			c.note(`statement ${shapeOf(statement).statement}`)
+		}),
+	oracle: { kind: "specification", name: "the root hole's specification" },
+	budget: { runs: 100, steered: kindSituations.length },
+	kept: [],
+	kills: [
+		{
+			file: "packages/engine/src/sql/ast.ts",
+			original: '\t\t\treturn body.distinct !== false || body.rows !== "operand"',
+			replacement: '\t\t\treturn body.distinct !== false || body.rows === "operand"',
+			why: "Operator mutant (comparison) at packages/engine/src/sql/ast.ts:957 in isSetBody: `!==` becomes `===`; the property fails (lane CATCH, grizzle 0baff5d6)."
+		}
+	]
+})
 
 /**
  * The one-hole walker changes exactly one site per rewrite, rebuilding only the path to it and sharing every other
  * node.
  *
- * Budget: its suite's count before the conversion (unit/kernel/one-hole: 200 independent cases and 0 steered, Vitest
- * at grizzle 4ca3036a).
+ * @limitKind derived
+ * @owner test/unit/kernel/sql.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 200, its suite's count before the conversion (unit/kernel/one-hole, Vitest at grizzle 4ca3036a);
+ *   steered, one case per situation: each steered case reaches the situation its turn aims at by construction
+ *   (sql.fixtures.ts literalSpace, a joined query, whose join's condition is the literal true), and the runner's turns
+ *   aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending
+ *   after as many steered cases as there are situations
  */
 export const theOneHoleWalkerChangesExactlyOneSitePerRewriteRebuildingOnlyThePathToItAndSharingEveryOtherNode =
-	property.explore(selectGen(catalog), {
+	property.explore(literalSpace, {
 		needs: {},
-		situations: ["a literal rewritten"] satisfies ReadonlyArray<Reached<"a literal rewritten">>,
+		situations: literalSituations,
 		check: (_, c: Case<"a literal rewritten">) => (query) =>
 			Effect.sync(() => {
 				if (oneSiteEach(query, marker) > 0) {
@@ -216,7 +235,7 @@ export const theOneHoleWalkerChangesExactlyOneSitePerRewriteRebuildingOnlyThePat
 			kind: "specification",
 			name: "the marker at one site, and the fresh objects along one path"
 		},
-		budget: { runs: 200, steered: 0 },
+		budget: { runs: 200, steered: literalSituations.length },
 		kept: [],
 		kills: [
 			{

@@ -17,9 +17,9 @@
  */
 
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { assert, nonEmpty } from "@bjornpagen/testing/assert"
+import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { codePoint, element, finite, string, weighted } from "@bjornpagen/testing/gen"
+import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { catchCompileError } from "#compiler/core/canonical.ts"
@@ -36,6 +36,8 @@ import {
 	chainRoundTrip,
 	generatedChains,
 	type Handle,
+	handleSituations,
+	handleSpace,
 	handles,
 	matchingKind,
 	names,
@@ -108,66 +110,74 @@ export const rebuildingFromADescriptionKeepsTheAttachmentNamesOfARebuiltQueryRef
 /**
  * Rebuilding from a Description types a rebuilt recursive row under the schema's rosters, as the original was typed.
  *
- * Budget: 60 runs and 60 steered cases, what its suite stated before it became a property
- * (test/unit/query/roundtrip.test.ts:545 at 8cad5bce, its runs and its coverage's cases).
+ * @limitKind derived
+ * @owner test/unit/query/roundtrip.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 60, what its suite stated before it became a property (test/unit/query/roundtrip.test.ts:545 at
+ *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (roundtrip.fixtures.ts handleSpace, one of Kind's handles or the empty text), and the runner's turns
+ *   aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending
+ *   after as many steered cases as there are situations
  */
 export const rebuildingFromADescriptionTypesARebuiltRecursiveRowUnderTheSchemasRostersAsTheOriginalWasTyped =
-	property.explore(
-		weighted([
-			[1, element(nonEmpty(handles, "Kind's handles"))],
-			[1, string(codePoint(0x20, 0x7e), { min: 0, max: 8 })]
-		]),
-		{
-			needs: {},
-			budget: { runs: 60, steered: 60 },
-			situations: ["a roster handle", "no handle"] satisfies ReadonlyArray<Reached<Handle>>,
-			check: (_, c: Case<Handle>) => (handle) =>
-				Effect.sync(() => {
-					assert.deepEqual(
-						queryState(back)?.heading.fields.get("kind"),
-						queryState(original)?.heading.fields.get("kind")
-					)
-					/**
-					 * A literal against the rebuilt row's handle is checked against the roster, as against the original's.
-					 */
-					const outcome = (q: unknown) =>
-						Result.map(catchCompileError(matchingKind(q, handle)), () => "built")
-					const expected = outcome(original)
-					assert.deepEqual(
-						Result.mapError(outcome(back), (e) => e.reason),
-						Result.mapError(expected, (e) => e.reason)
-					)
-					assert.equal(expected.ok, handles.includes(handle), handle)
-					c.note(expected.ok ? "a roster handle" : "no handle")
-				}),
-			oracle: {
-				kind: "second-implementation",
-				name: "the original recursive row, and the roster's own handles"
-			},
-			kept: [],
-			kills: [
-				{
-					file: "packages/engine/src/query/build/heading.ts",
-					original: "\treturn scalar.ok ? typed(scalar.value) : untyped",
-					replacement:
-						"\treturn scalar.ok && descriptor !== undefined ? typed(scalar.value) : untyped",
-					why: "A field with no descriptor, typed only by its Description, rebuilt untyped; the rebuilt recursive row's search fails."
-				}
-			]
-		}
-	)
+	property.explore(handleSpace, {
+		needs: {},
+		budget: { runs: 60, steered: handleSituations.length },
+		situations: handleSituations satisfies ReadonlyArray<Reached<Handle>>,
+		check: (_, c: Case<Handle>) => (handle) =>
+			Effect.sync(() => {
+				assert.deepEqual(
+					queryState(back)?.heading.fields.get("kind"),
+					queryState(original)?.heading.fields.get("kind")
+				)
+				/**
+				 * A literal against the rebuilt row's handle is checked against the roster, as against the original's.
+				 */
+				const outcome = (q: unknown) =>
+					Result.map(catchCompileError(matchingKind(q, handle)), () => "built")
+				const expected = outcome(original)
+				assert.deepEqual(
+					Result.mapError(outcome(back), (e) => e.reason),
+					Result.mapError(expected, (e) => e.reason)
+				)
+				assert.equal(expected.ok, handles.includes(handle), handle)
+				c.note(expected.ok ? "a roster handle" : "no handle")
+			}),
+		oracle: {
+			kind: "second-implementation",
+			name: "the original recursive row, and the roster's own handles"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/query/build/heading.ts",
+				original: "\treturn scalar.ok ? typed(scalar.value) : untyped",
+				replacement:
+					"\treturn scalar.ok && descriptor !== undefined ? typed(scalar.value) : untyped",
+				why: "A field with no descriptor, typed only by its Description, rebuilt untyped; the rebuilt recursive row's search fails."
+			}
+		]
+	})
 
 /**
  * Generated queries over the worked example's schema decode, are canonical and deterministic, and rebuild to the same
  * query.
  *
- * Budget: 300 runs and 300 steered cases, what its suite stated before it became a property
- * (test/unit/query/roundtrip.test.ts:604 at 8cad5bce, its runs and its coverage's cases).
+ * @limitKind derived
+ * @owner test/unit/query/roundtrip.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 300, what its suite stated before it became a property (test/unit/query/roundtrip.test.ts:604 at
+ *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (roundtrip.fixtures.ts generatedChains, a chain led by an op of the kind, of the ending, or of two to
+ *   four ops cut after the first), and the runner's turns aim a window's cases at distinct pending situations (the
+ *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const generatedQueriesOverTheWorkedExamplesSchemaDecodeAreCanonicalAndDeterministicAndRebuildToTheSameQuery =
 	property.explore(generatedChains(work), {
 		needs: {},
-		budget: { runs: 300, steered: 300 },
+		budget: { runs: 300, steered: chainFeatures.length },
 		situations: chainFeatures satisfies ReadonlyArray<Reached<ChainFeature>>,
 		check: (_, c: Case<ChainFeature>) => (value) => chainRoundTrip(work)(value, c),
 		oracle: {
@@ -188,13 +198,20 @@ export const generatedQueriesOverTheWorkedExamplesSchemaDecodeAreCanonicalAndDet
 /**
  * Generated queries over ranges decode, are canonical and deterministic, and rebuild to the same query.
  *
- * Budget: 150 runs and 150 steered cases, what its suite stated before it became a property
- * (test/unit/query/roundtrip.test.ts:630 at 8cad5bce, its runs and its coverage's cases).
+ * @limitKind derived
+ * @owner test/unit/query/roundtrip.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 150, what its suite stated before it became a property (test/unit/query/roundtrip.test.ts:630 at
+ *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (roundtrip.fixtures.ts generatedChains, a chain led by an op of the kind, of the ending, or of two to
+ *   four ops cut after the first), and the runner's turns aim a window's cases at distinct pending situations (the
+ *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const generatedQueriesOverRangesDecodeAreCanonicalAndDeterministicAndRebuildToTheSameQuery =
 	property.explore(generatedChains(ranges), {
 		needs: {},
-		budget: { runs: 150, steered: 150 },
+		budget: { runs: 150, steered: chainFeatures.length },
 		situations: chainFeatures satisfies ReadonlyArray<Reached<ChainFeature>>,
 		check: (_, c: Case<ChainFeature>) => (value) => chainRoundTrip(ranges)(value, c),
 		oracle: {
