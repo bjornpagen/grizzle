@@ -94,7 +94,7 @@ import {
 	replayed,
 	versions
 } from "#test/pg/migrate/drift-proofs.fixtures.ts"
-import { driftedOf } from "#test/pg/migrate/recorded-drift.fixtures.ts"
+import { describedObject, driftedOf } from "#test/pg/migrate/recorded-drift.fixtures.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { firstCodes } from "#test/support/compile.ts"
 import { atName, parsedSchemaName } from "#test/support/kernel/naming.ts"
@@ -183,10 +183,10 @@ export const driftProofs = property.explore(caseGen, {
 							assert.deepEqual(
 								Arr.map(mismatches, (mismatch) => ({
 									kind: mismatch.kind,
-									fact: Str.startsWith(made.fact)(mismatch.fact)
+									object: Option.getOrUndefined(describedObject(mismatch))
 								})),
-								[{ kind: made.kind, fact: true }],
-								`${x.edit} by hand is refused by exactly its own mismatch, ${made.fact}`
+								[{ kind: made.kind, object: made.object }],
+								`${x.edit} by hand is refused by exactly its own mismatch, of ${made.object}`
 							)
 						})
 					)

@@ -89,9 +89,8 @@ export const aDropOfSomethingInUseIsToldToStopItsLeaderAndMigrateAgainAndNoOther
 			kills: [
 				{
 					file: "packages/grizzle/src/adapter/migrate/errors.ts",
-					original:
-						'\tfailure._tag === "ServerError" && failure.sqlstate === sqlstates.objectInUse',
-					replacement: "\tfalse",
+					original: '\treturn failure.sqlstate === sqlstates.objectInUse ? "inUse" : "other"',
+					replacement: '\treturn "other"',
 					why: "A drop of a slot a leader still streams from is told nothing beside the server's 55006, so the operator of a migration that removes the live source is never told to stop its leaders."
 				}
 			]

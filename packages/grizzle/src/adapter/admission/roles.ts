@@ -834,17 +834,30 @@ export const attributesQuery: CatalogQuery<RoleAttributes> = {
 	}
 }
 
+/** The attributes a role is judged by, by their CREATE ROLE spellings. */
+export type RoleAttribute =
+	| "LOGIN"
+	| "INHERIT"
+	| "SUPERUSER"
+	| "CREATEDB"
+	| "CREATEROLE"
+	| "REPLICATION"
+	| "BYPASSRLS"
+
+/** An attribute as CREATE ROLE spells it held (`LOGIN`) or not (`NOLOGIN`). */
+export const attributeSpelling = (attribute: RoleAttribute, held: boolean): string =>
+	held ? attribute : `NO${attribute}`
+
 /**
- * An attribute the role holds otherwise than the snapshot installs it, by its CREATE ROLE spelling: a login is LOGIN
+ * How the role stands otherwise than the snapshot installs it: it does not exist (`existence`), or it holds an
+ * attribute otherwise (`attribute`), the snapshot's `expected` where the role holds the other: a login is LOGIN
  * NOINHERIT, a theory role NOLOGIN, and neither is SUPERUSER, CREATEDB, CREATEROLE or BYPASSRLS; only the decoder
  * login holds the replication right (RoleExpectation replication), the REPLICATION attribute or, on Amazon RDS, a
  * membership in rds_replication, which grants it there.
  */
-export interface AttributeDifference {
-	readonly attribute: string
-	readonly expected: string
-	readonly observed: string
-}
+export type AttributeDifference =
+	| { readonly kind: "existence" }
+	| { readonly kind: "attribute"; readonly attribute: RoleAttribute; readonly expected: boolean }
 
 export const attributeDifferences = (
 	held: ReadonlyArray<RoleAttributes>,
@@ -852,16 +865,12 @@ export const attributeDifferences = (
 ): ReadonlyArray<AttributeDifference> => {
 	const [a] = held
 	if (a === undefined) {
-		return [{ attribute: "existence", expected: "the role exists", observed: "no such role" }]
+		return [{ kind: "existence" }]
 	}
 	const out: Array<AttributeDifference> = []
-	const want = (attribute: string, value: boolean, expected: boolean) => {
+	const want = (attribute: RoleAttribute, value: boolean, expected: boolean) => {
 		if (value !== expected) {
-			out.push({
-				attribute,
-				expected: expected ? attribute : `NO${attribute}`,
-				observed: value ? attribute : `NO${attribute}`
-			})
+			out.push({ kind: "attribute", attribute, expected })
 		}
 	}
 	want("LOGIN", a.login, expectation.login)
@@ -1067,8 +1076,7 @@ export const defaultPrivilegesParams = (
 /** A default privilege the snapshot leaves and the catalog lacks, or one the catalog holds that it does not leave. */
 export interface DefaultPrivilegeDifference {
 	readonly kind: "missing" | "unexpected"
-	/** The grant as a drift fact names it: `<privilege> on <kind> to <grantee> in <scope>`. */
-	readonly grant: string
+	readonly grant: StoredDefaultGrant
 }
 
 const storedOf = (g: DefaultGrant): StoredDefaultGrant => ({
@@ -1078,7 +1086,8 @@ const storedOf = (g: DefaultGrant): StoredDefaultGrant => ({
 	privilege: g.privilege
 })
 
-const grantText = (g: StoredDefaultGrant): string =>
+/** A default grant as a drift fact names it: `<privilege> on <kind> to <grantee> in <scope>`, one text per grant. */
+export const defaultGrantText = (g: StoredDefaultGrant): string =>
 	`${g.privilege} on ${defaultObjects[g.objects]} to ${g.grantee} ${g.scope.kind === "everywhere" ? "in every schema" : `in schema ${g.scope.schema}`}`
 
 /** The owner's stored default privileges against those the snapshot leaves (DefaultPrivilegesExpectation.left). */
@@ -1086,14 +1095,19 @@ export const defaultPrivilegeDifferences = (
 	stored: ReadonlyArray<StoredDefaultGrant>,
 	expectation: DefaultPrivilegesExpectation
 ): ReadonlyArray<DefaultPrivilegeDifference> => {
-	const held = new Set(Arr.map(stored, grantText))
-	const left = new Set(Arr.map(expectation.left, (g) => grantText(storedOf(g))))
+	const held = new Map(Arr.map(stored, (g) => [defaultGrantText(g), g] as const))
+	const left = new Map(
+		Arr.map(expectation.left, (g) => {
+			const grant = storedOf(g)
+			return [defaultGrantText(grant), grant] as const
+		})
+	)
 	return [
-		...Arr.flatMap([...left], (g): ReadonlyArray<DefaultPrivilegeDifference> =>
-			held.has(g) ? [] : [{ kind: "missing", grant: g }]
+		...Arr.flatMap([...left], ([text, grant]): ReadonlyArray<DefaultPrivilegeDifference> =>
+			held.has(text) ? [] : [{ kind: "missing", grant }]
 		),
-		...Arr.flatMap([...held], (g): ReadonlyArray<DefaultPrivilegeDifference> =>
-			left.has(g) ? [] : [{ kind: "unexpected", grant: g }]
+		...Arr.flatMap([...held], ([text, grant]): ReadonlyArray<DefaultPrivilegeDifference> =>
+			left.has(text) ? [] : [{ kind: "unexpected", grant }]
 		)
 	]
 }

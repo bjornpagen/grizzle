@@ -3,7 +3,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, String as Str } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import type { Declarations } from "#compiler/deploy/diff/plan.ts"
@@ -187,7 +187,7 @@ const reviewOf = (change: Change): Review =>
  * temporary table of its own typed by Words; then migrates to the second version by the real runner, which changes
  * Words as the case says. The oracle: the migration is refused at its drop of Words, 2BP01, the client's temporary
  * object depending on it, and the refusal names that object as its cause, never drift (adapter/migrate/errors.ts
- * StatementFailed `drifted`). No grizzle session holds an object of its own: the rule judge's deltas live in the
+ * StatementFailed diagnosis `sessionHeld`). No grizzle session holds an object of its own: the rule judge's deltas live in the
  * installation's log, whose row types hold each field by its session type, never a domain (ir/physical.ts
  * sessionTypeRef), and which the migration replaces with the judge's other objects.
  */
@@ -239,12 +239,8 @@ export const sessionDomainCase = ({ change }: DomainCase, c: Case<SessionDomainF
 		)
 		const refused = yield* refusal(migration)
 		assert.ok(
-			refused.reason._tag === "StatementFailed" && !refused.reason.drifted,
-			`the migration is refused at a statement, as no drift: ${refused.message}`
-		)
-		assert.ok(
-			Str.includes("another session's temporary object")(refused.message),
-			`the refusal names another session's temporary object: ${refused.message}`
+			refused.reason._tag === "StatementFailed" && refused.reason.diagnosis === "sessionHeld",
+			`the migration is refused at a statement for another session's temporary object, as no drift: ${refused.message}`
 		)
 		c.note(
 			`a migration that ${change} a domain another client's temporary table holds, refused naming it`

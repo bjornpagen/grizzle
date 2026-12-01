@@ -83,7 +83,7 @@ export const admission = property.explore(steered(editGen), {
 		{
 			file: "packages/grizzle/src/adapter/admission/drift.ts",
 			original:
-				'\tfor (const [key, have] of installed) {\n\t\tif (!expected.has(key)) {\n\t\t\tout.push({ kind: "unexpected", fact: fact(key, have) })\n\t\t}\n\t}\n',
+				'\tfor (const [key, have] of installed) {\n\t\tif (!expected.has(key)) {\n\t\t\tout.push({ kind: "unexpected", fact: fact(have) })\n\t\t}\n\t}\n',
 			replacement: "",
 			why: "The drift check reports what the snapshot requires and the catalog lacks, never what the catalog holds beyond it, so an extra index is admitted."
 		}

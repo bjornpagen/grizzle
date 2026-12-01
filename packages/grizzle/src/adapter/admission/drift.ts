@@ -2,7 +2,9 @@ import type { WellFormedText } from "@bjornpagen/grizzle-text/utf8"
 import { Array as Arr, Option, Order, pipe, Result, String as Str } from "effect"
 import {
 	attributeDifferences,
+	attributeSpelling,
 	attributesQuery,
+	defaultGrantText,
 	defaultPrivilegeDifferences,
 	defaultPrivilegesParams,
 	defaultPrivilegesQuery,
@@ -17,8 +19,11 @@ import {
 	privilegesParams,
 	privilegesAdvice,
 	privilegesQuery,
+	type RoleAttribute,
 	roleDifferences,
 	type SettingDifference,
+	type SettingScope,
+	type StoredDefaultGrant,
 	settingsQuery
 } from "#adapter/admission/roles.ts"
 import { toResult } from "#adapter/engine.ts"
@@ -34,7 +39,7 @@ import {
 	type Uncommitting
 } from "#adapter/wire/batch.ts"
 import { type CatalogQuery, catalogRow, catalogRows, outcomeRows } from "#adapter/wire/statement.ts"
-import type { AstHooks, RoleExpectation } from "#compiler/plan/catalog.ts"
+import type { AstHooks, PrivilegeFamily, RoleExpectation } from "#compiler/plan/catalog.ts"
 import type {
 	CreatePublication,
 	EmittedText,
@@ -162,10 +167,10 @@ import type { DeploySnapshot, LedgerState } from "#compiler/plan/serve.ts"
  * `installed`, an object's two descriptions, a setting's two values or the ledger's two latest targets.
  */
 export type DriftMismatch =
-	| { readonly kind: "missing" | "unexpected"; readonly fact: string }
+	| { readonly kind: "missing" | "unexpected"; readonly fact: DriftFact }
 	| {
 			readonly kind: "differs"
-			readonly fact: string
+			readonly subject: DriftKey
 			readonly expected: string
 			readonly installed: string
 	  }
@@ -173,11 +178,176 @@ export type DriftMismatch =
 			/** A PL/pgSQL function whose installed source is not the one the snapshot records: the record's digest, the
 			 * installed source's, and the committed statement that last defines the function. */
 			readonly kind: "source"
-			readonly fact: string
+			readonly function: ObjectName
 			readonly expected: string
 			readonly installed: string
 			readonly definedBy: DefinedBy
 	  }
+
+/**
+ * A fact of a schema's description by its key (descriptionRead): PostgreSQL's key of it, its kind and its names each
+ * as quote_ident prints it, and the manifest identities of the object it describes and of the relation it lies in
+ * (Fact), by which an object of the manifest owns it (factOwner).
+ */
+export interface ObjectSubject {
+	readonly kind: "object"
+	readonly key: string
+	readonly object: string
+	readonly within: string
+}
+
+/** The publication `publication`'s own row (publicationQuery). */
+export interface PublicationSubject {
+	readonly kind: "publication"
+	readonly publication: string
+}
+
+/** The table `schema`.`table` the publication `publication` publishes (publishedTablesQuery). */
+export interface PublishedTableSubject {
+	readonly kind: "publishedTable"
+	readonly publication: string
+	readonly schema: string
+	readonly table: string
+}
+
+/** A fact compared by its description: an object's, a publication's or a table a publication publishes. */
+export type DescribedSubject = ObjectSubject | PublicationSubject | PublishedTableSubject
+
+/** The setting `parameter` of the role `role` in `scope` (roles.ts SettingScope). */
+export interface SettingSubject {
+	readonly kind: "setting"
+	readonly role: string
+	readonly scope: SettingScope
+	readonly parameter: string
+}
+
+/**
+ * What a key both sides hold with two values names: a described fact, by its two descriptions; a setting, by its two
+ * values; or the ledger's latest complete target, by the snapshot's fingerprint and the ledger's.
+ */
+export type DriftKey = DescribedSubject | SettingSubject | { readonly kind: "ledgerLatest" }
+
+/**
+ * How a role's membership in another, or another's in it, is held: exactly WITH INHERIT FALSE, SET TRUE and no ADMIN
+ * (`exact`), with any other options (`other`), or at all (`any`), as roles.ts membershipDifferences judges each.
+ */
+export type GrantOptions = "exact" | "other" | "any"
+
+/**
+ * A fact only one side holds: a described fact with its description; a setting with its value; an extension in the
+ * schema the snapshot creates it in; one of the owner's default privileges; a role's existence; a role's attribute,
+ * held or not (`held`); a role's privilege on an object of a family, the object as the expectation or PostgreSQL names
+ * it (roles.ts PrivilegeDifference); a role's membership in `of`, or `member`'s in the role, held as `options` says; a
+ * policy on `table` naming the role; or a folder the ledger records partial.
+ */
+export type DriftFact =
+	| (DescribedSubject & { readonly description: string })
+	| (SettingSubject & { readonly value: string })
+	| { readonly kind: "extension"; readonly extension: string; readonly schema: string }
+	| { readonly kind: "defaultPrivilege"; readonly grant: StoredDefaultGrant }
+	| { readonly kind: "role"; readonly role: string }
+	| {
+			readonly kind: "roleAttribute"
+			readonly role: string
+			readonly attribute: RoleAttribute
+			readonly held: boolean
+	  }
+	| {
+			readonly kind: "privilege"
+			readonly role: string
+			readonly privilege: string
+			readonly family: PrivilegeFamily
+			readonly object: string
+	  }
+	| {
+			readonly kind: "membership"
+			readonly role: string
+			readonly of: string
+			readonly options: GrantOptions
+	  }
+	| {
+			readonly kind: "member"
+			readonly role: string
+			readonly member: string
+			readonly options: GrantOptions
+	  }
+	| {
+			readonly kind: "policy"
+			readonly role: string
+			readonly policy: string
+			readonly table: string
+	  }
+	| { readonly kind: "ledgerPartial"; readonly folder: string }
+
+/** Where a setting applies, in words. */
+const settingScopeText = (s: SettingSubject): string =>
+	s.scope === "roleInDatabase" ? `role ${s.role} in database` : `role ${s.role}`
+
+/** A key in words, as a report names the fact. */
+const keyText = (k: DriftKey): string => {
+	switch (k.kind) {
+		case "object":
+			return k.key
+		case "publication":
+			return `publication ${k.publication}`
+		case "publishedTable":
+			return `publication ${k.publication} table ${k.schema}.${k.table}`
+		case "setting":
+			return `${settingScopeText(k)} setting ${k.parameter}`
+		case "ledgerLatest":
+			return "ledger latest"
+	}
+}
+
+/** What a grant's options add to its fact's words. */
+const grantOptionsText: Readonly<Record<GrantOptions, string>> = {
+	exact: " with inherit false, set true",
+	other: " with other options",
+	any: ""
+}
+
+/** A fact in words, as a report names it. */
+const factText = (f: DriftFact): string => {
+	switch (f.kind) {
+		case "object":
+		case "publication":
+		case "publishedTable":
+			return `${keyText(f)} as ${f.description}`
+		case "setting":
+			return `${keyText(f)}=${f.value}`
+		case "extension":
+			return `extension ${f.extension} in schema ${f.schema}`
+		case "defaultPrivilege":
+			return `default privilege ${defaultGrantText(f.grant)}`
+		case "role":
+			return `role ${f.role} the role exists`
+		case "roleAttribute":
+			return `role ${f.role} ${attributeSpelling(f.attribute, f.held)}`
+		case "privilege":
+			return `role ${f.role} privilege ${f.privilege} on ${f.family} ${f.object}`
+		case "membership":
+			return `role ${f.role} membership in ${f.of}${grantOptionsText[f.options]}`
+		case "member":
+			return `role ${f.role} member ${f.member}${grantOptionsText[f.options]}`
+		case "policy":
+			return `policy ${f.policy} on ${f.table} naming role ${f.role}`
+		case "ledgerPartial":
+			return `ledger partial ${f.folder}`
+	}
+}
+
+/** What a mismatch is about, in words: its fact, its key, or the function whose source it is. */
+export const mismatchFact = (m: DriftMismatch): string => {
+	switch (m.kind) {
+		case "missing":
+		case "unexpected":
+			return factText(m.fact)
+		case "differs":
+			return keyText(m.subject)
+		case "source":
+			return `source of function ${printObjectName(m.function)}`
+	}
+}
 
 /**
  * The committed migration statement that last defines a function: the newest folder's last file holding a statement
@@ -262,13 +432,13 @@ export const mismatchLine = (m: DriftMismatch): string => {
 	switch (m.kind) {
 		case "missing":
 		case "unexpected":
-			return `${m.kind} ${escaped(m.fact)}`
+			return `${m.kind} ${escaped(mismatchFact(m))}`
 		case "differs": {
 			const shown = differenceShown(m.expected, m.installed)
-			return `differs ${escaped(m.fact)} from character ${shown.at} (the snapshot's of ${shown.characters.first}, the database's of ${shown.characters.second}): the snapshot's ${shown.first} where the database's is ${shown.second}`
+			return `differs ${escaped(mismatchFact(m))} from character ${shown.at} (the snapshot's of ${shown.characters.first}, the database's of ${shown.characters.second}): the snapshot's ${shown.first} where the database's is ${shown.second}`
 		}
 		case "source":
-			return `differs ${escaped(m.fact)}: the snapshot's digests to ${m.expected} where the database's digests to ${m.installed}, ${definedByText(m.definedBy)}`
+			return `differs ${escaped(mismatchFact(m))}: the snapshot's digests to ${m.expected} where the database's digests to ${m.installed}, ${definedByText(m.definedBy)}`
 	}
 }
 
@@ -1279,7 +1449,7 @@ const sourceMismatches = (
 			: [
 					{
 						kind: "source",
-						fact: `source of function ${printObjectName(r.function)}`,
+						function: r.function,
 						expected: r.source,
 						installed: only[2],
 						definedBy: definitionOf(folders, r.function)
@@ -1319,112 +1489,131 @@ const publishedColumns = C.from("pg_attribute", "a")
 
 /**
  * The description of the publication $1, the installation's live source's, which no scratch schema can hold, since a
- * publication is the database's: its own row, keyed `publication <name>`, described by the changes it publishes,
- * whether it publishes stored generated columns, and whether it publishes every table or a partition through its root;
- * and each table it publishes, keyed `publication <name> table <schema>.<table>`, described by its column list's
- * columns in byte order, or `whole` for a table published with none. None where no such publication stands.
+ * publication is the database's: its own row, described by the changes it publishes, whether it publishes stored
+ * generated columns, and whether it publishes every table or a partition through its root. None where no such
+ * publication stands.
  */
-const publicationQuery: CatalogQuery<readonly [string, string]> = {
+const publicationQuery: CatalogQuery<string> = {
 	sql: emitCatalog(
-		C.union([
-			C.catalogCore(
-				[
-					C.concat([C.text("publication "), C.asText(publications.col("pubname"))]),
+		C.query(
+			[
+				C.catalogCall("concat_ws", [
+					C.text(" "),
 					C.catalogCall("concat_ws", [
-						C.text(" "),
-						C.catalogCall("concat_ws", [
-							C.text(","),
-							C.caseWhen(
-								[{ when: publications.col("pubinsert"), result: C.text("insert") }],
-								undefined
-							),
-							C.caseWhen(
-								[{ when: publications.col("pubupdate"), result: C.text("update") }],
-								undefined
-							),
-							C.caseWhen(
-								[{ when: publications.col("pubdelete"), result: C.text("delete") }],
-								undefined
-							),
-							C.caseWhen(
-								[{ when: publications.col("pubtruncate"), result: C.text("truncate") }],
-								undefined
-							)
-						]),
-						C.concat([C.text("generated "), C.asText(publications.col("pubgencols"))]),
-						C.concat([C.text("all "), C.asText(publications.col("puballtables"))]),
-						C.concat([C.text("root "), C.asText(publications.col("pubviaroot"))])
-					])
-				],
-				[publications.item],
-				C.eq(publications.col("pubname"), C.param(1, "name"))
-			),
-			C.catalogCore(
-				[
-					C.concat([
-						C.text("publication "),
-						C.asText(publications.col("pubname")),
-						C.text(" table "),
-						C.asText(publishedSchemas.col("nspname")),
-						C.text("."),
-						C.asText(publishedTables.col("relname"))
+						C.text(","),
+						C.caseWhen(
+							[{ when: publications.col("pubinsert"), result: C.text("insert") }],
+							undefined
+						),
+						C.caseWhen(
+							[{ when: publications.col("pubupdate"), result: C.text("update") }],
+							undefined
+						),
+						C.caseWhen(
+							[{ when: publications.col("pubdelete"), result: C.text("delete") }],
+							undefined
+						),
+						C.caseWhen(
+							[{ when: publications.col("pubtruncate"), result: C.text("truncate") }],
+							undefined
+						)
 					]),
-					C.coalesce([
-						C.scalar(
-							C.query(
-								[C.joinedSet(C.collateC(C.asText(publishedColumns.col("attname"))), C.text(", "))],
-								[publishedColumns.item],
-								C.and([
-									C.eq(publishedColumns.col("attrelid"), publishedTables.col("oid")),
-									C.any(publishedColumns.col("attnum"), published.col("prattrs"))
-								])
-							)
-						),
-						C.text("whole")
-					])
-				],
-				[
-					C.inNamespace(
-						C.join(
-							C.join(
-								published.item,
-								publications.item,
-								C.eq(publications.col("oid"), published.col("prpubid"))
-							),
-							publishedTables.item,
-							C.eq(publishedTables.col("oid"), published.col("prrelid"))
-						),
-						publishedSchemas,
-						publishedTables.col("relnamespace")
-					)
-				],
-				C.eq(publications.col("pubname"), C.param(1, "name"))
-			)
-		])
+					C.concat([C.text("generated "), C.asText(publications.col("pubgencols"))]),
+					C.concat([C.text("all "), C.asText(publications.col("puballtables"))]),
+					C.concat([C.text("root "), C.asText(publications.col("pubviaroot"))])
+				])
+			],
+			[publications.item],
+			C.eq(publications.col("pubname"), C.param(1, "name"))
+		)
 	),
-	what: "a publication's key and its description",
-	row: ([key, description]) =>
-		key === undefined || description === undefined ? undefined : [key, description]
+	what: "a publication's description",
+	row: ([description]) => description
 }
 
-/** The description a CREATE PUBLICATION of the snapshot's states, as publicationQuery reads one back. */
-const expectedPublication = (s: CreatePublication): ReadonlyMap<string, string> =>
-	new Map([
-		[
-			`publication ${s.name}`,
-			"insert,update,delete,truncate generated s all false root false"
-		] as const,
-		...Arr.map(
+/**
+ * Each table the publication $1 publishes, by its schema and its name, described by its column list's columns in byte
+ * order, or `whole` for a table published with none.
+ */
+const publishedTablesQuery: CatalogQuery<readonly [string, string, string]> = {
+	sql: emitCatalog(
+		C.query(
+			[
+				C.asText(publishedSchemas.col("nspname")),
+				C.asText(publishedTables.col("relname")),
+				C.coalesce([
+					C.scalar(
+						C.query(
+							[C.joinedSet(C.collateC(C.asText(publishedColumns.col("attname"))), C.text(", "))],
+							[publishedColumns.item],
+							C.and([
+								C.eq(publishedColumns.col("attrelid"), publishedTables.col("oid")),
+								C.any(publishedColumns.col("attnum"), published.col("prattrs"))
+							])
+						)
+					),
+					C.text("whole")
+				])
+			],
+			[
+				C.inNamespace(
+					C.join(
+						C.join(
+							published.item,
+							publications.item,
+							C.eq(publications.col("oid"), published.col("prpubid"))
+						),
+						publishedTables.item,
+						C.eq(publishedTables.col("oid"), published.col("prrelid"))
+					),
+					publishedSchemas,
+					publishedTables.col("relnamespace")
+				)
+			],
+			C.eq(publications.col("pubname"), C.param(1, "name"))
+		)
+	),
+	what: "a published table's schema, its name and its description",
+	row: ([schema, table, description]) =>
+		schema === undefined || table === undefined || description === undefined
+			? undefined
+			: [schema, table, description]
+}
+
+/** A publication's facts by their keys (keyText): its own and each table's it publishes. */
+const publicationFacts = (
+	publication: string,
+	own: ReadonlyArray<string>,
+	tables: ReadonlyArray<readonly [string, string, string]>
+): ReadonlyMap<string, Described> => {
+	const described = (subject: DescribedSubject, description: string) =>
+		[keyText(subject), { subject, description }] as const
+	return new Map([
+		...Arr.map(own, (description) => described({ kind: "publication", publication }, description)),
+		...Arr.map(tables, ([schema, table, description]) =>
+			described({ kind: "publishedTable", publication, schema, table }, description)
+		)
+	])
+}
+
+/** The description a CREATE PUBLICATION of the snapshot's states, as publicationQuery and publishedTablesQuery read one
+ * back. */
+const expectedPublication = (s: CreatePublication): ReadonlyMap<string, Described> =>
+	publicationFacts(
+		s.name,
+		["insert,update,delete,truncate generated s all false root false"],
+		Arr.map(
 			s.tables,
 			(p) =>
 				[
-					`publication ${s.name} table ${p.table.schema}.${p.table.name}`,
+					p.table.schema,
+					p.table.name,
 					p.columns.kind === "whole"
 						? "whole"
 						: Arr.join(Arr.sort(p.columns.columns, Order.String), ", ")
 				] as const
 		)
-	])
+	)
 
 /**
  * The hooks that move every name qualified by an installed schema to its scratch schema (sql/transform.ts): an object
@@ -1577,73 +1766,85 @@ const fromScratch =
 			)
 		)
 
+/** A described fact as compareDescriptions reads it: what it is about, and its description. */
+interface Described {
+	readonly subject: DescribedSubject
+	readonly description: string
+}
+
 /**
- * The installed descriptions against the snapshot's: each key only one side has, missing or unexpected, and each key
- * whose descriptions differ, by its two descriptions.
+ * The installed descriptions against the snapshot's, each by its key: each key only one side has, missing or
+ * unexpected, and each key whose descriptions differ, by its two descriptions, named as the database's.
  */
 const compareDescriptions = (
-	expected: ReadonlyMap<string, string>,
-	installed: ReadonlyMap<string, string>
+	expected: ReadonlyMap<string, Described>,
+	installed: ReadonlyMap<string, Described>
 ): ReadonlyArray<DriftMismatch> => {
 	const out: Array<DriftMismatch> = []
-	const fact = (key: string, description: string) => `${key} as ${description}`
+	const fact = (d: Described): DriftFact => ({ ...d.subject, description: d.description })
 	for (const [key, want] of expected) {
 		const have = installed.get(key)
 		if (have === undefined) {
-			out.push({ kind: "missing", fact: fact(key, want) })
-		} else if (have !== want) {
-			out.push({ kind: "differs", fact: key, expected: want, installed: have })
+			out.push({ kind: "missing", fact: fact(want) })
+		} else if (have.description !== want.description) {
+			out.push({
+				kind: "differs",
+				subject: have.subject,
+				expected: want.description,
+				installed: have.description
+			})
 		}
 	}
 	for (const [key, have] of installed) {
 		if (!expected.has(key)) {
-			out.push({ kind: "unexpected", fact: fact(key, have) })
+			out.push({ kind: "unexpected", fact: fact(have) })
 		}
 	}
 	return out
 }
 
-/** A setting difference as facts, `at` where it applies. */
-const settingFacts = (d: SettingDifference, at: string): ReadonlyArray<DriftMismatch> => {
-	const fact = (value: string) => `${at} setting ${d.parameter}=${value}`
+/** A setting difference of the role `role` as facts. */
+const settingFacts = (d: SettingDifference, role: string): ReadonlyArray<DriftMismatch> => {
+	const subject: SettingSubject = { kind: "setting", role, scope: d.scope, parameter: d.parameter }
 	switch (d.kind) {
 		case "missing":
-			return [{ kind: "missing", fact: fact(d.value) }]
 		case "unexpected":
-			return [{ kind: "unexpected", fact: fact(d.value) }]
+			return [{ kind: d.kind, fact: { ...subject, value: d.value } }]
 		case "differs":
-			return [
-				{
-					kind: "differs",
-					fact: `${at} setting ${d.parameter}`,
-					expected: d.expected,
-					installed: d.observed
-				}
-			]
+			return [{ kind: "differs", subject, expected: d.expected, installed: d.observed }]
 	}
 }
 
 const privilegeFact = (d: PrivilegeDifference, role: string): DriftMismatch => ({
 	kind: d.kind,
-	fact: `role ${role} privilege ${d.privilege} on ${d.family} ${d.object}`
+	fact: {
+		kind: "privilege",
+		role,
+		privilege: d.privilege,
+		family: d.family,
+		object: d.object
+	}
 })
 
 /**
- * A membership's or a member's facts, `what` naming the pair: one the snapshot grants is held exactly WITH INHERIT FALSE,
- * SET TRUE and no ADMIN; one beyond it is reported for what it opens (roles.ts membershipDifferences,
- * memberDifferences).
+ * A membership's or a member's facts, `fact` naming the pair with its options: one the snapshot grants is held exactly
+ * WITH INHERIT FALSE, SET TRUE and no ADMIN; one beyond it is reported for what it opens (roles.ts
+ * membershipDifferences, memberDifferences).
  */
-const membershipFacts = (d: MembershipDifference, what: string): ReadonlyArray<DriftMismatch> => {
+const membershipFacts = (
+	d: MembershipDifference,
+	fact: (options: GrantOptions) => DriftFact
+): ReadonlyArray<DriftMismatch> => {
 	switch (d.kind) {
 		case "missing":
-			return [{ kind: "missing", fact: `${what} with inherit false, set true` }]
+			return [{ kind: "missing", fact: fact("exact") }]
 		case "options":
 			return [
-				{ kind: "missing", fact: `${what} with inherit false, set true` },
-				{ kind: "unexpected", fact: `${what} with other options` }
+				{ kind: "missing", fact: fact("exact") },
+				{ kind: "unexpected", fact: fact("other") }
 			]
 		case "unexpected":
-			return [{ kind: "unexpected", fact: what }]
+			return [{ kind: "unexpected", fact: fact("any") }]
 	}
 }
 
@@ -1715,7 +1916,13 @@ const sending = (): Sending => {
  * every other fact by its role or extension.
  */
 const sorted = (mismatches: ReadonlyArray<DriftMismatch>): ReadonlyArray<DriftMismatch> =>
-	Arr.sort(mismatches, Order.Struct({ fact: Order.String, kind: Order.String }))
+	Arr.map(
+		Arr.sort(
+			Arr.map(mismatches, (m) => ({ fact: mismatchFact(m), kind: m.kind, mismatch: m })),
+			Order.Struct({ fact: Order.String, kind: Order.String })
+		),
+		(m) => m.mismatch
+	)
 
 /**
  * A row of the drift check's proofs (deploy/ledger/ledger.ts proofsTable): an object's manifest identity, its proof
@@ -1909,9 +2116,21 @@ const descriptionDigest = (facts: ReadonlyArray<Fact>): string =>
 		)
 	)
 
-/** Facts as compareDescriptions reads them: each key with its description. */
-const keyed = (facts: ReadonlyArray<Fact>): ReadonlyMap<string, string> =>
-	new Map(Arr.map(facts, (f) => [f.key, f.description] as const))
+/** Facts as compareDescriptions reads them: each key with what it is about and its description. */
+const keyed = (facts: ReadonlyArray<Fact>): ReadonlyMap<string, Described> =>
+	new Map(
+		Arr.map(
+			facts,
+			(f) =>
+				[
+					f.key,
+					{
+						subject: { kind: "object", key: f.key, object: f.object, within: f.within },
+						description: f.description
+					}
+				] as const
+		)
+	)
 
 /**
  * What a migrate records of a drift check that found no drift: nothing, where the proofs hold the check's rows already
@@ -2033,8 +2252,10 @@ export const driftCheck = (
 		const publicationReads = Arr.map(
 			Arr.flatMap(statements, (s) => (s.kind === "createPublication" ? [s] : [])),
 			(s) => ({
+				publication: s.name,
 				expected: expectedPublication(s),
-				slot: flight.query(publicationQuery, [textParam(s.name)])
+				own: flight.query(publicationQuery, [textParam(s.name)]),
+				tables: flight.query(publishedTablesQuery, [textParam(s.name)])
 			})
 		)
 		const defaults = Arr.map(defaultPrivilegesExpectations(statements, schema), (expectation) => ({
@@ -2064,32 +2285,50 @@ export const driftCheck = (
 				for (const { extension: x, slot } of extensionSchemas) {
 					const at = yield* slot.rows(first)
 					if (!at.includes(x.schema)) {
-						out.push({ kind: "missing", fact: `extension ${x.name} in schema ${x.schema}` })
+						out.push({
+							kind: "missing",
+							fact: { kind: "extension", extension: x.name, schema: x.schema }
+						})
 					}
 				}
-				for (const { expected, slot } of publicationReads) {
-					for (const mismatch of compareDescriptions(expected, new Map(yield* slot.rows(first)))) {
+				for (const { publication, expected, own, tables } of publicationReads) {
+					const held = publicationFacts(
+						publication,
+						yield* own.rows(first),
+						yield* tables.rows(first)
+					)
+					for (const mismatch of compareDescriptions(expected, held)) {
 						out.push(mismatch)
 					}
 				}
 				for (const { expectation, slot } of defaults) {
 					const owned = yield* slot.rows(first)
 					for (const d of defaultPrivilegeDifferences(owned, expectation)) {
-						out.push({ kind: d.kind, fact: `default privilege ${d.grant}` })
+						out.push({ kind: d.kind, fact: { kind: "defaultPrivilege", grant: d.grant } })
 					}
 				}
 				for (const read of roleReads) {
 					const r = read.expectation
 					for (const d of attributeDifferences(yield* read.attributes.rows(first), r)) {
-						out.push({ kind: "missing", fact: `role ${r.role} ${d.expected}` })
-						if (d.attribute !== "existence") {
-							out.push({ kind: "unexpected", fact: `role ${r.role} ${d.observed}` })
+						switch (d.kind) {
+							case "existence":
+								out.push({ kind: "missing", fact: { kind: "role", role: r.role } })
+								break
+							case "attribute": {
+								const held = (h: boolean): DriftFact => ({
+									kind: "roleAttribute",
+									role: r.role,
+									attribute: d.attribute,
+									held: h
+								})
+								out.push({ kind: "missing", fact: held(d.expected) })
+								out.push({ kind: "unexpected", fact: held(!d.expected) })
+								break
+							}
 						}
 					}
 					for (const d of roleDifferences(yield* read.settings.rows(first), r)) {
-						const scope =
-							d.scope === "roleInDatabase" ? `role ${r.role} in database` : `role ${r.role}`
-						for (const fact of settingFacts(d, scope)) {
+						for (const fact of settingFacts(d, r.role)) {
 							out.push(fact)
 						}
 					}
@@ -2097,19 +2336,29 @@ export const driftCheck = (
 						out.push(privilegeFact(d, r.role))
 					}
 					for (const d of membershipDifferences(yield* read.memberships.rows(first), r)) {
-						for (const fact of membershipFacts(d, `role ${r.role} membership in ${d.role}`)) {
+						for (const fact of membershipFacts(d, (options) => ({
+							kind: "membership",
+							role: r.role,
+							of: d.role,
+							options
+						}))) {
 							out.push(fact)
 						}
 					}
 					for (const d of memberDifferences(yield* read.members.rows(first), r)) {
-						for (const fact of membershipFacts(d, `role ${r.role} member ${d.role}`)) {
+						for (const fact of membershipFacts(d, (options) => ({
+							kind: "member",
+							role: r.role,
+							member: d.role,
+							options
+						}))) {
 							out.push(fact)
 						}
 					}
 					for (const d of policyDifferences(yield* read.policies.rows(first), r)) {
 						out.push({
 							kind: d.kind,
-							fact: `policy ${d.policy.name} on ${d.policy.table} naming role ${r.role}`
+							fact: { kind: "policy", role: r.role, policy: d.policy.name, table: d.policy.table }
 						})
 					}
 				}
@@ -2229,13 +2478,13 @@ export const ledgerMismatches = (
 	if (state.latest !== snapshot.fingerprint) {
 		out.push({
 			kind: "differs",
-			fact: "ledger latest",
+			subject: { kind: "ledgerLatest" },
 			expected: snapshot.fingerprint,
 			installed: state.latest
 		})
 	}
 	if (state.partial !== undefined) {
-		out.push({ kind: "unexpected", fact: `ledger partial ${state.partial.folder}` })
+		out.push({ kind: "unexpected", fact: { kind: "ledgerPartial", folder: state.partial.folder } })
 	}
 	return out
 }

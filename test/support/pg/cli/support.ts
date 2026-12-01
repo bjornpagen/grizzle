@@ -18,6 +18,7 @@ import {
 } from "effect"
 import { ChildProcess, type ChildProcessSpawner } from "effect/process"
 import pgDriver from "pg"
+import { mismatchFact } from "#adapter/admission/drift.ts"
 import { defineConfig } from "#adapter/config/define.ts"
 import { served } from "#adapter/public/layer.ts"
 import { roleNameOf } from "#adapter/served/served.ts"
@@ -482,7 +483,9 @@ export const driftMismatches = (ran: CliRun): ReadonlyArray<string> => {
 		return []
 	}
 	const reason = report.refusal.error.reason
-	return reason._tag === "Drifted" ? Arr.map(reason.mismatches, (m) => `${m.kind} ${m.fact}`) : []
+	return reason._tag === "Drifted"
+		? Arr.map(reason.mismatches, (m) => `${m.kind} ${mismatchFact(m)}`)
+		: []
 }
 
 /** What the bin did: its exit code and its output. */

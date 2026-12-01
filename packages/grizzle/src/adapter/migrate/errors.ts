@@ -743,26 +743,17 @@ export class StatementFailed extends Data.TaggedError("StatementFailed")<{
 	readonly failure: StatementFailure
 	readonly laws: ReadonlyArray<LawId>
 }> {
-	/**
-	 * Whether the statement met an object it names missing from the catalog or already in it (core/sqlstate.ts
-	 * catalogDeparted), but another session's own (`sessionHeld`): the installation may have drifted from its snapshot,
-	 * an object dropped or created outside any migration, which `grizzle drift` reports. The file's transaction rolled
-	 * back, so nothing of it applied.
-	 */
-	get drifted(): boolean {
-		return (
-			this.failure._tag === "ServerError" &&
-			catalogDeparted.has(this.failure.sqlstate) &&
-			!sessionHeld(this.failure)
-		)
+	/** Why the statement failed, as far as a fix tells (StatementDiagnosis). */
+	get diagnosis(): StatementDiagnosis {
+		return diagnosisOf(this.failure)
 	}
 
 	override get message(): string {
-		return `${this.folder}/${this.file} statement ${this.statement} failed${lawText(this.laws)}: ${failureText(this.failure)}${this.drifted ? driftedFix : ""}${sessionHeld(this.failure) ? sessionHeldFix : ""}${rowsFix(this.failure)}${inUseFix(this.failure)}`
+		return `${this.folder}/${this.file} statement ${this.statement} failed${lawText(this.laws)}: ${failureText(this.failure)}${diagnosisFix[this.diagnosis]}`
 	}
 }
 
-/** What a statement over an object the catalog departs in tells the operator (StatementFailed drifted). */
+/** What a statement over an object the catalog departs in tells the operator (StatementDiagnosis drifted). */
 const driftedFix =
 	"; the installation may have drifted from its snapshot, an object this statement names dropped, created or depended on outside any migration: run grizzle drift to see what changed, undo it, then run grizzle migrate again"
 
@@ -789,40 +780,76 @@ const namesTemporary = (line: string): boolean =>
  * sessions hold their values by session types (ir/physical.ts sessionTypeRef) and a role's drop ends the sessions
  * holding its objects, so the session is another client's, such as a direct SQL session's.
  */
-const sessionHeld = (failure: StatementFailure): boolean =>
-	failure._tag === "ServerError" &&
+const sessionHeld = (failure: ServerError): boolean =>
 	failure.sqlstate === sqlstates.dependentObjectsStillExist &&
 	failure.detail !== undefined &&
 	Arr.some(Str.split("\n")(failure.detail), namesTemporary)
 
-/** What a drop another session's temporary object refused tells the operator (`sessionHeld`). */
+/** What a drop another session's temporary object refused tells the operator (StatementDiagnosis sessionHeld). */
 const sessionHeldFix =
 	"; another session's temporary object, in the pg_temp schema the DETAIL names, depends on what this statement drops and stands until that session ends: end that session or let it end, then run grizzle migrate again"
 
 /**
  * The fix of a drop PostgreSQL refused because what it drops is in use (55006): a replication slot a leader still
  * streams from, a live source's (physical/ddl/live.ts dropLiveSlot). grizzle ends no leader, so the operator stops it, a
- * one-time outage, and migrates again. Nothing for any other failure.
+ * one-time outage, and migrates again.
  */
-const inUseFix = (failure: StatementFailure): string =>
-	failure._tag === "ServerError" && failure.sqlstate === sqlstates.objectInUse
-		? "; a leader still streams from a replication slot this statement drops, and grizzle ends no leader: stop the leaders of the deployment before this one (a one-time outage), then run grizzle migrate again"
-		: ""
+const inUseFix =
+	"; a leader still streams from a replication slot this statement drops, and grizzle ends no leader: stop the leaders of the deployment before this one (a one-time outage), then run grizzle migrate again"
 
 /**
  * The fix of a domain's new CHECK refused by rows a column holds, PostgreSQL's VALIDATE of it (a check_violation naming
  * the column and no constraint, typecmds.c validateDomainCheckConstraint), a removed handle's code among them: the data
  * step that changes those rows, preferably a custom migration before the one that tightens the domain, or, now that the
  * refused folder is partially applied and resumes where it stopped, a change outside any migration, an immutable
- * relation's rows deleted and inserted again, never updated, which their guard refuses. Nothing for any other failure.
+ * relation's rows deleted and inserted again, never updated, which their guard refuses.
  */
-export const rowsFix = (failure: StatementFailure): string =>
-	failure._tag === "ServerError" &&
-	failure.sqlstate === sqlstates.checkViolation &&
-	failure.column !== undefined &&
-	failure.constraint === undefined
-		? "; change or delete those rows in a data step first, preferably a custom migration (grizzle generate --custom) drafted before this one, or, now that this folder resumes where it stopped, outside any migration: delete an immutable relation's rows and insert them again, never UPDATE them"
-		: ""
+const rowsFix =
+	"; change or delete those rows in a data step first, preferably a custom migration (grizzle generate --custom) drafted before this one, or, now that this folder resumes where it stopped, outside any migration: delete an immutable relation's rows and insert them again, never UPDATE them"
+
+/**
+ * Why a statement of a migration file failed, by the fix that tells the operator what to do, each its own SQLSTATE's,
+ * so no two hold at once:
+ * - `drifted`: the statement met an object it names missing from the catalog or already in it (core/sqlstate.ts
+ *   catalogDeparted), other than another session's own (`sessionHeld`): the installation may have drifted from its
+ *   snapshot, an object dropped or created outside any migration, which `grizzle drift` reports. The file's
+ *   transaction rolled back, so nothing of it applied.
+ * - `sessionHeld`: a drop refused (2BP01) for an object of another session's own, in that session's temporary schema
+ *   (sessionHeld).
+ * - `rows`: a domain's new CHECK refused by rows a column holds (rowsFix).
+ * - `inUse`: a drop of a replication slot a leader still streams from (55006, inUseFix).
+ * - `other`: any other failure, which no fix names.
+ */
+export type StatementDiagnosis = "drifted" | "sessionHeld" | "rows" | "inUse" | "other"
+
+const diagnosisOf = (failure: StatementFailure): StatementDiagnosis => {
+	if (failure._tag !== "ServerError") {
+		return "other"
+	}
+	if (sessionHeld(failure)) {
+		return "sessionHeld"
+	}
+	if (catalogDeparted.has(failure.sqlstate)) {
+		return "drifted"
+	}
+	if (
+		failure.sqlstate === sqlstates.checkViolation &&
+		failure.column !== undefined &&
+		failure.constraint === undefined
+	) {
+		return "rows"
+	}
+	return failure.sqlstate === sqlstates.objectInUse ? "inUse" : "other"
+}
+
+/** What each diagnosis tells the operator, after the failure: nothing for one no fix names. */
+export const diagnosisFix: Readonly<Record<StatementDiagnosis, string>> = {
+	drifted: driftedFix,
+	sessionHeld: sessionHeldFix,
+	rows: rowsFix,
+	inUse: inUseFix,
+	other: ""
+}
 
 /**
  * Statement `statement` (1-based) of a custom migration's no-transaction file `folder`/`file` wrote `table`, whose

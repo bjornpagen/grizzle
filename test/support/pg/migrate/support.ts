@@ -17,10 +17,8 @@ import {
 	type Scope,
 	String as Str
 } from "effect"
-import type { DriftMismatch } from "#adapter/admission/drift.ts"
 import { applyOnSession, type SchemaApplyReport } from "#adapter/migrate/apply.ts"
 import {
-	Drifted,
 	DriftUnchecked,
 	type MigrateError,
 	type StatementFailure,
@@ -190,17 +188,17 @@ export const parsedTarget = (t: TextTarget): MigrationTarget => ({
 })
 
 /** A further admission of the applied catalog, such as the installed-catalog checker, run on the migration session
- * after the runner's own drift check: what it finds the snapshot does not account for. */
+ * after the runner's own drift check: each problem it finds the snapshot does not account for, in words. */
 export type FurtherAdmission = (
 	session: MigrationSession,
 	snapshot: DeploySnapshot
-) => Effect.Effect<ReadonlyArray<DriftMismatch>, StatementFailure>
+) => Effect.Effect<ReadonlyArray<string>, StatementFailure>
 
 /** No further admission: the runner's own alone. */
 export const noFurther: Option.Option<FurtherAdmission> = Option.none()
 
-/** Applies one schema's folders on the session, then the further admission, whose mismatches fail the apply as the
- * runner's own admission's would. */
+/** Applies one schema's folders on the session, then the further admission, any problem of which fails the test: no
+ * drift fact of the runner's spells a problem only a test's admission finds. */
 export const apply = (
 	session: MigrationSession,
 	t: TextTarget,
@@ -210,14 +208,12 @@ export const apply = (
 		const [report] = yield* applyOnSession(session, [parsedTarget(t)])
 		assert.ok(report !== undefined, "the apply reports its one schema")
 		const schema = t.snapshot.schema
-		const mismatches: ReadonlyArray<DriftMismatch> = Option.isNone(further)
+		const problems = Option.isNone(further)
 			? []
 			: yield* Effect.mapError(further.value(session, t.snapshot), (failure) =>
 					stopped(new DriftUnchecked({ schema, failure }))
 				)
-		if (Arr.isReadonlyArrayNonEmpty(mismatches)) {
-			return yield* stopped(new Drifted({ schema, snapshot: t.snapshot.fingerprint, mismatches }))
-		}
+		assert.deepEqual(problems, [], `the further admission admits the catalog of ${schema}`)
 		return report
 	})
 
@@ -247,10 +243,7 @@ export const checkedAdmission = (
 			assert.ok(installed.kind === "present", `the applied schema ${snapshot.schema} is absent`)
 			return Arr.map(
 				checkInstalled(installed.catalog, installedScope(installation, snapshot)),
-				(problem): DriftMismatch => ({
-					kind: "unexpected",
-					fact: `installed-catalog checker: ${Formatter.format(problem)}`
-				})
+				(problem) => `installed-catalog checker: ${Formatter.format(problem)}`
 			)
 		})
 	)

@@ -200,12 +200,29 @@ export const driftedOf = (failure: MigrateError): ReadonlyArray<DriftMismatch> =
 	return reason.mismatches
 }
 
-/** Whether a mismatch of `kind` names `name`. */
+/** The manifest identity of the object a mismatch's described fact is about; none for any other mismatch. */
+export const describedObject = (m: DriftMismatch): Option.Option<string> => {
+	switch (m.kind) {
+		case "missing":
+		case "unexpected":
+			return m.fact.kind === "object" ? Option.some(m.fact.object) : Option.none()
+		case "differs":
+			return m.subject.kind === "object" ? Option.some(m.subject.object) : Option.none()
+		case "source":
+			return Option.none()
+	}
+}
+
+/** Whether a mismatch of `kind` is about the object of manifest identity `object` (describedObject). */
 export const names = (
 	mismatches: ReadonlyArray<DriftMismatch>,
 	kind: DriftMismatch["kind"],
-	name: string
-): boolean => Arr.some(mismatches, (m) => m.kind === kind && Str.includes(name)(m.fact))
+	object: string
+): boolean =>
+	Arr.some(
+		mismatches,
+		(m) => m.kind === kind && Option.exists(describedObject(m), (o) => o === object)
+	)
 
 /** The installed source digests PostgreSQL computes of every PL/pgSQL function of `schemaName`, by function name. */
 export const installedSourcesQuery =

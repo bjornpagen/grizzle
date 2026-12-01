@@ -1,4 +1,5 @@
 import { Array as Arr, Effect, Option, Record as Rec, Result, String as Str } from "effect"
+import { mismatchFact } from "#adapter/admission/drift.ts"
 import { fromEngine } from "#adapter/engine.ts"
 import { applyOnSession } from "#adapter/migrate/apply.ts"
 import type { MigrateError } from "#adapter/migrate/errors.ts"
@@ -80,7 +81,7 @@ const isRefusal = (stage: string): stage is MigrationRefusal => refusals.has(sta
  * A MigrateError as the observation of the refusal it is: drift, as the action that ran meets it (`drifted` of the
  * mismatches: a drift run's report, a migrate's refusal at stage drift); a file's statement PostgreSQL refused: a law the
  * data breaks, installed by its index or constraint; an object the catalog lacks or holds, which the report says the
- * installation may have drifted over (StatementFailed drifted); or any other, refused with its SQLSTATE; a refusal stage
+ * installation may have drifted over (StatementFailed diagnosis drifted); or any other, refused with its SQLSTATE; a refusal stage
  * the model names; or a defect for any other.
  */
 export const migrationRefused = (
@@ -90,7 +91,9 @@ export const migrationRefused = (
 ): Effect.Effect<Seen> => {
 	const reason = error.reason
 	if (reason._tag === "Drifted") {
-		return Effect.succeed(seen(drifted(Arr.map(reason.mismatches, (m) => `${m.kind} ${m.fact}`))))
+		return Effect.succeed(
+			seen(drifted(Arr.map(reason.mismatches, (m) => `${m.kind} ${mismatchFact(m)}`)))
+		)
 	}
 	const server = error.server
 	if (error.stage === "statement" && server.by === "server") {
@@ -100,7 +103,7 @@ export const migrationRefused = (
 				refusedWith(
 					Arr.isReadonlyArrayNonEmpty(laws)
 						? { kind: "migration-law-refused", laws }
-						: reason._tag === "StatementFailed" && reason.drifted
+						: reason._tag === "StatementFailed" && reason.diagnosis === "drifted"
 							? { kind: "migration-drifted" }
 							: { kind: "refused", sqlstate: sqlStateOf(server.error.sqlstate) },
 					error

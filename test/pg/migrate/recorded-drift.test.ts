@@ -27,7 +27,7 @@ import { assertThat, multisetOf, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
 import { recordedSources } from "#compiler/deploy/admission/manifest.ts"
-import { printObjectName } from "#compiler/sql/print.ts"
+import { qualifiedIdent } from "#compiler/physical/obligations/graph.ts"
 import {
 	caseSpace,
 	constantPlants,
@@ -136,7 +136,7 @@ export const recordedDrift = property.exhaust(caseSpace, {
 									[
 										{
 											kind: "source",
-											fact: `source of function ${printObjectName(edit.function)}`,
+											function: edit.function,
 											expected: Option.getOrThrow(recorded).source,
 											installed,
 											definedBy: definingStatement(m.folders, edit.create)
@@ -157,11 +157,19 @@ export const recordedDrift = property.exhaust(caseSpace, {
 								const failure = yield* refusal(m.reapply)
 								const mismatches = driftedOf(failure)
 								assert.ok(
-									names(mismatches, "missing", constant.name),
+									names(
+										mismatches,
+										"missing",
+										qualifiedIdent("function", constant.schema, constant.name)
+									),
 									`the renamed constant ${constant.name} is missing`
 								)
 								assert.ok(
-									names(mismatches, "unexpected", `${constant.name}_moved`),
+									names(
+										mismatches,
+										"unexpected",
+										qualifiedIdent("function", constant.schema, `${constant.name}_moved`)
+									),
 									`the moved constant ${constant.name}_moved is unexpected`
 								)
 								c.note("a constant missing")
@@ -173,7 +181,11 @@ export const recordedDrift = property.exhaust(caseSpace, {
 								const failure = yield* refusal(m.reapply)
 								const mismatches = driftedOf(failure)
 								assert.ok(
-									names(mismatches, "unexpected", "__stray_constant"),
+									names(
+										mismatches,
+										"unexpected",
+										qualifiedIdent("function", m.schema, "__stray_constant")
+									),
 									"the stray constant is unexpected"
 								)
 								c.note("a constant unexpected")
@@ -185,7 +197,11 @@ export const recordedDrift = property.exhaust(caseSpace, {
 								const failure = yield* refusal(m.reapply)
 								const mismatches = driftedOf(failure)
 								assert.ok(
-									names(mismatches, "differs", constant.name),
+									names(
+										mismatches,
+										"differs",
+										qualifiedIdent("function", constant.schema, constant.name)
+									),
 									`the constant ${constant.name} under another header differs`
 								)
 								c.note("a constant differs")

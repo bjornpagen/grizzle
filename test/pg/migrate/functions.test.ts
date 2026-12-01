@@ -42,8 +42,9 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
-import { mismatchLine } from "#adapter/admission/drift.ts"
+import { type DriftMismatch, mismatchLine } from "#adapter/admission/drift.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { innerIdent, qualifiedIdent } from "#compiler/physical/obligations/graph.ts"
 import {
 	callOf,
 	callsOf,
@@ -55,6 +56,7 @@ import {
 	fatesOf,
 	features,
 	type FunctionFeature,
+	type FunctionPlant,
 	heldBodies,
 	installedFunctions,
 	installedSignatures,
@@ -71,21 +73,53 @@ import {
 	touched,
 	versionFor
 } from "#test/pg/migrate/functions.fixtures.ts"
-import { driftedOf } from "#test/pg/migrate/recorded-drift.fixtures.ts"
+import { describedObject, driftedOf } from "#test/pg/migrate/recorded-drift.fixtures.ts"
 import { migrated, noObservation } from "#test/support/installed.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { refusal, sameCatalog } from "#test/support/pg/migrate/support.ts"
 import { attempt } from "#test/support/substrate.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
-/** What a drift check's mismatch names of each plant: the source of the function created again, the function made
- * STRICT, the privilege granted, the attribute added. */
-const plantNamed = {
-	"a body edited": "source of function",
-	"a null input altered": "helper",
-	"a table privilege": "SELECT",
-	"a row type altered": "planted"
-} as const
+/**
+ * Whether a drift check's mismatch is the one each plant of `schemaName` leaves: the source of helper, created again;
+ * helper's description, made STRICT; the SELECT on a table granted to `owner`; the attribute added to the row type
+ * `rowType`, a column of it only the database holds.
+ */
+const plantMismatch = (
+	plant: Exclude<FunctionPlant, "nothing">,
+	schemaName: string,
+	owner: string,
+	rowType: Option.Option<string>
+): ((m: DriftMismatch) => boolean) => {
+	switch (plant) {
+		case "a body edited":
+			return (m) =>
+				m.kind === "source" && m.function.schema === schemaName && m.function.name === "helper"
+		case "a null input altered":
+			return (m) =>
+				m.kind === "differs" &&
+				Option.exists(
+					describedObject(m),
+					(o) => o === qualifiedIdent("function", schemaName, "helper")
+				)
+		case "a table privilege":
+			return (m) =>
+				m.kind === "unexpected" &&
+				m.fact.kind === "privilege" &&
+				m.fact.role === owner &&
+				m.fact.privilege === "SELECT" &&
+				m.fact.family === "table"
+		case "a row type altered":
+			return (m) =>
+				m.kind === "unexpected" &&
+				Option.exists(rowType, (t) =>
+					Option.exists(
+						describedObject(m),
+						(o) => o === innerIdent("column", schemaName, t, "planted")
+					)
+				)
+	}
+}
 
 /** Declared functions migrate, drift and grant as the snapshot says, their source byte for byte, and read no table. */
 export const declaredFunctions = property.explore(functionCaseSpace, {
@@ -182,21 +216,22 @@ export const declaredFunctions = property.explore(functionCaseSpace, {
 							return
 						}
 						const rowTypes = yield* rowTypesOf(m.owner, schemaName)
-						const planted = plantOf(
-							plant,
-							schemaName,
-							defined(owners[0], "the function owner of a version that declares functions"),
-							Option.map(Arr.head(rowTypes), ([t]) => String(t))
+						const functionOwner = defined(
+							owners[0],
+							"the function owner of a version that declares functions"
 						)
+						const rowType = Option.map(Arr.head(rowTypes), ([t]) => String(t))
+						const planted = plantOf(plant, schemaName, functionOwner, rowType)
 						if (Option.isNone(planted)) {
 							yield* m.reapply
 							return
 						}
 						yield* m.owner.query(planted.value, [])
 						const failure = yield* refusal(m.reapply)
-						const lines = Arr.map(driftedOf(failure), mismatchLine)
+						const mismatches = driftedOf(failure)
+						const lines = Arr.map(mismatches, mismatchLine)
 						assert.ok(
-							Arr.some(lines, (l) => Str.includes(plantNamed[plant])(l)),
+							Arr.some(mismatches, plantMismatch(plant, schemaName, functionOwner, rowType)),
 							`the drift check names the plant ${plant}: ${Arr.join(lines, "; ")}`
 						)
 					})

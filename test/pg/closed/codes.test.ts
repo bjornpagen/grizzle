@@ -12,10 +12,10 @@
  */
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { assertThat, eq, hasSubstr, not } from "@bjornpagen/testing/matcher"
+import { assertThat, hasSubstr } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
-import { rowsFix } from "#adapter/migrate/errors.ts"
+import { diagnosisFix } from "#adapter/migrate/errors.ts"
 import { scalarReader } from "#compiler/codec/read.ts"
 import { scalarCodec } from "#compiler/codec/scalar.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
@@ -171,11 +171,14 @@ export const aSetRoundTripsThroughItsBitColumnDecodesUnchangedAfterGrowthAndARem
 										},
 										"VALIDATE names the column of the sets that still hold the removed handle"
 									)
-									const fix = rowsFix(server)
-									assertThat(fix, not(eq("")), "the refused VALIDATE has the data step's fix")
+									assert.ok(
+										failure.reason._tag === "StatementFailed" &&
+											failure.reason.diagnosis === "rows",
+										`the refused VALIDATE is diagnosed as rows a data step changes: ${failure.message}`
+									)
 									assertThat(
 										failure.message,
-										hasSubstr(fix),
+										hasSubstr(diagnosisFix.rows),
 										"the refusal names its data step, before the migration or outside it"
 									)
 									/** A person's data step between the attempts, in a transaction of its own as a data step over
@@ -264,15 +267,15 @@ export const aSetRoundTripsThroughItsBitColumnDecodesUnchangedAfterGrowthAndARem
 		kills: [
 			{
 				file: "packages/grizzle/src/adapter/migrate/errors.ts",
-				original: `\${rowsFix(this.failure)}\${inUseFix(this.failure)}`,
-				replacement: `\${inUseFix(this.failure)}`,
+				original: `\${diagnosisFix[this.diagnosis]}\``,
+				replacement: "`",
 				why: "A VALIDATE refused by rows holding a removed code names no data step: its refusal leaves the fix out, so the person is never told to change those rows first, or outside the migration by delete and insert."
 			},
 			{
 				file: "packages/grizzle/src/adapter/migrate/errors.ts",
-				original: "\tfailure.constraint === undefined\n",
-				replacement: "\tfailure.constraint !== undefined\n",
-				why: "A domain CHECK's VALIDATE refused by a column's rows, which names no constraint, gets no data step's fix: rowsFix reads the refusal as one of a named constraint's."
+				original: "\t\tfailure.constraint === undefined\n",
+				replacement: "\t\tfailure.constraint !== undefined\n",
+				why: "A domain CHECK's VALIDATE refused by a column's rows, which names no constraint, is diagnosed as no data step's: diagnosisOf reads the refusal as one of a named constraint's, and the refusal names no data step."
 			}
 		]
 	})

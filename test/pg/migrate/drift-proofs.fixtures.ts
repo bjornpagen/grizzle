@@ -11,7 +11,7 @@ import { textArrayParam } from "#compiler/codec/recordset.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import type { ProofStatements } from "#compiler/deploy/ledger/ledger.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
-import { parseIdent } from "#compiler/physical/obligations/graph.ts"
+import { innerIdent, parseIdent, qualifiedIdent } from "#compiler/physical/obligations/graph.ts"
 import { Logic, Num } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { contained, on, relation, schema, select, type Statement } from "#compiler/public/schema.ts"
@@ -99,11 +99,14 @@ export const proofsHeld = (
 		])
 	])
 
-/** A hand edit's statement, and the one mismatch the drift check finds of it: its kind and the start of its fact. */
+/**
+ * A hand edit's statement, and the one mismatch the drift check finds of it: its kind and the manifest identity of the
+ * object its described fact is about (recorded-drift.fixtures.ts describedObject).
+ */
 export interface MadeEdit {
 	readonly sql: string
 	readonly kind: DriftMismatch["kind"]
-	readonly fact: string
+	readonly object: string
 }
 
 const qualified = (schema: string, name: string): string =>
@@ -111,8 +114,8 @@ const qualified = (schema: string, name: string): string =>
 
 /**
  * `edit` of the `k`-th object of `snapshot`'s schema it may be made of, in install order: the edit's statement and the
- * mismatch it leaves, as the drift check spells its fact (adapter/admission/drift.ts descriptionSelect); none where the
- * snapshot holds no such object.
+ * mismatch it leaves, by the identity the drift check reads of its fact's object (adapter/admission/drift.ts
+ * descriptionRead); none where the snapshot holds no such object.
  */
 export const madeEdit = (
 	snapshot: DeploySnapshot,
@@ -130,7 +133,7 @@ export const madeEdit = (
 							{
 								sql: `ALTER TABLE ${qualified(schema, ident.name)} ADD COLUMN "__by_hand" integer`,
 								kind: "unexpected" as const,
-								fact: `column ${schema}.${ident.name}.__by_hand as `
+								object: innerIdent("column", schema, ident.name, "__by_hand")
 							}
 						]
 					: []
@@ -142,7 +145,7 @@ export const madeEdit = (
 							{
 								sql: `DROP INDEX ${qualified(schema, ident.name)}`,
 								kind: "missing" as const,
-								fact: `relation ${schema}.${ident.name} as `
+								object: qualifiedIdent("index", schema, ident.name)
 							}
 						]
 					: []
@@ -154,7 +157,7 @@ export const madeEdit = (
 							{
 								sql: `ALTER TABLE ${qualified(schema, ident.relation)} DROP CONSTRAINT ${quoteIdent(ident.name)}`,
 								kind: "missing" as const,
-								fact: `constraint ${schema}.${ident.relation}.${ident.name} as `
+								object: innerIdent("constraint", schema, ident.relation, ident.name)
 							}
 						]
 					: []
@@ -166,7 +169,7 @@ export const madeEdit = (
 							{
 								sql: triggerDisabled({ schema, name: ident.relation }, ident.name),
 								kind: "differs" as const,
-								fact: `trigger ${schema}.${ident.relation}.${ident.name}`
+								object: innerIdent("trigger", schema, ident.relation, ident.name)
 							}
 						]
 					: []
