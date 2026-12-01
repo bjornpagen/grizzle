@@ -223,20 +223,26 @@ const encodePart = (part: Part): string => {
 
 const base32 = "abcdefghijklmnopqrstuvwxyz234567"
 
-/** The bits of a digest: five per base32 character. */
-const digestBits = 5 * digestChars
-/** The hex digits of SHA-256 that hold them, four bits each, and the bits past them the digest drops. */
-const digestHexChars = Math.ceil(digestBits / 4)
-const digestDropped = BigInt(4 * digestHexChars - digestBits)
 
-/** The first digestBits bits of the canonical encoding's SHA-256, digestChars characters of lowercase base32. */
+/**
+ * The first 5 * digestChars bits of the canonical encoding's SHA-256, digestChars characters of lowercase base32: the k-th
+ * character is bits 5k to 5k + 4 of the hex digest, most significant first, read from its digits four bits at a time.
+ */
 const digestOf = (canonical: string): string => {
-	let bits =
-		BigInt(`0x${sha256Hex(wellFormed(canonical)).slice(0, digestHexChars)}`) >> digestDropped
+	const hex = sha256Hex(wellFormed(canonical))
 	let out = ""
-	for (let i = 0; i < digestChars; i++) {
-		out = base32.charAt(Number(bits & 31n)) + out
-		bits >>= 5n
+	let held = 0
+	let heldBits = 0
+	let at = 0
+	while (out.length < digestChars) {
+		if (heldBits < 5) {
+			held = ((held << 4) | Number.parseInt(hex.charAt(at), 16)) & 0xff
+			heldBits += 4
+			at++
+			continue
+		}
+		heldBits -= 5
+		out += base32.charAt((held >> heldBits) & 31)
 	}
 	return out
 }
@@ -244,41 +250,47 @@ const digestOf = (canonical: string): string => {
 const isUpper = (ch: string): boolean => ch >= "A" && ch <= "Z"
 const isLower = (ch: string): boolean => ch >= "a" && ch <= "z"
 
+/** Whether a UTF-16 code unit is an ASCII capital, or an ASCII small letter. */
+const upperUnit = (c: number): boolean => c >= 65 && c <= 90
+const lowerUnit = (c: number): boolean => c >= 97 && c <= 122
+
 /**
  * The segments of a name: split at case boundaries (a lowercase letter or digit before an uppercase one, and the last
  * capital of a run before a lowercase letter, so HTTPRoute is HTTP|Route), at the edges of digit runs, and at every
- * character outside ASCII letters and digits.
+ * character outside ASCII letters and digits. Each segment is a slice of the name, read by its code units: a character
+ * outside ASCII is no letter or digit, nor is either unit of a surrogate pair, so the units split as its code points do.
  */
 const nameSegments = (name: string): ReadonlyArray<string> => {
-	const chars = Array.from(name)
 	const segments: Array<string> = []
-	let current = ""
-	const flush = () => {
-		if (current !== "") {
-			segments.push(current)
+	let start = 0
+	const flush = (end: number) => {
+		if (end > start) {
+			segments.push(name.slice(start, end).toLowerCase())
 		}
-		current = ""
 	}
-	for (const [i, ch] of chars.entries()) {
-		if (!(isUpper(ch) || isLower(ch) || isAsciiDigit(ch.charCodeAt(0)))) {
-			flush()
+	for (let i = 0; i < name.length; i++) {
+		const c = name.charCodeAt(i)
+		const digit = isAsciiDigit(c)
+		if (!(digit || upperUnit(c) || lowerUnit(c))) {
+			flush(i)
+			start = i + 1
 			continue
 		}
-		const prev = chars[i - 1] ?? ""
-		const next = chars[i + 1] ?? ""
-		const boundary =
-			current !== "" &&
-			((isAsciiDigit(ch.charCodeAt(0)) && !isAsciiDigit(prev.charCodeAt(0))) ||
-				(!isAsciiDigit(ch.charCodeAt(0)) && isAsciiDigit(prev.charCodeAt(0))) ||
-				(isUpper(ch) && isLower(prev)) ||
-				(isUpper(ch) && isUpper(prev) && isLower(next)))
-		if (boundary) {
-			flush()
+		if (i > start) {
+			const prev = name.charCodeAt(i - 1)
+			const next = name.charCodeAt(i + 1)
+			if (
+				digit !== isAsciiDigit(prev) ||
+				(upperUnit(c) && lowerUnit(prev)) ||
+				(upperUnit(c) && upperUnit(prev) && lowerUnit(next))
+			) {
+				flush(i)
+				start = i
+			}
 		}
-		current += ch
 	}
-	flush()
-	return segments.map((s) => s.toLowerCase())
+	flush(name.length)
+	return segments
 }
 
 /** The conversion of segments a name or a stem split into: joined by single underscores. */
