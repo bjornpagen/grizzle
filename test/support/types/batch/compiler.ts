@@ -3,7 +3,8 @@ import {
 	type Overrun,
 	overrun,
 	overrunText,
-	processWorkNow
+	processWorkNow,
+	toldLedger
 } from "@bjornpagen/testing/live"
 import { Array as Arr, Data, Duration, Effect, Fiber, Option, Stream } from "effect"
 import { ChildProcess } from "effect/process"
@@ -101,9 +102,8 @@ const text = <E>(stream: Stream.Stream<Uint8Array, E>) => Stream.mkString(Stream
  * the tree's /proc files on the live clock with a judge of its own.
  */
 const stalled = (pid: number, guard: StallGuard): Effect.Effect<Overrun> =>
-	Effect.flatMap(
-		processWorkNow(Option.some(pid), () => 0),
-		(work) => overrun(work, boundOver(Number.POSITIVE_INFINITY, Duration.toMillis(guard.window)))
+	Effect.flatMap(processWorkNow(Option.some(pid), toldLedger()), (work) =>
+		overrun(work, boundOver(Number.POSITIVE_INFINITY, Duration.toMillis(guard.window)))
 	)
 
 /**
