@@ -1,10 +1,9 @@
 /** What the property of rule-dispatch.test.ts reads: its schema and template, its space, and each case's run. */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { array, type Gen, subset } from "@bjornpagen/testing/gen"
+import type { Gen } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Option, Order } from "effect"
-import { quoteString } from "#compiler/core/text.ts"
+import { Array as Arr, Effect, Formatter, Option } from "effect"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -28,6 +27,15 @@ import {
 	runsNow
 } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
+import {
+	accessShareHeld,
+	listed,
+	rowList,
+	sameSet,
+	transactionPlaces,
+	type Writes,
+	writesOver
+} from "#test/support/laws/dispatch.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import type { PgConnection } from "#test/support/pg.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
@@ -187,17 +195,8 @@ const ops = [
 ] as const
 type Op = (typeof ops)[number]
 
-/** The most transactions a case runs in its one session. */
-const transactionsAtMost = 3
-
-/** A case: its session's transactions in order, each the writes it makes, at least one. */
-export interface Writes {
-	readonly transactions: ReadonlyArray<ReadonlyArray<Op>>
-}
-
-export const writesGen: Gen<Writes> = (s) => ({
-	transactions: s.draw(array(subset(ops, { min: 1, max: 4 }), { min: 1, max: transactionsAtMost }))
-})
+/** The cases: a session's transactions, each the writes of `ops` it makes (support/laws/dispatch.ts writesOver). */
+export const writesGen: Gen<Writes<Op>> = writesOver(ops)
 
 export type DispatchFeature =
 	| "a statement over two deltas run by a write of one of them alone"
@@ -214,15 +213,13 @@ export type DispatchFeature =
  */
 const seeded = (installed: Installed): ReadonlyArray<string> => {
 	const names = namesOf(installed)
-	const ts = Array.from({ length: transactionsAtMost }, (_, t) => t)
-	const rows = (values: ReadonlyArray<string>): string => Arr.join(values, ", ")
 	return [
-		`INSERT INTO ${names.table(Doc)} (package, doc) VALUES ${rows(["(1, 1)", ...Arr.map(ts, (t) => `(1, ${100 + t})`)])}`,
-		`INSERT INTO ${names.table(Part)} (package, doc, part) VALUES ${rows(["(1, 1, 1)", ...Arr.map(ts, (t) => `(1, 1, ${200 + t})`)])}`,
-		`INSERT INTO ${names.table(Sheet)} (package, doc, sheet) VALUES ${rows(Arr.map(ts, (t) => `(1, 1, ${200 + t})`))}`,
-		`INSERT INTO ${names.table(Visit)} (child, at) VALUES ${rows(["(7, 1)", ...Arr.map(ts, (t) => `(7, ${100 + t})`)])}`,
-		`INSERT INTO ${names.table(Answer)} (child, at, n) VALUES ${rows(["(7, 1, 1)", ...Arr.map(ts, (t) => `(7, 1, ${200 + t})`)])}`,
-		`INSERT INTO ${names.table(Note)} (child, package, doc) VALUES ${rows(["(7, 1, 1)", ...Arr.map(ts, (t) => `(${100 + t}, 1, 1)`)])}`
+		`INSERT INTO ${names.table(Doc)} (package, doc) VALUES ${rowList(["(1, 1)", ...Arr.map(transactionPlaces, (t) => `(1, ${100 + t})`)])}`,
+		`INSERT INTO ${names.table(Part)} (package, doc, part) VALUES ${rowList(["(1, 1, 1)", ...Arr.map(transactionPlaces, (t) => `(1, 1, ${200 + t})`)])}`,
+		`INSERT INTO ${names.table(Sheet)} (package, doc, sheet) VALUES ${rowList(Arr.map(transactionPlaces, (t) => `(1, 1, ${200 + t})`))}`,
+		`INSERT INTO ${names.table(Visit)} (child, at) VALUES ${rowList(["(7, 1)", ...Arr.map(transactionPlaces, (t) => `(7, ${100 + t})`)])}`,
+		`INSERT INTO ${names.table(Answer)} (child, at, n) VALUES ${rowList(["(7, 1, 1)", ...Arr.map(transactionPlaces, (t) => `(7, 1, ${200 + t})`)])}`,
+		`INSERT INTO ${names.table(Note)} (child, package, doc) VALUES ${rowList(["(7, 1, 1)", ...Arr.map(transactionPlaces, (t) => `(${100 + t}, 1, 1)`)])}`
 	]
 }
 
@@ -257,14 +254,6 @@ const statementOf = (installed: Installed, op: Op, t: number): string => {
 	}
 }
 
-/** The sorted text of a set of names, for a report. */
-const listed = (names: Iterable<string>): string =>
-	Formatter.format(Arr.sort([...names], Order.String))
-
-/** Whether two sets of names hold the same names. */
-const sameSet = (x: ReadonlySet<string>, y: ReadonlySet<string>): boolean =>
-	x.size === y.size && Arr.every([...x], (n) => y.has(n))
-
 /**
  * The deltas a transaction wrote a row into, as its judge reads them: each side of the judge's log whose rows the
  * transaction logged, netted as the judge nets them, hold a row (support/judge.ts nettedValue), read before the judge
@@ -286,23 +275,6 @@ const writtenSet = (installed: Installed, session: RawSession, deltas: ReadonlyA
 		return written
 	})
 
-/** The stored tables the session holds ACCESS SHARE on once a transaction's judge ran, which a statement takes on every
- * table it reads until the transaction ends. */
-const locked = (session: RawSession, stored: ReadonlyArray<string>) =>
-	Effect.gen(function* () {
-		const held = new Set<string>()
-		for (const table of stored) {
-			const [[locks] = []] = yield* session.values(
-				`SELECT EXISTS (SELECT FROM pg_catalog.pg_locks WHERE pid = pg_catalog.pg_backend_pid() AND locktype = 'relation' AND mode = 'AccessShareLock' AND relation = ${quoteString(table)}::pg_catalog.regclass)`,
-				[]
-			)
-			if (locks === true) {
-				held.add(table)
-			}
-		}
-		return held
-	})
-
 /**
  * One case on a fresh clone, in one session, each transaction in turn: its writes, its written set and the statements
  * the judge runs read over its log, the judge run by SET CONSTRAINTS ALL IMMEDIATE, then the stored tables the session
@@ -322,7 +294,7 @@ export const runWrites = (
 	installed: Installed,
 	admin: PgConnection,
 	session: RawSession,
-	drawn: Writes,
+	drawn: Writes<Op>,
 	c: Case<DispatchFeature>
 ) =>
 	Effect.gen(function* () {
@@ -361,7 +333,7 @@ export const runWrites = (
 				runsNow(values, installed.installation, s)
 			)
 			yield* session.query("SET CONSTRAINTS ALL IMMEDIATE", [])
-			const held = yield* locked(session, stored)
+			const held = yield* accessShareHeld(session, stored)
 			const expectedLocked = new Set(Arr.flatMap(ran, (s) => [...s.stored]))
 			assert.ok(
 				sameSet(held, expectedLocked),

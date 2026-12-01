@@ -1,16 +1,24 @@
 /** What the property of row-dispatch.test.ts reads: its schema and template, its space, and each case's run. */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { array, type Gen, subset } from "@bjornpagen/testing/gen"
+import type { Gen } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Order } from "effect"
-import { quoteString } from "#compiler/core/text.ts"
+import { Array as Arr, Effect, Formatter } from "effect"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { contained, mutable, on, relation, schema, unit } from "#compiler/public/schema.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
+import {
+	accessShareHeld,
+	listed,
+	rowList,
+	sameSet,
+	transactionPlaces,
+	type Writes,
+	writesOver
+} from "#test/support/laws/dispatch.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import type { PgConnection } from "#test/support/pg.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
@@ -84,17 +92,8 @@ const ops = [
 ] as const
 type Op = (typeof ops)[number]
 
-/** The most transactions a case runs in its one session. */
-const transactionsAtMost = 3
-
-/** A case: its session's transactions in order, each the writes it makes, at least one. */
-export interface Writes {
-	readonly transactions: ReadonlyArray<ReadonlyArray<Op>>
-}
-
-export const writesGen: Gen<Writes> = (s) => ({
-	transactions: s.draw(array(subset(ops, { min: 1, max: 4 }), { min: 1, max: transactionsAtMost }))
-})
+/** The cases: a session's transactions, each the writes of `ops` it makes (support/laws/dispatch.ts writesOver). */
+export const writesGen: Gen<Writes<Op>> = writesOver(ops)
 
 export type RowDispatchFeature =
 	| "a table's news probed beside its olds unprobed"
@@ -139,14 +138,12 @@ const probedBy = (op: Op): ReadonlyArray<string> => {
  */
 const seeded = (installed: Installed): ReadonlyArray<string> => {
 	const names = namesOf(installed)
-	const ts = Array.from({ length: transactionsAtMost }, (_, t) => t)
-	const rows = (values: ReadonlyArray<string>): string => Arr.join(values, ", ")
 	return [
-		`INSERT INTO ${names.table(Root)} (root) VALUES ${rows(["(1)", ...Arr.map(ts, (t) => `(${100 + t})`)])}`,
-		`INSERT INTO ${names.table(Parent)} (parent, root, v) VALUES ${rows(["(1, 1, 0)", ...Arr.map(ts, (t) => `(${100 + t}, 1, 0)`)])}`,
-		`INSERT INTO ${names.table(Child)} (parent, k) VALUES ${rows(Arr.map(ts, (t) => `(1, ${100 + t})`))}`,
-		`INSERT INTO ${names.table(Tag)} (parent, t) VALUES ${rows(Arr.map(ts, (t) => `(1, ${100 + t})`))}`,
-		`INSERT INTO ${names.table(Other)} (id) VALUES ${rows(Arr.map(ts, (t) => `(${100 + t})`))}`
+		`INSERT INTO ${names.table(Root)} (root) VALUES ${rowList(["(1)", ...Arr.map(transactionPlaces, (t) => `(${100 + t})`)])}`,
+		`INSERT INTO ${names.table(Parent)} (parent, root, v) VALUES ${rowList(["(1, 1, 0)", ...Arr.map(transactionPlaces, (t) => `(${100 + t}, 1, 0)`)])}`,
+		`INSERT INTO ${names.table(Child)} (parent, k) VALUES ${rowList(Arr.map(transactionPlaces, (t) => `(1, ${100 + t})`))}`,
+		`INSERT INTO ${names.table(Tag)} (parent, t) VALUES ${rowList(Arr.map(transactionPlaces, (t) => `(1, ${100 + t})`))}`,
+		`INSERT INTO ${names.table(Other)} (id) VALUES ${rowList(Arr.map(transactionPlaces, (t) => `(${100 + t})`))}`
 	]
 }
 
@@ -179,31 +176,18 @@ const statementOf = (installed: Installed, op: Op, t: number): string => {
 	}
 }
 
-/** The sorted text of a set of names, for a report. */
-const listed = (names: Iterable<string>): string =>
-	Formatter.format(Arr.sort([...names], Order.String))
-
-/** Whether two sets of names hold the same names. */
-const sameSet = (x: ReadonlySet<string>, y: ReadonlySet<string>): boolean =>
-	x.size === y.size && Arr.every([...x], (n) => y.has(n))
-
 /** The stored relations the session holds ACCESS SHARE on, by their declared names: a write takes ROW EXCLUSIVE on the
  * table it writes, never ACCESS SHARE, so each is a read's. */
-const locked = (installed: Installed, session: RawSession) =>
-	Effect.gen(function* () {
-		const names = namesOf(installed)
-		const held = new Set<string>()
-		for (const r of tables) {
-			const [[locks] = []] = yield* session.values(
-				`SELECT EXISTS (SELECT FROM pg_catalog.pg_locks WHERE pid = pg_catalog.pg_backend_pid() AND locktype = 'relation' AND mode = 'AccessShareLock' AND relation = ${quoteString(names.table(r))}::pg_catalog.regclass)`,
-				[]
-			)
-			if (locks === true) {
-				held.add(r.name)
-			}
-		}
-		return held
-	})
+const locked = (installed: Installed, session: RawSession) => {
+	const names = namesOf(installed)
+	return Effect.map(
+		accessShareHeld(
+			session,
+			Arr.map(tables, (r) => names.table(r))
+		),
+		(held) => new Set(Arr.flatMap(tables, (r) => (held.has(names.table(r)) ? [r.name] : [])))
+	)
+}
 
 /**
  * One case on a fresh clone, in one session, each transaction in turn: its writes, its row probes run by SET
@@ -215,7 +199,7 @@ export const runWrites = (
 	installed: Installed,
 	admin: PgConnection,
 	session: RawSession,
-	drawn: Writes,
+	drawn: Writes<Op>,
 	c: Case<RowDispatchFeature>
 ) =>
 	Effect.gen(function* () {
