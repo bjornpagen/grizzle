@@ -168,9 +168,9 @@ const treeSituations = [
  *
  * @limitKind derived
  * @owner test/unit/analysis/theory/families.test.ts's riding property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 200, what its suite stated before it became a property
+ * @derivation floor 50, a quarter of 200, what its suite stated before it became a property
  *   (test/unit/analysis/theory/families.test.ts:509 at 8cad5bce); steered, one case per situation: its space is aimed
  *   (families.fixtures.ts theoryRideAim), each steered case reaching the situation its turn aims at by construction,
  *   and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so
@@ -330,13 +330,13 @@ export const ridingAFamilyAxis21TheTheoryLowersEachContainmentOntoTheAxis21sRule
  *
  * @limitKind derived
  * @owner test/unit/analysis/theory/families.test.ts's tree property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 300, what its suite stated before it became a property
+ * @derivation floor 75, a quarter of 300, what its suite stated before it became a property
  *   (test/unit/analysis/theory/families.test.ts:749 at 8cad5bce); steered, one case per situation: its space is aimed
- *   (families.fixtures.ts treeSelectionAim), each steered case reaching the situation its turn aims at by
- *   construction, and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
- *   features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ *   (families.fixtures.ts treeSelectionAim), each steered case reaching the situation its turn aims at by construction,
+ *   and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so
+ *   no situation is pending after as many steered cases as there are situations
  */
 export const ridingAFamilyAxis21ATreesParentCopyRidesItsOwnerAxisExactlyWhenItsSelectionIsOneComparisonOfStartWithZeroThatSelectsTheMembers =
 	property.explore(

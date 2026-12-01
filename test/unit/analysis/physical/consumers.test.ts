@@ -23,13 +23,13 @@ const situations = ["an end that observes", "an end that ignores"] as const sati
  *
  * @limitKind derived
  * @owner test/unit/analysis/physical/consumers.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 200, what its suite stated before it became a property (test/unit/analysis/physical/consumers.test.ts:53
- *   at 8cad5bce); steered, one case per situation: its space is aimed (consumers.fixtures.ts endsAim), each steered
- *   case reaching the situation its turn aims at by construction, and the runner's turns aim a window's cases at
- *   distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many steered
- *   cases as there are situations
+ * @derivation floor 50, a quarter of 200, what its suite stated before it became a property
+ *   (test/unit/analysis/physical/consumers.test.ts:53 at 8cad5bce); steered, one case per situation: its space is aimed
+ *   (consumers.fixtures.ts endsAim), each steered case reaching the situation its turn aims at by construction, and the
+ *   runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
+ *   situation is pending after as many steered cases as there are situations
  */
 export const theObservedNodesAreThoseAnObservationPathsLastStepObserves = property.explore(
 	aimed(

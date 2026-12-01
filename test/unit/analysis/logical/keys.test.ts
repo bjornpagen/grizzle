@@ -84,14 +84,13 @@ import {
  *
  * @limitKind derived
  * @owner test/unit/analysis/logical/keys.test.ts, this property's search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 500, what its suite stated before it became a property
- *   (test/unit/analysis/logical/keys.test.ts:102 at 8cad5bce, its runs and its coverage's cases); steered, one case
- *   per situation: each steered case reaches the situation its turn aims at by construction (keys.fixtures.ts
- *   tableAim, a case for every situation), and the runner's turns aim a window's cases at distinct pending situations
- *   (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are
- *   situations
+ * @derivation floor 125, a quarter of 500, what its suite stated before it became a property
+ *   (test/unit/analysis/logical/keys.test.ts:102 at 8cad5bce, its runs and its coverage's cases); steered, one case per
+ *   situation: each steered case reaches the situation its turn aims at by construction (keys.fixtures.ts tableAim, a
+ *   case for every situation), and the runner's turns aim a window's cases at distinct pending situations (the
+ *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const minimalKeysAreExactlyTheTablesMinimalKeysEveryOneFoundFromTheWholeHeading =
 	property.explore(tableSpace, {
@@ -197,14 +196,13 @@ export const minimalKeysAreExactlyTheTablesMinimalKeysEveryOneFoundFromTheWholeH
  *
  * @limitKind derived
  * @owner test/unit/analysis/logical/keys.test.ts, this property's search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 300, what its suite stated before it became a property
- *   (test/unit/analysis/logical/keys.test.ts:236 at 8cad5bce, its runs and its coverage's cases); steered, one case
- *   per situation: each steered case reaches the situation its turn aims at by construction (keys.fixtures.ts
- *   classedAim, a case for every situation), and the runner's turns aim a window's cases at distinct pending
- *   situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there
- *   are situations
+ * @derivation floor 75, a quarter of 300, what its suite stated before it became a property
+ *   (test/unit/analysis/logical/keys.test.ts:236 at 8cad5bce, its runs and its coverage's cases); steered, one case per
+ *   situation: each steered case reaches the situation its turn aims at by construction (keys.fixtures.ts classedAim, a
+ *   case for every situation), and the runner's turns aim a window's cases at distinct pending situations (the
+ *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const keysOverClassesOfEqualColumnsAreOneKeyForKPairsOfEqualColumnsNever2KEachClasssFirstColumnTheOthersItsMembers =
 	property.explore(classedSpace, {
@@ -347,14 +345,13 @@ export const keysOverClassesOfEqualColumnsAreOneKeyForKPairsOfEqualColumnsNever2
  *
  * @limitKind derived
  * @owner test/unit/analysis/logical/keys.test.ts, this property's search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 300, what its suite stated before it became a property
- *   (test/unit/analysis/logical/keys.test.ts:476 at 8cad5bce, its runs and its coverage's cases); steered, one case
- *   per situation: each steered case reaches the situation its turn aims at by construction (keys.fixtures.ts
- *   unionAim, a case for every situation), and the runner's turns aim a window's cases at distinct pending situations
- *   (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are
- *   situations
+ * @derivation floor 75, a quarter of 300, what its suite stated before it became a property
+ *   (test/unit/analysis/logical/keys.test.ts:476 at 8cad5bce, its runs and its coverage's cases); steered, one case per
+ *   situation: each steered case reaches the situation its turn aims at by construction (keys.fixtures.ts unionAim, a
+ *   case for every situation), and the runner's turns aim a window's cases at distinct pending situations (the
+ *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const keysOfAUnionAreClosedUnderTheColumnsEveryArmMakesEqualAndOnlyThose = property.explore(
 	unionSpace,
@@ -516,14 +513,13 @@ export const keysOfAUnionAreClosedUnderTheColumnsEveryArmMakesEqualAndOnlyThose 
  *
  * @limitKind derived
  * @owner test/unit/analysis/logical/keys.test.ts, this property's search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 200, what its suite stated before it became a property
- *   (test/unit/analysis/logical/keys.test.ts:677 at 8cad5bce, its runs and its coverage's cases); steered, one case
- *   per situation: each steered case reaches the situation its turn aims at by construction (keys.fixtures.ts
- *   forgeAim, a case for every situation), and the runner's turns aim a window's cases at distinct pending situations
- *   (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are
- *   situations
+ * @derivation floor 50, a quarter of 200, what its suite stated before it became a property
+ *   (test/unit/analysis/logical/keys.test.ts:677 at 8cad5bce, its runs and its coverage's cases); steered, one case per
+ *   situation: each steered case reaches the situation its turn aims at by construction (keys.fixtures.ts forgeAim, a
+ *   case for every situation), and the runner's turns aim a window's cases at distinct pending situations (the
+ *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const theKeyKernelsUnionEqualitiesRefusesAForgedEqualStepWhoseArmsOnlyDetermineTheColumnOrThatCitesAColumnPairNoneHas =
 	property.explore(forgeSpace, {
@@ -689,12 +685,12 @@ export const theKeyKernelsUnionEqualitiesRefusesAForgedEqualStepWhoseArmsOnlyDet
  *
  * @limitKind derived
  * @owner test/unit/analysis/logical/keys.test.ts, this property's search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 100, the rotating count the property states, unchanged; steered, one case per situation: each
- *   steered case reaches the situation its turn aims at by construction (keys.fixtures.ts keepingAim, a case for
- *   every situation), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
- *   features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ * @derivation floor 25, a quarter of 100, the rotating count the property states, unchanged; steered, one case per
+ *   situation: each steered case reaches the situation its turn aims at by construction (keys.fixtures.ts keepingAim, a
+ *   case for every situation), and the runner's turns aim a window's cases at distinct pending situations (the
+ *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const aNodeKeepingARelationParametersFactsUnmergedClaimsNoKeyWhereTwoMayBeApartInAFloatZerosSignAlone =
 	property.explore(keepingSpace, {

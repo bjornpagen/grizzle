@@ -69,10 +69,10 @@ import {
  *
  * @limitKind derived
  * @owner test/unit/check/semantics.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 200, its suite's count before it was a property (test/unit/check/semantics.test.ts at
- *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ * @derivation floor 50, a quarter of 200, its suite's count before it was a property (test/unit/check/semantics.test.ts
+ *   at 4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
  *   construction (semantics.fixtures.ts declaredSpace, a program built for each situation, programs.fixtures.ts), and
  *   the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
  *   situation is pending after as many steered cases as there are situations
@@ -123,13 +123,13 @@ export const theCheckersParameterMemberAndBoundRulesGiveEveryGeneratedReadsCheck
  *
  * @limitKind derived
  * @owner test/unit/check/semantics.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 300, its suite's count before it was a property (test/unit/check/semantics.test.ts at
- *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
- *   construction (semantics.fixtures.ts paramCaseSpace, a case built for each situation over one schema), and the runner's turns aim a window's cases at distinct pending
- *   situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there
- *   are situations
+ * @derivation floor 75, a quarter of 300, its suite's count before it was a property (test/unit/check/semantics.test.ts
+ *   at 4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (semantics.fixtures.ts paramCaseSpace, a case built for each situation over one schema), and the
+ *   runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
+ *   situation is pending after as many steered cases as there are situations
  */
 export const theCheckersParameterMemberAndBoundRulesTypeEachQuerysOwnParametersByTheDeclarationsTheirUsesShareNeverAnImportsOwnJoinAVariablesFieldsWithinOneFamilyAndRefuseWhatThoseRulesRefuse =
 	property.explore(paramCaseSpace, {
@@ -194,13 +194,13 @@ export const theCheckersParameterMemberAndBoundRulesTypeEachQuerysOwnParametersB
  *
  * @limitKind derived
  * @owner test/unit/check/semantics.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 300, its suite's count before it was a property (test/unit/check/semantics.test.ts at
- *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
- *   construction (semantics.fixtures.ts memberCaseSpace, a member built for each situation over one schema), and the runner's turns aim a window's cases at distinct pending
- *   situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there
- *   are situations
+ * @derivation floor 75, a quarter of 300, its suite's count before it was a property (test/unit/check/semantics.test.ts
+ *   at 4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (semantics.fixtures.ts memberCaseSpace, a member built for each situation over one schema), and the
+ *   runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
+ *   situation is pending after as many steered cases as there are situations
  */
 export const theCheckersParameterMemberAndBoundRulesHoldAMembersHeadToItsRelationsHeadingForItsOpEveryColumnEnteringItsFieldAtTheFieldsOwnTypeOneHeadingAndNoAttachmentRefusedAtTheMemberOrTheAttachment =
 	property.explore(memberCaseSpace, {
@@ -275,13 +275,13 @@ export const theCheckersParameterMemberAndBoundRulesHoldAMembersHeadToItsRelatio
  *
  * @limitKind derived
  * @owner test/unit/check/semantics.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 60, its suite's count before it was a property (test/unit/check/semantics.test.ts at
- *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
- *   construction (semantics.fixtures.ts takeBoundSpace, a literal of each kind, the least bound within and zero outside), and the runner's turns aim a window's cases at distinct pending
- *   situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there
- *   are situations
+ * @derivation floor 15, a quarter of 60, its suite's count before it was a property (test/unit/check/semantics.test.ts
+ *   at 4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (semantics.fixtures.ts takeBoundSpace, a literal of each kind, the least bound within and zero
+ *   outside), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts
+ *   Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const theCheckersParameterMemberAndBoundRulesBoundTakesParameterWhichAnImportBindsToALiteralByInt4sPositiveRange =
 	property.explore(takeBoundSpace, {
@@ -339,13 +339,13 @@ export const theCheckersParameterMemberAndBoundRulesBoundTakesParameterWhichAnIm
  *
  * @limitKind derived
  * @owner test/unit/check/semantics.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 60, its suite's count before it was a property (test/unit/check/semantics.test.ts at
- *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
- *   construction (semantics.fixtures.ts taggedCaseSpace, item 0 tagged at the label or at another alone), and the runner's turns aim a window's cases at distinct pending
- *   situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there
- *   are situations
+ * @derivation floor 15, a quarter of 60, its suite's count before it was a property (test/unit/check/semantics.test.ts
+ *   at 4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (semantics.fixtures.ts taggedCaseSpace, item 0 tagged at the label or at another alone), and the
+ *   runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
+ *   situation is pending after as many steered cases as there are situations
  */
 export const theCheckersParameterMemberAndBoundRulesBindANegatedMatchsParameterWhichAnImportBindsToALiteralToThatLiteral =
 	property.explore(taggedCaseSpace, {

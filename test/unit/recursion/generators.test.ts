@@ -42,10 +42,11 @@ const graphSituations = [] as const satisfies ReadonlyArray<Reached<never>>
  *
  * @limitKind derived
  * @owner test/unit/recursion/generators.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 600, what its suite stated before it became a property (test/unit/recursion/generators.test.ts:39
- *   at 8cad5bce); steered, one case per situation, and it requires none, so its steered phase runs no case
+ * @derivation floor 150, a quarter of 600, what its suite stated before it became a property
+ *   (test/unit/recursion/generators.test.ts:39 at 8cad5bce); steered, one case per situation, and it requires none, so
+ *   its steered phase runs no case
  */
 export const graphShapedRecursiveGeneratorsBuildEachGraphShapeAsNamed = property.explore(
 	graphSketchGen,
@@ -137,13 +138,14 @@ export const graphShapedRecursiveGeneratorsBuildEachGraphShapeAsNamed = property
  *
  * @limitKind derived
  * @owner test/unit/recursion/generators.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 300, what its suite stated before it became a property (test/unit/recursion/generators.test.ts:126 at
- *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims at by
- *   construction (generators.fixtures.ts bagSpace, a case resolved under its situation's form, direction and graph
- *   shape, bagLimitsOf), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
- *   features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ * @derivation floor 75, a quarter of 300, what its suite stated before it became a property
+ *   (test/unit/recursion/generators.test.ts:126 at 8cad5bce); steered, one case per situation: each steered case
+ *   reaches the situation its turn aims at by construction (generators.fixtures.ts bagSpace, a case resolved under its
+ *   situation's form, direction and graph shape, bagLimitsOf), and the runner's turns aim a window's cases at distinct
+ *   pending situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as
+ *   there are situations
  */
 export const graphShapedRecursiveGeneratorsMarkTheCasesWhoseRecursionsTerminateWithoutFeedbackDeduplication =
 	property.explore(bagSpace, {

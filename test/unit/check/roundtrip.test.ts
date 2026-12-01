@@ -31,8 +31,8 @@ const situations = [
  *   situation its turn aims at by construction (roundtrip.fixtures.ts caseSpace: the planted case live or broken by a
  *   rule its shape holds a site of, a built program for the rest, the corruption named by the case), and the runner's
  *   turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is
- *   pending after as many steered cases as there are, where 800 was the suite's measured count; the rotating stream runs
- *   to its bound, the runner's
+ *   pending after as many steered cases as there are, where 800 was the suite's measured count; the rotating stream
+ *   runs to its bound, the runner's
  */
 export const generatedQueriesRoundTripThroughTheirDescriptionsALiveDescriptionReadsBackAsTheSameDescriptionAndIRAndABrokenOneIsRefusedWithItsRulesReason =
 	property.explore(caseSpace, {

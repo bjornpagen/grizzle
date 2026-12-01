@@ -58,13 +58,14 @@ const literalSituations = ["a literal rewritten"] as const satisfies ReadonlyArr
  *
  * @limitKind derived
  * @owner test/unit/kernel/sql.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 400, its suite's count before the conversion (unit/kernel/sqlgen-audit, Vitest at grizzle 4ca3036a);
- *   steered, one case per situation: each steered case reaches the situation its turn aims at by construction
- *   (sql.fixtures.ts clauseSpace, a query under the swarm that turns the clause alone on, ordered by its first target
- *   where its ORDER BY drew no item), and the runner's turns aim a window's cases at distinct pending situations (the
- *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ * @derivation floor 100, a quarter of 400, its suite's count before the conversion (unit/kernel/sqlgen-audit, Vitest at
+ *   grizzle 4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (sql.fixtures.ts clauseSpace, a query under the swarm that turns the clause alone on, ordered by its
+ *   first target where its ORDER BY drew no item), and the runner's turns aim a window's cases at distinct pending
+ *   situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are
+ *   situations
  */
 export const generatedQueriesPassEveryRuleOfTheStatementAuditAndReachEveryClauseTheGeneratorHas =
 	property.explore(clauseSpace, {
@@ -93,10 +94,10 @@ export const generatedQueriesPassEveryRuleOfTheStatementAuditAndReachEveryClause
  *
  * @limitKind derived
  * @owner test/unit/kernel/sql.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 200, its suite's count before the conversion (unit/kernel/shape-renaming, Vitest at grizzle
- *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ * @derivation floor 50, a quarter of 200, its suite's count before the conversion (unit/kernel/shape-renaming, Vitest
+ *   at grizzle 4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
  *   construction (sql.fixtures.ts renamingSpace, a query of no swarm, which reads a table under an alias), and the
  *   runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
  *   situation is pending after as many steered cases as there are situations
@@ -132,14 +133,15 @@ export const generatedQueriesKeepTheirShapeUnderARenamingOfEveryAlias = property
  *
  * @limitKind derived
  * @owner test/unit/kernel/sql.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 400, its suite's count before the conversion (unit/kernel/statement-audit, Vitest at grizzle
- *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ * @derivation floor 100, a quarter of 400, its suite's count before the conversion (unit/kernel/statement-audit, Vitest
+ *   at grizzle 4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
  *   construction (sql.fixtures.ts statementSpace, the statement built for it, builtStatements, a record over the
- *   situations), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts
- *   Turns), so no situation is pending after as many steered cases as there are situations, where the runner's 200
- *   measured ones were needed since the generator keeps each choice's floor beside the options a swarm turns on
+ *   situations), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
+ *   features.ts Turns), so no situation is pending after as many steered cases as there are situations, where the
+ *   runner's 200 measured ones were needed since the generator keeps each choice's floor beside the options a swarm
+ *   turns on
  */
 export const generatedStatementsPassBothAuditsAndReachEveryStatementKindAndEveryConstructAnAuditRuleWatches =
 	property.explore(statementSpace, {
@@ -170,13 +172,13 @@ export const generatedStatementsPassBothAuditsAndReachEveryStatementKindAndEvery
  *
  * @limitKind derived
  * @owner test/unit/kernel/sql.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 100, its suite's count before the conversion (unit/kernel/root-hole, Vitest at grizzle 4ca3036a);
- *   steered, one case per situation: each steered case reaches the situation its turn aims at by construction
- *   (sql.fixtures.ts kindSpace, a statement of the kind, sqlgen.ts statementOfKind), and the runner's turns aim a
- *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
- *   as many steered cases as there are situations
+ * @derivation floor 25, a quarter of 100, its suite's count before the conversion (unit/kernel/root-hole, Vitest at
+ *   grizzle 4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (sql.fixtures.ts kindSpace, a statement of the kind, sqlgen.ts statementOfKind), and the runner's
+ *   turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is
+ *   pending after as many steered cases as there are situations
  */
 export const theOneHoleWalkerListsTheRootStatementsRewritesFirst = property.explore(kindSpace, {
 	needs: {},
@@ -205,13 +207,13 @@ export const theOneHoleWalkerListsTheRootStatementsRewritesFirst = property.expl
  *
  * @limitKind derived
  * @owner test/unit/kernel/sql.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 200, its suite's count before the conversion (unit/kernel/one-hole, Vitest at grizzle 4ca3036a);
- *   steered, one case per situation: each steered case reaches the situation its turn aims at by construction
- *   (sql.fixtures.ts literalSpace, a joined query, whose join's condition is the literal true), and the runner's turns
- *   aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending
- *   after as many steered cases as there are situations
+ * @derivation floor 50, a quarter of 200, its suite's count before the conversion (unit/kernel/one-hole, Vitest at
+ *   grizzle 4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (sql.fixtures.ts literalSpace, a joined query, whose join's condition is the literal true), and the
+ *   runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
+ *   situation is pending after as many steered cases as there are situations
  */
 export const theOneHoleWalkerChangesExactlyOneSitePerRewriteRebuildingOnlyThePathToItAndSharingEveryOtherNode =
 	property.explore(literalSpace, {

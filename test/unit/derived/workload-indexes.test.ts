@@ -59,9 +59,9 @@ import {
  *
  * @limitKind derived
  * @owner test/unit/derived/workload-indexes.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 40, what its suite stated before it became a property
+ * @derivation floor 10, a quarter of 40, what its suite stated before it became a property
  *   (test/unit/derived/workload-indexes.test.ts:218 at 8cad5bce); steered, one case per situation: each steered case
  *   reaches the situation its turn aims at by construction (workload-indexes.fixtures.ts indexSpace, a workload written
  *   for each), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts
@@ -133,9 +133,9 @@ export const workloadIndexesOnADerivedRelationIndexAViewColumnItsKeyOnItsKeyInde
  *
  * @limitKind derived
  * @owner test/unit/derived/workload-indexes.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 30, what its suite stated before it became a property
+ * @derivation floor 8, a quarter of 30, what its suite stated before it became a property
  *   (test/unit/derived/workload-indexes.test.ts:311 at 8cad5bce); steered, one case per situation: each steered case
  *   reaches the situation its turn aims at by construction (workload-indexes.fixtures.ts draftSpace, two drafts written
  *   for each), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts

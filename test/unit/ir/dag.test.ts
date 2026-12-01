@@ -111,13 +111,14 @@ const traversalSituations = ["a shared input", "a closure past its arguments"] a
  *
  * @limitKind derived
  * @owner test/unit/ir/dag.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 300, what its suite stated before it became a property (test/unit/ir/dag.test.ts:249 at
- *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims
- *   at by construction (dag.fixtures.ts everyKindDag, the every-kind fixture, which shares an input and closes an
- *   expression past its arguments), and the runner's turns aim a window's cases at distinct pending situations (the
- *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ * @derivation floor 75, a quarter of 300, what its suite stated before it became a property
+ *   (test/unit/ir/dag.test.ts:249 at 8cad5bce); steered, one case per situation: each steered case reaches the
+ *   situation its turn aims at by construction (dag.fixtures.ts everyKindDag, the every-kind fixture, which shares an
+ *   input and closes an expression past its arguments), and the runner's turns aim a window's cases at distinct pending
+ *   situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are
+ *   situations
  */
 export const traversalsOfGeneratedDAGsOrderEveryReachableNodeAfterItsInputsAndCloseExpressionsOverTheirArguments =
 	property.explore(
@@ -214,12 +215,13 @@ const dependencyDagAt = (feature: DependencyFeature): Gen<ValidDag> => {
  *
  * @limitKind derived
  * @owner test/unit/ir/dag.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 300, the traversal property's, over its space; steered, one case per situation: each steered case reaches the situation its turn aims
- *   at by construction (dag.fixtures.ts everyKindDag, whose lists include one that is one
- *   of several parts', and regionDags, a region whose reads merge its two occurrences'), and the runner's turns aim a window's cases at distinct pending situations (the
- *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ * @derivation floor 75, a quarter of 300, the traversal property's, over its space; steered, one case per situation:
+ *   each steered case reaches the situation its turn aims at by construction (dag.fixtures.ts everyKindDag, whose lists
+ *   include one that is one of several parts', and regionDags, a region whose reads merge its two occurrences'), and
+ *   the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
+ *   situation is pending after as many steered cases as there are situations
  */
 export const theDependencyListsOfGeneratedNodesAndExpressionsAreTheUnionOfTheirPartsAndAListAddingNothingIsItsPartsVeryList =
 	property.explore(aimedDags(dependencySituations, dependencyDagAt), {
@@ -341,12 +343,13 @@ const walkDagAt = (feature: WalkFeature): Gen<ValidDag> => {
  *
  * @limitKind derived
  * @owner test/unit/ir/dag.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 300, the traversal property's, over its space; steered, one case per situation: each steered case reaches the situation its turn aims
- *   at by construction (the check's own union of one projection twice, a node
- *   reading one input twice, in every case; dag.fixtures.ts regionDags, a region of a constant), and the runner's turns aim a window's cases at distinct pending situations (the
- *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ * @derivation floor 75, a quarter of 300, the traversal property's, over its space; steered, one case per situation:
+ *   each steered case reaches the situation its turn aims at by construction (the check's own union of one projection
+ *   twice, a node reading one input twice, in every case; dag.fixtures.ts regionDags, a region of a constant), and the
+ *   runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
+ *   situation is pending after as many steered cases as there are situations
  */
 export const aTopologicalOrderWalksEachNodesEdgesAsThePostorderOverItsInputsAndBuildsNoInputList =
 	property.explore(aimedDags(walkSituations, walkDagAt), {
@@ -413,13 +416,13 @@ export const aTopologicalOrderWalksEachNodesEdgesAsThePostorderOverItsInputsAndB
  *
  * @limitKind derived
  * @owner test/unit/ir/dag.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 6, what its suite stated before it became a property (test/unit/ir/dag.test.ts:316 at
- *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims
- *   at by construction (dag.fixtures.ts chainDepths, a depth within the small stack's recursion or
- *   past it), and the runner's turns aim a window's cases at distinct pending situations (the
- *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ * @derivation floor 2, a quarter of 6, what its suite stated before it became a property (test/unit/ir/dag.test.ts:316
+ *   at 8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (dag.fixtures.ts chainDepths, a depth within the small stack's recursion or past it), and the runner's
+ *   turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is
+ *   pending after as many steered cases as there are situations
  */
 export const traversalsOfGeneratedDAGsHandleAChainOfAnyDepthPastWhatTheCallStackHoldsAtEveryEntryPoint =
 	property.explore(chainDepths, {
@@ -514,11 +517,11 @@ export const traversalsOfGeneratedDAGsHandleAChainOfAnyDepthPastWhatTheCallStack
  *
  * @limitKind derived
  * @owner test/unit/ir/dag.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 100, what its suite stated before it became a property (test/unit/ir/dag.test.ts:424 at
- *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims
- *   at by construction (dag.fixtures.ts clashSketches, the every-kind fixture clashing its
+ * @derivation floor 25, a quarter of 100, what its suite stated before it became a property
+ *   (test/unit/ir/dag.test.ts:424 at 8cad5bce); steered, one case per situation: each steered case reaches the
+ *   situation its turn aims at by construction (dag.fixtures.ts clashSketches, the every-kind fixture clashing its
  *   expressions or its nodes), and the runner's turns aim a window's cases at distinct pending situations (the
  *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
@@ -594,12 +597,13 @@ export const validateDagOverADAGOfDirectReferencesRefusesTwoDistinctNodesOrTwoDi
  *
  * @limitKind derived
  * @owner test/unit/ir/dag.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 200, what its suite stated before it became a property (test/unit/ir/dag.test.ts:515 at
- *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims
- *   at by construction (dag.fixtures.ts invarianceSketches, the invariance the check notes), and the runner's turns aim a window's cases at distinct pending situations (the
- *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ * @derivation floor 50, a quarter of 200, what its suite stated before it became a property
+ *   (test/unit/ir/dag.test.ts:515 at 8cad5bce); steered, one case per situation: each steered case reaches the
+ *   situation its turn aims at by construction (dag.fixtures.ts invarianceSketches, the invariance the check notes),
+ *   and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so
+ *   no situation is pending after as many steered cases as there are situations
  */
 export const dagDigestIgnoresAllocationOrderLabelSpellingAndSourceLocations = property.explore(
 	invarianceSketches,
@@ -674,13 +678,14 @@ export const dagDigestIgnoresAllocationOrderLabelSpellingAndSourceLocations = pr
  *
  * @limitKind derived
  * @owner test/unit/ir/dag.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 100, what its suite stated before it became a property (test/unit/ir/dag.test.ts:585 at
- *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims
- *   at by construction (dag.fixtures.ts everyKindDag, the every-kind fixture, of several roots
- *   and a literal to change, and another domain in every case), and the runner's turns aim a window's cases at distinct pending situations (the
- *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ * @derivation floor 25, a quarter of 100, what its suite stated before it became a property
+ *   (test/unit/ir/dag.test.ts:585 at 8cad5bce); steered, one case per situation: each steered case reaches the
+ *   situation its turn aims at by construction (dag.fixtures.ts everyKindDag, the every-kind fixture, of several roots
+ *   and a literal to change, and another domain in every case), and the runner's turns aim a window's cases at distinct
+ *   pending situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as
+ *   there are situations
  */
 export const dagDigestChangesWithAnySemanticChange = property.explore(aimedLabelled, {
 	needs: {},
@@ -732,13 +737,13 @@ export const dagDigestChangesWithAnySemanticChange = property.explore(aimedLabel
  *
  * @limitKind derived
  * @owner test/unit/ir/dag.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 100, what its suite stated before it became a property (test/unit/ir/dag.test.ts:794 at
- *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims
- *   at by construction (dag.fixtures.ts normalSketches, the every-kind fixture, of several
- *   roots and an input several nodes read), and the runner's turns aim a window's cases at distinct pending situations (the
- *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ * @derivation floor 25, a quarter of 100, what its suite stated before it became a property
+ *   (test/unit/ir/dag.test.ts:794 at 8cad5bce); steered, one case per situation: each steered case reaches the
+ *   situation its turn aims at by construction (dag.fixtures.ts normalSketches, the every-kind fixture, of several
+ *   roots and an input several nodes read), and the runner's turns aim a window's cases at distinct pending situations
+ *   (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const normalizeDagRenamesPositionallyIgnoresLabelSpellingAndGivesATableTheReReaderAccepts =
 	property.explore(normalSketches, {

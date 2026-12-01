@@ -29,13 +29,13 @@ import {
  *
  * @limitKind derived
  * @owner test/unit/laws/lowered-rules.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 400, its suite's before it was a property (test/unit/laws/lowered-rules.test.ts at 4ca3036a);
- *   steered, one case per situation: each steered case reaches the situation its turn aims at by construction
- *   (lowered-rules.fixtures.ts caseSpace, a definition written for each), and the runner's turns aim a window's cases
- *   at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many
- *   steered cases as there are situations
+ * @derivation floor 100, a quarter of 400, its suite's before it was a property (test/unit/laws/lowered-rules.test.ts
+ *   at 4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (lowered-rules.fixtures.ts caseSpace, a definition written for each), and the runner's turns aim a
+ *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
+ *   as many steered cases as there are situations
  */
 export const aContainmentIntoAKeyShapedConjunctionOfStoredRelationsLowersToOneDeferredForeignKeyPerMatchExactlyWhenItsDefinitionMeetsTheSevenConditionsAndTheConservativeInstallationKeepsTheRuleForTheJudgeUnderTheSameLaw =
 	property.explore(caseSpace, {

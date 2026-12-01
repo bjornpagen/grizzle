@@ -21,9 +21,10 @@ import { programCaseOf } from "#test/unit/check/programs.fixtures.ts"
  * @derivation floor 100, a quarter of the 400 rotating cases its suite stated before it was a property
  *   (test/unit/check/meaning.test.ts at 4ca3036a); steered, one case per situation: each steered case reaches the
  *   situation its turn aims at by construction (meaning.fixtures.ts sketchSpace: the planted case for what its fixed
- *   shape holds, a program built for each other, built-programs.fixtures.ts), and the runner's turns aim a window's cases
- *   at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many steered
- *   cases as there are, where 400 was the suite's measured count; the rotating stream runs to its bound, the runner's
+ *   shape holds, a program built for each other, built-programs.fixtures.ts), and the runner's turns aim a window's
+ *   cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many
+ *   steered cases as there are, where 400 was the suite's measured count; the rotating stream runs to its bound, the
+ *   runner's
  */
 export const theBuilderAndTheCheckerGiveEveryGeneratedQueryReadTheMeaningItsProgramStatesByTheReference =
 	property.explore(sketchSpace, {

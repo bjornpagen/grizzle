@@ -66,14 +66,14 @@ import {
  *
  * @limitKind derived
  * @owner test/unit/query/misuse.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 1500, what its suite stated before it became a property (test/unit/query/misuse.test.ts:1002 at
- *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims at by
- *   construction (misuse.fixtures.ts aims, a position case handed the Live argument or the stale source or wild kind
- *   named, a case at the position named, or the near miss named), and the runner's turns aim a window's cases at
- *   distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many steered
- *   cases as there are situations
+ * @derivation floor 375, a quarter of 1500, what its suite stated before it became a property
+ *   (test/unit/query/misuse.test.ts:1002 at 8cad5bce); steered, one case per situation: each steered case reaches the
+ *   situation its turn aims at by construction (misuse.fixtures.ts aims, a position case handed the Live argument or
+ *   the stale source or wild kind named, a case at the position named, or the near miss named), and the runner's turns
+ *   aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending
+ *   after as many steered cases as there are situations
  */
 export const theQueryBuildersUntypedCoreBuildsACanonicalDescriptionFromALiveArgumentRefusesAStaleOneAndFromAnyOtherRefusesWithATypedErrorOrBuildsOne =
 	property.explore(aimed(caseGen, aims), {

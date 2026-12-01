@@ -39,13 +39,14 @@ import {
  *
  * @limitKind derived
  * @owner test/unit/ir/validate.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 150, what its suite stated before it became a property (test/unit/ir/validate.test.ts:307 at
- *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims at by
- *   construction (dagAims, an aim for every situation, which dagSituations lists), and the runner's turns aim a
- *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending
- *   after as many steered cases as there are situations, where 600 was the suite's measured coverage count
+ * @derivation floor 38, a quarter of 150, what its suite stated before it became a property
+ *   (test/unit/ir/validate.test.ts:307 at 8cad5bce); steered, one case per situation: each steered case reaches the
+ *   situation its turn aims at by construction (dagAims, an aim for every situation, which dagSituations lists), and
+ *   the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
+ *   situation is pending after as many steered cases as there are situations, where 600 was the suite's measured
+ *   coverage count
  */
 export const validateDagAcceptsEveryLiveDAGAndItsLiveVariantsAndRaisesADefectForEachOneACorruptionBreaksAtAnySite =
 	property.explore(aimed(drawnCase, dagAims), {

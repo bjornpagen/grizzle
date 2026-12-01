@@ -44,11 +44,13 @@ import {
  *
  * @limitKind derived
  * @owner test/unit/laws/model/rows.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 300, its suite's before it was a property (test/unit/laws/model/rows.test.ts at 4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at
- *   by construction (rows.fixtures.ts columnsSpace: a NULL-able bigint, a text, a bigint beside a smallint, or no column, first), and the runner's turns aim a window's cases at distinct pending situations (the
- *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ * @derivation floor 75, a quarter of 300, its suite's before it was a property (test/unit/laws/model/rows.test.ts at
+ *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (rows.fixtures.ts columnsSpace: a NULL-able bigint, a text, a bigint beside a smallint, or no column,
+ *   first), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts
+ *   Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const aRelationsRowsFitOneHeapTupleARowIsRefusedExactlyWhenItTakesMoreThanTheLimitAtTheBoundary =
 	property.explore(columnsSpace, {
@@ -96,11 +98,13 @@ export const aRelationsRowsFitOneHeapTupleARowIsRefusedExactlyWhenItTakesMoreTha
  *
  * @limitKind derived
  * @owner test/unit/laws/model/rows.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 40, its suite's before it was a property (test/unit/laws/model/rows.test.ts at 4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at
- *   by construction (rows.fixtures.ts boundSpace: the offset aimed at, or a text, or a bigint beside a smallint, first among the fields), and the runner's turns aim a window's cases at distinct pending situations (the
- *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ * @derivation floor 10, a quarter of 40, its suite's before it was a property (test/unit/laws/model/rows.test.ts at
+ *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (rows.fixtures.ts boundSpace: the offset aimed at, or a text, or a bigint beside a smallint, first
+ *   among the fields), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
+ *   features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const aRelationsRowsFitOneHeapTupleTheLawModelAdmitsARelationWhoseRowReachesMaxHeapTupleSizeAndRefusesOneABigintPastIt =
 	property.explore(boundSpace, {

@@ -112,13 +112,13 @@ export const rebuildingFromADescriptionKeepsTheAttachmentNamesOfARebuiltQueryRef
  *
  * @limitKind derived
  * @owner test/unit/query/roundtrip.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 60, what its suite stated before it became a property (test/unit/query/roundtrip.test.ts:545 at
- *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims at by
- *   construction (roundtrip.fixtures.ts handleSpace, one of Kind's handles or the empty text), and the runner's turns
- *   aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending
- *   after as many steered cases as there are situations
+ * @derivation floor 15, a quarter of 60, what its suite stated before it became a property
+ *   (test/unit/query/roundtrip.test.ts:545 at 8cad5bce); steered, one case per situation: each steered case reaches the
+ *   situation its turn aims at by construction (roundtrip.fixtures.ts handleSpace, one of Kind's handles or the empty
+ *   text), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts
+ *   Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const rebuildingFromADescriptionTypesARebuiltRecursiveRowUnderTheSchemasRostersAsTheOriginalWasTyped =
 	property.explore(handleSpace, {
@@ -166,13 +166,14 @@ export const rebuildingFromADescriptionTypesARebuiltRecursiveRowUnderTheSchemasR
  *
  * @limitKind derived
  * @owner test/unit/query/roundtrip.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 300, what its suite stated before it became a property (test/unit/query/roundtrip.test.ts:604 at
- *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims at by
- *   construction (roundtrip.fixtures.ts generatedChains, a chain led by an op of the kind, of the ending, or of two to
- *   four ops cut after the first), and the runner's turns aim a window's cases at distinct pending situations (the
- *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ * @derivation floor 75, a quarter of 300, what its suite stated before it became a property
+ *   (test/unit/query/roundtrip.test.ts:604 at 8cad5bce); steered, one case per situation: each steered case reaches the
+ *   situation its turn aims at by construction (roundtrip.fixtures.ts generatedChains, a chain led by an op of the
+ *   kind, of the ending, or of two to four ops cut after the first), and the runner's turns aim a window's cases at
+ *   distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many steered
+ *   cases as there are situations
  */
 export const generatedQueriesOverTheWorkedExamplesSchemaDecodeAreCanonicalAndDeterministicAndRebuildToTheSameQuery =
 	property.explore(generatedChains(work), {
@@ -200,13 +201,14 @@ export const generatedQueriesOverTheWorkedExamplesSchemaDecodeAreCanonicalAndDet
  *
  * @limitKind derived
  * @owner test/unit/query/roundtrip.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 150, what its suite stated before it became a property (test/unit/query/roundtrip.test.ts:630 at
- *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims at by
- *   construction (roundtrip.fixtures.ts generatedChains, a chain led by an op of the kind, of the ending, or of two to
- *   four ops cut after the first), and the runner's turns aim a window's cases at distinct pending situations (the
- *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ * @derivation floor 38, a quarter of 150, what its suite stated before it became a property
+ *   (test/unit/query/roundtrip.test.ts:630 at 8cad5bce); steered, one case per situation: each steered case reaches the
+ *   situation its turn aims at by construction (roundtrip.fixtures.ts generatedChains, a chain led by an op of the
+ *   kind, of the ending, or of two to four ops cut after the first), and the runner's turns aim a window's cases at
+ *   distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many steered
+ *   cases as there are situations
  */
 export const generatedQueriesOverRangesDecodeAreCanonicalAndDeterministicAndRebuildToTheSameQuery =
 	property.explore(generatedChains(ranges), {

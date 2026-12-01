@@ -160,12 +160,12 @@ export const theNativeConstraintsGrizzleInstallsAcceptEveryStateOfARulesBoxExact
  *
  * @limitKind derived
  * @owner test/unit/laws/native.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 1000, its suite's before it was a property (test/unit/laws/native.test.ts at 4ca3036a); steered, one
- *   case per situation: each steered case reaches the situation its turn aims at by construction
- *   (native-witnesses.fixtures.ts, each situation's witness), and the runner's turns aim a window's
- *   cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many
+ * @derivation floor 250, a quarter of 1000, its suite's before it was a property (test/unit/laws/native.test.ts at
+ *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (native-witnesses.fixtures.ts, each situation's witness), and the runner's turns aim a window's cases
+ *   at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many
  *   steered cases as there are situations
  */
 export const theNativeConstraintsGrizzleInstallsAcceptADrawnSchemasStatesExactlyWhenItsLawsHoldOverSelectionsOfTheWholePredicateLanguagePutsIncluded =
@@ -243,11 +243,11 @@ export const theNativeConstraintsGrizzleInstallsHoldTheFinLemmasLawsExactlyAsThe
  *
  * @limitKind derived
  * @owner test/unit/laws/native.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 300, its suite's before it was a property (test/unit/laws/native.test.ts at 4ca3036a); steered, one
- *   case per situation: each steered case reaches the situation its turn aims at by construction
- *   (native-witnesses.fixtures.ts, each situation's witness program), and the runner's turns aim a
+ * @derivation floor 75, a quarter of 300, its suite's before it was a property (test/unit/laws/native.test.ts at
+ *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (native-witnesses.fixtures.ts, each situation's witness program), and the runner's turns aim a
  *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
  *   as many steered cases as there are situations
  */
@@ -317,11 +317,11 @@ export const theNativeConstraintsGrizzleInstallsHoldGrizzlesOwnFamiliesOrderedAn
  *
  * @limitKind derived
  * @owner test/unit/laws/native.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 300, its suite's before it was a property (test/unit/laws/native.test.ts at 4ca3036a); steered, one
- *   case per situation: each steered case reaches the situation its turn aims at by construction
- *   (native-witnesses.fixtures.ts, each situation's witness program), and the runner's turns aim a
+ * @derivation floor 75, a quarter of 300, its suite's before it was a property (test/unit/laws/native.test.ts at
+ *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (native-witnesses.fixtures.ts, each situation's witness program), and the runner's turns aim a
  *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
  *   as many steered cases as there are situations
  */
@@ -401,11 +401,11 @@ export const theNativeConstraintsGrizzleInstallsAcceptEveryStateOfARangeRulesBox
  *
  * @limitKind derived
  * @owner test/unit/laws/native.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 100, its suite's before it was a property (test/unit/laws/native.test.ts at 4ca3036a); steered, one
- *   case per situation: each steered case reaches the situation its turn aims at by construction
- *   (native-witnesses.fixtures.ts, each situation's witness pair), and the runner's turns aim a window's
+ * @derivation floor 25, a quarter of 100, its suite's before it was a property (test/unit/laws/native.test.ts at
+ *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (native-witnesses.fixtures.ts, each situation's witness pair), and the runner's turns aim a window's
  *   cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many
  *   steered cases as there are situations
  */

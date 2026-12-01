@@ -97,12 +97,13 @@ const querySituations: Arr.NonEmptyReadonlyArray<QueryFeature> = Arr.map(queryAi
  *
  * @limitKind derived
  * @owner test/unit/ir/walk.test.ts's leaves property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 300, what its suite stated; steered, one case per situation: each steered case reaches the situation its turn
- *   aims at by construction (exprAims, an aim for every situation), and the runner's turns aim a window's cases at
- *   distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many steered
- *   cases as there are situations, where 1000 were measured enough for the steered phase to reach a bind map's variable and parameter beside every kind
+ * @derivation floor 75, a quarter of 300, what its suite stated; steered, one case per situation: each steered case
+ *   reaches the situation its turn aims at by construction (exprAims, an aim for every situation), and the runner's
+ *   turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is
+ *   pending after as many steered cases as there are situations, where 1000 were measured enough for the steered phase
+ *   to reach a bind map's variable and parameter beside every kind
  */
 export const anExpressionReadsEveryVariableAndParameterItsDescriptionHoldsOutsideTheQueriesItImportsABindMapsAmongThemAndARewriteReplacesEachOfThem =
 	property.explore(aimed(exprs, exprAims), {
@@ -188,12 +189,12 @@ export const anExpressionReadsEveryVariableAndParameterItsDescriptionHoldsOutsid
  *
  * @limitKind derived
  * @owner test/unit/ir/walk.test.ts's children property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 300, as the leaves property's; steered, one case per situation: each steered case reaches the situation its turn
- *   aims at by construction (childAims, an aim for every situation), and the runner's turns aim a window's cases at
- *   distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many steered
- *   cases as there are situations, where 1000 were the leaves property's measured count
+ * @derivation floor 75, a quarter of 300, as the leaves property's; steered, one case per situation: each steered case
+ *   reaches the situation its turn aims at by construction (childAims, an aim for every situation), and the runner's
+ *   turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is
+ *   pending after as many steered cases as there are situations, where 1000 were the leaves property's measured count
  */
 export const eachNodesChildrenAreTheTermsItsDescriptionHoldsInItsOwnScopeInItsOrderAndAMapOfThemReplacesEachAndNothingElse =
 	property.explore(aimed(exprs, childAims), {
@@ -282,12 +283,12 @@ const spelledNames = (q: InferredQuery): ReadonlyArray<string> => {
  *
  * @limitKind derived
  * @owner test/unit/ir/walk.test.ts's query parameters property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 300, as the expression walks'; steered, one case per situation: each steered case reaches the situation its turn
- *   aims at by construction (queryAims, an aim for every situation), and the runner's turns aim a window's cases at
- *   distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many steered
- *   cases as there are situations, where 1000 were the expression walks' measured count
+ * @derivation floor 75, a quarter of 300, as the expression walks'; steered, one case per situation: each steered case
+ *   reaches the situation its turn aims at by construction (queryAims, an aim for every situation), and the runner's
+ *   turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is
+ *   pending after as many steered cases as there are situations, where 1000 were the expression walks' measured count
  */
 export const aQuerysParametersReadWithoutRebuildingItAreTheOnesItsRebuildSpellsInItsOrderAndTheReadEntersNoImportedQuery =
 	property.explore(aimed(walkedQueries, queryAims), {
@@ -411,12 +412,12 @@ const callAims = [
  *
  * @limitKind derived
  * @owner test/unit/ir/walk.test.ts's calls property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 300, the expression walks'; steered, one case per situation: each steered case reaches the situation its turn
- *   aims at by construction (its call aim, an aim for every situation), and the runner's turns aim a window's cases at
- *   distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many steered
- *   cases as there are situations, where 300 were the expression walks' measured count
+ * @derivation floor 75, a quarter of 300, the expression walks'; steered, one case per situation: each steered case
+ *   reaches the situation its turn aims at by construction (its call aim, an aim for every situation), and the runner's
+ *   turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is
+ *   pending after as many steered cases as there are situations, where 300 were the expression walks' measured count
  */
 export const theFunctionsADescriptionCallsAreReadOnceForEachPartItSharesAndAreEveryOneItsCallsName =
 	property.explore(aimed(exprs, callAims), {

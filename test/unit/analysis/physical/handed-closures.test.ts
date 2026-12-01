@@ -29,10 +29,10 @@ const situations = [] as const satisfies ReadonlyArray<Reached<never>>
  *
  * @limitKind derived
  * @owner test/unit/analysis/physical/handed-closures.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor and its rotating stream
- * @derivation runs 60, the count its suite stated; steered, one case per situation, none: it requires no situation, so
- *   no steered case runs
+ * @derivation floor 15, a quarter of 60, the count its suite stated; steered, one case per situation, none: it requires
+ *   no situation, so no steered case runs
  */
 export const aPhysicalAnalysissOfIsMadeOutsideItsScopeReadingNeitherTheEnvNorTheEdges =
 	property.explore(queryCaseGen(defaultGenConfig), {

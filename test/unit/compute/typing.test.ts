@@ -33,10 +33,10 @@ import {
  *
  * @limitKind derived
  * @owner test/unit/compute/typing.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 600, as the property stated them, at well under a millisecond each; steered, one case per
- *   situation: each steered case reaches the situation its turn aims at by construction (typing.fixtures.ts
+ * @derivation floor 150, a quarter of 600, as the property stated them, at well under a millisecond each; steered, one
+ *   case per situation: each steered case reaches the situation its turn aims at by construction (typing.fixtures.ts
  *   descriptions: one computation twice in a sum, and two operations over one argument list), and the runner's turns
  *   aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending
  *   after as many steered cases as there are situations

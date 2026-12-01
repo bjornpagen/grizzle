@@ -78,13 +78,13 @@ import {
  *
  * @limitKind derived
  * @owner test/unit/derived/fields.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 100, what its suite stated before it became a property (test/unit/derived/fields.test.ts:106 at
- *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims at by
- *   construction (fields.fixtures.ts declaredSpace, a line of one field of the kind aimed at), and the runner's turns
- *   aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending
- *   after as many steered cases as there are situations
+ * @derivation floor 25, a quarter of 100, what its suite stated before it became a property
+ *   (test/unit/derived/fields.test.ts:106 at 8cad5bce); steered, one case per situation: each steered case reaches the
+ *   situation its turn aims at by construction (fields.fixtures.ts declaredSpace, a line of one field of the kind aimed
+ *   at), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts
+ *   Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const derivedFieldInferenceGivesBackTheDescriptorOfEveryDeclarableFieldType =
 	property.explore(declaredSpace, {
@@ -156,13 +156,14 @@ export const derivedFieldInferenceGivesBackTheDescriptorOfEveryDeclarableFieldTy
  *
  * @limitKind derived
  * @owner test/unit/derived/fields.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 40, what its suite stated before it became a property (test/unit/derived/fields.test.ts:186 at
- *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims at by
- *   construction (fields.fixtures.ts domainCaseSpace, one checked domain declared by a relation or by the cast alone,
- *   or a drawn case at the site aimed at), and the runner's turns aim a window's cases at distinct pending situations
- *   (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ * @derivation floor 10, a quarter of 40, what its suite stated before it became a property
+ *   (test/unit/derived/fields.test.ts:186 at 8cad5bce); steered, one case per situation: each steered case reaches the
+ *   situation its turn aims at by construction (fields.fixtures.ts domainCaseSpace, one checked domain declared by a
+ *   relation or by the cast alone, or a drawn case at the site aimed at), and the runner's turns aim a window's cases
+ *   at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many
+ *   steered cases as there are situations
  */
 export const aDomainADerivedFieldIsCastToIsTheSchemasWhetherARelationOrTheCastAloneDeclaresItAndIsTheFieldsDescriptor =
 	property.explore(domainCaseSpace, {
@@ -394,12 +395,12 @@ const storedField = (k: StoredKind): FieldBase => {
  *
  * @limitKind derived
  * @owner test/unit/derived/fields.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 60, as written with the kinds (lane FIELDS-B); steered, one case per situation: each steered case
- *   reaches the situation its turn aims at by construction (fields.fixtures.ts storedKindSpace, a kind of each), and
- *   the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
- *   situation is pending after as many steered cases as there are situations
+ * @derivation floor 15, a quarter of 60, as written with the kinds (lane FIELDS-B); steered, one case per situation:
+ *   each steered case reaches the situation its turn aims at by construction (fields.fixtures.ts storedKindSpace, a
+ *   kind of each), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
+ *   features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const aStoredFieldOfEachKindARecordsRelationKeepsIsOfItsColumnsTypeAgainItsCallersAndOfOneDescriptor =
 	property.explore(storedKindSpace, {

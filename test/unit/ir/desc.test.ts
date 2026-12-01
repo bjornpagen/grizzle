@@ -108,13 +108,13 @@ import {
  *
  * @limitKind derived
  * @owner test/unit/ir/desc.test.ts's locations property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 300, what its suite stated before it became a property (test/unit/ir/desc.test.ts:781 at 8cad5bce); steered, one case per
- *   situation: each steered case reaches the situation its turn aims at by construction (locatedAims, an aim for every
- *   situation), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
- *   features.ts Turns), so no situation is pending after as many steered cases as there are situations, where
- *   2000 was the suite's measured coverage count
+ * @derivation floor 75, a quarter of 300, what its suite stated before it became a property
+ *   (test/unit/ir/desc.test.ts:781 at 8cad5bce); steered, one case per situation: each steered case reaches the
+ *   situation its turn aims at by construction (locatedAims, an aim for every situation), and the runner's turns aim a
+ *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
+ *   as many steered cases as there are situations, where 2000 was the suite's measured coverage count
  */
 export const descriptionsLocatesEveryNodeAJavaScriptAuthorLeavesUnlocatedByItsPathAndKeepsAStatedLocation =
 	property.explore(
@@ -189,13 +189,13 @@ export const descriptionsLocatesEveryNodeAJavaScriptAuthorLeavesUnlocatedByItsPa
  *
  * @limitKind derived
  * @owner test/unit/ir/desc.test.ts's combinators property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 500, what its suite stated before it became a property (test/unit/ir/desc.test.ts:922 at 8cad5bce); steered, one case per
- *   situation: each steered case reaches the situation its turn aims at by construction (chainAims, an aim for every
- *   situation), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
- *   features.ts Turns), so no situation is pending after as many steered cases as there are situations, where
- *   500 was the suite's measured coverage count
+ * @derivation floor 125, a quarter of 500, what its suite stated before it became a property
+ *   (test/unit/ir/desc.test.ts:922 at 8cad5bce); steered, one case per situation: each steered case reaches the
+ *   situation its turn aims at by construction (chainAims, an aim for every situation), and the runner's turns aim a
+ *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
+ *   as many steered cases as there are situations, where 500 was the suite's measured coverage count
  */
 export const descriptionsKeepsTheOrderOfAQuerysCombinatorsTwoChainsAreOneDescriptionExactlyWhenTheyAreOneChain =
 	property.explore(
@@ -267,13 +267,13 @@ const orderedPlaceAims = orderedAims([
  *
  * @limitKind derived
  * @owner test/unit/ir/desc.test.ts's Ordered property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 200, what its suite stated before it became a property (test/unit/ir/desc.test.ts:1127 at 8cad5bce); steered, one case per
- *   situation: each steered case reaches the situation its turn aims at by construction (orderedAims, an aim for every
- *   situation), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
- *   features.ts Turns), so no situation is pending after as many steered cases as there are situations, where
- *   2000 was the suite's measured coverage count
+ * @derivation floor 50, a quarter of 200, what its suite stated before it became a property
+ *   (test/unit/ir/desc.test.ts:1127 at 8cad5bce); steered, one case per situation: each steered case reaches the
+ *   situation its turn aims at by construction (orderedAims, an aim for every situation), and the runner's turns aim a
+ *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
+ *   as many steered cases as there are situations, where 2000 was the suite's measured coverage count
  */
 export const descriptionsAdmitsAnOrderedExactlyWhereAWholeQueryStands = property.explore(
 	aimed(
@@ -397,13 +397,13 @@ export const descriptionsDecodesAScaleAndAnAggregatesArgumentExactlyWhereTheirAr
  *
  * @limitKind derived
  * @owner test/unit/ir/desc.test.ts's corruptions property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 500, what its suite stated before it became a property (test/unit/ir/desc.test.ts:1554 at 8cad5bce); steered, one case per
- *   situation: each steered case reaches the situation its turn aims at by construction (descCorruptionAims, an aim for every
- *   situation), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
- *   features.ts Turns), so no situation is pending after as many steered cases as there are situations, where
- *   3000 was the suite's measured coverage count
+ * @derivation floor 125, a quarter of 500, what its suite stated before it became a property
+ *   (test/unit/ir/desc.test.ts:1554 at 8cad5bce); steered, one case per situation: each steered case reaches the
+ *   situation its turn aims at by construction (descCorruptionAims, an aim for every situation), and the runner's turns
+ *   aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending
+ *   after as many steered cases as there are situations, where 3000 was the suite's measured coverage count
  */
 export const descriptionsRefusesEveryDescriptionBrokenAtOnePartOrOneRuleAndDecodesEveryOther =
 	property.explore(aimed(descCaseGen, descCorruptionAims), {
@@ -562,13 +562,13 @@ const exprTagAims = tagAims(["~n", "~d", "an escaped tilde"])
  *
  * @limitKind derived
  * @owner test/unit/ir/desc.test.ts's tags property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 500, what its suite stated before it became a property (test/unit/ir/desc.test.ts:1848 at 8cad5bce); steered, one case per
- *   situation: each steered case reaches the situation its turn aims at by construction (tagAims, an aim for every
- *   situation), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
- *   features.ts Turns), so no situation is pending after as many steered cases as there are situations, where
- *   500 was the suite's measured coverage count
+ * @derivation floor 125, a quarter of 500, what its suite stated before it became a property
+ *   (test/unit/ir/desc.test.ts:1848 at 8cad5bce); steered, one case per situation: each steered case reaches the
+ *   situation its turn aims at by construction (tagAims, an aim for every situation), and the runner's turns aim a
+ *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
+ *   as many steered cases as there are situations, where 500 was the suite's measured coverage count
  */
 export const descriptionsCarriesBigintDecimalMoneyAndVectorAsTaggedStringsAndEscapesALeadingTilde =
 	property.explore(
@@ -629,13 +629,13 @@ export const descriptionsCarriesBigintDecimalMoneyAndVectorAsTaggedStringsAndEsc
  *
  * @limitKind derived
  * @owner test/unit/ir/desc.test.ts's round trip property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 300, what its suite stated before it became a property (test/unit/ir/desc.test.ts:1903 at 8cad5bce); steered, one case per
- *   situation: each steered case reaches the situation its turn aims at by construction (tagAims, an aim for every
- *   situation), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
- *   features.ts Turns), so no situation is pending after as many steered cases as there are situations, where
- *   300 was the suite's measured coverage count
+ * @derivation floor 75, a quarter of 300, what its suite stated before it became a property
+ *   (test/unit/ir/desc.test.ts:1903 at 8cad5bce); steered, one case per situation: each steered case reaches the
+ *   situation its turn aims at by construction (tagAims, an aim for every situation), and the runner's turns aim a
+ *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
+ *   as many steered cases as there are situations, where 300 was the suite's measured coverage count
  */
 export const descriptionsRoundTripsGeneratedExpressions = property.explore(
 	aimed(exprsGen, exprTagAims),
@@ -679,13 +679,13 @@ export const descriptionsRoundTripsGeneratedExpressions = property.explore(
  *
  * @limitKind derived
  * @owner test/unit/ir/desc.test.ts's empty connective property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 200, what its suite stated before it became a property (test/unit/ir/desc.test.ts:1988 at 8cad5bce); steered, one case per
- *   situation: each steered case reaches the situation its turn aims at by construction (emptiedAims, an aim for every
- *   situation), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
- *   features.ts Turns), so no situation is pending after as many steered cases as there are situations, where
- *   200 was the suite's measured coverage count
+ * @derivation floor 50, a quarter of 200, what its suite stated before it became a property
+ *   (test/unit/ir/desc.test.ts:1988 at 8cad5bce); steered, one case per situation: each steered case reaches the
+ *   situation its turn aims at by construction (emptiedAims, an aim for every situation), and the runner's turns aim a
+ *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
+ *   as many steered cases as there are situations, where 200 was the suite's measured coverage count
  */
 export const descriptionsDecodesAnEmptyAndOrOrToTheConstantItsBuilderBuildsOfNoPredicate =
 	property.explore(aimed(emptiedGen, emptiedAims), {

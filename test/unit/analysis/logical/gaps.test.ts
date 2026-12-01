@@ -58,14 +58,13 @@ import {
  *
  * @limitKind derived
  * @owner test/unit/analysis/logical/gaps.test.ts, this property's search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 300, what its suite stated before it became a property
- *   (test/unit/analysis/logical/gaps.test.ts:316 at 8cad5bce, its runs and its coverage's cases); steered, one case
- *   per situation: each steered case reaches the situation its turn aims at by construction (gaps.fixtures.ts
- *   closedAim, a case for every situation), and the runner's turns aim a window's cases at distinct pending
- *   situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there
- *   are situations
+ * @derivation floor 75, a quarter of 300, what its suite stated before it became a property
+ *   (test/unit/analysis/logical/gaps.test.ts:316 at 8cad5bce, its runs and its coverage's cases); steered, one case per
+ *   situation: each steered case reaches the situation its turn aims at by construction (gaps.fixtures.ts closedAim, a
+ *   case for every situation), and the runner's turns aim a window's cases at distinct pending situations (the
+ *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const aClosedRelationsColumnsOfIdenticalValuesAreOneClassOfOneTypeAColumnOfDistinctValuesIsAKeyAndEveryClaimHoldsOnTheFacts =
 	property.explore(closedSpace, {
@@ -166,14 +165,13 @@ export const aClosedRelationsColumnsOfIdenticalValuesAreOneClassOfOneTypeAColumn
  *
  * @limitKind derived
  * @owner test/unit/analysis/logical/gaps.test.ts, this property's search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 300, what its suite stated before it became a property
- *   (test/unit/analysis/logical/gaps.test.ts:469 at 8cad5bce, its runs and its coverage's cases); steered, one case
- *   per situation: each steered case reaches the situation its turn aims at by construction (gaps.fixtures.ts
- *   lateralAim, a case for every situation), and the runner's turns aim a window's cases at distinct pending
- *   situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there
- *   are situations
+ * @derivation floor 75, a quarter of 300, what its suite stated before it became a property
+ *   (test/unit/analysis/logical/gaps.test.ts:469 at 8cad5bce, its runs and its coverage's cases); steered, one case per
+ *   situation: each steered case reaches the situation its turn aims at by construction (gaps.fixtures.ts lateralAim, a
+ *   case for every situation), and the runner's turns aim a window's cases at distinct pending situations (the
+ *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const aLateralSourcesColumnFixedToARegionColumnEqualsThatColumnsVariableBothWaysTheRegionsKeysExactlyItsMinimalKeysEveryClaimHoldingOnTheFacts =
 	property.explore(lateralSpace, {
@@ -326,14 +324,13 @@ export const aLateralSourcesColumnFixedToARegionColumnEqualsThatColumnsVariableB
  *
  * @limitKind derived
  * @owner test/unit/analysis/logical/gaps.test.ts, this property's search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 300, what its suite stated before it became a property
- *   (test/unit/analysis/logical/gaps.test.ts:742 at 8cad5bce, its runs and its coverage's cases); steered, one case
- *   per situation: each steered case reaches the situation its turn aims at by construction (gaps.fixtures.ts
- *   joinAim, a case for every situation), and the runner's turns aim a window's cases at distinct pending situations
- *   (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are
- *   situations
+ * @derivation floor 75, a quarter of 300, what its suite stated before it became a property
+ *   (test/unit/analysis/logical/gaps.test.ts:742 at 8cad5bce, its runs and its coverage's cases); steered, one case per
+ *   situation: each steered case reaches the situation its turn aims at by construction (gaps.fixtures.ts joinAim, a
+ *   case for every situation), and the runner's turns aim a window's cases at distinct pending situations (the
+ *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const keysOfJoinedRelationsAreOneProofOverIndependentFactorsWhoseChoicesAreExactlyTheJoinsMinimalKeysEachHoldingOnTheFacts =
 	property.explore(joinSpace, {
@@ -392,14 +389,14 @@ export const keysOfJoinedRelationsAreOneProofOverIndependentFactorsWhoseChoicesA
  *
  * @limitKind derived
  * @owner test/unit/analysis/logical/gaps.test.ts, this property's search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 300, what its suite stated before it became a property
- *   (test/unit/analysis/logical/gaps.test.ts:810 at 8cad5bce, its runs and its coverage's cases); steered, one case
- *   per situation: each steered case reaches the situation its turn aims at by construction (gaps.fixtures.ts
+ * @derivation floor 75, a quarter of 300, what its suite stated before it became a property
+ *   (test/unit/analysis/logical/gaps.test.ts:810 at 8cad5bce, its runs and its coverage's cases); steered, one case per
+ *   situation: each steered case reaches the situation its turn aims at by construction (gaps.fixtures.ts
  *   projectionAim, a case for every situation), and the runner's turns aim a window's cases at distinct pending
- *   situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there
- *   are situations
+ *   situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are
+ *   situations
  */
 export const projectionsOfAJoinDetermineExactlyWhatTheJoinDeterminesAmongTheirColumnsADependencyThroughADroppedColumnIncluded =
 	property.explore(projectionSpace, {

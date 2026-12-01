@@ -33,13 +33,13 @@ import {
  *
  * @limitKind derived
  * @owner test/unit/kernel/assert.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 200, its suite's count before the conversion (unit/kernel/refused, Vitest at grizzle 4ca3036a);
- *   steered, one case per situation: each steered case reaches the situation its turn aims at by construction
- *   (assert.fixtures.ts plantedSpace, a success, or a failure naming its reason or the prose tag after it), and the
- *   runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
- *   situation is pending after as many steered cases as there are situations
+ * @derivation floor 50, a quarter of 200, its suite's count before the conversion (unit/kernel/refused, Vitest at
+ *   grizzle 4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (assert.fixtures.ts plantedSpace, a success, or a failure naming its reason or the prose tag after
+ *   it), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts
+ *   Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const theAssertionDoorHoldsRefusedExactlyForAFailureOfItsReasonAndSucceededExactlyForASuccess =
 	property.explore(plantedSpace, {
@@ -96,10 +96,10 @@ export const theAssertionDoorHoldsRefusedExactlyForAFailureOfItsReasonAndSucceed
  *
  * @limitKind derived
  * @owner test/unit/kernel/assert.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 300, its suite's count before the conversion (unit/kernel/throws-refused, Vitest at grizzle
- *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ * @derivation floor 75, a quarter of 300, its suite's count before the conversion (unit/kernel/throws-refused, Vitest
+ *   at grizzle 4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
  *   construction (assert.fixtures.ts thunkSpace, a thunk of the outcome naming the reason it throws, or the prose tag
  *   after it), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts
  *   Turns), so no situation is pending after as many steered cases as there are situations

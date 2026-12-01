@@ -55,13 +55,13 @@ import {
  *
  * @limitKind derived
  * @owner test/unit/compute/lower.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 300, its suite's before it was a property (test/unit/compute/lower.test.ts at 4ca3036a); steered,
- *   one case per situation: each steered case reaches the situation its turn aims at by construction (lower.fixtures.ts
- *   untypedSpace: each form, and two branches of each pair of literal kinds), and the runner's turns aim a window's
- *   cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many
- *   steered cases as there are situations
+ * @derivation floor 75, a quarter of 300, its suite's before it was a property (test/unit/compute/lower.test.ts at
+ *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (lower.fixtures.ts untypedSpace: each form, and two branches of each pair of literal kinds), and the
+ *   runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
+ *   situation is pending after as many steered cases as there are situations
  */
 export const loweringInQueryModeRefusesAnUntypedLeafStandingFirstTypesTwoUntypedBranchesByTheLiteralTypingRuleAndRefusesAFractionForANumeric =
 	property.explore(untypedSpace, {
@@ -171,13 +171,13 @@ export const loweringInQueryModeRefusesAnUntypedLeafStandingFirstTypesTwoUntyped
  *
  * @limitKind derived
  * @owner test/unit/compute/lower.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 200, its suite's before it was a property (test/unit/compute/lower.test.ts at 4ca3036a); steered,
- *   one case per situation: each steered case reaches the situation its turn aims at by construction (lower.fixtures.ts
- *   castSpace: a generated column, and a domain column beside a parameter of its domain), and the runner's turns aim a
- *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
- *   as many steered cases as there are situations
+ * @derivation floor 50, a quarter of 200, its suite's before it was a property (test/unit/compute/lower.test.ts at
+ *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (lower.fixtures.ts castSpace: a generated column, and a domain column beside a parameter of its
+ *   domain), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts
+ *   Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const aConversionIntoADomainCanFailWhereverTheDomainHasACHECKNeverTotal = property.explore(
 	castSpace,
@@ -243,13 +243,13 @@ export const aConversionIntoADomainCanFailWhereverTheDomainHasACHECKNeverTotal =
  *
  * @limitKind derived
  * @owner test/unit/compute/lower.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 400, its suite's before it was a property (test/unit/compute/lower.test.ts at 4ca3036a); steered,
- *   one case per situation: each steered case reaches the situation its turn aims at by construction (lower.fixtures.ts
- *   combinedSpace: two columns of one type, and each planted pair), and the runner's turns aim a window's cases at
- *   distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many steered
- *   cases as there are situations
+ * @derivation floor 100, a quarter of 400, its suite's before it was a property (test/unit/compute/lower.test.ts at
+ *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (lower.fixtures.ts combinedSpace: two columns of one type, and each planted pair), and the runner's
+ *   turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is
+ *   pending after as many steered cases as there are situations
  */
 export const aCombinationOfTwoCompatibleTermsCombinesInOneCommonTypeWhicheverComesFirstAndWidensEachBranchIntoIt =
 	property.explore(combinedSpace, {

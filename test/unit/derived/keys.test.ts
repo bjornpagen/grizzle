@@ -103,13 +103,14 @@ import {
  *
  * @limitKind derived
  * @owner test/unit/derived/keys.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 100, what its suite stated before it became a property (test/unit/derived/keys.test.ts:1450 at
- *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims at by
- *   construction (keys-aims.fixtures.ts unitLocalSpace, a level over a numeric conditional count beneath a negation, or a
- *   witness for each), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
- *   features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ * @derivation floor 25, a quarter of 100, what its suite stated before it became a property
+ *   (test/unit/derived/keys.test.ts:1450 at 8cad5bce); steered, one case per situation: each steered case reaches the
+ *   situation its turn aims at by construction (keys-aims.fixtures.ts unitLocalSpace, a level over a numeric
+ *   conditional count beneath a negation, or a witness for each), and the runner's turns aim a window's cases at
+ *   distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many steered
+ *   cases as there are situations
  */
 export const derivedRelationKeysAreProvenKeysInHeadingOrderNarrowestFirstNoneImpliedByAnotherTheWholeHeadingOnlyAlone =
 	property.explore(unitLocalSpace, {
@@ -138,13 +139,13 @@ export const derivedRelationKeysAreProvenKeysInHeadingOrderNarrowestFirstNoneImp
  *
  * @limitKind derived
  * @owner test/unit/derived/keys.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 200, what its suite stated before it became a property (test/unit/derived/keys.test.ts:1524 at
- *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims at by
- *   construction (keys-aims.fixtures.ts joinSpace, a key of two factors, or a witness for each), and the runner's turns aim
- *   a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending
- *   after as many steered cases as there are situations
+ * @derivation floor 50, a quarter of 200, what its suite stated before it became a property
+ *   (test/unit/derived/keys.test.ts:1524 at 8cad5bce); steered, one case per situation: each steered case reaches the
+ *   situation its turn aims at by construction (keys-aims.fixtures.ts joinSpace, a key of two factors, or a witness for
+ *   each), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts
+ *   Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const derivedRelationKeysStateExactlyTheMinimalSetsOfHeadColumnsAJoinsKeysDetermineTheHeadByThroughEveryRelationItMatches =
 	property.explore(joinSpace, {
@@ -174,13 +175,13 @@ export const derivedRelationKeysStateExactlyTheMinimalSetsOfHeadColumnsAJoinsKey
  *
  * @limitKind derived
  * @owner test/unit/derived/keys.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 200, what its suite stated before it became a property (test/unit/derived/keys.test.ts:1608 at
- *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims at by
- *   construction (keys-aims.fixtures.ts productSpace, the planted products, or a witness for each), and the runner's turns
- *   aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending
- *   after as many steered cases as there are situations
+ * @derivation floor 50, a quarter of 200, what its suite stated before it became a property
+ *   (test/unit/derived/keys.test.ts:1608 at 8cad5bce); steered, one case per situation: each steered case reaches the
+ *   situation its turn aims at by construction (keys-aims.fixtures.ts productSpace, the planted products, or a witness
+ *   for each), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts
+ *   Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const derivedRelationKeysIndexAProductOfRelationsKeyedByEitherOfTwoFieldsOncePerAlternativeOfAFactorThroughProjectionsJoinsSeveralRulesAndALevelAboveStatingExactlyItsMinimalKeys =
 	property.explore(productSpace, {
@@ -216,13 +217,13 @@ export const derivedRelationKeysIndexAProductOfRelationsKeyedByEitherOfTwoFields
  *
  * @limitKind derived
  * @owner test/unit/derived/keys.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 200, what its suite stated before it became a property (test/unit/derived/keys.test.ts:1689 at
- *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims at by
- *   construction (keys-aims.fixtures.ts storableSpace, one fact keyed past its first column, or a witness for each cause),
- *   and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so
- *   no situation is pending after as many steered cases as there are situations
+ * @derivation floor 50, a quarter of 200, what its suite stated before it became a property
+ *   (test/unit/derived/keys.test.ts:1689 at 8cad5bce); steered, one case per situation: each steered case reaches the
+ *   situation its turn aims at by construction (keys-aims.fixtures.ts storableSpace, one fact keyed past its first
+ *   column, or a witness for each cause), and the runner's turns aim a window's cases at distinct pending situations
+ *   (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const derivedRelationKeysRefuseADefinitionNoViewCanStoreOrIndexWithItsTypedCauseAndKeyEveryOtherAsItProves =
 	property.explore(storableSpace, {

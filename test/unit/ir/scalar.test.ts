@@ -128,14 +128,14 @@ const decimalAims = [
  *
  * @limitKind derived
  * @owner test/unit/ir/scalar.test.ts's types property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 500, what its suite stated before it became a property (test/unit/ir/scalar.test.ts:233 at
- *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims at by
- *   construction (corruptionAims, an aim for every feature the corruptions name, each refused at load where no fixture
- *   type holds a site of it), and the runner's turns aim a window's cases at distinct pending situations (the
- *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations,
- *   where 2000 was the suite's measured coverage count
+ * @derivation floor 125, a quarter of 500, what its suite stated before it became a property
+ *   (test/unit/ir/scalar.test.ts:233 at 8cad5bce); steered, one case per situation: each steered case reaches the
+ *   situation its turn aims at by construction (corruptionAims, an aim for every feature the corruptions name, each
+ *   refused at load where no fixture type holds a site of it), and the runner's turns aim a window's cases at distinct
+ *   pending situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as
+ *   there are situations, where 2000 was the suite's measured coverage count
  */
 export const scalarTypeDecodesEveryGeneratedTypeAsItselfAndRefusesEachCorruptionOfOneAtTheTypeItBreaks =
 	property.explore(
@@ -189,13 +189,13 @@ export const scalarTypeDecodesEveryGeneratedTypeAsItselfAndRefusesEachCorruption
  *
  * @limitKind derived
  * @owner test/unit/ir/scalar.test.ts's literals property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 3000, what its suite stated before it became a property (test/unit/ir/scalar.test.ts:490 at 8cad5bce); steered, one case per
- *   situation: each steered case reaches the situation its turn aims at by construction (literalAims, an aim for every
- *   situation), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
- *   features.ts Turns), so no situation is pending after as many steered cases as there are situations, where
- *   3000 was the suite's measured coverage count
+ * @derivation floor 750, a quarter of 3000, what its suite stated before it became a property
+ *   (test/unit/ir/scalar.test.ts:490 at 8cad5bce); steered, one case per situation: each steered case reaches the
+ *   situation its turn aims at by construction (literalAims, an aim for every situation), and the runner's turns aim a
+ *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
+ *   as many steered cases as there are situations, where 3000 was the suite's measured coverage count
  */
 export const literalsAdmitsExactlyTheLiteralsEachTypeHoldsADomainsByItsBase = property.explore(
 	aimed(literalCaseGen, literalAims),
@@ -271,13 +271,13 @@ export const literalsAdmitsExactlyTheLiteralsEachTypeHoldsADomainsByItsBase = pr
  *
  * @limitKind derived
  * @owner test/unit/ir/scalar.test.ts's typmod property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 2000, what its suite stated before it became a property (test/unit/ir/scalar.test.ts:596 at 8cad5bce); steered, one case per
- *   situation: each steered case reaches the situation its turn aims at by construction (typmodAims, an aim for every
- *   situation), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
- *   features.ts Turns), so no situation is pending after as many steered cases as there are situations, where
- *   2000 was the suite's measured coverage count
+ * @derivation floor 500, a quarter of 2000, what its suite stated before it became a property
+ *   (test/unit/ir/scalar.test.ts:596 at 8cad5bce); steered, one case per situation: each steered case reaches the
+ *   situation its turn aims at by construction (typmodAims, an aim for every situation), and the runner's turns aim a
+ *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
+ *   as many steered cases as there are situations, where 2000 was the suite's measured coverage count
  */
 export const literalsNumericLiteralsUnderATypmodAdmitsExactlyTheValuesNumericPSStoresUnchanged =
 	property.explore(
@@ -419,13 +419,13 @@ export const domainPredicatesNormalizesAnyAllocationToTheOneTableNumberedFromThe
  *
  * @limitKind derived
  * @owner test/unit/ir/scalar.test.ts's money property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 500, what its suite stated before it became a property (test/unit/ir/scalar.test.ts:902 at 8cad5bce); steered, one case per
- *   situation: each steered case reaches the situation its turn aims at by construction (moneyAims, an aim for every
- *   situation), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
- *   features.ts Turns), so no situation is pending after as many steered cases as there are situations, where
- *   100 was the suite's measured coverage count
+ * @derivation floor 125, a quarter of 500, what its suite stated before it became a property
+ *   (test/unit/ir/scalar.test.ts:902 at 8cad5bce); steered, one case per situation: each steered case reaches the
+ *   situation its turn aims at by construction (moneyAims, an aim for every situation), and the runner's turns aim a
+ *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
+ *   as many steered cases as there are situations, where 100 was the suite's measured coverage count
  */
 export const moneyAndVectorValuesAgreeWithTheOwnedMoneyCarrier = property.explore(
 	aimed(bigint(-(2n ** 63n), 2n ** 63n - 1n), moneyAims),
@@ -467,13 +467,13 @@ export const moneyAndVectorValuesAgreeWithTheOwnedMoneyCarrier = property.explor
  *
  * @limitKind derived
  * @owner test/unit/ir/scalar.test.ts's reviver property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 1000, what its suite stated before it became a property (test/unit/ir/scalar.test.ts:902 at 8cad5bce); steered, one case per
- *   situation: each steered case reaches the situation its turn aims at by construction (reviverAims, an aim for every
- *   situation), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
- *   features.ts Turns), so no situation is pending after as many steered cases as there are situations, where
- *   200 was the suite's measured coverage count
+ * @derivation floor 250, a quarter of 1000, what its suite stated before it became a property
+ *   (test/unit/ir/scalar.test.ts:902 at 8cad5bce); steered, one case per situation: each steered case reaches the
+ *   situation its turn aims at by construction (reviverAims, an aim for every situation), and the runner's turns aim a
+ *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
+ *   as many steered cases as there are situations, where 200 was the suite's measured coverage count
  */
 export const moneyAndVectorValuesAgreeWithTheOwnedMoneyCarriersReviver = property.explore(
 	aimed(
@@ -534,13 +534,13 @@ export const moneyAndVectorValuesAgreeWithTheOwnedMoneyCarriersReviver = propert
  *
  * @limitKind derived
  * @owner test/unit/ir/scalar.test.ts's vector property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 500, what its suite stated before it became a property (test/unit/ir/scalar.test.ts:989 at 8cad5bce); steered, one case per
- *   situation: each steered case reaches the situation its turn aims at by construction (vectorAims, an aim for every
- *   situation), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
- *   features.ts Turns), so no situation is pending after as many steered cases as there are situations, where
- *   100 was the suite's measured coverage count
+ * @derivation floor 125, a quarter of 500, what its suite stated before it became a property
+ *   (test/unit/ir/scalar.test.ts:989 at 8cad5bce); steered, one case per situation: each steered case reaches the
+ *   situation its turn aims at by construction (vectorAims, an aim for every situation), and the runner's turns aim a
+ *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
+ *   as many steered cases as there are situations, where 100 was the suite's measured coverage count
  */
 export const moneyAndVectorValuesAgreeWithTheVectorCarrier = property.explore(
 	aimed(array(float(-floatMax, floatMax), { min: 1, max: 8 }), vectorAims),
@@ -586,13 +586,13 @@ export const moneyAndVectorValuesAgreeWithTheVectorCarrier = property.explore(
  *
  * @limitKind derived
  * @owner test/unit/ir/scalar.test.ts's decimals property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 2000, what its suite stated before it became a property (test/unit/ir/scalar.test.ts:1031 at 8cad5bce); steered, one case per
- *   situation: each steered case reaches the situation its turn aims at by construction (decimalAims, an aim for every
- *   situation), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
- *   features.ts Turns), so no situation is pending after as many steered cases as there are situations, where
- *   2000 was the suite's measured coverage count
+ * @derivation floor 500, a quarter of 2000, what its suite stated before it became a property
+ *   (test/unit/ir/scalar.test.ts:1031 at 8cad5bce); steered, one case per situation: each steered case reaches the
+ *   situation its turn aims at by construction (decimalAims, an aim for every situation), and the runner's turns aim a
+ *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
+ *   as many steered cases as there are situations, where 2000 was the suite's measured coverage count
  */
 export const decimalsAdmitOnlyTheCanonicalNumericOutTextAndTheSpecialValuesAndKeepAndCarryItByteForByte =
 	property.explore(aimed(texts, decimalAims), {

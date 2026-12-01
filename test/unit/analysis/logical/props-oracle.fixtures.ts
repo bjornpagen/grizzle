@@ -323,12 +323,12 @@ const oracleAim = (feature: OracleFeature): Gen<OracleCase> => {
  *
  * @limitKind derived
  * @owner test/unit/analysis/logical/props-oracle.fixtures.ts decidesAsTheReferenceOn, each of its properties' search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of one property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 1500, the rotating count the property states, unchanged; steered, one case per situation: each
- *   steered case reaches the situation its turn aims at by construction (oracleAim, a DAG for every situation), and
- *   the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
- *   situation is pending after as many steered cases as there are situations
+ * @derivation floor 375, a quarter of 1500, the rotating count the property states, unchanged; steered, one case per
+ *   situation: each steered case reaches the situation its turn aims at by construction (oracleAim, a DAG for every
+ *   situation), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts
+ *   Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const decidesAsTheReferenceOn = (config: GenConfig, stated: OracleStated): Property =>
 	property.explore(

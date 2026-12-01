@@ -38,12 +38,12 @@ const groundingSites = {
  *
  * @limitKind derived
  * @owner test/unit/ir/grounds.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 300, as its suite stated; steered, one case per situation: each steered case reaches the situation
- *   its turn aims at by construction (grounds.fixtures.ts groundsSpace, a sequence grown from items that reach it), and
- *   the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
- *   situation is pending after as many steered cases as there are situations
+ * @derivation floor 75, a quarter of 300, as its suite stated; steered, one case per situation: each steered case
+ *   reaches the situation its turn aims at by construction (grounds.fixtures.ts groundsSpace, a sequence grown from
+ *   items that reach it), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
+ *   features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const aProofsGroundsAreItsDerivationsAndEachDerivationIsGroundedOnceHoweverManyProofsCarryIt =
 	property.explore(groundsSpace, {

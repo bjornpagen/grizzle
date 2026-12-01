@@ -100,13 +100,13 @@ import {
  *
  * @limitKind derived
  * @owner test/unit/compute/translate.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 300, its suite's before it was a property (test/unit/compute/translate.test.ts at 4ca3036a);
- *   steered, one case per situation: each steered case reaches the situation its turn aims at by construction
- *   (translate.fixtures.ts translationSpace: a map and a text built for each situation), and the runner's turns aim a
- *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
- *   as many steered cases as there are situations
+ * @derivation floor 75, a quarter of 300, its suite's before it was a property (test/unit/compute/translate.test.ts at
+ *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (translate.fixtures.ts translationSpace: a map and a text built for each situation), and the runner's
+ *   turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is
+ *   pending after as many steered cases as there are situations
  */
 export const computesTranslateAndLowerAsciiTranslateAndLowerAsciiAgreeWithTheMapOnTheHostAndInTheReference =
 	property.explore(translationSpace, {
@@ -192,13 +192,13 @@ export const computesTranslateAndLowerAsciiTranslateAndLowerAsciiAgreeWithTheMap
  *
  * @limitKind derived
  * @owner test/unit/compute/translate.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 400, its suite's before it was a property (test/unit/compute/translate.test.ts at 4ca3036a);
- *   steered, one case per situation: each steered case reaches the situation its turn aims at by construction
- *   (translate.fixtures.ts imageSpace: an operand, a map and a text built for each situation), and the runner's turns
- *   aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending
- *   after as many steered cases as there are situations
+ * @derivation floor 100, a quarter of 400, its suite's before it was a property (test/unit/compute/translate.test.ts at
+ *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (translate.fixtures.ts imageSpace: an operand, a map and a text built for each situation), and the
+ *   runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
+ *   situation is pending after as many steered cases as there are situations
  */
 export const computesTranslateAndLowerAsciiTypesATranslationAsTextOfExactlyTheImageOfItsOperandsLanguage =
 	property.explore(imageSpace, {
@@ -311,13 +311,13 @@ export const computesTranslateAndLowerAsciiTypesATranslationAsTextOfExactlyTheIm
  *
  * @limitKind derived
  * @owner test/unit/compute/translate.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 300, its suite's before it was a property (test/unit/compute/translate.test.ts at 4ca3036a);
- *   steered, one case per situation: each steered case reaches the situation its turn aims at by construction
- *   (translate.fixtures.ts plantedSpace: the fault planted, which the property notes), and the runner's turns aim a
- *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
- *   as many steered cases as there are situations
+ * @derivation floor 75, a quarter of 300, its suite's before it was a property (test/unit/compute/translate.test.ts at
+ *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (translate.fixtures.ts plantedSpace: the fault planted, which the property notes), and the runner's
+ *   turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is
+ *   pending after as many steered cases as there are situations
  */
 export const computesTranslateAndLowerAsciiRefusesEachFaultPlantedInAValidTranslationOrCollapseByItsReasonAndPlaceAndCompilesTheTermWithoutIt =
 	property.explore(plantedSpace, {
@@ -481,13 +481,13 @@ export const computesTranslateAndLowerAsciiRefusesEachFaultPlantedInAValidTransl
  *
  * @limitKind derived
  * @owner test/unit/compute/translate.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 200, its suite's before it was a property (test/unit/compute/translate.test.ts at 4ca3036a);
- *   steered, one case per situation: each steered case reaches the situation its turn aims at by construction
- *   (translate.fixtures.ts castSpace: an operand and a target built for each situation), and the runner's turns aim a
- *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
- *   as many steered cases as there are situations
+ * @derivation floor 50, a quarter of 200, its suite's before it was a property (test/unit/compute/translate.test.ts at
+ *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (translate.fixtures.ts castSpace: an operand and a target built for each situation), and the runner's
+ *   turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is
+ *   pending after as many steered cases as there are situations
  */
 export const computesTranslateAndLowerAsciiProvesACastIntoARefinedTextExactlyByTheImagesInclusionAndNamesTheAnalysisBoundsItCannotPass =
 	property.explore(castSpace, {
@@ -658,13 +658,13 @@ export const computesTranslateAndLowerAsciiProvesACastIntoARefinedTextExactlyByT
  *
  * @limitKind derived
  * @owner test/unit/compute/translate.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 200, its suite's before it was a property (test/unit/compute/translate.test.ts at 4ca3036a);
- *   steered, one case per situation: each steered case reaches the situation its turn aims at by construction
- *   (translate.fixtures.ts spaceTexts: a text built for each situation), and the runner's turns aim a window's cases at
- *   distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many steered
- *   cases as there are situations
+ * @derivation floor 50, a quarter of 200, its suite's before it was a property (test/unit/compute/translate.test.ts at
+ *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (translate.fixtures.ts spaceTexts: a text built for each situation), and the runner's turns aim a
+ *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
+ *   as many steered cases as there are situations
  */
 export const computesTranslateAndLowerAsciiCollapseAndReplaceWhitespaceAgreeWithXMLSchemasDefinition =
 	property.explore(spaceTexts, {
@@ -734,13 +734,13 @@ export const computesTranslateAndLowerAsciiCollapseAndReplaceWhitespaceAgreeWith
  *
  * @limitKind derived
  * @owner test/unit/compute/translate.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 400, its suite's before it was a property (test/unit/compute/translate.test.ts at 4ca3036a);
- *   steered, one case per situation: each steered case reaches the situation its turn aims at by construction
- *   (translate.fixtures.ts collapseSpace: one to six of a and b, probed at a member and a non-member), and the runner's
- *   turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is
- *   pending after as many steered cases as there are situations
+ * @derivation floor 100, a quarter of 400, its suite's before it was a property (test/unit/compute/translate.test.ts at
+ *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (translate.fixtures.ts collapseSpace: one to six of a and b, probed at a member and a non-member), and
+ *   the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
+ *   situation is pending after as many steered cases as there are situations
  */
 export const computesTranslateAndLowerAsciiTypesACollapseAsTextHoldingItsImageWithinTheOperandsLengthBound =
 	property.explore(collapseSpace, {

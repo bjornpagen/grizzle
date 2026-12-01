@@ -212,13 +212,13 @@ export const aRelationsArraysDecodeBackToExactlyItsTuplesInLiteralsOfORowsThatRe
  *
  * @limitKind derived
  * @owner test/unit/ir/cells.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 400, what its suite stated before it became a property (test/unit/ir/cells.test.ts:732 at
- *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims
- *   at by construction (cells.fixtures.ts statements), and the runner's turns aim a window's cases at distinct pending
- *   situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there
- *   are situations
+ * @derivation floor 100, a quarter of 400, what its suite stated before it became a property
+ *   (test/unit/ir/cells.test.ts:732 at 8cad5bce); steered, one case per situation: each steered case reaches the
+ *   situation its turn aims at by construction (cells.fixtures.ts statements), and the runner's turns aim a window's
+ *   cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many
+ *   steered cases as there are situations
  */
 export const aRelationsStringOfCellsIsTheSameForItsRowsInAnyOrderAndRepeatedAndRefusesTwoPayloadsAtOneKey =
 	property.explore(statements, {
@@ -246,13 +246,13 @@ export const aRelationsStringOfCellsIsTheSameForItsRowsInAnyOrderAndRepeatedAndR
  *
  * @limitKind derived
  * @owner test/unit/ir/cells.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 300, what its suite stated before it became a property (test/unit/ir/cells.test.ts:790 at
- *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims
- *   at by construction (cells.fixtures.ts payloadSpaces), and the runner's turns aim a window's cases at distinct pending
- *   situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there
- *   are situations
+ * @derivation floor 75, a quarter of 300, what its suite stated before it became a property
+ *   (test/unit/ir/cells.test.ts:790 at 8cad5bce); steered, one case per situation: each steered case reaches the
+ *   situation its turn aims at by construction (cells.fixtures.ts payloadSpaces), and the runner's turns aim a window's
+ *   cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many
+ *   steered cases as there are situations
  */
 export const aConstantStatesItsPayloadSpacesPointsExactlyPast253AndOneForASpaceOfNone =
 	property.explore(payloadSpaces, {
@@ -310,13 +310,13 @@ export const aRostersCodesLeaveAHoleForEachRemovedHandleNeverReusedUnderEveryHol
  *
  * @limitKind derived
  * @owner test/unit/ir/cells.test.ts's property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 400, what its suite stated before it became a property (test/unit/ir/cells.test.ts:1111 at
- *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims
- *   at by construction (cells.fixtures.ts historySpace), and the runner's turns aim a window's cases at distinct pending
- *   situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there
- *   are situations
+ * @derivation floor 100, a quarter of 400, what its suite stated before it became a property
+ *   (test/unit/ir/cells.test.ts:1111 at 8cad5bce); steered, one case per situation: each steered case reaches the
+ *   situation its turn aims at by construction (cells.fixtures.ts historySpace), and the runner's turns aim a window's
+ *   cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many
+ *   steered cases as there are situations
  */
 export const aRostersCodesKeepEachHandlesCodeThroughRenamesAppendNewHandlesPastEveryCodeMintedAndRefuseAnOrderedRostersReorder =
 	property.explore(historySpace, {

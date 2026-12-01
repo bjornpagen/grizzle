@@ -966,9 +966,9 @@ type SharedFeature =
  *
  * @limitKind derived
  * @owner test/unit/analysis/logical/evidence.fixtures.ts, each harness's property's search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of one property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 1500, its suite's stated count; steered, the property's situations, one case each
+ * @derivation floor 375, a quarter of 1500, its suite's stated count; steered, the property's situations, one case each
  */
 const evidenceRuns = 1500
 

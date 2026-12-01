@@ -79,13 +79,14 @@ export const theClosedMonoidsKeepTheMonoidLawsOnEveryAdmittedCarrier = property.
  *
  * @limitKind derived
  * @owner test/unit/ir/monoid.test.ts's admits property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 400, what its suite stated before it became a property (test/unit/ir/monoid.test.ts:328 at
- *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims at by
- *   construction (admitsAims, an aim for every situation of admitsSituations), and the runner's turns aim a window's
- *   cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many
- *   steered cases as there are situations, where 2000 was the suite's measured coverage count
+ * @derivation floor 100, a quarter of 400, what its suite stated before it became a property
+ *   (test/unit/ir/monoid.test.ts:328 at 8cad5bce); steered, one case per situation: each steered case reaches the
+ *   situation its turn aims at by construction (admitsAims, an aim for every situation of admitsSituations), and the
+ *   runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
+ *   situation is pending after as many steered cases as there are situations, where 2000 was the suite's measured
+ *   coverage count
  */
 export const theClosedMonoidsAdmitExactlyTheCarriersWhoseIdentityAndCombineTheirValidatorsAdmitCountNaturalAlone =
 	property.explore(aimed(admitsCaseGen, admitsAims), {

@@ -59,13 +59,13 @@ import {
  *
  * @limitKind derived
  * @owner test/unit/analysis/physical/soundness.test.ts's plain property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 400, what its suite stated before it became a property
- *   (test/unit/analysis/physical/soundness.test.ts:194 at 8cad5bce); steered, one case per situation: its space is aimed (soundness.fixtures.ts claimAim), each
- *   steered case reaching the situation its turn aims at by construction, and the runner's turns aim a window's cases
- *   at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many
- *   steered cases as there are situations
+ * @derivation floor 100, a quarter of 400, what its suite stated before it became a property
+ *   (test/unit/analysis/physical/soundness.test.ts:194 at 8cad5bce); steered, one case per situation: its space is
+ *   aimed (soundness.fixtures.ts claimAim), each steered case reaching the situation its turn aims at by construction,
+ *   and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so
+ *   no situation is pending after as many steered cases as there are situations
  */
 export const everyPhysicalClaimHoldsOnTheDeliveredRowsGeneratedCasesPlainRealization =
 	property.explore(
@@ -102,13 +102,13 @@ export const everyPhysicalClaimHoldsOnTheDeliveredRowsGeneratedCasesPlainRealiza
  *
  * @limitKind derived
  * @owner test/unit/analysis/physical/soundness.test.ts's deduplicated property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 200, what its suite stated before it became a property
- *   (test/unit/analysis/physical/soundness.test.ts:221 at 8cad5bce); steered, one case per situation: its space is aimed (soundness.fixtures.ts claimAim), each
- *   steered case reaching the situation its turn aims at by construction, and the runner's turns aim a window's cases
- *   at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many
- *   steered cases as there are situations
+ * @derivation floor 50, a quarter of 200, what its suite stated before it became a property
+ *   (test/unit/analysis/physical/soundness.test.ts:221 at 8cad5bce); steered, one case per situation: its space is
+ *   aimed (soundness.fixtures.ts claimAim), each steered case reaching the situation its turn aims at by construction,
+ *   and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so
+ *   no situation is pending after as many steered cases as there are situations
  */
 export const everyPhysicalClaimHoldsOnTheDeliveredRowsGeneratedCasesEveryNodeDeduplicated =
 	property.explore(
@@ -166,9 +166,9 @@ const populationSituations = [
  *
  * @limitKind derived
  * @owner test/unit/analysis/physical/soundness.test.ts's soundness population property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 400, what its suite stated before it became a property
+ * @derivation floor 100, a quarter of 400, what its suite stated before it became a property
  *   (test/unit/analysis/physical/soundness.test.ts:248 at 8cad5bce); steered, one case per situation: its space is
  *   aimed (soundness.fixtures.ts populationAim), each steered case reaching the situation its turn aims at by
  *   construction, and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
@@ -243,13 +243,13 @@ export const everyPhysicalClaimHoldsOnTheDeliveredRowsTheSoundnessPopulationBoth
  *
  * @limitKind derived
  * @owner test/unit/analysis/physical/soundness.test.ts's counterexample roots' property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 80, what its suite stated before it became a property
- *   (test/unit/analysis/physical/soundness.test.ts:291 at 8cad5bce); steered, one case per situation: its space is aimed (soundness.fixtures.ts rootedAim), each
- *   steered case reaching the situation its turn aims at by construction, and the runner's turns aim a window's cases
- *   at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many
- *   steered cases as there are situations
+ * @derivation floor 20, a quarter of 80, what its suite stated before it became a property
+ *   (test/unit/analysis/physical/soundness.test.ts:291 at 8cad5bce); steered, one case per situation: its space is
+ *   aimed (soundness.fixtures.ts rootedAim), each steered case reaching the situation its turn aims at by construction,
+ *   and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so
+ *   no situation is pending after as many steered cases as there are situations
  */
 export const everyPhysicalClaimHoldsOnTheDeliveredRowsTheCounterexampleRootsProjectionsJoinsWitnessesGroupsUnionsBoundsUnderEXISTS =
 	property.explore(
@@ -299,9 +299,9 @@ const noninjectiveSituations = [] as const satisfies ReadonlyArray<
  *
  * @limitKind derived
  * @owner test/unit/analysis/physical/soundness.test.ts's noninjective property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor and its rotating stream
- * @derivation runs 100, what its suite stated before it became a property
+ * @derivation floor 25, a quarter of 100, what its suite stated before it became a property
  *   (test/unit/analysis/physical/soundness.test.ts:327 at 8cad5bce); steered, one case per situation, none: it requires
  *   no situation, so no steered case runs
  */
@@ -341,13 +341,13 @@ const orderSituations = [
  *
  * @limitKind derived
  * @owner test/unit/analysis/physical/soundness.test.ts's conjunct-order property, its search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 400, what its suite stated before it became a property
+ * @derivation floor 100, a quarter of 400, what its suite stated before it became a property
  *   (test/unit/analysis/physical/soundness.test.ts:363 at 8cad5bce); steered, one case per situation: its space is
- *   aimed (soundness.fixtures.ts orderAim), each steered case reaching the situation its turn aims at by
- *   construction, and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
- *   features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ *   aimed (soundness.fixtures.ts orderAim), each steered case reaching the situation its turn aims at by construction,
+ *   and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so
+ *   no situation is pending after as many steered cases as there are situations
  */
 export const neitherAnalysisReadsTheOrderOfAFiltersConjunctsGeneratedCasesEveryFiltersConjunctsReversed =
 	property.explore(

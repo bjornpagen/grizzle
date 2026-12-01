@@ -157,12 +157,12 @@ import type { Table } from "#test/unit/analysis/logical/keys.fixtures.ts"
  *
  * @limitKind derived
  * @owner test/unit/analysis/logical/closure-cost.test.ts, this property's search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 300, the rotating count the property states, unchanged; steered, one case per situation: each
- *   steered case reaches the situation its turn aims at by construction (closure-cost.fixtures.ts closureAim, a case
- *   for every situation), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
- *   features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ * @derivation floor 75, a quarter of 300, the rotating count the property states, unchanged; steered, one case per
+ *   situation: each steered case reaches the situation its turn aims at by construction (closure-cost.fixtures.ts
+ *   closureAim, a case for every situation), and the runner's turns aim a window's cases at distinct pending situations
+ *   (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const aClosureFiresEachRowAsPassesInTableOrderWouldVisitingEachAtMostOnce = property.explore(
 	closureSpace,
@@ -249,12 +249,12 @@ export const aClosureFiresEachRowAsPassesInTableOrderWouldVisitingEachAtMostOnce
  *
  * @limitKind derived
  * @owner test/unit/analysis/logical/closure-cost.test.ts, this property's search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 300, the rotating count the property states, unchanged; steered, one case per situation: each
- *   steered case reaches the situation its turn aims at by construction (closure-cost.fixtures.ts namingAim, a case
- *   for every situation), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
- *   features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ * @derivation floor 75, a quarter of 300, the rotating count the property states, unchanged; steered, one case per
+ *   situation: each steered case reaches the situation its turn aims at by construction (closure-cost.fixtures.ts
+ *   namingAim, a case for every situation), and the runner's turns aim a window's cases at distinct pending situations
+ *   (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const aNamingClosureNamesAndFiresAsPassesInTableOrderWould = property.explore(namingSpace, {
 	needs: {},
@@ -320,12 +320,12 @@ export const aNamingClosureNamesAndFiresAsPassesInTableOrderWould = property.exp
  *
  * @limitKind derived
  * @owner test/unit/analysis/logical/closure-cost.test.ts, this property's search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 300, the rotating count the property states, unchanged; steered, one case per situation: each
- *   steered case reaches the situation its turn aims at by construction (closure-cost.fixtures.ts sharedAim, a case
- *   for every situation), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
- *   features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ * @derivation floor 75, a quarter of 300, the rotating count the property states, unchanged; steered, one case per
+ *   situation: each steered case reaches the situation its turn aims at by construction (closure-cost.fixtures.ts
+ *   sharedAim, a case for every situation), and the runner's turns aim a window's cases at distinct pending situations
+ *   (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const everyClosureOverOneTableAnswersAsAClosureOfATableOfItsOwn = property.explore(
 	sharedSpace,
@@ -415,12 +415,12 @@ export const everyClosureOverOneTableAnswersAsAClosureOfATableOfItsOwn = propert
  *
  * @limitKind derived
  * @owner test/unit/analysis/logical/closure-cost.test.ts, this property's search
- * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
  * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 300, the rotating count the property states, unchanged; steered, one case per situation: each
- *   steered case reaches the situation its turn aims at by construction (closure-cost.fixtures.ts stagedAim, a case
- *   for every situation), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
- *   features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ * @derivation floor 75, a quarter of 300, the rotating count the property states, unchanged; steered, one case per
+ *   situation: each steered case reaches the situation its turn aims at by construction (closure-cost.fixtures.ts
+ *   stagedAim, a case for every situation), and the runner's turns aim a window's cases at distinct pending situations
+ *   (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const aClosureThroughAStageReadsTheRowsHoldingThroughItAlone = property.explore(
 	stagedSpace,
