@@ -10,12 +10,15 @@ import type { Statement } from "#compiler/types/schema/statements.ts"
 import { Id } from "#test/support/ids.ts"
 
 /**
- * How R's primary key stands against the unit U, keyed { k: Id }: leading with k of U's type, with a k of another
- * type, with k second, or with a field of another name.
+ * How R's primary key stands against the unit U, keyed { k: Id, n: int4 }: leading with k and n, of U's types, in the
+ * heading's order or the other; with a k of another type; or with a field of another name.
  */
-export const leads = ["leads", "otherType", "second", "otherName"] as const
+export const leads = ["leads", "reordered", "otherType", "otherName"] as const
 
-/** Two units of one schema, R keyed (k, j): nested headings, one heading under two names, one name over two headings, or apart. */
+/**
+ * Two units of one schema, R keyed (k, j): nested headings, one heading under two names, one name over two headings, or
+ * apart, V over T keyed (j) beside U over R; T keyed (j) beside R under one name over two headings too.
+ */
 export const pairs = ["nested", "sameHeading", "sameName", "apart"] as const
 
 /** Where U is stated beside R: at R's level, or at a level above it. */
@@ -103,10 +106,10 @@ const memberR = (key: (typeof leads)[number]) => {
 	switch (key) {
 		case "leads":
 			return relation("R", { k: Id, n: int4 }, ["k", "n"])
+		case "reordered":
+			return relation("R", { n: int4, k: Id }, ["n", "k"])
 		case "otherType":
 			return relation("R", { k: OtherId, n: int4 }, ["k", "n"])
-		case "second":
-			return relation("R", { n: int4, k: Id }, ["n", "k"])
 		case "otherName":
 			return relation("R", { other: Id, n: int4 }, ["other", "n"])
 	}
@@ -189,13 +192,22 @@ export const schemaOf = (
 	switch (c.kind) {
 		case "member":
 			return {
-				schema: schema("Units", [memberR(c.key)], [unit("U", { k: Id })]),
+				schema: schema("Units", [memberR(c.key)], [unit("U", { k: Id, n: int4 })]),
 				series: undefined,
 				sealed: undefined
 			}
 		case "pair": {
 			const R = relation("R", { k: Id, j: int4 }, ["k", "j"])
-			return { schema: schema("Units", [R], unitsOf(c.pair)), series: undefined, sealed: undefined }
+			const T = relation("T", { j: int4 }, ["j"])
+			return {
+				schema: schema(
+					"Units",
+					c.pair === "apart" || c.pair === "sameName" ? [R, T] : [R],
+					unitsOf(c.pair)
+				),
+				series: undefined,
+				sealed: undefined
+			}
 		}
 		case "level": {
 			const R = relation("R", { k: Id, n: int4 }, ["k", "n"])
@@ -284,7 +296,7 @@ const drawnKey = (key: (typeof seriesKeys)[number]): boolean => {
 export const owns = (c: UnitCase): boolean => {
 	switch (c.kind) {
 		case "member":
-			return true
+			return c.key === "leads" || c.key === "reordered"
 		case "pair":
 			return c.pair === "apart"
 		case "level":
@@ -302,7 +314,9 @@ export const unitOfR = (
 ): { readonly unit: string; readonly fields: ReadonlyArray<string> } | undefined => {
 	switch (c.kind) {
 		case "member":
-			return c.key === "leads" ? { unit: "U", fields: ["k"] } : undefined
+			return c.key === "leads" || c.key === "reordered"
+				? { unit: "U", fields: ["k", "n"] }
+				: undefined
 		case "pair":
 		case "level":
 			return { unit: "U", fields: ["k"] }
@@ -322,3 +336,11 @@ export const seriesLaw: {
 	from: { relation: "S", terms: [{ kind: "pred", field: "number" }], selection: { conjuncts: [] } },
 	to: { relation: "S", terms: [{ kind: "field", field: "number" }], selection: { conjuncts: [] } }
 }
+
+/** The oracle: the members of every unit of a case's schema, where it owns, in the units' order. */
+export const membersOf = (c: UnitCase): ReadonlyArray<string> =>
+	c.kind === "pair" && c.pair === "apart" ? ["R", "T"] : unitOfR(c) === undefined ? [] : ["R"]
+
+/** The refusal of a unit no relation sits under, as ownership states it, for U keyed (k, n). */
+export const emptyUnitRefusal =
+	"unit U holds no relation: no stored relation's primary key leads with its heading (k, n), each field by name and type, in any order; key a relation by it, or remove the unit"

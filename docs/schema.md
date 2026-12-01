@@ -1276,10 +1276,13 @@ export const Assignments = g.schema(
 ```
 
 - **Its members are inferred from their keys.** Every stored relation whose primary key leads with the heading's
-  fields, by name and type in order, sits under the unit: above, `Assigned`, `ClockOpened` and `Invalidated`, and
+  fields, by name and type, in any order, sits under the unit: above, `Assigned`, `ClockOpened` and `Invalidated`, and
   every relation keyed `(number, …)` by an `AssignmentNo`, in this schema or any level above it, which states nothing
   more. No relation is listed, so none that leads with the key can be left out, and a unit's rows lie in one index
-  range of each member. A relation keyed by its fields in another order, or by other fields, is no member.
+  range of each member. A heading is a record, and the unit's lock key is its heading's, so a member keyed `(test, number, …)` under a unit
+  of `{ number, test }` sits under it as one keyed `(number, test, …)` does. A relation keyed by other fields is no
+  member, and a unit no relation sits under is refused at its declaration (`MalformedDescription`, "unit … holds no
+  relation").
 - **An open relation sits in a unit.** A relation is closed by default, its facts inserted, never changed or deleted;
   `mutable(R)` opens it, and is admitted only where R's primary key leads with a unit's heading, so its every update and
   delete is a write of its unit's rows, held under the unit's exclusive borrow. `mutable(R)` over a relation that sits
@@ -1288,7 +1291,7 @@ export const Assignments = g.schema(
 - **Give its key a named domain.** A field of the same name and type that means something else, a user's `number`
   beside an assignment's, joins the unit all the same. That is never wrong, since every writer and reader of the row
   takes the same lock, only coarser than it need be; a domain of the key's own, `AssignmentNo` above, keeps it out.
-- **One unit a relation.** No unit's heading leads with another's, by name and type in order, and two units of one
+- **One unit a relation.** No unit's heading holds another's, by name and type, and two units of one
   heading are refused, `MalformedDescription` naming both: a relation keyed by the longer would sit under both, and a
   lock on the inner key would not exclude a holder of the outer one. So every relation sits under one unit at most.
   One name is one unit: a unit stated twice identically, at two levels or in a fragment and its schema, is one

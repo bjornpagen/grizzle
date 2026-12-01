@@ -169,13 +169,13 @@ export default g.defineConfig({
   `{}`. Two array members of one op and one relation in two strata are refused: merge them into one.
 - Declare the key each family of rows sits under, a sitting, a learner, a package, a workflow's step, as a unit among
   the statements: `unit("Sitting", { number: AssignmentNo })`. Every stored relation whose primary key leads with the
-  heading's fields, by name and type in order, sits under it, at its level or any above, which states nothing more; so
-  lead each member's key with the unit's fields, and give the key a domain of its own,
+  heading's fields, by name and type, in any order, sits under it, at its level or any above, which states nothing
+  more; so lead each member's key with the unit's fields, and give the key a domain of its own,
   `domain<typeof assignmentNoKey>()("AssignmentNo", int8, …)`, since a field of the same name and type that means something else joins the
   unit too, a coarser lock. A write of a unit's rows holds its key exclusively and a read of a unit it does not write
   holds it shared, as generate derives from the ChangeSet: no borrow is written. Refused (`MalformedDescription`): a unit
-  whose heading leads with another's or that another's leads with (no unit nests: each relation sits under one at
-  most), one name over two headings, and a unit stated above a level whose relation leads with its heading (state it at
+  whose heading holds another's or that another's holds (no unit nests: each relation sits under one at
+  most), one name over two headings, a unit no relation sits under, and a unit stated above a level whose relation leads with its heading (state it at
   that level). A gapless number, one past the greatest, is `series(R)` over a relation keyed by one field of a type
   grizzle draws, `natural` or a domain over an integer type (an int4 number keeps its `domain<typeof key>()(…, int4, …)`, whose
   CHECK refuses one past its bound): it states the predecessor law itself and every write of R holds its one lock, the

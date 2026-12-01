@@ -1,12 +1,12 @@
 /**
  * unit(name, heading), sealed(unit(...)) and series(R) at the schema door (schema/own.ts ownUnits): a unit holds exactly
- * the stored relations whose primary key leads with its heading's fields, by name and type in order, each relation under
+ * the stored relations whose primary key leads with its heading's fields, by name and type, in any order, each relation under
  * one unit at most, stated at or below its members' level; every relation under a sealed unit is closed, it is stated
  * one way, sealed or not, and it states its seal law;
  * a series owns over an immutable relation keyed by one field of a type grizzle draws, natural or a domain over an
  * integer (scalar/natural.ts isDrawnType, drawn's rule), and states its predecessor law. The box is every case of five
- * groups: R keyed leading with the unit's field, with a field of its name and another type, with it second, or with a
- * field of another name; two units nested, over one heading, of one name over two headings, or apart; a unit stated at
+ * groups: R keyed leading with the unit's two fields, in its heading's order or the other, with a field of its name and
+ * another type, or with a field of another name, a unit no relation sits under refused at its declaration; two units nested, over one heading, of one name over two headings, or apart; a unit stated at
  * its member's level or above it; a series over a relation keyed by one natural, by one domain over int4 bounded
  * as an int4 serial is, by a natural beside another field, by a bare bigint, or by a domain over a uuid, mutable or
  * not; and a sealed unit over three closed relations, with one of them mutable, over two relations keyed by its key
@@ -28,6 +28,8 @@ import { refused, succeeded, throwsRefused } from "#test/support/assert.ts"
 import { ownInput } from "#test/support/policy.ts"
 import {
 	builds,
+	emptyUnitRefusal,
+	membersOf,
 	caseText,
 	leads,
 	levels,
@@ -105,7 +107,14 @@ export const aUnitHoldsExactlyTheRelationsWhoseKeyLeadsWithItsHeadingOneUnitARel
 					return
 				}
 				if (!owns(c)) {
-					refused(owned, "MalformedDescription", caseText(c))
+					const { reason } = refused(owned, "MalformedDescription", caseText(c))
+					if (c.kind === "member" && reason._tag === "MalformedDescription") {
+						assert.deepEqual(
+							reason.what,
+							{ kind: "prose", sentence: emptyUnitRefusal },
+							"a unit no relation sits under is refused at its declaration"
+						)
+					}
 					return
 				}
 				const schema = succeeded(owned, caseText(c))
@@ -124,7 +133,7 @@ export const aUnitHoldsExactlyTheRelationsWhoseKeyLeadsWithItsHeadingOneUnitARel
 					Arr.flatMap(Arr.fromIterable(schema.units.values()), (u) =>
 						Arr.map(u.members, (m) => m.relation)
 					),
-					expected === undefined ? [] : ["R"],
+					[...membersOf(c)],
 					"the units' members"
 				)
 				if (stated.series !== undefined) {
@@ -138,15 +147,16 @@ export const aUnitHoldsExactlyTheRelationsWhoseKeyLeadsWithItsHeadingOneUnitARel
 			}),
 		oracle: {
 			kind: "specification",
-			name: 'docs/schema.md "Units" restated per case: membership by a key leading with the heading by name and type, no nesting, one name one heading, a unit at or below its members, a sealed unit over closed relations stated one way and stating its seal, a series over an immutable relation keyed by one natural or domain over an integer, stating each number\'s predecessor'
+			name: "docs/schema.md \"Units\" restated per case: membership by a key leading with the heading's fields, by name and type in any order, no empty unit, no nesting, one name one heading, a unit at or below its members, a sealed unit over closed relations stated one way and stating its seal, a series over an immutable relation keyed by one natural or domain over an integer, stating each number's predecessor"
 		},
-		box: "R keyed leading with a unit's field, with its name at another type, with it second, or by another name; two units nested, over one heading, of one name, or apart; a unit at its member's level or above; a series keyed by one natural, by an int4 domain, wide, by a bigint or by a uuid domain, mutable or not; a sealed unit founded, with a mutable member, over two relations keyed by its key alone, or stated both ways",
+		box: "R keyed leading with a unit's two fields in either order, with a field of its name at another type, or by another name; two units nested, over one heading, of one name, or apart; a unit at its member's level or above; a series keyed by one natural, by an int4 domain, wide, by a bigint or by a uuid domain, mutable or not; a sealed unit founded, with a mutable member, over two relations keyed by its key alone, or stated both ways",
 		kept: [],
 		kills: [
 			{
 				file: "packages/engine/src/ir/desc.ts",
-				original: "return key[at] === f.field && type !== undefined && sameFieldType(type, f.type)",
-				replacement: "return key[at] === f.field && type !== undefined",
+				original:
+					"return leading.has(f.field) && type !== undefined && sameFieldType(type, f.type)",
+				replacement: "return leading.has(f.field) && type !== undefined",
 				why: "A key leads with a heading by its fields' names alone (ir/desc.ts leadsWithHeading), so a field of the name at another type joins the unit."
 			},
 			{
@@ -160,6 +170,19 @@ export const aUnitHoldsExactlyTheRelationsWhoseKeyLeadsWithItsHeadingOneUnitARel
 				original: "if (a.st.name === b.st.name) {",
 				replacement: "if (a.st.name === b.st.name && a === b) {",
 				why: "One unit name over two headings admitted (schema/own.ts ownUnits)."
+			},
+			{
+				file: "packages/engine/src/ir/desc.ts",
+				original: "\tconst leading = new Set(key.slice(0, heading.length))\n",
+				replacement:
+					"\tconst leading = new Set(key.slice(0, heading.length).filter((k, at) => k === heading[at]?.field))\n",
+				why: "A key leads with a heading only in the heading's order: R keyed (n, k) sits under no unit of { k, n }, which then holds no relation and is refused, where its lock is the unit's whatever order the key holds them in (qti-pie PullUnit, whose members keyed (store, source) fell outside unit { source, store })."
+			},
+			{
+				file: "packages/engine/src/schema/own.ts",
+				original: "\t\tif (members.length === 0 && level === top) {\n",
+				replacement: "\t\tif (members.length < 0 && level === top) {\n",
+				why: "A unit no relation sits under admitted, silently: a member keyed by another name or type leaves it empty, and the writes it was declared for are refused far from the cause."
 			},
 			{
 				file: "packages/engine/src/schema/own.ts",

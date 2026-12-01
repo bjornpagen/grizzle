@@ -1685,21 +1685,26 @@ const sameFieldType = (a: FieldDesc, b: FieldDesc): boolean => {
 }
 
 /**
- * Whether a key leads with the fields of `heading`, a unit's or another's: its first fields are the heading's, by name
- * and in order, each of the heading's type (`typeOf` a field's type), so every row keyed by it holds the heading's key
- * there. A relation whose primary key leads with a unit's heading sits under the unit, and two units one of whose
- * headings leads with the other's would nest.
+ * Whether a key leads with the fields of `heading`, a unit's or another's: its first fields, as many as the heading
+ * holds, are the heading's fields as a set, in any order, each of the heading's type (`typeOf` a field's type), so every
+ * row keyed by it holds the heading's key there. A heading is a record, its fields no order of their own, and a unit's
+ * lock key is its heading's, so the order its members' keys hold them in is no part of the unit. A relation whose primary
+ * key leads with a unit's heading sits under the unit, and two units one of whose headings holds the other's would nest.
  */
 export const leadsWithHeading = (
 	heading: NonEmptyReadonlyArray<UnitFieldDesc>,
 	key: ReadonlyArray<string>,
 	typeOf: (field: string) => FieldDesc | undefined
-): boolean =>
-	heading.length <= key.length &&
-	heading.every((f, at) => {
-		const type = typeOf(f.field)
-		return key[at] === f.field && type !== undefined && sameFieldType(type, f.type)
-	})
+): boolean => {
+	const leading = new Set(key.slice(0, heading.length))
+	return (
+		heading.length <= key.length &&
+		heading.every((f) => {
+			const type = typeOf(f.field)
+			return leading.has(f.field) && type !== undefined && sameFieldType(type, f.type)
+		})
+	)
+}
 
 /** A contained statement's Description. */
 export type ContainedDesc<L = Located> = Extract<StatementDesc<L>, { readonly kind: "contained" }>

@@ -505,8 +505,8 @@ export interface UnitMember {
 }
 
 /**
- * The fields of `relation`'s primary key that hold the key `heading` names, its first, where they are the heading's by
- * name and type in order (ir/desc.ts leadsWithHeading); none where it does not lead with them. Only a stored relation
+ * The fields of `relation`'s primary key that hold the key `heading` names, its first, in the heading's order, where they
+ * are the heading's by name and type in any order (ir/desc.ts leadsWithHeading); none where it does not lead with them. Only a stored relation
  * has rows a write adds: a closed relation's are its declaration's, and a derived relation's its definition's.
  */
 const leadingFields = (
@@ -525,7 +525,10 @@ const leadingFields = (
 	}
 }
 
-/** Whether one unit's heading leads with the other's, by name and type in order: the two would nest. */
+/**
+ * Whether one unit's heading holds the other's, each field by name and type: the two would nest, since a key can lead
+ * with the shorter's fields and then the longer's rest.
+ */
 const nests = (
 	a: NonEmptyReadonlyArray<UnitFieldDesc>,
 	b: NonEmptyReadonlyArray<UnitFieldDesc>
@@ -534,7 +537,7 @@ const nests = (
 	const types = new Map(long.map((f) => [f.field, f.type] as const))
 	return leadsWithHeading(
 		short,
-		long.map((f) => f.field),
+		short.map((f) => f.field),
 		(f) => types.get(f)
 	)
 }
@@ -546,11 +549,13 @@ const nests = (
  *
  * - one name is one unit: two unit statements of one name and two headings are refused, where one statement stated twice
  *   is one statement;
- * - no unit's heading leads with another's, by name and type in order: a relation keyed by the longer would sit under
+ * - no unit's heading holds another's, by name and type: a relation keyed by the longer would sit under
  *   both, and a lock on the inner key would not exclude a holder of the outer one (two names over one heading alike);
  * - a unit is stated at or below the level of every relation under it, since a process over that level compiles its
  *   writes alone, holding no level above it, and would take none of the unit's locks;
- * - every relation under a sealed unit is closed: founded is closed and sealed.
+ * - every relation under a sealed unit is closed: founded is closed and sealed;
+ * - a unit stated at the schema's highest level holds a relation, since no level above it can: one that holds none is
+ *   refused at its declaration.
  *
  * And the rule every series statement keeps: its relation is immutable, so its numbers only grow by appends.
  */
@@ -605,6 +610,8 @@ const ownUnits = (
 	}
 	const unitOf = new Map<string, UnitMember>()
 	const units = new Map<string, OwnedUnit>()
+	/** The highest level the schema holds: a unit stated there holds no member above it. */
+	const top = levels.reduce((most, l) => Math.max(most, l), 0)
 	for (const { st, level, entry } of declared) {
 		const members: Array<UnitMember> = []
 		for (const name of Object.keys(relations).toSorted(compareStrings)) {
@@ -623,6 +630,13 @@ const ownUnits = (
 			const member: UnitMember = Object.freeze({ unit: st.name, relation: name, fields })
 			members.push(member)
 			unitOf.set(name, member)
+		}
+		if (members.length === 0 && level === top) {
+			refuse(
+				"MalformedDescription",
+				st.loc,
+				`unit ${st.name} holds no relation: no stored relation's primary key leads with its heading (${st.heading.map((f) => f.field).join(", ")}), each field by name and type, in any order; key a relation by it, or remove the unit`
+			)
 		}
 		const parts: UnitParts = {
 			name: st.name,
