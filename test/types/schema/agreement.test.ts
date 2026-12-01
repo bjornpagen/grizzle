@@ -18,13 +18,24 @@ import { schemaKeptBox } from "#test/types/schema/agreement.dictionary.ts"
 
 /**
  * Over drawn schemas and probes, the types infer what the engine describes and refuse exactly what it refuses. Its
- * budget, 48 runs and the runner's 200 steered cases, is the pre-conversion suite's rotating count (48), restored
- * because it costs no more: at TEST_SEED=777, run beside the runner's default of 150, the whole run's process tree took
- * 226.3 CPU-s against 328.9, every situation reached and every kill killed alike (budgets/schemas.*.txt)
- * (~/.cache/grizzle-release/TESTSYS/GZ-TYPES/measure/budgets, 2026-11-16, load 470 to 670).
+ * space is aimed (schemaAimed): a steered case whose turn aims at a pending situation is drawn aimed at it, so the
+ * steered phase reaches every situation the floor left in at most as many cases as there are situations.
+ *
+ * @limitKind derived
+ * @owner test/types/schema/agreement.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its kept cases, its floor, its steered phase and its rotating stream
+ * @derivation runs 48, the pre-conversion suite's rotating count, which cost no more than the runner's default
+ *   (budgets/schemas.*.txt, ~/.cache/grizzle-release/TESTSYS/GZ-TYPES/measure/budgets, 2026-11-16); steered, one case
+ *   per situation: each steered case reaches the situation its turn aims at by construction (schemas.ts drawnAt, every
+ *   decision that reads a situation taking an option that leaves it reachable), and the runner's turns aim a window's
+ *   cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many
+ *   steered cases as there are situations, where the runner's 200 were spent to the cap: sixteen of the 232 situations
+ *   are drawn by fewer than one case in ten and the rarest, unorderedMax, by one in 42 (a census of 1,000 cases on one
+ *   stream: atSwapped one in 29, hasSwapped one in 24, treeIndexWritten one in 22)
  */
 export const schemas = agreement(schemaAimed, {
-	budget: { runs: 48, steered: 200 },
+	budget: { runs: 48, steered: schemaRequired.length },
 	situations: schemaRequired,
 	notes: (c) => c.notes,
 	program: schemaProgram,
@@ -32,26 +43,26 @@ export const schemas = agreement(schemaAimed, {
 	kept: [
 		{
 			token: ReplayToken(
-				"test/types/schema/agreement.test.ts#schemas:7fffffffffffffffffffffffffffffffffffffffffffffffffffffffff.1:1.0.1.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.2.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				"test/types/schema/agreement.test.ts#schemas:-:1.0.1.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.2.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
 			),
 			reason:
-				"a domain over a numeric(7, 2) field, whose descriptor is NumericTypmodField<Numeric> since numeric's host follows its scale (4da9792ba), where the model wrote the bare NumericTypmodField, Numeric | bigint (TEST_SEED=655968417; its token drawn again at the merged tree, whose schemas agreement declares 231 requirements where the token's steering named 243, VALUECELL's deletion of the alternatives pack and probe (271ffecf2) among the twelve gone: the floor's first failure under the kill that forgets numeric's scale)",
+				"a domain over a numeric(7, 2) field, whose descriptor is NumericTypmodField<Numeric> since numeric's host follows its scale (4da9792ba), where the model wrote the bare NumericTypmodField, Numeric | bigint (TEST_SEED=655968417; its token drawn again at the merged tree, whose schemas agreement declares 231 requirements where the token's steering named 243, VALUECELL's deletion of the alternatives pack and probe (271ffecf2) among the twelve gone: the floor's first failure under the kill that forgets numeric's scale; restated unsteered once every requirement had an aim of its own, its tape drawn by the unaimed space as its steered case drew it)",
 			since: "2026-11-19"
 		},
 		{
 			token: ReplayToken(
-				"test/types/schema/agreement.test.ts#schemas:7fffffffffffffffffffffffffffffffffffffffffffffffffffffffff.0:5.0.0.1.0.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.2.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				"test/types/schema/agreement.test.ts#schemas:-:5.0.0.1.0.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.2.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
 			),
 			reason:
-				"a domain over another, Code over Cents, both under the program's one Key: BRAND's KeyApart (97c8891645) refuses it in the types while the engine admits it, TypesDisagreed at case-0.ts:31 (floor 0x70a719f7, case 0, on the merged tree); each pool domain is under a key of its own since",
+				"a domain over another, Code over Cents, both under the program's one Key: BRAND's KeyApart (97c8891645) refuses it in the types while the engine admits it, TypesDisagreed at case-0.ts:31 (floor 0x70a719f7, case 0, on the merged tree); each pool domain is under a key of its own since; restated unsteered once every requirement had an aim of its own",
 			since: "2026-11-27"
 		},
 		{
 			token: ReplayToken(
-				"test/types/schema/agreement.test.ts#schemas:7fffffffffffffffffffffffffffffffffffffffffffffffffffffffff.1:0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.0.1.0.0.0.1.0.0.1.2.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				"test/types/schema/agreement.test.ts#schemas:-:0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.0.1.0.0.0.1.0.0.1.2.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
 			),
 			reason:
-				"a containment of Counts(owner) in Account(owner), Account in the declared unit over its id: NOSETTINGS refuses a probed law over an aggregate whose groups range the units (UnsupportedLawFamily), which no type tracks, and the generator drew it as admitted (floor 0x70a719f7, case 1, behind case 0); now the declared class aggregateAcrossUnits",
+				"a containment of Counts(owner) in Account(owner), Account in the declared unit over its id: NOSETTINGS refuses a probed law over an aggregate whose groups range the units (UnsupportedLawFamily), which no type tracks, and the generator drew it as admitted (floor 0x70a719f7, case 1, behind case 0); now the declared class aggregateAcrossUnits; restated unsteered once every requirement had an aim of its own",
 			since: "2026-11-27"
 		}
 	],

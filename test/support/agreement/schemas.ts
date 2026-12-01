@@ -836,6 +836,124 @@ const refusingKey = (refusing: Refusing): string =>
 const namedOf = (refusing: Refusing): ReadonlyArray<Refused> =>
 	refusing.kind === "structural" ? [] : [refusing.refusal]
 
+/** A situation and those reaching it reaches too: a planted fault's refusals, which its directive names. */
+const notesOf = (note: SchemaNote): ReadonlyArray<SchemaNote> =>
+	isFault(note) ? [note, ...namedOf(refusals[note])] : [note]
+
+const isFault = (note: SchemaNote): note is SchemaFault =>
+	Arr.contains<SchemaNote>(schemaFaults, note)
+
+/**
+ * The situations a base's part leaves reachable, which a drawing aimed at one of them draws the part for: the
+ * aggregates a derived head reads, the derived relation's, a containment probe's, the slots pack's and the closed
+ * relation's of each arity.
+ */
+const derivedAggregates: ReadonlyArray<SchemaNote> = [
+	"derivedSum",
+	"derivedMean",
+	"derivedMin",
+	"derivedMax"
+]
+
+const derivedSituations: ReadonlyArray<SchemaNote> = [
+	"derived",
+	"derivedProbe",
+	"derivedLiteral",
+	"derivedLeft",
+	"derivedRight",
+	"derivedMirrors",
+	"derivedOverLevels",
+	"derivedBoundImport",
+	"derivedDiscriminated",
+	"derivedProjection",
+	"derivedSkipsLevel",
+	"derivedRuled",
+	"derivedNegated",
+	"derivedKeyed",
+	"derivedChecked",
+	"derivedSelectedKey",
+	"parameterizedDefinition",
+	"derivedAtOwnLevel",
+	"derivedInRoot",
+	"finOverDerived",
+	"emptyHead",
+	"headingGroups",
+	"derivedOverBase",
+	"mutableDerived"
+]
+
+/**
+ * What a derived relation over `r` grouped `by` leaves reachable: every derived situation, its aggregates where `r`
+ * has a number its caller writes, and aggregateAcrossUnits where its groups range `r`'s units under `statements`.
+ */
+const derivedReach = (
+	r: RelationSpec,
+	by: string,
+	statements: ReadonlyArray<StatementSpec>,
+	domains: ReadonlyArray<DomainSpec>
+): ReadonlyArray<SchemaNote> => [
+	...derivedSituations,
+	...(Arr.some(r.fields, (f) => f.writing.kind === "caller" && aggregatable(f.type, domains))
+		? derivedAggregates
+		: []),
+	...(acrossUnits(r, by, statements) ? ["aggregateAcrossUnits" as const] : [])
+]
+
+/** What a relation keyed by one field leaves reachable: a containment into it, stated or probed. */
+const containmentSituations: ReadonlyArray<SchemaNote> = [
+	"containment",
+	"containmentProbe",
+	"unkeyedTarget",
+	"sidesDiffer"
+]
+
+const slotSituations: ReadonlyArray<SchemaNote> = [
+	"slots",
+	"slotsMirrors",
+	"slotsSelectedKey",
+	"slotSideProbe",
+	"predSide",
+	"selectedPredSide",
+	"fieldAndPredSide",
+	"predTwice",
+	"predNotNatural",
+	"predUndeclared",
+	"selectedUndeclared",
+	"predClosed",
+	"keyOverClosed",
+	"predOfPred",
+	"slotContainmentProbe",
+	"slotContained",
+	"slotMirrors",
+	"slotArity",
+	"slotMirrorsArity",
+	"slotSwapped",
+	"slotLabel"
+]
+
+/**
+ * What a closed relation keyed by `arity` closed ids leaves reachable: the relation, its arity's form, a role beside it,
+ * a relation generated from it, and its reads, a read of a key prefix short of a field and of two key values swapped
+ * needing two closed ids at least.
+ */
+const closedReach = (arity: 1 | 2 | 3): ReadonlyArray<SchemaNote> => [
+	"closedRelation",
+	closedArityForm[arity],
+	"roleBesideClosed",
+	"generated",
+	"closedReadProbe",
+	"atShort",
+	"atMissing",
+	"atKey",
+	"atWrongHandle",
+	"rowWhole",
+	"hasShort",
+	"hasField",
+	"hasWrongHandle",
+	"echoRoster",
+	...(arity > 1 ? (["rowShort", "atSwapped", "hasSwapped"] as const) : [])
+]
+
 /**
  * A refusal's reason as the agreement compares it: its tag, and for a refusal of a world or a derivation the rule it
  * names, or for a named refusal its message of the one vocabulary (core/refusals.ts), structured data the engine states
@@ -1358,23 +1476,73 @@ const closedKeys = (c: ClosedSpec): ReadonlyArray<Arr.NonEmptyReadonlyArray<stri
 			Arr.flatMap(keys, (k) => Arr.map(roster.handles, (h) => Arr.append(k, h)))
 	)
 /** One case's drawing: its swarm over the constructs, the source its decisions come from, and what it reached. */
+/**
+ * A case's drawing: its source, its swarm, and the situation it aims at, if any. A drawing aimed at a situation takes,
+ * at every decision that reads it (keep, toward, decide), an option that leaves the situation reachable, each decision
+ * stating what each of its options leaves reachable, so the case reaches the situation by construction; a decision
+ * none of whose options reaches it, and every decision of a drawing aimed at nothing, draws as the swarm and the
+ * source say, the floor's and the rotating stream's cases as they always drew.
+ */
 class Drawing {
 	readonly #source: Source
 	readonly #swarm: Swarm<SchemaConstruct>
+	readonly #aim: SchemaNote | undefined
 	readonly reached = new Set<SchemaConstruct | SchemaForm>()
 
-	constructor(source: Source, drawn: Swarm<SchemaConstruct>) {
+	constructor(source: Source, drawn: Swarm<SchemaConstruct>, aim: SchemaNote | undefined) {
 		this.#source = source
 		this.#swarm = drawn
+		this.#aim = aim
 	}
 
-	/** Whether `construct` appears at this place, as the swarm keeps it; noted when it does. */
+	/** Whether the drawing aims at one of `notes`, a fault standing for the refusals its directive names too. */
+	aims(notes: ReadonlyArray<SchemaNote>): boolean {
+		const aim = this.#aim
+		return aim !== undefined && Arr.some(notes, (n) => Arr.contains(notesOf(n), aim))
+	}
+
+	/**
+	 * Whether `construct` appears at this place, as the swarm keeps it; noted when it does. A drawing aimed at the
+	 * construct or at a situation it is needed for keeps it, and one aimed at a situation it bars leaves it out.
+	 */
 	keep(construct: SchemaConstruct): boolean {
-		const kept = this.#source.draw(keep(this.#swarm, construct))
+		return this.keepFor(construct, [], [])
+	}
+
+	/** keep, aimed also at the situations the construct is needed for and away from those it bars. */
+	keepFor(
+		construct: SchemaConstruct,
+		needs: ReadonlyArray<SchemaNote>,
+		bars: ReadonlyArray<SchemaNote>
+	): boolean {
+		const kept = this.aims(bars)
+			? false
+			: this.aims([construct, ...needs]) || this.#source.draw(keep(this.#swarm, construct))
 		if (kept) {
 			this.reached.add(construct)
 		}
 		return kept
+	}
+
+	/** One of `options`, as `from` draws it, or, aimed, one of those that `reaches` says leave the aim reachable. */
+	toward<A>(
+		options: Arr.NonEmptyReadonlyArray<A>,
+		reaches: (option: A) => ReadonlyArray<SchemaNote>
+	): A {
+		return this.decide(() => this.from(options), options, reaches)
+	}
+
+	/**
+	 * A value as `drawn` draws it, or, aimed where one of `options` leaves the aim reachable (`reaches`), one of those:
+	 * a decision whose own draw is no choice among its options (a count, a coin before a choice).
+	 */
+	decide<A>(
+		drawn: () => A,
+		options: Arr.NonEmptyReadonlyArray<A>,
+		reaches: (option: A) => ReadonlyArray<SchemaNote>
+	): A {
+		const toward = Arr.filter(options, (o) => this.aims(reaches(o)))
+		return Arr.isReadonlyArrayNonEmpty(toward) ? this.from(toward) : drawn()
 	}
 
 	note(construct: SchemaConstruct | SchemaForm): void {
@@ -1426,7 +1594,13 @@ const domainBaseOf = (
 	roster: RosterSpec,
 	domains: ReadonlyArray<DomainSpec>
 ): FieldType => {
-	const nested = Arr.isReadonlyArrayNonEmpty(domains) && d.upTo(1) === 1
+	const nested =
+		Arr.isReadonlyArrayNonEmpty(domains) &&
+		d.decide(
+			() => d.upTo(1) === 1,
+			[true, false],
+			(n) => (n ? ["nestedDomain"] : [])
+		)
 	if (nested) {
 		d.note("nestedDomain")
 	}
@@ -1447,10 +1621,16 @@ const domainsOf = (
 	d: Drawing,
 	rosters: Arr.NonEmptyReadonlyArray<RosterSpec>
 ): ReadonlyArray<DomainSpec> => {
-	if (!d.keep("domain")) {
+	if (!d.keepFor("domain", ["nestedDomain"], [])) {
 		return []
 	}
-	const count = 1 + d.upTo(2)
+	const count =
+		1 +
+		d.decide(
+			() => d.upTo(2),
+			[1, 2],
+			() => ["nestedDomain"]
+		)
 	return Arr.reduce(
 		upTo(count, (i) => i),
 		[],
@@ -1484,14 +1664,32 @@ const fieldTypeOf = (
 ): FieldType => {
 	const roster = d.from(rosters).name
 	const integers = Arr.filter(domains, (c) => integerDomain(domains, c.name))
-	const forms: ReadonlyArray<readonly [SchemaConstruct | "plain", () => FieldType]> = [
-		["plain", () => ({ kind: "pg", spelling: d.from(pgSpellings) })],
-		["plain", () => ({ kind: "uuid" })],
-		["regexField", () => ({ kind: "text", pattern: d.from(patterns) })],
+	/**
+	 * Each form: the construct the swarm keeps it by, its type's draw, and what it leaves reachable beside its construct:
+	 * a type no key's (sidesDiffer, a containment's sides apart), a number an aggregate reads (derivedAggregates).
+	 */
+	const forms: ReadonlyArray<
+		readonly [SchemaConstruct | "plain", () => FieldType, ReadonlyArray<SchemaNote>]
+	> = [
+		[
+			"plain",
+			() => ({
+				kind: "pg",
+				spelling: d.toward(pgSpellings, (spelling) => [
+					...(Arr.contains(endpointSpellings, spelling) ? [] : ["sidesDiffer" as const]),
+					...(aggregatable({ kind: "pg", spelling }, domains) ? derivedAggregates : [])
+				])
+			}),
+			["sidesDiffer", ...derivedAggregates]
+		],
+		["plain", () => ({ kind: "uuid" }), ["aggregateAcrossUnits", "keyStatement"]],
+		["regexField", () => ({ kind: "text", pattern: d.from(patterns) }), ["sidesDiffer"]],
 		[
 			"numericField",
 			() => {
-				const [precision, scale] = d.from(numericTypmods)
+				const [precision, scale] = d.toward(numericTypmods, ([, scale]) =>
+					scale === 0 ? ["numericAtScaleZero"] : []
+				)
 				if (scale === 0) {
 					d.note("numericAtScaleZero")
 				}
@@ -1500,13 +1698,14 @@ const fieldTypeOf = (
 					precision,
 					scale
 				}
-			}
+			},
+			["numericAtScaleZero", "sidesDiffer", ...derivedAggregates]
 		],
-		["dateField", () => ({ kind: "date" })],
-		["moneyField", () => ({ kind: "pg", spelling: "money" })],
-		["vectorField", () => ({ kind: "vector", dims: d.from([1, 3, 1536, 16000]) })],
-		["closedIdField", () => ({ kind: "closedId", roster })],
-		["bitsField", () => ({ kind: "bits", roster })],
+		["dateField", () => ({ kind: "date" }), ["sidesDiffer"]],
+		["moneyField", () => ({ kind: "pg", spelling: "money" }), ["sidesDiffer"]],
+		["vectorField", () => ({ kind: "vector", dims: d.from([1, 3, 1536, 16000]) }), ["sidesDiffer"]],
+		["closedIdField", () => ({ kind: "closedId", roster }), ["sidesDiffer"]],
+		["bitsField", () => ({ kind: "bits", roster }), ["sidesDiffer"]],
 		[
 			"rangeField",
 			() => {
@@ -1519,15 +1718,26 @@ const fieldTypeOf = (
 				const width: Width =
 					spelling === "int8" ? { host: "bigint", value: 7n } : { host: "number", value: 7 }
 				return { kind: "range", endpoint, width: d.upTo(1) === 1 ? width : undefined }
-			}
+			},
+			["sidesDiffer"]
 		],
 		...(Arr.isReadonlyArrayNonEmpty(domains)
-			? [["domain", (): FieldType => ({ kind: "domain", name: d.from(domains).name })] as const]
+			? [
+					[
+						"domain",
+						(): FieldType => ({ kind: "domain", name: d.from(domains).name }),
+						["sidesDiffer"]
+					] as const
+				]
 			: [])
 	]
-	const kept = Arr.filter(forms, ([construct]) => construct === "plain" || d.keep(construct))
-	const [, draw] = d.from(
-		Arr.isReadonlyArrayNonEmpty(kept) ? kept : [defined(forms[0], "a plain form")]
+	const kept = Arr.filter(
+		forms,
+		([construct, , reaches]) => construct === "plain" || d.keepFor(construct, reaches, [])
+	)
+	const [, draw] = d.toward(
+		Arr.isReadonlyArrayNonEmpty(kept) ? kept : [defined(forms[0], "a plain form")],
+		([construct, , reaches]) => (construct === "plain" ? reaches : [construct, ...reaches])
 	)
 	return draw()
 }
@@ -1614,7 +1824,15 @@ const relationOf = (
 		writing: callerWriting
 	}))
 	const keyed = Arr.filter(fields, (f) => keyable(f.type, domains))
-	const second = Arr.isReadonlyArrayNonEmpty(keyed) && d.upTo(3) === 0 ? [d.from(keyed).name] : []
+	const second =
+		Arr.isReadonlyArrayNonEmpty(keyed) &&
+		d.decide(
+			() => d.upTo(3) === 0,
+			[false],
+			() => [...containmentSituations, "keyStatement"]
+		)
+			? [d.from(keyed).name]
+			: []
 	return {
 		name,
 		fields: [{ name: "id", type: idType, writing: callerWriting }, ...fields],
@@ -1658,11 +1876,17 @@ const extrasOf = (
 	const aggregates: ReadonlyArray<DerivedExtra> = Arr.isReadonlyArrayNonEmpty(numbers)
 		? upTo(d.upTo(2) + 1, (i) => ({
 				name: `x${i}`,
-				kind: d.from(["sum", "mean", "min", "max"] as const),
+				kind: d.toward(["sum", "mean", "min", "max"] as const, (kind) => [extraForm[kind]]),
 				field: d.from(numbers).name
 			}))
 		: []
-	return d.upTo(1) === 1 ? [...aggregates, { name: "one", kind: "literal" }] : aggregates
+	return d.decide(
+		() => d.upTo(1) === 1,
+		[true, false],
+		(literal) => (literal ? ["derivedLiteral"] : [])
+	)
+		? [...aggregates, { name: "one", kind: "literal" }]
+		: aggregates
 }
 
 /** Key statements over the base's relations: a drawn keyable field or two, other than the primary key. */
@@ -1676,7 +1900,7 @@ const keyStatementsOf = (
 			r.fields,
 			(f) => keyable(f.type, domains) && !Arr.contains(r.key, f.name)
 		)
-		return Arr.isReadonlyArrayNonEmpty(keyed) && d.keep("keyStatement")
+		return Arr.isReadonlyArrayNonEmpty(keyed) && d.keepFor("keyStatement", [], ["unkeyedTarget"])
 			? [
 					{
 						kind: "key",
@@ -1954,33 +2178,58 @@ const rolesOf = (
 
 /** A case's base: its rosters, domains, relations, statements, family, derived relation and roles. */
 const baseOf = (d: Drawing): Base => {
-	const closedArity = d.upTo(2) === 0 ? undefined : d.from([1, 2, 3] as const)
-	const closedApart = closedArity !== undefined && closedArity > 1 && d.upTo(1) === 1
+	const closedArity = d.decide<1 | 2 | 3 | undefined>(
+		() => (d.upTo(2) === 0 ? undefined : d.from([1, 2, 3] as const)),
+		[1, 2, 3],
+		(arity) => (arity === undefined ? [] : closedReach(arity))
+	)
+	const closedApart =
+		closedArity !== undefined &&
+		closedArity > 1 &&
+		d.decide(
+			() => d.upTo(1) === 1,
+			[true, false],
+			(apart) => (apart ? ["atSwapped", "hasSwapped"] : ["secondRoster"])
+		)
 	const rosters: Arr.NonEmptyReadonlyArray<RosterSpec> =
-		closedApart || d.keep("secondRoster") ? rosterPool : [rosterPool[0]]
+		closedApart || d.keepFor("secondRoster", ["unorderedMax"], []) ? rosterPool : [rosterPool[0]]
 	const domains = domainsOf(d, rosters)
-	const own = Arr.map(Arr.take(relationNames, 1 + d.upTo(2)), (name) =>
+	const others = d.decide(
+		() => d.upTo(2),
+		[1, 2],
+		() => ["undeclaredStatementRelation"]
+	)
+	const own = Arr.map(Arr.take(relationNames, 1 + others), (name) =>
 		relationOf(d, name, rosters, domains)
 	)
 	const ordinary: Arr.NonEmptyReadonlyArray<RelationSpec> = [
 		relationOf(d, "Account", rosters, domains),
 		...Arr.drop(own, 1)
 	]
-	const pack = d.keep("ordered")
+	const pack = d.keepFor("ordered", ["finMember"], ["counted", "tree"])
 		? familyPackOf(d, "ordered", d.from(orderedRosters(rosters)))
-		: d.keep("counted")
+		: d.keepFor("counted", [], ["tree"])
 			? familyPackOf(d, "counted", d.from(rosters))
 			: d.keep("tree")
 				? treePack()
 				: undefined
-	const slots: SlotsSpec | undefined =
-		d.upTo(2) === 0
-			? undefined
-			: {
-					roster: d.from(rosters).name,
-					law: d.from(["contained", "mirrors"] as const),
-					selectedKey: d.upTo(1) === 1
-				}
+	const slots: SlotsSpec | undefined = d.decide(
+		() => d.upTo(2) === 0,
+		[false],
+		() => slotSituations
+	)
+		? undefined
+		: {
+				roster: d.from(rosters).name,
+				law: d.toward(["contained", "mirrors"] as const, (law) =>
+					law === "mirrors" ? ["slotsMirrors"] : []
+				),
+				selectedKey: d.decide(
+					() => d.upTo(1) === 1,
+					[true],
+					() => ["slotsSelectedKey"]
+				)
+			}
 	if (slots !== undefined) {
 		d.note("slots")
 		if (slots.law === "mirrors") {
@@ -1995,7 +2244,9 @@ const baseOf = (d: Drawing): Base => {
 		...(pack === undefined ? [] : pack.relations),
 		...(slots === undefined ? [] : slotRelations(slots))
 	]
-	const open = Arr.filter(ordinary, () => d.keep("mutableStatement"))
+	const open = Arr.filter(ordinary, () =>
+		d.keepFor("mutableStatement", ["aggregateAcrossUnits"], ["mutableProbe"])
+	)
 	/** Each mutable relation open: in the unit over its primary key's first field (unitsOver), then mutable. */
 	const mutable: ReadonlyArray<StatementSpec> = [
 		...unitsOver(open),
@@ -2004,8 +2255,16 @@ const baseOf = (d: Drawing): Base => {
 	const groupable = Arr.flatMap(ordinary, (r) =>
 		Arr.flatMap(r.fields, (f) => (keyable(f.type, domains) ? [{ over: r.name, by: f.name }] : []))
 	)
-	const grouped =
-		Arr.isReadonlyArrayNonEmpty(groupable) && d.upTo(3) !== 0 ? d.from(groupable) : undefined
+	const grouped = Arr.isReadonlyArrayNonEmpty(groupable)
+		? d.decide<(typeof groupable)[number] | undefined>(
+				() => (d.upTo(3) !== 0 ? d.from(groupable) : undefined),
+				groupable,
+				(g) =>
+					g === undefined
+						? []
+						: derivedReach(relationNamed(ordinary, g.over), g.by, mutable, domains)
+			)
+		: undefined
 	const derivedSpec: DerivedSpec | undefined =
 		grouped === undefined
 			? undefined
@@ -2805,6 +3064,12 @@ interface Probe {
 	readonly judge: (env: Env) => Verdict
 }
 
+/** What a probe's choice of a fault leaves reachable: the fault it plants, or its construct admitted where it plants none. */
+const plantedBy =
+	(construct: SchemaConstruct) =>
+	(planted: Planted | undefined): ReadonlyArray<SchemaNote> =>
+		planted === undefined ? [construct] : [planted]
+
 /**
  * What the oracle says of a probe: admitted, or refused for a reason, the key its fault's refusal predicts: reasonKey
  * of the engine's CompileError, or `value:<fault>` of a host value's ValueFault.
@@ -2988,14 +3253,10 @@ const ordinaryOf = (base: Base): Arr.NonEmptyReadonlyArray<RelationSpec> => {
  */
 const keyProbe = (d: Drawing, base: Base): Probe => {
 	const spec = relationOf(d, "Probe", base.rosters, base.domains)
-	const fault = d.from<SchemaFault | undefined>([
-		undefined,
-		"emptyKey",
-		"undeclaredKeyField",
-		"repeatedKeyField",
-		"setPrimaryKey",
-		"setKey"
-	])
+	const fault = d.toward<SchemaFault | undefined>(
+		[undefined, "emptyKey", "undeclaredKeyField", "repeatedKeyField", "setPrimaryKey", "setKey"],
+		plantedBy("keyProbe")
+	)
 	const roster = d.from(base.rosters)
 	const declared: RelationSpec =
 		fault === "setPrimaryKey" || fault === "setKey"
@@ -3070,12 +3331,10 @@ const keyProbe = (d: Drawing, base: Base): Probe => {
 const sideProbe = (d: Drawing, base: Base): Probe => {
 	const r = d.from(ordinaryOf(base))
 	const terms = Arr.map(d.some(r.fields), (f) => f.name)
-	const fault = d.from<SchemaFault | undefined>([
-		undefined,
-		"repeatedSideTerm",
-		"emptySide",
-		"undeclaredSideTerm"
-	])
+	const fault = d.toward<SchemaFault | undefined>(
+		[undefined, "repeatedSideTerm", "emptySide", "undeclaredSideTerm"],
+		plantedBy("sideProbe")
+	)
 	const written: ReadonlyArray<string> =
 		fault === "repeatedSideTerm"
 			? [...terms, terms[0]]
@@ -3098,7 +3357,9 @@ const sideProbe = (d: Drawing, base: Base): Probe => {
 /** A roster of drawn handles, none among them, the empty domain both admit, or one planted fault. */
 const rosterProbe = (d: Drawing): Probe => {
 	const handles = d.some(["a", "b", "c"] as const)
-	const shape = d.from(["drawn", "empty", "repeated"] as const)
+	const shape = d.toward(["drawn", "empty", "repeated"] as const, (s) =>
+		s === "repeated" ? ["repeatedHandle"] : ["rosterProbe"]
+	)
 	const fault: SchemaFault | undefined = shape === "repeated" ? "repeatedHandle" : undefined
 	const written: ReadonlyArray<string> =
 		shape === "empty" ? [] : shape === "repeated" ? [...handles, handles[0]] : handles
@@ -3113,7 +3374,11 @@ const rosterProbe = (d: Drawing): Probe => {
 /** A roster's handle: one of its members, or a stranger. */
 const handleProbe = (d: Drawing, base: Base): Probe => {
 	const roster = d.from(base.rosters)
-	const foreign = d.upTo(1) === 1
+	const foreign = d.decide(
+		() => d.upTo(1) === 1,
+		[true, false],
+		(f) => (f ? ["foreignHandle"] : ["handleProbe"])
+	)
 	const handle = foreign ? "Z" : d.from(roster.handles)
 	return {
 		construct: "handleProbe",
@@ -3134,29 +3399,38 @@ const containmentProbe = (d: Drawing, base: Base): Probe | undefined => {
 	if (!Arr.isReadonlyArrayNonEmpty(targets)) {
 		return undefined
 	}
-	const target = d.from(targets)
-	const mirrored = d.upTo(2) === 0
-	const source = d.from(mirrored ? targets : ordinary)
-	const fields = mirrored
-		? [fieldOf(source, source.key[0])]
-		: Arr.filter(source.fields, (f) => f.writing.kind === "caller")
-	const unkeyed = Arr.filter(
-		target.fields,
-		(f) =>
-			f.writing.kind === "caller" &&
-			!keyedAlone(base, target, f.name) &&
-			Arr.some(fields, (g) => sameType(g.type, f.type))
+	const sourcesOf = (mirrored: boolean) => (mirrored ? targets : ordinary)
+	const reachOf = (target: RelationSpec, mirrored: boolean): ReadonlyArray<SchemaNote> =>
+		Arr.flatMap(sourcesOf(mirrored), (source) => containmentReach(base, target, mirrored, source))
+	const target = d.toward(targets, (t) => [...reachOf(t, true), ...reachOf(t, false)])
+	const mirrored = d.decide(
+		() => d.upTo(2) === 0,
+		[true, false],
+		(m) => reachOf(target, m)
 	)
-	const into =
-		Arr.isReadonlyArrayNonEmpty(unkeyed) && d.upTo(2) === 0
-			? d.from(unkeyed)
-			: fieldOf(target, target.key[0])
+	const source = d.toward(sourcesOf(mirrored), (s) => containmentReach(base, target, mirrored, s))
+	const fields = containmentFields(mirrored, source)
+	const unkeyed = unkeyedOf(base, target, fields)
+	const keyField = fieldOf(target, target.key[0])
+	const into = Arr.isReadonlyArrayNonEmpty(unkeyed)
+		? d.decide(
+				() => (d.upTo(2) === 0 ? d.from(unkeyed) : keyField),
+				[keyField, ...unkeyed],
+				(f) => (f === keyField ? ["containmentProbe", "sidesDiffer"] : ["unkeyedTarget"])
+			)
+		: keyField
 	const declaredClass = !keyedAlone(base, target, into.name)
 	const alike = Arr.filter(fields, (f) => sameType(f.type, into.type))
+	const written = Arr.isReadonlyArrayNonEmpty(fields) ? fields : source.fields
 	const field =
-		Arr.isReadonlyArrayNonEmpty(alike) && (declaredClass || d.upTo(1) === 1)
+		Arr.isReadonlyArrayNonEmpty(alike) && declaredClass
 			? d.from(alike)
-			: d.from(Arr.isReadonlyArrayNonEmpty(fields) ? fields : source.fields)
+			: d.decide(
+					() =>
+						Arr.isReadonlyArrayNonEmpty(alike) && d.upTo(1) === 1 ? d.from(alike) : d.from(written),
+					written,
+					(f) => (sameType(f.type, into.type) ? ["containmentProbe"] : ["sidesDiffer"])
+				)
 	const key = into
 	const callee = mirrored ? "Sc.mirrors" : "Sc.contained"
 	return {
@@ -3175,6 +3449,52 @@ const containmentProbe = (d: Drawing, base: Base): Probe | undefined => {
 				])
 			})
 	}
+}
+
+/** The fields of `source` a containment probe states from: its key's first field for a mirror, its caller's else. */
+const containmentFields = (
+	mirrored: boolean,
+	source: RelationSpec
+): Arr.NonEmptyReadonlyArray<FieldSpec> | ReadonlyArray<FieldSpec> =>
+	mirrored
+		? [fieldOf(source, source.key[0])]
+		: Arr.filter(source.fields, (f) => f.writing.kind === "caller")
+
+/** The caller's fields of `target` no key holds alone, each of the type of one of `fields`: a declared class's. */
+const unkeyedOf = (
+	base: Base,
+	target: RelationSpec,
+	fields: ReadonlyArray<FieldSpec>
+): ReadonlyArray<FieldSpec> =>
+	Arr.filter(
+		target.fields,
+		(f) =>
+			f.writing.kind === "caller" &&
+			!keyedAlone(base, target, f.name) &&
+			Arr.some(fields, (g) => sameType(g.type, f.type))
+	)
+
+/**
+ * What a containment probe into `target`, a mirror or not, from `source` leaves reachable: unkeyedTarget where a field
+ * no key holds alone is of a stated field's type, the probe admitted where a stated field is of the target's key's type,
+ * and sidesDiffer where one is not.
+ */
+const containmentReach = (
+	base: Base,
+	target: RelationSpec,
+	mirrored: boolean,
+	source: RelationSpec
+): ReadonlyArray<SchemaNote> => {
+	const fields = containmentFields(mirrored, source)
+	const key = fieldOf(target, target.key[0])
+	const written = Arr.isReadonlyArrayNonEmpty(fields) ? fields : source.fields
+	return [
+		...(Arr.isReadonlyArrayNonEmpty(unkeyedOf(base, target, fields))
+			? ["unkeyedTarget" as const]
+			: []),
+		...(Arr.some(fields, (f) => sameType(f.type, key.type)) ? ["containmentProbe" as const] : []),
+		...(Arr.some(written, (f) => !sameType(f.type, key.type)) ? ["sidesDiffer" as const] : [])
+	]
 }
 
 /** Whether a field alone is a key of its relation: its primary key, or a key statement's side over it alone. */
@@ -3214,17 +3534,27 @@ const unitToOpen = (base: Base, relation: RelationSpec): ReadonlyArray<Leading<F
  * reads.
  */
 const mutableProbe = (d: Drawing, base: Base): Probe => {
-	const target = d.from<
+	const target = d.toward<
 		| { readonly kind: "relation"; readonly relation: RelationSpec; readonly name: string }
 		| { readonly kind: "roster"; readonly name: string }
 		| { readonly kind: "derived"; readonly name: string }
-	>([
-		{ kind: "roster", name: d.from(base.rosters).name },
-		...Arr.flatMap(ordinaryOf(base), (r) =>
-			statesMutable(base, r.name) ? [] : [{ kind: "relation", relation: r, name: r.name } as const]
-		),
-		...(base.derived === undefined ? [] : [{ kind: "derived", name: base.derived.name } as const])
-	])
+	>(
+		[
+			{ kind: "roster", name: d.from(base.rosters).name },
+			...Arr.flatMap(ordinaryOf(base), (r) =>
+				statesMutable(base, r.name)
+					? []
+					: [{ kind: "relation", relation: r, name: r.name } as const]
+			),
+			...(base.derived === undefined ? [] : [{ kind: "derived", name: base.derived.name } as const])
+		],
+		(t) =>
+			t.kind === "roster"
+				? ["mutableClosed"]
+				: t.kind === "derived"
+					? ["mutableDerived"]
+					: ["mutableProbe"]
+	)
 	return {
 		construct: "mutableProbe",
 		refused:
@@ -3284,7 +3614,11 @@ const derivedRecord = (env: Env): Readonly<Record<string, AnyDerived>> => {
  * field; a statement over a relation it does not declare; fin as a member.
  */
 const schemaProbe = (d: Drawing, base: Base): Probe => {
-	const declared = d.some(ordinaryOf(base))
+	const declared = d.decide(
+		() => d.some(ordinaryOf(base)),
+		[[ordinaryOf(base)[0]]],
+		() => (ordinaryOf(base).length > 1 ? ["undeclaredStatementRelation"] : [])
+	)
 	const other = Arr.filter(
 		ordinaryOf(base),
 		(r) =>
@@ -3338,7 +3672,7 @@ const schemaProbe = (d: Drawing, base: Base): Probe => {
 			: []),
 		...(owner === undefined ? [] : [{ ...valid, fault: "finMember", fin: owner } as const])
 	]
-	const planted = d.from(forms)
+	const planted = d.toward(forms, (f) => plantedBy("schemaProbe")(f.fault))
 	const clashText = (name: string) => `Sc.relation(${jsonText(name)}, { clash: Fi.Id }, ["clash"])`
 	return {
 		construct: "schemaProbe",
@@ -3432,7 +3766,7 @@ const roleProbe = (d: Drawing, base: Base): Probe => {
 		{ ...valid, fault: "writeRoster", insert: [d.from(base.rosters).name], write: [] },
 		{ ...valid, fault: "writeStranger", insert: ["Nobody"], write: [] }
 	]
-	const planted = d.from(forms)
+	const planted = d.toward(forms, (f) => plantedBy("roleProbe")(f.fault))
 	const level = base.derived === undefined ? "S" : "Level"
 	const lists = `{ insert: [${quoted(planted.insert)}], write: [${quoted(planted.write)}] }`
 	return {
@@ -3553,13 +3887,23 @@ const definitionSource = (
  * (analysis/theory/query.ts refuseAggregatesAcrossUnits, lane NOSETTINGS's 37b7e030f2 and 51aa55e1f8), a rule no type
  * states.
  */
-const aggregatesAcrossUnits = (base: Base, spec: DerivedSpec): boolean => {
-	const r = relationNamed(base.relations, spec.over)
+const aggregatesAcrossUnits = (base: Base, spec: DerivedSpec): boolean =>
+	acrossUnits(relationNamed(base.relations, spec.over), spec.by, base.statements)
+
+/**
+ * Whether an aggregate of `r` grouped `by` ranges its units under `statements`: `r` in the declared unit over its key's
+ * first field, and its groups by another field.
+ */
+const acrossUnits = (
+	r: RelationSpec,
+	by: string,
+	statements: ReadonlyArray<StatementSpec>
+): boolean => {
 	const [unit] = headingsOver([r])
 	return (
 		unit !== undefined &&
-		Arr.headNonEmpty(r.key) !== spec.by &&
-		Arr.some(base.statements, (s) => s.kind === "unit" && s.heading.name === unit.name)
+		Arr.headNonEmpty(r.key) !== by &&
+		Arr.some(statements, (s) => s.kind === "unit" && s.heading.name === unit.name)
 	)
 }
 
@@ -3581,30 +3925,35 @@ const derivedProbe = (d: Drawing, base: Base): Probe | undefined => {
 		return undefined
 	}
 	const r = relationNamed(base.relations, spec.over)
-	const valid = d.from<DerivedValid>([
-		"overLevels",
-		"boundImport",
-		"discriminated",
-		"projection",
-		"skipsLevel",
-		"ruled",
-		"negated"
-	])
-	const fault =
-		d.upTo(3) === 0
-			? undefined
-			: d.from<DerivedFault | DerivedLaw>([
-					"parameterizedDefinition",
-					"derivedAtOwnLevel",
-					"derivedInRoot",
-					"keyOverDerived",
-					"checkOverDerived",
-					"selectOverDerived",
-					"finOverDerived",
-					"emptyHead",
-					"headingGroups",
-					"derivedOverBase"
-				])
+	const valid = d.toward<DerivedValid>(
+		["overLevels", "boundImport", "discriminated", "projection", "skipsLevel", "ruled", "negated"],
+		(v) => [validForm[v], "derivedProbe"]
+	)
+	const faults: Arr.NonEmptyReadonlyArray<DerivedFault | DerivedLaw> = [
+		"parameterizedDefinition",
+		"derivedAtOwnLevel",
+		"derivedInRoot",
+		"keyOverDerived",
+		"checkOverDerived",
+		"selectOverDerived",
+		"finOverDerived",
+		"emptyHead",
+		"headingGroups",
+		"derivedOverBase"
+	]
+	const fault = d.decide(
+		() => (d.upTo(3) === 0 ? undefined : d.from(faults)),
+		[undefined, ...faults],
+		(f): ReadonlyArray<SchemaNote> =>
+			f === undefined
+				? [validForm[valid], "derivedProbe"]
+				: isDerivedLaw(f)
+					? [
+							lawForm[f],
+							aggregatesAcrossUnits(base, spec) ? "aggregateAcrossUnits" : "derivedProbe"
+						]
+					: [f]
+	)
 	if (fault === undefined) {
 		d.note(validForm[valid])
 	} else if (isDerivedLaw(fault)) {
@@ -4021,7 +4370,10 @@ const derivedSideProbe = (d: Drawing, base: Base): Probe | undefined => {
 		return undefined
 	}
 	const r = relationNamed(base.relations, spec.over)
-	const side = d.from(derivedSides)
+	const side = d.toward(derivedSides, (s) => [
+		sideForm[s],
+		aggregatesAcrossUnits(base, spec) ? "aggregateAcrossUnits" : "derivedProbe"
+	])
 	d.note(sideForm[side])
 	const text = (ids: Ids): ProbeText => {
 		const counted = `Sc.on(${ids(spec.name)}, ${jsonText(spec.by)})`
@@ -4086,13 +4438,20 @@ type PredicateSite = "check" | "select" | "domain"
 const predicateProbe = (d: Drawing, base: Base): Probe => {
 	const r = d.from(ordinaryOf(base))
 	const field = fieldOf(r, r.key[0])
-	const site = d.from<PredicateSite>(["check", "select", "domain"])
-	const parameter = d.upTo(1) === 1
 	const faults: { readonly [P in PredicateSite]: SchemaFault } = {
 		check: "parameterizedCheck",
 		select: "parameterizedSelect",
 		domain: "parameterizedDomain"
 	}
+	const site = d.toward<PredicateSite>(["check", "select", "domain"], (s) => [
+		faults[s],
+		"predicateProbe"
+	])
+	const parameter = d.decide(
+		() => d.upTo(1) === 1,
+		[true, false],
+		(p) => (p ? [faults[site]] : ["predicateProbe"])
+	)
 	const operand = (ids: Ids, self: string): string =>
 		parameter ? `r.param("p", ${ids(r.name)}.fields.${field.name})` : self
 	const statement = (ids: Ids): string => {
@@ -4246,7 +4605,12 @@ const literalOf = (
 const literalProbe = (d: Drawing, base: Base): Probe => {
 	const roster = d.from(base.rosters)
 	const target = d.from(literalTargets)
-	const literal = literalOf(d.from(literalsAt(target)), roster)
+	const literal = literalOf(
+		d.toward(literalsAt(target), (v) =>
+			Arr.contains(literalsOfTarget(target), v) ? ["literalProbe"] : ["literalKind"]
+		),
+		roster
+	)
 	const type = targetType(target, roster.name)
 	const site = d.from(["check", "select", "domain"] as const)
 	return {
@@ -4333,23 +4697,51 @@ const tallyName = "Tally"
  */
 const familyProbe = (d: Drawing, base: Base): Probe => {
 	const unordered = Arr.filter(base.rosters, (r) => r.order === "unordered")
-	const drawn = d.from<
+	const drawn = d.toward<
 		FoldFault | "treeSideWritten" | "countedSide" | "concatFold" | "refinedFold" | undefined
-	>([
-		undefined,
-		undefined,
-		"concatFold",
-		"refinedFold",
-		"countedPair",
-		"monoidMismatch",
-		"endPlanes",
-		"finNotDrawn",
-		"concatCounted",
-		"concatHidden",
-		"domainEnd",
-		"treeSideWritten",
-		"countedSide"
-	])
+	>(
+		[
+			undefined,
+			undefined,
+			"concatFold",
+			"refinedFold",
+			"countedPair",
+			"monoidMismatch",
+			"endPlanes",
+			"finNotDrawn",
+			"concatCounted",
+			"concatHidden",
+			"domainEnd",
+			"treeSideWritten",
+			"countedSide"
+		],
+		(f): ReadonlyArray<SchemaNote> => {
+			switch (f) {
+				case undefined:
+					return ["familyProbe"]
+				case "concatFold":
+				case "refinedFold":
+					return [f, "familyProbe"]
+				case "monoidMismatch":
+					return [
+						f,
+						"concatMismatch",
+						...(Arr.isReadonlyArrayNonEmpty(unordered) ? ["unorderedMax" as const] : [])
+					]
+				case "finNotDrawn":
+					return [f, "finOfKey", "finOfAccumulated"]
+				case "treeSideWritten":
+					return [f, "treeParentWritten", "treeIndexWritten", "familyProbe"]
+				case "countedPair":
+				case "endPlanes":
+				case "concatCounted":
+				case "concatHidden":
+				case "domainEnd":
+				case "countedSide":
+					return [f]
+			}
+		}
+	)
 	const fault = drawn === "concatFold" || drawn === "refinedFold" ? undefined : drawn
 	const refined = drawn === "refinedFold"
 	if (fault === "treeSideWritten") {
@@ -4370,9 +4762,17 @@ const familyProbe = (d: Drawing, base: Base): Probe => {
 			: fault === "concatCounted" || fault === "concatHidden" || drawn === "concatFold" || refined
 				? "concat"
 				: fault === "monoidMismatch"
-					? Arr.isReadonlyArrayNonEmpty(unordered)
-						? d.from(["sum", "or", "concat", "max"] as const)
-						: d.from(["sum", "or", "concat"] as const)
+					? d.toward(
+							Arr.isReadonlyArrayNonEmpty(unordered)
+								? (["sum", "or", "concat", "max"] as const)
+								: (["sum", "or", "concat"] as const),
+							(m) =>
+								m === "max"
+									? ["unorderedMax"]
+									: m === "concat"
+										? ["concatMismatch"]
+										: ["monoidMismatch"]
+						)
 					: fault === "endPlanes"
 						? d.from(["sum", "twos"] as const)
 						: order === "counted"
@@ -4464,7 +4864,13 @@ const foldProbe = (d: Drawing, base: Base, { fault, refined, order, monoid }: Fo
 				return closedType
 		}
 	})()
-	const finOfAccumulated = fault === "finNotDrawn" && d.upTo(1) === 1
+	const finOfAccumulated =
+		fault === "finNotDrawn" &&
+		d.decide(
+			() => d.upTo(1) === 1,
+			[true, false],
+			(a) => [a ? "finOfAccumulated" : "finOfKey"]
+		)
 	if (fault === "finNotDrawn") {
 		d.note(finOfAccumulated ? "finOfAccumulated" : "finOfKey")
 	}
@@ -4775,7 +5181,11 @@ const selectedMemberProbe = (fault: KeptFault): Probe => {
  * drawn, or, a planted fault, one of them its caller's integer.
  */
 const treeProbe = (d: Drawing): Probe => {
-	const written = d.from([undefined, "parent", "at"] as const)
+	const written = d.toward([undefined, "parent", "at"] as const, (w) =>
+		w === undefined
+			? ["familyProbe"]
+			: ["treeSideWritten", w === "parent" ? "treeParentWritten" : "treeIndexWritten"]
+	)
 	if (written !== undefined) {
 		d.note(written === "parent" ? "treeParentWritten" : "treeIndexWritten")
 	}
@@ -5057,7 +5467,7 @@ const fieldProbe = (d: Drawing, base: Base): Probe => {
 		{ fault: "lookAlikeDescriptor", call: { kind: "lookAlike" } },
 		{ fault: "crossSet", call: { kind: "crossSet", roster } }
 	]
-	const fault = d.from(Arr.dedupe(Arr.map(forms, (f) => f.fault)))
+	const fault = d.toward(Arr.dedupe(Arr.map(forms, (f) => f.fault)), plantedBy("fieldProbe"))
 	const ofFault = Arr.filter(forms, (f) => f.fault === fault)
 	const planted = d.from(Arr.isReadonlyArrayNonEmpty(ofFault) ? ofFault : forms)
 	return {
@@ -5084,14 +5494,22 @@ type ClosedRelationForm =
  */
 const closedRelationProbe = (d: Drawing, base: Base): Probe => {
 	const roster = d.from(base.rosters)
-	const form = d.from<ClosedRelationForm>([
-		"valid",
-		"repeatedRow",
-		"rowMissingField",
-		"conflictingRow",
-		"closedKeyNotClosed",
-		"closedFifthArgument"
-	])
+	const form = d.toward<ClosedRelationForm>(
+		[
+			"valid",
+			"repeatedRow",
+			"rowMissingField",
+			"conflictingRow",
+			"closedKeyNotClosed",
+			"closedFifthArgument"
+		],
+		(f) =>
+			f === "valid"
+				? ["closedRelationProbe"]
+				: f === "repeatedRow"
+					? ["closedRepeatedRow", "closedRelationProbe"]
+					: [f]
+	)
 	if (form === "repeatedRow") {
 		d.note("closedRepeatedRow")
 	}
@@ -6113,15 +6531,24 @@ type VectorForm =
 const vectorProbe = (d: Drawing): Probe => {
 	const n = d.from([1, 3, 4])
 	const other = n === 3 ? 4 : 3
-	const form = d.from<VectorForm>([
-		{ fault: undefined, call: "make", buffer: "f32", dims: "number", target: "same" },
-		{ fault: "vectorAssign", call: "make", buffer: "f32", dims: "number", target: "other" },
-		{ fault: "vectorMakeBuffer", call: "make", buffer: "array", dims: "number", target: "same" },
-		{ fault: "vectorDimensionArgument", call: "make", buffer: "f32", dims: "text", target: "same" },
-		{ fault: undefined, call: "from", buffer: "f32" },
-		{ fault: "vectorFromBuffer", call: "from", buffer: d.from(["f64", "array"] as const) },
-		{ fault: "vectorFromOther", call: "from", buffer: "vector" }
-	])
+	const form = d.toward<VectorForm>(
+		[
+			{ fault: undefined, call: "make", buffer: "f32", dims: "number", target: "same" },
+			{ fault: "vectorAssign", call: "make", buffer: "f32", dims: "number", target: "other" },
+			{ fault: "vectorMakeBuffer", call: "make", buffer: "array", dims: "number", target: "same" },
+			{
+				fault: "vectorDimensionArgument",
+				call: "make",
+				buffer: "f32",
+				dims: "text",
+				target: "same"
+			},
+			{ fault: undefined, call: "from", buffer: "f32" },
+			{ fault: "vectorFromBuffer", call: "from", buffer: d.from(["f64", "array"] as const) },
+			{ fault: "vectorFromOther", call: "from", buffer: "vector" }
+		],
+		(f) => plantedBy("valueProbe")(f.fault)
+	)
 	const components = (k: number) =>
 		Arr.map(
 			upTo(k, (i) => i + 1),
@@ -6200,13 +6627,16 @@ const vectorProbe = (d: Drawing): Probe => {
  */
 const uuidProbe = (d: Drawing): Probe => {
 	const canonical = "0193d8f2-7c1e-7000-8000-00000000002a"
-	const form = d.from<readonly [SchemaFault | undefined, string, "literal" | "random"]>([
-		[undefined, canonical, "literal"],
-		[undefined, "0193D8F2-7C1E-7000-8000-00000000002A", "literal"],
-		[undefined, "7d444840-9dc0-41c3-a2f2-55b3f4ffd5d4", "random"],
-		["uuidSpelling", "0193d8f2-7c1e-7000-800000000000002a", "literal"],
-		["uuidSpelling", "0193d8f27c1e7000800000000000002a", "literal"]
-	])
+	const form = d.toward<readonly [SchemaFault | undefined, string, "literal" | "random"]>(
+		[
+			[undefined, canonical, "literal"],
+			[undefined, "0193D8F2-7C1E-7000-8000-00000000002A", "literal"],
+			[undefined, "7d444840-9dc0-41c3-a2f2-55b3f4ffd5d4", "random"],
+			["uuidSpelling", "0193d8f2-7c1e-7000-800000000000002a", "literal"],
+			["uuidSpelling", "0193d8f27c1e7000800000000000002a", "literal"]
+		],
+		([f]) => plantedBy("valueProbe")(f)
+	)
 	const [fault, text, spelled] = form
 	return {
 		construct: "valueProbe",
@@ -6230,12 +6660,15 @@ const uuidProbe = (d: Drawing): Probe => {
 const bitsProbe = (d: Drawing, base: Base): Probe => {
 	const roster = d.from(base.rosters)
 	const handles = d.some(roster.handles)
-	const form = d.from<readonly [SchemaFault | undefined, ReadonlyArray<string>]>([
-		[undefined, handles],
-		[undefined, []],
-		["bitsStranger", [...handles, "Z"]],
-		["bitsRepeated", [...handles, handles[0]]]
-	])
+	const form = d.toward<readonly [SchemaFault | undefined, ReadonlyArray<string>]>(
+		[
+			[undefined, handles],
+			[undefined, []],
+			["bitsStranger", [...handles, "Z"]],
+			["bitsRepeated", [...handles, handles[0]]]
+		],
+		([f]) => plantedBy("valueProbe")(f)
+	)
 	const [fault, written] = form
 	return {
 		construct: "valueProbe",
@@ -6253,14 +6686,19 @@ const bitsProbe = (d: Drawing, base: Base): Probe => {
  * domain, and its descriptor no one type.
  */
 const domainNameProbe = (d: Drawing): Probe => {
-	const form = d.from<readonly [string, ReadonlyArray<string> | "unbounded"]>([
-		['"Cents"', ["Cents"]],
-		['"Cents" | "Dollars"', ["Cents", "Dollars"]],
-		["string", "unbounded"],
-		[`\`\${string}Cents\``, "unbounded"]
-	])
+	const severalOf = (names: ReadonlyArray<string> | "unbounded"): boolean =>
+		names === "unbounded" || names.length > 1
+	const form = d.toward<readonly [string, ReadonlyArray<string> | "unbounded"]>(
+		[
+			['"Cents"', ["Cents"]],
+			['"Cents" | "Dollars"', ["Cents", "Dollars"]],
+			["string", "unbounded"],
+			[`\`\${string}Cents\``, "unbounded"]
+		],
+		([, names]) => (severalOf(names) ? ["domainName"] : ["domainNameProbe"])
+	)
 	const [type, names] = form
-	const several = names === "unbounded" || names.length > 1
+	const several = severalOf(names)
 	return {
 		construct: "domainNameProbe",
 		refused: several ? "domainName" : undefined,
@@ -6348,25 +6786,28 @@ const closedReadProbe = (d: Drawing, base: Base): Probe | undefined => {
 		}
 	})
 	const prefix = Arr.initNonEmpty(full)
-	const form = d.from<ClosedReadForm>([
-		{ fault: undefined, read: "at", key: full },
-		{ fault: "atShort", read: "at", key: prefix },
-		{ fault: "atMissing", read: "at", key: full },
-		{ fault: "atKey", read: "at", key: full },
-		{ fault: "atWrongHandle", read: "at", key: Arr.prepend(Arr.tailNonEmpty(full), "Nope") },
-		...swapped,
-		{ fault: undefined, read: "row", prefix },
-		{ fault: "rowWhole", read: "row", prefix: full },
-		...(Arr.isReadonlyArrayNonEmpty(prefix)
-			? [{ fault: "rowShort", read: "row", prefix: Arr.initNonEmpty(prefix) } as const]
-			: []),
-		{ fault: undefined, read: "has", key: full },
-		{ fault: "hasShort", read: "has", key: prefix },
-		{ fault: "hasField", read: "has", key: Arr.prepend(full, "w") },
-		{ fault: "hasWrongHandle", read: "has", key: Arr.prepend(Arr.tailNonEmpty(full), "Nope") },
-		{ fault: undefined, read: "generated" },
-		{ fault: "echoRoster", read: "generated" }
-	])
+	const form = d.toward<ClosedReadForm>(
+		[
+			{ fault: undefined, read: "at", key: full },
+			{ fault: "atShort", read: "at", key: prefix },
+			{ fault: "atMissing", read: "at", key: full },
+			{ fault: "atKey", read: "at", key: full },
+			{ fault: "atWrongHandle", read: "at", key: Arr.prepend(Arr.tailNonEmpty(full), "Nope") },
+			...swapped,
+			{ fault: undefined, read: "row", prefix },
+			{ fault: "rowWhole", read: "row", prefix: full },
+			...(Arr.isReadonlyArrayNonEmpty(prefix)
+				? [{ fault: "rowShort", read: "row", prefix: Arr.initNonEmpty(prefix) } as const]
+				: []),
+			{ fault: undefined, read: "has", key: full },
+			{ fault: "hasShort", read: "has", key: prefix },
+			{ fault: "hasField", read: "has", key: Arr.prepend(full, "w") },
+			{ fault: "hasWrongHandle", read: "has", key: Arr.prepend(Arr.tailNonEmpty(full), "Nope") },
+			{ fault: undefined, read: "generated" },
+			{ fault: "echoRoster", read: "generated" }
+		],
+		(f) => plantedBy("closedReadProbe")(f.fault)
+	)
 	const field = d.from(["w", "x"] as const)
 	const read = form.fault === "atMissing" ? "nope" : form.fault === "atKey" ? "k1" : field
 	const echoNames = Arr.tailNonEmpty(names)
@@ -6471,14 +6912,22 @@ const doubledPattern = "^[a-c]{0,8}$"
  */
 const generatedProbe = (d: Drawing, base: Base): Probe => {
 	const roster = d.from(base.rosters)
-	const form = d.from<GeneratedForm>([
-		"readsCaller",
-		"refinedGenerated",
-		"generatedReadsGenerated",
-		"generatedWrongType",
-		"generatedDomain",
-		"generatedTwiceNamed"
-	])
+	const form = d.toward<GeneratedForm>(
+		[
+			"readsCaller",
+			"refinedGenerated",
+			"generatedReadsGenerated",
+			"generatedWrongType",
+			"generatedDomain",
+			"generatedTwiceNamed"
+		],
+		(f) =>
+			f === "readsCaller"
+				? ["generatedProbe"]
+				: f === "refinedGenerated"
+					? ["refinedGenerated", "generatedProbe"]
+					: [f]
+	)
 	if (form === "refinedGenerated") {
 		d.note("refinedGenerated")
 	}
@@ -6590,13 +7039,10 @@ type SlotKeyForm =
  * closed id, an ordered family counted by Model's fin. The engine's builders and compilation are the oracle.
  */
 const slotKeyProbe = (d: Drawing): Probe => {
-	const form = d.from<SlotKeyForm>([
-		"slotted",
-		"finOverClosedNotNatural",
-		"slotOverOrdinary",
-		"slotNotClosed",
-		"familyOverClosed"
-	])
+	const form = d.toward<SlotKeyForm>(
+		["slotted", "finOverClosedNotNatural", "slotOverOrdinary", "slotNotClosed", "familyOverClosed"],
+		(f) => (f === "slotted" ? ["slotKeyProbe"] : [f])
+	)
 	const positions = ["p0", "p1", "p2"] as const
 	const versions = [
 		["v0", d.from([1, 2, 3] as const)],
@@ -6851,25 +7297,54 @@ const querying = (build: () => unknown): Verdict =>
  */
 const ruleProbe = (d: Drawing, base: Base): Probe => {
 	const roster = d.from(base.rosters)
-	const form = d.from<RuleForm>([
-		"inSet",
-		"inSetKind",
-		"bind",
-		"partialBind",
-		"strayBinding",
-		"strayNegation",
-		"bindingType",
-		"negatedBindingType",
-		"negationParam",
-		"paramTwice",
-		"attach",
-		"foreignAttach"
-	])
+	const form = d.toward<RuleForm>(
+		[
+			"inSet",
+			"inSetKind",
+			"bind",
+			"partialBind",
+			"strayBinding",
+			"strayNegation",
+			"bindingType",
+			"negatedBindingType",
+			"negationParam",
+			"paramTwice",
+			"attach",
+			"foreignAttach"
+		],
+		(f): ReadonlyArray<SchemaNote> => {
+			switch (f) {
+				case "paramTwice":
+				case "negationParam":
+					return [f, "ruleProbe"]
+				case "bind":
+					return ["bindOuterVariable", "ruleProbe"]
+				case "inSet":
+				case "attach":
+					return ["ruleProbe"]
+				case "inSetKind":
+				case "partialBind":
+				case "strayBinding":
+				case "strayNegation":
+				case "bindingType":
+				case "negatedBindingType":
+				case "foreignAttach":
+					return [f]
+			}
+		}
+	)
 	const target = d.from(literalTargets)
 	const type = targetType(target, roster.name)
 	const kinds: Arr.NonEmptyReadonlyArray<LiteralValue> =
 		form === "inSet" ? literalsOfTarget(target) : literalsAt(target)
-	const literal = literalOf(d.from(kinds), roster)
+	const literal = literalOf(
+		d.toward(kinds, (v) =>
+			form === "inSetKind" && !Arr.contains(literalsOfTarget(target), v)
+				? ["inSetKind"]
+				: ["ruleProbe"]
+		),
+		roster
+	)
 	const domainWay = d.from(["domain var at base", "base var at domain"] as const)
 	if (form === "paramTwice" || form === "negationParam") {
 		d.note(form)
@@ -7178,8 +7653,10 @@ const castTypes = ["int2", "int4", "int8"] as const
  * which the types accept.
  */
 const castProbe = (d: Drawing): Probe => {
-	const from = d.from(castTypes)
-	const to = d.from(castTypes)
+	const from = d.toward(castTypes, (f) => (f === "int8" ? ["castFits"] : ["castProbe", "castFits"]))
+	const to = d.toward(castTypes, (t) =>
+		castTypes.indexOf(t) > castTypes.indexOf(from) ? ["castProbe"] : ["castFits"]
+	)
 	return {
 		construct: "castProbe",
 		refused: "castFits",
@@ -7279,12 +7756,15 @@ const fixedTargetValue = (form: FixedTargetForm, src: AnyRelation, tgt: AnyRelat
  * which no key holds, the declared class unkeyedTarget. The engine's builders and its compilation are the oracle.
  */
 const fixedTargetProbe = (d: Drawing): Probe => {
-	const form = d.from<FixedTargetForm>([
-		{ kind: "valid", form: "fixedByValue" },
-		{ kind: "valid", form: "fixedByTerm" },
-		{ kind: "planted", planted: "repeatedSideTerm" },
-		{ kind: "planted", planted: "unkeyedTarget" }
-	])
+	const form = d.toward<FixedTargetForm>(
+		[
+			{ kind: "valid", form: "fixedByValue" },
+			{ kind: "valid", form: "fixedByTerm" },
+			{ kind: "planted", planted: "repeatedSideTerm" },
+			{ kind: "planted", planted: "unkeyedTarget" }
+		],
+		(f) => (f.kind === "valid" ? [f.form, "fixedTargetProbe"] : [f.planted])
+	)
 	if (form.kind === "valid") {
 		d.note(form.form)
 	}
@@ -7360,36 +7840,39 @@ const slotSideProbe = (d: Drawing, base: Base): Probe | undefined => {
 		selection,
 		terms
 	})
-	const [noted, form] = d.from<readonly [SchemaForm | undefined, SlotSideForm]>([
-		["predSide", { fault: undefined, side: lastSlot }],
+	const [noted, form] = d.toward<readonly [SchemaForm | undefined, SlotSideForm]>(
 		[
-			"selectedPredSide",
-			{ fault: undefined, side: parent(open, [fieldTerm("id"), predTerm("children")]) }
+			["predSide", { fault: undefined, side: lastSlot }],
+			[
+				"selectedPredSide",
+				{ fault: undefined, side: parent(open, [fieldTerm("id"), predTerm("children")]) }
+			],
+			[
+				"fieldAndPredSide",
+				{ fault: undefined, side: parent(undefined, [fieldTerm("children"), predTerm("children")]) }
+			],
+			[
+				undefined,
+				{
+					fault: "predNotNatural",
+					side: parent(undefined, [predTerm(d.from(["label", "size", "kind"] as const))])
+				}
+			],
+			[undefined, { fault: "predUndeclared", side: parent(undefined, [predTerm("nope")]) }],
+			[
+				"predTwice",
+				{
+					fault: "repeatedSideTerm",
+					side: parent(undefined, [predTerm("children"), predTerm("children")])
+				}
+			],
+			[undefined, { fault: "selectedUndeclared", side: parent(open, [fieldTerm("nope")]) }],
+			[undefined, { fault: "predClosed", roster: slots.roster }],
+			[undefined, { fault: "keyOverClosed", roster: slots.roster }],
+			[undefined, { fault: "predOfPred" }]
 		],
-		[
-			"fieldAndPredSide",
-			{ fault: undefined, side: parent(undefined, [fieldTerm("children"), predTerm("children")]) }
-		],
-		[
-			undefined,
-			{
-				fault: "predNotNatural",
-				side: parent(undefined, [predTerm(d.from(["label", "size", "kind"] as const))])
-			}
-		],
-		[undefined, { fault: "predUndeclared", side: parent(undefined, [predTerm("nope")]) }],
-		[
-			"predTwice",
-			{
-				fault: "repeatedSideTerm",
-				side: parent(undefined, [predTerm("children"), predTerm("children")])
-			}
-		],
-		[undefined, { fault: "selectedUndeclared", side: parent(open, [fieldTerm("nope")]) }],
-		[undefined, { fault: "predClosed", roster: slots.roster }],
-		[undefined, { fault: "keyOverClosed", roster: slots.roster }],
-		[undefined, { fault: "predOfPred" }]
-	])
+		([n, f]) => [...(n === undefined ? [] : [n]), ...plantedBy("slotSideProbe")(f.fault)]
+	)
 	if (noted !== undefined) {
 		d.note(noted)
 	}
@@ -7465,32 +7948,35 @@ const slotContainmentProbe = (d: Drawing, base: Base): Probe | undefined => {
 		terms: [predTerm("children")]
 	}
 	const marked: SelectionSpec = { field: "label", value: "last" }
-	const [noted, fault, statement] = d.from<
+	const [noted, fault, statement] = d.toward<
 		readonly [SchemaForm, SchemaFault | undefined, StatementSpec]
-	>([
-		["slotContained", undefined, { kind: "contained", left: lastChildren, right: lastSlot }],
-		["slotMirrors", undefined, { kind: "mirrors", left: lastSlot, right: lastChildren }],
+	>(
 		[
-			"slotArity",
-			"sidesDiffer",
-			{ kind: "contained", left: children(undefined, ["parent", "at"]), right: lastOnly }
+			["slotContained", undefined, { kind: "contained", left: lastChildren, right: lastSlot }],
+			["slotMirrors", undefined, { kind: "mirrors", left: lastSlot, right: lastChildren }],
+			[
+				"slotArity",
+				"sidesDiffer",
+				{ kind: "contained", left: children(undefined, ["parent", "at"]), right: lastOnly }
+			],
+			[
+				"slotMirrorsArity",
+				"sidesDiffer",
+				{ kind: "mirrors", left: children(undefined, ["parent", "at"]), right: lastOnly }
+			],
+			[
+				"slotSwapped",
+				"sidesDiffer",
+				{ kind: "contained", left: children(marked, ["at", "parent"]), right: lastSlot }
+			],
+			[
+				"slotLabel",
+				"sidesDiffer",
+				{ kind: "contained", left: children(undefined, ["label"]), right: lastOnly }
+			]
 		],
-		[
-			"slotMirrorsArity",
-			"sidesDiffer",
-			{ kind: "mirrors", left: children(undefined, ["parent", "at"]), right: lastOnly }
-		],
-		[
-			"slotSwapped",
-			"sidesDiffer",
-			{ kind: "contained", left: children(marked, ["at", "parent"]), right: lastSlot }
-		],
-		[
-			"slotLabel",
-			"sidesDiffer",
-			{ kind: "contained", left: children(undefined, ["label"]), right: lastOnly }
-		]
-	])
+		([n, f]) => [n, ...plantedBy("slotContainmentProbe")(f)]
+	)
 	d.note(noted)
 	return {
 		construct: "slotContainmentProbe",
@@ -7551,20 +8037,26 @@ interface Drawn {
 	readonly reached: ReadonlySet<SchemaConstruct | SchemaForm>
 }
 
-const drawnGen: Gen<Drawn> = (source) => {
-	const d = new Drawing(source, source.draw(swarm(schemaConstructs)))
-	const base = baseOf(d)
-	const probes = Arr.flatMap(probeMakers, ([, make]) =>
-		Arr.flatMap(
-			upTo(d.upTo(1) + 2, (i) => i),
-			() => {
-				const probe = make(d, base)
-				return probe === undefined ? [] : [probe]
-			}
+/** A case drawn aimed at `aim`, or at nothing: its base, its probes and the constructs its drawing reached. */
+const drawnAt =
+	(aim: SchemaNote | undefined): Gen<Drawn> =>
+	(source) => {
+		const d = new Drawing(source, source.draw(swarm(schemaConstructs)), aim)
+		const base = baseOf(d)
+		const probes = Arr.flatMap(probeMakers, ([, make]) =>
+			Arr.flatMap(
+				upTo(d.upTo(1) + 2, (i) => i),
+				() => {
+					const probe = make(d, base)
+					return probe === undefined ? [] : [probe]
+				}
+			)
 		)
-	)
-	return { base, probes, reached: d.reached }
-}
+		return { base, probes, reached: d.reached }
+	}
+
+/** A drawn case, aimed at nothing: as the floor and the rotating stream draw it. */
+const drawnGen: Gen<Drawn> = drawnAt(undefined)
 
 /** A probe as the program states it: its lines, the directive above its statement where the engine refuses it. */
 interface Stated {
@@ -7746,28 +8238,6 @@ const schemaLabel = "types/schema agreement"
 /** A drawn schema with its probes, the engine's description of it, and what it reached. */
 const schemaCases: Gen<SchemaCase> = (source) => caseOf(drawnGen(source))
 
-/**
- * A case reaching unorderedMax, a fold's max over a closed id of an unordered roster, which the engine and the types
- * refuse: a drawn case reaches it only where a family probe plants a monoid's mismatch over a base declaring Tier and
- * draws max among its four monoids, which no witness of the merged tree did (the agreement's floor and steered cases
- * are fixed by its identity). A drawn base declaring both rosters of the pool, and one fold over it planting max's
- * mismatch, its family of either order.
- */
-const unorderedMaxCases: Gen<SchemaCase> = (source) => {
-	const d = new Drawing(source, source.draw(swarm(schemaConstructs)))
-	const base: Base = { ...baseOf(d), rosters: rosterPool }
-	const fold = foldProbe(d, base, {
-		fault: "monoidMismatch",
-		refined: false,
-		order: d.from(["ordered", "counted"] as const),
-		monoid: "max"
-	})
-	return caseOf({ base, probes: [fold], reached: d.reached })
-}
-
-/** The drawn schemas and probes, aimed at the situation no witness of theirs reaches (unorderedMaxCases). */
-export const schemaAimed = aimed(schemaCases, [["unorderedMax", unorderedMaxCases]])
-
 /** The cells of schemaKeptBox, minted as a dictionary in its door (test/types/schema/agreement.dictionary.ts). */
 export const schemaKeptBoxItems = keptFaults
 
@@ -7799,6 +8269,19 @@ export const schemaRequired: Arr.NonEmptyReadonlyArray<SchemaNote> = [
 	...declaredClasses,
 	...namedRefusals
 ]
+
+/**
+ * The drawn schemas and probes, aimed at each required situation: a steered case whose turn aims at a pending
+ * situation is drawn aimed at it (drawnAt), every decision that reads it taking an option that leaves it reachable, so
+ * the steered phase reaches every situation the floor left in at most as many cases as there are situations.
+ */
+export const schemaAimed = aimed(
+	schemaCases,
+	Arr.map(
+		schemaRequired,
+		(note) => [note, (source: Source) => caseOf(drawnAt(note)(source))] as const
+	)
+)
 
 /** The modules the program imports, each spelled as an import specifier relative to the program's directory. */
 interface SchemaEntries {
