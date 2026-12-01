@@ -13,23 +13,31 @@ import {
 	computeKeptRequired,
 	computeProgram,
 	computeReached,
-	computeSituations,
-	computeSteeredCases
+	computeSituations
 } from "#test/support/agreement/compute.ts"
 import { agreement, boxAgreement } from "#test/support/types/batch/agreement.ts"
 import { computeKept } from "#test/types/compute/compute.dictionary.ts"
 
 /**
- * Over drawn cases, the types admit exactly what the engine compiles, name its refusal, and infer its types. Its
- * budget: the runner's own 150 runs, and 1200 steered cases (computeSteeredCases, measured: its 287 situations need
- * 1050). It runs the runner's default budget, not the pre-conversion suite's rotating count (400): at TEST_SEED=777, run
- * beside it, the default's whole process tree took 108.0 CPU-s against the old count's 109.2, both reaching every
- * situation and killing its kill (~/.cache/grizzle-release/TESTSYS/GZ-TYPES/measure/budgets/r2/compute.*.txt,
- * 2026-11-16, load 470 to 670).
+ * Over drawn cases, the types admit exactly what the engine compiles, name its refusal, and infer its types. Its space
+ * is aimed (computeAimed): a steered case whose turn aims at a pending situation is the case constructed to reach it,
+ * so the steered phase reaches every situation the floor left in at most as many cases as there are situations.
+ *
+ * @limitKind derived
+ * @owner test/types/compute/compute.test.ts's compute property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its kept cases, its floor, its steered phase and its rotating stream
+ * @derivation runs 150, the runner's default it ran at, which cost no more than the pre-conversion suite's rotating
+ *   count of 400 (budgets/r2/compute.*.txt, ~/.cache/grizzle-release/TESTSYS/GZ-TYPES/measure, 2026-11-16); steered,
+ *   one case per situation: each steered case reaches the situation its turn aims at by construction (compute.ts
+ *   computeAims, a case for every required situation, derived from the tables that give each construct, note and
+ *   verdict its case), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
+ *   features.ts Turns), so no situation is pending after as many steered cases as there are situations, where 1200
+ *   were measured, a search that needed 1050 and once 750, its aims drawn toward a situation rather than at it
  */
 export const compute = agreement(computeAimed, {
 	situations: computeSituations,
-	budget: { runs: 150, steered: computeSteeredCases },
+	budget: { runs: 150, steered: computeSituations.length },
 	notes: computeReached,
 	program: computeProgram,
 	oracle: {
@@ -55,10 +63,10 @@ export const compute = agreement(computeAimed, {
 		},
 		{
 			token: ReplayToken(
-				"test/types/compute/compute.test.ts#compute:485fedf7daffdfbff973f07fff7db7bff6ea812205d1f203bfdbedb5ffb754000036c50.4c:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0"
+				"test/types/compute/compute.test.ts#compute:-:1k.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.3.0.0.0.4.0.0.0.0.0"
 			),
 			reason:
-				'steered phase at 0x60b58fe0, case 36, shrunk: Logic.le(0, Type.literal(Cell.fields.id, toId("2.50"))), two faults in one case, the literal first and a uuid its field refuses, where the engine stops at the typed literal it builds first and the types name the literal first: a case carries one fault (besideOperand); minted again on main after the cut by the kill it holds, the comparison drawn opposite as any other operand',
+				'steered phase at 0x60b58fe0, case 36, shrunk: Logic.le(0, Type.literal(Cell.fields.id, toId("2.50"))), two faults in one case, the literal first and a uuid its field refuses, where the engine stops at the typed literal it builds first and the types name the literal first: a case carries one fault (besideOperand); minted again on main after the cut by the kill it holds, the comparison drawn opposite as any other operand; minted again unsteered once every situation had a case of its own, the situation its turn aimed at, le, now drawn by its aim: its tape a swarm of le, literal first and typed operand at full weight, the literal 0 first and the operand beside it drawn over the id of Cell as a typed literal, "2.50", which besideOperand keeps as the field',
 			since: "2026-11-30"
 		}
 	],

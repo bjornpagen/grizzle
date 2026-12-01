@@ -281,7 +281,7 @@ const refusalNotes = {
 } as const
 type ComputeRefusal = keyof typeof refusalNotes
 type RefusalNote = (typeof refusalNotes)[ComputeRefusal]
-const computeRefusals: Arr.NonEmptyReadonlyArray<RefusalNote> = [
+const computeRefusals = [
 	"refused: a divisor",
 	"refused: a radicand",
 	"refused: a finite value",
@@ -291,7 +291,7 @@ const computeRefusals: Arr.NonEmptyReadonlyArray<RefusalNote> = [
 	"refused: an endpoint",
 	"refused: no order",
 	"refused: a literal pattern"
-]
+] as const satisfies Arr.NonEmptyReadonlyArray<RefusalNote>
 
 /** The inferences the program asserts of an admitted case, by what the engine typed it. */
 const computeInferences = [
@@ -1209,15 +1209,9 @@ const aimedOperands: {
 	greatest: (d) => exactBeside(d)
 }
 
-/** The exact integer of a smallint's or an integer's sum with itself: of 6 or 11 digits. */
-const exactSum = (d: Drawing): Operand => {
-	const plain: Operand = { kind: "field", field: d.from(["small", "int"] as const) }
-	return { kind: "term", term: { kind: "apply", fn: "add", args: [plain, plain] } }
-}
-
 /**
- * The bigint literals a CASE draws beside an exact integer branch (exactSum): one every exact integer holds, and one of
- * 16 digits, within a bigint and wider than the branch.
+ * The bigint literals a CASE stands beside an exact integer branch (noteAims): one every exact integer holds, and one
+ * of 16 digits, within a bigint and wider than a smallint's exact sum.
  */
 const exactLiterals: Arr.NonEmptyReadonlyArray<Lit> = [
 	{ text: "1n", value: 1n },
@@ -1734,18 +1728,10 @@ type TermKind = (typeof termKinds)[number]
 const castAims = ["narrowing", "domain", "parse", "related"] as const
 type CastAim = (typeof castAims)[number]
 
-/**
- * A term's root: a cast under its aim, a when of one branch, a division by a column read through a heading (its facts
- * its column type's, so admitted or refused as the type declares nonzero), a partial operation over a constant its
- * domain refuses, a CASE of an exact branch beside a bigint literal, which fits it or not, or any other term
- * construct. Each aim and branch is a root of its own, so the floor draws each often enough to meet what it aims at.
- */
+/** A term's root: a cast under its aim, a when of one branch, or any other term construct. */
 type TermRoot =
 	| { readonly kind: "cast"; readonly aim: CastAim }
 	| { readonly kind: "when"; readonly branch: Branch }
-	| { readonly kind: "heading" }
-	| { readonly kind: "domain" }
-	| { readonly kind: "exact literal" }
 	| { readonly kind: "term"; readonly root: Exclude<TermKind, "cast" | "when"> }
 
 /** A term's root of a construct the swarm chose: a cast's aim and a when's branch drawn. */
@@ -1756,23 +1742,8 @@ const termRootOf = (d: Drawing, kind: TermKind): TermRoot =>
 			? { kind: "when", branch: d.from(branches) }
 			: { kind: "term", root: kind }
 
-/** The construct a term's root is, which its case reaches, and the name of its stratum. */
-const termRootName = (root: TermRoot): { readonly feature: TermKind; readonly name: string } => {
-	switch (root.kind) {
-		case "cast":
-			return { feature: "cast", name: `cast: ${root.aim}` }
-		case "when":
-			return { feature: "when", name: `when: ${root.branch}` }
-		case "heading":
-			return { feature: "div", name: headingNote }
-		case "domain":
-			return { feature: "sqrt", name: "a partial operation over a value its domain refuses" }
-		case "exact literal":
-			return { feature: "cond", name: "a literal beside an exact branch" }
-		case "term":
-			return { feature: root.root, name: root.root }
-	}
-}
+/** The construct a term's root is, which its case reaches. */
+const termFeature = (root: TermRoot): TermKind => (root.kind === "term" ? root.root : root.kind)
 
 /**
  * A term of one kind: an operation, a cast under its aim, a range's endpoint, a conditional or a guarded branch of one
@@ -1782,44 +1753,6 @@ const termOf = (d: Drawing, root: TermRoot): TermSpec => {
 	switch (root.kind) {
 		case "cast":
 			return castOf(d, root.aim)
-		case "heading": {
-			const fn = d.from(["div", "mod"] as const)
-			const column = d.from(headColumns)
-			d.note(fn)
-			return {
-				kind: "apply",
-				fn,
-				args: [
-					{ kind: "field", field: headFields[column] },
-					{ kind: "heading", column }
-				]
-			}
-		}
-		case "exact literal": {
-			const exact = exactSum(d)
-			const own: Operand = { kind: "field", field: "int" }
-			return {
-				kind: "cond",
-				p: { kind: "compare", op: "eq", a: own, b: own },
-				whenTrue: exact,
-				otherwise: { kind: "literal", lit: d.from(exactLiterals) }
-			}
-		}
-		case "domain": {
-			const fn = d.from(["sqrt", "power", "quot"] as const)
-			d.note(fn)
-			const refused = Arr.filter(baseDecimals(), (l) => literalRefused(written, "rate", l.value))
-			if (!Arr.isReadonlyArrayNonEmpty(refused)) {
-				throw new Error("the dictionary holds no decimal Rate's domain refuses")
-			}
-			const value: Operand = { kind: "typed", field: "rate", lit: d.from(refused) }
-			return {
-				kind: "apply",
-				fn,
-				args:
-					fn === "sqrt" ? [value] : [value, otherOperand(d, { kind: "field", field: "rate" }, 0)]
-			}
-		}
 		case "when": {
 			const guard = lexicalGuard(
 				d,
@@ -1936,38 +1869,9 @@ type Root =
 	| { readonly kind: "closed"; readonly root: "closed read" }
 	| { readonly kind: "lexical"; readonly root: "lexical form" }
 
-/** Every term's root. */
-const termRoots: Arr.NonEmptyReadonlyArray<TermRoot> = [
-	...Arr.map(castAims, (aim): TermRoot => ({ kind: "cast", aim })),
-	...Arr.map(branches, (branch): TermRoot => ({ kind: "when", branch })),
-	{ kind: "heading" },
-	{ kind: "domain" },
-	{ kind: "exact literal" },
-	...Arr.flatMap(termKinds, (root): ReadonlyArray<TermRoot> =>
-		root === "cast" || root === "when" ? [] : [{ kind: "term", root }]
-	)
-]
-
-/** Every construct, each a root a case may be drawn at. */
-const roots: Arr.NonEmptyReadonlyArray<Root> = [
-	...Arr.map(termRoots, (root): Root => ({ kind: "term", root })),
-	...Arr.map(predKinds, (root): Root => ({ kind: "predicate", root })),
-	...Arr.map(aggregates, (root): Root => ({ kind: "aggregate", root })),
-	...Arr.map(values, (root): Root => ({ kind: "value", root })),
-	...Arr.map(memberFeatures, (root): Root => ({ kind: "member", root })),
-	{ kind: "bytes", root: "byte guard" },
-	{ kind: "digest", root: "digest" },
-	{ kind: "closed", root: "closed read" },
-	{ kind: "lexical", root: "lexical form" }
-]
-
-/** The construct a root is, which a case drawn at it reaches. */
-const featureOfRoot = (root: Root): ComputeFeature =>
-	root.kind === "term" ? termRootName(root.root).feature : root.root
-
 /** A case rooted at one construct. */
 const caseAt = (d: Drawing, root: Root): CaseSpec => {
-	d.note(root.kind === "term" ? termRootName(root.root).feature : root.root)
+	d.note(root.kind === "term" ? termFeature(root.root) : root.root)
 	switch (root.kind) {
 		case "term":
 			return { kind: "term", term: termOf(d, root.root) }
@@ -2923,7 +2827,7 @@ const engineDecides = {
 	overlap: "decided: a match's overlap"
 } as const
 type DecidedNote = (typeof engineDecides)[keyof typeof engineDecides]
-const computeDecided: Arr.NonEmptyReadonlyArray<DecidedNote> = [
+const computeDecided = [
 	"decided: a fit",
 	"decided: a domain",
 	"decided: a lexical form",
@@ -2934,7 +2838,7 @@ const computeDecided: Arr.NonEmptyReadonlyArray<DecidedNote> = [
 	"decided: a pattern's values",
 	"decided: a literal's value",
 	"decided: a number's integrality"
-]
+] as const satisfies Arr.NonEmptyReadonlyArray<DecidedNote>
 
 /**
  * A case both sides refuse, the engine for a domain's predicate, which no type reads, and the types for what the case
@@ -3954,15 +3858,6 @@ interface Drawn {
 	readonly reached: ReadonlySet<ComputeFeature>
 }
 
-/** A case drawn under a swarm over the constructs: rooted where `root` says, or at a construct the swarm chooses. */
-const drawnGen =
-	(root: Option.Option<Root>): Gen<Drawn> =>
-	(source) => {
-		const d = new Drawing(source, source.draw(swarm(computeFeatures)))
-		const spec = Option.isSome(root) ? caseAt(d, root.value) : caseOver(d)
-		return { spec, reached: d.reached }
-	}
-
 /** The columns of Heads a case reads through a query's heading, each once. */
 const headColumnsOf = (spec: CaseSpec): ReadonlyArray<HeadColumn> =>
 	Arr.dedupe(Arr.flatMap(operandsOf(spec), (o) => (o.kind === "heading" ? [o.column] : [])))
@@ -4170,171 +4065,622 @@ const expressionOf = (rendering: Rendering, spec: CaseSpec): string => {
 	}
 }
 
+/** A field of Cell as an operand. */
+const cellAt = (field: FieldName): Operand => ({ kind: "field", field })
+
 /**
- * The situations the drawn cases reach beside the verdicts, Refusals, decisions and inferences: every construct, each
- * admitted but a literal standing first, and each refused but the byte guard, whose casts the types always admit, and
- * the digest, Crypto.sha256 reading a text as it reads bytes into a digest field, which both admit;
- * and a column read through a heading both ways. The kept cases reach the rest (computeKeptRequired).
+ * The JavaScript value a drawn case writes as `text`, the very value it holds: of the dictionary (lits), of a translate's
+ * maps (maps), or a bigint a CASE stands beside an exact branch (exactLiterals).
  */
-const computeRequired: ReadonlyArray<Reached<ComputeNote>> = [
-	...computeFeatures,
-	...computeDecided,
-	[headingNote, "admitted"],
-	[headingNote, "refused"],
-	...exactLiteralNotes,
-	...domainNotes,
-	contestedNote,
-	...Arr.map(
-		Arr.filter(computeFeatures, (f) => f !== "literal first"),
-		(f) => [f, "admitted"] as const
-	),
-	...Arr.map(
-		Arr.filter(computeFeatures, (f) => f !== "byte guard" && f !== "digest"),
-		(f) => [f, "refused"] as const
+const litAt = (text: string): Lit =>
+	Option.getOrThrowWith(
+		Arr.findFirst([...lits, ...maps, ...exactLiterals], (l) => l.text === text),
+		() => new Error(`the dictionary holds no ${text}`)
 	)
+
+/** A JavaScript value of the dictionary as an operand. */
+const literalAt = (text: string): Operand => ({ kind: "literal", lit: litAt(text) })
+
+/** A typed constant of a field, its value the dictionary's `text`. */
+const typedAt = (field: FieldName, text: string): Operand => ({
+	kind: "typed",
+	field,
+	lit: litAt(text)
+})
+
+/** The case's one parameter, of a field's type. */
+const paramAt = (field: FieldName): Operand => ({ kind: "param", name: "p0", field })
+
+/** An operation applied to its operands, as a term. */
+const appliedTo = (fn: ApplyFn, ...args: Arr.NonEmptyReadonlyArray<Operand>): TermSpec => ({
+	kind: "apply",
+	fn,
+	args
+})
+
+/** A term as an operand. */
+const termAt = (term: TermSpec): Operand => ({ kind: "term", term })
+
+/** A case of one term. */
+const termCase = (term: TermSpec): CaseSpec => ({ kind: "term", term })
+
+/** A case of one predicate. */
+const predCase = (pred: PredSpec): CaseSpec => ({ kind: "predicate", pred })
+
+/** A case of a guard used as a predicate. */
+const guardCase = (guard: GuardSpec): CaseSpec => predCase({ kind: "guard", guard })
+
+/** A comparison of two operands, as a case. */
+const comparedCase = (op: Compare, a: Operand, b: Operand): CaseSpec =>
+	predCase({ kind: "compare", op, a, b })
+
+/** A case constructed to reach a situation: its spec, and the constructs it is built of. */
+const aimAt = (spec: CaseSpec, ...reached: ReadonlyArray<ComputeFeature>): Drawn => ({
+	spec,
+	reached: new Set(reached)
+})
+
+/** An operation over `args`, a case reaching the operation. */
+const applyAim = (fn: ApplyFn, ...args: Arr.NonEmptyReadonlyArray<Operand>): Drawn =>
+	aimAt(termCase(appliedTo(fn, ...args)), fn)
+
+/** A comparison, a case reaching it. */
+const compareAim = (op: Compare, a: Operand, b: Operand): Drawn => aimAt(comparedCase(op, a, b), op)
+
+/** A guard over its subject, used as a predicate, a case reaching the guard. */
+const testAim = (test: Test, x: Operand): Drawn => aimAt(guardCase({ kind: "test", test, x }), test)
+
+/** An aggregate over its operand, a case reaching it. */
+const aggregateAim = (fn: AggregateFn, of: Operand): Drawn =>
+	aimAt({ kind: "aggregate", fn, of }, fn)
+
+/** A range's endpoint or width read into a field, a case reaching it. */
+const endpointAim = (fn: "lower" | "upper" | "width", s: Operand, to: FieldName): Drawn =>
+	aimAt(termCase({ kind: "endpoint", fn, s, to }), fn)
+
+/** A cast of an operand into a field's type, as a term. */
+const castTerm = (x: Operand, to: FieldName): TermSpec => ({ kind: "cast", x, to })
+
+/** A when whose guard is `guard`, its branch `body` and its otherwise `otherwise`, as a term. */
+const whenOf = (guard: GuardSpec, body: TermSpec, otherwise: Operand): TermSpec => ({
+	kind: "when",
+	guard,
+	body,
+	otherwise
+})
+
+/** A guard testing a subject. */
+const tested = (test: Test, x: Operand): GuardSpec => ({ kind: "test", test, x })
+
+/** The guarded subject, as a when's branch reads it. */
+const subjectRead: Operand = { kind: "guarded" }
+
+/** A comparison of a field with selfEquality, a condition every row meets, which types nothing. */
+const selfEquality = (field: FieldName): PredSpec => ({
+	kind: "compare",
+	op: "eq",
+	a: cellAt(field),
+	b: cellAt(field)
+})
+
+/** The exact integer a smallint's sum with selfEquality is, of 6 digits. */
+const smallSum: Operand = termAt(appliedTo("add", cellAt("small"), cellAt("small")))
+
+/**
+ * The case each construct is admitted in, by construction: an operation over operands of the family it is defined over
+ * (a partial operation's precondition proved: a divisor that declares nonzero, a constant radicand or power's base, a
+ * when's guard), a cast, an endpoint and a width read from a range into its endpoint's type, a CASE over one type, each
+ * guard and comparison over a type it is defined over, each aggregate over an integer, each host value of its own
+ * type, each member its holder has, and each operand's kind standing where its operation takes it, an other operand a
+ * field of the first's family, itself among them, as kinOf draws one. A decided case, which the types admit and the
+ * engine decides, is admitted as the agreement reads it.
+ */
+const admittedAims: { readonly [F in Exclude<ComputeFeature, "literal first">]: Drawn } = {
+	neg: applyAim("neg", cellAt("int")),
+	abs: applyAim("abs", cellAt("dbl")),
+	sign: applyAim("sign", cellAt("dec")),
+	sqrt: applyAim("sqrt", cellAt("dbl")),
+	ceil: applyAim("ceil", cellAt("dec")),
+	floor: applyAim("floor", cellAt("dec")),
+	round: applyAim("round", cellAt("dec")),
+	trunc: applyAim("trunc", cellAt("dec")),
+	minScale: aimAt(
+		termCase(
+			whenOf(tested("isFinite", cellAt("dec")), appliedTo("minScale", subjectRead), cellAt("int"))
+		),
+		"minScale",
+		"when",
+		"isFinite"
+	),
+	numeric: applyAim("numeric", cellAt("big")),
+	base: applyAim("base", cellAt("int")),
+	charLength: applyAim("charLength", cellAt("body")),
+	octetLength: applyAim("octetLength", cellAt("body")),
+	lowerAscii: applyAim("lowerAscii", cellAt("body")),
+	replaceWhitespace: applyAim("replaceWhitespace", cellAt("word")),
+	collapse: applyAim("collapse", cellAt("word")),
+	cardinality: applyAim("cardinality", cellAt("tones")),
+	singleton: applyAim("singleton", cellAt("hue")),
+	add: applyAim("add", cellAt("int"), literalAt("-1")),
+	sub: applyAim("sub", cellAt("big"), cellAt("big")),
+	mul: applyAim("mul", cellAt("big"), cellAt("big")),
+	div: applyAim("div", cellAt("int"), literalAt("-1")),
+	mod: applyAim("mod", cellAt("divisor"), cellAt("divisor")),
+	quot: applyAim("quot", cellAt("dec"), typedAt("dec", "2n")),
+	rem: applyAim("rem", cellAt("dec"), typedAt("dec", "2n")),
+	gcd: applyAim("gcd", cellAt("dec"), cellAt("dec")),
+	lcm: applyAim("lcm", cellAt("big"), cellAt("big")),
+	power: applyAim("power", typedAt("rate", "1n"), cellAt("rate")),
+	least: applyAim("least", cellAt("int"), cellAt("int")),
+	greatest: applyAim("greatest", cellAt("body"), cellAt("body")),
+	concat: applyAim("concat", cellAt("text"), cellAt("text")),
+	startsWith: applyAim("startsWith", cellAt("text"), cellAt("text")),
+	endsWith: applyAim("endsWith", cellAt("text"), cellAt("text")),
+	cosineDistance: applyAim("cosineDistance", cellAt("wide"), cellAt("wide")),
+	union: applyAim("union", cellAt("tones"), cellAt("tones")),
+	intersection: applyAim("intersection", cellAt("tones"), cellAt("tones")),
+	difference: applyAim("difference", cellAt("tones"), cellAt("tones")),
+	subset: applyAim("subset", cellAt("tones"), cellAt("tones")),
+	disjoint: applyAim("disjoint", cellAt("tones"), cellAt("tones")),
+	translate: applyAim("translate", cellAt("word"), literalAt('"a"'), literalAt('"x"')),
+	widthBucket: applyAim(
+		"widthBucket",
+		termAt(appliedTo("numeric", cellAt("small"))),
+		typedAt("dec", '"0"'),
+		typedAt("dec", "1n"),
+		paramAt("int")
+	),
+	cast: aimAt(termCase(castTerm(cellAt("big"), "epoch")), "cast"),
+	lower: endpointAim("lower", cellAt("dayRange"), "day"),
+	upper: endpointAim("upper", cellAt("intRange"), "int"),
+	width: endpointAim("width", cellAt("intRange"), "int"),
+	cond: aimAt(
+		termCase({
+			kind: "cond",
+			p: selfEquality("epoch"),
+			whenTrue: cellAt("epoch"),
+			otherwise: cellAt("epoch")
+		}),
+		"cond",
+		"eq"
+	),
+	when: aimAt(
+		termCase(
+			whenOf(
+				tested("nonzero", cellAt("big")),
+				appliedTo("mod", cellAt("big"), subjectRead),
+				cellAt("big")
+			)
+		),
+		"when",
+		"nonzero",
+		"mod"
+	),
+	nonzero: testAim("nonzero", cellAt("dbl")),
+	nonnegative: testAim("nonnegative", cellAt("dec")),
+	positive: testAim("positive", cellAt("big")),
+	isFinite: testAim("isFinite", cellAt("dec")),
+	within: aimAt(
+		guardCase({ kind: "within", x: cellAt("dbl"), low: litAt("-1"), high: litAt("7") }),
+		"within"
+	),
+	matches: aimAt(
+		guardCase({ kind: "matches", x: cellAt("word"), pattern: { kind: "lexical", field: "int" } }),
+		"matches"
+	),
+	eq: compareAim("eq", cellAt("int"), cellAt("int")),
+	ne: compareAim("ne", cellAt("hue"), cellAt("hue")),
+	lt: compareAim("lt", cellAt("day"), cellAt("day")),
+	le: compareAim("le", cellAt("dbl"), literalAt("-1")),
+	gt: compareAim("gt", cellAt("rate"), cellAt("rate")),
+	ge: compareAim("ge", cellAt("dec"), cellAt("dec")),
+	between: aimAt(
+		predCase({ kind: "between", a: cellAt("real"), low: literalAt("0.5"), high: literalAt("7") }),
+		"between"
+	),
+	in: aimAt(predCase({ kind: "in", a: cellAt("dbl"), values: [litAt("0")] }), "in"),
+	sum: aggregateAim("sum", cellAt("int")),
+	mean: aggregateAim("mean", cellAt("big")),
+	min: aggregateAim("min", cellAt("big")),
+	max: aggregateAim("max", cellAt("int")),
+	"Numeric.of": aimAt({ kind: "value", ctor: "Numeric.of", lit: litAt("1n") }, "Numeric.of"),
+	"Money.of": aimAt({ kind: "value", ctor: "Money.of", lit: litAt("2n") }, "Money.of"),
+	"catalogue member": aimAt(
+		{ kind: "member", holder: "catalogue", name: "Num.abs" },
+		"catalogue member"
+	),
+	"Numeric member": aimAt({ kind: "member", holder: "Numeric", name: "text" }, "Numeric member"),
+	"parts member": aimAt({ kind: "member", holder: "parts", name: "kind" }, "parts member"),
+	"byte guard": aimAt(
+		{ kind: "bytes", text: "word", target: 8, guard: { kind: "within", low: 1, high: 8 } },
+		"byte guard"
+	),
+	digest: aimAt({ kind: "digest", operand: "content" }, "digest"),
+	"closed read": aimAt(
+		{
+			kind: "closed",
+			value: { kind: "operand", x: { read: "closed", field: "int" } },
+			to: "big",
+			guard: { kind: "none" }
+		},
+		"closed read"
+	),
+	"lexical form": aimAt({ kind: "lexical", field: "dec" }, "lexical form"),
+	"foreign operand": aimAt(termCase(appliedTo("base", cellAt("day"))), "base", "foreign operand"),
+	"same operand": aimAt(
+		termCase(appliedTo("sub", cellAt("big"), cellAt("big"))),
+		"sub",
+		"same operand"
+	),
+	"param operand": aimAt(
+		{ kind: "aggregate", fn: "sum", of: paramAt("int") },
+		"sum",
+		"param operand"
+	),
+	"literal operand": aimAt(
+		termCase(appliedTo("add", cellAt("int"), literalAt("-1"))),
+		"add",
+		"literal operand"
+	),
+	"typed operand": aimAt(
+		{ kind: "aggregate", fn: "sum", of: typedAt("int", "0") },
+		"sum",
+		"typed operand"
+	),
+	"other operand": aimAt(
+		termCase(appliedTo("sub", cellAt("money"), cellAt("money"))),
+		"sub",
+		"other operand"
+	),
+	"computed operand": aimAt(
+		{ kind: "aggregate", fn: "max", of: termAt(appliedTo("round", cellAt("dec"))) },
+		"max",
+		"round",
+		"computed operand"
+	),
+	"based operand": aimAt(
+		termCase(appliedTo("mul", cellAt("big"), termAt(appliedTo("base", cellAt("epoch"))))),
+		"mul",
+		"base",
+		"based operand"
+	)
+}
+
+/**
+ * The case each construct is refused in, by construction: an operation over operands of a family it is not defined
+ * over, or a partial operation whose precondition nothing proves, a literal standing first, a cast PostgreSQL does not
+ * define, an endpoint read into another type, each guard over a type it is not defined over, a comparison of two
+ * types that never meet, an aggregate over a type it has none over, each host value of a value its constructor
+ * refuses, each member its holder lacks, and each operand's kind standing where its operation refuses it.
+ */
+const refusedAims: { readonly [F in Exclude<ComputeFeature, "byte guard" | "digest">]: Drawn } = {
+	neg: applyAim("neg", cellAt("money")),
+	abs: applyAim("abs", cellAt("money")),
+	sign: applyAim("sign", cellAt("text")),
+	sqrt: applyAim("sqrt", cellAt("dec")),
+	ceil: applyAim("ceil", cellAt("epoch")),
+	floor: applyAim("floor", cellAt("dbl")),
+	round: applyAim("round", cellAt("word")),
+	trunc: applyAim("trunc", cellAt("big")),
+	minScale: applyAim("minScale", cellAt("dec")),
+	numeric: applyAim("numeric", cellAt("text")),
+	base: applyAim("base", cellAt("tones")),
+	charLength: applyAim("charLength", cellAt("id")),
+	octetLength: applyAim("octetLength", cellAt("big")),
+	lowerAscii: applyAim("lowerAscii", cellAt("id")),
+	replaceWhitespace: applyAim("replaceWhitespace", cellAt("big")),
+	collapse: applyAim("collapse", cellAt("big")),
+	cardinality: applyAim("cardinality", cellAt("body")),
+	singleton: applyAim("singleton", cellAt("dbl")),
+	add: applyAim("add", cellAt("big"), cellAt("word")),
+	sub: applyAim("sub", cellAt("big"), cellAt("word")),
+	mul: applyAim("mul", cellAt("big"), cellAt("word")),
+	div: applyAim("div", cellAt("int"), cellAt("int")),
+	mod: applyAim("mod", cellAt("dbl"), cellAt("dbl")),
+	quot: applyAim("quot", cellAt("dec"), cellAt("dec")),
+	rem: applyAim("rem", cellAt("big"), cellAt("big")),
+	gcd: applyAim("gcd", cellAt("big"), cellAt("word")),
+	lcm: applyAim("lcm", cellAt("int"), literalAt("7")),
+	power: applyAim("power", cellAt("dec"), cellAt("dec")),
+	least: applyAim("least", cellAt("int"), cellAt("hue")),
+	greatest: applyAim("greatest", cellAt("int"), cellAt("hue")),
+	concat: applyAim("concat", cellAt("id"), cellAt("id")),
+	startsWith: applyAim("startsWith", cellAt("int"), cellAt("int")),
+	endsWith: applyAim("endsWith", cellAt("int"), cellAt("int")),
+	cosineDistance: applyAim("cosineDistance", cellAt("vec"), literalAt("2n")),
+	union: applyAim("union", cellAt("tones"), cellAt("day")),
+	intersection: applyAim("intersection", cellAt("tones"), cellAt("day")),
+	difference: applyAim("difference", cellAt("tones"), cellAt("day")),
+	subset: applyAim("subset", cellAt("tones"), cellAt("day")),
+	disjoint: applyAim("disjoint", cellAt("small"), cellAt("day")),
+	translate: applyAim("translate", cellAt("text"), literalAt("7"), literalAt("2n")),
+	widthBucket: applyAim("widthBucket", cellAt("dec"), cellAt("dec"), cellAt("dec"), paramAt("int")),
+	cast: aimAt(termCase(castTerm(cellAt("dbl"), "day")), "cast"),
+	lower: endpointAim("lower", cellAt("dec"), "big"),
+	upper: endpointAim("upper", cellAt("body"), "intRange"),
+	width: endpointAim("width", cellAt("big"), "small"),
+	cond: aimAt(
+		termCase({
+			kind: "cond",
+			p: selfEquality("int"),
+			whenTrue: cellAt("int"),
+			otherwise: cellAt("tones")
+		}),
+		"cond",
+		"eq"
+	),
+	when: aimAt(
+		termCase(
+			whenOf(tested("nonzero", cellAt("big")), castTerm(subjectRead, "text"), cellAt("text"))
+		),
+		"when",
+		"nonzero",
+		"cast"
+	),
+	nonzero: testAim("nonzero", cellAt("day")),
+	nonnegative: testAim("nonnegative", cellAt("text")),
+	positive: testAim("positive", cellAt("day")),
+	isFinite: testAim("isFinite", cellAt("int")),
+	within: aimAt(
+		guardCase({ kind: "within", x: cellAt("cents"), low: litAt("-1n"), high: litAt("2n") }),
+		"within"
+	),
+	matches: aimAt(
+		guardCase({ kind: "matches", x: cellAt("body"), pattern: literalAt("7") }),
+		"matches"
+	),
+	eq: compareAim("eq", cellAt("big"), cellAt("small")),
+	ne: compareAim("ne", cellAt("big"), cellAt("vec")),
+	lt: compareAim("lt", cellAt("int"), cellAt("hue")),
+	le: compareAim("le", cellAt("small"), cellAt("big")),
+	gt: compareAim("gt", cellAt("big"), cellAt("wide")),
+	ge: compareAim("ge", cellAt("epoch"), cellAt("rate")),
+	between: aimAt(
+		predCase({ kind: "between", a: cellAt("money"), low: literalAt("1n"), high: cellAt("money") }),
+		"between"
+	),
+	in: aimAt(
+		predCase({ kind: "in", a: literalAt("-1"), values: [litAt("-1")] }),
+		"in",
+		"literal first"
+	),
+	sum: aggregateAim("sum", cellAt("day")),
+	mean: aggregateAim("mean", cellAt("day")),
+	min: aggregateAim("min", cellAt("hue")),
+	max: aggregateAim("max", cellAt("day")),
+	"Numeric.of": aimAt({ kind: "value", ctor: "Numeric.of", lit: litAt("1") }, "Numeric.of"),
+	"Money.of": aimAt({ kind: "value", ctor: "Money.of", lit: litAt("0") }, "Money.of"),
+	"catalogue member": aimAt(
+		{ kind: "member", holder: "catalogue", name: "Num.scale" },
+		"catalogue member"
+	),
+	"Numeric member": aimAt({ kind: "member", holder: "Numeric", name: "scale" }, "Numeric member"),
+	"parts member": aimAt({ kind: "member", holder: "parts", name: "minScale" }, "parts member"),
+	"literal first": aimAt(
+		{ kind: "aggregate", fn: "max", of: literalAt("1") },
+		"max",
+		"literal first"
+	),
+	"closed read": aimAt(
+		{
+			kind: "closed",
+			value: { kind: "operand", x: { read: "closed", field: "dec" } },
+			to: "big",
+			guard: { kind: "none" }
+		},
+		"closed read"
+	),
+	"lexical form": aimAt({ kind: "lexical", field: "id" }, "lexical form"),
+	"foreign operand": aimAt(termCase(appliedTo("neg", cellAt("text"))), "neg", "foreign operand"),
+	"same operand": aimAt(
+		termCase(appliedTo("rem", cellAt("big"), cellAt("big"))),
+		"rem",
+		"same operand"
+	),
+	"param operand": aimAt(
+		{ kind: "aggregate", fn: "min", of: paramAt("hue") },
+		"min",
+		"param operand"
+	),
+	"literal operand": aimAt(
+		termCase(appliedTo("lcm", cellAt("int"), literalAt("7"))),
+		"lcm",
+		"literal operand"
+	),
+	"typed operand": aimAt(
+		{ kind: "aggregate", fn: "sum", of: typedAt("vec", "0") },
+		"sum",
+		"typed operand"
+	),
+	"other operand": aimAt(
+		termCase(appliedTo("concat", cellAt("text"), cellAt("id"))),
+		"concat",
+		"other operand"
+	),
+	"computed operand": aimAt(
+		{ kind: "aggregate", fn: "sum", of: termAt(appliedTo("lowerAscii", cellAt("text"))) },
+		"sum",
+		"lowerAscii",
+		"computed operand"
+	),
+	"based operand": aimAt(
+		termCase(appliedTo("add", cellAt("id"), termAt(appliedTo("base", cellAt("id"))))),
+		"add",
+		"base",
+		"based operand"
+	)
+}
+
+/** The notes an aim reaches beside its constructs, each a situation the drawn agreement requires. */
+type AimedNote =
+	| "admitted"
+	| "refused"
+	| "refused: structurally"
+	| (typeof computeRefusals)[number]
+	| Inference
+	| (typeof computeDecided)[number]
+	| (typeof exactLiteralNotes)[number]
+	| DomainNote
+	| ContestedNote
+
+/**
+ * The case each note is reached in, by construction: a verdict of either kind and a structural refusal; each Refusal
+ * at the operation whose precondition, cast or order it names; each inference at an operation it is typed by; each
+ * decision at the construct the engine decides it of; a bigint literal beside a smallint's exact sum, of 1 and of 16
+ * digits; and a constant of Rate its domain refuses at a square root, a power and a quotient, and at a square root
+ * whose precondition it lacks too, which both refuse for different reasons.
+ */
+const noteAims: { readonly [N in AimedNote]: Drawn } = {
+	admitted: admittedAims.neg,
+	refused: refusedAims.neg,
+	"refused: structurally": refusedAims["lexical form"],
+	"refused: a divisor": refusedAims.div,
+	"refused: a radicand": refusedAims.sqrt,
+	"refused: a finite value": aimAt(termCase(castTerm(cellAt("rate"), "small")), "cast"),
+	"refused: a power": refusedAims.power,
+	"refused: a cast": refusedAims.cast,
+	"refused: a literal first": refusedAims["literal first"],
+	"refused: an endpoint": endpointAim("lower", cellAt("dayRange"), "big"),
+	"refused: no order": refusedAims.min,
+	"refused: a literal pattern": aimAt(
+		guardCase({ kind: "matches", x: cellAt("text"), pattern: typedAt("text", "widened") }),
+		"matches",
+		"typed operand"
+	),
+	"an exact integer": admittedAims.neg,
+	"exact money": applyAim("sub", cellAt("money"), cellAt("money")),
+	"a domain kept": admittedAims.cast,
+	"a domain dropped": applyAim("neg", cellAt("rate")),
+	"a guarded partial operation": admittedAims.when,
+	"a guarded parameter": aimAt(
+		termCase(
+			whenOf(
+				tested("nonzero", paramAt("big")),
+				appliedTo("div", cellAt("big"), subjectRead),
+				literalAt("0n")
+			)
+		),
+		"when",
+		"nonzero",
+		"div",
+		"param operand"
+	),
+	"a domain's proved fact": applyAim("div", cellAt("divisor"), { kind: "heading", column: "min" }),
+	"a parameter typed": admittedAims["param operand"],
+	"decided: a fit": aimAt(termCase(castTerm(paramAt("big"), "small")), "cast", "param operand"),
+	"decided: a domain": aimAt(termCase(castTerm(cellAt("text"), "body")), "cast"),
+	"decided: a lexical form": aimAt(termCase(castTerm(cellAt("word"), "day")), "cast"),
+	"decided: a language": aimAt(
+		{ kind: "bytes", text: "text", target: 8, guard: { kind: "none" } },
+		"byte guard"
+	),
+	"decided: a power's range": applyAim(
+		"power",
+		typedAt("dbl", "1"),
+		termAt(appliedTo("base", cellAt("dbl")))
+	),
+	"decided: a text function's place": admittedAims.charLength,
+	"decided: a decimal's digits": aimAt(
+		{ kind: "value", ctor: "Numeric.of", lit: litAt('"x"') },
+		"Numeric.of"
+	),
+	"decided: a pattern's values": aimAt(
+		guardCase({ kind: "matches", x: cellAt("word"), pattern: cellAt("text") }),
+		"matches"
+	),
+	"decided: a literal's value": applyAim("sqrt", typedAt("rate", "2n")),
+	"decided: a number's integrality": aimAt(
+		{ kind: "aggregate", fn: "max", of: typedAt("int", "0.5") },
+		"max",
+		"typed operand"
+	),
+	"a literal beside an exact branch, which fits it": aimAt(
+		termCase({
+			kind: "cond",
+			p: selfEquality("int"),
+			whenTrue: smallSum,
+			otherwise: literalAt("1n")
+		}),
+		"cond"
+	),
+	"a literal beside an exact branch, wider than it": aimAt(
+		termCase({
+			kind: "cond",
+			p: selfEquality("int"),
+			whenTrue: smallSum,
+			otherwise: literalAt("1000000000000000n")
+		}),
+		"cond"
+	),
+	"a radicand its domain refuses": applyAim("sqrt", typedAt("rate", "2n")),
+	"a power's operand its domain refuses": applyAim("power", typedAt("rate", "2n"), paramAt("rate")),
+	"a dividend its domain refuses": applyAim("quot", typedAt("rate", "-1n"), cellAt("rate")),
+	"decided: a domain's value": applyAim("sqrt", typedAt("rate", "-1n"))
+}
+
+/** The case a column read through a heading is admitted and refused in: a division by Heads' min and its sum. */
+const headingAims: { readonly [V in "admitted" | "refused"]: Drawn } = {
+	admitted: noteAims["a domain's proved fact"],
+	refused: applyAim("div", cellAt("big"), { kind: "heading", column: "sum" })
+}
+
+/**
+ * Each situation the drawn agreement requires, with the case that reaches it: both verdicts and a structural refusal,
+ * every Refusal the scalar catalogue names, every inference the program asserts, every construct, every decision, a
+ * column read through a heading both ways, a literal beside an exact branch both ways, a constant its domain refuses at
+ * each partial operation, and every construct under both verdicts but a literal first admitted, which no case is, and
+ * the byte guard and the digest refused, whose casts and digests the types always admit.
+ */
+const computeAims: ReadonlyArray<readonly [Reached<ComputeNote>, Drawn]> = [
+	["admitted", noteAims.admitted],
+	["refused", noteAims.refused],
+	["refused: structurally", noteAims["refused: structurally"]],
+	...Arr.map(computeRefusals, (n) => [n, noteAims[n]] as const),
+	...Arr.map(computeInferences, (n) => [n, noteAims[n]] as const),
+	...Arr.map(
+		computeFeatures,
+		(f) => [f, f === "literal first" ? refusedAims[f] : admittedAims[f]] as const
+	),
+	...Arr.map(computeDecided, (n) => [n, noteAims[n]] as const),
+	[[headingNote, "admitted"], headingAims.admitted],
+	[[headingNote, "refused"], headingAims.refused],
+	...Arr.map(exactLiteralNotes, (n) => [n, noteAims[n]] as const),
+	...Arr.map(domainNotes, (n) => [n, noteAims[n]] as const),
+	[contestedNote, noteAims[contestedNote]],
+	...Arr.map(Rec.toEntries(admittedAims), ([f, aim]) => [[f, "admitted"], aim] as const),
+	...Arr.map(Rec.toEntries(refusedAims), ([f, aim]) => [[f, "refused"], aim] as const)
 ]
 
 /**
  * The situations the drawn cases reach: both verdicts and a structural refusal, every Refusal the scalar catalogue
- * names, every inference the program asserts, and every construct under both verdicts (computeRequired).
+ * names, every inference the program asserts, and every construct under both verdicts (computeAims). The kept cases
+ * reach the rest (computeKeptRequired).
  */
-export const computeSituations: ReadonlyArray<Reached<ComputeNote>> = [
-	"admitted",
-	"refused",
-	"refused: structurally",
-	...computeRefusals,
-	...computeInferences,
-	...computeRequired
-]
+export const computeSituations: ReadonlyArray<Reached<ComputeNote>> = Arr.map(
+	computeAims,
+	([situation]) => situation
+)
 
-const caseGen =
-	(root: Option.Option<Root>): Gen<ComputeCase> =>
-	(source) =>
-		caseOf(drawnGen(root)(source))
+/** A drawn case under a swarm over the constructs: rooted at a construct the swarm chooses. */
+const drawnGen: Gen<Drawn> = (source) => {
+	const d = new Drawing(source, source.draw(swarm(computeFeatures)))
+	return { spec: caseOver(d), reached: d.reached }
+}
 
 /**
  * A drawn term, predicate, aggregate, host value or member read, rooted at a construct its swarm chooses, the engine's
  * verdict on it, and what it reached.
  */
-const computeCases: Gen<ComputeCase> = caseGen(Option.none())
+const computeCases: Gen<ComputeCase> = (source) => caseOf(drawnGen(source))
 
 /**
- * The notes a term root is drawn for beside its construct: a column read through a heading, a partial operation over a
- * value its domain refuses, and a literal beside an exact branch; none for any other root.
- */
-const notesOfRoot = (root: Root): ReadonlyArray<ComputeNote> => {
-	if (root.kind !== "term") {
-		return []
-	}
-	switch (root.root.kind) {
-		case "heading":
-			return [headingNote]
-		case "domain":
-			return [...domainNotes, "decided: a domain's value", "decided: a literal's value"]
-		case "exact literal":
-			return exactLiteralNotes
-		case "cast":
-		case "when":
-		case "term":
-			return []
-	}
-}
-
-/**
- * The constructs a requirement that names none is drawn toward: a Refusal at the operations whose guard or cast it
- * names, an inference or a decision at the constructs that make it, and a CASE or a LEAST or GREATEST of a family's
- * exact and plain values at those constructs.
- */
-const constructsOf: { readonly [N in ComputeNote]?: ReadonlyArray<ComputeFeature> } = {
-	"refused: a divisor": ["div", "quot", "rem", "mod"],
-	"refused: a radicand": ["sqrt"],
-	"refused: a finite value": ["minScale", "cast"],
-	"refused: a power": ["power"],
-	"refused: a cast": ["cast"],
-	"refused: an endpoint": ["width", "lower", "upper"],
-	"refused: no order": ["lt", "le", "gt", "ge", "between", "least", "greatest", "min", "max"],
-	"refused: a literal pattern": ["matches"],
-	"exact money": ["add", "sub"],
-	"a guarded partial operation": ["when"],
-	"a guarded parameter": ["when"],
-	"decided: a domain": ["cast"],
-	"decided: a lexical form": ["cast"],
-	"decided: a language": ["byte guard"],
-	"decided: a power's range": ["power", "when"],
-	"decided: a text function's place": ["octetLength", "replaceWhitespace", "charLength", "concat"],
-	"decided: a decimal's digits": ["quot", "rem", "Numeric.of"],
-	"decided: a pattern's values": ["matches"],
-	"a CASE of an exact branch first beside a plain one": ["cond", "when"],
-	"a CASE of a plain branch first beside an exact one": ["cond", "when"],
-	"LEAST or GREATEST of an exact operand first beside a plain one": ["least", "greatest"],
-	"LEAST or GREATEST of a plain operand first beside an exact one": ["least", "greatest"]
-}
-
-/**
- * The roots a requirement is reached from: each root whose construct the requirement names, alone or in a pair, whose
- * own notes it names, or whose construct a note it names is drawn toward (constructsOf).
- */
-const rootsOf = (situation: Reached<ComputeNote>): ReadonlyArray<Root> => {
-	const named: ReadonlyArray<ComputeNote> = typeof situation === "string" ? [situation] : situation
-	const toward = new Set<ComputeNote>(Arr.flatMap(named, (n) => constructsOf[n] ?? []))
-	return Arr.filter(
-		roots,
-		(root) =>
-			Arr.contains<ComputeNote>(named, featureOfRoot(root)) ||
-			toward.has(featureOfRoot(root)) ||
-			Arr.some(notesOfRoot(root), (n) => Arr.contains(named, n))
-	)
-}
-
-/** A case rooted at one of `at`, drawn. */
-const rootedAt =
-	(at: Arr.NonEmptyReadonlyArray<Root>): Gen<ComputeCase> =>
-	(source) =>
-		caseGen(Option.some(source.draw(element(at))))(source)
-
-/**
- * How many steered cases the drawn scalar agreement's search may run while a required situation is unreached: its
- * 287 situations are more than the runner's witnesses reach one each (a floor of 38 and a steered phase of 200), since
- * an aimed window aims its cases at distinct pending situations.
- *
- * @limitKind measured
- * @owner the scalar type/engine agreement (test/types/compute/compute.test.ts)
- * @unit steered cases
- * @scope the steered phase of the drawn scalar agreement's search, aimed by computeAimed, its windows of 150 cases
- *   (typeWindow), on the steered stream its property's identity fixes; the phase ends once every required situation is
- *   reached
- * @evidence ~/.cache/grizzle-release/REDFIX-logs/compute-steered-run-at-3000.txt: toolchain-test run
- *   test/types/compute/compute.test.ts#compute with this limit set to 3000, its report line naming the steered cases the
- *   search ran; compute-steered-run-at-900.txt beside it, the same search at the limit before
- * @observed 2026-11-20, 01:36 to 01:41 UTC
- * @environment cassowary, Ubuntu 26.04 arm64, 64 cores, Node 26.13.1, toolchain d3a4a60, grizzle baca0c86b with the
- *   digest of a text admitted (Crypto.sha256 over a text since b9cf96fa9); load average 7 to 30 from other sessions
- * @workload the drawn scalar agreement over computeAimed (each requirement naming a construct aimed at its roots,
- *   every other at any root), 287 required situations, batches of 150 cases
- * @result every required situation reached after 1050 steered cases, seven windows of 150; capped at 900, the search
- *   left "refused: no order" and a refused CASE of a plain branch first beside an exact one unreached, where on
- *   2026-11-16 (TESTSYS/GZ-TYPES/measure/compute-steered-run8.txt, 287 situations of that day) it needed 750: the
- *   turns its windows give each pending situation moved when the digest's refusal left the required situations
- * @decision 1200, the 1050 the search needs and one window of 150 more: the steered stream is fixed by the property's
- *   identity, so the need is the same on every run seed, and a window the search does not need never runs, so the margin
- *   costs nothing while every situation is reached
- * @revalidate the scalar generator, its aims or its required situations change; typeWindow or the runner's steering
- *   changes; a run that fails unreached under this limit
- */
-export const computeSteeredCases = 1200
-
-/**
- * The drawn cases aimed at the required situations: a case whose turn aims at a requirement naming a construct is
- * rooted at one of its roots, and one whose requirement names none (a Refusal, a decision, an inference, an operand's
- * kind) at any root, as the old floor's strata drew them, so every construct is drawn toward it; an unaimed case is
- * drawn as the swarm chooses.
+ * The drawn cases aimed at the required situations: a case whose turn aims at a pending situation is the case
+ * constructed to reach it (computeAims), so the steered phase reaches every situation the floor left in at most as
+ * many cases as there are situations; an unaimed case is drawn as the swarm chooses.
  */
 export const computeAimed = aimed(
 	computeCases,
-	Arr.map(computeSituations, (situation) => {
-		const at = rootsOf(situation)
-		return [situation, rootedAt(Arr.isReadonlyArrayNonEmpty(at) ? at : roots)] as const
-	})
+	Arr.map(computeAims, ([situation, aim]) => [situation, () => caseOf(aim)] as const)
 )
 
 /** The required pairs: every construct an admitted case and a refused case reach. */
