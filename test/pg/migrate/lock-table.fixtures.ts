@@ -2,12 +2,14 @@
 
 import { constant, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Result, String as Str } from "effect"
+import type { DriftReplay, ReplayRange } from "#adapter/admission/drift.ts"
 import { BatchRefused, ServerError } from "#adapter/errors/failures.ts"
 import { LockTableExhausted, type MigrateError } from "#adapter/migrate/errors.ts"
 import { type LockTableSettings, specialWorkerProcesses } from "#adapter/migrate/locks.ts"
 import type { MigrationSession } from "#adapter/migrate/session.ts"
 import { type BatchStatement, oneShotStatement } from "#adapter/wire/batch.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
+import { trusted } from "#compiler/core/trusted.ts"
 import { C } from "#compiler/plan/catalog.ts"
 import { emitCatalog } from "#compiler/plan/common.ts"
 import { sentSql } from "#test/support/flight/scripted.ts"
@@ -123,11 +125,13 @@ export const refusingTransaction = (
 
 /**
  * `m`, whose transaction alongside, the drift check's, is refused in its second flight at the statement `pick` picks
- * among that flight's, answered as the server's 53200.
+ * among that flight's replay, answered as the server's 53200. The replay is located by the flight's own statement of
+ * where it sits (drift.ts DriftReplay `replay`), never by its statements' texts: the session serves checkDrift alone,
+ * whose second flight carries a DriftReplay.
  */
 export const refusingAlongside = (
 	m: MigrationSession,
-	pick: (statements: ReadonlyArray<BatchStatement>) => number
+	pick: (replay: ReplayRange) => number
 ): MigrationSession => ({
 	installation: m.installation,
 	apart: m.apart,
@@ -141,7 +145,7 @@ export const refusingAlongside = (
 				first,
 				(alone, outcomes) =>
 					Result.map(then(alone, outcomes), (second) => {
-						index = pick(second.statements)
+						index = pick(trusted<DriftReplay>(second.value).replay)
 						return { ...second, statements: replaced(second.statements, index) }
 					}),
 				transaction

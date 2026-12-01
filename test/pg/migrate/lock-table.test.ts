@@ -33,7 +33,8 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { aimed } from "@bjornpagen/testing/gen"
 import { type Case as CaseOf, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option } from "effect"
+import { Array as Arr, Effect } from "effect"
+import type { ReplayRange } from "#adapter/admission/drift.ts"
 import { applyOnSession, checkDrift, readLedger } from "#adapter/migrate/apply.ts"
 import { LockTableShort } from "#adapter/migrate/errors.ts"
 import type { MigrationTarget } from "#adapter/migrate/input.ts"
@@ -156,20 +157,9 @@ export const lockTable = property.explore(aimed(caseGen, [["the ledger's lock", 
 												: "a file's statement"
 								return index
 							}
-							/**
-							 * The case's statement among the drift check's replay, which its second flight sends first, before
-							 * each scratch schema's description, one statement of one text: with no proof left, a whole one.
-							 */
-							const pickReplay = (statements: ReadonlyArray<BatchStatement>): number => {
-								const describe = sentSql(
-									defined(statements.at(-1), "a scratch schema's description")
-								)
-								const count = Arr.findFirstIndex(statements, (s) => sentSql(s) === describe)
-								return indexAmong(
-									x,
-									defined(Option.getOrUndefined(count), "the first scratch schema's description")
-								)
-							}
+							/** The case's statement among the drift check's replay, where its second flight places it. */
+							const pickReplay = (replay: ReplayRange): number =>
+								replay.from + indexAmong(x, replay.objects.length)
 							if (x.at === "the replay") {
 								yield* m.transaction([oneShotStatement(proofs.clear.text, [])])
 							}
