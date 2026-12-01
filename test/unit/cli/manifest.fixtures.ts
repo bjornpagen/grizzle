@@ -3,11 +3,12 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Record as Rec } from "effect"
-import { decode, everyProperty, type Json, noRevivers } from "#compiler/core/canonical.ts"
+import { everyProperty, type Json } from "#compiler/core/canonical.ts"
 import { digest } from "#compiler/core/fingerprint.ts"
 import { artifactFormat, formatKey, formatOf, type RecordedFormat } from "#compiler/core/format.ts"
 import { jsonText, trustedJson } from "#compiler/core/trusted.ts"
 import { joinedSnapshot, snapshotSeal } from "#compiler/deploy/snapshot/read.ts"
+import { decodeFormat } from "#compiler/ir/format-codec.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { chunked } from "#test/support/chunked.ts"
 
@@ -66,8 +67,8 @@ export const formatted = (snapshot: string, recorded: RecordedFormat): string =>
 const joinedContent = (snapshot: string, manifest: string): Readonly<Record<string, unknown>> =>
 	succeeded(
 		joinedSnapshot(
-			succeeded(decode(chunked(snapshot), noRevivers), "snapshot.json decodes"),
-			succeeded(decode(chunked(manifest), noRevivers), "manifest.json decodes")
+			succeeded(decodeFormat(chunked(snapshot)), "snapshot.json decodes"),
+			succeeded(decodeFormat(chunked(manifest)), "manifest.json decodes")
 		),
 		"the pair joins"
 	).content

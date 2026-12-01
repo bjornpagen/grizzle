@@ -10,10 +10,7 @@ export {
 	canonicalEquals,
 	catchCompileError,
 	catchRefusal,
-	decode,
-	everyProperty,
-	fromJson,
-	noRevivers
+	everyProperty
 } from "#compiler/core/canonical.ts"
 export {
 	type AttachmentLayout,

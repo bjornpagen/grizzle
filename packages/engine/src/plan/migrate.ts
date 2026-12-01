@@ -8,7 +8,7 @@
 export { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 export * as C from "#compiler/sql/catalog.ts"
 export { nominal } from "#compiler/core/brand.ts"
-export { decode, noRevivers } from "#compiler/core/canonical.ts"
+export { decodeFormat } from "#compiler/ir/format-codec.ts"
 export { rowText } from "#compiler/core/decoder.ts"
 export {
 	CompileError,

@@ -1,13 +1,11 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { checkQuery } from "#compiler/check/index.ts"
 import { CheckSession } from "#compiler/check/session.ts"
-import { fromJson } from "#compiler/core/canonical.ts"
 import { type CompileError, malformedDescription } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
-import { MoneyText, moneyTag, VectorText, vectorTag } from "#compiler/ir/carriers.ts"
 import { noClock } from "#compiler/ir/clock.ts"
-import { DecimalText, decimalTag } from "#compiler/ir/decimal.ts"
 import { decodeDesc, type DescKind, type QueryDesc } from "#compiler/ir/desc.ts"
+import { reviveFormat } from "#compiler/ir/format-codec.ts"
 import { schemaInfo } from "#compiler/query/build/heading.ts"
 import {
 	type OrderedValue,
@@ -20,22 +18,9 @@ import { type Level, levelOf } from "#compiler/schema/level.ts"
 import type { FixtureSchema } from "#test/support/compile.ts"
 import { checkedIn } from "#test/support/policy.ts"
 
-/** A payload its carrier parsed, or MalformedDescription where its grammar admits no such payload. */
-const revived = <A>(parsed: A | undefined, literal: string): Result.Result<A, CompileError> =>
-	parsed === undefined
-		? Result.err(malformedDescription(SourceLoc(literal, []), "the payload's canonical text"))
-		: Result.ok(parsed)
-
-/** The revivers of the kernel carriers: each tagged payload of a Description's JSON form parsed into its carrier. */
-const defaultRevivers = {
-	[decimalTag]: (payload: string) => revived(DecimalText.parse(payload), "decimal literal"),
-	[moneyTag]: (payload: string) => revived(MoneyText.parse(payload), "money literal"),
-	[vectorTag]: (payload: string) => revived(VectorText.parse(payload), "vector literal")
-} as const
-
 /** A Description's JSON form (ir/desc.ts descToJson) back: its tagged values restored, then decoded. */
 export const descFromJson = <K extends DescKind>(kind: K, json: unknown) =>
-	Result.flatMap(fromJson(json, defaultRevivers), (value) => decodeDesc(kind, value))
+	Result.flatMap(reviveFormat(json), (value) => decodeDesc(kind, value))
 
 /**
  * A QueryDescription (or any value claiming to be one, its Description in JSON form as program/describe.ts

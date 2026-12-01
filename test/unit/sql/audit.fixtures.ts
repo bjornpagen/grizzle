@@ -5,9 +5,10 @@ import { keyOf, type Reached, type Situations } from "@bjornpagen/testing/featur
 import { array, element, type Gen } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Order, String as Str } from "effect"
-import { decode, encode, everyProperty, noRevivers } from "#compiler/core/canonical.ts"
+import { encode, everyProperty } from "#compiler/core/canonical.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { writeJsonText } from "#compiler/deploy/snapshot/read.ts"
+import { decodeFormat } from "#compiler/ir/format-codec.ts"
 import type { CteBody, Expr, SqlStatement } from "#compiler/sql/ast.ts"
 import { costChosenStatement } from "#compiler/sql/bind.ts"
 import { builtinType } from "#compiler/sql/build.ts"
@@ -149,7 +150,7 @@ export const universal = (t: Twinned): void => {
 		"a traversal that changes nothing keeps the statement"
 	)
 	const written = succeeded(writeJsonText(s), "the snapshot writer writes an admitted statement")
-	const read = succeeded(decode(written, noRevivers), "the snapshot reader reads its own statement")
+	const read = succeeded(decodeFormat(written), "the snapshot reader reads its own statement")
 	assert.equal(
 		succeeded(encode(read, everyProperty), "the read statement's canonical text"),
 		succeeded(encode(s, everyProperty), "the statement's canonical text"),

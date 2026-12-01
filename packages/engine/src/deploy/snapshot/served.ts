@@ -1,6 +1,6 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { fromJson, noRevivers, type Path, Refusal } from "#compiler/core/canonical.ts"
+import { type Path, Refusal } from "#compiler/core/canonical.ts"
 import { CompileError, formatRefused, malformedArtifact, within } from "#compiler/core/errors.ts"
 import { formatKey, isFormatOf } from "#compiler/core/format.ts"
 import type { HeldName } from "#compiler/core/identity.ts"
@@ -18,6 +18,7 @@ import type {
 } from "#compiler/deploy/snapshot/types.ts"
 import type { RosterCodes } from "#compiler/ir/cells.ts"
 import { rosterCodebook } from "#compiler/ir/codes.ts"
+import { reviveFormat } from "#compiler/ir/format-codec.ts"
 import type { LibraryFn } from "#compiler/ir/physical.ts"
 import type { ConstraintLaws } from "#compiler/ir/products.ts"
 import type { FkCycles } from "#compiler/laws/model/model.ts"
@@ -67,7 +68,7 @@ const underived = (at: Path): CompileError =>
  * writeJsonText), so no value it serves keeps a tag or an escape (a bigint's `~n:`, a string's doubled `~`).
  */
 const revived = (value: unknown, path: Path): Result.Result<unknown, CompileError> =>
-	Result.mapError(fromJson(value, noRevivers), (e) => within(e, path))
+	Result.mapError(reviveFormat(value), (e) => within(e, path))
 
 /**
  * The derived runtime facts snapshot.json records, as one required record of required members, its canonical tags

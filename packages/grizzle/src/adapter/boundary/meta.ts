@@ -3,11 +3,10 @@ import { Result } from "effect"
 import { toResult } from "#adapter/engine.ts"
 import type { CompileError } from "#compiler/plan/common.ts"
 import {
-	decode,
+	decodeFormat,
 	isRecord,
 	malformedArtifact,
 	metaSeal,
-	noRevivers,
 	readDecodedMeta,
 	trusted
 } from "#compiler/plan/migrate.ts"
@@ -34,10 +33,10 @@ const sealedMeta = (file: unknown): Result.Result<MigrationMeta, CompileError> =
 		: Result.fail(unsealed())
 }
 
-/** A folder's meta.json as writeMeta writes it: its JSON parsed (`decode`), then its meta trusted once its seal holds.
+/** A folder's meta.json as writeMeta writes it: its JSON parsed and its canonical tags revived (`decodeFormat`), then its meta trusted once its seal holds.
  * A meta.json edited or corrupted outside grizzle is refused before anything reads its meta. */
 export const decodeMeta = (text: TextChunks): Result.Result<MigrationMeta, CompileError> =>
-	Result.flatMap(toResult(decode(text, noRevivers)), sealedMeta)
+	Result.flatMap(toResult(decodeFormat(text)), sealedMeta)
 
 /** Reads a folder's meta.json: its meta trusted once (decodeMeta), then what the meta alone does not say (the engine's
  * readDecodedMeta). */

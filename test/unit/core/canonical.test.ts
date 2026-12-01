@@ -62,7 +62,6 @@ import {
 	everyProperty,
 	fromJson,
 	type Json,
-	noRevivers,
 	omitSourceLocs,
 	sameContent,
 	toJson,
@@ -356,7 +355,7 @@ export const aValueOutsideTheModelIsRefusedAsACycleWhereItMeetsItselfWhenItHolds
 							return
 						case "fromJson": {
 							const malformed = artifactRefusal(
-								refused(fromJson(root, noRevivers), "MalformedArtifact")
+								refused(fromJson(root, revivers), "MalformedArtifact")
 							)
 							assert.equal(malformed.artifact, "canonical")
 							sameSequence(malformed.at, where, "the refusal's path")

@@ -32,7 +32,6 @@ import {
 	everyProperty,
 	fromJson,
 	type Json,
-	noRevivers,
 	type Revivers,
 	toJson,
 	vectorTag,
@@ -789,11 +788,11 @@ export const textOf = (
 		case "toJson":
 			return Result.flatMap(toJson(nest(depth, container), everyProperty), writeCanonicalJson)
 		case "fromJson":
-			return Result.flatMap(fromJson(nest(depth, container), noRevivers), (v) =>
+			return Result.flatMap(fromJson(nest(depth, container), revivers), (v) =>
 				encode(v, everyProperty)
 			)
 		case "decode":
-			return Result.flatMap(decode(chunked(nestedText(depth, container)), noRevivers), (v) =>
+			return Result.flatMap(decode(chunked(nestedText(depth, container)), revivers), (v) =>
 				encode(v, everyProperty)
 			)
 	}

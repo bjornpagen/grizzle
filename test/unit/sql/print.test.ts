@@ -23,10 +23,11 @@ import { aimed, constant, element, finite, weighted } from "@bjornpagen/testing/
 import { type Case, property } from "@bjornpagen/testing/property"
 import { double } from "@bjornpagen/testing/values"
 import { Array as Arr, Effect, Formatter, String as Str } from "effect"
-import { decode, encode, everyProperty, noRevivers } from "#compiler/core/canonical.ts"
+import { encode, everyProperty } from "#compiler/core/canonical.ts"
 import { BlockLines } from "#compiler/core/lines.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { writeJsonText } from "#compiler/deploy/snapshot/read.ts"
+import { decodeFormat } from "#compiler/ir/format-codec.ts"
 import type { PlStatement } from "#compiler/sql/ast.ts"
 import { lit, provedSelect, target, types } from "#compiler/sql/build.ts"
 import { lex } from "#compiler/sql/lexer.ts"
@@ -302,7 +303,7 @@ export const identifiersTypesAndLiteralsAFloatLiteralOfEveryDoubleSurvivesTheSna
 					const s = provedSelect("oneRow", [target(lit.float(x, types.double))], [], undefined)
 					const written = succeeded(writeJsonText(s), "the snapshot writer writes a float literal")
 					const read = succeeded(
-						decode(written, noRevivers),
+						decodeFormat(written),
 						"the snapshot reader reads its own float literal"
 					)
 					assert.equal(

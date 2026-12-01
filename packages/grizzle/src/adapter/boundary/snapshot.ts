@@ -2,10 +2,9 @@ import { Result } from "effect"
 import { readHost, toResult } from "#adapter/engine.ts"
 import type { CompileError } from "#compiler/plan/common.ts"
 import {
-	decode,
+	decodeFormat,
 	joinedSnapshot,
 	malformedArtifact,
-	noRevivers,
 	servedSnapshot,
 	snapshotSeal,
 	trusted
@@ -71,15 +70,15 @@ export interface CommittedSnapshot {
 	readonly derived: unknown
 }
 
-/** Reads a snapshot's two files' texts: each file's JSON parsed and its canonical tags revived (`decode`), the two
+/** Reads a snapshot's two files' texts: each file's JSON parsed and its canonical tags revived (`decodeFormat`), the two
  * joined into the one snapshot they lay out (build.ts joinedSnapshot), which refuses a pair of another format than this
  * grizzle's, then trusted once its seal holds, beside the derived facts snapshot.json records. The empty snapshot is no
  * file: a schema without them starts from emptySnapshot. */
 export const readSnapshot = (
 	files: SnapshotFiles
 ): Result.Result<CommittedSnapshot, CompileError> =>
-	Result.flatMap(toResult(decode(files.snapshot, noRevivers)), (runtime) =>
-		Result.flatMap(toResult(decode(files.manifest, noRevivers)), (migration) =>
+	Result.flatMap(toResult(decodeFormat(files.snapshot)), (runtime) =>
+		Result.flatMap(toResult(decodeFormat(files.manifest)), (migration) =>
 			Result.flatMap(toResult(joinedSnapshot(runtime, migration)), (joined) =>
 				Result.map(sealedSnapshot(joined.content, joined.seal), (snapshot) => ({
 					snapshot,
