@@ -28,25 +28,33 @@ import { succeeded } from "#test/support/assert.ts"
 import { ownedInput } from "#test/support/policy.ts"
 import {
 	type BeyondFeature,
-	caseGen,
+	beyondFeatures,
+	caseSpace,
 	restated,
 	sameKeyInTwoOrders,
 	schemaOf,
 	subsumes
 } from "#test/unit/laws/model/beyond-primary.fixtures.ts"
 
-/** The objects beyond a primary key and the immediate laws are decided as before, once, by guards' canonical texts and the plans' immediate laws. Its budget is its suite's before it was a property (test/unit/laws/model/beyond-primary.test.ts at 4ca3036a): 200 runs and 200 steered cases. */
+/**
+ * The objects beyond a primary key and the immediate laws are decided as before, once, by guards' canonical texts and
+ * the plans' immediate laws.
+ *
+ * @limitKind derived
+ * @owner test/unit/laws/model/beyond-primary.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 200, its suite's before it was a property (test/unit/laws/model/beyond-primary.test.ts at
+ *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (beyond-primary.fixtures.ts caseSpace, a schema written for each), and the runner's turns aim a
+ *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending
+ *   after as many steered cases as there are situations
+ */
 export const theObjectsBeyondAPrimaryKeyAndTheImmediateLawsAreDecidedAsBeforeOnceByGuardsCanonicalTextsAndThePlansImmediateLaws =
-	property.explore(caseGen, {
+	property.explore(caseSpace, {
 		needs: {},
-		budget: { runs: 200, steered: 200 },
-		situations: [
-			"a guarded key subsumed",
-			"two keys over one set in two orders, one object",
-			"a key beyond the primary",
-			"an immediate containment",
-			"a deferred containment"
-		] satisfies ReadonlyArray<Reached<BeyondFeature>>,
+		budget: { runs: 200, steered: beyondFeatures.length },
+		situations: beyondFeatures satisfies ReadonlyArray<Reached<BeyondFeature>>,
 		check: (_, k: Case<BeyondFeature>) => (c) =>
 			Effect.sync(() => {
 				const owned = succeeded(ownedInput(schemaOf(c)))

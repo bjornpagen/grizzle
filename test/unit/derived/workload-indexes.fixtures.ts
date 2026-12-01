@@ -1,7 +1,7 @@
 /** What the properties of workload-indexes.test.ts read: its spaces, models and helpers. */
 
 import { nonEmpty } from "@bjornpagen/testing/assert"
-import { array, boolean, type Gen, int } from "@bjornpagen/testing/gen"
+import { aimed, type Aimed, array, boolean, constant, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order, Record as Rec } from "effect"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { alterationStatement } from "#compiler/deploy/diff/plan.ts"
@@ -83,7 +83,7 @@ interface Program {
 	readonly op: number
 }
 
-export const programGen: Gen<Program> = (source) => ({
+const programGen: Gen<Program> = (source) => ({
 	column: Arr.getUnsafe(columnNames, source.draw(int(0, columnNames.length - 1))),
 	op: source.draw(int(0, servedOps.length - 1))
 })
@@ -203,7 +203,7 @@ export interface DraftCase {
 	readonly second: { readonly redefined: boolean; readonly programs: ReadonlyArray<Program> }
 }
 
-export const draftGen: Gen<DraftCase["first"]> = (source) => ({
+const draftGen: Gen<DraftCase["first"]> = (source) => ({
 	redefined: source.draw(boolean),
 	programs: source.draw(array(programGen, { min: 0, max: 2 }))
 })
@@ -212,3 +212,80 @@ export type DraftFeature =
 	| "an index built concurrently"
 	| "an index after its recreated view"
 	| "a standing index the later draft keeps"
+
+/** A program comparing `column` by the first comparison a B-tree serves. */
+const over = (column: ViewColumn): Program => ({ column, op: 0 })
+
+/** The view-index property's situations, each its own. */
+export const indexFeatures = [
+	"an index of a column",
+	"the key's own index",
+	"two columns indexed",
+	"the empty workload"
+] as const satisfies ReadonlyArray<IndexFeature>
+
+/**
+ * A workload that reaches `feature` on every draw: a program over tasks, which no index of the view leads; one over the
+ * key, account; one over tasks and one over budget; or none.
+ */
+const indexAim = (feature: IndexFeature): Gen<IndexCase> => {
+	switch (feature) {
+		case "an index of a column":
+			return constant<IndexCase>({ programs: [over("tasks")] })
+		case "the key's own index":
+			return constant<IndexCase>({ programs: [over("account")] })
+		case "two columns indexed":
+			return constant<IndexCase>({ programs: [over("tasks"), over("budget")] })
+		case "the empty workload":
+			return constant<IndexCase>({ programs: [] })
+	}
+}
+
+/**
+ * The view-index property's space: up to three drawn programs, and a steered case whose turn aims at a pending
+ * situation drawn at it (indexAim), so the steered phase reaches every situation in at most as many cases as there are.
+ */
+export const indexSpace: Aimed<IndexCase, IndexFeature> = aimed(
+	(source): IndexCase => ({ programs: source.draw(array(programGen, { min: 0, max: 3 })) }),
+	Arr.map(indexFeatures, (feature) => [feature, indexAim(feature)] as const)
+)
+
+/** The drafts property's situations, each its own. */
+export const draftFeatures = [
+	"an index built concurrently",
+	"an index after its recreated view",
+	"a standing index the later draft keeps"
+] as const satisfies ReadonlyArray<DraftFeature>
+
+/**
+ * Two drafts that reach `feature` on every draw: a standing view's later draft adding a program over tasks; a later
+ * draft redefining the view beside one; or both drafts reading tasks over the standing view.
+ */
+const draftAim = (feature: DraftFeature): Gen<DraftCase> => {
+	switch (feature) {
+		case "an index built concurrently":
+			return constant<DraftCase>({
+				first: { redefined: false, programs: [] },
+				second: { redefined: false, programs: [over("tasks")] }
+			})
+		case "an index after its recreated view":
+			return constant<DraftCase>({
+				first: { redefined: false, programs: [] },
+				second: { redefined: true, programs: [over("tasks")] }
+			})
+		case "a standing index the later draft keeps":
+			return constant<DraftCase>({
+				first: { redefined: false, programs: [over("tasks")] },
+				second: { redefined: false, programs: [over("tasks")] }
+			})
+	}
+}
+
+/**
+ * The drafts property's space: two drawn drafts, and a steered case whose turn aims at a pending situation drawn at it
+ * (draftAim), so the steered phase reaches every situation in at most as many cases as there are.
+ */
+export const draftSpace: Aimed<DraftCase, DraftFeature> = aimed(
+	(source): DraftCase => ({ first: source.draw(draftGen), second: source.draw(draftGen) }),
+	Arr.map(draftFeatures, (feature) => [feature, draftAim(feature)] as const)
+)

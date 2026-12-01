@@ -56,11 +56,24 @@ import {
 	statementsOf
 } from "#test/unit/laws/model/projection.fixtures.ts"
 
-/** Partial projections lower by §5.1's rules every drawn law installs its DDL: generated CASE columns, keys and references over them, constant columns, deferral, and mirrors as its containments. Its budget is its suite's before it was a property (test/unit/laws/model/projection.test.ts at 4ca3036a): 32 runs and 96 steered cases. */
+/**
+ * Partial projections lower by §5.1's rules every drawn law installs its DDL: generated CASE columns, keys and
+ * references over them, constant columns, deferral, and mirrors as its containments.
+ *
+ * @limitKind derived
+ * @owner test/unit/laws/model/projection.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 32, its suite's before it was a property (test/unit/laws/model/projection.test.ts at 4ca3036a);
+ *   steered, one case per situation: each steered case reaches the situation its turn aims at by construction
+ *   (projection.fixtures.ts lawSpace, a law written for each situation and each pair of facets), and the runner's
+ *   turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is
+ *   pending after as many steered cases as there are situations
+ */
 export const partialProjectionsLowerBy51sRulesEveryDrawnLawInstallsItsDDLGeneratedCASEColumnsKeysAndReferencesOverThemConstantColumnsDeferralAndMirrorsAsItsContainments =
 	property.explore(lawSpace, {
 		needs: {},
-		budget: { runs: 32, steered: 96 },
+		budget: { runs: 32, steered: situations.length },
 		situations: situations satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, c: Case<Feature>) => (law) =>
 			Effect.sync(() => {

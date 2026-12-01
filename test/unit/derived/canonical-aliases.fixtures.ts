@@ -12,7 +12,17 @@
  */
 
 import { defined } from "@bjornpagen/testing/assert"
-import { array, boolean, element, type Gen, int } from "@bjornpagen/testing/gen"
+import {
+	aimed,
+	type Aimed,
+	array,
+	boolean,
+	constant,
+	element,
+	type Gen,
+	int,
+	map
+} from "@bjornpagen/testing/gen"
 import { Array as Arr, Order, Record as Rec } from "effect"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { int8 } from "#compiler/public/fields.ts"
@@ -42,7 +52,7 @@ export interface AliasShape {
 	readonly reads: Arr.NonEmptyReadonlyArray<AliasRead>
 }
 
-export const aliasShapeGen: Gen<AliasShape> = (source) => {
+const aliasShapeGen: Gen<AliasShape> = (source) => {
 	const aliases = source.draw(element([2, 3] as const))
 	const read: Gen<AliasRead> = (s) => ({
 		alias: s.draw(int(0, aliases - 1)),
@@ -184,3 +194,48 @@ export const tableObjects = (installation: Installation): ReadonlyArray<string> 
 		),
 		Order.String
 	)
+
+/** What a case of aliases reaches. */
+export const aliasSituations = [
+	"a stored canonical relation",
+	"a live canonical relation",
+	"an index past the table's key",
+	"three aliases"
+] as const
+
+export type AliasSituation = (typeof aliasSituations)[number]
+
+/** Two aliases of `definition` over a closed M0, one read of the first by `binds`. */
+const twoAliasesOf = (definition: Definition, binds: AliasRead["binds"]): Gen<AliasShape> =>
+	constant<AliasShape>({ mutable: false, definition, aliases: 2, reads: [{ alias: 0, binds }] })
+
+/**
+ * A shape that reaches `situation` on every draw: three aliases of a drawn shape; or a shape the installation decides,
+ * its witness (each found by a search of aliasShapeGen's cases and shrunk to its smallest): the union of M0's two arms,
+ * stored; the count by doc, served live; and M0 without its own rows, read binding its value past doc, which the table's
+ * key (doc) does not lead, so an index is planned past it.
+ */
+const aimOf = (situation: AliasSituation): Gen<AliasShape> => {
+	switch (situation) {
+		case "a stored canonical relation":
+			return twoAliasesOf("union", "doc")
+		case "a live canonical relation":
+			return twoAliasesOf("byDoc", "doc")
+		case "an index past the table's key":
+			return twoAliasesOf("without", "first")
+		case "three aliases":
+			return map(aliasShapeGen, (s): AliasShape => ({
+				...s,
+				aliases: 3
+			}))
+	}
+}
+
+/**
+ * The property's space: aliasShapeGen, and a steered case whose turn aims at a pending situation drawn at it (aimOf),
+ * so the steered phase reaches every situation in at most as many cases as there are.
+ */
+export const aliasShapeSpace: Aimed<AliasShape, AliasSituation> = aimed(
+	aliasShapeGen,
+	Arr.map(aliasSituations, (situation) => [situation, aimOf(situation)] as const)
+)

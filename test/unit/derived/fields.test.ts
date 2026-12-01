@@ -57,14 +57,18 @@ import { checkedIn, checking } from "#test/support/policy.ts"
 import { fieldOf } from "#test/support/unit/schema/field-sketch.ts"
 import { bareDomain, rawDomain } from "#test/support/unit/schema/support.ts"
 import {
-	type CastSite,
-	domainCaseGen,
+	type CastDomainFeature,
+	castSituations,
 	type DeclaredFeature,
-	declaredGen,
+	declaredSituations,
+	declaredSpace,
+	domainCaseSpace,
 	handlesOf,
 	nonNegative,
 	type StoredKind,
-	storedKindGen,
+	type StoredKindFeature,
+	storedKindSpace,
+	storedSituations,
 	type VariantCase,
 	variantCaseGen
 } from "#test/unit/derived/fields.fixtures.ts"
@@ -72,30 +76,21 @@ import {
 /**
  * Derived field inference gives back the descriptor of every declarable field type.
  *
- * Budget: 100 runs and 200 steered cases, what its suite stated before it became a property
- * (test/unit/derived/fields.test.ts:106 at 8cad5bce, its runs and its coverage's cases).
+ * @limitKind derived
+ * @owner test/unit/derived/fields.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 100, what its suite stated before it became a property (test/unit/derived/fields.test.ts:106 at
+ *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (fields.fixtures.ts declaredSpace, a line of one field of the kind aimed at), and the runner's turns
+ *   aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending
+ *   after as many steered cases as there are situations
  */
 export const derivedFieldInferenceGivesBackTheDescriptorOfEveryDeclarableFieldType =
-	property.explore(declaredGen, {
+	property.explore(declaredSpace, {
 		needs: {},
-		budget: { runs: 100, steered: 200 },
-		situations: [
-			"pg int2",
-			"pg int4",
-			"pg int8",
-			"pg float4",
-			"pg float8",
-			"pg money",
-			"pg bool",
-			"kind numeric",
-			"kind uuid",
-			"kind text",
-			"kind domain",
-			"kind range",
-			"kind closedId",
-			"kind bits",
-			"kind vector"
-		] satisfies ReadonlyArray<Reached<DeclaredFeature>>,
+		budget: { runs: 100, steered: declaredSituations.length },
+		situations: declaredSituations satisfies ReadonlyArray<Reached<DeclaredFeature>>,
 		check: (_, c: Case<DeclaredFeature>) => (d) =>
 			Effect.sync(() => {
 				const rosters = Arr.map(d.rosters, (count, i) =>
@@ -154,27 +149,27 @@ export const derivedFieldInferenceGivesBackTheDescriptorOfEveryDeclarableFieldTy
 	})
 
 /** Where a domain's declaration comes from, and where the cast stands. */
-type DomainFeature = "by a relation" | "by the cast alone" | CastSite
 
 /**
  * A domain a derived field is cast to is the schema's, whether a relation's field or the definition's cast alone
  * declares it, and the derived field's descriptor is the domain's as declared.
  *
- * Budget: 40 runs and 40 steered cases, what its suite stated before it became a property
- * (test/unit/derived/fields.test.ts:186 at 8cad5bce, its runs and its coverage's cases).
+ * @limitKind derived
+ * @owner test/unit/derived/fields.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 40, what its suite stated before it became a property (test/unit/derived/fields.test.ts:186 at
+ *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (fields.fixtures.ts domainCaseSpace, one checked domain declared by a relation or by the cast alone,
+ *   or a drawn case at the site aimed at), and the runner's turns aim a window's cases at distinct pending situations
+ *   (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const aDomainADerivedFieldIsCastToIsTheSchemasWhetherARelationOrTheCastAloneDeclaresItAndIsTheFieldsDescriptor =
-	property.explore(domainCaseGen, {
+	property.explore(domainCaseSpace, {
 		needs: {},
-		budget: { runs: 40, steered: 40 },
-		situations: [
-			"by a relation",
-			"by the cast alone",
-			"head",
-			"max",
-			"import"
-		] satisfies ReadonlyArray<Reached<DomainFeature>>,
-		check: (_, c: Case<DomainFeature>) => (k) =>
+		budget: { runs: 40, steered: castSituations.length },
+		situations: castSituations satisfies ReadonlyArray<Reached<CastDomainFeature>>,
+		check: (_, c: Case<CastDomainFeature>) => (k) =>
 			Effect.sync(() => {
 				const domains = Arr.map(k.domains, (checked, i) =>
 					checked ? rawDomain(`Cents${i}`, int8, nonNegative) : bareDomain(`Cents${i}`, int8)
@@ -364,7 +359,7 @@ export const aVariantColumnADerivedHeadingHoldsIsTheSchemasDeclarationOfTheVaria
 	})
 
 /** The feature a stored kind's case reaches. */
-const storedFeature = (k: StoredKind): StoredFeature => {
+const storedFeature = (k: StoredKind): StoredKindFeature => {
 	switch (k.kind) {
 		case "search":
 			return "a search document"
@@ -376,12 +371,6 @@ const storedFeature = (k: StoredKind): StoredFeature => {
 			return "an instant stored as it is"
 	}
 }
-
-type StoredFeature =
-	| "a search document"
-	| "a computed numeric"
-	| "numeric's own limits"
-	| "an instant stored as it is"
 
 /** The field a stored kind declares. */
 const storedField = (k: StoredKind): FieldBase => {
@@ -403,19 +392,21 @@ const storedField = (k: StoredKind): FieldBase => {
  * and the field that stores it are of one type and one descriptor; numeric's own limits are numeric's one
  * descriptor, and the database's instant, `instant`, is no caller's.
  *
- * Budget: 60 runs and 40 steered cases, every kind reached at its floor (written with the kinds, lane FIELDS-B).
+ * @limitKind derived
+ * @owner test/unit/derived/fields.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 60, as written with the kinds (lane FIELDS-B); steered, one case per situation: each steered case
+ *   reaches the situation its turn aims at by construction (fields.fixtures.ts storedKindSpace, a kind of each), and
+ *   the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
+ *   situation is pending after as many steered cases as there are situations
  */
 export const aStoredFieldOfEachKindARecordsRelationKeepsIsOfItsColumnsTypeAgainItsCallersAndOfOneDescriptor =
-	property.explore(storedKindGen, {
+	property.explore(storedKindSpace, {
 		needs: {},
-		budget: { runs: 60, steered: 40 },
-		situations: [
-			"a search document",
-			"a computed numeric",
-			"numeric's own limits",
-			"an instant stored as it is"
-		] satisfies ReadonlyArray<Reached<StoredFeature>>,
-		check: (_, c: Case<StoredFeature>) => (k) =>
+		budget: { runs: 60, steered: storedSituations.length },
+		situations: storedSituations satisfies ReadonlyArray<Reached<StoredKindFeature>>,
+		check: (_, c: Case<StoredKindFeature>) => (k) =>
 			Effect.sync(() => {
 				c.note(storedFeature(k))
 				const Kept = relation("Kept", { id: Id, value: storedField(k) }, ["id"])

@@ -1,6 +1,15 @@
 /** What the properties of rows.test.ts read: its spaces, models and helpers. */
 
-import { boolean, element } from "@bjornpagen/testing/gen"
+import {
+	aimed,
+	type Aimed,
+	array,
+	boolean,
+	constant,
+	element,
+	type Gen,
+	int
+} from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import type { FieldDesc } from "#compiler/ir/desc.ts"
 import { f } from "#test/support/fixtures/ir/desc.ts"
@@ -12,18 +21,22 @@ interface Kind {
 	readonly storage: { readonly typlen: number; readonly typalign: number } | "varlena"
 }
 
+const int2: Kind = { name: "int2", desc: f.smallint, storage: { typlen: 2, typalign: 2 } }
+
+const text: Kind = { name: "text", desc: f.wildcard, storage: "varlena" }
+
 export const int8: Kind = { name: "int8", desc: f.bigint, storage: { typlen: 8, typalign: 8 } }
 
 export const uuidKind: Kind = { name: "uuid", desc: f.uuid, storage: { typlen: 16, typalign: 1 } }
 
 /** The kinds a stored relation's field may have here: every kind but the closed id, whose roster no schema here holds. */
-export const storedKinds: Arr.NonEmptyReadonlyArray<Kind> = [
-	{ name: "int2", desc: f.smallint, storage: { typlen: 2, typalign: 2 } },
+const storedKinds: Arr.NonEmptyReadonlyArray<Kind> = [
+	int2,
 	{ name: "int4", desc: f.integer, storage: { typlen: 4, typalign: 4 } },
 	int8,
 	{ name: "bool", desc: f.boolean, storage: { typlen: 1, typalign: 1 } },
 	uuidKind,
-	{ name: "text", desc: f.wildcard, storage: "varlena" }
+	text
 ]
 
 const kinds: Arr.NonEmptyReadonlyArray<Kind> = [
@@ -36,7 +49,7 @@ export interface Column {
 	readonly nullable: boolean
 }
 
-export const columnGen = (source: Parameters<typeof boolean>[0]): Column => ({
+const columnGen = (source: Parameters<typeof boolean>[0]): Column => ({
 	kind: element(kinds)(source),
 	nullable: boolean(source)
 })
@@ -73,3 +86,92 @@ export type BoundFeature =
 	| "past the bound"
 	| "a varlena"
 	| "mixed alignments"
+
+/** Drawn columns after `first`: up to ten more, so a row holds at most twelve. */
+const after =
+	(first: ReadonlyArray<Column>): Gen<ReadonlyArray<Column>> =>
+	(source) => [...first, ...source.draw(array(columnGen, { min: 0, max: 10 }))]
+
+/** Columns that reach `feature` on every draw. */
+const columnsAim = (feature: Feature): Gen<ReadonlyArray<Column>> => {
+	switch (feature) {
+		case "a NULL-able column":
+			return after([{ kind: int8, nullable: true }])
+		case "a varlena":
+			return after([{ kind: text, nullable: false }])
+		case "mixed alignments":
+			return after([
+				{ kind: int8, nullable: false },
+				{ kind: int2, nullable: false }
+			])
+		case "no column":
+			return constant<ReadonlyArray<Column>>([])
+	}
+}
+
+/**
+ * The layout property's space: rows of 0 to 12 drawn columns, and a steered case whose turn aims at a pending situation
+ * drawn at it (columnsAim), so the steered phase reaches every situation in at most as many cases as there are.
+ */
+export const columnsSpace: Aimed<ReadonlyArray<Column>, Feature> = aimed(
+	array(columnGen, { min: 0, max: 12 }),
+	Arr.map(features, (feature) => [feature, columnsAim(feature)] as const)
+)
+
+/** A relation's drawn stored fields before its bigints, and how far its bigints fall from the largest that fits. */
+export type BoundCase = readonly [ReadonlyArray<Kind>, number]
+
+/** The law model's situations, each its own. */
+export const boundFeatures = [
+	"within the bound",
+	"at the bound",
+	"past the bound",
+	"a varlena",
+	"mixed alignments"
+] as const satisfies ReadonlyArray<BoundFeature>
+
+const prefixGen = array(element(storedKinds), { min: 0, max: 6 })
+
+const boundGen: Gen<BoundCase> = (source) =>
+	[source.draw(prefixGen), source.draw(int(-1, 1))] as const
+
+/** A case of drawn fields `offset` bigints from the largest row that fits. */
+const offsetBy =
+	(offset: number): Gen<BoundCase> =>
+	(source) =>
+		[source.draw(prefixGen), offset] as const
+
+/** A case whose fields begin with `first`, up to six in all. */
+const prefixedBy =
+	(first: ReadonlyArray<Kind>): Gen<BoundCase> =>
+	(source) =>
+		[
+			[...first, ...source.draw(array(element(storedKinds), { min: 0, max: 6 - first.length }))],
+			source.draw(int(-1, 1))
+		] as const
+
+/** A case that reaches `feature` on every draw. */
+const boundAim = (feature: BoundFeature): Gen<BoundCase> => {
+	switch (feature) {
+		case "within the bound":
+			return offsetBy(-1)
+		case "at the bound":
+			return offsetBy(0)
+		case "past the bound":
+			return offsetBy(1)
+		case "a varlena":
+			return prefixedBy([text])
+		case "mixed alignments":
+			return prefixedBy([int8, int2])
+	}
+}
+
+/**
+ * The law model's space: up to six drawn stored fields and an offset of -1 to 1 bigints from the largest row that fits,
+ * and a steered case whose turn aims at a pending situation drawn at it (boundAim), so the steered phase reaches every
+ * situation in at most as many cases as there are.
+ */
+export const boundSpace: Aimed<BoundCase, BoundFeature> = aimed(
+	boundGen,
+	Arr.map(boundFeatures, (feature) => [feature, boundAim(feature)] as const)
+)

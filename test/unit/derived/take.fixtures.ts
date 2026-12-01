@@ -1,7 +1,16 @@
 /** What the properties of take.test.ts read: its spaces, models and helpers. */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { array, boolean, element, type Gen, int } from "@bjornpagen/testing/gen"
+import {
+	aimed,
+	type Aimed,
+	array,
+	boolean,
+	element,
+	type Gen,
+	int,
+	map
+} from "@bjornpagen/testing/gen"
 import { Array as Arr, Record as Rec } from "effect"
 import type { Direction } from "#compiler/core/order.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
@@ -66,7 +75,7 @@ const definitionGen: Gen<DefinitionSketch> = (source) => ({
 	k: source.draw(int(1, 3))
 })
 
-export const sketchGen: Gen<Sketch> = (source) => ({
+const sketchGen: Gen<Sketch> = (source) => ({
 	fields: [source.draw(fieldTypeGen), ...source.draw(array(fieldTypeGen, { min: 0, max: 2 }))],
 	key: source.draw(int(1, 3)),
 	world: source.draw(definitionGen)
@@ -184,3 +193,37 @@ export const installsNoOrder = (s: Sketch): void => {
 		"the query entry's view holds its take"
 	)
 }
+
+/** A drawn case whose definition is `world` over its drawn one. */
+const withWorld = (world: (d: DefinitionSketch) => DefinitionSketch): Gen<Sketch> =>
+	map(sketchGen, (s): Sketch => ({ ...s, world: world(s.world) }))
+
+/**
+ * A case that reaches `feature` on every draw (featuresOf): its definition of the form aimed at, a take of one row or
+ * of three, or a first key stated descending.
+ */
+const aimOf = (feature: TakeFeature): Gen<Sketch> => {
+	switch (feature) {
+		case "a world entry taking from one rule":
+			return withWorld((d) => ({ ...d, form: "rule" }))
+		case "a world entry taking from a union":
+			return withWorld((d) => ({ ...d, form: "union" }))
+		case "a world entry taking from a count":
+			return withWorld((d) => ({ ...d, form: "count" }))
+		case "a take of one row":
+			return withWorld((d) => ({ ...d, k: 1 }))
+		case "a take of two rows or more":
+			return withWorld((d) => ({ ...d, k: 3 }))
+		case "a descending key":
+			return withWorld((d) => ({ ...d, order: [{ at: 0, desc: true }, ...d.order] }))
+	}
+}
+
+/**
+ * The property's space: sketchGen, and a steered case whose turn aims at a pending situation drawn at it (aimOf), so
+ * the steered phase reaches every situation in at most as many cases as there are.
+ */
+export const sketchSpace: Aimed<Sketch, TakeFeature> = aimed(
+	sketchGen,
+	Arr.map(situations, (feature) => [feature, aimOf(feature)] as const)
+)

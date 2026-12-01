@@ -2,7 +2,18 @@
 
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
-import { array, boolean, type Gen, int, oneOf, weighted } from "@bjornpagen/testing/gen"
+import {
+	aimed,
+	type Aimed,
+	array,
+	boolean,
+	constant,
+	type Gen,
+	int,
+	map,
+	oneOf,
+	weighted
+} from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Record as Rec } from "effect"
 import { checkedSchema, derivedAnalysis } from "#compiler/analysis/schema.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
@@ -40,7 +51,7 @@ import {
 	type GenSchema,
 	unitLocalSketchGen
 } from "#test/support/pg/derived/oracle/gen.ts"
-import { pickGen, pickIndex } from "#test/support/pick.ts"
+import { pickGen, pickIndex, pickOf } from "#test/support/pick.ts"
 import { ownedInput, ownInput } from "#test/support/policy.ts"
 
 /** The ownership of a generated value at the schema door: parsed there once, then owned. */
@@ -119,7 +130,7 @@ const slotPairGen: Gen<readonly [Slot, Slot]> = (source) => {
 	}
 }
 
-export const lawSketchGen: Gen<LawSketch> = oneOf<LawSketch>([
+const lawSketchGen: Gen<LawSketch> = oneOf<LawSketch>([
 	(source) => ({
 		kind: "key",
 		derived: source.draw(pickGen),
@@ -272,7 +283,7 @@ const storedSketch = (sketch: CaseSketch): CaseSketch => ({
  * A generated schema of stored derived relations and a mutation of it: stored, so the twin a mutation adds reads its
  * target by name, as only a stored relation is read, and the refusal is the mutation's own.
  */
-export const unwritableGen: Gen<UnwritableSketch> = (source) => ({
+const unwritableGen: Gen<UnwritableSketch> = (source) => ({
 	schema: storedSketch(source.draw(unitLocalSketchGen)),
 	mutation: source.draw(mutationGen)
 })
@@ -470,3 +481,102 @@ export const mutated = (
 		}
 	}
 }
+
+/** The law property's situations, each its own. */
+export const lawSituations = [
+	"law key",
+	"law mutable",
+	"law check",
+	"law contained",
+	"law family",
+	"a law naming both derived relations",
+	"a containment out of a derived relation",
+	"a containment into a derived relation"
+] as const satisfies ReadonlyArray<LawFeature>
+
+const derivedPicked = (pick: number): Slot => ({ kind: "derived", pick })
+
+const basePicked = (pick: number): Slot => ({ kind: "base", pick })
+
+/**
+ * A law that reaches `situation` on every draw: one of the kind aimed at; a containment of the first derived relation
+ * in the second, which names both; or one out of a derived relation into the base, or into one from it.
+ */
+const lawAim = (situation: (typeof lawSituations)[number]): Gen<LawSketch> => {
+	switch (situation) {
+		case "law key":
+			return constant<LawSketch>({ kind: "key", derived: 0, fields: [0] })
+		case "law mutable":
+			return constant<LawSketch>({ kind: "mutable", derived: 0 })
+		case "law check":
+			return constant<LawSketch>({ kind: "check", derived: 0, name: 0 })
+		case "law contained":
+		case "a containment out of a derived relation":
+			return constant<LawSketch>({
+				kind: "contained",
+				left: derivedPicked(0),
+				right: basePicked(0)
+			})
+		case "a containment into a derived relation":
+			return constant<LawSketch>({
+				kind: "contained",
+				left: basePicked(0),
+				right: derivedPicked(0)
+			})
+		case "law family":
+			return constant<LawSketch>({
+				kind: "family",
+				ordered: false,
+				member: derivedPicked(0),
+				owner: basePicked(0)
+			})
+		case "a law naming both derived relations":
+			return constant<LawSketch>({
+				kind: "contained",
+				left: derivedPicked(0),
+				right: derivedPicked(pickOf(1, derivedRelations.length))
+			})
+	}
+}
+
+/**
+ * The law property's space: lawSketchGen, and a steered case whose turn aims at a pending situation drawn at it
+ * (lawAim), so the steered phase reaches every situation in at most as many cases as there are.
+ */
+export const lawSpace: Aimed<LawSketch, LawFeature> = aimed(
+	lawSketchGen,
+	Arr.map(lawSituations, (situation) => [situation, lawAim(situation)] as const)
+)
+
+/** The unwritable property's situations, each a mutation's kind. */
+export const mutationKinds = [
+	"a derived relation in a root schema",
+	"a definition that reads its own level",
+	"a parameterized definition",
+	"a definition that matches a context"
+] as const satisfies ReadonlyArray<Mutation["kind"]>
+
+/** A drawn schema under a mutation of `kind`, at its first target. */
+const mutationAim = (kind: Mutation["kind"]): Gen<UnwritableSketch> => {
+	const mutation = ((): Mutation => {
+		switch (kind) {
+			case "a derived relation in a root schema":
+			case "a definition that reads its own level":
+				return { kind, target: 0 }
+			case "a parameterized definition":
+				return { kind, target: 0, parameter: 0 }
+			case "a definition that matches a context":
+				return { kind, target: 0, claim: 0 }
+		}
+	})()
+	return map(unwritableGen, (s): UnwritableSketch => ({ ...s, mutation }))
+}
+
+/**
+ * The unwritable property's space: unwritableGen, and a steered case whose turn aims at a pending situation drawn at
+ * it (mutationAim), so the steered phase reaches every situation in at most as many cases as there are.
+ */
+export const unwritableSpace: Aimed<UnwritableSketch, Mutation["kind"]> = aimed(
+	unwritableGen,
+	Arr.map(mutationKinds, (kind) => [kind, mutationAim(kind)] as const)
+)

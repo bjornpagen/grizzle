@@ -1,6 +1,15 @@
 /** What the properties of walk.test.ts read: its spaces, models and helpers. */
 
-import { type Gen, int, map, option, weighted } from "@bjornpagen/testing/gen"
+import {
+	aimed,
+	type Aimed,
+	constant,
+	type Gen,
+	int,
+	map,
+	option,
+	weighted
+} from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Order, Record as Rec } from "effect"
 
 import { defined } from "@bjornpagen/testing/assert"
@@ -49,7 +58,7 @@ const bindingGen: Gen<Binding> = weighted<Binding>([
 	[1, (): Binding => ({ kind: "literal" })]
 ])
 
-export const importCaseGen: Gen<ImportCase> = (source) => ({
+const importCaseGen: Gen<ImportCase> = (source) => ({
 	imported: source.draw(int(0, 1)),
 	importer: source.draw(int(0, 1)),
 	fields: [source.draw(fieldGen), source.draw(fieldGen)],
@@ -173,3 +182,64 @@ export const featuresOf = (
 			: [])
 	]
 }
+
+/** The property's situations, each its own. */
+export const importFeatures = [
+	"an input bound to a variable",
+	"an input bound to an importer's parameter",
+	"an input bound to a literal",
+	"an input the binding leaves open",
+	"the import matched itself",
+	"an importer's parameter named as an import's",
+	"a parameterless importer of a parameterized import"
+] as const satisfies ReadonlyArray<ImportFeature>
+
+/**
+ * R1 importing R0's query of one parameter, p0 at f1, under `binding` for it (or matching it itself where `binds` is
+ * false), with `own` a parameter of its own.
+ */
+const importing = (
+	binding: Binding,
+	more: Partial<Pick<ImportCase, "binds" | "own">>
+): Gen<ImportCase> =>
+	constant<ImportCase>({
+		imported: 0,
+		importer: 1,
+		fields: [{ kind: "parameter", name: 0 }, { kind: "free" }],
+		binds: true,
+		bindings: [binding, { kind: "open" }, { kind: "open" }],
+		own: Option.none(),
+		...more
+	})
+
+/**
+ * A case that reaches `feature` on every draw: the import's one parameter bound to a variable, to the importer's p1,
+ * to a literal, which leaves the importer no parameter, or left open; the import matched itself; or the importer's own
+ * parameter named p0.
+ */
+const aimOf = (feature: ImportFeature): Gen<ImportCase> => {
+	switch (feature) {
+		case "an input bound to a variable":
+			return importing({ kind: "variable" }, {})
+		case "an input bound to an importer's parameter":
+			return importing({ kind: "parameter", name: 1 }, {})
+		case "an input bound to a literal":
+		case "a parameterless importer of a parameterized import":
+			return importing({ kind: "literal" }, {})
+		case "an input the binding leaves open":
+			return importing({ kind: "open" }, {})
+		case "the import matched itself":
+			return importing({ kind: "open" }, { binds: false })
+		case "an importer's parameter named as an import's":
+			return importing({ kind: "open" }, { own: Option.some(0) })
+	}
+}
+
+/**
+ * The property's space: importCaseGen, and a steered case whose turn aims at a pending situation drawn at it (aimOf),
+ * so the steered phase reaches every situation in at most as many cases as there are.
+ */
+export const importCaseSpace: Aimed<ImportCase, ImportFeature> = aimed(
+	importCaseGen,
+	Arr.map(importFeatures, (feature) => [feature, aimOf(feature)] as const)
+)

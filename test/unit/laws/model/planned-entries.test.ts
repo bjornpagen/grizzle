@@ -44,23 +44,31 @@ import {
 	type IndexColumns,
 	type PairType,
 	type PlannedFeature,
-	sketchGen,
+	plannedFeatures,
+	sketchSpace,
 	typesOf
 } from "#test/unit/laws/model/planned-entries.fixtures.ts"
 
-/** The law model's planned B-tree indexes fit their entries in any order of their columns, or every one that outgrows its entry, a text no pattern bounds among them, is named by one UnrepresentableKey, in compile order. Its budget is its suite's before it was a property (test/unit/laws/model/planned-entries.test.ts at 4ca3036a): 300 runs and 300 steered cases. */
+/**
+ * The law model's planned B-tree indexes fit their entries in any order of their columns, or every one that outgrows
+ * its entry, a text no pattern bounds among them, is named by one UnrepresentableKey, in compile order.
+ *
+ * @limitKind derived
+ * @owner test/unit/laws/model/planned-entries.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 300, its suite's before it was a property (test/unit/laws/model/planned-entries.test.ts at
+ *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (planned-entries.fixtures.ts sketchSpace: B referenced at its uuid key, at a superkey whose text
+ *   brings the target's UNIQUE to the item limit or 8 bytes past it, or keyed by a wildcard), and the runner's turns
+ *   aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending
+ *   after as many steered cases as there are situations
+ */
 export const theLawModelsPlannedBTreeIndexesFitTheirEntriesOrEveryOneThatOutgrowsItsEntryATextNoPatternBoundsAmongThemIsNamedByOneUnrepresentableKey =
-	property.explore(sketchGen, {
+	property.explore(sketchSpace, {
 		needs: {},
-		budget: { runs: 300, steered: 300 },
-		situations: [
-			"target is the declared key",
-			"target is a superkey",
-			"admitted",
-			"a text no pattern bounds, refused",
-			"target UNIQUE refused, over the limit",
-			"target UNIQUE at the limit, admitted"
-		] satisfies ReadonlyArray<Reached<PlannedFeature>>,
+		budget: { runs: 300, steered: plannedFeatures.length },
+		situations: plannedFeatures satisfies ReadonlyArray<Reached<PlannedFeature>>,
 		check: (_, c: Case<PlannedFeature>) => (s) =>
 			Effect.sync(() => {
 				const types = typesOf(s)

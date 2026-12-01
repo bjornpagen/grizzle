@@ -18,7 +18,6 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { array, element, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record as Rec } from "effect"
 import { heapTupleMaxBytes } from "#compiler/laws/model/model.ts"
@@ -29,21 +28,32 @@ import { compiledModel, modelOf } from "#test/support/unit/laws/model/natives.ts
 import { upTo } from "#test/support/up-to.ts"
 import {
 	type BoundFeature,
+	boundFeatures,
+	boundSpace,
 	type Column,
-	columnGen,
+	columnsSpace,
 	type Feature,
 	features,
 	int8,
 	specified,
-	storedKinds,
 	uuidKind
 } from "#test/unit/laws/model/rows.fixtures.ts"
 
-/** A relation's rows fit one heap tuple a row is refused exactly when it takes more than the limit, at the boundary. Its budget is its suite's before it was a property (test/unit/laws/model/rows.test.ts at 4ca3036a): 300 runs and 300 steered cases. */
+/**
+ * A relation's rows fit one heap tuple a row is refused exactly when it takes more than the limit, at the boundary.
+ *
+ * @limitKind derived
+ * @owner test/unit/laws/model/rows.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 300, its suite's before it was a property (test/unit/laws/model/rows.test.ts at 4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at
+ *   by construction (rows.fixtures.ts columnsSpace: a NULL-able bigint, a text, a bigint beside a smallint, or no column, first), and the runner's turns aim a window's cases at distinct pending situations (the
+ *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ */
 export const aRelationsRowsFitOneHeapTupleARowIsRefusedExactlyWhenItTakesMoreThanTheLimitAtTheBoundary =
-	property.explore(array(columnGen, { min: 0, max: 12 }), {
+	property.explore(columnsSpace, {
 		needs: {},
-		budget: { runs: 300, steered: 300 },
+		budget: { runs: 300, steered: features.length },
 		situations: features satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, c: Case<Feature>) => (columns) =>
 			Effect.sync(() => {
@@ -80,82 +90,78 @@ export const aRelationsRowsFitOneHeapTupleARowIsRefusedExactlyWhenItTakesMoreTha
 		]
 	})
 
-/** A relation's rows fit one heap tuple the law model admits a relation whose row reaches MaxHeapTupleSize, and refuses one a bigint past it. Its budget is its suite's before it was a property (test/unit/laws/model/rows.test.ts at 4ca3036a): 40 runs and 100 steered cases. */
+/**
+ * A relation's rows fit one heap tuple the law model admits a relation whose row reaches MaxHeapTupleSize, and refuses
+ * one a bigint past it.
+ *
+ * @limitKind derived
+ * @owner test/unit/laws/model/rows.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 40, its suite's before it was a property (test/unit/laws/model/rows.test.ts at 4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at
+ *   by construction (rows.fixtures.ts boundSpace: the offset aimed at, or a text, or a bigint beside a smallint, first among the fields), and the runner's turns aim a window's cases at distinct pending situations (the
+ *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ */
 export const aRelationsRowsFitOneHeapTupleTheLawModelAdmitsARelationWhoseRowReachesMaxHeapTupleSizeAndRefusesOneABigintPastIt =
-	property.explore(
-		(source) =>
-			[
-				source.draw(array(element(storedKinds), { min: 0, max: 6 })),
-				source.draw(int(-1, 1))
-			] as const,
-		{
-			needs: {},
-			budget: { runs: 40, steered: 100 },
-			situations: [
-				"within the bound",
-				"at the bound",
-				"past the bound",
-				"a varlena",
-				"mixed alignments"
-			] satisfies ReadonlyArray<Reached<BoundFeature>>,
-			check:
-				(_, c: Case<BoundFeature>) =>
-				([prefix, offset]) =>
-					Effect.sync(() => {
-						const columns = (k: number): ReadonlyArray<Column> => [
-							{ kind: uuidKind, nullable: false },
-							...Arr.map(prefix, (kind): Column => ({ kind, nullable: false })),
-							...upTo(k, (): Column => ({ kind: int8, nullable: false }))
-						]
-						let fits = 0
-						while (specified(columns(fits + 1)) <= heapTupleMaxBytes) {
-							fits += 1
-						}
-						const k = fits + offset
-						const bytes = specified(columns(k))
-						c.note(
-							offset < 0 ? "within the bound" : offset === 0 ? "at the bound" : "past the bound"
-						)
-						if (Arr.some(prefix, (kind) => kind.storage === "varlena")) {
-							c.note("a varlena")
-						}
-						if (new Set(Arr.map(prefix, (kind) => kind.name)).size > 1) {
-							c.note("mixed alignments")
-						}
-						const desc = {
-							name: "Wide",
-							relations: [
-								relation(
-									"Wide",
-									{
-										id: f.uuid,
-										...Rec.fromEntries(Arr.map(prefix, (kind, i) => [`p${i}`, kind.desc] as const)),
-										...Rec.fromEntries(upTo(k, (i) => [`c${i}`, f.bigint] as const))
-									},
-									["id"]
-								)
-							],
-							statements: [],
-							bases: [] as const
-						}
-						if (bytes <= heapTupleMaxBytes) {
-							modelOf(desc)
-							return
-						}
-						refused(compiledModel(desc), "UnsupportedLawFamily")
-					}),
-			oracle: {
-				kind: "specification",
-				name: "heaptuple.c's row layout by pg_type's catalog, against MaxHeapTupleSize"
-			},
-			kept: [],
-			kills: [
-				{
-					file: "packages/engine/src/laws/model/rows.ts",
-					original: "\treturn bytes > limit",
-					replacement: "\treturn bytes >= limit",
-					why: "A row of exactly the limit refused (laws/model/rows.ts wideRow); the law model at MaxHeapTupleSize fails."
-				}
-			]
-		}
-	)
+	property.explore(boundSpace, {
+		needs: {},
+		budget: { runs: 40, steered: boundFeatures.length },
+		situations: boundFeatures satisfies ReadonlyArray<Reached<BoundFeature>>,
+		check:
+			(_, c: Case<BoundFeature>) =>
+			([prefix, offset]) =>
+				Effect.sync(() => {
+					const columns = (k: number): ReadonlyArray<Column> => [
+						{ kind: uuidKind, nullable: false },
+						...Arr.map(prefix, (kind): Column => ({ kind, nullable: false })),
+						...upTo(k, (): Column => ({ kind: int8, nullable: false }))
+					]
+					let fits = 0
+					while (specified(columns(fits + 1)) <= heapTupleMaxBytes) {
+						fits += 1
+					}
+					const k = fits + offset
+					const bytes = specified(columns(k))
+					c.note(offset < 0 ? "within the bound" : offset === 0 ? "at the bound" : "past the bound")
+					if (Arr.some(prefix, (kind) => kind.storage === "varlena")) {
+						c.note("a varlena")
+					}
+					if (new Set(Arr.map(prefix, (kind) => kind.name)).size > 1) {
+						c.note("mixed alignments")
+					}
+					const desc = {
+						name: "Wide",
+						relations: [
+							relation(
+								"Wide",
+								{
+									id: f.uuid,
+									...Rec.fromEntries(Arr.map(prefix, (kind, i) => [`p${i}`, kind.desc] as const)),
+									...Rec.fromEntries(upTo(k, (i) => [`c${i}`, f.bigint] as const))
+								},
+								["id"]
+							)
+						],
+						statements: [],
+						bases: [] as const
+					}
+					if (bytes <= heapTupleMaxBytes) {
+						modelOf(desc)
+						return
+					}
+					refused(compiledModel(desc), "UnsupportedLawFamily")
+				}),
+		oracle: {
+			kind: "specification",
+			name: "heaptuple.c's row layout by pg_type's catalog, against MaxHeapTupleSize"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/laws/model/rows.ts",
+				original: "\treturn bytes > limit",
+				replacement: "\treturn bytes >= limit",
+				why: "A row of exactly the limit refused (laws/model/rows.ts wideRow); the law model at MaxHeapTupleSize fails."
+			}
+		]
+	})

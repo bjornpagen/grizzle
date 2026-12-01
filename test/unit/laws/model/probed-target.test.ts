@@ -13,14 +13,28 @@ import {
 	placementsOf,
 	restated,
 	schemaOf,
-	sketchGen
+	sketchSpace
 } from "#test/unit/laws/model/probed-target.fixtures.ts"
 
-/** A fixed target's UNIQUE beside the reverse probes out of its selection plans no redundant pair, a unique index per referenced set and none beyond the keys and references, no more objects than the implied keys restated, a constant only where it saves one, and reports a key every duplicate breaks. Its budget is its suite's before it was a property (test/unit/laws/model/probed-target.test.ts at 4ca3036a): 300 runs and 300 steered cases. */
+/**
+ * A fixed target's UNIQUE beside the reverse probes out of its selection plans no redundant pair, a unique index per
+ * referenced set and none beyond the keys and references, no more objects than the implied keys restated, a constant
+ * only where it saves one, and reports a key every duplicate breaks.
+ *
+ * @limitKind derived
+ * @owner test/unit/laws/model/probed-target.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 300, its suite's before it was a property (test/unit/laws/model/probed-target.test.ts at 4ca3036a);
+ *   steered, one case per situation: each steered case reaches the situation its turn aims at by construction
+ *   (probed-target.fixtures.ts sketchSpace, a sketch written for each), and the runner's turns aim a window's cases at
+ *   distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many steered
+ *   cases as there are situations
+ */
 export const aFixedTargetsUNIQUEBesideTheReverseProbesOutOfItsSelectionPlansNoRedundantPairAUniqueIndexPerReferencedSetAndNoneBeyondTheKeysAndReferencesNoMoreObjectsThanTheImpliedKeysRestatedAConstantOnlyWhereItSavesOneAndReportsAKeyEveryDuplicateBreaks =
-	property.explore(sketchGen, {
+	property.explore(sketchSpace, {
 		needs: {},
-		budget: { runs: 300, steered: 300 },
+		budget: { runs: 300, steered: FEATURES.length },
 		situations: FEATURES satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, c: Case<Feature>) => (s) =>
 			Effect.sync(() => {

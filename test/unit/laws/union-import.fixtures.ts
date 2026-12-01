@@ -2,7 +2,7 @@
 
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { element, type Gen } from "@bjornpagen/testing/gen"
+import { aimed, type Aimed, constant, element, type Gen, map } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order } from "effect"
 import { queryColumns } from "#compiler/analysis/theory/columns.ts"
 import { Navigation, navigateQuery } from "#compiler/analysis/theory/navigate.ts"
@@ -57,9 +57,25 @@ export interface Case {
 	readonly facts: Facts
 }
 
-export const caseGen: Gen<Case> = (s) => ({
+const caseGen: Gen<Case> = (s) => ({
 	shape: { union: s.draw(element(unions)), level: s.draw(element(levels)) },
 	facts: s.draw(factsGen)
+})
+
+/** A drawn case of the union `union`, at a drawn level over drawn facts. */
+const unionOf = (union: Shape["union"]): Gen<Case> =>
+	map(caseGen, (c): Case => ({ ...c, shape: { ...c.shape, union } }))
+
+/**
+ * Child 1's snapshot n 1 at 2, its item at stage 1 and a session of that stage, so SnapStage holds it; visited at 0, a
+ * visit begun by the snapshot, which the open rule holds, or not visited at all, which no rule holds.
+ */
+const snapshotOf = (visited: boolean): Facts => ({
+	Snap: [{ child: 1, n: 1, at: 2 }],
+	Item: [{ child: 1, n: 1, stage: 1 }],
+	Sess: [{ child: 1, stage: 1 }],
+	Visit: visited ? [{ child: 1, stage: 1, k: 1, at: 0 }] : [],
+	Susp: []
 })
 
 export type Feature =
@@ -78,6 +94,33 @@ export const features: readonly [Feature, ...Array<Feature>] = [
 	"a snapshot the union holds",
 	"a snapshot the union lacks"
 ]
+
+/** A case that reaches `feature` on every draw. */
+const aimOf = (feature: Feature): Gen<Case> => {
+	switch (feature) {
+		case "a union of one rule":
+			return unionOf("open")
+		case "a union of two rules":
+			return unionOf("open, suspended")
+		case "a union of three rules":
+			return unionOf("open, suspended, late")
+		case "compiled from a level above":
+			return map(caseGen, (c): Case => ({ ...c, shape: { ...c.shape, level: "above" } }))
+		case "a snapshot the union lacks":
+			return constant<Case>({ shape: { union: "open", level: "own" }, facts: snapshotOf(false) })
+		case "a snapshot the union holds":
+			return constant<Case>({ shape: { union: "open", level: "own" }, facts: snapshotOf(true) })
+	}
+}
+
+/**
+ * The property's space: caseGen, and a steered case whose turn aims at a pending situation drawn at it (aimOf), so the
+ * steered phase reaches every situation in at most as many cases as there are.
+ */
+export const caseSpace: Aimed<Case, Feature> = aimed(
+	caseGen,
+	Arr.map(features, (feature) => [feature, aimOf(feature)] as const)
+)
 
 const loc = SourceLoc("union-import property", [])
 

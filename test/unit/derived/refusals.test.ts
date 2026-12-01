@@ -43,13 +43,15 @@ import {
 	entries,
 	type LawFeature,
 	lawOf,
-	lawSketchGen,
+	lawSituations,
+	lawSpace,
 	mutated,
 	type Mutation,
+	mutationKinds,
 	ownedAtDoor,
 	refusalsEverywhere,
 	twinned,
-	unwritableGen,
+	unwritableSpace,
 	writesRows
 } from "#test/unit/derived/refusals.fixtures.ts"
 
@@ -57,23 +59,21 @@ import {
  * Derived relation refusals refuse a statement writing a derived relation's rows at every entry, and a rule over an
  * aggregate whose groups cross their units where the laws compile.
  *
- * Budget: 100 runs and 100 steered cases, what its suite stated before it became a property
- * (test/unit/derived/refusals.test.ts:528 at 8cad5bce, its runs and its coverage's cases).
+ * @limitKind derived
+ * @owner test/unit/derived/refusals.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 100, what its suite stated before it became a property (test/unit/derived/refusals.test.ts:528 at
+ *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (refusals.fixtures.ts lawSpace, a law written for each), and the runner's turns aim a window's cases
+ *   at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many
+ *   steered cases as there are situations
  */
 export const derivedRelationRefusalsRefuseAStatementWritingADerivedRelationsRowsAtEveryEntryAndARuleOverAnAggregateAcrossUnitsWhereTheLawsCompile =
-	property.explore(lawSketchGen, {
+	property.explore(lawSpace, {
 		needs: {},
-		budget: { runs: 100, steered: 100 },
-		situations: [
-			"law key",
-			"law mutable",
-			"law check",
-			"law contained",
-			"law family",
-			"a law naming both derived relations",
-			"a containment out of a derived relation",
-			"a containment into a derived relation"
-		] satisfies ReadonlyArray<Reached<LawFeature>>,
+		budget: { runs: 100, steered: lawSituations.length },
+		situations: lawSituations satisfies ReadonlyArray<Reached<LawFeature>>,
 		check: (_, c: Case<LawFeature>) => (law) =>
 			Effect.sync(() => {
 				c.note(`law ${law.kind}`)
@@ -152,19 +152,21 @@ export const derivedRelationRefusalsRefuseAStatementWritingADerivedRelationsRows
 /**
  * Derived relation refusals refuse a level, parameter or context an unchecked description can still write down.
  *
- * Budget: 40 runs and 40 steered cases, what its suite stated before it became a property
- * (test/unit/derived/refusals.test.ts:598 at 8cad5bce, its runs and its coverage's cases).
+ * @limitKind derived
+ * @owner test/unit/derived/refusals.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 40, what its suite stated before it became a property (test/unit/derived/refusals.test.ts:598 at
+ *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (refusals.fixtures.ts unwritableSpace, a drawn schema under a mutation of the kind aimed at), and the
+ *   runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
+ *   situation is pending after as many steered cases as there are situations
  */
 export const derivedRelationRefusalsRefuseALevelParameterOrContextAnUncheckedDescriptionCanStillWriteDown =
-	property.explore(unwritableGen, {
+	property.explore(unwritableSpace, {
 		needs: {},
-		budget: { runs: 40, steered: 40 },
-		situations: [
-			"a derived relation in a root schema",
-			"a definition that reads its own level",
-			"a parameterized definition",
-			"a definition that matches a context"
-		] satisfies ReadonlyArray<Reached<Mutation["kind"]>>,
+		budget: { runs: 40, steered: mutationKinds.length },
+		situations: mutationKinds satisfies ReadonlyArray<Reached<Mutation["kind"]>>,
 		check: (_, c: Case<Mutation["kind"]>) => (sketch) =>
 			Effect.gen(function* () {
 				const { gen, mutation } = ((s) => ({

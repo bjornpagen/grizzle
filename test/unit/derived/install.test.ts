@@ -37,26 +37,34 @@ import { own } from "#compiler/schema/own.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { decodedSchema } from "#test/support/fixtures/ir/desc.ts"
 import { installationNamesOf } from "#test/support/kernel/naming.ts"
-import { type Feature, pairGen, pairs, spell } from "#test/unit/derived/install.fixtures.ts"
+import {
+	type Feature,
+	installFeatures,
+	pairSpace,
+	pairs,
+	spell
+} from "#test/unit/derived/install.fixtures.ts"
 
 /**
  * Derived relation view columns keep live a relation of two head names converting to one column identifier, and
  * install names converting apart.
  *
- * Budget: 100 runs and 100 steered cases, what its suite stated before it became a property
- * (test/unit/derived/install.test.ts:185 at 8cad5bce, its runs and its coverage's cases).
+ * @limitKind derived
+ * @owner test/unit/derived/install.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 100, what its suite stated before it became a property (test/unit/derived/install.test.ts:185 at
+ *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (install.fixtures.ts pairSpace: one word's or two words' collision, a drawn changed or appended word,
+ *   or a changed word under one spelling twice), and the runner's turns aim a window's cases at distinct pending
+ *   situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are
+ *   situations
  */
 export const derivedRelationViewColumnsKeepLiveTwoHeadNamesConvertingToOneColumnIdentifierAndInstallNamesConvertingApart =
-	property.explore(pairGen, {
+	property.explore(pairSpace, {
 		needs: {},
-		budget: { runs: 100, steered: 100 },
-		situations: [
-			"a collision of one word's spellings",
-			"a collision of several words' spellings",
-			"names apart by a changed word",
-			"names apart by an appended word",
-			"names apart in one spelling"
-		] satisfies ReadonlyArray<Reached<Feature>>,
+		budget: { runs: 100, steered: installFeatures.length },
+		situations: installFeatures satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, c: Case<Feature>) => (p) =>
 			Effect.sync(() => {
 				const a = spell(p.left, p.spelled[0])

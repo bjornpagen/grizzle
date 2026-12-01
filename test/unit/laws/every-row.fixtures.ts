@@ -1,7 +1,16 @@
 /** What the property of every-row.test.ts reads: its box, its schemas, and each case's judgement. */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { element, type Gen, int, subset } from "@bjornpagen/testing/gen"
+import {
+	aimed,
+	type Aimed,
+	constant,
+	element,
+	type Gen,
+	int,
+	map,
+	subset
+} from "@bjornpagen/testing/gen"
 import { Array as Arr, Order } from "effect"
 import { everyRowProbe, type ProbedRule } from "#compiler/analysis/theory/query.ts"
 import { checkQuery } from "#compiler/check/index.ts"
@@ -34,7 +43,7 @@ const factsGen: Gen<HostFacts> = (s) => ({
 	G: Arr.map(s.draw(subset([0, 1, 2, 3], { min: 0, max: 4 })), (x) => ({ x }))
 })
 
-export const caseGen: Gen<Case> = (s) => ({
+const caseGen: Gen<Case> = (s) => ({
 	literal: s.draw(element(gates)),
 	negated: s.draw(element(gates)),
 	law: s.draw(element(laws)),
@@ -155,3 +164,48 @@ export const judged = (c: Case, note: (f: Feature) => void): void => {
 	}
 	note(c.law === "contained" ? "a containment" : c.law === "check" ? "a row check" : "a key")
 }
+
+/**
+ * A case whose one row of T, k 1 at a 3 and b 1, D's second arm holds at its literal b 1 while no S lets the first arm
+ * join it, under `law`, the check that x is never 3: the rule's check finds D's x 3, and its first arm alone finds none.
+ */
+const laterArmAt = (law: Case["law"]): Gen<Case> =>
+	constant<Case>({
+		literal: 1,
+		negated: 9,
+		law,
+		facts: { T: [{ k: 1, a: 3, b: 1 }], S: [], G: [] }
+	})
+
+/** A case of no rows: every check over every row finds none. */
+const empty: Gen<Case> = constant<Case>({
+	literal: 1,
+	negated: 1,
+	law: "check",
+	facts: { T: [], S: [], G: [] }
+})
+
+/** A case that reaches `feature` on every draw. */
+const aimOf = (feature: Feature): Gen<Case> => {
+	switch (feature) {
+		case "a check that finds a row":
+		case "a fact only a later arm derives":
+		case "a row check":
+			return laterArmAt("check")
+		case "a check that finds none":
+			return empty
+		case "a containment":
+			return map(caseGen, (c): Case => ({ ...c, law: "contained" }))
+		case "a key":
+			return map(caseGen, (c): Case => ({ ...c, law: "key" }))
+	}
+}
+
+/**
+ * The property's space: caseGen, and a steered case whose turn aims at a pending situation drawn at it (aimOf), so the
+ * steered phase reaches every situation in at most as many cases as there are.
+ */
+export const caseSpace: Aimed<Case, Feature> = aimed(
+	caseGen,
+	Arr.map(features, (feature) => [feature, aimOf(feature)] as const)
+)

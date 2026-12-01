@@ -1,7 +1,17 @@
 /** What the properties of probed-target.test.ts read: its spaces, models and helpers. */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { array, boolean, element, type Gen, shuffled, weighted } from "@bjornpagen/testing/gen"
+import {
+	aimed,
+	type Aimed,
+	array,
+	boolean,
+	constant,
+	element,
+	type Gen,
+	shuffled,
+	weighted
+} from "@bjornpagen/testing/gen"
 import { Array as Arr, Formatter, Option, Order, Record as Rec } from "effect"
 import type { TheoryLaw } from "#compiler/analysis/theory/laws.ts"
 import type { ColumnIdent, LawId } from "#compiler/core/ids.ts"
@@ -211,7 +221,7 @@ const probeGen =
 		return { at, terms: source.draw(probeTermsGen) }
 	}
 
-export const sketchGen: Gen<Sketch> = (source) => {
+const sketchGen: Gen<Sketch> = (source) => {
 	const k = source.draw(element(KEYS))
 	const first = source.draw(targetGen(k))
 	const more = source.draw(array(targetGen(k), { min: 0, max: 2 }))
@@ -821,3 +831,81 @@ const chained = (s: Sketch): boolean => {
 		Arr.some(s.probes, (p) => p.at.kind === "key" && Arr.join(p.terms, ",") === "a,b")
 	)
 }
+
+/** A target fixing kind to `value` over (a, b), unguarded. */
+const over = (value: Value): Target => ({ value, guarded: false, terms: ["a", "b"] })
+
+/** A probe out of the unguarded selection kind = `value` over `terms`. */
+const outOf = (value: Value, terms: Arr.NonEmptyReadonlyArray<ProbeTerm>): Probe => ({
+	at: { kind: "fixed", value, guarded: false },
+	terms
+})
+
+/** K by a over every row, its targets and probes as given. */
+const sketch = (
+	targets: Arr.NonEmptyReadonlyArray<Target>,
+	probes: ReadonlyArray<Probe>,
+	more: Partial<Pick<Sketch, "selected" | "key">>
+): Gen<Sketch> => constant<Sketch>({ selected: false, key: ["a"], targets, probes, ...more })
+
+/**
+ * The case the reference choice's count of reverse probes decides (chained): K over a selection led by kind, one
+ * unguarded target over (a, b) three sources reference, and probes out of K's selection over a and over (a, b).
+ */
+const chainedSketch: Gen<Sketch> = sketch(
+	[over(0), over(0), over(0)],
+	[
+		{ at: { kind: "key" }, terms: ["a"] },
+		{ at: { kind: "key" }, terms: ["a", "b"] }
+	],
+	{ selected: true, key: ["kind", "a"] }
+)
+
+/**
+ * A sketch that reaches `feature` on every draw. Each of featuresOf's is written to hold its condition. The two the
+ * installations decide are their witnesses: K by a over every row and one target over (a, b) that no probe reads,
+ * whose superkey's constant column the restated keys' own columns do without, so K alone plans more constants for no
+ * more objects; and the chained case, whose superkey's generated UNIQUE refuses a pair the box holds and reports it as
+ * K over its selection (each found by a search of sketchGen's cases and shrunk to its smallest).
+ */
+const aimOf = (feature: Feature): Gen<Sketch> => {
+	switch (feature) {
+		case "a target a probe reads at its own columns, leading the probe":
+			return sketch([over(0)], [outOf(0, ["a", "b"])], {})
+		case "a target a probe reads at its own columns, within the probe":
+			return sketch([over(0)], [outOf(0, ["id", "a", "b"])], {})
+		case "a target no containment out of its selection probes":
+		case "a lone target fixing kind by a literal, from a source that holds no kind, that no probe reads":
+		case "K over every row":
+		case "constant columns that cost the schema no more objects":
+			return sketch([over(0)], [], {})
+		case "a target a probe out of its selection misses a term of":
+			return sketch([over(0)], [outOf(0, ["a"])], {})
+		case "two targets fixing kind to two values over one set of terms, that no probe reads":
+			return sketch([over(0), over(1)], [], {})
+		case "a target that also selects b = 0, that no probe reads":
+			return sketch([{ value: 0, guarded: true, terms: ["a", "b"] }], [], {})
+		case "a probe out of another selection of T":
+			return sketch([over(0)], [{ at: { kind: "key" }, terms: ["a"] }], {})
+		case "K over a selection":
+			return sketch([over(0)], [], { selected: true })
+		case "K's terms holding the fixed field":
+		case "a target's own UNIQUE, K implying it through the field its selection fixes":
+			return sketch([over(0)], [outOf(0, ["a", "b"])], { key: ["a", "kind"] })
+		case "a probed target beside an unprobed one":
+			return sketch([over(0), over(1)], [outOf(0, ["a", "b"])], {})
+		case "a generated UNIQUE refusing a pair, reported as K over a selection":
+		case "one target three sources reference beside a chain of probes out of K's selection its superkey serves":
+			return chainedSketch
+	}
+}
+
+/**
+ * The property's space: sketchGen, and a steered case whose turn aims at a pending situation drawn at it (aimOf), so
+ * the steered phase reaches every situation in at most as many cases as there are. A kept case's token draws sketchGen
+ * unsteered, as it did.
+ */
+export const sketchSpace: Aimed<Sketch, Feature> = aimed(
+	sketchGen,
+	Arr.map(FEATURES, (feature) => [feature, aimOf(feature)] as const)
+)

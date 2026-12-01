@@ -18,32 +18,30 @@ import {
 	assertLowered,
 	levelGen,
 	levelSchemaOf,
-	type LevelFeature
+	type LevelFeature,
+	loweringSituations
 } from "#test/unit/laws/lowered-rules.fixtures.ts"
 
-/** A containment into a key-shaped conjunction of stored relations lowers to one deferred foreign key per match exactly when its definition meets the seven conditions, and the conservative installation keeps the rule for the judge under the same law. Its budget is its suite's before it was a property (test/unit/laws/lowered-rules.test.ts at 4ca3036a): 400 runs and 400 steered cases. */
+/**
+ * A containment into a key-shaped conjunction of stored relations lowers to one deferred foreign key per match exactly
+ * when its definition meets the seven conditions, and the conservative installation keeps the rule for the judge under
+ * the same law.
+ *
+ * @limitKind derived
+ * @owner test/unit/laws/lowered-rules.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 400, its suite's before it was a property (test/unit/laws/lowered-rules.test.ts at 4ca3036a);
+ *   steered, one case per situation: each steered case reaches the situation its turn aims at by construction
+ *   (lowered-rules.fixtures.ts caseSpace, a definition written for each), and the runner's turns aim a window's cases
+ *   at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many
+ *   steered cases as there are situations
+ */
 export const aContainmentIntoAKeyShapedConjunctionOfStoredRelationsLowersToOneDeferredForeignKeyPerMatchExactlyWhenItsDefinitionMeetsTheSevenConditionsAndTheConservativeInstallationKeepsTheRuleForTheJudgeUnderTheSameLaw =
 	property.explore(caseSpace, {
 		needs: {},
-		budget: { runs: 400, steered: 400 },
-		situations: [
-			"lowered",
-			"kept",
-			"two matches",
-			"a constant column",
-			"a superkey's UNIQUE",
-			["lowered", "two matches"],
-			["lowered", "a constant column"],
-			["lowered", "a superkey's UNIQUE"],
-			"condition 1",
-			"condition 2",
-			"condition 3",
-			"condition 4",
-			"condition 5",
-			"condition 6",
-			"condition 7",
-			"the level rule"
-		] satisfies ReadonlyArray<Reached<Shape>>,
+		budget: { runs: 400, steered: loweringSituations.length },
+		situations: loweringSituations satisfies ReadonlyArray<Reached<Shape>>,
 		check: (_, k: Case<Shape>) => (c) =>
 			Effect.sync(() => {
 				const broken = brokenConditions(c)

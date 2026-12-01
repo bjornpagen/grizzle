@@ -26,7 +26,8 @@ import { queryUses } from "#compiler/schema/walk.ts"
 import {
 	expectedInputs,
 	featuresOf,
-	importCaseGen,
+	importCaseSpace,
+	importFeatures,
 	importerOf,
 	type ImportFeature
 } from "#test/unit/derived/walk.fixtures.ts"
@@ -35,22 +36,22 @@ import {
  * QueryUses over imports needs exactly the parameters an import's binding leaves open or uses, beside its own, and
  * reads the import's relations.
  *
- * Budget: 200 runs and 200 steered cases, what its suite stated before it became a property
- * (test/unit/derived/walk.test.ts:195 at 8cad5bce, its runs and its coverage's cases).
+ * @limitKind derived
+ * @owner test/unit/derived/walk.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 200, what its suite stated before it became a property (test/unit/derived/walk.test.ts:195 at
+ *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (walk.fixtures.ts importCaseSpace, an import of one parameter under each binding, matched itself, or
+ *   beside an importer's parameter of its name), and the runner's turns aim a window's cases at distinct pending
+ *   situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are
+ *   situations
  */
 export const queryUsesOverImportsNeedsExactlyTheParametersAnImportsBindingLeavesOpenOrUsesBesideItsOwnAndReadsTheImportsRelations =
-	property.explore(importCaseGen, {
+	property.explore(importCaseSpace, {
 		needs: {},
-		budget: { runs: 200, steered: 200 },
-		situations: [
-			"an input bound to a variable",
-			"an input bound to an importer's parameter",
-			"an input bound to a literal",
-			"an input the binding leaves open",
-			"the import matched itself",
-			"an importer's parameter named as an import's",
-			"a parameterless importer of a parameterized import"
-		] satisfies ReadonlyArray<Reached<ImportFeature>>,
+		budget: { runs: 200, steered: importFeatures.length },
+		situations: importFeatures satisfies ReadonlyArray<Reached<ImportFeature>>,
 		check: (_, k: Case<ImportFeature>) => (c) =>
 			Effect.sync(() => {
 				const desc = defined(queryValueDesc(importerOf(c)), "a query value the builder made")

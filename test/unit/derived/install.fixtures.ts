@@ -1,7 +1,18 @@
 /** What the properties of install.test.ts read: its spaces, models and helpers. */
 
 import { defined, nonEmpty } from "@bjornpagen/testing/assert"
-import { array, element, type Gen, int, shuffled, weighted } from "@bjornpagen/testing/gen"
+import {
+	aimed,
+	type Aimed,
+	array,
+	constant,
+	element,
+	type Gen,
+	int,
+	map,
+	shuffled,
+	weighted
+} from "@bjornpagen/testing/gen"
 import { Array as Arr, String as Str } from "effect"
 import { decodedQuery, f, relation, type SchemaDesc, unit } from "#test/support/fixtures/ir/desc.ts"
 
@@ -144,7 +155,7 @@ const appendedGen: Gen<NamePair> = (source) => {
 	return { kind: "an appended word", left: ws, right: appended, spelled: source.draw(spelledGen) }
 }
 
-export const pairGen: Gen<NamePair> = weighted([
+const pairGen: Gen<NamePair> = weighted([
 	[1, collisionGen],
 	[1, changedGen],
 	[1, appendedGen]
@@ -156,3 +167,44 @@ export type Feature =
 	| "names apart by a changed word"
 	| "names apart by an appended word"
 	| "names apart in one spelling"
+
+/** The property's situations, each its own. */
+export const installFeatures = [
+	"a collision of one word's spellings",
+	"a collision of several words' spellings",
+	"names apart by a changed word",
+	"names apart by an appended word",
+	"names apart in one spelling"
+] as const satisfies ReadonlyArray<Feature>
+
+/** A collision of `ws` under its snake and Pascal spellings, which differ as text for any words. */
+const collisionOf = (ws: Words): Gen<NamePair> =>
+	constant<NamePair>({ kind: "collision", left: ws, right: ws, spelled: ["snake", "pascal"] })
+
+/**
+ * A pair that reaches `feature` on every draw: one word's or two words' collision; a changed or an appended word,
+ * drawn; or a changed word under one spelling twice.
+ */
+const aimOf = (feature: Feature): Gen<NamePair> => {
+	switch (feature) {
+		case "a collision of one word's spellings":
+			return collisionOf(["ab"])
+		case "a collision of several words' spellings":
+			return collisionOf(["ab", "ba"])
+		case "names apart by a changed word":
+			return changedGen
+		case "names apart by an appended word":
+			return appendedGen
+		case "names apart in one spelling":
+			return map(changedGen, (p): NamePair => ({ ...p, spelled: ["snake", "snake"] }))
+	}
+}
+
+/**
+ * The property's space: pairGen, and a steered case whose turn aims at a pending situation drawn at it (aimOf), so the
+ * steered phase reaches every situation in at most as many cases as there are.
+ */
+export const pairSpace: Aimed<NamePair, Feature> = aimed(
+	pairGen,
+	Arr.map(installFeatures, (feature) => [feature, aimOf(feature)] as const)
+)

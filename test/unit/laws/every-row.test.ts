@@ -18,14 +18,26 @@
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
-import { caseGen, type Feature, features, judged } from "#test/unit/laws/every-row.fixtures.ts"
+import { caseSpace, type Feature, features, judged } from "#test/unit/laws/every-row.fixtures.ts"
 
-/** A rule's check over every row finds exactly the facts its violation query holds. */
+/**
+ * A rule's check over every row finds exactly the facts its violation query holds.
+ *
+ * @limitKind derived
+ * @owner test/unit/laws/every-row.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 300, as the property stated them; steered, one case per situation: each steered case reaches the
+ *   situation its turn aims at by construction (every-row.fixtures.ts caseSpace: a row only D's second arm derives
+ *   under a check it breaks, no rows at all, or a drawn case under the law aimed at), and the runner's turns aim a
+ *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending
+ *   after as many steered cases as there are situations
+ */
 export const aRulesCheckOverEveryRowFindsExactlyTheFactsItsViolationQueryHolds = property.explore(
-	caseGen,
+	caseSpace,
 	{
 		needs: {},
-		budget: { runs: 300, steered: 100 },
+		budget: { runs: 300, steered: features.length },
 		situations: features satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, c: Case<Feature>) => (drawn) => Effect.sync(() => judged(drawn, c.note)),
 		oracle: {

@@ -2,6 +2,8 @@
 
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import {
+	aimed,
+	type Aimed,
 	boolean,
 	constant,
 	element,
@@ -145,7 +147,7 @@ const shuffled = (source: Source, positions: ReadonlyArray<number>): ReadonlyArr
 		(p) => p.position
 	)
 
-export const sketchGen: Gen<PlannedSketch> = (source) => {
+const sketchGen: Gen<PlannedSketch> = (source) => {
 	const key: Arr.NonEmptyReadonlyArray<PairType> = [
 		source.draw(typeGen),
 		...Arr.map(indices(source.draw(int(0, 2))), () => source.draw(fixedGen))
@@ -231,3 +233,60 @@ export type PlannedFeature =
 	| "a text no pattern bounds, refused"
 	| "target UNIQUE refused, over the limit"
 	| "target UNIQUE at the limit, admitted"
+
+/** The property's situations, each its own. */
+export const plannedFeatures = [
+	"target is the declared key",
+	"target is a superkey",
+	"admitted",
+	"a text no pattern bounds, refused",
+	"target UNIQUE refused, over the limit",
+	"target UNIQUE at the limit, admitted"
+] as const satisfies ReadonlyArray<PlannedFeature>
+
+/** B keyed by a uuid, referenced at its key: every planned index fits. */
+const atItsKey: PlannedSketch = {
+	key: [{ kind: "uuid" }],
+	extra: [],
+	keyOrder: [0],
+	target: { superkey: false, order: [0] },
+	boundary: { kind: "none" }
+}
+
+/**
+ * B keyed by a uuid and referenced at it and one text more, a superkey, the text sized (typesOf) to bring the target's
+ * UNIQUE to the item limit plus `delta`: BTMaxItemSize, 2,704, is a multiple of MAXALIGN, so the entry fits at 0 and
+ * past it at 8.
+ */
+const superkeyAt = (delta: number): PlannedSketch => ({
+	key: [{ kind: "uuid" }],
+	extra: [{ kind: "octets", bytes: 0 }],
+	keyOrder: [0],
+	target: { superkey: true, order: [0, 1] },
+	boundary: { kind: "at", delta }
+})
+
+/** A sketch that reaches `feature` on every draw. */
+const aimOf = (feature: (typeof plannedFeatures)[number]): Gen<PlannedSketch> => {
+	switch (feature) {
+		case "target is the declared key":
+		case "admitted":
+			return constant(atItsKey)
+		case "target is a superkey":
+		case "target UNIQUE at the limit, admitted":
+			return constant(superkeyAt(0))
+		case "a text no pattern bounds, refused":
+			return constant<PlannedSketch>({ ...atItsKey, key: [{ kind: "wildcard" }] })
+		case "target UNIQUE refused, over the limit":
+			return constant(superkeyAt(8))
+	}
+}
+
+/**
+ * The property's space: sketchGen, and a steered case whose turn aims at a pending situation drawn at it (aimOf), so
+ * the steered phase reaches every situation in at most as many cases as there are.
+ */
+export const sketchSpace: Aimed<PlannedSketch, PlannedFeature> = aimed(
+	sketchGen,
+	Arr.map(plannedFeatures, (feature) => [feature, aimOf(feature)] as const)
+)

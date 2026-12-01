@@ -7,6 +7,7 @@ import {
 	type Aimed,
 	aimed,
 	array,
+	constant,
 	element,
 	type Gen,
 	int,
@@ -156,7 +157,7 @@ const bindingGen = (heads: number): Gen<Binding> =>
 
 /**
  * A case of two matches that meet at a variable of their own and break nothing else: R0 keyed at its head term's id,
- * and R1 keyed at its own, each binding k to the one variable.
+ * and R1 keyed at its own, each binding k to the one variable, from a source on the ledger level, above both.
  */
 const joinedGen: Gen<LoweringCase> = (s) => {
 	const heads = s.draw(int(1, 2))
@@ -169,7 +170,7 @@ const joinedGen: Gen<LoweringCase> = (s) => {
 			{ target: "R1", bindings: [{ kind: "head", at: heads - 1 }, none, joined] }
 		],
 		breaks: "none",
-		source: s.draw(element<Level>(["ledger", "base"])),
+		source: "ledger",
 		r1: s.draw(element<Level>(["base", "ledger"]))
 	}
 }
@@ -274,16 +275,6 @@ const drawnGen: Gen<LoweringCase> = (s) => {
 		r1: s.draw(element<Level>(["base", "ledger"]))
 	}
 }
-
-/**
- * The drawn definitions, aimed: a case whose turn aims at a condition a definition breaks on purpose is drawn breaking
- * it alone (purposedGen), and one aiming at condition 4 is drawn as two matches meeting at a variable of their own
- * (joinedGen), which a drawn definition, breaking others as it falls, seldom is.
- */
-export const caseSpace: Aimed<LoweringCase, Shape> = aimed(drawnGen, [
-	...Arr.map(PURPOSED, (condition) => [condition, purposedGen(condition)] as const),
-	["condition 4", joinedGen]
-])
 
 const levelOf = (level: Level): number => (level === "ledger" ? 1 : 0)
 const targetLevel = (c: LoweringCase, target: Target): number =>
@@ -853,3 +844,103 @@ export const levelSchemaOf = (c: LevelCase): SchemaDesc => {
 
 /** What the level box notes: the level rule's verdict, a superkey, and constants. */
 export type LevelFeature = "admitted" | "refused" | "a superkey" | "constants"
+
+const none: Binding = { kind: "none" }
+
+const head0: Binding = { kind: "head", at: 0 }
+
+/** A definition of `matches` over `heads` head terms that breaks nothing on purpose, from a source on the ledger level
+ * and R1 on the base level, so no match reads above its source. */
+const definitionCase = (
+	heads: number,
+	matches: Arr.NonEmptyReadonlyArray<MatchCase>,
+	more: Partial<Pick<LoweringCase, "source" | "r1">>
+): Gen<LoweringCase> =>
+	constant<LoweringCase>({ heads, matches, breaks: "none", source: "ledger", r1: "base", ...more })
+
+/** R0 matched at its key, id, the first head term's variable: what every condition holds of. */
+const r0AtKey: MatchCase = { target: "R0", bindings: [head0, none, none, none] }
+
+/**
+ * A case that reaches `situation` on every draw, by the seven conditions and the level rule restated
+ * (brokenConditions): a definition breaking none, lowered, of one match or two, a constant field, or the key and a
+ * second head field, a superkey; or one breaking exactly the condition aimed at, kept, which notes it only alone: a
+ * second arm, a literal head term or a condition no equality with a literal on purpose (purposedGen); two matches
+ * meeting at a variable of their own (joinedGen); a second match binding no head term's variable, keyed by a literal
+ * id; a match binding one at two fields; a match whose head field holds no key; or R1, matched, above its source.
+ */
+const aimOf = (situation: Shape): Gen<LoweringCase> => {
+	switch (situation) {
+		case "lowered":
+			return definitionCase(1, [r0AtKey], {})
+		case "two matches":
+			return definitionCase(1, [r0AtKey, { target: "R1", bindings: [head0, none, none] }], {})
+		case "a constant column":
+			return definitionCase(
+				1,
+				[{ target: "R0", bindings: [head0, { kind: "literal" }, none, none] }],
+				{}
+			)
+		case "a superkey's UNIQUE":
+			return definitionCase(
+				2,
+				[{ target: "R0", bindings: [head0, { kind: "head", at: 1 }, none, none] }],
+				{}
+			)
+		case "kept":
+		case "condition 1":
+		case "condition 2":
+		case "condition 3":
+			return purposedGen(situation === "kept" ? "condition 1" : situation)
+		case "condition 4":
+			return joinedGen
+		case "condition 5":
+			return definitionCase(
+				1,
+				[r0AtKey, { target: "R1", bindings: [{ kind: "literal" }, none, none] }],
+				{}
+			)
+		case "condition 6":
+			return definitionCase(1, [{ target: "R0", bindings: [head0, head0, none, none] }], {})
+		case "condition 7":
+			return definitionCase(1, [{ target: "R0", bindings: [none, head0, none, none] }], {})
+		case "the level rule":
+			return definitionCase(1, [{ target: "R1", bindings: [head0, none, none] }], {
+				source: "base",
+				r1: "ledger"
+			})
+	}
+}
+
+/** The lowering's situations: each shape, and the lowered shapes beside the lowering. */
+export const loweringSituations = [
+	"lowered",
+	"kept",
+	"two matches",
+	"a constant column",
+	"a superkey's UNIQUE",
+	["lowered", "two matches"],
+	["lowered", "a constant column"],
+	["lowered", "a superkey's UNIQUE"],
+	"condition 1",
+	"condition 2",
+	"condition 3",
+	"condition 4",
+	"condition 5",
+	"condition 6",
+	"condition 7",
+	"the level rule"
+] as const satisfies ReadonlyArray<Shape | readonly ["lowered", Shape]>
+
+/**
+ * The drawn definitions, and a steered case whose turn aims at a pending situation drawn at it (aimOf, a pair at its
+ * lowered shape's case), so the steered phase reaches every situation in at most as many cases as there are.
+ */
+export const caseSpace: Aimed<LoweringCase, Shape> = aimed(
+	drawnGen,
+	Arr.map(
+		loweringSituations,
+		(situation) =>
+			[situation, aimOf(typeof situation === "string" ? situation : situation[1])] as const
+	)
+)

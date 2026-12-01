@@ -260,11 +260,6 @@ const sharedContainmentGen: Gen<Law> = (source) => {
 	}
 }
 
-/** The drawn laws, aimed at two containments into one constant selection. */
-export const lawSpace: Aimed<Law, Feature> = aimed(lawGen, [
-	["two containments into one constant selection, at its own column", sharedContainmentGen]
-])
-
 type ItemRow = RowScalars<typeof Item>
 
 type OwnerRow = RowScalars<typeof Owner>
@@ -894,3 +889,120 @@ export const situations: Arr.NonEmptyReadonlyArray<Feature | readonly [Feature, 
 	["a containment from a selected side", "a containment into a selected side"],
 	["a containment from a selected side", "a containment into a constant selection"]
 ]
+
+/** Item's live facts: a selection fixing a boolean field. */
+const liveItems: ItemSelection = { kind: "a boolean field", live: true }
+
+/** An Item selection of each kind. */
+const itemSelectionOf = (kind: ItemPhi["kind"]): ItemSelection => {
+	switch (kind) {
+		case "a boolean field":
+			return liveItems
+		case "a comparison":
+			return { kind, code: { op: "gt", value: 0 } }
+		case "a conjunction":
+			return { kind, live: true, code: { op: "gt", value: 0 } }
+	}
+}
+
+/** An Owner selection fixing no field, of each kind. */
+const ownerPhiOf = (kind: OwnerPhi["kind"]): OwnerPhi =>
+	kind === "a comparison" ? { kind, rank: { op: "gt", value: 0 } } : { kind, low: 0, width: 2 }
+
+/** The Item selection each selection feature names. */
+const selectionKindOf = {
+	"selection: a boolean field": "a boolean field",
+	"selection: a comparison": "a comparison",
+	"selection: a conjunction": "a conjunction"
+} as const satisfies { readonly [K in ItemPhi["kind"] as `selection: ${K}`]: K }
+
+/** A containment of Item's owner into Owner's id, every fact of each side unless given. */
+const containment = (
+	more: Partial<Omit<Extract<Law, { readonly kind: "containment" }>, "kind">>
+): Gen<Law> =>
+	constant<Law>({
+		kind: "containment",
+		selection: { kind: "every" },
+		superkey: false,
+		target: { kind: "every" },
+		...more
+	})
+
+/** A containment whose source has `first`'s facet and whose target has `second`'s. */
+const facetsOf = (
+	first: Feature,
+	second: Feature
+): Partial<Omit<Extract<Law, { readonly kind: "containment" }>, "kind">> => ({
+	...(first === "a containment into a superkey" ? { superkey: true } : { selection: liveItems }),
+	target:
+		second === "a containment into a selected side"
+			? { kind: "selected", phi: ownerPhiOf("a comparison") }
+			: { kind: "constant", live: true, second: { kind: "none" } }
+})
+
+/** A law that reaches `feature` on every draw, as checkKey, checkContainment, checkReferences and mirrors note it. */
+const aimOf = (feature: Feature): Gen<Law> => {
+	switch (feature) {
+		case "a key over fields":
+			return constant<Law>({ kind: "key", selection: { kind: "every" }, second: "code" })
+		case "a key over a selected side":
+			return constant<Law>({ kind: "key", selection: liveItems, second: "code" })
+		case "a key over a pred term":
+			return constant<Law>({ kind: "key", selection: { kind: "every" }, second: "pred" })
+		case "a key over a selected pred term":
+			return constant<Law>({ kind: "key", selection: liveItems, second: "pred" })
+		case "a containment":
+			return containment({})
+		case "a containment into a superkey":
+			return containment({ superkey: true })
+		case "a containment from a selected side":
+			return containment({ selection: liveItems })
+		case "a containment into a selected side":
+			return containment({ target: { kind: "selected", phi: ownerPhiOf("a comparison") } })
+		case "a containment into a constant selection":
+			return containment({ target: { kind: "constant", live: true, second: { kind: "none" } } })
+		case "two constant selections of one target":
+			return containment({
+				target: { kind: "constant", live: true, second: { kind: "from Note", live: false } }
+			})
+		case "two containments into one constant selection, at its own column":
+			return sharedContainmentGen
+		case "a reference on a cycle":
+			return constant<Law>({ kind: "references", edges: ["Profile → Seat", "Seat → Profile"] })
+		case "a reference into a replaceable target":
+			return constant<Law>({ kind: "references", edges: ["Profile → Note"] })
+		case "a reference off every cycle into a key no write replaces":
+			return constant<Law>({ kind: "references", edges: ["Note → Seat"] })
+		case "mirrors over whole relations":
+			return constant<Law>({ kind: "mirrors", left: { kind: "Owner" } })
+		case "mirrors over a selected side":
+			return constant<Law>({ kind: "mirrors", left: { kind: "Item", selection: liveItems } })
+		case "selection: a boolean field":
+		case "selection: a comparison":
+		case "selection: a conjunction":
+			return constant<Law>({
+				kind: "key",
+				selection: itemSelectionOf(selectionKindOf[feature]),
+				second: "code"
+			})
+		case "target selection: a comparison":
+			return containment({ target: { kind: "selected", phi: ownerPhiOf("a comparison") } })
+		case "target selection: a range":
+			return containment({ target: { kind: "selected", phi: ownerPhiOf("a range") } })
+	}
+}
+
+/** A law that reaches `situation`, a feature or a pair of a source's facet and a target's. */
+const aimAt = (situation: Feature | readonly [Feature, Feature]): Gen<Law> =>
+	typeof situation === "string"
+		? aimOf(situation)
+		: containment(facetsOf(situation[0], situation[1]))
+
+/**
+ * The drawn laws, and a steered case whose turn aims at a pending situation drawn at it (aimAt), so the steered phase
+ * reaches every situation in at most as many cases as there are.
+ */
+export const lawSpace: Aimed<Law, Feature> = aimed(
+	lawGen,
+	Arr.map(situations, (situation) => [situation, aimAt(situation)] as const)
+)

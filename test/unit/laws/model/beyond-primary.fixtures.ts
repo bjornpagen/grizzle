@@ -1,7 +1,16 @@
 /** What the properties of beyond-primary.test.ts read: its spaces, models and helpers. */
 
 import { indices } from "@bjornpagen/grizzle-text/base/array"
-import { array, boolean, element, type Gen, int } from "@bjornpagen/testing/gen"
+import {
+	aimed,
+	type Aimed,
+	array,
+	boolean,
+	constant,
+	element,
+	type Gen,
+	int
+} from "@bjornpagen/testing/gen"
 import { Array as Arr, Order, Record as Rec } from "effect"
 import { canonicalEquals } from "#compiler/core/canonical.ts"
 import type { PrimaryKeyObject, UniqueObject, UniqueObjects } from "#compiler/laws/model/uniques.ts"
@@ -82,7 +91,7 @@ export const sameKeyInTwoOrders = (x: KeyDraw, y: KeyDraw): boolean =>
 const sameTarget = (x: ContainmentDraw["to"], y: ContainmentDraw["to"]): boolean =>
 	x.kind === "S" ? y.kind === "S" && x.at === y.at : x.kind === y.kind
 
-export const caseGen: Gen<BeyondCase> = (source) => {
+const caseGen: Gen<BeyondCase> = (source) => {
 	const [first, ...rest] = Arr.dedupeWith(
 		source.draw(array(keyGen, { min: 1, max: 7 })),
 		(x, y) => keyText(x) === keyText(y)
@@ -189,3 +198,64 @@ export type BeyondFeature =
 	| "a key beyond the primary"
 	| "an immediate containment"
 	| "a deferred containment"
+
+/** The property's situations, each its own. */
+export const beyondFeatures = [
+	"a guarded key subsumed",
+	"two keys over one set in two orders, one object",
+	"a key beyond the primary",
+	"an immediate containment",
+	"a deferred containment"
+] as const satisfies ReadonlyArray<BeyondFeature>
+
+/** A key of T over every fact by `a`: an object beyond T's primary key. */
+const keyOnA: KeyDraw = { fields: ["a"], guard: [] }
+
+/** A case of T keyed by `a`, and one S whose `t` is contained in `to`'s key. */
+const containedIn = (to: ContainmentDraw["to"]): Gen<BeyondCase> =>
+	constant<BeyondCase>({
+		keys: [keyOnA],
+		sources: 1,
+		containments: [{ from: 0, to, selected: false }]
+	})
+
+/**
+ * A case that reaches `feature` on every draw: a key by `a` beside one by `a` over the facts of kind 0, which it holds
+ * (laws/model/uniques.ts subsumes, a key over every fact holding any selection's); one selection keyed by (a, b) and by
+ * (b, a), one object; a key by `a`; or an S contained in K, which holds its key alone and references nothing (an
+ * immediate containment), or in T (a deferred one).
+ */
+const aimOf = (feature: BeyondFeature): Gen<BeyondCase> => {
+	switch (feature) {
+		case "a guarded key subsumed":
+			return constant<BeyondCase>({
+				keys: [keyOnA, { fields: ["a"], guard: [{ kind: "kind", value: 0 }] }],
+				sources: 0,
+				containments: []
+			})
+		case "two keys over one set in two orders, one object":
+			return constant<BeyondCase>({
+				keys: [
+					{ fields: ["a", "b"], guard: [{ kind: "kind", value: 1 }] },
+					{ fields: ["b", "a"], guard: [{ kind: "kind", value: 1 }] }
+				],
+				sources: 0,
+				containments: []
+			})
+		case "a key beyond the primary":
+			return constant<BeyondCase>({ keys: [keyOnA], sources: 0, containments: [] })
+		case "an immediate containment":
+			return containedIn({ kind: "K" })
+		case "a deferred containment":
+			return containedIn({ kind: "T" })
+	}
+}
+
+/**
+ * The property's space: caseGen, and a steered case whose turn aims at a pending situation drawn at it (aimOf), so the
+ * steered phase reaches every situation in at most as many cases as there are.
+ */
+export const caseSpace: Aimed<BeyondCase, BeyondFeature> = aimed(
+	caseGen,
+	Arr.map(beyondFeatures, (feature) => [feature, aimOf(feature)] as const)
+)

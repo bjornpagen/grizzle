@@ -24,19 +24,28 @@
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
-import { caseGen, type Feature, features, judged } from "#test/unit/laws/union-import.fixtures.ts"
+import { caseSpace, type Feature, features, judged } from "#test/unit/laws/union-import.fixtures.ts"
 
 /**
  * A containment into a union of derived rules that each inline one import compiles, and its check over every row finds
  * exactly the facts its violation query holds.
  *
- * Budget: 200 runs and 100 steered cases. In a sample of 300 cases the rarest situation, a union of three rules, one
- * union of seven, was drawn 42 times; each of the fourteen schemas is compiled once, with its installation.
+ * Each of the fourteen schemas is compiled once, with its installation.
+ *
+ * @limitKind derived
+ * @owner test/unit/laws/union-import.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 200, as the property stated them; steered, one case per situation: each steered case reaches the
+ *   situation its turn aims at by construction (union-import.fixtures.ts caseSpace: a union of the width aimed at, a
+ *   level above, or one snapshot visited by the open rule or not visited at all), and the runner's turns aim a
+ *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending
+ *   after as many steered cases as there are situations, where 100 measured ones stood
  */
 export const aContainmentIntoAUnionOfDerivedRulesThatEachInlineOneImportCompilesAndItsCheckOverEveryRowFindsExactlyTheFactsItsViolationQueryHolds =
-	property.explore(caseGen, {
+	property.explore(caseSpace, {
 		needs: {},
-		budget: { runs: 200, steered: 100 },
+		budget: { runs: 200, steered: features.length },
 		situations: features satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, c: Case<Feature>) => (drawn) => Effect.sync(() => judged(drawn, c.note)),
 		oracle: {

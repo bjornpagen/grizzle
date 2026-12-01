@@ -34,17 +34,30 @@ import {
 	expectedOf,
 	featuresOf,
 	type ReverseFeature,
-	reverseCaseGen,
 	reverseFeatures,
 	reverseSchema
 } from "#test/support/laws/reverse.ts"
 import { ownedInput } from "#test/support/policy.ts"
+import { reverseSpace } from "#test/unit/laws/model/reverse-index.fixtures.ts"
 
-/** A containment's reverse index is a B-tree over the longest leading bounded run that fits, else a hash index, and never refuses the containment. Its budget is its suite's before it was a property (test/unit/laws/model/reverse-index.test.ts at 4ca3036a): 300 runs and 300 steered cases. */
+/**
+ * A containment's reverse index is a B-tree over the longest leading bounded run that fits, else a hash index, and
+ * never refuses the containment.
+ *
+ * @limitKind derived
+ * @owner test/unit/laws/model/reverse-index.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 300, its suite's before it was a property (test/unit/laws/model/reverse-index.test.ts at 4ca3036a);
+ *   steered, one case per situation: each steered case reaches the situation its turn aims at by construction
+ *   (reverse-index.fixtures.ts reverseSpace, referencing columns written for each), and the runner's turns aim a
+ *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending
+ *   after as many steered cases as there are situations
+ */
 export const aContainmentsReverseIndexIsABTreeOverTheLongestLeadingBoundedRunThatFitsElseAHashIndexAndNeverRefusesTheContainment =
-	property.explore(reverseCaseGen, {
+	property.explore(reverseSpace, {
 		needs: {},
-		budget: { runs: 300, steered: 300 },
+		budget: { runs: 300, steered: reverseFeatures.length },
 		situations: reverseFeatures satisfies ReadonlyArray<Reached<ReverseFeature>>,
 		check: (_, k: Case<ReverseFeature>) => (c) =>
 			Effect.sync(() => {
