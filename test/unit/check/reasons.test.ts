@@ -18,14 +18,13 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { corrupted, corruptedFeature } from "@bjornpagen/testing/lsw"
+import { corruptedFeature } from "@bjornpagen/testing/lsw"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import { queryInput } from "#compiler/program/input.ts"
 import { placeOf, refusalLoc, refused, succeeded } from "#test/support/assert.ts"
 import { WorkDesc } from "#test/support/fixtures/ir/work.ts"
 import { buildRoot, buildSchema } from "#test/support/oracle/public/build.ts"
-import { caseSketchGen, resolveCase } from "#test/support/oracle/public/generate.ts"
 import { checkAuthored, checking, checkOptions } from "#test/support/policy.ts"
 import {
 	conflicting,
@@ -36,11 +35,15 @@ import {
 	domainSchema,
 	domainSituations
 } from "#test/unit/check/domains.ts"
-import { faults, liveOf, type Planted } from "#test/unit/check/faults.ts"
+import { liveOf, type Planted } from "#test/unit/check/faults.ts"
+import { programCaseOf } from "#test/unit/check/programs.fixtures.ts"
 import {
 	answers,
 	expectedOf,
 	type FaultFeature,
+	faultOf,
+	faultSituations,
+	faultSpace,
 	literalAt,
 	type LiteralFeature,
 	literalSituations,
@@ -160,23 +163,29 @@ export const aQuerysDomainsAreOneDescriptorPerNameAcrossTheQueryAndItsSchemaANam
 		]
 	})
 
-/** A fault planted in a generated query is refused with its reason at the location it determines, and the query without it is admitted. Its budget is its suite's before it was a property (test/unit/check/reasons.test.ts at 4ca3036a): 200 runs and 400 steered cases. */
+/**
+ * A fault planted in a generated query is refused with its reason at the location it determines, and the query
+ * without it is admitted.
+ *
+ * @limitKind derived
+ * @owner test/unit/check/reasons.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 200, its suite's count before it was a property (test/unit/check/reasons.test.ts at 4ca3036a);
+ *   steered, one case per situation: each steered case reaches the situation its turn aims at by construction
+ *   (reasons.fixtures.ts faultSpace, a program built for each situation and the fault it names at its first site, the
+ *   fault's draw moved from the check into the sketch), and the runner's turns aim a window's cases at distinct
+ *   pending situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as
+ *   there are situations
+ */
 export const aFaultPlantedInAGeneratedQueryIsRefusedWithItsReasonAtTheLocationItDeterminesAndTheQueryWithoutItIsAdmitted =
-	property.explore(caseSketchGen, {
+	property.explore(faultSpace, {
 		needs: {},
-		budget: { runs: 200, steered: 400 },
-		situations: [
-			"live",
-			"wild an attachment binding no parent column",
-			"stale an undeclared variable in a binding",
-			"stale an undeclared variable in a bind map",
-			"stale a delta outside a read-back",
-			"wild a delta of the roster",
-			"admitted as a read-back"
-		] satisfies ReadonlyArray<Reached<FaultFeature>>,
+		budget: { runs: 200, steered: faultSituations.length },
+		situations: faultSituations satisfies ReadonlyArray<Reached<FaultFeature>>,
 		check: (_, k: Case<FaultFeature>) => (sketch) =>
 			Effect.sync(() => {
-				const c = k.draw(resolveCase(sketch))
+				const c = programCaseOf(sketch.program, k.draw)
 				const built = buildSchema(c.schema)
 				for (const read of c.reads) {
 					if (read.kind !== "query") {
@@ -187,7 +196,7 @@ export const aFaultPlantedInAGeneratedQueryIsRefusedWithItsReasonAtTheLocationIt
 						"the builder admits a generated read"
 					).desc
 					succeeded(readAt(built.schema, desc, "query"), "the live read is admitted")
-					const drawnFault = k.draw(corrupted(liveOf(c, desc), faults))
+					const drawnFault = faultOf(sketch.fault, liveOf(c, desc), k.draw)
 					k.note(corruptedFeature(drawnFault))
 					if (drawnFault.kind === "live") {
 						continue

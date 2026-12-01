@@ -73,6 +73,21 @@ import {
 	paramCaseGen,
 	type ParamFeature
 } from "#test/unit/check/params.ts"
+import {
+	builtGen,
+	drawnSketchGen,
+	headVar,
+	int4,
+	intLiteral,
+	type ProgramSketch,
+	queryRead,
+	R,
+	k,
+	rootOf,
+	ruleOf,
+	v,
+	varOf
+} from "#test/unit/check/programs.fixtures.ts"
 import { Lab } from "#test/unit/check/schemas.ts"
 
 /** Items and the labels they are tagged with, by small integers. */
@@ -706,3 +721,121 @@ export const paramCaseSpace: Aimed<ParamCase, ParamFeature> = aimed(paramCaseGen
 		(feature) => [[feature, "admitted"] as const, constant(paramCaseOf[feature])] as const
 	)
 ])
+
+/** The declared-parameters property's situations: each declaration, a relation parameter, and an import bound to one. */
+export const declaredSituations = [
+	"a parameter declared by its field",
+	"a parameter declared by its base",
+	"a relation parameter",
+	"an import bound to the read's parameter"
+] as const satisfies ReadonlyArray<DeclaredFeature>
+
+/** R's k at a variable, its v at the parameter `p`: a match that binds a parameter. */
+const kAndParam = (p: Param) =>
+	ruleOf(
+		[
+			{
+				source: R,
+				bindings: [
+					{ field: k, operand: { kind: "var", var: varOf(0, k) } },
+					{ field: v, operand: { kind: "param", param: p } }
+				]
+			}
+		],
+		[headVar(varOf(0, k))],
+		[]
+	)
+
+/** A parameter `name` at R's v, declared by its base or by the field. */
+const vParam = (name: string, declaration: Param["declaration"]): Param => ({
+	name,
+	type: int4,
+	value: intLiteral(1n),
+	declaration
+})
+
+const byBase = vParam("p0", { kind: "base" })
+
+/**
+ * The case each declared situation is reached by on every draw, read off judgeDeclared: R's v bound to a parameter
+ * declared by its field, or by its base; R read through a relation parameter of its own heading; and a second read
+ * importing the first, which binds its parameter to one of its own. Keyed by every situation, so one with no case does
+ * not compile.
+ */
+const declaredCase: { readonly [F in (typeof declaredSituations)[number]]: Gen<ProgramSketch> } = {
+	"a parameter declared by its field": builtGen(
+		[R],
+		[
+			queryRead(
+				rootOf(kAndParam(vParam("p0", { kind: "field", field: v }))),
+				[vParam("p0", { kind: "field", field: v })],
+				[]
+			)
+		]
+	),
+	"a parameter declared by its base": builtGen(
+		[R],
+		[queryRead(rootOf(kAndParam(byBase)), [byBase], [])]
+	),
+	"a relation parameter": builtGen(
+		[R],
+		[
+			queryRead(
+				rootOf(
+					ruleOf(
+						[
+							{
+								source: {
+									kind: "relation param",
+									param: { name: "rp", relation: R, rows: [] },
+									fields: R.fields
+								},
+								bindings: [{ field: k, operand: { kind: "var", var: varOf(0, k) } }]
+							}
+						],
+						[headVar(varOf(0, k))],
+						[]
+					)
+				),
+				[],
+				[{ name: "rp", relation: R, rows: [] }]
+			)
+		]
+	),
+	"an import bound to the read's parameter": builtGen(
+		[R],
+		[
+			queryRead(rootOf(kAndParam(byBase)), [byBase], []),
+			queryRead(
+				rootOf(
+					ruleOf(
+						[
+							{
+								source: {
+									kind: "import",
+									read: 0,
+									query: rootOf(kAndParam(byBase)),
+									fields: [k],
+									binds: [
+										{ param: byBase, to: { kind: "param", param: vParam("p1", { kind: "base" }) } }
+									]
+								},
+								bindings: [{ field: k, operand: { kind: "var", var: varOf(0, k) } }]
+							}
+						],
+						[headVar(varOf(0, k))],
+						[]
+					)
+				),
+				[vParam("p1", { kind: "base" })],
+				[]
+			)
+		]
+	)
+}
+
+/** The generated programs, aimed at each declared situation by the case built for it. */
+export const declaredSpace: Aimed<ProgramSketch, DeclaredFeature> = aimed(
+	drawnSketchGen,
+	Arr.map(declaredSituations, (situation) => [situation, declaredCase[situation]] as const)
+)

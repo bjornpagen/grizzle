@@ -10,13 +10,14 @@ import {
 	element,
 	type Gen,
 	int,
+	map,
 	oneOf,
 	string
 } from "@bjornpagen/testing/gen"
-import type { CorruptedFeature } from "@bjornpagen/testing/lsw"
+import { type Corrupted, corrupted, type CorruptedFeature } from "@bjornpagen/testing/lsw"
 import { bigint as bigintGen, double } from "@bjornpagen/testing/values"
 import { regex } from "arkregex"
-import { Array as Arr } from "effect"
+import { Array as Arr, Option } from "effect"
 import { checkQuery } from "#compiler/check/index.ts"
 import type { CompileError, CompileReasonTag } from "#compiler/core/errors.ts"
 import { childLoc, type SourceLoc } from "#compiler/core/loc.ts"
@@ -28,6 +29,7 @@ import {
 	decodedQuery,
 	type QueryDesc
 } from "#test/support/fixtures/ir/desc.ts"
+import type { Binding, Param, ProgramRead } from "#test/support/oracle/public/program.ts"
 import { checking, checkOptions, checkReadBackOf } from "#test/support/policy.ts"
 import {
 	eq,
@@ -41,7 +43,29 @@ import {
 	rule,
 	vars
 } from "#test/support/unit/check/dsl.ts"
-import type { Boundary, FaultRule } from "#test/unit/check/faults.ts"
+import {
+	faults,
+	type Live,
+	type Planted,
+	type Boundary,
+	type FaultRule
+} from "#test/unit/check/faults.ts"
+import {
+	builtGen,
+	drawnSketchGen,
+	headVar,
+	int4 as int4Type,
+	intLiteral,
+	k,
+	type ProgramSketch,
+	queryRead,
+	R,
+	roster,
+	rootOf,
+	ruleOf,
+	v,
+	varOf
+} from "#test/unit/check/programs.fixtures.ts"
 import { Qty } from "#test/unit/check/schemas.ts"
 
 /**
@@ -356,3 +380,156 @@ export const readAt = (
 			return checkReadBackOf(checked, { name: "planted", query: desc }, {})
 	}
 }
+
+/** The fault-planting property's situations: live, each fault, and a delta admitted as a read-back. */
+export const faultSituations = [
+	"live",
+	"wild an attachment binding no parent column",
+	"stale an undeclared variable in a binding",
+	"stale an undeclared variable in a bind map",
+	"stale a delta outside a read-back",
+	"wild a delta of the roster",
+	"admitted as a read-back"
+] as const satisfies ReadonlyArray<FaultFeature>
+
+/**
+ * What the fault-planting property draws: a program, and the fault each of its reads is broken by, drawn on the case's
+ * tape among the faults with a site in the read (`drawn`), or the one the sketch names, at its first site in the read,
+ * the read live where it has none (`named`).
+ */
+export type FaultSketch = Readonly<{
+	program: ProgramSketch
+	fault: { readonly kind: "drawn" } | { readonly kind: "named"; readonly rule: FaultRule | "live" }
+}>
+
+/** The fault a read is broken by: drawn by `draw` among those with a site in it, or the one the sketch names. */
+export const faultOf = (
+	fault: FaultSketch["fault"],
+	live: Live,
+	draw: <A>(generator: Gen<A>) => A
+): Corrupted<Live, Planted, FaultRule> => {
+	if (fault.kind === "drawn") {
+		return draw(corrupted(live, faults))
+	}
+	const corruption = Arr.findFirst(faults, (f) => f.rule === fault.rule)
+	const site = Option.flatMap(corruption, (c) => Arr.head(c.sites(live)))
+	return Option.match(Option.all([corruption, site]), {
+		onNone: () => ({ kind: "live", value: live }),
+		onSome: ([c, broken]) => ({
+			kind: c.from,
+			rule: c.rule,
+			at: broken.at,
+			value: broken.value,
+			refusal: broken.refusal
+		})
+	})
+}
+
+/** R's k at a variable, delivered. */
+const kBound: Binding<never> = { field: k, operand: { kind: "var", var: varOf(0, k) } }
+
+/** R's key read, k at a variable: one match of a stored relation, headed. */
+const readOfR = queryRead(
+	rootOf(ruleOf([{ source: R, bindings: [kBound] }], [headVar(varOf(0, k))], [])),
+	[],
+	[]
+)
+
+/** A parameter of the base int4, bound to 1. */
+const intParam = (name: string): Param => ({
+	name,
+	type: int4Type,
+	value: intLiteral(1n),
+	declaration: { kind: "base" }
+})
+
+/** R's v bound to the parameter p0, its k delivered: an importable query with a parameter. */
+const p0 = intParam("p0")
+const rootOfRAt = rootOf(
+	ruleOf(
+		[{ source: R, bindings: [kBound, { field: v, operand: { kind: "param", param: p0 } }] }],
+		[headVar(varOf(0, k))],
+		[]
+	)
+)
+
+/** A second read importing the first, its bind map binding p0 to a parameter of its own, p1. */
+const p1 = intParam("p1")
+const importing = queryRead(
+	rootOf(
+		ruleOf(
+			[
+				{
+					source: {
+						kind: "import",
+						read: 0,
+						query: rootOfRAt,
+						fields: [k],
+						binds: [{ param: p0, to: { kind: "param", param: p1 } }]
+					},
+					bindings: [kBound]
+				}
+			],
+			[headVar(varOf(0, k))],
+			[]
+		)
+	),
+	[p1],
+	[]
+)
+
+/** The roster matched, its id at a variable. */
+const readOfRoster = queryRead(
+	rootOf(
+		ruleOf(
+			[
+				{
+					source: roster,
+					bindings: [{ field: roster.id, operand: { kind: "var", var: varOf(0, roster.id) } }]
+				}
+			],
+			[headVar(varOf(0, roster.id))],
+			[]
+		)
+	),
+	[],
+	[]
+)
+
+/** A built program of `reads` over R, each read broken by the fault `rule` names. */
+const named = (
+	reads: Arr.NonEmptyReadonlyArray<ProgramRead>,
+	rule: FaultRule | "live"
+): Gen<FaultSketch> =>
+	map(builtGen([R], reads), (program): FaultSketch => ({ program, fault: { kind: "named", rule } }))
+
+/**
+ * The program and fault each situation is reached by on every draw, read off the faults' sites (faults.ts): R's read
+ * live; R's read under an attachment binding no parent column, an undeclared variable in its binding, or a delta of R
+ * outside a read-back, which a read-back admits; a read importing another, its bind map's parameter undeclared; and the
+ * roster's read under a delta of the roster. Keyed by every situation, so one with no case does not compile.
+ */
+const faultCase: { readonly [F in (typeof faultSituations)[number]]: Gen<FaultSketch> } = {
+	live: named([readOfR], "live"),
+	"wild an attachment binding no parent column": named(
+		[readOfR],
+		"an attachment binding no parent column"
+	),
+	"stale an undeclared variable in a binding": named(
+		[readOfR],
+		"an undeclared variable in a binding"
+	),
+	"stale an undeclared variable in a bind map": named(
+		[queryRead(rootOfRAt, [p0], []), importing],
+		"an undeclared variable in a bind map"
+	),
+	"stale a delta outside a read-back": named([readOfR], "a delta outside a read-back"),
+	"wild a delta of the roster": named([readOfRoster], "a delta of the roster"),
+	"admitted as a read-back": named([readOfR], "a delta outside a read-back")
+}
+
+/** Generated programs, each read's fault drawn, aimed at each situation by a built program and the fault it names. */
+export const faultSpace: Aimed<FaultSketch, FaultFeature> = aimed(
+	map(drawnSketchGen, (program): FaultSketch => ({ program, fault: { kind: "drawn" } })),
+	Arr.map(faultSituations, (situation) => [situation, faultCase[situation]] as const)
+)

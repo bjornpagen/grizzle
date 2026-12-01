@@ -13,7 +13,6 @@ import { queryInput } from "#compiler/program/input.ts"
 import { failed, placeOf, refusalLoc, refused, succeeded } from "#test/support/assert.ts"
 import { canonicalFacts } from "#test/support/oracle/gen/facts.ts"
 import { buildRoot, buildSchema } from "#test/support/oracle/public/build.ts"
-import { caseSketchGen, resolveCase } from "#test/support/oracle/public/generate.ts"
 import { noBindings, Reference, unobserved } from "#test/support/oracle/reference/evaluate.ts"
 import { noFunctions } from "#test/support/oracle/reference/functions.ts"
 import { checkAuthored, checking, checkMemberOf, checkOptions } from "#test/support/policy.ts"
@@ -39,10 +38,13 @@ import {
 	paramFeatures,
 	paramVerdict
 } from "#test/unit/check/params.ts"
+import { programCaseOf } from "#test/unit/check/programs.fixtures.ts"
 import { Lab } from "#test/unit/check/schemas.ts"
 import {
 	checkedNames,
 	type DeclaredFeature,
+	declaredSituations,
+	declaredSpace,
 	judgeDeclared,
 	memberCaseSpace,
 	memberLocOf,
@@ -61,20 +63,28 @@ import {
 	withinInt4
 } from "#test/unit/check/semantics.fixtures.ts"
 
-/** The checker's parameter, member and bound rules give every generated read's checked query exactly the read's own parameters, each of the type it is declared at. Its budget is its suite's before it was a property (test/unit/check/semantics.test.ts at 4ca3036a): 200 runs and 400 steered cases. */
+/**
+ * The checker's parameter, member and bound rules give every generated read's checked query exactly the read's own
+ * parameters, each of the type it is declared at.
+ *
+ * @limitKind derived
+ * @owner test/unit/check/semantics.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 200, its suite's count before it was a property (test/unit/check/semantics.test.ts at
+ *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (semantics.fixtures.ts declaredSpace, a program built for each situation, programs.fixtures.ts), and
+ *   the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
+ *   situation is pending after as many steered cases as there are situations
+ */
 export const theCheckersParameterMemberAndBoundRulesGiveEveryGeneratedReadsCheckedQueryExactlyTheReadsOwnParametersEachOfTheTypeItIsDeclaredAt =
-	property.explore(caseSketchGen, {
+	property.explore(declaredSpace, {
 		needs: {},
-		budget: { runs: 200, steered: 400 },
-		situations: [
-			"a parameter declared by its field",
-			"a parameter declared by its base",
-			"a relation parameter",
-			"an import bound to the read's parameter"
-		] satisfies ReadonlyArray<Reached<DeclaredFeature>>,
+		budget: { runs: 200, steered: declaredSituations.length },
+		situations: declaredSituations satisfies ReadonlyArray<Reached<DeclaredFeature>>,
 		check: (_, k: Case<DeclaredFeature>) => (sketch) =>
 			Effect.sync(() => {
-				const c = k.draw(resolveCase(sketch))
+				const c = programCaseOf(sketch, k.draw)
 				const built = buildSchema(c.schema)
 				for (const read of c.reads) {
 					if (read.kind !== "query") {
