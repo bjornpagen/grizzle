@@ -572,8 +572,8 @@ const comparable = (
 			[(t) => t.table, (t) => t.name, (t) => t.definition]
 		),
 		statistics: ordered(c.statistics, [(x) => x.name]),
-		/** The live source's publication publishes the ledger a migration creates beside the relations (compile.ts
-		 * migratedSql), which a fresh install leaves aside like the ledger itself. */
+		/** The live source's publication publishes the ledger a migration creates beside the relations
+		 * (deploy/ledger/ledger.ts publishingLedger), which a fresh install leaves aside like the ledger itself. */
 		publishedTables: Arr.filter(c.publishedTables, (p) => !isBookkeepingObject(schema, p.table)),
 		policies: ordered(c.policies, [(p) => p.table, (p) => p.name]),
 		roles: ordered(c.roles, [(r) => r.name]),

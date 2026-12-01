@@ -1,18 +1,8 @@
 import { inspect } from "node:util"
-import { ChunkView, type TextChunks } from "@bjornpagen/grizzle-text/chunks"
+import { type TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import type { Content } from "@bjornpagen/testing/resources"
-import {
-	Array as Arr,
-	Effect,
-	Option,
-	Path,
-	pipe,
-	Record as Rec,
-	Redacted,
-	type Scope,
-	String as Str
-} from "effect"
+import { Array as Arr, Effect, Path, Record as Rec, Redacted, type Scope } from "effect"
 import { fromEngine } from "#adapter/engine.ts"
 import { applyOnSession, type SchemaApplyReport } from "#adapter/migrate/apply.ts"
 import type { MigrateError } from "#adapter/migrate/errors.ts"
@@ -26,13 +16,9 @@ import { draftSchemaUnder, eachServedFile } from "#cli/generate.ts"
 import { type CompiledSchema, compileSchema, loadedWith } from "#cli/installations.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { type Identity, identifierOf, identity } from "#compiler/core/identity.ts"
-import { quoteIdent, quoteString } from "#compiler/core/text.ts"
 import type { Declarations } from "#compiler/deploy/diff/plan.ts"
-import { bookkeepingTables } from "#compiler/deploy/ledger/ledger.ts"
-import { filed } from "#compiler/deploy/render/filed.ts"
 import { folderName } from "#compiler/deploy/render/folder.ts"
 import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
-import { splitStatements } from "#compiler/deploy/render/markers.ts"
 import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
@@ -43,7 +29,6 @@ import type { Installation } from "#compiler/physical/install/compile.ts"
 import type { InstallExtension } from "#compiler/physical/install/extension.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import type { AnySchema } from "#compiler/public/schema.ts"
-import { lex, type Token } from "#compiler/sql/lexer.ts"
 import type { AnyLogin, AnyRole } from "#compiler/types/schema/world.ts"
 import { defineConfig } from "#index.ts"
 import {
@@ -54,7 +39,7 @@ import {
 } from "#test/support/ambient.ts"
 import { checkInstallation } from "#test/support/catalog/installed.ts"
 import { chunked, joined, jsonOf } from "#test/support/chunked.ts"
-import { draftedSql, type FixtureSchema, filledSql, migratedSql } from "#test/support/compile.ts"
+import { type FixtureSchema, filledSql } from "#test/support/compile.ts"
 import { paths, repoRoot } from "#test/support/files.ts"
 import { asCompiler, installedPlan, keptHistory } from "#test/support/generate-draft.ts"
 import { namesOf, parsedSchemaName } from "#test/support/kernel/naming.ts"
@@ -78,7 +63,7 @@ import {
 import { transaction } from "#test/support/oracle/install/transaction.ts"
 import { type SqlError, wireSession } from "#test/support/pg.ts"
 import { offlineOwner } from "#test/support/pg/cli/support.ts"
-import { installationAbstraction, sameCatalog } from "#test/support/pg/migrate/support.ts"
+import { sameCatalog } from "#test/support/pg/migrate/support.ts"
 import { schemaDescIn } from "#test/support/policy.ts"
 import type { BudgetedCluster } from "#test/support/substrate/budget.ts"
 import type { TransactionRolledBack } from "#test/support/substrate/errors.ts"
@@ -93,7 +78,6 @@ import {
 } from "#test/support/substrate/substrate.ts"
 import { templatePassword } from "#test/support/substrate/templates.ts"
 
-import { regex } from "arkregex"
 import { silentPhases } from "#compiler/core/phase.ts"
 import { templateNeedBudget } from "#test/support/budgets.ts"
 /**
@@ -122,11 +106,12 @@ import { templateNeedBudget } from "#test/support/budgets.ts"
  *    runner applies each in turn; a generated history (installGeneratedThrough) drafts each as `grizzle generate` does,
  *    with its logins' served files, and applies its later versions when the test says.
  * 4. The equality check. The migration must install the catalog the fresh-install compiler's script of the same
- *    installation installs, the ledger aside: the two paths must produce identical catalogs. An installation is
- *    certified from its statements when the migration runs the script's statements and otherwise only statements that
- *    leave no object, its privileges in the script's order (runsInstallScript); one it cannot certify is compared in
- *    full: the script runs under another allocated name and the two catalogs, function bodies, trigger events and view
- *    queries included, must be equal (test/support/pg/migrate/support.ts sameCatalog).
+ *    installation installs, the ledger aside: the two paths must produce identical catalogs. A history's last version
+ *    and a template's build are compared in full (expectFreshCatalog): the script runs under another allocated name and
+ *    the two catalogs, function bodies, trigger events and view queries included, must be equal
+ *    (test/support/pg/migrate/support.ts sameCatalog), PostgreSQL's catalog the judge, never the statements' text. A
+ *    first version installed for a case alone (installGenerated) is the generated first migration test/pg/migrate's
+ *    worked examples hold to the fresh install (fixtures.test.ts), so the case compares nothing.
  * 5. The snapshot. The generated snapshot, of the schema rebuilt under the allocated name, stands for the committed
  *    `migrations/<schema>/snapshot.json` the application knows: a layer is given its JSON value (snapshot-json.ts
  *    snapshotValue), as an application's import of the file, and a Db opened on it, of a schema value of that name or
@@ -198,292 +183,27 @@ const installName = "install"
  */
 type VersionPlanner = (fresh: string) => Effect.Effect<RealInstallPlan, CompileError>
 
-/** The installation's script with every name minted under its schema's identity abstracted
- * (installationAbstraction): one key per installation shape. */
-const shapeKey = (installation: Installation): string =>
-	Arr.join(
-		Arr.map(draftedSql(installation).statements, installationAbstraction(installation)),
-		"\n"
-	)
-
-const normalized = (statement: string): string =>
-	pipe(Str.trim(statement), Str.replace(regex(";$"), ""))
-
-/** Whether a token is the word `word`, as PostgreSQL folds an unquoted word. */
-const isWord = (t: Token | undefined, word: string): t is Token =>
-	t?.kind === "word" && t.upper === word
-
-/** Whether a token is the punctuation `text`. */
-const isPunct = (t: Token | undefined, text: string): boolean =>
-	t?.kind === "punct" && t.text === text
-
-/**
- * The units a statement installs, which runsInstallScript counts: each subcommand of an ALTER TABLE under the table's
- * head, and any other statement whole. A migration drafts one ALTER TABLE per table and slot (deploy/diff/diff.ts
- * Differ.alter) where the script holds one per object, and PostgreSQL runs one statement's subcommands pass by pass as
- * it runs them in statements of their own, so the subcommand is the unit both share. A subcommand ends at a comma
- * outside every parenthesis and bracket, read by PostgreSQL's scanner (sql/lexer.ts), so no comma of a string, a
- * quoted identifier or an expression splits one; its text runs from its first token to its last, so the line breaks
- * between subcommands compare alike. A statement the scanner does not read to its end is one unit, compared whole.
- */
-const unitsOf = (statement: string): ReadonlyArray<string> => {
-	const { tokens, error } = lex(statement)
-	const [alter, table, name] = tokens
-	if (
-		error !== undefined ||
-		!isWord(alter, "ALTER") ||
-		!isWord(table, "TABLE") ||
-		name === undefined
-	) {
-		return [statement]
-	}
-	let first = 3
-	while (isPunct(tokens[first], ".") && tokens[first + 1] !== undefined) {
-		first += 2
-	}
-	const start = tokens[first]?.start
-	if (start === undefined) {
-		return [statement]
-	}
-	const head = Str.trim(Str.slice(alter.start, start)(statement))
-	const ends: Array<number> = []
-	let depth = 0
-	for (const t of tokens.slice(first)) {
-		if (isPunct(t, "(") || isPunct(t, "[")) {
-			depth++
-		} else if (isPunct(t, ")") || isPunct(t, "]")) {
-			depth--
-		} else if (depth === 0 && isPunct(t, ",")) {
-			ends.push(t.start)
-		}
-	}
-	const bounds = Arr.zip([start, ...Arr.map(ends, (e) => e + 1)], [...ends, statement.length])
-	return Arr.map(bounds, ([from, to]) => `${head} ${Str.trim(Str.slice(from, to)(statement))}`)
-}
-
-/** A statement without its leading comment lines. */
-const body = (statement: string): string =>
-	Str.trim(
-		Arr.join(
-			Arr.filter(Str.split(statement, "\n"), (l) => !pipe(Str.trimStart(l), Str.startsWith("--"))),
-			"\n"
-		)
-	)
-
-/**
- * A statement a first migration runs beyond the fresh-install script that leaves no object but grizzle's bookkeeping
- * tables beside it (deploy/ledger/ledger.ts bookkeepingTables, kernel/naming.ts isBookkeepingObject): a table's own DDL,
- * guard trigger, grants and declared statistics (its ALTER TABLE, and the DO block restoring them, which names the table
- * by its name as a literal), the LOCK opening a residual law's Validate file, the DO block running the law's full
- * violation query there, which reads and raises only, the DO block reading a zone roster's handles as time zones in
- * Setup, which reads and raises only too, and the INSERT that fills a stored derived relation's table the migration
- * creates (FillStored), which writes its rows and makes no object. The snapshot guard's function names the
- * ledger in its body and the live source's publication publishes it, but each is the installation's own object, in the
- * script too, so a CREATE ... FUNCTION or a CREATE PUBLICATION is never one. A DO block is its command whatever its
- * body's spelling: dollar-quoted, or the escape string a drafted file spells a body holding a control character as
- * (deploy/render/filed.ts filed).
- */
-const leavesNoObject = (statement: string, schema: string): boolean => {
-	const text = body(statement)
-	return (
-		(Arr.some(bookkeepingTables, (b) =>
-			pipe(text, Str.includes(`${quoteIdent(schema)}.${quoteIdent(b.name)}`))
-		) &&
-			!Str.startsWith("CREATE OR REPLACE FUNCTION ")(text) &&
-			!Str.startsWith("CREATE PUBLICATION ")(text)) ||
-		Str.startsWith("LOCK TABLE ")(text) ||
-		Str.startsWith("INSERT INTO ")(text) ||
-		(Str.startsWith("DO ")(text) &&
-			(Str.includes("-- The full violation query of law ")(statement) ||
-				Str.includes("-- The time zones of roster ")(statement) ||
-				(Str.includes('"pg_catalog"."pg_restore_attribute_stats"(')(text) &&
-					Arr.some(bookkeepingTables, (b) => pipe(text, Str.includes(quoteString(b.name)))))))
-	)
-}
-
-/** A relation alias a scope mints (sql/naming.ts Alias, `r<n>`), as a quoted identifier's text. */
-const scopeAlias = regex("^r[0-9]+$")
-
-/**
- * `unit` with each relation alias a scope minted (scopeAlias) named by its first appearance in it, `r1` first: one
- * statement up to the names of the aliases it binds. A migration's file binds every data step it drafts under its
- * transaction's one advice scope (deploy/render/advise.ts), so a step mints its aliases after the file's earlier steps'
- * (two refined constants' validations in Publish read `r1` and `r2`), where the script prints each statement under a
- * scope of its own, every one's first alias `r1`; a statement's meaning is the same under any names of the aliases it
- * binds. A quoted identifier is its lexeme (sql/lexer.ts), so no string or dollar-quoted body is renamed.
- */
-const boundAliases = (unit: string): string => {
-	const named = new Map<string, string>()
-	const pieces: Array<string> = []
-	let at = 0
-	for (const t of lex(unit).tokens) {
-		if (t.kind !== "quotedIdent" || !scopeAlias.test(t.text)) {
-			continue
-		}
-		const name = named.get(t.text) ?? `r${named.size + 1}`
-		named.set(t.text, name)
-		pieces.push(Str.slice(at, t.start)(unit), quoteIdent(name))
-		at = t.start + quoteIdent(t.text).length
-	}
-	pieces.push(Str.slice(at)(unit))
-	return Arr.join(pieces, "")
-}
-
-/**
- * The statements whose order decides privileges: grants, revokes and default privileges, which apply to the objects
- * created before them.
- */
-const isPrivilege = (statement: string): boolean => {
-	const text = body(statement)
-	return (
-		Str.startsWith("GRANT ")(text) ||
-		Str.startsWith("REVOKE ")(text) ||
-		Str.startsWith("ALTER DEFAULT PRIVILEGES ")(text)
-	)
-}
-
-/**
- * Whether the migrations, in order, provably install the fresh-install script's catalog, the ledger aside, which the
- * live source's publication publishes too (compile.ts migratedSql): they run every unit of the script (unitsOf: a
- * statement, or a subcommand of an ALTER TABLE) exactly once and otherwise only units that leave no object; each
- * object's grants and revokes, and the default privileges, run in the script's order; and every default privilege runs
- * after every object is created, as in the script. Every other unit creates or alters an object of its own, so its
- * position decides nothing a catalog shows (a unit that needs an earlier one fails the apply instead). Both are read
- * as migrate sends them into `database` (filledSql), each variable filled, and split as migrate splits a file
- * (render/markers.ts splitStatements): a drafted statement may print two, as a grant on the database prints its lock
- * before it (sql/print.ts databaseWide), two on both sides. The script is spelled as a drafted file spells it
- * (deploy/render/filed.ts filed): a constant holding a control character or a line or paragraph separator is the escape
- * string of the same value, the one constant PostgreSQL reads from either spelling. A unit is read up to the names of
- * the relation aliases it binds (boundAliases), which a migration's file mints under its transaction's one advice scope.
- */
-export const runsInstallScript = (
-	folders: ReadonlyArray<FolderTexts>,
-	installation: Installation,
-	database: string
-): boolean => {
-	const schema = installation.names.schema
-	const script = Arr.flatMap(
-		filledSql(
-			{
-				statements: Arr.flatMap(migratedSql(installation).statements, (s) =>
-					splitStatements(filed(s))
-				)
-			},
-			database
-		),
-		(s) => Arr.map(unitsOf(normalized(s)), boundAliases)
-	)
-	const migration = Arr.flatMap(
-		filledSql(
-			{
-				statements: Arr.flatMap(folders, (folder) =>
-					Arr.flatMap(folder.files, (f) => splitStatements(new ChunkView(f.text)))
-				)
-			},
-			database
-		),
-		(s) => Arr.map(unitsOf(normalized(s)), boundAliases)
-	)
-	const pending = new Map<string, number>()
-	for (const s of script) {
-		pending.set(s, (pending.get(s) ?? 0) + 1)
-	}
-	for (const m of migration) {
-		const left = pending.get(m) ?? 0
-		if (left > 0) {
-			pending.set(m, left - 1)
-		} else if (!leavesNoObject(m, schema)) {
-			return false
-		}
-	}
-	if (Arr.some([...pending.values()], (n) => n > 0)) {
-		return false
-	}
-	/** Each object's grants and revokes, in order; default privileges form one sequence of their own. */
-	const privileges = (list: ReadonlyArray<string>) => {
-		const byObject = new Map<string, Array<string>>()
-		for (const s of list) {
-			if (!isPrivilege(s) || leavesNoObject(s, schema)) {
-				continue
-			}
-			const text = body(s)
-			/**
-			 * A GRANT or REVOKE of a privilege names its object between ON and TO or FROM; one of a role membership names no
-			 * object, and is keyed by its granted role and its member, a role or the migration identity, CURRENT_USER, as the
-			 * function owner is adopted (sql/ast.ts AdoptRole), the pair whose grants and revokes are ordered; ALTER DEFAULT
-			 * PRIVILEGES, which names an object class there, is the one sequence of its own.
-			 */
-			const membership = regex(
-				'^(?:GRANT|REVOKE)(?: (?:ADMIN|INHERIT|SET) OPTION FOR)? ("[^"]+") (?:TO|FROM) ("[^"]+"|CURRENT_USER)'
-			).exec(text)
-			const key = Str.startsWith("ALTER DEFAULT PRIVILEGES ")(text)
-				? "default privileges"
-				: membership !== null && !Str.includes(" ON ")(text)
-					? `membership ${membership[1]} ${membership[2]}`
-					: defined(
-							regex(" ON (.+?) (?:TO|FROM) ", "s").exec(text)?.[1],
-							`a privilege statement that names no object: ${text}`
-						)
-			byObject.set(key, [...(byObject.get(key) ?? []), s])
-		}
-		return byObject
-	}
-	const a = privileges(script)
-	const b = privileges(migration)
-	if (a.size !== b.size) {
-		return false
-	}
-	for (const [key, list] of a) {
-		const other = b.get(key)
-		if (
-			other === undefined ||
-			other.length !== list.length ||
-			Arr.some(list, (s, i) => s !== other[i])
-		) {
-			return false
-		}
-	}
-	const lastCreate = Arr.findLastIndex(migration, (s) => pipe(body(s), Str.startsWith("CREATE ")))
-	const firstDefault = Arr.findFirstIndex(migration, (s) =>
-		pipe(body(s), Str.startsWith("ALTER DEFAULT PRIVILEGES "))
-	)
-	return (
-		Option.isNone(firstDefault) ||
-		Option.isNone(lastCreate) ||
-		firstDefault.value > lastCreate.value
-	)
-}
-
 /**
  * Asserts that the migrated schema holds the catalog the fresh-install script of the same installation, planned with
- * the codes its migrations drafted, produces. An installation whose migrations runsInstallScript cannot certify is
- * compared in full: the fresh-install script runs under another allocated name, and the two catalogs, function bodies,
- * trigger events and view queries included, must be equal, the ledger aside, because the two paths must produce
- * identical catalogs. The fresh schema and its roles are dropped as soon as they are compared.
+ * the codes its migrations drafted, produces: the script runs under another allocated name, and the two catalogs,
+ * function bodies, trigger events and view queries included, must be equal, the ledger aside, because the two paths
+ * must produce identical catalogs (test/support/pg/migrate/support.ts sameCatalog). PostgreSQL's catalog is the judge
+ * of every installation, never the statements' text. The fresh schema and its roles are dropped as soon as they are
+ * compared.
  */
 export const expectFreshCatalog = (
 	migrated: Installation,
-	folders: ReadonlyArray<FolderTexts>,
 	planned: VersionPlanner
 ): Effect.Effect<void, CompileError | SqlError | TransactionRolledBack, Substrate> =>
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
-		if (runsInstallScript(folders, migrated, substrate.database)) {
-			return
-		}
 		const fresh = yield* substrate.schema({ create: false, label: "fresh" })
 		const plan = yield* planned(fresh)
-		assert.equal(
-			shapeKey(plan.installation),
-			shapeKey(migrated),
-			"the fresh install compiles the same script"
-		)
 		yield* transaction(substrate.admin, filledSql(plan.drafted, substrate.database))
-		const schema = migrated.names.schema
 		yield* sameCatalog(
 			migrated,
 			plan.installation,
-			`the migration of ${schema} against its fresh install`
+			`the migration of ${migrated.names.schema} against its fresh install`
 		)
 	}).pipe(Effect.scoped)
 
@@ -903,7 +623,7 @@ export const appliedHistory = (
 		for (const [step, draft] of history.entries()) {
 			yield* applyFolders(owner, substrate.database, draft.snapshot, Arr.take(folders, step + 1))
 		}
-		yield* expectFreshCatalog(last.plan.installation, folders, last.planned)
+		yield* expectFreshCatalog(last.plan.installation, last.planned)
 		const installed = yield* installedOf({
 			plan: last.plan,
 			declared: name,
@@ -1313,8 +1033,8 @@ const generatedAt = (
 /**
  * Installs the history `versions` under a unique schema name `name` in the scope as `grizzle generate` drafts and
  * serves each version (generatedHistory), every version drafted before the first applies, and gives it at its first
- * version (GeneratedHistory): that version's migration, which runs the installation's script alone (runsInstallScript)
- * and so installs the fresh install's catalog, applied by the real runner as installMigrated's is, as an owner login
+ * version (GeneratedHistory): that version's migration, generate's first, which test/pg/migrate's worked examples hold
+ * to the fresh install's catalog (fixtures.test.ts), applied by the real runner as installMigrated's is, as an owner login
  * of its own whose sessions start under `options.ambient`, the grizzle-first path listing the last version's schemas,
  * made before the first migration. `migrate` applies each later version's migration in turn by the same runner, as the
  * same owner, and holds the catalog the last reached to the fresh install of that version, drafted by the same history
@@ -1338,10 +1058,6 @@ export const installGeneratedThrough = (
 			snapshot: draft.snapshot,
 			folders: Arr.take(folders, step + 1)
 		}))
-		assert.ok(
-			runsInstallScript([first.folder], first.plan.installation, substrate.database),
-			"generate's first migration runs the installation's script alone"
-		)
 		const owner = yield* ambientOwner(options.ambient, installedSchemas(last.plan.installation))
 		yield* applyFolders(owner, substrate.database, first.snapshot, [first.folder])
 		const credentials = yield* loginCredentials(first.plan, first.served, new Map())
@@ -1356,7 +1072,7 @@ export const installGeneratedThrough = (
 				for (const later of Arr.drop(applies, 1)) {
 					yield* applyFolders(owner, substrate.database, later.snapshot, later.folders)
 				}
-				yield* expectFreshCatalog(last.plan.installation, folders, (fresh) =>
+				yield* expectFreshCatalog(last.plan.installation, (fresh) =>
 					Effect.map(
 						generatedHistory(versions, fresh, noPlaceholders),
 						(h) => Arr.lastNonEmpty(h).plan
@@ -1458,8 +1174,8 @@ const generatedTemplateOf = <E>(
 
 /**
  * A generated history (generatedHistory), drafted under the declared name `declared`, applied in the substrate's
- * database as installGenerated applies it and migrates it on: its first version's migration, which runs the
- * installation's script alone (runsInstallScript), then each later version's in turn, by the real runner as an owner
+ * database as installGenerated applies it and migrates it on: its first version's migration, then each later version's
+ * in turn, by the real runner as an owner
  * login of its own whose sessions start under `ambient`; the catalog the last reached held to the fresh install of it
  * `planned` plans under another allocated name (expectFreshCatalog); every login and the decoder login the last
  * version's served files name given a password in the scope (loginCredentials); and the installed-catalog posture
@@ -1477,18 +1193,13 @@ export const appliedGenerated = (
 > =>
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
-		const first = Arr.headNonEmpty(history)
 		const last = Arr.lastNonEmpty(history)
 		const folders = Arr.map(history, (d) => d.folder)
-		assert.ok(
-			runsInstallScript([first.folder], first.plan.installation, substrate.database),
-			"generate's first migration runs the installation's script alone"
-		)
 		const owner = yield* ambientOwner(ambient, installedSchemas(last.plan.installation))
 		for (const [step, draft] of history.entries()) {
 			yield* applyFolders(owner, substrate.database, draft.snapshot, Arr.take(folders, step + 1))
 		}
-		yield* expectFreshCatalog(last.plan.installation, folders, planned)
+		yield* expectFreshCatalog(last.plan.installation, planned)
 		const credentials = yield* loginCredentials(last.plan, last.served, new Map())
 		return yield* generatedAt(last, { declared, folders, ambientOwner: owner, credentials })
 	})

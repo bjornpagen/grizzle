@@ -168,6 +168,6 @@ export const walk = (c: DeferralCase, note: (feature: Feature) => void) =>
 				)
 				note(deferredIn(c.after) ? "immediate then deferred" : "deferred then immediate")
 			}
-			yield* expectFreshCatalog(draft.plan.installation, folders, draft.planned)
+			yield* expectFreshCatalog(draft.plan.installation, draft.planned)
 		}
 	})

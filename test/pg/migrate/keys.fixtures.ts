@@ -191,7 +191,7 @@ export const walk = (c: KeyCase, note: (feature: Feature) => void) =>
 			) {
 				note("a primary key moved over rows that keep it")
 			}
-			yield* expectFreshCatalog(draft.plan.installation, folders, draft.planned)
+			yield* expectFreshCatalog(draft.plan.installation, draft.planned)
 		}
 	})
 

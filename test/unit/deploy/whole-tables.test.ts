@@ -5,8 +5,7 @@
  * columns, drawn and generated, and its own constraints over them among them, where each created the table and then
  * added them by ALTER TABLE, which rewrote the empty table and built again every index it had (P5: a fresh pantry
  * install's 19 such statements took 57 s of its 188 s on a loaded machine). Only a foreign key, added after every
- * table, and what a CREATE TABLE cannot state stay an ALTER TABLE. So a first migration runs the installation's script
- * statement for statement (test/support/install-migrate.ts runsInstallScript).
+ * table, and what a CREATE TABLE cannot state stay an ALTER TABLE.
  *
  * Oracle: the installation's objects, a second representation of each table: its table object's CREATE TABLE and each
  * ALTER TABLE its objects add after it, every law column and own constraint its own object there

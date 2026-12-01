@@ -226,7 +226,7 @@ export const walk = (c: ConcurrentCase, note: (feature: Feature) => void) =>
 		}
 		for (const p of installations) {
 			if (p.drawn.door === "runner") {
-				yield* expectFreshCatalog(p.version.plan.installation, [p.version.folder], (fresh) =>
+				yield* expectFreshCatalog(p.version.plan.installation, (fresh) =>
 					Effect.map(draftedAt(p.drawn.shape, fresh), (again) => again.plan)
 				)
 			}

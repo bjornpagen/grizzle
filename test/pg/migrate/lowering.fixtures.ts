@@ -461,7 +461,7 @@ export const walk = (c: WalkCase, note: (feature: Feature) => void) =>
 				}
 			}
 			applied = { version, plan }
-			yield* expectFreshCatalog(plan.installation, folders, draft.planned)
+			yield* expectFreshCatalog(plan.installation, draft.planned)
 			const law = ruleLawOf(plan)
 			if (Option.isSome(law)) {
 				const use = useName(c, step)

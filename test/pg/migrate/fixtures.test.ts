@@ -16,8 +16,8 @@
  * - a version drafted again after itself changes nothing;
  * - three installations of the last version agree, the ledger aside: the history the runner migrated, the
  *   fresh-install script, and the test installer every other pg suite installs through,
- *   their catalogs, function bodies, trigger events and view queries included; the installer's statement certificate
- *   (runsInstallScript) holds, so its later installations of a process may skip the full comparison;
+ *   their catalogs, function bodies, trigger events and view queries included, so the installer's first migration,
+ *   which every other pg suite installs a case through, holds the fresh install's catalog;
  * - the ledger records every folder complete with each of its files once, its latest target the last snapshot and no
  *   folder partial, and applying the directory again runs nothing;
  * - Db.open of every role of the last version's logins, over the schema rebuilt under the installed name, admits the

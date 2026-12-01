@@ -481,7 +481,7 @@ export const ledgerPrivilegesObject = (
  * migrate deletes no row of it, and updates rows only to resume a folder under a redraft (redraftFolder), in the
  * transaction of a file whose row it inserts too, a change of the ledger the leader reads as a migration like any other.
  */
-export const publishingLedger = (schema: string, statement: SqlStatement): SqlStatement =>
+const publishingLedger = (schema: string, statement: SqlStatement): SqlStatement =>
 	statement.kind === "createPublication"
 		? {
 				...statement,

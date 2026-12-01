@@ -357,11 +357,7 @@ export const armsCase = (k: ArmsCase, c: Case<ArmsFeature>) =>
 				? "arms appended over stored values"
 				: "arms appended over no stored value"
 		)
-		yield* expectFreshCatalog(
-			drafted.plan.installation,
-			folders,
-			freshOf(firstAt, secondAt, secondDeclared)
-		)
+		yield* expectFreshCatalog(drafted.plan.installation, freshOf(firstAt, secondAt, secondDeclared))
 		const after = yield* installedOf({
 			plan: drafted.plan,
 			declared: m.declared,
@@ -631,7 +627,6 @@ export const subsetCase = (k: SubsetCase, c: Case<SubsetFeature>) =>
 		)
 		yield* expectFreshCatalog(
 			drafted.plan.installation,
-			folders,
 			freshOf(subsetFirstAt, subsetSecondAt, noDeclarations)
 		)
 		const after = yield* installedOf({

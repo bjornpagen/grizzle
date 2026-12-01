@@ -31,8 +31,7 @@ import * as workApi from "#test/support/fixtures/api/work.ts"
 import {
 	type GeneratedDraft,
 	generatedDrafting,
-	installGenerated,
-	runsInstallScript
+	installGenerated
 } from "#test/support/install-migrate.ts"
 import { rebuild, renamed as renamedSchema } from "#test/support/installed.ts"
 import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
@@ -305,10 +304,6 @@ export const migrates = (h: History) =>
 						logins: last.logins(installer)
 					}),
 					{ ambient: ordinarySession, label: `${history.label}_installer` }
-				)
-				assert.ok(
-					runsInstallScript(installed.folders, installed.installation, substrate.database),
-					`${history.label}: the installer's migration runs the fresh-install script`
 				)
 				yield* sameCatalog(
 					installed.installation,
