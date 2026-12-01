@@ -3,13 +3,12 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { aimed, array, boolean, element, type Gen, weighted } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Data, Effect, Formatter, Option, String as Str } from "effect"
+import { Array as Arr, Data, Effect, Formatter, Option, Record as Rec, String as Str } from "effect"
 import { clockOrders, probeRows, proofsOf } from "#compiler/analysis/theory/query.ts"
 import { identifierOf } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { baselineRuleChecks } from "#compiler/deploy/snapshot/violation.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
-import { countColumn } from "#compiler/physical/ddl/deltas.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { int4 } from "#compiler/public/fields.ts"
@@ -27,8 +26,8 @@ import {
 import { printStatement } from "#compiler/sql/print.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
-import { capturedDeltasOf, judgedDeltaReadsOf, raisedRule } from "#test/support/judge.ts"
-import { namesOf } from "#test/support/kernel/naming.ts"
+import { capturedDeltaOf, judgedDeltaReadsOf, raisedRule } from "#test/support/judge.ts"
+import { lawNamesOf, namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import type { PgConnection } from "#test/support/pg.ts"
 import { refusalOf } from "#test/support/substrate.ts"
@@ -313,21 +312,34 @@ const Booked = derived(
 /** The bound every check holds its facts to. */
 const bound = 5
 
+/** The first level's checks over the base's joins, each by its name. */
+const within = {
+	Direct_within: check("Direct_within", Direct, (d) => d.le(d.score, d.max)),
+	Capped_within: check("Capped_within", Capped, (d) => d.le(d.score, d.cap)),
+	Chained_within: check("Chained_within", Chained, (d) => d.le(d.value, bound)),
+	Cycled_within: check("Cycled_within", Cycled, (d) => d.le(d.value, bound)),
+	Paused_within: check("Paused_within", Paused, (p) => p.le(p.last, p.cap)),
+	Lapsed_within: check("Lapsed_within", Lapsed, (p) => p.le(p.at, p.cap)),
+	Mixed_within: check("Mixed_within", Mixed, (d) => d.ge(d.cap, 2)),
+	Crossed_within: check("Crossed_within", Crossed, (d) => d.le(d.cap, bound)),
+	Booked_within: check("Booked_within", Booked, (b) => b.le(b.cap, b.lim))
+} as const
+
 /** The first level: the checks over the base's joins, and the definitions the levels above read. */
 const Cover1 = schema.extend(
 	[Base],
 	"Cover_1",
 	[Direct, Capped, Chained, Cycled, Either, Blocked, Paused, Lapsed, Mixed, Crossed, Booked],
 	[
-		check("Direct_within", Direct, (d) => d.le(d.score, d.max)),
-		check("Capped_within", Capped, (d) => d.le(d.score, d.cap)),
-		check("Chained_within", Chained, (d) => d.le(d.value, bound)),
-		check("Cycled_within", Cycled, (d) => d.le(d.value, bound)),
-		check("Paused_within", Paused, (p) => p.le(p.last, p.cap)),
-		check("Lapsed_within", Lapsed, (p) => p.le(p.at, p.cap)),
-		check("Mixed_within", Mixed, (d) => d.ge(d.cap, 2)),
-		check("Crossed_within", Crossed, (d) => d.le(d.cap, bound)),
-		check("Booked_within", Booked, (b) => b.le(b.cap, b.lim))
+		within.Direct_within,
+		within.Capped_within,
+		within.Chained_within,
+		within.Cycled_within,
+		within.Paused_within,
+		within.Lapsed_within,
+		within.Mixed_within,
+		within.Crossed_within,
+		within.Booked_within
 	]
 )
 
@@ -354,13 +366,11 @@ const Defined = derived(
 	})
 )
 
+/** Defined's check. */
+const definedWithin = check("Defined_within", Defined, (d) => d.le(d.score, bound))
+
 /** The second level: Defined's check, and Unblocked, which the level above reads. */
-const Cover2 = schema.extend(
-	[Cover1],
-	"Cover_2",
-	[Defined, Unblocked],
-	[check("Defined_within", Defined, (d) => d.le(d.score, bound))]
-)
+const Cover2 = schema.extend([Cover1], "Cover_2", [Defined, Unblocked], [definedWithin])
 
 /** S's score at each k of Unblocked. */
 const Negated = derived(
@@ -371,13 +381,30 @@ const Negated = derived(
 	})
 )
 
+/** Negated's check. */
+const negatedWithin = check("Negated_within", Negated, (d) => d.le(d.score, bound))
+
 /** Each rule, its check over a derived relation (a rule over a query the judge holds by its probes). */
-const Cover = schema.extend(
-	[Cover2],
-	"Cover_3",
-	[Negated],
-	[check("Negated_within", Negated, (d) => d.le(d.score, bound))]
-)
+const Cover = schema.extend([Cover2], "Cover_3", [Negated], [negatedWithin])
+
+/** Every rule of Cover, each by its name. */
+const rules = { ...within, Defined_within: definedWithin, Negated_within: negatedWithin } as const
+type RuleName = keyof typeof rules
+
+/** The law each rule of Cover declares (kernel/naming.ts lawNamesOf), by the rule's name. */
+const ruleLaws: { readonly [N in RuleName]: LawId } = (() => {
+	const laws = lawNamesOf(Cover)
+	return Rec.map(rules, (statement) => laws.lawOf(statement))
+})()
+
+/** The installation's rule `name` declares, by its law. */
+const ruleNamed = (installation: Installation, name: RuleName) => {
+	const law = ruleLaws[name]
+	return defined(
+		Arr.findFirst(installation.laws.rules, (r) => r.law.id === law).pipe(Option.getOrUndefined),
+		`the rule ${name}`
+	)
+}
 
 /** Cover installed through its first migration, with no login: the template every case clones. */
 export const coverTemplate = migratedTemplate({
@@ -944,15 +971,9 @@ const judged = (installed: Installed, session: RawSession, where: string) =>
 		})
 	})
 
-/**
- * The side of `side` of `relation`, the delta its capture writes (rules.ts addRules): news, the one with a count of
- * each image, or olds; none where no rule reads that side of it.
- */
-const deltaOf = (installation: Installation, relation: Written, side: "news" | "olds") =>
-	Arr.findFirst(
-		capturedDeltasOf(installation, relation),
-		(d) => Arr.contains(d.columns, countColumn) === (side === "news")
-	).pipe(Option.map((d) => d.name))
+/** The name of the delta of `relation`'s side `side` its capture writes (judge.ts capturedDeltaOf). */
+const deltaOf = (installation: Installation, relation: Written, side: "added" | "removed") =>
+	capturedDeltaOf(installation, relation, side).pipe(Option.map((d) => d.name))
 
 /**
  * Which relations' added rows each rule's probes read, as a sibling's cover decides (analysis/theory/query.ts
@@ -982,7 +1003,7 @@ const deltaOf = (installation: Installation, relation: Written, side: "news" | "
  * Test and Item, which no other rule reads, have no side of news at all: no capture writes their inserts. And no
  * closed relation has a side of olds: no probe reads the rows a write removes of one, which no served write removes.
  */
-const probed: ReadonlyArray<readonly [string, ReadonlyArray<Written>, ReadonlyArray<Written>]> = [
+const probed: ReadonlyArray<readonly [RuleName, ReadonlyArray<Written>, ReadonlyArray<Written>]> = [
 	["Direct_within", ["S"], ["R"]],
 	["Capped_within", ["S", "R"], []],
 	["Chained_within", ["T", "X"], ["R"]],
@@ -1010,25 +1031,20 @@ export const coverage = (installed: Installed) => {
 	const installation = installed.installation
 	const reads = judgedDeltaReadsOf(installation)
 	for (const [name, read, pruned] of probed) {
-		const rule = defined(
-			Arr.findFirst(installation.laws.rules, (r) => Str.includes(name)(r.law.named.display)).pipe(
-				Option.getOrUndefined
-			),
-			`the rule ${name}`
-		)
+		const rule = ruleNamed(installation, name)
 		const id = identifierOf(rule.named)
 		const its = Arr.filter(reads, (r) => Option.contains(raisedRule(r.statement), id))
 		const readsDelta = (delta: Option.Option<string>) =>
 			Option.isSome(delta) && Arr.some(its, (r) => r.deltas.has(delta.value))
 		for (const relation of read) {
 			assert.ok(
-				readsDelta(deltaOf(installation, relation, "news")),
+				readsDelta(deltaOf(installation, relation, "added")),
 				`${name}'s probes read ${relation}'s added rows`
 			)
 		}
 		for (const relation of pruned) {
 			assert.ok(
-				!readsDelta(deltaOf(installation, relation, "news")),
+				!readsDelta(deltaOf(installation, relation, "added")),
 				`${name}'s probes read no added row of ${relation}, which a contained relation's rows pin`
 			)
 			const record = Arr.findFirst(rule.covered, (c) => c.relation === relation)
@@ -1040,20 +1056,12 @@ export const coverage = (installed: Installed) => {
 	}
 	for (const relation of uncaptured) {
 		assert.ok(
-			Option.isNone(deltaOf(installation, relation, "news")),
+			Option.isNone(deltaOf(installation, relation, "added")),
 			`no capture writes ${relation}'s inserts: every probe of its added rows is covered`
 		)
 	}
-	const negated = defined(
-		Arr.findFirst(installation.laws.rules, (r) =>
-			Str.includes("Negated_within")(r.law.named.display)
-		).pipe(Option.getOrUndefined),
-		"the rule Negated_within"
-	)
-	const olds = Arr.findFirst(
-		capturedDeltasOf(installation, "W"),
-		(d) => !Arr.contains(d.columns, countColumn)
-	).pipe(Option.map((d) => d.name))
+	const negated = ruleNamed(installation, "Negated_within")
+	const olds = deltaOf(installation, "W", "removed")
 	assert.ok(
 		Option.isSome(olds) &&
 			Arr.some(
@@ -1066,16 +1074,11 @@ export const coverage = (installed: Installed) => {
 	)
 	for (const relation of closes) {
 		assert.ok(
-			Option.isNone(deltaOf(installation, relation, "olds")),
+			Option.isNone(deltaOf(installation, relation, "removed")),
 			`no capture writes ${relation}'s removed rows: no served write removes a closed relation's row`
 		)
 	}
-	const mixed = defined(
-		Arr.findFirst(installation.laws.rules, (r) =>
-			Str.includes("Mixed_within")(r.law.named.display)
-		).pipe(Option.getOrUndefined),
-		"the rule Mixed_within"
-	)
+	const mixed = ruleNamed(installation, "Mixed_within")
 	if (mixed.rule.kind === "whole") {
 		return assert.fail("Mixed_within is probed: it reads two units' rows")
 	}
@@ -1248,12 +1251,9 @@ export const runSchedule = (
 		const names = namesOf(installed)
 		yield* admin.query(`INSERT INTO ${names.table(Lim)} (grp, max) VALUES (1, ${bound})`, [])
 		const sittings = new Set<LawId>(
-			Arr.flatMap(installed.installation.laws.rules, (r) =>
-				Arr.some(["Paused_within", "Lapsed_within", "Booked_within"], (name) =>
-					Str.includes(name)(r.law.named.display)
-				)
-					? [r.law.id]
-					: []
+			Arr.map(
+				["Paused_within", "Lapsed_within", "Booked_within"] as const,
+				(name) => ruleLaws[name]
 			)
 		)
 		for (const [at, ops] of schedule.transactions.entries()) {

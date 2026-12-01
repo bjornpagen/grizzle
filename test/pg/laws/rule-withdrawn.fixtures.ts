@@ -3,11 +3,10 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { aimed, array, element, type Gen, weighted } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Data, Effect, Formatter, Option, String as Str } from "effect"
+import { Array as Arr, Data, Effect, Formatter, Option } from "effect"
 import type { LawId } from "#compiler/core/ids.ts"
 import { baselineRuleChecks } from "#compiler/deploy/snapshot/violation.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
-import { countColumn } from "#compiler/physical/ddl/deltas.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { int4 } from "#compiler/public/fields.ts"
@@ -16,8 +15,8 @@ import { contained, derived, mutable, on, relation, schema, unit } from "#compil
 import { printStatement } from "#compiler/sql/print.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
-import { capturedDeltasOf } from "#test/support/judge.ts"
-import { namesOf } from "#test/support/kernel/naming.ts"
+import { capturedDeltaOf } from "#test/support/judge.ts"
+import { lawNamesOf, namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { refusalOf } from "#test/support/substrate.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
@@ -100,14 +99,17 @@ const Started = derived(
 		})
 )
 
+/** Assignment ⊆ Status and Assignment ⊆ Started, each by its target. */
+const into = {
+	Status: contained(on(Assignment, "child", "number"), on(Status, "child", "number")),
+	Started: contained(on(Assignment, "child", "number"), on(Started, "child", "number"))
+} as const
+
 const Withdrawn = schema.extend(
 	[Notes],
 	"Withdrawn_top",
 	[Status, Started],
-	[
-		contained(on(Assignment, "child", "number"), on(Status, "child", "number")),
-		contained(on(Assignment, "child", "number"), on(Started, "child", "number"))
-	]
+	[into.Status, into.Started]
 )
 
 /** Withdrawn installed through its first migration, with no login: the template every case clones. */
@@ -309,25 +311,25 @@ const judged = (installed: Installed, session: RawSession, where: string) =>
  */
 export const coverage = (installed: Installed) => {
 	const installation: Installation = installed.installation
-	for (const name of ["Status", "Started"]) {
+	for (const name of ["Status", "Started"] as const) {
 		assert.equal(
 			installation.checked.holdings.get(name)?.kind,
 			"live",
 			`${name} is read live: it reads Noted, an aggregate over Log at fields its unit binds no key of`
 		)
 	}
-	const sidesOf = (target: string) => {
+	const laws = lawNamesOf(Withdrawn)
+	const sidesOf = (target: keyof typeof into) => {
+		const law = laws.lawOf(into[target])
 		const rule = defined(
-			Arr.findFirst(installation.laws.rules, (r) =>
-				Str.includes(`in ${target}(`)(r.law.named.display)
-			).pipe(Option.getOrUndefined),
+			Arr.findFirst(installation.laws.rules, (r) => r.law.id === law).pipe(Option.getOrUndefined),
 			`the rule into ${target}`
 		)
 		return rule.rule.kind === "whole"
 			? rule.rule.sides
 			: assert.fail(`the rule into ${target} is judged whole: its relations sit in one unit`)
 	}
-	const reads = (target: string, relation: string, side: "added" | "removed") =>
+	const reads = (target: keyof typeof into, relation: string, side: "added" | "removed") =>
 		Arr.some(sidesOf(target), (s) => s.relation === relation && s.side === side)
 	assert.ok(
 		!reads("Status", "Assignment", "removed"),
@@ -337,12 +339,8 @@ export const coverage = (installed: Installed) => {
 		reads("Started", "Event", "removed"),
 		"Assignment ⊆ Started reads the rows Event loses: its root requires no row of Event"
 	)
-	assert.deepEqual(
-		Arr.filter(
-			capturedDeltasOf(installation, "Assignment"),
-			(d) => !Arr.contains(d.columns, countColumn)
-		),
-		[],
+	assert.ok(
+		Option.isNone(capturedDeltaOf(installation, "Assignment", "removed")),
 		"no capture writes Assignment's removed rows"
 	)
 }

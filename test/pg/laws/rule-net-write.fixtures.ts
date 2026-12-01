@@ -29,7 +29,7 @@ import {
 	seededTemplate
 } from "#test/support/install-migrate.ts"
 import {
-	capturedDeltasOf,
+	capturedDeltaOf,
 	foundQueryOf,
 	judgeRun,
 	judgeStatementsOf,
@@ -155,9 +155,7 @@ class Disagreed extends Data.TaggedError("Disagreed")<{ readonly message: string
  */
 const newsOfA = (installation: Installation) => {
 	const news = defined(
-		Arr.findFirst(capturedDeltasOf(installation, "A"), (d) =>
-			Arr.contains(d.columns, countColumn)
-		).pipe(Option.getOrUndefined),
+		capturedDeltaOf(installation, "A", "added").pipe(Option.getOrUndefined),
 		"A's side of news"
 	)
 	const rowType = defined(

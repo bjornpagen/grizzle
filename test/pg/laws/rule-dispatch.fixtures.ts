@@ -3,7 +3,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { array, type Gen, subset } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Order, String as Str } from "effect"
+import { Array as Arr, Effect, Formatter, Option, Order } from "effect"
 import { quoteString } from "#compiler/core/text.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { int4 } from "#compiler/public/fields.ts"
@@ -20,7 +20,13 @@ import {
 } from "#compiler/public/schema.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
-import { filledBy, judgeStatementsOf, nettedValue, runsNow } from "#test/support/judge.ts"
+import {
+	capturedDeltaOf,
+	filledBy,
+	judgeStatementsOf,
+	nettedValue,
+	runsNow
+} from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import type { PgConnection } from "#test/support/pg.ts"
@@ -333,6 +339,15 @@ export const runWrites = (
 			...Arr.flatMap(statements, (s) => [...s.stored])
 		])
 		const values = (sql: string, params: ReadonlyArray<unknown>) => session.values(sql, params)
+		/** The sides of olds among them: every relation's whose capture logs the rows it loses (judge.ts capturedDeltaOf). */
+		const olds = new Set(
+			Arr.flatMap([...tables, Documented], (r) =>
+				Arr.map(
+					Option.toArray(capturedDeltaOf(installed.installation, r.name, "removed")),
+					(d) => d.name
+				)
+			)
+		)
 		/** The deltas an earlier transaction of the session wrote a row into. */
 		const wroteBefore = new Set<string>()
 		for (const [t, writes] of drawn.transactions.entries()) {
@@ -357,7 +372,7 @@ export const runWrites = (
 				if (s.deltas.size >= 2 && by.length === 1) {
 					c.note("a statement over two deltas run by a write of one of them alone")
 				}
-				if (by.length > 0 && Arr.every(by, Str.startsWith("__delta_olds_"))) {
+				if (by.length > 0 && Arr.every(by, (d) => olds.has(d))) {
 					c.note("a statement run by a side of olds alone")
 				}
 			}

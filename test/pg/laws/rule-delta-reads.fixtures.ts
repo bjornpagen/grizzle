@@ -3,7 +3,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { array, element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Result, String as Str } from "effect"
+import { Array as Arr, Effect, Formatter, Option, Result } from "effect"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { int4 } from "#compiler/public/fields.ts"
@@ -12,6 +12,7 @@ import { check, derived, relation, schema, unit } from "#compiler/public/schema.
 import { ordinarySession } from "#test/support/ambient.ts"
 import { pgCluster } from "#test/support/env.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
+import { capturedDeltaOf } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import type { PgConnection } from "#test/support/pg.ts"
@@ -180,9 +181,11 @@ export const runWrites = (
 		const sides = Arr.flatMap(installed.installation.statements, (st) =>
 			st.kind === "createJudgeLog" ? Arr.map(st.sides, (side) => side.column) : []
 		)
-		const [delta, ...others] = Arr.filter(sides, Str.startsWith("__delta_news_t_"))
+		const delta = Option.getOrUndefined(
+			Option.map(capturedDeltaOf(installed.installation, "T", "added"), (d) => d.name)
+		)
 		assert.ok(
-			delta !== undefined && others.length === 0,
+			delta !== undefined && Arr.contains(sides, delta),
 			"the judge's log holds T's side of news, which its rules read"
 		)
 		const names = namesOf(installed)

@@ -16,7 +16,12 @@ import { param, tableCol, types } from "#compiler/sql/build.ts"
 import { printExpr } from "#compiler/sql/print.ts"
 import { suffixRange } from "#compiler/sql/suffix.ts"
 import { heldTransaction, lawsHold, routineScopes } from "#test/support/advice.ts"
-import { judgedDeltaReadsOf, judgedPlans, scannedWork } from "#test/support/judge.ts"
+import {
+	capturedDeltaOf,
+	judgedDeltaReadsOf,
+	judgedPlans,
+	scannedWork
+} from "#test/support/judge.ts"
 import { type Seat, type SeatTemplate, seatTemplate } from "#test/support/pg/fin/installed.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
@@ -114,8 +119,12 @@ const footprintOf = (seat: Seat, key: number) =>
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
 		const session = yield* substrate.session({ ...ownerSession(), label: "rule suffix locality" })
+		const news = Option.map(
+			capturedDeltaOf(seat.installed.installation, "Forbidden", "added"),
+			(d) => d.name
+		)
 		const reads = Arr.filter(judgedDeltaReadsOf(seat.installed.installation), (r) =>
-			Arr.some([...r.deltas], Str.startsWith("__delta_news_forbidden_"))
+			Option.exists(news, (delta) => r.deltas.has(delta))
 		)
 		assert.ok(reads.length > 0, "a judged statement reads Forbidden's side of news")
 		const probes = Arr.map(reads, (r) => r.statement)

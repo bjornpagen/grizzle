@@ -3,7 +3,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { boolean, element, type Gen } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Option, Result, String as Str } from "effect"
+import { Array as Arr, Effect, Formatter, Option, Result } from "effect"
 import {
 	type PlanNode,
 	parsePlan,
@@ -12,6 +12,7 @@ import {
 	scannedRows
 } from "#bench/harness/explain.ts"
 import { baselineRuleChecks } from "#compiler/deploy/snapshot/violation.ts"
+import { lawsOfConstraint } from "#compiler/ir/products.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { int4 } from "#compiler/public/fields.ts"
@@ -19,14 +20,19 @@ import { query, v } from "#compiler/public/query.ts"
 import { check, contained, derived, on, relation, schema } from "#compiler/public/schema.ts"
 import type { OperandSelect, PlStatement } from "#compiler/sql/ast.ts"
 import { derived as derivedTable, lit, simpleSelect, types } from "#compiler/sql/build.ts"
-import { printPlannedQuery, printStatement } from "#compiler/sql/print.ts"
+import { printStatement } from "#compiler/sql/print.ts"
 import { routineAdviceHeld } from "#test/support/advice-held.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { dataStepOf, refusedByRecheck } from "#test/support/data-step.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
-import { boundQuery, type JudgeFunction, judgeFunctionsOf } from "#test/support/judge.ts"
-import { namesOf } from "#test/support/kernel/naming.ts"
+import {
+	boundQuery,
+	type JudgeFunction,
+	judgeFunctionsOf,
+	storedTablesReadBy
+} from "#test/support/judge.ts"
+import { lawIdOf, namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import type { PgConnection } from "#test/support/pg.ts"
 import { committedOn } from "#test/support/stored.ts"
@@ -142,6 +148,9 @@ const Ready = derived(
 		return r.match(Item, { pkg, item }).where(r.not(unresolved, { pkg, item })).find({ pkg, item })
 	})
 )
+/** Every session is of a Ready item: a rule over a query, which no foreign key holds. */
+const sessInReady = contained(on(Sess, "pkg", "item"), on(Ready, "pkg", "item"))
+
 const guardSchema = schema.extend(
 	[Base],
 	"rule_guard_1",
@@ -149,7 +158,7 @@ const guardSchema = schema.extend(
 	[
 		check("Within", Scored, (s) => s.le(s.score, s.bound)),
 		check("Capped", Linked, (l) => l.le(l.score, l.far)),
-		contained(on(Sess, "pkg", "item"), on(Ready, "pkg", "item"))
+		sessInReady
 	]
 )
 
@@ -263,6 +272,7 @@ const runReady = (
 		const d = (f: "pkg" | "item" | "kind" | "ref") => names.column(Doc, f)
 		const t = (f: "child" | "pkg" | "item") => names.column(Sess, f)
 		const withdrawn = learner === "another package's template withdrawn beside a session"
+		const law = lawIdOf(guardSchema, sessInReady)
 		yield* committedOn(connection, [
 			`INSERT INTO ${item} (${i("pkg")}, ${i("item")}) VALUES (1, 1)`,
 			...(learner === "an unresolved part, no session"
@@ -285,13 +295,8 @@ const runReady = (
 				yield* connection.query(sql, [])
 			}
 			const bracketed = yield* firstRefusalOf(bracket.after, (sql) => connection.query(sql, []))
-			const law = Arr.findFirst(installed.installation.laws.rules, (r) =>
-				Str.startsWith("__sess_in_ready")(r.law.id)
-			)
 			assert.ok(
-				Option.isSome(bracketed) &&
-					Option.isSome(law) &&
-					refusedByRecheck(bracketed.value, law.value.law.id),
+				Option.isSome(bracketed) && refusedByRecheck(bracketed.value, law),
 				`${Formatter.format(learner)}: the data step's re-check refuses the step under Sess ⊆ Ready's law, inside its bracket: ${Option.isSome(bracketed) ? `${bracketed.value.code} ${String(bracketed.value.constraint)}` : "nothing refused"}`
 			)
 			c.note("refused on the removed side by the re-check, another package's template withdrawn")
@@ -327,9 +332,18 @@ const runReady = (
 			"23503",
 			`${Formatter.format(learner)}: the judge refuses the unready item's session`
 		)
+		const docTable = installed.installation.names.relation("Doc").name
 		assert.ok(
-			Str.startsWith("__rule_sess_in_ready")(String(refusal?.constraint)) &&
-				Option.getOrUndefined(refusal?.table ?? Option.none()) === "doc",
+			refusal !== undefined &&
+				Option.contains(refusal.table, docTable) &&
+				Arr.contains(
+					lawsOfConstraint(
+						installed.installation.constraintToLaw,
+						{ kind: "table", name: docTable },
+						String(refusal.constraint)
+					) ?? [],
+					law
+				),
 			`${Formatter.format(learner)}: the refusal is the rule's own, raised by its block over Doc's rows, its containment of Sess in Ready (no foreign key holds it): ${String(refusal?.constraint)} on ${String(Option.getOrUndefined(refusal?.table ?? Option.none()))}`
 		)
 		c.note("refused on the added side by a session of the document")
@@ -574,7 +588,7 @@ export const runGuardWork = (
 			yield* connection.query(sql, [])
 		}
 		const guards = Arr.filter(guardsOf(installed.installation), (g) =>
-			Str.includes(value)(printPlannedQuery({ kind: "query", query: g.query }))
+			storedTablesReadBy(g.routine, g.query).has(value)
 		)
 		assert.ok(guards.length > 0, "a guard of the judge reads Value")
 		let read = 0

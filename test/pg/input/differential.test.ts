@@ -124,20 +124,23 @@ export const theDeletedHostValidatorsAgainstPostgreSQL19PostgreSQLRefusesExactly
 						}
 						const failure = Option.getOrUndefined(Exit.findErrorOption(ran))
 						const reported = failure === undefined ? undefined : serverErrorOf(failure)
+						if (reported === undefined) {
+							return assert.fail(
+								`${lookup.label}: the statement over ${Formatter.format(value)} failed with no verdict of PostgreSQL's: ${Formatter.format(ran.cause)}`
+							)
+						}
 						assert.ok(
 							oldRefused,
 							`${lookup.label}: PostgreSQL refuses ${Formatter.format(value)}, which the old check admitted: ${Formatter.format(reported)}`
 						)
 						assert.equal(
-							reported?.sqlstate,
+							reported.sqlstate,
 							sqlstates.checkViolation,
 							`${lookup.label}: a domain's refusal`
 						)
 						assert.ok(
-							reported !== undefined && readsAsRule(lookup, witness.domain(reported)),
-							`${lookup.label}: ${Formatter.format(reported)} reads as ${Formatter.format(
-								reported === undefined ? undefined : witness.domain(reported)
-							)}`
+							readsAsRule(lookup, witness.domain(reported)),
+							`${lookup.label}: ${Formatter.format(reported)} reads as ${Formatter.format(witness.domain(reported))}`
 						)
 						c.note(`${lookup.label} refused alike`)
 					}

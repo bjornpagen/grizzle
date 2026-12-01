@@ -3,12 +3,11 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { aimed, array, element, type Gen, weighted } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Data, Effect, Formatter, Option, String as Str } from "effect"
+import { Array as Arr, Data, Effect, Formatter, Option } from "effect"
 import { identifierOf } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { baselineRuleChecks } from "#compiler/deploy/snapshot/violation.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
-import { countColumn } from "#compiler/physical/ddl/deltas.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { instant, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -16,8 +15,8 @@ import { contained, derived, on, relation, schema, unit } from "#compiler/public
 import { printStatement } from "#compiler/sql/print.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
-import { capturedDeltasOf, judgedDeltaReadsOf, raisedRule } from "#test/support/judge.ts"
-import { namesOf } from "#test/support/kernel/naming.ts"
+import { capturedDeltaOf, judgedDeltaReadsOf, raisedRule } from "#test/support/judge.ts"
+import { lawNamesOf, namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { refusalOf } from "#test/support/substrate.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
@@ -113,15 +112,13 @@ const Within = derived(
 		})
 )
 
-const Regained = schema.extend(
-	[Base],
-	"Regained_top",
-	[Inside, Within],
-	[
-		contained(on(Snap, "s", "k", "n", "at"), on(Inside, "s", "k", "n", "at")),
-		contained(on(Snap, "s", "k", "n", "at"), on(Within, "s", "k", "n", "at"))
-	]
-)
+/** Snap ⊆ Inside and Snap ⊆ Within, each by its target. */
+const into = {
+	Inside: contained(on(Snap, "s", "k", "n", "at"), on(Inside, "s", "k", "n", "at")),
+	Within: contained(on(Snap, "s", "k", "n", "at"), on(Within, "s", "k", "n", "at"))
+} as const
+
+const Regained = schema.extend([Base], "Regained_top", [Inside, Within], [into.Inside, into.Within])
 
 /** Regained installed through its first migration, with no login: the template every case clones. */
 export const regainedTemplate = migratedTemplate({
@@ -301,17 +298,16 @@ export const coverage = (installed: Installed) => {
 	const installation = installed.installation
 	const reads = judgedDeltaReadsOf(installation)
 	const news = (relation: string) =>
-		Arr.findFirst(capturedDeltasOf(installation, relation), (d) =>
-			Arr.contains(d.columns, countColumn)
-		).pipe(Option.map((d) => d.name))
-	const ruleInto = (target: string) =>
-		defined(
-			Arr.findFirst(installation.laws.rules, (r) =>
-				Str.includes(`in ${target}(`)(r.law.named.display)
-			).pipe(Option.getOrUndefined),
+		capturedDeltaOf(installation, relation, "added").pipe(Option.map((d) => d.name))
+	const laws = lawNamesOf(Regained)
+	const ruleInto = (target: keyof typeof into) => {
+		const law = laws.lawOf(into[target])
+		return defined(
+			Arr.findFirst(installation.laws.rules, (r) => r.law.id === law).pipe(Option.getOrUndefined),
 			`the rule into ${target}`
 		)
-	const readsNews = (target: string, relation: string) => {
+	}
+	const readsNews = (target: keyof typeof into, relation: string) => {
 		const rule = ruleInto(target)
 		const delta = news(relation)
 		return (

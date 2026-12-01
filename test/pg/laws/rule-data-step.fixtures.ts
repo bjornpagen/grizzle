@@ -11,7 +11,7 @@ import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { check, derived, mutable, relation, schema, unit } from "#compiler/public/schema.ts"
 import { migrated } from "#test/support/installed.ts"
-import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { lawIdOf, parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import type { Placeholder } from "#test/support/migrate/review.ts"
 import { migrationRefusedLaws } from "#test/support/pg/migrate/support.ts"
@@ -44,7 +44,8 @@ const versionOf = (name: string, withW: boolean) => {
 			return r.match(P, { id, v: value }).find({ id, v: value })
 		})
 	)
-	return schema.extend([Base], `${name}_1`, [Seen], [check("Small", Seen, (s) => s.lt(s.v, 10))])
+	const small = check("Small", Seen, (s) => s.lt(s.v, 10))
+	return { schema: schema.extend([Base], `${name}_1`, [Seen], [small]), small }
 }
 
 const namesOf = (declared: string) => {
@@ -99,9 +100,9 @@ export const runDataStep = (d: DataStep, c: Case<DataStepFeature>) =>
 				schemaName: { kind: "unique" },
 				first: (name) => {
 					state.declared = name
-					return { schema: versionOf(name, false), logins: [] }
+					return { schema: versionOf(name, false).schema, logins: [] }
 				},
-				later: [(name) => ({ schema: versionOf(name, true), logins: [] })],
+				later: [(name) => ({ schema: versionOf(name, true).schema, logins: [] })],
 				apply: { kind: "reviewed", value: wPlaceholder, edit },
 				declared: () => noDeclarations,
 				observe: Option.some((version: number, owner) =>
@@ -139,8 +140,9 @@ export const runDataStep = (d: DataStep, c: Case<DataStepFeature>) =>
 				reason.failure.sqlstate === sqlstates.checkViolation,
 			`a data step that breaks Small is refused at its statement of the Structure file by check_violation, the judge's: ${failure.message}`
 		)
+		const second = versionOf(state.declared, true)
 		assert.ok(
-			Arr.some(migrationRefusedLaws(failure), (law) => Str.includes("small")(law)),
+			Arr.contains(migrationRefusedLaws(failure), lawIdOf(second.schema, second.small)),
 			`the refusal names Small's law: ${failure.message}`
 		)
 		c.note("a data step that breaks the rule refused at it")

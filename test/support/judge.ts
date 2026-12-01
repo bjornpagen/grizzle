@@ -12,6 +12,7 @@ import {
 } from "#bench/harness/explain.ts"
 import { type Identity, identifierOf, identity, upkeepParts } from "#compiler/core/identity.ts"
 import type { IdentityKind } from "#compiler/core/ids.ts"
+import { countColumn } from "#compiler/physical/ddl/deltas.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import {
 	type Expr,
@@ -171,6 +172,21 @@ export const capturedDeltasOf = (
 			}))
 	})
 }
+
+/**
+ * The delta of `relation`'s side `side` its capture logs (`capturedDeltasOf`), by its definition: the side of what a
+ * transaction adds is the one whose row counts each image (physical/ddl/deltas.ts countColumn), the side of what it
+ * removes the one that does not; none where no rule or upkeep reads that side.
+ */
+export const capturedDeltaOf = (
+	installation: Installation,
+	relation: string,
+	side: "added" | "removed"
+): Option.Option<CapturedDelta> =>
+	Arr.findFirst(
+		capturedDeltasOf(installation, relation),
+		(d) => Arr.contains(d.columns, countColumn) === (side === "added")
+	)
 
 /** A RAISE of PL/pgSQL. */
 type Raise = Extract<PlStatement, { readonly kind: "raise" }>
@@ -392,6 +408,12 @@ const tablesReadBy = (
 	)
 	return { deltas, stored }
 }
+
+/** The stored tables `query`, a statement of the judge's block `routine`, reads (`tablesReadBy`). */
+export const storedTablesReadBy = (
+	routine: JudgeFunction,
+	query: OperandSelect
+): ReadonlySet<string> => new Set(tablesReadBy((t) => t.select(query), routine).stored)
 
 /** A statement of the judge that tests a rule (`JudgedStatement`), in its block, with the tables it reads. */
 export interface RuleStatement {
