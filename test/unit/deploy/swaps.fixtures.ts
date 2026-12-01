@@ -1,7 +1,7 @@
 /** What the properties of swaps.test.ts read: its spaces, models and helpers. */
 
 import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
-import { type Gen, map, shuffled } from "@bjornpagen/testing/gen"
+import { aimed, type Gen, map, shuffled } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Option, Record } from "effect"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
@@ -32,9 +32,24 @@ interface SwapCase {
 	readonly fields: ReadonlyArray<string>
 }
 
-export const caseGen: Gen<SwapCase> = map(shuffled(words, { min: 3, max: 4 }), (fields) => ({
+const swapCaseGen: Gen<SwapCase> = map(shuffled(words, { min: 3, max: 4 }), (fields) => ({
 	fields
 }))
+
+/** The situations the property must reach: a key over the retyped field added again, and the primary key swapped. */
+export const swapSituations = [
+	"a key over the retyped field added again",
+	"the primary key swapped"
+] as const
+
+/**
+ * The swap cases, aimed at each situation by themselves: every case keys its first field alone and with its second,
+ * which the retyped successor retypes, and moves its primary key in the moved one, so each reaches both.
+ */
+export const caseGen = aimed(
+	swapCaseGen,
+	Arr.map(swapSituations, (feature) => [feature, swapCaseGen] as const)
+)
 
 /** A version of Task: as drawn, its first field retyped to bigint, or its primary key moved to the second and third. */
 type Successor = "drawn" | "retyped" | "moved"

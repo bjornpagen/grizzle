@@ -38,21 +38,22 @@ import { succeeded } from "#test/support/assert.ts"
 import {
 	anyRunEnds,
 	balancedRunEnds,
-	draftGen,
+	draftSpace,
 	editOf,
-	fileGen,
+	fileSpace,
 	fillable,
 	type SplitFeature,
 	slotOf,
 	splitFeatures,
-	type WrittenFeature
+	type WrittenFeature,
+	writtenSituations
 } from "#test/unit/deploy/split.fixtures.ts"
 
-/** Splitting a no-transaction file into its statements, generated splits exactly at the semicolons that end statements. Its budget is its suite's before it was a property (test/unit/deploy/split.test.ts at 4ca3036a): 500 runs and 500 steered cases. */
+/** Splitting a no-transaction file into its statements, generated splits exactly at the semicolons that end statements. Its rotating stream runs its suite's 500 runs from before it was a property (test/unit/deploy/split.test.ts at 4ca3036a); its space is aimed at each of its situations (fileSpace), so its steered phase is one case per situation, derived. */
 export const splittingANoTransactionFileIntoItsStatementsGeneratedSplitsExactlyAtTheSemicolonsThatEndStatements =
-	property.explore(fileGen, {
+	property.explore(fileSpace, {
 		needs: {},
-		budget: { runs: 500, steered: 500 },
+		budget: { runs: 500, steered: splitFeatures.length },
 		situations: splitFeatures satisfies ReadonlyArray<Reached<SplitFeature>>,
 		check:
 			(_, c: Case<SplitFeature>) =>
@@ -144,22 +145,12 @@ const asciiLower = (text: string): string =>
 		""
 	)
 
-/** A reviewed statement read against its draft is written as drafted exactly when it holds the draft's tokens, each placeholder filled by a balanced run, and a draft that holds no placeholder, which meta.json records by its tokens' digest (statementDigest), is written as drafted exactly when the reviewed statement's tokens digest alike, respelled (its words in lower case, a comment and a newline between its tokens) or edited. Its budget is its suite's before it was a property (test/unit/deploy/split.test.ts at 4ca3036a): 300 runs and 300 steered cases. */
+/** A reviewed statement read against its draft is written as drafted exactly when it holds the draft's tokens, each placeholder filled by a balanced run, and a draft that holds no placeholder, which meta.json records by its tokens' digest (statementDigest), is written as drafted exactly when the reviewed statement's tokens digest alike, respelled (its words in lower case, a comment and a newline between its tokens) or edited. Its rotating stream runs its suite's 300 runs from before it was a property (test/unit/deploy/split.test.ts at 4ca3036a); its space is aimed at each of its situations (draftSpace), so its steered phase is one case per situation, derived. */
 export const aReviewedStatementReadAgainstItsDraftIsWrittenAsDraftedExactlyWhenItHoldsTheDraftsTokensEachPlaceholderFilledByABalancedRun =
-	property.explore(draftGen, {
+	property.explore(draftSpace, {
 		needs: {},
-		budget: { runs: 300, steered: 300 },
-		situations: [
-			"a placeholder filled",
-			"a word edited",
-			"a string edited",
-			"another token edited",
-			"a string kept",
-			"an edit the placeholders absorb",
-			"an edit only unbalanced runs absorb",
-			"a draft recorded by its digest, respelled as drafted",
-			"a draft recorded by its digest, edited"
-		] satisfies ReadonlyArray<Reached<WrittenFeature>>,
+		budget: { runs: 300, steered: writtenSituations.length },
+		situations: writtenSituations satisfies ReadonlyArray<Reached<WrittenFeature>>,
 		check: (_, c: Case<WrittenFeature>) => (d) =>
 			Effect.sync(() => {
 				const written = (edit: Option.Option<number>) =>

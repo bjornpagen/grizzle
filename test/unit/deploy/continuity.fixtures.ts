@@ -2,6 +2,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import {
+	aimed,
 	array,
 	constant,
 	type Gen,
@@ -131,7 +132,7 @@ const opGen: Gen<Op> = (source) => ({
 	other: source.draw(int(0, 7))
 })
 
-export const sketchGen: Gen<Sketch> = (source) => ({
+const sketchGen: Gen<Sketch> = (source) => ({
 	first: source.draw(shuffled(handlePool, { min: 3, max: 4 })),
 	second: source.draw(shuffled(handlePool, { min: 3, max: 4 })),
 	ops: source.draw(array(opGen, { min: 1, max: 6 }))
@@ -149,6 +150,57 @@ export const featureNames = [
 ] as const
 
 export type Feature = (typeof featureNames)[number]
+
+/**
+ * The changes that reach `feature` from the first model of every sketch (run): two rosters of three or four handles,
+ * KindA's (roster 0) and TierB's, r and s over KindA and q over TierB. A rename, respelling, take, swap or replacement
+ * of KindA; a rename of its first handle; r moved to TierB or to smallint; and before a rename or a respelling over a
+ * middle hole, the removal of KindA's first handle, whose code a live code follows. Each applies to that model whatever
+ * else is drawn (stepOf).
+ */
+const opsAt = (feature: Feature): Gen<Arr.NonEmptyReadonlyArray<Op>> => {
+	const drawn = int(0, 7)
+	const op =
+		(kind: OpKind, pick: Gen<number>, other: Gen<number>): Gen<Op> =>
+		(source) => ({ kind, roster: 0, pick: source.draw(pick), other: source.draw(other) })
+	const ops =
+		(...gens: Arr.NonEmptyReadonlyArray<Gen<Op>>): Gen<Arr.NonEmptyReadonlyArray<Op>> =>
+		(source) =>
+			Arr.map(gens, (g) => source.draw(g))
+	switch (feature) {
+		case "a roster renamed over a middle hole":
+			return ops(op("remove", constant(0), drawn), op("rename", drawn, drawn))
+		case "a roster respelled over a middle hole":
+			return ops(op("remove", constant(0), drawn), op("respell", drawn, drawn))
+		case "a dropped roster's name taken":
+			return ops(op("take", drawn, drawn))
+		case "rosters swapped":
+			return ops(op("swap", drawn, drawn))
+		case "a roster renamed undeclared":
+			return ops(op("replace", drawn, drawn))
+		case "a handle renamed":
+			return ops(op("renameHandle", drawn, drawn))
+		case "a field moved between rosters":
+			return ops(op("move", constant(0), constant(2)))
+		case "a field moved to or from smallint":
+			return ops(op("move", constant(0), constant(0)))
+	}
+}
+
+/** A sketch whose first changes reach `feature` (opsAt), the rest drawn as sketchGen draws them. */
+const sketchAt =
+	(feature: Feature): Gen<Sketch> =>
+	(source) => ({
+		first: source.draw(shuffled(handlePool, { min: 3, max: 4 })),
+		second: source.draw(shuffled(handlePool, { min: 3, max: 4 })),
+		ops: [...source.draw(opsAt(feature)), ...source.draw(array(opGen, { min: 0, max: 4 }))]
+	})
+
+/** sketchGen aimed at each feature: a sketch whose first changes reach it. */
+export const sketchSpace = aimed(
+	sketchGen,
+	Arr.map(featureNames, (feature) => [feature, sketchAt(feature)] as const)
+)
 
 const nameOf = (r: RosterState): string => r.group[r.spelled]
 

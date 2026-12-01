@@ -11,22 +11,17 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
 	type DrawingsFeature,
-	drawingsCaseGen,
+	drawingsSituations,
+	drawingsSpace,
 	judge,
-	notesOf,
-	shapes
+	notesOf
 } from "#test/unit/deploy/copy-drawings.fixtures.ts"
 
-/** Copies along one axis cost one drawing a layer: K copies that read no copy among them one drawing of the axis's rows, a chain one a link. */
-export const copiesAlongOneAxisCostOneDrawingALayer = property.explore(drawingsCaseGen, {
+/** Copies along one axis cost one drawing a layer: K copies that read no copy among them one drawing of the axis's rows, a chain one a link. Its rotating stream runs 60 cases, its count when it was written; its space is aimed at each of its situations (drawingsSpace), so its steered phase is one case per situation, derived. */
+export const copiesAlongOneAxisCostOneDrawingALayer = property.explore(drawingsSpace, {
 	needs: {},
-	budget: { runs: 60, steered: 30 },
-	situations: [
-		...shapes,
-		"one copy",
-		"several copies of one layer",
-		"a chain"
-	] satisfies ReadonlyArray<Reached<DrawingsFeature>>,
+	budget: { runs: 60, steered: drawingsSituations.length },
+	situations: drawingsSituations satisfies ReadonlyArray<Reached<DrawingsFeature>>,
 	check: (_, c: Case<DrawingsFeature>) => (drawingsCase) =>
 		Effect.sync(() => {
 			c.noteAll(notesOf(drawingsCase))

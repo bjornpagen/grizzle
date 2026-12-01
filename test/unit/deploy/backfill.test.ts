@@ -45,54 +45,37 @@
 
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect } from "effect"
+import { Effect } from "effect"
 import {
 	type BackfillFeature,
-	backfillGen,
-	endMoves,
-	foldFamilies,
+	backfillSituations,
+	backfillSpace,
 	judgeBackfill,
 	judgeReversal,
-	kindChanges,
 	notesOf,
-	renamedFamilies,
-	renamings,
 	type Reversal,
-	reversalGen,
-	placedGen,
+	reversalSituations,
+	reversalSpace,
+	placedSituations,
+	placedSpace,
 	type ClockedFeature,
-	clockedGen,
+	clockedSituations,
+	clockedSpace,
 	clockedNotes,
 	judgeClocked,
 	type JoinedFeature,
-	joinedGen,
+	joinedSituations,
+	joinedSpace,
 	joinedNotes,
-	judgeJoined,
-	storedKeyFates
+	judgeJoined
 } from "#test/unit/deploy/backfill.fixtures.ts"
 
-/** Backfilling a family added to stored rows, generated draws every value its references state over any stored rows in any storage order, ends at the catalog its target installs from nothing, and adds its constraints after the backfill. Its budget is its suite's before it was a property (test/unit/deploy/backfill.test.ts at 4ca3036a): 200 runs and 300 steered cases. */
+/** Backfilling a family added to stored rows, generated draws every value its references state over any stored rows in any storage order, ends at the catalog its target installs from nothing, and adds its constraints after the backfill. Its rotating stream runs its suite's 200 runs from before it was a property (test/unit/deploy/backfill.test.ts at 4ca3036a); its space is aimed at each of its situations (backfillSpace), so its steered phase is one case per situation, derived. */
 export const backfillingAFamilyAddedToStoredRowsGeneratedDrawsEveryValueItsReferencesStateOverAnyStoredRowsInAnyStorageOrderEndsAtTheCatalogItsTargetInstallsFromNothingAndAddsItsConstraintsAfterTheBackfill =
-	property.explore(backfillGen, {
+	property.explore(backfillSpace, {
 		needs: {},
-		budget: { runs: 200, steered: 300 },
-		situations: [
-			...foldFamilies,
-			"concat",
-			"new members",
-			"an owner with no member",
-			"an owner of three members",
-			"members stored out of key order",
-			"a negative step",
-			"a piece beyond ASCII",
-			"an empty piece",
-			...Arr.map(renamedFamilies, (f) => `renamed: ${f}` as const),
-			...Arr.map(renamings, (r) => `renamed: ${r}` as const),
-			...kindChanges,
-			...Arr.map(endMoves, (m) => `end moved: ${m}` as const),
-			...Arr.map(storedKeyFates, (f) => `stored key ${f}` as const),
-			"a keyed tree owing a key check"
-		] satisfies ReadonlyArray<Reached<BackfillFeature>>,
+		budget: { runs: 200, steered: backfillSituations.length },
+		situations: backfillSituations satisfies ReadonlyArray<Reached<BackfillFeature>>,
 		check: (_, c: Case<BackfillFeature>) => (b) =>
 			Effect.sync(() => {
 				c.noteAll(notesOf(b))
@@ -139,16 +122,12 @@ export const backfillingAFamilyAddedToStoredRowsGeneratedDrawsEveryValueItsRefer
 		]
 	})
 
-/** Backfilling a family added to stored rows, generated removing a family keeps every row and drops its columns, leaving its fields to the caller keeps their values, and drawing over a caller's values draws them anew. Its budget is its suite's before it was a property (test/unit/deploy/backfill.test.ts at 4ca3036a): 100 runs and 100 steered cases. */
+/** Backfilling a family added to stored rows, generated removing a family keeps every row and drops its columns, leaving its fields to the caller keeps their values, and drawing over a caller's values draws them anew. Its rotating stream runs its suite's 100 runs from before it was a property (test/unit/deploy/backfill.test.ts at 4ca3036a); its space is aimed at each reversal (reversalSpace), so its steered phase is one case per situation, derived. */
 export const backfillingAFamilyAddedToStoredRowsGeneratedRemovingAFamilyKeepsEveryRowAndDropsItsColumnsLeavingItsFieldsToTheCallerKeepsTheirValuesAndDrawingOverACallersValuesDrawsThemAnew =
-	property.explore(reversalGen, {
+	property.explore(reversalSpace, {
 		needs: {},
-		budget: { runs: 100, steered: 100 },
-		situations: [
-			"a counted family removed",
-			"left to its caller",
-			"drawn anew over the caller's values"
-		] satisfies ReadonlyArray<Reached<Reversal["kind"]>>,
+		budget: { runs: 100, steered: reversalSituations.length },
+		situations: reversalSituations satisfies ReadonlyArray<Reached<Reversal["kind"]>>,
 		check: (_, c: Case<Reversal["kind"]>) => (r) =>
 			Effect.sync(() => {
 				c.note(r.kind)
@@ -169,18 +148,12 @@ export const backfillingAFamilyAddedToStoredRowsGeneratedRemovingAFamilyKeepsEve
 		]
 	})
 
-/** A place a migration adds to stored rows numbers each group by its `by` from 0, and each column a containment carries from it into stored rows takes the value of the row the previous containment named, with no placeholder, ending at the catalog its target installs from nothing. */
+/** A place a migration adds to stored rows numbers each group by its `by` from 0, and each column a containment carries from it into stored rows takes the value of the row the previous containment named, with no placeholder, ending at the catalog its target installs from nothing. Its rotating stream runs 100 cases, its count when it was written; its space is aimed at each of its situations (placedSpace), so its steered phase is one case per situation, derived. */
 export const aPlaceAMigrationAddsToStoredRowsNumbersEachGroupByItsByFromZeroAndEachColumnAContainmentCarriesFromItTakesTheValueOfTheRowThePreviousContainmentNamed =
-	property.explore(placedGen, {
+	property.explore(placedSpace, {
 		needs: {},
-		budget: { runs: 100, steered: 100 },
-		situations: [
-			"a place over stored rows",
-			"a place over a level",
-			"a place carried into attempts and their values",
-			"a group of three places",
-			"places stored out of their order"
-		] satisfies ReadonlyArray<Reached<BackfillFeature>>,
+		budget: { runs: 100, steered: placedSituations.length },
+		situations: placedSituations satisfies ReadonlyArray<Reached<BackfillFeature>>,
 		check: (_, c: Case<BackfillFeature>) => (b) =>
 			Effect.sync(() => {
 				c.noteAll(notesOf(b))
@@ -241,17 +214,12 @@ export const aPlaceAMigrationAddsToStoredRowsNumbersEachGroupByItsByFromZeroAndE
 		]
 	})
 
-/** A clock a migration adds to stored rows of a unit whose head already counts on another clock of it leaves the unit's head at each key at the greatest instant the unit holds there, its new clock's rows' and its other clocks' alike. */
+/** A clock a migration adds to stored rows of a unit whose head already counts on another clock of it leaves the unit's head at each key at the greatest instant the unit holds there, its new clock's rows' and its other clocks' alike. Its rotating stream runs 50 cases, its count when it was written; its space is aimed at each of its situations (joinedSpace), so its steered phase is one case per situation, derived. */
 export const aClockThatJoinsAUnitsScopeOverStoredRowsLeavesTheUnitsHeadAtTheGreatestInstantTheUnitHoldsAtEachKey =
-	property.explore(joinedGen, {
+	property.explore(joinedSpace, {
 		needs: {},
-		budget: { runs: 50, steered: 50 },
-		situations: [
-			"a clock joining its unit's head over stored rows",
-			"a visit past the migration's instant",
-			"a user of visits alone",
-			"over no row"
-		] satisfies ReadonlyArray<Reached<JoinedFeature>>,
+		budget: { runs: 50, steered: joinedSituations.length },
+		situations: joinedSituations satisfies ReadonlyArray<Reached<JoinedFeature>>,
 		check: (_, c: Case<JoinedFeature>) => (joined) =>
 			Effect.sync(() => {
 				c.noteAll(joinedNotes(joined))
@@ -273,18 +241,12 @@ export const aClockThatJoinsAUnitsScopeOverStoredRowsLeavesTheUnitsHeadAtTheGrea
 		]
 	})
 
-/** A clock or an unordered place a migration adds to stored rows gives every one the migration's one value of it, the migration's instant or 0, where the new key holds the old one, with no placeholder, and is refused, naming both keys, where it does not. */
+/** A clock or an unordered place a migration adds to stored rows gives every one the migration's one value of it, the migration's instant or 0, where the new key holds the old one, with no placeholder, and is refused, naming both keys, where it does not. Its rotating stream runs 50 cases, its count when it was written; its space is aimed at each of its situations (clockedSpace), so its steered phase is one case per situation, derived. */
 export const aClockOrAnUnorderedPlaceAMigrationAddsToStoredRowsGivesEveryOneItsOneValueWhereTheNewKeyHoldsTheOldOneAndIsRefusedWhereItDoesNot =
-	property.explore(clockedGen, {
+	property.explore(clockedSpace, {
 		needs: {},
-		budget: { runs: 50, steered: 50 },
-		situations: [
-			"a clock added over stored rows",
-			"a place added over stored rows",
-			"over no row",
-			"refused: the old key not held under a clock",
-			"refused: the old key not held under a place"
-		] satisfies ReadonlyArray<Reached<ClockedFeature>>,
+		budget: { runs: 50, steered: clockedSituations.length },
+		situations: clockedSituations satisfies ReadonlyArray<Reached<ClockedFeature>>,
 		check: (_, c: Case<ClockedFeature>) => (clocked) =>
 			Effect.sync(() => {
 				c.noteAll(clockedNotes(clocked))

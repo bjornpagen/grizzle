@@ -49,11 +49,11 @@ import {
 import { plainPlan } from "#test/support/migrate/review.ts"
 
 /** The shapes a copy rides: a counted family's owner axis, an ordered family's, or a tree's, each member's parent. */
-export const shapes = ["counted", "ordered", "tree"] as const
+const shapes = ["counted", "ordered", "tree"] as const
 export type Shape = (typeof shapes)[number]
 
 /** Where a version's relations stand: in the root schema, or in a level over a root of its own. */
-export const placements = ["at the root", "at a level"] as const
+const placements = ["at the root", "at a level"] as const
 export type Placement = (typeof placements)[number]
 
 /** The target fields every target row holds, which the caller writes. */
@@ -100,7 +100,7 @@ export type Change =
 	| { readonly kind: "add generated" | "remove generated" }
 	| { readonly kind: "retarget"; readonly copy: string; readonly target: string }
 
-export const changeKinds = [
+const changeKinds = [
 	"remove copy",
 	"add copy",
 	"add generated",
@@ -455,11 +455,62 @@ const chainGen: Gen<CopyCase> = (source) => {
 	}
 }
 
-/** The space of cases, aimed at a retarget a copy reads, which a uniform draw reaches rarely. */
-export const copyCases = aimed(copyCaseGen, [
-	["a retarget another copy reads", chainGen],
-	["a copy of a copy", chainGen]
-])
+/**
+ * What an aimed case holds fixed: its shape, its placement, its one change's kind, two carriers, and whether it folds or
+ * selects. Every other choice is drawn as copyCaseGen draws it.
+ */
+interface CaseAim {
+	readonly shape?: Shape
+	readonly placement?: Placement
+	readonly change?: Change["kind"]
+	readonly twoCarriers?: true
+	readonly folded?: true
+	readonly selected?: true
+}
+
+/**
+ * A case that holds `aim` on every draw: its version drawn as copyCaseGen draws one under it, and its change one of
+ * those the version admits (changesOf) of the aim's kind. A version of at most two copies leaves a target unread, so it
+ * admits an added copy and a retarget of its first copy; its last copy is read by none, so it admits a removal; and a
+ * generated field is added only where it is not there, removed only where it is. Two carriers carry its first copy and
+ * its second, so it holds two copies at least.
+ */
+const copyCaseAt =
+	(aim: CaseAim): Gen<CopyCase> =>
+	(source) => {
+		const shape = aim.shape ?? source.draw(element(shapes))
+		const roomy = aim.change === "add copy" || aim.change === "retarget"
+		const count = source.draw(int(aim.twoCarriers === true ? 2 : 1, roomy ? 2 : targets.length))
+		const copies: Array<Copy> = []
+		for (let i = 0; i < count; i++) {
+			const left = targetsOf(shape, copies, copies)
+			if (!Arr.isReadonlyArrayNonEmpty(left)) {
+				throw new Error("a version's copies each read a target of their own")
+			}
+			const copy = source.draw(copyGen(shape, i, left))
+			copies.push(aim.twoCarriers === true && i < 2 ? { ...copy, carrier: i === 0 ? 0 : 1 } : copy)
+		}
+		const before: Version = {
+			shape,
+			placement: aim.placement ?? source.draw(element(placements)),
+			copies,
+			generated:
+				aim.change === "add generated"
+					? false
+					: aim.change === "remove generated"
+						? true
+						: source.draw(boolean),
+			folded: aim.folded ?? source.draw(boolean),
+			selected: aim.selected ?? source.draw(boolean)
+		}
+		const admitted = Arr.map(changesOf(before), (change) => source.draw(change))
+		const wanted =
+			aim.change === undefined ? admitted : Arr.filter(admitted, (c) => c.kind === aim.change)
+		if (!Arr.isReadonlyArrayNonEmpty(wanted)) {
+			throw new Error(`a version drawn for ${aim.change ?? "any change"} admits one`)
+		}
+		return { before, change: source.draw(element(wanted)) }
+	}
 
 /** What a case reaches, for its situations. */
 export type CopyFeature =
@@ -471,6 +522,52 @@ export type CopyFeature =
 	| "a retarget another copy reads"
 	| "folded"
 	| "selected"
+
+/** The situations the property must reach: every shape, placement and change, two carriers, chains, folds, selections. */
+export const copySituations: Arr.NonEmptyReadonlyArray<CopyFeature> = [
+	...shapes,
+	...placements,
+	...changeKinds,
+	"two carriers",
+	"a copy of a copy",
+	"a retarget another copy reads",
+	"folded",
+	"selected"
+]
+
+/** The space that reaches `feature` on every draw (notesOf): a chain down a tree for a copy read, else copyCaseAt. */
+const copyAt = (feature: CopyFeature): Gen<CopyCase> => {
+	switch (feature) {
+		case "counted":
+		case "ordered":
+		case "tree":
+			return copyCaseAt({ shape: feature })
+		case "at the root":
+		case "at a level":
+			return copyCaseAt({ placement: feature })
+		case "remove copy":
+		case "add copy":
+		case "add generated":
+		case "remove generated":
+		case "retarget":
+			return copyCaseAt({ change: feature })
+		case "two carriers":
+			return copyCaseAt({ twoCarriers: true })
+		case "a copy of a copy":
+		case "a retarget another copy reads":
+			return chainGen
+		case "folded":
+			return copyCaseAt({ folded: true })
+		case "selected":
+			return copyCaseAt({ selected: true })
+	}
+}
+
+/** The space of cases, aimed at each situation (copyAt). */
+export const copyCases = aimed(
+	copyCaseGen,
+	Arr.map(copySituations, (feature) => [feature, copyAt(feature)] as const)
+)
 
 export const notesOf = (c: CopyCase): ReadonlyArray<CopyFeature> => [
 	c.before.shape,

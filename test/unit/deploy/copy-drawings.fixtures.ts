@@ -2,7 +2,7 @@
  * judge. */
 
 import { assert, nonEmpty } from "@bjornpagen/testing/assert"
-import { element, type Gen, int } from "@bjornpagen/testing/gen"
+import { aimed, constant, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Record as Rec, String as Str } from "effect"
 import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import type { SqlStatement } from "#compiler/sql/ast.ts"
@@ -34,7 +34,7 @@ import {
 import { plainPlan } from "#test/support/migrate/review.ts"
 
 /** The axis the copies ride: a counted family's owner axis, an ordered family's, or a tree's, each member's parent. */
-export const shapes = ["counted", "ordered", "tree"] as const
+const shapes = ["counted", "ordered", "tree"] as const
 export type Shape = (typeof shapes)[number]
 
 /** The caller's fields of the copies' target row. */
@@ -63,35 +63,112 @@ const layersOf = (c: DrawingsCase): number => {
 	return 1 + Arr.reduce(c.copies, 0, (most, _, i) => Math.max(most, depth(i)))
 }
 
-/** A case: its axis, and one to three copies, each of a target no copy before it reads, since an axis references each
- * column of its target once: a caller field, or on a tree a copy before it. */
-export const drawingsCaseGen: Gen<DrawingsCase> = (source) => {
-	const shape = source.draw(element(shapes))
-	const count = source.draw(int(1, targets.length))
-	const copies: Array<Copy> = []
-	for (let i = 0; i < count; i++) {
-		const read = new Set(Arr.map(copies, (c) => targetName(c)))
-		const open: ReadonlyArray<Copy> = [
-			...Arr.map(
-				Arr.filter(targets, (t) => !read.has(t)),
-				(name): Copy => ({ target: { kind: "field", name } })
-			),
-			...(shape === "tree"
-				? Arr.map(
-						Arr.filter(
-							Array.from({ length: i }, (_, of) => of),
-							(of) => !read.has(copyName(of))
-						),
-						(of): Copy => ({ target: { kind: "copy", of } })
-					)
-				: [])
-		]
-		copies.push(source.draw(element(nonEmpty(open, "a target no copy before reads"))))
-	}
-	return { shape, copies: nonEmpty(copies, "one copy or more") }
+export type DrawingsFeature = Shape | "one copy" | "several copies of one layer" | "a chain"
+
+/**
+ * What an aimed case holds fixed: its axis, its count of copies, whether each copy reads a caller field, and whether its
+ * second copy reads its first, a chain down a tree. Every other choice is drawn as drawingsCaseGen draws it.
+ */
+interface CaseAim {
+	readonly shape: Gen<Shape>
+	readonly count: Gen<number>
+	readonly fieldsOnly: boolean
+	readonly chain: boolean
 }
 
-export type DrawingsFeature = Shape | "one copy" | "several copies of one layer" | "a chain"
+/** A case drawn under `aim`: its copies each of a target no copy before it reads. */
+const drawingsCaseAt =
+	(aim: CaseAim): Gen<DrawingsCase> =>
+	(source) => {
+		const shape = source.draw(aim.shape)
+		const count = source.draw(aim.count)
+		const copies: Array<Copy> = []
+		for (let i = 0; i < count; i++) {
+			const read = new Set(Arr.map(copies, (c) => targetName(c)))
+			const open: ReadonlyArray<Copy> = [
+				...Arr.map(
+					Arr.filter(targets, (t) => !read.has(t)),
+					(name): Copy => ({ target: { kind: "field", name } })
+				),
+				...(shape === "tree"
+					? Arr.map(
+							Arr.filter(
+								Array.from({ length: i }, (_, of) => of),
+								(of) => !read.has(copyName(of))
+							),
+							(of): Copy => ({ target: { kind: "copy", of } })
+						)
+					: [])
+			]
+			const chained: Copy = { target: { kind: "copy", of: 0 } }
+			copies.push(
+				aim.chain && i === 1
+					? chained
+					: source.draw(
+							element(
+								nonEmpty(
+									aim.fieldsOnly ? Arr.filter(open, (c) => c.target.kind === "field") : open,
+									"a target no copy before reads"
+								)
+							)
+						)
+			)
+		}
+		return { shape, copies: nonEmpty(copies, "one copy or more") }
+	}
+
+/** A case: its axis, and one to three copies, each of a target no copy before it reads, since an axis references each
+ * column of its target once: a caller field, or on a tree a copy before it. */
+const drawingsCaseGen: Gen<DrawingsCase> = drawingsCaseAt({
+	shape: element(shapes),
+	count: int(1, targets.length),
+	fieldsOnly: false,
+	chain: false
+})
+
+/** The situations the property must reach: every axis, one copy, several of one layer, and a chain. */
+export const drawingsSituations: Arr.NonEmptyReadonlyArray<DrawingsFeature> = [
+	...shapes,
+	"one copy",
+	"several copies of one layer",
+	"a chain"
+]
+
+/**
+ * The space that reaches `feature` on every draw (notesOf): its axis; one copy; two or three copies of caller fields,
+ * one layer; a tree whose first copy reads a caller field, as every first copy does, and whose second reads the first.
+ */
+const drawingsAt = (feature: DrawingsFeature): Gen<DrawingsCase> => {
+	const drawn: CaseAim = {
+		shape: element(shapes),
+		count: int(1, targets.length),
+		fieldsOnly: false,
+		chain: false
+	}
+	switch (feature) {
+		case "counted":
+		case "ordered":
+		case "tree":
+			return drawingsCaseAt({ ...drawn, shape: constant(feature) })
+		case "one copy":
+			return drawingsCaseAt({ ...drawn, count: constant(1) })
+		case "several copies of one layer":
+			return drawingsCaseAt({ ...drawn, count: int(2, targets.length), fieldsOnly: true })
+		case "a chain":
+			return drawingsCaseAt({
+				shape: constant("tree"),
+				count: int(2, targets.length),
+				fieldsOnly: false,
+				chain: true
+			})
+	}
+}
+
+/** drawingsCaseGen aimed at each situation (drawingsAt). */
+export const drawingsSpace = aimed(
+	drawingsCaseGen,
+	Arr.map(drawingsSituations, (feature) => [feature, drawingsAt(feature)] as const)
+)
 
 export const notesOf = (c: DrawingsCase): ReadonlyArray<DrawingsFeature> => [
 	c.shape,

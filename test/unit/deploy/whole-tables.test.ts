@@ -20,20 +20,17 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
 	judgedWhole,
-	wholeCaseGen,
-	type WholeFeature
+	type WholeFeature,
+	wholeSituations,
+	wholeSpace
 } from "#test/support/unit/deploy/whole-tables.fixtures.ts"
 
-/** A first migration creates each table of a family schema whole, as the installation's script does, every column and own constraint in its one CREATE TABLE. */
+/** A first migration creates each table of a family schema whole, as the installation's script does, every column and own constraint in its one CREATE TABLE. Its rotating stream runs 60 cases, its count when it was written; its space is aimed at each of its situations at a family of two relations, which reaches all three (wholeSpace), so its steered phase is one case per situation, derived. */
 export const aFirstMigrationCreatesEachTableWholeEveryColumnAndOwnConstraintInItsOneCreateTable =
-	property.explore(wholeCaseGen, {
+	property.explore(wholeSpace, {
 		needs: {},
-		budget: { runs: 60, steered: 200 },
-		situations: [
-			"a law column in its table's CREATE TABLE",
-			"a key or CHECK in its table's CREATE TABLE",
-			"a foreign key added after every table"
-		] satisfies ReadonlyArray<Reached<WholeFeature>>,
+		budget: { runs: 60, steered: wholeSituations.length },
+		situations: wholeSituations satisfies ReadonlyArray<Reached<WholeFeature>>,
 		check: (_, c: Case<WholeFeature>) => (spec) => Effect.sync(() => judgedWhole(spec, c.note)),
 		oracle: {
 			kind: "second-implementation",

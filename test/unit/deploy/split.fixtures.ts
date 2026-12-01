@@ -2,6 +2,7 @@
 
 import { deepEquals, nonEmpty } from "@bjornpagen/testing/assert"
 import {
+	aimed,
 	array,
 	boolean,
 	constant,
@@ -125,34 +126,50 @@ const continuationGen = element(["\n", " \n", "\n  ", " --c ;\n", "\n--c\n\t"])
  * standard string's with backslashes that escape nothing, an escape string's (E'') with backslash escapes, so a later
  * segment's `\'` before its closing quote is an escaped quote and the closing quote is the next.
  */
-const continuedGen: Gen<Part> = (source) => {
-	const escape = source.draw(boolean)
-	const content = escape ? escapedContent : standardContent
-	const first = source.draw(content)
-	const later = source.draw(
-		array((inner) => [inner.draw(continuationGen), inner.draw(content)] as const, {
-			min: 1,
-			max: 2
-		})
-	)
-	const escapedQuoteEnds = escape && Arr.some(later, ([, segment]) => Str.endsWith("\\'")(segment))
-	return {
-		text: `${escape ? "E" : ""}'${first}'${Arr.join(
-			Arr.map(later, ([between, segment]) => `${between}'${segment}'`),
-			""
-		)}`,
-		substantive: true,
-		reaches: escape
-			? [
-					"an escape string continued across a newline",
-					...(escapedQuoteEnds
-						? (["an escaped quote ending an escape string's later segment"] as const)
-						: [])
-				]
-			: ["a string continued across a newline"],
-		continuation: escape ? "prefixed string" : "quote string"
+const continuedGen: Gen<Part> = (source) => source.draw(continuedOf(boolean, false))
+
+/**
+ * A string constant continued across a newline, an escape string where `kind` draws true; where `quoteEnds`, an escape
+ * string whose last segment ends in an escaped quote, which a segment's content may end in (escapedContent's units).
+ */
+const continuedOf =
+	(kind: Gen<boolean>, quoteEnds: boolean): Gen<Part> =>
+	(source) => {
+		const escape = source.draw(kind)
+		const content = escape ? escapedContent : standardContent
+		const first = source.draw(content)
+		const drawn = source.draw(
+			array((inner) => [inner.draw(continuationGen), inner.draw(content)] as const, {
+				min: 1,
+				max: 2
+			})
+		)
+		const later = quoteEnds
+			? Arr.map(
+					drawn,
+					([between, segment], i) =>
+						[between, i === drawn.length - 1 ? `${segment}\\'` : segment] as const
+				)
+			: drawn
+		const escapedQuoteEnds =
+			escape && Arr.some(later, ([, segment]) => Str.endsWith("\\'")(segment))
+		return {
+			text: `${escape ? "E" : ""}'${first}'${Arr.join(
+				Arr.map(later, ([between, segment]) => `${between}'${segment}'`),
+				""
+			)}`,
+			substantive: true,
+			reaches: escape
+				? [
+						"an escape string continued across a newline",
+						...(escapedQuoteEnds
+							? (["an escaped quote ending an escape string's later segment"] as const)
+							: [])
+					]
+				: ["a string continued across a newline"],
+			continuation: escape ? "prefixed string" : "quote string"
+		}
 	}
-}
 
 const quotedGen = map(joined(trickyBut(['"'], ['""']), 4), (s) => `"${s}"`)
 
@@ -175,31 +192,35 @@ const tags: ReadonlyArray<Tag> = [
  * A dollar-quoted part whose body never spells its own closing tag, by construction: the body is drawn first, and the tag
  * among those whose close first meets the body's end.
  */
-const dollarGen: Gen<Part> = map(
-	(source) => {
-		const body = source.draw(joined(element(Arr.appendAll(tricky, ["$", "$y$"])), 4))
-		const tag = source.draw(
-			element(
-				nonEmpty(
-					Arr.filter(tags, (t) =>
-						Option.exists(
-							Str.indexOf(`$${t.text}$`)(`${body}$${t.text}$`),
-							(at) => at === body.length
-						)
-					),
-					"a tag the body does not spell"
+const dollarGen: Gen<Part> = (source) => source.draw(dollarOf(tags))
+
+/** A dollar-quoted part of a tag of `among`, those whose close first meets its body's end. */
+const dollarOf = (among: ReadonlyArray<Tag>): Gen<Part> =>
+	map(
+		(source) => {
+			const body = source.draw(joined(element(Arr.appendAll(tricky, ["$", "$y$"])), 4))
+			const tag = source.draw(
+				element(
+					nonEmpty(
+						Arr.filter(among, (t) =>
+							Option.exists(
+								Str.indexOf(`$${t.text}$`)(`${body}$${t.text}$`),
+								(at) => at === body.length
+							)
+						),
+						"a tag the body does not spell"
+					)
 				)
 			)
-		)
-		return { close: `$${tag.text}$`, reaches: tag.reaches, body }
-	},
-	({ close, body, reaches }): Part => ({
-		text: `${close}${body}${close}`,
-		substantive: true,
-		reaches,
-		continuation: "other"
-	})
-)
+			return { close: `$${tag.text}$`, reaches: tag.reaches, body }
+		},
+		({ close, body, reaches }): Part => ({
+			text: `${close}${body}${close}`,
+			substantive: true,
+			reaches,
+			continuation: "other"
+		})
+	)
 
 /** A run PostgreSQL's scanner reads whole and refuses, whitespace after it: an empty quoted identifier, plain or
  * Unicode; a number or a parameter an identifier runs on from; a base with no digit of its own; a `$` that opens no
@@ -274,31 +295,44 @@ const reachAfter = (reach: Reach, part: Part, space: string): Reach => {
  * constant PostgreSQL reads.
  */
 const spaced = (parts: Gen<Part>, max: number): Gen<Item> =>
-	map(
-		array((source) => [source.draw(parts), source.draw(spaceGen)] as const, { min: 0, max }),
-		(drawn) => {
-			let text = ""
-			let reach: Reach = "none"
-			for (const [part, space] of drawn) {
-				const apart =
-					part.continuation === "quote string" && reach === "string and newline" ? "/**/" : ""
-				text += `${apart}${part.text}${space}`
-				reach = reachAfter(reach, part, space)
-			}
-			return {
-				text,
-				substantive: Arr.some(drawn, ([part]) => part.substantive),
-				reaches: Arr.flatMap(drawn, ([part]) => part.reaches)
-			}
+	spacedOf(array((source) => [source.draw(parts), source.draw(spaceGen)] as const, { min: 0, max }))
+
+/** `first` and up to `max` parts after it, each followed by whitespace, as one item (spaced). */
+const spacedFrom = (first: Gen<Part>, parts: Gen<Part>, max: number): Gen<Item> =>
+	spacedOf((source) => [
+		[source.draw(first), source.draw(spaceGen)] as const,
+		...source.draw(
+			array((inner) => [inner.draw(parts), inner.draw(spaceGen)] as const, { min: 0, max })
+		)
+	])
+
+/** Drawn parts, each with the whitespace after it, as one item: substantive when one of them is. */
+const spacedOf = (parts: Gen<ReadonlyArray<readonly [Part, string]>>): Gen<Item> =>
+	map(parts, (drawn) => {
+		let text = ""
+		let reach: Reach = "none"
+		for (const [part, space] of drawn) {
+			const apart =
+				part.continuation === "quote string" && reach === "string and newline" ? "/**/" : ""
+			text += `${apart}${part.text}${space}`
+			reach = reachAfter(reach, part, space)
 		}
-	)
+		return {
+			text,
+			substantive: Arr.some(drawn, ([part]) => part.substantive),
+			reaches: Arr.flatMap(drawn, ([part]) => part.reaches)
+		}
+	})
 
 /** A semicolon that ends no statement, and what it reaches. */
 const innerSemicolon = (reached: SplitFeature): Gen<Part> =>
 	constant<Part>({ text: ";", substantive: true, reaches: [reached], continuation: "other" })
 
 /** Parentheses holding items, semicolons and, `depth` deep, parentheses again. */
-const parenGen = (depth: number): Gen<Part> => {
+const parenGen = (depth: number): Gen<Part> => parenOf(depth, undefined)
+
+/** Parentheses holding items, `first` first where given. */
+const parenOf = (depth: number, first: Gen<Part> | undefined): Gen<Part> => {
 	const semicolon = innerSemicolon("a semicolon inside parentheses")
 	const inner: Gen<Part> =
 		depth > 0
@@ -311,12 +345,15 @@ const parenGen = (depth: number): Gen<Part> => {
 					[4, itemGen],
 					[2, semicolon]
 				])
-	return map(spaced(inner, 4), (held): Part => ({
-		text: `( ${held.text})`,
-		substantive: true,
-		reaches: held.reaches,
-		continuation: "other"
-	}))
+	return map(
+		first === undefined ? spaced(inner, 4) : spacedFrom(first, inner, 3),
+		(held): Part => ({
+			text: `( ${held.text})`,
+			substantive: true,
+			reaches: held.reaches,
+			continuation: "other"
+		})
+	)
 }
 
 /** What a statement holds outside every parenthesis: items, parentheses, and a `)` that closes none. */
@@ -333,7 +370,18 @@ const plainGen: Gen<Item> = spaced(outerItemGen, 5)
  * The body of a BEGIN block `depth` deep: items, semicolons that end no statement, and, deeper, BEGIN blocks and CASE
  * expressions, each ended by END.
  */
-const blockBodyGen = (depth: number): Gen<Item> => {
+const blockBodyGen = (depth: number): Gen<Item> => blockBodyOf(depth, undefined)
+
+/** The body of a BEGIN block `depth` deep, its first part `first`'s where given (`first` reads its nested openers). */
+const blockBodyOf = (
+	depth: number,
+	first:
+		| ((
+				nested: (opener: "BEGIN" | "CASE", reached: SplitFeature) => Gen<Part>,
+				semicolon: Gen<Part>
+		  ) => Gen<Part>)
+		| undefined
+): Gen<Item> => {
 	const semicolon = innerSemicolon("a semicolon inside a BEGIN block")
 	const nested = (opener: "BEGIN" | "CASE", reached: SplitFeature): Gen<Part> =>
 		map(
@@ -357,46 +405,42 @@ const blockBodyGen = (depth: number): Gen<Item> => {
 					[4, outerItemGen],
 					[3, semicolon]
 				])
-	return spaced(part, 4)
+	return first === undefined ? spaced(part, 4) : spacedFrom(first(nested, semicolon), part, 3)
 }
 
 /** A routine whose body is a BEGIN ATOMIC block, CREATE [OR REPLACE] FUNCTION or PROCEDURE in any case. */
-const routineGen: Gen<Item> = map(
-	(source) =>
-		[
-			source.draw(
-				weighted<Item>([
-					[
-						2,
-						token(
-							element(["CREATE FUNCTION f() RETURNS int LANGUAGE sql", "create procedure p(a int)"])
-						)
-					],
-					[
-						1,
-						map(
-							element([
-								"CREATE OR REPLACE FUNCTION f(x text) RETURNS text",
-								"Create Or Replace Procedure p()"
-							]),
-							(text): Item => ({
-								text,
-								substantive: true,
-								reaches: ["a routine opened by CREATE OR REPLACE"]
-							})
-						)
-					]
-				])
-			),
-			source.draw(blockBodyGen(2)),
-			source.draw(spaceGen)
-		] as const,
-	([opening, body, space]): Item => ({
-		text: `${opening.text} BEGIN ATOMIC ${body.text}END${space}`,
+const createGen: Gen<Item> = token(
+	element(["CREATE FUNCTION f() RETURNS int LANGUAGE sql", "create procedure p(a int)"])
+)
+
+const replaceGen: Gen<Item> = map(
+	element(["CREATE OR REPLACE FUNCTION f(x text) RETURNS text", "Create Or Replace Procedure p()"]),
+	(text): Item => ({
+		text,
 		substantive: true,
-		reaches: [...opening.reaches, ...body.reaches]
+		reaches: ["a routine opened by CREATE OR REPLACE"]
 	})
 )
+
+const routineGen: Gen<Item> = routineOf(
+	weighted<Item>([
+		[2, createGen],
+		[1, replaceGen]
+	]),
+	blockBodyGen(2)
+)
+
+/** A routine opened by `opening`, its BEGIN ATOMIC block's body `body`'s. */
+function routineOf(opening: Gen<Item>, body: Gen<Item>): Gen<Item> {
+	return map(
+		(source) => [source.draw(opening), source.draw(body), source.draw(spaceGen)] as const,
+		([opening, body, space]): Item => ({
+			text: `${opening.text} BEGIN ATOMIC ${body.text}END${space}`,
+			substantive: true,
+			reaches: [...opening.reaches, ...body.reaches]
+		})
+	)
+}
 
 /** A statement's text, whether it is one, and what it reaches: a plain statement, or a routine. */
 const pieceGen: Gen<Item> = weighted([
@@ -407,16 +451,21 @@ const pieceGen: Gen<Item> = weighted([
 /** A quote or a parenthesis the last statement opens and never closes, which it takes the rest of the file into, an
  * escape string continued into a segment whose only quote its backslash escapes among them; or a block comment, nested
  * or not, left open, which is no statement. */
+const parenOpen: Gen<Item> = map(constant("( a ; b"), (text): Item => ({
+	text,
+	substantive: true,
+	reaches: ["a parenthesis left open"]
+}))
+
+const commentOpen: Gen<Item> = map(element(["/* ; x", "/* a /* b */ ; c"]), (text): Item => ({
+	text,
+	substantive: false,
+	reaches: ["a block comment left open"]
+}))
+
 const unterminatedGen: Gen<Item> = weighted([
 	[4, token(element(["'it ; is", '"a ; b', "E'\\' ; x", "$q$ ; body"]))],
-	[
-		1,
-		map(constant("( a ; b"), (text): Item => ({
-			text,
-			substantive: true,
-			reaches: ["a parenthesis left open"]
-		}))
-	],
+	[1, parenOpen],
 	[
 		1,
 		map(constant("( E''\n'\\' ) ; x"), (text): Item => ({
@@ -425,14 +474,7 @@ const unterminatedGen: Gen<Item> = weighted([
 			reaches: ["an escape string continued across a newline"]
 		}))
 	],
-	[
-		1,
-		map(element(["/* ; x", "/* a /* b */ ; c"]), (text): Item => ({
-			text,
-			substantive: false,
-			reaches: ["a block comment left open"]
-		}))
-	]
+	[1, commentOpen]
 ])
 
 /** A file: its statements, each with the whitespace after its terminator, whether the last is terminated, and the
@@ -443,18 +485,111 @@ interface SplitFile {
 	readonly unterminated: Item | null
 }
 
-export const fileGen: Gen<SplitFile> = (source) => ({
+const unterminatedOrNot: Gen<Item | null> = weighted<Item | null>([
+	[1, constant(null)],
+	[3, unterminatedGen]
+])
+
+const fileGen: Gen<SplitFile> = (source) => ({
 	pieces: source.draw(
 		array((inner) => [inner.draw(pieceGen), inner.draw(spaceGen)] as const, { min: 1, max: 4 })
 	),
 	terminated: source.draw(boolean),
-	unterminated: source.draw(
-		weighted<Item | null>([
-			[1, constant(null)],
-			[3, unterminatedGen]
-		])
-	)
+	unterminated: source.draw(unterminatedOrNot)
 })
+
+/**
+ * A file whose statements hold `piece`'s at a drawn place among up to three drawn ones, whether its last is terminated
+ * drawn, and its unterminated end `unterminated`'s.
+ */
+const fileOf =
+	(piece: Gen<Item>, unterminated: Gen<Item | null>): Gen<SplitFile> =>
+	(source) => {
+		const drawn = source.draw(
+			array((inner) => [inner.draw(pieceGen), inner.draw(spaceGen)] as const, { min: 0, max: 3 })
+		)
+		const at = source.draw(int(0, drawn.length))
+		const aimed = [source.draw(piece), source.draw(spaceGen)] as const
+		return {
+			pieces: [...drawn.slice(0, at), aimed, ...drawn.slice(at)],
+			terminated: source.draw(boolean),
+			unterminated: source.draw(unterminated)
+		}
+	}
+
+/** A plain statement whose first part is `part`'s. */
+const plainFrom = (part: Gen<Part>): Gen<Item> => spacedFrom(part, outerItemGen, 4)
+
+/** A routine whose BEGIN ATOMIC block's body, two deep, opens with `first`'s part. */
+const routineFrom = (
+	first: (
+		nested: (opener: "BEGIN" | "CASE", reached: SplitFeature) => Gen<Part>,
+		semicolon: Gen<Part>
+	) => Gen<Part>
+): Gen<Item> =>
+	routineOf(
+		weighted<Item>([
+			[2, createGen],
+			[1, replaceGen]
+		]),
+		blockBodyOf(2, first)
+	)
+
+/**
+ * The file that reaches `feature` on every draw: a statement holding a part that reaches it (a dollar quote tagged
+ * outside ASCII, a run PostgreSQL refuses, parentheses opening with a semicolon, a string continued as it names); a
+ * routine whose block opens with a semicolon, a BEGIN block or a CASE, or that CREATE OR REPLACE opens; or an end it
+ * leaves open, a parenthesis or a block comment.
+ */
+const splitAt = (feature: SplitFeature): Gen<SplitFile> => {
+	switch (feature) {
+		case "a dollar-quote tag outside ASCII":
+			return fileOf(
+				plainFrom(dollarOf(Arr.filter(tags, (t) => t.reaches.length > 0))),
+				unterminatedOrNot
+			)
+		case "a run PostgreSQL refuses":
+			return fileOf(plainFrom(refusedGen), unterminatedOrNot)
+		case "a block comment left open":
+			return fileOf(pieceGen, commentOpen)
+		case "a semicolon inside parentheses":
+			return fileOf(
+				plainFrom(parenOf(2, innerSemicolon("a semicolon inside parentheses"))),
+				unterminatedOrNot
+			)
+		case "a parenthesis left open":
+			return fileOf(pieceGen, parenOpen)
+		case "a semicolon inside a BEGIN block":
+			return fileOf(
+				routineFrom((_, semicolon) => semicolon),
+				unterminatedOrNot
+			)
+		case "a BEGIN block inside another":
+			return fileOf(
+				routineFrom((nested) => nested("BEGIN", "a BEGIN block inside another")),
+				unterminatedOrNot
+			)
+		case "a CASE inside a BEGIN block":
+			return fileOf(
+				routineFrom((nested) => nested("CASE", "a CASE inside a BEGIN block")),
+				unterminatedOrNot
+			)
+		case "a routine opened by CREATE OR REPLACE":
+			return fileOf(routineOf(replaceGen, blockBodyGen(2)), unterminatedOrNot)
+		case "a string continued across a newline":
+			return fileOf(plainFrom(continuedOf(constant(false), false)), unterminatedOrNot)
+		case "an escape string continued across a newline":
+			return fileOf(plainFrom(continuedOf(constant(true), false)), unterminatedOrNot)
+		case "an escaped quote ending an escape string's later segment":
+			return fileOf(plainFrom(continuedOf(constant(true), true)), unterminatedOrNot)
+	}
+}
+
+/** fileGen aimed at each of splitFeatures (splitAt). */
+export const fileSpace = aimed(
+	fileGen,
+	Arr.map(splitFeatures, (feature) => [feature, splitAt(feature)] as const)
+)
 
 /** A drafted statement's token: one of the scanner's, or a placeholder the reviewer fills. */
 type DraftToken =
@@ -544,10 +679,171 @@ const absorbingDraftGen: Gen<Draft> = (source) => {
 	}
 }
 
-export const draftGen: Gen<Draft> = weighted([
+const draftGen: Gen<Draft> = weighted([
 	[3, anyDraftGen],
 	[1, absorbingDraftGen]
 ])
+
+/** A draft of `tokens`, a fill for each, its token at `edited` edited. */
+const draftOf =
+	(
+		tokens: Gen<Arr.NonEmptyReadonlyArray<DraftToken>>,
+		edited: (tokens: Arr.NonEmptyReadonlyArray<DraftToken>) => Gen<number>
+	): Gen<Draft> =>
+	(source) => {
+		const drafted = source.draw(tokens)
+		return {
+			tokens: drafted,
+			fills: source.draw(array(fillGen, { min: drafted.length, max: drafted.length })),
+			edited: source.draw(edited(drafted))
+		}
+	}
+
+/** Drawn draft tokens around `aimed`'s, which stands at the place returned beside them. */
+const tokensAround =
+	(
+		aimed: Gen<DraftToken>,
+		others: Gen<DraftToken>
+	): Gen<readonly [Arr.NonEmptyReadonlyArray<DraftToken>, number]> =>
+	(source) => {
+		const drawn = source.draw(array(others, { min: 0, max: 5 }))
+		const at = source.draw(int(0, drawn.length))
+		return [
+			nonEmpty([...drawn.slice(0, at), source.draw(aimed), ...drawn.slice(at)], "a draft's tokens"),
+			at
+		] as const
+	}
+
+/** A draft whose token of `is` stands at a drawn place among drawn tokens, and is the one edited. */
+const editedOfKind =
+	(is: TokenKind): Gen<Draft> =>
+	(source) => {
+		const [tokens, at] = source.draw(
+			tokensAround(
+				(inner) =>
+					inner.draw(
+						element(
+							nonEmpty(
+								Arr.filter(
+									[
+										...Arr.map(draftWords, (text): ScannedToken => ({
+											kind: "token",
+											text,
+											is: "word"
+										})),
+										{ kind: "token", text: inner.draw(stringGen), is: "string" },
+										{ kind: "token", text: inner.draw(element(["1", "$1", "+"])), is: "other" }
+									] satisfies ReadonlyArray<ScannedToken>,
+									(t) => t.is === is
+								),
+								`a token of ${is}`
+							)
+						)
+					),
+				draftTokenGen
+			)
+		)
+		return source.draw(draftOf(constant(tokens), () => constant(at)))
+	}
+
+/** The situations the reviewed-statement property must reach: each of WrittenFeature. */
+export const writtenSituations: Arr.NonEmptyReadonlyArray<WrittenFeature> = [
+	"a placeholder filled",
+	"a word edited",
+	"a string edited",
+	"another token edited",
+	"a string kept",
+	"an edit the placeholders absorb",
+	"an edit only unbalanced runs absorb",
+	"a draft recorded by its digest, respelled as drafted",
+	"a draft recorded by its digest, edited"
+]
+
+/**
+ * The absorbing draft (absorbingDraftGen), its second placeholder's fill bare, so the placeholders absorb the edit, or
+ * in parentheses, which only runs whose parentheses do not balance absorb across.
+ */
+const absorbingOf =
+	(parenthesized: boolean): Gen<Draft> =>
+	(source) => {
+		const before = source.draw(array(draftTokenGen, { min: 0, max: 2 }))
+		const editedToken = source.draw(scannedTokenGen)
+		const drafted = nonEmpty(
+			[
+				...before,
+				hole,
+				editedToken,
+				hole,
+				...source.draw(array(draftTokenGen, { min: 0, max: 1 }))
+			],
+			"a draft's tokens"
+		)
+		const absorbing = before.length + 2
+		return {
+			tokens: drafted,
+			fills: Arr.map(
+				source.draw(array(fillGen, { min: drafted.length, max: drafted.length })),
+				(fill, i) =>
+					i !== absorbing
+						? fill
+						: parenthesized
+							? `(${editedToken.text} ${fill})`
+							: `${editedToken.text} ${fill}`
+			),
+			edited: before.length + 1
+		}
+	}
+
+/** A draft of drawn tokens that holds no placeholder, so meta.json records it by its digest, any of them edited. */
+const scannedDraftGen: Gen<Draft> = draftOf(
+	(source) => nonEmpty(source.draw(array(scannedTokenGen, { min: 1, max: 6 })), "a draft's tokens"),
+	(tokens) => int(0, tokens.length - 1)
+)
+
+/**
+ * The draft that reaches `feature` on every draw: a placeholder among drawn tokens; a token of the kind edited; a
+ * string among them; the absorbing draft, bare or in parentheses; a draft of no placeholder, which meta.json records by
+ * its digest and which digests as drafted respelled, its words in lower case, and edited.
+ */
+const writtenAt = (feature: WrittenFeature): Gen<Draft> => {
+	switch (feature) {
+		case "a placeholder filled":
+			return draftOf(
+				map(tokensAround(constant(hole), draftTokenGen), ([tokens]) => tokens),
+				(tokens) => int(0, tokens.length - 1)
+			)
+		case "a word edited":
+			return editedOfKind("word")
+		case "a string edited":
+			return editedOfKind("string")
+		case "another token edited":
+			return editedOfKind("other")
+		case "a string kept":
+			return draftOf(
+				map(
+					tokensAround(
+						map(stringGen, (text): DraftToken => ({ kind: "token", text, is: "string" })),
+						draftTokenGen
+					),
+					([tokens]) => tokens
+				),
+				(tokens) => int(0, tokens.length - 1)
+			)
+		case "an edit the placeholders absorb":
+			return absorbingOf(false)
+		case "an edit only unbalanced runs absorb":
+			return absorbingOf(true)
+		case "a draft recorded by its digest, respelled as drafted":
+		case "a draft recorded by its digest, edited":
+			return scannedDraftGen
+	}
+}
+
+/** draftGen aimed at each of writtenSituations (writtenAt). */
+export const draftSpace = aimed(
+	draftGen,
+	Arr.map(writtenSituations, (feature) => [feature, writtenAt(feature)] as const)
+)
 
 /** Another token in place of a drafted one: a word for another word, a string for another string, a word otherwise. */
 export const editOf = (token: ScannedToken): string => {

@@ -6,8 +6,10 @@ import {
 	aimed,
 	array,
 	codePoint,
+	constant,
 	element,
 	type Gen,
+	map,
 	option,
 	string
 } from "@bjornpagen/testing/gen"
@@ -118,11 +120,64 @@ const liveVariableGen: Gen<Drafting> = (source) => ({
 	variable: source.draw(variableGen("live"))
 })
 
-/** The drawn draftings, aimed at an unknown variable and at a live source's. */
-export const draftingSpace: Aimed<Drafting, DraftFeature> = aimed(draftingGen, [
-	["an unknown variable", unknownVariableGen],
-	["a live source variable", liveVariableGen]
-])
+/** A drafting as draftingGen draws one, `over`'s fields drawn as `over` draws them. */
+const draftingWith =
+	(over: { readonly [K in keyof Drafting]?: Gen<Drafting[K]> }): Gen<Drafting> =>
+	(source) => {
+		const drawn = source.draw(draftingGen)
+		return {
+			schema: over.schema === undefined ? drawn.schema : source.draw(over.schema),
+			prefix: over.prefix === undefined ? drawn.prefix : source.draw(over.prefix),
+			database: drawn.database,
+			variable: over.variable === undefined ? drawn.variable : source.draw(over.variable)
+		}
+	}
+
+/** The situations the property must reach: each role space, a capitalized schema, and each kind of variable. */
+export const draftSituations: Arr.NonEmptyReadonlyArray<DraftFeature> = [
+	"a prefix",
+	"no prefix",
+	"a capitalized schema spelling",
+	"an unknown variable",
+	"a stem variable",
+	"an aside variable",
+	"a live source variable",
+	"the database variable"
+]
+
+/**
+ * The drafting that reaches `feature` on every draw: a prefix of lowercase words, which parseRolePrefix admits, or
+ * none; a schema whose first word is capitalized; an unknown variable; a variable drawn as a stem, a role's aside name
+ * or a live source's; DBNAME, which a filling of it as a role's name under no prefix spells otherwise than the database.
+ */
+const draftingAt = (feature: DraftFeature): Gen<Drafting> => {
+	switch (feature) {
+		case "a prefix":
+			return draftingWith({ prefix: map(wordsGen, (p) => Option.some(Str.toLowerCase(p))) })
+		case "no prefix":
+			return draftingWith({ prefix: constant(Option.none()) })
+		case "a capitalized schema spelling":
+			return draftingWith({
+				schema: map(wordsGen, (w) => `${Str.toUpperCase(Str.slice(0, 1)(w))}${Str.slice(1)(w)}`)
+			})
+		case "an unknown variable":
+			return unknownVariableGen
+		case "a stem variable":
+			return draftingWith({ variable: variableGen("stem") })
+		case "an aside variable":
+			return draftingWith({ variable: variableGen("aside") })
+		case "a live source variable":
+			return liveVariableGen
+		case "the database variable":
+			return draftingWith({ variable: variableGen("database") })
+	}
+}
+
+/** The drawn draftings, aimed at each situation (draftingAt). */
+export const draftingSpace: Aimed<Drafting, DraftFeature> = aimed(
+	draftingGen,
+	Arr.map(draftSituations, (feature) => [feature, draftingAt(feature)] as const)
+)
 
 /**
  * How a case's variable is drawn: a stem's shape, a role's aside name, an object's aside name, which spells its
@@ -138,6 +193,7 @@ export type DraftFeature =
 	| "a stem variable"
 	| "an aside variable"
 	| "a live source variable"
+	| "the database variable"
 
 /** One lowercase conversion: a letter, then letters and digits, in words joined by single underscores. */
 const conversion = regex("^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$")
@@ -285,6 +341,7 @@ export const draftCase = (d: Drafting, c: Case<DraftFeature>) =>
 					`the role's name ${d.variable} fills as its role under the space`
 				)
 			} else if (d.variable === "DBNAME") {
+				c.note("the database variable")
 				assert.deepEqual(
 					probe,
 					{ ok: true, value: `SELECT ${quoteIdent(d.database)}` },

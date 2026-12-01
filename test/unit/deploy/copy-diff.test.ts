@@ -17,30 +17,19 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
-	changeKinds,
 	type CopyFeature,
 	copyCases,
+	copySituations,
 	judge,
-	notesOf,
-	placements,
-	shapes
+	notesOf
 } from "#test/unit/deploy/copy-diff.fixtures.ts"
 
-/** One change to an axis's copies or a member's generated field touches only it and what reads it: a sibling copy, a selection's law columns, a fold's hidden running values and the family's drawn values keep their columns, and a copy whose pair moves is drawn again with every copy that reads it. */
+/** One change to an axis's copies or a member's generated field touches only it and what reads it: a sibling copy, a selection's law columns, a fold's hidden running values and the family's drawn values keep their columns, and a copy whose pair moves is drawn again with every copy that reads it. Its rotating stream runs 200 cases, its count when it was written; its space is aimed at each of its situations (copyCases), so its steered phase is one case per situation, derived. */
 export const oneChangeToAnAxissCopiesOrAMembersGeneratedFieldTouchesOnlyItAndWhatReadsIt =
 	property.explore(copyCases, {
 		needs: {},
-		budget: { runs: 200, steered: 100 },
-		situations: [
-			...shapes,
-			...placements,
-			...changeKinds,
-			"two carriers",
-			"a copy of a copy",
-			"a retarget another copy reads",
-			"folded",
-			"selected"
-		] satisfies ReadonlyArray<Reached<CopyFeature>>,
+		budget: { runs: 200, steered: copySituations.length },
+		situations: copySituations satisfies ReadonlyArray<Reached<CopyFeature>>,
 		check: (_, c: Case<CopyFeature>) => (copyCase) =>
 			Effect.sync(() => {
 				c.noteAll(notesOf(copyCase))

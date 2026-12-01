@@ -37,7 +37,6 @@ import {
 	folderName,
 	isFolderName,
 	type MetaStep,
-	type MigrationMeta,
 	metaFileName,
 	orderFolderFiles,
 	parseMigrationName,
@@ -68,47 +67,42 @@ import {
 } from "#test/support/migrate/kit.ts"
 import {
 	draftedMetaOf,
-	type Fault,
 	faultedMeta,
-	faultGen,
 	fileOrdinalOracle,
+	folderNameSituations,
 	folderNameSpace,
 	handEdited,
 	isWordsOracle,
 	type LabelFeature,
 	labelSchema,
-	labelsGen,
+	labelSituations,
+	labelsSpace,
 	type MetaFeature,
-	metaGen,
+	metaSituations,
+	metaSpace,
 	monthPastRange,
 	nameBound,
-	namesGen,
-	proofCaseGen,
-	type RecordMiss,
-	recordMisses,
-	timestampGen,
-	wordsGen,
+	type NamesFeature,
+	namesSituations,
+	namesSpace,
+	type ProofFeature,
+	proofSituations,
+	proofSpace,
+	type StampedNameFeature,
+	stampedNameSituations,
+	stampedNameSpace,
 	writtenText
 } from "#test/unit/deploy/folder.fixtures.ts"
 
 /** The situations of a drawn folder name. */
-type FolderNameNote =
-	| "a folder name"
-	| "no folder name"
-	| "fourteen digits naming no second"
-	| "a month one past its range"
+type FolderNameNote = (typeof folderNameSituations)[number]
 
-/** Migration folders, generated a folder name is fourteen ASCII digits, an underscore and lowercase words. Its budget is its suite's before it was a property (test/unit/deploy/folder.test.ts at 4ca3036a): 400 runs and 400 steered cases. */
+/** Migration folders, generated a folder name is fourteen ASCII digits, an underscore and lowercase words. Its rotating stream runs its suite's 400 runs from before it was a property (test/unit/deploy/folder.test.ts at 4ca3036a); its space is aimed at each of its situations, so its steered phase is one case per situation, derived. */
 export const migrationFoldersGeneratedAFolderNameIsFourteenASCIIDigitsAnUnderscoreAndLowercaseWords =
 	property.explore(folderNameSpace, {
 		needs: {},
-		budget: { runs: 400, steered: 400 },
-		situations: [
-			"a folder name",
-			"no folder name",
-			"fourteen digits naming no second",
-			"a month one past its range"
-		] satisfies ReadonlyArray<Reached<FolderNameNote>>,
+		budget: { runs: 400, steered: folderNameSituations.length },
+		situations: folderNameSituations satisfies ReadonlyArray<Reached<FolderNameNote>>,
 		check: (_, c: Case<FolderNameNote>) => (name) =>
 			Effect.sync(() => {
 				const shaped = regex("^[0-9]{14}_").test(name) && isWordsOracle(Str.slice(15)(name))
@@ -144,20 +138,14 @@ export const migrationFoldersGeneratedAFolderNameIsFourteenASCIIDigitsAnUndersco
 		]
 	})
 
-/** Migration folders, generated parseMigrationName admits exactly the words of at most maxMigrationNameLength bytes, and folderName builds from each exactly the names isFolderName accepts. Its budget is its suite's before it was a property (test/unit/deploy/folder.test.ts at 4ca3036a): 400 runs and 400 steered cases. */
+/** Migration folders, generated parseMigrationName admits exactly the words of at most maxMigrationNameLength bytes, and folderName builds from each exactly the names isFolderName accepts. Its rotating stream runs its suite's 400 runs from before it was a property (test/unit/deploy/folder.test.ts at 4ca3036a); its space is aimed at each of its situations, so its steered phase is one case per situation, derived. */
 export const migrationFoldersGeneratedParseMigrationNameAdmitsExactlyTheWordsOfAtMostMaxMigrationNameLengthBytesAndFolderNameBuildsFromEachExactlyTheNamesIsFolderNameAccepts =
-	property.explore((source) => [source.draw(timestampGen), source.draw(wordsGen)] as const, {
+	property.explore(stampedNameSpace, {
 		needs: {},
-		budget: { runs: 400, steered: 400 },
-		situations: [
-			"a name admitted",
-			"a name refused",
-			"a timestamp refused"
-		] satisfies ReadonlyArray<
-			Reached<"a name admitted" | "a name refused" | "a timestamp refused">
-		>,
+		budget: { runs: 400, steered: stampedNameSituations.length },
+		situations: stampedNameSituations satisfies ReadonlyArray<Reached<StampedNameFeature>>,
 		check:
-			(_, c: Case<"a name admitted" | "a name refused" | "a timestamp refused">) =>
+			(_, c: Case<StampedNameFeature>) =>
 			([timestamp, name]) =>
 				Effect.sync(() => {
 					const parsed = parseMigrationName(name)
@@ -201,51 +189,39 @@ export const migrationFoldersGeneratedParseMigrationNameAdmitsExactlyTheWordsOfA
 		]
 	})
 
-/** Migration folders, generated a folder's files are NN-<words>.sql beside meta.json, one per positive ordinal, in ordinal order. Its budget is its suite's before it was a property (test/unit/deploy/folder.test.ts at 4ca3036a): 400 runs and 400 steered cases. */
+/** Migration folders, generated a folder's files are NN-<words>.sql beside meta.json, one per positive ordinal, in ordinal order. Its rotating stream runs its suite's 400 runs from before it was a property (test/unit/deploy/folder.test.ts at 4ca3036a); its space is aimed at each of its situations, so its steered phase is one case per situation, derived. */
 export const migrationFoldersGeneratedAFoldersFilesAreNNWordsSqlBesideMetaJsonOnePerPositiveOrdinalInOrdinalOrder =
-	property.explore(namesGen, {
+	property.explore(namesSpace, {
 		needs: {},
-		budget: { runs: 400, steered: 400 },
-		situations: [
-			"no file",
-			"files in order",
-			"a file's name refused",
-			"an ordinal twice refused"
-		] satisfies ReadonlyArray<
-			Reached<"no file" | "files in order" | "a file's name refused" | "an ordinal twice refused">
-		>,
-		check:
-			(
-				_,
-				c: Case<"no file" | "files in order" | "a file's name refused" | "an ordinal twice refused">
-			) =>
-			(names) =>
-				Effect.sync(() => {
-					const files = Arr.filter(names, (n) => n !== metaFileName)
-					const ordinals = Arr.map(files, fileOrdinalOracle)
-					const named = Arr.every(ordinals, (o) => o !== undefined)
-					const valid = named && new Set(ordinals).size === ordinals.length
-					c.note(
-						!named
-							? "a file's name refused"
-							: !valid
-								? "an ordinal twice refused"
-								: files.length === 0
-									? "no file"
-									: "files in order"
-					)
-					const ordered = orderFolderFiles(Arr.map(names, (name) => ({ name })))
-					assert.equal(ordered.ok, valid, Formatter.format(names))
-					if (ordered.ok) {
-						assert.deepEqual(
-							Arr.map(ordered.value, ({ file, ordinal }) => ({ name: file.name, ordinal })),
-							Arr.sort(
-								Arr.map(files, (name, i) => ({ name, ordinal: ordinals[i] ?? 0 })),
-								Order.mapInput(Order.Number, (file: { readonly ordinal: number }) => file.ordinal)
-							)
+		budget: { runs: 400, steered: namesSituations.length },
+		situations: namesSituations satisfies ReadonlyArray<Reached<NamesFeature>>,
+		check: (_, c: Case<NamesFeature>) => (names) =>
+			Effect.sync(() => {
+				const files = Arr.filter(names, (n) => n !== metaFileName)
+				const ordinals = Arr.map(files, fileOrdinalOracle)
+				const named = Arr.every(ordinals, (o) => o !== undefined)
+				const valid = named && new Set(ordinals).size === ordinals.length
+				c.note(
+					!named
+						? "a file's name refused"
+						: !valid
+							? "an ordinal twice refused"
+							: files.length === 0
+								? "no file"
+								: "files in order"
+				)
+				const ordered = orderFolderFiles(Arr.map(names, (name) => ({ name })))
+				assert.equal(ordered.ok, valid, Formatter.format(names))
+				if (ordered.ok) {
+					assert.deepEqual(
+						Arr.map(ordered.value, ({ file, ordinal }) => ({ name: file.name, ordinal })),
+						Arr.sort(
+							Arr.map(files, (name, i) => ({ name, ordinal: ordinals[i] ?? 0 })),
+							Order.mapInput(Order.Number, (file: { readonly ordinal: number }) => file.ordinal)
 						)
-					}
-				}),
+					)
+				}
+			}),
 		oracle: {
 			kind: "specification",
 			name: "the file grammar's ordinals, written apart (fileOrdinalOracle), in order"
@@ -261,16 +237,12 @@ export const migrationFoldersGeneratedAFoldersFilesAreNNWordsSqlBesideMetaJsonOn
 		]
 	})
 
-/** Migration folders, generated names a draft after its first change, a closed relation's refined payload changed or a handle appended, in a folder's name. Its budget is its suite's before it was a property (test/unit/deploy/folder.test.ts at 4ca3036a): 60 runs and 100 steered cases. */
+/** Migration folders, generated names a draft after its first change, a closed relation's refined payload changed or a handle appended, in a folder's name. Its rotating stream runs its suite's 60 runs from before it was a property (test/unit/deploy/folder.test.ts at 4ca3036a); its space is aimed at each of its situations (labelsSpace), so its steered phase is one case per situation, derived. */
 export const migrationFoldersGeneratedNamesADraftAfterItsFirstChangeAClosedRelationsRefinedPayloadChangedOrAHandleAppendedInAFoldersName =
-	property.explore(labelsGen, {
+	property.explore(labelsSpace, {
 		needs: {},
-		budget: { runs: 60, steered: 100 },
-		situations: [
-			"a refined payload changed alone",
-			"a handle appended",
-			"both at once"
-		] satisfies ReadonlyArray<Reached<LabelFeature>>,
+		budget: { runs: 60, steered: labelSituations.length },
+		situations: labelSituations satisfies ReadonlyArray<Reached<LabelFeature>>,
 		check: (_, c: Case<LabelFeature>) => (l) =>
 			Effect.sync(() => {
 				const changed = Arr.some(l.before, (label, i) => l.after[i] !== label)
@@ -323,86 +295,71 @@ export const migrationFoldersGeneratedNamesADraftAfterItsFirstChangeAClosedRelat
 		]
 	})
 
-/** Meta.json, generated reads back exactly what it writes, byte for byte, its declarations and every decision, and refuses a value short of the format. Its budget is its suite's before it was a property (test/unit/deploy/folder.test.ts at 4ca3036a): 400 runs and 400 steered cases. */
+/** Meta.json, generated reads back exactly what it writes, byte for byte, its declarations and every decision, and refuses a value short of the format. Its rotating stream runs its suite's 400 runs from before it was a property (test/unit/deploy/folder.test.ts at 4ca3036a); its space is aimed at each of its situations, so its steered phase is one case per situation, derived. */
 export const metaJsonGeneratedReadsBackExactlyWhatItWritesByteForByteItsDeclarationsAndEveryDecisionAndRefusesAValueShortOfTheFormat =
-	property.explore(
-		(source): readonly [MigrationMeta, Fault] => {
-			const meta = source.draw(metaGen)
-			return [meta, source.draw(faultGen(meta))]
-		},
-		{
-			needs: {},
-			budget: { runs: 400, steered: 400 },
-			situations: [
-				"a drafted meta with a loss, read",
-				"declarations, read"
-			] satisfies ReadonlyArray<Reached<MetaFeature>>,
-			check:
-				(_, c: Case<MetaFeature>) =>
-				([meta, fault]) =>
-					Effect.sync(() => {
-						const written = succeeded(writeMeta(meta))
-						if (fault.kind === "none") {
-							assert.equal(
-								joined(decodeMeta(written).pipe(succeeded, writeMeta, succeeded)),
-								joined(written)
-							)
-							const read = succeeded(readMeta(written))
-							if (meta.kind === "custom") {
-								assertVariant(read, "kind", "custom", "a custom meta reads back custom")
-								assert.deepEqual(read, meta)
-								return
-							}
-							assertVariant(read, "kind", "drafted", "a drafted meta reads back drafted")
-							assert.deepEqual(read.laws, meta.laws, "the laws read back")
-							assert.deepEqual(read.declared, meta.declared, "the declarations read back")
-							if (meta.declared.renames.length + meta.declared.drops.length > 0) {
-								c.note("declarations, read")
-							}
-							const kinds = (
-								files: ReadonlyArray<{
-									readonly steps: ReadonlyArray<MetaStep | { readonly kind: string }>
-								}>
-							) => Arr.map(files, (f) => Arr.map(f.steps, (step) => step.kind))
-							assert.deepEqual(
-								kinds(read.record.files),
-								kinds(meta.files),
-								"every decision, in its place"
-							)
-							if (Arr.some(meta.files, (f) => Arr.some(f.steps, (step) => step.kind === "loss"))) {
-								c.note("a drafted meta with a loss, read")
-							}
+	property.explore(metaSpace, {
+		needs: {},
+		budget: { runs: 400, steered: metaSituations.length },
+		situations: metaSituations satisfies ReadonlyArray<Reached<MetaFeature>>,
+		check:
+			(_, c: Case<MetaFeature>) =>
+			([meta, fault]) =>
+				Effect.sync(() => {
+					const written = succeeded(writeMeta(meta))
+					if (fault.kind === "none") {
+						assert.equal(
+							joined(decodeMeta(written).pipe(succeeded, writeMeta, succeeded)),
+							joined(written)
+						)
+						const read = succeeded(readMeta(written))
+						if (meta.kind === "custom") {
+							assertVariant(read, "kind", "custom", "a custom meta reads back custom")
+							assert.deepEqual(read, meta)
 							return
 						}
-						const text = chunked(handEdited(meta, faultedMeta(meta, fault)))
-						const read = readMeta(text)
-						if (Result.isSuccess(read)) {
-							assert.fail(`${Formatter.format(fault)} is read`)
+						assertVariant(read, "kind", "drafted", "a drafted meta reads back drafted")
+						assert.deepEqual(read.laws, meta.laws, "the laws read back")
+						assert.deepEqual(read.declared, meta.declared, "the declarations read back")
+						if (meta.declared.renames.length + meta.declared.drops.length > 0) {
+							c.note("declarations, read")
 						}
-						assert.equal(read.failure.reason._tag, "MalformedArtifact")
-					}),
-			oracle: {
-				kind: "universal",
-				name: "readMeta ∘ writeMeta = id, byte for byte, each fault refused"
-			},
-			kept: [],
-			kills: [
-				{
-					file: "packages/engine/src/scalar/registry.ts",
-					original:
-						'(typeof value === "object" || typeof value === "function") && value !== null && owned.has(value)',
-					replacement: "false",
-					why: 'Operator mutant 54e278d231 at packages/engine/src/scalar/registry.ts:260 in isOwnedDescriptor: `(typeof value === "object" || typeof value === "function") && value !== null && owned.has(value)` becomes `false`; the property fails (the census, lane TESTPOLICY2).'
-				}
-			]
-		}
-	)
-
-/** What a draft's record comes to as generate proves it (provedRecord). */
-type ProofFeature =
-	| RecordMiss
-	| "a record proved, each statement by its digest"
-	| "a placeholder kept by its text"
+						const kinds = (
+							files: ReadonlyArray<{
+								readonly steps: ReadonlyArray<MetaStep | { readonly kind: string }>
+							}>
+						) => Arr.map(files, (f) => Arr.map(f.steps, (step) => step.kind))
+						assert.deepEqual(
+							kinds(read.record.files),
+							kinds(meta.files),
+							"every decision, in its place"
+						)
+						if (Arr.some(meta.files, (f) => Arr.some(f.steps, (step) => step.kind === "loss"))) {
+							c.note("a drafted meta with a loss, read")
+						}
+						return
+					}
+					const text = chunked(handEdited(meta, faultedMeta(meta, fault)))
+					const read = readMeta(text)
+					if (Result.isSuccess(read)) {
+						assert.fail(`${Formatter.format(fault)} is read`)
+					}
+					assert.equal(read.failure.reason._tag, "MalformedArtifact")
+				}),
+		oracle: {
+			kind: "universal",
+			name: "readMeta ∘ writeMeta = id, byte for byte, each fault refused"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/scalar/registry.ts",
+				original:
+					'(typeof value === "object" || typeof value === "function") && value !== null && owned.has(value)',
+				replacement: "false",
+				why: 'Operator mutant 54e278d231 at packages/engine/src/scalar/registry.ts:260 in isOwnedDescriptor: `(typeof value === "object" || typeof value === "function") && value !== null && owned.has(value)` becomes `false`; the property fails (the census, lane TESTPOLICY2).'
+			}
+		]
+	})
 
 /** A drafted step as meta.json records it, the rule restated apart from provedRecord: a statement whose text holds no
  * placeholder token by its tokens' digest, every other step as drafted. */
@@ -414,16 +371,12 @@ const recordedAs = (s: DraftedStep): MetaStep =>
 			}
 		: s
 
-/** Generate proves a draft's record before it records it, generated: a draft whose decision is written as another drafted statement is refused, and every other is recorded with each statement that holds no placeholder by its tokens' digest, its record holding each of its files as a reviewer writes it, its placeholder filled. */
+/** Generate proves a draft's record before it records it, generated: a draft whose decision is written as another drafted statement is refused, and every other is recorded with each statement that holds no placeholder by its tokens' digest, its record holding each of its files as a reviewer writes it, its placeholder filled. Its rotating stream runs 40 cases, its count when it was written; its space is aimed at each of its situations (proofSpace), so its steered phase is one case per situation, derived. */
 export const generateProvesADraftsRecordRefusingADecisionWrittenAsAnotherStatementAndRecordingEveryOtherStatementByItsTokensDigest =
-	property.explore(proofCaseGen, {
+	property.explore(proofSpace, {
 		needs: {},
-		budget: { runs: 40, steered: 40 },
-		situations: [
-			...recordMisses,
-			"a record proved, each statement by its digest",
-			"a placeholder kept by its text"
-		] satisfies ReadonlyArray<Reached<ProofFeature>>,
+		budget: { runs: 40, steered: proofSituations.length },
+		situations: proofSituations satisfies ReadonlyArray<Reached<ProofFeature>>,
 		check:
 			(_, c: Case<ProofFeature>) =>
 			({ files, miss }) =>
@@ -513,17 +466,14 @@ export const generateProvesADraftsRecordRefusingADecisionWrittenAsAnotherStateme
 
 /** A chain of two drafts, its schema's first migration and a change, drafted, then drafted again: each folder's
  * meta.json alike byte for byte, and each file of the redraft, as it is drafted and as a reviewer lays its statements
- * out apart, recorded as written by the first draft's meta.json, with the locks it records. Budget: 20 runs and 20
- * steered cases, each drafting four folders. */
+ * out apart, recorded as written by the first draft's meta.json, with the locks it records. Its rotating stream runs
+ * 20 cases, each drafting four folders; its space is aimed at each of its situations (labelsSpace), so its steered phase
+ * is one case per situation, derived. */
 export const aDraftDraftedAgainRecordsAlikeByteForByteAndItsMetaJsonHoldsEveryFileOfTheRedraftAsWritten =
-	property.explore(labelsGen, {
+	property.explore(labelsSpace, {
 		needs: {},
-		budget: { runs: 20, steered: 20 },
-		situations: [
-			"a refined payload changed alone",
-			"a handle appended",
-			"both at once"
-		] satisfies ReadonlyArray<Reached<LabelFeature>>,
+		budget: { runs: 20, steered: labelSituations.length },
+		situations: labelSituations satisfies ReadonlyArray<Reached<LabelFeature>>,
 		check: (_, c: Case<LabelFeature>) => (l) =>
 			Effect.sync(() => {
 				const changed = Arr.some(l.before, (label, i) => l.after[i] !== label)

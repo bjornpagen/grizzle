@@ -1,7 +1,7 @@
 /** What the property of pattern-identity.test.ts reads: its patterns, their spellings, its schema and its snapshots. */
 
 import { nonEmpty } from "@bjornpagen/testing/assert"
-import { boolean, element, type Gen, int, shuffled } from "@bjornpagen/testing/gen"
+import { aimed, array, boolean, element, type Gen, int, shuffled } from "@bjornpagen/testing/gen"
 import { Array as Arr, String as Str, Struct } from "effect"
 import type { Declarations } from "#compiler/deploy/diff/plan.ts"
 import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
@@ -54,7 +54,7 @@ export type Respelling =
 	| "an alternation of itself"
 	| "another language"
 
-export const respellings: Arr.NonEmptyReadonlyArray<Respelling> = [
+const respellings: Arr.NonEmptyReadonlyArray<Respelling> = [
 	"a group",
 	"an empty piece",
 	"an alternation of itself",
@@ -76,18 +76,90 @@ const respelled = (source: string, respelling: Respelling): string => {
 }
 
 /** A case: a pattern over a family's alphabet, and the second spelling a respelling writes it as. */
-export interface SpellingCase {
+interface SpellingCase {
 	readonly first: PatternValue
 	readonly second: PatternValue
 	readonly respelling: Respelling
 }
 
-export const spellingCases: Gen<SpellingCase> = (source) => {
+const spellingCaseGen: Gen<SpellingCase> = (source) => {
 	const { alphabet } = source.draw(element(families))
 	const pattern = source.draw(admittedPatternOver(alphabet))
 	const respelling = source.draw(element(respellings))
 	return { first: spelled(pattern), second: spelled(respelled(pattern, respelling)), respelling }
 }
+
+/** What a spelling case reaches: its respelling, and whether its two spellings spell one language or two. */
+export type SpellingCaseFeature = Respelling | "one language, two spellings" | "two languages"
+
+/** The situations the property must reach: each respelling, one language and two. */
+export const spellingSituations: Arr.NonEmptyReadonlyArray<SpellingCaseFeature> = [
+	...respellings,
+	"one language, two spellings",
+	"two languages"
+]
+
+/** A case of `respelling` over a pattern spellingCaseGen draws. */
+const respelledCase =
+	(respelling: Respelling): Gen<SpellingCase> =>
+	(source) => {
+		const { alphabet } = source.draw(element(families))
+		const pattern = source.draw(admittedPatternOver(alphabet))
+		return { first: spelled(pattern), second: spelled(respelled(pattern, respelling)), respelling }
+	}
+
+/**
+ * A word of one to three of the ASCII letters and digits of a family's alphabet, which every family holds ("a"), as a
+ * pattern: a literal, whose matches each hold one of its letters, so the text ☃, which no family's alphabet holds, is no
+ * match of it, and its respelling as another language, an alternation with ☃, spells two languages.
+ */
+const asciiAlphanumerics = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+
+const anotherLanguageCase: Gen<SpellingCase> = (source) => {
+	const { alphabet } = source.draw(element(families))
+	const letters = nonEmpty(
+		Arr.filter(
+			Arr.map(alphabet, (c) => String.fromCodePoint(c)),
+			(ch) => Str.includes(ch)(asciiAlphanumerics)
+		),
+		"a family's ASCII letters and digits"
+	)
+	const pattern = Arr.join(source.draw(array(element(letters), { min: 1, max: 3 })), "")
+	return {
+		first: spelled(pattern),
+		second: spelled(respelled(pattern, "another language")),
+		respelling: "another language"
+	}
+}
+
+/**
+ * The space that reaches `feature` on every draw: its respelling, another language's of a literal word; a respelling of
+ * its own language, which spells one language; another language's of a literal word, two.
+ */
+const spellingAt = (feature: SpellingCaseFeature): Gen<SpellingCase> => {
+	switch (feature) {
+		case "a group":
+		case "an empty piece":
+		case "an alternation of itself":
+			return respelledCase(feature)
+		case "another language":
+		case "two languages":
+			return anotherLanguageCase
+		case "one language, two spellings":
+			return (source) =>
+				source.draw(
+					respelledCase(
+						source.draw(element(["a group", "an empty piece", "an alternation of itself"] as const))
+					)
+				)
+	}
+}
+
+/** spellingCaseGen aimed at each situation (spellingAt). */
+export const spellingCases = aimed(
+	spellingCaseGen,
+	Arr.map(spellingSituations, (feature) => [feature, spellingAt(feature)] as const)
+)
 
 /**
  * A case of an installation's spellings (ir/pattern.ts installedSpellings): the spellings of one or two languages, each
@@ -230,16 +302,19 @@ const renameTargets = nonEmpty(
 )
 
 /** A case of a declared field rename: a pattern over a family's alphabet, and the name T's field u is renamed to. */
-export interface RenameCase {
+interface RenameCase {
 	readonly pattern: PatternValue
 	readonly to: string
 }
 
-export const renameCases: Gen<RenameCase> = (source) => {
+const renameCaseGen: Gen<RenameCase> = (source) => {
 	const { alphabet } = source.draw(element(families))
 	const pattern = spelled(source.draw(admittedPatternOver(alphabet)))
 	return { pattern, to: source.draw(element(renameTargets)).declared }
 }
+
+/** The rename cases, aimed at their one situation by themselves: every case declares u's rename, so it renames u. */
+export const renameCases = aimed(renameCaseGen, [["renamed", renameCaseGen]])
 
 /**
  * The draft from the snapshot `first` installed of the case's schema over `pattern` with T's field u renamed to

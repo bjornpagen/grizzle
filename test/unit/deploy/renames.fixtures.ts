@@ -1,7 +1,7 @@
 /** What the properties of renames.test.ts read: its spaces, models and helpers. */
 
 import { assert, defined, nonEmpty, unorderedEqual } from "@bjornpagen/testing/assert"
-import { boolean, element, type Gen, int } from "@bjornpagen/testing/gen"
+import { aimed, boolean, element, type Gen, int, shuffled } from "@bjornpagen/testing/gen"
 import { Array as Arr, Formatter, Option, Record as Rec, Result, String as Str } from "effect"
 import type { Misdeclaration, Named } from "#compiler/core/errors.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
@@ -896,7 +896,7 @@ const spellingOf =
  * A respelling: the relation's and the roster's names of two different alias groups, which one namespace holds apart,
  * the field's of any, each spelled twice from its group.
  */
-export const respellingGen: Gen<Respelling> = (source) => {
+const respellingGen: Gen<Respelling> = (source) => {
 	const relationAt = source.draw(int(0, groups.length - 1))
 	const rosterAt = (relationAt + source.draw(int(1, groups.length - 1))) % groups.length
 	return {
@@ -905,6 +905,81 @@ export const respellingGen: Gen<Respelling> = (source) => {
 		roster: source.draw(spellingOf(defined(groups[rosterAt], "the roster's group")))
 	}
 }
+
+/** What a respelling reached: each name it spelled again, and every one of them at once. */
+export type RespelledFeature = Respelled | "every name respelled"
+
+/** The situations the respelling property must reach: each name respelled, and all three at once. */
+export const respelledSituations: Arr.NonEmptyReadonlyArray<RespelledFeature> = [
+	"relation",
+	"field",
+	"roster",
+	"every name respelled"
+]
+
+/** The places of the alias groups of two spellings or more, which a name respelled is spelled from. */
+const respellable = nonEmpty(
+	Arr.filter(
+		Arr.map(groups, (_, at) => at),
+		(at) => defined(groups[at], "an alias group").length > 1
+	),
+	"an alias group of two spellings"
+)
+
+/** Two different spellings of one alias group of two or more, each drawn from it. */
+const respelledOf =
+	(group: Arr.NonEmptyReadonlyArray<string>): Gen<Spelling> =>
+	(source) => {
+		const [before, after] = source.draw(shuffled(group, { min: 2, max: 2 }))
+		return { before: defined(before, "a spelling"), after: defined(after, "another spelling") }
+	}
+
+/**
+ * A respelling that spells each of `names` again, the rest as respellingGen draws them: a name respelled draws two
+ * different spellings of an alias group of two or more (respellable), the relation's and the roster's groups apart.
+ */
+const respellingOf =
+	(names: ReadonlySet<Respelled>): Gen<Respelling> =>
+	(source) => {
+		const groupFor = (name: Respelled, apart: number | undefined): number => {
+			const pool = Arr.filter(
+				names.has(name) ? respellable : Arr.map(groups, (_, at) => at),
+				(at) => at !== apart
+			)
+			return source.draw(
+				element(nonEmpty(pool, `a group for the ${name} apart from the relation's`))
+			)
+		}
+		const spelling = (name: Respelled, at: number): Spelling => {
+			const group = defined(groups[at], `the ${name}'s group`)
+			return names.has(name) ? source.draw(respelledOf(group)) : source.draw(spellingOf(group))
+		}
+		const relationAt = groupFor("relation", undefined)
+		const fieldAt = groupFor("field", undefined)
+		const rosterAt = groupFor("roster", relationAt)
+		return {
+			relation: spelling("relation", relationAt),
+			field: spelling("field", fieldAt),
+			roster: spelling("roster", rosterAt)
+		}
+	}
+
+/** respellingGen aimed at each situation: its name respelled, or every name. */
+export const respellingSpace = aimed(
+	respellingGen,
+	Arr.map(
+		respelledSituations,
+		(feature) =>
+			[
+				feature,
+				respellingOf(
+					new Set<Respelled>(
+						feature === "every name respelled" ? ["relation", "field", "roster"] : [feature]
+					)
+				)
+			] as const
+	)
+)
 
 /** The relation with its field, a closed id of the roster, and its key over the facts whose field is the roster's Low,
  * a law column that reads all three, each named as `respelling` spells it `at` one side. */
@@ -922,9 +997,6 @@ export const respelledDesc = (respelling: Respelling, at: keyof Spelling): Schem
 		bases: []
 	}
 }
-
-/** What a respelling reached: each name it spelled again, and every one of them at once. */
-export type RespelledFeature = Respelled | "every name respelled"
 
 /** A field the target no longer declares: one its caller writes, or one PostgreSQL generates from its row; and whether
  * its drop is declared. */

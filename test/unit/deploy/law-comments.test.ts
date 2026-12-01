@@ -15,7 +15,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { element, type Gen, int, oneOf } from "@bjornpagen/testing/gen"
+import { aimed, element, type Gen, int, oneOf } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Order, String as Str } from "effect"
 import type { Declarations } from "#compiler/deploy/diff/plan.ts"
@@ -55,11 +55,19 @@ type CommentFeature =
 	| "a selection the rename restates"
 	| "a selection the rename leaves"
 
-const leafGen: Gen<Shape> = oneOf<Shape>([
-	(s) => ({ kind: "compare", op: s.draw(element(compareOps)), value: s.draw(int(-2, 2)) }),
-	(s) => ({ kind: "between", low: s.draw(int(-3, 0)), high: s.draw(int(1, 5)) }),
-	(s) => ({ kind: "flag", is: s.draw(element([true, false] as const)) })
-])
+const compareGen: Gen<Shape> = (s) => ({
+	kind: "compare",
+	op: s.draw(element(compareOps)),
+	value: s.draw(int(-2, 2))
+})
+const betweenGen: Gen<Shape> = (s) => ({
+	kind: "between",
+	low: s.draw(int(-3, 0)),
+	high: s.draw(int(1, 5))
+})
+const flagGen: Gen<Shape> = (s) => ({ kind: "flag", is: s.draw(element([true, false] as const)) })
+
+const leafGen: Gen<Shape> = oneOf<Shape>([compareGen, betweenGen, flagGen])
 
 const shapeGen = (depth: number): Gen<Shape> =>
 	depth === 0
@@ -73,6 +81,46 @@ const shapeGen = (depth: number): Gen<Shape> =>
 					right: s.draw(shapeGen(depth - 1))
 				})
 			])
+
+/** The situations the property must reach: every shape kind, and a selection the rename restates and one it leaves. */
+const commentSituations: Arr.NonEmptyReadonlyArray<CommentFeature> = [
+	"compare",
+	"between",
+	"flag",
+	"not",
+	"or",
+	"a selection the rename restates",
+	"a selection the rename leaves"
+]
+
+/**
+ * The shape that reaches `feature` on every draw: a leaf of its kind; a negation or a disjunction over shapes of depth
+ * one; a comparison or a range, which read the integer field the rename renames; a flag, which reads none.
+ */
+const commentAt = (feature: CommentFeature): Gen<Shape> => {
+	switch (feature) {
+		case "compare":
+			return compareGen
+		case "between":
+			return betweenGen
+		case "flag":
+			return flagGen
+		case "not":
+			return (s) => ({ kind: "not", arg: s.draw(shapeGen(1)) })
+		case "or":
+			return (s) => ({ kind: "or", left: s.draw(shapeGen(1)), right: s.draw(shapeGen(1)) })
+		case "a selection the rename restates":
+			return oneOf<Shape>([compareGen, betweenGen])
+		case "a selection the rename leaves":
+			return flagGen
+	}
+}
+
+/** Shapes of depth two, aimed at each situation (commentAt). */
+const commentSpace = aimed(
+	shapeGen(2),
+	Arr.map(commentSituations, (feature) => [feature, commentAt(feature)] as const)
+)
 
 /** The predicate a shape builds over the integer term `n` and the flag `flag`. */
 const built = <N, B>(
@@ -214,21 +262,13 @@ const renamed: Declarations = {
 	drops: []
 }
 
-/** A law's COMMENT reads its selection as its author wrote it, and a declared rename restates it. */
+/** A law's COMMENT reads its selection as its author wrote it, and a declared rename restates it. Its rotating stream runs 60 cases, its count when it was written; its space is aimed at each of its situations (commentSpace), so its steered phase is one case per situation, derived. */
 export const aLawsCommentReadsItsSelectionAsTheAuthorWroteItAndARenameRestatesIt = property.explore(
-	shapeGen(2),
+	commentSpace,
 	{
 		needs: {},
-		situations: [
-			"compare",
-			"between",
-			"flag",
-			"not",
-			"or",
-			"a selection the rename restates",
-			"a selection the rename leaves"
-		] satisfies ReadonlyArray<Reached<CommentFeature>>,
-		budget: { runs: 60, steered: 40 },
+		situations: commentSituations satisfies ReadonlyArray<Reached<CommentFeature>>,
+		budget: { runs: 60, steered: commentSituations.length },
 		check: (_, c: Case<CommentFeature>) => (shape) =>
 			Effect.sync(() => {
 				for (const kind of kindsOf(shape)) {

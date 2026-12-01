@@ -2,6 +2,7 @@
 
 import { defined } from "@bjornpagen/testing/assert"
 import {
+	aimed,
 	boolean,
 	constant,
 	element,
@@ -10,6 +11,7 @@ import {
 	int,
 	map,
 	shuffled,
+	type Size,
 	weighted,
 	type Weighted
 } from "@bjornpagen/testing/gen"
@@ -169,7 +171,7 @@ const damageGen = (folders: ReadonlyArray<Folder>): Gen<Damage> => {
 	return weighted([none, ...removed, ...partial])
 }
 
-export const ledgerGen: Gen<Ledger> = (source) => {
+const ledgerGen: Gen<Ledger> = (source) => {
 	const steps = source.draw(increasing(0, 59, { min: 0, max: 4 }))
 	const partial = steps.length > 0 && source.draw(boolean)
 	const folders = Arr.map(steps, (step, i) =>
@@ -180,6 +182,134 @@ export const ledgerGen: Gen<Ledger> = (source) => {
 	const order = source.draw(shuffled(rows, { min: rows.length, max: rows.length }))
 	return { folders, damage, order }
 }
+
+/** The situations the property must reach: each ledger shape an apply leaves, and each damage. */
+export const ledgerSituations: Arr.NonEmptyReadonlyArray<LedgerFeature> = [
+	"an empty ledger",
+	"a custom folder of no file",
+	"a custom folder of files",
+	"a partial folder",
+	"a partial folder of its folder row alone",
+	"three complete folders",
+	"folder row removed",
+	"partial before another",
+	"a row disagreeing on its source",
+	"a row disagreeing on its target",
+	"a row disagreeing on its files"
+]
+
+/**
+ * A ledger of a first folder `first` draws and `rest` more after it, each drawn as ledgerGen draws one, the last of them
+ * partial where `partial` draws true, `damage`'s damage planted and its rows read in a drawn order.
+ */
+const ledgerOf =
+	(
+		first: (name: string) => Gen<Folder>,
+		rest: Size,
+		partial: Gen<boolean>,
+		damage: (folders: Arr.NonEmptyReadonlyArray<Folder>) => Gen<Damage>
+	): Gen<Ledger> =>
+	(source) => {
+		const [head, ...steps] = source.draw(
+			increasing(0, 59, { min: rest.min + 1, max: rest.max + 1 })
+		)
+		const isPartial = steps.length > 0 && source.draw(partial)
+		const folders: Arr.NonEmptyReadonlyArray<Folder> = [
+			source.draw(first(folderName(defined(head, "the first folder's step")))),
+			...Arr.map(steps, (step, i) =>
+				source.draw(folderGen(folderName(step), isPartial && i === steps.length - 1))
+			)
+		]
+		const rows = Arr.map(rowsOf(folders), (_, i) => i)
+		return {
+			folders,
+			damage: source.draw(damage(folders)),
+			order: source.draw(shuffled(rows, { min: rows.length, max: rows.length }))
+		}
+	}
+
+/** A complete folder of one to three files, custom or drafted. */
+const filesFolderGen =
+	(custom: Gen<boolean>) =>
+	(name: string): Gen<Folder> =>
+	(source) => {
+		const ordinals = source.draw(increasing(1, 12, { min: 1, max: 3 }))
+		return { name, custom: source.draw(custom), ordinals, completed: ordinals.length }
+	}
+
+/** A folder partial at its folder row alone: one to three files, none of them completed. */
+const rowAloneGen =
+	(name: string): Gen<Folder> =>
+	(source) => ({
+		name,
+		custom: source.draw(boolean),
+		ordinals: source.draw(increasing(1, 12, { min: 1, max: 3 })),
+		completed: 0
+	})
+
+const noDamage = (): Gen<Damage> => constant({ kind: "none" })
+
+/**
+ * The ledger that reaches `feature` on every draw (notesOf): no folder; a first folder custom of no file, or of files;
+ * a lone folder partial, or partial at its folder row; three folders complete or more; and a first folder of files,
+ * complete, damaged by its folder row removed, by its last row removed with a folder after it, or by a row disagreeing
+ * on the field.
+ */
+const ledgerAt = (feature: LedgerFeature): Gen<Ledger> => {
+	const drafted = (name: string) => folderGen(name, false)
+	switch (feature) {
+		case "an empty ledger":
+			return constant<Ledger>({ folders: [], damage: { kind: "none" }, order: [] })
+		case "a custom folder of no file":
+			return ledgerOf(
+				(name) => constant<Folder>({ name, custom: true, ordinals: [], completed: 0 }),
+				{ min: 0, max: 3 },
+				boolean,
+				noDamage
+			)
+		case "a custom folder of files":
+			return ledgerOf(filesFolderGen(constant(true)), { min: 0, max: 3 }, boolean, noDamage)
+		case "a partial folder":
+			return ledgerOf((name) => folderGen(name, true), { min: 0, max: 0 }, boolean, noDamage)
+		case "a partial folder of its folder row alone":
+			return ledgerOf(rowAloneGen, { min: 0, max: 0 }, boolean, noDamage)
+		case "three complete folders":
+			return ledgerOf(drafted, { min: 2, max: 3 }, constant(false), noDamage)
+		case "folder row removed":
+			return ledgerOf(filesFolderGen(boolean), { min: 0, max: 3 }, boolean, () =>
+				constant({ kind: "folder row removed", folder: 0 })
+			)
+		case "partial before another":
+			return ledgerOf(filesFolderGen(boolean), { min: 1, max: 3 }, boolean, () =>
+				constant({ kind: "partial before another", folder: 0 })
+			)
+		case "rows disagree":
+		case "a row disagreeing on its source":
+		case "a row disagreeing on its target":
+		case "a row disagreeing on its files": {
+			const field: Disagreement =
+				feature === "a row disagreeing on its target"
+					? "target"
+					: feature === "a row disagreeing on its files"
+						? "files"
+						: "source"
+			return ledgerOf(filesFolderGen(boolean), { min: 0, max: 3 }, boolean, ([first]) =>
+				map(int(0, first.completed), (row): Damage => ({
+					kind: "rows disagree",
+					folder: 0,
+					row,
+					field
+				}))
+			)
+		}
+	}
+}
+
+/** ledgerGen aimed at each situation (ledgerAt). */
+export const ledgerSpace = aimed(
+	ledgerGen,
+	Arr.map(ledgerSituations, (feature) => [feature, ledgerAt(feature)] as const)
+)
 
 /** The rows of the folders with the damage planted, read in the drawn order. */
 export const plantedRows = (l: Ledger): ReadonlyArray<LedgerRow> => {

@@ -3,6 +3,8 @@
 import { ChunkView } from "@bjornpagen/grizzle-text/chunks"
 import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import {
+	type Aimed,
+	aimed,
 	array,
 	int as between,
 	constant,
@@ -10,6 +12,8 @@ import {
 	type Gen,
 	map,
 	shuffled,
+	type Size,
+	type Space,
 	weighted
 } from "@bjornpagen/testing/gen"
 import { assertThat, fieldsAre, multisetOf } from "@bjornpagen/testing/matcher"
@@ -737,7 +741,7 @@ const orderedOverCopies = orderedCase("line", "the one before's")
  * which its backfill orders and joins the stored lines by (deploy/diff/backfill.ts memberKey): declares it renamed to a
  * fresh name, swapped with qty, renamed along a chain qty moves down too, or dropped.
  */
-export const storedKeyFates = [
+const storedKeyFates = [
 	"renamed to a fresh name",
 	"swapped with qty",
 	"renamed along a chain",
@@ -1206,7 +1210,7 @@ interface Reshaped {
 
 /** The families a later migration renames: counted, its accumulators hidden as they must be; ordered over hidden
  * accumulators; and ordered over named ones. */
-export const renamedFamilies = ["counted", "ordered", "ordered with named accumulators"] as const
+const renamedFamilies = ["counted", "ordered", "ordered with named accumulators"] as const
 
 type RenamedFamily = (typeof renamedFamilies)[number]
 
@@ -1219,7 +1223,7 @@ const renamedForms: {
 }
 
 /** What of a family a later migration renames, declared. */
-export const renamings = ["its owner", "its count", "its owner and its count"] as const
+const renamings = ["its owner", "its count", "its owner and its count"] as const
 
 type Renaming = (typeof renamings)[number]
 
@@ -1273,7 +1277,7 @@ const renamedCases: {
 /** A family's kind changed by a later migration: counted to ordered over a new drawn index, or ordered to counted, its
  * index left to its caller. A fold over either keeps accumulators the new index would reorder, which the backfill
  * refuses, so these families fold nothing. */
-export const kindChanges = ["counted to ordered", "ordered to counted"] as const
+const kindChanges = ["counted to ordered", "ordered to counted"] as const
 
 type KindChange = (typeof kindChanges)[number]
 
@@ -1305,7 +1309,7 @@ const kindChanged: { readonly [K in KindChange]: Reshaped } = Rec.map(
 
 /** Where a later migration moves the end of an ordered family's fold over named accumulators: into the owner's new
  * field total, its old end dropped, declared, or left to its caller with the sums folded into it. */
-export const endMoves = ["the old end dropped", "the old end left to its caller"] as const
+const endMoves = ["the old end dropped", "the old end left to its caller"] as const
 
 type EndMove = (typeof endMoves)[number]
 
@@ -1424,7 +1428,7 @@ const keyedTree = (() => {
 })()
 
 /** The fold families a fold case draws over stored rows (foldCaseOf). */
-export const foldFamilies = [
+const foldFamilies = [
 	"counted",
 	"ordered by line",
 	"ordered by order and index",
@@ -1502,7 +1506,7 @@ const placeable: ReadonlyArray<Placed> = Arr.flatMap(
 )
 
 /** The place case over a level, whose draft the model of PostgreSQL, one schema's, does not run: its UPDATEs' tables. */
-export const placedGen: Gen<Backfill> = weighted<Backfill>([
+const placedGen: Gen<Backfill> = weighted<Backfill>([
 	[9, (source) => placedRowsGen(source)],
 	[1, constant<Backfill>({ kind: "place over a level" })]
 ])
@@ -1703,10 +1707,7 @@ const judgePlaces = (
 const ownersOf = (count: number): ReadonlyArray<number> => upTo(count, (i) => i)
 
 /** Distinct keys in the order the rows are stored: shuffled, so storage never follows key order. */
-const keysGen = (size: {
-	readonly min: number
-	readonly max: number
-}): Gen<ReadonlyArray<number>> =>
+const keysGen = (size: Size): Gen<ReadonlyArray<number>> =>
 	shuffled(
 		Arr.makeBy(30, (i) => i + 1),
 		size
@@ -1733,7 +1734,7 @@ export type ClockedFeature =
 	| `refused: the old key not held under a ${StampedHead}`
 
 /** The stamped case's head and its stored users, distinct, stored in a drawn order, or the refused case. */
-export const clockedGen: Gen<Clocked> = (source) => {
+const clockedGen: Gen<Clocked> = (source) => {
 	const head = source.draw(map(between(0, 1), (i): StampedHead => (i === 0 ? "clock" : "place")))
 	return source.draw(
 		weighted<Clocked>([
@@ -1750,6 +1751,42 @@ export const clockedNotes = (c: Clocked): ReadonlyArray<ClockedFeature> =>
 				`a ${c.head} added over stored rows`,
 				...(c.users.length === 0 ? (["over no row"] as const) : [])
 			]
+
+/** The situations the stamped property must reach: each head added over stored rows and refused, and over no row. */
+export const clockedSituations: Arr.NonEmptyReadonlyArray<ClockedFeature> = [
+	"a clock added over stored rows",
+	"a place added over stored rows",
+	"over no row",
+	"refused: the old key not held under a clock",
+	"refused: the old key not held under a place"
+]
+
+/** The stamped case that reaches `feature` on every draw (clockedNotes): its head's held or refused case, or no user. */
+const clockedAt = (feature: ClockedFeature): Space<Clocked> => {
+	switch (feature) {
+		case "a clock added over stored rows":
+		case "a place added over stored rows": {
+			const head: StampedHead = feature === "a clock added over stored rows" ? "clock" : "place"
+			return map(keysGen({ min: 0, max: 6 }), (users): Clocked => ({ head, kind: "held", users }))
+		}
+		case "over no row":
+			return map(element(["clock", "place"] as const), (head): Clocked => ({
+				head,
+				kind: "held",
+				users: []
+			}))
+		case "refused: the old key not held under a clock":
+			return constant<Clocked>({ head: "clock", kind: "not held" })
+		case "refused: the old key not held under a place":
+			return constant<Clocked>({ head: "place", kind: "not held" })
+	}
+}
+
+/** clockedGen aimed at each of clockedSituations. */
+export const clockedSpace = aimed(
+	clockedGen,
+	Arr.map(clockedSituations, (f) => [f, clockedAt(f)] as const)
+)
 
 /** Sign-ins keyed as `key` names, each by its user and an email. */
 const signedBefore = (key: "user" | "user and email") =>
@@ -1865,7 +1902,7 @@ const migrationMicros = Number(modelInstant.micros)
 
 /** Stored sign-ins and visits, distinct by their keys, each visit's instant up to three microseconds either side of
  * the migration's. */
-export const joinedGen: Gen<Joined> = (source) => ({
+const joinedGen: Gen<Joined> = (source) => ({
 	signIns: source.draw(keysGen({ min: 0, max: 4 })),
 	visits: Arr.dedupeWith(
 		source.draw(
@@ -1888,6 +1925,62 @@ export const joinedNotes = (j: Joined): ReadonlyArray<JoinedFeature> => [
 		: []),
 	...(j.signIns.length === 0 && j.visits.length === 0 ? (["over no row"] as const) : [])
 ]
+
+/** The situations the joined property must reach: each of JoinedFeature. */
+export const joinedSituations: Arr.NonEmptyReadonlyArray<JoinedFeature> = [
+	"a clock joining its unit's head over stored rows",
+	"a visit past the migration's instant",
+	"a user of visits alone",
+	"over no row"
+]
+
+/** A visit of a user drawn as joinedGen draws one, at an instant drawn from `after` microseconds past the migration's. */
+const visitGen =
+	(user: Gen<number>, after: Gen<number>): Gen<Joined["visits"][number]> =>
+	(source) => ({ user: source.draw(user), at: migrationMicros + source.draw(after) })
+
+/**
+ * The joined case that reaches `feature` on every draw (joinedNotes): a sign-in at least; a visit past the migration's
+ * instant; a visit of a user no sign-in has, sign-ins drawn among users 1 to 3 and the visit's user 4 to 6; no row.
+ */
+const joinedAt = (feature: JoinedFeature): Space<Joined> => {
+	switch (feature) {
+		case "a clock joining its unit's head over stored rows":
+			return (source) => ({
+				...source.draw(joinedGen),
+				signIns: source.draw(keysGen({ min: 1, max: 4 }))
+			})
+		case "a visit past the migration's instant":
+			return (source) => {
+				const j = source.draw(joinedGen)
+				const past = source.draw(visitGen(between(1, 6), between(1, 3)))
+				return {
+					...j,
+					visits: [past, ...Arr.filter(j.visits, (v) => v.user !== past.user || v.at !== past.at)]
+				}
+			}
+		case "a user of visits alone":
+			return (source) => {
+				const j = source.draw(joinedGen)
+				const alone = source.draw(visitGen(between(4, 6), between(-3, 3)))
+				return {
+					signIns: Arr.filter(j.signIns, (u) => u <= 3),
+					visits: [
+						alone,
+						...Arr.filter(j.visits, (v) => v.user !== alone.user || v.at !== alone.at)
+					]
+				}
+			}
+		case "over no row":
+			return constant<Joined>({ signIns: [], visits: [] })
+	}
+}
+
+/** joinedGen aimed at each of joinedSituations. */
+export const joinedSpace = aimed(
+	joinedGen,
+	Arr.map(joinedSituations, (f) => [f, joinedAt(f)] as const)
+)
 
 /** The unit User over Visit, a clock of child user, and SignIn, keyed by user, or by user and its own clock once
  * `clocked`. */
@@ -1935,11 +2028,14 @@ export const judgeJoined = (j: Joined): void => {
 	assertFresh(m, state)
 }
 
+/** How many members a case stores: up to six, the empty family among them. */
+const memberKeys: Size = { min: 0, max: 6 }
+
 /** Members of `owners` owners, keyed apart and stored in a drawn order, their steps across negatives, zero and positives. */
 const membersGen =
-	(owners: number): Gen<ReadonlyArray<Stored>> =>
+	(owners: number, size: Size): Gen<ReadonlyArray<Stored>> =>
 	(source) =>
-		Arr.map(source.draw(keysGen({ min: 0, max: 6 })), (key) => ({
+		Arr.map(source.draw(keysGen(size)), (key) => ({
 			key,
 			owner: source.draw(between(0, owners - 1)),
 			x: source.draw(
@@ -1952,7 +2048,7 @@ const membersGen =
 
 const pieces = ["", "a", " c", "\u{1F600}", "é"] as const
 
-export const backfillGen: Gen<Backfill> = weighted<Backfill>([
+const backfillGen: Gen<Backfill> = weighted<Backfill>([
 	[
 		1,
 		(source) => {
@@ -1961,7 +2057,7 @@ export const backfillGen: Gen<Backfill> = weighted<Backfill>([
 				kind: "fold",
 				family: source.draw(element(foldFamilies)),
 				owners,
-				stored: source.draw(membersGen(owners))
+				stored: source.draw(membersGen(owners, memberKeys))
 			}
 		}
 	],
@@ -1990,7 +2086,7 @@ export const backfillGen: Gen<Backfill> = weighted<Backfill>([
 				family: source.draw(element(renamedFamilies)),
 				renaming: source.draw(element(renamings)),
 				owners,
-				stored: source.draw(membersGen(owners))
+				stored: source.draw(membersGen(owners, memberKeys))
 			}
 		}
 	],
@@ -2002,7 +2098,7 @@ export const backfillGen: Gen<Backfill> = weighted<Backfill>([
 				kind: "kind changed",
 				change: source.draw(element(kindChanges)),
 				owners,
-				stored: source.draw(membersGen(owners))
+				stored: source.draw(membersGen(owners, memberKeys))
 			}
 		}
 	],
@@ -2014,7 +2110,7 @@ export const backfillGen: Gen<Backfill> = weighted<Backfill>([
 				kind: "end moved",
 				move: source.draw(element(endMoves)),
 				owners,
-				stored: source.draw(membersGen(owners))
+				stored: source.draw(membersGen(owners, memberKeys))
 			}
 		}
 	],
@@ -2026,7 +2122,7 @@ export const backfillGen: Gen<Backfill> = weighted<Backfill>([
 				kind: "stored key",
 				fate: source.draw(element(storedKeyFates)),
 				owners,
-				stored: source.draw(membersGen(owners))
+				stored: source.draw(membersGen(owners, memberKeys))
 			}
 		}
 	],
@@ -2334,38 +2430,334 @@ export type Reversal =
 			readonly junk: readonly [n: number, end: number, ownerTag: number]
 	  }
 
-export const reversalGen: Gen<Reversal> = weighted<Reversal>([
-	[
-		1,
-		(source) => {
-			const owners = source.draw(between(1, 3))
-			return { kind: "a counted family removed", owners, stored: source.draw(membersGen(owners)) }
+/** A reversal of `kind` over members drawn of one to three owners, the caller's values drawn for one drawn anew. */
+const reversalOf =
+	(kind: Reversal["kind"]): Gen<Reversal> =>
+	(source) => {
+		const owners = source.draw(between(1, 3))
+		const stored = source.draw(membersGen(owners, memberKeys))
+		switch (kind) {
+			case "a counted family removed":
+			case "left to its caller":
+				return { kind, owners, stored }
+			case "drawn anew over the caller's values":
+				return {
+					kind,
+					owners,
+					stored,
+					junk: [
+						source.draw(between(0, 99)),
+						source.draw(between(-9, 99)),
+						source.draw(between(-9, 99))
+					]
+				}
 		}
-	],
-	[
-		1,
-		(source) => {
-			const owners = source.draw(between(1, 3))
-			return { kind: "left to its caller", owners, stored: source.draw(membersGen(owners)) }
-		}
-	],
-	[
-		1,
-		(source) => {
-			const owners = source.draw(between(1, 3))
-			return {
-				kind: "drawn anew over the caller's values",
-				owners,
-				stored: source.draw(membersGen(owners)),
-				junk: [
-					source.draw(between(0, 99)),
-					source.draw(between(-9, 99)),
-					source.draw(between(-9, 99))
-				]
+	}
+
+const reversalGen: Gen<Reversal> = weighted<Reversal>([
+	[1, reversalOf("a counted family removed")],
+	[1, reversalOf("left to its caller")],
+	[1, reversalOf("drawn anew over the caller's values")]
+])
+
+/** What the drawn members of one to three owners are aimed at: each of the features notesOf reads of them. */
+type MembersFeature =
+	| "an owner with no member"
+	| "an owner of three members"
+	| "members stored out of key order"
+	| "a negative step"
+
+/**
+ * Members of `owners` owners, as membersGen draws them, that reach `feature` on every draw: the last owner's members
+ * left out, so it has none; the first three members given to the first owner; at least two keys, reversed where they
+ * were drawn in key order, so they are stored out of it; the first member's step drawn negative.
+ */
+const membersAt =
+	(owners: number, feature: MembersFeature): Gen<ReadonlyArray<Stored>> =>
+	(source) => {
+		switch (feature) {
+			case "an owner with no member":
+				return Arr.filter(
+					source.draw(membersGen(owners, memberKeys)),
+					(m) => m.owner !== owners - 1
+				)
+			case "an owner of three members":
+				return Arr.map(source.draw(membersGen(owners, { min: 3, max: 6 })), (m, i) =>
+					i < 3 ? { ...m, owner: 0 } : m
+				)
+			case "members stored out of key order": {
+				const stored = source.draw(membersGen(owners, { min: 2, max: 6 }))
+				const ordered = Arr.every(
+					stored,
+					(m, i) => i === 0 || m.key > defined(stored[i - 1], "the key before").key
+				)
+				return ordered ? Arr.reverse(stored) : stored
+			}
+			case "a negative step": {
+				const [first, ...rest] = source.draw(membersGen(owners, { min: 1, max: 6 }))
+				return [{ ...defined(first, "the first member"), x: source.draw(between(-5, -1)) }, ...rest]
 			}
 		}
-	]
-])
+	}
+
+/** A fold case of a drawn family over `stored`'s members of one to three owners. */
+const foldOver =
+	(
+		family: Gen<(typeof foldFamilies)[number]>,
+		stored: (owners: number) => Gen<ReadonlyArray<Stored>>
+	): Gen<Backfill> =>
+	(source) => {
+		const owners = source.draw(between(1, 3))
+		return {
+			kind: "fold",
+			family: source.draw(family),
+			owners,
+			stored: source.draw(stored(owners))
+		}
+	}
+
+/** A concat case whose first token's piece is `piece`, the rest drawn as backfillGen draws them. */
+const concatWith =
+	(piece: Gen<string>): Gen<Backfill> =>
+	(source) => {
+		const owners = source.draw(between(1, 3))
+		return {
+			kind: "concat",
+			owners,
+			tokens: Arr.map(source.draw(keysGen({ min: 1, max: 5 })), (token, i) => ({
+				token,
+				attr: source.draw(between(0, owners - 1)),
+				piece: i === 0 ? source.draw(piece) : source.draw(element(pieces))
+			}))
+		}
+	}
+
+/** A case of a reshaping `kind` over members drawn of one to three owners. */
+const reshapedOver =
+	<B extends Backfill>(build: (owners: number, stored: ReadonlyArray<Stored>) => B): Gen<B> =>
+	(source) => {
+		const owners = source.draw(between(1, 3))
+		return build(owners, source.draw(membersGen(owners, memberKeys)))
+	}
+
+/** A place case over `stored`, each session with up to two attempts of up to two values, as placedRowsGen draws them. */
+const placedOver =
+	(stored: Gen<ReadonlyArray<Placed>>, carried: boolean): Gen<Backfill> =>
+	(source) => {
+		const sessions = source.draw(stored)
+		const attempts = Arr.flatMap(sessions, (session, i) =>
+			upTo(carried && i === 0 ? source.draw(between(1, 2)) : source.draw(between(0, 2)), (at) => ({
+				session,
+				at,
+				values:
+					carried && i === 0 && at === 0 ? source.draw(between(1, 2)) : source.draw(between(0, 2))
+			}))
+		)
+		return { kind: "place", stored: sessions, attempts }
+	}
+
+/** Every session the place case may store, its first `count` stored in a drawn order and the rest none. */
+const placeableSessions = (size: Size): Gen<ReadonlyArray<Placed>> => shuffled(placeable, size)
+
+/**
+ * A group's sessions, one child's of one item: `stages` of its stages, in the order drawn, then the other groups'
+ * sessions in a drawn order.
+ */
+const groupThen =
+	(stages: Gen<ReadonlyArray<number>>): Gen<ReadonlyArray<Placed>> =>
+	(source) => {
+		const child = source.draw(between(0, 1))
+		const item = source.draw(between(0, 1))
+		const others = Arr.filter(placeable, (s) => s.child !== child || s.item !== item)
+		return [
+			...Arr.map(source.draw(stages), (stage) => ({ child, item, stage })),
+			...source.draw(shuffled(others, { min: 0, max: 5 }))
+		]
+	}
+
+/**
+ * The space that reaches `feature` on every draw (notesOf): its fold family, its kind, its reshaping, its members'
+ * feature over a drawn family, its piece, its place shape. A feature without an aim does not compile.
+ */
+const backfillAt = (feature: BackfillFeature): Space<Backfill> => {
+	switch (feature) {
+		case "counted":
+		case "ordered by line":
+		case "ordered by order and index":
+		case "ordered by line, folding a predecessor copy":
+			return foldOver(constant(feature), (owners) => membersGen(owners, memberKeys))
+		case "an owner with no member":
+		case "an owner of three members":
+		case "members stored out of key order":
+		case "a negative step":
+			return foldOver(element(foldFamilies), (owners) => membersAt(owners, feature))
+		case "concat":
+			return concatWith(element(pieces))
+		case "a piece beyond ASCII":
+			return concatWith(element(["\u{1F600}", "é"]))
+		case "an empty piece":
+			return concatWith(constant(""))
+		case "new members":
+			return map(between(1, 3), (owners): Backfill => ({ kind: "new members", owners }))
+		case "renamed: counted":
+		case "renamed: ordered":
+		case "renamed: ordered with named accumulators": {
+			const family = Option.getOrThrow(
+				Arr.findFirst(renamedFamilies, (f) => `renamed: ${f}` === feature)
+			)
+			return (source) =>
+				source.draw(
+					reshapedOver((owners, stored): Backfill => ({
+						kind: "renamed",
+						family,
+						renaming: source.draw(element(renamings)),
+						owners,
+						stored
+					}))
+				)
+		}
+		case "renamed: its owner":
+		case "renamed: its count":
+		case "renamed: its owner and its count": {
+			const renaming = Option.getOrThrow(
+				Arr.findFirst(renamings, (r) => `renamed: ${r}` === feature)
+			)
+			return (source) =>
+				source.draw(
+					reshapedOver((owners, stored): Backfill => ({
+						kind: "renamed",
+						family: source.draw(element(renamedFamilies)),
+						renaming,
+						owners,
+						stored
+					}))
+				)
+		}
+		case "counted to ordered":
+		case "ordered to counted":
+			return reshapedOver((owners, stored): Backfill => ({
+				kind: "kind changed",
+				change: feature,
+				owners,
+				stored
+			}))
+		case "end moved: the old end dropped":
+		case "end moved: the old end left to its caller": {
+			const move = Option.getOrThrow(Arr.findFirst(endMoves, (m) => `end moved: ${m}` === feature))
+			return reshapedOver((owners, stored): Backfill => ({
+				kind: "end moved",
+				move,
+				owners,
+				stored
+			}))
+		}
+		case "stored key renamed to a fresh name":
+		case "stored key swapped with qty":
+		case "stored key renamed along a chain":
+		case "stored key dropped": {
+			const fate = Option.getOrThrow(
+				Arr.findFirst(storedKeyFates, (f) => `stored key ${f}` === feature)
+			)
+			return reshapedOver((owners, stored): Backfill => ({
+				kind: "stored key",
+				fate,
+				owners,
+				stored
+			}))
+		}
+		case "a keyed tree owing a key check":
+			return constant<Backfill>({ kind: "keyed tree" })
+		case "a place over stored rows":
+			return placedOver(placeableSessions({ min: 0, max: 8 }), false)
+		case "a place over a level":
+			return constant<Backfill>({ kind: "place over a level" })
+		case "a place carried into attempts and their values":
+			return placedOver(placeableSessions({ min: 1, max: 8 }), true)
+		case "a group of three places":
+			return placedOver(
+				groupThen(
+					shuffled(
+						upTo(6, (stage) => stage),
+						{ min: 3, max: 6 }
+					)
+				),
+				false
+			)
+		case "places stored out of their order":
+			return placedOver(
+				groupThen((source) => {
+					const [low, high] = Arr.sort(
+						source.draw(
+							shuffled(
+								upTo(6, (stage) => stage),
+								{ min: 2, max: 2 }
+							)
+						),
+						Order.Number
+					)
+					return [defined(high, "the later stage"), defined(low, "the earlier stage")]
+				}),
+				false
+			)
+	}
+}
+
+/** `space` aimed at each of `situations`: a case whose turn aims at one is drawn by backfillAt, so it reaches it. */
+const backfillAimed = (
+	space: Space<Backfill>,
+	situations: Arr.NonEmptyReadonlyArray<BackfillFeature>
+): Aimed<Backfill, BackfillFeature> =>
+	aimed(
+		space,
+		Arr.map(situations, (f) => [f, backfillAt(f)] as const)
+	)
+
+/** The situations the backfill property must reach: every fold family, reshaping and stored key fate, and their rows' shapes. */
+export const backfillSituations: Arr.NonEmptyReadonlyArray<BackfillFeature> = [
+	...foldFamilies,
+	"concat",
+	"new members",
+	"an owner with no member",
+	"an owner of three members",
+	"members stored out of key order",
+	"a negative step",
+	"a piece beyond ASCII",
+	"an empty piece",
+	...Arr.map(renamedFamilies, (f) => `renamed: ${f}` as const),
+	...Arr.map(renamings, (r) => `renamed: ${r}` as const),
+	...kindChanges,
+	...Arr.map(endMoves, (m) => `end moved: ${m}` as const),
+	...Arr.map(storedKeyFates, (f) => `stored key ${f}` as const),
+	"a keyed tree owing a key check"
+]
+
+/** backfillGen aimed at each of backfillSituations. */
+export const backfillSpace = backfillAimed(backfillGen, backfillSituations)
+
+/** The situations the place property must reach: a place over stored rows and over a level, and its groups' shapes. */
+export const placedSituations: Arr.NonEmptyReadonlyArray<BackfillFeature> = [
+	"a place over stored rows",
+	"a place over a level",
+	"a place carried into attempts and their values",
+	"a group of three places",
+	"places stored out of their order"
+]
+
+/** placedGen aimed at each of placedSituations. */
+export const placedSpace = backfillAimed(placedGen, placedSituations)
+
+/** The situations the reversal property must reach: each reversal. */
+export const reversalSituations: Arr.NonEmptyReadonlyArray<Reversal["kind"]> = [
+	"a counted family removed",
+	"left to its caller",
+	"drawn anew over the caller's values"
+]
+
+/** reversalGen aimed at each reversal: its own arm of reversalGen. */
+export const reversalSpace = aimed(
+	reversalGen,
+	Arr.map(reversalSituations, (kind) => [kind, reversalOf(kind)] as const)
+)
 
 /** Each stored row of `rows`'s relation as `fields` read it on the model's state. */
 const valuesOf = (m: Migration, state: State, relation: string, fields: ReadonlyArray<string>) =>

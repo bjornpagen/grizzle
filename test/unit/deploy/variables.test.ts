@@ -28,7 +28,7 @@
  *   (identity.liveSource).
  *
  * Features: a prefix and none, a capitalized schema spelling, an unknown variable, a stem variable, an aside variable,
- * a live source variable.
+ * a live source variable, the database variable.
  */
 
 import { type Reached } from "@bjornpagen/testing/features"
@@ -36,23 +36,16 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import {
 	draftCase,
 	type DraftFeature,
-	draftingSpace
+	draftingSpace,
+	draftSituations
 } from "#test/unit/deploy/variables.fixtures.ts"
 
-/** The variables of a drafted migration fill every drafted statement under each drawn role space as psql interpolates it, byte for byte under none, name every created role by its variable, and refuse every variable that is neither DBNAME nor a role's stem, aside or live source name. Its budget is its suite's before it was a property (test/unit/deploy/variables.test.ts at 4ca3036a): 24 runs and 16 steered cases. */
+/** The variables of a drafted migration fill every drafted statement under each drawn role space as psql interpolates it, byte for byte under none, name every created role by its variable, and refuse every variable that is neither DBNAME nor a role's stem, aside or live source name. Its rotating stream runs its suite's 24 runs from before it was a property (test/unit/deploy/variables.test.ts at 4ca3036a); its space is aimed at each of its situations (draftingSpace), so its steered phase is one case per situation, derived. */
 export const theVariablesOfADraftedMigrationFillEveryDraftedStatementUnderEachDrawnRoleSpaceAsPsqlInterpolatesItByteForByteUnderNoneNameEveryCreatedRoleByItsVariableAndRefuseEveryVariableThatIsNeitherDBNAMENorARolesStemAsideOrLiveSourceName =
 	property.explore(draftingSpace, {
 		needs: {},
-		budget: { runs: 24, steered: 16 },
-		situations: [
-			"a prefix",
-			"no prefix",
-			"a capitalized schema spelling",
-			"an unknown variable",
-			"a stem variable",
-			"an aside variable",
-			"a live source variable"
-		] satisfies ReadonlyArray<Reached<DraftFeature>>,
+		budget: { runs: 24, steered: draftSituations.length },
+		situations: draftSituations satisfies ReadonlyArray<Reached<DraftFeature>>,
 		check: (_, c: Case<DraftFeature>) => (value) => draftCase(value, c),
 		oracle: {
 			kind: "specification",

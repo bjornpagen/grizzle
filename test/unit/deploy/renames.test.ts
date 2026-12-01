@@ -46,7 +46,8 @@ import {
 	judge,
 	respelledDesc,
 	type RespelledFeature,
-	respellingGen,
+	respelledSituations,
+	respellingSpace,
 	rowStepsOf,
 	statementsOf
 } from "#test/unit/deploy/renames.fixtures.ts"
@@ -121,14 +122,12 @@ export const declaredRenamesAndDropsDropAFieldGrizzleDrawsAgainWithNoDeclaration
 		}
 	)
 
-/** Declared renames and drops a relation, a field or a roster respelled to an alike name is one installed object, and so is a law column that reads it and a law over it: drafted with no declaration, nothing dropped and no row checked again. Its budget is its suite's before it was a property (test/unit/deploy/renames.test.ts at 4ca3036a): 64 runs and 64 steered cases. */
+/** Declared renames and drops a relation, a field or a roster respelled to an alike name is one installed object, and so is a law column that reads it and a law over it: drafted with no declaration, nothing dropped and no row checked again. Its rotating stream runs its suite's 64 runs from before it was a property (test/unit/deploy/renames.test.ts at 4ca3036a); its space is aimed at each of its situations (respellingSpace), so its steered phase is one case per situation, derived. */
 export const declaredRenamesAndDropsARelationAFieldOrARosterRespelledToAnAlikeNameIsOneInstalledObjectAndSoIsALawColumnThatReadsItDraftedWithNoDeclarationAndNothingDropped =
-	property.explore(respellingGen, {
+	property.explore(respellingSpace, {
 		needs: {},
-		budget: { runs: 64, steered: 64 },
-		situations: ["relation", "field", "roster", "every name respelled"] satisfies ReadonlyArray<
-			Reached<RespelledFeature>
-		>,
+		budget: { runs: 64, steered: respelledSituations.length },
+		situations: respelledSituations satisfies ReadonlyArray<Reached<RespelledFeature>>,
 		check: (_, c: Case<RespelledFeature>) => (respelling) =>
 			Effect.sync(() => {
 				const respelled = Arr.filter(

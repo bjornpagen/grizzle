@@ -24,38 +24,20 @@ import { markerLine } from "#cli/compile-commands.ts"
 import { refusalText } from "#cli/refusals.ts"
 import { findMarkers, isNoTransaction } from "#compiler/deploy/render/markers.ts"
 import {
-	fileGen,
+	fileSpace,
 	type MarkerFeature,
 	markerOf,
+	markerSituations,
 	noTransactionLine,
 	textOf
 } from "#test/unit/deploy/render.fixtures.ts"
 
-/** A migration file's markers, generated are found on exactly the lines the model reads, generate prints each with its own kind's fix, and a file runs statement by statement exactly when its first line is the marker. Its budget is its suite's before it was a property (test/unit/deploy/render.test.ts at 4ca3036a): 400 runs and 600 steered cases. */
+/** A migration file's markers, generated are found on exactly the lines the model reads, generate prints each with its own kind's fix, and a file runs statement by statement exactly when its first line is the marker. Its rotating stream runs its suite's 400 runs from before it was a property (test/unit/deploy/render.test.ts at 4ca3036a); its space is aimed at each of its situations (fileSpace), so its steered phase is one case per situation, derived. */
 export const aMigrationFilesMarkersGeneratedAreFoundOnExactlyTheLinesTheModelReadsGeneratePrintsEachWithItsOwnKindsFixAndAFileRunsStatementByStatementExactlyWhenItsFirstLineIsTheMarker =
-	property.explore(fileGen, {
+	property.explore(fileSpace, {
 		needs: {},
-		budget: { runs: 400, steered: 600 },
-		situations: [
-			"a placeholder marker line",
-			"a confirm marker line",
-			"a token in a word",
-			"a token in a string across lines",
-			"a token in a quoted identifier",
-			"a token in a dollar-quoted body",
-			"a run PostgreSQL refuses",
-			"a token in a run PostgreSQL refuses",
-			"a token in a line comment, uncounted",
-			"a token in a line comment after a run PostgreSQL refuses, uncounted",
-			"a token in a block comment across lines, uncounted",
-			"a token in a nested block comment, uncounted",
-			"a token past an unterminated quote",
-			"a token past an unterminated block comment",
-			"a marker line inside a block comment",
-			"a file run statement by statement",
-			"a no-transaction marker below the first line",
-			"CRLF line ends"
-		] satisfies ReadonlyArray<Reached<MarkerFeature>>,
+		budget: { runs: 400, steered: markerSituations.length },
+		situations: markerSituations satisfies ReadonlyArray<Reached<MarkerFeature>>,
 		check: (_, c: Case<MarkerFeature>) => (file) =>
 			Effect.sync(() => {
 				const text = textOf(file)

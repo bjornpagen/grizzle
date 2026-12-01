@@ -23,30 +23,19 @@ import { artifactRefusal, refused, succeeded } from "#test/support/assert.ts"
 import {
 	empty,
 	type LedgerFeature,
-	ledgerGen,
+	ledgerSituations,
+	ledgerSpace,
 	modelState,
 	notesOf,
 	plantedRows
 } from "#test/unit/deploy/ledger.fixtures.ts"
 
-/** The ledger's state is the model's for every ledger an apply leaves, in any row order, and refuses every damage no apply leaves, naming its folder. Its budget is its suite's before it was a property (test/unit/deploy/ledger.test.ts at 4ca3036a): 300 runs and 400 steered cases. */
+/** The ledger's state is the model's for every ledger an apply leaves, in any row order, and refuses every damage no apply leaves, naming its folder. Its rotating stream runs its suite's 300 runs from before it was a property (test/unit/deploy/ledger.test.ts at 4ca3036a); its space is aimed at each of its situations (ledgerSpace), so its steered phase is one case per situation, derived. */
 export const theLedgersStateIsTheModelsForEveryLedgerAnApplyLeavesInAnyRowOrderAndRefusesEveryDamageNoApplyLeavesNamingItsFolder =
-	property.explore(ledgerGen, {
+	property.explore(ledgerSpace, {
 		needs: {},
-		budget: { runs: 300, steered: 400 },
-		situations: [
-			"an empty ledger",
-			"a custom folder of no file",
-			"a custom folder of files",
-			"a partial folder",
-			"a partial folder of its folder row alone",
-			"three complete folders",
-			"folder row removed",
-			"partial before another",
-			"a row disagreeing on its source",
-			"a row disagreeing on its target",
-			"a row disagreeing on its files"
-		] satisfies ReadonlyArray<Reached<LedgerFeature>>,
+		budget: { runs: 300, steered: ledgerSituations.length },
+		situations: ledgerSituations satisfies ReadonlyArray<Reached<LedgerFeature>>,
 		check: (_, c: Case<LedgerFeature>) => (l) =>
 			Effect.sync(() => {
 				c.noteAll(notesOf(l))

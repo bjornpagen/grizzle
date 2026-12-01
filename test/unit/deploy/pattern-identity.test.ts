@@ -31,26 +31,20 @@ import {
 	identityOf,
 	installedOf,
 	installsAreOf,
-	type Respelling,
 	respelledOver,
 	renameCases,
-	respellings,
-	spellingCases
+	type SpellingCaseFeature,
+	spellingCases,
+	spellingSituations
 } from "#test/unit/deploy/pattern-identity.fixtures.ts"
 
-type Feature = Respelling | "one language, two spellings" | "two languages"
-
-/** Two spellings of one pattern install one identity exactly when they spell one language. */
+/** Two spellings of one pattern install one identity exactly when they spell one language. Its rotating stream runs 60 cases, its count when it was written; its space is aimed at each of its situations (spellingCases), so its steered phase is one case per situation, derived. */
 export const twoSpellingsOfAPatternInstallOneIdentityExactlyWhenTheySpellOneLanguage =
 	property.explore(spellingCases, {
 		needs: {},
-		budget: { runs: 60, steered: 60 },
-		situations: [
-			...respellings,
-			"one language, two spellings",
-			"two languages"
-		] satisfies ReadonlyArray<Reached<Feature>>,
-		check: (_, c: Case<Feature>) => (s) =>
+		budget: { runs: 60, steered: spellingSituations.length },
+		situations: spellingSituations satisfies ReadonlyArray<Reached<SpellingCaseFeature>>,
+		check: (_, c: Case<SpellingCaseFeature>) => (s) =>
 			Effect.sync(() => {
 				c.note(s.respelling)
 				const first = installedOf(s.first)
@@ -126,6 +120,9 @@ export const twoSpellingsOfAPatternInstallOneIdentityExactlyWhenTheySpellOneLang
 		]
 	})
 
+/** The rename property's one situation. */
+const renameSituations = ["renamed"] as const
+
 /** Whether a statement does work over stored rows or an index: a table, column or constraint added, dropped,
  * re-expressed or validated, an index built or dropped, a stored derived relation's table created or filled. */
 const worksOverRows = (st: SqlStatement): boolean =>
@@ -148,14 +145,16 @@ const worksOverRows = (st: SqlStatement): boolean =>
  * A declared rename of the field a keyed selection and a containment read renames each law column over it, whose
  * statement names the field and whose definition reads its column (deploy/diff/declared.ts lawColumnRenames): the draft
  * renames the field's column and each law column, comments them, and drops, adds, validates, builds and checks nothing
- * again. The oracle is a specification: every statement a rename or a comment, and no step over stored rows.
+ * again. The oracle is a specification: every statement a rename or a comment, and no step over stored rows. Its
+ * rotating stream runs 16 cases, its count when it was written; every case declares u's rename, so its space reaches
+ * its one situation by construction (renameCases) and its steered phase is one case, derived.
  */
 export const aDeclaredFieldRenameRenamesTheLawColumnsOverItByTheirDefinitions = property.explore(
 	renameCases,
 	{
 		needs: {},
-		budget: { runs: 16, steered: 16 },
-		situations: ["renamed"] satisfies ReadonlyArray<Reached<"renamed">>,
+		budget: { runs: 16, steered: renameSituations.length },
+		situations: renameSituations satisfies ReadonlyArray<Reached<"renamed">>,
 		check: (_, c: Case<"renamed">) => (r) =>
 			Effect.sync(() => {
 				const drafted = fieldRenamedOver(installedOf(r.pattern), r.pattern, r.to)

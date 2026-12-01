@@ -27,14 +27,14 @@ import {
 	type Feature,
 	featureNames,
 	run,
-	sketchGen
+	sketchSpace
 } from "#test/unit/deploy/continuity.fixtures.ts"
 
-/** Roster continuity carries every roster's codes on through renames, respellings, takes and swaps, and converts a field whose values move to another roster's meaning at its placeholder. Its budget is its suite's before it was a property (test/unit/deploy/continuity.test.ts at 4ca3036a): 40 runs and 120 steered cases. */
+/** Roster continuity carries every roster's codes on through renames, respellings, takes and swaps, and converts a field whose values move to another roster's meaning at its placeholder. Its rotating stream runs its suite's 40 runs from before it was a property (test/unit/deploy/continuity.test.ts at 4ca3036a); its space is aimed at each of its situations (sketchSpace, a sketch whose first changes reach it), so its steered phase is one case per situation, derived. */
 export const rosterContinuityCarriesEveryRostersCodesOnThroughRenamesRespellingsTakesAndSwapsAndConvertsAFieldWhoseValuesMoveToAnotherRostersMeaningAtItsPlaceholder =
-	property.explore(sketchGen, {
+	property.explore(sketchSpace, {
 		needs: {},
-		budget: { runs: 40, steered: 120 },
+		budget: { runs: 40, steered: featureNames.length },
 		situations: featureNames satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, c: Case<Feature>) => (sketch) => Effect.sync(() => run(sketch, c)),
 		oracle: {

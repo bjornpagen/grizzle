@@ -1,7 +1,7 @@
 /** What whole-tables.test.ts reads: its space, the family schemas, their first migration and script, and the judge. */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
-import type { Gen } from "@bjornpagen/testing/gen"
+import { aimed, element, type Gen } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { Array as Arr, Record as Rec } from "effect"
 import { noDeclarations } from "#compiler/deploy/diff/plan.ts"
@@ -22,7 +22,12 @@ import {
 	type SqlStatement
 } from "#compiler/sql/ast.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { admittedFillSpecGen, buildFill, type FillSpec } from "#test/support/families/fill.ts"
+import {
+	admittedFillSpecGen,
+	buildFill,
+	type FillSpec,
+	noGeneration
+} from "#test/support/families/fill.ts"
 import { owning } from "#test/support/policy.ts"
 
 /** The most relations a drawn specification holds. */
@@ -37,6 +42,41 @@ export type WholeFeature =
 	| "a law column in its table's CREATE TABLE"
 	| "a key or CHECK in its table's CREATE TABLE"
 	| "a foreign key added after every table"
+
+/** The situations the property must reach: each of WholeFeature. */
+export const wholeSituations: Arr.NonEmptyReadonlyArray<WholeFeature> = [
+	"a law column in its table's CREATE TABLE",
+	"a key or CHECK in its table's CREATE TABLE",
+	"a foreign key added after every table"
+]
+
+/**
+ * A family of R1 under R0, counted or ordered, folding or not, over two relations of a caller's fields alone: its
+ * owner's count is a law column of R0, its member's key over the owner and the index, or the count's CHECK, an own
+ * constraint, and its containment of R1 in R0 a foreign key, so each holds all three.
+ */
+const familyOfTwo: Gen<FillSpec> = (source) => ({
+	relations: [
+		{ generated: noGeneration, mutable: false },
+		{ generated: noGeneration, mutable: false }
+	],
+	families: [
+		{
+			kind: source.draw(element(["counted", "ordered"] as const)),
+			owner: 0,
+			member: 1,
+			fold: source.draw(element(["none", "sum", "count"] as const))
+		}
+	],
+	copies: [],
+	steps: []
+})
+
+/** wholeCaseGen aimed at each situation at a family of two relations (familyOfTwo). */
+export const wholeSpace = aimed(
+	wholeCaseGen,
+	Arr.map(wholeSituations, (feature) => [feature, familyOfTwo] as const)
+)
 
 /** The installation of a drawn schema, with no login. */
 export const installationOf = (spec: FillSpec): Installation => {
