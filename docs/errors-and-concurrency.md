@@ -197,7 +197,8 @@ statement reads it, and no write is refused by it. Each call compiles the rules,
 
 `lawsByStatement(schema)` compiles the rules once and gives a lookup: bind it once,
 `const lawsOfStatement = lawsByStatement(schema)`, then `lawsOfStatement(statement)` lists the rules that statement
-states, each a `law` of `lawsOf(schema)`'s list, in its order: two containments for a mirrors, none for `mutable`, and
+states, each a `{ law, id }` of `lawsOf(schema)`'s list, in its order, so a statement's rule is matched to a refusal's
+`laws` by `id`: two containments for a mirrors, none for `mutable`, and
 a rule two statements state is each one's. A statement is its canonical form, so
 an equal statement built again is the same one, at any level. A lookup compiles nothing, and throws `CompileError` for a
 statement no level of the schema states.

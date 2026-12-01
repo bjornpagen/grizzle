@@ -127,7 +127,7 @@ export const collidingAdditionsOfACertifiedREADCOMMITTEDRoleAnswerAsTheSerialOrd
 										),
 										"the sitting key's law, Sitting's primary key's"
 									),
-									slot: defined(lawsByStatement(S)(slotKey)[0], "the slot key's law")
+									slot: defined(lawsByStatement(S)(slotKey)[0], "the slot key's law").law
 								}
 								const sittings = names.table(Sitting)
 								const gate = names.table(Gate)

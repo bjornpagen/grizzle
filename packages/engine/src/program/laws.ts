@@ -21,10 +21,10 @@ import { statementTextsOf } from "#compiler/schema/statements.ts"
 import type { IdentifiedLaw, OwnLaw, StatedLaw } from "#compiler/types/changeset/changeset.ts"
 import type { AnySchema, StatementsOf } from "#compiler/types/schema/schema.ts"
 
-/** A law at its position in lawsOf's list. */
+/** A law with its identity at its position in lawsOf's list. */
 interface PlacedLaw {
 	readonly position: number
-	readonly law: OwnLaw
+	readonly identified: IdentifiedLaw<OwnLaw>
 }
 
 /** A check law of a schema and a name it is installed under: a row check's CHECK, or a derived check's triggers'. */
@@ -79,8 +79,10 @@ const schemaLaws = (schema: AnySchema, operation: string): SchemaLaws => {
  */
 const derivedLaws = (model: LawModel): SchemaLaws => {
 	const theory = model.theory.laws.map((law, position) => ({
-		placed: Object.freeze({ position, law: namedLaw(lawDescription(law)) }),
-		id: law.id,
+		placed: Object.freeze({
+			position,
+			identified: Object.freeze({ law: namedLaw(lawDescription(law)), id: law.id })
+		}),
 		statements: law.statements
 	}))
 	const domains = new Map(
@@ -111,9 +113,8 @@ const derivedLaws = (model: LawModel): SchemaLaws => {
 	const seals = sealLaws(model.owned).map((s, i) => ({
 		placed: Object.freeze({
 			position: theory.length + patterns.length + variants.length + generated.length + i,
-			law: namedLaw(s.described)
+			identified: Object.freeze({ law: namedLaw(s.described), id: s.id })
 		}),
-		id: s.id,
 		statements: [defined(unitStatements.get(s.unit.name), "a sealed unit's statement")]
 	}))
 	const stated = Map.groupBy(
@@ -124,11 +125,11 @@ const derivedLaws = (model: LawModel): SchemaLaws => {
 	)
 	return {
 		laws: Object.freeze([
-			...theory.map((t): IdentifiedLaw<OwnLaw> => Object.freeze({ law: t.placed.law, id: t.id })),
+			...theory.map((t) => t.placed.identified),
 			...patterns,
 			...variants,
 			...generated,
-			...seals.map((t): IdentifiedLaw<OwnLaw> => Object.freeze({ law: t.placed.law, id: t.id }))
+			...seals.map((t) => t.placed.identified)
 		]),
 		byStatement: new Map(
 			[...model.owned.statementAt].map(([text, statement]) => [
@@ -200,8 +201,8 @@ const placedOf = (
 
 /**
  * lawsByStatement(schema): the laws each statement of a schema built by schema(...) or schema.extend states, compiled
- * once, as a lookup: `lawsByStatement(schema)(statement)` is the laws `statement` states, each one lawsOf(schema) lists,
- * in lawsOf's order, read from the same derivation: a key's, a check's, a containment's, a family's, a tree's and a
+ * once, as a lookup: `lawsByStatement(schema)(statement)` is the laws `statement` states, each with its identity as
+ * lawsOf(schema) lists it (`{ law, id }`, the `id` a refusal's RefusedLaw names it by), in lawsOf's order, read from the same derivation: a key's, a check's, a containment's, a family's, a tree's and a
  * fold's one law, a mirrors' two containments, a sealed unit's seal law, and none
  * for a mutable or an unsealed unit. A law two statements state is each one's, such as a range primary key's law and a
  * key over its fields.
@@ -214,7 +215,7 @@ const placedOf = (
  */
 export const lawsByStatement = <S extends AnySchema>(
 	schema: S
-): ((statement: StatementsOf<S>[number]) => ReadonlyArray<OwnLaw>) => {
+): ((statement: StatementsOf<S>[number]) => ReadonlyArray<IdentifiedLaw<OwnLaw>>) => {
 	const { byStatement } = schemaLaws(schema, "lawsByStatement")
 	return (statement) =>
 		Object.freeze([
@@ -222,7 +223,7 @@ export const lawsByStatement = <S extends AnySchema>(
 				ownedAs(statement)
 					.flatMap((text) => placedOf(byStatement, text))
 					.toSorted((a, b) => a.position - b.position)
-					.map((p) => [p.position, p.law] as const)
+					.map((p) => [p.position, p.identified] as const)
 			).values()
 		])
 }

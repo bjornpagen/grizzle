@@ -280,12 +280,13 @@ export const aDerivedLawNameSpellsItsSelectionAsTheAuthorsPredicate = property.e
 				const s = Named(shape)
 				const keys = Arr.filter(lawsOf(s), (l) => l.law.kind === "key")
 				assert.equal(keys.length, 1, "the schema states one key")
-				const law = defined(keys[0], "the schema's key").law
+				const identified = defined(keys[0], "the schema's key")
+				const law = identified.law
 				const entry = law.entry
 				assert.ok(entry.kind === "derived", "the key's entry is derived")
 				assert.deepEqual(
 					restated(s, entry.source),
-					[law],
+					[identified],
 					"the key's source, run through the public API, states the key again"
 				)
 				assert.ok(

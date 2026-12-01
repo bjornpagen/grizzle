@@ -94,7 +94,7 @@ export const aUnitHoldsExactlyTheRelationsWhoseKeyLeadsWithItsHeadingOneUnitARel
 					)
 					if (stated.sealed !== undefined) {
 						assert.deepEqual(
-							Arr.map(lawsByStatement(stated.schema)(stated.sealed), ({ entry: _, ...law }) => law),
+							Arr.map(lawsByStatement(stated.schema)(stated.sealed), ({ law: { entry: _, ...law } }) => law),
 							[{ kind: "sealed", unit: "U" }],
 							"the sealed unit's seal law"
 						)
@@ -127,7 +127,7 @@ export const aUnitHoldsExactlyTheRelationsWhoseKeyLeadsWithItsHeadingOneUnitARel
 				if (stated.series !== undefined) {
 					const laws = lawsByStatement(stated.schema)(stated.series)
 					assert.deepEqual(
-						Arr.map(laws, ({ entry: _, ...law }) => law),
+						Arr.map(laws, ({ law: { entry: _, ...law } }) => law),
 						[seriesLaw],
 						"the series' law"
 					)

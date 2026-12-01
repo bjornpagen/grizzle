@@ -816,7 +816,7 @@ to fix, or the compiler's refusal of a schema or login with its fix, and no line
   field's pattern law and each generated field's law, none for a pattern every text matches, which grizzle drops, or
   for a domain's pattern, whose law is the domain's. Key your names for laws by these ids and read a refusal by
   `id`, never through a table of ids you keep, and never keep a list of laws by hand. For one statement's laws, bind `const lawsOfStatement = lawsByStatement(schema)` once, which
-  compiles, then look each statement up with `lawsOfStatement(statement)`: its laws from lawsOf's list, in its order, a
+  compiles, then look each statement up with `lawsOfStatement(statement)`: its laws from lawsOf's list as `{ law, id }`, in its order, a
   mirrors' two containments, none for `mutable`, a law two statements state each
   one's; a statement no level of the schema states throws `CompileError`. `every` names every law grizzle
   decides the write broke. `first` names the laws of the CHECK PostgreSQL tried first, where grizzle cannot decide a

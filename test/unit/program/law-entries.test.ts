@@ -263,7 +263,7 @@ export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatN
 				const lookup = lawsByStatement(subject)
 				for (const statement of statements) {
 					for (const l of lookup(statement)) {
-						named(l, "lawsByStatement")
+						named(l.law, "lawsByStatement")
 					}
 				}
 				k.note("lawsByStatement")

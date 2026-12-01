@@ -370,7 +370,7 @@ export const lawsOfListsExactlyTheLawsTheInstallationCanReportEachOnceInTheSchem
 				)
 				const stated = statedBy(installation)
 				const looked = Arr.map(subject.statements, (statement) => {
-					const stating = lawsOfStatement(statement)
+					const stating = Arr.map(lawsOfStatement(statement), (l) => l.law)
 					return {
 						texts: Arr.join(Arr.map(ownedAs(statement), identityText), " "),
 						laws: stating,
@@ -382,12 +382,20 @@ export const lawsOfListsExactlyTheLawsTheInstallationCanReportEachOnceInTheSchem
 						stated(statement),
 						() => new Error(`the installation states its ${statement.kind}`)
 					)
-					const got = lawsOfStatement(statement)
+					const identified = lawsOfStatement(statement)
+					const got = Arr.map(identified, (l) => l.law)
 					assert.deepEqual(
 						got,
 						expected,
 						`lawsByStatement gives the laws the installation's ${statement.kind} states, in lawsOf's order`
 					)
+					for (const l of identified) {
+						assert.deepEqual(
+							Arr.findFirst(ids, (listed) => sameLaw(listed.law, l.law)),
+							Option.some(l),
+							`lawsByStatement gives the ${statement.kind}'s ${l.law.kind} law with the id lawsOf lists it by`
+						)
+					}
 					for (const law of got) {
 						const text = lawText(law)
 						assert.ok(
@@ -567,6 +575,13 @@ export const lawsOfListsExactlyTheLawsTheInstallationCanReportEachOnceInTheSchem
 				original: '\tschemaLaws(schema, "lawsOf").laws',
 				replacement: '\tschemaLaws(schema, "lawsOf").laws.slice(1)',
 				why: "lawsOf drops its first law."
+			},
+			{
+				file: "packages/engine/src/program/laws.ts",
+				original: "\t\t\t\t\t.map((p) => [p.position, p.identified] as const)",
+				replacement:
+					"\t\t\t\t\t.map((p) => [p.position, { ...p.identified, id: String(p.position) }] as const)",
+				why: "lawsByStatement gives a statement's laws the id of another."
 			},
 			{
 				file: "packages/engine/src/program/laws.ts",
