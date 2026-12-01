@@ -483,16 +483,25 @@ export interface DeltaSelection extends ReadDelta {
 }
 
 /**
+ * What a selection reads of its installation (InstallBuilder): the language of the pattern whose installed spelling's
+ * ARE is `are`, none for a text no installed spelling's ARE is, and the name of a selection's identity.
+ */
+export interface SelectionNaming {
+	readonly languageOf: (are: string) => string | undefined
+	readonly name: (of: Identity<"ruleDeltaSelection" | "ruleDelta">) => string
+}
+
+/**
  * The selections of the deltas an installation's judged statements read (`headed`), each once by its delta and its
  * conjuncts however many statements read it: each one array a part makes once for every block of it that reads it.
  */
 export class DeltaSelections {
-	readonly #b: InstallBuilder
+	readonly #naming: SelectionNaming
 	readonly #deltas: ReadonlyMap<string, ReadDelta>
 	readonly #selections = new Map<string, Map<string, DeltaSelection>>()
 
-	constructor(b: InstallBuilder, deltas: ReadonlyArray<ReadDelta>) {
-		this.#b = b
+	constructor(naming: SelectionNaming, deltas: ReadonlyArray<ReadDelta>) {
+		this.#naming = naming
 		this.#deltas = new Map(deltas.map((d) => [d.delta.name, d] as const))
 	}
 
@@ -509,7 +518,7 @@ export class DeltaSelections {
 	select(of: ReadDelta, conjuncts: ReadonlyArray<Expr>): DeltaSelection {
 		const named = new Transform({
 			...identityHooks,
-			expr: (e) => byLanguage((are) => this.#b.languageOf(are), e)
+			expr: (e) => byLanguage((are) => this.#naming.languageOf(are), e)
 		})
 		const distinct = [
 			...new Map(conjuncts.map((e) => [printExpr(named.expr(e)), e] as const)).entries()
@@ -518,7 +527,7 @@ export class DeltaSelections {
 		const ident: Identity<"ruleDeltaSelection" | "ruleDelta"> = isNonEmpty(texts)
 			? identity.ruleDeltaSelection(of.relation.name, deltaStem[of.side], of.delta.ident, texts)
 			: of.delta.ident
-		const variable = isNonEmpty(texts) ? this.#b.name(ident) : of.delta.name
+		const variable = isNonEmpty(texts) ? this.#naming.name(ident) : of.delta.name
 		const held = this.#selections.getOrInsertComputed(of.delta.name, () => new Map())
 		const found = held.get(variable)
 		if (found !== undefined) {
