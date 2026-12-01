@@ -557,7 +557,7 @@ const adviceWords = (advice: string): ReadonlyArray<string> =>
  * `<tag> <target>` and an index scan's index after it, the advice's own grouping of several targets under one tag
  * undone, in order and once. No scan tag's parentheses hold another's.
  */
-export const scanAtoms = (advice: string): ReadonlyArray<string> => {
+const scanAtoms = (advice: string): ReadonlyArray<string> => {
 	const words = adviceWords(advice)
 	const atoms: Array<string> = []
 	for (const [at, word] of words.entries()) {
