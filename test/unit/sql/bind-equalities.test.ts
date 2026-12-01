@@ -1,0 +1,112 @@
+/**
+ * Every equality of a stored table's columns with values its level drives reaches the binding column by column
+ * (sql/bind.ts decomposed), whatever form it is written in, and one the binding cannot read is an internal compiler
+ * error, never a sequential scan (Binder `#keyedWhole`): a keyed read whole beside an equality no binding reads asks no
+ * index, so the missed-index law (physical/indexes/coverage.ts) never met it, and the advice held PostgreSQL to a
+ * SEQ_SCAN at each driving row (lane TC1's finding: scoped-replace's `(R.s, R.a, R.c) = (…)` read R whole where no row
+ * split stood).
+ *
+ * Property: over T(a, b, f, v, d) keyed by a and S(k, w) keyed by k (bind.fixtures.ts `catalog`), each form of a
+ * conjunct over T's a and b and two values (bind-equalities.fixtures.ts `equalityForms`), each read of T where it stands:
+ * a level's item after S at S's k and w, a level's one item at literals, a DELETE's target using S at S's k and w.
+ * Oracle: the specification of the binding: a form the normalization reads column by column binds T at a and b, the plan
+ * asking an index of T at exactly them; a form it cannot is an internal compiler error naming the missed index; a form
+ * that relates no column of T to a value reads T whole, asking no index of it.
+ */
+
+import { assert } from "@bjornpagen/testing/assert"
+import { type Case, property } from "@bjornpagen/testing/property"
+import { Array as Arr, Effect, String as Str } from "effect"
+import { bindStatement, keyedReads } from "#compiler/sql/bind.ts"
+import { AdviceScope } from "#compiler/sql/naming.ts"
+import { planRequests } from "#compiler/sql/plan.ts"
+import { printStatement } from "#compiler/sql/print.ts"
+import { keyTermText } from "#compiler/sql/requests.ts"
+import {
+	type EqualityCase,
+	equalityCases,
+	equalityForms,
+	equalityPlaces,
+	equalityStatement
+} from "#test/unit/sql/bind-equalities.fixtures.ts"
+import { catalog } from "#test/unit/sql/bind.fixtures.ts"
+
+type EqualitySituation = `${EqualityCase["form"]["name"]} at ${EqualityCase["place"]}`
+
+const situations = Arr.flatMap(equalityForms, (form) =>
+	Arr.map(equalityPlaces, (place): EqualitySituation => `${form.name} at ${place}`)
+)
+
+/** Every equality of T's columns with driving values binds T column by column, or is an internal compiler error. */
+export const everyEqualityOfAStoredTablesColumnsWithDrivingValuesBindsItsReadOrIsAnInternalCompilerError =
+	property.exhaust(equalityCases, {
+		needs: {},
+		situations,
+		check: (_, c: Case<EqualitySituation>) => (drawn) =>
+			Effect.sync(() => {
+				c.note(`${drawn.form.name} at ${drawn.place}`)
+				const statement = equalityStatement(drawn)
+				const bind = () => bindStatement(statement, new AdviceScope(), catalog, keyedReads)
+				if (drawn.form.outcome === "refused") {
+					assert.throws(
+						bind,
+						(e) =>
+							Str.includes("read whole beside")(String(e)) &&
+							Str.includes("a missed index")(String(e)),
+						`${drawn.form.name} at ${drawn.place}, which no binding reads, is an internal compiler error`
+					)
+					return
+				}
+				const bound = bind()
+				const keys = Arr.map(
+					Arr.filter(planRequests(bound.plan), (r) => r.relation === "T"),
+					(r) => Arr.map(r.keys, (k) => keyTermText(k.column)).toSorted()
+				)
+				assert.deepEqual(
+					keys,
+					drawn.form.outcome === "keyed" ? [["a", "b"]] : [],
+					`${drawn.form.name} at ${drawn.place}: T read ${drawn.form.outcome === "keyed" ? "at a and b" : "whole"}\n${printStatement(bound.statement)}`
+				)
+			}),
+		oracle: { kind: "specification", name: "the binding of an equality's every form" },
+		box: "nine forms of a conjunct over T's a and b, each at S's columns after S, at literals, and in a DELETE's target using S",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: '\tif (e.kind === "isTrue") {\n\t\treturn [e.expr]\n\t}\n',
+				replacement: "",
+				why: "An IS TRUE of the equalities is read as one conjunct, no equality of T's columns among the level's: T is read whole, no index asked of it, where its index at a and b serves the read."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: '\t\te.kind === "not" ? [e.expr, "<>"] : [e, "="]\n',
+				replacement: '\t\t[e, "="]\n',
+				why: "A NOT of a row inequality is read as one conjunct, though it is the row's equalities: T is read whole, no index asked of it."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t\t: (decomposed(e)?.flatMap(conjunctsIn) ?? [asRead(e)])\n",
+				replacement: "\t\t\t: [asRead(e)]\n",
+				why: "No conjunct is read column by column: a row equality, a NOT of a row inequality and an IS TRUE each bind nothing, T read whole beside them or the row equality the missed-index error, as scoped-replace's deletion read R whole at its `(R.s, R.a, R.c) = (…)`."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\tif (this.#whole) {\n\t\t\treturn\n\t\t}\n\t\tconst missed",
+				replacement: "\t\tif (true) {\n\t\t\treturn\n\t\t}\n\t\tconst missed",
+				why: "A keyed read whole beside an equality no binding reads is planned as a sequential scan, silently: a row's membership and a computed column's equality read T whole at each row of S, no index asked of it."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "this.#keyedWhole(table, pools.flat(), written,",
+				replacement: "this.#keyedWhole(table, [], written,",
+				why: "A level's item whole beside an equality no binding reads is planned as a sequential scan: the read of T after S and at literals is a SEQ_SCAN of T, no index asked of it."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "this.#keyedWhole(catalogTable, where, written,",
+				replacement: "this.#keyedWhole(catalogTable, [], written,",
+				why: "A DELETE's target whole beside an equality no binding reads is planned as a sequential scan, as scoped-replace's deletion read R whole at every replace."
+			}
+		]
+	})

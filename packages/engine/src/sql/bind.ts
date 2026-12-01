@@ -149,6 +149,7 @@ import { printedBlock, printedOnce } from "#compiler/sql/print-once.ts"
 import {
 	foldedCore,
 	passesThrough,
+	printExpr,
 	printPlannedQuery,
 	printStatement
 } from "#compiler/sql/print.ts"
@@ -490,25 +491,39 @@ const distinctConjuncts = (conjuncts: ReadonlyArray<Expr>): ReadonlyArray<Expr> 
 }
 
 /**
- * The equalities a builtin equality of two rows of one arity is, as PostgreSQL's parser reads it (parse_expr.c
- * make_row_comparison_op): `(a, b) = (c, d)` is `a = c AND b = d`, true, false or null alike, so each pair a conjunct
- * of its own, which a read binds by; none for any other expression.
+ * The conjuncts a conjunct is, column by column, as a qualification reads it, so no binding meets an equality it states
+ * of a row's columns whole (Binder `#keyedWhole`):
+ * - `(a, b) = (c, d)`, two rows of one arity, is `a = c AND b = d` through the row's operator (parse_expr.c
+ *   make_row_comparison_op), true, false or null alike;
+ * - `NOT (a, b) <> (c, d)` is the same equalities: the row `<>` is `a <> c OR b <> d`, whose NOT is, by De Morgan and
+ *   each pair's negator, `a = c AND b = d`, true, false or null alike;
+ * - `e IS TRUE` is `e`: a qualification keeps a row where its condition is true alone, so false and null, which IS TRUE
+ *   makes false, reject the row alike, and every condition read here is a WHERE's or an ON's (`conjunctsOf`).
+ * None for any other expression, which asRead reads.
  */
-const rowEqualities = (e: Expr): ReadonlyArray<Expr> | undefined => {
+const decomposed = (e: Expr): ReadonlyArray<Expr> | undefined => {
+	if (e.kind === "isTrue") {
+		return [e.expr]
+	}
+	const [comparison, op]: readonly [Expr, BinaryOperator] =
+		e.kind === "not" ? [e.expr, "<>"] : [e, "="]
 	if (
-		e.kind !== "binary" ||
-		e.op !== "=" ||
-		e.schema !== undefined ||
-		e.left.kind !== "row" ||
-		e.right.kind !== "row" ||
-		e.left.items.length !== e.right.items.length
+		comparison.kind !== "binary" ||
+		comparison.op !== op ||
+		comparison.left.kind !== "row" ||
+		comparison.right.kind !== "row" ||
+		comparison.left.items.length !== comparison.right.items.length
 	) {
 		return undefined
 	}
-	const right = e.right.items
-	return e.left.items.map((l, i) =>
-		eq(l, right[i] ?? defect("a row's item at each place of the row it equals"))
-	)
+	const right = comparison.right.items
+	return comparison.left.items.map((l, i): Expr => ({
+		kind: "binary",
+		op: "=",
+		left: l,
+		right: right[i] ?? defect("a row's item at each place of the row it compares"),
+		schema: comparison.schema
+	}))
 }
 
 const conjunctsIn = (e: Expr | undefined): ReadonlyArray<Expr> =>
@@ -516,7 +531,7 @@ const conjunctsIn = (e: Expr | undefined): ReadonlyArray<Expr> =>
 		? []
 		: e.kind === "and"
 			? e.args.flatMap(conjunctsIn)
-			: (rowEqualities(e)?.flatMap(conjunctsIn) ?? [asRead(e)])
+			: (decomposed(e)?.flatMap(conjunctsIn) ?? [asRead(e)])
 
 /**
  * The conjuncts of a condition, each AND's arguments in turn, each as PostgreSQL reads it (`asRead`), each once
@@ -835,6 +850,46 @@ const bindingOf = (c: Expr, alias: string): Binding | undefined => {
 	}
 	return undefined
 }
+
+/**
+ * The first of `conjuncts` that equates `alias`'s columns with a value `driving` says its level drives (an earlier
+ * item's column, an enclosing level's, a parameter, a constant), which no binding of the read states (`bindingOf`), its
+ * conjunct normalization (`decomposed`) leaving it whole: an `=` of a side reading `alias` alone and a side reading
+ * none of it, or such a side's membership in a list or an array of such values; none where the value is VOLATILE,
+ * which no index condition reads. A keyed read of the table whole beside one asks no index of the read (Binder
+ * `#keyedWhole`).
+ */
+const undecomposedEquality = (
+	conjuncts: ReadonlyArray<Expr>,
+	alias: string,
+	driving: (value: Expr) => boolean
+): Expr | undefined =>
+	conjuncts.find((c) => {
+		if (bindingOf(c, alias) !== undefined) {
+			return false
+		}
+		const sides: ReadonlyArray<readonly [Expr, Expr]> =
+			c.kind === "binary" && c.op === "="
+				? [
+						[c.left, c.right],
+						[c.right, c.left]
+					]
+				: c.kind === "equalsAny"
+					? [[c.expr, c.array]]
+					: c.kind === "inList" && !c.not
+						? [[c.expr, { kind: "row", items: c.list }]]
+						: []
+		return sides.some(([own, value]) => {
+			const reads = freeQualifiersOf(own)
+			return (
+				reads.size > 0 &&
+				[...reads].every((q) => q === alias) &&
+				!qualifiersOf(value).has(alias) &&
+				!volatile(value) &&
+				driving(value)
+			)
+		})
+	})
 
 /**
  * The digest equalities `pool`, conjuncts of the level that reads `written`, owes for the texts it binds (BindTable
@@ -3381,6 +3436,35 @@ class Binder {
 		return this.#reads.kind === "whole" ? this.#reads.serves(request) : !this.#whole
 	}
 
+	/**
+	 * A keyed binding's whole read of the stored table `table`, written `alias`, in a write's target or an item of a
+	 * level: an internal compiler error where one of `conjuncts` equates its columns with a value its level drives
+	 * (`driving`, of the value's qualifiers) that no binding states (`undecomposedEquality`), since that read asks no
+	 * index, so index planning never refuses the index it lacks, and its advice holds PostgreSQL to a sequential scan
+	 * at each row that drives it: a keyed read without an index covering its bound columns is an internal compiler error
+	 * (the missed-index law, physical/indexes/coverage.ts), and an equality the binding cannot read is one. A whole
+	 * binding's reads (`#whole`) are whole by design, joined by hash, and a read no conjunct relates to a driving value is
+	 * whole by its level's own statement.
+	 */
+	#keyedWhole(
+		table: BindTable,
+		conjuncts: ReadonlyArray<Expr>,
+		alias: string,
+		driving: (qualifier: string) => boolean
+	): void {
+		if (this.#whole) {
+			return
+		}
+		const missed = undecomposedEquality(conjuncts, alias, (value) =>
+			[...freeQualifiersOf(value)].every(driving)
+		)
+		if (missed !== undefined) {
+			defect(
+				`a keyed read of ${table.relation} as ${alias} read whole beside ${printExpr(missed)}, an equality of its columns with a value its level drives that no binding reads, which asks no index of the read: a missed index`
+			)
+		}
+	}
+
 	/** A read of `table` by `access`, as its binding reaches it (`#serves`), else whole, its conjuncts its filters. */
 	#reached(table: BindTable, access: Classified): Classified {
 		return access.kind === "whole" || this.#serves(accessRequest(table, access))
@@ -4575,6 +4659,7 @@ class Binder {
 			}
 			switch (access.kind) {
 				case "whole":
+					this.#keyedWhole(table, pools.flat(), written, (q) => earlier(q) || enclosingIn(here)(q))
 					return { source: read({ kind: "whole" }), scan: { kind: "seq" } }
 				case "seek": {
 					const [b0, ...bs] = sought(access.eq)
@@ -5271,6 +5356,9 @@ class Binder {
 						[],
 						lookupUse(many ? fixedBindings : [], holdsKey(catalogTable, new Set(boundColumns)))
 					)
+		if (catalogTable !== undefined && (sought === undefined || !this.#serves(sought))) {
+			this.#keyedWhole(catalogTable, where, written, (q) => earlier(q) || enclosingIn(here)(q))
+		}
 		const targetItem: PlanItem<AccessIndexRequest> =
 			catalogTable === undefined
 				? { alias, scan: { kind: "rows" } }
