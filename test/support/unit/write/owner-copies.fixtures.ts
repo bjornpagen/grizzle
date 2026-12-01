@@ -146,6 +146,12 @@ export const nodesOf = (
 			]
 		: [{ start: 0n, tag: 3 }]
 
+/** The name every stated Attr holds, which a call states and its rows store. */
+export const attrName = 6
+
+/** The value every nested P holds, which a call states and its rows store. */
+export const memberValue = 7
+
 /**
  * The case's schema, named `name`, and its write: Node(pkg, path, start, tag, note), a tree's nodes or a plain
  * relation's rows, the owner of a counted family of Attr, each Attr carrying its node's key (pkg, path, start) and,
@@ -237,7 +243,7 @@ export const copyingOf = (c: CopyCase, name: string): CopyWrite => {
 		...(c.shape === "plain" ? { start } : {}),
 		tag: root ? 3 : 4,
 		...(c.computes === "payload" ? {} : { note: callParams.note }),
-		...(nested ? { ps: [{ v: 7, ms: [{}] }] } : {})
+		...(nested ? { ps: [{ v: memberValue, ms: [{}] }] } : {})
 	})
 	/** The nodes: a tree's root with one child, at starts 0 and 1; or a plain relation's one row at start 0
 	 * (`nodesOf`). */
@@ -250,7 +256,7 @@ export const copyingOf = (c: CopyCase, name: string): CopyWrite => {
 		...(c.members === "stated" ? { pkg: callParams.pkg } : {}),
 		path,
 		start,
-		name: 6
+		name: attrName
 	}))
 	return {
 		schema: S,

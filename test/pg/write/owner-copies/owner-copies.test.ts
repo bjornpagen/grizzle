@@ -37,12 +37,14 @@ import { namesOf } from "#test/support/kernel/naming.ts"
 import { member, openServedDb } from "#test/support/served-db.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 import {
+	attrName,
 	boundGen,
 	callParams,
 	type CopyCase,
 	type CopyFeature,
 	copyFeatures,
 	copyingOf,
+	memberValue,
 	nodesOf,
 	path
 } from "#test/support/unit/write/owner-copies.fixtures.ts"
@@ -78,10 +80,13 @@ const expectedOf = (c: CopyCase) => {
 		Node: Arr.map(nodes, (n) => [...key(n.start), String(n.tag), String(callParams.note), "1"]),
 		Attr: Arr.map(nodes, (n) => [
 			...key(n.start),
-			...(c.members === "nested" ? ["0", "0"] : ["6"]),
+			...(c.members === "nested" ? ["0", "0"] : [String(attrName)]),
 			...(c.copies ? [String(n.tag)] : [])
 		]),
-		P: c.members === "nested" ? Arr.map(nodes, (n) => [...key(n.start), "0", "7", "1"]) : []
+		P:
+			c.members === "nested"
+				? Arr.map(nodes, (n) => [...key(n.start), "0", String(memberValue), "1"])
+				: []
 	}
 }
 

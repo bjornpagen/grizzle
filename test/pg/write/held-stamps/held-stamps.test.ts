@@ -130,7 +130,8 @@ const runAt = (due: Due, scale: number) =>
 				])
 			)
 			const db = yield* openFull(fx, S.schema)
-			let read = -1
+			/** The rows the write read, as its probe counted them: none until the probe runs. */
+			const probed: Array<number> = []
 			const observed = yield* observedChange(db, changeOf(S, due), attemptLabel, {
 				kind: "probe",
 				run: (probe) =>
@@ -143,7 +144,7 @@ const runAt = (due: Due, scale: number) =>
 							Arr.map(counted, (r) => names.table(r))
 						),
 						(rows) => {
-							read = Number(defined(rows[0]?.[0], "the rows read"))
+							probed.push(Number(defined(rows[0]?.[0], "the rows read")))
 						}
 					)
 			})
@@ -169,7 +170,13 @@ const runAt = (due: Due, scale: number) =>
 						Order.String
 					)
 			)
-			return { stamps, read }
+			return {
+				stamps,
+				read: defined(
+					probed[probed.length - 1],
+					`${due} at scale ${scale}: the probe counted the rows the write read`
+				)
+			}
 		})
 	)
 

@@ -20,7 +20,7 @@ import { vectorMaxDimensions } from "#compiler/ir/carriers.ts"
 import { makeRange } from "#compiler/scalar/values/range.ts"
 import { Vector } from "#compiler/scalar/values/vector.ts"
 import { succeeded } from "#test/support/assert.ts"
-import type { InputVerdict } from "#test/support/pg/vector/support.ts"
+import type { InputRefusal } from "#test/support/pg/vector/support.ts"
 import type { CaseSession } from "#test/support/substrate/session.ts"
 import { upTo } from "#test/support/up-to.ts"
 
@@ -101,22 +101,22 @@ interface InputSketch {
 }
 
 /**
- * The binary64 values cast to real and then to vector: float8_to_float4 refuses an overflow and an underflow to zero
- * (22003) as it casts each in order, then pgvector's array_to_vector refuses a length past the limit (54000) and then a
- * non-finite component (22000).
+ * Every SQLSTATE the binary64 values cast to real and then to vector may be refused with, one for each fault they hold:
+ * float8_to_float4 refuses an overflow and an underflow to zero (22003), and pgvector's array_to_vector a length past
+ * the limit (54000) and a non-finite component (22000). The casts admit them exactly where the set is empty, and
+ * otherwise refuse them with one of them, whichever check meets its fault first.
  */
-export const binaryVerdict = (xs: ReadonlyArray<number>): InputVerdict => {
-	for (const x of xs) {
-		const rounded = Math.fround(x)
-		if ((Number.isFinite(x) && !Number.isFinite(rounded)) || (x !== 0 && rounded === 0)) {
-			return "22003"
-		}
-	}
-	if (xs.length > vectorMaxDimensions) {
-		return "54000"
-	}
-	return Arr.every(xs, Number.isFinite) ? "admitted" : "22000"
-}
+export const binaryFaults = (xs: ReadonlyArray<number>): ReadonlySet<InputRefusal> =>
+	new Set<InputRefusal>([
+		...(Arr.some(xs, (x) => {
+			const rounded = Math.fround(x)
+			return (Number.isFinite(x) && !Number.isFinite(rounded)) || (x !== 0 && rounded === 0)
+		})
+			? (["22003"] as const)
+			: []),
+		...(xs.length > vectorMaxDimensions ? (["54000"] as const) : []),
+		...(Arr.some(xs, (x) => !Number.isFinite(x)) ? (["22000"] as const) : [])
+	])
 
 /** What a vector input reached. */
 export type InputFeature =

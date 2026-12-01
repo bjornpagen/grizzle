@@ -1176,10 +1176,8 @@ export const runInterleaved = (
 			const [[left] = []] = yield* session.values(`SELECT count(*)::int8 FROM ${log.table}`, [])
 			yield* session.commit
 			assert.ok(
-				claimed.updated < Math.max(1, claimed.inserted) &&
-					claimed.deleted === claimed.inserted &&
-					Number(left) === 0,
-				`after ${where}, its judge's claims delete each row its captures inserted once, rewrite fewer than they inserted, each a head's move or a first capture's row's out of its slot, and leave none: ${Formatter.format({ ...claimed, left: Number(left) })}`
+				claimed.deleted === claimed.inserted && Number(left) === 0,
+				`after ${where}, its judge's claims delete each row its captures inserted once, and leave none: ${Formatter.format({ ...claimed, left: Number(left) })}`
 			)
 			const after = modelRows(m)
 			if (

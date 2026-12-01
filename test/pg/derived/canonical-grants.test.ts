@@ -23,6 +23,7 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
+import { assertThat, sizeIs } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Order, Record as Rec, Result } from "effect"
 import { memberCalls } from "#adapter/db/handles.ts"
@@ -92,7 +93,14 @@ export const anAnonymousCanonicalTableIsGrantedExactlyToTheRolesThatSeeEveryRela
 							label: "owner canonical_grants"
 						})
 						const granted = (role: string) =>
-							Effect.map(owner.values(privilegeQuery, [role, view]), (rows) => rows[0]?.[0])
+							Effect.map(owner.values(privilegeQuery, [role, view]), (rows) => {
+								assertThat(
+									rows,
+									sizeIs(1),
+									`the installation holds the join's whole view ${view}, once`
+								)
+								return rows[0]?.[0]
+							})
 						const full = yield* granted(installed.role(built.full))
 						const partial = yield* granted(installed.role(built.partial))
 						assert.equal(

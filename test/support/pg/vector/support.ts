@@ -1,3 +1,4 @@
+import { eq, type Matcher, oneOf } from "@bjornpagen/testing/matcher"
 import { Array as Arr, Option, pipe, String as Str } from "effect"
 import { vectorMaxDimensions } from "#compiler/ir/carriers.ts"
 
@@ -37,29 +38,33 @@ export const exactVectorText = (xs: ReadonlyArray<number>): string =>
 	`[${Arr.join(Arr.map(xs, exactDecimal), ",")}]`
 
 /** What PostgreSQL answers a vector input: the vector, or the SQLSTATE it refuses it with. */
-export type InputVerdict = "admitted" | "22000" | "22003" | "54000"
+type InputVerdict = "admitted" | "22000" | "22003" | "54000"
+
+/** A SQLSTATE PostgreSQL refuses a vector input with. */
+export type InputRefusal = Exclude<InputVerdict, "admitted">
 
 /**
- * pgvector's vector_in over a text of exact decimals, under the column's dimension count when it has one: it reads the
- * components in order, refusing a component past the storage limit before reading it (54000), one whose binary32
- * rounding overflows (22003) and a non-finite one (22000), a component that underflows reading as zero; then a count
- * other than the column's (22000).
+ * Every SQLSTATE pgvector's vector_in may refuse a text of exact decimals with, under the column's dimension count when
+ * it has one: one for each fault the input holds, a length past the storage limit (54000), a component whose binary32
+ * rounding overflows (22003), a non-finite component or a count other than the column's (22000); a component that
+ * underflows reads as zero. It admits the input exactly where the set is empty, and otherwise refuses it with one of
+ * them: which one is the order pgvector checks them in, which it leaves its own.
  */
-export const vectorInVerdict = (
+export const vectorInFaults = (
 	xs: ReadonlyArray<number>,
 	dimensions: Option.Option<number>
-): InputVerdict => {
-	for (const [i, x] of xs.entries()) {
-		if (i === vectorMaxDimensions) {
-			return "54000"
-		}
-		const rounded = Math.fround(x)
-		if (Number.isFinite(x) && !Number.isFinite(rounded)) {
-			return "22003"
-		}
-		if (!Number.isFinite(rounded)) {
-			return "22000"
-		}
-	}
-	return Option.exists(dimensions, (n) => n !== xs.length) ? "22000" : "admitted"
-}
+): ReadonlySet<InputRefusal> =>
+	new Set<InputRefusal>([
+		...(xs.length > vectorMaxDimensions ? (["54000"] as const) : []),
+		...(Arr.some(xs, (x) => Number.isFinite(x) && !Number.isFinite(Math.fround(x)))
+			? (["22003"] as const)
+			: []),
+		...(Arr.some(xs, (x) => !Number.isFinite(x)) ||
+		Option.exists(dimensions, (n) => n !== xs.length)
+			? (["22000"] as const)
+			: [])
+	])
+
+/** PostgreSQL's verdict on an input its faults allow: admitted where it holds none, else refused for one of them. */
+export const verdictOf = (faults: ReadonlySet<InputRefusal>): Matcher<string> =>
+	faults.size === 0 ? eq<string>("admitted") : oneOf<string>([...faults])

@@ -14,7 +14,8 @@
  *
  * Oracle: invariance: each statement reads the same rows, of the holders, of Order and of the deltas, beside the few
  * sessions and beside ten times as many, the rows counted over every loop, never a clock; and no upkeep statement
- * anti-joins Order's table, whose rows its insert meets by its primary key's index.
+ * anti-joins Order's table read past a probe of its key at each row it tests, whose rows its insert meets by its
+ * primary key's index.
  *
  * The box, exhausted: a resumption, a suspension or a presentation; one or four sessions, then ten times as many; one or
  * three presentations a session.

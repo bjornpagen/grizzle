@@ -9,8 +9,8 @@
  * scope's two or eight facts beside 256 or 1,024 other scopes of one fact each, measures the replace's statements, each
  * explained with ANALYZE in its place and its transaction rolled back (bench/write/support/writes.ts explainedChange),
  * then multiplies the background by four, twice, measuring each time, with no planner setting and no ANALYZE. The
- * oracle: the rows the statements read and pair (bench/harness/explain.ts rowsScannedAndPaired) are the same at every
- * size, never a clock; and the replace, applied, leaves the scope holding exactly the facts it put, its fresh key
+ * oracle: the rows the statements read and pair (bench/harness/explain.ts rowsScannedAndPaired) at each larger size are at
+ * most the first size's, within what EXPLAIN's rounded per-loop figures leave (rowsScannedAndPairedSlack), never a clock; and the replace, applied, leaves the scope holding exactly the facts it put, its fresh key
  * among them.
  */
 import type { Reached } from "@bjornpagen/testing/features"
@@ -41,7 +41,7 @@ export const aScopedReplaceReadsItsScopeAndItsInputHoweverManyRowsItsRelationHol
 				),
 		oracle: {
 			kind: "universal",
-			name: "a bound and invariance: the replace's statements read and pair the same rows beside a background and beside four and sixteen times it, and the scope holds exactly the facts put"
+			name: "a bound and invariance: the replace's statements read and pair no more rows beside four and sixteen times a background than beside it, and the scope holds exactly the facts put"
 		},
 		box: "two or eight facts in the replaced scope, beside 256 or 1,024 other scopes, then four and sixteen times as many",
 		kept: [

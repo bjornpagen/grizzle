@@ -106,17 +106,16 @@ export const twoReadBacksOfOneNameOverOneQueryAreOneReadAfterTheWholeChangeSetIt
 							const model = modelOf(c)
 							/** Standing over Item reads the state after the change; over the bound parameter, its one
 							 * evaluation, in the call's starting state. */
-							const standing =
-								c.standing === "the state"
-									? model
-									: Arr.sort(Arr.map(stored, factText), Order.String)
+							/** The stored facts as a set's texts, in one order, as the model's are. */
+							const storedFacts = Arr.sort(Arr.map(stored, factText), Order.String)
+							const standing = c.standing === "the state" ? model : storedFacts
 							const reads =
 								outcome.kind === "accepted" || outcome.kind === "no-change"
 									? outcome.reads
 									: assert.fail(`the call commits, not ${outcome.kind}`)
 							assert.equal(
 								outcome.kind,
-								sameFacts(model, Arr.map(stored, factText)) ? "no-change" : "accepted",
+								sameFacts(model, storedFacts) ? "no-change" : "accepted",
 								"the call is no change exactly where the whole ChangeSet leaves the stored state"
 							)
 							assert.deepEqual<ReadonlyArray<string>>(

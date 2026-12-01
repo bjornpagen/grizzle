@@ -666,7 +666,12 @@ export const runBound = (
 			["Counted", "Counted's upkeep ran"],
 			["Tried", "Tried's upkeep ran"]
 		] as const) {
-			if (Arr.some(few, (m) => m.statement === `the insert of ${relation}'s upkeep`)) {
+			if (
+				Arr.some(
+					fewPlans,
+					(p) => p.statement.kind === "upkeep" && p.statement.relation === relation
+				)
+			) {
 				c.note(feature)
 			}
 		}

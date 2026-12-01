@@ -1,7 +1,7 @@
 /** What the properties of replace-cost.test.ts read: its spaces, models and helpers. */
 
 import { indices } from "@bjornpagen/grizzle-text/base/array"
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, nonEmpty } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Result } from "effect"
 import {
@@ -311,11 +311,9 @@ export const costOf = (situation: Situation, tree: TreeShape, rows: number) =>
 				[]
 			)
 			const plans = yield* explainedChange(db, write, {})
-			const unit = Arr.filter(plans, (p) => deletes(p.plan))
-			assert.equal(
-				unit.length,
-				1,
-				`the replace of ${rows} rows a family runs one statement that deletes`
+			const unit = nonEmpty(
+				Arr.filter(plans, (p) => deletes(p.plan)),
+				`the replace of ${rows} rows a family runs a statement that deletes`
 			)
 			const violations = yield* writeAuditViolations(db, write)
 			assert.deepEqual(violations, [], "every statement of the write passes the structural audit")

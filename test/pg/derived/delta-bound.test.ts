@@ -38,8 +38,8 @@
  * each stored relation over a closed relation, so a stored relation's rows reach the log from outside the judge before
  * its first claim, beside those its upkeep writes inside it. The judge claims the rows logged since its last claim at
  * its start and again after each stratum, each side's rows the union of its claims; read before each COMMIT, after SET
- * CONSTRAINTS ALL IMMEDIATE, the transaction's claims deleted each delta row its captures inserted once, rewrote none and
- * left none (pg_stat_xact_user_tables), and after each COMMIT every stored relation's table holds exactly its
+ * CONSTRAINTS ALL IMMEDIATE, the transaction's claims deleted each delta row its captures inserted once and left none
+ * (pg_stat_xact_user_tables), however the judge moves its head, and after each COMMIT every stored relation's table holds exactly its
  * definition's rows over the host's model, so each row reached each part that reads it.
  */
 import type { Reached } from "@bjornpagen/testing/features"
@@ -219,7 +219,7 @@ export const everyRowATransactionLogsIsJudgedOnceWhereverSetConstraintsMovesItsJ
 				}).pipe(Effect.scoped),
 		oracle: {
 			kind: "second-implementation",
-			name: "the host's model and the transaction's table statistics of the judge's log: before each COMMIT each delta row the captures inserted deleted once by a claim, none rewritten or left; after it each stored relation holds exactly its definition's rows over the rows the host wrote"
+			name: "the host's model and the transaction's table statistics of the judge's log: before each COMMIT each delta row the captures inserted deleted once by a claim, none left; after it each stored relation holds exactly its definition's rows over the rows the host wrote"
 		},
 		kept: [],
 		kills: [

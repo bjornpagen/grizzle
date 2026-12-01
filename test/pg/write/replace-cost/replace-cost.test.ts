@@ -12,7 +12,7 @@
  * Property, for each situation and tree: the rows the write's statements read and pair (rowsScannedAndPaired,
  * bench/harness/explain.ts: every scan's rows over all of its loops, and every pair a join examined past its keys, the
  * same whichever sort, hash or merge the planner chooses for a step) grow no faster than linearly with the unit, and so
- * do the unit delete's alone, the write's one statement that deletes: over n, 2n and 4n, the increment over the second
+ * do the unit delete's alone, the write's statements that delete: over n, 2n and 4n, the increment over the second
  * step, twice as wide as the first, is at most twice the increment over the first. A cost of a fixed part and a part per
  * row, a·n + b, increments by a·n and then by 2a·n, exactly twice, whatever the sign of its fixed part: a unit of n
  * nodes holds n − 1 children, so a read of each node's parent finds n − 1 rows, 99, 199 and 399, which no ratio of

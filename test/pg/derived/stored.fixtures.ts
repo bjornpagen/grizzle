@@ -562,9 +562,9 @@ export const upkeepRun = (
 				const stored = Arr.map(snapshot.stored.get(name) ?? [], (r) => r.value)
 				const defined = snapshot.defined.get(name) ?? []
 				if (Arr.join(stored, "\n") !== Arr.join(defined, "\n")) {
-					return yield* new OracleFixtureFailed({
-						message: `after transaction ${step}, ${name} holds [${Arr.join(stored, "; ")}] where its definition gives [${Arr.join(defined, "; ")}]`
-					})
+					return assert.fail(
+						`after transaction ${step}, ${name} holds [${Arr.join(stored, "; ")}] where its definition gives [${Arr.join(defined, "; ")}]`
+					)
 				}
 				const read = yield* s.admin.queryValues(readSql.get(name) ?? "", [])
 				const queried = Arr.sort(
@@ -577,9 +577,9 @@ export const upkeepRun = (
 					Order.String
 				)
 				if (Arr.join(queried, "\n") !== Arr.join(held, "\n")) {
-					return yield* new OracleFixtureFailed({
-						message: `after transaction ${step}, a query of ${name} reads [${Arr.join(queried, "; ")}] where its table holds [${Arr.join(held, "; ")}]`
-					})
+					return assert.fail(
+						`after transaction ${step}, a query of ${name} reads [${Arr.join(queried, "; ")}] where its table holds [${Arr.join(held, "; ")}]`
+					)
 				}
 			}
 		}
@@ -818,9 +818,9 @@ export const watchRun = (
 					return keys.size === w.size && Arr.every([...keys], (k) => w.has(k))
 				})
 			if (!same) {
-				return yield* new OracleFixtureFailed({
-					message: `after transaction ${step}, decoded ${Formatter.format(Arr.map(decoded, (k) => [...k]))} where its stored rows' changes give ${Formatter.format(Arr.map(want, (k) => [...k]))}`
-				})
+				return assert.fail(
+					`after transaction ${step}, decoded ${Formatter.format(Arr.map(decoded, (k) => [...k]))} where its stored rows' changes give ${Formatter.format(Arr.map(want, (k) => [...k]))}`
+				)
 			}
 		}
 	})
@@ -1005,9 +1005,7 @@ export const lawfulRun = (
 			)
 			if (Result.isSuccess(outcome)) {
 				if (breaks !== undefined) {
-					return yield* new OracleFixtureFailed({
-						message: `transaction ${step} committed a state with ${breaks}`
-					})
+					return assert.fail(`transaction ${step} committed a state with ${breaks}`)
 				}
 				reached.note("a lawful transaction committed")
 				model = next
@@ -1018,9 +1016,9 @@ export const lawfulRun = (
 						? failure.reason.fields.code
 						: undefined
 				if (breaks === undefined || code === undefined || !Str.startsWith("23")(code)) {
-					return yield* new OracleFixtureFailed({
-						message: `transaction ${step} was refused (${code ?? failure._tag}) where its state keeps every law (${breaks ?? "none broken"})`
-					})
+					return assert.fail(
+						`transaction ${step} was refused (${code ?? failure._tag}) where its state keeps every law (${breaks ?? "none broken"})`
+					)
 				}
 				reached.note(`refused for ${breaks}`)
 			}
@@ -1029,9 +1027,9 @@ export const lawfulRun = (
 				const stored = Arr.map(snapshot.stored.get(name) ?? [], (r) => r.value)
 				const defined = snapshot.defined.get(name) ?? []
 				if (Arr.join(stored, "\n") !== Arr.join(defined, "\n")) {
-					return yield* new OracleFixtureFailed({
-						message: `after transaction ${step}, ${name} holds [${Arr.join(stored, "; ")}] where its definition gives [${Arr.join(defined, "; ")}]`
-					})
+					return assert.fail(
+						`after transaction ${step}, ${name} holds [${Arr.join(stored, "; ")}] where its definition gives [${Arr.join(defined, "; ")}]`
+					)
 				}
 			}
 			const places = Arr.sort(
@@ -1048,9 +1046,9 @@ export const lawfulRun = (
 				Order.String
 			)
 			if (Arr.join(places, ";") !== Arr.join(held, ";")) {
-				return yield* new OracleFixtureFailed({
-					message: `after transaction ${step}, Placed holds [${Arr.join(held, "; ")}] where the host's places are [${Arr.join(places, "; ")}]`
-				})
+				return assert.fail(
+					`after transaction ${step}, Placed holds [${Arr.join(held, "; ")}] where the host's places are [${Arr.join(places, "; ")}]`
+				)
 			}
 		}
 	})
@@ -1202,12 +1200,12 @@ export const callsRun = (
 			 * form's gain derives the facts the added rows open alone, so it calls it at most that often. */
 			const rederived = Option.isSome(upkeep.units)
 			if (rederived ? seen.calls !== expected : seen.calls > expected) {
-				return yield* new OracleFixtureFailed({
-					message: `in transaction ${step}, the upkeep of Programmed called compile ${seen.calls} times where its units, the documents ${Arr.join(
+				return assert.fail(
+					`in transaction ${step}, the upkeep of Programmed called compile ${seen.calls} times where its units, the documents ${Arr.join(
 						Arr.map(seen.docs, String),
 						", "
 					)}, hold ${expected} distinct values, which its ${rederived ? "re-derivation calls it for exactly" : "gain calls it for at most"}`
-				})
+				)
 			}
 			yield* transaction(
 				s.admin,

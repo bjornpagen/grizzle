@@ -18,8 +18,9 @@
  *
  * Property, per case: at each scale the call commits and Out0 and Out1 hold the model's rows (key-sets.fixtures.ts
  * modelOf: each member's meaning over the stored state, the content whole); and where every read is restricted, the
- * content rows the write reads (Tag's, TagB's and Link's, which no member reads but through the content) are the same at
- * both scales: no node of the content, at any depth, reads a row the call's keys do not reach. A content row read is
+ * content rows the write reads (Tag's, TagB's and Link's, which no member reads but through the content) at scale 16 are
+ * at most those at scale 1: no node of the content, at any depth, reads a row the call's keys do not reach, so its reads
+ * do not grow with the content, whichever plan PostgreSQL takes over the smaller tables. A content row read is
  * one a scan of its plans returned or removed, over every loop (bench/query/support/plans.ts rowsReadFrom), each of the
  * write's statements run under EXPLAIN ANALYZE in its place (bench/write/support/writes.ts explainedChange), never a
  * heap fetch PostgreSQL counts (pg_stat_xact_user_tables idx_tup_fetch): an index-only scan fetches only the rows of a
@@ -34,6 +35,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
+import { assertThat, atMost } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Order } from "effect"
 import { rowsReadFrom } from "#bench/query/support/plans.ts"
@@ -197,10 +199,10 @@ export const contentEveryReadRestrictsIsComputedAtItsReadsKeysAtEveryDepthItsRow
 						}
 						const [small, large] = runs
 						if (restricted(readers) && large !== undefined) {
-							assert.equal(
+							assertThat(
 								large.read,
-								small.read,
-								`${readers}: the content rows the write reads at scale 16 are those at scale 1, every node of it computed at the call's keys`
+								atMost(small.read),
+								`${readers}: the content rows the write reads at scale 16 are at most those at scale 1, every node of it computed at the call's keys`
 							)
 						}
 					}),

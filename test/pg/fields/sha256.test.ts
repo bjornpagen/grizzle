@@ -132,13 +132,15 @@ export const aDigestRoundTripsAKeyOverItHoldsAnyPathAndAParameterOfItFindsItsRow
 									if (again._tag !== "refused") {
 										return assert.fail(`a medium at a stored digest is refused, not ${again._tag}`)
 									}
-									if (again.witness.kind === "key") {
-										assert.equal(
-											hexOf(again.witness.values["digest"]),
-											first.digest.toHex(),
-											"the refusal is witnessed by the stored digest's bytes"
-										)
-									}
+									assert.ok(
+										again.witness.kind === "key" && again.witness.relation === "Media",
+										`the refusal names the medium by its key, not ${Formatter.format(again.witness)}`
+									)
+									assert.equal(
+										hexOf(again.witness.values["digest"]),
+										first.digest.toHex(),
+										"the refusal is witnessed by the stored digest's bytes"
+									)
 								}).pipe(
 									(body) =>
 										Effect.flatMap(Layer.build(o.served.layer), (context) =>

@@ -293,8 +293,8 @@ export const runFlat = (
 		const order = installed.names.relation("Order").name
 		for (const p of [...few, ...more]) {
 			assert.ok(
-				p.statement.kind !== "upkeep" || !antiJoinsOver(p.plan, order),
-				`${Formatter.format(d)}: ${named(p.statement)} anti-joins its stored table, where an insert's conflict on its primary key is one probe of its index`
+				p.statement.kind !== "upkeep" || !antiJoinReadsPastItsProbes(p.plan, order),
+				`${Formatter.format(d)}: ${named(p.statement)} anti-joins its stored table read past a probe of its key at each row it tests, where an insert's conflict on its primary key is one probe of its index`
 			)
 		}
 		assert.ok(
@@ -304,21 +304,37 @@ export const runFlat = (
 		c.note(`the upkeep of Order ran at a ${d.write}`)
 	})
 
-/**
- * Whether `plan` holds an anti join whose inner side reads the table `table`: a NOT EXISTS over the stored table, which
- * PostgreSQL may hash whole (JUDGEDELTA2's item_session_variable, 30,523 rows hashed in each statement).
- */
-const antiJoinsOver = (plan: PlanNode, table: string): boolean =>
-	Iterator.from(planNodes(plan)).some(
-		(n) =>
-			Option.contains(n.joinType, "Anti") &&
-			Arr.some(
-				n.children,
-				(inner) =>
-					Option.contains(inner.parentRelationship, "Inner") &&
-					Iterator.from(planNodes(inner)).some((x) => Option.contains(x.relation, table))
-			)
+/** The rows a scan of `table` beneath `n` read over all its loops: its output and what its filters removed. */
+const tableRowsRead = (n: PlanNode, table: string): number =>
+	Iterator.from(planNodes(n)).reduce(
+		(sum, x) =>
+			Option.contains(x.relation, table)
+				? sum + (x.actualRows + x.rowsRemovedByFilter + x.rowsRemovedByIndexRecheck) * x.actualLoops
+				: sum,
+		0
 	)
+
+/**
+ * Whether `plan` holds an anti join whose inner side reads more rows of the table `table` than its outer side gives it:
+ * a NOT EXISTS over the stored table read whole, which PostgreSQL may hash (JUDGEDELTA2's item_session_variable, 30,523
+ * rows hashed in each statement), where a probe of its key at each outer row reads one at most.
+ */
+const antiJoinReadsPastItsProbes = (plan: PlanNode, table: string): boolean =>
+	Iterator.from(planNodes(plan)).some((n) => {
+		if (!Option.contains(n.joinType, "Anti")) {
+			return false
+		}
+		const outer = Arr.findFirst(n.children, (c) => Option.contains(c.parentRelationship, "Outer"))
+		const inner = Arr.findFirst(n.children, (c) => Option.contains(c.parentRelationship, "Inner"))
+		return (
+			Option.isSome(inner) &&
+			tableRowsRead(inner.value, table) >
+				Option.match(outer, {
+					onNone: () => 0,
+					onSome: (o) => o.actualRows * o.actualLoops
+				})
+		)
+	})
 
 /** A sitting's candidate sessions, open: a writer updates and deletes them, in the learner's unit. */
 const OpenVisit = relation("Visit", { ...sitting, k: natural, at: int8 }, ["child", "stage", "k"])

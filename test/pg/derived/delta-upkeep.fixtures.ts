@@ -4,6 +4,7 @@
  * re-derivation.
  */
 
+import { assert } from "@bjornpagen/testing/assert"
 import { aimed, array, element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, type Scope } from "effect"
@@ -586,18 +587,19 @@ export const deltaRun = (
 		const stored = (name: string) =>
 			opened.analysis.schema.canonicalNamed(name)?.holding.kind === "stored"
 		const upkeeps = opened.installed.installation.laws.theory.upkeeps
-		/** The name Pairs' rows are read by: its own, or, imported, its canonical relation's, the one canonical relation of
-		 * the case no derived relation names. */
-		const pairs =
-			c.above === "imported"
-				? Option.getOrElse(
-						Option.map(
-							Arr.findFirst(upkeeps, (u) => isCanonicalName(u.relation)),
-							(u) => u.relation
-						),
-						() => "Pairs"
-					)
-				: "Pairs"
+		/** The name Pairs' rows are read by: its own, or, imported and stored, its canonical relation's, the one canonical
+		 * relation of the case no derived relation names, which an upkeep keeps; an imported Pairs held in no table has
+		 * none. */
+		const canonical = Arr.dedupe(
+			Arr.flatMap(upkeeps, (u) => (isCanonicalName(u.relation) ? [u.relation] : []))
+		)
+		const [onlyCanonical, ...moreCanonical] = canonical
+		if (c.above === "imported" && moreCanonical.length > 0) {
+			return yield* new OracleFixtureFailed({
+				message: `the imported case keeps one canonical relation at most, Pairs', where its upkeeps keep [${Arr.join(canonical, ", ")}]`
+			})
+		}
+		const pairs = c.above === "imported" && onlyCanonical !== undefined ? onlyCanonical : "Pairs"
 		for (const u of upkeeps) {
 			const relation = u.relation === pairs ? "Pairs" : u.relation
 			if (
@@ -788,11 +790,11 @@ export const deltaRun = (
 			for (const name of kept) {
 				const held = Arr.map(snapshot.stored.get(name) ?? [], (r) => r.value)
 				const defined = snapshot.defined.get(name) ?? []
-				if (Arr.join(held, "\n") !== Arr.join(defined, "\n")) {
-					return yield* new OracleFixtureFailed({
-						message: `after transaction ${step}, ${name} holds [${Arr.join(held, "; ")}] where its definition gives [${Arr.join(defined, "; ")}]`
-					})
-				}
+				assert.deepEqual<ReadonlyArray<string>>(
+					held,
+					defined,
+					`after transaction ${step}, ${name} holds its definition's rows`
+				)
 			}
 		}
 	})

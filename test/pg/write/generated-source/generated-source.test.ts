@@ -21,10 +21,11 @@
  * Features: each relation's insert applied, Spot's put applied, a refusal by each law, and an unchanged write.
  */
 
-import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
+import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
+import { assertThat, containsElement, each, oneOf, setOf } from "@bjornpagen/testing/matcher"
 import { type Case as CaseOf, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Result } from "effect"
+import { Array as Arr, Effect, Result } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import {
 	appliedOf,
@@ -127,19 +128,24 @@ export const aQuerySourcedWriteIntoGeneratedFieldsAgainstPostgreSQL19AnInsertOrA
 												`a write breaking ${Arr.join(expected.laws, ", ")} is refused, not ${outcome._tag}`
 											)
 										}
-										const [law] = refusedLaws(outcome.refused)
-										assert.ok(
-											expected.laws.includes(law.kind),
-											`the refusal names one of ${Arr.join(expected.laws, ", ")}, not ${Formatter.format(law)}`
+										const laws = refusedLaws(outcome.refused)
+										const broken = Arr.filter(laws, (law) => expected.laws.includes(law.kind))
+										const allowed = oneOf<string>(expected.laws)
+										assertThat(
+											Arr.map(laws, (law): string => law.kind),
+											outcome.refused.kind === "every" ? each(allowed) : containsElement(allowed),
+											`the refusal names ${outcome.refused.kind === "every" ? "only laws" : "a law"} the write breaks`
 										)
-										unorderedEqual(after, before, "a refused write changes nothing")
-										c.note(
-											law.kind === "generated"
-												? "refused by generated"
-												: law.kind === "key"
-													? "refused by key"
-													: "refused by primaryKey"
-										)
+										assertThat(after, setOf(before), "a refused write changes nothing")
+										for (const law of broken) {
+											c.note(
+												law.kind === "generated"
+													? "refused by generated"
+													: law.kind === "key"
+														? "refused by key"
+														: "refused by primaryKey"
+											)
+										}
 										return
 									}
 									assert.equal(
@@ -147,7 +153,11 @@ export const aQuerySourcedWriteIntoGeneratedFieldsAgainstPostgreSQL19AnInsertOrA
 										expected.changed ? "accepted" : "unchanged",
 										"accepted where the write changed a row"
 									)
-									unorderedEqual(after, Arr.map(expected.rows, factOf), "the rows after the write")
+									assertThat(
+										after,
+										setOf(Arr.map(expected.rows, factOf)),
+										"the rows after the write"
+									)
 									c.note(expected.changed ? appliedOf(k) : "an unchanged write")
 								}).pipe(Effect.scoped, withLayer(o.served.layer))
 							}).pipe(Effect.scoped),

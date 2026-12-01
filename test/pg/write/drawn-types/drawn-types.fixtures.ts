@@ -37,31 +37,44 @@ import { fixtureTemplate } from "#test/support/pg/reads/support.ts"
 const Series = closed.unordered("DrawnSeries", ["test"])
 const Issue = closed.unordered("DrawnIssue", ["held", "unused"])
 
+/** The domain each kind's values are of, by its name; natural for natural's. Each domain below is declared by it. */
+export const domainOf = {
+	Natural: "natural",
+	Small: "DrawnSmall",
+	Whole: "DrawnWhole",
+	Big: "DrawnBig",
+	Wide: "DrawnWide",
+	Tall: "DrawnTall"
+} as const
+
+/** The greatest count each bounded domain's CHECK holds, which its declaration below states and the model reads. */
+const checkMost = { Small: 3, Whole: 3, Big: 3, Wide: 2147483647 } as const
+
 const smallKey = Symbol("DrawnSmall")
 /** A count from 0 to 3 over each integer width, which a family of four members passes. */
-const Small = domain<typeof smallKey>()("DrawnSmall", int2, (n) =>
-	Logic.and([Logic.ge(n, 0), Logic.le(n, 3)])
+const Small = domain<typeof smallKey>()(domainOf.Small, int2, (n) =>
+	Logic.and([Logic.ge(n, 0), Logic.le(n, checkMost.Small)])
 )
 export const toSmall = mintOf(smallKey)
 const wholeKey = Symbol("DrawnWhole")
-const Whole = domain<typeof wholeKey>()("DrawnWhole", int4, (n) =>
-	Logic.and([Logic.ge(n, 0), Logic.le(n, 3)])
+const Whole = domain<typeof wholeKey>()(domainOf.Whole, int4, (n) =>
+	Logic.and([Logic.ge(n, 0), Logic.le(n, checkMost.Whole)])
 )
 export const toWhole = mintOf(wholeKey)
 const bigKey = Symbol("DrawnBig")
-const Big = domain<typeof bigKey>()("DrawnBig", int8, (n) =>
-	Logic.and([Logic.ge(n, 0n), Logic.le(n, 3n)])
+const Big = domain<typeof bigKey>()(domainOf.Big, int8, (n) =>
+	Logic.and([Logic.ge(n, 0n), Logic.le(n, BigInt(checkMost.Big))])
 )
 export const toBig = mintOf(bigKey)
 const wideKey = Symbol("DrawnWide")
 /** metis's test number: every int4 from 0, its bound its carrier's. */
-const Wide = domain<typeof wideKey>()("DrawnWide", int4, (n) =>
-	Logic.and([Logic.ge(n, 0), Logic.le(n, 2147483647)])
+const Wide = domain<typeof wideKey>()(domainOf.Wide, int4, (n) =>
+	Logic.and([Logic.ge(n, 0), Logic.le(n, checkMost.Wide)])
 )
 export const toWide = mintOf(wideKey)
 const tallKey = Symbol("DrawnTall")
 /** A count over int2 bounded by its carrier alone, 32767, which no CHECK states. */
-const Tall = domain<typeof tallKey>()("DrawnTall", int2, (n) => Logic.ge(n, 0))
+const Tall = domain<typeof tallKey>()(domainOf.Tall, int2, (n) => Logic.ge(n, 0))
 export const toTall = mintOf(tallKey)
 
 /**
@@ -237,21 +250,11 @@ export const kinds: {
 	}
 } = {
 	Natural: { most: Number.MAX_SAFE_INTEGER, carrier: Number.MAX_SAFE_INTEGER, host: "bigint" },
-	Small: { most: 3, carrier: 32767, host: "number" },
-	Whole: { most: 3, carrier: 2147483647, host: "number" },
-	Big: { most: 3, carrier: Number.MAX_SAFE_INTEGER, host: "bigint" },
-	Wide: { most: 2147483647, carrier: 2147483647, host: "number" },
+	Small: { most: checkMost.Small, carrier: 32767, host: "number" },
+	Whole: { most: checkMost.Whole, carrier: 2147483647, host: "number" },
+	Big: { most: checkMost.Big, carrier: Number.MAX_SAFE_INTEGER, host: "bigint" },
+	Wide: { most: checkMost.Wide, carrier: 2147483647, host: "number" },
 	Tall: { most: Number.MAX_SAFE_INTEGER, carrier: 32767, host: "number" }
-}
-
-/** The domain each kind's values are of, by its name; natural for natural's. */
-export const domainOf: { readonly [K in Kind]: string } = {
-	Natural: "natural",
-	Small: "DrawnSmall",
-	Whole: "DrawnWhole",
-	Big: "DrawnBig",
-	Wide: "DrawnWide",
-	Tall: "DrawnTall"
 }
 
 /** Each kind's issued numbers as a query reads them back: each number and whether a test holds it. */

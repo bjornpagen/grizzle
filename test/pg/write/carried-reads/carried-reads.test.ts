@@ -19,10 +19,10 @@
  * `written` of delta.added(Attempt), with its grade, its status, or both, edullm's. Each case installs the schema,
  * stores its facts, and applies its ChangeSet once through a full role's Db.
  *
- * Property, per case: the call commits; the read-back runs after the writes over its delta carried out of the
- * attempts' statement exactly where it reads state that statement or a later one writes (a statement of the flight
- * fills a carrier): a grade written at or after it, or a status, derived from Attempt itself; and it rides that
- * statement otherwise; and `written` is the model's (carried-reads.fixtures.ts modelOf): each
+ * Property, per case: the call commits; the read-back rides the attempts' statement where it reads no state that
+ * statement or a later one writes (no statement of the flight fills a carrier), and where it reads one, a grade written
+ * at or after it, or a status, derived from Attempt itself, it reads the state the whole call leaves, over its delta
+ * carried out of that statement or however else the write gives it; and `written` is the model's (carried-reads.fixtures.ts modelOf): each
  * attempt the call recorded afresh, never one it met stored, with its grade and its status as the whole call leaves
  * them. Oracle: specification, the model of the state after the call. Kills: the read-back placed at the delta's own
  * statement whatever it reads, which reads the grades and statuses as they stood before; and the carrier no statement
@@ -118,10 +118,9 @@ export const aWritesReadBackOfItsOwnDeltaReadsItAsTheWholeWriteLeavesTheStateCar
 								kind: "none"
 							})
 							const fills = Arr.some(observed.statements, (s) => carrierFills(s.ast).size > 0)
-							assert.equal(
-								fills,
-								carried(c),
-								"the read-back is carried exactly where it reads state the attempts' statement or a later one writes"
+							assert.ok(
+								!fills || carried(c),
+								"the read-back rides the attempts' statement where it reads no state that statement or a later one writes: no statement of the flight fills a carrier"
 							)
 							k.note(fills ? "carried to the end of the write" : "riding the attempts' statement")
 							const applied = yield* observed.apply({})

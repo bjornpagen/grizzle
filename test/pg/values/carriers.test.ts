@@ -8,9 +8,10 @@
  *   PostgreSQL's float8-to-real cast rounds it (Float32Array's rounding is the cast's), and pgvector reads the text the
  *   codec writes (Vector.componentText) as exactly those binary32 components.
  * - Vector input: every input, components across and past binary32's range, NaN and the infinities among them, its
- *   length its own or about the storage limit, is refused by pgvector by text, and through real, with the SQLSTATE a
- *   model of vector_in, array_to_vector and float8_to_float4's checks names; the host (Vector.from) refuses exactly
- *   what the text input refuses; and an admitted input reads as each component's binary32 rounding.
+ *   length its own or about the storage limit, is admitted by pgvector by text, and through real, exactly where a model
+ *   of vector_in, array_to_vector and float8_to_float4's checks finds it holds no fault, and otherwise refused with the
+ *   SQLSTATE of one of its faults, whichever check meets its fault first; the host (Vector.from) refuses exactly what
+ *   the text input refuses; and an admitted input reads as each component's binary32 rounding.
  * - Vector order: PostgreSQL's positions of a batch of vectors of up to three components under ORDER BY v::vector
  *   (ties by position) are the host's under Vector.compare.
  *
@@ -22,6 +23,7 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
+import { assertThat } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Result } from "effect"
 import { jsonText } from "#compiler/core/trusted.ts"
@@ -30,7 +32,7 @@ import { compareRange, rangeText } from "#compiler/scalar/values/range.ts"
 import { Vector } from "#compiler/scalar/values/vector.ts"
 import {
 	batchOf,
-	binaryVerdict,
+	binaryFaults,
 	components,
 	float8ArrayText,
 	hostVector,
@@ -44,7 +46,7 @@ import {
 	vector,
 	vectorTypeOf
 } from "#test/pg/values/carriers.fixtures.ts"
-import { exactVectorText, vectorInVerdict } from "#test/support/pg/vector/support.ts"
+import { exactVectorText, vectorInFaults, verdictOf } from "#test/support/pg/vector/support.ts"
 import { pgErrorFields } from "#test/support/substrate/errors.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 import { orderOf } from "#test/support/unit/values/support.ts"
@@ -254,48 +256,55 @@ export const rangeAndVectorAgreementWithPostgreSQLRefusesWhatPgvectorRefusesByTe
 						)
 
 					const xs = inputOf(sketch)
-					const expected = vectorInVerdict(xs, Option.none())
+					const faults = vectorInFaults(xs, Option.none())
 					const text = yield* answer(
 						`SELECT (($1::text::${vectorType})::real[])::float8[]::text`,
 						exactVectorText(xs)
 					)
-					assert.equal(text.verdict, expected, "the text input")
+					assertThat(
+						text.verdict,
+						verdictOf(faults),
+						"the text input is admitted where it holds no fault, else refused for one of its faults"
+					)
+					const throughReal = binaryFaults(xs)
 					const binary = yield* answer(
 						`SELECT (($1::text::float8[]::real[])::${vectorType})::text`,
 						float8ArrayText(xs)
 					)
-					assert.equal(binary.verdict, binaryVerdict(xs), "the input through real")
+					assertThat(
+						binary.verdict,
+						verdictOf(throughReal),
+						"the input through real is admitted where it holds no fault, else refused for one of its faults"
+					)
 					const host = hostVector(xs)
 					const hostRefuses =
 						!host.ok &&
 						(host.error.reason._tag === "vectorDimensions" ||
 							host.error.reason._tag === "vectorNonFinite")
-					assert.equal(hostRefuses, expected !== "admitted", "the host refuses alike")
-					switch (expected) {
-						case "admitted": {
-							c.note("admitted")
-							assert.deepEqual(
-								pgFloatArray(text.read),
-								Arr.map(xs, Math.fround),
-								"pgvector reads each component as its binary32 rounding"
-							)
-							if (xs.length === vectorMaxDimensions) {
-								c.note("at the storage limit")
-							}
-							if (Arr.some(xs, (x) => x !== 0 && Math.fround(x) === 0)) {
-								c.note("an underflow read as zero")
-							}
-							return
+					assert.equal(hostRefuses, faults.size > 0, "the host refuses alike")
+					if (faults.size === 0) {
+						c.note("admitted")
+						assert.deepEqual(
+							pgFloatArray(text.read),
+							Arr.map(xs, Math.fround),
+							"pgvector reads each component as its binary32 rounding"
+						)
+						if (xs.length === vectorMaxDimensions) {
+							c.note("at the storage limit")
 						}
-						case "22003":
-							c.note("a component past binary32")
-							return
-						case "22000":
-							c.note("a non-finite component")
-							return
-						case "54000":
-							c.note("past the storage limit")
-							return
+						if (Arr.some(xs, (x) => x !== 0 && Math.fround(x) === 0)) {
+							c.note("an underflow read as zero")
+						}
+						return
+					}
+					for (const fault of faults) {
+						c.note(
+							fault === "22003"
+								? "a component past binary32"
+								: fault === "22000"
+									? "a non-finite component"
+									: "past the storage limit"
+						)
 					}
 				}),
 		oracle: {

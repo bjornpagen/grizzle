@@ -554,8 +554,13 @@ export const aVariantsEqualityIsItsIdentity = property.explore(identitySpace, {
 							yield* Effect.gen(function* () {
 								const db = yield* Db.open(o.served.login.roles.app, {})
 								const cells = Arr.map(d.cells, (value, id) => ({ id, value }))
-								yield* writeAnswerOf(
+								const written = yield* writeAnswerOf(
 									db.workload.cells.once({ params: {}, facts: { insert: { Cell: cells } } })
+								)
+								assert.equal(
+									written._tag,
+									Arr.isReadonlyArrayEmpty(cells) ? "unchanged" : "accepted",
+									"every cell is written"
 								)
 								const partition = partitionOf(d.cells)
 								const groups = yield* rowsOf(db.workload.groups.once({ params: {}, facts: {} }))

@@ -2,8 +2,8 @@
 
 import type { Reached } from "@bjornpagen/testing/features"
 import { array, constant, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
-import { Array as Arr, Option } from "effect"
-import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Array as Arr, Option, Record as Rec } from "effect"
+import { ChangeSet, type Witness } from "#compiler/public/changeset.ts"
 import { accumulated, drawn, natural, place, int8 } from "#compiler/public/fields.ts"
 import { param } from "#compiler/public/query.ts"
 import {
@@ -315,13 +315,44 @@ export const factsOf = <const P extends object>(c: Content, stated: P) => ({
 	Ref: Arr.map(c.refs, (target, id) => ({ ...stated, id: BigInt(id), target: BigInt(target) }))
 })
 
-/** The fields each table is read back by, `package` first. */
-export const fieldsOf: Readonly<Record<string, ReadonlyArray<string>>> = {
-	Doc: ["package", "id", "title", "tokens", "attrs"],
-	Token: ["package", "id", "at", "text"],
-	Attr: ["package", "id", "name", "title"],
-	Cell: ["package", "root", "start", "end", "parent", "at", "children", "leaf", "marks", "weight"],
-	Mark: ["package", "root", "start", "name", "v"],
-	Note: ["package", "id", "n", "weight"],
-	Ref: ["package", "id", "target"]
+/**
+ * The witnesses a refusal of a package's content at `pkg` may name, each a row a law refuses: its unmarked node by its
+ * whole key, which Marked refuses, and each note of no weight by its group, its place named as drawn, which Weighed
+ * refuses. A refusal names one of them, whichever of the rows PostgreSQL met first: grizzle states no order across the
+ * rows of a statement or the laws of a stratum.
+ */
+export const refusalWitnessesOf = (c: Content, pkg: string): ReadonlyArray<Witness> => {
+	const unmarked = unmarkedOf(c)
+	return [
+		...(unmarked === undefined
+			? []
+			: [
+					{
+						kind: "key",
+						relation: "Cell",
+						values: { package: pkg, root: unmarked.root, start: unmarked.start }
+					} as const
+				]),
+		...Arr.flatMap(c.notes, (weight, id) =>
+			weight === 0n
+				? [
+						{
+							kind: "drawn",
+							relation: "Note",
+							values: { package: pkg, id: BigInt(id) },
+							drawn: { n: "place" }
+						} as const
+					]
+				: []
+		)
+	]
 }
+
+/** The fields each of Publish's tables is read back by, as the schema declares them, `package` first. */
+export const fieldsOf: Readonly<Record<string, ReadonlyArray<string>>> = Rec.map(
+	Publish.relations,
+	(r: { readonly fields: Readonly<Record<string, unknown>> }): ReadonlyArray<string> => [
+		"package",
+		...Arr.filter(Rec.keys(r.fields), (f) => f !== "package")
+	]
+)

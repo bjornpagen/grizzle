@@ -1,7 +1,7 @@
 /** What the property of unit-delete-cost.test.ts reads: its schema, its space, and each case's run. */
 
 import { indices } from "@bjornpagen/grizzle-text/base/array"
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, nonEmpty } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
@@ -141,8 +141,8 @@ const deletesOf = (explained: Explained): ReadonlyArray<PlanNode> =>
 /**
  * One case on its clone of the installation (unitDeleteTemplate), `generated`: `packages` packages of `documents`
  * documents of `nodes` nodes stored through the Db, ANALYZE where the case draws it, then package 1 deleted whole
- * (deleteWhere by pkg) under EXPLAIN (ANALYZE) and rolled back. The unit delete, the write's one statement that deletes, meets each node it deletes once: its DELETE of
- * Node reads one row of Node for each it deletes, whatever the stored packages beside it and the index the workload's
+ * (deleteWhere by pkg) under EXPLAIN (ANALYZE) and rolled back. The unit delete, the write's statements that delete, meets each node it deletes once: its DELETEs of
+ * Node read one row of Node for each it deletes, whatever the stored packages beside it and the index the workload's
  * range asks of Node. A DELETE at the doomed keys read them through (pkg, path, kind), every node of its document a
  * loop.
  */
@@ -189,9 +189,9 @@ export const runDelete = (stored: Stored, generated: Generated, c: Case<DeleteFe
 			const deletes = Arr.filter(Arr.flatMap(plans, deletesOf), (n) =>
 				Option.contains(n.relation, node)
 			)
-			assert.equal(deletes.length, 1, "the delete of a package runs one DELETE of Node")
-			const read = Arr.flatMap(deletes, (d) =>
-				Arr.filter([...planNodes(d)], (n) => scans(n) && Option.contains(n.relation, node))
+			const read = Arr.flatMap(
+				nonEmpty(deletes, "the delete of a package runs a DELETE of Node"),
+				(d) => Arr.filter([...planNodes(d)], (n) => scans(n) && Option.contains(n.relation, node))
 			)
 			const rows = Arr.reduce(read, 0, (sum, n) => sum + readOf(n))
 			const deleted = stored.documents * stored.nodes

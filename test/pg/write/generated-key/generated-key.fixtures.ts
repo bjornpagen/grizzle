@@ -10,6 +10,7 @@ import {
 	weighted,
 	aimed
 } from "@bjornpagen/testing/gen"
+import { assertThat, containsElement, each, oneOf as among } from "@bjornpagen/testing/matcher"
 import { type Case as PropertyCase } from "@bjornpagen/testing/property"
 import {
 	Array as Arr,
@@ -1234,34 +1235,39 @@ export const keysCase = (taken: SubstrateCase<Generated>, k: Case, c: PropertyCa
 				}
 				assert.deepEqual(afterRows, beforeRows, "a refused write changes nothing")
 				const named = Arr.map(refusedEntries(outcome.refused), names.reported)
-				const [first] = named
-				const met = Arr.findFirst(expected.violations, (v) => v.law === first)
-				if (Option.isNone(met)) {
-					return assert.fail(
-						`the refusal names ${Arr.join(named, ", ")}, a law the write breaks: ${Arr.join(
-							Arr.map(expected.violations, (v) => v.law),
-							", "
-						)}`
-					)
-				}
+				const met = Arr.filter(expected.violations, (v) => named.includes(v.law))
+				const broken = among(Arr.map(expected.violations, (v) => v.law))
+				assertThat(
+					named,
+					outcome.refused.kind === "every" ? each(broken) : containsElement(broken),
+					`the refusal (${outcome.refused.kind}) names ${outcome.refused.kind === "every" ? "only laws" : "a law"} the write breaks`
+				)
 				const witness = outcome.witness
 				if (witness.kind !== "key") {
 					assert.ok(
-						met.value.violators.length === 0 ||
-							(met.value.law === laws.entryKey && nestedClash(k, met.value)),
-						`a refusal by ${met.value.law}, whose violators the write names, reports its key`
+						Arr.some(
+							met,
+							(v) => v.violators.length === 0 || (v.law === laws.entryKey && nestedClash(k, v))
+						),
+						`a refusal by ${Arr.join(
+							Arr.map(met, (v) => v.law),
+							", "
+						)}, whose violators the write names, reports their key`
 					)
 				} else {
-					const named = [...met.value.violators, ...met.value.unmatched]
+					const facts = Arr.flatMap(met, (v) => [...v.violators, ...v.unmatched])
 					assert.ok(
 						Arr.some(
-							named,
+							facts,
 							(x) => x.relation === witness.relation && sameValues(witness.values, x.values)
 						),
-						`the witness ${Formatter.format(witness)} names a fact breaking ${met.value.law} by its key, one of ${Formatter.format(named)}`
+						`the witness ${Formatter.format(witness)} names a fact breaking ${Arr.join(
+							Arr.map(met, (v) => v.law),
+							", "
+						)} by its key, one of ${Formatter.format(facts)}`
 					)
 				}
-				for (const note of refusalNotes(k, laws, before, [met.value])) {
+				for (const note of refusalNotes(k, laws, before, met)) {
 					c.note(note)
 				}
 				return

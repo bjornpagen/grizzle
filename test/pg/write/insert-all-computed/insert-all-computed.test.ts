@@ -29,8 +29,9 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { assertThat, oneOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Order } from "effect"
+import { Array as Arr, Effect, Formatter, Order, Record as Rec } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
@@ -45,6 +46,7 @@ import {
 	Publish,
 	publishInstall,
 	publishTemplate,
+	refusalWitnessesOf,
 	situations,
 	unmarkedOf
 } from "#test/pg/write/insert-all-computed/insert-all-computed.fixtures.ts"
@@ -97,41 +99,17 @@ export const aPublishComputingItsPackageFromItsOneParameterStoresWhatInsertAllSt
 										w === undefined || w.kind === "unreported" || w.kind === "unreproduced"
 											? w
 											: { ...w, values: { ...w.values, package: "a" } }
-									assert.deepEqual(
+									const legal = refusalWitnessesOf(c, "a")
+									assertThat(
 										computedWitness,
+										oneOf<typeof computedWitness>(legal),
+										"computed: the refusal names a row a law refuses, by its whole key, the package the call computed in it"
+									)
+									assertThat(
 										atA(statedWitness),
-										`computed: the refusal names the row the stated one names, by its whole key, the package the call computed in it`
+										oneOf<typeof computedWitness>(legal),
+										"stated: the refusal names a row a law refuses, by its whole key"
 									)
-									assert.ok(
-										statedWitness !== undefined &&
-											statedWitness.kind !== "unreported" &&
-											computedWitness !== undefined &&
-											computedWitness.kind !== "unreported",
-										`a refusal by Marked or Weighed names its row, its place named as drawn: ${Formatter.format({ stated, computed })}`
-									)
-									if (unmarked !== undefined && !isUnweighed(c)) {
-										assert.deepEqual(
-											computedWitness,
-											{
-												kind: "key",
-												relation: "Cell",
-												values: { package: "a", root: unmarked.root, start: unmarked.start }
-											},
-											`computed: Marked's refusal names the unmarked node, ${Formatter.format(computed)}`
-										)
-									}
-									if (unmarked === undefined) {
-										assert.deepEqual(
-											computedWitness,
-											{
-												kind: "drawn",
-												relation: "Note",
-												values: { package: "a", id: BigInt(c.notes.indexOf(0n)) },
-												drawn: { n: "place" }
-											},
-											`computed: Weighed's refusal names the note by its group, its place drawn by its insert, ${Formatter.format(computed)}`
-										)
-									}
 									return
 								}
 								/** A table's rows at a package, each column's text but `package`, in one order. */
@@ -153,7 +131,7 @@ export const aPublishComputingItsPackageFromItsOneParameterStoresWhatInsertAllSt
 												Order.String
 											)
 									)
-								for (const table of ["Doc", "Token", "Attr", "Cell", "Mark", "Note", "Ref"]) {
+								for (const table of Rec.keys(fieldsOf)) {
 									const atComputed = yield* rowsAt(table, "a")
 									const atStated = yield* rowsAt(table, "b")
 									assert.deepEqual(

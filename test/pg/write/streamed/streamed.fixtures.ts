@@ -7,6 +7,7 @@ import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
 import { fixtureOf } from "#bench/query/support/kit.ts"
 import { openFull } from "#bench/write/support/writes.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
+import { snapshotGuardName } from "#compiler/physical/ddl/ledger.ts"
 import { accumulated, drawn, natural, int8 } from "#compiler/public/fields.ts"
 import {
 	check,
@@ -279,8 +280,9 @@ export const runStreamed = (c: Streamed, generated: Generated, k: Case<StreamedF
 				)
 			}
 			/**
-			 * How many Db transactions the case's database began so far: its prologue's calls, each the guard's, read on the
-			 * owner database, which holds pg_stat_statements' view, as every role's statements' reader.
+			 * How many Db transactions the case's database began so far: its prologue's calls, each the guard's, named as the
+			 * installation names it (physical/ddl/ledger.ts snapshotGuardName), read on the owner database, which holds
+			 * pg_stat_statements' view, as every role's statements' reader.
 			 */
 			const statistics = yield* openSession(substrate.cluster, {
 				database: pgCluster.owner,
@@ -293,8 +295,8 @@ export const runStreamed = (c: Streamed, generated: Generated, k: Case<StreamedF
 			)
 			const transactions = Effect.map(
 				statistics.values(
-					"SELECT coalesce(sum(s.calls), 0)::int8::text FROM public.pg_stat_statements AS s JOIN pg_catalog.pg_database AS d ON d.oid = s.dbid WHERE d.datname = $1::text AND s.toplevel AND s.query LIKE '%__snapshot_guard%'",
-					[substrate.database]
+					"SELECT coalesce(sum(s.calls), 0)::int8::text FROM public.pg_stat_statements AS s JOIN pg_catalog.pg_database AS d ON d.oid = s.dbid WHERE d.datname = $1::text AND s.toplevel AND pg_catalog.strpos(s.query, $2::text) > 0",
+					[substrate.database, snapshotGuardName]
 				),
 				(rows) => Number(rows[0]?.[0] ?? 0)
 			)
