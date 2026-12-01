@@ -547,11 +547,18 @@ const keyOf = (
 					new Set()
 				)
 			: undefined
-	return learned === undefined ||
-		heldWithin(learned).some((h) => h.under.kind === "unit" && h.under.unit === place.unit)
+	return learned === undefined || foundUnder(learned, place.unit)
 		? { kind: "missing", fields: heldBy(place) }
 		: { kind: "site", sites: [learned] }
 }
+
+/**
+ * Whether a lookup site is read under the very unit `unit` it keys, its own lookup or one its key is found by
+ * (heldWithin): no site of `unit`, since the call would take `unit` at a key it learns only under `unit` at another, an
+ * order no call can keep (lockOrder's cycle of one).
+ */
+const foundUnder = (site: LookupSite, unit: string): boolean =>
+	heldWithin(site).some((h) => h.under.kind === "unit" && h.under.unit === unit)
 
 /**
  * What a read binds its relation's field `field` to: its group's binding of the field; else the binding of a law column
@@ -598,8 +605,10 @@ const everyChoice = (
 
 /**
  * The lookup of `lookup` as a key site, its rows' `columns` the unit key's: `held` of a unit's rows it binds the
- * unit's whole key of, whatever its mode, since every write of a unit's rows borrows the unit exclusively, so no other
- * call inserts, changes or deletes one while the call holds it: one row at a whole declared key that covers the unit's
+ * unit's whole key of, or of such a unit's family member rows it binds the whole key of its owner's unit at
+ * (writtenPlaces, its own unit's place first), whatever its mode, since every write of a unit's rows borrows the unit exclusively, and every
+ * write of a member writes its owner's row at its group, so no other call inserts, changes or deletes one while the call
+ * holds it: one row at a whole declared key that covers the unit's
  * key, else the set of rows its fixed fields read there, each value found a key of its own, as an input's rows are;
  * `learned`
  * of an immutable fact or a relation no role writes, read positively where every probe above it is neutral (its base
@@ -633,14 +642,17 @@ const lookupSite = (
 					bound.map((b) => b.field)
 				)
 	const point = declared?.flatMap((field) => bound.filter((b) => b.field === field))
-	const place = at.units.get(relation)
-	if (place !== undefined) {
-		const covers = (key: ReadonlyArray<KeyField>): boolean =>
-			place.fields.every((f) => key.some((k) => k.field === f.field))
-		const key = point !== undefined && covers(point) ? point : covers(bound) ? bound : undefined
-		return key !== undefined && isNonEmpty(key)
-			? { kind: "held", relation, key, columns, under: { kind: "unit", unit: place.unit } }
-			: undefined
+	const places = at.units.has(relation) ? writtenPlaces(at, relation) : []
+	if (isNonEmpty(places)) {
+		const held = places.flatMap((place): ReadonlyArray<LookupSite> => {
+			const covers = (key: ReadonlyArray<KeyField>): boolean =>
+				place.fields.every((f) => key.some((k) => k.field === f.field))
+			const key = point !== undefined && covers(point) ? point : covers(bound) ? bound : undefined
+			return key !== undefined && isNonEmpty(key)
+				? [{ kind: "held", relation, key, columns, under: { kind: "unit", unit: place.unit } }]
+				: []
+		})
+		return held[0]
 	}
 	return point === undefined ||
 		!isNonEmpty(point) ||
@@ -712,7 +724,9 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 		}
 		held.keys.set(siteText(site), site)
 		for (const lookup of heldWithin(site)) {
-			const under = at.units.get(lookup.relation)
+			const under = writtenPlaces(at, lookup.relation).find(
+				(p) => lookup.under.kind === "unit" && p.unit === lookup.under.unit
+			)
 			if (under !== undefined) {
 				take(under.unit, "shared", { kind: "bound", fields: siteUnder(lookup, under) })
 			}
@@ -750,7 +764,19 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			const keys = writtenKeys(statement, w.relation, w.keyedBy).map((p) =>
 				keyOf(at, reach, siteOf(member, p), place)
 			)
-			const bound = keys.flatMap((k) => (k.kind === "site" ? k.sites : []))
+			const stated = keys.flatMap((k) => (k.kind === "site" ? k.sites : []))
+			/**
+			 * Where its reads bind no key of the unit, the unit's keys their rows hold, each read a held lookup of the
+			 * written relation itself at a whole key of another unit every writer of its rows borrows exclusively there (its
+			 * family owner's, lookupSite): those rows change under that unit alone, so the keys the lookup finds are every
+			 * key of the unit the write's rows sit at.
+			 */
+			const bound = isNonEmpty(stated)
+				? stated
+				: writtenKeys(statement, w.relation, w.keyedBy).flatMap((p) => {
+						const found = lookupSite(at, reach, siteOf(member, p), heldBy(place), new Set())
+						return found?.kind === "held" && !foundUnder(found, place.unit) ? [found] : []
+					})
 			if (!isNonEmpty(bound)) {
 				const [first] = keys
 				faults.push({

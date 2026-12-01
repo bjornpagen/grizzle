@@ -92,8 +92,8 @@ export const aMemberWhoseKeyARowAnotherReadFindsHoldsBorrowsAtThatRowsFieldLearn
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original:
-					'\t\theldWithin(learned).some((h) => h.under.kind === "unit" && h.under.unit === place.unit)\n',
-				replacement: "\t\tfalse\n",
+					'\theldWithin(site).some((h) => h.under.kind === "unit" && h.under.unit === unit)\n',
+				replacement: "\tfalse\n",
 				why: "A lookup read under the very unit it keys is a site: the buddy's score is read at a key held under Learner keying Learner, a cycle of one the lock order refuses for the whole installation (metis's student admitOwnEvents, its PlayerSession found at the clerk's person, keyed the event's Learner read until the earliest lookup was taken), where the rules leave the one read's key."
 			},
 			{
