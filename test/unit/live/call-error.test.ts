@@ -61,9 +61,9 @@ import { assert, assertVariant, unorderedEqual } from "@bjornpagen/testing/asser
 import { word } from "@bjornpagen/testing/dictionary"
 import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
-import { assertThat, fieldsAre } from "@bjornpagen/testing/matcher"
+import { assertThat, fieldsAre, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Order, String as Str } from "effect"
+import { Array as Arr, Effect, Formatter, String as Str } from "effect"
 import { applyCallError, readCallError, readings } from "#adapter/live/call-error.ts"
 import type { ParamPlace } from "#compiler/core/identity.ts"
 import { type CallError, type FailureSource, failures } from "#compiler/live/events.ts"
@@ -253,9 +253,11 @@ export const everySourcesReadingReadsItsFailuresAsExactlyTheKindsTheEventModelGi
 		check: (_, c: Case<FailureSource>) => (source) =>
 			Effect.sync(() => {
 				const reading: ReadonlyArray<string> = readings[source]
-				const read = Arr.sort(Arr.dedupe(reading), Order.String)
-				const given = Arr.sort(Arr.dedupe(failures[source]), Order.String)
-				assert.deepEqual(read, given, `the reading of ${source}`)
+				assertThat(
+					Arr.dedupe(reading),
+					setOf<string>(Arr.dedupe(failures[source])),
+					`the reading of ${source}`
+				)
 				c.note(source)
 			}),
 		oracle: {

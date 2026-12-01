@@ -12,7 +12,8 @@ import {
 	string,
 	weighted
 } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, Order, String as Str } from "effect"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
+import { Array as Arr, Effect, String as Str } from "effect"
 import { isRecord } from "#compiler/core/record.ts"
 import { trustedJson } from "#compiler/core/trusted.ts"
 import { type CallErrorKind, callErrors } from "#compiler/live/index.ts"
@@ -350,9 +351,9 @@ export const refusedAs = (
 		["text/event-stream", "no-cache", "no"],
 		`every answer is an unbuffered event stream\n${printed()}`
 	)
-	assert.deepEqual(
-		Arr.sort([...read.fields], Order.String),
-		["data", "event"],
+	assertThat(
+		read.fields,
+		setOf(["data", "event"]),
 		`no event carries an id or a retry\n${printed()}`
 	)
 	assert.deepEqual(

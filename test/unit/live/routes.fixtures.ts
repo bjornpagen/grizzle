@@ -1,7 +1,8 @@
 /** What the properties of routes.test.ts read: its spaces, models and helpers. */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { Result as Answered, Array as Arr, Effect, Formatter, String as Str } from "effect"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
+import { Result as Answered, Array as Arr, Effect, Formatter } from "effect"
 import { served } from "#adapter/public/layer.ts"
 import { httpRoutes } from "#http/index.ts"
 import { type LawLevel } from "#test/support/oracle/public/laws.ts"
@@ -84,14 +85,9 @@ export const routesOf = (
 			role: route.role,
 			program: route.program
 		}))
-		const inOrder = (routes: ReadonlyArray<ExpectedRoute>) =>
-			Arr.sort(
-				Arr.map(routes, (r) => `${r.line} ${r.login} ${r.role} ${r.program}`),
-				Str.Order
-			)
-		assert.deepEqual(
-			inOrder(actual),
-			inOrder(expectedRoutes(shapes)),
+		assertThat<ReadonlyArray<ExpectedRoute>>(
+			actual,
+			setOf(expectedRoutes(shapes)),
 			`the route table is the login's served members\n${printed()}`
 		)
 		for (const shape of shapes) {

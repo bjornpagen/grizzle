@@ -12,6 +12,7 @@ import {
 	shuffled,
 	weighted
 } from "@bjornpagen/testing/gen"
+import { assertThat, fieldsAre, multisetOf } from "@bjornpagen/testing/matcher"
 import { Array as Arr, Option, Order, Record as Rec, Result } from "effect"
 import {
 	alterationStatement,
@@ -232,19 +233,20 @@ const intCell = (row: ReadonlyMap<string, Cell>, column: string): bigint => {
 	return cell.value.value
 }
 
-/** Each row of a relation the model holds, as `text` reads it, sorted. */
+/** Each row of a relation the model holds, as `text` reads it: a multiset, the rows in no order. */
 const rowsOf = (
 	m: Migration,
 	state: State,
 	relation: string,
 	text: (cell: (column: string) => bigint) => string
 ): ReadonlyArray<string> =>
-	Arr.sort(
-		Arr.map(defined(state.tables.get(tableOf(m.second, relation))).rows, (row) =>
-			text((column) => intCell(row, column))
-		),
-		Order.String
+	Arr.map(defined(state.tables.get(tableOf(m.second, relation))).rows, (row) =>
+		text((column) => intCell(row, column))
 	)
+
+/** Parts of a model's rows read as texts, each part the multiset of `expected`'s part of its name, in any order. */
+const rowsAre = <K extends string>(expected: Readonly<Record<K, ReadonlyArray<string>>>) =>
+	fieldsAre(Rec.map(expected, (rows) => multisetOf(rows)))
 
 const SUM: FoldMonoid = { name: "sum", least: 0n }
 
@@ -299,32 +301,26 @@ const copiesExpected = (
 	owners: ReadonlyArray<number>,
 	stored: ReadonlyArray<Stored>
 ): ReadonlyArray<string> =>
-	Arr.sort(
-		Arr.flatMap(c.copies, (k) =>
-			Arr.map(k.on === "member" ? Arr.map(stored, (m) => m.key) : owners, (row) =>
-				copyText(k.field, row, k.value(stored, row))
-			)
-		),
-		Order.String
+	Arr.flatMap(c.copies, (k) =>
+		Arr.map(k.on === "member" ? Arr.map(stored, (m) => m.key) : owners, (row) =>
+			copyText(k.field, row, k.value(stored, row))
+		)
 	)
 
 /** What the migrated model holds of a fold case's copies. */
 const copiesObserved = (c: FoldCase, state: State): ReadonlyArray<string> => {
 	const second = c.migration.second
-	return Arr.sort(
-		Arr.flatMap(c.copies, (k) => {
-			const relation = k.on === "member" ? c.member : c.owner
-			const key = k.on === "member" ? c.key : "id"
-			return rowsOf(c.migration, state, relation, (cell) =>
-				copyText(
-					k.field,
-					cell(fieldColumn(second, relation, key)),
-					cell(fieldColumn(second, relation, k.field))
-				)
+	return Arr.flatMap(c.copies, (k) => {
+		const relation = k.on === "member" ? c.member : c.owner
+		const key = k.on === "member" ? c.key : "id"
+		return rowsOf(c.migration, state, relation, (cell) =>
+			copyText(
+				k.field,
+				cell(fieldColumn(second, relation, key)),
+				cell(fieldColumn(second, relation, k.field))
 			)
-		}),
-		Order.String
-	)
+		)
+	})
 }
 
 /**
@@ -367,22 +363,16 @@ const foldExpectedBy = (
 	)
 	const byKey = new Map(Arr.map(stored, (m) => [m.key, m] as const))
 	return {
-		members: Arr.sort(
-			Arr.map(reference.rows, (r) =>
-				memberText(
-					readBy(defined(byKey.get(r.member), "a stored member")),
-					r.at,
-					r.next,
-					Arr.headNonEmpty(r.before),
-					Arr.headNonEmpty(r.after)
-				)
-			),
-			Order.String
+		members: Arr.map(reference.rows, (r) =>
+			memberText(
+				readBy(defined(byKey.get(r.member), "a stored member")),
+				r.at,
+				r.next,
+				Arr.headNonEmpty(r.before),
+				Arr.headNonEmpty(r.after)
+			)
 		),
-		owners: Arr.sort(
-			Arr.map(reference.owners, (o) => `${o.owner}: ${o.count} ${Arr.headNonEmpty(o.end)}`),
-			Order.String
-		)
+		owners: Arr.map(reference.owners, (o) => `${o.owner}: ${o.count} ${Arr.headNonEmpty(o.end)}`)
 	}
 }
 
@@ -641,24 +631,21 @@ const addsConstraint = (s: SqlStatement): boolean =>
 const statementsOf = (steps: ReadonlyArray<PlanStep>): ReadonlyArray<SqlStatement> =>
 	Arr.flatMap(steps, stepStatements)
 
-/** The columns the plan adds under a placeholder default, or drops the default of, sorted. */
+/** The columns the plan adds under a placeholder default, or drops the default of, in plan order. */
 const defaultColumns = (
 	steps: ReadonlyArray<PlanStep>,
 	kind: "addColumnDefault" | "dropDefault"
 ): ReadonlyArray<string> =>
-	Arr.sort(
-		Arr.flatMap(statementsOf(steps), (s) =>
-			s.kind === "alterTable"
-				? Arr.flatMap(s.actions, (a) =>
-						a.kind === "addColumnDefault" && kind === "addColumnDefault"
-							? [a.column.name]
-							: a.kind === "dropDefault" && kind === "dropDefault"
-								? [a.column]
-								: []
-					)
-				: []
-		),
-		Order.String
+	Arr.flatMap(statementsOf(steps), (s) =>
+		s.kind === "alterTable"
+			? Arr.flatMap(s.actions, (a) =>
+					a.kind === "addColumnDefault" && kind === "addColumnDefault"
+						? [a.column.name]
+						: a.kind === "dropDefault" && kind === "dropDefault"
+							? [a.column]
+							: []
+				)
+			: []
 	)
 
 /** The drawn columns of a fold family: its index, successor, count, its plane's before, after and end, and its copies. */
@@ -666,20 +653,17 @@ const foldColumns = (c: FoldCase): ReadonlyArray<string> => {
 	const second = c.migration.second
 	const family: Family = defined(second.laws.families[0])
 	const plane = defined(defined(family.folds[0]).planes[0])
-	return Arr.sort(
-		[
-			columnOf(family.shape.index),
-			family.next,
-			columnOf(plane.before),
-			columnOf(plane.after),
-			family.count.column,
-			plane.end.column,
-			...Arr.map(c.copies, (k) =>
-				fieldColumn(second, k.on === "member" ? c.member : c.owner, k.field)
-			)
-		],
-		Order.String
-	)
+	return [
+		columnOf(family.shape.index),
+		family.next,
+		columnOf(plane.before),
+		columnOf(plane.after),
+		family.count.column,
+		plane.end.column,
+		...Arr.map(c.copies, (k) =>
+			fieldColumn(second, k.on === "member" ? c.member : c.owner, k.field)
+		)
+	]
 }
 
 /** The plan's order of a backfill: every drawn column added under its placeholder in Structure, no placeholder asked
@@ -695,14 +679,14 @@ const assertBackfillOrder = (m: Migration, columns: ReadonlyArray<string>): void
 		),
 		"no drawn or accumulated field asks the reviewer for a value"
 	)
-	assert.deepEqual(
+	assertThat(
 		defaultColumns(steps, "addColumnDefault"),
-		columns,
+		multisetOf(columns),
 		"each drawn column is added under its placeholder"
 	)
-	assert.deepEqual(
+	assertThat(
 		defaultColumns(steps, "dropDefault"),
-		columns,
+		multisetOf(columns),
 		"each placeholder default is dropped"
 	)
 	assert.ok(Arr.every(slotsOf(steps, addsDefault), (slot) => slot === "structure"))
@@ -919,9 +903,9 @@ const judgeStoredKey = (
 	const k = storedKeyCases[fate]
 	const ids = ownersOf(owners)
 	const state = migrated(k.stored.migration, foldRows(k.stored, ids, stored))
-	assert.deepEqual(
+	assertThat(
 		foldObserved(k.after, state),
-		foldExpectedBy(ids, stored, k.readBy, k.after.stepped)
+		rowsAre(foldExpectedBy(ids, stored, k.readBy, k.after.stepped))
 	)
 	assertFresh(k.after.migration, state)
 	assertBackfillOrder(k.after.migration, foldColumns(k.after))
@@ -1020,14 +1004,8 @@ const concatExpected = (owners: ReadonlyArray<number>, tokens: ReadonlyArray<Sto
 		return { tokens: texts, attr: `${attr}: ${mine.length} ${end}` }
 	})
 	return {
-		tokens: Arr.sort(
-			Arr.flatMap(rows, (r) => r.tokens),
-			Order.String
-		),
-		attrs: Arr.sort(
-			Arr.map(rows, (r) => r.attr),
-			Order.String
-		)
+		tokens: Arr.flatMap(rows, (r) => r.tokens),
+		attrs: Arr.map(rows, (r) => r.attr)
 	}
 }
 
@@ -1038,21 +1016,15 @@ const concatObserved = (state: State) => {
 	const plane = defined(defined(fam.folds[0]).planes[0])
 	const rows = (relation: string) => defined(state.tables.get(tableOf(second, relation))).rows
 	return {
-		tokens: Arr.sort(
-			Arr.map(
-				rows("Token"),
-				(row) =>
-					`${cellText(row, fieldColumn(second, "Token", "token"))}@${cellText(row, columnOf(fam.shape.index))} ${cellText(row, columnOf(plane.before))}→${cellText(row, columnOf(plane.after))}`
-			),
-			Order.String
+		tokens: Arr.map(
+			rows("Token"),
+			(row) =>
+				`${cellText(row, fieldColumn(second, "Token", "token"))}@${cellText(row, columnOf(fam.shape.index))} ${cellText(row, columnOf(plane.before))}→${cellText(row, columnOf(plane.after))}`
 		),
-		attrs: Arr.sort(
-			Arr.map(
-				rows("Attr"),
-				(row) =>
-					`${cellText(row, fieldColumn(second, "Attr", "id"))}: ${cellText(row, fam.count.column)} ${cellText(row, plane.end.column)}`
-			),
-			Order.String
+		attrs: Arr.map(
+			rows("Attr"),
+			(row) =>
+				`${cellText(row, fieldColumn(second, "Attr", "id"))}: ${cellText(row, fam.count.column)} ${cellText(row, plane.end.column)}`
 		)
 	}
 }
@@ -1375,17 +1347,11 @@ const slotText = (member: bigint | number, at: bigint | number, next: bigint | n
 /** What a family with no fold holds over the stored rows: each owner's members in key order, numbered from 0, each
  * with its successor, the slot after it below the count and its own slot at the last, and each owner's count. */
 const slotsExpected = (owners: ReadonlyArray<number>, stored: ReadonlyArray<Stored>) => ({
-	members: Arr.sort(
-		Arr.flatMap(owners, (owner) => {
-			const mine = ownedBy(stored, owner)
-			return Arr.map(mine, (m, at) => slotText(m.key, at, at + 1 < mine.length ? at + 1 : at))
-		}),
-		Order.String
-	),
-	owners: Arr.sort(
-		Arr.map(owners, (owner) => `${owner}: ${ownedBy(stored, owner).length}`),
-		Order.String
-	)
+	members: Arr.flatMap(owners, (owner) => {
+		const mine = ownedBy(stored, owner)
+		return Arr.map(mine, (m, at) => slotText(m.key, at, at + 1 < mine.length ? at + 1 : at))
+	}),
+	owners: Arr.map(owners, (owner) => `${owner}: ${ownedBy(stored, owner).length}`)
 })
 
 /** What the migrated model holds of a family with no fold: each member's slot and successor, each owner's count. */
@@ -1424,10 +1390,7 @@ const keyOrderSlots = (
 	owners: ReadonlyArray<number>,
 	stored: ReadonlyArray<Stored>
 ): ReadonlyArray<string> =>
-	Arr.sort(
-		Arr.flatMap(owners, (owner) => Arr.map(ownedBy(stored, owner), (m, at) => `${m.key}@${at}`)),
-		Order.String
-	)
+	Arr.flatMap(owners, (owner) => Arr.map(ownedBy(stored, owner), (m, at) => `${m.key}@${at}`))
 
 /**
  * The keyed tree drafted from the stored tree rooted at its document (test/support/migrate/keyed-tree.ts docTree): its
@@ -1704,35 +1667,27 @@ const judgePlaces = (
 				" "
 			)
 		)
-	assert.deepEqual(
+	assertThat(
 		read("Session", ["child", "item", "stage", "n"]),
-		Arr.sort(
-			Arr.map(stored, (s) => `${s.child} ${s.item} ${s.stage} ${placeOf(s)}`),
-			Order.String
-		),
+		multisetOf(Arr.map(stored, (s) => `${s.child} ${s.item} ${s.stage} ${placeOf(s)}`)),
 		"each session's place is the count of its child's sessions of its item at an earlier stage"
 	)
-	assert.deepEqual(
+	assertThat(
 		read("Attempt", ["child", "item", "n", "at"]),
-		Arr.sort(
-			Arr.map(
-				attempts,
-				(a) => `${a.session.child} ${a.session.item} ${placeOf(a.session)} ${a.at}`
-			),
-			Order.String
+		multisetOf(
+			Arr.map(attempts, (a) => `${a.session.child} ${a.session.item} ${placeOf(a.session)} ${a.at}`)
 		),
 		"each attempt holds its session's place, which its containment carries"
 	)
-	assert.deepEqual(
+	assertThat(
 		read("Value", ["child", "item", "n", "at", "v"]),
-		Arr.sort(
+		multisetOf(
 			Arr.flatMap(attempts, (a) =>
 				upTo(
 					a.values,
 					(v) => `${a.session.child} ${a.session.item} ${placeOf(a.session)} ${a.at} ${v}`
 				)
-			),
-			Order.String
+			)
 		),
 		"each value holds its attempt's place, which its containment carries"
 	)
@@ -1880,12 +1835,9 @@ export const judgeClocked = (c: Clocked): void => {
 	])
 	const column = (name: string) => fieldColumn(m.second, "SignIn", name)
 	const value = c.head === "clock" ? `${modelInstant.micros}` : "0"
-	assert.deepEqual(
+	assertThat(
 		rowsOf(m, state, "SignIn", (cell) => `${cell(column("user"))} ${cell(column(field))}`),
-		Arr.sort(
-			Arr.map(c.users, (user) => `${user} ${value}`),
-			Order.String
-		),
+		multisetOf(Arr.map(c.users, (user) => `${user} ${value}`)),
 		"every stored sign-in takes the migration's one value of its head"
 	)
 	assertFresh(m, state)
@@ -2249,7 +2201,10 @@ const judgeReshapedFold = (r: Reshaped, owners: number, stored: ReadonlyArray<St
 		r.reshaped.migration,
 		migrated(r.drawn.migration, foldRows(r.drawn, ids, stored))
 	)
-	assert.deepEqual(foldObserved(r.reshaped, state), foldExpected(ids, stored, r.reshaped.stepped))
+	assertThat(
+		foldObserved(r.reshaped, state),
+		rowsAre(foldExpected(ids, stored, r.reshaped.stepped))
+	)
 	assertFresh(r.reshaped.migration, state)
 }
 
@@ -2260,15 +2215,15 @@ export const judgeBackfill = (b: Backfill): void => {
 			const c = foldCaseOf(b.family)
 			const owners = ownersOf(b.owners)
 			const state = migrated(c.migration, foldRows(c, owners, b.stored))
-			assert.deepEqual(foldObserved(c, state), foldExpected(owners, b.stored, c.stepped))
-			assert.deepEqual(copiesObserved(c, state), copiesExpected(c, owners, b.stored))
+			assertThat(foldObserved(c, state), rowsAre(foldExpected(owners, b.stored, c.stepped)))
+			assertThat(copiesObserved(c, state), multisetOf(copiesExpected(c, owners, b.stored)))
 			assertFresh(c.migration, state)
 			assertBackfillOrder(c.migration, foldColumns(c))
 			return
 		}
 		case "concat": {
 			const state = concatMigrated(ownersOf(b.owners), b.tokens)
-			assert.deepEqual(concatObserved(state), concatExpected(ownersOf(b.owners), b.tokens))
+			assertThat(concatObserved(state), rowsAre(concatExpected(ownersOf(b.owners), b.tokens)))
 			assertFresh(concatCase.migration, state)
 			assertBackfillOrder(concatCase.migration, foldColumns(concatCase))
 			return
@@ -2279,7 +2234,7 @@ export const judgeBackfill = (b: Backfill): void => {
 			const state = migrated(m, [{ relation: "Owner", rows: Arr.map(owners, (id) => ({ id })) }])
 			const family: Family = defined(m.second.laws.families[0])
 			const plane = defined(defined(family.folds[0]).planes[0])
-			assert.deepEqual(
+			assertThat(
 				rowsOf(
 					m,
 					state,
@@ -2287,10 +2242,7 @@ export const judgeBackfill = (b: Backfill): void => {
 					(cell) =>
 						`${cell(fieldColumn(m.second, "Owner", "id"))}: ${cell(family.count.column)} ${cell(plane.end.column)}`
 				),
-				Arr.sort(
-					Arr.map(owners, (id) => `${id}: 0 0`),
-					Order.String
-				),
+				multisetOf(Arr.map(owners, (id) => `${id}: 0 0`)),
 				"every owner keeps the empty family's values"
 			)
 			assertFresh(m, state)
@@ -2339,11 +2291,11 @@ export const judgeBackfill = (b: Backfill): void => {
 				k.reshaped.migration,
 				migrated(k.drawn.migration, foldRows(k.drawn, owners, b.stored))
 			)
-			assert.deepEqual(slotsObserved(k.reshaped, state), slotsExpected(owners, b.stored))
+			assertThat(slotsObserved(k.reshaped, state), rowsAre(slotsExpected(owners, b.stored)))
 			if (b.change === "ordered to counted") {
-				assert.deepEqual(
+				assertThat(
 					callerIndexObserved(k.reshaped, state),
-					keyOrderSlots(owners, b.stored),
+					multisetOf(keyOrderSlots(owners, b.stored)),
 					"the index its caller now writes keeps the values the family drew"
 				)
 			}
@@ -2435,16 +2387,15 @@ const assertRemoved = (
 	for (const r of stored) {
 		const fields = Arr.flatMap(r.rows, (row) => Rec.keys(row))
 		const heading = Arr.dedupe(fields)
-		assert.deepEqual(
+		assertThat(
 			valuesOf(m, removed, r.relation, heading),
-			Arr.sort(
+			multisetOf(
 				Arr.map(r.rows, (row) =>
 					Arr.join(
 						Arr.map(heading, (f) => String(row[f])),
 						","
 					)
-				),
-				Order.String
+				)
 			),
 			`${r.relation} keeps its stored rows`
 		)
@@ -2489,9 +2440,9 @@ export const judgeReversal = (r: Reversal): void => {
 							","
 						)
 					)
-				assert.deepEqual(
+				assertThat(
 					read(left),
-					read(before),
+					multisetOf(read(before)),
 					`${relation} keeps its drawn values as the caller's`
 				)
 			}
@@ -2508,13 +2459,13 @@ export const judgeReversal = (r: Reversal): void => {
 				}
 			])
 			const drawnCase: FoldCase = { migration: toDrawn, ...countedNames }
-			assert.deepEqual(
+			assertThat(
 				foldObserved(drawnCase, state),
-				foldExpected(owners, r.stored, drawnCase.stepped)
+				rowsAre(foldExpected(owners, r.stored, drawnCase.stepped))
 			)
-			assert.deepEqual(
+			assertThat(
 				copiesObserved(drawnCase, state),
-				copiesExpected(drawnCase, owners, r.stored)
+				multisetOf(copiesExpected(drawnCase, owners, r.stored))
 			)
 			assertFresh(toDrawn, state)
 		}

@@ -14,9 +14,10 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
+import { assertThat, fieldsAre, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { syntaxDiagnosticsOf } from "@bjornpagen/testing/syntax"
-import { Array as Arr, Cause, Effect, Exit, Option, Order, String as Str } from "effect"
+import { Array as Arr, Cause, Effect, Exit, Option, String as Str } from "effect"
 import { format } from "oxfmt"
 import {
 	caseGen,
@@ -66,34 +67,31 @@ export const domainModule = property.explore(caseGen, {
 			const exported = yield* parsedExports(file.content)
 			const reachable = reachableFrom(drawnCase.definitions, drawnCase.roots)
 			k.noteAll(featuresOf(drawnCase, identifiers, reachable, file.content))
-			const names = Arr.sort(
-				Arr.getSomes(Arr.map(reachable, (key) => Option.fromUndefinedOr(identifiers.get(key)))),
-				Order.String
+			const names = Arr.getSomes(
+				Arr.map(reachable, (key) => Option.fromUndefinedOr(identifiers.get(key)))
 			)
-			assert.deepEqual(
-				{
-					path: file.path,
-					reordered: again.content,
-					formatted: formatted.code,
-					syntax: syntax.length,
-					exported: Arr.sort(
-						Arr.map(exported.constants, (constant) => constant.name),
-						Order.String
-					),
-					types: Arr.sort(exported.types, Order.String),
-					outOfOrder: outOfOrder(exported.constants),
-					annotations: Str.includes(SENTINEL)(file.content)
-				},
-				{
+			const emittedModule = {
+				path: file.path,
+				reordered: again.content,
+				formatted: formatted.code,
+				syntax: syntax.length,
+				exported: Arr.map(exported.constants, (constant) => constant.name),
+				types: exported.types,
+				outOfOrder: outOfOrder(exported.constants),
+				annotations: Str.includes(SENTINEL)(file.content)
+			}
+			assertThat(
+				emittedModule,
+				fieldsAre<typeof emittedModule>({
 					path: "src/domain/schemas.ts",
 					reordered: file.content,
 					formatted: file.content,
 					syntax: 0,
-					exported: names,
-					types: names,
+					exported: setOf<string>(names),
+					types: setOf<string>(names),
 					outOfOrder: [],
 					annotations: false
-				}
+				})
 			)
 		}),
 	oracle: {

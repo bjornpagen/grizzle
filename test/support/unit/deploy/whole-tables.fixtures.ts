@@ -2,7 +2,8 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Gen } from "@bjornpagen/testing/gen"
-import { Array as Arr, Order, Record as Rec } from "effect"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
+import { Array as Arr, Record as Rec } from "effect"
 import { noDeclarations } from "#compiler/deploy/diff/plan.ts"
 import { draftMigration } from "#compiler/deploy/render/generate.ts"
 import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
@@ -145,9 +146,9 @@ export const judgedWhole = (spec: FillSpec, note: (f: WholeFeature) => void): vo
 			`no ALTER TABLE of ${name} in the installation's script adds what its CREATE TABLE states`
 		)
 		const objectAdds = alterationsOf(objects, key)
-		assert.deepEqual(
-			Arr.sort(statedBy(create), Order.String),
-			Arr.sort([...statedBy(object), ...statedOf(objectAdds)], Order.String),
+		assertThat(
+			statedBy(create),
+			multisetOf([...statedBy(object), ...statedOf(objectAdds)]),
 			`${name}'s CREATE TABLE states what the installation's objects state of it`
 		)
 		if (Arr.some(objectAdds, (a) => a.kind === "addColumn")) {

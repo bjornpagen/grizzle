@@ -4,6 +4,7 @@ import { documentWire } from "@bjornpagen/grizzle-openapi/document"
 import { openApiText } from "@bjornpagen/grizzle-openapi/openapi"
 import { assert, deepEquals, defined } from "@bjornpagen/testing/assert"
 import { array, type Gen } from "@bjornpagen/testing/gen"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
 import {
@@ -12,7 +13,6 @@ import {
 	Effect,
 	Formatter,
 	Option,
-	Order,
 	Record as Rec,
 	String as Str
 } from "effect"
@@ -315,14 +315,11 @@ const sourcesOf = (member: ServedMember): ReadonlyArray<FailureSource> => {
 
 /** The kinds the classification's tables read the failures at `sources` as, each once, in code-unit order. */
 const kindsAt = (sources: ReadonlyArray<FailureSource>): Array<string> =>
-	Arr.sort(
-		Arr.dedupe(
-			Arr.flatMap(sources, (source) => {
-				const reading: ReadonlyArray<string> = readings[source]
-				return reading
-			})
-		),
-		Order.String
+	Arr.dedupe(
+		Arr.flatMap(sources, (source) => {
+			const reading: ReadonlyArray<string> = readings[source]
+			return reading
+		})
 	)
 
 /**
@@ -460,12 +457,9 @@ const holds = (
 				`role ${r.name}'s description says its calls need a bearer token exactly when it reads a context: ${Formatter.format(description)}`
 			)
 		}
-		assert.deepEqual(
-			Arr.sort(keysOf(paths), Order.String),
-			Arr.sort(
-				Arr.map(expected, (e) => e.path),
-				Order.String
-			),
+		assertThat(
+			keysOf(paths),
+			setOf(Arr.map(expected, (e) => e.path)),
 			`one path per program\n${printed()}`
 		)
 		for (const { role: r, member, path } of expected) {
@@ -575,17 +569,14 @@ const holds = (
 				"error",
 				"oneOf"
 			)
-			assert.deepEqual(
-				Arr.sort(
-					isList(errors)
-						? Arr.map(errors, (branch) => {
-								const kind = at(branch, "properties", wireTag, "const")
-								return typeof kind === "string" ? kind : Formatter.format(kind)
-							})
-						: [],
-					Order.String
-				),
-				kindsAt(sourcesOf(member)),
+			assertThat(
+				isList(errors)
+					? Arr.map(errors, (branch) => {
+							const kind = at(branch, "properties", wireTag, "const")
+							return typeof kind === "string" ? kind : Formatter.format(kind)
+						})
+					: [],
+				setOf(kindsAt(sourcesOf(member))),
 				`${path}: its error event admits exactly the kinds its call may end with\n${printed()}`
 			)
 			const body = at(operation, "requestBody", "content", "application/json", "schema", "required")
@@ -602,9 +593,9 @@ const holds = (
 				isList(branches) && branches.length === named.length,
 				`${path}: one branch per event`
 			)
-			assert.deepEqual(
-				Arr.sort(keysOf(at(stream, "discriminator", "mapping")), Order.String),
-				Arr.sort(named, Order.String),
+			assertThat(
+				keysOf(at(stream, "discriminator", "mapping")),
+				setOf(named),
 				`${path}: the events of its shape, ${shape}`
 			)
 			for (const name of named) {

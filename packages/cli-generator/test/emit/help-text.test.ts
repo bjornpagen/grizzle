@@ -15,10 +15,10 @@
  * end.
  */
 
-import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
+import { assertThat, fieldsAre, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order, Record } from "effect"
+import { Array as Arr, Effect, Record } from "effect"
 import { operationHelp } from "#emit/help.ts"
 import { stripUnsafeText } from "#model/brands.ts"
 import {
@@ -81,33 +81,28 @@ export const helpFacts = property.explore(helpInputGen, {
 			k.noteAll(featuresOf(input))
 			const { operation } = input
 			const noFindings: ReadonlyArray<string> = []
-			const wanted = {
-				description: stripUnsafeText(operation.docs.description ?? operation.docs.summary ?? ""),
-				summary: tableLineOf(operation.docs),
-				sections: sectionsOf(input),
-				arguments: Arr.sort(
-					Arr.map(Arr.filter(input.flags, isArgument), (flag) => flag.name),
-					Order.String
-				),
-				flags: Arr.sort(
-					Arr.map(
-						Arr.filter(input.flags, (flag) => !isArgument(flag)),
-						(flag) => flag.name
-					),
-					Order.String
-				),
-				findings: noFindings
-			}
-			assert.deepEqual<typeof wanted>(
+			assertThat(
 				{
 					description: help.description,
 					summary: help.summary,
 					sections: Arr.map(help.sections, ([name]) => name),
-					arguments: Arr.sort(Record.keys(help.arguments), Order.String),
-					flags: Arr.sort(Record.keys(help.flags), Order.String),
+					arguments: Record.keys(help.arguments),
+					flags: Record.keys(help.flags),
 					findings: helpFindings(input, help)
 				},
-				wanted
+				fieldsAre({
+					description: stripUnsafeText(operation.docs.description ?? operation.docs.summary ?? ""),
+					summary: tableLineOf(operation.docs),
+					sections: sectionsOf(input),
+					arguments: setOf(Arr.map(Arr.filter(input.flags, isArgument), (flag) => flag.name)),
+					flags: setOf(
+						Arr.map(
+							Arr.filter(input.flags, (flag) => !isArgument(flag)),
+							(flag) => flag.name
+						)
+					),
+					findings: noFindings
+				})
 			)
 		}),
 	oracle: {

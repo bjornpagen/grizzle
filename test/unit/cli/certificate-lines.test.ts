@@ -12,7 +12,7 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order, String as Str } from "effect"
+import { Array as Arr, Effect, String as Str } from "effect"
 import { levelLines } from "#cli/compile-commands.ts"
 import { isolationFix } from "#cli/refusals.ts"
 import {
@@ -53,15 +53,6 @@ const countsIn = (reasons: ReadonlyArray<IsolationReason>): ReadonlyMap<string, 
 	return counts
 }
 
-/** `counts` as sorted entries, which two maps of the same counts compare equal by. */
-const sortedCounts = (
-	counts: ReadonlyMap<string, number>
-): ReadonlyArray<readonly [string, number]> =>
-	Arr.sort(
-		[...counts],
-		Order.mapInput(Order.String, ([condition]: readonly [string, number]) => condition)
-	)
-
 /**
  * Under each SERIALIZABLE role generate prints a line per reason of its own, with its condition, place, detail and fix,
  * or a line per role that gives it one, to fix that role first, and every count of the role's line has its lines.
@@ -98,8 +89,8 @@ export const underEachSerializableRoleGeneratePrintsALinePerReasonOfItsOwnWithIt
 					)
 					const counts = countsOf(Str.slice(opened.length, -1)(first))
 					assert.deepEqual(
-						sortedCounts(counts),
-						sortedCounts(countsIn(reasonsOf(why))),
+						counts,
+						countsIn(reasonsOf(why)),
 						`${head}'s line counts each condition of its reasons`
 					)
 					if (why.kind === "own") {
@@ -128,9 +119,9 @@ export const underEachSerializableRoleGeneratePrintsALinePerReasonOfItsOwnWithIt
 							)
 							stated.set(r.condition, (stated.get(r.condition) ?? 0) + 1)
 						}
-						assert.deepEqual(
-							sortedCounts(stated),
-							sortedCounts(counts),
+						assert.deepEqual<ReadonlyMap<string, number>>(
+							stated,
+							counts,
 							`${head}: each count of its line has as many lines of its condition`
 						)
 						continue
@@ -154,17 +145,17 @@ export const underEachSerializableRoleGeneratePrintsALinePerReasonOfItsOwnWithIt
 						)
 						const given = countsOf(Str.slice(opening.length, -1)(line))
 						assert.deepEqual(
-							sortedCounts(given),
-							sortedCounts(countsIn(g.reasons)),
+							given,
+							countsIn(g.reasons),
 							`${head}: giver ${i}'s line counts each condition it gives`
 						)
 						for (const [condition, count] of given) {
 							summed.set(condition, (summed.get(condition) ?? 0) + count)
 						}
 					}
-					assert.deepEqual(
-						sortedCounts(summed),
-						sortedCounts(counts),
+					assert.deepEqual<ReadonlyMap<string, number>>(
+						summed,
+						counts,
 						`${head}: each count of its line is its givers' counts of it, summed`
 					)
 				}

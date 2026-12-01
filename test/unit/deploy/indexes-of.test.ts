@@ -17,9 +17,10 @@
  * records; each with a B-tree's direction, or none for a range key's GiST.
  */
 
-import { assert, defined } from "@bjornpagen/testing/assert"
+import { defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case as CaseOf, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { readSnapshot } from "#adapter/boundary/snapshot.ts"
@@ -40,7 +41,6 @@ import { schemaDescOf } from "#compiler/schema/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { snapshotJson } from "#test/support/snapshot-json.ts"
 import {
-	byPlace,
 	caseGen,
 	type Compared,
 	type Feature,
@@ -88,52 +88,46 @@ export const indexesOfNamesEachIndexsReasonsAndKeyColumnsInOrderAndMappedThrough
 				const files = succeeded(writeSnapshot(snapshot, derivedOf(installation)))
 				const read = succeeded(readSnapshot(files)).snapshot
 				const laws = lawColumnLaws(content)
-				const expected = Arr.sort(
-					Arr.map(manifestIndexes(content), (index): Compared => {
-						const r = relationAt(read, index.schema, index.table)
-						return {
-							relation: r.name,
-							name: index.name,
-							columns: Arr.map(index.keys, (key): Projected => {
-								const field = r.fields.get(key.column)
-								return field === undefined
-									? {
-											kind: "law",
-											laws: defined(
-												laws.get(`${index.schema}.${index.table}.${key.column}`),
-												`the law column ${key.column}`
-											),
-											direction: key.direction
-										}
-									: { kind: "field", field, direction: key.direction }
-							}),
-							reasons: index.reasons
-						}
-					}),
-					byPlace
-				)
+				const expected = Arr.map(manifestIndexes(content), (index): Compared => {
+					const r = relationAt(read, index.schema, index.table)
+					return {
+						relation: r.name,
+						name: index.name,
+						columns: Arr.map(index.keys, (key): Projected => {
+							const field = r.fields.get(key.column)
+							return field === undefined
+								? {
+										kind: "law",
+										laws: defined(
+											laws.get(`${index.schema}.${index.table}.${key.column}`),
+											`the law column ${key.column}`
+										),
+										direction: key.direction
+									}
+								: { kind: "field", field, direction: key.direction }
+						}),
+						reasons: index.reasons
+					}
+				})
 				const indexes = succeeded(indexesOf(snapshotJson(files.snapshot)))
-				const actual = Arr.sort(
-					Arr.flatMap([...indexes], ([relationName, named]) =>
-						Arr.map([...named], ([name, index]): Compared => ({
-							relation: relationName,
-							name,
-							columns: Arr.map(index.columns, (column): Projected => {
-								switch (column.kind) {
-									case "field":
-										return { kind: "field", field: column.field, direction: column.direction }
-									case "law":
-										return { kind: "law", laws: column.laws, direction: column.direction }
-									case "suffix":
-										return { kind: column.kind, direction: column.direction }
-								}
-							}),
-							reasons: index.reasons
-						}))
-					),
-					byPlace
+				const actual = Arr.flatMap([...indexes], ([relationName, named]) =>
+					Arr.map([...named], ([name, index]): Compared => ({
+						relation: relationName,
+						name,
+						columns: Arr.map(index.columns, (column): Projected => {
+							switch (column.kind) {
+								case "field":
+									return { kind: "field", field: column.field, direction: column.direction }
+								case "law":
+									return { kind: "law", laws: column.laws, direction: column.direction }
+								case "suffix":
+									return { kind: column.kind, direction: column.direction }
+							}
+						}),
+						reasons: index.reasons
+					}))
 				)
-				assert.deepEqual(actual, expected, "each index's columns and reasons")
+				assertThat(actual, setOf(expected), "each index's columns and reasons")
 				if (c.placement === "level") {
 					k.note("a level")
 				}

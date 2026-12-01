@@ -2,7 +2,7 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { boolean, element, type Gen } from "@bjornpagen/testing/gen"
-import { Array as Arr, Option, Order, Record as Rec } from "effect"
+import { Array as Arr, Option, Record as Rec } from "effect"
 import type { DeploySnapshot, SnapshotContent } from "#compiler/deploy/snapshot/types.ts"
 import type { PhysicalReason } from "#compiler/ir/products.ts"
 import { parseIdent } from "#compiler/physical/obligations/graph.ts"
@@ -299,8 +299,6 @@ export interface Compared {
 	readonly columns: ReadonlyArray<Projected>
 	readonly reasons: ReadonlyArray<PhysicalReason>
 }
-
-export const byPlace = Order.mapInput(Order.String, (c: Compared) => `${c.relation}.${c.name}`)
 
 export type Feature =
 	| "a level"

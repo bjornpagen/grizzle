@@ -19,6 +19,7 @@
  */
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
+import { assertThat, fieldsAre, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import {
@@ -55,19 +56,19 @@ export const constantsHelp = property.exhaust(helpPage, {
 				const flagNames = Arr.flatMap(lines, (line) =>
 					Str.startsWith("--")(line) ? [Arr.headNonEmpty(Str.split(" ")(line))] : []
 				)
-				assert.deepEqual(
+				assertThat(
 					{
 						exitCode: help.exitCode,
-						flags: Arr.sort(flagNames, Str.Order),
+						flags: flagNames,
 						nameIsString: Arr.some(lines, Str.startsWith("--name string")),
 						constants: Arr.some(lines, Str.includes(constantsLine))
 					},
-					{
+					fieldsAre({
 						exitCode: 0,
-						flags: ["--body", "--body-file", "--chosen", "--count", "--meta.note", "--name"],
+						flags: setOf(["--body", "--body-file", "--chosen", "--count", "--meta.note", "--name"]),
 						nameIsString: true,
 						constants: true
-					},
+					}),
 					"each constant is listed under CONSTANTS with no flag, and the refined string is a string flag"
 				)
 			}),

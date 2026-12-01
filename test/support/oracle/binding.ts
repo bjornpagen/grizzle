@@ -5,7 +5,8 @@
  * model's meaning, never through write/program/decide.ts.
  */
 import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
-import { Array as Arr, Option, String as Str } from "effect"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
+import { Array as Arr, Option } from "effect"
 import type { ParamId, StoredRelationName } from "#compiler/core/ids.ts"
 import { type Family, isSequence } from "#compiler/ir/family.ts"
 import { type FillPosition, layoutKey } from "#compiler/ir/fill.ts"
@@ -49,9 +50,6 @@ const countedOwned = (frontend: WriteFrontend, relation: string): ReadonlyArray<
 /** A column's key and type, as two layouts are compared. */
 const columnOf = (c: { readonly key: string; readonly type: unknown }) => [c.key, c.type] as const
 
-/** A sorted copy of names. */
-const sorted = (names: Iterable<string>): ReadonlyArray<string> => Arr.sort([...names], Str.Order)
-
 /** The judged relations' facts, against the law model: their stated and primary fields, their row layouts, and each
  * column a counted family they own draws, the first in the law model's order, its count before its ends, with an end's
  * start. */
@@ -61,7 +59,7 @@ const judgedAgrees = (frontend: WriteFrontend, binding: Binding): void => {
 	for (const r of [...frontend.written, ...Arr.map(frontend.slots, (g) => g.relation)]) {
 		relations.set(r.name, r)
 	}
-	assert.deepEqual(sorted(binding.judged.keys()), sorted(relations.keys()), "the judged relations")
+	assertThat(binding.judged.keys(), setOf([...relations.keys()]), "the judged relations")
 	for (const [name, relation] of relations) {
 		const judged = defined(binding.judged.get(name), `the judged relation ${name}`)
 		assert.deepEqual(
@@ -91,9 +89,9 @@ const judgedAgrees = (frontend: WriteFrontend, binding: Binding): void => {
 		const drawn = Arr.flatMap(countedOwned(frontend, name), (family) =>
 			Arr.map([family.count, ...endColumns(family)], (field) => ({ family, field }))
 		)
-		assert.deepEqual(
-			sorted(judged.owned.keys()),
-			sorted(new Set(Arr.map(drawn, ({ field }) => columnKeyOf(field.name)))),
+		assertThat(
+			judged.owned.keys(),
+			setOf([...new Set(Arr.map(drawn, ({ field }) => columnKeyOf(field.name)))]),
 			`${name}'s owned columns`
 		)
 		for (const [key, owned] of judged.owned) {
@@ -251,9 +249,9 @@ const fillCovers = (frontend: WriteFrontend, binding: Binding): void => {
 			pending.push(layoutKey(f.member.name, { kind: "member", family: f }))
 		}
 	}
-	assert.deepEqual(
-		sorted(binding.fill.layouts.keys()),
-		sorted(met),
+	assertThat(
+		binding.fill.layouts.keys(),
+		setOf([...met]),
 		"the binding's fill holds exactly the layouts its walks and fresh fills meet"
 	)
 }
