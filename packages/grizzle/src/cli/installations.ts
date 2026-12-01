@@ -224,8 +224,12 @@ export const compileSchema = (schema: ConfiguredSchema): Result.Result<CompiledS
 			)
 	)
 
-/** The installations module's exports `module`, of the configuration file `file`, read against `config`'s settings. */
-const loadedWith = (
+/**
+ * The installations module's exports `module`, of the configuration file `file`, read against `config`'s settings: the
+ * read loadedConfig makes once its import has answered, a Result, so a caller that holds the module already reads it
+ * with no asynchronous step.
+ */
+export const loadedWith = (
 	path: Path.Path,
 	config: ResolvedConfig,
 	module: unknown

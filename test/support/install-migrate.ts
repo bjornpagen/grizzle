@@ -20,9 +20,10 @@ import { type FolderTexts, folderSource } from "#adapter/migrate/input.ts"
 import { migrationSession } from "#adapter/migrate/session.ts"
 import { served as servedLogin } from "#adapter/public/layer.ts"
 import { roleNameOf } from "#adapter/served/served.ts"
+import type { Installations } from "#adapter/types/config.ts"
 import { resolveConfig } from "#cli/config.ts"
 import { draftSchemaUnder, eachServedFile } from "#cli/generate.ts"
-import { type CompiledSchema, compileSchema, loadedConfig } from "#cli/installations.ts"
+import { type CompiledSchema, compileSchema, loadedWith } from "#cli/installations.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { type Identity, identifierOf, identity } from "#compiler/core/identity.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
@@ -1193,7 +1194,9 @@ const draftedCompiled = (
 
 /**
  * `version` as `grizzle generate` drafts and serves it `at` its step of a history, before any review: its configuration
- * resolved and compiled as the command line compiles it (cli/config.ts), then drafted and served as generate drafts and
+ * resolved and compiled as the command line compiles it (cli/config.ts), its installations, held here, read as the
+ * command line reads them once their import answers (cli/installations.ts loadedWith), so no step of the draft is
+ * asynchronous and a sync caller runs it whole (worlds/model/session/compiled.ts compiledOf), then drafted and served as generate drafts and
  * serves a compiled schema (draftedCompiled), under the codes generate drafts from the snapshot before it
  * (migrate/kit.ts draftCodes). A version the compiler refuses fails with the compiler's refusal (generate-draft.ts
  * asCompiler); a history that reviews its folders itself reads this draft.
@@ -1205,22 +1208,21 @@ export const generatedDrafting = (
 	Effect.gen(function* () {
 		const desc = yield* fromEngine(schemaDescIn(version.schema))
 		const codes = yield* fromEngine(draftCodes(desc, at.previous, version.declarations))
+		const installations: Installations = { schemas: [version.schema], logins: version.logins }
 		const compiled = yield* asCompiler(
 			Effect.provideService(
 				Effect.gen(function* () {
-					const config = yield* Effect.flatMap(
-						resolveConfig(
-							defineConfig({
-								installations: () =>
-									Promise.resolve({ schemas: [version.schema], logins: version.logins }),
-								migrations: "migrations",
-								rolePrefixBytes: 0,
-								connection: () => offlineOwner
-							}),
-							generatedConfig
-						),
-						loadedConfig
+					const path = yield* Path.Path
+					const resolved = yield* resolveConfig(
+						defineConfig({
+							installations: () => Promise.resolve(installations),
+							migrations: "migrations",
+							rolePrefixBytes: 0,
+							connection: () => offlineOwner
+						}),
+						generatedConfig
 					)
+					const config = yield* Effect.fromResult(loadedWith(path, resolved, installations))
 					const configured = defined(config.schemas[0], "the generated schema's configuration")
 					return yield* Effect.fromResult(compileSchema(configured))
 				}),
