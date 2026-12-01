@@ -117,7 +117,7 @@ export const perEvaluation = differentialProperty(
 					"test/pg/oracle/optimized/per-evaluation.test.ts#perEvaluation:-:7.0.0.0.0.0.0.0.0.1.0"
 				),
 				reason:
-					"built by hand beside key-sets' rotating 0x9368d051 case 35: a chain's take per parent correlated to a column of the closed relation it leads with that its key set holds no class of, read per row (lower/shapes/region atKeySet), where read at its key set the optimized lowering would refuse it",
+					"built by hand beside key-sets' rotating 0x9368d051 case 35: a chain's take of two rows per parent, which cannot lead the chain as a one-row take would, correlated to a column of the closed relation it leads with that its key set holds no class of, read per row (lower/shapes/region atKeySet), where read at its key set the optimized lowering would refuse it",
 				since: "2026-11-26"
 			},
 			{
@@ -125,7 +125,7 @@ export const perEvaluation = differentialProperty(
 					"test/pg/oracle/optimized/per-evaluation.test.ts#perEvaluation:-:8.0.0.0.0.0.0.0.0.1.0"
 				),
 				reason:
-					"built by hand from the sixth: its tested region read twice by one region beside R0, shared as a CTE of the statement, the first region held inside that CTE's body (cte-policy holderOf's first holder); the sixth reaches that branch no more, its tested region read once, inline, holding no CTE either way",
+					"built by hand from the sixth: its tested region, its first region read once more by a region of its own, read twice by one region beside R0, shared as a CTE of the statement, the first region held inside that CTE's body (cte-policy holderOf's first holder); the sixth reaches that branch no more, its tested region read once, inline, holding no CTE either way",
 				since: "2026-11-26"
 			}
 		],

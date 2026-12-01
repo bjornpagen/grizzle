@@ -199,7 +199,13 @@ const lateralReaderCase = (): QueryCase => {
  * lateralReaderCase's tested region over R0 (`r0`): the region matching R0 and, at its a, a region over R0 correlated to
  * that R0's a, beside a third region correlated to the first's a.
  */
-const lateralReader = (q: Q, r0: () => RelNode): RelNode => {
+const lateralReader = (q: Q, r0: () => RelNode): RelNode => q.region(lateralReads(q, r0))
+
+/**
+ * lateralReader's two occurrences over R0 (`r0`): the region matching R0 and, at its a, a region over R0 correlated to
+ * that R0's a, first; beside it a third region correlated to the first's a.
+ */
+const lateralReads = (q: Q, r0: () => RelNode): readonly [OccurrenceSpec, OccurrenceSpec] => {
 	const first = r0()
 	const inner = q.regionWith([{ source: r0(), bind: { a: "a" }, constants: {} }], {
 		...plainRegion,
@@ -213,19 +219,21 @@ const lateralReader = (q: Q, r0: () => RelNode): RelNode => {
 		...plainRegion,
 		correlated: [{ name: "at", type: int4Type, expr: q.col(read, "a") }]
 	})
-	return q.region([
+	return [
 		{ source: read, bind: { a: "a" }, constants: {} },
 		{ source: beside, bind: { b: "b" }, constants: {} }
-	])
+	]
 }
 
 /**
- * lateralReaderCase's tested region read twice by one region beside R0, so the statement shares it as a CTE of its own,
- * whose body every read of the first region, held as a CTE, stands in: its holder is the first region on its chain of
- * dominators (cte-policy holderOf), inside that CTE's body. Since the rewrites read lateralReaderCase's tested region once,
- * inline under its semi-join, that case holds no CTE either way; here the outermost holder, the root region, held the
- * first region's CTE in the root's query while its reads stood in the shared CTE's body, out of its reach ("select reads
- * the CTE ... where no WITH in reach binds it"). R0 holds a = 1 and a = 2: 16 rows.
+ * lateralReaderCase's tested region, its first region read once more by a region of its own (echo) at a third
+ * occurrence, read twice by one region beside R0, so the statement shares it as a CTE of its own, whose body every read
+ * of the first region, held as a CTE, stands in: its holder is the first region on its chain of dominators (cte-policy
+ * holderOf), inside that CTE's body. The echo makes the first region read twice, so it is held at all: read once, it is
+ * inlined before any holder is sought. Since the rewrites read lateralReaderCase's tested region once, inline under its
+ * semi-join, that case holds no CTE either way; here the outermost holder, the root region, held the first region's CTE
+ * in the root's query while its reads stood in the shared CTE's body, out of its reach ("select reads the CTE ... where
+ * no WITH in reach binds it"). R0 holds a = 1 and a = 2.
  */
 const sharedLateralReaderCase = (): QueryCase => {
 	const r0 = keyed("R0", ["k", "a"])
@@ -240,7 +248,9 @@ const sharedLateralReaderCase = (): QueryCase => {
 			]
 		],
 		(q, base) => {
-			const tested = lateralReader(q, () => base(r0))
+			const reads = lateralReads(q, () => base(r0))
+			const echo = q.region([{ source: reads[0].source, bind: { a: "a" }, constants: {} }])
+			const tested = q.region([...reads, { source: echo, bind: { a: "a" }, constants: {} }])
 			return q.region([
 				{ source: base(r0), bind: { a: "a" }, constants: {} },
 				{ source: tested, bind: { a: "a", b: "b" }, constants: {} },
@@ -251,13 +261,15 @@ const sharedLateralReaderCase = (): QueryCase => {
 }
 
 /**
- * A region's chain led by a closed relation K0 (p0, p1), its second step a take of one row per p0 of K1 (p0, p1),
+ * A region's chain led by a closed relation K0 (p0, p1), its second step a take of two rows per p0 of K1 (p0, p1),
  * correlated to the lead's p1 and bound at p0 to the lead's p0: a source the chain reads at the key set of the rows
  * before it (lower/shapes/region heldChain), whose correlation reads a column of the lead no class of its key, p0's,
- * holds. Its rows are each lead row's own, at its p1, never one key's, so the chain reads it per row, fenced (atKeySet);
- * read at its key set, its correlation would read the lead's p1 where only the key is in scope, and the optimized
- * lowering refuse the query ("a column ... of a node in scope"). Each lead row (a, b) keeps the first K1 row at p0 = b
- * where its p0 is a: (1, 1) takes (1, 1), (2, 2) takes (2, 1), and (2, 1) takes (1, 1), whose p0 is no 2. Its schema
+ * holds. Two rows, not one: a take of one row has the empty key, so it would lead the chain (cte-policy) and no key set
+ * would bind it. Its rows are each lead row's own, at its p1, never one key's, so the chain reads it per row, fenced
+ * (atKeySet); read at its key set, its correlation would read the lead's p1 where only the key is in scope, and the
+ * optimized lowering refuse the query ("a column ... of a node in scope"). Each lead row (a, b) keeps the first two K1
+ * rows at p0 = b where its p0 is a: (1, 1) takes (1, 1) and (1, 3), (2, 2) takes (2, 1) and (2, 5), and (2, 1) takes
+ * (1, 1) and (1, 3), whose p0 is no 2. Its schema
  * holds an empty R0 (k), which the query never reads: an installation has a relation.
  */
 const unheldCorrelationCase = (): QueryCase =>
@@ -293,7 +305,7 @@ const unheldCorrelationCase = (): QueryCase =>
 					{ column: "p1", dir: "asc" }
 				]
 			},
-			{ kind: "literal", k: 1n },
+			{ kind: "literal", k: 2n },
 			[{ column: "p0", expr: q.col(lead, "p1") }],
 			conservativeMeta
 		)
