@@ -32,7 +32,7 @@ import { identity } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
 import { revokeExecute } from "#compiler/physical/ddl/definer.ts"
-import { lastNumbered, tableNode } from "#compiler/physical/ddl/rules.ts"
+import { type EveryRowCheck, lastNumbered, tableNode } from "#compiler/physical/ddl/rules.ts"
 import { enforcement, type Node } from "#compiler/physical/obligations/graph.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import {
@@ -201,7 +201,7 @@ const refillOf = (create: CreateStoredTable, key: ReadonlyArray<string>): Merge 
  */
 export const addDataStepRecheck = (
 	b: InstallBuilder,
-	checks: ReadonlyMap<LawId, OperandSelect>
+	checks: ReadonlyMap<LawId, EveryRowCheck>
 ): DataStepRecheck | undefined => {
 	const relations = b.model.theory.relations
 	const readsClosed = (names: Iterable<string>): boolean =>
@@ -260,11 +260,11 @@ export const addDataStepRecheck = (
 	const rechecked: DataStepRecheck = {
 		refills,
 		checks: ruled.map((r) => {
-			const query = checks.get(r.law.id)
-			if (query === undefined) {
+			const check = checks.get(r.law.id)
+			if (check === undefined) {
 				defect(`the check over every row of ${r.law.named.display}`)
 			}
-			return { law: r.law.id, query }
+			return { law: r.law.id, query: check.query() }
 		})
 	}
 	if (!isNonEmpty(rechecked.refills) && !isNonEmpty(rechecked.checks)) {

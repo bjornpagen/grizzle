@@ -302,10 +302,11 @@ export const folderFiles = (from: InstallSpec, to: InstallSpec): ReadonlyArray<F
 	/**
 	 * The judged laws this folder checks over every row in Validate (packages/engine/src/deploy/diff/diff.ts
 	 * ruleChecks): each the previous installation did not hold, new, or judged there under another identity, its source's
-	 * or target's keys changed; never one the previous installation held natively, whose foreign key held this very law.
+	 * or target's keys changed; never one the previous installation held natively, whose foreign key held this very law,
+	 * nor one whose source this folder creates, which holds no row in Validate (RuleCheck `check` starts).
 	 */
 	const checked = Arr.filter(now.laws, (law) => {
-		if (law.kind !== "contained" || !judged(now, law)) {
+		if (law.kind !== "contained" || !judged(now, law) || !held(law.source.relation)) {
 			return false
 		}
 		const before = Arr.findFirst(was.laws, (old) => samePlain(old, law))

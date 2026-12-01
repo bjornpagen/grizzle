@@ -93,8 +93,9 @@ export const homesThroughALaterMigration = property.exhaust(finite(standingsSpac
 	kills: [
 		{
 			file: "packages/engine/src/deploy/diff/diff.ts",
-			original: '\t\t\tthis.push("validate", { kind: "violation", law: c.law, query: c.query })',
-			replacement: "\t\t\t{}",
+			original:
+				'\t\t\t\tthis.push("validate", { kind: "violation", law: c.law, query: c.check.query() })',
+			replacement: "\t\t\t\t{}",
 			why: "A migration checks no rule over a query it adds against the rows it stores, so every Package's containment in Home applies over a stored package with no home, which it must refuse."
 		}
 	],

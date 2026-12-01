@@ -49,7 +49,7 @@ import { addLibrary } from "#compiler/physical/ddl/library.ts"
 import { addLiveSource } from "#compiler/physical/ddl/live.ts"
 import { addDataStepRecheck, type DataStepRecheck } from "#compiler/physical/ddl/recheck.ts"
 import { addWorlds, grantedPrivileges, type InstalledLogin } from "#compiler/physical/ddl/roles.ts"
-import { addRules, routineRequests } from "#compiler/physical/ddl/rules.ts"
+import { addRules, type EveryRowCheck, routineRequests } from "#compiler/physical/ddl/rules.ts"
 import { addSeals } from "#compiler/physical/ddl/seal.ts"
 import { addStamps } from "#compiler/physical/ddl/stamps.ts"
 import { addTables } from "#compiler/physical/ddl/tables.ts"
@@ -82,7 +82,7 @@ import { addRangeStorage } from "#compiler/physical/range/storage.ts"
 import { refinedConstantsExtension } from "#compiler/physical/refined/constants.ts"
 import { type Owned, ownedIdentities, rostersOf } from "#compiler/schema/own.ts"
 import { printAdvice } from "#compiler/sql/advice.ts"
-import type { ObjectName, OperandSelect, SqlStatement } from "#compiler/sql/ast.ts"
+import type { ObjectName, SqlStatement } from "#compiler/sql/ast.ts"
 import { nameKey } from "#compiler/sql/ast.ts"
 import { bindRoutine, bindWholeRoutine, type ReadCatalog } from "#compiler/sql/bind.ts"
 import type { IndexRef } from "#compiler/sql/index-ref.ts"
@@ -164,9 +164,9 @@ export interface Installation extends InstallPlan {
 	/**
 	 * Each rule over a query's check over every row, by its law (physical/ddl/rules.ts addRules): the judge's statements
 	 * over the transaction that writes every row, which the migration that adds the rule runs once (deploy/snapshot
-	 * violation.ts lawChecks).
+	 * violation.ts lawChecks), each compiled where a migration first reads it.
 	 */
-	readonly ruleChecks: ReadonlyMap<LawId, OperandSelect>
+	readonly ruleChecks: ReadonlyMap<LawId, EveryRowCheck>
 	/**
 	 * Each served program's access paths, by its login and its name, every read its bound statements make
 	 * (physical/access/paths.ts pathOf), which the installation asked an index for: what the snapshot records of a

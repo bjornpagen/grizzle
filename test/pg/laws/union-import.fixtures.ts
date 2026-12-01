@@ -162,7 +162,8 @@ const verdict = (installed: Installed, connection: PgConnection, where: string) 
 				[]
 			))[0]?.[0] === true
 		for (const check of lawChecks(installation).rules) {
-			const found = (yield* connection.queryValues(foundQueryOf(check.query), []))[0]?.[0] === true
+			const found =
+				(yield* connection.queryValues(foundQueryOf(check.check.query()), []))[0]?.[0] === true
 			assert.equal(
 				found,
 				broken,

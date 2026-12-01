@@ -705,7 +705,7 @@ const judged = (installed: Installed, session: RawSession, where: string) =>
 			}
 		}
 		for (const check of lawChecks(installation).rules) {
-			const found = yield* session.values(foundQueryOf(check.query), [])
+			const found = yield* session.values(foundQueryOf(check.check.query()), [])
 			if ((found[0]?.[0] === true) !== installedBroken.has(check.law)) {
 				return yield* new Disagreed({
 					message: `the check over every row of ${check.law} finds ${found[0]?.[0] === true ? "a row" : "none"} where its whole check as installed finds ${installedBroken.has(check.law) ? "the rule broken" : "nothing"}, ${where}`

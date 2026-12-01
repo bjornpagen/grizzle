@@ -116,9 +116,9 @@ export const aLawsFullCheckReadsEachTableOncePerOccurrenceAndEachRowABoundedNumb
 			},
 			{
 				file: "packages/engine/src/deploy/snapshot/violation.ts",
-				original: "\t\t\t\tquery: defined(\n\t\t\t\t\tinstallation.ruleChecks.get(r.law.id),",
+				original: "\t\t\t\tcheck: defined(\n\t\t\t\t\tinstallation.ruleChecks.get(r.law.id),",
 				replacement:
-					"\t\t\t\tquery: checkOf(installation, violations, stated, r.law.id).query ?? defined(\n\t\t\t\t\tinstallation.ruleChecks.get(r.law.id),",
+					'\t\t\t\tcheck: { starts: { kind: "standing" }, query: () => checkOf(installation, violations, stated, r.law.id).query } ?? defined(\n\t\t\t\t\tinstallation.ruleChecks.get(r.law.id),',
 				why: "A rule's check is its violation query lowered by the oracle baseline again, each relation it reads a query of its own: the containment's check deduplicates a set again, a SELECT DISTINCT over a derived table of a set whose every column it keeps, a sort or hash of every element its side reads, where the side is read once."
 			},
 			{

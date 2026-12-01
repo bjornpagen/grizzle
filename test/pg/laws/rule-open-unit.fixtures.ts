@@ -460,7 +460,8 @@ const judged = (installed: Installed, connection: PgConnection, where: string) =
 					`SELECT EXISTS (${printStatement(baseline.query)})`,
 					[]
 				))[0]?.[0] === true
-			const found = (yield* connection.queryValues(foundQueryOf(check.query), []))[0]?.[0] === true
+			const found =
+				(yield* connection.queryValues(foundQueryOf(check.check.query()), []))[0]?.[0] === true
 			assert.equal(
 				found,
 				violated,

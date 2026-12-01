@@ -127,8 +127,8 @@ const checkedLaws = (plan: Parameters<typeof planFiles>[0]): ReadonlyArray<strin
 
 /**
  * The laws the second version's draft checks again, and those the first's checked: the first drafted from no
- * installation, which checks every rule over a query it adds; the second from the first's snapshot, dropping or
- * renaming `pay`.
+ * installation, whose rules read only tables it creates; the second from the first's snapshot, dropping or renaming
+ * `pay`.
  */
 export const drafted = (
 	shape: Shape

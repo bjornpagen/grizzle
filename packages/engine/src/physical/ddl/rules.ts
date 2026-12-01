@@ -14,6 +14,7 @@ import { definedAt, type QueryColumns } from "#compiler/analysis/theory/columns.
 import { navigateQuery, Navigation, type RegionExtent } from "#compiler/analysis/theory/navigate.ts"
 import {
 	everyRowProbe,
+	everyRowStarts,
 	type FieldsOf,
 	lawOfRule,
 	type LawSide,
@@ -37,6 +38,7 @@ import type { Borrow, BorrowLock, KeySite } from "#compiler/core/certificate.ts"
 import { unsupported } from "#compiler/core/errors.ts"
 import { type Identity, identifierOf, identity, type UpkeepPart } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
+import { once } from "#compiler/core/lazy.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { compareNumbers, compareStrings } from "#compiler/core/order.ts"
 import { noClock } from "#compiler/ir/clock.ts"
@@ -873,6 +875,26 @@ const performed = (fn: ObjectName, args: ReadonlyArray<Expr>): PlStatement => ({
 })
 
 /**
+ * What a rule's check over every row starts from (`everyRowCheck`): `tables`, the installed tables of ordinary relations
+ * each of its rows reads a row of, its probes' anchors (analysis/theory/query.ts everyRowStarts) or a whole rule's
+ * holders, whose units are those their rows name, so where none of them holds a row the check finds none (the judge's
+ * own reading: over deltas that hold no row every region is empty); `standing`, where an arm reads closed rows alone,
+ * or a stored derived relation's, which its fill writes.
+ */
+export type EveryRowStarts =
+	| { readonly kind: "tables"; readonly tables: NonEmptyReadonlyArray<ObjectName> }
+	| { readonly kind: "standing" }
+
+/**
+ * A rule's check over every row (`everyRowCheck`): what it starts from, and its statement, compiled where a migration
+ * first reads it (deploy/snapshot/violation.ts RuleCheck), so one no migration runs is never compiled.
+ */
+export interface EveryRowCheck {
+	readonly starts: EveryRowStarts
+	readonly query: () => OperandSelect
+}
+
+/**
  * Rules over queries in the installation, held by the set judge: each table a rule over a query reads captures the rows
  * each statement writes of it, and one judge runs every rule's probes once over them, at COMMIT, on the state the
  * transaction leaves. A rule one of whose sides reads a derived relation is judged over the rows the transaction wrote:
@@ -982,7 +1004,7 @@ export const addRules = (
 	 * (physical/install/compile.ts).
 	 */
 	readonly requesters: ReadonlyMap<NameKey, Requester>
-	readonly checks: ReadonlyMap<LawId, OperandSelect>
+	readonly checks: ReadonlyMap<LawId, EveryRowCheck>
 } => {
 	const catalog = evidenceCatalog({ laws: b.model, views: noViewEvidence })
 	/** The rules the set judge holds (plan.ts RuleHolder `judge`); each other is its own row triggers' (`rowProbe`). */
@@ -1815,27 +1837,48 @@ export const addRules = (
 	 * and joins by their estimates, a nested loop over one's rows for each of another's. The statements are one query,
 	 * their rows UNION ALL.
 	 */
-	const everyRowCheck = (rule: RuleTrigger): OperandSelect => {
+	const everyRowCheck = (rule: RuleTrigger): EveryRowCheck => {
 		const r = rule.rule
 		const label = `rule ${rule.law.named.display} over every row`
-		const lowered = (query: InferredQuery): Compiled =>
-			judgedStatement(
-				b,
-				catalog,
-				query,
-				b.columns,
-				label,
-				rule.law.loc,
-				everyRow(rule),
-				new DeltaSelections(b, []),
-				"every"
-			)
-		const compiled = lowered(
-			r.kind === "whole"
-				? r.everyRow
-				: everyRowProbe(r, (name) => readTable(rule, name) !== undefined, rule.law.loc)
+		const stored = (name: string): boolean => readTable(rule, name) !== undefined
+		const query = once(
+			(): OperandSelect =>
+				judgedStatement(
+					b,
+					catalog,
+					r.kind === "whole" ? r.everyRow : everyRowProbe(r, stored, rule.law.loc),
+					b.columns,
+					label,
+					rule.law.loc,
+					everyRow(rule),
+					new DeltaSelections(b, []),
+					"every"
+				).statement
 		)
-		return compiled.statement
+		/** The installed tables of `relations`, each an ordinary relation's; none where one is a stored derived relation,
+		 * whose table its fill writes. */
+		const tablesOf = (relations: NonEmptyReadonlyArray<string> | undefined): EveryRowStarts => {
+			const ordinary = relations?.every(
+				(name) => b.model.theory.relations[name]?.kind === "relation"
+			)
+			return relations !== undefined && ordinary === true
+				? {
+						kind: "tables",
+						tables: mapNonEmpty(relations, (name) => {
+							const t = b.names.relation(name)
+							return objectName(t.schema, t.name)
+						})
+					}
+				: { kind: "standing" }
+		}
+		return {
+			starts: tablesOf(
+				r.kind === "whole"
+					? mapNonEmpty(r.unit.holders, (h) => h.relation)
+					: everyRowStarts(r, stored)
+			),
+			query
+		}
 	}
 	const checks = new Map(b.model.rules.map((rule) => [rule.law.id, everyRowCheck(rule)] as const))
 	/** The judge's blocks that hold `rule`, by the one strategy its kind states. */

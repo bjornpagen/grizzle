@@ -1522,7 +1522,7 @@ class Differ {
 				rechecked.add(law)
 			}
 		}
-		this.ruleChecks(checks.rules, rechecked)
+		this.ruleChecks(checks.rules, rechecked, written)
 		this.validations()
 		for (const p of this.previous.toReversed()) {
 			if (p.fate.kind === "removed") {
@@ -1585,14 +1585,29 @@ class Differ {
 	 * with the law's identity when it returns a row. A law is checked exactly when the previous installation did not hold
 	 * it on every row (`heldBefore`) and Structure's re-check did not check it after the last row it writes (`rechecked`,
 	 * structure.recheck), so a rule that is new, or whose definition changed, is checked once, a regenerate checks
-	 * nothing, and neither does a containment its natives held, now the rule judge's. */
-	ruleChecks(checks: ReadonlyArray<RuleCheck>, rechecked: ReadonlySet<LawId>): void {
+	 * nothing, and neither does a containment its natives held, now the rule judge's. Nor is a check that provably finds
+	 * no row: one whose every row starts at a row of a table this migration creates, which no data step writes (RuleCheck
+	 * `check`, physical/ddl/rules.ts EveryRowStarts), which holds no row in Validate, so a first migration checks no rule
+	 * over its new tables, and never compiles the check. */
+	ruleChecks(
+		checks: ReadonlyArray<RuleCheck>,
+		rechecked: ReadonlySet<LawId>,
+		written: ReadonlyArray<ObjectName>
+	): void {
+		const stepped = new Set(written.map(nameKey))
+		/** Whether `table` holds no row where Validate runs: a table this migration creates, which the previous
+		 * installation held no object of the name of, and no data step writes. */
+		const created = (table: ObjectName): boolean =>
+			this.next.get(tableIdent(table))?.kind === "table" &&
+			!this.prev.has(tableIdent(table)) &&
+			!stepped.has(nameKey(table))
 		for (const c of checks) {
 			if (
 				!rechecked.has(c.law) &&
-				!heldBefore(this.input.previous.theory.laws[c.law], c, this.rewritten)
+				!heldBefore(this.input.previous.theory.laws[c.law], c, this.rewritten) &&
+				!(c.check.starts.kind === "tables" && c.check.starts.tables.every(created))
 			) {
-				this.push("validate", { kind: "violation", law: c.law, query: c.query })
+				this.push("validate", { kind: "violation", law: c.law, query: c.check.query() })
 			}
 		}
 	}

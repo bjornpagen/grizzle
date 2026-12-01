@@ -9,8 +9,9 @@
  * by document; whole, T and S immutable, or probed, both mutable in their document's unit and D joining T to W, in a
  * unit of its own; T's `pay`, which no law reads, dropped or renamed.
  *
- * Oracle: a specification, read off the shape: the second draft checks no law, and the first checks the rule wherever
- * the schema holds one (a containment of an unselected D is a foreign key, which no check holds).
+ * Oracle: a specification, read off the shape: neither draft checks a law, the first since every table its rules read
+ * is one it creates, which holds no row (deploy/diff/diff.ts ruleChecks), the second since no law reads `pay`; the
+ * schema holds a rule wherever its law is not a containment of an unselected D, which is a foreign key.
  *
  * Features: a whole rule and a probed rule left unchecked; a column dropped and a column renamed.
  */
@@ -35,9 +36,10 @@ export const aMigrationThatDropsOrRenamesAColumnNoLawReadsChecksNoneOfTheLawsAga
 		check: (_, c: Case<Reached>) => (shape) =>
 			Effect.sync(() => {
 				const { first, second } = drafted(shape)
+				assert.deepEqual(first, [], "the first draft checks no law over the tables it creates")
 				assert.deepEqual(second, [], "the draft that drops or renames pay checks no law")
 				c.note(shape.change === "drop" ? "a column dropped" : "a column renamed")
-				if (first.length > 0) {
+				if (shape.law !== "contained" || shape.selected) {
 					c.note(
 						shape.judge === "whole" ? "a whole rule kept unchecked" : "a probed rule kept unchecked"
 					)

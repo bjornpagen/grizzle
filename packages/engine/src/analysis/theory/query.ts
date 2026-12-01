@@ -3755,6 +3755,33 @@ const lostRows = (
 	)
 
 /**
+ * The place of an arm's anchor in the check over every row (`everyRowProbe`): its first match of a stored relation, -1
+ * where it matches none, an arm read as it stands.
+ */
+const anchorAt = (arm: SideArm, stored: (relation: string) => boolean): number =>
+	arm.matches.findIndex((m) => m.kind === "stored" && stored(m.relation))
+
+/**
+ * The relations a probed rule's check over every row starts from (`everyRowProbe`): each breaking arm's anchor's, the
+ * relation every fact of the arm reads a row of; none where an arm anchors on no stored relation, read as it stands.
+ * Where none of them holds a row, no arm holds a fact, and the check finds none.
+ */
+export const everyRowStarts = (
+	rule: ProbedRule,
+	stored: (relation: string) => boolean
+): NonEmptyReadonlyArray<string> | undefined => {
+	const starts: Array<string> = []
+	for (const arm of breakingArms(rule)) {
+		const anchor = arm.matches[anchorAt(arm, stored)]
+		if (anchor?.kind !== "stored") {
+			return undefined
+		}
+		starts.push(anchor.relation)
+	}
+	return isNonEmpty(starts) ? starts : undefined
+}
+
+/**
  * The check of a probed rule over every row, the one the migration that adds the rule runs: the judge of the
  * transaction that writes every row into an installation that holds none, whose net write adds every row of each
  * relation and removes none. Each fact of an arm of the breaking side reads a row of every stored relation the arm
@@ -3773,7 +3800,7 @@ export const everyRowProbe = (
 	probeOf(
 		rule,
 		mapNonEmpty(breakingArms(rule), (arm): ProbeRow => {
-			const at = arm.matches.findIndex((m) => m.kind === "stored" && stored(m.relation))
+			const at = anchorAt(arm, stored)
 			const anchor = arm.matches[at]
 			if (anchor?.kind !== "stored") {
 				return rowOf(rule, undefined, arm, loc)

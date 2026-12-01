@@ -11,14 +11,9 @@ import { type TheoryViolations, theoryViolations } from "#compiler/laws/model/vi
 import { lowerConservative } from "#compiler/lower/conservative/index.ts"
 import { type ConservativeInput, conservativeInput } from "#compiler/lower/conservative/types.ts"
 import { sourcePrunePass } from "#compiler/lower/optimize/prune/index.ts"
+import type { EveryRowCheck } from "#compiler/physical/ddl/rules.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import {
-	nameKey,
-	type OperandSelect,
-	type Select,
-	type StoredColumnKey,
-	storedColumnKey
-} from "#compiler/sql/ast.ts"
+import { nameKey, type Select, type StoredColumnKey, storedColumnKey } from "#compiler/sql/ast.ts"
 
 /**
  * The violation query of one law, its Forbid node `violation`, as it reads its relations: its own DAG pruned by the prune
@@ -151,8 +146,11 @@ const checkOf = (
  */
 export interface RuleCheck {
 	readonly law: LawId
-	/** The judge's statements over the transaction that writes every row (Installation ruleChecks), rows that may repeat. */
-	readonly query: OperandSelect
+	/**
+	 * The judge's statements over the transaction that writes every row (Installation ruleChecks), rows that may repeat,
+	 * and what they start from: compiled where the migration first reads them, never where it runs no check.
+	 */
+	readonly check: EveryRowCheck
 	readonly digest: string
 	/** The stored columns its violation query reads, as installed (MigrationCheck `reads`): the rows its proof was of. */
 	readonly reads: ReadonlySet<StoredColumnKey>
@@ -191,7 +189,7 @@ export const lawChecks = (installation: Installation): LawChecks => {
 			const { columns, digest } = readsAndIdentity(installation, violations, stated, r.law.id)
 			return {
 				law: r.law.id,
-				query: defined(
+				check: defined(
 					installation.ruleChecks.get(r.law.id),
 					`the installation's check over every row of the rule ${r.law.id}`
 				),

@@ -775,7 +775,7 @@ export const installedIn = (taken: SeatCase, shape: Shape) =>
 			seat,
 			law: rule.law.id,
 			whole: `SELECT EXISTS (${printStatement(check.query)})`,
-			everyRow: foundQueryOf(everyRow.query)
+			everyRow: foundQueryOf(everyRow.check.query())
 		} satisfies Installed
 	})
 /** Every law a refusal's constraint serves, through the installation's constraint map: none for another table's. */

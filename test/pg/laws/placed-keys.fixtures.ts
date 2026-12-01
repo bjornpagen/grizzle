@@ -401,7 +401,8 @@ export const runPlaced = (
 		const broken = yield* finds(defined.query)
 		const installedBroken = yield* finds(baseline.query)
 		for (const check of lawChecks(installation).rules) {
-			const found = (yield* connection.queryValues(foundQueryOf(check.query), []))[0]?.[0] === true
+			const found =
+				(yield* connection.queryValues(foundQueryOf(check.check.query()), []))[0]?.[0] === true
 			assert.equal(
 				found,
 				installedBroken,

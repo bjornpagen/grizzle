@@ -763,7 +763,7 @@ export const checkedOverEveryRow = (c: EveryRowCase, note: (r: EveryRowReached) 
 	}
 	const bound = definitionsReadsOf(c)
 	for (const rule of checks) {
-		const reads = nodeReadsOf(rule.query)
+		const reads = nodeReadsOf(rule.check.query())
 		assert.ok(
 			reads <= bound,
 			`${Formatter.format(c)}: the check over every row of ${rule.law} reads Node ${reads} times, where its definitions, each spelled once, read it ${bound} times`

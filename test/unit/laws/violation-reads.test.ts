@@ -116,7 +116,7 @@ export const aRulesCheckOverEveryRowReadsEachStoredTableNeverAViewInOneChainOfLo
 				const checks = lawChecks(installation)
 				assert.equal(checks.rules.length, 1, "the case's one rule over a query")
 				for (const rule of checks.rules) {
-					const reads = tableReads(rule.query)
+					const reads = tableReads(rule.check.query())
 					for (const table of reads) {
 						assert.ok(stored.has(table), `${table}, a stored table`)
 						k.note("a stored table read")
@@ -128,11 +128,11 @@ export const aRulesCheckOverEveryRowReadsEachStoredTableNeverAViewInOneChainOfLo
 					) {
 						k.note("a join")
 					}
-					if (negations(rule.query) > 1) {
+					if (negations(rule.check.query()) > 1) {
 						k.note("a negated arm")
 					}
 					assert.equal(
-						looseJoins(rule.query),
+						looseJoins(rule.check.query()),
 						0,
 						"no core of the check joins a source to the ones before it uncorrelated"
 					)
@@ -159,9 +159,9 @@ export const aRulesCheckOverEveryRowReadsEachStoredTableNeverAViewInOneChainOfLo
 		kills: [
 			{
 				file: "packages/engine/src/deploy/snapshot/violation.ts",
-				original: "\t\t\t\tquery: defined(\n\t\t\t\t\tinstallation.ruleChecks.get(r.law.id),",
+				original: "\t\t\t\tcheck: defined(\n\t\t\t\t\tinstallation.ruleChecks.get(r.law.id),",
 				replacement:
-					"\t\t\t\tquery: checkOf(installation, violations, r.law.id).query ?? defined(\n\t\t\t\t\tinstallation.ruleChecks.get(r.law.id),",
+					'\t\t\t\tcheck: { starts: { kind: "standing" }, query: () => checkOf(installation, violations, r.law.id).query } ?? defined(\n\t\t\t\t\tinstallation.ruleChecks.get(r.law.id),',
 				why: "A rule's check is its violation query lowered by the oracle baseline again, each definition a query of its own joined to the level that reads it by PostgreSQL's estimates, as follow-up 4's binding-fit checks were; it fails the first box by its loose joins."
 			},
 			{
@@ -313,12 +313,12 @@ export const aUnitLocalRulesJudgeAndCheckReadEachStepByWhatTheStepsBeforeItBound
 				assert.equal(checks.rules.length, 1, "the case's one rule over a query")
 				for (const rule of checks.rules) {
 					assert.equal(
-						looseJoins(rule.query),
+						looseJoins(rule.check.query()),
 						0,
 						"no core of the check over every row joins a source to the ones before it uncorrelated"
 					)
 					assert.equal(
-						unboundSteps(rule.query, stored),
+						unboundSteps(rule.check.query(), stored),
 						0,
 						"every step of the check over every row but its region's looks its table up by a value before it"
 					)
@@ -419,7 +419,7 @@ export const aRulesCheckOverEveryRowStartsAtAReadContainedInAnother = property.e
 				assert.equal(checked.length, 1, "the box's one check over a query, Marked's")
 				for (const rule of checked) {
 					assert.equal(
-						firstRead(rule.query),
+						firstRead(rule.check.query()),
 						tableKey(installation.names.relation(orderExpected(c))),
 						"the chain's first read"
 					)
@@ -510,7 +510,7 @@ export const aChainReadsFirstTheLookupTheSchemasKeysAndContainmentsOrderFirst = 
 				assert.equal(checked.length, 1, "the box's one check over a query, Placed's")
 				for (const rule of checked) {
 					assert.deepEqual(
-						chainReads(rule.query),
+						chainReads(rule.check.query()),
 						[
 							tableKey(installation.names.relation("Ref")),
 							...(imageExpected(c) === "Element"

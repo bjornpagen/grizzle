@@ -85,8 +85,8 @@ export const oneSchemaInstalledInTwoPostgreSQLSchemasChecksEachLawUnderOneIdenti
 						`${lawOf(l.law)}: the right installation checks the rule`
 					)
 					assert.notEqual(
-						checkText(l.law, l.query),
-						checkText(r.law, r.query),
+						checkText(l.law, l.check.query()),
+						checkText(r.law, r.check.query()),
 						`${lawOf(l.law)}: its SQL names the tables of its own installation`
 					)
 					c.note("a rule's SQL apart")
