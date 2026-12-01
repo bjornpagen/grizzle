@@ -527,24 +527,52 @@ export const workOf = (read: CountedRead, units: number, statistics: Statistics)
 		)
 	}).pipe(Effect.scoped)
 
-/** The tags of plan advice that state a relation's scan, an index scan's with the index it names. */
-const scanAtom = /\b(SEQ_SCAN|INDEX_ONLY_SCAN|INDEX_SCAN|BITMAP_HEAP_SCAN|TID_SCAN)\(([^()]*)\)/gu
+/** The tags of plan advice that state a relation's scan, and whether each names an index after its target. */
+const scanTags: Readonly<Record<string, boolean>> = {
+	SEQ_SCAN: false,
+	INDEX_SCAN: true,
+	INDEX_ONLY_SCAN: true,
+	BITMAP_HEAP_SCAN: false,
+	TID_SCAN: false
+}
+
+/** Plan advice's words: its identifiers and tags, each parenthesis a word of its own, whitespace between none. */
+const adviceWords = (advice: string): ReadonlyArray<string> =>
+	Arr.filter(
+		Str.split(
+			pipe(
+				advice,
+				Str.replaceAll("(", " ( "),
+				Str.replaceAll(")", " ) "),
+				Str.replaceAll("\n", " "),
+				Str.replaceAll("\t", " ")
+			),
+			" "
+		),
+		Str.isNonEmpty
+	)
 
 /**
- * Each scan plan advice states (contrib/pg_plan_advice/README, its section "Scan Method Advice"), one text each, `<tag> <target>` and an
- * index scan's index after it, the advice's own grouping of several targets under one tag undone, in order and once.
+ * Each scan plan advice states (contrib/pg_plan_advice/README, its section "Scan Method Advice"), one text each,
+ * `<tag> <target>` and an index scan's index after it, the advice's own grouping of several targets under one tag
+ * undone, in order and once. No scan tag's parentheses hold another's.
  */
 export const scanAtoms = (advice: string): ReadonlyArray<string> => {
+	const words = adviceWords(advice)
 	const atoms: Array<string> = []
-	for (const [, tag, body] of advice.matchAll(scanAtom)) {
-		const tokens = Arr.filter(Str.split(defined(body, "a body"), /\s+/u), Str.isNonEmpty)
-		const indexed = tag === "INDEX_SCAN" || tag === "INDEX_ONLY_SCAN"
+	for (const [at, word] of words.entries()) {
+		const indexed = scanTags[word]
+		if (indexed === undefined || words[at + 1] !== "(") {
+			continue
+		}
+		const close = words.indexOf(")", at + 2)
+		const targets = words.slice(at + 2, close)
 		const width = indexed ? 2 : 1
-		for (let at = 0; at < tokens.length; at += width) {
-			atoms.push(Arr.join([defined(tag, "a tag"), ...Arr.take(Arr.drop(tokens, at), width)], " "))
+		for (let t = 0; t < targets.length; t += width) {
+			atoms.push(Arr.join([word, ...targets.slice(t, t + width)], " "))
 		}
 	}
-	return Arr.dedupe(Arr.sort(atoms, Order.string))
+	return Arr.dedupe(Arr.sort(atoms, Order.String))
 }
 
 /** A case of the advice compared: a read over a schema of four units, the database doubled once, under each statistics state. */
