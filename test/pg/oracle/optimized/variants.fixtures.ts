@@ -1,4 +1,6 @@
 import {
+	type Aimed,
+	aimed,
 	array,
 	constant,
 	element,
@@ -165,15 +167,20 @@ const formGen: Gen<Sketch["form"]> = weighted<Sketch["form"]>([
 	[1, (source) => ({ kind: "input", ids: source.draw(array(intGen(0, 6), { min: 0, max: 5 })) })]
 ])
 
-export const sketchGen: Gen<Sketch> = (source) => ({
-	form: source.draw(formGen),
-	k: source.draw(intGen(1, 3)),
-	dir: source.draw(element(directions)),
-	accounts: source.draw(accountsGen),
-	entries: source.draw(
-		rowsGen([0, 11], [[0, 6], [0, 2], ...Arr.map(wideColumns, () => [0, 2] as const)], 9)
-	)
-})
+/** A sketch of the form `form` draws, its take, order and facts drawn as every sketch's are. */
+const sketchOf =
+	(form: Gen<Sketch["form"]>): Gen<Sketch> =>
+	(source) => ({
+		form: source.draw(form),
+		k: source.draw(intGen(1, 3)),
+		dir: source.draw(element(directions)),
+		accounts: source.draw(accountsGen),
+		entries: source.draw(
+			rowsGen([0, 11], [[0, 6], [0, 2], ...Arr.map(wideColumns, () => [0, 2] as const)], 9)
+		)
+	})
+
+const sketchGen: Gen<Sketch> = sketchOf(formGen)
 
 /**
  * The accounts nearest the probe by the cosine distance of their embedding, each with the column `by` and its distance:
@@ -371,5 +378,63 @@ export const variantSituations = [
 	"pipelined attachment",
 	"fused attachment",
 	"approximateNearest.indexed",
-	"approximateNearest.deduplicated"
+	"approximateNearest.deduplicated",
+	"R17.placement"
 ] as const satisfies ReadonlyArray<OptimizedFeature>
+
+/** A situation every case population must reach. */
+type VariantSituation = (typeof variantSituations)[number]
+
+/** An attachment of each parent's first entries to the parents `parents` draws, its child drawn. */
+const attachedTo =
+	(parents: Gen<Parents>): Gen<Sketch["form"]> =>
+	(source) => ({
+		kind: "attach",
+		parents: source.draw(parents),
+		child: source.draw(element(["narrow", "wide", "key"] as const))
+	})
+
+/** The accounts nearest a drawn probe, `take` of them drawn, the candidates keeping the column `by`. */
+const nearestBy =
+	(by: "id" | "a"): Gen<Parents> =>
+	(source) => ({
+		kind: "nearest",
+		probe: source.draw(embeddingGen),
+		take: source.draw(intGen(1, 4)),
+		by
+	})
+
+/** An attachment to the accounts, every one of them a parent. */
+const toAccounts = sketchOf(attachedTo(constant<Parents>({ kind: "accounts" })))
+
+/** An attachment to the accounts nearest a probe, the candidates keeping the column `by`. */
+const toNearest = (by: "id" | "a"): Gen<Sketch> => sketchOf(attachedTo(nearestBy(by)))
+
+/**
+ * The case built to reach each situation, on every draw: a take of each parent's first entries, the parents the
+ * accounts, is read LATERAL once per parent (R20.lateral), its attachment pipelined over them; with an account stored,
+ * the parent statement delivers its row (nonempty); an attachment to the nearest accounts is fused into the parent
+ * statement, its search indexed where the candidates keep the key id, and deduplicated where they keep only the group a,
+ * whose DISTINCT is placed (R17.placement). A situation with no case here does not compile.
+ */
+const variantAims: { readonly [S in VariantSituation]: Gen<Sketch> } = {
+	"R20.lateral": toAccounts,
+	nonempty: (source) => {
+		const s = source.draw(toAccounts)
+		return { ...s, accounts: [[int(6), int(0), source.draw(embeddingGen)], ...s.accounts] }
+	},
+	"pipelined attachment": toAccounts,
+	"fused attachment": toNearest("id"),
+	"approximateNearest.indexed": toNearest("id"),
+	"approximateNearest.deduplicated": toNearest("a"),
+	"R17.placement": toNearest("a")
+}
+
+/**
+ * The cases the property draws: sketchGen's, and while a situation is pending, a case aimed at it (variantAims), the
+ * case built to reach it on every draw.
+ */
+export const variantCases: Aimed<Sketch, OptimizedFeature> = aimed(
+	sketchGen,
+	Arr.map(variantSituations, (situation) => [situation, variantAims[situation]] as const)
+)
