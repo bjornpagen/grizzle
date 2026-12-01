@@ -1,9 +1,10 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import type { Reached, Situations } from "@bjornpagen/testing/features"
+import type { Situations } from "@bjornpagen/testing/features"
+import { aimed, type Gen } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import type { Budget, Case, Kill } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter } from "effect"
+import { Array as Arr, Effect, Formatter, Function } from "effect"
 import { rooted } from "#compiler/ir/dag.ts"
 import { flight } from "#compiler/lower/conservative/types.ts"
 import { costChosen } from "#compiler/sql/emit.ts"
@@ -21,11 +22,14 @@ import { lowerAligned } from "#test/support/compile.ts"
 import { genCatalog } from "#test/support/evidence.ts"
 import { genParamDecls } from "#test/support/oracle/gen/query.ts"
 import {
+	defaultRecursiveLimits,
 	graphShapes,
 	type RecursiveCase,
+	recursiveCaseGen,
+	recursiveCaseSketchGen,
 	type RecursiveFeature,
 	type RecursiveLimits,
-	recursiveCaseGen,
+	resolveRecursiveCase,
 	vertexKinds
 } from "#test/support/oracle/gen/recursive.ts"
 import {
@@ -49,9 +53,9 @@ export type GraphFeature = RecursiveFeature | GraphOptimizedFeature | "nonempty"
  * and consumer, the recursive CTE, an attachment seeded
  * from its parents' keys, an origin filter pushed into the seed, and rows.
  */
-export const generalRequired: Situations<GraphFeature> = [
-	...Arr.map(graphShapes, (s): RecursiveFeature => `shape:${s}`),
-	...Arr.map(vertexKinds, (k): RecursiveFeature => `vertex:${k}`),
+export const generalRequired = [
+	...Arr.map(graphShapes, (s) => `shape:${s}` as const),
+	...Arr.map(vertexKinds, (k) => `vertex:${k}` as const),
 	"self-loop",
 	"parallel edges",
 	"cycle",
@@ -82,7 +86,119 @@ export const generalRequired: Situations<GraphFeature> = [
 	"seeded attachment",
 	"graph.seedPushdown.filter",
 	"nonempty"
-]
+] as const satisfies Situations<GraphFeature>
+
+/** A situation the general population must reach. */
+type GeneralSituation = (typeof generalRequired)[number]
+
+/** The sketch a recursive case is resolved from. */
+type CaseSketch = Parameters<typeof resolveRecursiveCase>[0]
+
+/** The default limits, the recursion's narrowed by `limits` and the graph's by `graph`. */
+const limitsOf = (
+	limits: Partial<RecursiveLimits>,
+	graph: Partial<RecursiveLimits["graph"]>
+): RecursiveLimits => ({
+	...defaultRecursiveLimits,
+	...limits,
+	graph: { ...defaultRecursiveLimits.graph, ...graph }
+})
+
+/**
+ * Recursive cases drawn under `limits`, each sketch as `sketch` fixes it: a population narrowed to the choices that
+ * reach one situation, so every case it draws reaches it.
+ */
+const drawnUnder =
+	(limits: RecursiveLimits, sketch: (s: CaseSketch) => CaseSketch): Gen<RecursiveCase> =>
+	(source) =>
+		resolveRecursiveCase(sketch(source.draw(recursiveCaseSketchGen)), limits, "unmutated")
+
+/** Recursive cases whose recursion is narrowed by `limits`. */
+const under = (limits: Partial<RecursiveLimits>): Gen<RecursiveCase> =>
+	drawnUnder(limitsOf(limits, {}), Function.identity)
+
+/** Recursive cases over graphs narrowed by `graph`. */
+const overGraphs = (graph: Partial<RecursiveLimits["graph"]>): Gen<RecursiveCase> =>
+	drawnUnder(limitsOf({}, graph), Function.identity)
+
+/** A walk whose hop counter is of the hop kind at `index` (recursive.ts hopKinds: int4, int2, int8). */
+const walkCounting = (index: number): Gen<RecursiveCase> =>
+	drawnUnder(limitsOf({ forms: ["walks"] }, {}), (s) => ({
+		...s,
+		recursion: { ...s.recursion, hopKind: index }
+	}))
+
+/**
+ * The case built to reach each situation of the general population, on every draw: the population narrowed to the one
+ * shape, vertex type, form, direction, negation or consumer a situation names; a self-loop's shape, a dense cycle,
+ * a diamond of four vertices or more, a parallel edge in every case, every root carrying its origin, the second edge
+ * relation read, a walk counting in each hop type; the recursive CTE of a state read, an attachment seeded from its
+ * parents' keys, an origin filter pushed into the seed; and rows, the states a chain's first vertex reaches forward. A
+ * situation with no case here does not compile.
+ */
+const generalAims: { readonly [S in GeneralSituation]: Gen<RecursiveCase> } = {
+	"shape:chain": overGraphs({ shapes: ["chain"] }),
+	"shape:tree": overGraphs({ shapes: ["tree"] }),
+	"shape:diamond": overGraphs({ shapes: ["diamond"] }),
+	"shape:selfLoop": overGraphs({ shapes: ["selfLoop"] }),
+	"shape:denseCycle": overGraphs({ shapes: ["denseCycle"] }),
+	"shape:random": overGraphs({ shapes: ["random"] }),
+	"vertex:int4": overGraphs({ kinds: ["int4"] }),
+	"vertex:text": overGraphs({ kinds: ["text"] }),
+	"vertex:int8": overGraphs({ kinds: ["int8"] }),
+	"vertex:uuid": overGraphs({ kinds: ["uuid"] }),
+	"vertex:int2": overGraphs({ kinds: ["int2"] }),
+	"vertex:float8": overGraphs({ kinds: ["float8"] }),
+	"vertex:code": overGraphs({ kinds: ["code"] }),
+	"self-loop": overGraphs({ shapes: ["selfLoop"] }),
+	"parallel edges": overGraphs({ parallel: "always" }),
+	cycle: overGraphs({ shapes: ["denseCycle"] }),
+	diamond: overGraphs({ shapes: ["diamond"], minVertices: 4 }),
+	"multiple roots carrying origin": under({ roots: ["all"], origin: true }),
+	"form:reach": under({ forms: ["reach"] }),
+	"form:walks": under({ forms: ["walks"] }),
+	"form:pairs": under({ forms: ["pairs"] }),
+	"direction:both": under({ directions: ["both"] }),
+	"alternative relations": drawnUnder(defaultRecursiveLimits, (s) => ({
+		...s,
+		graph: { ...s.graph, second: true },
+		recursion: { ...s.recursion, viaSecond: true }
+	})),
+	"negation:relation": under({ blockings: ["relation"] }),
+	"negation:stratum": under({ blockings: ["stratum"] }),
+	"hops:int2": walkCounting(1),
+	"hops:int4": walkCounting(0),
+	"hops:int8": walkCounting(2),
+	"consumer:state": under({ consumers: ["state"] }),
+	"consumer:endpoints": under({ consumers: ["endpoints"] }),
+	"consumer:minLength": under({ consumers: ["minLength"] }),
+	"consumer:count": under({ consumers: ["count"] }),
+	"consumer:edgeCount": under({ consumers: ["edgeCount"] }),
+	"consumer:join2": under({ consumers: ["join2"] }),
+	"consumer:stage2": under({ consumers: ["stage2"] }),
+	"consumer:attach": under({ consumers: ["attach"] }),
+	"consumer:unreached": under({ consumers: ["unreached"] }),
+	"consumer:endFilter": under({ consumers: ["endFilter"] }),
+	"consumer:originFilter": under({ consumers: ["originFilter"] }),
+	"recursive CTE": under({ consumers: ["state"] }),
+	"seeded attachment": under({ consumers: ["attach"] }),
+	"graph.seedPushdown.filter": under({ consumers: ["originFilter"] }),
+	nonempty: drawnUnder(
+		limitsOf(
+			{
+				forms: ["reach"],
+				roots: ["param"],
+				directions: ["forward"],
+				blockings: ["none"],
+				stepFilters: ["none"],
+				consumers: ["state"],
+				rootPick: { kind: "forced", vertex: 0 }
+			},
+			{ shapes: ["chain"] }
+		),
+		Function.identity
+	)
+}
 
 /**
  * A per-case requirement beyond agreement: a message when the case breaks it, given its program and the features its
@@ -101,7 +217,8 @@ export const agreementOnly: CaseCheck = () => []
 interface Population {
 	/** The recursive population drawn: every consumer, or only the ones a population plants. */
 	readonly limits: RecursiveLimits
-	readonly situations: ReadonlyArray<Reached<GraphFeature>>
+	/** What it must reach, each situation aimed at by the case built to reach it (generalAims). */
+	readonly situations: ReadonlyArray<GeneralSituation>
 	/** Its search budget: the old suite's runs and coverage cases, cited where it is stated. */
 	readonly budget: Budget
 	readonly kills: ReadonlyArray<Kill>
@@ -110,7 +227,10 @@ interface Population {
 
 export const agreeOn = (population: Population) =>
 	oracleProperty(
-		recursiveCaseGen(population.limits),
+		aimed(
+			recursiveCaseGen(population.limits),
+			Arr.map(population.situations, (situation) => [situation, generalAims[situation]] as const)
+		),
 		{
 			situations: population.situations,
 			perturb: "all",

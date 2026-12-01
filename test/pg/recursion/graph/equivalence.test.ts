@@ -59,40 +59,21 @@ export const general = agreeOn({
 	limits: defaultRecursiveLimits,
 	situations: generalRequired,
 	/**
-	 * Its search budget: 61 runs of its rotating stream, so a floor of 16 (a quarter of the runs, rounded up), and at most
-	 * 48 steered cases, the phase that runs only while a required situation is unreached. Its witnesses, the floor and the
-	 * steered phase, are fixed by its identity, so every run seed reaches its situations and judges its kills alike.
+	 * Its witness budget: a floor of 16 cases, and a steered case per situation, each aimed at it.
 	 *
-	 * @limitKind measured
+	 * @limitKind derived
 	 * @owner test/pg/recursion/graph/equivalence.test.ts's property general, its search
-	 * @unit cases: the rotating stream's runs, and the steered phase's most
-	 * @scope one run of the property, on any run seed: its kept cases, its floor, its steered phase and its rotating
-	 *   stream
-	 * @evidence ~/.cache/grizzle/CULL-PAGEREC-notes: kills0.log, `toolchain-test kills test/pg/recursion
-	 *   test/pg/page/generated-optimized.test.ts` at the pre-conversion budgets, each kill's first red witness printed by
-	 *   a local line in the kills command's report, never committed; m1run.log and m2run.log with their run records
-	 *   m1run.json and m2run.json, `toolchain-test run` of the module at the budgets in @workload, every kill judged after
-	 *   its search and none answered by a cached verdict; final1.log and final1.json, the same at this budget under a
-	 *   verdict cache of its own; each run under TEST_SEED=2219874524, its budget rewritten for the run
-	 * @observed 2026-11-23 03:27 to 04:39 UTC
-	 * @environment cassowary, Ubuntu 26.04 on arm64 in AWS, 64 cores and 247 GiB, shared with other lanes' runs (1-minute
-	 *   load 390 to 550); PostgreSQL 19.0, the in-memory family grizzle-m-cull-pagerec, two members settled by
-	 *   toolchain-pg settle; grizzle f87b2aaab with test/pg/page's cull; vendor/toolchain 2cc4817; Node 26.13.1
-	 * @workload this property at { runs, steered } of { 1200, 1200 }, its pre-conversion budget (equivalence.test.ts
-	 *   `general` at 4fbc3e95), then { 1, 2000 }, { 61, 2000 }
-	 * @result At { 1200, 1200 }, 1500 cases at f1bf91a2f's gate, its kill went red on floor case 0. Green, every required
-	 *   situation reached by a witness, and every kill killed at { 1, 2000 } (130 cases, 128 steered); { 61, 2000 } (125
-	 *   cases, 48 steered); and at { 61, 48 } again under a verdict cache of its own (final1). Worker CPU is a loaded
-	 *   machine's and not compared
-	 * @decision runs 61 and steered 48, the fewest cases measured: from a floor of 16 the steered phase reaches every
-	 *   situation in 48 cases, from a floor of 1 in 128; its kill is red on floor case 0 at every budget measured. The
-	 *   steered phase stops once every situation is reached, so its cap costs no case beyond those it runs. No headroom: a
-	 *   run that reaches fewer situations says which
-	 * @revalidate a red naming an unreached situation; a kill added or changed; an edit to the property's identity (its
-	 *   file or name), its generator or its situations; the runner's floor and steering (the toolchain's runner/search.ts,
-	 *   random.ts and limits.ts)
+	 * @unit cases: the floor stream's, and the steered phase's most
+	 * @scope one run of the property, on any run seed: its kept cases, its floor and its steered phase
+	 * @derivation floor 16, unchanged: lane CULL-PAGEREC's measure (2026-11-23, ~/.cache/grizzle/CULL-PAGEREC-notes)
+	 *   found its kill red on floor case 0 at every budget, and the floor is no coverage of a situation. steered, one case
+	 *   per situation: each steered case reaches the situation its turn aims at on every draw (equivalence.fixtures.ts
+	 *   generalAims, a total map over generalRequired, the population narrowed to the choice each situation names, so a
+	 *   situation with no aim does not compile), and the runner's turns aim a window's cases at distinct pending
+	 *   situations, so no situation is pending after as many steered cases as there are situations, where the measured 48
+	 *   left no headroom: from a floor of 16 the drawn steered phase took exactly 48 cases
 	 */
-	budget: { floor: 16, steered: 48 },
+	budget: { floor: 16, steered: generalRequired.length },
 	kills: [
 		{
 			file: "packages/engine/src/lower/shapes/recursion/index.ts",
