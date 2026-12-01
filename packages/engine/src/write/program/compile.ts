@@ -6,7 +6,11 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { type BorrowInstallation, memberBorrows } from "#compiler/analysis/isolation/borrows.ts"
+import {
+	type BorrowInstallation,
+	lockOrder,
+	memberBorrows
+} from "#compiler/analysis/isolation/borrows.ts"
 import type { MemberFacts } from "#compiler/analysis/isolation/facts.ts"
 import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import { canonicalEquals, catchRefusal, unwrap } from "#compiler/core/canonical.ts"
@@ -130,7 +134,12 @@ import type { FamilyWriteStep, WriteStep } from "#compiler/runtime/write/steps.t
 import { wildcardText } from "#compiler/scalar/compute/types.ts"
 import type { ReadCatalog } from "#compiler/sql/bind.ts"
 import { costChosen, type Emitting, emitText, unprintedText } from "#compiler/sql/emit.ts"
-import { borrowStatements, type KeyBindings, type KeyInput } from "#compiler/write/borrow/plan.ts"
+import {
+	borrowStatements,
+	type KeyBindings,
+	type KeyInput,
+	lockRanks
+} from "#compiler/write/borrow/plan.ts"
 import { type AddedRows, unitSql } from "#compiler/write/delete/unit.ts"
 import {
 	type AppendedMember,
@@ -308,9 +317,10 @@ export interface CompiledWrite extends ProgramArtifacts<WriteParamSlot> {
 	/** What its flight was proved by (LockProof). */
 	readonly locks: LockProof
 	/**
-	 * The rank of each lock kind its borrow statements take (lower/conservative/types.ts LockRank): none where it
-	 * compiles; each kind's place in the installation's lock order once certification orders them
-	 * (write/borrow/plan.ts lockRanks).
+	 * The rank of each lock kind its borrow statements take (lower/conservative/types.ts LockRank): where it compiles,
+	 * each kind's place in the order its own borrows need (analysis/isolation/borrows.ts lockOrder over this write alone),
+	 * so a write compiled in process and run as it is ranks every kind it takes; each kind's place in the installation's
+	 * lock order once certification orders them (write/borrow/plan.ts lockRanks).
 	 */
 	readonly ranks: ReadonlyArray<LockRank>
 	/** What its flight sends last, before COMMIT (runtime/write/flight.ts WriteImmediate, `immediateOf`). */
@@ -2269,9 +2279,18 @@ const compileAt = (
 		families,
 		locks: proof
 	} = optimizedArtifact(restated, plan, lowering, options)
+	const ownOrder = lockOrder(
+		[{ at: { login: "", role: "", member: "" }, borrows: proof.borrows }],
+		[]
+	)
+	if (!ownOrder.ok) {
+		return defect(
+			"a write's own borrows order its locks with no cycle: the borrow rules refused one"
+		)
+	}
 	const program: CompiledWrite = {
 		locks: proof,
-		ranks: [],
+		ranks: unwrap(lockRanks(proof.borrows, ownOrder.value)),
 		immediate: immediateOf(frontend, options.names),
 		kind: "write",
 		context: "transaction",
