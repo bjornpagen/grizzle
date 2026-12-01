@@ -1763,8 +1763,11 @@ class Differ {
 		/** Whether the backfill revalues one of `columns` of `table` in place. */
 		const revaluedAt = (table: ObjectName, columns: ReadonlyArray<string>): boolean =>
 			columns.some((c) => fateAt(table, c) === "revalued")
-		/** Whether a declared data step writes one of `columns` of `table` (DiffInput `written`); the backfill's own
-		 * writes, the columns it revalues (`revaluedAt`), are declared by construction. */
+		/** Whether a declared data step writes one of `columns` of `table` (DiffInput `written`). The backfill's own
+		 * writes, the columns it revalues (`revaluedAt`), are no declared step's: what a revaluation takes is judged by
+		 * the one rule for it (revaluationTakes, takesForeignKey), which keeps a foreign key the target holds as it is
+		 * only where every revalued column it reads lies on one table, which one UPDATE writes whole, and the key it
+		 * references stands. */
 		const writtenAt = (table: ObjectName, columns: ReadonlyArray<string>): boolean =>
 			this.input.written.some(
 				(w) => nameKey(w.table) === nameKey(table) && columns.some((c) => w.columns.has(c))
@@ -1911,9 +1914,7 @@ class Differ {
 			const sides = [[over.table, over.columns] as const, ...referenced]
 			const how = strongestReplacement([
 				...referenced.flatMap(([table, columns]) =>
-					v.kind === "foreignKey" &&
-					keptAsIs(o) &&
-					(writtenAt(table, columns) || revaluedAt(table, columns))
+					v.kind === "foreignKey" && keptAsIs(o) && writtenAt(table, columns)
 						? (["written"] as const)
 						: []
 				),

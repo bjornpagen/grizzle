@@ -77,8 +77,8 @@ export const aDeclaredDataStepThatRewritesAReferencedColumnReadsRowsLinearInTheR
 		kills: [
 			{
 				file: "packages/engine/src/deploy/diff/diff.ts",
-				original: "\t\t\t\t\t(writtenAt(table, columns) || revaluedAt(table, columns))\n",
-				replacement: "\t\t\t\t\t(false && writtenAt(table, columns))\n",
+				original: "keptAsIs(o) && writtenAt(table, columns)\n",
+				replacement: "keptAsIs(o) && false\n",
 				why: "A declared write takes no foreign key: the owner axis's stands through the step, and PostgreSQL checks each updated referenced row by the RI query it plans itself, which reads the document's rows again for each, so the step's cost grows quadratically in the tree."
 			}
 		]
