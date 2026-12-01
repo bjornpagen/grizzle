@@ -1338,7 +1338,8 @@ const requiredBreakTable = breakTable([
 		rule: "scope cte",
 		holes: {
 			...noHoles,
-			fromSource: (item) => (item.kind === "cte" ? [{ ...item, name: freshRelation2 }] : [])
+			fromSource: (item) =>
+				item.kind === "cte" && item.alias !== undefined ? [{ ...item, name: freshRelation2 }] : []
 		}
 	},
 	{
