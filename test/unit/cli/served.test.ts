@@ -137,11 +137,8 @@ export const servedFilesCheckRefusesAServedFileThatIsNotItsLoginsCompileOneMissi
 					)
 					const rewritten = yield* fs.readFileString(planted)
 					assert.equal(rewritten, text, "the served file is the first draft's again")
-					assert.equal(
-						yield* fs.readFileString(plantedModule),
-						moduleText,
-						"the served module is the first draft's again"
-					)
+					const rewrittenModule = yield* fs.readFileString(plantedModule)
+					assert.equal(rewrittenModule, moduleText, "the served module is the first draft's again")
 					const again = yield* cliOver(ws, config, ["check", configName])
 					assert.equal(again.code, 0, again.stdout)
 				}),

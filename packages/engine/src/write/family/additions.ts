@@ -231,9 +231,6 @@ import {
 	type HeldKey,
 	installed,
 	keyedAmong,
-	type MetAccess,
-	metFound,
-	metRowsOf,
 	probeGroup,
 	probeKey,
 	storedAt
@@ -1202,15 +1199,10 @@ export const nestedRowsCte = (
 	relation: RelationInfo,
 	source: NestedSent
 ): Shaped =>
-	filledRowsCte(
-		w,
-		supply,
-		ctes,
-		relation,
-		source.stratum,
-		walkedRows,
-		[...source.layout.key, ...source.layout.columns]
-	)
+	filledRowsCte(w, supply, ctes, relation, source.stratum, walkedRows, [
+		...source.layout.key,
+		...source.layout.columns
+	])
 
 /**
  * A stratum's host-filled rows of `relation` (ir/products.ts FilledRows) as a CTE: each of `columns`, their layout's key
@@ -1369,7 +1361,6 @@ const appendScan = (
 	copySource: (column: ColumnKey) => CopySource,
 	ownerShapes: () => ReadonlyArray<Shaped>,
 	stamped: StampedReaders["stamped"],
-	arbiter: Arbiter,
 	start: GroupStart,
 	fresh: FreshGroups
 ): Scanned => {

@@ -11,7 +11,7 @@ import {
 	Stdio,
 	Stream
 } from "effect"
-import type { ColdLogin } from "#bench/cold/workload.ts"
+import type { ColdConfig } from "#bench/cold/workload.ts"
 import { type IdValue } from "#test/support/ids.ts"
 
 const boot = performance.now()
@@ -130,7 +130,7 @@ const main = Effect.gen(function* () {
 		const ca = yield* fs.readFileString(target.caFile)
 		/** node-postgres, as an application imports it beside grizzle, read once the measured imports are done. */
 		const pg = yield* Effect.promise(() => import("pg"))
-		const login = runtime.served<ColdLogin>(file, "server")
+		const login = runtime.servedLogin<ColdConfig, "server">(file, "server")
 		const password = Redacted.make(target.password)
 		const connection = {
 			driver: pg.default,

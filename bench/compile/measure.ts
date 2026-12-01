@@ -18,7 +18,7 @@ import {
 } from "effect"
 import pgDriver from "pg"
 import { defineConfig } from "#adapter/config/define.ts"
-import { served } from "#adapter/public/layer.ts"
+import { served } from "#adapter/served/served.ts"
 import type { MigrationConnectionConfig } from "#adapter/types/config.ts"
 import type { DbConnection, PoolBounds } from "#adapter/types/layer.ts"
 import { elapsed } from "#bench/cold/stats.ts"

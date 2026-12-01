@@ -4,10 +4,7 @@
  * borrow rules prove a member's flight by (analysis/isolation/borrows.ts memberBorrows).
  */
 import { sameMembers, sameOrder } from "@bjornpagen/grizzle-text/base/array"
-import {
-	isNonEmpty,
-	type NonEmptyReadonlyArray
-} from "@bjornpagen/grizzle-text/base/nonempty"
+import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { TupleSet } from "@bjornpagen/grizzle-text/base/tuple-map"
 import {
 	type BodyFacts,
@@ -72,28 +69,6 @@ export type ReadSeal =
 	| { readonly kind: "arbitrated"; readonly key: ReadonlyArray<string> }
 	| { readonly kind: "factless" }
 	| { readonly kind: "unsealed"; readonly detail: string }
-
-/**
- * The relations an update of `updated` reaches: them, and each relation whose foreign key into one of them carries an
- * update to its rows (ON UPDATE CASCADE), again and again.
- */
-export const cascaded = (
-	relations: ReadonlyMap<string, RelationFacts>,
-	updated: ReadonlySet<string>
-): ReadonlySet<string> => {
-	const out = new Set(updated)
-	let grew = true
-	while (grew) {
-		grew = false
-		for (const [relation, facts] of relations) {
-			if (!out.has(relation) && facts.references.some((r) => r.relation === relation && out.has(relation))) {
-				out.add(relation)
-				grew = true
-			}
-		}
-	}
-	return out
-}
 
 /**
  * What a write can make of a row of the relation it writes, as a rule over a query reads it: `present`, a row there

@@ -182,17 +182,15 @@ export const servedFixtureOf = <L extends AnyLogin>(
 	installed: Installed,
 	login: L,
 	file: ServedLogin<L>
-): ServedFixture<L> => {
-	return {
+): ServedFixture<L> => ({
+	login: file,
+	layer: sourcedDbLayer(installed, {
+		...clusterConnection(installed.cluster, installed.database, installed.as(login).password),
+		pool: clusterPool,
 		login: file,
-		layer: sourcedDbLayer(installed, {
-			...clusterConnection(installed.cluster, installed.database, installed.as(login).password),
-			pool: clusterPool,
-			login: file,
-			verify: testVerify
-		})
-	}
-}
+		verify: testVerify
+	})
+})
 
 /**
  * `login` serving the file `grizzle generate` wrote for it over a generated installation (test/support/install-migrate.ts

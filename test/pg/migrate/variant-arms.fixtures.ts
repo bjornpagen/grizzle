@@ -346,7 +346,7 @@ export const armsCase = (k: ArmsCase, c: Case<ArmsFeature>) =>
 						insert: {
 							Picks: Arr.map(k.picks, (color, id) => ({
 								id,
-								picked: { tag: "pick", color }
+								picked: { tag: "pick" as const, color }
 							}))
 						}
 					}

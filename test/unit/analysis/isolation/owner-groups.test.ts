@@ -88,8 +88,8 @@ const relations = (c: Case): ReadonlyMap<string, RelationFacts> =>
 				families: [{ owner: "Owner", group: [{ field: "owner", owner: "id" }] }],
 				references: [
 					c.reference === "into Owner"
-						? { relation: "Owner", fields: ["owner"], columns: ["id"], onUpdate: "noAction" }
-						: { relation: "Member", fields: ["owner"], columns: ["owner"], onUpdate: "noAction" }
+						? { relation: "Owner", fields: ["owner"], columns: ["id"], checked: "immediate" }
+						: { relation: "Member", fields: ["owner"], columns: ["owner"], checked: "immediate" }
 				]
 			}
 		]

@@ -147,8 +147,8 @@ const sentOf = (
 
 /**
  * Runs `race` over `s` through the one concurrency driver and its serial reference (schedules/serial.ts runSerialRace),
- * each call a direct transaction of a session of its own, logged in as its role's world, begun at the level generate
- * certifies the role at (race.ts writeBegin), its statements as its served write's one flight sends them (race.ts
+ * each call a direct transaction of a session of its own, logged in as its role's world, begun as every served write
+ * begins (race.ts writeBegin), its statements as its served write's one flight sends them (race.ts
  * callStatements), then committed; every interleaving of the two from Owners 1 and 2 stored at v = 0 with no Item,
  * judged by the calls run alone in an order that respects real time, which must show each call's every answer
  * and leave Owner's and Item's rows, each Item's copy among them, as the run did. `note` sees what each explained run
@@ -177,7 +177,7 @@ export const runCopyRace = (s: InstalledShape, race: CopyRace, note: (f: CopyFea
 					const txn: RaceTxn<never> = {
 						kind: "direct",
 						session,
-						begin: writeBegin(s, sent[i].role),
+						begin: writeBegin(s),
 						statements: Arr.map(statements, (sql) => ({ sql, footprint: everyRelation })),
 						end: "commit"
 					}

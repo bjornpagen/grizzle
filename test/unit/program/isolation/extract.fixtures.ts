@@ -1553,23 +1553,21 @@ const buildDml = (
 						? undefined
 						: conflict.kind === "constraint"
 							? { kind: "constraint", constraint: "w_pk", action: { kind: "doNothing" } }
-							: conflict.kind === "every"
-								? { kind: "every", action: { kind: "doNothing" } }
-								: {
-										kind: "columns",
-										columns: conflict.columns,
-										action:
-											conflict.action === "doNothing"
-												? { kind: "doNothing" }
-												: conflict.action === "doSelect"
-													? { kind: "doSelect", where: undefined }
-													: {
-															kind: "doUpdate",
-															set: assignments(ungenerated, "t", [{ column: "c_a", value: ONE }]),
-															where: undefined,
-															region: { kind: "rows", of: "a drawn upsert's rows" }
-														}
-									},
+							: {
+									kind: "columns",
+									columns: conflict.columns,
+									action:
+										conflict.action === "doNothing"
+											? { kind: "doNothing" }
+											: conflict.action === "doSelect"
+												? { kind: "doSelect", where: undefined }
+												: {
+														kind: "doUpdate",
+														set: assignments(ungenerated, "t", [{ column: "c_a", value: ONE }]),
+														where: undefined,
+														region: { kind: "rows", of: "a drawn upsert's rows" }
+													}
+								},
 				returning: [],
 				...(proposal !== undefined
 					? {

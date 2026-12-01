@@ -65,14 +65,11 @@ const decodedVerdict = (k: ParseCase): Verdict => {
 	] => {
 		switch (k.field) {
 			case "SittingKey":
-				return [
-					Schema.decodeUnknownResult(SittingKeySchema)(k.value),
-					sittingKeyParser.parse(k.value)
-				]
+				return [Schema.decodeResult(SittingKeySchema)(k.value), sittingKeyParser.parse(k.value)]
 			case "Handle":
-				return [Schema.decodeUnknownResult(HandleSchema)(k.value), handleParser.parse(k.value)]
+				return [Schema.decodeResult(HandleSchema)(k.value), handleParser.parse(k.value)]
 			case "Slug":
-				return [Schema.decodeUnknownResult(SlugSchema)(k.value), slugParser.parse(k.value)]
+				return [Schema.decodeResult(SlugSchema)(k.value), slugParser.parse(k.value)]
 		}
 	})()
 	assert.deepEqual(

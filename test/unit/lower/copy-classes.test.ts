@@ -20,7 +20,6 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { copyClassesOf } from "#compiler/lower/optimize/cte-policy/index.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
-import { placedPlain } from "#test/support/unit/lower/support.ts"
 import { type Box, boxGen, built } from "#test/unit/lower/copy-classes.fixtures.ts"
 
 type Feature = "one copy" | "several copies" | "no other fold" | "other folds beside them"
@@ -36,7 +35,7 @@ const classed = (box: Box) =>
 	Effect.gen(function* () {
 		const b = built(box)
 		const [first, counts] = yield* callCounts(
-			Effect.sync(() => copyClassesOf(b.dag, placedPlain)),
+			Effect.sync(() => copyClassesOf(b.dag)),
 			templateSites
 		)
 		return { built: b, first, templates: counts.nodes + counts.exprs }

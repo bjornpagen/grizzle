@@ -31,11 +31,11 @@ type Feature = `${Drawn["domain"]} ${"decoded" | "refused"}`
 const decodes = (d: Drawn): boolean => {
 	switch (d.domain) {
 		case "SittingKey":
-			return Result.isSuccess(Schema.decodeUnknownResult(schemas.SittingKey)(d.value))
+			return Result.isSuccess(Schema.decodeResult(schemas.SittingKey)(d.value))
 		case "GradeRank":
-			return Result.isSuccess(Schema.decodeUnknownResult(schemas.GradeRank)(d.value))
+			return Result.isSuccess(Schema.decodeResult(schemas.GradeRank)(d.value))
 		case "Handle":
-			return Result.isSuccess(Schema.decodeUnknownResult(schemas.Handle)(d.value))
+			return Result.isSuccess(Schema.decodeResult(schemas.Handle)(d.value))
 	}
 }
 

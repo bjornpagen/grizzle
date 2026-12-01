@@ -1,4 +1,3 @@
-import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, type Context, Effect, Layer, type Scope } from "effect"
 import type { ServedDbContext } from "#adapter/db/context.ts"
 import type { OpenError } from "#adapter/errors/execution.ts"
@@ -18,7 +17,7 @@ import { transaction } from "#test/support/oracle/install/transaction.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import { type GrizzleActor, grizzleActor } from "#test/support/schedules/actors.ts"
 import { type ExploreEnv, exploreEnv } from "#test/support/schedules/interleave.ts"
-import { servedFixtureOf } from "#test/support/served-db.ts"
+import { servedGenerated } from "#test/support/served-db.ts"
 import type { TransactionRolledBack } from "#test/support/substrate/errors.ts"
 import { headFills, installationGroup, replaceRows } from "#test/support/substrate/replace.ts"
 import type { SubstrateWorld } from "#test/support/substrate/session.ts"
@@ -149,17 +148,14 @@ export const rigIn = <W extends RigWorlds>(
  * under the installed name, the login `server` served from the same draft, and the observer opened.
  */
 const rigOver = <W extends RigWorlds>(
-	{ installed, served }: Generated,
+	generated: Generated,
 	build: (name: string) => W
 ): Effect.Effect<Rig<W>, SqlError, Substrate | Scope.Scope> =>
 	Effect.gen(function* () {
 		const s = yield* Substrate
+		const { installed } = generated
 		const worlds = build(installed.declared)
-		const fixture = servedFixtureOf<W["server"]>(
-			installed,
-			worlds.server,
-			defined(served.get(worlds.server.name), "the served file of the login server")
-		)
+		const fixture = servedGenerated<W["server"]>(generated, worlds.server)
 		const env = yield* exploreEnv(s)
 		return {
 			installed,

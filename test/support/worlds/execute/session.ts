@@ -130,9 +130,9 @@ const servedFileOf = (
 			(refused) => refused.refusal
 		),
 		(served) =>
-			Effect.flatMap(
+			Effect.map(
 				Effect.suspend(() => compileServed(session.reached.login, session.snapshot, [served])),
-				(compiled) => Effect.succeed(compiled.file)
+				(compiled) => compiled.file
 			)
 	)
 

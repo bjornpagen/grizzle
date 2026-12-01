@@ -25,3 +25,11 @@ export const coldLogin = (installed: WorkNamed<string>) => {
 
 /** The cold bench's login, as the probe serves its file: a type alone, no schema module evaluated. */
 export type ColdLogin = ReturnType<typeof coldLogin>
+
+/**
+ * The type of a configuration that lists the cold bench's login alone, as an application's served module reads its
+ * configuration's (`import type config`): the probe serves its file by servedLogin<ColdConfig, "server">.
+ */
+export type ColdConfig = {
+	readonly installations: () => Promise<{ readonly logins: readonly [ColdLogin] }>
+}

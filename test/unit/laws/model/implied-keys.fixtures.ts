@@ -51,7 +51,7 @@ const statementsOf = (c: ImpliedCase) => {
 		c.base === "primary key (owner, at)"
 			? relation("M", { id: Id, owner: Id, at: natural, x: int4, live: bool }, ["owner", "at"])
 			: relation("M", { id: Id, owner: Id, at: natural, x: int4, live: bool }, ["id"])
-	const side = c.selected ? select(M, (m) => m.eq(m.live, true)) : M
+	const side = c.selected ? select(M, (m) => m.live) : M
 	const projected = (() => {
 		switch (c.terms) {
 			case "owner, pred(at)":

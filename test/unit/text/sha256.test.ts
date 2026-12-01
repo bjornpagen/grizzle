@@ -95,14 +95,11 @@ const subtleSha256 = (message: Uint8Array<ArrayBuffer>) =>
 /** WebCrypto's HMAC-SHA-256 of `message` under `key`, in hex. */
 const subtleHmac = (key: Uint8Array<ArrayBuffer>, message: Uint8Array<ArrayBuffer>) =>
 	Effect.map(
-		Effect.promise(async () =>
-			crypto.subtle.sign(
-				"HMAC",
-				await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, [
-					"sign"
-				]),
-				message
-			)
+		Effect.flatMap(
+			Effect.promise(() =>
+				crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"])
+			),
+			(imported) => Effect.promise(() => crypto.subtle.sign("HMAC", imported, message))
 		),
 		(tag) => hexOf(new Uint8Array(tag))
 	)
@@ -127,8 +124,10 @@ export const sha256AndHmacSha256AreWebCryptosOfEveryMessageAndKey = property.exp
 					c.note(note)
 				}
 				const at = `a message of ${String(k.message.length)} bytes under a key of ${String(k.key.length)}`
-				assert.equal(hexOf(sha256(k.message)), yield* subtleSha256(k.message), at)
-				assert.equal(hexOf(hmacSha256(k.key, k.message)), yield* subtleHmac(k.key, k.message), at)
+				const digest = yield* subtleSha256(k.message)
+				const tag = yield* subtleHmac(k.key, k.message)
+				assert.equal(hexOf(sha256(k.message)), digest, at)
+				assert.equal(hexOf(hmacSha256(k.key, k.message)), tag, at)
 			}),
 		oracle: {
 			kind: "second-implementation",

@@ -38,8 +38,8 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order, Record as Rec, Result, String as Str } from "effect"
 import { compileServed } from "#adapter/public/compile.ts"
-import { served as servedLogin } from "#adapter/public/layer.ts"
 import { snapshotServedEntry } from "#adapter/served/compile.ts"
+import { served as servedLogin } from "#adapter/served/served.ts"
 import { resolveConfig } from "#cli/config.ts"
 import { draftSchema, eachServedFile } from "#cli/generate.ts"
 import { compileSchema, loadedConfig } from "#cli/installations.ts"
@@ -127,7 +127,7 @@ export const everyServedWriteRunsReadCommittedWithTheBorrowsItsProofNamesAndNoth
 							installations: () => Promise.resolve({ schemas: [Work], logins: [app, ...psql] }),
 							migrations: "migrations",
 							rolePrefixBytes: 0,
-							connection: () => offlineOwner
+							connection: Effect.succeed(offlineOwner)
 						}),
 						file
 					),

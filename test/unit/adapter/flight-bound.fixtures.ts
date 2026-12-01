@@ -125,8 +125,8 @@ type ResetAt = "never" | "commit"
 /** Every transaction control a session sends, each a simple Query message (wire/session.ts TxControl). */
 const controls: ReadonlyArray<TxControl> = [
 	{ kind: "begin", access: "readOnly" },
-	{ kind: "begin", access: "readWrite", isolation: "serializable" },
-	{ kind: "begin", access: "readWrite", isolation: "readCommitted" },
+	{ kind: "begin", access: "readWrite", snapshot: "statement" },
+	{ kind: "begin", access: "readWrite", snapshot: "transaction" },
 	{ kind: "end", end: "COMMIT" },
 	{ kind: "end", end: "ROLLBACK" }
 ]

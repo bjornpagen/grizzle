@@ -21,7 +21,7 @@ const SittingKey = domain<typeof sittingKeyKey>()("SittingKey", int8, (k) =>
 
 /** metis's GradeRank: pre-kindergarten -1, kindergarten 0, then 1 to 12, an int4. */
 const GradeRank = domain<typeof gradeRankKey>()("GradeRank", int4, (g) =>
-	Logic.and(Logic.ge(g, -1), Logic.le(g, 12))
+	Logic.and([Logic.ge(g, -1), Logic.le(g, 12)])
 )
 
 /** A handle: one to eight lowercase letters, its base's pattern, and at most four characters, its own predicate. */

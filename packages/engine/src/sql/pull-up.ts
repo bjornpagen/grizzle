@@ -112,9 +112,6 @@ const factsBy = (walk: (hooks: AstHooks) => unknown): Facts => {
 	walk({
 		...identityHooks,
 		fromSource: (source) => {
-			if (source.kind === "met") {
-				aliases.add(source.rows)
-			}
 			const alias = aliasOf(source)
 			if (alias !== undefined) {
 				if (declared.has(alias)) {

@@ -1,7 +1,4 @@
-import * as Effect from "effect/Effect"
-import type * as Result from "effect/Result"
-import * as Schema from "effect/Schema"
-import * as SchemaIssue from "effect/SchemaIssue"
+import { Effect, type Result, Schema, SchemaIssue } from "effect"
 import { toResult } from "#adapter/engine.ts"
 import {
 	type CodecFault,

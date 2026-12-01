@@ -215,7 +215,7 @@ export const secondDraft = (shape: Shape) =>
 			Arr.flatMap(file.drafts, (d) => (d.kind === "violation" ? [d.law] : []))
 		)
 		const bindings = Arr.reduce(
-			Arr.filter([...counts], ([k]) => bindingEntries.some((entry) => Str.endsWith(entry)(k))),
+			Arr.filter([...counts], ([k]) => Arr.some(bindingEntries, (entry) => Str.endsWith(entry)(k))),
 			0,
 			(n, [, k]) => n + k
 		)

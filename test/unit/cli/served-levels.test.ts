@@ -170,9 +170,10 @@ const compiledOver = (config: Parameters<typeof resolveConfig>[0]) =>
 export const aDraftCollectsItsInstallationsArtifactObjectsOnceHoweverManyLevelsBelowItsLoginsStandOn =
 	property.explore(caseGen, {
 		needs: {},
-		situations: ["a ChangeSet over the level below", "a ChangeSet over the configured level"] satisfies ReadonlyArray<
-			Reached<Feature>
-		>,
+		situations: [
+			"a ChangeSet over the level below",
+			"a ChangeSet over the configured level"
+		] satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, notes: CaseOf<Feature>) => (c) =>
 			Effect.gen(function* () {
 				notes.note("a ChangeSet over the level below")
@@ -193,7 +194,7 @@ export const aDraftCollectsItsInstallationsArtifactObjectsOnceHoweverManyLevelsB
 							Promise.resolve({ schemas: [Reports], logins: withBelow ? [below, above] : [above] }),
 						migrations: "migrations",
 						rolePrefixBytes: 0,
-						connection: () => offlineOwner
+						connection: Effect.succeed(offlineOwner)
 					})
 				const counted = (withBelow: boolean) =>
 					Effect.flatMap(compiledOver(configOf(withBelow)), ({ configured, compiled }) =>
