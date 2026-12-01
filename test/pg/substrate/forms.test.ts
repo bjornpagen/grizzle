@@ -11,7 +11,7 @@ import { finite, int } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Order } from "effect"
 import { Db } from "#adapter/public/db.ts"
-import { quoteString } from "#compiler/core/text.ts"
+import { quoteIdent, quoteString } from "#compiler/core/text.ts"
 import {
 	immutableTriggerName,
 	immutableTruncateTriggerName
@@ -22,6 +22,7 @@ import {
 	servedTemplate,
 	servedWorld,
 	heldWorkTemplates,
+	olderSessions,
 	oneOfCase,
 	workTemplate,
 	writtenAccounts
@@ -204,6 +205,57 @@ export const rolledBack = property.exhaust(finite(int(1, 4)), {
 			original: "\t\tconst level = owned.levels[login.base.levels.length - 1]",
 			replacement: "\t\tconst level = owned.levels[login.base.levels.length - 2]",
 			why: "Operator mutant (bound) at packages/engine/src/physical/install/compile.ts:341 in admittedSettings: `1` becomes `2`; the property fails (lane CATCH, grizzle 0baff5d6)."
+		}
+	]
+})
+
+/**
+ * A rolled-back case runs on a session of its own (substrate.ts caseSession), younger than the clone's held session,
+ * which resets the clone after each case: a session PostgreSQL keeps state in that no DISCARD frees and no rollback
+ * undoes (the type cache, the compiled functions of every function a case created and called, and their saved plans),
+ * so the held session shared by a worker's cases made each case's statements cost what every case before it left there
+ * (per-evaluation's held session, 25 minutes in: 569 MB, a case's statements 611 ms against 42.7 ms on a new session).
+ * Each case finds a session of its clone older than its own, the held one, and creates a function and calls it, leaving
+ * its session such state.
+ */
+export const aRolledBackCaseRunsOnASessionOfItsOwn = property.exhaust(finite(int(1, 4)), {
+	needs: { work: Substrate.rolledBack(workTemplate) },
+	situations: [],
+	check:
+		({ work }) =>
+		(calls) =>
+			Effect.gen(function* () {
+				const { connection, schema } = yield* work
+				const older = yield* olderSessions(connection)
+				assert.ok(
+					older > 0,
+					"the case's session is younger than the clone's held session, so no earlier case of its worker ran on it"
+				)
+				const allocated = yield* schema("session")
+				const name = quoteIdent(allocated)
+				yield* connection.query(`CREATE SCHEMA ${name}`, [])
+				yield* connection.query(
+					`CREATE FUNCTION ${name}.counted(n pg_catalog.int4) RETURNS pg_catalog.int4 LANGUAGE plpgsql AS $f$ BEGIN RETURN n + 1; END $f$`,
+					[]
+				)
+				const answered = yield* connection.queryValues(
+					`SELECT ${name}.counted(n) FROM pg_catalog.generate_series(1, ${calls}) AS n ORDER BY 1`,
+					[]
+				)
+				assert.equal(answered.length, calls, "the case calls the function it created once per row")
+			}),
+	oracle: {
+		kind: "specification",
+		name: "every rolled-back case runs on a session younger than its clone's held session, which no earlier case ran on"
+	},
+	box: "every count of calls a case makes of the function it creates, one to four",
+	kept: [],
+	kills: [
+		{
+			file: "test/support/substrate/substrate.ts",
+			original: "\t\t\t\tconst own = yield* caseSession(held, form)\n",
+			replacement: "\t\t\t\tconst own = held.connection\n",
+			why: "A worker's rolled-back cases share the clone's one held session, as before: every case after the first runs where the cases before it compiled their functions and cached their types, and per-evaluation's cases cost 14 times their statements' own on such a session; the property fails at the worker's first case, its session the clone's oldest."
 		}
 	]
 })

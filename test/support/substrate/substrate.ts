@@ -1236,8 +1236,9 @@ export interface RolledBack<T> {
 }
 
 /**
- * The worker's own clone of a template with one owner connection to it, held across the worker's cases
- * (Substrate.rolledBack): the scope both live in, the connection, the budget it draws from, the clone's name, the
+ * The worker's own clone of a template with the owner connection that resets it after each case, both held across the
+ * worker's cases (Substrate.rolledBack), each case on a session of its own (caseSession): the scope both live in, the
+ * connection, the budget it draws from, the clone's name, the
  * statement that puts every sequence of the clone back as it was cloned, none when it has no sequence, the tables
  * the clone gives each case fresh (`freshTablesQuery`), none when it has none, and the standing every case finds
  * (`standingOf`), none when it has no relation.
@@ -1579,12 +1580,8 @@ const transactionBegan = bare(
 	"SELECT pg_catalog.extract('epoch', pg_catalog.transaction_timestamp())::text"
 )
 
-/** The statements that end a case's transaction and put the session back as it was opened. */
-const caseEnd = Object.freeze({
-	began: transactionBegan,
-	rolledBack: bare("ROLLBACK"),
-	discarded: bare("DISCARD ALL")
-})
+/** The statements that end a case's transaction on its session: when it began, then its rollback. */
+const caseEnd: Arr.NonEmptyReadonlyArray<PgStatement> = [transactionBegan, bare("ROLLBACK")]
 
 /** The first column of an answer's first row as text, none when it has no such text. */
 const firstText = (answer: RawAnswer): Option.Option<string> =>
@@ -1594,42 +1591,49 @@ const firstText = (answer: RawAnswer): Option.Option<string> =>
 	)
 
 /**
- * After a case on a held connection, in one exchange: whether the case ended its transaction (the connection's
- * transaction began after `began`, the case's, transactionBegan), the transaction rolled back, every sequence put back,
- * the session discarded (DISCARD ALL: settings, prepared statements, advisory locks, temporary tables, listens), and the
- * fresh tables the case wrote (emptiedQuery), which a second exchange gives relations of their own (madeFresh) when it
- * wrote one; then the clone's standing put back (standingKept), each relation's extent and sizes in pg_class as the
- * clone's first case found them, whatever the case analyzed or left dead. A case that ended its transaction, or after
- * which the clone could not be reset, fails, and its clone is replaced.
+ * After a case, on the case's session (caseSession), in one exchange: whether the case ended its transaction (the
+ * session's transaction began after `began`, the case's, transactionBegan), and the transaction rolled back; then, on
+ * the clone's held connection, in one exchange, every sequence put back and the fresh tables the case wrote
+ * (emptiedQuery), which a second exchange gives relations of their own (madeFresh) when it wrote one; then the clone's
+ * standing put back (standingKept), each relation's extent and sizes in pg_class as the clone's first case found them,
+ * whatever the case analyzed or left dead. The session itself closes with the case's scope, after this. A case that
+ * ended its transaction, or after which the clone could not be reset, fails, and its clone is replaced.
  */
 const endedTransaction = (
 	held: HeldTransactions,
+	session: PgConnection,
 	began: string,
 	holding: Ref.Ref<Option.Option<HeldTransactions>>
 ): Effect.Effect<void> =>
 	Effect.gen(function* () {
 		const settled = yield* Effect.result(
 			Effect.gen(function* () {
+				const ended = yield* Effect.flatMap(session.exchange(caseEnd), (answers) =>
+					Effect.forEach(answers, Effect.fromResult)
+				)
 				const written = Option.map(held.fresh, (fresh) =>
 					bare(emptiedQuery(freshSeeds(fresh, "written")))
 				)
-				const answers = yield* held.connection.exchange([
-					caseEnd.began,
-					caseEnd.rolledBack,
+				const resets = [
 					...Option.toArray(Option.map(held.sequences, bare)),
-					caseEnd.discarded,
 					...Option.toArray(written)
-				])
-				const answered = yield* Effect.forEach(answers, Effect.fromResult)
+				]
+				const reset = Arr.isReadonlyArrayNonEmpty(resets)
+					? yield* Effect.flatMap(held.connection.exchange(resets), (answers) =>
+							Effect.forEach(answers, Effect.fromResult)
+						)
+					: []
 				yield* Option.match(
-					Option.flatMap(written, () => emptiedTables(Arr.lastNonEmpty(answered).rows)),
+					Option.flatMap(written, () =>
+						Option.flatMap(Arr.last(reset), (answer) => emptiedTables(answer.rows))
+					),
 					{ onNone: () => Effect.void, onSome: (emptied) => madeFresh(held.connection, emptied) }
 				)
 				yield* Option.match(held.standing, {
 					onNone: () => Effect.void,
 					onSome: (standing) => standingKept(held.connection, standing)
 				})
-				return Option.getOrUndefined(firstText(Arr.headNonEmpty(answered)))
+				return Option.getOrUndefined(Option.flatMap(Arr.head(ended), firstText))
 			})
 		)
 		if (Result.isSuccess(settled) && settled.success === began) {
@@ -1661,8 +1665,32 @@ const caseStart: Arr.NonEmptyReadonlyArray<PgStatement> = [
 ]
 
 /**
- * The need of cases each in one owner transaction on the worker's own clone of `template`, held with its connection
- * across the worker's cases (HeldTransactions).
+ * The session a case on the worker's clone runs on: an owner connection of its own, opened for the case in its scope
+ * and closed as the scope closes, so its backend ends with the case. A session PostgreSQL keeps state in that no DISCARD
+ * frees and no rollback undoes: the type cache, whose entries it never removes (REL_19_0 typcache.c, TypeCacheHash and
+ * its domain list), and the compiled PL/pgSQL functions of every function a case created and called, rolled back since,
+ * with their saved plans (funccache.c), which every later invalidation of a function or type walks (plancache.c
+ * PlanCacheObjectCallback). One session held across a worker's cases carried all of it to each later case: on
+ * per-evaluation's worker 25 minutes in, its backend held 569 MB, a case's 104 statements took 611 ms there and 42.7 ms
+ * on a new session, each rollback of a reading 225 to 1,455 ms (lane SEATWAIT, 2026-12-01). A session of the case's own
+ * costs one backend's start, a few milliseconds, and leaves the next case a session that has run nothing.
+ */
+const caseSession = (
+	held: HeldTransactions,
+	form: string
+): Effect.Effect<PgConnection, NeedFailed, Scope.Scope> =>
+	Effect.mapError(
+		connect(held.cluster, {
+			database: held.database,
+			credentials: ownerCredentials(held.cluster),
+			label: "rolled back case"
+		}),
+		sqlNeedFailed(form, `the case's session on ${held.database}`)
+	)
+
+/**
+ * The need of cases each in one owner transaction on the worker's own clone of `template`, held across the worker's
+ * cases with the connection that resets it (HeldTransactions), each case on a session of its own (caseSession).
  */
 const rolledBackCases = <T>(
 	form: string,
@@ -1689,21 +1717,22 @@ const rolledBackCases = <T>(
 							Ref.set(holding, Option.some(made))
 						)
 				const failed = sqlNeedFailed(form, `the case's transaction on ${held.database}`)
+				const own = yield* caseSession(held, form)
 				const begun = yield* Effect.mapError(
-					Effect.flatMap(held.connection.exchange(caseStart), (answers) =>
+					Effect.flatMap(own.exchange(caseStart), (answers) =>
 						Effect.forEach(answers, Effect.fromResult)
 					),
 					failed
 				)
 				const began = Option.getOrElse(firstText(Arr.lastNonEmpty(begun)), () => "")
-				yield* Effect.addFinalizer(() => endedTransaction(held, began, holding))
+				yield* Effect.addFinalizer(() => endedTransaction(held, own, began, holding))
 				const allocations = yield* Ref.make(0)
 				const binding = { cluster: held.cluster, database: held.database }
-				const connection = exchanging(held.connection.processId, undoneAlone(held.connection))
+				const connection = exchanging(own.processId, undoneAlone(own))
 				return {
 					...binding,
 					connection: inCase(connection),
-					bare: inCase(held.connection),
+					bare: inCase(own),
 					session: {
 						label: form,
 						role: pgCluster.owner,
@@ -1759,10 +1788,12 @@ export class Substrate extends Context.Service<Substrate, SubstrateShape>()(
 	static readonly fresh = <T>(template: SubstrateTemplate<T>): TemplateNeed<SubstrateCase<T>> =>
 		freshCases("Substrate.fresh", template)
 	/**
-	 * One case's owner transaction on the worker's own clone of `template` (RolledBack), held with its connection across
-	 * the worker's cases and rolled back when the case ends, its sequences put back, its session discarded and every
-	 * relation's extent and sizes in pg_class put back (standingKept): nothing the case does outlives it. A case that ends its transaction anyway fails, and the clone is replaced. The default form:
-	 * a case commits only where it is about commits (Substrate.fresh).
+	 * One case's owner transaction on the worker's own clone of `template` (RolledBack), the clone held across the
+	 * worker's cases, the transaction on a session of the case's own (caseSession), rolled back when the case ends and
+	 * the session closed, its sequences put back and every relation's extent and sizes in pg_class put back
+	 * (standingKept): nothing the case does outlives it, its session's caches included. A case that ends its transaction
+	 * anyway fails, and the clone is replaced. The default form: a case commits only where it is about commits
+	 * (Substrate.fresh).
 	 */
 	static readonly rolledBack = <T>(template: SubstrateTemplate<T>): TemplateNeed<RolledBack<T>> =>
 		rolledBackCases("Substrate.rolledBack", template)

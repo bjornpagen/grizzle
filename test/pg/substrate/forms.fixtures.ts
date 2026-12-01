@@ -147,3 +147,17 @@ export const loggedIn = (
 		const [[role] = []] = yield* reader.values("SELECT current_user::text", [])
 		assert.equal(role, installed.role(worlds.reader), "the reader's session acts as its world role")
 	}).pipe(Effect.scoped)
+
+/**
+ * How many sessions of the clone `connection` reads began before its own: the clone's held session, which resets it
+ * after each case, and no other, when the case runs on a session of its own (substrate.ts caseSession); none when the
+ * case runs on the held session itself, the clone's oldest.
+ */
+export const olderSessions = (connection: PgConnection): Effect.Effect<number, SqlError> =>
+	Effect.map(
+		connection.queryValues(
+			"SELECT pg_catalog.count(*)::pg_catalog.int4 FROM pg_catalog.pg_stat_activity AS a WHERE a.datname = pg_catalog.current_database() AND a.backend_start < (SELECT o.backend_start FROM pg_catalog.pg_stat_activity AS o WHERE o.pid = pg_catalog.pg_backend_pid())",
+			[]
+		),
+		(rows) => Number(rows[0]?.[0])
+	)
