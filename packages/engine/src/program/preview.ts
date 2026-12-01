@@ -30,14 +30,11 @@ import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
 import { closedTableOf } from "#compiler/analysis/schema.ts"
 import { derivedAnalysis } from "#compiler/analysis/schema.ts"
 import { lawDescription } from "#compiler/analysis/theory/description.ts"
-import { encodeFailure, factPlace, slotPlace } from "#compiler/codec/fault.ts"
 import type { CompileError, EncodingFailure } from "#compiler/core/errors.ts"
-import { hostRead } from "#compiler/core/host.ts"
 import type { StoredRelationName } from "#compiler/core/ids.ts"
 import { once } from "#compiler/core/lazy.ts"
 import { captureLoc } from "#compiler/core/loc.ts"
 import type { PublicResult } from "#compiler/core/public-result.ts"
-import { isList, isPlainRecord } from "#compiler/core/record.ts"
 import { noClock, transactionClock } from "#compiler/ir/clock.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { type FieldWriting, columnKeyOf } from "#compiler/ir/law.ts"
@@ -49,6 +46,7 @@ import { namedGenerated, namedLaw, recordedGenerated } from "#compiler/runtime/l
 import { bindRows, type HostBinding, type InsertedRow } from "#compiler/runtime/write/bind.ts"
 import type { CountedFamily } from "#compiler/runtime/write/binding.ts"
 import type { ClosedTable } from "#compiler/runtime/write/fill.ts"
+import { type ArrayMember, memberFactsOf } from "#compiler/runtime/write/members.ts"
 import type { MemberFacts } from "#compiler/runtime/write/normalize.ts"
 import type { Transport } from "#compiler/runtime/write/transport.ts"
 import type { PatternReads } from "#compiler/scalar/regex/patterns.ts"
@@ -106,62 +104,22 @@ const previewWriting = (writing: FieldWriting): PreviewWriting | undefined => {
 type PreviewRow = Readonly<Record<string, unknown>>
 
 /**
- * The members of insertAll over every top-level relation, in the ChangeSet's order, each by the relation its array is of
- * and the slot it travels in: what every call's record states (InsertAllRowsOf), read once a preview.
+ * A call's rows read off its record, insertAll's over every top-level relation (InsertAllRowsOf), as a served
+ * insertAll's call reads them (runtime/write/members.ts memberFactsOf, the one reader of a call's facts): its record is
+ * that call's facts under `insert`, so each member's facts by its slot, a relation the record leaves out none; and the
+ * relations whose arrays hold a row, in the members' order, which the call writes.
  */
-interface EveryMember {
-	readonly members: ReadonlyArray<{ readonly slot: string; readonly relation: string }>
-	readonly relations: ReadonlySet<string>
-}
-
-/** A call's rows read off its record (`memberFactsOf`): each member's facts by its slot, and the relations whose
- * arrays hold a row, in the members' order, which the call writes. */
-interface CallFacts {
-	readonly facts: MemberFacts
-	readonly written: ReadonlyArray<string>
-}
-
-/**
- * The call's rows as the write's members take them, read once off the caller's record (MemberFacts): under each
- * member's relation an array, its own data property, every key of the record one of those relations. Anything else is
- * a fact of another shape than the record insertAll takes (`factShape`): at the member's slot where its array is not
- * there, at the key where the record holds one no member takes, at the whole fact where the value is no plain record or
- * reading it throws.
- */
-const memberFactsOf = (
-	every: EveryMember,
+const callFactsOf = (
+	members: ReadonlyArray<ArrayMember>,
 	rows: unknown
-): Result.Result<CallFacts, EncodingFailure> =>
-	hostRead(
-		() => encodeFailure("factShape", factPlace),
-		() => {
-			if (!isPlainRecord(rows)) {
-				return Result.err(encodeFailure("factShape", factPlace))
-			}
-			for (const key of Reflect.ownKeys(rows)) {
-				if (typeof key !== "string") {
-					return Result.err(encodeFailure("factShape", factPlace))
-				}
-				if (!every.relations.has(key)) {
-					return Result.err(encodeFailure("factShape", slotPlace(key)))
-				}
-			}
-			const facts = new Map<string, Iterable<unknown>>()
-			const written: Array<string> = []
-			for (const member of every.members) {
-				const held = Reflect.getOwnPropertyDescriptor(rows, member.relation)
-				const value: unknown = held?.value
-				if (held === undefined || !Object.hasOwn(held, "value") || !isList(value)) {
-					return Result.err(encodeFailure("factShape", slotPlace(member.slot)))
-				}
-				facts.set(member.slot, value)
-				if (value.length > 0) {
-					written.push(member.relation)
-				}
-			}
-			return Result.ok({ facts, written })
-		}
-	)
+): Result.Result<
+	{ readonly facts: MemberFacts; readonly written: ReadonlyArray<string> },
+	EncodingFailure
+> =>
+	Result.map(memberFactsOf({ insert: rows }, members), (facts) => ({
+		facts,
+		written: members.flatMap((m) => ((facts.get(m.slot)?.length ?? 0) > 0 ? [m.relation] : []))
+	}))
 
 /**
  * The families a call that states rows of `stated` writes, as their insert compiles (see the header): every relation a
@@ -316,8 +274,9 @@ export const previewThrough = (
 	transport: Transport,
 	writeFor: (stated: ReadonlyArray<string>) => Result.Result<PreviewWrite, CompileError>
 ): ((rows: unknown) => PreviewAnswer) => {
-	const members = insertAllSlots(insertableNamesOf(schema))
-	const every: EveryMember = { members, relations: new Set(members.map((m) => m.relation)) }
+	const members: ReadonlyArray<ArrayMember> = insertAllSlots(insertableNamesOf(schema)).map(
+		({ slot, relation }) => ({ slot, op: "insert", relation })
+	)
 	const names: ReadonlyArray<string> = writableNamesOf(schema)
 	/** A counted family's law as lawsOf lists it (analysis/theory/description.ts lawDescription), with its entry. */
 	const ownerAbsent = (
@@ -343,7 +302,7 @@ export const previewThrough = (
 		Object.freeze(Object.fromEntries(names.map((name) => [name, Object.freeze([])] as const)))
 	)
 	return (rows): PreviewAnswer => {
-		const call = memberFactsOf(every, rows)
+		const call = callFactsOf(members, rows)
 		if (!call.ok) {
 			return Result.err({ _tag: "InputRefused", failure: call.error })
 		}
@@ -474,7 +433,7 @@ const familyInsertsMade = (schema: AnySchema, model: LawModel): FamilyInserts =>
 
 /**
  * insertPreview over `transport` for a caller whose schema is known only at run time (see the header): `schema`'s law
- * model compiled, or the schema's CompileError; each call reads its rows off the caller's record (`memberFactsOf`), and
+ * model compiled, or the schema's CompileError; each call reads its rows off the caller's record (`callFactsOf`), and
  * binds them by the insert of the families it writes, compiled where a reader of the schema value first writes them
  * (`familyInsertsOf`), under `transport`, the message bound of the wire the write would go over, so the preview
  * refuses what the write would (InputRefused), and gives every writable relation's rows by name. insertPreviewOver is

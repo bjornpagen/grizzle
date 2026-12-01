@@ -162,11 +162,12 @@ type ParamsOfProgram<X> = 0 extends 1 & X
 			: ParamsOf<X>
 
 /**
- * The facts of the array members A (ArraysOf): a record holding under each op of its members a record of an array of
- * rows under each relation of that op's members; for A of none, the record of no op (NoFacts), a record naming no key.
+ * The facts of the slots A (ArraysOf): a record holding under each op of its slots a record of an array of rows under
+ * each relation of that op's slots, an op or a relation left out no facts; for A of none, the record of no op
+ * (NoFacts), a record naming no key.
  */
 type FactsBy<A> = object & {
-	readonly [Op in keyof A]: { readonly [N in keyof A[Op]]: ReadonlyArray<FactsRow<A[Op][N]>> }
+	readonly [Op in keyof A]?: { readonly [N in keyof A[Op]]?: ReadonlyArray<FactsRow<A[Op][N]>> }
 }
 
 /**
@@ -191,10 +192,11 @@ type InputOfProgram<X> =
  * - its members X's input's exactly (InputOf), the runtime reading a record of exactly those (adapter db/input.ts);
  * - its params X's, naming no other parameter (OnlyParams, adapter reader/params.ts readParams), but a key member's,
  *   read by the key's fields alone, so a whole fact of its relation names its key;
- * - its facts exactly those of X's array members (FactsCheck, runtime/write/members.ts memberFactsOf, and the record of
- *   no op for a program that holds none, adapter db/input.ts noFacts): under each op of its members and no other, an
- *   array under each relation of that op's members and no other, each checked as insert, delete and put check their
- *   own, so no fact holds a field beyond its row and no two literal facts share a key with different values;
+ * - its facts those of X's slots (FactsCheck, runtime/write/members.ts memberFactsOf, and the record of no op for a
+ *   program that holds none, adapter db/input.ts noFacts): under ops of its slots and no other, an array under
+ *   relations of that op's slots and no other, an op or a relation left out no facts, each checked as insert, delete
+ *   and put check their own, so no fact holds a field beyond its row and no two literal facts share a key with
+ *   different values;
  * - a paged member's window a Window.
  */
 export type InputCheck<I, X> = OnlyInputMembers<I, X> & {

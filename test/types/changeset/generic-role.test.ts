@@ -8,7 +8,7 @@ import { boxAgreement } from "#test/support/types/batch/agreement.ts"
  * level the call knows, where ChangeSet.union(ChangeSet.empty(role), program) waited on the parameter and was refused
  * (edullm's KEYDIGEST-LEDGER L7); its instantiation admits exactly the roles holding that level whole; a built role is
  * checked itself, so a role of which the program's schema is no level is refused; and every admitted ChangeSet is over
- * the role itself. Each way of giving the role, program level and role is a cell of the box; a batch's cells are one
+ * the role itself; a program taken over a schema of which its schema is a level is over that schema. Each way of giving the role, program level and role is a cell of the box; a batch's cells are one
  * program, checked disarmed. Oracle: the engine's level rule for ChangeSet.over (write/changeset/value.ts overOf,
  * schema/level.ts isLevelOver), computed over the bound and over the role apart from the types.
  */
@@ -33,21 +33,27 @@ export const genericRole = boxAgreement(finite(word(genericRoleBox)), {
 		{
 			file: "packages/engine/src/types/changeset/changeset.ts",
 			original:
-				'\t\t? unknown\n\t\t: Refusal<"ChangeSet.over takes a ChangeSet over a level of its role">',
+				'\t\t? unknown\n\t\t: Refusal<"ChangeSet.over takes a ChangeSet over one of its target\'s levels">',
 			replacement: "\t\t? unknown\n\t\t: unknown",
-			why: "ChangeSet.over checks no level: a program over Root or Graded is taken over ElsewhereWriter, and one over Graded over RootWriter; the program fails."
+			why: "ChangeSet.over checks no level: a program over Root or Graded is taken over ElsewhereWriter, and one over Graded over RootWriter or over Root itself; the program fails."
 		},
 		{
 			file: "packages/engine/src/types/schema/world.ts",
-			original: "export type RoleLeastOf<W, Least> = [Least] extends [never] ? W : Least",
-			replacement: "export type RoleLeastOf<W, Least> = [Least] extends [never] ? W : W",
+			original: "export type LevelLeastOf<X, Least> = [Least] extends [never] ? X : Least",
+			replacement: "export type LevelLeastOf<X, Least> = [Least] extends [never] ? X : X",
 			why: "The call checks a role parameter over the parameter itself, which no check can read, as union did: every generic call is refused; the program fails."
 		},
 		{
 			file: "packages/engine/src/types/changeset/changeset.ts",
-			original: "\t\trole: W & RoleLeastStated<Least>,",
-			replacement: "\t\trole: W & RoleLeastStated<never>,",
+			original: "\t\tlevel: W & LevelLeastStated<Least>,",
+			replacement: "\t\tlevel: W & LevelLeastStated<never>,",
 			why: "The call infers no least level from a role parameter's bound and checks it over the parameter itself: every generic call is refused; the program fails."
+		},
+		{
+			file: "packages/engine/src/types/changeset/changeset.ts",
+			original: "\t\tW extends AnySchema | AnyFragment | AnyRole,\n\t\tS,\n\t\tP,",
+			replacement: "\t\tW extends AnyRole,\n\t\tS,\n\t\tP,",
+			why: "ChangeSet.over takes a role alone: Root's program taken over Root itself or over Graded, a schema, is refused; the program fails."
 		},
 		{
 			file: "packages/engine/src/types/schema/world.ts",

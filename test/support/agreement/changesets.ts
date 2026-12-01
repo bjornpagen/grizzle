@@ -533,9 +533,10 @@ export const changeSetRefusals: Arr.NonEmptyReadonlyArray<RefusalNote> = [
 /**
  * The facts a served call of an admitted ChangeSet takes through its workload handle (InputCheck), under each array
  * member's op and then its relation: its own array members' facts, which the engine admitted; with one op's left out,
- * with a key under an op naming no array member's relation of that op, or with a key naming no array member's op, which
- * the served runtime refuses as the facts' shape; or with one fact carrying a field its relation lacks, judged as the
- * engine judges that ChangeSet with that fact in its member (servedOf).
+ * which is no facts for that op, as an empty array is, admitted; with a key under an op naming no array member's
+ * relation of that op, or with a key naming no array member's op, which the served runtime refuses as the facts' shape;
+ * or with one fact carrying a field its relation lacks, judged as the engine judges that ChangeSet with that fact in its
+ * member (servedOf).
  */
 const servedVariants = [
 	"as built",
@@ -3118,11 +3119,7 @@ const servedOf = (
 		variant: "an op left out",
 		facts: factsOf(kept, [], []),
 		params,
-		verdict: {
-			kind: "refused",
-			at: "call",
-			claim: { kind: "prose", why: "the facts leave out an array member's op" }
-		}
+		verdict: callVerdictOf(kept, { kind: "admitted", admitted })
 	}
 	const first = Arr.headNonEmpty(groups)
 	const extra = Arr.findFirst(

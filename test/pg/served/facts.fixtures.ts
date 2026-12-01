@@ -19,9 +19,12 @@ import { fixtureTemplate } from "#test/support/pg/reads/support.ts"
  *   at load by its array members.
  * - Oracle: after a call over stored items, the items stored are the stored ones less those the call deletes, with the
  *   ones it puts, which no stored item shares a key with, and the labels stored are the ones it inserts.
+ * - Left out: a call with no plant may leave one member out, its relation out of its op's record or its whole op out of
+ *   the facts, which is no facts, as an empty array is (memberFactsOf); the oracle then reads that member's facts as
+ *   none.
  * - Faults: a case may plant a fault at the handle, which loses one member's facts, its array emptied or its relation
  *   left out of its op's record, or passes the put's facts as the delete's and the delete's as the put's; the oracle
- *   must then disagree with what the call did, a refusal (memberFactsOf at the member's slot) or a store without them.
+ *   must then disagree with what the call did, a store without them.
  *
  * Essay ideas: an oracle (the facts a call supplies are the facts it writes, each by its op) over generated facts, with
  * faults planted at the handle that the oracle must catch.
@@ -55,15 +58,21 @@ interface CallFacts {
 	readonly delete: { readonly Item: ReadonlyArray<ItemFact> }
 }
 
-/** A case: the items stored before the call, and the call's facts, whose deletes are stored items and whose puts are
- * items of keys none stored. */
+/** An array member of the change, by its op and relation. */
+type MemberKey = "insert" | "put" | "delete"
+
+/** What a call leaves out of its facts: nothing, one member's relation out of its op's record, or its whole op. */
+type LeftOut =
+	| { readonly kind: "nothing" }
+	| { readonly kind: "relation" | "op"; readonly member: MemberKey }
+
+/** A case: the items stored before the call, the call's facts, whose deletes are stored items and whose puts are items
+ * of keys none stored, a member it leaves out holding none, and what it leaves out. */
 interface FactsCase {
 	readonly stored: ReadonlyArray<ItemFact>
 	readonly facts: CallFacts
+	readonly leftOut: LeftOut
 }
-
-/** An array member of the change, by its op and relation. */
-type MemberKey = "insert" | "put" | "delete"
 
 /** A fault planted at the handle: none, one member's facts emptied or left out, or the put's and delete's swapped. */
 type Plant =
@@ -74,6 +83,8 @@ type Plant =
 
 export type Feature =
 	| "no plant"
+	| "a member's relation left out of its op's record"
+	| "a member's op left out of the facts"
 	| "a member's facts emptied"
 	| "a member's facts omitted"
 	| "the put's and delete's facts swapped"
@@ -97,18 +108,35 @@ const labelFacts: ReadonlyArray<LabelFact> = Arr.flatMap(Arr.range(1, 6), (item)
 	Arr.map(tags, (tag) => ({ item, tag }))
 )
 
-const caseGen: Gen<FactsCase> = (source) => {
-	const stored = source.draw(itemsGen(storedIds))
-	const deleted = source.draw(int(1, stored.length))
-	return {
-		stored,
-		facts: {
+/** The member `member` of `facts` holding no facts. */
+const withoutFacts = (facts: CallFacts, member: MemberKey): CallFacts => {
+	switch (member) {
+		case "insert":
+			return { ...facts, insert: { Label: [] } }
+		case "put":
+			return { ...facts, put: { Item: [] } }
+		case "delete":
+			return { ...facts, delete: { Item: [] } }
+	}
+}
+
+const caseGen =
+	(leftOut: Gen<LeftOut>): Gen<FactsCase> =>
+	(source) => {
+		const stored = source.draw(itemsGen(storedIds))
+		const deleted = source.draw(int(1, stored.length))
+		const facts: CallFacts = {
 			insert: { Label: source.draw(shuffled(labelFacts, { min: 1, max: 5 })) },
 			put: { Item: source.draw(itemsGen(putIds)) },
 			delete: { Item: Arr.take(stored, deleted) }
 		}
+		const left = source.draw(leftOut)
+		return {
+			stored,
+			facts: left.kind === "nothing" ? facts : withoutFacts(facts, left.member),
+			leftOut: left
+		}
 	}
-}
 
 const memberGen: Gen<MemberKey> = element(["insert", "put", "delete"] as const)
 
@@ -121,19 +149,54 @@ const plantOf =
 const plantGen: Gen<Plant> = (source) =>
 	source.draw(plantOf(source.draw(element(["none", "emptied", "omitted", "swapped"] as const))))
 
-/** A case and the plant its call is made under. */
+const nothingLeftOut: Gen<LeftOut> = () => ({ kind: "nothing" })
+
+/** A member's relation or op left out, its member drawn. */
+const leftOutOf =
+	(kind: "relation" | "op"): Gen<LeftOut> =>
+	(source) => ({ kind, member: source.draw(memberGen) })
+
+/** A case and the plant its call is made under: a case with no plant may leave a member out, a planted one leaves none. */
 const caseUnder =
-	(plant: Gen<Plant>): Gen<readonly [FactsCase, Plant]> =>
-	(source) =>
-		[source.draw(caseGen), source.draw(plant)] as const
+	(plant: Gen<Plant>, leftOut: Gen<LeftOut> = nothingLeftOut): Gen<readonly [FactsCase, Plant]> =>
+	(source) => {
+		const drawn = source.draw(plant)
+		return [source.draw(caseGen(drawn.kind === "none" ? leftOut : nothingLeftOut)), drawn] as const
+	}
+
+/** Nothing, a relation or an op left out, drawn. */
+const anyLeftOut: Gen<LeftOut> = (source) =>
+	source.draw(source.draw(element([nothingLeftOut, leftOutOf("relation"), leftOutOf("op")])))
 
 /** A case under a drawn plant, aimed at each situation by a case under the plant it names. */
-export const plantedCases = aimed<readonly [FactsCase, Plant], Feature>(caseUnder(plantGen), [
-	["no plant", caseUnder(plantOf("none"))],
-	["a member's facts emptied", caseUnder(plantOf("emptied"))],
-	["a member's facts omitted", caseUnder(plantOf("omitted"))],
-	["the put's and delete's facts swapped", caseUnder(plantOf("swapped"))]
-])
+export const plantedCases = aimed<readonly [FactsCase, Plant], Feature>(
+	caseUnder(plantGen, anyLeftOut),
+	[
+		["no plant", caseUnder(plantOf("none"))],
+		[
+			"a member's relation left out of its op's record",
+			caseUnder(plantOf("none"), leftOutOf("relation"))
+		],
+		["a member's op left out of the facts", caseUnder(plantOf("none"), leftOutOf("op"))],
+		["a member's facts emptied", caseUnder(plantOf("emptied"))],
+		["a member's facts omitted", caseUnder(plantOf("omitted"))],
+		["the put's and delete's facts swapped", caseUnder(plantOf("swapped"))]
+	]
+)
+
+/** The record a call sends for its case's facts: the facts less what it leaves out. */
+export const sentFacts = (c: FactsCase): unknown => {
+	switch (c.leftOut.kind) {
+		case "nothing":
+			return c.facts
+		case "relation":
+			return { ...c.facts, [c.leftOut.member]: {} }
+		case "op": {
+			const { [c.leftOut.member]: _left, ...rest } = c.facts
+			return rest
+		}
+	}
+}
 
 /** `facts` with the member `member`'s record replaced by `record`. */
 const withMember = (facts: CallFacts, member: MemberKey, record: unknown): unknown => ({
@@ -141,11 +204,12 @@ const withMember = (facts: CallFacts, member: MemberKey, record: unknown): unkno
 	[member]: record
 })
 
-/** The record a planted handle passes for `facts`. */
-export const plantedFacts = (facts: CallFacts, plant: Plant): unknown => {
+/** The record a planted handle passes for the case `c`'s facts: the call's own (`sentFacts`) under no plant. */
+export const plantedFacts = (c: FactsCase, plant: Plant): unknown => {
+	const { facts } = c
 	switch (plant.kind) {
 		case "none":
-			return facts
+			return sentFacts(c)
 		case "emptied":
 			return withMember(
 				facts,
@@ -159,10 +223,14 @@ export const plantedFacts = (facts: CallFacts, plant: Plant): unknown => {
 	}
 }
 
-export const featureOf = (plant: Plant): Feature => {
+export const featureOf = (plant: Plant, leftOut: LeftOut): Feature => {
 	switch (plant.kind) {
 		case "none":
-			return "no plant"
+			return leftOut.kind === "relation"
+				? "a member's relation left out of its op's record"
+				: leftOut.kind === "op"
+					? "a member's op left out of the facts"
+					: "no plant"
 		case "emptied":
 			return "a member's facts emptied"
 		case "omitted":

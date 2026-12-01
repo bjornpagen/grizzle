@@ -26,13 +26,15 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
 
 const situations = [
 	"no plant",
+	"a member's relation left out of its op's record",
+	"a member's op left out of the facts",
 	"a member's facts emptied",
 	"a member's facts omitted",
 	"the put's and delete's facts swapped"
 ] as const satisfies ReadonlyArray<Reached<Feature>>
 
-/** A served ChangeSet's array members write exactly the facts each call supplies, and a handle that loses some is caught. */
-export const aServedChangeSetsArrayMembersWriteExactlyTheFactsEachCallSuppliesAndAHandleThatLosesSomeIsCaught =
+/** A served ChangeSet's slots write exactly the facts each call supplies, a slot it leaves out none, and a handle that loses some is caught. */
+export const aServedChangeSetsSlotsWriteExactlyTheFactsEachCallSuppliesASlotItLeavesOutNoneAndAHandleThatLosesSomeIsCaught =
 	property.explore(plantedCases, {
 		needs: { labelled: Substrate.fresh(labelsTemplate) },
 		situations,
@@ -54,10 +56,11 @@ export const aServedChangeSetsArrayMembersWriteExactlyTheFactsEachCallSuppliesAn
 		budget: { floor: 8, steered: situations.length },
 		check:
 			({ labelled }, notes: Case<Feature>) =>
-			([{ stored, facts }, plant]) =>
+			([c, plant]) =>
 				Effect.scoped(
 					Effect.gen(function* () {
-						notes.note(featureOf(plant))
+						const { stored, facts } = c
+						notes.note(featureOf(plant, c.leftOut))
 						const taken = yield* labelled
 						const opened = yield* openedIn(
 							Labels,
@@ -95,7 +98,7 @@ export const aServedChangeSetsArrayMembersWriteExactlyTheFactsEachCallSuppliesAn
 										writeAnswerOf(
 											writeOnce(memberCalls(db, change))({
 												params: {},
-												facts: plantedFacts(facts, plant)
+												facts: plantedFacts(c, plant)
 											})
 										)
 									)
@@ -140,6 +143,18 @@ export const aServedChangeSetsArrayMembersWriteExactlyTheFactsEachCallSuppliesAn
 		},
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/runtime/write/members.ts",
+				original: "\t\t\tif (!Object.hasOwn(facts, op)) {\n\t\t\t\tcontinue\n\t\t\t}\n",
+				replacement: "",
+				why: "memberFactsOf refuses an op the call leaves out, as factShape at the facts: a call leaving out a member's op is refused; the oracle disagrees."
+			},
+			{
+				file: "packages/engine/src/runtime/write/members.ts",
+				original: "\t\t\t\t\t: noFacts",
+				replacement: "\t\t\t\t\t: undefined",
+				why: "memberFactsOf refuses a relation the call leaves out of its op's record, as factShape at the slot: a call leaving out a member's relation is refused; the oracle disagrees."
+			},
 			{
 				file: "packages/engine/src/runtime/write/members.ts",
 				original: "\t\t\tout.set(member.slot, given)",
