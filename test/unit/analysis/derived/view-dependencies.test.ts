@@ -19,14 +19,18 @@ import { assert } from "@bjornpagen/testing/assert"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
+import { callCounts } from "#test/support/kernel/calls.ts"
 import {
 	boxGen,
+	checkedViews,
 	dependenciesOf,
 	everyRuleKeyed,
 	type Feature,
 	type UnionFeature,
 	unionDraws,
-	unionGen
+	unionGen,
+	type ViewCount,
+	viewCountGen
 } from "#test/unit/analysis/derived/view-dependencies.fixtures.ts"
 
 /** A view's number determines its learner exactly where every rule draws them from a relation a number keys. */
@@ -64,7 +68,7 @@ export const aViewsNumberDeterminesItsLearnerExactlyWhereEveryRuleDrawsThemFromA
 		kills: [
 			{
 				file: "packages/engine/src/analysis/derived/analyze.ts",
-				original: "\tdetermined: viewDependencies(owned, root),\n",
+				original: "\tdetermined: viewDependencies(schema, root),\n",
 				replacement: "\tdetermined: [],\n",
 				why: "A view's columns inherit no containment: a view of a sitting's status, every rule of which draws its learner and its number from an assignment or an event of it, holds no dependency of its learner on its number, and a read of it at a number is keyed by nothing."
 			},
@@ -137,3 +141,60 @@ export const aUnionsDrawsAreItsDistinctDrawsWhateverItsArmsAndPaths = property.e
 		]
 	}
 )
+
+/**
+ * A schema's declared containments are collected once for its checked schema, however many definitions draw over them
+ * (analysis/derived/drawn.ts SchemaContainments, analysis/schema.ts CheckedSchema `containments`): checking a schema of
+ * 1, 2 or 6 distinct views collects them as often as checking one of a single view, where each derived relation's and each
+ * world relation's definition collected them again from every statement of the schema (metis's suite schema at its
+ * basis: 2.5 s of CPU of its checked schema's construction, O(definitions x statements)).
+ *
+ * Its budget is the runner's: a new property, with no suite before it to carry a count from.
+ */
+export const aSchemasDeclaredContainmentsAreCollectedOnceWhateverItsDefinitions = property.exhaust(
+	finite(viewCountGen),
+	{
+		needs: {},
+		situations: ["one view", "several views"],
+		check: (_, k: Case<"one view" | "several views">) => (count: ViewCount) =>
+			Effect.gen(function* () {
+				k.note(count === 1 ? "one view" : "several views")
+				const site = {
+					collected: {
+						file: "packages/engine/src/analysis/derived/drawn.ts",
+						name: "declaredContainments"
+					}
+				}
+				const [one, single] = yield* callCounts(
+					Effect.sync(() => checkedViews(1)),
+					site
+				)
+				const [many, copies] = yield* callCounts(
+					Effect.sync(() => checkedViews(count)),
+					site
+				)
+				assert.ok(one && many, `the schemas of 1 and ${String(count)} views check`)
+				assert.equal(
+					copies.collected,
+					single.collected,
+					`checking ${String(count)} views collects the declared containments as often as checking one`
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "the collections of a schema of one view, whatever the count of views"
+		},
+		box: "schemas over the ledger of 1, 2 and 6 of the box's views, each a distinct definition",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/analysis/derived/drawn.ts",
+				original: "\tconst drawing: Drawing = { containments: schema.declared, known: new Map() }\n",
+				replacement:
+					"\tconst drawing: Drawing = { containments: declaredContainments(schema.owned), known: new Map() }\n",
+				why: "Each definition's draws collect the schema's declared containments again from every statement: O(definitions x statements), metis's basis paying 2.5 s of CPU for it."
+			}
+		]
+	}
+)
+

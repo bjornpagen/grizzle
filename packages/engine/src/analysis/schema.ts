@@ -18,7 +18,11 @@ import {
 	storedRead
 } from "#compiler/analysis/derived/analyze.ts"
 import { type CanonicalRelation, canonicalName } from "#compiler/analysis/derived/canonical.ts"
-import { declaredDependencies } from "#compiler/analysis/derived/drawn.ts"
+import {
+	declaredDependencies,
+	type SchemaContainments,
+	schemaContainments
+} from "#compiler/analysis/derived/drawn.ts"
 import {
 	type DerivedHolding,
 	derivedHolding,
@@ -674,6 +678,8 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	readonly #predicates: ReadonlyMap<string, Result.Result<ExprTable, CompileError>>
 	/** The dependencies each relation's declared containments give it, by its name, read once a schema. */
 	readonly #determined: ReadonlyMap<string, ReadonlyArray<ContainedDependency>>
+	/** The schema's declared containments, collected once for every definition's draws (drawn.ts SchemaContainments). */
+	readonly containments: SchemaContainments
 	/**
 	 * The admitted patterns the schema's compile meets, with the text analysis of each conjunction it types
 	 * (text/refinement.ts AnalyzedPatterns): its one table, which its fields' and closed rows' typing, its domains'
@@ -692,7 +698,8 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	 */
 	constructor(owned: Owned, world: World) {
 		this.owned = owned
-		this.#determined = declaredDependencies(owned)
+		this.containments = schemaContainments(owned)
+		this.#determined = declaredDependencies(this.containments)
 		this.world = world
 		for (const r of Object.values(owned.relations)) {
 			if (r.kind === "closed") {
@@ -1160,7 +1167,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 										session
 									),
 									(checked) =>
-										Result.flatMap(derivedDefinition(owned, rows, checked, analyses), (extended) =>
+										Result.flatMap(derivedDefinition(this.containments, rows, checked, analyses), (extended) =>
 											analyzeDerivedRelation(this, rows, extended)
 										)
 								)
@@ -1211,7 +1218,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 				at: Placement
 			): Result.Result<CanonicalRelation, CompileError> => {
 				const subject = subjectOf(form.digest, query, at)
-				return Result.map(derivedDefinition(owned, subject, checked, analyses), (definition) =>
+				return Result.map(derivedDefinition(this.containments, subject, checked, analyses), (definition) =>
 					admit(form, subject, definition)
 				)
 			}

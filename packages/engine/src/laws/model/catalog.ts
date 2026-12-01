@@ -74,7 +74,7 @@ export const derivedEvidence = (
 		}))
 	),
 	containments: analysis.order.flatMap((a) =>
-		viewContainments(analysis.schema.owned, a.query.dag.roots[0]).flatMap(
+		viewContainments(analysis.schema.containments, a.query.dag.roots[0]).flatMap(
 			(c): ReadonlyArray<ExistenceConstraint> => {
 				const hops = c.through.map((h) =>
 					existence.filter((e) => e.from.relation === h.relation && e.to.relation === h.target)

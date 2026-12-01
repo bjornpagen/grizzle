@@ -2,7 +2,7 @@
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
-import { viewContainments } from "#compiler/analysis/derived/drawn.ts"
+import { schemaContainments, viewContainments } from "#compiler/analysis/derived/drawn.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type { ContainedDependency } from "#compiler/ir/keys.ts"
 import { conservativeMeta } from "#compiler/ir/rel.ts"
@@ -13,7 +13,8 @@ import { str } from "#compiler/public/text.ts"
 import { ownedFixture } from "#test/support/evidence.ts"
 import { Ir, SchemaModel } from "#test/support/fixtures/ir/build.ts"
 import * as desc from "#test/support/fixtures/ir/desc.ts"
-import { checking } from "#test/support/policy.ts"
+import type { FixtureSchema } from "#test/support/compile.ts"
+import { checkedIn, checking } from "#test/support/policy.ts"
 
 const Learner = str.bytes(69, str.regex("^.+$", "su"))
 
@@ -206,7 +207,7 @@ export const unionDraws = (box: UnionBox): ReadonlyArray<string> => {
 		? q.union([first, ...rest], [], conservativeMeta)
 		: first
 	return Arr.map(
-		viewContainments(Paths.owned, root),
+		viewContainments(schemaContainments(Paths.owned), root),
 		(c) =>
 			`${c.target}(${Arr.join(
 				Arr.map(c.pairs, (p) => `${p.left}=${p.right}`),
@@ -214,3 +215,33 @@ export const unionDraws = (box: UnionBox): ReadonlyArray<string> => {
 			)})`
 	)
 }
+
+/** The counts of views a schema over the ledger is checked with, in the containments' collection count. */
+export type ViewCount = 1 | 2 | 6
+
+export const viewCountGen: Gen<ViewCount> = element([1, 2, 6] as const)
+
+/**
+ * A schema over the ledger of `count` of the box's views, each a distinct definition, made afresh at each call so no
+ * check of an earlier one answers it: what the containments' collection is counted over (drawn.ts
+ * schemaContainments).
+ */
+const countedViews = (count: ViewCount): FixtureSchema => {
+	switch (count) {
+		case 1:
+			return schema.extend([Ledger], "ViewDependencies_counted", [AssignmentOnly], [])
+		case 2:
+			return schema.extend([Ledger], "ViewDependencies_counted", [AssignmentOnly, EventOrLoose], [])
+		case 6:
+			return schema.extend(
+				[Ledger],
+				"ViewDependencies_counted",
+				[AssignmentOnly, EventOnly, LooseOnly, AssignmentOrEvent, AssignmentOrLoose, EventOrLoose],
+				[]
+			)
+	}
+}
+
+/** Whether a fresh schema of `count` views checks, its derived relations analyzed (test/support/policy.ts checkedIn). */
+export const checkedViews = (count: ViewCount): boolean => checkedIn(countedViews(count)).ok
+

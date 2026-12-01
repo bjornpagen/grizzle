@@ -17,6 +17,24 @@ interface FieldContainment {
 }
 
 /**
+ * A schema's declared containments (declaredContainments) beside the schema they are of: what every draw of its
+ * definitions and every dependency its containments give read, collected once for the schema (schemaContainments,
+ * held by its checked schema, analysis/schema.ts CheckedSchema `containments`), where each derived relation's and
+ * each world relation's definition collected them again from every statement of the schema, O(definitions x
+ * statements) (metis's suite schema at its basis: 2.5 s of CPU of its CheckedSchema's construction).
+ */
+export interface SchemaContainments {
+	readonly owned: Owned
+	readonly declared: ReadonlyMap<string, ReadonlyArray<FieldContainment>>
+}
+
+/** The declared containments of `owned`, collected once (SchemaContainments). */
+export const schemaContainments = (owned: Owned): SchemaContainments => ({
+	owned,
+	declared: declaredContainments(owned)
+})
+
+/**
  * Each relation's declared containments that read every fact of it, onto an ordinary relation, field for field, by its
  * name: a side that selects reads some facts alone, and a pair that reads no field is no field's containment.
  */
@@ -69,14 +87,16 @@ const keysOf = (owned: Owned, name: string): ReadonlyArray<ReadonlyArray<string>
  * (`containmentDependencies`).
  */
 export const declaredDependencies = (
-	owned: Owned
+	schema: SchemaContainments
 ): ReadonlyMap<string, ReadonlyArray<ContainedDependency>> =>
 	new Map(
-		[...declaredContainments(owned)].map(
+		[...schema.declared].map(
 			([relation, containments]) =>
 				[
 					relation,
-					containments.flatMap((c) => containmentDependencies(c.pairs, keysOf(owned, c.target)))
+					containments.flatMap((c) =>
+						containmentDependencies(c.pairs, keysOf(schema.owned, c.target))
+					)
 				] as const
 		)
 	)
@@ -316,9 +336,12 @@ const drawsOf = (node: RelNode, drawing: Drawing): ReadonlyArray<Draw> => {
  * containment the schema checks at COMMIT, deferred, gives its dependency while a transaction holds a row it has yet to
  * meet: the proof reads the facts every committed state holds.
  */
-export const viewDependencies = (owned: Owned, root: RelNode): ReadonlyArray<ContainedDependency> =>
-	viewContainments(owned, root).flatMap((c) =>
-		containmentDependencies(c.pairs, keysOf(owned, c.target))
+export const viewDependencies = (
+	schema: SchemaContainments,
+	root: RelNode
+): ReadonlyArray<ContainedDependency> =>
+	viewContainments(schema, root).flatMap((c) =>
+		containmentDependencies(c.pairs, keysOf(schema.owned, c.target))
 	)
 
 /**
@@ -328,10 +351,10 @@ export const viewDependencies = (owned: Owned, root: RelNode): ReadonlyArray<Con
  * draw rides on together: each row of the view is some arm's row, whose fields a row of the target holds by them.
  */
 export const viewContainments = (
-	owned: Owned,
+	schema: SchemaContainments,
 	root: RelNode
 ): ReadonlyArray<FieldContainment & { readonly through: ReadonlyArray<ContainmentHop> }> => {
-	const drawing: Drawing = { containments: declaredContainments(owned), known: new Map() }
+	const drawing: Drawing = { containments: schema.declared, known: new Map() }
 	return drawn(root, drawing).flatMap((d) => {
 		const pairs = [...d.columns].map(([left, right]) => ({ left, right }))
 		return isNonEmpty(pairs) ? [{ target: d.relation, pairs, through: d.through }] : []

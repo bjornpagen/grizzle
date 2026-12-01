@@ -6,6 +6,7 @@ import {
 	type DeclaredColumn,
 	definitionRead
 } from "#compiler/analysis/derived/analyze.ts"
+import type { SchemaContainments } from "#compiler/analysis/derived/drawn.ts"
 import { type InheritedKey, inheritedKeys } from "#compiler/analysis/logical/derived.ts"
 import type { AdmittedQuery } from "#compiler/check/index.ts"
 import type { SchemaReading } from "#compiler/check/schema.ts"
@@ -83,7 +84,8 @@ const wholeHeadingKey = (
  *   fact is keyed by its first column;
  * - what it reads: the stored, closed and derived relations of the base its Bases and Closed sources name, and the
  *   contexts it matches;
- * - the view as a Base over it reads it (`read`): its heading and its keys.
+ * - the view as a Base over it reads it (`read`): its heading and its keys, and the dependencies its columns hold over
+ *   the base's declared containments, collected once for the base (drawn.ts SchemaContainments).
  *
  * It refuses, at the entry's location, a definition whose delivered rows carry an attachment or are a union of several
  * heading groups, and one with an empty heading (UnsupportedOperation), exactly as a derived relation's: a view has one
@@ -95,7 +97,7 @@ const wholeHeadingKey = (
  * (scalar/compute/registry.ts Totality).
  */
 export const analyzeWorld = (
-	base: SchemaReading,
+	base: SchemaReading & { readonly containments: SchemaContainments },
 	entry: WorldEntry
 ): Result.Result<WorldAnalysis, CompileError> => {
 	const definition = analyzedDefinition(
@@ -142,6 +144,6 @@ export const analyzeWorld = (
 		keys,
 		reads: [...reads].toSorted(compareStrings),
 		contexts: [...contexts].toSorted(compareStrings),
-		read: definitionRead(base.owned, root, heading, keys)
+		read: definitionRead(base.containments, root, heading, keys)
 	})
 }

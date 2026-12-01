@@ -6,7 +6,7 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { viewDependencies } from "#compiler/analysis/derived/drawn.ts"
+import { type SchemaContainments, viewDependencies } from "#compiler/analysis/derived/drawn.ts"
 import { inferredFields } from "#compiler/analysis/derived/fields.ts"
 import {
 	type DerivedKeyLayout,
@@ -336,11 +336,12 @@ const provenKey = (key: { readonly columns: DeclaredKey; readonly proof: KeyProo
 
 /**
  * A definition rooted at `root` as a Base over it reads it (ViewRead): its heading, each of `keys` on its proof's grounds
- * (`provenKey`), the dependencies its columns hold read over `owned` (drawn.ts viewDependencies), and the unit key its
- * definition proves of its heading (ir/unit-bound.ts unitColumns): a derived relation's read and a world relation's.
+ * (`provenKey`), the dependencies its columns hold read over the schema's declared containments `schema` (drawn.ts
+ * viewDependencies), and the unit key its definition proves of its heading (ir/unit-bound.ts unitColumns): a derived
+ * relation's read and a world relation's.
  */
 export const definitionRead = (
-	owned: Owned,
+	schema: SchemaContainments,
 	root: RelNode,
 	heading: NonEmptyReadonlyArray<HeadingColumn>,
 	keys: ReadonlyArray<{
@@ -352,7 +353,7 @@ export const definitionRead = (
 	keys: keys.map((k) =>
 		provenKey({ columns: mapNonEmpty(k.columns, (c) => c.name), proof: k.proof })
 	),
-	determined: viewDependencies(owned, root),
+	determined: viewDependencies(schema, root),
 	unit: unitColumns(
 		root,
 		heading.map((c) => c.name)
@@ -397,11 +398,11 @@ export const storedRead = (owned: Owned, relation: string, read: ViewRead): View
  * The definition of the canonical relation `subject` as every reader reads it (DerivedDefinition), from `checked`, the
  * closed import of its query its readers read (check/index.ts checkClosedImport), analyzed in `analyses`, the analyses
  * of the schema's definitions, which annotate each closed import once however many definitions read it, the
- * dependencies its columns hold read over `owned` (drawn.ts viewDependencies); or the first refusal of a definition no
- * derived relation may have (`definitionShape`) or of its analysis.
+ * dependencies its columns hold read over the schema's declared containments `schema` (drawn.ts viewDependencies);
+ * or the first refusal of a definition no derived relation may have (`definitionShape`) or of its analysis.
  */
 export const derivedDefinition = (
-	owned: Owned,
+	schema: SchemaContainments,
 	subject: DerivedSubject,
 	checked: AdmittedQuery,
 	analyses: SharedAnalyses
@@ -417,7 +418,7 @@ export const derivedDefinition = (
 					analyzed,
 					heading,
 					read: definitionRead(
-						owned,
+						schema,
 						root,
 						heading,
 						inheritedKeys(root, heading, props.keys, props.prove, () => true)
