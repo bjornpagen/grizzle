@@ -24,6 +24,7 @@
 import { assert, assertVariant, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { array, constant, type Gen, int, recursive } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order, Result } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
@@ -303,15 +304,9 @@ export const aRefusedNestedOwnerIsNamedBreakingExactlyTheLawsAndItsWitnessIsExac
 						`the refusal by ${refusing.name} is witnessed by the first row breaking it`
 					)
 					assertVariant(judged.laws, "kind", "every", "the host judges every law CHECK of T")
-					assert.deepEqual<ReadonlyArray<string>>(
-						Arr.sort(
-							Arr.map(judged.laws.laws, (l) => String(l.id)),
-							Order.String
-						),
-						Arr.sort(
-							Arr.flatMap(broken, (k) => Arr.map(k.check.laws, (l) => String(l.law))),
-							Order.String
-						),
+					assertThat(
+						Arr.map(judged.laws.laws, (l) => String(l.id)),
+						multisetOf(Arr.flatMap(broken, (k) => Arr.map(k.check.laws, (l) => String(l.law)))),
 						`the refusal by ${refusing.name} names every law its witness breaks`
 					)
 				}

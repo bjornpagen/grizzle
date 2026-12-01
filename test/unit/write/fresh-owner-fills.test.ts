@@ -20,8 +20,9 @@
 import { assert, assertVariant } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { array, type Gen, int } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
 import { bindFrame } from "#adapter/wire/batch.ts"
 import { StoredRelationName } from "#compiler/core/ids.ts"
@@ -150,17 +151,11 @@ export const aBindFillsANestedOwnerAgainOnlyWhereItsStratumAppendsAMemberToOneOf
 					bound.inserted(),
 					(stratum) => stratum.rows.get(StoredRelationName("Node")) ?? []
 				)
-				assert.deepEqual(
-					Arr.sort(
-						Arr.map(stored, (row) =>
-							String(row.values[flight.prepared.columns("Node").at(columnKeyOf("attrs"))])
-						),
-						Order.String
+				assertThat(
+					Arr.map(stored, (row) =>
+						String(row.values[flight.prepared.columns("Node").at(columnKeyOf("attrs"))])
 					),
-					Arr.sort(
-						Arr.map(nodes, (attrs) => String(attrs)),
-						Order.String
-					),
+					multisetOf(Arr.map(nodes, (attrs) => String(attrs))),
 					"every node's attrs is its attributes' count"
 				)
 				assert.ok(

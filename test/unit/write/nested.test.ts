@@ -22,11 +22,12 @@
  * (test/support/kernel/calls.ts callCounts).
  */
 
-import { assert, assertVariant, defined } from "@bjornpagen/testing/assert"
+import { assert, assertVariant, containsEqual, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option, String as Str } from "effect"
+import { Array as Arr, Effect, Option } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
 import { bindFrame } from "#adapter/wire/batch.ts"
 import { columnKeyOf } from "#compiler/ir/law.ts"
@@ -225,28 +226,28 @@ export const aNestedWritesFactsAreASetByIdentityRule0Ruling1WritesAFactStatedTwi
 				}
 				if (docConflict) {
 					c.note("a conflict at the owner's key")
-					assertVariant(bound, "kind", "invariant-rejected", "two Docs at one key")
-					assert.equal(bound.law, lawNames.primaryKeyLaw(Doc), "refused by Doc's key law")
-					return
-				}
-				if (lineConflict) {
+				} else if (lineConflict) {
 					c.note(
 						Arr.some(distinct, (f) => Arr.dedupe(f.lines).length < f.lines.length)
 							? "a member twice under one owner"
 							: "a member under two owners"
 					)
-					assertVariant(bound, "kind", "invariant-rejected", "two Lines at one key")
-					assert.equal(bound.law, lawNames.primaryKeyLaw(Line), "refused by Line's key law")
+				}
+				if (docConflict || lineConflict) {
+					/** Every key law the set breaks: either is a legal refusal, whichever the host meets first. */
+					const broken = [
+						...(docConflict ? [lawNames.primaryKeyLaw(Doc)] : []),
+						...(lineConflict ? [lawNames.primaryKeyLaw(Line)] : [])
+					]
+					assertVariant(bound, "kind", "invariant-rejected", "two Docs or two Lines at one key")
+					containsEqual(broken, bound.law, "refused by a key law the set breaks")
 					return
 				}
 				assertVariant(bound, "kind", "bound", "a set with one fact at each key binds")
 				const written = nestedRowsColumn(setShaped, bound.chunks, "Line", 0)
-				assert.deepEqual(
-					Arr.sort(written, Str.Order),
-					Arr.sort(
-						Arr.map(lineIds, (l) => uuidOf(200 + l)),
-						Str.Order
-					),
+				assertThat(
+					written,
+					multisetOf<string>(Arr.map(lineIds, (l) => uuidOf(200 + l))),
 					"each Line of the set is written once"
 				)
 				if (lineIds.length > 0) {

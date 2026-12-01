@@ -27,12 +27,15 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option, String as Str } from "effect"
+import { Effect } from "effect"
 import { closedId, natural, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { closed, relation, schema } from "#compiler/public/schema.ts"
+import type { Expr, OperandSelect, SqlStatement } from "#compiler/sql/ast.ts"
+import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compileTemplate, testCompile } from "#test/support/compile.ts"
+import { sentAst } from "#test/support/sent.ts"
 
 const A = relation("A", { k1: int4, k2: int4, v: natural }, ["k1", "k2"])
 const B = relation("B", { k1: int4, k2: int4, x: int4 }, ["k1", "k2", "x"])
@@ -117,74 +120,46 @@ const negated = (shape: Shape) =>
 /** How a test reads its right side: a step correlated inside it, a bare test, or neither. */
 type TestForm = "a step correlated inside it" | "a bare test" | "neither"
 
-/**
- * Each character of `sql` with its parenthesis depth before it and whether it stands inside a quoted name or literal,
- * where a parenthesis moves nothing.
- */
-const depths = (
-	sql: string
-): ReadonlyArray<{ readonly c: string; readonly depth: number; readonly quoted: boolean }> => {
-	const out: Array<{ readonly c: string; readonly depth: number; readonly quoted: boolean }> = []
-	let depth = 0
-	let quote: string | undefined
-	for (const c of sql) {
-		out.push({ c, depth, quoted: quote !== undefined })
-		if (quote !== undefined) {
-			quote = c === quote ? undefined : quote
-		} else if (c === "'" || c === '"') {
-			quote = c
-		} else if (c === "(") {
-			depth++
-		} else if (c === ")") {
-			depth--
+/** Every NOT EXISTS the statement tests, at any depth. */
+const notExistsIn = (
+	statement: SqlStatement
+): ReadonlyArray<Extract<Expr, { readonly kind: "exists" }>> => {
+	const found: Array<Extract<Expr, { readonly kind: "exists" }>> = []
+	new Transform({
+		...identityHooks,
+		expr: (e) => {
+			if (e.kind === "exists" && e.not) {
+				found.push(e)
+			}
+			return e
 		}
-	}
-	return out
+	}).statement(statement)
+	return found
 }
 
-/** `sql` with every parenthesized part cut out: the clauses of its own level. */
-const ownLevel = (sql: string): string =>
-	Arr.join(
-		Arr.map(
-			Arr.filter(depths(sql), (d) => d.depth === 0 && (d.quoted || (d.c !== "(" && d.c !== ")"))),
-			(d) => d.c
-		),
-		""
-	)
-
-/** The text inside the parenthesis `sql` opens with, and the text after its close. */
-const parenthesized = (sql: string): { readonly inside: string; readonly after: string } => {
-	const marked = depths(sql)
-	const close = Arr.findFirstIndex(
-		marked,
-		(d, i) => i > 0 && !d.quoted && d.depth === 1 && d.c === ")"
-	)
-	return Option.match(close, {
-		onNone: () => ({ inside: sql, after: "" }),
-		onSome: (at) => ({ inside: Str.slice(1, at)(sql), after: Str.slice(at + 1)(sql) })
-	})
-}
+/** Whether `q` is fenced, read apart by its OFFSET 0. */
+const fencedQuery = (q: OperandSelect): boolean =>
+	q.offset?.kind === "literal" && q.offset.value.kind === "int" && q.offset.value.value === 0n
 
 /**
- * The form of the statement's one NOT EXISTS: `SELECT 1 FROM (<inner>) AS s(…)` with no condition of its own over an
- * inner query fenced by OFFSET 0 whose own WHERE holds the join's equalities, a step correlated inside it; `SELECT 1
- * FROM (<right>) AS r(…) WHERE <equalities>` over an unfenced right side, a bare test; anything else, neither.
+ * The form of the statement's one NOT EXISTS: a test reading one derived table with no condition of its own, over an
+ * inner query fenced by OFFSET 0 whose own WHERE holds the join's equalities, a step correlated inside it; a test whose
+ * own WHERE holds the equalities over one unfenced derived table, a bare test; anything else, neither.
  */
-const testOf = (sql: string): TestForm => {
-	const [, tail, ...more] = Str.split("NOT EXISTS ")(sql)
-	const prefix = "SELECT 1 FROM "
-	if (tail === undefined || more.length > 0) {
+const testOf = (statement: SqlStatement): TestForm => {
+	const [only, ...more] = notExistsIn(statement)
+	const test = only?.query.body
+	if (test?.kind !== "core" || more.length > 0) {
 		return "neither"
 	}
-	const body = parenthesized(tail).inside
-	if (!Str.startsWith(prefix)(body)) {
+	const [read, ...others] = test.from
+	if (read?.kind !== "derived" || others.length > 0) {
 		return "neither"
 	}
-	const { inside, after } = parenthesized(Str.slice(prefix.length)(body))
-	const fence = ownLevel(inside)
-	const fenced = Str.endsWith("OFFSET 0")(Str.trimEnd(fence))
-	const own = Str.includes("WHERE")(ownLevel(after))
-	if (fenced && !own && Str.includes("WHERE")(fence)) {
+	const fenced = fencedQuery(read.query)
+	const own = test.where !== undefined
+	const inner = read.query.body
+	if (fenced && !own && inner.kind === "core" && inner.where !== undefined) {
 		return "a step correlated inside it"
 	}
 	return !fenced && own ? "a bare test" : "neither"
@@ -220,12 +195,10 @@ export const anExistenceTestReadsARightSideOfSeveralSourcesOrAFoldByItsKeysPerLe
 			check: (_, k: Case<Feature>) => (shape) =>
 				Effect.sync(() => {
 					const template = succeeded(compileTemplate(negated(shape), undefined, testCompile))
-					const sql = Arr.join(
-						Arr.map(template.conservative, (s) => s.sql),
-						"\n"
-					)
+					const statement = template.runs.conservative.statement
+					const sql = statement.spec.sql
 					assert.equal(
-						testOf(sql),
+						testOf(sentAst(statement.ast, sql)),
 						perRow(shape) ? "a step correlated inside it" : "a bare test",
 						`${shape}: the right side read per left row\n${sql}`
 					)

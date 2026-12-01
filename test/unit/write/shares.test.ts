@@ -8,8 +8,9 @@
  * and each one's facts and bytes, never a collected heap's reading, whose timing the machine's load moves.
  */
 import { assert } from "@bjornpagen/testing/assert"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Order } from "effect"
+import { Array as Arr, Effect, Formatter } from "effect"
 import { writeBatching } from "#compiler/runtime/write/transport.ts"
 import {
 	type Drawn,
@@ -21,12 +22,6 @@ import {
 	runGrouped,
 	runShares
 } from "#test/unit/write/shares.fixtures.ts"
-
-/** Each relation's rows by its name. */
-const byRelation = Order.mapInput(
-	Order.String,
-	([relation]: readonly [string, unknown]) => relation
-)
 
 /**
  * A call of many shares' worth of facts holds on the host what a call of one share holds: one share bound at a time.
@@ -99,9 +94,9 @@ export const aCallOfFamiliesDrawnInSharesOfWholeGroupsFillsEveryRowAsTheWholeCal
 		] satisfies ReadonlyArray<GroupedFeature>,
 		check: (_, c: Case<GroupedFeature>) => (d: Grouped) =>
 			Effect.map(runGrouped(d, c), ({ whole, shared }) => {
-				assert.deepEqual(
-					Arr.sort([...shared], byRelation),
-					Arr.sort([...whole], byRelation),
+				assertThat(
+					[...shared],
+					multisetOf([...whole]),
 					`${Formatter.format(d)}: the shares' inserted rows are the whole call's`
 				)
 			}),

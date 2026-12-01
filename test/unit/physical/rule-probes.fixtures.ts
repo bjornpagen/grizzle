@@ -2,7 +2,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { boolean, element, type Gen } from "@bjornpagen/testing/gen"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr } from "effect"
 import {
 	clockOrders,
 	probe,
@@ -18,7 +18,6 @@ import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { contained, derived, mutable, on, relation, schema, unit } from "#compiler/public/schema.ts"
 import type { PlStatement } from "#compiler/sql/ast.ts"
-import { printExpr } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { testArtifacts, testCompile } from "#test/support/compile.ts"
 import { judgeBodiesOf, judgedStatementsIn, plannedQueryOf } from "#test/support/judge.ts"
@@ -81,10 +80,8 @@ const schemaOf = (shape: Shape) => {
 	return schema.extend([Base], "rule_probes_1", [D], [contained(on(S, "j"), on(D, "k"))])
 }
 
-/** A guarded block of the judge: whether it reads a delta of removed rows, the one a DELETE or an UPDATE fills, and its
- * probe statements, each printed as PostgreSQL reads it. */
+/** A guarded block of the judge: its probe statements, each printed as PostgreSQL reads it. */
 interface Block {
-	readonly olds: boolean
 	readonly statements: ReadonlyArray<string>
 }
 
@@ -93,7 +90,6 @@ const blocksOf = (body: ReadonlyArray<PlStatement>): ReadonlyArray<Block> =>
 	Arr.flatMap(body, (s) =>
 		s.kind === "if"
 			? Arr.map(s.branches, (b): Block => ({
-					olds: Str.includes("__delta_olds_")(printExpr(b.condition)),
 					statements: Arr.map(judgedStatementsIn(b.body), plannedQueryOf)
 				}))
 			: []

@@ -1,8 +1,8 @@
 /** What judge-copies.test.ts reads: its space, its schemas, and the reads of the limits' tables in each judge. */
 
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
-import { Array as Arr, Formatter, String as Str } from "effect"
+import { Array as Arr, Formatter, Option } from "effect"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { int4 } from "#compiler/public/fields.ts"
@@ -12,7 +12,7 @@ import type { FromItem, FromSource, OperandSelect } from "#compiler/sql/ast.ts"
 import { inertVisitor, visitSelect } from "#compiler/sql/transform.ts"
 import { succeeded } from "#test/support/assert.ts"
 import type { FixtureSchema } from "#test/support/compile.ts"
-import { judgedDeltaReadsOf } from "#test/support/judge.ts"
+import { capturedDeltaOf, judgedDeltaReadsOf } from "#test/support/judge.ts"
 import { owning } from "#test/support/policy.ts"
 import { tableOfSource } from "#test/support/sql.ts"
 
@@ -180,12 +180,16 @@ const limitReadsOf = (statement: OperandSelect): number => {
 export const judgedOnce = (c: Budgets, note: (r: Reached) => void): void => {
 	const owned = owning(schemaOf(c))
 	const installation = succeeded(compileInstallation(owned, installOptions(owned)))
-	/** The delta whose judge reads the limits at several sites: the budgets', or under `names` the assignments'. */
-	const over = c.kind === "facts" ? "__delta_news_budget_" : "__delta_news_assignment_"
+	/** The delta whose judge reads the limits at several sites: the budgets' added rows, or under `names` the assignments'. */
+	const relation = c.kind === "facts" ? "Budget" : "Assignment"
+	const over = defined(
+		Option.getOrUndefined(capturedDeltaOf(installation, relation, "added")),
+		`${relation}'s delta of added rows`
+	).name
 	const statements = Arr.filter(judgedDeltaReadsOf(installation), (s) =>
-		Arr.some([...s.deltas], Str.startsWith(over))
+		Arr.some([...s.deltas], (d) => d === over)
 	)
-	assert.ok(statements.length > 0, `the check is judged over ${over}`)
+	assert.ok(statements.length > 0, `the check is judged over ${relation}'s added rows`)
 	note(
 		c.kind === "names" ? "read at two columns' names" : c.rules === 2 ? "two rules" : "three rules"
 	)

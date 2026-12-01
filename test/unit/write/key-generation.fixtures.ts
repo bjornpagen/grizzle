@@ -9,6 +9,8 @@ import type { KeyValues } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { queryOver as query, type QueryValue, varsOver as v } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
+import { type Expr, type SqlStatement, tableConstraints } from "#compiler/sql/ast.ts"
+import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import type { PutChoice } from "#compiler/write/put/choose.ts"
 
@@ -164,3 +166,35 @@ export const keyHeadsOfR: Readonly<
 	b: true,
 	p: true
 }
+
+/** The predicate of every CHECK constraint `statements` declare on a table, at its creation or added after it. */
+const tableChecksOf = (statements: ReadonlyArray<SqlStatement>): ReadonlyArray<Expr> =>
+	Arr.flatMap(statements, (s) =>
+		s.kind === "createTable"
+			? Arr.flatMap(tableConstraints(s), (c) => (c.kind === "check" ? [c.predicate] : []))
+			: s.kind === "alterTable"
+				? Arr.flatMap(s.actions, (a) =>
+						a.kind === "addConstraint" && a.constraint.kind === "check"
+							? [a.constraint.predicate]
+							: []
+					)
+				: []
+	)
+
+/** Whether `e` holds, at any depth, an equality whose left operand is the column `column`. */
+const equatesColumn = (e: Expr, column: string): boolean => {
+	let found = false
+	new Transform({
+		...identityHooks,
+		expr: (x) => {
+			found ||=
+				x.kind === "binary" && x.op === "=" && x.left.kind === "column" && x.left.column === column
+			return x
+		}
+	}).expr(e)
+	return found
+}
+
+/** How many of the table CHECKs `statements` declare compare the column `column` by an equality. */
+export const checksComparing = (statements: ReadonlyArray<SqlStatement>, column: string): number =>
+	Arr.filter(tableChecksOf(statements), (e) => equatesColumn(e, column)).length

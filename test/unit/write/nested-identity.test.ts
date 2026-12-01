@@ -25,6 +25,7 @@
 
 import { assert, assertVariant, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Order, String as Str } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
@@ -174,11 +175,10 @@ export const aNestedWritesIdentitiesDedupeItsFactsAndRowsByTheirWholeContentRefu
 					"each distinct Owner is written once"
 				)
 				const written = nestedRowsColumn(program, bound.chunks, "Member", 0)
-				assert.deepEqual(
-					Arr.sort(written, Str.Order),
-					Arr.sort(
-						Arr.flatMap(distinct, (f) => Arr.map(f.bodies, () => uuidOf(100 + f.owner))),
-						Str.Order
+				assertThat(
+					written,
+					multisetOf<string>(
+						Arr.flatMap(distinct, (f) => Arr.map(f.bodies, () => uuidOf(100 + f.owner)))
 					),
 					"each member of a distinct fact is written once"
 				)

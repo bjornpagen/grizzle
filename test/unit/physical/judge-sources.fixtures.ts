@@ -30,7 +30,13 @@ import {
 } from "#compiler/sql/ast.ts"
 import { inertVisitor, visitExpr, visitSelect } from "#compiler/sql/transform.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { arrayReadOf, type JudgeFunction, judgedDeltaReadsOf } from "#test/support/judge.ts"
+import {
+	arrayReadOf,
+	capturedDeltasOf,
+	type JudgeFunction,
+	judgedDeltaReadsOf,
+	judgeFunctionsOf
+} from "#test/support/judge.ts"
 import { owning } from "#test/support/policy.ts"
 
 /** A rule's law over D: a containment of S into it, a check over its facts, or a key over a projection of them. */
@@ -141,22 +147,19 @@ interface Scanned {
 	readonly table: Table
 }
 
-/** The prefixes of a delta's name, one per side, before its relation's name and its digest. */
-const deltaPrefixes = ["__delta_news_", "__delta_olds_"] as const
+/** Each table's relation, as the schema declares it. */
+const relationOf: { readonly [K in Table]: string } = { t: "T", s: "S", w: "W" }
 
-/** The relation a delta holds a side of, by its name: what lies between its prefix and its digest. */
-const deltaOf = (name: string): Table | undefined => {
-	const prefix = Option.getOrUndefined(Arr.findFirst(deltaPrefixes, (p) => Str.startsWith(p)(name)))
-	if (prefix === undefined) {
-		return undefined
-	}
-	const rest = Str.slice(prefix.length)(name)
-	return Option.getOrUndefined(
-		Option.flatMap(Str.lastIndexOf("_")(rest), (end) =>
-			Option.fromUndefinedOr(tableNamed(Str.slice(0, end)(rest)))
+/**
+ * The table each delta `installation` captures holds a side of, by the delta's name: every delta its relation's capture
+ * logs (support/judge.ts capturedDeltasOf), by definition, never by a spelling of its name.
+ */
+const deltaTables = (installation: Installation): ReadonlyMap<string, Table> =>
+	new Map(
+		Arr.flatMap(tables, (table) =>
+			Arr.map(capturedDeltasOf(installation, relationOf[table]), (d) => [d.name, table] as const)
 		)
 	)
-}
 
 /** A read of a delta's array a judged statement holds (physical/ddl/deltas.ts headed): the FROM item that unnests an
  * argument of its block, the delta's rows or a selection of them, or a CTE over one; the delta's table, and each of the
@@ -169,16 +172,17 @@ interface Head {
 /** The reads of a delta's array the statements of `routine` make (support/judge.ts arrayReadOf). */
 type ArrayReads = (source: FromSource | undefined) => Head | undefined
 
-/** `installation`'s reads of a delta's array in `routine` (`ArrayReads`), each as its delta's table's (`deltaOf`). */
-const arrayReadsIn =
-	(installation: Installation, routine: JudgeFunction): ArrayReads =>
-	(source) => {
+/** `installation`'s reads of a delta's array in `routine` (`ArrayReads`), each as its delta's table's (`deltaTables`). */
+const arrayReadsIn = (installation: Installation, routine: JudgeFunction): ArrayReads => {
+	const deltas = deltaTables(installation)
+	return (source) => {
 		const read = source === undefined ? undefined : arrayReadOf(installation, routine, source)
-		const table = read === undefined ? undefined : deltaOf(read.delta)
+		const table = read === undefined ? undefined : deltas.get(read.delta)
 		return read === undefined || table === undefined
 			? undefined
 			: { table, columnOf: read.columnOf }
 	}
+}
 
 /** Each CTE of `statement` that reads a delta's array, by its name (`Head`). */
 const headsOf = (statement: OperandSelect, arrays: ArrayReads): ReadonlyMap<string, Head> => {
@@ -637,9 +641,13 @@ const valueReadsOf = (query: OperandSelect): ReadonlyArray<ValueRead> => {
 }
 
 /** The relations whose deltas a guard reads, by the arguments of its block it unnests, a delta's array or a selection
- * of it, named by its relation (physical/ddl/deltas.ts headed): a probe's guard reads a written relation's, a
- * dispatcher's test none. */
-const deltasRead = (query: OperandSelect): ReadonlySet<string> => {
+ * of it (physical/ddl/deltas.ts headed), each delta `arrays` reads named by the relation `relationOfDelta` holds it of:
+ * a probe's guard reads a written relation's, a dispatcher's test none. */
+const deltasRead = (
+	query: OperandSelect,
+	arrays: (source: FromSource) => string | undefined,
+	relationOfDelta: ReadonlyMap<string, string>
+): ReadonlySet<string> => {
 	const read = new Set<string>()
 	visitSelect(query, {
 		...inertVisitor,
@@ -647,13 +655,10 @@ const deltasRead = (query: OperandSelect): ReadonlySet<string> => {
 			const sources =
 				item.kind === "joins" ? [item.first, ...Arr.map(item.steps, (st) => st.source)] : [item]
 			for (const source of sources) {
-				const [array] = source.kind === "function" ? source.call.args : []
-				if (array?.kind === "plVar") {
-					for (const relation of ["bound", "node"]) {
-						if (Str.includes(`_${relation}_`)(array.name)) {
-							read.add(relation)
-						}
-					}
+				const delta = arrays(source)
+				const relation = delta === undefined ? undefined : relationOfDelta.get(delta)
+				if (relation !== undefined) {
+					read.add(relation)
 				}
 			}
 		}
@@ -674,12 +679,33 @@ export const guarded = (g: Guarded, note: (r: GuardReached) => void): void => {
 	const owned = owning(guardedSchemaOf(g))
 	const installation = succeeded(compileInstallation(owned, installOptions(owned)))
 	const advices = advicesIn(installation)
-	const guards = Arr.filter(guardsIn(installation), (guard) => deltasRead(guard.query).size > 0)
+	const routines = new Map(Arr.map(judgeFunctionsOf(installation), (f) => [f.fn.name, f] as const))
+	/** Bound's and Node's deltas, by their definitions (support/judge.ts capturedDeltasOf), by name. */
+	const relationOfDelta = new Map(
+		Arr.flatMap(
+			[
+				["bound", "Bound"],
+				["node", "Node"]
+			] as const,
+			([named, relation]) =>
+				Arr.map(capturedDeltasOf(installation, relation), (d) => [d.name, named] as const)
+		)
+	)
+	const deltasOf = (guard: { readonly routine: string; readonly query: OperandSelect }) => {
+		const routine = routines.get(guard.routine)
+		return deltasRead(
+			guard.query,
+			(source) =>
+				routine === undefined ? undefined : arrayReadOf(installation, routine, source)?.delta,
+			relationOfDelta
+		)
+	}
+	const guards = Arr.filter(guardsIn(installation), (guard) => deltasOf(guard).size > 0)
 	assert.ok(guards.length > 0, "the judge guards a probe of Value")
 	for (const guard of guards) {
 		const advice = defined(advices.get(guard.routine), `the advice of ${guard.routine}`)
 		const references = referencesOf(guard.query)
-		const deltas = deltasRead(guard.query)
+		const deltas = deltasOf(guard)
 		if (deltas.has("bound")) {
 			note("a guard over a write of Bound")
 		}

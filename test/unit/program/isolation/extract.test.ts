@@ -81,6 +81,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Order } from "effect"
 import { memberFacts } from "#compiler/program/isolation/extract.ts"
@@ -220,15 +221,9 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 						sortedKeys(x.tail),
 						`statement ${i}'s ON CONFLICT arbitrations follow every other read`
 					)
-					assert.deepEqual(
-						Arr.sort(
-							Arr.map(got.reads, (r, at) => `${readKey(gotOf(at))}|${r.base}|${r.probes.length}`),
-							Order.String
-						),
-						Arr.sort(
-							[...x.based, ...Arr.map(x.tail, (r) => `${readKey(r)}|arbiter|0`)],
-							Order.String
-						),
+					assertThat(
+						Arr.map(got.reads, (r, at) => `${readKey(gotOf(at))}|${r.base}|${r.probes.length}`),
+						multisetOf([...x.based, ...Arr.map(x.tail, (r) => `${readKey(r)}|arbiter|0`)]),
 						`statement ${i}'s reads' base modes and the probes above them`
 					)
 					const gateKey = (
@@ -246,20 +241,16 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 							","
 						)
 					const gotCores = Arr.map(got.cores, (sources) => gotRows(got.reads, gotOf, sources))
-					assert.deepEqual(
-						Arr.sort(
-							Arr.map(
-								got.probes,
-								(p) => `${gateKey(p.gates, got.writes)}|${probeRows(gotCores, p.core, p.chain)}`
-							),
-							Order.String
+					assertThat(
+						Arr.map(
+							got.probes,
+							(p) => `${gateKey(p.gates, got.writes)}|${probeRows(gotCores, p.core, p.chain)}`
 						),
-						Arr.sort(
+						multisetOf(
 							Arr.map(
 								x.probes,
 								(p) => `${gateKey(p.gates, x.writes)}|${probeRows(x.cores, p.core, p.chain)}`
-							),
-							Order.String
+							)
 						),
 						`statement ${i}'s probes, each by the writes it gates and the row sources of its core`
 					)

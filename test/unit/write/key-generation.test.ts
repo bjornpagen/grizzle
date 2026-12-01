@@ -24,7 +24,7 @@ import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option, Record, String as Str } from "effect"
+import { Array as Arr, Effect, Option, Record } from "effect"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { queryInput } from "#compiler/program/input.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
@@ -32,13 +32,14 @@ import { keyLookup } from "#compiler/query/build/key.ts"
 import type { SqlStatement } from "#compiler/sql/ast.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { draftedSql, writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
+import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { checking, owning } from "#test/support/policy.ts"
 import { descOf } from "#test/support/unit/write/changeset/fixtures.ts"
 import {
 	caseGen,
 	changeSetOf,
 	type Choice,
+	checksComparing,
 	comparesIn,
 	expectedOf,
 	type KeyFeature,
@@ -86,11 +87,11 @@ export const aKeyGenerationIsAColumnGrizzleWritesProvedByItsKeysCheckAndEveryWri
 						"h's column"
 					)
 					assert.equal(h.generated, undefined, "h is a column grizzle writes, no GENERATED one")
-					const checks = Arr.filter(
-						draftedSql(installation).statements,
-						(sql) => Str.includes("CHECK")(sql) && Str.includes(`"${column}" = `)(sql)
+					assert.equal(
+						checksComparing(installation.statements, column),
+						1,
+						"one CHECK compares h with its generation"
 					)
-					assert.equal(checks.length, 1, "one CHECK compares h with its generation")
 					const lookup = defined(keyLookup(keyed.s, keyed.R), "a lookup through R's key")
 					unorderedEqual(
 						lookup.target.fields,
