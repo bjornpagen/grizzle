@@ -533,6 +533,7 @@ export type RuleFault =
 	  }
 	| { readonly kind: "range-order"; readonly op: ComparisonOp }
 	| { readonly kind: "heads-differ" }
+	| { readonly kind: "vacuous-arm"; readonly source: Source }
 
 /**
  * The type a domain's column has: a variable's columns share one, as grizzle requires. An integer of one width is one
@@ -654,6 +655,45 @@ const occurrenceFaults = (
 		})
 	})
 
+/** Whether two terms are one as grizzle's refusal of a vacuous arm reads them: one variable, or one literal or handle. */
+const sameTerm = (a: Term, b: Term): boolean => {
+	switch (a.kind) {
+		case "var":
+			return b.kind === "var" && a.name === b.name
+		case "literal":
+			return b.kind === "literal" && sameIdentity(valueAtoms(a.value), valueAtoms(b.value))
+		case "handle":
+			return b.kind === "handle" && a.closed === b.closed && a.member === b.member
+		case "context":
+			return false
+	}
+}
+
+/**
+ * Whether a match of `matches` implies the negation `negated`, one occurrence (r.not of its source): the match reads
+ * the negated source and binds each negated field to the term the negation binds it to, so the fact it reads is one the
+ * negation refuses, an arm of no row grizzle refuses (core/causes.ts Malformation vacuousArm).
+ */
+export const impliedNegation = (
+	matches: ReadonlyArray<Occurrence>,
+	negated: Arr.NonEmptyReadonlyArray<Occurrence>
+): boolean => {
+	const [only, ...others] = negated
+	return (
+		others.length === 0 &&
+		Arr.some(
+			matches,
+			(m) =>
+				m.source.kind === only.source.kind &&
+				m.source.name === only.source.name &&
+				Arr.every(Rec.toEntries(only.fields), ([field, term]) => {
+					const matched = own(m.fields, field)
+					return matched !== undefined && sameTerm(term, matched)
+				})
+		)
+	)
+}
+
 /** The variables a term reads. */
 const termVariables = (term: Term): ReadonlyArray<string> =>
 	term.kind === "var" ? [term.name] : []
@@ -688,9 +728,13 @@ const oneRuleFaults = (base: BaseSpec, rule: Rule): ReadonlyArray<RuleFault> => 
 			...termFaults(base, typing, c.right, domain)
 		]
 	})
+	const vacuous = Arr.flatMap(rule.negations, (n): ReadonlyArray<RuleFault> =>
+		impliedNegation(rule.matches, n) ? [{ kind: "vacuous-arm", source: n[0].source }] : []
+	)
 	return [
 		...occurrenceFaults(base, typing, rule.matches),
 		...negated,
+		...vacuous,
 		...compared,
 		...Arr.flatMap(Rec.values(rule.head), (term) => termFaults(base, typing, term, undefined)),
 		...Arr.map([...new Set(unbound)], (variable): RuleFault => ({

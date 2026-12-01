@@ -1190,7 +1190,10 @@ const literalOutsideText = (outside: LiteralOutside): string => {
  * - `widerDelivery`: a query delivering `field` of relation parameter `parameter` at `delivered`, which `declared`, the
  *   field's declared type, does not hold every value of (check/checker.ts deliversHeading);
  * - `literalOutside`: a bare literal at `place` its term's type does not hold as written;
- * - `fold`: a fold's fields that are not its monoid's (FoldRule).
+ * - `fold`: a fold's fields that are not its monoid's (FoldRule);
+ * - `vacuousArm`: a rule arm that matches `relation` (its match at `match`) and negates it (its where's conjunct at
+ *   `negation`), every negated field of `fields` bound to the term the match binds it to, the same variable or a literal
+ *   of one text: the matched fact is a negated one, so the arm holds no row (check/checker.ts RuleCheck #vacuous).
  */
 export type Malformation =
 	| { readonly kind: "prose"; readonly sentence: string }
@@ -1212,6 +1215,13 @@ export type Malformation =
 			readonly outside: LiteralOutside
 	  }
 	| { readonly kind: "fold"; readonly rule: FoldRule }
+	| {
+			readonly kind: "vacuousArm"
+			readonly relation: string
+			readonly match: number
+			readonly negation: number
+			readonly fields: ReadonlyArray<string>
+	  }
 
 /** A malformation's sentence. */
 export const malformationText = (m: Malformation): string => {
@@ -1226,6 +1236,10 @@ export const malformationText = (m: Malformation): string => {
 			return `${literalPlaceText(m.place, m.outside.type)}: ${literalOutsideText(m.outside)}`
 		case "fold":
 			return foldRuleText(m.rule)
+		case "vacuousArm": {
+			const fields = m.fields.length === 0 ? "no field" : m.fields.join(", ")
+			return `a rule arm that negates a fact it matches: match ${m.match} reads ${m.relation} and where ${m.negation} negates ${m.relation} at the terms the match binds (${fields}), so every row the match reads is a fact the negation refuses and the arm holds none; delete the arm, or bind a negated field to a term the match does not bind it to`
+		}
 	}
 }
 

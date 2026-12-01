@@ -11,7 +11,7 @@ import {
 	pooled,
 	sameDomain
 } from "#test/support/worlds/generate/domain.ts"
-import { classifyEntry, literalDefault } from "#test/support/worlds/model/host.ts"
+import { classifyEntry, impliedNegation, literalDefault } from "#test/support/worlds/model/host.ts"
 import {
 	type BaseSpec,
 	type ComparisonOp,
@@ -171,8 +171,9 @@ type Comparison = Rule["comparisons"][number]
  * One rule over the plan's source: its occurrence first, every field drawn into the head as it binds it, claimed by a
  * context field, as a literal, or (outside the head) fixed to a literal, claimed, free, omitted or aliased to an earlier
  * field of its domain; then the filters the swarm keeps. Every variable a head, a comparison or a negation reads is
- * bound by a positive match, every equated pair shares a domain and every literal is a pool value, so the rule is one
- * the host model's ruleFaults admits. A constant of a roster's field is its typed handle in a head, and in an
+ * bound by a positive match, every equated pair shares a domain and every literal is a pool value, and a negation a
+ * positive match implies is dropped (host.ts impliedNegation, an arm grizzle refuses), so the rule is one the host
+ * model's ruleFaults admits. A constant of a roster's field is its typed handle in a head, and in an
  * occurrence or a comparison its JavaScript value or, under `handle-term`, its typed handle, which also stands first.
  */
 const resolveRule =
@@ -371,9 +372,13 @@ const resolveRule =
 				matches.push(contextOccurrence(c.name, {}))
 			}
 		}
+		const positive: Arr.NonEmptyReadonlyArray<Occurrence> = [
+			relationOccurrence(base, plan.source, Rec.fromEntries(terms)),
+			...matches
+		]
 		return {
-			matches: [relationOccurrence(base, plan.source, Rec.fromEntries(terms)), ...matches],
-			negations,
+			matches: positive,
+			negations: Arr.filter(negations, (n) => !impliedNegation(positive, n)),
 			comparisons,
 			head: Rec.fromEntries(head)
 		}

@@ -2089,15 +2089,45 @@ const resolveConnective = <P>(
 })
 
 /**
+ * Whether a binding's operand is the variable `v` itself, the one the rule's state handed both the match and the
+ * negation; a literal, a parameter or a parent column is not. A match's operand is read whatever its parent's kind.
+ */
+const boundTo = (operand: unknown, v: Var): boolean =>
+	typeof operand === "object" && operand !== null && "var" in operand && operand.var === v
+
+/**
+ * Whether a match of `matches` implies `negation`: it reads the negated stored relation and binds each negated field to
+ * the negation's own variable, so the fact it reads is one the negation refuses, an arm of no row the checker refuses
+ * (core/causes.ts Malformation vacuousArm; test/unit/check/vacuous-arms.test.ts holds the refusal).
+ */
+const impliedBy = <P>(negation: Negation, matches: ReadonlyArray<Match<P>>): boolean => {
+	const negated = negation.source
+	return (
+		negated.kind === "stored" &&
+		Arr.some(
+			matches,
+			(m) =>
+				m.source.kind === "stored" &&
+				m.source.name === negated.name &&
+				Arr.every(negation.bindings, (b) =>
+					Arr.some(m.bindings, (mb) => mb.field.name === b.field.name && boundTo(mb.operand, b.var))
+				)
+		)
+	)
+}
+
+/**
  * A negation, its fields bound to the rule's variables of their types as the picks say: of `offer`, the import a root
  * binds, where one is given and it negates as one (`negatedImport`), and of a stored relation otherwise. A root that
  * binds an import is given it where the negation's source pick is in its upper half. It draws nothing beyond a stored
- * negation's picks, so a case's tape is the same whichever it negates, and a kept case's draws stay its own.
+ * negation's picks, so a case's tape is the same whichever it negates, and a kept case's draws stay its own. None where
+ * a match of `matches` implies it (`impliedBy`): that arm is a refusal, never a program the oracle reads.
  */
 const resolveNegation = <P>(
 	state: RuleState<P>,
 	sketch: NegationSketch,
-	offer: ImportOffer | undefined
+	offer: ImportOffer | undefined,
+	matches: ReadonlyArray<Match<P>>
 ): Negation | undefined => {
 	const source: Stored | Imported =
 		(offer === undefined ? undefined : negatedImport(state, offer, sketch)) ??
@@ -2115,7 +2145,11 @@ const resolveNegation = <P>(
 		}
 	}
 	const [first, ...rest] = bindings
-	return first === undefined ? undefined : { source, bindings: [first, ...rest] }
+	if (first === undefined) {
+		return undefined
+	}
+	const negation: Negation = { source, bindings: [first, ...rest] }
+	return impliedBy(negation, matches) ? undefined : negation
 }
 
 /**
@@ -2472,7 +2506,7 @@ const resolveInterior = (scope: ReadScope, sketch: InteriorSketch): Interior | u
 			)
 		: []
 	const negation = scope.keep("negation")
-		? resolveNegation(state, sketch.negation, undefined)
+		? resolveNegation(state, sketch.negation, undefined, matches)
 		: undefined
 	const chosen: Array<Var> = []
 	for (const pick of sketch.head.vars) {
@@ -2814,7 +2848,8 @@ const resolveDrawnRule = <P>(
 		? resolveNegation(
 				state,
 				sketch.negation,
-				bound !== undefined && upper(sketch.negation.source) ? bound : undefined
+				bound !== undefined && upper(sketch.negation.source) ? bound : undefined,
+				matches
 			)
 		: undefined
 	const negations = negation === undefined ? [] : [negation]

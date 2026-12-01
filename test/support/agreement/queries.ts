@@ -1422,7 +1422,7 @@ const drawRule = (d: Drawing, prefix: "h" | "g", rowsName: string, search: boole
 		d.fault === "refiningBinding" ? Arr.append(stranger, misboundMatch(d, stranger)) : stranger
 	const rule: RuleSpec = {
 		matches: misboundMatches,
-		filters,
+		filters: Arr.filter(filters, (p) => !impliedNegation(p, misboundMatches)),
 		flagged,
 		head,
 		rows: further.rows,
@@ -2173,6 +2173,24 @@ const negationOver = (d: Drawing, bound: ReadonlyArray<Var>): ReadonlyArray<Pred
 	}
 	const [rel, field, v] = d.from(pairs)
 	return [{ kind: "not", rel, field: field.name, t: varTerm(v) }]
+}
+
+/**
+ * Whether a match of `matches` implies the negation `p`: it reads the negated relation and binds the negated field to
+ * the negation's own variable, so the fact it reads is one the negation refuses, an arm of no row the checker refuses
+ * (core/causes.ts Malformation vacuousArm; test/unit/check/vacuous-arms.test.ts holds the refusal). A rule draws none.
+ */
+const impliedNegation = (p: Pred, matches: ReadonlyArray<Match>): boolean => {
+	if (p.kind !== "not" || p.t.kind !== "var") {
+		return false
+	}
+	const negated = p.t.v
+	return Arr.some(
+		matches,
+		(m) =>
+			m.rel === p.rel &&
+			Arr.some(m.bindings, ([f, t]) => f === p.field && t.kind === "var" && sameVar(t.v, negated))
+	)
 }
 
 /** Whether a rule equates two variables of two kinds of one base carrier (carrierOf), Cents and natural. */

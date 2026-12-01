@@ -49,7 +49,12 @@ import { buildBase, sourcesOf } from "#test/support/worlds/execute/build.ts"
 import { knownNonEmpty, pool } from "#test/support/worlds/generate/domain.ts"
 import { installGen } from "#test/support/worlds/generate/install.ts"
 import { docsBase, docsInstall } from "#test/support/worlds/model/bases/docs.ts"
-import { classifyEntry, evaluateRules, factKey } from "#test/support/worlds/model/host.ts"
+import {
+	classifyEntry,
+	evaluateRules,
+	factKey,
+	impliedNegation
+} from "#test/support/worlds/model/host.ts"
 import { installedRoles } from "#test/support/worlds/model/session/writes.ts"
 import {
 	type Comparison,
@@ -236,7 +241,11 @@ const ruleGen =
 	(head: Arr.NonEmptyReadonlyArray<Kind>): Gen<Rule> =>
 	(source) => {
 		const matches = source.draw(nonEmpty(occurrenceGen(false), 3))
-		const negations = source.draw(array(nonEmpty(occurrenceGen(true), 2), { min: 0, max: 2 }))
+		/** A negation a match implies is an arm grizzle refuses (host.ts impliedNegation): none is drawn. */
+		const negations = Arr.filter(
+			source.draw(array(nonEmpty(occurrenceGen(true), 2), { min: 0, max: 2 })),
+			(n) => !impliedNegation(matches, n)
+		)
 		const bound = boundKinds(matches)
 		const [variable, ...variables] = [...bound.keys()]
 		return {
@@ -788,10 +797,23 @@ const orderFilteredCase: Gen<HostCase> = (source) => {
 	)
 }
 
-/** A rule reading an ordinary relation's every field and negating the same occurrence: no row survives a held fact. */
+/**
+ * A rule reading an ordinary relation's every field and negating its held fact, each field at the fact's value: no row
+ * survives the fact. The negation binds literals where the read binds variables, so no match implies it (a negation
+ * of the read's own terms is an arm grizzle refuses, host.ts impliedNegation).
+ */
 const negationFilteredCase: Gen<HostCase> = (source) => {
 	const [relation, fact] = source.draw(twoFacts)
 	const read = occurrence({ kind: "ordinary", name: relation }, everyField(relation))
+	const held = occurrence(
+		{ kind: "ordinary", name: relation },
+		Rec.fromEntries(
+			Arr.map(
+				Rec.keys(kindsOf(relation)),
+				(f) => [f, { kind: "literal", value: fieldValue(fact, f) }] as const
+			)
+		)
+	)
 	return source.draw(
 		caseOf(
 			[
@@ -799,7 +821,7 @@ const negationFilteredCase: Gen<HostCase> = (source) => {
 					...plainRule([read], {
 						h0: fieldVar(Arr.headNonEmpty(knownNonEmpty(Rec.keys(kindsOf(relation)), "a field")))
 					}),
-					negations: [[read]]
+					negations: [[held]]
 				}
 			],
 			(r) => adjusted(r, relation, [fact], []),

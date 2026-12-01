@@ -4161,6 +4161,7 @@ class RuleCheck {
 	}
 
 	run(): RelNode {
+		this.#vacuous()
 		const leaves = ruleLeaves(this.rule, true)
 		this.#declare(leaves)
 		this.#matches()
@@ -4189,6 +4190,50 @@ class RuleCheck {
 		}
 		this.cx.carry(node, carries)
 		return node
+	}
+
+	/**
+	 * The rule refused where it negates a relation it matches at the match's own terms (Malformation vacuousArm): a
+	 * conjunct of its where, `r.not(R, b)`, and a match of R binding each field of `b` to the term `b` binds it to, the
+	 * same variable or a literal of one text, so the fact the match reads is one the negation refuses, and the arm holds
+	 * no row for any database. It is refused, never simplified away: no consumer writes one (TC20, every r.not of
+	 * edullm, qti-pie and metis, 2026-12-01). A negation binding a field to a term the match does not bind it to is a
+	 * diff of two facts and stands: metis's reconciled.ts matches a score at its state `sent` and negates it at `current`.
+	 */
+	#vacuous(): void {
+		const sameTerm = (a: ResolvedExpr, b: ResolvedExpr): boolean =>
+			(a.kind === "var" && b.kind === "var" && a.var === b.var) ||
+			(a.kind === "literal" && b.kind === "literal" && unwrap(descText(a)) === unwrap(descText(b)))
+		for (const [negation, w] of this.rule.where.entries()) {
+			if (w.kind !== "absent" || w.source.kind !== "relation") {
+				continue
+			}
+			const relation = w.source.name
+			const negated = entries(w.bindings)
+			for (const [match, m] of this.rule.matches.entries()) {
+				const bound = m.bindings
+				if (
+					m.source.kind === "relation" &&
+					m.source.name === relation &&
+					negated.every(([field, term]) => {
+						const matched = bound[field]
+						return matched !== undefined && sameTerm(term, matched)
+					})
+				) {
+					refuseWith({
+						_tag: "MalformedDescription",
+						at: this.at("where", negation),
+						what: {
+							kind: "vacuousArm",
+							relation,
+							match,
+							negation,
+							fields: negated.map(([field]) => field)
+						}
+					})
+				}
+			}
+		}
 	}
 
 	/**
