@@ -1,7 +1,7 @@
 {
 	"name": "@bjornpagen/grizzle-text",
 	"private": true,
-	"description": "grizzle's text primitives and its one regex engine, dependency-free and browser-safe: code point order, UTF-8, XML's whiteSpace collapse and replace, the regex IR, its parsers, automata and printer, and the base they stand on",
+	"description": "grizzle's text primitives and its one regex engine, dependency-free and browser-safe: code point order, UTF-8, SHA-256 and HMAC-SHA-256 and the one framing of byte fields for a digest, XML's whiteSpace collapse and replace, the regex IR, its parsers, automata and printer, and the base they stand on",
 	"license": "0BSD",
 	"author": "Bjorn Pagen <11238136+bjornpagen@users.noreply.github.com>",
 	"type": "module",
@@ -17,6 +17,8 @@
 		"./uri": "./src/uri.ts",
 		"./utf8": "./src/utf8.ts",
 		"./chunks": "./src/chunks.ts",
+		"./framing": "./src/framing.ts",
+		"./sha256": "./src/sha256.ts",
 		"./base/*": "./src/base/*.ts",
 		"./regex/*": "./src/regex/*.ts",
 		"./package.json": "./package.json"

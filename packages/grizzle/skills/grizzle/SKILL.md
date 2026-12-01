@@ -936,7 +936,9 @@ to fix, or the compiler's refusal of a schema or login with its fix, and no line
 - A key, a UNIQUE, a family's axis and a reference's target hold each column as itself, never by a digest grizzle
   makes: one whose widest entry, in any order of its columns, could pass PostgreSQL's 2,704-byte B-tree limit is
   UnrepresentableKey when the schema compiles, one refusal naming every such key, so one generate lists them all.
-  Give each text in it a byte bound, `str.bytes(n, …)`, each numeric its
+  Give each text in it a byte bound, `str.bytes(n, …)`, or a pattern that bounds its code points, whose bytes grizzle
+  derives (at most 4 a code point): `str.regex("^.{1,255}$", "su")` is a key text as it stands, and wrapping it in
+  `str.bytes(1020, …)` bounds nothing more. Give each numeric its
   precision, or key by a digest field you declare, `generated(sha256, Crypto.sha256(row.body))`, whose 32 bytes every
   key holds. A digest the host states is `Sha256.ofText(text)` or `Sha256.ofBytes(bytes)`; one of any other length is
   refused where it is passed (`sha256Value`).
