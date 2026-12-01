@@ -506,8 +506,12 @@ const finish = (node: RelNode, cx: RuleContext, draft: Draft): PhysicalProps => 
 	if (realized !== undefined) {
 		draft.fds.identify(columns, realized)
 	}
-	const dependencies = realization === "distinct" ? draft.fds.freeze(columns) : plain
-	const plainUnique = plain.keyAmong(columns)
+	/** The table of the node as realized: the plain one where its realization adds no identification. */
+	const dependencies = realized === undefined ? plain : draft.fds.freeze(columns)
+	const plainHeading = plain.headingIdentified()
+	const plainUnique = plainHeading?.key
+	/** What the whole heading identifies a row by, as realized (`dependencies` proof): the plain heading's where they are one. */
+	const whole = dependencies === plain ? plainHeading?.proof : dependencies.proof(columns)
 	const maxCard =
 		dependencies.proof([]) === undefined
 			? draft.maxCard
@@ -533,7 +537,7 @@ const finish = (node: RelNode, cx: RuleContext, draft: Draft): PhysicalProps => 
 	const uniqueness: Uniqueness =
 		plainUnique !== undefined && lead !== undefined
 			? { kind: "plain", key: plainUnique, lead }
-			: dependencies.proof(columns) === undefined
+			: whole === undefined
 				? { kind: "none" }
 				: { kind: "realized" }
 	return {
@@ -546,7 +550,7 @@ const finish = (node: RelNode, cx: RuleContext, draft: Draft): PhysicalProps => 
 		maxCard,
 		uniqueness,
 		realization,
-		facts: dependencies.identification(columns)?.just ?? factsOf(node, cx)
+		facts: whole ?? factsOf(node, cx)
 	}
 }
 

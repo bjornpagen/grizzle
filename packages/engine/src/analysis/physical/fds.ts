@@ -859,9 +859,25 @@ export class Dependencies {
 		const asking = new Questioning(this)
 		const candidate = inHeadingOrder(this.columns, columns)
 		const found = asking.staged(candidate, this.stages.length - 1)
-		if (found === undefined) {
-			return undefined
-		}
+		return found === undefined ? undefined : this.#minimalKey(asking, candidate, found)
+	}
+
+	/**
+	 * Whether the whole heading identifies a row, on its strongest proof (`proof` of every column), with the canonical
+	 * minimal key among it (keyAmong), both from one question: the key's reduction starts from the closure that proves
+	 * the heading, which `proof` and keyAmong each closed again. What a node's properties read of its plain table
+	 * (analysis/physical/rules.ts finish): the facts its whole heading proves and the key an elision cites.
+	 */
+	headingIdentified(): HeadingIdentified | undefined {
+		const asking = new Questioning(this)
+		const found = asking.staged(this.columns, this.stages.length - 1)
+		return found === undefined
+			? undefined
+			: { proof: this.#explained(found), key: this.#minimalKey(asking, this.columns, found) }
+	}
+
+	/** keyAmong's key, reduced from `candidate`, which `found` proves within `asking`'s table, with its proof. */
+	#minimalKey(asking: Questioning, candidate: KeySet, found: Staged): JustifiedKey {
 		const minimal = asking.minimized(candidate, found)
 		const proof =
 			minimal.proof.kind === "closed"
@@ -872,6 +888,12 @@ export class Dependencies {
 					)
 		return { columns: minimal.key, just: this.#explained(proof) }
 	}
+}
+
+/** A table's whole heading identified (Dependencies headingIdentified): its proof, and its canonical minimal key. */
+export interface HeadingIdentified {
+	readonly proof: Justification
+	readonly key: JustifiedKey
 }
 
 /**
