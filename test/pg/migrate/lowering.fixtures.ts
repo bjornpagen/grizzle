@@ -533,6 +533,20 @@ const pathOver =
 		}
 	}
 
+/**
+ * A rule held by triggers (a union) migrated to one its foreign keys hold (a selection) over stored rows that keep it:
+ * every step whose installation holds the rule probes a write that breaks it, refused by its trigger after the first
+ * migration and by its foreign key after the second.
+ */
+const triggersToKeys = pathOver("union", "selection", "same kind", (kind) => ({
+	docs: [
+		[0, kind],
+		[1, kind]
+	],
+	extras: [],
+	uses: [0, 1]
+}))
+
 /** The cases each required situation is aimed at while it is pending: the generator draws the one a case's turn aims
  * at (aimed) in place of its plain draw. */
 export const aims: ReadonlyArray<Aim<WalkCase, Feature>> = [
@@ -548,17 +562,9 @@ export const aims: ReadonlyArray<Aim<WalkCase, Feature>> = [
 		"a lowered rule added over stored rows that break it, refused naming its law",
 		addedOver("selection")
 	],
-	[
-		"triggers to foreign keys applied over stored rows",
-		pathOver("union", "selection", "same kind", (kind) => ({
-			docs: [
-				[0, kind],
-				[1, kind]
-			],
-			extras: [],
-			uses: [0, 1]
-		}))
-	],
+	["triggers to foreign keys applied over stored rows", triggersToKeys],
+	["a refused write names the law by its trigger", triggersToKeys],
+	["a refused write names the law by its foreign key", triggersToKeys],
 	[
 		"foreign keys to triggers applied over stored rows",
 		(s) =>

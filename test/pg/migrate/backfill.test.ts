@@ -107,16 +107,12 @@ import { upTo } from "#test/support/up-to.ts"
 /** Backfilling a counted family with a fold on PostgreSQL 19 draw every hidden index, copy, accumulator, count and end of populated families in key order, each owner's tag along the owner axis, and VALIDATE every native. */
 export const populatedFamilies = property.explore(aimed(familyGen, familyAims), {
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
-	situations: [
-		"an empty family",
-		"a family of one",
-		"a family of several",
-		"members written out of their key order",
-		"tags copied",
-		"a fold without a copy"
-	] satisfies ReadonlyArray<Reached<FamilyFeature>>,
-	/** Its pre-conversion budget: runs 3, coverage cases 12 (backfill.test.ts at bf4f43bb). */
-	budget: { floor: 1, steered: 12 },
+	situations: Arr.map(familyAims, ([situation]) => situation) satisfies ReadonlyArray<
+		Reached<FamilyFeature>
+	>,
+	/** Every situation is aimed at by a case constructed to reach it (familyAims), so its steered phase is one case per
+	 * situation, derived. */
+	budget: { floor: 1, steered: familyAims.length },
 	check:
 		({ substrate }, c: Case<FamilyFeature>) =>
 		(family: Family) =>
@@ -202,7 +198,9 @@ export const populatedFamilies = property.explore(aimed(familyGen, familyAims), 
 export const everyMonoid = property.explore(aimed(seatFamilyGen, seatAims), {
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
 	situations: Arr.map(monoidSeats, (seat) => seat.label),
-	budget: { floor: 3, steered: 24 },
+	/** Every situation is aimed at by a case constructed to reach it (seatAims), so its steered phase is one case per
+	 * situation, derived. */
+	budget: { floor: 3, steered: seatAims.length },
 	check:
 		({ substrate }, c: Case<MonoidSeat["label"]>) =>
 		({ seat, family }: SeatFamily) =>
@@ -265,14 +263,12 @@ export const everyMonoid = property.explore(aimed(seatFamilyGen, seatAims), {
 /** Backfilling a counted family with a fold on PostgreSQL 19 draw a count fold over each node's siblings, the root its one admitted state, and each parent copy, the root its own, over a stored keyed forest, each tree's rows by its own root value. */
 export const keyedForest = property.explore(aimed(forestGen, treeAims), {
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
-	situations: [
-		"two trees",
-		"a root alone",
-		"a node of several children",
-		"a grandchild"
-	] satisfies ReadonlyArray<Reached<TreeFeature>>,
-	/** Its pre-conversion budget: runs 3, coverage cases 12 (backfill.test.ts at bf4f43bb). */
-	budget: { floor: 1, steered: 12 },
+	situations: Arr.map(treeAims, ([situation]) => situation) satisfies ReadonlyArray<
+		Reached<TreeFeature>
+	>,
+	/** Every situation is aimed at by a case constructed to reach it (treeAims), so its steered phase is one case per
+	 * situation, derived. */
+	budget: { floor: 1, steered: treeAims.length },
 	check:
 		({ substrate }, c: Case<TreeFeature>) =>
 		(forest: StoredForest) =>
@@ -369,15 +365,12 @@ export const keyedForest = property.explore(aimed(forestGen, treeAims), {
 /** Backfilling a counted family with a fold on PostgreSQL 19 order and join members stored by a vector key the migration keeps, renames or drops at the extension's operators, and draw every index, count and end in that key's order. */
 export const vectorKey = property.explore(aimed(vectorKeyedGen, vectorKeyAims), {
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
-	situations: [
-		"the key kept",
-		"the key renamed",
-		"the key dropped",
-		"a family of several",
-		"members written out of their key order"
-	] satisfies ReadonlyArray<Reached<VectorKeyFeature>>,
-	/** Its pre-conversion budget: runs 3, coverage cases 12 (backfill.test.ts at bf4f43bb). */
-	budget: { floor: 1, steered: 12 },
+	situations: Arr.map(vectorKeyAims, ([situation]) => situation) satisfies ReadonlyArray<
+		Reached<VectorKeyFeature>
+	>,
+	/** Every situation is aimed at by a case constructed to reach it (vectorKeyAims), so its steered phase is one case per
+	 * situation, derived. */
+	budget: { floor: 1, steered: vectorKeyAims.length },
 	check:
 		({ substrate }, c: Case<VectorKeyFeature>) =>
 		(f: VectorKeyedFamily) =>
@@ -451,14 +444,12 @@ export const vectorKey = property.explore(aimed(vectorKeyedGen, vectorKeyAims), 
 /** Backfilling a counted family with a fold on PostgreSQL 19 keep each ordered member's stored index across a re-key of its owner, run its fold in that kept order, refuse a data step that leaves an owner's kept indices other than 0 … n − 1, and draw anew an index the migration declares dropped. */
 export const rekeyedOrder = property.explore(aimed(rekeyGen, rekeyAims), {
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
-	situations: [
-		"two ordered families on one owner",
-		"a fold over a kept order out of member-key order",
-		"a regroup refused",
-		"a regroup redrawn as declared"
-	] satisfies ReadonlyArray<Reached<RekeyFeature>>,
-	/** Its pre-conversion budget: runs 3, coverage cases 12 (backfill.test.ts at bf4f43bb). */
-	budget: { floor: 1, steered: 12 },
+	situations: Arr.map(rekeyAims, ([situation]) => situation) satisfies ReadonlyArray<
+		Reached<RekeyFeature>
+	>,
+	/** Every situation is aimed at by a case constructed to reach it (rekeyAims), so its steered phase is one case per
+	 * situation, derived. */
+	budget: { floor: 1, steered: rekeyAims.length },
 	check:
 		({ substrate }, c: Case<RekeyFeature>) =>
 		(r: Rekey) =>

@@ -1,5 +1,6 @@
 /** What the properties of lock-demand.test.ts read: the probing session, the lock names and the drafted paths. */
 
+import { aimed, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { migrationSession, type MigrationSession } from "#adapter/migrate/session.ts"
 import {
@@ -11,6 +12,8 @@ import {
 import type { Session } from "#adapter/wire/session.ts"
 import type { LedgerStatements } from "#compiler/deploy/ledger/ledger.ts"
 import type { InstallationNames } from "#compiler/plan/migration.ts"
+import { rowSketchGen } from "#test/support/oracle/gen/facts.ts"
+import { type RenamedDraw, renamedDrawGen } from "#test/support/pg/migrate-gen/support.ts"
 import { testSql } from "#test/support/sql.ts"
 
 /** The transaction a migration's file runs in (adapter/migrate/session.ts fileTransaction). */
@@ -241,3 +244,35 @@ export const lockDifference = (
 	}
 	return { missed, spare }
 }
+
+/** What a path's run reaches: its first folder installs A fresh, and each later one migrates it, over rows or none. */
+export type Feature = "a fresh install" | "a migration" | "a migration over rows"
+
+/**
+ * A renamed path whose A loads a row: its facts' first slot, A's first relation's, which no containment holds to
+ * another (a relation's containments name relations before it), a drawn row more ahead of its own.
+ */
+const overRows: Gen<RenamedDraw> = (source) => {
+	const draw = source.draw(renamedDrawGen)
+	if (draw.kind !== "drawn") {
+		return draw
+	}
+	const [first = [], ...rest] = draw.sketch.path.facts
+	const row = source.draw(rowSketchGen)
+	return {
+		kind: "drawn",
+		sketch: {
+			...draw.sketch,
+			path: { ...draw.sketch.path, facts: [[row, ...first], ...rest] }
+		}
+	}
+}
+
+/**
+ * The paths: drawn, and while a situation is pending one that reaches it: every path's first folder installs A fresh,
+ * and a path whose A loads a row (overRows) migrates over it.
+ */
+export const pathSpace = aimed<RenamedDraw, Feature>(renamedDrawGen, [
+	["a fresh install", renamedDrawGen],
+	["a migration over rows", overRows]
+])

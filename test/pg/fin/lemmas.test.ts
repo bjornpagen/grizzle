@@ -37,6 +37,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Formatter, Option, Result } from "effect"
 import {
 	lemmaFamilies,
+	lemmaFixedFamilies,
 	lemmaOracle,
 	type ProgramFeature,
 	programs,
@@ -75,24 +76,31 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
 const statesBudget = { floor: 4, steered: stateSituations.length } as const
 
 /**
- * Commit exactly the drawn states the families theorem holds of, through grizzle's seat of each shape, each case on a
- * clone of its own of both; each direction's drop is a kill.
+ * Commit exactly the drawn states the families theorem holds of, through grizzle's seat of each shape over a mutable
+ * owner and over one no write changes, each case on a clone of its own of each; each direction's drop is a kill.
  */
 export const commitExactlyTheStatesOfTheBoxTheFamiliesTheoremHoldsOf = property.explore(statesGen, {
 	needs: {
 		ordered: Substrate.fresh(lemmaFamilies.ordered),
-		counted: Substrate.fresh(lemmaFamilies.counted)
+		counted: Substrate.fresh(lemmaFamilies.counted),
+		fixedOrdered: Substrate.fresh(lemmaFixedFamilies.ordered),
+		fixedCounted: Substrate.fresh(lemmaFixedFamilies.counted)
 	},
 	situations: stateSituations satisfies ReadonlyArray<Reached<StateFeature>>,
 	check:
-		({ ordered, counted }, c: Case<StateFeature>) =>
+		({ ordered, counted, fixedOrdered, fixedCounted }, c: Case<StateFeature>) =>
 		(sketch) =>
 			Effect.scoped(
 				Effect.gen(function* () {
 					const end = sketch.end
+					/** Each shape's family over a mutable owner, its holding axis judged by the rule's probes, and over an
+					 * owner no write changes, its holding axis the native holding reference: a state is written by
+					 * inserts alone, so it is judged on both. */
 					const takes = [
 						["ordered", yield* ordered],
-						["counted", yield* counted]
+						["counted", yield* counted],
+						["ordered", yield* fixedOrdered],
+						["counted", yield* fixedCounted]
 					] as const
 					yield* Effect.forEach(
 						takes,
@@ -152,6 +160,12 @@ export const commitExactlyTheStatesOfTheBoxTheFamiliesTheoremHoldsOf = property.
 			original: "\t\tconst holds = this.#holding()\n",
 			replacement: "\t\tconst holds = { conjuncts: [] }\n",
 			why: "Within dropped at an empty owner: the holding axis, which the family's rule judges by its probes since its owner is mutable (laws/model/plan.ts #holdingAxis), takes every owner, its count above 0 or not, so a row of an owner of count 0 at slot 0, which no closure and no last slot reaches, commits, and a state the families theorem fails is committed."
+		},
+		{
+			file: "packages/engine/src/laws/model/plan.ts",
+			original: "\t\t\t\tselection: this.#holding()",
+			replacement: "\t\t\t\tselection: { conjuncts: [] }",
+			why: "Within dropped at an empty owner of an owner no write changes: its holding reference, the native foreign key (laws/model/plan.ts #holdingReference), references every owner's key, its count above 0 or not, so on the fixed owner's seat a row of an owner of count 0 at slot 0 commits, and a state the families theorem fails is committed."
 		},
 		{
 			file: "packages/engine/src/laws/model/plan.ts",

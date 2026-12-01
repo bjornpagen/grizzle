@@ -1,8 +1,16 @@
 /** What the property of plans.test.ts reads: the planted load, its seeded templates, its space and a plan's facts. */
 
 import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
-import type { Reached } from "@bjornpagen/testing/features"
-import { boolean, constant, element, type Gen, int, map, weighted } from "@bjornpagen/testing/gen"
+import {
+	aimed,
+	boolean,
+	constant,
+	element,
+	type Gen,
+	int,
+	map,
+	weighted
+} from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect } from "effect"
 import {
 	type ExplainOptions,
@@ -23,7 +31,7 @@ import { succeeded } from "#test/support/assert.ts"
 import { seededFamilyTemplate } from "#test/support/pg/fin/family.ts"
 import { seededSeatTemplate } from "#test/support/pg/fin/installed.ts"
 import { loadTree, rowsByDepth, type TreeRow } from "#test/support/pg/substrate/tree.ts"
-import { pickGen } from "#test/support/pick.ts"
+import { pickGen, pickOf } from "#test/support/pick.ts"
 import { ownedInput } from "#test/support/policy.ts"
 import { attempt } from "#test/support/substrate.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -128,18 +136,62 @@ const starts: ReadonlyMap<number, number> = new Map(Arr.map(rows, (r) => [r.id, 
 /** A row's start by its substrate key: the key the keyed tree names it by. */
 export const startOf = (id: number): number => defined(starts.get(id), "a loaded row's start")
 
-/** Every read planned custom and generic: the export, a family's members and the descendants of each subject. */
-export const planSituations: ReadonlyArray<Reached<PlanFeature>> = nonEmpty(
-	Arr.flatMap(["custom", "generic"] as const, (mode): ReadonlyArray<PlanFeature> => [
-		`the export, ${mode} plan`,
-		`a family's members, ${mode} plan`,
-		...Arr.map(subjects, (subject): PlanFeature => `the descendants of ${subject}, ${mode} plan`)
-	]),
+/** The probes drawn: every depth below the planted tree's root alike, and every owner of the family load. */
+const drawnProbes = probeGen(byDepth.length - 1)
+
+/** Each row below the root by its depth and its pick (pickOf), the read of its descendants, of `subject`. */
+const descendantsOf = (subject: Subject): Arr.NonEmptyReadonlyArray<Read> =>
+	nonEmpty(
+		Arr.flatMap(byDepth, (at, depth) =>
+			depth === 0
+				? []
+				: Arr.flatMap(at, (row, index): ReadonlyArray<Read> =>
+						subjectOf(row, depth) === subject
+							? [{ kind: "descendants", depth, pick: pickOf(index, at.length) }]
+							: []
+					)
+		),
+		`a row of the planted tree that is ${subject}`
+	)
+
+/**
+ * Each situation with the probes that reach it: the read it names, planned as its mode says; a subject's descendants
+ * of a row the planted tree holds of that subject, read off the tree (descendantsOf), and a family's members of an owner
+ * drawn among the load's.
+ */
+const planAims: ReadonlyArray<readonly [PlanFeature, Gen<ProbeSketch>]> = Arr.flatMap(
+	[
+		["custom", false],
+		["generic", true]
+	] as const,
+	([mode, generic]): ReadonlyArray<readonly [PlanFeature, Gen<ProbeSketch>]> => [
+		[`the export, ${mode} plan`, constant({ generic, read: { kind: "the export" } })],
+		[
+			`a family's members, ${mode} plan`,
+			map(int(1, load.owners), (owner) => ({
+				generic,
+				read: { kind: "a family's members", owner }
+			}))
+		],
+		...Arr.map(
+			subjects,
+			(subject) =>
+				[
+					`the descendants of ${subject}, ${mode} plan` as const,
+					map(element(descendantsOf(subject)), (read) => ({ generic, read }))
+				] as const
+		)
+	]
+)
+
+/** Every read planned custom and generic, each aimed at by the probes that reach it (planAims). */
+export const planSituations: Arr.NonEmptyReadonlyArray<PlanFeature> = nonEmpty(
+	Arr.map(planAims, ([feature]) => feature),
 	"the plan situations"
 )
 
-/** The probes: every depth below the planted tree's root alike, and every owner of the family load. */
-export const probes = probeGen(byDepth.length - 1)
+/** The probes: drawn, and while a situation is pending one constructed to reach it (planAims). */
+export const probes = aimed(drawnProbes, planAims)
 
 /**
  * The tree with its planted load, written whole and vacuumed once per member (installed.ts seededSeatTemplate), where

@@ -2,6 +2,7 @@
 
 import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import {
+	aimed,
 	boolean,
 	constant,
 	element,
@@ -82,7 +83,7 @@ import { owning } from "#test/support/policy.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { upTo } from "#test/support/up-to.ts"
 
-export const kinds = ["counted", "ordered", "tree"] as const
+const kinds = ["counted", "ordered", "tree"] as const
 
 type Kind = (typeof kinds)[number]
 
@@ -549,7 +550,7 @@ interface RenameCase {
 	readonly renaming: Renaming
 }
 
-export const renameCaseGen: Gen<RenameCase> = (source) => {
+const renameCaseGen: Gen<RenameCase> = (source) => {
 	const shape = source.draw(shapeGen(["counted", "ordered", "tree"]))
 	return {
 		shape,
@@ -562,6 +563,160 @@ export const renameCaseGen: Gen<RenameCase> = (source) => {
 		}
 	}
 }
+
+/** A drawn renaming history of `kind`, its shape, stored rows and renaming as `over` makes them of the drawn ones. */
+const renamedWith =
+	(
+		kinds: Arr.NonEmptyReadonlyArray<Kind>,
+		over: (drawn: RenameCase) => Partial<RenameCase>
+	): Gen<RenameCase> =>
+	(source) => {
+		const shape = source.draw(shapeGen(kinds))
+		const drawn: RenameCase = {
+			shape,
+			stored: source.draw(rowsOf(shape.kind)),
+			renaming: {
+				relations: source.draw(injection(relationsOf(shape.kind), freshRelations)),
+				fields: source.draw(injection(ownerFields, ["m"])),
+				roster: source.draw(element([roster, "Sort"])),
+				handles: source.draw(injection(handles, ["d"]))
+			}
+		}
+		return { ...drawn, ...over(drawn) }
+	}
+
+/** `names` mapped to themselves but where `moves` maps them. */
+const moved = <N extends string>(
+	names: ReadonlyArray<N>,
+	moves: ReadonlyArray<readonly [N, string]>
+): ReadonlyMap<N, string> => new Map([...Arr.map(names, (n) => [n, n] as const), ...moves])
+
+/** A drawn renaming whose `part` is `to`. */
+const renaming = (drawn: RenameCase, part: Partial<Renaming>): Partial<RenameCase> => ({
+	renaming: { ...drawn.renaming, ...part }
+})
+
+/** A drawn shape whose fold is `fold`, over the members `selection` names. */
+const folded = (
+	drawn: RenameCase,
+	fold: Accumulators,
+	selection: Selection
+): Partial<RenameCase> => ({
+	shape: { ...drawn.shape, fold, selection }
+})
+
+const families = ["counted", "ordered"] as const satisfies Arr.NonEmptyReadonlyArray<Kind>
+const noncounted = ["ordered", "tree"] as const satisfies Arr.NonEmptyReadonlyArray<Kind>
+
+/**
+ * Each feature with the histories that reach it (renameNotes): a family of its kind; its fold, a named one over an
+ * ordered family or a tree; an axis's copy; the owner, the member or the count renamed alone; Owner and Member swapped,
+ * or chained onto Spare; tag and tag2 swapped, or the count chained onto them; the roster renamed; handles a and b
+ * swapped, or chained onto c and the fresh d; a fold selecting by a kind or by a weight, its selected handle renamed or
+ * kept; and two owners stored.
+ */
+const renameAims: { readonly [F in RenameFeature]: Gen<RenameCase> } = {
+	counted: renamedWith(["counted"], () => ({})),
+	ordered: renamedWith(["ordered"], () => ({})),
+	tree: renamedWith(["tree"], () => ({})),
+	"fold none": renamedWith(kinds, (d) => folded(d, "none", "every")),
+	"fold hidden": renamedWith(kinds, (d) => folded(d, "hidden", d.shape.selection)),
+	"fold named": renamedWith(noncounted, (d) => folded(d, "named", d.shape.selection)),
+	copy: renamedWith(kinds, (d) => ({ shape: { ...d.shape, copy: true } })),
+	"owner renamed": renamedWith(kinds, (d) =>
+		renaming(d, { relations: moved(relationsOf(d.shape.kind), [[ownerOf(d.shape.kind), "Fresh"]]) })
+	),
+	"member renamed": renamedWith(families, (d) =>
+		renaming(d, { relations: moved(familyRelations, [["Member", "Fresh"]]) })
+	),
+	"count renamed": renamedWith(kinds, (d) =>
+		renaming(d, { fields: moved(ownerFields, [["n", "m"]]) })
+	),
+	"relations swapped": renamedWith(families, (d) =>
+		renaming(d, {
+			relations: moved(familyRelations, [
+				["Owner", "Member"],
+				["Member", "Owner"]
+			])
+		})
+	),
+	"relations chained": renamedWith(families, (d) =>
+		renaming(d, {
+			relations: moved(familyRelations, [
+				["Owner", "Member"],
+				["Member", "Spare"],
+				["Spare", "Fresh"]
+			])
+		})
+	),
+	"fields swapped": renamedWith(kinds, (d) =>
+		renaming(d, {
+			fields: moved(ownerFields, [
+				["tag", "tag2"],
+				["tag2", "tag"]
+			])
+		})
+	),
+	"fields chained": renamedWith(kinds, (d) =>
+		renaming(d, {
+			fields: moved(ownerFields, [
+				["n", "tag"],
+				["tag", "tag2"],
+				["tag2", "m"]
+			])
+		})
+	),
+	"roster renamed": renamedWith(kinds, (d) => renaming(d, { roster: "Sort" })),
+	"handles swapped": renamedWith(kinds, (d) =>
+		renaming(d, {
+			handles: moved(handles, [
+				["a", "b"],
+				["b", "a"]
+			])
+		})
+	),
+	"handles chained": renamedWith(kinds, (d) =>
+		renaming(d, {
+			handles: moved(handles, [
+				["a", "b"],
+				["b", "c"],
+				["c", "d"]
+			])
+		})
+	),
+	"fold selecting by kind": renamedWith(kinds, (d) => folded(d, "hidden", "kind")),
+	"fold selecting by weight": renamedWith(kinds, (d) => folded(d, "hidden", "weight")),
+	"kind selection's handle renamed": renamedWith(kinds, (d) => ({
+		...folded(d, "hidden", "kind"),
+		...renaming(d, { handles: moved(handles, [[selectedHandle, "d"]]) })
+	})),
+	"weight selection's handle renamed": renamedWith(kinds, (d) => ({
+		...folded(d, "hidden", "weight"),
+		...renaming(d, { handles: moved(handles, [[selectedHandle, "d"]]) })
+	})),
+	"stored members": (source) => {
+		const c = source.draw(renamedWith(families, () => ({})))
+		return {
+			...c,
+			stored: [
+				...source.draw(familyRowsOf({ owners: int(2, 3), total: int(0, 6), sharing: false })),
+				source.draw(spareRows)
+			]
+		}
+	}
+}
+
+/** The features a renaming history requires, each aimed at by the histories that reach it (renameAims). */
+export const renameSituations: Arr.NonEmptyReadonlyArray<RenameFeature> = nonEmpty(
+	Rec.keys(renameAims),
+	"the rename situations"
+)
+
+/** Renaming histories: drawn whole, and while a feature is pending one constructed to reach it (renameAims). */
+export const renameSpace = aimed(
+	renameCaseGen,
+	Arr.map(renameSituations, (feature) => [feature, renameAims[feature]] as const)
+)
 
 /** What a renaming history declares at its third version: each relation renamed, and each owner field renamed on the
  * owner under its new name. */
@@ -1147,9 +1302,105 @@ const regroupedAs = (kind: RegroupKind): Gen<ChangeCase> =>
 		() => (admitted) => constant(Arr.contains(admitted, kind) ? kind : "kept")
 	)
 
-/** The cases each required regroup is aimed at while it is pending: the generator draws the one a case's turn aims at
- * (aimed) in place of its plain draw. */
+/** A family's rows of one to three owners and at least one member, each row's second field unlike its first: a
+ * member's y past its x and its h its g, an owner's tag2 past its tag, so a filler that reads the second field where it
+ * read the first draws every row anew. */
+const unlikeMembers: (kind: Kind) => Gen<ReadonlyArray<Stored>> = () => (source) =>
+	Arr.map(
+		[
+			...source.draw(familyRowsOf({ owners: int(1, 3), total: int(1, 6), sharing: false })),
+			source.draw(spareRows)
+		],
+		(r) =>
+			r.relation === "Member"
+				? { ...r, rows: Arr.map(r.rows, (row) => ({ ...row, y: valueOf(row, "x") + 1 })) }
+				: r.relation === "Owner"
+					? { ...r, rows: Arr.map(r.rows, (row) => ({ ...row, tag2: valueOf(row, "tag") + 1 })) }
+					: r
+	)
+
+/** A family's rows of one to three owners and at least one member, as drawn. */
+const someMembers: (kind: Kind) => Gen<ReadonlyArray<Stored>> = () => (source) => [
+	...source.draw(familyRowsOf({ owners: int(1, 3), total: int(1, 6), sharing: false })),
+	source.draw(spareRows)
+]
+
+/** A reshaping history of `change` over a family of a kind of `among`, its rows and regroup drawn. */
+const changedAs = (change: Change, among: Arr.NonEmptyReadonlyArray<Kind>): Gen<ChangeCase> =>
+	changeCaseOf(constant(change), () => among, rowsOf, swarmedRegroup)
+
+/** `space`'s histories with their shape as `over` makes it of theirs. */
+const reshaped =
+	(space: Gen<ChangeCase>, over: (shape: Shape) => Shape): Gen<ChangeCase> =>
+	(source) => {
+		const c = source.draw(space)
+		return { ...c, shape: over(c.shape) }
+	}
+
+/** The changes a family of every kind may make: every change but the group's, a counted or ordered family's alone. */
+const anyKindChanges = ["fold step", "copy target", "fold added"] as const
+
+/**
+ * The cases each required situation is aimed at while it is pending, as changeCase notes it: a family of each kind and
+ * each change, a fold step and a copy target over rows whose second fields are unlike their first (unlikeMembers), so
+ * the changed filler draws every row anew, a tree's fold step, fold added and copy target among them; a fold step's fold hidden or named (over an
+ * ordered family or a tree), selecting by a kind or a weight; a copy target's copy; two owners stored; and each
+ * regroup of an ordered family's group change.
+ */
 export const changeAims: ReadonlyArray<Aim<ChangeCase, ChangeFeature>> = [
+	...Arr.map(
+		kinds,
+		(kind) =>
+			[kind, changeCaseOf(element(anyKindChanges), () => [kind], rowsOf, swarmedRegroup)] as const
+	),
+	[
+		"fold hidden",
+		reshaped(changedAs("fold step", kinds), (shape) => ({ ...shape, fold: "hidden" }))
+	],
+	[
+		"fold named",
+		reshaped(changedAs("fold step", ["ordered", "tree"]), (shape) => ({ ...shape, fold: "named" }))
+	],
+	["copy", changedAs("copy target", kinds)],
+	[
+		"fold step",
+		changeCaseOf(constant("fold step"), () => ["counted", "ordered"], unlikeMembers, swarmedRegroup)
+	],
+	[
+		"copy target",
+		changeCaseOf(
+			constant("copy target"),
+			() => ["counted", "ordered"],
+			unlikeMembers,
+			swarmedRegroup
+		)
+	],
+	["group", changedAs("group", ["counted", "ordered"])],
+	["fold added", changedAs("fold added", kinds)],
+	...Arr.map(
+		anyKindChanges,
+		(change) => [`${change} on a tree` as const, changedAs(change, ["tree"])] as const
+	),
+	[
+		"fold selecting by kind",
+		reshaped(changedAs("fold step", kinds), (shape) => ({ ...shape, selection: "kind" }))
+	],
+	[
+		"fold selecting by weight",
+		reshaped(changedAs("fold step", kinds), (shape) => ({ ...shape, selection: "weight" }))
+	],
+	[
+		"stored members",
+		changeCaseOf(
+			element(anyKindChanges),
+			() => ["counted", "ordered"],
+			() => (source) => [
+				...source.draw(familyRowsOf({ owners: int(2, 3), total: int(0, 6), sharing: false })),
+				source.draw(spareRows)
+			],
+			swarmedRegroup
+		)
+	],
 	["group kept on an ordered family", regroupedAs("kept")],
 	["group refused, moved onto a family, on an ordered family", regroupedAs("broken onto a family")],
 	[
@@ -1430,10 +1681,19 @@ const alikeRows = (
  * the closed relation a fold's selection by weight reads, whose stored rows are alike as drawn and whose fold over a
  * copy target's change steps over the copy as `overCopy` says: no data step runs between its versions, so every row the
  * third version's migration writes is one its backfill writes. */
-const redrawCaseOf =
+const redrawCaseOf = (
+	changes: Arr.NonEmptyReadonlyArray<Change>,
+	among: Arr.NonEmptyReadonlyArray<Kind>,
+	overCopy: "drawn" | "always"
+): Gen<RedrawCase> => redrawOf(changes, among, rowsOf, element(alikes), overCopy)
+
+/** redrawCaseOf's case, its rows drawn by `rows` and made alike as `alike` draws. */
+const redrawOf =
 	(
 		changes: Arr.NonEmptyReadonlyArray<Change>,
 		among: Arr.NonEmptyReadonlyArray<Kind>,
+		rows: (kind: Kind) => Gen<ReadonlyArray<Stored>>,
+		alike: Gen<Alike>,
 		overCopy: "drawn" | "always"
 	): Gen<RedrawCase> =>
 	(source) => {
@@ -1441,7 +1701,7 @@ const redrawCaseOf =
 			changeCaseOf(
 				element(changes),
 				(c) => (c === "group" ? ["counted"] : among),
-				rowsOf,
+				rows,
 				swarmedRegroup
 			)
 		)
@@ -1449,14 +1709,15 @@ const redrawCaseOf =
 			overCopy === "always" && drawn.shape.fold === "none"
 				? { ...drawn, shape: { ...drawn.shape, fold: "hidden" as const } }
 				: drawn
-		return source.draw(redrawnOver(change, overCopy))
+		return source.draw(redrawnOver(change, alike, overCopy))
 	}
 
-/** A changed filler's stored rows made alike as drawn, and whether its fold steps over the copy: always, or as drawn. */
+/** A changed filler's stored rows made alike as `alike` draws, and whether its fold steps over the copy: always, or as
+ * drawn. */
 const redrawnOver =
-	(change: ChangeCase, overCopy: "drawn" | "always"): Gen<RedrawCase> =>
+	(change: ChangeCase, alikeGen: Gen<Alike>, overCopy: "drawn" | "always"): Gen<RedrawCase> =>
 	(source) => {
-		const alike = source.draw(element(alikes))
+		const alike = source.draw(alikeGen)
 		const picks = new Map<string, boolean>()
 		const chosen = (relation: RelationName, i: number): boolean => {
 			switch (alike) {
@@ -1533,7 +1794,58 @@ const emptiedByRegroup: Gen<RedrawCase> = (source) => {
 /** The cases each required situation the plain draw reaches too rarely is aimed at while it is pending (aimed): a
  * tree's change, a copy target's change under a fold that steps over the copy, and a group change that empties a
  * family. */
+/** The changes whose redraw reads a row's second field, so its rows alike or not decide what it writes. */
+const secondReading = [
+	"fold step",
+	"copy target",
+	"group"
+] as const satisfies Arr.NonEmptyReadonlyArray<Change>
+
+/**
+ * The cases each required situation is aimed at while it is pending (aimed): a family of each kind and each change, a
+ * fold step and a copy target over rows unlike in their second fields (unlikeMembers), which the changed filler draws
+ * anew; a row's second field alike its first in every row, or in some, under a change that reads it; a fold step over
+ * members whose every second field is alike its first, which moves no value, so it writes no row of Member, and an
+ * ordered family's named fold stepped over members each unlike, which moves each member's running values and its
+ * owner's end, so it writes some; a tree's change, a copy target's change under a fold that steps over
+ * the copy, and a group change that empties a family.
+ */
 export const redrawAims: ReadonlyArray<Aim<RedrawCase, RedrawFeature>> = [
+	...Arr.map(
+		["counted", "ordered"] as const,
+		(kind) =>
+			[
+				kind,
+				redrawCaseOf(["fold step", "copy target", "fold added", "weights"], [kind], "drawn")
+			] as const
+	),
+	...Arr.map(
+		["group", "fold added", "weights"] as const,
+		(change) => [change, redrawCaseOf([change], kinds, "drawn")] as const
+	),
+	...Arr.map(
+		["fold step", "copy target"] as const,
+		(change) =>
+			[
+				change,
+				redrawOf([change], ["counted", "ordered"], unlikeMembers, constant("drawn"), "drawn")
+			] as const
+	),
+	["every row alike", redrawOf(secondReading, kinds, rowsOf, constant("every"), "drawn")],
+	["some rows alike", redrawOf(secondReading, kinds, rowsOf, constant("some"), "drawn")],
+	[
+		"a table the re-draw writes no row of",
+		redrawOf(["fold step"], ["counted", "ordered"], someMembers, constant("every"), "drawn")
+	],
+	[
+		"a table the re-draw writes some rows of",
+		(source) => {
+			const c = source.draw(
+				redrawOf(["fold step"], ["ordered"], unlikeMembers, constant("drawn"), "drawn")
+			)
+			return { ...c, change: { ...c.change, shape: { ...c.change.shape, fold: "named" } } }
+		}
+	],
 	["tree", redrawCaseOf(["fold step", "copy target", "fold added", "weights"], ["tree"], "drawn")],
 	["a fold over the copy", redrawCaseOf(["copy target"], kinds, "always")],
 	["a family emptied by its regroup", emptiedByRegroup]

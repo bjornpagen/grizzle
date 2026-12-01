@@ -96,6 +96,33 @@ const CountedFamily = schema(
 )
 
 /**
+ * A shape's family over an owner no write changes, the immutable default, its member mutable as the families model's
+ * writes need: its holding axis is then the holding reference, a native foreign key into the owner's key where its count
+ * is above 0 (laws/model/plan.ts #holdingReference), where the mutable owner's is the rule's, judged by its probes. Its
+ * writes are inserts alone, a state written from none, which no guard refuses.
+ */
+const fixedOwnerSchema = (shape: Shape) =>
+	shape === "ordered"
+		? schema(
+				"fin_ordered_fixed",
+				[Owner, OrderedMember],
+				[
+					ordered(on(OrderedMember, "g", "at"), fin(Owner, "n")),
+					mutable(OrderedMember),
+					unit("Membership", { member: int4 })
+				]
+			)
+		: schema(
+				"fin_counted_fixed",
+				[Owner, CountedMember],
+				[
+					counted(on(CountedMember, "g"), fin(Owner, "n")),
+					mutable(CountedMember),
+					unit("Membership", { member: int4 })
+				]
+			)
+
+/**
  * The fields the families model's direct writer rewrites in place, by relation and shape: an owner's count, and an
  * ordered member's index, a drawn field; a counted member's index is the hidden law column ‹i›, and every member's
  * successor the hidden ‹s›, which no guard holds.
@@ -186,6 +213,19 @@ export const familyTemplates = (
 ): Readonly<Record<Shape, SeatTemplate>> => ({
 	ordered: familyTemplate(declaredIn, "ordered", label),
 	counted: familyTemplate(declaredIn, "counted", label)
+})
+
+/**
+ * Every shape's family over an owner no write changes (fixedOwnerSchema), installed once per member as a template: what a
+ * state written from none, by inserts alone, is judged on beside familyTemplates', its holding axis the native holding
+ * reference. A case seats it as familyTemplates' (familySeatIn).
+ */
+export const fixedOwnerTemplates = (
+	declaredIn: ImportMeta,
+	label: string
+): Readonly<Record<Shape, SeatTemplate>> => ({
+	ordered: seatTemplate(declaredIn, fixedOwnerSchema("ordered"), `${label} ordered fixed`),
+	counted: seatTemplate(declaredIn, fixedOwnerSchema("counted"), `${label} counted fixed`)
 })
 
 /**

@@ -164,7 +164,8 @@ const colorGen = element(["green", "red"] as const)
 /** A text the second version's name arm holds: empty, a comma, a record's quoting characters, beyond ASCII. */
 const textGen = element(["", "a,b", '"(\\)"', "é😀"] as const)
 
-/** The cases, each storing what it draws, and aimed at the one no draw stores into at all, an empty first version. */
+/** The cases, each storing what it draws, and aimed at each feature: a stored count, which every arm keeps; an empty
+ * first version; a stored cell of green, the handle the second version removes; and green in Picks alone. */
 export const armsCases = aimed<ArmsCase, ArmsFeature>(
 	(s) => ({
 		cells: s.draw(array(beforeGen, { min: 0, max: 5 })),
@@ -174,8 +175,26 @@ export const armsCases = aimed<ArmsCase, ArmsFeature>(
 	}),
 	[
 		[
+			"arms appended over stored values",
+			(s) => ({
+				cells: [{ tag: "count", value: BigInt(s.draw(int(-2, 2))) }],
+				seen: [],
+				picks: [],
+				text: s.draw(textGen)
+			})
+		],
+		[
 			"arms appended over no stored value",
 			(s) => ({ cells: [], seen: [], picks: [], text: s.draw(textGen) })
+		],
+		[
+			"a removed handle a stored value's field holds refused",
+			(s) => ({
+				cells: [{ tag: "pick", color: "green" }],
+				seen: [],
+				picks: [],
+				text: s.draw(textGen)
+			})
 		],
 		[
 			"a removed handle only an unchanged variant's field holds refused",
@@ -504,10 +523,21 @@ const subBeforeGen: Gen<SubBefore> = weighted<SubBefore>([
 	[1, () => ({ tag: "beta" })]
 ])
 
-/** The cases, each storing what it draws, and aimed at the one no draw stores into at all, an empty first version. */
+/** The cases, each storing what it draws, and aimed at each feature: a stored alpha, inside the subset; an empty first
+ * version; and a stored beta, outside it. */
 export const subsetCases = aimed<SubsetCase, SubsetFeature>(
 	(s) => ({ held: s.draw(array(subBeforeGen, { min: 0, max: 5 })), text: s.draw(textGen) }),
-	[["the subset widened over no stored value", (s) => ({ held: [], text: s.draw(textGen) })]]
+	[
+		[
+			"the subset widened over stored values",
+			(s) => ({ held: [{ tag: "alpha", n: s.draw(int(-2, 2)) }], text: s.draw(textGen) })
+		],
+		["the subset widened over no stored value", (s) => ({ held: [], text: s.draw(textGen) })],
+		[
+			"a narrowing over a stored value outside the subset refused",
+			(s) => ({ held: [{ tag: "beta" }], text: s.draw(textGen) })
+		]
+	]
 )
 
 export type SubsetFeature =

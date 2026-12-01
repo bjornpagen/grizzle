@@ -26,20 +26,17 @@
 import type { Reached } from "@bjornpagen/testing/features"
 import { aimed } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Effect } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { aims, caseGen, type Feature, walk } from "#test/pg/migrate/keys.fixtures.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /** A primary key moved over stored rows migrate a primary key to another field exactly when the stored rows keep it, naming its law when they do not. */
 export const movedKeys = property.explore(aimed(caseGen, aims), {
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
-	situations: [
-		"a primary key moved over rows that keep it",
-		"a primary key moved over rows that repeat it, refused naming its law",
-		"a primary key moved over rows that repeat it in the first of two pending folders, refused naming its law"
-	] satisfies ReadonlyArray<Reached<Feature>>,
-	/** Its pre-conversion budget: runs 12, coverage cases 30 (keys.test.ts at bf4f43bb). */
-	budget: { floor: 3, steered: 30 },
+	situations: Arr.map(aims, ([situation]) => situation) satisfies ReadonlyArray<Reached<Feature>>,
+	/** Every situation is aimed at by a case constructed to reach it (aims), so its steered phase is one case per
+	 * situation, derived. */
+	budget: { floor: 3, steered: aims.length },
 	check:
 		({ substrate }, cx: Case<Feature>) =>
 		(c) =>

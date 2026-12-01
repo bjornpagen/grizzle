@@ -29,12 +29,20 @@ import {
 	type Stored,
 	successorOf
 } from "#test/support/families/theorem.ts"
-import { type FamilySeat, familyTemplates } from "#test/support/pg/fin/family.ts"
+import {
+	type FamilySeat,
+	familyTemplates,
+	fixedOwnerTemplates
+} from "#test/support/pg/fin/family.ts"
 import { type End, type EndFeature, endGen } from "#test/support/pg/fin/installed.ts"
 import { upTo } from "#test/support/up-to.ts"
 
 /** Each shape's family installed once per member (family.ts familyTemplates), which every case seats. */
 export const lemmaFamilies = familyTemplates(import.meta, "lemma")
+
+/** Each shape's family over an owner no write changes (family.ts fixedOwnerTemplates), which every state is also judged
+ * on: its holding axis the native holding reference. */
+export const lemmaFixedFamilies = fixedOwnerTemplates(import.meta, "lemma")
 
 /** The box: two owners, each absent or of count 0 to 3, and at most three rows over slots 0 to 4. */
 const box = { owners: [0, 1], counts: [0, 1, 2, 3], rows: 3, ats: [0, 1, 2, 3, 4] } as const

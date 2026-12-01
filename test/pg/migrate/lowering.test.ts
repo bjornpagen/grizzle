@@ -35,29 +35,17 @@
 import type { Reached } from "@bjornpagen/testing/features"
 import { aimed } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Effect } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { aims, caseGen, type Feature, walk } from "#test/pg/migrate/lowering.fixtures.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /** Rules held by foreign keys or by triggers, migrated with stored rows migrate between a rule's foreign keys and its triggers exactly when the stored rows keep it, naming its law when they do not. */
 export const lowering = property.explore(aimed(caseGen, aims), {
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
-	situations: [
-		"triggers to foreign keys applied over stored rows",
-		"foreign keys to triggers applied over stored rows",
-		"a lowered rule's constant changed over stored rows",
-		"a lowered rule's constant changed over stored rows that break it, refused naming its law",
-		"triggers to foreign keys over stored rows that break them, refused naming the law",
-		"a lowered rule added over stored rows that break it, refused naming its law",
-		"a stored containment added over stored rows that break it, refused naming its law",
-		"a triggered rule added over stored rows that break it, refused naming its law",
-		"an intermediate folder refused, two pending",
-		"an intermediate folder's foreign key refused, two pending, named by its own laws",
-		"a refused write names the law by its foreign key",
-		"a refused write names the law by its trigger"
-	] satisfies ReadonlyArray<Reached<Feature>>,
-	/** Its pre-conversion budget: runs 24, coverage cases 60 (lowering.test.ts at bf4f43bb). */
-	budget: { floor: 6, steered: 60 },
+	situations: Arr.map(aims, ([situation]) => situation) satisfies ReadonlyArray<Reached<Feature>>,
+	/** Every situation is aimed at by a case constructed to reach it (aims), so its steered phase is one case per
+	 * situation, derived. */
+	budget: { floor: 6, steered: aims.length },
 	check:
 		({ substrate }, cx: Case<Feature>) =>
 		(c) =>

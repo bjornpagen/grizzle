@@ -1,8 +1,7 @@
 /** What the properties of admission.test.ts read: its spaces, models and helpers. */
 
 import { assert, assertVariant, defined } from "@bjornpagen/testing/assert"
-import type { Pending } from "@bjornpagen/testing/features"
-import { boolean, element, type Steered } from "@bjornpagen/testing/gen"
+import { aimed, boolean, constant, element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { readLedger } from "#adapter/migrate/apply.ts"
 import { statementsFor } from "#adapter/migrate/ledger.ts"
@@ -118,7 +117,7 @@ export const outcomeOf = (kind: EditKind): EditOutcome =>
 			: "admitted"
 
 /** A drawn edit: whether the edited folder is the second version's (the CHECK and the VALIDATE a draft adds NOT VALID
- * are), picks into what the folder drafts, and its kind, drawn under the case's steering (kindsFor). */
+ * are), picks into what the folder drafts, and its kind (editSpace). */
 interface Edit {
 	readonly second: boolean
 	readonly picks: readonly [number, number, number]
@@ -131,30 +130,21 @@ export type EditFeature = `${EditKind} ${"admitted" | "refused"}`
 export const featureOf = (kind: EditKind): EditFeature =>
 	`${kind} ${outcomeOf(kind) === "admitted" ? "admitted" : "refused"}`
 
-/**
- * The kinds the generator draws an edit's kind from: where the case steers, the kinds whose feature the run had not
- * reached when the case's window began, so a kind is drawn while it is pending rather than left to its share of chance;
- * every kind once none is pending, and where the case may not steer, so the rotating stream's edits are plain draws.
- */
-const kindsFor = (
-	steering: Option.Option<Pending<EditFeature>>
-): Arr.NonEmptyReadonlyArray<EditKind> =>
-	Option.match(steering, {
-		onNone: () => editKinds,
-		onSome: (pending) =>
-			Arr.match(
-				Arr.filter(editKinds, (kind) => pending.has(featureOf(kind))),
-				{ onEmpty: () => editKinds, onNonEmpty: (open) => open }
-			)
+/** An edit whose kind `kind` draws, its version and picks drawn. */
+const editOf =
+	(kind: Gen<EditKind>): Gen<Edit> =>
+	(source) => ({
+		second: source.draw(boolean),
+		picks: [source.draw(pickGen), source.draw(pickGen), source.draw(pickGen)],
+		kind: source.draw(kind)
 	})
 
-/** An edit, its kind drawn among those its steering leaves pending (kindsFor) and kept in the sketch, so a kept case
- * runs the kind it was drawn with. */
-export const editGen: Steered<Edit, EditFeature>["under"] = (steering) => (source) => ({
-	second: source.draw(boolean),
-	picks: [source.draw(pickGen), source.draw(pickGen), source.draw(pickGen)],
-	kind: steering.pipe(kindsFor, element, source.draw)
-})
+/** The edits: drawn among every kind, and while a kind's feature is pending an edit of that kind, which the case runs
+ * and notes. */
+export const editSpace = aimed<Edit, EditFeature>(
+	editOf(element(editKinds)),
+	Arr.map(editKinds, (kind) => [featureOf(kind), editOf(constant(kind))] as const)
+)
 
 /** The folder an edit is made in: the CHECK and the VALIDATE are only the second version's to draft; the grants and
  * the indexes the edits pick from are the first's. */

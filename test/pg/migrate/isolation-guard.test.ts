@@ -32,24 +32,17 @@
 import type { Reached } from "@bjornpagen/testing/features"
 import { aimed } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Effect } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { aims, caseGen, type Feature, walk } from "#test/pg/migrate/isolation-guard.fixtures.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /** A table's isolation guard, migrated as its writers' certified levels change a migration creates or drops each guard exactly as a fresh install of its target holds it, and a READ COMMITTED write is refused exactly where a guard stands. */
 export const isolationGuard = property.explore(aimed(caseGen, aims), {
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
-	situations: [
-		"a guard dropped on a migration, every writer of its table certified READ COMMITTED",
-		"a guard created on a migration, a writer of its table SERIALIZABLE",
-		"a guard dropped on a table its migration renames",
-		"a guard created on a table its migration renames",
-		"a guard flipped within two pending folders applied together",
-		"a READ COMMITTED write admitted after a migration",
-		"a READ COMMITTED write refused by its table's guard after a migration"
-	] satisfies ReadonlyArray<Reached<Feature>>,
-	/** Its pre-conversion budget: runs 24, coverage cases 40 (isolation-guard.test.ts at bf4f43bb). */
-	budget: { floor: 6, steered: 40 },
+	situations: Arr.map(aims, ([situation]) => situation) satisfies ReadonlyArray<Reached<Feature>>,
+	/** Every situation is aimed at by a case constructed to reach it (aims), so its steered phase is one case per
+	 * situation, derived. */
+	budget: { floor: 6, steered: aims.length },
 	check:
 		({ substrate }, cx: Case<Feature>) =>
 		(c) =>

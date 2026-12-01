@@ -49,50 +49,30 @@
 import type { Reached } from "@bjornpagen/testing/features"
 import { aimed } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Effect } from "effect"
+import { Array as Arr, Effect } from "effect"
 import {
 	changeAims,
 	changeCase,
 	changeCaseGen,
 	type ChangeFeature,
-	kinds,
 	redrawAims,
 	redrawCase,
 	redrawCaseGen,
 	type RedrawFeature,
 	renameCase,
-	renameCaseGen,
+	renameSituations,
+	renameSpace,
 	type RenameFeature
 } from "#test/pg/migrate/family-renames.fixtures.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /** A family over stored rows renamed or refilled through grizzle's migrations on PostgreSQL 19 a declared rename of a family's relations, the owner's fields, a roster and its handles, swaps and chains among them, renames every law column, drawn field, constraint and index in place: no table rewritten, no row updated, nothing built or validated again. */
-export const declaredRenames = property.explore(renameCaseGen, {
+export const declaredRenames = property.explore(renameSpace, {
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
-	situations: [
-		...kinds,
-		"fold none",
-		"fold hidden",
-		"fold named",
-		"copy",
-		"owner renamed",
-		"member renamed",
-		"count renamed",
-		"relations swapped",
-		"relations chained",
-		"fields swapped",
-		"fields chained",
-		"roster renamed",
-		"handles swapped",
-		"handles chained",
-		"fold selecting by kind",
-		"fold selecting by weight",
-		"kind selection's handle renamed",
-		"weight selection's handle renamed",
-		"stored members"
-	] satisfies ReadonlyArray<Reached<RenameFeature>>,
-	/** Its pre-conversion budget: runs 4, coverage cases 48 (family-renames.test.ts at bf4f43bb). */
-	budget: { floor: 1, steered: 48 },
+	situations: renameSituations satisfies ReadonlyArray<Reached<RenameFeature>>,
+	/** Every feature is aimed at by a history constructed to reach it (family-renames.fixtures.ts renameAims), so its
+	 * steered phase is one case per feature, derived. */
+	budget: { floor: 1, steered: renameSituations.length },
 	check:
 		({ substrate }, c: Case<RenameFeature>) =>
 		(value) =>
@@ -166,28 +146,12 @@ export const declaredRenames = property.explore(renameCaseGen, {
 /** A family over stored rows renamed or refilled through grizzle's migrations on PostgreSQL 19 a fold's step, an axis copy's target or a counted family's group changed over stored rows, or a fold added, trees included, is drawn again, and an ordered family's group change keeps every stored index or is refused naming its law, unless the index is declared dropped: the migration commits with every law validated. */
 export const changedFills = property.explore(aimed(changeCaseGen, changeAims), {
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
-	situations: [
-		...kinds,
-		"fold hidden",
-		"fold named",
-		"copy",
-		"fold step",
-		"copy target",
-		"group",
-		"fold added",
-		"fold step on a tree",
-		"fold added on a tree",
-		"copy target on a tree",
-		"fold selecting by kind",
-		"fold selecting by weight",
-		"stored members",
-		"group kept on an ordered family",
-		"group refused, moved onto a family, on an ordered family",
-		"group refused, moved onto no family, on an ordered family",
-		"group redrawn as declared on an ordered family"
-	] satisfies ReadonlyArray<Reached<ChangeFeature>>,
-	/** Its pre-conversion budget: runs 4, coverage cases 60 (family-renames.test.ts at bf4f43bb). */
-	budget: { floor: 1, steered: 60 },
+	situations: Arr.map(changeAims, ([situation]) => situation) satisfies ReadonlyArray<
+		Reached<ChangeFeature>
+	>,
+	/** Every situation is aimed at by a case constructed to reach it (family-renames.fixtures.ts changeAims), so its
+	 * steered phase is one case per situation, derived. */
+	budget: { floor: 1, steered: changeAims.length },
 	check:
 		({ substrate }, c: Case<ChangeFeature>) =>
 		(value) =>
@@ -230,21 +194,12 @@ export const changedFills = property.explore(aimed(changeCaseGen, changeAims), {
 /** A family over stored rows renamed or refilled through grizzle's migrations on PostgreSQL 19 a fold's step, an axis copy's target or a counted family's group changed over stored rows, a fold added, or the closed relation of weights a fold's selection by weight reads given other rows, is drawn again in place and writes exactly the rows whose values it changes: none where the new filler draws every row as the old one did, k where it moves k rows' values, every law validated over what it leaves, and builds again no constraint the target holds as it is that no state of the backfill can break. */
 export const redrawWrites = property.explore(aimed(redrawCaseGen, redrawAims), {
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
-	situations: [
-		...kinds,
-		"fold step",
-		"copy target",
-		"group",
-		"fold added",
-		"weights",
-		"every row alike",
-		"some rows alike",
-		"a family emptied by its regroup",
-		"a fold over the copy",
-		"a table the re-draw writes no row of",
-		"a table the re-draw writes some rows of"
-	] satisfies ReadonlyArray<Reached<RedrawFeature>>,
-	budget: { floor: 1, steered: 40 },
+	situations: Arr.map(redrawAims, ([situation]) => situation) satisfies ReadonlyArray<
+		Reached<RedrawFeature>
+	>,
+	/** Every situation is aimed at by a case constructed to reach it (family-renames.fixtures.ts redrawAims), so its
+	 * steered phase is one case per situation, derived. */
+	budget: { floor: 1, steered: redrawAims.length },
 	check:
 		({ substrate }, c: Case<RedrawFeature>) =>
 		(value) =>

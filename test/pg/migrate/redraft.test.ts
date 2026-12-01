@@ -31,26 +31,17 @@
 import type { Reached } from "@bjornpagen/testing/features"
 import { aimed } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Effect } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { aims, caseGen, type Feature, runCase } from "#test/pg/migrate/redraft.fixtures.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /** A partial folder resumed under a regeneration cases of the rotating stream, steered until every feature is reached: the regeneration resumes exactly when it keeps the folder's source, file count and completed files, its re-record rides its next file, and the result is a fresh install's. */
 export const redraft = property.explore(aimed(caseGen, aims), {
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
-	situations: [
-		"a regeneration resumed",
-		"a regeneration alike in files resumed",
-		"the started draft resumed",
-		"a resume whose next file runs outside a transaction",
-		"a regeneration's next file refused, its re-record rolled back",
-		"a completed file the regeneration changes refused",
-		"a regeneration of another source refused",
-		"a regeneration of another file count refused",
-		"a regeneration resuming at a no-transaction file refused"
-	] satisfies ReadonlyArray<Reached<Feature>>,
-	/** Its pre-conversion budget: runs 12, coverage cases 72 (redraft.test.ts at bf4f43bb). */
-	budget: { floor: 3, steered: 72 },
+	situations: Arr.map(aims, ([situation]) => situation) satisfies ReadonlyArray<Reached<Feature>>,
+	/** Every situation is aimed at by a case constructed to reach it (aims), so its steered phase is one case per
+	 * situation, derived. */
+	budget: { floor: 3, steered: aims.length },
 	check:
 		({ substrate }, c2: Case<Feature>) =>
 		(value) =>

@@ -1312,7 +1312,18 @@ const renamedRosterTo = (t: TracedSchema, k: number, name: string): TracedSchema
 		return t
 	}
 	const to = { ...closed, name }
-	if (!relationNameFree(t.schema, to.name, "")) {
+	/** A roster with a payload of a pattern or a domain declares it in a closed relation `<roster>Payload` (oracle/gen
+	 * schema.ts payloadPatterns), whose name fits PostgreSQL's identifier too, so a name too long to take that suffix
+	 * is no name of it. */
+	const payloadDeclared = Arr.some(
+		closed.payload,
+		(col) =>
+			col.type.domain !== undefined || (col.type.carrier === "text" && col.type.text !== "wildcard")
+	)
+	const payloadFits =
+		!payloadDeclared ||
+		Buffer.byteLength(conversionOf(`${name}Payload`), "utf8") <= maxIdentifierBytes
+	if (!relationNameFree(t.schema, to.name, "") || !payloadFits) {
 		return t
 	}
 	const roster = (type: GenRelation["columns"][number]["type"]) =>

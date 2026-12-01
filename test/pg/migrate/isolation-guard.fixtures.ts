@@ -419,7 +419,22 @@ const serialOn = (table: Table): Version =>
 		? { mode: "write", writes: [table], inserts: [table], other: [] }
 		: { mode: "insert", writes: [table], inserts: [table], other: [table] }
 
+/** A guard created on Tag by the second version: Tag written unguarded after the first migration, and guarded after the
+ * second, so a READ COMMITTED write of it is admitted after one migration and refused by its guard after the next. */
+const guardCreated: Gen<GuardCase> = (s) => ({
+	versions: [certifiedOn("tag"), serialOn("tag"), s.draw(versionGen)],
+	renamedAt: "never",
+	applied: "each alone"
+})
+
+/**
+ * Each feature with the cases that reach it: a guard dropped or created on a migration, on a table it renames or not,
+ * and flipped within two pending folders applied together; a READ COMMITTED write admitted, and one refused by its
+ * table's guard, after a migration, each of guardCreated's, whose every case writes Tag after each migration.
+ */
 export const aims: ReadonlyArray<Aim<GuardCase, Feature>> = [
+	["a READ COMMITTED write admitted after a migration", guardCreated],
+	["a READ COMMITTED write refused by its table's guard after a migration", guardCreated],
 	[
 		"a guard dropped on a migration, every writer of its table certified READ COMMITTED",
 		(s) => ({
@@ -428,14 +443,7 @@ export const aims: ReadonlyArray<Aim<GuardCase, Feature>> = [
 			applied: "each alone"
 		})
 	],
-	[
-		"a guard created on a migration, a writer of its table SERIALIZABLE",
-		(s) => ({
-			versions: [certifiedOn("tag"), serialOn("tag"), s.draw(versionGen)],
-			renamedAt: "never",
-			applied: "each alone"
-		})
-	],
+	["a guard created on a migration, a writer of its table SERIALIZABLE", guardCreated],
 	[
 		"a guard dropped on a table its migration renames",
 		(s) => ({

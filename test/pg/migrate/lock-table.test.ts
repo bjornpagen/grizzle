@@ -31,9 +31,9 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+
 import { type Case as CaseOf, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Effect, Option } from "effect"
 import type { ReplayRange } from "#adapter/admission/drift.ts"
 import { applyOnSession, checkDrift, readLedger } from "#adapter/migrate/apply.ts"
 import { LockTableShort } from "#adapter/migrate/errors.ts"
@@ -49,10 +49,11 @@ import { readDecodedMeta, statedLocks } from "#compiler/deploy/render/folder.ts"
 import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
 import {
 	answeringLockTable,
-	caseGen,
+	atReplay,
 	caseSettings,
-	ledgerLockGen,
-	preflightGen,
+	lockSpace,
+	type PreflightPlace,
+	preflightSpace,
 	exhaustedOf,
 	indexAmong,
 	outOfLocks,
@@ -73,11 +74,12 @@ import { shopV1, shopV2 } from "#test/support/unit/deploy/schemas.ts"
 import { tappedSession } from "#test/support/wire-tap.ts"
 
 /** A migration that runs out of the server's lock table is refused by name at its place, with the server's report and lock-table settings, and commits nothing. */
-export const lockTable = property.explore(aimed(caseGen, [["the ledger's lock", ledgerLockGen]]), {
+export const lockTable = property.explore(lockSpace, {
 	needs: { caseSubstrate: Substrate.fresh(baseSubstrate) },
 	situations: places satisfies ReadonlyArray<Reached<LockPlace>>,
-	/** Its pre-conversion budget: runs 12, coverage cases 32 (lock-table.test.ts at bf4f43bb). */
-	budget: { floor: 3, steered: 32 },
+	/** Every place is aimed at by a case refusing the first statement at it (lock-table.fixtures.ts lockSpace), so its
+	 * steered phase is one case per place, derived. */
+	budget: { floor: 3, steered: places.length },
 	check:
 		({ caseSubstrate }, c: CaseOf<LockPlace>) =>
 		(x) =>
@@ -128,7 +130,7 @@ export const lockTable = property.explore(aimed(caseGen, [["the ledger's lock", 
 									snapshot: defined(folders[n - 1], "a drafted folder").snapshot,
 									folders: sources.slice(0, n)
 								})
-							if (x.versions === 2 || x.at === "the replay") {
+							if (x.versions === 2 || atReplay(x)) {
 								yield* applyOnSession(m, [target(1)])
 							}
 							const relations = () =>
@@ -142,41 +144,51 @@ export const lockTable = property.explore(aimed(caseGen, [["the ledger's lock", 
 							/** The place the refused statement is at, which `pick` notes. */
 							let place: LockPlace = "the drift check's replay"
 							/** The case's statement among a file transaction's, at the place its text names. */
+							/** The place a statement of a file's transaction is at, by the text its sender sends. */
+							const placeOf = (statement: BatchStatement): LockPlace => {
+								const sql = sentSql(statement)
+								return sql === ledgerStatements.advise.text
+									? "the file's advice"
+									: sql === ledgerStatements.exclusive.text
+										? "the ledger's lock"
+										: sql === ledgerStatements.recordFolder.text ||
+											  sql === ledgerStatements.recordFile.text ||
+											  sql === ledgerStatements.recordHead.text
+											? "a ledger row"
+											: "a file's statement"
+							}
 							const pick = (statements: ReadonlyArray<BatchStatement>): number => {
-								const index = indexAmong(x, statements.length)
-								const sql = sentSql(defined(statements[index], "the refused statement"))
-								place =
-									sql === ledgerStatements.advise.text
-										? "the file's advice"
-										: sql === ledgerStatements.exclusive.text
-											? "the ledger's lock"
-											: sql === ledgerStatements.recordFolder.text ||
-												  sql === ledgerStatements.recordFile.text ||
-												  sql === ledgerStatements.recordHead.text
-												? "a ledger row"
-												: "a file's statement"
+								const index =
+									x.kind === "indexed"
+										? indexAmong(x, statements.length)
+										: defined(
+												Arr.findFirstIndex(statements, (st) => placeOf(st) === x.place).pipe(
+													Option.getOrUndefined
+												),
+												`a statement of the first file's transaction at ${x.place}`
+											)
+								place = placeOf(defined(statements[index], "the refused statement"))
 								return index
 							}
 							/** The case's statement among the drift check's replay, where its second flight places it. */
 							const pickReplay = (replay: ReplayRange): number =>
-								replay.from + indexAmong(x, replay.objects.length)
-							if (x.at === "the replay") {
+								replay.from + (x.kind === "indexed" ? indexAmong(x, replay.objects.length) : 0)
+							if (atReplay(x)) {
 								yield* m.transaction([oneShotStatement(proofs.clear.text, [])])
 							}
-							const failed =
-								x.at === "the replay"
-									? yield* Effect.flip(
-											checkDrift(
-												refusingAlongside(m, pickReplay),
-												snapshot,
-												ledgerStatements,
-												proofs,
-												[]
-											)
+							const failed = atReplay(x)
+								? yield* Effect.flip(
+										checkDrift(
+											refusingAlongside(m, pickReplay),
+											snapshot,
+											ledgerStatements,
+											proofs,
+											[]
 										)
-									: yield* Effect.flip(
-											applyOnSession(refusingTransaction(m, pick), [target(x.versions)])
-										)
+									)
+								: yield* Effect.flip(
+										applyOnSession(refusingTransaction(m, pick), [target(x.versions)])
+									)
 							const exhausted = defined(
 								exhaustedOf(failed),
 								`the refusal carries the lock table exhausted: ${failed.message}`
@@ -231,14 +243,16 @@ export const lockTable = property.explore(aimed(caseGen, [["the ledger's lock", 
  * session's apply lock is refused in the survey, before anything runs, naming the transaction, its locks, the apply
  * lock and the settings; one the table holds at exactly its demand applies.
  */
-export const lockTablePreflight = property.explore(preflightGen, {
+export const lockTablePreflight = property.explore(preflightSpace, {
 	needs: { caseSubstrate: Substrate.fresh(baseSubstrate) },
-	situations: ["the demand", "one below"] satisfies ReadonlyArray<
-		Reached<"the demand" | "one below">
+	situations: Arr.map(preflightSpace.aims, ([place]) => place) satisfies ReadonlyArray<
+		Reached<PreflightPlace>
 	>,
-	budget: { floor: 2, steered: 8 },
+	/** Every place is aimed at by a case sized at it (lock-table.fixtures.ts preflightSpace), so its steered phase is
+	 * one case per place, derived. */
+	budget: { floor: 2, steered: preflightSpace.aims.length },
 	check:
-		({ caseSubstrate }, c: CaseOf<"the demand" | "one below">) =>
+		({ caseSubstrate }, c: CaseOf<PreflightPlace>) =>
 		(x) =>
 			Effect.provideServiceEffect(
 				Effect.scoped(

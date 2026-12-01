@@ -7,15 +7,17 @@ import {
 	accepting,
 	type Machine,
 	type Program,
+	program,
 	type Real,
 	runProgram,
 	took
 } from "@bjornpagen/testing/commands"
-import { constant, element, type Gen, int } from "@bjornpagen/testing/gen"
+import { aimed, constant, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
+import { fullSwarm } from "@bjornpagen/testing/swarm"
 import { regex } from "arkregex"
-import { Array as Arr, Effect, Formatter, Option, Result, String as Str } from "effect"
+import { Array as Arr, Effect, Formatter, Option, Result, String as Str, Struct } from "effect"
 import { applyLockKey, readLedger, type SchemaApplyReport } from "#adapter/migrate/apply.ts"
 import type {
 	AppliedEdit,
@@ -599,7 +601,7 @@ const unchanged = (model: Model): Model => model
  * where it acts at all: a failure needs a point after the recorded files, COMMIT in a file a transactional file not
  * yet recorded.
  */
-export const machineOf = (shape: ChainShape): Machine<Model, LedgerParameters, never> => ({
+const machineOf = (shape: ChainShape): Machine<Model, LedgerParameters, never> => ({
 	initial,
 	commands: {
 		"apply up to": {
@@ -1293,3 +1295,136 @@ export const ledgerShape: ChainShape = shapeOf(
 	shapeChain,
 	Arr.map(shapeChain, (g) => reviewedSource(g, kept))
 )
+
+/** One step of a ledger program, its parameters as its command takes them. */
+type LedgerStep = LedgerProgram[number]
+
+/** Folders 0 to k applied in order: none for k 0. */
+const appliedUpTo = (k: number): ReadonlyArray<LedgerStep> =>
+	k === 0 ? [] : [{ command: "apply up to", parameters: k }]
+
+/** The first folder of `shape` whose drafted form `holds`, by its index: a property of the chain's drafts. */
+const firstFolder = (shape: ChainShape, holds: (f: FolderShape) => boolean, what: string): number =>
+	defined(
+		Arr.findFirstIndex(shape, holds).pipe(Option.getOrUndefined),
+		`a folder of the ledger's chain ${what}`
+	)
+
+/**
+ * A failure at the first point of the kind `at` the chain holds past a file's first ordinal, with every folder before
+ * its own applied: a failure of that kind.
+ */
+const failingAt = (shape: ChainShape, at: Point["at"]): ReadonlyArray<LedgerStep> => {
+	const folder = firstFolder(
+		shape,
+		(f) => Arr.some(f.points, (p) => p.at === at),
+		`with a point ${at} a file`
+	)
+	const point = defined(
+		Arr.findFirst(folderOf(shape, folder).points, (p) => p.at === at).pipe(Option.getOrUndefined),
+		`a point ${at} a file`
+	)
+	return [...appliedUpTo(folder), { command: "fail at", parameters: point }]
+}
+
+/** A partial folder resumed: a failure past the first file of a folder, its folders before applied, then that folder. */
+const resuming = (shape: ChainShape): ReadonlyArray<LedgerStep> => {
+	const folder = firstFolder(
+		shape,
+		(f) => Arr.some(f.points, (p) => p.ordinal > 1),
+		"of two files or more"
+	)
+	const point = defined(
+		Arr.findFirst(folderOf(shape, folder).points, (p) => p.ordinal > 1).pipe(Option.getOrUndefined),
+		"a point past a folder's first file"
+	)
+	return [
+		...appliedUpTo(folder),
+		{ command: "fail at", parameters: point },
+		{ command: "apply up to", parameters: folder + 1 }
+	]
+}
+
+/** An unreviewed apply of the first folder whose drafted form `holds`, its folders before applied. */
+const unreviewedAt = (
+	shape: ChainShape,
+	holds: (f: FolderShape) => boolean,
+	what: string
+): ReadonlyArray<LedgerStep> => [
+	...appliedUpTo(firstFolder(shape, holds, what)),
+	{ command: "apply unreviewed", parameters: undefined }
+]
+
+/**
+ * Each command kind with the program that reaches it over the chain of `shape`, read off its drafted folders (markers,
+ * losses, files, no-transaction files): the folders a command needs recorded applied first, then the command with
+ * the parameters that make it the kind. A program's every step applies where it is (machineOf), which runProgram holds.
+ */
+const ledgerAimsOf = (shape: ChainShape): { readonly [F in Feature]: Gen<LedgerProgram> } => ({
+	"apply in order": constant([{ command: "apply up to", parameters: 1 }]),
+	"apply up to date": constant([
+		{ command: "apply up to", parameters: 1 },
+		{ command: "apply up to", parameters: 1 }
+	]),
+	"apply missing an applied folder": constant([
+		{ command: "apply up to", parameters: 2 },
+		{ command: "apply up to", parameters: 1 }
+	]),
+	"apply with a gap": constant([{ command: "apply with a gap", parameters: 2 }]),
+	"apply short of the snapshot": constant([{ command: "apply short", parameters: 2 }]),
+	"a pending folder sorted before an applied one": constant([
+		{ command: "apply up to", parameters: 1 },
+		{ command: "early folder", parameters: undefined }
+	]),
+	"apply unreviewed": constant(unreviewedAt(shape, (f) => f.markers, "holding a marker")),
+	"apply unreviewed without markers": constant(
+		unreviewedAt(shape, (f) => !f.markers && !f.losses, "holding no marker and no loss")
+	),
+	"apply unreviewed with a loss undecided": constant(
+		unreviewedAt(shape, (f) => !f.markers && f.losses, "holding a loss and no marker")
+	),
+	"fail before a file": constant(failingAt(shape, "before")),
+	"fail after a no-transaction file": constant(failingAt(shape, "after")),
+	"fail inside a no-transaction file": constant(failingAt(shape, "within")),
+	"resume a partial folder": constant(resuming(shape)),
+	"edit an applied file": (source) => [
+		{ command: "apply up to", parameters: 1 },
+		{
+			command: "edit applied",
+			parameters: {
+				folder: 0,
+				file: source.draw(int(0, folderOf(shape, 0).files - 1)),
+				kind: source.draw(element(editKinds))
+			}
+		}
+	],
+	busy: constant([{ command: "busy", parameters: undefined }]),
+	owner: constant([
+		{ command: "apply up to", parameters: 1 },
+		{ command: "non-owner", parameters: undefined }
+	]),
+	"transaction control": constant([
+		...appliedUpTo(
+			firstFolder(shape, (f) => Arr.some(f.noTransaction, (n) => !n), "of a transactional file")
+		),
+		{ command: "transaction control", parameters: undefined }
+	]),
+	"another schema's folders": constant([{ command: "crossed", parameters: undefined }]),
+	"commit refused": constant([
+		{ command: "apply up to", parameters: 2 },
+		{ command: "commit refused", parameters: undefined }
+	]),
+	"record before the ledger": constant([
+		{ command: "record before the ledger", parameters: undefined }
+	])
+})
+
+/** The ledger's programs: drawn, and while a command kind is pending the program that reaches it (ledgerAimsOf). */
+export const ledgerSpace = (shape: ChainShape) => {
+	const aims = ledgerAimsOf(shape)
+	const machine = machineOf(shape)
+	return aimed<LedgerProgram, Feature>(
+		program(machine, { min: 0, max: 12 }, fullSwarm(Struct.keys(machine.commands))),
+		Arr.map(commandKinds, (kind) => [kind, aims[kind]] as const)
+	)
+}

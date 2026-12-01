@@ -38,29 +38,30 @@
  */
 
 import type { Reached } from "@bjornpagen/testing/features"
-import { steered } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import {
-	families,
 	featuresOf,
 	type FixtureFeature,
-	historySteered,
+	historySpace,
 	migrates
 } from "#test/pg/migrate/fixtures.fixtures.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /** The worked examples migrate version by version every history: every apply admitted and checked, the history the fresh install and the installer agree, the ledger complete and Db.open admits every role. */
-export const workedExamples = property.explore(steered(historySteered), {
+/** Every family's label, an extension added and one dropped, and a version drafted again, each aimed at by a history
+ * constructed to reach it (fixtures.fixtures.ts historySpace). */
+const fixtureSituations = Arr.map(
+	historySpace.aims,
+	([situation]) => situation
+) satisfies ReadonlyArray<Reached<FixtureFeature>>
+
+export const workedExamples = property.explore(historySpace, {
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
-	situations: [
-		...Arr.map(families, (f) => f.label),
-		"an extension added",
-		"an extension dropped",
-		"a version drafted again"
-	] satisfies ReadonlyArray<Reached<FixtureFeature>>,
-	/** Its pre-conversion budget: runs 2, coverage cases 16 (fixtures.test.ts at bf4f43bb). */
-	budget: { floor: 1, steered: 16 },
+	situations: fixtureSituations,
+	/** Every situation is aimed at by a history that reaches it, so its steered phase is one case per situation,
+	 * derived. */
+	budget: { floor: 1, steered: fixtureSituations.length },
 	check:
 		({ substrate }, c: Case<FixtureFeature>) =>
 		(history) =>

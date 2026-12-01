@@ -21,7 +21,7 @@
 
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Effect } from "effect"
+import { Array as Arr, Effect } from "effect"
 import {
 	type ArmsCase,
 	armsCase,
@@ -37,12 +37,9 @@ import { baseSubstrate, Substrate } from "#test/support/substrate/substrate.ts"
 /** A variant's arms appended, renamed and their fields' rosters shrunk by migration keep every stored value. */
 export const aVariantsArmsGrowByMigrationKeepingEveryStoredValue = property.explore(armsCases, {
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
-	situations: [
-		"arms appended over stored values",
-		"arms appended over no stored value",
-		"a removed handle a stored value's field holds refused",
-		"a removed handle only an unchanged variant's field holds refused"
-	] satisfies ReadonlyArray<Reached<ArmsFeature>>,
+	situations: Arr.map(armsCases.aims, ([situation]) => situation) satisfies ReadonlyArray<
+		Reached<ArmsFeature>
+	>,
 	check:
 		({ substrate }, c: Case<ArmsFeature>) =>
 		(k: ArmsCase) =>
@@ -57,7 +54,9 @@ export const aVariantsArmsGrowByMigrationKeepingEveryStoredValue = property.expl
 		kind: "second-implementation",
 		name: "the values written, under the second version's handles"
 	},
-	budget: { floor: 3, steered: 12 },
+	/** Every situation is aimed at by a case constructed to reach it (armsCases), so its steered phase is one case per
+	 * situation, derived. */
+	budget: { floor: 3, steered: armsCases.aims.length },
 	kept: [],
 	kills: [
 		{
@@ -97,11 +96,9 @@ export const aVariantsArmsGrowByMigrationKeepingEveryStoredValue = property.expl
  */
 export const aVariantsSubsetWidensAndNarrowsByMigration = property.explore(subsetCases, {
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
-	situations: [
-		"the subset widened over stored values",
-		"the subset widened over no stored value",
-		"a narrowing over a stored value outside the subset refused"
-	] satisfies ReadonlyArray<Reached<SubsetFeature>>,
+	situations: Arr.map(subsetCases.aims, ([situation]) => situation) satisfies ReadonlyArray<
+		Reached<SubsetFeature>
+	>,
 	check:
 		({ substrate }, c: Case<SubsetFeature>) =>
 		(k: SubsetCase) =>
@@ -116,7 +113,9 @@ export const aVariantsSubsetWidensAndNarrowsByMigration = property.explore(subse
 		kind: "second-implementation",
 		name: "the values written, under the second version's subset"
 	},
-	budget: { floor: 3, steered: 12 },
+	/** Every situation is aimed at by a case constructed to reach it (subsetCases), so its steered phase is one case per
+	 * situation, derived. */
+	budget: { floor: 3, steered: subsetCases.aims.length },
 	kept: [],
 	kills: [
 		{

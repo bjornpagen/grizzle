@@ -15,8 +15,9 @@
  *
  * Oracle: PostgreSQL's pg_locks of the backend that runs each file's transaction.
  *
- * Features: a fresh install and a migration over stored rows, each required; a migration of an installed schema that
- * holds no row is noted where a path draws no facts, which no witness of the renamed stream is steered to.
+ * Features: a fresh install and a migration over stored rows, each required and each aimed at by a path that reaches it
+ * (lock-demand.fixtures.ts pathSpace); a migration of an installed schema that holds no row is noted where a path draws
+ * no facts.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -30,7 +31,9 @@ import { planFiles } from "#compiler/deploy/phases/files.ts"
 import { readDecodedMeta, statedLocks } from "#compiler/deploy/render/folder.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import {
+	type Feature,
 	lockDifference,
+	pathSpace,
 	type ProbedTransaction,
 	probingSession
 } from "#test/pg/migrate/lock-demand.fixtures.ts"
@@ -39,12 +42,7 @@ import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { installedStatements } from "#test/support/migrate/kit.ts"
 import { factStatements } from "#test/support/oracle/install/load.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
-import {
-	carryChain,
-	planOf,
-	resolveRenamedDraw,
-	renamedDrawGen
-} from "#test/support/pg/migrate-gen/support.ts"
+import { carryChain, planOf, resolveRenamedDraw } from "#test/support/pg/migrate-gen/support.ts"
 import {
 	apply,
 	carried,
@@ -56,8 +54,6 @@ import {
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 import { tappedSession } from "#test/support/wire-tap.ts"
 
-type Feature = "a fresh install" | "a migration" | "a migration over rows"
-
 /**
  * The most a folder's count of a file's locks may exceed what a transaction of it held: twice. The count is an upper
  * bound of what each statement's every path locks (a CREATE OR REPLACE counted as a replacement, a table's TOAST
@@ -67,12 +63,14 @@ type Feature = "a fresh install" | "a migration" | "a migration over rows"
 const tightness = 2
 
 /** The locks a drafted migration states bound what PostgreSQL holds while each of its files runs, within twice. */
-export const statedLocksBoundTheHeld = property.explore(renamedDrawGen, {
+export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
-	situations: ["a fresh install", "a migration over rows"] satisfies ReadonlyArray<
+	situations: Arr.map(pathSpace.aims, ([situation]) => situation) satisfies ReadonlyArray<
 		Reached<Feature>
 	>,
-	budget: { floor: 1, steered: 8 },
+	/** Every situation is aimed at by a path that reaches it (lock-demand.fixtures.ts pathSpace), so its steered phase
+	 * is one case per situation, derived. */
+	budget: { floor: 1, steered: pathSpace.aims.length },
 	check:
 		({ substrate }, notes: Case<Feature>) =>
 		(draw) =>

@@ -120,20 +120,12 @@ const worldsOf = (b: Built) => [b.login, ...Arr.map(Rec.values(b.login.roles), (
 /** Worlds across migrations every history of the changes a world rests on migrates with its roles kept and its catalog admitted. */
 export const worlds = property.explore(aimed(historyGen, aims), {
 	needs: { caseSubstrate: Substrate.fresh(baseSubstrate) },
-	situations: [
-		"a read query entry's head changes",
-		"a written entry's policy filter stops reading another relation",
-		"a filter function reads another relation",
-		"a context's domain changes",
-		"the login is renamed",
-		"the login is renamed back",
-		"a roster under a world view grows",
-		"a column under a derived relation and a world view is retyped",
-		"several knobs turn at once",
-		"a history of two migrations"
-	] satisfies ReadonlyArray<Reached<WorldsFeature>>,
-	/** Its pre-conversion budget: runs 2, coverage cases 16 (worlds.test.ts at bf4f43bb). */
-	budget: { floor: 1, steered: 16 },
+	situations: Arr.map(aims, ([situation]) => situation) satisfies ReadonlyArray<
+		Reached<WorldsFeature>
+	>,
+	/** Every situation is aimed at by a case constructed to reach it (aims), so its steered phase is one case per
+	 * situation, derived. */
+	budget: { floor: 1, steered: aims.length },
 	check:
 		({ caseSubstrate }, reached: Case<WorldsFeature>) =>
 		(h) =>

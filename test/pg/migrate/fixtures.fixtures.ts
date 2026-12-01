@@ -2,8 +2,7 @@
 
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
-import type { Reached } from "@bjornpagen/testing/features"
-import { element, type Gen, int, type Steered } from "@bjornpagen/testing/gen"
+import { aimed, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Layer, Option, Record as Rec } from "effect"
 import { readLedger } from "#adapter/migrate/apply.ts"
 import type { FolderTexts } from "#adapter/migrate/input.ts"
@@ -97,7 +96,7 @@ const reporting = versionOf(payrollApi.Reporting, (name) => [
 ])
 
 /** The dictionary of fixture families: realistic schemas whose features the generated paths do not reach. */
-export const families: Arr.NonEmptyReadonlyArray<Family> = [
+const families: Arr.NonEmptyReadonlyArray<Family> = [
 	{ label: "work", levels: [work, versionOf(workApi.Reports, noLogins)] },
 	{ label: "payroll", levels: [payroll, reporting] },
 	{
@@ -174,27 +173,31 @@ export const featuresOf = (h: History): ReadonlyArray<FixtureFeature> => [
 	})
 ]
 
-/** Whether `family` reaches a situation `holds` names: its own label, or, where it has more than one level, an
- * extension added or dropped. */
-const reachesBy =
-	(holds: (situation: Reached<FixtureFeature>) => boolean) =>
-	(family: Family): boolean =>
-		holds(family.label) ||
-		(family.levels.length > 1 && (holds("an extension added") || holds("an extension dropped")))
+/** A history of a family of `among` whose versions stand at `levels` of it, in order. */
+const historyAt =
+	(
+		among: Arr.NonEmptyReadonlyArray<Family>,
+		levels: Arr.NonEmptyReadonlyArray<number>
+	): Gen<History> =>
+	(source) => ({ family: source.draw(element(among)), levels })
 
-/** A history under its steering: drawn from every family, or, where the case steers, from the families that reach the
- * situation its turn aims at, else from those that reach any pending one, so the cases of one window aim at distinct
- * pending families. The history holds its family, so it runs the same unsteered. */
-export const historySteered: Steered<History, FixtureFeature>["under"] = (steering) => {
-	const aimed = Option.match(steering, {
-		onNone: (): ReadonlyArray<Family> => [],
-		onSome: (pending) => {
-			const turn = Arr.filter(families, reachesBy(pending.aimed))
-			return Arr.isReadonlyArrayNonEmpty(turn) ? turn : Arr.filter(families, reachesBy(pending.has))
-		}
-	})
-	return historyFrom(Arr.isReadonlyArrayNonEmpty(aimed) ? aimed : families)
-}
+/** The families of more than one level, which a history moves between. */
+const extended = nonEmptyList(
+	Arr.filter(families, (f) => f.levels.length > 1),
+	"a fixture family of more than one level"
+)
+
+/**
+ * The histories: drawn from every family, and while a situation is pending one constructed to reach it (featuresOf):
+ * a history of each family, one of a family of more than one level that adds its extension or drops it, and one that
+ * drafts its first version again.
+ */
+export const historySpace = aimed<History, FixtureFeature>(historyFrom(families), [
+	...Arr.map(families, (f) => [f.label, historyFrom([f])] as const),
+	["an extension added", historyAt(extended, [0, 1])],
+	["an extension dropped", historyAt(extended, [1, 0])],
+	["a version drafted again", historyAt(families, [0, 0])]
+])
 
 /**
  * Each version of `history` under `name` as `grizzle generate` drafts and serves it (install-migrate.ts

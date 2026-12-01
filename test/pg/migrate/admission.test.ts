@@ -26,13 +26,12 @@
 
 import { defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { steered } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import {
 	applyEdited,
 	type EditFeature,
-	editGen,
+	editSpace,
 	editKinds,
 	featureOf,
 	historyOf,
@@ -45,11 +44,12 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 import { shopV1, shopV2 } from "#test/support/unit/deploy/schemas.ts"
 
 /** Post-apply admission refuses drift a hand edit may change how the state is reached, never the state. */
-export const admission = property.explore(steered(editGen), {
+export const admission = property.explore(editSpace, {
 	needs: { caseSubstrate: Substrate.fresh(baseSubstrate) },
 	situations: Arr.map(editKinds, featureOf) satisfies ReadonlyArray<Reached<EditFeature>>,
-	/** Its pre-conversion budget: runs 6, coverage cases 120 (admission.test.ts at bf4f43bb). */
-	budget: { floor: 2, steered: 120 },
+	/** Every kind's feature is aimed at by an edit of that kind (admission.fixtures.ts editSpace), so its steered phase
+	 * is one case per feature, derived. */
+	budget: { floor: 2, steered: editKinds.length },
 	check:
 		({ caseSubstrate }, c: Case<EditFeature>) =>
 		(edit) =>

@@ -1,7 +1,7 @@
 /** What the properties of lock-table.test.ts read: its spaces, models and helpers. */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { constant, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
+import { aimed, constant, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Result, String as Str } from "effect"
 import type { DriftReplay, ReplayRange } from "#adapter/admission/drift.ts"
 import { BatchRefused, ServerError } from "#adapter/errors/failures.ts"
@@ -33,17 +33,23 @@ export type LockPlace = (typeof places)[number]
 
 /**
  * A case: the statement refused, the `k`-th from the start or from the end of the first file's transaction of the
- * shop's second or first version, or of the drift check's replay. A small `k` reaches both ends (the file's advice
- * first, then the ledger's lock, the ledger's rows last), a large one every place between; the least case refuses the
- * file's advice.
+ * shop's second or first version, or of the drift check's replay (`indexed`). A small `k` reaches both ends (the file's
+ * advice first, then the ledger's lock, the ledger's rows last), a large one every place between; the least case
+ * refuses the file's advice. Or the first statement at the place `place` of the second version's first file's
+ * transaction, which holds every place a file's transaction does, the ledger standing, or of its replay (`placed`): the
+ * case a turn aimed at that place draws.
  */
-interface Case {
-	readonly at: "the file's start" | "the file's end" | "the replay"
-	readonly versions: 1 | 2
-	readonly k: number
-}
+export type Case =
+	| {
+			readonly kind: "indexed"
+			readonly at: "the file's start" | "the file's end" | "the replay"
+			readonly versions: 1 | 2
+			readonly k: number
+	  }
+	| { readonly kind: "placed"; readonly place: LockPlace; readonly versions: 2 }
 
-export const caseGen: Gen<Case> = (source) => ({
+const caseGen: Gen<Case> = (source) => ({
+	kind: "indexed",
 	at: source.draw(element(["the file's start", "the file's end", "the replay"] as const)),
 	versions: source.draw(element([2, 1] as const)),
 	k: source.draw(
@@ -54,18 +60,21 @@ export const caseGen: Gen<Case> = (source) => ({
 	)
 })
 
-/**
- * A case refusing the first statement of a version's first file's transaction, the ledger's lock: the arm a case aimed
- * at "the ledger's lock" draws.
- */
-export const ledgerLockGen: Gen<Case> = (source) => ({
-	at: "the file's start",
-	versions: source.draw(element([2, 1] as const)),
-	k: 0
-})
+/** The cases: drawn, and while a place is pending one refusing the first statement at it (`placed`). */
+export const lockSpace = aimed<Case, LockPlace>(
+	caseGen,
+	Arr.map(
+		places,
+		(place) => [place, constant<Case>({ kind: "placed", place, versions: 2 })] as const
+	)
+)
 
-/** The index of a case's statement among `n`. */
-export const indexAmong = (x: Case, n: number): number =>
+/** Whether a case refuses a statement of the drift check's replay. */
+export const atReplay = (x: Case): boolean =>
+	x.kind === "indexed" ? x.at === "the replay" : x.place === "the drift check's replay"
+
+/** The index of an indexed case's statement among `n`. */
+export const indexAmong = (x: Extract<Case, { readonly kind: "indexed" }>, n: number): number =>
 	x.at === "the file's end" ? n - 1 - (x.k % n) : x.k % n
 
 /** The server's report of a lock table exhausted, as PostgreSQL words it. */
@@ -259,18 +268,32 @@ export const answeringLockTable = (
  */
 export interface PreflightCase {
 	readonly slots: number
-	readonly at: "the demand" | "one below"
+	readonly at: PreflightPlace
 }
 
-export const preflightGen: Gen<PreflightCase> = (source) => ({
-	slots: source.draw(
-		weighted([
-			[1, constant(1)],
-			[2, int(2, 64)]
-		])
-	),
-	at: source.draw(element(["the demand", "one below"] as const))
-})
+/** Where a preflight sizes the lock table: at the apply's demand, or one slot of backends short of it. */
+const preflightPlaces = ["the demand", "one below"] as const
+
+export type PreflightPlace = (typeof preflightPlaces)[number]
+
+/** A preflight's case at `at`, its slots drawn. */
+const preflightAt =
+	(at: Gen<PreflightPlace>): Gen<PreflightCase> =>
+	(source) => ({
+		slots: source.draw(
+			weighted([
+				[1, constant(1)],
+				[2, int(2, 64)]
+			])
+		),
+		at: source.draw(at)
+	})
+
+/** The preflight's cases: drawn, and while a place is pending one sized at it, which the case notes. */
+export const preflightSpace = aimed<PreflightCase, PreflightPlace>(
+	preflightAt(element(preflightPlaces)),
+	Arr.map(preflightPlaces, (place) => [place, preflightAt(constant(place))] as const)
+)
 
 /**
  * The settings a case sizes: max_locks_per_transaction its slots, at most a quarter of `total`, and max_connections the

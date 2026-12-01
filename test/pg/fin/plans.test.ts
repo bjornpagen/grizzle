@@ -59,34 +59,10 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
 import { upTo } from "#test/support/up-to.ts"
 
 /**
- * Its search budget: the fewest cases a run spends at which every kill it declares is killed and every situation it
- * requires reached. A kill's trial runs the witnesses alone, its kept cases, its floor stream of ⌈runs / 4⌉ cases and its
- * steered phase while a situation is unreached, all fixed by the property's identity and its floor, so runs within one
- * floor draw the same witnesses, and a run adds `runs` rotating cases.
- *
- * @limitKind measured
- * @owner grizzle's test/pg/fin/plans.test.ts
- * @unit independent cases (runs) and steered cases
- * @scope one run of familyAndTreeReadsGoThroughGrizzlesInstalledIndexesWithNoSortSequentialScanOrRecursion
- * @evidence `~/.cache/grizzle/CULL-FIN-tools/measure.sh r<runs> <runs> 200 <files>` over test/pg/fin's counted,
- *   lemmas, fold, plans and counted-set at runs 1, 4, 8, 16 and 32, the steered cases capped at 200, each a
- *   `toolchain-test run` of the files that ran the kills of every property it passed; uncommitted logs
- *   ~/.cache/grizzle/CULL-FIN-tools/measure-r{1,4,8,16,32}.log
- * @observed 2026-11-23 03:50 to 04:26 UTC
- * @environment cassowary, Ubuntu 26.04 on arm64 in AWS, 64 cores and 247 GiB, load 200 to 520 from other lanes;
- *   PostgreSQL 19.0 (scripts/pg/pin.env) as the lane's in-memory family; Node 26.13.1; grizzle f87b2aaab with lane
- *   CULL-FIN's cull of test/pg/fin; TEST_SEED=2219874524
- * @workload the property with its kill, then the owner axis's reverse index over its copy of the count (3adc7e172),
- *   since the successor's beside its group, the copy gone
- * @result steered cases to reach every required situation: 128 at a floor of one case (runs 1, 4), 128 at two (runs 8),
- *   80 at four (runs 16), 32 at eight (runs 32); the kill killed at every budget, no failure
- * @decision a floor of eight spends the fewest, 69 cases a run and its kept case at runs 29, the fewest runs with that
- *   floor, against 130 at a floor of one (runs 1), 135 at two (runs 5) and 97 at four (runs 13); the steered cap the 32
- *   it needs. Floors of three, five, six and seven and past eight are unmeasured; it ran 72 cases at runs 32, steered 64
- * @revalidate a change of the property, its space, its situations or the code its cases run, which moves its witnesses;
- *   a red that reaches no situation (FeaturesUnreached) or a kill that survives
+ * Its search budget: its floor as the toolchain's cutover set it; its steered phase one case per situation, derived,
+ * every situation aimed at by a probe that reaches it (plans.fixtures.ts planAims), where its measured cap was 32.
  */
-const plansBudget = { floor: 8, steered: 32 } as const
+const plansBudget = { floor: 8, steered: planSituations.length } as const
 
 /**
  * Read a tree in document order with no sort, each subtree's descendants by a range scan of T1's index, and a family's

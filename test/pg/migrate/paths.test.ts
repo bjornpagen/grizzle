@@ -61,14 +61,19 @@ import {
 } from "#test/support/pg/migrate-gen/support.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
+/** A renamed path on the grizzle-first path over a catalog type's name: what renamedPaths requires. */
+const renamedSituations: ReadonlyArray<Reached<Feature>> = [
+	["grizzle-first path", "catalog-type name"]
+] as const
+
 /** Generated migration paths on PostgreSQL renamed paths: every apply admitted against its snapshot, facts carried, A to C as A to B to C. */
 export const renamedPaths = property.explore(steered(renamedCaseSteered), {
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
-	situations: [["grizzle-first path", "catalog-type name"]] satisfies ReadonlyArray<
-		Reached<Feature>
-	>,
-	/** Its pre-conversion budget: runs 4, coverage cases 4 * runs, 16 (paths.test.ts at bf4f43bb). */
-	budget: { floor: 1, steered: 16 },
+	situations: renamedSituations,
+	/** Its one situation is reached by every steered case, its sketch drawn over a catalog type's name on the
+	 * grizzle-first path while it is pending (paths.fixtures.ts renamedCaseSteered), so its steered phase is one case
+	 * per situation, derived. */
+	budget: { floor: 1, steered: renamedSituations.length },
 	check:
 		({ substrate }, notes: Case<Feature>) =>
 		(c) =>

@@ -41,82 +41,70 @@
  * Features: every command kind, each reached by a generated program.
  */
 
-import { program } from "@bjornpagen/testing/commands"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { fullSwarm } from "@bjornpagen/testing/swarm"
-import { Effect, Struct } from "effect"
+import { Effect } from "effect"
 import {
 	commandKinds,
 	type Feature,
 	ledgerShape,
-	machineOf,
+	ledgerSpace,
 	runOn
 } from "#test/pg/migrate/ledger.fixtures.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
-/** The apply runner's ledger as a state machine programs of the rotating stream, steered until every command is reached: each command leaves the ledger the model claims, and a refusal runs nothing. */
-export const ledgerMachine = property.explore(
-	program(
-		machineOf(ledgerShape),
-		{ min: 0, max: 12 },
-		fullSwarm(Struct.keys(machineOf(ledgerShape).commands))
-	),
-	{
-		needs: { substrate: Substrate.fresh(baseSubstrate) },
-		situations: commandKinds satisfies ReadonlyArray<Reached<Feature>>,
-		/**
-		 * Its pre-conversion budget: runs 3, coverage cases 240 (ledger.test.ts at bf4f43bb: eighty times the rotating
-		 * stream's cases, since a refused COMMIT and the failures in the third folder's no-transaction file need two folders
-		 * recorded first, a state a program of uniformly drawn commands reaches about one time in twenty).
-		 */
-		budget: { floor: 1, steered: 240 },
-		check:
-			({ substrate }, c: Case<Feature>) =>
-			(value) =>
-				Effect.provideServiceEffect(
-					runOn(ledgerShape)(value, c),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
-				),
-		oracle: {
-			kind: "second-implementation",
-			name: "the ledger model, the documented domain as a state machine, against the database read back"
+/** The apply runner's ledger as a state machine, its programs drawn and aimed at every command kind: each command leaves the ledger the model claims, and a refusal runs nothing. */
+export const ledgerMachine = property.explore(ledgerSpace(ledgerShape), {
+	needs: { substrate: Substrate.fresh(baseSubstrate) },
+	situations: commandKinds satisfies ReadonlyArray<Reached<Feature>>,
+	/** Every command kind is aimed at by the program that reaches it (ledger.fixtures.ts ledgerSpace), so its steered
+	 * phase is one case per command kind, derived, where its measured cap was 240. */
+	budget: { floor: 1, steered: commandKinds.length },
+	check:
+		({ substrate }, c: Case<Feature>) =>
+		(value) =>
+			Effect.provideServiceEffect(
+				runOn(ledgerShape)(value, c),
+				Substrate,
+				Effect.map(substrate, (taken) => taken.substrate)
+			),
+	oracle: {
+		kind: "second-implementation",
+		name: "the ledger model, the documented domain as a state machine, against the database read back"
+	},
+	kept: [],
+	kills: [
+		{
+			file: "packages/grizzle/src/adapter/migrate/plan.ts",
+			original: '\t\t\t\truns.push({ kind: "resume", folder, files: filesOf(decision.run) })',
+			replacement: '\t\t\t\truns.push({ kind: "resume", folder, files: folder.files })',
+			why: "A partial folder resumes at its first file, running again the files the ledger recorded."
 		},
-		kept: [],
-		kills: [
-			{
-				file: "packages/grizzle/src/adapter/migrate/plan.ts",
-				original: '\t\t\t\truns.push({ kind: "resume", folder, files: filesOf(decision.run) })',
-				replacement: '\t\t\t\truns.push({ kind: "resume", folder, files: folder.files })',
-				why: "A partial folder resumes at its first file, running again the files the ledger recorded."
-			},
-			{
-				file: "packages/engine/src/deploy/ledger/ledger.ts",
-				original: '\tdigest: "digest"\n}',
-				replacement: '\tdigest: "text"\n}',
-				why: "The hex rendering restored in the ledger: a file's digest is stored as its 64 hex digits, a text, where the ledger stores its 32 bytes, so the ledger's rows read back strictly are no longer the runner's."
-			},
-			{
-				file: "packages/grizzle/src/adapter/migrate/apply.ts",
-				original: "\t\t\t...Arr.map(bracket.after, (sql) => ({\n\t\t\t\tstage: lawsChecked,\n",
-				replacement: "\t\t\t...Arr.map(bracket.after, (sql) => ({\n\t\t\t\tstage: recordStage,\n",
-				why: "The bracket's statements after a custom data step's, its deferred laws made immediate, staged as the ledger's rows: the data step that breaks a rule is refused as a record the ledger could not write, at stage record, where its laws refused it as its COMMIT would."
-			},
-			{
-				file: "packages/engine/src/physical/ddl/ledger.ts",
-				original: '\t\t\t\t\t{ kind: "assign", target: verdictName, value: read },\n',
-				replacement:
-					'\t\t\t\t\trefuseWhen(not(exists(simpleSelect([one], [table(schema, ledgerTableName, "r3")], undefined))), raiseAs("no folder", sqlstates.grizzleMigrated)),\n\t\t\t\t\t{ kind: "assign", target: verdictName, value: read },\n',
-				why: "The guard reads the ledger's folders again beside its head, as the rule it stores did: its verdicts stand, and a call it admits reads a page of the ledger in every Db transaction, past its one keyed read of the head."
-			},
-			{
-				file: "packages/grizzle/src/adapter/migrate/apply.ts",
-				original:
-					"\t\toneShotStatement(statements.recordFile.text, fileParams(folder, file)),\n\t\toneShotStatement(statements.recordHead.text, headParams(folder, file.ordinal))\n",
-				replacement: "\t\toneShotStatement(statements.recordFile.text, fileParams(folder, file))\n",
-				why: "A file's transaction records its row and leaves the ledger's head as it stood: a folder's files committed, the guard still reads its head unwritten or the folder before, so it refuses the Db at the target the ledger reached."
-			}
-		]
-	}
-)
+		{
+			file: "packages/engine/src/deploy/ledger/ledger.ts",
+			original: '\tdigest: "digest"\n}',
+			replacement: '\tdigest: "text"\n}',
+			why: "The hex rendering restored in the ledger: a file's digest is stored as its 64 hex digits, a text, where the ledger stores its 32 bytes, so the ledger's rows read back strictly are no longer the runner's."
+		},
+		{
+			file: "packages/grizzle/src/adapter/migrate/apply.ts",
+			original: "\t\t\t...Arr.map(bracket.after, (sql) => ({\n\t\t\t\tstage: lawsChecked,\n",
+			replacement: "\t\t\t...Arr.map(bracket.after, (sql) => ({\n\t\t\t\tstage: recordStage,\n",
+			why: "The bracket's statements after a custom data step's, its deferred laws made immediate, staged as the ledger's rows: the data step that breaks a rule is refused as a record the ledger could not write, at stage record, where its laws refused it as its COMMIT would."
+		},
+		{
+			file: "packages/engine/src/physical/ddl/ledger.ts",
+			original: '\t\t\t\t\t{ kind: "assign", target: verdictName, value: read },\n',
+			replacement:
+				'\t\t\t\t\trefuseWhen(not(exists(simpleSelect([one], [table(schema, ledgerTableName, "r3")], undefined))), raiseAs("no folder", sqlstates.grizzleMigrated)),\n\t\t\t\t\t{ kind: "assign", target: verdictName, value: read },\n',
+			why: "The guard reads the ledger's folders again beside its head, as the rule it stores did: its verdicts stand, and a call it admits reads a page of the ledger in every Db transaction, past its one keyed read of the head."
+		},
+		{
+			file: "packages/grizzle/src/adapter/migrate/apply.ts",
+			original:
+				"\t\toneShotStatement(statements.recordFile.text, fileParams(folder, file)),\n\t\toneShotStatement(statements.recordHead.text, headParams(folder, file.ordinal))\n",
+			replacement: "\t\toneShotStatement(statements.recordFile.text, fileParams(folder, file))\n",
+			why: "A file's transaction records its row and leaves the ledger's head as it stood: a folder's files committed, the guard still reads its head unwritten or the folder before, so it refuses the Db at the target the ledger reached."
+		}
+	]
+})
