@@ -14,7 +14,13 @@ import {
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Order, String as Str } from "effect"
 import { callGroup } from "#compiler/analysis/isolation/certify.ts"
-import { bindingText, type ReadFact } from "#compiler/analysis/isolation/facts.ts"
+import {
+	bindingText,
+	type BodyFacts,
+	type ReadFact,
+	type SiteCore,
+	type StatementFacts
+} from "#compiler/analysis/isolation/facts.ts"
 import type { Isolation } from "#compiler/core/isolation.ts"
 import { type ExtractNames, type SlotFill } from "#compiler/program/isolation/extract.ts"
 import type {
@@ -823,6 +829,45 @@ export const caseGen: Gen<MemberCase> = (s) => ({
 	statements: nonEmpty(s.draw(array(statementGen, { min: 1, max: 3 })), "a member's statements")
 })
 
+/**
+ * A member whose one SELECT reads a table at the row its query CTE's read finds: the CTE groups a drawn relation's rows
+ * by c_a, so its column is that row's field, and the SELECT reads the CTE beside a drawn relation whose c_b it equates
+ * with the CTE's column, so the second read's group is bound by the first's stored row through the CTE (Binding
+ * `stored` `uses`). Each relation names a stored one; the level is drawn.
+ */
+export const cteStoredGen: Gen<MemberCase> = (s) => {
+	const named = element(["W", "R", "S"] as const)
+	const table = (rel: Rel, equalities: ReadonlyArray<Equality>): Source => ({
+		kind: "table",
+		rel,
+		form: "direct",
+		equalities,
+		inner: []
+	})
+	const one = (sources: Arr.NonEmptyReadonlyArray<Source>, aggregate: Aggregate): QuerySpec => ({
+		cores: [{ sources, filters: [], aggregate, projection: { kind: "plain" }, nested: false }],
+		op: "UNION"
+	})
+	return {
+		level: s.draw(element(["readCommitted", "serializable"] as const)),
+		statements: [
+			{
+				kind: "select",
+				ctes: [{ kind: "query", query: one([table(s.draw(named), [])], { kind: "groupBy" }) }],
+				query: one(
+					[
+						{ kind: "own", own: "cte", at: 0 },
+						table(s.draw(named), [
+							{ column: "c_b", other: { kind: "own", at: 0 }, flipped: false, inJoin: false }
+						])
+					],
+					{ kind: "none" }
+				)
+			}
+		]
+	}
+}
+
 /** The column every own and derived source delivers, which an IN and an aggregate read. */
 const OWN_COLUMN = "v"
 
@@ -1225,11 +1270,8 @@ const fixedOfCore = (
 					? (fixedOfQuery(source.query, `${alias}q`, scope, env) ??
 							(oneRow(source.query) ? held(`${alias}.${OWN_COLUMN}`) : undefined))
 					: undefined
-			case "cte": {
-				const carried =
-					column === OWN_COLUMN ? fixedOfQuery(source.query, source.path, [], []) : undefined
-				return carried?.kind === "call" ? carried : undefined
-			}
+			case "cte":
+				return column === OWN_COLUMN ? fixedOfQuery(source.query, source.path, [], []) : undefined
 			case "plain":
 				return source.own === "context" && column === OWN_COLUMN ? held(CONTEXT_TEXT) : undefined
 			case "held":
@@ -1966,11 +2008,15 @@ export interface Expected {
 }
 
 /**
- * A fact as the comparison reads it, among the reads of its body (`body`): its group's fields, what they are bound to
- * in their order, a stored row's field by the relation of the read that finds it, and how many groups the call's own
- * bindings read (certify.ts callGroup), side by side.
+ * A fact as the comparison reads it, in its body (`body`) of its statement: its group's fields, what they are bound to
+ * in their order, a stored row's field by the relation of the read that finds it, in its body or a query CTE's its uses
+ * reach (Binding `stored`), and how many groups the call's own bindings read (certify.ts callGroup), side by side.
  */
-export const expectedOf = (r: ReadFact, body: ReadonlyArray<ReadFact>): Expected => ({
+export const expectedOf = (
+	r: ReadFact,
+	body: Pick<BodyFacts<SiteCore>, "reads" | "uses">,
+	statement: StatementFacts
+): Expected => ({
 	relation: r.relation,
 	mode: r.mode,
 	own: r.own,
@@ -1981,13 +2027,23 @@ export const expectedOf = (r: ReadFact, body: ReadonlyArray<ReadFact>): Expected
 			: Arr.join(
 					Arr.map(r.group.bound, ({ by }) =>
 						by.kind === "stored"
-							? `stored ${Arr.getUnsafe(body, by.read).relation}.${by.field}`
+							? `stored ${Arr.getUnsafe(storedBody(body, by.uses, statement).reads, by.read).relation}.${by.field}`
 							: bindingText(by)
 					),
 					","
 				),
 	rows: callGroup(r)?.rows
 })
+
+/** The body a stored binding's uses reach from `body` (Binding `stored`). */
+const storedBody = (
+	body: Pick<BodyFacts<SiteCore>, "reads" | "uses">,
+	uses: ReadonlyArray<number>,
+	statement: StatementFacts
+): Pick<BodyFacts<SiteCore>, "reads" | "uses"> =>
+	Arr.reduce(uses, body, (at, use) =>
+		Arr.getUnsafe(statement.ctes, Arr.getUnsafe(at.uses, use).cte)
+	)
 
 /** How many groups a read's bindings but stored rows' read (certify.ts CallGroup `rows`), none where it binds none. */
 const callRows = (
@@ -2080,6 +2136,7 @@ export type Shape =
 	| "a group bound by the context's fact"
 	| "a group bound by a column its own source's query fixes"
 	| "a group bound by the row another table's read finds"
+	| "a group bound by the row a query CTE's read finds"
 	| "an ON CONFLICT bound by the value its source query fixes"
 	| "a CTE that holds an INSERT's met rows whole"
 	| "the row an arbitration met, through a CTE that holds its met rows whole"
@@ -2144,6 +2201,8 @@ class Expect {
 	readonly oneRows = new Set<string>()
 	/** Every own source placed so far whose query carries something in its column (fixedOfQuery), by its alias. */
 	readonly fixedOwn = new Map<string, Fixed>()
+	/** Every query CTE's source placed so far, by its alias. */
+	readonly cteSources = new Set<string>()
 	/** Every stacked table placed so far whose WHERE fixes the column an equality reads it by, c_b (stackedFixed), with
 	 * that value's text, by its alias. */
 	readonly fixedStacked = new Map<string, string>()
@@ -2310,7 +2369,11 @@ class Expect {
 				this.shapes.add("a law column dropped from a group")
 			}
 			if (at?.kind === "stored" && at.text !== undefined && field !== undefined && rel !== "X") {
-				this.shapes.add("a group bound by the row another table's read finds")
+				this.shapes.add(
+					b.other.kind === "own" && this.cteSources.has(b.other.alias)
+						? "a group bound by the row a query CTE's read finds"
+						: "a group bound by the row another table's read finds"
+				)
 			}
 			if (at?.kind === "call" && field !== undefined && rel !== "X" && at.rows === "one") {
 				if (
@@ -2452,15 +2515,17 @@ class Expect {
 			if (s.kind === "table" && s.form === "stacked") {
 				this.stackedAt.set(s.alias, s.rel)
 			}
-			const cte = s.kind === "cte" ? fixedOfQuery(s.query, s.path, [], []) : undefined
 			const fixed =
 				s.kind === "derived"
 					? fixedOfQuery(s.query, `${s.alias}q`, place.scope, env)
-					: cte?.kind === "call"
-						? cte
+					: s.kind === "cte"
+						? fixedOfQuery(s.query, s.path, [], [])
 						: undefined
 			if (fixed !== undefined) {
 				this.fixedOwn.set(s.alias, fixed)
+			}
+			if (s.kind === "cte") {
+				this.cteSources.add(s.alias)
 			}
 			const stacked =
 				s.kind === "table" && s.form === "stacked" ? stackedFixed(s.inner, "c_b") : undefined

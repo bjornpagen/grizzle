@@ -55,7 +55,7 @@ export const aMemberWhoseKeyARowAnotherReadFindsHoldsBorrowsAtThatRowsFieldLearn
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
 				original:
-					'\t\treturn field === undefined ? undefined : { kind: "column", of: source, field }\n',
+					'\t\treturn field === undefined ? undefined : { kind: "column", of: source, field, via: [] }\n',
 				replacement: "\t\treturn undefined\n",
 				why: "A derived table's column carries no stored table's column: the session's package, projected through the derived tables a match lowers to, binds the documents' read to the derived table's rows, one group per row."
 			},
@@ -68,7 +68,7 @@ export const aMemberWhoseKeyARowAnotherReadFindsHoldsBorrowsAtThatRowsFieldLearn
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\t\t!bound.every((b) => onceAt(at, reads, b.by))\n",
+				original: "\t\t!bound.every((b) => onceAt(at, reach, reads, b.by))\n",
 				replacement: "\t\ttrue\n",
 				why: "No read outside every unit is an immutable fact at a learned key: the grant read at the account's person is a read without a borrow (MR-OPS-GAPS G5)."
 			},

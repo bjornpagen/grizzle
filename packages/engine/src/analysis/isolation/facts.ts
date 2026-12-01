@@ -177,8 +177,12 @@ export type SiteCore = number | "site" | undefined
  *   one row the call holds once (`rows`), else one per row, which another call's rows may split, some seen and some
  *   missed;
  * - `proposed`: a column of the row an ON CONFLICT proposes (EXCLUDED's) that carries none of those, one per row;
- * - `stored`: a field of the row another read of the same body finds, by that read's place in its body's `reads`
- *   (BodyFacts) and the field: a value no binding of the call holds, the row that read finds holds it.
+ * - `stored`: a field of the row another read of the statement finds, by the field and that read's place: the query
+ *   CTE uses it is reached through from the body the binding stands in (`uses`, each by its place in the `uses` of the
+ *   body the one before it reaches, none for a read of that body itself), and its place in the `reads` of the body they
+ *   reach (BodyFacts): a value no binding of the call holds, the row that read finds holds it. A query CTE's column
+ *   carries such a field where it is that read's column itself, through the CTE's targets and the derived tables and
+ *   CTEs beneath them, as a derived table's does; a set operation's or an aggregate's column carries none.
  */
 export type Binding =
 	| KeySource
@@ -190,7 +194,12 @@ export type Binding =
 			readonly rows: "one" | "many"
 	  }
 	| { readonly kind: "proposed"; readonly column: string }
-	| { readonly kind: "stored"; readonly read: number; readonly field: string }
+	| {
+			readonly kind: "stored"
+			readonly uses: ReadonlyArray<number>
+			readonly read: number
+			readonly field: string
+	  }
 
 /** One field a read binds, by its name, and what it is bound to (Binding). */
 export interface FieldBinding {
@@ -252,7 +261,7 @@ export const bindingText = (b: Binding): string => {
 		case "proposed":
 			return `excluded.${b.column}`
 		case "stored":
-			return `read ${b.read}.${b.field}`
+			return `read ${[...b.uses.map((u) => `use ${u}`), b.read].join(" ")}.${b.field}`
 	}
 }
 

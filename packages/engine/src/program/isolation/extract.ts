@@ -232,11 +232,18 @@ interface Bound {
  * What a column a read's conditions bind is bound to as the walk finds it: a binding the call holds or its own rows
  * carry (CallBinding); or a column of a stored table's source in scope, or one an own source carries up from such a
  * source its query reads, that is a field (`column`, by the field), which the body's facts resolve to that source's read
- * (Binding `stored`). A column of no field carries nothing up: an own source's is the own column itself.
+ * (Binding `stored`), through `via`, the query CTEs' sources it is carried up through, the reader's outermost, none for
+ * a source the body itself reads or a derived table of it does. A column of no field carries nothing up: an own
+ * source's is the own column itself.
  */
 type BoundTo =
 	| CallBinding
-	| { readonly kind: "column"; readonly of: Stored; readonly field: string }
+	| {
+			readonly kind: "column"
+			readonly of: Stored
+			readonly field: string
+			readonly via: ReadonlyArray<FromSource>
+	  }
 
 /**
  * What a CTE name refers to: a query, read where a source names it, under the scope, the CTEs and the privileges
@@ -846,7 +853,8 @@ const namedIn = (
 /**
  * The binding each column of an own source carries (OwnRows `bound`), none where it carries none: a context's its
  * claim, a relation input's its field, a derived table's what its query carries, and a query CTE's what its query
- * carries but a stored table's column, whose read stands in the CTE's own body, which no read of the reader's names.
+ * carries, a stored table's column through the CTE's source (BoundTo `via`), whose read stands in the CTE's own body,
+ * which the reader reaches through its use of the CTE.
  */
 const ownColumns = (
 	source: FromSource,
@@ -886,9 +894,10 @@ const ownColumns = (
 	return source.kind === "derived"
 		? carried
 		: new Map(
-				[...carried].flatMap(([column, by]): ReadonlyArray<readonly [string, BoundTo]> =>
-					by.kind === "column" ? [] : [[column, by]]
-				)
+				[...carried].map(([column, by]): readonly [string, BoundTo] => [
+					column,
+					by.kind === "column" ? { ...by, via: [source, ...by.via] } : by
+				])
 			)
 }
 
@@ -941,7 +950,7 @@ const carriedBinding = (
 	const source = named.get(u.table)
 	if (source?.kind === "stored") {
 		const field = source.field(u.column)
-		return field === undefined ? undefined : { kind: "column", of: source, field }
+		return field === undefined ? undefined : { kind: "column", of: source, field, via: [] }
 	}
 	if (source?.kind !== "own") {
 		return undefined
@@ -958,10 +967,16 @@ const carriedBinding = (
 const callOf = (by: BoundTo | undefined): CallBinding | undefined =>
 	by === undefined || by.kind === "column" ? undefined : by
 
-/** Whether two carried bindings bind one value: one call binding (sameBinding), or one column of one stored source. */
+/** Whether two carried bindings bind one value: one call binding (sameBinding), or one column of one stored source,
+ * carried through the same sources. */
 const sameBoundTo = (a: BoundTo, b: BoundTo): boolean =>
 	a.kind === "column" || b.kind === "column"
-		? a.kind === "column" && b.kind === "column" && a.of.at === b.of.at && a.field === b.field
+		? a.kind === "column" &&
+			b.kind === "column" &&
+			a.of.at === b.of.at &&
+			a.field === b.field &&
+			a.via.length === b.via.length &&
+			a.via.every((v, i) => v === b.via[i])
 		: sameBinding(a, b)
 
 /**
@@ -1095,6 +1110,9 @@ export class Walk<Top extends Arrival> {
 	readonly probes: Array<WalkProbe<number | Top>> = []
 	readonly cores: Array<ReadonlyArray<RowSource>> = []
 	readonly uses: Array<CteUse> = []
+	/** The use of a query CTE's instance each of its sources reads it through, by its place in `uses`, and the walk of
+	 * the instance's query, which a column the source carries up from a stored table's source is that source's read in. */
+	readonly through = new Map<FromSource, CteThrough>()
 	readonly #statement: Statement
 	readonly #arrival: Feeds
 	readonly #feeding: Array<ReadonlyArray<number>> = []
@@ -1578,8 +1596,15 @@ export class Walk<Top extends Arrival> {
 			case "metRows":
 				return this.#cteRead(source.proposed, beneath)
 			case "cte":
-			case "enclosing":
-				return this.#cteRead(source.name, beneath)
+			case "enclosing": {
+				const rows = this.#cteRead(source.name, beneath)
+				const [row] = rows
+				const walk = this.#statement.walkOf(source.name, beneath)
+				if (row?.kind === "use" && walk !== undefined) {
+					this.through.getOrInsert(source, { use: row.use, walk })
+				}
+				return rows
+			}
 			case "transition":
 				return []
 			case "derived": {
@@ -2023,6 +2048,15 @@ export class Statement {
 	}
 
 	/**
+	 * The walk of the query CTE a source names `name` where `c` stands, read as a source there reads it (instance), none
+	 * for a CTE of the call's own rows.
+	 */
+	walkOf(name: string, c: Context): Walk<"site"> | undefined {
+		const ref = c.ctes.get(name)
+		return ref?.kind === "query" ? this.#template(name, ref, c.polarity, c.counted).walk : undefined
+	}
+
+	/**
 	 * The walk of `cte`'s query at `polarity` and `counted` (Template), walked once: from no probe and outside every core
 	 * of its own, seeing the CTEs its WITH defines and `name` as the call's own rows of its recursion, its reads feeding
 	 * and its probes gating the site's writes.
@@ -2084,7 +2118,7 @@ const ownBinding = (scope: Scope, table: string, column: string): BoundTo | unde
 	switch (named.kind) {
 		case "stored": {
 			const field = named.field(column)
-			return field === undefined ? undefined : { kind: "column", of: named, field }
+			return field === undefined ? undefined : { kind: "column", of: named, field, via: [] }
 		}
 		case "metRows":
 			return { kind: "own", alias: table, column, rows: "many" }
@@ -2226,14 +2260,17 @@ const statementFacts = (
 	const relation = (t: ObjectName): string => names.relationOf(t) ?? `?${printObjectName(t)}`
 	/**
 	 * What a read's column is bound to as its body's facts state it (Binding): a stored table's field resolved to its
-	 * source's read among `body`'s; none where no read of the body is that source's, a CTE's query's or another body's.
+	 * source's read, among `body`'s or a query CTE's it reads, through the CTEs' sources it is carried up through
+	 * (storedPlace); none where no read of the body it reaches is that source's.
 	 */
 	const resolved = (body: Body, by: BoundTo): Binding | undefined => {
 		if (by.kind !== "column") {
 			return by
 		}
-		const read = body.places.get(by.of.at)
-		return read === undefined ? undefined : { kind: "stored", read, field: by.field }
+		const place = storedPlace(body, by.of.at, by.via)
+		return place === undefined
+			? undefined
+			: { kind: "stored", uses: place.uses, read: place.read, field: by.field }
 	}
 	/** The fields of `rel` a read's bound columns are, each with what it is bound to, in `body` (resolved); none for a
 	 * column of no field, a law column, or a binding its body cannot state. */
@@ -2355,10 +2392,41 @@ const nestedAt = (instance: Instance, place: number): number => {
 	return at
 }
 
-/** A body's walk as its facts read it back: every read it found, and the place of each stored table's source's read. */
+/** A body's walk as its facts read it back: every read it found, the place of each stored table's source's read, and
+ * the use and walk of each query CTE its sources read (Walk `through`). */
 interface Body {
 	readonly found: ReadonlyArray<Found>
 	readonly places: ReadonlyMap<StoredAt, number>
+	readonly through: ReadonlyMap<FromSource, CteThrough>
+}
+
+/** A source's read of a query CTE (Walk `through`): its use, by its place in its body's `uses`, and the walk of the
+ * instance's query it reads. */
+interface CteThrough {
+	readonly use: number
+	readonly walk: Body
+}
+
+/**
+ * The place of the read of the stored table's source `at` that a column carried up through the query CTEs' sources
+ * `via` is, from `body` (Binding `stored`): the uses it is reached through, and its place in the body they reach; none
+ * where no read of that body is that source's.
+ */
+const storedPlace = (
+	body: Body,
+	at: StoredAt,
+	via: ReadonlyArray<FromSource>
+): { readonly uses: ReadonlyArray<number>; readonly read: number } | undefined => {
+	const [first, ...rest] = via
+	if (first === undefined) {
+		const read = body.places.get(at)
+		return read === undefined ? undefined : { uses: [], read }
+	}
+	const hop = body.through.get(first)
+	const inner = hop === undefined ? undefined : storedPlace(hop.walk, at, rest)
+	return hop === undefined || inner === undefined
+		? undefined
+		: { uses: [hop.use, ...inner.uses], read: inner.read }
 }
 
 /** A read a walk found as its facts state it, and the writes its rows feed as the walk recorded them (Feeds). */
