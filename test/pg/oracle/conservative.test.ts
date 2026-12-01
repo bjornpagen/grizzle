@@ -17,42 +17,31 @@
  * Features: the situations below, every operator kind among them, and each decline of the reference, rated.
  */
 import { type Budget, ReplayToken } from "@bjornpagen/testing/property"
-import { conservativeAgreement } from "#test/pg/oracle/conservative.fixtures.ts"
+import {
+	conservativeAgreement,
+	conservativeSituations
+} from "#test/pg/oracle/conservative.fixtures.ts"
 import { denseQueryCaseGen } from "#test/pg/oracle/support.ts"
 import { defaultGenConfig, queryCaseGen } from "#test/support/oracle/gen/case.ts"
 
 /**
- * Its search budget: the fewest runs at which each kill it declares still fails a witness, the cull rule's measure
- * (grizzle main, 2026-11-23).
+ * Its witness budget: one floor case, and a steered case per situation, each aimed at it.
  *
- * @limitKind measured
+ * @limitKind derived
  * @owner test/pg/oracle/conservative.test.ts generated
  * @unit cases
- * @scope one search of this property: `runs` cases of its rotating stream and a quarter of them, rounded up, of its
- *   floor stream; `steered` the most its steered phase runs while a required situation is unreached
- * @evidence `toolchain-test kills` and `toolchain-test run` of test/pg/oracle's test files at TEST_SEED=2219874524 (a
- *   property's witnesses, its kept cases, floor and steered phase, are fixed by its identity, the same on every
- *   seed), each killed kill's failing witness printed by an uncommitted line in vendor/toolchain's
- *   mutate/commands.ts; the logs kills0.log (the pre-conversion budgets), run1.log, kills2.log, run3.log, kills4.log,
- *   v1at5.log, fs5.log, fs9.log, fs13.log and run5.log in ~/.cache/grizzle/CULL-ORACLE-out on cassowary, uncommitted
- * @observed 2026-11-23 03:12 to 04:36 UTC
- * @environment cassowary, Ubuntu 26.04 on arm64 in AWS, 64 cores and 247 GiB, load average 130 to 410 from other
- *   lanes; vendor/toolchain 2cc48172; the budgets measured on grizzle f87b2aaab with 47748474c's change and verified
- *   on dff9200ef (run5.log, every property green and every kill killed); lane CULL-ORACLE's in-memory family of two
- *   PostgreSQL 19 members
- * @workload its witnesses with each of its two kills applied, every kill on workers of its own, and its full run, at
- *   runs 2000, 45, 41 and 1, steered 2000
- * @result runs 2000 (pre-conversion): the anti-join kill fails floor case 11, the dag-digest kill floor case 5; runs
- *   45: both killed, its situations reached with 208 steered cases, 265 cases in all; runs 41: steered case 25 and
- *   floor case 5; runs 1: both killed, 96 steered, 98 cases in all where f1bf91a2f's gate ran 2,025
- * @decision runs 1, the fewest that keeps a floor case and a fresh one each run and the fewest cases in all. steered
- *   stays its pre-conversion 2000: the phase stops once every required situation is reached, so a green run spends
- *   only its need, 96 here, and the cap only bounds a run whose situation went unreached
- * @revalidate a change of its generator, its check or a kill's file, a kill added, or a change of how the testing
- *   library draws a floor or steered case; the kill gate (toolchain-test kills, affected) reports a kill that
- *   survives
+ * @scope one search of this property: `floor` cases of its floor stream; `steered` the most its steered phase runs
+ *   while a required situation is unreached
+ * @derivation floor 1, unchanged: the cull rule's measure (grizzle main, 2026-11-23, lane CULL-ORACLE) found 1 keeps a
+ *   floor case each run, and the floor is no coverage of a situation. steered, one case per situation: each steered
+ *   case reaches the situation its turn aims at on every draw (conservative.fixtures.ts conservativeAims, a total map
+ *   over the situations, so a situation with no aim does not compile), and the runner's turns aim a window's cases at
+ *   distinct pending situations, so no situation is pending after as many steered cases as there are situations, where
+ *   the steered phase ran to the measured 2,000 cap while the population drew a relation's -0 or its supplementary
+ *   text rarely. Its two kills fail an aim on every draw: the anti-join's reads a nonempty left side, which a semi-join
+ *   in its place answers otherwise
  */
-const generatedBudget: Budget = { floor: 1, steered: 2000 }
+const generatedBudget: Budget = { floor: 1, steered: conservativeSituations.length }
 
 /**
  * Its search budget: the fewest runs at which each kill it declares still fails a witness, the cull rule's measure
@@ -78,14 +67,13 @@ const generatedBudget: Budget = { floor: 1, steered: 2000 }
  * @result runs 2000 (pre-conversion): the gen/ops.ts kill fails floor case 343; runs 1373 (a floor of 344): killed,
  *   its situations reached on the floor, 1,717 cases in all where f1bf91a2f's gate ran 2,500; runs 1369 (a floor of
  *   343): it survives, every witness passing
- * @decision runs 1373, the fewest whose floor holds case 343. steered stays its pre-conversion 2000: the phase stops
- *   once every required situation is reached, so a green run spends only its need, none here, and the cap only bounds
- *   a run whose situation went unreached
+ * @decision floor 344, the fewest that holds case 343. steered, derived, not measured: one case per situation, each
+ *   steered case reaching the situation its turn aims at on every draw (conservative.fixtures.ts conservativeAims)
  * @revalidate a change of its generator, its check or a kill's file, a kill added, or a change of how the testing
  *   library draws a floor or steered case; the kill gate (toolchain-test kills, affected) reports a kill that
  *   survives
  */
-const denseBudget: Budget = { floor: 344, steered: 2000 }
+const denseBudget: Budget = { floor: 344, steered: conservativeSituations.length }
 
 /** The conservative lowering agrees with the reference evaluator on generated cases, raw text sets, no repeated row. */
 export const generated = conservativeAgreement(
