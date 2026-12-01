@@ -19,7 +19,7 @@ import { element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, String as Str } from "effect"
 import { trusted } from "#compiler/core/trusted.ts"
-import type { MemberAt } from "#compiler/runtime/write/binding.ts"
+import type { ArrayMemberAt } from "#compiler/runtime/write/binding.ts"
 import { sharedChecksBacked } from "#compiler/write/program/decide.ts"
 
 type Shape = "drawable" | "a put member" | "two strata" | "a relation parameter"
@@ -53,14 +53,14 @@ const writtenBox: Gen<Written> = (source) => ({
 
 type Feature = "refused" | "compiled" | Shape | Check
 
-const member = (op: MemberAt["op"], stratum: number): MemberAt => ({
+const member = (op: ArrayMemberAt["op"], stratum: number): ArrayMemberAt => ({
 	slot: `slot ${stratum}`,
 	stratum,
 	op,
 	relation: "Entry"
 })
 
-const membersOf = (shape: Shape): ReadonlyArray<MemberAt> => {
+const membersOf = (shape: Shape): ReadonlyArray<ArrayMemberAt> => {
 	switch (shape) {
 		case "drawable":
 		case "a relation parameter":

@@ -22,7 +22,7 @@
 import { unicodeLower } from "@bjornpagen/grizzle-text/text"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { element, finite, type Gen } from "@bjornpagen/testing/gen"
+import { finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import { jsonText } from "#compiler/core/trusted.ts"
@@ -35,6 +35,7 @@ import {
 	lowerModel,
 	lowerSql,
 	lowerTableSql,
+	planeBounds,
 	lowerTerms,
 	type Lowered,
 	referenceText,
@@ -69,36 +70,50 @@ const agrees = (
 	}
 }
 
-/** The one case of the table's comparison: every code point at once. */
-const everyCodePoint: Gen<"every code point"> = element(["every code point"] as const)
+/** A plane of Unicode, each of its 17. */
+const planes = int(0, 16)
+
+/** Whether a plane's table lowers any code point of it. */
+type PlaneFeature =
+	| "a plane some code point of which lowers"
+	| "a plane none of whose code points lowers"
 
 /** The batch's JSON, each case's text and set by its place. */
 const batchJson = (cases: ReadonlyArray<CaseTrimCase>): string =>
 	jsonText(Arr.map(cases, (c, ord) => ({ ord, t: c.text, c: c.chars })))
 
 /**
- * The host's lowercase table is the server's over every code point: the code points PostgreSQL 19's lower under
- * pg_c_utf8 moves, and where it moves each, are exactly unicodeLower's.
+ * The host's lowercase table is the server's over every code point, plane by plane: the code points of each plane
+ * PostgreSQL 19's lower under pg_c_utf8 moves, and where it moves each, are exactly unicodeLower's there.
  *
  * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
 export const theHostsLowercaseTableIsPostgreSQL19sOverEveryCodePoint = property.exhaust(
-	finite(everyCodePoint),
+	finite(planes),
 	{
 		needs: { tx: Substrate.rolledBack(baseSubstrate) },
-		situations: ["every code point"] satisfies ReadonlyArray<Reached<"every code point">>,
+		situations: [
+			"a plane some code point of which lowers",
+			"a plane none of whose code points lowers"
+		] satisfies ReadonlyArray<Reached<PlaneFeature>>,
 		check:
-			({ tx }, k: Case<"every code point">) =>
-			(situation) =>
+			({ tx }, k: Case<PlaneFeature>) =>
+			(plane) =>
 				Effect.gen(function* () {
-					k.note(situation)
+					const [low, high] = planeBounds(plane)
+					const host = Arr.filter([...unicodeLower], ([point]) => point >= low && point <= high)
+					k.note(
+						host.length === 0
+							? "a plane none of whose code points lowers"
+							: "a plane some code point of which lowers"
+					)
 					const { session } = yield* tx
-					const rows = yield* session.values(lowerTableSql, [])
+					const rows = yield* session.values(lowerTableSql(plane), [])
 					const server = new Map(Arr.map(rows, (row) => [Number(row[0]), Number(row[1])] as const))
 					assert.equal(
 						server.size,
-						unicodeLower.size,
-						"as many code points lowered as the table holds"
+						host.length,
+						`as many code points of plane ${String(plane)} lowered as the table holds there`
 					)
 					for (const [point, lower] of server) {
 						assert.equal(unicodeLower.get(point), lower, `U+${point.toString(16)}'s lowercase`)
@@ -108,7 +123,7 @@ export const theHostsLowercaseTableIsPostgreSQL19sOverEveryCodePoint = property.
 			kind: "specification",
 			name: "PostgreSQL 19's lower under pg_c_utf8 over each code point"
 		},
-		box: "every code point of U+0001 to U+10FFFF but the surrogates",
+		box: "every plane of Unicode, each code point of U+0001 to U+10FFFF but the surrogates",
 		kept: [],
 		kills: [
 			{

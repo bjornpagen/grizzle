@@ -483,7 +483,9 @@ export class StatementParams<in out Own extends OwnParamSlot> {
 
 /** Whether two lock kinds are one: a unit's by its name, a series' by its relation's. */
 const sameLock = (a: BorrowLock, b: BorrowLock): boolean =>
-	a.kind === "unit" ? b.kind === "unit" && a.unit === b.unit : b.kind === "series" && a.relation === b.relation
+	a.kind === "unit"
+		? b.kind === "unit" && a.unit === b.unit
+		: b.kind === "series" && a.relation === b.relation
 
 /** The placeholders of one write statement: its declared parameters', its member slots' and its nested rows' arrays,
  * and its lock kinds' ranks. */
@@ -1237,24 +1239,6 @@ export class LowerContext {
 					"UnsupportedOperation",
 					at,
 					`the nested rows of ${relation} in stratum ${stratum} outside a write statement that fills them`
-				)
-		}
-	}
-
-	/**
-	 * The rank placeholder of the lock kind `lock` (WriteParams rank). A rank is a write's borrow statement's: outside a
-	 * write statement, which fills it, it is UnsupportedOperation.
-	 */
-	lockRank(lock: BorrowLock, at: string): Expr {
-		const statement = this.#shared.statement
-		switch (statement.kind) {
-			case "write":
-				return statement.params.rank(lock)
-			case "query":
-				return refuseStep(
-					"UnsupportedOperation",
-					at,
-					"a lock rank outside a write statement that fills it"
 				)
 		}
 	}

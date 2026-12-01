@@ -157,7 +157,9 @@ export const theInstallationsOrderRanksEveryDeclaredUnitAfterTheOrderItsMembersA
 					(u) => !placed.has(`unit ${u}`)
 				)
 				c.note(
-					rest.length > 0 ? "a declared unit no member borrows ranked" : "every declared unit borrowed"
+					rest.length > 0
+						? "a declared unit no member borrows ranked"
+						: "every declared unit borrowed"
 				)
 				assert.deepEqual(
 					Arr.map(succeeded(got, "the installation's order"), lockName),
@@ -173,7 +175,8 @@ export const theInstallationsOrderRanksEveryDeclaredUnitAfterTheOrderItsMembersA
 		kills: [
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: '\t\t\t\t\t\tplaced.has(lockName({ kind: "unit", unit })) ? [] : [{ kind: "unit", unit }]\n',
+				original:
+					'\t\t\t\t\t\tplaced.has(lockName({ kind: "unit", unit })) ? [] : [{ kind: "unit", unit }]\n',
 				replacement: "\t\t\t\t\t\t[]\n",
 				why: "The installation ranks only the kinds some member borrows: an ad-hoc ChangeSet served beside them that borrows another declared unit is refused UnrankedLock (test/pg/adapter/second-call, unit Row)."
 			}

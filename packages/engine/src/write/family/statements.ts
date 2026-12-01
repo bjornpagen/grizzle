@@ -187,7 +187,6 @@ export interface LaidRows {
 	readonly columns: NonEmptyReadonlyArray<string>
 }
 
-
 /**
  * A member relation's INSERT as its gate reads it: its relation, its row layout, its unique objects, and what it refuses
  * a conflict at each object as (write/family/additions.ts memberRefusal). It is a plain INSERT of rows no stored row

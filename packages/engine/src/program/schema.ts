@@ -440,7 +440,9 @@ const readsWhole = (world: ArtifactsWorld): ((relation: string) => boolean) => {
 		return () => true
 	}
 	const whole = new Set<string>(
-		[...world.named.owned.writes.values()].flatMap((w) => (w.kind === "whole" ? [w.relation.name] : []))
+		[...world.named.owned.writes.values()].flatMap((w) =>
+			w.kind === "whole" ? [w.relation.name] : []
+		)
 	)
 	return (relation) => whole.has(relation)
 }

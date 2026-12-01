@@ -503,7 +503,8 @@ export const theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRo
 			},
 			{
 				file: "packages/grizzle/src/adapter/apply/run.ts",
-				original: 'runFramed(session, { ...frame, immediate: nothingImmediate, end: "ROLLBACK" }, [',
+				original:
+					'runFramed(session, { ...frame, immediate: nothingImmediate, end: "ROLLBACK" }, [',
 				replacement: "runFramed(session, frame, [",
 				why: "The diagnosis of a refusal at COMMIT ends as the write's own flight does, with COMMIT, where it ends ROLLBACK: an unlawful write a deferred foreign key refuses at COMMIT, such as an owner the owner-into-members law leaves with no member, sends a second flight that tries to commit the write's statements again, which the one-flight judge refuses as a diagnosis not ending ROLLBACK, if the shell has not already died on the COMMIT the diagnosis met."
 			}

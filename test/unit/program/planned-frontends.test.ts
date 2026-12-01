@@ -160,11 +160,7 @@ export const aLoginServedOverItsPlansFrontEndsCompilesWhatItCompilesWithNone = p
 					const planned = over.get(name)
 					const compiled = alone.get(name)
 					assert.ok(planned !== undefined && compiled !== undefined, `role ${name} compiled`)
-					assert.equal(
-						planned.members.size,
-						compiled.members.size,
-						`${name}'s members`
-					)
+					assert.equal(planned.members.size, compiled.members.size, `${name}'s members`)
 					for (const [program, variants] of planned.members) {
 						const other = compiled.members.get(program)
 						assert.ok(other !== undefined, `${program} compiled alone`)

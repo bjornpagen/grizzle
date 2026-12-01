@@ -1196,7 +1196,6 @@ const boundColumn = (inner: string, c: ProbeColumn): Expr => ({
 	schema: c.schema
 })
 
-
 /** What follows a probe's WHERE: a key's LIMIT 1, its bound rows' OFFSET 0, a group's ORDER BY over its order columns, a group's last row's
  * ORDER BY them descending and LIMIT 1. */
 const probeTail = (inner: string, by: ProbeBy): string => {

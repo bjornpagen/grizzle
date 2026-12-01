@@ -8,14 +8,14 @@ import { encodeFailure, factPlace, slotPlace } from "#compiler/codec/fault.ts"
 import type { EncodingFailure } from "#compiler/core/errors.ts"
 import { hostRead } from "#compiler/core/host.ts"
 import { isList, isPlainRecord } from "#compiler/core/record.ts"
-import type { MemberAt } from "#compiler/runtime/write/binding.ts"
+import type { ArrayMemberAt } from "#compiler/runtime/write/binding.ts"
 
 /** An array member of a served change: the name of the member slot its facts travel in, the op that adds it and the
  * relation it writes as the ChangeSet names it, the keys a call gives its facts under. No two of a served change's array
  * members are of one op and one relation (write/program/served-members.ts servedMembers). */
 export interface ArrayMember {
 	readonly slot: string
-	readonly op: MemberAt["op"]
+	readonly op: ArrayMemberAt["op"]
 	readonly relation: string
 }
 

@@ -447,13 +447,13 @@ export const ownBuild = { kind: "own" } as const
 export const buildStatement = <B extends Built<WriteResult>, T extends StatementText>(
 	w: StatementWriting<T>,
 	sharing: Sharing<B, T>,
-	build: (supply: NameSupply) => B
+	build: (supply: NameSupply, params: WriteParams) => B
 ): B & Pick<WriteStatement<WriteResult, T>, "sql" | "params"> => {
 	const make = (): Made<B, T> => {
 		const supply = new NameSupply(w.start)
 		const placeholders = new WriteParams()
 		w.cx.beginWriteStatement(supply, placeholders)
-		const built = build(supply)
+		const built = build(supply, placeholders)
 		return {
 			built,
 			params: Object.freeze([...placeholders.slots]),

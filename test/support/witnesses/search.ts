@@ -9,7 +9,7 @@
  * cases it draws is the length of the shortest prefix of its stream reaching them all, derived, never stated. For each
  * situation it keeps the reaching case whose printing (JSON) is shortest, then least by its text, so the witness is a
  * function of the space, the check and the label alone, and a rerun writes the same file byte for byte
- * (test/unit/witnesses/write.child.ts, the one writer of every witnesses module). A check that draws on its case's tape (a
+ * (each tier's writer, test/unit/witnesses/write.child.ts and test/pg/witnesses/write.child.ts, writeModules). A check that draws on its case's tape (a
  * put's row) is run under every one of its draws (the toolchain's enumerate.ts, each draw's every value), and a case
  * reaches what it notes under all of them, so a witness reaches its situation whatever its run draws. A case the check
  * fails fails the search: a witness is a passing case.
@@ -22,9 +22,10 @@ import { type Aimed, aimed, constant, type Gen } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { caseSeed, floorSeed, wordsOf } from "@bjornpagen/testing/random"
 import { generate, randomChooser, recorder, type Source } from "@bjornpagen/testing/source"
-import { Array as Arr, Effect, Option, Order, String as Str } from "effect"
+import { Array as Arr, Console, Effect, FileSystem, Option, Order, String as Str } from "effect"
 import type { Json } from "#compiler/core/canonical.ts"
 import { jsonText, trusted, trustedJson } from "#compiler/core/trusted.ts"
+import { run, runOptions } from "#test/support/process.ts"
 
 /**
  * A witnesses table: each distinct witness once, in `cases`, and each situation's witness by the situation's key
@@ -162,9 +163,7 @@ export const witnessAim = <A, F extends string>(
 	const place = table.situations[keyOf(situation)]
 	const witness = place === undefined ? undefined : table.cases[place]
 	if (witness === undefined) {
-		throw new Error(
-			`${module}: no witness for ${keyOf(situation)}; rerun test/unit/witnesses/write.child.ts`
-		)
+		throw new Error(`${module}: no witness for ${keyOf(situation)}; rerun the writer its doc names`)
 	}
 	return constant(witness)
 }
@@ -236,16 +235,20 @@ const jsdoc = (text: string, indent: number): string => {
 const distinctOf = (found: ReadonlyArray<Found>): ReadonlyArray<Found> =>
 	Arr.dedupeWith(found, (a, b) => a.printed === b.printed)
 
-/** A distinct witness's entry: its comment, naming its place in the stream and all it reaches, and its value. */
-const caseEntryOf = (found: Found): string =>
-	`${jsdoc(`case ${found.index} of the search's stream; it reaches ${Arr.join(found.notes, "; ")}.`, 2)}\n\t\t${found.printed},`
+/** A distinct witness's entry: its value alone, an array element no comment documents; each situation's entry names it. */
+const caseEntryOf = (found: Found): string => `\t\t${found.printed},`
 
-/** A situation's entry: its comment, naming the situation and its witness, and the witness's place in `cases`. */
+/**
+ * A situation's entry: its comment, naming the situation, its witness's place in the stream and all else the witness
+ * reaches, and the witness's place in `cases`.
+ */
 const situationEntryOf = (distinct: ReadonlyArray<Found>, found: Found): string => {
 	const place = Arr.findFirstIndex(distinct, (d) => d.printed === found.printed).pipe(
 		Option.getOrThrow
 	)
-	return `${jsdoc(`${found.key}: case ${found.index} of the search's stream, the shortest reaching it.`, 2)}\n\t\t${jsonText(found.key)}: ${place},`
+	const also = Arr.filter(found.notes, (note) => note !== found.key)
+	const reaches = also.length === 0 ? "" : `; it also reaches ${Arr.join(also, "; ")}`
+	return `${jsdoc(`${found.key}: case ${found.index} of the search's stream, the shortest reaching it${reaches}.`, 2)}\n\t\t${jsonText(found.key)}: ${place},`
 }
 
 /** A table's text: its distinct witnesses, then each situation's place among them. */
@@ -268,7 +271,7 @@ const tableText = (t: WitnessTable, found: ReadonlyArray<Found>): string => {
 }
 
 /** A witnesses module's text as its writer writes it, before oxfmt formats it, and what each table's search drew. */
-export const moduleText = (
+const moduleText = (
 	m: WitnessModule,
 	writer: string
 ): Readonly<{ text: string; drawn: ReadonlyArray<string> }> => {
@@ -298,3 +301,27 @@ export const moduleText = (
 	)
 	return { text, drawn }
 }
+
+/**
+ * Writes `modules` as `writer` writes them (moduleText), each table's searches logged, then formats them by oxfmt: a
+ * tier's writer's whole run.
+ */
+export const writeModules = (modules: Arr.NonEmptyReadonlyArray<WitnessModule>, writer: string) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		for (const m of modules) {
+			const { text, drawn } = moduleText(m, writer)
+			yield* fs.writeFileString(m.path, text)
+			for (const line of drawn) {
+				yield* Console.log(line)
+			}
+		}
+		const formatted = yield* run(
+			"pnpm",
+			["exec", "toolchain-oxfmt", ...Arr.map(modules, (m) => m.path)],
+			runOptions
+		)
+		if (formatted.status !== 0) {
+			return yield* Effect.die(new Error(`oxfmt failed: ${formatted.stderr}`))
+		}
+	})

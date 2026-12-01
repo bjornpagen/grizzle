@@ -48,11 +48,11 @@ import { snapshotGuardName } from "#compiler/physical/ddl/ledger.ts"
 import { levelChain, type RowDecoder } from "#compiler/plan/common.ts"
 import { servedSnapshot, snapshotResolver } from "#compiler/plan/serve.ts"
 import type { WriteStepResult } from "#compiler/runtime/write/steps.ts"
-import { borrowFunctionName } from "#compiler/write/borrow/function.ts"
 import type { Insert, SqlStatement, With } from "#compiler/sql/ast.ts"
 import { identityHooks, transformStatement } from "#compiler/sql/transform.ts"
 import type { ParamMap } from "#compiler/types/core/phantom.ts"
 import type { AnyLogin, AnyLoginRole } from "#compiler/types/schema/world.ts"
+import { borrowFunctionName } from "#compiler/write/borrow/function.ts"
 import {
 	isChangeSetValue,
 	type ParsedChangeSet,
@@ -179,13 +179,7 @@ const servedRoleOf = (
 			)
 		)
 		const artifacts = yield* fromEngine(
-			artifactsUnder(
-				owned.base,
-				snapshot.codes,
-				snapshot.derived,
-				{ kind: "analyzed" },
-				new Set()
-			)
+			artifactsUnder(owned.base, snapshot.codes, snapshot.derived, { kind: "analyzed" }, new Set())
 		)
 		const roles = yield* Effect.mapError(
 			loginRoles(

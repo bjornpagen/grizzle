@@ -285,7 +285,8 @@ export const aCallWhoseParamsHoldAKeyItsMemberDeclaresNoParameterOfIsRefusedAsIn
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original: '\t\tcase "constant":\n\t\t\treturn { kind: "source", source: by }\n',
-				replacement: '\t\t\treturn { kind: "source", source: by }\n\t\tcase "constant":\n\t\t\treturn undefined\n',
+				replacement:
+					'\t\t\treturn { kind: "source", source: by }\n\t\tcase "constant":\n\t\t\treturn undefined\n',
 				why: "A constant keys no lock: the described member reads Seed at slot 0, which binds unit Seeded's key to a literal alone, so generate refuses the role (BorrowRefused) and nothing installs."
 			},
 			{

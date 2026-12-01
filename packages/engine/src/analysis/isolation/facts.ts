@@ -33,10 +33,10 @@ export interface RelationFacts {
 	 */
 	readonly exclusions: ReadonlyArray<ReadonlyArray<string>>
 	/**
-	 * Each law column PostgreSQL generates from one field of the row (GeneratedColumn): a selected side's guarded
+	 * Each law column PostgreSQL generates from one field of the row (GeneratedLawColumn): a selected side's guarded
 	 * term, `CASE WHEN φ THEN f END`, or the field itself.
 	 */
-	readonly generated: ReadonlyArray<GeneratedColumn>
+	readonly generated: ReadonlyArray<GeneratedLawColumn>
 	readonly countedGroups: ReadonlyArray<ReadonlyArray<string>>
 	/** Each family the relation is the member of, by its owner and group (FamilyGroup). */
 	readonly families: ReadonlyArray<FamilyGroup>
@@ -62,7 +62,7 @@ export interface FamilyGroup {
  * holds a value, the row's field holds that value; it holds none (NULL) only where φ fails, and no term of the
  * language is NULL, so a read that binds the column to a value the call holds binds the field to it too.
  */
-export interface GeneratedColumn {
+export interface GeneratedLawColumn {
 	readonly column: string
 	readonly field: string
 }
@@ -224,7 +224,7 @@ export type SiteCore = number | "site" | undefined
  *   carries such a field where it is that read's column itself, through the CTE's targets and the derived tables and
  *   CTEs beneath them, as a derived table's does; a set operation's or an aggregate's column carries none.
  */
-export type Binding =
+export type ReadBinding =
 	| KeySource
 	| {
 			/**
@@ -248,10 +248,10 @@ export type Binding =
 			readonly field: string
 	  }
 
-/** One field a read binds, by its name, and what it is bound to (Binding). */
+/** One field a read binds, by its name, and what it is bound to (ReadBinding). */
 export interface FieldBinding {
 	readonly field: string
-	readonly by: Binding
+	readonly by: ReadBinding
 }
 
 /**
@@ -272,7 +272,7 @@ export const groupFields = (group: ReadGroup): NonEmptyReadonlyArray<string> =>
  * column of an own source of one row; `many`, one per row of the call's own rows, an input's, an own source's of many or a proposed
  * row's; and none (`stored`) for a field of a row another read finds, which no value of the call names.
  */
-export const bindingRows = (b: Binding): "one" | "many" | "stored" => {
+export const bindingRows = (b: ReadBinding): "one" | "many" | "stored" => {
 	switch (b.kind) {
 		case "param":
 		case "context":
@@ -291,10 +291,11 @@ export const bindingRows = (b: Binding): "one" | "many" | "stored" => {
 
 /** Whether two bindings bind one value: the same parameter, context field, input field, own column, proposed column, or
  * field of the read at one place of one body. */
-export const sameBinding = (a: Binding, b: Binding): boolean => bindingText(a) === bindingText(b)
+export const sameBinding = (a: ReadBinding, b: ReadBinding): boolean =>
+	bindingText(a) === bindingText(b)
 
 /** A binding's canonical text, which names its value once: `:name` for a parameter, as a statement spells it. */
-export const bindingText = (b: Binding): string => {
+export const bindingText = (b: ReadBinding): string => {
 	switch (b.kind) {
 		case "param":
 			return `:${b.name}`
@@ -321,12 +322,12 @@ export const bindingText = (b: Binding): string => {
  * among them, by its arms, each its own row sources, every row of the UNION one arm's; or a query CTE's rows, by the
  * place of the body's use of it in `uses`, which come through the rows of the instance it reads (CteFacts.rows).
  */
-export type RowSource =
+export type CoreSource =
 	| { readonly kind: "read"; readonly read: number }
 	| { readonly kind: "core"; readonly core: number }
 	| {
 			readonly kind: "union"
-			readonly arms: NonEmptyReadonlyArray<ReadonlyArray<RowSource>>
+			readonly arms: NonEmptyReadonlyArray<ReadonlyArray<CoreSource>>
 	  }
 	| { readonly kind: "use"; readonly use: number }
 
@@ -353,7 +354,7 @@ export interface CteUse {
 export interface BodyFacts<Core extends SiteCore> {
 	readonly reads: ReadonlyArray<ReadFact>
 	readonly probes: ReadonlyArray<ProbeFact<Core>>
-	readonly cores: ReadonlyArray<ReadonlyArray<RowSource>>
+	readonly cores: ReadonlyArray<ReadonlyArray<CoreSource>>
 	readonly uses: ReadonlyArray<CteUse>
 }
 
@@ -371,7 +372,7 @@ export interface BodyFacts<Core extends SiteCore> {
  * probes in the site's core. A statement's facts so name each query CTE's reads once, however many sites read it.
  */
 export interface CteFacts extends BodyFacts<number | "site"> {
-	readonly rows: ReadonlyArray<RowSource>
+	readonly rows: ReadonlyArray<CoreSource>
 	readonly query: number
 }
 

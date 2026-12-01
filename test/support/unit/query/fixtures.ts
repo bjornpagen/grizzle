@@ -47,8 +47,8 @@ export const DocumentEmbedding = relation(
 	["document", "revision"]
 )
 
-export const Search = schema(
-	"Search",
+export const SearchSchema = schema(
+	"SearchSchema",
 	[Document, DocumentCurrent, DocumentEmbedding],
 	[
 		contained(on(DocumentCurrent, "document"), on(Document, "id")),

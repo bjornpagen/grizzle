@@ -1123,14 +1123,7 @@ export const observed = (
 })
 
 /** The SQLSTATEs a drawn refusal carries: none a stale name, none that ends the session. */
-export const refusalStates = [
-	"23505",
-	"23000",
-	"40P01",
-	"22012",
-	"42501",
-	"40Z01"
-] as const
+export const refusalStates = ["23505", "23000", "40P01", "22012", "42501", "40Z01"] as const
 
 /** The SQLSTATEs of a FATAL report: an administrator's shutdown or a crash's. */
 export const fatalStates = ["57P01", "57P02"] as const

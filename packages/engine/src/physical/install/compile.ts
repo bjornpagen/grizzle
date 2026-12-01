@@ -16,7 +16,6 @@ import {
 } from "#compiler/core/identity.ts"
 import type { IdentityKind, LawId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
-import type { LawModel } from "#compiler/laws/model/model.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { type Phases, phased } from "#compiler/core/phase.ts"
 import { type Codebook, firstCodebook } from "#compiler/ir/codes.ts"
@@ -29,6 +28,7 @@ import type {
 	InstallationManifest
 } from "#compiler/ir/products.ts"
 import type { RegexRef } from "#compiler/ir/scalar.ts"
+import type { LawModel } from "#compiler/laws/model/model.ts"
 import type { LivePlan } from "#compiler/live/notify.ts"
 import { installCatalog } from "#compiler/physical/access/catalog.ts"
 import { pathOf } from "#compiler/physical/access/paths.ts"

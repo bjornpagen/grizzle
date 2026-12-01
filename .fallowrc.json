@@ -1136,8 +1136,11 @@
 				"allowTypeOnly": ["adapter", "adapter-runtime"]
 			},
 			{
+				// The borrow vocabulary (core/certificate.ts) names a key's constant by the statement's own literal, which the
+				// borrow statement spells again (write/borrow/plan.ts): a type, so naming it couples nothing at run time.
 				"from": "core",
-				"allow": ["browser-core", "dsl-core", "grizzle-text"]
+				"allow": ["browser-core", "dsl-core", "grizzle-text"],
+				"allowTypeOnly": ["sql-printer"]
 			},
 			{
 				// The binding's constant fold (sql/bind.ts foldedConstant) casts and compares constants by PostgreSQL's
@@ -1813,12 +1816,14 @@
 			{
 				"from": "adapter-domain",
 				"allow": ["adapter-runtime", "domain", "grizzle-text", "plan-domain"],
-				"allowTypeOnly": ["types"]
+				"allowTypeOnly": ["browser-core", "dsl-scalar", "types"]
 			},
 			{
+				// The domain facade re-exports the types its parse's and digest's signatures name: a codec fault
+				// (core/errors.ts) and a SHA-256 digest (scalar/values/sha256.ts).
 				"from": "plan-domain",
 				"allow": ["domain"],
-				"allowTypeOnly": ["types"]
+				"allowTypeOnly": ["browser-core", "dsl-scalar", "types"]
 			},
 			{
 				"from": "domain",

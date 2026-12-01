@@ -46,7 +46,11 @@ export type KeySource =
 	| { readonly kind: "param"; readonly name: string }
 	| { readonly kind: "context"; readonly context: string; readonly field: string }
 	| { readonly kind: "input"; readonly parameter: ParamId; readonly field: string }
-	| { readonly kind: "constant"; readonly spelled: string; readonly literal: Extract<Expr, { readonly kind: "literal" }> }
+	| {
+			readonly kind: "constant"
+			readonly spelled: string
+			readonly literal: Extract<Expr, { readonly kind: "literal" }>
+	  }
 
 /**
  * One field of a key with what the call holds it by: the field by its name, and its source, a binding (KeySource) or a

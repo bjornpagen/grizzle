@@ -1,11 +1,6 @@
 import { Array as Arr, Formatter } from "effect"
 import { messageOf } from "#test/support/message.ts"
-import type {
-	Expectation,
-	ScheduleOutcome,
-	StepOutcome,
-	Verdict
-} from "#test/support/schedules/types.ts"
+import type { ScheduleOutcome, StepOutcome, Verdict } from "#test/support/schedules/types.ts"
 import { messageText } from "#test/support/substrate/errors.ts"
 import type { TextRows } from "#test/support/substrate/substrate.ts"
 
@@ -54,19 +49,3 @@ export const describeStepOutcome = (outcome: StepOutcome): string => {
 			return describeOutcome(outcome)
 	}
 }
-
-/** A direct outcome meets `what` exactly when `holds` does. */
-const outcomeIs =
-	(what: string, holds: (outcome: ScheduleOutcome) => boolean): Expectation<ScheduleOutcome> =>
-	(outcome) => {
-		const shown = describeOutcome(outcome)
-		return holds(outcome) ? meets(shown) : misses(shown, `expected ${what}`)
-	}
-
-/**
- * Expectations of a direct step's outcome, and printing outcomes.
- *
- * Success, its rows unchecked.
- */
-export const ok = (): Expectation<ScheduleOutcome> =>
-	outcomeIs("ok", (outcome) => outcome._tag === "Ok")

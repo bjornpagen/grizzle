@@ -12,9 +12,6 @@ import type { JoinSketch, ProductSketch, StorableCase } from "#test/unit/derived
 /** unitLocalWitnesses's witnesses, each written once, and each situation's by its key. */
 export const unitLocalWitnesses: Witnesses<CaseSketch> = {
 	cases: [
-		/**
-		 * case 0 of the search's stream; it reaches a level over a derived relation; at most one fact; the whole heading.
-		 */
 		{
 			unit: true,
 			relations: [{ fields: [{ kind: 2 }], key: 2 }],
@@ -250,9 +247,15 @@ export const unitLocalWitnesses: Witnesses<CaseSketch> = {
 		}
 	],
 	situations: {
-		/** the whole heading: case 0 of the search's stream, the shortest reaching it. */
+		/**
+		 * the whole heading: case 0 of the search's stream, the shortest reaching it; it also reaches a level over a
+		 * derived relation; at most one fact.
+		 */
 		"the whole heading": 0,
-		/** at most one fact: case 0 of the search's stream, the shortest reaching it. */
+		/**
+		 * at most one fact: case 0 of the search's stream, the shortest reaching it; it also reaches a level over a derived
+		 * relation; the whole heading.
+		 */
 		"at most one fact": 0
 	}
 }
@@ -260,7 +263,6 @@ export const unitLocalWitnesses: Witnesses<CaseSketch> = {
 /** joinWitnesses's witnesses, each written once, and each situation's by its key. */
 export const joinWitnesses: Witnesses<JoinSketch> = {
 	cases: [
-		/** case 29 of the search's stream; it reaches the whole heading. */
 		{
 			matched: [
 				{
@@ -271,9 +273,6 @@ export const joinWitnesses: Witnesses<JoinSketch> = {
 			head: 8,
 			order: [0, 1, 3, 2]
 		},
-		/**
-		 * case 11 of the search's stream; it reaches a head out of its variables' order; a key narrower than the heading.
-		 */
 		{
 			matched: [
 				{
@@ -287,11 +286,6 @@ export const joinWitnesses: Witnesses<JoinSketch> = {
 			head: 7,
 			order: [2, 0, 3, 1]
 		},
-		/**
-		 * case 59 of the search's stream; it reaches a candidate key determines; a head out of its variables' order; a head
-		 * out of its variables' order → several keys; a join of several relations; a join of several relations → a key
-		 * narrower than the heading; a key narrower than the heading; several keys.
-		 */
 		{
 			matched: [
 				{
@@ -309,7 +303,6 @@ export const joinWitnesses: Witnesses<JoinSketch> = {
 			head: 7,
 			order: [2, 1, 0, 3]
 		},
-		/** case 28 of the search's stream; it reaches a join of several relations; the whole heading. */
 		{
 			matched: [
 				{
@@ -324,10 +317,6 @@ export const joinWitnesses: Witnesses<JoinSketch> = {
 			head: 11,
 			order: [3, 1, 0, 2]
 		},
-		/**
-		 * case 16 of the search's stream; it reaches a head out of its variables' order; a join of several relations; a
-		 * join of several relations → a key narrower than the heading; a key narrower than the heading.
-		 */
 		{
 			matched: [
 				{
@@ -352,22 +341,45 @@ export const joinWitnesses: Witnesses<JoinSketch> = {
 	situations: {
 		/** the whole heading: case 29 of the search's stream, the shortest reaching it. */
 		"the whole heading": 0,
-		/** a key narrower than the heading: case 11 of the search's stream, the shortest reaching it. */
+		/**
+		 * a key narrower than the heading: case 11 of the search's stream, the shortest reaching it; it also reaches a head
+		 * out of its variables' order.
+		 */
 		"a key narrower than the heading": 1,
-		/** several keys: case 59 of the search's stream, the shortest reaching it. */
+		/**
+		 * several keys: case 59 of the search's stream, the shortest reaching it; it also reaches a candidate key
+		 * determines; a head out of its variables' order; a head out of its variables' order → several keys; a join of
+		 * several relations; a join of several relations → a key narrower than the heading; a key narrower than the
+		 * heading.
+		 */
 		"several keys": 2,
-		/** a candidate key determines: case 59 of the search's stream, the shortest reaching it. */
+		/**
+		 * a candidate key determines: case 59 of the search's stream, the shortest reaching it; it also reaches a head out
+		 * of its variables' order; a head out of its variables' order → several keys; a join of several relations; a join
+		 * of several relations → a key narrower than the heading; a key narrower than the heading; several keys.
+		 */
 		"a candidate key determines": 2,
-		/** a join of several relations: case 28 of the search's stream, the shortest reaching it. */
+		/**
+		 * a join of several relations: case 28 of the search's stream, the shortest reaching it; it also reaches the whole
+		 * heading.
+		 */
 		"a join of several relations": 3,
-		/** a head out of its variables' order: case 11 of the search's stream, the shortest reaching it. */
+		/**
+		 * a head out of its variables' order: case 11 of the search's stream, the shortest reaching it; it also reaches a
+		 * key narrower than the heading.
+		 */
 		"a head out of its variables' order": 1,
 		/**
 		 * a join of several relations → a key narrower than the heading: case 16 of the search's stream, the shortest
-		 * reaching it.
+		 * reaching it; it also reaches a head out of its variables' order; a join of several relations; a key narrower than
+		 * the heading.
 		 */
 		"a join of several relations → a key narrower than the heading": 4,
-		/** a head out of its variables' order → several keys: case 59 of the search's stream, the shortest reaching it. */
+		/**
+		 * a head out of its variables' order → several keys: case 59 of the search's stream, the shortest reaching it; it
+		 * also reaches a candidate key determines; a head out of its variables' order; a join of several relations; a join
+		 * of several relations → a key narrower than the heading; a key narrower than the heading; several keys.
+		 */
 		"a head out of its variables' order → several keys": 2
 	}
 }
@@ -375,10 +387,6 @@ export const joinWitnesses: Witnesses<JoinSketch> = {
 /** productWitnesses's witnesses, each written once, and each situation's by its key. */
 export const productWitnesses: Witnesses<ProductSketch> = {
 	cases: [
-		/**
-		 * case 32 of the search's stream; it reaches a factor's minimal key of several columns; a projection dropping a
-		 * column.
-		 */
 		{
 			join: {
 				matched: [
@@ -415,10 +423,6 @@ export const productWitnesses: Witnesses<ProductSketch> = {
 			rules: [],
 			above: { kind: "none" }
 		},
-		/**
-		 * case 23 of the search's stream; it reaches a level reading the view whole; a projection dropping a column;
-		 * several rules; several rules → a level reading the view whole.
-		 */
 		{
 			join: {
 				matched: [
@@ -436,10 +440,6 @@ export const productWitnesses: Witnesses<ProductSketch> = {
 			rules: [[[1, 2]], [[1, 2]]],
 			above: { kind: "whole" }
 		},
-		/**
-		 * case 6 of the search's stream; it reaches a level reading the view whole; a projection dropping a column;
-		 * relations joined on a variable.
-		 */
 		{
 			join: {
 				matched: [
@@ -458,7 +458,6 @@ export const productWitnesses: Witnesses<ProductSketch> = {
 			rules: [],
 			above: { kind: "whole" }
 		},
-		/** case 0 of the search's stream; it reaches a level reading the view beside one of its relations. */
 		{
 			join: {
 				matched: [
@@ -476,10 +475,6 @@ export const productWitnesses: Witnesses<ProductSketch> = {
 			rules: [],
 			above: { kind: "beside", relation: 0 }
 		},
-		/**
-		 * case 25 of the search's stream; it reaches a projection dropping a column; rules keying a relation apart; several
-		 * rules.
-		 */
 		{
 			join: {
 				matched: [
@@ -500,21 +495,42 @@ export const productWitnesses: Witnesses<ProductSketch> = {
 		}
 	],
 	situations: {
-		/** a factor's minimal key of several columns: case 32 of the search's stream, the shortest reaching it. */
+		/**
+		 * a factor's minimal key of several columns: case 32 of the search's stream, the shortest reaching it; it also
+		 * reaches a projection dropping a column.
+		 */
 		"a factor's minimal key of several columns": 0,
-		/** a projection dropping a column: case 23 of the search's stream, the shortest reaching it. */
+		/**
+		 * a projection dropping a column: case 23 of the search's stream, the shortest reaching it; it also reaches a level
+		 * reading the view whole; several rules; several rules → a level reading the view whole.
+		 */
 		"a projection dropping a column": 1,
-		/** relations joined on a variable: case 6 of the search's stream, the shortest reaching it. */
+		/**
+		 * relations joined on a variable: case 6 of the search's stream, the shortest reaching it; it also reaches a level
+		 * reading the view whole; a projection dropping a column.
+		 */
 		"relations joined on a variable": 2,
-		/** a level reading the view whole: case 23 of the search's stream, the shortest reaching it. */
+		/**
+		 * a level reading the view whole: case 23 of the search's stream, the shortest reaching it; it also reaches a
+		 * projection dropping a column; several rules; several rules → a level reading the view whole.
+		 */
 		"a level reading the view whole": 1,
 		/** a level reading the view beside one of its relations: case 0 of the search's stream, the shortest reaching it. */
 		"a level reading the view beside one of its relations": 3,
-		/** several rules: case 23 of the search's stream, the shortest reaching it. */
+		/**
+		 * several rules: case 23 of the search's stream, the shortest reaching it; it also reaches a level reading the view
+		 * whole; a projection dropping a column; several rules → a level reading the view whole.
+		 */
 		"several rules": 1,
-		/** rules keying a relation apart: case 25 of the search's stream, the shortest reaching it. */
+		/**
+		 * rules keying a relation apart: case 25 of the search's stream, the shortest reaching it; it also reaches a
+		 * projection dropping a column; several rules.
+		 */
 		"rules keying a relation apart": 4,
-		/** several rules → a level reading the view whole: case 23 of the search's stream, the shortest reaching it. */
+		/**
+		 * several rules → a level reading the view whole: case 23 of the search's stream, the shortest reaching it; it also
+		 * reaches a level reading the view whole; a projection dropping a column; several rules.
+		 */
 		"several rules → a level reading the view whole": 1
 	}
 }
@@ -522,15 +538,10 @@ export const productWitnesses: Witnesses<ProductSketch> = {
 /** storableWitnesses's witnesses, each written once, and each situation's by its key. */
 export const storableWitnesses: Witnesses<StorableCase> = {
 	cases: [
-		/** case 8 of the search's stream; it reaches attachment. */
 		{ stored: [{ kind: "text", max: 136 }], shape: { kind: "attached", head: [] } },
-		/** case 37 of the search's stream; it reaches headingGroups. */
 		{ stored: [{ kind: "integer" }], shape: { kind: "groups", head: [0], extra: 1 } },
-		/** case 96 of the search's stream; it reaches emptyHeading. */
 		{ stored: [{ kind: "uuid" }], shape: { kind: "plain", head: [] } },
-		/** case 80 of the search's stream; it reaches fault columns; wholeHeading. */
 		{ stored: [{ kind: "uuid" }], shape: { kind: "wide", width: 34 } },
-		/** case 118 of the search's stream; it reaches fault unboundedText; inheritedKey. */
 		{
 			stored: [
 				{ kind: "integer" },
@@ -540,14 +551,11 @@ export const storableWitnesses: Witnesses<StorableCase> = {
 			],
 			shape: { kind: "grouped", group: [2] }
 		},
-		/** case 116 of the search's stream; it reaches fault unboundedText; oneFact. */
 		{
 			stored: [{ kind: "wildcard" }],
 			shape: { kind: "global", aggregates: [{ kind: "max", column: 1 }] }
 		},
-		/** case 16 of the search's stream; it reaches admitted. */
 		{ stored: [{ kind: "uuid" }], shape: { kind: "plain", head: [0, 1] } },
-		/** case 93 of the search's stream; it reaches fault btreeEntry; wholeHeading. */
 		{
 			stored: [
 				{ kind: "text", max: 231 },
@@ -563,19 +571,19 @@ export const storableWitnesses: Witnesses<StorableCase> = {
 		headingGroups: 1,
 		/** emptyHeading: case 96 of the search's stream, the shortest reaching it. */
 		emptyHeading: 2,
-		/** wholeHeading: case 80 of the search's stream, the shortest reaching it. */
+		/** wholeHeading: case 80 of the search's stream, the shortest reaching it; it also reaches fault columns. */
 		wholeHeading: 3,
-		/** inheritedKey: case 118 of the search's stream, the shortest reaching it. */
+		/** inheritedKey: case 118 of the search's stream, the shortest reaching it; it also reaches fault unboundedText. */
 		inheritedKey: 4,
-		/** oneFact: case 116 of the search's stream, the shortest reaching it. */
+		/** oneFact: case 116 of the search's stream, the shortest reaching it; it also reaches fault unboundedText. */
 		oneFact: 5,
 		/** admitted: case 16 of the search's stream, the shortest reaching it. */
 		admitted: 6,
-		/** fault unboundedText: case 116 of the search's stream, the shortest reaching it. */
+		/** fault unboundedText: case 116 of the search's stream, the shortest reaching it; it also reaches oneFact. */
 		"fault unboundedText": 5,
-		/** fault btreeEntry: case 93 of the search's stream, the shortest reaching it. */
+		/** fault btreeEntry: case 93 of the search's stream, the shortest reaching it; it also reaches wholeHeading. */
 		"fault btreeEntry": 7,
-		/** fault columns: case 80 of the search's stream, the shortest reaching it. */
+		/** fault columns: case 80 of the search's stream, the shortest reaching it; it also reaches wholeHeading. */
 		"fault columns": 3
 	}
 }

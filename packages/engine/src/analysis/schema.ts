@@ -1167,8 +1167,9 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 										session
 									),
 									(checked) =>
-										Result.flatMap(derivedDefinition(this.containments, rows, checked, analyses), (extended) =>
-											analyzeDerivedRelation(this, rows, extended)
+										Result.flatMap(
+											derivedDefinition(this.containments, rows, checked, analyses),
+											(extended) => analyzeDerivedRelation(this, rows, extended)
 										)
 								)
 						}
@@ -1218,8 +1219,9 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 				at: Placement
 			): Result.Result<CanonicalRelation, CompileError> => {
 				const subject = subjectOf(form.digest, query, at)
-				return Result.map(derivedDefinition(this.containments, subject, checked, analyses), (definition) =>
-					admit(form, subject, definition)
+				return Result.map(
+					derivedDefinition(this.containments, subject, checked, analyses),
+					(definition) => admit(form, subject, definition)
 				)
 			}
 			for (const r of namedDerived) {

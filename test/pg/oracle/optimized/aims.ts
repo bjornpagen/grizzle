@@ -78,7 +78,7 @@ type AimedSituation =
  * a tag (one in 430), a column restricted and substituted at the value the statement holds it at, each aimed by a
  * searched witness (strata.fixtures.ts strataSearched). Each is a stratum of every optimized population (stratified).
  */
-export const strataFeatures = [
+const strataFeatures = [
 	"graph.seedPushdown.constant",
 	"graph.seedPushdown.filter",
 	"graph.seedPushdown.region",
@@ -587,7 +587,7 @@ const rosterMember = shaped({
 })
 
 /**
- * The case a searched witness resolves to (strata-witnesses.fixtures.ts, written by test/unit/witnesses/write.child.ts):
+ * The case a searched witness resolves to (strata-witnesses.fixtures.ts, written by test/pg/witnesses/write.child.ts):
  * R03.containedEquality's region of R1 and R0 under the containment R1(a, b, c, d, e) -> R0(a, b, c, d, e), the fields
  * of R0 its occurrence binds to R1's variables holding a key of R0, so the containment owes the region the rest of the
  * pairs equal; R17.elide.disjointArms' union of two reads of R1 each tagged and fixing R1's d to a handle of its own,

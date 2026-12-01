@@ -166,11 +166,21 @@ const sqlOf = (terms: ReadonlyArray<Lowered>): string =>
 export const lowerSql = sqlOf(lowerTerms)
 export const trimSql = sqlOf(trimTerms)
 
+/** The code points of Unicode's plane `plane` but the surrogates and U+0000: its lowest and its highest. */
+export const planeBounds = (plane: number): readonly [number, number] => [
+	Math.max(1, plane * 0x10000),
+	plane * 0x10000 + 0xffff
+]
+
 /**
- * Every code point the server lowers to another, and its lowercase, in code point order: lower over each code point
- * of U+0001 to U+10FFFF but the surrogates, in one statement, compared with the host's table.
+ * Every code point of Unicode's plane `plane` the server lowers to another, and its lowercase, in code point order:
+ * lower over each code point of the plane but the surrogates and U+0000, in one statement, compared with the host's
+ * table.
  */
-export const lowerTableSql = `SELECT cp, ascii(lower(chr(cp) COLLATE pg_catalog.pg_c_utf8)) FROM generate_series(1, 1114111) AS cp WHERE cp NOT BETWEEN 55296 AND 57343 AND ascii(lower(chr(cp) COLLATE pg_catalog.pg_c_utf8)) <> cp ORDER BY cp`
+export const lowerTableSql = (plane: number): string => {
+	const [low, high] = planeBounds(plane)
+	return `SELECT cp, ascii(lower(chr(cp) COLLATE pg_catalog.pg_c_utf8)) FROM generate_series(${String(low)}, ${String(high)}) AS cp WHERE cp NOT BETWEEN 55296 AND 57343 AND ascii(lower(chr(cp) COLLATE pg_catalog.pg_c_utf8)) <> cp ORDER BY cp`
+}
 
 /** A case's columns, by name. */
 const columnOf = (c: CaseTrimCase, name: string): string => (name === "t" ? c.text : c.chars)

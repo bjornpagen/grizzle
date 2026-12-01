@@ -1,7 +1,6 @@
 /** What the properties of host.test.ts read: its spaces, models and helpers. */
 
-import { isDeepStrictEqual } from "node:util"
-import { defined } from "@bjornpagen/testing/assert"
+import { defined, deepEquals } from "@bjornpagen/testing/assert"
 import {
 	type Aimed,
 	aimed,
@@ -29,7 +28,7 @@ import { succeeded } from "#test/support/assert.ts"
 import { compileTemplate, type FixtureSchema, testCompile } from "#test/support/compile.ts"
 import { sameIdentity } from "#test/support/kernel/identity.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
-import { isRange } from "#test/support/laws/model.ts"
+import { isRange, valueText } from "#test/support/laws/model.ts"
 import { canonicalFacts } from "#test/support/oracle/gen/facts.ts"
 import {
 	type Bindings,
@@ -987,7 +986,7 @@ const tenantWorld: Gen<World> = (source) => {
 	const ofOrg = (org: HostValue) =>
 		knownNonEmpty(
 			Arr.filter(allFactsOf("Doc"), (f) => f["org"] === org),
-			`a document of ${String(org)}`
+			`a document of ${valueText(org)}`
 		)
 	const facts = [source.draw(element(ofOrg(tenant))), source.draw(element(ofOrg(other)))]
 	return {
@@ -1281,15 +1280,15 @@ export const viewSituations = (install: InstallSpec): ReadonlyArray<KeysSituatio
 					Arr.some(
 						r.matches,
 						(m) =>
-							isDeepStrictEqual(m.source, o.source) &&
-							Arr.every(Rec.toEntries(o.fields), ([f, t]) => isDeepStrictEqual(m.fields[f], t))
+							deepEquals(m.source, o.source) &&
+							Arr.every(Rec.toEntries(o.fields), ([f, t]) => deepEquals(m.fields[f], t))
 					)
 				)
 			)
 		)
 	)
 	const twins = Arr.some(rules, (rs) =>
-		Arr.some(rs, (r, i) => Arr.some(rs.slice(i + 1), (q) => isDeepStrictEqual(q, r)))
+		Arr.some(rs, (r, i) => Arr.some(rs.slice(i + 1), (q) => deepEquals(q, r)))
 	)
 	return [
 		...(selfNegating ? (["an arm its own negation empties"] as const) : []),

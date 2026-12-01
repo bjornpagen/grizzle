@@ -7,7 +7,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
 import {
-	type Binding,
+	type ReadBinding,
 	bindingRows,
 	bindingText,
 	type CteFacts,
@@ -18,7 +18,7 @@ import {
 	type ReadAt,
 	type ReadFact,
 	type ReadGroup,
-	type RowSource,
+	type CoreSource,
 	type SiteCore,
 	type StatementFacts,
 	sameBinding,
@@ -120,7 +120,7 @@ type Named = Stored | OwnRows
 /**
  * A stored table's alias as a core sees it, by the statement's node that names it (`at`): its FROM source, a MERGE's or
  * an INSERT's target. The walk keeps the place of that node's read (Walk `places`), so a column of it binds another
- * read of the body, however many derived tables carry the column up to it, to the row this one finds (Binding
+ * read of the body, however many derived tables carry the column up to it, to the row this one finds (ReadBinding
  * `stored`); every name of one node, wherever a query is read again for its columns, is the one name.
  */
 interface Stored {
@@ -190,8 +190,8 @@ interface OwnRows {
 	readonly bound: ReadonlyMap<string, BoundTo>
 }
 
-/** A binding the call holds or its own rows carry, wherever it stands: any but a stored row's (Binding `stored`). */
-type CallBinding = Exclude<Binding, { readonly kind: "stored" }>
+/** A binding the call holds or its own rows carry, wherever it stands: any but a stored row's (ReadBinding `stored`). */
+type CallBinding = Exclude<ReadBinding, { readonly kind: "stored" }>
 
 /**
  * What fills a placeholder $n of a statement, as its bindings read it: a declared scalar parameter, by its name
@@ -222,7 +222,7 @@ interface Bound {
  * What a column a read's conditions bind is bound to as the walk finds it: a binding the call holds or its own rows
  * carry (CallBinding); or a column of a stored table's source in scope, or one an own source carries up from such a
  * source its query reads, that is a field (`column`, by the field), which the body's facts resolve to that source's read
- * (Binding `stored`), through `via`, the query CTEs' sources it is carried up through, the reader's outermost, none for
+ * (ReadBinding `stored`), through `via`, the query CTEs' sources it is carried up through, the reader's outermost, none for
  * a source the body itself reads or a derived table of it does. A column of no field carries nothing up: an own
  * source's is the own column itself.
  */
@@ -1017,7 +1017,7 @@ const rowIdentity = "ctid"
 
 /** Whether a binding is one the call holds by itself, whatever statement reads it: a parameter's, a context's field's,
  * a relation input's field's or a constant. */
-const heldByCall = (by: Binding): boolean => {
+const heldByCall = (by: ReadBinding): boolean => {
 	switch (by.kind) {
 		case "param":
 		case "context":
@@ -1033,7 +1033,7 @@ const heldByCall = (by: Binding): boolean => {
 }
 
 /**
- * The binding a UNION's column carries where its arms carry different ones (Binding `union`): every key source the arms
+ * The binding a UNION's column carries where its arms carry different ones (ReadBinding `union`): every key source the arms
  * carry, each once, in their texts' order, where every arm carries a binding the call holds by itself (a parameter's, a
  * context's field's, an input's field's, a constant or such a union), so each row of the UNION holds one of them; one
  * source where they name one; none where an arm carries none or another binding.
@@ -1273,7 +1273,7 @@ export class Walk<Top extends Arrival> {
 	/** The place of the read of each stored table's source among `found` (Stored), the first where several read it. */
 	readonly places = new Map<StoredAt, number>()
 	readonly probes: Array<WalkProbe<number | Top>> = []
-	readonly cores: Array<ReadonlyArray<RowSource>> = []
+	readonly cores: Array<ReadonlyArray<CoreSource>> = []
 	readonly uses: Array<CteUse> = []
 	/** The use of a query CTE's instance each of its sources reads it through, by its place in `uses`, and the walk of
 	 * the instance's query, which a column the source carries up from a stored table's source is that source's read in. */
@@ -1550,7 +1550,7 @@ export class Walk<Top extends Arrival> {
 	}
 
 	/** An instance's query, walked from its arrival: the row sources every row of it comes through. */
-	cte(this: Walk<"site">, q: OperandSelect, c: Context<"site">): ReadonlyArray<RowSource> {
+	cte(this: Walk<"site">, q: OperandSelect, c: Context<"site">): ReadonlyArray<CoreSource> {
 		return this.#query(q, c, [])
 	}
 
@@ -1562,7 +1562,7 @@ export class Walk<Top extends Arrival> {
 		q: OperandSelect,
 		c: Context<Top>,
 		pushed: ReadonlyArray<Scoped>
-	): ReadonlyArray<RowSource> {
+	): ReadonlyArray<CoreSource> {
 		const inner = this.#with(q.with, c)
 		const rows = this.#body(q.body, inner, orderExprs(q.orderBy), pushed)
 		for (const e of [q.limit, q.offset]) {
@@ -1582,7 +1582,7 @@ export class Walk<Top extends Arrival> {
 		c: Context<Top>,
 		order: ReadonlyArray<Expr>,
 		pushed: ReadonlyArray<Scoped>
-	): ReadonlyArray<RowSource> {
+	): ReadonlyArray<CoreSource> {
 		if (body.kind === "core") {
 			const core = this.#core(
 				{
@@ -1614,7 +1614,7 @@ export class Walk<Top extends Arrival> {
 	 * A set operation's arms: an EXCEPT's later arms remove rows, so their reads reach it by their absence. A UNION's
 	 * rows come through its arms, each row one arm's; an INTERSECT's and an EXCEPT's through none of them.
 	 */
-	#setOp(op: SetOperation, c: Context<Top>): ReadonlyArray<RowSource> {
+	#setOp(op: SetOperation, c: Context<Top>): ReadonlyArray<CoreSource> {
 		const arms = mapNonEmpty(op.arms, (arm, i) => {
 			const armContext: Context<Top> =
 				op.op === "EXCEPT" && i > 0 ? this.#entering(c, { ...c, polarity: flipped(c.polarity) }) : c
@@ -1691,7 +1691,7 @@ export class Walk<Top extends Arrival> {
 		here: Context<Top>,
 		conditions: ReadonlyArray<Scoped>,
 		enclosing: Scope
-	): ReadonlyArray<RowSource> {
+	): ReadonlyArray<CoreSource> {
 		const beneath: Context<Top> = { ...here, probe: false }
 		switch (source.kind) {
 			case "read":
@@ -1775,7 +1775,7 @@ export class Walk<Top extends Arrival> {
 		columns: ReadonlyArray<ProbeColumn>,
 		filter: ReadonlyArray<Expr>,
 		here: Context<Top>
-	): ReadonlyArray<RowSource> {
+	): ReadonlyArray<CoreSource> {
 		const scope: Scope = new Map([
 			...here.scope,
 			[inner, storedAt(source, table, undefined, this.#statement.names)]
@@ -1804,7 +1804,7 @@ export class Walk<Top extends Arrival> {
 	 * (#defined); any other its place among the reads, which its source's name (Stored) keeps, read under the role's row
 	 * policy on its table where it has one (#policed).
 	 */
-	#table(found: TableFound<Top>): ReadonlyArray<RowSource> {
+	#table(found: TableFound<Top>): ReadonlyArray<CoreSource> {
 		const table = found.table
 		const definition = this.#statement.names.definitionOf(table)
 		if (definition !== undefined) {
@@ -1823,7 +1823,7 @@ export class Walk<Top extends Arrival> {
 	/**
 	 * Where the role reads a table under a row policy of its own (ExtractNames `policyOf`), the policy's predicate walked
 	 * as a condition of where the read stands, over the row the read finds (policyRow), named as the read's own source, so a
-	 * column of it binds a read of the predicate to that row (Binding `stored`): PostgreSQL
+	 * column of it binds a read of the predicate to that row (ReadBinding `stored`): PostgreSQL
 	 * adds it to the read's scan, so a row the policy hides is no row of the read, and every read of its predicate reaches
 	 * the statement as a condition there does. A query entry's view, a world function and a predicate read as their
 	 * owner, under no policy (Reader).
@@ -1850,7 +1850,7 @@ export class Walk<Top extends Arrival> {
 	 * as a derived table of the view's columns under the read's conditions (pushedInto), each through the view's column
 	 * the read's column renames (Found `columns`, a projection of the view), its every read the view's owner's (Reader).
 	 */
-	#defined(found: TableFound<Top>, definition: Definition): ReadonlyArray<RowSource> {
+	#defined(found: TableFound<Top>, definition: Definition): ReadonlyArray<CoreSource> {
 		const renamed = found.columns
 		const columns = renamed === undefined ? definition.columns : [...renamed.keys()]
 		const query = simpleSelect(
@@ -1870,7 +1870,7 @@ export class Walk<Top extends Arrival> {
 	 * A CTE read where a source names it: a query CTE's rows, through this body's use of the instance its arrival here
 	 * keys (Statement.instance); none for the call's own rows.
 	 */
-	#cteRead(name: string, c: Context<Top>): ReadonlyArray<RowSource> {
+	#cteRead(name: string, c: Context<Top>): ReadonlyArray<CoreSource> {
 		const ref = c.ctes.get(name)
 		if (ref === undefined) {
 			defect(`a source names the CTE ${name}, which no WITH around it defines`)
@@ -1986,7 +1986,7 @@ interface Nested {
  */
 interface Template {
 	readonly walk: Walk<"site">
-	readonly rows: ReadonlyArray<RowSource>
+	readonly rows: ReadonlyArray<CoreSource>
 	readonly nested: ReadonlyArray<Nested>
 }
 
@@ -2368,11 +2368,11 @@ const statementFacts = (sent: SqlStatement, statement: Statement): StatementFact
 	walk.statement(sent)
 	const relation = (t: ObjectName): string => names.relationOf(t) ?? `?${printObjectName(t)}`
 	/**
-	 * What a read's column is bound to as its body's facts state it (Binding): a stored table's field resolved to its
+	 * What a read's column is bound to as its body's facts state it (ReadBinding): a stored table's field resolved to its
 	 * source's read, among `body`'s or a query CTE's it reads, through the CTEs' sources it is carried up through
 	 * (storedPlace); none where no read of the body it reaches is that source's.
 	 */
-	const resolved = (body: Body, by: BoundTo): Binding | undefined => {
+	const resolved = (body: Body, by: BoundTo): ReadBinding | undefined => {
 		if (by.kind !== "column") {
 			return by
 		}
@@ -2393,7 +2393,7 @@ const statementFacts = (sent: SqlStatement, statement: Statement): StatementFact
 	const foundField = (
 		body: Body,
 		by: Extract<BoundTo, { readonly kind: "column" }>
-	): Binding | undefined => {
+	): ReadBinding | undefined => {
 		const at = by.field === rowIdentity ? undefined : foundAt(body, by.of.at, by.via)
 		if (at === undefined || at.found.kind === "opaque" || resolving.has(at.found)) {
 			return undefined
@@ -2591,7 +2591,7 @@ interface CteThrough {
 
 /**
  * The place of the read of the stored table's source `at` that a column carried up through the query CTEs' sources
- * `via` is, from `body` (Binding `stored`): the uses it is reached through, and its place in the body they reach; none
+ * `via` is, from `body` (ReadBinding `stored`): the uses it is reached through, and its place in the body they reach; none
  * where no read of that body is that source's.
  */
 const storedPlace = (
@@ -2661,7 +2661,7 @@ const probeAt = <Core extends SiteCore>(
  *   it states no fact of. Each object is named as the printer quotes it (sql/print.ts printObjectName), so two names are
  *   one text only where they are one name, as `?schema.name` would be for `"a.b"."c"` and `"a"."b.c"`, and the
  *   refusal shows it as SQL spells it.
- * - A table read's group is the fields its core's conditions bind (analysis/isolation/facts.ts Binding), the
+ * - A table read's group is the fields its core's conditions bind (analysis/isolation/facts.ts ReadBinding), the
  *   enclosing cores' included: to a parameter; to a column of a source in scope that is the call's own, the binding it
  *   carries there, a context's field, a relation input's or one its query carries, else the column itself; or, where
  *   no such binding binds the field, to a column of another stored table's source of the same body, the field of the

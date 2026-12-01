@@ -296,11 +296,7 @@ export const aFiniteLanguageWhoseLongestMemberFitsItsBoundIsMeasuredWithNoWalk =
 					mostBytesHolds(dfa, most),
 					`${Formatter.format(c)}: ${String(most)} bytes is the most a member takes`
 				)
-				assert.equal(
-					counts.pastByte,
-					0,
-					`${Formatter.format(c)}: no byte of the bound is walked`
-				)
+				assert.equal(counts.pastByte, 0, `${Formatter.format(c)}: no byte of the bound is walked`)
 			}),
 		oracle: {
 			kind: "second-implementation",
@@ -316,11 +312,10 @@ export const aFiniteLanguageWhoseLongestMemberFitsItsBoundIsMeasuredWithNoWalk =
 			},
 			{
 				file: "packages/text/src/regex/dfa.ts",
-				original: "\t\treturn { kind: \"within\", bytes: most.bytes }\n",
-				replacement: "\t\treturn { kind: \"within\", bytes: octets }\n",
+				original: '\t\treturn { kind: "within", bytes: most.bytes }\n',
+				replacement: '\t\treturn { kind: "within", bytes: octets }\n',
 				why: "A bound its longest member fits is taken for the most a member takes, as though the language filled it."
 			}
 		]
 	}
 )
-

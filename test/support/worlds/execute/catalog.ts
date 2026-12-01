@@ -23,7 +23,10 @@ import { rosterFates, spellingsOf } from "#compiler/deploy/snapshot/build.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { draftCodebook, noRenames, reorderRefusal } from "#compiler/ir/codes.ts"
-import { immutableTriggerName, immutableTruncateTriggerName } from "#compiler/physical/ddl/immutable.ts"
+import {
+	immutableTriggerName,
+	immutableTruncateTriggerName
+} from "#compiler/physical/ddl/immutable.ts"
 import { namedRole, worldNames } from "#compiler/physical/ddl/names.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import type { AnyLogin, AnySchema } from "#compiler/public/schema.ts"

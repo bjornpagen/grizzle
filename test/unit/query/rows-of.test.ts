@@ -24,7 +24,7 @@ import {
 	DocumentEmbedding,
 	Preference,
 	Schedule,
-	Search,
+	SearchSchema,
 	Settings
 } from "#test/support/unit/query/fixtures.ts"
 
@@ -33,15 +33,15 @@ type RowsFeature =
 	| "read among its schema's others"
 	| "Settings"
 	| "Schedule"
-	| "Search"
+	| "SearchSchema"
 
 /** Each example relation, by its schema, with the record of that schema's relations rowsOf reads together. */
 const relations = [
 	{ schema: "Settings", relation: "Preference" },
 	{ schema: "Schedule", relation: "Booking" },
-	{ schema: "Search", relation: "Document" },
-	{ schema: "Search", relation: "DocumentCurrent" },
-	{ schema: "Search", relation: "DocumentEmbedding" }
+	{ schema: "SearchSchema", relation: "Document" },
+	{ schema: "SearchSchema", relation: "DocumentCurrent" },
+	{ schema: "SearchSchema", relation: "DocumentEmbedding" }
 ] as const
 
 /** The Descriptions of rowsOf's query of the relation, alone and among its schema's others, and of the hand-written rule. */
@@ -73,10 +73,12 @@ const descriptions = (
 			}
 		case "Document":
 			return {
-				alone: descOf(rowsOf(Search, { Document }).Document),
-				among: descOf(rowsOf(Search, { Document, DocumentCurrent, DocumentEmbedding }).Document),
+				alone: descOf(rowsOf(SearchSchema, { Document }).Document),
+				among: descOf(
+					rowsOf(SearchSchema, { Document, DocumentCurrent, DocumentEmbedding }).Document
+				),
 				written: descOf(
-					query(Search).rule((r) => {
+					query(SearchSchema).rule((r) => {
 						const row = v(Document, "row")
 						return r.match(Document, row).find(row)
 					})
@@ -84,12 +86,12 @@ const descriptions = (
 			}
 		case "DocumentCurrent":
 			return {
-				alone: descOf(rowsOf(Search, { DocumentCurrent }).DocumentCurrent),
+				alone: descOf(rowsOf(SearchSchema, { DocumentCurrent }).DocumentCurrent),
 				among: descOf(
-					rowsOf(Search, { Document, DocumentCurrent, DocumentEmbedding }).DocumentCurrent
+					rowsOf(SearchSchema, { Document, DocumentCurrent, DocumentEmbedding }).DocumentCurrent
 				),
 				written: descOf(
-					query(Search).rule((r) => {
+					query(SearchSchema).rule((r) => {
 						const row = v(DocumentCurrent, "row")
 						return r.match(DocumentCurrent, row).find(row)
 					})
@@ -97,12 +99,12 @@ const descriptions = (
 			}
 		case "DocumentEmbedding":
 			return {
-				alone: descOf(rowsOf(Search, { DocumentEmbedding }).DocumentEmbedding),
+				alone: descOf(rowsOf(SearchSchema, { DocumentEmbedding }).DocumentEmbedding),
 				among: descOf(
-					rowsOf(Search, { Document, DocumentCurrent, DocumentEmbedding }).DocumentEmbedding
+					rowsOf(SearchSchema, { Document, DocumentCurrent, DocumentEmbedding }).DocumentEmbedding
 				),
 				written: descOf(
-					query(Search).rule((r) => {
+					query(SearchSchema).rule((r) => {
 						const row = v(DocumentEmbedding, "row")
 						return r.match(DocumentEmbedding, row).find(row)
 					})
@@ -122,7 +124,7 @@ export const rowsOfsQueryOfARelationIsTheHandWrittenRuleOfEveryFactOfItReadAlone
 				"read among its schema's others",
 				"Settings",
 				"Schedule",
-				"Search"
+				"SearchSchema"
 			] satisfies ReadonlyArray<Reached<RowsFeature>>,
 			check: (_, c: Case<RowsFeature>) => (cell) =>
 				Effect.sync(() => {

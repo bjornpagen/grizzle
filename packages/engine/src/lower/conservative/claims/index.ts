@@ -74,14 +74,11 @@ export const contextSourceOf = (
 ): ContextSource => ({
 	kind: "context",
 	context,
-	columns: mapNonEmpty(
-		heading,
-		(c): ContextColumn => ({
-			field: c.name,
-			column: columnDefinition(cx.supply.column(origin), baseTypeRef(cx.names, c.type)),
-			judged: judgedType(cx, c.type)
-		})
-	),
+	columns: mapNonEmpty(heading, (c): ContextColumn => ({
+		field: c.name,
+		column: columnDefinition(cx.supply.column(origin), baseTypeRef(cx.names, c.type)),
+		judged: judgedType(cx, c.type)
+	})),
 	refusal: cx.names.refusal,
 	inner: cx.relationAlias(origin),
 	alias: cx.relationAlias(origin)

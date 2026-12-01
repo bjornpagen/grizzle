@@ -158,7 +158,7 @@ const leftOutOf =
 
 /** A case and the plant its call is made under: a case with no plant may leave a member out, a planted one leaves none. */
 const caseUnder =
-	(plant: Gen<Plant>, leftOut: Gen<LeftOut> = nothingLeftOut): Gen<readonly [FactsCase, Plant]> =>
+	(plant: Gen<Plant>, leftOut: Gen<LeftOut>): Gen<readonly [FactsCase, Plant]> =>
 	(source) => {
 		const drawn = source.draw(plant)
 		return [source.draw(caseGen(drawn.kind === "none" ? leftOut : nothingLeftOut)), drawn] as const
@@ -172,15 +172,15 @@ const anyLeftOut: Gen<LeftOut> = (source) =>
 export const plantedCases = aimed<readonly [FactsCase, Plant], Feature>(
 	caseUnder(plantGen, anyLeftOut),
 	[
-		["no plant", caseUnder(plantOf("none"))],
+		["no plant", caseUnder(plantOf("none"), nothingLeftOut)],
 		[
 			"a member's relation left out of its op's record",
 			caseUnder(plantOf("none"), leftOutOf("relation"))
 		],
 		["a member's op left out of the facts", caseUnder(plantOf("none"), leftOutOf("op"))],
-		["a member's facts emptied", caseUnder(plantOf("emptied"))],
-		["a member's facts omitted", caseUnder(plantOf("omitted"))],
-		["the put's and delete's facts swapped", caseUnder(plantOf("swapped"))]
+		["a member's facts emptied", caseUnder(plantOf("emptied"), nothingLeftOut)],
+		["a member's facts omitted", caseUnder(plantOf("omitted"), nothingLeftOut)],
+		["the put's and delete's facts swapped", caseUnder(plantOf("swapped"), nothingLeftOut)]
 	]
 )
 

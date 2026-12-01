@@ -312,10 +312,12 @@ export interface FitCase {
 
 export const fitCaseGen: Gen<FitCase> = (source) => ({
 	language: [source.draw(closedPattern), ...source.draw(array(closedPattern, { min: 0, max: 1 }))],
-	room: source.draw(weighted<number>([
-		[1, constant(0)],
-		[3, int(1, 2048)]
-	]))
+	room: source.draw(
+		weighted<number>([
+			[1, constant(0)],
+			[3, int(1, 2048)]
+		])
+	)
 })
 
 export type FitFeature = "fits exactly" | "fits with room"
@@ -326,7 +328,11 @@ export type FitFeature = "fits exactly" | "fits with room"
  */
 export const fitOf = (
 	c: FitCase
-): Option.Option<{ readonly dfa: CanonicalDfa; readonly most: number; readonly octets: number }> => {
+): Option.Option<{
+	readonly dfa: CanonicalDfa
+	readonly most: number
+	readonly octets: number
+}> => {
 	const dfa = conjunctionOf(c.language)
 	const most = dfa === undefined ? undefined : longest(dfa)
 	return dfa === undefined || most === undefined || most.bytes < 0
@@ -346,4 +352,3 @@ export const walkedWithin = (dfa: CanonicalDfa, octets: number): WithinOutcome =
 export const mostBytesHolds = (dfa: CanonicalDfa, most: number): boolean =>
 	included(dfa, bytesDfa(most), regexDfaLimits).kind === "included" &&
 	(most === 0 || included(dfa, bytesDfa(most - 1), regexDfaLimits).kind === "refuted")
-

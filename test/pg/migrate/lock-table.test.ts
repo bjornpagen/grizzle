@@ -58,7 +58,7 @@ import {
 	indexAmong,
 	outOfLocks,
 	type LockPlace,
-	placeOf,
+	lockPlaceOf,
 	places,
 	reasonAt,
 	refusingAlongside,
@@ -140,18 +140,19 @@ export const lockTable = property.explore(lockSpace, {
 							const snapshot = target(1).snapshot
 							/** The place the refused statement is at, which `pick` notes. */
 							let place: LockPlace = "the drift check's replay"
-							/** The case's statement among a file transaction's, at the place its stage names (placeOf). */
+							/** The case's statement among a file transaction's, at the place its stage names (lockPlaceOf). */
 							const pick = (statements: ReadonlyArray<StagedStatement>): number => {
 								const index =
 									x.kind === "indexed"
 										? indexAmong(x, statements.length)
 										: defined(
-												Arr.findFirstIndex(statements, (st) => placeOf(st.stage) === x.place).pipe(
-													Option.getOrUndefined
-												),
+												Arr.findFirstIndex(
+													statements,
+													(st) => lockPlaceOf(st.stage) === x.place
+												).pipe(Option.getOrUndefined),
 												`a statement of the first file's transaction at ${x.place}`
 											)
-								place = placeOf(defined(statements[index], "the refused statement").stage)
+								place = lockPlaceOf(defined(statements[index], "the refused statement").stage)
 								return index
 							}
 							/** The case's statement among the drift check's replay, where its second flight places it. */

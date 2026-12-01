@@ -1,7 +1,7 @@
 /**
  * The witnesses of the optimized populations' strata whose reaching only the optimized lowering's certificates decide
  * (strata.fixtures.ts): for each situation, the shortest case of the property's own space a deterministic search of it
- * reached the situation by (test/support/witnesses/search.ts). Written by test/unit/witnesses/write.child.ts, never by
+ * reached the situation by (test/support/witnesses/search.ts). Written by test/pg/witnesses/write.child.ts, never by
  * hand.
  */
 
@@ -11,12 +11,6 @@ import type { Witnesses } from "#test/support/witnesses/search.ts"
 /** strataWitnesses's witnesses, each written once, and each situation's by its key. */
 export const strataWitnesses: Witnesses<Json> = {
 	cases: [
-		/**
-		 * case 3218 of the search's stream; it reaches R01.fusion; R02.antiJoin; R02.existence; R02.semiJoin;
-		 * R03.containedEquality; R17.elide.atMostOneRow; R17.elide.combinedJoinKeys; R17.elide.deduplicatedInput;
-		 * R17.elide.exactDeduplication; R17.elide.oneToOneJoin; R17.elide.retainedPrimaryKey; R17.placement; R20.lateral;
-		 * cte.materialized; prune.heading; simplify.identityProjection; simplify.mergeProjections.
-		 */
 		{
 			schema: {
 				palette: [2],
@@ -892,10 +886,6 @@ export const strataWitnesses: Witnesses<Json> = {
 				approximate: 3
 			}
 		},
-		/**
-		 * case 1954 of the search's stream; it reaches R07.closedMembership; R17.elide.atMostOneRow;
-		 * R17.elide.disjointArms; R17.elide.retainedPrimaryKey; R17.unionAll; prune.heading.
-		 */
 		{
 			schema: {
 				palette: [14],
@@ -1330,10 +1320,6 @@ export const strataWitnesses: Witnesses<Json> = {
 				approximate: 3
 			}
 		},
-		/**
-		 * case 67 of the search's stream; it reaches R02.existence; R02.semiJoin; R17.elide.retainedPrimaryKey;
-		 * R17.placement; propagate.restrict.
-		 */
 		{
 			schema: {
 				palette: [0, 5],
@@ -1571,11 +1557,6 @@ export const strataWitnesses: Witnesses<Json> = {
 				approximate: 3
 			}
 		},
-		/**
-		 * case 1982 of the search's stream; it reaches R02.existence; R02.semiJoin; R17.elide.atMostOneRow;
-		 * R17.elide.combinedJoinKeys; R17.elide.retainedPrimaryKey; cte.materialized; propagate.restrict;
-		 * propagate.substitute; prune.heading; simplify.mergeProjections.
-		 */
 		{
 			schema: {
 				palette: [5, 1],
@@ -1807,13 +1788,29 @@ export const strataWitnesses: Witnesses<Json> = {
 		}
 	],
 	situations: {
-		/** R03.containedEquality: case 3218 of the search's stream, the shortest reaching it. */
+		/**
+		 * R03.containedEquality: case 3218 of the search's stream, the shortest reaching it; it also reaches R01.fusion;
+		 * R02.antiJoin; R02.existence; R02.semiJoin; R17.elide.atMostOneRow; R17.elide.combinedJoinKeys;
+		 * R17.elide.deduplicatedInput; R17.elide.exactDeduplication; R17.elide.oneToOneJoin; R17.elide.retainedPrimaryKey;
+		 * R17.placement; R20.lateral; cte.materialized; prune.heading; simplify.identityProjection;
+		 * simplify.mergeProjections.
+		 */
 		"R03.containedEquality": 0,
-		/** R17.elide.disjointArms: case 1954 of the search's stream, the shortest reaching it. */
+		/**
+		 * R17.elide.disjointArms: case 1954 of the search's stream, the shortest reaching it; it also reaches
+		 * R07.closedMembership; R17.elide.atMostOneRow; R17.elide.retainedPrimaryKey; R17.unionAll; prune.heading.
+		 */
 		"R17.elide.disjointArms": 1,
-		/** propagate.restrict: case 67 of the search's stream, the shortest reaching it. */
+		/**
+		 * propagate.restrict: case 67 of the search's stream, the shortest reaching it; it also reaches R02.existence;
+		 * R02.semiJoin; R17.elide.retainedPrimaryKey; R17.placement.
+		 */
 		"propagate.restrict": 2,
-		/** propagate.substitute: case 1982 of the search's stream, the shortest reaching it. */
+		/**
+		 * propagate.substitute: case 1982 of the search's stream, the shortest reaching it; it also reaches R02.existence;
+		 * R02.semiJoin; R17.elide.atMostOneRow; R17.elide.combinedJoinKeys; R17.elide.retainedPrimaryKey; cte.materialized;
+		 * propagate.restrict; prune.heading; simplify.mergeProjections.
+		 */
 		"propagate.substitute": 3
 	}
 }

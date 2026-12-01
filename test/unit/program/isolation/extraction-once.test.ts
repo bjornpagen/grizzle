@@ -31,7 +31,10 @@ import { succeeded } from "#test/support/assert.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import { fencedLoginOf, drawnGen } from "#test/unit/program/isolation/extraction-once.fixtures.ts"
 
-type Situation = "a login served" | "a member refused by the borrow rules" | "a write that borrows a lock"
+type Situation =
+	| "a login served"
+	| "a member refused by the borrow rules"
+	| "a write that borrows a lock"
 
 /** The compile and certification extract each compiled write's facts once. */
 export const theCompileAndCertificationExtractEachCompiledWritesFactsOnce = property.explore(
@@ -96,4 +99,5 @@ export const theCompileAndCertificationExtractEachCompiledWritesFactsOnce = prop
 				why: "Each member's facts are extracted twice, as two readers each extracted them at 74dc1011f: every compiled write counts two extractions, and the property fails."
 			}
 		]
-	})
+	}
+)

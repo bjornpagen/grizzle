@@ -6,7 +6,6 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
-import type { BorrowLock } from "#compiler/core/certificate.ts"
 import { unwrap } from "#compiler/core/canonical.ts"
 import {
 	canonicalEquals,
@@ -17,6 +16,7 @@ import {
 	toJson,
 	withoutSourceLocs
 } from "#compiler/core/canonical.ts"
+import type { BorrowLock } from "#compiler/core/certificate.ts"
 import {
 	type CompileError,
 	compileReasonText,
@@ -1067,7 +1067,9 @@ export const targetState = (input: TargetInput): Result.Result<SnapshotContent, 
 			}
 		}
 		if (!objects.includes(ledger)) {
-			defect("an installation's manifest creates its digest domain, which the bookkeeping tables follow")
+			defect(
+				"an installation's manifest creates its digest domain, which the bookkeeping tables follow"
+			)
 		}
 		const privileges = ledgerPrivilegesObject(schema, installationLogins(installation))
 		if (privileges !== undefined) {
@@ -1565,9 +1567,8 @@ const derivedForm = <S>(d: SnapshotDerived, units: Units<S>): RecordOf<S> => ({
 		)
 	},
 	borrows: {
-		order: d.borrows.order.map(
-			(l): BorrowLock =>
-				l.kind === "unit" ? { kind: "unit", unit: l.unit } : { kind: "series", relation: l.relation }
+		order: d.borrows.order.map((l): BorrowLock =>
+			l.kind === "unit" ? { kind: "unit", unit: l.unit } : { kind: "series", relation: l.relation }
 		),
 		writes: d.borrows.writes.map((w) => ({ relation: w.relation, privileges: [...w.privileges] }))
 	},

@@ -32,6 +32,7 @@ import { changeSetDesc, changeSetOver } from "#compiler/write/changeset/value.ts
 import type { DeltaValue } from "#compiler/write/delta/source.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { compileTestWorkload, testCompile } from "#test/support/compile.ts"
+import { writeLocks } from "#test/support/compile.ts"
 import * as graphApi from "#test/support/fixtures/api/graph.ts"
 import * as ledgerApi from "#test/support/fixtures/api/ledger.ts"
 import * as payrollApi from "#test/support/fixtures/api/payroll.ts"
@@ -39,7 +40,6 @@ import * as queueApi from "#test/support/fixtures/api/queue.ts"
 import * as rangesApi from "#test/support/fixtures/api/ranges.ts"
 import * as searchApi from "#test/support/fixtures/api/search.ts"
 import * as workApi from "#test/support/fixtures/api/work.ts"
-import { writeLocks } from "#test/support/compile.ts"
 import { switchToManualDescribed, workPrograms } from "#test/support/unit/workload/fixtures.ts"
 
 /**

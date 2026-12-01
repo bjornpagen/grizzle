@@ -287,13 +287,7 @@ export const snapshotCompiled = Effect.fn("snapshotCompiled")(function* (
 	const reach = yield* Effect.mapError(workloadReach(login.login, login.owned), atRole)
 	const artifacts = yield* Effect.mapError(
 		fromEngine(
-			artifactsUnder(
-				base,
-				served.codes,
-				served.derived,
-				{ kind: "analyzed" },
-				reach.served
-			)
+			artifactsUnder(base, served.codes, served.derived, { kind: "analyzed" }, reach.served)
 		),
 		atLogin
 	)

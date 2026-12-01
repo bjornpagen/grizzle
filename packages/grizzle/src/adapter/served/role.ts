@@ -1,4 +1,5 @@
 import type { InstallationWitness } from "#adapter/witness/index.ts"
+import type { BorrowInstallation, ExtractNames, LockOrder } from "#compiler/plan/change.ts"
 import type {
 	BindContext,
 	ClockSource,
@@ -8,8 +9,6 @@ import type {
 	ParsedRole,
 	RoleDesc
 } from "#compiler/plan/common.ts"
-import type { BorrowInstallation, ExtractNames } from "#compiler/plan/change.ts"
-import type { LockOrder } from "#compiler/plan/migration.ts"
 import type {
 	CompiledTemplate,
 	ExecutionRequest,

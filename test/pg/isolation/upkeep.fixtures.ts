@@ -616,11 +616,7 @@ const definitionsOver = (
  * its statements and its end, every call succeeding; each stored relation's rows against its definition's over the base rows the race left, whatever order its calls
  * committed in; and each wait, which only a call of the same child may cause.
  */
-export const problemsOf = (
-	cast: Cast,
-	race: UpkeepRace,
-	run: RaceRun
-): ReadonlyArray<string> => {
+export const problemsOf = (cast: Cast, race: UpkeepRace, run: RaceRun): ReadonlyArray<string> => {
 	const fates = Arr.flatMap(race.calls, (call, i) => {
 		const outcomes = defined(run.outcomes[i], `s${i}'s outcomes`)
 		const failure = failureOf(outcomes)

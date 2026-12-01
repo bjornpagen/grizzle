@@ -13,10 +13,6 @@ import type { Witnesses } from "#test/support/witnesses/search.ts"
 /** exploredWitnesses's witnesses, each written once, and each situation's by its key. */
 export const exploredWitnesses: Witnesses<Explored> = {
 	cases: [
-		/**
-		 * case 442 of the search's stream; it reaches a key over fields; a key over fields → accepted; a key over fields →
-		 * accepted with a row on every side; a put; a removal; accepted.
-		 */
 		{
 			rules: [{ rule: "a key over fields" }],
 			variants: { "a repeated key": 2, "an orphan reference": 2 },
@@ -28,10 +24,6 @@ export const exploredWitnesses: Witnesses<Explored> = {
 				Seat: []
 			}
 		},
-		/**
-		 * case 154 of the search's stream; it reaches a key over a selected side; a key over a selected side → accepted; a
-		 * removal; accepted; an unmatched mirror.
-		 */
 		{
 			rules: [
 				{
@@ -43,20 +35,12 @@ export const exploredWitnesses: Witnesses<Explored> = {
 			applied: ["an unmatched mirror"],
 			state: { Owner: [], Item: [], Profile: [{ owner: 9 }], Seat: [{ owner: 8 }] }
 		},
-		/**
-		 * case 119 of the search's stream; it reaches a key over a pred term; a key over a pred term → accepted; a removal;
-		 * accepted; an unmatched mirror.
-		 */
 		{
 			rules: [{ rule: "a key over a pred term" }],
 			variants: { "a repeated key": 3, "an unmatched mirror": 2, "a negative natural": 3 },
 			applied: ["an unmatched mirror"],
 			state: { Owner: [], Item: [], Profile: [], Seat: [{ owner: 8 }] }
 		},
-		/**
-		 * case 118 of the search's stream; it reaches a key over a selected pred term; a key over a selected pred term →
-		 * accepted; a key over fields; a key over fields → accepted; a put; a removal; accepted.
-		 */
 		{
 			rules: [
 				{
@@ -74,10 +58,6 @@ export const exploredWitnesses: Witnesses<Explored> = {
 				Seat: []
 			}
 		},
-		/**
-		 * case 145 of the search's stream; it reaches a containment; a containment → refused; a cycle; a cycle → refused;
-		 * refused; refused at commit; refused by ForeignKey.
-		 */
 		{
 			rules: [{ rule: "a cycle" }, { rule: "a containment" }],
 			variants: { "an orphan reference": 3 },
@@ -89,21 +69,12 @@ export const exploredWitnesses: Witnesses<Explored> = {
 				Seat: []
 			}
 		},
-		/**
-		 * case 251 of the search's stream; it reaches a containment into a superkey; a containment into a superkey →
-		 * accepted; a removal; accepted.
-		 */
 		{
 			rules: [{ rule: "a containment into a superkey" }],
 			variants: { "an orphan reference": 2, "an unmatched mirror": 2 },
 			applied: [],
 			state: { Owner: [], Item: [], Profile: [], Seat: [] }
 		},
-		/**
-		 * case 243 of the search's stream; it reaches a containment from a selected side; a containment from a selected
-		 * side → accepted; a removal; accepted; natural fields; natural fields → accepted; natural fields → accepted with a
-		 * row on every side.
-		 */
 		{
 			rules: [
 				{ rule: "natural fields" },
@@ -120,10 +91,6 @@ export const exploredWitnesses: Witnesses<Explored> = {
 			applied: [],
 			state: { Owner: [], Item: [], Profile: [], Seat: [] }
 		},
-		/**
-		 * case 250 of the search's stream; it reaches a containment into a selected side; a containment into a selected
-		 * side → accepted; a put; a removal; accepted.
-		 */
 		{
 			rules: [
 				{
@@ -135,10 +102,6 @@ export const exploredWitnesses: Witnesses<Explored> = {
 			applied: [],
 			state: { Owner: [{ id: 2, rank: 0, live: true, slots: 0 }], Item: [], Profile: [], Seat: [] }
 		},
-		/**
-		 * case 187 of the search's stream; it reaches a containment between selected sides; a containment between selected
-		 * sides → accepted; a put; a reference a NULL skips; a removal; accepted; an index out of order.
-		 */
 		{
 			rules: [
 				{
@@ -163,20 +126,12 @@ export const exploredWitnesses: Witnesses<Explored> = {
 				Seat: []
 			}
 		},
-		/**
-		 * case 63 of the search's stream; it reaches a closure under pred; a closure under pred → accepted; a containment;
-		 * a containment → accepted; a removal; accepted.
-		 */
 		{
 			rules: [{ rule: "a containment" }, { rule: "a closure under pred" }],
 			variants: { "a repeated key": 1, "an orphan reference": 2, "a negative natural": 2 },
 			applied: [],
 			state: { Owner: [], Item: [], Profile: [], Seat: [] }
 		},
-		/**
-		 * case 287 of the search's stream; it reaches a closure under pred over a selected side; a closure under pred over
-		 * a selected side → accepted; a removal; accepted; an unmatched mirror.
-		 */
 		{
 			rules: [
 				{
@@ -188,21 +143,12 @@ export const exploredWitnesses: Witnesses<Explored> = {
 			applied: ["an unmatched mirror"],
 			state: { Owner: [], Item: [], Profile: [{ owner: 9 }], Seat: [{ owner: 8 }] }
 		},
-		/**
-		 * case 351 of the search's stream; it reaches a removal; accepted; mirrors over whole relations; mirrors over whole
-		 * relations → accepted.
-		 */
 		{
 			rules: [{ rule: "mirrors over whole relations" }],
 			variants: { "a repeated key": 3 },
 			applied: [],
 			state: { Owner: [], Item: [], Profile: [], Seat: [] }
 		},
-		/**
-		 * case 358 of the search's stream; it reaches a removal; accepted; mirrors over a selected side; mirrors over a
-		 * selected side → accepted; natural fields; natural fields → accepted; natural fields → accepted with a row on
-		 * every side.
-		 */
 		{
 			rules: [
 				{ rule: "natural fields" },
@@ -215,10 +161,6 @@ export const exploredWitnesses: Witnesses<Explored> = {
 			applied: [],
 			state: { Owner: [], Item: [], Profile: [], Seat: [] }
 		},
-		/**
-		 * case 312 of the search's stream; it reaches a key over fields; a key over fields → accepted; a put; a removal; a
-		 * row check; a row check → accepted; accepted.
-		 */
 		{
 			rules: [
 				{ rule: "a key over fields" },
@@ -228,10 +170,6 @@ export const exploredWitnesses: Witnesses<Explored> = {
 			applied: [],
 			state: { Owner: [{ id: 2, rank: 0, live: true, slots: 1 }], Item: [], Profile: [], Seat: [] }
 		},
-		/**
-		 * case 350 of the search's stream; it reaches a negative natural; natural fields; natural fields → refused;
-		 * refused; refused at a statement; refused by Domain.
-		 */
 		{
 			rules: [{ rule: "natural fields" }],
 			variants: { "a negative natural": 1 },
@@ -243,10 +181,6 @@ export const exploredWitnesses: Witnesses<Explored> = {
 				Seat: []
 			}
 		},
-		/**
-		 * case 68 of the search's stream; it reaches a repeated key; natural fields; natural fields → refused; refused;
-		 * refused at a statement; refused by PrimaryKey.
-		 */
 		{
 			rules: [{ rule: "natural fields" }],
 			variants: { "a repeated key": 2 },
@@ -261,11 +195,6 @@ export const exploredWitnesses: Witnesses<Explored> = {
 				Seat: []
 			}
 		},
-		/**
-		 * case 4 of the search's stream; it reaches a closure under pred; a closure under pred → refused; a negative
-		 * natural; a reference a NULL skips; mirrors over whole relations; mirrors over whole relations → refused; refused;
-		 * refused at a statement; refused by Domain; refused by ForeignKey; refused by Unique.
-		 */
 		{
 			rules: [{ rule: "a closure under pred" }, { rule: "mirrors over whole relations" }],
 			variants: { "a negative natural": 1 },
@@ -280,10 +209,6 @@ export const exploredWitnesses: Witnesses<Explored> = {
 				Seat: []
 			}
 		},
-		/**
-		 * case 245 of the search's stream; it reaches a key over a pred term; a key over a pred term → refused; a row
-		 * check; a row check → refused; an unmatched mirror; refused; refused at a statement; refused by TableCheck.
-		 */
 		{
 			rules: [
 				{ rule: "a key over a pred term" },
@@ -303,11 +228,6 @@ export const exploredWitnesses: Witnesses<Explored> = {
 				Seat: [{ owner: 9 }, { owner: 8 }]
 			}
 		},
-		/**
-		 * case 26 of the search's stream; it reaches a key over a pred term; a key over a pred term → refused; a negative
-		 * natural; a repeated key; refused; refused at a statement; refused by Domain; refused by PrimaryKey; rows a NULL
-		 * holds apart.
-		 */
 		{
 			rules: [{ rule: "a key over a pred term" }],
 			variants: {
@@ -327,11 +247,6 @@ export const exploredWitnesses: Witnesses<Explored> = {
 				Seat: []
 			}
 		},
-		/**
-		 * case 125 of the search's stream; it reaches a closure under pred; a closure under pred → accepted; a closure
-		 * under pred → accepted with a row on every side; a put; a reference a NULL skips; a removal; accepted; an
-		 * unmatched mirror.
-		 */
 		{
 			rules: [{ rule: "a closure under pred" }],
 			variants: { "an orphan reference": 3, "an unmatched mirror": 2 },
@@ -343,10 +258,6 @@ export const exploredWitnesses: Witnesses<Explored> = {
 				Seat: [{ owner: 8 }]
 			}
 		},
-		/**
-		 * case 184 of the search's stream; it reaches a containment; a containment → accepted; a put; a removal; accepted;
-		 * an unmatched mirror.
-		 */
 		{
 			rules: [{ rule: "a containment" }],
 			variants: { "an unmatched mirror": 1 },
@@ -358,10 +269,6 @@ export const exploredWitnesses: Witnesses<Explored> = {
 				Seat: [{ owner: 8 }]
 			}
 		},
-		/**
-		 * case 238 of the search's stream; it reaches a containment; a containment → refused; a negative natural; an orphan
-		 * reference; refused; refused at a statement; refused by Domain; refused by ForeignKey.
-		 */
 		{
 			rules: [{ rule: "a containment" }],
 			variants: { "a repeated key": 1, "an orphan reference": 3, "a negative natural": 2 },
@@ -373,20 +280,12 @@ export const exploredWitnesses: Witnesses<Explored> = {
 				Seat: []
 			}
 		},
-		/**
-		 * case 75 of the search's stream; it reaches a removal; accepted; an unmatched mirror; natural fields; natural
-		 * fields → accepted; natural fields → accepted with a row on every side.
-		 */
 		{
 			rules: [{ rule: "natural fields" }],
 			variants: { "an unmatched mirror": 3, "an index out of order": 2 },
 			applied: ["an unmatched mirror"],
 			state: { Owner: [], Item: [], Profile: [{ owner: 9 }], Seat: [{ owner: 8 }] }
 		},
-		/**
-		 * case 224 of the search's stream; it reaches a key over a selected side; a key over a selected side → accepted; a
-		 * put; a removal; accepted; an index out of order.
-		 */
 		{
 			rules: [
 				{
@@ -403,10 +302,6 @@ export const exploredWitnesses: Witnesses<Explored> = {
 				Seat: []
 			}
 		},
-		/**
-		 * case 9 of the search's stream; it reaches a key over a pred term; a key over a pred term → refused; a key over
-		 * fields; a key over fields → refused; a negative natural; refused; refused at a statement; refused by Domain.
-		 */
 		{
 			rules: [{ rule: "a key over fields" }, { rule: "a key over a pred term" }],
 			variants: {
@@ -423,12 +318,6 @@ export const exploredWitnesses: Witnesses<Explored> = {
 				Seat: []
 			}
 		},
-		/**
-		 * case 417 of the search's stream; it reaches a key over a pred term; a key over a pred term → accepted; a key over
-		 * a pred term → accepted with a row on every side; a key over a selected side; a key over a selected side →
-		 * accepted; a key over a selected side → accepted with a row on every side; a put; a removal; accepted; an index
-		 * out of order; an unmatched mirror.
-		 */
 		{
 			rules: [
 				{ rule: "a key over a selected side", phi: { kind: "is", field: "live", value: true } },
@@ -446,10 +335,6 @@ export const exploredWitnesses: Witnesses<Explored> = {
 				Seat: [{ owner: 8 }]
 			}
 		},
-		/**
-		 * case 237 of the search's stream; it reaches a key over a selected side; a key over a selected side → refused; a
-		 * negative natural; refused; refused at a statement; refused by Domain.
-		 */
 		{
 			rules: [
 				{ rule: "a key over a selected side", phi: { kind: "is", field: "live", value: false } }
@@ -463,12 +348,6 @@ export const exploredWitnesses: Witnesses<Explored> = {
 				Seat: []
 			}
 		},
-		/**
-		 * case 394 of the search's stream; it reaches a key over a pred term; a key over a pred term → accepted; a key over
-		 * a pred term → accepted with a row on every side; a key over fields; a key over fields → accepted; a key over
-		 * fields → accepted with a row on every side; a put; a removal; accepted; an index out of order; an unmatched
-		 * mirror.
-		 */
 		{
 			rules: [{ rule: "a key over a pred term" }, { rule: "a key over fields" }],
 			variants: {
@@ -486,11 +365,6 @@ export const exploredWitnesses: Witnesses<Explored> = {
 				Seat: [{ owner: 9 }, { owner: 8 }]
 			}
 		},
-		/**
-		 * case 215 of the search's stream; it reaches a key over a selected pred term; a key over a selected pred term →
-		 * accepted; a key over a selected pred term → accepted with a row on every side; a put; a removal; accepted; an
-		 * index out of order.
-		 */
 		{
 			rules: [
 				{
@@ -510,11 +384,6 @@ export const exploredWitnesses: Witnesses<Explored> = {
 				Seat: []
 			}
 		},
-		/**
-		 * case 341 of the search's stream; it reaches a key over a selected pred term; a key over a selected pred term →
-		 * refused; a row check; a row check → refused; mirrors over whole relations; mirrors over whole relations →
-		 * refused; refused; refused at a statement; refused by TableCheck.
-		 */
 		{
 			rules: [
 				{ rule: "mirrors over whole relations" },
@@ -533,10 +402,6 @@ export const exploredWitnesses: Witnesses<Explored> = {
 				Seat: []
 			}
 		},
-		/**
-		 * case 181 of the search's stream; it reaches a containment; a containment → accepted; a containment → accepted
-		 * with a row on every side; a put; a removal; accepted.
-		 */
 		{
 			rules: [{ rule: "a containment" }],
 			variants: { "an orphan reference": 1, "an index out of order": 2 },
@@ -548,13 +413,6 @@ export const exploredWitnesses: Witnesses<Explored> = {
 				Seat: [{ owner: 2 }]
 			}
 		},
-		/**
-		 * case 455 of the search's stream; it reaches a closure under pred; a closure under pred over a selected side; a
-		 * closure under pred over a selected side → accepted; a closure under pred over a selected side → accepted with a
-		 * row on every side; a closure under pred → accepted; a closure under pred → accepted with a row on every side; a
-		 * containment into a superkey; a containment into a superkey → accepted; a containment into a superkey → accepted
-		 * with a row on every side; a put; a reference a NULL skips; a removal; accepted; an unmatched mirror.
-		 */
 		{
 			rules: [
 				{ rule: "a containment into a superkey" },
@@ -584,10 +442,6 @@ export const exploredWitnesses: Witnesses<Explored> = {
 				Seat: [{ owner: 9 }]
 			}
 		},
-		/**
-		 * case 436 of the search's stream; it reaches a containment into a superkey; a containment into a superkey →
-		 * refused; refused; refused at commit; refused by ForeignKey.
-		 */
 		{
 			rules: [{ rule: "a containment into a superkey" }],
 			variants: { "an orphan reference": 2, "a negative natural": 2 },
@@ -602,11 +456,6 @@ export const exploredWitnesses: Witnesses<Explored> = {
 				Seat: []
 			}
 		},
-		/**
-		 * case 111 of the search's stream; it reaches a containment from a selected side; a containment from a selected
-		 * side → accepted; a containment from a selected side → accepted with a row on every side; a put; a reference a
-		 * NULL skips; a removal; accepted; an unmatched mirror.
-		 */
 		{
 			rules: [
 				{
@@ -627,10 +476,6 @@ export const exploredWitnesses: Witnesses<Explored> = {
 				Seat: [{ owner: 9 }]
 			}
 		},
-		/**
-		 * case 49 of the search's stream; it reaches a containment from a selected side; a containment from a selected side
-		 * → refused; an unmatched mirror; refused; refused at commit; refused by ForeignKey.
-		 */
 		{
 			rules: [
 				{
@@ -647,10 +492,6 @@ export const exploredWitnesses: Witnesses<Explored> = {
 				Seat: [{ owner: 9 }]
 			}
 		},
-		/**
-		 * case 87 of the search's stream; it reaches a containment into a selected side; a containment into a selected side
-		 * → accepted; a containment into a selected side → accepted with a row on every side; a put; a removal; accepted.
-		 */
 		{
 			rules: [
 				{
@@ -675,10 +516,6 @@ export const exploredWitnesses: Witnesses<Explored> = {
 				Seat: []
 			}
 		},
-		/**
-		 * case 296 of the search's stream; it reaches a containment into a selected side; a containment into a selected
-		 * side → refused; an unmatched mirror; refused; refused at commit; refused by ForeignKey.
-		 */
 		{
 			rules: [
 				{
@@ -695,11 +532,6 @@ export const exploredWitnesses: Witnesses<Explored> = {
 				Seat: [{ owner: 9 }]
 			}
 		},
-		/**
-		 * case 185 of the search's stream; it reaches a containment between selected sides; a containment between selected
-		 * sides → accepted; a containment between selected sides → accepted with a row on every side; a put; a removal;
-		 * accepted; an unmatched mirror.
-		 */
 		{
 			rules: [
 				{
@@ -721,11 +553,6 @@ export const exploredWitnesses: Witnesses<Explored> = {
 				Seat: [{ owner: 8 }]
 			}
 		},
-		/**
-		 * case 60 of the search's stream; it reaches a closure under pred; a closure under pred → refused; a containment
-		 * between selected sides; a containment between selected sides → refused; a negative natural; a reference a NULL
-		 * skips; refused; refused at a statement; refused by Domain.
-		 */
 		{
 			rules: [
 				{ rule: "a closure under pred" },
@@ -747,10 +574,6 @@ export const exploredWitnesses: Witnesses<Explored> = {
 				Seat: []
 			}
 		},
-		/**
-		 * case 164 of the search's stream; it reaches a closure under pred; a closure under pred → refused; a negative
-		 * natural; refused; refused at a statement; refused by Domain.
-		 */
 		{
 			rules: [{ rule: "a closure under pred" }],
 			variants: { "a negative natural": 2 },
@@ -765,11 +588,6 @@ export const exploredWitnesses: Witnesses<Explored> = {
 				Seat: []
 			}
 		},
-		/**
-		 * case 396 of the search's stream; it reaches a closure under pred over a selected side; a closure under pred over
-		 * a selected side → accepted; a closure under pred over a selected side → accepted with a row on every side; a put;
-		 * a reference a NULL skips; a removal; accepted; an orphan reference; an unmatched mirror.
-		 */
 		{
 			rules: [
 				{
@@ -792,11 +610,6 @@ export const exploredWitnesses: Witnesses<Explored> = {
 				Seat: [{ owner: 9 }, { owner: 8 }]
 			}
 		},
-		/**
-		 * case 34 of the search's stream; it reaches a closure under pred over a selected side; a closure under pred over a
-		 * selected side → refused; a negative natural; a reference a NULL skips; refused; refused at a statement; refused
-		 * by Domain; refused by Unique.
-		 */
 		{
 			rules: [
 				{
@@ -817,10 +630,6 @@ export const exploredWitnesses: Witnesses<Explored> = {
 				Seat: []
 			}
 		},
-		/**
-		 * case 314 of the search's stream; it reaches a cycle; a cycle → accepted; a put; a removal; accepted; an index out
-		 * of order.
-		 */
 		{
 			rules: [{ rule: "a cycle" }],
 			variants: { "an index out of order": 3 },
@@ -835,11 +644,6 @@ export const exploredWitnesses: Witnesses<Explored> = {
 				Seat: []
 			}
 		},
-		/**
-		 * case 100 of the search's stream; it reaches a closure under pred over a selected side; a closure under pred over
-		 * a selected side → accepted; a cycle; a cycle → accepted; a cycle → accepted with a row on every side; a put; a
-		 * reference a NULL skips; a removal; accepted.
-		 */
 		{
 			rules: [
 				{ rule: "a cycle" },
@@ -857,11 +661,6 @@ export const exploredWitnesses: Witnesses<Explored> = {
 				Seat: [{ owner: 1 }]
 			}
 		},
-		/**
-		 * case 2 of the search's stream; it reaches a key over fields; a key over fields → accepted; a put; a removal;
-		 * accepted; mirrors over whole relations; mirrors over whole relations → accepted; mirrors over whole relations →
-		 * accepted with a row on every side.
-		 */
 		{
 			rules: [{ rule: "mirrors over whole relations" }, { rule: "a key over fields" }],
 			variants: { "an orphan reference": 3, "an index out of order": 3 },
@@ -873,10 +672,6 @@ export const exploredWitnesses: Witnesses<Explored> = {
 				Seat: []
 			}
 		},
-		/**
-		 * case 382 of the search's stream; it reaches a negative natural; mirrors over whole relations; mirrors over whole
-		 * relations → refused; refused; refused at a statement; refused by Domain; refused by ForeignKey.
-		 */
 		{
 			rules: [{ rule: "mirrors over whole relations" }],
 			variants: { "a negative natural": 2, "an index out of order": 3 },
@@ -891,12 +686,6 @@ export const exploredWitnesses: Witnesses<Explored> = {
 				Seat: []
 			}
 		},
-		/**
-		 * case 275 of the search's stream; it reaches a closure under pred; a closure under pred → accepted; a closure
-		 * under pred → accepted with a row on every side; a put; a reference a NULL skips; a removal; accepted; mirrors
-		 * over a selected side; mirrors over a selected side → accepted; mirrors over a selected side → accepted with a row
-		 * on every side.
-		 */
 		{
 			rules: [
 				{
@@ -922,11 +711,6 @@ export const exploredWitnesses: Witnesses<Explored> = {
 				Seat: [{ owner: 0 }]
 			}
 		},
-		/**
-		 * case 95 of the search's stream; it reaches a containment into a superkey; a containment into a superkey →
-		 * refused; a cycle; a cycle → refused; an unmatched mirror; mirrors over a selected side; mirrors over a selected
-		 * side → refused; refused; refused at commit; refused by ForeignKey.
-		 */
 		{
 			rules: [
 				{ rule: "a cycle" },
@@ -940,11 +724,6 @@ export const exploredWitnesses: Witnesses<Explored> = {
 			applied: ["an unmatched mirror"],
 			state: { Owner: [], Item: [], Profile: [{ owner: 9 }], Seat: [{ owner: 8 }] }
 		},
-		/**
-		 * case 399 of the search's stream; it reaches a put; a removal; a row check; a row check → accepted; a row check →
-		 * accepted with a row on every side; accepted; an unmatched mirror; mirrors over a selected side; mirrors over a
-		 * selected side → accepted; mirrors over a selected side → accepted with a row on every side.
-		 */
 		{
 			rules: [
 				{
@@ -968,200 +747,445 @@ export const exploredWitnesses: Witnesses<Explored> = {
 		}
 	],
 	situations: {
-		/** a key over fields: case 442 of the search's stream, the shortest reaching it. */
+		/**
+		 * a key over fields: case 442 of the search's stream, the shortest reaching it; it also reaches a key over fields →
+		 * accepted; a key over fields → accepted with a row on every side; a put; a removal; accepted.
+		 */
 		"a key over fields": 0,
-		/** a key over a selected side: case 154 of the search's stream, the shortest reaching it. */
+		/**
+		 * a key over a selected side: case 154 of the search's stream, the shortest reaching it; it also reaches a key over
+		 * a selected side → accepted; a removal; accepted; an unmatched mirror.
+		 */
 		"a key over a selected side": 1,
-		/** a key over a pred term: case 119 of the search's stream, the shortest reaching it. */
+		/**
+		 * a key over a pred term: case 119 of the search's stream, the shortest reaching it; it also reaches a key over a
+		 * pred term → accepted; a removal; accepted; an unmatched mirror.
+		 */
 		"a key over a pred term": 2,
-		/** a key over a selected pred term: case 118 of the search's stream, the shortest reaching it. */
+		/**
+		 * a key over a selected pred term: case 118 of the search's stream, the shortest reaching it; it also reaches a key
+		 * over a selected pred term → accepted; a key over fields; a key over fields → accepted; a put; a removal;
+		 * accepted.
+		 */
 		"a key over a selected pred term": 3,
-		/** a containment: case 145 of the search's stream, the shortest reaching it. */
+		/**
+		 * a containment: case 145 of the search's stream, the shortest reaching it; it also reaches a containment →
+		 * refused; a cycle; a cycle → refused; refused; refused at commit; refused by ForeignKey.
+		 */
 		"a containment": 4,
-		/** a containment into a superkey: case 251 of the search's stream, the shortest reaching it. */
+		/**
+		 * a containment into a superkey: case 251 of the search's stream, the shortest reaching it; it also reaches a
+		 * containment into a superkey → accepted; a removal; accepted.
+		 */
 		"a containment into a superkey": 5,
-		/** a containment from a selected side: case 243 of the search's stream, the shortest reaching it. */
+		/**
+		 * a containment from a selected side: case 243 of the search's stream, the shortest reaching it; it also reaches a
+		 * containment from a selected side → accepted; a removal; accepted; natural fields; natural fields → accepted;
+		 * natural fields → accepted with a row on every side.
+		 */
 		"a containment from a selected side": 6,
-		/** a containment into a selected side: case 250 of the search's stream, the shortest reaching it. */
+		/**
+		 * a containment into a selected side: case 250 of the search's stream, the shortest reaching it; it also reaches a
+		 * containment into a selected side → accepted; a put; a removal; accepted.
+		 */
 		"a containment into a selected side": 7,
-		/** a containment between selected sides: case 187 of the search's stream, the shortest reaching it. */
+		/**
+		 * a containment between selected sides: case 187 of the search's stream, the shortest reaching it; it also reaches
+		 * a containment between selected sides → accepted; a put; a reference a NULL skips; a removal; accepted; an index
+		 * out of order.
+		 */
 		"a containment between selected sides": 8,
-		/** a closure under pred: case 63 of the search's stream, the shortest reaching it. */
+		/**
+		 * a closure under pred: case 63 of the search's stream, the shortest reaching it; it also reaches a closure under
+		 * pred → accepted; a containment; a containment → accepted; a removal; accepted.
+		 */
 		"a closure under pred": 9,
-		/** a closure under pred over a selected side: case 287 of the search's stream, the shortest reaching it. */
+		/**
+		 * a closure under pred over a selected side: case 287 of the search's stream, the shortest reaching it; it also
+		 * reaches a closure under pred over a selected side → accepted; a removal; accepted; an unmatched mirror.
+		 */
 		"a closure under pred over a selected side": 10,
-		/** a cycle: case 145 of the search's stream, the shortest reaching it. */
+		/**
+		 * a cycle: case 145 of the search's stream, the shortest reaching it; it also reaches a containment; a containment
+		 * → refused; a cycle → refused; refused; refused at commit; refused by ForeignKey.
+		 */
 		"a cycle": 4,
-		/** mirrors over whole relations: case 351 of the search's stream, the shortest reaching it. */
+		/**
+		 * mirrors over whole relations: case 351 of the search's stream, the shortest reaching it; it also reaches a
+		 * removal; accepted; mirrors over whole relations → accepted.
+		 */
 		"mirrors over whole relations": 11,
-		/** mirrors over a selected side: case 358 of the search's stream, the shortest reaching it. */
+		/**
+		 * mirrors over a selected side: case 358 of the search's stream, the shortest reaching it; it also reaches a
+		 * removal; accepted; mirrors over a selected side → accepted; natural fields; natural fields → accepted; natural
+		 * fields → accepted with a row on every side.
+		 */
 		"mirrors over a selected side": 12,
-		/** a row check: case 312 of the search's stream, the shortest reaching it. */
+		/**
+		 * a row check: case 312 of the search's stream, the shortest reaching it; it also reaches a key over fields; a key
+		 * over fields → accepted; a put; a removal; a row check → accepted; accepted.
+		 */
 		"a row check": 13,
-		/** natural fields: case 350 of the search's stream, the shortest reaching it. */
+		/**
+		 * natural fields: case 350 of the search's stream, the shortest reaching it; it also reaches a negative natural;
+		 * natural fields → refused; refused; refused at a statement; refused by Domain.
+		 */
 		"natural fields": 14,
-		/** accepted: case 351 of the search's stream, the shortest reaching it. */
+		/**
+		 * accepted: case 351 of the search's stream, the shortest reaching it; it also reaches a removal; mirrors over
+		 * whole relations; mirrors over whole relations → accepted.
+		 */
 		accepted: 11,
-		/** refused: case 350 of the search's stream, the shortest reaching it. */
+		/**
+		 * refused: case 350 of the search's stream, the shortest reaching it; it also reaches a negative natural; natural
+		 * fields; natural fields → refused; refused at a statement; refused by Domain.
+		 */
 		refused: 14,
-		/** refused by PrimaryKey: case 68 of the search's stream, the shortest reaching it. */
+		/**
+		 * refused by PrimaryKey: case 68 of the search's stream, the shortest reaching it; it also reaches a repeated key;
+		 * natural fields; natural fields → refused; refused; refused at a statement.
+		 */
 		"refused by PrimaryKey": 15,
-		/** refused by Unique: case 4 of the search's stream, the shortest reaching it. */
+		/**
+		 * refused by Unique: case 4 of the search's stream, the shortest reaching it; it also reaches a closure under pred;
+		 * a closure under pred → refused; a negative natural; a reference a NULL skips; mirrors over whole relations;
+		 * mirrors over whole relations → refused; refused; refused at a statement; refused by Domain; refused by
+		 * ForeignKey.
+		 */
 		"refused by Unique": 16,
-		/** refused by ForeignKey: case 145 of the search's stream, the shortest reaching it. */
+		/**
+		 * refused by ForeignKey: case 145 of the search's stream, the shortest reaching it; it also reaches a containment;
+		 * a containment → refused; a cycle; a cycle → refused; refused; refused at commit.
+		 */
 		"refused by ForeignKey": 4,
-		/** refused by TableCheck: case 245 of the search's stream, the shortest reaching it. */
+		/**
+		 * refused by TableCheck: case 245 of the search's stream, the shortest reaching it; it also reaches a key over a
+		 * pred term; a key over a pred term → refused; a row check; a row check → refused; an unmatched mirror; refused;
+		 * refused at a statement.
+		 */
 		"refused by TableCheck": 17,
-		/** refused by Domain: case 350 of the search's stream, the shortest reaching it. */
+		/**
+		 * refused by Domain: case 350 of the search's stream, the shortest reaching it; it also reaches a negative natural;
+		 * natural fields; natural fields → refused; refused; refused at a statement.
+		 */
 		"refused by Domain": 14,
-		/** refused at a statement: case 350 of the search's stream, the shortest reaching it. */
+		/**
+		 * refused at a statement: case 350 of the search's stream, the shortest reaching it; it also reaches a negative
+		 * natural; natural fields; natural fields → refused; refused; refused by Domain.
+		 */
 		"refused at a statement": 14,
-		/** refused at commit: case 145 of the search's stream, the shortest reaching it. */
+		/**
+		 * refused at commit: case 145 of the search's stream, the shortest reaching it; it also reaches a containment; a
+		 * containment → refused; a cycle; a cycle → refused; refused; refused by ForeignKey.
+		 */
 		"refused at commit": 4,
-		/** rows a NULL holds apart: case 26 of the search's stream, the shortest reaching it. */
+		/**
+		 * rows a NULL holds apart: case 26 of the search's stream, the shortest reaching it; it also reaches a key over a
+		 * pred term; a key over a pred term → refused; a negative natural; a repeated key; refused; refused at a statement;
+		 * refused by Domain; refused by PrimaryKey.
+		 */
 		"rows a NULL holds apart": 18,
-		/** a reference a NULL skips: case 125 of the search's stream, the shortest reaching it. */
+		/**
+		 * a reference a NULL skips: case 125 of the search's stream, the shortest reaching it; it also reaches a closure
+		 * under pred; a closure under pred → accepted; a closure under pred → accepted with a row on every side; a put; a
+		 * removal; accepted; an unmatched mirror.
+		 */
 		"a reference a NULL skips": 19,
-		/** a removal: case 351 of the search's stream, the shortest reaching it. */
+		/**
+		 * a removal: case 351 of the search's stream, the shortest reaching it; it also reaches accepted; mirrors over
+		 * whole relations; mirrors over whole relations → accepted.
+		 */
 		"a removal": 11,
-		/** a put: case 184 of the search's stream, the shortest reaching it. */
+		/**
+		 * a put: case 184 of the search's stream, the shortest reaching it; it also reaches a containment; a containment →
+		 * accepted; a removal; accepted; an unmatched mirror.
+		 */
 		"a put": 20,
-		/** a repeated key: case 68 of the search's stream, the shortest reaching it. */
+		/**
+		 * a repeated key: case 68 of the search's stream, the shortest reaching it; it also reaches natural fields; natural
+		 * fields → refused; refused; refused at a statement; refused by PrimaryKey.
+		 */
 		"a repeated key": 15,
-		/** an orphan reference: case 238 of the search's stream, the shortest reaching it. */
+		/**
+		 * an orphan reference: case 238 of the search's stream, the shortest reaching it; it also reaches a containment; a
+		 * containment → refused; a negative natural; refused; refused at a statement; refused by Domain; refused by
+		 * ForeignKey.
+		 */
 		"an orphan reference": 21,
-		/** an unmatched mirror: case 75 of the search's stream, the shortest reaching it. */
+		/**
+		 * an unmatched mirror: case 75 of the search's stream, the shortest reaching it; it also reaches a removal;
+		 * accepted; natural fields; natural fields → accepted; natural fields → accepted with a row on every side.
+		 */
 		"an unmatched mirror": 22,
-		/** a negative natural: case 350 of the search's stream, the shortest reaching it. */
+		/**
+		 * a negative natural: case 350 of the search's stream, the shortest reaching it; it also reaches natural fields;
+		 * natural fields → refused; refused; refused at a statement; refused by Domain.
+		 */
 		"a negative natural": 14,
-		/** an index out of order: case 224 of the search's stream, the shortest reaching it. */
+		/**
+		 * an index out of order: case 224 of the search's stream, the shortest reaching it; it also reaches a key over a
+		 * selected side; a key over a selected side → accepted; a put; a removal; accepted.
+		 */
 		"an index out of order": 23,
-		/** a key over fields → accepted: case 442 of the search's stream, the shortest reaching it. */
+		/**
+		 * a key over fields → accepted: case 442 of the search's stream, the shortest reaching it; it also reaches a key
+		 * over fields; a key over fields → accepted with a row on every side; a put; a removal; accepted.
+		 */
 		"a key over fields → accepted": 0,
 		/**
-		 * a key over fields → accepted with a row on every side: case 442 of the search's stream, the shortest reaching it.
+		 * a key over fields → accepted with a row on every side: case 442 of the search's stream, the shortest reaching it;
+		 * it also reaches a key over fields; a key over fields → accepted; a put; a removal; accepted.
 		 */
 		"a key over fields → accepted with a row on every side": 0,
-		/** a key over fields → refused: case 9 of the search's stream, the shortest reaching it. */
+		/**
+		 * a key over fields → refused: case 9 of the search's stream, the shortest reaching it; it also reaches a key over
+		 * a pred term; a key over a pred term → refused; a key over fields; a negative natural; refused; refused at a
+		 * statement; refused by Domain.
+		 */
 		"a key over fields → refused": 24,
-		/** a key over a selected side → accepted: case 154 of the search's stream, the shortest reaching it. */
+		/**
+		 * a key over a selected side → accepted: case 154 of the search's stream, the shortest reaching it; it also reaches
+		 * a key over a selected side; a removal; accepted; an unmatched mirror.
+		 */
 		"a key over a selected side → accepted": 1,
 		/**
 		 * a key over a selected side → accepted with a row on every side: case 417 of the search's stream, the shortest
-		 * reaching it.
+		 * reaching it; it also reaches a key over a pred term; a key over a pred term → accepted; a key over a pred term →
+		 * accepted with a row on every side; a key over a selected side; a key over a selected side → accepted; a put; a
+		 * removal; accepted; an index out of order; an unmatched mirror.
 		 */
 		"a key over a selected side → accepted with a row on every side": 25,
-		/** a key over a selected side → refused: case 237 of the search's stream, the shortest reaching it. */
+		/**
+		 * a key over a selected side → refused: case 237 of the search's stream, the shortest reaching it; it also reaches
+		 * a key over a selected side; a negative natural; refused; refused at a statement; refused by Domain.
+		 */
 		"a key over a selected side → refused": 26,
-		/** a key over a pred term → accepted: case 119 of the search's stream, the shortest reaching it. */
+		/**
+		 * a key over a pred term → accepted: case 119 of the search's stream, the shortest reaching it; it also reaches a
+		 * key over a pred term; a removal; accepted; an unmatched mirror.
+		 */
 		"a key over a pred term → accepted": 2,
 		/**
 		 * a key over a pred term → accepted with a row on every side: case 394 of the search's stream, the shortest
-		 * reaching it.
+		 * reaching it; it also reaches a key over a pred term; a key over a pred term → accepted; a key over fields; a key
+		 * over fields → accepted; a key over fields → accepted with a row on every side; a put; a removal; accepted; an
+		 * index out of order; an unmatched mirror.
 		 */
 		"a key over a pred term → accepted with a row on every side": 27,
-		/** a key over a pred term → refused: case 9 of the search's stream, the shortest reaching it. */
+		/**
+		 * a key over a pred term → refused: case 9 of the search's stream, the shortest reaching it; it also reaches a key
+		 * over a pred term; a key over fields; a key over fields → refused; a negative natural; refused; refused at a
+		 * statement; refused by Domain.
+		 */
 		"a key over a pred term → refused": 24,
-		/** a key over a selected pred term → accepted: case 118 of the search's stream, the shortest reaching it. */
+		/**
+		 * a key over a selected pred term → accepted: case 118 of the search's stream, the shortest reaching it; it also
+		 * reaches a key over a selected pred term; a key over fields; a key over fields → accepted; a put; a removal;
+		 * accepted.
+		 */
 		"a key over a selected pred term → accepted": 3,
 		/**
 		 * a key over a selected pred term → accepted with a row on every side: case 215 of the search's stream, the
-		 * shortest reaching it.
+		 * shortest reaching it; it also reaches a key over a selected pred term; a key over a selected pred term →
+		 * accepted; a put; a removal; accepted; an index out of order.
 		 */
 		"a key over a selected pred term → accepted with a row on every side": 28,
-		/** a key over a selected pred term → refused: case 341 of the search's stream, the shortest reaching it. */
+		/**
+		 * a key over a selected pred term → refused: case 341 of the search's stream, the shortest reaching it; it also
+		 * reaches a key over a selected pred term; a row check; a row check → refused; mirrors over whole relations;
+		 * mirrors over whole relations → refused; refused; refused at a statement; refused by TableCheck.
+		 */
 		"a key over a selected pred term → refused": 29,
-		/** a containment → accepted: case 184 of the search's stream, the shortest reaching it. */
+		/**
+		 * a containment → accepted: case 184 of the search's stream, the shortest reaching it; it also reaches a
+		 * containment; a put; a removal; accepted; an unmatched mirror.
+		 */
 		"a containment → accepted": 20,
-		/** a containment → accepted with a row on every side: case 181 of the search's stream, the shortest reaching it. */
+		/**
+		 * a containment → accepted with a row on every side: case 181 of the search's stream, the shortest reaching it; it
+		 * also reaches a containment; a containment → accepted; a put; a removal; accepted.
+		 */
 		"a containment → accepted with a row on every side": 30,
-		/** a containment → refused: case 145 of the search's stream, the shortest reaching it. */
+		/**
+		 * a containment → refused: case 145 of the search's stream, the shortest reaching it; it also reaches a
+		 * containment; a cycle; a cycle → refused; refused; refused at commit; refused by ForeignKey.
+		 */
 		"a containment → refused": 4,
-		/** a containment into a superkey → accepted: case 251 of the search's stream, the shortest reaching it. */
+		/**
+		 * a containment into a superkey → accepted: case 251 of the search's stream, the shortest reaching it; it also
+		 * reaches a containment into a superkey; a removal; accepted.
+		 */
 		"a containment into a superkey → accepted": 5,
 		/**
 		 * a containment into a superkey → accepted with a row on every side: case 455 of the search's stream, the shortest
-		 * reaching it.
+		 * reaching it; it also reaches a closure under pred; a closure under pred over a selected side; a closure under
+		 * pred over a selected side → accepted; a closure under pred over a selected side → accepted with a row on every
+		 * side; a closure under pred → accepted; a closure under pred → accepted with a row on every side; a containment
+		 * into a superkey; a containment into a superkey → accepted; a put; a reference a NULL skips; a removal; accepted;
+		 * an unmatched mirror.
 		 */
 		"a containment into a superkey → accepted with a row on every side": 31,
-		/** a containment into a superkey → refused: case 436 of the search's stream, the shortest reaching it. */
+		/**
+		 * a containment into a superkey → refused: case 436 of the search's stream, the shortest reaching it; it also
+		 * reaches a containment into a superkey; refused; refused at commit; refused by ForeignKey.
+		 */
 		"a containment into a superkey → refused": 32,
-		/** a containment from a selected side → accepted: case 243 of the search's stream, the shortest reaching it. */
+		/**
+		 * a containment from a selected side → accepted: case 243 of the search's stream, the shortest reaching it; it also
+		 * reaches a containment from a selected side; a removal; accepted; natural fields; natural fields → accepted;
+		 * natural fields → accepted with a row on every side.
+		 */
 		"a containment from a selected side → accepted": 6,
 		/**
 		 * a containment from a selected side → accepted with a row on every side: case 111 of the search's stream, the
-		 * shortest reaching it.
+		 * shortest reaching it; it also reaches a containment from a selected side; a containment from a selected side →
+		 * accepted; a put; a reference a NULL skips; a removal; accepted; an unmatched mirror.
 		 */
 		"a containment from a selected side → accepted with a row on every side": 33,
-		/** a containment from a selected side → refused: case 49 of the search's stream, the shortest reaching it. */
+		/**
+		 * a containment from a selected side → refused: case 49 of the search's stream, the shortest reaching it; it also
+		 * reaches a containment from a selected side; an unmatched mirror; refused; refused at commit; refused by
+		 * ForeignKey.
+		 */
 		"a containment from a selected side → refused": 34,
-		/** a containment into a selected side → accepted: case 250 of the search's stream, the shortest reaching it. */
+		/**
+		 * a containment into a selected side → accepted: case 250 of the search's stream, the shortest reaching it; it also
+		 * reaches a containment into a selected side; a put; a removal; accepted.
+		 */
 		"a containment into a selected side → accepted": 7,
 		/**
 		 * a containment into a selected side → accepted with a row on every side: case 87 of the search's stream, the
-		 * shortest reaching it.
+		 * shortest reaching it; it also reaches a containment into a selected side; a containment into a selected side →
+		 * accepted; a put; a removal; accepted.
 		 */
 		"a containment into a selected side → accepted with a row on every side": 35,
-		/** a containment into a selected side → refused: case 296 of the search's stream, the shortest reaching it. */
+		/**
+		 * a containment into a selected side → refused: case 296 of the search's stream, the shortest reaching it; it also
+		 * reaches a containment into a selected side; an unmatched mirror; refused; refused at commit; refused by
+		 * ForeignKey.
+		 */
 		"a containment into a selected side → refused": 36,
-		/** a containment between selected sides → accepted: case 187 of the search's stream, the shortest reaching it. */
+		/**
+		 * a containment between selected sides → accepted: case 187 of the search's stream, the shortest reaching it; it
+		 * also reaches a containment between selected sides; a put; a reference a NULL skips; a removal; accepted; an index
+		 * out of order.
+		 */
 		"a containment between selected sides → accepted": 8,
 		/**
 		 * a containment between selected sides → accepted with a row on every side: case 185 of the search's stream, the
-		 * shortest reaching it.
+		 * shortest reaching it; it also reaches a containment between selected sides; a containment between selected sides
+		 * → accepted; a put; a removal; accepted; an unmatched mirror.
 		 */
 		"a containment between selected sides → accepted with a row on every side": 37,
-		/** a containment between selected sides → refused: case 60 of the search's stream, the shortest reaching it. */
+		/**
+		 * a containment between selected sides → refused: case 60 of the search's stream, the shortest reaching it; it also
+		 * reaches a closure under pred; a closure under pred → refused; a containment between selected sides; a negative
+		 * natural; a reference a NULL skips; refused; refused at a statement; refused by Domain.
+		 */
 		"a containment between selected sides → refused": 38,
-		/** a closure under pred → accepted: case 63 of the search's stream, the shortest reaching it. */
+		/**
+		 * a closure under pred → accepted: case 63 of the search's stream, the shortest reaching it; it also reaches a
+		 * closure under pred; a containment; a containment → accepted; a removal; accepted.
+		 */
 		"a closure under pred → accepted": 9,
 		/**
 		 * a closure under pred → accepted with a row on every side: case 125 of the search's stream, the shortest reaching
-		 * it.
+		 * it; it also reaches a closure under pred; a closure under pred → accepted; a put; a reference a NULL skips; a
+		 * removal; accepted; an unmatched mirror.
 		 */
 		"a closure under pred → accepted with a row on every side": 19,
-		/** a closure under pred → refused: case 164 of the search's stream, the shortest reaching it. */
+		/**
+		 * a closure under pred → refused: case 164 of the search's stream, the shortest reaching it; it also reaches a
+		 * closure under pred; a negative natural; refused; refused at a statement; refused by Domain.
+		 */
 		"a closure under pred → refused": 39,
 		/**
-		 * a closure under pred over a selected side → accepted: case 287 of the search's stream, the shortest reaching it.
+		 * a closure under pred over a selected side → accepted: case 287 of the search's stream, the shortest reaching it;
+		 * it also reaches a closure under pred over a selected side; a removal; accepted; an unmatched mirror.
 		 */
 		"a closure under pred over a selected side → accepted": 10,
 		/**
 		 * a closure under pred over a selected side → accepted with a row on every side: case 396 of the search's stream,
-		 * the shortest reaching it.
+		 * the shortest reaching it; it also reaches a closure under pred over a selected side; a closure under pred over a
+		 * selected side → accepted; a put; a reference a NULL skips; a removal; accepted; an orphan reference; an unmatched
+		 * mirror.
 		 */
 		"a closure under pred over a selected side → accepted with a row on every side": 40,
-		/** a closure under pred over a selected side → refused: case 34 of the search's stream, the shortest reaching it. */
+		/**
+		 * a closure under pred over a selected side → refused: case 34 of the search's stream, the shortest reaching it; it
+		 * also reaches a closure under pred over a selected side; a negative natural; a reference a NULL skips; refused;
+		 * refused at a statement; refused by Domain; refused by Unique.
+		 */
 		"a closure under pred over a selected side → refused": 41,
-		/** a cycle → accepted: case 314 of the search's stream, the shortest reaching it. */
+		/**
+		 * a cycle → accepted: case 314 of the search's stream, the shortest reaching it; it also reaches a cycle; a put; a
+		 * removal; accepted; an index out of order.
+		 */
 		"a cycle → accepted": 42,
-		/** a cycle → accepted with a row on every side: case 100 of the search's stream, the shortest reaching it. */
+		/**
+		 * a cycle → accepted with a row on every side: case 100 of the search's stream, the shortest reaching it; it also
+		 * reaches a closure under pred over a selected side; a closure under pred over a selected side → accepted; a cycle;
+		 * a cycle → accepted; a put; a reference a NULL skips; a removal; accepted.
+		 */
 		"a cycle → accepted with a row on every side": 43,
-		/** a cycle → refused: case 145 of the search's stream, the shortest reaching it. */
+		/**
+		 * a cycle → refused: case 145 of the search's stream, the shortest reaching it; it also reaches a containment; a
+		 * containment → refused; a cycle; refused; refused at commit; refused by ForeignKey.
+		 */
 		"a cycle → refused": 4,
-		/** mirrors over whole relations → accepted: case 351 of the search's stream, the shortest reaching it. */
+		/**
+		 * mirrors over whole relations → accepted: case 351 of the search's stream, the shortest reaching it; it also
+		 * reaches a removal; accepted; mirrors over whole relations.
+		 */
 		"mirrors over whole relations → accepted": 11,
 		/**
 		 * mirrors over whole relations → accepted with a row on every side: case 2 of the search's stream, the shortest
-		 * reaching it.
+		 * reaching it; it also reaches a key over fields; a key over fields → accepted; a put; a removal; accepted; mirrors
+		 * over whole relations; mirrors over whole relations → accepted.
 		 */
 		"mirrors over whole relations → accepted with a row on every side": 44,
-		/** mirrors over whole relations → refused: case 382 of the search's stream, the shortest reaching it. */
+		/**
+		 * mirrors over whole relations → refused: case 382 of the search's stream, the shortest reaching it; it also
+		 * reaches a negative natural; mirrors over whole relations; refused; refused at a statement; refused by Domain;
+		 * refused by ForeignKey.
+		 */
 		"mirrors over whole relations → refused": 45,
-		/** mirrors over a selected side → accepted: case 358 of the search's stream, the shortest reaching it. */
+		/**
+		 * mirrors over a selected side → accepted: case 358 of the search's stream, the shortest reaching it; it also
+		 * reaches a removal; accepted; mirrors over a selected side; natural fields; natural fields → accepted; natural
+		 * fields → accepted with a row on every side.
+		 */
 		"mirrors over a selected side → accepted": 12,
 		/**
 		 * mirrors over a selected side → accepted with a row on every side: case 275 of the search's stream, the shortest
-		 * reaching it.
+		 * reaching it; it also reaches a closure under pred; a closure under pred → accepted; a closure under pred →
+		 * accepted with a row on every side; a put; a reference a NULL skips; a removal; accepted; mirrors over a selected
+		 * side; mirrors over a selected side → accepted.
 		 */
 		"mirrors over a selected side → accepted with a row on every side": 46,
-		/** mirrors over a selected side → refused: case 95 of the search's stream, the shortest reaching it. */
+		/**
+		 * mirrors over a selected side → refused: case 95 of the search's stream, the shortest reaching it; it also reaches
+		 * a containment into a superkey; a containment into a superkey → refused; a cycle; a cycle → refused; an unmatched
+		 * mirror; mirrors over a selected side; refused; refused at commit; refused by ForeignKey.
+		 */
 		"mirrors over a selected side → refused": 47,
-		/** a row check → accepted: case 312 of the search's stream, the shortest reaching it. */
+		/**
+		 * a row check → accepted: case 312 of the search's stream, the shortest reaching it; it also reaches a key over
+		 * fields; a key over fields → accepted; a put; a removal; a row check; accepted.
+		 */
 		"a row check → accepted": 13,
-		/** a row check → accepted with a row on every side: case 399 of the search's stream, the shortest reaching it. */
+		/**
+		 * a row check → accepted with a row on every side: case 399 of the search's stream, the shortest reaching it; it
+		 * also reaches a put; a removal; a row check; a row check → accepted; accepted; an unmatched mirror; mirrors over a
+		 * selected side; mirrors over a selected side → accepted; mirrors over a selected side → accepted with a row on
+		 * every side.
+		 */
 		"a row check → accepted with a row on every side": 48,
-		/** a row check → refused: case 245 of the search's stream, the shortest reaching it. */
+		/**
+		 * a row check → refused: case 245 of the search's stream, the shortest reaching it; it also reaches a key over a
+		 * pred term; a key over a pred term → refused; a row check; an unmatched mirror; refused; refused at a statement;
+		 * refused by TableCheck.
+		 */
 		"a row check → refused": 17
 	}
 }
@@ -1169,7 +1193,6 @@ export const exploredWitnesses: Witnesses<Explored> = {
 /** finWitnesses's witnesses, each written once, and each situation's by its key. */
 export const finWitnesses: Witnesses<Program> = {
 	cases: [
-		/** case 289 of the search's stream; it reaches a reference a NULL skips; accepted; the theorem holds. */
 		{
 			shape: "ordered",
 			families: [],
@@ -1184,10 +1207,6 @@ export const finWitnesses: Witnesses<Program> = {
 				}
 			]
 		},
-		/**
-		 * case 89 of the search's stream; it reaches a reference a NULL skips; accepted; breach twice; refused; refused by
-		 * Unique; the theorem holds; violates key.
-		 */
 		{
 			shape: "counted",
 			families: [{ owner: 0, members: [0, 1] }],
@@ -1202,10 +1221,6 @@ export const finWitnesses: Witnesses<Program> = {
 				}
 			]
 		},
-		/**
-		 * case 235 of the search's stream; it reaches a reference a NULL skips; accepted; breach orphan; refused; refused
-		 * by ForeignKey; the theorem holds; violates holding.
-		 */
 		{
 			shape: "ordered",
 			families: [
@@ -1220,10 +1235,6 @@ export const finWitnesses: Witnesses<Program> = {
 				}
 			]
 		},
-		/**
-		 * case 20 of the search's stream; it reaches a reference a NULL skips; accepted; breach beyond; refused; refused by
-		 * ForeignKey; the theorem holds; violates closure.
-		 */
 		{
 			shape: "counted",
 			families: [{ owner: 0, members: [0, 1] }],
@@ -1238,10 +1249,6 @@ export const finWitnesses: Witnesses<Program> = {
 				}
 			]
 		},
-		/**
-		 * case 250 of the search's stream; it reaches a reference a NULL skips; accepted; breach gap; refused; refused by
-		 * ForeignKey; the theorem holds; violates closure.
-		 */
 		{
 			shape: "counted",
 			families: [{ owner: 0, members: [0, 1] }],
@@ -1253,11 +1260,6 @@ export const finWitnesses: Witnesses<Program> = {
 				}
 			]
 		},
-		/**
-		 * case 367 of the search's stream; it reaches a reference a NULL skips; accepted; breach gap; breach orphan; breach
-		 * twice; refused; refused by ForeignKey; refused by PrimaryKey; refused by Unique; the theorem holds; violates
-		 * holding; violates identity; violates key; violates last.
-		 */
 		{
 			shape: "ordered",
 			families: [],
@@ -1391,10 +1393,6 @@ export const finWitnesses: Witnesses<Program> = {
 				}
 			]
 		},
-		/**
-		 * case 78 of the search's stream; it reaches a reference a NULL skips; accepted; breach gap; refused; refused by
-		 * ForeignKey; the theorem holds; violates last.
-		 */
 		{
 			shape: "counted",
 			families: [{ owner: 0, members: [0, 2, 1] }],
@@ -1414,25 +1412,56 @@ export const finWitnesses: Witnesses<Program> = {
 		}
 	],
 	situations: {
-		/** the theorem holds: case 289 of the search's stream, the shortest reaching it. */
+		/**
+		 * the theorem holds: case 289 of the search's stream, the shortest reaching it; it also reaches a reference a NULL
+		 * skips; accepted.
+		 */
 		"the theorem holds": 0,
-		/** breach twice: case 89 of the search's stream, the shortest reaching it. */
+		/**
+		 * breach twice: case 89 of the search's stream, the shortest reaching it; it also reaches a reference a NULL skips;
+		 * accepted; refused; refused by Unique; the theorem holds; violates key.
+		 */
 		"breach twice": 1,
-		/** breach orphan: case 235 of the search's stream, the shortest reaching it. */
+		/**
+		 * breach orphan: case 235 of the search's stream, the shortest reaching it; it also reaches a reference a NULL
+		 * skips; accepted; refused; refused by ForeignKey; the theorem holds; violates holding.
+		 */
 		"breach orphan": 2,
-		/** breach beyond: case 20 of the search's stream, the shortest reaching it. */
+		/**
+		 * breach beyond: case 20 of the search's stream, the shortest reaching it; it also reaches a reference a NULL
+		 * skips; accepted; refused; refused by ForeignKey; the theorem holds; violates closure.
+		 */
 		"breach beyond": 3,
-		/** breach gap: case 250 of the search's stream, the shortest reaching it. */
+		/**
+		 * breach gap: case 250 of the search's stream, the shortest reaching it; it also reaches a reference a NULL skips;
+		 * accepted; refused; refused by ForeignKey; the theorem holds; violates closure.
+		 */
 		"breach gap": 4,
-		/** violates identity: case 367 of the search's stream, the shortest reaching it. */
+		/**
+		 * violates identity: case 367 of the search's stream, the shortest reaching it; it also reaches a reference a NULL
+		 * skips; accepted; breach gap; breach orphan; breach twice; refused; refused by ForeignKey; refused by PrimaryKey;
+		 * refused by Unique; the theorem holds; violates holding; violates key; violates last.
+		 */
 		"violates identity": 5,
-		/** violates key: case 89 of the search's stream, the shortest reaching it. */
+		/**
+		 * violates key: case 89 of the search's stream, the shortest reaching it; it also reaches a reference a NULL skips;
+		 * accepted; breach twice; refused; refused by Unique; the theorem holds.
+		 */
 		"violates key": 1,
-		/** violates holding: case 235 of the search's stream, the shortest reaching it. */
+		/**
+		 * violates holding: case 235 of the search's stream, the shortest reaching it; it also reaches a reference a NULL
+		 * skips; accepted; breach orphan; refused; refused by ForeignKey; the theorem holds.
+		 */
 		"violates holding": 2,
-		/** violates last: case 78 of the search's stream, the shortest reaching it. */
+		/**
+		 * violates last: case 78 of the search's stream, the shortest reaching it; it also reaches a reference a NULL
+		 * skips; accepted; breach gap; refused; refused by ForeignKey; the theorem holds.
+		 */
 		"violates last": 6,
-		/** violates closure: case 250 of the search's stream, the shortest reaching it. */
+		/**
+		 * violates closure: case 250 of the search's stream, the shortest reaching it; it also reaches a reference a NULL
+		 * skips; accepted; breach gap; refused; refused by ForeignKey; the theorem holds.
+		 */
 		"violates closure": 4
 	}
 }
@@ -1440,7 +1469,6 @@ export const finWitnesses: Witnesses<Program> = {
 /** familyWitnesses's witnesses, each written once, and each situation's by its key. */
 export const familyWitnesses: Witnesses<Program> = {
 	cases: [
-		/** case 10 of the search's stream; it reaches breach gap; committed; ordered; the theorem holds. */
 		{
 			shape: "ordered",
 			families: [],
@@ -1464,10 +1492,6 @@ export const familyWitnesses: Witnesses<Program> = {
 				}
 			]
 		},
-		/**
-		 * case 5 of the search's stream; it reaches a count update; breach gap; counted; counted → a count update; counted
-		 * → refused by last; refused at commit; refused by last; the theorem holds.
-		 */
 		{
 			shape: "counted",
 			families: [
@@ -1496,10 +1520,6 @@ export const familyWitnesses: Witnesses<Program> = {
 				}
 			]
 		},
-		/**
-		 * case 2 of the search's stream; it reaches breach gap; breach twice; committed; counted; counted → refused by key;
-		 * refused at a statement; refused by key; the theorem holds.
-		 */
 		{
 			shape: "counted",
 			families: [{ owner: 0, members: [0] }],
@@ -1534,11 +1554,6 @@ export const familyWitnesses: Witnesses<Program> = {
 				}
 			]
 		},
-		/**
-		 * case 24 of the search's stream; it reaches a count update; breach gap; breach twice; committed; ordered; ordered
-		 * → a count update; ordered → refused by identity; ordered → refused by key; refused at a statement; refused by
-		 * identity; refused by key; the theorem holds.
-		 */
 		{
 			shape: "ordered",
 			families: [],
@@ -1634,10 +1649,6 @@ export const familyWitnesses: Witnesses<Program> = {
 				}
 			]
 		},
-		/**
-		 * case 21 of the search's stream; it reaches breach gap; breach orphan; committed; ordered; ordered → refused by
-		 * holding; refused at commit; refused by holding; the theorem holds.
-		 */
 		{
 			shape: "ordered",
 			families: [{ owner: 0, members: [0] }],
@@ -1676,11 +1687,6 @@ export const familyWitnesses: Witnesses<Program> = {
 				}
 			]
 		},
-		/**
-		 * case 4 of the search's stream; it reaches a count update; breach beyond; breach gap; breach orphan; committed;
-		 * counted; counted → a count update; counted → refused by closure; counted → refused by holding; refused at commit;
-		 * refused by closure; refused by holding; the theorem holds.
-		 */
 		{
 			shape: "counted",
 			families: [],
@@ -1758,11 +1764,6 @@ export const familyWitnesses: Witnesses<Program> = {
 				}
 			]
 		},
-		/**
-		 * case 14 of the search's stream; it reaches a count update; breach beyond; breach gap; breach orphan; committed;
-		 * ordered; ordered → a count update; ordered → refused by closure; refused at a statement; refused by closure; the
-		 * theorem holds.
-		 */
 		{
 			shape: "ordered",
 			families: [{ owner: 0, members: [0, 1] }],
@@ -1856,10 +1857,6 @@ export const familyWitnesses: Witnesses<Program> = {
 				}
 			]
 		},
-		/**
-		 * case 8 of the search's stream; it reaches a count update; breach gap; committed; ordered; ordered → a count
-		 * update; the theorem holds.
-		 */
 		{
 			shape: "ordered",
 			families: [{ owner: 0, members: [] }],
@@ -1892,35 +1889,84 @@ export const familyWitnesses: Witnesses<Program> = {
 		}
 	],
 	situations: {
-		/** ordered: case 10 of the search's stream, the shortest reaching it. */
+		/**
+		 * ordered: case 10 of the search's stream, the shortest reaching it; it also reaches breach gap; committed; the
+		 * theorem holds.
+		 */
 		ordered: 0,
-		/** counted: case 5 of the search's stream, the shortest reaching it. */
+		/**
+		 * counted: case 5 of the search's stream, the shortest reaching it; it also reaches a count update; breach gap;
+		 * counted → a count update; counted → refused by last; refused at commit; refused by last; the theorem holds.
+		 */
 		counted: 1,
-		/** committed: case 10 of the search's stream, the shortest reaching it. */
+		/**
+		 * committed: case 10 of the search's stream, the shortest reaching it; it also reaches breach gap; ordered; the
+		 * theorem holds.
+		 */
 		committed: 0,
-		/** refused at a statement: case 2 of the search's stream, the shortest reaching it. */
+		/**
+		 * refused at a statement: case 2 of the search's stream, the shortest reaching it; it also reaches breach gap;
+		 * breach twice; committed; counted; counted → refused by key; refused by key; the theorem holds.
+		 */
 		"refused at a statement": 2,
-		/** refused at commit: case 5 of the search's stream, the shortest reaching it. */
+		/**
+		 * refused at commit: case 5 of the search's stream, the shortest reaching it; it also reaches a count update;
+		 * breach gap; counted; counted → a count update; counted → refused by last; refused by last; the theorem holds.
+		 */
 		"refused at commit": 1,
-		/** a count update: case 5 of the search's stream, the shortest reaching it. */
+		/**
+		 * a count update: case 5 of the search's stream, the shortest reaching it; it also reaches breach gap; counted;
+		 * counted → a count update; counted → refused by last; refused at commit; refused by last; the theorem holds.
+		 */
 		"a count update": 1,
-		/** refused by identity: case 24 of the search's stream, the shortest reaching it. */
+		/**
+		 * refused by identity: case 24 of the search's stream, the shortest reaching it; it also reaches a count update;
+		 * breach gap; breach twice; committed; ordered; ordered → a count update; ordered → refused by identity; ordered →
+		 * refused by key; refused at a statement; refused by key; the theorem holds.
+		 */
 		"refused by identity": 3,
-		/** refused by key: case 2 of the search's stream, the shortest reaching it. */
+		/**
+		 * refused by key: case 2 of the search's stream, the shortest reaching it; it also reaches breach gap; breach
+		 * twice; committed; counted; counted → refused by key; refused at a statement; the theorem holds.
+		 */
 		"refused by key": 2,
-		/** refused by holding: case 21 of the search's stream, the shortest reaching it. */
+		/**
+		 * refused by holding: case 21 of the search's stream, the shortest reaching it; it also reaches breach gap; breach
+		 * orphan; committed; ordered; ordered → refused by holding; refused at commit; the theorem holds.
+		 */
 		"refused by holding": 4,
-		/** refused by last: case 5 of the search's stream, the shortest reaching it. */
+		/**
+		 * refused by last: case 5 of the search's stream, the shortest reaching it; it also reaches a count update; breach
+		 * gap; counted; counted → a count update; counted → refused by last; refused at commit; the theorem holds.
+		 */
 		"refused by last": 1,
-		/** refused by closure: case 4 of the search's stream, the shortest reaching it. */
+		/**
+		 * refused by closure: case 4 of the search's stream, the shortest reaching it; it also reaches a count update;
+		 * breach beyond; breach gap; breach orphan; committed; counted; counted → a count update; counted → refused by
+		 * closure; counted → refused by holding; refused at commit; refused by holding; the theorem holds.
+		 */
 		"refused by closure": 5,
-		/** ordered → refused by closure: case 14 of the search's stream, the shortest reaching it. */
+		/**
+		 * ordered → refused by closure: case 14 of the search's stream, the shortest reaching it; it also reaches a count
+		 * update; breach beyond; breach gap; breach orphan; committed; ordered; ordered → a count update; refused at a
+		 * statement; refused by closure; the theorem holds.
+		 */
 		"ordered → refused by closure": 6,
-		/** counted → refused by closure: case 4 of the search's stream, the shortest reaching it. */
+		/**
+		 * counted → refused by closure: case 4 of the search's stream, the shortest reaching it; it also reaches a count
+		 * update; breach beyond; breach gap; breach orphan; committed; counted; counted → a count update; counted → refused
+		 * by holding; refused at commit; refused by closure; refused by holding; the theorem holds.
+		 */
 		"counted → refused by closure": 5,
-		/** ordered → a count update: case 8 of the search's stream, the shortest reaching it. */
+		/**
+		 * ordered → a count update: case 8 of the search's stream, the shortest reaching it; it also reaches a count
+		 * update; breach gap; committed; ordered; the theorem holds.
+		 */
 		"ordered → a count update": 7,
-		/** counted → a count update: case 5 of the search's stream, the shortest reaching it. */
+		/**
+		 * counted → a count update: case 5 of the search's stream, the shortest reaching it; it also reaches a count
+		 * update; breach gap; counted; counted → refused by last; refused at commit; refused by last; the theorem holds.
+		 */
 		"counted → a count update": 1
 	}
 }
@@ -1928,10 +1974,6 @@ export const familyWitnesses: Witnesses<Program> = {
 /** pairWitnesses's witnesses, each written once, and each situation's by its key. */
 export const pairWitnesses: Witnesses<Pair> = {
 	cases: [
-		/**
-		 * case 21 of the search's stream; it reaches a key over a selected side; a key over a selected side → two laws over
-		 * selections of one relation; a removal; accepted; two laws over selections of one relation.
-		 */
 		{
 			kind: "a key over a selected side",
 			stated: "apart",
@@ -1951,10 +1993,6 @@ export const pairWitnesses: Witnesses<Pair> = {
 				phi: { kind: "compare", op: "gt", field: "id", value: 0 }
 			}
 		},
-		/**
-		 * case 29 of the search's stream; it reaches a key over a selected pred term; refused; refused at a statement;
-		 * refused by Domain; rows a NULL holds apart.
-		 */
 		{
 			kind: "a key over a selected pred term",
 			stated: "restated",
@@ -1979,10 +2017,6 @@ export const pairWitnesses: Witnesses<Pair> = {
 				phi: { kind: "is", field: "live", value: true }
 			}
 		},
-		/**
-		 * case 48 of the search's stream; it reaches a containment from a selected side; refused; refused at a statement;
-		 * refused by Domain; refused by PrimaryKey.
-		 */
 		{
 			kind: "a containment from a selected side",
 			stated: "restated",
@@ -2006,10 +2040,6 @@ export const pairWitnesses: Witnesses<Pair> = {
 				phi: { kind: "is", field: "live", value: true }
 			}
 		},
-		/**
-		 * case 30 of the search's stream; it reaches a containment into a selected side; refused; refused at a statement;
-		 * refused by Domain; refused by ForeignKey; refused by PrimaryKey.
-		 */
 		{
 			kind: "a containment into a selected side",
 			stated: "restated",
@@ -2032,10 +2062,6 @@ export const pairWitnesses: Witnesses<Pair> = {
 				psi: { kind: "is", field: "live", value: true }
 			}
 		},
-		/**
-		 * case 41 of the search's stream; it reaches a containment between selected sides; a containment between selected
-		 * sides → two laws over selections of one relation; a removal; accepted; two laws over selections of one relation.
-		 */
 		{
 			kind: "a containment between selected sides",
 			stated: "apart",
@@ -2072,10 +2098,6 @@ export const pairWitnesses: Witnesses<Pair> = {
 				}
 			}
 		},
-		/**
-		 * case 9 of the search's stream; it reaches a closure under pred over a selected side; a reference a NULL skips; a
-		 * removal; a selected closure's member at slot 0, its pred undefined; accepted.
-		 */
 		{
 			kind: "a closure under pred over a selected side",
 			stated: "apart",
@@ -2098,10 +2120,6 @@ export const pairWitnesses: Witnesses<Pair> = {
 				phi: { kind: "is", field: "live", value: false }
 			}
 		},
-		/**
-		 * case 65 of the search's stream; it reaches a removal; accepted; mirrors over a selected side; mirrors over a
-		 * selected side → two laws over selections of one relation; two laws over selections of one relation.
-		 */
 		{
 			kind: "mirrors over a selected side",
 			stated: "apart",
@@ -2116,7 +2134,6 @@ export const pairWitnesses: Witnesses<Pair> = {
 				phi: { kind: "fields", op: "ne", left: "id", right: "code" }
 			}
 		},
-		/** case 32 of the search's stream; it reaches a range key over a selected side; a removal; accepted. */
 		{
 			kind: "a range key over a selected side",
 			stated: "restated",
@@ -2131,7 +2148,6 @@ export const pairWitnesses: Witnesses<Pair> = {
 				phi: { kind: "in", field: "id", values: [0, -1, -1] }
 			}
 		},
-		/** case 15 of the search's stream; it reaches a coverage from a selected side; a removal; accepted. */
 		{
 			kind: "a coverage from a selected side",
 			stated: "restated",
@@ -2146,10 +2162,6 @@ export const pairWitnesses: Witnesses<Pair> = {
 				phi: { kind: "in", field: "id", values: [2, 2] }
 			}
 		},
-		/**
-		 * case 13 of the search's stream; it reaches a coverage into a selected side; a coverage into a selected side → two
-		 * laws over selections of one relation; a removal; accepted; two laws over selections of one relation.
-		 */
 		{
 			kind: "a coverage into a selected side",
 			stated: "apart",
@@ -2168,11 +2180,6 @@ export const pairWitnesses: Witnesses<Pair> = {
 				}
 			}
 		},
-		/**
-		 * case 40 of the search's stream; it reaches a key over a selected pred term; a key over a selected pred term → two
-		 * laws over selections of one relation; refused; refused at a statement; refused by Domain; refused by PrimaryKey;
-		 * two laws over selections of one relation.
-		 */
 		{
 			kind: "a key over a selected pred term",
 			stated: "apart",
@@ -2207,10 +2214,6 @@ export const pairWitnesses: Witnesses<Pair> = {
 				phi: { kind: "literalFirst", op: "eq", value: 3, field: "code" }
 			}
 		},
-		/**
-		 * case 11 of the search's stream; it reaches a containment from a selected side; a containment from a selected side
-		 * → two laws over selections of one relation; a removal; accepted; two laws over selections of one relation.
-		 */
 		{
 			kind: "a containment from a selected side",
 			stated: "apart",
@@ -2246,11 +2249,6 @@ export const pairWitnesses: Witnesses<Pair> = {
 				}
 			}
 		},
-		/**
-		 * case 0 of the search's stream; it reaches a containment into a selected side; a containment into a selected side
-		 * → two laws over selections of one relation; refused; refused at commit; refused by ForeignKey; rows a NULL holds
-		 * apart; two laws over selections of one relation.
-		 */
 		{
 			kind: "a containment into a selected side",
 			stated: "apart",
@@ -2292,11 +2290,6 @@ export const pairWitnesses: Witnesses<Pair> = {
 				}
 			}
 		},
-		/**
-		 * case 51 of the search's stream; it reaches a closure under pred over a selected side; a closure under pred over a
-		 * selected side → two laws over selections of one relation; a reference a NULL skips; a removal; a selected
-		 * closure's member at slot 0, its pred undefined; accepted; two laws over selections of one relation.
-		 */
 		{
 			kind: "a closure under pred over a selected side",
 			stated: "apart",
@@ -2323,11 +2316,6 @@ export const pairWitnesses: Witnesses<Pair> = {
 				}
 			}
 		},
-		/**
-		 * case 10 of the search's stream; it reaches a range key over a selected side; a range key over a selected side →
-		 * two laws over selections of one relation; refused; refused at a statement; refused by PrimaryKey; refused by
-		 * WithoutOverlaps; two laws over selections of one relation.
-		 */
 		{
 			kind: "a range key over a selected side",
 			stated: "apart",
@@ -2351,11 +2339,6 @@ export const pairWitnesses: Witnesses<Pair> = {
 				phi: { kind: "fields", op: "le", left: "id", right: "owner" }
 			}
 		},
-		/**
-		 * case 25 of the search's stream; it reaches a coverage from a selected side; a coverage from a selected side → two
-		 * laws over selections of one relation; refused; refused at a statement; refused by PrimaryKey; refused by
-		 * WithoutOverlaps; two laws over selections of one relation.
-		 */
 		{
 			kind: "a coverage from a selected side",
 			stated: "apart",
@@ -2376,10 +2359,6 @@ export const pairWitnesses: Witnesses<Pair> = {
 				phi: { kind: "compare", op: "lt", field: "id", value: 1 }
 			}
 		},
-		/**
-		 * case 31 of the search's stream; it reaches a comparison stated in both orientations; a key over a selected side;
-		 * refused; refused at a statement; refused by Domain.
-		 */
 		{
 			kind: "a key over a selected side",
 			stated: "restated",
@@ -2399,11 +2378,6 @@ export const pairWitnesses: Witnesses<Pair> = {
 				phi: { kind: "literalFirst", op: "ge", value: 3, field: "at" }
 			}
 		},
-		/**
-		 * case 43 of the search's stream; it reaches a coverage from a selected side; a coverage from a selected side → two
-		 * laws over selections of one relation; a law of a pair refused alone; refused; refused at commit; refused by
-		 * PeriodForeignKey; two laws over selections of one relation.
-		 */
 		{
 			kind: "a coverage from a selected side",
 			stated: "apart",
@@ -2434,85 +2408,141 @@ export const pairWitnesses: Witnesses<Pair> = {
 		}
 	],
 	situations: {
-		/** a key over a selected side: case 21 of the search's stream, the shortest reaching it. */
+		/**
+		 * a key over a selected side: case 21 of the search's stream, the shortest reaching it; it also reaches a key over
+		 * a selected side → two laws over selections of one relation; a removal; accepted; two laws over selections of one
+		 * relation.
+		 */
 		"a key over a selected side": 0,
-		/** a key over a selected pred term: case 29 of the search's stream, the shortest reaching it. */
+		/**
+		 * a key over a selected pred term: case 29 of the search's stream, the shortest reaching it; it also reaches
+		 * refused; refused at a statement; refused by Domain; rows a NULL holds apart.
+		 */
 		"a key over a selected pred term": 1,
-		/** a containment from a selected side: case 48 of the search's stream, the shortest reaching it. */
+		/**
+		 * a containment from a selected side: case 48 of the search's stream, the shortest reaching it; it also reaches
+		 * refused; refused at a statement; refused by Domain; refused by PrimaryKey.
+		 */
 		"a containment from a selected side": 2,
-		/** a containment into a selected side: case 30 of the search's stream, the shortest reaching it. */
+		/**
+		 * a containment into a selected side: case 30 of the search's stream, the shortest reaching it; it also reaches
+		 * refused; refused at a statement; refused by Domain; refused by ForeignKey; refused by PrimaryKey.
+		 */
 		"a containment into a selected side": 3,
-		/** a containment between selected sides: case 41 of the search's stream, the shortest reaching it. */
+		/**
+		 * a containment between selected sides: case 41 of the search's stream, the shortest reaching it; it also reaches a
+		 * containment between selected sides → two laws over selections of one relation; a removal; accepted; two laws over
+		 * selections of one relation.
+		 */
 		"a containment between selected sides": 4,
-		/** a closure under pred over a selected side: case 9 of the search's stream, the shortest reaching it. */
+		/**
+		 * a closure under pred over a selected side: case 9 of the search's stream, the shortest reaching it; it also
+		 * reaches a reference a NULL skips; a removal; a selected closure's member at slot 0, its pred undefined; accepted.
+		 */
 		"a closure under pred over a selected side": 5,
-		/** mirrors over a selected side: case 65 of the search's stream, the shortest reaching it. */
+		/**
+		 * mirrors over a selected side: case 65 of the search's stream, the shortest reaching it; it also reaches a
+		 * removal; accepted; mirrors over a selected side → two laws over selections of one relation; two laws over
+		 * selections of one relation.
+		 */
 		"mirrors over a selected side": 6,
-		/** a range key over a selected side: case 32 of the search's stream, the shortest reaching it. */
+		/**
+		 * a range key over a selected side: case 32 of the search's stream, the shortest reaching it; it also reaches a
+		 * removal; accepted.
+		 */
 		"a range key over a selected side": 7,
-		/** a coverage from a selected side: case 15 of the search's stream, the shortest reaching it. */
+		/**
+		 * a coverage from a selected side: case 15 of the search's stream, the shortest reaching it; it also reaches a
+		 * removal; accepted.
+		 */
 		"a coverage from a selected side": 8,
-		/** a coverage into a selected side: case 13 of the search's stream, the shortest reaching it. */
+		/**
+		 * a coverage into a selected side: case 13 of the search's stream, the shortest reaching it; it also reaches a
+		 * coverage into a selected side → two laws over selections of one relation; a removal; accepted; two laws over
+		 * selections of one relation.
+		 */
 		"a coverage into a selected side": 9,
 		/**
 		 * a key over a selected side → two laws over selections of one relation: case 21 of the search's stream, the
-		 * shortest reaching it.
+		 * shortest reaching it; it also reaches a key over a selected side; a removal; accepted; two laws over selections
+		 * of one relation.
 		 */
 		"a key over a selected side → two laws over selections of one relation": 0,
 		/**
 		 * a key over a selected pred term → two laws over selections of one relation: case 40 of the search's stream, the
-		 * shortest reaching it.
+		 * shortest reaching it; it also reaches a key over a selected pred term; refused; refused at a statement; refused
+		 * by Domain; refused by PrimaryKey; two laws over selections of one relation.
 		 */
 		"a key over a selected pred term → two laws over selections of one relation": 10,
 		/**
 		 * a containment from a selected side → two laws over selections of one relation: case 11 of the search's stream,
-		 * the shortest reaching it.
+		 * the shortest reaching it; it also reaches a containment from a selected side; a removal; accepted; two laws over
+		 * selections of one relation.
 		 */
 		"a containment from a selected side → two laws over selections of one relation": 11,
 		/**
 		 * a containment into a selected side → two laws over selections of one relation: case 0 of the search's stream, the
-		 * shortest reaching it.
+		 * shortest reaching it; it also reaches a containment into a selected side; refused; refused at commit; refused by
+		 * ForeignKey; rows a NULL holds apart; two laws over selections of one relation.
 		 */
 		"a containment into a selected side → two laws over selections of one relation": 12,
 		/**
 		 * a containment between selected sides → two laws over selections of one relation: case 41 of the search's stream,
-		 * the shortest reaching it.
+		 * the shortest reaching it; it also reaches a containment between selected sides; a removal; accepted; two laws
+		 * over selections of one relation.
 		 */
 		"a containment between selected sides → two laws over selections of one relation": 4,
 		/**
 		 * a closure under pred over a selected side → two laws over selections of one relation: case 51 of the search's
-		 * stream, the shortest reaching it.
+		 * stream, the shortest reaching it; it also reaches a closure under pred over a selected side; a reference a NULL
+		 * skips; a removal; a selected closure's member at slot 0, its pred undefined; accepted; two laws over selections
+		 * of one relation.
 		 */
 		"a closure under pred over a selected side → two laws over selections of one relation": 13,
 		/**
 		 * mirrors over a selected side → two laws over selections of one relation: case 65 of the search's stream, the
-		 * shortest reaching it.
+		 * shortest reaching it; it also reaches a removal; accepted; mirrors over a selected side; two laws over selections
+		 * of one relation.
 		 */
 		"mirrors over a selected side → two laws over selections of one relation": 6,
 		/**
 		 * a range key over a selected side → two laws over selections of one relation: case 10 of the search's stream, the
-		 * shortest reaching it.
+		 * shortest reaching it; it also reaches a range key over a selected side; refused; refused at a statement; refused
+		 * by PrimaryKey; refused by WithoutOverlaps; two laws over selections of one relation.
 		 */
 		"a range key over a selected side → two laws over selections of one relation": 14,
 		/**
 		 * a coverage from a selected side → two laws over selections of one relation: case 25 of the search's stream, the
-		 * shortest reaching it.
+		 * shortest reaching it; it also reaches a coverage from a selected side; refused; refused at a statement; refused
+		 * by PrimaryKey; refused by WithoutOverlaps; two laws over selections of one relation.
 		 */
 		"a coverage from a selected side → two laws over selections of one relation": 15,
 		/**
 		 * a coverage into a selected side → two laws over selections of one relation: case 13 of the search's stream, the
-		 * shortest reaching it.
+		 * shortest reaching it; it also reaches a coverage into a selected side; a removal; accepted; two laws over
+		 * selections of one relation.
 		 */
 		"a coverage into a selected side → two laws over selections of one relation": 9,
-		/** two laws over selections of one relation: case 21 of the search's stream, the shortest reaching it. */
+		/**
+		 * two laws over selections of one relation: case 21 of the search's stream, the shortest reaching it; it also
+		 * reaches a key over a selected side; a key over a selected side → two laws over selections of one relation; a
+		 * removal; accepted.
+		 */
 		"two laws over selections of one relation": 0,
-		/** a comparison stated in both orientations: case 31 of the search's stream, the shortest reaching it. */
+		/**
+		 * a comparison stated in both orientations: case 31 of the search's stream, the shortest reaching it; it also
+		 * reaches a key over a selected side; refused; refused at a statement; refused by Domain.
+		 */
 		"a comparison stated in both orientations": 16,
-		/** a law of a pair refused alone: case 43 of the search's stream, the shortest reaching it. */
+		/**
+		 * a law of a pair refused alone: case 43 of the search's stream, the shortest reaching it; it also reaches a
+		 * coverage from a selected side; a coverage from a selected side → two laws over selections of one relation;
+		 * refused; refused at commit; refused by PeriodForeignKey; two laws over selections of one relation.
+		 */
 		"a law of a pair refused alone": 17,
 		/**
 		 * a selected closure's member at slot 0, its pred undefined: case 9 of the search's stream, the shortest reaching
-		 * it.
+		 * it; it also reaches a closure under pred over a selected side; a reference a NULL skips; a removal; accepted.
 		 */
 		"a selected closure's member at slot 0, its pred undefined": 5
 	}

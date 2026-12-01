@@ -73,7 +73,9 @@ export type PlannedQueries =
  * its own statements can send at most past the frame; and what those statements reach.
  */
 export interface PlannedCall {
-	readonly frame: { readonly kind: "read" } | { readonly kind: "write"; readonly immediate: boolean }
+	readonly frame:
+		| { readonly kind: "read" }
+		| { readonly kind: "write"; readonly immediate: boolean }
 	readonly texts: number
 	readonly reach: Reach
 }

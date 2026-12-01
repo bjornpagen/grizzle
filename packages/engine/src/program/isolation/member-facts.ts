@@ -46,8 +46,8 @@ import {
 import type { ArtifactsWorld, SchemaArtifacts } from "#compiler/program/schema.ts"
 import type { Expr, Dml } from "#compiler/sql/ast.ts"
 import { col } from "#compiler/sql/build.ts"
-import { fieldColumns } from "#compiler/write/defined.ts"
 import { borrowFunction } from "#compiler/write/borrow/function.ts"
+import { fieldColumns } from "#compiler/write/defined.ts"
 import { filterReadsOther, renderMembership, renderProbes } from "#compiler/write/entry/render.ts"
 import { probeParams } from "#compiler/write/insert/unique.ts"
 import type { ArtifactStatement, WriteArtifact } from "#compiler/write/program/artifact.ts"
@@ -110,7 +110,9 @@ const slotFill = (slot: WriteParamSlot | undefined): SlotFill => {
 		case "nestedRows":
 			return nestedFill(slot)
 		case "rank":
-			return defect("a lock rank, which only a borrow statement holds, among the statements whose facts are read")
+			return defect(
+				"a lock rank, which only a borrow statement holds, among the statements whose facts are read"
+			)
 	}
 }
 
@@ -181,7 +183,9 @@ const inputFill = (
  * Every name the extractor meets that these do not name is a fault the borrow rules refuse (`facts`), never a pass. A role's world
  * is rendered as the installation renders it, which refuses it where its rendering does.
  */
-export const extractNames = (artifacts: SchemaArtifacts): Result.Result<ExtractNames, CompileError> => {
+export const extractNames = (
+	artifacts: SchemaArtifacts
+): Result.Result<ExtractNames, CompileError> => {
 	const names = artifacts.names
 	const tabled = new Set([
 		...Object.values(artifacts.owned.relations).flatMap((r) =>
@@ -196,9 +200,7 @@ export const extractNames = (artifacts: SchemaArtifacts): Result.Result<ExtractN
 	}
 	const world = artifacts.world
 	const read =
-		world.kind === "role"
-			? catchRefusal(() => roleWorld(artifacts, world))
-			: Result.ok(noWorld)
+		world.kind === "role" ? catchRefusal(() => roleWorld(artifacts, world)) : Result.ok(noWorld)
 	if (!read.ok) {
 		return read
 	}

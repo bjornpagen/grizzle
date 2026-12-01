@@ -2153,15 +2153,7 @@ export const addWorlds = (
 				}),
 				instances: []
 			}
-		const added = addLogin(
-			b,
-			cx,
-			login,
-			whole,
-			carriers,
-			held,
-			worldViews
-		)
+		const added = addLogin(b, cx, login, whole, carriers, held, worldViews)
 		worlds.push(added.installed)
 		appendAll(schemas, added.schemas)
 		appendAll(views, added.views)

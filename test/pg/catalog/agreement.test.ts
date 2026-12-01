@@ -89,7 +89,6 @@ export const everyCompositionOfTheCatalogAgreesWithItsNativeRewriteWhichAppliesE
 								)
 							}
 							c.note(`entry ${entry.kind}`)
-							// The rules applied are the specified ones, as asserted above.
 							c.noteAll(
 								Arr.isReadonlyArrayNonEmpty(specified)
 									? Arr.map(specified, (rule): AgreementFeature => `applied ${rule}`)

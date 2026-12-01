@@ -24,7 +24,7 @@ import { type Case as PropertyCase, property } from "@bjornpagen/testing/propert
 import { Array as Arr, Effect } from "effect"
 import { borrowInstallation, memberBorrows } from "#compiler/analysis/isolation/borrows.ts"
 import {
-	type Binding,
+	type ReadBinding,
 	bindingText,
 	type MemberFacts,
 	type RelationFacts
@@ -55,7 +55,7 @@ const caseGen: Gen<Case> = (s) => ({
 	field: s.draw(element([false, true] as const))
 })
 
-const bindingOf = (by: By): Binding => {
+const bindingOf = (by: By): ReadBinding => {
 	switch (by) {
 		case "a parameter":
 			return { kind: "param", name: "package" }
@@ -163,7 +163,9 @@ export const aReadAtALawColumnGeneratedFromAUnitKeysFieldBindsTheKeyWhereTheValu
 				)
 				assert.deepEqual(
 					Arr.map(proof.borrows, borrowText),
-					held ? [`exclusive package=${bindingText(bindingOf(c.field ? "a parameter" : c.by))}`] : [],
+					held
+						? [`exclusive package=${bindingText(bindingOf(c.field ? "a parameter" : c.by))}`]
+						: [],
 					`${caseText(c)}: the write's borrow of Package`
 				)
 			}),

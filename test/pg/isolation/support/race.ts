@@ -322,9 +322,11 @@ export const callStatements = (
 			: [first, ...rest]
 	})
 
-
 /**
  * The BEGIN of a served write's call in `s`, READ COMMITTED, as the served file states it (schedules/types.ts
  * DirectAction `BeginAs`).
  */
-export const writeBegin = (s: InstalledShape): DirectBegin => ({ _tag: "BeginAs", sql: s.writeBegin })
+export const writeBegin = (s: InstalledShape): DirectBegin => ({
+	_tag: "BeginAs",
+	sql: s.writeBegin
+})

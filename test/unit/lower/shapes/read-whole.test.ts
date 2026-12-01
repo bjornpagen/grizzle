@@ -119,8 +119,8 @@ export const aNodeEveryReadComputesWholeIsPrintedOnceForEveryCopyAndAnEmptyRowsA
 			},
 			{
 				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
-				original: "\t\tconst key = unwrap(keys.key(node))\n",
-				replacement: "\t\tconst key = node.id\n",
+				original: `\t\tconst key = \`\${unwrap(keys.key(node))} \${rows(node)}\`\n`,
+				replacement: `\t\tconst key = \`\${node.id} \${rows(node)}\`\n`,
 				why: "Copies of one closed relation, each a rule's match, decided apart, each read once and inlined: one VALUES list per rule."
 			},
 			{

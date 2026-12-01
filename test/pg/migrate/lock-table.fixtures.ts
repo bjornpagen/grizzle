@@ -115,7 +115,7 @@ const replaced = (
  * session.ts MigrationStage), never by its text: a shop's file has no data step, so no bracket's laws, and a file's
  * transaction records no proofs and uninstalls nothing.
  */
-export const placeOf = (stage: MigrationStage): LockPlace => {
+export const lockPlaceOf = (stage: MigrationStage): LockPlace => {
 	switch (stage.kind) {
 		case "advice":
 			return "the file's advice"

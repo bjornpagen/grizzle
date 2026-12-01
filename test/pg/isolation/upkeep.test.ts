@@ -148,7 +148,7 @@ export const twoRolesThatKeepOneStoredRelationKeepItsRowsItsDefinitionsOverTheCo
 				}),
 		oracle: {
 			kind: "specification",
-			name: 'each stored relation\'s rows its definition\'s over the committed rows at every COMMIT (docs/schema.md "Derived tables"), every call succeeding'
+			name: "each stored relation's rows its definition's over the committed rows at every COMMIT (docs/schema.md \"Derived tables\"), every call succeeding"
 		},
 		kept: [],
 		kills: [

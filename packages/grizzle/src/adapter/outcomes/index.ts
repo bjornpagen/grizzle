@@ -263,7 +263,7 @@ const resultsAt = (origin: FailureOrigin): ReadonlyArray<WrittenResult> => {
  * one a statement no insert protocol's result describes raised (an UPDATE, a DELETE, a put in place by UPDATE ... FROM,
  * a carrier's fill), one the COMMIT raised, a 23503 on a foreign key and a 23514 on a CHECK.
  */
-export const unseenOccupantRefusal = (
+const unseenOccupantRefusal = (
 	failure: ServerError,
 	origin: FailureOrigin
 ): TransientFailure | undefined => {

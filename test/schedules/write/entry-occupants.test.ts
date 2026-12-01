@@ -193,9 +193,7 @@ export const aQueryEntrysInsertionRacingACommitAtItsKeyWaitsAtItsKeysBorrowAndAn
 									`A's exact repeat of ann's own seat is unchanged, met: ${Formatter.format(answer)}`
 								)
 								assert.deepEqual(final, [wRow], "the table holds W's seat")
-								k.note(
-									"an own seat committed at the borrowed id: met as an exact repeat"
-								)
+								k.note("an own seat committed at the borrowed id: met as an exact repeat")
 								return
 							}
 							assert.ok(
@@ -231,7 +229,8 @@ export const aQueryEntrysInsertionRacingACommitAtItsKeyWaitsAtItsKeysBorrowAndAn
 			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
-				original: "\t\t\t\t\t\tconst by = setting === undefined ? undefined : statement.settings.get(setting)\n",
+				original:
+					"\t\t\t\t\t\tconst by = setting === undefined ? undefined : statement.settings.get(setting)\n",
 				replacement: "\t\t\t\t\t\tconst by = undefined\n",
 				why: "A carrier's columns carry no binding: holder's statements read the call's ids through a carrier, so no borrow binds Seat's unit at them, generate refuses the role (BorrowRefused), and the rig never installs."
 			}

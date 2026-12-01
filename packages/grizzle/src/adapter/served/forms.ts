@@ -17,7 +17,6 @@ import { readProgram } from "#adapter/reader/run.ts"
 import type { RoleContext } from "#adapter/served/role.ts"
 import type { InstallationWitness } from "#adapter/witness/index.ts"
 import { paramDomainsOf } from "#compiler/plan/catalog.ts"
-import type { LockOrder, MemberAt } from "#compiler/plan/migration.ts"
 import {
 	type ChangeEntry,
 	type CompiledWrite,
@@ -31,7 +30,9 @@ import {
 	type ServableEntry,
 	servableEntry,
 	type WriteNames,
-	writeAdvice
+	writeAdvice,
+	type LockOrder,
+	type MemberAt
 } from "#compiler/plan/change.ts"
 import {
 	type BindContext,
@@ -337,14 +338,7 @@ const writeEntry = (
 	Result.flatMap(
 		toResult(
 			Engine.flatMap(
-				compileParsed(
-					role.artifacts,
-					change,
-					claims,
-					roleLocks(role),
-					noClock,
-					role.clock
-				),
+				compileParsed(role.artifacts, change, claims, roleLocks(role), noClock, role.clock),
 				(compiled) =>
 					provedEntry(compiled, role.borrows.order, {
 						login: role.borrows.login,

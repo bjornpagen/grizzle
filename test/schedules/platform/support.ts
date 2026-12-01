@@ -161,7 +161,7 @@ const racesPrograms = {
 	...P.platformWrites
 } as const
 
-export const racesAt = (name: string) => {
+const racesAt = (name: string) => {
 	const base = P.platformAt(name).Platform
 	const app = role(base, "app", wholeEntriesOf(base), wholeWritesOf(base))
 	const direct = role(base, "direct", wholeEntriesOf(base), wholeWritesOf(base))
@@ -230,7 +230,7 @@ const writtenFields = (relation: {
 }): ReadonlyArray<string> =>
 	Arr.flatMap(Rec.toEntries(relation.fields), ([name, field]) => ("writing" in field ? [] : [name]))
 
-export const fieldsOf: Readonly<Record<RelationName, ReadonlyArray<string>>> = Rec.map(
+const fieldsOf: Readonly<Record<RelationName, ReadonlyArray<string>>> = Rec.map(
 	platformRelations,
 	writtenFields
 )
@@ -574,7 +574,7 @@ interface RaceInstall {
 }
 
 /** The platform races' schema and logins installed once per member (schedules/rig.ts rigTemplate): every race's template. */
-export const racesRig = rigTemplate(import.meta, "platform races", racesAt)
+const racesRig = rigTemplate(import.meta, "platform races", racesAt)
 
 /** A case's race installation: its rig over its clone (rigIn), with the installation's names and laws. */
 const racesIn = (taken: SubstrateCase<Generated>) =>
@@ -667,10 +667,10 @@ const fieldText = (names: Names, relation: RelationName, field: string, v: unkno
 const literal = (names: Names, relation: RelationName, field: string, v: unknown): string =>
 	`'${pipe(fieldText(names, relation, field, v), Str.replaceAll("'", "''"))}'`
 
-export const tableOf = (names: Names, relation: RelationName): string =>
+const tableOf = (names: Names, relation: RelationName): string =>
 	`${quoteIdent(names.schema)}.${quoteIdent(names.tableIdent({ name: relation }))}`
 
-export const columnOf = (names: Names, relation: RelationName, field: string): string =>
+const columnOf = (names: Names, relation: RelationName, field: string): string =>
 	quoteIdent(names.columnIdent({ name: relation }, field))
 
 /** A stored relation by its name in the installation's law model. */

@@ -5,21 +5,21 @@
  */
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import type { MemberAt } from "#compiler/runtime/write/binding.ts"
+import type { ArrayMemberAt } from "#compiler/runtime/write/binding.ts"
 import type { ArrayMember } from "#compiler/runtime/write/members.ts"
 import type { UnservedMember, UnservedReason } from "#compiler/served/unserved.ts"
 
 /**
  * The array members a served call of a workload's ChangeSet supplies (`ArrayMember`), its members as its binding holds
- * them (binding.ts MemberAt) and the private names of the values its bind read with no canonical text, in their order
+ * them (binding.ts ArrayMemberAt) and the private names of the values its bind read with no canonical text, in their order
  * (write/changeset/value.ts ParsedChangeSet opaque), or every reason a call cannot supply one (`UnservedMember`): its
  * members' in their strata's order, then those bound values'.
  */
 export const servedMembers = (
-	members: ReadonlyArray<MemberAt>,
+	members: ReadonlyArray<ArrayMemberAt>,
 	opaque: ReadonlyArray<string>
 ): Result.Result<ReadonlyArray<ArrayMember>, UnservedMember> => {
-	const slots = new Map<MemberAt["op"], Map<string, string>>()
+	const slots = new Map<ArrayMemberAt["op"], Map<string, string>>()
 	const served: Array<ArrayMember> = []
 	const reasons: Array<UnservedReason> = []
 	for (const member of members) {

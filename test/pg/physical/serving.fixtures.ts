@@ -31,6 +31,7 @@ import {
 import { operandSelect } from "#compiler/sql/build.ts"
 import type { AccessUse } from "#compiler/sql/requests.ts"
 import { placeholderReadings } from "#compiler/sql/transform.ts"
+import { pageLaw, type RelationPages, runValues } from "#test/pg/physical/page-law.ts"
 import {
 	drawnRequests,
 	inEveryState,
@@ -42,7 +43,6 @@ import {
 	type VolumeLoad,
 	volumeState
 } from "#test/pg/physical/serving.ts"
-import { pageLaw, type RelationPages, runValues } from "#test/pg/physical/page-law.ts"
 import {
 	budgetOfScope,
 	fullWorldRole,
@@ -383,7 +383,13 @@ export const workloadCase = (
 						}
 						const served = runs.get(scope)
 						for (const values of served?.values ?? []) {
-							for (const problem of yield* pageLaw(session, read, defined(served).served, values, pages)) {
+							for (const problem of yield* pageLaw(
+								session,
+								read,
+								defined(served).served,
+								values,
+								pages
+							)) {
 								found.push(problem)
 							}
 						}

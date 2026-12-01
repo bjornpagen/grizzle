@@ -1260,7 +1260,7 @@ const heldCheck = (from: UnitPlace, r: Reference, to: UnitPlace): boolean =>
  * of `upkeeps` is kept under (analysis/theory/theory.ts upkeeps), by name, which every write of one of its holders' rows
  * borrows there exclusively.
  */
-export const judgeLocks = (
+const judgeLocks = (
 	upkeeps: ReadonlyArray<{ readonly stored: { readonly declared: { readonly unit: string } } }>
 ): ReadonlyArray<BorrowLock> =>
 	[...new Set(upkeeps.map((u) => u.stored.declared.unit))]

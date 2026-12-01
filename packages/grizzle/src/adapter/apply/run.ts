@@ -347,9 +347,7 @@ const flightFailure = <R>(
 		case "AdviceUnloaded":
 			return failure.pipe(sessionFailure, Effect.fail)
 		case "PrologueRefused":
-			return Effect.fail(
-				new ExecutionFailure({ reason: failure.failure })
-			)
+			return Effect.fail(new ExecutionFailure({ reason: failure.failure }))
 		case "StaleSnapshot":
 			return Effect.fail(failure)
 	}
@@ -431,7 +429,9 @@ const diagnosisFailure = (failure: FlightFailure): Effect.Effect<Witness, ApplyE
 		case "CommitRefused":
 		case "CommitLost":
 			return Effect.sync(() =>
-				defect(`a COMMIT's checks in the diagnosis flight, which ends ROLLBACK and sends no SET CONSTRAINTS`)
+				defect(
+					`a COMMIT's checks in the diagnosis flight, which ends ROLLBACK and sends no SET CONSTRAINTS`
+				)
 			)
 	}
 }

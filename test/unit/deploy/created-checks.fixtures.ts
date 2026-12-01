@@ -172,7 +172,7 @@ const counted = "packages/engine/src/physical/ddl/rules.ts"
 const binder = "packages/engine/src/sql/bind.ts"
 
 /** The binder's entries of a data step (deploy/render/advise.ts boundDraft): a statement's and a law's check's. */
-const bindingEntries = [" bindStatement", " bindBlock"]
+const bindingEntries = [" bindStatement", " bindBlock"] as const
 
 /**
  * The second version's draft from the first's snapshot, its installation compiled before the count: the laws it checks

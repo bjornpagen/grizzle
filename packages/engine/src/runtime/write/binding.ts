@@ -156,7 +156,7 @@ export interface FreshStratum {
  * An array member of the ChangeSet, as its call's facts reach it: the name of the member slot its facts travel in, its
  * stratum and operation, and the relation its facts are of as the ChangeSet names it.
  */
-export interface MemberAt {
+export interface ArrayMemberAt {
 	readonly slot: string
 	readonly stratum: number
 	readonly op: MemberDesc["op"]
@@ -170,7 +170,7 @@ export interface MemberAt {
  * draw and the compile's check of the laws a share is judged by (write/program/decide.ts sharedChecksBacked) both read.
  */
 export const drawableShape = (
-	members: ReadonlyArray<MemberAt>,
+	members: ReadonlyArray<ArrayMemberAt>,
 	params: ReadonlyArray<{ readonly kind: string }>
 ): boolean =>
 	members.length > 0 &&
@@ -221,7 +221,7 @@ export type ShareDraw = ReadonlyArray<{
 /** A compiled write's binding (see the module's header). */
 export interface Binding {
 	/** Each array member of the ChangeSet, in its strata's order. */
-	readonly members: ReadonlyArray<MemberAt>
+	readonly members: ReadonlyArray<ArrayMemberAt>
 	/** The units a call drawn in shares draws its member slots in (`ShareDraw`). */
 	readonly draw: ShareDraw
 	/** The slot groups, as normalization reads them (runtime/write/normalize.ts GroupData). */

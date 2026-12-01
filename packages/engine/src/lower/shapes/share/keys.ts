@@ -52,7 +52,7 @@ export type KeyRestriction =
 	| {
 			readonly kind: "keys"
 			readonly columns: NonEmptyReadonlyArray<string>
-			readonly sources: NonEmptyReadonlyArray<KeySource>
+			readonly sources: NonEmptyReadonlyArray<ShareKeySource>
 	  }
 
 /**
@@ -65,7 +65,7 @@ export type KeyRestriction =
  * reading region that join them to the read's variables, in the order the crossing reached them, each read at the
  * slots an atom before it binds, as a navigation's step is read at the values the steps before it bound.
  */
-export interface KeySource {
+export interface ShareKeySource {
 	readonly seeds: ReadonlyArray<KeyAtom>
 	readonly steps: ReadonlyArray<ReadAtom>
 	/** Slots a value of the statement's own fixes: a correlation to a parameter. */
@@ -117,7 +117,7 @@ export type Keys = Extract<KeyRestriction, { readonly kind: "keys" }>
 export type FixedOf = (node: RelNode) => ReadonlyMap<string, FixedFacts>
 
 /** Every atom of a key source: its seeds, then its steps. */
-export const atomsOf = (source: KeySource): ReadonlyArray<KeyAtom> => [
+export const atomsOf = (source: ShareKeySource): ReadonlyArray<KeyAtom> => [
 	...source.seeds,
 	...source.steps
 ]
@@ -1093,7 +1093,7 @@ export class Lookups {
  * every key their rows bind, so the node computed at it is the node whole with a key set beside it: the latest
  * assertion of each item session, keyed at eleven whole scans of every asserted value, one LATERAL fold per key.
  */
-const restricting = (source: KeySource): boolean =>
+const restricting = (source: ShareKeySource): boolean =>
 	source.fixed.length > 0 ||
 	source.seeds.some((a) =>
 		a.kind === "read"
@@ -1104,13 +1104,13 @@ const restricting = (source: KeySource): boolean =>
 	)
 
 /** Whether a source reads values of the statement's alone: no relation, only key sets that read values alone in turn. */
-const atValues = (source: KeySource): boolean =>
+const atValues = (source: ShareKeySource): boolean =>
 	atomsOf(source).every(
 		(a) => a.kind === "outer" || (a.kind === "keys" && a.keys.sources.every(atValues))
 	)
 
 /** Whether a source reads the outer row its region is evaluated for, or a key set that does in turn. */
-const perRow = (source: KeySource): boolean =>
+const perRow = (source: ShareKeySource): boolean =>
 	atomsOf(source).some(
 		(a) => a.kind === "outer" || (a.kind === "keys" && a.keys.sources.some(perRow))
 	)
@@ -1128,7 +1128,7 @@ const renamed = (keys: Keys, rename: (column: string) => string | undefined): Ke
 		return whole
 	}
 	const [first, ...rest] = keys.sources
-	const project = (s: KeySource): KeySource | undefined => {
+	const project = (s: ShareKeySource): ShareKeySource | undefined => {
 		const picked = columns.flatMap((c) => {
 			const k = s.keys.find((x) => x.column === c.from)
 			return k === undefined ? [] : [{ column: c.to, slot: k.slot }]
@@ -1198,7 +1198,7 @@ const fixedAt = (
 	}
 	const extra = fixedKeys.filter((k) => !above.columns.includes(k.column))
 	const [head, ...tail] = above.sources
-	const widen = (s: KeySource): KeySource => {
+	const widen = (s: ShareKeySource): ShareKeySource => {
 		const [k, ...ks] = s.keys
 		return { ...s, fixed: [...s.fixed, ...fixed], keys: [k, ...ks, ...extra] }
 	}
@@ -1225,7 +1225,7 @@ const unionOf = (reads: ReadonlyArray<KeyRestriction>): KeyRestriction => {
 		return whole
 	}
 	const sources = keyed.flatMap((r) =>
-		r.sources.map((s): KeySource => ({
+		r.sources.map((s): ShareKeySource => ({
 			...s,
 			keys: mapNonEmpty(common, (c) =>
 				defined(

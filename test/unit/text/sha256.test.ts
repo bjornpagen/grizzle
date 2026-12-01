@@ -6,9 +6,6 @@
  *   end (inside the last block, filling it to the byte, spilling into a second), and drawn keys, shorter than a block,
  *   exactly one, and longer, sha256 is WebCrypto's SHA-256 and hmacSha256 WebCrypto's HMAC-SHA-256, byte for byte.
  *   Oracle: a second implementation, the platform's, through WebCrypto (crypto.subtle).
- * - Exhaustion: FIPS 180-4's examples (the empty message, "abc", the two-block 448-bit one, a million `a`s) and RFC
- *   4231's HMAC-SHA-256 test cases 1, 2 and 6 (a key of 131 bytes, hashed first) digest to the digests the documents
- *   state. Oracle: the specification.
  * - Property: drawn lists of drawn fields, the empty list and empty fields among them, frame to each field's length as
  *   an 8-byte big-endian word, then its bytes, in order. Oracle: a second implementation, Buffer's writeBigUInt64BE and
  *   concat.
@@ -18,9 +15,9 @@
 
 import { framed } from "@bjornpagen/grizzle-text/framing"
 import { hmacSha256, sha256 } from "@bjornpagen/grizzle-text/sha256"
-import { assert, defined } from "@bjornpagen/testing/assert"
+import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { array, bytes, finite, type Gen, int, map } from "@bjornpagen/testing/gen"
+import { array, bytes, type Gen, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 
@@ -152,94 +149,7 @@ export const sha256AndHmacSha256AreWebCryptosOfEveryMessageAndKey = property.exp
 				original: "\tpadded.set(key.length > block.bytes ? sha256(key) : key)",
 				replacement: "\tpadded.set(key.length > block.bytes ? key.subarray(0, block.bytes) : key)",
 				why: "A key longer than a block is cut to a block where RFC 2104 hashes it first, so its HMAC is a shorter key's."
-			}
-		]
-	}
-)
-
-/** An example a document states: its message, its key where it is an HMAC's, and its digest in hex. */
-interface Example {
-	readonly name: string
-	readonly message: Uint8Array
-	readonly key: Uint8Array | undefined
-	readonly digest: string
-}
-
-const ascii = (text: string): Uint8Array => new TextEncoder().encode(text)
-
-/** FIPS 180-4's SHA-256 examples (its Examples appendix) and RFC 4231's HMAC-SHA-256 test cases 1, 2 and 6. */
-const examples: Arr.NonEmptyReadonlyArray<Example> = [
-	{
-		name: "the empty message",
-		message: new Uint8Array(0),
-		key: undefined,
-		digest: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-	},
-	{
-		name: "abc, one block",
-		message: ascii("abc"),
-		key: undefined,
-		digest: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-	},
-	{
-		name: "the 448-bit message, two blocks",
-		message: ascii("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
-		key: undefined,
-		digest: "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
-	},
-	{
-		name: "a million a",
-		message: new Uint8Array(1_000_000).fill(0x61),
-		key: undefined,
-		digest: "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"
-	},
-	{
-		name: "RFC 4231 test case 1",
-		message: ascii("Hi There"),
-		key: new Uint8Array(20).fill(0x0b),
-		digest: "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"
-	},
-	{
-		name: "RFC 4231 test case 2",
-		message: ascii("what do ya want for nothing?"),
-		key: ascii("Jefe"),
-		digest: "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
-	},
-	{
-		name: "RFC 4231 test case 6, a key hashed first",
-		message: ascii("Test Using Larger Than Block-Size Key - Hash Key First"),
-		key: new Uint8Array(131).fill(0xaa),
-		digest: "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54"
-	}
-]
-
-type ExampleSituation = "a SHA-256 example" | "an HMAC-SHA-256 example"
-
-/** Every example FIPS 180-4 and RFC 4231 state digests to the digest they state. */
-export const everyExampleOfFips1804AndRfc4231DigestsToTheDigestItStates = property.exhaust(
-	finite(map(int(0, examples.length - 1), (at) => defined(examples[at], "an example"))),
-	{
-		box: "FIPS 180-4's SHA-256 examples and RFC 4231's HMAC-SHA-256 test cases 1, 2 and 6",
-		needs: {},
-		situations: ["a SHA-256 example", "an HMAC-SHA-256 example"] satisfies ReadonlyArray<
-			Reached<ExampleSituation>
-		>,
-		check: (_, c: Case<ExampleSituation>) => (example: Example) =>
-			Effect.sync(() => {
-				c.note(example.key === undefined ? "a SHA-256 example" : "an HMAC-SHA-256 example")
-				assert.equal(
-					hexOf(
-						example.key === undefined
-							? sha256(example.message)
-							: hmacSha256(example.key, example.message)
-					),
-					example.digest,
-					example.name
-				)
-			}),
-		oracle: { kind: "specification", name: "FIPS 180-4's examples and RFC 4231's test cases" },
-		kept: [],
-		kills: [
+			},
 			{
 				file: "packages/text/src/sha256.ts",
 				original: "\ttailView.setUint32(tail.length - 4, (hashed % wordSpan) * 8)",

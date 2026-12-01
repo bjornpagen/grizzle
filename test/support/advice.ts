@@ -516,7 +516,7 @@ const suppliedOf = (text: string): ReadonlyArray<Supplied> =>
 	)
 
 /** A column a condition names, as VERBOSE prints it: its relation's alias and its name. */
-export interface ColumnRef {
+interface ColumnRef {
 	readonly alias: string
 	readonly column: string
 }
@@ -1188,7 +1188,14 @@ export const servedWritePlan = (
 		const context = yield* servedRoleContext(installed, role)
 		const change = yield* fromEngine(parsedChange(context.schema, changes))
 		const entry = yield* fromEngine(
-			compileParsed(context.artifacts, change, new Set(), roleLocks(context), noClock, context.clock)
+			compileParsed(
+				context.artifacts,
+				change,
+				new Set(),
+				roleLocks(context),
+				noClock,
+				context.clock
+			)
 		)
 		return resolvePlan(servableEntry(entry).compiled.plan, context.resolve)
 	})

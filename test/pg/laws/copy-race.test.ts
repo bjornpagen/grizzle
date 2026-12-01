@@ -65,12 +65,11 @@ export const aJoinOfAnItemAndAPutOfItsOwnersCopiedValueRacedInEveryInterleavingR
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/analysis/isolation/certify.ts",
+				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original:
-					"\t(at.relations.get(relation)?.triggerLaws ?? []).flatMap((law) => {\n\t\tconst ws = law.witnesses.filter((w) => breaksAt(made, w, relation))",
-				replacement:
-					"\t([] as ReadonlyArray<TriggerLaw>).flatMap((law) => {\n\t\tconst ws = law.witnesses.filter((w) => breaksAt(made, w, relation))",
-				why: "Certification reads no judged law's probes: the joiner's probe of the Owner whose value it copies, and the setter's of the Items of the Owner it changes, are no reads of rows another call writes, so both are certified READ COMMITTED and each probe reads at its own statement's snapshot under no predicate lock: a join and a put of its Owner at once both commit, an Item holding its Owner's old value, which no serial order of the two leaves."
+					'\t\t\t\tfor (const site of key.sites) {\n\t\t\t\t\ttake(place.unit, "shared", site)\n\t\t\t\t}\n',
+				replacement: "",
+				why: "A read of a unit's rows at its key site borrows nothing: the joiner's probe of the Owner whose value it copies holds no shared borrow of the Owner's unit, so a put of the Owner commits between the probe and the join, an Item holding its Owner's old value, which no serial order of the two leaves."
 			}
 		]
 	})

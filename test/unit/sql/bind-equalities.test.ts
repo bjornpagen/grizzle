@@ -27,14 +27,15 @@ import {
 	equalityCases,
 	equalityForms,
 	equalityPlaces,
+	caseOutcome,
 	equalityStatement
 } from "#test/unit/sql/bind-equalities.fixtures.ts"
 import { catalog } from "#test/unit/sql/bind.fixtures.ts"
 
-type EqualitySituation = `${EqualityCase["form"]["name"]} at ${EqualityCase["place"]}`
+type EqualitySituation = `${EqualityCase["form"]} at ${EqualityCase["place"]}`
 
 const situations = Arr.flatMap(equalityForms, (form) =>
-	Arr.map(equalityPlaces, (place): EqualitySituation => `${form.name} at ${place}`)
+	Arr.map(equalityPlaces, (place): EqualitySituation => `${form} at ${place}`)
 )
 
 /** Every equality of T's columns with driving values binds T column by column, or is an internal compiler error. */
@@ -44,16 +45,17 @@ export const everyEqualityOfAStoredTablesColumnsWithDrivingValuesBindsItsReadOrI
 		situations,
 		check: (_, c: Case<EqualitySituation>) => (drawn) =>
 			Effect.sync(() => {
-				c.note(`${drawn.form.name} at ${drawn.place}`)
+				c.note(`${drawn.form} at ${drawn.place}`)
 				const statement = equalityStatement(drawn)
+				const outcome = caseOutcome(drawn)
 				const bind = () => bindStatement(statement, new AdviceScope(), catalog, keyedReads)
-				if (drawn.form.outcome === "refused") {
+				if (outcome === "refused") {
 					assert.throws(
 						bind,
 						(e) =>
 							Str.includes("read whole beside")(String(e)) &&
 							Str.includes("a missed index")(String(e)),
-						`${drawn.form.name} at ${drawn.place}, which no binding reads, is an internal compiler error`
+						`${drawn.form} at ${drawn.place}, which no binding reads, is an internal compiler error`
 					)
 					return
 				}
@@ -68,11 +70,14 @@ export const everyEqualityOfAStoredTablesColumnsWithDrivingValuesBindsItsReadOrI
 				)
 				assert.deepEqual(
 					keys,
-					drawn.form.outcome === "keyed" ? [["a", "b"]] : [],
-					`${drawn.form.name} at ${drawn.place}: T read ${drawn.form.outcome === "keyed" ? "at a and b" : "whole"}\n${printStatement(bound.statement)}`
+					outcome === "keyed" ? [["a", "b"]] : [],
+					`${drawn.form} at ${drawn.place}: T read ${outcome === "keyed" ? "at a and b" : "whole"}\n${printStatement(bound.statement)}`
 				)
 			}),
-		oracle: { kind: "specification", name: "the binding of an equality's every form" },
+		oracle: {
+			kind: "second-implementation",
+			name: "a reading of each conjunct apart from the binder's: its equalities column by column (bind-equalities.fixtures.ts outcomeOf)"
+		},
 		box: "nine forms of a conjunct over T's a and b, each at S's columns after S, at literals, and in a DELETE's target using S",
 		kept: [],
 		kills: [

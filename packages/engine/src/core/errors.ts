@@ -1070,7 +1070,7 @@ const lockText = (lock: BorrowLock): string =>
 	lock.kind === "unit" ? `unit ${lock.unit}` : `the series lock of ${lock.relation}`
 
 /** What one unproven site of a member is (core/certificate.ts BorrowFault), its statement first, and its one fix. */
-export const borrowFaultText = (fault: BorrowFault): string => {
+const borrowFaultText = (fault: BorrowFault): string => {
 	const at = `statement ${fault.statement + 1}, ${fault.relation}`
 	switch (fault.kind) {
 		case "update":

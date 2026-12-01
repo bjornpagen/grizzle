@@ -43,7 +43,9 @@ export const built = (box: Box): Built => {
 	const ir = new Ir(workModel())
 	const count = (relation: string, key: string, bound: ReadonlyArray<string>): RelNode =>
 		ir.group(ir.base(relation), bound, [key], [{ name: "n", agg: "count" }], conservativeMeta)
-	const copies = Arr.makeBy(box.copies, () => count("Task", "account", ["id", "account"]))
+	const copies = Array.from({ length: box.copies }, () =>
+		count("Task", "account", ["id", "account"])
+	)
 	const others = Arr.map(otherFolds.slice(0, box.others), ([relation, key]) =>
 		count(relation, key, [key])
 	)

@@ -16,7 +16,7 @@ import {
 	type ReadAt,
 	type ReadFact,
 	type RelationFacts,
-	type RowSource,
+	type CoreSource,
 	type SiteCore,
 	sameBinding,
 	type StatementFacts,
@@ -348,7 +348,7 @@ const below = (chain: Chain, place: number, use: CteUse): Chain | undefined => {
 const pathOf = (
 	s: StatementFacts,
 	body: Body,
-	sources: ReadonlyArray<RowSource>,
+	sources: ReadonlyArray<CoreSource>,
 	chain: Chain,
 	fits: (r: ReadFact, body: Body) => boolean
 ): RowPath | undefined => {
@@ -368,7 +368,7 @@ const pathOf = (
 const sourcePath = (
 	s: StatementFacts,
 	body: Body,
-	source: RowSource,
+	source: CoreSource,
 	chain: Chain,
 	fits: (r: ReadFact, body: Body) => boolean
 ): RowPath | undefined => {

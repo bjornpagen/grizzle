@@ -67,7 +67,10 @@ import {
 import { writeOptionsOf } from "#compiler/program/write-world.ts"
 
 import { defined } from "@bjornpagen/testing/assert"
+import { writePrivileges } from "#compiler/core/certificate.ts"
 import { resolveVariables } from "#compiler/deploy/render/variables.ts"
+import { installedBorrows } from "#compiler/program/isolation/borrows.ts"
+import { compiledFacts, extractNames } from "#compiler/program/isolation/member-facts.ts"
 import {
 	compileWorkload,
 	type LoginWorkloads,
@@ -94,9 +97,6 @@ import type {
 	CompileWriteOptions,
 	LockPlan
 } from "#compiler/write/program/compile.ts"
-import { writePrivileges } from "#compiler/core/certificate.ts"
-import { installedBorrows } from "#compiler/program/isolation/borrows.ts"
-import { compiledFacts, extractNames } from "#compiler/program/isolation/member-facts.ts"
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
 import { readArrayLiteral } from "#test/support/arrays.ts"
 import { succeeded } from "#test/support/assert.ts"

@@ -115,8 +115,6 @@ export {
 	type KeyField,
 	type KeySite,
 	type KeySource,
-	type LockOrder,
-	type MemberAt,
 	type OrderEdge
 } from "#compiler/core/certificate.ts"
 export { servedWorkloadExtension } from "#compiler/physical/access/extension.ts"

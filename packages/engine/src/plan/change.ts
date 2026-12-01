@@ -58,6 +58,7 @@ export { installationWrites, installedBorrows } from "#compiler/program/isolatio
 export { installationOrder, type BorrowInstallation } from "#compiler/analysis/isolation/borrows.ts"
 export { rankedRoles } from "#compiler/program/isolation/certification.ts"
 export { lockRanks } from "#compiler/write/borrow/plan.ts"
+export type { LockOrder, MemberAt } from "#compiler/core/certificate.ts"
 export { compiledFacts, extractNames } from "#compiler/program/isolation/member-facts.ts"
 export type { ExtractNames } from "#compiler/program/isolation/extract.ts"
 export { noPlannedFrontends } from "#compiler/program/workload/planned.ts"

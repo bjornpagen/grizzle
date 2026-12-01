@@ -138,9 +138,7 @@ export const aStatementsQueryCtesAreWalkedOnceForEachPolarityAndCountTheyAreRead
 		check: (_, c: Case<Situation>) => (d) =>
 			Effect.gen(function* () {
 				const [facts, counts] = yield* callCounts(
-					Effect.sync(() =>
-						memberFacts("member", [statementOf(d)], NAMES, (_, n) => slotFill(n))
-					),
+					Effect.sync(() => memberFacts("member", [statementOf(d)], NAMES, (_, n) => slotFill(n))),
 					{ walks: { file: "packages/engine/src/program/isolation/extract.ts", name: "Walk" } }
 				)
 				const statement = Arr.getUnsafe(facts.statements, 0)

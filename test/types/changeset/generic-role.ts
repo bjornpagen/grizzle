@@ -71,10 +71,9 @@ type Verdict =
 	| { readonly kind: "refused"; readonly why: string }
 
 const admitted: Verdict = { kind: "admitted" }
-const notALevel: Verdict = {
-	kind: "refusal",
-	refusal: "ChangeSet.over takes a ChangeSet over one of its target's levels"
-}
+/** The refusal of a ChangeSet over a relation no level of the target holds. */
+const notALevelRefusal = "ChangeSet.over takes a ChangeSet over one of its target's levels"
+const notALevel: Verdict = { kind: "refusal", refusal: notALevelRefusal }
 
 /** A level's levels: itself and every level below it. */
 const levelsOfLevel = (level: ProgramLevel): ReadonlySet<ProgramLevel> =>
@@ -207,7 +206,7 @@ const genericRoleHeader = (): ReadonlyArray<string> => [
 	"export const overGraded = ChangeSet.empty(Graded).insert(Gradebook, [])",
 	'export const overRootItself: ChangeSet<typeof Root, unknown, "Sitting"> = ChangeSet.over(Root, overRoot)',
 	'export const overGradedSchema: ChangeSet<typeof Graded, unknown, "Sitting"> = ChangeSet.over(Graded, overRoot)',
-	`// @ts-expect-error -- refusal: ${notALevel.kind === "refusal" ? notALevel.refusal : ""}`,
+	`// @ts-expect-error -- refusal: ${notALevelRefusal}`,
 	"export const overRootSchema = ChangeSet.over(Root, overGraded)",
 	""
 ]

@@ -9,8 +9,8 @@
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { installationOrder } from "#compiler/analysis/isolation/borrows.ts"
-import type { Borrow, BorrowsAt, LockOrder, MemberAt } from "#compiler/core/certificate.ts"
 import { catchRefusal, unwrap } from "#compiler/core/canonical.ts"
+import type { Borrow, BorrowsAt, LockOrder, MemberAt } from "#compiler/core/certificate.ts"
 import { CompileError } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
@@ -96,16 +96,13 @@ export const rankedRoles = <
 					([name, role]) =>
 						[
 							name,
-							rolesEntries(
-								role,
-								(entry): E => ({
-									...entry,
-									compiled: {
-										...entry.compiled,
-										ranks: unwrap(lockRanks(entry.compiled.locks.borrows, order))
-									}
-								})
-							)
+							rolesEntries(role, (entry): E => ({
+								...entry,
+								compiled: {
+									...entry.compiled,
+									ranks: unwrap(lockRanks(entry.compiled.locks.borrows, order))
+								}
+							}))
 						] as const
 				)
 			)

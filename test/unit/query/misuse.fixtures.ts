@@ -36,7 +36,7 @@ import {
 	DocumentEmbedding,
 	Preference,
 	Schedule,
-	Search,
+	SearchSchema,
 	Settings
 } from "#test/support/unit/query/fixtures.ts"
 
@@ -96,7 +96,7 @@ const accounts = () =>
 
 /** The vector example's exact distance per current document revision, through the builder's untyped core. */
 const scoredDocuments = () =>
-	query(Search).rule((r: RuleValue) => {
+	query(SearchSchema).rule((r: RuleValue) => {
 		const { document, revision, value } = v(DocumentEmbedding, "documentEmbedding")
 		return r
 			.match(DocumentEmbedding, { document, revision, value })
@@ -331,7 +331,7 @@ const positions = [
 		name: "a vector-valued binding",
 		live: Vector.make(Float32Array.of(1, 0, 0, 0), 4),
 		build: (value) =>
-			query(Search).rule((r: RuleValue) => {
+			query(SearchSchema).rule((r: RuleValue) => {
 				const { document } = v(DocumentEmbedding, "documentEmbedding")
 				return r.match(DocumentEmbedding, { document, value }).find({ document })
 			})

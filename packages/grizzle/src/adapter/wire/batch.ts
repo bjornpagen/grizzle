@@ -171,7 +171,11 @@ export type Transaction =
  */
 export type Uncommitting =
 	| { readonly access: "readOnly"; readonly end: Transaction["end"] }
-	| { readonly access: "readWrite"; readonly snapshot: TransactionSnapshot; readonly end: "ROLLBACK" }
+	| {
+			readonly access: "readWrite"
+			readonly snapshot: TransactionSnapshot
+			readonly end: "ROLLBACK"
+	  }
 
 /**
  * What every transaction of a Db begins with, at the pipeline positions right after BEGIN, both run as the login (see

@@ -15,7 +15,7 @@ import type {
 	MemberFacts,
 	ReadFact,
 	RelationFacts,
-	RowSource,
+	CoreSource,
 	StatementFacts,
 	WriteFact
 } from "#compiler/analysis/isolation/facts.ts"
@@ -156,7 +156,7 @@ const ownReads = (s: DrawnStatement): ReadonlyArray<ReadFact> =>
 	Arr.map(s.own, (r) => readOf(r.rel, r.mode, r.by))
 
 /** A body's one core, each row source it reads, none where it reads nothing. */
-const coresOf = (sources: ReadonlyArray<RowSource>): ReadonlyArray<ReadonlyArray<RowSource>> =>
+const coresOf = (sources: ReadonlyArray<CoreSource>): ReadonlyArray<ReadonlyArray<CoreSource>> =>
 	sources.length === 0 ? [] : [sources]
 
 const writesOf = (s: DrawnStatement): ReadonlyArray<WriteFact> =>
@@ -182,7 +182,7 @@ const statementOf = (d: Drawn, s: DrawnStatement): StatementFacts => {
 		return {
 			reads: held,
 			probes: [],
-			cores: coresOf(Arr.map(held, (_, read): RowSource => ({ kind: "read", read }))),
+			cores: coresOf(Arr.map(held, (_, read): CoreSource => ({ kind: "read", read }))),
 			uses: [],
 			rows: [{ kind: "core", core: 0 }],
 			query: i.query
@@ -199,8 +199,8 @@ const statementOf = (d: Drawn, s: DrawnStatement): StatementFacts => {
 		reads,
 		probes: [],
 		cores: coresOf([
-			...Arr.map(uses, (_, use): RowSource => ({ kind: "use", use })),
-			...Arr.map(reads, (_, read): RowSource => ({ kind: "read", read }))
+			...Arr.map(uses, (_, use): CoreSource => ({ kind: "use", use })),
+			...Arr.map(reads, (_, read): CoreSource => ({ kind: "read", read }))
 		]),
 		uses,
 		ctes
@@ -235,20 +235,23 @@ export const memberOf = (d: Drawn): MemberFacts => ({
  */
 export const expansionOf = (d: Drawn): MemberFacts => ({
 	name: "m",
-	statements: Arr.append(Arr.map(d.statements, (s): StatementFacts => {
-		const reads = [
-			...ownReads(s),
-			...Arr.flatMap(s.instances, (i) => (i.at === undefined ? [] : instanceReads(d, i)))
-		]
-		return {
-			writes: writesOf(s),
-			reads,
-			probes: [],
-			cores: coresOf(Arr.map(reads, (_, read): RowSource => ({ kind: "read", read }))),
-			uses: [],
-			ctes: []
-		}
-	}), closing)
+	statements: Arr.append(
+		Arr.map(d.statements, (s): StatementFacts => {
+			const reads = [
+				...ownReads(s),
+				...Arr.flatMap(s.instances, (i) => (i.at === undefined ? [] : instanceReads(d, i)))
+			]
+			return {
+				writes: writesOf(s),
+				reads,
+				probes: [],
+				cores: coresOf(Arr.map(reads, (_, read): CoreSource => ({ kind: "read", read }))),
+				uses: [],
+				ctes: []
+			}
+		}),
+		closing
+	)
 })
 
 const relationFacts = (rel: Rel): RelationFacts => ({

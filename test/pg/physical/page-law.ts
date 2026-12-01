@@ -27,7 +27,7 @@
  * A scan of PostgreSQL's catalogs (LawScope `catalog`) is PostgreSQL's to plan and is left out, as the budget leaves it.
  */
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Effect, Option, Order, Record as Rec, String as Str } from "effect"
 import type { MalformedPlan, PlanNode } from "#bench/harness/explain.ts"
 import { planNodes } from "#bench/harness/explain.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
@@ -36,11 +36,15 @@ import { codeOf } from "#compiler/ir/codes.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import { Money } from "#compiler/scalar/values/money.ts"
-import type { Judged } from "#test/pg/physical/serving.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
-import { advisedExplain, heightsOf, type HeldTransaction, type ServedRead } from "#test/support/advice.ts"
+import type { Judged } from "#test/pg/physical/serving.ts"
+import {
+	advisedExplain,
+	heightsOf,
+	type HeldTransaction,
+	type ServedRead
+} from "#test/support/advice.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
-import type { SqlError } from "#test/support/pg.ts"
 import { factRecord, hostValue } from "#test/support/oracle/public/build.ts"
 import type {
 	Operand,
@@ -52,6 +56,7 @@ import type {
 	Rule,
 	Stored
 } from "#test/support/oracle/public/program.ts"
+import type { SqlError } from "#test/support/pg.ts"
 
 /** A read of the bootstrap superuser (test/support/advice.ts heightsOf): its rows. */
 type SuperuserRead = (sql: string) => Effect.Effect<ReadonlyArray<ReadonlyArray<string | null>>>
@@ -200,7 +205,21 @@ const fieldText = (field: ProgramField, column: string): string => {
 			return `((${column})::pg_catalog.numeric * 100)::pg_catalog.int8::pg_catalog.text`
 		case "handle":
 			return `(${column})::pg_catalog.int2::pg_catalog.text`
-		default:
+		case "bool":
+		case "fixed":
+		case "float4":
+		case "float8":
+		case "int2":
+		case "int4":
+		case "int8":
+		case "numeric":
+		case "prose":
+		case "range4":
+		case "range8":
+		case "text":
+		case "tick":
+		case "uuid":
+		case "vector":
 			return `(${column})::pg_catalog.text`
 	}
 }
@@ -229,9 +248,7 @@ const middleRow = (
 		),
 		(rows) => {
 			const row = defined(rows[0], `a stored row of ${relation.name}`)
-			return Arr.map(relation.fields, (f, at) =>
-				literalOfText(f, String(row[at]), handleOf)
-			)
+			return Arr.map(relation.fields, (f, at) => literalOfText(f, String(row[at]), handleOf))
 		}
 	)
 }
@@ -335,7 +352,7 @@ const relationPages = (
 			heap: Number(defined(heap[0], `the pages of ${relation}`)[0]),
 			height: Arr.match([...heights.values()], {
 				onEmpty: () => Option.none(),
-				onNonEmpty: (hs) => Option.some(Math.max(...hs))
+				onNonEmpty: (hs) => Option.some(Arr.max(hs, Order.Number))
 			})
 		}
 	})
@@ -374,7 +391,11 @@ const searchers = (n: PlanNode): ReadonlyArray<PlanNode> =>
 const searchesOf = (n: PlanNode): number =>
 	Arr.reduce(searchers(n), 0, (sum, s) =>
 		Option.exists(s.indexCond, Str.includes("= ANY ("))
-			? sum + Math.max(s.actualLoops, Option.getOrElse(s.indexSearches, () => s.actualLoops))
+			? sum +
+				Math.max(
+					s.actualLoops,
+					Option.getOrElse(s.indexSearches, () => s.actualLoops)
+				)
 			: sum + s.actualLoops
 	)
 
@@ -398,7 +419,20 @@ const joinConditions = (n: PlanNode): ReadonlyArray<string> => [
 
 /** Whether `condition` reads a column of the occurrence aliased `alias` (`alias.column`, as VERBOSE qualifies it). */
 const reads = (condition: string, alias: string): boolean =>
-	new RegExp(`(^|[^A-Za-z0-9_$])${Str.replaceAll(/[^A-Za-z0-9_]/gu, "\\$&")(alias)}\\.`, "u").test(condition)
+	Arr.some(Str.split(`${alias}.`)(condition).slice(0, -1), (before) =>
+		Option.match(Str.charAt(before.length - 1)(before), {
+			onNone: () => true,
+			onSome: (c) => !identifierCharacter(c)
+		})
+	)
+
+/** Whether `c` may stand inside an unquoted identifier VERBOSE prints: a letter, a digit, `_` or `$`. */
+const identifierCharacter = (c: string): boolean =>
+	(c >= "A" && c <= "Z") ||
+	(c >= "a" && c <= "z") ||
+	(c >= "0" && c <= "9") ||
+	c === "_" ||
+	c === "$"
 
 /**
  * How a read keys one evaluation of an occurrence: the searches a keyed path makes and the rows it matches. A scan's own
@@ -475,16 +509,14 @@ const boundOf = (
 	})
 }
 
-/** Each node of `plan` with its ancestors, from the root to its parent. */
-function* placed(
+/** Each node of `plan` under `ancestors`, with its own ancestors, from the root to its parent. */
+const placed = (
 	plan: PlanNode,
-	ancestors: ReadonlyArray<PlanNode> = []
-): Generator<readonly [PlanNode, ReadonlyArray<PlanNode>]> {
-	yield [plan, ancestors]
-	for (const c of plan.children) {
-		yield* placed(c, [...ancestors, plan])
-	}
-}
+	ancestors: ReadonlyArray<PlanNode>
+): ReadonlyArray<readonly [PlanNode, ReadonlyArray<PlanNode>]> => [
+	[plan, ancestors],
+	...Arr.flatMap(plan.children, (c) => placed(c, [...ancestors, plan]))
+]
 
 /**
  * The page law over `read` run at `run`, its scope's advice in force in the transaction `session` holds open (plannedScope
@@ -499,11 +531,19 @@ export const pageLaw = (
 	known: Map<string, RelationPages>
 ): Effect.Effect<ReadonlyArray<string>, SqlError | MalformedPlan> =>
 	Effect.gen(function* () {
-		const plan = yield* advisedExplain(session, read.scope.statements[0].sql, read.params(run.values))
+		const plan = yield* advisedExplain(
+			session,
+			read.scope.statements[0].sql,
+			read.params(run.values)
+		)
 		const catalog = new Set(read.scope.catalog)
 		const problems: Array<string> = []
-		for (const [n, ancestors] of placed(plan)) {
-			if (!scanTypes.has(n.nodeType) || n.actualLoops === 0 || Option.exists(n.alias, (a) => catalog.has(a))) {
+		for (const [n, ancestors] of placed(plan, [])) {
+			if (
+				!scanTypes.has(n.nodeType) ||
+				n.actualLoops === 0 ||
+				Option.exists(n.alias, (a) => catalog.has(a))
+			) {
 				continue
 			}
 			const relation = Option.getOrElse(qualifiedRelation(n), () =>
@@ -521,4 +561,3 @@ export const pageLaw = (
 		}
 		return problems
 	})
-

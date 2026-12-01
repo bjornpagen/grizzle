@@ -43,30 +43,5 @@ export type Verdict =
 /** What a step must produce, judged on its typed result. */
 export type Expectation<A> = (actual: A) => Verdict
 
-/**
- * D: the direct sessions a step runs on. A step runs an action on a direct session, which must complete without
- * waiting on a lock another session of the schedule holds, or a check on the driver's observer; each is judged by its
- * expectation.
- */
-export type Step<D extends string> =
-	| {
-			readonly _tag: "Perform"
-			readonly session: D
-			readonly action: DirectAction
-			readonly expect: Expectation<ScheduleOutcome>
-	  }
-	| { readonly _tag: "Check"; readonly sql: string; readonly expect: Expectation<ScheduleOutcome> }
-
-/**
- * A schedule: direct sessions' steps in order, and what each must produce: rows, a SQLSTATE, a commit that rolled back.
- * A schedule is data: runner.ts compiles it into a script for the one concurrency driver, whose choices are the steps
- * in order, and judges the run the driver records against each step's expectation. Nothing sleeps and nothing is
- * judged by time. A step on a session no actor plays does not compile.
- */
-export interface Schedule<D extends string> {
-	readonly name: string
-	readonly steps: ReadonlyArray<Step<D>>
-}
-
 /** What a step did: a direct step's or check's outcome, or a move interrupted where it waited on a lock. */
 export type StepOutcome = ScheduleOutcome | { readonly _tag: "Interrupted" }

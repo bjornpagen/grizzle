@@ -485,11 +485,7 @@ export const installedScope = (
 			logins: new Map(
 				Arr.map(
 					installation.worlds,
-					(l) =>
-						[
-							l.role,
-							{ roles: new Set(Arr.map(l.roles, (r) => r.role)) }
-						] as const
+					(l) => [l.role, { roles: new Set(Arr.map(l.roles, (r) => r.role)) }] as const
 				)
 			),
 			barrierViews: new Set(Arr.flatMap(scoped, (s) => s.barrierViews)),

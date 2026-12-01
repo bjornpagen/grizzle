@@ -25,7 +25,8 @@ import {
 	servableRoles,
 	type ServableVariants,
 	variantsEntries,
-	type WorkloadProgram
+	type WorkloadProgram,
+	type LockOrder
 } from "#compiler/plan/change.ts"
 import {
 	type AnyWorkload,
@@ -75,7 +76,6 @@ import {
 	ReadCompiles,
 	type RoleReads
 } from "#compiler/plan/read.ts"
-import type { LockOrder } from "#compiler/plan/migration.ts"
 import {
 	type CompileFacts,
 	footprintOf,
@@ -485,10 +485,7 @@ const layerRole = (
 		if (theory === undefined) {
 			return yield* refused(malformedDescription(loc, "a login's role built by role(...)"))
 		}
-		const names = yield* Effect.mapError(
-			fromEngine(extractNames(artifacts)),
-			refused
-		)
+		const names = yield* Effect.mapError(fromEngine(extractNames(artifacts)), refused)
 		const role: RoleContext = {
 			schema: input,
 			declared: input.desc.base.name,
@@ -716,10 +713,18 @@ export const loginRoles = (
 		const changes = yield* rankedOver(login.desc.name, compiled, order)
 		const roles = servableRoles(changes)
 		const reads = yield* loginReadsOver(login, roles, artifacts, transactionClock)
-		return yield* plannedLoginRoles(login, roles, reads, artifacts, above, transactionClock, resolve, {
-			login: login.desc.name,
-			installation,
-			order
-		})
+		return yield* plannedLoginRoles(
+			login,
+			roles,
+			reads,
+			artifacts,
+			above,
+			transactionClock,
+			resolve,
+			{
+				login: login.desc.name,
+				installation,
+				order
+			}
+		)
 	})
-

@@ -139,4 +139,3 @@ export interface RoleCall extends RoleOfLogin {
 
 /** No role that reaches a declared function: what an extension that compiles no served workload states. */
 export const noCalls: ReadonlyArray<RoleCall> = []
-

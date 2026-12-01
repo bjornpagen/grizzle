@@ -80,7 +80,7 @@ export type Variants<E> =
 export type CompiledVariants<S extends ParamSource = ParamSource> = Variants<ChangeEntry<S>>
 
 /** `variants` with each entry `f`'s of it, in the same splits. */
-export const variantsMap = <A, B>(variants: Variants<A>, f: (entry: A) => B): Variants<B> =>
+const variantsMap = <A, B>(variants: Variants<A>, f: (entry: A) => B): Variants<B> =>
 	variants.kind === "form"
 		? Object.freeze({ kind: "form", entry: f(variants.entry), decoder: variants.decoder })
 		: Object.freeze({

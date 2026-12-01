@@ -459,6 +459,30 @@ const RESTRICTIONS: ReadonlyArray<Restriction> = [
 		restrictedProperties: []
 	},
 	{
+		/**
+		 * The host codec entry, @bjornpagen/grizzle/domain (adapter/public/domain.ts schemaOf): what it makes is the
+		 * Effect Schema of a field's values, which the application decodes by; grizzle builds it and decodes nothing by it.
+		 */
+		paths: ["packages/grizzle/src/adapter/public/domain.ts"],
+		restrictedImports: { paths: [], patterns: [PLATFORM_SDKS] },
+		restrictedGlobals: [TEXT_DECODER],
+		restrictedProperties: []
+	},
+	{
+		/** The host codec's own properties decode by the Schema schemaOf makes, as the application does. */
+		paths: ["test/unit/program/schema-of.test.ts"],
+		restrictedImports: { paths: [], patterns: tierLayering("unit") },
+		restrictedGlobals: [TEXT_DECODER],
+		restrictedProperties: []
+	},
+	{
+		/** The host codec's own properties decode by the Schema schemaOf makes, as the application does. */
+		paths: ["test/pg/fields/schema-of.test.ts"],
+		restrictedImports: { paths: [], patterns: tierLayering("pg") },
+		restrictedGlobals: [TEXT_DECODER],
+		restrictedProperties: []
+	},
+	{
 		paths: ["packages/engine/", "packages/openapi/", "packages/text/"],
 		restrictedImports: engineImports("no Node module", []),
 		restrictedGlobals: ENGINE_AND_DECODER,

@@ -28,7 +28,10 @@ export type Equality = "t.c_a = o.x" | "o.x = $1" | "t.c_id = d.v"
  * How the derived table d carries $2 in its column v: a core of it; a core over a query CTE of its own WITH; or a core
  * of VALUES whose column its WHERE equates with $2, which fixes it.
  */
-export type Carrier = "a plain query" | "a query of its own WITH" | "a query fixing its column by its WHERE"
+export type Carrier =
+	| "a plain query"
+	| "a query of its own WITH"
+	| "a query fixing its column by its WHERE"
 
 /**
  * A case: d's carrier; the order its WHERE states the equalities in; and whether it states `t.c_a = o.x` and
@@ -50,7 +53,7 @@ const orders: Arr.NonEmptyReadonlyArray<Arr.NonEmptyReadonlyArray<Equality>> = [
 ]
 
 /** Every case: each carrier, each order of the three equalities, each row form. */
-export const caseGen: Gen<Case> = (s) => ({
+export const boundCaseGen: Gen<Case> = (s) => ({
 	carrier: s.draw(
 		element([
 			"a plain query",
@@ -90,7 +93,9 @@ const carrierQuery = (carrier: Carrier): OperandSelect => {
 		...operandSelect(core([targetAs(col("kk", "v"), "v")], [cteRefAs("k", "kk")], undefined)),
 		with: {
 			recursive: false,
-			ctes: [{ name: "k", materialized: undefined, query: operandSelect(core([two], [], undefined)) }]
+			ctes: [
+				{ name: "k", materialized: undefined, query: operandSelect(core([two], [], undefined)) }
+			]
 		}
 	}
 }

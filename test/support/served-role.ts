@@ -55,13 +55,7 @@ export const servedRoleContext = (
 			)
 		)
 		const artifacts = yield* fromEngine(
-			artifactsUnder(
-				owned.base,
-				snapshot.codes,
-				snapshot.derived,
-				{ kind: "analyzed" },
-				new Set()
-			)
+			artifactsUnder(owned.base, snapshot.codes, snapshot.derived, { kind: "analyzed" }, new Set())
 		)
 		const roles = yield* Effect.mapError(
 			loginRoles(

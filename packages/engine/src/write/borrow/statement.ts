@@ -25,6 +25,7 @@
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { BorrowLock } from "#compiler/core/certificate.ts"
 import { always } from "#compiler/ir/needs.ts"
+import type { WriteParams } from "#compiler/lower/conservative/context.ts"
 import type { EmittedSql, Expr, FromItem, Select, SetOperand } from "#compiler/sql/ast.ts"
 import {
 	call,
@@ -164,20 +165,15 @@ export const borrowQuery = (
 
 /**
  * A call's borrow statement over the arms `arms` gives (see the module's header), each lock kind's rank its
- * placeholder (lower/conservative/context.ts lockRank): `arms` lowers them inside the statement, whose names and
+ * placeholder (lower/conservative/context.ts WriteParams rank): `arms` lowers them inside the statement, whose names and
  * placeholders they take.
  */
 export const buildBorrow = (
 	w: StatementWriting<EmittedSql>,
 	arms: () => NonEmptyReadonlyArray<BorrowArm>
 ): WriteStatement<BorrowResult> =>
-	buildStatement(w, ownBuild, (supply) => ({
-		ast: borrowQuery(
-			w.names.schema,
-			arms(),
-			(lock) => w.cx.lockRank(lock, "the borrow statement"),
-			supply
-		),
+	buildStatement(w, ownBuild, (supply: NameSupply, params: WriteParams) => ({
+		ast: borrowQuery(w.names.schema, arms(), (lock) => params.rank(lock), supply),
 		role: "call",
 		result: { kind: "borrow" },
 		needs: always

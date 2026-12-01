@@ -1074,10 +1074,7 @@ export default defineGate({
 					)
 				)
 				return withRetries(
-					() =>
-						Effect.map(attempt, (outcome) =>
-							sqlAttempted(outcome, { label: () => undefined })
-						),
+					() => Effect.map(attempt, (outcome) => sqlAttempted(outcome, { label: () => undefined })),
 					options.retry
 				)
 			}

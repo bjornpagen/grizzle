@@ -38,7 +38,7 @@ import {
 	type FreshOwner,
 	type FreshStratum,
 	type JudgedRelation,
-	type MemberAt,
+	type ArrayMemberAt,
 	type NestedAt,
 	type NestedOwner,
 	type OwnedColumn,
@@ -696,7 +696,7 @@ const groupData = (group: SlotGroup): GroupData => ({
  * key the host alone compares would let a shared call commit two facts at one key, which the whole call refuses.
  */
 export const sharedChecksBacked = (
-	members: ReadonlyArray<MemberAt>,
+	members: ReadonlyArray<ArrayMemberAt>,
 	params: ReadonlyArray<{ readonly kind: string }>,
 	slots: ReadonlyArray<Pick<SlotGroup, "relation" | "facts">>
 ): void => {
@@ -741,7 +741,7 @@ export const sharedChecksBacked = (
  */
 const shareDrawOf = (
 	frontend: WriteFrontend,
-	members: ReadonlyArray<MemberAt>,
+	members: ReadonlyArray<ArrayMemberAt>,
 	fresh: ReadonlyArray<FreshStratum>
 ): ShareDraw => {
 	const alone: ShareDraw = members.map((m) => ({ slots: [m.slot], whole: false }))
@@ -770,7 +770,7 @@ const shareDrawOf = (
 			}
 		}
 	}
-	const writing = (relation: string): ReadonlyArray<MemberAt> =>
+	const writing = (relation: string): ReadonlyArray<ArrayMemberAt> =>
 		members.filter((m) => writes.get(m.slot)?.has(relation) === true)
 	/** One family's owner and member, both: what one group holds together. */
 	const inFamily = (from: string, to: string): boolean =>
@@ -779,7 +779,7 @@ const shareDrawOf = (
 			return own.includes(from) && own.includes(to)
 		})
 	/** The grouped slots stand as one node, the empty name, which no member slot's name is. */
-	const node = (m: MemberAt): string => (grouped.has(m.slot) ? "" : m.slot)
+	const node = (m: ArrayMemberAt): string => (grouped.has(m.slot) ? "" : m.slot)
 	const nodes = [...new Set(members.map(node))]
 	/** Each node's nodes drawn before it; and the nodes whose facts reference facts of their own node that no group
 	 * keeps. */
@@ -885,10 +885,10 @@ const nestedAts = (frontend: WriteFrontend): ReadonlyArray<NestedAt> =>
 		)
 	}))
 
-/** Each array member of the ChangeSet's Description, in its strata's order (binding.ts MemberAt). */
-const membersAt = (frontend: WriteFrontend): ReadonlyArray<MemberAt> =>
+/** Each array member of the ChangeSet's Description, in its strata's order (binding.ts ArrayMemberAt). */
+const membersAt = (frontend: WriteFrontend): ReadonlyArray<ArrayMemberAt> =>
 	frontend.desc.strata.flatMap((s, stratum) =>
-		s.members.flatMap((m): ReadonlyArray<MemberAt> => {
+		s.members.flatMap((m): ReadonlyArray<ArrayMemberAt> => {
 			const source = m.member
 			return source.kind === "query"
 				? []

@@ -5,11 +5,11 @@ import { defined } from "@bjornpagen/testing/assert"
 import { array, type Gen, subset } from "@bjornpagen/testing/gen"
 import { Array as Arr, Record as Rec } from "effect"
 import { artifactsOver, builtLogin, ownLoginOver } from "#adapter/served/login.ts"
+import type { BorrowInstallation } from "#compiler/analysis/isolation/borrows.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { installBasis, unserved } from "#compiler/physical/install/plan.ts"
-import type { Variants } from "#compiler/program/workload/change.ts"
 import { installationWrites, installedBorrows } from "#compiler/program/isolation/borrows.ts"
-import type { BorrowInstallation } from "#compiler/analysis/isolation/borrows.ts"
+import type { Variants } from "#compiler/program/workload/change.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -48,7 +48,7 @@ const Levels = schema(
 )
 
 /** The programs a role's workload may hold, each with the relation it writes. */
-export const programs = {
+const programs = {
 	insertRoom: { relation: "Room", value: () => ChangeSet.empty(Levels).insert(Room, []) },
 	putHold: { relation: "Hold", value: () => ChangeSet.empty(Levels).put(Hold, []) },
 	insertPlain: { relation: "Plain", value: () => ChangeSet.empty(Levels).insert(Plain, []) },

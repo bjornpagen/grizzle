@@ -33,7 +33,7 @@ const isCounted = (file: string): boolean =>
 
 /** `n` containments among relations no query reads, each its own pair. */
 const unread = (n: number): ReadonlyArray<ExistenceConstraint> =>
-	Arr.makeBy(n, (i) => ({
+	Array.from({ length: n }, (_, i) => ({
 		from: { relation: `Unread${String(i)}` },
 		to: { relation: `UnreadTarget${String(i)}` },
 		fields: [{ from: "id", to: "id" }],
@@ -97,9 +97,9 @@ export const aReadBacksSurroundingsDigestNoViewOfItsCatalog = property.exhaust(
 						),
 						([, counts]) => Arr.reduce([...counts.values()], 0, (n, k) => n + k)
 					)
-				/** The first compile keeps its programs; the second takes each kept query's digest, at its first comparison. */
-				yield* work(at)
-				yield* work(at)
+				/** Two compiles: the first keeps its programs; the second takes each kept query's digest, at its first comparison. */
+				const warming = Effect.andThen(work(at), work(at))
+				yield* warming
 				const own = yield* work(at)
 				const views = at.artifacts.views
 				const more = yield* work({

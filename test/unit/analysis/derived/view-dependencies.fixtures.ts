@@ -10,10 +10,10 @@ import { natural, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { contained, derived, key, on, relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
+import type { FixtureSchema } from "#test/support/compile.ts"
 import { ownedFixture } from "#test/support/evidence.ts"
 import { Ir, SchemaModel } from "#test/support/fixtures/ir/build.ts"
 import * as desc from "#test/support/fixtures/ir/desc.ts"
-import type { FixtureSchema } from "#test/support/compile.ts"
 import { checkedIn, checking } from "#test/support/policy.ts"
 
 const Learner = str.bytes(69, str.regex("^.+$", "su"))
@@ -244,4 +244,3 @@ const countedViews = (count: ViewCount): FixtureSchema => {
 
 /** Whether a fresh schema of `count` views checks, its derived relations analyzed (test/support/policy.ts checkedIn). */
 export const checkedViews = (count: ViewCount): boolean => checkedIn(countedViews(count)).ok
-

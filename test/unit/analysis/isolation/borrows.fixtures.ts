@@ -9,7 +9,7 @@ import {
 	type UnitPlace
 } from "#compiler/analysis/isolation/borrows.ts"
 import type {
-	Binding,
+	ReadBinding,
 	MemberFacts,
 	ReadFact,
 	RelationFacts,
@@ -125,8 +125,8 @@ export const drawnGen: Gen<Drawn> = (s) => {
 	}
 }
 
-/** What a drawn binding is (facts.ts Binding): the parameter :k or :n, or a column of the call's own rows, one per row. */
-const bindingOf = (by: By): Binding => {
+/** What a drawn binding is (facts.ts ReadBinding): the parameter :k or :n, or a column of the call's own rows, one per row. */
+const bindingOf = (by: By): ReadBinding => {
 	switch (by) {
 		case ":k":
 			return { kind: "param", name: "k" }
@@ -308,7 +308,11 @@ const groupText = (r: DrawnRead): string =>
 export const expectedOf = (d: Drawn): Expected => {
 	const [only, ...more] = d.statements
 	if (more.length === 0 && only.write === undefined) {
-		return { faults: new Set(), borrows: [], features: new Set(["a one-statement flight that writes nothing"]) }
+		return {
+			faults: new Set(),
+			borrows: [],
+			features: new Set(["a one-statement flight that writes nothing"])
+		}
 	}
 	const faults = new Set<string>()
 	const features = new Set<BorrowFeature>()
@@ -422,8 +426,7 @@ export const expectedOf = (d: Drawn): Expected => {
 			if (
 				Arr.some(
 					s.reads,
-					(r) =>
-						fact(r, statement) && (joined === undefined || groupText(joined) !== groupText(r))
+					(r) => fact(r, statement) && (joined === undefined || groupText(joined) !== groupText(r))
 				)
 			) {
 				faults.add(`${statement}|${w.rel}|gate`)
@@ -462,7 +465,9 @@ export const expectedOf = (d: Drawn): Expected => {
 		for (const r of s.reads) {
 			const site = `${statement}|${r.rel}`
 			if (pointOutside(r) && !arbitrated(r, statement) && Arr.some(unfixed, atRow(r, statement))) {
-				features.add("a point read at a key an arbitration of a statement inserting nothing there read")
+				features.add(
+					"a point read at a key an arbitration of a statement inserting nothing there read"
+				)
 			}
 			if (d.inUnit.has(r.rel)) {
 				if (param(r.k)) {
@@ -708,7 +713,9 @@ export const arbitratedGen: Gen<Drawn> = (s) => ({
 			write: { rel: s.draw(element(["F", "M"] as const)), op: "insert", joined: false }
 		},
 		{
-			reads: [{ rel: "F", mode: "positive", k: s.draw(element([":k", ":n"] as const)), n: undefined }],
+			reads: [
+				{ rel: "F", mode: "positive", k: s.draw(element([":k", ":n"] as const)), n: undefined }
+			],
 			write: { rel: "M", op: "insert", joined: s.draw(boolean) }
 		}
 	]

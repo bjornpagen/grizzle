@@ -2,7 +2,7 @@ import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { isCanonicalName } from "#compiler/analysis/derived/canonical.ts"
 import type {
 	FamilyGroup,
-	GeneratedColumn,
+	GeneratedLawColumn,
 	InsertsFact,
 	IsolationInput,
 	MemberFacts,
@@ -104,7 +104,9 @@ const nativeKeys = (model: LawModel): ReadonlyMap<string, ReadonlyArray<Readonly
  * Each range key's scalar columns by its relation's declared name (RelationFacts `exclusions`): a WITHOUT OVERLAPS key's,
  * primary or candidate, every column but its range, by its text as nativeKeys names it.
  */
-const nativeExclusions = (model: LawModel): ReadonlyMap<string, ReadonlyArray<ReadonlyArray<string>>> =>
+const nativeExclusions = (
+	model: LawModel
+): ReadonlyMap<string, ReadonlyArray<ReadonlyArray<string>>> =>
 	byRelation(
 		model.natives.flatMap(({ object }): ReadonlyArray<readonly [string, ReadonlyArray<string>]> =>
 			object.kind === "WithoutOverlaps"
@@ -118,9 +120,11 @@ const nativeExclusions = (model: LawModel): ReadonlyMap<string, ReadonlyArray<Re
  * `generated`): every LawColumn native whose value is generated from a term that is a field of its relation, guarded or
  * not.
  */
-const generatedColumns = (model: LawModel): ReadonlyMap<string, ReadonlyArray<GeneratedColumn>> =>
+const generatedColumns = (
+	model: LawModel
+): ReadonlyMap<string, ReadonlyArray<GeneratedLawColumn>> =>
 	byRelation(
-		model.natives.flatMap(({ object: o }): ReadonlyArray<readonly [string, GeneratedColumn]> => {
+		model.natives.flatMap(({ object: o }): ReadonlyArray<readonly [string, GeneratedLawColumn]> => {
 			if (o.kind !== "LawColumn" || o.value.kind !== "generated") {
 				return []
 			}
@@ -246,7 +250,9 @@ export const relationFacts = (
 	 * insertion into which meets the stored rows its range overlaps (InsertsFact `overlapping`). */
 	const overlapping = new Set<string>(
 		model.natives.flatMap(({ object }) =>
-			object.kind === "WithoutOverlaps" && object.key.kind === "primary" ? [object.relation.name] : []
+			object.kind === "WithoutOverlaps" && object.key.kind === "primary"
+				? [object.relation.name]
+				: []
 		)
 	)
 	const factsOf = (name: string, inserts: InsertsFact): readonly [string, RelationFacts] => [

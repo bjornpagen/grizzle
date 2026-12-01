@@ -24,7 +24,11 @@ import { type Case as PropertyCase, property } from "@bjornpagen/testing/propert
 import { Array as Arr, Effect } from "effect"
 import { bindingText } from "#compiler/analysis/isolation/facts.ts"
 import { memberFacts } from "#compiler/program/isolation/extract.ts"
-import { type Case, caseGen, statementOf } from "#test/unit/program/isolation/bound-classes.fixtures.ts"
+import {
+	type Case,
+	boundCaseGen,
+	statementOf
+} from "#test/unit/program/isolation/bound-classes.fixtures.ts"
 import { NAMES, slotFill } from "#test/unit/program/isolation/extract.fixtures.ts"
 
 type Feature =
@@ -35,7 +39,7 @@ type Feature =
 
 /** A read binds each column by its class of equalities, whatever their order, their row form and its derived table's WITH. */
 export const aReadBindsEachColumnByItsClassOfEqualitiesWhateverTheirOrderTheirRowFormAndADerivedTablesOwnWith =
-	property.exhaust(finite(caseGen), {
+	property.exhaust(finite(boundCaseGen), {
 		box: "a SELECT over W, two VALUES rows and a derived table carrying $2 by a plain query or one of its own WITH, its WHERE t.c_a = o.x, o.x = $1 and t.c_id = d.v in every order, the two over t apart or one row equality",
 		needs: {},
 		situations: [

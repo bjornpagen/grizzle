@@ -1,6 +1,6 @@
 import { Array as Arr, Duration, Effect, Fiber, Schedule } from "effect"
-import type { TransientReason } from "#adapter/errors/failures.ts"
 import { deadlockRefusal } from "#adapter/errors/execution.ts"
+import type { TransientReason } from "#adapter/errors/failures.ts"
 import { elapsed, type Summary, summarize } from "#bench/cold/stats.ts"
 import {
 	type FailedOutcome,

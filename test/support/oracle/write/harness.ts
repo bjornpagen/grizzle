@@ -1163,7 +1163,14 @@ export const offlineCompile = (built: WBuiltSchema): OfflineCompile => {
 	return (changes) =>
 		EngineResult.flatMap(prepared, ({ input, artifacts }) =>
 			EngineResult.flatMap(parsedChange(input, changes), (change) =>
-				compileParsed(artifacts, change, new Set(), writeLocks(artifacts), noClock, transactionClock)
+				compileParsed(
+					artifacts,
+					change,
+					new Set(),
+					writeLocks(artifacts),
+					noClock,
+					transactionClock
+				)
 			)
 		)
 }

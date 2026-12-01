@@ -296,7 +296,7 @@ export const theWorldsModelsHostSemanticsProvesARoleRelationsFieldSetAKeyExactly
 			},
 			{
 				file: "test/support/worlds/model/session/keys.ts",
-				original: "\t\t\tif (isDeepStrictEqual(x.head, y.head)) {\n\t\t\t\tcontinue\n\t\t\t}",
+				original: "\t\t\tif (deepEquals(x.head, y.head)) {\n\t\t\t\tcontinue\n\t\t\t}",
 				replacement: "",
 				why: "The semantics reads no two arms as deriving their heads alike: a view of one arm twice is no key by its id, so no witness reaches a key by derivation."
 			},

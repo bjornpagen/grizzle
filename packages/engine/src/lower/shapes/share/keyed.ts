@@ -40,7 +40,7 @@ import {
 	type KeyAtom,
 	keyPlan,
 	type Keys,
-	type KeySource,
+	type ShareKeySource,
 	type Lookups,
 	type PagedRead,
 	type ReadAtom,
@@ -244,10 +244,10 @@ const headingTargetsOf = (
  */
 const distinctSources = (
 	sameRows: (node: RelNode) => string,
-	sources: NonEmptyReadonlyArray<KeySource>
-): NonEmptyReadonlyArray<KeySource> => {
+	sources: NonEmptyReadonlyArray<ShareKeySource>
+): NonEmptyReadonlyArray<ShareKeySource> => {
 	/** What a source reads, as text: none for one that reads a value of the statement's, which is always kept. */
-	const textOf = (source: KeySource): string | undefined => {
+	const textOf = (source: ShareKeySource): string | undefined => {
 		if (
 			source.fixed.length > 0 ||
 			atomsOf(source).some(
@@ -627,7 +627,7 @@ export class KeyedLowering {
 	 * joining the two as plain FROM items, 257 rows of a population of 128 tests where one seat's test is one row.
 	 */
 	#sourceRows(
-		source: KeySource,
+		source: ShareKeySource,
 		columns: NonEmptyReadonlyArray<string>,
 		scope: KeyScope
 	): ReturnType<typeof core> {

@@ -75,12 +75,7 @@ export interface StatedShape {
  * query's deferred constraint trigger on a table its query reads, or the set judge's capture of one event on such a
  * table, a statement trigger with transition tables (physical/ddl/rules.ts judged).
  */
-const installedTriggers = [
-	"immutable rows",
-	"immutable truncate",
-	"rule",
-	"capture"
-] as const
+const installedTriggers = ["immutable rows", "immutable truncate", "rule", "capture"] as const
 
 export type InstalledTrigger = (typeof installedTriggers)[number]
 

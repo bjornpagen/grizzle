@@ -129,7 +129,7 @@ export const categoriesSource = (): string =>
  * committed table to over every code point.
  */
 const lowerOf = (point: number): number => {
-	const lowered = [...Str.toLowerCase(String.fromCodePoint(point))]
+	const lowered = Array.from(Str.toLowerCase(String.fromCodePoint(point)))
 	const [first] = lowered
 	if (first === undefined || (lowered.length > 1 && point !== 0x130)) {
 		throw new Error(
@@ -163,11 +163,7 @@ const lowerRunsOfRunningNode = (): string => {
 		}
 		const run = runs.at(-1)
 		const gap = run === undefined ? 0 : point - run.last
-		if (
-			run !== undefined &&
-			run.delta === delta &&
-			(run.count === 1 ? gap <= 2 : gap === run.stride)
-		) {
+		if (run?.delta === delta && (run.count === 1 ? gap <= 2 : gap === run.stride)) {
 			run.stride = gap
 			run.last = point
 			run.count += 1

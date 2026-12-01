@@ -522,9 +522,9 @@ export const enumeratePerturbations = (state: ModelState): ReadonlyArray<Catalog
 		{ kind: "extra-index", relation: relation.name, field },
 		{ kind: "extra-table" },
 		{ kind: "rewrite-rule", relation: relation.name },
-		...Arr.map(
-			Arr.take(triggersOf(state), 1),
-			(trigger): CatalogPerturbation => ({ kind: "trigger-disabled", trigger })
-		)
+		...Arr.map(Arr.take(triggersOf(state), 1), (trigger): CatalogPerturbation => ({
+			kind: "trigger-disabled",
+			trigger
+		}))
 	]
 }

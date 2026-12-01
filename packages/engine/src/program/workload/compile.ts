@@ -46,8 +46,8 @@ import type { Installation } from "#compiler/physical/install/compile.ts"
 import type { RoleCall, RoleCarriers, ServedProgram } from "#compiler/physical/install/extension.ts"
 import type { ParamSource } from "#compiler/physical/install/plan.ts"
 
-import type { SchemaInput } from "#compiler/program/input.ts"
 import type { InstalledWrite, BorrowsAt } from "#compiler/core/certificate.ts"
+import type { SchemaInput } from "#compiler/program/input.ts"
 import { installationWrites, installedBorrows } from "#compiler/program/isolation/borrows.ts"
 import { certification } from "#compiler/program/isolation/certification.ts"
 import type { SchemaArtifacts } from "#compiler/program/schema.ts"
@@ -872,7 +872,7 @@ const loginViewTypes = (
 }
 
 /** A login of the installation as generate compiles it (ChangeLogin), by its name. */
-export interface ServedLogin<S extends ParamSource = ParamSource> extends ChangeLogin<S> {
+export interface WorkloadLogin<S extends ParamSource = ParamSource> extends ChangeLogin<S> {
 	readonly name: string
 }
 
@@ -976,7 +976,7 @@ const definitionsOf =
  * read no data, so a relation the installation moves between stored and live never moves a grant.
  */
 const servedCalls = (
-	logins: ReadonlyArray<ServedLogin>
+	logins: ReadonlyArray<WorkloadLogin>
 ): Result.Result<ReadonlyArray<RoleCall>, ServedWorkloadRefused> => {
 	const out: Array<RoleCall> = []
 	for (const login of logins) {
@@ -1016,7 +1016,7 @@ export type ServedWorkloadRefused =
  */
 export const servedWorkload = <S extends ParamSource>(
 	planned: WorkloadPlan,
-	logins: ReadonlyArray<ServedLogin<S>>,
+	logins: ReadonlyArray<WorkloadLogin<S>>,
 	options: WorkloadOptions,
 	phases: Phases
 ): Result.Result<ServedWorkloadPlan<S>, ServedWorkloadRefused> => {

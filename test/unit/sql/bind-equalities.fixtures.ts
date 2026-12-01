@@ -5,6 +5,7 @@
  */
 
 import { type FiniteSpace, element, finite } from "@bjornpagen/testing/gen"
+import { Array as Arr, Order } from "effect"
 import type { Delete, Expr, Select } from "#compiler/sql/ast.ts"
 import {
 	and,
@@ -23,24 +24,27 @@ import {
 	types
 } from "#compiler/sql/build.ts"
 
-/**
- * A form of a conjunct over T's a and b and two values: one the conjunct normalization reads column by column, so the
- * read of T binds a and b (`keyed`); one it cannot, an equality no binding reads, an internal compiler error where a
- * value drives it (`refused`); or one that relates no column of T to a value (`whole`), T read whole.
- */
+/** The forms an emitter may write of a conjunct over T's a and b and two values, each built by conjunctOf. */
 export const equalityForms = [
-	{ name: "two column equalities", outcome: "keyed" },
-	{ name: "a row equality", outcome: "keyed" },
-	{ name: "a row equality, its rows swapped", outcome: "keyed" },
-	{ name: "a NOT of a row inequality", outcome: "keyed" },
-	{ name: "an IS TRUE of the equalities", outcome: "keyed" },
-	{ name: "an IS TRUE of a row equality", outcome: "keyed" },
-	{ name: "a row's membership in a list of rows", outcome: "refused" },
-	{ name: "an equality of a computed column", outcome: "refused" },
-	{ name: "an equality of T's columns with each other", outcome: "whole" }
+	"two column equalities",
+	"a row equality",
+	"a row equality, its rows swapped",
+	"a NOT of a row inequality",
+	"an IS TRUE of the equalities",
+	"an IS TRUE of a row equality",
+	"a row's membership in a list of rows",
+	"an equality of a computed column",
+	"an equality of T's columns with each other"
 ] as const
 
 export type EqualityForm = (typeof equalityForms)[number]
+
+/**
+ * What the binder makes of a conjunct over T: a read of T bound at a and b (`keyed`); an equality of a column of T with
+ * a value no binding reads, an internal compiler error (`refused`); or T read whole, where the conjunct relates no
+ * column of T to a value (`whole`).
+ */
+export type EqualityOutcome = "keyed" | "refused" | "whole"
 
 /** Where the read of T stands, its values S's columns or literals. */
 export const equalityPlaces = [
@@ -66,7 +70,7 @@ export const equalityCases: FiniteSpace<EqualityCase> = finite((source) => ({
 const conjunctOf = (form: EqualityForm, x: Expr, y: Expr): Expr => {
 	const a = col("t", "a")
 	const b = col("t", "b")
-	switch (form.name) {
+	switch (form) {
 		case "two column equalities":
 			return and([eq(a, x), eq(b, y)])
 		case "a row equality":
@@ -124,3 +128,95 @@ export const equalityStatement = (c: EqualityCase): Select | Delete => {
 			}
 	}
 }
+
+/** The columns and literals `e` reads, through the forms conjunctOf writes; any other form is a leaf itself. */
+const leavesOf = (e: Expr): ReadonlyArray<Expr> => {
+	if (e.kind === "binary") {
+		return [...leavesOf(e.left), ...leavesOf(e.right)]
+	}
+	if (e.kind === "row") {
+		return Arr.flatMap(e.items, leavesOf)
+	}
+	if (e.kind === "not" || e.kind === "isTrue") {
+		return leavesOf(e.expr)
+	}
+	if (e.kind === "and") {
+		return Arr.flatMap(e.args, leavesOf)
+	}
+	if (e.kind === "inList") {
+		return [...leavesOf(e.expr), ...Arr.flatMap(e.list, leavesOf)]
+	}
+	return [e]
+}
+
+/** Whether `e` reads a column of T. */
+const readsT = (e: Expr): boolean =>
+	Arr.some(leavesOf(e), (leaf) => leaf.kind === "column" && leaf.table === "t")
+
+/** Whether `e` reads a value: a column of another table or a literal. */
+const readsValue = (e: Expr): boolean =>
+	Arr.some(
+		leavesOf(e),
+		(leaf) => (leaf.kind === "column" && leaf.table !== "t") || leaf.kind === "literal"
+	)
+
+/**
+ * The equalities `e` is, side by side, where it is a conjunction of equalities: a row equality read item by item, a NOT
+ * of an inequality as the equality, an IS TRUE as what it asserts; none where it is anything else.
+ */
+const equalitiesOf = (e: Expr): ReadonlyArray<readonly [Expr, Expr]> | undefined => {
+	if (e.kind === "isTrue") {
+		return equalitiesOf(e.expr)
+	}
+	if (e.kind === "not") {
+		return e.expr.kind === "binary" && e.expr.op === "<>"
+			? equalitiesOf(eq(e.expr.left, e.expr.right))
+			: undefined
+	}
+	if (e.kind === "and") {
+		const parts = Arr.map(e.args, equalitiesOf)
+		return Arr.every(parts, (part) => part !== undefined) ? Arr.flatten(parts) : undefined
+	}
+	if (e.kind !== "binary" || e.op !== "=") {
+		return undefined
+	}
+	if (e.left.kind === "row" && e.right.kind === "row") {
+		return e.left.items.length === e.right.items.length
+			? Arr.zip(e.left.items, e.right.items)
+			: undefined
+	}
+	return [[e.left, e.right]]
+}
+
+/** The column of T an equality binds to a value, if it does: a bare column of T on one side, a value on the other. */
+const boundColumn = ([l, r]: readonly [Expr, Expr]): string | undefined => {
+	if (l.kind === "column" && l.table === "t" && !readsT(r)) {
+		return l.column
+	}
+	if (r.kind === "column" && r.table === "t" && !readsT(l)) {
+		return r.column
+	}
+	return undefined
+}
+
+/**
+ * The binder's outcome at `conjunct`, by a reading of the conjunct apart from the binder's (sql/bind.ts): keyed where
+ * it is a conjunction of equalities, each binding a bare column of T to a value, that bind a and b; whole where it
+ * relates no column of T to a value; refused otherwise.
+ */
+const outcomeOf = (conjunct: Expr): EqualityOutcome => {
+	const equalities = equalitiesOf(conjunct)
+	const bound = equalities === undefined ? undefined : Arr.map(equalities, boundColumn)
+	if (
+		bound !== undefined &&
+		Arr.every(bound, (column) => column !== undefined) &&
+		Arr.join(Arr.dedupe(Arr.sort(bound, Order.String)), ",") === "a,b"
+	) {
+		return "keyed"
+	}
+	return readsT(conjunct) && readsValue(conjunct) ? "refused" : "whole"
+}
+
+/** The binder's outcome at a case's conjunct (outcomeOf), its values S's columns. */
+export const caseOutcome = (c: EqualityCase): EqualityOutcome =>
+	outcomeOf(conjunctOf(c.form, col("s", "k"), col("s", "w")))

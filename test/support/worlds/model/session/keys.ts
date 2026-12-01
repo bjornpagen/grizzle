@@ -1,4 +1,4 @@
-import { isDeepStrictEqual } from "node:util"
+import { deepEquals } from "@bjornpagen/testing/assert"
 import { Array as Arr, Option, Order, Record as Rec } from "effect"
 import { valueText } from "#test/support/laws/model.ts"
 import { relationSpecOf } from "#test/support/worlds/model/session/state.ts"
@@ -517,7 +517,7 @@ const rulesKeys = (base: BaseSpec, rules: Arr.NonEmptyReadonlyArray<Rule>): Keys
 }
 
 /** Whether two occurrences' terms at a field are one term: one variable, one literal, one handle or one context field. */
-const sameTerm = (a: Term, b: Term): boolean => isDeepStrictEqual(a, b)
+const sameTerm = (a: Term, b: Term): boolean => deepEquals(a, b)
 
 /**
  * Whether a negated occurrence holds of every fact a positive one matches: both read one source, and each field the
@@ -525,7 +525,7 @@ const sameTerm = (a: Term, b: Term): boolean => isDeepStrictEqual(a, b)
  * the negated occurrence finds.
  */
 const impliedBy = (negated: Occurrence, positive: Occurrence): boolean =>
-	isDeepStrictEqual(negated.source, positive.source) &&
+	deepEquals(negated.source, positive.source) &&
 	Arr.every(Rec.toEntries(negated.fields), ([field, term]) =>
 		Option.exists(Option.fromNullishOr(positive.fields[field]), (t) => sameTerm(t, term))
 	)
@@ -634,7 +634,7 @@ const negatesOther = (
 			Arr.some(
 				b.matches,
 				(m) =>
-					isDeepStrictEqual(m.source, n.source) &&
+					deepEquals(m.source, n.source) &&
 					Arr.every(Rec.toEntries(n.fields), ([field, term]) => {
 						const at = m.fields[field]
 						const x = symA(term)
@@ -664,7 +664,7 @@ const derivedKey = (
 	let told = false
 	for (const [i, x] of read.entries()) {
 		for (const y of read.slice(i + 1)) {
-			if (isDeepStrictEqual(x.head, y.head)) {
+			if (deepEquals(x.head, y.head)) {
 				continue
 			}
 			if (
@@ -683,9 +683,7 @@ const derivedKey = (
 export const inCommittedClass = (entry: EntrySpec): boolean =>
 	entry.kind === "whole" ||
 	(semanticArms(entry.rules).length === entry.rules.length &&
-		!Arr.some(entry.rules, (r, i) =>
-			Arr.some(entry.rules.slice(i + 1), (q) => isDeepStrictEqual(q, r))
-		))
+		!Arr.some(entry.rules, (r, i) => Arr.some(entry.rules.slice(i + 1), (q) => deepEquals(q, r))))
 
 /** The keys of a role relation: its relation's for a whole entry, its definition's as a view's for a query entry. */
 const entryKeys = (base: BaseSpec, entry: EntrySpec): Keys =>

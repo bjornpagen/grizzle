@@ -63,7 +63,7 @@ export const dense = differentialProperty(
 			},
 			{
 				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
-				original: "\t\tconst key = `${unwrap(keys.key(node))} ${rows(node)}`",
+				original: `\t\tconst key = \`\${unwrap(keys.key(node))} \${rows(node)}\``,
 				replacement: "\t\tconst key = unwrap(keys.key(node))",
 				why: "The CTE policy classes copies of one set by their share key alone (lower/optimize/cte-policy copyClasses), so a copy realized plainly, whose rows repeat, is the class of one realized DISTINCT, and the kept case's count(*) reads the plain copy's two rows."
 			}

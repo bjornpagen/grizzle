@@ -826,9 +826,9 @@ const placeCount = (places: Uint32Array): number =>
  */
 const pastByte = (places: Uint32Array, out: ReadonlyArray<ReadonlyArray<number>>): Uint32Array => {
 	const next = new Uint32Array(places.length)
-	for (const [at, word] of places.entries()) {
+	for (const [index, word] of places.entries()) {
 		for (let w = word; w !== 0; w &= w - 1) {
-			const place = (at << 5) + (31 - Math.clz32(w & -w))
+			const place = (index << 5) + (31 - Math.clz32(w & -w))
 			if (place % byteSlots === 0) {
 				for (const to of entry(out, place / byteSlots)) {
 					addPlace(next, to)
@@ -914,7 +914,7 @@ export const longestWithin = (
 			return bounded("maxStates")
 		}
 		reached.set(key, k)
-		member.push(places.some((word, at) => (word & entry(accepting, at)) !== 0))
+		member.push(places.some((word, index) => (word & entry(accepting, index)) !== 0))
 		if (k === octets) {
 			return { kind: "within", bytes: mostWithin(member, member.length, octets) }
 		}

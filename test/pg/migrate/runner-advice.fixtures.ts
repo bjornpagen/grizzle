@@ -129,7 +129,7 @@ export const keepingSent = (
 /** The advice a transaction the runner sent opens with (MigrationStage `advice`), none where it opens otherwise. */
 export const openingAdvice = (transaction: ReadonlyArray<StagedStatement>): string | undefined => {
 	const [first] = transaction
-	return first === undefined || first.stage.kind !== "advice" ? undefined : adviceOf(first)
+	return first?.stage.kind === "advice" ? adviceOf(first) : undefined
 }
 
 /**

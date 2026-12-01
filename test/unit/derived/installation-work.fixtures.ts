@@ -68,7 +68,7 @@ const atLeast = (least: number) => ({
 
 /** The box's schema: a level over the base of `relations` keyed relations (baseOf) holding `stored` stored derived
  * relations, each a selection of Org's rows (atLeast). */
-export const schemaOf = (relations: number, stored: number): SchemaDesc => ({
+const schemaOf = (relations: number, stored: number): SchemaDesc => ({
 	name: "Upper",
 	bases: [baseOf(relations)],
 	relations: Array.from({ length: stored }, (_, at) => atLeast(at)),

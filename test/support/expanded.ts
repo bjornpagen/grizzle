@@ -5,13 +5,13 @@ import type {
 	CteUse,
 	ProbeFact,
 	ReadAt,
-	RowSource,
+	CoreSource,
 	SiteCore
 } from "#compiler/analysis/isolation/facts.ts"
 
 /**
  * A row source of a statement that reads each query CTE again at each of its sites: a read, a core or a UNION's arms,
- * never a use (analysis/isolation/facts.ts RowSource).
+ * never a use (analysis/isolation/facts.ts CoreSource).
  */
 export type FlatRowSource =
 	| { readonly kind: "read"; readonly read: number }
@@ -35,7 +35,7 @@ interface Fed {
 export interface SharedBody<R, Core extends SiteCore> {
 	readonly reads: ReadonlyArray<R>
 	readonly probes: ReadonlyArray<ProbeFact<Core>>
-	readonly cores: ReadonlyArray<ReadonlyArray<RowSource>>
+	readonly cores: ReadonlyArray<ReadonlyArray<CoreSource>>
 	readonly uses: ReadonlyArray<CteUse>
 }
 
@@ -46,7 +46,7 @@ export interface SharedBody<R, Core extends SiteCore> {
 export interface SharedStatement<R, W> extends SharedBody<R, number | undefined> {
 	readonly writes: ReadonlyArray<W>
 	readonly ctes: ReadonlyArray<
-		SharedBody<R, number | "site"> & { readonly rows: ReadonlyArray<RowSource> }
+		SharedBody<R, number | "site"> & { readonly rows: ReadonlyArray<CoreSource> }
 	>
 }
 
@@ -85,7 +85,7 @@ export const expanded = <R extends Probed, W extends Fed>(
 	const emit = (
 		cte: number | undefined,
 		body: SharedBody<R, SiteCore>,
-		rows: ReadonlyArray<RowSource>,
+		rows: ReadonlyArray<CoreSource>,
 		prefix: ReadonlyArray<number>,
 		site: number | undefined
 	): ReadonlyArray<FlatRowSource> => {
@@ -138,7 +138,7 @@ export const expanded = <R extends Probed, W extends Fed>(
 						)
 		}
 		upTo(body.reads.length)
-		const source = (r: RowSource): ReadonlyArray<FlatRowSource> => {
+		const source = (r: CoreSource): ReadonlyArray<FlatRowSource> => {
 			switch (r.kind) {
 				case "read": {
 					const read = readAt[r.read]

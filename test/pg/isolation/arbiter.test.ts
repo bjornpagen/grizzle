@@ -62,7 +62,8 @@ export const theInsertProtocolsWritersOfDisjointKeysCommitEveryCallButAnUnsettle
 					const problems = Arr.flatMap(runs, (failures) =>
 						Arr.flatMap(race.calls, (call, i) => {
 							const failure = failures[i]
-							return call.unsettled === refused(failure) && (call.unsettled || failure === undefined)
+							return call.unsettled === refused(failure) &&
+								(call.unsettled || failure === undefined)
 								? []
 								: [`s${i}: ${failure ?? "committed"}`]
 						})

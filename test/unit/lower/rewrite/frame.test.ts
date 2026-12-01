@@ -1162,7 +1162,8 @@ export const aRunOfFramesBuildsAnEditorOnlyWhereTheFrameBeforeItChangedTheDAG = 
 			},
 			{
 				file: "packages/engine/src/lower/optimize/demand/editor.ts",
-				original: "\t\tf.node.rewind()\n\t\tf.expr.rewind()\n\t\tf.var.rewind()\n\t\tf.occ.rewind()\n\t\tf.scope.rewind()\n",
+				original:
+					"\t\tf.node.rewind()\n\t\tf.expr.rewind()\n\t\tf.var.rewind()\n\t\tf.occ.rewind()\n\t\tf.scope.rewind()\n",
 				replacement: "",
 				why: "A reopened editor keeps the identifiers the frame before it drew and gave up, so it draws others than an editor built anew: the run apart differs."
 			}

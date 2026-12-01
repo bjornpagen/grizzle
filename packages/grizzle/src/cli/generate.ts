@@ -1045,7 +1045,7 @@ const servedEntries = Effect.fn("eachServedFile")(function* <A, E, R>(
  * the login, its default export the served login, typed as the configuration's login of its name (servedLogin), the
  * configuration's type imported alone, so no schema module is evaluated.
  */
-export const servedModuleText = (login: string, configModule: string): TextChunks =>
+const servedModuleText = (login: string, configModule: string): TextChunks =>
 	chunksOf(
 		wellFormed(
 			Arr.join(
