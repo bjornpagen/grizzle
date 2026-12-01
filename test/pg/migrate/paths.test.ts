@@ -66,13 +66,14 @@ import {
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /**
- * A renamed path on the grizzle-first path over a catalog type's name, and over text's, and one that aliases a relation
- * onto its own table: what renamedPaths requires.
+ * A renamed path on the grizzle-first path over a catalog type's name, and over text's, one that aliases a relation
+ * onto its own table, and one that moves a primary key under its name: what renamedPaths requires.
  */
 const renamedSituations: ReadonlyArray<Reached<Feature>> = [
 	["grizzle-first path", "catalog-type name"],
 	["grizzle-first path", "a relation named text"],
-	"a relation aliased onto its table"
+	"a relation aliased onto its table",
+	"a primary key moved under its name"
 ] as const
 
 /** Generated migration paths on PostgreSQL renamed paths: every apply admitted against its snapshot, facts carried, A to C as A to B to C. */
@@ -80,7 +81,8 @@ export const renamedPaths = property.explore(steered(renamedCaseSteered), {
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
 	situations: renamedSituations,
 	/** Each situation is reached by the steered case aimed at it, its sketch drawn over a catalog type's name, over
-	 * text's, on the grizzle-first path, or the stated path of a relation aliased onto its table, while it is pending
+	 * text's, on the grizzle-first path, or the stated path of a relation aliased onto its table or of a primary key
+	 * moved under its name, while it is pending
 	 * (paths.fixtures.ts renamedCaseSteered), so its steered phase is one case per situation, derived. */
 	budget: { floor: 1, steered: renamedSituations.length },
 	check:
@@ -155,6 +157,12 @@ export const renamedPaths = property.explore(steered(renamedCaseSteered), {
 			since: "2026-12-01"
 		},
 		{
+			token: ReplayToken("test/pg/migrate/paths.test.ts#renamedPaths:-:2.9.0.0.0.0.0.0"),
+			reason:
+				"B moves R0's primary key from a to b under its own name and contains R1 in R0's b: Validate's check read R0 through the key's name, the previous index over a until Publish swapped the new one in, so its advice named an index of the old definition for a read at b",
+			since: "2026-12-01"
+		},
+		{
 			token: ReplayToken(
 				"test/pg/migrate/paths.test.ts#renamedPaths:-:1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.1.0.0.1.1.0.0.0.0.0.0.0.1.0.0.1.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.2ge.0.0.0.0.1.0.0.0.0.0"
 			),
@@ -164,6 +172,12 @@ export const renamedPaths = property.explore(steered(renamedCaseSteered), {
 		}
 	],
 	kills: [
+		{
+			file: "packages/engine/src/deploy/render/advise.ts",
+			original: "\t\treturn index !== undefined && !swapped.has(nameKey(index.name))\n",
+			replacement: "\t\treturn index !== undefined\n",
+			why: "A data step reads through a key the target redefines under its own name, which names the previous installation's index of the previous definition until Publish swaps the new one in: B's check of R1 in R0's b reads R0 through its primary key, still the index over a, and the draft is refused as an internal compiler error (the stated path 2.9; on main the advice named that index for a read at b, which PostgreSQL's plan advice could not follow)."
+		},
 		{
 			file: "packages/engine/src/deploy/diff/diff.ts",
 			original: "\t\tconst index = old?.name === c.name ? this.swapName(t, c.name) : c.name\n",

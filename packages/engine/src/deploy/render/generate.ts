@@ -23,7 +23,8 @@ import { planFiles } from "#compiler/deploy/phases/files.ts"
 import {
 	type AdvisedFile,
 	advisedFiles,
-	indexesBeforeReaders
+	indexesBeforeReaders,
+	stepReading
 } from "#compiler/deploy/render/advise.ts"
 import {
 	type CustomMeta,
@@ -256,7 +257,7 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 				change === "schema"
 					? advisedFiles(
 							planFiles(plan),
-							installation,
+							stepReading(installation, plan.swaps),
 							new StandingIndexes(
 								previous,
 								state.manifest.objects.flatMap((o) => o.ddl)

@@ -1437,7 +1437,7 @@ class Differ {
 	 * drop one; recorded as the plan's Swap, which the folder's laws read a refusal of the build by. */
 	swapName(table: ObjectName, name: string): string {
 		const swap = this.temporary(identity.swap(name))
-		this.swaps.push({ table: table.name, name: swap, of: name })
+		this.swaps.push({ schema: table.schema, table: table.name, name: swap, of: name })
 		return swap
 	}
 

@@ -3205,6 +3205,19 @@ export const resolveLegalIntents = (
 	sketch: IntentSketch & { readonly kind: "legal" }
 ): RenamedPath => statedRenamed(legalIntentPath(sketch).path)
 
+/** The origins of R0's a and b and R1's b, each its own. */
+const fieldsOfR0R1 = statedOrigins(
+	[
+		["R0", "R0"],
+		["R1", "R1"]
+	],
+	[
+		["R0.a", "R0.a"],
+		["R0.b", "R0.b"],
+		["R1.b", "R1.b"]
+	]
+)
+
 /** R0 keyed by a, mutable, under the name `name`, its fields `fields`. */
 const mutableR0 = (name: string, fields: ReadonlyArray<string>): GenRelation =>
 	statedRelation(
@@ -3272,6 +3285,64 @@ const aliasedKeyUnderDataStep: StatedRenamedPath = plantedRename(
 	{ toB: ["alias"], toC: [] }
 )
 
+/** R0 over a and b, keyed by `key`, mutable; R1 keyed by b, which R0's b contains in `contained`. */
+const movedKeySchema = (key: string, contained: boolean): GenSchema => ({
+	...statedSchema(
+		[
+			statedRelation(
+				"R0",
+				[
+					{ name: "a", type: int4Type },
+					{ name: "b", type: int4Type }
+				],
+				[key],
+				true
+			),
+			ints("R1", ["b"], ["b"])
+		],
+		[]
+	),
+	containments: contained ? [containedIn("R1", "b", "R0", "b")] : []
+})
+
+/**
+ * B moves R0's primary key from a to b, which it redefines under its own name (a relation's primary key is named by
+ * its relation alone), so the draft builds it under a temporary and swaps it in at Publish; and B contains R1 in R0's
+ * b, whose check reads R0 at b before the swap, while the key's name still names its previous index over a. A read
+ * through that name read the old definition under the target's; the step reads R0 whole (render/advise.ts stepReads).
+ */
+const movedKeyUnderDataStep: StatedRenamedPath = plantedRename(
+	{ a: movedKeySchema("a", false), b: movedKeySchema("b", true), c: movedKeySchema("b", true) },
+	{ R0: [two(1n, 10n), two(2n, 20n)], R1: [one(10n)] },
+	{
+		a: fieldsOfR0R1,
+		b: fieldsOfR0R1,
+		c: fieldsOfR0R1
+	},
+	false,
+	{ toB: [], toC: [] }
+)
+
+/** The stated path of a primary key moved under its own name beneath a data step that reads its new fields. */
+export const movedKeyDrawGen: Gen<RenamedDraw> = constant({
+	kind: "stated",
+	path: movedKeyUnderDataStep
+})
+
+/** Whether a path's B moves a relation's primary key to other fields under its own name, the relation kept. */
+export const movesAKey = (p: RenamedPath): boolean =>
+	Arr.some(p.path.b.schema.relations, (r) =>
+		Option.exists(
+			Arr.findFirst(
+				p.path.a.schema.relations,
+				(x) => x.name === (p.origins.b.relations.get(r.name) ?? r.name)
+			),
+			(was) =>
+				converted(was.name) === converted(r.name) &&
+				Arr.join(was.primaryKey, "\u0000") !== Arr.join(r.primaryKey, "\u0000")
+		)
+	)
+
 /** The stated path of an aliased relation's key read by a data step of the migration that names it anew. */
 export const aliasedKeyDrawGen: Gen<RenamedDraw> = constant({
 	kind: "stated",
@@ -3298,7 +3369,8 @@ const statedRenamedPaths = [
 	statisticsOverRetyped,
 	statisticsOfRenamedRelation,
 	payloadRostersRenamed,
-	aliasedKeyUnderDataStep
+	aliasedKeyUnderDataStep,
+	movedKeyUnderDataStep
 ] as const
 
 /** A finding of the generated renamed paths, drawn as its stated path: the arm a suite draws its kept findings by. */
