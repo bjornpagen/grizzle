@@ -20,39 +20,37 @@ import { NodeId } from "#compiler/core/ids.ts"
 import { freeVars, nodeScopes, nodesByLabel } from "#compiler/ir/dag.ts"
 import { liveOf } from "#test/support/oracle/dag-validate.ts"
 import {
+	aimedPopulation,
 	type Feature,
 	listed,
 	namedVars,
 	nodeInputs,
-	population,
-	reference
+	reference,
+	scopeSituations
 } from "#test/unit/ir/scope.fixtures.ts"
 
 /**
  * A node's scope is the definition's: the references below it no node on the way binds, and the variables they name.
  *
- * Budget: 400 runs and 400 steered cases, what its suite stated before it became a property
- * (test/unit/ir/scope.test.ts:815 at 8cad5bce, its runs and its coverage's cases).
+ * Its space is aimed (scope.fixtures.ts aimedPopulation): a steered case whose turn aims at a pending situation is a
+ * DAG built to reach it, every node, reference and reader fixed, so the steered phase reaches every situation the
+ * floor left in at most as many cases as there are situations.
+ *
+ * @limitKind derived
+ * @owner test/unit/ir/scope.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 400, what its suite stated before it became a property (test/unit/ir/scope.test.ts:815 at
+ *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (builtFor, a total switch over the situations), and the runner's turns aim a window's cases at
+ *   distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many steered
+ *   cases as there are situations, where 400 was the suite's measured coverage count
  */
 export const aNodesScopeIsTheDefinitionsTheReferencesBelowItNoNodeOnTheWayBindsAndTheVariablesTheyName =
-	property.explore(population, {
+	property.explore(aimedPopulation, {
 		needs: {},
-		budget: { runs: 400, steered: 400 },
-		situations: [
-			"a free variable",
-			"a reference to a node that is no region",
-			"a reference inside an expression tree",
-			"a reference its maker binds",
-			"a reference bound at the node it names",
-			"a reference bound at a region's source",
-			"a reference bound on one path and carried on another",
-			"a reference bound at an attachment",
-			"a reference bound at an attachment below its parent",
-			"a reference an attachment carries from its parent",
-			"a reference bound at a semi-join",
-			"a reference a semi-join carries from below its left",
-			"a scope shared with an input"
-		] satisfies ReadonlyArray<Reached<Feature>>,
+		budget: { runs: 400, steered: scopeSituations.length },
+		situations: scopeSituations satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, c: Case<Feature>) => (d) =>
 			Effect.sync(() => {
 				/** Every table node is a root of the live DAG, so a region a reference names is one of its labels. */

@@ -1,5 +1,6 @@
 /** What the properties of walk.test.ts read: its space and its oracle. */
 
+import { defined } from "@bjornpagen/testing/assert"
 import {
 	array,
 	boolean,
@@ -459,6 +460,79 @@ const takeBound: Gen<
 	map(name, (n) => ({ kind: "param", name: n }))
 ])
 
+/** A kind of stage a walked query's last stage may be: any but an order, which only a take reads. */
+type StageKind = Exclude<InferredStage["kind"], "order">
+
+/** Every kind of stage a walked query's last stage may be, each once. */
+const stageRoster: { readonly [K in StageKind]: K } = {
+	rules: "rules",
+	recursive: "recursive",
+	union: "union",
+	attach: "attach",
+	named: "named",
+	approx: "approx",
+	take: "take"
+}
+
+/** Every kind of stage a walked query's last stage may be. */
+const stageKinds = Rec.values(stageRoster)
+
+/** What a query's case reached: each kind of its last stage, and each place only a parameter of one kind stands. */
+export type QueryFeature =
+	| `a ${InferredStage["kind"]} stage`
+	| "a take bound to a parameter"
+	| "a relation parameter as a source"
+	| "an imported query read"
+
+/**
+ * A stage of each kind over rules of `inner`'s terms: rules, a recursive definition, a union, a name, an approximation,
+ * a take of an order, and, `depth` above zero, an attachment, whose child and whose rules' interiors and attachments
+ * are queries `depth - 1` deep; a take's bound drawn by `bound`.
+ */
+const stagesOf = (
+	inner: Gen<InferredExpr>,
+	imported: Imported,
+	depth: number,
+	bound: typeof takeBound
+): Readonly<Partial<Record<StageKind, Gen<InferredStage>>>> &
+	Readonly<Record<Exclude<StageKind, "attach">, Gen<InferredStage>>> => {
+	const child = depth === 0 ? undefined : queryOf(inner, imported, depth - 1)
+	const arms = oneOrTwo(ruleOf(inner, imported, child))
+	const rules: Gen<InferredStage> = map(arms, (a) => ({ kind: "rules", arms: a, loc }))
+	const flat = {
+		rules,
+		recursive: (source) => ({
+			kind: "recursive",
+			recursive: { name: "r", row: {}, base: source.draw(arms), rec: source.draw(arms) },
+			loc
+		}),
+		union: (source) => ({
+			kind: "union",
+			input: source.draw(rules),
+			arms: source.draw(arms),
+			loc
+		}),
+		named: map(rules, (input) => ({ kind: "named", input, name: "n", loc })),
+		approx: map(rules, (input) => ({ kind: "approx", input, by: "v", take: 1, loc })),
+		take: (source) => ({
+			kind: "take",
+			input: { kind: "order", input: source.draw(rules), order: [], loc },
+			take: source.draw(bound),
+			loc
+		})
+	} as const satisfies Readonly<Record<Exclude<StageKind, "attach">, Gen<InferredStage>>>
+	return child === undefined
+		? flat
+		: {
+				...flat,
+				attach: (source) => ({
+					kind: "attach",
+					input: source.draw(rules),
+					attach: { name: "a", child: source.draw(child), loc }
+				})
+			}
+}
+
 /**
  * A query of every kind of stage over rules of `inner`'s terms: rules, a recursive definition, a union, a name, an
  * approximation, a take of an order, and, `depth` above zero, an attachment, whose child and whose rules' interiors and
@@ -469,44 +543,26 @@ const queryOf = (
 	imported: Imported,
 	depth: number
 ): Gen<InferredQuery> => {
-	const child = depth === 0 ? undefined : queryOf(inner, imported, depth - 1)
-	const arms = oneOrTwo(ruleOf(inner, imported, child))
-	const rules: Gen<InferredStage> = map(arms, (a) => ({ kind: "rules", arms: a, loc }))
-	const recursiveStage: Gen<InferredStage> = (source) => ({
-		kind: "recursive",
-		recursive: { name: "r", row: {}, base: source.draw(arms), rec: source.draw(arms) },
-		loc
-	})
-	const union: Gen<InferredStage> = (source) => ({
-		kind: "union",
-		input: source.draw(rules),
-		arms: source.draw(arms),
-		loc
-	})
-	const take: Gen<InferredStage> = (source) => ({
-		kind: "take",
-		input: { kind: "order", input: source.draw(rules), order: [], loc },
-		take: source.draw(takeBound),
-		loc
-	})
+	const {
+		rules,
+		recursive: recursiveStage,
+		union,
+		named,
+		approx,
+		take,
+		attach
+	} = stagesOf(inner, imported, depth, takeBound)
 	const flat: Arr.NonEmptyReadonlyArray<Gen<InferredStage>> = [
 		rules,
 		recursiveStage,
 		union,
-		map(rules, (input) => ({ kind: "named", input, name: "n", loc })),
-		map(rules, (input) => ({ kind: "approx", input, by: "v", take: 1, loc })),
+		named,
+		approx,
 		take
 	]
-	if (child === undefined) {
-		return map(oneOf<InferredStage>(flat), (stage) => ({ stage }))
-	}
-	const attach: Gen<InferredStage> = (source) => ({
-		kind: "attach",
-		input: source.draw(rules),
-		attach: { name: "a", child: source.draw(child), loc }
-	})
-	const stages: Arr.NonEmptyReadonlyArray<Gen<InferredStage>> = [...flat, attach]
-	return map(oneOf<InferredStage>(stages), (stage) => ({ stage }))
+	return map(oneOf<InferredStage>(attach === undefined ? flat : [...flat, attach]), (stage) => ({
+		stage
+	}))
 }
 
 /** A query of every stage, its rules of every part, and the count of reads of the queries it imports. */
@@ -574,3 +630,195 @@ export const ownParamNames = (q: InferredQuery): ReadonlySet<unknown> =>
 			(site) => site.name
 		)
 	)
+
+/**
+ * An expression of each kind over `inner`'s terms, as `node` draws it, an absent's and an exists' source a relation: a
+ * record over every kind, so a kind without one does not compile.
+ */
+const kindWitness = (
+	inner: Gen<InferredExpr>
+): { readonly [K in ExprDesc["kind"]]: Gen<InferredExpr> } => {
+	const relation: InferredSource = { kind: "relation", name: "R" }
+	return {
+		var: map(name, (v) => ({ kind: "var", var: v })),
+		field: map(name, (field) => ({ kind: "field", field })),
+		value: constant({ kind: "value" }),
+		parent: map(name, (column) => ({ kind: "parent", column })),
+		param: map(name, (n) => ({ kind: "param", name: n, type: integer })),
+		literal: constant({ kind: "literal", value: 1 }),
+		compute: map(inner, (a) => ({ kind: "compute", fn: "round", args: [a], scale: 2 })),
+		cast: map(inner, (arg) => ({ kind: "cast", to: integer, arg })),
+		base: map(inner, (arg) => ({ kind: "base", arg })),
+		retype: map(inner, (arg) => ({ kind: "retype", to: integer, arg })),
+		guarded: map(inner, (arg) => guardedExpr({ kind: "nonzero" }, arg)),
+		cond: (source) => ({
+			kind: "cond",
+			pred: source.draw(inner),
+			onTrue: source.draw(inner),
+			onFalse: source.draw(inner)
+		}),
+		when: (source) => ({
+			kind: "when",
+			guard: { kind: "nonzero" },
+			subject: source.draw(inner),
+			proved: source.draw(inner),
+			otherwise: source.draw(inner)
+		}),
+		compare: (source) => ({
+			kind: "compare",
+			op: "eq",
+			left: source.draw(inner),
+			right: source.draw(inner)
+		}),
+		between: (source) => ({
+			kind: "between",
+			arg: source.draw(inner),
+			low: source.draw(inner),
+			high: source.draw(inner)
+		}),
+		in: map(inner, (arg) => ({ kind: "in", arg, values: [1, 2] })),
+		and: map(inner, (arg) => ({ kind: "and", args: [arg] })),
+		or: map(inner, (arg) => ({ kind: "or", args: [arg] })),
+		not: map(inner, (arg) => ({ kind: "not", arg })),
+		allen: (source) => ({
+			kind: "allen",
+			left: source.draw(inner),
+			mask: 1,
+			right: source.draw(inner)
+		}),
+		pointIn: (source) => ({
+			kind: "pointIn",
+			point: source.draw(inner),
+			range: source.draw(inner)
+		}),
+		absent: map(record(inner), (bindings) => ({ kind: "absent", source: relation, bindings })),
+		exists: map(record(inner), (bindings) => ({ kind: "exists", source: relation, bindings })),
+		closedAt: map(inner, (arg) => ({ kind: "closedAt", relation: "C", field: "f", args: [arg] })),
+		closedRow: map(inner, (arg) => ({ kind: "closedRow", relation: "C", args: [arg] })),
+		closedHas: map(inner, (arg) => ({ kind: "closedHas", relation: "C", args: [arg] })),
+		call: map(record(inner), (args) => ({ kind: "call", function: "f", args })),
+		variant: map(inner, (arg) => ({ kind: "variant", op: { kind: "tag" }, args: [arg] }))
+	}
+}
+
+/** A query of one rule whose terms are literals: it reads no variable and no parameter of its own. */
+const literalQuery: InferredQuery = {
+	stage: {
+		kind: "rules",
+		loc,
+		arms: [
+			{
+				vars: [],
+				matches: [{ source: { kind: "relation", name: "R" }, bindings: {}, loc }],
+				where: [{ kind: "literal", value: 1 }],
+				head: { h: { kind: "literal", value: 1 } },
+				interiors: [],
+				attach: [],
+				loc
+			}
+		]
+	}
+}
+
+/** The negation of an absent of `query` imported under `bind`: what it reads, it reads through the bind map alone. */
+const negatedImport = (
+	query: InferredQuery,
+	bind: Readonly<Record<string, BindTermDesc<Located, Inferred>>>
+): InferredExpr => ({
+	kind: "not",
+	arg: { kind: "absent", source: { kind: "query", query, bind }, bindings: {} }
+})
+
+/**
+ * Each situation of the expression walks and an expression built to reach it on every draw: an expression of each kind
+ * it holds over drawn leaves (kindWitness, over every kind); an imported query of literals whose bind map alone reads a
+ * variable, a parameter or a relation parameter; an imported query whose terms read a variable of its own.
+ */
+export const exprAims: Arr.NonEmptyReadonlyArray<readonly [Feature, Gen<InferredExpr>]> = [
+	[
+		"a variable only a bind map reads",
+		constant(negatedImport(literalQuery, { b: { kind: "var", var: "a" } }))
+	],
+	[
+		"a parameter only a bind map reads",
+		constant(negatedImport(literalQuery, { b: { kind: "param", name: "a", type: integer } }))
+	],
+	[
+		"a relation parameter bound",
+		constant(negatedImport(literalQuery, { b: { kind: "relationParam", name: "a" } }))
+	],
+	[
+		"an import's own variable",
+		map(nested(constant<InferredExpr>({ kind: "var", var: "a" })), (query) =>
+			negatedImport(query, {})
+		)
+	],
+	...Arr.map(exprKinds, (kind) => [`holds ${kind}`, kindWitness(leaf)[kind]] as const)
+]
+
+/** A query a walked query's aim builds over the inner expressions and the imported-query holder of its case. */
+type QueryBuild = (inner: Gen<InferredExpr>, imported: Imported) => Gen<InferredQuery>
+
+/** A walked query `build` draws, its imported queries behind a tripwire of its own case, as walkedQueries holds them. */
+const walkedBy =
+	(build: QueryBuild): Gen<WalkedQuery> =>
+	(source) => {
+		const reads: ImportReads = { count: 0 }
+		const imported = tripwire(reads)
+		return { query: source.draw(build(exprsHolding(imported, 2), imported)), reads }
+	}
+
+/** A take's bound to the parameter a. */
+const paramBound: typeof takeBound = constant({ kind: "param", name: "a" })
+
+/** A query whose last stage is `kind`'s, of a depth that holds an attachment, a take bound to a literal. */
+const stageQuery =
+	(kind: StageKind, bound: typeof takeBound): QueryBuild =>
+	(inner, imported) =>
+		map(
+			defined(stagesOf(inner, imported, 1, bound)[kind], `a ${kind} stage at depth 1`),
+			(stage) => ({ stage })
+		)
+
+/** A query of one rule matching `source`, its terms literals. */
+const matching =
+	(match: (imported: Imported) => InferredSource): QueryBuild =>
+	(_inner, imported) =>
+		constant({
+			stage: {
+				kind: "rules",
+				loc,
+				arms: [
+					{
+						vars: [],
+						matches: [{ source: match(imported), bindings: {}, loc }],
+						where: [],
+						head: {},
+						interiors: [],
+						attach: [],
+						loc
+					}
+				]
+			}
+		})
+
+/**
+ * Each situation of the query walk and a walked query built to reach it on every draw: a query whose last stage is of
+ * each kind; a take bound to a parameter; a rule matching a relation parameter's rows; a rule matching an imported
+ * query, which the rebuilding walk reads.
+ */
+export const queryAims: Arr.NonEmptyReadonlyArray<readonly [QueryFeature, Gen<WalkedQuery>]> = [
+	["a take bound to a parameter", walkedBy(stageQuery("take", paramBound))],
+	[
+		"a relation parameter as a source",
+		walkedBy(matching(() => ({ kind: "paramOf", name: "a", relation: "R" })))
+	],
+	[
+		"an imported query read",
+		walkedBy(matching((imported) => ({ kind: "query", query: imported(literalQuery), bind: {} })))
+	],
+	...Arr.map(
+		stageKinds,
+		(kind) => [`a ${kind} stage`, walkedBy(stageQuery(kind, takeBound))] as const
+	)
+]

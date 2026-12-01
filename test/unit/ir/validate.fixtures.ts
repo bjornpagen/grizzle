@@ -7,7 +7,7 @@ import { type Corrupted, corrupted, type CorruptedFeature } from "@bjornpagen/te
 import { Array as Arr, String as Str } from "effect"
 import { makeIdSupply } from "#compiler/core/ids.ts"
 import { formatLoc, formatPath, SourceLoc } from "#compiler/core/loc.ts"
-import type { DagTable, RelKind } from "#compiler/ir/rel.ts"
+import { type DagTable, type RelKind, relKinds } from "#compiler/ir/rel.ts"
 import { decodeWith } from "#compiler/ir/shape.ts"
 import { type Place, placeOf, refusalLoc, succeeded } from "#test/support/assert.ts"
 import { toTable } from "#test/support/dag.ts"
@@ -24,6 +24,7 @@ import {
 	dagCorruptions,
 	type DagRefusal,
 	type DagReport,
+	type LiveVariantPlace,
 	liveVariants
 } from "#test/unit/ir/corruptions.ts"
 
@@ -100,14 +101,13 @@ const meets = (problem: Reported, refusal: DagRefusal): boolean =>
 
 /**
  * What a case of the validator's suites reached: the live DAG or the rule its corruption broke, a node kind of a live
- * DAG, the live variant drawn, and the site a corruption broke.
+ * DAG, and the live variant drawn, each of a closed roster.
  */
 export type DagFeature =
 	| "live"
 	| CorruptedFeature<DagRule>
 	| `node ${RelKind}`
-	| `variant ${string}`
-	| `site ${string}`
+	| `variant ${LiveVariantPlace}`
 
 /** The prefix of every defect's message (core/invariant.ts defect). */
 const defectPrefix = "grizzle internal invariant: "
@@ -164,7 +164,7 @@ export const judged = (c: Corrupted<unknown, DagRefusal, DagRule>): DagTable | u
 }
 
 /** Every rule, by the feature its corruption names. */
-export const ruleFeatures: ReadonlyArray<CorruptedFeature<DagRule>> = Arr.map(
+const ruleFeatures: ReadonlyArray<CorruptedFeature<DagRule>> = Arr.map(
 	dagCorruptions,
 	(c): CorruptedFeature<DagRule> => `${c.from} ${c.rule}`
 )
@@ -207,10 +207,26 @@ export const drawnCase: Gen<DagCase> = (source) => [
 	{ kind: "drawn" }
 ]
 
-/** A case aimed at `aim`: the every-kind fixture, which offers a site to every rule, and the variant it corrupts. */
-export const aimedCase =
+/**
+ * A case aimed at `aim`: the every-kind fixture as it stands, no live variant of it, which holds every kind of node and
+ * expression and offers a site to every rule, so an aimed case reaches its aim on every draw.
+ */
+const aimedCase =
 	(aim: DagAim): Gen<DagCase> =>
-	(source) => [everyKindTable, source.draw(choiceGen), aim]
+	() => [everyKindTable, { kind: "generated" }, aim]
+
+/**
+ * Each situation of the validator's property and the case aimed at it, which reaches it on every draw: the live
+ * fixture, which holds every node kind; each rule broken in the fixture, which holds a site of every rule.
+ */
+export const dagAims: Arr.NonEmptyReadonlyArray<readonly [DagFeature, Gen<DagCase>]> = [
+	["live", aimedCase({ kind: "live" })],
+	...Arr.map(ruleFeatures, (rule) => [rule, aimedCase({ kind: "rule", rule })] as const),
+	...Arr.map(relKinds, (k) => [`node ${k}`, aimedCase({ kind: "live" })] as const)
+]
+
+/** The validator's required situations: each one dagAims aims at. */
+export const dagSituations: Arr.NonEmptyReadonlyArray<DagFeature> = Arr.map(dagAims, ([s]) => s)
 
 /**
  * The corruption a case judges of `dag`, as its aim says: a drawn one; none, the DAG live; or, among the aimed rule's
@@ -264,7 +280,9 @@ type LiveChoice =
 	| { readonly kind: "variant"; readonly pick: number }
 
 /** Which live variant a case corrupts: none, the DAG as drawn, or the one at a place. */
-type LiveVariantDrawn = { readonly kind: "none" } | { readonly kind: "at"; readonly at: string }
+type LiveVariantDrawn =
+	| { readonly kind: "none" }
+	| { readonly kind: "at"; readonly at: LiveVariantPlace }
 
 /**
  * The live DAG a case corrupts, as its choice says: the drawn DAG, or one of its live variants, which must validate,

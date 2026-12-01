@@ -24,13 +24,13 @@ import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { aimed, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect } from "effect"
-import { monoidNames } from "#compiler/ir/desc.ts"
+import { Effect } from "effect"
 import { monoidSpecs } from "#compiler/ir/monoid.ts"
 import {
 	admitsCaseGen,
 	type AdmitsFeature,
 	admitsAims,
+	admitsSituations,
 	constructs,
 	isNatural,
 	isPgNumeric,
@@ -73,20 +73,25 @@ export const theClosedMonoidsKeepTheMonoidLawsOnEveryAdmittedCarrier = property.
  * The closed monoids admit exactly the carriers whose identity and combine their validators admit, count natural
  * alone.
  *
- * Budget: 400 runs and 2000 steered cases, what its suite stated before it became a property
- * (test/unit/ir/monoid.test.ts:328 at 8cad5bce, its runs and its coverage's cases).
+ * Its space is aimed (monoid.fixtures.ts admitsAims): a steered case whose turn aims at a pending situation is drawn
+ * at it, each monoid at a carrier it admits and at one no monoid admits, and sum at numeric, so the steered phase
+ * reaches every situation the floor left in at most as many cases as there are situations.
+ *
+ * @limitKind derived
+ * @owner test/unit/ir/monoid.test.ts's admits property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 400, what its suite stated before it became a property (test/unit/ir/monoid.test.ts:328 at
+ *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (admitsAims, an aim for every situation of admitsSituations), and the runner's turns aim a window's
+ *   cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many
+ *   steered cases as there are situations, where 2000 was the suite's measured coverage count
  */
 export const theClosedMonoidsAdmitExactlyTheCarriersWhoseIdentityAndCombineTheirValidatorsAdmitCountNaturalAlone =
 	property.explore(aimed(admitsCaseGen, admitsAims), {
 		needs: {},
-		budget: { runs: 400, steered: 2000 },
-		situations: [
-			...Arr.flatMap(monoidNames, (name): Arr.NonEmptyReadonlyArray<AdmitsFeature> => [
-				`${name} admits`,
-				`${name} refuses`
-			]),
-			"sum admits numeric"
-		] satisfies ReadonlyArray<Reached<AdmitsFeature>>,
+		budget: { runs: 400, steered: admitsSituations.length },
+		situations: admitsSituations satisfies ReadonlyArray<Reached<AdmitsFeature>>,
 		check:
 			(_, c: Case<AdmitsFeature>) =>
 			([name, carrier]) =>

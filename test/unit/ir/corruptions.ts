@@ -67,9 +67,20 @@ const exprClosure = (dag: DagTable, roots: ReadonlyArray<ExprId>): ReadonlyArray
 	return [...seen]
 }
 
+/** What a live variant varies: a delivery widened, a superkey claimed, or a union arm read through a kept-rows node. */
+const liveVariantPlaces = [
+	"a delivery widened to an array",
+	"a superkey claimed",
+	"an arm read through OrderedResult",
+	"an arm read through Take"
+] as const
+
+/** What a live variant varies, one of liveVariantPlaces. */
+export type LiveVariantPlace = (typeof liveVariantPlaces)[number]
+
 /** A valid DAG derived from another, which the validator must accept, and what it varies. */
 export interface LiveVariant {
-	readonly at: string
+	readonly at: LiveVariantPlace
 	readonly value: unknown
 }
 
@@ -2182,7 +2193,7 @@ export const liveVariants = (dag: DagTable): ReadonlyArray<LiveVariant> => [
 			? []
 			: [
 					{
-						at: "a delivery widened to an array",
+						at: "a delivery widened to an array" as const,
 						value: withNode(dag, a.id, {
 							...a,
 							delivered: "array",
@@ -2210,7 +2221,7 @@ export const liveVariants = (dag: DagTable): ReadonlyArray<LiveVariant> => [
 			? []
 			: [
 					{
-						at: "a superkey claimed",
+						at: "a superkey claimed" as const,
 						value: withNode(dag, n.id, {
 							...n,
 							meta: { ...n.meta, logicalKeys: [...n.meta.logicalKeys, statedKey(superkey)] }
@@ -2228,7 +2239,7 @@ export const liveVariants = (dag: DagTable): ReadonlyArray<LiveVariant> => [
 				const order = {
 					keys: Arr.map(node.heading, (c) => ({ column: c.name, dir: "asc" as const }))
 				}
-				const wrappers: ReadonlyArray<TableNode> = [
+				const wrappers: ReadonlyArray<TableNode & { readonly kind: "OrderedResult" | "Take" }> = [
 					{
 						id: NodeId("n-kept"),
 						kind: "OrderedResult",
@@ -2255,7 +2266,7 @@ export const liveVariants = (dag: DagTable): ReadonlyArray<LiveVariant> => [
 						hi === gi ? { ...h, arms: Arr.map(h.arms, (a, aj) => (aj === ai ? wrapper : a)) } : h
 					)
 				return Arr.map(wrappers, (w) => ({
-					at: `an arm read through ${w.kind}`,
+					at: `an arm read through ${w.kind}` as const,
 					value: withNodes(
 						dag,
 						[

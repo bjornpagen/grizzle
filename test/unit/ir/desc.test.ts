@@ -50,25 +50,32 @@ import { fail } from "#test/support/unit/ir/fixture.ts"
 import {
 	budgetRule,
 	chain,
+	type ChainCase,
+	type ChainFeature,
+	chainAims,
 	chained,
 	corpusGen,
-	corruptionAims,
 	countSwapped,
 	decodeHanded,
 	descCaseGen,
+	descCorruptionAims,
 	descCorruptions,
 	type DescRule,
 	editedAt,
 	emptied,
+	emptiedAims,
 	emptiedGen,
 	type EmptyFeature,
 	exprsGen,
 	literalsOf,
 	located,
+	type LocatedCase,
 	type LocatedFeature,
-	locatedKinds,
+	locatedAims,
 	type Nesting,
 	notChain,
+	type OrderedCase,
+	orderedAims,
 	ownedGen,
 	queryPlaceOf,
 	queried,
@@ -85,6 +92,7 @@ import {
 	stated,
 	statedAt,
 	type TagFeature,
+	tagAims,
 	tagOf,
 	throughJson,
 	top,
@@ -95,12 +103,22 @@ import {
 /**
  * Descriptions locates every node a JavaScript author leaves unlocated by its path, and keeps a stated location.
  *
- * Budget: 300 runs and 2000 steered cases, what its suite stated before it became a property
- * (test/unit/ir/desc.test.ts:781 at 8cad5bce, its runs and its coverage's cases).
+ * Its space is aimed (desc.fixtures.ts locatedAims): a steered case whose turn aims at a pending situation is a sample
+ * of the kind aimed at, as it stands or with a location stated at one of its located nodes.
+ *
+ * @limitKind derived
+ * @owner test/unit/ir/desc.test.ts's locations property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 300, what its suite stated before it became a property (test/unit/ir/desc.test.ts:781 at 8cad5bce); steered, one case per
+ *   situation: each steered case reaches the situation its turn aims at by construction (locatedAims, an aim for every
+ *   situation), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
+ *   features.ts Turns), so no situation is pending after as many steered cases as there are situations, where
+ *   2000 was the suite's measured coverage count
  */
 export const descriptionsLocatesEveryNodeAJavaScriptAuthorLeavesUnlocatedByItsPathAndKeepsAStatedLocation =
 	property.explore(
-		(source) => {
+		aimed((source): LocatedCase => {
 			const [kind, value] = source.draw(corpusGen)
 			const sites = Arr.map(located(succeeded(decodeHanded(kind, value)), []), (l) => l.path)
 			const site = source.draw(pickGen)
@@ -109,14 +127,11 @@ export const descriptionsLocatesEveryNodeAJavaScriptAuthorLeavesUnlocatedByItsPa
 				value,
 				site: pickFrom<"none" | ReadonlyArray<string | number>>(["none", ...sites], site)
 			}
-		},
+		}, locatedAims),
 		{
 			needs: {},
-			budget: { runs: 300, steered: 2000 },
-			situations: Arr.flatMap(locatedKinds, (kind): Arr.NonEmptyReadonlyArray<LocatedFeature> => [
-				`located ${kind}`,
-				`stated ${kind}`
-			]) satisfies ReadonlyArray<Reached<LocatedFeature>>,
+			budget: { runs: 300, steered: locatedAims.length },
+			situations: Arr.map(locatedAims, ([s]) => s) satisfies ReadonlyArray<Reached<LocatedFeature>>,
 			check:
 				(_, c: Case<LocatedFeature>) =>
 				({ kind, value, site }) =>
@@ -169,47 +184,34 @@ export const descriptionsLocatesEveryNodeAJavaScriptAuthorLeavesUnlocatedByItsPa
  * Descriptions keeps the order of a query's combinators: two chains are one description exactly when they are one
  * chain.
  *
- * Budget: 500 runs and 500 steered cases, what its suite stated before it became a property
- * (test/unit/ir/desc.test.ts:922 at 8cad5bce, its runs and its coverage's cases).
+ * Its space is aimed (desc.fixtures.ts chainAims): a steered case whose turn aims at a pending situation is a pair of
+ * chains built to reach it.
+ *
+ * @limitKind derived
+ * @owner test/unit/ir/desc.test.ts's combinators property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 500, what its suite stated before it became a property (test/unit/ir/desc.test.ts:922 at 8cad5bce); steered, one case per
+ *   situation: each steered case reaches the situation its turn aims at by construction (chainAims, an aim for every
+ *   situation), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
+ *   features.ts Turns), so no situation is pending after as many steered cases as there are situations, where
+ *   500 was the suite's measured coverage count
  */
 export const descriptionsKeepsTheOrderOfAQuerysCombinatorsTwoChainsAreOneDescriptionExactlyWhenTheyAreOneChain =
 	property.explore(
-		(source) => {
+		aimed((source): ChainCase => {
 			const overRecursion = source.draw(boolean)
 			const a = source.draw(chain)
 			/** Another chain, or the same one with its takes' counts swapped: told apart by its counts alone. */
 			const b = source.draw(oneOf([chain, constant(Arr.map(a, countSwapped))]))
 			return [overRecursion, a, b] as const
-		},
+		}, chainAims),
 		{
 			needs: {},
-			budget: { runs: 500, steered: 500 },
-			situations: [
-				"two chains told apart",
-				"two chains told apart by a take's count alone",
-				"one chain",
-				"over a recursion",
-				"a chain refused"
-			] satisfies ReadonlyArray<
-				Reached<
-					| "two chains told apart"
-					| "two chains told apart by a take's count alone"
-					| "one chain"
-					| "over a recursion"
-					| "a chain refused"
-				>
-			>,
+			budget: { runs: 500, steered: chainAims.length },
+			situations: Arr.map(chainAims, ([s]) => s) satisfies ReadonlyArray<Reached<ChainFeature>>,
 			check:
-				(
-					_,
-					c: Case<
-						| "two chains told apart"
-						| "two chains told apart by a take's count alone"
-						| "one chain"
-						| "over a recursion"
-						| "a chain refused"
-					>
-				) =>
+				(_, c: Case<ChainFeature>) =>
 				([overRecursion, a, b]) =>
 					Effect.sync(() => {
 						const start = overRecursion ? reach : rules(budgetRule)
@@ -246,26 +248,43 @@ export const descriptionsKeepsTheOrderOfAQuerysCombinatorsTwoChainsAreOneDescrip
 		}
 	)
 
+/** Every place a query stands, each aimed at by a sample's query there. */
+const orderedPlaceAims = orderedAims([
+	"a page's query",
+	"an attachment child",
+	"a read-back",
+	"a workload program",
+	"an imported source",
+	"a ChangeSet member",
+	"a derived definition"
+])
+
 /**
  * Descriptions admits an Ordered exactly where a whole query stands.
  *
- * Budget: 200 runs and 2000 steered cases, what its suite stated before it became a property
- * (test/unit/ir/desc.test.ts:1127 at 8cad5bce, its runs and its coverage's cases).
+ * Its space is aimed (desc.fixtures.ts orderedAims): a steered case whose turn aims at a pending place is a sample's
+ * query at that place.
+ *
+ * @limitKind derived
+ * @owner test/unit/ir/desc.test.ts's Ordered property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 200, what its suite stated before it became a property (test/unit/ir/desc.test.ts:1127 at 8cad5bce); steered, one case per
+ *   situation: each steered case reaches the situation its turn aims at by construction (orderedAims, an aim for every
+ *   situation), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
+ *   features.ts Turns), so no situation is pending after as many steered cases as there are situations, where
+ *   2000 was the suite's measured coverage count
  */
 export const descriptionsAdmitsAnOrderedExactlyWhereAWholeQueryStands = property.explore(
-	(source) => [pickFrom(queried, source.draw(pickGen)), source.draw(pickGen)] as const,
+	aimed(
+		(source): OrderedCase =>
+			[pickFrom(queried, source.draw(pickGen)), source.draw(pickGen)] as const,
+		orderedPlaceAims
+	),
 	{
 		needs: {},
-		budget: { runs: 200, steered: 2000 },
-		situations: [
-			"a page's query",
-			"an attachment child",
-			"a read-back",
-			"a workload program",
-			"an imported source",
-			"a ChangeSet member",
-			"a derived definition"
-		] satisfies ReadonlyArray<Reached<QueryPlace>>,
+		budget: { runs: 200, steered: orderedPlaceAims.length },
+		situations: Arr.map(orderedPlaceAims, ([s]) => s) satisfies ReadonlyArray<Reached<QueryPlace>>,
 		check:
 			(_, c: Case<QueryPlace>) =>
 			([[kind, value], pick]) =>
@@ -373,17 +392,26 @@ export const descriptionsDecodesAScaleAndAnAggregatesArgumentExactlyWhereTheirAr
 /**
  * Descriptions refuses every description broken at one part or one rule, and decodes every other.
  *
- * Budget: 500 runs and 3000 steered cases, what its suite stated before it became a property
- * (test/unit/ir/desc.test.ts:1554 at 8cad5bce, its runs and its coverage's cases).
+ * Its space is aimed (desc.fixtures.ts descCorruptionAims): a steered case whose turn aims at a pending situation is a
+ * sample, live or broken at a site of the rule aimed at.
+ *
+ * @limitKind derived
+ * @owner test/unit/ir/desc.test.ts's corruptions property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 500, what its suite stated before it became a property (test/unit/ir/desc.test.ts:1554 at 8cad5bce); steered, one case per
+ *   situation: each steered case reaches the situation its turn aims at by construction (descCorruptionAims, an aim for every
+ *   situation), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
+ *   features.ts Turns), so no situation is pending after as many steered cases as there are situations, where
+ *   3000 was the suite's measured coverage count
  */
 export const descriptionsRefusesEveryDescriptionBrokenAtOnePartOrOneRuleAndDecodesEveryOther =
-	property.explore(aimed(descCaseGen, corruptionAims), {
+	property.explore(aimed(descCaseGen, descCorruptionAims), {
 		needs: {},
-		budget: { runs: 500, steered: 3000 },
-		situations: [
-			"live",
-			...Arr.map(descCorruptions, (c): CorruptedFeature<DescRule> => `${c.from} ${c.rule}`)
-		] satisfies ReadonlyArray<Reached<CorruptedFeature<DescRule>>>,
+		budget: { runs: 500, steered: descCorruptionAims.length },
+		situations: Arr.map(descCorruptionAims, ([s]) => s) satisfies ReadonlyArray<
+			Reached<CorruptedFeature<DescRule>>
+		>,
 		check: (_, n: Case<CorruptedFeature<DescRule>>) => (c) =>
 			Effect.sync(() => {
 				n.note(corruptedFeature(c))
@@ -520,29 +548,41 @@ export const descriptionsDecodesAnInMemoryExpressionNestedToAnyDepthAndRefusesAC
 		}
 	)
 
+/** Every tag, each aimed at by a literal that carries it. */
+const everyTagAims = tagAims(["~n", "~d", "~m", "~v", "an escaped tilde", "an owned value kept"])
+
+/** The tags generated expressions carry, each aimed at by a literal that carries it. */
+const exprTagAims = tagAims(["~n", "~d", "an escaped tilde"])
+
 /**
  * Descriptions carries bigint, Numeric, Money and Vector as tagged strings and escapes a leading tilde.
  *
- * Budget: 500 runs and 500 steered cases, what its suite stated before it became a property
- * (test/unit/ir/desc.test.ts:1848 at 8cad5bce, its runs and its coverage's cases).
+ * Its space is aimed (desc.fixtures.ts tagAims): a steered case whose turn aims at a pending tag is a literal that
+ * carries it, or the owned values.
+ *
+ * @limitKind derived
+ * @owner test/unit/ir/desc.test.ts's tags property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 500, what its suite stated before it became a property (test/unit/ir/desc.test.ts:1848 at 8cad5bce); steered, one case per
+ *   situation: each steered case reaches the situation its turn aims at by construction (tagAims, an aim for every
+ *   situation), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
+ *   features.ts Turns), so no situation is pending after as many steered cases as there are situations, where
+ *   500 was the suite's measured coverage count
  */
 export const descriptionsCarriesBigintDecimalMoneyAndVectorAsTaggedStringsAndEscapesALeadingTilde =
 	property.explore(
-		weighted([
-			[4, exprsGen],
-			[1, ownedGen]
-		]),
+		aimed(
+			weighted([
+				[4, exprsGen],
+				[1, ownedGen]
+			]),
+			everyTagAims
+		),
 		{
 			needs: {},
-			budget: { runs: 500, steered: 500 },
-			situations: [
-				"~n",
-				"~d",
-				"~m",
-				"~v",
-				"an escaped tilde",
-				"an owned value kept"
-			] satisfies ReadonlyArray<Reached<TagFeature>>,
+			budget: { runs: 500, steered: everyTagAims.length },
+			situations: Arr.map(everyTagAims, ([s]) => s) satisfies ReadonlyArray<Reached<TagFeature>>,
 			check: (_, c: Case<TagFeature>) => (e) =>
 				Effect.sync(() => {
 					const text = succeeded(descText(e))
@@ -584,58 +624,74 @@ export const descriptionsCarriesBigintDecimalMoneyAndVectorAsTaggedStringsAndEsc
 /**
  * Descriptions round-trips generated expressions.
  *
- * Budget: 300 runs and 300 steered cases, what its suite stated before it became a property
- * (test/unit/ir/desc.test.ts:1903 at 8cad5bce, its runs and its coverage's cases).
+ * Its space is aimed (desc.fixtures.ts tagAims): a steered case whose turn aims at a pending tag is a literal that
+ * carries it.
+ *
+ * @limitKind derived
+ * @owner test/unit/ir/desc.test.ts's round trip property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 300, what its suite stated before it became a property (test/unit/ir/desc.test.ts:1903 at 8cad5bce); steered, one case per
+ *   situation: each steered case reaches the situation its turn aims at by construction (tagAims, an aim for every
+ *   situation), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
+ *   features.ts Turns), so no situation is pending after as many steered cases as there are situations, where
+ *   300 was the suite's measured coverage count
  */
-export const descriptionsRoundTripsGeneratedExpressions = property.explore(exprsGen, {
-	needs: {},
-	budget: { runs: 300, steered: 300 },
-	situations: ["~n", "~d", "an escaped tilde"] satisfies ReadonlyArray<Reached<TagFeature>>,
-	check: (_, c: Case<TagFeature>) => (e) =>
-		Effect.sync(() => {
-			for (const literal of literalsOf(e)) {
-				const tagged = tagOf(literal)
-				if (tagged !== "untagged") {
-					c.note(tagged[0])
+export const descriptionsRoundTripsGeneratedExpressions = property.explore(
+	aimed(exprsGen, exprTagAims),
+	{
+		needs: {},
+		budget: { runs: 300, steered: exprTagAims.length },
+		situations: Arr.map(exprTagAims, ([s]) => s) satisfies ReadonlyArray<Reached<TagFeature>>,
+		check: (_, c: Case<TagFeature>) => (e) =>
+			Effect.sync(() => {
+				for (const literal of literalsOf(e)) {
+					const tagged = tagOf(literal)
+					if (tagged !== "untagged") {
+						c.note(tagged[0])
+					}
 				}
+				const back = succeeded(descFromJson("expr", throughJson(e)))
+				assert.deepEqual(back, succeeded(decodeDesc("expr", e)))
+				assert.equal(succeeded(descText(back)), succeeded(descText(e)))
+			}),
+		oracle: {
+			kind: "universal",
+			name: "descFromJson ∘ JSON = decodeDesc, one canonical text"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/core/canonical.ts",
+				original: "\t\t\treturn value.slice(1)",
+				replacement: "\t\t\treturn value",
+				why: "A doubled leading tilde is read back doubled; the literals property fails."
 			}
-			const back = succeeded(descFromJson("expr", throughJson(e)))
-			assert.deepEqual(back, succeeded(decodeDesc("expr", e)))
-			assert.equal(succeeded(descText(back)), succeeded(descText(e)))
-		}),
-	oracle: {
-		kind: "universal",
-		name: "descFromJson ∘ JSON = decodeDesc, one canonical text"
-	},
-	kept: [],
-	kills: [
-		{
-			file: "packages/engine/src/core/canonical.ts",
-			original: "\t\t\treturn value.slice(1)",
-			replacement: "\t\t\treturn value",
-			why: "A doubled leading tilde is read back doubled; the literals property fails."
-		}
-	]
-})
+		]
+	}
+)
 
 /**
  * Descriptions decodes an empty and or or to the constant its builder builds of no predicate.
  *
- * Budget: 200 runs and 200 steered cases, what its suite stated before it became a property
- * (test/unit/ir/desc.test.ts:1988 at 8cad5bce, its runs and its coverage's cases).
+ * Its space is aimed (desc.fixtures.ts emptiedAims): a steered case whose turn aims at a pending situation is an empty
+ * connective of the kind or at the place aimed at.
+ *
+ * @limitKind derived
+ * @owner test/unit/ir/desc.test.ts's empty connective property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 200, what its suite stated before it became a property (test/unit/ir/desc.test.ts:1988 at 8cad5bce); steered, one case per
+ *   situation: each steered case reaches the situation its turn aims at by construction (emptiedAims, an aim for every
+ *   situation), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
+ *   features.ts Turns), so no situation is pending after as many steered cases as there are situations, where
+ *   200 was the suite's measured coverage count
  */
 export const descriptionsDecodesAnEmptyAndOrOrToTheConstantItsBuilderBuildsOfNoPredicate =
-	property.explore(emptiedGen, {
+	property.explore(aimed(emptiedGen, emptiedAims), {
 		needs: {},
-		budget: { runs: 200, steered: 200 },
-		situations: [
-			"an empty conjunction",
-			"an empty disjunction",
-			"alone",
-			"a first operand",
-			"a second operand",
-			"negated"
-		] satisfies ReadonlyArray<Reached<EmptyFeature>>,
+		budget: { runs: 200, steered: emptiedAims.length },
+		situations: Arr.map(emptiedAims, ([s]) => s) satisfies ReadonlyArray<Reached<EmptyFeature>>,
 		check: (_, c: Case<EmptyFeature>) => (s) =>
 			Effect.sync(() => {
 				c.note(s.kind === "and" ? "an empty conjunction" : "an empty disjunction")

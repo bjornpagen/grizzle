@@ -6,6 +6,7 @@ import {
 	array,
 	boolean,
 	codePoint,
+	constant,
 	element,
 	type Gen,
 	int,
@@ -14,12 +15,7 @@ import {
 	option,
 	string
 } from "@bjornpagen/testing/gen"
-import {
-	type Corrupted,
-	corrupted,
-	type CorruptedFeature,
-	type Corruption
-} from "@bjornpagen/testing/lsw"
+import { type Corrupted, corrupted, type Corruption } from "@bjornpagen/testing/lsw"
 import { bigint, float } from "@bjornpagen/testing/values"
 import { regex } from "arkregex"
 import { Array as Arr, Option, pipe, Record as Rec, String as Str } from "effect"
@@ -69,7 +65,8 @@ import {
 	schemaDesc,
 	schemaSketchGen
 } from "#test/support/oracle/gen/schema.ts"
-import { pickFrom, pickGen } from "#test/support/pick.ts"
+import { pickFrom, pickGen, pickOf } from "#test/support/pick.ts"
+import { corruptionAims } from "#test/support/unit/ir/broken.ts"
 import { fail } from "#test/support/unit/ir/fixture.ts"
 import { declaredGen } from "#test/support/unit/ir/types.ts"
 
@@ -1261,37 +1258,12 @@ export const sampleCaseGen: Gen<DescCase> = (source) => {
 }
 
 /**
- * For each corruption's feature, the cases aimed at it: one of the samples that holds a site of a corruption naming it,
- * broken as the corruptions naming it break it. The samples hold every kind of description and stage, so each
- * corruption has a site in one, where a drawn description holds the rarer ones in one draw of ten or fewer.
+ * Each feature the corruptions name, live first, and the case aimed at it, which reaches it on every draw: a sample as
+ * it stands, or one holding a site of a corruption naming the feature, broken there. The samples hold every kind of
+ * description and stage, so each corruption has a site in one, where a drawn description holds the rarer ones in one
+ * draw of ten or fewer; a feature no sample offers a site to is refused as the module loads.
  */
-export const corruptionAims: ReadonlyArray<readonly [CorruptedFeature<DescRule>, Gen<DescCase>]> =
-	Arr.map(descCorruptions, (corruption) => {
-		const feature: CorruptedFeature<DescRule> = `${corruption.from} ${corruption.rule}`
-		const naming = nonEmpty(
-			Arr.filter(descCorruptions, (c) => c.from === corruption.from && c.rule === corruption.rule),
-			`the corruptions naming ${feature}`
-		)
-		return [
-			feature,
-			(source): DescCase =>
-				source.draw(
-					corrupted(
-						source.draw(
-							element(
-								nonEmpty(
-									Arr.filter(samples, (s) =>
-										Arr.some(naming, (c) => Arr.isReadonlyArrayNonEmpty(c.sites(s)))
-									),
-									`a sample holding a site of ${feature}`
-								)
-							)
-						),
-						naming
-					)
-				)
-		] as const
-	})
+export const descCorruptionAims = corruptionAims(nonEmpty(samples, "the samples"), descCorruptions)
 
 /**
  * An in-memory description of any depth decodes, as its text form does, and never overflows the stack; a cyclic one
@@ -1314,15 +1286,15 @@ const text = (min: number) => string(codePoint(0x20, 0x7e), { min, max: 10 })
 /** The largest finite 32-bit float. */
 const floatMax = 3.4028234663852886e38
 
-/**
- * A literal: text, an integer, a double, a bigint, a decimal, a money or a vector, an escaped tilde among the texts.
- */
-const literal = oneOf<LiteralDesc>([
-	oneOf<string>([text(0), element(["~escaped", "~", "~~x", "~m:5"])]),
-	int(-(2 ** 31), 2 ** 31 - 1),
-	boolean,
-	bigint(-(2n ** 64n), 2n ** 64n),
-	map(
+/** A literal of each kind: text, a text whose first character is a tilde, an integer, a bool, a bigint, a decimal, a
+ * money and a vector. */
+const literalArms = {
+	text: text(0),
+	tilde: element(["~escaped", "~", "~~x", "~m:5"]),
+	int: int(-(2 ** 31), 2 ** 31 - 1),
+	bool: boolean,
+	bigint: bigint(-(2n ** 64n), 2n ** 64n),
+	decimal: map(
 		(source) => [source.draw(bigint(-(10n ** 20n), 10n ** 20n)), source.draw(int(0, 6))] as const,
 		([units, drawnScale]) => {
 			/** The value's one text: the coefficient and scale with every trailing fractional zero dropped. */
@@ -1341,13 +1313,30 @@ const literal = oneOf<LiteralDesc>([
 			)
 		}
 	),
-	map(bigint(-(2n ** 63n), 2n ** 63n - 1n), (minorUnits) =>
+	money: map(bigint(-(2n ** 63n), 2n ** 63n - 1n), (minorUnits) =>
 		defined(MoneyText.parse(String(minorUnits)))
 	),
-	map(array(float(-floatMax, floatMax), { min: 1, max: 4 }), (xs) =>
+	vector: map(array(float(-floatMax, floatMax), { min: 1, max: 4 }), (xs) =>
 		succeeded(VectorText.of(Float32Array.from(xs)))
 	)
+} as const satisfies Readonly<Record<string, Gen<LiteralDesc>>>
+
+/**
+ * A literal: text, an integer, a double, a bigint, a decimal, a money or a vector, an escaped tilde among the texts.
+ */
+const literal = oneOf<LiteralDesc>([
+	oneOf<string>([literalArms.text, literalArms.tilde]),
+	literalArms.int,
+	literalArms.bool,
+	literalArms.bigint,
+	literalArms.decimal,
+	literalArms.money,
+	literalArms.vector
 ])
+
+/** A literal expression of one of `arm`'s literals. */
+const literalOf = (arm: Gen<LiteralDesc>): Gen<ExprDesc> =>
+	map(arm, (value): ExprDesc => ({ kind: "literal", value }))
 
 /** An expression nested at most `depth` levels: a leaf first, so a failure shrinks toward one. */
 const exprGen = (depth: number): Gen<ExprDesc> => {
@@ -1484,7 +1473,10 @@ export const ownedGen: Gen<ExprDesc> = map(
  * An and or or of no operand, written as untyped JavaScript where a Description may hold one: alone, as the first or
  * the second operand of a connective beside a generated expression, or negated.
  */
-type EmptyPlace = "alone" | "a first operand" | "a second operand" | "negated"
+const emptyPlaces = ["alone", "a first operand", "a second operand", "negated"] as const
+
+/** Where an empty connective stands, one of emptyPlaces. */
+type EmptyPlace = (typeof emptyPlaces)[number]
 
 /** What an empty connective case reached: and or or, and where it stood. */
 export type EmptyFeature = "an empty conjunction" | "an empty disjunction" | EmptyPlace
@@ -1500,7 +1492,7 @@ interface Emptied {
 /** An empty and or or, and where it stands. */
 export const emptiedGen: Gen<Emptied> = (source) => ({
 	kind: source.draw(element(["and", "or"] as const)),
-	place: source.draw(element(["alone", "a first operand", "a second operand", "negated"] as const)),
+	place: source.draw(element(emptyPlaces)),
 	outer: source.draw(element(["and", "or"] as const)),
 	beside: source.draw(exprsGen)
 })
@@ -1540,7 +1532,7 @@ export const emptied = (
 export const stated = SourceLoc("stated by the author", ["builder"])
 
 /** The kinds whose descriptions hold a located node, as the samples, which hold every kind, show. */
-export const locatedKinds = nonEmpty(
+const locatedKinds = nonEmpty(
 	Arr.dedupe(
 		Arr.flatMap(samples, ([kind, value]) =>
 			Arr.isReadonlyArrayNonEmpty(located(succeeded(decodeHanded(kind, value)), [])) ? [kind] : []
@@ -1589,3 +1581,128 @@ export const space = oneOf<DecoderCase>([
 		arg: source.draw(boolean)
 	})
 ])
+
+/**
+ * Each tag of the literals property and an expression built to carry it on every draw: a literal of a bigint, a
+ * decimal, a money and a vector, and a text whose first character is a tilde; and the owned values, a Money and a
+ * Vector, as an in's values (ownedGen). A record over every tag, so a tag without an aim does not compile.
+ */
+const tagAim: { readonly [T in TagFeature]: Gen<ExprDesc> } = {
+	"~n": literalOf(literalArms.bigint),
+	"~d": literalOf(literalArms.decimal),
+	"~m": literalOf(literalArms.money),
+	"~v": literalOf(literalArms.vector),
+	"an escaped tilde": literalOf(literalArms.tilde),
+	"an owned value kept": ownedGen
+}
+
+/** Each tag in `tags` and the expression aimed at it. */
+export const tagAims = <const T extends TagFeature>(
+	tags: Arr.NonEmptyReadonlyArray<T>
+): Arr.NonEmptyReadonlyArray<readonly [T, Gen<ExprDesc>]> =>
+	Arr.map(tags, (t) => [t, tagAim[t]] as const)
+
+/** An empty connective of `kind` or a drawn one, at `place` or a drawn one, beside a drawn expression. */
+const emptiedAt =
+	(kind: Emptied["kind"] | undefined, place: EmptyPlace | undefined): Gen<Emptied> =>
+	(source) => {
+		const drawn = source.draw(emptiedGen)
+		return { ...drawn, kind: kind ?? drawn.kind, place: place ?? drawn.place }
+	}
+
+/**
+ * Each situation of the empty connective property and a case built to reach it on every draw: an empty and, an empty
+ * or, and an empty connective at each place.
+ */
+export const emptiedAims: Arr.NonEmptyReadonlyArray<readonly [EmptyFeature, Gen<Emptied>]> = [
+	["an empty conjunction", emptiedAt("and", undefined)],
+	["an empty disjunction", emptiedAt("or", undefined)],
+	...Arr.map(emptyPlaces, (place) => [place, emptiedAt(undefined, place)] as const)
+]
+
+/** A located-kind case: a description, its kind, and the path of the node a location is stated at, or none. */
+export interface LocatedCase {
+	readonly kind: DescKind
+	readonly value: unknown
+	readonly site: "none" | ReadonlyArray<string | number>
+}
+
+/**
+ * Each situation of the locations property and a case built to reach it on every draw: a sample of each located kind,
+ * as it stands, its every node located by its path; and the sample with a location stated at one of its located nodes.
+ */
+export const locatedAims: Arr.NonEmptyReadonlyArray<readonly [LocatedFeature, Gen<LocatedCase>]> =
+	Arr.flatMap(
+		locatedKinds,
+		(kind): Arr.NonEmptyReadonlyArray<readonly [LocatedFeature, Gen<LocatedCase>]> => {
+			const sited = nonEmpty(
+				Arr.flatMap(samples, ([k, value]) =>
+					k === kind
+						? Arr.map(located(succeeded(decodeHanded(k, value)), []), (l) => ({
+								kind,
+								value,
+								site: l.path
+							}))
+						: []
+				),
+				`a sample of ${kind} holding a located node`
+			)
+			return [
+				[`located ${kind}`, map(element(sited), (c): LocatedCase => ({ ...c, site: "none" }))],
+				[`stated ${kind}`, map(element(sited), (c): LocatedCase => c)]
+			]
+		}
+	)
+
+/** An Ordered case: a sample holding queries, and the pick of the query it orders. */
+export type OrderedCase = readonly [Described, number]
+
+/**
+ * Each place a query stands and the cases at it, every query of every sample at its place: the pick of its path among
+ * the sample's queries (pickOf), so a case aimed at a place stands there on every draw. A place no sample holds a query
+ * at is refused as the module loads.
+ */
+export const orderedAims = (
+	places: Arr.NonEmptyReadonlyArray<QueryPlace>
+): Arr.NonEmptyReadonlyArray<readonly [QueryPlace, Gen<OrderedCase>]> =>
+	Arr.map(places, (place) => {
+		const at = nonEmpty(
+			Arr.flatMap(queried, (described) => {
+				const [kind, value] = described
+				const paths = queriesIn(value)
+				return Arr.flatMap(paths, (path, i): ReadonlyArray<OrderedCase> =>
+					queryPlaceOf(kind, value, path) === place ? [[described, pickOf(i, paths.length)]] : []
+				)
+			}),
+			`a sample holding a query at ${place}`
+		)
+		return [place, map(element(at), (c): OrderedCase => c)] as const
+	})
+
+/** What a pair of chains reached: told apart, by a take's count alone, alike, over a recursion, or refused. */
+export type ChainFeature =
+	| "two chains told apart"
+	| "two chains told apart by a take's count alone"
+	| "one chain"
+	| "over a recursion"
+	| "a chain refused"
+
+/** A pair of chains, over a recursion or the budget rule. */
+export type ChainCase = readonly [boolean, ReadonlyArray<Combinator>, ReadonlyArray<Combinator>]
+
+/**
+ * Each situation of the combinators property and a pair of chains built to reach it on every draw, over the budget
+ * rule unless the aim is a recursion: a chain of no combinator beside one ordered, which both decode; an order and a
+ * take of 2 beside the same order and a take of 5; a chain beside itself; any pair over a recursion; and a take with no
+ * order before it, which take only after an order refuses.
+ */
+export const chainAims: Arr.NonEmptyReadonlyArray<readonly [ChainFeature, Gen<ChainCase>]> = [
+	["two chains told apart", constant([false, [], ["order"]] as const)],
+	[
+		"two chains told apart by a take's count alone",
+		constant([false, ["order", "take 2"], ["order", "take 5"]] as const)
+	],
+	["one chain", constant([false, [], []] as const)],
+	["over a recursion", map(chain, (a): ChainCase => [true, a, Arr.map(a, countSwapped)])],
+	["a chain refused", constant([false, ["take 2"], []] as const)]
+]

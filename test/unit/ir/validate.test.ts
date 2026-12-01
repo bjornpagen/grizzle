@@ -11,69 +11,66 @@
  *
  * Oracle: each corruption's rule restated over the table, and the place it breaks, compared by label and path.
  *
- * Features: live, every corruption's rule beside the site it broke, and every node kind a live DAG holds.
+ * Features: live, every corruption's rule, every node kind a live DAG holds, and the live variant a case drew.
  */
 
 import { type Reached } from "@bjornpagen/testing/features"
 import { aimed } from "@bjornpagen/testing/gen"
 import { corruptedFeature } from "@bjornpagen/testing/lsw"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Record as Rec } from "effect"
-import { relKinds } from "#compiler/ir/rel.ts"
+import { Effect, Record as Rec } from "effect"
 import {
-	aimedCase,
 	corruptionOf,
+	dagAims,
 	type DagFeature,
+	dagSituations,
 	drawnCase,
 	judged,
-	liveFrom,
-	ruleFeatures
+	liveFrom
 } from "#test/unit/ir/validate.fixtures.ts"
 
 /**
  * ValidateDag accepts every live DAG and its live variants, and raises a defect for each one a corruption breaks at
  * any site.
  *
- * Budget: 150 runs and 600 steered cases, what its suite stated before it became a property
- * (test/unit/ir/validate.test.ts:307 at 8cad5bce, its runs and its coverage's cases).
+ * Its space is aimed (validate.fixtures.ts dagAims): a steered case whose turn aims at a pending situation is the
+ * every-kind fixture, live or broken under the rule aimed at, so the steered phase reaches every situation the floor
+ * left in at most as many cases as there are situations.
+ *
+ * @limitKind derived
+ * @owner test/unit/ir/validate.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 150, what its suite stated before it became a property (test/unit/ir/validate.test.ts:307 at
+ *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (dagAims, an aim for every situation, which dagSituations lists), and the runner's turns aim a
+ *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending
+ *   after as many steered cases as there are situations, where 600 was the suite's measured coverage count
  */
 export const validateDagAcceptsEveryLiveDAGAndItsLiveVariantsAndRaisesADefectForEachOneACorruptionBreaksAtAnySite =
-	property.explore(
-		aimed(drawnCase, [
-			...Arr.map(relKinds, (k) => [`node ${k}`, aimedCase({ kind: "live" })] as const),
-			...Arr.map(ruleFeatures, (rule) => [rule, aimedCase({ kind: "rule", rule })] as const)
-		]),
-		{
-			needs: {},
-			budget: { runs: 150, steered: 600 },
-			situations: [
-				"live",
-				...ruleFeatures,
-				...Arr.map(relKinds, (k): DagFeature => `node ${k}`)
-			] satisfies ReadonlyArray<Reached<DagFeature>>,
-			check:
-				(_, n: Case<DagFeature>) =>
-				([table, choice, aim]) =>
-					Effect.sync(() => {
-						const live = liveFrom(table, choice)
-						if (live.variant.kind === "at") {
-							n.note(`variant ${live.variant.at}`)
-						}
-						const c = corruptionOf(live.dag, aim, n.draw)
-						n.note(corruptedFeature(c))
-						if (c.kind !== "live") {
-							n.pair(corruptedFeature(c), `site ${c.at}`)
-						}
-						const validated = judged(c)
-						for (const node of validated === undefined ? [] : Rec.values(validated.nodes)) {
-							n.note(`node ${node.kind}`)
-						}
-					}),
-			oracle: {
-				kind: "second-implementation",
-				name: "each corruption's rule restated over the table"
-			},
-			kept: [],
-			kills: []
-		}
-	)
+	property.explore(aimed(drawnCase, dagAims), {
+		needs: {},
+		budget: { runs: 150, steered: dagSituations.length },
+		situations: dagSituations satisfies ReadonlyArray<Reached<DagFeature>>,
+		check:
+			(_, n: Case<DagFeature>) =>
+			([table, choice, aim]) =>
+				Effect.sync(() => {
+					const live = liveFrom(table, choice)
+					if (live.variant.kind === "at") {
+						n.note(`variant ${live.variant.at}`)
+					}
+					const c = corruptionOf(live.dag, aim, n.draw)
+					n.note(corruptedFeature(c))
+					const validated = judged(c)
+					for (const node of validated === undefined ? [] : Rec.values(validated.nodes)) {
+						n.note(`node ${node.kind}`)
+					}
+				}),
+		oracle: {
+			kind: "second-implementation",
+			name: "each corruption's rule restated over the table"
+		},
+		kept: [],
+		kills: []
+	})

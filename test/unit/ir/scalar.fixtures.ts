@@ -5,6 +5,7 @@ import {
 	array,
 	boolean,
 	codePoint,
+	constant,
 	element,
 	type Gen,
 	int,
@@ -32,13 +33,14 @@ import {
 	type TypedLiteral
 } from "#compiler/ir/expr.ts"
 import { admitSpelling } from "#compiler/ir/pattern.ts"
-import { baseOf, type Carrier, capsOf, rosterOf, type ScalarType } from "#compiler/ir/scalar.ts"
+import { baseOf, capsOf, rosterOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import { compareDecimal, Numeric, normalizeNumeric } from "#compiler/scalar/values/decimal.ts"
 import { cosineNormMax, cosineNormMin, numericMaxPrecision } from "#compiler/scalar/values/fault.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { f } from "#test/support/fixtures/ir/desc.ts"
 import { plainType, scalarOf } from "#test/support/fixtures/ir/scalar.ts"
 import { definedOpOf } from "#test/support/oracle/gen/ops.ts"
+import { corruptionAims } from "#test/support/unit/ir/broken.ts"
 import { scalarTypes } from "#test/support/unit/ir/fixture.ts"
 
 /** The largest finite 32-bit float. */
@@ -188,6 +190,19 @@ export const scalarCorruptions: Arr.NonEmptyReadonlyArray<
 		(t) => Arr.map(["timestamptz", "json", "int8[]", "enum"], (carrier) => ({ ...t, carrier }))
 	)
 ]
+
+/**
+ * The types the corruption aims break: the fixtures' types, a carrier of each kind a rule applies to among them (a text,
+ * a code, a range, numeric, a vector, the integers and bool, a domain over int8), and a set over the fixtures' roster.
+ */
+const scalarLives: Arr.NonEmptyReadonlyArray<ScalarType> = [
+	scalarTypes.uuid,
+	...Rec.values(scalarTypes),
+	scalarOf({ kind: "bit", roster: "Kind" }, { Kind: ["Automatic", "Manual"] })
+]
+
+/** Each feature the scalar corruptions name, live first, and a type broken under it on every draw. */
+export const scalarCorruptionAims = corruptionAims(scalarLives, scalarCorruptions)
 
 /**
  * A domain's descriptor beside the numeric member its base holds, a stale copy the decoder refuses: numeric(p, s)'s
@@ -379,46 +394,104 @@ export type LiteralCase = readonly [TypedLiteral, ScalarType]
 export const literalCaseGen: Gen<LiteralCase> = (source) =>
 	[source.draw(literalGen), source.draw(element(types))] as const
 
-/**
- * The carriers whose types hold a literal of each drawn kind, as admits reads them: a domain's type by its base's
- * carrier.
- */
-const carriersOf: { readonly [K in DrawnKind]: Arr.NonEmptyReadonlyArray<Carrier> } = {
-	int: ["int2", "int4", "int8"],
-	float: ["float4", "float8"],
-	floatSpecial: ["float4", "float8"],
-	numeric: ["numeric"],
-	money: ["money"],
-	bool: ["bool"],
-	text: ["text"],
-	uuid: ["uuid"],
-	inet: ["inet"],
-	cidr: ["cidr"],
-	handle: ["code"],
-	handles: ["bits"],
-	range: ["range4", "range8"],
-	vector: ["vector"],
-	pattern: ["text"]
-}
+/** The literal kinds the literals property requires admitted and refused: the drawn kinds but a pattern. */
+type RequiredKind = Exclude<DrawnKind, "pattern" | "inet" | "cidr">
+
+/** A literal of a kind at one of `homes`, a type that holds it. */
+const literalAt =
+	(literal: Gen<TypedLiteral>, homes: Arr.NonEmptyReadonlyArray<ScalarType>): Gen<LiteralCase> =>
+	(source) =>
+		[source.draw(literal), source.draw(element(homes))] as const
 
 /**
- * For each drawn kind, the cases aimed at that kind admitted: a literal of the kind at one of the types whose carrier
- * holds such literals, which most of the kind's literals are a value of.
+ * For each required kind, cases of a literal of the kind at a type that holds it, a value of it on every draw by the
+ * rules `admits` restates: an integer of a few digits at an integer type; a finite double at float8; a special float at
+ * either float; a numeric at numeric of no typmod; money, bool; printable ASCII text; a lowercase dashed uuid; a handle of
+ * the Kind roster, and its handles each once in order; a range of int4 endpoints start below end; three components each
+ * in [1/2, 4] at vector(3), a norm between 0.86 and 7, inside the cosine domain. A record over every required kind, so
+ * a kind with no admitted case does not compile.
  */
-export const admittedAims: ReadonlyArray<readonly [LiteralFeature, Gen<LiteralCase>]> = Arr.map(
-	drawnKinds,
-	(kind) => {
-		const homes = nonEmpty(
-			Arr.filter(types, (t) => Arr.contains(carriersOf[kind], baseOf(t).carrier)),
-			`a type holding ${kind} literals`
+const admittedCases: { readonly [K in RequiredKind]: Gen<LiteralCase> } = {
+	int: literalAt(
+		map(bigint(-999n, 999n), (value): TypedLiteral => ({ kind: "int", value })),
+		[plainType("int2"), scalarTypes.int4, scalarTypes.int8]
+	),
+	float: literalAt(
+		map(double(-Number.MAX_VALUE, Number.MAX_VALUE), (value) => floatLiteral(value)),
+		[scalarTypes.float8]
+	),
+	floatSpecial: literalAt(literalArms.floatSpecial, [plainType("float4"), scalarTypes.float8]),
+	numeric: literalAt(literalArms.numeric, [scalarTypes.numeric]),
+	money: literalAt(literalArms.money, [scalarTypes.money]),
+	bool: literalAt(literalArms.bool, [scalarTypes.bool]),
+	text: literalAt(
+		map(string(codePoint(0x20, 0x7e), { min: 0, max: 6 }), (value): TypedLiteral => ({
+			kind: "text",
+			value
+		})),
+		[scalarTypes.text]
+	),
+	uuid: literalAt(
+		map(
+			matching(regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")),
+			(value): TypedLiteral => ({ kind: "uuid", value })
+		),
+		[scalarTypes.uuid]
+	),
+	handle: literalAt(
+		map(element(["Automatic", "Manual"]), (handle): TypedLiteral => ({ kind: "handle", handle })),
+		[scalarTypes.kind]
+	),
+	handles: literalAt(
+		map(element([["Automatic"], ["Manual"], ["Automatic", "Manual"]]), (handles): TypedLiteral => ({
+			kind: "handles",
+			handles
+		})),
+		[scalarOf({ kind: "bit", roster: "Kind" }, { Kind: ["Automatic", "Manual"] })]
+	),
+	range: literalAt(
+		(source): TypedLiteral => {
+			const start = source.draw(bigint(-9n, 9n))
+			return { kind: "range", start, end: start + source.draw(bigint(1n, 9n)) }
+		},
+		[scalarOf(f.range(f.integer, undefined), {}), scalarTypes.range8]
+	),
+	vector: literalAt(
+		map(array(float(0.5, 4), { min: 3, max: 3 }), (xs): TypedLiteral => ({
+			kind: "vector",
+			value: succeeded(VectorText.of(Float32Array.from(xs)))
+		})),
+		[scalarTypes.vector3]
+	)
+}
+
+/** The required kinds, in the order the literals property lists them. */
+const requiredKinds = Rec.keys(admittedCases)
+
+/**
+ * Each situation of the literals property and a case built to reach it on every draw: a literal of each required kind
+ * admitted (admittedCases) and refused, a literal of the kind at a type of another carrier, bool's at int4 and every
+ * other's at bool, which `admits` matches by carrier first; and any literal at a domain's type.
+ */
+export const literalAims: Arr.NonEmptyReadonlyArray<readonly [LiteralFeature, Gen<LiteralCase>]> = [
+	[
+		"under a domain",
+		literalAt(
+			literalGen,
+			nonEmpty(
+				Arr.filter(types, (t) => t.domain !== undefined),
+				"a domain's type"
+			)
 		)
-		return [
-			`${kind} admitted`,
-			(source): LiteralCase =>
-				[source.draw(literalArms[kind]), source.draw(element(homes))] as const
+	],
+	...Arr.flatMap(requiredKinds, (kind) => [
+		[`${kind} admitted`, admittedCases[kind]] as const,
+		[
+			`${kind} refused`,
+			literalAt(literalArms[kind], [kind === "bool" ? scalarTypes.int4 : scalarTypes.bool])
 		] as const
-	}
-)
+	])
+]
 
 /** The range of each integer carrier, a range's endpoint carriers among them. */
 const ranges: Readonly<Partial<Record<ScalarType["carrier"], readonly [bigint, bigint]>>> = {
@@ -603,6 +676,22 @@ const withoutEntry = (table: ExprTable, key: string): ExprTable => ({
 	exprs: Rec.remove(table.exprs, ExprId(key))
 })
 
+/** A rule a domain predicate's table keeps, each broken by one entry of `broken`. */
+type PredicateRule =
+	| "not in normal form"
+	| "a missing root"
+	| "a dangling argument"
+	| "an unreachable entry"
+	| "a cycle"
+	| "a column"
+	| "a parameter"
+	| "a dependency"
+	| "VALUE of another type"
+	| "a stable root"
+	| "a root that is no boolean"
+	| "a domain cast"
+	| "a literal outside the base"
+
 /**
  * The rules of a domain predicate (expr.ts predicateProblems), each broken once on VALUE >= 0, and no other rule
  * with it (a dangling argument leaves no entry unreachable): the table is in normal form, so its canonical text cannot
@@ -611,7 +700,7 @@ const withoutEntry = (table: ExprTable, key: string): ExprTable => ({
  * immutable and boolean, and no domain cast lies in it; its literals fit the base. A domain decoded with a broken
  * predicate is MalformedDescription.
  */
-export const broken: Arr.NonEmptyReadonlyArray<readonly [string, ExprTable]> = [
+export const broken: Arr.NonEmptyReadonlyArray<readonly [PredicateRule, ExprTable]> = [
 	["not in normal form", allocated(["e3", "e1", "e2"])],
 	["a missing root", { root: ExprId("missing"), exprs: {} }],
 	[
@@ -702,12 +791,12 @@ export const spellings: Gen<readonly [string, string, string]> = map(
 )
 
 /** What a predicate case reached: each broken rule, or an allocation normalized. */
-export type PredicateFeature = `broken: ${string}` | "an allocation normalized"
+export type PredicateFeature = `broken: ${PredicateRule}` | "an allocation normalized"
 
 /** A predicate case: an allocation of VALUE >= 0's entries, or the predicate broken at one rule. */
 export type PredicateCase =
 	| { readonly kind: "allocated"; readonly ids: readonly [string, string, string] }
-	| { readonly kind: "broken"; readonly rule: string; readonly table: ExprTable }
+	| { readonly kind: "broken"; readonly rule: PredicateRule; readonly table: ExprTable }
 
 /** A decimal's numeric_out text: up to 10^12 units, at a display scale of 0 to 8. */
 export const decimal = (source: Source) =>
@@ -771,3 +860,37 @@ export const texts = oneOf([
 	]),
 	string(codePoint(0x20, 0x7e), { min: 0, max: 12 })
 ])
+
+/** A value and a typmod numeric(p, s) of p from 1 to 14 and s from 0 to p, a value of `value`'s at that scale. */
+const typmodAt =
+	(value: (scale: number) => Gen<string>): Gen<TypmodCase> =>
+	(source) => {
+		const precision = source.draw(int(1, 14))
+		const scale = source.draw(int(0, precision))
+		return [source.draw(value(scale)), precision, scale] as const
+	}
+
+/**
+ * Each situation of the typmod property and a case built to reach it on every draw, by numeric(p, s)'s storage: an
+ * infinity, which no typmod stores; NaN, which every typmod stores; a scale of -4 to -1, or of p + 1 to 16; the least
+ * value the typmod cannot store (typmodBoundary), which overflows it; one digit past the scale under 1, which rounds to
+ * a value the typmod stores; and 0, which every typmod stores.
+ */
+export const typmodAims: Arr.NonEmptyReadonlyArray<readonly [TypmodFeature, Gen<TypmodCase>]> = [
+	["an infinity refused", typmodAt(() => element(["Infinity", "-Infinity"]))],
+	["NaN admitted", typmodAt(() => constant("NaN"))],
+	[
+		"a negative scale",
+		(source) => [decimal(source), source.draw(int(1, 14)), source.draw(int(-4, -1))] as const
+	],
+	[
+		"a scale above the precision",
+		(source) => {
+			const precision = source.draw(int(1, 14))
+			return [decimal(source), precision, source.draw(int(precision + 1, 16))] as const
+		}
+	],
+	["an overflow refused", typmodBoundary],
+	["a rounding refused", typmodAt((scale) => constant(`0.${Str.repeat(scale)("0")}1`))],
+	["a value admitted", typmodAt(() => constant("0"))]
+]

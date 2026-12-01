@@ -3,6 +3,8 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defined } from "@bjornpagen/testing/assert"
 import {
+	type Aimed,
+	aimed,
 	array,
 	constant,
 	element,
@@ -686,7 +688,7 @@ const sketchedDag = (sketches: ReadonlyArray<NodeSketch>): DagTable => {
 }
 
 /** A DAG whose scopes the property reads: generated, sketched, or either with references and readers planted. */
-export const population: Gen<DagTable> = (source) => {
+const population: Gen<DagTable> = (source) => {
 	const d = source.draw(
 		weighted([
 			[1, map(generatedDags, (g) => succeededTable(g))],
@@ -842,3 +844,224 @@ export const listed = (refs: OuterRefs): ReadonlyArray<readonly [NodeId, Readonl
 		Arr.map([...refs], ([id, columns]) => [id, Arr.sort(columns, Order.String)] as const),
 		Order.mapInput(Order.String, ([id]: readonly [NodeId, ReadonlyArray<string>]) => id)
 	)
+
+/** A node of a built DAG: its kind and its inputs, by their places among the nodes built before it. */
+type BuiltNode = readonly [SketchKind, ReadonlyArray<number>]
+
+/** A reference a built DAG's take at `maker` makes to `target`'s column a, bare or nested in an expression. */
+interface BuiltReference {
+	readonly maker: number
+	readonly target: number
+	readonly reading: Exclude<Reading, "existing">
+}
+
+/**
+ * The DAG of `nodes`, node i reading the nodes its inputs name, each a take's correlation making the references `refs`
+ * name: a DAG built for the situation it reaches, every choice fixed.
+ */
+const built = (nodes: ReadonlyArray<BuiltNode>, refs: ReadonlyArray<BuiltReference>): DagTable => {
+	const sketched = sketchedDag([])
+	const table: DagTable = {
+		roots: [sketchedId(nodes.length - 1)],
+		nodes: Rec.fromEntries(
+			Arr.map(nodes, ([kind, inputs], i) => {
+				const node = sketchedNode(
+					{ kind, inputs: [] },
+					i,
+					Arr.map(inputs, sketchedId),
+					ExprId("true")
+				)
+				return [node.id, node] as const
+			})
+		),
+		exprs: sketched.exprs
+	}
+	return Arr.reduce(refs, table, (current, r, k) => {
+		const maker = nodeOf(current, sketchedId(r.maker))
+		const exprs = defined(
+			freshReference(nodeOf(current, sketchedId(r.target)), 0, r.reading, (n) =>
+				ExprId(`built#${k}.${n}`)
+			),
+			"a sketched node's column a"
+		)
+		return withPlanted(
+			current,
+			defined(withReference(maker, "take correlation", 0, exprs.root), "a take's correlation"),
+			exprs.added
+		)
+	})
+}
+
+/**
+ * For each situation, the DAG built to reach it, the references named by place: a take correlating to a region it does
+ * not read (its free variables) or to a base (no region), bare or nested in an expression; a take correlating to its own
+ * input (its maker binds it); a reference carried up to the node it names, to a region that reads its target as another
+ * source, to two readers of which one binds it, to an attachment over its parent or a filter of it, past an
+ * attachment's parent's rows from an intersection's right, to a semi-join over its left or a filter of it; and a
+ * filter over a take whose reference it carries, its scope its input's.
+ */
+const builtFor = (situation: Feature): DagTable => {
+	const bare = (maker: number, target: number): BuiltReference => ({
+		maker,
+		target,
+		reading: "bare"
+	})
+	switch (situation) {
+		case "a free variable":
+			return built(
+				[
+					["Base", []],
+					["MatchRegion", [0]],
+					["Base", []],
+					["Take", [2]]
+				],
+				[bare(3, 1)]
+			)
+		case "a reference to a node that is no region":
+			return built(
+				[
+					["Base", []],
+					["Base", []],
+					["Take", [1]]
+				],
+				[bare(2, 0)]
+			)
+		case "a reference inside an expression tree":
+			return built(
+				[
+					["Base", []],
+					["Base", []],
+					["Take", [1]]
+				],
+				[{ maker: 2, target: 0, reading: "nested" }]
+			)
+		case "a reference its maker binds":
+			return built(
+				[
+					["Base", []],
+					["Take", [0]]
+				],
+				[bare(1, 0)]
+			)
+		case "a reference bound at the node it names":
+			return built(
+				[
+					["Base", []],
+					["Take", [0]],
+					["Filter", [1]]
+				],
+				[bare(1, 2)]
+			)
+		case "a reference bound at a region's source":
+			return built(
+				[
+					["Base", []],
+					["Take", [0]],
+					["Base", []],
+					["MatchRegion", [1, 2]]
+				],
+				[bare(1, 2)]
+			)
+		case "a reference bound on one path and carried on another":
+			return built(
+				[
+					["Base", []],
+					["Take", [0]],
+					["Base", []],
+					["MatchRegion", [1, 2]],
+					["Filter", [1]]
+				],
+				[bare(1, 2)]
+			)
+		case "a reference bound at an attachment":
+			return built(
+				[
+					["Base", []],
+					["Base", []],
+					["Take", [1]],
+					["Attach", [0, 2]]
+				],
+				[bare(2, 0)]
+			)
+		case "a reference bound at an attachment below its parent":
+			return built(
+				[
+					["Base", []],
+					["Filter", [0]],
+					["Base", []],
+					["Take", [2]],
+					["Attach", [1, 3]]
+				],
+				[bare(3, 0)]
+			)
+		case "a reference an attachment carries from its parent":
+			return built(
+				[
+					["Base", []],
+					["Base", []],
+					["Take", [1]],
+					["Intersect", [0, 2]],
+					["Base", []],
+					["Attach", [3, 4]]
+				],
+				[bare(2, 0)]
+			)
+		case "a reference bound at a semi-join":
+			return built(
+				[
+					["Base", []],
+					["Base", []],
+					["Take", [1]],
+					["SemiJoin", [0, 2]]
+				],
+				[bare(2, 0)]
+			)
+		case "a reference a semi-join carries from below its left":
+			return built(
+				[
+					["Base", []],
+					["Filter", [0]],
+					["Base", []],
+					["Take", [2]],
+					["SemiJoin", [1, 3]]
+				],
+				[bare(3, 0)]
+			)
+		case "a scope shared with an input":
+			return built(
+				[
+					["Base", []],
+					["Base", []],
+					["Take", [1]],
+					["Filter", [2]]
+				],
+				[bare(2, 0)]
+			)
+	}
+}
+
+/** The scope property's required situations. */
+export const scopeSituations = [
+	"a free variable",
+	"a reference to a node that is no region",
+	"a reference inside an expression tree",
+	"a reference its maker binds",
+	"a reference bound at the node it names",
+	"a reference bound at a region's source",
+	"a reference bound on one path and carried on another",
+	"a reference bound at an attachment",
+	"a reference bound at an attachment below its parent",
+	"a reference an attachment carries from its parent",
+	"a reference bound at a semi-join",
+	"a reference a semi-join carries from below its left",
+	"a scope shared with an input"
+] as const satisfies ReadonlyArray<Feature>
+
+/**
+ * The population, a steered case whose turn aims at a pending situation drawn as the DAG built for it (builtFor), so
+ * it reaches the situation on every draw.
+ */
+export const aimedPopulation: Aimed<DagTable, Feature> = aimed(
+	population,
+	Arr.map(scopeSituations, (s) => [s, constant(builtFor(s))] as const)
+)

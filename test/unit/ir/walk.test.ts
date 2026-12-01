@@ -18,6 +18,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
+import { aimed, type Gen, map } from "@bjornpagen/testing/gen"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record as Rec } from "effect"
@@ -37,6 +38,7 @@ import { callCounts } from "#test/support/kernel/calls.ts"
 import {
 	bindOnly,
 	directTerms,
+	exprAims,
 	exprKinds,
 	exprs,
 	type Feature,
@@ -44,6 +46,8 @@ import {
 	leafNames,
 	ownParamNames,
 	ownSites,
+	type QueryFeature,
+	queryAims,
 	walkedQueries
 } from "#test/unit/ir/walk.fixtures.ts"
 
@@ -71,26 +75,39 @@ const noted = (e: InferredExpr, c: Case<Feature>): void => {
 	}
 }
 
-const situations: ReadonlyArray<Reached<Feature>> = [
-	...Arr.map(exprKinds, (kind) => `holds ${kind}` as const),
-	"a variable only a bind map reads",
-	"a parameter only a bind map reads",
-	"a relation parameter bound",
-	"an import's own variable"
-]
+/** The expression walks' required situations: each one exprAims aims at. */
+const situations: Arr.NonEmptyReadonlyArray<Feature> = Arr.map(exprAims, ([s]) => s)
+
+/** The children property's aims: the expression walks' but a parameter only a bind map reads, which it notes not. */
+const childAims = Arr.filter(exprAims, ([s]) => s !== "a parameter only a bind map reads")
+
+/** The children property's required situations: each one childAims aims at. */
+const childSituations: ReadonlyArray<Feature> = Arr.map(childAims, ([s]) => s)
+
+/** The query walk's required situations: each one queryAims aims at. */
+const querySituations: Arr.NonEmptyReadonlyArray<QueryFeature> = Arr.map(queryAims, ([s]) => s)
 
 /**
  * The variables and parameters an expression reads in its own scope are every one its description holds outside the
  * queries it imports, a bind map's among them, and a rewrite of its variables or parameters replaces each of them and
  * none of an imported query's.
  *
- * Budget: 300 runs and 1000 steered cases, enough for the steered phase to reach a bind map's variable and parameter
- * beside every kind.
+ * Its space is aimed (walk.fixtures.ts exprAims): a steered case whose turn aims at a pending situation is an
+ * expression built to reach it.
+ *
+ * @limitKind derived
+ * @owner test/unit/ir/walk.test.ts's leaves property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 300, what its suite stated; steered, one case per situation: each steered case reaches the situation its turn
+ *   aims at by construction (exprAims, an aim for every situation), and the runner's turns aim a window's cases at
+ *   distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many steered
+ *   cases as there are situations, where 1000 were measured enough for the steered phase to reach a bind map's variable and parameter beside every kind
  */
 export const anExpressionReadsEveryVariableAndParameterItsDescriptionHoldsOutsideTheQueriesItImportsABindMapsAmongThemAndARewriteReplacesEachOfThem =
-	property.explore(exprs, {
+	property.explore(aimed(exprs, exprAims), {
 		needs: {},
-		budget: { runs: 300, steered: 1000 },
+		budget: { runs: 300, steered: situations.length },
 		situations,
 		check: (_, c: Case<Feature>) => (e) =>
 			Effect.sync(() => {
@@ -167,13 +184,22 @@ export const anExpressionReadsEveryVariableAndParameterItsDescriptionHoldsOutsid
  * Each node's children are the terms its description holds in its own scope, in the order it states them, an
  * imported query's aside, and a map of its children replaces each of them and nothing else.
  *
- * Budget: 300 runs and 1000 steered cases, as the leaves property's, over the same space.
+ * Its space is aimed as the leaves property's (childAims).
+ *
+ * @limitKind derived
+ * @owner test/unit/ir/walk.test.ts's children property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 300, as the leaves property's; steered, one case per situation: each steered case reaches the situation its turn
+ *   aims at by construction (childAims, an aim for every situation), and the runner's turns aim a window's cases at
+ *   distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many steered
+ *   cases as there are situations, where 1000 were the leaves property's measured count
  */
 export const eachNodesChildrenAreTheTermsItsDescriptionHoldsInItsOwnScopeInItsOrderAndAMapOfThemReplacesEachAndNothingElse =
-	property.explore(exprs, {
+	property.explore(aimed(exprs, childAims), {
 		needs: {},
-		budget: { runs: 300, steered: 1000 },
-		situations: Arr.filter(situations, (s) => s !== "a parameter only a bind map reads"),
+		budget: { runs: 300, steered: childSituations.length },
+		situations: childSituations,
 		check: (_, c: Case<Feature>) => (e) =>
 			Effect.sync(() => {
 				noted(e, c)
@@ -242,23 +268,6 @@ const spelledNames = (q: InferredQuery): ReadonlyArray<string> => {
 	return [...names]
 }
 
-/** What a query's case reached: each kind of its last stage, and each place only a parameter of one kind stands. */
-type QueryFeature =
-	| `a ${InferredQuery["stage"]["kind"]} stage`
-	| "a take bound to a parameter"
-	| "a relation parameter as a source"
-	| "an imported query read"
-
-const queryStages: ReadonlyArray<InferredQuery["stage"]["kind"]> = [
-	"rules",
-	"recursive",
-	"union",
-	"attach",
-	"named",
-	"approx",
-	"take"
-]
-
 /**
  * A query description's parameters, read without rebuilding it (ir/desc.ts queryParamNames), are the ones
  * mapQueryParams spells, in its order, and every one its own namespace holds; and the read enters no query it imports,
@@ -267,19 +276,24 @@ const queryStages: ReadonlyArray<InferredQuery["stage"]["kind"]> = [
  * Oracle: mapQueryParams's spelling, the walk that rebuilds the description, for the names and their order; and the
  * description's own values walked as data, for the set.
  *
- * Budget: 300 runs and 1000 steered cases, as the expression walks', over queries of every stage holding their
- * expressions.
+ * Its space is aimed (walk.fixtures.ts queryAims): a steered case whose turn aims at a pending situation is a query
+ * built to reach it, its last stage of the kind aimed at, a take bound to a parameter, or a rule matching a relation
+ * parameter or an imported query.
+ *
+ * @limitKind derived
+ * @owner test/unit/ir/walk.test.ts's query parameters property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 300, as the expression walks'; steered, one case per situation: each steered case reaches the situation its turn
+ *   aims at by construction (queryAims, an aim for every situation), and the runner's turns aim a window's cases at
+ *   distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many steered
+ *   cases as there are situations, where 1000 were the expression walks' measured count
  */
 export const aQuerysParametersReadWithoutRebuildingItAreTheOnesItsRebuildSpellsInItsOrderAndTheReadEntersNoImportedQuery =
-	property.explore(walkedQueries, {
+	property.explore(aimed(walkedQueries, queryAims), {
 		needs: {},
-		budget: { runs: 300, steered: 1000 },
-		situations: [
-			...Arr.map(queryStages, (kind) => `a ${kind} stage` as const),
-			"a take bound to a parameter",
-			"a relation parameter as a source",
-			"an imported query read"
-		],
+		budget: { runs: 300, steered: querySituations.length },
+		situations: querySituations,
 		check: (_, c: Case<QueryFeature>) => (walked) =>
 			Effect.sync(() => {
 				walked.reads.count = 0
@@ -380,6 +394,11 @@ const calledInTree = (value: unknown): ReadonlySet<unknown> => {
 	return out
 }
 
+/** The call property's one situation, and its aim: a call of f over drawn arguments, which names f. */
+const callAims = [
+	["a call named", map(exprs, (arg) => ({ kind: "call", function: "f", args: { a: arg } }))]
+] as const satisfies ReadonlyArray<readonly [Reached<"a call named">, Gen<InferredExpr>]>
+
 /**
  * The declared functions a Description calls (ir/desc.ts callsOf) are every function a call of it names, and the walk
  * reads each record and list once however many times the Description shares it: an expression shared by both operands
@@ -388,13 +407,22 @@ const calledInTree = (value: unknown): ReadonlySet<unknown> => {
  * Oracle: the functions a tree walk of the expression names (a second implementation), and the references of the distinct
  * parts the shared Description reaches, against V8's count of the walk's calls.
  *
- * Budget: 300 runs and 300 steered cases, the expression walks', over their expressions.
+ * Its space is aimed: a steered case aimed at its one situation is a call.
+ *
+ * @limitKind derived
+ * @owner test/unit/ir/walk.test.ts's calls property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 300, the expression walks'; steered, one case per situation: each steered case reaches the situation its turn
+ *   aims at by construction (its call aim, an aim for every situation), and the runner's turns aim a window's cases at
+ *   distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many steered
+ *   cases as there are situations, where 300 were the expression walks' measured count
  */
 export const theFunctionsADescriptionCallsAreReadOnceForEachPartItSharesAndAreEveryOneItsCallsName =
-	property.explore(exprs, {
+	property.explore(aimed(exprs, callAims), {
 		needs: {},
-		budget: { runs: 300, steered: 300 },
-		situations: ["a call named"] satisfies ReadonlyArray<Reached<"a call named">>,
+		budget: { runs: 300, steered: callAims.length },
+		situations: Arr.map(callAims, ([s]) => s),
 		check: (_, c: Case<"a call named">) => (e) =>
 			Effect.gen(function* () {
 				let shared: unknown = e

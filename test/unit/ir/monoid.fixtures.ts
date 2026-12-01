@@ -6,7 +6,7 @@ import { type Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order, Result } from "effect"
 import { combineRule } from "#compiler/check/fold.ts"
 import { parseDeclaredName } from "#compiler/core/identity.ts"
-import { type MonoidName, monoidNames } from "#compiler/ir/desc.ts"
+import { type MonoidName, monoidNames, type PgScalarName } from "#compiler/ir/desc.ts"
 import { literalProblem, type TypedLiteral } from "#compiler/ir/expr.ts"
 import { type CombineBuild, combine, type MonoidSpec, monoidSpecs } from "#compiler/ir/monoid.ts"
 import { numericBoundOf, Roster, sameScalarType, type ScalarType } from "#compiler/ir/scalar.ts"
@@ -15,7 +15,7 @@ import { capabilitiesOf } from "#compiler/scalar/registry.ts"
 import { AnalyzedPatterns } from "#compiler/text/refinement.ts"
 import { succeeded, throwsDefect } from "#test/support/assert.ts"
 import { scalarOf } from "#test/support/fixtures/ir/scalar.ts"
-import { declaredTypeGen, setTypeGen } from "#test/support/unit/ir/types.ts"
+import { declaredTypeGen, setTypeGen, textGen } from "#test/support/unit/ir/types.ts"
 
 /** The int8 carrier, no domain. */
 const int8: ScalarType = { carrier: "int8", caps: capabilitiesOf("int8"), domain: undefined }
@@ -345,12 +345,60 @@ const atSet =
 const sumAtPgNumeric: Gen<AdmitsCase> = (source) =>
 	["sum", source.draw(element(pgNumericTypes))] as const
 
+/** A pg scalar type, refined by nothing. */
+const pgType = (type: PgScalarName): ScalarType => scalarOf({ kind: "pg", type }, {})
+
+/** A monoid at a carrier drawn from `carriers`. */
+const atOneOf =
+	(name: MonoidName, carriers: Arr.NonEmptyReadonlyArray<ScalarType>): Gen<AdmitsCase> =>
+	(source) =>
+		[name, source.draw(element(carriers))] as const
+
 /**
- * The cases aimed at the carriers declaredTypeGen draws least often: or and twos at a drawn set type, and sum at
- * numeric, one of nine pg types, about one case in 470 at sum.
+ * For each monoid, cases at carriers it admits, by its `admits`: natural alone for count; the integers and natural for
+ * sum; the integers, money and natural for max, each with a least value; a drawn set for or and twos; a drawn text for
+ * concat. A record over every monoid, so a monoid without a case it admits does not compile.
+ */
+const admittedAt: { readonly [N in MonoidName]: Gen<AdmitsCase> } = {
+	count: atOneOf("count", [natural]),
+	sum: atOneOf("sum", [pgType("int2"), pgType("int4"), pgType("int8"), natural]),
+	or: atSet("or"),
+	twos: atSet("twos"),
+	max: atOneOf("max", [pgType("int2"), pgType("int4"), pgType("int8"), pgType("money"), natural]),
+	concat: (source) => ["concat", scalarOf(source.draw(textGen), {})] as const
+}
+
+/**
+ * Carriers no monoid admits: uuid, bool, date, inet, cidr and the floats, none a natural, a set or a text, and none
+ * with an exact zero or a least value.
+ */
+const refusedByEvery: Arr.NonEmptyReadonlyArray<ScalarType> = [
+	scalarOf({ kind: "uuid" }, {}),
+	pgType("bool"),
+	pgType("date"),
+	pgType("inet"),
+	pgType("cidr"),
+	pgType("float4"),
+	pgType("float8")
+]
+
+/** What admits answers of every monoid, each admitting and refusing, and sum admitting numeric. */
+export const admitsSituations: Arr.NonEmptyReadonlyArray<AdmitsFeature> = [
+	...Arr.flatMap(monoidNames, (name): Arr.NonEmptyReadonlyArray<AdmitsFeature> => [
+		`${name} admits`,
+		`${name} refuses`
+	]),
+	"sum admits numeric"
+]
+
+/**
+ * A case aimed at each situation of admitsSituations, reaching it on every draw: each monoid at a carrier it admits
+ * (admittedAt) and at one no monoid admits (refusedByEvery), and sum at numeric, bare or a domain's base.
  */
 export const admitsAims: ReadonlyArray<readonly [AdmitsFeature, Gen<AdmitsCase>]> = [
-	["or admits", atSet("or")],
-	["twos admits", atSet("twos")],
+	...Arr.flatMap(monoidNames, (name): ReadonlyArray<readonly [AdmitsFeature, Gen<AdmitsCase>]> => [
+		[`${name} admits`, admittedAt[name]],
+		[`${name} refuses`, atOneOf(name, refusedByEvery)]
+	]),
 	["sum admits numeric", sumAtPgNumeric]
 ]
