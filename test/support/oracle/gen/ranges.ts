@@ -475,6 +475,35 @@ export const rangeCaseGen: Gen<RangeCase> = map(
 	resolveCase(resolveQuery)
 )
 
+/**
+ * Where a range case aims: its endpoint kind and its query kind, with its operand's form where the kind has an operand,
+ * an Allen filter's window or pointIn's point.
+ */
+export type RangeCaseAim =
+	| { readonly endpoint: RangeEndpointKind; readonly kind: "allenJoin" }
+	| {
+			readonly endpoint: RangeEndpointKind
+			readonly kind: "allenFilter" | "pointIn"
+			readonly operand: "param" | "literal"
+	  }
+
+/**
+ * The range cases at `aim`: rangeCaseGen's cases with their endpoint, query kind and operand form fixed to the aim's,
+ * every other draw rangeCaseGen's, so each is a case rangeCaseGen draws and reaches its aim by construction.
+ */
+export const rangeCaseAt = (aim: RangeCaseAim): Gen<RangeCase> =>
+	map(caseSketchGen(querySketchGen), (sketch) =>
+		resolveCase(resolveQuery)({
+			...sketch,
+			endpoint: rangeEndpointKinds.indexOf(aim.endpoint),
+			query: {
+				...sketch.query,
+				kind: rangeQueryKinds.indexOf(aim.kind),
+				literal: aim.kind !== "allenJoin" && aim.operand === "literal"
+			}
+		})
+	)
+
 const variable = (id: string): ExprDesc => ({ kind: "var", var: id })
 
 const rangeOperandDesc = (endpoint: RangeEndpointKind, operand: RangeOperand): ExprDesc =>

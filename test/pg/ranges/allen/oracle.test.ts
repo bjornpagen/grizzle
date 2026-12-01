@@ -13,7 +13,6 @@ import { Array as Arr, Effect, Formatter, Option } from "effect"
 import {
 	printRangeCase,
 	referenceRows,
-	rangeCaseGen,
 	rangeInsert,
 	rangeQueryDesc,
 	rangeQueryHeading,
@@ -28,6 +27,7 @@ import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 import {
 	compileRangeDesc,
 	allenOracleFeatures,
+	allenOracleSpace,
 	featureOf,
 	oracleBudget,
 	rowsAs,
@@ -39,10 +39,10 @@ import {
 /**
  * Generated range queries against the reference agree with the reference in both artifacts on Allen and pointIn cases,
  * each case on a clone of its own of its schema's template (oracleRanges). It caught 1e1c91673's bug, kept as its kill
- * and its kept case; its budget is the least that kills it, measured (oracleBudget).
+ * and its kept case; its space is aimed at each of its situations, so its budget is one steered case per situation, derived (oracleBudget).
  */
 export const generatedRangeQueriesAgainstTheReferenceAgreeWithTheReferenceInBothArtifactsOnAllenAndPointInCases =
-	seatedOracleProperty(oracleRanges, rangeVariantOf, rangeCaseGen, {
+	seatedOracleProperty(oracleRanges, rangeVariantOf, allenOracleSpace, {
 		situations: allenOracleFeatures,
 		perturb: "none",
 		oracle: {
