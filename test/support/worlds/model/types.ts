@@ -1145,7 +1145,8 @@ export type InvalidKind =
 	| "handle:stale-snapshot"
 	| "handle:foreign-snapshot"
 	| "handle:stale-db"
-	| "handle:wild-js-value"
+	| "handle:refused-read-argument"
+	| `handle:wild-${WildKind}`
 	| `catalog:${CatalogPerturbation["kind"]}`
 	| "migration:half-applied"
 	| "migration:hand-edited"

@@ -36,7 +36,7 @@ export const actionKinds: Arr.NonEmptyReadonlyArray<ActionKind> = knownNonEmpty(
 
 /**
  * Whether a kind draws an action carrying no invalid input in some state: every kind but those invalid by nature, an
- * interrupt (session:interrupted), a catalog change (catalog:*) and a wild JavaScript value (handle:wild-js-value).
+ * interrupt (session:interrupted), a catalog change (catalog:*) and a wild JavaScript value (handle:wild-*).
  */
 export const drawsLive: { readonly [K in ActionKind]: boolean } = {
 	"open-db": true,

@@ -223,7 +223,7 @@ export const invalidKindsOf = (state: ModelState, action: Action): ReadonlyArray
 				return []
 			case "wild":
 				return [
-					"handle:wild-js-value",
+					`handle:wild-${action.wild}` as const,
 					...(action.at.kind === "session" ? handleKinds(state, action.at.session, "call") : [])
 				]
 		}

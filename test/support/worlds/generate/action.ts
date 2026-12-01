@@ -1049,16 +1049,14 @@ const strataOfKind = (state: ModelState, kind: ActionKind, focus: RoleFocus): St
 			return {
 				live: [],
 				stale: [],
-				wild: [
-					{
-						invalid: "handle:wild-js-value",
-						gen: (source): Action => ({
-							kind: "wild",
-							at: source.draw(wildSiteGen(state, wildCalls(state))),
-							wild: source.draw(element(WILD_KINDS))
-						})
-					}
-				]
+				wild: Arr.map(WILD_KINDS, (wild) => ({
+					invalid: `handle:wild-${wild}` as const,
+					gen: map(wildSiteGen(state, wildCalls(state)), (at): Action => ({
+						kind: "wild",
+						at,
+						wild
+					}))
+				}))
 			}
 	}
 }

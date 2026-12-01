@@ -311,7 +311,7 @@ export const viaArms = (
 			? []
 			: [
 					{
-						invalid: "handle:wild-js-value" as const,
+						invalid: "handle:refused-read-argument" as const,
 						gen: map(
 							element([0, -1, 1.5, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER + 2]),
 							(size): ReadVia => ({ kind: "page", size, order: firstOrder, from: "first" })
@@ -322,7 +322,7 @@ export const viaArms = (
 			? []
 			: [
 					{
-						invalid: "handle:wild-js-value" as const,
+						invalid: "handle:refused-read-argument" as const,
 						gen: (source: Source): ReadVia => {
 							const f = source.draw(element([firstField, ...moreFields]))
 							const k =
@@ -357,14 +357,14 @@ export const viaKinds = (
 		case "reach":
 			return []
 		case "page":
-			return isPageSize(via.size) ? [] : ["handle:wild-js-value"]
+			return isPageSize(via.size) ? [] : ["handle:refused-read-argument"]
 		case "get": {
 			const spec = Rec.has(role.entries, relation) ? role.entries[relation] : undefined
 			if (spec === undefined) {
 				return []
 			}
 			if (!getCompiles(state.install.base, role, relation, via.key)) {
-				return ["handle:wild-js-value"]
+				return ["handle:refused-read-argument"]
 			}
 			const key = entryKey(state.install.base, spec)
 			return Arr.every(key, (f) => Rec.has(via.key, f.name)) &&
