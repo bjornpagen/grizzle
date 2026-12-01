@@ -36,10 +36,13 @@ const swapCaseGen: Gen<SwapCase> = map(shuffled(words, { min: 3, max: 4 }), (fie
 	fields
 }))
 
-/** The situations the property must reach: a key over the retyped field added again, and the primary key swapped. */
+/** The situations the property must reach: a key over the retyped field added again, the primary key swapped, an
+ * aliased relation's keys renamed in place, and its primary key moved and built under its new name. */
 export const swapSituations = [
 	"a key over the retyped field added again",
-	"the primary key swapped"
+	"the primary key swapped",
+	"an aliased relation's keys renamed in place",
+	"an aliased relation's moved key built under its name"
 ] as const
 
 /**
@@ -51,8 +54,12 @@ export const caseGen = aimed(
 	Arr.map(swapSituations, (feature) => [feature, swapCaseGen] as const)
 )
 
-/** A version of Task: as drawn, its first field retyped to bigint, or its primary key moved to the second and third. */
-type Successor = "drawn" | "retyped" | "moved"
+/**
+ * A version of Task: as drawn, its first field retyped to bigint, its primary key moved to the second and third, or
+ * aliased as Task_, a name that converts to Task's own table, which keeps its rows and names each of its keys anew,
+ * its primary key kept or moved to the second and third fields.
+ */
+type Successor = "drawn" | "retyped" | "moved" | "aliased" | "rekeyed"
 
 /** Task with the first field an integer, or a bigint once retyped, and the others integers, keyed as the header says. */
 const desc = (c: SwapCase, version: Successor): SchemaDesc => {
@@ -60,11 +67,12 @@ const desc = (c: SwapCase, version: Successor): SchemaDesc => {
 	if (first === undefined || second === undefined || third === undefined) {
 		throw new Error("a case of fewer than three fields")
 	}
+	const task = version === "aliased" || version === "rekeyed" ? "Task_" : "Task"
 	return {
 		name: "Swap",
 		relations: [
 			relation(
-				"Task",
+				task,
 				{
 					id: f.uuid,
 					...Record.fromEntries(
@@ -74,14 +82,10 @@ const desc = (c: SwapCase, version: Successor): SchemaDesc => {
 						])
 					)
 				},
-				version === "moved" ? [second, third] : ["id"]
+				version === "moved" || version === "rekeyed" ? [second, third] : ["id"]
 			)
 		],
-		statements: [
-			key(on("Task", [first])),
-			key(on("Task", [first, second])),
-			key(on("Task", [third]))
-		],
+		statements: [key(on(task, [first])), key(on(task, [first, second])), key(on(task, [third]))],
 		bases: []
 	}
 }
@@ -121,6 +125,28 @@ const registered = (statements: ReadonlyArray<SqlStatement>): ReadonlyArray<stri
 		return []
 	})
 
+/** The keys (primary and candidate) an installation's tables declare, each by its kind and columns, to its name. */
+const keysOf = (statements: ReadonlyArray<SqlStatement>): ReadonlyMap<string, string> =>
+	new Map(
+		Arr.flatMap(statements, (s) =>
+			s.kind === "createTable"
+				? Arr.flatMap(tableConstraints(s), (k) =>
+						k.kind === "primaryKey" || k.kind === "unique"
+							? [
+									[
+										`${k.kind} ${Arr.join(
+											Arr.map(k.columns, (c) => c.column),
+											","
+										)}`,
+										k.name
+									] as const
+								]
+							: []
+					)
+				: []
+		)
+	)
+
 /** The keys (primary or candidate) an installation's tables declare that hold `column`, by name. */
 const keysOver = (statements: ReadonlyArray<SqlStatement>, column: string): ReadonlyArray<string> =>
 	Arr.flatMap(statements, (s) =>
@@ -137,6 +163,8 @@ const keysOver = (statements: ReadonlyArray<SqlStatement>, column: string): Read
 const featureNames = [
 	"a key over the retyped field added again",
 	"the primary key swapped",
+	"an aliased relation's keys renamed in place",
+	"an aliased relation's moved key built under its name",
 	"a swap beside the key its suffix spelling would name"
 ] as const
 
@@ -291,4 +319,81 @@ export const swaps = (c: Case<Feature>, value: SwapCase): void => {
 		[],
 		`the draft names a key it does not change`
 	)
+	/**
+	 * The aliased relation, whose table keeps its rows and every key its definition, each under a new name: its budget
+	 * is one RENAME CONSTRAINT a key, which renames the key's index with it (tablecmds.c rename_constraint_internal), and
+	 * nothing else of a key, no index built, attached or dropped, so the migration reads no row of the table for them,
+	 * where a build reads every page of it.
+	 */
+	const a = draftTo(value, "aliased")
+	const was = keysOf(a.before.statements)
+	const now = keysOf(a.after.statements)
+	const aliased = planStatements(a.g.plan)
+	unorderedEqual(
+		[...was.keys()],
+		[...now.keys()],
+		"the aliased relation keeps every key's definition"
+	)
+	unorderedEqual(
+		Arr.flatMap(aliased, (s) => (s.kind === "renameConstraint" ? [`${s.from} ${s.to}`] : [])),
+		Arr.map([...was], ([k, from]) => `${from} ${now.get(k) ?? ""}`),
+		"each key of the aliased relation is renamed once, to its new name"
+	)
+	assert.deepEqual(
+		Arr.flatMap(aliased, (s) => (s.kind === "createIndex" ? [s.name] : [])),
+		[],
+		"the aliased relation's draft builds no index"
+	)
+	assert.deepEqual(
+		Arr.flatMap(aliased, (s) =>
+			s.kind === "alterTable"
+				? Arr.flatMap(s.actions, (x) =>
+						x.kind === "addConstraintUsingIndex" ||
+						(x.kind === "addConstraint" &&
+							(x.constraint.kind === "primaryKey" || x.constraint.kind === "unique"))
+							? [x.kind]
+							: x.kind === "dropConstraint" && [...was.values(), ...now.values()].includes(x.name)
+								? [x.name]
+								: []
+					)
+				: []
+		),
+		[],
+		"the aliased relation's draft adds, attaches or drops no key"
+	)
+	c.note("an aliased relation's keys renamed in place")
+	/**
+	 * The aliased relation whose primary key also moves: the key, named anew and defined anew, is built under its own
+	 * name, which no index of the previous installation holds, and attached from that index, never under a temporary,
+	 * so a data step reading through it finds its build by its name (render/advise.ts indexesBeforeReaders).
+	 */
+	const am = draftTo(value, "rekeyed")
+	const [movedPk] = Arr.flatMap(am.after.statements, (s) =>
+		s.kind === "createTable" ? [s.primaryKey.name] : []
+	)
+	if (movedPk === undefined) {
+		throw new Error("a relation without a primary key")
+	}
+	const amPlan = planStatements(am.g.plan)
+	assert.ok(
+		Arr.some(amPlan, (s) => s.kind === "createIndex" && s.name === movedPk),
+		`${movedPk} is built under its own name`
+	)
+	assert.ok(
+		!Arr.some(amPlan, (s) => s.kind === "createIndex" && s.name === swapName(movedPk)),
+		`${movedPk} is built under no temporary`
+	)
+	assert.ok(
+		Arr.some(
+			amPlan,
+			(s: SqlStatement) =>
+				s.kind === "alterTable" &&
+				Arr.some(
+					s.actions,
+					(x) => x.kind === "addConstraintUsingIndex" && x.name === movedPk && x.index === movedPk
+				)
+		),
+		`${movedPk} is attached from its own index`
+	)
+	c.note("an aliased relation's moved key built under its name")
 }

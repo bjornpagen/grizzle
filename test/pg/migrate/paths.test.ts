@@ -179,12 +179,6 @@ export const renamedPaths = property.explore(steered(renamedCaseSteered), {
 			why: "A data step reads through a key the target redefines under its own name, which names the previous installation's index of the previous definition until Publish swaps the new one in: B's check of R1 in R0's b reads R0 through its primary key, still the index over a, and the draft is refused as an internal compiler error (the stated path 2.9; on main the advice named that index for a read at b, which PostgreSQL's plan advice could not follow)."
 		},
 		{
-			file: "packages/engine/src/deploy/diff/diff.ts",
-			original: "\t\tconst index = old?.name === c.name ? this.swapName(t, c.name) : c.name\n",
-			replacement: "\t\tconst index = old !== undefined ? this.swapName(t, c.name) : c.name\n",
-			why: "A key the target names anew on a table it keeps (an aliased relation's) is built under a temporary and attached under its name only in Publish, so Structure's check of the containment over it reads through a key that does not stand yet: the draft is refused as an internal compiler error (TC18's rotating case 171 of lock-demand, seed 0xe4c6cd46)."
-		},
-		{
 			file: "test/support/pg/migrate-gen/support.ts",
 			original: 'const asText = printType(builtinType("text"))',
 			replacement: 'const asText = "text"',

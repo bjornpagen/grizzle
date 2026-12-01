@@ -15,11 +15,15 @@
  * Structure and Validate). The relations here have fields named after the words key names are made of (`next`, `ix`,
  * `key`, `pk`), a primary key, a key over the first field, a key over the first two, and a key over the third; one
  * successor retypes the first field from integer to bigint, another moves the primary key to the second and third
- * fields. Properties:
+ * fields; and one aliases Task as Task_, a name converting to its own table, which names every key anew, its primary
+ * key kept or moved. Properties:
  *
  * - every key over the retyped field is dropped in Structure before the conversion and added again there after it,
  *   under its own name, and never built concurrently or under a swap name;
  * - the moved primary key is built under its swap name and attached under its own name;
+ * - each key of the aliased relation is renamed once, by RENAME CONSTRAINT, and its draft builds, attaches and drops no
+ *   key: a statement a key, no page of the table read for any; and the aliased relation's moved primary key is built
+ *   under its own name, never a temporary, and attached from that index;
  * - every statement a successor's draft drafts names, among the relation's indexes and keys, only those keys and their
  *   swap names;
  * - over the installations of every drawn schema, no swap name of an index or a key is a name the installation
@@ -47,6 +51,20 @@ export const keysOverARetypedFieldAndKeySwapsAddARetypedKeyAgainInTheConversions
 		},
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/deploy/diff/diff.ts",
+				original: "\t\tconst index = old?.name === c.name ? this.swapName(t, c.name) : c.name\n",
+				replacement: "\t\tconst index = old !== undefined ? this.swapName(t, c.name) : c.name\n",
+				why: "A key the target names and defines anew on a table it keeps is built under a temporary and attached under its name only in Publish, so a Structure step reading through it finds no build of its name to move before it (TC18's rotating case 171 of lock-demand, seed 0xe4c6cd46, an internal compiler error of the draft): the aliased relation's moved key is built under its swap name."
+			},
+			{
+				file: "packages/engine/src/deploy/diff/diff.ts",
+				original:
+					"\t\tif (was !== undefined && old !== undefined && this.renamedKeys.has(was.ident)) {\n",
+				replacement:
+					"\t\tif (was !== undefined && old !== undefined && this.renamedKeys.size < 0) {\n",
+				why: "A key the target defines alike but for its name is built anew and attached, its old one dropped, where one RENAME CONSTRAINT renames it with its index: the aliased relation's draft builds an index for each of its keys, reading every page of the table."
+			},
 			{
 				file: "packages/engine/src/core/identity.ts",
 				original: `\t\tmint("swap", [of], ["next", ...nameSegments(of)], \`the next \${of}\`, hashed)`,
