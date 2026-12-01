@@ -33,6 +33,7 @@ import {
 	byKey,
 	Catalog,
 	lessonReads,
+	markerReadBound,
 	populationFacts,
 	rankText,
 	referenceDocuments,
@@ -242,6 +243,7 @@ export const atScaleAMatchOfAMarkerWordFewLessonsHoldReadsLessonThroughTheGINInd
 						Effect.gen(function* () {
 							const o = yield* openedIn(Catalog, scaledFacts(c), searchInstall, taken)
 							yield* analyzed(o.installed)
+							const bound = yield* markerReadBound(o.installed, c.marker)
 							return yield* Effect.gen(function* () {
 								const db = yield* Db.open(o.served.login.roles.app, {})
 								const input = {
@@ -256,8 +258,8 @@ export const atScaleAMatchOfAMarkerWordFewLessonsHoldReadsLessonThroughTheGINInd
 								assert.equal(reads.sequential.length, 0, `${at}: no sequential scan of Lesson`)
 								assert.ok(reads.gin.length > 0, `${at}: Lesson read through its GIN index`)
 								assert.ok(
-									reads.buffers <= marginBuffers + matches.size * buffersPerMatch,
-									`${at}: ${reads.buffers} buffers, within ${marginBuffers} and ${buffersPerMatch} a match`
+									reads.buffers <= bound,
+									`${at}: ${reads.buffers} buffers, within the ${bound} its GIN descent, pending list and the marker's heap pages read`
 								)
 								k.note("a match at scale served by the GIN index")
 							}).pipe(Effect.scoped, withLayer(o.served.layer))
@@ -297,9 +299,3 @@ export const atScaleAMatchOfAMarkerWordFewLessonsHoldReadsLessonThroughTheGINInd
 			}
 		]
 	})
-
-/** The buffers a GIN search's descent and its query's posting lists take, whatever it matches. */
-const marginBuffers = 16
-
-/** The buffers a match takes past the margin: its heap page, and its posting list's share. */
-const buffersPerMatch = 2

@@ -1,17 +1,20 @@
 /** What the properties of search.test.ts read: its schema, programs, populations, references and plan readers. */
 
 import { indices } from "@bjornpagen/grizzle-text/base/array"
+import { defined } from "@bjornpagen/testing/assert"
 import { array, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Order } from "effect"
 import type { ExecutedPlan, ExecutedStatement } from "#adapter/types/db.ts"
 import { planNodes } from "#bench/harness/explain.ts"
+import { quoteIdent, quoteString } from "#compiler/core/text.ts"
 import { Search } from "#compiler/public/compute.ts"
 import { searchDocument, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
+import { heightsOf } from "#test/support/advice.ts"
 import type { Installed } from "#test/support/install-migrate.ts"
-import { namesOf } from "#test/support/kernel/naming.ts"
+import { namesOf, parsedSchemaName } from "#test/support/kernel/naming.ts"
 import type { FactSet } from "#test/support/oracle/install/load.ts"
 import { fixtureTemplate } from "#test/support/pg/reads/support.ts"
 import { textRows } from "#test/support/pg/vector/ann/support.ts"
@@ -395,6 +398,36 @@ export interface LessonReads {
 	readonly sequential: ReadonlyArray<ExecutedPlan>
 	readonly buffers: number
 }
+
+/**
+ * The most buffers a match of `marker` may touch, from the structure it reads, the GIN index of Lesson's document and
+ * Lesson's heap, each read as the bootstrap superuser after the load (analyzed): a GIN scan reads the index's metapage
+ * and every page of its pending list (ginget.c scanPendingInsert), then descends the entry tree from its root to the
+ * leaf that holds the marker's lexeme, a page a level (ginbtree.c ginFindLeafPage, the tree's height by its leftmost
+ * path, test/support/advice.ts heightsOf), whose entry tuple holds the lexeme's posting list in line: a marker's rows
+ * are at most ceil(mostLessons / 200) = 20 TIDs, at most 6 bytes each compressed (ginpostinglist.c), far under
+ * GinMaxItemSize, a third of a page, past which alone the list moves to a posting tree of its own (gininsert.c
+ * buildFreshLeafTuple); and the bitmap's heap scan reads each heap page holding a lesson of the marker once
+ * (nodeBitmapHeapscan.c), the pages its rows' TIDs name, before its recheck of the subject and the grade.
+ */
+export const markerReadBound = (installed: Installed, marker: string) =>
+	Effect.flatMap(Substrate, (s) =>
+		s.superuserRead((rows) =>
+			Effect.gen(function* () {
+				const n = namesOf(installed)
+				const gin = `${quoteIdent(parsedSchemaName(installed.declared))}.${quoteIdent(n.accessIndex(Lesson, ["search"]))}`
+				const heights = yield* heightsOf(rows, [gin])
+				const height = defined(heights.get(gin), `the height of ${gin}`)
+				const [pending] = yield* rows(
+					`SELECT n_pending_pages::text FROM pageinspect_ext.gin_metapage_info(pageinspect_ext.get_raw_page(${quoteString(gin)}, 0))`
+				)
+				const [heap] = yield* rows(
+					`SELECT pg_catalog.count(DISTINCT (l.ctid::text::point)[0])::text FROM ${n.table(Lesson)} AS l WHERE l.${n.column(Lesson, "search")} @@ pg_catalog.websearch_to_tsquery('pg_catalog.english'::pg_catalog.regconfig, ${quoteString(marker)})`
+				)
+				return 1 + Number(pending?.[0]) + height + Number(heap?.[0])
+			})
+		)
+	)
 
 /**
  * The reads of Lesson a member's executed statements make: its scans of the GIN index its matches requested, as the
