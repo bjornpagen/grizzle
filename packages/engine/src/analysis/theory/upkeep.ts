@@ -25,6 +25,11 @@
  *   over the removed sides). A closed holder loses a row only to a migration's data step, the one writer that removes a
  *   closed fact (physical/ddl/immutable.ts), whose bracket refills the table (physical/ddl/recheck.ts), so over closed
  *   holders alone the upkeep reads what a write gains and nothing of the unit it lies in (ClosedLoss);
+ * - `counted`: a count per group of one relation's rows, grouped at its unit (`countedOf`): each row a write adds or
+ *   removes moves one group's count by one, so its upkeep moves each group's stored count by the rows the write added
+ *   and removed there, inserting the group where it held none and deleting it where it fell to zero (CountedForm): one
+ *   probe of the stored relation's key and one write of it for each group a write's net change touched, never a recount
+ *   of a group, the optimum a write's delta bounds;
  * - `other`: any other definition, the units a transaction wrote and the definition read at them, which replaces the
  *   stored rows there (analysis/theory/unit.ts restrictToUnits): a sealed unit's founding write, whose delta is the whole
  *   unit, and every definition no delta form keeps yet, an aggregate's, a negation's not reached from its head, a
@@ -71,7 +76,14 @@ import { catchRefusal } from "#compiler/core/canonical.ts"
 import type { UncheckedDelta } from "#compiler/core/causes.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
-import type { FieldDesc, InferredQuery, InferredRule, InferredStage } from "#compiler/ir/desc.ts"
+import type {
+	FieldDesc,
+	InferredExpr,
+	InferredHead,
+	InferredQuery,
+	InferredRule,
+	InferredStage
+} from "#compiler/ir/desc.ts"
 import type { StoredDerivedRelation, TheoryRelation } from "#compiler/ir/law.ts"
 import type { StoredUnit } from "#compiler/ir/unit.ts"
 
@@ -172,6 +184,14 @@ export interface DeltaInput {
 	readonly loc: SourceLoc
 }
 
+/**
+ * How a stored relation's upkeep's cost is bounded, as its admission decides it (analysis/derived/storage.ts boundOf):
+ * `unit`, by its unit, its unit's key, a root, a key at every read, or a founding write; `counted`, by its count's form
+ * (`countedOf`), each written row moving one group's count by one; or `delta`, by its delta form, checked or monotone
+ * over closed relations (`deltaBoundOf`), whatever its unit's width, which its upkeep then takes.
+ */
+export type UpkeepBound = "unit" | "counted" | "delta"
+
 /** What a stored relation's upkeep is built from (`upkeepOf`). */
 export interface UpkeepInput extends DeltaInput {
 	/** The stored relation, as admission stores it. */
@@ -179,9 +199,10 @@ export interface UpkeepInput extends DeltaInput {
 	/** Whether its declared unit is founded (analysis/theory/frozen.ts foundedAt): sealed, every row of it written by the
 	 * one transaction that founds it. */
 	readonly founded: boolean
-	/** How its admission bounds its upkeep (analysis/derived/storage.ts UpkeepBound): by its unit's key, or by its
-	 * delta form (`deltaBoundOf`), checked or monotone over closed relations, which its class must then be. */
-	readonly bound: "unit" | "delta"
+	/** How its admission bounds its upkeep (`UpkeepBound`): by its unit's key; by its count's form (`countedOf`), which
+	 * its definition must then be; or by its delta form (`deltaBoundOf`), checked or monotone over closed relations, which
+	 * its class must then be. */
+	readonly bound: UpkeepBound
 	/** That query with each bare literal its heads deliver typed at its table's column (leaves.ts typedHeads). */
 	readonly typed: InferredQuery
 	readonly facts: RegionFacts
@@ -192,6 +213,13 @@ const bothSides: NonEmptyReadonlyArray<ProbeSide> = ["added", "removed"]
 
 /** The upkeep of a stored relation (see the header), its form its class's (`classOf`). */
 export const upkeepOf = (u: UpkeepInput): StoredUpkeep => {
+	if (u.bound === "counted") {
+		const shape = countedOf(u.typed, u.known, [u.relation.primaryKey, ...u.relation.keys])
+		if (shape === undefined) {
+			defect(`stored relation ${u.name}, admitted for its count's form, a count`)
+		}
+		return countedUpkeep(u, shape)
+	}
 	const c = classOf(u)
 	if (u.bound === "delta" && c.kind !== "checked" && c.kind !== "monotone") {
 		defect(`stored relation ${u.name}, admitted for its delta form, a delta class`)
@@ -264,25 +292,7 @@ const deltaUpkeep = (
 	lost: CheckedLoss | UnitForm | ClosedLoss,
 	lostSides: ReadonlyArray<RegionSide>
 ): StoredUpkeep => {
-	const reads = holderReads(u.typed, u.stored, u.known)
-	const columnsOf = (relation: string): ReadonlyArray<string> =>
-		[...new Set(reads.flatMap((r) => (r.relation === relation ? r.columns : [])))].toSorted(
-			compareStrings
-		)
-	const touched = new TupleSet<ReadonlyArray<string>>()
-	const sides: Array<RegionSide> = []
-	for (const t of [...gained.touched, ...lostSides]) {
-		if (touched.has([t.relation, t.side])) {
-			continue
-		}
-		touched.add([t.relation, t.side])
-		const [first, ...rest] = columnsOf(t.relation)
-		sides.push({
-			relation: t.relation,
-			side: t.side,
-			columns: first === undefined ? t.columns : [first, ...rest]
-		})
-	}
+	const { reads, sides } = capturedSides(u, [...gained.touched, ...lostSides])
 	return Object.freeze({
 		relation: u.name,
 		stored: u.stored,
@@ -291,6 +301,36 @@ const deltaUpkeep = (
 		form: Object.freeze({ kind: "delta", gained: gained.query, lost }),
 		loc: u.loc
 	})
+}
+
+/**
+ * The reads of a stored relation's holders at both polarities (unit.ts holderReads) and the sides `touched` of them its
+ * upkeep's rules read, each once, with the columns every read of its holder binds (StoredUpkeep `sides`).
+ */
+const capturedSides = (
+	u: UpkeepInput,
+	touched: ReadonlyArray<RegionSide>
+): Pick<StoredUpkeep, "reads" | "sides"> => {
+	const reads = holderReads(u.typed, u.stored, u.known)
+	const columnsOf = (relation: string): ReadonlyArray<string> =>
+		[...new Set(reads.flatMap((r) => (r.relation === relation ? r.columns : [])))].toSorted(
+			compareStrings
+		)
+	const seen = new TupleSet<ReadonlyArray<string>>()
+	const sides: Array<RegionSide> = []
+	for (const t of touched) {
+		if (seen.has([t.relation, t.side])) {
+			continue
+		}
+		seen.add([t.relation, t.side])
+		const [first, ...rest] = columnsOf(t.relation)
+		sides.push({
+			relation: t.relation,
+			side: t.side,
+			columns: first === undefined ? t.columns : [first, ...rest]
+		})
+	}
+	return { reads, sides }
 }
 
 /**
@@ -591,4 +631,156 @@ const withSolved = (
 		return origin === undefined ? undefined : fieldOf(origin.relation, origin.field)
 	}
 	return { ...rule, where: [...rule.where, ...solvedConjuncts(rule, bound, fieldOfVar)] }
+}
+
+/**
+ * A stored count (see the header's `counted`), as its definition states it (`countedOf`): each group of `holder`'s rows,
+ * its count at `count`. Each row a write adds or removes is one fact of the count's body, at one group, which it moves
+ * by one.
+ */
+export interface CountedShape {
+	/** The head field its count stands at. */
+	readonly count: string
+	/** The head fields of its groups, in head order, each a field of `holder` the count's rule binds to a variable of
+	 * its own. */
+	readonly groups: NonEmptyReadonlyArray<string>
+	/** The count's rule: one match of `holder`, every field it binds bound to a variable no other binds, no condition
+	 * stated, its head its groups' variables and the count. */
+	readonly counting: InferredRule
+	readonly holder: string
+}
+
+/** The variable `e` is, none where it is any other term. */
+const varOf = (e: InferredExpr | InferredHead | undefined): string | undefined =>
+	e?.kind === "var" ? e.var : undefined
+
+/** Whether `vars` are distinct and none is undefined, which narrows them. */
+const distinctVars = (vars: ReadonlyArray<string | undefined>): vars is ReadonlyArray<string> =>
+	vars.every((x) => x !== undefined) && new Set(vars).size === vars.length
+
+/**
+ * The count `definition` states (CountedShape), none where it states another: one rules stage of one rule, which
+ * matches one relation whose rows a write changes, an ordinary relation or a stored one, binding each field it binds to
+ * a variable no other binds, and states no condition, its head the count and a variable of the match for each other
+ * field, each once; and its groups hold one of `keys`, the keys its rows are proven to have
+ * (analysis/derived/analyze.ts DerivedDefinition `read`), so each group is one fact. So each of its body's facts is one
+ * row of that relation, its group the row's fields at the head's variables, and a row a write adds or removes moves its
+ * group's count by one, at the one fact of its group.
+ */
+export const countedOf = (
+	definition: InferredQuery,
+	known: ReadonlyMap<string, TheoryRelation>,
+	keys: ReadonlyArray<ReadonlyArray<string>>
+): CountedShape | undefined => {
+	const stage = definition.stage
+	if (stage.kind !== "rules" || stage.arms.length !== 1) {
+		return undefined
+	}
+	const [rule] = stage.arms
+	const [match, ...matches] = rule.matches
+	const holder = match?.source.kind === "relation" ? known.get(match.source.name) : undefined
+	if (
+		match?.source.kind !== "relation" ||
+		(holder?.kind !== "relation" && holder?.kind !== "stored") ||
+		matches.length > 0 ||
+		rule.where.length > 0 ||
+		rule.interiors.length > 0 ||
+		rule.attach.length > 0
+	) {
+		return undefined
+	}
+	const head = Object.entries(rule.head)
+	const counts = head.flatMap(([f, h]) => (h.kind === "aggregate" && h.fn === "count" ? [f] : []))
+	const [count, ...counted] = counts
+	const groups = head.flatMap(([f, h]) => (h.kind === "aggregate" ? [] : [f]))
+	const groupVars = head.flatMap(([, h]) => (h.kind === "aggregate" ? [] : [varOf(h)]))
+	const bound = Object.values(match.bindings).map(varOf)
+	if (
+		count === undefined ||
+		counted.length > 0 ||
+		counts.length + groups.length !== head.length ||
+		!isNonEmpty(groups) ||
+		!distinctVars(groupVars) ||
+		!distinctVars(bound) ||
+		!groupVars.every((x) => bound.includes(x)) ||
+		!keys.some((k) => k.every((f) => groups.includes(f)))
+	) {
+		return undefined
+	}
+	return { count, groups, counting: rule, holder: match.source.name }
+}
+
+/**
+ * The form of a stored count's upkeep (see the header's `counted`): `added`, each group's count of the counted
+ * relation's rows a write added there, by the count's own rule over the added rows; and `removed`, each group's count of
+ * its rows a write removed, the same rule over the removed rows, none where the relation is closed, whose rows no served
+ * write removes. The upkeep moves each group's stored count by the difference, deleting the group where it falls to
+ * zero and inserting it where it held none, in one statement (physical/ddl/rules.ts upkeepBlock). The counts are its
+ * fields `count` and `groups`, which hold a key of its rows.
+ */
+export interface CountedForm {
+	readonly kind: "counted"
+	readonly count: string
+	readonly groups: NonEmptyReadonlyArray<string>
+	readonly added: InferredQuery
+	readonly removed: InferredQuery | undefined
+}
+
+/**
+ * `rule`, whose one match reads `relation` of fields `fields`, over the rows a write wrote of it on `side`, each field
+ * the match leaves unbound bound to a variable of its own (`delta.<field>`): a delta's rows are keyed by their whole
+ * heading, so a count over them reads each by every field, one row of `relation` each.
+ */
+const overSide = (
+	rule: InferredRule,
+	relation: string,
+	fields: ReadonlyArray<string>,
+	side: ProbeSide
+): InferredRule => {
+	const [match] = rule.matches
+	const free = fields.filter((f) => match?.bindings[f] === undefined)
+	return {
+		...rule,
+		vars: [
+			...rule.vars,
+			...free.map((f) => ({ id: `delta.${f}`, origin: { relation, field: f }, loc: rule.loc }))
+		],
+		matches: rule.matches.map((m) => ({
+			...m,
+			source: { kind: "delta", side, relation },
+			bindings: {
+				...m.bindings,
+				...Object.fromEntries(free.map((f) => [f, { kind: "var", var: `delta.${f}` }] as const))
+			}
+		}))
+	}
+}
+
+/**
+ * The upkeep of a stored count of shape `shape` (CountedForm), its sides each side of the counted relation its queries
+ * read at every field: what a write adds of it, and what it removes where it is not closed. The judge reads a removed
+ * side beside its added one as the rows the transaction found and left absent (physical/ddl/deltas.ts nettedRemoved),
+ * every field of each side read, so a row it put and removed again, or removed and put back, moves no count.
+ */
+const countedUpkeep = (u: UpkeepInput, shape: CountedShape): StoredUpkeep => {
+	const { counting, holder } = shape
+	const fields = (u.known.get(holder)?.fields ?? []).map((f) => f.name)
+	const [first, ...rest] = fields.toSorted(compareStrings)
+	if (first === undefined) {
+		defect(`the fields of ${holder}, which stored count ${u.name} counts`)
+	}
+	const columns: NonEmptyReadonlyArray<string> = [first, ...rest]
+	const removes = !closedIn(u, holder)
+	const { reads, sides } = capturedSides(u, [
+		{ relation: holder, side: "added", columns },
+		...(removes ? [{ relation: holder, side: "removed", columns } as const] : [])
+	])
+	const form: CountedForm = Object.freeze({
+		kind: "counted",
+		count: shape.count,
+		groups: shape.groups,
+		added: queryOf([overSide(counting, holder, fields, "added")], u.loc),
+		removed: removes ? queryOf([overSide(counting, holder, fields, "removed")], u.loc) : undefined
+	})
+	return Object.freeze({ relation: u.name, stored: u.stored, reads, sides, form, loc: u.loc })
 }

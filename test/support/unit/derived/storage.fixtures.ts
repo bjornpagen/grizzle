@@ -5,6 +5,7 @@
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Record as Rec } from "effect"
+import type { UpkeepBound } from "#compiler/analysis/theory/upkeep.ts"
 import { checkQuery } from "#compiler/check/index.ts"
 import { CheckSession } from "#compiler/check/session.ts"
 import type { UnitLocalityCondition } from "#compiler/core/causes.ts"
@@ -87,7 +88,7 @@ const wrapped = fn("wrapped", {
  * - `self-placed`: each document's value at the place its own number names, Doc read at its whole key through that
  *   equality, the document's variable binding both its fields: den's Requested, a root's own scope at Scope(root, root);
  * - `hidden`: the values of at least 0 alone, which deliver no unit;
- * - `counted by document`: each document's count of places;
+ * - `counted by document`: each document's count of places, stored by its count's form where its unit is the document;
  * - `counted across documents`: each value's count of places, over every document;
  * - `joined across documents`: each link with the value at the place it names, in another document;
  * - `negated within`: each place no link leaves;
@@ -253,8 +254,9 @@ export type Holding =
 			readonly kind: "stored"
 			readonly fields: ReadonlyArray<string>
 			readonly declared: { readonly unit: string; readonly fields: ReadonlyArray<string> }
-			/** What bounds its upkeep (analysis/derived/storage.ts UpkeepBound): its unit's key, or its delta form. */
-			readonly bound: "unit" | "delta"
+			/** What bounds its upkeep (analysis/theory/upkeep.ts UpkeepBound): its unit's key, its count's form, or its
+			 * delta form. */
+			readonly bound: UpkeepBound
 	  }
 	| { readonly kind: "frozen" }
 	| {
@@ -439,17 +441,28 @@ export const holdingOf = (c: StorageCase): Holding => {
 }
 
 /**
+ * The shapes that count one relation's rows at their unit, each group a key of their rows: each document's count of
+ * places, its places Doc's rows at the document, so each place a write adds or removes moves its document's count by
+ * one (analysis/theory/upkeep.ts countedOf). A count in an interior stage is no count of its definition's own rules.
+ */
+const countedShapes: ReadonlySet<Shape> = new Set<Shape>(["counted by document"])
+
+/**
  * What bounds the upkeep of a case unit-local at `own` inside a declared unit of `width` key fields (`holdingOf`): its
- * unit (`unit`), where its reads are keyed there (no unit of the box is sealed), or rooted at a unit wider than the
- * declared one, whose upkeep re-derives the keys a write touched alone; else its delta form (`delta`, `deciding`), where
- * it is checked or monotone over closed relations, Mark always and Doc unless open; else nothing, its upkeep
- * re-deriving the whole declared unit, or each relation's rows at the key for each row of another.
+ * count's form (`counted`), where it counts Doc's rows at its unit (`countedShapes`, no unit of the box sealed); else its
+ * unit (`unit`), where its reads are keyed there, or rooted at a unit wider than the declared one, whose upkeep
+ * re-derives the keys a write touched alone; else its delta form (`delta`, `deciding`), where it is checked or monotone
+ * over closed relations, Mark always and Doc unless open; else nothing, its upkeep re-deriving the whole declared unit,
+ * or each relation's rows at the key for each row of another.
  */
 const upkeepBound = (
 	c: StorageCase,
 	own: Extract<Local, { readonly kind: "local" }>,
 	width: number
-): "unit" | "delta" | undefined => {
+): UpkeepBound | undefined => {
+	if (countedShapes.has(c.shape)) {
+		return "counted"
+	}
 	const delta = deciding(own, width)
 	if (delta === undefined) {
 		return "unit"

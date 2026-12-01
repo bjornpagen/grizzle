@@ -5,23 +5,24 @@
  * alone (physical/ddl/rules.ts upkeepBlock); a derived relation whose unit is its declared unit's own, whose upkeep
  * would re-derive the whole unit at every write of it, a learner's whole history at each answer, is live, its readers
  * reading its definition at the keys they bind. On PostgreSQL 19, over UpkeepBound (upkeep-bound.fixtures.ts): a
- * learner's enrolment, sessions and answers, closed, in the learner's unit; SessionCount, each session's answers
- * counted, stored at (child, s); Answered, the learners who answered, at (child), stored by its checked delta form
- * (analysis/theory/upkeep.ts deltaBoundOf); Tally, each learner's answers counted, a fold at (child), live; and a
- * containment over each stored one, which the judge probes.
+ * learner's enrolment, sessions and answers, closed, in the learner's unit; SessionLast, each session's last answer,
+ * stored at (child, s); Answered, the learners who answered, at (child), stored by its checked delta form
+ * (analysis/theory/upkeep.ts deltaBoundOf); Tally, each learner's answers counted, a fold at (child), stored by its
+ * count's form (upkeep.ts countedOf); Total, each learner's answers' numbers summed, a fold at (child), live; and a
+ * containment over SessionLast and Answered, which the judge probes.
  *
  * Each case enrols learner 1 with a few sessions of answers beside 2,048 other learners of one session and answer each,
  * committed, and measures the judge's work at a fresh answer's COMMIT:
- * every statement the judge runs over the written deltas, SessionCount's upkeep's DELETE and INSERT and each rule's
+ * every statement the judge runs over the written deltas, SessionLast's upkeep's DELETE and INSERT, Tally's move of its count and each rule's
  * probe, the upkeep's alike, explained with ANALYZE before the judge runs, in a transaction rolled back
  * (test/support/judge.ts judgeRun), each under its routine's advice (test/support/advice.ts routineAdviceHeld); then
  * adds more sessions of answers to the same learner, committed, and measures again.
  *
  * Oracle: a bound and invariance: each statement does the same work, the rows it reads of stored relations and of the
  * deltas (judge.ts scannedWork), beside the few sessions and beside the many, the rows counted over every loop, never a
- * clock. SessionCount's upkeep re-derives the one session the answer touched, and Answered's reads
- * the answer and its row at the learner by key; stored at (child), Tally's upkeep would read every answer of the
- * learner, which the second measure's sessions add to.
+ * clock. SessionLast's upkeep re-derives the one session the answer touched, Answered's reads the answer and its row
+ * at the learner by key, and Tally's adds the answer to its learner's count by one probe of its key; re-deriving Tally at
+ * (child) would read every answer of the learner, which the second measure's sessions add to.
  *
  * The box, exhausted: one or four sessions before, sixteen or sixty-four added, of one or three answers each.
  */
@@ -53,7 +54,8 @@ export const aOneRowWritesJudgeWorkAtCommitIsBoundedByItsDeltaHoweverManyRowsIts
 		needs: { upkeep: Substrate.fresh(upkeepBoundTemplate) },
 		situations: [
 			"the stored relation's upkeep ran",
-			"Answered's upkeep ran"
+			"Answered's upkeep ran",
+			"Tally's count's upkeep ran"
 		] satisfies ReadonlyArray<Reached<UpkeepFeature>>,
 		check:
 			({ upkeep }, c) =>
@@ -84,20 +86,20 @@ export const aOneRowWritesJudgeWorkAtCommitIsBoundedByItsDeltaHoweverManyRowsIts
 				original:
 					'\t\t\t\t: where.map((c) => bindingOf(c, written)).find((b) => b?.op === "=" && b.column === tupleId)\n',
 				replacement: "\t\t\t\t: undefined\n",
-				why: "A write's target its condition states at a tuple id read whole: SessionCount's upkeep deletes each stale row of its table by a Seq Scan of it, every learner's row read for each, where a TID scan fetches the one row."
+				why: "A write's target its condition states at a tuple id read whole: SessionLast's upkeep deletes each stale row of its table by a Seq Scan of it, every learner's row read for each, where a TID scan fetches the one row."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
 				original: '\t\t\t\t\t\twhere: eq(col("r1", "ctid"), col(ids, "c1")),\n',
 				replacement:
 					'\t\t\t\t\t\twhere: eq({ kind: "cast", expr: col("r1", "ctid"), type: types.tid }, col(ids, "c1")),\n',
-				why: "The removal's condition states no tid the binding reads its target at, the same rows by a cast of its own ctid: SessionCount's upkeep's DELETE reads its table whole, advised a Seq Scan joined to the stale ids, every learner's sessions read at each answer. Moved from import-upkeep, whose founded upkeeps remove nothing since PUBLISHPERF."
+				why: "The removal's condition states no tid the binding reads its target at, the same rows by a cast of its own ctid: SessionLast's upkeep's DELETE reads its table whole, advised a Seq Scan joined to the stale ids, every learner's sessions read at each answer. Moved from import-upkeep, whose founded upkeeps remove nothing since PUBLISHPERF."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
 				original: `\t\t\t\t\t\t...mapNonEmpty(u.stored.fields, (field, j) =>\n\t\t\t\t\t\t\teq(col(seekAlias, columnOf(field)), col(regionAlias, \`c\${j + 1}\`))\n\t\t\t\t\t\t),\n`,
 				replacement: "",
-				why: "The upkeep's removal reads its stored rows apart from the units the write wrote: every learner's SessionCount rows read at each answer. Moved from import-upkeep, whose founded upkeeps remove nothing since PUBLISHPERF."
+				why: "The upkeep's removal reads its stored rows apart from the units the write wrote: every learner's SessionLast rows read at each answer. Moved from import-upkeep, whose founded upkeeps remove nothing since PUBLISHPERF."
 			},
 			{
 				file: "packages/engine/src/analysis/derived/storage.ts",
@@ -105,14 +107,13 @@ export const aOneRowWritesJudgeWorkAtCommitIsBoundedByItsDeltaHoweverManyRowsIts
 					"\t(unit.fields.length > unit.declared.fields.length && unitRooted(definition, known, unit)) ||\n",
 				replacement:
 					"\t(unit.fields.length >= unit.declared.fields.length && unitRooted(definition, known, unit)) ||\n",
-				why: "A derived relation is stored at its declared unit's own width: Tally is kept at (child), its upkeep re-deriving the learner's every answer at each answer, so its INSERT reads the history the added sessions grow."
+				why: "A derived relation is stored at its declared unit's own width: Total is kept at (child), its upkeep re-deriving the learner's every answer at each answer, so its INSERT reads the history the added sessions grow."
 			},
 			{
 				file: "packages/engine/src/analysis/derived/storage.ts",
-				original:
-					"\tunitKeyed(definition, known, unit) ||\n\tfoundedAt(owned, unit.declared.unit)\n",
-				replacement: "\tunitKeyed(definition, known, unit) ||\n\ttrue\n",
-				why: "Every declared unit counts as sealed, so every unit-local derived relation is stored, Tally at (child) among them, its upkeep reading the learner's whole history at each answer."
+				original: '\tif (unit.kind !== "unit" || foundedAt(input.owned, unit.declared.unit)) {\n',
+				replacement: '\tif (unit.kind !== "unit" || true) {\n',
+				why: "Every declared unit counts as sealed, so every unit-local derived relation is kept by a unit form, Tally and Answered at (child) among them, each upkeep reading the learner's whole history at each answer."
 			}
 		]
 	})

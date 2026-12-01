@@ -46,6 +46,7 @@ import type {
 import { selectColumns, transitionTables } from "#compiler/sql/ast.ts"
 import {
 	and,
+	asc,
 	call,
 	cast,
 	col,
@@ -57,6 +58,7 @@ import {
 	gt,
 	isIn,
 	lit,
+	lt,
 	namedType,
 	notExists,
 	provedCore,
@@ -423,22 +425,58 @@ export const loggedRows = (
  *     sum(r1.__count) OVER (PARTITION BY <image>) AS ..., row_number() OVER (PARTITION BY <image> ORDER BY
  *     r1.__count DESC) AS ... FROM unnest(<delta>) AS r1) AS r2 WHERE <sum> > 0 AND <row number> = 1)
  */
-export const netted = (schema: string, relation: TheoryTable, side: JudgedSide): PlStatement => {
-	const delta = side.delta
-	const image = mapNonEmpty(imageOf(relation, side), (c) => col("r1", c))
+export const netted = (schema: string, relation: TheoryTable, side: JudgedSide): PlStatement =>
+	nettedFrom(schema, relation, side, side)
+
+/**
+ * The side of olds a delta holds netted, beside its side of news `news` before that is netted (`addRules`'s judge): of
+ * each image of olds (`imageOf`), the rows of news whose weights sum below 0 at it, one each, the one the transaction
+ * found, so the delta holds delta.removed of its relation's images, each once: the rows the transaction found minus
+ * those it leaves. That is the Z-set's netting rule (core/zset.ts) read at the other sign, over news's weights, which
+ * count every removal at -1 and every put at 1, so a row put and removed, or removed and put back, stands in neither,
+ * where olds as its captures log it holds every row a statement found, the transaction's own puts among them. Exact
+ * wherever news's image holds olds' (`nettable`), every change of olds' image a change of news's, which its capture
+ * counts.
+ *
+ *   <olds> := (SELECT coalesce(array_agg(ROW(r2.c1, ...)::<olds row type>), '{}') FROM (SELECT r1.<column> AS c1, ...,
+ *     sum(r1.__count) OVER (PARTITION BY <olds image>) AS ..., row_number() OVER (PARTITION BY <olds image> ORDER BY
+ *     r1.__count) AS ... FROM unnest(<news>) AS r1) AS r2 WHERE <sum> < 0 AND <row number> = 1)
+ */
+export const nettedRemoved = (
+	schema: string,
+	relation: TheoryTable,
+	news: JudgedSide,
+	olds: JudgedSide
+): PlStatement => nettedFrom(schema, relation, news, olds)
+
+/**
+ * The side `into` netted from news's weights `news` (`netted`, `nettedRemoved`), by `into`'s image: of news's rows at
+ * each image, the one of the greatest weight where `into` is news, whose sum is above 0, or of the least where it is
+ * olds, whose sum is below 0, each at `into`'s row.
+ */
+const nettedFrom = (
+	schema: string,
+	relation: TheoryTable,
+	news: JudgedSide,
+	into: JudgedSide
+): PlStatement => {
+	const delta = into.delta
+	const added = into.side === "added"
+	const image = mapNonEmpty(imageOf(relation, into), (c) => col("r1", c))
 	const placed = delta.row.map((c, at) => targetAs(col("r1", c.name), `c${at + 1}`))
 	const sum = `c${delta.row.length + 1}`
 	const rank = `c${delta.row.length + 2}`
+	const weight = col("r1", countColumn)
 	const counts = simpleSelect(
 		[
 			...placed,
-			targetAs({ ...call("sum", [col("r1", countColumn)]), over: windowOf(image, []) }, sum),
+			targetAs({ ...call("sum", [weight]), over: windowOf(image, []) }, sum),
 			targetAs(
-				{ ...call("row_number", []), over: windowOf(image, [desc(col("r1", countColumn))]) },
+				{ ...call("row_number", []), over: windowOf(image, [added ? desc(weight) : asc(weight)]) },
 				rank
 			)
 		],
-		[unnested(deltaVariable(delta), "r1")],
+		[unnested(deltaVariable(news.delta), "r1")],
 		undefined
 	)
 	return rowsInto(
@@ -448,11 +486,22 @@ export const netted = (schema: string, relation: TheoryTable, side: JudgedSide):
 		mapNonEmpty(delta.row, (_, at) => col("r2", `c${at + 1}`)),
 		[derived(counts, "r2", false)],
 		and([
-			gt(col("r2", sum), lit.int(0, types.bigint)),
+			added
+				? gt(col("r2", sum), lit.int(0, types.bigint))
+				: lt(col("r2", sum), lit.int(0, types.bigint)),
 			eq(col("r2", rank), lit.int(1, types.bigint))
 		]),
 		undefined
 	)
+}
+
+/**
+ * Whether olds of `relation` nets from news (`nettedRemoved`): news's image holds olds' image, so its capture counts
+ * every change of olds' image, and a row put or removed at olds' image is a weight of news's.
+ */
+export const nettable = (relation: TheoryTable, news: JudgedSide, olds: JudgedSide): boolean => {
+	const held = new Set(imageOf(relation, news))
+	return imageOf(relation, olds).every((c) => held.has(c))
 }
 
 /** A judged table's side as the judge's statements read it (`DeltaSelections`): its relation, the side and its delta. */

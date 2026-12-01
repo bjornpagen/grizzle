@@ -29,7 +29,7 @@ import {
 	type WholeRule
 } from "#compiler/analysis/theory/query.ts"
 import type { FoundedForm, StoredUpkeep, UnitForm } from "#compiler/analysis/theory/unit.ts"
-import type { CheckedLoss, DeltaForm } from "#compiler/analysis/theory/upkeep.ts"
+import type { CheckedLoss, CountedForm, DeltaForm } from "#compiler/analysis/theory/upkeep.ts"
 import { checkQuery } from "#compiler/check/index.ts"
 import { CheckSession } from "#compiler/check/session.ts"
 import { canonicalTextOf, Refusal, unwrap } from "#compiler/core/canonical.ts"
@@ -68,7 +68,9 @@ import {
 	holdsRows,
 	type JudgedSide,
 	loggedRows,
+	nettable,
 	netted,
+	nettedRemoved,
 	noEventRow,
 	selectionsMade
 } from "#compiler/physical/ddl/deltas.ts"
@@ -109,6 +111,7 @@ import {
 	asc,
 	binary,
 	call,
+	cast,
 	col,
 	core,
 	derived,
@@ -121,7 +124,9 @@ import {
 	lit,
 	lt,
 	notExists,
+	grouped,
 	objectName,
+	operandSelect,
 	or,
 	provedCore,
 	provedSelect,
@@ -1554,12 +1559,179 @@ export const addRules = (
 				})
 			)
 		}
+		/**
+		 * A counted form's call (analysis/theory/upkeep.ts CountedForm): each group's net change, its rows a write added
+		 * there less those it removed, every group whose change is none dropped (`change`), applied to S at each group by
+		 * one probe of S's key: a group S holds moved by its change; then, where the relation's rows are removed, each
+		 * group so moved to zero deleted; then each group S does not hold inserted at its change, a conflict on S's key
+		 * where S holds it. A group S does not hold holds no row, so no removal stands there and its change is a count of
+		 * rows added, above zero. The change's names, the added rows' r<a+2>, the removed rows' past them, their union's
+		 * and the change's past those:
+		 *
+		 *   <change> := SELECT r<x>.c1, …, sum(r<x>.c<k>)::bigint FROM (SELECT r<a+2>.c<j1>, …, r<a+2>.c<n> FROM (<each
+		 *     group's added rows counted>) AS r<a+2> (c1, …) UNION ALL SELECT r<r>.c<j1>, …, -r<r>.c<n> FROM (<each group's
+		 *     removed rows counted>) AS r<r> (c1, …)) AS r<x> (c1, …) GROUP BY r<x>.c1, … HAVING sum(r<x>.c<k>) <> 0
+		 *   UPDATE <S> AS r1 SET <n> = r1.<n> + r<d>.c<k> FROM (<change>) AS r<d> (c1, …) WHERE r1.<g1> = r<d>.c1 AND …
+		 *   DELETE FROM <S> AS r1 USING (SELECT DISTINCT r<s>.ctid FROM (<change>) AS r<d> (c1, …), <S> AS r<s>
+		 *       WHERE r<s>.<g1> = r<d>.c1 AND … AND r<d>.c<k> < 0 AND r<s>.<n> = 0) AS r<i> (c1)
+		 *     WHERE r1.ctid = r<i>.c1
+		 *   INSERT INTO <S> (<g1>, …, <n>) SELECT … FROM (SELECT r<d>.c1, …, r<d>.c<k> FROM (<change>) AS r<d> (c1, …)
+		 *     WHERE r<d>.c<k> > 0) AS … ON CONFLICT (<S's key>) DO NOTHING
+		 *
+		 * So S's count at each group is its rows' as the transaction leaves them, the stored count its rows' before it and
+		 * the change the difference, and a group whose rows a write left as many as they were is never written: its
+		 * stored row stays, and no watch of it hears a change. Over a closed relation, which no served write removes a
+		 * row of, the change is the added rows' alone, above zero, and no group is deleted.
+		 */
+		const countedCalls = (form: CountedForm): NonEmptyReadonlyArray<JudgedCall> => {
+			const count = columnOf(form.count)
+			const lowered = (query: InferredQuery): Compiled =>
+				loweredJudged(b, catalog, query, b.columns, label, u.loc, deltas, "units")
+			/** The column c<i+1> a lowered query of heading `heading` delivers `field` at. */
+			const at = (heading: NonEmptyReadonlyArray<string>, field: string): string => {
+				const i = heading.indexOf(field)
+				if (i < 0) {
+					defect(`the field ${field} of stored count ${u.relation}, among its rows' heading`)
+				}
+				return `c${i + 1}`
+			}
+			const width = form.groups.length + 1
+			const changeColumn = `c${width}`
+			/** Each group's counted rows of `compiled`, shifted past `by` names and read under `alias`, each count negated
+			 * where `sign` is "-": its group's fields and its count, in the groups' order. */
+			const signed = (
+				compiled: Compiled,
+				by: number,
+				alias: string,
+				sign: "+" | "-"
+			): OperandSelect => {
+				const heading = headingOf(compiled)
+				const n = col(alias, at(heading, form.count))
+				return operandSelect(
+					core(
+						[
+							...form.groups.map((g, i) => targetAs(col(alias, at(heading, g)), `c${i + 1}`)),
+							targetAs(sign === "+" ? n : { kind: "negate", expr: n }, changeColumn)
+						],
+						[
+							derived(
+								namedQuery(shifted(compiled.statement, by), columnsAt(heading.length)),
+								alias,
+								false
+							)
+						],
+						undefined
+					)
+				)
+			}
+			const added = lowered(form.added)
+			const addedNames = lastNumbered(added.statement)
+			const addedArm = signed(added, 1, `r${addedNames + 2}`, "+")
+			const removed = form.removed === undefined ? undefined : lowered(form.removed)
+			const removedNames = removed === undefined ? 0 : lastNumbered(removed.statement)
+			const unioned: OperandSelect =
+				removed === undefined
+					? addedArm
+					: operandSelect({
+							kind: "setOp",
+							op: "UNION ALL",
+							rows: "operand",
+							arms: [
+								addedArm,
+								signed(removed, addedNames + 2, `r${addedNames + removedNames + 3}`, "-")
+							]
+						})
+			const unionAlias = `r${addedNames + removedNames + 4}`
+			const changeAlias = `r${addedNames + removedNames + 5}`
+			const rowAlias = `r${addedNames + removedNames + 6}`
+			const idsAlias = `r${addedNames + removedNames + 7}`
+			const sum = call("sum", [col(unionAlias, changeColumn)])
+			const groupColumns = form.groups.map((_, i) => col(unionAlias, `c${i + 1}`))
+			const change = select({
+				...grouped(
+					core(
+						[
+							...groupColumns.map((c, i) => targetAs(c, `c${i + 1}`)),
+							targetAs(cast(sum, types.bigint), changeColumn)
+						],
+						[derived(namedQuery(unioned, columnsAt(width)), unionAlias, false)],
+						undefined
+					),
+					groupColumns
+				),
+				having: binary("<>", sum, lit.int(0, types.bigint))
+			})
+			const changeItem = derived(namedQuery(change, columnsAt(width)), changeAlias, false)
+			const changed = col(changeAlias, changeColumn)
+			/** S's row at each group of the change read under `alias`. */
+			const atGroups = (alias: string): NonEmptyReadonlyArray<Expr> =>
+				mapNonEmpty(form.groups, (g, i) =>
+					eq(col(alias, columnOf(g)), col(changeAlias, `c${i + 1}`))
+				)
+			const moved: PlStatement = {
+				kind: "modify",
+				statement: {
+					kind: "update",
+					with: undefined,
+					table,
+					alias: "r1",
+					set: assignments(ungenerated, "r1", [
+						{ column: count, value: binary("+", col("r1", count), changed) }
+					]),
+					from: [
+						derived(namedQuery(headed(change, selections), columnsAt(width)), changeAlias, false)
+					],
+					where: and(atGroups("r1")),
+					returning: []
+				}
+			}
+			const emptied: ReadonlyArray<PlStatement> =
+				removed === undefined
+					? []
+					: removal(
+							select(
+								distinctCore(
+									[{ expr: col(rowAlias, "ctid"), alias: undefined }],
+									[changeItem, { kind: "table", table, alias: rowAlias }],
+									and([
+										...atGroups(rowAlias),
+										lt(changed, lit.int(0, types.bigint)),
+										eq(col(rowAlias, count), lit.int(0, types.bigint))
+									])
+								)
+							),
+							idsAlias
+						).body
+			const heading = appendNonEmpty(form.groups, form.count)
+			const inserted = inserting(
+				headed(
+					select(
+						provedCore(
+							"keyed",
+							heading.map((_, i) => targetAs(col(changeAlias, `c${i + 1}`), `c${i + 1}`)),
+							[changeItem],
+							gt(changed, lit.int(0, types.bigint))
+						)
+					),
+					selections
+				),
+				heading
+			)
+			return [
+				partCall("units", {
+					by: deltaRequester,
+					body: { declare: [], body: [moved, ...emptied, inserted] }
+				})
+			]
+		}
 		const calls = ((form): NonEmptyReadonlyArray<JudgedCall> => {
 			switch (form.kind) {
 				case "unit":
 					return [partCall("units", unitBody(form))]
 				case "founded":
 					return [partCall("units", foundedBody(form))]
+				case "counted":
+					return countedCalls(form)
 				case "delta":
 					return deltaCalls(form)
 			}
@@ -2239,11 +2411,14 @@ export const addRules = (
 	/**
 	 * A part's claims of its deltas (`partBody`): its deltas, its variables, and for each table one of them is a side of,
 	 * in tag order, where the transaction logged a row of it (its tag among the walked rows' tags), each of its deltas the
-	 * part reads, its rows the log holds (deltas.ts loggedRows), each side of news then netted (deltas.ts netted) where it
-	 * holds a row; else each the empty array:
+	 * part reads, its rows the log holds (deltas.ts loggedRows), each side of olds the part claims beside its side of news
+	 * then netted from news's weights where news's image holds its own (deltas.ts nettedRemoved, nettable), so it holds
+	 * the rows the transaction found and left absent, never one it put, and each side of news then netted (deltas.ts
+	 * netted), each where it holds a row; else each the empty array:
 	 *
-	 *   IF <tag> = ANY (__tags) THEN <delta> := <its logged rows>; ...; IF cardinality(<news>) > 0 THEN <news> := <netted>
-	 *     END IF; ELSE <delta> := '{}'; ... END IF;
+	 *   IF <tag> = ANY (__tags) THEN <delta> := <its logged rows>; ...; IF cardinality(<olds>) > 0 THEN <olds> :=
+	 *     <olds netted> END IF; IF cardinality(<news>) > 0 THEN <news> := <netted> END IF; ELSE <delta> := '{}'; ...
+	 *     END IF;
 	 */
 	const claimsOf = (part: JudgePart): PlBlock => {
 		const walkedRows = {
@@ -2259,8 +2434,23 @@ export const addRules = (
 			defined(sideOf.get(delta.name), "a part's delta, a judged table's side").s
 		const [c0, ...cs] = byTable.map(({ t, deltas }): PlStatement => {
 			const claimed = deltas.map(sideOfDelta)
+			const news = claimed.find((side) => side.side === "added")
 			const [first, ...rest] = [
 				...claimed.map((side) => loggedRows(b.schema, log.table, side, walkedRows, tagLiteral(t))),
+				...(news === undefined
+					? []
+					: claimed
+							.filter((side) => side.side === "removed" && nettable(t.relation, news, side))
+							.map((olds): PlStatement => ({
+								kind: "if",
+								branches: [
+									{
+										condition: anyHolds([olds.delta.name]),
+										body: [nettedRemoved(b.schema, t.relation, news, olds)]
+									}
+								],
+								else: []
+							}))),
 				...claimed
 					.filter((side) => side.side === "added")
 					.map((side): PlStatement => ({

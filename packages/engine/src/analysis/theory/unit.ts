@@ -64,7 +64,7 @@ import {
 	type Yields
 } from "#compiler/analysis/theory/query.ts"
 import { successorOf } from "#compiler/analysis/theory/successor.ts"
-import type { DeltaForm } from "#compiler/analysis/theory/upkeep.ts"
+import type { CountedForm, DeltaForm } from "#compiler/analysis/theory/upkeep.ts"
 import { canonicalEquals, canonicalTextOf, refuse } from "#compiler/core/canonical.ts"
 import type { UnitLocality } from "#compiler/core/causes.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
@@ -3594,8 +3594,9 @@ export interface StoredUpkeep {
 	 * holder's rows no rule of its form reads are captured for no upkeep (analysis/theory/upkeep.ts). */
 	readonly sides: ReadonlyArray<RegionSide>
 	/** How its block keeps it (analysis/theory/upkeep.ts): its definition re-derived at the units a write touched, read
-	 * and inserted at the units a founding write founded, or its delta program. */
-	readonly form: UnitForm | FoundedForm | DeltaForm
+	 * and inserted at the units a founding write founded, each group's count moved by the rows a write added and removed
+	 * there, or its delta program. */
+	readonly form: UnitForm | FoundedForm | CountedForm | DeltaForm
 	/** The stored relation's declaration, which a refusal of its upkeep names. */
 	readonly loc: SourceLoc
 }

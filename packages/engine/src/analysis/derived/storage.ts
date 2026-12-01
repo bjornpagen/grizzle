@@ -23,7 +23,12 @@
  *   row of each at a key; or its declared unit is
  *   sealed (schema/own.ts OwnedUnit `sealed`), so every row of every holder at a key is written by the one transaction
  *   that founds the key (analysis/theory/frozen.ts foundedAt), and the upkeep runs at that founding write alone, whose
- *   delta is the whole unit; or, its unit bounding none of these, its upkeep is a delta form that bounds it
+ *   delta is the whole unit; or it counts one relation's rows at its unit, its groups a key of its rows
+ *   (analysis/theory/upkeep.ts countedOf, `UpkeepBound` `counted`), so each row a write adds or removes moves one
+ *   group's count by one, its upkeep one probe and one write of the stored relation's key at each group a write
+ *   touched, where re-deriving the group would count every row of it again (qti-pie's TestTally, each pull's count of
+ *   its tests, at every close and late page); or, its unit bounding none of these, its upkeep is a delta form that
+ *   bounds it
  *   (analysis/theory/upkeep.ts deltaBoundOf, `UpkeepBound` `delta`): checked, its arms joining and negating relations
  *   alone, every rule reached from its head by keys, so a write reads each fact it gains from the rows it wrote outward
  *   and checks each fact it may withdraw at the fact, by probes of keys; or monotone over closed relations, so a
@@ -63,7 +68,7 @@ import {
 	unitKeyed,
 	unitRooted
 } from "#compiler/analysis/theory/unit.ts"
-import type { DeltaBound } from "#compiler/analysis/theory/upkeep.ts"
+import { countedOf, type DeltaBound, type UpkeepBound } from "#compiler/analysis/theory/upkeep.ts"
 import type { CompileError, LiveReason } from "#compiler/core/errors.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { type RelationIdent, StoredRelationName } from "#compiler/core/ids.ts"
@@ -97,13 +102,6 @@ export type DerivedHolding =
 	  }
 	| { readonly kind: "live"; readonly why: LiveReason }
 
-/**
- * How a stored relation's upkeep costs what its delta bounds (see the header): `unit`, by its unit (`deltaBounded`), its
- * unit's key, a root, a key at every read, or a founding write; or `delta`, by its delta form, checked or monotone over
- * closed relations (analysis/theory/upkeep.ts deltaBoundOf), whatever its unit's width, which its upkeep then takes.
- */
-export type UpkeepBound = "unit" | "delta"
-
 /** What a canonical relation's holding is decided over (`derivedHolding`). */
 export interface HoldingInput {
 	readonly owned: Owned
@@ -117,6 +115,9 @@ export interface HoldingInput {
 	 * derived relation's by its admission (ir/unit.ts StoredUnit `declared`), which units are sealed, and the containments
 	 * the schema states, which a read by reference stands on (analysis/theory/unit.ts UnitFacts). */
 	readonly units: UnitFacts
+	/** The keys its definition's rows are proven to have (analysis/derived/analyze.ts DerivedDefinition `read`), each
+	 * by its fields, which every reader reads it by, stored or live. */
+	readonly keys: ReadonlyArray<ReadonlyArray<string>>
 	/** Its derived analysis, run only where it is stored otherwise. */
 	readonly analyze: () => Result.Result<DerivedRelationAnalysis, CompileError>
 	/** How the delta form of a definition, read live, stored at a unit, bounds its upkeep (analysis/theory/upkeep.ts
@@ -164,7 +165,7 @@ export const derivedHolding = (input: HoldingInput): DerivedHolding => {
 	if (unit.kind === "hidden") {
 		return determinedHolding(input, unit)
 	}
-	return keptHolding(input, unit, input.definition, subject.query, input.analyze)
+	return keptHolding(input, unit, input.definition, input.keys, subject.query, input.analyze)
 }
 
 /**
@@ -229,18 +230,19 @@ const determinedHolding = (input: HoldingInput, hidden: HiddenUnit): DerivedHold
 	}
 	return unit.kind !== "unit" || !hidden.fields.every((f) => unit.fields.includes(f))
 		? live({ kind: "notUnitLocal", lacks: hidden.lacks })
-		: keptHolding(input, unit, extension.definition, extension.query, extension.analyze)
+		: keptHolding(input, unit, extension.definition, [], extension.query, extension.analyze)
 }
 
 /**
- * The holding of a definition unit-local at `unit` whose table holds the rows of `rows`, read live as `definition`,
- * analyzed by `analyze`: stored where its upkeep costs what its delta bounds and its table holds its rows, live for the
- * first it lacks.
+ * The holding of a definition unit-local at `unit` whose table holds the rows of `rows`, read live as `definition`, its
+ * rows proven to have `keys` (none known of an extension's before its analysis), analyzed by `analyze`: stored where its
+ * upkeep costs what its delta bounds and its table holds its rows, live for the first it lacks.
  */
 const keptHolding = (
 	input: HoldingInput,
 	unit: StoredHolding,
 	definition: InferredQuery,
+	keys: ReadonlyArray<ReadonlyArray<string>>,
 	rows: QueryDesc,
 	analyze: () => Result.Result<DerivedRelationAnalysis, CompileError>
 ): DerivedHolding => {
@@ -248,7 +250,7 @@ const keptHolding = (
 	if (unit.kind === "unit" && recursive(definition) && !foundedAt(owned, unit.declared.unit)) {
 		return live({ kind: "recursion", unit: unit.declared.unit, fields: unit.fields })
 	}
-	const bound = boundOf(input, unit, definition)
+	const bound = boundOf(input, unit, definition, keys)
 	if (bound.kind === "unbounded") {
 		return live(bound.why)
 	}
@@ -270,16 +272,27 @@ const keptHolding = (
 
 /**
  * How the upkeep of a relation admitted at `unit` over `definition` is bounded (`UpkeepBound`): by its unit where it is
- * (`deltaBounded`), a frozen relation's having no upkeep; else by its delta form where it bounds it
- * (analysis/theory/upkeep.ts deltaBoundOf); else unbounded, its upkeep re-deriving its whole declared unit at every
- * write of it, with why its delta form is no checked one.
+ * frozen, having no upkeep, or founded, its one founding write writing every row at a key; else by its count's form
+ * where it is a count of one relation's rows at the unit, its groups holding a key `keys` proves (analysis/theory/upkeep.ts
+ * countedOf), each written row moving
+ * one group's count by one, where a unit's upkeep would count each group a write touched again; else by its unit where
+ * its reads bound it there (`deltaBounded`); else by its delta form where it bounds it (upkeep.ts deltaBoundOf); else
+ * unbounded, its upkeep re-deriving its whole declared unit at every write of it, with why its delta form is no checked
+ * one.
  */
 const boundOf = (
 	input: HoldingInput,
 	unit: StoredHolding,
-	definition: InferredQuery
+	definition: InferredQuery,
+	keys: ReadonlyArray<ReadonlyArray<string>>
 ): { readonly kind: UpkeepBound } | { readonly kind: "unbounded"; readonly why: LiveReason } => {
-	if (unit.kind !== "unit" || deltaBounded(input.owned, unit, input.known, definition)) {
+	if (unit.kind !== "unit" || foundedAt(input.owned, unit.declared.unit)) {
+		return { kind: "unit" }
+	}
+	if (countedOf(definition, input.known, keys) !== undefined) {
+		return { kind: "counted" }
+	}
+	if (deltaBounded(unit, input.known, definition)) {
 		return { kind: "unit" }
 	}
 	const c = input.deltaBound(definition, unit)
@@ -305,19 +318,15 @@ const boundOf = (
  * header), its region (analysis/theory/unit.ts StoredUpkeep) the keys a write touched at the unit's width: its unit's
  * key wider than its declared unit's and its definition rooted at it (unit.ts unitRooted), so it reads the root's rows at
  * each and one row of every other holder for each; or every read of a holder at a declared key of it, a primary key or
- * any other, that the unit's variables bind (unit.ts unitKeyed), so it reads at most one row of each; or its declared
- * unit is founded (analysis/theory/frozen.ts foundedAt), so the one write that runs its upkeep at a key wrote every row
- * there.
+ * any other, that the unit's variables bind (unit.ts unitKeyed), so it reads at most one row of each.
  */
 const deltaBounded = (
-	owned: Owned,
 	unit: StoredUnit,
 	known: ReadonlyMap<string, TheoryRelation>,
 	definition: InferredQuery
 ): boolean =>
 	(unit.fields.length > unit.declared.fields.length && unitRooted(definition, known, unit)) ||
-	unitKeyed(definition, known, unit) ||
-	foundedAt(owned, unit.declared.unit)
+	unitKeyed(definition, known, unit)
 
 /**
  * Whether `definition` recurses, in its own stages or a query it imports at any depth: a recursion over a unit no

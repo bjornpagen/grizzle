@@ -1418,9 +1418,14 @@ migration's data step, the one writer that removes or updates a sealed row, is f
 makes the relation its definition's rows again by one MERGE of its table, so no capture writes a sealed row's removal.
 A read of sealed content at a key no such row reaches is live (`reference`).
 
-Its upkeep costs what a write's delta bounds, never its whole unit: its unit is wider than the declared unit and one
-read of it roots the others by their keys, or its unit binds a key of every relation it reads, or its declared unit is
-sealed and its one founding write the upkeep's; or else its upkeep is a delta form whatever the width of its unit:
+Its upkeep costs what a write's delta bounds, never its whole unit: its declared unit is sealed and its one founding
+write the upkeep's; or it counts one relation's rows at its unit, its groups a key it provably has (`r.match(PullTest,
+{ store, source, test }).find({ store, source, n: r.count() })`, every field the match binds a variable of its own and
+no condition stated), so each row a write adds or removes moves one group's count by one, and its upkeep adds a group's
+added rows to its count, inserting the group where it held none, takes its removed rows from it, and deletes a group
+it left at zero, one probe of the table's key and one write of it for each group a write touched, never a count of the
+group again; or its unit is wider than the declared unit and one read of it roots the others by their keys, or its unit
+binds a key of every relation it reads; or else its upkeep is a delta form whatever the width of its unit:
 checked, every rule a join of relations reached from its head by keys, or by seeks, an existence test of one relation at
 the fields the head binds, one descent of an index and at most one range of one more column, each changed row of it
 naming its one fact by keys (a sitting holding an unprocessed attempt, a session whose control lies above its counted
@@ -1463,7 +1468,9 @@ definition.
 - **When its rows are written.** At COMMIT, where the rule judge runs: for each unit whose rows a transaction wrote,
   on either side of every relation its definition reads, the judge deletes the stored rows there its definition no
   longer delivers and inserts the ones it delivers anew, two statements over the rows the transaction wrote, its work
-  the written units' and never the table's. Before any of them reads a row, the judge borrows each of those units
+  the written units' and never the table's; a count's upkeep updates each written group's count in place. The rows a
+  transaction removed are those it found and left absent: a row it put and removed again, or removed and put back,
+  is none. Before any of them reads a row, the judge borrows each of those units
   exclusively, one lock a unit key, every one in one statement in the order of their ids ([Units](#units)), so no two
   transactions keep one unit at once, whatever level they run at and wherever they come from: a READ COMMITTED
   transaction then reads every row of the unit that any earlier writer committed, and two writers of one learner's

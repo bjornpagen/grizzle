@@ -6,6 +6,7 @@
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option } from "effect"
+import type { UpkeepBound } from "#compiler/analysis/theory/upkeep.ts"
 import type { UncheckedDelta } from "#compiler/core/causes.ts"
 import type { SchemaArtifacts } from "#compiler/program/schema.ts"
 import { Type } from "#compiler/public/compute.ts"
@@ -669,7 +670,7 @@ export const deltaSchemaOf = (shape: Shape) =>
 export type Holding =
 	| {
 			readonly kind: "stored"
-			readonly bound: "unit" | "delta"
+			readonly bound: UpkeepBound
 			readonly loss: "checked" | "unit" | "closed" | "none"
 	  }
 	| { readonly kind: "unbounded"; readonly delta: UncheckedDelta["reason"] }

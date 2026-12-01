@@ -6,7 +6,9 @@
  * touched alone, and some read of it, its root, binding with the unit a key of every other read, so that re-derivation
  * reads the root's rows and one row of each other relation for each, or its key holding a key of every relation it
  * reads, so its upkeep reads one row of each at a key (or
- * the declared unit sealed at founding, which no unit of the box is), or else its delta form checked, each fact a write
+ * the declared unit sealed at founding, which no unit of the box is), or it counts one relation's rows at its unit, each
+ * group one fact, so its upkeep moves each group's count by the rows a write added and removed there
+ * (analysis/theory/upkeep.ts countedOf), or else its delta form checked, each fact a write
  * withdraws read at the fact or from its table past its unit, or monotone over closed relations, a write that removes
  * no row only gaining facts (analysis/theory/upkeep.ts deltaBoundOf), and its table can hold its rows;
  * live otherwise, by the first condition of unit-locality it lacks, for its upkeep, which would re-derive the whole
@@ -69,6 +71,7 @@ type StorageFeature =
 	| "live for its borrow, no unit declared"
 	| "live for its borrow, a unit wider than its own"
 	| "live for its upkeep, a fold or a query of several rules"
+	| "stored by its count's form"
 	| "stored by its checked delta form"
 	| "stored as monotone over closed relations"
 	| "live for its recursion, under no founded unit"
@@ -90,7 +93,7 @@ export const aDerivedRelationIsStoredExactlyWhereItsDefinitionIsUnitLocalWithinO
 			"stored self-placed",
 			"live hidden",
 			"stored hidden",
-			"live counted by document",
+			"stored counted by document",
 			"live counted across documents",
 			"live joined across documents",
 			"stored negated within",
@@ -118,6 +121,7 @@ export const aDerivedRelationIsStoredExactlyWhereItsDefinitionIsUnitLocalWithinO
 			"live for its borrow, no unit declared",
 			"live for its borrow, a unit wider than its own",
 			"live for its upkeep, a fold or a query of several rules",
+			"stored by its count's form",
 			"stored by its checked delta form",
 			"stored as monotone over closed relations",
 			"live for its recursion, under no founded unit",
@@ -182,6 +186,9 @@ export const aDerivedRelationIsStoredExactlyWhereItsDefinitionIsUnitLocalWithinO
 				}
 				if (expected.kind === "live" && expected.lacks === "unboundedUpkeep") {
 					c.note("live for its upkeep, a fold or a query of several rules")
+				}
+				if (expected.kind === "stored" && expected.bound === "counted") {
+					c.note("stored by its count's form")
 				}
 				if (expected.kind === "stored" && expected.bound === "delta") {
 					c.note(
@@ -432,16 +439,23 @@ export const aDerivedRelationIsStoredExactlyWhereItsDefinitionIsUnitLocalWithinO
 			},
 			{
 				file: "packages/engine/src/analysis/derived/storage.ts",
-				original:
-					"\tunitKeyed(definition, known, unit) ||\n\tfoundedAt(owned, unit.declared.unit)\n",
-				replacement: "\tunitKeyed(definition, known, unit) ||\n\ttrue\n",
+				original: '\tif (unit.kind !== "unit" || foundedAt(input.owned, unit.declared.unit)) {\n',
+				replacement: '\tif (unit.kind !== "unit" || true) {\n',
 				why: "Every declared unit read as sealed at founding: a relation over a unit later writes add to stored at the whole unit, its upkeep re-deriving the unit at each of them."
 			},
 			{
 				file: "packages/engine/src/analysis/derived/storage.ts",
-				original: "\tunitKeyed(definition, known, unit) ||\n",
-				replacement: "",
+				original:
+					"\t(unit.fields.length > unit.declared.fields.length && unitRooted(definition, known, unit)) ||\n\tunitKeyed(definition, known, unit)\n",
+				replacement:
+					"\t(unit.fields.length > unit.declared.fields.length && unitRooted(definition, known, unit))\n",
 				why: "A relation whose unit key holds a key of every relation it reads kept live, though its upkeep reads one row of each at a key: each place no link leaves under the unit of the document and its place, as rewrite-checks' XsView over T1(doc) under its document, is read through its definition by every reader."
+			},
+			{
+				file: "packages/engine/src/analysis/derived/storage.ts",
+				original: "\tif (countedOf(definition, input.known, keys) !== undefined) {\n",
+				replacement: "\tif (false) {\n",
+				why: "A count of one relation's rows at its unit kept live for its upkeep, though each row a write adds or removes moves one group's count by one: each document's count of places live, as qti-pie's TestTally, each pull's count of its tests, was recounted at every close and late page."
 			},
 			{
 				file: "packages/engine/src/analysis/derived/storage.ts",

@@ -1136,6 +1136,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 					definition: reading,
 					known,
 					units,
+					keys: definition.read.keys.map((k) => k.fields),
 					analyze: () => analyzeDerivedRelation(this, subject, definition),
 					deltaBound: (admitted, unit) =>
 						deltaBoundOf({

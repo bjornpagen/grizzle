@@ -34,14 +34,15 @@ const Answer = relation("Answer", { child: int4, s: int4, n: int4 }, ["child", "
 const Base = schema("UpkeepBound", [Enrolled, Session, Answer], [unit("Learner", { child: int4 })])
 
 /**
- * Each session's answers counted: stored (analysis/derived/storage.ts), its definition unit-local in the learner's unit
- * and its unit, (child, s), wider than the learner's, so its upkeep re-derives the sessions a write touched alone.
+ * Each session's last answer: stored (analysis/derived/storage.ts), its definition unit-local in the learner's unit and
+ * its unit, (child, s), wider than the learner's, so its upkeep re-derives the sessions a write touched alone, deleting
+ * the session's stale row and inserting its new last answer.
  */
-const SessionCount = derived(
-	"SessionCount",
+const SessionLast = derived(
+	"SessionLast",
 	query(Base).rule((r) => {
 		const { child, s, n } = v(Answer, "a")
-		return r.match(Answer, { child, s, n }).find({ child, s, answers: r.count() })
+		return r.match(Answer, { child, s, n }).find({ child, s, last: r.max(n) })
 	})
 )
 
@@ -61,8 +62,9 @@ const Answered = derived(
 )
 
 /**
- * Each learner's answers counted: live (LiveReason `unboundedUpkeep`), a fold at (child), the learner's own unit, which
- * no delta form reads, so an upkeep of it would re-derive the learner's whole history at each answer.
+ * Each learner's answers counted, a fold at (child), the learner's own unit: stored by its count's form
+ * (analysis/theory/upkeep.ts countedOf), each answer added to its learner's count, one probe and one write of Tally's key,
+ * where an upkeep re-deriving the unit would read the learner's whole history at each answer.
  */
 const Tally = derived(
 	"Tally",
@@ -73,19 +75,32 @@ const Tally = derived(
 )
 
 /**
+ * Each learner's answers' numbers summed: live (LiveReason `unboundedUpkeep`), a fold at (child), the learner's own unit,
+ * which no delta form reads and no count's form keeps, so an upkeep of it would re-derive the learner's whole history at
+ * each answer.
+ */
+const Total = derived(
+	"Total",
+	query(Base).rule((r) => {
+		const { child, s, n } = v(Answer, "a")
+		return r.match(Answer, { child, s, n }).find({ child, total: r.sum(n) })
+	})
+)
+
+/**
  * A rule over each, each a containment of a selected side, which the judge probes key by key over closed relations
- * (laws/model/plan.ts containmentDischarge): every counted session is a session, read over SessionCount's side of news,
+ * (laws/model/plan.ts containmentDischarge): every session's last answer is a session's, read over SessionLast's side of news,
  * which its upkeep's INSERT fills inside the judge; and every learner who answered is enrolled, read over Answered's
  * side of news, which its upkeep's INSERT fills where the answer is the learner's first.
  */
 const UpkeepBound = schema.extend(
 	[Base],
 	"UpkeepBound_1",
-	[SessionCount, Answered, Tally],
+	[SessionLast, Answered, Tally, Total],
 	[
 		contained(
 			on(
-				select(SessionCount, (c) => c.ge(c.answers, 1n)),
+				select(SessionLast, (c) => c.ge(c.last, 1)),
 				"child",
 				"s"
 			),
@@ -132,7 +147,10 @@ export const upkeepGen: Gen<UpkeepCase> = (s) => ({
 	answers: s.draw(element([1, 3] as const))
 })
 
-export type UpkeepFeature = "the stored relation's upkeep ran" | "Answered's upkeep ran"
+export type UpkeepFeature =
+	| "the stored relation's upkeep ran"
+	| "Answered's upkeep ran"
+	| "Tally's count's upkeep ran"
 
 /** The statements that store learner 1's sessions `from` to `to`, each with `answers` answers, numbered 1 up. */
 const sessionsSql = (installed: Installed, from: number, to: number, answers: number) => {
@@ -147,8 +165,9 @@ const sessionsSql = (installed: Installed, from: number, to: number, answers: nu
 /**
  * The judge's work at COMMIT of a write of one answer, a fresh one of session 1, measured on `session` in a transaction
  * rolled back, before the judge reads its deltas (test/support/judge.ts judgeRun): each statement the judge runs over
- * them, SessionCount's upkeep's DELETE and INSERT, run as phase A runs them, and each rule's probe over a delta holding a
- * row, Answer's side of news or SessionCount's, which the upkeep's INSERT filled, with its work (`scannedWork`).
+ * them, SessionLast's upkeep's DELETE and INSERT and Tally's move of its learner's count, run as phase A runs them,
+ * and each rule's probe over a delta holding a row, Answer's side of news or SessionLast's, which the upkeep's INSERT
+ * filled, with its work (`scannedWork`).
  */
 const answerWork = (installed: Installed, session: RawSession, answers: number) =>
 	Effect.gen(function* () {
@@ -221,9 +240,10 @@ const heldToTheBound = (
  * One case on a fresh clone, in one session: learner 1 enrolled with `few` sessions of `answers` answers, committed, and
  * the judge's work at a fresh answer's COMMIT measured (`answerWork`); then `more` sessions of `answers` answers added
  * to the same learner, committed, and the work measured again. Each statement reads the same rows both times:
- * SessionCount's upkeep re-derives the one session the answer touched, at (child, s), never the learner's other
- * sessions, and Answered's upkeep reads the answer and Answered's row at the learner by its key, never the
- * learner's history; an upkeep of Tally, at (child), would read every answer of the learner, which `more` adds to.
+ * SessionLast's upkeep re-derives the one session the answer touched, at (child, s), never the learner's other
+ * sessions; Answered's upkeep reads the answer and Answered's row at the learner by its key, never the learner's
+ * history; and Tally's adds the answer to its learner's count by one probe of its key, where re-deriving it at (child)
+ * would read every answer of the learner, which `more` adds to.
  */
 export const runUpkeep = (
 	installed: Installed,
@@ -250,7 +270,7 @@ export const runUpkeep = (
 			`${Formatter.format(d)}: each statement the judge runs at an answer's COMMIT does the same work beside ${d.few} sessions of the learner and beside ${d.few + d.more}, beside ${background} other learners`
 		)
 		if (
-			Arr.some(few, (p) => p.statement.kind === "upkeep" && p.statement.relation === "SessionCount")
+			Arr.some(few, (p) => p.statement.kind === "upkeep" && p.statement.relation === "SessionLast")
 		) {
 			c.note("the stored relation's upkeep ran")
 		}
@@ -258,6 +278,9 @@ export const runUpkeep = (
 			Arr.some(few, (p) => p.statement.kind === "upkeep" && p.statement.relation === "Answered")
 		) {
 			c.note("Answered's upkeep ran")
+		}
+		if (Arr.some(few, (p) => p.statement.kind === "upkeep" && p.statement.relation === "Tally")) {
+			c.note("Tally's count's upkeep ran")
 		}
 	})
 
