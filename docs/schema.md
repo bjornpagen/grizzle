@@ -1978,8 +1978,13 @@ the call checks `cs`'s schema a level of the bound's least level, the one level 
 `Qti`'s relations whole under their names, so `ledgerWrite(role)` admits a role that holds `Qti` whole, a full role
 over it or over a level above it; `AnyRole` is the weakest bound, which knows no level. Over a built role the call is
 checked against the role itself: a ChangeSet over a schema that is none of the role's levels is refused,
-`Refusal<"ChangeSet.over takes a ChangeSet over a level of its role">`. A union or a sequence of ChangeSets over a
-role parameter waits on it as union's does, so build the program over its level and take it over the role last.
+`Refusal<"ChangeSet.over takes a ChangeSet over one of its target's levels">`. A union or a sequence of ChangeSets
+over a role parameter waits on it as union's does, so build the program over its level and take it over the role last.
+
+`ChangeSet.over` takes any level, a schema or a fragment as well as a role: it is the one spelling of a lift. Two
+ChangeSets over sibling levels, neither a level of the other, are refused by `union`; taking one over a schema both
+are levels of names their common level, `ChangeSet.union(ChangeSet.over(Both, a), b)`. A workload over a schema already
+accepts a ChangeSet over any of its levels, so a program served there needs no lift.
 
 ## Fragments
 

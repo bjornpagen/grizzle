@@ -96,8 +96,8 @@ import type {
 import type {
 	AnyRole,
 	AnyWorld,
-	RoleLeastOf,
-	RoleLeastStated,
+	LevelLeastOf,
+	LevelLeastStated,
 	WorldUnwrittenFields,
 	WritableNameOf,
 	WriteListOf
@@ -1546,19 +1546,17 @@ export type ArraysOf<X> =
 		: unknown
 
 /**
- * One op's facts in F checked against the array members A of that op: each relation's checked as the op checks its own
+ * One op's facts in F checked against the slots A of that op: each relation's checked as the op checks its own
  * (MemberFit), exactly an arm of its row type each, no field beyond it, and, Keyed, an insert's and a put's, no two
- * literal facts at one primary key (MemberCheck), a delete's at no key (DeletedCheck); a member's relation F leaves out
- * required at its row type; and a key naming no array member's relation of the op refused. A member's relation and row
- * are read off its ArrayFacts by key (FactsRelation, FactsRow), never bound by matching it: a bound relation and row
- * are instantiated again, whole, in the branch that reads them, a relation's every field with it, for each relation the
+ * literal facts at one primary key (MemberCheck), a delete's at no key (DeletedCheck); a slot's relation F leaves out is
+ * no facts, as an empty array is; and a key naming no slot's relation of the op refused. A slot's relation and row are
+ * read off its ArrayFacts by key (FactsRelation, FactsRow), never bound by matching it: a bound relation and row are
+ * instantiated again, whole, in the branch that reads them, a relation's every field with it, for each relation the
  * facts name.
  */
 type OpFactsCheck<F, A, Keyed extends boolean> = {
-	readonly [N in keyof A | keyof F]: N extends keyof A
-		? N extends keyof F
-			? MemberFit<F[N], FactsRow<A[N]>, FactsRelation<A[N]>, Keyed>
-			: ReadonlyArray<FactsRow<A[N]>>
+	readonly [N in keyof F]: N extends keyof A
+		? MemberFit<F[N], FactsRow<A[N]>, FactsRelation<A[N]>, Keyed>
 		: Refusal<"a served ChangeSet's facts name, under each op, only the relations of its array members of that op">
 }
 
@@ -1572,17 +1570,15 @@ export type FactsRow<A> = A["row" & keyof A]
 type KeyedOp<Op> = Op extends "delete" ? false : true
 
 /**
- * What a served member's facts F must be for the array members A: under each op of A, an array under each relation of
- * that op's members, checked as insert, delete and put check their own (OpFactsCheck); an op F leaves out required; and
- * a key naming no op of an array member refused, as the engine refuses one (runtime/write/members.ts memberFactsOf), so
- * a misspelt op or relation drops no rows. F is inferred from the facts alone, apart from their rows' types, as
- * insert's members are, and checked here after.
+ * What a served member's facts F must be for the slots A: under each op of A it names, an array under each relation of
+ * that op's slots it names, checked as insert, delete and put check their own (OpFactsCheck); an op or a relation F
+ * leaves out is no facts, as an empty array is; and a key naming no op of a slot refused, as the engine refuses one
+ * (runtime/write/members.ts memberFactsOf), so a misspelt op or relation drops no rows. F is inferred from the facts
+ * alone, apart from their rows' types, as insert's members are, and checked here after.
  */
 export type FactsCheck<F, A> = {
-	readonly [Op in keyof A | keyof F]: Op extends keyof A
-		? Op extends keyof F
-			? OpFactsCheck<F[Op], A[Op], KeyedOp<Op>>
-			: OpFactsCheck<unknown, A[Op], KeyedOp<Op>>
+	readonly [Op in keyof F]: Op extends keyof A
+		? OpFactsCheck<F[Op], A[Op], KeyedOp<Op>>
 		: Refusal<"a served ChangeSet's facts name only the ops of its array members: insert, put and delete">
 }
 
@@ -1859,11 +1855,11 @@ type LevelCheck<H> = [H] extends [never]
 	? Refusal<"the ChangeSets' schemas are not levels of one another">
 	: unknown
 
-/** A ChangeSet over S taken over the role whose least level is X (ChangeSet.over): S is one of X's levels. */
+/** A ChangeSet over S taken over the level whose least level is X (ChangeSet.over): S is one of X's levels. */
 type OverCheck<X, S> =
 	IsLevelOf<X, S> extends true
 		? unknown
-		: Refusal<"ChangeSet.over takes a ChangeSet over a level of its role">
+		: Refusal<"ChangeSet.over takes a ChangeSet over one of its target's levels">
 
 /** Whether two read-backs' rows are of one type: each assignable to the other. */
 type SameRows<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
@@ -1936,17 +1932,19 @@ export interface ChangeSetConstructor {
 		A1 | A2
 	>
 	/**
-	 * A ChangeSet over a level of a role, as one over the role: the empty ChangeSet over `role` unioned with `cs`, its
-	 * strata, parameters, writes and read-backs `cs`'s, as union builds it. The role may be a parameter, for a program a
-	 * library applies through whatever role over its level it is given, bounded by that level,
+	 * A ChangeSet over a level of X, as one over X, a schema, a fragment or a role: the empty ChangeSet over `level` unioned
+	 * with `cs`, its strata, parameters, writes and read-backs `cs`'s, as union builds it. It is the one spelling of a
+	 * lift, and the one way to name the common level of two ChangeSets over sibling levels, neither a level of the other,
+	 * which union refuses: `ChangeSet.union(ChangeSet.over(Both, a), b)`. The target may be a parameter, for a program a
+	 * library applies through whatever role or schema over its level it is given, bounded by that level,
 	 * `<W extends RoleOver<typeof Level>>(role: W) => ChangeSet.over(role, program)`: the call checks `cs`'s schema a
-	 * level of the bound's least level (Least, read off the bound's `least` member, RoleLeastStated), the one level the
-	 * call knows, where union's HigherLevel waits on the parameter; over a built role, a level of the role itself, so a
-	 * role of which it is no level is refused (OverCheck). A union or sequence of ChangeSets over a role parameter waits on
-	 * it as union's does, so a library builds its program over its level and takes it over the role last.
+	 * level of the bound's least level (Least, read off the bound's `least` member, LevelLeastStated), the one level the
+	 * call knows, where union's HigherLevel waits on the parameter; over a built level, a level of that level itself, so
+	 * a target of which it is no level is refused (OverCheck). A union or sequence of ChangeSets over a parameter waits
+	 * on it as union's does, so a library builds its program over its level and takes it over the target last.
 	 */
 	over<
-		W extends AnyRole,
+		W extends AnySchema | AnyFragment | AnyRole,
 		S,
 		P,
 		Wr extends string,
@@ -1957,8 +1955,8 @@ export interface ChangeSetConstructor {
 		A,
 		Least extends AnySchema | AnyFragment = never
 	>(
-		role: W & RoleLeastStated<Least>,
-		cs: ChangeSetOf<S, P, Wr, R, C, D, L, A> & OverCheck<RoleLeastOf<W, Least>, S>
+		level: W & LevelLeastStated<Least>,
+		cs: ChangeSetOf<S, P, Wr, R, C, D, L, A> & OverCheck<LevelLeastOf<W, Least>, S>
 	): ChangeSetOf<W, P, Wr, R, C, D, L, A>
 	/**
 	 * Strata: b is evaluated against the state a produced. The result is over the higher of the two schemas, each of

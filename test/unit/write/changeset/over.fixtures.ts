@@ -19,14 +19,16 @@ const Elsewhere = schema("Elsewhere", [Note], [])
 /**
  * What a program is taken over: RootWriter and GradedWriter, full roles over Root and Graded; SittingWriter, a role over
  * Graded holding Root's relation alone, whose levels are Root's; ElsewhereWriter, a full role over a schema of which
- * neither program's is a level; and Root itself, a schema, which is no role.
+ * neither program's is a level; Root and Graded themselves, schemas; and Sitting, a relation, which is no level.
  */
 const overs = [
 	"RootWriter",
 	"GradedWriter",
 	"SittingWriter",
 	"ElsewhereWriter",
-	"Root itself"
+	"Root itself",
+	"Graded itself",
+	"Sitting, a relation"
 ] as const
 export type Over = (typeof overs)[number]
 
@@ -39,7 +41,9 @@ const values: { readonly [O in Over]: unknown } = {
 	ElsewhereWriter: role(Elsewhere, "elsewhere_writer", wholeEntriesOf(Elsewhere), {
 		insert: ["Note"]
 	}),
-	"Root itself": Root
+	"Root itself": Root,
+	"Graded itself": Graded,
+	"Sitting, a relation": Sitting
 }
 
 /** The level a program is written over. */
@@ -52,19 +56,22 @@ const programs: { readonly [L in ProgramLevel]: ChangeSetValue } = {
 }
 
 /**
- * The engine's level rule for a role, as the specification states it (docs/schema.md "A program over whatever role it is
- * given"): each role's levels among the programs', a full role's base and every level below it, a role holding a lower
- * level whole that level and every level below it; none for a schema, which is no role.
+ * The engine's level rule, as the specification states it (docs/schema.md "A program over whatever role it is given"):
+ * each target's levels among the programs', a schema's itself and every level below it, a full role's base and every
+ * level below it, a role holding a lower level whole that level and every level below it; none for a relation, which
+ * is no level.
  */
 export const levelsOf = (over: Over): ReadonlyArray<ProgramLevel> => {
 	switch (over) {
 		case "RootWriter":
 		case "SittingWriter":
+		case "Root itself":
 			return ["Root"]
 		case "GradedWriter":
+		case "Graded itself":
 			return ["Graded", "Root"]
 		case "ElsewhereWriter":
-		case "Root itself":
+		case "Sitting, a relation":
 			return []
 	}
 }
@@ -75,20 +82,20 @@ export interface OverCase {
 	readonly program: ProgramLevel
 }
 
-/** Every role and value under every program: 5 × 2 cases. */
+/** Every target under every program: 7 × 2 cases. */
 export const overCaseGen: Gen<OverCase> = (source) => ({
 	over: source.draw(element(overs)),
 	program: source.draw(element(levels))
 })
 
-/** The case's program taken over its role (ChangeSet.over). */
+/** The case's program taken over its target (ChangeSet.over). */
 export const overOf = (c: OverCase): ChangeSetValue =>
 	ChangeSet.over(values[c.over], programs[c.program])
 
-/** The case's program unioned with the empty ChangeSet over its role: what ChangeSet.over is. */
+/** The case's program unioned with the empty ChangeSet over its target: what ChangeSet.over is. */
 export const unionOf = (c: OverCase): ChangeSetValue =>
 	ChangeSet.union(ChangeSet.empty(values[c.over]), programs[c.program])
 
-/** Whether a ChangeSet is over the case's role itself: the level it is built over is the role's value. */
-export const isOverItsRole = (c: OverCase, cs: ChangeSetValue): boolean =>
+/** Whether a ChangeSet is over the case's target itself: the level it is built over is the target's value. */
+export const isOverItsTarget = (c: OverCase, cs: ChangeSetValue): boolean =>
 	changeSetState(cs)?.over.value === values[c.over]

@@ -399,7 +399,7 @@ export interface AnyRole extends Built {
  * A role of which L is a level: the bound of a role parameter, for a program over L applied through whatever role over
  * L it is given, `<W extends RoleOver<typeof Level>>(role: W) => ChangeSet.over(role, program)`. It holds L's relations
  * whole under their names, as a full role over L or over a level above it does (WholeEntries), and states L as its least
- * level, the level a call of ChangeSet.over over the parameter checks the program's schema against (RoleLeastStated):
+ * level, the level a call of ChangeSet.over over the parameter checks the program's schema against (LevelLeastStated):
  * the one level the call knows. AnyRole is the weakest bound, which states none, so no program's schema is a level of a
  * parameter it bounds.
  */
@@ -409,17 +409,19 @@ export interface RoleOver<L extends AnySchema | AnyFragment> extends AnyRole {
 }
 
 /**
- * What ChangeSet.over infers a role's least level Least from: the `least` member a role parameter's bound states
- * (RoleOver), which the parameter's type reads from its constraint. A built role states none, so Least is inferred from
- * none and stays never. `kind`, a member every role has, keeps it no weak type.
+ * What ChangeSet.over infers its target's least level Least from: the `least` member a parameter's bound states
+ * (RoleOver, schema.ts SchemaOver), which the parameter's type reads from its constraint. A built schema, fragment or
+ * role states none, so Least is inferred from none and stays never. `kind`, a member every level has, keeps it no weak
+ * type.
  */
-export interface RoleLeastStated<Least> {
-	readonly kind: "role"
+export interface LevelLeastStated<Least> {
+	readonly kind: "schema" | "fragment" | "role"
 	readonly [least]?: Least | undefined
 }
 
-/** A role's least level: the role itself where it states none, a built role; its bound's level where it is a parameter. */
-export type RoleLeastOf<W, Least> = [Least] extends [never] ? W : Least
+/** A level's least level: the level itself where it states none, a built one; its bound's level where it is a
+ * parameter. */
+export type LevelLeastOf<X, Least> = [Least] extends [never] ? X : Least
 
 /**
  * A role over Base named Name: its relations, the base's laws it keeps, and its insert and write lists, as written. A

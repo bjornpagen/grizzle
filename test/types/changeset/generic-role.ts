@@ -73,7 +73,7 @@ type Verdict =
 const admitted: Verdict = { kind: "admitted" }
 const notALevel: Verdict = {
 	kind: "refusal",
-	refusal: "ChangeSet.over takes a ChangeSet over a level of its role"
+	refusal: "ChangeSet.over takes a ChangeSet over one of its target's levels"
 }
 
 /** A level's levels: itself and every level below it. */
@@ -188,7 +188,9 @@ const cellLines = (c: GenericRoleCell, at: number): ReadonlyArray<string> => {
 /**
  * The schema every cell reads: Root, holding Sitting; Graded over it, holding Gradebook; Elsewhere, a schema of its own
  * holding Note; a full role over each, and SittingWriter, a role over Graded holding Sitting alone; a program over Root
- * writing Sitting and one over Graded writing Gradebook. Beside them, a schema taken as a role, refused: it is no role.
+ * writing Sitting and one over Graded writing Gradebook. Beside them, a program taken over a schema, as ChangeSet.over
+ * takes any level: over Root itself and over Graded, a schema it is a level of, admitted and over that schema; Graded's
+ * program over Root, of which Graded is no level, refused.
  */
 const genericRoleHeader = (): ReadonlyArray<string> => [
 	'export const Sitting = relation("Sitting", { number: natural }, ["number"])',
@@ -203,8 +205,10 @@ const genericRoleHeader = (): ReadonlyArray<string> => [
 	'export const ElsewhereWriter = role(Elsewhere, "elsewhere_writer", wholeEntriesOf(Elsewhere), { insert: ["Note"] })',
 	"export const overRoot = ChangeSet.empty(Root).insert(Sitting, [])",
 	"export const overGraded = ChangeSet.empty(Graded).insert(Gradebook, [])",
-	"// @ts-expect-error -- refused: a schema taken over itself as a role, which it is not",
-	"export const overSchema = ChangeSet.over(Root, overRoot)",
+	"export const overRootItself: ChangeSet<typeof Root, unknown, \"Sitting\"> = ChangeSet.over(Root, overRoot)",
+	"export const overGradedSchema: ChangeSet<typeof Graded, unknown, \"Sitting\"> = ChangeSet.over(Graded, overRoot)",
+	`// @ts-expect-error -- refusal: ${notALevel.kind === "refusal" ? notALevel.refusal : ""}`,
+	"export const overRootSchema = ChangeSet.over(Root, overGraded)",
 	""
 ]
 

@@ -1726,24 +1726,28 @@ const unionOf = <S, P, W extends string, Rd, Done extends Strata, Last extends S
 }
 
 /**
- * ChangeSet.over(role, cs): `cs` taken over `role`, the empty ChangeSet over the role unioned with it (`unionOf`), so its
- * strata, parameters and read-backs are `cs`'s and the role is the higher of the two: refused where `role` is no role,
- * or `cs`'s schema none of its levels (schema/level.ts isLevelOver), as its type refuses it (types/changeset OverCheck).
+ * ChangeSet.over(level, cs): `cs` taken over `level`, a schema, a fragment or a role, the empty ChangeSet over it unioned
+ * with `cs` (`unionOf`), so its strata, parameters and read-backs are `cs`'s and the level is the higher of the two:
+ * refused as malformed where `level` is none of the three, and refused where `cs`'s schema is none of its levels
+ * (schema/level.ts isLevelOver), as its type refuses it (types/changeset OverCheck).
  */
 const overOf = <S, P, W extends string, Rd, Done extends Strata, Last extends Stratum, A>(
-	role: unknown,
+	target: unknown,
 	cs: unknown,
 	extra: ReadonlyArray<unknown>
 ): ChangeSetOf<S, P, W, Rd, never, Done, Last, A> & SchemaMember => {
 	const label = "ChangeSet.over"
-	const level = builtOverOf(role)
-	if (level?.kind !== "role") {
-		throw malformed(label, "a role built by role(...)")
+	const level = builtOverOf(target)
+	if (level === undefined) {
+		throw malformed(
+			label,
+			"a schema built by schema(...) or schema.extend(...), a fragment built by fragment(...), or a role built by role(...)"
+		)
 	}
 	if (!isLevelOver(stateOf(cs, label).over, level)) {
-		throw builderRefusal(label, "ChangeSet.over takes a ChangeSet over a level of its role")
+		throw builderRefusal(label, "ChangeSet.over takes a ChangeSet over one of its target's levels")
 	}
-	return unionOf(label, emptyOf(role, []), cs, extra)
+	return unionOf(label, emptyOf(target, []), cs, extra)
 }
 
 /** ChangeSet.sequence(a, b): b evaluated against the state a produced, its strata after a's, its bindings to rows with
@@ -1771,7 +1775,7 @@ const sequenceOf = <S, P, W extends string, Rd, Done extends Strata, Last extend
 const constructors: ChangeSetConstructor = {
 	empty: (schema, ...extra: ReadonlyArray<unknown>) => emptyOf(schema, extra),
 	union: (a, b, ...extra: ReadonlyArray<unknown>) => unionOf("ChangeSet.union", a, b, extra),
-	over: (role, cs, ...extra: ReadonlyArray<unknown>) => overOf(role, cs, extra),
+	over: (level, cs, ...extra: ReadonlyArray<unknown>) => overOf(level, cs, extra),
 	sequence: (a, b, ...extra: ReadonlyArray<unknown>) => sequenceOf(a, b, extra)
 }
 export const changeSets: ChangeSetConstructor = Object.freeze(constructors)
@@ -1781,7 +1785,7 @@ export const changeSets: ChangeSetConstructor = Object.freeze(constructors)
 interface ChangeSetOver {
 	empty(schema: unknown, ...extra: ReadonlyArray<unknown>): ChangeSetValue
 	union(a: unknown, b: unknown, ...extra: ReadonlyArray<unknown>): ChangeSetValue
-	over(role: unknown, cs: unknown, ...extra: ReadonlyArray<unknown>): ChangeSetValue
+	over(level: unknown, cs: unknown, ...extra: ReadonlyArray<unknown>): ChangeSetValue
 	sequence(a: unknown, b: unknown, ...extra: ReadonlyArray<unknown>): ChangeSetValue
 }
 
@@ -1794,7 +1798,7 @@ const over: ChangeSetOver = {
 			changeSetArgument(b, "ChangeSet.union"),
 			extra
 		),
-	over: (role, cs, ...extra) => overOf(role, changeSetArgument(cs, "ChangeSet.over"), extra),
+	over: (level, cs, ...extra) => overOf(level, changeSetArgument(cs, "ChangeSet.over"), extra),
 	sequence: (a, b, ...extra) =>
 		sequenceOf(
 			changeSetArgument(a, "ChangeSet.sequence"),
