@@ -46,13 +46,13 @@ import {
 	type FaithfulRewrite,
 	type FaithfulRewriteName,
 	faithfulRewrites,
-	leadingWords,
 	requiredFaithfulRewrites,
 	requiredStatementBreaks,
 	type StatementBreak,
 	type StatementBreakName,
 	statementBreaks,
 	type TextBreak,
+	type TextBreakName,
 	textBreaks
 } from "#test/unit/sql/audit/operators.ts"
 
@@ -411,9 +411,10 @@ export type FaithfulFeature = `rewrite ${FaithfulRewriteName}`
 
 /** What a text break case reached: each break, and each rule beside the leading words of the text it broke. */
 export type TextBreakFeature =
-	| `text break ${string}`
+	| `text break ${TextBreakName}`
 	| `text rule ${AuditRule}`
-	| `leading ${string}`
+	| `statement ${SqlStatement["kind"]}`
+	| typeof elseLookalikeSituation
 
 /** How a statement break meets a statement: each break with a site, its rule, and its rule beside the kind it breaks. */
 export const breakReaching: Reaching<SqlStatement, StatementBreak, BreakFeature> = {
@@ -435,15 +436,44 @@ export const faithfulReaching: Reaching<SqlStatement, FaithfulRewrite, FaithfulF
 	applies: (s, r) => Arr.isReadonlyArrayNonEmpty(oneHole(s, r.holes))
 }
 
-/** How a text break meets a statement's print: each break with a site, and its rule beside the print's leading words. */
-export const textReaching: Reaching<string, TextBreak, TextBreakFeature> = {
-	view: printStatement,
+/** A statement as a text break reads it: its kind, its print, and whether its print holds an ELSE look-alike. */
+interface TextBreakView {
+	readonly kind: SqlStatement["kind"]
+	readonly text: string
+	readonly elseLookalike: boolean
+}
+
+/** Whether `e` is a CASE of one WHEN, seen through a cast. */
+const oneWhenCase = (e: Expr): boolean =>
+	e.kind === "cast" ? oneWhenCase(e.expr) : e.kind === "case" && e.whens.length === 1
+
+/**
+ * Whether a CREATE TABLE holds a stored generation of a CASE of one WHEN beside a partial generation: that CASE with
+ * its ELSE dropped prints as a partial generation's guarded term does, which the text audit admits only as many times
+ * as the statement holds partial generations (guardedTermsOf), so the break is refused only by that count.
+ */
+export const holdsElseLookalike = (s: SqlStatement): boolean =>
+	s.kind === "createTable" &&
+	guardedTermsOf(s) > 0 &&
+	Arr.some(s.columns, (c) => c.generated?.kind === "stored" && oneWhenCase(c.generated.expr))
+
+/** The situation of a CASE's ELSE dropped where its print takes a partial generation's shape. */
+const elseLookalikeSituation = "a stored generation's CASE of one WHEN beside a partial generation"
+
+/** How a text break meets a statement's print: each break with a site, and its rule beside the statement's kind. */
+export const textReaching: Reaching<TextBreakView, TextBreak, TextBreakFeature> = {
+	view: (s) => ({ kind: s.kind, text: printStatement(s), elseLookalike: holdsElseLookalike(s) }),
 	operators: textBreaks,
-	reaches: (printed, b) => [
-		`text break ${b.name}`,
-		[`text rule ${b.rule}`, `leading ${leadingWords(printed)}`]
-	],
-	applies: (printed, b) => Arr.isReadonlyArrayNonEmpty(b.variants(printed))
+	reaches: (printed, b) => {
+		const ruleBesideKind: Reached<TextBreakFeature> = [
+			`text rule ${b.rule}`,
+			`statement ${printed.kind}`
+		]
+		const lookalike: ReadonlyArray<Reached<TextBreakFeature>> =
+			b.rule === "caseWithoutElse" && printed.elseLookalike ? [elseLookalikeSituation] : []
+		return [`text break ${b.name}`, ruleBesideKind, ...lookalike]
+	},
+	applies: (printed, b) => Arr.isReadonlyArrayNonEmpty(b.variants(printed.text))
 }
 
 /** The situations every Live draw must reach. */
@@ -476,6 +506,7 @@ export const liveSituations: Situations<AuditLiveFeature> = [
 export const writtenSituations: Situations<AuditLiveFeature> = [
 	"source written",
 	"a member deleted under a mutable owner",
+	"an insert of facts whose keys may repeat",
 	"statement select",
 	"a carrier read",
 	"a carrier filled",
@@ -504,7 +535,8 @@ export const faithfulSituations: Situations<FaithfulFeature> = Arr.map(
 export const textBreakSituations: Situations<TextBreakFeature> = Arr.appendAll(
 	Arr.map(textBreaks, (b): TextBreakFeature => `text break ${b.name}`),
 	[
-		["text rule null", "leading CREATE TABLE"],
-		["text rule untypedLiteral", "leading CREATE OR"]
+		["text rule null", "statement createTable"],
+		["text rule untypedLiteral", "statement createFunction"],
+		elseLookalikeSituation
 	] as const
 )

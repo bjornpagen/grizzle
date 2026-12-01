@@ -140,8 +140,8 @@ export interface FaithfulRewrite<N extends string = FaithfulRewriteName> {
 	readonly holes: Holes
 }
 
-export interface TextBreak {
-	readonly name: string
+export interface TextBreak<N extends string = TextBreakName> {
+	readonly name: N
 	readonly rule: AuditRule
 	readonly variants: (text: string) => ReadonlyArray<string>
 }
@@ -2096,13 +2096,6 @@ const textShape = (tokens: ReadonlyArray<Token>): TextShape => {
 	return "other"
 }
 
-/** The first two words of a text, the kind of statement a feature names. */
-export const leadingWords = (text: string): string =>
-	Arr.join(
-		Arr.map(tokensOf(text).slice(0, 2), (t) => (t.kind === "word" ? t.upper : t.kind)),
-		" "
-	)
-
 /** The paren depth after each token. */
 const depthsAfter = (tokens: ReadonlyArray<Token>): ReadonlyArray<number> => {
 	let depth = 0
@@ -2183,7 +2176,11 @@ const closing = (tokens: ReadonlyArray<Token>, open: number): number => {
 	return -1
 }
 
-export const textBreaks: Arr.NonEmptyReadonlyArray<TextBreak> = [
+/** A table of text breaks as written, each name the literal its entry spells: what TextBreakName unions. */
+const textBreakTable = <const N extends string>(table: Arr.NonEmptyReadonlyArray<TextBreak<N>>) =>
+	table
+
+const textBreakEntries = textBreakTable([
 	{
 		name: "a bare integer leading a query's GROUP BY, or its ORDER BY at the statement's own level",
 		rule: "positional",
@@ -2561,4 +2558,10 @@ export const textBreaks: Arr.NonEmptyReadonlyArray<TextBreak> = [
 		rule: "lex",
 		variants: appended("'unterminated", anyText)
 	}
-]
+])
+
+/** The name of a text break: a misspelt one is a compile error wherever a break is named. */
+export type TextBreakName = (typeof textBreakEntries)[number]["name"]
+
+/** Every text break. */
+export const textBreaks: Arr.NonEmptyReadonlyArray<TextBreak> = textBreakEntries

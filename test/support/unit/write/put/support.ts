@@ -195,6 +195,16 @@ export const stockFromParam = (relationValue: unknown, name: string): QueryValue
 			.find({ id, label: l, qty })
 	})
 
+/**
+ * Every Stock fact's label and quantity as a Counter, keyed by its name: a described insert whose facts' key two stocks
+ * may share (two of one label), so nothing proves it unique and its statement checks its facts for a same-key pair
+ * (write/insert/protocol.ts sameKeyCheck).
+ */
+export const countersOfStock: QueryValue = query(Shop).rule((r: RuleValue) => {
+	const { id, label: l, qty } = v(Stock, "stock")
+	return r.match(Stock, { id, label: l, qty }).find({ name: l, n: qty })
+})
+
 /** Every Stock fact with label `from` moved to label `to`: a described put that reads only existing keys. */
 export const relabel = (from: string, to: string): QueryValue =>
 	query(Shop).rule((r: RuleValue) => {

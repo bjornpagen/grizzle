@@ -96,6 +96,7 @@ import { uuidOf } from "#test/support/unit/write/changeset/fixtures.ts"
 import {
 	Code,
 	Counter,
+	countersOfStock,
 	Crew,
 	mutableCrewChangeSet,
 	mutableCrewCompiled,
@@ -159,6 +160,7 @@ export type LiveFeature =
 	| "source drafted"
 	| "source written"
 	| "a member deleted under a mutable owner"
+	| "an insert of facts whose keys may repeat"
 	| `context ${TemplateContext}`
 
 /**
@@ -619,6 +621,7 @@ interface WriteSketch {
 	readonly crew: CrewMutability
 	readonly ops: ReadonlyArray<WriteOp>
 	readonly described: boolean
+	readonly countersInserted: boolean
 	readonly level: Isolation
 }
 
@@ -631,6 +634,7 @@ const writeSketchGen: Gen<WriteSketch> = (source) => {
 	const level = source.draw(element<Isolation>(["serializable", "readCommitted"]))
 	const crew = source.draw(element(["immutable", "mutable"] as const))
 	const described = level === "serializable" && crew === "immutable" && source.draw(boolean)
+	const countersInserted = level === "serializable" && crew === "immutable" && source.draw(boolean)
 	const actors = Arr.filter(
 		Arr.map(writeTargets, ([relation], i) => [relation, i] as const),
 		([relation]) => level === "serializable" || relation !== Hand
@@ -653,7 +657,7 @@ const writeSketchGen: Gen<WriteSketch> = (source) => {
 			onNonEmpty: (some) => source.draw(element<WriteOp>(i === acting ? some : ["none", ...some]))
 		})
 	})
-	return { crew, ops, described, level }
+	return { crew, ops, described, countersInserted, level }
 }
 
 /** Whether a write sketch deletes the Hand: a member of Crew's family. */
@@ -675,7 +679,8 @@ const changeSetOf = (w: WriteSketch) => {
 			value = value.delete(relation, facts)
 		}
 	}
-	return w.described ? value.put(Stock, relabel("a", "b")) : value
+	const inserted = w.countersInserted ? value.insert(Counter, countersOfStock) : value
+	return w.described ? inserted.put(Stock, relabel("a", "b")) : inserted
 }
 
 /** The optimized and conservative compilations of the write a sketch states (write/program/compile.ts conservativeWrite). */
@@ -705,7 +710,8 @@ const writtenLive = (w: WriteSketch): Live => {
 			"source written",
 			...(w.crew === "mutable" && deletesHand(w)
 				? (["a member deleted under a mutable owner"] as const)
-				: [])
+				: []),
+			...(w.countersInserted ? (["an insert of facts whose keys may repeat"] as const) : [])
 		],
 		emitted: [],
 		again: () => [
@@ -806,6 +812,7 @@ export const liveSketchGen: Gen<LiveSketch> = weighted([
 const handDeleteGen: Gen<WriteSketch> = (source) => ({
 	crew: "mutable",
 	described: false,
+	countersInserted: false,
 	level: "serializable",
 	ops: Arr.map(writeTargets, ([relation]): WriteOp =>
 		relation === Hand

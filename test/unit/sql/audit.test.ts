@@ -68,6 +68,7 @@ import {
 	type FaithfulFeature,
 	faithfulReaching,
 	faithfulSituations,
+	holdsElseLookalike,
 	liveSituations,
 	marksMet,
 	noteReached,
@@ -435,12 +436,18 @@ export const aPrintedStatementBrokenAtOneTokenIsRefusedByTheTextAuditForExactlyT
 							if (v === undefined) {
 								continue
 							}
-							const broken = pickFrom([v, ...vs], defined(sites[i], "a site drawn per text break"))
-							const got = ruleSet(auditTextViolations(broken, guardedTermsOf(s)))
-							if (got !== b.rule) {
-								problems.push(`${b.name}: reported [${got}], not [${b.rule}]\n${clip(broken)}`)
+							/** Every ELSE dropped where one may take a partial generation's shape, else the drawn site's. */
+							const brokenAll =
+								b.rule === "caseWithoutElse" && holdsElseLookalike(s)
+									? [v, ...vs]
+									: [pickFrom([v, ...vs], defined(sites[i], "a site drawn per text break"))]
+							for (const broken of brokenAll) {
+								const got = ruleSet(auditTextViolations(broken, guardedTermsOf(s)))
+								if (got !== b.rule) {
+									problems.push(`${b.name}: reported [${got}], not [${b.rule}]\n${clip(broken)}`)
+								}
 							}
-							for (const situation of textReaching.reaches(printed, b)) {
+							for (const situation of textReaching.reaches(textReaching.view(s), b)) {
 								noteReached(c, situation)
 							}
 						}
