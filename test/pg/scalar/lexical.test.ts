@@ -19,7 +19,8 @@
  * Oracle: PostgreSQL itself, the form's ARE and the printed parse. Bound: batches of up to 160 candidates of every
  * target, 300 batches a run.
  *
- * Features: every candidate shape of test/support/lexical.ts.
+ * Features: every candidate shape of test/support/lexical.ts, and a boolean spelt by each digit xs:boolean admits, 1
+ * and 0, each a value of its own the host's parse must read (`digitFeatures`).
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
@@ -38,6 +39,19 @@ import {
 } from "#test/pg/scalar/lexical.fixtures.ts"
 import { type Candidate, candidateGen, type Shape, shapes } from "#test/support/lexical.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
+
+/** A boolean spelt by a digit xs:boolean admits: `1`, true, and `0`, false, beside its words. */
+const digitFeatures = ["a boolean spelt 1", "a boolean spelt 0"] as const
+
+type LexicalFeature = Shape | (typeof digitFeatures)[number]
+
+/** The digit feature a candidate reaches, none where it is no boolean spelt by a digit. */
+const digitFeatureOf = (x: Candidate): ReadonlyArray<LexicalFeature> =>
+	x.target.kind === "boolean" && x.text === "1"
+		? ["a boolean spelt 1"]
+		: x.target.kind === "boolean" && x.text === "0"
+			? ["a boolean spelt 0"]
+			: []
 
 /**
  * Lexical parse: the host and PostgreSQL 19 agree on every candidate's membership in its form and on the value its parse reads, under a foreign DateStyle.
@@ -68,10 +82,10 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 export const lexicalParseTheHostAndPostgreSQL19AgreeOnEveryCandidatesMembershipInItsFormAndOnTheValueItsParseReadsUnderAForeignDateStyle =
 	property.explore(array(candidateGen, { min: 1, max: 160 }), {
 		needs: { tx: Substrate.rolledBack(baseSubstrate) },
-		situations: shapes satisfies ReadonlyArray<Reached<Shape>>,
+		situations: [...shapes, ...digitFeatures] satisfies ReadonlyArray<Reached<LexicalFeature>>,
 		budget: { floor: 1, steered: 300 },
 		check:
-			({ tx }, c: Case<Shape>) =>
+			({ tx }, c: Case<LexicalFeature>) =>
 			(batch) =>
 				Effect.gen(function* () {
 					const { session: db } = yield* tx
@@ -90,6 +104,7 @@ export const lexicalParseTheHostAndPostgreSQL19AgreeOnEveryCandidatesMembershipI
 						for (const [i, row] of rows.entries()) {
 							const x = defined(group[i], "a row's candidate")
 							c.note(x.shape)
+							c.noteAll(digitFeatureOf(x))
 							const label = `${targetKey(target)} ${Formatter.format(x.text)}`
 							const host = lexicalValue(target, x.text, roundDouble)
 							const member = row[0] === "true"
