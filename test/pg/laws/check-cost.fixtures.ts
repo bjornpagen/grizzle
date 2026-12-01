@@ -2,13 +2,13 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
 import {
 	Array as Arr,
 	Effect,
 	Formatter,
 	Option,
-	Order,
 	Record as Rec,
 	Result,
 	String as Str
@@ -802,15 +802,14 @@ export const runCheck = (clone: RolledBack<Installed>, c: CheckCase, k: Case<Che
 		const fills = Arr.flatMap(files, (f) =>
 			Arr.flatMap(f.steps, (s) => (s.step.kind === "fill" ? [s.step.relation] : []))
 		)
-		assert.deepEqual<ReadonlyArray<string>>(
-			Arr.sort(fills, Order.String),
-			Arr.sort(
+		assertThat<ReadonlyArray<string>>(
+			fills,
+			multisetOf(
 				Arr.flatMap(Arr.fromIterable(installation.checked.holdings), ([relation, holding]) =>
 					holding.kind === "stored" ? [relation] : []
-				),
-				Order.String
+				)
 			),
-			"the migration fills every relation the installation stores"
+			"the migration fills every relation the installation stores, each once"
 		)
 		const steps: Steps = { migrated, files, reads: checkReads(installation) }
 		const violations: ReadonlyArray<Violation> = [

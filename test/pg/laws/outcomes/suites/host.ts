@@ -12,6 +12,7 @@ import {
 	string,
 	weighted
 } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case as PropertyCase } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Order, pipe, Result, String as Str } from "effect"
 import { Db } from "#adapter/public/db.ts"
@@ -434,12 +435,9 @@ export const hostCase = (
 			const patterns = Arr.filter(named, (rule) => Arr.contains(patternRules, rule))
 			const checks = Arr.filter(named, (rule) => Arr.contains(checkRules, rule))
 			if (checks.length > 0) {
-				assert.deepEqual(
-					Arr.sort(named, Order.String),
-					Arr.sort(
-						Arr.filter(checkRules, (rule) => breaks.has(rule)),
-						Order.String
-					),
+				assertThat<Iterable<string>>(
+					named,
+					multisetOf<string>(Arr.filter(checkRules, (rule) => breaks.has(rule))),
 					"a row CHECK's refusal names every row CHECK's law the witnessed account breaks"
 				)
 				if (checks.length > 1) {

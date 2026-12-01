@@ -12,8 +12,9 @@ import {
 	weighted,
 	type Steered
 } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Option, Order, Result, String as Str } from "effect"
+import { Array as Arr, Effect, Formatter, Option, Result, String as Str } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import type { WriteOutcome } from "#compiler/live/index.ts"
 import { ChangeSet, type Law } from "#compiler/public/changeset.ts"
@@ -845,10 +846,12 @@ export const rewriteCase = (c: RewriteCase, notes: Case<Feature>) =>
 			const rows = yield* rowsOf(db.workload.filtered.once({ params: {}, facts: {} }))
 			return { conds, ids: Arr.map(rows, (row) => row.id) }
 		}).pipe(Effect.scoped, withLayer(o.served.layer))
-		assert.deepEqual(
-			Arr.sort(result.ids, Order.Number),
-			Arr.filterMap(c.items, (item, id) =>
-				truth(c, item, c.queried) === "true" ? Result.succeed(id) : Result.failVoid
+		assertThat(
+			result.ids,
+			multisetOf(
+				Arr.filterMap(c.items, (item, id) =>
+					truth(c, item, c.queried) === "true" ? Result.succeed(id) : Result.failVoid
+				)
 			),
 			`the filter returns exactly the rows its condition is true of: ${Formatter.format(c)}`
 		)

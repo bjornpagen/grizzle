@@ -7,8 +7,9 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { assert, nonEmpty } from "@bjornpagen/testing/assert"
 import { array, characterOf, type Gen, int, string, weighted } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Option, Order, Record as Rec, Result } from "effect"
+import { Array as Arr, Effect, Formatter, Option, Record as Rec, Result } from "effect"
 import { rowEvaluator } from "#adapter/public/host.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { constraintNamesOf } from "#compiler/program/laws.ts"
@@ -566,12 +567,9 @@ export const rowEvaluatorCase = (ec: EvalCase, k: Case<Feature>) =>
 				k.note(`a generated ${ec.generated.sort}`)
 			}
 			const allVerdicts = ofAll.success.checks
-			assert.deepEqual(
-				Arr.sort(Rec.keys(allVerdicts), Order.String),
-				Arr.sort(
-					Arr.map(built.checks, (j) => j.name),
-					Order.String
-				),
+			assertThat(
+				Rec.keys(allVerdicts),
+				multisetOf(Arr.map(built.checks, (j) => j.name)),
 				`All's evaluation at ${at} holds a verdict of each of its checks`
 			)
 			const breaking: Array<string> = []

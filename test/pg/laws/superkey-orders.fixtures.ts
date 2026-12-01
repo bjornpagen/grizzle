@@ -2,6 +2,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { array, boolean, element, type Gen, int, shuffled, subset } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { Array as Arr, Effect, Option, Order } from "effect"
 import { testArtifacts, testCompile } from "#test/support/compile.ts"
 import {
@@ -374,9 +375,9 @@ export const referencesCase = (d: Drawn, note: (feature: Feature) => void) =>
 			return landing
 		})
 		const expected = Arr.dedupe([...Arr.map(keysOf(d.keys), setText), ...landings])
-		assert.deepEqual(
-			Arr.sort(sets, Order.String),
-			Arr.sort(expected, Order.String),
+		assertThat(
+			sets,
+			multisetOf(expected),
 			"T holds one unique index per column set: each declared key's and each a reference's foreign key lands on"
 		)
 		for (const fk of seat.constraints) {
