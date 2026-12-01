@@ -1560,7 +1560,10 @@ const addRole = (
 		{
 			kind: "role",
 			ident: { kind: "role", name: named },
-			ddl: [{ kind: "createRole", name: theory, login: false }],
+			ddl: [
+				{ kind: "createRole", name: theory, login: false },
+				{ kind: "adoptRole", role: theory }
+			],
 			reasons: why,
 			phase: "publish"
 		},
@@ -1835,7 +1838,10 @@ const addLogin = (
 		{
 			kind: "role",
 			ident: { kind: "role", name: named },
-			ddl: [{ kind: "createRole", name: role, login: true }],
+			ddl: [
+				{ kind: "createRole", name: role, login: true },
+				{ kind: "adoptRole", role }
+			],
 			reasons: why,
 			phase: "publish"
 		},
@@ -1976,7 +1982,11 @@ const addRowSecurity = (b: InstallBuilder, writers: ReadonlyArray<Writer>): void
  * defaults, and the PUBLIC revokes.
  *
  * Every name is minted at the naming door under the installation's identity (`worldNames`): a login's and a role's
- * PostgreSQL roles are cluster-wide. Per login over the base, the Publish phase emits:
+ * PostgreSQL roles are cluster-wide. Every role it creates, a login or a theory role, is adopted by the migration
+ * identity right after its CREATE ROLE, `GRANT <role> TO CURRENT_USER WITH INHERIT TRUE, SET TRUE` (sql/ast.ts
+ * AdoptRole), so the identity, which PostgreSQL grants ADMIN alone on a role it creates, holds its privileges and
+ * terminates its backends (`DROP DATABASE ... WITH (FORCE)`); the drift check expects it. Per login over the base, the
+ * Publish phase emits:
  *
  * - `CREATE ROLE <login> LOGIN NOINHERIT`: the one credential of a pool, holding no privilege of its own but
  *   USAGE on the base schema, SELECT on the ledger and EXECUTE on the snapshot guard: the fence Db.open's admission and

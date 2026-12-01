@@ -2476,7 +2476,7 @@ class Differ {
 	/** A login's or a theory role's CREATE ROLE, in Publish. grizzle never sets a password, so a login dropped and created
 	 * again under another name has none until its operator sets one. */
 	roleObject(v: Installed & { readonly kind: "role" }): void {
-		this.sql("publish.roles", [v.create])
+		this.sql("publish.roles", v.object.ddl)
 	}
 
 	/** The installed schema: created by the first migration, under the loss of the abandoned schemas' rows when the

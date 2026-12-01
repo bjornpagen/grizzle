@@ -2914,10 +2914,13 @@ export interface HandOverFunction {
 }
 
 /**
- * GRANT <role> TO CURRENT_USER WITH INHERIT TRUE, SET TRUE: the migration identity's membership in the installation's
- * function owner, which hands each declared function to it (HandOverFunction) and replaces or drops each later as a
- * member of its owner (pg_proc_ownercheck reads has_privs_of_role). The identity holds no privilege of the owner's it
- * lacks: the owner holds none on any table.
+ * GRANT <role> TO CURRENT_USER WITH INHERIT TRUE, SET TRUE: the migration identity's membership in a role it creates,
+ * each login, theory role, decoder login and the function owner, by which it holds the privileges of a role whose
+ * creator PostgreSQL grants ADMIN alone (user.c CreateRole): it terminates a backend of the role (procarray.c
+ * TerminateOtherDBBackends, `DROP DATABASE ... WITH (FORCE)`, reads has_privs_of_role), and hands each declared
+ * function to the function owner (HandOverFunction, which needs SET) and replaces or drops each later as a member of
+ * its owner (pg_proc_ownercheck reads has_privs_of_role). The identity holds no privilege of a role's it lacks: it owns
+ * every object the installation creates, and a role holds none on anything else.
  */
 export interface AdoptRole {
 	readonly kind: "adoptRole"

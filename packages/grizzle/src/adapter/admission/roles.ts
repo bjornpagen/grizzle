@@ -708,28 +708,42 @@ const schemaOwnerOid = (name: C.CatalogExpr): C.CatalogExpr => {
 	return C.scalar(C.query([n.col("nspowner")], [n.item], C.eq(n.col("nspname"), name)))
 }
 
+/** A member of a role and its options over every grant (HeldGrant), and whether it is the migration identity, the
+ * owner of the installed schema, which created the role. */
+interface HeldMember extends HeldGrant {
+	readonly identity: boolean
+}
+
 /**
- * The roles granted the role $1, each with its options over every grant, the owner of the schema $2 aside: when a
- * non-superuser creates a role, PostgreSQL grants the role to its creator WITH ADMIN (and with INHERIT and SET as
- * createrole_self_grant says), and the migration identity that created every login and role of the installation owns
- * every object of it already, so its membership opens nothing.
+ * The roles granted the role $1, each with its options over every grant, and whether it is the owner of the schema
+ * $2, the migration identity: when a non-superuser creates a role, PostgreSQL grants the role to its creator WITH ADMIN
+ * (and with INHERIT and SET as createrole_self_grant says), and the identity's adoption grants it INHERIT and SET
+ * (sql/ast.ts AdoptRole).
  */
-export const membersQuery: CatalogQuery<HeldGrant> = {
+export const membersQuery: CatalogQuery<HeldMember> = {
 	sql: emitCatalog(
 		C.select({
 			...C.catalogCore(
-				grantTargets(member),
+				[
+					...grantTargets(member),
+					C.asText(
+						C.catalogCall("bool_or", [
+							C.eq(members.col("member"), schemaOwnerOid(C.param(2, "text")))
+						])
+					)
+				],
 				[C.join(members.item, member.item, C.eq(member.col("oid"), members.col("member")))],
-				C.and([
-					C.eq(members.col("roleid"), C.roleOid(C.param(1, "text"))),
-					C.distinctFrom(members.col("member"), schemaOwnerOid(C.param(2, "text")))
-				])
+				C.eq(members.col("roleid"), C.roleOid(C.param(1, "text")))
 			),
 			groupBy: [member.col("rolname")]
 		})
 	),
-	what: "a member and its options over every grant",
-	row: grantRow
+	what: "a member, its options over every grant, and whether it is the migration identity",
+	row: (cells) => {
+		const grant = grantRow(cells)
+		const identity = booleanCell(cells[4])
+		return grant === undefined || identity === undefined ? undefined : { ...grant, identity }
+	}
 }
 
 /** A membership or a member the role should have and lacks, holds with other options, or holds and should not. */
@@ -778,13 +792,26 @@ export const membershipDifferences = (
 /**
  * The role's members against the expected ones: a theory role's login, a login's none. A member beyond them is
  * tolerated WITH INHERIT FALSE, SET FALSE and no ADMIN, so nothing but the login acts through the role; the migration
- * identity's membership is not read (membersQuery).
+ * identity, which created the role and owns every object of the installation already, is judged apart (adoptionHeld).
  */
 export const memberDifferences = (
-	held: ReadonlyArray<HeldGrant>,
+	held: ReadonlyArray<HeldMember>,
 	expectation: RoleExpectation
 ): ReadonlyArray<MembershipDifference> =>
-	grantDifferences(held, expectation.members, (g) => !g.inherit && !g.set && !g.admin)
+	grantDifferences(
+		Arr.filter(held, (h) => !h.identity),
+		expectation.members,
+		(g) => !g.inherit && !g.set && !g.admin
+	)
+
+/**
+ * Whether the migration identity holds the role as the snapshot expects it to: inheriting it where the installation
+ * adopts it (RoleExpectation adopted), any way at all where it does not.
+ */
+export const adoptionHeld = (
+	held: ReadonlyArray<HeldMember>,
+	expectation: RoleExpectation
+): boolean => !expectation.adopted || Arr.some(held, (h) => h.identity && h.inherit)
 
 /** A role's attributes as pg_roles holds them. */
 interface RoleAttributes {

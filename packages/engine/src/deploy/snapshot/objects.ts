@@ -328,6 +328,17 @@ const declaredHeaderOf = (
 	return s?.kind === "recordedDeclaredFunction" ? s.header : undefined
 }
 
+/** The CREATE ROLE an object's DDL leads with, where the migration identity's adoption of the role follows it
+ * (sql/ast.ts AdoptRole): what every role an installation creates is; none for any other DDL. */
+const adoptedRole = (o: AnyObject): CreateRole | undefined => {
+	const [create, adoption] = o.ddl
+	return create?.kind === "createRole" &&
+		adoption?.kind === "adoptRole" &&
+		adoption.role === create.name
+		? create
+		: undefined
+}
+
 /** The view of one object, the compile's or the record's: its kind's statement, read from its DDL. */
 export const installed = <O extends AnyObject>(o: O): Installed<O> => {
 	const s = o.ddl[0]
@@ -401,10 +412,12 @@ export const installed = <O extends AnyObject>(o: O): Installed<O> => {
 			return s?.kind === "createFunction" && s.language === "sql"
 				? { kind: o.kind, object: o, create: s }
 				: malformed("a CREATE FUNCTION ... LANGUAGE sql")
-		case "role":
-			return s?.kind === "createRole"
-				? { kind: o.kind, object: o, create: s }
-				: malformed("a CREATE ROLE")
+		case "role": {
+			const create = adoptedRole(o)
+			return create !== undefined && o.ddl.length === 2
+				? { kind: o.kind, object: o, create }
+				: malformed("exactly a CREATE ROLE and its adoption")
+		}
 		case "membership":
 			return o.ddl.length === 1 && s?.kind === "grantRole"
 				? { kind: o.kind, object: o, grant: s }
@@ -444,16 +457,18 @@ export const installed = <O extends AnyObject>(o: O): Installed<O> => {
 			return o.ddl.length === 1 && s?.kind === "createPublication"
 				? { kind: o.kind, object: o, create: s }
 				: malformed("exactly one CREATE PUBLICATION")
-		case "decoder":
-			return o.ddl.length === 1 && s?.kind === "createRole" && s.login
-				? { kind: o.kind, object: o, create: s }
-				: malformed("exactly one CREATE ROLE ... LOGIN")
-		case "functionOwner":
-			return s?.kind === "createRole" &&
-				!s.login &&
-				o.ddl.slice(1).every((r) => r.kind === "adoptRole" || r.kind === "grant")
-				? { kind: o.kind, object: o, create: s }
+		case "decoder": {
+			const create = adoptedRole(o)
+			return create?.login === true && o.ddl.length === 2
+				? { kind: o.kind, object: o, create }
+				: malformed("exactly a CREATE ROLE ... LOGIN and its adoption")
+		}
+		case "functionOwner": {
+			const create = adoptedRole(o)
+			return create?.login === false && o.ddl.slice(2).every((r) => r.kind === "grant")
+				? { kind: o.kind, object: o, create }
 				: malformed("a CREATE ROLE ... NOLOGIN, then its adoption and its grants")
+		}
 		case "rowType":
 			return s?.kind === "createRowType" && o.ddl.slice(1).every((r) => r.kind === "revoke")
 				? { kind: o.kind, object: o, create: s }

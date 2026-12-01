@@ -9,6 +9,7 @@ import {
 	defaultPrivilegesParams,
 	defaultPrivilegesQuery,
 	type MembershipDifference,
+	adoptionHeld,
 	memberDifferences,
 	membershipDifferences,
 	membershipsQuery,
@@ -238,7 +239,8 @@ export type GrantOptions = "exact" | "other" | "any"
  * schema the snapshot creates it in; one of the owner's default privileges; a role's existence; a role's attribute,
  * held or not (`held`); a role's privilege on an object of a family, the object as the expectation or PostgreSQL names
  * it (roles.ts PrivilegeDifference); a role's membership in `of`, or `member`'s in the role, held as `options` says; a
- * policy on `table` naming the role; or a folder the ledger records partial.
+ * policy on `table` naming the role; the migration identity's inheritance of a role it adopts; or a folder the
+ * ledger records partial.
  */
 export type DriftFact =
 	| (DescribedSubject & { readonly description: string })
@@ -277,6 +279,7 @@ export type DriftFact =
 			readonly policy: string
 			readonly table: string
 	  }
+	| { readonly kind: "adoption"; readonly role: string }
 	| { readonly kind: "ledgerPartial"; readonly folder: string }
 
 /** Where a setting applies, in words. */
@@ -331,6 +334,8 @@ const factText = (f: DriftFact): string => {
 			return `role ${f.role} member ${f.member}${grantOptionsText[f.options]}`
 		case "policy":
 			return `policy ${f.policy} on ${f.table} naming role ${f.role}`
+		case "adoption":
+			return `role ${f.role} inherited by the migration identity`
 		case "ledgerPartial":
 			return `ledger partial ${f.folder}`
 	}
@@ -2358,7 +2363,11 @@ export const driftCheck = (
 							out.push(fact)
 						}
 					}
-					for (const d of memberDifferences(yield* read.members.rows(first), r)) {
+					const members = yield* read.members.rows(first)
+					if (!adoptionHeld(members, r)) {
+						out.push({ kind: "missing", fact: { kind: "adoption", role: r.role } })
+					}
+					for (const d of memberDifferences(members, r)) {
 						for (const fact of membershipFacts(d, (options) => ({
 							kind: "member",
 							role: r.role,

@@ -121,6 +121,11 @@ export interface RoleExpectation {
 	readonly memberships: ReadonlyArray<string>
 	/** The roles granted it, sorted: a theory role's login. */
 	readonly members: ReadonlyArray<string>
+	/**
+	 * Whether the migration identity inherits it: every role the installation creates, which the identity adopts
+	 * (sql/ast.ts AdoptRole), so it holds the role's privileges and terminates the role's backends.
+	 */
+	readonly adopted: boolean
 	/** The policies naming it, sorted by table and name. */
 	readonly policies: ReadonlyArray<ExpectedPolicy>
 	/** The tables of the installed schema it writes through a query entry, whose row security must stand, sorted. */
@@ -319,6 +324,7 @@ export const roleExpectation = (
 		otherSchemas: [...otherSchemas].toSorted(compareStrings),
 		memberships: [...memberships].toSorted(compareStrings),
 		members: [...members].toSorted(compareStrings),
+		adopted: statements.some((s) => s.kind === "adoptRole" && s.role === role),
 		policies: namingPolicies
 			.map((p) => ({ table: p.table.name, name: p.name }))
 			.toSorted(
