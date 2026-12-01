@@ -117,29 +117,38 @@ const granted = <S extends BoundStatement>(
 	return bound
 }
 
-/** A bound statement's text, the plan it was bound with, its generated-name map, and the statement it was bound from. */
-const printedOf = (bound: BoundStatement, nameMap: NameMap, source: SqlStatement): EmittedSql => ({
+/**
+ * A bound statement, its text, the print of it, the plan it was bound with, its generated-name map, and the statement it
+ * was bound from: the one place an EmittedSql is made, so its text is its bound statement's print.
+ */
+const printedOf = <S extends SqlStatement>(
+	bound: BoundStatement<S>,
+	nameMap: NameMap,
+	source: SqlStatement
+): EmittedSql<S> => ({
 	text: emitted(printStatement(bound.statement)),
 	plan: bound.plan,
 	nameMap,
-	source
+	source,
+	bound: bound.statement
 })
 
 /**
- * A query bound under `binding` (`emitText`), with its bound AST, which a caller that cuts or rewrites the statement
- * after its print holds in place of the one it built, so its text is the print of the AST it holds.
+ * A query bound under `binding` (`emitText`), its bound form a query, which a caller that cuts the statement after its
+ * print cuts (write/program/single.ts partedOf), so the text it cuts is the print of the AST it cuts.
  */
 export const emitSelect = (
 	query: Select,
 	nameMap: NameMap,
 	binding: Emitting
-): { readonly ast: Select; readonly sql: EmittedSql } => {
-	const bound =
+): EmittedSql<Select> =>
+	printedOf(
 		binding.kind === "costChosen"
 			? costChosenSelect(query)
-			: granted(binding, bindSelect(query, binding.scope, binding.catalog))
-	return { ast: bound.statement, sql: printedOf(bound, nameMap, query) }
-}
+			: granted(binding, bindSelect(query, binding.scope, binding.catalog)),
+		nameMap,
+		query
+	)
 
 /**
  * How a builder makes a statement's text of its AST and its generated-name map (StatementText): its print where the

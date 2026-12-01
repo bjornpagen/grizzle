@@ -42,14 +42,17 @@ export const aJoinTheStatementsPartsReadJoinedToACarriedPartIsComputedOnceAtTheK
 			Effect.sync(() => {
 				k.note(box.content)
 				const statements = statementsOf(box)
-				const sql = Arr.join(statements, "\n")
+				const sql = Arr.join(
+					Arr.map(statements, (s) => s.text),
+					"\n"
+				)
 				const restricted = box.content === "by the open items" && box.reading > 1
 				assert.equal(
-					Arr.reduce(statements, 0, (n, s) => n + scans(s, "tag")),
+					Arr.reduce(statements, 0, (n, s) => n + scans(s.bound, "tag")),
 					restricted ? 1 : box.reading,
 					`${box.reading} arguments reading the labels ${box.content}: Tag scanned ${restricted ? "once" : "at each"}\n${sql}`
 				)
-				const parts = labelParts(sql)
+				const parts = labelParts(statements)
 				const held = Arr.map(parts, (p) => `${p.name}${p.keptByKeys ? " read at its key set" : ""}`)
 				const heldOnce: boolean = parts.length === 1 && Arr.every(parts, (p) => p.keptByKeys)
 				assert.equal(

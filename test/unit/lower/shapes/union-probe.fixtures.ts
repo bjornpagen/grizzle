@@ -1,15 +1,17 @@
 /** What union-probe.test.ts reads: its schema, its box and the statements of a case's write. */
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr } from "effect"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
+import type { OperandSelect, SqlStatement } from "#compiler/sql/ast.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compileTemplate, writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { checking } from "#test/support/policy.ts"
+import { sentSources, storedReads } from "#test/support/sent.ts"
 import { descOf } from "#test/support/unit/write/changeset/fixtures.ts"
 
 /**
@@ -165,16 +167,22 @@ const openedAt = query(Written).rule((r) => {
 
 const reality = writeOver(succeeded(testArtifacts(Written, testCompile)))
 
-/** The text of each statement `write` sends. */
-const writeOf = (write: unknown): ReadonlyArray<string> =>
+/** A statement the case sends: the statement as bound (sql/ast.ts EmittedSql `bound`), and its text. */
+export interface Sent {
+	readonly bound: SqlStatement
+	readonly text: string
+}
+
+/** Each statement `write` sends, as bound (write/program/artifact.ts FormText `bound`). */
+const writeOf = (write: unknown): ReadonlyArray<Sent> =>
 	Arr.map(
 		succeeded(compileWrite(checking(Written), descOf(write), reality), "the case's write compiles")
 			.artifact.statements,
-		(s) => s.spec.sql
+		(s) => ({ bound: s.text.bound, text: s.spec.sql })
 	)
 
-/** The text of each statement the case sends: its write's, or its read's optimized statements. */
-export const statementsOf = (box: Box): ReadonlyArray<string> => {
+/** Each statement the case sends: its write's, or its read's optimized statement. */
+export const statementsOf = (box: Box): ReadonlyArray<Sent> => {
 	switch (box.joined) {
 		case "written at the call's sessions":
 			return writeOf(
@@ -184,17 +192,34 @@ export const statementsOf = (box: Box): ReadonlyArray<string> => {
 			return writeOf(ChangeSet.empty(Written).insert(Recorded, atLatest).bind({ sittings: named }))
 		case "written beside every attempt":
 			return writeOf(ChangeSet.empty(Written).insert(Recorded, besideAttempts))
-		case "read beside every attempt":
-			return Arr.map(
-				succeeded(
-					compileTemplate(besideAttempts, undefined, testCompile),
-					"the case's read compiles"
-				).optimized,
-				(s) => s.sql
-			)
+		case "read beside every attempt": {
+			const sql = succeeded(
+				compileTemplate(besideAttempts, undefined, testCompile),
+				"the case's read compiles"
+			).runs.optimized.statement.sql
+			return [{ bound: sql.bound, text: sql.text }]
+		}
 	}
 }
 
-/** How many times `sql` scans `table` of the schema. */
-export const scans = (sql: string, table: "snapshot" | "assertion" | "attempt"): number =>
-	Str.split(`"union_probe_write"."${table}" AS`)(sql).length - 1
+/** Whether `query` is a set operation: its body one, or a parenthesized query that is one. */
+const isSetOperation = (query: OperandSelect): boolean =>
+	query.body.kind === "setOp" || (query.body.kind === "select" && isSetOperation(query.body))
+
+/**
+ * Whether `statements` read a set operation LATERAL: a LATERAL derived table whose query is the set operation, read
+ * once per row of the key set it is joined beside.
+ */
+export const readsASetOperationLaterally = (statements: ReadonlyArray<Sent>): boolean =>
+	Arr.some(statements, (s) =>
+		Arr.some(
+			sentSources(s.bound),
+			(source) => source.kind === "derived" && source.lateral && isSetOperation(source.query)
+		)
+	)
+
+/** How many times `statements` read `table` of the schema. */
+export const scans = (
+	statements: ReadonlyArray<Sent>,
+	table: "snapshot" | "assertion" | "attempt"
+): number => Arr.reduce(statements, 0, (n, s) => n + storedReads(s.bound, table))

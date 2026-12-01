@@ -1,12 +1,14 @@
 /** What attached-union.test.ts reads: its schema, its box and the optimized statements of a case's read. */
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr } from "effect"
 import { int2, int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
+import type { OperandSelect, SetOperand, SetOperation, SqlStatement } from "#compiler/sql/ast.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compileTemplate, testCompile } from "#test/support/compile.ts"
+import { sentExprs, sentQueries, sentSources } from "#test/support/sent.ts"
 
 /** A test's assignments, each by its number, and each assignment's sitting events, as metis's assignment views hold them. */
 const Assignment = relation("Assignment", { number: int8, test: int4 }, ["number"])
@@ -75,53 +77,61 @@ const readOf = (box: Box) => {
 	}
 }
 
-/** The optimized statements of the case's read, their texts joined. */
-export const optimizedOf = (box: Box): string =>
-	Arr.join(
-		Arr.map(
-			succeeded(compileTemplate(readOf(box), undefined, testCompile), "the case's read compiles")
-				.optimized,
-			(s) => s.sql
-		),
-		"\n"
+/** The optimized statement of the case's read as sent, bound (sql/ast.ts EmittedSql `bound`), and its text. */
+export const optimizedOf = (box: Box): { readonly bound: SqlStatement; readonly text: string } => {
+	const sql = succeeded(
+		compileTemplate(readOf(box), undefined, testCompile),
+		"the case's read compiles"
+	).runs.optimized.statement.sql
+	return { bound: sql.bound, text: sql.text }
+}
+
+/** Every UNION of `query`, at any depth: a set operation of distinct rows over its arms. */
+const unionsIn = (query: OperandSelect): ReadonlyArray<SetOperation> =>
+	Arr.flatMap(sentQueries(query), (q) =>
+		q.body.kind === "setOp" && q.body.op === "UNION" ? [q.body] : []
 	)
 
-/** The bodies of the MATERIALIZED CTEs of `sql` that hold a UNION. */
-const unionBodies = (sql: string): ReadonlyArray<string> =>
+/** How many MATERIALIZED CTEs of `statement` hold the status union whole: derived for the statement over every row. */
+export const wholeUnionCtes = (statement: SqlStatement): number =>
 	Arr.filter(
-		Arr.map(Arr.drop(Str.split("AS MATERIALIZED (")(sql), 1), (rest) => {
-			const [body] = Str.split("\n)")(rest)
-			return body
-		}),
-		Str.includes(" UNION ")
-	)
+		Arr.flatMap(sentQueries(statement), (q) => q.with?.ctes ?? []),
+		(cte) =>
+			cte.materialized === "MATERIALIZED" &&
+			cte.query.kind === "select" &&
+			unionsIn(cte.query).length > 0
+	).length
 
-/** How many MATERIALIZED CTEs of `sql` hold the status union whole: derived for the statement over every row. */
-export const wholeUnionCtes = (sql: string): number => unionBodies(sql).length
+/** Every column `arm` compares by an equality, at any depth, each as `<relation>.<column>`. */
+const comparedColumns = (arm: SetOperand): ReadonlySet<string> =>
+	new Set(
+		Arr.flatMap(sentExprs(arm), (e) =>
+			e.kind === "binary" && e.op === "="
+				? Arr.flatMap([e.left, e.right], (side) =>
+						side.kind === "column" && side.table !== undefined
+							? [`${side.table}.${side.column}`]
+							: []
+					)
+				: []
+		)
+	)
 
 /**
- * Whether the status union is read at each parent's number inside the attachment's LATERAL: each of its three arms
- * compares one outer reference, the parent key's number, the arms read at it alone.
+ * Whether the status union is read at each parent's number inside the attachment's LATERAL: a UNION of three arms
+ * within a LATERAL derived table, which each compare one column with another, a column every arm compares. Each arm's
+ * own relations are its own, every alias a statement's binding mints its own (sql/naming.ts AdviceScope), so a
+ * column all three compare is one none of them reads: the parent key's number, the arms read at it alone.
  */
-export const unionPerParentKey = (sql: string): boolean => {
-	const [, lateral] = Str.split(" CROSS JOIN LATERAL (SELECT DISTINCT ")(sql)
-	if (lateral === undefined) {
-		return false
-	}
-	const arms = Str.split(" UNION ")(lateral)
-	/** The column references an arm compares a column with: each text after ` = ` up to its closing quote. */
-	const compared = Arr.map(
-		arms,
-		(arm) =>
-			new Set(
-				Arr.flatMap(Arr.drop(Str.split(' = "')(arm), 1), (rest) => {
-					const [table, column] = Str.split('"."')(rest)
-					return column === undefined ? [] : [`${table}.${Str.split('"')(column)[0]}`]
-				})
+export const unionPerParentKey = (statement: SqlStatement): boolean =>
+	Arr.some(sentSources(statement), (source) => {
+		if (source.kind !== "derived" || !source.lateral) {
+			return false
+		}
+		return Arr.some(unionsIn(source.query), (union) => {
+			const [first, ...rest] = Arr.map(union.arms, comparedColumns)
+			return (
+				union.arms.length === 3 &&
+				Arr.some([...first], (column) => Arr.every(rest, (others) => others.has(column)))
 			)
-	)
-	const [first, ...rest] = compared
-	return (
-		arms.length === 3 && Arr.some([...first], (ref) => Arr.every(rest, (others) => others.has(ref)))
-	)
-}
+		})
+	})

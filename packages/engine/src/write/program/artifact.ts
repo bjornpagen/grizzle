@@ -18,7 +18,7 @@ import type { StatementRoots } from "#compiler/runtime/lower/tree.ts"
 import type { CarrierCasts, OwnStep, WriteStep } from "#compiler/runtime/write/steps.ts"
 import { wildcardText } from "#compiler/scalar/compute/types.ts"
 import { plainType } from "#compiler/scalar/native.ts"
-import type { EmittedText, Select, Dml } from "#compiler/sql/ast.ts"
+import type { Dml, EmittedSql, EmittedText, Select, SqlStatement } from "#compiler/sql/ast.ts"
 import { emitSelect, emitText, type Emitting } from "#compiler/sql/emit.ts"
 import type { NameMap } from "#compiler/sql/naming.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
@@ -93,26 +93,28 @@ export interface RidingReadBack extends RidingPart {
 }
 
 /**
- * How a form of a statement's text is sent: `whole`, its one text; or `parted`, a single statement's, by its units
- * (runtime/write/parted.ts), so a call sends the units of the parts its inputs may give rows, which assemble into the
- * whole text where it sends them all.
+ * How a form of a statement's text is sent, and `bound`, the statement as it was bound (sql/emit.ts EmittedSql `bound`),
+ * whose print the whole text is: `whole`, its one text; or `parted`, a single statement's, a query, by its units
+ * (runtime/write/parted.ts), cut from `bound`, so a call sends the units of the parts its inputs may give rows, which
+ * assemble into the whole text where it sends them all.
  */
 export type FormText =
-	| { readonly kind: "whole" }
+	| { readonly kind: "whole"; readonly bound: SqlStatement }
 	| {
 			readonly kind: "parted"
 			readonly units: NonEmptyReadonlyArray<UnitShape>
-			/** The statement as it was bound (sql/bind.ts), whose print the whole text is, and its units are cut from. */
 			readonly bound: Select
 	  }
 
-/** A statement sent whole. */
-export const wholeText: FormText = Object.freeze({ kind: "whole" })
+/** The form of a statement sent whole, emitted as `sql`. */
+export const wholeText = (sql: EmittedSql): FormText =>
+	Object.freeze({ kind: "whole", bound: sql.bound })
 
 /**
  * The form `ast` emitted under `binding` (sql/emit.ts), sent as `text` says: its text and the plan it was bound with,
- * and a parted text's units cut from the statement as bound (FormText `bound`), a single statement's, a SELECT. What a
- * rewrite of a placed statement's AST emits again, so its text, plan and units are one binding's.
+ * and the statement as bound (FormText `bound`), a parted text's units cut from it, a single statement's, a SELECT.
+ * What a rewrite of a placed statement's AST emits again, so its text, plan, bound statement and units are one
+ * binding's.
  */
 export const emittedForm = (
 	ast: Dml,
@@ -126,16 +128,16 @@ export const emittedForm = (
 } => {
 	if (text.kind === "whole") {
 		const emitted = emitText(ast, nameMap, binding)
-		return { sql: emitted.text, plan: emitted.plan, text }
+		return { sql: emitted.text, plan: emitted.plan, text: wholeText(emitted) }
 	}
 	if (ast.kind !== "select") {
 		return defect("a form sent by its units is a single statement, a SELECT")
 	}
 	const emitted = emitSelect(ast, nameMap, binding)
 	return {
-		sql: emitted.sql.text,
-		plan: emitted.sql.plan,
-		text: Object.freeze({ ...text, bound: emitted.ast })
+		sql: emitted.text,
+		plan: emitted.plan,
+		text: Object.freeze({ ...text, bound: emitted.bound })
 	}
 }
 
@@ -221,7 +223,7 @@ export const settledArtifact = (
 			step: placedStep(p),
 			spec: p.spec,
 			ast: p.ast,
-			text: p.kind === "own" ? p.text : wholeText
+			text: p.kind === "own" ? p.text : wholeText(p.run.sql)
 		})
 		return { placed: p, statement }
 	})

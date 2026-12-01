@@ -3034,19 +3034,26 @@ export type EmittedText = string & { readonly [emittedTextBrand]: true }
 declare const emittedTextBrand: unique symbol
 
 /**
- * The emitted product of one statement: the text of its bound form (sql/bind.ts), the plan that binding proved
+ * The emitted product of one statement: its bound form (sql/bind.ts) and that form's text, the plan that binding proved
  * (sql/plan.ts), whose requests its installation plans its indexes from and whose advice it is planned under, and the
- * generated-name map diagnostics show.
+ * generated-name map diagnostics show. A query bound is a query (`S`, sql/emit.ts emitSelect).
  */
-export interface EmittedSql {
+export interface EmittedSql<S extends SqlStatement = SqlStatement> {
+	/** The print of `bound`, made of it where it was bound (sql/emit.ts), and only there: the text PostgreSQL is sent. */
 	readonly text: EmittedText
 	readonly plan: ReadPlan<AccessIndexRequest>
 	readonly nameMap: NameMap
 	/**
-	 * The statement as its builder stated it, which `text` is the bound print of (sql/emit.ts): what every analysis of
-	 * the statement reads, so a holder of it beside the text holds this one.
+	 * The statement as its builder stated it, which `bound` is the binding of (sql/emit.ts): what every analysis of the
+	 * statement reads, so a holder of it beside the text holds this one.
 	 */
 	readonly source: SqlStatement
+	/**
+	 * The statement as it was bound, under its transaction's advice or none (sql/emit.ts Emitting), whose print `text`
+	 * is: what a reader of the statement as PostgreSQL receives it reads, its probes, fences and minted aliases, never
+	 * the text's spelling.
+	 */
+	readonly bound: S
 }
 
 /**

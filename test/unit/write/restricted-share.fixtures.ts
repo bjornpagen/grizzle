@@ -1,17 +1,19 @@
 /** What restricted-share.test.ts reads: its schema, its box and the statements of a case's write. */
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, Option, String as Str } from "effect"
+import { Array as Arr, Effect, String as Str } from "effect"
 import { Fn } from "#compiler/public/compute.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
 import { query, type Rule, v } from "#compiler/public/query.ts"
 import { fn, relation, row, rows, schema } from "#compiler/public/schema.ts"
+import type { Cte, CteBody, SqlStatement } from "#compiler/sql/ast.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { everyCallCount } from "#test/support/kernel/calls.ts"
 import { checking } from "#test/support/policy.ts"
+import { sentJoins, sentQueries, storedReads } from "#test/support/sent.ts"
 import { descOf } from "#test/support/unit/write/changeset/fixtures.ts"
 
 const A = rows({ k: int8, v: int8 })
@@ -157,8 +159,14 @@ const named = query(Restricted).rule((r) => r.find({ session: r.param("session",
 
 const reality = writeOver(succeeded(testArtifacts(Restricted, testCompile)))
 
-/** The text of each statement the case's write sends whole, its parts assembled. */
-export const statementsOf = (box: Box): ReadonlyArray<string> =>
+/** A statement the case's write sends: the statement as bound (write/program/artifact.ts FormText `bound`), and its text, its parts assembled. */
+export interface Sent {
+	readonly bound: SqlStatement
+	readonly text: string
+}
+
+/** Each statement the case's write sends. */
+export const statementsOf = (box: Box): ReadonlyArray<Sent> =>
 	Arr.map(
 		succeeded(
 			compileWrite(
@@ -173,7 +181,7 @@ export const statementsOf = (box: Box): ReadonlyArray<string> =>
 			),
 			"the case's write compiles"
 		).artifact.statements,
-		(s) => s.spec.sql
+		(s) => ({ bound: s.text.bound, text: s.spec.sql })
 	)
 
 /**
@@ -203,73 +211,67 @@ export const printsOf = (box: Box) =>
 		}
 	)
 
-/** How many times `sql` scans `table` of the schema. */
-export const scans = (sql: string, table: "tag" | "item"): number =>
-	Str.split(`"restricted_share"."${table}" AS`)(sql).length - 1
+/** How many times `node` reads `table` of the schema. */
+export const scans = (node: SqlStatement | CteBody, table: "tag" | "item"): number =>
+	storedReads(node, table)
 
-/** The CTE a line opens, `"r<n>"(` at its start past one tab, a part of the statement's WITH; none for another line. */
-const partName = (line: string): string | undefined => {
-	const [before, name, after] = Str.split('"')(
-		Str.startsWith("\t")(line) ? Str.slice(1)(line) : line
-	)
-	return before === "" &&
-		name !== undefined &&
-		Str.startsWith("r")(name) &&
-		after !== undefined &&
-		Str.startsWith("(")(after)
-		? name
-		: undefined
-}
-
-/** The parts of `sql`: each line that opens a CTE with the lines after it up to the next, by the CTE's name. */
-const partsOf = (sql: string): ReadonlyArray<{ readonly name: string; readonly text: string }> =>
-	Arr.reduce(
-		Str.split("\n")(sql),
-		Arr.empty<{ readonly name: string; readonly text: string }>(),
-		(parts, line) => {
-			const name = partName(line)
-			if (name !== undefined) {
-				return [...parts, { name, text: line }]
-			}
-			const last = parts.at(-1)
-			return last === undefined
-				? parts
-				: [...parts.slice(0, -1), { name: last.name, text: `${last.text}\n${line}` }]
-		}
+/** Whether `query` holds a key set: a MATERIALIZED CTE of its own, at any depth, of a DISTINCT core. */
+const holdsKeySet = (query: CteBody): boolean =>
+	Arr.some(
+		Arr.flatMap(sentQueries(query), (q) => q.with?.ctes ?? []),
+		(cte) =>
+			cte.materialized === "MATERIALIZED" &&
+			cte.query.kind === "select" &&
+			cte.query.body.kind === "core" &&
+			cte.query.body.distinct !== false
 	)
 
 /**
- * Whether `text` holds a LATERAL sub-query of a join chain that scans Tag itself: `CROSS JOIN LATERAL (SELECT`, a select
- * list of columns, no parenthesis in it, then `FROM` Tag.
+ * Whether `query` reads Tag LATERAL, per row of what precedes it in a join chain: a cross join's LATERAL source that
+ * reads Tag at its own level, a derived table whose first FROM item reads it (sql/bind.ts, each level's FROM one chain),
+ * or a probe of it; never the probe of Label per row of Tag inside it.
  */
-const readsTagLaterally = (text: string): boolean =>
-	Arr.some(Arr.drop(Str.split("CROSS JOIN LATERAL (SELECT ")(text), 1), (after) => {
-		const [list, ...rest] = Str.split(" FROM ")(after)
-		return (
-			!Str.includes("(")(list) &&
-			!Str.includes(")")(list) &&
-			Option.exists(Arr.head(rest), Str.startsWith('"restricted_share"."tag" AS '))
-		)
-	})
+const readsTagLaterally = (query: CteBody): boolean =>
+	Arr.some(sentJoins(query), (chain) =>
+		Arr.some(chain.steps, (step) => {
+			if (step.kind !== "cross") {
+				return false
+			}
+			const lateral = step.source
+			if (lateral.kind === "probe") {
+				return lateral.table.name === "tag"
+			}
+			if (lateral.kind !== "derived" || !lateral.lateral || lateral.query.body.kind !== "core") {
+				return false
+			}
+			const [first] = lateral.query.body.from
+			const read = first?.kind === "joins" ? first.first : first
+			return read?.kind === "read" && read.table.name === "tag"
+		})
+	)
+
+/** The WITH a statement opens with: its CTEs, the parts of a write's single statement among them; none for another. */
+const ctesOf = (statement: SqlStatement): ReadonlyArray<Cte> =>
+	statement.kind === "select" ||
+	statement.kind === "insert" ||
+	statement.kind === "update" ||
+	statement.kind === "delete" ||
+	statement.kind === "merge"
+		? (statement.with?.ctes ?? [])
+		: []
 
 /**
- * The part of `sql` that holds the labels once restricted: the text of each MATERIALIZED CTE of the statement's WITH, its
- * name, that scans Tag and Item none, and whether it reads its rows LATERAL per key of its key set, a DISTINCT CTE of its
- * own that reads its readers' keys from their parts: the join chain's `CROSS JOIN LATERAL` whose sub-query scans Tag
- * (sql/bind.ts, each level's FROM one chain), never the probe of Label per row of Tag inside it.
+ * The parts of `statements` that hold the labels once restricted: each CTE of a statement's WITH that reads Tag and
+ * Item none, its name, and whether it reads its rows LATERAL per key of its key set, a DISTINCT CTE of its own that
+ * reads its readers' keys from their parts.
  */
 export const labelParts = (
-	sql: string
+	statements: ReadonlyArray<Sent>
 ): ReadonlyArray<{ readonly name: string; readonly keptByKeys: boolean }> =>
-	Arr.flatMap(partsOf(sql), (part) =>
-		scans(part.text, "tag") > 0 && scans(part.text, "item") === 0
-			? [
-					{
-						name: part.name,
-						keptByKeys:
-							Str.includes("AS MATERIALIZED (SELECT DISTINCT ")(part.text) &&
-							readsTagLaterally(part.text)
-					}
-				]
-			: []
+	Arr.flatMap(statements, (s) =>
+		Arr.flatMap(ctesOf(s.bound), (cte) =>
+			scans(cte.query, "tag") > 0 && scans(cte.query, "item") === 0
+				? [{ name: cte.name, keptByKeys: holdsKeySet(cte.query) && readsTagLaterally(cte.query) }]
+				: []
+		)
 	)

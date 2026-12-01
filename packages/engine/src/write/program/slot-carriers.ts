@@ -490,7 +490,7 @@ export const withStagedSlots = (
 			}),
 			spec: writeStatementSpec(fill, []),
 			ast: fill.ast,
-			text: wholeText,
+			text: wholeText(fill.sql),
 			names: fill.sql.nameMap,
 			riders: []
 		}

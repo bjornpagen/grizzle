@@ -33,16 +33,16 @@ export const anAttachmentWhoseChildReadsAUnionAtTheParentsKeyReadsItPerParentKey
 		check: (_, k: Case<Attached>) => (box) =>
 			Effect.sync(() => {
 				k.note(box.attached)
-				const sql = optimizedOf(box)
+				const sent = optimizedOf(box)
 				assert.equal(
-					wholeUnionCtes(sql),
+					wholeUnionCtes(sent.bound),
 					0,
-					`${box.attached}: no CTE holds the status union whole\n${sql}`
+					`${box.attached}: no CTE holds the status union whole\n${sent.text}`
 				)
 				assert.equal(
-					unionPerParentKey(sql),
+					unionPerParentKey(sent.bound),
 					box.attached === "by the number",
-					`${box.attached}: each arm of the status union read at the parent's number\n${sql}`
+					`${box.attached}: each arm of the status union read at the parent's number\n${sent.text}`
 				)
 			}),
 		oracle: {

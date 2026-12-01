@@ -117,9 +117,8 @@ export type UnitShape =
 
 export interface SingleStatement {
 	readonly ast: Select
-	readonly sql: EmittedSql
-	/** The statement as it was bound (sql/bind.ts), which `sql` prints and its units are cut from (`partedOf`). */
-	readonly bound: Select
+	/** Its emission, whose bound query (EmittedSql `bound`) its units are cut from (`partedOf`). */
+	readonly sql: EmittedSql<Select>
 	readonly params: ReadonlyArray<WriteParamSlot>
 	/** The widest part's columns, which every row carries after its tag. */
 	readonly width: number
@@ -271,8 +270,7 @@ export const singleStatement = (
 				: []
 		)
 	)
-	const emitted = emitSelect(ast, nameMap, binding)
-	return { ast, sql: emitted.sql, bound: emitted.ast, params, width, units }
+	return { ast, sql: emitSelect(ast, nameMap, binding), params, width, units }
 }
 
 /**

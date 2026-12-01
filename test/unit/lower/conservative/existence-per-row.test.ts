@@ -35,7 +35,6 @@ import type { Expr, OperandSelect, SqlStatement } from "#compiler/sql/ast.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compileTemplate, testCompile } from "#test/support/compile.ts"
-import { sentAst } from "#test/support/sent.ts"
 
 const A = relation("A", { k1: int4, k2: int4, v: natural }, ["k1", "k2"])
 const B = relation("B", { k1: int4, k2: int4, x: int4 }, ["k1", "k2", "x"])
@@ -198,7 +197,7 @@ export const anExistenceTestReadsARightSideOfSeveralSourcesOrAFoldByItsKeysPerLe
 					const statement = template.runs.conservative.statement
 					const sql = statement.spec.sql
 					assert.equal(
-						testOf(sentAst(statement.ast, sql)),
+						testOf(statement.sql.bound),
 						perRow(shape) ? "a step correlated inside it" : "a bare test",
 						`${shape}: the right side read per left row\n${sql}`
 					)

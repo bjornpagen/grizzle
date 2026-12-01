@@ -888,7 +888,7 @@ export const placeFamily = (
 		}),
 		ridden.ast,
 		ridden.sql.nameMap,
-		wholeText,
+		wholeText(ridden.sql),
 		ridden.riders
 	)
 }
@@ -1028,13 +1028,13 @@ export const placeStatement = (
 		writeStatementSpec(statement, dependsOn),
 		statement.ast,
 		statement.sql.nameMap,
-		wholeText,
+		wholeText(statement.sql),
 		[]
 	)
 
 /** A single statement's text, sent by its units. */
 const partedText = (single: SingleStatement): FormText =>
-	Object.freeze({ kind: "parted", units: single.units, bound: single.bound })
+	Object.freeze({ kind: "parted", units: single.units, bound: single.sql.bound })
 
 /**
  * Which statement admits the caller parameters of a read-back's write, lowered after the statements `b` places so far
@@ -1196,7 +1196,7 @@ const optimizedPlacement = (
 			writeStatementSpec(statement, dependsOn),
 			statement.ast,
 			statement.sql.nameMap,
-			wholeText,
+			wholeText(statement.sql),
 			[]
 		)
 	}

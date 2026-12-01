@@ -27,10 +27,11 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, String as Str } from "effect"
+import { Array as Arr, Effect } from "effect"
 import {
 	boxGen,
 	type Joined,
+	readsASetOperationLaterally,
 	scans,
 	statementsOf
 } from "#test/unit/lower/shapes/union-probe.fixtures.ts"
@@ -48,15 +49,19 @@ export const aRegionJoiningAUnionByColumnsARestrictedOccurrenceBindsReadsEachArm
 		check: (_, k: Case<Joined>) => (box) =>
 			Effect.sync(() => {
 				k.note(box.joined)
-				const sql = Arr.join(statementsOf(box), "\n")
+				const statements = statementsOf(box)
+				const sql = Arr.join(
+					Arr.map(statements, (s) => s.text),
+					"\n"
+				)
 				const probed = box.joined === "written at the call's sessions"
 				assert.equal(
-					Str.includes("LATERAL ((SELECT")(sql),
+					readsASetOperationLaterally(statements),
 					probed,
 					`the outcomes in force ${box.joined}: the union ${probed ? "read per session, LATERAL" : "read as it stands"}\n${sql}`
 				)
 				assert.equal(
-					scans(sql, "snapshot"),
+					scans(statements, "snapshot"),
 					1,
 					`the outcomes in force ${box.joined}: Snapshot read in the union's one arm\n${sql}`
 				)
