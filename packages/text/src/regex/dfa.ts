@@ -1,6 +1,5 @@
 import { codePoints, codePointsText } from "@bjornpagen/grizzle-text/text"
 import type { NonEmptyReadonlyArray } from "#text/base/nonempty.ts"
-import { TupleMap } from "#text/base/tuple-map.ts"
 import {
 	type CharSet,
 	charSet,
@@ -805,11 +804,42 @@ const byteSlots = maxUtf8Width(domain)
 const widthsOf = (set: CharSet): ReadonlyArray<number> =>
 	utf8Classes.flatMap(({ width, set: of }) => (isEmpty(intersection(set, of)) ? [] : [width]))
 
-/** The places one byte past `place` (byteSlots): the next place toward its state, or past each code point out of it. */
-const pastByte = (
-	place: number,
-	out: ReadonlyArray<ReadonlyArray<number>>
-): ReadonlyArray<number> => (place % byteSlots === 0 ? entry(out, place / byteSlots) : [place - 1])
+/** The words of a set of `count` places (byteSlots), a bit for each. */
+const placeWords = (count: number): number => Math.ceil(count / 32)
+
+/** `places` with `place` added. */
+const addPlace = (places: Uint32Array, place: number): void => {
+	places[place >>> 5] = entry(places, place >>> 5) | (1 << (place & 31))
+}
+
+/** The count of places in a set. */
+const placeCount = (places: Uint32Array): number =>
+	places.reduce((count, word) => {
+		let w = word - ((word >>> 1) & 0x55555555)
+		w = (w & 0x33333333) + ((w >>> 2) & 0x33333333)
+		return count + ((((w + (w >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24)
+	}, 0)
+
+/**
+ * The places one byte past the set `places` (byteSlots), a bit for each: from each place, the next place toward its
+ * state, or past each code point out of it, which `out` lists of each state.
+ */
+const pastByte = (places: Uint32Array, out: ReadonlyArray<ReadonlyArray<number>>): Uint32Array => {
+	const next = new Uint32Array(places.length)
+	for (const [at, word] of places.entries()) {
+		for (let w = word; w !== 0; w &= w - 1) {
+			const place = (at << 5) + (31 - Math.clz32(w & -w))
+			if (place % byteSlots === 0) {
+				for (const to of entry(out, place / byteSlots)) {
+					addPlace(next, to)
+				}
+			} else {
+				addPlace(next, place - 1)
+			}
+		}
+	}
+	return next
+}
 
 /**
  * The most bytes at most `octets` that a count of bytes a member takes reaches, 0 where none does, from whether each
@@ -836,42 +866,60 @@ export type WithinOutcome = { readonly kind: "within"; readonly bytes: number } 
  * counts over one letter: its k-th subset holds the places k bytes reach (byteSlots), and a member takes k bytes where
  * that subset holds an accepting state. Each subset is the one before it moved one byte, so from the first subset that
  * recurs every later one recurs in order, and the walk stops there or at `octets`, whichever it reaches first, within
- * `limits` as the subset construction is.
+ * `limits` as the subset construction is. A finite language whose longest member (`longest`) takes at most `octets`
+ * bytes needs no walk: that member is the answer, read off the automaton in O(states + edges), where the walk took
+ * `octets` steps over up to four places a state (metis's Timeback user of 255 characters within its 1,020 bytes: 1,020
+ * steps over 1,024 places, 56 ms, for each judgment of a type against it).
  */
 export const longestWithin = (
 	dfa: CanonicalDfa,
 	octets: number,
 	limits: DfaLimits
 ): WithinOutcome => {
+	const most = longest(dfa)
+	if (most !== undefined && most.bytes >= 0 && most.bytes <= octets) {
+		return { kind: "within", bytes: most.bytes }
+	}
 	const out = dfa.states.map((state) =>
 		[
 			...new Set(state.edges.flatMap((e) => widthsOf(e.set).map((w) => e.to * byteSlots + w - 1)))
 		].toSorted((a, b) => a - b)
 	)
-	const reached = new TupleMap<ReadonlyArray<number>, number>()
+	const words = placeWords(dfa.states.length * byteSlots)
+	const accepting = new Uint32Array(words)
+	for (const [s, state] of dfa.states.entries()) {
+		if (state.accept) {
+			addPlace(accepting, s * byteSlots)
+		}
+	}
+	const reached = new Map<string, number>()
 	const member: Array<boolean> = []
-	let places: ReadonlyArray<number> = dfa.states.length === 0 ? [] : [0]
-	let work = places.length
+	let places: Uint32Array = new Uint32Array(words)
+	if (dfa.states.length > 0) {
+		addPlace(places, 0)
+	}
+	let work = placeCount(places)
 	const bounded = (limit: keyof DfaLimits): DfaBounded => ({
 		kind: "bounded",
 		limit,
 		spent: { states: reached.size, work }
 	})
 	for (let k = 0; ; k++) {
-		const first = reached.get(places)
+		const key = places.join(",")
+		const first = reached.get(key)
 		if (first !== undefined) {
 			return { kind: "within", bytes: mostWithin(member, first, octets) }
 		}
 		if (reached.size >= limits.maxStates) {
 			return bounded("maxStates")
 		}
-		reached.set(places, k)
-		member.push(places.some((p) => p % byteSlots === 0 && entry(dfa.states, p / byteSlots).accept))
+		reached.set(key, k)
+		member.push(places.some((word, at) => (word & entry(accepting, at)) !== 0))
 		if (k === octets) {
 			return { kind: "within", bytes: mostWithin(member, member.length, octets) }
 		}
-		const next = [...new Set(places.flatMap((p) => pastByte(p, out)))].toSorted((a, b) => a - b)
-		work += places.length + next.length
+		const next = pastByte(places, out)
+		work += placeCount(places) + placeCount(next)
 		if (work > limits.maxWork) {
 			return bounded("maxWork")
 		}

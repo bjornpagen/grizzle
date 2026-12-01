@@ -34,6 +34,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Formatter, Option } from "effect"
+import { callCounts } from "#test/support/kernel/calls.ts"
 import {
 	type CastFeature,
 	castCaseGen,
@@ -42,11 +43,16 @@ import {
 	type ExceedsFeature,
 	exceedsCaseGen,
 	exceedsVerdicts,
+	type FitFeature,
+	fitCaseGen,
+	fitOf,
 	type GuaranteeFeature,
 	guaranteeCaseGen,
 	guaranteeTruth,
 	guaranteeVerdict,
+	mostBytesHolds,
 	outsideWithin,
+	walkedWithin,
 	type WithinFeature,
 	withinCaseGen,
 	withinVerdict,
@@ -255,3 +261,66 @@ export const aCastIntoATextTypeHoldingEveryValueOfItsOperandIsProvedByTheOneJudg
 			}
 		]
 	})
+
+/**
+ * The longest member of a finite language within a bound its longest member fits is that member, read off the automaton
+ * with no walk of the byte counts: the walk's steps (dfa.ts pastByte) are none, whatever room the bound leaves, where
+ * they were one for each byte of the bound over every place the subset holds (metis's Timeback user of 255 characters
+ * within its 1,020 bytes: 1,020 steps over 1,024 places for each judgment of a type against it).
+ *
+ * Its budget is the runner's: a new property, with no suite before it to carry a count from.
+ */
+export const aFiniteLanguageWhoseLongestMemberFitsItsBoundIsMeasuredWithNoWalk = property.explore(
+	fitCaseGen,
+	{
+		needs: {},
+		situations: ["fits exactly", "fits with room"] satisfies ReadonlyArray<Reached<FitFeature>>,
+		check: (_, k: Case<FitFeature>) => (c) =>
+			Effect.gen(function* () {
+				const fit = fitOf(c)
+				if (Option.isNone(fit)) {
+					return
+				}
+				const { dfa, most, octets } = fit.value
+				k.note(c.room === 0 ? "fits exactly" : "fits with room")
+				const [walked, counts] = yield* callCounts(
+					Effect.sync(() => walkedWithin(dfa, octets)),
+					{ pastByte: { file: "packages/text/src/regex/dfa.ts", name: "pastByte" } }
+				)
+				assert.deepEqual(
+					walked,
+					{ kind: "within", bytes: most },
+					`${Formatter.format(c)}: the longest member within ${String(octets)} bytes is the longest member, of ${String(most)} bytes`
+				)
+				assert.ok(
+					mostBytesHolds(dfa, most),
+					`${Formatter.format(c)}: ${String(most)} bytes is the most a member takes`
+				)
+				assert.equal(
+					counts.pastByte,
+					0,
+					`${Formatter.format(c)}: no byte of the bound is walked`
+				)
+			}),
+		oracle: {
+			kind: "second-implementation",
+			name: "the language's inclusion in the canonical DFA of every text within its longest member's bytes and not within one byte fewer (inclusion.ts included)"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/text/src/regex/dfa.ts",
+				original: "\tif (most !== undefined && most.bytes >= 0 && most.bytes <= octets) {\n",
+				replacement: "\tif (most !== undefined && most.bytes >= 0 && most.bytes < 0) {\n",
+				why: "Every bound is walked byte by byte, the longest member read off the automaton nowhere: the Timeback user's 1,020 bytes take 1,020 steps for each judgment against it."
+			},
+			{
+				file: "packages/text/src/regex/dfa.ts",
+				original: "\t\treturn { kind: \"within\", bytes: most.bytes }\n",
+				replacement: "\t\treturn { kind: \"within\", bytes: octets }\n",
+				why: "A bound its longest member fits is taken for the most a member takes, as though the language filled it."
+			}
+		]
+	}
+)
+

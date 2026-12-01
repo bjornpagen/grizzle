@@ -2,7 +2,13 @@
 
 import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { utf8Classes } from "@bjornpagen/grizzle-text/regex/charset"
-import { type CanonicalDfa, intersectionDfa } from "@bjornpagen/grizzle-text/regex/dfa"
+import {
+	type CanonicalDfa,
+	intersectionDfa,
+	longest,
+	longestWithin,
+	type WithinOutcome
+} from "@bjornpagen/grizzle-text/regex/dfa"
 import { type Inclusion, included } from "@bjornpagen/grizzle-text/regex/inclusion"
 import { regexDfaLimits } from "@bjornpagen/grizzle-text/regex/limits"
 import type { Patterns, PatternSource } from "@bjornpagen/grizzle-text/regex/parse"
@@ -294,3 +300,50 @@ export const castCompiles = (c: CastCase): boolean => {
 	})
 	return compileTemplate(read, undefined, testCompile).ok
 }
+
+/**
+ * A case of the longest member within a bound (dfa.ts longestWithin): a conjunction of the exhaustive space, whose
+ * members are finite unless a member repeats without end, and the room the bound leaves past its longest member.
+ */
+export interface FitCase {
+	readonly language: Patterns
+	readonly room: number
+}
+
+export const fitCaseGen: Gen<FitCase> = (source) => ({
+	language: [source.draw(closedPattern), ...source.draw(array(closedPattern, { min: 0, max: 1 }))],
+	room: source.draw(weighted<number>([
+		[1, constant(0)],
+		[3, int(1, 2048)]
+	]))
+})
+
+export type FitFeature = "fits exactly" | "fits with room"
+
+/**
+ * A fit case's language, finite, with its longest member's bytes (dfa.ts longest) and the bound that leaves `room`
+ * past them; none for an infinite or empty language or a DFA past the analysis's bounds.
+ */
+export const fitOf = (
+	c: FitCase
+): Option.Option<{ readonly dfa: CanonicalDfa; readonly most: number; readonly octets: number }> => {
+	const dfa = conjunctionOf(c.language)
+	const most = dfa === undefined ? undefined : longest(dfa)
+	return dfa === undefined || most === undefined || most.bytes < 0
+		? Option.none()
+		: Option.some({ dfa, most: most.bytes, octets: most.bytes + c.room })
+}
+
+/** The longest member of `dfa` within `octets` bytes (dfa.ts longestWithin, at the analysis's bounds). */
+export const walkedWithin = (dfa: CanonicalDfa, octets: number): WithinOutcome =>
+	longestWithin(dfa, octets, regexDfaLimits)
+
+/**
+ * Whether `most` is the most bytes a member of `dfa` takes, by the second implementation (inclusion.ts included): the
+ * language lies inside every text of at most `most` bytes (bytesDfa), and, where `most` is more than none, not inside
+ * every text of one byte fewer.
+ */
+export const mostBytesHolds = (dfa: CanonicalDfa, most: number): boolean =>
+	included(dfa, bytesDfa(most), regexDfaLimits).kind === "included" &&
+	(most === 0 || included(dfa, bytesDfa(most - 1), regexDfaLimits).kind === "refuted")
+
