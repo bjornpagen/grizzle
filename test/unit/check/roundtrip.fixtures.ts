@@ -9,7 +9,9 @@
  *   refused for that rule's reason by the boundary that reads it, at a place.
  *
  * Oracles: decode after encode is the identity (universal); the reason each corruption's rule names (specification).
- * A planted range case keeps the rare range, Allen, comparison and ordered-root sites reached.
+ * Each situation is aimed at a case that reaches it on every draw: the planted case (generate.ts plantedCase) live, or
+ * broken by a rule its fixed shape holds a site of, or a program built for the rest (built-programs.fixtures.ts), the
+ * corruption's choice the case's own, where a drawn case draws it.
  *
  * Features: the live case, each faithful rewrite, and each corruption, stale or wild.
  */
@@ -17,9 +19,10 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { TextBounds } from "@bjornpagen/grizzle-text/regex/dfa"
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { aimed, type Aimed, constant, type Gen } from "@bjornpagen/testing/gen"
+import { aimed, type Aimed, type Gen, map } from "@bjornpagen/testing/gen"
 import {
 	type Broken,
+	type Corrupted,
 	type CorruptedFeature,
 	type Corruption,
 	corrupted as corruptedGen,
@@ -27,7 +30,6 @@ import {
 } from "@bjornpagen/testing/lsw"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Option, Order, Record } from "effect"
-import { allenBit } from "#compiler/allen/mask.ts"
 import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import type { CheckOptions } from "#compiler/check/checker.ts"
 import { checkQuery } from "#compiler/check/index.ts"
@@ -56,13 +58,10 @@ import {
 import { queryInput } from "#compiler/program/input.ts"
 import { queryValueDesc } from "#compiler/query/build/query.ts"
 import { AnalyzedPatterns } from "#compiler/text/refinement.ts"
-import { ordinarySession } from "#test/support/ambient.ts"
 import { refusalLoc } from "#test/support/assert.ts"
 import type { FixtureSchema } from "#test/support/compile.ts"
 import { normalizeDag } from "#test/support/dag.ts"
 import { fromQueryDescription, queryFromDesc } from "#test/support/describe.ts"
-import { scalarOfSpec } from "#test/support/oracle/gen/domain.ts"
-import { unperturbed } from "#test/support/oracle/perturb.ts"
 import { buildRoot, buildSchema } from "#test/support/oracle/public/build.ts"
 import {
 	type CaseSketch,
@@ -71,15 +70,19 @@ import {
 } from "#test/support/oracle/public/generate.ts"
 import {
 	type ProgramCase,
-	type ProgramField,
 	type KeyKind,
 	keyKinds,
 	type ProgramRead,
-	type Stored,
-	type Var
+	type Stored
 } from "#test/support/oracle/public/program.ts"
 import { checking, checkMemberOf, checkOptions } from "#test/support/policy.ts"
 import { sitesRead } from "#test/support/sites.ts"
+import { builtOf } from "#test/unit/check/built-programs.fixtures.ts"
+import {
+	plantedSketchGen,
+	programCaseOf,
+	type ProgramSketch
+} from "#test/unit/check/programs.fixtures.ts"
 
 /** The Description of the test Id domain (test/support/ids.ts), the type every uuid field of the live schemas is. */
 const idDesc: JsonRecord = { kind: "domain", name: "Id", base: { kind: "uuid" }, facts: [] }
@@ -1337,25 +1340,20 @@ const liveOf = (
 	}
 }
 
-/** The corruptions a case's reads are broken by: every one for a drawn case, the one it plants for a planted case. */
-type Breaks = Arr.NonEmptyReadonlyArray<Corruption<Live, Refusal, RuleName>>
-
 /**
  * One query read: the live description round-trips to the same IR, and a corrupted one is refused with its rule's reason.
- * Whether the read is live or broken, and at which rule of `breaks` and site, is drawn from the case's decisions against
- * the read's own sites.
+ * Whether the read is live or broken, and at which rule and site, is `choose`'s, given the read's live artifact.
  */
 const roundTrip = (
 	c: ProgramCase,
 	read: QueryRead,
-	breaks: Breaks,
-	draw: Case<Feature>["draw"],
+	choose: (live: Live) => Corrupted<Live, Refusal, RuleName>,
 	note: Case<Feature>["note"]
-): void => {
+): Corrupted<Live, Refusal, RuleName> => {
 	const { live, desc } = liveOf(c, read)
 	const { description, relation, schema } = live
 	const first = ok(checkQuery(checking(schema), desc, checkOptions("query")), "check")
-	const corrupted = draw(corruptedGen(live, breaks))
+	const corrupted = choose(live)
 	note(corruptedFeature(corrupted))
 	if (corrupted.kind === "live") {
 		const transported = trustedJson<Json>(jsonText(description))
@@ -1378,7 +1376,7 @@ const roundTrip = (
 			sitesRead(normalized(first))
 		)
 		admitsRewrites(description, schema, c.schema.relations, note)
-		return
+		return corrupted
 	}
 	const label = `${corrupted.kind} ${corrupted.rule} at ${corrupted.at}`
 	const refused = refusedAt(corrupted.refusal.boundary, corrupted.value, schema, relation)
@@ -1389,111 +1387,26 @@ const roundTrip = (
 		`${label}: ${refused.error.message}`
 	)
 	refusalLoc(refused.error, `${label} has no location`)
+	return corrupted
 }
 
-/** A case of the draw: one the public generator resolves from its sketch, or one written by hand. */
-type CaseSource =
-	| { readonly kind: "drawn"; readonly sketch: CaseSketch }
-	| {
-			readonly kind: "planted"
-			readonly case: ProgramCase
-			readonly breaking: Corruption<Live, Refusal, RuleName>
-	  }
-
-/** The case a source stands for: a drawn sketch resolved from the case's decisions, or the planted case itself. */
-export const caseOf = (source: CaseSource, draw: Case<Feature>["draw"]): ProgramCase =>
-	source.kind === "drawn" ? draw(resolveCase(source.sketch)) : source.case
-
-/** The corruptions a source's reads are broken by: every one, or the one a planted case is broken by. */
-export const breaksOf = (source: CaseSource): Breaks =>
-	source.kind === "drawn" ? corruptions : [source.breaking]
-
-const makeField = (
-	name: string,
-	kind: ProgramField["kind"],
-	type: ProgramField["type"]
-): ProgramField => ({
-	name,
-	kind,
-	type
-})
+/**
+ * What an aimed case is held to: live, every read, or broken by one rule at the first site of it the case's first read
+ * that holds one offers, every other read live.
+ */
+type Aim = { readonly kind: "live" } | { readonly kind: "broken"; readonly rule: RuleName }
 
 /**
- * A schema of one relation, Slot(k integer, during range over integer) keyed by k, and one ordered read over it: Slot{k,
- * during} and Slot{during}, k equal to a literal and the two ranges in an Allen relation, finding k. The generated cases
- * hold a range field, an Allen relation and a single plain arm over a range variable together a few times a run, so the
- * corruptions of those sites are rare there.
+ * A case of the draw: one the public generator resolves from its sketch, each read live or broken as the corruption
+ * library draws it against the read's sites, or an aimed one, a program sketch and what its reads are held to.
  */
-const rangeCase: ProgramCase = (() => {
-	const k = makeField("k", "int4", scalarOfSpec({ carrier: "int4" }))
-	const during = makeField("during", "range4", scalarOfSpec({ carrier: "range4" }))
-	const slot: Stored = {
-		kind: "stored",
-		name: "Slot",
-		fields: [k, during],
-		primaryKey: [k],
-		candidates: []
-	}
-	const handles = ["Low", "High"] as const
-	const level = makeField(
-		"id",
-		"handle",
-		scalarOfSpec({ carrier: "code", roster: { closed: "Level", handles: [...handles] } })
-	)
-	const key: Var = { id: 0, field: k }
-	const first: Var = { id: 1, field: during }
-	const second: Var = { id: 2, field: during }
-	const column = { name: "k", type: k.type }
-	const read: ProgramRead = {
-		kind: "query",
-		query: {
-			heading: [column],
-			arms: [
-				{
-					matches: [
-						{
-							source: slot,
-							bindings: [
-								{ field: k, operand: { kind: "var", var: key } },
-								{ field: during, operand: { kind: "var", var: first } }
-							]
-						},
-						{ source: slot, bindings: [{ field: during, operand: { kind: "var", var: second } }] }
-					],
-					where: [
-						{ op: "eq", left: key, right: { kind: "literal", literal: { kind: "int", value: 1n } } }
-					],
-					between: [],
-					inSets: [],
-					allens: [{ left: first, mask: allenBit("overlaps"), right: second }],
-					pointIns: [],
-					connectives: [],
-					negations: [],
-					head: [{ kind: "var", name: column.name, var: key }]
-				}
-			],
-			bound: { kind: "set" },
-			stage: { kind: "unnamed" },
-			attachments: [],
-			delivery: { kind: "ordered", order: [{ column, dir: "asc" }], pageSize: 10 }
-		},
-		params: [],
-		relations: [],
-		probe: { kind: "none" }
-	}
-	return {
-		schema: {
-			relations: [slot],
-			roster: { kind: "roster", name: "Level", handles: [...handles], id: level },
-			nameKinds: new Set()
-		},
-		facts: new Map(),
-		perturbation: unperturbed,
-		ambient: ordinarySession,
-		restorage: { shift: 0, respell: 0 },
-		reads: [read]
-	}
-})()
+type CaseSource =
+	| { readonly kind: "drawn"; readonly sketch: CaseSketch }
+	| { readonly kind: "aimed"; readonly program: ProgramSketch; readonly aim: Aim }
+
+/** The case a source stands for, drawn on the case's tape where its sketch is resolved there. */
+export const caseOf = (source: CaseSource, draw: Case<Feature>["draw"]): ProgramCase =>
+	source.kind === "drawn" ? draw(resolveCase(source.sketch)) : programCaseOf(source.program, draw)
 
 /** A drawn case, by the public generator's sketch. */
 const drawnCase: Gen<CaseSource> = (source) => ({
@@ -1501,46 +1414,128 @@ const drawnCase: Gen<CaseSource> = (source) => ({
 	sketch: source.draw(caseSketchGen)
 })
 
-/**
- * The rules whose sites the generated cases hold together only a few times a run: two range producers, an Allen
- * relation's literal or parameter range and its empty mask, a comparison's operator, and an ordered root's page over a
- * parent's variable, each with a site in the range case.
- */
-const rangeRules: Arr.NonEmptyReadonlyArray<RuleName> = [
-	"twoRangeProducers",
-	"allenLiteralRange",
-	"allenParamRange",
-	"allenEmptyMask",
-	"compareOp",
-	"pageParentVar"
-]
+/** A case of `program` held to `aim`. */
+const aimedAt = (program: Gen<ProgramSketch>, aim: Aim): Gen<CaseSource> =>
+	map(program, (p): CaseSource => ({ kind: "aimed", program: p, aim }))
 
 /**
- * The drawn cases, each rare range rule still pending aimed at the range case planted and broken by that rule alone, or
- * live one draw in six, as the library's corrupted draws it.
+ * The program each rule is broken in: the planted case (generate.ts plantedCase), whose fixed shape holds a site of most,
+ * or the built program holding a site of the rest (built-programs.fixtures.ts): a comparison of a field with a parameter
+ * for an operator, a field reference and a value reference, an ordered root for a page over a parent's variable, an
+ * Allen atom for its mask and its ranges, and an import binding an outer variable for its bind map.
  */
-export const caseSpace: Aimed<CaseSource, Feature> = aimed(
-	drawnCase,
-	Arr.map(
-		Arr.filter(corruptions, (k) => Arr.contains(rangeRules, k.rule)),
+const brokenIn: { readonly [R in RuleName]: Gen<ProgramSketch> } = {
+	stageKind: plantedSketchGen,
+	dropHead: plantedSketchGen,
+	dropMatches: plantedSketchGen,
+	dropVars: plantedSketchGen,
+	wrongType: plantedSketchGen,
+	compareOp: builtOf["compare a numeric typmod field with a param"],
+	ghostVar: plantedSketchGen,
+	duplicateVar: plantedSketchGen,
+	selfSource: plantedSketchGen,
+	deltaSource: plantedSketchGen,
+	rowSource: plantedSketchGen,
+	unknownRelation: plantedSketchGen,
+	undeclaredInterior: plantedSketchGen,
+	parentVar: plantedSketchGen,
+	pageParentVar: builtOf["ordered delivery"],
+	foreignVar: plantedSketchGen,
+	fieldReference: builtOf["compare a numeric typmod field with a param"],
+	valueReference: builtOf["compare a numeric typmod field with a param"],
+	unknownField: plantedSketchGen,
+	orderColumn: plantedSketchGen,
+	takeBound: plantedSketchGen,
+	takeBoundPastInt4: plantedSketchGen,
+	emptyRelationParam: plantedSketchGen,
+	relationParamRetyped: plantedSketchGen,
+	scalarParamAsRelation: plantedSketchGen,
+	paramWithoutType: plantedSketchGen,
+	missingDiscriminant: plantedSketchGen,
+	allenEmptyMask: builtOf["an Allen relation"],
+	allenLiteralRange: builtOf["an Allen relation"],
+	allenParamRange: builtOf["an Allen relation"],
+	twoRangeProducers: builtOf["an Allen relation"],
+	attachedLikeParent: plantedSketchGen,
+	attachedTwice: plantedSketchGen,
+	negationInDisjunction: plantedSketchGen,
+	incompleteBindMap: builtOf["an import bound to an outer variable"],
+	extraBindEntry: plantedSketchGen,
+	memberHeading: plantedSketchGen
+}
+
+/**
+ * The live program each rewrite applies in: the planted case, whose literals include a text and whose roots compare
+ * their key variables, and a negation's built program, whose arm negates and delivers a variable.
+ */
+const rewrittenIn: { readonly [W in Rewritten]: Gen<ProgramSketch> } = {
+	"live literal holding U+0001": plantedSketchGen,
+	"live negation conjoined with a comparison": builtOf.negation,
+	"live head param a comparison types": plantedSketchGen
+}
+
+/**
+ * The drawn cases, and each situation aimed at a case that reaches it on every draw: the planted case live, each
+ * rewrite's program live, and each rule's program broken by it.
+ */
+export const caseSpace: Aimed<CaseSource, Feature> = aimed(drawnCase, [
+	["live", aimedAt(plantedSketchGen, { kind: "live" })],
+	...Arr.map(
+		rewrites,
+		(r) => [r.feature, aimedAt(rewrittenIn[r.feature], { kind: "live" })] as const
+	),
+	...Arr.map(
+		Arr.dedupeWith(corruptions, (x, y) => x.rule === y.rule),
 		(k) =>
 			[
 				`${k.from} ${k.rule}` as const,
-				constant<CaseSource>({ kind: "planted", case: rangeCase, breaking: k })
+				aimedAt(brokenIn[k.rule], { kind: "broken", rule: k.rule })
 			] as const
 	)
-)
+])
 
-/** Every query read of a case round-trips, or is refused with its corruption's reason. */
+/**
+ * Every query read of a case round-trips, or is refused with its corruption's reason: a drawn case's each as the
+ * corruption library draws it, an aimed case's as its aim holds them, which a broken aim's case must hold a site of.
+ */
 export const roundTrips = (
 	c: ProgramCase,
-	breaks: Breaks,
+	source: CaseSource,
 	draw: Case<Feature>["draw"],
 	note: Case<Feature>["note"]
 ): void => {
+	const aim: Aim = source.kind === "aimed" ? source.aim : { kind: "live" }
+	let broke = false
 	for (const read of c.reads) {
-		if (read.kind === "query") {
-			roundTrip(c, read, breaks, draw, note)
+		if (read.kind !== "query") {
+			continue
 		}
+		const corrupted = roundTrip(
+			c,
+			read,
+			(live): Corrupted<Live, Refusal, RuleName> => {
+				if (source.kind === "drawn") {
+					return draw(corruptedGen(live, corruptions))
+				}
+				if (aim.kind === "live" || broke) {
+					return { kind: "live", value: live }
+				}
+				const rule = aim.rule
+				const site = Arr.findFirst(
+					Arr.filter(corruptions, (k) => k.rule === rule),
+					(k) => Arr.head(Arr.map(k.sites(live), (broken) => ({ k, broken })))
+				)
+				if (Option.isNone(site)) {
+					return { kind: "live", value: live }
+				}
+				const { k, broken } = site.value
+				return { kind: k.from, rule, at: broken.at, value: broken.value, refusal: broken.refusal }
+			},
+			note
+		)
+		broke ||= corrupted.kind !== "live"
+	}
+	if (aim.kind === "broken" && !broke) {
+		throw new Error(`the case aimed at ${aim.rule} holds no site of it`)
 	}
 }

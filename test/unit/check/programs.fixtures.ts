@@ -27,6 +27,7 @@ import type {
 	Root,
 	Rule,
 	Stored,
+	StoredFact,
 	Var
 } from "#test/support/oracle/public/program.ts"
 
@@ -41,26 +42,45 @@ export const drawnSketchGen: Gen<ProgramSketch> = map(caseSketchGen, (sketch): P
 	sketch
 }))
 
+/**
+ * A sketch of the planted population, resolved to the planted case (generate.ts plantedCase), whose shape is fixed and
+ * whose names and values alone are drawn, so what its shape holds every draw of it holds.
+ */
+export const plantedSketchGen: Gen<ProgramSketch> = map(caseSketchGen, (sketch): ProgramSketch => ({
+	kind: "drawn",
+	sketch: { ...sketch, population: "planted" }
+}))
+
 /** The case a program sketch is: the generator's resolution of a drawn one, drawn on the case's tape, or the built one. */
 export const programCaseOf = (s: ProgramSketch, draw: <A>(generator: Gen<A>) => A): ProgramCase =>
 	s.kind === "drawn" ? draw(resolveCase(s.sketch)) : s.built
 
-/** A built case's reads, over its relations, its session, planner settings and restorage those of a drawn sketch. */
-export const builtGen = (
+/**
+ * A built case's reads over its relations, each holding the facts `facts` states of it and every other none, its
+ * session, planner settings and restorage those of a drawn sketch.
+ */
+export const builtWithFactsGen = (
 	relations: Arr.NonEmptyReadonlyArray<Stored>,
+	facts: ReadonlyMap<string, ReadonlyArray<StoredFact>>,
 	reads: Arr.NonEmptyReadonlyArray<ProgramRead>
 ): Gen<ProgramSketch> =>
 	map(caseSketchGen, (sketch): ProgramSketch => ({
 		kind: "built",
 		built: {
 			schema: { relations, roster, nameKinds: new Set() },
-			facts: new Map(Arr.map(relations, (r) => [r.name, []] as const)),
+			facts: new Map(Arr.map(relations, (r) => [r.name, facts.get(r.name) ?? []] as const)),
 			perturbation: sketch.perturbation,
 			ambient: sketch.ambient,
 			restorage: sketch.restorage,
 			reads
 		}
 	}))
+
+/** A built case's reads, over its relations holding no facts. */
+export const builtGen = (
+	relations: Arr.NonEmptyReadonlyArray<Stored>,
+	reads: Arr.NonEmptyReadonlyArray<ProgramRead>
+): Gen<ProgramSketch> => builtWithFactsGen(relations, new Map(), reads)
 
 /** int4, the one field type of the built relations. */
 export const int4: ScalarType = scalarOfSpec({ carrier: "int4" })
@@ -81,17 +101,17 @@ export const roster: CaseRoster = {
 }
 
 /** An int4 field. */
-const intField = (name: string): ProgramField => ({ name, kind: "int4", type: int4 })
+export const intField = (name: string): ProgramField => ({ name, kind: "int4", type: int4 })
 
 /** R(k int4, v int4), keyed by k: the built cases' stored relation. */
-export const k = intField("k")
-export const v = intField("v")
+export const rKey = intField("k")
+export const rValue = intField("v")
 
 export const R: Stored = {
 	kind: "stored",
 	name: "R",
-	fields: [k, v],
-	primaryKey: [k],
+	fields: [rKey, rValue],
+	primaryKey: [rKey],
 	candidates: []
 }
 

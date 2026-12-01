@@ -14,7 +14,8 @@
  */
 
 import { defined } from "@bjornpagen/testing/assert"
-import { aimed, type Aimed, type Gen, map } from "@bjornpagen/testing/gen"
+import { type Reached } from "@bjornpagen/testing/features"
+import { aimed, type Aimed, type Gen } from "@bjornpagen/testing/gen"
 import { type Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Option, Result } from "effect"
 import { checkQuery } from "#compiler/check/index.ts"
@@ -32,9 +33,6 @@ import {
 } from "#test/support/oracle/public/answer.ts"
 import { buildMixed, buildRoot, buildSchema } from "#test/support/oracle/public/build.ts"
 import {
-	admittedSketchGen,
-	type CaseSketch,
-	caseSketchGen,
 	type MixedForm,
 	mixedFeatures,
 	mixedForms,
@@ -53,6 +51,12 @@ import type { ProgramCase, ProgramRead } from "#test/support/oracle/public/progr
 import { type ReferenceObserver, unobserved } from "#test/support/oracle/reference/evaluate.ts"
 import type { DeclineReason } from "#test/support/oracle/reference/values.ts"
 import { checking, checkOptions } from "#test/support/policy.ts"
+import { builtOf } from "#test/unit/check/built-programs.fixtures.ts"
+import {
+	drawnSketchGen,
+	plantedSketchGen,
+	type ProgramSketch
+} from "#test/unit/check/programs.fixtures.ts"
 
 type QueryRead = Extract<ProgramRead, { readonly kind: "query" }>
 type MixedRead = Extract<ProgramRead, { readonly kind: "mixed" }>
@@ -65,7 +69,7 @@ export type Feature =
 	| `checked ${RelKind}`
 	| `declined ${DeclineReason}`
 
-export const situations: ReadonlyArray<Feature> = [
+export const situations = [
 	"arms",
 	"take",
 	"attachment",
@@ -85,26 +89,42 @@ export const situations: ReadonlyArray<Feature> = [
 	"ordered delivery",
 	...programForms,
 	...mixedForms
-]
+] as const satisfies ReadonlyArray<Reached<Feature>>
+
+/** A situation the property requires. */
+type Situation = (typeof situations)[number]
 
 /**
- * A sketch of the plain swarm turned to negations over dense facts and nothing else, where a negation decides part of
- * a read's answer about one case in fourteen, where the drawn populations reach one in a hundred and fifty.
+ * The situations the planted case holds by its fixed shape (generate.ts plantedCase, whose names and values alone are
+ * drawn): its roots' take and attachments, an attachment's own attachment and take, every binding kind but a parameter,
+ * the import of an attached query, an interior, a computed head key, and its heterogeneous union.
  */
-const negatingSketchGen: Gen<CaseSketch> = map(caseSketchGen, (sketch) => ({
-	...sketch,
-	population: "swarm",
-	swarm: { negation: 3, dense: 3 }
-}))
+const plantedOf = {
+	take: plantedSketchGen,
+	attachment: plantedSketchGen,
+	"nested attachment": plantedSketchGen,
+	"bind var": plantedSketchGen,
+	"bind literal": plantedSketchGen,
+	"bind parent": plantedSketchGen,
+	"an import": plantedSketchGen,
+	"an import of an attached query": plantedSketchGen,
+	"an interior": plantedSketchGen,
+	"a computed head key": plantedSketchGen,
+	"an attached take": plantedSketchGen,
+	"a heterogeneous union whose arms of one key set differ in a literal head key": plantedSketchGen
+} as const
 
 /**
- * The case sketches, each program form still pending aimed at the form-directed population, which turns every form on
- * (generate.ts admittedSketchGen), and a negation deciding part of an answer at the negating swarm.
+ * Each situation's aim, a case that reaches it on every draw: the planted case for what its fixed shape holds, a
+ * program built for each other (built-programs.fixtures.ts builtOf), so a situation with neither does not compile.
  */
-export const sketchSpace: Aimed<CaseSketch, Feature> = aimed(caseSketchGen, [
-	...Arr.map(programForms, (form) => [form, admittedSketchGen] as const),
-	["a negation deciding part of the answer", negatingSketchGen]
-])
+const aimOf: { readonly [S in Situation]: Gen<ProgramSketch> } = { ...plantedOf, ...builtOf }
+
+/** The drawn sketches, and each situation's aim. */
+export const sketchSpace: Aimed<ProgramSketch, Feature> = aimed(
+	drawnSketchGen,
+	Arr.map(situations, (situation) => [situation, aimOf[situation]] as const)
+)
 
 /**
  * Whether a read's negations decide part of its answer: its meaning holds a row, and its meaning with its arms'

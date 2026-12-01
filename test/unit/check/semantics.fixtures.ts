@@ -82,10 +82,10 @@ import {
 	type ProgramSketch,
 	queryRead,
 	R,
-	k,
+	rKey,
 	rootOf,
 	ruleOf,
-	v,
+	rValue,
 	varOf
 } from "#test/unit/check/programs.fixtures.ts"
 import { Lab } from "#test/unit/check/schemas.ts"
@@ -737,12 +737,12 @@ const kAndParam = (p: Param) =>
 			{
 				source: R,
 				bindings: [
-					{ field: k, operand: { kind: "var", var: varOf(0, k) } },
-					{ field: v, operand: { kind: "param", param: p } }
+					{ field: rKey, operand: { kind: "var", var: varOf(0, rKey) } },
+					{ field: rValue, operand: { kind: "param", param: p } }
 				]
 			}
 		],
-		[headVar(varOf(0, k))],
+		[headVar(varOf(0, rKey))],
 		[]
 	)
 
@@ -767,8 +767,8 @@ const declaredCase: { readonly [F in (typeof declaredSituations)[number]]: Gen<P
 		[R],
 		[
 			queryRead(
-				rootOf(kAndParam(vParam("p0", { kind: "field", field: v }))),
-				[vParam("p0", { kind: "field", field: v })],
+				rootOf(kAndParam(vParam("p0", { kind: "field", field: rValue }))),
+				[vParam("p0", { kind: "field", field: rValue })],
 				[]
 			)
 		]
@@ -790,10 +790,10 @@ const declaredCase: { readonly [F in (typeof declaredSituations)[number]]: Gen<P
 									param: { name: "rp", relation: R, rows: [] },
 									fields: R.fields
 								},
-								bindings: [{ field: k, operand: { kind: "var", var: varOf(0, k) } }]
+								bindings: [{ field: rKey, operand: { kind: "var", var: varOf(0, rKey) } }]
 							}
 						],
-						[headVar(varOf(0, k))],
+						[headVar(varOf(0, rKey))],
 						[]
 					)
 				),
@@ -815,15 +815,15 @@ const declaredCase: { readonly [F in (typeof declaredSituations)[number]]: Gen<P
 									kind: "import",
 									read: 0,
 									query: rootOf(kAndParam(byBase)),
-									fields: [k],
+									fields: [rKey],
 									binds: [
 										{ param: byBase, to: { kind: "param", param: vParam("p1", { kind: "base" }) } }
 									]
 								},
-								bindings: [{ field: k, operand: { kind: "var", var: varOf(0, k) } }]
+								bindings: [{ field: rKey, operand: { kind: "var", var: varOf(0, rKey) } }]
 							}
 						],
-						[headVar(varOf(0, k))],
+						[headVar(varOf(0, rKey))],
 						[]
 					)
 				),

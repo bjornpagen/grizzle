@@ -56,14 +56,14 @@ import {
 	headVar,
 	int4 as int4Type,
 	intLiteral,
-	k,
+	rKey,
 	type ProgramSketch,
 	queryRead,
 	R,
 	roster,
 	rootOf,
 	ruleOf,
-	v,
+	rValue,
 	varOf
 } from "#test/unit/check/programs.fixtures.ts"
 import { Qty } from "#test/unit/check/schemas.ts"
@@ -426,11 +426,11 @@ export const faultOf = (
 }
 
 /** R's k at a variable, delivered. */
-const kBound: Binding<never> = { field: k, operand: { kind: "var", var: varOf(0, k) } }
+const kBound: Binding<never> = { field: rKey, operand: { kind: "var", var: varOf(0, rKey) } }
 
 /** R's key read, k at a variable: one match of a stored relation, headed. */
 const readOfR = queryRead(
-	rootOf(ruleOf([{ source: R, bindings: [kBound] }], [headVar(varOf(0, k))], [])),
+	rootOf(ruleOf([{ source: R, bindings: [kBound] }], [headVar(varOf(0, rKey))], [])),
 	[],
 	[]
 )
@@ -447,8 +447,8 @@ const intParam = (name: string): Param => ({
 const p0 = intParam("p0")
 const rootOfRAt = rootOf(
 	ruleOf(
-		[{ source: R, bindings: [kBound, { field: v, operand: { kind: "param", param: p0 } }] }],
-		[headVar(varOf(0, k))],
+		[{ source: R, bindings: [kBound, { field: rValue, operand: { kind: "param", param: p0 } }] }],
+		[headVar(varOf(0, rKey))],
 		[]
 	)
 )
@@ -464,13 +464,13 @@ const importing = queryRead(
 						kind: "import",
 						read: 0,
 						query: rootOfRAt,
-						fields: [k],
+						fields: [rKey],
 						binds: [{ param: p0, to: { kind: "param", param: p1 } }]
 					},
 					bindings: [kBound]
 				}
 			],
-			[headVar(varOf(0, k))],
+			[headVar(varOf(0, rKey))],
 			[]
 		)
 	),

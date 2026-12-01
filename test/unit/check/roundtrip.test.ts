@@ -4,7 +4,6 @@ import { Array as Arr, Effect } from "effect"
 import { messageOf } from "#test/support/message.ts"
 import { printCase } from "#test/support/oracle/public/print.ts"
 import {
-	breaksOf,
 	caseOf,
 	caseSpace,
 	type Feature,
@@ -13,21 +12,38 @@ import {
 	rulesRequired
 } from "#test/unit/check/roundtrip.fixtures.ts"
 
-/** Generated queries round-trip through their descriptions a live description reads back as the same Description and IR, and a broken one is refused with its rule's reason. Its budget is its suite's before it was a property (test/unit/check/roundtrip.test.ts at 4ca3036a): 800 runs and 800 steered cases. */
+const situations = [
+	"live",
+	...Arr.map(rewrites, (r) => r.feature),
+	...rulesRequired
+] as const satisfies ReadonlyArray<Reached<Feature>>
+
+/**
+ * Generated queries round-trip through their descriptions: a live description reads back as the same Description and IR,
+ * and a broken one is refused with its rule's reason.
+ *
+ * @limitKind derived
+ * @owner test/unit/check/roundtrip.test.ts's property, its search
+ * @unit cases: the floor stream's and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation floor 200, a quarter of the 800 rotating cases its suite stated before it was a property
+ *   (test/unit/check/roundtrip.test.ts at 4ca3036a); steered, one case per situation: each steered case reaches the
+ *   situation its turn aims at by construction (roundtrip.fixtures.ts caseSpace: the planted case live or broken by a
+ *   rule its shape holds a site of, a built program for the rest, the corruption named by the case), and the runner's
+ *   turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is
+ *   pending after as many steered cases as there are, where 800 was the suite's measured count; the rotating stream runs
+ *   to its bound, the runner's
+ */
 export const generatedQueriesRoundTripThroughTheirDescriptionsALiveDescriptionReadsBackAsTheSameDescriptionAndIRAndABrokenOneIsRefusedWithItsRulesReason =
 	property.explore(caseSpace, {
 		needs: {},
-		budget: { floor: 200, steered: 800 },
-		situations: [
-			"live",
-			...Arr.map(rewrites, (r) => r.feature),
-			...rulesRequired
-		] satisfies ReadonlyArray<Reached<Feature>>,
+		budget: { floor: 200, steered: situations.length },
+		situations,
 		check: (_, k: Case<Feature>) => (source) =>
 			Effect.sync(() => {
 				const c = caseOf(source, k.draw)
 				try {
-					roundTrips(c, breaksOf(source), k.draw, k.note)
+					roundTrips(c, source, k.draw, k.note)
 				} catch (e) {
 					throw new Error(`${messageOf(e)}\n${printCase(c)}`, { cause: e })
 				}
@@ -37,55 +53,6 @@ export const generatedQueriesRoundTripThroughTheirDescriptionsALiveDescriptionRe
 			name: "decode ∘ encode = id over a description, and each corruption's own reason"
 		},
 		kept: [
-			{
-				token: ReplayToken(
-					"test/unit/check/roundtrip.test.ts#generatedQueriesRoundTripThroughTheirDescriptionsALiveDescriptionReadsBackAsTheSameDescriptionAndIRAndABrokenOneIsRefusedWithItsRulesReason:400000000.22:0"
-				),
-				reason: "the range case live",
-				since: "2026-10-29"
-			},
-			{
-				token: ReplayToken(
-					"test/unit/check/roundtrip.test.ts#generatedQueriesRoundTripThroughTheirDescriptionsALiveDescriptionReadsBackAsTheSameDescriptionAndIRAndABrokenOneIsRefusedWithItsRulesReason:400000000.22:1"
-				),
-				reason: "the range case broken at twoRangeProducers",
-				since: "2026-10-29"
-			},
-			{
-				token: ReplayToken(
-					"test/unit/check/roundtrip.test.ts#generatedQueriesRoundTripThroughTheirDescriptionsALiveDescriptionReadsBackAsTheSameDescriptionAndIRAndABrokenOneIsRefusedWithItsRulesReason:100000000.20:1"
-				),
-				reason: "the range case broken at allenLiteralRange",
-				since: "2026-10-29"
-			},
-			{
-				token: ReplayToken(
-					"test/unit/check/roundtrip.test.ts#generatedQueriesRoundTripThroughTheirDescriptionsALiveDescriptionReadsBackAsTheSameDescriptionAndIRAndABrokenOneIsRefusedWithItsRulesReason:200000000.21:1"
-				),
-				reason: "the range case broken at allenParamRange",
-				since: "2026-10-29"
-			},
-			{
-				token: ReplayToken(
-					"test/unit/check/roundtrip.test.ts#generatedQueriesRoundTripThroughTheirDescriptionsALiveDescriptionReadsBackAsTheSameDescriptionAndIRAndABrokenOneIsRefusedWithItsRulesReason:80000000.1f:1"
-				),
-				reason: "the range case broken at allenEmptyMask",
-				since: "2026-10-29"
-			},
-			{
-				token: ReplayToken(
-					"test/unit/check/roundtrip.test.ts#generatedQueriesRoundTripThroughTheirDescriptionsALiveDescriptionReadsBackAsTheSameDescriptionAndIRAndABrokenOneIsRefusedWithItsRulesReason:200.9:1"
-				),
-				reason: "the range case broken at compareOp",
-				since: "2026-10-29"
-			},
-			{
-				token: ReplayToken(
-					"test/unit/check/roundtrip.test.ts#generatedQueriesRoundTripThroughTheirDescriptionsALiveDescriptionReadsBackAsTheSameDescriptionAndIRAndABrokenOneIsRefusedWithItsRulesReason:40000.12:1"
-				),
-				reason: "the range case broken at pageParentVar",
-				since: "2026-10-29"
-			},
 			{
 				token: ReplayToken(
 					"test/unit/check/roundtrip.test.ts#generatedQueriesRoundTripThroughTheirDescriptionsALiveDescriptionReadsBackAsTheSameDescriptionAndIRAndABrokenOneIsRefusedWithItsRulesReason:-:0.18.0.1.1.1.1.1.0.1.1.0.1.0.1.0.1.0.0.1.1.0.0.0.1.1.0.3.1.0.0.0.0.0.0.3.3.3.3.1.1.0.0.1.0.0.1.2.0.1.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.3.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.2.uca.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.4.0.4.4.0.0.1.2.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0"

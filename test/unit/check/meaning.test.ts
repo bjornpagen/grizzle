@@ -1,7 +1,5 @@
-import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
-import { resolveCase } from "#test/support/oracle/public/generate.ts"
 import { type ReferenceObserver, unobserved } from "#test/support/oracle/reference/evaluate.ts"
 import type { DeclineReason } from "#test/support/oracle/reference/values.ts"
 import {
@@ -11,16 +9,30 @@ import {
 	situations,
 	sketchSpace
 } from "#test/unit/check/meaning.fixtures.ts"
+import { programCaseOf } from "#test/unit/check/programs.fixtures.ts"
 
-/** The builder and the checker give every generated query read the meaning its program states, by the reference. Its budget is its suite's before it was a property (test/unit/check/meaning.test.ts at 4ca3036a): 400 runs and 400 steered cases. */
+/**
+ * The builder and the checker give every generated query read the meaning its program states, by the reference.
+ *
+ * @limitKind derived
+ * @owner test/unit/check/meaning.test.ts's property, its search
+ * @unit cases: the floor stream's and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation floor 100, a quarter of the 400 rotating cases its suite stated before it was a property
+ *   (test/unit/check/meaning.test.ts at 4ca3036a); steered, one case per situation: each steered case reaches the
+ *   situation its turn aims at by construction (meaning.fixtures.ts sketchSpace: the planted case for what its fixed
+ *   shape holds, a program built for each other, built-programs.fixtures.ts), and the runner's turns aim a window's cases
+ *   at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many steered
+ *   cases as there are, where 400 was the suite's measured count; the rotating stream runs to its bound, the runner's
+ */
 export const theBuilderAndTheCheckerGiveEveryGeneratedQueryReadTheMeaningItsProgramStatesByTheReference =
 	property.explore(sketchSpace, {
 		needs: {},
-		budget: { floor: 100, steered: 400 },
-		situations: situations satisfies ReadonlyArray<Reached<Feature>>,
+		budget: { floor: 100, steered: situations.length },
+		situations,
 		check: (_, k: Case<Feature>) => (sketch) =>
 			Effect.sync(() => {
-				const c = k.draw(resolveCase(sketch))
+				const c = programCaseOf(sketch, k.draw)
 				const declined = new Set<DeclineReason>()
 				const observer: ReferenceObserver = {
 					...unobserved,
