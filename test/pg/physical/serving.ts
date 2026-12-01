@@ -29,12 +29,12 @@ import * as EngineResult from "@bjornpagen/grizzle-text/base/result"
  * over the installation's set less it) or on one its probe is not served by. An index whose every request another serves as well is one the engine built
  * beside an index that already served them.
  *
- * The tables stand in every pg_class state a law reads (test/support/advice.ts PgClassState, standIn), each in a
- * transaction rolled back after it, so the probes are held in each: never vacuumed, counted empty (e1's tie), analyzed,
- * skewed and large. The populations load their relations at volume (volumeRows), so a probe and a sweep of its index
+ * The tables stand in every pg_class state a law reads (test/support/advice.ts PgClassState), each over one load of the
+ * case's rows apart from the others (inEveryState), so the probes are held in each: never vacuumed, counted empty (e1's
+ * tie), analyzed, skewed and large. The populations load their relations at volume (volumeRows), so a probe and a sweep of its index
  * differ by far more than one descent.
  */
-import { assert, defined } from "@bjornpagen/testing/assert"
+import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, Option } from "effect"
 import { type MalformedPlan, planNodes } from "#bench/harness/explain.ts"
 import type { BenchSession } from "#bench/harness/session.ts"
@@ -76,13 +76,14 @@ import {
 	callScope,
 	heldTransaction,
 	type HeldTransaction,
+	inState,
 	lawsOver,
 	type MalformedAdvice,
 	type PgClassState,
 	pgClassStates,
 	plannedScope,
-	standIn,
-	type StateLoad
+	type StateLoad,
+	storedOnce
 } from "#test/support/advice.ts"
 import { parsedName, wild } from "#test/support/kernel/naming.ts"
 import type { SqlError } from "#test/support/pg.ts"
@@ -833,15 +834,30 @@ const clearedStats = (tables: ReadonlyArray<string>): string =>
 	)}]))`
 
 /**
- * `judge` in every pg_class state (see the header), each in a transaction of the owner's pinned session rolled back after
- * it, on the load's tables as installed: VACUUMed and their statistics cleared before it (`clearedStats`), since a
- * rolled-back load leaves its rows' tuples and index entries dead in their pages until a VACUUM, which a later state's
- * probes would read beside their own rows, one leaf past their bound (serving's first run at f819a5df0: a law probe of
- * Rota's two rows at its primary key read 9 pages, past 8, in the third state on, never in the first two), and its
- * ANALYZE or count updates pg_class in place, which no rollback undoes; a table's rows are never TRUNCATEd, which
- * grizzle refuses of a closed relation. In the transaction: the rule judge stood up (test/support/judge.ts
- * standUpJudge), as a direct writer of a table it holds stands it up; then `load` (StateLoad) run and its tables stood
- * in the state (test/support/advice.ts standIn). Every problem `judge` finds, each beside the states it was found in.
+ * The pg_class states each one load of a case's rows serves (inEveryState): the skewed state alone, whose statistics
+ * are an ANALYZE run as its tables held their first hundredth of the rows, which writes an expression index's statistics
+ * too, statistics no state that clears its tables' own may keep (test/support/advice.ts storedOnce); and every other
+ * state, each its statistics stood over the same rows.
+ */
+const loadsOfStates: ReadonlyArray<Arr.NonEmptyReadonlyArray<PgClassState>> = [
+	["skewed"],
+	nonEmpty(
+		Arr.filter(pgClassStates, (s) => s !== "skewed"),
+		"the pg_class states besides skewed"
+	)
+]
+
+/**
+ * `judge` in every pg_class state (see the header), each load of `loadsOfStates` once: on the load's tables as installed,
+ * VACUUMed and their statistics cleared first (`clearedStats`), since a rolled-back load leaves its rows' tuples and
+ * index entries dead in their pages until a VACUUM, which a probe would read beside its own rows, one leaf past its bound
+ * (serving's first run at f819a5df0: a law probe of Rota's two rows at its primary key read 9 pages, past 8), and its
+ * ANALYZE or count updates pg_class in place, which no rollback undoes; a table's rows are never TRUNCATEd, which grizzle
+ * refuses of a closed relation. Then, in one transaction of the owner's pinned session rolled back after it, `load`
+ * (StateLoad) stored once for the load's states (test/support/advice.ts storedOnce), and each state stood over those rows
+ * apart from the others in a savepoint (advice.ts inState, apart: its statistics stood, `judge` run, the savepoint rolled
+ * back and the tables' counts restored), so the rows are written twice for the five states, never once a state. Every
+ * problem `judge` finds, each beside the states it was found in.
  */
 export const inEveryState = <E>(
 	load: (session: BenchSession) => StateLoad,
@@ -851,8 +867,8 @@ export const inEveryState = <E>(
 		const substrate = yield* Substrate
 		const read: SuperuserRead = (sql) => substrate.superuserRead((rows) => rows(sql))
 		const found = new Map<string, Array<PgClassState>>()
-		for (const state of pgClassStates) {
-			const problems = yield* Effect.scoped(
+		for (const states of loadsOfStates) {
+			yield* Effect.scoped(
 				Effect.gen(function* () {
 					const pinned = yield* substrate.admin.pin
 					const session: BenchSession = { values: pinned.queryValues }
@@ -861,17 +877,26 @@ export const inEveryState = <E>(
 						discard: true
 					})
 					yield* pinned.query(clearedStats(loading.tables), [])
-					return yield* heldTransaction(session, (held) =>
+					yield* heldTransaction(session, (held) =>
 						Effect.gen(function* () {
-							yield* standIn(held, loading, state)
-							return yield* judge(held, read)
+							const stored = yield* storedOnce(held, loading, states)
+							for (const state of states) {
+								const problems = yield* inState(
+									held,
+									held,
+									stored,
+									state,
+									"serving_state",
+									judge(held, read)
+								)
+								for (const problem of problems) {
+									found.set(problem, [...(found.get(problem) ?? []), state])
+								}
+							}
 						})
 					)
 				})
 			)
-			for (const problem of problems) {
-				found.set(problem, [...(found.get(problem) ?? []), state])
-			}
 		}
 		return Arr.map(
 			[...found],
