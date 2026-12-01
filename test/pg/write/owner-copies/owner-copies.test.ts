@@ -26,8 +26,9 @@
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
+import { assertThat, fieldsAre, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Order } from "effect"
+import { Array as Arr, Effect, Formatter } from "effect"
 import { quoteIdent } from "#compiler/core/text.ts"
 import type { AnyRelation } from "#compiler/types/schema/relation.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
@@ -49,13 +50,6 @@ import {
 	path
 } from "#test/support/unit/write/owner-copies.fixtures.ts"
 import { fullWorld } from "#test/support/worlds.ts"
-
-/** Rows of column texts, in one order. */
-const sorted = (rows: ReadonlyArray<ReadonlyArray<string>>) =>
-	Arr.sort(
-		rows,
-		Order.mapInput(Order.String, (r: ReadonlyArray<string>) => Arr.join(r, " "))
-	)
 
 /** The columns each table is read back by, the rule's: Node's key, tag, note and count; Attr's key and, where it
  * copies, its tag; P's key, value and count. */
@@ -128,7 +122,7 @@ export const everyRowOfACallInsertingACountedFamilysOwnersBesideItsMembersAField
 						assert.equal(answer._tag, "accepted", `the call: ${Formatter.format(answer)}`)
 						const names = namesOf(done)
 						const s = yield* Substrate
-						/** A table's rows, each column `columns` names as its text, in one order. */
+						/** A table's rows, each column `columns` names as its text. */
 						const stored = (relation: AnyRelation, columns: ReadonlyArray<string>) =>
 							Effect.map(
 								s.admin.queryValues(
@@ -141,21 +135,21 @@ export const everyRowOfACallInsertingACountedFamilysOwnersBesideItsMembersAField
 									)} FROM ${names.table(relation)}`,
 									[]
 								),
-								(rows) => sorted(Arr.map(rows, (row) => Arr.map(row, (cell) => String(cell))))
+								(rows) => Arr.map(rows, (row) => Arr.map(row, (cell) => String(cell)))
 							)
 						const columns = columnsOf(c)
 						const expected = expectedOf(c)
-						assert.deepEqual(
+						assertThat(
 							{
 								Node: yield* stored(built.Node, columns.Node),
 								Attr: yield* stored(built.Attr, columns.Attr),
 								P: c.members === "nested" ? yield* stored(built.P, columns.P) : []
 							},
-							{
-								Node: sorted(expected.Node),
-								Attr: sorted(expected.Attr),
-								P: sorted(expected.P)
-							},
+							fieldsAre({
+								Node: multisetOf(expected.Node),
+								Attr: multisetOf(expected.Attr),
+								P: multisetOf(expected.P)
+							}),
 							"every row of the call as the rule writes it, each computed field the call's one value"
 						)
 					}),

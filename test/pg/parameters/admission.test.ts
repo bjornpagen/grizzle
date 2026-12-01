@@ -43,8 +43,9 @@
 
 import { assert, assertVariant } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case as CaseOf, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Result, String as Str } from "effect"
+import { Array as Arr, Effect, Formatter, Result } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import type { ParamPlace } from "#compiler/core/identity.ts"
 import { isRecord } from "#compiler/core/record.ts"
@@ -132,11 +133,7 @@ export const aWritesParametersAdmittedBeforeItsStatementsAgainstPostgreSQL19APar
 									`SELECT ${quoteIdent(names.column("Pick", "item"))}::text, ${quoteIdent(names.column("Pick", "code"))}::text FROM ${table("Pick")}`,
 									[]
 								),
-								(rows) =>
-									Arr.sort(
-										Arr.map(rows, (row) => Arr.join(Arr.map(row, String), " ")),
-										Str.Order
-									)
+								(rows) => Arr.map(rows, (row) => Arr.join(Arr.map(row, String), " "))
 							)
 							return yield* Effect.gen(function* () {
 								const db = yield* Db.open(o.served.login.roles.app, {})
@@ -244,9 +241,9 @@ export const aWritesParametersAdmittedBeforeItsStatementsAgainstPostgreSQL19APar
 									"the write answers what it changed"
 								)
 								const rows = yield* written
-								assert.deepEqual(
+								assertThat(
 									rows,
-									Arr.sort(
+									multisetOf(
 										k.write === "picked"
 											? Arr.map(
 													[
@@ -257,8 +254,7 @@ export const aWritesParametersAdmittedBeforeItsStatementsAgainstPostgreSQL19APar
 												)
 											: k.write === "listed"
 												? [`${named} ${k.code}`]
-												: [],
-										Str.Order
+												: []
 									),
 									"Pick holds the facts the write names"
 								)

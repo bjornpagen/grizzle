@@ -34,8 +34,9 @@
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Order } from "effect"
+import { Array as Arr, Effect, Formatter } from "effect"
 import {
 	attemptLabel,
 	installWrites,
@@ -130,9 +131,9 @@ export const aWritesReadBackOfItsOwnDeltaReadsItAsTheWholeWriteLeavesTheStateCar
 									? outcome.reads
 									: assert.fail(`the call commits, not ${outcome.kind}`)
 							const written = reads["written"]
-							assert.deepEqual<ReadonlyArray<string>>(
-								Arr.sort(Arr.map(Arr.isArray(written) ? written : [], rowText), Order.String),
-								modelOf(c),
+							assertThat(
+								Arr.map(Arr.isArray(written) ? written : [], rowText),
+								multisetOf(modelOf(c)),
 								"written reads each attempt the call recorded afresh with its grade and status as the whole call leaves them"
 							)
 						})

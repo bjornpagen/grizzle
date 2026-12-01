@@ -1,7 +1,8 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Layer, Option, String as Str } from "effect"
+import { Array as Arr, Effect, Formatter, Layer, Option } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import { partRuns } from "#adapter/reader/execution.ts"
 import { identity } from "#compiler/core/identity.ts"
@@ -311,17 +312,13 @@ export const aReadOfAParameterRelationDeliversEachOfItsFactsByBothLoweringsAndAP
 									Arr.findFirstIndex(spec.heading, (h) => h.name === "value"),
 									() => new Error("the read's value column")
 								)
-								const delivered: ReadonlyArray<string> = Arr.sort(
-									Arr.map(run ?? [], (cells) =>
-										bitsOf(Number(defined(cells[place], "a row's value")))
-									),
-									Str.Order
+								const delivered: ReadonlyArray<string> = Arr.map(run ?? [], (cells) =>
+									bitsOf(Number(defined(cells[place], "a row's value")))
 								)
-								const model = expectedRead(s)
-								assert.deepEqual(
+								assertThat(
 									delivered,
-									model,
-									`${Formatter.format(s)}: delivered ${Formatter.format(delivered)}, the fact identity gives ${Formatter.format(model)}`
+									multisetOf(expectedRead(s)),
+									`${Formatter.format(s)}: each fact delivered as the fact identity gives it`
 								)
 								c.note(readFeatureOf(s))
 							}),

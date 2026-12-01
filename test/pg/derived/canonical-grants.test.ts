@@ -23,9 +23,9 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
-import { assertThat, sizeIs } from "@bjornpagen/testing/matcher"
+import { assertThat, multisetOf, sizeIs } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Order, Record as Rec, Result } from "effect"
+import { Array as Arr, Effect, Formatter, Record as Rec, Result } from "effect"
 import { memberCalls } from "#adapter/db/handles.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { isRecord } from "#compiler/core/record.ts"
@@ -132,16 +132,13 @@ export const anAnonymousCanonicalTableIsGrantedExactlyToTheRolesThatSeeEveryRela
 											`the full role's program reads the join's table: ${Formatter.format(answered.failure)}`
 										)
 									}
-									assert.deepEqual(
-										Arr.sort(
-											Arr.map(answered.success, (row) =>
-												isRecord(row)
-													? rowText({ doc: row["doc"], at: row["at"], v: row["v"] })
-													: "not a row"
-											),
-											Order.String
+									assertThat(
+										Arr.map(answered.success, (row) =>
+											isRecord(row)
+												? rowText({ doc: row["doc"], at: row["at"], v: row["v"] })
+												: "not a row"
 										),
-										[...linkedRows(c)],
+										multisetOf([...linkedRows(c)]),
 										"the full role's program reads each link at its noted target, the join read from its table"
 									)
 								})

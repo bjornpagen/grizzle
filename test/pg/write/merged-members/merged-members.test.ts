@@ -31,6 +31,7 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Order, String as Str } from "effect"
 import {
@@ -144,12 +145,9 @@ export const aStratumsSourcesOfOneOperationOnOneRelationAreOneActionSoAStratumTh
 								only !== undefined && more.length === 0 && only.label.kind === "single",
 								`the write is one single statement, not ${Formatter.format(Arr.map(writes, (st) => st.label))}`
 							)
-							assert.deepEqual(
-								Arr.sort(
-									Arr.map(only.label.parts, (p) => `${p.result.kind} ${p.relation}`),
-									Order.String
-								),
-								["delete Old", "insert Budget", "insert Moment"],
+							assertThat(
+								Arr.map(only.label.parts, (p) => `${p.result.kind} ${p.relation}`),
+								multisetOf(["delete Old", "insert Budget", "insert Moment"]),
 								"the statement writes Moment, Budget and Old once each"
 							)
 							const applied = yield* observed.apply(paramsOf(c))
@@ -186,25 +184,22 @@ export const aStratumsSourcesOfOneOperationOnOneRelationAreOneActionSoAStratumTh
 									return [defined(child, "a moment's child"), defined(at, "a moment's at")] as const
 								})
 							)
-							assert.deepEqual(
-								Arr.sort([...instants.keys()], Order.String),
-								Arr.map(children, String),
+							assertThat(
+								[...instants.keys()],
+								multisetOf(Arr.map(children, String)),
 								`one new moment of each child: ${Formatter.format(fresh)}`
 							)
 							assert.equal(instants.size, fresh.length, "each child's moment is stamped once")
-							assert.deepEqual(
+							assertThat(
 								after.budgets,
-								Arr.sort(
-									[
-										...before.budgets,
-										...Arr.map(
-											model.budgets,
-											(b) =>
-												`${b.child} | ${b.k} | ${b.remaining} | ${defined(instants.get(String(b.child)), "the child's new moment")}`
-										)
-									],
-									Order.String
-								),
+								multisetOf([
+									...before.budgets,
+									...Arr.map(
+										model.budgets,
+										(b) =>
+											`${b.child} | ${b.k} | ${b.remaining} | ${defined(instants.get(String(b.child)), "the child's new moment")}`
+									)
+								]),
 								"Budget holds the stored budget and each fact its sources give once, at its child's new moment"
 							)
 							assert.deepEqual(

@@ -19,8 +19,9 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Layer, Order } from "effect"
+import { Array as Arr, Effect, Formatter, Layer } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import { Bit } from "#compiler/public/fields.ts"
 import {
@@ -102,30 +103,29 @@ export const theSetAlgebraOverADraftedBitsDomainComputesEverySetWithItsPaddingBi
 									`every computed set meets the domain: ${Formatter.format(d)}`
 								)
 								const read = yield* rowsOf(db.workload.sets.once({ params: {}, facts: {} }))
-								assert.deepEqual(
-									Arr.sort(
-										Arr.map(read, (row) => ({
-											id: row.id,
-											u: codesOf(row.u),
-											i: codesOf(row.i),
-											d: codesOf(row.d),
-											e: codesOf(row.e),
-											w: codesOf(row.w),
-											qu: codesOf(row.qu),
-											qd: codesOf(row.qd)
-										})),
-										Order.mapInput(Order.Number, (row: { readonly id: number }) => row.id)
-									),
-									Arr.map(model, (m) => ({
-										id: m.id,
-										u: m.u,
-										i: m.i,
-										d: m.d,
-										e: m.e,
-										w: m.w,
-										qu: m.u,
-										qd: m.d
+								assertThat(
+									Arr.map(read, (row) => ({
+										id: row.id,
+										u: codesOf(row.u),
+										i: codesOf(row.i),
+										d: codesOf(row.d),
+										e: codesOf(row.e),
+										w: codesOf(row.w),
+										qu: codesOf(row.qu),
+										qd: codesOf(row.qd)
 									})),
+									multisetOf(
+										Arr.map(model, (m) => ({
+											id: m.id,
+											u: m.u,
+											i: m.i,
+											d: m.d,
+											e: m.e,
+											w: m.w,
+											qu: m.u,
+											qd: m.d
+										}))
+									),
 									"every stored and queried set is the model's"
 								)
 							}).pipe(

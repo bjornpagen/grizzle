@@ -51,6 +51,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Order, Record as Rec } from "effect"
 import { Db } from "#adapter/public/db.ts"
@@ -213,19 +214,13 @@ export const everyRowOfACallHoldsItsOneValueOfEachComputedFieldTheOwnerAndEveryM
 										)}`,
 										[]
 									)
-									assert.deepEqual(
+									assertThat(
 										Arr.map(stored, (row) =>
 											Rec.fromEntries(
 												Arr.map(fields, (f, i) => [f, BigInt(String(row[i]))] as const)
 											)
 										),
-										Arr.sort(
-											rows,
-											Order.mapInput(
-												Order.Array(Order.BigInt),
-												(r: Readonly<Record<string, bigint>>) => Arr.map(fields, (f) => r[f] ?? 0n)
-											)
-										),
+										multisetOf(rows),
 										`${table} holds the call's rows, each computed field the reading ${now} plus its range`
 									)
 								}

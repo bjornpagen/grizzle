@@ -43,6 +43,14 @@ export const aUnitDeleteMeetsEachRowItDeletesOnceThroughWhateverIndexPostgreSQLT
 				replacement:
 					"\t\t\t\twhere: rowEq({ fields: relation.primaryFields, typeOf: (f) => f.type, left: (f) => stored(t, relation, f), right: (f) => col(k, keysetColumn(found.removed, f)) }, w.names),",
 				why: "The unit delete meets each removed row at its key: PostgreSQL reads the key through Node's (pkg, path, kind), shallower than the key's index and estimated at a row as it is, filtering start over every node of the document, so the delete reads each document's nodes once per node."
+			},
+			{
+				file: "packages/engine/src/write/delete/unit.ts",
+				original:
+					"\tconst returnings = mapNonEmpty(unitRelations(units, below), (relation): FamilyReturning => {\n",
+				replacement:
+					"\tconst returnings = mapNonEmpty([...unitRelations(units, below), ...unitRelations(units, below)], (relation): FamilyReturning => {\n",
+				why: "The unit delete deletes each relation's rows by two DELETEs, a CTE of each in its statement: Node's rows are deleted by two statements' worth of work where one set-based DELETE deletes them."
 			}
 		]
 	})

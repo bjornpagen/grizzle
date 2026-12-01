@@ -3,7 +3,8 @@
  * each statement's AST audit and the text audit of every text the runtime may send for it (oracle/verify/sql.ts), as
  * the write oracle holds every optimized write statement to them. A violation is a compiler defect.
  */
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Effect, Option } from "effect"
+import { type PlanNode, planNodes } from "#bench/harness/explain.ts"
 import { attemptLabel, type OpenedDb, observedChange } from "#bench/write/support/writes.ts"
 import {
 	auditStatementViolations,
@@ -24,3 +25,23 @@ export const writeAuditViolations = (
 			)
 		)
 	)
+
+/**
+ * How many DELETEs of each relation a write's plans run: each ModifyTable of a DELETE, by the relation it writes. A set
+ * of rows of one relation is deleted by one statement, set-based, its round trips batched (Bjorn's 2026-11-24 ruling),
+ * so each count's ceiling, from first principles, is one.
+ */
+export const deletesPerRelation = (
+	plans: ReadonlyArray<{ readonly plan: PlanNode }>
+): ReadonlyArray<readonly [relation: string, deletes: number]> => {
+	const counts = new Map<string, number>()
+	for (const { plan } of plans) {
+		for (const n of planNodes(plan)) {
+			if (n.nodeType === "ModifyTable" && Option.contains(n.operation, "Delete")) {
+				const relation = Option.getOrElse(n.relation, () => "unnamed")
+				counts.set(relation, (counts.get(relation) ?? 0) + 1)
+			}
+		}
+	}
+	return [...counts]
+}

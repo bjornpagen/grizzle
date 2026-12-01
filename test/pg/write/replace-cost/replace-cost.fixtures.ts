@@ -3,6 +3,7 @@
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { assert, nonEmpty } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
+import { assertThat, atMost, each, where } from "@bjornpagen/testing/matcher"
 import { Array as Arr, Effect, Option, Result } from "effect"
 import {
 	type PlanNode,
@@ -31,7 +32,7 @@ import {
 	unit
 } from "#compiler/public/schema.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
-import { writeAuditViolations } from "#test/support/write-audit.ts"
+import { deletesPerRelation, writeAuditViolations } from "#test/support/write-audit.ts"
 
 const Doc = relation(
 	"Doc",
@@ -314,6 +315,11 @@ export const costOf = (situation: Situation, tree: TreeShape, rows: number) =>
 			const unit = nonEmpty(
 				Arr.filter(plans, (p) => deletes(p.plan)),
 				`the replace of ${rows} rows a family runs a statement that deletes`
+			)
+			assertThat(
+				deletesPerRelation(plans),
+				each(where("its DELETEs", ([, deletes]) => deletes, atMost(1))),
+				`the replace of ${rows} rows a family deletes each relation's rows by one statement`
 			)
 			const violations = yield* writeAuditViolations(db, write)
 			assert.deepEqual(violations, [], "every statement of the write passes the structural audit")

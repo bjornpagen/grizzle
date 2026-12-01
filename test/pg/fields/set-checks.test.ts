@@ -16,8 +16,9 @@
  */
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
+import { assertThat, elementsAre, fieldsAre, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Layer, Order } from "effect"
+import { Array as Arr, Effect, Formatter, Layer } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import { Bit } from "#compiler/public/fields.ts"
 import {
@@ -76,17 +77,14 @@ export const aRowCheckOverASetAndASetValueHoldsARowExactlyWhenItsFlagsAreDisjoin
 							if (!Arr.isReadonlyArrayNonEmpty(named)) {
 								assert.equal(outcome._tag, "accepted", `${Formatter.format(flags)} is accepted`)
 								const read = yield* rowsOf(db.workload.readBack.once({ params: {}, facts: {} }))
-								assert.deepEqual(
-									Arr.map(read, (row) => ({
-										apart: row.apart,
-										joined: Arr.sort(Arr.fromIterable(row.joined), Order.String)
-									})),
-									[
-										{
+								assertThat(
+									read,
+									elementsAre([
+										fieldsAre({
 											apart: !flags.includes("b"),
-											joined: Arr.sort(Arr.dedupe([...flags, "c" as const]), Order.String)
-										}
-									],
+											joined: setOf(Arr.dedupe([...flags, "c" as const]))
+										})
+									]),
 									"the query's set algebra against set values agrees with the model's"
 								)
 								c.note(situationOf(broken))

@@ -4,6 +4,7 @@ import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonemp
 import { assert, assertVariant } from "@bjornpagen/testing/assert"
 import type { Pending, Reached } from "@bjornpagen/testing/features"
 import { array, element, type Gen, oneOf, type Steered } from "@bjornpagen/testing/gen"
+import { assertThat, fieldsAre, multisetOf } from "@bjornpagen/testing/matcher"
 import { agree, exact } from "@bjornpagen/testing/oracle"
 import type { Case } from "@bjornpagen/testing/property"
 import {
@@ -578,13 +579,9 @@ const verdict = (
 	if (outcome._tag !== "refused") {
 		return assert.fail(`${where} breaks ${Arr.join(broken, ", ")}, so refused, not ${outcome._tag}`)
 	}
-	const named: ReadonlyArray<string> = Arr.sort(
-		Arr.map(refusedLaws(outcome.refused), lawName),
-		Order.String
-	)
-	assert.deepEqual(
-		{ kind: outcome.refused.kind, laws: named },
-		{ kind: "every", laws: Arr.sort(broken, Order.String) },
+	assertThat(
+		{ kind: outcome.refused.kind, laws: Arr.map(refusedLaws(outcome.refused), lawName) },
+		fieldsAre({ kind: "every", laws: multisetOf(broken) }),
 		`${where} is refused naming every law it breaks`
 	)
 }
@@ -914,12 +911,9 @@ export const nullCase = (nc: NullCase, notes: Case<Feature>) =>
 		const field = (row: unknown, name: "id" | "g" | "kind" | "total" | "count"): unknown =>
 			Predicate.hasProperty(row, name) ? row[name] : undefined
 		const filterTrue = Arr.filter(itemRows, ([id]) => truthAt(id, 12) === true)
-		assert.deepEqual(
-			Arr.sort(
-				Arr.map(delivered.filtered, (row) => Number(field(row, "id"))),
-				Order.Number
-			),
-			Arr.map(filterTrue, ([id]) => id),
+		assertThat(
+			Arr.map(delivered.filtered, (row) => Number(field(row, "id"))),
+			multisetOf(Arr.map(filterTrue, ([id]) => id)),
 			`the filter returns the rows it makes true: ${Formatter.format(nc)}`
 		)
 		if (Arr.some(itemRows, ([id]) => truthAt(id, 12) === null)) {
@@ -927,22 +921,18 @@ export const nullCase = (nc: NullCase, notes: Case<Feature>) =>
 		}
 		const aggregated = Arr.filter(itemRows, ([id]) => truthAt(id, 13) === true)
 		const byKind = Arr.groupBy(aggregated, ([, item]) => kindOf(item.kind))
-		assert.deepEqual(
-			Arr.sort(
-				Arr.map(
-					delivered.grouped,
-					(row) =>
-						`${String(field(row, "kind"))} ${String(field(row, "total"))} ${String(field(row, "count"))}`
-				),
-				Order.String
+		assertThat(
+			Arr.map(
+				delivered.grouped,
+				(row) =>
+					`${String(field(row, "kind"))} ${String(field(row, "total"))} ${String(field(row, "count"))}`
 			),
-			Arr.sort(
+			multisetOf(
 				Arr.map(
 					Rec.toEntries(byKind),
 					([kind, rows]) =>
 						`${kind} ${Arr.reduce(rows, 0n, (sum, [, item]) => sum + BigInt(item.n))} ${rows.length}`
-				),
-				Order.String
+				)
 			),
 			`the keyed aggregate holds a group of each kind its filter makes true, none other: ${Formatter.format(nc)}`
 		)

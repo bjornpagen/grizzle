@@ -139,6 +139,14 @@ export const theRowsReplacingAStoredUnitReadsGrowNoFasterThanLinearlyWithTheUnit
 				original: "and([eq(col(x, f), tagOf(i)), eq(rowOf(o), col(x, t))])",
 				replacement: "eq(col(x, f), tagOf(i))",
 				why: "The walk of the broken groups fetches every owner of a family at each broken group of it, where it fetches the group's own at its tuple id: each step pairs every broken group with every owner and every owner's members, so the crossing's unit delete reads the square of the unit."
+			},
+			{
+				file: "packages/engine/src/write/delete/unit.ts",
+				original:
+					"\tconst returnings = mapNonEmpty(unitRelations(units, below), (relation): FamilyReturning => {\n",
+				replacement:
+					"\tconst returnings = mapNonEmpty([...unitRelations(units, below), ...unitRelations(units, below)], (relation): FamilyReturning => {\n",
+				why: "The unit delete deletes each relation's rows by two DELETEs, a CTE of each in its statement: the replace's unit deletes Doc's and Asm's rows twice over where one set-based DELETE of each deletes them."
 			}
 		]
 	}

@@ -6,6 +6,7 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Layer, Option, Order, Result, String as Str } from "effect"
 import { Db } from "#adapter/public/db.ts"
@@ -564,15 +565,9 @@ export const aVariantsEqualityIsItsIdentity = property.explore(identitySpace, {
 								)
 								const partition = partitionOf(d.cells)
 								const groups = yield* rowsOf(db.workload.groups.once({ params: {}, facts: {} }))
-								assert.deepEqual(
-									Arr.sort(
-										Arr.map(groups, (row) => `${identityOf(row.value)} ${row.n}`),
-										Order.String
-									),
-									Arr.sort(
-										Arr.map(Arr.fromIterable(partition), ([key, n]) => `${key} ${n}`),
-										Order.String
-									),
+								assertThat(
+									Arr.map(groups, (row) => `${identityOf(row.value)} ${row.n}`),
+									multisetOf(Arr.map(Arr.fromIterable(partition), ([key, n]) => `${key} ${n}`)),
 									"GROUP BY a variant groups its cells by their identity"
 								)
 								const images = yield* rowsOf(db.workload.images.once({ params: {}, facts: {} }))

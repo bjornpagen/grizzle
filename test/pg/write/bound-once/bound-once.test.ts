@@ -39,9 +39,9 @@
  */
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { assertThat, atMost } from "@bjornpagen/testing/matcher"
+import { assertThat, atMost, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Order, Record as Rec, Result } from "effect"
+import { Array as Arr, Effect, Formatter, Record as Rec, Result } from "effect"
 import { changeApplication, variantOf } from "#adapter/db/handles.ts"
 import { hasProperties } from "#compiler/core/record.ts"
 import { changeSetDesc } from "#compiler/write/changeset/value.ts"
@@ -124,12 +124,9 @@ export const aRelationParameterBoundToAQueryIsReadOnceBeforeThePartItIsBoundOnBy
 						const names = namesOf(opened.installed)
 						const change = changeOf(c)
 						const boundRows = defined(changeSetDesc(change), "a ChangeSet's Description").boundRows
-						assert.deepEqual<ReadonlyArray<number>>(
-							Arr.sort(
-								Arr.map(Rec.values(boundRows), (b) => b.stratum),
-								Order.Number
-							),
-							boundStrata(c),
+						assertThat(
+							Arr.map(Rec.values(boundRows), (b) => b.stratum),
+							multisetOf(boundStrata(c)),
 							"one input for each part that binds target, at its part's first stratum"
 						)
 						const model = modelOf(c)
@@ -187,16 +184,17 @@ export const aRelationParameterBoundToAQueryIsReadOnceBeforeThePartItIsBoundOnBy
 							"Log is the target its part's binding read"
 						)
 						const picked = hasProperties(reads) ? reads["picked"] : undefined
-						assert.deepEqual<ReadonlyArray<number> | undefined>(
-							Arr.isArray(picked) ? Arr.sort(Arr.map(picked, pickedId), Order.Number) : undefined,
-							model.picked,
-							"picked reads the target its part's binding read"
-						)
-						assert.deepEqual<ReadonlyArray<number>>(
-							items,
-							Arr.sort(c.items, Order.Number),
-							"no item is written"
-						)
+						const pickedIds = Arr.isArray(picked) ? Arr.map(picked, pickedId) : undefined
+						if (model.picked === undefined) {
+							assert.equal(pickedIds, undefined, "no part reads picked back")
+						} else {
+							assertThat(
+								defined(pickedIds, "picked's rows"),
+								multisetOf(model.picked),
+								"picked reads the target its part's binding read"
+							)
+						}
+						assertThat(items, multisetOf(c.items), "no item is written")
 					})
 				),
 		oracle: {

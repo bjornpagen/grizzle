@@ -13,6 +13,7 @@ import {
 	type Verdict
 } from "@bjornpagen/testing/commands"
 import { boolean, constant, element, type Gen, int, subset } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { agree, type Disagreement, exact } from "@bjornpagen/testing/oracle"
 import { type Swarm, swarm } from "@bjornpagen/testing/swarm"
 import {
@@ -1088,18 +1089,12 @@ export const sameAsModel = (sys: System, model: Model) =>
 	Effect.gen(function* () {
 		const present = presentNames(model.generated)
 		const columns = yield* columnsOf(sys)
-		assert.deepEqual(
-			Arr.sort(
-				Arr.map(columns, (c) => `${c.name} ${c.writing}`),
-				Order.String
-			),
-			Arr.sort(
-				[
-					...Arr.map(callerFields, (f) => `${columnName(sys, f)} written`),
-					...Arr.map(present, (f) => `${columnName(sys, f)} stored`)
-				],
-				Order.String
-			),
+		assertThat(
+			Arr.map(columns, (c) => `${c.name} ${c.writing}`),
+			multisetOf([
+				...Arr.map(callerFields, (f) => `${columnName(sys, f)} written`),
+				...Arr.map(present, (f) => `${columnName(sys, f)} stored`)
+			]),
 			"R's columns are its caller's fields and exactly the model's generated fields, each STORED"
 		)
 		const codes = codebookOf(snapshotOf(sys))

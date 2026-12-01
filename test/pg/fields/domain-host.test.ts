@@ -17,6 +17,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
+import { assertThat, isEmpty, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Layer, Order } from "effect"
 import { Db } from "#adapter/public/db.ts"
@@ -75,7 +76,7 @@ export const aDomainsMintedValueRoundTripsAndItsPredicateRefusesTheRest = proper
 										"refused",
 										"Amount's predicate refuses a negative amount"
 									)
-									assert.deepEqual(stored, [], "a refused write stores no holding")
+									assertThat(read, isEmpty(), "a refused write stores no holding")
 									return
 								}
 								assert.equal(outcome._tag, "accepted", "every minted holding is written")
@@ -87,12 +88,9 @@ export const aDomainsMintedValueRoundTripsAndItsPredicateRefusesTheRest = proper
 									const found = yield* rowsOf(
 										db.workload.byAmount.once({ params: { amount: fact.amount }, facts: {} })
 									)
-									assert.deepEqual(
-										Arr.sort(
-											Arr.map(found, (row) => row.id),
-											Order.Number
-										),
-										Arr.flatMap(facts, (f) => (f.amount === fact.amount ? [f.id] : [])),
+									assertThat(
+										Arr.map(found, (row) => row.id),
+										multisetOf(Arr.flatMap(facts, (f) => (f.amount === fact.amount ? [f.id] : []))),
 										"a parameter of Amount finds the ids of its amount"
 									)
 								}

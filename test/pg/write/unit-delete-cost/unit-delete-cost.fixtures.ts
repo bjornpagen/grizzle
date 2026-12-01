@@ -3,6 +3,7 @@
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { assert, nonEmpty } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
+import { assertThat, atMost, each, where } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
 import { type Explained, type PlanNode, planNodes } from "#bench/harness/explain.ts"
@@ -22,6 +23,7 @@ import { ordinarySession } from "#test/support/ambient.ts"
 import type { Generated } from "#test/support/install-migrate.ts"
 import { fullWorldTemplate } from "#test/support/installed.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
+import { deletesPerRelation } from "#test/support/write-audit.ts"
 
 /**
  * Nodes of documents of packages, edullm's qti.node: each document a tree rooted at (pkg, path), keyed (pkg, path,
@@ -184,6 +186,11 @@ export const runDelete = (stored: Stored, generated: Generated, c: Case<DeleteFe
 				db,
 				ChangeSet.empty(S).deleteWhere({ Node: { pkg: 1n } }),
 				{}
+			)
+			assertThat(
+				deletesPerRelation(plans),
+				each(where("its DELETEs", ([, deletes]) => deletes, atMost(1))),
+				"the delete of a package deletes each relation's rows by one statement"
 			)
 			const node = fx.relationName("Node")
 			const deletes = Arr.filter(Arr.flatMap(plans, deletesOf), (n) =>

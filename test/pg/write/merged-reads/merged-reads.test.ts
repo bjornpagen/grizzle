@@ -23,11 +23,12 @@
  *
  * Features: each composition, each insert and delete, each standing.
  */
-import { assert, defined } from "@bjornpagen/testing/assert"
+import { assert, deepEquals, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Order } from "effect"
+import { Array as Arr, Effect, Formatter } from "effect"
 import {
 	attemptLabel,
 	installWrites,
@@ -57,9 +58,6 @@ const rowText = (row: unknown): string =>
 	hasProperties(row) && typeof row["id"] === "number" && typeof row["n"] === "number"
 		? `${row["id"]} | ${row["n"]}`
 		: assert.fail(`a row of standing, not ${Formatter.format(row)}`)
-
-/** Two lists of facts as text, item by item. */
-const sameFacts = Arr.makeEquivalence<string>((x, y) => x === y)
 
 /** Two read-backs of one name over one query are one, read after the whole ChangeSet: its rows the state after its last stratum. */
 export const twoReadBacksOfOneNameOverOneQueryAreOneReadAfterTheWholeChangeSetItsRowsTheStateAfterItsLastStratum =
@@ -104,10 +102,9 @@ export const twoReadBacksOfOneNameOverOneQueryAreOneReadAfterTheWholeChangeSetIt
 							const applied = yield* observed.apply({})
 							const outcome = applied.value
 							const model = modelOf(c)
+							const storedFacts = Arr.map(stored, factText)
 							/** Standing over Item reads the state after the change; over the bound parameter, its one
 							 * evaluation, in the call's starting state. */
-							/** The stored facts as a set's texts, in one order, as the model's are. */
-							const storedFacts = Arr.sort(Arr.map(stored, factText), Order.String)
 							const standing = c.standing === "the state" ? model : storedFacts
 							const reads =
 								outcome.kind === "accepted" || outcome.kind === "no-change"
@@ -115,27 +112,21 @@ export const twoReadBacksOfOneNameOverOneQueryAreOneReadAfterTheWholeChangeSetIt
 									: assert.fail(`the call commits, not ${outcome.kind}`)
 							assert.equal(
 								outcome.kind,
-								sameFacts(model, storedFacts) ? "no-change" : "accepted",
+								deepEquals(new Set(model), new Set(storedFacts)) ? "no-change" : "accepted",
 								"the call is no change exactly where the whole ChangeSet leaves the stored state"
 							)
-							assert.deepEqual<ReadonlyArray<string>>(
-								Arr.sort(
-									Arr.map(defined(reads["standing"], "standing's rows"), rowText),
-									Order.String
-								),
-								standing,
+							assertThat(
+								Arr.map(defined(reads["standing"], "standing's rows"), rowText),
+								setOf(standing),
 								"standing's rows are Item's after the whole ChangeSet, or the bound parameter's before it, each fact once"
 							)
 							const after = yield* s.admin.queryValues(
 								`SELECT ${column("id")}::text, ${column("n")}::text FROM ${names.table(Item)}`,
 								[]
 							)
-							assert.deepEqual<ReadonlyArray<string>>(
-								Arr.sort(
-									Arr.map(after, (row) => Arr.join(Arr.map(row, String), " | ")),
-									Order.String
-								),
-								model,
+							assertThat(
+								Arr.map(after, (row) => Arr.join(Arr.map(row, String), " | ")),
+								setOf(model),
 								"the stored state after the call is the model's"
 							)
 						})

@@ -27,8 +27,9 @@
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
+import { assertThat, fieldsAre, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Order } from "effect"
+import { Array as Arr, Effect, Formatter } from "effect"
 import { memberCalls } from "#adapter/db/handles.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
@@ -87,13 +88,6 @@ const expectedAfter = (c: StampedCase, calls: number) => {
 		)
 	}
 }
-
-/** Rows of column texts, in one order. */
-const sorted = (rows: ReadonlyArray<ReadonlyArray<string>>) =>
-	Arr.sort(
-		rows,
-		Order.mapInput(Order.String, (r: ReadonlyArray<string>) => Arr.join(r, " "))
-	)
 
 /** Every member of a nested write under a stamped owner stores exactly its owner's stamp, call after call. */
 export const everyMemberOfANestedWriteUnderAStampedOwnerStoresExactlyItsOwnersStamp =
@@ -157,7 +151,7 @@ export const everyMemberOfANestedWriteUnderAStampedOwnerStoresExactlyItsOwnersSt
 						}
 						const names = namesOf(done)
 						const s = yield* Substrate
-						/** A table's rows, each column `columns` names as its text, in one order. */
+						/** A table's rows, each column `columns` names as its text. */
 						const stored = (table: string, columns: ReadonlyArray<string>) =>
 							Effect.map(
 								s.admin.queryValues(
@@ -167,10 +161,10 @@ export const everyMemberOfANestedWriteUnderAStampedOwnerStoresExactlyItsOwnersSt
 									)} FROM ${table}`,
 									[]
 								),
-								(rows) => sorted(Arr.map(rows, (row) => Arr.map(row, (cell) => String(cell))))
+								(rows) => Arr.map(rows, (row) => Arr.map(row, (cell) => String(cell)))
 							)
 						const expected = expectedAfter(c, conflict ? 0 : 2)
-						assert.deepEqual(
+						assertThat(
 							{
 								Owner: yield* stored(
 									names.table(built.Owner),
@@ -189,11 +183,11 @@ export const everyMemberOfANestedWriteUnderAStampedOwnerStoresExactlyItsOwnersSt
 									)
 								)
 							},
-							{
-								Owner: sorted(expected.Owner),
-								M1: sorted(expected.M1),
-								M2: sorted(expected.M2)
-							},
+							fieldsAre({
+								Owner: multisetOf(expected.Owner),
+								M1: multisetOf(expected.M1),
+								M2: multisetOf(expected.M2)
+							}),
 							"every owner at its group's next place, and every member at its owner's"
 						)
 					}),
