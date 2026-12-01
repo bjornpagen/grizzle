@@ -31,6 +31,7 @@ import {
 	loginIdentity,
 	parseDeclaredName
 } from "#compiler/core/identity.ts"
+import type { TypeRef, TypeSchema } from "#compiler/core/literal.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import {
@@ -103,9 +104,7 @@ import type {
 	RoleSetting,
 	Select,
 	SqlStatement,
-	TextSetting,
-	TypeRef,
-	TypeSchema
+	TextSetting
 } from "#compiler/sql/ast.ts"
 import { nameKey } from "#compiler/sql/ast.ts"
 import {

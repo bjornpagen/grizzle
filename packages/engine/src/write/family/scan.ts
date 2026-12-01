@@ -36,6 +36,7 @@
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { NodeId } from "#compiler/core/ids.ts"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import { type OperatorNames, typedEq } from "#compiler/ir/compare.ts"
 import { columnReads, fieldReads, type ScalarExpr } from "#compiler/ir/expr.ts"
 import type { Family, FamilyFold } from "#compiler/ir/family.ts"
@@ -69,8 +70,7 @@ import {
 	type Select,
 	selectColumns,
 	type SetCore,
-	type Target,
-	type TypeRef
+	type Target
 } from "#compiler/sql/ast.ts"
 import {
 	and,

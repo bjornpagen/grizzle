@@ -1,5 +1,6 @@
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { exactParts, nanParts } from "#compiler/core/decimal.ts"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import { int8ExactDigits } from "#compiler/ir/carriers.ts"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"
 import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
@@ -18,7 +19,7 @@ import {
 	binary32MinExponent,
 	binary32Precision
 } from "#compiler/scalar/values/float.ts"
-import type { Expr, OperandSelect, Select, TypeRef } from "#compiler/sql/ast.ts"
+import type { Expr, OperandSelect, Select } from "#compiler/sql/ast.ts"
 import {
 	and,
 	binary,

@@ -5,6 +5,7 @@ import { integerLiteral, type ScalarExpr } from "#compiler/ir/expr.ts"
 import type { AggregateSpec, NodeOf } from "#compiler/ir/rel.ts"
 import { type ScalarType, vectorTypmodOf } from "#compiler/ir/scalar.ts"
 
+import type { TypeRef } from "#compiler/core/literal.ts"
 import {
 	type ColumnEqualities,
 	columnIn,
@@ -27,7 +28,7 @@ import {
 } from "#compiler/lower/conservative/group/index.ts"
 import type { ShapeFacts } from "#compiler/lower/shapes/share/physical.ts"
 import type { AggregateOverload } from "#compiler/scalar/aggregate.ts"
-import type { Expr, OperandSelect, TypeRef } from "#compiler/sql/ast.ts"
+import type { Expr, OperandSelect } from "#compiler/sql/ast.ts"
 import {
 	cast,
 	conjunction,

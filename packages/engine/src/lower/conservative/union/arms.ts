@@ -3,6 +3,7 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import type { Heading, RelNode } from "#compiler/ir/rel.ts"
 import { isRefined, type ScalarType } from "#compiler/ir/scalar.ts"
 import {
@@ -12,7 +13,7 @@ import {
 	type LowerContext,
 	readsSet
 } from "#compiler/lower/conservative/context.ts"
-import type { Expr, Select, SelectCore, Target, TypeRef } from "#compiler/sql/ast.ts"
+import type { Expr, Select, SelectCore, Target } from "#compiler/sql/ast.ts"
 import {
 	cast,
 	core,

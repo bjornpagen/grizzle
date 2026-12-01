@@ -4,6 +4,7 @@
  * refusal such a trigger raises, and the transaction id a guard compares a stamp with.
  */
 import { appendNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import type {
 	Expr,
@@ -13,8 +14,7 @@ import type {
 	PlFunction,
 	PlStatement,
 	Privilege,
-	Revoke,
-	TypeRef
+	Revoke
 } from "#compiler/sql/ast.ts"
 import { call, lit, types } from "#compiler/sql/build.ts"
 

@@ -5,8 +5,9 @@
  */
 
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import type { PatternCheck, RegexCheck } from "#compiler/ir/scalar.ts"
-import type { Collation, Expr, TypeRef } from "#compiler/sql/ast.ts"
+import type { Collation, Expr } from "#compiler/sql/ast.ts"
 import { and, binary, call, cUtf8Collation, isIn, le, lit, types } from "#compiler/sql/build.ts"
 
 /** A domain CHECK's VALUE. */

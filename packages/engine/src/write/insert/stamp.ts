@@ -35,6 +35,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { Identifier } from "#compiler/core/ids.ts"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import {
 	type Computed,
 	type Head,
@@ -61,8 +62,7 @@ import type {
 	FunctionParam,
 	JoinStep,
 	OperandSelect,
-	Select,
-	TypeRef
+	Select
 } from "#compiler/sql/ast.ts"
 import {
 	and,

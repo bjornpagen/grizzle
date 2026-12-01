@@ -18,6 +18,7 @@ import {
 	wholeSchemaIdentity
 } from "#compiler/core/identity.ts"
 import type { ConstraintName, RelationIdent } from "#compiler/core/ids.ts"
+import type { TypeRef, TypeSchema } from "#compiler/core/literal.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { HeadName } from "#compiler/ir/instant.ts"
@@ -44,7 +45,7 @@ import {
 	rostersOf,
 	wholeViewOf
 } from "#compiler/schema/own.ts"
-import type { FunctionName, ObjectName, TypeRef, TypeSchema } from "#compiler/sql/ast.ts"
+import type { FunctionName, ObjectName } from "#compiler/sql/ast.ts"
 import type { ClosedConstant } from "#compiler/sql/constants.ts"
 import { storedColumns } from "#compiler/sql/stored.ts"
 import { installationTypes, vectorTypes } from "#compiler/sql/type-schemas.ts"

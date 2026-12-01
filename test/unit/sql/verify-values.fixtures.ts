@@ -3,7 +3,8 @@
 import { array, element, type Gen, int, map } from "@bjornpagen/testing/gen"
 import { Array as Arr, String as Str } from "effect"
 import { maxIdentifierBytes } from "#compiler/core/identity.ts"
-import type { Expr, SqlStatement, TypeRef } from "#compiler/sql/ast.ts"
+import type { TypeRef } from "#compiler/core/literal.ts"
+import type { Expr, SqlStatement } from "#compiler/sql/ast.ts"
 import { provedSelect, target, types } from "#compiler/sql/build.ts"
 import { auditStatementViolations } from "#test/support/oracle/verify/sql.ts"
 

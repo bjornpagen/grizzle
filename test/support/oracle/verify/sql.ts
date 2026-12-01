@@ -4,6 +4,7 @@ import { regex } from "arkregex"
 import { Array as Arr, Option, Order, Record as Rec, Result, String as Str } from "effect"
 import { CompileError, prose } from "#compiler/core/errors.ts"
 import { maxIdentifierBytes } from "#compiler/core/identity.ts"
+import { builtinTypeNames, type LiteralValue, type TypeRef } from "#compiler/core/literal.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { isDecimal } from "#compiler/core/text.ts"
 import { integerRanges } from "#compiler/ir/carriers.ts"
@@ -16,7 +17,6 @@ import {
 import {
 	bodyPositionNames,
 	builtinFunctions,
-	builtinTypeNames,
 	type Call,
 	type Collation,
 	type ColumnDef,
@@ -34,7 +34,6 @@ import {
 	type FunctionCall,
 	type Insert,
 	type KeyColumn,
-	type LiteralValue,
 	type Merge,
 	type ObjectName,
 	type OperandBody,
@@ -51,7 +50,6 @@ import {
 	type TableConstraint,
 	tableConstraints,
 	type Target,
-	type TypeRef,
 	type Update,
 	functionColumnNames
 } from "#compiler/sql/ast.ts"

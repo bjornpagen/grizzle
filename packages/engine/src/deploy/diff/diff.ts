@@ -26,6 +26,7 @@ import {
 } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { once } from "#compiler/core/lazy.ts"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import {
 	type Comparator,
@@ -161,7 +162,6 @@ import {
 	type StoredGeneration,
 	type TableConstraint,
 	transactionInstant,
-	type TypeRef,
 	nameKey,
 	type NameKey,
 	type StoredColumnKey,

@@ -4,6 +4,7 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import { type FactColumn, factOperand, factSet } from "#compiler/ir/compare.ts"
 import type { RelationInfo } from "#compiler/ir/law.ts"
 import { always } from "#compiler/ir/needs.ts"
@@ -25,8 +26,7 @@ import {
 	type OperandSelect,
 	type Select,
 	type SetCore,
-	type Target,
-	type TypeRef
+	type Target
 } from "#compiler/sql/ast.ts"
 import {
 	call,

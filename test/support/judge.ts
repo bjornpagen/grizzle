@@ -12,6 +12,7 @@ import {
 } from "#bench/harness/explain.ts"
 import { type Identity, identifierOf, identity, upkeepParts } from "#compiler/core/identity.ts"
 import type { IdentityKind } from "#compiler/core/ids.ts"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import { countColumn } from "#compiler/physical/ddl/deltas.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import {
@@ -23,8 +24,7 @@ import {
 	type OperandSelect,
 	type PlDeclaration,
 	type PlFunction,
-	type PlStatement,
-	type TypeRef
+	type PlStatement
 } from "#compiler/sql/ast.ts"
 import { cast, lit, param, types } from "#compiler/sql/build.ts"
 import {

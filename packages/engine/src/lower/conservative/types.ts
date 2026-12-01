@@ -1,6 +1,7 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { BorrowLock } from "#compiler/core/certificate.ts"
 import type { ParamId, StoredRelationName } from "#compiler/core/ids.ts"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import type { DagTemplates } from "#compiler/ir/dag-digest.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import type { FilledRows, LogicalQuery, PageFill, ParamDecl } from "#compiler/ir/products.ts"
@@ -27,7 +28,6 @@ import type {
 	FromSource,
 	ObjectName,
 	Select,
-	TypeRef,
 	ValuePlaceholder
 } from "#compiler/sql/ast.ts"
 import type { CarrierName, NameSupply, NameSupplyStart } from "#compiler/sql/naming.ts"

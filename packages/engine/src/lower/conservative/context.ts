@@ -13,6 +13,7 @@ import type { ClockUnit } from "#compiler/core/clock.ts"
 import type { ProseTag } from "#compiler/core/errors.ts"
 import type { ParamPlace } from "#compiler/core/identity.ts"
 import type { NodeId, ParamId, StoredRelationName } from "#compiler/core/ids.ts"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { TextsMap } from "#compiler/core/text.ts"
 import { factSet, typedEq } from "#compiler/ir/compare.ts"
@@ -75,8 +76,7 @@ import {
 	type SelectCore,
 	type SetCore,
 	type Target,
-	transactionInstant,
-	type TypeRef
+	transactionInstant
 } from "#compiler/sql/ast.ts"
 import {
 	baseCheck,

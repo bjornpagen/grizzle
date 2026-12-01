@@ -1,3 +1,4 @@
+import type { TypeRef } from "#compiler/core/literal.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import { fieldColumnType, type PhysicalNames } from "#compiler/ir/physical.ts"
 import type { RootedDag } from "#compiler/ir/rel.ts"
@@ -10,8 +11,7 @@ import {
 	selectColumns,
 	type Select,
 	storedColumnKey,
-	type StoredColumnKey,
-	type TypeRef
+	type StoredColumnKey
 } from "#compiler/sql/ast.ts"
 import { sameTypeRef } from "#compiler/sql/build.ts"
 import { inertVisitor, visitSelect } from "#compiler/sql/transform.ts"

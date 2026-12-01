@@ -2,6 +2,7 @@ import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { Identity } from "#compiler/core/identity.ts"
 import type { ConstraintName, EntryName, StoredRelationName } from "#compiler/core/ids.ts"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import type { CopyHops } from "#compiler/ir/copies.ts"
 import type { DagTemplates } from "#compiler/ir/dag-digest.ts"
 import { columnReads } from "#compiler/ir/expr.ts"
@@ -42,7 +43,6 @@ import {
 	type RowsProof,
 	type Select,
 	type Dml,
-	type TypeRef,
 	type With
 } from "#compiler/sql/ast.ts"
 import {

@@ -305,7 +305,7 @@
 				// the compiler's. test/unit/entry/dsl.test.ts holds a program over the entry to these zones.
 				"name": "dsl-core",
 				"patterns": [
-					"packages/engine/src/core/{allen,clock,decoder,fingerprint,function,hex,identity,ids,lazy,page,phantom,set,sha256,stems,wire}.ts"
+					"packages/engine/src/core/{allen,clock,decoder,fingerprint,function,hex,identity,ids,lazy,literal,page,phantom,set,sha256,stems,wire}.ts"
 				]
 			},
 			{
@@ -1136,11 +1136,8 @@
 				"allowTypeOnly": ["adapter", "adapter-runtime"]
 			},
 			{
-				// The borrow vocabulary (core/certificate.ts) names a key's constant by the statement's own literal, which the
-				// borrow statement spells again (write/borrow/plan.ts): a type, so naming it couples nothing at run time.
 				"from": "core",
-				"allow": ["browser-core", "dsl-core", "grizzle-text"],
-				"allowTypeOnly": ["sql-printer"]
+				"allow": ["browser-core", "dsl-core", "grizzle-text"]
 			},
 			{
 				// The binding's constant fold (sql/bind.ts foldedConstant) casts and compares constants by PostgreSQL's
@@ -1851,7 +1848,7 @@
 			{
 				"from": "text-sql",
 				"allow": ["grizzle-text", "sql-printer"],
-				"allowTypeOnly": ["dsl-ir"]
+				"allowTypeOnly": ["dsl-core", "dsl-ir"]
 			},
 			{
 				"from": "dynamic-entry",

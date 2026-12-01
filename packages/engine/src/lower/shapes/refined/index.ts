@@ -3,6 +3,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { hasConstraint, type RefinedConstant } from "#compiler/check/refinement/index.ts"
 import { canonicalEquals, canonicalTextOf, catchRefusal } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import { nodesByLabel } from "#compiler/ir/dag.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import type { Heading, NodeOf } from "#compiler/ir/rel.ts"
@@ -25,13 +26,7 @@ import {
 	withScope
 } from "#compiler/lower/conservative/refined.ts"
 import { judgesLaw } from "#compiler/lower/conservative/types.ts"
-import {
-	type Expr,
-	selectColumns,
-	type Select,
-	type Target,
-	type TypeRef
-} from "#compiler/sql/ast.ts"
+import { type Expr, selectColumns, type Select, type Target } from "#compiler/sql/ast.ts"
 import {
 	cast,
 	col,

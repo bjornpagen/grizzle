@@ -21,6 +21,7 @@ import {
 	paramPlaceText
 } from "#compiler/core/identity.ts"
 import type { ConstraintName, DomainName, Identifier } from "#compiler/core/ids.ts"
+import type { TypeRef, TypeSchema } from "#compiler/core/literal.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { type Comparator, compareStrings, mapInput, thenBy } from "#compiler/core/order.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
@@ -61,9 +62,7 @@ import {
 	type Expr,
 	nameKey,
 	type NameKey,
-	type ObjectName,
-	type TypeRef,
-	type TypeSchema
+	type ObjectName
 } from "#compiler/sql/ast.ts"
 import { and } from "#compiler/sql/build.ts"
 import { Transform } from "#compiler/sql/transform.ts"

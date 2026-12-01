@@ -2,6 +2,7 @@ import * as EngineResult from "@bjornpagen/grizzle-text/base/result"
 import { Array as Arr, Order, String as Str } from "effect"
 import { nominal } from "#compiler/core/brand.ts"
 import { maxStringLength } from "#compiler/core/canonical.ts"
+import type { TypeRef, TypeSchema } from "#compiler/core/literal.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import {
 	cellsDigestOf,
@@ -22,9 +23,7 @@ import type {
 	Expr,
 	FromSource,
 	ObjectName,
-	OperandSelect,
-	TypeRef,
-	TypeSchema
+	OperandSelect
 } from "#compiler/sql/ast.ts"
 import { binary, call, cast, col, eq, lit, ne, tableCol, types } from "#compiler/sql/build.ts"
 import {

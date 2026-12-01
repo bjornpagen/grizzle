@@ -22,6 +22,7 @@ import {
 import type { ProbeSide } from "#compiler/analysis/theory/query.ts"
 import { canonicalTextOf } from "#compiler/core/canonical.ts"
 import { type Identity, identity } from "#compiler/core/identity.ts"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { weightOf } from "#compiler/core/zset.ts"
 import type { TheoryTable } from "#compiler/ir/law.ts"
@@ -40,8 +41,7 @@ import type {
 	PlRecord,
 	PlStatement,
 	SelectCore,
-	TransitionTable,
-	TypeRef
+	TransitionTable
 } from "#compiler/sql/ast.ts"
 import { selectColumns, transitionTables } from "#compiler/sql/ast.ts"
 import {

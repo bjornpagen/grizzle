@@ -247,7 +247,7 @@ const keyReader = (w: WriteContext, bindings: KeyBindings) => {
 					return cx.params.scalar(id, type, cx.baseTypeRef(type))
 				}
 				case "constant":
-					return source.literal
+					return { kind: "literal", value: source.value, type: source.type }
 				case "context": {
 					const read = contexts.getOrInsertComputed(source.context, () => {
 						const made = contextSourceOf(cx, source.context, bindings.context(source.context), {

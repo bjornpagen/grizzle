@@ -6,13 +6,19 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { type DecimalParts, partsText } from "#compiler/core/decimal.ts"
 import type {
+	BuiltinTypeName,
+	FiniteFloat,
+	LiteralValue,
+	TypeRef,
+	TypeSchema
+} from "#compiler/core/literal.ts"
+import type {
 	QualifiedFunctionRef,
 	AccessTag,
 	ArrayCheck,
 	ArraysSource,
 	BinaryOperator,
 	BuiltinFunctionName,
-	BuiltinTypeName,
 	Call,
 	Collation,
 	ColumnDefinition,
@@ -21,13 +27,11 @@ import type {
 	Cte,
 	CteBody,
 	Expr,
-	FiniteFloat,
 	FromItem,
 	FromSource,
 	FunctionName,
 	FunctionRef,
 	IndexKey,
-	LiteralValue,
 	ObjectName,
 	OperandBody,
 	OperandCore,
@@ -44,8 +48,6 @@ import type {
 	SetOperand,
 	SetOperation,
 	Target,
-	TypeRef,
-	TypeSchema,
 	ValuePlaceholder,
 	WindowSpec
 } from "#compiler/sql/ast.ts"

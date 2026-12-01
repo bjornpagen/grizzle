@@ -46,6 +46,7 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { nominal } from "#compiler/core/brand.ts"
+import type { LiteralValue, TypeRef } from "#compiler/core/literal.ts"
 import { defaultOpclass, type IndexOpclass } from "#compiler/core/opclass.ts"
 import { compareStrings, type Direction } from "#compiler/core/order.ts"
 import {
@@ -104,8 +105,6 @@ import {
 	selectNames,
 	type Target,
 	targetColumnName,
-	type LiteralValue,
-	type TypeRef,
 	type Update,
 	type With
 } from "#compiler/sql/ast.ts"

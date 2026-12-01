@@ -2,6 +2,7 @@ import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { FunctionNullInput, FunctionVolatility } from "#compiler/core/function.ts"
 import { type Identity, identifierOf, identity } from "#compiler/core/identity.ts"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import {
@@ -33,8 +34,7 @@ import {
 	type DeclaredVolatility,
 	declaredBody,
 	type FunctionName,
-	type FunctionParam,
-	type TypeRef
+	type FunctionParam
 } from "#compiler/sql/ast.ts"
 import { arrayOf, functionNameOf, sameTypeRef } from "#compiler/sql/build.ts"
 import { typeOnSearchPath } from "#compiler/sql/print.ts"

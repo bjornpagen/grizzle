@@ -10,14 +10,14 @@
  */
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import type {
 	CreateFunction,
 	Expr,
 	FunctionName,
 	FunctionParam,
-	Revoke,
-	TypeRef
+	Revoke
 } from "#compiler/sql/ast.ts"
 import {
 	arrayOf,

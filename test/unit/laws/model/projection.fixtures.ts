@@ -15,6 +15,7 @@ import {
 } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr } from "effect"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import { type Installation, installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { natural, bool, int4 } from "#compiler/public/fields.ts"
@@ -38,8 +39,7 @@ import type {
 	ForeignKey,
 	IndexKey,
 	SqlStatement,
-	TableConstraint,
-	TypeRef
+	TableConstraint
 } from "#compiler/sql/ast.ts"
 import { types } from "#compiler/sql/build.ts"
 import { identityHooks, transformExpr } from "#compiler/sql/transform.ts"

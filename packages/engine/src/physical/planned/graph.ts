@@ -33,6 +33,7 @@ import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { nominal } from "#compiler/core/brand.ts"
 import { canonicalTextOf, unwrap } from "#compiler/core/canonical.ts"
 import { type ContentKey, contentCensus, contentDigest } from "#compiler/core/identity.ts"
+import type { LiteralValue } from "#compiler/core/literal.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { sha256Hex } from "#compiler/core/sha256.ts"
 import {
@@ -44,7 +45,6 @@ import {
 	type Expr,
 	type ForeignKey,
 	type Insert,
-	type LiteralValue,
 	type Merge,
 	type ObjectName,
 	type PlFunction,

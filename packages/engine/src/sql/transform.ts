@@ -4,6 +4,7 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import type {
 	AlterDomain,
 	AlterDomainAction,
@@ -74,7 +75,6 @@ import type {
 	StoredGeneration,
 	TableConstraint,
 	Target,
-	TypeRef,
 	Update,
 	Using,
 	WindowSpec,

@@ -1,3 +1,4 @@
+import type { TypeRef } from "#compiler/core/literal.ts"
 import type { Heading, NodeOf, RelNode } from "#compiler/ir/rel.ts"
 import {
 	columnIn,
@@ -7,7 +8,7 @@ import {
 	type NamedColumn,
 	outputNames
 } from "#compiler/lower/conservative/context.ts"
-import type { Expr, OperandSelect, SelectCore, Target, TypeRef } from "#compiler/sql/ast.ts"
+import type { Expr, OperandSelect, SelectCore, Target } from "#compiler/sql/ast.ts"
 import { cast, core, sameTypeRef, target } from "#compiler/sql/build.ts"
 
 /**

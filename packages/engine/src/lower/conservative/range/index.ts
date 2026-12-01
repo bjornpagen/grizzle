@@ -1,4 +1,5 @@
 import { refuse } from "#compiler/core/canonical.ts"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { describeOp, type RangeOpCode, type ScalarExpr } from "#compiler/ir/expr.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
@@ -10,7 +11,7 @@ import {
 	nativeOp,
 	operandCarriers
 } from "#compiler/scalar/compute/registry.ts"
-import type { BinaryOperator, Expr, TypeRef } from "#compiler/sql/ast.ts"
+import type { BinaryOperator, Expr } from "#compiler/sql/ast.ts"
 import { binary, cast, types } from "#compiler/sql/build.ts"
 
 /**

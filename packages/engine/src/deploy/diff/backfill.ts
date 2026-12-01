@@ -84,6 +84,7 @@ import { nominal } from "#compiler/core/brand.ts"
 import { Refusal } from "#compiler/core/canonical.ts"
 import { unsupported } from "#compiler/core/errors.ts"
 import type { Identifier } from "#compiler/core/ids.ts"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { installed } from "#compiler/deploy/snapshot/objects.ts"
 import type { RecordedObject } from "#compiler/deploy/snapshot/recorded.ts"
@@ -118,7 +119,6 @@ import {
 	type SetCore,
 	type SqlStatement,
 	type Target,
-	type TypeRef,
 	type Update,
 	type WindowSpec,
 	type With,

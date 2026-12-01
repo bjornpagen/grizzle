@@ -19,6 +19,7 @@ import { everyProperty } from "#compiler/core/canonical.ts"
 import { millisPerDay, wallCycle } from "#compiler/core/clock.ts"
 import { constantDigest } from "#compiler/core/fingerprint.ts"
 import { type Identity, identity } from "#compiler/core/identity.ts"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { exprClosure, type ScalarExpr } from "#compiler/ir/expr.ts"
 import { type LibraryFn, libraryFns } from "#compiler/ir/physical.ts"
@@ -38,8 +39,7 @@ import type {
 	FunctionParam,
 	LibraryConstant,
 	OperandSelect,
-	QualifiedFunctionRef,
-	TypeRef
+	QualifiedFunctionRef
 } from "#compiler/sql/ast.ts"
 import {
 	and,

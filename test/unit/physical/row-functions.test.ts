@@ -23,14 +23,9 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
+import type { LiteralValue } from "#compiler/core/literal.ts"
 import { inlineLiteralMaxBytes } from "#compiler/physical/ddl/row-functions.ts"
-import type {
-	StoredGeneration,
-	Expr,
-	LiteralValue,
-	SqlStatement,
-	TableConstraint
-} from "#compiler/sql/ast.ts"
+import type { StoredGeneration, Expr, SqlStatement, TableConstraint } from "#compiler/sql/ast.ts"
 import { identityHooks, transformExpr } from "#compiler/sql/transform.ts"
 import {
 	installationOf,

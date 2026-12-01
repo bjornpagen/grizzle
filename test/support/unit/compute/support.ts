@@ -6,6 +6,7 @@ import { bitsColumn, bytesColumn, codeColumn, type Column } from "#compiler/core
 import { type CompileError, malformedDescription } from "#compiler/core/errors.ts"
 import { identifierOf } from "#compiler/core/identity.ts"
 import { NodeId, ParamId } from "#compiler/core/ids.ts"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { statedReading } from "#compiler/ir/clock.ts"
 import { type Codebook, codecOf, codeOf, firstCodebook } from "#compiler/ir/codes.ts"
@@ -51,7 +52,7 @@ import { type ScalarEnv, scalarTypeOf, type SqlTag } from "#compiler/scalar/regi
 import { carrierColumn, numericColumn, vectorColumn } from "#compiler/scalar/values/convert.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import { Money } from "#compiler/scalar/values/money.ts"
-import type { Expr, TypeRef } from "#compiler/sql/ast.ts"
+import type { Expr } from "#compiler/sql/ast.ts"
 import { noExtension } from "#test/support/compute.ts"
 
 import {

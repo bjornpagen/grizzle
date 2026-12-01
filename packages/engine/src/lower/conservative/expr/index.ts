@@ -1,6 +1,7 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { catchRefusal, floatSpecials, refuse } from "#compiler/core/canonical.ts"
 import type { ProseTag } from "#compiler/core/errors.ts"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { moneyMinorUnits, vectorPayload } from "#compiler/ir/carriers.ts"
@@ -37,7 +38,7 @@ import { closedLeaf } from "#compiler/runtime/write/fill.ts"
 import { isDateParse, nativeOp } from "#compiler/scalar/compute/registry.ts"
 import { matchAre } from "#compiler/scalar/regex/admit.ts"
 import { moneyFractionDigits } from "#compiler/scalar/values/decimal.ts"
-import type { Expr, TypeRef } from "#compiler/sql/ast.ts"
+import type { Expr } from "#compiler/sql/ast.ts"
 import {
 	binary,
 	call,

@@ -913,7 +913,12 @@ const CONTEXT_TEXT = bindingText({ kind: "context", context: "Session", field: "
 
 /** The text a constant binds by (facts.ts bindingText), as the drawn statements spell it. */
 const constantText = (literal: ReturnType<typeof integerOf>): string =>
-	bindingText({ kind: "constant", spelled: printExpr(literal), literal })
+	bindingText({
+		kind: "constant",
+		spelled: printExpr(literal),
+		value: literal.value,
+		type: literal.type
+	})
 
 /** The text a binding names a resolved other side by, none for one that binds nothing. */
 const otherText = (o: ResolvedOther): string | undefined => {

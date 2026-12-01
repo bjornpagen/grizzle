@@ -11,6 +11,7 @@ import {
 	thenBy
 } from "#compiler/core/order.ts"
 
+import type { TypeRef } from "#compiler/core/literal.ts"
 import {
 	type DeployPhase,
 	type InstallationManifest,
@@ -23,8 +24,7 @@ import {
 	type ObjectName,
 	type QualifiedFunctionRef,
 	type SqlStatement,
-	stubBody,
-	type TypeRef
+	stubBody
 } from "#compiler/sql/ast.ts"
 import {
 	type AstHooks,

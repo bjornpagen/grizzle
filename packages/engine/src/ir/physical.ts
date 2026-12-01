@@ -12,6 +12,7 @@ import {
 	type ParamPlace
 } from "#compiler/core/identity.ts"
 import type { ColumnIdent, DomainName, Identifier, RelationIdent } from "#compiler/core/ids.ts"
+import type { TypeName, TypeRef, TypeSchema } from "#compiler/core/literal.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { int8ExactDigits } from "#compiler/ir/carriers.ts"
 import { type Codebook, codecOf, variantLayout } from "#compiler/ir/codes.ts"
@@ -28,14 +29,7 @@ import {
 	type ArmField,
 	type VariantInfo
 } from "#compiler/ir/scalar.ts"
-import type {
-	Collation,
-	ColumnDefinition,
-	QualifiedFunctionRef,
-	TypeName,
-	TypeRef,
-	TypeSchema
-} from "#compiler/sql/ast.ts"
+import type { Collation, ColumnDefinition, QualifiedFunctionRef } from "#compiler/sql/ast.ts"
 import { arrayOf, cUtf8Collation, namedType, numericType, types } from "#compiler/sql/build.ts"
 import type { ClosedConstant } from "#compiler/sql/constants.ts"
 import type { StoredColumns } from "#compiler/sql/stored.ts"

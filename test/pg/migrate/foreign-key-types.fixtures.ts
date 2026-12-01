@@ -3,13 +3,13 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Formatter, Result } from "effect"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import type {
 	ColumnDef,
 	ForeignKey,
 	ObjectName,
 	PrimaryKey,
-	SqlStatement,
-	TypeRef
+	SqlStatement
 } from "#compiler/sql/ast.ts"
 import { cUtf8Collation, lit, namedType, types } from "#compiler/sql/build.ts"
 import { printStatement } from "#compiler/sql/print.ts"

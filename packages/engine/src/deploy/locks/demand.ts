@@ -1,6 +1,7 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { nominal } from "#compiler/core/brand.ts"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { ownsIndex } from "#compiler/deploy/diff/aside.ts"
 import {
@@ -31,8 +32,7 @@ import {
 	type PlStatement,
 	type SqlStatement,
 	type TableConstraint,
-	tableConstraints,
-	type TypeRef
+	tableConstraints
 } from "#compiler/sql/ast.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 

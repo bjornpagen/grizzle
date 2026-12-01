@@ -10,6 +10,7 @@ import {
 } from "@bjornpagen/testing/swarm"
 import { Array as Arr } from "effect"
 import { exactParts } from "#compiler/core/decimal.ts"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import type {
 	Assignment,
 	ConflictAction,
@@ -33,7 +34,6 @@ import type {
 	SetCore,
 	SqlStatement,
 	Target,
-	TypeRef,
 	Update,
 	ValuePlaceholder,
 	WindowSpec,

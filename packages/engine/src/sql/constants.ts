@@ -6,7 +6,8 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import type { Expr, ObjectName, PackConstant, PackLayout, TypeRef } from "#compiler/sql/ast.ts"
+import type { TypeRef } from "#compiler/core/literal.ts"
+import type { Expr, ObjectName, PackConstant, PackLayout } from "#compiler/sql/ast.ts"
 import { and, binary, call, cast, eq, lit, lt, qualifiedCall, types } from "#compiler/sql/build.ts"
 
 /**

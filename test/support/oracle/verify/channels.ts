@@ -17,6 +17,7 @@ import {
 } from "#compiler/runtime/lower/tree.ts"
 import { emitText, costChosen } from "#compiler/sql/emit.ts"
 
+import type { TypeRef } from "#compiler/core/literal.ts"
 import type {
 	DeliveredPart,
 	FusedStatement,
@@ -28,7 +29,7 @@ import {
 	type FusedLayout,
 	fusedElement
 } from "#compiler/runtime/lower/fused.ts"
-import { bodyPositionNames, type SelectBody, type Target, type TypeRef } from "#compiler/sql/ast.ts"
+import { bodyPositionNames, type SelectBody, type Target } from "#compiler/sql/ast.ts"
 import { builtinType } from "#compiler/sql/build.ts"
 import { type Lexed, lex } from "#compiler/sql/lexer.ts"
 import { printType } from "#compiler/sql/print.ts"

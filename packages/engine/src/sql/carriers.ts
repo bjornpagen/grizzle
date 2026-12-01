@@ -6,7 +6,8 @@
  */
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { isNonEmpty, mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
-import type { ColumnDef, Expr, FromSource, TypeRef } from "#compiler/sql/ast.ts"
+import type { TypeRef } from "#compiler/core/literal.ts"
+import type { ColumnDef, Expr, FromSource } from "#compiler/sql/ast.ts"
 import { arrays, call, cast, lit, types } from "#compiler/sql/build.ts"
 import { type CarrierName, carrierName, carrierPrefix } from "#compiler/sql/naming.ts"
 

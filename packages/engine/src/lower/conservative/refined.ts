@@ -1,4 +1,5 @@
 import { guarantees } from "#compiler/check/refinement/index.ts"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import type { Heading, HeadingColumn } from "#compiler/ir/rel.ts"
 import { isRefined, regexRefOf, type ScalarType } from "#compiler/ir/scalar.ts"
@@ -24,7 +25,6 @@ import {
 	storedColumnKey,
 	type StoredColumnKey,
 	type Target,
-	type TypeRef,
 	type With
 } from "#compiler/sql/ast.ts"
 import { cast, mapTargets, sameTypeRef, setBodyOf, withArms } from "#compiler/sql/build.ts"

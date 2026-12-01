@@ -7,7 +7,7 @@
  */
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { ParamId } from "#compiler/core/ids.ts"
-import type { Expr } from "#compiler/sql/ast.ts"
+import type { LiteralValue, TypeRef } from "#compiler/core/literal.ts"
 
 /** How a read reaches its statement (analysis/isolation/facts.ts ReadFact `mode`). */
 export type ReadMode = "positive" | "negated" | "counted" | "arbiter"
@@ -40,7 +40,8 @@ export type BorrowAt = "flight" | "judge"
  * field of the call's own rows (`input`), a relation parameter's or a member slot's, by its ParamId (a relation
  * parameter's its name, a member slot's its reserved slot id, ir/slots.ts reservedSlot, one space, inReservedSpace
  * telling them apart) and a field of its heading by name, one key per distinct value among its rows; or a constant the
- * statement spells, the literal itself (`literal`), one value, `spelled` its text as the statement prints it.
+ * statement spells, by its typed value and its type as core holds them (core/literal.ts), one value, `spelled` its text
+ * as the statement prints it, which the borrow statement prints again (write/borrow/plan.ts).
  */
 export type KeySource =
 	| { readonly kind: "param"; readonly name: string }
@@ -49,7 +50,8 @@ export type KeySource =
 	| {
 			readonly kind: "constant"
 			readonly spelled: string
-			readonly literal: Extract<Expr, { readonly kind: "literal" }>
+			readonly value: LiteralValue
+			readonly type: TypeRef
 	  }
 
 /**

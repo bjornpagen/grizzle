@@ -19,6 +19,7 @@ import {
 	type Lines,
 	textOf
 } from "#compiler/core/lines.ts"
+import type { LiteralValue, TypeRef } from "#compiler/core/literal.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
 import { messageMaxBytes } from "#compiler/core/wire.ts"
@@ -65,7 +66,6 @@ import {
 	type Insert,
 	type JoinStep,
 	type KeyColumn,
-	type LiteralValue,
 	type Merge,
 	type MergeWhen,
 	type NamedGrantObjects,
@@ -98,7 +98,6 @@ import {
 	type TransitionEvent,
 	transitionTables,
 	type TriggerEvent,
-	type TypeRef,
 	type Update,
 	type Using,
 	type WindowSpec,

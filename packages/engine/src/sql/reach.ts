@@ -9,6 +9,7 @@
  * builtin function, pg_catalog's, is no call here: none of grizzle's builtins plans a query of its own.
  */
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import type {
 	Dml,
 	Expr,
@@ -17,7 +18,6 @@ import type {
 	PerformQuery,
 	Select,
 	SqlStatement,
-	TypeRef,
 	With
 } from "#compiler/sql/ast.ts"
 import type { Assignments } from "#compiler/sql/generation.ts"

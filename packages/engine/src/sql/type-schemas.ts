@@ -6,7 +6,7 @@
 
 import { nominal } from "#compiler/core/brand.ts"
 import { type Identity, identifierOf } from "#compiler/core/identity.ts"
-import type { TypeSchema } from "#compiler/sql/ast.ts"
+import type { TypeSchema } from "#compiler/core/literal.ts"
 import { type AstHooks, identityHooks } from "#compiler/sql/transform.ts"
 
 const typeSchema = nominal<string, TypeSchema>()

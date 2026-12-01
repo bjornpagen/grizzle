@@ -4,6 +4,7 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { Array as Arr, Option, String as Str } from "effect"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import {
 	type AlterTableAction,
 	bodyPositionNames,
@@ -31,7 +32,6 @@ import {
 	type SqlStatement,
 	type TableConstraint,
 	type Target,
-	type TypeRef,
 	type Update,
 	type WindowSpec
 } from "#compiler/sql/ast.ts"

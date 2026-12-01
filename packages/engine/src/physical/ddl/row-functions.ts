@@ -33,13 +33,12 @@ import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { everyProperty } from "#compiler/core/canonical.ts"
 import { constantDigest } from "#compiler/core/fingerprint.ts"
 import { type Identity, identity } from "#compiler/core/identity.ts"
+import type { LiteralValue, TypeRef } from "#compiler/core/literal.ts"
 import type {
 	CreateConstant,
 	Expr,
 	FunctionParam,
-	LiteralValue,
 	QualifiedFunctionRef,
-	TypeRef,
 	StoredGeneration
 } from "#compiler/sql/ast.ts"
 import { and, or, param, qualifiedCall, types } from "#compiler/sql/build.ts"

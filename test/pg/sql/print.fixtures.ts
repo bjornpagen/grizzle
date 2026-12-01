@@ -17,14 +17,9 @@ import {
 import type { Source } from "@bjornpagen/testing/source"
 import { bigint, double, float } from "@bjornpagen/testing/values"
 import { Array as Arr, Effect, Option } from "effect"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
-import type {
-	AlterDefaultPrivileges,
-	Expr,
-	PlFunction,
-	SqlStatement,
-	TypeRef
-} from "#compiler/sql/ast.ts"
+import type { AlterDefaultPrivileges, Expr, PlFunction, SqlStatement } from "#compiler/sql/ast.ts"
 import { cast, lit, objectName, types } from "#compiler/sql/build.ts"
 import { printCommands, printExpr } from "#compiler/sql/print.ts"
 import {

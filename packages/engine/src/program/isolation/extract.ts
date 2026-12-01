@@ -1147,8 +1147,8 @@ const sameBoundTo = (a: BoundTo, b: BoundTo): boolean =>
 /**
  * What a value the statement spells binds, where `e` is one: a placeholder's declared scalar parameter, by its name; the
  * declared parameter a clock reading binds, which is one value for the call as a parameter is, so a column equal to it
- * is bound to one value; or a literal, the constant itself, a copy of its node, so the facts hold no node of the
- * statement. None for a stamp's reading or an array's placeholder, which an arrays source reads (ownColumns).
+ * is bound to one value; or a literal, the constant itself, by its value and its type, so the facts hold no node of
+ * the statement. None for a stamp's reading or an array's placeholder, which an arrays source reads (ownColumns).
  */
 const valueBinding = (e: Expr, slotOf: (n: number) => SlotFill): CallBinding | undefined => {
 	if (e.kind === "param") {
@@ -1156,7 +1156,7 @@ const valueBinding = (e: Expr, slotOf: (n: number) => SlotFill): CallBinding | u
 		return fill.kind === "param" ? { kind: "param", name: fill.name } : undefined
 	}
 	if (e.kind === "literal") {
-		return { kind: "constant", spelled: printExpr(e), literal: structuredClone(e) }
+		return { kind: "constant", spelled: printExpr(e), value: e.value, type: e.type }
 	}
 	return e.kind === "clock" && e.of.kind === "param"
 		? { kind: "param", name: e.of.param }

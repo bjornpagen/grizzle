@@ -3,6 +3,7 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import { baseTypeRef, qualifiedType } from "#compiler/ir/physical.ts"
 import type { HeadingColumn } from "#compiler/ir/rel.ts"
 import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
@@ -13,7 +14,7 @@ import {
 	type NodeLowerer,
 	refuseStep
 } from "#compiler/lower/conservative/context.ts"
-import type { ContextColumn, ContextSource, TypeRef } from "#compiler/sql/ast.ts"
+import type { ContextColumn, ContextSource } from "#compiler/sql/ast.ts"
 import { col, columnDefinition, provedCore, select, target } from "#compiler/sql/build.ts"
 import type { NameOrigin } from "#compiler/sql/naming.ts"
 

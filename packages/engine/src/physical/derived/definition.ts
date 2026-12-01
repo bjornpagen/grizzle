@@ -4,6 +4,7 @@ import type { RowsQuery, WorldQuery } from "#compiler/analysis/derived/world.ts"
 import type { CheckedSchema, RoleWorld } from "#compiler/analysis/schema.ts"
 import type { AdmittedQuery } from "#compiler/check/index.ts"
 import { type CompileError, malformedDescription, unsupported } from "#compiler/core/errors.ts"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type { Certificate } from "#compiler/ir/certificate.ts"
 import { type DerivedRows, servedQuery } from "#compiler/ir/derived.ts"
@@ -23,8 +24,7 @@ import type {
 	Select,
 	SelectCore,
 	SetOperand,
-	Target,
-	TypeRef
+	Target
 } from "#compiler/sql/ast.ts"
 import {
 	cast,

@@ -1,4 +1,5 @@
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { TypeSchema } from "#compiler/core/literal.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import {
 	baseOf,
@@ -6,7 +7,7 @@ import {
 	nonIdentityCarrierOf,
 	type ScalarType
 } from "#compiler/ir/scalar.ts"
-import type { Expr, FromItem, SetCore, Target, TypeSchema } from "#compiler/sql/ast.ts"
+import type { Expr, FromItem, SetCore, Target } from "#compiler/sql/ast.ts"
 import {
 	and,
 	binary,

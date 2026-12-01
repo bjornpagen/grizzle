@@ -17,6 +17,7 @@ import {
 	identity
 } from "#compiler/core/identity.ts"
 import type { ConstraintName, Identifier, IdentityKind } from "#compiler/core/ids.ts"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { tableMaxColumns } from "#compiler/core/page.ts"
@@ -58,8 +59,7 @@ import {
 	type NameKey,
 	type ObjectName,
 	type SqlStatement,
-	type TableConstraint,
-	type TypeRef
+	type TableConstraint
 } from "#compiler/sql/ast.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import type { IndexColumn } from "#compiler/sql/requests.ts"

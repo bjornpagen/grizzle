@@ -40,6 +40,7 @@ import { unsupported } from "#compiler/core/errors.ts"
 import { type Identity, identifierOf, identity, type UpkeepPart } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { once } from "#compiler/core/lazy.ts"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { compareNumbers, compareStrings } from "#compiler/core/order.ts"
 import { noClock } from "#compiler/ir/clock.ts"
@@ -99,8 +100,7 @@ import type {
 	SetOperand,
 	TransitionEvent,
 	TransitionTable,
-	TriggerEvent,
-	TypeRef
+	TriggerEvent
 } from "#compiler/sql/ast.ts"
 import {
 	judgeLogColumns,

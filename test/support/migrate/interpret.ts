@@ -1,4 +1,5 @@
 import { Array as Arr, Data, Option, Order, Result, String as Str } from "effect"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import type { Action } from "#compiler/deploy/diff/plan.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import {
@@ -23,7 +24,6 @@ import {
 	judgeLogColumns,
 	type TableConstraint,
 	tableConstraints,
-	type TypeRef,
 	type Update
 } from "#compiler/sql/ast.ts"
 import { conjunction, namedType, types } from "#compiler/sql/build.ts"

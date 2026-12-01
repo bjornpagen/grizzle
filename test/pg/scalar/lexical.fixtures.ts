@@ -1,6 +1,7 @@
 /** What the properties of lexical.test.ts read: its spaces, models and helpers. */
 
 import { Formatter } from "effect"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { int8ExactDigits } from "#compiler/ir/carriers.ts"
 import { datePartSlices, dayNumber, toCalendarDate } from "#compiler/ir/date.ts"
@@ -9,7 +10,7 @@ import { toFloat } from "#compiler/scalar/compute/cast.ts"
 import { formOctets, formSource, type LexicalTarget } from "#compiler/scalar/lexical.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import { convertDouble } from "#compiler/scalar/values/float.ts"
-import type { Expr, TypeRef } from "#compiler/sql/ast.ts"
+import type { Expr } from "#compiler/sql/ast.ts"
 import { binary, cast, lit, numericType, tableCol, types } from "#compiler/sql/build.ts"
 import { dateOfText } from "#compiler/sql/lexical.ts"
 import { printExpr } from "#compiler/sql/print.ts"

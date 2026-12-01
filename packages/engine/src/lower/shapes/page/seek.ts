@@ -4,6 +4,7 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import { type Direction, opposite } from "#compiler/core/order.ts"
 import { type OperatorNames, operatorSchemaOf, typedCompare } from "#compiler/ir/compare.ts"
 import type { BoundaryFill, OffsetFill, PageFill, SizeFill } from "#compiler/ir/products.ts"
@@ -16,7 +17,7 @@ import {
 } from "#compiler/lower/conservative/context.ts"
 import type { PageParamSlot } from "#compiler/lower/conservative/types.ts"
 import { columnType } from "#compiler/runtime/lower/columns.ts"
-import type { Expr, OrderItem, TypeRef } from "#compiler/sql/ast.ts"
+import type { Expr, OrderItem } from "#compiler/sql/ast.ts"
 import { and, asc, binary, desc, lit, or, row, slotParam, types } from "#compiler/sql/build.ts"
 
 /**
