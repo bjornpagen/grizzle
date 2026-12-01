@@ -9,9 +9,10 @@ import { assertClean, type Measuring, measuredEach } from "#test/support/types/b
  * The plain-query programs (plain.test.ts): queries that attach nothing, each one rule over P of a schema of three
  * relations, a union of two such rules, or a union of sixteen, each arm's head with a constant of its own as a union of
  * grading's values is (edullm's ledger, grade.ts), written `queries` times, the program checked at two sizes. A query's
- * attachments are a phantom of its type (types/query/query.ts At, Attachment), which a query that attaches nothing holds
+ * attachments are a phantom of its type (types/query/query.ts At, Attachment), which a query that attaches nothing
+ * holds
  * as one alias, and a union holds as the query's it was built on; what an added query costs is the cost a program pays
- * for each query it writes, which the gate holds to its measured bound.
+ * for each query it writes, which the gate holds to its budget.
  */
 export type PlainShape = "one rule" | "union of two rules" | "union of sixteen rules"
 
@@ -69,7 +70,8 @@ const step = 20
  * was cut, a one-rule query four more than before the phantom; and since lane PERF-TYPES's cuts, what each costs now
  * that every member of a query reads its schema off its phantom (types/query/query.ts OverSchema), a union's arm check
  * infers nothing (NoInfer), a rule's evidence is held where it is inferred to its keys and card alone
- * (types/evidence/evidence.ts InferredEvidence), its head origins read where they are read, and a union's further arm is
+ * (types/evidence/evidence.ts InferredEvidence), its head origins read where they are read, and a union's further arm
+ * is
  * judged beside the arms' carriers read off their union at once, attachments and key sets first, each field's carriers
  * once (ArmsMeet), and a rule's keys read each key's needs and the head's terms once (types/evidence/evidence.ts
  * NeedsOfKeys, HeadEntries): a one-rule query 1,452, a union of two rules 3,879, a union of sixteen rules 53,464.
@@ -98,17 +100,20 @@ const step = 20
  *   60,694 (70,807 before it, 69,491 with every arm's attachment read beside each arm before it); after its fourth, a
  *   further arm met beside each carrier the arms before it deliver at a field, a union of sixteen rules 55,160 (58,474
  *   with each arm before it met apart, Mismatched pairwise) and a union of two rules 4,043, 21 more than the third left
- *   it, the price of reading a field's carriers once, and 4,059 with `At | At2`; after its fifth, a rule's keys read each key's needs and the head's terms once, one rule 1,452,
+ *   it, the price of reading a field's carriers once, and 4,059 with `At | At2`; after its fifth, a rule's keys read
+ *   each key's needs and the head's terms once, one rule 1,452,
  *   a union of two rules 3,879, a union of sixteen rules 53,464; every program clean; types are not read
  *   (the checker interns them);
- *   at REPLAYFIX's exact-bound car (2026-11-26, over ousxtqsu on train C's 1170fa12 and its empty-level car), every type
+ *   at REPLAYFIX's exact-bound car (2026-11-26, over ousxtqsu on train C's 1170fa12 and its empty-level car), every
+ *   type
  *   budget run with each program's count logged, width 8, load in the hundreds: one rule 1,409 a query, a union of two
  *   rules 3,793, a union of sixteen rules 52,744; at BRAND-P3 (2026-11-26, over the merged tree 1323e2141f08), where
  *   P's id is the tests' Id, a domain whose host type is its base's under its consumer's key (core/brand.ts Marked),
  *   a union of two rules 3,832, 39 more, and a union of sixteen rules 53,609, 865 more, the price of reading the arms'
  *   id under its key's mark where the union meets their carriers (types/core BaseOf, Unmarked); one rule within 1,409;
  *   at the merged tree of every lane (52df3631e, 2026-11-26), one rule
- *   1,389, the arm proof every rule's evidence read gone with alternatives (271ffecf2, ArmProofOf), a union of two rules
+ *   1,389, the arm proof every rule's evidence read gone with alternatives (271ffecf2, ArmProofOf), a union of two
+ *   rules
  *   3,832 and a union of sixteen 53,609, each further arm 59 more than before: attach mints an arm's parent variables
  *   over the interface's carriers, a mapped type of Hc (ParentVars), which left Hc's measured variance unreliable (tsgo
  *   --generateTrace, getVariancesWorker: in out, unreliable), so where two arms' Finished types met whose carriers it
@@ -118,18 +123,26 @@ const step = 20
  *   the variance the checker measures, reliable (types/query/query.ts Finished): one rule 1,389, a union of two rules
  *   3,643, a union of sixteen rules 50,774, each measured again by this test, every program clean; at PIN 3's merge of
  *   both with every other line of work (2026-11-26), each measured again by this test, one rule 1,389, a union of two
- *   rules 3,643 and a union of sixteen rules 50,774: BRAND-P3's mark adds nothing to any of them once Hc is in out.
- * @decision the bound is the count at the tree it was last measured at, exactly, the counts being a function of the
- *   tree: a change that makes a plain query, one that attaches nothing paying for its type's attachments among them,
- *   cost more fails here and moves the bound in its own commit, its cost stated, and a change that lowers it lowers the
- *   bound
+ *   rules 3,643 and a union of sixteen rules 50,774: BRAND-P3's mark adds nothing to any of them once Hc is in out;
+ *   1,389, 3,643 and 50,774 at TC17's tree, each measured again by this test.
+ * @decision a budget, not the count: the slope this gate measured at TC17's tree (grizzle c56ffafd, 2026-12-01, each
+ *   program's count logged) plus 8 a query, half the least a kill of this gate adds a query at the shape it slows
+ *   (a union of two rules holding both arms' attachments, 16), so a change that adds fewer than 8 a query, an
+ *   unrelated instantiation among them, passes, and every
+ *   kill exceeds the budget by construction (one rule 2,254 against 1,397; a union of two rules 3,659 and 3,832
+ *   against 3,651; a union of sixteen rules met pairwise past 50,782); a change that adds 8 or more a query fails here
+ *   and moves the
+ *   budget in its own commit, its cost stated. The growth of a query's cost with the querys before it is a law of its
+ *   own,
+ *   no budget's (query/budget/unions.test.ts: a union's arms grow no faster than quadratically)
  * @revalidate a TypeScript 7 or tsgo upgrade; another machine; any change to the query facade's types
- *   (types/query/query.ts, types/query/rule.ts, the evidence) that moves a plain query's cost, which states its cost here
+ *   (types/query/query.ts, types/query/rule.ts, the evidence) that moves a plain query's cost, which states its cost
+ *   here
  */
 const addedAtMost: { readonly [S in PlainShape]: number } = {
-	"one rule": 1389,
-	"union of two rules": 3643,
-	"union of sixteen rules": 50774
+	"one rule": 1397,
+	"union of two rules": 3651,
+	"union of sixteen rules": 50782
 }
 
 /** How a shape prints. */

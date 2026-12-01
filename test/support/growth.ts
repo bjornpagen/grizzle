@@ -13,8 +13,13 @@
  *   for n items paired up, which over even sizes is affine), and a size that saturates.
  * - `incrementsAtMostDouble`: the second increment is at most twice the first. The claim "grows no faster than
  *   quadratically": a size an² + bn + c with a, b ≥ 0, a fixed part per item and per pair of items, increments by
- *   3an² + bn and then 5an² + bn, which is at most twice the first; a size with a term in n³ increments by 7 and then 19
+ *   3an² + bn and then 5an² + bn, which is at most twice the first; a size with a term in n³ increments by 7 and then
+ * 19
  *   times it, more than twice.
+ * - `fewerThanACopy`: the second difference is below m·n². The claim "no item makes a copy of the m members of each
+ *   item before it": a size that makes m(k − 1) at its k-th item, a copy of every member before it, totals
+ *   m·L(L − 1)/2 over L items, a second difference of m·n² over n, 2n and 3n on its own, so any size whose second
+ *   difference reaches it makes, on average, at least that copy.
  *
  * Neither form holds a size that changes shape above some size of its dimension, an object that appears only past a
  * threshold, whose step lands in one increment alone: a suite that measures such a size states it in its header.
@@ -58,4 +63,17 @@ export const incrementsDoNotGrow = (f: Measure, half: number, what: string): voi
 export const incrementsAtMostDouble = (f: Measure, n: number, what: string): void => {
 	const { before, after, text } = incrementsOf(f, n)
 	assert.ok(after <= 2 * before, `${what} grows faster than quadratically: ${text}`)
+}
+
+/**
+ * That `f`, `what` names it, makes fewer than a copy of the `members` members of each item before each item: its second
+ * difference over n, 2n and 3n is below members·n², a per-item copy's.
+ */
+export const fewerThanACopy = (f: Measure, n: number, members: number, what: string): void => {
+	const { before, after, text } = incrementsOf(f, n)
+	const copy = members * n * n
+	assert.ok(
+		after - before < copy,
+		`${what} grows as a copy of the ${members} members of every item before each, or faster: ${text}, a second difference of ${after - before}, at least ${copy}`
+	)
 }
