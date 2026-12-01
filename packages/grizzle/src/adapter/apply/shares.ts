@@ -13,7 +13,8 @@
  * rows, an ordered family's members and a tree's nodes, with it. So every count, end, slot and fresh group the host
  * draws reads the facts of one share, as it reads the call's. A group past a share's bytes is a share of its own.
  *
- * The shares are drawn in the binding's member order (write/program/decide.ts drawnMembers), each slot's facts in turn, so
+ * The shares are drawn in the binding's draw (runtime/write/binding.ts ShareDraw, write/program/decide.ts shareDrawOf), unit by
+ * unit, a unit whole where its slots reference one another in a cycle, so
  * every fact a share sends finds each fact it references by an immediate foreign key among the shares sent before it or
  * in its own: PostgreSQL checks an immediate key at the end of each statement, and a share's statements end before the
  * next share is drawn.
@@ -28,7 +29,7 @@
  * are the read's, and each share, or the whole call where it is bound whole after all, is the read's arrays of its facts,
  * whose bind takes the reads and reads no fact again; nothing after the read reflects on a caller's fact.
  */
-import { Array as Arr, Effect, Option, Result } from "effect"
+import { Array as Arr, Effect, Result } from "effect"
 import type { HostCall } from "#adapter/apply/run.ts"
 import { toResult } from "#adapter/engine.ts"
 import type { FlightWrite } from "#compiler/plan/change.ts"
@@ -142,7 +143,7 @@ export interface DrawnShares {
 
 /**
  * The call's facts as shares of whole groups within `bytes` each (see the header), in the members' order and each
- * slot's facts' order, the family groups where their slots stand (decide.ts drawnMembers): none where the write is no drawable one, which the call binds whole as
+ * slot's facts' order, unit by unit of the binding's draw (binding.ts ShareDraw): none where the write is no drawable one, which the call binds whole as
  * the caller gave it, or where its facts fit one share, which it binds whole as the read took it; or the first refusal
  * the read meets. `alone` says whether the write's call of no facts sends a statement (`sendsAlone`).
  */
@@ -210,11 +211,16 @@ const sharesOf = (
 			}
 		}
 	}
-	/** Each grouped slot's fact positions by group, the groups numbered in their first fact's order. */
+	/** The grouped slots in the order the draw lists them (binding.ts ShareDraw), which numbers their groups. */
+	const groupedOrder = Arr.flatMap(program.binding.draw, (unit) =>
+		Arr.filter(unit.slots, (slot) => grouped.has(slot))
+	)
+	/** Each grouped slot's fact positions by group, the groups numbered in their first fact's order, the slots taken in
+	 * the draw's order, so a group whose facts another group's reference is drawn first. */
 	const numbers = new Map<string, number>()
 	const byGroup = new Map<string, Int32Array>()
 	const ofGroup = new Map<string, Int32Array>()
-	for (const slot of grouped) {
+	for (const slot of groupedOrder) {
 		const slotKeys = keys.get(slot) ?? []
 		const ids = new Int32Array(slotKeys.length)
 		for (const [at, factKeys] of slotKeys.entries()) {
@@ -252,7 +258,7 @@ const sharesOf = (
 					count += 1
 				}
 				/**
-				 * The facts of the slots `drawn` names that hold no family group's rows, each slot's in its order.
+				 * The facts of the slots `drawn` names, each slot's in its order.
 				 *
 				 * @yields Each share these facts fill before the last of them is added.
 				 */
@@ -267,45 +273,75 @@ const sharesOf = (
 						}
 					}
 				}
-				/** The family groups stand where their first slot does among the members (decide.ts drawnMembers). */
-				const standing = Option.getOrElse(
-					Arr.findFirstIndex(slots, (slot) => grouped.has(slot)),
-					() => slots.length
-				)
-				yield* drawUngrouped(Arr.filter(Arr.take(slots, standing), (slot) => !grouped.has(slot)))
-				/** Each grouped slot's next position in its group order: its facts are drawn a group at a time. */
-				const cursors = new Map(Arr.map([...grouped], (slot) => [slot, 0] as const))
-				for (let group = 0; group < numbers.size; group++) {
-					let size = 0
-					for (const slot of grouped) {
-						const order = byGroup.get(slot) ?? new Int32Array()
-						const ids = ofGroup.get(slot) ?? new Int32Array()
-						for (let at = cursors.get(slot) ?? 0; at < order.length; at++) {
-							const position = order[at] ?? 0
-							if (ids[position] !== group) {
-								break
+				/**
+				 * Every family group, each whole, in its number's order.
+				 *
+				 * @yields Each share the groups fill before the last of them is added.
+				 */
+				const drawGroups = function* () {
+					/** Each grouped slot's next position in its group order: its facts are drawn a group at a time. */
+					const cursors = new Map(Arr.map([...grouped], (slot) => [slot, 0] as const))
+					for (let group = 0; group < numbers.size; group++) {
+						let size = 0
+						for (const slot of grouped) {
+							const order = byGroup.get(slot) ?? new Int32Array()
+							const ids = ofGroup.get(slot) ?? new Int32Array()
+							for (let at = cursors.get(slot) ?? 0; at < order.length; at++) {
+								const position = order[at] ?? 0
+								if (ids[position] !== group) {
+									break
+								}
+								size += bytesOf(slot, position)
 							}
-							size += bytesOf(slot, position)
+						}
+						if (held > 0 && held + size > bytes) {
+							yield* flush()
+						}
+						for (const slot of grouped) {
+							const order = byGroup.get(slot) ?? new Int32Array()
+							const ids = ofGroup.get(slot) ?? new Int32Array()
+							let at = cursors.get(slot) ?? 0
+							for (; at < order.length; at++) {
+								const position = order[at] ?? 0
+								if (ids[position] !== group) {
+									break
+								}
+								add(slot, position, bytesOf(slot, position))
+							}
+							cursors.set(slot, at)
+						}
+					}
+				}
+				/**
+				 * Every fact of the slots `drawn` names, in one share.
+				 *
+				 * @yields The share before them, where they do not fit beside it.
+				 */
+				const drawWhole = function* (drawn: ReadonlyArray<string>) {
+					let size = 0
+					for (const slot of drawn) {
+						for (let at = 0; at < countOf(slot); at++) {
+							size += bytesOf(slot, at)
 						}
 					}
 					if (held > 0 && held + size > bytes) {
 						yield* flush()
 					}
-					for (const slot of grouped) {
-						const order = byGroup.get(slot) ?? new Int32Array()
-						const ids = ofGroup.get(slot) ?? new Int32Array()
-						let at = cursors.get(slot) ?? 0
-						for (; at < order.length; at++) {
-							const position = order[at] ?? 0
-							if (ids[position] !== group) {
-								break
-							}
-							add(slot, position, bytesOf(slot, position))
+					for (const slot of drawn) {
+						for (let at = 0; at < countOf(slot); at++) {
+							add(slot, at, bytesOf(slot, at))
 						}
-						cursors.set(slot, at)
 					}
 				}
-				yield* drawUngrouped(Arr.filter(Arr.drop(slots, standing), (slot) => !grouped.has(slot)))
+				for (const unit of program.binding.draw) {
+					if (unit.whole) {
+						yield* drawWhole(unit.slots)
+					} else if (Arr.some(unit.slots, (slot) => grouped.has(slot))) {
+						yield* drawGroups()
+					} else {
+						yield* drawUngrouped(unit.slots)
+					}
+				}
 				yield* flush()
 			}
 		}

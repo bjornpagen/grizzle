@@ -95,7 +95,7 @@ const Doc = relation("Doc", { doc: int8, title: Text, path: Text, at: int8 }, ["
  * call states both, as qti-pie's Checks load states PullTest(digest, test) in Subject(digest, test) beside them. Zone's
  * name sorts after Wide's, as Subject's after PullTest's, so shares drawn in the members' canonical order would send
  * every ask in the first share and every label only after the wide facts, each share's statements ending, and their
- * immediate key checked, before the next is drawn (write/program/decide.ts drawnMembers).
+ * immediate key checked, before the next is drawn (write/program/decide.ts shareDrawOf).
  */
 const Zone = relation("Zone", { doc: int8, label: int8 }, ["doc", "label"])
 

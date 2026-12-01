@@ -205,11 +205,25 @@ export interface NestedAt {
 	readonly layouts: ReadonlyMap<StoredRelationName, NestedLayoutData>
 }
 
+/**
+ * How a call drawn in shares (adapter/apply/shares.ts drawShares) draws its member slots: units in order, each unit's
+ * slots in order, so every fact a share sends finds each fact it references by an immediate foreign key in its own share
+ * or an earlier one (write/program/decide.ts shareDrawOf). A unit `whole` is drawn in one share, every fact of every
+ * slot of it, since its slots' facts reference one another in a cycle no order of them provably keeps; any other unit
+ * is one slot's facts in its order, or the counted families' grouped slots, each group whole, numbered in the order
+ * the unit lists them.
+ */
+export type ShareDraw = ReadonlyArray<{
+	readonly slots: NonEmptyReadonlyArray<string>
+	readonly whole: boolean
+}>
+
 /** A compiled write's binding (see the module's header). */
 export interface Binding {
-	/** Each array member of the ChangeSet, in its strata's order; a write drawn in shares (`drawableShape`) in the order its
-	 * shares draw them, every slot a slot's facts reference immediately before it (write/program/decide.ts drawnMembers). */
+	/** Each array member of the ChangeSet, in its strata's order. */
 	readonly members: ReadonlyArray<MemberAt>
+	/** The units a call drawn in shares draws its member slots in (`ShareDraw`). */
+	readonly draw: ShareDraw
 	/** The slot groups, as normalization reads them (runtime/write/normalize.ts GroupData). */
 	readonly groups: ReadonlyArray<GroupData>
 	/** Each stratum's nested layouts, in the strata's order. */

@@ -41,7 +41,8 @@ import {
 	type MemberAt,
 	type NestedAt,
 	type NestedOwner,
-	type OwnedColumn
+	type OwnedColumn,
+	type ShareDraw
 } from "#compiler/runtime/write/binding.ts"
 import type {
 	Evaluation,
@@ -720,99 +721,156 @@ export const sharedChecksBacked = (
 }
 
 /**
- * The array members of a write whose facts may be drawn in shares (binding.ts drawableShape) in the order its shares
- * draw them (adapter/apply/shares.ts drawShares), or an internal compiler error where no such order keeps every
- * immediate reference between them; every other write's members as given. Each share is a call of its own facts, sent
- * whole before the next is drawn, and PostgreSQL checks an immediate foreign key at the end of each of its statements,
- * so a fact a share sends must find every fact it references immediately among the facts sent before it or in its own
- * share. drawShares draws its slots in this order, each slot's facts in their order, and the counted families' groups
- * whole, together, where their slots stand: so for every immediate reference (frontend/compile.ts `references`) from a
- * relation a slot's facts write to a relation another slot's write, the referenced slot is ordered first; the family
- * slots stand as one, so a reference between two of them, or within one, is kept only inside one group, a member's
- * into its own family's owner or into its own family's members, which a group holds with them; and a nested slot's
- * reference between the relations its facts nest is kept within each fact, whose nested rows copy its family's group
- * down to them. The members are ordered topologically by those references, ties in their given order; a cycle between
- * slots, or a reference a group or a fact does not keep, is the error, since every share of the write would refuse a
- * call its whole statements accept.
+ * The draw of a write whose facts may be drawn in shares (binding.ts drawableShape, ShareDraw): its member slots in the
+ * units its shares draw them in, in order. Each share is a call of its own facts, sent whole before the next is drawn,
+ * and PostgreSQL checks an immediate foreign key at the end of each of its statements, so a fact a share sends must
+ * find every fact it references immediately among the facts sent before it or in its own share. A slot stands for the
+ * relations its facts write, its own and those its nested rows reach; an immediate reference (frontend/compile.ts
+ * `references`) from a relation one slot writes into a relation another writes orders the referenced slot's unit
+ * first. The slots that hold the counted families' rows (FamilyShares) stand as one, its groups drawn whole in the
+ * order the unit lists those slots, each group numbered where its first fact is met, so a reference between two of
+ * them is kept by the order, and one within one family's owner and member by the group that holds both; a nested
+ * slot's reference within one family, a tree's node into its parent, is kept within each fact, whose nested rows copy
+ * the family's group down to them. Where the references close any other cycle, a slot's facts referencing facts of
+ * their own slot, or two slots that reference each other, no order of their facts is provably kept, so the cycle's
+ * slots are one unit drawn
+ * whole, every fact of it in one share, as a group past a share's bytes is a share of its own: never a refusal, never
+ * an order that a call's facts could break. The units are the strongly connected components of the references
+ * between the slots, in topological order, ties in the members' order. Every other write's draw is each member alone,
+ * in order, which no share reads.
  */
-const drawnMembers = (
+const shareDrawOf = (
 	frontend: WriteFrontend,
 	members: ReadonlyArray<MemberAt>,
 	fresh: ReadonlyArray<FreshStratum>
-): ReadonlyArray<MemberAt> => {
+): ShareDraw => {
+	const alone: ShareDraw = members.map((m) => ({ slots: [m.slot], whole: false }))
 	if (!drawableShape(members, frontend.params)) {
-		return members
+		return alone
 	}
 	const grouped = new Set(
 		fresh.flatMap((f) =>
 			[...f.shares.values()].flatMap((h) => [...h.owners, ...h.members].map((g) => g.slot))
 		)
 	)
-	/** The relations each member slot's facts write, and whether they nest. */
-	const writes = new Map<
-		string,
-		{ readonly relations: ReadonlySet<string>; readonly nested: boolean }
-	>()
+	/** The relations each member slot's facts write, and the slots whose facts nest rows. */
+	const writes = new Map<string, ReadonlySet<string>>()
+	const nesting = new Set<string>()
 	for (const group of frontend.slots) {
 		for (const input of group.inputs) {
-			const relations =
+			const relations: ReadonlyArray<string> =
 				input.kind === "nested"
 					? [group.relation.name, ...input.reached.keys()]
 					: [group.relation.name]
 			for (const member of input.members) {
-				const known = writes.get(member)
-				writes.set(member, {
-					relations: new Set([...(known?.relations ?? []), ...relations]),
-					nested: (known?.nested ?? false) || input.kind === "nested"
-				})
+				writes.set(member, new Set([...(writes.get(member) ?? []), ...relations]))
+				if (input.kind === "nested") {
+					nesting.add(member)
+				}
 			}
 		}
 	}
 	const writing = (relation: string): ReadonlyArray<MemberAt> =>
-		members.filter((m) => writes.get(m.slot)?.relations.has(relation) === true)
+		members.filter((m) => writes.get(m.slot)?.has(relation) === true)
 	/** One family's owner and member, both: what one group holds together. */
 	const inFamily = (from: string, to: string): boolean =>
 		frontend.laws.families.some((f) => {
 			const own: ReadonlyArray<string> = [f.owner.name, f.member.name]
 			return own.includes(from) && own.includes(to)
 		})
+	/** The grouped slots stand as one node, the empty name, which no member slot's name is. */
 	const node = (m: MemberAt): string => (grouped.has(m.slot) ? "" : m.slot)
 	const nodes = [...new Set(members.map(node))]
-	const after = new Map(nodes.map((n) => [n, new Set<string>()] as const))
+	/** Each node's nodes drawn before it; and the nodes whose facts reference facts of their own node that no group
+	 * keeps. */
+	const before = new Map(nodes.map((n) => [n, new Set<string>()] as const))
+	const looped = new Set<string>()
+	/** Among the grouped slots, each slot's grouped slots drawn before it. */
+	const groupedBefore = new Map([...grouped].map((g) => [g, new Set<string>()] as const))
 	for (const r of frontend.references) {
 		for (const f of writing(r.from)) {
 			for (const t of writing(r.to)) {
 				const from = node(f)
 				const to = node(t)
 				if (from !== to) {
-					after.get(from)?.add(to)
-				} else if (
-					!(from === ""
-						? inFamily(r.from, r.to)
-						: f === t && writes.get(f.slot)?.nested === true && r.from !== r.to)
-				) {
-					defect(
-						`a write drawn in shares states ${r.from} and ${r.to} in ${f.slot === t.slot ? f.slot : `${t.slot} and ${f.slot}`}, which no share keeps the immediate reference from ${r.from} into ${r.to} within`
-					)
+					before.get(from)?.add(to)
+				} else if (from !== "") {
+					if (!(nesting.has(from) && inFamily(r.from, r.to))) {
+						looped.add(from)
+					}
+				} else if (f.slot !== t.slot) {
+					groupedBefore.get(f.slot)?.add(t.slot)
+				} else if (!inFamily(r.from, r.to)) {
+					looped.add(from)
 				}
 			}
 		}
 	}
-	const placed: Array<string> = []
-	const left = new Set(nodes)
-	while (left.size > 0) {
-		const next = nodes.find(
-			(n) => left.has(n) && [...(after.get(n) ?? [])].every((d) => !left.has(d))
-		)
-		if (next === undefined) {
-			return defect(
-				`a write drawn in shares states facts whose immediate references order its slots ${[...left].map((n) => (n === "" ? "its family groups" : n)).join(", ")} in a cycle, which no order of its shares keeps`
-			)
+	const units = stronglyConnected(nodes, (n) => [...(before.get(n) ?? [])])
+	const groupedOrder = stronglyConnected(
+		members.flatMap((m) => (grouped.has(m.slot) ? [m.slot] : [])),
+		(g) => [...(groupedBefore.get(g) ?? [])]
+	)
+	const groupedWhole = groupedOrder.some((c) => c.length > 1)
+	return units.map((unit) => {
+		const slots = unit.flatMap((n) => (n === "" ? groupedOrder.flat() : [n]))
+		return {
+			slots: isNonEmpty(slots) ? slots : defect("a unit of a share draw holds a slot"),
+			whole:
+				unit.length > 1 || unit.some((n) => looped.has(n)) || (unit.includes("") && groupedWhole)
 		}
-		placed.push(next)
-		left.delete(next)
+	})
+}
+
+/**
+ * The strongly connected components of the graph whose nodes are `nodes` and whose edges run from each node to the
+ * nodes `before` names (Tarjan), in an order that puts every component after the components its nodes' `before`
+ * reach, ties in the order of `nodes`; each component's nodes in the order of `nodes`.
+ */
+const stronglyConnected = (
+	nodes: ReadonlyArray<string>,
+	before: (n: string) => ReadonlyArray<string>
+): ReadonlyArray<ReadonlyArray<string>> => {
+	const place = new Map(nodes.map((n, i) => [n, i] as const))
+	const index = new Map<string, number>()
+	const low = new Map<string, number>()
+	const stack: Array<string> = []
+	const onStack = new Set<string>()
+	const components: Array<ReadonlyArray<string>> = []
+	const visit = (n: string): void => {
+		index.set(n, index.size)
+		low.set(n, index.get(n) ?? 0)
+		stack.push(n)
+		onStack.add(n)
+		for (const d of before(n)) {
+			if (!place.has(d)) {
+				continue
+			}
+			if (!index.has(d)) {
+				visit(d)
+				low.set(n, Math.min(low.get(n) ?? 0, low.get(d) ?? 0))
+			} else if (onStack.has(d)) {
+				low.set(n, Math.min(low.get(n) ?? 0, index.get(d) ?? 0))
+			}
+		}
+		if (low.get(n) === index.get(n)) {
+			const component: Array<string> = []
+			for (let top = stack.pop(); top !== undefined; top = stack.pop()) {
+				onStack.delete(top)
+				component.push(top)
+				if (top === n) {
+					break
+				}
+			}
+			components.push(component.toSorted((a, b) => (place.get(a) ?? 0) - (place.get(b) ?? 0)))
+		}
 	}
-	return placed.flatMap((n) => members.filter((m) => node(m) === n))
+	for (const n of nodes) {
+		if (!index.has(n)) {
+			visit(n)
+		}
+	}
+	return components
 }
 
 /** Each stratum's nested layouts (binding.ts NestedAt), in the order its nested writes are first met: each relation as
@@ -1052,12 +1110,13 @@ const witnessData = (frontend: WriteFrontend): WitnessData => {
  */
 export const decideBinding = (frontend: WriteFrontend): Binding => {
 	const fresh = freshStrata(frontend)
-	const members = drawnMembers(frontend, membersAt(frontend), fresh)
+	const members = membersAt(frontend)
 	sharedChecksBacked(members, frontend.params, frontend.slots)
 	const fill = hostFillOf(frontend.laws.theory.fill, fillStarts(frontend, fresh))
 	const computed = computedFieldsOf(frontend)
 	return Object.freeze({
 		members,
+		draw: shareDrawOf(frontend, members, fresh),
 		groups: frontend.slots.map(groupData),
 		nested: nestedAts(frontend),
 		proposals: new Map(

@@ -5,7 +5,7 @@
  * the heap to it), and answers what one execution of every fact answers: on PostgreSQL 19, every distinct fact added
  * and stored once, a fact repeated across shares once, every area's counted members counted though its members are
  * facts of their own, every ask beside its label though the immediate containment of asks in labels is checked at the
- * end of each share's statements, its labels drawn no later than its asks (write/program/decide.ts drawnMembers), and a
+ * end of each share's statements, its labels drawn no later than its asks (write/program/decide.ts shareDrawOf), and a
  * pair across shares refused with nothing stored, its refusal the call's answer as the
  * shared attempt classifies it, and so a later share the host refuses as it binds it: the shares sent before it are rolled back, never
  * committed (adapter/wire/batch.ts runFramedFlights), and a refused call is its one transaction, its refusal judged on
@@ -75,9 +75,8 @@ export const aCallDrawnInSharesAnswersWhatOneExecutionOfEveryFactAnswers = prope
 		kills: [
 			{
 				file: "packages/engine/src/write/program/decide.ts",
-				original: "\treturn placed.flatMap((n) => members.filter((m) => node(m) === n))\n",
-				replacement:
-					"\treturn placed.length < 0 ? placed.flatMap((n) => members.filter((m) => node(m) === n)) : members\n",
+				original: "\t\t\t\t\tbefore.get(from)?.add(to)\n",
+				replacement: "\t\t\t\t\tvoid to\n",
 				why: "A call is drawn in shares in its members' canonical order: the first share sends every ask before any label, and PostgreSQL refuses its statement on the immediate containment of asks in labels."
 			},
 			{
