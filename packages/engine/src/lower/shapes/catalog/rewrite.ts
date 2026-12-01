@@ -1,4 +1,5 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
+import { searchBases } from "#compiler/check/approximate/trace.ts"
 import { catchRefusal, unwrap } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
@@ -148,6 +149,11 @@ export interface CatalogResult<R extends Roots = Roots> {
  * rests on, the context it needs, the preserved heading, and the native comparisons the recognized predicate uses.
  * The conservative lowering, which runs no pass, applies none.
  *
+ * A search's base (check/approximate/trace.ts searchBases), the nodes the search's trace reads its ranked vector
+ * through, is no entry's root: the checker admitted the search by that trace and the lowering traces it again, and an
+ * entry's target there (a window over the searched relation) is no stored scan an index orders. The base keeps its
+ * composed lowering, a fold it reads computed at the key set the searched relation's rows step to.
+ *
  * A DAG no rewrite edited is the valid DAG it was; an edited one is assembled, validated and annotated again, so no node
  * claims a key the logical analysis does not prove of it.
  *
@@ -186,8 +192,17 @@ export const rewriteCatalog = <R extends Roots>(
 		const certificates: Array<Certificate> = []
 		const decisions: Array<CatalogDecision> = []
 		let reachable = ed.reachable()
+		const searched = searchBases(dag)
 		for (const at of topoOrder(dag).toReversed()) {
 			const cell = ed.cellOf(at)
+			if (searched.has(at.id)) {
+				decisions.push({
+					node: cell.id,
+					entry: "every entry",
+					reason: "a search's base, ranked as stored"
+				})
+				continue
+			}
 			for (const family of families) {
 				const node = cell.current
 				if (!reachable.has(cell) || !family.kinds.includes(node.kind)) {

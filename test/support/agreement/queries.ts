@@ -227,6 +227,7 @@ const agreementFeatures = [
 	"cosineColumns",
 	"vectorHead",
 	"nearest",
+	"searchedFold",
 	"reporterDb",
 	"dateRange",
 	"width"
@@ -389,7 +390,7 @@ type DerivedRel = "ItemTones" | "OwnerCounts"
  * hold, or Cell, of Agree, whose plain bigint, natural and Cents fields a refiningBinding fault binds alone
  * (misbindings).
  */
-type Minted = Rel | "Rows" | "Owned" | "Stage" | "Stray" | "Cell"
+type Minted = Rel | "Rows" | "Owned" | "Stage" | "Days" | "Stray" | "Cell"
 /** What a match reads: a source of variables, or Tones, the union of Item's facts by tone (./schema.ts). */
 type MatchSource = Minted | "Tones"
 /**
@@ -439,6 +440,8 @@ const duringField: Field = { rel: "Slot", name: "during", kind: "range" }
 const whenField: Field = { rel: "Slot", name: "when", kind: "dateRange" }
 const dayField: Field = { rel: "Slot", name: "day", kind: "date" }
 const slotItemField: Field = { rel: "Slot", name: "item", kind: "uuid" }
+/** Days' count of a day's slots (searchedFold). */
+const daysSlotsField: Field = { rel: "Days", name: "slots", kind: "nat" }
 /** Item's Cents cost, and Cell's id and its fields over int8: plain, natural and Cents (./schema.ts). */
 const itemCost: Field = { rel: "Item", name: "cost", kind: "cents" }
 const cellId: Field = { rel: "Cell", name: "id", kind: "uuid" }
@@ -484,6 +487,7 @@ const fieldsOf: { readonly [S in Minted]: Arr.NonEmptyReadonlyArray<Field> } = {
 		{ rel: "Stage", name: "id", kind: "uuid" },
 		{ rel: "Stage", name: "n", kind: "int" }
 	],
+	Days: [{ rel: "Days", name: "day", kind: "date" }, daysSlotsField],
 	Stray: [
 		{ rel: "Stray", name: "id", kind: "uuid" },
 		{ rel: "Stray", name: "n", kind: "int" }
@@ -517,6 +521,7 @@ const keysOf: { readonly [S in Minted]: Arr.NonEmptyReadonlyArray<ReadonlyArray<
 	Rows: [["id", "n"]],
 	Owned: [["id", "n"]],
 	Stage: [["id", "n"]],
+	Days: [["day"]],
 	Stray: [["id"]],
 	Cell: [["id"]]
 }
@@ -1320,6 +1325,30 @@ const ownerOf = (d: Drawing, bound: ReadonlyArray<Var>): Term => {
 		: d.choose(boundInputs(d, itemField("uuid")))
 }
 
+/** The count of a day's slots, Days' own variable, which a search's head holds (searchedFold). */
+const daysSlots: Var = { field: daysSlotsField, copy: 0 }
+
+/**
+ * The match of Days a rule an approximate search ranks holds where its plan says (Plan days): its day bound to the date
+ * the rule's match of Slot binds, which no other match binds, and its count to its own variable, which the head holds,
+ * so the fold is a source of the search's region, keyed by a column the searched relation alone binds. Its match of Slot
+ * binds its item to the relation parameter's id where the rule declares one (slottedOf), whose rows reach the fold's
+ * days through the searched relation alone.
+ */
+const daysOf = (plan: Plan, slot: Slotted): ReadonlyArray<Match> =>
+	plan.days
+		? [
+				{
+					rel: "Days",
+					copy: 0,
+					bindings: [
+						["day", varTerm({ field: dayField, copy: slot.copy })],
+						["slots", varTerm(daysSlots)]
+					]
+				}
+			]
+		: []
+
 /** A drawn rule, and whether it is a pinned self-join, which no union's arm is. */
 interface DrawnRule {
 	readonly rule: RuleSpec
@@ -1367,15 +1396,20 @@ const drawRule = (d: Drawing, prefix: "h" | "g", rowsName: string, search: boole
 	const head = Arr.appendAll(
 		drawnHead,
 		Arr.map(
-			[...extrasOf(d, plan, slot), ...(endpoint?.kind === "head" ? [endpoint.h] : [])],
+			[
+				...extrasOf(d, plan, slot),
+				...(endpoint?.kind === "head" ? [endpoint.h] : []),
+				...(plan.days ? [{ kind: "term", t: varTerm(daysSlots) } as const] : [])
+			],
 			(h, i) => [`${prefix}${drawnHead.length + i}`, h] as const
 		)
 	)
-	const all = [...drawn.matches, ...further.matches, ...slot.matches, ...atUnion]
+	const days = daysOf(plan, slot)
+	const all = [...drawn.matches, ...further.matches, ...slot.matches, ...days, ...atUnion]
 	const folded = Arr.some(head, ([, h]) => h.kind === "count" || h.kind === "fold")
 	const matches: Arr.NonEmptyReadonlyArray<Match> = Arr.appendAll(
 		drawn.matches,
-		Arr.appendAll(further.matches, Arr.appendAll(slot.matches, atUnion))
+		Arr.appendAll(further.matches, Arr.appendAll(slot.matches, Arr.appendAll(days, atUnion)))
 	)
 	const headless =
 		further.rows !== undefined && !Arr.isReadonlyArrayNonEmpty(rowsHeading(further.rows))
@@ -1426,6 +1460,11 @@ interface Plan {
 	readonly dates: boolean
 	/** Whether the head holds a range's width, upper minus lower, in its endpoint type's unit. */
 	readonly width: boolean
+	/**
+	 * Whether a rule an approximate search ranks matches Days at the date its match of Slot binds, the count of the day's
+	 * slots in its head: a fold keyed by a column the searched relation alone binds (searchedFold).
+	 */
+	readonly days: boolean
 }
 
 const planOf = (d: Drawing, search: boolean): Plan => {
@@ -1496,7 +1535,8 @@ const planOf = (d: Drawing, search: boolean): Plan => {
 		cosine,
 		vectorHead: !fold && d.keep("vectorHead"),
 		dates: d.keep("dateRange"),
-		width: !fold && d.keep("width")
+		width: !fold && d.keep("width"),
+		days: search && d.keep("searchedFold")
 	}
 }
 
@@ -1537,13 +1577,19 @@ const slottedOf = (
 	if (!vectors && !ranged) {
 		return { matches: [], bound, copy, ranges: [] }
 	}
-	const item = bindingsOf(d, [slotItemField], copy, bound, undefined, [])
+	const seed = plan.days
+		? Arr.findFirst(bound, (v) => v.field.rel === "Rows" && v.field.kind === "uuid")
+		: Option.none()
+	const item = Option.isSome(seed)
+		? { bindings: [["item", varTerm(seed.value)] as const], bound }
+		: bindingsOf(d, [slotItemField], copy, bound, undefined, [])
 	const own = (f: Field): readonly [string, Term] => [f.name, varTerm({ field: f, copy })] as const
 	const ranges = Arr.filter(slotFields, (f) =>
 		d.fault === "rangeEndpoints"
 			? isRange(f.kind)
 			: f.name === duringField.name ||
-				(plan.dates && (f.name === whenField.name || f.name === dayField.name))
+				(plan.dates && (f.name === whenField.name || f.name === dayField.name)) ||
+				(plan.days && f.name === dayField.name)
 	)
 	const vectorFields = [
 		...(vectors ? [embeddingField] : []),
@@ -2563,6 +2609,9 @@ const ownedScope = (copy: number): string => scopeOf({ field: fieldsOf.Owned[0],
 /** The name the interior stage of a rule's `copy`-th match of Stage is declared under, as a bound Owned's is. */
 const stageConst = (copy: number): string => boundName(scopeOf({ field: fieldsOf.Stage[0], copy }))
 
+/** The name the interior fold of a rule's match of Days is declared under (searchedFold). */
+const daysConst = boundName(scopeOf({ field: fieldsOf.Days[0], copy: 0 }))
+
 /** An interior stage's owner binding in the program, a property of Item's bindings: none where it is free. */
 const stageOwnerText = (owner: StageOwner): string => {
 	switch (owner.kind) {
@@ -2740,6 +2789,14 @@ class Rendering {
 			text: `\t\tconst ${stageConst(copy)} = r.interior((r) => { const inner = v(Item, "inner"); return r.match(Item, { id: inner.id,${stageOwnerText(owner)} n: inner.n }).find({ id: inner.id, n: inner.n }) })`,
 			fault: false
 		}))
+		const days: ReadonlyArray<Line> = Arr.some(arm.matches, (m) => m.rel === "Days")
+			? [
+					{
+						text: `\t\tconst ${daysConst} = r.interior((r) => { const inner = v(Slot, "inner"); return r.match(Slot, { item: inner.item, during: inner.during, day: inner.day }).find({ day: inner.day, slots: r.count() }) })`,
+						fault: false
+					}
+				]
+			: []
 		const returned: Line = {
 			text: `\t\treturn ${body}`,
 			fault: !second && returnFaults.has(this.#fault)
@@ -2748,6 +2805,7 @@ class Rendering {
 			{ text: "\t.rule((r) => {", fault: second && this.#fault === "unionTypes" },
 			...rows,
 			...stages,
+			...days,
 			...declare(Arr.filter(variables, (v) => v.field.rel !== "Owned")),
 			...owned,
 			...declare(Arr.filter(variables, (v) => v.field.rel === "Owned")),
@@ -2818,6 +2876,8 @@ const sourceText = (rel: MatchSource, copy: number, arm: RuleSpec): string => {
 			return rowsConst
 		case "Stage":
 			return stageConst(copy)
+		case "Days":
+			return daysConst
 		case "Owned": {
 			const bind = arm.owned[copy]
 			return bind === undefined || bind.kind === "unbound" ? "Owned" : boundName(ownedScope(copy))
@@ -3128,6 +3188,12 @@ const builtArm =
 					.find({ id: vars["id"], n: vars["n"] })
 			})
 		)
+		const days = r.interior((inner: RuleValue) => {
+			const vars = varsOver(Slot, "inner")
+			return inner
+				.match(Slot, { item: vars["item"], during: vars["during"], day: vars["day"] })
+				.find({ day: vars["day"], slots: inner.count() })
+		})
 		const minted = new Map<string, Readonly<Record<string, unknown>>>()
 		const bound = new Map<number, unknown>()
 		const sourceOf = (rel: MatchSource, copy: number): unknown => {
@@ -3136,6 +3202,8 @@ const builtArm =
 					return rows
 				case "Stage":
 					return stages[copy]
+				case "Days":
+					return days
 				case "Owned":
 					return bound.get(copy) ?? ownedImport
 				case "Item":
@@ -4525,6 +4593,7 @@ const featureAims: { readonly [F in AgreementFeature]: Aim } = {
 	rowsRelation: kept("relationParam", "rowsRelation"),
 	boundImport: kept("boundImport"),
 	interiorStage: kept("interiorStage"),
+	searchedFold: kept("nearest", "relationParam", "searchedFold"),
 	aggregate: kept("aggregate"),
 	groupTerm: kept("aggregate", "groupTerm"),
 	sum: kept("aggregate", "sum"),

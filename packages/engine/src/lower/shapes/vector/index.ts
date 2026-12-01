@@ -43,7 +43,8 @@ import {
 	type OperandSelect,
 	type OrderItem,
 	type Target,
-	targetColumnName
+	targetColumnName,
+	type With
 } from "#compiler/sql/ast.ts"
 import {
 	accessed,
@@ -282,28 +283,46 @@ const withTarget = <B extends OperandSelect["body"] & { readonly kind: "core" }>
  * columns by its query's widened outputs (sql/ast.ts selectColumns). The fence is the derived table whose query orders
  * by the stream, its ORDER BY the one fenceOf made, which the region's naming of its outputs keeps. None where the fence
  * stands nowhere in the FROM lists beneath.
+ *
+ * A CTE of a WITH on the way whose body the fence stands beneath (`carriedWith`) carries the distance the same way, as
+ * a named column of its own (sql/ast.ts Cte, its columns its body's outputs), and a reference to it in a FROM beneath
+ * that WITH delivers that column: a region chain that reads a fold at the key set of its rows before it (region/index.ts
+ * heldChain `keyset`) holds those rows, the searched relation read through the fence among them, as one MATERIALIZED
+ * CTE of the region's query, which its key set and its later steps read. The stream is still computed once in each
+ * evaluation of that query, and the key set is the keys of the region's own rows; the CTE's scan keeps no order
+ * PostgreSQL knows, so the read above sorts its rows by the delivered distance, at most the stream's bound
+ * (`streamBound`) of them.
  */
 const carried = (
 	cx: LowerContext,
 	query: OperandSelect,
 	fence: OperandSelect,
 	distance: () => Expr,
-	origin: NameOrigin
+	origin: NameOrigin,
+	ctes: ReadonlyMap<string, string>
 ): { readonly query: OperandSelect; readonly column: string } | undefined => {
 	const body = query.body
 	if (body.kind !== "core") {
 		return undefined
 	}
+	const own =
+		query.with === undefined
+			? undefined
+			: carriedWith(cx, query.with, fence, distance, origin, ctes)
+	const scope = own === undefined ? ctes : new Map([...ctes, [own.name, own.column]])
 	const throughSource = (
 		source: FromSource
 	): { readonly source: FromSource; readonly value: Expr } | undefined => {
+		if (source.kind === "cte") {
+			const column = scope.get(source.name)
+			return column === undefined
+				? undefined
+				: { source, value: col(source.alias ?? source.name, column) }
+		}
 		if (source.kind !== "derived") {
 			return undefined
 		}
-		const inner =
-			source.query.orderBy === fence.orderBy
-				? delivering(cx, source.query, distance(), origin)
-				: carried(cx, source.query, fence, distance, origin)
+		const inner = deliveredBy(cx, source.query, fence, distance, origin, scope)
 		if (inner === undefined) {
 			return undefined
 		}
@@ -338,7 +357,56 @@ const carried = (
 		const found = throughItem(item)
 		if (found !== undefined) {
 			const from = body.from.map((f, i) => (i === at ? found.item : f))
-			return delivering(cx, { ...query, body: { ...body, from } }, found.value, origin)
+			return delivering(
+				cx,
+				{ ...query, with: own === undefined ? query.with : own.with, body: { ...body, from } },
+				found.value,
+				origin
+			)
+		}
+	}
+	return undefined
+}
+
+/** `query` delivering the fence's distance (carried): the fence's own query, or one the fence stands beneath. */
+const deliveredBy = (
+	cx: LowerContext,
+	query: OperandSelect,
+	fence: OperandSelect,
+	distance: () => Expr,
+	origin: NameOrigin,
+	ctes: ReadonlyMap<string, string>
+): { readonly query: OperandSelect; readonly column: string } | undefined =>
+	query.orderBy === fence.orderBy
+		? delivering(cx, query, distance(), origin)
+		: carried(cx, query, fence, distance, origin, ctes)
+
+/**
+ * The WITH `w` with the first of its CTEs whose body the fence stands beneath carrying the fence's distance (carried),
+ * that CTE's name and the distance's column among its own; none where the fence stands beneath no CTE of it.
+ */
+const carriedWith = (
+	cx: LowerContext,
+	w: With,
+	fence: OperandSelect,
+	distance: () => Expr,
+	origin: NameOrigin,
+	ctes: ReadonlyMap<string, string>
+): { readonly with: With; readonly name: string; readonly column: string } | undefined => {
+	for (const [at, cte] of w.ctes.entries()) {
+		const inner =
+			cte.query.kind === "select"
+				? deliveredBy(cx, cte.query, fence, distance, origin, ctes)
+				: undefined
+		if (inner !== undefined) {
+			return {
+				with: {
+					...w,
+					ctes: mapNonEmpty(w.ctes, (c, i) => (i === at ? { ...c, query: inner.query } : c))
+				},
+				name: cte.name,
+				column: inner.column
+			}
 		}
 	}
 	return undefined
@@ -434,7 +502,7 @@ export const approximateLowerer =
 		const region = cx.withLowering(trace.base, () => fence).source(projection.input, env)
 		const widened =
 			region.item.kind === "derived"
-				? carried(cx, region.item.query, ordered, distance, origin)
+				? carried(cx, region.item.query, ordered, distance, origin, new Map())
 				: undefined
 		if (widened === undefined || region.item.kind !== "derived") {
 			return refuseStep(

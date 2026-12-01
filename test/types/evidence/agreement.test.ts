@@ -97,7 +97,7 @@ export const evidence = agreement(
 		kept: [
 			{
 				token: ReplayToken(
-					"test/types/evidence/agreement.test.ts#evidence:-:1m.2.1.2.1.2.2.1.1.2.0.2.2.1.0.1.1.3.0.3.1.0.2.0.0.1.1.1.2.3.2.0.3.0.0.1.3.2.1.2.2.1.2.0.1.3.1.3.3.0.1.3.0.3.3.3.3.1.3.2.2.3.1.1.2.1.0.0.4.2.4.2.0.0.1.1.1.2.1.0.1.0.1.4.2.0.1.0.1.0.0.0.6.2.1.1.1.1.3.2.1.2.1.1.2.5.0.1.1.4.1"
+					"test/types/evidence/agreement.test.ts#evidence:-:1m.2.1.2.1.2.2.1.1.2.0.2.2.1.0.1.1.3.0.3.1.0.2.0.0.1.1.1.2.3.2.0.3.0.0.1.3.2.1.2.2.1.2.0.1.3.1.3.3.0.1.3.0.3.3.3.3.1.3.2.2.3.0.1.1.2.1.0.0.4.2.4.2.0.0.1.1.1.2.1.0.1.0.1.4.2.0.1.0.1.0.0.0.6.2.1.1.1.1.3.2.1.2.1.1.2.5.0.1.1.4.1"
 				),
 				reason:
 					"a rule fixing Slot's key by a constant item and r.allen(slot.during, ALLEN.converse(ALLEN.equals), a range parameter): the engine proves get, an equality its equals mask lowers to, where the types read every mask as stating nothing (TEST_SEED=2458598146); its head's cosine distance reads Slot's embedding, which the fixed key determines, one value per delivered row, so the head's rows are natively distinct and keyed (trunk red at 055ecb6fd, where every float a projection computed told its rows apart as members)",
@@ -105,7 +105,7 @@ export const evidence = agreement(
 			},
 			{
 				token: ReplayToken(
-					"test/types/evidence/agreement.test.ts#evidence:-:13.2.1.0.1.2.1.0.0.3.1.2.0.1.3.2.1.1.2.3.2.2.3.1.0.1.1.0.2.3.3.3.2.1.2.0.1.3.2.0.3.0.1.3.3.2.2.0.2.1.2.2.2.0.1.1.3.2.2.3.0.1.3.3.3.0.0.1.1.1.0.0.3.1.0.0.0.6.3.0.2.0.0.0.1.1.3.2.0.0.0.0.1.1.1.1.0.3.3.1.1.0.0.1.0.1.1.0.1.2.2.0.0.0.0.0.1.t.1.1.9.c.1.1.1.4.0.0.a.1.2.1.0.2.1.0.0.5.1.0.1.0.0.0.0.0.1.2"
+					"test/types/evidence/agreement.test.ts#evidence:-:13.2.1.0.1.2.1.0.0.3.1.2.0.1.3.2.1.1.2.3.2.2.3.1.0.1.1.0.2.3.3.3.2.1.2.0.1.3.2.0.3.0.1.3.3.2.2.0.2.1.2.2.2.0.1.1.3.2.2.3.0.1.0.3.3.3.0.0.1.1.1.0.0.3.1.0.0.0.6.3.0.2.0.0.0.1.1.3.2.0.0.0.0.1.1.1.1.0.3.3.1.1.0.0.1.0.1.1.0.1.2.2.0.0.0.0.0.1.t.1.1.9.c.1.1.1.4.0.0.a.1.2.1.0.2.1.0.0.5.1.0.1.0.0.0.0.0.1.2"
 				),
 				reason:
 					"a union of three rules of constants, h0 low throughout and b y, x, x, two rules alike: the engine keys it by b, the fields its rules do not all fix alike, where the types, which required every two rules told apart, keyed it by its whole heading (TEST_SEED=1635200356)",
@@ -113,7 +113,7 @@ export const evidence = agreement(
 			},
 			{
 				token: ReplayToken(
-					"test/types/evidence/agreement.test.ts#evidence:-:c.0.0.0.0.3.0.0.0.0.2.0.0.2.2.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.2.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.2.2.3.3.0.4.1.2.0.1.2.0.2.0.0"
+					"test/types/evidence/agreement.test.ts#evidence:-:c.0.0.0.0.3.0.0.0.0.2.0.0.2.2.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.2.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.2.2.3.3.0.4.1.2.0.1.2.0.2.0.0"
 				),
 				reason:
 					"a union of three rules of constants, d z, y, x and b x, z, z: the engine keeps d alone, which tells all three apart, and drops b, the first separator of two pairs that d tells apart too, so the union is keyed by d, not by b and d",
@@ -121,7 +121,7 @@ export const evidence = agreement(
 			},
 			{
 				token: ReplayToken(
-					"test/types/evidence/agreement.test.ts#evidence:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.5.0.0.1.0.0.1.0.0"
+					"test/types/evidence/agreement.test.ts#evidence:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.5.0.0.1.0.0.1.0.0"
 				),
 				reason:
 					"ToneWeight matched with a flag fixing its tone by p0 or its weight by p1, its tone in the head: the engine proves at most one row under both readings, its weights distinct, where the types, which read its declared key, the tone, prove many under the weight's; the declared class, a closed relation's column of distinct constant values (TEST_SEED=669114265)",
@@ -129,14 +129,28 @@ export const evidence = agreement(
 			},
 			{
 				token: ReplayToken(
-					"test/types/evidence/agreement.test.ts#evidence:-:0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.1.0.0.0.1.0.0.0.0.0.0.0.0.1.0.0.0.1.0.1.0.0.0.0.0.0.0"
+					"test/types/evidence/agreement.test.ts#evidence:-:0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.1.0.0.0.1.0.1.0.0.0.0.0.0.0"
 				),
 				reason:
 					"an approximate search over Item, an interior stage of Item equated to the item by a where, and Slot under a range filter: the semi-join rewrite took the stage out of the region and left the projection restoring the region's heading between it and the filter, which the lowering's trace of the search stopped at, refusing a search the checker admitted (UnsupportedOperation, the ranked vector from a rule whose head produces ranges); the trace passes the projections a rewrite leaves between the region and the rule's filters (check/approximate/trace.ts toRegion; floor seed 0xa72d70a7, base red at b2a268bd4; its token restated unsteered once every situation had an aim of its own, its turn's situation, constantBinding, now drawn by its aim)",
 				since: "2026-11-27"
+			},
+			{
+				token: ReplayToken(
+					"test/types/evidence/agreement.test.ts#evidence:-:5.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.1.1.0.1.0.1.0.0.0.1.0.0.0.0.0"
+				),
+				reason:
+					"an approximate search over Item matched for its existence, Slot and Days, Slot's count of slots per day, at the day Slot binds (searchedFold): the semi-join rewrite took Item out of the region, the catalog's R28 folded Slot and Days into a window count over Slot, and the lowering's trace of the search found the window where the checker ranked Slot, refusing a search the checker admitted (UnsupportedOperation, the ranked vector from a Window node); the catalog roots no entry at a search's base (check/approximate/trace.ts searchBases; rotating seed 0x1308c668, case 258, shrunk)",
+				since: "2026-12-01"
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/lower/shapes/catalog/rewrite.ts",
+				original: "\t\tconst searched = searchBases(dag)\n",
+				replacement: "\t\tconst searched = new Set<NodeId>()\n",
+				why: "The catalog roots its entries at a search's base: R28 folds the kept searchedFold case's Slot and Days into a window count over Slot, and the lowering refuses the search the checker admitted (the ranked vector from a Window node); the kept case dies."
+			},
 			{
 				file: "packages/engine/src/logical/props.ts",
 				original: "\t\t\t\treaches(reached, c)",
@@ -210,7 +224,7 @@ export const faults = agreement(
 		kept: [
 			{
 				token: ReplayToken(
-					"test/types/evidence/agreement.test.ts#faults:-:6.h.0.0.0.0.0.0.0.3.1.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.1.0.0.0.0.0.3.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.2.1.0.1.0.1.1.1.1.1.0.3.1.0.1.2.1.1.1.1.1.0.0"
+					"test/types/evidence/agreement.test.ts#faults:-:6.h.0.0.0.0.0.0.0.3.1.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.1.0.0.0.0.0.3.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.2.1.0.1.0.1.1.1.1.1.0.3.1.0.1.2.1.1.1.1.1.0.0"
 				),
 				reason:
 					"a union of two rules whose constant heads differ at four fields, three of them roster handles: the types keyed it by each of the four, where the engine keeps the first in heading order, d (TEST_SEED=1635200356)",
@@ -218,7 +232,7 @@ export const faults = agreement(
 			},
 			{
 				token: ReplayToken(
-					"test/types/evidence/agreement.test.ts#faults:-:0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0"
+					"test/types/evidence/agreement.test.ts#faults:-:0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0"
 				),
 				reason:
 					"a Reader query over Item binding its cost, a Cents domain that declares nonnegative, to a parameter: its map's entry is ParamType of the declared domain, its brand and declared fact with it, where the oracle wrote the plain base's, bigint, once a domain's descriptor held its carrier and domain alone (011a72711) and its domain was read off the base (test/support/agreement/heading.ts paramDomain)",
@@ -226,7 +240,7 @@ export const faults = agreement(
 			},
 			{
 				token: ReplayToken(
-					"test/types/evidence/agreement.test.ts#faults:-:b.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.3.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.1.0.0.0"
+					"test/types/evidence/agreement.test.ts#faults:-:b.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.3.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.1.0.0.0"
 				),
 				reason:
 					"Item, Owned bound at the item's id and matched at a variable a where equates to it, an interior stage and Slot: Owned's rows read the id's class and bind it, which the existence rule told apart by name, so they passed for its binder, Item's match became an existence test, and the region had no order in which Owned follows what it reads (UnsupportedOperation at the lowering); reads and bindings are told apart by class (lower/optimize/existence unreadBindings; seed 0xc0714ea1, base red at b2a268bd4)",
@@ -370,7 +384,7 @@ export const reordered = property.explore(oneOf([agreementCases, faultCases]), {
 	kept: [
 		{
 			token: ReplayToken(
-				"test/types/evidence/agreement.test.ts#reordered:-:1.0.1.0.0.0.0.0.0.1.0.3.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.7.1"
+				"test/types/evidence/agreement.test.ts#reordered:-:1.0.1.0.0.0.0.0.0.1.0.3.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.7.1"
 			),
 			reason:
 				"a count over two matches of OwnerCounts, Rollup's live derived relation keyed by its owner, each binding its owner to a parameter: each match binds a key of the relation, so the fold reads each fact once, where the engine read a live derived relation as an import of its definition, a set keyed by its whole heading, and refused the fold as binding none of its keys, (owner, items), naming no relation; the types, and a stored OwnerCounts, read its proven key (TEST_SEED=2219874524, trunk red since e1b52df00 made OwnerCounts live)",
@@ -378,7 +392,7 @@ export const reordered = property.explore(oneOf([agreementCases, faultCases]), {
 		},
 		{
 			token: ReplayToken(
-				"test/types/evidence/agreement.test.ts#reordered:-:0.6.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.1.0.0.0.1.0.1.0.0.0.0.1.0.1.1.1.0.0.0.0.0.0.3.0.0.0.0.0.0.3.1.1.0.0.0.0.0.0.0.0.1.1.0.2.0.0.1.0.1.0.0.0.0.1.1.0.1.0.0.2.0.0.0.0.0.0.0.0.0.1.0.1.0.1.1.1.0.0.0.0.1.0.0.1.0.0.0.0.0"
+				"test/types/evidence/agreement.test.ts#reordered:-:0.6.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.1.0.0.0.1.0.1.0.0.0.0.1.0.1.1.1.0.0.0.0.0.0.3.0.0.0.0.0.0.3.1.1.0.0.0.0.0.0.0.0.0.1.1.0.2.0.0.1.0.1.0.0.0.0.1.1.0.1.0.0.2.0.0.0.0.0.0.0.0.0.1.0.1.0.1.1.1.0.0.0.0.1.0.0.1.0.0.0.0.0"
 			),
 			reason:
 				"a union whose rule reads an owned item bound at a tag's item beside the stage that binds the same item, read per row of a driven key set: the key's chain led with the owned items, whose correlation read the stage's id, the occurrence that first bound the item in placement order, so their fenced read named the stage's alias before it was in scope (\"r20\" is not a relation in scope); the chain places each step after every occurrence its derived table reads (lower/shapes/region readableOrder; slice 2 red, the gate of FOLDKEY's combined landing)",
@@ -386,7 +400,7 @@ export const reordered = property.explore(oneOf([agreementCases, faultCases]), {
 		},
 		{
 			token: ReplayToken(
-				"test/types/evidence/agreement.test.ts#reordered:-:0.0.0.0.0.0.0.0.1.0.1.3.1.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.1.0.3.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.1.1.0.0.3.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.c.0.0.0.0.0"
+				"test/types/evidence/agreement.test.ts#reordered:-:0.0.0.0.0.0.0.0.1.0.1.3.1.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.1.0.3.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.1.1.0.0.3.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.c.0.0.0.0.0"
 			),
 			reason:
 				"an approximate search ranking a second match of Slot, beside Item pinned at a handle, Tag equated to the first Slot's item, and the Tones union: the semi-join rewrite took Tag out of the region and left the projection restoring its heading, narrowed by demand to the vector column, between the region and the search's projection, where the lowering's trace stopped and refused a search the checker admitted; the trace passes the projections a rewrite leaves between the region and the rule's filters (check/approximate/trace.ts toRegion; seed 0xe1d76d2e, base red at b2a268bd4)",
@@ -394,7 +408,7 @@ export const reordered = property.explore(oneOf([agreementCases, faultCases]), {
 		},
 		{
 			token: ReplayToken(
-				"test/types/evidence/agreement.test.ts#reordered:-:1.h.0.0.0.1.1.1.1.0.0.0.0.0.0.1.0.1.0.0.0.0.1.0.0.1.0.0.0.0.1.3.1.1.0.1.1.0.1.1.0.0.0.0.0.0.0.0.1.0.1.1.0.0.0.0.0.0.0.0.0.0.1.0.0.1.1.0.0.2.2.0.2.0.3.0.0.1.1.0.0.2.0.1.0.2.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.1.0.0.0.0.0.0.0.0.1.0"
+				"test/types/evidence/agreement.test.ts#reordered:-:1.h.0.0.0.1.1.1.1.0.0.0.0.0.0.1.0.1.0.0.0.0.1.0.0.1.0.0.0.0.1.3.1.1.0.1.1.0.1.1.0.0.0.0.0.0.0.0.1.0.1.1.0.0.0.0.0.0.0.0.0.0.1.0.0.0.1.1.0.0.2.2.0.2.0.3.0.0.1.1.0.0.2.0.1.0.2.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.1.0.0.0.0.0.0.0.0.1.0"
 			),
 			reason:
 				"an approximate search over Item pinned by its key, Owned bound at a parameter, an interior stage equated to the item's n, which a parameter fixes, Slot and the Tones union: the semi-join rewrite's restoring projection held n under its class's other name, then constant propagation made it the parameter, a projection that computes a column, where the trace stopped (seed 0x80ae3f4d, found once the first projections passed)",
@@ -402,7 +416,7 @@ export const reordered = property.explore(oneOf([agreementCases, faultCases]), {
 		},
 		{
 			token: ReplayToken(
-				"test/types/evidence/agreement.test.ts#reordered:-:1.0.0.0.0.0.0.0.0.1.0.3.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.3.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.4.0.0.1.0.1.1.1.0.0.0.1.0.1.0.0.0.1.0.0.0.0.0.0.0.0"
+				"test/types/evidence/agreement.test.ts#reordered:-:1.0.0.0.0.0.0.0.0.1.0.3.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.3.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.4.0.0.1.0.1.1.1.0.0.0.1.0.1.0.0.0.1.0.0.0.0.0.0.0.0"
 			),
 			reason:
 				"Tone, Item at its owner pinned to a handle, Owned bound at the item's owner and matched at its n, and Slot under a range filter, where item.owner = slot.item: Slot binds the owner's class, so the semi-join rewrite took Item out, and Owned, still correlated on the item's owner, which the region no longer bound, had no order to follow it in (UnsupportedOperation at the lowering); a remaining source reads the class's kept member instead, Slot's item (lower/optimize/existence redirectReads; seed 0x437f2318)",
@@ -410,7 +424,7 @@ export const reordered = property.explore(oneOf([agreementCases, faultCases]), {
 		},
 		{
 			token: ReplayToken(
-				"test/types/evidence/agreement.test.ts#reordered:-:1.e.18.0.1.0.1.1.1.0.0.1.0.0.0.3.0.0.3.1.0.0.0.3.0.0.1.0.0.0.1.1.3.0.0.3.3.1.1.3.0.0.0.0.0.0.0.0.2.3.1.3.1.1.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.1.0.3.0.2.0.0.0.1.0.2.1.0.1.0.0.1.0.1.1.0.0.0.1.2.1.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.6.0.0.1.0.0"
+				"test/types/evidence/agreement.test.ts#reordered:-:1.e.18.0.1.0.1.1.1.0.0.1.0.0.0.3.0.0.3.1.0.0.0.3.0.0.1.0.0.0.1.1.3.0.0.3.3.1.1.3.0.0.0.0.0.0.0.0.2.3.1.3.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.1.0.3.0.2.0.0.0.1.0.2.1.0.1.0.0.1.0.1.1.0.0.0.1.2.1.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.6.0.0.1.0.0"
 			),
 			reason:
 				"Item matched at Rows, the relation input, bound at a parameter, beside Slot and the Tones union, under filters pinning the item's tone to two handles: the binding reads the level empty, WHERE false beside num_nonnulls of the placeholders its conditions read, which read the WHERE's value placeholders alone and left out the arrays of the input the EXISTS over Rows unnests, so two parameter slots stood in no text (census 9, seed 0x3c5fc926, case 63)",

@@ -511,7 +511,12 @@ const slotsPerDay = query(Agree).rule((r) => {
  * read, at its key set (lower/shapes/index.ts placed, keyed.atKeys); shared, it is read again at the days of a second
  * Slot match of the items and is the statement's CTE, its body at the union of both key sets (keyed.body). Either key
  * set is a WITH entry of the statement, which reads Slot as it is stored, where the scope that first reads the fold
- * reads Slot through the search's ordered stream (vector/index.ts, LowerContext withLowering).
+ * reads Slot through the search's ordered stream (vector/index.ts, LowerContext withLowering). Driven, the items are
+ * matched for their existence alone, so the semi-join rewrite takes them out of the region, Slot and the fold, and
+ * drives the region by their ids (cte-policy semiJoinDriven): the catalog must not fold the region into a window count
+ * over Slot (catalog/rewrite.ts, check/approximate/trace.ts searchBases), and the region's chain, read per item, reads
+ * the fold at the key set of its Slot rows, which it holds as a CTE the search's read carries its distance out of
+ * (vector/index.ts carried).
  */
 export const keyedThroughTheSearch = {
 	inPlace: () =>
@@ -551,6 +556,28 @@ export const keyedThroughTheSearch = {
 						n,
 						slots: day.slots,
 						otherSlots: otherDay.slots,
+						distance: Distance.cosine(slot.embedding, r.param("q", Slot.fields.embedding))
+					})
+			})
+			.approximateNearest({ by: "distance", take: 3 }),
+	driven: () =>
+		query(Agree)
+			.rule((r) => {
+				const slot = v(Slot, "slot")
+				const day = v(slotsPerDay, "day")
+				const { w: n } = v(Tag, "tag")
+				return r
+					.match(r.relation("items", { id: Id, n: int4 }), { id: slot.item, n })
+					.match(Slot, {
+						item: slot.item,
+						during: slot.during,
+						day: slot.day,
+						embedding: slot.embedding
+					})
+					.match(slotsPerDay, { day: slot.day, slots: day.slots })
+					.find({
+						during: slot.during,
+						slots: day.slots,
 						distance: Distance.cosine(slot.embedding, r.param("q", Slot.fields.embedding))
 					})
 			})

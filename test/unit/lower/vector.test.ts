@@ -11,7 +11,8 @@
  * root reading it beside the child) is refused. A search in a derived relation's definition is refused, and the lowering traces the search
  * again on the DAG it lowers, refusing a score that is no longer the cosine distance. A fold the search's region reads at a
  * key set stepping through the searched Slot is computed at a key set that reads Slot as it is stored, never through the
- * search's ordered stream.
+ * search's ordered stream, and one the region's chain holds at the key set of its rows, read per driving item, is read
+ * through the CTE it holds the stream in.
  *
  * Oracle: the rule as a checker over each admitted program's AST, the searches it runs counted against the DAG's
  * search nodes and none under a sublink, and over the placements whose verdict it fixes (a specification).
@@ -242,8 +243,11 @@ export const aSearchWhoseExistentialWitnessTheSemiJoinRewriteTakesOutLowersToIts
  * keyedThroughTheSearch) is computed at a key set that reads Slot as it is stored: the key set is a WITH entry of the
  * statement, lowered in the statement's own scope (lower/shapes/index.ts atStatementRoot), where the scope that first
  * reads the fold reads Slot through the search's ordered stream, which the key set would read again, spliced into the
- * WITH a second time, a second search whose candidates are not the region's. The box is the fold read in place and the
- * fold shared as the statement's CTE: each compiles, its lowering audited, and its statement runs one search.
+ * WITH a second time, a second search whose candidates are not the region's. Where items matched for their existence
+ * alone drive the region, its chain read per item reads the fold at the key set of its own Slot rows, held as one CTE of
+ * the region's query, the stream among them, which the search's read carries its distance out of. The box is the fold
+ * read in place, the fold shared as the statement's CTE and the fold under the driven region: each compiles, its
+ * lowering audited, and its statement runs one search.
  */
 export const aKeySetSteppingThroughTheSearchedSlotReadsSlotAsItIsStored = property.exhaust(
 	finite((source) =>
@@ -273,7 +277,7 @@ export const aKeySetSteppingThroughTheSearchedSlotReadsSlotAsItIsStored = proper
 			kind: "specification",
 			name: "a key set stepping through the searched relation reads it as it is stored, and the statement runs one search"
 		},
-		box: "a fold over Slot keyed by its day, which only the searched Slot binds, reached from a relation parameter's items: read once in place, and read twice and shared as the statement's CTE",
+		box: "a fold over Slot keyed by its day, which only the searched Slot binds, reached from a relation parameter's items: read once in place, read twice and shared as the statement's CTE, and reached from items matched for their existence alone, which drive the region",
 		kept: [],
 		kills: [
 			{
@@ -288,6 +292,13 @@ export const aKeySetSteppingThroughTheSearchedSlotReadsSlotAsItIsStored = proper
 				original: "\t\t\t\tconst statement = cx.atStatementRoot(dispatch)\n",
 				replacement: "\t\t\t\tconst statement = cx\n",
 				why: "A statement's CTE and the key set it is computed at are lowered in the scope of the read that first defines them, so the shared fold's key set reads Slot through the search's ordered stream, spliced into the WITH a second time; the shared shape's lowering fails its audit."
+			},
+			{
+				file: "packages/engine/src/lower/shapes/vector/index.ts",
+				original:
+					"\tconst scope = own === undefined ? ctes : new Map([...ctes, [own.name, own.column]])\n",
+				replacement: "\tconst scope = ctes\n",
+				why: "The search's read no longer follows a reference to the CTE its region's chain holds the searched Slot's stream in, read per driving item at the key set of its rows, so it finds no fence and refuses the driven shape the checker admitted (UnsupportedOperation, the searched relation read through its ordered stream alone)."
 			}
 		]
 	}

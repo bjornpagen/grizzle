@@ -3,6 +3,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { hnswPolicy } from "#compiler/check/approximate/policy.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
+import { topoOrder } from "#compiler/ir/dag.ts"
 import {
 	canonicalPeeled,
 	describeOp,
@@ -17,6 +18,7 @@ import {
 	type KeySet,
 	type NodeOf,
 	type Occurrence,
+	type RelDag,
 	type RelKind,
 	type RelNode
 } from "#compiler/ir/rel.ts"
@@ -531,6 +533,27 @@ export const traceApproximate = (
 		dimensions
 	})
 }
+
+/**
+ * A search's base: the nodes its trace reads the ranked vector through (traceApproximate), the rule's filters and
+ * negations over its projection, the projection, and the chain down to and including the region whose one match binds
+ * the stored vector; none where the search does not trace. The checker admits a search by this trace and the lowering
+ * traces it again on the DAG the rewrites leave, so no rewrite makes these nodes anything else: a catalog entry that
+ * replaced the region (a window over the searched relation, lower/shapes/catalog/share.ts R28) would rank the window's
+ * rows, which no index orders, where the checker ranked the stored relation's.
+ */
+const searchBase = (search: NodeOf<"ApproximateNearest">): ReadonlyArray<RelNode> => {
+	const trace = traceApproximate(search.source, search.score)
+	return trace.ok ? [...trace.value.upper, trace.value.projection, ...trace.value.chain] : []
+}
+
+/** The labels of the nodes of every search's base in `dag` (searchBase). */
+export const searchBases = (dag: RelDag): ReadonlySet<NodeId> =>
+	new Set(
+		topoOrder(dag)
+			.flatMap((n) => (n.kind === "ApproximateNearest" ? searchBase(n) : []))
+			.map((n) => n.id)
+	)
 
 /** The dimensions of a vector type; none for any other carrier. */
 const vectorDimensions = (t: ScalarType): number | undefined => vectorTypmodOf(t)?.dims
