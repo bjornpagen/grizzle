@@ -65,11 +65,21 @@ const file = `${repoRoot}app/grizzle.config.ts`
 
 type Read = (typeof reads)[ReadName]
 
-/** The configured schema of the login `app` serving `served`, every read by its name, loaded as generate loads it. */
-const configuredOf = (served: Readonly<Record<string, Read>>) =>
+/**
+ * The configured schema of the login `app` of the roles `roles`, each reading Note whole, serving `served`, every read
+ * by its name, loaded as generate loads it.
+ */
+const configuredOf = (
+	roles: Arr.NonEmptyReadonlyArray<string>,
+	served: Readonly<Record<string, Read>>
+) =>
 	Effect.gen(function* () {
-		const reader = role(Base, "reader", wholeEntriesOf(Base), {})
-		const app = login(Base, "app", [reader], { workload: [workload(Base, served)] })
+		const app = login(
+			Base,
+			"app",
+			Arr.map(roles, (name) => role(Base, name, wholeEntriesOf(Base), {})),
+			{ workload: [workload(Base, served)] }
+		)
 		const config = yield* Effect.flatMap(
 			resolveConfig(
 				defineConfig({
@@ -104,6 +114,7 @@ const draftOf = (configured: Configured) =>
 export const refusalOf = (c: Case) =>
 	Effect.gen(function* () {
 		const configured = yield* configuredOf(
+			["reader"],
 			Rec.fromEntries(Arr.map(c, (name) => [name, reads[name]] as const))
 		)
 		const exit = yield* Effect.exit(draftOf(configured))
@@ -129,10 +140,21 @@ export const labelSites = Object.freeze({
  */
 export const copiesOf = (copies: number) =>
 	configuredOf(
+		["reader"],
 		Rec.fromEntries(
 			Array.from({ length: copies }, (_, at) => [`byId${String(at)}`, reads.byId] as const)
 		)
 	)
 
-/** The draft of `configured`, what a count of its index planning's labels runs (kernel/calls.ts callCounts). */
-export const draftedLabels = (configured: Configured) => Effect.asVoid(draftOf(configured))
+/**
+ * The configured schema of the login `app` of `roles` roles, each reading Note whole and running the key read, whose
+ * compiles each read the catalog of its role's artifacts (program/schema.ts SchemaArtifacts `catalog`).
+ */
+export const rolesOf = (roles: number) =>
+	configuredOf(
+		["reader", ...Array.from({ length: roles - 1 }, (_, at) => `reader${String(at + 1)}`)],
+		{ byId: reads.byId }
+	)
+
+/** The draft of `configured` and nothing else, what a count of its work runs (kernel/calls.ts callCounts). */
+export const drafted = (configured: Configured) => Effect.asVoid(draftOf(configured))

@@ -34,7 +34,7 @@ import { completedPageOrder, statedOrderOf } from "#compiler/lower/shapes/page/c
 import { type SpecifiedArtifact, specifiedProgram } from "#compiler/lower/template.ts"
 import { roleGrants } from "#compiler/physical/ddl/roles.ts"
 import { levelSchema, type QueryInput, type SchemaInput } from "#compiler/program/input.ts"
-import { artifactsCatalog, type SchemaArtifacts } from "#compiler/program/schema.ts"
+import type { SchemaArtifacts } from "#compiler/program/schema.ts"
 import type { Owned } from "#compiler/schema/own.ts"
 import { type Emitting, readAdmitted } from "#compiler/sql/emit.ts"
 import { AdviceScope } from "#compiler/sql/naming.ts"
@@ -189,21 +189,22 @@ const pageSubject = (
 
 /**
  * What a read's statements are bound under (sql/emit.ts Emitting): a scope of its own, its transaction's, and the
- * catalog of the installation its artifacts name, a role's world views among it (program/schema.ts artifactsCatalog); a
+ * catalog of the installation its artifacts name, a role's world views among it (program/schema.ts SchemaArtifacts
+ * `catalog`); a
  * role's served under its grants (physical/ddl/roles.ts roleGrants), every statement held to them (sql/grants.ts).
  */
 export const readBinding = (
-	artifacts: Pick<SchemaArtifacts, "laws" | "names" | "world">
+	artifacts: Pick<SchemaArtifacts, "laws" | "world" | "catalog">
 ): Emitting =>
 	artifacts.world.kind === "role"
 		? {
 				kind: "served",
 				scope: new AdviceScope(),
-				catalog: artifactsCatalog(artifacts),
+				catalog: artifacts.catalog,
 				grants: roleGrants(artifacts.laws, artifacts.world.checked.world),
 				admits: readAdmitted
 			}
-		: { kind: "advised", scope: new AdviceScope(), catalog: artifactsCatalog(artifacts) }
+		: { kind: "advised", scope: new AdviceScope(), catalog: artifacts.catalog }
 
 /**
  * Compiling a query into its template.

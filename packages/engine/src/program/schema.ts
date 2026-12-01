@@ -26,7 +26,7 @@ import {
 	type ConstraintLaw,
 	type LawModel
 } from "#compiler/laws/model/model.ts"
-import { servedCatalog } from "#compiler/physical/access/catalog.ts"
+import { lawCatalog, type ServedCatalog, servedCatalog } from "#compiler/physical/access/catalog.ts"
 import { roleWorldViews, type WorldView } from "#compiler/physical/access/world-views.ts"
 import { structuralRegex } from "#compiler/physical/ddl/domains.ts"
 import {
@@ -53,7 +53,6 @@ import type { SchemaLaws } from "#compiler/program/laws.ts"
 import type { FamilyInserts } from "#compiler/program/preview.ts"
 import type { DeclaredEntries } from "#compiler/schema/declared-entries.ts"
 import { type Owned, type OwnedRole, own } from "#compiler/schema/own.ts"
-import type { ReadCatalog } from "#compiler/sql/bind.ts"
 import type { RecordedLaw } from "#compiler/types/changeset/changeset.ts"
 import { type UnmatchedQuery, unmatchedQueryOf } from "#compiler/write/unmatched.ts"
 
@@ -103,6 +102,12 @@ export interface SchemaArtifacts<S extends ParamSource = ParamSource> {
 	readonly theoryLaws: InstallPlan["theoryLaws"]
 	/** Every law a violation can report, by its LawId, as an outcome names it (physical/install InstallPlan). */
 	readonly described: ReadonlyMap<LawId, RecordedLaw>
+	/**
+	 * The catalog every statement compiled over the artifacts is bound over (sql/bind.ts ReadCatalog): the
+	 * installation's tables and whole views, walked once with the base's artifacts (physical/access/catalog.ts
+	 * lawCatalog), and a role's world views beside them (servedCatalog).
+	 */
+	readonly catalog: ServedCatalog
 }
 
 /**
@@ -132,19 +137,6 @@ export type ArtifactsWorld =
 			readonly names: WorldNames
 			readonly views: ReadonlyArray<WorldView>
 	  }
-
-/**
- * The catalog the statements compiled over `artifacts` are bound over (sql/bind.ts ReadCatalog): the installation's
- * tables and whole views, and a role's world views.
- */
-export const artifactsCatalog = (
-	artifacts: Pick<SchemaArtifacts, "laws" | "names" | "world">
-): ReadCatalog =>
-	servedCatalog(
-		artifacts.laws,
-		artifacts.names,
-		artifacts.world.kind === "role" ? artifacts.world.views.map((v) => v.binding) : []
-	)
 
 interface SchemaArtifactOptions {
 	/**
@@ -265,7 +257,8 @@ export const baseArtifacts = <S extends ParamSource>(
 				views: derivedEvidence(derived, plan.laws.existence),
 				constraintLaws: plan.constraintLaws,
 				theoryLaws: plan.theoryLaws,
-				described: plan.described
+				described: plan.described,
+				catalog: servedCatalog(lawCatalog(basis.model, plan.names), [])
 			}
 		}
 	)
@@ -296,7 +289,7 @@ export const roleArtifacts = <S extends ParamSource>(
 			evidence: evidenceCatalog({ laws: base.laws, views: base.views }),
 			checked: read.value.checked,
 			views: named.views,
-			catalog: servedCatalog(base.laws, base.names, [])
+			catalog: base.catalog
 		})
 	)
 	if (!views.ok) {
@@ -305,7 +298,11 @@ export const roleArtifacts = <S extends ParamSource>(
 	const artifacts: SchemaArtifacts<S> = {
 		...base,
 		reads: reads.value,
-		world: { kind: "role", role, checked: read.value.checked, names, views: views.value }
+		world: { kind: "role", role, checked: read.value.checked, names, views: views.value },
+		catalog: servedCatalog(
+			base.catalog.law,
+			views.value.map((v) => v.binding)
+		)
 	}
 	return Result.ok(artifacts)
 }

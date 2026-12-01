@@ -33,7 +33,7 @@ import { callCounts } from "#test/support/kernel/calls.ts"
 import {
 	caseGen,
 	copiesOf,
-	draftedLabels,
+	drafted,
 	labelSites,
 	refusalOf,
 	textReads
@@ -121,7 +121,7 @@ export const aRefusedRequestNamesEveryReadThatAskedForIt = property.exhaust(case
 /** The label counts of the draft of a login serving `copies` copies of the key read (labelSites). */
 const labelCounts = (copies: number) =>
 	Effect.flatMap(copiesOf(copies), (configured) =>
-		Effect.map(callCounts(draftedLabels(configured), labelSites), ([, counted]) => counted)
+		Effect.map(callCounts(drafted(configured), labelSites), ([, counted]) => counted)
 	)
 
 /**

@@ -2,8 +2,10 @@
  * What the binding reads of an installation (sql/bind.ts ReadCatalog): each stored table, its relation, the installed
  * columns an index serves, its fields and the law columns its laws add, each by its arm and with its kind (sql/bind.ts
  * BindColumn), and its keys, each its installed columns; and each role's view. One derivation of these facts, from the law model and the installed names
- * (`catalogOf`), serves every statement bound against the installation: its routines', which the installation binds
- * (`installCatalog`), and its served programs', which compile before it plans its indexes (`artifactsCatalog`).
+ * (`lawCatalogOf`), walked once for each installation and law model, serves every statement bound against the
+ * installation: its routines', which the installation binds (`installCatalog`), and its served programs', which compile
+ * before it plans its indexes, each over the catalog its artifacts hold (program/schema.ts SchemaArtifacts `catalog`,
+ * `servedCatalog`), a role's its base's with the role's world views beside it.
  *
  * What a column is (`columnOf`): a range and a search document are no B-tree's key, so an equality on one is a filter
  * beside a read's binding, but GiST serves a range's Allen relations and GIN a document's match; of a B-tree's, a roster's
@@ -131,7 +133,7 @@ export const wholeViewAliases = (model: LawModel): ReadonlyMap<string, Alias> =>
 const apartView: BindView = { kind: "apart" }
 
 /**
- * The installed names the binding's catalog reads (`catalogOf`): a table's and its columns', a whole view's, and the
+ * The installed names the binding's catalog reads (`lawCatalogOf`): a table's and its columns', a whole view's, and the
  * level each relation is installed in, which holds the row type of a hash index over its byte strings.
  */
 type CatalogNames = Pick<PhysicalNames, "relation" | "column" | "vectorSchema" | "library"> & {
@@ -140,25 +142,31 @@ type CatalogNames = Pick<PhysicalNames, "relation" | "column" | "vectorSchema" |
 }
 
 /**
- * The stored tables of the law model `model` under the installed names `names` (see the header), each by its name's
- * key: an ordinary relation's and a stored derived relation's, each column by its installed name, each key of no range by
- * its installed columns; each one's whole view (InstallNames `wholeView`), its table read under the alias its body names
- * it by (`wholeViewAliases`), each of its columns the table's column it reads, a closed id's decoded column its code's
- * (physical/access/world-views.ts viewColumns); each of `worlds`, a role's world views (BindView `world`); and which
- * other names are views PostgreSQL plans apart, `apart`.
+ * The stored tables and whole views of a law model under its installed names, each by its name's key (`lawCatalogOf`):
+ * what every catalog over the model reads (`catalogOver`), beside the world views of the role it binds for, which no
+ * relation of the model holds, so one walk of the model's relations serves every role's catalog, where each served
+ * compile walked them again (metis's suite installation at grizzle eb2ad38d: 1,878 tables, walked for each compiled
+ * member and read).
  */
-const catalogOf = (
+export interface LawCatalog {
+	readonly tables: ReadonlyMap<NameKey, BindTable>
+	readonly views: ReadonlyMap<NameKey, BindView>
+}
+
+/**
+ * The stored tables of the law model `model` under the installed names `names` (see the header), each by its name's
+ * key, beside `bookkeeping`'s: an ordinary relation's and a stored derived relation's, each column by its installed
+ * name, each key of no range by its installed columns; and each one's whole view (InstallNames `wholeView`), its table
+ * read under the alias its body names it by (`wholeViewAliases`), each of its columns the table's column it reads, a
+ * closed id's decoded column its code's (physical/access/world-views.ts viewColumns).
+ */
+const lawCatalogOf = (
 	model: LawModel,
 	names: CatalogNames,
-	worlds: ReadonlyArray<WorldBinding>,
-	apart: (key: NameKey, tables: ReadonlyMap<NameKey, BindTable>) => boolean,
-	fired: ReadCatalog["fired"],
 	bookkeeping: ReadonlyMap<NameKey, BindTable>
-): ReadCatalog => {
+): LawCatalog => {
 	const tables = new Map<NameKey, BindTable>(bookkeeping)
-	const views = new Map<NameKey, BindView>(
-		worlds.map((view) => [nameKey(view.name), { kind: "world", view }] as const)
-	)
+	const views = new Map<NameKey, BindView>()
 	const aliases = wholeViewAliases(model)
 	const lawColumns = Map.groupBy(
 		model.natives.flatMap(({ object }) => (object.kind === "LawColumn" ? [object] : [])),
@@ -254,9 +262,26 @@ const catalogOf = (
 			})
 		}
 	}
+	return { tables, views }
+}
+
+/**
+ * The catalog of `law` (LawCatalog) with `worlds`, a role's world views (BindView `world`), beside its whole views, and
+ * which other names are views PostgreSQL plans apart, `apart`: a name is a whole view's before a world view's.
+ */
+const catalogOver = (
+	law: LawCatalog,
+	worlds: ReadonlyArray<WorldBinding>,
+	apart: (key: NameKey, tables: ReadonlyMap<NameKey, BindTable>) => boolean,
+	fired: ReadCatalog["fired"]
+): ReadCatalog => {
+	const world = new Map<NameKey, BindView>(
+		worlds.map((view) => [nameKey(view.name), { kind: "world", view }] as const)
+	)
 	return {
-		table: (key) => tables.get(key),
-		view: (key) => views.get(key) ?? (apart(key, tables) ? apartView : undefined),
+		table: (key) => law.tables.get(key),
+		view: (key) =>
+			law.views.get(key) ?? world.get(key) ?? (apart(key, law.tables) ? apartView : undefined),
 		fired
 	}
 }
@@ -360,38 +385,47 @@ export const installCatalog = (b: InstallBuilder): ReadCatalog => {
 				: [[nameKey(trigger.function), table] as const]
 		})
 	)
-	return catalogOf(
-		b.model,
-		b.names,
+	return catalogOver(
+		lawCatalogOf(b.model, b.names, new Map([...ledgerHead(b.schema), ...judgeLog(statements)])),
 		[],
 		(key) => views.has(key),
-		(fn) => fired.get(fn),
-		new Map([...ledgerHead(b.schema), ...judgeLog(statements)])
+		(fn) => fired.get(fn)
 	)
 }
 
 /** The schemas a name grizzle reads may live in that hold no view: the session's own and the catalog's. */
 const noViews: ReadonlySet<string> = new Set(["pg_temp", "pg_catalog"])
 
+/** The stored tables and whole views of the law model `model` under its installed names `names` (LawCatalog), what
+ * a served compile's catalog reads (`servedCatalog`): walked once for each artifacts' law model (program/schema.ts
+ * baseArtifacts). */
+export const lawCatalog = (model: LawModel, names: CatalogNames): LawCatalog =>
+	lawCatalogOf(model, names, new Map())
+
+/** A served program's catalog (`servedCatalog`), with the law catalog it reads, which a role's over the same law model
+ * reads too. */
+export interface ServedCatalog extends ReadCatalog {
+	readonly law: LawCatalog
+}
+
 /**
- * The catalog of the installation a served program compiles against (see the header), before it exists, its law model
- * `model` under its installed names `names`, the world views of the role it compiles for `worlds`, none for reality's
- * (physical/access/world-views.ts roleWorldViews): every other name the program reads that is no stored table and no
- * whole view, outside the session's and the catalog's schemas, a view PostgreSQL plans apart.
+ * The catalog of the installation a served program compiles against (see the header), before it exists, its law
+ * model's tables and whole views `law` (`lawCatalog`), the world views of the role it compiles for `worlds`, none for
+ * reality's (physical/access/world-views.ts roleWorldViews): every other name the program reads that is no stored table
+ * and no whole view, outside the session's and the catalog's schemas, a view PostgreSQL plans apart.
  */
 export const servedCatalog = (
-	model: LawModel,
-	names: CatalogNames,
+	law: LawCatalog,
 	worlds: ReadonlyArray<WorldBinding>
-): ReadCatalog =>
-	catalogOf(
-		model,
-		names,
+): ServedCatalog => ({
+	...catalogOver(
+		law,
 		worlds,
 		(key, tables) => {
 			const schema = key.slice(0, key.indexOf("\u0000"))
 			return !tables.has(key) && !noViews.has(schema)
 		},
-		() => undefined,
-		new Map()
-	)
+		() => undefined
+	),
+	law
+})

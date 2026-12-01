@@ -55,7 +55,7 @@ import type { HeadingColumn } from "#compiler/ir/rel.ts"
 import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import { derivedEvidence, evidenceCatalog } from "#compiler/laws/model/catalog.ts"
 import type { LawModel, NamedNative } from "#compiler/laws/model/model.ts"
-import { servedCatalog, wholeViewAliases } from "#compiler/physical/access/catalog.ts"
+import { lawCatalog, servedCatalog, wholeViewAliases } from "#compiler/physical/access/catalog.ts"
 import {
 	type RoleWorldViews,
 	roleWorldViews,
@@ -2052,6 +2052,8 @@ export const addWorlds = (
 ): WorldsPlan => {
 	const logins = [...checkedLogins].toSorted((x, y) => compareStrings(x.login.name, y.login.name))
 	const cx = worldsContext(b)
+	/** Reality's catalog, which a role's world views not handed over are computed over (`worldViews`), walked once. */
+	const reality = servedCatalog(lawCatalog(b.model, b.names), [])
 	const whole = addWholeViews(
 		b,
 		logins.flatMap((l) => l.roles)
@@ -2101,7 +2103,7 @@ export const addWorlds = (
 					evidence: cx.catalog,
 					checked: role.checked,
 					views: role.views,
-					catalog: servedCatalog(b.model, b.names, [])
+					catalog: reality
 				}),
 				instances: []
 			}
