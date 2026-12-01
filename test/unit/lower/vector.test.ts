@@ -9,7 +9,9 @@
  * by the checker or by the lowering. The placements must reach both: a search the parent delivers or only its child
  * reads is admitted, and one a statement of its own would compute again (an attachment of a child over candidates, a
  * root reading it beside the child) is refused. A search in a derived relation's definition is refused, and the lowering traces the search
- * again on the DAG it lowers, refusing a score that is no longer the cosine distance.
+ * again on the DAG it lowers, refusing a score that is no longer the cosine distance. A fold the search's region reads at a
+ * key set stepping through the searched Slot is computed at a key set that reads Slot as it is stored, never through the
+ * search's ordered stream.
  *
  * Oracle: the rule as a checker over each admitted program's AST, the searches it runs counted against the DAG's
  * search nodes and none under a sublink, and over the placements whose verdict it fixes (a specification).
@@ -30,6 +32,8 @@ import { candidates } from "#test/support/fixtures/api/search.ts"
 import {
 	checked,
 	checkedResult,
+	type KeyedThroughTheSearch,
+	keyedThroughTheSearch,
 	literalScore,
 	lowered,
 	type NarrowedSearch,
@@ -232,3 +236,59 @@ export const aSearchWhoseExistentialWitnessTheSemiJoinRewriteTakesOutLowersToIts
 			]
 		}
 	)
+
+/**
+ * A fold a search's region reads at a key set that steps through the searched Slot (vector.fixtures.ts
+ * keyedThroughTheSearch) is computed at a key set that reads Slot as it is stored: the key set is a WITH entry of the
+ * statement, lowered in the statement's own scope (lower/shapes/index.ts atStatementRoot), where the scope that first
+ * reads the fold reads Slot through the search's ordered stream, which the key set would read again, spliced into the
+ * WITH a second time, a second search whose candidates are not the region's. The box is the fold read in place and the
+ * fold shared as the statement's CTE: each compiles, its lowering audited, and its statement runs one search.
+ */
+export const aKeySetSteppingThroughTheSearchedSlotReadsSlotAsItIsStored = property.exhaust(
+	finite((source) =>
+		source.draw(
+			element<KeyedThroughTheSearch>(nonEmpty(Rec.keys(keyedThroughTheSearch), "a shape"))
+		)
+	),
+	{
+		needs: {},
+		situations: [],
+		check: () => (shape: KeyedThroughTheSearch) =>
+			Effect.sync(() => {
+				const template = succeeded(
+					Result.flatMap(
+						catchCompileError(() => keyedThroughTheSearch[shape]()),
+						(q) => compileTemplate(q, undefined, testCompile)
+					),
+					`${shape}: compiles`
+				)
+				assert.equal(
+					Arr.reduce(programAsts(template.run), 0, (n, ast) => n + searchesIn(ast)),
+					1,
+					`${shape}: one search`
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "a key set stepping through the searched relation reads it as it is stored, and the statement runs one search"
+		},
+		box: "a fold over Slot keyed by its day, which only the searched Slot binds, reached from a relation parameter's items: read once in place, and read twice and shared as the statement's CTE",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/lower/shapes/index.ts",
+				original:
+					"\t\t\treturn keyed.atKeys(node, inPlace, cx, env, state.keyScope(cx.atStatementRoot(dispatch)))\n",
+				replacement: "\t\t\treturn keyed.atKeys(node, inPlace, cx, env, state.keyScope(cx))\n",
+				why: "An in-place fold's key set is lowered in the scope of the read that first defines it, which reads Slot through the search's ordered stream, so the key set reads that stream again, spliced into the WITH a second time; the in-place shape's lowering fails its audit."
+			},
+			{
+				file: "packages/engine/src/lower/shapes/index.ts",
+				original: "\t\t\t\tconst statement = cx.atStatementRoot(dispatch)\n",
+				replacement: "\t\t\t\tconst statement = cx\n",
+				why: "A statement's CTE and the key set it is computed at are lowered in the scope of the read that first defines them, so the shared fold's key set reads Slot through the search's ordered stream, spliced into the WITH a second time; the shared shape's lowering fails its audit."
+			}
+		]
+	}
+)

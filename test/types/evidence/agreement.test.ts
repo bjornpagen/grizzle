@@ -129,14 +129,6 @@ export const evidence = agreement(
 			},
 			{
 				token: ReplayToken(
-					"test/types/evidence/agreement.test.ts#evidence:-:0.0.0.1.1.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.0.3.0.0.0.0.0.3.1.3.1.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.1.1.0.0.3.0.3.1.0.1.0.2.0.2.0.2.0.2.0.0.0.0.2.0.0.0.1.0.2.0.0.0.0.0.0.0.1.p.0.0.0.0.0"
-				),
-				reason:
-					"an approximate search over a region of Item, a relation parameter, Owned bound and Slot that negates OwnerCounts at the parameter's id: OwnerCounts is computed at the keys the region reads, a key set of the statement's WITH that reads the region's own sources, Slot among them, which its first read defined inside the scope that reads Slot through the search's ordered stream, so the key set read that very stream again, its query spliced into the WITH a second time under a column list of Slot's heading, short of the stream's distance, and a second search that may find fewer rows than the region's, the negation then missing keys; the key set reads Slot itself (TEST_SEED=2219874524, trunk red since 7c0f2c554; its token restated unsteered once every situation had an aim of its own, its turn's situation, intersection, now drawn by its aim)",
-				since: "2026-11-24"
-			},
-			{
-				token: ReplayToken(
 					"test/types/evidence/agreement.test.ts#evidence:-:0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.1.0.0.0.1.0.0.0.0.0.0.0.0.1.0.0.0.1.0.1.0.0.0.0.0.0.0"
 				),
 				reason:
@@ -195,12 +187,6 @@ export const evidence = agreement(
 				replacement:
 					"const refinedPair = (a: ScalarType, b: ScalarType): boolean =>\n\t!meets(a, b) && sameCarrier(a, b) && a.domain !== undefined && b.domain !== undefined",
 				why: "The engine types an equality at the carrier only between two domains, as Cents and natural are, and refuses a domain beside its own base, metis's r.eq(stage, Type.base(number)): a variable of Cents or natural equated with Type.base of a variable is refused where the types admit it, and the witness of an equality of a variable and a computed term of its base carrier dies."
-			},
-			{
-				file: "packages/engine/src/lower/shapes/index.ts",
-				original: "\t\t\t\tconst statement = cx.atStatementRoot(dispatch)\n",
-				replacement: "\t\t\t\tconst statement = cx\n",
-				why: "A statement's CTE and the key set it is computed at are lowered in the scope of the read that first defines them (lower/shapes/index.ts dispatchIn), so the kept search's negation's key set reads Slot through the search's ordered stream, spliced into the WITH a second time; the lowering fails its audit."
 			}
 		]
 	},

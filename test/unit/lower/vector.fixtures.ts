@@ -25,6 +25,7 @@ import { compileInstallation } from "#compiler/program/install.ts"
 import { costChosen } from "#compiler/sql/emit.ts"
 
 import { Distance, Type } from "#compiler/public/compute.ts"
+import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { queryOver, type QueryValue, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
@@ -496,3 +497,65 @@ export const narrowedSearches = {
 
 /** Each narrowed search, by its shape. */
 export type NarrowedSearch = keyof typeof narrowedSearches
+
+/** Each Slot day's count of slots: a fold over Slot, keyed by its day, which a region reads at the days it binds. */
+const slotsPerDay = query(Agree).rule((r) => {
+	const { item, during, day } = v(Slot, "slot")
+	return r.match(Slot, { item, during, day }).find({ day, slots: r.count() })
+})
+
+/**
+ * Searches whose fold is computed at a key set that steps through the very Slot the search ranks (share/keys.ts
+ * #crossing): a relation parameter's items seed it, and the searched Slot, the one occurrence that binds the day,
+ * steps from each item to its days, at which the fold is read. In place, the fold is read once and lowered where it is
+ * read, at its key set (lower/shapes/index.ts placed, keyed.atKeys); shared, it is read again at the days of a second
+ * Slot match of the items and is the statement's CTE, its body at the union of both key sets (keyed.body). Either key
+ * set is a WITH entry of the statement, which reads Slot as it is stored, where the scope that first reads the fold
+ * reads Slot through the search's ordered stream (vector/index.ts, LowerContext withLowering).
+ */
+export const keyedThroughTheSearch = {
+	inPlace: () =>
+		query(Agree)
+			.rule((r) => {
+				const slot = v(Slot, "slot")
+				const day = v(slotsPerDay, "day")
+				const { w: n } = v(Tag, "tag")
+				return r
+					.match(r.relation("items", { id: Id, n: int4 }), { id: slot.item, n })
+					.match(Slot, { item: slot.item, day: slot.day, embedding: slot.embedding })
+					.match(slotsPerDay, { day: slot.day, slots: day.slots })
+					.find({
+						item: slot.item,
+						n,
+						slots: day.slots,
+						distance: Distance.cosine(slot.embedding, r.param("q", Slot.fields.embedding))
+					})
+			})
+			.approximateNearest({ by: "distance", take: 3 }),
+	shared: () =>
+		query(Agree)
+			.rule((r) => {
+				const slot = v(Slot, "slot")
+				const other = v(Slot, "other")
+				const day = v(slotsPerDay, "day")
+				const otherDay = v(slotsPerDay, "otherDay")
+				const { w: n } = v(Tag, "tag")
+				return r
+					.match(r.relation("items", { id: Id, n: int4 }), { id: slot.item, n })
+					.match(Slot, { item: slot.item, day: slot.day, embedding: slot.embedding })
+					.match(Slot, { item: slot.item, day: other.day })
+					.match(slotsPerDay, { day: slot.day, slots: day.slots })
+					.match(slotsPerDay, { day: other.day, slots: otherDay.slots })
+					.find({
+						item: slot.item,
+						n,
+						slots: day.slots,
+						otherSlots: otherDay.slots,
+						distance: Distance.cosine(slot.embedding, r.param("q", Slot.fields.embedding))
+					})
+			})
+			.approximateNearest({ by: "distance", take: 3 })
+} as const
+
+/** Each search keyed through the searched Slot, by where its fold is computed. */
+export type KeyedThroughTheSearch = keyof typeof keyedThroughTheSearch
