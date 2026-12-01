@@ -20,7 +20,7 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { array, finite, int, shuffled, subarray } from "@bjornpagen/testing/gen"
+import { array, finite, int, subarray } from "@bjornpagen/testing/gen"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec } from "effect"
@@ -40,7 +40,6 @@ import {
 	type AuthoredStatementDesc as StatementDesc
 } from "#test/support/fixtures/ir/desc.ts"
 import * as W from "#test/support/fixtures/ir/work.ts"
-import { declaredGen } from "#test/support/unit/ir/types.ts"
 import { upTo } from "#test/support/up-to.ts"
 import { noImmediate, theoryResultOf, theoryUnder } from "#test/unit/analysis/logical/support.ts"
 import {
@@ -51,21 +50,29 @@ import {
 	declaration,
 	type DeclaredFeature,
 	type EvidenceFeature,
-	evidenceSchemaGen,
+	evidenceSituations,
+	evidenceSpace,
 	extra,
-	factsGen,
+	type FactsFeature,
+	factsSituations,
+	factsSpace,
 	carrierOf,
+	type IdentityFeature,
+	identitySituations,
+	identitySpace,
 	idsNeed,
 	kt,
-	type LawName,
 	manager,
 	model,
 	named,
 	nameKey,
-	pairedGen,
+	type NamedFeature,
+	namedSituations,
+	namedSpace,
+	pairingSituations,
+	pairingSpace,
 	people,
 	rt,
-	sided,
 	type RangeFeature,
 	t,
 	violatedSorted
@@ -139,116 +146,109 @@ export const rangeLawsRefusesAContainmentPairingMoreThanOneRangeFieldWhateverEls
  * keeping a domain, a typmod and a refinement inside one class: natural or a domain over int8 pairs with
  * int8, either side refining the other, and int4 never with int8, nor a closed id with another roster's.
  *
- * Budget: 300 runs and 1000 steered cases, what its suite stated before it became a property
- * (test/unit/analysis/logical/theory.test.ts:284 at 8cad5bce, its runs and its coverage's cases).
+ * Its space is aimed (pairingSpace): a steered case whose turn aims at a pending situation is drawn at it, so the
+ * steered phase reaches every situation the floor left in at most as many cases as there are situations.
+ *
+ * @limitKind derived
+ * @owner test/unit/analysis/logical/theory.test.ts, this property's search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 300, what its suite stated before it became a property
+ *   (test/unit/analysis/logical/theory.test.ts:284 at 8cad5bce, its runs and its coverage's cases); steered, one case
+ *   per situation: each steered case reaches the situation its turn aims at by construction (theory.fixtures.ts
+ *   pairingAim, a case for every situation), and the runner's turns aim a window's cases at distinct pending
+ *   situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there
+ *   are situations
  */
 export const fieldCompatibilityClassesAdmitAContainmentsPairingOfTwoFieldsExactlyWhenTheirBaseCarriersAreOneKeepingADomainATypmodAndARefinementInsideOneClass =
-	property.explore(
-		(source) => {
-			const a = sided(source.draw(declaredGen), "a")
-			return [a, ...source.draw(pairedGen(a))] as const
-		},
-		{
-			needs: {},
-			budget: { runs: 300, steered: 1000 },
-			situations: [
-				"one carrier",
-				"another carrier",
-				"a twin",
-				"another typmod or refinement",
-				"another roster",
-				"a domain over it or its base",
-				"drawn apart"
-			] satisfies ReadonlyArray<Reached<ClassFeature>>,
-			check:
-				(_, c: Case<ClassFeature>) =>
-				([a, pairing, b]) =>
-					Effect.sync(() => {
-						c.note(pairing)
-						const rosters = { ...a.rosters, ...b.rosters }
-						const result = theoryResultOf({
-							name: "R",
-							relations: [
-								...Arr.map(Rec.toEntries(rosters), ([name, handles]) =>
-									closed.ordered(name, handles)
-								),
-								relation("A", { id: f.uuid, x: a.desc }, ["id"]),
-								relation("B", { id: f.uuid, y: b.desc }, ["id"])
-							],
-							statements: [contained(on("A", ["x"]), on("B", ["y"]))],
-							bases: []
-						})
-						if (carrierOf(a.desc) !== carrierOf(b.desc)) {
-							c.note("another carrier")
-							const e = refused(result, "Refused")
-							assert.equal(
-								e.reason._tag === "Refused" ? e.reason.refusal : undefined,
-								"the sides' field types differ"
-							)
-							return
-						}
-						c.note("one carrier")
-						const t = succeeded(result)
-						assert.deepEqual(
-							Option.map(
-								Arr.findFirst(t.classes, (x) => x.fields.includes(FieldId("A", "x"))),
-								(x) => Arr.map(x.members, (m) => m.field)
+	property.explore(pairingSpace, {
+		needs: {},
+		budget: { runs: 300, steered: pairingSituations.length },
+		situations: pairingSituations,
+		check:
+			(_, c: Case<ClassFeature>) =>
+			([a, pairing, b]) =>
+				Effect.sync(() => {
+					c.note(pairing)
+					const rosters = { ...a.rosters, ...b.rosters }
+					const result = theoryResultOf({
+						name: "R",
+						relations: [
+							...Arr.map(Rec.toEntries(rosters), ([name, handles]) =>
+								closed.ordered(name, handles)
 							),
-							Option.some([FieldId("A", "x"), FieldId("B", "y")])
+							relation("A", { id: f.uuid, x: a.desc }, ["id"]),
+							relation("B", { id: f.uuid, y: b.desc }, ["id"])
+						],
+						statements: [contained(on("A", ["x"]), on("B", ["y"]))],
+						bases: []
+					})
+					if (carrierOf(a.desc) !== carrierOf(b.desc)) {
+						c.note("another carrier")
+						const e = refused(result, "Refused")
+						assert.equal(
+							e.reason._tag === "Refused" ? e.reason.refusal : undefined,
+							"the sides' field types differ"
 						)
-					}),
-			oracle: {
-				kind: "specification",
-				name: "a containment's class keeps a base carrier and roster identity, its domains stripped, never a typmod or a refinement"
+						return
+					}
+					c.note("one carrier")
+					const t = succeeded(result)
+					assert.deepEqual(
+						Option.map(
+							Arr.findFirst(t.classes, (x) => x.fields.includes(FieldId("A", "x"))),
+							(x) => Arr.map(x.members, (m) => m.field)
+						),
+						Option.some([FieldId("A", "x"), FieldId("B", "y")])
+					)
+				}),
+		oracle: {
+			kind: "specification",
+			name: "a containment's class keeps a base carrier and roster identity, its domains stripped, never a typmod or a refinement"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/analysis/theory/theory.ts",
+				original: "\t\t\t\t\t\tk.tracked,\n\t\t\t\t\t\tsameCarrier,\n",
+				replacement: "\t\t\t\t\t\tk.tracked,\n\t\t\t\t\t\tcompatible,\n",
+				why: "A containment pairs fields of one nominal identity, as a family does: natural or a domain over a type is refused against the type, where their base carrier is one; the classes property fails."
 			},
-			kept: [],
-			kills: [
-				{
-					file: "packages/engine/src/analysis/theory/theory.ts",
-					original: "\t\t\t\t\t\tk.tracked,\n\t\t\t\t\t\tsameCarrier,\n",
-					replacement: "\t\t\t\t\t\tk.tracked,\n\t\t\t\t\t\tcompatible,\n",
-					why: "A containment pairs fields of one nominal identity, as a family does: natural or a domain over a type is refused against the type, where their base carrier is one; the classes property fails."
-				},
-				{
-					file: "packages/engine/src/scalar/compute/types.ts",
-					original:
-						"export const sameCarrier = (a: ScalarType, b: ScalarType): boolean => sameCore(baseOf(a), baseOf(b))",
-					replacement:
-						"export const sameCarrier = (a: ScalarType, b: ScalarType): boolean => baseOf(a).carrier === baseOf(b).carrier",
-					why: "A containment pairs two fields of one carrier whatever their roster: a closed id is paired with another roster's; the classes property fails."
-				}
-			]
-		}
-	)
+			{
+				file: "packages/engine/src/scalar/compute/types.ts",
+				original:
+					"export const sameCarrier = (a: ScalarType, b: ScalarType): boolean => sameCore(baseOf(a), baseOf(b))",
+				replacement:
+					"export const sameCarrier = (a: ScalarType, b: ScalarType): boolean => baseOf(a).carrier === baseOf(b).carrier",
+				why: "A containment pairs two fields of one carrier whatever their roster: a closed id is paired with another roster's; the classes property fails."
+			}
+		]
+	})
 
 /**
  * Violation queries mean what their laws say every law's violation query names exactly the witnesses its statement's
  * meaning gives, over drawn facts of Work.
  *
- * Budget: 300 runs and 2000 steered cases, what its suite stated before it became a property
- * (test/unit/analysis/logical/theory.test.ts:539 at 8cad5bce, its runs and its coverage's cases).
+ * Its space is aimed (factsSpace): a steered case whose turn aims at a pending situation is drawn at it, so the
+ * steered phase reaches every situation the floor left in at most as many cases as there are situations.
+ *
+ * @limitKind derived
+ * @owner test/unit/analysis/logical/theory.test.ts, this property's search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 300, what its suite stated before it became a property
+ *   (test/unit/analysis/logical/theory.test.ts:539 at 8cad5bce, its runs and its coverage's cases); steered, one case
+ *   per situation: each steered case reaches the situation its turn aims at by construction (theory.fixtures.ts
+ *   factsAim, a case for every situation), and the runner's turns aim a window's cases at distinct pending situations
+ *   (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are
+ *   situations
  */
 export const violationQueriesMeanWhatTheirLawsSayEveryLawsViolationQueryNamesExactlyTheWitnessesItsStatementsMeaningGivesOverDrawnFactsOfWork =
-	property.explore(factsGen, {
+	property.explore(factsSpace, {
 		needs: {},
-		budget: { runs: 300, steered: 2000 },
-		situations: [
-			"Account's key",
-			"Task's key",
-			"AutomaticTask's key",
-			"ManualTask's key",
-			"TaskNote's key",
-			"a task's account",
-			"a note's task",
-			"the Automatic arm",
-			"the Manual arm",
-			"Automatic's reverse",
-			"Manual's reverse",
-			"Cents",
-			"lawful",
-			"several at once"
-		] satisfies ReadonlyArray<Reached<LawName | "lawful" | "several at once">>,
-		check: (_, c: Case<LawName | "lawful" | "several at once">) => (facts) =>
+		budget: { runs: 300, steered: factsSituations.length },
+		situations: factsSituations,
+		check: (_, c: Case<FactsFeature>) => (facts) =>
 			Effect.sync(() => {
 				const expected = new Map(
 					Arr.flatMap(model, ([name, law, witnesses]) => {
@@ -390,20 +390,25 @@ export const violationQueriesMeanWhatTheirLawsSayACandidateKeysWitnessesAreTheVa
  * Evidence and its validity context keys and checks are immediate storage facts under ownership's constraint names, a
  * containment into a closed relation holds at every statement and any other in committed snapshots.
  *
- * Budget: 150 runs and 300 steered cases, what its suite stated before it became a property
- * (test/unit/analysis/logical/theory.test.ts:795 at 8cad5bce, its runs and its coverage's cases).
+ * Its space is aimed (evidenceSpace): a steered case whose turn aims at a pending situation is drawn at it, so the
+ * steered phase reaches every situation the floor left in at most as many cases as there are situations.
+ *
+ * @limitKind derived
+ * @owner test/unit/analysis/logical/theory.test.ts, this property's search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 150, what its suite stated before it became a property
+ *   (test/unit/analysis/logical/theory.test.ts:795 at 8cad5bce, its runs and its coverage's cases); steered, one case
+ *   per situation: each steered case reaches the situation its turn aims at by construction (theory.fixtures.ts
+ *   evidenceAim, a case for every situation), and the runner's turns aim a window's cases at distinct pending
+ *   situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there
+ *   are situations
  */
 export const evidenceAndItsValidityContextKeysAndChecksAreImmediateStorageFactsUnderOwnershipsConstraintNamesAContainmentIntoAClosedRelationHoldsAtEveryStatementAndAnyOtherInCommittedSnapshots =
-	property.explore(evidenceSchemaGen, {
+	property.explore(evidenceSpace, {
 		needs: {},
-		budget: { runs: 150, steered: 300 },
-		situations: [
-			"a candidate key",
-			"a primary key alone",
-			"a check",
-			"a containment into a closed relation",
-			"a committed-snapshot containment"
-		] satisfies ReadonlyArray<Reached<EvidenceFeature>>,
+		budget: { runs: 150, steered: evidenceSituations.length },
+		situations: evidenceSituations,
 		check: (_, c: Case<EvidenceFeature>) => (desc) =>
 			Effect.sync(() => {
 				const owned = ownedFixture(desc).owned
@@ -472,79 +477,78 @@ export const evidenceAndItsValidityContextKeysAndChecksAreImmediateStorageFactsU
  * Evidence and its validity context law specialization states which containments are immediate through the immediate
  * set theoryEvidence reads.
  *
- * Budget: 100 runs and 200 steered cases, what its suite stated before it became a property
- * (test/unit/analysis/logical/theory.test.ts:867 at 8cad5bce, its runs and its coverage's cases).
+ * Its space is aimed (namedSpace): a steered case whose turn aims at a pending situation is drawn at it, so the
+ * steered phase reaches every situation the floor left in at most as many cases as there are situations.
+ *
+ * @limitKind derived
+ * @owner test/unit/analysis/logical/theory.test.ts, this property's search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 100, what its suite stated before it became a property
+ *   (test/unit/analysis/logical/theory.test.ts:867 at 8cad5bce, its runs and its coverage's cases); steered, one case
+ *   per situation: each steered case reaches the situation its turn aims at by construction (theory.fixtures.ts
+ *   namedAim, a case for every situation), and the runner's turns aim a window's cases at distinct pending situations
+ *   (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are
+ *   situations
  */
 export const evidenceAndItsValidityContextLawSpecializationStatesWhichContainmentsAreImmediateThroughTheImmediateSetTheoryEvidenceReads =
-	property.explore(
-		(source) => {
-			const desc = source.draw(evidenceSchemaGen)
-			const containedLaws = Arr.map(
-				Arr.filter(theoryUnder(desc, noImmediate).laws, (l) => l.source.kind === "contained"),
-				(l) => l.id
-			)
-			return [desc, source.draw(subarray(containedLaws))] as const
-		},
-		{
-			needs: {},
-			budget: { runs: 100, steered: 200 },
-			situations: ["none named", "some named"] satisfies ReadonlyArray<
-				Reached<"none named" | "some named">
-			>,
-			check:
-				(_, c: Case<"none named" | "some named">) =>
-				([desc, named]) =>
-					Effect.sync(() => {
-						c.note(named.length === 0 ? "none named" : "some named")
-						const t = theoryUnder(desc, new Set(named))
-						/** A containment into a closed relation is immediate whatever the immediate set says. */
-						const intoClosed = (k: (typeof t.evidence.containments)[number]) =>
-							t.relations[k.to.relation]?.kind === "closed"
-						for (const k of t.evidence.containments) {
-							if (intoClosed(k)) {
-								continue
-							}
-							assert.equal(
-								k.context,
-								Arr.some(named, (n) => n === k.law) ? "immediate" : "committedSnapshot",
-								k.from.relation
-							)
+	property.explore(namedSpace, {
+		needs: {},
+		budget: { runs: 100, steered: namedSituations.length },
+		situations: namedSituations,
+		check:
+			(_, c: Case<NamedFeature>) =>
+			([desc, named]) =>
+				Effect.sync(() => {
+					c.note(named.length === 0 ? "none named" : "some named")
+					const t = theoryUnder(desc, new Set(named))
+					/** A containment into a closed relation is immediate whatever the immediate set says. */
+					const intoClosed = (k: (typeof t.evidence.containments)[number]) =>
+						t.relations[k.to.relation]?.kind === "closed"
+					for (const k of t.evidence.containments) {
+						if (intoClosed(k)) {
+							continue
 						}
-						assertThat(
+						assert.equal(
+							k.context,
+							Arr.some(named, (n) => n === k.law) ? "immediate" : "committedSnapshot",
+							k.from.relation
+						)
+					}
+					assertThat(
+						Arr.map(
+							Arr.filter(
+								immediateEvidence(t.evidence).containments,
+								(k) => k.context === "immediate"
+							),
+							(k) => k.law
+						),
+						setOf(
 							Arr.map(
 								Arr.filter(
-									immediateEvidence(t.evidence).containments,
-									(k) => k.context === "immediate"
+									t.evidence.containments,
+									(k) => intoClosed(k) || Arr.some(named, (n) => n === k.law)
 								),
 								(k) => k.law
-							),
-							setOf(
-								Arr.map(
-									Arr.filter(
-										t.evidence.containments,
-										(k) => intoClosed(k) || Arr.some(named, (n) => n === k.law)
-									),
-									(k) => k.law
-								)
 							)
 						)
-					}),
-			oracle: {
-				kind: "specification",
-				name: "theoryEvidence's immediate set, a closed target aside"
-			},
-			kept: [],
-			kills: [
-				{
-					file: "packages/engine/src/analysis/theory/theory.ts",
-					original:
-						'\t\t\t\t\t\td.to.rel.kind === "closed" || immediate.has(law.id) ? "immediate" : "committedSnapshot"',
-					replacement: '\t\t\t\t\t\td.to.rel.kind === "closed" ? "immediate" : "committedSnapshot"',
-					why: "Law specialization's immediate set unread (analysis/theory/theory.ts); the containment context fails."
-				}
-			]
-		}
-	)
+					)
+				}),
+		oracle: {
+			kind: "specification",
+			name: "theoryEvidence's immediate set, a closed target aside"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/analysis/theory/theory.ts",
+				original:
+					'\t\t\t\t\t\td.to.rel.kind === "closed" || immediate.has(law.id) ? "immediate" : "committedSnapshot"',
+				replacement: '\t\t\t\t\t\td.to.rel.kind === "closed" ? "immediate" : "committedSnapshot"',
+				why: "Law specialization's immediate set unread (analysis/theory/theory.ts); the containment context fails."
+			}
+		]
+	})
 
 /** Whether two laws come from the same statements, by index. */
 const sameStatements = Arr.makeEquivalence((a: number, b: number) => a === b)
@@ -554,101 +558,84 @@ const sameStatements = Arr.makeEquivalence((a: number, b: number) => a === b)
  * its statements canonically, so a permutation leaves every law's statement index as it was; an unrelated statement
  * ordered before a law's (`extra`'s mutable Account) moves that index, and the law keeps its identity.
  *
- * Budget: 50 runs and 50 steered cases, what its suite stated before it became a property
- * (test/unit/analysis/logical/theory.test.ts:942 at 8cad5bce, its runs and its coverage's cases).
+ * Its space is aimed (identitySpace): a steered case whose turn aims at a pending situation is drawn at it, so the
+ * steered phase reaches every situation the floor left in at most as many cases as there are situations.
+ *
+ * @limitKind derived
+ * @owner test/unit/analysis/logical/theory.test.ts, this property's search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 50, what its suite stated before it became a property
+ *   (test/unit/analysis/logical/theory.test.ts:942 at 8cad5bce, its runs and its coverage's cases); steered, one case
+ *   per situation: each steered case reaches the situation its turn aims at by construction (theory.fixtures.ts
+ *   identityAim, a case for every situation), and the runner's turns aim a window's cases at distinct pending
+ *   situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there
+ *   are situations
  */
 export const lawIdentitiesAreDeterministicIndependentOfDeclarationOrderAndOfUnrelatedStatements =
-	property.explore(
-		(source) =>
-			[
-				source.draw(
-					shuffled([...W.WorkDesc.statements.keys()], {
-						min: W.WorkDesc.statements.length,
-						max: W.WorkDesc.statements.length
-					})
-				),
-				source.draw(subarray([...extra.keys()])),
-				source.draw(
-					array(int(0, W.WorkDesc.statements.length), {
-						min: extra.length,
-						max: extra.length
-					})
-				)
-			] as const,
-		{
-			needs: {},
-			budget: { runs: 50, steered: 50 },
-			situations: [
-				"reordered",
-				"an unrelated statement",
-				"a law's statement index moved"
-			] satisfies ReadonlyArray<
-				Reached<"reordered" | "an unrelated statement" | "a law's statement index moved">
-			>,
-			check:
-				(_, c: Case<"reordered" | "an unrelated statement" | "a law's statement index moved">) =>
-				([order, added, at]) =>
-					Effect.sync(() => {
-						const statements: Array<StatementDesc> = Arr.map(order, (i) =>
-							defined(W.WorkDesc.statements[i])
+	property.explore(identitySpace, {
+		needs: {},
+		budget: { runs: 50, steered: identitySituations.length },
+		situations: identitySituations,
+		check:
+			(_, c: Case<IdentityFeature>) =>
+			([order, added, at]) =>
+				Effect.sync(() => {
+					const statements: Array<StatementDesc> = Arr.map(order, (i) =>
+						defined(W.WorkDesc.statements[i])
+					)
+					if (Arr.some(order, (i, j) => i !== j)) {
+						c.note("reordered")
+					}
+					for (const [j, which] of added.entries()) {
+						c.note("an unrelated statement")
+						statements.splice(Math.min(defined(at[j]), statements.length), 0, defined(extra[which]))
+					}
+					const moved = theoryUnder({ ...W.WorkDesc, statements }, noImmediate)
+					if (
+						Arr.some(base.laws, (law) =>
+							Arr.some(
+								moved.laws,
+								(l) => l.id === law.id && !sameStatements(l.statements, law.statements)
+							)
 						)
-						if (Arr.some(order, (i, j) => i !== j)) {
-							c.note("reordered")
-						}
-						for (const [j, which] of added.entries()) {
-							c.note("an unrelated statement")
-							statements.splice(
-								Math.min(defined(at[j]), statements.length),
-								0,
-								defined(extra[which])
-							)
-						}
-						const moved = theoryUnder({ ...W.WorkDesc, statements }, noImmediate)
-						if (
-							Arr.some(base.laws, (law) =>
-								Arr.some(
-									moved.laws,
-									(l) => l.id === law.id && !sameStatements(l.statements, law.statements)
-								)
-							)
-						) {
-							c.note("a law's statement index moved")
-						}
-						for (const law of base.laws) {
-							assert.deepEqual(
-								Option.map(
-									Arr.findFirst(moved.laws, (l) => l.id === law.id),
-									(l) => l.shape
-								),
-								Option.some(law.shape),
-								`${law.id} keeps its identity`
-							)
-						}
-						for (const law of moved.laws) {
-							const { id, named, loc, ...identity } = law
-							assert.ok(
-								identifierOf(lawIdentityOf(identity)) === id,
-								`${id} is its identity's identifier`
-							)
-							assert.ok(identifierOf(named) === id, `${id} is its named identity's identifier`)
-						}
-					}),
-			oracle: {
-				kind: "universal",
-				name: "metamorphic: every law keeps its identity under a permutation of the statements and an unrelated statement inserted"
-			},
-			kept: [],
-			kills: [
-				{
-					file: "packages/engine/src/analysis/theory/theory.ts",
-					original: "\tidentity.law(lawStatement(law, ownSpelling))",
-					replacement:
-						"\tidentity.law({\n\t\t...lawStatement(law, ownSpelling),\n\t\tparts: [...lawStatement(law, ownSpelling).parts, law.statements.map(String)]\n\t})",
-					why: "A law's identity names the statement it comes from (analysis/theory/theory.ts lawIdentityOf), its index in the schema's canonical order: a permutation leaves it, but Task declared mutable, ordered before every statement a law of Work comes from, moves it, so every such law takes another identity and the identities' independence fails; the equivalent declarations too, since a restated law would take its later statement's identity."
-				}
-			]
-		}
-	)
+					) {
+						c.note("a law's statement index moved")
+					}
+					for (const law of base.laws) {
+						assert.deepEqual(
+							Option.map(
+								Arr.findFirst(moved.laws, (l) => l.id === law.id),
+								(l) => l.shape
+							),
+							Option.some(law.shape),
+							`${law.id} keeps its identity`
+						)
+					}
+					for (const law of moved.laws) {
+						const { id, named, loc, ...identity } = law
+						assert.ok(
+							identifierOf(lawIdentityOf(identity)) === id,
+							`${id} is its identity's identifier`
+						)
+						assert.ok(identifierOf(named) === id, `${id} is its named identity's identifier`)
+					}
+				}),
+		oracle: {
+			kind: "universal",
+			name: "metamorphic: every law keeps its identity under a permutation of the statements and an unrelated statement inserted"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/analysis/theory/theory.ts",
+				original: "\tidentity.law(lawStatement(law, ownSpelling))",
+				replacement:
+					"\tidentity.law({\n\t\t...lawStatement(law, ownSpelling),\n\t\tparts: [...lawStatement(law, ownSpelling).parts, law.statements.map(String)]\n\t})",
+				why: "A law's identity names the statement it comes from (analysis/theory/theory.ts lawIdentityOf), its index in the schema's canonical order: a permutation leaves it, but Task declared mutable, ordered before every statement a law of Work comes from, moves it, so every such law takes another identity and the identities' independence fails; the equivalent declarations too, since a restated law would take its later statement's identity."
+			}
+		]
+	})
 
 /** Law identities make equivalent declarations one law of one statement, however many times and in whichever order they are stated. */
 export const lawIdentitiesMakeEquivalentDeclarationsOneLawOfOneStatementHoweverManyTimesAndInWhicheverOrderTheyAreStated =

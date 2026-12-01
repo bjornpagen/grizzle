@@ -1,6 +1,7 @@
 /** What the property of props-oracle.test.ts reads: what a node's properties decide, read off either implementation, and where two decisions first differ. */
 
 import type { Reached } from "@bjornpagen/testing/features"
+import { aimed, constant, type Gen, map } from "@bjornpagen/testing/gen"
 import {
 	type Case,
 	type Kept,
@@ -11,14 +12,19 @@ import {
 import { Array as Arr, Effect, Predicate as Pred, String as Str } from "effect"
 import { edgeValues, nodeScopes, topoOrder } from "#compiler/ir/dag.ts"
 import { Fold } from "#compiler/ir/fold.ts"
-import type { RelDag, RelNode } from "#compiler/ir/rel.ts"
+import { conservativeMeta, type RelDag, type RelNode } from "#compiler/ir/rel.ts"
 import { logicalPropsOf, type Props, type PropsEnv, propsScratch } from "#compiler/logical/props.ts"
+import { Ir } from "#test/support/fixtures/ir/build.ts"
+import { workModel } from "#test/support/fixtures/ir/work.ts"
 import {
 	type GenConfig,
+	type QueryCaseSketch,
 	queryCaseSketchGen,
 	resolveQueryCase
 } from "#test/support/oracle/gen/case.ts"
 import { referencePropsOf } from "#test/support/reference-props/props.ts"
+import { doublyModel, int4 } from "#test/unit/analysis/logical/keys.fixtures.ts"
+import { payloads } from "#test/unit/analysis/logical/order.fixtures.ts"
 
 /** What a case of the property reaches: the decisions of the kinds the factor search, the classes and the fixed columns make. */
 export type OracleFeature =
@@ -31,7 +37,7 @@ export type OracleFeature =
 
 /** What the property states beside its draw: the situations its cases must reach, its kept cases and its kills. */
 export interface OracleStated {
-	readonly situations: ReadonlyArray<Reached<OracleFeature>>
+	readonly situations: ReadonlyArray<OracleFeature>
 	readonly kept: ReadonlyArray<Kept>
 	readonly kills: ReadonlyArray<Kill>
 }
@@ -212,25 +218,139 @@ const agreeOn = (dag: RelDag, keyedViews: boolean, c: Case<OracleFeature>): void
 	}
 }
 
+/** A case of the property: a generated query's sketch, or a DAG built to reach one situation. */
+export type OracleCase =
+	| { readonly kind: "generated"; readonly sketch: QueryCaseSketch }
+	| { readonly kind: "built"; readonly dag: RelDag }
+
+/** The DAG a built aim makes over Work. */
+const builtOverWork = (make: (q: Ir) => RelNode): Gen<OracleCase> =>
+	constant<OracleCase>({
+		kind: "built",
+		dag: ((q: Ir) => q.build(make(q)).dag)(new Ir(workModel()))
+	})
+
+/**
+ * A DAG that reaches `feature` on every draw, at one of its nodes: Account and TaskNote read in one region and joined
+ * on nothing, a key of two factors; Doubly read binding both its keys, a factor of two minimal keys; rows filtered on
+ * a = b, a class of two columns; rows filtered on n = 1, a fixed column; Task's payloads, a union of two heading
+ * groups; and a note of each task read laterally, taken under the region's task id, a source reading it from outside.
+ */
+const oracleAim = (feature: OracleFeature): Gen<OracleCase> => {
+	switch (feature) {
+		case "a key of several factors":
+			return builtOverWork((q) =>
+				q.region(
+					[
+						{ source: q.base("Account"), bind: { id: "account" }, constants: {} },
+						{ source: q.base("TaskNote"), bind: { task: "task", note: "note" }, constants: {} }
+					],
+					conservativeMeta
+				)
+			)
+		case "a factor with another minimal key":
+			return constant<OracleCase>({
+				kind: "built",
+				dag: ((q: Ir) =>
+					q.build(
+						q.region(
+							[{ source: q.base("Doubly"), bind: { id: "id", n: "n", x: "x" }, constants: {} }],
+							conservativeMeta
+						)
+					).dag)(new Ir(doublyModel()))
+			})
+		case "a class of several columns":
+			return builtOverWork((q) => {
+				const rows = q.input("rows", [
+					["a", int4],
+					["b", int4]
+				])
+				return q.filter(rows, q.eq(q.col(rows, "a"), q.col(rows, "b")))
+			})
+		case "a fixed column named":
+			return builtOverWork((q) => {
+				const rows = q.input("rows", [
+					["a", int4],
+					["n", int4]
+				])
+				return q.filter(rows, q.eq(q.col(rows, "n"), q.lit(1, int4)))
+			})
+		case "a node of several heading groups":
+			return builtOverWork((q) => payloads(q, "keyed"))
+		case "a node reading columns from outside it":
+			return builtOverWork((q) => {
+				const region = q.b.reserve()
+				const task = q.base("Task")
+				const notes = q.base("TaskNote")
+				const ofTask = q.b.node({
+					kind: "Take",
+					input: notes,
+					orders: [
+						{ keys: Arr.map(notes.heading, (h) => ({ column: h.name, dir: "asc" as const })) }
+					],
+					bound: { kind: "literal", k: 1n },
+					correlation: [
+						{ column: "task", expr: q.outerCol(region, "id", q.column(task, "id").type) }
+					],
+					heading: notes.heading,
+					loc: undefined,
+					meta: conservativeMeta
+				})
+				return q.regionWith(
+					[
+						{ source: task, bind: { id: "id" }, constants: {} },
+						{ source: ofTask, bind: { note: "note" }, constants: {} }
+					],
+					conservativeMeta,
+					{
+						heading: { kind: "bound" },
+						id: { kind: "reserved", id: region },
+						correlated: [],
+						equalities: []
+					}
+				)
+			})
+	}
+}
+
 /**
  * Every case of `config`, each node's properties by the analysis deciding as the reference's (test/support/reference-props)
- * do, under both readings of a view's keys.
+ * do, under both readings of a view's keys. Its space is aimed: a steered case whose turn aims at a pending situation is
+ * a DAG built to reach it (oracleAim).
+ *
+ * @limitKind derived
+ * @owner test/unit/analysis/logical/props-oracle.fixtures.ts decidesAsTheReferenceOn, each of its properties' search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of one property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 1500, the rotating count the property states, unchanged; steered, one case per situation: each
+ *   steered case reaches the situation its turn aims at by construction (oracleAim, a DAG for every situation), and the
+ *   runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
+ *   situation is pending after as many steered cases as there are situations
  */
 export const decidesAsTheReferenceOn = (config: GenConfig, stated: OracleStated): Property =>
-	property.explore(queryCaseSketchGen(config), {
-		needs: {},
-		budget: { runs: 1500, steered: 1500 },
-		situations: stated.situations,
-		check: (_, c: Case<OracleFeature>) => (sketch) =>
-			Effect.sync(() => {
-				const generated = c.draw(resolveQueryCase(sketch, config))
-				agreeOn(generated.query.dag, false, c)
-				agreeOn(generated.query.dag, true, c)
-			}),
-		oracle: {
-			kind: "second-implementation",
-			name: "the reference props (test/support/reference-props), each node's from its own inputs' properties"
-		},
-		kept: stated.kept,
-		kills: stated.kills
-	})
+	property.explore(
+		aimed(
+			map(queryCaseSketchGen(config), (sketch): OracleCase => ({ kind: "generated", sketch })),
+			Arr.map(stated.situations, (situation) => [situation, oracleAim(situation)] as const)
+		),
+		{
+			needs: {},
+			budget: { runs: 1500, steered: stated.situations.length },
+			situations: stated.situations,
+			check: (_, c: Case<OracleFeature>) => (drawn) =>
+				Effect.sync(() => {
+					const dag =
+						drawn.kind === "built"
+							? drawn.dag
+							: c.draw(resolveQueryCase(drawn.sketch, config)).query.dag
+					agreeOn(dag, false, c)
+					agreeOn(dag, true, c)
+				}),
+			oracle: {
+				kind: "second-implementation",
+				name: "the reference props (test/support/reference-props), each node's from its own inputs' properties"
+			},
+			kept: stated.kept,
+			kills: stated.kills
+		}
+	)

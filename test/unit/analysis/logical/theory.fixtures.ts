@@ -1,7 +1,10 @@
 /** What the properties of theory.test.ts read: its spaces, models and helpers. */
 
 import { defined } from "@bjornpagen/testing/assert"
+import type { Reached } from "@bjornpagen/testing/features"
 import {
+	type Aimed,
+	aimed,
 	array,
 	boolean,
 	constant,
@@ -9,6 +12,8 @@ import {
 	type Gen,
 	int,
 	map,
+	shuffled,
+	subarray,
 	weighted
 } from "@bjornpagen/testing/gen"
 import type { Need } from "@bjornpagen/testing/property"
@@ -24,6 +29,7 @@ import { fixtureNeedBudget } from "#test/support/budgets.ts"
 import * as G from "#test/support/fixtures/golden/work.ts"
 import {
 	check,
+	closed,
 	closedRelation,
 	contained,
 	eq,
@@ -167,7 +173,7 @@ export const sided = (sketch: DeclaredSketch, side: string): DeclaredSketch => {
 }
 
 /** How the contained side's type is drawn against the containing side's. */
-type Pairing =
+export type Pairing =
 	| "a twin"
 	| "another typmod or refinement"
 	| "another roster"
@@ -258,7 +264,7 @@ const containedOf = (from: string, to: string) =>
  * key's values two distinct facts share; a containment's source values its target lacks, over each side's selection;
  * each kind's arm into its kind's tasks and each kind's tasks into its arm, its mirrors; Cents' values below zero.
  */
-type Facts = Readonly<Record<string, ReadonlyArray<Readonly<Record<string, unknown>>>>>
+export type Facts = Readonly<Record<string, ReadonlyArray<Readonly<Record<string, unknown>>>>>
 
 const factsOf = (facts: Facts, relation: string) => facts[relation] ?? []
 
@@ -573,3 +579,379 @@ export const idsNeed = {
 		return Effect.succeed(ids)
 	})
 } as const satisfies Need<unknown>
+
+/** A containment's two sides as the field compatibility property draws them: the containing side, how, and the other. */
+export type PairingCase = readonly [DeclaredSketch, Pairing, DeclaredSketch]
+
+/** The containing side's type, drawn and named its own, and the contained side's against it. */
+const pairingGen: Gen<PairingCase> = (source) => {
+	const a = sided(source.draw(declaredGen), "a")
+	return [a, ...source.draw(pairedGen(a))] as const
+}
+
+/** The situations the field compatibility property requires. */
+export const pairingSituations = [
+	"one carrier",
+	"another carrier",
+	"a twin",
+	"another typmod or refinement",
+	"another roster",
+	"a domain over it or its base",
+	"drawn apart"
+] as const satisfies ReadonlyArray<Reached<ClassFeature>>
+
+/** A numeric containing side, named its own. */
+const numericSide: Gen<DeclaredSketch> = map(numericGen, (desc) =>
+	sided({ desc, rosters: {} }, "a")
+)
+
+/** A closed id containing side, of a roster of its own. */
+const closedIdSide: DeclaredSketch = sided(
+	{
+		desc: { kind: "closedId", roster: "Kind", only: undefined },
+		rosters: { Kind: ["Automatic", "Manual"] }
+	},
+	"a"
+)
+
+/**
+ * Two sides that reach `feature` on every draw: a numeric side and its twin, which share a carrier; a numeric side and
+ * a uuid drawn apart, which do not; a numeric side and another numeric typmod; a closed id and its roster under
+ * another name; a numeric side and a domain over it; or a drawn side and one drawn apart.
+ */
+const pairingAim = (feature: ClassFeature): Gen<PairingCase> => {
+	switch (feature) {
+		case "one carrier":
+		case "a twin":
+			return map(numericSide, (a): PairingCase => [a, "a twin", a])
+		case "another carrier":
+			return map(numericSide, (a): PairingCase => [
+				a,
+				"drawn apart",
+				{ desc: { kind: "uuid" }, rosters: {} }
+			])
+		case "another typmod or refinement":
+			return (source) => [
+				source.draw(numericSide),
+				"another typmod or refinement",
+				{ desc: source.draw(numericGen), rosters: {} }
+			]
+		case "another roster":
+			return constant<PairingCase>([closedIdSide, "another roster", sided(closedIdSide, "b")])
+		case "a domain over it or its base":
+			return map(numericSide, (a): PairingCase => [
+				a,
+				"a domain over it or its base",
+				{
+					desc: { kind: "domain", name: "Cb", base: a.desc, predicate: undefined, facts: [] },
+					rosters: {}
+				}
+			])
+		case "drawn apart":
+			return (source) => [
+				sided(source.draw(declaredGen), "a"),
+				"drawn apart",
+				sided(source.draw(declaredGen), "b")
+			]
+	}
+}
+
+/** The field compatibility property's space: pairingGen, and a steered case aimed at a pending situation drawn at it. */
+export const pairingSpace: Aimed<PairingCase, ClassFeature> = aimed(
+	pairingGen,
+	Arr.map(pairingSituations, (feature) => [feature, pairingAim(feature)] as const)
+)
+
+/** What a case of Work's facts reaches: each law it violates, none, or several at once. */
+export type FactsFeature = LawName | "lawful" | "several at once"
+
+/** The situations the violation queries property requires. */
+export const factsSituations = [
+	"Account's key",
+	"Task's key",
+	"AutomaticTask's key",
+	"ManualTask's key",
+	"TaskNote's key",
+	"a task's account",
+	"a note's task",
+	"the Automatic arm",
+	"the Manual arm",
+	"Automatic's reverse",
+	"Manual's reverse",
+	"Cents",
+	"lawful",
+	"several at once"
+] as const satisfies ReadonlyArray<Reached<FactsFeature>>
+
+/** Work's facts: none of any relation but those `stated` gives. */
+const factsWith = (stated: Facts): Facts => ({
+	Account: [],
+	Task: [],
+	AutomaticTask: [],
+	ManualTask: [],
+	TaskNote: [],
+	...stated
+})
+
+/** One account, and one task of it of `kind`. */
+const accountTask = (kind: "Automatic" | "Manual"): Facts => ({
+	Account: [{ id: uuidOf(1), name: "acme" }],
+	Task: [{ id: uuidOf(11), account: uuidOf(1), kind }]
+})
+
+/**
+ * Facts that reach `feature` on every draw: two facts sharing a relation's key apart elsewhere; a reference its target
+ * lacks; a task of a kind its arm lacks; a negative budget; no facts; or a task whose account and whose arm are both
+ * missing.
+ */
+const factsAim = (feature: FactsFeature): Gen<Facts> => {
+	switch (feature) {
+		case "Account's key":
+			return constant(
+				factsWith({
+					Account: [
+						{ id: uuidOf(1), name: "acme" },
+						{ id: uuidOf(1), name: "beta" }
+					]
+				})
+			)
+		case "Task's key":
+			return constant(
+				factsWith({
+					Account: [{ id: uuidOf(1), name: "acme" }],
+					Task: [
+						{ id: uuidOf(11), account: uuidOf(1), kind: "Automatic" },
+						{ id: uuidOf(11), account: uuidOf(1), kind: "Manual" }
+					]
+				})
+			)
+		case "AutomaticTask's key":
+			return constant(
+				factsWith({
+					AutomaticTask: [
+						{ task: uuidOf(11), budget: 0n },
+						{ task: uuidOf(11), budget: 5n }
+					]
+				})
+			)
+		case "ManualTask's key":
+			return constant(
+				factsWith({
+					ManualTask: [
+						{ task: uuidOf(11), operator: "Ann" },
+						{ task: uuidOf(11), operator: "Bo" }
+					]
+				})
+			)
+		case "TaskNote's key":
+			return constant(
+				factsWith({
+					TaskNote: [
+						{ task: uuidOf(11), note: "a" },
+						{ task: uuidOf(11), note: "b" }
+					]
+				})
+			)
+		case "a task's account":
+			return constant(
+				factsWith({ Task: [{ id: uuidOf(11), account: uuidOf(3), kind: "Automatic" }] })
+			)
+		case "a note's task":
+			return constant(factsWith({ TaskNote: [{ task: uuidOf(14), note: "a" }] }))
+		case "the Automatic arm":
+			return constant(factsWith({ AutomaticTask: [{ task: uuidOf(11), budget: 0n }] }))
+		case "the Manual arm":
+			return constant(factsWith({ ManualTask: [{ task: uuidOf(11), operator: "Ann" }] }))
+		case "Automatic's reverse":
+			return constant(factsWith(accountTask("Automatic")))
+		case "Manual's reverse":
+			return constant(factsWith(accountTask("Manual")))
+		case "Cents":
+			return constant(
+				factsWith({
+					...accountTask("Automatic"),
+					AutomaticTask: [{ task: uuidOf(11), budget: -5n }]
+				})
+			)
+		case "lawful":
+			return constant(factsWith({}))
+		case "several at once":
+			return constant(factsWith({ Task: [{ id: uuidOf(11), account: uuidOf(3), kind: "Manual" }] }))
+	}
+}
+
+/** The violation queries property's space: factsGen, and a steered case aimed at a pending situation drawn at it. */
+export const factsSpace: Aimed<Facts, FactsFeature> = aimed(
+	factsGen,
+	Arr.map(factsSituations, (feature) => [feature, factsAim(feature)] as const)
+)
+
+/**
+ * A schema of every kind of evidence: Item, keyed by its id and by its name, holding a closed id contained in the
+ * closed relation Lookup and an owner contained in Owner, keyed by its id alone, and a check over Item's id.
+ */
+const everyEvidence: SchemaDesc = {
+	name: "Evidence",
+	relations: [
+		closed.ordered("Kind", ["Automatic", "Manual"]),
+		relation(
+			"Item",
+			{
+				id: f.uuid,
+				name: f.regex("^[a-z]{1,9}$", "u"),
+				kind: { kind: "closedId", roster: "Kind", only: undefined },
+				owner: f.uuid
+			},
+			["id"]
+		),
+		relation("Owner", { id: f.uuid }, ["id"]),
+		closedRelation(
+			"Lookup",
+			{ k: { kind: "closedId", roster: "Kind", only: undefined } },
+			["k"],
+			[{ k: "Automatic" }, { k: "Manual" }]
+		)
+	],
+	statements: [
+		key(on("Item", ["name"])),
+		contained(on("Item", ["kind"]), on("Lookup", ["k"])),
+		contained(on("Item", ["owner"]), on("Owner", ["id"])),
+		check("Checked", "Item", eq(field("id"), field("id")))
+	],
+	bases: []
+}
+
+/** The situations the evidence property requires. */
+export const evidenceSituations = [
+	"a candidate key",
+	"a primary key alone",
+	"a check",
+	"a containment into a closed relation",
+	"a committed-snapshot containment"
+] as const satisfies ReadonlyArray<Reached<EvidenceFeature>>
+
+/** A schema that reaches `feature` on every draw: everyEvidence, which holds each. */
+const evidenceAim = (feature: EvidenceFeature): Gen<SchemaDesc> => {
+	switch (feature) {
+		case "a candidate key":
+		case "a primary key alone":
+		case "a check":
+		case "a containment into a closed relation":
+		case "a committed-snapshot containment":
+			return constant(everyEvidence)
+	}
+}
+
+/** The evidence property's space: evidenceSchemaGen, and a steered case aimed at a pending situation drawn at it. */
+export const evidenceSpace: Aimed<SchemaDesc, EvidenceFeature> = aimed(
+	evidenceSchemaGen,
+	Arr.map(evidenceSituations, (feature) => [feature, evidenceAim(feature)] as const)
+)
+
+/** A schema the differential oracle draws, and a subset of its containments named immediate. */
+export type NamedCase = readonly [SchemaDesc, ReadonlyArray<LawId>]
+
+/** A schema's containment laws. */
+const containedLawsOf = (desc: SchemaDesc): ReadonlyArray<LawId> =>
+	Arr.map(
+		Arr.filter(theoryUnder(desc, noImmediate).laws, (l) => l.source.kind === "contained"),
+		(l) => l.id
+	)
+
+const namedGen: Gen<NamedCase> = (source) => {
+	const desc = source.draw(evidenceSchemaGen)
+	return [desc, source.draw(subarray(containedLawsOf(desc)))] as const
+}
+
+/** What a case of named containments reaches. */
+export type NamedFeature = "none named" | "some named"
+
+/** The situations the law specialization property requires. */
+export const namedSituations = ["none named", "some named"] as const satisfies ReadonlyArray<
+	Reached<NamedFeature>
+>
+
+/** everyEvidence's containment laws: one into a closed relation, one not. */
+const everyEvidenceContained = containedLawsOf(everyEvidence)
+
+/** A case that reaches `feature` on every draw: everyEvidence, none of its containments named, or a nonempty subset. */
+const namedAim = (feature: NamedFeature): Gen<NamedCase> => {
+	switch (feature) {
+		case "none named":
+			return constant<NamedCase>([everyEvidence, []])
+		case "some named":
+			return map(
+				shuffled(everyEvidenceContained, { min: 1, max: everyEvidenceContained.length }),
+				(named): NamedCase => [everyEvidence, named]
+			)
+	}
+}
+
+/** The law specialization property's space: namedGen, and a steered case aimed at a pending situation drawn at it. */
+export const namedSpace: Aimed<NamedCase, NamedFeature> = aimed(
+	namedGen,
+	Arr.map(namedSituations, (feature) => [feature, namedAim(feature)] as const)
+)
+
+/** A case of the law identity property: Work's statements in an order, the extras added, and where each goes. */
+export type IdentityCase = readonly [
+	ReadonlyArray<number>,
+	ReadonlyArray<number>,
+	ReadonlyArray<number>
+]
+
+const statementCount = W.WorkDesc.statements.length
+
+/** An order of Work's statement indices, of every one. */
+const orderGen = shuffled([...W.WorkDesc.statements.keys()], {
+	min: statementCount,
+	max: statementCount
+})
+
+/** Where each extra statement goes, if it is added. */
+const placesGen = array(int(0, statementCount), { min: extra.length, max: extra.length })
+
+const identityGen: Gen<IdentityCase> = (source) =>
+	[source.draw(orderGen), source.draw(subarray([...extra.keys()])), source.draw(placesGen)] as const
+
+/** What a case of the law identity property reaches. */
+export type IdentityFeature =
+	| "reordered"
+	| "an unrelated statement"
+	| "a law's statement index moved"
+
+/** The situations the law identity property requires. */
+export const identitySituations = [
+	"reordered",
+	"an unrelated statement",
+	"a law's statement index moved"
+] as const satisfies ReadonlyArray<Reached<IdentityFeature>>
+
+/** Work's statements in their own order. */
+const inOrder: ReadonlyArray<number> = [...W.WorkDesc.statements.keys()]
+
+/**
+ * A case that reaches `feature` on every draw: Work's statements reversed, nothing added; an extra added; or Account
+ * declared mutable added, which the schema orders before every statement a law comes from, so each law's statement
+ * index moves (extra).
+ */
+const identityAim = (feature: IdentityFeature): Gen<IdentityCase> => {
+	switch (feature) {
+		case "reordered":
+			return map(placesGen, (at): IdentityCase => [Arr.reverse(inOrder), [], at])
+		case "an unrelated statement":
+			return (source) => [
+				source.draw(orderGen),
+				[source.draw(int(0, extra.length - 1))],
+				source.draw(placesGen)
+			]
+		case "a law's statement index moved":
+			return map(placesGen, (at): IdentityCase => [inOrder, [1], at])
+	}
+}
+
+/** The law identity property's space: identityGen, and a steered case aimed at a pending situation drawn at it. */
+export const identitySpace: Aimed<IdentityCase, IdentityFeature> = aimed(
+	identityGen,
+	Arr.map(identitySituations, (feature) => [feature, identityAim(feature)] as const)
+)

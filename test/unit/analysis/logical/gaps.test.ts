@@ -1,7 +1,6 @@
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { assert, deepEquals, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { makeIdSupply } from "#compiler/core/ids.ts"
@@ -16,31 +15,35 @@ import {
 	admitted,
 	analyzedSoundly,
 	baseOf,
-	closedCaseGen,
 	type ClosedFeature,
+	closedSituations,
+	closedSpace,
 	closedUnder,
 	columnName,
 	type Dep,
 	genRelation,
 	headingOf,
 	holds,
-	independentFactorsGen,
 	int4,
 	int8,
 	intLiteral,
-	joinCaseGen,
 	joinDeps,
 	joinFacts,
 	type JoinFeature,
+	joinSituations,
+	joinSpace,
 	joinRegion,
 	joinSchema,
-	lateralCaseGen,
 	type LateralFeature,
+	lateralSituations,
+	lateralSpace,
 	matchDeps,
 	minimalKeysOf,
 	onlyProof,
 	projected,
 	type ProjectionFeature,
+	projectionSituations,
+	projectionSpace,
 	schemaOf,
 	statedKeys,
 	subsetsOf,
@@ -51,19 +54,25 @@ import {
  * A closed relation's columns of identical values are one class of one type, a column of distinct values is a key, and
  * every claim holds on the facts.
  *
- * Budget: 300 runs and 300 steered cases, what its suite stated before it became a property
- * (test/unit/analysis/logical/gaps.test.ts:316 at 8cad5bce, its runs and its coverage's cases).
+ * Its space is aimed (closedSpace): a steered case whose turn aims at a pending situation is drawn at it, so the
+ * steered phase reaches every situation the floor left in at most as many cases as there are situations.
+ *
+ * @limitKind derived
+ * @owner test/unit/analysis/logical/gaps.test.ts, this property's search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 300, what its suite stated before it became a property
+ *   (test/unit/analysis/logical/gaps.test.ts:316 at 8cad5bce, its runs and its coverage's cases); steered, one case
+ *   per situation: each steered case reaches the situation its turn aims at by construction (gaps.fixtures.ts
+ *   closedAim, a case for every situation), and the runner's turns aim a window's cases at distinct pending
+ *   situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there
+ *   are situations
  */
 export const aClosedRelationsColumnsOfIdenticalValuesAreOneClassOfOneTypeAColumnOfDistinctValuesIsAKeyAndEveryClaimHoldsOnTheFacts =
-	property.explore(closedCaseGen, {
+	property.explore(closedSpace, {
 		needs: {},
-		budget: { runs: 300, steered: 300 },
-		situations: [
-			"two columns of identical values",
-			"identical values under two types",
-			"a distinct column of a class of several",
-			"a class of three columns"
-		] satisfies ReadonlyArray<Reached<ClosedFeature>>,
+		budget: { runs: 300, steered: closedSituations.length },
+		situations: closedSituations,
 		check: (_, c: Case<ClosedFeature>) => (cs) =>
 			Effect.sync(() => {
 				/** Each column's values: its own, or those of the column it copies. */
@@ -153,21 +162,25 @@ export const aClosedRelationsColumnsOfIdenticalValuesAreOneClassOfOneTypeAColumn
  * A lateral source's column fixed to a region column equals that column's variable both ways, the region's keys
  * exactly its minimal keys, every claim holding on the facts.
  *
- * Budget: 300 runs and 300 steered cases, what its suite stated before it became a property
- * (test/unit/analysis/logical/gaps.test.ts:469 at 8cad5bce, its runs and its coverage's cases).
+ * Its space is aimed (lateralSpace): a steered case whose turn aims at a pending situation is drawn at it, so the
+ * steered phase reaches every situation the floor left in at most as many cases as there are situations.
+ *
+ * @limitKind derived
+ * @owner test/unit/analysis/logical/gaps.test.ts, this property's search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 300, what its suite stated before it became a property
+ *   (test/unit/analysis/logical/gaps.test.ts:469 at 8cad5bce, its runs and its coverage's cases); steered, one case
+ *   per situation: each steered case reaches the situation its turn aims at by construction (gaps.fixtures.ts
+ *   lateralAim, a case for every situation), and the runner's turns aim a window's cases at distinct pending
+ *   situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there
+ *   are situations
  */
 export const aLateralSourcesColumnFixedToARegionColumnEqualsThatColumnsVariableBothWaysTheRegionsKeysExactlyItsMinimalKeysEveryClaimHoldingOnTheFacts =
-	property.explore(lateralCaseGen, {
+	property.explore(lateralSpace, {
 		needs: {},
-		budget: { runs: 300, steered: 300 },
-		situations: [
-			"the region's column",
-			"the earlier occurrence's column",
-			"through a projection",
-			"a key of the source holding its fixed column",
-			"a key holding the fixed column's variable",
-			"a take of one row"
-		] satisfies ReadonlyArray<Reached<LateralFeature>>,
+		budget: { runs: 300, steered: lateralSituations.length },
+		situations: lateralSituations,
 		check: (_2, c: Case<LateralFeature>) => (lc) =>
 			Effect.sync(() => {
 				c.note(lc.target)
@@ -309,83 +322,91 @@ export const aLateralSourcesColumnFixedToARegionColumnEqualsThatColumnsVariableB
  * Keys of joined relations are one proof over independent factors whose choices are exactly the join's minimal keys,
  * each holding on the facts.
  *
- * Budget: 300 runs and 300 steered cases, what its suite stated before it became a property
- * (test/unit/analysis/logical/gaps.test.ts:742 at 8cad5bce, its runs and its coverage's cases).
+ * Its space is aimed (joinSpace): a steered case whose turn aims at a pending situation is drawn at it, so the
+ * steered phase reaches every situation the floor left in at most as many cases as there are situations.
+ *
+ * @limitKind derived
+ * @owner test/unit/analysis/logical/gaps.test.ts, this property's search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 300, what its suite stated before it became a property
+ *   (test/unit/analysis/logical/gaps.test.ts:742 at 8cad5bce, its runs and its coverage's cases); steered, one case
+ *   per situation: each steered case reaches the situation its turn aims at by construction (gaps.fixtures.ts
+ *   joinAim, a case for every situation), and the runner's turns aim a window's cases at distinct pending situations
+ *   (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are
+ *   situations
  */
 export const keysOfJoinedRelationsAreOneProofOverIndependentFactorsWhoseChoicesAreExactlyTheJoinsMinimalKeysEachHoldingOnTheFacts =
-	property.explore(
-		aimed(joinCaseGen(3), [["two factors of two minimal keys each", independentFactorsGen(3)]]),
-		{
-			needs: {},
-			budget: { runs: 300, steered: 300 },
-			situations: [
-				"a factor of two minimal keys",
-				"two factors of two minimal keys each",
-				"relations joined on a variable",
-				"a minimal key of several columns"
-			] satisfies ReadonlyArray<Reached<JoinFeature>>,
-			check: (_, c: Case<JoinFeature>) => (j) =>
-				Effect.sync(() => {
-					const b = new DagBuilder(makeIdSupply())
-					const region = joinRegion(b, j)
-					const analysis = analyzedSoundly(b.build([region]), joinSchema(j), joinFacts(j))
-					const proof = onlyProof(
-						defined(analysis.props.get(region), "the node's properties, kept")
-					)
-					const expected = minimalKeysOf(
-						Arr.map(region.heading, (h) => h.name),
-						joinDeps(j)
-					)
-					assert.deepEqual(statedKeys(proof), expected)
-					const factors = Arr.map(keyFactors(proof), (f) => f.length)
-					if (Arr.some(factors, (n) => n > 1)) {
-						c.note("a factor of two minimal keys")
-					}
-					if (Arr.filter(factors, (n) => n > 1).length > 1) {
-						c.note("two factors of two minimal keys each")
-					}
-					if (
-						new Set(Arr.flatMap(j.matched, (m) => m.bindings)).size <
-						Arr.reduce(j.matched, 0, (n, m) => n + m.width)
-					) {
-						c.note("relations joined on a variable")
-					}
-					if (Arr.some(expected, Str.includes(","))) {
-						c.note("a minimal key of several columns")
-					}
-				}),
-			oracle: {
-				kind: "second-implementation",
-				name: "every subset of the region's variables closed under each relation's keys, and the reference evaluator"
-			},
-			kept: [],
-			kills: [
-				{
-					file: "packages/engine/src/logical/props.ts",
-					original: "\t\t\t\t\t\tothers.map((other) => alternativeOf(other, factor, before))",
-					replacement: "\t\t\t\t\t\t[]",
-					why: "A key factor states no alternative of its chosen key (logical/props.ts finish); the joined keys search fails."
+	property.explore(joinSpace, {
+		needs: {},
+		budget: { runs: 300, steered: joinSituations.length },
+		situations: joinSituations,
+		check: (_, c: Case<JoinFeature>) => (j) =>
+			Effect.sync(() => {
+				const b = new DagBuilder(makeIdSupply())
+				const region = joinRegion(b, j)
+				const analysis = analyzedSoundly(b.build([region]), joinSchema(j), joinFacts(j))
+				const proof = onlyProof(defined(analysis.props.get(region), "the node's properties, kept"))
+				const expected = minimalKeysOf(
+					Arr.map(region.heading, (h) => h.name),
+					joinDeps(j)
+				)
+				assert.deepEqual(statedKeys(proof), expected)
+				const factors = Arr.map(keyFactors(proof), (f) => f.length)
+				if (Arr.some(factors, (n) => n > 1)) {
+					c.note("a factor of two minimal keys")
 				}
-			]
-		}
-	)
+				if (Arr.filter(factors, (n) => n > 1).length > 1) {
+					c.note("two factors of two minimal keys each")
+				}
+				if (
+					new Set(Arr.flatMap(j.matched, (m) => m.bindings)).size <
+					Arr.reduce(j.matched, 0, (n, m) => n + m.width)
+				) {
+					c.note("relations joined on a variable")
+				}
+				if (Arr.some(expected, Str.includes(","))) {
+					c.note("a minimal key of several columns")
+				}
+			}),
+		oracle: {
+			kind: "second-implementation",
+			name: "every subset of the region's variables closed under each relation's keys, and the reference evaluator"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/logical/props.ts",
+				original: "\t\t\t\t\t\tothers.map((other) => alternativeOf(other, factor, before))",
+				replacement: "\t\t\t\t\t\t[]",
+				why: "A key factor states no alternative of its chosen key (logical/props.ts finish); the joined keys search fails."
+			}
+		]
+	})
 
 /**
  * Projections of a join determine exactly what the join determines among their columns, a dependency through a dropped
  * column included.
  *
- * Budget: 300 runs and 300 steered cases, what its suite stated before it became a property
- * (test/unit/analysis/logical/gaps.test.ts:810 at 8cad5bce, its runs and its coverage's cases).
+ * Its space is aimed (projectionSpace): a steered case whose turn aims at a pending situation is drawn at it, so the
+ * steered phase reaches every situation the floor left in at most as many cases as there are situations.
+ *
+ * @limitKind derived
+ * @owner test/unit/analysis/logical/gaps.test.ts, this property's search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 300, what its suite stated before it became a property
+ *   (test/unit/analysis/logical/gaps.test.ts:810 at 8cad5bce, its runs and its coverage's cases); steered, one case
+ *   per situation: each steered case reaches the situation its turn aims at by construction (gaps.fixtures.ts
+ *   projectionAim, a case for every situation), and the runner's turns aim a window's cases at distinct pending
+ *   situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there
+ *   are situations
  */
 export const projectionsOfAJoinDetermineExactlyWhatTheJoinDeterminesAmongTheirColumnsADependencyThroughADroppedColumnIncluded =
-	property.explore(joinCaseGen(3), {
+	property.explore(projectionSpace, {
 		needs: {},
-		budget: { runs: 300, steered: 300 },
-		situations: [
-			"a dependency only a dropped column carries, from no key",
-			"two stacked projections dropping columns",
-			"a key of the projection narrower than its heading"
-		] satisfies ReadonlyArray<Reached<ProjectionFeature>>,
+		budget: { runs: 300, steered: projectionSituations.length },
+		situations: projectionSituations,
 		check: (_, c: Case<ProjectionFeature>) => (j) =>
 			Effect.sync(() => {
 				const b = new DagBuilder(makeIdSupply())

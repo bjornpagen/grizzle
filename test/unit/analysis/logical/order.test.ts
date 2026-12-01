@@ -8,9 +8,10 @@ import { succeeded } from "#test/support/assert.ts"
 import { Ir } from "#test/support/fixtures/ir/build.ts"
 import * as W from "#test/support/fixtures/ir/work.ts"
 import {
-	caseGen,
 	keysOf,
 	type OrderFeature,
+	orderSituations,
+	orderSpace,
 	payloadForms,
 	payloads,
 	rowsOf,
@@ -28,24 +29,24 @@ import {
  * Completing an order is the policy's completion: the user's fields up to their first prefix that holds a key, the least
  * narrower key, or the heading.
  *
- * Budget: 3000 runs and 3000 steered cases, what its suite stated before it became a property
- * (test/unit/analysis/logical/order.test.ts:309 at 8cad5bce, its runs and its coverage's cases).
+ * Its space is aimed (orderSpace): a steered case whose turn aims at a pending situation is drawn at it, so the
+ * steered phase reaches every situation the floor left in at most as many cases as there are situations.
+ *
+ * @limitKind derived
+ * @owner test/unit/analysis/logical/order.test.ts's completion property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 3000, what its suite stated before it became a property
+ *   (test/unit/analysis/logical/order.test.ts:309 at 8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (order.fixtures.ts orderAim, a subject, keys, fixed columns and user order for every situation), and
+ *   the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
+ *   situation is pending after as many steered cases as there are situations
  */
 export const completingAnOrderIsThePolicysCompletionTheUsersFieldsTheLeastNarrowerKeyOrTheHeading =
-	property.explore(caseGen, {
+	property.explore(orderSpace, {
 		needs: {},
-		budget: { runs: 3000, steered: 3000 },
-		situations: [
-			"refused MalformedDescription",
-			"refused UnsupportedOperation",
-			"an order stated over a column of no order",
-			"a tie broken by an unordered closed id",
-			"total as stated",
-			"completed by a narrower key",
-			"completed by the heading",
-			"a fixed column skipped",
-			"the empty heading"
-		] satisfies ReadonlyArray<Reached<OrderFeature>>,
+		budget: { runs: 3000, steered: orderSituations.length },
+		situations: orderSituations,
 		check:
 			(_, c: Case<OrderFeature>) =>
 			({ subject: s, user, rows, kindOf }) =>

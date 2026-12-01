@@ -2,7 +2,8 @@
 
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { defined } from "@bjornpagen/testing/assert"
-import { array, element, type Gen, int, map } from "@bjornpagen/testing/gen"
+import type { Reached } from "@bjornpagen/testing/features"
+import { type Aimed, aimed, array, element, type Gen, int, map } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Order } from "effect"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { type Direction, directions } from "#compiler/core/order.ts"
@@ -219,6 +220,12 @@ interface CaseDraw {
 const kindGen: Gen<ColumnKind> = (source) =>
 	source.draw(int(0, 3)) < 3 ? "integer" : source.draw(element(columnKinds))
 
+/** A case's drawn rows: up to six of four values each, read under any subject. */
+const rowsGen: Gen<CaseDraw["rows"]> = array(array(int(0, 2), { min: 4, max: 4 }), {
+	min: 0,
+	max: 6
+})
+
 const caseDrawGen: Gen<CaseDraw> = (source) => ({
 	width: source.draw(int(0, 4)),
 	kinds: [source.draw(kindGen), source.draw(kindGen), source.draw(kindGen), source.draw(kindGen)],
@@ -234,10 +241,11 @@ const caseDrawGen: Gen<CaseDraw> = (source) => ({
 			{ min: 0, max: 3 }
 		)
 	),
-	rows: source.draw(array(array(int(0, 2), { min: 4, max: 4 }), { min: 0, max: 6 }))
+	rows: source.draw(rowsGen)
 })
 
-export const caseGen = map(caseDrawGen, (c) => {
+/** A drawn case read as a subject, a user order, its rows and its columns' kinds. */
+const caseOf = (c: CaseDraw) => {
 	const heading: ReadonlyArray<string> = names.slice(0, c.width)
 	/** Each column's class: the columns its links join it to, in heading order. */
 	const root = (i: number): number => {
@@ -271,7 +279,9 @@ export const caseGen = map(caseDrawGen, (c) => {
 		)
 	)
 	return { subject: s, user, rows, kindOf }
-})
+}
+
+export const caseGen = map(caseDrawGen, caseOf)
 
 /**
  * The rows of a relation the subject describes: distinct, every key unique, every fixed column one value, the columns
@@ -489,3 +499,71 @@ export const users: Arr.NonEmptyReadonlyArray<ReadonlyArray<OrderKey>> = [
  * order needs the group's own fields.
  */
 export type UnionFeature = `${Wrapper} ${Payloads}`
+
+/** The situations the completion property requires. */
+export const orderSituations = [
+	"refused MalformedDescription",
+	"refused UnsupportedOperation",
+	"an order stated over a column of no order",
+	"a tie broken by an unordered closed id",
+	"total as stated",
+	"completed by a narrower key",
+	"completed by the heading",
+	"a fixed column skipped",
+	"the empty heading"
+] as const satisfies ReadonlyArray<Reached<OrderFeature>>
+
+/** Integer columns, each its own class: the case parts an aim fixes and the property's notes do not read. */
+const plainParts = {
+	kinds: ["integer", "integer", "integer", "integer"],
+	links: [0, 1, 2, 3],
+	keys: [],
+	fixed: 0,
+	user: []
+} as const satisfies Omit<CaseDraw, "width" | "rows">
+
+/** A case of these parts, its rows drawn. */
+const casesOf =
+	(parts: Omit<CaseDraw, "rows">): Gen<ReturnType<typeof caseOf>> =>
+	(source) =>
+		caseOf({ ...parts, rows: source.draw(rowsGen) })
+
+/**
+ * A space that reaches `feature` on every draw: its subject, keys, fixed columns and user order fixed where the policy's
+ * verdict is decided, its rows drawn.
+ */
+const orderAim = (feature: (typeof orderSituations)[number]): Gen<ReturnType<typeof caseOf>> => {
+	switch (feature) {
+		case "refused MalformedDescription":
+			return casesOf({ ...plainParts, width: 1, user: [{ column: 4, dir: "asc" }] })
+		case "refused UnsupportedOperation":
+		case "an order stated over a column of no order":
+			return casesOf({
+				...plainParts,
+				width: 1,
+				kinds: ["set", "integer", "integer", "integer"],
+				user: [{ column: 0, dir: "asc" }]
+			})
+		case "a tie broken by an unordered closed id":
+			return casesOf({
+				...plainParts,
+				width: 1,
+				kinds: ["unordered closed id", "integer", "integer", "integer"]
+			})
+		case "total as stated":
+		case "the empty heading":
+			return casesOf({ ...plainParts, width: 0 })
+		case "completed by a narrower key":
+			return casesOf({ ...plainParts, width: 2, keys: [1] })
+		case "completed by the heading":
+			return casesOf({ ...plainParts, width: 1 })
+		case "a fixed column skipped":
+			return casesOf({ ...plainParts, width: 1, fixed: 1 })
+	}
+}
+
+/** The completion property's space: caseGen, and a steered case whose turn aims at a pending situation drawn at it. */
+export const orderSpace: Aimed<ReturnType<typeof caseOf>, OrderFeature> = aimed(
+	caseGen,
+	Arr.map(orderSituations, (feature) => [feature, orderAim(feature)] as const)
+)

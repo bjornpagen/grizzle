@@ -2,7 +2,10 @@
 
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { defined } from "@bjornpagen/testing/assert"
+import type { Reached } from "@bjornpagen/testing/features"
 import {
+	type Aimed,
+	aimed,
 	array,
 	boolean,
 	constant,
@@ -78,7 +81,7 @@ export type KeysFeature =
  * A drawn heading: each class's size, a position key per column ordering the heading, and the columns a projection
  * keeps.
  */
-interface Classed {
+export interface Classed {
 	readonly sizes: ReadonlyArray<number>
 	readonly positions: ReadonlyArray<number>
 	/** Per column, whether the projection keeps it beyond the one column of each class it always keeps. */
@@ -121,14 +124,14 @@ export const int4 = plainType("int4")
  */
 
 /** A drawn arm: per column the input column its output copies, as an index wrapped below the column's own. */
-interface UnionArm {
+export interface UnionArm {
 	readonly copies: ReadonlyArray<number>
 	readonly equalities: ReadonlyArray<readonly [number, number]>
 	/** Whether the arm groups its filtered rows by every column before it projects them. */
 	readonly grouped: boolean
 }
 
-interface UnionCase {
+export interface UnionCase {
 	readonly width: number
 	readonly arms: ReadonlyArray<UnionArm>
 }
@@ -207,7 +210,7 @@ const mappingGen: Gen<Mapping> = oneOf<Mapping>([
 ])
 
 /** The first arm's mapping and the others'. */
-type Mappings = readonly [Mapping, ReadonlyArray<Mapping>]
+export type Mappings = readonly [Mapping, ReadonlyArray<Mapping>]
 
 export const mappingsGen: Gen<Mappings> = (source) => [
 	source.draw(mappingGen),
@@ -328,7 +331,7 @@ const DoublyDesc: SchemaDesc = decodedSchema({
 	bases: []
 })
 
-const doublyModel = (): SchemaModel => new SchemaModel(ownedFixture(DoublyDesc), {})
+export const doublyModel = (): SchemaModel => new SchemaModel(ownedFixture(DoublyDesc), {})
 
 /** The keys of Doubly, either of which a case binds or copies. */
 const doublyKeys = ["id", "n"] as const
@@ -390,3 +393,223 @@ export const doublyDag = (c: DoublyCase): ValidDag => {
 		}
 	}
 }
+
+/** The situations the minimal keys property requires. */
+export const tableSituations = [
+	"one minimal key",
+	"several minimal keys",
+	"a minimal key of several columns"
+] as const satisfies ReadonlyArray<Reached<KeysFeature>>
+
+/**
+ * A table that reaches `feature` on every draw: of no dependency, its one minimal key the whole heading, of one column
+ * or of several; or where its first and its second column each determine every column, its minimal keys those two.
+ */
+const tableAim = (feature: KeysFeature): Gen<Table> => {
+	switch (feature) {
+		case "one minimal key":
+			return map(int(1, 6), (width): Table => ({ width, dependencies: [] }))
+		case "a minimal key of several columns":
+			return map(int(2, 6), (width): Table => ({ width, dependencies: [] }))
+		case "several minimal keys":
+			return map(int(2, 6), (width): Table => ({
+				width,
+				dependencies: [
+					{ from: 1, to: 2 ** width - 1 },
+					{ from: 2, to: 2 ** width - 1 }
+				]
+			}))
+	}
+}
+
+/** The minimal keys property's space: tableGen, and a steered case whose turn aims at a pending situation drawn at it. */
+export const tableSpace: Aimed<Table, KeysFeature> = aimed(
+	tableGen,
+	Arr.map(tableSituations, (feature) => [feature, tableAim(feature)] as const)
+)
+
+/** The situations the class keys property requires. */
+export const classedSituations = [
+	"eight or more classes of several columns",
+	"a class of three columns",
+	"a column of no other's class",
+	"a projection dropping a class's first column"
+] as const satisfies ReadonlyArray<Reached<ClassFeature>>
+
+/** A heading of the classes `first` sizes, then of drawn ones, its positions, kept columns and projection drawn. */
+const classedAfter =
+	(first: ReadonlyArray<number>): Gen<Classed> =>
+	(source) => {
+		const sizes = [...first, ...source.draw(array(int(1, 3), { min: 0, max: 12 - first.length }))]
+		const width = Arr.reduce(sizes, 0, (n, size) => n + size)
+		return {
+			sizes,
+			positions: source.draw(array(int(0, 2 ** 31 - 1), { min: width, max: width })),
+			kept: source.draw(array(boolean, { min: width, max: width })),
+			projected: source.draw(boolean)
+		}
+	}
+
+/**
+ * A heading that reaches `feature` on every draw: eight to twelve classes of two or three columns; a class of three, or
+ * of one, first; or a projected class of two whose second column comes first in the heading and neither of which the
+ * projection keeps beyond the class's declared first, so the projection drops the class's first column in heading
+ * order.
+ */
+const classedAim = (feature: ClassFeature): Gen<Classed> => {
+	switch (feature) {
+		case "eight or more classes of several columns":
+			return (source) => {
+				const sizes = source.draw(array(int(2, 3), { min: 8, max: 12 }))
+				const width = Arr.reduce(sizes, 0, (n, size) => n + size)
+				return {
+					sizes,
+					positions: source.draw(array(int(0, 2 ** 31 - 1), { min: width, max: width })),
+					kept: source.draw(array(boolean, { min: width, max: width })),
+					projected: source.draw(boolean)
+				}
+			}
+		case "a class of three columns":
+			return classedAfter([3])
+		case "a column of no other's class":
+			return classedAfter([1])
+		case "a projection dropping a class's first column":
+			return (source) => {
+				const rest = source.draw(array(int(1, 3), { min: 0, max: 11 }))
+				const width = Arr.reduce(rest, 0, (n, size) => n + size)
+				return {
+					sizes: [2, ...rest],
+					positions: [1, 0, ...source.draw(array(int(2, 2 ** 31 - 1), { min: width, max: width }))],
+					kept: [false, false, ...source.draw(array(boolean, { min: width, max: width }))],
+					projected: true
+				}
+			}
+	}
+}
+
+/** The class keys property's space: classedGen, and a steered case whose turn aims at a pending situation drawn at it. */
+export const classedSpace: Aimed<Classed, ClassFeature> = aimed(
+	classedGen,
+	Arr.map(classedSituations, (feature) => [feature, classedAim(feature)] as const)
+)
+
+/** The situations the union class keys property requires. */
+export const unionSituations = [
+	"an equality every arm holds",
+	"an equality some arm lacks",
+	"an equality every arm holds by copying one column",
+	"an equality every arm holds by its filter",
+	"an equality every arm holds through its group",
+	"three arms"
+] as const satisfies ReadonlyArray<Reached<UnionFeature>>
+
+/** An arm over two columns whose second output copies the first input column. */
+const copyingArm: UnionArm = { copies: [0, 0], equalities: [], grouped: false }
+
+/** An arm over two columns, each output its own input, its filter stating them equal, grouped or not. */
+const filteringArm = (grouped: boolean): UnionArm => ({
+	copies: [0, 1],
+	equalities: [[0, 1]],
+	grouped
+})
+
+/** An arm over two columns, each output its own input, none equal. */
+const apartArm: UnionArm = { copies: [0, 1], equalities: [], grouped: false }
+
+/**
+ * A union that reaches `feature` on every draw, over two columns: every arm copying one column into both; one arm
+ * copying it and one keeping the columns apart; every arm's filter stating them equal, every arm grouped or not; or
+ * three arms.
+ */
+const unionAim = (feature: UnionFeature): Gen<UnionCase> => {
+	switch (feature) {
+		case "an equality every arm holds":
+		case "an equality every arm holds by copying one column":
+			return constant({ width: 2, arms: [copyingArm, copyingArm] })
+		case "an equality some arm lacks":
+			return constant({ width: 2, arms: [copyingArm, apartArm] })
+		case "an equality every arm holds by its filter":
+			return constant({ width: 2, arms: [filteringArm(false), filteringArm(false)] })
+		case "an equality every arm holds through its group":
+			return constant({ width: 2, arms: [filteringArm(true), filteringArm(true)] })
+		case "three arms":
+			return constant({ width: 2, arms: [apartArm, apartArm, apartArm] })
+	}
+}
+
+/** The union class keys property's space: unionCaseGen, and a steered case aimed at a pending situation drawn at it. */
+export const unionSpace: Aimed<UnionCase, UnionFeature> = aimed(
+	unionCaseGen,
+	Arr.map(unionSituations, (feature) => [feature, unionAim(feature)] as const)
+)
+
+/** The situations the forged union equalities property requires. */
+export const forgeSituations = [
+	"every arm makes b equal to a",
+	"an arm shifts",
+	"arms shifting by different amounts",
+	"an equality through a filter",
+	"three arms"
+] as const satisfies ReadonlyArray<Reached<ForgeFeature>>
+
+const copy: Mapping = { kind: "copy" }
+
+const shift = (by: number): Mapping => ({ kind: "shift", by })
+
+/**
+ * Mappings that reach `feature` on every draw: two copies; a shift beside a copy; shifts by two amounts; a filter
+ * beside a copy; or three copies.
+ */
+const forgeAim = (feature: ForgeFeature): Gen<Mappings> => {
+	switch (feature) {
+		case "every arm makes b equal to a":
+			return constant([copy, [copy]])
+		case "an arm shifts":
+			return map(int(1, 3), (by): Mappings => [shift(by), [copy]])
+		case "arms shifting by different amounts":
+			return constant([shift(1), [shift(2)]])
+		case "an equality through a filter":
+			return constant([{ kind: "filtered" }, [copy]])
+		case "three arms":
+			return constant([copy, [copy, copy]])
+	}
+}
+
+/** The forged equalities property's space: mappingsGen, and a steered case aimed at a pending situation drawn at it. */
+export const forgeSpace: Aimed<Mappings, ForgeFeature> = aimed(
+	mappingsGen,
+	Arr.map(forgeSituations, (feature) => [feature, forgeAim(feature)] as const)
+)
+
+/** What a keeping case reaches: a region binding every column, and each filter and semi-join of its chain. */
+export type KeepingFeature = "a region binding every column" | "a filter" | "a semi-join"
+
+/** The situations the kept parameter facts property requires. */
+export const keepingSituations = [
+	"a region binding every column",
+	"a filter",
+	"a semi-join"
+] as const satisfies ReadonlyArray<Reached<KeepingFeature>>
+
+/** A keeping that reaches `feature` on every draw: over a region, or a chain that begins with a filter or a semi-join. */
+const keepingAim = (feature: KeepingFeature): Gen<Keeping> => {
+	switch (feature) {
+		case "a region binding every column":
+			return (source) => ({
+				region: true,
+				filters: source.draw(array(boolean, { min: 1, max: 3 }))
+			})
+		case "a filter":
+		case "a semi-join":
+			return (source) => ({
+				region: source.draw(boolean),
+				filters: [feature === "a filter", ...source.draw(array(boolean, { min: 0, max: 2 }))]
+			})
+	}
+}
+
+/** The kept facts property's space: keepingGen, and a steered case aimed at a pending situation drawn at it. */
+export const keepingSpace: Aimed<Keeping, KeepingFeature> = aimed(
+	keepingGen,
+	Arr.map(keepingSituations, (feature) => [feature, keepingAim(feature)] as const)
+)

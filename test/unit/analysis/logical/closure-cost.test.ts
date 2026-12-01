@@ -65,7 +65,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { finite, int } from "@bjornpagen/testing/gen"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order, String as Str } from "effect"
+import { Array as Arr, Effect, String as Str } from "effect"
 import { analyzePhysical, type PhysicalEnv, unplaced } from "#compiler/analysis/physical/analyze.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import type { ValidDag } from "#compiler/ir/rel.ts"
@@ -103,6 +103,8 @@ import {
 	type ClosureFeature,
 	closedMask,
 	closedTable,
+	closureSituations,
+	closureSpace,
 	columnsIn,
 	columnsOf,
 	type CyclePoint,
@@ -113,18 +115,21 @@ import {
 	type InterningFeature,
 	interning,
 	keySearchSites,
-	namedStartGen,
 	namingOf,
 	type NamingFeature,
+	namingSituations,
+	namingSpace,
 	passClosure,
 	type ReadingFeature,
 	type ReadingPoint,
 	readingQuery,
 	readings,
 	type SharedFeature,
-	sharedStartsGen,
+	sharedSituations,
+	sharedSpace,
 	type StagedFeature,
-	stagedStartGen,
+	stagedSituations,
+	stagedSpace,
 	targetSites,
 	redundantTable,
 	insideRecord,
@@ -137,7 +142,6 @@ import {
 	taskReading,
 	twoWordSets,
 	sizeOfMask,
-	startedGen,
 	visitSites
 } from "#test/unit/analysis/logical/closure-cost.fixtures.ts"
 import { productOf } from "#test/unit/analysis/logical/join-cost.fixtures.ts"
@@ -147,17 +151,25 @@ import type { Table } from "#test/unit/analysis/logical/keys.fixtures.ts"
  * A closure fires each row as passes over the table in table order would, and visits each at most once: each column by
  * the passes' row, in the passes' order, a row visited once its determinants are reached, never in a pass that cannot
  * fire it.
+ *
+ * Its space is aimed (closureSpace): a steered case whose turn aims at a pending situation is drawn at it, so the
+ * steered phase reaches every situation the floor left in at most as many cases as there are situations.
+ *
+ * @limitKind derived
+ * @owner test/unit/analysis/logical/closure-cost.test.ts, this property's search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 300, the rotating count the property states, unchanged; steered, one case per situation: each
+ *   steered case reaches the situation its turn aims at by construction (closure-cost.fixtures.ts closureAim, a case
+ *   for every situation), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
+ *   features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const aClosureFiresEachRowAsPassesInTableOrderWouldVisitingEachAtMostOnce = property.explore(
-	startedGen,
+	closureSpace,
 	{
 		needs: {},
-		budget: { runs: 300, steered: 300 },
-		situations: [
-			"a closure that adds nothing",
-			"a closure of three passes or more",
-			"a dependency that never fires"
-		] satisfies ReadonlyArray<Reached<ClosureFeature>>,
+		budget: { runs: 300, steered: closureSituations.length },
+		situations: closureSituations,
 		check:
 			(_, c: Case<ClosureFeature>) =>
 			({ table, start }) =>
@@ -231,83 +243,96 @@ export const aClosureFiresEachRowAsPassesInTableOrderWouldVisitingEachAtMostOnce
  * A closure that names values names and fires as passes in table order would: each row asked at its turn once its
  * determinants are reached, and asked again once a value is named, so every value, each column's row and the order are
  * the passes'.
+ *
+ * Its space is aimed (namingSpace): a steered case whose turn aims at a pending situation is drawn at it, so the
+ * steered phase reaches every situation the floor left in at most as many cases as there are situations.
+ *
+ * @limitKind derived
+ * @owner test/unit/analysis/logical/closure-cost.test.ts, this property's search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 300, the rotating count the property states, unchanged; steered, one case per situation: each
+ *   steered case reaches the situation its turn aims at by construction (closure-cost.fixtures.ts namingAim, a case
+ *   for every situation), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
+ *   features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
-export const aNamingClosureNamesAndFiresAsPassesInTableOrderWould = property.explore(
-	namedStartGen,
-	{
-		needs: {},
-		budget: { runs: 300, steered: 300 },
-		situations: [
-			"a row asked again once a value is named",
-			"a value named",
-			"a column reached by a row that names nothing"
-		] satisfies ReadonlyArray<Reached<NamingFeature>>,
-		check:
-			(_, c: Case<NamingFeature>) =>
-			({ table, start, sources }) =>
-				Effect.sync(() => {
-					const attributes = attributesOver(columnsOf(table), [])
-					const rows = rowsOf(attributes, dependenciesOf(table))
-					const reached = closure(
-						rows,
-						bitsOf(attributes, columnsIn(table, start)),
-						namingOf(rows, sources)
-					)
-					const passes = passClosure(table, start, sources)
-					assert.deepEqual<ReadonlyArray<number>>(
-						reached.sequence,
-						passes.sequence,
-						"the columns, in the passes' order"
-					)
-					assert.deepEqual<ReadonlyArray<number>>(
-						[...reached.by],
-						passes.by,
-						"each column by the passes' row"
-					)
-					assert.deepEqual(reached.fired, passes.fired, "the rows that fired, in the passes' order")
-					assertThat([...reached.named], setOf([...passes.named]), "every value the passes name")
-					if (passes.askedAgain) {
-						c.note("a row asked again once a value is named")
-					}
-					if (passes.named.size > 0) {
-						c.note("a value named")
-					}
-					if (Arr.some(passes.sequence, (p) => !passes.named.has(p) && (start & (1 << p)) === 0)) {
-						c.note("a column reached by a row that names nothing")
-					}
-				}),
-		oracle: {
-			kind: "second-implementation",
-			name: "a round of namings and a round of every row, each passing over the dependencies in table order until a pass adds nothing"
-		},
-		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/logical/closure.ts",
-				original: "\t\t\t\t\tmarks[j] = (marks[j] ?? 0) & ~askedMark",
-				replacement: "\t\t\t\t\tmarks[j] = marks[j] ?? 0",
-				why: "A row asked before a value it copies was named is never asked again (logical/closure.ts closure); the naming property fails."
-			}
-		]
-	}
-)
+export const aNamingClosureNamesAndFiresAsPassesInTableOrderWould = property.explore(namingSpace, {
+	needs: {},
+	budget: { runs: 300, steered: namingSituations.length },
+	situations: namingSituations,
+	check:
+		(_, c: Case<NamingFeature>) =>
+		({ table, start, sources }) =>
+			Effect.sync(() => {
+				const attributes = attributesOver(columnsOf(table), [])
+				const rows = rowsOf(attributes, dependenciesOf(table))
+				const reached = closure(
+					rows,
+					bitsOf(attributes, columnsIn(table, start)),
+					namingOf(rows, sources)
+				)
+				const passes = passClosure(table, start, sources)
+				assert.deepEqual<ReadonlyArray<number>>(
+					reached.sequence,
+					passes.sequence,
+					"the columns, in the passes' order"
+				)
+				assert.deepEqual<ReadonlyArray<number>>(
+					[...reached.by],
+					passes.by,
+					"each column by the passes' row"
+				)
+				assert.deepEqual(reached.fired, passes.fired, "the rows that fired, in the passes' order")
+				assertThat([...reached.named], setOf([...passes.named]), "every value the passes name")
+				if (passes.askedAgain) {
+					c.note("a row asked again once a value is named")
+				}
+				if (passes.named.size > 0) {
+					c.note("a value named")
+				}
+				if (Arr.some(passes.sequence, (p) => !passes.named.has(p) && (start & (1 << p)) === 0)) {
+					c.note("a column reached by a row that names nothing")
+				}
+			}),
+	oracle: {
+		kind: "second-implementation",
+		name: "a round of namings and a round of every row, each passing over the dependencies in table order until a pass adds nothing"
+	},
+	kept: [],
+	kills: [
+		{
+			file: "packages/engine/src/logical/closure.ts",
+			original: "\t\t\t\t\tmarks[j] = (marks[j] ?? 0) & ~askedMark",
+			replacement: "\t\t\t\t\tmarks[j] = marks[j] ?? 0",
+			why: "A row asked before a value it copies was named is never asked again (logical/closure.ts closure); the naming property fails."
+		}
+	]
+})
 
 /**
  * Every closure over one table answers as a closure of a table of its own: the table keeps one set of buffers for its
  * closures (logical/closure.ts Rows buffers), each closure setting back the rows it touched when it ends, so over a
  * table closed from several starts in turn, each with its naming or with none, every closure's columns, rows, order and
  * values are the passes'.
+ *
+ * Its space is aimed (sharedSpace): a steered case whose turn aims at a pending situation is drawn at it, so the
+ * steered phase reaches every situation the floor left in at most as many cases as there are situations.
+ *
+ * @limitKind derived
+ * @owner test/unit/analysis/logical/closure-cost.test.ts, this property's search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 300, the rotating count the property states, unchanged; steered, one case per situation: each
+ *   steered case reaches the situation its turn aims at by construction (closure-cost.fixtures.ts sharedAim, a case
+ *   for every situation), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
+ *   features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const everyClosureOverOneTableAnswersAsAClosureOfATableOfItsOwn = property.explore(
-	sharedStartsGen,
+	sharedSpace,
 	{
 		needs: {},
-		budget: { runs: 300, steered: 300 },
-		situations: [
-			"a named closure after an unnamed one",
-			"a closure after one that reached every column",
-			"a closure that fires a row the one before it spent"
-		] satisfies ReadonlyArray<Reached<SharedFeature>>,
+		budget: { runs: 300, steered: sharedSituations.length },
+		situations: sharedSituations,
 		check:
 			(_, c: Case<SharedFeature>) =>
 			({ table, sources, starts }) =>
@@ -342,17 +367,7 @@ export const everyClosureOverOneTableAnswersAsAClosureOfATableOfItsOwn = propert
 							`${at}: each column's row`
 						)
 						assert.deepEqual(reached.fired, passes.fired, `${at}: the rows that fired`)
-						assert.deepEqual(
-							Arr.sort(
-								[...reached.named],
-								Order.mapInput(Order.Number, ([p]: readonly [number, number]) => p)
-							),
-							Arr.sort(
-								[...passes.named],
-								Order.mapInput(Order.Number, ([p]: readonly [number, number]) => p)
-							),
-							`${at}: the values named`
-						)
+						assertThat([...reached.named], setOf([...passes.named]), `${at}: the values named`)
 						if (before !== undefined) {
 							if (named && !before.named) {
 								c.note("a named closure after an unnamed one")
@@ -394,17 +409,25 @@ export const everyClosureOverOneTableAnswersAsAClosureOfATableOfItsOwn = propert
  * drawn table whose every row holds through one of three stages, a closure of the table through a stage reaches,
  * fires and orders as the passes over the table of those rows alone, the rows of its stage or of a less demanding one,
  * would, so a row of a more demanding stage never fires.
+ *
+ * Its space is aimed (stagedSpace): a steered case whose turn aims at a pending situation is drawn at it, so the
+ * steered phase reaches every situation the floor left in at most as many cases as there are situations.
+ *
+ * @limitKind derived
+ * @owner test/unit/analysis/logical/closure-cost.test.ts, this property's search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 300, the rotating count the property states, unchanged; steered, one case per situation: each
+ *   steered case reaches the situation its turn aims at by construction (closure-cost.fixtures.ts stagedAim, a case
+ *   for every situation), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
+ *   features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const aClosureThroughAStageReadsTheRowsHoldingThroughItAlone = property.explore(
-	stagedStartGen,
+	stagedSpace,
 	{
 		needs: {},
-		budget: { runs: 300, steered: 300 },
-		situations: [
-			"a row a stage does not admit that the whole table fires",
-			"a stage admitting every row",
-			"a row of the stage itself that fires"
-		] satisfies ReadonlyArray<Reached<StagedFeature>>,
+		budget: { runs: 300, steered: stagedSituations.length },
+		situations: stagedSituations,
 		check:
 			(_, c: Case<StagedFeature>) =>
 			({ table, start, stages, through }) =>
@@ -978,7 +1001,12 @@ export const aCompilesLaterAnalysisOfASharedSubDagReadsItsRecordAndWalksNoneOfIt
 			Effect.gen(function* () {
 				c.note(step === 2 ? "from n = 4" : "from n = 6")
 				const counted = new Map<number, number>()
-				for (const n of [2 * step, 4 * step, 6 * step]) {
+				/**
+				 * The chain sizes counted, the least twice, its second count the one kept: what a process does once, whatever
+				 * the chain (a module's first call), is no call of a later analysis, so no counted size pays it.
+				 */
+				const sizes = [2 * step, 2 * step, 4 * step, 6 * step]
+				for (const n of sizes) {
 					const { shared, inner, queries } = sharedChain(n)
 					const analyses = new SharedAnalyses(checkerEvidence, (node) => node === shared)
 					const first = succeeded(

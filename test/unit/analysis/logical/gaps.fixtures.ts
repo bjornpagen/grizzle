@@ -2,8 +2,19 @@
 
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
-import { array, boolean, constant, type Gen, int, weighted } from "@bjornpagen/testing/gen"
-import { Array as Arr, Order, Record as Rec } from "effect"
+import type { Reached } from "@bjornpagen/testing/features"
+import {
+	type Aimed,
+	aimed,
+	array,
+	boolean,
+	constant,
+	type Gen,
+	int,
+	map,
+	weighted
+} from "@bjornpagen/testing/gen"
+import { Array as Arr, Option, Order, Record as Rec } from "effect"
 import { DagBuilder } from "#compiler/ir/builder.ts"
 import { type TypedLiteral, storedColumn } from "#compiler/ir/expr.ts"
 import { keyFactors, type KeyProof } from "#compiler/ir/keys.ts"
@@ -139,7 +150,7 @@ export const onlyProof = (props: Props): KeyProof => {
 
 /** A relation a region matches: its width, its declared keys as column masks (the first its primary key), and the
  * variable each of its columns is bound to. */
-interface Matched {
+export interface Matched {
 	readonly width: number
 	readonly keys: Arr.NonEmptyReadonlyArray<number>
 	readonly bindings: ReadonlyArray<string>
@@ -266,14 +277,14 @@ export const headingOf = (vars: ReadonlyArray<VarDecl>): Heading =>
 	Arr.map(vars, (v) => ({ name: v.name, type: v.type }))
 
 /** A closed relation's column: fresh values, or a copy of an earlier column's, at int4 or int8. */
-interface ClosedColumn {
+export interface ClosedColumn {
 	readonly copies: number
 	readonly copied: boolean
 	readonly wide: boolean
 	readonly values: ReadonlyArray<number>
 }
 
-interface ClosedCase {
+export interface ClosedCase {
 	readonly facts: number
 	readonly columns: Arr.NonEmptyReadonlyArray<ClosedColumn>
 }
@@ -305,7 +316,7 @@ type Target = "the region's column" | "the earlier occurrence's column"
  * A region of two occurrences: R's facts bound to r0.., and S's bound to s0.., under a take correlated on S's column
  * `fixed` with R's column `to`, read laterally, possibly through a projection copying S's columns.
  */
-interface LateralCase {
+export interface LateralCase {
 	readonly r: Matched
 	readonly s: Matched
 	readonly fixed: number
@@ -348,7 +359,7 @@ export type LateralFeature =
 	| "a take of one row"
 
 /** k relations matched in one region, their facts as drawn rows, and the variables two stacked projections keep. */
-interface JoinCase {
+export interface JoinCase {
 	readonly matched: Arr.NonEmptyReadonlyArray<Matched>
 	readonly rows: ReadonlyArray<ReadonlyArray<ReadonlyArray<number>>>
 	readonly keep: readonly [number, number]
@@ -503,3 +514,175 @@ export type ProjectionFeature =
 	| "a dependency only a dropped column carries, from no key"
 	| "two stacked projections dropping columns"
 	| "a key of the projection narrower than its heading"
+
+/** The situations the closed relation property requires. */
+export const closedSituations = [
+	"two columns of identical values",
+	"identical values under two types",
+	"a distinct column of a class of several",
+	"a class of three columns"
+] as const satisfies ReadonlyArray<Reached<ClosedFeature>>
+
+/**
+ * A closed relation of two facts whose first column holds distinct values at int4 and each later column copies it, at
+ * int4 or, where `wide` says, at int8.
+ */
+const copiesOfFirst = (wide: ReadonlyArray<boolean>): Gen<ClosedCase> =>
+	map(int(0, 2), (first): ClosedCase => ({
+		facts: 2,
+		columns: [
+			{ copies: 0, copied: false, wide: false, values: [first, (first + 1) % 3] },
+			...Arr.map(wide, (w): ClosedColumn => ({ copies: 0, copied: true, wide: w, values: [] }))
+		]
+	}))
+
+/**
+ * A closed relation that reaches `feature` on every draw: its first column of distinct values copied by a second of its
+ * type, which is a class of two holding a key; by a second of the other type; or by two of its type, a class of three.
+ */
+const closedAim = (feature: ClosedFeature): Gen<ClosedCase> => {
+	switch (feature) {
+		case "two columns of identical values":
+		case "a distinct column of a class of several":
+			return copiesOfFirst([false])
+		case "identical values under two types":
+			return copiesOfFirst([true])
+		case "a class of three columns":
+			return copiesOfFirst([false, false])
+	}
+}
+
+/** The closed relation property's space: closedCaseGen, and a steered case aimed at a pending situation drawn at it. */
+export const closedSpace: Aimed<ClosedCase, ClosedFeature> = aimed(
+	closedCaseGen,
+	Arr.map(closedSituations, (feature) => [feature, closedAim(feature)] as const)
+)
+
+/** The situations the lateral source property requires. */
+export const lateralSituations = [
+	"the region's column",
+	"the earlier occurrence's column",
+	"through a projection",
+	"a key of the source holding its fixed column",
+	"a key holding the fixed column's variable",
+	"a take of one row"
+] as const satisfies ReadonlyArray<Reached<LateralFeature>>
+
+/** The lowest column a key mask holds. */
+const lowestOf = (mask: number): number =>
+	Option.getOrElse(
+		Arr.findFirst(indices(32), (c) => holds(mask, c)),
+		() => 0
+	)
+
+/** A drawn lateral case with what `fix` sets of it. */
+const lateralWith = (fix: (lc: LateralCase) => Partial<LateralCase>): Gen<LateralCase> =>
+	map(lateralCaseGen, (lc): LateralCase => ({ ...lc, ...fix(lc) }))
+
+/**
+ * A lateral case that reaches `feature` on every draw: a drawn case read at the region's column or the earlier
+ * occurrence's, through a projection, under a take of one row, or fixing a column of S's primary key; or R keyed by
+ * its whole heading, so every key of the region holds R's column the fixed one equals, or, in its place, the fixed
+ * column's variable.
+ */
+const lateralAim = (feature: LateralFeature): Gen<LateralCase> => {
+	switch (feature) {
+		case "the region's column":
+		case "the earlier occurrence's column":
+			return lateralWith(() => ({ target: feature }))
+		case "through a projection":
+			return lateralWith(() => ({ projected: true }))
+		case "a take of one row":
+			return lateralWith(() => ({ take: 1 }))
+		case "a key of the source holding its fixed column":
+			return lateralWith((lc) => ({ fixed: lowestOf(lc.s.keys[0]) }))
+		case "a key holding the fixed column's variable":
+			return lateralWith((lc) => ({ r: { ...lc.r, keys: [2 ** lc.r.width - 1] } }))
+	}
+}
+
+/** The lateral source property's space: lateralCaseGen, and a steered case aimed at a pending situation drawn at it. */
+export const lateralSpace: Aimed<LateralCase, LateralFeature> = aimed(
+	lateralCaseGen,
+	Arr.map(lateralSituations, (feature) => [feature, lateralAim(feature)] as const)
+)
+
+/** A join case of `matched`, its rows drawn and its projections keeping `keep`. */
+const joinOf =
+	(matched: Arr.NonEmptyReadonlyArray<Matched>, keep: readonly [number, number]): Gen<JoinCase> =>
+	(source) => ({ matched, rows: Arr.map(matched, (m) => source.draw(rowsGen(m))), keep })
+
+/** The situations the join keys property requires. */
+export const joinSituations = [
+	"a factor of two minimal keys",
+	"two factors of two minimal keys each",
+	"relations joined on a variable",
+	"a minimal key of several columns"
+] as const satisfies ReadonlyArray<Reached<JoinFeature>>
+
+/**
+ * A join that reaches `feature` on every draw: independent relations each of two incomparable keys; R0(v0, v1) and
+ * R1(v1, v2) joined on v1; or one relation of two columns keyed by both.
+ */
+const joinAim = (feature: JoinFeature): Gen<JoinCase> => {
+	switch (feature) {
+		case "a factor of two minimal keys":
+		case "two factors of two minimal keys each":
+			return independentFactorsGen(3)
+		case "relations joined on a variable":
+			return joinOf(
+				[
+					{ width: 2, keys: [0b01], bindings: ["v0", "v1"] },
+					{ width: 2, keys: [0b01], bindings: ["v1", "v2"] }
+				],
+				[0, 0]
+			)
+		case "a minimal key of several columns":
+			return joinOf([{ width: 2, keys: [0b11], bindings: ["v0", "v1"] }], [0, 0])
+	}
+}
+
+/** The join keys property's space: joinCaseGen, and a steered case aimed at a pending situation drawn at it. */
+export const joinSpace: Aimed<JoinCase, JoinFeature> = aimed(
+	joinCaseGen(3),
+	Arr.map(joinSituations, (feature) => [feature, joinAim(feature)] as const)
+)
+
+/** The situations the projection property requires. */
+export const projectionSituations = [
+	"a dependency only a dropped column carries, from no key",
+	"two stacked projections dropping columns",
+	"a key of the projection narrower than its heading"
+] as const satisfies ReadonlyArray<Reached<ProjectionFeature>>
+
+/**
+ * A join and its projections that reach `feature` on every draw: R0(v0, v5) keyed by v0, R1(v5, v3, v1) keyed by v5
+ * and v3, R2(v1, v2) keyed by v1 and R3(v4, v6) keyed by both, projected to v0, v3, v2 and v4, so v0 and v3 reach v2
+ * through v5 and v1 alone, neither a column the projection keeps nor a determinant either kept column is alone, and
+ * key nothing: the projection keeps hidden the attributes it drops, or no set of its columns reaches v2; one relation
+ * of three columns projected to two, then to one; or R0(v0, v1) keyed by v0 projected to both columns.
+ */
+const projectionAim = (feature: ProjectionFeature): Gen<JoinCase> => {
+	switch (feature) {
+		case "a dependency only a dropped column carries, from no key":
+			return joinOf(
+				[
+					{ width: 2, keys: [0b01], bindings: ["v0", "v5"] },
+					{ width: 3, keys: [0b011], bindings: ["v5", "v3", "v1"] },
+					{ width: 2, keys: [0b01], bindings: ["v1", "v2"] },
+					{ width: 2, keys: [0b11], bindings: ["v4", "v6"] }
+				],
+				[0b110100, 0b1111]
+			)
+		case "two stacked projections dropping columns":
+			return joinOf([{ width: 3, keys: [0b111], bindings: ["v0", "v1", "v2"] }], [0b011, 0b01])
+		case "a key of the projection narrower than its heading":
+			return joinOf([{ width: 2, keys: [0b01], bindings: ["v0", "v1"] }], [0b11, 0b11])
+	}
+}
+
+/** The projection property's space: joinCaseGen, and a steered case aimed at a pending situation drawn at it. */
+export const projectionSpace: Aimed<JoinCase, ProjectionFeature> = aimed(
+	joinCaseGen(3),
+	Arr.map(projectionSituations, (feature) => [feature, projectionAim(feature)] as const)
+)
