@@ -292,8 +292,8 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 				},
 				{
 					file: "packages/engine/src/program/isolation/extract.ts",
-					original: '\t\t\t\t\tby.kind === "column" ? { ...by, via: [source, ...by.via] } : by\n',
-					replacement: '\t\t\t\t\tby.kind === "column" ? { ...by, via: by.via } : by\n',
+					original: "\t\t? { ...by, via: [source, ...by.via] }\n",
+					replacement: "\t\t? { ...by, via: by.via }\n",
 					why: "A query CTE's column that is a stored table's column of its query carries it with no source it is carried through, so the reader's body resolves it among its own reads, finds none, and a read joined on it binds nothing there, where the domain binds it to that row's field (qti-pie's ledger: a read of Package content at `package = r14.c46`, r14's column test_session's package found inside the CTE at its whole key, 317 of the 367 unit reads binding no unit key)."
 				},
 				{

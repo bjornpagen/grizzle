@@ -24,7 +24,6 @@ import {
 	sameBinding,
 	type WriteFact
 } from "#compiler/analysis/isolation/facts.ts"
-import type { KeySource } from "#compiler/core/certificate.ts"
 import type { ParamId } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import {
@@ -202,8 +201,17 @@ interface OwnRows {
 	readonly bound: ReadonlyMap<string, BoundTo>
 }
 
-/** A binding the call holds or its own rows carry, wherever it stands: any but a stored row's (ReadBinding `stored`). */
-type CallBinding = Exclude<ReadBinding, { readonly kind: "stored" }>
+/** A binding the call holds or its own rows carry, wherever it stands: any but a stored row's (ReadBinding `stored`), a
+ * UNION's column among them where every member is one. */
+type CallBinding =
+	| Exclude<ReadBinding, { readonly kind: "stored" } | { readonly kind: "union" }>
+	| CallUnion
+
+/** A UNION's column every arm of which binds it to a CallBinding (ReadBinding `union`). */
+interface CallUnion {
+	readonly kind: "union"
+	readonly members: NonEmptyReadonlyArray<CallBinding>
+}
 
 /**
  * What fills a placeholder $n of a statement, as its bindings read it: a declared scalar parameter, by its name
@@ -250,10 +258,12 @@ type ColumnBound = Extract<BoundTo, { readonly kind: "column" }>
  * source its query reads, that is a field (`column`, by the field), which the body's facts resolve to that source's read
  * (ReadBinding `stored`), through `via`, the query CTEs' sources it is carried up through, the reader's outermost, none for
  * a source the body itself reads or a derived table of it does. A column of no field carries nothing up: an own
- * source's is the own column itself.
+ * source's is the own column itself. A UNION's column every arm of which binds it is bound to each arm's binding
+ * (`union`, unionOf), none itself a union.
  */
 type BoundTo =
-	| CallBinding
+	| Exclude<CallBinding, CallUnion>
+	| { readonly kind: "union"; readonly members: NonEmptyReadonlyArray<BoundTo> }
 	| {
 			readonly kind: "column"
 			readonly of: Stored
@@ -919,10 +929,19 @@ const ownColumns = (
 		: new Map(
 				[...carried].map(([column, by]): readonly [string, BoundTo] => [
 					column,
-					by.kind === "column" ? { ...by, via: [source, ...by.via] } : by
+					carriedThrough(by, source)
 				])
 			)
 }
+
+/** A binding a query CTE's column carries, as the source `source` that reads the CTE carries it up: a stored table's
+ * column through `source` too (BoundTo `column` `via`), a union's each member so. */
+const carriedThrough = (by: BoundTo, source: FromSource): BoundTo =>
+	by.kind === "column"
+		? { ...by, via: [source, ...by.via] }
+		: by.kind === "union"
+			? { kind: "union", members: mapNonEmpty(by.members, (m) => carriedThrough(m, source)) }
+			: by
 
 /** A DELETE's target as its walk reads it, one source per DELETE, so a reader of its RETURNING names the read that
  * found each deleted row (returnedColumns). */
@@ -1145,8 +1164,9 @@ const heldByCall = (by: ReadBinding): boolean => {
 		case "context":
 		case "input":
 		case "constant":
-		case "union":
 			return true
+		case "union":
+			return by.members.every(heldByCall)
 		case "computed":
 			return by.inputs.every((i) => heldByCall(i.by))
 		case "own":
@@ -1158,37 +1178,45 @@ const heldByCall = (by: ReadBinding): boolean => {
 }
 
 /**
- * The binding a UNION's column carries where its arms carry different ones (ReadBinding `union`): every key source the arms
- * carry, each once, in their texts' order, where every arm carries a binding the call holds by itself (a parameter's, a
- * context's field's, an input's field's, a constant or such a union), so each row of the UNION holds one of them; one
- * source where they name one; none where an arm carries none or another binding.
+ * The binding a UNION's column carries where its arms carry different ones (BoundTo `union`): every binding the arms
+ * carry, each once, in the arms' order, where every arm binds the column, to a binding the call holds, a stored row's
+ * column or one an earlier statement's read found, so each row of the UNION holds one of them and a key each binds is
+ * bound at each one's key; the one binding where they bind one; none where an arm binds none, or an own column, a
+ * proposed one or a computed value its own rows feed, which binds no key of the row.
  */
 const unionOf = (arms: ReadonlyArray<BoundTo | undefined>): BoundTo | undefined => {
-	const members = new Map<string, KeySource>()
+	const members: Array<BoundTo> = []
+	const add = (m: BoundTo): void => {
+		if (!members.some((k) => sameBoundTo(k, m))) {
+			members.push(m)
+		}
+	}
 	for (const arm of arms) {
 		switch (arm?.kind) {
 			case "param":
 			case "context":
 			case "input":
 			case "constant":
-				members.set(bindingText(arm), arm)
+			case "column":
+			case "earlier":
+				add(arm)
 				break
 			case "union":
-				for (const m of arm.members) {
-					members.set(bindingText(m), m)
+				arm.members.forEach(add)
+				break
+			case "computed":
+				if (!heldByCall(arm)) {
+					return undefined
 				}
+				add(arm)
 				break
 			case undefined:
 			case "own":
 			case "proposed":
-			case "computed":
-			case "column":
-			case "earlier":
 				return undefined
 		}
 	}
-	const sorted = [...members].toSorted(([a], [b]) => compareStrings(a, b)).map(([, m]) => m)
-	const [only, ...more] = sorted
+	const [only, ...more] = members
 	return only === undefined
 		? undefined
 		: isNonEmpty(more)
@@ -1200,9 +1228,21 @@ const unionOf = (arms: ReadonlyArray<BoundTo | undefined>): BoundTo | undefined 
 const storedField = (source: Stored, column: string): string | undefined =>
 	column === rowIdentity ? rowIdentity : source.field(column)
 
-/** A carried binding the call holds or its own rows carry, none for a stored table's column (BoundTo `column`). */
-const callOf = (by: BoundTo | undefined): CallBinding | undefined =>
-	by === undefined || by.kind === "column" ? undefined : by
+/** A carried binding the call holds or its own rows carry, none for a stored table's column (BoundTo `column`) or a
+ * union of one. */
+const callOf = (by: BoundTo | undefined): CallBinding | undefined => {
+	if (by === undefined || by.kind === "column") {
+		return undefined
+	}
+	if (by.kind !== "union") {
+		return by
+	}
+	const members = by.members.map(callOf)
+	const [first, ...rest] = members
+	return first !== undefined && rest.every((m) => m !== undefined)
+		? { kind: "union", members: [first, ...rest] }
+		: undefined
+}
 
 /**
  * The carrier setting an expression reads, `current_setting(<setting>)` through casts (sql/carriers.ts carrierReading);
@@ -1264,17 +1304,29 @@ const settingBinding = (by: BoundTo | undefined): BoundTo | undefined => {
 	}
 }
 
-/** Whether two carried bindings bind one value: one call binding (sameBinding), or one column of one stored source,
- * carried through the same sources. */
-const sameBoundTo = (a: BoundTo, b: BoundTo): boolean =>
-	a.kind === "column" || b.kind === "column"
+/** Whether two carried bindings bind one value: one call binding (sameBinding), one column of one stored source,
+ * carried through the same sources, or a union of such, member by member. */
+const sameBoundTo = (a: BoundTo, b: BoundTo): boolean => {
+	if (a.kind === "union" || b.kind === "union") {
+		return (
+			a.kind === "union" &&
+			b.kind === "union" &&
+			a.members.length === b.members.length &&
+			a.members.every((m, i) => {
+				const other = b.members[i]
+				return other !== undefined && sameBoundTo(m, other)
+			})
+		)
+	}
+	return a.kind === "column" || b.kind === "column"
 		? a.kind === "column" &&
-			b.kind === "column" &&
-			a.of.at === b.of.at &&
-			a.field === b.field &&
-			a.via.length === b.via.length &&
-			a.via.every((v, i) => v === b.via[i])
+				b.kind === "column" &&
+				a.of.at === b.of.at &&
+				a.field === b.field &&
+				a.via.length === b.via.length &&
+				a.via.every((v, i) => v === b.via[i])
 		: sameBinding(a, b)
+}
 
 /**
  * What a value the statement spells binds, where `e` is one: a placeholder's declared scalar parameter, by its name; the
@@ -2596,6 +2648,26 @@ const modeOf = (c: Context, arbiter: boolean): ReadFact["mode"] => {
 	return c.counted ? "counted" : "positive"
 }
 
+/** A binding statement `position` resolved as a later statement holds it: a stored field as the row that statement's
+ * read found (ReadBinding `earlier`), a union's members each so. */
+const laterOf = (by: ReadBinding, position: number): CallBinding => {
+	switch (by.kind) {
+		case "stored":
+			return { kind: "earlier", statement: position, at: by.at }
+		case "union":
+			return { kind: "union", members: mapNonEmpty(by.members, (m) => laterOf(m, position)) }
+		case "param":
+		case "context":
+		case "input":
+		case "constant":
+		case "own":
+		case "proposed":
+		case "computed":
+		case "earlier":
+			return by
+	}
+}
+
 /** One statement's facts (analysis/isolation/facts.ts StatementFacts). */
 const statementFacts = (
 	sent: SqlStatement,
@@ -2621,6 +2693,24 @@ const statementFacts = (
 				).values()
 			]
 			return held ?? (isNonEmpty(at) ? { kind: "stored", at } : undefined)
+		}
+		if (by.kind === "union") {
+			const each = by.members.map((m) => resolved(body, m))
+			const members = [
+				...new Map(
+					each
+						.flatMap((m) => (m === undefined ? [] : m.kind === "union" ? m.members : [m]))
+						.map((m) => [bindingText(m), m] as const)
+				)
+			]
+				.toSorted(([a], [b]) => compareStrings(a, b))
+				.map(([, m]) => m)
+			const [only, ...more] = members
+			return only === undefined || each.includes(undefined)
+				? undefined
+				: isNonEmpty(more)
+					? { kind: "union", members: [only, ...more] }
+					: only
 		}
 		if (by.kind !== "column") {
 			return by
@@ -2764,12 +2854,7 @@ const statementFacts = (
 	const reads = walk.found.map((f) => readOf(walk, f))
 	for (const [setting, by] of statement.stashed) {
 		const carried = by === undefined ? undefined : resolved(walk, by)
-		statement.carried.set(
-			setting,
-			carried?.kind === "stored"
-				? { kind: "earlier", statement: position, at: carried.at }
-				: carried
-		)
+		statement.carried.set(setting, carried === undefined ? undefined : laterOf(carried, position))
 	}
 	/** Each query CTE walk's reads, read once for every instance of it (Template). */
 	const walked = new Map<Template, ReadonlyArray<Placed>>()

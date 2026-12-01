@@ -328,7 +328,6 @@ const storedRead = (
  */
 type FieldAt =
 	| { readonly kind: "source"; readonly source: KeySource }
-	| { readonly kind: "sources"; readonly sources: NonEmptyReadonlyArray<KeySource> }
 	| { readonly kind: "lookup"; readonly lookup: SiteRead; readonly field: string }
 
 /**
@@ -372,9 +371,6 @@ const fieldAts = (
 			case "constant":
 				sources.push({ kind: "source", source: one })
 				return
-			case "union":
-				sources.push({ kind: "sources", sources: one.members })
-				return
 			case "stored":
 				visitStored(body, one.at)
 				return
@@ -385,6 +381,7 @@ const fieldAts = (
 				}
 				return
 			}
+			case "union":
 			case "own":
 			case "proposed":
 			case "computed":
@@ -409,9 +406,6 @@ const onceAt = (
 	return fieldAts(reach, reads, by, new Set()).some((field) => {
 		if (field.kind === "source") {
 			return field.source.kind !== "input"
-		}
-		if (field.kind === "sources") {
-			return false
 		}
 		return lookupSite(at, reach, field.lookup, [field.field], new Set())?.kind === "learned"
 	})
@@ -507,13 +501,8 @@ const keyValue = (
 		if (field.kind === "source") {
 			return field.source
 		}
-		const site =
-			field.kind === "lookup" ? lookupSite(at, reach, field.lookup, [field.field], seen) : undefined
-		if (
-			site !== undefined &&
-			field.kind === "lookup" &&
-			(unit === undefined || !foundUnder(site, unit))
-		) {
+		const site = lookupSite(at, reach, field.lookup, [field.field], seen)
+		if (site !== undefined && (unit === undefined || !foundUnder(site, unit))) {
 			return { kind: "found", site, column: field.field }
 		}
 	}
@@ -543,7 +532,9 @@ const siteOf = (member: MemberFacts, p: PlacedRead): SiteRead => {
  * writes, `held` where it is a unit's row the lookup binds the unit's whole key of, which the call so borrows; else the
  * key fields it leaves. A lookup read under the very unit it keys, its own or one its key is found by (heldWithin), is
  * no site: the call would take that unit at a key it learns only under the unit at another, an order no call can keep
- * (lockOrder's cycle of one), so the read leaves its key.
+ * (lockOrder's cycle of one), so the read leaves its key. A field bound to a UNION's column (facts.ts ReadBinding
+ * `union`) is bound at each of its members' keys, every choice of a member for each such field one key the read's rows
+ * may lie at, so the read binds its key where every choice does, at each choice's sites (keyAt).
  */
 const keyOf = (
 	at: BorrowInstallation,
@@ -551,8 +542,35 @@ const keyOf = (
 	site: SiteRead,
 	place: UnitPlace
 ): KeyBinding => {
-	const fields = mapNonEmpty(place.fields, (f) => {
+	const arms = mapNonEmpty(place.fields, (f) => {
 		const by = fieldBinding(at, site.read, f.field)
+		return by?.kind === "union" ? by.members : ([by] as const)
+	})
+	const [first, ...rest] = everyChoice(arms)
+	let key = keyAt(at, reach, site, place, first)
+	for (const bys of rest) {
+		const next = keyAt(at, reach, site, place, bys)
+		if (key.kind === "missing" || next.kind === "missing") {
+			return key.kind === "missing" ? key : next
+		}
+		key = { kind: "site", sites: [...key.sites, ...next.sites] }
+	}
+	return key
+}
+
+/**
+ * The unit key a read binds at its place where each of the place's fields is bound to `bys`, in field order, none
+ * itself a union (keyOf): see there.
+ */
+const keyAt = (
+	at: BorrowInstallation,
+	reach: Reach,
+	site: SiteRead,
+	place: UnitPlace,
+	bys: NonEmptyReadonlyArray<FieldBinding["by"] | undefined>
+): KeyBinding => {
+	const fields = mapNonEmpty(place.fields, (f, i) => {
+		const by = bys[i]
 		const ats = by === undefined ? [] : fieldAts(reach, site.reads, by, new Set([site.read]))
 		return { ...f, ats, at: ats.find((a) => a.kind !== "lookup") ?? ats[0] }
 	})
@@ -560,21 +578,11 @@ const keyOf = (
 	if (isNonEmpty(missing)) {
 		return { kind: "missing", fields: missing }
 	}
-	const sources = fields.flatMap((f): ReadonlyArray<NonEmptyReadonlyArray<KeyField>> =>
-		f.at?.kind === "source"
-			? [[{ field: f.key, source: f.at.source }]]
-			: f.at?.kind === "sources"
-				? [mapNonEmpty(f.at.sources, (source): KeyField => ({ field: f.key, source }))]
-				: []
+	const sources = fields.flatMap((f): ReadonlyArray<KeyField> =>
+		f.at?.kind === "source" ? [{ field: f.key, source: f.at.source }] : []
 	)
 	if (isNonEmpty(sources) && sources.length === fields.length) {
-		return {
-			kind: "site",
-			sites: mapNonEmpty(everyChoice(sources), (chosen): KeySite => ({
-				kind: "bound",
-				fields: chosen
-			}))
-		}
+		return { kind: "site", sites: [{ kind: "bound", fields: sources }] }
 	}
 	const [first, ...rest] = fields
 	for (const one of first.ats) {
@@ -630,20 +638,20 @@ const fieldBinding = (
 }
 
 /**
- * Every way to choose one of each field's sources, in field order: a site for each, since a field bound to a UNION's
- * column holds one of its arms' bindings in every row (facts.ts Binding `union`), so the rows the read finds lie at
+ * Every way to choose one of each field's bindings, in field order: a key for each, since a field bound to a UNION's
+ * column holds one of its arms' bindings in every row (facts.ts ReadBinding `union`), so the rows the read finds lie at
  * one of the keys they make.
  */
-const everyChoice = (
-	fields: NonEmptyReadonlyArray<NonEmptyReadonlyArray<KeyField>>
-): NonEmptyReadonlyArray<NonEmptyReadonlyArray<KeyField>> => {
+const everyChoice = <T>(
+	fields: NonEmptyReadonlyArray<NonEmptyReadonlyArray<T>>
+): NonEmptyReadonlyArray<NonEmptyReadonlyArray<T>> => {
 	const [first, ...rest] = fields
-	return rest.reduce<NonEmptyReadonlyArray<NonEmptyReadonlyArray<KeyField>>>(
+	return rest.reduce<NonEmptyReadonlyArray<NonEmptyReadonlyArray<T>>>(
 		(chosen, field) =>
 			flatMapNonEmpty(chosen, (prefix) =>
-				mapNonEmpty(field, (f): NonEmptyReadonlyArray<KeyField> => [...prefix, f])
+				mapNonEmpty(field, (f): NonEmptyReadonlyArray<T> => [...prefix, f])
 			),
-		mapNonEmpty(first, (f): NonEmptyReadonlyArray<KeyField> => [f])
+		mapNonEmpty(first, (f): NonEmptyReadonlyArray<T> => [f])
 	)
 }
 

@@ -238,11 +238,12 @@ export type ReadBinding =
 	| KeySource
 	| {
 			/**
-			 * A column of a UNION or UNION ALL every arm of which carries a binding the call holds by itself: each row holds
-			 * one of `members`, two or more, each once, in their texts' order (bindingText).
+			 * A column of a UNION or UNION ALL every arm of which binds it, to bindings of two or more values: each row holds
+			 * one of `members`, each once, in their texts' order (bindingText), none itself a union, an own column or a
+			 * proposed one. A key every member binds is bound, at each member's key.
 			 */
 			readonly kind: "union"
-			readonly members: NonEmptyReadonlyArray<KeySource>
+			readonly members: NonEmptyReadonlyArray<ReadBinding>
 	  }
 	| {
 			readonly kind: "own"
@@ -295,8 +296,8 @@ export const groupFields = (group: ReadGroup): NonEmptyReadonlyArray<string> =>
 /**
  * How many values a binding takes for the call: `one`, a declared parameter's, a context's field's, a constant's or a
  * column of an own source of one row; `many`, one per row of the call's own rows, an input's, an own source's of many or a proposed
- * row's; a computed value as many as the most its inputs take; and none (`stored`) for a field of a row another read
- * finds, which no value of the call names.
+ * row's, a union's of members the call holds; a computed value as many as the most its inputs take; and none (`stored`)
+ * for a field of a row another read finds, which no value of the call names, or a union of one.
  */
 export const bindingRows = (b: ReadBinding): "one" | "many" | "stored" => {
 	switch (b.kind) {
@@ -308,8 +309,9 @@ export const bindingRows = (b: ReadBinding): "one" | "many" | "stored" => {
 			return b.rows
 		case "input":
 		case "proposed":
-		case "union":
 			return "many"
+		case "union":
+			return b.members.some((m) => bindingRows(m) === "stored") ? "stored" : "many"
 		case "computed": {
 			const rows = b.inputs.map((i) => bindingRows(i.by))
 			return rows.includes("stored") ? "stored" : rows.includes("many") ? "many" : "one"
