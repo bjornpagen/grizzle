@@ -109,25 +109,58 @@ const closedEvidence = (
 }
 
 /**
- * The key, containment and closed relation evidence of a schema's theory (theory/theory.ts TheoryEvidence, and its
- * relations), its constraints named as ownership derived them. A key the theory does not list has no constraint.
+ * A schema theory's catalog evidence, indexed once (theoryIndex): its keys by relation, in the theory's order, and each
+ * closed relation's evidence by name (closedEvidence). Every evidence catalog over the theory reads it, so a catalog
+ * costs its own views and containments, never the theory's relations again, and a key resolves among its relation's
+ * keys alone.
+ */
+export interface TheoryIndex {
+	readonly keys: ReadonlyMap<string, ReadonlyArray<CatalogKey>>
+	readonly closed: ReadonlyMap<string, ClosedEvidence>
+}
+
+/** `keys` grouped by relation, each group in the order `keys` holds it. */
+const keysByRelation = (
+	keys: ReadonlyArray<CatalogKey>
+): ReadonlyMap<string, ReadonlyArray<CatalogKey>> => {
+	const out = new Map<string, Array<CatalogKey>>()
+	for (const k of keys) {
+		const known = out.get(k.relation)
+		if (known === undefined) {
+			out.set(k.relation, [k])
+		} else {
+			known.push(k)
+		}
+	}
+	return out
+}
+
+/** The index of a theory's keys and closed relations (TheoryIndex), each key's constraint named as ownership derived it. */
+export const theoryIndex = (
+	keys: ReadonlyArray<CatalogKey>,
+	relations: Readonly<Record<string, TheoryRelation>>
+): TheoryIndex => ({ keys: keysByRelation(keys), closed: closedEvidence(relations) })
+
+/**
+ * The key, containment and closed relation evidence of a schema's theory, indexed (TheoryIndex), with `views`, the
+ * inherited keys of its derived relations, and `containments`: a key resolves to the first of its relation's theory keys
+ * of its fields, else the first of its relation's view keys. A key neither lists has no constraint.
  */
 export const theoryCatalog = (
-	evidence: { readonly keys: ReadonlyArray<CatalogKey> },
-	options: {
-		readonly containments: ReadonlyArray<ExistenceConstraint>
-		readonly relations: Readonly<Record<string, TheoryRelation>>
-	}
+	theory: TheoryIndex,
+	views: ReadonlyArray<CatalogKey>,
+	containments: ReadonlyArray<ExistenceConstraint>
 ): EvidenceCatalog => {
-	const closed = closedEvidence(options.relations)
+	const viewKeys = keysByRelation(views)
 	return {
 		keyConstraint: (relation, columns) => {
-			const k = evidence.keys.find((e) => e.relation === relation && sameMembers(e.fields, columns))
+			const same = (e: CatalogKey): boolean => sameMembers(e.fields, columns)
+			const k = theory.keys.get(relation)?.find(same) ?? viewKeys.get(relation)?.find(same)
 			return k === undefined
 				? undefined
 				: { relation, columns, ranges: k.ranges, constraint: k.constraint, kind: k.kind }
 		},
-		containments: options.containments,
-		closed: (relation) => closed.get(relation)
+		containments,
+		closed: (relation) => theory.closed.get(relation)
 	}
 }

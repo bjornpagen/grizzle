@@ -116,10 +116,7 @@ export interface CatalogSchema {
  * side's constant (ClosedCheck). The evidence admission (`admit`) then decides, per execution context, which of them
  * may prove anything. */
 export const evidenceCatalog = (schema: CatalogSchema): EvidenceCatalog =>
-	theoryCatalog(
-		{ keys: [...schema.laws.theory.evidence.keys, ...schema.views.keys] },
-		{
-			containments: [...schema.laws.existence, ...schema.views.containments],
-			relations: schema.laws.theory.relations
-		}
-	)
+	theoryCatalog(schema.laws.catalog, schema.views.keys, [
+		...schema.laws.existence,
+		...schema.views.containments
+	])

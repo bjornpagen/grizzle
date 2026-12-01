@@ -6,6 +6,7 @@ import type { DerivedRelationAnalysis } from "#compiler/analysis/derived/analyze
 import { storedPrimaryKey, storedSecondaryKeys } from "#compiler/analysis/derived/storage.ts"
 import type { CatalogKey } from "#compiler/analysis/physical/evidence.ts"
 import { type DerivedAnalysis, derivedAnalysis } from "#compiler/analysis/schema.ts"
+import type { TheoryLaw } from "#compiler/analysis/theory/laws.ts"
 import type { Theory } from "#compiler/analysis/theory/theory.ts"
 import { catchRefusal, unwrap } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
@@ -15,7 +16,7 @@ import {
 	identifierOf,
 	identity
 } from "#compiler/core/identity.ts"
-import type { LawId } from "#compiler/core/ids.ts"
+import type { ConstraintName, LawId } from "#compiler/core/ids.ts"
 import type { Premise } from "#compiler/ir/evidence.ts"
 import { fieldNames, type StoredDerivedRelation } from "#compiler/ir/law.ts"
 import { fieldColumnType } from "#compiler/ir/physical.ts"
@@ -50,16 +51,56 @@ import type {
 import { columnKey } from "#compiler/sql/build.ts"
 
 /**
+ * What a derived key's proof is resolved against, each indexed once an installation: every key law of the theory by the
+ * constraint the naming door names for it (storedKeyPremise), and every inherited key of a derived relation by its
+ * unique index, the first of the relations' keys to name it. A proof's premises are then read by lookup, so the
+ * installation's proofs cost their premises, never their premises times the theory's laws.
+ */
+interface ProofLaws {
+	readonly keyLaws: ReadonlyMap<ConstraintName, ReadonlyArray<TheoryLaw>>
+	readonly lowerKeys: ReadonlyMap<ConstraintName, ReadonlyArray<Premise>>
+}
+
+/** The theory's key laws and the derived analysis's inherited keys, indexed (ProofLaws). */
+const proofLaws = (theory: Theory, analysis: DerivedAnalysis): ProofLaws => {
+	const keyLaws = new Map<ConstraintName, Array<TheoryLaw>>()
+	for (const law of theory.laws) {
+		if (law.detail.kind !== "key") {
+			continue
+		}
+		const premise = storedKeyPremise(
+			law.detail.relation,
+			fieldNames(law.detail.key.fields),
+			law.detail.key.primary
+		)
+		if (premise.kind !== "constraint") {
+			continue
+		}
+		const known = keyLaws.get(premise.constraint)
+		if (known === undefined) {
+			keyLaws.set(premise.constraint, [law])
+		} else {
+			known.push(law)
+		}
+	}
+	const lowerKeys = new Map<ConstraintName, ReadonlyArray<Premise>>()
+	for (const r of Object.values(analysis.relations)) {
+		for (const k of r.keys) {
+			if (!lowerKeys.has(k.index)) {
+				lowerKeys.set(k.index, k.proof.premises)
+			}
+		}
+	}
+	return { keyLaws, lowerKeys }
+}
+
+/**
  * The laws a derived key's proof rests on, by their identities and each once: a stored relation's key law for each declared key
  * premise, the constraint the naming door names for it, and for a lower view's unique index the laws its own key's proof
  * rests on. A key resting on no law (a group key, the whole heading of a set) rests on none. The snapshot records them,
  * so dropping a law names the proofs it breaks.
  */
-const premiseLaws = (
-	theory: Theory,
-	analysis: DerivedAnalysis,
-	premises: ReadonlyArray<Premise>
-): ReadonlyArray<LawId> => {
+const premiseLaws = (index: ProofLaws, premises: ReadonlyArray<Premise>): ReadonlyArray<LawId> => {
 	const laws = new Map<LawId, Identity<"law">>()
 	const visit = (ps: ReadonlyArray<Premise>): void => {
 		for (const p of ps) {
@@ -67,26 +108,14 @@ const premiseLaws = (
 				continue
 			}
 			if (p.constraintKind === "uniqueIndex") {
-				const lower = Object.values(analysis.relations)
-					.flatMap((r) => r.keys)
-					.find((k) => k.index === p.constraint)
+				const lower = index.lowerKeys.get(p.constraint)
 				if (lower !== undefined) {
-					visit(lower.proof.premises)
+					visit(lower)
 				}
 				continue
 			}
-			for (const law of theory.laws) {
-				if (law.detail.kind !== "key") {
-					continue
-				}
-				const premise = storedKeyPremise(
-					law.detail.relation,
-					fieldNames(law.detail.key.fields),
-					law.detail.key.primary
-				)
-				if (premise.kind === "constraint" && premise.constraint === p.constraint) {
-					laws.set(law.id, law.named)
-				}
+			for (const law of index.keyLaws.get(p.constraint) ?? []) {
+				laws.set(law.id, law.named)
 			}
 		}
 	}
@@ -110,7 +139,7 @@ const storedOf = (b: InstallBuilder, name: string): StoredDerivedRelation => {
  * already planned for it. */
 const viewObjects = (
 	b: InstallBuilder,
-	analysis: DerivedAnalysis,
+	proofs: ProofLaws,
 	a: DerivedRelationAnalysis,
 	lowerKeys: ReadonlyArray<CatalogKey>
 ): ReadonlyArray<CatalogKey> => {
@@ -187,8 +216,7 @@ const viewObjects = (
 				{
 					kind: "proof",
 					premises: premiseLaws(
-						b.model.theory,
-						analysis,
+						proofs,
 						(primary.kind === "proven" ? primary.key : primary.of).proof.premises
 					)
 				}
@@ -244,9 +272,7 @@ const viewObjects = (
 				kind: "uniqueIndex",
 				ident: b.qualifiedOf("index", name, named),
 				ddl: [statement],
-				reasons: [
-					{ kind: "proof", premises: premiseLaws(b.model.theory, analysis, k.proof.premises) }
-				],
+				reasons: [{ kind: "proof", premises: premiseLaws(proofs, k.proof.premises) }],
 				phase: "structure"
 			},
 			[viewObject]
@@ -392,9 +418,10 @@ export const storedTablesExtension: InstallExtension = {
 	contribute: (b: InstallBuilder): Result.Result<InstallContribution, CompileError> =>
 		catchRefusal(() => {
 			const analysis = derivedAnalysis(b.checked)
+			const proofs = proofLaws(b.model.theory, analysis)
 			const keys: Array<CatalogKey> = []
 			for (const a of analysis.order) {
-				appendAll(keys, viewObjects(b, analysis, a, keys))
+				appendAll(keys, viewObjects(b, proofs, a, keys))
 			}
 			return noContribution
 		}),

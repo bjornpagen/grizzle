@@ -12,7 +12,7 @@ import { element, finite, subset } from "@bjornpagen/testing/gen"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec } from "effect"
-import { theoryCatalog } from "#compiler/analysis/physical/evidence.ts"
+import { theoryCatalog, theoryIndex } from "#compiler/analysis/physical/evidence.ts"
 import { keyedBy } from "#compiler/analysis/physical/props.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import { conservativeMeta } from "#compiler/ir/rel.ts"
@@ -54,10 +54,7 @@ export const catalogsResolvesEachPersonKeyToItsConstraintAndAScanProvesExactlyTh
 				(_, c: Case<CatalogFeature>) =>
 				([context, read]) =>
 					Effect.sync(() => {
-						const catalog = theoryCatalog(evidence, {
-							containments: [],
-							relations: theory.relations
-						})
+						const catalog = theoryCatalog(theoryIndex(evidence.keys, theory.relations), [], [])
 						for (const k of personKeys) {
 							const resolved = catalog.keyConstraint("Person", k.fields)
 							assert.deepEqual(resolved, {

@@ -12,6 +12,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
 import type { PatternSource } from "@bjornpagen/grizzle-text/regex/parse"
 import type { LawHolding, TriggerLaw } from "#compiler/analysis/isolation/facts.ts"
+import { type TheoryIndex, theoryIndex } from "#compiler/analysis/physical/evidence.ts"
 import {
 	type CheckedSchema,
 	checkedReality,
@@ -489,6 +490,9 @@ export interface LawModel {
 	/** Each containment's existence evidence a query may rely on, its law and the context its discharge holds it in
 	 * (catalog.ts existenceConstraints): what every evidence catalog over the model reads. */
 	readonly existence: ReadonlyArray<ExistenceConstraint>
+	/** The theory's keys by relation and its closed relations by name, indexed once (analysis/physical/evidence.ts
+	 * TheoryIndex): what every evidence catalog over the model resolves a key and a closed relation by. */
+	readonly catalog: TheoryIndex
 	/**
 	 * The laws that read closed relations only, in law order, discharged once by the migration that installs them: each
 	 * runs as its theory law's violation query (NormalizedLaw.violation), which reads the closed relations' rows and no
@@ -1350,6 +1354,7 @@ class Specializer {
 			fkCycles,
 			references: this.recognizer.references,
 			existence: existenceConstraints(evidence.containments),
+			catalog: theoryIndex(evidence.keys, this.theory.relations),
 			migrationLaws: plans.flatMap((plan) => (plan.discharge === "migration" ? [plan.law.id] : [])),
 			rules,
 			relations: relationLaws(keyed, natives),
