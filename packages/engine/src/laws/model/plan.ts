@@ -1740,6 +1740,89 @@ const fixedTargetOf = (
 	}
 }
 
+/** A key of a relation as implication reads it (`keyImplies`): its terms, and its selection's conjuncts by their text. */
+interface KeyShape {
+	readonly terms: ReadonlyArray<{ readonly kind: "field" | "pred"; readonly field: string }>
+	readonly conjuncts: ReadonlySet<string>
+}
+
+/**
+ * Whether the key `k` implies the key `implied` of the same relation: every two rows `implied` holds apart, `k` holds
+ * apart. Each conjunct of k's selection is one of implied's, so k reads every row implied reads; and each term of k is
+ * one of implied's, or the field x where implied holds pred(x), which is x - 1 wherever it is not NULL, so two rows
+ * implied's terms meet at, none NULL, meet at each of k's, none NULL. pred(x) where implied holds x is no such term: it
+ * is NULL where x is 0, a row k holds apart from none.
+ */
+const keyImplies = (k: KeyShape, implied: KeyShape): boolean =>
+	[...k.conjuncts].every((c) => implied.conjuncts.has(c)) &&
+	k.terms.every((t) =>
+		implied.terms.some(
+			(u) => u.field === t.field && (u.kind === t.kind || (t.kind === "field" && u.kind === "pred"))
+		)
+	)
+
+/**
+ * The keys over projected sides of ordinary relations another key of their relation implies (`keyImplies`), by law: a
+ * law no row can break where that key holds, which its UNIQUE refuses for it, so it emits no UNIQUE of its own, and no
+ * law column only that UNIQUE reads. Of keys that imply each other, the first in law order is kept, so each holds where
+ * one stands; a primary or candidate key is always kept. A key with a range term is none of these: WITHOUT OVERLAPS
+ * holds no equality apart. A foreign key that references an implied key's columns places its own UNIQUE there
+ * (`#targetUnique`, `#nativeAxis`), and a read is served by the index planning its request asks for.
+ */
+const impliedKeysOf = (
+	laws: ReadonlyArray<TheoryLaw>,
+	relations: Readonly<Record<string, TheoryRelation>>
+): ReadonlySet<LawId> => {
+	const fieldsKey = (fields: ReadonlyArray<LawField>): KeyShape | undefined =>
+		fields.some(isRangeField)
+			? undefined
+			: {
+					terms: fields.map((f) => ({ kind: "field" as const, field: f.name })),
+					conjuncts: new Set()
+				}
+	const kept = new Map<string, Array<KeyShape>>()
+	const projected = new Map<string, Array<{ readonly law: LawId; readonly shape: KeyShape }>>()
+	for (const r of Object.values(relations)) {
+		if (r.kind === "relation") {
+			const keys = [r.primaryFields, ...r.keyFields].flatMap((fields) => fieldsKey(fields) ?? [])
+			kept.set(r.name, keys)
+		}
+	}
+	for (const law of laws) {
+		const d = law.detail
+		if (
+			d.kind === "projectedKey" &&
+			d.side.rel.kind === "relation" &&
+			!d.side.terms.some((t) => isRangeField(t.column))
+		) {
+			projected
+				.getOrInsertComputed(d.side.relation, () => [])
+				.push({
+					law: law.id,
+					shape: {
+						terms: d.side.terms.map((t) => ({ kind: t.kind, field: t.field })),
+						conjuncts: new Set(d.side.selection.conjuncts.map((c) => c.text))
+					}
+				})
+		}
+	}
+	return new Set(
+		[...projected].flatMap(([relation, keys]) =>
+			keys.flatMap((key, at) =>
+				(kept.get(relation) ?? []).some((k) => keyImplies(k, key.shape)) ||
+				keys.some(
+					(other, j) =>
+						j !== at &&
+						keyImplies(other.shape, key.shape) &&
+						(!keyImplies(key.shape, other.shape) || j < at)
+				)
+					? [key.law]
+					: []
+			)
+		)
+	)
+}
+
 /** Each relation's keys over projected sides, by relation name, as `laws` state them. */
 const projectedKeysOf = (
 	laws: ReadonlyArray<TheoryLaw>
@@ -2197,6 +2280,8 @@ const closedSidesOf = (laws: ReadonlyArray<TheoryLaw>): ClosedSides => {
 export class Recognizer {
 	/** Each relation's keys over projected sides, by relation name, which a containment's target may contain. */
 	readonly #projectedKeys: ReadonlyMap<string, ReadonlyArray<ResolvedSide>>
+	/** The keys over projected sides another key implies (`impliedKeysOf`), each emitting no UNIQUE. */
+	readonly #impliedKeys: ReadonlySet<LawId>
 	readonly #relations: Readonly<Record<string, TheoryRelation>>
 	/** The same relations by name, as a containment's discharge reads them (`containmentDischarge`). */
 	readonly #relationMap: ReadonlyMap<string, TheoryRelation>
@@ -2258,6 +2343,7 @@ export class Recognizer {
 			}
 		}
 		this.#projectedKeys = projectedKeysOf(laws)
+		this.#impliedKeys = impliedKeysOf(laws, relations)
 		this.#relations = relations
 		this.#relationMap = new Map(Object.entries(relations))
 		this.#facts = facts
@@ -2311,7 +2397,7 @@ export class Recognizer {
 					case "stored":
 						return done(storedKey(d.side, d.side.rel, loc))
 					case "relation":
-						return done(this.#projectedKey(d.side, loc))
+						return done(this.#impliedKeys.has(law.id) ? [] : this.#projectedKey(d.side, loc))
 				}
 
 			case "check":
