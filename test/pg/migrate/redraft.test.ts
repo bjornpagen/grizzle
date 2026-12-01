@@ -3,9 +3,10 @@
  * apply.ts): the folder drafted again under its name after some of its files committed, the regeneration keeping, or
  * not, the folder's source, its file count and its completed files byte for byte.
  *
- * A case draws a folder of the shop chain (Shop v1 to v3 from the empty snapshot beside an abandoned schema), how many
- * of its files commit before a refused file stops it, a regeneration of it, whether the regeneration holds a file more,
- * and whether the regeneration's next file is refused once. Every regeneration is a real draft, reviewed as the chain's
+ * A case draws a folder of the shop chain (Shop v1 to v3 from the empty snapshot beside an abandoned schema), whether
+ * the folder holds a file after its drafted ones in its started draft and its regeneration alike, how many of its files
+ * commit before a refused file stops it, a regeneration of it, whether the regeneration holds a file more, and whether
+ * the regeneration's next file is refused once. Every regeneration is a real draft, reviewed as the chain's
  * folders are: of the folder's source to a schema that differs from the folder's target by a key, a check, a mutable
  * declaration or an alternative, whose first files grizzle may draft byte for byte alike and whose later files and
  * target differ, or by a domain's name alone, whose every file is alike and whose target differs; to another version, whose first file differs; of another source to the folder's own target; or the
@@ -24,7 +25,9 @@
  * (sameCatalog).
  *
  * Features: each verdict, the regeneration's re-record rolled back with its refused next file, a regeneration of a
- * target alike in files but not in fingerprint, and a resume whose next file runs outside a transaction. A case whose
+ * target alike in files but not in fingerprint, a resume whose next file runs outside a transaction, and a redraft
+ * resumed past a completed statement of several commands (a GRANT on the schema behind the database lock), whose every
+ * command meta.json must record as the file splits it. A case whose
  * turn aims at one is drawn by the generator as a folder, a regeneration and a point that reach it (aims).
  */
 
@@ -56,7 +59,7 @@ export const redraft = property.explore(aimed(caseGen, aims), {
 	},
 	kept: [
 		{
-			token: ReplayToken("test/pg/migrate/redraft.test.ts#redraft:-:1.29m.0.0.0"),
+			token: ReplayToken("test/pg/migrate/redraft.test.ts#redraft:-:1.4.0.0.0.0"),
 			reason:
 				"Shop v2's folder regenerated toward v2 with Task closed again: the regeneration leaves out openTask whole, its unit and the mutable declaration that needs it, where the removal of v2's statement at index 4, once the mutable declaration and now the unit since openTask became two statements, left Task mutable under no unit and the schema refused at its admission",
 			since: "2026-11-26"
@@ -95,7 +98,7 @@ export const redraft = property.explore(aimed(caseGen, aims), {
 				"\treturn [{ above, write: first }, ...rest.map((write): Spelled => ({ above: [], write }))]",
 			replacement:
 				"\treturn [\n\t\t{\n\t\t\tabove,\n\t\t\twrite: (out) => {\n\t\t\t\tlet pending = first\n\t\t\t\tfor (const next of rest) {\n\t\t\t\t\tterminated(out, pending)\n\t\t\t\t\tpending = next\n\t\t\t\t}\n\t\t\t\tpending(out)\n\t\t\t}\n\t\t}\n\t]",
-			why: "A file's statements are recorded as one text, as before 3e9bbb2c, so a resume under a regeneration is refused: the folder does not record 01-setup.sql as it ran."
+			why: "A statement of several commands is recorded as one text, as before 3e9bbb2c, so a redraft resumed past Shop v1's Publish, whose GRANTs on the schema each follow the database lock, is refused: the folder does not record 05-publish.sql as it ran."
 		}
 	]
 })

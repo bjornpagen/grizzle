@@ -16,13 +16,18 @@ import { once } from "#compiler/core/lazy.ts"
 import { sha256ChunksHex } from "#compiler/core/sha256.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
-import type { AbandonedSchema, Declarations } from "#compiler/deploy/diff/plan.ts"
+import {
+	type AbandonedSchema,
+	type Declarations,
+	draftedStatements
+} from "#compiler/deploy/diff/plan.ts"
 import type { LedgerState } from "#compiler/deploy/ledger/ledger.ts"
 import type { GenerateResult } from "#compiler/deploy/render/generate.ts"
 import { isNoTransaction, noTransactionMarker } from "#compiler/deploy/render/markers.ts"
 import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import { snapshotGuardName } from "#compiler/physical/ddl/ledger.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
+import { commandsOf } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { readCatalog } from "#test/support/catalog/read.ts"
 import { chunked, joined } from "#test/support/chunked.ts"
@@ -133,6 +138,23 @@ const v2BudgetRenamed: SchemaDesc = {
 	)
 }
 
+/**
+ * Shop v1 with AutomaticTask's budget a domain of another name and the definition of v1's Cents, every file alike and the
+ * target not, as v2BudgetRenamed is v2's.
+ */
+const v1BudgetRenamed: SchemaDesc = {
+	...shopV1,
+	relations: Arr.map(shopV1.relations, (r) =>
+		r.name === "AutomaticTask"
+			? relation(
+					"AutomaticTask",
+					{ task: f.uuid, budget: f.domain("Money", f.bigint, ge(value, literal(0n))) },
+					["task"]
+				)
+			: r
+	)
+}
+
 /** Shop v3 with Task declared mutable. */
 const v3Mutable: SchemaDesc = { ...shopV3, statements: [...shopV3.statements, ...openTask] }
 
@@ -168,7 +190,8 @@ const folders: ReadonlyArray<{
 			toward("v1 keyed", v1Keyed, noDeclarations, "its source"),
 			toward("v1 bounded", v1Bounded, noDeclarations, "its source"),
 			toward("v1 mutable", v1Mutable, noDeclarations, "its source"),
-			toward("v2", shopV2, noDeclarations, "its source")
+			toward("v2", shopV2, noDeclarations, "its source"),
+			toward("v1 budget renamed", v1BudgetRenamed, noDeclarations, "its source")
 		]
 	},
 	{
@@ -208,6 +231,9 @@ interface RedraftCase {
 	readonly added: boolean
 	/** Whether the regeneration's next file is refused once. */
 	readonly failNext: boolean
+	/** Whether the folder holds a file after its drafted ones, a statement written by hand, in its started draft and its
+	 * regeneration alike, so its last drafted file may complete before the folder resumes. */
+	readonly trailing: boolean
 }
 
 export const caseGen: Gen<RedraftCase> = (source) => ({
@@ -220,7 +246,8 @@ export const caseGen: Gen<RedraftCase> = (source) => ({
 			[1, constant(true)]
 		])
 	),
-	failNext: source.draw(boolean)
+	failNext: source.draw(boolean),
+	trailing: source.draw(boolean)
 })
 
 export type Feature =
@@ -233,6 +260,7 @@ export type Feature =
 	| "a regeneration of another source refused"
 	| "a regeneration of another file count refused"
 	| "a regeneration resuming at a no-transaction file refused"
+	| "a redraft resumed past a completed statement of several commands"
 
 /**
  * A case of the folder at `folder` and its regeneration at `regeneration` whose completed files stop just before the
@@ -257,7 +285,14 @@ const resumingAtNoTransaction = (folder: number, regeneration: number): Gen<Redr
 		)
 		return at - 1
 	})
-	return () => ({ folder, regeneration, completed: point(), added: false, failNext: false })
+	return () => ({
+		folder,
+		regeneration,
+		completed: point(),
+		added: false,
+		failNext: false,
+		trailing: false
+	})
 }
 
 /**
@@ -268,39 +303,102 @@ const resumingAtNoTransaction = (folder: number, regeneration: number): Gen<Redr
  * Account declared mutable too its immutability guard is dropped; v2 drafted toward from v1 declared mutable holds v2's
  * files). A point at a no-transaction file is read off the folder's drafted files (resumingAtNoTransaction), never
  * assumed, since which of v2's files runs outside a transaction is the draft's to decide. The features noted are still
- * the outcome's, so a note never claims what the case did not reach.
+ * the outcome's, so a note never claims what the case did not reach. Shop v1's GRANTs on its schema, each the database
+ * lock's command and its own (sql/print.ts commandsOf), sit in its last drafted file, which a redraft resumes past only
+ * when the folder holds a file after it: v1 regenerated with its budget's domain renamed, every file alike, completes
+ * all of them before its trailing file.
  */
 export const aims: ReadonlyArray<readonly [Feature, Gen<RedraftCase>]> = [
 	[
 		"a regeneration resumed",
-		constant({ folder: 0, regeneration: 1, completed: 0, added: false, failNext: false })
+		constant({
+			folder: 0,
+			regeneration: 1,
+			completed: 0,
+			added: false,
+			failNext: false,
+			trailing: false
+		})
 	],
 	[
 		"a regeneration alike in files resumed",
-		constant({ folder: 1, regeneration: 8, completed: 3, added: false, failNext: false })
+		constant({
+			folder: 1,
+			regeneration: 8,
+			completed: 3,
+			added: false,
+			failNext: false,
+			trailing: false
+		})
 	],
 	[
 		"the started draft resumed",
-		constant({ folder: 2, regeneration: 0, completed: 1, added: false, failNext: false })
+		constant({
+			folder: 2,
+			regeneration: 0,
+			completed: 1,
+			added: false,
+			failNext: false,
+			trailing: false
+		})
 	],
 	["a resume whose next file runs outside a transaction", resumingAtNoTransaction(1, 0)],
 	[
 		"a regeneration's next file refused, its re-record rolled back",
-		constant({ folder: 1, regeneration: 1, completed: 0, added: false, failNext: true })
+		constant({
+			folder: 1,
+			regeneration: 1,
+			completed: 0,
+			added: false,
+			failNext: true,
+			trailing: false
+		})
 	],
 	[
 		"a completed file the regeneration changes refused",
-		constant({ folder: 0, regeneration: 4, completed: 0, added: false, failNext: false })
+		constant({
+			folder: 0,
+			regeneration: 4,
+			completed: 0,
+			added: false,
+			failNext: false,
+			trailing: false
+		})
 	],
 	[
 		"a regeneration of another source refused",
-		constant({ folder: 1, regeneration: 7, completed: 0, added: false, failNext: false })
+		constant({
+			folder: 1,
+			regeneration: 7,
+			completed: 0,
+			added: false,
+			failNext: false,
+			trailing: false
+		})
 	],
 	[
 		"a regeneration of another file count refused",
-		constant({ folder: 0, regeneration: 0, completed: 0, added: true, failNext: false })
+		constant({
+			folder: 0,
+			regeneration: 0,
+			completed: 0,
+			added: true,
+			failNext: false,
+			trailing: false
+		})
 	],
-	["a regeneration resuming at a no-transaction file refused", resumingAtNoTransaction(1, 8)]
+	["a regeneration resuming at a no-transaction file refused", resumingAtNoTransaction(1, 8)],
+	[
+		"a redraft resumed past a completed statement of several commands",
+		constant({
+			folder: 0,
+			regeneration: 5,
+			completed: 4,
+			added: false,
+			failNext: false,
+			trailing: true
+		})
+	]
 ]
 
 /** A statement that fails when it runs (22012). */
@@ -473,7 +571,9 @@ export const runCase = (c: RedraftCase, k: Case<Feature>) =>
 		const schema = identifierOf(identity.schema(parsedSchemaName(allocated)))
 		const { before, original, regeneration } = draftsOf(allocated, index, r)
 		const reviewedBefore = Arr.map(before, (g) => reviewedSource(g, kept))
-		const ran = reviewedSource(original, kept)
+		/** A folder as the case holds it: with its trailing file, where it holds one. */
+		const trailed = (folder: FolderTexts): FolderTexts => (c.trailing ? withAdded(folder) : folder)
+		const ran = trailed(reviewedSource(original, kept))
 		const completed = (c.completed % (ran.files.length - 1)) + 1
 		const m = yield* openMigrator(substrate, substrate.owner)
 		if (Arr.isReadonlyArrayNonEmpty(before)) {
@@ -512,7 +612,7 @@ export const runCase = (c: RedraftCase, k: Case<Feature>) =>
 			}),
 			"the folder started under its own draft, its first files recorded"
 		)
-		const reviewed = reviewedSource(regeneration.g, kept)
+		const reviewed = trailed(reviewedSource(regeneration.g, kept))
 		const held = c.added ? withAdded(reviewed) : reviewed
 		const directory = (folder: FolderTexts) => ({
 			snapshot: regeneration.g.snapshot,
@@ -639,6 +739,13 @@ export const runCase = (c: RedraftCase, k: Case<Feature>) =>
 		)
 		if (redrafted) {
 			k.note("a regeneration resumed")
+			if (
+				Arr.some(Arr.take(regeneration.g.files, completed), ({ file }) =>
+					Arr.some(Arr.flatMap(file.drafts, draftedStatements), (st) => commandsOf(st).length > 1)
+				)
+			) {
+				k.note("a redraft resumed past a completed statement of several commands")
+			}
 			if (
 				Arr.every(held.files, (f, i) => {
 					const was = ran.files[i]
