@@ -6,11 +6,12 @@
  * union of five rules under DISTINCT, was derived whole for the statement (a HashAggregate over 104,025 rows, scans of
  * assignment and sitting_event) and joined to each parent row by its number, 147 ms under the series lock.
  *
- * The box, exhausted: the asked test's assignments, with each one's status attached by its number, or alone.
+ * The box, exhausted: the asked test's assignments, with each one's status attached by its number, once or twice (the
+ * union then computed once for both attachments, at the key set their correlations deliver), or alone.
  *
  * Oracle: specification, no MATERIALIZED CTE holds the union, and with the attachment each arm reads the parent's key.
  *
- * Features: by the number; no attachment.
+ * Features: by the number; by the number, twice; no attachment.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -29,7 +30,7 @@ import {
 export const anAttachmentWhoseChildReadsAUnionAtTheParentsKeyReadsItPerParentKeyNeverDerivedWhole =
 	property.exhaust(finite(boxGen), {
 		needs: {},
-		situations: ["by the number", "no attachment"],
+		situations: ["by the number", "by the number, twice", "no attachment"],
 		check: (_, k: Case<Attached>) => (box) =>
 			Effect.sync(() => {
 				k.note(box.attached)
@@ -41,7 +42,7 @@ export const anAttachmentWhoseChildReadsAUnionAtTheParentsKeyReadsItPerParentKey
 				)
 				assert.equal(
 					unionPerParentKey(sent.bound),
-					box.attached === "by the number",
+					box.attached !== "no attachment",
 					`${box.attached}: each arm of the status union read at the parent's number\n${sent.text}`
 				)
 			}),
@@ -49,7 +50,7 @@ export const anAttachmentWhoseChildReadsAUnionAtTheParentsKeyReadsItPerParentKey
 			kind: "specification",
 			name: "no MATERIALIZED CTE holds the status union; with the attachment, each of its arms is read at the parent's number inside the attachment's LATERAL"
 		},
-		box: "the asked test's assignments, each with its status, a union of three rules, attached by number, or alone",
+		box: "the asked test's assignments, each with its status, a union of three rules, attached by number once or twice, or alone",
 		kept: [],
 		kills: [
 			{

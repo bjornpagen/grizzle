@@ -12,7 +12,11 @@
  * the outcomes in force of the call's latest attempts, the union bound to their sessions beside a fold of them, each
  * restricted by the call's sessions (edullm's grade admission, C1, at 85910d893).
  *
- * The box, exhausted: the outcomes in force written at the call's sessions, a relation parameter bound to the sessions of
+ * The box, exhausted: the outcomes in force written at the sessions of the attempts opened at the call's value, joined
+ * in the write's own rule, so no relation parameter restricts the union and only the key set the attempts give it reads
+ * it at their sessions (share/keys.ts's in-place candidates alone: a relation parameter's restriction walk reaches the
+ * union of the next box by itself, so that box reads it LATERAL either way); or written at the call's sessions, a
+ * relation parameter bound to the sessions of
  * the attempts opened at the call's value, which stored rows hold (a session the call names is a parameter each arm reads
  * at directly, lower/optimize/propagate, no key set), or at the call's latest attempts, or beside every stored attempt,
  * which no value of the call restricts, or read beside every stored attempt by a workload's read.
@@ -20,7 +24,7 @@
  * Oracle: specification, the union read LATERAL per key of its key set, each arm at the key, where the call's sessions
  * bind it, and read as it stands where the call's sessions restrict it already or beside every stored attempt.
  *
- * Features: written at the call's sessions; written at the call's latest attempts; written beside every attempt; read
+ * Features: written at the attempts opened at the call's value; written at the call's sessions; written at the call's latest attempts; written beside every attempt; read
  * beside every attempt.
  */
 
@@ -41,6 +45,7 @@ export const aRegionJoiningAUnionByColumnsARestrictedOccurrenceBindsReadsEachArm
 	property.exhaust(finite(boxGen), {
 		needs: {},
 		situations: [
+			"written at the attempts opened at the call's value",
 			"written at the call's sessions",
 			"written at the call's latest attempts",
 			"written beside every attempt",
@@ -54,7 +59,9 @@ export const aRegionJoiningAUnionByColumnsARestrictedOccurrenceBindsReadsEachArm
 					Arr.map(statements, (s) => s.text),
 					"\n"
 				)
-				const probed = box.joined === "written at the call's sessions"
+				const probed =
+					box.joined === "written at the call's sessions" ||
+					box.joined === "written at the attempts opened at the call's value"
 				assert.equal(
 					readsASetOperationLaterally(statements),
 					probed,
@@ -70,7 +77,7 @@ export const aRegionJoiningAUnionByColumnsARestrictedOccurrenceBindsReadsEachArm
 			kind: "specification",
 			name: "the union read LATERAL, each arm at the call's session, where the call's sessions bind it; as it stands where they restrict it already, and whole beside every attempt"
 		},
-		box: "the outcomes in force, a union of two rules, written at the call's sessions, at the call's latest attempts or beside every stored attempt, or read beside every stored attempt",
+		box: "the outcomes in force, a union of two rules, written at the attempts opened at the call's value, at the call's sessions, at the call's latest attempts or beside every stored attempt, or read beside every stored attempt",
 		kept: [],
 		kills: [
 			{

@@ -47,9 +47,11 @@ const ofTest = query(Assignments).rule((r) => {
 
 /**
  * How the status is attached to each assignment: by its number, the status read through a rule that matches the union
- * at the number, or not at all, the assignments alone.
+ * at the number; by the number twice, two attachments each reading it there, so the statement computes the union once
+ * for both, at the key set the attachments' correlations deliver through their rules' regions (share/keys.ts
+ * MatchRegion); or not at all, the assignments alone.
  */
-export type Attached = "by the number" | "no attachment"
+export type Attached = "by the number" | "by the number, twice" | "no attachment"
 
 export interface Box {
 	readonly attached: Attached
@@ -57,23 +59,25 @@ export interface Box {
 
 export const boxGen: Gen<Box> = element<Box>([
 	{ attached: "by the number" },
+	{ attached: "by the number, twice" },
 	{ attached: "no attachment" }
 ])
+
+/** The status at an assignment's number: a rule that matches the union there. */
+const statusAt = (assignment: Parameters<Parameters<typeof ofTest.attach>[1]>[0]) =>
+	query(Assignments).rule((r) => {
+		const { status: s } = v(status, "status")
+		return r.match(status, { number: assignment.number, status: s }).find({ status: s })
+	})
 
 const readOf = (box: Box) => {
 	switch (box.attached) {
 		case "no attachment":
 			return ofTest
 		case "by the number":
-			return ofTest.attach(
-				"status",
-				(assignment) =>
-					query(Assignments).rule((r) => {
-						const { status: s } = v(status, "status")
-						return r.match(status, { number: assignment.number, status: s }).find({ status: s })
-					}),
-				"array"
-			)
+			return ofTest.attach("status", statusAt, "array")
+		case "by the number, twice":
+			return ofTest.attach("status", statusAt, "array").attach("again", statusAt, "array")
 	}
 }
 

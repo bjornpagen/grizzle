@@ -62,6 +62,7 @@ const sessions = { session: int4 } as const
  * stored attempt, which no value of the call restricts; or a workload's read beside every stored attempt.
  */
 export type Joined =
+	| "written at the attempts opened at the call's value"
 	| "written at the call's sessions"
 	| "written at the call's latest attempts"
 	| "written beside every attempt"
@@ -72,6 +73,7 @@ export interface Box {
 }
 
 export const boxGen: Gen<Box> = element<Box>([
+	{ joined: "written at the attempts opened at the call's value" },
 	{ joined: "written at the call's sessions" },
 	{ joined: "written at the call's latest attempts" },
 	{ joined: "written beside every attempt" },
@@ -165,6 +167,19 @@ const openedAt = query(Written).rule((r) => {
 	return r.match(Attempt, { session, attempt, opened: r.param("opened", int4) }).find({ session })
 })
 
+/**
+ * The outcomes in force of the sessions of the attempts opened at the call's value, joined in the one rule: no relation
+ * parameter restricts the union, so only the key set the attempts' sessions give it reads it at them.
+ */
+const atOpened = query(Written).rule((r) => {
+	const { session, attempt, variable, value } = v(inForce, "outcome")
+	const { attempt: opening } = v(Attempt, "opening")
+	return r
+		.match(Attempt, { session, attempt: opening, opened: r.param("opened", int4) })
+		.match(inForce, { session, attempt, variable, value })
+		.find({ session, attempt, variable, value })
+})
+
 const reality = writeOver(succeeded(testArtifacts(Written, testCompile)))
 
 /** A statement the case sends: the statement as bound (sql/ast.ts EmittedSql `bound`), and its text. */
@@ -184,6 +199,8 @@ const writeOf = (write: unknown): ReadonlyArray<Sent> =>
 /** Each statement the case sends: its write's, or its read's optimized statement. */
 export const statementsOf = (box: Box): ReadonlyArray<Sent> => {
 	switch (box.joined) {
+		case "written at the attempts opened at the call's value":
+			return writeOf(ChangeSet.empty(Written).insert(Recorded, atOpened))
 		case "written at the call's sessions":
 			return writeOf(
 				ChangeSet.empty(Written).insert(Recorded, atSessions).bind({ sittings: openedAt })
