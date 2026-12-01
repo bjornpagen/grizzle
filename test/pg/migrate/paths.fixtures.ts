@@ -24,6 +24,7 @@ import {
 	catalogRenamedDrawGen,
 	directVersion,
 	holdsCatalogName,
+	holdsTextRelation,
 	type IntentSketch,
 	type LegalIntentKind,
 	legalIntents,
@@ -33,6 +34,7 @@ import {
 	renamedDrawGen,
 	type RenamedPath,
 	statedRenamedDrawGen,
+	textRenamedDrawGen,
 	type GenVersion
 } from "#test/support/pg/migrate-gen/support.ts"
 import {
@@ -65,6 +67,7 @@ export type Feature =
 	| `the intent ${LegalIntentKind}`
 	| AmbientFeature
 	| "catalog-type name"
+	| "a relation named text"
 
 const failed = (report: string) => Effect.fail(new PropertyFailed({ report: report }))
 
@@ -126,6 +129,12 @@ export const pathCase = (p: RenamedPath, ambient: AmbientSession, notes: Case<Fe
 				notes.note("catalog-type name")
 				for (const feature of ambientFeatures(ambient)) {
 					notes.pair(feature, "catalog-type name")
+				}
+			}
+			if (Arr.some([p.path.a, p.path.b, p.path.c], holdsTextRelation)) {
+				notes.note("a relation named text")
+				for (const feature of ambientFeatures(ambient)) {
+					notes.pair(feature, "a relation named text")
 				}
 			}
 			noteRenames(notes, p)
@@ -216,15 +225,23 @@ interface RenamedCase {
 }
 
 /**
- * A renamed path's case under its steering: the path pathDrawGen draws, or, while the steering leaves a catalog-type
- * name pending, one whose B takes one; and the ambient session, its path the installation-first one while the steering
- * leaves that path's pairing with a catalog type's name pending. Both are the sketch, so a kept case runs them as drawn.
+ * A renamed path's case under its steering: the path pathDrawGen draws, or, while the steering leaves a relation named
+ * text pending, one whose B renames a relation to it, or, while it leaves a catalog-type name pending, one whose B takes
+ * one; and the ambient session, its path the installation-first one while the steering leaves that path's pairing
+ * with a catalog type's name or with a relation named text pending. Both are the sketch, so a kept case runs them as
+ * drawn.
  */
 export const renamedCaseSteered: Steered<RenamedCase, Feature>["under"] =
 	(steering) => (source) => {
 		const names = (feature: Feature): boolean =>
 			Option.exists(steering, (pending) => pending.names(feature))
-		const draw = source.draw(names("catalog-type name") ? catalogRenamedDrawGen : pathDrawGen)
+		const draw = source.draw(
+			names("a relation named text")
+				? textRenamedDrawGen
+				: names("catalog-type name")
+					? catalogRenamedDrawGen
+					: pathDrawGen
+		)
 		const ambient = source.draw(ambientSessionGen)
 		return {
 			draw,

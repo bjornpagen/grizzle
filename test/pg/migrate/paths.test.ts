@@ -30,7 +30,9 @@
  * renamed path also draws, beside the generator's renames, an arm whose B renames a relation or a closed roster to the
  * name of a PostgreSQL type; the renamed stream requires that name under the installation-first path, the pairing
  * where a bare type name resolves to the installation's row type or domain, and the generator draws a steered case
- * under that path, its B taking such a name, while the pairing is pending.
+ * under that path, its B taking such a name, while the pairing is pending. It requires, under that path, a relation
+ * named text too, whose row type `<schema>.text` is the name of the type every row is read back as (rowsSql), so the
+ * reads of (b) meet it on every run, not only when the rotating stream draws text among the catalog's names.
  *
  * Every verdict is PostgreSQL's: its refusal of a statement, its catalog of both installations, and its reading of the
  * rows. The features are the rename kinds a path made by successor, the intents it made, what the draft declared, the
@@ -61,18 +63,19 @@ import {
 } from "#test/support/pg/migrate-gen/support.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
-/** A renamed path on the grizzle-first path over a catalog type's name: what renamedPaths requires. */
+/** A renamed path on the grizzle-first path over a catalog type's name, and over text's: what renamedPaths requires. */
 const renamedSituations: ReadonlyArray<Reached<Feature>> = [
-	["grizzle-first path", "catalog-type name"]
+	["grizzle-first path", "catalog-type name"],
+	["grizzle-first path", "a relation named text"]
 ] as const
 
 /** Generated migration paths on PostgreSQL renamed paths: every apply admitted against its snapshot, facts carried, A to C as A to B to C. */
 export const renamedPaths = property.explore(steered(renamedCaseSteered), {
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
 	situations: renamedSituations,
-	/** Its one situation is reached by every steered case, its sketch drawn over a catalog type's name on the
-	 * grizzle-first path while it is pending (paths.fixtures.ts renamedCaseSteered), so its steered phase is one case
-	 * per situation, derived. */
+	/** Each situation is reached by the steered case aimed at it, its sketch drawn over a catalog type's name, or over
+	 * text's, on the grizzle-first path while it is pending (paths.fixtures.ts renamedCaseSteered), so its steered phase
+	 * is one case per situation, derived. */
 	budget: { floor: 1, steered: renamedSituations.length },
 	check:
 		({ substrate }, notes: Case<Feature>) =>
@@ -138,9 +141,23 @@ export const renamedPaths = property.explore(steered(renamedCaseSteered), {
 			reason:
 				"FULLSUITE3, kept again: a roster's re-pointed domain over a column of a relation the same step drops, the column holding a code the step removes: the domain's VALIDATE drafted before the drop refused the dropped table's row, 23514 (engine fix 695fe292; the case of 2026-11-16 drew stale, so a fuzz under its kill found this one, red at 04-validate.sql statement 1; its token taken again from its value when the paths' extras lost their extended statistics, DECLSTATS)",
 			since: "2026-11-21"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/migrate/paths.test.ts#renamedPaths:-:1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.1.0.0.1.1.0.0.0.0.0.0.0.1.0.0.1.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.2ge.0.0.0.0.1.0.0.0.0.0"
+			),
+			reason:
+				"TC18's rotating case 61 (seed 0x7c37f117): B renames R0 to Text under the installation-first path, and the oracle's row read cast each value to a bare text, which named the table's row type: 42846",
+			since: "2026-12-01"
 		}
 	],
 	kills: [
+		{
+			file: "test/support/pg/migrate-gen/support.ts",
+			original: 'const asText = printType(builtinType("text"))',
+			replacement: 'const asText = "text"',
+			why: "The rows are read back with a bare text cast, which under the installation-first path names the row type of a relation named text: 42846, cannot cast type integer to text (TC18's rotating case 61, seed 0x7c37f117, B renaming R0 to Text)."
+		},
 		{
 			file: "packages/engine/src/deploy/diff/declared.ts",
 			original:

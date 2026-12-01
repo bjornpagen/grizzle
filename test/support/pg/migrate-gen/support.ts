@@ -49,6 +49,7 @@ import {
 } from "#compiler/ir/scalar.ts"
 import { admitSchemaDesc } from "#compiler/schema/admit.ts"
 import type { ColumnDef } from "#compiler/sql/ast.ts"
+import { builtinType } from "#compiler/sql/build.ts"
 import { printType } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
 import type {
@@ -105,7 +106,7 @@ import {
 import type { RealInstallPlan } from "#test/support/oracle/install/real.ts"
 import { nonEmptyList } from "#test/support/oracle/pick.ts"
 import { inputText } from "#test/support/oracle/runner.ts"
-import { pickGen, pickIndex } from "#test/support/pick.ts"
+import { pickGen, pickIndex, pickOf } from "#test/support/pick.ts"
 import { upTo } from "#test/support/up-to.ts"
 
 /** The kinds a path may draw, each a swarm feature: the edits a successor applies to its predecessor's sketch, the
@@ -1602,6 +1603,30 @@ export const catalogRenamedDrawGen: Gen<RenamedDraw> = (source) => {
 	return { kind: "drawn", sketch: { ...sketch, toB: [...sketch.toB, catalog] } }
 }
 
+/** Where pg_catalog's text stands among the catalog-type names: the name a relation takes to shadow it. */
+const textName = Option.getOrThrowWith(
+	Arr.findFirstIndex(catalogTypeNames, (name) => converted(name) === "text"),
+	() => new Error("no catalog-type name converts to text")
+)
+
+/**
+ * A renamed path whose B also renames a relation to text's name, so its row type is `<schema>.text`, the type every
+ * row is read back as (rowsSql): catalogRenamedDrawGen's rename, aimed at text.
+ */
+export const textRenamedDrawGen: Gen<RenamedDraw> = (source) => {
+	const sketch = source.draw(renamedSketchGen)
+	const catalog = source.draw(changeGen(sketch.path.swarm, ["catalog"]))
+	const aimed = {
+		...catalog,
+		picks: { ...catalog.picks, second: pickOf(textName, catalogTypeNames.length), flag: false }
+	}
+	return { kind: "drawn", sketch: { ...sketch, toB: [...sketch.toB, aimed] } }
+}
+
+/** Whether a version holds a relation whose table is `text`, its row type shadowing pg_catalog's text. */
+export const holdsTextRelation = (v: GenVersion): boolean =>
+	Arr.some(v.schema.relations, (r) => converted(r.name) === "text")
+
 /** A stated renamed path as the suites take it. */
 const statedRenamed = (stated: StatedRenamedPath): RenamedPath => ({
 	path: statedPath(stated.path),
@@ -2630,9 +2655,15 @@ export const planOf = (v: GenVersion, schema: string): RealInstallPlan =>
 		)
 	)
 
+/** text as the engine spells a pg_catalog type (sql/ast.ts catalogSpelling), so it names pg_catalog's text under every
+ * search path. */
+const asText = printType(builtinType("text"))
+
 /** The rows of every relation of a version in `schema`, its fields in declaration order, each value as its output
  * function's text, sorted: a multiset that two installations of one version compare by. Each query is keyed by its
- * relation. */
+ * relation. The cast is `asText`: the rows are read in the installation's own sessions, whose ambient path may list its
+ * schemas before pg_catalog, where a relation named as a catalog type (a table `text`) puts its row type of that name,
+ * which a bare `::text` would name. */
 export const rowsSql = (
 	plan: RealInstallPlan,
 	v: GenVersion,
@@ -2647,7 +2678,7 @@ export const rowsSql = (
 		/** The oracle schema's fields only. */
 		const fields = Arr.filter(table.columns, (c) => Arr.some(r.columns, (x) => x.name === c.field))
 		const cols = Arr.join(
-			Arr.map(fields, (c) => `${quoteIdent(c.column)}::text`),
+			Arr.map(fields, (c) => `${quoteIdent(c.column)}::${asText}`),
 			", "
 		)
 		return [[r.name, `SELECT ${cols} FROM ${from}`] as const]
