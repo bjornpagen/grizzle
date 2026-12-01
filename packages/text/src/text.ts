@@ -131,7 +131,9 @@ export const asciiLowered = (text: string): string =>
  */
 export const unicodeLower: ReadonlyMap<number, number> = new Map(
 	lowerRuns.split(",").flatMap((run) => {
-		const [start = 0, count = 0, stride = 0, delta = 0] = run.split(":").map((n) => parseInt(n, 36))
+		const [start = 0, count = 0, stride = 0, delta = 0] = run
+			.split(":")
+			.map((n) => Number.parseInt(n, 36))
 		return Array.from({ length: count }, (_, i) => {
 			const point = start + i * stride
 			return [point, point + delta] as const

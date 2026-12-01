@@ -101,7 +101,7 @@ const indexScans: ReadonlySet<string> = new Set(["Index Scan", "Index Only Scan"
 const keyed = (n: PlanNode): boolean => indexScans.has(n.nodeType) && Option.isSome(n.indexCond)
 
 /** What a size's write planned: the pages its statements read of the demands, and each scan of them by no key. */
-export interface Planned {
+interface Planned {
 	readonly pages: number
 	readonly unkeyed: ReadonlyArray<string>
 	/** Each scan of the demands: its statement, its node and the pages it read. */

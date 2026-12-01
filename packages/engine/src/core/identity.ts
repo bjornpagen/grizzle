@@ -223,7 +223,6 @@ const encodePart = (part: Part): string => {
 
 const base32 = "abcdefghijklmnopqrstuvwxyz234567"
 
-
 /**
  * The first 5 * digestChars bits of the canonical encoding's SHA-256, digestChars characters of lowercase base32: the k-th
  * character is bits 5k to 5k + 4 of the hex digest, most significant first, read from its digits four bits at a time.

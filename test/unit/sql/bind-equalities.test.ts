@@ -16,7 +16,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, String as Str } from "effect"
+import { Array as Arr, Effect, Order, String as Str } from "effect"
 import { bindStatement, keyedReads } from "#compiler/sql/bind.ts"
 import { AdviceScope } from "#compiler/sql/naming.ts"
 import { planRequests } from "#compiler/sql/plan.ts"
@@ -60,7 +60,11 @@ export const everyEqualityOfAStoredTablesColumnsWithDrivingValuesBindsItsReadOrI
 				const bound = bind()
 				const keys = Arr.map(
 					Arr.filter(planRequests(bound.plan), (r) => r.relation === "T"),
-					(r) => Arr.map(r.keys, (k) => keyTermText(k.column)).toSorted()
+					(r) =>
+						Arr.sort(
+							Arr.map(r.keys, (k) => keyTermText(k.column)),
+							Order.String
+						)
 				)
 				assert.deepEqual(
 					keys,

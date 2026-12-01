@@ -1,6 +1,5 @@
 import { regex } from "arkregex"
-import { defined } from "@bjornpagen/grizzle-text/base/invariant"
-import { Array as Arr, Option } from "effect"
+import { Array as Arr, Option, String as Str } from "effect"
 
 /**
  * The source of packages/text/src/regex/categories.generated.ts: every code point's Unicode General_Category,
@@ -130,12 +129,17 @@ export const categoriesSource = (): string =>
  * committed table to over every code point.
  */
 const lowerOf = (point: number): number => {
-	const lowered = [...String.fromCodePoint(point).toLowerCase()]
+	const lowered = [...Str.toLowerCase(String.fromCodePoint(point))]
 	const [first] = lowered
 	if (first === undefined || (lowered.length > 1 && point !== 0x130)) {
-		throw new Error(`U+${point.toString(16)} lowers to ${lowered.length} code points, no simple mapping's one`)
+		throw new Error(
+			`U+${point.toString(16)} lowers to ${lowered.length} code points, no simple mapping's one`
+		)
 	}
-	return defined(first.codePointAt(0), "a lowered text's first code point")
+	return Option.getOrThrowWith(
+		Str.codePointAt(0)(first),
+		() => new Error("a lowered text's first code point")
+	)
 }
 
 /** A code point the lowercase of no other is a surrogate, which no text holds. */
@@ -147,7 +151,8 @@ const isSurrogate = (point: number): boolean => point >= 0xd800 && point <= 0xdf
  * commas in code point order; every code point no run holds lowers to itself.
  */
 const lowerRunsOfRunningNode = (): string => {
-	const runs: Array<{ start: number; last: number; stride: number; delta: number; count: number }> = []
+	const runs: Array<{ start: number; last: number; stride: number; delta: number; count: number }> =
+		[]
 	for (let point = 0; point <= lastCodePoint; point++) {
 		if (isSurrogate(point)) {
 			continue
@@ -158,7 +163,11 @@ const lowerRunsOfRunningNode = (): string => {
 		}
 		const run = runs.at(-1)
 		const gap = run === undefined ? 0 : point - run.last
-		if (run !== undefined && run.delta === delta && (run.count === 1 ? gap <= 2 : gap === run.stride)) {
+		if (
+			run !== undefined &&
+			run.delta === delta &&
+			(run.count === 1 ? gap <= 2 : gap === run.stride)
+		) {
 			run.stride = gap
 			run.last = point
 			run.count += 1
@@ -169,7 +178,7 @@ const lowerRunsOfRunningNode = (): string => {
 	return Arr.join(
 		Arr.map(runs, (r) =>
 			Arr.join(
-				[r.start, r.count, r.stride, r.delta].map((n) => n.toString(36)),
+				Arr.map([r.start, r.count, r.stride, r.delta], (n) => n.toString(36)),
 				":"
 			)
 		),

@@ -383,7 +383,7 @@ export const lawsOfListsExactlyTheLawsTheInstallationCanReportEachOnceInTheSchem
 						() => new Error(`the installation states its ${statement.kind}`)
 					)
 					const identified = lawsOfStatement(statement)
-					const got = Arr.map(identified, (l) => l.law)
+					const got: ReadonlyArray<OwnLaw> = Arr.map(identified, (l) => l.law)
 					assert.deepEqual(
 						got,
 						expected,
@@ -460,8 +460,8 @@ export const lawsOfListsExactlyTheLawsTheInstallationCanReportEachOnceInTheSchem
 							k.note("a statement of another schema refused")
 						},
 						onSome: (expected) => {
-							assert.deepEqual(
-								lawsOfStatement(statement),
+							assert.deepEqual<ReadonlyArray<OwnLaw>>(
+								Arr.map(lawsOfStatement(statement), (l) => l.law),
 								expected,
 								`a ${statement.kind} of another schema this one states gives the laws it states here`
 							)

@@ -856,7 +856,7 @@ const catalogApply = (
 			return isString(a)
 				? Result.succeed(
 						Arr.join(
-							Arr.map(Array.from(a), (point) => Array.from(point.toLowerCase())[0] ?? point),
+							Arr.map(Array.from(a), (point) => Array.from(Str.toLowerCase(point))[0] ?? point),
 							""
 						)
 					)

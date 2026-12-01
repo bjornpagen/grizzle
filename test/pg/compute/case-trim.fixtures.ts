@@ -5,7 +5,7 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { array, element, type Gen, weighted } from "@bjornpagen/testing/gen"
-import { Array as Arr, Formatter } from "effect"
+import { Array as Arr, Formatter, String as Str } from "effect"
 import type { ExprDesc } from "#compiler/ir/desc.ts"
 import { predicateTable, type ScalarExpr } from "#compiler/ir/expr.ts"
 import { textBoundsOf } from "#compiler/ir/scalar.ts"
@@ -65,7 +65,7 @@ export const caseTrimBatch: Gen<Arr.NonEmptyReadonlyArray<CaseTrimCase>> = (s) =
  */
 export const lowerModel = (text: string): string =>
 	Arr.join(
-		Arr.map(Array.from(text), (point) => Array.from(point.toLowerCase())[0] ?? point),
+		Arr.map(Array.from(text), (point) => Array.from(Str.toLowerCase(point))[0] ?? point),
 		""
 	)
 
@@ -244,7 +244,9 @@ export const trimFeatures = (c: CaseTrimCase): ReadonlyArray<TrimFeature> => {
 	return [
 		...(c.chars === "" ? ["an empty set" as const] : []),
 		...(new Set(set).size < set.length ? ["a repeated character in the set" as const] : []),
-		...(points.length > 0 && trimmed === "" && c.chars !== "" ? ["every character trimmed" as const] : []),
+		...(points.length > 0 && trimmed === "" && c.chars !== ""
+			? ["every character trimmed" as const]
+			: []),
 		...(trimmed !== "" && at(points[0]) && at(points.at(-1)) ? ["both ends trimmed" as const] : []),
 		...(trimmed !== "" && at(points[0]) !== at(points.at(-1)) ? ["one end trimmed" as const] : [])
 	]

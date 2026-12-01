@@ -185,7 +185,7 @@ export const plantedCases = aimed<readonly [FactsCase, Plant], Feature>(
 )
 
 /** The record a call sends for its case's facts: the facts less what it leaves out. */
-export const sentFacts = (c: FactsCase): unknown => {
+const sentFacts = (c: FactsCase): unknown => {
 	switch (c.leftOut.kind) {
 		case "nothing":
 			return c.facts

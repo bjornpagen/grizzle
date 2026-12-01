@@ -19,11 +19,11 @@
  * dropped.
  */
 
+import { unicodeLower } from "@bjornpagen/grizzle-text/text"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { element, finite } from "@bjornpagen/testing/gen"
+import { element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { unicodeLower } from "@bjornpagen/grizzle-text/text"
 import { Array as Arr, Effect, Formatter } from "effect"
 import { jsonText } from "#compiler/core/trusted.ts"
 import {
@@ -69,6 +69,9 @@ const agrees = (
 	}
 }
 
+/** The one case of the table's comparison: every code point at once. */
+const everyCodePoint: Gen<"every code point"> = element(["every code point"] as const)
+
 /** The batch's JSON, each case's text and set by its place. */
 const batchJson = (cases: ReadonlyArray<CaseTrimCase>): string =>
 	jsonText(Arr.map(cases, (c, ord) => ({ ord, t: c.text, c: c.chars })))
@@ -80,7 +83,7 @@ const batchJson = (cases: ReadonlyArray<CaseTrimCase>): string =>
  * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
 export const theHostsLowercaseTableIsPostgreSQL19sOverEveryCodePoint = property.exhaust(
-	finite(element(["every code point"] as const)),
+	finite(everyCodePoint),
 	{
 		needs: { tx: Substrate.rolledBack(baseSubstrate) },
 		situations: ["every code point"] satisfies ReadonlyArray<Reached<"every code point">>,
@@ -92,7 +95,11 @@ export const theHostsLowercaseTableIsPostgreSQL19sOverEveryCodePoint = property.
 					const { session } = yield* tx
 					const rows = yield* session.values(lowerTableSql, [])
 					const server = new Map(Arr.map(rows, (row) => [Number(row[0]), Number(row[1])] as const))
-					assert.equal(server.size, unicodeLower.size, "as many code points lowered as the table holds")
+					assert.equal(
+						server.size,
+						unicodeLower.size,
+						"as many code points lowered as the table holds"
+					)
 					for (const [point, lower] of server) {
 						assert.equal(unicodeLower.get(point), lower, `U+${point.toString(16)}'s lowercase`)
 					}

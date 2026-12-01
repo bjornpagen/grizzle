@@ -155,7 +155,8 @@ export const aStatementOfSingleUseCtesPlansInTimeLinearInItsSize = property.expl
 				file: "packages/engine/src/sql/print-once.ts",
 				original:
 					"\tconst nested = transformStatement(statement, { ...identityHooks, select: queryPrintedOnce })\n\tconst printed = pulledUpStatement(isDmlWithWith(nested) ? dmlPrintedOnce(nested) : nested)\n\tif (printed !== statement) {\n\t\tassertPrintedOnce(printed)\n",
-				replacement: "\tconst printed = pulledUpStatement(statement)\n\tif (printed !== statement) {\n",
+				replacement:
+					"\tconst printed = pulledUpStatement(statement)\n\tif (printed !== statement) {\n",
 				why: "Every single-use CTE printed as a CTE, left to PostgreSQL's walk of the whole statement for each: planning O(k * size)."
 			}
 		]
