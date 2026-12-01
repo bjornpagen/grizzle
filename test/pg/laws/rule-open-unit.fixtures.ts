@@ -22,7 +22,12 @@ import {
 import { printStatement } from "#compiler/sql/print.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
-import { foundQueryOf, judgedStatementsOf, raisedRule } from "#test/support/judge.ts"
+import {
+	foundQueryOf,
+	judgedStatementsOf,
+	raisedRule,
+	rowProbeStatementsOf
+} from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import type { PgConnection } from "#test/support/pg.ts"
@@ -54,7 +59,7 @@ const learner = unit("Learner", { child: int4 })
  * seat, a containment between two selected sides; Capped, a presence scores at most its seat's cap, a check over their
  * join. In one unit, Present is Covered, no presence of Exposed, the scored presences at no open seat: the same law
  * stated as a rule over a query, its negation of Seat judged whole there. Seat and Bench are mutable, so each
- * containment is the rule judge's probes (laws/model/plan.ts targetChanges), in one unit as across two. Seated holds every Presence in its seat at the seat's key, so where the seat is immutable the check's region
+ * containment is held by its own row probes (laws/model/plan.ts targetChanges, RuleHolder `rows`), in one unit as across two. Seated holds every Presence in its seat at the seat's key, so where the seat is immutable the check's region
  * reads a seat written only where it replaces one removed (analysis/theory/unit.ts witnessesOf); Seat and Bench are
  * mutable, their caps updated in place, so it reads every seat written.
  */
@@ -467,8 +472,9 @@ const judged = (installed: Installed, connection: PgConnection, where: string) =
 
 /**
  * Whether the transaction refuses the state it holds, its write `sql` run: refused at the write, where a law of its own
- * statement refuses it (a foreign key held at every statement), or by the judge (`judged`). A refusal is an integrity
- * SQLSTATE; the names the judge raises under come with it.
+ * statement refuses it (a foreign key held at every statement), or by the judge (`judged`), which runs the row probes
+ * of the containments into the mutable seat beside its own blocks (laws/model/plan.ts targetChanges, RuleHolder `rows`).
+ * A refusal is an integrity SQLSTATE; the names the judge's blocks and the row probes raise under come with it.
  */
 const refused = (
 	installed: Installed,
@@ -488,7 +494,8 @@ const refused = (
 				`refused under ${refusal.value.code}, an integrity SQLSTATE, ${where}`
 			)
 		}
-		return { refusal, raised: Arr.getSomes(Arr.map(judgedStatementsOf(installation), raisedRule)) }
+		const raising = [...judgedStatementsOf(installation), ...rowProbeStatementsOf(installation)]
+		return { refusal, raised: Arr.getSomes(Arr.map(raising, raisedRule)) }
 	})
 
 /**

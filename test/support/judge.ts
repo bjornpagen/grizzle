@@ -210,6 +210,20 @@ export const judgedStatementsOf = (installation: Installation): ReadonlyArray<Ju
 	judgedStatementsIn(judgeBodiesOf(installation))
 
 /**
+ * Every statement a table's row probes test a rule by (`JudgedStatement`), the rules its own row triggers hold (physical
+ * ddl/rules.ts addRowProbes): each rule's block of each side it reads, a function the installation names by its
+ * identity (identity.rowProbeBlock), its raise the rule's, as a judge's block's is.
+ */
+export const rowProbeStatementsOf = (installation: Installation): ReadonlyArray<JudgedStatement> =>
+	judgedStatementsIn(
+		Arr.flatMap(installation.identities, (i) =>
+			i.kind === "rowProbeBlock"
+				? Arr.flatMap(Option.toArray(functionNamed(installation, identifierOf(i))), (f) => f.body)
+				: []
+		)
+	)
+
+/**
  * A statement a PL/pgSQL body runs for its effect: an upkeep's (physical/ddl/rules.ts upkeepBlock), a write it runs
  * once, the DELETE of its removal, its target read at the tuple ids its USING's query returns, or its INSERT.
  */

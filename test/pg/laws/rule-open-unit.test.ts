@@ -8,7 +8,7 @@
  * a seat, a plain containment; Present, a scored presence at an open seat, a containment between selected sides; and
  * Capped, a check over their join that a presence scores at most its seat's cap; in one unit Present is Covered, the
  * same law as a rule over a query, no scored presence at no open seat. Seated and Present are containments into a
- * mutable seat, which the rule judge probes in either shape (laws/model/plan.ts targetChanges); Capped and Covered are
+ * mutable seat, held by their own row probes in either shape (laws/model/plan.ts targetChanges); Capped and Covered are
  * judged whole in one unit, Capped probed across two.
  *
  * Each case writes a lawful state of two children, then one to four writes by direct SQL, each a put (INSERT ... ON
