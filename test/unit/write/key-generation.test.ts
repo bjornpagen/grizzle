@@ -142,7 +142,7 @@ export const aKeyGenerationIsAColumnGrizzleWritesProvedByItsKeysCheckAndEveryWri
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/physical/ddl/tables.ts",
+				file: "packages/engine/src/physical/ddl/expr.ts",
 				original: '\t\tcase "generated":\n\t\t\treturn {\n\t\t\t\tkind: "stored",',
 				replacement:
 					'\t\tcase "generated":\n\t\tcase "keyGenerated":\n\t\t\treturn {\n\t\t\t\tkind: "stored",',

@@ -132,7 +132,8 @@ export const NAMES: ExtractNames = {
 	readsNoTable: (fn) => fn.schema === "app" && fn.name === NO_TABLE,
 	bodyOf: () => undefined,
 	policyOf: () => undefined,
-	definitionOf: () => undefined
+	definitionOf: () => undefined,
+	generatedOf: () => []
 }
 
 /**

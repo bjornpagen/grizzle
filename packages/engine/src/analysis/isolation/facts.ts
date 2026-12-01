@@ -217,6 +217,10 @@ export type SiteCore = number | "site" | undefined
  *   one row the call holds once (`rows`), else one per row, which another call's rows may split, some seen and some
  *   missed;
  * - `proposed`: a column of the row an ON CONFLICT proposes (EXCLUDED's) that carries none of those, one per row;
+ * - `computed`: the value a stored generated column's generation expression (`spelled`, sql/print.ts printExpr over the
+ *   columns it reads) computes from `inputs`, each column it reads by what the call or its own rows bind it to, in
+ *   column order: PostgreSQL holds a generation expression immutable (42P17, "generation expression is not
+ *   immutable"), so the value is one wherever its inputs' values are, one for the call where every input is one;
  * - `stored`: a field of the row another read of the statement finds, by the field and that read's place: the query
  *   CTE uses it is reached through from the body the binding stands in (`uses`, each by its place in the `uses` of the
  *   body the one before it reaches, none for a read of that body itself), and its place in the `reads` of the body they
@@ -241,6 +245,11 @@ export type ReadBinding =
 			readonly rows: "one" | "many"
 	  }
 	| { readonly kind: "proposed"; readonly column: string }
+	| {
+			readonly kind: "computed"
+			readonly spelled: string
+			readonly inputs: ReadonlyArray<{ readonly column: string; readonly by: ReadBinding }>
+	  }
 	| {
 			readonly kind: "stored"
 			readonly uses: ReadonlyArray<number>
@@ -270,7 +279,8 @@ export const groupFields = (group: ReadGroup): NonEmptyReadonlyArray<string> =>
 /**
  * How many values a binding takes for the call: `one`, a declared parameter's, a context's field's, a constant's or a
  * column of an own source of one row; `many`, one per row of the call's own rows, an input's, an own source's of many or a proposed
- * row's; and none (`stored`) for a field of a row another read finds, which no value of the call names.
+ * row's; a computed value as many as the most its inputs take; and none (`stored`) for a field of a row another read
+ * finds, which no value of the call names.
  */
 export const bindingRows = (b: ReadBinding): "one" | "many" | "stored" => {
 	switch (b.kind) {
@@ -284,6 +294,10 @@ export const bindingRows = (b: ReadBinding): "one" | "many" | "stored" => {
 		case "proposed":
 		case "union":
 			return "many"
+		case "computed": {
+			const rows = b.inputs.map((i) => bindingRows(i.by))
+			return rows.includes("stored") ? "stored" : rows.includes("many") ? "many" : "one"
+		}
 		case "stored":
 			return "stored"
 	}
@@ -311,6 +325,8 @@ export const bindingText = (b: ReadBinding): string => {
 			return `excluded.${b.column}`
 		case "union":
 			return `union [${b.members.map(bindingText).join(", ")}]`
+		case "computed":
+			return `computed ${b.spelled} [${b.inputs.map((i) => `${i.column} ${bindingText(i.by)}`).join(", ")}]`
 		case "stored":
 			return `read ${[...b.uses.map((u) => `use ${u}`), b.read].join(" ")}.${b.field}`
 	}

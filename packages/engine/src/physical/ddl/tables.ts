@@ -17,7 +17,6 @@ import {
 	type KeyColumnSet,
 	type KeyTuple,
 	keyTuple,
-	type LawField,
 	type NativeColumn,
 	type NativeOf,
 	scalarKeySet,
@@ -31,7 +30,7 @@ import type { NamedPrimaryKey } from "#compiler/laws/model/model.ts"
 import { addColumnChecks, columnChecks } from "#compiler/physical/ddl/column-checks.ts"
 import { closedMembership, planSides } from "#compiler/physical/ddl/constants.ts"
 import type { InstallBuilder, TargetField } from "#compiler/physical/ddl/context.ts"
-import { lowerRow } from "#compiler/physical/ddl/expr.ts"
+import { fieldGeneration, lowerRow } from "#compiler/physical/ddl/expr.ts"
 import { enforcement, lawReasons, type Node } from "#compiler/physical/obligations/graph.ts"
 import { isVectorType, vectorProvider } from "#compiler/physical/vector/storage.ts"
 import {
@@ -80,38 +79,6 @@ const primaryKeyOf = (b: InstallBuilder, pk: NamedPrimaryKey): PrimaryKey => {
 			o.kind === "PrimaryKey"
 				? keyColumns(b, relation, keyNames(o.columns))
 				: periodKeyColumns(b, relation, o.key.scalars, o.range)
-	}
-}
-
-/**
- * A field's column's generation: a generated field's `GENERATED ALWAYS AS (e) STORED`, its
- * expression lowered over the row's own columns, or none for a field the caller writes and for one grizzle writes, a
- * family's drawn field, a fold's accumulated one, or a key generation, which its key's CHECK proves (laws/model/plan.ts
- * keyGenerationCheck).
- */
-const fieldGeneration = (
-	b: InstallBuilder,
-	relation: TableRelation,
-	field: LawField
-): StoredGeneration | undefined => {
-	switch (field.writing.kind) {
-		case "generated":
-			return {
-				kind: "stored",
-				expr: lowerRow(
-					b,
-					relation,
-					field.writing.expr,
-					`generated field ${relation.name}.${field.name}`
-				)
-			}
-		case "caller":
-		case "drawn":
-		case "accumulated":
-		case "instant":
-		case "place":
-		case "keyGenerated":
-			return undefined
 	}
 }
 

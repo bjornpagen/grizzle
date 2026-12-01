@@ -353,6 +353,7 @@ const fieldAt = (
 		}
 		case "own":
 		case "proposed":
+		case "computed":
 			return undefined
 	}
 }

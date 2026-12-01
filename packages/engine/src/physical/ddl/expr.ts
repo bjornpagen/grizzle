@@ -13,7 +13,7 @@ import {
 	type TypedLiteral,
 	withArgs
 } from "#compiler/ir/expr.ts"
-import type { TableRelation } from "#compiler/ir/law.ts"
+import type { LawField, TableRelation } from "#compiler/ir/law.ts"
 import { fieldColumnType, type PhysicalNames } from "#compiler/ir/physical.ts"
 import { baseOf, type ScalarType, rangeCarrierOf } from "#compiler/ir/scalar.ts"
 import {
@@ -34,7 +34,7 @@ import {
 import { literalOfHost } from "#compiler/scalar/compute/literal.ts"
 import { nativeOp, overloadOf } from "#compiler/scalar/compute/registry.ts"
 import { plainType } from "#compiler/scalar/native.ts"
-import type { Expr } from "#compiler/sql/ast.ts"
+import type { Expr, StoredGeneration } from "#compiler/sql/ast.ts"
 import { and, lit, tableCol } from "#compiler/sql/build.ts"
 
 /**
@@ -420,4 +420,36 @@ const composedBetween = (
 		return value ?? lowerScalar(comparison(x, bound), site)
 	}
 	return and([side("ge", low), side("le", high)])
+}
+
+/**
+ * A field's column's generation: a generated field's `GENERATED ALWAYS AS (e) STORED`, its
+ * expression lowered over the row's own columns, or none for a field the caller writes and for one grizzle writes, a
+ * family's drawn field, a fold's accumulated one, or a key generation, which its key's CHECK proves (laws/model/plan.ts
+ * keyGenerationCheck).
+ */
+export const fieldGeneration = (
+	b: Pick<InstallBuilder, "names" | "lawColumnsOf">,
+	relation: TableRelation,
+	field: LawField
+): StoredGeneration | undefined => {
+	switch (field.writing.kind) {
+		case "generated":
+			return {
+				kind: "stored",
+				expr: lowerRow(
+					b,
+					relation,
+					field.writing.expr,
+					`generated field ${relation.name}.${field.name}`
+				)
+			}
+		case "caller":
+		case "drawn":
+		case "accumulated":
+		case "instant":
+		case "place":
+		case "keyGenerated":
+			return undefined
+	}
 }

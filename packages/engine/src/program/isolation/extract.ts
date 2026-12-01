@@ -56,6 +56,7 @@ import {
 } from "#compiler/sql/ast.ts"
 import { col, derived, eq, simpleSelect, targetAs } from "#compiler/sql/build.ts"
 import { printExpr, printObjectName } from "#compiler/sql/print.ts"
+import { identityHooks, transformExpr, visitLevelExpr } from "#compiler/sql/transform.ts"
 
 /**
  * How the extractor reads one role's statements back:
@@ -82,6 +83,17 @@ export interface ExtractNames {
 	readonly bodyOf: (fn: QualifiedFunctionRef) => Expr | undefined
 	readonly policyOf: (table: ObjectName) => Expr | undefined
 	readonly definitionOf: (view: ObjectName) => Definition | undefined
+	/** Each stored generated column of a relation's table, by the relation's name (Generation); none of another. */
+	readonly generatedOf: (relation: string) => ReadonlyArray<Generation>
+}
+
+/**
+ * A stored generated column of a table (ExtractNames `generatedOf`): its name, and its generation expression as the
+ * table's DDL states it, over the columns of the row it reads, each a column of no table (`expr`).
+ */
+export interface Generation {
+	readonly column: string
+	readonly expr: Expr
 }
 
 /** A view's definition (ExtractNames `definitionOf`): its query, and the view's column each of its targets is, in order. */
@@ -1063,7 +1075,7 @@ const carriedBinding = (
 const rowIdentity = "ctid"
 
 /** Whether a binding is one the call holds by itself, whatever statement reads it: a parameter's, a context's field's,
- * a relation input's field's or a constant. */
+ * a relation input's field's, a constant, or a generation's over such bindings alone. */
 const heldByCall = (by: ReadBinding): boolean => {
 	switch (by.kind) {
 		case "param":
@@ -1072,6 +1084,8 @@ const heldByCall = (by: ReadBinding): boolean => {
 		case "constant":
 		case "union":
 			return true
+		case "computed":
+			return by.inputs.every((i) => heldByCall(i.by))
 		case "own":
 		case "proposed":
 		case "stored":
@@ -1103,6 +1117,7 @@ const unionOf = (arms: ReadonlyArray<BoundTo | undefined>): BoundTo | undefined 
 			case undefined:
 			case "own":
 			case "proposed":
+			case "computed":
 			case "column":
 				return undefined
 		}
@@ -1160,7 +1175,7 @@ const stashedColumn = (value: Expr): Expr | undefined => {
 
 /**
  * A binding a carrier's rows carry to every later statement of the flight: one the call holds by itself, a declared
- * parameter's, a context's field's, a relation input's field's or a constant; none for one of a statement's own
+ * parameter's, a context's field's, a relation input's field's, a constant or a generation's over those alone; none for one of a statement's own
  * sources, which names an alias of its statement alone, a proposed row's or a stored row's.
  */
 const settingBinding = (by: BoundTo | undefined): CallBinding | undefined => {
@@ -1171,6 +1186,8 @@ const settingBinding = (by: BoundTo | undefined): CallBinding | undefined => {
 		case "constant":
 		case "union":
 			return by
+		case "computed":
+			return heldByCall(by) ? by : undefined
 		case undefined:
 		case "own":
 		case "proposed":
@@ -2346,6 +2363,7 @@ const bindingsOf = (
 	alias: string,
 	conditions: ReadonlyArray<Scoped>,
 	columns: ReadonlyMap<string, string> | undefined,
+	generated: ReadonlyArray<Generation>,
 	slotOf: (n: number) => SlotFill
 ): ReadonlyArray<Bound> => {
 	const equalities = conditions.flatMap(({ expr, scope }) =>
@@ -2363,7 +2381,10 @@ const bindingsOf = (
 		if (value !== undefined) {
 			return value
 		}
-		return expr.kind !== "column" || expr.table === undefined || expr.table === alias
+		if (expr.kind !== "column") {
+			return computedBinding(expr, generated, (input) => callOf(bindingOf({ expr: input, scope })))
+		}
+		return expr.table === undefined || expr.table === alias
 			? undefined
 			: ownBinding(scope, expr.table, expr.column)
 	}
@@ -2393,6 +2414,82 @@ const bindingsOf = (
 		}
 	}
 	return [...out.values()]
+}
+
+/**
+ * The value `e` is where it is a generated column's generation expression among `generated` (Generation), the read's
+ * table's, over expressions each bound as `bound` binds it (ReadBinding `computed`): the expression with every column it
+ * reads standing for one subexpression of `e` (generationInputs), each such subexpression bound. PostgreSQL holds a
+ * generation expression immutable, so `e`'s value is that function's of its inputs' values, whatever column it is
+ * compared with. None where no generation expression spells `e` so.
+ */
+const computedBinding = (
+	e: Expr,
+	generated: ReadonlyArray<Generation>,
+	bound: (input: Expr) => CallBinding | undefined
+): CallBinding | undefined => {
+	const target = levelPreorder(e)
+	for (const g of generated) {
+		const inputs = generationInputs(g.expr, e, target)
+		if (inputs === undefined) {
+			continue
+		}
+		const held = [...inputs]
+			.toSorted(([a], [b]) => compareStrings(a, b))
+			.flatMap(([column, input]) => {
+				const by = bound(input)
+				return by === undefined ? [] : [{ column, by }]
+			})
+		if (held.length === inputs.size) {
+			return { kind: "computed", spelled: printExpr(g.expr), inputs: held }
+		}
+	}
+	return undefined
+}
+
+/**
+ * The subexpression of `e` each column `pattern`, a generation expression, reads stands for, where `e` is `pattern` with
+ * each such column replaced by its subexpression; none where it is not. `target` is `e`'s expressions at its level,
+ * outermost first (levelPreorder): `pattern`'s, walked beside them, meet a node of `e` of their own kind at each place
+ * but a column they read, where the subexpression of `e` at that place stands, skipped whole. The substituted pattern is
+ * then printed against `e`, which settles every member a kind leaves open, every node of `e` the walk left over, and
+ * each column read twice as one input.
+ */
+const generationInputs = (
+	pattern: Expr,
+	e: Expr,
+	target: ReadonlyArray<Expr>
+): ReadonlyMap<string, Expr> | undefined => {
+	const inputs = new Map<string, Expr>()
+	let at = 0
+	for (const node of levelPreorder(pattern)) {
+		const met = target[at]
+		if (met === undefined) {
+			return undefined
+		}
+		if (node.kind === "column" && node.table === undefined) {
+			inputs.getOrInsert(node.column, met)
+			at += levelPreorder(met).length
+		} else if (node.kind === met.kind) {
+			at += 1
+		} else {
+			return undefined
+		}
+	}
+	const spelled = transformExpr(pattern, {
+		...identityHooks,
+		expr: (x) => (x.kind === "column" && x.table === undefined ? (inputs.get(x.column) ?? x) : x)
+	})
+	return printExpr(spelled) === printExpr(e) ? inputs : undefined
+}
+
+/** An expression's expressions at its own query level, outermost first (sql/transform.ts visitLevelExpr). */
+const levelPreorder = (e: Expr): ReadonlyArray<Expr> => {
+	const out: Array<Expr> = []
+	visitLevelExpr(e, (x) => {
+		out.push(x)
+	})
+	return out
 }
 
 /** A read's base mode: its mode were every probe above it a function of positive reads, an arbitration or positive. */
@@ -2451,7 +2548,7 @@ const statementFacts = (sent: SqlStatement, statement: Statement): StatementFact
 		const held = fields(
 			at.body,
 			relation(f.table),
-			bindingsOf(f.alias, f.conditions, f.columns, slotOf),
+			bindingsOf(f.alias, f.conditions, f.columns, names.generatedOf(relation(f.table)), slotOf),
 			false
 		).find((b) => b.field === by.field && heldByCall(b.by))?.by
 		resolving.delete(f)
@@ -2505,7 +2602,7 @@ const statementFacts = (sent: SqlStatement, statement: Statement): StatementFact
 		const held = fields(
 			at.body,
 			rel,
-			bindingsOf(f.alias, f.conditions, f.columns, slotOf),
+			bindingsOf(f.alias, f.conditions, f.columns, names.generatedOf(relation(f.table)), slotOf),
 			false
 		).filter((b) => heldByCall(b.by))
 		resolving.delete(f)
@@ -2537,7 +2634,18 @@ const statementFacts = (sent: SqlStatement, statement: Statement): StatementFact
 				probes: f.context.probes,
 				own: false,
 				group: boundGroup(
-					fields(body, rel, bindingsOf(f.alias, f.conditions, f.columns, slotOf), arbiter)
+					fields(
+						body,
+						rel,
+						bindingsOf(
+							f.alias,
+							f.conditions,
+							f.columns,
+							names.generatedOf(relation(f.table)),
+							slotOf
+						),
+						arbiter
+					)
 				)
 			},
 			feeds: f.feeds

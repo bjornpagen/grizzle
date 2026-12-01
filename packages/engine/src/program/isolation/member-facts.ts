@@ -23,6 +23,7 @@ import type {
 	RelationColumn,
 	WriteParamSlot
 } from "#compiler/lower/conservative/types.ts"
+import { fieldGeneration } from "#compiler/physical/ddl/expr.ts"
 import { libraryRef, tablelessLibrary } from "#compiler/physical/ddl/library.ts"
 import {
 	anonymousTables,
@@ -39,6 +40,7 @@ import {
 	argumentsRow,
 	type Definition,
 	type ExtractNames,
+	type Generation,
 	memberFacts,
 	policyRow,
 	type SlotFill
@@ -241,6 +243,21 @@ export const extractNames = (
 			}
 		}
 	}
+	/** What a generated field's expression is lowered over: no law column, since it reads the row's written fields
+	 * alone, PostgreSQL refusing a generation that reads a generated column (42P17), a law column among them. */
+	const generatedReads = { names, lawColumnsOf: () => new Map() }
+	const generations = new Map<string, ReadonlyArray<Generation>>()
+	for (const { relation } of artifacts.laws.relations.values()) {
+		generations.set(
+			relation.name,
+			relation.fields.flatMap((field): ReadonlyArray<Generation> => {
+				const generation = fieldGeneration(generatedReads, relation, field)
+				return generation === undefined
+					? []
+					: [{ column: names.column(relation.name, field.name), expr: generation.expr }]
+			})
+		)
+	}
 	for (const a of artifacts.derived.order) {
 		for (const c of a.heading) {
 			columns.set([a.name, names.column(a.name, c.name)], c.name)
@@ -261,7 +278,8 @@ export const extractNames = (
 		readsNoTable: (fn) => noTable.has([fn.schema, fn.name]),
 		bodyOf: (fn) => functions.get([fn.schema, fn.name]),
 		policyOf: (table) => policies.get([table.schema, table.name]),
-		definitionOf: (view) => definitions.get([view.schema, view.name])
+		definitionOf: (view) => definitions.get([view.schema, view.name]),
+		generatedOf: (relation) => generations.get(relation) ?? []
 	})
 }
 
