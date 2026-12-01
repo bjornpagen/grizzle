@@ -1,28 +1,29 @@
 /**
  * A stored count is kept by its count's form (analysis/theory/upkeep.ts countedOf, CountedForm; physical/ddl/rules.ts
  * upkeepBlock): each group's stored count moved by the rows a write added and removed there, its group inserted where
- * the write gave it its first row and deleted where it took its last, so its upkeep reads each written row once and its
- * group's one stored row, never a recount of the group. The judge reads what a write removed as the rows the transaction
- * found and left absent (physical/ddl/deltas.ts nettedRemoved), a row it put and took again, or took and put back, no
- * removal, so a count taken down by such a row stays its rows' count.
+ * the write gave it its first row, held at zero where its zero arm's relation holds a row of it, and deleted where its
+ * last row and its zero arm's row are gone, so its upkeep reads each written row once and its group's one stored row,
+ * never a recount of the group. The judge reads what a write removed as the rows the transaction found and left absent
+ * (physical/ddl/deltas.ts nettedRemoved), a row it put and took again, or took and put back, no removal, so a count
+ * taken down by such a row stays its rows' count.
  *
- * The box (counted.fixtures.ts): a pull's tests, open, each of a kind, in the pull's unit; TestTally, each pull's count
- * of its tests, qti-pie's TestTally's count arm, at the pull's own unit; KindTally, each pull's count of its tests of
- * each kind, at (store, source, kind), a re-kinded test moving from one group to another.
+ * The box (counted.fixtures.ts): pulls and their tests, open, each test of a kind, in the pull's unit; TestTally, each
+ * pull's count of its tests beside 0 at each pull none of whose tests stands, qti-pie's TestTally, its arms telling the
+ * pulls apart (ir/keys.ts AbsentSeparation), at the pull's own unit; KindTally, each pull's count of its tests of each
+ * kind, at (store, source, kind), a re-kinded test moving from one group to another.
  *
  * The equality leg: a drawn sequence of transactions of the owner's direct SQL over two pulls of three tests and two
- * kinds, each putting, taking or re-kinding a test, each committed before the next. The oracle is PostgreSQL's: after
- * each COMMIT, in one read-only snapshot, each count's stored rows and its definition's, the definition evaluated by the
- * conservative lowering, which relies on no evidence (oracle/harness.ts); and each stored row whose count the
- * transaction left as it was stands at the tuple id it stood at, never written again.
+ * kinds, each putting, taking or re-kinding a test, or putting or taking a pull, each committed before the next. The
+ * oracle is PostgreSQL's: after each COMMIT, in one read-only snapshot, each count's stored rows and its definition's,
+ * the definition evaluated by the conservative lowering, which relies on no evidence (oracle/harness.ts); and each
+ * stored row whose count the transaction left as it was stands at the tuple id it stood at, never written again.
  *
- * The budget leg: pull (1, 1) with four or eight tests beside 2,048 other pulls of one test each, and a write of one or
- * three rows, tests put in the pull, taken from it, or the one test of other pulls taken, emptying them; the counts'
- * upkeeps' work at its COMMIT measured, then sixteen or sixty-four tests added to the pull and the work measured again.
- * The oracle is a bound and invariance, by counted rows, never a clock (test/support/judge.ts scannedWork): each
- * statement does the same work beside few tests of the pull and beside many, and at most three rows of work for each
- * row the write wrote.
- */
+ * The budget leg: pull (1, 1) with four or eight tests beside 2,048 other pulls of one test each and 2,048 of none, and
+ * a write of one or three rows: tests put in the pull, taken from it, the one test of other pulls taken, holding them at
+ * zero, or pulls of no test taken; the counts' upkeeps' work at its COMMIT measured, then sixteen or sixty-four tests
+ * added to the pull and the work measured again. The oracle is a bound and invariance, by counted rows, never a clock
+ * (test/support/judge.ts scannedWork): each statement does the same work beside few tests of the pull and beside many,
+ * and at most three rows of work for each row the write wrote. */
 
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
@@ -48,7 +49,11 @@ export const aStoredCountEqualsItsLiveCountAfterEveryCommitOfEveryWriteOfItsGrou
 			"wrote put",
 			"wrote take",
 			"wrote rekind",
+			"wrote pull",
+			"wrote unpull",
 			"a pull emptied",
+			"a pull held at zero",
+			"a pull taken at zero",
 			"a test moved to another kind",
 			"one test written twice in a transaction"
 		] satisfies ReadonlyArray<Reached<EqualFeature>>,
@@ -79,8 +84,8 @@ export const aStoredCountEqualsItsLiveCountAfterEveryCommitOfEveryWriteOfItsGrou
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: "\t\t\t\t\t\t\t\t\t\teq(col(rowAlias, count), lit.int(0, types.bigint))\n",
-				replacement: "\t\t\t\t\t\t\t\t\t\teq(col(rowAlias, count), lit.int(1, types.bigint))\n",
+				original: "\t\t\t\t\t\t\t\teq(col(heldAlias, count), lit.int(0, types.bigint))\n",
+				replacement: "\t\t\t\t\t\t\t\teq(col(heldAlias, count), lit.int(1, types.bigint))\n",
 				why: "The groups a removal left at one deleted, those it left at zero kept: a pull whose last test was taken still counts zero, one of two left none."
 			},
 			{
@@ -97,9 +102,28 @@ export const aStoredCountEqualsItsLiveCountAfterEveryCommitOfEveryWriteOfItsGrou
 				why: "Olds read as every row a statement found: a test put and taken in one transaction is taken from its pull's count, which it never added to, and a test put and re-kinded moves out of a kind it never stood in."
 			},
 			{
+				file: "packages/engine/src/physical/ddl/rules.ts",
+				original:
+					"\t\t\t\t\t\t\t\t: [inserting(headed(zeros.statement, selections), headingOf(zeros))]),\n",
+				replacement: "\t\t\t\t\t\t\t\t: []),\n",
+				why: "No group the zero arm gains inserted: a pull put with no test holds no count where its definition gives 0."
+			},
+			{
+				file: "packages/engine/src/analysis/theory/upkeep.ts",
+				original: "\t\t\t\t\t\tzero === undefined ? [] : [zeroAbsent(zero)]\n",
+				replacement: "\t\t\t\t\t\t[]\n",
+				why: "A group a removal left at zero deleted though its zero arm's relation holds it: a pull whose last test was taken holds no count where its definition gives 0."
+			},
+			{
+				file: "packages/engine/src/analysis/theory/upkeep.ts",
+				original: "\t\t...(zero !== undefined && removes(zero.relation)\n",
+				replacement: "\t\t...(false\n",
+				why: "No group a removal of the zero arm's row left empty deleted: a pull of no test taken still holds a count of 0 its definition no longer derives."
+			},
+			{
 				file: "packages/engine/src/analysis/theory/upkeep.ts",
 				original:
-					'\t\tremoved: removes ? queryOf([overSide(counting, holder, fields, "removed")], u.loc) : undefined\n',
+					'\t\tremoved: removes(holder) ? queryOf([over(counting, holder, "removed")], u.loc) : undefined,\n',
 				replacement: "\t\tremoved: undefined\n",
 				why: "An open relation's removed rows read by no count: a pull whose test was taken still counts it."
 			}
@@ -115,7 +139,8 @@ export const aCountsUpkeepReadsEachWrittenRowOnceAndOneStoredRowPerGroupHoweverM
 			"KindTally's upkeep ran",
 			"measured a put",
 			"measured a take",
-			"measured a empty"
+			"measured a empty",
+			"measured a unpull"
 		] satisfies ReadonlyArray<Reached<BudgetFeature>>,
 		check:
 			({ budget }, c) =>

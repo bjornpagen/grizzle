@@ -58,6 +58,8 @@ import {
 	rightKeeps,
 	rowsKeep,
 	rowsKey,
+	type AbsentSeparation,
+	type LiteralSeparation,
 	type Separation,
 	separated,
 	soleFactor,
@@ -89,6 +91,7 @@ import {
 } from "#compiler/ir/rel.ts"
 
 import { equalityIsIdentity, type ScalarType, sameScalarType } from "#compiler/ir/scalar.ts"
+import { type Absence, absencesOf } from "#compiler/logical/absence.ts"
 import {
 	type Attributes,
 	attributesOver,
@@ -3581,22 +3584,70 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 		j: number,
 		a: Props,
 		b: Props
-	): Separation | undefined => {
+	): LiteralSeparation | undefined => {
 		for (const c of cs) {
 			const x = literalAt(a, c)
 			const y = literalAt(b, c)
 			if (x !== undefined && y !== undefined && x.key !== y.key) {
-				return { arms: [i, j], column: c, fixed: [x.derivation, y.derivation] }
+				return { kind: "literal", arms: [i, j], column: c, fixed: [x.derivation, y.derivation] }
+			}
+		}
+		return undefined
+	}
+	/**
+	 * The separation of two arms on `cs` by an absence (ir/keys.ts AbsentSeparation): one arm's rows hold an Absence of a
+	 * relation at columns among `cs` (logical/absence.ts absencesOf), and the other reads each of those columns from one
+	 * occurrence of the relation, at the absence's field there (its provenance, Props `provenance`), so every row of the
+	 * one agrees there with a row of the relation and every row of the other with none. The first arm drawing, then the
+	 * second; each absence in its node's order.
+	 */
+	const absentSeparation = (
+		cs: ReadonlyArray<string>,
+		i: number,
+		j: number,
+		a: Props,
+		b: Props
+	): AbsentSeparation | undefined => {
+		const draws = (p: Props, absence: Absence): boolean => {
+			const [first, ...rest] = mapNonEmpty(
+				absence.columns,
+				(c, k) =>
+					new Set(
+						provenanceOf(p, c).flatMap((v) =>
+							v.relation === absence.relation && v.field === absence.fields[k] ? [v.scan] : []
+						)
+					)
+			)
+			return [...first].some((scan) => rest.every((scans) => scans.has(scan)))
+		}
+		for (const [drawing, drawer, excluder] of [
+			[0, a, b],
+			[1, b, a]
+		] as const) {
+			for (const absence of absencesOf(excluder.node)) {
+				if (absence.columns.every((c) => cs.includes(c)) && draws(drawer, absence)) {
+					return {
+						kind: "absent",
+						arms: [i, j],
+						drawing,
+						relation: absence.relation,
+						columns: absence.columns,
+						fields: absence.fields
+					}
+				}
 			}
 		}
 		return undefined
 	}
 	const separators = all.filter((c) => arms.every((a) => literalAt(a, c) !== undefined))
-	/** The separations of every two arms on `cs`, undefined when some two are not told apart on them. */
-	const separationsOn = (cs: ReadonlyArray<string>): ReadonlyArray<Separation> | undefined => {
-		const out: Array<Separation> = []
+	/** The separations of every two arms on `cs` by `separate`, undefined when some two are not told apart on them. */
+	const separationsBy = <S>(
+		cs: ReadonlyArray<string>,
+		separate: (cs: ReadonlyArray<string>, i: number, j: number, a: Props, b: Props) => S | undefined
+	): ReadonlyArray<S> | undefined => {
+		const out: Array<S> = []
 		for (const [i, j, a, b] of pairs) {
-			const s = separation(cs, i, j, a, b)
+			const s = separate(cs, i, j, a, b)
 			if (s === undefined) {
 				return undefined
 			}
@@ -3604,13 +3655,16 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 		}
 		return out
 	}
-	/** Columns that tell every two arms apart, with the separations on them; undefined when they do not. */
+	/** Columns that tell every two arms apart by literals, with the separations on them; undefined when they do not. */
 	const toldApartBy = (
 		cs: ReadonlyArray<string>
 	):
-		| { readonly columns: ReadonlyArray<string>; readonly separations: ReadonlyArray<Separation> }
+		| {
+				readonly columns: ReadonlyArray<string>
+				readonly separations: ReadonlyArray<LiteralSeparation>
+		  }
 		| undefined => {
-		const separations = separationsOn(cs)
+		const separations = separationsBy(cs, separation)
 		return separations === undefined ? undefined : { columns: cs, separations }
 	}
 	/**
@@ -3679,7 +3733,11 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 	const unionProof = (given: ReadonlyArray<string>): KeyProof | undefined => {
 		const cs = inHeading(given)
 		const proofs = everyArm(arms, (a) => a.prove(cs))
-		const separations = separationsOn(cs)
+		const separations = separationsBy(
+			cs,
+			(at, i, j, a, b): Separation | undefined =>
+				separation(at, i, j, a, b) ?? absentSeparation(at, i, j, a, b)
+		)
 		return proofs === undefined || separations === undefined
 			? undefined
 			: unionKey(cs, proofs, separations)

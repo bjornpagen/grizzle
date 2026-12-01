@@ -1562,26 +1562,30 @@ export const addRules = (
 		/**
 		 * A counted form's call (analysis/theory/upkeep.ts CountedForm): each group's net change, its rows a write added
 		 * there less those it removed, every group whose change is none dropped (`change`), applied to S at each group by
-		 * one probe of S's key: a group S holds moved by its change; then, where the relation's rows are removed, each
-		 * group so moved to zero deleted; then each group S does not hold inserted at its change, a conflict on S's key
-		 * where S holds it. A group S does not hold holds no row, so no removal stands there and its change is a count of
-		 * rows added, above zero. The change's names, the added rows' r<a+2>, the removed rows' past them, their union's
-		 * and the change's past those:
+		 * one probe of S's key: a group S holds moved by its change; each group S does not hold inserted at its change, a
+		 * conflict on S's key where S holds it; each group the zero arm gains inserted at zero, a conflict where S holds
+		 * it; and each group a removal may have left at zero that the zero arm's relation holds no row at deleted where
+		 * its count is zero. A group S does not hold holds no row of the counted relation, so no removal stands there and
+		 * its change is a count of rows added, above zero. The change's names, the added rows' r<a+2>, the removed rows'
+		 * past them, their union's and the change's past those:
 		 *
 		 *   <change> := SELECT r<x>.c1, …, sum(r<x>.c<k>)::bigint FROM (SELECT r<a+2>.c<j1>, …, r<a+2>.c<n> FROM (<each
 		 *     group's added rows counted>) AS r<a+2> (c1, …) UNION ALL SELECT r<r>.c<j1>, …, -r<r>.c<n> FROM (<each group's
 		 *     removed rows counted>) AS r<r> (c1, …)) AS r<x> (c1, …) GROUP BY r<x>.c1, … HAVING sum(r<x>.c<k>) <> 0
 		 *   UPDATE <S> AS r1 SET <n> = r1.<n> + r<d>.c<k> FROM (<change>) AS r<d> (c1, …) WHERE r1.<g1> = r<d>.c1 AND …
-		 *   DELETE FROM <S> AS r1 USING (SELECT DISTINCT r<s>.ctid FROM (<change>) AS r<d> (c1, …), <S> AS r<s>
-		 *       WHERE r<s>.<g1> = r<d>.c1 AND … AND r<d>.c<k> < 0 AND r<s>.<n> = 0) AS r<i> (c1)
-		 *     WHERE r1.ctid = r<i>.c1
 		 *   INSERT INTO <S> (<g1>, …, <n>) SELECT … FROM (SELECT r<d>.c1, …, r<d>.c<k> FROM (<change>) AS r<d> (c1, …)
 		 *     WHERE r<d>.c<k> > 0) AS … ON CONFLICT (<S's key>) DO NOTHING
+		 *   INSERT INTO <S> (<g1>, …, <n>) SELECT r.* FROM (<the groups the zero arm gains, at zero>) AS r
+		 *     ON CONFLICT (<S's key>) DO NOTHING
+		 *   DELETE FROM <S> AS r1 USING (SELECT DISTINCT r<s>.ctid FROM (<the groups left>) AS r<l> (c1, …), <S> AS r<s>
+		 *       WHERE r<s>.<g1> = r<l>.c<j1> AND … AND r<s>.<n> = 0) AS r<i> (c1)
+		 *     WHERE r1.ctid = r<i>.c1
 		 *
 		 * So S's count at each group is its rows' as the transaction leaves them, the stored count its rows' before it and
-		 * the change the difference, and a group whose rows a write left as many as they were is never written: its
-		 * stored row stays, and no watch of it hears a change. Over a closed relation, which no served write removes a
-		 * row of, the change is the added rows' alone, above zero, and no group is deleted.
+		 * the change the difference, S holds each group the zero arm derives at zero, and a group whose rows a write left
+		 * as many as they were is never written: its stored row stays, and no watch of it hears a change. Over a closed
+		 * relation, which no served write removes a row of, the change is the added rows' alone, above zero, and no group
+		 * is deleted.
 		 */
 		const countedCalls = (form: CountedForm): NonEmptyReadonlyArray<JudgedCall> => {
 			const count = columnOf(form.count)
@@ -1643,8 +1647,6 @@ export const addRules = (
 						})
 			const unionAlias = `r${addedNames + removedNames + 4}`
 			const changeAlias = `r${addedNames + removedNames + 5}`
-			const rowAlias = `r${addedNames + removedNames + 6}`
-			const idsAlias = `r${addedNames + removedNames + 7}`
 			const sum = call("sum", [col(unionAlias, changeColumn)])
 			const groupColumns = form.groups.map((_, i) => col(unionAlias, `c${i + 1}`))
 			const change = select({
@@ -1685,23 +1687,37 @@ export const addRules = (
 					returning: []
 				}
 			}
-			const emptied: ReadonlyArray<PlStatement> =
-				removed === undefined
-					? []
-					: removal(
-							select(
-								distinctCore(
-									[{ expr: col(rowAlias, "ctid"), alias: undefined }],
-									[changeItem, { kind: "table", table, alias: rowAlias }],
-									and([
-										...atGroups(rowAlias),
-										lt(changed, lit.int(0, types.bigint)),
-										eq(col(rowAlias, count), lit.int(0, types.bigint))
-									])
-								)
-							),
-							idsAlias
-						).body
+			/** The groups the write may have left at zero that the zero arm does not hold, each S's row there deleted
+			 * where its count is zero: S read at each by its key. */
+			const emptied = (query: InferredQuery): ReadonlyArray<PlStatement> => {
+				const groupsLeft = lowered(query)
+				const heading = headingOf(groupsLeft)
+				const names = lastNumbered(groupsLeft.statement)
+				const leftAlias = `r${names + 2}`
+				const heldAlias = `r${names + 3}`
+				return removal(
+					select(
+						distinctCore(
+							[{ expr: col(heldAlias, "ctid"), alias: undefined }],
+							[
+								derived(
+									namedQuery(shifted(groupsLeft.statement, 1), columnsAt(heading.length)),
+									leftAlias,
+									false
+								),
+								{ kind: "table", table, alias: heldAlias }
+							],
+							and([
+								...mapNonEmpty(form.groups, (g) =>
+									eq(col(heldAlias, columnOf(g)), col(leftAlias, at(heading, g)))
+								),
+								eq(col(heldAlias, count), lit.int(0, types.bigint))
+							])
+						)
+					),
+					`r${names + 4}`
+				).body
+			}
 			const heading = appendNonEmpty(form.groups, form.count)
 			const inserted = inserting(
 				headed(
@@ -1717,10 +1733,21 @@ export const addRules = (
 				),
 				heading
 			)
+			const zeros = form.zeros === undefined ? undefined : lowered(form.zeros)
 			return [
 				partCall("units", {
 					by: deltaRequester,
-					body: { declare: [], body: [moved, ...emptied, inserted] }
+					body: {
+						declare: [],
+						body: [
+							moved,
+							inserted,
+							...(zeros === undefined
+								? []
+								: [inserting(headed(zeros.statement, selections), headingOf(zeros))]),
+							...(form.emptied === undefined ? [] : emptied(form.emptied))
+						]
+					}
 				})
 			]
 		}

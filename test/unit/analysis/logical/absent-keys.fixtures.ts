@@ -1,0 +1,175 @@
+/**
+ * What the property of absent-keys.test.ts reads: a union of a count of tasks by account beside each account no task
+ * stands at, at zero, over the work model (test/support/fixtures/ir/work.ts), in each shape the box draws, and the key
+ * the rule restated gives it.
+ */
+
+import { defined } from "@bjornpagen/testing/assert"
+import { element, type Gen } from "@bjornpagen/testing/gen"
+import { Array as Arr, Option } from "effect"
+import type { AbsentSeparation, KeyProof } from "#compiler/ir/keys.ts"
+import { conservativeMeta, type RelNode } from "#compiler/ir/rel.ts"
+import { Ir } from "#test/support/fixtures/ir/build.ts"
+import { workModel } from "#test/support/fixtures/ir/work.ts"
+
+/**
+ * What the zero arm's anti-join reads on its right: `whole`, every task's account, a match of Task alone; `projected`,
+ * the same read under a projection of its account; `filtered`, the accounts of the tasks of one kind, a match that
+ * fixes Task's kind, some of Task's rows; `other`, the tasks of AutomaticTask, another relation.
+ */
+export type Right = "whole" | "projected" | "filtered" | "other"
+
+/**
+ * What the count arm counts: `tasks`, every task by its account; `kind`, the tasks of one kind, some of Task's rows,
+ * each drawn from a row of Task still; `automatic`, AutomaticTask's tasks by their task, a field of another relation.
+ */
+export type Drawing = "tasks" | "kind" | "automatic"
+
+/** A case: the zero arm's right side, the count arm's rows, and which arm the union states first. */
+export interface AbsentCase {
+	readonly right: Right
+	readonly drawing: Drawing
+	readonly first: "count" | "zero"
+}
+
+export const absentCaseGen: Gen<AbsentCase> = (s) => ({
+	right: s.draw(element(["whole", "projected", "filtered", "other"] as const)),
+	drawing: s.draw(element(["tasks", "kind", "automatic"] as const)),
+	first: s.draw(element(["count", "zero"] as const))
+})
+
+/** What a case reached: each right side and each drawing, keyed by the account or not. */
+export type AbsentFeature =
+	| `${Right} right`
+	| `${Drawing} drawn`
+	| "keyed by the account"
+	| "keyed by its whole heading"
+
+/**
+ * The rule restated: the union is keyed by the account exactly where the zero arm's anti-join reads every row of the
+ * relation the count arm draws its account from, at the field it draws it at, so no account of the one arm is an
+ * account of the other: a whole read of Task, or its projection, beside a count of tasks of any kind (Task's account);
+ * AutomaticTask's tasks beside a count of them (AutomaticTask's task).
+ */
+export const keyedByAccount = (c: AbsentCase): boolean =>
+	((c.right === "whole" || c.right === "projected") && c.drawing !== "automatic") ||
+	(c.right === "other" && c.drawing === "automatic")
+
+/** The case's DAG: the union, and the model's builder. */
+export const absentDag = (c: AbsentCase): { readonly q: Ir; readonly union: RelNode } => {
+	const q = new Ir(workModel())
+	const counted = (() => {
+		switch (c.drawing) {
+			case "tasks":
+				return q.region(
+					[{ source: q.base("Task"), bind: { id: "id", account: "account" }, constants: {} }],
+					conservativeMeta
+				)
+			case "kind": {
+				const tasks = q.region(
+					[
+						{
+							source: q.base("Task"),
+							bind: { id: "id", account: "account", kind: "kind" },
+							constants: {}
+						}
+					],
+					conservativeMeta
+				)
+				return q.filter(tasks, q.eq(q.col(tasks, "kind"), q.litFor(tasks, "kind", "Manual")))
+			}
+			case "automatic":
+				return q.region(
+					[{ source: q.base("AutomaticTask"), bind: { task: "account" }, constants: {} }],
+					conservativeMeta
+				)
+		}
+	})()
+	const count = q.group(
+		counted,
+		Arr.map(counted.heading, (h) => h.name),
+		["account"],
+		[{ name: "n", agg: "count" }],
+		conservativeMeta
+	)
+	const nType = defined(
+		Option.getOrUndefined(Arr.findFirst(count.heading, (h) => h.name === "n")),
+		"a count's column"
+	).type
+	const right = (() => {
+		switch (c.right) {
+			case "whole":
+				return q.region(
+					[{ source: q.base("Task"), bind: { account: "account" }, constants: {} }],
+					conservativeMeta
+				)
+			case "projected":
+				return q.project(
+					q.region(
+						[{ source: q.base("Task"), bind: { id: "id", account: "account" }, constants: {} }],
+						conservativeMeta
+					),
+					[["account", "account"]],
+					conservativeMeta
+				)
+			case "filtered": {
+				const task = q.base("Task")
+				return q.region(
+					[
+						{
+							source: task,
+							bind: { account: "account" },
+							constants: { kind: q.litFor(task, "kind", "Manual") }
+						}
+					],
+					conservativeMeta
+				)
+			}
+			case "other":
+				return q.region(
+					[{ source: q.base("AutomaticTask"), bind: { task: "account" }, constants: {} }],
+					conservativeMeta
+				)
+		}
+	})()
+	const accounts = q.region(
+		[{ source: q.base("Account"), bind: { id: "account" }, constants: {} }],
+		conservativeMeta
+	)
+	const zero = q.project(
+		q.anti(accounts, right, [["account", "account"]]),
+		[
+			["account", "account"],
+			["n", q.lit(0n, nType)]
+		],
+		conservativeMeta
+	)
+	return {
+		q,
+		union: q.union(c.first === "count" ? [count, zero] : [zero, count], [], conservativeMeta)
+	}
+}
+
+/**
+ * The corruptions of an absent separation of `proof`, each a proof the key kernel must refuse: the other arm named as
+ * the one that draws, and the relation named another.
+ */
+export const forgedAbsences = (proof: KeyProof): ReadonlyArray<KeyProof> => {
+	if (proof.basis.kind !== "union") {
+		return []
+	}
+	const basis = proof.basis
+	return Arr.flatMap(basis.separations, (s, at): ReadonlyArray<KeyProof> => {
+		if (s.kind !== "absent") {
+			return []
+		}
+		const forged = (to: AbsentSeparation): KeyProof => ({
+			...proof,
+			basis: { ...basis, separations: Arr.map(basis.separations, (x, i) => (i === at ? to : x)) }
+		})
+		return [
+			forged({ ...s, drawing: s.drawing === 0 ? 1 : 0 }),
+			forged({ ...s, relation: s.relation === "Task" ? "AutomaticTask" : "Task" })
+		]
+	})
+}

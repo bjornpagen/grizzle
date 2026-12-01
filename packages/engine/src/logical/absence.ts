@@ -1,0 +1,176 @@
+/**
+ * What a node's rows are known to agree with no row of: an anti-join's complete read of a relation, at the columns it
+ * pairs. A union whose one arm's rows are such a node's, and whose other arm draws those columns from one row of the
+ * relation, holds no two rows of the two arms that agree there (logical/props.ts unionProps, ir/keys.ts
+ * AbsentSeparation): every row of the drawing arm agrees at them with a row of the relation, every row of the other
+ * with none. qti-pie's TestTally is such a union: each pull's count of its tests, beside 0 at each pull none of whose
+ * tests stands, `Pull where not PullTest at (store, source)`, so its arms partition the pulls and (store, source) is its
+ * key.
+ */
+import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { NodeOf, RelNode } from "#compiler/ir/rel.ts"
+
+/**
+ * That no row of `relation` holds, at its fields `fields`, the values a row of the node holds at `columns`, column by
+ * column: the node's rows are its input's rows a complete read of the relation met none of at them.
+ */
+export interface Absence {
+	readonly relation: string
+	readonly columns: NonEmptyReadonlyArray<string>
+	readonly fields: NonEmptyReadonlyArray<string>
+}
+
+/**
+ * The relation `node` reads every row of, each of its columns that is a field of it, by the field: a match of one
+ * occurrence of a stored relation or a view, binding each field it binds to a variable of its own, fixing none and
+ * correlating none, or a projection of such a read's columns; none for any other node, whose rows may be some of the
+ * relation's alone.
+ */
+const completeRead = (
+	node: RelNode
+): { readonly relation: string; readonly fieldOf: ReadonlyMap<string, string> } | undefined => {
+	switch (node.kind) {
+		case "MatchRegion": {
+			const [occurrence, ...more] = node.occurrences
+			const source = occurrence?.source
+			if (
+				occurrence === undefined ||
+				source?.kind !== "Base" ||
+				source.relationKind === "world" ||
+				more.length > 0 ||
+				node.equalities.length > 0 ||
+				node.correlated.length > 0 ||
+				occurrence.constants.length > 0 ||
+				new Set(occurrence.bindings.map((b) => b.var.id)).size !== occurrence.bindings.length
+			) {
+				return undefined
+			}
+			return {
+				relation: source.relation,
+				fieldOf: new Map(occurrence.bindings.map((b) => [b.var.name, b.column] as const))
+			}
+		}
+		case "ProjectSet": {
+			const read = completeRead(node.input)
+			return read === undefined
+				? undefined
+				: { relation: read.relation, fieldOf: projectedFields(node, read.fieldOf) }
+		}
+		case "Base":
+		case "Closed":
+		case "Context":
+		case "InputSet":
+		case "Delta":
+		case "Filter":
+		case "SemiJoin":
+		case "AntiJoin":
+		case "Union":
+		case "Intersect":
+		case "Difference":
+		case "Take":
+		case "Group":
+		case "Produce":
+		case "Recursive":
+		case "SelfRef":
+		case "ApproximateNearest":
+		case "OrderedResult":
+		case "Attach":
+		case "Forbid":
+		case "Window":
+		case "OrderedSetAggregate":
+		case "Step":
+		case "Call":
+			return undefined
+	}
+}
+
+/** Each output of `node` that copies a column of its input, by name, to what `of` holds of that column. */
+const projectedFields = <T>(
+	node: NodeOf<"ProjectSet">,
+	of: ReadonlyMap<string, T>
+): ReadonlyMap<string, T> =>
+	new Map(
+		node.out.flatMap((o) => {
+			const held =
+				o.expr.kind === "column" && o.expr.column.node === node.input.id
+					? of.get(o.expr.column.name)
+					: undefined
+			return held === undefined ? [] : [[o.name, held] as const]
+		})
+	)
+
+/**
+ * Every Absence `node`'s rows hold, inputs first: an anti-join's of its left side, and its own where its right side is
+ * a complete read of a relation (`completeRead`) holding a field at each column it pairs; a filter's, a step's, a
+ * semi-join's and a take's of their input's rows, some of them; and a projection's of its input's, each whose every
+ * column it copies, under the copy's name. Every other node holds none.
+ */
+export const absencesOf = (node: RelNode): ReadonlyArray<Absence> => {
+	switch (node.kind) {
+		case "AntiJoin": {
+			const right = completeRead(node.right)
+			const paired = node.on.flatMap((p) => {
+				const field = right?.fieldOf.get(p.right)
+				return field === undefined ? [] : [{ column: p.left, field }]
+			})
+			const [first, ...rest] = paired
+			const own =
+				right === undefined || first === undefined || paired.length !== node.on.length
+					? []
+					: [
+							{
+								relation: right.relation,
+								columns: mapNonEmpty([first, ...rest], (p) => p.column),
+								fields: mapNonEmpty([first, ...rest], (p) => p.field)
+							}
+						]
+			return [...absencesOf(node.left), ...own]
+		}
+		case "SemiJoin":
+			return absencesOf(node.left)
+		case "Filter":
+		case "Step":
+		case "Take":
+			return absencesOf(node.input)
+		case "ProjectSet": {
+			/** Each input column the projection copies, to the first output that copies it. */
+			const renamed = new Map<string, string>()
+			for (const o of node.out) {
+				if (o.expr.kind === "column" && o.expr.column.node === node.input.id) {
+					renamed.set(o.expr.column.name, renamed.get(o.expr.column.name) ?? o.name)
+				}
+			}
+			return absencesOf(node.input).flatMap((a) => {
+				const columns = a.columns.flatMap((c) => {
+					const to = renamed.get(c)
+					return to === undefined ? [] : [to]
+				})
+				const [first, ...rest] = columns
+				return first === undefined || columns.length !== a.columns.length
+					? []
+					: [{ ...a, columns: [first, ...rest] as const }]
+			})
+		}
+		case "Base":
+		case "Closed":
+		case "Context":
+		case "InputSet":
+		case "Delta":
+		case "MatchRegion":
+		case "Union":
+		case "Intersect":
+		case "Difference":
+		case "Group":
+		case "Produce":
+		case "Recursive":
+		case "SelfRef":
+		case "ApproximateNearest":
+		case "OrderedResult":
+		case "Attach":
+		case "Forbid":
+		case "Window":
+		case "OrderedSetAggregate":
+		case "Call":
+			return []
+	}
+}

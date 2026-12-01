@@ -66,6 +66,8 @@ import {
 	rightKeeps,
 	rowsKeep,
 	rowsKey,
+	type AbsentSeparation,
+	type LiteralSeparation,
 	type Separation,
 	separated,
 	soleFactor,
@@ -3592,22 +3594,79 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 		j: number,
 		a: Props,
 		b: Props
-	): Separation | undefined => {
+	): LiteralSeparation | undefined => {
 		for (const c of cs) {
 			const x = literalAt(a, c)
 			const y = literalAt(b, c)
 			if (x !== undefined && y !== undefined && x.key !== y.key) {
-				return { arms: [i, j], column: c, fixed: [x.derivation, y.derivation] }
+				return { kind: "literal", arms: [i, j], column: c, fixed: [x.derivation, y.derivation] }
+			}
+		}
+		return undefined
+	}
+	/**
+	 * The separation of two arms on `cs` by an absence (`excludedAt`): the first arm drawing every column of one of the
+	 * other's absences among `cs` from one occurrence of its relation at the absence's fields, then the second.
+	 */
+	const absentSeparation = (
+		cs: ReadonlyArray<string>,
+		i: number,
+		j: number,
+		a: Props,
+		b: Props
+	): AbsentSeparation | undefined => {
+		for (const [drawing, drawer, excluder] of [
+			[0, a, b],
+			[1, b, a]
+		] as const) {
+			for (const absent of excludedAt(excluder.node)) {
+				const scans = absent.pairs.map(
+					({ column, field }) =>
+						new Set(
+							provenanceOf(drawer, column)
+								.filter((v) => v.relation === absent.relation && v.field === field)
+								.map((v) => v.scan)
+						)
+				)
+				const [first, ...rest] = absent.pairs
+				const shared = [...(scans[0] ?? new Set())].some((scan) =>
+					scans.every((held) => held.has(scan))
+				)
+				if (first !== undefined && shared && absent.pairs.every((p) => cs.includes(p.column))) {
+					return {
+						kind: "absent",
+						arms: [i, j],
+						drawing,
+						relation: absent.relation,
+						columns: [first.column, ...rest.map((p) => p.column)],
+						fields: [first.field, ...rest.map((p) => p.field)]
+					}
+				}
 			}
 		}
 		return undefined
 	}
 	const separators = all.filter((c) => arms.every((a) => literalAt(a, c) !== undefined))
-	/** The separations of every two arms on `cs`, undefined when some two are not told apart on them. */
-	const separationsOn = (cs: ReadonlyArray<string>): ReadonlyArray<Separation> | undefined => {
-		const out: Array<Separation> = []
+	/** The literal separations of every two arms on `cs`, undefined when some two are not told apart on them. */
+	const separationsOn = (
+		cs: ReadonlyArray<string>
+	): ReadonlyArray<LiteralSeparation> | undefined => {
+		const out: Array<LiteralSeparation> = []
 		for (const [i, j, a, b] of pairs) {
 			const s = separation(cs, i, j, a, b)
+			if (s === undefined) {
+				return undefined
+			}
+			out.push(s)
+		}
+		return out
+	}
+	/** The separations of every two arms on `cs`, by a literal or else an absence, undefined where some two are not
+	 * told apart on them. */
+	const unionSeparationsOn = (cs: ReadonlyArray<string>): ReadonlyArray<Separation> | undefined => {
+		const out: Array<Separation> = []
+		for (const [i, j, a, b] of pairs) {
+			const s = separation(cs, i, j, a, b) ?? absentSeparation(cs, i, j, a, b)
 			if (s === undefined) {
 				return undefined
 			}
@@ -3619,7 +3678,10 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 	const toldApartBy = (
 		cs: ReadonlyArray<string>
 	):
-		| { readonly columns: ReadonlyArray<string>; readonly separations: ReadonlyArray<Separation> }
+		| {
+				readonly columns: ReadonlyArray<string>
+				readonly separations: ReadonlyArray<LiteralSeparation>
+		  }
 		| undefined => {
 		const separations = separationsOn(cs)
 		return separations === undefined ? undefined : { columns: cs, separations }
@@ -3690,7 +3752,7 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 	const unionProof = (given: ReadonlyArray<string>): KeyProof | undefined => {
 		const cs = inHeading(given)
 		const proofs = everyArm(arms, (a) => a.prove(cs))
-		const separations = separationsOn(cs)
+		const separations = unionSeparationsOn(cs)
 		return proofs === undefined || separations === undefined
 			? undefined
 			: unionKey(cs, proofs, separations)
@@ -3726,4 +3788,111 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 		],
 		rest
 	)
+}
+
+/**
+ * The absences a node's rows hold, the reference's reading: for each anti-join on the spine of nodes keeping some of
+ * their input's rows, in input order, the relation its right side reads whole, a region of one occurrence of a Base
+ * that fixes, equates and correlates nothing, under projections that copy its columns, paired column by column, each
+ * left column renamed by the projections above it and dropped with the absence where one does not copy it.
+ */
+const excludedAt = (
+	node: RelNode
+): ReadonlyArray<{
+	readonly relation: string
+	readonly pairs: ReadonlyArray<{ readonly column: string; readonly field: string }>
+}> => {
+	/** The relation `n` reads every row of, and the field each of its columns is. */
+	const whole = (
+		n: RelNode
+	):
+		| { readonly relation: string; readonly field: (column: string) => string | undefined }
+		| undefined => {
+		if (n.kind === "ProjectSet") {
+			const inner = whole(n.input)
+			return inner === undefined
+				? undefined
+				: {
+						relation: inner.relation,
+						field: (column) => {
+							const o = n.out.find((x) => x.name === column)
+							return o?.expr.kind === "column" && o.expr.column.node === n.input.id
+								? inner.field(o.expr.column.name)
+								: undefined
+						}
+					}
+		}
+		if (n.kind !== "MatchRegion" || n.occurrences.length !== 1) {
+			return undefined
+		}
+		const occurrence = n.occurrences[0]
+		const source = occurrence?.source
+		const vars = occurrence?.bindings.map((b) => b.var.id) ?? []
+		return occurrence === undefined ||
+			source?.kind !== "Base" ||
+			source.relationKind === "world" ||
+			n.equalities.length > 0 ||
+			n.correlated.length > 0 ||
+			occurrence.constants.length > 0 ||
+			new Set(vars).size !== vars.length
+			? undefined
+			: {
+					relation: source.relation,
+					field: (column) => occurrence.bindings.find((b) => b.var.name === column)?.column
+				}
+	}
+	switch (node.kind) {
+		case "AntiJoin": {
+			const right = whole(node.right)
+			const pairs = node.on.flatMap((p) => {
+				const field = right?.field(p.right)
+				return field === undefined ? [] : [{ column: p.left, field }]
+			})
+			const own =
+				right !== undefined && pairs.length > 0 && pairs.length === node.on.length
+					? [{ relation: right.relation, pairs }]
+					: []
+			return [...excludedAt(node.left), ...own]
+		}
+		case "SemiJoin":
+			return excludedAt(node.left)
+		case "Filter":
+		case "Step":
+		case "Take":
+			return excludedAt(node.input)
+		case "ProjectSet":
+			return excludedAt(node.input).flatMap((a) => {
+				const renamed = a.pairs.flatMap((p) => {
+					const out = node.out.find(
+						(o) =>
+							o.expr.kind === "column" &&
+							o.expr.column.node === node.input.id &&
+							o.expr.column.name === p.column
+					)
+					return out === undefined ? [] : [{ column: out.name, field: p.field }]
+				})
+				return renamed.length === a.pairs.length ? [{ relation: a.relation, pairs: renamed }] : []
+			})
+		case "Base":
+		case "Closed":
+		case "Context":
+		case "InputSet":
+		case "Delta":
+		case "MatchRegion":
+		case "Union":
+		case "Intersect":
+		case "Difference":
+		case "Group":
+		case "Produce":
+		case "Recursive":
+		case "SelfRef":
+		case "ApproximateNearest":
+		case "OrderedResult":
+		case "Attach":
+		case "Forbid":
+		case "Window":
+		case "OrderedSetAggregate":
+		case "Call":
+			return []
+	}
 }

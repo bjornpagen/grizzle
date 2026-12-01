@@ -48,23 +48,36 @@ const PullTest = relation("PullTest", { store: int4, source: int4, test: int4, k
 	"test"
 ])
 
-/** The tests, open, in the pull's unit (qti-pie's PullUnit). */
+/** A store's pull of a source, open: a served write puts and takes it. qti-pie's Pull, the root of the pull's unit. */
+const Pull = relation("Pull", { store: int4, source: int4 }, ["store", "source"])
+
+/** The pulls and their tests, open, in the pull's unit (qti-pie's PullUnit). */
 const Base = schema(
 	"CountedUpkeep",
-	[PullTest],
-	[mutable(PullTest), unit("PullUnit", { store: int4, source: int4 })]
+	[Pull, PullTest],
+	[mutable(Pull), mutable(PullTest), unit("PullUnit", { store: int4, source: int4 })]
 )
 
 /**
- * Each pull's count of its tests: qti-pie's TestTally's count arm, stored by its count's form at the pull, the pull's
- * own unit (analysis/theory/upkeep.ts countedOf), where re-deriving the pull at each write counts every test of it.
+ * Each pull's count of its tests, and 0 at each pull none of whose tests stands: qti-pie's TestTally, whose arms
+ * partition the pulls (the count's over a pull's tests, the zero's over each pull PullTest holds no row at), so the pull
+ * is its key (ir/keys.ts AbsentSeparation) and it is stored by its count's form at the pull, the pull's own unit
+ * (analysis/theory/upkeep.ts countedOf), where re-deriving the pull at each write counts every test of it.
  */
 const TestTally = derived(
 	"TestTally",
-	query(Base).rule((r) => {
-		const { store, source, test, kind } = v(PullTest, "t")
-		return r.match(PullTest, { store, source, test, kind }).find({ store, source, n: r.count() })
-	})
+	query(Base)
+		.rule((r) => {
+			const { store, source, test, kind } = v(PullTest, "t")
+			return r.match(PullTest, { store, source, test, kind }).find({ store, source, n: r.count() })
+		})
+		.rule((r) => {
+			const { store, source } = v(Pull, "p")
+			return r
+				.match(Pull, { store, source })
+				.where(r.not(PullTest, { store, source }))
+				.find({ store, source, n: 0n })
+		})
 )
 
 /**
@@ -93,28 +106,33 @@ const counts = { KindTally, TestTally } as const
 const Counted = schema.extend([Base], "CountedUpkeep_1", [TestTally, KindTally], [])
 
 /** One write of a transaction at pull (1, source): a test put at a kind, taken at every kind, or re-kinded in place
- * where it stands at no row of the new kind. */
+ * where it stands at no row of the new kind; or the pull itself put or taken. */
 export type Write =
 	| { readonly kind: "put"; readonly source: number; readonly test: number; readonly of: number }
 	| { readonly kind: "take"; readonly source: number; readonly test: number }
 	| { readonly kind: "rekind"; readonly source: number; readonly test: number; readonly of: number }
+	| { readonly kind: "pull"; readonly source: number }
+	| { readonly kind: "unpull"; readonly source: number }
 
 /** The transactions of a case, each its writes in order, each committed before the next begins. */
 export interface EqualCase {
 	readonly transactions: ReadonlyArray<ReadonlyArray<Write>>
 }
 
-/** A write at one of two pulls, one of three tests, one of two kinds: so tests meet at a group, leave it and move. */
+/** A write at one of two pulls, one of three tests, one of two kinds: so tests meet at a group, leave it and move, and
+ * a pull stands with tests, with none, or not at all. */
 const writeGen: Gen<Write> = (s) => {
-	const kind = s.draw(element(["put", "take", "rekind"] as const))
+	const kind = s.draw(element(["put", "take", "rekind", "pull", "unpull"] as const))
 	const source = s.draw(int(1, 2))
-	const test = s.draw(int(1, 3))
 	switch (kind) {
 		case "put":
 		case "rekind":
-			return { kind, source, test, of: s.draw(int(0, 1)) }
+			return { kind, source, test: s.draw(int(1, 3)), of: s.draw(int(0, 1)) }
 		case "take":
-			return { kind, source, test }
+			return { kind, source, test: s.draw(int(1, 3)) }
+		case "pull":
+		case "unpull":
+			return { kind, source }
 	}
 }
 
@@ -122,11 +140,13 @@ export const equalGen: Gen<EqualCase> = (s) => ({
 	transactions: s.draw(array(array(writeGen, { min: 1, max: 4 }), { min: 1, max: 6 }))
 })
 
-/** What an equality case reached: each kind of write, a pull emptied, a test moved between kinds, and two writes of one
- * test in one transaction. */
+/** What an equality case reached: each kind of write, a pull emptied of its tests, a pull held at zero, a pull taken at
+ * zero, a test moved between kinds, and two writes of one test in one transaction. */
 export type EqualFeature =
 	| `wrote ${Write["kind"]}`
 	| "a pull emptied"
+	| "a pull held at zero"
+	| "a pull taken at zero"
 	| "a test moved to another kind"
 	| "one test written twice in a transaction"
 
@@ -136,22 +156,37 @@ export const equalTemplate = derivedTemplate(import.meta, "counted_equal", Count
 /** One write as the owner's direct SQL over the installation's names. */
 const sqlOf = (installed: Installed, w: Write): string => {
 	const names = namesOf(installed)
+	const pulls = names.table(Pull)
 	const table = names.table(PullTest)
 	const column = (field: "store" | "source" | "test" | "kind") => names.column(PullTest, field)
-	const at = (alias: string) =>
-		`${alias}.${column("store")} = 1 AND ${alias}.${column("source")} = ${w.source} AND ${alias}.${column("test")} = ${w.test}`
+	const pulled = (field: "store" | "source") => names.column(Pull, field)
 	switch (w.kind) {
+		case "pull":
+			return `INSERT INTO ${pulls} (${pulled("store")}, ${pulled("source")}) VALUES (1, ${w.source}) ON CONFLICT DO NOTHING`
+		case "unpull":
+			return `DELETE FROM ${pulls} AS p WHERE p.${pulled("store")} = 1 AND p.${pulled("source")} = ${w.source}`
 		case "put":
-			return `INSERT INTO ${table} (${column("store")}, ${column("source")}, ${column("test")}, ${column("kind")}) VALUES (1, ${w.source}, ${w.test}, ${w.of}) ON CONFLICT DO NOTHING`
 		case "take":
-			return `DELETE FROM ${table} AS t WHERE ${at("t")}`
-		case "rekind":
-			return `UPDATE ${table} AS t SET ${column("kind")} = ${w.of} WHERE ${at("t")} AND t.${column("kind")} <> ${w.of} AND NOT EXISTS (SELECT FROM ${table} AS o WHERE ${at("o")} AND o.${column("kind")} = ${w.of})`
+		case "rekind": {
+			const at = (alias: string) =>
+				`${alias}.${column("store")} = 1 AND ${alias}.${column("source")} = ${w.source} AND ${alias}.${column("test")} = ${w.test}`
+			switch (w.kind) {
+				case "put":
+					return `INSERT INTO ${table} (${column("store")}, ${column("source")}, ${column("test")}, ${column("kind")}) VALUES (1, ${w.source}, ${w.test}, ${w.of}) ON CONFLICT DO NOTHING`
+				case "take":
+					return `DELETE FROM ${table} AS t WHERE ${at("t")}`
+				case "rekind":
+					return `UPDATE ${table} AS t SET ${column("kind")} = ${w.of} WHERE ${at("t")} AND t.${column("kind")} <> ${w.of} AND NOT EXISTS (SELECT FROM ${table} AS o WHERE ${at("o")} AND o.${column("kind")} = ${w.of})`
+			}
+		}
 	}
 }
 
-/** The host's model of the tests: each row, its pull's source, its kind and its number. */
-type Tests = ReadonlySet<string>
+/** The host's model: each test's row, its pull's source, its kind and its number; and each pull's source. */
+interface Model {
+	readonly tests: ReadonlySet<string>
+	readonly pulls: ReadonlySet<number>
+}
 
 /** A test's row in the model. */
 const rowOf = (source: number, kind: number, test: number): string => `${source}:${kind}:${test}`
@@ -159,33 +194,41 @@ const rowOf = (source: number, kind: number, test: number): string => `${source}
 /** The kinds a test stands at. */
 const kinds = [0, 1] as const
 
-/** `tests` after `w`, as PostgreSQL applies it. */
-const applied = (tests: Tests, w: Write): Tests => {
-	const next = new Set(tests)
+/** `m` after `w`, as PostgreSQL applies it. */
+const applied = (m: Model, w: Write): Model => {
+	const tests = new Set(m.tests)
+	const pulls = new Set(m.pulls)
 	switch (w.kind) {
+		case "pull":
+			pulls.add(w.source)
+			break
+		case "unpull":
+			pulls.delete(w.source)
+			break
 		case "put":
-			next.add(rowOf(w.source, w.of, w.test))
-			return next
+			tests.add(rowOf(w.source, w.of, w.test))
+			break
 		case "take":
 			for (const k of kinds) {
-				next.delete(rowOf(w.source, k, w.test))
+				tests.delete(rowOf(w.source, k, w.test))
 			}
-			return next
+			break
 		case "rekind":
-			if (!next.has(rowOf(w.source, w.of, w.test))) {
+			if (!tests.has(rowOf(w.source, w.of, w.test))) {
 				for (const k of kinds) {
-					if (next.delete(rowOf(w.source, k, w.test))) {
-						next.add(rowOf(w.source, w.of, w.test))
+					if (tests.delete(rowOf(w.source, k, w.test))) {
+						tests.add(rowOf(w.source, w.of, w.test))
 					}
 				}
 			}
-			return next
+			break
 	}
+	return { tests, pulls }
 }
 
-/** The sources a pull's tests stand at in `tests`. */
-const sourcesOf = (tests: Tests): ReadonlySet<string> =>
-	new Set(Arr.map([...tests], (k) => Str.split(k, ":")[0]))
+/** The sources a pull's tests stand at in `m`. */
+const testedOf = (m: Model): ReadonlySet<number> =>
+	new Set(Arr.map([...m.tests], (k) => Number(Str.split(k, ":")[0])))
 
 /**
  * The case on its clone, `installed`: each transaction committed in turn by the owner's direct SQL, and after each
@@ -218,27 +261,38 @@ export const equalRun = (
 			),
 			(each) => new Map(Arr.flatten(each))
 		)
-		let tests: Tests = new Set()
+		let model: Model = { tests: new Set(), pulls: new Set() }
 		for (const [step, writes] of c.transactions.entries()) {
-			const before = tests
+			const before = model
 			for (const w of writes) {
 				reached.note(`wrote ${w.kind}`)
-				const next = applied(tests, w)
+				const next = applied(model, w)
 				if (
 					w.kind === "rekind" &&
-					!tests.has(rowOf(w.source, w.of, w.test)) &&
-					next.has(rowOf(w.source, w.of, w.test))
+					!model.tests.has(rowOf(w.source, w.of, w.test)) &&
+					next.tests.has(rowOf(w.source, w.of, w.test))
 				) {
 					reached.note("a test moved to another kind")
 				}
-				tests = next
+				if (w.kind === "unpull" && model.pulls.has(w.source) && !testedOf(model).has(w.source)) {
+					reached.note("a pull taken at zero")
+				}
+				model = next
 			}
-			if (new Set(Arr.map(writes, (w) => `${w.source}:${w.test}`)).size < writes.length) {
+			const tested = Arr.flatMap(writes, (w) =>
+				w.kind === "put" || w.kind === "take" || w.kind === "rekind"
+					? [`${w.source}:${w.test}`]
+					: []
+			)
+			if (new Set(tested).size < tested.length) {
 				reached.note("one test written twice in a transaction")
 			}
-			const left = sourcesOf(tests)
-			if (Arr.some([...sourcesOf(before)], (source) => !left.has(source))) {
+			const left = testedOf(model)
+			if (Arr.some([...testedOf(before)], (source) => !left.has(source))) {
 				reached.note("a pull emptied")
+			}
+			if (Arr.some([...model.pulls], (source) => !left.has(source))) {
+				reached.note("a pull held at zero")
 			}
 			const stood = yield* placed
 			yield* transaction(
@@ -269,19 +323,20 @@ export const equalRun = (
 /**
  * A budget case: pull (1, 1)'s tests before the first measure, `few`, those added before the second, `more`; the write
  * measured, of `k` rows: `put`, k tests of a new kind put in pull (1, 1); `take`, k of its tests taken, the pull
- * left holding some; `empty`, the one test of each of k other pulls taken, each pull emptied.
+ * left holding some; `empty`, the one test of each of k other pulls taken, each pull held at zero; `unpull`, k pulls
+ * of no test taken, each one's zero deleted.
  */
 export interface BudgetCase {
 	readonly few: 4 | 8
 	readonly more: 16 | 64
-	readonly write: "put" | "take" | "empty"
+	readonly write: "put" | "take" | "empty" | "unpull"
 	readonly k: 1 | 3
 }
 
 export const budgetGen: Gen<BudgetCase> = (s) => ({
 	few: s.draw(element([4, 8] as const)),
 	more: s.draw(element([16, 64] as const)),
-	write: s.draw(element(["put", "take", "empty"] as const)),
+	write: s.draw(element(["put", "take", "empty", "unpull"] as const)),
 	k: s.draw(element([1, 3] as const))
 })
 
@@ -306,9 +361,9 @@ export const budgetTemplate = migratedTemplate({
 })
 
 /**
- * The other pulls every case holds beside pull (1, 1), (1, 2) and on, each with one test, so a read of a count's
- * table whole, or of every pull's tests, reads theirs beside pull (1, 1)'s, where a read at the written groups reads
- * their own alone.
+ * The other pulls every case holds beside pull (1, 1), (1, 2) and on, each with one test, and as many of store 2, (2, 1)
+ * and on, each of no test, at zero, so a read of a count's table whole, or of every pull's tests, reads theirs beside
+ * pull (1, 1)'s, where a read at the written groups reads their own alone.
  *
  * @limitKind derived
  * @owner the count's upkeep bounds (counted.test.ts)
@@ -329,13 +384,15 @@ const perWrittenRow = 3
 
 /**
  * The SQL of the measured write: `put` k tests of kind 1 into pull (1, 1), past every test it holds; `take` its tests
- * 1 to k; `empty` the one test of pulls (1, 2) to (1, k + 1).
+ * 1 to k; `empty` the one test of pulls (1, 2) to (1, k + 1); `unpull` the pulls (2, 1) to (2, k), of no test.
  */
 const writeSql = (installed: Installed, d: BudgetCase): string => {
 	const names = namesOf(installed)
 	const table = names.table(PullTest)
 	const column = (field: "store" | "source" | "test" | "kind") => names.column(PullTest, field)
 	switch (d.write) {
+		case "unpull":
+			return `DELETE FROM ${names.table(Pull)} WHERE ${names.column(Pull, "store")} = 2 AND ${names.column(Pull, "source")} <= ${d.k}`
 		case "put":
 			return `INSERT INTO ${table} (${column("store")}, ${column("source")}, ${column("test")}, ${column("kind")}) SELECT 1, 1, t, 1 FROM generate_series(100001, ${100000 + d.k}) AS g(t)`
 		case "take":
@@ -386,7 +443,7 @@ const measured = (plans: ReadonlyArray<JudgePlan<JudgeStatement>>) =>
 
 /**
  * One case on a fresh clone, in one session: pull (1, 1) with `few` tests of kind 0 beside 2,048 other pulls of one test
- * each, committed, and the counts' upkeeps' work at the write's COMMIT measured; then `more` tests added to pull (1, 1),
+ * each and 2,048 of none, committed, and the counts' upkeeps' work at the write's COMMIT measured; then `more` tests added to pull (1, 1),
  * committed, and the work measured again. Each statement does the same work both times, and at most `perWrittenRow`
  * rows of work for each row the write wrote.
  */
@@ -402,7 +459,10 @@ export const budgetRun = (
 		const columns = `(${names.column(PullTest, "store")}, ${names.column(PullTest, "source")}, ${names.column(PullTest, "test")}, ${names.column(PullTest, "kind")})`
 		const tests = (from: number, to: number) =>
 			`INSERT INTO ${table} ${columns} SELECT 1, 1, t, 0 FROM generate_series(${from}, ${to}) AS g(t)`
+		const pulls = `${names.table(Pull)} (${names.column(Pull, "store")}, ${names.column(Pull, "source")})`
 		yield* committedJudged(session, [
+			`INSERT INTO ${pulls} SELECT 1, s FROM generate_series(1, ${background + 1}) AS g(s)`,
+			`INSERT INTO ${pulls} SELECT 2, s FROM generate_series(1, ${background}) AS g(s)`,
 			`INSERT INTO ${table} ${columns} SELECT 1, s, 1, 0 FROM generate_series(2, ${background + 1}) AS g(s)`,
 			tests(1, d.few)
 		])

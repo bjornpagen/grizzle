@@ -50,6 +50,7 @@ import {
 	type KeyProof,
 	keyIn,
 	type Rule,
+	type LiteralSeparation,
 	type Separation,
 	type ViewKey
 } from "#compiler/ir/keys.ts"
@@ -2264,14 +2265,34 @@ const evidenceContextShape: S.Shape<EvidenceContext> = S.literalsShape(evidenceC
 
 const implicationShape: S.Shape<Implication> = S.ref("an implication", () => implicationBody)
 
-/** The shape of two union arms told apart on a column (ir/keys.ts Separation). */
-const separationShape: S.Shape<Separation> = S.ref("a separation", () => separationBody)
+/** The shape of two union arms told apart on a column each fixes to a literal (ir/keys.ts LiteralSeparation). */
+const literalSeparationShape: S.Shape<LiteralSeparation> = S.ref(
+	"a literal separation",
+	() => literalSeparationBody
+)
 
-/** The decoder separationShape refers to (S.ref). */
-const separationBody: S.Shape<Separation> = S.struct({
+/** The decoder literalSeparationShape refers to (S.ref). */
+const literalSeparationBody: S.Shape<LiteralSeparation> = S.struct({
+	kind: S.literalsShape(["literal"] as const),
 	arms: S.pairShape(S.nonNegativeInteger),
 	column: S.nonEmptyString,
 	fixed: S.pairShape(implicationShape)
+})
+
+/** The shape of two union arms told apart (ir/keys.ts Separation): by a literal, or by an absence. */
+const separationShape: S.Shape<Separation> = S.tagged<Separation>()("kind", {
+	literal: S.struct({
+		arms: S.pairShape(S.nonNegativeInteger),
+		column: S.nonEmptyString,
+		fixed: S.pairShape(implicationShape)
+	}),
+	absent: S.struct({
+		arms: S.pairShape(S.nonNegativeInteger),
+		drawing: S.literalsShape([0, 1] as const),
+		relation: S.nonEmptyString,
+		columns: S.nonEmptyUniqueStrings("an absent separation's columns"),
+		fields: S.nonEmptyArray(S.nonEmptyString)
+	})
 })
 
 /** The shape of a key proof, as a node's metadata records it (rel.ts NodeMeta). */
@@ -2372,7 +2393,7 @@ const ruleShape: S.Shape<Rule> = S.tagged<Rule>()("rule", {
 	unionKey: S.struct({ proof: keyProofShape }),
 	separated: S.struct({
 		arms: S.nonEmptyArray(implicationShape),
-		separations: S.array(separationShape)
+		separations: S.array(literalSeparationShape)
 	}),
 	viewAlternative: S.struct({ premises: S.array(premiseShape), context: evidenceContextShape })
 })

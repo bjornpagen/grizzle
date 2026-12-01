@@ -194,7 +194,11 @@ const reachedAt = (props: Decided): ReadonlyArray<OracleFeature> => [
  * reading its own properties of the node's inputs under one environment: a difference shows first at the node that
  * makes it.
  */
-const agreeOn = (dag: RelDag, keyedViews: boolean, c: Case<OracleFeature>): void => {
+export const agreeOn = (
+	dag: RelDag,
+	keyedViews: boolean,
+	note: (feature: OracleFeature) => void
+): void => {
 	const scopes = nodeScopes()
 	const env: PropsEnv = { scope: (node) => scopes.of(node), keyedViews, scratch: propsScratch() }
 	const ours = new Fold<RelNode, Props>(function* (node) {
@@ -212,7 +216,7 @@ const agreeOn = (dag: RelDag, keyedViews: boolean, c: Case<OracleFeature>): void
 			)
 		}
 		for (const feature of reachedAt(props)) {
-			c.note(feature)
+			note(feature)
 		}
 	}
 }
@@ -342,8 +346,8 @@ export const decidesAsTheReferenceOn = (config: GenConfig, stated: OracleStated)
 						drawn.kind === "built"
 							? drawn.dag
 							: c.draw(resolveQueryCase(drawn.sketch, config)).query.dag
-					agreeOn(dag, false, c)
-					agreeOn(dag, true, c)
+					agreeOn(dag, false, (f) => c.note(f))
+					agreeOn(dag, true, (f) => c.note(f))
 				}),
 			oracle: {
 				kind: "second-implementation",

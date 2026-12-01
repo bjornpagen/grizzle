@@ -1421,10 +1421,12 @@ A read of sealed content at a key no such row reaches is live (`reference`).
 Its upkeep costs what a write's delta bounds, never its whole unit: its declared unit is sealed and its one founding
 write the upkeep's; or it counts one relation's rows at its unit, its groups a key it provably has (`r.match(PullTest,
 { store, source, test }).find({ store, source, n: r.count() })`, every field the match binds a variable of its own and
-no condition stated), so each row a write adds or removes moves one group's count by one, and its upkeep adds a group's
-added rows to its count, inserting the group where it held none, takes its removed rows from it, and deletes a group
-it left at zero, one probe of the table's key and one write of it for each group a write touched, never a count of the
-group again; or its unit is wider than the declared unit and one read of it roots the others by their keys, or its unit
+no condition stated), beside at most a rule of zero at each group another relation holds and the counted one holds no
+row of (`r.match(Pull, { store, source }).where(r.not(PullTest, { store, source })).find({ store, source, n: 0n })`,
+that relation bound at a key of it), so each row a write adds or removes moves one group's count by one, and its upkeep
+adds a group's added rows to its count, inserting the group where it held none, takes its removed rows from it, holds
+at zero a group the other relation still holds, and deletes a group left at zero that it does not, one probe of the
+table's key and one write of it for each group a write touched, never a count of the group again; or its unit is wider than the declared unit and one read of it roots the others by their keys, or its unit
 binds a key of every relation it reads; or else its upkeep is a delta form whatever the width of its unit:
 checked, every rule a join of relations reached from its head by keys, or by seeks, an existence test of one relation at
 the fields the head binds, one descent of an index and at most one range of one more column, each changed row of it
@@ -1496,7 +1498,10 @@ definition.
   of the two keys of each table it joins, one index on one key and on each key one choice away from it, so k such
   tables make k + 1 indexes, not 2^k, and every key of the product stands in a key member, a nested result or an
   order. A query of several rules, each finding a literal that tells its rows apart, is keyed the same way: its keys
-  hold a key of every rule beside those literals. Columns the query makes equal count as one column of a key, so k
+  hold a key of every rule beside those literals. So is one whose rule's rows are those a negation of every row of a
+  relation left, at fields another rule reads from one row of that relation: no row of the one agrees there with a row
+  of the other, so those fields with a key of each rule are a key (each pull's count of its tests beside 0 at each pull
+  with none is keyed by the pull). Columns the query makes equal count as one column of a key, so k
   equal pairs make one key, not 2^k: the index holds the first of them, and any of them stands for it.
 - **Migrations.** The migration that creates the table fills it with its definition's every row, once every row it
   reads is written. One that changes what the definition means, a function it calls among them, or writes again a

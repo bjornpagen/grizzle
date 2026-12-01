@@ -160,7 +160,7 @@ export type Rule =
 	| {
 			readonly rule: "separated"
 			readonly arms: NonEmptyReadonlyArray<Implication>
-			readonly separations: ReadonlyArray<Separation>
+			readonly separations: ReadonlyArray<LiteralSeparation>
 	  }
 	| {
 			readonly rule: "viewAlternative"
@@ -220,13 +220,39 @@ export interface Implication {
 	readonly steps: ReadonlyArray<Dependency>
 }
 
+/**
+ * Two union arms told apart, no row of one agreeing with a row of the other: on a column each fixes to a literal, the
+ * two different (`LiteralSeparation`); or on columns one arm draws from a row of a relation that the other's rows
+ * agree with no row of (`AbsentSeparation`).
+ */
+export type Separation = LiteralSeparation | AbsentSeparation
+
 /** Two union arms told apart on a column: each fixes it, to literals that differ. */
-export interface Separation {
+export interface LiteralSeparation {
+	readonly kind: "literal"
 	/** The arms' indexes in the union's arm order, the first the lower. */
 	readonly arms: readonly [number, number]
 	readonly column: string
 	/** Each arm's derivation that the column is fixed, whose last step fixes it to a literal. */
 	readonly fixed: readonly [Implication, Implication]
+}
+
+/**
+ * Two union arms told apart on `columns`: the arm `drawing` (an index of `arms`) reads them from one row of `relation`,
+ * at its fields `fields`, column by column, and the other's rows are an anti-join's of a complete read of `relation` at
+ * those fields (logical/absence.ts Absence), so every row of the one agrees there with a row of the relation and every
+ * row of the other with none. qti-pie's TestTally: each pull's count of its tests, its pulls drawn from PullTest, beside
+ * 0 at each pull PullTest holds no row of.
+ */
+export interface AbsentSeparation {
+	readonly kind: "absent"
+	/** The arms' indexes in the union's arm order, the first the lower. */
+	readonly arms: readonly [number, number]
+	/** Which of `arms` draws `columns` from the relation: 0, the first, or 1, the second. */
+	readonly drawing: 0 | 1
+	readonly relation: string
+	readonly columns: NonEmptyReadonlyArray<string>
+	readonly fields: NonEmptyReadonlyArray<string>
 }
 
 /** Why the key's columns are a key of the node. */
@@ -603,7 +629,7 @@ export const separated = (
 	from: KeySet,
 	to: KeySet,
 	arms: NonEmptyReadonlyArray<Implication>,
-	separations: ReadonlyArray<Separation>
+	separations: ReadonlyArray<LiteralSeparation>
 ): Dependency => dependency(from, to, { rule: "separated", arms, separations })
 
 /** The derivation that `from` determines more columns of the node holding it by `steps`. */
@@ -881,8 +907,10 @@ const proved = (
 				g.proof(arm)
 			}
 			for (const s of basis.separations) {
-				g.derived(groundingOf(s.fixed[0]))
-				g.derived(groundingOf(s.fixed[1]))
+				if (s.kind === "literal") {
+					g.derived(groundingOf(s.fixed[0]))
+					g.derived(groundingOf(s.fixed[1]))
+				}
 			}
 			break
 		case "within":
