@@ -184,6 +184,8 @@ export { loginStem } from "#compiler/schema/stem.ts"
 export {
 	baseArtifacts,
 	type InstalledArtifacts,
+	type PlannedFacts,
+	plannedArtifacts,
 	type InstalledSource,
 	type Raisable,
 	raisableOf,

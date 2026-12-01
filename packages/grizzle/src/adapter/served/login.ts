@@ -53,6 +53,7 @@ import {
 	type OwnedLogin,
 	type ParamSource,
 	parseBuiltSchema,
+	type PlannedFacts,
 	type ParsedRole,
 	parseRole,
 	type QueryDesc,
@@ -195,17 +196,19 @@ export const artifactsOver = <S extends ParamSource>(
 
 /**
  * The artifacts of a login's base, its law model compiled under the installation's codes `codes` and the facts
- * `derived` its snapshot records (physical/install/plan.ts planBasis): the closed relations' constant names, so no
- * closed relation's cells are packed, and the foreign key graph's cycles; its checked schema read as `reading` says,
- * within the installation where generate holds the installation's reading (engine analysis/schema.ts RealityReading),
- * so each level holds the installation's analysis by reference; its programs' parameters cast to the types `params`
- * gives (artifactsOver). What every program of the login compiles against, read through its role's views.
+ * `derived` the installation records (physical/install/plan.ts planBasis): the closed relations' constant names, so no
+ * closed relation's cells are packed, the foreign key graph's cycles, and its whole set of text domains, library
+ * functions and served parameter types, so the base collects none of its own artifacts' objects again; its checked
+ * schema read as `reading` says, within the installation where generate holds the installation's reading (engine
+ * analysis/schema.ts RealityReading), so each level holds the installation's analysis by reference. What every program
+ * of the login compiles against, read through its role's views: a Db's from its snapshot's facts (compile.ts
+ * snapshotCompiled), and generate's, for a login over a level below the configured schema, from the facts the
+ * installation's plan records (plannedArtifacts), the same facts its snapshot records, so both compile it alike.
  */
 export const artifactsUnder = (
 	base: Owned,
 	codes: Codebook,
-	derived: CompileFacts,
-	params: InstalledSource,
+	derived: CompileFacts & Pick<PlannedFacts, "params">,
 	reading: RealityReading,
 	served: ReadonlySet<QueryDesc>
 ): Engine.Result<InstalledArtifacts, CompileError> =>
@@ -224,7 +227,8 @@ export const artifactsUnder = (
 			reading,
 			served
 		),
-		(basis) => artifactsOver(basis, params)
+		(basis): Engine.Result<InstalledArtifacts, CompileError> =>
+			artifactsOver(basis, { kind: "recorded", installed: derived.params })
 	)
 
 /** A login owned over its base's Owned, which its roles are held to (login(...) held a built login's). */

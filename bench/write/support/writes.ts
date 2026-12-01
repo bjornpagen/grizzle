@@ -183,7 +183,6 @@ const servedRoleOf = (
 				owned.base,
 				snapshot.codes,
 				snapshot.derived,
-				{ kind: "recorded", installed: snapshot.derived.params },
 				{ kind: "analyzed" },
 				new Set()
 			)

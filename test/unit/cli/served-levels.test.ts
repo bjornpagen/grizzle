@@ -31,6 +31,7 @@ import { defineConfig } from "#index.ts"
 import { Reports, Work } from "#test/support/agreement/changeset-schema.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { joined, jsonOf } from "#test/support/chunked.ts"
+import { callCounts } from "#test/support/kernel/calls.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { offlineOwner } from "#test/support/pg/cli/support.ts"
 import {
@@ -138,6 +139,95 @@ export const aLoginsServedFileIsTheSameTextFromTheDraftsWorkloadPlanAndFromTheCo
 				replacement:
 					"\t\t\tArr.some(\n\t\t\t\tlevelsOf(entry.built),\n\t\t\t\t(level) => level.name === login.base.name && sameLevel(level.content, read.base.content)\n\t\t\t)",
 				why: "Operator mutant (negation) at packages/grizzle/src/cli/config.ts:313 in resolveConfigWith: `!Arr.some(\n\t\t\t\tlevelsOf(entry.built),\n\t\t\t\t(level) => level.name === login.base.n` becomes `Arr.some(\n\t\t\t\tlevelsOf(entry.built),\n\t\t\t\t(level) => level.name === login.base.na`; the property fails (lane CATCH, grizzle 0baff5d6)."
+			}
+		]
+	})
+
+/** The calls a draft's collection of its law model's artifact objects is counted by: the write of the model's violation
+ * queries (laws/model/violations.ts theoryViolations), which a level's own collection wrote once more for each level. */
+const objectsWork = Object.freeze({
+	violations: { file: "packages/engine/src/laws/model/violations.ts", name: "theoryViolations" }
+})
+
+/** The configured schema of `config`, Reports over Work, compiled (compileSchema). */
+const compiledOver = (config: Parameters<typeof resolveConfig>[0]) =>
+	Effect.gen(function* () {
+		const loaded = yield* Effect.flatMap(resolveConfig(config, file), loadedConfig)
+		const configured = defined(loaded.schemas[0], "the configured schema")
+		const compiled = yield* Effect.fromResult(compileSchema(configured))
+		return { configured, compiled }
+	})
+
+/**
+ * A draft collects its installation's artifact objects once, however many levels below the configured schema its
+ * logins stand on: a level's artifacts compile under the facts the installation's plan records, its whole set of text
+ * domains, library functions and served parameter types (program/schema.ts plannedArtifacts, adapter/served/login.ts
+ * artifactsUnder), as a Db over that level compiles from its snapshot, and collect none of their own (physical/install/
+ * plan.ts artifactObjects), where each level wrote its law model's violation queries to collect them (metis's suite:
+ * ~60 s of its generate over its levels). The draft with a login over Work beside the one over Reports writes its
+ * violation queries (laws/model/violations.ts theoryViolations) as often as the draft with the Reports login alone.
+ */
+export const aDraftCollectsItsInstallationsArtifactObjectsOnceHoweverManyLevelsBelowItsLoginsStandOn =
+	property.explore(caseGen, {
+		needs: {},
+		situations: ["a ChangeSet over the level below", "a ChangeSet over the configured level"] satisfies ReadonlyArray<
+			Reached<Feature>
+		>,
+		check: (_, notes: CaseOf<Feature>) => (c) =>
+			Effect.gen(function* () {
+				notes.note("a ChangeSet over the level below")
+				if (c.above.length > 0) {
+					notes.note("a ChangeSet over the configured level")
+				}
+				const writer = workWriter()
+				const reporter = reportsWriter()
+				const below = login(Work, "app", [writer], {
+					workload: [workload(writer, programsOf(c.below, writer))]
+				})
+				const above = login(Reports, "reports", [reporter], {
+					workload: [workload(reporter, { ...programsOf(c.above, reporter), counts })]
+				})
+				const configOf = (withBelow: boolean) =>
+					defineConfig({
+						installations: () =>
+							Promise.resolve({ schemas: [Reports], logins: withBelow ? [below, above] : [above] }),
+						migrations: "migrations",
+						rolePrefixBytes: 0,
+						connection: () => offlineOwner
+					})
+				const counted = (withBelow: boolean) =>
+					Effect.flatMap(compiledOver(configOf(withBelow)), ({ configured, compiled }) =>
+						callCounts(
+							draftSchema(
+								compiled,
+								emptySnapshot({ schemaName: configured.declared, schema: configured.ident }),
+								[],
+								noDeclarations,
+								silentPhases
+							),
+							objectsWork
+						)
+					)
+				const [, alone] = yield* counted(false)
+				const [, levels] = yield* counted(true)
+				assert.equal(
+					levels.violations,
+					alone.violations,
+					"a login over the level below writes no violation queries of its own"
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "a draft's writes of its violation queries, counted (kernel/calls.ts callCounts) the same with and without a login over a level below"
+		},
+		budget: { floor: 4, steered: 0 },
+		kept: [],
+		kills: [
+			{
+				file: "packages/grizzle/src/adapter/served/login.ts",
+				original: '\t\t\tartifactsOver(basis, { kind: "recorded", installed: derived.params })\n',
+				replacement: '\t\t\tartifactsOver(basis, { kind: "planned", types: noServedTypes })\n',
+				why: "A level's artifacts are planned from its own law model's objects, as generate planned each level below the configured schema: each level writes its violation queries again to collect them."
 			}
 		]
 	})

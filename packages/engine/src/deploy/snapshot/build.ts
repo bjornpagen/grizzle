@@ -1017,11 +1017,9 @@ const liveSourceOf = (installation: Installation): LiveSource => {
  * The compile facts of an installation whose closed relations' constants are named as `closed` names them, under its
  * law model `model`, its text domains `textDomains` and its library functions `library`: what a level's artifacts
  * compile under besides its codes, from a
- * snapshot (adapter/served/login.ts artifactsUnder) or, before the snapshot is written, from the basis the installation
- * is compiled over. The snapshot records the installation's whole set of text domains (derivedOf), its served
- * programs' and its worlds' among them; the basis holds its law model's own (physical/install/plan.ts
- * declaredTextDomains), to which a plan over it adds the same programs' and roles' (planInstallation), so both name
- * every refinement alike.
+ * snapshot (adapter/served/login.ts artifactsUnder) or, before the snapshot is written, from what the installation's
+ * plan records (program/schema.ts plannedArtifacts): the installation's whole set of text domains and library functions
+ * (derivedOf), its served programs' among them, so both name every refinement alike.
  */
 export const derivedFacts = (
 	closed: ClosedNames,

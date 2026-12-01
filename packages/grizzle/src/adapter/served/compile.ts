@@ -291,7 +291,6 @@ export const snapshotCompiled = Effect.fn("snapshotCompiled")(function* (
 				base,
 				served.codes,
 				served.derived,
-				{ kind: "recorded", installed: served.derived.params },
 				{ kind: "analyzed" },
 				reach.served
 			)

@@ -28,7 +28,12 @@ import {
 } from "#compiler/laws/model/model.ts"
 import { lawCatalog, type ServedCatalog, servedCatalog } from "#compiler/physical/access/catalog.ts"
 import { roleWorldViews, type WorldView } from "#compiler/physical/access/world-views.ts"
-import { structuralRegex } from "#compiler/physical/ddl/domains.ts"
+import {
+	type InstalledParams,
+	structuralRegex,
+	textDomainNames,
+	type TextDomainNames
+} from "#compiler/physical/ddl/domains.ts"
 import {
 	type InstallNames,
 	roleReadNames,
@@ -230,39 +235,69 @@ export const schemaArtifacts = (
 }
 
 /**
+ * What a plan records of the domains and functions its installation installs, as snapshot.json's derived facts record
+ * them (deploy/snapshot/build.ts derivedOf): its text domains by their names, its library functions and the types it
+ * casts its served parameters to. What a level below the configured schema compiles under (adapter/served/login.ts
+ * artifactsUnder), its domains and functions the installation's whole set, as a Db over that level reads them from the
+ * snapshot, so no level collects its own artifacts' objects again (physical/install/plan.ts artifactObjects).
+ */
+export interface PlannedFacts {
+	readonly textDomains: TextDomainNames
+	readonly library: InstallPlan["library"]
+	readonly params: InstalledParams
+}
+
+/**
  * The artifacts of an owned schema under the target identifiers, read from the plan of its fresh installation over its
  * basis (the law model and the closed constants' names under the installation's codes, physical/install/plan.ts
  * PlanBasis: a Db's from its snapshot, planBasis, everyone else's planned, installBasis), which builds no DDL and packs
  * no cell, its programs' parameters cast to the types `params` gives (ParamSource): planned from the programs it serves,
- * or recorded by its snapshot. What the artifacts of every role over it read through their views (roleArtifacts).
- * Their holder (the layer, generate) computes them once for a schema and hands them to every role and every
- * compilation over the schema; generate installs its draft over the same basis.
+ * or recorded by its snapshot, with what the plan records of the domains and functions it installs (PlannedFacts).
+ * What the artifacts of every role over it read through their views (roleArtifacts). Their holder (the layer,
+ * generate) computes them once for a schema and hands them to every role and every compilation over the schema;
+ * generate installs its draft over the same basis.
  */
+export const plannedArtifacts = <S extends ParamSource>(
+	basis: PlanBasis,
+	params: S
+): Result.Result<
+	{ readonly artifacts: SchemaArtifacts<S>; readonly facts: PlannedFacts },
+	CompileError
+> =>
+	Result.map(planInstallation(basis, freshPlanSettings(basis.owned), params), (plan) => {
+		const derived = derivedAnalysis(plan.checked)
+		const artifacts: SchemaArtifacts<S> = {
+			params,
+			owned: plan.owned,
+			fingerprint: plan.owned.fingerprint,
+			names: plan.names,
+			reads: plan.names,
+			world: reality,
+			laws: basis.model,
+			derived,
+			views: derivedEvidence(derived, plan.laws.existence),
+			constraintLaws: plan.constraintLaws,
+			theoryLaws: plan.theoryLaws,
+			described: plan.described,
+			catalog: servedCatalog(lawCatalog(basis.model, plan.names), [])
+		}
+		return {
+			artifacts,
+			facts: {
+				textDomains: textDomainNames(plan.textPlans),
+				library: plan.library,
+				params: plan.installedParams
+			}
+		}
+	})
+
+/** The artifacts of an owned schema over its basis, its programs' parameters cast to the types `params` gives
+ * (plannedArtifacts). */
 export const baseArtifacts = <S extends ParamSource>(
 	basis: PlanBasis,
 	params: S
 ): Result.Result<SchemaArtifacts<S>, CompileError> =>
-	Result.map(
-		planInstallation(basis, freshPlanSettings(basis.owned), params),
-		(plan): SchemaArtifacts<S> => {
-			const derived = derivedAnalysis(plan.checked)
-			return {
-				params,
-				owned: plan.owned,
-				fingerprint: plan.owned.fingerprint,
-				names: plan.names,
-				reads: plan.names,
-				world: reality,
-				laws: basis.model,
-				derived,
-				views: derivedEvidence(derived, plan.laws.existence),
-				constraintLaws: plan.constraintLaws,
-				theoryLaws: plan.theoryLaws,
-				described: plan.described,
-				catalog: servedCatalog(lawCatalog(basis.model, plan.names), [])
-			}
-		}
-	)
+	Result.map(plannedArtifacts(basis, params), (planned) => planned.artifacts)
 
 const reality: ArtifactsWorld = Object.freeze({ kind: "reality" })
 
