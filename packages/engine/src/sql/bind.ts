@@ -694,10 +694,10 @@ type ColumnExpr = Extract<Expr, { readonly kind: "column" }>
  * table's targets or outputs, a projection's, a renaming, or a value its level fixes.
  */
 const columnsRead = (e: Expr, as: (column: ColumnExpr) => Expr | undefined): Expr =>
-	new (class extends Transform {
-		override readonly expr = (x: Expr): Expr =>
-			x.kind === "column" ? (as(x) ?? x) : this.exprChildren(x)
-	})(identityHooks).expr(e)
+	new Transform({
+		...identityHooks,
+		expr: (x) => (x.kind === "column" ? (as(x) ?? x) : x)
+	}).expr(e)
 
 /** Every name `query` writes a FROM source under, or reads a column of, at any depth of it. */
 const namesIn = (query: OperandSelect): ReadonlySet<string> => {
@@ -747,6 +747,49 @@ const outputsDroppable = (query: OperandSelect): boolean =>
 	query.body.having === undefined &&
 	query.orderBy.length === 0
 
+/** A target of a derived table held unread (readBy): the table's alias, the column the target names, its expression. */
+interface HeldTarget {
+	readonly table: string
+	readonly column: string
+	readonly expr: Expr
+}
+
+/**
+ * ColumnCount's walk but at a derived table whose outputs PostgreSQL may leave unread (outputsDroppable): each target
+ * it may leave unread handed to `hold` rather than counted, which readBy counts once a reference reads its column. One
+ * class, where each readBy made a class of its own.
+ */
+class HeldTargetCount extends ColumnCount {
+	readonly #hold: (target: HeldTarget) => void
+
+	constructor(out: Map<string, Set<string>>, hold: (target: HeldTarget) => void) {
+		super(out)
+		this.#hold = hold
+	}
+
+	override source(source: FromSource): FromSource {
+		if (source.kind !== "derived" || !outputsDroppable(source.query)) {
+			return super.source(source)
+		}
+		const query = source.query
+		const body = query.body
+		if (body.kind !== "core" || body.distinct !== false) {
+			return super.source(source)
+		}
+		const names = selectNames(query)
+		const kept = body.targets.filter((t, i) => {
+			const column = names[i]
+			if (column === undefined || opaque(t.expr) || returnsSet(t.expr)) {
+				return true
+			}
+			this.#hold({ table: source.alias, column, expr: t.expr })
+			return false
+		})
+		super.source({ ...source, query: { ...query, body: { ...body, targets: kept } } })
+		return source
+	}
+}
+
 /**
  * The columns PostgreSQL reads of each relation of `walk`'s walk (Needs `read`), by its alias: each a reference names,
  * but those a target of a derived table names (outputsDroppable) that no reference outside the table reads, the table's
@@ -757,30 +800,10 @@ const outputsDroppable = (query: OperandSelect): boolean =>
 const readBy = (walk: (t: Transform) => unknown): ColumnsByAlias => {
 	const out = new Map<string, Set<string>>()
 	/** The targets held unread, each the derived table's alias and the column it names. */
-	let held: Array<{ readonly table: string; readonly column: string; readonly expr: Expr }> = []
-	const count = new (class extends ColumnCount {
-		override source(source: FromSource): FromSource {
-			if (source.kind !== "derived" || !outputsDroppable(source.query)) {
-				return super.source(source)
-			}
-			const query = source.query
-			const body = query.body
-			if (body.kind !== "core" || body.distinct !== false) {
-				return super.source(source)
-			}
-			const names = selectNames(query)
-			const kept = body.targets.filter((t, i) => {
-				const column = names[i]
-				if (column === undefined || opaque(t.expr) || returnsSet(t.expr)) {
-					return true
-				}
-				held.push({ table: source.alias, column, expr: t.expr })
-				return false
-			})
-			super.source({ ...source, query: { ...query, body: { ...body, targets: kept } } })
-			return source
-		}
-	})(out)
+	let held: Array<HeldTarget> = []
+	const count = new HeldTargetCount(out, (h) => {
+		held.push(h)
+	})
 	walk(count)
 	const isRead = (h: { readonly table: string; readonly column: string }): boolean =>
 		out.get(h.table)?.has(h.column) === true
@@ -2967,12 +2990,13 @@ const throughConstants = (c: SelectCore): Expr | undefined => {
 		? c.where
 		: c.where === undefined
 			? undefined
-			: new (class extends Transform {
-					override readonly expr = (x: Expr): Expr =>
+			: new Transform({
+					...identityHooks,
+					expr: (x) =>
 						x.kind === "column" && x.table !== undefined
 							? (constants.get(x.table)?.get(x.column) ?? x)
-							: this.exprChildren(x)
-				})(identityHooks).expr(c.where)
+							: x
+				}).expr(c.where)
 }
 
 /** The arms of a set operation, each its own conditions prove empty (`emptyArm`) taking no row. */
@@ -3476,6 +3500,57 @@ const connective = (values: ReadonlyArray<Fold>, decider: boolean): Fold =>
  * levels in the order the walk meets them; the columns each written alias is read at; the scope, the catalog and how
  * its reads are bound (BoundReads); and whether the statement reads what it reads whole, once (`#whole`).
  */
+/** How a renamer binds each sublink it meets (Renamer): an EXISTS, a scalar sub-query and an ARRAY(...)'s query. */
+interface SublinkBinding {
+	readonly existing: (q: OperandSelect) => OperandSelect
+	readonly sublink: (q: OperandSelect) => OperandSelect
+	readonly array: (q: OperandSelect) => Select
+}
+
+/**
+ * The renamer under one env of a binding (Binder `renamer`): each column reference read at its relation's new alias,
+ * each sublink's query bound by `binding` in place of a walk of it. One class, so every renamer shares its shape, where
+ * each was a class of its own, made at each call, whose every field's store met a shape no other renamer had.
+ */
+class Renamer extends Transform {
+	readonly #env: Env
+	readonly #binding: SublinkBinding
+
+	constructor(env: Env, binding: SublinkBinding) {
+		super(identityHooks)
+		this.#env = env
+		this.#binding = binding
+	}
+
+	override readonly expr = (x: Expr): Expr => {
+		if (x.kind === "column") {
+			const declared = x.table === undefined ? undefined : this.#env.relations.get(x.table)
+			return declared === undefined
+				? x
+				: {
+						...x,
+						table: declared.alias,
+						column: declared.columns.get(x.column) ?? x.column
+					}
+		}
+		if (x.kind === "access") {
+			return defect(
+				"an index order stated where no level's LIMIT holds it (sql/ast.ts AccessTag), which the binding reads there alone"
+			)
+		}
+		if (x.kind === "exists") {
+			return { ...x, query: this.#binding.existing(x.query) }
+		}
+		if (x.kind === "subquery") {
+			return { ...x, query: this.#binding.sublink(x.query) }
+		}
+		if (x.kind === "array") {
+			return { ...x, query: this.#binding.array(x.query) }
+		}
+		return this.exprChildren(x)
+	}
+}
+
 class Binder {
 	readonly #scope: Scope
 	readonly #catalog: ReadCatalog
@@ -3807,35 +3882,7 @@ class Binder {
 				? this.sublink(q, env)
 				: this.query(wrapper(q, false), env, undefined)
 		const array = (q: OperandSelect) => this.setQuery(wrapped(q, false), env, undefined)
-		return new (class extends Transform {
-			override readonly expr = (x: Expr): Expr => {
-				if (x.kind === "column") {
-					const declared = x.table === undefined ? undefined : env.relations.get(x.table)
-					return declared === undefined
-						? x
-						: {
-								...x,
-								table: declared.alias,
-								column: declared.columns.get(x.column) ?? x.column
-							}
-				}
-				if (x.kind === "access") {
-					return defect(
-						"an index order stated where no level's LIMIT holds it (sql/ast.ts AccessTag), which the binding reads there alone"
-					)
-				}
-				if (x.kind === "exists") {
-					return { ...x, query: existing(x.query) }
-				}
-				if (x.kind === "subquery") {
-					return { ...x, query: sublink(x.query) }
-				}
-				if (x.kind === "array") {
-					return { ...x, query: array(x.query) }
-				}
-				return this.exprChildren(x)
-			}
-		})(identityHooks)
+		return new Renamer(env, { existing, sublink, array })
 	}
 
 	/** An expression under `env` (`renamer`). */
@@ -5887,10 +5934,7 @@ export const plannedOf = (
 				? at(x.name, builtinType("name"))
 				: defect(`the row ${x.name} whole in a query of ${fn.name.name}`)
 		}
-		const t = new (class extends Transform {
-			override readonly expr = (x: Expr): Expr => name(x) ?? this.exprChildren(x)
-		})(identityHooks)
-		const sql = print(t)
+		const sql = print(new Transform({ ...identityHooks, expr: (x) => name(x) ?? x }))
 		out.push({ sql, params: numbers.size })
 	}
 	const query = (q: OperandSelect) =>

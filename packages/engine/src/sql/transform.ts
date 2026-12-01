@@ -1,5 +1,9 @@
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
-import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	isNonEmpty,
+	mapNonEmpty,
+	type NonEmptyReadonlyArray
+} from "@bjornpagen/grizzle-text/base/nonempty"
 import type {
 	AlterDomain,
 	AlterDomainAction,
@@ -144,17 +148,41 @@ export interface AstHooks {
 const kept = <L extends ReadonlyArray<unknown>>(list: L, out: L): L =>
 	out.every((a, i) => a === list[i]) ? list : out
 
-const mapList = <A>(list: ReadonlyArray<A>, f: (a: A) => A): ReadonlyArray<A> =>
-	kept(list, list.map(f))
+/**
+ * The elements of `list` each rewritten by `f`, in order, collected only from the first that changed: none where no
+ * element changed, so a walk that changes nothing allocates no list, where each node it met built a copy of each of
+ * its lists to compare and drop.
+ */
+const changedFrom = <A>(list: ReadonlyArray<A>, f: (a: A) => A): Array<A> | undefined => {
+	let out: Array<A> | undefined
+	list.forEach((a, i) => {
+		const b = f(a)
+		if (out !== undefined) {
+			out.push(b)
+		} else if (b !== a) {
+			out = list.slice(0, i)
+			out.push(b)
+		}
+	})
+	return out
+}
 
+/** A list rebuilt element by element: the same list when no element changed (changedFrom). */
+const mapList = <A>(list: ReadonlyArray<A>, f: (a: A) => A): ReadonlyArray<A> =>
+	changedFrom(list, f) ?? list
+
+/** mapList of a list that is not empty: not empty either. */
 const mapNonEmptyKept = <A>(
 	list: NonEmptyReadonlyArray<A>,
 	f: (a: A) => A
-): NonEmptyReadonlyArray<A> =>
-	kept(
-		list,
-		mapNonEmpty(list, (a) => f(a))
-	)
+): NonEmptyReadonlyArray<A> => {
+	const out = changedFrom(list, f)
+	return out === undefined
+		? list
+		: isNonEmpty(out)
+			? out
+			: defect("a list that is not empty rebuilt not empty")
+}
 
 const same = <A>(a: A): A => a
 

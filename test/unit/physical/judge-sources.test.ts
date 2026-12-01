@@ -89,8 +89,8 @@ export const aGuardsExistenceReadReadsWhatItsConditionsReadAndIsAdvisedAnIndexOn
 		kills: [
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t\tif (column === undefined || opaque(t.expr) || returnsSet(t.expr)) {\n",
-				replacement: "\t\t\t\tif (column !== undefined) {\n",
+				original: "\t\t\tif (column === undefined || opaque(t.expr) || returnsSet(t.expr)) {\n",
+				replacement: "\t\t\tif (column !== undefined) {\n",
 				why: "Every named target of a derived table counts its columns as read whether or not a reference reads them, so the guard's existence read of Value reads the learner and the place its table delivers, which no reference reads, and its advice is an INDEX_SCAN; the property fails."
 			},
 			{

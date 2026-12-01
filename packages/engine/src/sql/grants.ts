@@ -35,6 +35,118 @@ interface Named {
 	readonly written: Map<TablePrivilege, Set<string>>
 }
 
+/** What a statement's walk (NamingWalk) records: each stored table named under an alias, each column read under an
+ * alias, each write's columns, and the alias of each write's target. */
+interface Naming {
+	readonly at: (alias: string, table: ObjectName) => Named
+	readonly read: (alias: string, column: string) => void
+	readonly writes: (
+		alias: string,
+		table: ObjectName,
+		privilege: TablePrivilege,
+		columns: ReadonlyArray<string>
+	) => void
+	readonly targets: Array<string>
+}
+
+/**
+ * The walk of a statement that records into `names` every table it names, every column it reads and every write it
+ * makes (ungrantedColumns). One class, where each statement's check made a class of its own.
+ */
+class NamingWalk extends Transform {
+	readonly #names: Naming
+
+	constructor(names: Naming) {
+		super(identityHooks)
+		this.#names = names
+	}
+
+	override readonly expr = (e: Expr): Expr => {
+		if (e.kind === "column" && e.table !== undefined) {
+			this.#names.read(e.table, e.column)
+		}
+		return this.exprChildren(e)
+	}
+
+	override source(source: FromSource): FromSource {
+		if (source.kind === "read") {
+			this.#names.at(source.alias, source.table)
+		} else if (source.kind === "probe") {
+			this.#names.at(source.inner, source.table)
+			for (const c of source.columns) {
+				this.#names.read(source.inner, c.read)
+			}
+			for (const c of source.by.columns) {
+				this.#names.read(source.inner, c.column)
+			}
+			if (source.by.kind === "group" || source.by.kind === "last") {
+				for (const c of source.by.order) {
+					this.#names.read(source.inner, c)
+				}
+			}
+		}
+		return super.source(source)
+	}
+
+	override insert(i: Insert): Insert {
+		const alias = i.alias ?? i.table.name
+		this.#names.targets.push(alias)
+		this.#names.writes(alias, i.table, "INSERT", i.columns)
+		if (i.onConflict?.kind === "columns" && i.onConflict.action.kind === "doUpdate") {
+			this.#names.writes(
+				alias,
+				i.table,
+				"UPDATE",
+				i.onConflict.action.set.map((a) => a.column)
+			)
+		}
+		return super.insert(i)
+	}
+
+	override update(u: Update): Update {
+		this.#names.targets.push(u.alias)
+		this.#names.writes(
+			u.alias,
+			u.table,
+			"UPDATE",
+			u.set.map((a) => a.column)
+		)
+		return super.update(u)
+	}
+
+	override delete(d: Delete): Delete {
+		this.#names.targets.push(d.alias)
+		this.#names.writes(d.alias, d.table, "DELETE", [])
+		return super.delete(d)
+	}
+
+	override merge(m: Merge): Merge {
+		this.#names.targets.push(m.alias)
+		this.#names.at(m.alias, m.table)
+		for (const w of m.whens) {
+			const action = w.action
+			if (action.kind === "update") {
+				this.#names.writes(
+					m.alias,
+					m.table,
+					"UPDATE",
+					action.set.map((a) => a.column)
+				)
+			} else if (action.kind === "insert") {
+				this.#names.writes(
+					m.alias,
+					m.table,
+					"INSERT",
+					action.row.map((a) => a.column)
+				)
+			} else if (action.kind === "delete") {
+				this.#names.writes(m.alias, m.table, "DELETE", [])
+			}
+		}
+		return super.merge(m)
+	}
+}
+
 /**
  * The columns of `statement`, a statement served under a role that `catalog` binds, that `grants` do not cover, each as
  * `<relation>.<column> (<privilege>)`, a DELETE as `<relation> (DELETE)`; none where every one lies within them.
@@ -66,92 +178,7 @@ export const ungrantedColumns = (
 	/** The aliases each write's target is read by in its conditions and RETURNING, its own; a RETURNING's `old` and `new`
 	 * read the row of the one write whose RETURNING they stand in. */
 	const targets: Array<string> = []
-	new (class extends Transform {
-		override readonly expr = (e: Expr): Expr => {
-			if (e.kind === "column" && e.table !== undefined) {
-				read(e.table, e.column)
-			}
-			return this.exprChildren(e)
-		}
-
-		override source(source: FromSource): FromSource {
-			if (source.kind === "read") {
-				at(source.alias, source.table)
-			} else if (source.kind === "probe") {
-				at(source.inner, source.table)
-				for (const c of source.columns) {
-					read(source.inner, c.read)
-				}
-				for (const c of source.by.columns) {
-					read(source.inner, c.column)
-				}
-				if (source.by.kind === "group" || source.by.kind === "last") {
-					for (const c of source.by.order) {
-						read(source.inner, c)
-					}
-				}
-			}
-			return super.source(source)
-		}
-
-		override insert(i: Insert): Insert {
-			const alias = i.alias ?? i.table.name
-			targets.push(alias)
-			writes(alias, i.table, "INSERT", i.columns)
-			if (i.onConflict?.kind === "columns" && i.onConflict.action.kind === "doUpdate") {
-				writes(
-					alias,
-					i.table,
-					"UPDATE",
-					i.onConflict.action.set.map((a) => a.column)
-				)
-			}
-			return super.insert(i)
-		}
-
-		override update(u: Update): Update {
-			targets.push(u.alias)
-			writes(
-				u.alias,
-				u.table,
-				"UPDATE",
-				u.set.map((a) => a.column)
-			)
-			return super.update(u)
-		}
-
-		override delete(d: Delete): Delete {
-			targets.push(d.alias)
-			writes(d.alias, d.table, "DELETE", [])
-			return super.delete(d)
-		}
-
-		override merge(m: Merge): Merge {
-			targets.push(m.alias)
-			at(m.alias, m.table)
-			for (const w of m.whens) {
-				const action = w.action
-				if (action.kind === "update") {
-					writes(
-						m.alias,
-						m.table,
-						"UPDATE",
-						action.set.map((a) => a.column)
-					)
-				} else if (action.kind === "insert") {
-					writes(
-						m.alias,
-						m.table,
-						"INSERT",
-						action.row.map((a) => a.column)
-					)
-				} else if (action.kind === "delete") {
-					writes(m.alias, m.table, "DELETE", [])
-				}
-			}
-			return super.merge(m)
-		}
-	})(identityHooks).statement(statement)
+	new NamingWalk({ at, read, writes, targets }).statement(statement)
 	for (const [alias, columns] of reads) {
 		const n = named.get(alias)
 		if (n !== undefined) {

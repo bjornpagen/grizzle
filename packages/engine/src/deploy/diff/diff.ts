@@ -25,6 +25,7 @@ import {
 	type TemporaryKind
 } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
+import { once } from "#compiler/core/lazy.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import {
 	type Comparator,
@@ -71,6 +72,7 @@ import {
 import {
 	cutGrants,
 	type GrantObject,
+	grantObjectKeys,
 	type HeldPrivilege,
 	heldOf,
 	objectKey
@@ -2277,6 +2279,29 @@ class Differ {
 	/** The grants of a world object created again in Structure: its drop took them, so each grant of the target's
 	 * privileges naming it is granted again right after it, to each grantee the previous installation holds (a role
 	 * this migration creates is granted in Publish, as every grant is replaced there). */
+	/**
+	 * The target's GRANTs, each under the key of every object it names (privileges.ts objectKey), in the target's order,
+	 * made at regrantWorld's first read: each world object's grants are a lookup, where each read every GRANT of the
+	 * target, the work of k world objects k times the target's grants (metis's suite installation, its draft's diff).
+	 */
+	readonly #grantsNaming = once((): ReadonlyMap<string, ReadonlyArray<Grant>> => {
+		const naming = new Map<string, Array<Grant>>()
+		for (const o of this.input.target.manifest.objects) {
+			if (installed(o).kind !== "privileges") {
+				continue
+			}
+			for (const g of o.ddl) {
+				if (g.kind !== "grant") {
+					continue
+				}
+				for (const key of new Set(grantObjectKeys(g))) {
+					naming.getOrInsertComputed(key, () => []).push(g)
+				}
+			}
+		}
+		return naming
+	})
+
 	regrantWorld(v: Installed & { readonly kind: "view" | "worldFunction" | "policy" }): void {
 		if (v.kind === "policy") {
 			return
@@ -2286,13 +2311,9 @@ class Differ {
 			return
 		}
 		const key = objectKey(world)
-		const grants = this.input.target.manifest.objects.flatMap((o) =>
-			installed(o).kind === "privileges"
-				? o.ddl.flatMap((g) => (g.kind === "grant" ? [g] : []))
-				: []
-		)
+		const grants = this.#grantsNaming().get(key) ?? []
 		const again = (h: HeldPrivilege): boolean =>
-			objectKey(h.object) === key &&
+			h.objectKey === key &&
 			h.grantee.kind === "role" &&
 			this.prev.has(namedIdent("role", h.grantee.name))
 		for (const g of grants) {
@@ -3931,11 +3952,11 @@ class Differ {
 		)
 		const revoked = (h: HeldPrivilege): boolean =>
 			!isHeld.has(h.key) &&
-			!reset.has(objectKey(h.object)) &&
-			!(dropped.has(objectKey(h.object)) && kept(h.grantee))
+			!reset.has(h.objectKey) &&
+			!(dropped.has(h.objectKey) && kept(h.grantee))
 		const granted = (h: HeldPrivilege): boolean =>
 			!this.regranted.has(h.key) &&
-			(!wasHeld.has(h.key) || reset.has(objectKey(h.object)) || columnRevoked.has(h.key))
+			(!wasHeld.has(h.key) || reset.has(h.objectKey) || columnRevoked.has(h.key))
 		for (const g of cutGrants(grantsOf(before), revoked)) {
 			this.sql("publish.grants", [revokeOf(g)])
 		}

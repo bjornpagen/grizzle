@@ -33,6 +33,8 @@ export const objectKey = (o: GrantObject): string =>
 export interface HeldPrivilege {
 	readonly key: string
 	readonly object: GrantObject
+	/** The object's key (objectKey), written once for the GRANT that states it. */
+	readonly objectKey: string
 	readonly privilege: Privilege
 	readonly grantee: Grantee
 }
@@ -40,8 +42,9 @@ export interface HeldPrivilege {
 /** A grantee's key: a role's name, or PUBLIC. */
 const granteeKey = (g: Grantee): string => (g.kind === "role" ? `role\u0000${g.name}` : "PUBLIC")
 
-const heldKey = (object: GrantObject, privilege: Privilege, grantee: Grantee): string =>
-	`${objectKey(object)}\u0001${privilege}\u0001${granteeKey(grantee)}`
+/** The key of one privilege of one grantee on the object keyed `object` (objectKey). */
+const heldKey = (object: string, privilege: Privilege, grantee: Grantee): string =>
+	`${object}\u0001${privilege}\u0001${granteeKey(grantee)}`
 
 /** The objects a GRANT names, one by one. */
 const objectsOf = (on: GrantObjects): NonEmptyReadonlyArray<GrantObject> => {
@@ -98,18 +101,30 @@ const namedAs = (
 	}
 }
 
+/** The objects a GRANT names, one by one, each with its key (objectKey), keyed once. */
+const keyedObjectsOf = (
+	on: GrantObjects
+): ReadonlyArray<{ readonly object: GrantObject; readonly key: string }> =>
+	objectsOf(on).map((object) => ({ object, key: objectKey(object) }))
+
 /** Every privilege a GRANT states, one per grantee, privilege and object. */
-export const heldOf = (g: Grant): ReadonlyArray<HeldPrivilege> =>
-	g.to.flatMap((grantee) =>
-		objectsOf(g.on).flatMap((object) =>
+export const heldOf = (g: Grant): ReadonlyArray<HeldPrivilege> => {
+	const objects = keyedObjectsOf(g.on)
+	return g.to.flatMap((grantee) =>
+		objects.flatMap(({ object, key }) =>
 			g.privileges.map((privilege) => ({
-				key: heldKey(object, privilege, grantee),
+				key: heldKey(key, privilege, grantee),
 				object,
+				objectKey: key,
 				privilege,
 				grantee
 			}))
 		)
 	)
+}
+
+/** The keys of the objects a GRANT names (objectKey), one by one. */
+export const grantObjectKeys = (g: Grant): ReadonlyArray<string> => objectsOf(g.on).map(objectKey)
 
 /**
  * The GRANTs of exactly the privileges of `statements` that `kept` keeps, in the order the statements state them: a
@@ -125,12 +140,19 @@ export const cutGrants = (
 
 /** A statement cut to the privileges `kept` keeps of it, one statement per grantee and per set of privileges its
  * objects keep, in the statement's order. */
-const cut = (g: Grant, kept: (h: HeldPrivilege) => boolean): ReadonlyArray<Grant> =>
-	g.to.flatMap((grantee): ReadonlyArray<Grant> => {
+const cut = (g: Grant, kept: (h: HeldPrivilege) => boolean): ReadonlyArray<Grant> => {
+	const keyed = keyedObjectsOf(g.on)
+	return g.to.flatMap((grantee): ReadonlyArray<Grant> => {
 		const groups = new Map<string, { privileges: Array<Privilege>; objects: Array<GrantObject> }>()
-		for (const object of objectsOf(g.on)) {
+		for (const { object, key: objectKeyed } of keyed) {
 			const privileges = g.privileges.filter((privilege) =>
-				kept({ key: heldKey(object, privilege, grantee), object, privilege, grantee })
+				kept({
+					key: heldKey(objectKeyed, privilege, grantee),
+					object,
+					objectKey: objectKeyed,
+					privilege,
+					grantee
+				})
 			)
 			if (privileges.length === 0) {
 				continue
@@ -146,3 +168,4 @@ const cut = (g: Grant, kept: (h: HeldPrivilege) => boolean): ReadonlyArray<Grant
 				: []
 		})
 	})
+}

@@ -2,6 +2,7 @@
 
 import { documentWire } from "@bjornpagen/grizzle-openapi/document"
 import { openApiText } from "@bjornpagen/grizzle-openapi/openapi"
+import { jsonText } from "@bjornpagen/grizzle-text/utf8"
 import { assert, deepEquals, defined } from "@bjornpagen/testing/assert"
 import { array, type Gen } from "@bjornpagen/testing/gen"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
@@ -30,6 +31,9 @@ import {
 	wireRefusals,
 	wireTag
 } from "#compiler/live/events.ts"
+import { memberShape, roleWitness, type ServedLeaf, wireScalarOf } from "#compiler/live/member.ts"
+import { mapShape, mapWitness } from "#compiler/live/shape.ts"
+import { scalarSchema, type WireScalar } from "#compiler/live/wire.ts"
 import { rostersOf } from "#compiler/schema/own.ts"
 import type { ServedFile, ServedMember } from "#compiler/served/forms.ts"
 import { joined } from "#test/support/chunked.ts"
@@ -687,8 +691,38 @@ export const documentHolds = (
  */
 const buildSites = Object.freeze({
 	witness: { file: "packages/engine/src/live/shape.ts", name: "witnessSchema" },
-	slots: { file: "packages/engine/src/live/shape.ts", name: "slotSchemas" }
+	slots: { file: "packages/engine/src/live/shape.ts", name: "slotSchemas" },
+	carriers: { file: "packages/engine/src/live/wire.ts", name: "schemaAt" }
 })
+
+/** The build of a carrier's schema (live/wire.ts schemaAt), the one each scalar's schema is built by. */
+const carrierSites = Object.freeze({
+	carriers: { file: "packages/engine/src/live/wire.ts", name: "schemaAt" }
+})
+
+/**
+ * The wire spec of every type a leaf of `file` holds, each once by its JSON text: of each role's witness and each
+ * member's shape, every leaf the document states a schema of (live/shape.ts mapWitness, mapShape).
+ */
+const distinctSpecs = (file: ServedFile): ReadonlyArray<WireScalar> => {
+	const specs = new Map<string, WireScalar>()
+	const note = (leaf: ServedLeaf): void => {
+		for (const type of leaf.types) {
+			const spec = wireScalarOf(type)
+			specs.set(jsonText(spec), spec)
+		}
+	}
+	for (const role of file.roles) {
+		mapWitness(roleWitness(role), note)
+		for (const member of role.members) {
+			const shape = memberShape(member, role.name)
+			if (shape.ok) {
+				mapShape(shape.value, note)
+			}
+		}
+	}
+	return [...specs.values()]
+}
 
 /**
  * The document of a login over a case sketch and a law level, compiled as generate compiles it, built again from its
@@ -717,6 +751,18 @@ export const documentBuildsOncePerRoleAndMember = (
 		const members = Arr.reduce(file.roles, 0, (n: number, role) => n + role.members.length)
 		assert.equal(counted.witness, file.roles.length, "one witness schema per role")
 		assert.equal(counted.slots, members, "one set of slot schemas per member")
+		const [, once] = yield* callCounts(
+			Effect.sync(() => {
+				for (const spec of distinctSpecs(file)) {
+					scalarSchema(spec)
+				}
+			}),
+			carrierSites
+		)
+		assert.ok(
+			counted.carriers <= once.carriers,
+			`each carrier's schema built once a document: ${String(counted.carriers)} builds, ${String(once.carriers)} for its specs each once`
+		)
 	}).pipe(Effect.scoped, Effect.orDie)
 
 /** A login drawn over `schema`, which `logins` then holds with its case as `sketch`'s. */

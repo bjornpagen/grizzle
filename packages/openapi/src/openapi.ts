@@ -19,7 +19,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { parsePattern } from "@bjornpagen/grizzle-text/regex/parse"
 import { toEcma } from "@bjornpagen/grizzle-text/regex/print"
-import type { WellFormedText } from "@bjornpagen/grizzle-text/utf8"
+import { jsonText, type WellFormedText } from "@bjornpagen/grizzle-text/utf8"
 import {
 	canonicalEquals,
 	type CompileError,
@@ -85,8 +85,8 @@ const retrySafe: Retry = "safe"
  * gaps: a domain's predicate, a byte bound (beside `maxLength`, which every value within it meets, a code point
  * taking at least a byte), and a pattern no IR prints.
  */
-const typeSchema = (type: ScalarType): WireSchema => {
-	const carrier = scalarSchema(wireScalarOf(type))
+const typeSchema = (type: ScalarType, carrierOf: (type: ScalarType) => WireSchema): WireSchema => {
+	const carrier = carrierOf(type)
 	const gaps: Array<SchemaGap> = type.domain === undefined ? [] : ["domain"]
 	const refinements: Array<WireSchema> = []
 	const text = regexRefOf(type)
@@ -108,14 +108,39 @@ const typeSchema = (type: ScalarType): WireSchema => {
 	return withGaps(refinements.length === 0 ? carrier : { ...carrier, allOf: refinements }, gaps)
 }
 
-/** The schema of a leaf: its one type's, or one of its types' where its column holds values of several. */
-const leafSchema = (leaf: ServedLeaf): WireSchema => {
-	const schemas = mapNonEmpty(leaf.types, typeSchema)
+/**
+ * The schema of a leaf: its one type's, or one of its types' where its column holds values of several, each type's
+ * carrier's schema `carrierOf`'s.
+ */
+const leafSchema = (leaf: ServedLeaf, carrierOf: (type: ScalarType) => WireSchema): WireSchema => {
+	const schemas = mapNonEmpty(leaf.types, (type) => typeSchema(type, carrierOf))
 	const [first, ...rest] = schemas
 	const distinct = rest.filter(
 		(schema, at) => !schemas.slice(0, at + 1).some((s) => canonicalEquals(s, schema))
 	)
 	return distinct.length === 0 ? first : { anyOf: [first, ...distinct] }
+}
+
+/**
+ * The schemas of one document's leaves (leafSchema), each leaf's built once, and each carrier's schema once for its
+ * spec's JSON text, which a spec is a function of (live/wire.ts WireScalar, pure JSON data): a document states a
+ * scalar's schema at every field of its type, and each built its spelling's language and printed its pattern again
+ * (metis's suite installation: 9 s of its served files' 50). Equal schemas are then one value, which the document's
+ * sharing reads once (core/share.ts).
+ */
+class LeafSchemas {
+	readonly #carriers = new Map<string, WireSchema>()
+	readonly #leaves = new Map<ServedLeaf, WireSchema>()
+
+	/** A leaf's schema, built once for the document. */
+	readonly of = (leaf: ServedLeaf): WireSchema =>
+		this.#leaves.getOrInsertComputed(leaf, (l) => leafSchema(l, this.#carrierOf))
+
+	/** A type's carrier's schema, built once for its spec. */
+	readonly #carrierOf = (type: ScalarType): WireSchema => {
+		const spec = wireScalarOf(type)
+		return this.#carriers.getOrInsertComputed(jsonText(spec), () => scalarSchema(spec))
+	}
 }
 
 /**
@@ -189,9 +214,10 @@ const componentReference: SchemaReference = (name) => ({
 const eventsOf = (
 	shape: MemberShape<ServedLeaf>,
 	witness: WireSchema,
-	prefix: string
+	prefix: string,
+	leaves: LeafSchemas
 ): ReadonlyArray<readonly [string, string, WireSchema]> => {
-	const slots = slotSchemas(shape, witness, leafSchema)
+	const slots = slotSchemas(shape, witness, leaves.of)
 	const named: ReadonlyArray<readonly [string, EventDescriptor]> = Object.entries(
 		events[shape.shape]
 	)
@@ -360,13 +386,14 @@ const operationOf = (
 	file: ServedFile,
 	role: ServedRoleForm,
 	witness: WireSchema,
-	member: ServedMember
+	member: ServedMember,
+	leaves: LeafSchemas
 ): Result.Result<Operation, CompileError> =>
 	Result.map(memberShape(member, role.name), (shape): Operation => {
 		const operationId = `${role.name}.${member.name}`
-		const items = eventsOf(shape, witness, operationId)
+		const items = eventsOf(shape, witness, operationId, leaves)
 		const deed = deedOf(member, shape)
-		const input = inputSchema(shape.input, operationId, leafSchema, componentReference)
+		const input = inputSchema(shape.input, operationId, leaves.of, componentReference)
 		return {
 			path: `/${file.login}/${role.name}/${member.name}`,
 			operation: {
@@ -695,9 +722,12 @@ const componentsByName = (
 const openApiDocument = (file: ServedFile): Result.Result<Json, CompileError> => {
 	const operations: Array<Operation> = []
 	const tags: Array<Json> = []
+	const leaves = new LeafSchemas()
 	for (const role of file.roles) {
-		const witness = witnessSchema(roleWitness(role), leafSchema)
-		const read = Result.each(role.members, (member) => operationOf(file, role, witness, member))
+		const witness = witnessSchema(roleWitness(role), leaves.of)
+		const read = Result.each(role.members, (member) =>
+			operationOf(file, role, witness, member, leaves)
+		)
 		if (!read.ok) {
 			return read
 		}

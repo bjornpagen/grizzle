@@ -45,7 +45,10 @@
  *
  * - Built once per role and member: a document's build makes one witness schema per role, a fact of the role alone,
  *   and one set of slot schemas per member (kernel/calls.ts callCounts), where each member built its role's witness
- *   again, 206 s of a 514 s generate of qti-pie's ledger result composition at grizzle 6c5a8bd1 (lane GENPERF).
+ *   again, 206 s of a 514 s generate of qti-pie's ledger result composition at grizzle 6c5a8bd1 (lane GENPERF); and
+ *   each carrier's schema at most once a document, as many builds (live/wire.ts schemaAt) as its leaves' specs each
+ *   built once, where each leaf built its spelling's language and printed its pattern again, 9 s of metis's suite
+ *   installation's served files (packages/openapi/src/openapi.ts LeafSchemas).
  *
  * Oracle: the served file the document is read off, its members and their wires, the event model's own table, and the
  * classification's tables.
@@ -242,7 +245,7 @@ export const aLoginsOpenAPIDocumentIsShortEachTextDependingOnWhatItMayDependOnAl
 
 /**
  * A login's OpenAPI document is built once per role and member: one witness schema per role, one set of slot schemas
- * per member, its build linear in them.
+ * per member, its build linear in them; and each carrier's schema at most once, however many leaves share its spec.
  *
  * Budget: 20 runs, each one login's document counted once.
  */
@@ -260,10 +263,17 @@ export const aLoginsOpenAPIDocumentBuildsOneWitnessSchemaPerRoleAndOneSetOfSlotS
 		kills: [
 			{
 				file: "packages/openapi/src/openapi.ts",
-				original: "\t\tconst items = eventsOf(shape, witness, operationId)",
+				original: "\t\tconst items = eventsOf(shape, witness, operationId, leaves)",
 				replacement:
-					"\t\tconst items = eventsOf(shape, witnessSchema(roleWitness(role), leafSchema), operationId)",
+					"\t\tconst items = eventsOf(shape, witnessSchema(roleWitness(role), leaves.of), operationId, leaves)",
 				why: "Each member builds its role's witness schema again, members times relations times fields: 206 s of a generate."
+			},
+			{
+				file: "packages/openapi/src/openapi.ts",
+				original:
+					"\t\treturn this.#carriers.getOrInsertComputed(jsonText(spec), () => scalarSchema(spec))",
+				replacement: "\t\treturn scalarSchema(spec)",
+				why: "Each leaf builds its carrier's schema again, its spelling's language built and its pattern printed at every field of its type: 9 s of metis's suite installation's served files."
 			}
 		]
 	})

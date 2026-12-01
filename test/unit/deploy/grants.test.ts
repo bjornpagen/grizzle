@@ -45,17 +45,16 @@ export const aMigrationOfRoleWorldsGrantsAndRevokesExactlyThePrivilegesTheTwoVer
 		kills: [
 			{
 				file: "packages/engine/src/deploy/diff/diff.ts",
-				original: "\t\t\t!(dropped.has(objectKey(h.object)) && kept(h.grantee))",
-				replacement:
-					"\t\t\t!(dropped.has(objectKey(h.object)) && kept(h.grantee) && dropped.size < 0)",
+				original: "\t\t\t!(dropped.has(h.objectKey) && kept(h.grantee))",
+				replacement: "\t\t\t!(dropped.has(h.objectKey) && kept(h.grantee) && dropped.size < 0)",
 				why: "A dropped object's privileges revoked from roles the migration keeps (diff.ts grants revoked): dropping C revokes the writer's privileges on it before the DROP takes them; the property fails."
 			},
 			{
 				file: "packages/engine/src/deploy/diff/diff.ts",
 				original:
-					"\t\t\t(!wasHeld.has(h.key) || reset.has(objectKey(h.object)) || columnRevoked.has(h.key))",
+					"\t\t\t(!wasHeld.has(h.key) || reset.has(h.objectKey) || columnRevoked.has(h.key))",
 				replacement:
-					"\t\t\t(wasHeld.size >= 0 || reset.has(objectKey(h.object)) || columnRevoked.has(h.key))",
+					"\t\t\t(wasHeld.size >= 0 || reset.has(h.objectKey) || columnRevoked.has(h.key))",
 				why: "Every privilege the target states granted again (the old per-role replacement, diff.ts grants): a login added grants the desk login's roles what they hold; the property fails."
 			},
 			{
