@@ -57,9 +57,23 @@ const numericOperands: OperandField = {
 	zero: "0"
 }
 
+/** The partial operations the literals' property judges, each a name its entry is keyed by. */
+const partialNames = [
+	"div/integer",
+	"mod/bigint",
+	"div/numeric",
+	"rem/numeric",
+	"sqrt/numeric",
+	"minScale/numeric",
+	"cast numeric to integer"
+] as const
+
+/** A partial operation's name, one of partialNames. */
+type PartialName = (typeof partialNames)[number]
+
 /** A partial entry over literal operands, its operands' field, and the fact of its operands it needs. */
 interface Entry {
-	readonly name: string
+	readonly name: PartialName
 	readonly field: OperandField
 	readonly needs: "nonzero" | "nonnegative" | "finite"
 	/** The operand, by position, the needed fact is of. */
@@ -67,57 +81,56 @@ interface Entry {
 	readonly build: (a: ScalarTerm, b: ScalarTerm) => { readonly expr: OpenExpr }
 }
 
-const entries: Arr.NonEmptyReadonlyArray<Entry> = [
-	{
-		name: "div/integer",
+/** Each partial operation's entry, by its name: every name of the roster has one. */
+const entryOf: { readonly [N in PartialName]: Omit<Entry, "name"> } = {
+	"div/integer": {
 		field: integerOperands,
 		needs: "nonzero",
 		operand: 1,
 		build: (a, b) => computeCore.div(a, b)
 	},
-	{
-		name: "mod/bigint",
+	"mod/bigint": {
 		field: bigintOperands,
 		needs: "nonzero",
 		operand: 1,
 		build: (a, b) => computeCore.mod(a, b)
 	},
-	{
-		name: "div/numeric",
+	"div/numeric": {
 		field: numericOperands,
 		needs: "nonzero",
 		operand: 1,
 		build: (a, b) => computeCore.div(a, b)
 	},
-	{
-		name: "rem/numeric",
+	"rem/numeric": {
 		field: numericOperands,
 		needs: "nonzero",
 		operand: 1,
 		build: (a, b) => computeCore.rem(a, b)
 	},
-	{
-		name: "sqrt/numeric",
+	"sqrt/numeric": {
 		field: numericOperands,
 		needs: "nonnegative",
 		operand: 0,
 		build: (a) => computeCore.sqrt(a)
 	},
-	{
-		name: "minScale/numeric",
+	"minScale/numeric": {
 		field: numericOperands,
 		needs: "finite",
 		operand: 0,
 		build: (a) => computeCore.minScale(a)
 	},
-	{
-		name: "cast numeric to integer",
+	"cast numeric to integer": {
 		field: numericOperands,
 		needs: "finite",
 		operand: 0,
 		build: (a) => computeCore.cast(a, testPg.integer)
 	}
-]
+}
+
+const entries: Arr.NonEmptyReadonlyArray<Entry> = Arr.map(partialNames, (name) => ({
+	name,
+	...entryOf[name]
+}))
 
 /** Whether a literal violates the fact: zero for nonzero, below zero for nonnegative, NaN or an infinity for finite. */
 export const violates = (value: LiteralDesc, fact: Entry["needs"]): boolean => {
@@ -172,7 +185,7 @@ const sources: Arr.NonEmptyReadonlyArray<OperandSource> = [
 	"declaring parameter"
 ]
 
-export type RefusalFeature = `${string} ${"admitted" | "refused"}` | `over a ${OperandSource}`
+export type RefusalFeature = `${PartialName} ${"admitted" | "refused"}` | `over a ${OperandSource}`
 
 export const refusalSituations: Arr.NonEmptyReadonlyArray<RefusalFeature> = Arr.appendAll(
 	Arr.flatMap(entries, (e) => [`${e.name} admitted` as const, `${e.name} refused` as const]),
@@ -214,30 +227,38 @@ export const declaring = (field: OperandField, fact: Entry["needs"]): TestField 
  * A guarded form over two operands, columns or parameters: the guard, the branch, the otherwise value, and what the
  * host must deliver per row.
  */
+/** The guarded forms the guard's property judges, each a name its form is keyed by. */
+const guardedNames = [
+	"a quotient under its divisor's nonzero guard",
+	"a root under its radicand's nonnegative guard",
+	"a narrowing under a within guard"
+] as const
+
+/** A guarded form's name, one of guardedNames. */
+type GuardedName = (typeof guardedNames)[number]
+
 interface Guarded {
-	readonly name: string
+	readonly name: GuardedName
 	readonly field: OperandField
 	readonly build: (a: ScalarTerm, b: ScalarTerm) => { readonly expr: OpenExpr }
 	readonly holds: (a: LiteralDesc, b: LiteralDesc) => boolean
 }
 
-export const guardedOperations: Arr.NonEmptyReadonlyArray<Guarded> = [
-	{
-		name: "a quotient under its divisor's nonzero guard",
+/** Each guarded form, by its name: every name of the roster has one. */
+const guardedOf: { readonly [N in GuardedName]: Omit<Guarded, "name"> } = {
+	"a quotient under its divisor's nonzero guard": {
 		field: bigintOperands,
 		build: (a, b) =>
 			computeCore.when(computeCore.nonzero(b), (d: ScalarTerm) => computeCore.div(a, d), 0n),
 		holds: (_a, b) => !violates(b, "nonzero")
 	},
-	{
-		name: "a root under its radicand's nonnegative guard",
+	"a root under its radicand's nonnegative guard": {
 		field: numericOperands,
 		build: (a) =>
 			computeCore.when(computeCore.nonnegative(a), (x: ScalarTerm) => computeCore.sqrt(x), 0n),
 		holds: (a) => !violates(a, "nonnegative")
 	},
-	{
-		name: "a narrowing under a within guard",
+	"a narrowing under a within guard": {
 		field: numericOperands,
 		build: (a) =>
 			computeCore.when(
@@ -247,12 +268,20 @@ export const guardedOperations: Arr.NonEmptyReadonlyArray<Guarded> = [
 			),
 		holds: (a) => a instanceof Numeric && a.isFinite() && Math.abs(Number(a.text)) <= 1000
 	}
-]
+}
+
+export const guardedOperations: Arr.NonEmptyReadonlyArray<Guarded> = Arr.map(
+	guardedNames,
+	(name) => ({
+		name,
+		...guardedOf[name]
+	})
+)
 
 /** What a guarded form's operands are: the row's columns, or parameters the call binds. */
 export type Subject = "columns" | "parameters"
 
-export type GuardFeature = `${string}: the guard ${"holds" | "fails"}` | `over ${Subject}`
+export type GuardFeature = `${GuardedName}: the guard ${"holds" | "fails"}` | `over ${Subject}`
 
 export const guardSituations: Arr.NonEmptyReadonlyArray<GuardFeature> = [
 	"over columns",

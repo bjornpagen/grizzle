@@ -58,4 +58,16 @@ export const kindsOf = (value: unknown): ReadonlySet<string> => {
 	return out
 }
 
-export type OrderFeature = "a query" | `a node of kind ${string}`
+/** The node kinds the property requires a Description to hold: the common kinds, rules, relation, var and compare. */
+export const requiredKinds = ["rules", "relation", "var", "compare"] as const
+
+/** A node kind the property requires. */
+export type RequiredKind = (typeof requiredKinds)[number]
+
+const required: ReadonlySet<string> = new Set(requiredKinds)
+
+/** Whether a Description's node kind is one the property requires. */
+export const isRequiredKind = (kind: string): kind is RequiredKind => required.has(kind)
+
+/** A query, and a node of each required kind. */
+export type OrderFeature = "a query" | `a node of kind ${RequiredKind}`

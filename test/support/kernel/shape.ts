@@ -1,6 +1,7 @@
 import { Array as Arr, Option, Order } from "effect"
 import {
 	type BinaryOperator,
+	type BuiltinFunctionName,
 	type Cte,
 	type CteBody,
 	cteColumns,
@@ -63,9 +64,9 @@ export type ShapeFeature =
 	| "lateral"
 	| `predicate ${BinaryOperator} ${Role} ${Role}`
 	| "count(*)"
-	| `window ${string}`
+	| `window ${BuiltinFunctionName | "count(*)" | "qualified"}`
 	| `aggregate ${Aggregate}`
-	| `call ${string}`
+	| `call ${BuiltinFunctionName | "qualified"}`
 	| "exists"
 	| "not exists"
 	| "in list"
@@ -230,7 +231,7 @@ const exprFeature = (e: Expr): ReadonlyArray<ShapeFeature> => {
 		case "binary":
 			return [`predicate ${e.op} ${roleOf(e.left)} ${roleOf(e.right)}`]
 		case "call": {
-			const name = e.fn.kind === "builtin" ? e.fn.name : `${e.fn.schema}.${e.fn.name}`
+			const name = e.fn.kind === "builtin" ? e.fn.name : "qualified"
 			if (e.star) {
 				return [e.over === undefined ? "count(*)" : "window count(*)"]
 			}
@@ -352,7 +353,7 @@ const selectFeatures = (s: OperandSelect): ReadonlyArray<ShapeFeature> => [
  *   `cte insert`), `distinct`, `distinct on`, `group by`, `having`, `order by`;
  * - LIMIT and OFFSET by what bounds them (`limit param`, `limit literal`, `limit expression`);
  * - calls by function: `aggregate sum`, `count(*)`, `window row_number`, `call abs`, a qualified extension function
- *   by its schema and name;
+ *   as `call qualified`, its schema and name allocated;
  * - predicates by operator and the roles of their operands (`predicate = column param`), a cast or collation seen
  *   through to the operand it wraps;
  * - subqueries by form: `exists`, `not exists`, `in query`, `scalar subquery`, `array subquery`.

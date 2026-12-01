@@ -12,16 +12,18 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Effect } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { decodeDesc } from "#compiler/ir/desc.ts"
 import { queryInput } from "#compiler/program/input.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { buildRoot, buildSchema } from "#test/support/oracle/public/build.ts"
 import { caseSketchGen, resolveCase } from "#test/support/oracle/public/generate.ts"
 import {
+	isRequiredKind,
 	keyOrders,
 	kindsOf,
 	type OrderFeature,
+	requiredKinds,
 	unfrozen
 } from "#test/unit/query/desc-order.fixtures.ts"
 
@@ -38,10 +40,7 @@ export const aQuerysDescriptionAsItsBuilderMakesItIsTheDescriptionItsDecoderGive
 		budget: { runs: 200, steered: 200 },
 		situations: [
 			"a query",
-			"a node of kind rules",
-			"a node of kind relation",
-			"a node of kind var",
-			"a node of kind compare"
+			...Arr.map(requiredKinds, (kind) => `a node of kind ${kind}` as const)
 		] satisfies ReadonlyArray<Reached<OrderFeature>>,
 		check: (_, k: Case<OrderFeature>) => (sketch) =>
 			Effect.sync(() => {
@@ -56,7 +55,7 @@ export const aQuerysDescriptionAsItsBuilderMakesItIsTheDescriptionItsDecoderGive
 						"the builder admits a generated read"
 					).desc
 					k.note("a query")
-					for (const kind of kindsOf(desc)) {
+					for (const kind of Arr.filter(Arr.fromIterable(kindsOf(desc)), isRequiredKind)) {
 						k.note(`a node of kind ${kind}`)
 					}
 					const decoded = succeeded(
