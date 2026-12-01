@@ -18,7 +18,7 @@ import { pctSchedule } from "@bjornpagen/testing/interleave"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { fullSwarm, type Swarm, swarm, swarmChoice } from "@bjornpagen/testing/swarm"
 import { Array as Arr, Option, String as Str } from "effect"
-import { Cause, Effect, Record, type Scope } from "effect"
+import { Effect, Record } from "effect"
 import type { LawId } from "#compiler/core/ids.ts"
 import type { DirectAbort, GrizzleSettled, Outcome } from "#test/support/history/check.ts"
 import {
@@ -72,7 +72,6 @@ import {
 	type HistoryEnv,
 	immediacyGen
 } from "#test/support/history/run.ts"
-import { messageOf } from "#test/support/message.ts"
 import { elementAt, nonEmptyList } from "#test/support/oracle/pick.ts"
 import { CaseFailed } from "#test/support/oracle/write/harness.ts"
 import { pickFrom, pickGen, pickOf, pickRange } from "#test/support/pick.ts"
@@ -1370,7 +1369,7 @@ const runRace = <P>(
 	install: HistoryInstall<P>,
 	race: Resolved,
 	c: Case<RaceFeature>
-): Effect.Effect<void, CaseFailed, Substrate | Scope.Scope> =>
+) =>
 	Effect.gen(function* () {
 		const s = yield* Substrate
 		const env = yield* h.connect(install)
@@ -1459,14 +1458,7 @@ const runRace = <P>(
 		c.note(strategy.kind === "every" ? "every interleaving" : "pct")
 		const observer = yield* exploreEnv(s)
 		yield* exploreInterleavings(observer, actors, spec, strategy)
-	}).pipe(
-		Effect.catchCause((cause) => {
-			const error = Cause.squash(cause)
-			return Effect.fail(
-				error instanceof CaseFailed ? error : new CaseFailed({ report: messageOf(error) })
-			)
-		})
-	)
+	})
 
 /**
  * Generated law races: two or three transactions that threaten one law at one anchor, explored in every order the

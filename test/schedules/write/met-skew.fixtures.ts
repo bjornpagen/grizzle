@@ -1,7 +1,6 @@
 /** What the properties of met-skew.test.ts read: its spaces, models and helpers. */
 
 import { boolean, type Gen } from "@bjornpagen/testing/gen"
-import { Array as Arr, Order } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -95,12 +94,6 @@ export interface HeldText {
 }
 
 export const heldText = (r: HeldRow): HeldText => ({ k: String(r.k), a: String(r.a) })
-
-export const byKey = (rows: ReadonlyArray<HeldText>): ReadonlyArray<HeldText> =>
-	Arr.sort(
-		rows,
-		Order.mapInput(Order.String, (r: HeldText) => r.k)
-	)
 
 /** Whether a schedule outcome is SSI's serialization failure: 40001 at a statement, or a COMMIT rolled back. */
 export const isSerialization = (o: ScheduleOutcome): boolean =>

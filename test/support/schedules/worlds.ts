@@ -9,7 +9,6 @@ import {
 	type Violation,
 	violations
 } from "#test/support/laws/model.ts"
-import { messageOf } from "#test/support/message.ts"
 import { CaseFailed } from "#test/support/oracle/write/harness.ts"
 import {
 	allowed,
@@ -1191,15 +1190,10 @@ const noteRun = (
  * each observation one the model's branch allows and each Db numbered as the model numbers it. The reset's scope is the
  * race's: a run's direct writers end at the next run's reset, and the last run's with the race.
  */
-const setUp = (
-	race: WorldRace,
-	world: RacingWorld
-): Effect.Effect<ModelState, CaseFailed, Scope.Scope> =>
+const setUp = (race: WorldRace, world: RacingWorld) =>
 	Effect.gen(function* () {
 		const failed = (report: string) => new CaseFailed({ report: `${race.name}: setup: ${report}` })
-		yield* Effect.mapError(world.reset(race.reality), (e) =>
-			failed(`the reset failed: ${messageOf(e)}`)
-		)
+		yield* world.reset(race.reality)
 		let state = initialState(race.install, world.names, race.reality)
 		for (const action of race.setup) {
 			const observed = yield* world.perform(action, new Set())
@@ -1233,14 +1227,10 @@ export const runWorldRace = ({
 }: {
 	readonly race: WorldRace
 	readonly note: (f: WorldRaceFeature) => void
-}): Effect.Effect<void, CaseFailed, Substrate | Scope.Scope> =>
+}) =>
 	Effect.gen(function* () {
-		const failed = (report: string) => new CaseFailed({ report: `${race.name}: ${report}` })
 		const s = yield* Substrate
-		const world = yield* Effect.mapError(
-			realizeRace(race.install, ordinarySession, race.poolSize),
-			(e) => failed(`did not realize: ${messageOf(e)}`)
-		)
+		const world = yield* realizeRace(race.install, ordinarySession, race.poolSize)
 		const host = hostSchemaOf(race.install.base, world.names)
 		const raceScope = yield* Effect.scope
 		const initial = yield* setUp(race, world)
@@ -1254,7 +1244,7 @@ export const runWorldRace = ({
 			lifeOf: new Map()
 		}
 		const txns = raceTxns(race, world, initial, recording)
-		const env = yield* Effect.mapError(exploreEnv(s), (e) => failed(`no observer: ${messageOf(e)}`))
+		const env = yield* exploreEnv(s)
 		const moves = Arr.reduce(txns, 0, (sum, t) => sum + t.steps.length)
 		yield* exploreInterleavings(
 			env,
@@ -1289,5 +1279,5 @@ export const runWorldRace = ({
 					})
 			},
 			race.strategy(moves)
-		).pipe(Effect.mapError((e) => e.pipe(messageOf, failed)))
+		)
 	})

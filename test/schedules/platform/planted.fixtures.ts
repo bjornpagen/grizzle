@@ -52,23 +52,31 @@ const immutables = nonEmpty(
 
 type Mutability = "mutable" | "immutable"
 
-/** The refusal that comes first (see the header). */
+/** A refusal a planted write may meet: the guard's 25000, or 42501, a missing privilege's or the immutability guard's. */
 type Refusal = "25000" | "42501"
-const refusalOf = (writer: Writer, statement: StatementKind, mutability: Mutability): Refusal => {
+
+/**
+ * The refusals a point's statement may legally meet first (see the header): one where PostgreSQL's order decides it
+ * (privileges before any trigger), both where only the order of a table's own BEFORE TRUNCATE triggers does, which the
+ * property does not assert.
+ */
+type Refusals = readonly ["25000"] | readonly ["42501"] | readonly ["25000", "42501"]
+
+const refusalsOf = (writer: Writer, statement: StatementKind, mutability: Mutability): Refusals => {
 	if (writer === "owner") {
-		return statement === "truncate" && mutability === "immutable" ? "42501" : "25000"
+		return statement === "truncate" && mutability === "immutable" ? ["25000", "42501"] : ["25000"]
 	}
 	switch (statement) {
 		case "insert":
-			return "25000"
+			return ["25000"]
 		case "update":
 		case "merge updating":
 		case "delete":
 		case "zero-row delete":
 		case "merge deleting":
-			return mutability === "mutable" ? "25000" : "42501"
+			return mutability === "mutable" ? ["25000"] : ["42501"]
 		case "truncate":
-			return "42501"
+			return ["42501"]
 	}
 }
 
@@ -103,15 +111,16 @@ const statementSql = (names: Names, relation: RelationName, statement: Statement
 	}
 }
 
-/** The statement refused with `refusal`: 42501, or 25000 naming the relation's table and schema. */
+/** The statement refused with one of `refusals`: 42501, or 25000 naming the relation's table and schema. */
 const refusedWith =
-	(refusal: Refusal, names: Names, relation: RelationName): Expectation<ScheduleOutcome> =>
+	(refusals: Refusals, names: Names, relation: RelationName): Expectation<ScheduleOutcome> =>
 	(outcome) => {
 		const shown = describeOutcome(outcome)
-		if (outcome._tag !== "PgError" || outcome.fields.code !== refusal) {
-			return misses(shown, `expected ${refusal}`)
+		const expected = Arr.join(refusals, " or ")
+		if (outcome._tag !== "PgError" || !Arr.some(refusals, (r) => r === outcome.fields.code)) {
+			return misses(shown, `expected ${expected}`)
 		}
-		if (refusal === "42501") {
+		if (outcome.fields.code === "42501") {
 			return meets(shown)
 		}
 		const table = outcome.fields.table
@@ -137,10 +146,12 @@ interface Point {
 const mutabilities = ["mutable", "immutable"] as const
 
 export type PlantedFeature =
-	`${Writer} ${StatementKind} of a ${Mutability} relation at ${BelowSerializable}: ${Refusal}`
+	`${Writer} ${StatementKind} of a ${Mutability} relation at ${BelowSerializable}: ${Refusal | "25000 or 42501"}`
 
-const featureOf = (p: Point): PlantedFeature =>
-	`${p.writer} ${p.statement} of a ${p.mutability} relation at ${p.level}: ${refusalOf(p.writer, p.statement, p.mutability)}`
+const featureOf = (p: Point): PlantedFeature => {
+	const refusals = refusalsOf(p.writer, p.statement, p.mutability)
+	return `${p.writer} ${p.statement} of a ${p.mutability} relation at ${p.level}: ${refusals.length === 1 ? refusals[0] : "25000 or 42501"}`
+}
 
 const everyPoint: Arr.NonEmptyReadonlyArray<Point> = Arr.flatMap(writers, (writer) =>
 	Arr.flatMap(statements, (statement) =>
@@ -186,7 +197,7 @@ export const plantedCase = (
 			owner: { kind: "psql", as: s.owner },
 			direct: { kind: "psql", as: rig.direct }
 		})
-		const refusal = refusalOf(p.writer, p.statement, p.mutability)
+		const refusals = refusalsOf(p.writer, p.statement, p.mutability)
 		yield* runSchedule(
 			rig.env,
 			schedule(`${p.writer}: ${p.statement} of ${p.relation} at ${p.level}`, [
@@ -194,7 +205,7 @@ export const plantedCase = (
 				sql(
 					p.writer,
 					statementSql(names, p.relation, p.statement),
-					refusedWith(refusal, names, p.relation)
+					refusedWith(refusals, names, p.relation)
 				),
 				rollback(p.writer)
 			]),

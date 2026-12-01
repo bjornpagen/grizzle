@@ -3,8 +3,8 @@
 import { deepEquals } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { constant, element, type Gen, int } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, Formatter, Option, Order, Result } from "effect"
-import type { CallError, WriteOutcome } from "#compiler/live/index.ts"
+import { Array as Arr, Formatter, Option, Order } from "effect"
+import type { WriteOutcome } from "#compiler/live/index.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { instant, int4 } from "#compiler/public/fields.ts"
 import { login, relation, role, schema } from "#compiler/public/schema.ts"
@@ -143,23 +143,6 @@ export const byStored: Order.Order<Stored> = Order.combine(
 		Order.mapInput(Order.Number, (s: Stored) => s.note)
 	)
 )
-
-/** A call's answer once it is no TransientFailure, and how many times it ran. */
-export interface Answered {
-	readonly tries: number
-	readonly ran: Result.Result<WriteAnswer<WriteOutcome<unknown>>, CallError>
-}
-
-/** `call` run until it ends other than in a TransientFailure, each run counted. */
-export const untilAnswered = (call: Effect.Effect<WriteAnswer<WriteOutcome<unknown>>, CallError>) =>
-	Effect.gen(function* () {
-		for (let tries = 1; ; tries++) {
-			const ran = yield* Effect.result(call)
-			if (Result.isSuccess(ran) || ran.failure._tag !== "transient") {
-				return { tries, ran } satisfies Answered
-			}
-		}
-	})
 
 export const addedTo = (outcome: WriteAnswer<WriteOutcome<unknown>>): bigint =>
 	outcome._tag === "accepted"

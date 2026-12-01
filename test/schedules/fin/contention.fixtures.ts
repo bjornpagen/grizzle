@@ -158,7 +158,7 @@ export const contentionCase = (taken: SubstrateCase<Generated>) =>
 													refused: r.success.refused,
 													answer: r.success.answered._tag
 												})
-											: Result.fail(r.failure.message)
+											: Result.fail(`${r.failure._tag}: ${r.failure.message}`)
 									})
 								)
 							),

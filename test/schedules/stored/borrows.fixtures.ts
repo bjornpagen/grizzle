@@ -4,14 +4,12 @@
  */
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, Result } from "effect"
-import type { CallError, WriteOutcome } from "#compiler/live/index.ts"
+import { Array as Arr } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, login, relation, role, schema, unit } from "#compiler/public/schema.ts"
 import { workload } from "#compiler/public/workload.ts"
-import type { WriteAnswer } from "#test/support/calls.ts"
 import { rigTemplate } from "#test/support/schedules/rig.ts"
 
 /** A document's places, in the unit of the document's shelf. */
@@ -90,21 +88,4 @@ export const countedAfter = (c: StoredCase): Array<string> =>
 	Arr.flatMap([1, 2] as const, (doc) => {
 		const places = c.seeded[doc] + (c.a === doc ? 1 : 0) + (c.b === doc ? 1 : 0)
 		return places === 0 ? [] : [`${doc}:${places}`]
-	})
-
-/** A call's answer, with how many times it ran before it ended other than in a TransientFailure. */
-interface Answered {
-	readonly tries: number
-	readonly ran: Result.Result<WriteAnswer<WriteOutcome<unknown>>, CallError>
-}
-
-/** `call` run until it ends other than in a TransientFailure, each run counted. */
-export const untilAnswered = (call: Effect.Effect<WriteAnswer<WriteOutcome<unknown>>, CallError>) =>
-	Effect.gen(function* () {
-		for (let tries = 1; ; tries++) {
-			const ran = yield* Effect.result(call)
-			if (Result.isSuccess(ran) || ran.failure._tag !== "transient") {
-				return { tries, ran } satisfies Answered
-			}
-		}
 	})

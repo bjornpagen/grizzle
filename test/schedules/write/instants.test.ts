@@ -42,12 +42,11 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { aimed } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Fiber, Formatter, Option, Result } from "effect"
+import { Array as Arr, Effect, Fiber, Formatter, Result } from "effect"
 import { openServed } from "#adapter/db/served.ts"
 import {
 	addedTo,
 	aims,
-	type Answered,
 	byStored,
 	childrenOf,
 	clocks,
@@ -61,14 +60,14 @@ import {
 	type StampFeature,
 	stampingGen,
 	type Stored,
-	untilAnswered,
 	clocksRig
 } from "#test/schedules/write/instants.fixtures.ts"
 import { writeAnswerOf } from "#test/support/calls.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { openActors } from "#test/support/schedules/actors.ts"
+import { triedUntilAnswered, type TriedWrite } from "#test/support/schedules/grizzle.ts"
 import { rigIn } from "#test/support/schedules/rig.ts"
-import { lockWaitOf } from "#test/support/substrate/barrier.ts"
+import { waitedOrEnded } from "#test/support/substrate/barrier.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /**
@@ -137,42 +136,17 @@ export const twoWritersStampingOneClockStampEachChildsInstantsInTheOrderItsCalls
 									),
 									(rows) => BigInt(String(rows[0]?.[0]))
 								)
-								/**
-								 * Whether a call's backend `waiter` waited for `holding` before the call ended, polled from the admin session
-								 * until its fiber ends or pg_locks shows it blocked by `holding`.
-								 */
-								const waitedOrEnded = (
-									fiber: Fiber.Fiber<Answered>,
-									waiter: Effect.Effect<Option.Option<number>>,
-									holding: Effect.Effect<Option.Option<number>>
-								) =>
-									Effect.gen(function* () {
-										for (;;) {
-											if (fiber.pollUnsafe() !== undefined) {
-												return "ended" as const
-											}
-											const backends = Option.all([yield* waiter, yield* holding])
-											if (Option.isSome(backends)) {
-												const [waiting, held] = backends.value
-												const wait = yield* lockWaitOf(s.admin, waiting)
-												if (wait?.blockedBy.includes(held) === true) {
-													return "waited" as const
-												}
-											}
-											yield* Effect.yieldNow
-										}
-									})
 								const held = (rows: ReadonlyArray<Row>) =>
 									a.db.workload.held
 										.once({
 											params: {},
 											facts: { insert: { Log: callRows(rows), Gate: [{ n: 0 }] } }
 										})
-										.pipe(writeAnswerOf, untilAnswered)
+										.pipe(writeAnswerOf, triedUntilAnswered)
 								const stamp = (rows: ReadonlyArray<Row>) =>
 									b.db.workload.stamp
 										.once({ params: {}, facts: { insert: { Log: callRows(rows) } } })
-										.pipe(writeAnswerOf, untilAnswered)
+										.pipe(writeAnswerOf, triedUntilAnswered)
 
 								/** Each seeded child's stored sign-in, stamped at its head's instant first, as every writer of Log
 								 * stamps its clock (physical/ddl/clocked.ts). */
@@ -194,13 +168,18 @@ export const twoWritersStampingOneClockStampEachChildsInstantsInTheOrderItsCalls
 								}
 								const fiberA = yield* Effect.forkChild(held(c.a), { startImmediately: true })
 								const atGate = together
-									? yield* waitedOrEnded(fiberA, a.actor.backend, Effect.succeedSome(holderPid))
+									? yield* waitedOrEnded(
+											s.admin,
+											fiberA,
+											a.actor.backend,
+											Effect.succeedSome(holderPid)
+										)
 									: "ended"
 								const ranA = atGate === "ended" ? yield* Fiber.join(fiberA) : undefined
 								const holding = together && atGate === "waited"
 								const fiberB = yield* Effect.forkChild(stamp(c.b), { startImmediately: true })
 								const observed = holding
-									? yield* waitedOrEnded(fiberB, b.actor.backend, a.actor.backend)
+									? yield* waitedOrEnded(s.admin, fiberB, b.actor.backend, a.actor.backend)
 									: "ended"
 								if (together) {
 									yield* holder.perform({ _tag: "Commit" })
@@ -218,7 +197,7 @@ export const twoWritersStampingOneClockStampEachChildsInstantsInTheOrderItsCalls
 												["A", c.a],
 												["B", c.b]
 											]
-								const accepted = (name: string, rows: ReadonlyArray<Row>, x: Answered) =>
+								const accepted = (name: string, rows: ReadonlyArray<Row>, x: TriedWrite) =>
 									Result.isSuccess(x.ran) &&
 									addedTo(x.ran.success) === BigInt(rows.length) &&
 									x.tries === 1

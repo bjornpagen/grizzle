@@ -4,13 +4,13 @@
  * grizzle runs every transaction at SERIALIZABLE, and every table's statement trigger refuses a write below it with
  * 25000, naming the table in SCHEMA and TABLE. PostgreSQL checks a statement's
  * privileges before any trigger fires, and grizzle grants a world role INSERT on what it writes, UPDATE and DELETE
- * only on an open relation, mutable inside a unit, and TRUNCATE to no one, so which refusal comes first is a total
- * table of who writes, what statement, and whether the relation is open:
+ * only on an open relation, mutable inside a unit, and TRUNCATE to no one, so which refusals may come first is a
+ * total table of who writes, what statement, and whether the relation is open:
  *
  * - the schema's owner holds every privilege on its tables: every statement is refused by the guard, 25000, but a
- *   TRUNCATE of a closed relation, which its immutability guard of a TRUNCATE refuses first, 42501: PostgreSQL fires a
- *   table's BEFORE TRUNCATE statement triggers in name order, `__immutable_truncate` before `__isolation`
- *   (physical/ddl/immutable.ts);
+ *   TRUNCATE of a closed relation, which two guards refuse, the immutability guard of a TRUNCATE with 42501 and the
+ *   isolation guard with 25000: which fires first is the order of the table's own BEFORE TRUNCATE statement triggers,
+ *   which is grizzle's to choose, so either refusal is the law's;
  * - a world role (the races' `direct`, taken on through its login) is refused by privilege, 42501, for a TRUNCATE, and
  *   for an UPDATE, a DELETE, a DELETE that matches no row and a MERGE that updates or deletes when the relation is
  *   closed; every other statement it is granted (an INSERT, and an UPDATE, a DELETE or a MERGE of an open relation) is

@@ -45,16 +45,16 @@
  * call, and a session nesting marks or none.
  */
 
-import { assert, deepEquals } from "@bjornpagen/testing/assert"
+import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { aimed, finite } from "@bjornpagen/testing/gen"
+import { matches, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Fiber, Formatter, Option, Order, Result } from "effect"
+import { Array as Arr, Effect, Fiber, Formatter, Order, Result } from "effect"
 import { openServed } from "#adapter/db/served.ts"
 import {
 	addedTo,
 	aims,
-	type Answered,
 	callRows,
 	type Clearing,
 	type ClearingFeature,
@@ -78,14 +78,14 @@ import {
 	Session,
 	type Stored,
 	type StoredMark,
-	stampedDeparture,
-	untilAnswered
+	stampedDeparture
 } from "#test/schedules/write/places.fixtures.ts"
 import { writeAnswerOf } from "#test/support/calls.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { openActors } from "#test/support/schedules/actors.ts"
+import { triedUntilAnswered, type TriedWrite } from "#test/support/schedules/grizzle.ts"
 import { rigIn } from "#test/support/schedules/rig.ts"
-import { lockWaitOf } from "#test/support/substrate/barrier.ts"
+import { waitedOrEnded } from "#test/support/substrate/barrier.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /** Two writers stamping one group's place stamp its places gapless from its head in the order their calls commit, each mark carrying its session's place, taking turns at the group's head. */
@@ -160,31 +160,6 @@ export const twoWritersStampingOneGroupsPlaceStampItsPlacesGaplessFromItsHeadInT
 											stage: Number(row[2])
 										}))
 								)
-								/**
-								 * Whether a call's backend `waiter` waited for `holding` before the call ended, polled from the admin
-								 * session until its fiber ends or pg_locks shows it blocked by `holding`.
-								 */
-								const waitedOrEnded = (
-									fiber: Fiber.Fiber<Answered>,
-									waiter: Effect.Effect<Option.Option<number>>,
-									holding: Effect.Effect<Option.Option<number>>
-								) =>
-									Effect.gen(function* () {
-										for (;;) {
-											if (fiber.pollUnsafe() !== undefined) {
-												return "ended" as const
-											}
-											const backends = Option.all([yield* waiter, yield* holding])
-											if (Option.isSome(backends)) {
-												const [waiting, held] = backends.value
-												const wait = yield* lockWaitOf(s.admin, waiting)
-												if (wait?.blockedBy.includes(held) === true) {
-													return "waited" as const
-												}
-											}
-											yield* Effect.yieldNow
-										}
-									})
 								const held = (items: Items) =>
 									a.db.workload.held
 										.once({
@@ -193,14 +168,14 @@ export const twoWritersStampingOneGroupsPlaceStampItsPlacesGaplessFromItsHeadInT
 												insert: { Session: callRows("A", items, c.marks.A), Gate: [{ n: 0 }] }
 											}
 										})
-										.pipe(writeAnswerOf, untilAnswered)
+										.pipe(writeAnswerOf, triedUntilAnswered)
 								const stamp = (items: Items) =>
 									b.db.workload.stamp
 										.once({
 											params: {},
 											facts: { insert: { Session: callRows("B", items, c.marks.B) } }
 										})
-										.pipe(writeAnswerOf, untilAnswered)
+										.pipe(writeAnswerOf, triedUntilAnswered)
 
 								const seeded = seededRows(c)
 								yield* rig.replace(
@@ -217,13 +192,18 @@ export const twoWritersStampingOneGroupsPlaceStampItsPlacesGaplessFromItsHeadInT
 								}
 								const fiberA = yield* Effect.forkChild(held(c.a), { startImmediately: true })
 								const atGate = together
-									? yield* waitedOrEnded(fiberA, a.actor.backend, Effect.succeedSome(holderPid))
+									? yield* waitedOrEnded(
+											s.admin,
+											fiberA,
+											a.actor.backend,
+											Effect.succeedSome(holderPid)
+										)
 									: "ended"
 								const ranA = atGate === "ended" ? yield* Fiber.join(fiberA) : undefined
 								const holding = together && atGate === "waited"
 								const fiberB = yield* Effect.forkChild(stamp(c.b), { startImmediately: true })
 								const observed = holding
-									? yield* waitedOrEnded(fiberB, b.actor.backend, a.actor.backend)
+									? yield* waitedOrEnded(s.admin, fiberB, b.actor.backend, a.actor.backend)
 									: "ended"
 								if (together) {
 									yield* holder.perform({ _tag: "Commit" })
@@ -242,7 +222,7 @@ export const twoWritersStampingOneGroupsPlaceStampItsPlacesGaplessFromItsHeadInT
 												["A", c.a],
 												["B", c.b]
 											]
-								const accepted = (name: string, items: Items, x: Answered) =>
+								const accepted = (name: string, items: Items, x: TriedWrite) =>
 									Result.isSuccess(x.ran) &&
 									addedTo(x.ran.success) === BigInt(items.length) &&
 									x.tries === 1
@@ -383,7 +363,7 @@ export const aDeleteOfAPlacesWholeGroupsDeletesTheirHeadsSoEachClearedGroupStamp
 									(owner
 										? clearer.db.workload.clear.once({ params: { child: 1, item }, facts: {} })
 										: clearer.db.workload.clearNotes.once({ params: { child: 1, item }, facts: {} })
-									).pipe(writeAnswerOf, untilAnswered)
+									).pipe(writeAnswerOf, triedUntilAnswered)
 								)
 								const items = [1, 2] as const
 								const stamped = yield* (
@@ -409,7 +389,7 @@ export const aDeleteOfAPlacesWholeGroupsDeletesTheirHeadsSoEachClearedGroupStamp
 													}
 												}
 											})
-								).pipe(writeAnswerOf, untilAnswered)
+								).pipe(writeAnswerOf, triedUntilAnswered)
 								const placed = yield* Effect.map(
 									s.admin.queryValues(
 										`SELECT ${column("item")}::text, ${column("n")}::text FROM ${table} WHERE ${owner ? names.column(Session, "stage") : names.column(Note, "w")} < 100 ORDER BY 1`,
@@ -421,7 +401,7 @@ export const aDeleteOfAPlacesWholeGroupsDeletesTheirHeadsSoEachClearedGroupStamp
 									items,
 									(item) => [item, Arr.contains(c.cleared, item) ? 0 : c.heads[item]] as const
 								)
-								const added = (x: Answered): bigint =>
+								const added = (x: TriedWrite): bigint =>
 									Result.isSuccess(x.ran) && x.ran.success._tag === "accepted"
 										? Arr.reduce(x.ran.success.counts, 0n, (n, count) => n + count.added)
 										: 0n
@@ -435,7 +415,7 @@ export const aDeleteOfAPlacesWholeGroupsDeletesTheirHeadsSoEachClearedGroupStamp
 										added(stamped) === 2n
 											? undefined
 											: `the stamp after the clears adds its two rows: ${Formatter.format(stamped.ran)}`,
-										deepEquals(placed, expected)
+										matches(setOf<readonly [number, number]>(expected))(placed)
 											? undefined
 											: `each cleared item stamps 0 again and every other its head: ${Formatter.format(expected)}: ${Formatter.format(placed)}`
 									],

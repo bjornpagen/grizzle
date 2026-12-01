@@ -3,8 +3,9 @@
 import { deepEquals } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { constant, element, type Gen, subset } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, Formatter, Option, Order, Result } from "effect"
-import type { CallError, WriteOutcome } from "#compiler/live/index.ts"
+import { matches, setOf } from "@bjornpagen/testing/matcher"
+import { Array as Arr, Formatter, Option, Result } from "effect"
+import type { WriteOutcome } from "#compiler/live/index.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { drawn, natural, place, int4 } from "#compiler/public/fields.ts"
 import { param, query, v } from "#compiler/public/query.ts"
@@ -22,6 +23,7 @@ import {
 } from "#compiler/public/schema.ts"
 import { workload } from "#compiler/public/workload.ts"
 import type { WriteAnswer } from "#test/support/calls.ts"
+import type { TriedWrite } from "#test/support/schedules/grizzle.ts"
 import { rigTemplate } from "#test/support/schedules/rig.ts"
 
 export const Session = relation(
@@ -205,12 +207,9 @@ export const marksDeparture = (
 			v: value
 		}))
 	})
-	const order = (m: StoredMark) => `${m.item} ${m.n} ${m.at}`
-	const sorted = (xs: ReadonlyArray<StoredMark>) =>
-		Arr.sort(xs, Order.mapInput(Order.String, order))
-	return deepEquals(sorted(marks), sorted(expected))
+	return matches(setOf(expected))(marks)
 		? undefined
-		: `every session the calls added holds its call's marks at its own place, and no other mark stands: ${Formatter.format(sorted(expected))}: ${Formatter.format(sorted(marks))}`
+		: `every session the calls added holds its call's marks at its own place, and no other mark stands: ${Formatter.format(expected)}: ${Formatter.format(marks)}`
 }
 
 /** A stored row, read back: its item, its place and its stage. */
@@ -219,23 +218,6 @@ export interface Stored {
 	readonly n: number
 	readonly stage: number
 }
-
-/** A call's answer once it is no TransientFailure, and how many times it ran. */
-export interface Answered {
-	readonly tries: number
-	readonly ran: Result.Result<WriteAnswer<WriteOutcome<unknown>>, CallError>
-}
-
-/** `call` run until it ends other than in a TransientFailure, each run counted. */
-export const untilAnswered = (call: Effect.Effect<WriteAnswer<WriteOutcome<unknown>>, CallError>) =>
-	Effect.gen(function* () {
-		for (let tries = 1; ; tries++) {
-			const ran = yield* Effect.result(call)
-			if (Result.isSuccess(ran) || ran.failure._tag !== "transient") {
-				return { tries, ran } satisfies Answered
-			}
-		}
-	})
 
 export const addedTo = (outcome: WriteAnswer<WriteOutcome<unknown>>): bigint =>
 	outcome._tag === "accepted"
@@ -278,7 +260,7 @@ export const placesRig = rigTemplate(import.meta, "places", places)
  * stored, each at the place its insert stamped, which its one statement returned: `stored` are B's sessions as stored.
  */
 export const stampedDeparture = (
-	b: Answered,
+	b: TriedWrite,
 	stored: ReadonlyArray<Stored>
 ): string | undefined => {
 	if (
@@ -298,7 +280,7 @@ export const stampedDeparture = (
 				)
 			: ["no read-back"]
 	const expected = Arr.map(stored, (s) => `${s.item} ${s.n} ${s.stage}`)
-	return deepEquals(Arr.sort(rows, Order.String), Arr.sort(expected, Order.String))
+	return matches(setOf(expected))(rows)
 		? undefined
 		: `B reads back the sessions it added at the places stamped: ${Formatter.format(expected)}: ${Formatter.format(rows)}`
 }

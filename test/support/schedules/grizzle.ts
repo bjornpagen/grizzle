@@ -1,7 +1,8 @@
 import { Effect, Result } from "effect"
 import type { ApplyError, TransientFailure } from "#adapter/errors/execution.ts"
 import type { TransientTag } from "#compiler/core/errors.ts"
-import type { CallError, CallErrorOf } from "#compiler/live/index.ts"
+import type { CallError, CallErrorOf, WriteOutcome } from "#compiler/live/index.ts"
+import type { WriteAnswer } from "#test/support/calls.ts"
 
 /**
  * What a retried operation reports: the reason of each refused call in order, then the value of the call that
@@ -42,6 +43,35 @@ export const untilAnswered = <A, R>(
 				return yield* Effect.fail(error)
 			}
 			refused.push(error.reason)
+		}
+	})
+
+/** A call run until it ends other than in a TransientFailure: how many times it ran, and how its last run ended. */
+interface Tried<A> {
+	readonly tries: number
+	readonly ran: Result.Result<A, Answered>
+}
+
+/** A grizzle write's tried call: its answer (calls.ts writeAnswerOf) once it is no TransientFailure, and its runs. */
+export type TriedWrite = Tried<WriteAnswer<WriteOutcome<unknown>>>
+
+/**
+ * `call` run as untilAnswered runs it, again after each transient refusal, each run counted, its last run's failure
+ * kept as its value beside the count, so a suite reads how many runs an answer took.
+ */
+export const triedUntilAnswered = <A, R>(
+	call: Effect.Effect<A, CallError, R>
+): Effect.Effect<Tried<A>, never, R> =>
+	Effect.gen(function* () {
+		for (let tries = 1; ; tries++) {
+			const ran = yield* Effect.result(call)
+			if (Result.isSuccess(ran)) {
+				return { tries, ran: Result.succeed(ran.success) }
+			}
+			const error = ran.failure
+			if (error._tag !== "transient") {
+				return { tries, ran: Result.fail(error) }
+			}
 		}
 	})
 

@@ -15,7 +15,11 @@ import {
 	subarray,
 	weighted
 } from "@bjornpagen/testing/gen"
-import { pctSchedule } from "@bjornpagen/testing/interleave"
+import {
+	type AfterCycle,
+	type InterleavingFailed,
+	pctSchedule
+} from "@bjornpagen/testing/interleave"
 import type { Case } from "@bjornpagen/testing/property"
 import {
 	Array as Arr,
@@ -81,10 +85,12 @@ import {
 	type Interleaving,
 	type Judgment,
 	movesOf,
+	type NoSerialOrder,
 	noSerialOrderJudgment,
 	type OpStep,
 	refusedJudgment,
 	relationsFootprint,
+	type RunRefused,
 	type Strategy,
 	type Txn
 } from "#test/support/schedules/interleave.ts"
@@ -1065,8 +1071,36 @@ export const situations: Arr.NonEmptyReadonlyArray<RaceFeature> = [
 	...Arr.map(plantedRaces, (name): RaceFeature => `planted ${name}`)
 ]
 
-/** A race the model refused, or a case that could not run one, with the race and why. */
-export class RaceFailed extends Data.TaggedError("RaceFailed")<{ readonly message: string }> {}
+/**
+ * A race whose ChangeSets do not serve: a compile's refusal at its place, or the refusal of loading what it served, so
+ * no run of it was judged. `race` is the race as describeRace prints it.
+ */
+class RaceUnserved extends Data.TaggedError("RaceUnserved")<{
+	readonly race: string
+	readonly refused: ServedRefusal | CompileError | OpenError
+}> {
+	override get message(): string {
+		return `${this.race}\nthe race's ChangeSets do not serve: ${refusalText(this.refused)}`
+	}
+}
+
+/** A ChangeSet repeating a fact across its strata that generate served, or refused for other reasons than its repeats. */
+class RepeatNotRefused extends Data.TaggedError("RepeatNotRefused")<{
+	readonly message: string
+}> {}
+
+/** A role generate certified at another level than an insert-only role writing only insert-only roles' tables runs. */
+class CertifiedOtherwise extends Data.TaggedError("CertifiedOtherwise")<{
+	readonly role: string
+	readonly isolation: Isolation
+}> {
+	override get message(): string {
+		return `generate certified ${this.role} ${this.isolation}, where an insert-only role writing tables only insert-only roles write runs READ COMMITTED`
+	}
+}
+
+/** An inserter call alone that the framing, its one try or the serial model refuses, with the call and why. */
+class AloneRefused extends Data.TaggedError("AloneRefused")<{ readonly message: string }> {}
 
 /** What a grizzle write's retried call answered, its law read back to its LawId through the installation's laws. */
 const answerOf = (
@@ -1074,7 +1108,10 @@ const answerOf = (
 	r: Result.Result<Retried<WriteAnswer<WrittenOutcome>>, CallError>
 ): { readonly refused: ReadonlyArray<TransientTag>; readonly answer: GrizzleAnswer } => {
 	if (Result.isFailure(r)) {
-		return { refused: [], answer: { kind: "failed", what: r.failure._tag } }
+		return {
+			refused: [],
+			answer: { kind: "failed", what: `${r.failure._tag}: ${r.failure.message}` }
+		}
 	}
 	const value = r.success.answered
 	return { refused: r.success.refused, answer: grizzleAnswer(reported, value) }
@@ -1167,10 +1204,21 @@ const succeeded: StepOutcome = { _tag: "Ok", rows: [], rowCount: 0 }
 
 type RaceError = CompileError | OpenError | SqlError | TransactionRolledBack | PsqlProcessError
 
+/**
+ * How an exploration of a race ends other than passing, each as it happened: a run the model refused (RunRefused), a
+ * run no serial order explains (NoSerialOrder), the driver's own stall (InterleavingFailed) or a cycle of `after`s
+ * (AfterCycle).
+ */
+type Explored = RunRefused | NoSerialOrder | InterleavingFailed | AfterCycle
+
 export const runRace = (
 	rc: RaceCase,
 	c: Case<RaceFeature>
-): Effect.Effect<void, RaceFailed | RaceError, Substrate | Scope.Scope> =>
+): Effect.Effect<
+	void,
+	RaceUnserved | RepeatNotRefused | Explored | RaceError,
+	Substrate | Scope.Scope
+> =>
 	Effect.gen(function* () {
 		const s = yield* Substrate
 		const o = yield* open
@@ -1189,8 +1237,6 @@ export const runRace = (
 		const writers = { app, app2 }
 		const raceRun = (race: Race) =>
 			Effect.gen(function* () {
-				const report = (why: string) =>
-					new RaceFailed({ message: `${describeRace(race, sql)}\n${why}` })
 				if (race.origin.kind === "planted") {
 					c.note(`planted ${race.origin.name}`)
 				}
@@ -1216,7 +1262,7 @@ export const runRace = (
 						"app",
 						Rec.fromEntries(Arr.map([...built], ([name, b]) => [name, b.changes]))
 					),
-					(refused) => report(`the race's ChangeSets do not serve: ${refusalText(refused)}`)
+					(refused) => new RaceUnserved({ race: describeRace(race, sql), refused })
 				)
 				const txns: Array<Txn> = []
 				for (const session of race.sessions) {
@@ -1366,13 +1412,6 @@ export const runRace = (
 							})
 					},
 					strategy
-				).pipe(
-					Effect.catchTags({
-						InterleavingFailed: (e) => Effect.fail(new RaceFailed({ message: e.message })),
-						RunRefused: (e) => Effect.fail(new RaceFailed({ message: e.message })),
-						NoSerialOrder: (e) => Effect.fail(new RaceFailed({ message: e.message })),
-						AfterCycle: (e) => Effect.fail(new RaceFailed({ message: e.message }))
-					})
 				)
 				c.noteAll(reached)
 			})
@@ -1393,7 +1432,7 @@ export const runRace = (
 						)
 					: undefined
 			if (refused === undefined || Arr.join(refused, "\n") !== Arr.join(expected, "\n")) {
-				return yield* new RaceFailed({
+				return yield* new RepeatNotRefused({
 					message: `${describeOp(op)} repeats ${Arr.join(expected, ", ")} across its strata, which generate refuses as repeated; it ${
 						refused === undefined
 							? Result.isSuccess(served)
@@ -1700,7 +1739,7 @@ const inserterSessions = ["ins1", "ins2"] as const
 export const runInserters = (
 	ic: InserterCase,
 	c: Case<InserterFeature>
-): Effect.Effect<void, RaceFailed | RaceError, Substrate | Scope.Scope> =>
+): Effect.Effect<void, CertifiedOtherwise | Explored | RaceError, Substrate | Scope.Scope> =>
 	Effect.gen(function* () {
 		const s = yield* Substrate
 		const o = yield* open
@@ -1869,13 +1908,6 @@ export const runInserters = (
 					})
 			},
 			every
-		).pipe(
-			Effect.catchTags({
-				InterleavingFailed: (e) => Effect.fail(new RaceFailed({ message: e.message })),
-				RunRefused: (e) => Effect.fail(new RaceFailed({ message: e.message })),
-				NoSerialOrder: (e) => Effect.fail(new RaceFailed({ message: e.message })),
-				AfterCycle: (e) => Effect.fail(new RaceFailed({ message: e.message }))
-			})
 		)
 		c.noteAll(reached)
 	})
@@ -1890,21 +1922,15 @@ const overlap = (a: Range, b: Range): boolean => a.start < b.end && b.start < a.
  */
 const certifiedInserter = (
 	o: Opened
-): Effect.Effect<ReadonlyMap<string, RoleChange>, RaceFailed | OpenError> =>
+): Effect.Effect<ReadonlyMap<string, RoleChange>, CertifiedOtherwise | OpenError> =>
 	Effect.flatMap(committedChanges(o, "inserter"), (committed) =>
 		committed.isolation === "readCommitted"
 			? Effect.succeed(committed.changes)
-			: Effect.fail(
-					new RaceFailed({
-						message: `generate certified inserter ${committed.isolation}, where an insert-only role writing tables no other role writes runs READ COMMITTED`
-					})
-				)
+			: Effect.fail(new CertifiedOtherwise({ role: "inserter", isolation: committed.isolation }))
 	)
 
 /** The served file's own `inserter` change: what every writer of the role runs. */
-const committedInserter = (
-	o: Opened
-): Effect.Effect<RoleChange, RaceFailed | RaceError, Substrate> =>
+const committedInserter = (o: Opened): Effect.Effect<RoleChange, CertifiedOtherwise | OpenError> =>
 	Effect.map(certifiedInserter(o), (changes) =>
 		defined(changes.get("addBadges"), "the served change addBadges")
 	)
@@ -2129,7 +2155,7 @@ const claimerSessions = ["cl1", "cl2"] as const
 export const runClaimers = (
 	cc: ClaimerCase,
 	c: Case<ClaimerFeature>
-): Effect.Effect<void, RaceFailed | RaceError, Substrate | Scope.Scope> =>
+): Effect.Effect<void, CertifiedOtherwise | Explored | RaceError, Substrate | Scope.Scope> =>
 	Effect.gen(function* () {
 		const s = yield* Substrate
 		const o = yield* open
@@ -2296,13 +2322,6 @@ export const runClaimers = (
 					})
 			},
 			every
-		).pipe(
-			Effect.catchTags({
-				InterleavingFailed: (e) => Effect.fail(new RaceFailed({ message: e.message })),
-				RunRefused: (e) => Effect.fail(new RaceFailed({ message: e.message })),
-				NoSerialOrder: (e) => Effect.fail(new RaceFailed({ message: e.message })),
-				AfterCycle: (e) => Effect.fail(new RaceFailed({ message: e.message }))
-			})
 		)
 		c.noteAll(reached)
 	})
@@ -2311,26 +2330,88 @@ export const runClaimers = (
  * The role `claimer`'s served change, where generate certified the role READ COMMITTED; any other level fails the
  * case, since an insert-only role writing tables only insert-only roles write is certified READ COMMITTED.
  */
-const committedClaimer = (o: Opened): Effect.Effect<RoleChange, RaceFailed | OpenError> =>
+const committedClaimer = (o: Opened): Effect.Effect<RoleChange, CertifiedOtherwise | OpenError> =>
 	Effect.flatMap(committedChanges(o, "claimer"), (committed) =>
 		committed.isolation === "readCommitted"
 			? Effect.succeed(defined(committed.changes.get("claimSeat"), "the served change claimSeat"))
-			: Effect.fail(
-					new RaceFailed({
-						message: `generate certified claimer ${committed.isolation}, where an insert-only role writing raced tables only insert-only roles write runs READ COMMITTED`
-					})
-				)
+			: Effect.fail(new CertifiedOtherwise({ role: "claimer", isolation: committed.isolation }))
 	)
 
-/** Each level's BEGIN as PostgreSQL reads a change's: the oracle's own spelling. */
-const beginTexts: { readonly [I in Isolation]: string } = {
-	serializable: "BEGIN ISOLATION LEVEL SERIALIZABLE",
-	readCommitted: "BEGIN ISOLATION LEVEL READ COMMITTED"
+/** Each level as a transaction's ISOLATION LEVEL clause names it, its words single-spaced and upper case. */
+const levelNames: { readonly [I in Isolation]: string } = {
+	serializable: "SERIALIZABLE",
+	readCommitted: "READ COMMITTED"
 }
 
 /**
- * Why a call's one try sent other than at most one flight, opened by its level's BEGIN and closed by the next COMMIT
- * with every message inside it, or undefined. A call refused before the wire sends no flight.
+ * A query text's words as PostgreSQL's grammar reads its keywords: upper case, each run of characters that is no
+ * whitespace and no comma or semicolon, in order.
+ */
+const wordsOf = (text: string): ReadonlyArray<string> => {
+	const words: Array<string> = []
+	let word = ""
+	for (const ch of Str.toUpperCase(text)) {
+		if (Str.trim(ch) === "" || ch === "," || ch === ";") {
+			if (word !== "") {
+				words.push(word)
+				word = ""
+			}
+		} else {
+			word += ch
+		}
+	}
+	return word === "" ? words : [...words, word]
+}
+
+/** The levels an ISOLATION LEVEL clause may name, each by its words. */
+const clauseLevels: ReadonlyArray<ReadonlyArray<string>> = [
+	["SERIALIZABLE"],
+	["REPEATABLE", "READ"],
+	["READ", "COMMITTED"],
+	["READ", "UNCOMMITTED"]
+]
+
+/** The level the ISOLATION LEVEL clause among `words` names, single-spaced, or none where they hold no such clause. */
+const clauseLevel = (words: ReadonlyArray<string>): Option.Option<string> =>
+	Option.flatMap(
+		Arr.findFirstIndex(words, (w, i) => w === "ISOLATION" && words[i + 1] === "LEVEL"),
+		(i) =>
+			Option.map(
+				Arr.findFirst(clauseLevels, (level) => Arr.every(level, (w, k) => words[i + 2 + k] === w)),
+				(level) => Arr.join(level, " ")
+			)
+	)
+
+/**
+ * How a simple query takes part in a flight, as PostgreSQL reads its text (case-insensitive, any spacing): it opens one
+ * (BEGIN or START TRANSACTION), with the level its ISOLATION LEVEL clause names or none where it names none; it ends
+ * one (COMMIT or END); or it runs inside one. Any other message runs inside one.
+ */
+const flightPart = (
+	message: FrontendMessage
+):
+	| { readonly kind: "opens"; readonly level: Option.Option<string> }
+	| { readonly kind: "commits" }
+	| { readonly kind: "inside" } => {
+	if (message.type !== "Q") {
+		return { kind: "inside" }
+	}
+	const words = wordsOf(message.text)
+	const [first, second] = words
+	if (first === "BEGIN" || (first === "START" && second === "TRANSACTION")) {
+		return { kind: "opens", level: clauseLevel(words) }
+	}
+	return (first === "COMMIT" || first === "END") &&
+		(second === undefined || second === "WORK" || second === "TRANSACTION") &&
+		words.length <= 2
+		? { kind: "commits" }
+		: { kind: "inside" }
+}
+
+/**
+ * Why a call's one try sent other than at most one flight, opened at its level (a BEGIN whose ISOLATION LEVEL clause
+ * names it) and closed by the next COMMIT with every message inside it, or undefined. A call refused before the wire
+ * sends no flight. The flight's texts are read for what PostgreSQL does with them, never compared whole.
  */
 const framingProblem = (
 	level: Isolation,
@@ -2341,12 +2422,16 @@ const framingProblem = (
 	let open = false
 	let flights = 0
 	for (const message of sent) {
-		const begins = message.type === "Q" && Str.startsWith("BEGIN")(message.text)
-		if (open === begins || (begins && message.text !== beginTexts[level])) {
-			return `at ${level} ${Formatter.format(message)} came ${open ? "inside a flight, before its COMMIT" : `where a flight opens, with ${beginTexts[level]}`}; ${what}`
+		const part = flightPart(message)
+		const begins = part.kind === "opens"
+		if (open === begins) {
+			return `at ${level} ${Formatter.format(message)} came ${open ? "inside a flight, before its COMMIT" : "where a flight opens"}; ${what}`
+		}
+		if (part.kind === "opens" && !Option.contains(part.level, levelNames[level])) {
+			return `at ${level} ${Formatter.format(message)} opened a flight at ${Option.getOrElse(part.level, () => "the session's default level")}, not ${levelNames[level]}; ${what}`
 		}
 		flights += begins ? 1 : 0
-		open = begins || !(message.type === "Q" && message.text === "COMMIT")
+		open = begins || part.kind === "inside"
 	}
 	if (open || flights > 1) {
 		return `at ${level} its one try sent ${flights} flights${open ? ", the last never committed" : ""}; ${what}`
@@ -2377,7 +2462,7 @@ export type AloneFeature = `alone ${GrizzleAnswer["kind"]}`
 export const runInserterAlone = (
 	ac: InserterAlone,
 	c: Case<AloneFeature>
-): Effect.Effect<void, RaceFailed | RaceError, Substrate | Scope.Scope> =>
+): Effect.Effect<void, CertifiedOtherwise | AloneRefused | RaceError, Substrate | Scope.Scope> =>
 	Effect.gen(function* () {
 		const s = yield* Substrate
 		const o = yield* open
@@ -2437,7 +2522,7 @@ export const runInserterAlone = (
 				final
 			)?.why
 		if (problem !== undefined) {
-			return yield* new RaceFailed({
+			return yield* new AloneRefused({
 				message: `${describeOp(op)} over Badge ${Formatter.format(ac.initial)}\n${problem}`
 			})
 		}

@@ -2,7 +2,7 @@
 
 import { type Reached } from "@bjornpagen/testing/features"
 import { element, type Gen, int, constant } from "@bjornpagen/testing/gen"
-import { Array as Arr, Formatter, Option, Order, Result } from "effect"
+import { Array as Arr, Formatter, Option, Result } from "effect"
 import type { CallError, WriteOutcome } from "#compiler/live/index.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4 } from "#compiler/public/fields.ts"
@@ -130,15 +130,6 @@ export const sameKey = (x: Request, y: Request): boolean =>
 	x.child === y.child && x.test === y.test && x.attempt === y.attempt
 
 const samePayload = (x: Request, y: Request): boolean => x.note === y.note && x.slot === y.slot
-
-/** Requests by their key, as the table's state is read. */
-export const byKey: Order.Order<Request> = Order.combine(
-	Order.mapInput(Order.Number, (r: Request) => r.child),
-	Order.combine(
-		Order.mapInput(Order.Number, (r: Request) => r.test),
-		Order.mapInput(Order.Number, (r: Request) => r.attempt)
-	)
-)
 
 const requestGen: Gen<Request> = (source) => ({
 	child: source.draw(int(1, 2)),
@@ -407,18 +398,15 @@ const readingAs =
 		}
 	}
 
-/** A sitting as a plain record, in key order among others: a read-back's row and a state row alike. */
+/** Sittings as plain records: a read-back's rows and a state's alike, compared as sets. */
 export const plainSittings = (rows: ReadonlyArray<SittingRow>): ReadonlyArray<SittingRow> =>
-	Arr.sort(
-		Arr.map(rows, (r) => ({
-			child: r.child,
-			test: r.test,
-			attempt: r.attempt,
-			note: r.note,
-			slot: r.slot
-		})),
-		byKey
-	)
+	Arr.map(rows, (r) => ({
+		child: r.child,
+		test: r.test,
+		attempt: r.attempt,
+		note: r.note,
+		slot: r.slot
+	}))
 
 /** A row of the table's state, its fields as text, as a sitting. */
 export const storedSitting = (row: ReadonlyArray<string>): SittingRow => ({

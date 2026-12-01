@@ -40,9 +40,10 @@
  * (`aims`).
  */
 
-import { assert, deepEquals, defined } from "@bjornpagen/testing/assert"
+import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { aimed } from "@bjornpagen/testing/gen"
+import { assertThat, matches, oneOf, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Fiber, Formatter, Option, Result } from "effect"
 import { openServed } from "#adapter/db/served.ts"
@@ -52,7 +53,6 @@ import type { Law } from "#compiler/types/changeset/changeset.ts"
 import {
 	addedTo,
 	aims,
-	byKey,
 	type CollisionFeature,
 	collisionGen,
 	collisions,
@@ -81,7 +81,7 @@ import { namesOf } from "#test/support/kernel/naming.ts"
 import { refusedEntries } from "#test/support/refused.ts"
 import { openActors } from "#test/support/schedules/actors.ts"
 import { rigIn } from "#test/support/schedules/rig.ts"
-import { lockWaitOf } from "#test/support/substrate/barrier.ts"
+import { waitedOrEnded } from "#test/support/substrate/barrier.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /**
@@ -204,7 +204,8 @@ export const collidingAdditionsOfACertifiedREADCOMMITTEDRoleAnswerAsTheSerialOrd
 										}
 										const added = plainSittings(reads.value.added)
 										const met = plainSittings(reads.value.met)
-										return deepEquals(added, at(expected.rows)) && deepEquals(met, at(expected.met))
+										return matches(setOf(at(expected.rows)))(added) &&
+											matches(setOf(at(expected.met)))(met)
 											? undefined
 											: `${label} reads back as added the rows it made, ${Formatter.format(at(expected.rows))}, and as met the stored rows it repeats, ${Formatter.format(at(expected.met))}: added ${Formatter.format(added)}, met ${Formatter.format(met)}`
 									}
@@ -216,37 +217,10 @@ export const collidingAdditionsOfACertifiedREADCOMMITTEDRoleAnswerAsTheSerialOrd
 									if (more.length > 0 || !sameLaw(refused.law, laws[expected.law])) {
 										return `${label} refuses ${expected.law} alone: ${Formatter.format(outcome.refused)}`
 									}
-									return Arr.some(expected.witnesses, (w) => deepEquals(outcome.witness, w))
+									return matches(oneOf(expected.witnesses))(outcome.witness)
 										? undefined
 										: `${label}'s witness ${Formatter.format(outcome.witness)} is one of ${Formatter.format(expected.witnesses)} (${expected.path})`
 								}
-								/**
-								 * Whether a call's backend `waiter` waited for `holder` before the call ended, polled from the admin session
-								 * until its fiber ends or pg_locks shows it blocked by `holder`: a wait that never comes ends the poll with
-								 * the call, so it fails the case where it happens, never by the hang guard. Each backend is read at every
-								 * poll, a grizzle actor's being the connection its call holds then, none before it leases one.
-								 */
-								const waitedOrEnded = (
-									fiber: Fiber.Fiber<Ran>,
-									waiter: Effect.Effect<Option.Option<number>>,
-									holder: Effect.Effect<Option.Option<number>>
-								) =>
-									Effect.gen(function* () {
-										for (;;) {
-											if (fiber.pollUnsafe() !== undefined) {
-												return "ended" as const
-											}
-											const backends = Option.all([yield* waiter, yield* holder])
-											if (Option.isSome(backends)) {
-												const [waiting, holding] = backends.value
-												const wait = yield* lockWaitOf(s.admin, waiting)
-												if (wait?.blockedBy.includes(holding) === true) {
-													return "waited" as const
-												}
-											}
-											yield* Effect.yieldNow
-										}
-									})
 								const held = (form: Form, rows: ReadonlyArray<Request>): Effect.Effect<Ran> =>
 									Effect.result(
 										form === "array"
@@ -322,7 +296,12 @@ export const collidingAdditionsOfACertifiedREADCOMMITTEDRoleAnswerAsTheSerialOrd
 								})
 								/** In `concurrent`, A reaches Gate holding its sittings, or ends before it, which departs. */
 								const atGate = together
-									? yield* waitedOrEnded(fiberA, a.actor.backend, Effect.succeedSome(holderPid))
+									? yield* waitedOrEnded(
+											s.admin,
+											fiberA,
+											a.actor.backend,
+											Effect.succeedSome(holderPid)
+										)
 									: "ended"
 								const ranA = atGate === "ended" ? yield* Fiber.join(fiberA) : undefined
 								const holding = together && atGate === "waited"
@@ -333,7 +312,7 @@ export const collidingAdditionsOfACertifiedREADCOMMITTEDRoleAnswerAsTheSerialOrd
 									startImmediately: true
 								})
 								const observed = holding
-									? yield* waitedOrEnded(fiberB, b.actor.backend, a.actor.backend)
+									? yield* waitedOrEnded(s.admin, fiberB, b.actor.backend, a.actor.backend)
 									: "ended"
 								if (together) {
 									yield* holder.perform({ _tag: "Commit" })
@@ -360,10 +339,12 @@ export const collidingAdditionsOfACertifiedREADCOMMITTEDRoleAnswerAsTheSerialOrd
 								const after = afterA.concat(
 									second.expected.kind === "inserted" ? second.expected.rows : []
 								)
-								assert.deepEqual(
+								assertThat(
 									final,
-									Arr.map(Arr.sort(after, byKey), (r) =>
-										Arr.map([r.child, r.test, r.attempt, r.note, r.slot], String)
+									setOf(
+										Arr.map(after, (r) =>
+											Arr.map([r.child, r.test, r.attempt, r.note, r.slot], String)
+										)
 									),
 									"the table holds what the serial order leaves"
 								)

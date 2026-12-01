@@ -30,11 +30,11 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Result } from "effect"
 import { openServed } from "#adapter/db/served.ts"
 import {
-	byKey,
 	Held,
 	heldText,
 	type HeldText,
@@ -121,7 +121,7 @@ export const aSERIALIZABLEInsertionsMetRowIsAReadSSISeesAWriteSkewThroughItNever
 								_tag: "Sql",
 								sql: `SELECT 1 FROM ${mark} WHERE ${markColumn} = ${c.readsMark ? markKey : otherMark}`
 							})
-							assert.equal(read._tag, "Ok", "D reads Mark")
+							assert.ok(read._tag === "Ok", `D reads Mark: ${Formatter.format(read)}`)
 							const ran = yield* Effect.result(
 								writeAnswerOf(
 									l.db.workload.meet.once({
@@ -147,14 +147,14 @@ export const aSERIALIZABLEInsertionsMetRowIsAReadSSISeesAWriteSkewThroughItNever
 								`L inserts its mark: ${Formatter.format(outcome)}`
 							)
 							const made = Arr.filter(after, (r) => r.k === "3")
-							assert.deepEqual(
-								byKey(Arr.map(outcome.reads.met, heldText)),
-								c.repeats ? [m] : [],
+							assertThat(
+								Arr.map(outcome.reads.met, heldText),
+								setOf(c.repeats ? [m] : []),
 								"L reads back as met exactly the stored m it repeats"
 							)
-							assert.deepEqual(
-								byKey(Arr.map(outcome.reads.added, heldText)),
-								c.repeats ? [] : made,
+							assertThat(
+								Arr.map(outcome.reads.added, heldText),
+								setOf(c.repeats ? [] : made),
 								"L reads back as added exactly the row it made"
 							)
 							assert.deepEqual(marks, [String(markKey)], "L's mark is stored")
@@ -174,9 +174,9 @@ export const aSERIALIZABLEInsertionsMetRowIsAReadSSISeesAWriteSkewThroughItNever
 								k.note("a 40001 no skew forces")
 								return
 							}
-							assert.deepEqual(
+							assertThat(
 								after,
-								byKey(Arr.filter([...before, ...made], (r) => r.k !== target.k)),
+								setOf(Arr.filter([...before, ...made], (r) => r.k !== target.k)),
 								"the table ends as L, then D, leave it"
 							)
 							k.note(

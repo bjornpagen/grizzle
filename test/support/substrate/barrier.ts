@@ -81,6 +81,35 @@ export const lockWaitOf = (
 	})
 
 /**
+ * Whether backend `waiter` waited for `holder` before `fiber` ended, polled on `observer` until the fiber ends or
+ * pg_locks shows it blocked by `holder`: a wait that never comes ends the poll with the fiber, so it fails where it
+ * happens, never by the hang guard. Each backend is read at every poll, a grizzle actor's being the connection its
+ * call holds then, none before it leases one.
+ */
+export const waitedOrEnded = <A, E>(
+	observer: PgConnection,
+	fiber: Fiber.Fiber<A, E>,
+	waiter: Effect.Effect<Option.Option<number>>,
+	holder: Effect.Effect<Option.Option<number>>
+): Effect.Effect<"waited" | "ended", SqlError> =>
+	Effect.gen(function* () {
+		for (;;) {
+			if (fiber.pollUnsafe() !== undefined) {
+				return "ended" as const
+			}
+			const backends = Option.all([yield* waiter, yield* holder])
+			if (Option.isSome(backends)) {
+				const [waiting, holding] = backends.value
+				const wait = yield* lockWaitOf(observer, waiting)
+				if (wait?.blockedBy.includes(holding) === true) {
+					return "waited" as const
+				}
+			}
+			yield* Effect.yieldNow
+		}
+	})
+
+/**
  * The lock-wait barrier: waits until a backend is observed blocked on a heavyweight lock.
  *
  * Tests never sleep to let a concurrent statement "probably" reach its lock; they poll the backend's blockers until it

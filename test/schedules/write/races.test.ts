@@ -35,7 +35,7 @@
 
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Cause, Effect } from "effect"
+import { Effect } from "effect"
 import {
 	type AloneFeature,
 	claimerCaseGen,
@@ -45,7 +45,6 @@ import {
 	type InserterFeature,
 	inserterRuns,
 	raceCaseGen,
-	RaceFailed,
 	type RaceFeature,
 	runClaimers,
 	runInserterAlone,
@@ -78,11 +77,7 @@ export const writeRacesJudgedByASerialModelInserterRunsCasesOfCertifiedREADCOMMI
 			({ substrate }, c: Case<InserterFeature>) =>
 			(ic) =>
 				Effect.provideServiceEffect(
-					Effect.scoped(runInserters(ic, c)).pipe(
-						Effect.catchCause((cause) =>
-							Effect.fail(new RaceFailed({ message: Cause.pretty(cause) }))
-						)
-					),
+					Effect.scoped(runInserters(ic, c)),
 					Substrate,
 					Effect.map(substrate, (taken) => taken.substrate)
 				),
@@ -118,11 +113,7 @@ export const writeRacesJudgedByASerialModelInserterRunsCasesOfCertifiedREADCOMMI
 			({ substrate }, c: Case<ClaimerFeature>) =>
 			(cc) =>
 				Effect.provideServiceEffect(
-					Effect.scoped(runClaimers(cc, c)).pipe(
-						Effect.catchCause((cause) =>
-							Effect.fail(new RaceFailed({ message: Cause.pretty(cause) }))
-						)
-					),
+					Effect.scoped(runClaimers(cc, c)),
 					Substrate,
 					Effect.map(substrate, (taken) => taken.substrate)
 				),
@@ -148,11 +139,7 @@ export const writeRacesJudgedByASerialModelInserterRunsCasesOfAnInserterCallAlon
 			({ substrate }, c: Case<AloneFeature>) =>
 			(ac) =>
 				Effect.provideServiceEffect(
-					Effect.scoped(runInserterAlone(ac, c)).pipe(
-						Effect.catchCause((cause) =>
-							Effect.fail(new RaceFailed({ message: Cause.pretty(cause) }))
-						)
-					),
+					Effect.scoped(runInserterAlone(ac, c)),
 					Substrate,
 					Effect.map(substrate, (taken) => taken.substrate)
 				),
@@ -178,11 +165,7 @@ export const writeRacesJudgedByASerialModelRunsCasesOfPlantedAndDrawnRacesEveryR
 			({ substrate }, c: Case<RaceFeature>) =>
 			(rc) =>
 				Effect.provideServiceEffect(
-					Effect.scoped(runRace(rc, c)).pipe(
-						Effect.catchCause((cause) =>
-							Effect.fail(new RaceFailed({ message: Cause.pretty(cause) }))
-						)
-					),
+					Effect.scoped(runRace(rc, c)),
 					Substrate,
 					Effect.map(substrate, (taken) => taken.substrate)
 				),

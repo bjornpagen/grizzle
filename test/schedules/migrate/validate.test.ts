@@ -40,9 +40,10 @@
  * violation committed before the law or refused by it.
  */
 
-import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
+import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
+import { assertThat, setOf, where } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Result } from "effect"
 import { applyOnSession } from "#adapter/migrate/apply.ts"
@@ -50,6 +51,7 @@ import type { MigrationPlace, ServerReport } from "#adapter/migrate/errors.ts"
 import type { FolderTexts } from "#adapter/migrate/input.ts"
 import { reportedOwner } from "#adapter/witness/keylaw.ts"
 import type { LawId } from "#compiler/core/ids.ts"
+import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
 import { constraintLawMap } from "#compiler/laws/model/model.ts"
 import {
@@ -91,6 +93,7 @@ import {
 } from "#test/schedules/migrate/validate.fixtures.ts"
 import { chunked, joined } from "#test/support/chunked.ts"
 import { lawIdOf, lawNamesOf } from "#test/support/kernel/naming.ts"
+import type { SqlError } from "#test/support/pg.ts"
 import { parsedTarget, statementRows, type TextTarget } from "#test/support/pg/migrate/support.ts"
 import { type GrizzleActor, openActors } from "#test/support/schedules/actors.ts"
 import {
@@ -104,6 +107,14 @@ import {
 } from "#test/support/schedules/interleave.ts"
 import { beginSerializableAction } from "#test/support/schedules/types.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
+
+/** How a statement ended: the SQLSTATE the server refused it with, or "succeeded", or "no server error". */
+const endedWith = (ran: Result.Result<unknown, SqlError>): string =>
+	Result.isSuccess(ran)
+		? "succeeded"
+		: ran.failure.reason._tag === "ServerError"
+			? ran.failure.reason.fields.code
+			: "no server error"
 
 /**
  * A migration's Validate phase over violating rows every kind of law refuses with its identity and leaves the rows intact.
@@ -307,24 +318,32 @@ export const aMigrationsValidatePhaseOverViolatingRowsEveryKindOfLawRefusesWithI
 									yield* x.dataStep(found.fix)
 								}
 							}
-							unorderedEqual(
+							assertThat(
 								refused,
-								Arr.map([...fixes, payload], refusalName),
+								setOf(Arr.map([...fixes, payload], refusalName)),
 								"every law refused once where the data violates it"
 							)
-							yield* Effect.result(applyOnSession(x.migrator, [parsedTarget(x.target)]))
+							yield* applyOnSession(x.migrator, [parsedTarget(x.target)])
 							const violation = yield* Effect.result(
 								x.owner(
 									`INSERT INTO ${worker} (${workerColumns(names)}) VALUES (${later}, '${shared}')`
 								)
 							)
-							assert.equal(violation._tag, "Failure", "the candidate key is installed")
+							assertThat(
+								violation,
+								where("its ending", endedWith, sqlstates.uniqueViolation),
+								"the candidate key is installed, refusing a second worker at its value with 23505"
+							)
 							const narrowed = yield* Effect.result(
 								x.owner(
 									`INSERT INTO ${names.table(Desk)} (${deskColumns(names)}) VALUES (${laterDesk}, '${v.code}')`
 								)
 							)
-							assert.equal(narrowed._tag, "Failure", "the narrowed pattern is installed")
+							assertThat(
+								narrowed,
+								where("its ending", endedWith, sqlstates.checkViolation),
+								"the narrowed pattern is installed, its domain's CHECK refusing the code with 23514"
+							)
 						})
 					),
 					Substrate,

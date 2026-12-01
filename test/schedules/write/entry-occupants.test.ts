@@ -38,8 +38,9 @@
 import { assert, deepEquals } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Fiber, Formatter, Option, Order, Result } from "effect"
+import { Array as Arr, Effect, Fiber, Formatter, Result } from "effect"
 import { openServed } from "#adapter/db/served.ts"
 import {
 	Gate,
@@ -60,7 +61,7 @@ import { refusedEntries } from "#test/support/refused.ts"
 import { openActors } from "#test/support/schedules/actors.ts"
 import { untilAnswered } from "#test/support/schedules/grizzle.ts"
 import { rigIn } from "#test/support/schedules/rig.ts"
-import { lockWaitOf } from "#test/support/substrate/barrier.ts"
+import { waitedOrEnded } from "#test/support/substrate/barrier.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { tokenOf } from "#test/support/worlds.ts"
 
@@ -123,31 +124,6 @@ export const aQueryEntrysInsertionRacingACommitAtItsKeyFailsAtAnOccupantPastItsS
 								),
 								(rows) => Arr.map(rows, (row) => Arr.join(Arr.map(row, String), ","))
 							)
-							/**
-							 * Whether a backend `waiter` waited for `holder` before `fiber` ended (collisions.test.ts), each read at every
-							 * poll, a grizzle actor's being the connection its call holds then.
-							 */
-							const waitedOrEnded = <A>(
-								fiber: Fiber.Fiber<A>,
-								waiter: Effect.Effect<Option.Option<number>>,
-								holder: Effect.Effect<Option.Option<number>>
-							) =>
-								Effect.gen(function* () {
-									for (;;) {
-										if (fiber.pollUnsafe() !== undefined) {
-											return "ended" as const
-										}
-										const backends = Option.all([yield* waiter, yield* holder])
-										if (Option.isSome(backends)) {
-											const [waiting, holding] = backends.value
-											const wait = yield* lockWaitOf(s.admin, waiting)
-											if (wait?.blockedBy.includes(holding) === true) {
-												return "waited" as const
-											}
-										}
-										yield* Effect.yieldNow
-									}
-								})
 
 							yield* rig.replace([])
 							const w = c.outside ? carl : ann
@@ -170,18 +146,24 @@ export const aQueryEntrysInsertionRacingACommitAtItsKeyFailsAtAnOccupantPastItsS
 								{ startImmediately: true }
 							)
 							const atGate = yield* waitedOrEnded(
+								s.admin,
 								fiberW,
 								w.actor.backend,
 								Effect.succeedSome(owner.pid)
 							)
-							assert.equal(atGate, "waited", "W writes its seat and waits at Gate")
+							if (atGate === "ended") {
+								const endedW = yield* Fiber.join(fiberW)
+								assert.fail(
+									`W writes its seat and waits at Gate, where its call ended first: ${Formatter.format(endedW)}`
+								)
+							}
 							const fiberA = yield* Effect.forkChild(
 								a.db.workload.take
 									.once({ params: {}, facts: { insert: { MySeat: [request] } } })
 									.pipe(writeAnswerOf, untilAnswered, Effect.result),
 								{ startImmediately: true }
 							)
-							const waited = yield* waitedOrEnded(fiberA, a.actor.backend, w.actor.backend)
+							const waited = yield* waitedOrEnded(s.admin, fiberA, a.actor.backend, w.actor.backend)
 							yield* owner.perform({ _tag: "Commit" })
 							const ranW = yield* Fiber.join(fiberW)
 							const ranA = yield* Fiber.join(fiberA)
@@ -212,11 +194,7 @@ export const aQueryEntrysInsertionRacingACommitAtItsKeyFailsAtAnOccupantPastItsS
 										answer.reads.met.length === 0,
 									`A inserts its seat at a free id, reading it back as added: ${Formatter.format(answer)}`
 								)
-								assert.deepEqual(
-									final,
-									Arr.sort([wRow, aRow], Order.String),
-									"the table holds both seats"
-								)
+								assertThat(final, setOf([wRow, aRow]), "the table holds both seats")
 								k.note("a free id, inserted without waiting")
 								return
 							}

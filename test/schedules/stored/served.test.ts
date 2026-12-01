@@ -18,7 +18,8 @@
  * Features: one document or two, and each document's places before the calls.
  */
 
-import { assert, deepEquals } from "@bjornpagen/testing/assert"
+import { assert } from "@bjornpagen/testing/assert"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Result } from "effect"
 import { openServed } from "#adapter/db/served.ts"
@@ -29,11 +30,11 @@ import {
 	shelf,
 	stored,
 	storedCaseGen,
-	storedRig,
-	untilAnswered
+	storedRig
 } from "#test/schedules/stored/borrows.fixtures.ts"
 import { writeAnswerOf } from "#test/support/calls.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
+import { triedUntilAnswered } from "#test/support/schedules/grizzle.ts"
 import { rigIn } from "#test/support/schedules/rig.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
@@ -88,10 +89,10 @@ export const aServedWriteOfAStoredRelationsHolderStandsTheJudgeUpAndKeepsTheStor
 								)
 								const answeredA = yield* a.db.workload.put
 									.once({ params: {}, facts: { insert: { Doc: [{ shelf, doc: c.a, at: 10 }] } } })
-									.pipe(writeAnswerOf, untilAnswered)
+									.pipe(writeAnswerOf, triedUntilAnswered)
 								const answeredB = yield* b.db.workload.put
 									.once({ params: {}, facts: { insert: { Doc: [{ shelf, doc: c.b, at: 11 }] } } })
-									.pipe(writeAnswerOf, untilAnswered)
+									.pipe(writeAnswerOf, triedUntilAnswered)
 								const label = Formatter.format(c)
 								for (const [who, answered] of [
 									["A", answeredA],
@@ -107,9 +108,10 @@ export const aServedWriteOfAStoredRelationsHolderStandsTheJudgeUpAndKeepsTheStor
 									[]
 								)
 								const counted = Arr.map(countedRows, (row) => String(row[0]))
-								assert.ok(
-									deepEquals(counted, countedAfter(c)),
-									`${label}: Counted holds [${Arr.join(counted, "; ")}] where its definition gives [${Arr.join(countedAfter(c), "; ")}]`
+								assertThat(
+									counted,
+									setOf(countedAfter(c)),
+									`${label}: Counted holds what its definition gives`
 								)
 								k.note(c.a === c.b ? "one document" : "two documents")
 								for (const doc of [1, 2] as const) {
