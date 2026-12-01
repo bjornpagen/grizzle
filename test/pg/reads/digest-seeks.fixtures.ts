@@ -339,8 +339,13 @@ export type Feature =
 	| "a negation that drops a row"
 	| "a negation that keeps a row"
 	| "a join through queries that finds a row"
+	| "a carried read finds a row whose other text differs"
 
-/** The features a case reaches. */
+/**
+ * The features a case reaches. A carried read finds a row whose other text differs where a row of T holds the asked
+ * text as its second text and another as its first: a seek by the first text's digest at the value's SHA-256 misses
+ * it, where its own text's digest finds it.
+ */
 export const featuresOf = (s: Sketch): ReadonlyArray<Feature> => {
 	const e = expected(s)
 	const isLong = (x: string): boolean => x === long || x === longTwin
@@ -359,6 +364,9 @@ export const featuresOf = (s: Sketch): ReadonlyArray<Feature> => {
 		...(e.carriedNegation.length > 0 || e.correlatedNegation.length > 0
 			? ["a negation that keeps a row" as const]
 			: []),
-		...(e.carriedJoin.length > 0 ? ["a join through queries that finds a row" as const] : [])
+		...(e.carriedJoin.length > 0 ? ["a join through queries that finds a row" as const] : []),
+		...(Arr.some(s.ts, (r) => r.t2 === s.t && r.t !== s.t)
+			? ["a carried read finds a row whose other text differs" as const]
+			: [])
 	]
 }

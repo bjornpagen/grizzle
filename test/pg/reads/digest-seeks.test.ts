@@ -20,9 +20,13 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
+import { assertThat, containsElement, truly } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Order } from "effect"
 import { Db } from "#adapter/public/db.ts"
+import type { ExecutedPlan } from "#adapter/types/db.ts"
+import { planNodes } from "#bench/harness/explain.ts"
+import { keyTermText } from "#compiler/sql/requests.ts"
 import {
 	Digests,
 	digestReadsInstall,
@@ -61,7 +65,8 @@ export const aReadThatEquatesATextOfNoByteBoundWithAValueDeliversItsRuleRowsSeek
 			"two long texts that differ past a B-tree entry",
 			"a negation that drops a row",
 			"a negation that keeps a row",
-			"a join through queries that finds a row"
+			"a join through queries that finds a row",
+			"a carried read finds a row whose other text differs"
 		] satisfies ReadonlyArray<Reached<Feature>>,
 		check:
 			({ fixture }, c: Case<Feature>) =>
@@ -122,6 +127,38 @@ export const aReadThatEquatesATextOfNoByteBoundWithAValueDeliversItsRuleRowsSeek
 										delivered,
 										model,
 										"each read delivers the rows its rule states over the stored texts"
+									)
+									/**
+									 * The indexes of T whose first key is t2's declared digest, h2, as the installation built them:
+									 * the carried read's seek, through queries that deliver t2 and never its digest, is one of
+									 * them, its digest carried by lineage from t2's own declaration.
+									 */
+									const ownDigest = new Set<string>(
+										Arr.flatMap(o.installed.installation.indexes, (i) =>
+											i.index.kind === "created" &&
+											i.relation === "T" &&
+											i.keys[0] !== undefined &&
+											keyTermText(i.keys[0].column) === "h2"
+												? [i.index.name]
+												: []
+										)
+									)
+									const carriedPlans = yield* w.carriedParameter.explainAnalyze({
+										params: at,
+										facts: {}
+									})
+									assertThat(
+										Arr.flatMap(carriedPlans, (statement) => [...planNodes(statement.plan)]),
+										containsElement(
+											truly(
+												"an index scan of T by an index leading with h2",
+												(n: ExecutedPlan) =>
+													n.on.kind === "index" &&
+													n.on.relation === "T" &&
+													ownDigest.has(n.on.index.name)
+											)
+										),
+										"the carried read of t2 seeks T by t2's own digest, h2"
 									)
 									for (const feature of featuresOf(s)) {
 										c.note(feature)
