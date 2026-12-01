@@ -287,9 +287,9 @@ export const productionNamesFromSrcAgreeWithSrcsRecordsAtEveryNamedNativeKeyAlte
 		kills: [
 			{
 				file: "packages/engine/src/core/identity.ts",
-				original: `\t\tBigInt(\`0x\${sha256Hex(wellFormed(canonical)).slice(0, digestHexChars)}\`) >> digestDropped`,
-				replacement: `\t\tBigInt(\`0x\${sha256Hex(wellFormed(canonical)).slice(0, digestHexChars)}\`)`,
-				why: "A hashed name's digest is read from the low bits of its hex digits, none dropped, so it is not the first 5 * digestChars bits of the SHA-256; the production-names property fails."
+				original: "\t\tout += base32.charAt((held >> heldBits) & 31)\n",
+				replacement: "\t\tout += base32.charAt(held & 31)\n",
+				why: "A hashed name's digest character is read from the low bits of the digits it holds, not bits 5k to 5k + 4, so it is not the first 5 * digestChars bits of the SHA-256; the production-names property fails."
 			}
 		]
 	})

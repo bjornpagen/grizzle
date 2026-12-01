@@ -147,9 +147,9 @@ export const substrateNamesAllocateExactlyTheNamesTheWordRuleAndTheByteLimitAdmi
 			kills: [
 				{
 					file: "packages/engine/src/core/identity.ts",
-					original: "\t}\n\tflush()\n\treturn segments.map((s) => s.toLowerCase())",
-					replacement: "\t}\n\t{}\n\treturn segments.map((s) => s.toLowerCase())",
-					why: "Operator mutant (statement) at packages/engine/src/core/identity.ts:204 in nameSegments: `flush()` becomes `{}`; the property fails (lane CATCH, grizzle 0baff5d6)."
+					original: "\t}\n\tflush(name.length)\n\treturn segments\n",
+					replacement: "\t}\n\t{}\n\treturn segments\n",
+					why: "Operator mutant (statement) in nameSegments: its last `flush` becomes `{}`, the name's last segment dropped; the property fails (lane CATCH, grizzle 0baff5d6)."
 				}
 			]
 		}

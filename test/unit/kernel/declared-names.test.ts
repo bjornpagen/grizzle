@@ -122,8 +122,8 @@ export const theNamingDoorsByteLimitAdmitsADeclaredNameExactlyWhenItsConversionF
 			{
 				file: "packages/engine/src/core/identity.ts",
 				original:
-					"\t\t\t\t(isUpper(ch) && isLower(prev)) ||\n\t\t\t\t(isUpper(ch) && isUpper(prev) && isLower(next)))",
-				replacement: "\t\t\t\t(isUpper(ch) && isLower(prev)))",
+					"\t\t\t\t(upperUnit(c) && lowerUnit(prev)) ||\n\t\t\t\t(upperUnit(c) && upperUnit(prev) && lowerUnit(next))\n",
+				replacement: "\t\t\t\t(upperUnit(c) && lowerUnit(prev))\n",
 				why: "An acronym's last capital stays with it before a lowercase letter (HTTPRoute one segment), so a conversion is not the generator's segments; the byte-limit property fails."
 			}
 		]
