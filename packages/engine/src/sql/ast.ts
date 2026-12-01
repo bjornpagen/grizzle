@@ -1755,6 +1755,19 @@ export type PrimaryKey = Extract<TableConstraint, { readonly kind: "primaryKey" 
 export type ForeignKey = Extract<TableConstraint, { readonly kind: "foreignKey" }>
 
 /**
+ * How PostgreSQL validates a table's constraint over the rows it holds, by ADD or VALIDATE CONSTRAINT (tablecmds.c
+ * validateForeignKeyConstraint, validateCheckConstraint): a foreign key with no PERIOD by one query, an anti-join of its
+ * referencing relation to its referenced one (ri_triggers.c RI_Initial_Check), which a migration plans by its advice
+ * (deploy/render/advise.ts validationPlan), `antiJoin`; a CHECK, and a PERIOD foreign key, which RI_Initial_Check passes
+ * over, by a reading of each row, `rows`.
+ */
+export type ConstraintValidation = "antiJoin" | "rows"
+
+/** How PostgreSQL validates `c` (ConstraintValidation). */
+export const constraintValidation = (c: TableConstraint): ConstraintValidation =>
+	c.kind === "foreignKey" && !c.columns.some((column) => column.period) ? "antiJoin" : "rows"
+
+/**
  * A constraint a table declares inline beside its primary key: a candidate key, a range key's exclusion constraint, or a
  * CHECK. A foreign key is never inline: it is its own ALTER TABLE ... ADD CONSTRAINT, after every table.
  */
@@ -1832,7 +1845,12 @@ export type AlterTableAction =
 			readonly constraint: "PRIMARY KEY" | "UNIQUE"
 			readonly index: string
 	  }
-	| { readonly kind: "validateConstraint"; readonly name: string }
+	| {
+			/** VALIDATE CONSTRAINT of a constraint added NOT VALID, validated as its kind is (ConstraintValidation). */
+			readonly kind: "validateConstraint"
+			readonly name: string
+			readonly validation: ConstraintValidation
+	  }
 	| {
 			/**
 			 * ALTER CONSTRAINT ... [NOT] DEFERRABLE [INITIALLY ...]: a foreign key's deferral changed in place, a

@@ -8,7 +8,12 @@
  * transactionAdvice), which meta.json records beside the file's lock demand and the runner sets as its transaction's
  * first statement. Each index a step reads through stands where the step runs, the previous installation's or one a
  * statement of the migration before the step creates (deploy/locks/demand.ts StandingIndexes), or the draft is an
- * internal compiler error: advice naming an index the database does not hold yet plans by none of it. A no-transaction file runs each statement alone and drafts no step that reads stored rows. The runner's own
+ * internal compiler error: advice naming an index the database does not hold yet plans by none of it. A statement that
+ * validates a foreign key over stored rows, its validating ADD or its VALIDATE CONSTRAINT, runs PostgreSQL's one query of
+ * the validation (ri_triggers.c RI_Initial_Check), which the file's advice plans too (`validationPlan`): each side read
+ * whole and the referenced one hashed, an anti-join linear in the rows of both in every statistics state, where the
+ * planner's own choice over a table counted empty is a nested loop that reads the referenced table again for each
+ * referencing row. A no-transaction file runs each statement alone and drafts no step that reads stored rows. The runner's own
  * statements, the ledger's rows, are cost-chosen, their target the ledger's own unaliased name, which no scope mints;
  * a reviewer's value of a set-aside field and a consumer's custom migration are no statement grizzle binds.
  */
@@ -21,9 +26,15 @@ import type { DraftFile } from "#compiler/deploy/phases/files.ts"
 import { violationCheck } from "#compiler/physical/ddl/recheck.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { noAdvice, transactionAdvice } from "#compiler/sql/advice.ts"
-import type { ObjectName, PlBlock, SqlStatement } from "#compiler/sql/ast.ts"
+import {
+	type AlterTableAction,
+	constraintValidation,
+	type ObjectName,
+	type PlBlock,
+	type SqlStatement
+} from "#compiler/sql/ast.ts"
 import { bindBlock, type BoundReads, bindStatement } from "#compiler/sql/bind.ts"
-import { AdviceScope } from "#compiler/sql/naming.ts"
+import { AdviceScope, validationAliases } from "#compiler/sql/naming.ts"
 import { type ReadPlan, scannedItems } from "#compiler/sql/plan.ts"
 import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 
@@ -193,7 +204,9 @@ export const advisedFiles = (
 			if (!file.transaction && plan.levels.length > 0) {
 				defect(`the no-transaction file ${file.name} drafts a step that reads stored rows`)
 			}
-			plans.push(plan)
+			if (plan !== validationPlan || !plans.includes(plan)) {
+				plans.push(plan)
+			}
 		}
 		const drafts = file.drafts.map((draft): BoundDraft => {
 			const bound = boundDraft(draft, scope, installation, planned)
@@ -278,6 +291,60 @@ const readsRows = (statement: SqlStatement): boolean => {
 	}
 }
 
+/**
+ * The plan of the query PostgreSQL validates a foreign key by (ri_triggers.c RI_Initial_Check: `SELECT fk.… FROM ONLY
+ * <referencing> fk LEFT OUTER JOIN ONLY <referenced> pk ON (pk.… = fk.…) WHERE pk.… IS NULL AND (fk.… IS NOT NULL …)`,
+ * an anti-join): the referencing side driving, read whole, and the referenced side read whole and hashed, so the
+ * validation reads each row of each once, whatever the tables' statistics. One plan for every validation, its targets
+ * the query's own aliases (sql/naming.ts validationAliases), which name no other query's relations.
+ */
+const validationPlan: ReadPlan<AccessIndexRequest> = {
+	levels: [
+		{
+			kind: "joins",
+			name: { kind: "top" },
+			problem: {
+				kind: "tree",
+				tree: {
+					first: {
+						kind: "item",
+						item: { alias: validationAliases.referencing, scan: { kind: "seq" } }
+					},
+					joined: [
+						{
+							member: {
+								kind: "item",
+								item: { alias: validationAliases.referenced, scan: { kind: "seq" } }
+							},
+							join: "hash"
+						}
+					]
+				},
+				range: [validationAliases.referencing, validationAliases.referenced]
+			},
+			appended: []
+		}
+	],
+	instances: []
+}
+
+/** Whether an ALTER TABLE's `actions` validate a foreign key over the rows its tables hold by PostgreSQL's anti-join
+ * (sql/ast.ts ConstraintValidation `antiJoin`): a validating ADD of one, or its VALIDATE CONSTRAINT. */
+const validatesByAntiJoin = (actions: ReadonlyArray<AlterTableAction>): boolean =>
+	actions.some((a) =>
+		a.kind === "addConstraint"
+			? !a.notValid && constraintValidation(a.constraint) === "antiJoin"
+			: a.kind === "validateConstraint" && a.validation === "antiJoin"
+	)
+
+/** The actions of a draft's ALTER TABLE, a statement's or an alteration's; none of any other draft. */
+const alterationActions = (draft: Draft): ReadonlyArray<AlterTableAction> =>
+	draft.kind === "alteration"
+		? draft.actions
+		: draft.kind === "statement" && draft.statement.kind === "alterTable"
+			? draft.statement.actions
+			: []
+
 /** `draft` as its file writes it, bound under `scope` over `installation`, each plan handed to `planned`. */
 const boundDraft = (
 	draft: Draft,
@@ -285,6 +352,9 @@ const boundDraft = (
 	installation: Installation,
 	planned: (plan: ReadPlan<AccessIndexRequest>) => void
 ): BoundDraft => {
+	if (validatesByAntiJoin(alterationActions(draft))) {
+		planned(validationPlan)
+	}
 	switch (draft.kind) {
 		case "statement": {
 			if (!readsRows(draft.statement)) {

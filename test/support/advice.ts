@@ -1742,7 +1742,7 @@ const eachTable = (
  * The statement that counts a table at `rows` rows on the pages it holds now (pg_restore_relation_stats), none of them
  * all-visible: as a VACUUM counts it, its pages read off its blocks.
  */
-const countedAt = (quoted: string, rows: number): string =>
+export const countedAt = (quoted: string, rows: number): string =>
 	"SELECT pg_catalog.pg_restore_relation_stats('schemaname', n.nspname::pg_catalog.text, 'relname', c.relname::pg_catalog.text, " +
 	"'relpages', (pg_catalog.pg_relation_size(c.oid) / pg_catalog.current_setting('block_size')::pg_catalog.int8)::pg_catalog.int4, " +
 	`'reltuples', ${rows}::pg_catalog.float4, 'relallvisible', 0::pg_catalog.int4) ` +

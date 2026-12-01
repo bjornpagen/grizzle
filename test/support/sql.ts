@@ -393,7 +393,7 @@ export const repointSql = (
 		constraint: { kind: "check", name, predicate },
 		notValid: true
 	}),
-	alterTable(table, { kind: "validateConstraint", name })
+	alterTable(table, { kind: "validateConstraint", name, validation: "rows" })
 ]
 
 /** The re-derivation of a table's generated `column` as `expr`: SET EXPRESSION, which rewrites the table. */

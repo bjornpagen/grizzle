@@ -163,16 +163,30 @@ declare const aliasBrand: unique symbol
  * An alias a plan names a relation or a level by: one an advice scope minted (AdviceScope), `r<n>`, n from 1; or one a
  * role's view's body names its relation by (`wholeViewAlias`), `v<n>`, which PostgreSQL plans the relation under once it
  * flattens the view into the level that reads it, a spelling no scope mints, so a statement's own aliases and its views'
- * never meet. So no plan names `x`, the alias PostgreSQL's own foreign key queries plan under (ri_triggers.c) whatever
- * advice is in force, nor `*RESULT*`, `*SELECT*`, `unnamed_subquery`, `ANY_subquery`, nor any `<word>_<n>` the planner
- * names a sublink's or a set operation's level by (planner.c choose_plan_name): impossible by the spelling, never
- * refused by a check.
+ * never meet; or `fk` and `pk`, the referencing and the referenced relation of the one query PostgreSQL validates a
+ * foreign key by (ri_triggers.c RI_Initial_Check), which a validation's plan names (`validationAliases`). So no plan
+ * names `x`, the alias PostgreSQL's own per-row foreign key queries plan under (ri_triggers.c) whatever advice is in
+ * force, nor `*RESULT*`, `*SELECT*`, `unnamed_subquery`, `ANY_subquery`, nor any `<word>_<n>` the planner names a
+ * sublink's or a set operation's level by (planner.c choose_plan_name): impossible by the spelling, never refused by a
+ * check.
  */
-export type Alias = (`r${number}` | `v${number}` | `v${number}n${number}`) & {
+export type Alias = (`r${number}` | `v${number}` | `v${number}n${number}` | "fk" | "pk") & {
 	readonly [aliasBrand]: true
 }
 
-const mintAlias = nominal<`r${number}` | `v${number}` | `v${number}n${number}`, Alias>()
+const mintAlias = nominal<
+	`r${number}` | `v${number}` | `v${number}n${number}` | "fk" | "pk",
+	Alias
+>()
+
+/**
+ * The aliases of the query PostgreSQL validates a foreign key by (ri_triggers.c RI_Initial_Check: `SELECT fk.… FROM
+ * ONLY <referencing> fk LEFT OUTER JOIN ONLY <referenced> pk ON …`), each the spelling of no scope's and no view's.
+ */
+export const validationAliases: { readonly referencing: Alias; readonly referenced: Alias } = {
+	referencing: mintAlias("fk"),
+	referenced: mintAlias("pk")
+}
 
 /**
  * The alias the body of the whole view of the `ordinal`-th stored relation, from 1, names its table by (physical/ddl/

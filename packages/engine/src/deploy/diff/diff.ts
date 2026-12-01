@@ -141,6 +141,7 @@ import {
 	type AlterTableAction,
 	type Collation,
 	type ColumnDef,
+	constraintValidation,
 	type CreateDomain,
 	type CreateIndex,
 	type CreateStoredTable,
@@ -3262,7 +3263,11 @@ class Differ {
 					})
 				)
 			])
-			this.sql("validate", [alterationStatement(t, [{ kind: "validateConstraint", name: c.name }])])
+			this.sql("validate", [
+				alterationStatement(t, [
+					{ kind: "validateConstraint", name: c.name, validation: constraintValidation(c) }
+				])
+			])
 			return
 		}
 		const key = btreeKeyOf(c)
@@ -3439,7 +3444,9 @@ class Differ {
 				alterationStatement(source, [{ kind: "addConstraint", constraint: fk, notValid: true }])
 			])
 			this.sql("revalidate", [
-				alterationStatement(source, [{ kind: "validateConstraint", name: fk.name }])
+				alterationStatement(source, [
+					{ kind: "validateConstraint", name: fk.name, validation: constraintValidation(fk) }
+				])
 			])
 		}
 	}
@@ -3498,12 +3505,18 @@ class Differ {
 		if (afterKey) {
 			this.sql("publish.references", [add(true)])
 			this.sql("revalidate", [
-				alterationStatement(t, [{ kind: "validateConstraint", name: c.name }])
+				alterationStatement(t, [
+					{ kind: "validateConstraint", name: c.name, validation: constraintValidation(c) }
+				])
 			])
 			return
 		}
 		constrained(add(true))
-		this.sql("validate", [alterationStatement(t, [{ kind: "validateConstraint", name: c.name }])])
+		this.sql("validate", [
+			alterationStatement(t, [
+				{ kind: "validateConstraint", name: c.name, validation: constraintValidation(c) }
+			])
+		])
 	}
 
 	/**

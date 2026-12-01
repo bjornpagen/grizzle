@@ -11,6 +11,7 @@ import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import { splitStatements, statedAdvice } from "#compiler/plan/migration.ts"
 import { natural } from "#compiler/public/fields.ts"
 import { relationBuilder as relation } from "#compiler/schema/relation.ts"
+import { countedAt } from "#test/support/advice.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
 import {
@@ -35,18 +36,37 @@ export const shapes = ["a chain", "a star"] as const
 
 export type Shape = (typeof shapes)[number]
 
+/**
+ * The pg_class states the tree stands in once its rows are stored (test/support/advice.ts PgClassState), each as
+ * production leaves one: never vacuumed, its size read off its file; counted empty, its pages counted and no row, as a
+ * VACUUM another session runs while the load is open counts it, where every path costs about a row and the planner's
+ * own choice of a foreign key's validation is a nested loop that reads the tree again for each node.
+ */
+export const states = ["never vacuumed", "counted empty"] as const
+
+export type State = (typeof states)[number]
+
 /** The sizes of the box, each a multiple of the smallest, n: n, 2n and 4n nodes. */
 export const scales = [1, 2, 4] as const
 
 export type Scale = (typeof scales)[number]
 
-/** What a case reaches: its shape at its size. */
-export type Situation = `${Shape} at ${Scale}n`
+/** A case of the box: one shape, whose forest the case runs at every size, stood in one state. */
+export interface Tree {
+	readonly shape: Shape
+	readonly state: State
+}
 
-export const situationOf = (shape: Shape, scale: Scale): Situation => `${shape} at ${scale}n`
+/** What a case reaches: its shape in its state at its size. */
+export type Situation = `${Shape}, ${State}, at ${Scale}n`
 
-/** A case of the box: one shape, whose forest the case runs at every size. */
-export const shapeGen: Gen<Shape> = (source) => source.draw(element(shapes))
+export const situationOf = (tree: Tree, scale: Scale): Situation =>
+	`${tree.shape}, ${tree.state}, at ${scale}n`
+
+export const treeGen: Gen<Tree> = (source) => ({
+	shape: source.draw(element(shapes)),
+	state: source.draw(element(states))
+})
 
 /** The nodes of the smallest size, n: 2n and 4n follow. */
 export const smallest = 200
@@ -90,12 +110,12 @@ type Sent =
 	| { readonly kind: "statement"; readonly sql: string }
 
 /**
- * One size's cost: the stored tree installed and its forest of one document of `shape` stored, then the next version's
+ * One size's cost: the stored tree installed and its forest of one document of `shape` stored, stood in `state`, then the next version's
  * folder, drafted declaring the step's writes, its step written after its SET CONSTRAINTS ALL IMMEDIATE (withDataStep),
  * run in one transaction through the end of its Structure file, the rows its statements read counted from the step's
  * first statement on, and rolled back.
  */
-export const costAt = (shape: Shape, size: number) =>
+export const costAt = ({ shape, state }: Tree, size: number) =>
 	Effect.scoped(
 		Effect.gen(function* () {
 			const substrate = yield* Substrate
@@ -109,6 +129,10 @@ export const costAt = (shape: Shape, size: number) =>
 			yield* apply(m, { snapshot: tree.snapshot, folders: [tree.folder] }, noFurther)
 			const c: TreeCase = { documents: [documentOf(shape, size)], roots: [0] }
 			yield* transaction(substrate.admin, [storedInsert(tree, c)])
+			const table = nodeTable(tree.snapshot)
+			if (state === "counted empty") {
+				yield* substrate.admin.queryValues(countedAt(table, 0), [])
+			}
 			const g = succeeded(
 				generate({
 					previous: fromSnapshot(tree.snapshot),
@@ -129,7 +153,6 @@ export const costAt = (shape: Shape, size: number) =>
 				}),
 				"the next version drafts declaring the step's writes"
 			)
-			const table = nodeTable(tree.snapshot)
 			const step = dataStep(table)
 			const reviewed = review(withDataStep(g, step), { losses: "written", value: treePlaceholder })
 			const meta = succeeded(readMeta(g.folder.metaText), "the next version's meta.json read")
@@ -185,12 +208,12 @@ export const costAt = (shape: Shape, size: number) =>
 
 /** The law over one shape's costs, by the size its case ran each at: its increment over the second doubling at most
  * twice its first, a cost of a fixed part and a part per row exactly twice, any term above linear more. */
-export const linear = (shape: Shape, costs: ReadonlyMap<Scale, Cost>): void => {
+export const linear = ({ shape, state }: Tree, costs: ReadonlyMap<Scale, Cost>): void => {
 	const at = (scale: Scale): Cost =>
-		defined(costs.get(scale), `the search ran ${shape} at ${scale}n`)
+		defined(costs.get(scale), `the search ran ${shape}, ${state}, at ${scale}n`)
 	const [n, twice, four] = [at(1), at(2), at(4)]
 	assert.ok(
 		four.rows - twice.rows <= 2 * (twice.rows - n.rows),
-		`the declared data step over ${shape} reads rows faster than linearly: ${n.rows} at ${n.size} nodes, ${twice.rows} at ${twice.size}, ${four.rows} at ${four.size}`
+		`the declared data step over ${shape}, ${state}, reads rows faster than linearly: ${n.rows} at ${n.size} nodes, ${twice.rows} at ${twice.size}, ${four.rows} at ${four.size}`
 	)
 }
