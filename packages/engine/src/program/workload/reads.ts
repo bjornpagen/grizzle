@@ -1,6 +1,8 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
+import { sameContent } from "#compiler/core/canonical.ts"
 import { CompileError, prose } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
+import { compareStrings } from "#compiler/core/order.ts"
 import { type ClockSource, noClock, transactionClock } from "#compiler/ir/clock.ts"
 import {
 	compilePageOf,
@@ -9,7 +11,7 @@ import {
 } from "#compiler/lower/shapes/page/compile.ts"
 import { readBinding } from "#compiler/program/compile.ts"
 import { type ParsedRole, queryInput } from "#compiler/program/input.ts"
-import type { SchemaArtifacts } from "#compiler/program/schema.ts"
+import { roleArtifacts, type SchemaArtifacts } from "#compiler/program/schema.ts"
 import { pagePlans, readPlans } from "#compiler/program/served.ts"
 import {
 	type CompiledTemplate,
@@ -20,6 +22,7 @@ import type { ChangeRefused, ServableRole } from "#compiler/program/workload/cha
 import { programsOn } from "#compiler/program/workload/roles.ts"
 import type { ReadDesc, WorkloadProgram } from "#compiler/program/workload/value.ts"
 import { queryState } from "#compiler/query/build/state.ts"
+import type { OwnedWrite } from "#compiler/schema/own.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
 import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 
@@ -117,22 +120,117 @@ export type CompiledRead =
 	  }
 
 /**
- * `member` compiled for `role` over its artifacts `artifacts`, its clocked readings counting from `source` (rowsRequest),
- * as its served form reads it (CompiledRead): a read that does not compile is its CompileError.
+ * What a read on a role reads of the role (RoleReader `content`): its base, its relations as its entries hold them,
+ * the view each is read through, its contexts, the units its claims bind, the derived relations it reads in full and
+ * whether it is full. No write of the role is part of it, and neither is its name: a query entry's view is named in the
+ * role's own schema (`views`), so two roles with query entries are two readers, and two roles of whole entries alone,
+ * each read through its relation's one whole view, are one.
+ */
+interface ReaderContent {
+	readonly base: unknown
+	readonly relations: unknown
+	readonly views: ReadonlyArray<readonly [string, unknown]>
+	readonly contexts: unknown
+	readonly scope: unknown
+	readonly wholeDerived: ReadonlyArray<string>
+	readonly full: boolean
+}
+
+/** What a read on `role` reads of it (ReaderContent). */
+const readerContent = (role: ServableRole): ReaderContent => {
+	const { owned, views } = role.named
+	return {
+		base: owned.base,
+		relations: owned.relations,
+		views: [...views].toSorted(([a], [b]) => compareStrings(a, b)),
+		contexts: owned.contexts,
+		scope: owned.scope,
+		wholeDerived: owned.wholeDerived,
+		full: owned.full
+	}
+}
+
+/**
+ * A role as its reads read it: the first role of its content (ReaderContent) over a login's artifacts, with its writes
+ * erased, and its artifacts over the login's built from that alone (program/schema.ts roleArtifacts), so a read
+ * compiled over them reads no write of any role; and every read compiled over them, each query's by its request.
+ * Every role of the same content over the same login's artifacts reads through it, and its reads compile once
+ * (ReadCompiles).
+ */
+interface RoleReader {
+	readonly content: ReaderContent
+	readonly input: ParsedRole
+	readonly artifacts: Result.Result<SchemaArtifacts, CompileError>
+	readonly compiled: Map<
+		unknown,
+		Array<{
+			readonly request: ExecutionRequest
+			readonly read: Result.Result<ReadTemplate, CompileError>
+		}>
+	>
+}
+
+/**
+ * The reads of one generate's logins, compiled once for each reader (RoleReader) over each login's artifacts, each
+ * query once for each request: what every login's read compile reads (loginReads), so a query its workloads run on
+ * several roles that read alike compiles once.
+ */
+export class ReadCompiles {
+	readonly #readers = new Map<SchemaArtifacts, Array<RoleReader>>()
+
+	/** The reader of `role` over its login's artifacts `base`: the one of its content, made at its first role. */
+	readerOf(role: ServableRole, base: SchemaArtifacts): RoleReader {
+		const content = readerContent(role)
+		const readers = this.#readers.getOrInsertComputed(base, () => [])
+		const known = readers.find((r) => sameContent(r.content, content))
+		if (known !== undefined) {
+			return known
+		}
+		const reader: RoleReader = {
+			content,
+			input: role.input,
+			artifacts: roleArtifacts(
+				{ ...role.named, owned: { ...role.named.owned, writes: new Map<string, OwnedWrite>() } },
+				base
+			),
+			compiled: new Map()
+		}
+		readers.push(reader)
+		return reader
+	}
+}
+
+/** `query` compiled for `request` over `reader`'s artifacts, once for the reader (RoleReader `compiled`). */
+const readerCompile =
+	(reader: RoleReader): ReadCompile =>
+	(query, request) => {
+		const known = reader.compiled.getOrInsertComputed(query, () => [])
+		const kept = known.find((k) => sameContent(k.request, request))
+		if (kept !== undefined) {
+			return kept.read
+		}
+		const read = Result.flatMap(reader.artifacts, (artifacts) =>
+			Result.flatMap(queryInput(query), (input) =>
+				Result.map(templateFor(input, reader.input, artifacts, request), (compiled) => ({
+					compiled,
+					artifacts
+				}))
+			)
+		)
+		known.push({ request, read })
+		return read
+	}
+
+/**
+ * `member` compiled for a role through its reader's compile `compile` (readerCompile), its clocked readings counting
+ * from `source` (rowsRequest), as its served form reads it (CompiledRead): a read that does not compile is its
+ * CompileError.
  */
 const compiledRead = (
 	member: ReadMember,
-	role: ParsedRole,
-	artifacts: SchemaArtifacts,
+	compile: ReadCompile,
 	source: ClockSource
 ): Result.Result<CompiledRead, CompileError> => {
-	const compile: ReadCompile = (query, request) =>
-		Result.flatMap(queryInput(query), (input) =>
-			Result.map(templateFor(input, role, artifacts, request), (compiled) => ({
-				compiled,
-				artifacts
-			}))
-		)
 	const rowsOf = (rowsMember: RowsMember, query: unknown) =>
 		Result.map(compile(query, rowsRequest(rowsMember.desc, source)), (rows): CompiledRead => ({
 			kind: "rows",
@@ -180,16 +278,18 @@ export const readPlansOf = (read: CompiledRead): ReadonlyArray<ReadPlan<AccessIn
 export type RoleReads = ReadonlyMap<string, CompiledRead>
 
 /**
- * Every read member of `workload` compiled on each of the roles `roles` that it runs on (programsOn), for the role over
- * its artifacts, its clocked readings counting from `clock` (reads.ts compiledRead), by the role's name, in the roles'
- * order: what the installation asks the indexes of a login's reads for (servedWorkload), before any of them is
+ * Every read member of `workload` compiled on each of the roles `roles` that it runs on (programsOn), through the
+ * role's reader over the login's artifacts `base` (ReadCompiles), once for every role that reads alike, its clocked
+ * readings counting from `clock` (reads.ts compiledRead), by the role's name, in the roles' order: what the installation asks the indexes of a login's reads for (servedWorkload), before any of them is
  * projected, so the served file each is projected into later resolves every read it makes, and what that served file
  * projects. A read that does not compile on a role is that role's ChangeRefused at the program.
  */
 export const loginReads = (
 	workload: ReadonlyArray<unknown>,
 	roles: ReadonlyMap<string, ServableRole>,
-	clock: ClockSource
+	clock: ClockSource,
+	base: SchemaArtifacts,
+	compiles: ReadCompiles
 ): Result.Result<ReadonlyMap<string, RoleReads>, ChangeRefused> => {
 	const out = new Map<string, RoleReads>()
 	for (const [name, role] of roles) {
@@ -197,12 +297,13 @@ export const loginReads = (
 		if (!running.ok) {
 			return Result.err({ role: name, program: undefined, error: running.error })
 		}
+		const compile = readerCompile(compiles.readerOf(role, base))
 		const reads = new Map<string, CompiledRead>()
 		for (const member of running.value) {
 			if (member.kind === "changeSet") {
 				continue
 			}
-			const read = compiledRead(member, role.input, role.artifacts, clock)
+			const read = compiledRead(member, compile, clock)
 			if (!read.ok) {
 				return Result.err({ role: name, program: member.name, error: read.error })
 			}

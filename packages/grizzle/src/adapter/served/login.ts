@@ -64,6 +64,7 @@ import {
 	templateFor,
 	type IndexResolver,
 	loginReads,
+	ReadCompiles,
 	type RoleReads
 } from "#compiler/plan/read.ts"
 import {
@@ -547,17 +548,22 @@ export const loginChangesOver = <L extends Isolation, S extends ParamSource>(
 	)
 
 /**
- * Every read member of `login`'s workloads compiled on each of its roles `roles` that it runs on, for the role over its
- * artifacts, its clocked readings counting from `clock` (engine program/workload/compile.ts loginReads), by the role's
- * name: what each role's served form projects its reads from (plannedLoginRoles), for a login no workload plan
+ * Every read member of `login`'s workloads compiled on each of its roles `roles` that it runs on, through the role's
+ * reader over the login's artifacts `artifacts`, once for every role that reads alike (engine program/workload/reads.ts
+ * ReadCompiles), its clocked readings counting from `clock` (engine program/workload/compile.ts loginReads), by the
+ * role's name: what each role's served form projects its reads from (plannedLoginRoles), for a login no workload plan
  * compiled. A read that does not compile is WorkloadRefused at its role and program.
  */
 export const loginReadsOver = (
 	login: LoginInput,
 	roles: ReadonlyMap<string, ServableRole<Isolation, InstalledSource>>,
+	artifacts: InstalledArtifacts,
 	clock: ClockSource
 ): Effect.Effect<ReadonlyMap<string, RoleReads>, WorkloadRefused> =>
-	Effect.mapError(fromEngine(loginReads(login.workload, roles, clock)), changeRefused)
+	Effect.mapError(
+		fromEngine(loginReads(login.workload, roles, clock, artifacts, new ReadCompiles())),
+		changeRefused
+	)
 
 /**
  * Every role of a login, each read over the login's artifacts `artifacts` with its change members as `changes` compiled
@@ -610,7 +616,7 @@ export const loginRoles = (
 			transactionClock
 		)
 		const roles = servableRoles(changes)
-		const reads = yield* loginReadsOver(login, roles, transactionClock)
+		const reads = yield* loginReadsOver(login, roles, artifacts, transactionClock)
 		return yield* plannedLoginRoles(
 			login,
 			roles,

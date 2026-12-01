@@ -78,6 +78,7 @@ export {
 	type CompiledRead,
 	loginReads,
 	pageOf,
+	ReadCompiles,
 	type ReadTemplate,
 	type RoleReads,
 	type RowsMember

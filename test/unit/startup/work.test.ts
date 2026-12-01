@@ -156,7 +156,7 @@ export const startupWorkReadsASchemasContentOnceCompilesItOncePerCommandNothingF
 				original:
 					"\tconst roles = yield* plannedLoginRoles(\n\t\tlogin.login,\n\t\tchanges,\n\t\treads,\n",
 				replacement:
-					"\tconst again = yield* loginReadsOver(login.login, changes, clock)\n\tconst roles = yield* plannedLoginRoles(\n\t\tlogin.login,\n\t\tchanges,\n\t\tagain,\n",
+					"\tconst again = yield* loginReadsOver(login.login, changes, artifacts, clock)\n\tconst roles = yield* plannedLoginRoles(\n\t\tlogin.login,\n\t\tchanges,\n\t\tagain,\n",
 				why: "Each login's served file compiles its reads again where the workload plan compiled them (a09f5f8376's served compile); generate's and check's counts of read compiles fail."
 			},
 			{

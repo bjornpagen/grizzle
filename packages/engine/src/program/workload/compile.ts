@@ -62,7 +62,12 @@ import {
 	variantsEntries
 } from "#compiler/program/workload/change.ts"
 import { type PlannedFrontend, PlannedFrontends } from "#compiler/program/workload/planned.ts"
-import { loginReads, readPlansOf, type RoleReads } from "#compiler/program/workload/reads.ts"
+import {
+	loginReads,
+	ReadCompiles,
+	readPlansOf,
+	type RoleReads
+} from "#compiler/program/workload/reads.ts"
 import { loginRole, programsOn } from "#compiler/program/workload/roles.ts"
 import { workloadState } from "#compiler/program/workload/value.ts"
 import { inlineWorlds } from "#compiler/program/workload/world.ts"
@@ -1004,7 +1009,8 @@ export type ServedWorkloadRefused =
  * artifacts (compileWorkload), then each login's change members, in the logins' order, each over the artifacts the
  * login's served file compiles over, which serve the plan's parameter types (WorkloadPhysical.params), then every
  * role's certificate over them under the options' artifacts, then each login's reads compiled on every role they run
- * on (loginReads), every program's plans (`programs`) what the installation indexes and every compiled read (`reads`)
+ * on (loginReads), each read compiled once for every role that reads alike over its login's artifacts
+ * (reads.ts ReadCompiles), every program's plans (`programs`) what the installation indexes and every compiled read (`reads`)
  * what the login's served file projects. Each login's change compile, the
  * certification and each login's reads are phases reported to `phases` (`loginChanges`, `certification`,
  * `loginReads`).
@@ -1042,13 +1048,14 @@ export const servedWorkload = <S extends ParamSource>(
 		(certified) => {
 			const programs: Array<ServedProgram> = []
 			const compiledReads = new Map<string, ReadonlyMap<string, RoleReads>>()
+			const readCompiles = new ReadCompiles()
 			for (const login of [...logins].toSorted((a, b) => compareStrings(a.name, b.name))) {
 				const roles = defined(
 					certified.served.get(login.name),
 					`the certified roles of login ${login.name}, a login it certified`
 				)
 				const reads = phased(phases, { name: "loginReads", of: [login.name] }, () =>
-					loginReads(login.workload, roles, login.clock)
+					loginReads(login.workload, roles, login.clock, login.artifacts, readCompiles)
 				)
 				if (!reads.ok) {
 					return Result.err({ kind: "login", login: login.name, refused: reads.error })

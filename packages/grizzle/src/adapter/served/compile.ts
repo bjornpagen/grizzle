@@ -320,7 +320,7 @@ export const snapshotCompiled = Effect.fn("snapshotCompiled")(function* (
 		(refused) => planRefusal(login, refused)
 	)
 	const roles = servableRoles(changes)
-	const reads = yield* Effect.mapError(loginReadsOver(login.login, roles, clock), atRole)
+	const reads = yield* Effect.mapError(loginReadsOver(login.login, roles, artifacts, clock), atRole)
 	const compiled = yield* compileServed(login, served, artifacts, roles, reads, footprints, clock)
 	return { ...compiled, changes }
 })
