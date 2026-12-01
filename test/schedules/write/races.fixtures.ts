@@ -20,6 +20,7 @@ import {
 	type InterleavingFailed,
 	pctSchedule
 } from "@bjornpagen/testing/interleave"
+import { matches, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
 import {
 	Array as Arr,
@@ -27,7 +28,6 @@ import {
 	Effect,
 	Formatter,
 	Option,
-	Order,
 	Predicate,
 	Record as Rec,
 	Result,
@@ -1416,7 +1416,7 @@ export const runRace = (
 				c.noteAll(reached)
 			})
 		for (const op of rc.refused) {
-			const expected = Arr.sort(servingOf(op).repeats, Order.String)
+			const expected = servingOf(op).repeats
 			const served = yield* Effect.result(
 				servedChanges(o, "app", { repeated: changeSetOf(o, op).changes })
 			)
@@ -1424,14 +1424,11 @@ export const runRace = (
 				Result.isFailure(served) &&
 				"place" in served.failure &&
 				served.failure.error._tag === "UnservedMember"
-					? Arr.sort(
-							Arr.map(served.failure.error.reasons, (r) =>
-								r.kind === "repeated" ? `${r.op} ${r.relation}` : r.kind
-							),
-							Order.String
+					? Arr.map(served.failure.error.reasons, (r) =>
+							r.kind === "repeated" ? `${r.op} ${r.relation}` : r.kind
 						)
 					: undefined
-			if (refused === undefined || Arr.join(refused, "\n") !== Arr.join(expected, "\n")) {
+			if (refused === undefined || !matches(multisetOf(expected))(refused)) {
 				return yield* new RepeatNotRefused({
 					message: `${describeOp(op)} repeats ${Arr.join(expected, ", ")} across its strata, which generate refuses as repeated; it ${
 						refused === undefined

@@ -1,8 +1,8 @@
 /** What the properties of instants.test.ts read: its spaces, models and helpers. */
 
-import { deepEquals } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { constant, element, type Gen, int } from "@bjornpagen/testing/gen"
+import { matches, multisetOf } from "@bjornpagen/testing/matcher"
 import { Array as Arr, Formatter, Option, Order } from "effect"
 import type { WriteOutcome } from "#compiler/live/index.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
@@ -181,14 +181,11 @@ export const departureAt = (
 			Arr.filter(added, (s) => s.at === at),
 			(s) => s.note
 		)
-		const stated = Arr.sort(
-			Arr.map(
-				Arr.filter(rows, (r) => r.child === child),
-				(r) => r.note
-			),
-			Order.Number
+		const stated = Arr.map(
+			Arr.filter(rows, (r) => r.child === child),
+			(r) => r.note
 		)
-		if (!deepEquals(notes, stated)) {
+		if (!matches(multisetOf<number>(stated))(notes)) {
 			return `${name}, the ${k + 1}th call to commit at child ${child}, holds its rows there, notes ${Formatter.format(stated)}, at its instant ${at}, its every row at it: ${Formatter.format(added)}`
 		}
 		const expected =

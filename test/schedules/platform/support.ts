@@ -4,6 +4,7 @@ import { defined, nonEmpty } from "@bjornpagen/testing/assert"
 import type { Situations } from "@bjornpagen/testing/features"
 import { type Aimed, array, constant, type Gen, int, map, oneOf } from "@bjornpagen/testing/gen"
 import { type PctSchedule, pctSchedule } from "@bjornpagen/testing/interleave"
+import { multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { type Swarm, swarm, swarmChoice } from "@bjornpagen/testing/swarm"
 import {
@@ -1036,14 +1037,11 @@ const textRows = (
 	relation: RelationName,
 	rows: ReadonlyArray<PlatformRow>
 ): ReadonlyArray<string> =>
-	Arr.sort(
-		Arr.map(rows, (row) =>
-			Arr.join(
-				Arr.map(fieldsOf[relation], (f) => fieldText(names, relation, f, row[f])),
-				"|"
-			)
-		),
-		Order.String
+	Arr.map(rows, (row) =>
+		Arr.join(
+			Arr.map(fieldsOf[relation], (f) => fieldText(names, relation, f, row[f])),
+			"|"
+		)
 	)
 
 /** The committed state as read back as the owner: each relation a race writes, in load order, its rows in `textRows`'s
@@ -1069,16 +1067,15 @@ const committedRows = (
 				)} FROM ${tableOf(i.names, relation)}`,
 				[]
 			)
-			const got = Arr.sort(
+			rows.set(
+				relation,
 				Arr.map(read, (row) =>
 					Arr.join(
 						Arr.map(row, (v) => String(v)),
 						"|"
 					)
-				),
-				Order.String
+				)
 			)
-			rows.set(relation, got)
 		}
 		return rows
 	})
@@ -1090,11 +1087,9 @@ const differenceFrom = (
 	model: State
 ): string | undefined => {
 	for (const [relation, got] of committed) {
-		const want = textRows(names, relation, rowsIn(model, relation))
-		const missing = Arr.filter(want, (x) => !got.includes(x))
-		const extra = Arr.filter(got, (x) => !want.includes(x))
-		if (missing.length > 0 || extra.length > 0 || got.length !== want.length) {
-			return `${relation} committed differs from the model: missing [${Arr.join(missing, " / ")}], unexpected [${Arr.join(extra, " / ")}]`
+		const verdict = multisetOf(textRows(names, relation, rowsIn(model, relation))).explain(got)
+		if (!verdict.matched) {
+			return `${relation} committed differs from the model, ${verdict.why}`
 		}
 	}
 	return undefined

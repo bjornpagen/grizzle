@@ -3,8 +3,9 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defined } from "@bjornpagen/testing/assert"
 import { array, type Gen, int, shuffled, weighted } from "@bjornpagen/testing/gen"
+import { matches, multisetOf } from "@bjornpagen/testing/matcher"
 import { keep, type Swarm, swarm } from "@bjornpagen/testing/swarm"
-import { Array as Arr, Option, Order } from "effect"
+import { Array as Arr, Option } from "effect"
 import type { Addition } from "#compiler/public/changeset.ts"
 import { Uuid } from "#compiler/public/fields.ts"
 import {
@@ -252,9 +253,9 @@ const judgeCredits = (
 			(g) => defined(left.get(g), `what grant ${g} has left`),
 			platformRange(q.record.event.during.start, q.record.event.during.end)
 		)
-		const want = Arr.sort(Arr.map(settled.debits, debitText), Order.String)
-		const got = Arr.sort(Arr.map(debits, debitText), Order.String)
-		if (Arr.join(want, "; ") !== Arr.join(got, "; ")) {
+		const want = Arr.map(settled.debits, debitText)
+		const got = Arr.map(debits, debitText)
+		if (!matches(multisetOf(want))(got)) {
 			return {
 				departure: `#${id} was recorded with debits [${Arr.join(got, "; ")}], but first-in-first-out at its place debits [${Arr.join(want, "; ")}]`,
 				reached
