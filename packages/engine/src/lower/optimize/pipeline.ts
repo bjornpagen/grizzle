@@ -1,5 +1,6 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
+import { deliveredRows } from "#compiler/analysis/physical/analyze.ts"
 import { keyAmong } from "#compiler/analysis/physical/props.ts"
 import type { AdmittedQuery } from "#compiler/check/index.ts"
 import { canonicalEquals, catchRefusal, unwrap } from "#compiler/core/canonical.ts"
@@ -293,8 +294,10 @@ const planned = (
 		return placed
 	}
 	const plan = placed.value
-	const policy = ctePolicyPass(queryRead(options.subject) ? "query" : "other", (node) =>
-		defined(plan.realization[node.id], "every node's realization, the placement's")
+	const policy = ctePolicyPass(
+		queryRead(options.subject) ? "query" : "other",
+		(node) => defined(plan.realization[node.id], "every node's realization, the placement's"),
+		deliveredRows(plan.analysis)
 	).run(query, ctx)
 	if (!policy.ok) {
 		return policy
@@ -306,7 +309,7 @@ const planned = (
 	const keys =
 		options.subject.kind === "derivedDefinition"
 			? noKeys
-			: queryKeys(query.dag, cte, facts.fixed, facts.realization, pagedReads(window))
+			: queryKeys(query.dag, cte, facts, pagedReads(window))
 	return Result.ok({ query, plan, cte, facts, keys, window })
 }
 

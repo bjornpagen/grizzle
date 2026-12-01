@@ -178,7 +178,7 @@ const sharedOf = (
 	 * Copies of one sub-query (cte-policy copyClassesOf), each lowered once, are one node lowered as often as all of them
 	 * are: shared here where every copy may be, one CTE of the class (sharedRead), the first copy's lowering its body.
 	 */
-	const firstOf = copyClassesOf(cx.dag, readsWholeHere)
+	const firstOf = copyClassesOf(cx.dag)
 	const copies = new Map<RelNode, Array<RelNode>>()
 	for (const node of order) {
 		copies.getOrInsertComputed(firstOf(node), () => []).push(node)
@@ -195,9 +195,6 @@ const sharedOf = (
 	}
 	return shared
 }
-
-/** Every node the conservative lowering prints stands behind its set boundary, computed whole at each read. */
-const readsWholeHere = (): "distinct" => "distinct"
 
 /**
  * The query of `node` in a frame of its own inside `outer`, its shared nodes' CTEs leading its WITH. A frame inside
@@ -232,13 +229,8 @@ const owned = (node: RelNode, cx: LowerContext, env: Env, frame: ShareFrame): Op
  * use, its body lowered where `home`'s root was.
  */
 const sharedRead = (node: RelNode, cx: LowerContext, home: ShareFrame): OperandSelect =>
-	cteAtFirstUse(
-		cx,
-		node,
-		home.table,
-		copyClassesOf(cx.dag, readsWholeHere)(node),
-		"MATERIALIZED",
-		() => owned(node, home.cx.withSharing(home), home.env, home)
+	cteAtFirstUse(cx, node, home.table, copyClassesOf(cx.dag)(node), "MATERIALIZED", () =>
+		owned(node, home.cx.withSharing(home), home.env, home)
 	)
 
 /**

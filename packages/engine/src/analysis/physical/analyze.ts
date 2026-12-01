@@ -10,7 +10,11 @@ import {
 
 import { type Justification, withReason } from "#compiler/analysis/physical/fds.ts"
 
-import type { PhysicalProps, Realization } from "#compiler/analysis/physical/props.ts"
+import {
+	deliversSet,
+	type PhysicalProps,
+	type Realization
+} from "#compiler/analysis/physical/props.ts"
 
 import {
 	physicalPropsOf,
@@ -21,7 +25,7 @@ import type { NodeId } from "#compiler/core/ids.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import type { EvidenceCatalog, TemplateContext } from "#compiler/ir/evidence.ts"
 import { Fold } from "#compiler/ir/fold.ts"
-import { inputsOf, type KeySet, type RelDag, type RelNode } from "#compiler/ir/rel.ts"
+import { edgesOf, inputsOf, type KeySet, type RelDag, type RelNode } from "#compiler/ir/rel.ts"
 
 export interface PhysicalEnv {
 	/**
@@ -108,6 +112,39 @@ export interface PhysicalAnalysis {
  */
 export const analyzePhysical = (dag: RelDag, env: PhysicalEnv): PhysicalAnalysis =>
 	analysisOver(dag, topoOrder(dag), propsUnder(env))
+
+/** Each analysis's delivered rows (deliveredRows), worked out once for as long as the analysis lives. */
+const rowsOf = new WeakMap<PhysicalAnalysis, (node: RelNode) => string>()
+
+/**
+ * The rows each node of `analysis` delivers as realized, past the set its share key names (ir/dag-digest.ts ShareKeys:
+ * two sub-queries of one key are one set at the same parameters): `set` where they are one (props.ts deliversSet), so
+ * every copy of a key that delivers a set delivers the same rows; and where they may repeat, how often each row does,
+ * which the node's form, the key's, decides from its inputs' rows: `repeats` over its inputs' delivered rows, once per
+ * reference (ir/rel.ts edgesOf), each such text numbered in the analysis. Two copies of one key deliver the same rows,
+ * repeats included, where their delivered rows are equal, so a class of copies keyed by both (lower/optimize/cte-policy
+ * copyClasses, lower/shapes/share ShareIndex and copyPlan) is one lowering every reader of it may read in place of its
+ * own: a copy the placement realized plainly, whose rows repeat, is never the class of one it realized `distinct`, which
+ * a fold counts (dense rotating 0xdf3498f0: count(*) read a closed relation's projection onto no column at its two rows,
+ * the plain copy a union's arm read).
+ */
+export const deliveredRows = (analysis: PhysicalAnalysis): ((node: RelNode) => string) =>
+	rowsOf.getOrInsertComputed(analysis, () => {
+		const numbers = new Map<string, number>()
+		const rows = new Fold<RelNode, string>(function* (node) {
+			if (deliversSet(analysis.of(node).props)) {
+				return "set"
+			}
+			const inputs: Array<string> = []
+			for (const input of edgesOf(node)) {
+				const delivered: string = yield input
+				inputs.push(delivered)
+			}
+			const text = `repeats(${inputs.join(" ")})`
+			return `repeats#${numbers.getOrInsertComputed(text, () => numbers.size)}`
+		})
+		return (node) => rows.of(node)
+	})
 
 /** No node's properties carried: every node is computed from its inputs'. */
 const noneKept: ReadonlyMap<RelNode, PhysicalProps> = new Map()

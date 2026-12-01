@@ -2217,7 +2217,7 @@ const compileAt = (
 	 */
 	const bound = new Map<ParamId, BoundCarrier>()
 	const sharing = new StatementSharing(
-		new ShareIndex(restated.ir.dag, templates, placed.facts.realization),
+		new ShareIndex(restated.ir.dag, templates, placed.facts),
 		optimizedDispatch(placed.facts, state).dispatch,
 		(node, cx, env, restriction) =>
 			node.kind === "Union"

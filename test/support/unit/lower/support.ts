@@ -1,5 +1,6 @@
 import type { Realization } from "#compiler/analysis/physical/props.ts"
 import type { NodeOf, RelKind, RelNode } from "#compiler/ir/rel.ts"
+import type { ShapeFacts } from "#compiler/lower/shapes/share/physical.ts"
 
 /**
  * Typed readers shared by the lowering tests: a value the test expects to be there, and a node of the kind the test
@@ -28,7 +29,11 @@ export const nodeOfKind = <K extends RelKind>(node: RelNode, kind: K): NodeOf<K>
 }
 
 /**
- * The realization of a DAG a share planning is tested on without a placement (lower/optimize/dedup): no node behind a
- * DISTINCT, so the planning reads none of them as read whole at each read (cte-policy readWhole) for it.
+ * The facts of a DAG a share planning is tested on without a placement (lower/optimize/dedup): no node behind a
+ * DISTINCT, so the planning reads none of them as read whole at each read (cte-policy readWhole) for it, and every
+ * node's rows a set (ShapeFacts rows), so two copies of one share key are one class, as one set delivered alike.
  */
-export const placedPlain = (): Realization => "plain"
+export const placedPlain: Pick<ShapeFacts, "realization" | "rows"> = {
+	realization: (): Realization => "plain",
+	rows: () => "set"
+}

@@ -1849,7 +1849,8 @@ const valueEqualities = (filter: NodeOf<"Filter">): ReadonlyArray<string> =>
 const ctePlan = (
 	dag: ValidDag,
 	reads: CteSubject,
-	realization: (node: RelNode) => Realization
+	realization: (node: RelNode) => Realization,
+	rows: (node: RelNode) => string
 ): {
 	readonly decided: ReadonlyArray<Decided>
 	readonly evaluations: Readonly<Record<NodeId, NodeId>>
@@ -1861,7 +1862,7 @@ const ctePlan = (
 	const perRow = reads === "query" ? readPerRow(d.order) : new Set<RelNode>()
 	const evaluations = evaluationsOf(d.order)
 	const holder = holderOf(d.order, evaluations, new Set(dag.roots), (node) => scopes.of(node).outer)
-	const classes = copyClasses(d, labels, scopes, feedback, realization)
+	const classes = copyClasses(d, labels, scopes, feedback, realization, rows)
 	const decided: Array<Decided> = []
 	for (const node of d.order) {
 		const references = classes.references(node)
@@ -1938,7 +1939,8 @@ interface CopyClasses {
  * The classes of copies a DAG holds (rule 3d): each node the policy may compute once, uncorrelated, read laterally by no
  * expression, off every recursion's feedback, and no scan inlined at each read (rule 4) but one read whole (readWhole),
  * classed by its share key (ir/dag-digest.ts ShareKeys), equal for two nodes exactly when they compute the same set at
- * the same parameters; its class's first node in the demand's order stands for it, and its class's reads are every
+ * the same parameters, and by the rows it delivers as realized (`rows`, analysis/physical deliveredRows), so the class's
+ * one lowering delivers every copy's rows, repeats included; its class's first node in the demand's order stands for it, and its class's reads are every
  * copy's. A query imports a sub-query once for each read of it, each import a copy of its own
  * (lower/shapes/share/statements.ts), so a node a statement reads at two imports is two nodes read once each: decided
  * per node, each was inlined, or, read twice in each, computed as a CTE of its own, edullm's sittingItem computing one
@@ -1956,7 +1958,8 @@ const copyClasses = (
 	labels: ReadonlyMap<NodeId, RelNode>,
 	scopes: Fold<RelNode, NodeScope>,
 	feedback: ReadonlySet<RelNode>,
-	realization: (node: RelNode) => Realization
+	realization: (node: RelNode) => Realization,
+	rows: (node: RelNode) => string
 ): CopyClasses => {
 	const outline = shareOutlines()
 	const candidates = d.order.filter(
@@ -1987,7 +1990,7 @@ const copyClasses = (
 		if (defined(shared.get(outline.of(node)), "a candidate's outline, counted") < 2) {
 			continue
 		}
-		const key = unwrap(keys.key(node))
+		const key = `${unwrap(keys.key(node))} ${rows(node)}`
 		keyOf.set(node, key)
 		firsts.getOrInsert(key, node)
 		reads.set(key, (reads.get(key) ?? 0) + d.references(node))
@@ -2005,40 +2008,33 @@ const copyClasses = (
 }
 
 /**
- * Each DAG's classes' first nodes under each realization (copyClassesOf), for as long as the DAG lives: one value for
- * every lowering of it under that realization.
+ * The realization and the rows of a lowering whose every node stands behind its set boundary, computed whole at each
+ * read (lower/conservative dispatch): `distinct` and a set at each.
  */
-const firstsOf = new WeakMap<
-	(node: RelNode) => Realization,
-	WeakMap<ValidDag, (node: RelNode) => RelNode>
->()
+const behindItsBoundary = (): Realization => "distinct"
+const everyRowsASet = (): string => "set"
+
+/** Each DAG's classes' first nodes behind their set boundaries (copyClassesOf), for as long as the DAG lives. */
+const firstsOf = new WeakMap<ValidDag, (node: RelNode) => RelNode>()
 
 /**
- * Each node's class of copies' first node (copyClasses, rule 3d), over `dag` whole, each node realized as `realization`
- * places it: the classes the CTE policy decides by, which a lowering that shares no node by the policy reads too, so a
- * copy is one shared node under one definition of the classes wherever a statement is printed (lower/conservative
- * dispatch, whose every node stands behind its set boundary).
+ * Each node's class of copies' first node (copyClasses, rule 3d), over `dag` whole, every node standing behind its set
+ * boundary, so every copy of a share key delivers its one set: the classes a lowering that shares no node by the policy
+ * reads (lower/conservative dispatch), so a copy is one shared node under one definition of the classes wherever a
+ * statement is printed.
  */
-export const copyClassesOf = (
-	dag: ValidDag,
-	realization: (node: RelNode) => Realization
-): ((node: RelNode) => RelNode) => {
-	const byDag = firstsOf.getOrInsertComputed(realization, () => new WeakMap())
-	const known = byDag.get(dag)
-	if (known !== undefined) {
-		return known
-	}
-	const d = analyzeDemand(dag, noPins)
-	const first = copyClasses(
-		d,
-		nodesByLabel(dag),
-		nodeScopes(),
-		feedbackReadsOf(nodeGraph, d.order),
-		realization
-	).first
-	byDag.set(dag, first)
-	return first
-}
+export const copyClassesOf = (dag: ValidDag): ((node: RelNode) => RelNode) =>
+	firstsOf.getOrInsertComputed(dag, () => {
+		const d = analyzeDemand(dag, noPins)
+		return copyClasses(
+			d,
+			nodesByLabel(dag),
+			nodeScopes(),
+			feedbackReadsOf(nodeGraph, d.order),
+			behindItsBoundary,
+			everyRowsASet
+		).first
+	})
 
 const cteRule = (strategy: Exclude<CteStrategy, "inline">): CertificateRule => `cte.${strategy}`
 
@@ -2357,12 +2353,13 @@ const holderOf = (
  */
 export const ctePolicyPass = (
 	reads: CteSubject,
-	realization: (node: RelNode) => Realization
+	realization: (node: RelNode) => Realization,
+	rows: (node: RelNode) => string
 ): Pass<LogicalQuery, CtePlannedQuery> => ({
 	name: "ctePolicy",
 	run: (query, ctx) =>
 		catchRefusal(() => {
-			const { decided, evaluations } = ctePlan(query.dag, reads, realization)
+			const { decided, evaluations } = ctePlan(query.dag, reads, realization, rows)
 			const decisions: Record<NodeId, CteDecision> = {}
 			for (const { node, decision } of decided) {
 				decisions[node.id] = decision

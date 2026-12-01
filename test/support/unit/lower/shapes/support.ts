@@ -148,6 +148,7 @@ export const conservativeShapeFacts = (overrides: Partial<ShapeFacts>): ShapeFac
 	realization: () => "distinct",
 	unique: () => undefined,
 	distinctFacts: () => false,
+	rows: () => "set",
 	keyedBy: () => undefined,
 	fixed: () => nothingFixed,
 	childUniquePerParent: () => ({ kind: "unproved" }),

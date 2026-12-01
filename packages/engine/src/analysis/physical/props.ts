@@ -115,3 +115,13 @@ export const keyAmong = (
 	props: PhysicalProps,
 	columns: Iterable<string>
 ): JustifiedKey | undefined => props.dependencies.keyAmong(columns)
+
+/**
+ * Whether the fragment's rows, as realized, are a set: proved unique on its whole heading, by its plain form's key or
+ * by its own duplicate elimination (`uniqueness`), or distinct facts by identity (`facts`). It is what a lowering spells
+ * the fragment's query by, a set (sql/ast.ts SetQuery) where it holds and an operand whose rows may repeat where it does
+ * not (lower/shapes plainRows), which the test kernel's verification reads off the statement
+ * (test/support/oracle/verify/rows.ts).
+ */
+export const deliversSet = (props: PhysicalProps): boolean =>
+	props.uniqueness.kind !== "none" || props.facts !== undefined

@@ -15,6 +15,7 @@ import {
 	restrictedByValues
 } from "#compiler/lower/optimize/cte-policy/index.ts"
 import { feedbackReadsOf, nodeGraph } from "#compiler/lower/optimize/demand/editor.ts"
+import type { ShapeFacts } from "#compiler/lower/shapes/share/physical.ts"
 import { columnType } from "#compiler/runtime/lower/columns.ts"
 
 /**
@@ -186,8 +187,9 @@ const drivenBy = (
  * where it stands (no CTE policy decision), correlated, of one column at least, more than a scan of one source, off
  * every recursion's feedback, read laterally by no expression and holding no node a holder outside it holds, whose
  * every outer column is an exact key read off one row of one driver, a node `once` holds or the statement's values
- * restrict, through steps, filters and projections; grouped by their positional forms, their realizations
- * (`realization`), their drivers' forms and realizations and the driver's column each place reads, each class of two
+ * restrict, through steps, filters and projections; grouped by their positional forms, their realizations and the
+ * rows they deliver as realized (`facts`), their drivers' forms, realizations and rows and the driver's column each
+ * place reads, each class of two
  * sites at least; classes highest first, none with a site under a site of a class taken before it, which that class's
  * one evaluation reads once. A node of no column is an existence test's right side, which its test reads where it
  * stands, per left row through the index its join columns request (lower/optimize/cte-policy rightPerLeftRow), and
@@ -198,7 +200,7 @@ export const copyPlan = (
 	order: ReadonlyArray<RelNode>,
 	cte: CtePlan,
 	once: ReadonlySet<RelNode>,
-	realization: (node: RelNode) => string
+	facts: Pick<ShapeFacts, "realization" | "rows">
 ): CopyPlan => {
 	const demand = analyzeDemand(dag, noPins)
 	const feedback = feedbackReadsOf(nodeGraph, demand.order)
@@ -228,7 +230,7 @@ export const copyPlan = (
 		restrictedByValues(node) ||
 		((node.kind === "Step" || node.kind === "Filter" || node.kind === "ProjectSet") &&
 			heldWhole(node.input))
-	/** Each class's sites, by its key: the copy's form and realization, its driver's, and each place's driver column. */
+	/** Each class's sites, by its key: the copy's form, realization and rows, its driver's, and each place's driver column. */
 	const groups = new Map<
 		string,
 		{ readonly driving: string; readonly sites: Array<CopyCandidate> }
@@ -282,12 +284,19 @@ export const copyPlan = (
 		}))
 		const driving = [
 			unwrap(digests.positional([driver], "copy drivers")).digest,
-			realization(driver),
+			facts.realization(driver),
+			facts.rows(driver),
 			driver.heading.map((c) => c.name).join(",")
 		].join(" ")
 		groups
 			.getOrInsertComputed(
-				[form.digest, realization(node), driving, places.map((p) => p.driver).join(",")].join(" "),
+				[
+					form.digest,
+					facts.realization(node),
+					facts.rows(node),
+					driving,
+					places.map((p) => p.driver).join(",")
+				].join(" "),
 				() => ({ driving, sites: [] })
 			)
 			.sites.push({ node, driver, outer: places })

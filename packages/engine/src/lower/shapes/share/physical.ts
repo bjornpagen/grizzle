@@ -1,4 +1,4 @@
-import type { PhysicalAnalysis } from "#compiler/analysis/physical/analyze.ts"
+import { deliveredRows, type PhysicalAnalysis } from "#compiler/analysis/physical/analyze.ts"
 import { consumerIn } from "#compiler/analysis/physical/consumers.ts"
 import type { Identification, Justification } from "#compiler/analysis/physical/fds.ts"
 import {
@@ -59,6 +59,11 @@ export interface ShapeFacts {
 	 * facts): a plain realization of it reads as a set of its sources' facts, never as a native key.
 	 */
 	readonly distinctFacts: (node: RelNode) => boolean
+	/**
+	 * The rows a node delivers as realized, past the set its share key names (analysis/physical deliveredRows): two
+	 * copies of one key are one class of copies, read through one lowering, only where these are equal too.
+	 */
+	readonly rows: (node: RelNode) => string
 	/**
 	 * The physical analysis's proof that `columns` determine a key of the node's rows, where they do: then one evaluation
 	 * of the node has at most one row per value of `columns`, and an order over them is total over it. A node that reads
@@ -127,6 +132,7 @@ export const shapeFactsFromPlan = (
 			return uniqueness.kind === "none" ? undefined : uniqueness
 		},
 		distinctFacts: (node) => propsOf(node).facts !== undefined,
+		rows: deliveredRows(analysis),
 		keyedBy: (node, columns) => keyedBy(propsOf(node), columns),
 		fixed: (node) => propsOf(node).fixed,
 		/**

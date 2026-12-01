@@ -46,6 +46,7 @@ import {
 	readAtKeys,
 	whole as wholeKeys
 } from "#compiler/lower/shapes/share/keys.ts"
+import type { ShapeFacts } from "#compiler/lower/shapes/share/physical.ts"
 import type { ColumnDef, Cte, FromSource, OperandSelect, Select } from "#compiler/sql/ast.ts"
 import { col, type DefinedCte, keyedSet, select, target } from "#compiler/sql/build.ts"
 import { carrierReading } from "#compiler/sql/carriers.ts"
@@ -117,13 +118,21 @@ export class ShareIndex {
 
 	/** Each node's realization, the placement's (lower/optimize/dedup), which tells a node read whole at each read. */
 	readonly #realization: (node: RelNode) => Realization
+	/** The rows each node delivers as realized (ShapeFacts rows), which every key holds beside its share key. */
+	readonly #rows: (node: RelNode) => string
 
 	/**
-	 * The index of `dag`, its share keys' templates read from `templates`, each node realized as `realization` places it.
+	 * The index of `dag`, its share keys' templates read from `templates`, each node realized as `facts` places it and
+	 * delivering the rows `facts` names.
 	 */
-	constructor(dag: ValidDag, templates: DagTemplates, realization: (node: RelNode) => Realization) {
+	constructor(
+		dag: ValidDag,
+		templates: DagTemplates,
+		facts: Pick<ShapeFacts, "realization" | "rows">
+	) {
 		this.dag = dag
-		this.#realization = realization
+		this.#realization = facts.realization
+		this.#rows = facts.rows
 		this.#demand = analyzeDemand(dag, noPins)
 		this.#feedback = feedbackReadsOf(nodeGraph, topoOrder(dag))
 		this.#scopes = nodeScopes()
@@ -229,9 +238,13 @@ export class ShareIndex {
 		return shareable
 	}
 
-	/** The share key of an eligible node (ir/dag-digest.ts ShareKeys); a DAG it cannot key is refused. */
+	/**
+	 * The share key of an eligible node (ir/dag-digest.ts ShareKeys), with the rows it delivers as realized (`#rows`): two
+	 * copies of one set are one key only where their lowerings deliver the same rows, repeats included, so a carrier or a
+	 * CTE holds what every reader's inline copy would deliver; a DAG it cannot key is refused.
+	 */
 	#shareKey(node: RelNode): string {
-		return unwrap(this.#shareKeys.key(node))
+		return `${unwrap(this.#shareKeys.key(node))} ${this.#rows(node)}`
 	}
 }
 

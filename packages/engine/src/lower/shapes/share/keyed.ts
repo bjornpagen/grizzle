@@ -36,7 +36,6 @@ import {
 } from "#compiler/lower/shapes/share/copies.ts"
 import {
 	atomsOf,
-	type FixedOf,
 	heldOnce,
 	type KeyAtom,
 	keyPlan,
@@ -50,6 +49,7 @@ import {
 	type WalkReach,
 	whole
 } from "#compiler/lower/shapes/share/keys.ts"
+import type { ShapeFacts } from "#compiler/lower/shapes/share/physical.ts"
 import { columnType } from "#compiler/runtime/lower/columns.ts"
 import {
 	type Cte,
@@ -116,14 +116,13 @@ export const noKeys: StatementKeys = {
  * The key sets of a query's DAG (keyPlan over its nodes, its roots whole): each node the CTE policy shares in the
  * statement's WITH (cte-policy CteDecision, statement scope) at its key set, each union or fold the statement lowers in
  * place at its own, and each class of copies it reads at several sites beside the rows that drive it (copies.ts
- * copyPlan), the physical analysis's fixings `fixed` equating a correlated read's columns, its `realization` telling
- * copies apart, and the rows a page's windows read per window row `paged` read at no key set (keys.ts PagedRead).
+ * copyPlan), the physical analysis's fixings (`facts` fixed) equating a correlated read's columns, its realizations and
+ * delivered rows (`facts` realization and rows) telling copies apart, and the rows a page's windows read per window row `paged` read at no key set (keys.ts PagedRead).
  */
 export const queryKeys = (
 	dag: ValidDag,
 	cte: CtePlan,
-	fixed: FixedOf,
-	realization: (node: RelNode) => string,
+	facts: Pick<ShapeFacts, "fixed" | "realization" | "rows">,
 	paged: ReadonlyArray<PagedRead>
 ): StatementKeys => {
 	const order = topoOrder(dag)
@@ -144,7 +143,7 @@ export const queryKeys = (
 		nodes: order,
 		roots: new Map(dag.roots.map((r) => [r, whole] as const)),
 		once,
-		fixed,
+		fixed: facts.fixed,
 		paged,
 		inputs: inputsOf,
 		height: (node) => place.get(node) ?? 0
@@ -161,7 +160,7 @@ export const queryKeys = (
 			once.flatMap((copies, i) => (plan.atValues[i] === true ? copies.map((node) => node.id) : []))
 		),
 		inPlace: plan.inPlace,
-		copies: copyPlan(dag, order, cte, new Set(once.flat()), realization)
+		copies: copyPlan(dag, order, cte, new Set(once.flat()), facts)
 	}
 }
 

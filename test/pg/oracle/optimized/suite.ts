@@ -10,8 +10,11 @@ import type {
 	Oracle
 } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Record, type Scope } from "effect"
+import { deliveredRows } from "#compiler/analysis/physical/analyze.ts"
+import { maxStringLength } from "#compiler/core/canonical.ts"
 import type { CertificateRule } from "#compiler/ir/certificate.ts"
-import { topoOrder } from "#compiler/ir/dag.ts"
+import { DagTemplates, ShareKeys } from "#compiler/ir/dag-digest.ts"
+import { nodeScopes, nodesByLabel, topoOrder } from "#compiler/ir/dag.ts"
 import { nativeEqualityKey, type OpId, type TypedLiteral } from "#compiler/ir/expr.ts"
 import { Fold } from "#compiler/ir/fold.ts"
 import {
@@ -80,6 +83,7 @@ export type OptimizedFeature =
 	| "correlated region"
 	| "take over a union"
 	| "a fold key correlated with two parent columns"
+	| "copies of one set delivering different rows"
 	| "relation parameter named from the dictionary"
 	| `plan node ${PlanNodeKind}`
 	| `plan ${PlanLabelText} under ${PlanLabelText}`
@@ -188,6 +192,36 @@ const foldsKeyTwice = (attach: NodeOf<"Attach">): boolean => {
 }
 
 /**
+ * Whether two copies of one set, of one share key (ir/dag-digest.ts ShareKeys), deliver different rows as the optimized
+ * artifact realizes them (analysis/physical deliveredRows): one realized plainly, its rows repeating, the other behind
+ * a DISTINCT a fold counts, which one class of copies read through one lowering would deliver alike (cte-policy
+ * copyClasses).
+ */
+const copiesApart = (program: DifferentialOutcome["optimizedProgram"]): boolean => {
+	const dag = program.query.dag
+	const labels = nodesByLabel(dag)
+	const scopes = nodeScopes()
+	const keys = new ShareKeys(
+		() => labels,
+		maxStringLength,
+		(node) => scopes.of(node).outer.size === 0,
+		new DagTemplates("derivation")
+	)
+	const rows = deliveredRows(program.plan.analysis)
+	const delivered = new Map<string, Set<string>>()
+	for (const node of topoOrder(dag)) {
+		if (scopes.of(node).outer.size > 0) {
+			continue
+		}
+		const key = keys.key(node)
+		if (key.ok) {
+			delivered.getOrInsertComputed(key.value, () => new Set()).add(rows(node))
+		}
+	}
+	return Arr.some([...delivered.values()], (apart) => apart.size > 1)
+}
+
+/**
  * The features of one outcome: the certificate rules it rests on, the optimized forms that ran,
  * fused and pipelined attachments, heading groups, computed terms, whether the baseline delivered any row, a fold the
  * DAG the optimized statements lower attaches by a key it pairs with two parent columns (foldsKeyTwice), a relation
@@ -248,6 +282,9 @@ const outcomeFeatures = (o: DifferentialOutcome): ReadonlyArray<OptimizedFeature
 		)
 	) {
 		features.add("a fold key correlated with two parent columns")
+	}
+	if (copiesApart(o.optimizedProgram)) {
+		features.add("copies of one set delivering different rows")
 	}
 	if (
 		Arr.some(
