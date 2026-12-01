@@ -159,7 +159,6 @@ const readerContent = (role: ServableRole): ReaderContent => {
  */
 interface RoleReader {
 	readonly content: ReaderContent
-	readonly input: ParsedRole
 	readonly artifacts: Result.Result<SchemaArtifacts, CompileError>
 	readonly compiled: Map<
 		unknown,
@@ -188,7 +187,6 @@ export class ReadCompiles {
 		}
 		const reader: RoleReader = {
 			content,
-			input: role.input,
 			artifacts: roleArtifacts(
 				{ ...role.named, owned: { ...role.named.owned, writes: new Map<string, OwnedWrite>() } },
 				base
@@ -200,9 +198,13 @@ export class ReadCompiles {
 	}
 }
 
-/** `query` compiled for `request` over `reader`'s artifacts, once for the reader (RoleReader `compiled`). */
+/**
+ * `query` compiled for `request` over `reader`'s artifacts, once for the reader (RoleReader `compiled`), as a program of
+ * the role `role` names: a query is built over its own role, which a reader shared by roles of one content compiles it
+ * under, so a query over any of them is a program of the role it runs on.
+ */
 const readerCompile =
-	(reader: RoleReader): ReadCompile =>
+	(reader: RoleReader, role: ParsedRole): ReadCompile =>
 	(query, request) => {
 		const known = reader.compiled.getOrInsertComputed(query, () => [])
 		const kept = known.find((k) => sameContent(k.request, request))
@@ -211,7 +213,7 @@ const readerCompile =
 		}
 		const read = Result.flatMap(reader.artifacts, (artifacts) =>
 			Result.flatMap(queryInput(query), (input) =>
-				Result.map(templateFor(input, reader.input, artifacts, request), (compiled) => ({
+				Result.map(templateFor(input, role, artifacts, request), (compiled) => ({
 					compiled,
 					artifacts
 				}))
@@ -297,7 +299,7 @@ export const loginReads = (
 		if (!running.ok) {
 			return Result.err({ role: name, program: undefined, error: running.error })
 		}
-		const compile = readerCompile(compiles.readerOf(role, base))
+		const compile = readerCompile(compiles.readerOf(role, base), role.input)
 		const reads = new Map<string, CompiledRead>()
 		for (const member of running.value) {
 			if (member.kind === "changeSet") {
