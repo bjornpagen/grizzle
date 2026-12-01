@@ -1,4 +1,4 @@
-import type * as Result from "@bjornpagen/grizzle-text/base/result"
+import * as Result from "@bjornpagen/grizzle-text/base/result"
 import {
 	AllenReading,
 	allenExpr,
@@ -9,8 +9,9 @@ import {
 } from "#compiler/check/allen.ts"
 import { catchRefusal } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+import { topoOrder } from "#compiler/ir/dag.ts"
 import { exprClosure, type ScalarExpr } from "#compiler/ir/expr.ts"
-import type { RootedDag } from "#compiler/ir/rel.ts"
+import type { RelDag, RootedDag } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { DagEditor } from "#compiler/lower/optimize/demand/editor.ts"
 import { nativeOp } from "#compiler/scalar/compute/registry.ts"
@@ -116,6 +117,20 @@ const endpointPredicates = (roots: ReadonlyArray<ScalarExpr>): number => {
 }
 
 /**
+ * Whether a filter of `dag` states an endpoint comparison or membership between two ranges: what every normalization
+ * rewrites (allenNormal), so a DAG whose filters state none is in Allen normal form as it stands, and its normal form
+ * builds no editor.
+ */
+const statesEndpoint = (dag: RelDag): boolean => {
+	const reading = new AllenReading()
+	return topoOrder(dag).some(
+		(node) =>
+			node.kind === "Filter" &&
+			exprClosure([node.pred]).some((e) => reading.leaf(e)?.endpoint === true)
+	)
+}
+
+/**
  * `pred` in Allen normal form over the editor's DAG, or undefined where it is in normal form already: a rewrite that
  * leaves as many endpoint predicates as it found changes nothing a reader of the filter sees.
  *
@@ -155,6 +170,10 @@ export const allenNormal = (editor: DagEditor, pred: ScalarExpr): ScalarExpr | u
  * query, whose optimized lowering puts every filter in this form first.
  */
 export const allenNormalDag = (dag: RootedDag): Result.Result<RootedDag, CompileError> =>
+	statesEndpoint(dag) ? normalizedDag(dag) : Result.ok(dag)
+
+/** allenNormalDag over a DAG one of whose filters states an endpoint predicate (statesEndpoint). */
+const normalizedDag = (dag: RootedDag): Result.Result<RootedDag, CompileError> =>
 	catchRefusal(() => {
 		const editor = new DagEditor(dag)
 		for (const cell of editor.topoOrder()) {
