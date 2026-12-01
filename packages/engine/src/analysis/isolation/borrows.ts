@@ -18,10 +18,11 @@
  *   an insert-only relation, a key across units such as a UNIQUE over no unit field, is decided by PostgreSQL's unique
  *   check whatever unit a writer holds, and a relation no role writes changes under no call. It
  *   binds the key by bindings the call holds before its first snapshot (core/certificate.ts KeySite `bound`), a stored
- *   row's field bound to one among them; or by the fields of the row one other read of its body finds, a positive
- *   point lookup at a whole declared key bound so: of an immutable fact or a relation no role writes (`learned`), or of
- *   a unit's rows at that unit's whole key (`held`), the call borrowing that unit shared there too, before the unit the
- *   lookup keys. A
+ *   row's field bound to one among them; or by the fields of the row one other read finds, in its body or a query CTE's
+ *   its body reads (facts.ts Binding `stored` `uses`), a positive point lookup at a whole declared key bound so, or by
+ *   the columns of rows such lookups find in turn (a chain, core/certificate.ts FoundKey): of an immutable fact or a
+ *   relation no role writes (`learned`), or of a unit's rows at that unit's whole key (`held`), the call borrowing that
+ *   unit shared there too, before the unit the lookup keys. A
  *   read of the call's own rows, of a relation no role writes, an arbitration and a read of a row an arbitration
  *   fixed are sealed (certify.ts ReadSeal). Outside every unit, a positive whole-key or counted read of an
  *   insert-only relation is an immutable fact, gated (below), its key bound to values the call holds once before its
@@ -49,8 +50,9 @@
  * Every site a member reads, writes or checks takes a borrow, needs none, or is a fault (BorrowFault): memberBorrows
  * is total, so a write's compile places the borrows it proves and certification reports every fault, grouped by cause.
  * The order every call takes its locks in, over every member's borrows (core/certificate.ts LockOrder), is the least
- * by name of those that rank each lock a call borrows in flight before each it borrows at the judge, and each held
- * site's `under` before the lock it keys (lockOrder); an installation whose members need a cycle has none.
+ * by name of those that rank each lock a call borrows in flight before each it borrows at the judge, and the `under`
+ * of each held lookup a site reads, its own and each its key is found by in turn, before the lock it keys
+ * (lockOrder); an installation whose members need a cycle has none.
  */
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
@@ -91,10 +93,12 @@ import type { Witness, WitnessOccurrence } from "#compiler/analysis/theory/query
 import type {
 	Borrow,
 	BorrowLock,
+	FoundKey,
 	KeyField,
 	KeySite,
 	KeySource,
-	LockOrder
+	LockOrder,
+	LookupSite
 } from "#compiler/core/certificate.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
@@ -291,8 +295,10 @@ const storedRead = (
  * What one field a read binds holds the unit key field at, from the body the read stands in (`reads`): a binding the call
  * holds before its first snapshot (KeySource) or a constant, a stored row's field bound to one included, as the
  * equality makes it the same value; or the field of the row another read of the statement finds (`lookup`), in its body
- * or a query CTE's it reaches (storedRead); none for any other. A constant keys no lock (KeySource holds none), so a unit
- * key it binds is a key no site holds.
+ * or a query CTE's it reaches (storedRead), the earliest such: where that row's field is bound in turn to another row's,
+ * that row's, as the equality makes it the same value, the reads `seen` on the way apart, which closes a cycle of stored
+ * bindings; none for any other. A constant keys no lock (KeySource holds none), so a unit key it binds is a key no site
+ * holds.
  */
 type FieldAt =
 	| { readonly kind: "source"; readonly source: KeySource }
@@ -302,7 +308,8 @@ type FieldAt =
 const fieldAt = (
 	reach: Reach,
 	reads: ReadonlyArray<ReadFact>,
-	by: FieldBinding["by"]
+	by: FieldBinding["by"],
+	seen: ReadonlySet<ReadFact>
 ): FieldAt | undefined => {
 	switch (by.kind) {
 		case "param":
@@ -313,23 +320,21 @@ const fieldAt = (
 			return { kind: "constant" }
 		case "stored": {
 			const lookup = storedRead(reach, reads, by)
-			if (lookup === undefined) {
+			if (lookup === undefined || seen.has(lookup.read)) {
 				return undefined
 			}
 			const learned = lookup.read.group?.bound.find((b) => b.field === by.field)?.by
-			return learned !== undefined && (isKeySource(learned) || learned.kind === "constant")
-				? fieldAt(reach, lookup.reads, learned)
-				: { kind: "lookup", lookup, field: by.field }
+			const earlier =
+				learned === undefined
+					? undefined
+					: fieldAt(reach, lookup.reads, learned, new Set([...seen, lookup.read]))
+			return earlier ?? { kind: "lookup", lookup, field: by.field }
 		}
 		case "own":
 		case "proposed":
 			return undefined
 	}
 }
-
-/** Whether a binding is one the call holds before its first snapshot. */
-const isKeySource = (by: FieldBinding["by"]): by is KeySource =>
-	by.kind === "param" || by.kind === "context" || by.kind === "input"
 
 /**
  * Whether a field a read binds takes one value for the call before its first snapshot (fieldAt): a parameter, a
@@ -342,7 +347,7 @@ const onceAt = (
 	reads: ReadonlyArray<ReadFact>,
 	by: FieldBinding["by"]
 ): boolean => {
-	const field = fieldAt(reach, reads, by)
+	const field = fieldAt(reach, reads, by, new Set())
 	if (field === undefined) {
 		return false
 	}
@@ -352,7 +357,7 @@ const onceAt = (
 	if (field.kind === "source") {
 		return field.source.kind !== "input"
 	}
-	return lookupSite(at, field.lookup, [field.field])?.kind === "learned"
+	return lookupSite(at, reach, field.lookup, [field.field], new Set())?.kind === "learned"
 }
 
 /**
@@ -423,11 +428,29 @@ const groupText = (
 	return `${read.relation}(${bound.join(",")})`
 }
 
-/** The fields of a read bound to bindings the call holds before its first snapshot, each with its source. */
-const sourcesOf = (read: ReadFact): ReadonlyArray<KeyField> =>
-	(read.group?.bound ?? []).flatMap((b) =>
-		isKeySource(b.by) ? [{ field: b.field, source: b.by }] : []
-	)
+/**
+ * What the call holds a field a lookup binds at, from the body the lookup stands in (`reads`): a binding it holds
+ * before its first snapshot (KeySource), a stored row's field bound to one included (fieldAt); or the column of the row
+ * another point lookup finds at a key site of its own (FoundKey), in turn (lookupSite), the lookups `seen` on the way
+ * to it apart, which closes a cycle of stored bindings; none for a constant, which keys no lock, or any other.
+ */
+const keyValue = (
+	at: BorrowInstallation,
+	reach: Reach,
+	reads: ReadonlyArray<ReadFact>,
+	by: FieldBinding["by"],
+	seen: ReadonlySet<ReadFact>
+): KeySource | FoundKey | undefined => {
+	const field = fieldAt(reach, reads, by, seen)
+	if (field === undefined || field.kind === "constant") {
+		return undefined
+	}
+	if (field.kind === "source") {
+		return field.source
+	}
+	const site = lookupSite(at, reach, field.lookup, [field.field], seen)
+	return site === undefined ? undefined : { kind: "found", site, column: field.field }
+}
 
 /** A read of a stored relation, and the reads of the body it stands in. */
 interface SiteRead {
@@ -450,7 +473,9 @@ const siteOf = (member: MemberFacts, p: PlacedRead): SiteRead => {
  * holds (`bound`); or each bound to the field of the row one other read finds (storedRead) at a whole declared key it
  * binds to such bindings alone, a point lookup, `learned` where that row is an immutable fact or of a relation no role
  * writes, `held` where it is a unit's row the lookup binds the unit's whole key of, which the call so borrows; else the
- * key fields it leaves.
+ * key fields it leaves. A lookup read under the very unit it keys, its own or one its key is found by (heldWithin), is
+ * no site: the call would take that unit at a key it learns only under the unit at another, an order no call can keep
+ * (lockOrder's cycle of one), so the read leaves its key.
  */
 const keyOf = (
 	at: BorrowInstallation,
@@ -460,7 +485,10 @@ const keyOf = (
 ): KeyBinding => {
 	const fields = mapNonEmpty(place.fields, (f) => {
 		const bound = site.read.group?.bound.find((b) => b.field === f.field)
-		return { ...f, at: bound === undefined ? undefined : fieldAt(reach, site.reads, bound.by) }
+		return {
+			...f,
+			at: bound === undefined ? undefined : fieldAt(reach, site.reads, bound.by, new Set())
+		}
 	})
 	const missing = fields.flatMap((f) => (f.at === undefined ? [f.field] : []))
 	if (isNonEmpty(missing)) {
@@ -479,11 +507,14 @@ const keyOf = (
 		lookups.every((l) => l.lookup.read === lookups[0].lookup.read)
 			? lookupSite(
 					at,
+					reach,
 					lookups[0].lookup,
-					mapNonEmpty(lookups, (l) => l.field)
+					mapNonEmpty(lookups, (l) => l.field),
+					new Set()
 				)
 			: undefined
-	return learned === undefined
+	return learned === undefined ||
+		heldWithin(learned).some((h) => h.under.kind === "unit" && h.under.unit === place.unit)
 		? { kind: "missing", fields: heldBy(place) }
 		: { kind: "site", site: learned }
 }
@@ -493,16 +524,27 @@ const keyOf = (
  * unit's whole key of, whatever its mode, since no other call changes that row while the call holds the unit; `learned`
  * of an immutable fact or a relation no role writes, read positively where every probe above it is neutral (its base
  * mode), as the gate holds such a fact, the lookup's own placement judging whether they are; none where it binds no
- * whole declared key to bindings the call holds, or its row may change while the call holds no borrow of it.
+ * whole declared key to what the call holds (keyValue: bindings, or the columns of rows other lookups find at key sites
+ * of their own, a chain of lookups, each row fixed once the borrows before it are taken), or its row may change while
+ * the call holds no borrow of it. `seen` are the lookups a chain has passed through to it, none of which it reads again.
  */
 const lookupSite = (
 	at: BorrowInstallation,
+	reach: Reach,
 	lookup: SiteRead,
-	columns: NonEmptyReadonlyArray<string>
-): KeySite | undefined => {
+	columns: NonEmptyReadonlyArray<string>,
+	seen: ReadonlySet<ReadFact>
+): LookupSite | undefined => {
+	if (seen.has(lookup.read)) {
+		return undefined
+	}
+	const within = new Set([...seen, lookup.read])
 	const relation = lookup.read.relation
 	const facts = at.relations.get(relation)
-	const bound = sourcesOf(lookup.read)
+	const bound = (lookup.read.group?.bound ?? []).flatMap((b): ReadonlyArray<KeyField> => {
+		const source = keyValue(at, reach, lookup.reads, b.by, within)
+		return source === undefined ? [] : [{ field: b.field, source }]
+	})
 	const declared =
 		facts === undefined
 			? undefined
@@ -580,9 +622,11 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			held.mode = "exclusive"
 		}
 		held.keys.set(siteText(site), site)
-		const under = site.kind === "held" ? at.units.get(site.relation) : undefined
-		if (site.kind === "held" && under !== undefined) {
-			take(under.unit, "shared", { kind: "bound", fields: siteUnder(site, under) })
+		for (const lookup of heldWithin(site)) {
+			const under = at.units.get(lookup.relation)
+			if (under !== undefined) {
+				take(under.unit, "shared", { kind: "bound", fields: siteUnder(lookup, under) })
+			}
 		}
 	}
 	/** The unit keys a statement's reads of a relation bind, for its writes of that relation. */
@@ -682,11 +726,23 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 	return { borrows, faults: distinctFaults(faults) }
 }
 
+/**
+ * The held lookups a key site reads (KeySite `held`): itself where it is one, and each a lookup its key's found columns
+ * are read from (FoundKey) reads, in turn; each is read under its own unit's borrow, which the call so takes too.
+ */
+const heldWithin = (site: KeySite): ReadonlyArray<HeldSite> => {
+	const key = site.kind === "bound" ? site.fields : site.kind === "delta" ? [] : site.key
+	return [
+		...(site.kind === "held" ? [site] : []),
+		...key.flatMap((k) => (k.source.kind === "found" ? heldWithin(k.source.site) : []))
+	]
+}
+
+/** A held key site (KeySite `held`). */
+type HeldSite = Extract<KeySite, { readonly kind: "held" }>
+
 /** The key of `under` a held site's lookup binds: each of its unit's key fields with the lookup's source for it. */
-const siteUnder = (
-	site: Extract<KeySite, { readonly kind: "held" }>,
-	under: UnitPlace
-): NonEmptyReadonlyArray<KeyField> =>
+const siteUnder = (site: HeldSite, under: UnitPlace): NonEmptyReadonlyArray<KeyField> =>
 	mapNonEmpty(under.fields, (f) => {
 		const source = site.key.find((k) => k.field === f.field)?.source
 		if (source === undefined) {
@@ -711,7 +767,12 @@ const siteText = (site: KeySite): string => {
 
 /** A key's canonical text. */
 const keyText = (key: ReadonlyArray<KeyField>): string =>
-	key.map(({ field, source }) => `${field}=${bindingText(source)}`).join(",")
+	key
+		.map(
+			({ field, source }) =>
+				`${field}=${source.kind === "found" ? `found ${siteText(source.site)}.${source.column}` : bindingText(source)}`
+		)
+		.join(",")
 
 /** A lock's name, which orders the locks of a member and breaks the ties of LockOrder. */
 export const lockName = (lock: BorrowLock): string =>
@@ -748,7 +809,7 @@ const edgesOf = (by: MemberAt, borrows: ReadonlyArray<Borrow>): ReadonlyArray<Or
 	),
 	...borrows.flatMap((b) =>
 		b.keys.flatMap((site): ReadonlyArray<OrderEdge> =>
-			site.kind === "held" ? [{ from: site.under, to: b.lock, by, why: "under" }] : []
+			heldWithin(site).map((held) => ({ from: held.under, to: b.lock, by, why: "under" }))
 		)
 	)
 ]

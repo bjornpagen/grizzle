@@ -1,14 +1,16 @@
 /**
  * The lock order (analysis/isolation/borrows.ts lockOrder) over drawn members' borrows: up to three members, each
  * borrowing up to three of the units A, B and C and the series lock of R, in flight or at the judge, each borrow keying
- * up to two sites, each bound to a parameter or held under one of those locks.
+ * up to two sites, each bound to a parameter or held under one of those locks, at the parameter or at the column of
+ * the row another held lookup finds (core/certificate.ts FoundKey).
  *
  * Oracle: the order restated over the drawn borrows and found by trying every order of their locks
  * (lock-order.fixtures.ts expectedOf): where some order puts each edge's first lock before its second, the code's order
  * is the least of them by name, place by place; where none does, the code returns one cycle of those edges in its
  * order, each the edge the first member that needs it states.
  *
- * Features: an order with no edge, a flight lock before a judge lock, a held site's lock before the lock it keys, a tie
+ * Features: an order with no edge, a flight lock before a judge lock, a held site's lock before the lock it keys, a found
+ * key's lookup's lock before the lock it keys, a tie
  * broken by name, a lock only a held site names, a cycle of one, and a cycle of several locks.
  */
 
@@ -33,6 +35,7 @@ export const theLockOrderIsTheLeastByNameOfTheOrdersTheMembersBorrowsNeedOrOneCy
 			"an order with no edge",
 			"a flight lock before a judge lock",
 			"a held site's lock before the lock it keys",
+			"a found key's lookup's lock before the lock it keys",
 			"a tie broken by name",
 			"a lock only a held site names",
 			"a cycle of one",
@@ -81,9 +84,16 @@ export const theLockOrderIsTheLeastByNameOfTheOrdersTheMembersBorrowsNeedOrOneCy
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original:
-					'\t\t\tsite.kind === "held" ? [{ from: site.under, to: b.lock, by, why: "under" }] : []\n',
+					'\t\t\theldWithin(site).map((held) => ({ from: held.under, to: b.lock, by, why: "under" }))\n',
 				replacement: "\t\t\t[]\n",
 				why: "A held site's lock ranked anywhere: a call reads the key it learns under a lock it takes only later, so the key moves before it is locked."
+			},
+			{
+				file: "packages/engine/src/analysis/isolation/borrows.ts",
+				original:
+					'\t\t...key.flatMap((k) => (k.source.kind === "found" ? heldWithin(k.source.site) : []))\n',
+				replacement: "",
+				why: "A held lookup a key is found by ranked anywhere: the call reads the row whose column keys the lookup under a lock it takes only later, so the found key moves before the lookup's own lock is taken (a chain of lookups, as qti-pie's ledger reads Package content at the package a learner's item session found at its stage holds)."
 			}
 		]
 	})

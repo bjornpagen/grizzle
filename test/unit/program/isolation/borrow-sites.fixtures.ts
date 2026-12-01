@@ -7,7 +7,11 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { boolean, element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
-import { type MemberBorrows, memberBorrows } from "#compiler/analysis/isolation/borrows.ts"
+import {
+	type BorrowFault,
+	type MemberBorrows,
+	memberBorrows
+} from "#compiler/analysis/isolation/borrows.ts"
 import type { Borrow } from "#compiler/core/certificate.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
 import { borrowInstallationOf } from "#compiler/program/isolation/borrows.ts"
@@ -32,18 +36,25 @@ import { changeLogin } from "#test/support/change-login.ts"
 
 /**
  * A case: a learner's answer in a sitting, its session a row of the learner's unit (keyed by child first) or a fact
- * outside every unit (keyed by stage first); or metis's operator permission (MR-OPS-GAPS G5), a grant read at the person
- * the signed-in clerk's account holds.
+ * outside every unit (keyed by stage first); the answer in the learner's current stage (`current`), its session read at
+ * the stage another row of the learner's unit holds, a chain of two lookups; a learner's answer at its buddy's score
+ * (`buddy`), the score read at the child another row of the learner's unit holds, which no call can lock in order; or
+ * metis's operator permission
+ * (MR-OPS-GAPS G5), a grant read at the person the signed-in clerk's account holds.
  */
 export type Case =
 	| { readonly kind: "sitting"; readonly session: (typeof SESSIONS)[number] }
+	| { readonly kind: "current" }
+	| { readonly kind: "buddy" }
 	| { readonly kind: "grant" }
 
 /** Where a sitting's session sits: under the learner's unit, keyed by child first, or outside every unit. */
 const SESSIONS = ["under Learner", "outside every unit"] as const
 
 export const caseGen: Gen<Case> = (s) =>
-	s.draw(boolean) ? { kind: "grant" } : { kind: "sitting", session: s.draw(element(SESSIONS)) }
+	s.draw(boolean)
+		? s.draw(element([{ kind: "grant" }, { kind: "current" }, { kind: "buddy" }] as const))
+		: { kind: "sitting", session: s.draw(element(SESSIONS)) }
 
 /** A child's unit, and a package's. */
 const Learner = unit("Learner", { child: int4 })
@@ -92,6 +103,95 @@ const sittingValue = (session: (typeof SESSIONS)[number]) => {
 }
 
 /**
+ * The current stage's login: TestSession (child, stage, package) under Learner, keyed by child first, and Current
+ * (child, stage), the stage a learner is in, under Learner, keyed by child, both inserted by an enrolment; Node and
+ * Attempt as a sitting's. The learner's `answer` inserts Attempt at its child, its current stage and its path, where
+ * that stage's package holds the document: a read of Node at the package the read of TestSession at (child, the stage
+ * the read of Current at child finds) finds, qti-pie's ledger's Package content read at a package learned through a
+ * chain of the learner's rows.
+ */
+const currentValue = () => {
+	const TestSession = relation("TestSession", { child: int4, stage: int4, package: int4 }, [
+		"child",
+		"stage"
+	])
+	const Current = relation("Current", { child: int4, stage: int4 }, ["child"])
+	const Node = relation("Node", { package: int4, path: int4 }, ["package", "path"])
+	const Attempt = relation("Attempt", { child: int4, stage: int4, path: int4 }, [
+		"child",
+		"stage",
+		"path"
+	])
+	const Sitting = schema("Current", [TestSession, Current, Node, Attempt], [Learner, Package])
+	const author = role(Sitting, "author", { Node }, { insert: ["Node"] })
+	const enrolment = role(
+		Sitting,
+		"enrolment",
+		{ TestSession, Current },
+		{ insert: ["TestSession", "Current"] }
+	)
+	const learner = role(
+		Sitting,
+		"learner",
+		{ TestSession, Current, Node, Attempt },
+		{ insert: ["Attempt"] }
+	)
+	const l = learner.relations
+	const answer = ChangeSet.empty(learner).insert(
+		l.Attempt,
+		query(learner).rule((r) => {
+			const child = r.param("child", int4)
+			const path = r.param("path", int4)
+			const { stage } = v(l.Current, "c")
+			const { package: pkg } = v(l.TestSession, "s")
+			return r
+				.match(l.Current, { child, stage })
+				.match(l.TestSession, { child, stage, package: pkg })
+				.match(l.Node, { package: pkg, path })
+				.find({ child, stage, path })
+		})
+	)
+	return login(Sitting, "app", [author, enrolment, learner], {
+		workload: [workload(learner, { answer })]
+	})
+}
+
+/**
+ * The buddy's login: Buddy (child, buddy), the learner each learner is paired with, and Score (child, score), each under
+ * Learner keyed by child, inserted by an enrolment; Attempt as a sitting's. The learner's `answer` inserts Attempt at its
+ * child, stage and path where its buddy holds a score: a read of Score at the child the read of Buddy at the learner's
+ * child finds, a Learner row keying Learner at another key.
+ */
+const buddyValue = () => {
+	const Buddy = relation("Buddy", { child: int4, buddy: int4 }, ["child"])
+	const Score = relation("Score", { child: int4, score: int4 }, ["child"])
+	const Attempt = relation("Attempt", { child: int4, stage: int4, path: int4 }, [
+		"child",
+		"stage",
+		"path"
+	])
+	const Pairs = schema("Buddy", [Buddy, Score, Attempt], [Learner])
+	const enrolment = role(Pairs, "enrolment", { Buddy, Score }, { insert: ["Buddy", "Score"] })
+	const learner = role(Pairs, "learner", { Buddy, Score, Attempt }, { insert: ["Attempt"] })
+	const l = learner.relations
+	const answer = ChangeSet.empty(learner).insert(
+		l.Attempt,
+		query(learner).rule((r) => {
+			const child = r.param("child", int4)
+			const { buddy } = v(l.Buddy, "b")
+			const { score } = v(l.Score, "s")
+			return r
+				.match(l.Buddy, { child, buddy })
+				.match(l.Score, { child: buddy, score })
+				.find({ child, stage: score, path: r.param("path", int4) })
+		})
+	)
+	return login(Pairs, "app", [enrolment, learner], {
+		workload: [workload(learner, { answer })]
+	})
+}
+
+/**
  * metis's operator permission as MR-OPS-GAPS's mini repro states it: Account (clerk → person) and Grant (person,
  * program), which an admin inserts; Origin (number, origin) contained in Item (number); and `plain`'s `assignPlain`,
  * inserting Origin from its parameters where the signed-in clerk's account's person holds the grant "assign": a read of
@@ -132,10 +232,18 @@ const grantValue = () => {
 }
 
 /** The role and member each case proves. */
-const provedOf = (c: Case) =>
-	c.kind === "sitting"
-		? { value: sittingValue(c.session), role: "learner", member: "answer" }
-		: { value: grantValue(), role: "plain", member: "assignPlain" }
+const provedOf = (c: Case) => {
+	switch (c.kind) {
+		case "sitting":
+			return { value: sittingValue(c.session), role: "learner", member: "answer" }
+		case "current":
+			return { value: currentValue(), role: "learner", member: "answer" }
+		case "buddy":
+			return { value: buddyValue(), role: "learner", member: "answer" }
+		case "grant":
+			return { value: grantValue(), role: "plain", member: "assignPlain" }
+	}
+}
 
 /**
  * The case's member's proof under the borrow rules, one for each variant its flight sends, over the installation its
@@ -161,40 +269,87 @@ const childAt = { field: "child", source: { kind: "param", name: "child" } } as 
 const stageAt = { field: "stage", source: { kind: "param", name: "stage" } } as const
 
 /**
+ * The faults the rules prove of a case's member, each by its kind, relation and the key fields it leaves (the oracle):
+ * the buddy's score read at the child the learner's Buddy row holds, a lookup under the very unit it keys, which no call
+ * can take in order, leaves Score's child; no other case faults.
+ */
+export const faultsOf = (c: Case): ReadonlyArray<string> =>
+	c.kind === "buddy" ? ["key Score child"] : []
+
+/** A fault as faultsOf names it. */
+export const faultText = (f: BorrowFault): string =>
+	`${f.kind} ${f.relation}${f.kind === "key" ? ` ${Arr.join(f.missing, ",")}` : ""}`
+
+/** The learner's current stage, read at its child under Learner: a held lookup whose stage keys its session. */
+const currentStageAt = {
+	field: "stage",
+	source: {
+		kind: "found",
+		site: {
+			kind: "held",
+			relation: "Current",
+			key: [childAt],
+			columns: ["stage"],
+			under: { kind: "unit", unit: "Learner" }
+		},
+		column: "stage"
+	}
+} as const
+
+/**
  * The borrows the rules prove of a case's member (the oracle), restated apart from the code: the learner's answer
  * borrows Learner exclusively at its child and Package shared at the package its session holds, the session's row read
- * at (child, stage), held under Learner where the session sits in it, learned where it is a fact outside every unit;
- * the operator's permission read borrows nothing, every relation it reads an immutable fact outside every unit.
+ * at (child, stage), held under Learner where the session sits in it, learned where it is a fact outside every unit,
+ * its stage the call's or, in its current stage, the stage the learner's Current row holds, itself held under Learner
+ * at the child, so the session is read at a found key; the operator's permission read borrows nothing, every relation it
+ * reads an immutable fact outside every unit.
  */
 export const expectedOf = (c: Case): ReadonlyArray<Borrow> =>
 	c.kind === "grant"
 		? []
-		: [
-				{
-					lock: { kind: "unit", unit: "Learner" },
-					mode: "exclusive",
-					at: "flight",
-					keys: [{ kind: "bound", fields: [childAt] }]
-				},
-				{
-					lock: { kind: "unit", unit: "Package" },
-					mode: "shared",
-					at: "flight",
-					keys: [
-						c.session === "under Learner"
-							? {
-									kind: "held",
-									relation: "TestSession",
-									key: [childAt, stageAt],
-									columns: ["package"],
-									under: { kind: "unit", unit: "Learner" }
-								}
-							: {
-									kind: "learned",
-									relation: "TestSession",
-									key: [stageAt, childAt],
-									columns: ["package"]
-								}
-					]
-				}
-			]
+		: c.kind === "buddy"
+			? [
+					{
+						lock: { kind: "unit", unit: "Learner" },
+						mode: "exclusive",
+						at: "flight",
+						keys: [{ kind: "bound", fields: [childAt] }]
+					}
+				]
+			: [
+					{
+						lock: { kind: "unit", unit: "Learner" },
+						mode: "exclusive",
+						at: "flight",
+						keys: [{ kind: "bound", fields: [childAt] }]
+					},
+					{
+						lock: { kind: "unit", unit: "Package" },
+						mode: "shared",
+						at: "flight",
+						keys: [
+							c.kind === "current"
+								? {
+										kind: "held",
+										relation: "TestSession",
+										key: [childAt, currentStageAt],
+										columns: ["package"],
+										under: { kind: "unit", unit: "Learner" }
+									}
+								: c.session === "under Learner"
+									? {
+											kind: "held",
+											relation: "TestSession",
+											key: [childAt, stageAt],
+											columns: ["package"],
+											under: { kind: "unit", unit: "Learner" }
+										}
+									: {
+											kind: "learned",
+											relation: "TestSession",
+											key: [stageAt, childAt],
+											columns: ["package"]
+										}
+						]
+					}
+				]

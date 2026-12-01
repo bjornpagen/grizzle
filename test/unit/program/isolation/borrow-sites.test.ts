@@ -1,15 +1,20 @@
 /**
  * The borrow rules over compiled members whose unit key or whole key a row another read finds holds (RCCERT's P1 cases):
  * a learner's answer in a sitting, reading a package's documents at the package its stage's session holds, the session
- * a row of the learner's unit or a fact outside every unit; and metis's operator permission (MR-OPS-GAPS G5), a grant
+ * a row of the learner's unit or a fact outside every unit; a learner's answer at its buddy's score, read at the child
+ * the learner's Buddy row holds; the answer in the learner's current stage, its session read
+ * at the stage the learner's Current row holds, a chain of two lookups (qti-pie's ledger reads Package content at a
+ * package so learned); and metis's operator permission (MR-OPS-GAPS G5), a grant
  * read at the person the signed-in clerk's account holds and the constant program "assign". Each login compiles for
  * READ COMMITTED as generate compiles it, and each member's facts are read under the installation the IR alone gives
  * (program/isolation/borrows.ts borrowInstallationOf).
  *
  * Oracle: each variant of the member proves exactly the borrows the rules restate over its case (borrow-sites.fixtures.ts
- * expectedOf), with no fault: the learner borrows Learner exclusively at its child and Package shared at its session's
- * package, held under Learner where the session sits in it and learned where it is a fact, so its call takes Learner
- * before Package; the operator's permission is an immutable fact at a learned key and borrows nothing, its query read
+ * expectedOf), with no fault but the buddy's score's, which leaves its child (faultsOf), a Learner row keying Learner at
+ * another key, which no call can lock in order: the learner borrows Learner exclusively at its child and Package shared at its session's
+ * package, held under Learner where the session sits in it and learned where it is a fact, its stage, in the current
+ * stage, the column of the Current row held under Learner at the child (FoundKey), so its call takes Learner before
+ * Package; the operator's permission is an immutable fact at a learned key and borrows nothing, its query read
  * as a chain of LATERAL steps (b4412653db, SITKEY), each row of its core one of theirs (program/isolation/extract.ts
  * #source), so its read beneath the refusal's NOT EXISTS is the positive read's again.
  */
@@ -17,18 +22,20 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
-import { Effect } from "effect"
+import { Array as Arr, Effect } from "effect"
 import {
 	caseGen,
 	type Case,
 	expectedOf,
+	faultsOf,
+	faultText,
 	proofsOf
 } from "#test/unit/program/isolation/borrow-sites.fixtures.ts"
 
 /** A member whose key a row another read finds holds borrows at that row's field, learned or held, and faults nowhere. */
 export const aMemberWhoseKeyARowAnotherReadFindsHoldsBorrowsAtThatRowsFieldLearnedOrHeldAndFaultsNowhere =
 	property.exhaust(finite(caseGen), {
-		box: "the learner's sitting, its session under Learner or outside every unit, and the operator's permission",
+		box: "the learner's sitting, its session under Learner or outside every unit, the learner's current stage's sitting, and the operator's permission",
 		needs: {},
 		situations: [],
 		check: () => (c: Case) =>
@@ -36,13 +43,17 @@ export const aMemberWhoseKeyARowAnotherReadFindsHoldsBorrowsAtThatRowsFieldLearn
 				const proofs = proofsOf(c)
 				assert.ok(proofs.length > 0, "the member's flight sends a statement")
 				for (const proof of proofs) {
-					assert.deepEqual(proof.faults, [], "the member's faults")
+					assert.deepEqual(
+						Arr.dedupe(Arr.map(proof.faults, faultText)),
+						[...faultsOf(c)],
+						"the member's faults"
+					)
 					assert.deepEqual(proof.borrows, expectedOf(c), "the member's borrows")
 				}
 			}),
 		oracle: {
 			kind: "specification",
-			name: "the borrows the rules restate over each case: Learner exclusive at the child, Package shared at the session's package held under Learner or learned, none for the operator's permission"
+			name: "the borrows the rules restate over each case: Learner exclusive at the child, Package shared at the session's package held under Learner or learned, the session at the current stage the learner's Current row holds where it is read there, none for the operator's permission"
 		},
 		kept: [],
 		kills: [
@@ -83,6 +94,20 @@ export const aMemberWhoseKeyARowAnotherReadFindsHoldsBorrowsAtThatRowsFieldLearn
 				original: '\treturn at.changed.has(relation) || lookup.read.base !== "positive"\n',
 				replacement: '\treturn at.changed.has(relation) || lookup.read.mode !== "positive"\n',
 				why: "A learned lookup judged by its raw mode: the session read again beneath the insert's refusal probe keys no package, the documents' read beneath it is unsealed, the probe is no longer neutral and the session's read there an absence (the first draft of this landing, red on the session outside every unit)."
+			},
+			{
+				file: "packages/engine/src/analysis/isolation/borrows.ts",
+				original:
+					'\t\theldWithin(learned).some((h) => h.under.kind === "unit" && h.under.unit === place.unit)\n',
+				replacement: "\t\tfalse\n",
+				why: "A lookup read under the very unit it keys is a site: the buddy's score is read at a key held under Learner keying Learner, a cycle of one the lock order refuses for the whole installation (metis's student admitOwnEvents, its PlayerSession found at the clerk's person, keyed the event's Learner read until the earliest lookup was taken), where the rules leave the one read's key."
+			},
+			{
+				file: "packages/engine/src/analysis/isolation/borrows.ts",
+				original: "\tconst site = lookupSite(at, reach, field.lookup, [field.field], seen)\n",
+				replacement:
+					"\tconst site = seen.size < 0 ? lookupSite(at, reach, field.lookup, [field.field], seen) : undefined\n",
+				why: "A lookup is a key site only at bindings the call holds, never at a column another lookup's row holds: the current stage's session, read at the stage the learner's Current row holds, is no lookup, so the documents are read at no key (qti-pie's ledger: 217 of its 320 unit reads binding no unit key, Package content at a package learned through a chain of the learner's rows)."
 			}
 		]
 	})

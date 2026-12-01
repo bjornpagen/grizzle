@@ -13,17 +13,42 @@ const LOCKS: Arr.NonEmptyReadonlyArray<BorrowLock> = [
 	{ kind: "series", relation: "R" }
 ]
 
-/** A site a drawn borrow keys: bound to the call's parameter, or held under one of the box's locks. */
-const siteGen: Gen<KeySite> = (s) =>
-	s.draw(boolean)
-		? { kind: "bound", fields: [{ field: "k", source: { kind: "param", name: "k" } }] }
+/** A held lookup of L under one of the box's locks, at the call's parameter. */
+const heldGen: Gen<HeldSite> = (s) => ({
+	kind: "held",
+	relation: "L",
+	key: [{ field: "k", source: { kind: "param", name: "k" } }],
+	columns: ["k"],
+	under: s.draw(element(LOCKS))
+})
+
+type HeldSite = Extract<KeySite, { readonly kind: "held" }>
+
+/**
+ * A site a drawn borrow keys: bound to the call's parameter, or held under one of the box's locks, at the parameter or
+ * at the column of the row another held lookup finds (FoundKey), a chain of two lookups.
+ */
+const siteGen: Gen<KeySite> = (s) => {
+	if (s.draw(boolean)) {
+		return { kind: "bound", fields: [{ field: "k", source: { kind: "param", name: "k" } }] }
+	}
+	const held = s.draw(heldGen)
+	return s.draw(boolean)
+		? held
 		: {
-				kind: "held",
-				relation: "L",
-				key: [{ field: "k", source: { kind: "param", name: "k" } }],
-				columns: ["k"],
-				under: s.draw(element(LOCKS))
+				...held,
+				key: [{ field: "k", source: { kind: "found", site: s.draw(heldGen), column: "k" } }]
 			}
+}
+
+/** The held lookups a site reads: itself where it is one, and each its key's found columns are read from, in turn. */
+const heldWithin = (site: KeySite): ReadonlyArray<HeldSite> => {
+	const key = site.kind === "bound" ? site.fields : site.kind === "delta" ? [] : site.key
+	return [
+		...(site.kind === "held" ? [site] : []),
+		...Arr.flatMap(key, (k) => (k.source.kind === "found" ? heldWithin(k.source.site) : []))
+	]
+}
 
 const borrowGen: Gen<Borrow> = (s) => ({
 	lock: s.draw(element(LOCKS)),
@@ -49,6 +74,7 @@ export type OrderFeature =
 	| "an order with no edge"
 	| "a flight lock before a judge lock"
 	| "a held site's lock before the lock it keys"
+	| "a found key's lookup's lock before the lock it keys"
 	| "a tie broken by name"
 	| "a lock only a held site names"
 	| "a cycle of one"
@@ -87,7 +113,8 @@ const byNames = Order.mapInput(Order.String, (order: ReadonlyArray<string>) =>
 /**
  * The lock order over the drawn borrows, apart from the code (analysis/isolation/borrows.ts lockOrder's doc): every lock
  * a member borrows or holds a site under; an edge from each lock a member borrows in flight to each it borrows at the
- * judge, and from each held site's lock to the lock its borrow takes, each stated by the first member that needs it;
+ * judge, and from the lock of each held lookup a site reads, the site's own and each a key of it is found by in turn,
+ * to the lock its borrow takes, each stated by the first member that needs it;
  * and, among every order of the locks that puts each edge's first lock before its second (none for an edge from a lock
  * to itself), the least by name, place by place, found by trying them all.
  */
@@ -110,12 +137,15 @@ export const expectedOf = (d: Drawn): Expected => {
 			}
 		}
 		for (const b of borrows) {
-			for (const site of b.keys) {
-				if (site.kind !== "held") {
-					continue
-				}
-				features.add("a held site's lock before the lock it keys")
-				const e = { from: lockName(site.under), to: lockName(b.lock), by: at.member }
+			for (const held of Arr.flatMap(b.keys, (site) =>
+				Arr.map(heldWithin(site), (lookup) => ({ lookup, found: lookup !== site }))
+			)) {
+				features.add(
+					held.found
+						? "a found key's lookup's lock before the lock it keys"
+						: "a held site's lock before the lock it keys"
+				)
+				const e = { from: lockName(held.lookup.under), to: lockName(b.lock), by: at.member }
 				edges.getOrInsert(`${e.from}|${e.to}`, e)
 				if (!Arr.some(d, (m) => Arr.some(m.borrows, (o) => lockName(o.lock) === e.from))) {
 					features.add("a lock only a held site names")

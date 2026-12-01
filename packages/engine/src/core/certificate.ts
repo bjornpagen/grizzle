@@ -221,20 +221,39 @@ export type KeySource =
 	| { readonly kind: "context"; readonly context: string; readonly field: string }
 	| { readonly kind: "input"; readonly parameter: ParamId; readonly field: string }
 
-/** One field of a key with the binding the call holds it by: the field by its name, and its source (KeySource). */
+/**
+ * One field of a key with what the call holds it by: the field by its name, and its source, a binding (KeySource) or a
+ * column of the row a lookup finds (FoundKey).
+ */
 export interface KeyField {
 	readonly field: string
-	readonly source: KeySource
+	readonly source: KeySource | FoundKey
 }
 
 /**
- * A place a call holds whole keys of a borrowed unit, each lowered from bindings alone, never from a statement of the
- * member's:
+ * A key field's value as the column `column` of the row a point lookup finds at a key site of its own (`site`, KeySite
+ * `learned` or `held`), whose key the call holds by bindings or by such columns in turn: the call reads that row once
+ * the borrows the site needs are taken, a row no other call changes while it holds them, and then holds the field at
+ * its column's value.
+ */
+export interface FoundKey {
+	readonly kind: "found"
+	readonly site: LookupSite
+	readonly column: string
+}
+
+/** A key site that is a point lookup (KeySite `learned` or `held`). */
+export type LookupSite = Extract<KeySite, { readonly kind: "learned" | "held" }>
+
+/**
+ * A place a call holds whole keys of a borrowed unit, each lowered from bindings and point lookups alone, never from a
+ * statement of the member's:
  *
  * - `bound`: each of the unit's key fields, in key order, with its binding (KeyField), the keys of the rows the call
  *   writes or reads at bound values;
  * - `learned`: a point lookup of `relation` at a whole declared key of it, each of that key's fields in its order with
- *   the binding it is looked up at (`key`), each unit key field the lookup's column at its place in `columns`: the
+ *   the binding or the found column it is looked up at (`key`, FoundKey), each unit key field the lookup's column at
+ *   its place in `columns`: the
  *   certifier admits one only over
  *   an immutable fact (an insert-only relation outside every unit) or a relation no role writes, so the lookup and the
  *   member's own read of it see one row;
