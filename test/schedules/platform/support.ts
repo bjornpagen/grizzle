@@ -5,7 +5,7 @@ import type { Situations } from "@bjornpagen/testing/features"
 import { type Aimed, array, constant, type Gen, int, map, oneOf } from "@bjornpagen/testing/gen"
 import { type PctSchedule, pctSchedule } from "@bjornpagen/testing/interleave"
 import { multisetOf } from "@bjornpagen/testing/matcher"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, type Kill, property } from "@bjornpagen/testing/property"
 import { type Swarm, swarm, swarmChoice } from "@bjornpagen/testing/swarm"
 import {
 	Array as Arr,
@@ -1698,6 +1698,8 @@ export const raceSuite = <S>(suite: {
 	readonly sketch: Gen<S> | Aimed<S, RaceFeature>
 	readonly resolve: (sketch: S) => Gen<Race>
 	readonly required: Situations<RaceFeature>
+	/** The bugs the suite must catch, each an engine mutant its races rule out. */
+	readonly kills: ReadonlyArray<Kill>
 }) =>
 	property.explore(suite.sketch, {
 		needs: { rigged: Substrate.fresh(racesRig) },
@@ -1722,7 +1724,7 @@ export const raceSuite = <S>(suite: {
 		},
 		budget: { runs: runsPerTest, steered: runsPerTest },
 		kept: [],
-		kills: []
+		kills: suite.kills
 	})
 
 /** The features every platform race suite reaches. */

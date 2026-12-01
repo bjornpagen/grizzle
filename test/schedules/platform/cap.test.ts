@@ -30,5 +30,14 @@ export const usageAgainstASpendCapEveryRaceIsExplainedByTheBillingModelAndConver
 		"write: caps given",
 		"write: usage again",
 		"direct refused"
+	],
+	kills: [
+		{
+			file: "packages/engine/src/physical/ddl/tables.ts",
+			original:
+				'\t\tdeclareInline(inline, relation.name, constraint)\n\t\tplans.push({ kind: "inlineCheck"',
+			replacement: '\t\tplans.push({ kind: "inlineCheck"',
+			why: "A row check is planned but never declared: SpendWithinCap stands nowhere, so the planted request one micro over the cap is recorded."
+		}
 	]
 })

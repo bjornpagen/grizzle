@@ -2,7 +2,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Situations } from "@bjornpagen/testing/features"
 import { type Aimed, constant, type Gen, weighted } from "@bjornpagen/testing/gen"
 import type { Nature, PctSchedule } from "@bjornpagen/testing/interleave"
-import { type Case, type Kept, property } from "@bjornpagen/testing/property"
+import { type Case, type Kept, type Kill, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { every, type Strategy } from "#test/support/schedules/interleave.ts"
 import {
@@ -135,6 +135,8 @@ export const worldRaceSuite = <C>(spec: {
 	readonly race: (c: C, nature: Nature) => WorldRace
 	readonly required: Situations<WorldRaceFeature>
 	readonly kept: ReadonlyArray<Kept>
+	/** The bugs the suite must catch, each an engine mutant its races rule out. */
+	readonly kills: ReadonlyArray<Kill>
 }) =>
 	property.explore(spec.space, {
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
@@ -153,5 +155,5 @@ export const worldRaceSuite = <C>(spec: {
 		},
 		budget: { runs: raceRuns, steered: raceRuns },
 		kept: spec.kept,
-		kills: []
+		kills: spec.kills
 	})

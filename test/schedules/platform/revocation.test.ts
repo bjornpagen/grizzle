@@ -30,5 +30,14 @@ export const revocationRacingUsageEveryRaceIsExplainedByTheBillingModelAndConver
 		"planted: a request ending at the revocation recorded",
 		"planted: a request after the revocation refused",
 		"planted: the revocation refused by later usage"
+	],
+	kills: [
+		{
+			file: "packages/grizzle/src/adapter/outcomes/index.ts",
+			original: '\t\tcase "rejected":\n\t\tcase "outside":\n\t\t\treturn violation\n',
+			replacement:
+				'\t\tcase "outside":\n\t\t\treturn violation\n\t\tcase "rejected":\n\t\t\treturn { kind: "failed", error: new ExecutionFailure({ reason: failure }) }\n',
+			why: "A law violation PostgreSQL reports is an operational failure, not a typed refusal: a request after the revocation, or a revocation behind later usage, fails where it is refused on its law."
+		}
 	]
 })

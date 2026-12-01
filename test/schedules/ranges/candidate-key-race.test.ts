@@ -70,5 +70,13 @@ export const racesAtARangeCandidateKeyAnApplyBesideDirectWritersEveryRaceOfAnApp
 		},
 		budget: { runs: runs, steered: runs },
 		kept: [],
-		kills: []
+		kills: [
+			{
+				file: "packages/grizzle/src/adapter/outcomes/index.ts",
+				original:
+					"\tconst serialization = serializationRefusal(failure)\n\tif (serialization !== undefined) {\n\t\treturn serialization\n\t}\n",
+				replacement: "",
+				why: "A SerializationFailure is no TransientFailure: the apply that waited at the range key on the direct writer's committed fact, which its snapshot cannot see, fails with 40001 where its retry answers as the serial order does."
+			}
+		]
 	})

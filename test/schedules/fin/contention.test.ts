@@ -46,5 +46,13 @@ export const inEveryInterleavingTheGrizzleWriteIsAcceptedAndBothAppendsAreStored
 		},
 		box: "every interleaving of the direct writer's four moves and the grizzle write's one",
 		kept: [],
-		kills: []
+		kills: [
+			{
+				file: "packages/grizzle/src/adapter/outcomes/index.ts",
+				original:
+					"\tconst serialization = serializationRefusal(failure)\n\tif (serialization !== undefined) {\n\t\treturn serialization\n\t}\n",
+				replacement: "",
+				why: "A SerializationFailure is no TransientFailure: the grizzle append, blocked on the owner row the direct writer updated and refused with 40001 once it commits, fails where the caller runs it again and it is accepted."
+			}
+		]
 	})

@@ -132,5 +132,12 @@ export const grizzleActorsAGrizzleActorIsTheBackendItsDbsCallsRunOnWhateverSessi
 		},
 		budget: { runs: 16, steered: 32 },
 		kept: [],
-		kills: []
+		kills: [
+			{
+				file: "test/support/worlds/execute/pool.ts",
+				original: "\t\t\theld.pid = Option.none()\n",
+				replacement: "",
+				why: "A pool's release leaves the actor's backend as it stood: once its call ended, the actor still names the backend that ran it."
+			}
+		]
 	})

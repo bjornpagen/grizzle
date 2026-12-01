@@ -64,6 +64,14 @@ export const everyWriteBelowSerializableIsRefusedBeforeItWritesARow = property.e
 		},
 		box: "both writers, every statement kind, every level below SERIALIZABLE, on a mutable and an immutable relation, every table of each written by some point",
 		kept: [],
-		kills: []
+		kills: [
+			{
+				file: "packages/engine/src/physical/ddl/isolation.ts",
+				original: '\t\t\t\tlit.text("serializable", types.text)\n',
+				replacement:
+					'\t\t\t\tcall("current_setting", [lit.text("transaction_isolation", types.text)])\n',
+				why: "The isolation guard compares the transaction's level with itself and never refuses: a write below SERIALIZABLE that the privileges admit runs, writing rows, where the guard refuses it with 25000 before any."
+			}
+		]
 	}
 )

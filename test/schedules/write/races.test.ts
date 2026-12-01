@@ -87,7 +87,14 @@ export const writeRacesJudgedByASerialModelInserterRunsCasesOfCertifiedREADCOMMI
 		},
 		budget: { runs: inserterRuns, steered: inserterRuns },
 		kept: [],
-		kills: []
+		kills: [
+			{
+				file: "packages/engine/src/analysis/isolation/certify.ts",
+				original: "\t\tif (isNonEmpty(r.own)) {\n",
+				replacement: "\t\tif (true) {\n",
+				why: "Every role is certified SERIALIZABLE, whatever its reads: the insert-only inserter, which writes tables no other role writes, is served SERIALIZABLE, where generate certifies it READ COMMITTED."
+			}
+		]
 	})
 
 /**
@@ -123,7 +130,14 @@ export const writeRacesJudgedByASerialModelInserterRunsCasesOfCertifiedREADCOMMI
 		},
 		budget: { runs: inserterRuns, steered: inserterRuns },
 		kept: [],
-		kills: []
+		kills: [
+			{
+				file: "packages/engine/src/sql/print.ts",
+				original: `\t\t\tout.line(\`\${head} DO SELECT\`)\n`,
+				replacement: `\t\t\tout.line(\`\${head} DO NOTHING\`)\n`,
+				why: "An arbiter that meets a stored fact returns nothing for it: a READ COMMITTED claimer that meets the raced key held by the other call reads back neither the fact it met nor one it added, where its read-backs show the raced table met."
+			}
+		]
 	})
 
 /**
@@ -149,7 +163,14 @@ export const writeRacesJudgedByASerialModelInserterRunsCasesOfAnInserterCallAlon
 		},
 		budget: { runs: inserterRuns, steered: inserterRuns },
 		kept: [],
-		kills: []
+		kills: [
+			{
+				file: "packages/engine/src/sql/print.ts",
+				original: '\treadCommitted: "READ COMMITTED"\n',
+				replacement: '\treadCommitted: "REPEATABLE READ"\n',
+				why: "A READ COMMITTED change opens its flight at REPEATABLE READ: the call's one try begins at another level than generate certified."
+			}
+		]
 	})
 
 /**
@@ -175,5 +196,12 @@ export const writeRacesJudgedByASerialModelRunsCasesOfPlantedAndDrawnRacesEveryR
 		},
 		budget: { runs: runs, steered: runs },
 		kept: [],
-		kills: []
+		kills: [
+			{
+				file: "packages/engine/src/write/delete/exact.ts",
+				original: '\t\t\t"&&",\n\t\t\tcol(storedAt',
+				replacement: '\t\t\t"=",\n\t\t\tcol(storedAt',
+				why: "A range key's displacing deletion removes only the occupant at an equal range, not every overlapping one: the planted range put overlapping another fact at its key leaves that fact, and answers as no serial order of the race does."
+			}
+		]
 	})

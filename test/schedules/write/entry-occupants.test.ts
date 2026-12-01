@@ -235,5 +235,12 @@ export const aQueryEntrysInsertionRacingACommitAtItsKeyFailsAtAnOccupantPastItsS
 		},
 		box: "W as carl or as ann; A's seat at W's id or another, at W's team or another",
 		kept: [],
-		kills: []
+		kills: [
+			{
+				file: "packages/engine/src/analysis/isolation/certify.ts",
+				original: "\t\tif (isNonEmpty(r.own)) {\n",
+				replacement: "\t\tif (false) {\n",
+				why: "A role's own reasons for SERIALIZABLE are dropped: holder, whose query entry's precheck probe is a read it states no fact of, is certified READ COMMITTED, where an occupant past its snapshot is judged by the SELECT policy (42501) instead of failing with 40001."
+			}
+		]
 	})

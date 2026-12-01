@@ -67,5 +67,13 @@ export const theWorkQueuesRacesEveryRaceOfTwoWorkersClaimsAndSettlementsIsSerial
 		},
 		budget: { runs: runs, steered: runs },
 		kept: [],
-		kills: []
+		kills: [
+			{
+				file: "packages/engine/src/physical/ddl/tables.ts",
+				original:
+					'\t\tdeclareInline(inline, relation, constraint)\n\t\tplans.push({ kind: "inlineKey"',
+				replacement: '\t\tplans.push({ kind: "inlineKey"',
+				why: "Candidate and range keys are planned but never declared: Leased's seat key on (resource, seat) stands nowhere, so the two claimers of seat 3 both commit a lease there, which no serial order of the claims does."
+			}
+		]
 	})

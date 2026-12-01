@@ -590,6 +590,17 @@ const grizzleCauseProblem = (
 	return o.answer.kind === "failed" ? `${describeObserved(o)} failed: ${o.answer.what}` : undefined
 }
 
+/** The SQLSTATEs a direct statement of a race meets: an abort (40001, 40P01), a key's, a range key's or a containment's
+ * law (23505, 23P01, 23503), or a privilege (42501). */
+const directCodes = ["40001", "40P01", "23505", "23P01", "23503", "42501"] as const
+
+/** A SQLSTATE a direct statement of a race meets (directCodes). */
+export type DirectCode = (typeof directCodes)[number]
+
+/** `code` as a DirectCode, or none where no direct statement of a race meets it. */
+export const directCodeOf = (code: string): Option.Option<DirectCode> =>
+	Arr.findFirst(directCodes, (c) => c === code)
+
 /** Why a direct transaction's failure has no cause the run shows, or is one no direct statement of a race meets. */
 const directCauseProblem = (
 	o: Extract<Observed, { readonly kind: "direct" }>,
@@ -605,7 +616,7 @@ const directCauseProblem = (
 			if ((code === "40001" || code === "40P01") && !concurrent) {
 				return `${describeObserved(o)} aborted with ${code} beside no concurrent transaction`
 			}
-			return ["40001", "40P01", "23505", "23P01", "23503", "42501"].includes(code)
+			return Option.isSome(directCodeOf(code))
 				? undefined
 				: `${describeObserved(o)} failed with ${code}, which no direct statement of a race meets`
 		}

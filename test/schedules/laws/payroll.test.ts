@@ -64,5 +64,13 @@ export const thePayrollExamplesRacesAtARangePrimaryKeyEveryRaceOfALeaveInsertAnd
 		},
 		budget: { runs: runs, steered: runs },
 		kept: [],
-		kills: []
+		kills: [
+			{
+				file: "packages/engine/src/write/insert/protocol.ts",
+				original:
+					'\tif (w.level === "serializable" && relation.uniques.every.kind === "named") {\n',
+				replacement: "\tif (false) {\n",
+				why: "A SERIALIZABLE insert of complete facts arbitrates no object: Leave's insert, whose primary key holds a range, has no READ COMMITTED form and no arbitration, so the insert compiles to the protocol's defect instead of meeting the Leave in flight with 40001 and its retry the repeat."
+			}
+		]
 	})

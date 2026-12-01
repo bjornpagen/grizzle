@@ -14,5 +14,15 @@ export const rolesOfOneLoginInterleavedOnItsPoolLeaveNoRoleClaimsOrTransactionOn
 			"pool of 1",
 			"blocked"
 		],
-		kept: []
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/deploy/ledger/ledger.ts",
+				original:
+					'\tcall("set_config", [lit.text(name, types.text), param(index, types.text), lit.bool(true)])',
+				replacement:
+					'\tcall("set_config", [lit.text(name, types.text), param(index, types.text), lit.bool(false)])',
+				why: "A Db transaction's role and claims are set for the session, not the transaction: once a role's transaction ends, however it ends, its role and claims stand on the pooled connection the next role of the login leases."
+			}
+		]
 	})

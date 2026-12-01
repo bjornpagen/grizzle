@@ -360,5 +360,13 @@ export const collidingAdditionsOfACertifiedREADCOMMITTEDRoleAnswerAsTheSerialOrd
 		},
 		budget: { runs: 400, steered: 400 },
 		kept: [],
-		kills: []
+		kills: [
+			{
+				file: "packages/grizzle/src/adapter/outcomes/index.ts",
+				original: '\t\tcase "rejected":\n\t\tcase "outside":\n\t\t\treturn violation\n',
+				replacement:
+					'\t\tcase "outside":\n\t\t\treturn violation\n\t\tcase "rejected":\n\t\t\treturn { kind: "failed", error: new ExecutionFailure({ reason: failure }) }\n',
+				why: "A law violation PostgreSQL reports is an operational failure, not a typed refusal: B meeting slot's row A held uncommitted fails after the wait with a 23505 instead of being refused on slot's law."
+			}
+		]
 	})

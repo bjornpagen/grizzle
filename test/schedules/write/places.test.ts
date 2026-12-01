@@ -306,7 +306,14 @@ export const twoWritersStampingOneGroupsPlaceStampItsPlacesGaplessFromItsHeadInT
 		},
 		budget: { runs: 100, steered: 100 },
 		kept: [],
-		kills: []
+		kills: [
+			{
+				file: "packages/engine/src/physical/ddl/stamps.ts",
+				original: "\t\t\t\treturn lit.int(0, types.bigint)\n",
+				replacement: "\t\t\t\treturn lit.int(1, types.bigint)\n",
+				why: "A place's first stamp at a group with no head is 1, not 0: an item over no place starts its places at 1, a gap below its first."
+			}
+		]
 	})
 
 /** A delete of a place's whole groups deletes their heads with them, so each group it cleared stamps its first place, 0, again, and every other group goes on from its head. */

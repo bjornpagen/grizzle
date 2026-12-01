@@ -54,6 +54,8 @@ import type { PutChoice } from "#compiler/write/put/choose.ts"
 import {
 	columnsOf,
 	type DirectAnswer,
+	type DirectCode,
+	directCodeOf,
 	emptyState,
 	type Fact,
 	type GrizzleAnswer,
@@ -1037,7 +1039,8 @@ export type RaceFeature =
 	| `pair reason ${Extract<PutChoice, { readonly target: "deleteThenInsert" }>["reason"]}`
 	| `grizzle ${GrizzleAnswer["kind"]}`
 	| `transient ${TransientTag}`
-	| `direct ${string}`
+	| "direct committed"
+	| `direct ${DirectCode}`
 	| `planted ${PlantedRace}`
 	| "a step waited"
 	| "a deadlock broken"
@@ -1469,7 +1472,10 @@ const runFeatures = (
 			return x.answer.kind === "committed"
 				? ["direct committed"]
 				: x.answer.kind === "failed"
-					? [`direct ${x.answer.code}`]
+					? Option.match(directCodeOf(x.answer.code), {
+							onNone: (): ReadonlyArray<RaceFeature> => [],
+							onSome: (code): ReadonlyArray<RaceFeature> => [`direct ${code}`]
+						})
 					: []
 		}
 		return [

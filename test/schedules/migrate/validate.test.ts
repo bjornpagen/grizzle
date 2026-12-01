@@ -355,7 +355,15 @@ export const aMigrationsValidatePhaseOverViolatingRowsEveryKindOfLawRefusesWithI
 		},
 		budget: { runs: violatingRuns, steered: 200 },
 		kept: [],
-		kills: []
+		kills: [
+			{
+				file: "packages/engine/src/deploy/diff/diff.ts",
+				original:
+					'\t\t\tthis.sql("validate", [\n\t\t\t\talterationStatement(t, [\n\t\t\t\t\t{ kind: "validateConstraint", name: c.name, validation: constraintValidation(c) }\n\t\t\t\t])\n\t\t\t])\n\t\t\treturn\n',
+				replacement: "\t\t\treturn\n",
+				why: "A CHECK a migration adds NOT VALID is never validated: the row check over a violating stored row is published without a refusal, so not every law the data violates refuses once."
+			}
+		]
 	})
 
 /**
@@ -484,5 +492,13 @@ export const aMigrationsValidatePhaseAWriterRacingTheMigrationCannotSlipAViolati
 		},
 		box: "each racing writer's assignment lawful or violating, under every order of the five moves",
 		kept: [],
-		kills: []
+		kills: [
+			{
+				file: "packages/engine/src/deploy/diff/diff.ts",
+				original:
+					'\t\tconstrained(add(true))\n\t\tthis.sql("validate", [\n\t\t\talterationStatement(t, [\n\t\t\t\t{ kind: "validateConstraint", name: c.name, validation: constraintValidation(c) }\n\t\t\t])\n\t\t])\n',
+				replacement: "\t\tconstrained(add(true))\n",
+				why: "A foreign key a migration adds NOT VALID is never validated: a violating assignment committed before the law stands under it, and the migration succeeds where it is refused with 23503."
+			}
+		]
 	})

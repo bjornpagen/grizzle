@@ -34,5 +34,14 @@ export const refundsRacingEveryRaceIsExplainedByTheBillingModelAndConverges = ra
 		"write: dispute",
 		"write: void",
 		"write: pay"
+	],
+	kills: [
+		{
+			file: "packages/grizzle/src/adapter/outcomes/index.ts",
+			original: '\t\tcase "rejected":\n\t\tcase "outside":\n\t\t\treturn violation\n',
+			replacement:
+				'\t\tcase "outside":\n\t\t\treturn violation\n\t\tcase "rejected":\n\t\t\treturn { kind: "failed", error: new ExecutionFailure({ reason: failure }) }\n',
+			why: "A law violation PostgreSQL reports is an operational failure, not a typed refusal: a refund over its invoice, or of an unpaid one, fails where it is refused on its law."
+		}
 	]
 })

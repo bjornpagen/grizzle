@@ -33,5 +33,14 @@ export const usageAgainstCreditGrantsEveryRaceIsExplainedByTheBillingModelAndCon
 		"planted: a debit outside its grant's validity refused",
 		"write: expiry",
 		"write: usage again"
+	],
+	kills: [
+		{
+			file: "packages/engine/src/physical/ddl/tables.ts",
+			original:
+				'\t\tdeclareInline(inline, relation.name, constraint)\n\t\tplans.push({ kind: "inlineCheck"',
+			replacement: '\t\tplans.push({ kind: "inlineCheck"',
+			why: "A row check is planned but never declared: GrantWithinAmount stands nowhere, so requests that together over-debit the grant are all recorded, which no serial order of them does."
+		}
 	]
 })

@@ -15,7 +15,7 @@ import { defined } from "@bjornpagen/testing/assert"
 import type { Situations } from "@bjornpagen/testing/features"
 import { array, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import { pctSchedule } from "@bjornpagen/testing/interleave"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, type Kill, property } from "@bjornpagen/testing/property"
 import { fullSwarm, type Swarm, swarm, swarmChoice } from "@bjornpagen/testing/swarm"
 import { Array as Arr, Option, String as Str } from "effect"
 import { Effect, Record } from "effect"
@@ -1531,7 +1531,11 @@ const modeRaces = <P>(h: HistoryFamily<P>, population: Population<P>) => {
  *
  * Its pre-conversion budget: runs 60, coverage cases 240 (test/schedules/laws/races.ts at 27203b46b).
  */
-export const raceSuite = <P>(declaredIn: ImportMeta, h: HistoryFamily<P>) => {
+export const raceSuite = <P>(
+	declaredIn: ImportMeta,
+	h: HistoryFamily<P>,
+	kills: ReadonlyArray<Kill>
+) => {
 	const populations = Arr.map(populationsOf(h.family), (population) => modeRaces(h, population))
 	/** Each population with the number of schemas before it, which its windows are offset by. */
 	const placed = Arr.map(populations, (population, i) => ({
@@ -1593,6 +1597,6 @@ export const raceSuite = <P>(declaredIn: ImportMeta, h: HistoryFamily<P>) => {
 		},
 		budget: { runs: 2 * runsPerTest, steered: 8 * runsPerTest },
 		kept: [],
-		kills: []
+		kills
 	})
 }

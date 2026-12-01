@@ -197,5 +197,13 @@ export const aSERIALIZABLEInsertionsMetRowIsAReadSSISeesAWriteSkewThroughItNever
 		},
 		box: "L's Held request a repeat of m or a free key; D deleting m or o; D reading Mark at L's key or another",
 		kept: [],
-		kills: []
+		kills: [
+			{
+				file: "packages/engine/src/analysis/isolation/certify.ts",
+				original:
+					'\t\tif (isNonEmpty(r.own)) {\n\t\t\treturn { kind: "serializable", candidate: r.candidate, why: { kind: "own", reasons: r.own } }\n\t\t}\n\t\tconst by = serializable.has(r)\n\t\t\t? giversOf(\n\t\t\t\t\tr.view,\n\t\t\t\t\troles.flatMap((other) => (other !== r && serializable.has(other) ? [other.view] : []))\n\t\t\t\t)\n\t\t\t: []\n\t\treturn isNonEmpty(by)\n\t\t\t? { kind: "serializable", candidate: r.candidate, why: { kind: "given", by } }\n\t\t\t: { kind: "readCommitted", candidate: r.candidate }\n',
+				replacement: '\t\treturn { kind: "readCommitted", candidate: r.candidate }\n',
+				why: "Every judged role is certified READ COMMITTED, its own reasons and those other roles give it dropped: writer, beside a deleter of the Held rows it meets, is served READ COMMITTED, so SSI never sees its met row as read and the skew through it commits."
+			}
+		]
 	})
