@@ -285,7 +285,7 @@ export type HandwrittenPattern = Readonly<{ family: Family; pattern: Source }>
  * pattern has no host type to contain anything; refused when none is admitted.
  */
 const handwritten = (): Arr.NonEmptyReadonlyArray<HandwrittenPattern> => {
-	const roster = Arr.flatMap(families, (family) =>
+	const roster = Arr.flatMap(families, (family: Family) =>
 		Arr.flatMap(family.patterns, ([source, flags]): ReadonlyArray<HandwrittenPattern> =>
 			analyzeText([{ source, flags }], SourceLoc("str.regex", [family.name])).ok
 				? [{ family, pattern: { source, flags } }]

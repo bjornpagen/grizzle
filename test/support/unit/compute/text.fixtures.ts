@@ -34,6 +34,7 @@ import { type LeafBinding, testPg } from "#test/support/unit/compute/support.ts"
 import {
 	admittedPatternOver,
 	families,
+	type Family,
 	type FiniteLanguage,
 	finiteLanguageOver,
 	mostFiniteMembers,
@@ -153,7 +154,7 @@ const orderEdge = [0xd7ff, 0xe000, 0xffff, 0x10000, 0x10ffff] as const
 
 const matchCase: Gen<MatchCase> = (source) => {
 	const fi = source.draw(int(0, families.length - 1))
-	const family = defined(families[fi], "a family")
+	const family: Family = defined(families[fi], "a family")
 	const body: Gen<string> = weighted([
 		[
 			1,

@@ -30,6 +30,7 @@ import { patternMember } from "#test/support/oracle/reference/evaluate.ts"
 import { type LeafBinding, testPg } from "#test/support/unit/compute/support.ts"
 import {
 	families,
+	type Family,
 	type FiniteLanguage,
 	finiteLanguageOver,
 	type Flags,
@@ -180,7 +181,7 @@ const deep =
 
 const imageCase: Gen<ImageCase> = (source) => {
 	const family = source.draw(int(0, families.length - 1))
-	const f = defined(families[family], "a family")
+	const f: Family = defined(families[family], "a family")
 	const declared: Gen<readonly [string, Flags]> = weighted([
 		[4, element(Arr.isReadonlyArrayNonEmpty(f.patterns) ? f.patterns : [["^$", "u"] as const])],
 		[8, map(patternOver(f.alphabet), (p): readonly [string, Flags] => [p, "u"])],

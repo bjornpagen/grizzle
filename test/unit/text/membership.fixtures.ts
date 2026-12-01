@@ -21,6 +21,9 @@ import { pickGen } from "#test/support/pick.ts"
 import { jsMatcher } from "#test/support/regex.ts"
 import {
 	families,
+	type FamilyEntry,
+	type FamilyPattern,
+	type FamilyPatternLabel,
 	finiteLanguageOver,
 	type Flags,
 	flagsGen,
@@ -117,18 +120,18 @@ export const patternSketchGen: Gen<PatternSketch> = (source) => {
 }
 
 /** The handwritten family patterns, each feature a pattern's label: its family, its source and its flags. */
-export type FamilyFeature = `${string} accepts` | `${string} refuses`
+export type FamilyFeature = `${FamilyPatternLabel} accepts` | `${FamilyPatternLabel} refuses`
 
 /** Each admitted pattern with its NFA, and the label its features carry. */
-const patterns = Arr.flatMap(families, (family) =>
-	Arr.flatMap(family.patterns, ([source, flags]) => {
+const patterns = Arr.flatMap(families, (family: FamilyEntry) => {
+	const handwritten: ReadonlyArray<FamilyPattern> = family.patterns
+	return Arr.flatMap(handwritten, ([source, flags]) => {
+		const label: FamilyPatternLabel = `${family.name} /${source}/${flags}`
 		const r = refineOrEmpty(source, flags)
-		assert.notEqual(r, "bound", `${family.name} /${source}/${flags} is admitted or empty`)
-		return typeof r === "string"
-			? []
-			: [{ family, source, flags, r, label: `${family.name} /${source}/${flags}` }]
+		assert.notEqual(r, "bound", `${label} is admitted or empty`)
+		return typeof r === "string" ? [] : [{ family, source, flags, r, label }]
 	})
-)
+})
 
 export const admittedPatterns = nonEmpty(patterns, "the families hold admitted patterns")
 
@@ -193,7 +196,7 @@ export const familyCaseGen: Gen<FamilyCase> = oneOf(
 
 /** Every handwritten family pattern. */
 export const familyPatterns = nonEmpty(
-	Arr.flatMap(families, (family) => family.patterns),
+	Arr.flatMap(families, (family: FamilyEntry): ReadonlyArray<FamilyPattern> => family.patterns),
 	"the families hold patterns"
 )
 

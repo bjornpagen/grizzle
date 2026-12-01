@@ -2,6 +2,7 @@ import { registerHooks } from "node:module"
 import { pathToFileURL } from "node:url"
 import { Array as Arr, Option, pipe, String as Str } from "effect"
 import { jsonText } from "#compiler/core/trusted.ts"
+import type { Family } from "#test/support/unit/text/generators.ts"
 
 /**
  * The runtime half of the dependency audit, run by deps.test.ts in a child Node process:
@@ -225,7 +226,7 @@ const probes = (alphabet: ReadonlyArray<number>): Array<string> => {
 /** Each admitted family pattern's checked probe values, in the order the pipeline ran them. */
 const admittedChecks: ReadonlyArray<ReadonlyArray<boolean>> = Arr.flatMap(
 	generators.families,
-	(family, fi) =>
+	(family: Family, fi) =>
 		Arr.flatMap(family.patterns, ([source, flags], pi) => {
 			field.regexField(source, [flags])
 			const result = refinement.analyzeText([{ source, flags }], loc.SourceLoc("probe", [fi, pi]))

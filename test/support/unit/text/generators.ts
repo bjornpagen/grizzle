@@ -70,7 +70,7 @@ const otherSpace = [
 const supplementary = [0x10000, 0x1f600, 0x1f601, 0x20bb7, 0x10fffe, 0x10ffff] as const
 const bmpHigh = [0xd7ff, 0xe000, 0xfffd, 0xffff] as const
 
-export const families: Arr.NonEmptyReadonlyArray<Family> = [
+export const families = [
 	{
 		name: "non-ASCII digits",
 		alphabet: [...cps("0129-._aZ"), ...nonAsciiDigits],
@@ -200,7 +200,19 @@ export const families: Arr.NonEmptyReadonlyArray<Family> = [
 			["^[\\$\\^]$", "u"]
 		]
 	}
-]
+] as const satisfies Arr.NonEmptyReadonlyArray<Family>
+
+/**
+ * A handwritten pattern's label: a family's name, a source and its flags, each of the roster `families` spells, so
+ * the labels a property notes are a closed union, every one of which a family's name, source and flags could spell.
+ */
+/** A family of the roster, as it spells it. */
+export type FamilyEntry = (typeof families)[number]
+
+/** A handwritten pattern of the roster: its source and its flags. */
+export type FamilyPattern = FamilyEntry["patterns"][number]
+
+export type FamilyPatternLabel = `${FamilyEntry["name"]} /${FamilyPattern[0]}/${FamilyPattern[1]}`
 
 /** Strings over a family's characters, plus arbitrary admitted scalars, empty included. */
 export const stringsOver = (character: Gen<number>, maxLength: number): Gen<string> =>
