@@ -231,12 +231,19 @@ const reaches = (schema: HostSchema, to: string, from: string): boolean => {
 }
 
 /**
- * Whether the rule judge holds a law at COMMIT, never a native object: a containment into a mutable relation, which a
- * write deletes from and changes in place (packages/engine/src/laws/model/plan.ts targetChanges), refused naming the
- * containment with its witness unreported.
+ * Whether a containment into `target` is judged at COMMIT by its rule's probes, never a native object: its target is
+ * mutable, a relation a write deletes from and changes in place (packages/engine/src/laws/model/plan.ts targetChanges),
+ * whose foreign key PostgreSQL would check by its planned RI query, so it installs no foreign key and no UNIQUE or
+ * generated column the key would reference; a family's owner axis into its owner among them (#holdingAxis).
+ */
+export const judgedInto = (target: { readonly mutable: boolean }): boolean => target.mutable
+
+/**
+ * Whether the rule judge holds a law at COMMIT, never a native object: a containment into a mutable relation
+ * (`judgedInto`), refused naming the containment with its witness unreported.
  */
 const isJudged = (schema: HostSchema, law: HostLaw): boolean =>
-	law.kind === "contained" && relationOf(schema, law.target.relation).mutable
+	law.kind === "contained" && judgedInto(relationOf(schema, law.target.relation))
 
 /**
  * Whether a law is checked at the statement that breaks it: a key, a range key, a row check, and a containment whose

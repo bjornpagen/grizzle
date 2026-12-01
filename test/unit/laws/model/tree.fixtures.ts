@@ -21,6 +21,7 @@ import {
 	type SchemaDesc,
 	unit
 } from "#test/support/fixtures/ir/desc.ts"
+import { judgedInto } from "#test/support/laws/model.ts"
 import { assertReferencesServed } from "#test/support/laws/referencing.ts"
 import type { ModelValue } from "#test/support/oracle/evaluate/catalog.ts"
 import { owning } from "#test/support/policy.ts"
@@ -192,12 +193,14 @@ const checkFold = (model: LawModel): void => {
 }
 
 /** The tree's foreign keys: its owner axis, its holding reference into a parent of a child, deferred, and where it
- * carries copies their foreign key beside it, with no action; its predecessor and its last axes. */
+ * carries copies their foreign key beside it, with no action, all where the tree is immutable, a mutable tree's judged
+ * by its law's probes (`judgedInto`); its predecessor and its last axes. */
 const expectedForeignKeys = (s: Shape): ReadonlyArray<ForeignKeyShape> => {
 	const copies = copiesOf(s)
+	const native = !judgedInto(s)
 	return Arr.sort(
 		[
-			...(Arr.isArrayNonEmpty(copies)
+			...(native && Arr.isArrayNonEmpty(copies)
 				? [
 						{
 							from: "Node",
@@ -212,13 +215,17 @@ const expectedForeignKeys = (s: Shape): ReadonlyArray<ForeignKeyShape> => {
 						}
 					]
 				: []),
-			{
-				from: "Node",
-				to: "Node",
-				pairs: sortText(["doc → ‹generated doc›", `${parent0} → start`]),
-				onUpdate: "noAction" as const,
-				deferrable: true
-			},
+			...(native
+				? [
+						{
+							from: "Node",
+							to: "Node",
+							pairs: sortText(["doc → ‹generated doc›", `${parent0} → start`]),
+							onUpdate: "noAction" as const,
+							deferrable: true
+						}
+					]
+				: []),
 			{
 				from: "Node",
 				to: "Node",
@@ -253,17 +260,21 @@ const expectedForeignKeys = (s: Shape): ReadonlyArray<ForeignKeyShape> => {
 }
 
 /** The primary key, the family key, its successor key (doc, ‹parent₀›, ‹p›), each node the predecessor of at most one
- * sibling, and the superkeys the axes reference: the owner axis's (doc, start, copies…), the holding reference's, a
- * parent's (‹doc⁺›, start) where it has a child, and the member superkey (doc, ‹parent₀›, at, ‹s›, end) the
- * predecessor and last axes share. */
+ * sibling, and the superkeys the axes reference: where the tree is immutable the owner axis's (doc, start, copies…) and
+ * the holding reference's, a parent's (‹doc⁺›, start) where it has a child, a mutable tree's judged (`judgedInto`);
+ * and the member superkey (doc, ‹parent₀›, at, ‹s›, end) the predecessor and last axes share. */
 const expectedKeys = (s: Shape): ReadonlyArray<string> =>
 	sortText([
 		...new Set([
 			setText(["doc", "start"]),
 			setText(["doc", parent0, "at"]),
 			setText(["doc", parent0, "‹generated at›"]),
-			setText(["doc", "start", ...Arr.map(copiesOf(s), (c) => c.to)]),
-			setText(["‹generated doc›", "start"]),
+			...(judgedInto(s)
+				? []
+				: [
+						setText(["doc", "start", ...Arr.map(copiesOf(s), (c) => c.to)]),
+						setText(["‹generated doc›", "start"])
+					]),
 			setText(["doc", parent0, "at", "‹next›", "end", ...(s.fold ? ["‹after 0.0›"] : [])])
 		])
 	])
@@ -355,14 +366,19 @@ const checkCopies = (model: LawModel, s: Shape): void => {
 		"an accumulated parent copy states its pin at the root, a caller's none"
 	)
 	/** The owner axis: its copies' foreign key where it carries any, its holding reference, deferred, where it carries
-	 * none. */
-	const [axis, ...more] = Arr.filter(
+	 * none; a mutable tree's none, its law's probes judging it (`judgedInto`). */
+	const axes = Arr.filter(
 		onRelation(model, "ForeignKey", "Node"),
 		(fk) =>
 			fk.deferrable !== Arr.isArrayNonEmpty(copies) &&
 			Arr.some(fk.targetColumns, (c) => c.kind === "field" && c.field.name === "start")
 	)
-	assert.ok(axis !== undefined && more.length === 0, "one owner axis into the parent's start")
+	const [axis, ...more] = axes
+	if (judgedInto(s)) {
+		assert.equal(axes.length, 0, "a mutable tree's owner axis is no foreign key")
+	} else {
+		assert.ok(axis !== undefined && more.length === 0, "one owner axis into the parent's start")
+	}
 	const bits = [0n, 1n] as const
 	const assignments = (k: number): ReadonlyArray<ReadonlyArray<bigint>> =>
 		k === 0 ? [[]] : Arr.flatMap(assignments(k - 1), (t) => Arr.map(bits, (b) => [...t, b]))
@@ -381,11 +397,13 @@ const checkCopies = (model: LawModel, s: Shape): void => {
 				])
 			])
 			const label = `a root of ${children} children, parent ${parent}, copies ${Arr.join(Arr.map(values, String), " ")}`
-			assert.equal(
-				breaks(model, axis, new Map([["Node", [row]]])),
-				false,
-				`${label}: the axis names no row`
-			)
+			if (axis !== undefined) {
+				assert.equal(
+					breaks(model, axis, new Map([["Node", [row]]])),
+					false,
+					`${label}: the axis names no row`
+				)
+			}
 			const accumulated = Arr.filter(
 				Arr.map(copies, (c, k) => ({ c, value: values[2 * k] })),
 				({ c }) => c.copy === "accumulated"
@@ -399,12 +417,13 @@ const checkCopies = (model: LawModel, s: Shape): void => {
 	}
 }
 
-/** Each axis's reverse index, over its referencing columns that pair with its target's key, as a set: the owner
- * axis's (doc, ‹parent₀›) from the guarded parent, the predecessor's (doc, ‹parent₀›, ‹p›) and the last's (doc, start,
- * ‹pn›); never over a copy an axis carries. */
-const expectedReverse = (): ReadonlyArray<string> =>
+/** Each native axis's reverse index, over its referencing columns that pair with its target's key, as a set: the
+ * owner axis's (doc, ‹parent₀›) from the guarded parent where the tree is immutable, a mutable tree's judged
+ * (`judgedInto`), the predecessor's (doc, ‹parent₀›, ‹p›) and the last's (doc, start, ‹pn›); never over a copy an axis
+ * carries. */
+const expectedReverse = (s: Shape): ReadonlyArray<string> =>
 	sortText([
-		setText(["doc", parent0]),
+		...(judgedInto(s) ? [] : [setText(["doc", parent0])]),
 		setText(["doc", parent0, "‹generated at›"]),
 		setText(["doc", "start", "‹generated children›"])
 	])
@@ -419,7 +438,7 @@ export const checkShape = (s: Shape): void => {
 	assert.deepEqual(keySets(model, "Node"), expectedKeys(s))
 	assert.deepEqual(
 		reverseSets(model, "Node"),
-		expectedReverse(),
+		expectedReverse(s),
 		"each axis carries its reverse index"
 	)
 	checkConditions(model)

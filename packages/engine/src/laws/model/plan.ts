@@ -824,11 +824,17 @@ const nativePlan = (law: TheoryLaw, natives: ReadonlyArray<NativePlan>): LawPlan
 	rules: []
 })
 
-/** A law judged at every COMMIT as `rule` states it, held as `holder` says, the law's one rule: no native. */
-const judgedPlan = (law: TheoryLaw, rule: QueryRule, holder: RuleHolder): LawPlan => ({
+/** A law judged at every COMMIT as `rule` states it, held as `holder` says, the law's one rule, beside `natives`, the
+ * CHECKs of its own no rule holds (a riding copy's base pins). */
+const judgedPlan = (
+	law: TheoryLaw,
+	rule: QueryRule,
+	holder: RuleHolder,
+	natives: ReadonlyArray<NativePlan>
+): LawPlan => ({
 	discharge: "installed",
 	law,
-	natives: [],
+	natives,
 	rules: [{ rule, holder, part: { kind: "law" } }]
 })
 
@@ -2395,7 +2401,7 @@ export class Recognizer {
 					)
 				)
 			case "trigger":
-				return judgedPlan(law, route.rule, "judge")
+				return judgedPlan(law, route.rule, "judge", [])
 		}
 	}
 
@@ -2493,20 +2499,21 @@ export class Recognizer {
 			}
 		}
 		const lowers = d.lowers
-		if (lowers.kind === "rides") {
-			const planned = this.#familyPlan(lowers.family, loc)
-			const axis = planned.axes[lowers.axis]
-			if (axis.kind === "native") {
-				return done([
-					axis.foreignKey,
-					...this.#axisNatives(planned, [lowers.axis]),
-					...conditionsOf(planned, law.id)
-				])
-			}
+		/** A copy riding a family axis states its base pins on the axis's source (`#pin`) whichever way the axis is
+		 * discharged: the pin holds the copy at its start where the axis begins, a row the containment selects none
+		 * of, so a judged axis's probes hold it no more than its foreign key would. */
+		const ridden =
+			lowers.kind === "rides"
+				? { planned: this.#familyPlan(lowers.family, loc), axis: lowers.axis }
+				: undefined
+		const pins = ridden === undefined ? [] : conditionsOf(ridden.planned, law.id)
+		const axis = ridden?.planned.axes[ridden.axis]
+		if (ridden !== undefined && axis?.kind === "native") {
+			return done([axis.foreignKey, ...this.#axisNatives(ridden.planned, [ridden.axis]), ...pins])
 		}
 		switch (d.pairing.kind) {
 			case "range":
-				return done(this.#coverage(d, d.pairing, loc))
+				return done([...this.#coverage(d, d.pairing, loc), ...pins])
 			case "scalar": {
 				const discharge = containmentDischarge(
 					law,
@@ -2517,11 +2524,12 @@ export class Recognizer {
 				)
 				switch (discharge.kind) {
 					case "native":
-						return done(
-							this.#scalarContainment(d.from, d.to, "rule", loc, { law: law.id, part: 0 })
-						)
+						return done([
+							...this.#scalarContainment(d.from, d.to, "rule", loc, { law: law.id, part: 0 }),
+							...pins
+						])
 					case "judged":
-						return judgedPlan(law, discharge.rule, discharge.holder)
+						return judgedPlan(law, discharge.rule, discharge.holder, pins)
 				}
 			}
 		}

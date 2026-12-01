@@ -19,6 +19,7 @@ import {
 	relationName,
 	rootFieldsOf
 } from "#test/support/families/fill.ts"
+import { judgedInto } from "#test/support/laws/model.ts"
 import { upTo } from "#test/support/up-to.ts"
 
 /** A drawn role: how many variants each of its change members compiles to. */
@@ -94,10 +95,10 @@ const law = "<law>"
 /**
  * Owner `owner`'s holding reference's target, its key with its first field where the count is above 0; none where the
  * owner is mutable, an append rewriting its count in place, whose holding axis the family's law judges by its probes
- * with no foreign key, no such column and no UNIQUE over it (laws/model/plan.ts #holdingAxis).
+ * (`judgedInto`).
  */
 const holdingOf = (spec: FillSpec, owner: number): ReadonlyArray<ReadonlyArray<string>> => {
-	if (defined(spec.relations[owner], `relation ${owner}`).mutable) {
+	if (judgedInto(defined(spec.relations[owner], `relation ${owner}`))) {
 		return []
 	}
 	const [, ...rest] = keyOfRelation(spec, owner)
