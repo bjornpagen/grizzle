@@ -2019,7 +2019,9 @@ const resolveComparison = <P>(
 		return undefined
 	}
 	const op = pickFrom(ordered(left) ? orderedOps : equalityOps, sketch.op)
-	return { op, left, right: resolveOperand(state, left.field, left.field.type, sketch) }
+	/** The compared operand; a boolean term is a predicate itself, never compared with a literal, which builders refuse. */
+	const right = resolveOperand(state, left.field, left.field.type, sketch)
+	return left.field.kind === "bool" && right.kind === "literal" ? undefined : { op, left, right }
 }
 
 const resolveBetween = <P>(state: RuleState<P>, sketch: BetweenSketch): Between | undefined => {
@@ -2035,8 +2037,9 @@ const resolveBetween = <P>(state: RuleState<P>, sketch: BetweenSketch): Between 
 }
 
 const resolveInSet = <P>(state: RuleState<P>, sketch: InSetSketch): InSet | undefined => {
+	/** The set's term: an in set's values are literals, and a boolean term is never compared with one. */
 	const left = pickAmong(
-		Arr.filter(state.vars, (v) => !isRange(v)),
+		Arr.filter(state.vars, (v) => !isRange(v) && v.field.kind !== "bool"),
 		sketch.left
 	)
 	if (left === undefined) {
