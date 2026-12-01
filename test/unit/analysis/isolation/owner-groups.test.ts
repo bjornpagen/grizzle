@@ -259,8 +259,8 @@ export const aFamilysMembersAreHeldAtTheirGroupUnderTheirOwnersUnitWhenReadThere
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original:
-					"\t\t\t\t\t\t\t\t\twrittenPlaces(at, r.relation).some((to) => heldCheck(from, r, to))\n",
-				replacement: "\t\t\t\t\t\t\t\t\theldCheck(from, r, place)\n",
+					"\t\t\t\t\t\twrittenPlaces(at, r.relation).some((to) => heldCheck(from, r, to))\n",
+				replacement: "\t\t\t\t\t\theldCheck(from, r, place)\n",
 				why: "A check of a row held only under its owner's unit at the group, a family's predecessor in its own group, faulted as at no borrowed key (absent.fixtures.ts: Member's predecessor axis into Member)."
 			},
 			{

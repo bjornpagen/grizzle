@@ -12,7 +12,8 @@
  * And a law L ⊆ M over the two, none, probed, or a whole rule Learner holds (facts.ts LawHolding): a write making a row
  * of L present, or one of M absent, faults on the other occurrence where some role can make it true, unless the law's
  * unit holds it; and a foreign key into L(k, n) from M(k, n), from M(n, k) or none, whose check of a changed L at a
- * written M's row is held where M sits in Learner too and its key reaches L's unit key from M's, a fault otherwise; and
+ * written M's row is held where M sits in Learner too and its key reaches L's unit key from M's, borrowed shared at
+ * Learner's key where M's field referencing L's unit key binds a parameter, a fault otherwise; and
  * Learner sealed or open, a sealed Learner's tied rows held wherever a present row, the written one or one the write
  * holds, holds their unit key in a field of its own, in Learner or outside it; and a point read of an insert-only
  * relation at a key an earlier statement's arbitration of its insert fixed, sealed, where an arbitration of a statement
@@ -92,6 +93,7 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 				"a law's occurrence its borrows hold",
 				"an arbitration a unique check decides across units",
 				"a foreign key check of a row its write's unit holds",
+				"a foreign key check of a changed unit's row borrowed shared at its referencing key",
 				"a foreign key check of a changed unit's row at no borrowed key",
 				"a law's occurrence only a whole rule's unit holds",
 				"a law's occurrence in an open unit a present row shows at its key",
@@ -159,6 +161,12 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 					original: "\tif (place === undefined || !at.sealed.has(place.unit)) {\n",
 					replacement: "\tif (place === undefined) {\n",
 					why: "An open unit's row taken as fixed once a present row shows its key: a row another writer of the unit adds or removes there, unseen by the write's judge, read as founded."
+				},
+				{
+					file: "packages/engine/src/analysis/isolation/borrows.ts",
+					original: "\t\t\t\tconst referencing = referencingPlace(place, r)\n",
+					replacement: "\t\t\t\tconst referencing = undefined as UnitPlace | undefined\n",
+					why: "A foreign key check of a changed unit's row borrows nothing at the key its referencing fields bind: den's chainClaim, whose ChainEnded write references DenRoot's row at a parameter, refused as a check at no borrowed key."
 				},
 				{
 					file: "packages/engine/src/analysis/isolation/borrows.ts",

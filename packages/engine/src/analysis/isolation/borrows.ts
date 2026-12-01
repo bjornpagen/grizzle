@@ -848,8 +848,42 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			)
 		})
 	}
+	for (const [statement, s] of member.statements.entries()) {
+		for (const w of s.writes) {
+			if (w.op !== "insert" && w.op !== "update") {
+				continue
+			}
+			for (const stated of at.relations.get(w.relation)?.references ?? []) {
+				const r = carriedReference(at, w.relation, stated)
+				const place = at.units.get(r.relation)
+				if (
+					place === undefined ||
+					!at.changed.has(r.relation) ||
+					writtenPlaces(at, w.relation).some((from) =>
+						writtenPlaces(at, r.relation).some((to) => heldCheck(from, r, to))
+					)
+				) {
+					continue
+				}
+				const referencing = referencingPlace(place, r)
+				const sites =
+					referencing === undefined
+						? []
+						: writtenKeys(statement, w.relation, w.keyedBy).flatMap((p) => {
+								const key = keyOf(at, reach, siteOf(member, p), referencing)
+								return key.kind === "site" ? key.sites : []
+							})
+				if (isNonEmpty(sites)) {
+					for (const site of sites) {
+						take(place.unit, "shared", site)
+					}
+				} else {
+					faults.push({ kind: "check", statement, relation: r.relation, unit: place.unit })
+				}
+			}
+		}
+	}
 	appendAll(faults, lawFaults(member, at, borrowedAt))
-	appendAll(faults, checkFaults(member, at))
 	const borrows = [...gathered.values()]
 		.toSorted((a, b) => compareStrings(lockName(a.lock), lockName(b.lock)))
 		.map((g): Borrow => ({
@@ -1269,32 +1303,38 @@ const refersTo = (
 	})
 
 /**
- * The foreign key checks' faults: each insert or update of a relation referencing a unit's relation some role changes,
- * where a delete and an insert at one key in one transaction refuse a check that waited on the old row, is a read of
- * that unit at the referencing columns, held only where the write holds that unit at its written row's fields, its own
- * unit or a family owner's (writtenPlaces), and the foreign key carries that key to the referenced one (heldCheck): the
- * check then reads a row at the unit key the write itself borrows exclusively, which no other call changes until it
- * ends; any other is a fault.
+ * A foreign key of `relation` as its row carries it: each referencing column a law column PostgreSQL generates from one
+ * field of the row (facts.ts GeneratedLawColumn), a selected side's `CASE WHEN φ THEN f END` or `f` itself, read as that
+ * field, which it equals wherever PostgreSQL checks the key, a NULL column checking nothing (a selected side's key
+ * references its target only where its row is selected).
  */
-const checkFaults = (member: MemberFacts, at: BorrowInstallation): ReadonlyArray<BorrowFault> =>
-	member.statements.flatMap((s, statement) =>
-		s.writes.flatMap((w) =>
-			w.op === "insert" || w.op === "update"
-				? (at.relations.get(w.relation)?.references ?? []).flatMap(
-						(r): ReadonlyArray<BorrowFault> => {
-							const place = at.units.get(r.relation)
-							return place !== undefined &&
-								at.changed.has(r.relation) &&
-								!writtenPlaces(at, w.relation).some((from) =>
-									writtenPlaces(at, r.relation).some((to) => heldCheck(from, r, to))
-								)
-								? [{ kind: "check", statement, relation: r.relation, unit: place.unit }]
-								: []
-						}
-					)
-				: []
-		)
-	)
+const carriedReference = (at: BorrowInstallation, relation: string, r: Reference): Reference => {
+	const generated = at.relations.get(relation)?.generated ?? []
+	return {
+		...r,
+		fields: r.fields.map((f) => generated.find((g) => g.column === f)?.field ?? f)
+	}
+}
+
+/**
+ * The place `place`, a referenced relation's in its unit, as a foreign key `r` into it carries it to the referencing
+ * relation: each of the unit's key fields at the referencing field that references the column holding it; none where a
+ * key field's column is no column the key references. A foreign key check of a changed unit's row, which a delete and
+ * an insert at one key in one transaction refuse where it waited on the old row, is held where the write holds that
+ * unit at its written row's fields (heldCheck); else the call borrows the unit shared at the key the write's
+ * referencing fields bind at this place (memberBorrows), so no other call changes the row while the check reads it, and
+ * it is a fault only where the write binds no such key.
+ */
+const referencingPlace = (place: UnitPlace, r: Reference): UnitPlace | undefined => {
+	const fields = place.fields.map((f): UnitField | undefined => {
+		const field = r.fields[r.columns.indexOf(f.field)]
+		return field === undefined ? undefined : { key: f.key, field }
+	})
+	const whole = fields.flatMap((f) => (f === undefined ? [] : [f]))
+	return whole.length === fields.length && isNonEmpty(whole)
+		? { unit: place.unit, fields: whole }
+		: undefined
+}
 
 /**
  * Whether a foreign key `r` of a relation that holds the unit `from` at its fields (writtenPlaces) references `to`, its

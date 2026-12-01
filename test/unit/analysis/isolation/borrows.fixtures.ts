@@ -280,6 +280,7 @@ export type BorrowFeature =
 	| "a law's occurrence its borrows hold"
 	| "an arbitration a unique check decides across units"
 	| "a foreign key check of a row its write's unit holds"
+	| "a foreign key check of a changed unit's row borrowed shared at its referencing key"
 	| "a foreign key check of a changed unit's row at no borrowed key"
 	| "a law's occurrence only a whole rule's unit holds"
 	| "a law's occurrence in an open unit a present row shows at its key"
@@ -447,8 +448,24 @@ export const expectedOf = (d: Drawn): Expected => {
 				d.inUnit.has("L") &&
 				changed("L")
 			) {
+				const referencing = Arr.filter(
+					Arr.filter(
+						s.reads,
+						(r) =>
+							r.rel === "M" && (w.op === "insert" ? r.mode === "arbiter" : r.mode !== "arbiter")
+					),
+					(r) => param(d.references === "aligned" ? r.k : r.n)
+				)
 				if (d.inUnit.has("M") && d.references === "aligned") {
 					features.add("a foreign key check of a row its write's unit holds")
+				} else if (Arr.isReadonlyArrayNonEmpty(referencing)) {
+					for (const r of referencing) {
+						mode = mode === "exclusive" ? "exclusive" : "shared"
+						keys.add((d.references === "aligned" ? r.k : r.n) ?? "")
+					}
+					features.add(
+						"a foreign key check of a changed unit's row borrowed shared at its referencing key"
+					)
 				} else {
 					faults.add(`${statement}|L|check`)
 					features.add("a foreign key check of a changed unit's row at no borrowed key")

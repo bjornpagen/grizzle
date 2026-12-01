@@ -1093,7 +1093,7 @@ const borrowFaultText = (fault: BorrowFault): string => {
 		case "law":
 			return `${at}: the law ${fault.law} reads ${fault.occurrence}, which another call can make true unseen: hold it in the unit that holds the law's rows, or key it to the written row`
 		case "check":
-			return `${at}: a foreign key check of a row of unit ${fault.unit} that a role changes, at no key the call borrows: write ${fault.relation} in unit ${fault.unit}, keyed by its key`
+			return `${at}: a foreign key check of a row of ${fault.relation}, in unit ${fault.unit}, which a role changes, at referencing fields the call binds to none of its values, so no borrow of the unit holds the row the check reads: bind the referencing fields to the call's parameters, input or context`
 	}
 }
 
