@@ -252,59 +252,66 @@ const DashboardTabStatus = closed.relation(
 	]
 )
 
-const Stored = schema(
-	"PageKeys",
-	[
-		People,
-		ClerkAccount,
-		PersonEmail,
-		Test,
-		Assignment,
-		Mark,
-		TagDefinition,
-		EventKind,
-		SittingEvent,
-		RecordedRevision,
-		RecordedScore,
-		RecordedQuestionAwaiting,
-		SittingResult,
-		AssignmentTestType,
-		AssignmentOrigin,
-		UserByEmail,
-		UserGrade,
-		Queue,
-		QueueWorker,
-		Status,
-		DashboardTab,
-		DashboardTabStatus,
-		Capability,
-		Grant,
-		Program,
-		ProgramNeeds,
-		ProgramWrites
-	],
-	[
-		key(on(Assignment, "number")),
-		unit("Learner", { child: Learner }),
-		contained(on(Grant, "person"), on(People, "person")),
-		contained(on(ClerkAccount, "person"), on(People, "person")),
-		contained(on(PersonEmail, "person"), on(People, "person")),
-		contained(on(Assignment, "child"), on(People, "person")),
-		contained(on(Assignment, "test"), on(Test, "test")),
-		contained(on(Assignment, "child", "number"), on(Mark, "child", "number")),
-		contained(on(Mark, "child", "tag"), on(TagDefinition, "child", "tag")),
-		contained(on(SittingEvent, "child", "number"), on(Assignment, "child", "number")),
-		contained(on(RecordedRevision, "number"), on(Assignment, "number")),
-		contained(on(RecordedScore, "number", "revision"), on(RecordedRevision, "number", "revision")),
-		contained(
-			on(RecordedQuestionAwaiting, "number", "revision"),
-			on(RecordedRevision, "number", "revision")
-		),
-		contained(on(SittingResult, "child", "number"), on(Assignment, "child", "number")),
-		contained(on(AssignmentTestType, "number"), on(Assignment, "number")),
-		contained(on(AssignmentOrigin, "number"), on(Assignment, "number"))
-	]
+/** The relations the ledger declares, the closed relations among them (storedClosedRows). */
+const storedRelations = [
+	People,
+	ClerkAccount,
+	PersonEmail,
+	Test,
+	Assignment,
+	Mark,
+	TagDefinition,
+	EventKind,
+	SittingEvent,
+	RecordedRevision,
+	RecordedScore,
+	RecordedQuestionAwaiting,
+	SittingResult,
+	AssignmentTestType,
+	AssignmentOrigin,
+	UserByEmail,
+	UserGrade,
+	Queue,
+	QueueWorker,
+	Status,
+	DashboardTab,
+	DashboardTabStatus,
+	Capability,
+	Grant,
+	Program,
+	ProgramNeeds,
+	ProgramWrites
+] as const
+
+/**
+ * The rows of every closed relation the ledger declares, read from its relations, never counted by hand: constants a
+ * plan reads whole, where the guard or a window row joins one (ProgramNeeds, ProgramWrites, DashboardTabStatus).
+ */
+const storedClosedRows = Arr.reduce(storedRelations, 0, (n, r) =>
+	r.kind === "closedRelation" ? n + r.rows.length : n
 )
+
+const Stored = schema("PageKeys", storedRelations, [
+	key(on(Assignment, "number")),
+	unit("Learner", { child: Learner }),
+	contained(on(Grant, "person"), on(People, "person")),
+	contained(on(ClerkAccount, "person"), on(People, "person")),
+	contained(on(PersonEmail, "person"), on(People, "person")),
+	contained(on(Assignment, "child"), on(People, "person")),
+	contained(on(Assignment, "test"), on(Test, "test")),
+	contained(on(Assignment, "child", "number"), on(Mark, "child", "number")),
+	contained(on(Mark, "child", "tag"), on(TagDefinition, "child", "tag")),
+	contained(on(SittingEvent, "child", "number"), on(Assignment, "child", "number")),
+	contained(on(RecordedRevision, "number"), on(Assignment, "number")),
+	contained(on(RecordedScore, "number", "revision"), on(RecordedRevision, "number", "revision")),
+	contained(
+		on(RecordedQuestionAwaiting, "number", "revision"),
+		on(RecordedRevision, "number", "revision")
+	),
+	contained(on(SittingResult, "child", "number"), on(Assignment, "child", "number")),
+	contained(on(AssignmentTestType, "number"), on(Assignment, "number")),
+	contained(on(AssignmentOrigin, "number"), on(Assignment, "number"))
+])
 
 /**
  * Each sitting's status from its events, as metis's AssignmentStatus: a union of five rules, each sitting's (child,
@@ -1595,10 +1602,10 @@ export const stoodApart = (clone: RolledBack<Generated>, state: PgClassState) =>
  * the optimized window's in the case's pg_class state, where the plan laws hold over the page's five variants (lawsHold,
  * which then holds the advice its record ships in force), the window is read, its plan run under that advice keeps its
  * budget (budgetOfPlan: each scan within the pages its plan gives), each seek past an anchor reads its index range
- * alone (seeksPastTheirRanges), a driven window's scans read at most 60 rows for
- * each row it holds, 200 more and its offset's skipped entries (judge.ts readWork), and the operator's account is read
- * once; each part's rows the baseline's. Then `more` learners are stored beside them, each newer than the case's own
- * (advice.ts grownBeside), and both are read again, each in its state, the anchor the same row.
+ * alone (seeksPastTheirRanges), a driven window's scans read at most three times the rows its parts deliver and the
+ * rows of the ledger's closed relations for it and for each row of its body, and its offset's skipped entries (judge.ts
+ * readWork), and the operator's account is read once; each part's rows the baseline's. Then `more` learners are stored
+ * beside them, each newer than the case's own (advice.ts grownBeside), and both are read again, each in its state, the anchor the same row.
  * Where each read loaded the learners afresh in its savepoint, each rolled-back load left its rows as versions no later
  * snapshot sees: floor case 1's skewed window read three heap pages for each of its rows' keys, two of them a rolled-back
  * load's, 9 pages of the 8 its plan gives, where its rows standing once read 3. The baseline reads every entry of
@@ -1691,12 +1698,8 @@ export const runPage = (clone: RolledBack<Generated>, c: PageCase, k: Case<PageF
 		const { anchor, expected } = first.at.value
 		/**
 		 * The windows a driver drives, and those it must not (`Window`): the rule's verdict, which each refusal's kill
-		 * turns. A driven window's scans read at most 60 rows for each row it holds and 200 more, and each skipped row of
-		 * an offset its driver's index entry; it reads the operator's account once, the guard read at the claims' key. A
-		 * position is a rank, the count of rows of the order before the window (docs/reads-and-writes.md "A key or a position"), which no
-		 * stored fact holds, every row written before another moving its rank, and no B-tree of PostgreSQL's counts: its
-		 * window reads the driver's index in order from its first entry, o + k entries, then D at its k keys, at most
-		 * twice the position past a keyset window's bound.
+		 * turns. A driven window reads its operator's account once, the guard read at the claims' key, and its scans read
+		 * at most its bound (`boundOf`).
 		 */
 		const driven = Option.isSome(drivenOf(c))
 		assert.equal(
@@ -1704,7 +1707,24 @@ export const runPage = (clone: RolledBack<Generated>, c: PageCase, k: Case<PageF
 			driven ? "driven" : "asItStands",
 			`${Formatter.format(c)}: the ${c.window} window's driver`
 		)
-		const bound = 60 * c.size + 200 + (anchor.kind === "at" ? 2 * anchor.position : 0)
+		/**
+		 * A driven window's bound, beside the store whose baseline window is `expected`, derived from what the window
+		 * holds and what the ledger declares, never from the case's draws: three reads for each row the window holds, its
+		 * rows in every part as the baseline delivers them (an index entry, its heap row and the key a part joins it at),
+		 * and three for each row of every closed relation the ledger declares (storedClosedRows), a constant a plan reads
+		 * whole, once for the statement's guard and once for each row of the window's body that joins one; and each skipped
+		 * row of an offset its driver's index entry. A position is a rank, the count of rows of the order before the
+		 * window (docs/reads-and-writes.md "A key or a position"), which no stored fact holds, every row written before
+		 * another moving its rank, and no B-tree of PostgreSQL's counts: its window reads the driver's index in order from
+		 * its first entry, o + k entries, then D at its k keys, at most twice the position past a keyset window's bound.
+		 * Where its rows are the store's, a window reading every newer sitting first reads each sitting's status and its
+		 * joins beside a hundred or so learners more, past it.
+		 */
+		const boundOf = (expected: Run): number =>
+			3 *
+				(Arr.reduce(expected.runs, 0, (n, run) => n + run.length) +
+					(expected.keys.length + 1) * storedClosedRows) +
+			(anchor.kind === "at" ? 2 * anchor.position : 0)
 		/**
 		 * The window read under the page's advice, its plan run under it (advice.ts advisedExplain, one plan for every
 		 * position, boundary and size: the generic plan every session runs), each of its parameters a text, since a page
@@ -1750,6 +1770,7 @@ export const runPage = (clone: RolledBack<Generated>, c: PageCase, k: Case<PageF
 					}
 					if (driven) {
 						const scanned = readWork(plan)
+						const bound = boundOf(expected)
 						assert.ok(
 							scanned <= bound,
 							`${Formatter.format(c)}: the window beside ${String(learners)} learners reads ${String(scanned)} rows, past its bound ${String(bound)}\n${read.sql}`

@@ -28,8 +28,9 @@
  * the window's plan within the pages that plan gives (advice.ts budgetOfPlan); each seek of a window past an anchor
  * counted, its take's entries those of its index range alone, none a filter or a join's filter discards
  * (page-keys.fixtures.ts seeksPastTheirRanges); and a bound on a driven window's plan
- * under its advice, the generic plan every session grizzle opens runs at any values: its scans read at most 60 rows for
- * each row it holds, 200 more and an offset's skipped entries, and the operator's account once, beside a few learners
+ * under its advice, the generic plan every session grizzle opens runs at any values: its scans read at most three times
+ * the rows its parts deliver and the rows of the ledger's closed relations for it and for each row of its body, and an
+ * offset's skipped entries, and the operator's account once, beside a few learners
  * and beside many, in every pg_class state, which stands for the optimized window's read alone
  * (test/support/advice.ts apart).
  *
@@ -101,7 +102,7 @@ export const aWindowReadsItsDriversTakeAndEachRowAtItsKey = property.explore(pag
 			}),
 	oracle: {
 		kind: "second-implementation",
-		name: "the page oracle's baseline (conservativePage), analyzed and cost-chosen, the oracle of the rows alone, each part's the same, at an anchor drawn from the unpaged read; the rule's verdict, the coach dashboard's windows, the tab by an email and den's queue driven and the others not; the plan laws over the page's five variants under the advice its served record ships; the window's budget; each seek past an anchor reading its index range alone; and the bound on a driven window's generic plan under its advice: its scans read at most 60 rows for each row it holds, 200 more and an offset's skipped entries, and the operator's account once, beside a few learners and beside a hundred or so more, in every pg_class state"
+		name: "the page oracle's baseline (conservativePage), analyzed and cost-chosen, the oracle of the rows alone, each part's the same, at an anchor drawn from the unpaged read; the rule's verdict, the coach dashboard's windows, the tab by an email and den's queue driven and the others not; the plan laws over the page's five variants under the advice its served record ships; the window's budget; each seek past an anchor reading its index range alone; and the bound on a driven window's generic plan under its advice: its scans read at most three times the rows its parts deliver and the rows of the ledger's closed relations for it and for each row of its body, and an offset's skipped entries, and the operator's account once, beside a few learners and beside a hundred or so more, in every pg_class state"
 	},
 	kept: [
 		{
