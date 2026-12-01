@@ -214,6 +214,11 @@ export const extractNames = (role: {
 			}
 		}
 	}
+	for (const a of artifacts.derived.order) {
+		for (const c of a.heading) {
+			columns.set([a.name, names.column(a.name, c.name)], c.name)
+		}
+	}
 	for (const head of headsOf(artifacts.laws.theory.instants)) {
 		const stamp = names.stamp(headNameOf(head))
 		noTable.add([stamp.schema, stamp.name])

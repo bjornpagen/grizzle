@@ -19,6 +19,10 @@
  * level its other facts allow: it writes nothing and reads one package's rows of a relation no role writes but
  * grizzle's upkeep.
  *
+ * Each read of Rows binds its package to the call's parameter, as its statement states it: the extractor names the
+ * fields of a stored derived relation's table as it names an ordinary relation's (extractNames `fieldOf`), where it
+ * named none, so every read of one bound no field.
+ *
  * Features: each level.
  */
 
@@ -26,11 +30,11 @@ import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, String as Str } from "effect"
+import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
 import { reasonsOf } from "#compiler/core/certificate.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
 import { certification } from "#compiler/program/isolation/certification.ts"
-import { readCommittedChanges } from "#compiler/program/workload/change.ts"
+import { readCommittedChanges, variantsEntries } from "#compiler/program/workload/change.ts"
 import { succeeded } from "#test/support/assert.ts"
 import {
 	derivedLoginOf,
@@ -59,6 +63,30 @@ export const aRoleReadingAStoredDerivedRelationThroughItsWholeViewIsCertifiedOve
 					"Rows is stored"
 				)
 				const roles = succeeded(readCommittedChanges(login, silentPhases), "the login's compile")
+				const rowsReads = Arr.flatMap([...roles.values()], (compiled) =>
+					Arr.flatMap([...compiled.changes.members.values()], (variants) =>
+						Arr.flatMap(variantsEntries(variants), (entry) =>
+							Arr.flatMap(entry.facts, (facts) =>
+								Arr.flatMap(facts.statements, (s) =>
+									Arr.flatMap([s, ...s.ctes], (body) =>
+										Arr.filter(body.reads, (r) => r.relation === "Rows")
+									)
+								)
+							)
+						)
+					)
+				)
+				assert.ok(rowsReads.length > 0, `the member reads Rows (${level})`)
+				for (const read of rowsReads) {
+					assert.equal(
+						Arr.findFirst(read.group?.bound ?? [], (b) => b.field === "package").pipe(
+							Option.map((b) => b.by.kind),
+							Option.getOrUndefined
+						),
+						"param",
+						`each read of Rows binds its package to the call's parameter, as its statement states (${level})`
+					)
+				}
 				const certified = succeeded(
 					certification(login.artifacts, new Map([["app", roles]])),
 					"certification"
@@ -94,6 +122,14 @@ export const aRoleReadingAStoredDerivedRelationThroughItsWholeViewIsCertifiedOve
 				replacement:
 					'\t\tfor (const view of [...role.named.views.values()].filter((v) => v.relation !== "Rows")) {\n',
 				why: "The extractor resolves no whole view of a relation the role holds no entry of, as before: the read of Rows reads `__<level>`.rows, a table the certifier states no fact of, and the role is certified SERIALIZABLE by `facts`, as qti-pie's result_runner was by 54; the property fails."
+			},
+			{
+				file: "packages/engine/src/program/isolation/member-facts.ts",
+				original:
+					"\tfor (const a of artifacts.derived.order) {\n\t\tfor (const c of a.heading) {\n",
+				replacement:
+					"\tfor (const a of artifacts.derived.order) {\n\t\tfor (const c of a.heading.slice(a.heading.length)) {\n",
+				why: "The extractor names no field of a stored derived relation's table, as before: `package = $1`, stated on Rows's read, binds nothing, so the read binds no group and the borrow checker sees a read of a unit binding no unit key (qti-pie's ledger: 118 of its 485 such reads, every read of TestMember, the Declaration and Walk relations); the property fails."
 			}
 		]
 	})
