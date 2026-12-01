@@ -1515,13 +1515,25 @@ class Drawing {
 		needs: ReadonlyArray<SchemaNote>,
 		bars: ReadonlyArray<SchemaNote>
 	): boolean {
-		const kept = this.aims(bars)
-			? false
-			: this.aims([construct, ...needs]) || this.#source.draw(keep(this.#swarm, construct))
+		const kept = this.allows(construct, needs, bars)
 		if (kept) {
 			this.reached.add(construct)
 		}
 		return kept
+	}
+
+	/**
+	 * Whether the swarm, or the aim as keepFor reads it, lets `construct` appear at this place, noting nothing: for a
+	 * construct a later draw may still leave out, which its caller notes where it is drawn.
+	 */
+	allows(
+		construct: SchemaConstruct,
+		needs: ReadonlyArray<SchemaNote>,
+		bars: ReadonlyArray<SchemaNote>
+	): boolean {
+		return this.aims(bars)
+			? false
+			: this.aims([construct, ...needs]) || this.#source.draw(keep(this.#swarm, construct))
 	}
 
 	/** One of `options`, as `from` draws it, or, aimed, one of those that `reaches` says leave the aim reachable. */
@@ -1682,7 +1694,7 @@ const fieldTypeOf = (
 			}),
 			["sidesDiffer", ...derivedAggregates]
 		],
-		["plain", () => ({ kind: "uuid" }), ["aggregateAcrossUnits", "keyStatement"]],
+		["plain", () => ({ kind: "uuid" }), ["aggregateAcrossUnits", "keyStatement", "containment"]],
 		["regexField", () => ({ kind: "text", pattern: d.from(patterns) }), ["sidesDiffer"]],
 		[
 			"numericField",
@@ -1733,12 +1745,15 @@ const fieldTypeOf = (
 	]
 	const kept = Arr.filter(
 		forms,
-		([construct, , reaches]) => construct === "plain" || d.keepFor(construct, reaches, [])
+		([construct, , reaches]) => construct === "plain" || d.allows(construct, reaches, [])
 	)
-	const [, draw] = d.toward(
+	const [construct, draw] = d.toward(
 		Arr.isReadonlyArrayNonEmpty(kept) ? kept : [defined(forms[0], "a plain form")],
 		([construct, , reaches]) => (construct === "plain" ? reaches : [construct, ...reaches])
 	)
+	if (construct !== "plain") {
+		d.note(construct)
+	}
 	return draw()
 }
 
@@ -1813,10 +1828,10 @@ const relationOf = (
 	rosters: Arr.NonEmptyReadonlyArray<RosterSpec>,
 	domains: ReadonlyArray<DomainSpec>
 ): RelationSpec => {
-	const idType = d.from<FieldType>([
-		{ kind: "uuid" },
-		{ kind: "pg", spelling: d.from(["int8", "int4"] as const) }
-	])
+	const idType = d.toward<FieldType>(
+		[{ kind: "uuid" }, { kind: "pg", spelling: d.from(["int8", "int4"] as const) }],
+		(t) => (t.kind === "uuid" ? ["containment"] : [])
+	)
 	const names = Arr.take(d.some(fieldNames), 1 + d.upTo(3))
 	const fields = Arr.map(names, (field): FieldSpec => ({
 		name: field,
@@ -1978,7 +1993,7 @@ const containmentsOf = (
 	relations: Arr.NonEmptyReadonlyArray<RelationSpec>
 ): ReadonlyArray<StatementSpec> => {
 	const targets = Arr.filter(relations, (r) => r.key.length === 1)
-	if (!Arr.isReadonlyArrayNonEmpty(targets) || !d.keep("containment")) {
+	if (!Arr.isReadonlyArrayNonEmpty(targets) || !d.allows("containment", [], [])) {
 		return []
 	}
 	const target = d.from(targets)
@@ -1994,6 +2009,7 @@ const containmentsOf = (
 		return []
 	}
 	const source = d.from(sources)
+	d.note("containment")
 	return [
 		{
 			kind: "contained",
@@ -2197,7 +2213,7 @@ const baseOf = (d: Drawing): Base => {
 	const others = d.decide(
 		() => d.upTo(2),
 		[1, 2],
-		() => ["undeclaredStatementRelation"]
+		() => ["undeclaredStatementRelation", "containment"]
 	)
 	const own = Arr.map(Arr.take(relationNames, 1 + others), (name) =>
 		relationOf(d, name, rosters, domains)
