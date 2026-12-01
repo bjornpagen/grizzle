@@ -576,6 +576,22 @@ export const nearCaseGen: Gen<WireCase & Readonly<{ near: WireJson }>> = (source
 }
 
 /** A numeric spec of a drawn typmod or bound, and a value of its type. */
+/** A case of `carrier`: its spec and a value of it, as caseGen draws them. */
+const carrierCaseGen =
+	(carrier: Carrier): Gen<WireCase> =>
+	(source) => {
+		const spec = source.draw(specOf(carrier))
+		return { spec, value: source.draw(valueOf(spec)) }
+	}
+
+/** A float of either width holding one of `values`. */
+const floatCaseGen =
+	(values: Arr.NonEmptyReadonlyArray<number>): Gen<WireCase> =>
+	(source) => ({
+		spec: { carrier: source.draw(element(["float4", "float8"] as const)) },
+		value: source.draw(element(values))
+	})
+
 const numericCaseGen =
 	(numeric: Gen<WireSpec<"numeric">["numeric"]>): Gen<WireCase> =>
 	(source) => {
@@ -584,11 +600,46 @@ const numericCaseGen =
 	}
 
 /**
- * Every carrier's specs and values, aimed while pending at a numeric of a negative scale, one whose scale passes its
- * precision, and zero of a numeric below one: a computed numeric whose integer digits and scale sum to none, whose
- * every value is zero.
+ * Every carrier's specs and values, aimed at each situation: each carrier's case; a numeric under a typmod of a scale
+ * from 1 to its precision and a computed one; a float of NaN or an infinity, and of -0; a range of a fixed width; a
+ * set of handles; a numeric of a negative scale, one whose scale passes its precision, and zero of a numeric below one:
+ * a computed numeric whose integer digits and scale sum to none, whose every value is zero.
  */
 export const caseSpace: Aimed<WireCase, Feature> = aimed(caseGen, [
+	...Arr.map(
+		carriers,
+		(carrier) => [`the carrier ${carrier}` as const, carrierCaseGen(carrier)] as const
+	),
+	[
+		"a numeric under a typmod",
+		numericCaseGen((source) => {
+			const precision = source.draw(int(1, 30))
+			return { kind: "typmod", precision, scale: source.draw(int(1, precision)) }
+		})
+	],
+	[
+		"a computed numeric",
+		numericCaseGen((source) => {
+			const digits = source.draw(int(0, 20))
+			return { kind: "bound", digits, scale: source.draw(int(0, 10)) }
+		})
+	],
+	[
+		"a float's NaN or infinity",
+		floatCaseGen([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])
+	],
+	[
+		"a fixed-width range",
+		(source): WireCase => {
+			const spec: WireScalar = {
+				carrier: source.draw(element(["range4", "range8", "rangeDate"] as const)),
+				width: { kind: "fixed", units: String(source.draw(int(1, 40))) }
+			}
+			return { spec, value: source.draw(valueOf(spec)) }
+		}
+	],
+	["a set of handles", carrierCaseGen("bits")],
+	["a negative zero", floatCaseGen([-0])],
 	[
 		"a negative scale",
 		numericCaseGen((source) => ({

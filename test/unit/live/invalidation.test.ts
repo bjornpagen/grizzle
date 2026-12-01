@@ -27,6 +27,7 @@ import {
 	type Listener,
 	listeners,
 	modelLost,
+	invalidationSituations,
 	position,
 	stepsSpace
 } from "#test/unit/live/invalidation.fixtures.ts"
@@ -35,18 +36,14 @@ import {
  * A live source's invalidation ends exactly the sources standing on a slot made before it, whenever it is heard, and
  * no source of a slot made since.
  *
- * Budget: its suite's count before the conversion (unit/live/invalidation: 400 independent cases and 96 steered,
- * Vitest at grizzle 4ca3036a).
+ * Budget: its rotating stream runs its suite's 400 independent cases from before the conversion
+ * (unit/live/invalidation, Vitest at grizzle 4ca3036a); its space is aimed at each of its situations (stepsSpace), so
+ * its steered phase is one case per situation, derived.
  */
 export const aLiveSourcesInvalidationEndsExactlyTheSourcesStandingOnASlotMadeBeforeItWheneverItIsHeardAndNoSourceOfASlotMadeSince =
 	property.explore(stepsSpace, {
 		needs: {},
-		situations: [
-			"a stale invalidation heard before the check",
-			"a stale invalidation heard after the check",
-			"a real invalidation ending a source",
-			"a check finding no slot"
-		] satisfies ReadonlyArray<Reached<Feature>>,
+		situations: invalidationSituations satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, c: Case<Feature>) => (steps) =>
 			Effect.sync(() => {
 				const world: {
@@ -167,7 +164,7 @@ export const aLiveSourcesInvalidationEndsExactlyTheSourcesStandingOnASlotMadeBef
 			kind: "specification",
 			name: "the model's record of which slot was made when"
 		},
-		budget: { runs: 400, steered: 96 },
+		budget: { runs: 400, steered: invalidationSituations.length },
 		kept: [],
 		kills: [
 			{

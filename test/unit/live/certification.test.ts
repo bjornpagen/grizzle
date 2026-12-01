@@ -40,6 +40,7 @@ import { type Case as CaseOf, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import {
 	caseGen,
+	certificationSituations,
 	draftOf,
 	type Feature,
 	platformBillingReads,
@@ -50,21 +51,14 @@ import {
  * A role's certificate is the same with the live source of any reads as with none, for the QTI-shaped learner and the
  * platform.
  *
- * Budget: its suite's count before the conversion (unit/live/certification: 12 independent cases and 8 steered, Vitest
- * at grizzle 4ca3036a).
+ * Budget: its rotating stream runs its suite's 12 independent cases from before the conversion (unit/live/certification,
+ * Vitest at grizzle 4ca3036a); its space is aimed at each of its situations (caseGen), so its steered phase is one case
+ * per situation, derived.
  */
 export const aRolesCertificateIsTheSameWithTheLiveSourceOfAnyReadsAsWithNoneForTheQTIShapedLearnerAndThePlatform =
 	property.explore(caseGen, {
 		needs: {},
-		situations: [
-			"the sitting shape",
-			"the platform",
-			"a role certified READ COMMITTED",
-			"a role certified SERIALIZABLE",
-			"a live table a READ COMMITTED role writes",
-			"no read kept",
-			"a read kept"
-		] satisfies ReadonlyArray<Reached<Feature>>,
+		situations: certificationSituations satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, notes: CaseOf<Feature>) => (c) =>
 			Effect.gen(function* () {
 				notes.note(c.fixture.kind === "platform" ? "the platform" : "the sitting shape")
@@ -103,7 +97,7 @@ export const aRolesCertificateIsTheSameWithTheLiveSourceOfAnyReadsAsWithNoneForT
 			kind: "second-implementation",
 			name: "the certifier's verdict over the same logins' draft with no read, which holds no live source"
 		},
-		budget: { runs: 12, steered: 8 },
+		budget: { runs: 12, steered: certificationSituations.length },
 		kept: [],
 		kills: [
 			{

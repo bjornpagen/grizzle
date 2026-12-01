@@ -100,6 +100,7 @@ import {
 	spelledSpace,
 	type StampFeature,
 	stampingSpace,
+	stampSituations,
 	statusOf,
 	stemUnderPrefix,
 	valueOf
@@ -221,23 +222,15 @@ export const theCommandLineGeneratedPrintsTheUsageForHelpOrHAnywhereAndForNoArgu
  * folder's is the second after its committed chain's last folder's, the epoch's for a chain of none: a function of the
  * chain alone, which reads no clock.
  *
- * Budget: its suite's count before the conversion (unit/cli/timestamps: 400 independent cases and 0 steered, Vitest at
- * grizzle 4ca3036a). At those counts its required situations went unreached at TEST_SEED=1 (a timestamp past year
- * 9999; toolchain-test run of 2026-11-16 08:21Z), so its steered phase keeps the runner's cap of 200, which it stops
- * short of once every situation is reached.
+ * Budget: its rotating stream runs its suite's 400 independent cases from before the conversion (unit/cli/timestamps,
+ * Vitest at grizzle 4ca3036a); its space is aimed at each of its situations (stampingSpace), so its steered phase is one
+ * case per situation, derived, where the runner's cap of 200 stood since a timestamp past year 9999 went unreached at
+ * TEST_SEED=1 (2026-11-16 08:21Z).
  */
 export const folderTimestampsGeneratedAreTheUTCSecondAsFourteenDigitsReadBackAsTheSecondTheyNameAndANewFoldersIsTheSecondAfterItsChainsLastFolders =
 	property.explore(stampingSpace, {
 		needs: {},
-		situations: [
-			"no folder",
-			"a chain drafted from nothing",
-			"a text naming no second",
-			"a day rolled over",
-			"a year rolled over",
-			"a timestamp past year 9999",
-			"February 29"
-		] satisfies ReadonlyArray<Reached<StampFeature>>,
+		situations: stampSituations satisfies ReadonlyArray<Reached<StampFeature>>,
 		check: (_, c: Case<StampFeature>) => (s) =>
 			Effect.sync(() => {
 				if (s.at.month === 2 && s.at.day === 29) {
@@ -269,7 +262,7 @@ export const folderTimestampsGeneratedAreTheUTCSecondAsFourteenDigitsReadBackAsT
 			kind: "second-implementation",
 			name: "day arithmetic of the Gregorian calendar, and the documented rule: one second past the chain's last folder's, the epoch for none"
 		},
-		budget: { runs: 400, steered: 200 },
+		budget: { runs: 400, steered: stampSituations.length },
 		kept: [],
 		kills: [
 			{
@@ -449,30 +442,34 @@ export const theConfigurationFileGeneratedResolvesToExactlyItsSchemasLoginsAndMi
 		]
 	})
 
+/** The situations the loading property must reach: each loading, each import failure, each default export. */
+const loadingSituations: Arr.NonEmptyReadonlyArray<LoadingFeature> = [
+	"no file named",
+	"a file that does not exist",
+	"a file whose import fails",
+	"a file that loads",
+	"a throw",
+	"a syntax error",
+	"a missing import",
+	"a rejected await",
+	"no default export",
+	"a default built by defineConfig",
+	"a default defineConfig did not build"
+]
+
 /**
  * The bin's configuration file is named by the command line, loaded and checked before any command runs: every way
  * loading fails is refused, writing nothing. A refusal at stage config states its own fix, and no fix of the stage
  * follows it, where a usage error is followed by its stage's (packages/grizzle/src/cli/refusals.ts cliStageFix).
  *
- * Budget: its suite's count before the conversion (unit/cli/bin-loading: 8 independent cases and 12 steered, Vitest at
- * grizzle 4ca3036a).
+ * Budget: its rotating stream runs its suite's 8 independent cases from before the conversion (unit/cli/bin-loading,
+ * Vitest at grizzle 4ca3036a); its space is aimed at each of its situations (loadingSpace), so its steered phase is one
+ * case per situation, derived.
  */
 export const theBinsConfigurationFileIsNamedByTheCommandLineLoadedAndCheckedBeforeAnyCommandRunsEveryWayLoadingFailsIsRefusedWritingNothing =
 	property.explore(loadingSpace, {
 		needs: { checkout: Checkout.dir },
-		situations: [
-			"no file named",
-			"a file that does not exist",
-			"a file whose import fails",
-			"a file that loads",
-			"a throw",
-			"a syntax error",
-			"a missing import",
-			"a rejected await",
-			"no default export",
-			"a default built by defineConfig",
-			"a default defineConfig did not build"
-		] satisfies ReadonlyArray<Reached<LoadingFeature>>,
+		situations: loadingSituations satisfies ReadonlyArray<Reached<LoadingFeature>>,
 		check: (_, c: Case<LoadingFeature>) => (loading) =>
 			Effect.gen(function* () {
 				c.noteAll(loadingNotes(loading))
@@ -509,7 +506,7 @@ export const theBinsConfigurationFileIsNamedByTheCommandLineLoadedAndCheckedBefo
 			kind: "specification",
 			name: "the exit statuses run.ts documents: 1 for a refusal, 2 for a usage error; and a refusal writes nothing"
 		},
-		budget: { runs: 8, steered: 12 },
+		budget: { runs: 8, steered: loadingSituations.length },
 		kept: [],
 		kills: [
 			{

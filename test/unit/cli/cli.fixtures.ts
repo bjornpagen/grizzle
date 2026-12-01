@@ -641,21 +641,32 @@ interface Stamping {
  * A second `atGen` draws, beside a committed chain, of no folder, drafted from nothing or ending at any second or at a
  * year's last, a February 29 when `atGen` draws one, and up to two texts naming no second.
  */
-const stampingOf =
-	(atGen: Gen<Second>): Gen<Stamping> =>
+const stampingOf = (atGen: Gen<Second>): Gen<Stamping> =>
+	stampingWith(
+		atGen,
+		(at) =>
+			weighted<ReadonlyArray<Second>>([
+				[1, constant([])],
+				[1, draftedChainGen],
+				[2, chainEndingGen(oneOf([constant(at), secondGen]))],
+				[1, chainEndingGen(yearEndGen)]
+			]),
+		0
+	)
+
+/** A second `atGen` draws, beside the chain `chainOf` draws for it, and `fewest` to two texts naming no second. */
+const stampingWith =
+	(
+		atGen: Gen<Second>,
+		chainOf: (at: Second) => Gen<ReadonlyArray<Second>>,
+		fewest: number
+	): Gen<Stamping> =>
 	(source) => {
 		const at = source.draw(atGen)
 		return {
 			at,
-			chain: source.draw(
-				weighted<ReadonlyArray<Second>>([
-					[1, constant([])],
-					[1, draftedChainGen],
-					[2, chainEndingGen(oneOf([constant(at), secondGen]))],
-					[1, chainEndingGen(yearEndGen)]
-				])
-			),
-			nonsense: source.draw(array(nonsenseGen, { min: 0, max: 2 }))
+			chain: source.draw(chainOf(at)),
+			nonsense: source.draw(array(nonsenseGen, { min: fewest, max: 2 }))
 		}
 	}
 
@@ -674,9 +685,6 @@ const leapDayGen: Gen<Second> = (source) => ({
 	second: source.draw(edged(0, 59, [0, 59]))
 })
 
-/** Any second, or, for a witness while February 29 is pending, a second of a leap day. */
-export const stampingSpace = aimed(stampingOf(secondGen), [["February 29", stampingOf(leapDayGen)]])
-
 export type StampFeature =
 	| "no folder"
 	| "a chain drafted from nothing"
@@ -685,6 +693,40 @@ export type StampFeature =
 	| "a year rolled over"
 	| "a timestamp past year 9999"
 	| "February 29"
+
+/** The situations the stamping property must reach: each of StampFeature. */
+export const stampSituations: Arr.NonEmptyReadonlyArray<StampFeature> = [
+	"no folder",
+	"a chain drafted from nothing",
+	"a text naming no second",
+	"a day rolled over",
+	"a year rolled over",
+	"a timestamp past year 9999",
+	"February 29"
+]
+
+/** A day's last second, whose next rolls the day over. */
+const dayEndGen: Gen<Second> = map(secondGen, (s) => ({ ...s, hour: 23, minute: 59, second: 59 }))
+
+/** 9999's last second, whose next is past year 9999. */
+const lastSecond: Second = { year: 9999, month: 12, day: 31, hour: 23, minute: 59, second: 59 }
+
+/**
+ * Any second, aimed at each situation (nextOf): a chain of no folder; one drafted from nothing; a text naming no second
+ * beside it; a chain ending at a day's last second, at a year's, at 9999's; and, for February 29, a second of a leap day.
+ */
+export const stampingSpace = aimed<Stamping, StampFeature>(stampingOf(secondGen), [
+	["no folder", stampingWith(secondGen, () => constant([]), 0)],
+	["a chain drafted from nothing", stampingWith(secondGen, () => draftedChainGen, 0)],
+	["a text naming no second", stampingWith(secondGen, (at) => chainEndingGen(constant(at)), 1)],
+	["a day rolled over", stampingWith(secondGen, () => chainEndingGen(dayEndGen), 0)],
+	["a year rolled over", stampingWith(secondGen, () => chainEndingGen(yearEndGen), 0)],
+	[
+		"a timestamp past year 9999",
+		stampingWith(secondGen, () => chainEndingGen(constant(lastSecond)), 0)
+	],
+	["February 29", stampingOf(leapDayGen)]
+])
 
 /**
  * What a new folder's timestamp is by the oracle: the second after the chain's last folder's, by day arithmetic, or the

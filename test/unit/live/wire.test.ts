@@ -51,28 +51,32 @@ import {
 	oneForm
 } from "#test/unit/live/wire.fixtures.ts"
 
+/** The situations the codec property must reach: each carrier, and each edge of a numeric, a float, a range and a set. */
+const wireSituations: Arr.NonEmptyReadonlyArray<Feature> = [
+	...Arr.map(carriers, (carrier): Feature => `the carrier ${carrier}`),
+	"a numeric under a typmod",
+	"a computed numeric",
+	"a negative scale",
+	"a scale past the precision",
+	"zero of a numeric below one",
+	"a float's NaN or infinity",
+	"a fixed-width range",
+	"a set of handles",
+	"a negative zero"
+]
+
 /**
  * The wire's one table encodes every value of a type to JSON its schema admits, which the parse and the decode read
  * back.
  *
- * Budget: its suite's count before the conversion (unit/live/wire-codec: 1500 independent cases and 400 steered,
- * Vitest at grizzle 4ca3036a).
+ * Budget: its rotating stream runs its suite's 1500 independent cases from before the conversion
+ * (unit/live/wire-codec, Vitest at grizzle 4ca3036a); its space is aimed at each of its situations (caseSpace), so its
+ * steered phase is one case per situation, derived.
  */
 export const theWiresOneTableEncodesEveryValueOfATypeToJSONItsSchemaAdmitsWhichTheParseAndTheDecodeReadBack =
 	property.explore(caseSpace, {
 		needs: {},
-		situations: [
-			...Arr.map(carriers, (carrier): Feature => `the carrier ${carrier}`),
-			"a numeric under a typmod",
-			"a computed numeric",
-			"a negative scale",
-			"a scale past the precision",
-			"zero of a numeric below one",
-			"a float's NaN or infinity",
-			"a fixed-width range",
-			"a set of handles",
-			"a negative zero"
-		] satisfies ReadonlyArray<Reached<Feature>>,
+		situations: wireSituations satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, notes: Case<Feature>) => (c) =>
 			Effect.gen(function* () {
 				notes.noteAll(featuresOf(c))
@@ -101,7 +105,7 @@ export const theWiresOneTableEncodesEveryValueOfATypeToJSONItsSchemaAdmitsWhichT
 			kind: "specification",
 			name: "the carrier's JSON Schema, judged by the pinned validator, and the value itself by its one form"
 		},
-		budget: { runs: 1500, steered: 400 },
+		budget: { runs: 1500, steered: wireSituations.length },
 		kept: [
 			{
 				token: ReplayToken(

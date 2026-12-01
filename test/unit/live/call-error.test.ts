@@ -77,6 +77,7 @@ import {
 	joinedPlaces,
 	type Met,
 	metGen,
+	metSituations,
 	paramName,
 	reachedOf,
 	refusalMet,
@@ -292,36 +293,14 @@ export const everySourcesReadingReadsItsFailuresAsExactlyTheKindsTheEventModelGi
  * A session never had reads as the oracle table's kind and reason, by its SQLSTATE or its code, alike on every path,
  * and the wire carries it.
  *
- * Budget: its suite's count before the conversion (unit/live/call-error-connect: 400 independent cases and 16 steered,
- * Vitest at grizzle 4ca3036a).
+ * Budget: its rotating stream runs its suite's 400 independent cases from before the conversion
+ * (unit/live/call-error-connect, Vitest at grizzle 4ca3036a); its space is aimed at each of its situations (metGen), so
+ * its steered phase is one case per situation, derived.
  */
 export const aSessionNeverHadReadsAsTheOracleTablesKindAndReasonByItsSQLSTATEOrItsCodeAlikeOnEveryPathAndTheWireCarriesIt =
 	property.explore(metGen, {
 		needs: {},
-		situations: [
-			"passwordFailed",
-			"passwordRefused",
-			"loginRefused",
-			"tlsUnverified",
-			"driverRefused",
-			"connectionRefused",
-			"hostUnreachable",
-			"hostUnresolved",
-			"timedOut",
-			"connectionClosed",
-			"serverDown",
-			"tooManyConnections",
-			"layerReleased",
-			"sessionLost",
-			"otherSqlstate",
-			"otherSocketCode",
-			"failed",
-			"a driver's refusal",
-			"a read",
-			"a write",
-			"a live source",
-			"a live leader"
-		] satisfies ReadonlyArray<Reached<ConnectFeature>>,
+		situations: metSituations satisfies ReadonlyArray<Reached<ConnectFeature>>,
 		check:
 			(_, notes: Case<ConnectFeature>) =>
 			({ failure, path }) =>
@@ -346,7 +325,7 @@ export const aSessionNeverHadReadsAsTheOracleTablesKindAndReasonByItsSQLSTATEOrI
 			kind: "specification",
 			name: 'PostgreSQL 19\'s errcodes.txt and docs/errors-and-concurrency.md "Errors and outcomes", as a table of kinds and reasons'
 		},
-		budget: { runs: 400, steered: 16 },
+		budget: { runs: 400, steered: metSituations.length },
 		kept: [],
 		kills: [
 			{

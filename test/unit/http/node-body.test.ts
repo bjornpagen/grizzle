@@ -13,7 +13,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { array, type Gen, int } from "@bjornpagen/testing/gen"
+import { aimed, array, constant, type Gen, int, map } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { type NodeRequest, type NodeResponse, nodeListener } from "#http/node.ts"
@@ -27,6 +27,16 @@ const chunksGen: Gen<ReadonlyArray<ReadonlyArray<number>>> = array(
 		max: 4
 	}
 )
+
+/** The situations the body property must reach: an empty body, an empty chunk, several chunks of bytes. */
+const bodySituations = ["an empty body", "an empty chunk", "several chunks"] as const
+
+/** The bodies, aimed at each situation: no chunk; an empty chunk among drawn ones; two to four chunks of bytes. */
+const bodySpace = aimed(chunksGen, [
+	["an empty body", constant([])],
+	["an empty chunk", map(chunksGen, (chunks) => [[], ...chunks])],
+	["several chunks", array(array(int(0, 255), { min: 1, max: 6 }), { min: 2, max: 4 })]
+])
 
 /** Every byte a stream delivers, in order. */
 const bytesOf = (stream: ReadableStream<Uint8Array>): Promise<ReadonlyArray<number>> =>
@@ -78,15 +88,13 @@ const answered = (request: NodeRequest) =>
 		}
 	)
 
-/** nodeListener's request body delivers the Node request's chunks as ReadableStream.from does. */
+/** nodeListener's request body delivers the Node request's chunks as ReadableStream.from does. Its rotating stream runs 200 cases, its count when it was written; its space is aimed at each of its situations (bodySpace), so its steered phase is one case per situation, derived. */
 export const aNodeRequestsBodyReachesItsHandlerAsReadableStreamFromDeliversIt = property.explore(
-	chunksGen,
+	bodySpace,
 	{
 		needs: {},
-		situations: ["an empty body", "an empty chunk", "several chunks"] satisfies ReadonlyArray<
-			Reached<BodyFeature>
-		>,
-		budget: { runs: 200, steered: 50 },
+		situations: bodySituations satisfies ReadonlyArray<Reached<BodyFeature>>,
+		budget: { runs: 200, steered: bodySituations.length },
 		check: (_, c: Case<BodyFeature>) => (chunks) =>
 			Effect.gen(function* () {
 				c.note(

@@ -1,6 +1,6 @@
 /** What the properties of certification.test.ts read: its spaces, models and helpers. */
 
-import { boolean, type Gen, subset } from "@bjornpagen/testing/gen"
+import { aimed, boolean, constant, type Gen, subset } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Record as Rec } from "effect"
 import { resolveConfig } from "#cli/config.ts"
 import { draftSchema } from "#cli/generate.ts"
@@ -64,7 +64,7 @@ interface Case {
 	readonly sitting: ReadonlyArray<SittingRead>
 }
 
-export const caseGen: Gen<Case> = (source) => {
+const anyCaseGen: Gen<Case> = (source) => {
 	const fixture: Fixture = source.draw(boolean)
 		? { kind: "platform" }
 		: {
@@ -77,6 +77,52 @@ export const caseGen: Gen<Case> = (source) => {
 		sitting: source.draw(subset(sittingReads, { min: 0, max: sittingReads.length }))
 	}
 }
+
+/** The sitting shape, its members and extension drawn, its reader given `reads`'s reads. */
+const sittingWith =
+	(reads: Gen<ReadonlyArray<SittingRead>>): Gen<Case> =>
+	(source) => ({
+		fixture: {
+			kind: "sitting",
+			members: source.draw(boolean) ? "start" : "named",
+			extended: source.draw(boolean)
+		},
+		sitting: source.draw(reads)
+	})
+
+/** The situations the property must reach: each fixture, each certified level, a live table one writes, reads kept or none. */
+export const certificationSituations: Arr.NonEmptyReadonlyArray<Feature> = [
+	"the sitting shape",
+	"the platform",
+	"a role certified READ COMMITTED",
+	"a role certified SERIALIZABLE",
+	"a live table a READ COMMITTED role writes",
+	"no read kept",
+	"a read kept"
+]
+
+const everyRead = constant<ReadonlyArray<SittingRead>>(sittingReads)
+
+/**
+ * The cases, aimed at each situation: the sitting shape, its reads drawn; the platform, its reads drawn where it runs;
+ * the sitting shape given every read, whose draft keeps reads over every relation its roles write, a READ COMMITTED
+ * role's and a SERIALIZABLE one's among them; and given none, which keeps no read.
+ */
+export const caseGen = aimed<Case, Feature>(anyCaseGen, [
+	["the sitting shape", sittingWith(subset(sittingReads, { min: 0, max: sittingReads.length }))],
+	[
+		"the platform",
+		(source) => ({
+			fixture: { kind: "platform" },
+			sitting: source.draw(subset(sittingReads, { min: 0, max: sittingReads.length }))
+		})
+	],
+	["a role certified READ COMMITTED", sittingWith(everyRead)],
+	["a role certified SERIALIZABLE", sittingWith(everyRead)],
+	["a live table a READ COMMITTED role writes", sittingWith(everyRead)],
+	["no read kept", sittingWith(constant([]))],
+	["a read kept", sittingWith(everyRead)]
+])
 
 export type Feature =
 	| "the sitting shape"

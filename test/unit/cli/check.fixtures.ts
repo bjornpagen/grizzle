@@ -1,7 +1,7 @@
 /** What the properties of check.test.ts read: its spaces, models and helpers. */
 
 import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
-import { boolean, constant, type Gen, weighted } from "@bjornpagen/testing/gen"
+import { aimed, boolean, constant, element, type Gen, weighted } from "@bjornpagen/testing/gen"
 import { type Need, NeedFailed } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
 import { Array as Arr, Cause, Effect, FileSystem, Option, String as Str } from "effect"
@@ -41,22 +41,83 @@ const metaFaultGen: Gen<MetaFault> = weighted([
 	[1, constant("off the chain")]
 ])
 
-export const plantedGen: Gen<Planted> = (source) => ({
-	stray: source.draw(
-		weighted([
-			[5, constant(false)],
-			[1, constant(true)]
-		])
-	),
-	snapshot: source.draw(boolean),
-	init: source.draw(metaFaultGen),
-	seed: source.draw(metaFaultGen),
-	transactionControl: source.draw(boolean),
-	noTransaction: source.draw(boolean),
-	fileName: source.draw(boolean),
-	folderName: source.draw(boolean),
-	placeholder: source.draw(boolean)
-})
+/** The faults a planted set draws, each as `over` draws it where it says, else as plantedGen draws it. */
+const plantedWith =
+	(over: { readonly [K in keyof Planted]?: Gen<Planted[K]> }): Gen<Planted> =>
+	(source) => ({
+		stray: source.draw(
+			over.stray ??
+				weighted([
+					[5, constant(false)],
+					[1, constant(true)]
+				])
+		),
+		snapshot: source.draw(over.snapshot ?? boolean),
+		init: source.draw(over.init ?? metaFaultGen),
+		seed: source.draw(over.seed ?? metaFaultGen),
+		transactionControl: source.draw(over.transactionControl ?? boolean),
+		noTransaction: source.draw(over.noTransaction ?? boolean),
+		fileName: source.draw(over.fileName ?? boolean),
+		folderName: source.draw(over.folderName ?? boolean),
+		placeholder: source.draw(over.placeholder ?? boolean)
+	})
+
+const plantedBase: Gen<Planted> = plantedWith({})
+
+const yes = constant(true)
+const noStray = constant(false)
+
+/** The situations the property must reach: a stray entry alone, four findings, the unreached later folder, each finding. */
+export const plantedSituations: Arr.NonEmptyReadonlyArray<CheckFeature> = [
+	"a stray entry alone",
+	"four findings at once",
+	"a later folder off the chain the walk never reaches",
+	"strayEntry",
+	"unreadableSnapshot",
+	"unreadableMeta",
+	"brokenChain",
+	"transactionControl",
+	"misplacedNoTransaction",
+	"placeholder",
+	"fileName",
+	"folderName"
+]
+
+/**
+ * The planted sets, aimed at each situation (findingsOf, notesOf): a stray entry, which alone is found; no stray entry
+ * and the snapshot, init's meta.json, a file's COMMIT and a placeholder planted, four findings; init's meta.json faulted
+ * and seed's off the chain, which the walk never reaches; and no stray entry beside each finding's own fault.
+ */
+export const plantedGen = aimed<Planted, CheckFeature>(plantedBase, [
+	["a stray entry alone", plantedWith({ stray: yes })],
+	[
+		"four findings at once",
+		plantedWith({
+			stray: noStray,
+			snapshot: yes,
+			init: constant("unreadable"),
+			transactionControl: yes,
+			placeholder: yes
+		})
+	],
+	[
+		"a later folder off the chain the walk never reaches",
+		plantedWith({
+			stray: noStray,
+			init: element(["unreadable", "off the chain"] as const),
+			seed: constant("off the chain")
+		})
+	],
+	["strayEntry", plantedWith({ stray: yes })],
+	["unreadableSnapshot", plantedWith({ stray: noStray, snapshot: yes })],
+	["unreadableMeta", plantedWith({ stray: noStray, init: constant("unreadable") })],
+	["brokenChain", plantedWith({ stray: noStray, init: constant("off the chain") })],
+	["transactionControl", plantedWith({ stray: noStray, transactionControl: yes })],
+	["misplacedNoTransaction", plantedWith({ stray: noStray, noTransaction: yes })],
+	["placeholder", plantedWith({ stray: noStray, placeholder: yes })],
+	["fileName", plantedWith({ stray: noStray, fileName: yes })],
+	["folderName", plantedWith({ stray: noStray, folderName: yes })]
+])
 
 /** A finding as the model states it: its kind, and the entry it names, a line apart. */
 interface Finding {

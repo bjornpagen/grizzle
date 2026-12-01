@@ -6,6 +6,7 @@ import {
 	aimed,
 	boolean,
 	characterOf,
+	constant,
 	element,
 	type Gen,
 	string,
@@ -48,7 +49,7 @@ import type { MemberWire, RoleWitness, WireOptions } from "#compiler/live/shape.
 import type { WireJson, WireScalar } from "#compiler/live/wire.ts"
 import { paramDomainsOf } from "#compiler/physical/ddl/domains.ts"
 
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, nonEmpty } from "@bjornpagen/testing/assert"
 import { query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
@@ -514,21 +515,6 @@ const metOf =
 		return { failure, path }
 	}
 
-/** The socket's failure with one of `codes`. */
-const socketOf =
-	(codes: Arr.NonEmptyReadonlyArray<string>): Gen<Failure> =>
-	(source) => ({ kind: "socket", code: source.draw(element(codes)) })
-
-/**
- * The drawn cases (failureGen), aimed at the reasons only a few socket codes read as: `connectionRefused`, ECONNREFUSED
- * or ENOENT, and `timedOut`, ETIMEDOUT alone, the operating system's verdict, since no connect timeout of grizzle's
- * raises one.
- */
-export const metGen = aimed<Drawn, ConnectFeature>(metOf(failureGen), [
-	["connectionRefused", metOf(socketOf(["ECONNREFUSED", "ENOENT"]))],
-	["timedOut", metOf(socketOf(["ETIMEDOUT"]))]
-])
-
 /** The connection a failure is, as the adapter classifies it (failures.ts ConnectRefusal). */
 const connectRefusalOf = (
 	failure: Extract<Failure, { readonly kind: "startup" | "socket" | "handshake" | "ended" }>
@@ -716,3 +702,86 @@ export const reachedOf = (expected: Expected): ConnectFeature =>
 		: expected.kind === "credentialRefused"
 			? expected.reason
 			: expected.reason._tag
+
+/**
+ * Failures of every kind the oracle reads, a finite roster: each SQLSTATE of its tables and of the connection
+ * conditions, one of the authorization class no table names, and one of no table at all; each socket code of its table
+ * and one of no table; each TLS code; each other end; a released layer's lease; a live source's session lost, ended
+ * with a SQLSTATE and refused one; and a driver's refusal.
+ */
+const rosterFailures: Arr.NonEmptyReadonlyArray<Failure> = [
+	{ kind: "driver refused" },
+	...Arr.map(
+		[
+			...Arr.map(sqlstateTable, ([code]) => code),
+			...Arr.map(connectionConditions, ([code]) => code),
+			"28999",
+			"P0001"
+		],
+		(sqlstate): Failure => ({ kind: "startup", sqlstate })
+	),
+	...Arr.map([...Arr.map(socketTable, ([code]) => code), "EBADF"], (code): Failure => ({
+		kind: "socket",
+		code
+	})),
+	...Arr.map(tlsCodes, (code): Failure => ({ kind: "handshake", code })),
+	...Arr.map(endings, (ended): Failure => ({ kind: "ended", ended })),
+	{ kind: "released" },
+	{ kind: "lost by the transport" },
+	{ kind: "ended by the server", sqlstate: "57P01" },
+	{ kind: "statement refused", sqlstate: "P0001" }
+]
+
+/** The situations the property must reach: each reason a failure reads as, a driver's refusal, and each path. */
+export const metSituations: Arr.NonEmptyReadonlyArray<ConnectFeature> = [
+	"passwordFailed",
+	"passwordRefused",
+	"loginRefused",
+	"tlsUnverified",
+	"driverRefused",
+	"connectionRefused",
+	"hostUnreachable",
+	"hostUnresolved",
+	"timedOut",
+	"connectionClosed",
+	"serverDown",
+	"tooManyConnections",
+	"layerReleased",
+	"sessionLost",
+	"otherSqlstate",
+	"otherSocketCode",
+	"failed",
+	"a driver's refusal",
+	"a read",
+	"a write",
+	"a live source",
+	"a live leader"
+]
+
+/** The failures of the roster that `holds` holds of, which the aim at `feature` draws among. */
+const rosterWhere = (feature: ConnectFeature, holds: (failure: Failure) => boolean): Gen<Failure> =>
+	element(nonEmpty(Arr.filter(rosterFailures, holds), `a failure that reaches ${feature}`))
+
+/**
+ * The case that reaches `feature` on every draw: a failure of the roster the oracle reads as its reason
+ * (reachedOf(expectedOf)), or a driver's refusal, on a path it meets; or, for a path, a failure of the roster that
+ * meets it (pathsOf), on it.
+ */
+const metAt = (feature: ConnectFeature): Gen<Drawn> => {
+	const path = Arr.findFirst(paths, (p) => p === feature)
+	if (Option.isSome(path)) {
+		return (source) => ({
+			failure: source.draw(rosterWhere(feature, (f) => Arr.contains(pathsOf(f), path.value))),
+			path: path.value
+		})
+	}
+	return feature === "a driver's refusal"
+		? metOf(constant({ kind: "driver refused" }))
+		: metOf(rosterWhere(feature, (f) => reachedOf(expectedOf(f)) === feature))
+}
+
+/** The drawn cases (failureGen), aimed at each situation (metAt). */
+export const metGen = aimed<Drawn, ConnectFeature>(
+	metOf(failureGen),
+	Arr.map(metSituations, (feature) => [feature, metAt(feature)] as const)
+)

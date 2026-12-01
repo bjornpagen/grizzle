@@ -31,7 +31,7 @@ import { word } from "@bjornpagen/testing/dictionary"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Effect } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { draftInputOrder, draftInputs } from "#cli/draft-inputs.ts"
 import type { RunFeature } from "#test/support/bin-runs.ts"
 import { draftInputMembers } from "#test/unit/cli/draft-key.dictionary.ts"
@@ -76,6 +76,15 @@ export const contributingsDraftSectionNamesEachMemberOfTheDraftsRosterWordForWor
 		]
 	})
 
+/** The situations the twin property must reach: each place a run starts from, a spaced path, another file's name. */
+const runSituations: Arr.NonEmptyReadonlyArray<RunFeature> = [
+	"run from the project",
+	"run from the workspace",
+	"run from the checkout",
+	"a project nested in a path with a space",
+	"a configuration file of another name"
+]
+
 /**
  * Twin projects of one source give one key, and a real generate traced in one reads nothing outside the roster.
  *
@@ -85,20 +94,14 @@ export const contributingsDraftSectionNamesEachMemberOfTheDraftsRosterWordForWor
 export const twinProjectsOfOneSourceGiveOneKeyAndARealGenerateTracedInOneReadsNothingOutsideTheRoster =
 	property.explore(twinsSpace, {
 		needs: { checkout: Checkout.dir },
-		situations: [
-			"run from the project",
-			"run from the workspace",
-			"run from the checkout",
-			"a project nested in a path with a space",
-			"a configuration file of another name"
-		] satisfies ReadonlyArray<Reached<RunFeature>>,
+		situations: runSituations satisfies ReadonlyArray<Reached<RunFeature>>,
 		check: (resources, c: Case<RunFeature>) => (t) =>
 			Effect.flatMap(resources.checkout, (checkout) => twinKeysAndTrace(checkout, t, c)),
 		oracle: {
 			kind: "specification",
 			name: "the roster's members as its own predicates name them, and the twin runs' keys against each other"
 		},
-		budget: { runs: 2, steered: 5 },
+		budget: { runs: 2, steered: runSituations.length },
 		kept: [],
 		kills: [
 			{
@@ -118,7 +121,11 @@ export const twinProjectsOfOneSourceGiveOneKeyAndARealGenerateTracedInOneReadsNo
 		]
 	})
 
-/** One input of the roster changed moves the key, and a change of nothing the roster names leaves it. */
+/**
+ * One input of the roster changed moves the key, and a change of nothing the roster names leaves it. Its rotating
+ * stream runs 24 cases, its count when it was written; its space is aimed at each change (changedSpace), so its steered
+ * phase is one case per situation, derived.
+ */
 export const oneInputOfTheRosterChangedMovesTheKeyAndAChangeOfNothingTheRosterNamesLeavesIt =
 	property.explore(changedSpace, {
 		needs: {},
@@ -128,7 +135,7 @@ export const oneInputOfTheRosterChangedMovesTheKeyAndAChangeOfNothingTheRosterNa
 			kind: "specification",
 			name: "the roster's members: a change of one moves the key, a change of none leaves it"
 		},
-		budget: { runs: 24, steered: 18 },
+		budget: { runs: 24, steered: changes.length },
 		kept: [],
 		kills: [
 			{

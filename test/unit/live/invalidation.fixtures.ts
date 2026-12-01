@@ -121,12 +121,31 @@ const realInvalidationGen: Gen<ReadonlyArray<Step>> = (source) => {
 	]
 }
 
-/** Drawn interleavings of the protocol's events, aimed at each order of hearing and checking while it is pending. */
+/** A history whose listener checks before any leader made a slot: its check finds none. */
+const noSlotGen: Gen<ReadonlyArray<Step>> = (source) => {
+	const listener = source.draw(int(0, listeners - 1))
+	return [
+		{ kind: "listen", listener },
+		{ kind: "check", listener },
+		...source.draw(array(stepGen, { min: 0, max: 22 }))
+	]
+}
+
+/** The situations the property must reach: each order of hearing and checking, a real invalidation, and no slot. */
+export const invalidationSituations: Arr.NonEmptyReadonlyArray<Feature> = [
+	"a stale invalidation heard before the check",
+	"a stale invalidation heard after the check",
+	"a real invalidation ending a source",
+	"a check finding no slot"
+]
+
+/** Drawn interleavings of the protocol's events, aimed at each situation by the history that reaches it. */
 export const stepsSpace: Aimed<ReadonlyArray<Step>, Feature> = aimed(
 	array(stepGen, { min: 1, max: 24 }),
 	[
 		["a stale invalidation heard before the check", staleBeforeCheckGen],
 		["a stale invalidation heard after the check", staleAfterCheckGen],
-		["a real invalidation ending a source", realInvalidationGen]
+		["a real invalidation ending a source", realInvalidationGen],
+		["a check finding no slot", noSlotGen]
 	]
 )
