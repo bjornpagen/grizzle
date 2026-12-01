@@ -23,9 +23,10 @@
  *
  * Features: each byte class, letter and length the searches name, and each way a tag stands to its attribute's text.
  */
-import { assert, defined } from "@bjornpagen/testing/assert"
+import { assert, contains, defined } from "@bjornpagen/testing/assert"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, String as Str } from "effect"
+import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
+import { parsePlanTree, planNodes } from "#bench/harness/explain.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
 import { translateMaxBytes } from "#compiler/scalar/compute/typing.ts"
 import {
@@ -45,6 +46,7 @@ import {
 	reproFeatures,
 	textBatch
 } from "#test/pg/text/lower-ascii.fixtures.ts"
+import { succeeded } from "#test/support/assert.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /**
@@ -117,19 +119,26 @@ export const lowerAsciisOneSqlInAQueryAndInACheckIsTranslatesByTheAsciiCapitalsA
 						[]
 					)
 					yield* db.values("ANALYZE pg_temp.probe_fold", [])
-					const plan = yield* db.values(
-						`EXPLAIN SELECT p.k FROM (SELECT $1::text AS v) AS r0 JOIN pg_temp.probe_fold AS p ON p.k = (${read})`,
+					const explained = yield* db.values(
+						`EXPLAIN (FORMAT JSON) SELECT p.k FROM (SELECT $1::text AS v) AS r0 JOIN pg_temp.probe_fold AS p ON p.k = (${read})`,
 						[defined(texts[0], "a first text")]
 					)
-					assert.ok(
-						Arr.some(
-							plan,
-							([line]) =>
-								typeof line === "string" &&
-								(Str.includes("Index Scan using probe_fold_pkey")(line) ||
-									Str.includes("Index Only Scan using probe_fold_pkey")(line))
-						),
-						`an equation of a pg_c_utf8 key with the query's fold is served by the key's index: ${Formatter.format(plan)}`
+					const plan = succeeded(
+						parsePlanTree(defined(explained[0], "EXPLAIN's one row")[0]),
+						"EXPLAIN's plan"
+					)
+					/**
+					 * The indexes the plan reads, by whichever scan PostgreSQL costs lowest: an index scan, an index-only scan or
+					 * the bitmap index scan beneath a bitmap heap scan, each the key's index serving the equation.
+					 */
+					const indexes = Arr.flatMap([...planNodes(plan)], (n) => Option.toArray(n.index))
+					contains(
+						indexes,
+						"probe_fold_pkey",
+						`an equation of a pg_c_utf8 key with the query's fold is served by the key's index: ${Arr.join(
+							Arr.map([...planNodes(plan)], (n) => n.nodeType),
+							" > "
+						)}`
 					)
 				}),
 		oracle: { kind: "second-implementation", name: "the host's ASCII case fold over code points" },
