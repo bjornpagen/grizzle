@@ -1,4 +1,5 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
+import { allOf, assertThat, each, eq, isSupersetOf, oneOf } from "@bjornpagen/testing/matcher"
 import { Array as Arr, Effect, Result, String as Str } from "effect"
 import { CompileError } from "#compiler/core/errors.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
@@ -277,26 +278,27 @@ const namedSpecials = (sql: string): ReadonlyArray<Special> =>
 	Arr.filter(everySpecial, (value) => Str.includes(`'${value}'`)(sql))
 
 /**
- * Whether a guard over a type holding `held` may name exactly `named`, PostgreSQL's legal set: it names no value its
- * type cannot hold, every infinity its type holds, since only a comparison with it excludes it, and NaN where its type
- * holds no infinity; beside an infinity it names NaN or not, a comparison below 'Infinity' excluding NaN as well, which
- * PostgreSQL sorts above every other value (numeric.c cmp_numerics, float.c float8_cmp_internal).
+ * The non-finite values a guard over a type holding `held` must name: every infinity it holds, since only a comparison
+ * with it excludes it, and NaN where it holds no infinity. Beside an infinity it names NaN or not, a comparison below
+ * 'Infinity' excluding NaN as well, which PostgreSQL sorts above every other value (numeric.c cmp_numerics, float.c
+ * float8_cmp_internal); and it names no value its type cannot hold. Those are PostgreSQL's legal outcomes, the set
+ * guardNames states.
  */
-const guardNamesLegally = (
-	held: ReadonlyArray<Special>,
-	named: ReadonlyArray<Special>
-): boolean => {
+const mustName = (held: ReadonlyArray<Special>): ReadonlyArray<Special> => {
 	const infinities = Arr.filter(held, (value) => value !== special.nan)
-	return (
-		Arr.every(named, (value) => Arr.contains(held, value)) &&
-		Arr.every(infinities, (value) => Arr.contains(named, value)) &&
-		(infinities.length > 0 || Arr.every(held, (value) => Arr.contains(named, value)))
-	)
+	return Arr.isReadonlyArrayNonEmpty(infinities) ? infinities : held
 }
+
+/** The legal sets of non-finite values a guard over a type holding `held` names (mustName). */
+const guardNames = (held: ReadonlyArray<Special>) =>
+	allOf<ReadonlyArray<Special>>([
+		each(oneOf(held)),
+		isSupersetOf(Arr.map(mustName(held), (value) => eq(value)))
+	])
 
 /**
  * The engine's verdict on a case, held to the table: built, then compiled; a guard admitted names, of the values that
- * are not finite, a set its subject's type makes legal (guardNamesLegally), read off the literals its SQL names, never
+ * are not finite, a set its subject's type makes legal (guardNames), read off the literals its SQL names, never
  * its spelling of the comparisons.
  */
 const engineOutcome = (c: FiniteCase): Outcome => {
@@ -318,9 +320,10 @@ const engineOutcome = (c: FiniteCase): Outcome => {
 		const sql = template.value.run.statement.sql.text
 		const held = heldSpecials[subjectOf[c.subject].holds]
 		const named = namedSpecials(sql)
-		assert.ok(
-			guardNamesLegally(held, named),
-			`the guard over ${c.subject}, whose type holds ${Arr.join(held, ", ")} beyond its finite values, names ${Arr.join(named, ", ")}: ${sql}`
+		assertThat(
+			named,
+			guardNames(held),
+			`the guard over ${c.subject}, whose type holds ${Arr.join(held, ", ")} beyond its finite values, names the non-finite values its type makes legal: ${sql}`
 		)
 	}
 	return "admitted"
