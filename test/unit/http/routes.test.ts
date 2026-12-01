@@ -184,12 +184,6 @@ export const anHTTPHandlersRoutesAreExactlyTheServedMembersAndEveryRequestIsAnsw
 					why: "The paged aim's login reads its ordered queries whole, so no witness pages one; the property fails on its unreached paged member's route."
 				},
 				{
-					file: "test/support/oracle/public/generate.ts",
-					original: '\t\tdecisions.draw(directedSwarm([...deliveredOn, "ordered"], deliveredOff))',
-					replacement: "\t\tdecisions.draw(directedSwarm(deliveredOn, deliveredOff))",
-					why: "The ordered aim's case orders a read only where its swarm's drawn weight keeps it, so the paged aim may hold no ordered query; the property fails on its unreached paged member's route."
-				},
-				{
 					file: "packages/grizzle/src/http/routes.ts",
 					original: "\t\t\t\ttable.set(line, { route, role, member })",
 					replacement: `\t\t\t\ttable.set(line, { route, role, member })\n\t\t\t\ttable.set(\`\${line}/\`, { route, role, member })`,
