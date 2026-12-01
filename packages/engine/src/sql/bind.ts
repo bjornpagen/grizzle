@@ -5731,14 +5731,10 @@ export interface PlannedStatement {
 	readonly params: number
 }
 
-/**
- * A routine bound under a scope of its own (sql/naming.ts AdviceScope), with the plan of its statements and each
- * statement PL/pgSQL hands the planner (`plannedOf`).
- */
+/** A routine bound under a scope of its own (sql/naming.ts AdviceScope), with the plan of its statements. */
 export interface BoundRoutine {
 	readonly fn: CreateFunction
 	readonly plan: ReadPlan<AccessIndexRequest>
-	readonly planned: ReadonlyArray<PlannedStatement>
 }
 
 /**
@@ -5761,16 +5757,10 @@ const routineBound = (fn: CreateFunction, binder: Binder): CreateFunction => {
 	return binder.routineOf(once)
 }
 
-/** `fn` bound by `binder`, with its plan and the queries PL/pgSQL hands the planner of it (BoundRoutine). */
-const boundRoutine = (
-	fn: CreateFunction,
-	binder: Binder,
-	catalog: ReadCatalog,
-	bound: CreateFunction
-): BoundRoutine => ({
+/** `bound`, bound by `binder`, with its plan (BoundRoutine). */
+const boundRoutine = (binder: Binder, bound: CreateFunction): BoundRoutine => ({
 	fn: bound,
-	plan: binder.plan(),
-	planned: plannedOf(bound, catalog.fired(nameKey(fn.name)))
+	plan: binder.plan()
 })
 
 /**
@@ -5786,7 +5776,7 @@ export const bindRoutine = (
 	const bound = routineBound(fn, binder)
 	return binder.leftWhole()
 		? { kind: "readsWhole", plan: binder.plan() }
-		: { kind: "bound", routine: boundRoutine(fn, binder, catalog, bound) }
+		: { kind: "bound", routine: boundRoutine(binder, bound) }
 }
 
 /**
@@ -5801,7 +5791,7 @@ export const bindWholeRoutine = (
 	serves: (request: AccessIndexRequest) => boolean
 ): BoundRoutine => {
 	const binder = new Binder(scope, catalog, { kind: "whole", serves })
-	return boundRoutine(fn, binder, catalog, routineBound(fn, binder))
+	return boundRoutine(binder, routineBound(fn, binder))
 }
 
 /** A name PL/pgSQL reads in a query, as the planner gets it: a typed placeholder, each name one number. */
@@ -5819,9 +5809,11 @@ interface Placed {
  * replaces, a probe's `PERFORM 1 FROM (<query>) AS "found"` likewise (pl_exec.c exec_stmt_perform), a FOR's and a RETURN
  * QUERY's their query, a data-modifying statement itself, and every expression `SELECT <expr>` (exec_eval_expr), but
  * a RETURN of a name alone, which plans nothing (pl_gram.y make_return_stmt `retvarno`). An SQL function's body is
- * `SELECT <body>`, its arguments its own placeholders. A name of no declaration is an internal compiler error.
+ * `SELECT <body>`, its arguments its own placeholders. A name of no declaration is an internal compiler error. What the
+ * plan laws plan a routine by, printed where they ask for it (test/support/advice.ts routineScopes), never by the
+ * installation, which reads none of it.
  */
-const plannedOf = (
+export const plannedOf = (
 	fn: CreateFunction,
 	fired: ReadonlyMap<string, TypeRef> | undefined
 ): ReadonlyArray<PlannedStatement> => {

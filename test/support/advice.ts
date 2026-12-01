@@ -87,7 +87,8 @@ import {
 } from "#compiler/plan/read.ts"
 import type { AnyContext, AnySchema } from "#compiler/public/schema.ts"
 import { printAdvice } from "#compiler/sql/advice.ts"
-import { type EmittedSql, type ObjectName, transitionTables } from "#compiler/sql/ast.ts"
+import { type EmittedSql, nameKey, type ObjectName, transitionTables } from "#compiler/sql/ast.ts"
+import { type PlannedStatement, plannedOf } from "#compiler/sql/bind.ts"
 import type { IndexRef } from "#compiler/sql/index-ref.ts"
 import {
 	joinPlans,
@@ -948,11 +949,14 @@ const planFacts = (
  */
 export const routineScopes = (installation: Installation): ReadonlyArray<LawScope> =>
 	Arr.flatMap(installation.routines, (routine) => {
-		const [first, ...rest] = Arr.map(routine.planned, (planned, at): ScopeStatement => ({
-			label: `query ${at + 1}`,
-			sql: planned.sql,
-			params: planned.params
-		}))
+		const [first, ...rest] = Arr.map(
+			plannedQueries(installation, routine.fn),
+			(planned, at): ScopeStatement => ({
+				label: `query ${at + 1}`,
+				sql: planned.sql,
+				params: planned.params
+			})
+		)
 		return first === undefined
 			? []
 			: [
@@ -970,6 +974,24 @@ export const routineScopes = (installation: Installation): ReadonlyArray<LawScop
 					}
 				]
 	})
+
+/**
+ * The statements PL/pgSQL hands the planner of the installed routine `fn`, in body order, every PL/pgSQL name it reads a
+ * typed placeholder, each with the parameters it binds (sql/bind.ts plannedOf), a trigger function's NEW and OLD fields by the columns of the table it
+ * fires on (sql/bind.ts ReadCatalog `fired`).
+ */
+const plannedQueries = (
+	installation: Installation,
+	fn: ObjectName
+): ReadonlyArray<PlannedStatement> => {
+	const [created] = Arr.flatMap(installation.statements, (s) =>
+		s.kind === "createFunction" && s.name.schema === fn.schema && s.name.name === fn.name ? [s] : []
+	)
+	return plannedOf(
+		created ?? malformed(`the routine ${fn.schema}.${fn.name}, one the installation creates`),
+		installation.catalog.fired(nameKey(fn))
+	)
+}
 
 /**
  * How `fn`'s queries are planned (RoutineFiring): inside the statement trigger that fires it where a transition trigger

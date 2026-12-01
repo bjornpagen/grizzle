@@ -84,12 +84,7 @@ import { type Owned, ownedIdentities, rostersOf } from "#compiler/schema/own.ts"
 import { printAdvice } from "#compiler/sql/advice.ts"
 import type { ObjectName, SqlStatement } from "#compiler/sql/ast.ts"
 import { nameKey } from "#compiler/sql/ast.ts"
-import {
-	bindRoutine,
-	bindWholeRoutine,
-	type PlannedStatement,
-	type ReadCatalog
-} from "#compiler/sql/bind.ts"
+import { bindRoutine, bindWholeRoutine, type ReadCatalog } from "#compiler/sql/bind.ts"
 import type { IndexRef } from "#compiler/sql/index-ref.ts"
 import { AdviceScope } from "#compiler/sql/naming.ts"
 import { planRequests, type ReadPlan, resolvePlan } from "#compiler/sql/plan.ts"
@@ -146,16 +141,14 @@ export interface Installation extends InstallPlan {
 	 */
 	readonly catalog: ReadCatalog
 	/**
-	 * Every routine the installation installs, each bound under a scope of its own (sql/bind.ts bindRoutine): its name;
-	 * the plan of its statements, every index it reads through resolved, which its advice is printed from (CreateFunction
-	 * `advice`); and each statement PL/pgSQL hands the planner, in body order, every PL/pgSQL name it reads a typed
-	 * placeholder `$n::<type>`, with the parameters it binds (BoundRoutine `planned`, PlannedStatement),
-	 * what the plan laws plan the routine by.
+	 * Every routine the installation installs, each bound under a scope of its own (sql/bind.ts bindRoutine): its name,
+	 * and the plan of its statements, every index it reads through resolved, which its advice is printed from
+	 * (CreateFunction `advice`). The queries PL/pgSQL hands the planner of it are its bound function's, printed where a
+	 * reader asks for them (sql/bind.ts plannedOf), which no installation reads.
 	 */
 	readonly routines: ReadonlyArray<{
 		readonly fn: ObjectName
 		readonly plan: ReadPlan<IndexRef>
-		readonly planned: ReadonlyArray<PlannedStatement>
 	}>
 	/** The logins and their roles, in name order. */
 	readonly worlds: ReadonlyArray<InstalledLogin>
@@ -610,8 +603,7 @@ export const installationOfPlan = (
 					fn,
 					{
 						fn: { ...bound.fn, advice: printAdvice(resolved) },
-						plan: resolved,
-						planned: bound.planned
+						plan: resolved
 					}
 				] as const
 			})
@@ -654,8 +646,7 @@ export const installationOfPlan = (
 			catalog,
 			routines: [...advised.values()].map((r) => ({
 				fn: r.fn.name,
-				plan: r.plan,
-				planned: r.planned
+				plan: r.plan
 			})),
 			worlds: worlds.worlds,
 			identities,
