@@ -1296,9 +1296,13 @@ type Classified =
 
 /**
  * The index order a level's LIMIT states of `table`'s read under `written` (OrderIntent), where its ORDER BY orders that
- * read: an approximate search's distance, `<=>`, of one of its vectors from a fixed one (`nearest`); a take's or a
- * page's ORDER BY of its B-tree columns, past the ones its equalities `equal` fix (`ordered`). None where the ORDER BY
- * reads anything else, a sort over rows no index of the read orders.
+ * read: an approximate search's distance, `<=>`, of one of its vectors from a fixed one (`nearest`); the longest leading
+ * prefix of a take's or a page's ORDER BY that is B-tree columns of the read, past the ones its equalities `equal` fix
+ * (`ordered`). A prefix short of the whole ORDER BY is the order-prefix proof: the first k rows in the whole order are
+ * among the rows of the read's first tie groups in the prefix's, so read through an index in that order, PostgreSQL
+ * sorts each tie group alone (an Incremental Sort, which enable_sort never disables: costsize.c cost_incremental_sort)
+ * and stops once k rows are out, its work the tie groups it reaches times what each row joins, never the whole input
+ * sorted. None where the ORDER BY's first key is not such a column, a sort over rows no index of the read orders.
  */
 const orderedOf = (
 	table: BindTable,
@@ -1338,7 +1342,7 @@ const orderedOf = (
 			for (const item of order.orderBy) {
 				const ref = columnOf(item.expr)
 				if (ref?.table !== written || btreeColumn(table, ref.column) === undefined) {
-					return undefined
+					break
 				}
 				if (!equal.has(ref.column) && !columns.some((c) => c.column === ref.column)) {
 					columns.push({ column: ref.column, dir: item.direction === "ASC" ? "asc" : "desc" })
@@ -2201,23 +2205,109 @@ const countOf = (e: Expr): bigint | undefined =>
 const oneRowLimit = (e: Expr): boolean => countOf(e) === 1n
 
 /**
+ * How a take's fold carries the projection it reads (`takenThrough`): a plain projection's columns or literals as
+ * they are (`plain`); a DISTINCT one under a take of one row, its DISTINCT dropped, since the first row of any order is
+ * a distinct one (`oneRow`); a DISTINCT one under any take whose every ORDER BY key and every target it delivers is a
+ * column of the DISTINCT's own output, every one of them delivered (`distinct`), its DISTINCT kept at the take's level.
+ */
+type ProjectionFold = "plain" | "oneRow" | "distinct"
+
+/**
+ * How the projection `body` under the alias `alias`, delivering `columns`, folds under the take `taken` ordered by
+ * `orderBy` (ProjectionFold), its LIMIT of one row `one`; none where it does not. A projection of computed targets folds only by
+ * keeping its DISTINCT: SELECT DISTINCT evaluates each target once per row, and PostgreSQL matches each ORDER BY key to
+ * the target it equals (parse_clause.c transformDistinctClause, its sort group reference), so each computed target is
+ * still computed once, where a WHERE that read one would compute it again; so `distinct` asks that the take's WHERE read
+ * only the columns and literals among them.
+ */
+const foldOf = (
+	taken: SelectCore,
+	body: SelectCore,
+	alias: string,
+	columns: ReadonlyMap<string, Expr | undefined>,
+	orderBy: ReadonlyArray<OrderItem>,
+	one: boolean
+): ProjectionFold | undefined => {
+	const simple = (e: Expr | undefined): boolean =>
+		e !== undefined && (e.kind === "column" || e.kind === "literal")
+	const plain = body.targets.every((t) => simple(t.expr))
+	if (body.distinct === false) {
+		return plain ? "plain" : undefined
+	}
+	if (body.distinct !== true) {
+		return undefined
+	}
+	if (one && plain) {
+		return "oneRow"
+	}
+	/** The projection's column `e` names, read bare; none for any other expression. */
+	const own = (e: Expr): string | undefined =>
+		e.kind === "column" && e.table === alias && columns.has(e.column) ? e.column : undefined
+	const delivered = new Set(taken.targets.map((t) => own(t.expr)))
+	const whereReads: Array<string> = []
+	if (taken.where !== undefined) {
+		eachColumn(taken.where, (table, column) => {
+			if (table === alias) {
+				whereReads.push(column)
+			}
+		})
+	}
+	return taken.targets.every((t) => own(t.expr) !== undefined) &&
+		[...columns.keys()].every((c) => delivered.has(c)) &&
+		orderBy.every((o) => own(o.expr) !== undefined) &&
+		whereReads.every((c) => simple(columns.get(c)))
+		? "distinct"
+		: undefined
+}
+
+/** The projection `body` folded as `fold` says (ProjectionFold), delivering `targets` under `where`. */
+const projectionFolded = (
+	body: SelectCore,
+	fold: ProjectionFold,
+	targets: ReadonlyArray<Target>,
+	where: Expr | undefined
+): SelectCore => {
+	switch (fold) {
+		case "plain":
+			return body.distinct === false
+				? { ...body, targets, where }
+				: defect("a plain fold of a projection of no DISTINCT")
+		case "oneRow":
+			return { ...body, distinct: false, rows: "oneRow", targets, where }
+		case "distinct": {
+			const [t0, ...ts] = targets
+			return t0 === undefined
+				? defect("a DISTINCT fold delivering every target of its projection, one at least")
+				: { ...body, distinct: true, targets: [t0, ...ts], where }
+		}
+	}
+}
+
+/**
  * A take's core (a LIMIT that states its level's B-tree order, sql/ast.ts AccessTag `ordered`, or a LIMIT of one row
  * under no ORDER BY) with no fence between its ORDER BY and the stored read it orders, and its ORDER BY read through the
  * fold: each projection it begins with folded into the core it reads, the projection's OFFSET 0 fence with it, where
  * the take's core reads that one derived table alone, under no GROUP BY, HAVING or DISTINCT, and the derived table's
- * query is one core of no WITH, ORDER BY, LIMIT, DISTINCT, GROUP BY or HAVING, and an OFFSET of 0 or none, each of its
- * targets a column or a literal: a column of its own FROM, or a value an enclosing level fixes; under a take of one row
- * (`one`, a LIMIT of 1), a projection's plain DISTINCT folds with it, since the first row of any order is a distinct one
- * (Unmoved's upkeep: its witness, a take of one over the DISTINCT of the session's unmoved items, read every shown item
- * of the session for the first, 22 rows where 6 bound it). The core's WHERE, read
- * through the projection, joins the projection's own. The take's LIMIT plans its level apart, so the fold keeps every
- * level PostgreSQL plans but the projections', and the rows are the same: an OFFSET of 0 skips none, a filter over a
- * projection of columns is the filter of what it projects, and a column read twice is read once. Each target keeps the
- * name it delivered. So
- * the take's level reads the stored table its ORDER BY orders, which its read is bound by in that order (`orderedOf`),
- * one descent of the index and k entries, where each fenced projection kept PostgreSQL from reading the index in the
- * take's order and it read every row of the unit and sorted them (STOREDFIX: Latest's upkeep loop read 23 rows where
- * 7 bound it, and Range's 24 where 8 did, growing with the unit). None where no projection folds.
+ * query is one core of no WITH, ORDER BY, LIMIT, DISTINCT ON, GROUP BY or HAVING, and an OFFSET of 0 or none, folding
+ * as `foldOf` allows: each target a column or a literal (a column of its own FROM, or a value an enclosing level
+ * fixes); under a take of one row (`one`, a LIMIT of 1), a projection's plain DISTINCT folds with it, since the first
+ * row of any order is a distinct one (Unmoved's upkeep: its witness, a take of one over the DISTINCT of the session's
+ * unmoved items, read every shown item of the session for the first, 22 rows where 6 bound it); and under a take of any
+ * k, a DISTINCT whose every column the take delivers and whose columns its every ORDER BY key is, so the folded SELECT
+ * DISTINCT … ORDER BY … LIMIT k is the first k distinct rows in that order, as the take of the fenced DISTINCT was, and
+ * its keys reach the stored read they order (SERVTOPK: a take of 3 over the DISTINCT of a self cross product of 20,000
+ * rows, ordered first by the first read's columns, hashed and sorted every one of its 4·10^8 pairs behind the fence,
+ * where read in its order through the index on them it reads the first read's leading tie group times the second
+ * read, 20,001 pairs). Where the take reads a column it does not deliver, or orders by a key no column of the DISTINCT
+ * is, the fence stands: a DISTINCT over fewer columns, or an ORDER BY outside its targets, is another query. The core's
+ * WHERE, read through the projection, joins the projection's own. The take's LIMIT plans its level apart, so the fold
+ * keeps every level PostgreSQL plans but the projections', and the rows are the same: an OFFSET of 0 skips none, a
+ * filter over a projection of columns is the filter of what it projects, and a column read twice is read once. Each
+ * target keeps the name it delivered. So the take's level reads the stored table its ORDER BY orders, which its read is
+ * bound by in that order (`orderedOf`), one descent of the index and k entries, where each fenced projection kept
+ * PostgreSQL from reading the index in the take's order and it read every row of the unit and sorted them (STOREDFIX:
+ * Latest's upkeep loop read 23 rows where 7 bound it, and Range's 24 where 8 did, growing with the unit). None where no
+ * projection folds.
  */
 const takenThrough = (
 	taken: SelectCore,
@@ -2243,10 +2333,8 @@ const takenThrough = (
 		inner.limit !== undefined ||
 		(inner.offset !== undefined && !fenceOnly(inner.offset)) ||
 		body.kind !== "core" ||
-		(body.distinct !== false && !(one && body.distinct === true)) ||
 		body.groupBy.length > 0 ||
-		body.having !== undefined ||
-		!body.targets.every((t) => t.expr.kind === "column" || t.expr.kind === "literal")
+		body.having !== undefined
 	) {
 		return undefined
 	}
@@ -2254,6 +2342,10 @@ const takenThrough = (
 		selectColumns(inner).map((name, at) => [name, body.targets[at]?.expr] as const)
 	)
 	const alias = source.alias
+	const fold = foldOf(taken, body, alias, columns, orderBy, one)
+	if (fold === undefined) {
+		return undefined
+	}
 	/** `e` with each column of the projection read as the target that delivers it; none where one delivers none. */
 	const through = (e: Expr): Expr | undefined => {
 		const missing = new Set<string>()
@@ -2298,9 +2390,7 @@ const takenThrough = (
 		...(body.where === undefined ? [] : [body.where]),
 		...(where === undefined ? [] : [where])
 	])
-	const folded: SelectCore = body.distinct
-		? { ...body, distinct: false, rows: "oneRow", targets, where: conditions }
-		: { ...body, targets, where: conditions }
+	const folded = projectionFolded(body, fold, targets, conditions)
 	return takenThrough(folded, ordered, one) ?? { core: folded, orderBy: ordered }
 }
 

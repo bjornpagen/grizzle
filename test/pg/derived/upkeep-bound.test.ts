@@ -268,8 +268,8 @@ export const aFoldThatDerivesOneFactAtAUnitReadsOneRowOfItAtItsUpkeepHoweverMany
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t(body.distinct !== false && !(one && body.distinct === true)) ||\n",
-				replacement: "\t\tbody.distinct !== false ||\n",
+				original: '\tif (one && plain) {\n\t\treturn "oneRow"\n',
+				replacement: "\tif (one) {\n\t\treturn undefined\n",
 				why: "A take of one row keeps the DISTINCT beneath it: Unmoved's witness reads every shown item of the session, each probed against Moment, and sorts their one distinct session for the first, 22 rows where 6 bound its upkeep, growing with the session, where the first unmoved item in Shown's key order is the witness."
 			},
 			{
