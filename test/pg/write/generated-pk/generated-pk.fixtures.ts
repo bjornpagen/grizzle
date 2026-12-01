@@ -546,9 +546,10 @@ const preorder = (
  * Why a family stratum is refused, each the law the model names: a document inserted at a stored key it differs from,
  * a tree inserted at a stored key, or either at another inserted one's, or a tree's member off its root's path at a node
  * of the tree its path names (the owner's primary key, TreeNode's keyed by the path each node states and its start); a line, or a tree's member, whose path's digest is not its
- * owner's (the family's owner axis: the member's own key generation over its own path meets no owner); two lines at one
- * key, their package, the digest of the path each states and their place in their documents, of two documents, one of
- * which states a line off its own path (Line's primary key).
+ * owner's (the family's owner axis: the member's own key generation over its own path meets no owner); two inserted
+ * lines at one key, their package, the digest of the path each states and their place in their documents, or an
+ * inserted line at a stored line's key that differs from it, the lines of a document refused on its key among them
+ * (Line's primary key).
  */
 export type FamilyBreach = "doc key" | "tree key" | "line axis" | "node axis" | "line key"
 
@@ -570,7 +571,7 @@ const sameDoc = (a: DocRow, b: DocRow): boolean =>
 /**
  * What a family stratum does (familyCaseGen): its deletions first, then its inserts. An insert at a stored or another
  * inserted owner's key that differs from it is refused on the owner's primary key, and a member whose path's digest is
- * not its owner's on its family's law, two lines at one key on Line's, and two tree nodes at one key on TreeNode's, a
+ * not its owner's on its family's law, two lines at one key on Line's, a document's refused on its key among them, and two tree nodes at one key on TreeNode's, a
  * member off its root's path at a node of the tree its path names among them (FamilyBreach). An insert that repeats a stored document exactly, its title and
  * its groups, the lines and notes it nests, changes nothing and meets it (docs/reads-and-writes.md "Rows an insertion met"),
  * and so does a tree node equal at every field to the stored node at its key: a tree inserted again as it is stored
@@ -591,8 +592,21 @@ export const familyAfter = (before: FamilyState, w: FamilyWrites): FamilyOutcome
 	const breaches: Array<FamilyBreach> = []
 	/** Whether an insert changes a row: a fresh document. */
 	let inserted = false
-	/** The documents kept past the deletions and those inserted fresh, whose lines the stratum leaves stored. */
-	const placed: Array<DocRow> = [...docs.values()]
+	/** Each line of a document at its key, its package, the digest of the path it states and its place, and its row. */
+	const linesOf = (d: DocRow) =>
+		Arr.map(d.lines, (l, at) => ({
+			key: `${d.package}\u0000${digestHex(l.path)}\u0000${String(at)}`,
+			row: `${l.path}\u0000${String(l.word)}\u0000${String(d.title)}`
+		}))
+	/** The line rows the stratum's inserts meet: those of the documents kept past the deletions, by key. */
+	const storedLines = new Map(
+		Arr.flatMap([...docs.values()], (d) => Arr.map(linesOf(d), (l) => [l.key, l.row] as const))
+	)
+	/**
+	 * The documents whose lines the stratum inserts: each inserted fresh, and each inserted at a key it differs from the
+	 * document there at, refused on Doc's key, whose lines the stratum writes all the same, each at its own key.
+	 */
+	const writing: Array<DocRow> = []
 	for (const d of w.docInserts) {
 		const k = groupKey(d.package, d.path)
 		const was = docs.get(k)
@@ -601,16 +615,24 @@ export const familyAfter = (before: FamilyState, w: FamilyWrites): FamilyOutcome
 		}
 		if (was === undefined) {
 			docs.set(k, d)
-			placed.push(d)
+			writing.push(d)
 			inserted = true
 		} else if (!sameDoc(was, d)) {
 			breaches.push("doc key")
+			writing.push(d)
 		}
 	}
-	const lineKeys = Arr.flatMap(placed, (d) =>
-		Arr.map(d.lines, (l, at) => `${d.package}\u0000${digestHex(l.path)}\u0000${String(at)}`)
-	)
-	if (new Set(lineKeys).size !== lineKeys.length) {
+	/** The line keys the stratum's inserts state: two inserted lines at one key break Line's primary key. */
+	const insertedLines = new Set<string>()
+	let lineKey = false
+	for (const l of Arr.flatMap(writing, linesOf)) {
+		const stored = storedLines.get(l.key)
+		if (insertedLines.has(l.key) || (stored !== undefined && stored !== l.row)) {
+			lineKey = true
+		}
+		insertedLines.add(l.key)
+	}
+	if (lineKey) {
 		breaches.push("line key")
 	}
 	const trees = new Map(before.trees)
