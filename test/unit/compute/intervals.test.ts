@@ -72,6 +72,13 @@ export const anIntervalHoldsEveryValueItsTermTakesExactlyTheirHullTypeBaseGreate
 		kills: [
 			{
 				file: "packages/engine/src/scalar/compute/typing.ts",
+				original:
+					"\t\t(b, c) => (c.predicate === undefined ? b : predicateAtoms(c.predicate).reduce(refine, b)),\n",
+				replacement: "\t\t(b) => b,\n",
+				why: "A domain's predicate states no interval of its values, so x of a domain within [0, 3] is stated as every bigint: Type.base of it is stated past its values' hull, and a cast of a bounded quantity into a narrower type needs a guard its domain already makes dead."
+			},
+			{
+				file: "packages/engine/src/scalar/compute/typing.ts",
 				original: '\t\t\t\tconst combined = desc.fn === "least" ? leastBounds : greatestBounds\n',
 				replacement: "\t\t\t\tconst combined = hullBounds\n",
 				why: "GREATEST and LEAST are stated as their operands' hull, so LEAST of x in [0, 0] and y in [1, 1] is stated up to 1 and GREATEST of them down to 0, past their values' hull; the ledger's high end of its days reads the instant's top, far past Moment's."

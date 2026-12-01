@@ -852,7 +852,10 @@ to fix, or the compiler's refusal of a schema or login with its fix, and no line
   everywhere, first operand included. An unproved
   divisor is a type error naming the guard; an unproved narrowing or power is `CompileError` reason
   `PartialOperation`, whose `guard` is the code to write. A domain's facts are exactly its `proves`: a fact its
-  predicate implies but `proves` leaves out is refused, and the refusal names the declaration to add. Narrow an exact
+  predicate implies but `proves` leaves out is refused, and the refusal names the declaration to add. A numeric
+  domain's interval is its predicate's top-level comparisons with literals (`(v) => Logic.between(v, 0n, 10n ** 18n)`):
+  every term of the domain lies in it, so a cast or a partial operation the interval fits needs no guard; type a
+  bounded quantity by such a domain rather than guard each use. Narrow an exact
   integer into an integer field with
   `Type.cast` under `Num.within`, and a sum, a mean or numeric arithmetic into a `numeric(p, s)` field the
   same way: a ChangeSet member writes each field at its own type, a numeric of another precision or scale included.

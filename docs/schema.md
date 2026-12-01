@@ -176,7 +176,10 @@ PostgreSQL's `format_type` does, the names in the table's PostgreSQL column.
   or a value that is no symbol is `MalformedDescription`, and a registered symbol `Refused`.
   A read delivers the host type, the one conversion grizzle makes unchecked, since it trusts its own database, and the
   database checks the base type and the predicate on every write. A fourth argument, `{ proves: [...] }`, declares facts
-  the check implies ([Queries](reads-and-writes.md#queries)).
+  the check implies ([Queries](reads-and-writes.md#queries)). A numeric domain's interval is its predicate's: the
+  comparisons of its value with literals at the top of its conjunction (`Logic.between(v, 0n, 4_000_000_000_000_000_000n)`,
+  `Logic.ge`, `Logic.lt`, …) bound every term of the domain, a column, a parameter or a cast's result, so arithmetic
+  over it is typed within the interval and a narrowing cast or a partial operation it fits needs no guard.
 - **`natural`** is the builtin domain over `int8`, unbranded: a count, the type of every `r.count()`, and the one
   type a rule's `pred` reads ([Rules](#rules)). Every schema holds it, since every query over it may count, so its
   domain is installed whether or not a field is natural. A count meets a natural field, parameter or literal and is
