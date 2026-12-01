@@ -15,6 +15,7 @@ import {
 } from "#test/support/types/batch/batch.ts"
 import {
 	type Family,
+	type FamilyEntry,
 	type Flags,
 	families,
 	patternOver,
@@ -49,7 +50,7 @@ type Contained =
 
 /** A case: a family, two of its patterns, and the values both accept where both are admitted. */
 export interface ContainedCase {
-	readonly family: string
+	readonly family: FamilyName
 	readonly first: Contained
 	readonly second: Contained
 	readonly both: ReadonlyArray<string>
@@ -141,16 +142,22 @@ export const containedCases: Gen<ContainedCase> = (source) => {
  * drops: the families' own patterns hold the empty string in finite hosts ("^$", "^a?$"), where a generated one rarely
  * does.
  */
-const emptyMember = "the empty string, a member of a handwritten pattern"
+const emptyMember = "the empty string, a member of a handwritten pattern" as const
 
 /** The situation of a case whose two admitted patterns both accept a value, which their conjunction must take. */
-const conjunctionMember = "a value both patterns accept, a member of their conjunction"
+const conjunctionMember = "a value both patterns accept, a member of their conjunction" as const
+
+/** A family's name, as the roster spells it. */
+type FamilyName = FamilyEntry["name"]
+
+/** A situation a containment case reaches: a family's name, the empty string as a member, a conjunction's member. */
+export type ContainedSituation = FamilyName | typeof emptyMember | typeof conjunctionMember
 
 /**
  * The situations: every family, which a witness reaches when an admitted pattern of it takes a member, the empty
  * string taken as a member, and a value two patterns both accept, taken by their conjunction.
  */
-export const containedSituations: Arr.NonEmptyReadonlyArray<string> = [
+export const containedSituations: Arr.NonEmptyReadonlyArray<ContainedSituation> = [
 	...Arr.map(families, (family) => family.name),
 	emptyMember,
 	conjunctionMember
@@ -160,7 +167,7 @@ export const containedSituations: Arr.NonEmptyReadonlyArray<string> = [
  * What a case reaches: its family, when an admitted pattern of it takes a member, the empty string as a member of a
  * handwritten pattern, and a value of the conjunction of its two patterns.
  */
-export const containedNotes = (c: ContainedCase): ReadonlyArray<string> => {
+export const containedNotes = (c: ContainedCase): ReadonlyArray<ContainedSituation> => {
 	const admitted = Arr.flatMap([c.first, c.second], (p) => (p.kind === "admitted" ? [p] : []))
 	return [
 		...(Arr.some(admitted, (p) => Arr.isReadonlyArrayNonEmpty(p.members)) ? [c.family] : []),
