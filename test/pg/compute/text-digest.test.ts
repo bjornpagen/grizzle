@@ -11,7 +11,7 @@
  * of the oracle's length, and the host's bytes are the oracle's.
  *
  * Features: the empty text, a multibyte character, a character past the BMP, a quote or a backslash, a text past a
- * SHA-256 block, and a text past a B-tree entry.
+ * SHA-256 block, a text past a B-tree entry, and a capital letter.
  */
 import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
@@ -23,47 +23,39 @@ import {
 } from "#test/pg/compute/text-digest.fixtures.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
+/** Each class of text a digest's bytes turn on: its width, its escapes, its length, and its case. */
+const situations = [
+	"the empty text",
+	"a multibyte character",
+	"a character past the BMP",
+	"a quote or a backslash",
+	"a text past a SHA-256 block",
+	"a text past a B-tree entry",
+	"a capital letter"
+] as const satisfies ReadonlyArray<DigestFeature>
+
 /**
  * A text's digest, as PostgreSQL stores it in a generated column a key holds and as the host evaluates it, is SHA-256
  * of the text's UTF-8, its 32 bytes, for a text of any length.
  *
- * Its budget is the runner's: a new property, with no suite before it to carry a count from.
+ * Its budget, derived:
  *
- * Its budget, measured (fastcycle's cull):
- *
- * @limitKind measured
+ * @limitKind derived
  * @owner test/pg/compute/text-digest.test.ts, this property's search
- * @unit cases of the rotating stream; the floor stream runs a quarter of them, rounded up
- * @scope one search of this property in one run; the steered phase's cases, its cap, run only while a required
- *   situation is pending
- * @evidence `TEST_SEED=2219874524 pnpm exec toolchain-test kills test/pg/compute/text-digest.test.ts` at its budget
- *   before, the runner's, runs 150 and steered 200, each kill's verdict printed with where its witnesses went red
- *   (judgedLine with the red's headline, a local print), in ~/.cache/grizzle-release/CULL-COMPUTE/kills-current.log;
- *   this budget run by path in run-budgets.log there
- * @observed 2026-11-23, 04:00 to 06:00 UTC
- * @environment cassowary, Ubuntu 26.04 on arm64 in AWS, 64 cores and 247 GiB at load 440 to 530; PostgreSQL 19 in
- *   memory (the family grizzle-m-cull-compute); Node 26.13.1; grizzle at dbcb09929 with lane CULL-COMPUTE's cull,
- *   vendor/toolchain at 2cc4817
- * @workload each declared kill applied alone and judged on the property's witnesses: its kept cases, its floor stream
- *   and its steered phase, which no run seed moves
- * @result its 4 kills went red on case 0 of its floor stream, its need's open, the mutant's schema refused before any
- *   case, case 0 of its floor stream and case 0 of its floor stream, in the order it declares them
- * @decision 1, the least a generative search draws, whose floor stream holds that one case; no headroom: a kill its
- *   witnesses stop killing fails the kill gate, which measures it again
- * @revalidate a change of its space, situations, kept cases or kills, of its label (the floor stream's seed), or of the
- *   runner's floor rule
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 1, as it ran before: the rotating stream explores for what no situation names, and no claim rests
+ *   on it; steered, one case per situation: its space is aimed (text-digest.fixtures.ts writtenGen), a case whose turn
+ *   aims at a situation one whose first text is that situation's, so it reaches it by construction, and the runner's
+ *   turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so none is pending
+ *   after as many steered cases as there are situations. Each kill's witness is a situation's: a multibyte character,
+ *   whose Latin-1 bytes are not its UTF-8; a capital, which a host folding case digests apart; and any text, whose
+ *   digest no hex spelling is
  */
 export const aTextsDigestIsTheSHA256BytesOfItsUTF8OnPostgreSQLAndOnTheHostAndAKeyHoldsIt =
 	property.explore(writtenGen, {
 		needs: { substrate: Substrate.rolledBack(digestTemplate) },
-		situations: [
-			"the empty text",
-			"a multibyte character",
-			"a character past the BMP",
-			"a quote or a backslash",
-			"a text past a SHA-256 block",
-			"a text past a B-tree entry"
-		] satisfies ReadonlyArray<DigestFeature>,
+		situations,
 		check:
 			({ substrate }, c) =>
 			(written) =>
@@ -75,7 +67,7 @@ export const aTextsDigestIsTheSHA256BytesOfItsUTF8OnPostgreSQLAndOnTheHostAndAKe
 			kind: "specification",
 			name: "SHA-256 of the text's UTF-8, by Web Crypto: PostgreSQL's stored digest, its length, and the host's bytes, of every text"
 		},
-		budget: { runs: 1, steered: 200 },
+		budget: { runs: 1, steered: situations.length },
 		kept: [],
 		kills: [
 			{

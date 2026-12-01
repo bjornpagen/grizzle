@@ -3,8 +3,16 @@
  * pantry's reference split in small, its schema, template, space and each case's run.
  */
 
-import { assert, defined } from "@bjornpagen/testing/assert"
-import { array, boolean, element, type Gen, weighted } from "@bjornpagen/testing/gen"
+import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
+import {
+	aimed,
+	array,
+	boolean,
+	constant,
+	element,
+	type Gen,
+	weighted
+} from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Data, Effect, Formatter, Option, Record as Rec, String as Str } from "effect"
 import type { LawId } from "#compiler/core/ids.ts"
@@ -26,18 +34,21 @@ import type { PgConnection } from "#test/support/pg.ts"
 import { refusalOf } from "#test/support/substrate.ts"
 import type { CaseSession } from "#test/support/substrate/session.ts"
 import {
+	type DrawnPart,
 	type EquationCase,
 	type EquationFeature,
 	type EquationRow,
 	equationDesc,
 	hostValueOf,
 	loweredAt,
+	loweredEquationGen,
 	meaningOf,
 	partColumn,
 	readsNull,
 	referenceValueOf,
 	rowFeatures,
 	shapeFeatures,
+	type Shape,
 	type TermCase,
 	type TermFeature,
 	termFeatures,
@@ -65,11 +76,130 @@ const presentColumns = (row: EquationRow): Readonly<Record<string, string>> =>
 const mostParts = 5
 
 /**
+ * What an equation case reaches: its shape's and its rows' situations, and two its kills turn on: a concatenation
+ * nested in a side over a column no type bounds, which an equation must flatten into its parts, since a query refuses
+ * it as a term; and the equation holding over a part no type bounds and a whole of some bytes, which a guard on the
+ * whole's bytes must admit.
+ */
+export type EquationCaseFeature =
+	| EquationFeature
+	| "a concatenation nested in a side over a column of no bound"
+	| "the equation holds over a part of no bound and a whole of some bytes"
+
+/** The leaves of a shape, by their parts' indexes. */
+const leavesOf = (shape: Shape): ReadonlyArray<number> =>
+	shape.kind === "part" ? [shape.index] : [...leavesOf(shape.first), ...leavesOf(shape.second)]
+
+/** Whether a part is a column no type bounds. */
+const unbound = (part: DrawnPart | undefined): boolean => part?.kind === "column" && !part.bounded
+
+/** The situations a case reaches beside its shape's and its rows' (EquationCaseFeature). */
+const caseFeatures = (c: EquationCase): ReadonlyArray<EquationCaseFeature> => {
+	const sides = c.shape.kind === "concat" ? [c.shape.first, c.shape.second] : []
+	const nestedUnbound = Arr.some(
+		sides,
+		(side) => side.kind === "concat" && Arr.some(leavesOf(side), (i) => unbound(c.parts[i]))
+	)
+	const holdsUnbound =
+		Arr.some(c.parts, unbound) &&
+		Arr.some(c.rows, (row) => {
+			const whole = c.whole.kind === "column" ? row.t : c.whole.text
+			return meaningOf(c, row) === !c.ne && whole !== null && whole !== ""
+		})
+	return [
+		...(nestedUnbound
+			? ["a concatenation nested in a side over a column of no bound" as const]
+			: []),
+		...(holdsUnbound
+			? ["the equation holds over a part of no bound and a whole of some bytes" as const]
+			: [])
+	]
+}
+
+/** `n` text columns no type bounds. */
+const unboundColumns = (n: number): Arr.NonEmptyReadonlyArray<DrawnPart> =>
+	nonEmpty(
+		Array.from({ length: n }, (): DrawnPart => ({ kind: "column", bounded: false })),
+		"an equation of at least one part"
+	)
+
+/**
+ * The concatenation of parts `low` to `high` - 1 bracketed to the left, ((p0 p1) p2) …, or to the right,
+ * p0 (p1 (p2 …)).
+ */
+const bracketed = (low: number, high: number, side: "left" | "right"): Shape =>
+	high - low === 1
+		? { kind: "part", index: low }
+		: side === "left"
+			? {
+					kind: "concat",
+					first: bracketed(low, high - 1, side),
+					second: { kind: "part", index: high - 1 }
+				}
+			: {
+					kind: "concat",
+					first: { kind: "part", index: low },
+					second: bracketed(low + 1, high, side)
+				}
+
+/**
+ * The equation of a column whole with the concatenation of `texts.length` columns no type bounds, bracketed to `side`,
+ * over one row of those texts, null for a NULL operand, its whole `whole`.
+ */
+const statedOver = (
+	texts: Arr.NonEmptyReadonlyArray<string | null>,
+	side: "left" | "right",
+	whole: string
+): EquationCase => ({
+	parts: unboundColumns(texts.length),
+	shape: bracketed(0, texts.length, side),
+	whole: { kind: "column" },
+	mirrored: false,
+	ne: false,
+	rows: [{ t: whole, parts: texts }]
+})
+
+/** statedOver whole the texts joined, the equation holding. */
+const stated = (texts: Arr.NonEmptyReadonlyArray<string>, side: "left" | "right"): EquationCase =>
+	statedOver(texts, side, Arr.join(texts, ""))
+
+/**
+ * The equations, aimed: a turn aimed at a situation is an equation stated to reach it, by construction: two to five
+ * parts bracketed to the left, four of them nested three concatenations deep and three bracketed to the right; one
+ * holding over a and b, its columns of no bound, and over a, b and a against aaa, of its lengths and not its middle;
+ * a NULL part, é, and an empty part; three parts of no bound bracketed to the left, a concatenation nested in a side.
+ */
+export const equationCases = aimed(loweredEquationGen, [
+	["two parts", constant(stated(["a", "b"], "left"))],
+	["three parts", constant(stated(["a", "b", "c"], "left"))],
+	["four parts", constant(stated(["a", "b", "c", "d"], "left"))],
+	["five parts", constant(stated(["a", "b", "c", "d", "e"], "left"))],
+	["a concatenation nested two deep", constant(stated(["a", "b", "c", "d"], "left"))],
+	["a concatenation nested in a second operand", constant(stated(["a", "b", "c"], "right"))],
+	["the equation holds", constant(stated(["a", "b"], "left"))],
+	[
+		"the lengths hold and a middle part differs",
+		constant(statedOver(["a", "b", "a"], "left", "aaa"))
+	],
+	["a NULL operand", constant(statedOver([null, "b"], "left", "b"))],
+	["a part of multibyte characters", constant(stated(["é", "b"], "left"))],
+	["an empty part", constant(stated(["", "b"], "left"))],
+	[
+		"a concatenation nested in a side over a column of no bound",
+		constant(stated(["a", "b", "c"], "left"))
+	],
+	[
+		"the equation holds over a part of no bound and a whole of some bytes",
+		constant(stated(["a", "b"], "left"))
+	]
+])
+
+/**
  * One case on PostgreSQL, over its transaction's session `db`: the equation lowered at both sites, a query's and a
  * check's, each over every row in one statement, `jsonb_to_recordset` the rows; at each, PostgreSQL's value is the
  * host's and the plain meaning, NULL included, and the reference evaluator's where no operand is NULL.
  */
-export const runEquation = (db: CaseSession, c: EquationCase, k: Case<EquationFeature>) =>
+export const runEquation = (db: CaseSession, c: EquationCase, k: Case<EquationCaseFeature>) =>
 	Effect.gen(function* () {
 		const label = Formatter.format({
 			parts: c.parts,
@@ -121,7 +251,7 @@ export const runEquation = (db: CaseSession, c: EquationCase, k: Case<EquationFe
 				k.note(feature)
 			}
 		}
-		for (const feature of shapeFeatures(c)) {
+		for (const feature of [...shapeFeatures(c), ...caseFeatures(c)]) {
 			k.note(feature)
 		}
 	})
@@ -349,10 +479,52 @@ export interface Written {
 	readonly inline: ReadonlyArray<DrawnReference>
 }
 
-export const writtenGen: Gen<Written> = (s) => ({
+const drawnWritten: Gen<Written> = (s) => ({
 	references: s.draw(array(referenceGen, { min: 1, max: 4 })),
 	inline: s.draw(array(referenceGen, { min: 0, max: 3 }))
 })
+
+/** A reference of these parts, its lexical form `lexical`. */
+const referenceOf = (
+	[lead, target, params, trail]: readonly [string, string, string, string],
+	lexical: string
+): DrawnReference => ({ lead, target, params, trail, lexical })
+
+/** A reference of these parts split as its lexical form is, the four in order. */
+const splitReference = (parts: readonly [string, string, string, string]): DrawnReference =>
+	referenceOf(parts, Arr.join(parts, ""))
+
+/** A drawn package with `reference` among its references. */
+const besideReference =
+	(reference: DrawnReference): Gen<Written> =>
+	(s) => {
+		const drawn = s.draw(drawnWritten)
+		return { ...drawn, references: [...drawn.references, reference] }
+	}
+
+/**
+ * The packages, aimed: a turn aimed at a situation is a package that reaches it, by construction: one reference split
+ * as its lexical form is and no inline one, which the judge accepts; a drawn package beside a reference whose lexical
+ * form is no split of it, or with an inline one so, which the judge or the CHECK refuses; and a drawn package beside a
+ * reference of a, b, a and the empty trail against aaa, its lengths and not its middle, or one of é.
+ */
+export const writtenGen = aimed(drawnWritten, [
+	["accepted", constant({ references: [splitReference(["a", "b", "", ""])], inline: [] })],
+	["refused by a split over the join", besideReference(referenceOf(["a", "b", "", ""], "zz"))],
+	[
+		"refused by Inline split",
+		(s) => {
+			const drawn = s.draw(drawnWritten)
+			return { ...drawn, inline: [...drawn.inline, referenceOf(["a", "b", "", ""], "zz")] }
+		}
+	],
+	[
+		"the lengths hold and a middle part differs",
+		besideReference(referenceOf(["a", "b", "a", ""], "aaa"))
+	],
+	["a part of multibyte characters", besideReference(splitReference(["é", "b", "", ""]))],
+	["an empty part", besideReference(splitReference(["a", "", "b", ""]))]
+])
 
 export type SplitFeature =
 	| "accepted"

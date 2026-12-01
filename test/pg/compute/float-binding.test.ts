@@ -49,44 +49,42 @@ import { OracleSeat } from "#test/support/oracle/seat.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /**
+ * Each width, an operand that is an operation, a cast of one, a division, a chain of three operations aggregated, and
+ * each position a statement reads the term at.
+ */
+const situations = [
+	"width:float8",
+	"width:float4",
+	"an operand that is an operation",
+	"a cast of an operation",
+	"a division",
+	"an operation of an operation of an operation, aggregated",
+	...Arr.map(positions, (p): Feature => `position:${p}`)
+] as const satisfies ReadonlyArray<Reached<Feature>>
+
+/**
  * Guarded float forms on PostgreSQL 19 bind their operands once per row and compute the reference's values, over
  * generated terms: each case one owner transaction, rolled back after it (Substrate.rolledBack), its oracle seat over
  * that transaction (OracleSeat.rolledBack), where its EXPLAIN ANALYZE reads the case's own schema.
  *
- * Its budget, measured (fastcycle's cull):
+ * Its budget, derived:
  *
- * @limitKind measured
+ * @limitKind derived
  * @owner test/pg/compute/float-binding.test.ts, this property's search
- * @unit cases of the rotating stream; the floor stream runs a quarter of them, rounded up
- * @scope one search of this property in one run; the steered phase's cases, its cap, run only while a required
- *   situation is pending
- * @evidence `TEST_SEED=2219874524 pnpm exec toolchain-test kills test/pg/compute/float-binding.test.ts` at its budget
- *   before, `{ runs: 60, steered: 60 }`, each kill's verdict printed with where its witnesses went red (judgedLine with
- *   the red's headline, a local print), in ~/.cache/grizzle-release/CULL-COMPUTE/kills-current.log; this budget run by
- *   path in run-budgets.log there
- * @observed 2026-11-23, 04:00 to 06:00 UTC
- * @environment cassowary, Ubuntu 26.04 on arm64 in AWS, 64 cores and 247 GiB at load 440 to 530; PostgreSQL 19 in
- *   memory (the family grizzle-m-cull-compute); Node 26.13.1; grizzle at dbcb09929 with lane CULL-COMPUTE's cull,
- *   vendor/toolchain at 2cc4817
- * @workload each declared kill applied alone and judged on the property's witnesses: its kept cases, its floor stream
- *   and its steered phase, which no run seed moves
- * @result its kill went red on case 3 of its floor stream
- * @decision the least runs whose floor stream, a quarter of them rounded up, holds its first 4 cases: 13; no headroom:
- *   a kill its witnesses stop killing fails the kill gate, which measures it again
- * @revalidate a change of its space, situations, kept cases or kills, of its label (the floor stream's seed), or of the
- *   runner's floor rule
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its kept cases, its floor, its steered phase and its rotating stream
+ * @derivation runs 13, as it ran before: the rotating stream explores for what no situation names, and no claim rests
+ *   on it; steered, one case per situation: its space is aimed (float-binding.fixtures.ts aimedCaseGen), a case whose
+ *   turn aims at a situation a drawn case changed at the one draw it reads, so it reaches it by construction, and the
+ *   runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so none is
+ *   pending after as many steered cases as there are situations. Each kill's witness is a kept case, which replays
+ *   before any stream, or a situation's: a sum of a chain of three operations, whose guarded forms share a core, which a
+ *   binding made once defines twice
  */
 export const guardedFloatFormsBindTheirOperandsOncePerRowAndComputeTheReferencesValues =
 	property.explore(aimedCaseGen, {
 		needs: { tx: Substrate.rolledBack(baseSubstrate) },
-		situations: [
-			"width:float8",
-			"width:float4",
-			"an operand that is an operation",
-			"a cast of an operation",
-			"a division",
-			...Arr.map(positions, (p): Feature => `position:${p}`)
-		] satisfies ReadonlyArray<Reached<Feature>>,
+		situations,
 		check:
 			({ tx }, cx: Case<Feature>) =>
 			(k) =>
@@ -127,14 +125,14 @@ export const guardedFloatFormsBindTheirOperandsOncePerRowAndComputeTheReferences
 			kind: "second-implementation",
 			name: "the reference evaluator, the conservative lowering, and EXPLAIN ANALYZE"
 		},
-		budget: { runs: 13, steered: 60 },
+		budget: { runs: 13, steered: situations.length },
 		kept: [
 			{
 				token: ReplayToken(
-					"test/pg/compute/float-binding.test.ts#guardedFloatFormsBindTheirOperandsOncePerRowAndComputeTheReferencesValues:fff.1:0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.1"
+					"test/pg/compute/float-binding.test.ts#guardedFloatFormsBindTheirOperandsOncePerRowAndComputeTheReferencesValues:-:0.0.0.0.1.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0"
 				),
 				reason:
-					"a float8 summed over moderate values (all 0), grouped and delivered in its group's order: the optimized lowering holds the grouped rows in a MATERIALIZED CTE it then sorts (lower/shapes/index.ts #formed), whose plan EXPLAIN reports as an InitPlan named for its CTE, which the plan-shape half read as a subquery expression's that ran (floor seed 0xd3c59360, case 1, at grizzle 26760a21)",
+					"a float8 summed over moderate values (all 0), grouped and delivered in its group's order: the optimized lowering holds the grouped rows in a MATERIALIZED CTE it then sorts (lower/shapes/index.ts #formed), whose plan EXPLAIN reports as an InitPlan named for its CTE, which the plan-shape half read as a subquery expression's that ran (floor seed 0xd3c59360, case 1, at grizzle 26760a21; restated unsteered once the space was aimed, its position the case's own draw where a steered coin set it)",
 				since: "2026-11-25"
 			},
 			{

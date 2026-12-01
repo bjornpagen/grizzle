@@ -1,7 +1,7 @@
 /** What the property of digest.test.ts reads: its values, its lowerings and its SQL. */
 
-import { assert } from "@bjornpagen/testing/assert"
-import { array, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
+import { assert, nonEmpty } from "@bjornpagen/testing/assert"
+import { aimed, array, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import type { Need } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import type { ExprDesc } from "#compiler/ir/desc.ts"
@@ -75,10 +75,55 @@ const long: Gen<Value> = (s) => ({
 })
 
 /** A batch of values, a long one a quarter of the time. */
-export const batch: Gen<ReadonlyArray<Value>> = (s) => {
+const drawnBatch: Gen<ReadonlyArray<Value>> = (s) => {
 	const values = s.draw(array(value, { min: 1, max: 24 }))
 	return s.draw(int(0, 3)) === 0 ? [...values, s.draw(long)] : values
 }
+
+/** A drawn batch with `aim`'s value beside it. */
+const besides =
+	(aim: Gen<Value>): Gen<ReadonlyArray<Value>> =>
+	(s) => [...s.draw(drawnBatch), s.draw(aim)]
+
+/** The lengths about a block that pad within it, at most 55 past a block's start, and those that pad into one more. */
+const padsWithin = nonEmpty(
+	Arr.filter(blockLengths, (n) => n % 64 <= 55),
+	"a length about a block pads within it"
+)
+const padsPast = nonEmpty(
+	Arr.filter(blockLengths, (n) => n % 64 > 55),
+	"a length about a block pads into one more"
+)
+
+/**
+ * The batches, aimed: a turn aimed at a situation is a drawn batch beside a value of the arm and length it names, so
+ * it reaches that situation (sqlNotes).
+ */
+export const batch = aimed(drawnBatch, [
+	["the empty value", besides(() => ({ arm: "empty", length: 0, seed: 1 }))],
+	["one byte", besides((s) => ({ arm: "one byte", length: 1, seed: s.draw(int(0, 255)) }))],
+	[
+		"every byte value",
+		besides((s) => ({ arm: "every byte", length: 256, seed: s.draw(int(0, 255)) }))
+	],
+	[
+		"a value that pads within its block",
+		besides((s) => ({
+			arm: "about a block",
+			length: s.draw(element(padsWithin)),
+			seed: s.draw(seed)
+		}))
+	],
+	[
+		"a value that pads into a block more",
+		besides((s) => ({
+			arm: "about a block",
+			length: s.draw(element(padsPast)),
+			seed: s.draw(seed)
+		}))
+	],
+	["a long value", besides(long)]
+])
 
 export type SqlFeature =
 	| "the empty value"

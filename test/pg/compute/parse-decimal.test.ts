@@ -21,24 +21,22 @@
  */
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { array, recorded } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import { jsonText } from "#compiler/core/trusted.ts"
 import {
+	decimalPairs,
 	type Feature,
 	features,
 	hostValue,
 	parseDecimalInstallation,
-	pairGen,
 	parseSql,
 	printed,
 	sameDecimalValue,
 	storedBytes,
 	storedRows,
 	textFeatures,
-	valueOf,
-	ariaRanges
+	valueOf
 } from "#test/pg/compute/parse-decimal.fixtures.ts"
 import { canonicalDecimal, decimalOrder } from "#test/support/oracle/evaluate/decimal-text.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
@@ -46,31 +44,21 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 /**
  * Text.parseNumeric on PostgreSQL 19 the parse's SQL, a stored range, the host evaluator and XML Schema's decimal mapping agree exactly on every decimal text.
  *
- * Its budget, measured (fastcycle's cull):
+ * Its budget, derived:
  *
- * @limitKind measured
+ * @limitKind derived
  * @owner test/pg/compute/parse-decimal.test.ts, this property's search
- * @unit cases of the rotating stream; the floor stream runs a quarter of them, rounded up
- * @scope one search of this property in one run; the steered phase's cases, its cap, run only while a required
- *   situation is pending
- * @evidence `TEST_SEED=2219874524 pnpm exec toolchain-test kills test/pg/compute/parse-decimal.test.ts` at its budget
- *   before, `{ runs: 100, steered: 40 }`, each kill's verdict printed with where its witnesses went red (judgedLine
- *   with the red's headline, a local print), in ~/.cache/grizzle-release/CULL-COMPUTE/kills-current.log; this budget
- *   run by path in run-budgets.log there
- * @observed 2026-11-23, 04:00 to 06:00 UTC
- * @environment cassowary, Ubuntu 26.04 on arm64 in AWS, 64 cores and 247 GiB at load 440 to 530; PostgreSQL 19 in
- *   memory (the family grizzle-m-cull-compute); Node 26.13.1; grizzle at dbcb09929 with lane CULL-COMPUTE's cull,
- *   vendor/toolchain at 2cc4817
- * @workload each declared kill applied alone and judged on the property's witnesses: its kept cases, its floor stream
- *   and its steered phase, which no run seed moves
- * @result its kill went red on its kept case
- * @decision 1, the least a generative search draws: no declared kill needs a floor or a rotating case; no headroom: a
- *   kill its witnesses stop killing fails the kill gate, which measures it again
- * @revalidate a change of its space, situations, kept cases or kills, of its label (the floor stream's seed), or of the
- *   runner's floor rule
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its kept case, its floor, its steered phase and its rotating stream
+ * @derivation runs 1, as it ran before: the rotating stream explores for what no situation names, and no claim rests
+ *   on it; steered, one case per situation: its space is aimed (parse-decimal.fixtures.ts decimalPairs), a case whose
+ *   turn aims at a situation a drawn batch beside the pair that reaches it, so it reaches it by construction, and the
+ *   runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so none is
+ *   pending after as many steered cases as there are situations. Its kill's witness is its kept case, which replays
+ *   before any stream, and the aims past 256 integer and 255 fraction digits, past numeric(511, 255)'s form
  */
 export const computeParseDecimalOnPostgreSQL19TheParsesSQLAStoredRangeTheHostEvaluatorAndXMLSchemasDecimalMappingAgreeExactlyOnEveryDecimalText =
-	property.explore(recorded(array(pairGen, { min: 1, max: 24 }), ariaRanges), {
+	property.explore(decimalPairs, {
 		needs: { tx: Substrate.rolledBack(baseSubstrate) },
 		situations: features satisfies ReadonlyArray<Reached<Feature>>,
 		check:
@@ -132,7 +120,7 @@ export const computeParseDecimalOnPostgreSQL19TheParsesSQLAStoredRangeTheHostEva
 			kind: "second-implementation",
 			name: "XML Schema 1.1's decimal lexical mapping in BigInt, against the host evaluator, the parse's SQL and a stored range's generated fields"
 		},
-		budget: { runs: 1, steered: 40 },
+		budget: { runs: 1, steered: features.length },
 		kept: [
 			{
 				token: ReplayToken(

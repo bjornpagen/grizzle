@@ -1,15 +1,14 @@
 import {
+	aimed,
 	array,
-	boolean,
 	constant,
 	element,
 	type Gen,
 	int,
 	recorded,
-	steered,
 	weighted
 } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, Option } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { floatLiteral } from "#compiler/ir/carriers.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
@@ -367,34 +366,30 @@ const overflowingGroups: Arr.NonEmptyReadonlyArray<ReadonlyArray<number>> = [
 	[Number.MAX_VALUE, 1, Number.MAX_VALUE, -Number.MAX_VALUE]
 ]
 
-/**
- * A case as the generator draws it, beside the issue's ledgers (issueLedgers, gen.ts recorded), aimed at what no witness has reached yet (gen.ts steered), each pending situation in half
- * its cases by a draw of its own: its plans forced parallel, and its third group drawn from overflowingGroups in place
- * of its own; a rotating case is drawn unaimed. The situations are computed from the case, so a note never claims what
- * the case does not hold.
- */
-export const accumulationCases = steered<AccumulationCase, OrderSituation>((steering) =>
-	recorded((source) => {
+/** A drawn case whose third group is `group`'s doubles, each with `cents` beside it, in place of its own. */
+const thirdGroup =
+	(group: Gen<ReadonlyArray<readonly [number, bigint]>>): Gen<AccumulationCase> =>
+	(source) => {
 		const k = source.draw(caseGen)
-		return Option.match(steering, {
-			onNone: () => k,
-			onSome: (pending) => ({
-				...k,
-				entries:
-					pending.has("float sum overflowing in some order but not in total") &&
-					source.draw(boolean)
-						? [
-								...Arr.filter(k.entries, (x) => x.grp !== 3),
-								...Arr.map(source.draw(element(overflowingGroups)), (x) => plainEntry(3, x, 0n))
-							]
-						: k.entries,
-				perturbation:
-					pending.has("aggregate under forced parallel plans") && source.draw(boolean)
-						? forcedParallel
-						: k.perturbation
-			})
-		})
-	}, issueLedgers)
+		return {
+			...k,
+			entries: [
+				...Arr.filter(k.entries, (x) => x.grp !== 3),
+				...Arr.map(source.draw(group), ([x, cents]) => plainEntry(3, x, cents))
+			]
+		}
+	}
+
+/** Doubles whose sequential sums forward and backward differ, and so their means: (0.1 + 0.2) + 0.3 is not 0.6. */
+const disagreeing: ReadonlyArray<readonly [number, bigint]> = Arr.map(
+	[0.1, 0.2, 0.3],
+	(x) => [x, 0n] as const
+)
+
+/** Money amounts whose sequential sum leaves int64 forward, where the total is money's greatest. */
+const overflowingCents: ReadonlyArray<readonly [number, bigint]> = Arr.map(
+	[2n ** 63n - 1n, 1n, -1n],
+	(cents) => [0, cents] as const
 )
 
 const double = (x: number): TypedLiteral => floatLiteral(x)
@@ -429,6 +424,29 @@ const issueLedgers: Arr.NonEmptyReadonlyArray<AccumulationCase> = [
 		perturbation: unperturbed
 	}
 ]
+
+/**
+ * A case as the generator draws it, beside the issue's ledgers (issueLedgers, gen.ts recorded), aimed: a turn aimed at
+ * a situation is a drawn case whose third group, or whose perturbation, is the one that reaches it, so it reaches it by
+ * construction: 0.1, 0.2 and 0.3, whose IEEE sums and means differ by order; money's greatest, a cent past it and back;
+ * one of overflowingGroups; or every plan forced parallel. The situations are computed from the case, so a note never
+ * claims what the case does not hold.
+ */
+export const accumulationCases = aimed(recorded(caseGen, issueLedgers), [
+	["float sum whose IEEE orders disagree", thirdGroup(constant(disagreeing))],
+	["float mean whose IEEE orders disagree", thirdGroup(constant(disagreeing))],
+	["money sum overflowing in some order but not in total", thirdGroup(constant(overflowingCents))],
+	[
+		"float sum overflowing in some order but not in total",
+		thirdGroup((source) =>
+			Arr.map(source.draw(element(overflowingGroups)), (x) => [x, 0n] as const)
+		)
+	],
+	[
+		"aggregate under forced parallel plans",
+		(source) => ({ ...source.draw(caseGen), perturbation: forcedParallel })
+	]
+])
 
 /**
  * Judges a lowering's delivery of a labelled case against the exact reference, under the case's perturbation, in the

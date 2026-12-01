@@ -4,7 +4,7 @@
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { array, boolean, element, type Gen, weighted } from "@bjornpagen/testing/gen"
+import { aimed, array, boolean, element, type Gen, weighted } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { doubleOrSpecial } from "@bjornpagen/testing/values"
 import { Array as Arr, Effect, Formatter, Option, Order } from "effect"
@@ -88,12 +88,51 @@ export interface Drawn {
 	readonly shape: "seq" | "index"
 }
 
-export const drawnGen: Gen<Drawn> = (s) => ({
+const casesGen: Gen<Drawn> = (s) => ({
 	values: s.draw(array(valueGen, { min: 1, max: 8 })),
 	mismatched: [s.draw(valueGen), s.draw(valueGen)],
 	tallied: s.draw(array(valueGen, { min: 0, max: 4 })),
 	shape: s.draw(boolean) ? "seq" : "index"
 })
+
+/** A drawn case, then changed by `aim`. */
+const aimedBy =
+	(aim: (drawn: Drawn) => Drawn): Gen<Drawn> =>
+	(s) =>
+		aim(s.draw(casesGen))
+
+/** A drawn case whose multiple also holds `x`. */
+const holding = (x: number): Gen<Drawn> => aimedBy((d) => ({ ...d, values: [...d.values, x] }))
+
+/**
+ * The cases, aimed: a turn aimed at a situation is a drawn case changed at the one draw the situation reads, so it
+ * reaches it: both zeros, a subnormal, a NaN or an infinity in the multiple; 0 written with -0's image; a tally of the
+ * multiple's first value first; a tally of -0 over a multiple holding 0 and no -0; or a read's shape.
+ */
+export const drawnGen = aimed(casesGen, [
+	["both zeros held, two rows", aimedBy((d) => ({ ...d, values: [0, -0, ...d.values] }))],
+	["a value written with another's image refused", aimedBy((d) => ({ ...d, mismatched: [0, -0] }))],
+	["a subnormal held", holding(Number.MIN_VALUE)],
+	["a NaN held", holding(Number.NaN)],
+	["an infinity held", holding(Number.POSITIVE_INFINITY)],
+	[
+		"a tally of -0 refused where only 0 is held",
+		aimedBy((d) => ({
+			...d,
+			values: [0, ...Arr.filter(d.values, (x) => !Object.is(x, -0))],
+			tallied: [-0, ...d.tallied]
+		}))
+	],
+	[
+		"a tally accepted",
+		aimedBy((d) => ({
+			...d,
+			tallied: [defined(d.values[0], "a multiple's first value"), ...d.tallied]
+		}))
+	],
+	["read by index", aimedBy((d) => ({ ...d, shape: "index" }))],
+	["read by a scan", aimedBy((d) => ({ ...d, shape: "seq" }))]
+])
 
 export type BitsFeature =
 	| "both zeros held, two rows"

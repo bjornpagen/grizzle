@@ -20,50 +20,38 @@
  */
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { array, recorded } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect, Formatter } from "effect"
 import {
+	doubleTexts,
 	type Feature,
 	features,
 	featuresOf,
 	hostBits,
 	parseDoubleInstallation,
-	storedBits,
-	mapKeyDoubles
+	storedBits
 } from "#test/pg/compute/parse-double.fixtures.ts"
-import { doubleTextGen } from "#test/support/lexical.ts"
 import { referenceConversion, sameDouble } from "#test/support/oracle/evaluate/double-text.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /**
  * Text.parseFloat8 on PostgreSQL 19 a stored parse, the host evaluator and IEEE 754's conversion agree to the bit on every double's text.
  *
- * Its budget, measured (fastcycle's cull):
+ * Its budget, derived:
  *
- * @limitKind measured
+ * @limitKind derived
  * @owner test/pg/compute/parse-double.test.ts, this property's search
- * @unit cases of the rotating stream; the floor stream runs a quarter of them, rounded up
- * @scope one search of this property in one run; the steered phase's cases, its cap, run only while a required
- *   situation is pending
- * @evidence `TEST_SEED=2219874524 pnpm exec toolchain-test kills test/pg/compute/parse-double.test.ts` at its budget
- *   before, `{ runs: 100, steered: 40 }`, each kill's verdict printed with where its witnesses went red (judgedLine
- *   with the red's headline, a local print), in ~/.cache/grizzle-release/CULL-COMPUTE/kills-current.log; this budget
- *   run by path in run-budgets.log there
- * @observed 2026-11-23, 04:00 to 06:00 UTC
- * @environment cassowary, Ubuntu 26.04 on arm64 in AWS, 64 cores and 247 GiB at load 440 to 530; PostgreSQL 19 in
- *   memory (the family grizzle-m-cull-compute); Node 26.13.1; grizzle at dbcb09929 with lane CULL-COMPUTE's cull,
- *   vendor/toolchain at 2cc4817
- * @workload each declared kill applied alone and judged on the property's witnesses: its kept cases, its floor stream
- *   and its steered phase, which no run seed moves
- * @result its kill went red on its kept case
- * @decision 1, the least a generative search draws: no declared kill needs a floor or a rotating case; no headroom: a
- *   kill its witnesses stop killing fails the kill gate, which measures it again
- * @revalidate a change of its space, situations, kept cases or kills, of its label (the floor stream's seed), or of the
- *   runner's floor rule
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its kept case, its floor, its steered phase and its rotating stream
+ * @derivation runs 1, as it ran before: the rotating stream explores for what no situation names, and no claim rests
+ *   on it; steered, one case per situation: its space is aimed (parse-double.fixtures.ts doubleTexts), a case whose turn
+ *   aims at a situation a drawn batch beside the text that reaches it, so it reaches it by construction, and the
+ *   runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so none is
+ *   pending after as many steered cases as there are situations. Its kill's witness is its kept case, which replays
+ *   before any stream, and the aims at 17 significant digits and past 400 in exponent, past the cast's bounded form
  */
 export const computeParseDoubleOnPostgreSQL19AStoredParseTheHostEvaluatorAndIEEE754sConversionAgreeToTheBitOnEveryDoublesText =
-	property.explore(recorded(array(doubleTextGen, { min: 1, max: 48 }), mapKeyDoubles), {
+	property.explore(doubleTexts, {
 		needs: { tx: Substrate.rolledBack(baseSubstrate) },
 		situations: features satisfies ReadonlyArray<Reached<Feature>>,
 		check:
@@ -96,7 +84,7 @@ export const computeParseDoubleOnPostgreSQL19AStoredParseTheHostEvaluatorAndIEEE
 			kind: "second-implementation",
 			name: "IEEE 754's decimal-to-binary64 conversion in exact rational arithmetic, against the host evaluator and a stored generated field"
 		},
-		budget: { runs: 1, steered: 40 },
+		budget: { runs: 1, steered: features.length },
 		kept: [
 			{
 				token: ReplayToken(

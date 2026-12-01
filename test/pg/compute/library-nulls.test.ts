@@ -35,53 +35,46 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 /** The cell of a row PostgreSQL returned, the call's value in its own type. */
 const cell = (row: ReadonlyArray<unknown>): LibraryValue => libraryValue(row[0], "PostgreSQL")
 
+/** Each library function with no argument NULL, each argument NULL alone, and every argument NULL. */
+const situations = [
+	"cutBefore with no argument NULL",
+	"cutBefore with argument 1 NULL",
+	"cutBefore with argument 2 NULL",
+	"cutBefore with every argument NULL",
+	"cutFrom with no argument NULL",
+	"cutFrom with argument 1 NULL",
+	"cutFrom with argument 2 NULL",
+	"cutFrom with every argument NULL",
+	"isXsdPattern with no argument NULL",
+	"isXsdPattern with every argument NULL",
+	"resolveReference with no argument NULL",
+	"resolveReference with argument 1 NULL",
+	"resolveReference with argument 2 NULL",
+	"resolveReference with every argument NULL",
+	"textDigest with no argument NULL",
+	"textDigest with every argument NULL"
+] as const satisfies ReadonlyArray<Reached<LibraryNullFeature>>
+
 /**
  * grizzle's library on PostgreSQL 19: every library function's value over every set of NULL arguments is the host's.
  *
- * Its budget, measured (fastcycle's cull):
+ * Its budget, derived:
  *
- * @limitKind measured
+ * @limitKind derived
  * @owner test/pg/compute/library-nulls.test.ts, this property's search
- * @unit cases of the rotating stream; the floor stream runs a quarter of them, rounded up
- * @scope one search of this property in one run; the steered phase's cases, its cap, run only while a required
- *   situation is pending
- * @evidence `TEST_SEED=2219874524 pnpm exec toolchain-test kills test/pg/compute/library-nulls.test.ts` at its budget
- *   before, `{ runs: 12, steered: 12 }`, each kill's verdict printed with where its witnesses went red (judgedLine with
- *   the red's headline, a local print), in ~/.cache/grizzle-release/CULL-COMPUTE/kills-current.log; this budget run by
- *   path in run-budgets.log there
- * @observed 2026-11-23, 04:00 to 06:00 UTC
- * @environment cassowary, Ubuntu 26.04 on arm64 in AWS, 64 cores and 247 GiB at load 440 to 530; PostgreSQL 19 in
- *   memory (the family grizzle-m-cull-compute); Node 26.13.1; grizzle at dbcb09929 with lane CULL-COMPUTE's cull,
- *   vendor/toolchain at 2cc4817
- * @workload each declared kill applied alone and judged on the property's witnesses: its kept cases, its floor stream
- *   and its steered phase, which no run seed moves
- * @result each of its 4 kills went red on the first case of its floor stream
- * @decision 1, the least a generative search draws, whose floor stream holds that one case; no headroom: a kill its
- *   witnesses stop killing fails the kill gate, which measures it again
- * @revalidate a change of its space, situations, kept cases or kills, of its label (the floor stream's seed), or of the
- *   runner's floor rule
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 1, as it ran before: the rotating stream explores for what no situation names, and no claim rests
+ *   on it; steered, one case per situation, a cap the steered phase never meets: every batch holds every library
+ *   function's call under every set of its arguments NULL, none and each and every one (library-nulls.fixtures.ts
+ *   batchGen), so the floor's one case reaches every situation, and with them every kill's witness: a row of every
+ *   argument NULL, which a body run over NULL or a host reading false refuses, and a text no NULL, whose SHA-224 is
+ *   other bytes
  */
 export const grizzlesLibraryOnPostgreSQL19EveryLibraryFunctionsValueOverEverySetOfNullArgumentsIsTheHosts =
 	property.explore(batchGen, {
 		needs: { tx: Substrate.rolledBack(baseSubstrate) },
-		situations: [
-			"cutBefore with no argument NULL",
-			"cutBefore with argument 1 NULL",
-			"cutBefore with argument 2 NULL",
-			"cutBefore with every argument NULL",
-			"cutFrom with no argument NULL",
-			"cutFrom with argument 1 NULL",
-			"cutFrom with argument 2 NULL",
-			"cutFrom with every argument NULL",
-			"isXsdPattern with no argument NULL",
-			"isXsdPattern with every argument NULL",
-			"resolveReference with no argument NULL",
-			"resolveReference with argument 1 NULL",
-			"resolveReference with argument 2 NULL",
-			"resolveReference with every argument NULL",
-			"textDigest with no argument NULL",
-			"textDigest with every argument NULL"
-		] satisfies ReadonlyArray<Reached<LibraryNullFeature>>,
+		situations,
 		check:
 			({ tx }, k: Case<LibraryNullFeature>) =>
 			(batch) =>
@@ -116,7 +109,7 @@ export const grizzlesLibraryOnPostgreSQL19EveryLibraryFunctionsValueOverEverySet
 			kind: "second-implementation",
 			name: "the host evaluator's value of the term, beside PostgreSQL's of the library function's SQL"
 		},
-		budget: { runs: 1, steered: 12 },
+		budget: { runs: 1, steered: situations.length },
 		kept: [],
 		kills: [
 			{

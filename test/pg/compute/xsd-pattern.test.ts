@@ -15,7 +15,9 @@
  *
  * Oracle: the reader, a second implementation beside the table PostgreSQL reads, and the host's own evaluation.
  *
- * Features: each space, nesting past a thousand among them, and a text admitted and one refused.
+ * Features: each space, nesting past a thousand among them; a class subtraction nested and closed, a group closed
+ * before one opens, a category name the grammar lacks and a count whose greatest is below its least; and a text
+ * admitted and one refused.
  */
 
 import { xsdPattern } from "@bjornpagen/grizzle-text/regex/xsd"
@@ -35,47 +37,44 @@ import { inInstallation } from "#test/support/pg/compute/support.ts"
 import { truth } from "#test/support/pg/text/differential.fixtures.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
+/** Each arm of the batch, the shapes the library function's tables turn on, and the reader's verdicts. */
+const situations = [
+	"a pattern of every construct",
+	"a construct outside the grammar",
+	"a pattern one character off",
+	"a run of the grammar's characters",
+	"nested groups",
+	"nested class subtractions",
+	"a class subtraction nested and closed",
+	"nesting past a thousand",
+	"a group closed before one opens",
+	"a category name the grammar lacks",
+	"a count whose greatest is below its least",
+	"a text the reader admits",
+	"a text the reader refuses"
+] as const satisfies ReadonlyArray<Reached<XsdPatternFeature>>
+
 /**
  * Xml.isPattern on PostgreSQL 19: the library function's verdict on every text is the reader's and the host's.
  *
- * Its budget, measured (fastcycle's cull):
+ * Its budget, derived:
  *
- * @limitKind measured
+ * @limitKind derived
  * @owner test/pg/compute/xsd-pattern.test.ts, this property's search
- * @unit cases of the rotating stream; the floor stream runs a quarter of them, rounded up
- * @scope one search of this property in one run; the steered phase's cases, its cap, run only while a required
- *   situation is pending
- * @evidence `TEST_SEED=2219874524 pnpm exec toolchain-test kills test/pg/compute/xsd-pattern.test.ts` at its budget
- *   before, `{ runs: 24, steered: 24 }`, each kill's verdict printed with where its witnesses went red (judgedLine with
- *   the red's headline, a local print), in ~/.cache/grizzle-release/CULL-COMPUTE/kills-current.log; this budget run by
- *   path in run-budgets.log there
- * @observed 2026-11-23, 04:00 to 06:00 UTC
- * @environment cassowary, Ubuntu 26.04 on arm64 in AWS, 64 cores and 247 GiB at load 440 to 530; PostgreSQL 19 in
- *   memory (the family grizzle-m-cull-compute); Node 26.13.1; grizzle at dbcb09929 with lane CULL-COMPUTE's cull,
- *   vendor/toolchain at 2cc4817
- * @workload each declared kill applied alone and judged on the property's witnesses: its kept cases, its floor stream
- *   and its steered phase, which no run seed moves
- * @result its 4 kills went red on case 1 of its floor stream, case 0 of its floor stream, case 0 of its floor stream
- *   and case 0 of its floor stream, in the order it declares them
- * @decision the least runs whose floor stream, a quarter of them rounded up, holds its first 2 cases: 5; no headroom: a
- *   kill its witnesses stop killing fails the kill gate, which measures it again
- * @revalidate a change of its space, situations, kept cases or kills, of its label (the floor stream's seed), or of the
- *   runner's floor rule
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 5, as it ran before: the rotating stream explores for what no situation names, and no claim rests
+ *   on it; steered, one case per situation: its space is aimed (xsd-pattern.fixtures.ts batchGen), a case whose turn
+ *   aims at a situation a drawn batch beside a text of the arm that reaches it, so it reaches it by construction, and
+ *   the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so none
+ *   is pending after as many steered cases as there are situations. Each kill's witness is a situation's: `a)(b`, a
+ *   group closed before one opens; `[a-[b]]` or deeper, a class subtraction nested and closed; `\p{Foo}`, a category
+ *   name the grammar lacks; and `a{2,1}`, a count whose greatest is below its least
  */
 export const computeIsXsdPatternOnPostgreSQL19TheLibraryFunctionsVerdictOnEveryTextIsTheReadersAndTheHosts =
 	property.explore(batchGen, {
 		needs: { tx: Substrate.rolledBack(baseSubstrate) },
-		situations: [
-			"a pattern of every construct",
-			"a construct outside the grammar",
-			"a pattern one character off",
-			"a run of the grammar's characters",
-			"nested groups",
-			"nested class subtractions",
-			"nesting past a thousand",
-			"a text the reader admits",
-			"a text the reader refuses"
-		] satisfies ReadonlyArray<Reached<XsdPatternFeature>>,
+		situations,
 		check:
 			({ tx }, k: Case<XsdPatternFeature>) =>
 			(batch) =>
@@ -107,7 +106,7 @@ export const computeIsXsdPatternOnPostgreSQL19TheLibraryFunctionsVerdictOnEveryT
 			kind: "second-implementation",
 			name: "grizzle-text's reader of Appendix F's grammar, beside the table PostgreSQL reads, and the host's evaluation of the term"
 		},
-		budget: { runs: 5, steered: 24 },
+		budget: { runs: 5, steered: situations.length },
 		kept: [],
 		kills: [
 			{

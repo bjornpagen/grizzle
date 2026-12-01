@@ -2,8 +2,8 @@
 
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defined } from "@bjornpagen/testing/assert"
-import { array, element, type Gen, int } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, Formatter } from "effect"
+import { aimed, array, element, type Gen, int } from "@bjornpagen/testing/gen"
+import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
 import { identity } from "#compiler/core/identity.ts"
 import { type Installation, installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
@@ -16,7 +16,13 @@ import type { PgConnection } from "#test/support/pg.ts"
 import { judged, probe } from "#test/support/pg/physical/checks.ts"
 import { owning } from "#test/support/policy.ts"
 import { jsMatcher } from "#test/support/regex.ts"
-import { admittedPatternOver, families, stringsOver } from "#test/support/unit/text/generators.ts"
+import {
+	admittedPatternOver,
+	families,
+	finiteLanguageOver,
+	mostFiniteMembers,
+	stringsOver
+} from "#test/support/unit/text/generators.ts"
 
 /** The dictionary a case installs: each domain's pattern, the literal pattern of its Tagged rows, and the probe texts. */
 interface Dictionary {
@@ -31,9 +37,10 @@ export type DictionaryFeature =
 	| "dictionary refuses"
 	| "literal admits"
 	| "literal refuses"
+	| "a dot read apart over a line terminator"
 
 /** Patterns over the case's family that Text.matches admits, the dictionary's and the literal's. */
-export const dictionary: Gen<Dictionary> = (source) => {
+const drawnDictionary: Gen<Dictionary> = (source) => {
 	const fi = source.draw(int(0, families.length - 1))
 	const family = defined(families[fi], "a family")
 	const admitted = admittedPatternOver(family.alphabet)
@@ -52,6 +59,65 @@ export const dictionary: Gen<Dictionary> = (source) => {
 		)
 	}
 }
+
+/** The most code points any of `texts` holds. */
+const longest = (texts: ReadonlyArray<string>): number =>
+	Arr.reduce(texts, 0, (most, t) => Math.max(most, Arr.fromIterable(t).length))
+
+/**
+ * A drawn dictionary whose first domain's pattern and whose literal are one finite language over its family, anchored
+ * at both ends, probed with one of its members and with a text one code point longer than its longest: each pattern
+ * admits the one and refuses the other, whatever the language.
+ */
+const known: Gen<Dictionary> = (source) => {
+	const d = source.draw(drawnDictionary)
+	const alphabet = defined(families[d.family], "a family").alphabet
+	const language = source.draw(finiteLanguageOver(alphabet, mostFiniteMembers))
+	const [, ...rest] = d.patterns
+	return {
+		...d,
+		patterns: [language.source, ...rest],
+		literal: language.source,
+		probes: [
+			{ domain: 0, lexical: source.draw(element(language.members)) },
+			{
+				domain: 0,
+				lexical: Str.repeat(longest(language.members) + 1)(String.fromCodePoint(alphabet[0]))
+			},
+			...d.probes
+		]
+	}
+}
+
+/** The family of ECMAScript's line terminators, the one a `.` reads apart from an ARE's. */
+const lineTerminators = Arr.findFirstIndex(families, (f) => f.name === "line terminators")
+
+/**
+ * A dictionary of the line terminators' family whose first domain's pattern is `^.$`, probed with a newline: ECMAScript's
+ * `.` refuses it, where an ARE's `.` reads any character.
+ */
+const dotOverNewline: Gen<Dictionary> = (source) => {
+	const d = source.draw(drawnDictionary)
+	const [, ...rest] = d.patterns
+	return {
+		...d,
+		family: Option.getOrThrow(lineTerminators),
+		patterns: ["^.$", ...rest],
+		probes: [{ domain: 0, lexical: "\n" }, ...d.probes]
+	}
+}
+
+/**
+ * The dictionaries, aimed: a turn aimed at a verdict is a dictionary of a known finite language with a member and a
+ * text past it, so its patterns admit and refuse by construction; one aimed at a dot is `^.$` over a newline.
+ */
+export const dictionary = aimed(drawnDictionary, [
+	["dictionary admits", known],
+	["dictionary refuses", known],
+	["literal admits", known],
+	["literal refuses", known],
+	["a dot read apart over a line terminator", dotOverNewline]
+])
 
 export const dictionarySchema = (d: Dictionary) => {
 	const handles = Arr.map(d.patterns, (_, i) => `D${i}`)
@@ -124,6 +190,9 @@ export const judgeDictionary = (
 				)
 			)
 			reached.add(holds ? "dictionary admits" : "dictionary refuses")
+			if (holds !== jsMatcher(pattern, "su")(p.lexical)) {
+				reached.add("a dot read apart over a line terminator")
+			}
 			const tagged = ofLiteral(p.lexical)
 			const literalVerdict = yield* probe(
 				pinned,

@@ -12,15 +12,16 @@
  * Oracle: PostgreSQL itself, the domain cast of each literal.
  */
 import { assert } from "@bjornpagen/testing/assert"
-import { property } from "@bjornpagen/testing/property"
+import type { Reached } from "@bjornpagen/testing/features"
+import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { jsonText } from "#compiler/core/trusted.ts"
 import { predicateTree } from "#compiler/ir/expr.ts"
 import { compareDecimal, Numeric } from "#compiler/scalar/values/decimal.ts"
 import {
 	domainEvaluator,
-	domainRuns,
 	Rate,
+	type RoundingFeature,
 	roundingBatch
 } from "#test/pg/compute/domain.fixtures.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -33,40 +34,37 @@ import {
 	admittedStored
 } from "#test/support/unit/compute/support.ts"
 
+/** What the domain cast does with a literal: admits it as written, rounds it into Rate, or refuses it. */
+const situations = [
+	"a literal the cast admits as written",
+	"a literal past Rate's scale the cast rounds into Rate",
+	"a literal the cast refuses"
+] as const satisfies ReadonlyArray<Reached<RoundingFeature>>
+
 /**
  * Domain predicates against PostgreSQL 19 domains round a literal stated as a value of the domain to its scale
  * before its predicate, as PostgreSQL's domain cast does, and refuse a literal compared with one that the cast would
  * round.
  *
- * Its budget, measured (fastcycle's cull):
+ * Its budget, derived:
  *
- * @limitKind measured
+ * @limitKind derived
  * @owner test/pg/compute/domain.test.ts, this property's search
- * @unit cases of the rotating stream; the floor stream runs a quarter of them, rounded up
- * @scope one search of this property in one run; the steered phase's cases, its cap, run only while a required
- *   situation is pending
- * @evidence `TEST_SEED=2219874524 pnpm exec toolchain-test kills test/pg/compute/domain.test.ts` at its budget
- *   before, `{ runs: domainRuns, steered: domainRuns }`, each kill's verdict printed with where its witnesses went red
- *   (judgedLine with the red's headline, a local print), in ~/.cache/grizzle-release/CULL-COMPUTE/kills-current.log;
- *   this budget run by path in run-budgets.log there
- * @observed 2026-11-23, 04:00 to 06:00 UTC
- * @environment cassowary, Ubuntu 26.04 on arm64 in AWS, 64 cores and 247 GiB at load 440 to 530; PostgreSQL 19 in
- *   memory (the family grizzle-m-cull-compute); Node 26.13.1; grizzle at dbcb09929 with lane CULL-COMPUTE's cull,
- *   vendor/toolchain at 2cc4817
- * @workload each declared kill applied alone and judged on the property's witnesses: its kept cases, its floor stream
- *   and its steered phase, which no run seed moves
- * @result each of its 2 kills went red on the first case of its floor stream
- * @decision 1, the least a generative search draws, whose floor stream holds that one case; no headroom: a kill its
- *   witnesses stop killing fails the kill gate, which measures it again
- * @revalidate a change of its space, situations, kept cases or kills, of its label (the floor stream's seed), or of the
- *   runner's floor rule
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 1, as it ran before: the rotating stream explores for what no situation names, and no claim rests
+ *   on it; steered, one case per situation: its space is aimed (domain.fixtures.ts roundingBatch), a case whose turn
+ *   aims at what the cast does a drawn batch beside an edge it does that to, so it reaches that situation by
+ *   construction, and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
+ *   features.ts Turns), so none is pending after as many steered cases as there are situations. Each kill's witness is
+ *   a literal past Rate's scale the cast rounds into it, which a comparison must refuse and a stored value admits
  */
 export const domainPredicatesRoundALiteralToTheDomainsScaleBeforeItsPredicateAsPostgreSQLsDomainCastDoes =
 	property.explore(roundingBatch, {
 		needs: { evaluator: Substrate.rolledBack(domainEvaluator) },
-		situations: [],
+		situations,
 		check:
-			({ evaluator }) =>
+			({ evaluator }, c: Case<RoundingFeature>) =>
 			(batch) =>
 				Effect.gen(function* () {
 					const { session: db, value: s } = yield* evaluator
@@ -92,6 +90,13 @@ export const domainPredicatesRoundALiteralToTheDomainsScaleBeforeItsPredicateAsP
 						/** The cast admitted the literal as it is written: its value is the literal's own, not a rounding. */
 						const unrounded =
 							answer.kind === "value" && compareDecimal(Numeric.of(answer.text), written) === 0
+						c.note(
+							!pgAdmits
+								? "a literal the cast refuses"
+								: unrounded
+									? "a literal the cast admits as written"
+									: "a literal past Rate's scale the cast rounds into Rate"
+						)
 						return stored.ok === pgAdmits &&
 							(pgAdmits || ["23514", "22003"].includes(answer.sqlstate)) &&
 							compared.ok === unrounded
@@ -108,7 +113,7 @@ export const domainPredicatesRoundALiteralToTheDomainsScaleBeforeItsPredicateAsP
 					assert.deepEqual(disagreements, [])
 				}),
 		oracle: { kind: "postgresql", name: "the domain cast of each literal into numeric(7, 6)" },
-		budget: { runs: 1, steered: domainRuns },
+		budget: { runs: 1, steered: situations.length },
 		kept: [],
 		kills: [
 			{

@@ -24,49 +24,41 @@ import {
 } from "#test/pg/compute/float-bits.fixtures.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
+/** Both zeros and the specials held, a mismatched image and a tally refused, a tally accepted, and either read. */
+const situations = [
+	"both zeros held, two rows",
+	"a value written with another's image refused",
+	"a subnormal held",
+	"a NaN held",
+	"an infinity held",
+	"a tally of -0 refused where only 0 is held",
+	"a tally accepted",
+	"read by index",
+	"read by a scan"
+] as const satisfies ReadonlyArray<BitsFeature>
+
 /**
  * A bag keyed by a float's identity image holds -0 and 0 as two rows and every NaN as one, its counts the model's, read
  * alike by index and by scan, and a reference over the image meets only its own value.
  *
- * Its budget is the runner's: a new property, with no suite before it to carry a count from.
+ * Its budget, derived:
  *
- * Its budget, measured (fastcycle's cull):
- *
- * @limitKind measured
+ * @limitKind derived
  * @owner test/pg/compute/float-bits.test.ts, this property's search
- * @unit cases of the rotating stream; the floor stream runs a quarter of them, rounded up
- * @scope one search of this property in one run; the steered phase's cases, its cap, run only while a required
- *   situation is pending
- * @evidence `TEST_SEED=2219874524 pnpm exec toolchain-test kills test/pg/compute/float-bits.test.ts` at its budget
- *   before, the runner's, runs 150 and steered 200, each kill's verdict printed with where its witnesses went red
- *   (judgedLine with the red's headline, a local print), in ~/.cache/grizzle-release/CULL-COMPUTE/kills-current.log;
- *   this budget run by path in run-budgets.log there
- * @observed 2026-11-23, 04:00 to 06:00 UTC
- * @environment cassowary, Ubuntu 26.04 on arm64 in AWS, 64 cores and 247 GiB at load 440 to 530; PostgreSQL 19 in
- *   memory (the family grizzle-m-cull-compute); Node 26.13.1; grizzle at dbcb09929 with lane CULL-COMPUTE's cull,
- *   vendor/toolchain at 2cc4817
- * @workload each declared kill applied alone and judged on the property's witnesses: its kept cases, its floor stream
- *   and its steered phase, which no run seed moves
- * @result each of its 2 kills went red on the first case of its floor stream
- * @decision 1, the least a generative search draws, whose floor stream holds that one case; no headroom: a kill its
- *   witnesses stop killing fails the kill gate, which measures it again
- * @revalidate a change of its space, situations, kept cases or kills, of its label (the floor stream's seed), or of the
- *   runner's floor rule
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 1, as it ran before: the rotating stream explores for what no situation names, and no claim rests
+ *   on it; steered, one case per situation: its space is aimed (float-bits.fixtures.ts drawnGen), a case whose turn
+ *   aims at a situation a drawn case changed at the one draw the situation reads, so it reaches that situation by
+ *   construction, and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
+ *   features.ts Turns), so none is pending after as many steered cases as there are situations. Each kill's witness is
+ *   the floor's case, aimed at the first situation, a multiple holding both zeros: an image of x + 0 collides them on
+ *   the key, and a little-endian image of -0 is other bytes than PostgreSQL's
  */
 export const aBagKeyedByAFloatsIdentityImageHoldsBothZerosAsTwoRowsAndEveryNaNAsOneUnderEveryPlan =
 	property.explore(drawnGen, {
 		needs: { substrate: Substrate.rolledBack(bagTemplate) },
-		situations: [
-			"both zeros held, two rows",
-			"a value written with another's image refused",
-			"a subnormal held",
-			"a NaN held",
-			"an infinity held",
-			"a tally of -0 refused where only 0 is held",
-			"a tally accepted",
-			"read by index",
-			"read by a scan"
-		] satisfies ReadonlyArray<BitsFeature>,
+		situations,
 		check:
 			({ substrate }, c) =>
 			(drawn) =>
@@ -78,7 +70,7 @@ export const aBagKeyedByAFloatsIdentityImageHoldsBothZerosAsTwoRowsAndEveryNaNAs
 			kind: "specification",
 			name: "IEEE 754's encoding of each value with NaN in one form, and the multiset model of the bag"
 		},
-		budget: { runs: 1, steered: 200 },
+		budget: { runs: 1, steered: situations.length },
 		kept: [],
 		kills: [
 			{

@@ -2,7 +2,7 @@
 
 import * as Engine from "@bjornpagen/grizzle-text/base/result"
 import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
-import { element, type Gen, weighted } from "@bjornpagen/testing/gen"
+import { aimed, array, element, type Gen, recorded, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Formatter, String as Str } from "effect"
 import { identity } from "#compiler/core/identity.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
@@ -131,7 +131,7 @@ const highGen =
 		)
 	}
 
-export const pairGen: Gen<Pair> = (source) => {
+const pairGen: Gen<Pair> = (source) => {
 	const low = source.draw(decimalTextGen)
 	return { low, high: source.draw(highGen(low)) }
 }
@@ -304,7 +304,7 @@ const pastEdge = `1${Str.repeat(256)("0")}`
  * end above its high end past 256 integer digits either side of zero, past 255 fraction digits, and one value spelled
  * twice.
  */
-export const ariaRanges: Arr.NonEmptyReadonlyArray<ReadonlyArray<Pair>> = [
+const ariaRanges: Arr.NonEmptyReadonlyArray<ReadonlyArray<Pair>> = [
 	[
 		{ low: `2${Str.slice(1)(pastEdge)}`, high: pastEdge },
 		{ low: `-${pastEdge}`, high: `-2${Str.slice(1)(pastEdge)}` },
@@ -315,3 +315,39 @@ export const ariaRanges: Arr.NonEmptyReadonlyArray<ReadonlyArray<Pair>> = [
 		{ low: pastEdge, high: `+${pastEdge}.000` }
 	]
 ]
+
+/** The pair of a text with itself. */
+const twice = (text: string): Pair => ({ low: text, high: text })
+
+/**
+ * A pair that reaches each situation, by its texts' spelling and values: 257 integer digits; 256 fraction digits; a
+ * text of the form's every byte; a bare fraction of numeric's most fraction digits; -0; 007; 1.50; .5; 5.; +5; 1.5
+ * against 1.50; 2 against 1; and 1 against 2, short enough to store.
+ */
+const reaching: { readonly [F in Feature]: Pair } = {
+	"past 256 integer digits": twice(`1${Str.repeat(256)("0")}`),
+	"past 255 fraction digits": twice(`0.${Str.repeat(255)("0")}1`),
+	"the form's last byte": twice(`1${Str.repeat(numericTextMaxBytes - 1)("0")}`),
+	"numeric's most fraction digits": twice(`.${Str.repeat(numericMaxFractionDigits - 1)("0")}1`),
+	"a negative zero": twice("-0"),
+	"leading zeros": twice("007"),
+	"trailing zeros": twice("1.50"),
+	"a bare fraction": twice(".5"),
+	"a trailing point": twice("5."),
+	"a leading plus": twice("+5"),
+	"one value spelled twice": { low: "1.5", high: "1.50" },
+	"a pair out of order": { low: "2", high: "1" },
+	"a value stored": { low: "1", high: "2" }
+}
+
+/** One to 24 drawn pairs. */
+const drawnPairs: Gen<ReadonlyArray<Pair>> = array(pairGen, { min: 1, max: 24 })
+
+/**
+ * The pairs, beside the recorded ARIA ranges (ariaRanges), aimed: a turn aimed at a situation is a drawn batch beside
+ * the pair that reaches it (reaching), so it reaches it by construction.
+ */
+export const decimalPairs = aimed(
+	recorded(drawnPairs, ariaRanges),
+	Arr.map(features, (f) => [f, (s) => [...s.draw(drawnPairs), reaching[f]]] as const)
+)

@@ -19,6 +19,7 @@ import {
 import { textColumn } from "#test/support/unit/compute/text.fixtures.ts"
 import {
 	referenceCaseGen,
+	referenceFeatures,
 	rfcExamples,
 	type UriFeature
 } from "#test/support/unit/text/uri.fixtures.ts"
@@ -29,15 +30,21 @@ export interface Pair {
 	readonly reference: string
 }
 
-/** A batch: RFC 3986 §5.4's 42 examples, then up to 48 drawn references, each against a drawn base. */
+/**
+ * A batch: RFC 3986 §5.4's 42 examples, then up to 48 drawn references, each against a drawn base, and the situations
+ * every pair of it reaches (referenceFeatures), the examples' among them.
+ */
 export const pairsBatch: Gen<{
 	readonly pairs: Arr.NonEmptyReadonlyArray<Pair>
 	readonly features: ReadonlyArray<UriFeature>
 }> = (source) => {
-	const drawn = source.draw(array(referenceCaseGen, { min: 0, max: 48 }))
+	const pairs: Arr.NonEmptyReadonlyArray<Pair> = [
+		...rfcExamples,
+		...source.draw(array(referenceCaseGen, { min: 0, max: 48 }))
+	]
 	return {
-		pairs: [...rfcExamples, ...drawn],
-		features: Arr.dedupe(Arr.flatMap(drawn, (d) => d.features))
+		pairs,
+		features: Arr.dedupe(Arr.flatMap(pairs, (p) => referenceFeatures(p.base, p.reference)))
 	}
 }
 

@@ -2,6 +2,7 @@
 
 import * as Engine from "@bjornpagen/grizzle-text/base/result"
 import { assert, defined } from "@bjornpagen/testing/assert"
+import { aimed, array, type Gen, recorded } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
 import { identity } from "#compiler/core/identity.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
@@ -19,6 +20,7 @@ import { regexField } from "#compiler/text/field.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { installationSql } from "#test/support/compile.ts"
 import { installationNamesOf, parsedSchemaName } from "#test/support/kernel/naming.ts"
+import { doubleTextGen } from "#test/support/lexical.ts"
 import {
 	bitsOfNumber,
 	type Conversion,
@@ -212,6 +214,39 @@ export const storedBits = (
  * found none), each refused before by the cast's bounded form: past 15 digits, past the exponent bound, the greatest
  * finite double, the least subnormal, and an overflow and an underflow.
  */
-export const mapKeyDoubles: Arr.NonEmptyReadonlyArray<ReadonlyArray<string>> = [
+const mapKeyDoubles: Arr.NonEmptyReadonlyArray<ReadonlyArray<string>> = [
 	["1e294", "1.2345678901234567", "1.7976931348623157e308", "5e-324", "1e400", "1e-400"]
 ]
+
+/**
+ * A text that reaches each situation, by its spelling or the double it names: INF; 1e400 and 1e-400, past either end;
+ * -0; the least subnormal; the greatest finite double; 2^53 + 1, halfway between two doubles; 17 and 18 significant
+ * digits; an exponent of -401; a plus, a bare fraction and a trailing point.
+ */
+const reaching: { readonly [F in Feature]: string } = {
+	"a special spelling": "INF",
+	"an overflow to an infinity": "1e400",
+	"an underflow to a zero": "1e-400",
+	"a negative zero": "-0",
+	"a subnormal": "5e-324",
+	"the greatest finite double": "1.7976931348623157e308",
+	"a tie": "9007199254740993",
+	"more than 15 significant digits": "1.2345678901234567",
+	"more than 17 significant digits": "1.23456789012345678",
+	"an exponent past 400 in magnitude": "1e-401",
+	"a leading plus": "+1",
+	"a bare fraction": ".5",
+	"a trailing point": "5."
+}
+
+/** One to 48 drawn texts of the form. */
+const drawnTexts: Gen<ReadonlyArray<string>> = array(doubleTextGen, { min: 1, max: 48 })
+
+/**
+ * The texts, beside the recorded map keys (mapKeyDoubles), aimed: a turn aimed at a situation is a drawn batch beside
+ * the text that reaches it (reaching), so it reaches it by construction.
+ */
+export const doubleTexts = aimed(
+	recorded(drawnTexts, mapKeyDoubles),
+	Arr.map(features, (f) => [f, (s) => [...s.draw(drawnTexts), reaching[f]]] as const)
+)

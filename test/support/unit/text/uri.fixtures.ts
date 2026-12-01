@@ -136,14 +136,8 @@ const referenceGen: Gen<string> = (source) =>
 		""
 	)
 
-/** A case: a base, a reference, and the situations it reaches. */
-export const referenceCaseGen: Gen<{
-	readonly base: string
-	readonly reference: string
-	readonly features: ReadonlyArray<UriFeature>
-}> = (source) => {
-	const base = source.draw(baseGen)
-	const reference = source.draw(referenceGen)
+/** The situations a reference against a base reaches, read from their texts. */
+export const referenceFeatures = (base: string, reference: string): ReadonlyArray<UriFeature> => {
 	const r = partsOf(reference)
 	const reached: ReadonlyArray<readonly [UriFeature, boolean]> = [
 		["a reference with a scheme", r.scheme !== undefined],
@@ -160,5 +154,16 @@ export const referenceCaseGen: Gen<{
 		["the RFC's example base", base === rfcBase],
 		["a percent-encoded dot", Str.includes("%2")(reference) || Str.includes("%2")(base)]
 	]
-	return { base, reference, features: Arr.flatMap(reached, ([f, holds]) => (holds ? [f] : [])) }
+	return Arr.flatMap(reached, ([f, holds]) => (holds ? [f] : []))
+}
+
+/** A case: a base, a reference, and the situations it reaches. */
+export const referenceCaseGen: Gen<{
+	readonly base: string
+	readonly reference: string
+	readonly features: ReadonlyArray<UriFeature>
+}> = (source) => {
+	const base = source.draw(baseGen)
+	const reference = source.draw(referenceGen)
+	return { base, reference, features: referenceFeatures(base, reference) }
 }

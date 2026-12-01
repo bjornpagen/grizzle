@@ -1,7 +1,16 @@
 /** What the property of xsd-pattern.test.ts reads: its space of texts, Appendix F's patterns and others, and its SQL. */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { array, constant, element, type Gen, int, oneOf, weighted } from "@bjornpagen/testing/gen"
+import {
+	aimed,
+	array,
+	constant,
+	element,
+	type Gen,
+	int,
+	oneOf,
+	weighted
+} from "@bjornpagen/testing/gen"
 import { Array as Arr, Formatter, String as Str } from "effect"
 import type { ExprDesc } from "#compiler/ir/desc.ts"
 import { predicateTable } from "#compiler/ir/expr.ts"
@@ -27,12 +36,16 @@ export type XsdPatternFeature =
 	| "a run of the grammar's characters"
 	| "nested groups"
 	| "nested class subtractions"
+	| "a class subtraction nested and closed"
 	| "nesting past a thousand"
+	| "a group closed before one opens"
+	| "a category name the grammar lacks"
+	| "a count whose greatest is below its least"
 	| "a text the reader admits"
 	| "a text the reader refuses"
 
 /** A text of a batch and what drew it. */
-export interface DrawnText {
+interface DrawnText {
 	readonly text: string
 	readonly features: ReadonlyArray<XsdPatternFeature>
 }
@@ -94,55 +107,110 @@ const run: Gen<DrawnText> = (source) => ({
 	features: ["a run of the grammar's characters"]
 })
 
+/** How far a nesting's closing brackets are off its depth: none most often, one too few or one too many. */
+const closesOff: Gen<number> = weighted([
+	[2, constant(0)],
+	[1, constant(-1)],
+	[1, constant(1)]
+])
+
 /**
- * Groups or class subtractions nested from one to nine deep, or from 1,000 to 2,000, each closed, or with one closing
- * bracket too few or too many: `((…(a){2}…){2}){2}`, a count at every level, and `[a-[b-[…]]]`.
+ * Groups or class subtractions nested `depth` deep, `kind` drawn, closed `off` brackets past their depth:
+ * `((…(a){2}…){2}){2}`, a count at every level, and `[a-[b-[…]]]`, a class of a subtraction within it nested and closed
+ * where it is two or more deep and every bracket closes.
  */
-const nested: Gen<DrawnText> = (source) => {
-	const deep = source.draw(element([false, true]))
-	const depth = deep ? source.draw(int(1000, 2000)) : source.draw(int(1, 9))
-	const closes = Math.max(
-		depth +
-			source.draw(
-				weighted([
-					[2, constant(0)],
-					[1, constant(-1)],
-					[1, constant(1)]
-				])
-			),
-		0
-	)
-	const past: ReadonlyArray<XsdPatternFeature> = deep ? ["nesting past a thousand"] : []
-	return source.draw(element(["groups", "subtractions"] as const)) === "groups"
-		? {
-				text: `${Str.repeat(depth)("(")}a${Str.repeat(closes)("){2}")}`,
-				features: ["nested groups", ...past]
-			}
-		: {
-				text: `[a${Str.repeat(depth - 1)("-[b")}${Str.repeat(closes)("]")}`,
-				features: ["nested class subtractions", ...past]
-			}
-}
+const nestedOf =
+	(depth: Gen<number>, kind: Gen<"groups" | "subtractions">, off: Gen<number>): Gen<DrawnText> =>
+	(source) => {
+		const deepness = source.draw(depth)
+		const closes = Math.max(deepness + source.draw(off), 0)
+		const past: ReadonlyArray<XsdPatternFeature> =
+			deepness >= 1000 ? ["nesting past a thousand"] : []
+		const closed: ReadonlyArray<XsdPatternFeature> =
+			deepness >= 2 && closes === deepness ? ["a class subtraction nested and closed"] : []
+		return source.draw(kind) === "groups"
+			? {
+					text: `${Str.repeat(deepness)("(")}a${Str.repeat(closes)("){2}")}`,
+					features: ["nested groups", ...past]
+				}
+			: {
+					text: `[a${Str.repeat(deepness - 1)("-[b")}${Str.repeat(closes)("]")}`,
+					features: ["nested class subtractions", ...closed, ...past]
+				}
+	}
+
+/** Nestings from one to nine deep, or from 1,000 to 2,000, each closed, or with one closing bracket too few or too many. */
+const nested: Gen<DrawnText> = nestedOf(
+	(source) =>
+		source.draw(element([false, true])) ? source.draw(int(1000, 2000)) : source.draw(int(1, 9)),
+	element(["groups", "subtractions"] as const),
+	closesOff
+)
+
+/** A drawn pattern of every construct, which the reader admits. */
+const ofEveryConstruct: Gen<DrawnText> = (s) => ({
+	text: s.draw(patternGen).xsd,
+	features: ["a pattern of every construct"]
+})
+
+/** A construct outside the grammar, which the reader refuses. */
+const outside: Gen<DrawnText> = (s) => ({
+	text: s.draw(refusedGen).source,
+	features: ["a construct outside the grammar"]
+})
 
 /** A batch of 16 to 48 texts, each drawn from one of the spaces. */
-export const batchGen: Gen<Arr.NonEmptyReadonlyArray<DrawnText>> = (source) => {
+const drawnBatch: Gen<Arr.NonEmptyReadonlyArray<DrawnText>> = (source) => {
 	const drawn = source.draw(
-		array(
-			oneOf<DrawnText>([
-				(s) => ({ text: s.draw(patternGen).xsd, features: ["a pattern of every construct"] }),
-				(s) => ({
-					text: s.draw(refusedGen).source,
-					features: ["a construct outside the grammar"]
-				}),
-				offByOne,
-				run,
-				nested
-			]),
-			{ min: 16, max: 48 }
-		)
+		array(oneOf<DrawnText>([ofEveryConstruct, outside, offByOne, run, nested]), {
+			min: 16,
+			max: 48
+		})
 	)
 	return Arr.isReadonlyArrayNonEmpty(drawn) ? drawn : assert.fail("a batch of at least 16 texts")
 }
+
+/** A drawn batch beside a text `aim` draws. */
+const besides =
+	(aim: Gen<DrawnText>): Gen<Arr.NonEmptyReadonlyArray<DrawnText>> =>
+	(source) => [...source.draw(drawnBatch), source.draw(aim)]
+
+/** A text stated whole, for the situation it reaches. */
+const stated = (text: string, feature: XsdPatternFeature): Gen<DrawnText> =>
+	constant({ text, features: [feature] })
+
+/**
+ * The batches, aimed: a turn aimed at a situation is a drawn batch beside a text of the arm that reaches it, by
+ * construction: nestings closed, two to nine deep or past a thousand; a `)` before any `(`; a category the tables do
+ * not hold; and a count of 2 to 1; the reader admitting a pattern of every construct and refusing one outside it.
+ */
+export const batchGen = aimed(drawnBatch, [
+	["a pattern of every construct", besides(ofEveryConstruct)],
+	["a construct outside the grammar", besides(outside)],
+	["a pattern one character off", besides(offByOne)],
+	["a run of the grammar's characters", besides(run)],
+	["nested groups", besides(nestedOf(int(1, 9), constant("groups"), constant(0)))],
+	[
+		"nested class subtractions",
+		besides(nestedOf(int(2, 9), constant("subtractions"), constant(0)))
+	],
+	[
+		"a class subtraction nested and closed",
+		besides(nestedOf(int(2, 9), constant("subtractions"), constant(0)))
+	],
+	["nesting past a thousand", besides(nestedOf(int(1000, 2000), constant("groups"), constant(0)))],
+	["a group closed before one opens", besides(stated("a)(b", "a group closed before one opens"))],
+	[
+		"a category name the grammar lacks",
+		besides(stated("\\p{Foo}", "a category name the grammar lacks"))
+	],
+	[
+		"a count whose greatest is below its least",
+		besides(stated("a{2,1}", "a count whose greatest is below its least"))
+	],
+	["a text the reader admits", besides(ofEveryConstruct)],
+	["a text the reader refuses", besides(outside)]
+])
 
 const tested: ExprDesc = { kind: "compute", fn: "isXsdPattern", args: [{ kind: "var", var: "v" }] }
 

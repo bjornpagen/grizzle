@@ -1,7 +1,7 @@
 /** What the property of zero-quotient.test.ts reads: its dividends, its terms of each float carrier and its SQL. */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { array, element, type Gen, int, map } from "@bjornpagen/testing/gen"
+import { aimed, array, constant, element, type Gen, int, map } from "@bjornpagen/testing/gen"
 import { Array as Arr, Formatter } from "effect"
 import type { ExprDesc } from "#compiler/ir/desc.ts"
 import { predicateTable, type ScalarExpr } from "#compiler/ir/expr.ts"
@@ -58,18 +58,32 @@ const specials = [
 /** A drawn dividend: a fraction of sevenths, either sign. */
 const fractionGen: Gen<number> = map(int(-7000, 7000), (n) => n / 7)
 
-/**
- * A batch: its carrier, and its dividends, every special and zero to twenty drawn fractions, each held in that carrier
- * (Math.fround for a real), so every class the rule turns on is in every batch.
- */
-export const batchGen: Gen<{
+/** A batch: its carrier and its dividends. */
+interface Batch {
 	readonly carrier: FloatCarrier
 	readonly dividends: ReadonlyArray<number>
-}> = (source) => {
-	const carrier = source.draw(element(["float8", "float4"] as const))
-	const drawn = [...specials, ...source.draw(array(fractionGen, { min: 0, max: 20 }))]
-	return { carrier, dividends: carrier === "float4" ? Arr.map(drawn, Math.fround) : drawn }
 }
+
+/**
+ * A batch of a carrier `carrier` draws, and its dividends, every special and zero to twenty drawn fractions, each held
+ * in that carrier (Math.fround for a real), so every class the rule turns on is in every batch.
+ */
+const batchOf =
+	(carrier: Gen<FloatCarrier>): Gen<Batch> =>
+	(source) => {
+		const held = source.draw(carrier)
+		const drawn = [...specials, ...source.draw(array(fractionGen, { min: 0, max: 20 }))]
+		return { carrier: held, dividends: held === "float4" ? Arr.map(drawn, Math.fround) : drawn }
+	}
+
+/**
+ * The batches, aimed: a turn aimed at a carrier's quotient is a batch of that carrier, so it reaches its situation and,
+ * every special in every batch, each dividend's class (classOf).
+ */
+export const batchGen = aimed(batchOf(element(["float8", "float4"] as const)), [
+	["a double's quotient", batchOf(constant("float8"))],
+	["a real's quotient", batchOf(constant("float4"))]
+])
 
 /** The least normal magnitude of each carrier: below it, a nonzero value is subnormal. */
 const leastNormal: { readonly [C in FloatCarrier]: number } = {

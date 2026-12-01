@@ -1,6 +1,6 @@
 /** What the property of text-digest.test.ts reads: its schema and template, its space, and each case's run. */
 
-import { array, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
+import { aimed, array, constant, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
 import { Array as Arr, Data, Effect, Formatter, Option, Result, String as Str } from "effect"
@@ -103,11 +103,30 @@ export interface Written {
 	readonly texts: Arr.NonEmptyReadonlyArray<string>
 }
 
-export const writtenGen: Gen<Written> = (s) => {
-	const first = s.draw(textGen)
-	const more = s.draw(array(textGen, { min: 0, max: 5 }))
-	return { texts: [first, ...Arr.filter(Arr.dedupe(more), (t) => t !== first)] }
-}
+/** A case whose first text `first` draws, then up to five more, each distinct. */
+const writtenOf =
+	(first: Gen<string>): Gen<Written> =>
+	(s) => {
+		const head = s.draw(first)
+		const more = s.draw(array(textGen, { min: 0, max: 5 }))
+		return { texts: [head, ...Arr.filter(Arr.dedupe(more), (t) => t !== head)] }
+	}
+
+/**
+ * The cases, aimed: a turn aimed at a situation is a case whose first text is one of that situation's, so it reaches it
+ * by construction, whatever the rest drew: the empty text; é, two bytes of UTF-8 and one of Latin-1; 😀, past the BMP;
+ * a quote; a run of 65 bytes, past a block; one of a B-tree entry's bytes and one more; and a capital, which case folding
+ * changes.
+ */
+export const writtenGen = aimed(writtenOf(textGen), [
+	["the empty text", writtenOf(constant(""))],
+	["a multibyte character", writtenOf(constant("é"))],
+	["a character past the BMP", writtenOf(constant("😀"))],
+	["a quote or a backslash", writtenOf(constant("'"))],
+	["a text past a SHA-256 block", writtenOf(constant(Str.repeat(65)("a")))],
+	["a text past a B-tree entry", writtenOf(constant(Str.repeat(btreeMaxItemSize + 1)("a")))],
+	["a capital letter", writtenOf(constant("Z"))]
+])
 
 export type DigestFeature =
 	| "the empty text"
@@ -116,6 +135,7 @@ export type DigestFeature =
 	| "a quote or a backslash"
 	| "a text past a SHA-256 block"
 	| "a text past a B-tree entry"
+	| "a capital letter"
 
 /** A digest that is not SHA-256's of the text's UTF-8, naming the case. */
 class Disagreed extends Data.TaggedError("Disagreed")<{ readonly message: string }> {}
@@ -209,5 +229,8 @@ export const runDigests = (
 		}
 		if (Arr.some(texts, (t) => Buffer.byteLength(t, "utf8") > btreeMaxItemSize)) {
 			c.note("a text past a B-tree entry")
+		}
+		if (Arr.some(texts, (t) => Str.toLowerCase(t) !== t)) {
+			c.note("a capital letter")
 		}
 	})

@@ -3,7 +3,7 @@
  * features a case reaches.
  */
 
-import { array, element, type Gen, int, oneOf, weighted } from "@bjornpagen/testing/gen"
+import { aimed, array, element, type Gen, int, oneOf, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option } from "effect"
 import { clockReadingRange, millisPerDay, wallCycle } from "#compiler/core/clock.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
@@ -118,12 +118,13 @@ const deltas = [
 
 /**
  * Where a probe's instant lies: around a transition of its zone's file, the `pick`th of them (wrapped), `delta` from it;
- * one of metis's instants; within three days of an anchor; or in a year of timestamptz's range, `into` milliseconds past
- * its first day.
+ * one of metis's instants; within three days of an anchor; in a year of timestamptz's range, `into` milliseconds past
+ * its first day; or at an instant an aim states.
  */
 export type InstantSpec =
 	| { readonly kind: "transition"; readonly pick: number; readonly delta: bigint }
 	| { readonly kind: "metis"; readonly ms: bigint }
+	| { readonly kind: "at"; readonly ms: bigint }
 	| { readonly kind: "near"; readonly anchor: bigint; readonly by: number }
 	| { readonly kind: "year"; readonly year: number; readonly into: number }
 
@@ -180,7 +181,7 @@ const instantGen: Gen<InstantSpec> = weighted<InstantSpec>([
 ])
 
 /** A case: one to four zones and twenty to sixty probes over them. */
-export const caseGen: Gen<WallCase> = (s) => {
+const drawnCaseGen: Gen<WallCase> = (s) => {
 	const drawn = Arr.dedupe(s.draw(array(element(zones), { min: 1, max: 4 })))
 	const roster = Arr.isReadonlyArrayNonEmpty(drawn) ? drawn : (["Etc/UTC"] as const)
 	const probe: Gen<Probe> = (t) => ({ zone: t.draw(element(roster)), at: t.draw(instantGen) })
@@ -192,6 +193,67 @@ export const caseGen: Gen<WallCase> = (s) => {
 			: [{ zone: roster[0], at: { kind: "metis", ms: 0n } }]
 	}
 }
+
+/** A drawn case beside a probe of `zone` at `at`, its zone added to the roster. */
+const beside =
+	(zone: ZoneName, at: InstantSpec): Gen<WallCase> =>
+	(s) => {
+		const drawn = s.draw(drawnCaseGen)
+		return {
+			zones: [zone, ...Arr.filter(drawn.zones, (z) => z !== zone)],
+			probes: [{ zone, at }, ...drawn.probes]
+		}
+	}
+
+/** metis's Chicago instants of 2026: its gap into daylight time, 2am CST, and its overlap out of it, 2am CDT. */
+const chicagoGap = 1772956800000n
+const chicagoOverlap = 1793516400000n
+
+/** A minute, how far from a transition an aimed probe lies. */
+const minute = 60_000n
+
+/**
+ * The cases, aimed: a turn aimed at a situation is a drawn case beside a probe that reaches it, by construction from
+ * tzdata's rules: a minute either side of Chicago's 2026 gap and overlap; an instant of 1873 in UTC; timestamptz's
+ * least and greatest instants; Kathmandu's +5:45 in 2000; one of metis's instants; and Los Angeles an hour past the
+ * epoch, seven hours before its local one.
+ */
+export const caseGen = aimed(drawnCaseGen, [
+	[
+		"an instant short of a transition into daylight time",
+		beside("America/Chicago", { kind: "at", ms: chicagoGap - minute })
+	],
+	[
+		"an instant past a transition into daylight time",
+		beside("America/Chicago", { kind: "at", ms: chicagoGap + minute })
+	],
+	[
+		"an instant short of a transition out of daylight time",
+		beside("America/Chicago", { kind: "at", ms: chicagoOverlap - minute })
+	],
+	[
+		"an instant past a transition out of daylight time",
+		beside("America/Chicago", { kind: "at", ms: chicagoOverlap + minute })
+	],
+	["an instant before 1970", beside("Etc/UTC", { kind: "at", ms: -3_031_000_000_123n })],
+	[
+		"an instant of the first Gregorian cycle of the range",
+		beside("Etc/UTC", { kind: "at", ms: clockReadingRange.millis.low })
+	],
+	[
+		"an instant of the last Gregorian cycle of the range",
+		beside("Etc/UTC", { kind: "at", ms: clockReadingRange.millis.high })
+	],
+	[
+		"a zone of an offset not of whole hours",
+		beside("Asia/Kathmandu", { kind: "at", ms: 946_684_800_000n })
+	],
+	["one of metis's instants", beside("America/Chicago", { kind: "metis", ms: chicagoGap })],
+	[
+		"a wall clock before the local epoch within a day of it",
+		beside("America/Los_Angeles", { kind: "at", ms: 3_600_000n })
+	]
+])
 
 /** An instant clamped into timestamptz's range in milliseconds, every instant Time.wall is defined on. */
 const clamped = (ms: bigint): bigint =>
@@ -209,6 +271,7 @@ export const instantOf = (spec: InstantSpec, zone: Zone): bigint => {
 			return clamped((times[spec.pick % Math.max(times.length, 1)] ?? 0n) + spec.delta)
 		}
 		case "metis":
+		case "at":
 			return spec.ms
 		case "near":
 			return clamped(spec.anchor + BigInt(spec.by))
@@ -338,13 +401,13 @@ const anyDayGen: Gen<number> = oneOf([
 ])
 
 /** A day probe: its date, as an epoch day, and an integer read as an epoch day. */
-export interface DayProbe {
+interface DayProbe {
 	readonly day: number
 	readonly n: number
 }
 
 /** A batch of distinct dates, each with an integer epoch day beside it. */
-export const dayCaseGen: Gen<Arr.NonEmptyReadonlyArray<DayProbe>> = (s) => {
+const drawnDays: Gen<Arr.NonEmptyReadonlyArray<DayProbe>> = (s) => {
 	const first: DayProbe = { day: s.draw(epochDayGen), n: s.draw(anyDayGen) }
 	const more = s.draw(
 		array((t) => ({ day: t.draw(epochDayGen), n: t.draw(anyDayGen) }), { min: 4, max: 40 })
@@ -368,6 +431,29 @@ export type DayFeature =
 /** The epoch days of the first and the last date grizzle holds. */
 export const firstDay = daysFromCivil(1n, 1n, 1n)
 export const lastDay = daysFromCivil(9999n, 12n, 31n)
+
+/** A drawn batch whose first probe `aim` makes of the drawn one, the others distinct from its date. */
+const firstProbe =
+	(aim: (drawn: DayProbe) => DayProbe): Gen<Arr.NonEmptyReadonlyArray<DayProbe>> =>
+	(s) => {
+		const [drawn, ...more] = s.draw(drawnDays)
+		const first = aim(drawn)
+		return [first, ...Arr.filter(more, (p) => p.day !== first.day)]
+	}
+
+/**
+ * The batches, aimed: a turn aimed at a situation is a drawn batch whose first probe reaches it: a date of 1967, one of
+ * 1972, 2000-02-29, and an integer a day before grizzle's first date.
+ */
+export const dayCaseGen = aimed(drawnDays, [
+	["a date before 1970", firstProbe((p) => ({ ...p, day: -1000 }))],
+	["a date of 1970 or after", firstProbe((p) => ({ ...p, day: 1000 }))],
+	["a leap day", firstProbe((p) => ({ ...p, day: Number(daysFromCivil(2000n, 2n, 29n)) }))],
+	[
+		"an integer epoch day of no date grizzle holds",
+		firstProbe((p) => ({ ...p, n: Number(firstDay) - 1 }))
+	]
+])
 
 /**
  * Days: a date and an integer, and three fields PostgreSQL generates of them: the date's epoch day, the date of that

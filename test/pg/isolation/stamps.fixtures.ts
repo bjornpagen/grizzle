@@ -2,13 +2,12 @@
 
 import { defined } from "@bjornpagen/testing/assert"
 import {
+	aimed,
 	array,
 	constant,
 	element,
 	type Gen,
-	oneOf,
 	shuffled,
-	type Steered,
 	weighted
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Exit, Fiber, Option, Record as Rec, String as Str } from "effect"
@@ -187,44 +186,57 @@ const aimedCalls = (
 	Arr.map(calls, ([clock, child, part, ends]) => ({ clock, child, part, ends }))
 
 /**
- * A race that reaches every situation but a holder's rollback and a unitless clock's children sharing a field: an
- * Event at kid 0, a Mark at kid 0 begun after it and stamping first, an Event at kid 0 again, and a Tick beside them,
- * all committing; and one that reaches those two: an Event at kid 0, one at kid 0's other part begun after it,
- * stamping first and rolling back, and two Ticks at one child's two parts. Each ends in a drawn order. The first is
- * qti-pie's sitting (edullm QP-SITTING-READ P8): a save of a learner's item session, on its session's clock, begun
- * before the end of the learner's sitting, on the sitting's clock, which takes the learner's borrow first, so per-child
- * heads stamped the save below the end it commits after.
+ * qti-pie's sitting (edullm QP-SITTING-READ P8), a race that reaches every situation but a holder's rollback, two
+ * children of one unit's clock and a unitless clock's children sharing a field: an Event at kid 0, a Mark at kid 0
+ * begun after it and stamping first, an Event at kid 0 again, and a Tick beside them, all committing, ending in a drawn
+ * order. A save of a learner's item session, on its session's clock, begun before the end of the learner's sitting, on
+ * the sitting's clock, which takes the learner's borrow first, so per-child heads stamped the save below the end it
+ * commits after.
  */
-const aimedRaces: ReadonlyArray<Gen<StampRace>> = [
-	(s) => ({
-		calls: aimedCalls([
-			["event", 0, 0, "commit"],
-			["mark", 0, 1, "commit"],
-			["event", 0, 0, "commit"],
-			["tick", 0, 1, "commit"]
-		]),
-		starts: [1, 0, 2, 3],
-		ends: s.draw(shuffled([0, 1, 2, 3], { min: 4, max: 4 }))
-	}),
-	(s) => ({
-		calls: aimedCalls([
-			["event", 0, 0, "commit"],
-			["event", 0, 1, "rollback"],
-			["tick", 1, 0, "commit"],
-			["tick", 1, 1, "commit"]
-		]),
-		starts: [1, 0, 2, 3],
-		ends: s.draw(shuffled([0, 1, 2, 3], { min: 4, max: 4 }))
-	})
-]
+const sittingRace: Gen<StampRace> = (s) => ({
+	calls: aimedCalls([
+		["event", 0, 0, "commit"],
+		["mark", 0, 1, "commit"],
+		["event", 0, 0, "commit"],
+		["tick", 0, 1, "commit"]
+	]),
+	starts: [1, 0, 2, 3],
+	ends: s.draw(shuffled([0, 1, 2, 3], { min: 4, max: 4 }))
+})
 
 /**
- * The race a case runs, drawn under its steering: while a situation is pending, an aimed race or a drawn one, each
- * alike; otherwise a drawn one, as a rotating case always is. The generator draws it, so it is the race the search runs,
- * prints and keeps.
+ * A race that reaches those three: an Event at kid 0, one at kid 0's other part begun after it, stamping first and
+ * rolling back, and two Ticks at one child's two parts, ending in a drawn order.
  */
-export const aimedStampRaces: Steered<StampRace, StampFeature>["under"] = (steering) =>
-	Option.isSome(steering) ? oneOf([stampRaces, ...aimedRaces]) : stampRaces
+const rollbackRace: Gen<StampRace> = (s) => ({
+	calls: aimedCalls([
+		["event", 0, 0, "commit"],
+		["event", 0, 1, "rollback"],
+		["tick", 1, 0, "commit"],
+		["tick", 1, 1, "commit"]
+	]),
+	starts: [1, 0, 2, 3],
+	ends: s.draw(shuffled([0, 1, 2, 3], { min: 4, max: 4 }))
+})
+
+/**
+ * The races, aimed: a turn aimed at a situation is the aimed race that reaches it, whatever order its sessions end in
+ * (featuresOf reads its starts, its keys and its commits, every call committing as stated at READ COMMITTED): the
+ * sitting, at every situation but a holder's rollback, two children of one unit's clock and a unitless clock's
+ * children sharing a field; the rollback race at those three. A rotating case is a drawn race.
+ */
+export const aimedStampRaces = aimed(stampRaces, [
+	["a waiter whose holder committed", sittingRace],
+	["a waiter whose holder rolled back", rollbackRace],
+	["three calls at one key", sittingRace],
+	["keys apart at once", sittingRace],
+	["two clocks of one unit at one key", sittingRace],
+	["two clocks of one unit in one call", sittingRace],
+	["two children of one unit's clock at one key", rollbackRace],
+	["children of a clock no unit holds sharing a field", rollbackRace],
+	["a later-begun call stamped first", sittingRace],
+	["a later-begun call stamped first at another clock or child of its unit", sittingRace]
+])
 
 export type StampFeature =
 	| "a waiter whose holder committed"

@@ -89,10 +89,17 @@ const nearLimit: Gen<Pair> = (source) => {
 	const k = source.draw(int(0, 400))
 	const significand = `9.${source.draw(digitString(1, 12))}`
 	const below = source.draw(boolean)
-	const exponent = below ? -k - 1 : k
+	return nearExpLimit(significand, below ? -k - 1 : k, 1 + source.draw(int(-100, 100)) / 10000)
+}
+
+/**
+ * The pair of a base `significand`e`exponent` and the exponent putting log10 x^y at `ratio` times power_var's bound in
+ * decimal weight, negative for a base below one.
+ */
+export const nearExpLimit = (significand: string, exponent: number, ratio: number): Pair => {
 	const weight = Math.abs(Math.log10(Number(significand)) + exponent)
-	const y = (expLimitWeight / weight) * (1 + source.draw(int(-100, 100)) / 10000)
-	return [`${significand}e${exponent}`, (below ? -y : y).toFixed(9)]
+	const y = (expLimitWeight / weight) * ratio
+	return [`${significand}e${exponent}`, (exponent < 0 ? -y : y).toFixed(9)]
 }
 
 /**

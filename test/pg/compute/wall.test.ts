@@ -29,7 +29,7 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { boolean, element, type Gen } from "@bjornpagen/testing/gen"
+import { aimed, boolean, constant, element, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import {
 	Array as Arr,
@@ -88,46 +88,43 @@ const zonesRead = (names: ReadonlyArray<ZoneName>) =>
 	})
 
 /**
+ * Each side of a transition each way, before 1970, the range's outer cycles, an offset of no whole hour, metis's
+ * instants, and a wall clock just before the local epoch.
+ */
+const wallSituations = [
+	"an instant short of a transition into daylight time",
+	"an instant past a transition into daylight time",
+	"an instant short of a transition out of daylight time",
+	"an instant past a transition out of daylight time",
+	"an instant before 1970",
+	"an instant of the first Gregorian cycle of the range",
+	"an instant of the last Gregorian cycle of the range",
+	"a zone of an offset not of whole hours",
+	"one of metis's instants",
+	"a wall clock before the local epoch within a day of it"
+] as const satisfies ReadonlyArray<Reached<WallFeature>>
+
+/**
  * Time.wall on PostgreSQL 19: every probe's wall clock is the TZif reference's over the server's own zone files.
  *
- * Its budget, measured (fastcycle's cull):
+ * Its budget, derived:
  *
- * @limitKind measured
+ * @limitKind derived
  * @owner test/pg/compute/wall.test.ts, this property's search
- * @unit cases of the rotating stream; the floor stream runs a quarter of them, rounded up
- * @scope one search of this property in one run; the steered phase's cases, its cap, run only while a required
- *   situation is pending
- * @evidence `TEST_SEED=2219874524 pnpm exec toolchain-test kills test/pg/compute/wall.test.ts` at its budget before, `{
- *   runs: 8, steered: 16 }`, each kill's verdict printed with where its witnesses went red (judgedLine with the red's
- *   headline, a local print), in ~/.cache/grizzle-release/CULL-COMPUTE/kills-current.log; this budget run by path in
- *   run-budgets.log there
- * @observed 2026-11-23, 04:00 to 06:00 UTC
- * @environment cassowary, Ubuntu 26.04 on arm64 in AWS, 64 cores and 247 GiB at load 440 to 530; PostgreSQL 19 in
- *   memory (the family grizzle-m-cull-compute); Node 26.13.1; grizzle at dbcb09929 with lane CULL-COMPUTE's cull,
- *   vendor/toolchain at 2cc4817
- * @workload each declared kill applied alone and judged on the property's witnesses: its kept cases, its floor stream
- *   and its steered phase, which no run seed moves
- * @result each of its 2 kills went red on the first case of its floor stream
- * @decision 1, the least a generative search draws, whose floor stream holds that one case; no headroom: a kill its
- *   witnesses stop killing fails the kill gate, which measures it again
- * @revalidate a change of its space, situations, kept cases or kills, of its label (the floor stream's seed), or of the
- *   runner's floor rule
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 1, as it ran before: the rotating stream explores for what no situation names, and no claim rests
+ *   on it; steered, one case per situation: its space is aimed (wall.fixtures.ts caseGen), a case whose turn aims at a
+ *   situation a drawn case beside a probe that reaches it by tzdata's rules, so it reaches it by construction, and the
+ *   runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so none is
+ *   pending after as many steered cases as there are situations. Each kill's witness is a situation's: Chicago a minute
+ *   past its 2026 gap, in daylight time, which its epoch's offset misreads; and an instant before 1970 and a wall clock
+ *   just before the local epoch, which a truncating division puts a day late
  */
 export const timeWallOnPostgreSQL19EveryProbesWallClockIsTheTzifReferencesOverTheServersOwnZoneFiles =
 	property.explore(caseGen, {
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
-		situations: [
-			"an instant short of a transition into daylight time",
-			"an instant past a transition into daylight time",
-			"an instant short of a transition out of daylight time",
-			"an instant past a transition out of daylight time",
-			"an instant before 1970",
-			"an instant of the first Gregorian cycle of the range",
-			"an instant of the last Gregorian cycle of the range",
-			"a zone of an offset not of whole hours",
-			"one of metis's instants",
-			"a wall clock before the local epoch within a day of it"
-		] satisfies ReadonlyArray<Reached<WallFeature>>,
+		situations: wallSituations,
 		check:
 			({ substrate }, k: Case<WallFeature>) =>
 			(c: WallCase) =>
@@ -180,7 +177,7 @@ export const timeWallOnPostgreSQL19EveryProbesWallClockIsTheTzifReferencesOverTh
 			name: "RFC 8536's TZif read over the server's own zone files (test/support/oracle/reference/tzif.ts)"
 		},
 		show: Formatter.format,
-		budget: { runs: 1, steered: 16 },
+		budget: { runs: 1, steered: wallSituations.length },
 		kept: [],
 		kills: [
 			{
@@ -217,19 +214,50 @@ const refusedSqlstate = (defect: unknown): string | undefined => {
 const noZone = "Mars/Olympus_Mons"
 
 /**
- * A zone roster beside a zone of the dictionary: one naming a zone the server's tzdata lacks refuses its migration,
+ * A zone roster beside a zone of the dictionary, noZone as `unknown` draws: one naming a zone the server's tzdata lacks refuses its migration,
  * PostgreSQL's 22023 (time zone not recognized), before anything is installed; one of tzdata's zones alone installs.
  */
-const rosterGen: Gen<{ readonly zone: ZoneName; readonly unknown: boolean }> = (s) => ({
-	zone: s.draw(element(zones)),
-	unknown: s.draw(boolean)
-})
+const rosterOf =
+	(unknown: Gen<boolean>): Gen<{ readonly zone: ZoneName; readonly unknown: boolean }> =>
+	(s) => ({
+		zone: s.draw(element(zones)),
+		unknown: s.draw(unknown)
+	})
 
-/** A zone roster's migration reads each handle as a time zone: one the server's tzdata lacks refuses it with 22023. */
+/**
+ * The rosters, aimed: a turn aimed at an install or a refusal is a roster of tzdata's zones alone, or one beside
+ * noZone.
+ */
+const rosterGen = aimed(rosterOf(boolean), [
+	["a roster of tzdata's zones installs", rosterOf(constant(false))],
+	["a roster naming no zone is refused", rosterOf(constant(true))]
+])
+
+/** A roster installed, and one refused. */
+const rosterSituations = [
+	"a roster of tzdata's zones installs",
+	"a roster naming no zone is refused"
+] as const
+
+/**
+ * A zone roster's migration reads each handle as a time zone: one the server's tzdata lacks refuses it with 22023.
+ *
+ * Its budget, derived:
+ *
+ * @limitKind derived
+ * @owner test/pg/compute/wall.test.ts, this property's search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 4, as it ran before: the rotating stream explores for what no situation names, and no claim rests
+ *   on it; steered, one case per situation: its space is aimed (rosterGen), a case whose turn aims at an install or a
+ *   refusal a roster that installs or one beside noZone, so it reaches it by construction, and the runner's turns aim
+ *   a window's cases at distinct pending situations (the toolchain's features.ts Turns), so none is pending after as
+ *   many steered cases as there are situations. Its kill's witness is the refusal's: a roster naming noZone installs
+ */
 export const aZoneRostersMigrationReadsEachHandleAsATimeZoneOneTheServersTzdataLacksRefusesItWith22023 =
 	property.explore(rosterGen, {
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
-		situations: ["a roster of tzdata's zones installs", "a roster naming no zone is refused"],
+		situations: rosterSituations,
 		check:
 			(
 				{ substrate },
@@ -274,7 +302,7 @@ export const aZoneRostersMigrationReadsEachHandleAsATimeZoneOneTheServersTzdataL
 			name: "PostgreSQL's timezone(text, timestamptz) over each handle"
 		},
 		show: Formatter.format,
-		budget: { runs: 4, steered: 4 },
+		budget: { runs: 4, steered: rosterSituations.length },
 		kept: [],
 		kills: [
 			{
@@ -286,44 +314,37 @@ export const aZoneRostersMigrationReadsEachHandleAsATimeZoneOneTheServersTzdataL
 		]
 	})
 
+/** A date either side of the epoch, a leap day, and an integer of no date grizzle holds. */
+const daySituations = [
+	"a date before 1970",
+	"a date of 1970 or after",
+	"a leap day",
+	"an integer epoch day of no date grizzle holds"
+] as const satisfies ReadonlyArray<Reached<DayFeature>>
+
 /**
  * Time.epochDay and Time.dateOfEpochDay on PostgreSQL 19, on the host and by Hinnant's day count: each date's epoch
  * day, the date of that epoch day, and the date of an integer, drawn inside grizzle's dates and past them, as three
  * generated fields of Days, are one in PostgreSQL's stored row, in the host's evaluation of the row (rowEvaluator) and
  * in the reference calendar (test/support/oracle/reference/calendar.ts), dates before 1970 among them.
  *
- * Its budget, measured (fastcycle's cull):
+ * Its budget, derived:
  *
- * @limitKind measured
+ * @limitKind derived
  * @owner test/pg/compute/wall.test.ts, this property's search
- * @unit cases of the rotating stream; the floor stream runs a quarter of them, rounded up
- * @scope one search of this property in one run; the steered phase's cases, its cap, run only while a required
- *   situation is pending
- * @evidence `TEST_SEED=2219874524 pnpm exec toolchain-test kills test/pg/compute/wall.test.ts` at its budget before, `{
- *   runs: 6, steered: 12 }`, each kill's verdict printed with where its witnesses went red (judgedLine with the red's
- *   headline, a local print), in ~/.cache/grizzle-release/CULL-COMPUTE/kills-current.log; this budget run by path in
- *   run-budgets.log there
- * @observed 2026-11-23, 04:00 to 06:00 UTC
- * @environment cassowary, Ubuntu 26.04 on arm64 in AWS, 64 cores and 247 GiB at load 440 to 530; PostgreSQL 19 in
- *   memory (the family grizzle-m-cull-compute); Node 26.13.1; grizzle at dbcb09929 with lane CULL-COMPUTE's cull,
- *   vendor/toolchain at 2cc4817
- * @workload each declared kill applied alone and judged on the property's witnesses: its kept cases, its floor stream
- *   and its steered phase, which no run seed moves
- * @result each of its 2 kills went red on the first case of its floor stream
- * @decision 1, the least a generative search draws, whose floor stream holds that one case; no headroom: a kill its
- *   witnesses stop killing fails the kill gate, which measures it again
- * @revalidate a change of its space, situations, kept cases or kills, of its label (the floor stream's seed), or of the
- *   runner's floor rule
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 1, as it ran before: the rotating stream explores for what no situation names, and no claim rests
+ *   on it; steered, one case per situation: its space is aimed (wall.fixtures.ts dayCaseGen), a case whose turn aims at
+ *   a situation a drawn batch whose first probe reaches it, so it reaches it by construction, and the runner's turns
+ *   aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so none is pending after as
+ *   many steered cases as there are situations. Each kill's witness is the floor's case, aimed at the first situation,
+ *   a date before 1970, whose epoch day an off-by-one or a turned sign misreads
  */
 export const timeEpochDayAndDateOfEpochDayOnPostgreSQL19AndTheHostAreHinnantsDayCount =
 	property.explore(dayCaseGen, {
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
-		situations: [
-			"a date before 1970",
-			"a date of 1970 or after",
-			"a leap day",
-			"an integer epoch day of no date grizzle holds"
-		] satisfies ReadonlyArray<Reached<DayFeature>>,
+		situations: daySituations,
 		check:
 			({ substrate }, k: Case<DayFeature>) =>
 			(probes) =>
@@ -400,7 +421,7 @@ export const timeEpochDayAndDateOfEpochDayOnPostgreSQL19AndTheHostAreHinnantsDay
 			name: "Hinnant's days_from_civil and civil_from_days (test/support/oracle/reference/calendar.ts)"
 		},
 		show: Formatter.format,
-		budget: { runs: 1, steered: 12 },
+		budget: { runs: 1, steered: daySituations.length },
 		kept: [],
 		kills: [
 			{

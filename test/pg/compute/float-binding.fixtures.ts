@@ -1,14 +1,5 @@
 import { defined } from "@bjornpagen/testing/assert"
-import {
-	array,
-	boolean,
-	element,
-	type Gen,
-	int,
-	type Steered,
-	steered,
-	weighted
-} from "@bjornpagen/testing/gen"
+import { aimed, array, constant, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Record as Rec } from "effect"
 import {
 	explainStatementWith,
@@ -91,6 +82,7 @@ export type Feature =
 	| "an operand that is an operation"
 	| "a cast of an operation"
 	| "a division"
+	| "an operation of an operation of an operation, aggregated"
 
 export const positions: Arr.NonEmptyReadonlyArray<Position> = [
 	"delivered",
@@ -260,6 +252,10 @@ export const exprOf = (t: Term): ExprDesc => {
 	}
 }
 
+/** How many operations deep a term's chain of operations runs, each an operand of the one above it. */
+const opChain = (t: Term): number =>
+	t.tag === "op" ? 1 + Math.max(opChain(t.left), opChain(t.right)) : 0
+
 /** What a term exercises. */
 export const featuresOf = (c: BindingCase): ReadonlyArray<Feature> => {
 	const out = new Set<Feature>([`position:${c.position}`, `width:${c.term.width}`])
@@ -287,23 +283,89 @@ export const featuresOf = (c: BindingCase): ReadonlyArray<Feature> => {
 		}
 	}
 	walk(c.term)
+	if ((c.position === "summed" || c.position === "averaged") && opChain(c.term) >= 3) {
+		out.add("an operation of an operation of an operation, aggregated")
+	}
 	return Arr.fromIterable(out)
 }
 
-/**
- * A case as the generator draws it: in half its cases, while a position no witness reached yet is pending (Steered),
- * the term read at one of those, the position itself kept in the case; the drawn case otherwise.
- */
-export const aimedCaseGen: Steered<BindingCase, Feature> = steered((steering) => (source) => {
-	const drawnCase = source.draw(caseGen)
-	const pending = Option.match(steering, {
-		onNone: (): ReadonlyArray<Position> => [],
-		onSome: (p) => Arr.filter(positions, (q) => p.names(`position:${q}`))
-	})
-	return Arr.isReadonlyArrayNonEmpty(pending) && source.draw(boolean)
-		? { ...drawnCase, position: source.draw(element(pending)) }
-		: drawnCase
+/** A drawn case, then changed by `aim`, given the drawn case's width. */
+const aimedBy =
+	(aim: (drawn: BindingCase) => Gen<BindingCase>): Gen<BindingCase> =>
+	(source) =>
+		source.draw(aim(source.draw(caseGen)))
+
+/** A column of `width`, its first. */
+const column = (width: Width): Term => ({ tag: "column", width, pick: 0 })
+
+/** An operation `op` of `width` over two columns, its first and its second. */
+const overColumns = (width: Width, op: Op): Term => ({
+	tag: "op",
+	width,
+	op,
+	left: column(width),
+	right: { tag: "column", width, pick: 1 }
 })
+
+/** A drawn case whose term is `term` of its width. */
+const withTerm = (term: (width: Width) => Term): Gen<BindingCase> =>
+	aimedBy((d) => constant({ ...d, term: term(d.term.width) }))
+
+/** A drawn case whose term is drawn at `width`, three deep, as the generator draws one. */
+const atWidth = (width: Width): Gen<BindingCase> =>
+	aimedBy((d) => (source) => ({ ...d, term: source.draw(termGen(width, 3)) }))
+
+/**
+ * The cases, aimed: a turn aimed at a situation is a drawn case changed at the one draw it reads, so it reaches it by
+ * construction: a term drawn at a width; a sum of a product and a column; a cast of the other width's sum; a quotient;
+ * a difference of that sum and a column, summed, three operations deep under an aggregate, where a core the chain's
+ * guarded forms share is bound at each; or the term read at a position.
+ */
+export const aimedCaseGen = aimed(caseGen, [
+	["width:float8", atWidth("float8")],
+	["width:float4", atWidth("float4")],
+	[
+		"an operand that is an operation",
+		withTerm((width) => ({
+			tag: "op",
+			width,
+			op: "add",
+			left: overColumns(width, "mul"),
+			right: column(width)
+		}))
+	],
+	[
+		"a cast of an operation",
+		withTerm((width) => ({ tag: "cast", width, arg: overColumns(other[width], "add") }))
+	],
+	["a division", withTerm((width) => overColumns(width, "div"))],
+	[
+		"an operation of an operation of an operation, aggregated",
+		aimedBy((d) =>
+			constant({
+				...d,
+				term: {
+					tag: "op",
+					width: d.term.width,
+					op: "sub",
+					left: {
+						tag: "op",
+						width: d.term.width,
+						op: "add",
+						left: overColumns(d.term.width, "mul"),
+						right: column(d.term.width)
+					},
+					right: column(d.term.width)
+				},
+				position: "summed"
+			})
+		)
+	],
+	...Arr.map(
+		positions,
+		(p) => [`position:${p}` as const, aimedBy((d) => constant({ ...d, position: p }))] as const
+	)
+])
 
 const mean = (arg: ExprDesc): HeadTermDesc => ({ kind: "aggregate", fn: "mean", arg })
 
