@@ -1084,13 +1084,23 @@ const queryRead = (
 				break
 			}
 			case "anchor": {
+				/**
+				 * A key one value longer than a delivered row's, or, where the first window holds none, one value past the
+				 * heading's width: a page's order is its completed order's keys, each a distinct column of the delivered
+				 * heading (lower/shapes/page/seek.ts pageComparators), and none where the read holds at most one row
+				 * (orderable), so neither length is any page order's, where an empty key was the length of a page of no key.
+				 */
 				const first = yield* sideExit(plain.window(params, { anchor: { kind: "start" }, size: 1 }))
+				const pastHeading: ReadonlyArray<unknown> = Array.from(
+					{ length: read.query.heading.length + 1 },
+					() => "~"
+				)
 				const key: ReadonlyArray<unknown> = Exit.isSuccess(first)
 					? Option.match(Arr.head([...first.value.entries()]), {
-							onNone: () => [],
+							onNone: () => pastHeading,
 							onSome: (entry) => [...entry.key, "~"]
 						})
-					: []
+					: pastHeading
 				const exit = yield* sideExit(
 					plain.window(params, { anchor: { kind: "after", key }, size: 1 })
 				)
