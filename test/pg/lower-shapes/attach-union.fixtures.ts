@@ -2,8 +2,9 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Gen, int } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Option, Order } from "effect"
+import { Array as Arr, Effect, Formatter, Option } from "effect"
 import { descentsOf, type PlanNode, planNodes, scannedRows } from "#bench/harness/explain.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -171,16 +172,13 @@ const loaded = (
 
 /** The package read's files on the host, `<document> <path> <digest>`, each once. */
 const expected = (c: Corpus, p: number): ReadonlyArray<string> =>
-	Arr.sort(
-		Arr.flatMap(
-			Array.from({ length: c.documents }, (_, d) => d),
-			(d) =>
-				Arr.map(
-					Arr.filter(Arr.dedupe([...referenced(c, d), ...candidates(c, d)]), (m) => m < c.media),
-					(m) => `${d} ${mediaPath(m)} ${digestOf(p, m)}`
-				)
-		),
-		Order.String
+	Arr.flatMap(
+		Array.from({ length: c.documents }, (_, d) => d),
+		(d) =>
+			Arr.map(
+				Arr.filter(Arr.dedupe([...referenced(c, d), ...candidates(c, d)]), (m) => m < c.media),
+				(m) => `${d} ${mediaPath(m)} ${digestOf(p, m)}`
+			)
 	)
 
 /** Whether a document of the package names one file by both rules. */
@@ -220,12 +218,9 @@ const measured = (installed: Installed, connection: PgConnection, p: number) =>
  */
 const answerOf = (rows: ReadonlyArray<ReadonlyArray<unknown>>): ReadonlyArray<string> => {
 	const text = (x: unknown): string => (typeof x === "string" ? x : String(x))
-	return Arr.sort(
-		Arr.map(
-			Arr.filter(rows, (r) => text(r[0]) === "1"),
-			(r) => `${text(r[1])} ${text(r[6])} ${text(r[5])}`
-		),
-		Order.String
+	return Arr.map(
+		Arr.filter(rows, (r) => text(r[0]) === "1"),
+		(r) => `${text(r[1])} ${text(r[6])} ${text(r[5])}`
 	)
 }
 
@@ -295,9 +290,9 @@ export const runAttachUnion = (
 					yield* connection.query(sql, [])
 				}
 				const read = yield* measured(installed, connection, p)
-				assert.deepEqual(
+				assertThat(
 					answerOf(read.rows),
-					expected(c, p),
+					multisetOf(expected(c, p)),
 					`${Formatter.format(c)}: package ${p}'s files at ${to - 9} packages`
 				)
 				return Arr.map(bound, ([table, most]) => {

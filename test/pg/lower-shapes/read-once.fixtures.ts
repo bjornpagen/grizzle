@@ -2,6 +2,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { boolean, element, type Gen, int } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Order, Struct } from "effect"
 import { type PlanNode, rowsRead } from "#bench/harness/explain.ts"
@@ -367,10 +368,7 @@ const expected = (c: ReadOnce, packages: number): ReadonlyArray<string> => {
 			counts.set(key, { packages: was.packages + 1, items: was.items + c.items })
 		}
 	}
-	return Arr.sort(
-		Arr.map([...counts], ([key, n]) => `${key} ${n.packages} ${n.items}`),
-		Order.String
-	)
+	return Arr.map([...counts], ([key, n]) => `${key} ${n.packages} ${n.items}`)
 }
 
 /**
@@ -500,13 +498,10 @@ const answerOf = (rows: ReadonlyArray<ReadonlyArray<unknown>>): ReadonlyArray<st
 			(r) => [`${text(r[1])} ${text(r[2])} ${text(r[3])}`, text(r[r.length - 1])] as const
 		)
 	)
-	return Arr.sort(
-		Arr.map(part("0"), (r) => {
-			const key = `${text(r[1])} ${text(r[2])} ${text(r[3])}`
-			return `${key} ${text(r[4])} ${items.get(key) ?? "0"}`
-		}),
-		Order.String
-	)
+	return Arr.map(part("0"), (r) => {
+		const key = `${text(r[1])} ${text(r[2])} ${text(r[3])}`
+		return `${key} ${text(r[4])} ${items.get(key) ?? "0"}`
+	})
 }
 
 /**
@@ -553,9 +548,9 @@ export const runReadOnce = (
 				)
 			}
 			const terms = yield* measured(installed, connection, sets)
-			assert.deepEqual(
+			assertThat(
 				answerOf(terms.rows),
-				expected(c, stored),
+				multisetOf(expected(c, stored)),
 				`${Formatter.format(c)}: the terms read's terms at ${stored} packages`
 			)
 			bounded("the terms read", terms.plan)

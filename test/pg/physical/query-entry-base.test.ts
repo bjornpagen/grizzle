@@ -20,8 +20,9 @@
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Order, Result } from "effect"
+import { Array as Arr, Effect, Formatter, Result } from "effect"
 import { memberCalls } from "#adapter/db/handles.ts"
 import { isCompileError } from "#compiler/core/errors.ts"
 import { isRecord } from "#compiler/core/record.ts"
@@ -93,14 +94,11 @@ export const aQueryEntryOverARelationItsRoleDoesNotHoldInstallsAndReadsItsRowsWh
 											`the viewer reads its query entry: ${Formatter.format(answered.failure)}`
 										)
 									}
-									assert.deepEqual(
-										Arr.sort(
-											Arr.map(answered.success, (row) =>
-												isRecord(row) ? rowText({ k: row["k"], v: row["v"] }) : "not a row"
-											),
-											Order.String
+									assertThat(
+										Arr.map(answered.success, (row) =>
+											isRecord(row) ? rowText({ k: row["k"], v: row["v"] }) : "not a row"
 										),
-										[...seenRows(c)],
+										multisetOf(seenRows(c)),
 										"the viewer reads every row of Secret through its query entry, which it holds none of"
 									)
 									const direct = yield* Effect.result(

@@ -23,7 +23,8 @@
  *
  * Features: each byte class, letter and length the searches name, and each way a tag stands to its attribute's text.
  */
-import { assert, contains, defined } from "@bjornpagen/testing/assert"
+import { assert, defined } from "@bjornpagen/testing/assert"
+import { assertThat, containsElement } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
 import { parsePlanTree, planNodes } from "#bench/harness/explain.ts"
@@ -132,9 +133,9 @@ export const lowerAsciisOneSqlInAQueryAndInACheckIsTranslatesByTheAsciiCapitalsA
 					 * the bitmap index scan beneath a bitmap heap scan, each the key's index serving the equation.
 					 */
 					const indexes = Arr.flatMap([...planNodes(plan)], (n) => Option.toArray(n.index))
-					contains(
+					assertThat(
 						indexes,
-						"probe_fold_pkey",
+						containsElement("probe_fold_pkey"),
 						`an equation of a pg_c_utf8 key with the query's fold is served by the key's index: ${Arr.join(
 							Arr.map([...planNodes(plan)], (n) => n.nodeType),
 							" > "

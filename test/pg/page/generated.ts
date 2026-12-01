@@ -13,6 +13,7 @@ import {
 	steered,
 	weighted
 } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Budget, type Case, type Kept, type Kill } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Order, Record as Rec, Result } from "effect"
 import { DatabaseError } from "pg"
@@ -1094,10 +1095,9 @@ const checkAttachments = (label: string, w: Windowed, full: Full): void => {
 			)
 		}
 		for (const key of parents) {
-			const children: ReadonlyArray<string> = Arr.sort(read.get(key) ?? [], Order.String)
-			assert.deepEqual(
-				children,
-				d.get(key) ?? [],
+			assertThat(
+				read.get(key) ?? [],
+				multisetOf(d.get(key) ?? []),
 				`${label} attachment ${a}: the children of ${key}`
 			)
 		}

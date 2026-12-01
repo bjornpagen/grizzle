@@ -2,8 +2,9 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Option, Order } from "effect"
+import { Array as Arr, Effect, Formatter, Option } from "effect"
 import { type PlanNode, planNodes, scannedRows } from "#bench/harness/explain.ts"
 import type { BenchSession } from "#bench/harness/session.ts"
 import { natural, int4 } from "#compiler/public/fields.ts"
@@ -209,9 +210,9 @@ export const runWitness = (clone: RolledBack<Generated>, c: Witness, k: Case<Wit
 		)
 		const plan = yield* servedRun(session, read, {})
 		const rows = yield* connection.queryValues(read.statement.sql, read.params({}))
-		assert.deepEqual(
-			Arr.sort(Arr.map(rows, rowOf), Order.String),
-			Arr.sort(expected(c), Order.String),
+		assertThat(
+			Arr.map(rows, rowOf),
+			multisetOf(expected(c)),
 			`${Formatter.format(c)}: the asked keys the right side does not match`
 		)
 		const bound = boundOf(c)

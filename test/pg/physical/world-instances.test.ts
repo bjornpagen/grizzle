@@ -26,8 +26,14 @@
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
+import {
+	assertThat,
+	fieldsAre,
+	multisetOf,
+	unorderedElementsAre
+} from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Option, Order, Result } from "effect"
+import { Array as Arr, Effect, Formatter, Option, Result } from "effect"
 import { memberCalls } from "#adapter/db/handles.ts"
 import { maxIdentifierBytes } from "#compiler/core/identity.ts"
 import { isRecord } from "#compiler/core/record.ts"
@@ -133,44 +139,40 @@ export const aStatementReadingAWorldViewMoreThanOnceReadsEachReadPastItsFirstThr
 											)
 										const places = seenAt(c)
 										const pairs = yield* read("pairs", doc)
-										assert.deepEqual(
-											Arr.sort(
-												Arr.map(pairs, (row) => `${field(row, "a")},${field(row, "b")}`),
-												Order.String
-											),
-											Arr.sort(tuples(places, 2), Order.String),
+										assertThat(
+											Arr.map(pairs, (row) => `${field(row, "a")},${field(row, "b")}`),
+											multisetOf(tuples(places, 2)),
 											`${at}: pairs reads each two places of Seen at the document`
 										)
 										const triples = yield* read("triples", doc)
-										assert.deepEqual(
-											Arr.sort(
-												Arr.map(
-													triples,
-													(row) => `${field(row, "a")},${field(row, "b")},${field(row, "c")}`
-												),
-												Order.String
+										assertThat(
+											Arr.map(
+												triples,
+												(row) => `${field(row, "a")},${field(row, "b")},${field(row, "c")}`
 											),
-											Arr.sort(tuples(places, 3), Order.String),
+											multisetOf(tuples(places, 3)),
 											`${at}: triples reads each three places of Seen at the document`
 										)
 										const attached = yield* read("attached", doc)
-										assert.deepEqual(
-											Arr.sort(
-												Arr.map(attached, (row) => {
-													const held = isRecord(row) ? row["places"] : undefined
-													const others = Arr.isArray(held)
-														? Arr.sort(
-																Arr.map(held, (p) => field(p, "other")),
-																Order.Number
-															)
+										assertThat(
+											Arr.map(attached, (row) => {
+												const held = isRecord(row) ? row["places"] : undefined
+												return {
+													k: field(row, "k"),
+													others: Arr.isArray(held)
+														? Arr.map(held, (p) => field(p, "other"))
 														: assert.fail(`${at}: a row's places: ${Formatter.format(row)}`)
-													return `${field(row, "k")}:${Arr.join(Arr.map(others, String), ",")}`
-												}),
-												Order.String
-											),
-											Arr.sort(
-												Arr.map(places, (p) => `${p}:${Arr.join(Arr.map(places, String), ",")}`),
-												Order.String
+												}
+											}),
+											unorderedElementsAre(
+												Arr.map(places, (p) =>
+													fieldsAre<{ readonly k: number; readonly others: ReadonlyArray<number> }>(
+														{
+															k: p,
+															others: multisetOf(places)
+														}
+													)
+												)
 											),
 											`${at}: attached reads each place of Seen at the document with every place of it attached`
 										)
@@ -186,21 +188,15 @@ export const aStatementReadingAWorldViewMoreThanOnceReadsEachReadPastItsFirstThr
 											)
 										}
 										const longPairs = yield* read("longPairs", doc)
-										assert.deepEqual(
-											Arr.sort(
-												Arr.map(longPairs, (row) => `${field(row, "a")},${field(row, "b")}`),
-												Order.String
-											),
-											Arr.sort(tuples(places, 2), Order.String),
+										assertThat(
+											Arr.map(longPairs, (row) => `${field(row, "a")},${field(row, "b")}`),
+											multisetOf(tuples(places, 2)),
 											`${at}: longPairs reads each two places of the long-named entry at the document through its instance`
 										)
 										const copiedPairs = yield* read("pairs", copiedTo)
-										assert.deepEqual(
-											Arr.sort(
-												Arr.map(copiedPairs, (row) => `${field(row, "a")},${field(row, "b")}`),
-												Order.String
-											),
-											Arr.sort(tuples(places, 2), Order.String),
+										assertThat(
+											Arr.map(copiedPairs, (row) => `${field(row, "a")},${field(row, "b")}`),
+											multisetOf(tuples(places, 2)),
 											`${at}: copy wrote a note at document ${copiedTo} of each place of Seen at the document`
 										)
 									})

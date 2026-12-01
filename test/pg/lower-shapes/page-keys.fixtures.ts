@@ -4,9 +4,10 @@ import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { assert } from "@bjornpagen/testing/assert"
 import { type Aimed, aimed, element, type Gen, int } from "@bjornpagen/testing/gen"
+import { assertThat, atMost, multisetOf, setOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
-import { Array as Arr, Effect, Formatter, Option, Order, Result } from "effect"
+import { Array as Arr, Effect, Formatter, Option, Result } from "effect"
 import { windowIntake, windowStatement } from "#adapter/page/execute.ts"
 import type { PageRuntime } from "#adapter/page/template.ts"
 import { windowCall } from "#adapter/page/window.ts"
@@ -1237,9 +1238,9 @@ const notedStoredViews = (installed: Installed, connection: PgConnection, k: Cas
 		const stored = Arr.flatMap(installed.installation.statements, (statement) =>
 			statement.kind === "createStoredTable" ? [printObjectName(statement.name)] : []
 		)
-		assert.deepEqual(
-			Arr.sort(stored, Order.String),
-			Arr.sort(Arr.dedupe(Arr.map(storedViews, (view) => names.table(view))), Order.String),
+		assertThat(
+			stored,
+			setOf(Arr.dedupe(Arr.map(storedViews, (view) => names.table(view)))),
 			"the installation stores the box's stored views alone, one table for AssignmentStatus and SittingStatusOne, two aliases of one definition"
 		)
 		for (const view of storedViews) {
@@ -1493,12 +1494,9 @@ const seeksPastTheirRanges = (plan: PlanNode): ReadonlyArray<string> => {
 	})
 }
 
-/** A part's rows as a set of texts, in a canonical order. */
-const textSet = (rows: ReadonlyArray<ReadonlyArray<string>>): ReadonlyArray<string> =>
-	Arr.sort(
-		Arr.map(rows, (row) => Arr.join(row, "\u0000")),
-		Order.String
-	)
+/** A part's rows, each as one text. */
+const rowTexts = (rows: ReadonlyArray<ReadonlyArray<string>>): ReadonlyArray<string> =>
+	Arr.map(rows, (row) => Arr.join(row, "\u0000"))
 
 /**
  * A case's transaction opened on `clone` (runPage): the tests and an operator granted teaching, under claims naming the
@@ -1771,8 +1769,9 @@ export const runPage = (clone: RolledBack<Generated>, c: PageCase, k: Case<PageF
 					if (driven) {
 						const scanned = readWork(plan)
 						const bound = boundOf(expected)
-						assert.ok(
-							scanned <= bound,
+						assertThat(
+							scanned,
+							atMost(bound),
 							`${Formatter.format(c)}: the window beside ${String(learners)} learners reads ${String(scanned)} rows, past its bound ${String(bound)}\n${read.sql}`
 						)
 						const accounts = Arr.reduce(
@@ -1794,9 +1793,9 @@ export const runPage = (clone: RolledBack<Generated>, c: PageCase, k: Case<PageF
 						"one part for each of the baseline's"
 					)
 					for (const [i, run] of read.runs.entries()) {
-						assert.deepEqual(
-							textSet(run),
-							textSet(expected.runs[i] ?? []),
+						assertThat(
+							rowTexts(run),
+							multisetOf(rowTexts(expected.runs[i] ?? [])),
 							`${Formatter.format(c)}: part ${String(i)} of the window beside ${String(learners)} learners, the baseline's\n${read.sql}`
 						)
 					}

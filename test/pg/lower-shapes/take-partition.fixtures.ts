@@ -2,8 +2,9 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Order } from "effect"
+import { Array as Arr, Effect, Formatter } from "effect"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { key, on, relation, schema } from "#compiler/public/schema.ts"
@@ -330,13 +331,10 @@ export const runLeaders = (
 			const read = yield* connection.queryValues(leaders.statement.sql, leaders.params({ child }))
 			const expected = yield* connection.queryValues(leadersBySql(installed), [String(child)])
 			const texts = (rows: ReadonlyArray<ReadonlyArray<unknown>>) =>
-				Arr.sort(
-					Arr.map(rows, (row) => String(row[0])),
-					Order.String
-				)
-			assert.deepEqual(
+				Arr.map(rows, (row) => String(row[0]))
+			assertThat(
 				texts(read),
-				texts(expected),
+				multisetOf(texts(expected)),
 				`${Formatter.format(c)}: child ${String(child)}'s total among the three leaders\n${leaders.statement.sql}`
 			)
 			k.note(child === 1 ? "a child no leader" : "a leader's total")

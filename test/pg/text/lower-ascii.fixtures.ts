@@ -16,8 +16,9 @@ import {
 	oneOf,
 	weighted
 } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Case, Resources } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Layer, Option, Order, String as Str } from "effect"
+import { Array as Arr, Effect, Formatter, Layer, Option, String as Str } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import type { ExprDesc } from "#compiler/ir/desc.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
@@ -360,15 +361,9 @@ export const reproCase =
 					"attributes alone break no rule"
 				)
 				const lowered = yield* rowsOf(db.workload.lowered.once({ params: {}, facts: {} }))
-				assert.deepEqual(
-					Arr.sort(
-						Arr.map(lowered, (row) => `${row.at}:${row.folded}`),
-						Order.String
-					),
-					Arr.sort(
-						Arr.map(attributes, (a) => `${a.at}:${asciiFolded(a.lexical)}`),
-						Order.String
-					),
+				assertThat(
+					Arr.map(lowered, (row) => `${row.at}:${row.folded}`),
+					multisetOf(Arr.map(attributes, (a) => `${a.at}:${asciiFolded(a.lexical)}`)),
 					"a query folds each attribute's text as the host does"
 				)
 				for (const a of attributes) {
@@ -410,15 +405,9 @@ export const reproCase =
 						`${shown} is accepted`
 					)
 					const folded = yield* rowsOf(db.workload.folded.once({ params: {}, facts: {} }))
-					assert.deepEqual(
-						Arr.sort(
-							Arr.map(folded, (row) => row.at),
-							Order.BigInt
-						),
-						Arr.sort(
-							Arr.map(tags, (t) => t.at),
-							Order.BigInt
-						),
+					assertThat(
+						Arr.map(folded, (row) => row.at),
+						multisetOf(Arr.map(tags, (t) => t.at)),
 						"Folded holds every tagged at"
 					)
 					if (tags.length > 0) {

@@ -1,7 +1,7 @@
 /** What the property of generated-key.test.ts reads: its fixture, its box and its model. */
 
 import { array, element, type Gen, int, uniqueKeys } from "@bjornpagen/testing/gen"
-import { Array as Arr, Option, Order, String as Str } from "effect"
+import { Array as Arr, Option, String as Str } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Crypto } from "#compiler/public/compute.ts"
 import { generated, sha256, int4 } from "#compiler/public/fields.ts"
@@ -158,14 +158,11 @@ export const useText = (
 
 /** The model's uses: each use with the reference its texts name, or none, by its number. */
 export const usesExpected = (s: Sketch): ReadonlyArray<string> =>
-	Arr.sort(
-		Arr.map(s.uses, (u) =>
-			useText(
-				u.n,
-				Option.map(refAt(s, u), (r) => ({ id: r.id, note: r.note }))
-			)
-		),
-		Order.String
+	Arr.map(s.uses, (u) =>
+		useText(
+			u.n,
+			Option.map(refAt(s, u), (r) => ({ id: r.id, note: r.note }))
+		)
 	)
 
 export type Feature =

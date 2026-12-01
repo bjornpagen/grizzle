@@ -14,8 +14,9 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option, Order } from "effect"
+import { Array as Arr, Effect, Option } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import {
 	byTextsExpected,
@@ -68,18 +69,15 @@ export const aPointReadByTheTextsOfADigestKeyFindsAtMostTheOneReferenceAtThemAnd
 										"the point read finds the reference at the asked texts, or none"
 									)
 									const uses = yield* db.workload.uses.once({ params: {}, facts: {} })
-									const delivered: ReadonlyArray<string> = Arr.sort(
-										Arr.map(Arr.fromIterable(uses), (u) =>
-											useText(
-												u.n,
-												Option.map(u.ref, (r) => ({ id: r.id, note: r.note }))
-											)
-										),
-										Order.String
+									const delivered: ReadonlyArray<string> = Arr.map(Arr.fromIterable(uses), (u) =>
+										useText(
+											u.n,
+											Option.map(u.ref, (r) => ({ id: r.id, note: r.note }))
+										)
 									)
-									assert.deepEqual(
+									assertThat(
 										delivered,
-										usesExpected(s),
+										multisetOf(usesExpected(s)),
 										"each use's reference is the one at its texts, or none"
 									)
 									for (const feature of featuresOf(s)) {

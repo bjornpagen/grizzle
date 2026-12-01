@@ -6,7 +6,7 @@
  */
 
 import { type Gen, map, subset } from "@bjornpagen/testing/gen"
-import { Array as Arr, Order } from "effect"
+import { Array as Arr } from "effect"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, login, relation, role, schema } from "#compiler/public/schema.ts"
@@ -90,7 +90,4 @@ export const rowText = (row: { readonly k: unknown; readonly v: unknown }): stri
 
 /** The entry's rows, the rule restated: every row of Secret. */
 export const seenRows = (c: SecretCase): ReadonlyArray<string> =>
-	Arr.sort(
-		Arr.map(c.rows, ([k, value]) => rowText({ k, v: value })),
-		Order.String
-	)
+	Arr.map(c.rows, ([k, value]) => rowText({ k, v: value }))

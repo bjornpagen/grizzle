@@ -22,10 +22,10 @@
  * - **Features:** an installation creating a function of each kind, and a row function of no parameter.
  */
 
-import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
+import { assertThat, each, truly } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order } from "effect"
+import { Array as Arr, Effect } from "effect"
 import {
 	functionCaseGen,
 	functionSchemaOf
@@ -93,12 +93,9 @@ export const everyFunctionAnInstallationEmitsOfEveryConstantKindPassesTheInstall
 								)
 								const rows = yield* owner.values(functionsSql, [i.names.schema])
 								const held = new Set(Arr.map(rows, (row) => String(row[0])))
-								assert.deepEqual(
-									Arr.sort(
-										Arr.filter(created, (name) => !held.has(name)),
-										Order.String
-									),
-									[],
+								assertThat(
+									created,
+									each(truly("a function the catalog holds", (name: string) => held.has(name))),
 									"the catalog holds every function the installation's constants create, each passing the checker"
 								)
 								const named = new Set(created)

@@ -2,8 +2,9 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Option, Order } from "effect"
+import { Array as Arr, Effect, Formatter, Option } from "effect"
 import { type PlanNode, planNodes, scannedRows } from "#bench/harness/explain.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -224,9 +225,9 @@ export const runFoldProbe = (
 		const plan = yield* servedRun(caseTransaction(connection), read, params)
 		const rows = yield* connection.queryValues(read.statement.sql, read.params(params))
 		const want = expected(c)
-		assert.deepEqual(
-			Arr.sort(Arr.map(rows, rowOf), Order.String),
-			Arr.sort(Arr.map(want, textOf), Order.String),
+		assertThat(
+			Arr.map(rows, rowOf),
+			multisetOf(Arr.map(want, textOf)),
 			`${Formatter.format(c)}: the crosswalk of ${askedOf(c)}`
 		)
 		const bound = Arr.reduce(want, 0, (sum, d) => sum + d.stateSupports + d.hubSupports)

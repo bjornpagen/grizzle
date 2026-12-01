@@ -7,8 +7,9 @@ import { codePoints, codePointsText } from "@bjornpagen/grizzle-text/text"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { array, boolean, element, type Gen, int, oneOf, weighted } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Case, Resources } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Layer, Order } from "effect"
+import { Array as Arr, Effect, Formatter, Layer } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Logic, Text } from "#compiler/public/compute.ts"
@@ -292,20 +293,14 @@ export const searchCaseRun =
 					const exact = yield* rowsOf(db.workload.exact.once({ params: { term }, facts: {} }))
 					const folded = foundBy(k.names, term, asciiFolded)
 					const asWritten = foundBy(k.names, term, (text) => text)
-					assert.deepEqual<ReadonlyArray<bigint>>(
-						Arr.sort(
-							Arr.map(search, (row) => row.at),
-							Order.BigInt
-						),
-						folded,
+					assertThat(
+						Arr.map(search, (row) => row.at),
+						multisetOf(folded),
 						`the folded search of ${shown}`
 					)
-					assert.deepEqual<ReadonlyArray<bigint>>(
-						Arr.sort(
-							Arr.map(exact, (row) => row.at),
-							Order.BigInt
-						),
-						asWritten,
+					assertThat(
+						Arr.map(exact, (row) => row.at),
+						multisetOf(asWritten),
 						`the exact search of ${shown}`
 					)
 					if (asWritten.length > 0) {
