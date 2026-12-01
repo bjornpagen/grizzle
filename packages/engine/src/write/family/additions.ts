@@ -779,7 +779,8 @@ const appendedOf = (
 						column: installed(w, name, c.column),
 						value: col(a, columnAt(facts, c.key)),
 						type: c.type
-					}))
+					})),
+				"arbiter"
 			)
 		return provedCore(
 			"input",
@@ -1509,7 +1510,8 @@ const appendScan = (
 					filter: () => [],
 					placed: mapNonEmpty(family.group, (g) => w.names.column(owner.name, g.owner.name))
 				},
-				[installed(w, owner.name, read.to)]
+				[installed(w, owner.name, read.to)],
+				"key"
 			)
 			return {
 				kind: "subquery",
@@ -1924,7 +1926,8 @@ const wholeRows = (
 				filter: () => [],
 				placed: mapNonEmpty(family.group, (g) => w.names.column(owner.name, g.owner.name))
 			},
-			[column]
+			[column],
+			"key"
 		)
 		return {
 			kind: "subquery",

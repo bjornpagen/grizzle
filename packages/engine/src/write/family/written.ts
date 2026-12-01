@@ -851,7 +851,8 @@ const seedOf = (
 				index
 			)
 		},
-		[index, ...[...reads.values()].map((column) => installed(w, name, column))]
+		[index, ...[...reads.values()].map((column) => installed(w, name, column))],
+		"key"
 	)
 	ctes.push(
 		cte(

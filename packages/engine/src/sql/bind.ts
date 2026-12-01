@@ -4559,14 +4559,14 @@ class Binder {
 			by.columns.map((c) => c.column),
 			by.kind === "group" || by.kind === "last"
 				? { kind: "ordered", order: by.order }
-				: { kind: by.kind },
+				: { kind: by.kind === "arbiter" ? "key" : by.kind },
 			source.columns.map((c) => c.read),
 			alias
 		)
 		const value = (c: ProbeColumn): ProbeColumn => ({ ...c, value: this.expr(c.value, here) })
 		const bound: ProbeBy =
-			by.kind === "key"
-				? { kind: "key", columns: by.columns.map(value) }
+			by.kind === "key" || by.kind === "arbiter"
+				? { kind: by.kind, columns: by.columns.map(value) }
 				: by.kind === "rows"
 					? { kind: "rows", columns: mapNonEmpty(by.columns, value) }
 					: { kind: by.kind, columns: mapNonEmpty(by.columns, value), order: by.order }

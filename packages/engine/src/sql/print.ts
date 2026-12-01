@@ -1202,6 +1202,7 @@ const probeTail = (inner: string, by: ProbeBy): string => {
 		`ORDER BY ${columns.map((c) => `${quoteIdent(inner)}.${quoteIdent(c)}${direction}`).join(", ")}`
 	switch (by.kind) {
 		case "key":
+		case "arbiter":
 			return "LIMIT 1"
 		case "rows":
 			return "OFFSET 0"

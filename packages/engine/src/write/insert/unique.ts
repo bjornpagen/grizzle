@@ -714,7 +714,7 @@ export const buildProbe = (
 					witness === "requestedAnew"
 						? (() => {
 								const row = atRow(w, relation, fields, rows.of)
-								return storedAt(w, supply, relation.name, row.access, row.equal)
+								return storedAt(w, supply, relation.name, row.access, row.equal, "arbiter")
 							})()
 						: undefined
 			})
@@ -737,12 +737,20 @@ export const buildProbe = (
 												supply,
 												relation.name,
 												atObject(w, relation.name, requested.arbiter, fact),
-												[]
+												[],
+												"arbiter"
 											)
 										)
 									])
 						],
-						storedAt(w, supply, relation.name, atObject(w, relation.name, check, fact), [])
+						storedAt(
+							w,
+							supply,
+							relation.name,
+							atObject(w, relation.name, check, fact),
+							[],
+							"arbiter"
+						)
 					)
 				),
 				of: fact

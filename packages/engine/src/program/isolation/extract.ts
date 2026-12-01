@@ -338,7 +338,8 @@ type Reader = "role" | "owner"
 
 /**
  * Where an expression or a source stands: the polarity its reads reach the statement with, whether a count or an
- * aggregate stands over them, whether it is a source of the core an EXISTS probes, whether an expression is a
+ * aggregate stands over them, whether it is a source of the core an EXISTS probes or an insert's arbitration probe
+ * (sql/ast.ts ProbeBy `arbiter`), whether an expression is a
  * condition of its core (WHERE, ON or HAVING, through AND, OR, NOT and IS TRUE), the names and CTEs it sees, whose
  * privileges its reads run under (Reader), the probes of its body it stands beneath, and the innermost core of its body
  * it stands in, its body's arrival (`Top`) outside every core.
@@ -1779,7 +1780,7 @@ export class Walk<Top extends Arrival> {
 					source.inner,
 					source.by.columns,
 					source.filter,
-					here
+					source.by.kind === "arbiter" ? { ...here, probe: true } : here
 				)
 			case "cte":
 			case "enclosing": {

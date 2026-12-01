@@ -198,7 +198,8 @@ const storedAbsent = (
 	supply: NameSupply,
 	relation: WrittenRelation,
 	requested: (f: LawField) => Expr
-): Expr => not(storedAt(w, supply, relation.name, arbiterAccess(w, relation, requested), []))
+): Expr =>
+	not(storedAt(w, supply, relation.name, arbiterAccess(w, relation, requested), [], "arbiter"))
 
 /**
  * What a verdict row of an arbitrated insert is (see `buildInsert`), by its class, the verdict column's value: a fact
@@ -608,7 +609,8 @@ export const buildInsert = <T extends StatementText>(
 				supply,
 				relation.name,
 				arbiterAccess(w, relation, inCol),
-				mapNonEmpty(all, column)
+				mapNonEmpty(all, column),
+				"arbiter"
 			)
 			const stored = (f: LawField): Expr => owner.at(column(f))
 			return [

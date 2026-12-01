@@ -621,7 +621,7 @@ export class Transform {
 	}
 
 	probeBy(by: ProbeBy): ProbeBy {
-		if (by.kind === "key") {
+		if (by.kind === "key" || by.kind === "arbiter") {
 			const columns = mapList(by.columns, (c) => this.probeColumn(c))
 			return columns === by.columns ? by : { ...by, columns }
 		}

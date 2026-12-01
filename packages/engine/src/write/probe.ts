@@ -173,13 +173,15 @@ export const atObject = (
 				placed: placedBy(w, relation, u)
 			}
 
-/** The row of stored `relation` at a key of a driving row, at most one (FromSource `probe` by key). */
+/** The row of stored `relation` at a key of a driving row, at most one (FromSource `probe` by key), read as a lookup
+ * (`key`) or as its statement's insert's arbitration at that key (`arbiter`, sql/ast.ts ProbeBy). */
 export const probeKey = (
 	w: WriteContext,
 	supply: NameSupply,
 	relation: string,
 	access: ProbeAccess,
-	read: NonEmptyReadonlyArray<string>
+	read: NonEmptyReadonlyArray<string>,
+	reads: "key" | "arbiter"
 ): Driven => {
 	const inner = supply.relation(internal(`probed ${relation}`))
 	const alias = supply.relation(internal(`probed ${relation} row`))
@@ -189,7 +191,7 @@ export const probeKey = (
 			kind: "probe",
 			table: w.names.relation(relation),
 			inner,
-			by: { kind: "key", columns: access.key },
+			by: { kind: reads, columns: access.key },
 			filter: access.filter(inner),
 			columns: out.columns,
 			alias
@@ -293,15 +295,16 @@ export const atRow = (
 })
 
 /** Whether stored `relation` holds a row where `access` reaches it from the evaluating row, equal there at `equal`:
- * EXISTS over its probe. */
+ * EXISTS over its probe, read as `reads` says (probeKey). */
 export const storedAt = (
 	w: WriteContext,
 	supply: NameSupply,
 	relation: string,
 	access: ProbeAccess,
-	equal: ReadonlyArray<Equal>
+	equal: ReadonlyArray<Equal>,
+	reads: "key" | "arbiter"
 ): Expr => {
-	const probe = probeKey(w, supply, relation, access, checkedColumns(access.placed, equal))
+	const probe = probeKey(w, supply, relation, access, checkedColumns(access.placed, equal), reads)
 	return checked(w, probe.source, probe.at, equal)
 }
 
