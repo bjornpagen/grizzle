@@ -570,7 +570,10 @@ const justificationOrder: Comparator<IndexRequest> = (a, b) => {
  *   `(account, created, tenant)` does not: it would read every row of the account and filter the tenant among them, as
  *   a read that binds a column an index leaves unbound before it does), a B-tree's, or a GiST index's whose leading
  *   columns hold one of many values, which places its entries, each a scalar under the default class, which btree_gist
- *   searches by its equality and comparison operators (`gistLed`), a range below likewise. So a constraint-created
+ *   searches by its equality and comparison operators (`gistLed`), a range below likewise; or by a unique index of
+ *   either method all of whose keys it binds, a key's B-tree or a range key's GiST index, which finds at most one row,
+ *   so a key lookup at a range key, an insert's probe of its stored fact at `(room, during)`, reads the key's own GiST
+ *   index and no B-tree is drafted beside it. So a constraint-created
  *   index can satisfy a request when
  *   its native behavior fits (the reverse probes on `employment` and `shift` are served by the GiST index of a range key,
  *   whose leading `employee` column btree_gist serves; a workload lookup of a key's usage by `key` is served by the GiST

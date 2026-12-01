@@ -319,11 +319,19 @@ const reversePlacements = (
 	others: [{ kind: "keyed", method: "btree", within: keys }, ...gistLed(blocks, columns)]
 })
 
-/** An equality lookup on every column: an index whose leading columns are exactly its set, or a unique B-tree all of
- * whose keys it binds. */
+/** An equality lookup on every column: an index whose leading columns are exactly its set, or a unique index of either
+ * method all of whose keys it binds, which finds at most one row: a key's B-tree, or a range key's GiST index (its range
+ * WITHOUT OVERLAPS, or a range-only key's exclusion constraint), which searches its scalars by btree_gist's equality and
+ * its range by range_ops' (a stored range is never empty, physical/range/storage.ts, so two at one value overlap), as
+ * the key's DDL states it serves the range key's lookups (physical/ddl/tables.ts). So a key lookup is served by its
+ * key's own index whatever the key, and planning never drafts a B-tree beside a range key's for one. */
 const equalityPlacements = (keys: Keys, columns: Columns): Placements => ({
 	own: { kind: "blocks", method: "btree", blocks: [keys], directed: undefined },
-	others: [{ kind: "keyed", method: "btree", within: keys }, ...gistLed([keys], columns)]
+	others: [
+		{ kind: "keyed", method: "btree", within: keys },
+		{ kind: "keyed", method: "gist", within: keys },
+		...gistLed([keys], columns)
+	]
 })
 
 /** A lookup binding a key by membership (AccessUse `membership lookup`): an equality lookup's B-tree placements alone,

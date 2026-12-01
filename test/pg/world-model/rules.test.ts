@@ -19,6 +19,13 @@ export const rules = programProperty({
 	kept: [],
 	kills: [
 		{
+			file: "packages/engine/src/physical/indexes/coverage.ts",
+			original:
+				'\t\t{ kind: "keyed", method: "btree", within: keys },\n\t\t{ kind: "keyed", method: "gist", within: keys },\n',
+			replacement: '\t\t{ kind: "keyed", method: "btree", within: keys },\n',
+			why: "An insert through MyBooking asks whether its fact is stored at its key, a key lookup on Booking(room, during), whose key is a range key, its index GiST with during WITHOUT OVERLAPS: no B-tree of the installation serves it, and with no workload of a login reading so, the served compile of the write is refused as UninstalledIndex where the model allows only the containment's refusal (census 9, floor stream seed 0x2e96c4dd, case 2)."
+		},
+		{
 			file: "packages/engine/src/runtime/write/normalize.ts",
 			original: "\trelation: facts.relation,\n",
 			replacement: "\trelation: facts.stated,\n",
