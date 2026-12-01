@@ -37,7 +37,7 @@ export default g.defineConfig({
 	installations: () => import("./src/installations.ts"),
 	migrations: "migrations",
 	rolePrefixBytes: 0,
-	connection: Effect.succeed({
+	connection: Effect.sync(() => ({
 		driver: pgDriver,
 		transport: {
 			kind: "sslRequest",
@@ -53,7 +53,7 @@ export default g.defineConfig({
 			Config.Redacted("MIGRATION_PASSWORD").pipe(
 				Effect.mapError((cause) => new g.CredentialError({ cause }))
 			)
-	})
+	}))
 })
 ```
 

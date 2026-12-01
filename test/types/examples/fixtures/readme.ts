@@ -97,7 +97,7 @@ export default g.defineConfig({
 	migrations: "migrations",
 	rolePrefixBytes: 0,
 	/** Where `grizzle migrate` connects, as the role that owns the schema. */
-	connection: Effect.succeed({
+	connection: Effect.sync(() => ({
 		driver: pgDriver,
 		transport: {
 			kind: "sslRequest",
@@ -113,7 +113,7 @@ export default g.defineConfig({
 			Config.Redacted("MIGRATION_PASSWORD").pipe(
 				Effect.mapError((cause) => new g.CredentialError({ cause }))
 			)
-	})
+	}))
 })
 
 /** "`feed`'s rows are `{ slug, author, title }`, each a string." */
