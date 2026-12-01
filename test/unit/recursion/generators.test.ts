@@ -22,14 +22,14 @@ import {
 	edgePairs,
 	graphSketchGen,
 	isAcyclic,
-	recursiveCaseSketchGen,
 	resolveGraph,
 	resolveRecursiveCase
 } from "#test/support/oracle/gen/recursive.ts"
 import {
 	type BagFeature,
+	bagSituations,
+	bagSpace,
 	cyclic,
-	limits,
 	pairsOf,
 	plainNeed
 } from "#test/unit/recursion/generators.fixtures.ts"
@@ -135,25 +135,24 @@ export const graphShapedRecursiveGeneratorsBuildEachGraphShapeAsNamed = property
 /**
  * Graph-shaped recursive generators mark the cases whose recursions terminate without feedback deduplication.
  *
- * Budget: 300 runs and 300 steered cases, what its suite stated before it became a property
- * (test/unit/recursion/generators.test.ts:126 at 8cad5bce, its runs and its coverage's cases).
+ * @limitKind derived
+ * @owner test/unit/recursion/generators.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 300, what its suite stated before it became a property (test/unit/recursion/generators.test.ts:126 at
+ *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (generators.fixtures.ts bagSpace, a case resolved under its situation's form, direction and graph
+ *   shape, bagLimitsOf), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
+ *   features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const graphShapedRecursiveGeneratorsMarkTheCasesWhoseRecursionsTerminateWithoutFeedbackDeduplication =
-	property.explore(recursiveCaseSketchGen, {
+	property.explore(bagSpace, {
 		needs: {},
-		budget: { floor: 75, steered: 300 },
-		situations: [
-			"reach forward terminates",
-			"reach forward loops",
-			"reach reverse loops",
-			"reach both loops",
-			"walks both terminates",
-			"pairs forward terminates",
-			"pairs forward loops"
-		] satisfies ReadonlyArray<Reached<BagFeature>>,
-		check: (_, n: Case<BagFeature>) => (sketch) =>
+		budget: { floor: 75, steered: bagSituations.length },
+		situations: bagSituations,
+		check: (_, n: Case<BagFeature>) => (bag) =>
 			Effect.gen(function* () {
-				const c = resolveRecursiveCase(sketch, limits, "unmutated")
+				const c = resolveRecursiveCase(bag.sketch, bag.limits, "unmutated")
 				return yield* Effect.sync(() => {
 					const forward = edgePairs(c.graph)
 					const traversed =

@@ -26,7 +26,8 @@ import {
 	Item,
 	levelStatements,
 	type NamingFeature,
-	namingCaseGen,
+	namingSituations,
+	namingSpace,
 	referenceKinds,
 	selectedContainments,
 	type ShapeFeature,
@@ -39,25 +40,21 @@ import {
  * Production names from src agree with src's records at every named native, key, selected side's containment, checked
  * domain and text domain, each named by the door's rule.
  *
- * Budget: its suite's count before the conversion (unit/kernel/naming: 40 independent cases and 32 steered, Vitest at
- * grizzle 4ca3036a). At those counts its required situations went unreached at TEST_SEED=1 (a readable row check;
- * toolchain-test run of 2026-11-16 08:21Z), so its steered phase keeps the runner's cap of 200, which it stops short
- * of once every situation is reached.
+ * @limitKind derived
+ * @owner test/unit/kernel/naming.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 40, its suite's count before the conversion (unit/kernel/naming, Vitest at grizzle 4ca3036a);
+ *   steered, one case per situation: each steered case reaches the situation its turn aims at by construction
+ *   (naming.fixtures.ts namingSpace, the case that holds it, namingCaseOf, a record over the situations), and the
+ *   runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
+ *   situation is pending after as many steered cases as there are situations, where the runner's 200 measured ones
+ *   were needed since a readable row check stands in one law-box variant of many
  */
 export const productionNamesFromSrcAgreeWithSrcsRecordsAtEveryNamedNativeKeyAlternativesExpansionCheckedDomainAndTextDomainEachNamedByTheDoorsRule =
-	property.explore(namingCaseGen, {
+	property.explore(namingSpace, {
 		needs: {},
-		situations: [
-			"named native",
-			"a containment over a selected side",
-			"checked domain",
-			"text domain",
-			"a key statement",
-			"a readable row check",
-			"a hashed law column",
-			"an empty level above",
-			"a rule's trigger"
-		] satisfies ReadonlyArray<Reached<NamingFeature>>,
+		situations: namingSituations,
 		check: (_, k: Case<NamingFeature>) => (c) =>
 			Effect.sync(() => {
 				const { base, subject } = subjectOf(c)
@@ -276,7 +273,7 @@ export const productionNamesFromSrcAgreeWithSrcsRecordsAtEveryNamedNativeKeyAlte
 			kind: "specification",
 			name: "src's law model and installation records, and the naming door's rule restated: readable a row check's conversion, hashed __stem_digest of its identity"
 		},
-		budget: { floor: 10, steered: 200 },
+		budget: { floor: 10, steered: namingSituations.length },
 		kept: [
 			{
 				token: ReplayToken(

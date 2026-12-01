@@ -10,50 +10,66 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { decodeDesc } from "#compiler/ir/desc.ts"
-import { queryInput } from "#compiler/program/input.ts"
+import { type QueryInput, queryInput } from "#compiler/program/input.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { buildRoot, buildSchema } from "#test/support/oracle/public/build.ts"
-import { caseSketchGen, resolveCase } from "#test/support/oracle/public/generate.ts"
+import { resolveCase } from "#test/support/oracle/public/generate.ts"
 import {
+	builtQuery,
 	isRequiredKind,
 	keyOrders,
 	kindsOf,
+	type OrderCase,
 	type OrderFeature,
-	requiredKinds,
+	orderSituations,
+	orderSpace,
 	unfrozen
 } from "#test/unit/query/desc-order.fixtures.ts"
+
+/** The Descriptions a case's query reads have, each as the public builder makes it. */
+const descsOf = (k: Case<OrderFeature>, oc: OrderCase): ReadonlyArray<QueryInput["desc"]> => {
+	if (oc.kind === "built") {
+		return [succeeded(queryInput(builtQuery), "the builder admits the built query").desc]
+	}
+	const c = k.draw(resolveCase(oc.sketch))
+	const built = buildSchema(c.schema)
+	return Arr.flatMap(c.reads, (read) =>
+		read.kind === "query"
+			? [
+					succeeded(
+						queryInput(buildRoot(built, built.schema, read.query)),
+						"the builder admits a generated read"
+					).desc
+				]
+			: []
+	)
+}
 
 /**
  * A query's Description as its builder makes it is the Description its decoder gives for it, every object's keys in
  * the decoder's order, and frozen throughout.
  *
- * Budget: 200 runs and 200 steered cases, what its suite stated before it became a property
- * (test/unit/query/desc-order.test.ts:84 at 8cad5bce, its runs and its coverage's cases).
+ * @limitKind derived
+ * @owner test/unit/query/desc-order.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 200, its suite's count before it became a property (test/unit/query/desc-order.test.ts:84 at
+ *   8cad5bce); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (desc-order.fixtures.ts orderSpace, the built query holding every required node kind), and the
+ *   runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
+ *   situation is pending after as many steered cases as there are situations
  */
 export const aQuerysDescriptionAsItsBuilderMakesItIsTheDescriptionItsDecoderGivesForItEveryObjectsKeysInTheDecodersOrderAndFrozenThroughout =
-	property.explore(caseSketchGen, {
+	property.explore(orderSpace, {
 		needs: {},
-		budget: { floor: 50, steered: 200 },
-		situations: [
-			"a query",
-			...Arr.map(requiredKinds, (kind) => `a node of kind ${kind}` as const)
-		] satisfies ReadonlyArray<Reached<OrderFeature>>,
-		check: (_, k: Case<OrderFeature>) => (sketch) =>
+		budget: { floor: 50, steered: orderSituations.length },
+		situations: orderSituations,
+		check: (_, k: Case<OrderFeature>) => (oc) =>
 			Effect.sync(() => {
-				const c = k.draw(resolveCase(sketch))
-				const built = buildSchema(c.schema)
-				for (const read of c.reads) {
-					if (read.kind !== "query") {
-						continue
-					}
-					const desc = succeeded(
-						queryInput(buildRoot(built, built.schema, read.query)),
-						"the builder admits a generated read"
-					).desc
+				for (const desc of descsOf(k, oc)) {
 					k.note("a query")
 					for (const kind of Arr.filter(Arr.fromIterable(kindsOf(desc)), isRequiredKind)) {
 						k.note(`a node of kind ${kind}`)

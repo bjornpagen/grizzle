@@ -3,8 +3,11 @@
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import {
+	type Aimed,
+	aimed,
 	boolean,
 	codePoint,
+	constant,
 	element,
 	type Gen,
 	map,
@@ -13,7 +16,7 @@ import {
 	uniqueKeys,
 	weighted
 } from "@bjornpagen/testing/gen"
-import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import { identifierOf } from "#compiler/core/identity.ts"
 import type { ConstraintName, LawId } from "#compiler/core/ids.ts"
 import { sha256Hex } from "#compiler/core/sha256.ts"
@@ -47,7 +50,7 @@ import {
 	timekeepingFamily
 } from "#test/support/laws/boxes.ts"
 import { lawBox } from "#test/support/laws/generated.ts"
-import { pickFrom, pickGen, pickIndex } from "#test/support/pick.ts"
+import { pickFrom, pickGen, pickIndex, pickRange } from "#test/support/pick.ts"
 import { rawDomain } from "#test/support/unit/schema/support.ts"
 
 /** Every statement of a schema description, at every level. */
@@ -232,7 +235,7 @@ const domainNameGen: Gen<string> = map(
 	(rest) => `C${rest}`
 )
 
-export const namingCaseGen: Gen<NamingCase> = (source) => ({
+const namingCaseGen: Gen<NamingCase> = (source) => ({
 	subject: source.draw(
 		weighted<NamingCase["subject"]>([
 			[3, (s) => ({ kind: "family", space: s.draw(pickGen), variant: s.draw(pickGen) })],
@@ -356,3 +359,84 @@ export type NamingFeature =
 	| "a hashed law column"
 	| "an empty level above"
 	| "a rule's trigger"
+
+/** The situations of the production-names property: every cross-check, and every form a law is named in. */
+export const namingSituations = [
+	"named native",
+	"a containment over a selected side",
+	"checked domain",
+	"text domain",
+	"a key statement",
+	"a readable row check",
+	"a hashed law column",
+	"an empty level above",
+	"a rule's trigger"
+] as const satisfies ReadonlyArray<NamingFeature>
+
+/** The least pick that selects option `index` among `n` (pickIndex's inverse): ⌈index·65536/n⌉. */
+const pickOf = (index: number, n: number): number => Math.ceil((index * pickRange) / n)
+
+/** The case of law family `space`'s box at variant `variant`, each by its position, read at its own level. */
+const familyAt = (space: number, variant: number): NamingCase => ({
+	subject: {
+		kind: "family",
+		space: pickOf(space, spaces.length),
+		variant: pickOf(variant, defined(spaces[space], `law family ${space}`).variants)
+	},
+	extended: false
+})
+
+/**
+ * The general law box's first variant: it declares a containment out of a selected side into a mutable target, a text
+ * of a pattern, whose column takes the pattern's text domain, a field a law stores beside its rows, which a hashed law
+ * column names, and its keys, natives the door names.
+ */
+const lawBoxFirst = familyAt(0, 0)
+
+/** The general law box's space, the first of the families. */
+const lawBoxSpace = defined(spaces[0], "the law box")
+
+/** The general law box's first variant that states a row check, a native the door names readably. */
+const lawBoxChecked = familyAt(
+	0,
+	defined(
+		Option.getOrUndefined(
+			Arr.findFirstIndex(lawBox.variants, (_, variant) =>
+				Arr.some(lawBoxSpace.schemaAt(variant).statements, (s) => s.kind === "check")
+			)
+		),
+		"a law box variant that states a row check"
+	)
+)
+
+/** A rule over a derived relation, a check or a key, which its deferred constraint triggers hold. */
+const ruleCase = (statement: RuleStatement, extended: boolean): NamingCase => ({
+	subject: { kind: "rule", statement },
+	extended
+})
+
+/** Each situation's case: the schema that holds it, so a case drawn for it reaches it on every draw. */
+const namingCaseOf: { readonly [S in (typeof namingSituations)[number]]: NamingCase } = {
+	"named native": lawBoxFirst,
+	"a containment over a selected side": lawBoxFirst,
+	"checked domain": {
+		subject: { kind: "domains", domains: [{ name: "C", atLeastZero: true }] },
+		extended: false
+	},
+	"text domain": lawBoxFirst,
+	"a key statement": ruleCase("key", false),
+	"a readable row check": lawBoxChecked,
+	"a hashed law column": lawBoxFirst,
+	"an empty level above": ruleCase("check", true),
+	"a rule's trigger": ruleCase("check", false)
+}
+
+/**
+ * The production-names property's space: drawn cases, and a steered case whose turn aims at a pending situation drawn as
+ * the case that holds it (namingCaseOf), so the steered phase reaches every situation in at most as many cases as there
+ * are.
+ */
+export const namingSpace: Aimed<NamingCase, NamingFeature> = aimed(
+	namingCaseGen,
+	Arr.map(namingSituations, (situation) => [situation, constant(namingCaseOf[situation])] as const)
+)

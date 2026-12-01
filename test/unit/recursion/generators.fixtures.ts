@@ -2,6 +2,7 @@
 
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { defined } from "@bjornpagen/testing/assert"
+import { aimed, type Aimed, type GenValue, map } from "@bjornpagen/testing/gen"
 import type { Need } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { fixtureNeedBudget } from "#test/support/budgets.ts"
@@ -9,7 +10,9 @@ import {
 	defaultRecursiveLimits,
 	edgePairs,
 	type GenGraph,
-	type RecursiveLimits
+	type RecursiveLimits,
+	recursiveCaseSketchGen,
+	type RecursionForm
 } from "#test/support/oracle/gen/recursive.ts"
 
 /** A graph's edges as pairs, without its self-loops. */
@@ -19,7 +22,7 @@ export const pairsOf = (graph: GenGraph) => Arr.filter(edgePairs(graph), ([a, b]
  * The bag search's cases: every graph, form and direction, without the second relation, blocking or a step filter, and
  * one consumer, so a recursion's termination is its edges' alone.
  */
-export const limits: RecursiveLimits = {
+const limits: RecursiveLimits = {
 	...defaultRecursiveLimits,
 	graph: { ...defaultRecursiveLimits.graph, second: false, blocked: false },
 	viaSecond: false,
@@ -68,3 +71,67 @@ export const plainNeed = {
 		return Effect.succeed(plain)
 	})
 } as const satisfies Need<unknown>
+
+/** The bag search's situations: a form, a direction and whether its derivations stay finite without deduplication. */
+export const bagSituations = [
+	"reach forward terminates",
+	"reach forward loops",
+	"reach reverse loops",
+	"reach both loops",
+	"walks both terminates",
+	"pairs forward terminates",
+	"pairs forward loops"
+] as const satisfies ReadonlyArray<BagFeature>
+
+/** A case of the bag search: a recursive case's sketch, and the limits it is resolved under. */
+export interface BagCase {
+	readonly sketch: GenValue<typeof recursiveCaseSketchGen>
+	readonly limits: RecursiveLimits
+}
+
+/**
+ * The bag search's limits narrowed to one form and direction over one graph shape, without self-loops beyond the
+ * shape's own: a chain is acyclic, so a traversal of it in one direction terminates, and in both directions runs each
+ * edge back and forth, a cycle; a dense cycle is a cycle in either direction.
+ */
+const narrowed = (
+	form: RecursionForm,
+	direction: "forward" | "reverse" | "both",
+	shape: "chain" | "denseCycle"
+): RecursiveLimits => ({
+	...limits,
+	graph: { ...limits.graph, shapes: [shape], loops: false },
+	forms: [form],
+	directions: [direction]
+})
+
+/** Each situation's limits: a form and direction over a graph whose traversal terminates or loops as it names. */
+const bagLimitsOf: { readonly [S in (typeof bagSituations)[number]]: RecursiveLimits } = {
+	"reach forward terminates": narrowed("reach", "forward", "chain"),
+	"reach forward loops": narrowed("reach", "forward", "denseCycle"),
+	"reach reverse loops": narrowed("reach", "reverse", "denseCycle"),
+	"reach both loops": narrowed("reach", "both", "chain"),
+	"walks both terminates": narrowed("walks", "both", "chain"),
+	"pairs forward terminates": narrowed("pairs", "forward", "chain"),
+	"pairs forward loops": narrowed("pairs", "forward", "denseCycle")
+}
+
+/**
+ * The bag search's space: sketches resolved under its limits, and a steered case whose turn aims at a pending situation
+ * resolved under the limits that reach it (bagLimitsOf), so the steered phase reaches every situation in at most as
+ * many cases as there are.
+ */
+export const bagSpace: Aimed<BagCase, BagFeature> = aimed(
+	map(recursiveCaseSketchGen, (sketch): BagCase => ({ sketch, limits })),
+	Arr.map(
+		bagSituations,
+		(situation) =>
+			[
+				situation,
+				map(recursiveCaseSketchGen, (sketch): BagCase => ({
+					sketch,
+					limits: bagLimitsOf[situation]
+				}))
+			] as const
+	)
+)

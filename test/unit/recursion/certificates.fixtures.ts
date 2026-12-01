@@ -2,6 +2,8 @@
 
 import { indices, maxOf } from "@bjornpagen/grizzle-text/base/array"
 import {
+	type Aimed,
+	aimed,
 	array,
 	boolean,
 	constant,
@@ -10,6 +12,7 @@ import {
 	int,
 	map,
 	oneOf,
+	recorded,
 	weighted
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Order, pipe, Record as Rec, String as Str } from "effect"
@@ -399,24 +402,13 @@ const carrierEdgeOf = (
  * population draws them. It reaches carrier overflow at a literal bound about one case in four, and a narrowing unproved
  * one step past a literal bound one in nine.
  */
-export const carrierEdgeGen: Gen<Spec> = carrierEdgeOf(
+const carrierEdgeGen: Gen<Spec> = carrierEdgeOf(
 	armGen,
 	litGen(1, 3),
 	array(armGen, { min: 0, max: 1 })
 )
 
-/**
- * A fixpoint past the reference's step limit, which the population draws about one case in two thousand and
- * carrierEdgeGen one in seventeen: a counter alone, stepping by one toward a bound at its carrier's edge with no other
- * guard, from seeds near zero, so its estimate is about half its carrier's range, past the step limit over any graph.
- */
-export const pastStepLimitGen: Gen<Spec> = carrierEdgeOf(
-	map(armGen, (arm) => ({ ...arm, guards: [] })),
-	litGen(1, 1),
-	constant([])
-)
-
-export const specGen: Gen<Spec> = weighted([
+const specGen: Gen<Spec> = weighted([
 	[14, populationGen],
 	[1, openCounterGen],
 	[1, twoCostsGen],
@@ -1240,7 +1232,265 @@ export type CertificateFeature =
 type CertificateCase = readonly [Spec, ReadonlyArray<GraphSketch>]
 
 /** A definition drawn from `specs`, and one or two graphs to run its fixpoint over. */
-export const certificateCaseOf =
+const certificateCaseOf =
 	(specs: Gen<Spec>): Gen<CertificateCase> =>
 	(source) =>
 		[source.draw(specs), source.draw(array(graphSketchGen, { min: 1, max: 2 }))] as const
+
+/** A literal spelled as typed. */
+const typed = (value: number): Lit => ({ value, spelling: "typed" })
+
+/** An arm that copies h, t and m and reads nothing else, but what `arm` states. */
+const armOf = (arm: Partial<ArmSpec>): ArmSpec => ({
+	h: { kind: "copy" },
+	t: { kind: "copy" },
+	m: { kind: "copy" },
+	guards: [],
+	nested: false,
+	pinned: false,
+	...arm
+})
+
+/** A definition over `carrier` of one seed (h, t 0, mark a) and its arms. */
+const specOf = (carrier: Carrier, h: Lit, arms: ReadonlyArray<ArmSpec>): Spec => ({
+	carrier,
+	seeds: [{ h, t: typed(0), m: "a" }],
+	arms
+})
+
+/** A guard comparing h with a bound. */
+const compare = (op: Op, bound: Bound): Guard => ({ kind: "compare", op, bound, flipped: false })
+
+/** The pick that selects vertex `i` of `n` (pickIndex's inverse). */
+const vertexPick = (i: number, n: number): number => Math.ceil((i * 0x1_0000) / n)
+
+/** One vertex of rank 0 and no edge, the root: a fixpoint of the seeds alone. */
+const lone: GraphSketch = { ranks: [0], edges: [], start: 0, max: 0 }
+
+/** One vertex of rank 0 with an edge to itself of cost 0, the root: a counter walks it to its bound. */
+const selfLoop: GraphSketch = { ranks: [0], edges: [{ from: 0, to: 0, cost: 0 }], start: 0, max: 0 }
+
+/** Two vertices from the root: vertex 1 entered by an edge of cost 1 and by its own loop of cost -1. */
+const twoCostsInto: GraphSketch = {
+	ranks: [0, 0],
+	edges: [
+		{ from: vertexPick(0, 2), to: vertexPick(1, 2), cost: 1 },
+		{ from: vertexPick(1, 2), to: vertexPick(1, 2), cost: -1 }
+	],
+	start: vertexPick(0, 2),
+	max: 0
+}
+
+/** A copy of every column: one state, no counter, the carrier's family. */
+const copying = specOf("int4", typed(3), [armOf({})])
+
+/** A counter stepping by one to 3 beside an arm that switches the mark: every state of the estimate reached. */
+const saturating = specOf("int4", typed(0), [
+	armOf({ h: { kind: "add", k: typed(1) }, guards: [compare("lt", 3)] }),
+	armOf({ m: { kind: "literal", value: "b" } })
+])
+
+/** Two arms reading an edge's cost and the cost plus one into t, h and m copied: t's data counted once. */
+const twoCosts = specOf("int4", typed(2), [
+	armOf({ t: { kind: "cost" } }),
+	armOf({ t: { kind: "costPlus" } })
+])
+
+/**
+ * Each situation's definition and graph, built to hold it: a record over the situations, so a situation with no case
+ * does not compile, each a definition the reference model (estimateOf, verdict) gives the feature its test names.
+ */
+const certificateCases: { readonly [F in CertificateFeature]: CertificateCase } = {
+	finiteCarrier: [copying, [lone]],
+	boundedState: [
+		specOf("int4", typed(0), [
+			armOf({ h: { kind: "add", k: typed(1) }, guards: [compare("lt", 3)] })
+		]),
+		[lone]
+	],
+	wellFounded: [
+		specOf("int4", typed(3), [
+			armOf({ h: { kind: "sub", k: typed(1) }, guards: [compare("gt", 0)] })
+		]),
+		[lone]
+	],
+	"carrier overflow": [
+		specOf("int8", typed(-2), [
+			armOf({ h: { kind: "sub", k: typed(2) }, guards: [compare("ge", "param")] })
+		]),
+		[lone]
+	],
+	"carrier overflow at a literal bound": [
+		specOf("int2", typed(3), [
+			armOf({
+				h: { kind: "sub", k: typed(2) },
+				guards: [compare("gt", { extreme: "min", inside: 0 })]
+			})
+		]),
+		[lone]
+	],
+	"unbounded computed state": [specOf("int2", typed(6), [armOf({ t: { kind: "mul" } })]), [lone]],
+	"a pinned counter": [specOf("int2", typed(-1), [armOf({ pinned: true })]), [lone]],
+	"a counter beside a copy of t, which leaves its narrowing unproved": [
+		specOf("int8", typed(1), [
+			armOf({ h: { kind: "sub", k: typed(3) }, guards: [{ kind: "between", low: 0, high: 6 }] }),
+			armOf({ h: { kind: "copyTag" } })
+		]),
+		[lone]
+	],
+	"a narrowing unproved one step past a literal bound": [
+		specOf("int8", typed(1), [
+			armOf({
+				h: { kind: "sub", k: typed(2) },
+				guards: [compare("gt", { extreme: "min", inside: 1 })]
+			})
+		]),
+		[lone]
+	],
+	"a bigint seed cast from an integer beside an equal one spelled otherwise": [
+		{
+			carrier: "int8",
+			seeds: [{ h: typed(4), t: typed(3), m: "a" }],
+			arms: [armOf({ t: { kind: "literal", value: { value: 3, spelling: "cast" } } })]
+		},
+		[lone]
+	],
+	"two marks": [specOf("int2", typed(9), [armOf({ m: { kind: "literal", value: "b" } })]), [lone]],
+	"two bounds on the side a counter moves": [
+		specOf("int4", typed(-1), [
+			armOf({ h: { kind: "add", k: typed(1) }, guards: [compare("lt", 3), compare("le", 5)] })
+		]),
+		[lone]
+	],
+	"a seed past the counter's bound": [
+		specOf("int2", typed(8), [
+			armOf({ h: { kind: "sub", k: typed(1) }, guards: [compare("ge", 7)] })
+		]),
+		[lone]
+	],
+	"data twice in one column": [twoCosts, [lone]],
+	"a fixpoint reached": [copying, [lone]],
+	"a fixpoint at its estimate": [saturating, [selfLoop]],
+	"a vertex holding more states than the estimate with its data once": [twoCosts, [twoCostsInto]],
+	"a fixpoint past the reference's step limit": [
+		specOf("int4", typed(0), [
+			armOf({
+				h: { kind: "add", k: typed(1) },
+				guards: [compare("lt", { extreme: "max", inside: 1 })]
+			})
+		]),
+		[lone]
+	]
+}
+
+/** The property's situations: each feature test's, and the fixpoint's four. */
+export const certificateSituations = [
+	...Arr.map(featureTests, ([name]) => name),
+	"a fixpoint reached",
+	"a fixpoint at its estimate",
+	"a vertex holding more states than the estimate with its data once",
+	"a fixpoint past the reference's step limit"
+] as const satisfies ReadonlyArray<CertificateFeature>
+
+/**
+ * The cases the property keeps by value (the toolchain's gen.ts recorded), which its space draws no more: a counter
+ * stepping by -3 toward a bound two inside smallint's minimum, beside a second counter that switches the mark, over a
+ * graph of three vertices, once admitted with 131116 states per vertex, the reference's fixpoint over them running for
+ * an hour; and two counters reading an edge's cost and the cost plus one into t, over a graph whose vertex is entered by
+ * edges of costs 1 and -1, which holds 7 states where the estimate counting t's data once puts 6.
+ */
+const keptCases: Arr.NonEmptyReadonlyArray<CertificateCase> = [
+	[
+		{
+			carrier: "int2",
+			seeds: [
+				{ h: { value: 3, spelling: "untyped" }, t: { value: 1, spelling: "untyped" }, m: "a" },
+				{ h: { value: 10, spelling: "untyped" }, t: { value: 0, spelling: "cast" }, m: "a" }
+			],
+			arms: [
+				{
+					h: { kind: "sub", k: { value: 3, spelling: "typed" } },
+					t: { kind: "copy" },
+					m: { kind: "literal", value: "a" },
+					guards: [
+						{ kind: "compare", op: "gt", bound: { extreme: "min", inside: 2 }, flipped: true }
+					],
+					nested: true,
+					pinned: false
+				},
+				{
+					h: { kind: "sub", k: { value: 3, spelling: "typed" } },
+					t: { kind: "copy" },
+					m: { kind: "literal", value: "b" },
+					guards: [{ kind: "between", low: 4, high: 8 }],
+					nested: false,
+					pinned: false
+				}
+			]
+		},
+		[
+			{
+				ranks: [1, 1, -2],
+				edges: [
+					{ from: 9, to: 14, cost: 2 },
+					{ from: 58455, to: 61315, cost: 2 },
+					{ from: 8839, to: 7037, cost: -1 },
+					{ from: 56985, to: 2829, cost: -1 },
+					{ from: 7334, to: 25523, cost: 4 },
+					{ from: 34320, to: 34161, cost: 3 }
+				],
+				start: 65227,
+				max: 5
+			}
+		]
+	],
+	[
+		{
+			carrier: "int4",
+			seeds: [{ h: { value: 1, spelling: "typed" }, t: { value: 0, spelling: "typed" }, m: "a" }],
+			arms: [
+				{
+					h: { kind: "sub", k: { value: 1, spelling: "typed" } },
+					t: { kind: "cost" },
+					m: { kind: "copy" },
+					guards: [{ kind: "compare", op: "ge", bound: 0, flipped: false }],
+					nested: false,
+					pinned: false
+				},
+				{
+					h: { kind: "sub", k: { value: 1, spelling: "typed" } },
+					t: { kind: "costPlus" },
+					m: { kind: "copy" },
+					guards: [{ kind: "compare", op: "ge", bound: 0, flipped: false }],
+					nested: false,
+					pinned: false
+				}
+			]
+		},
+		[
+			{
+				ranks: [0, 0],
+				edges: [
+					{ from: 32768, to: 32768, cost: 1 },
+					{ from: 32768, to: 0, cost: 0 },
+					{ from: 0, to: 32768, cost: -1 }
+				],
+				start: 32768,
+				max: 0
+			}
+		]
+	]
+]
+
+/**
+ * The property's space: generated definitions over generated graphs, and a steered case whose turn aims at a pending
+ * situation drawn as the case built to hold it (certificateCases), so the steered phase reaches every situation in at
+ * most as many cases as there are.
+ */
+export const certificateSpace: Aimed<CertificateCase, CertificateFeature> = aimed(
+	recorded(certificateCaseOf(specGen), keptCases),
+	Arr.map(
+		certificateSituations,
+		(situation) => [situation, constant(certificateCases[situation])] as const
+	)
+)

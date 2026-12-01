@@ -1,11 +1,54 @@
 /** What the properties of sql.test.ts read: its spaces, models and helpers. */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { aimed, type Aimed, type Gen, map } from "@bjornpagen/testing/gen"
+import { aimed, type Aimed, constant, type Gen, map } from "@bjornpagen/testing/gen"
 import { regex } from "arkregex"
 import { Array as Arr, Record } from "effect"
-import type { Expr, Select, SqlStatement } from "#compiler/sql/ast.ts"
-import { asc, lit, mapTargets, types } from "#compiler/sql/build.ts"
+import type {
+	Cte,
+	Delete,
+	Expr,
+	FromItem,
+	FromSource,
+	Insert,
+	Merge,
+	Select,
+	SetCore,
+	SqlStatement,
+	Target,
+	Update
+} from "#compiler/sql/ast.ts"
+import {
+	arrays,
+	asc,
+	binary,
+	call,
+	col,
+	core,
+	countStar,
+	cteRefAs,
+	derived,
+	desc,
+	distinctCore,
+	distinctOnCore,
+	eq,
+	exists,
+	grouped,
+	join,
+	lit,
+	mapTargets,
+	objectName,
+	param,
+	positionalValue,
+	provedCore,
+	select,
+	table,
+	target,
+	targetAs,
+	types,
+	windowOf
+} from "#compiler/sql/build.ts"
+import { assignments, ungenerated } from "#compiler/sql/generation.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { identityHooks, transformStatement } from "#compiler/sql/transform.ts"
 import { featureCount, type ShapeFeature, shapeOf } from "#test/support/kernel/shape.ts"
@@ -51,7 +94,7 @@ const catalog: SqlCatalog = [
  * The catalog of the statement generator: a table's first column is its key. Its names are words SQL reserves and
  * spellings only quoting keeps names, so the text audit must tell them from SQL.
  */
-export const statementCatalog: SqlCatalog = [
+const statementCatalog: SqlCatalog = [
 	{
 		schema: "kernel",
 		name: "order",
@@ -97,7 +140,7 @@ export const admitted = (statement: SqlStatement): void => {
 export type AuditedStatementFeature = ShapeFeature | `statement ${SqlStatement["kind"]}`
 
 /** The forms the statement generator must reach: every statement kind, and the constructs each audit rule watches. */
-export const requiredStatementFeatures: Arr.NonEmptyReadonlyArray<AuditedStatementFeature> = [
+export const requiredStatementFeatures = [
 	"statement select",
 	"statement insert",
 	"statement update",
@@ -144,7 +187,10 @@ export const requiredStatementFeatures: Arr.NonEmptyReadonlyArray<AuditedStateme
 	"cte of no column",
 	"core of no target",
 	"insert of no column"
-]
+] as const satisfies Arr.NonEmptyReadonlyArray<AuditedStatementFeature>
+
+/** A situation of the statement-audit property: a statement kind, or a construct an audit rule watches. */
+type StatementSituation = (typeof requiredStatementFeatures)[number]
 
 /** An alias r<n> or c<n> renamed r<n+100> or c<n+100>; any other name as it is. */
 const bump = (name: string): string => {
@@ -369,5 +415,385 @@ export const kindSpace: Aimed<SqlStatement, AuditedStatementFeature> = aimed(
 	Arr.map(
 		statementKinds,
 		(kind) => [`statement ${kind}`, statementOfKind(statementCatalog, kind)] as const
+	)
+)
+
+/** A column of the statement catalog read under its alias. */
+const at = (alias: string, column: string): Expr => col(alias, column)
+
+/** `kernel."<name>" AS <alias>`, a table of the statement catalog. */
+const kernelTable = (name: "order" | "line item" | "tag", alias: string): FromSource =>
+	table("kernel", name, alias)
+
+/** A literal of bigint, as LIMIT and OFFSET take. */
+const bigintOf = (n: number): Expr => lit.int(n, types.bigint)
+
+/** The unit query, `SELECT` of no target and no FROM: one row of no column. */
+const unitQuery: Select = select(provedCore("oneRow", [], [], undefined))
+
+/** `SELECT r1.label AS c1 FROM kernel.tag AS r1`, each label once: tag's one column is its key. */
+const tagLabels = (alias: string): SetCore =>
+	provedCore("keyed", [targetAs(at(alias, "label"), "c1")], [kernelTable("tag", alias)], undefined)
+
+/** A query of tag's labels with the clauses `more` states. */
+const labelsWith = (more: Partial<Select>): Select => ({ ...select(tagLabels("r1")), ...more })
+
+/** A DELETE from tag of every row `where` holds, reading `using` too. */
+const deleteTag = (where: Expr | undefined, using: ReadonlyArray<FromItem>): Delete => ({
+	kind: "delete",
+	with: undefined,
+	table: objectName("kernel", "tag"),
+	alias: "r1",
+	using,
+	where,
+	returning: []
+})
+
+/** The unit query's INSERT into tag: INSERT ... SELECT of no column, every column its default. */
+const insertDefaults = (alias: string, returning: ReadonlyArray<Target>): Insert => ({
+	kind: "insert",
+	with: undefined,
+	table: objectName("kernel", "tag"),
+	alias,
+	onConflict: undefined,
+	returning,
+	columns: [],
+	source: { kind: "query", query: unitQuery }
+})
+
+/** `UPDATE kernel."line item" AS <alias> SET "order" = <alias>."order"`, a row's key unchanged. */
+const updateLineItems = (alias: string, returning: ReadonlyArray<Target>): Update => ({
+	kind: "update",
+	with: undefined,
+	table: objectName("kernel", "line item"),
+	alias,
+	set: assignments(ungenerated, alias, [{ column: "order", value: at(alias, "order") }]),
+	from: [],
+	where: undefined,
+	returning
+})
+
+/** A MERGE of tag into itself on its label, deleting each matched row. */
+const mergeTag = (returning: ReadonlyArray<Target>): Merge => ({
+	kind: "merge",
+	with: undefined,
+	table: objectName("kernel", "tag"),
+	alias: "r1",
+	using: kernelTable("tag", "r2"),
+	on: eq(at("r1", "label"), at("r2", "label")),
+	whens: [{ match: "MATCHED", condition: undefined, action: { kind: "delete" } }],
+	returning
+})
+
+/** A query of tag's labels under a WITH of the one CTE `r9` (`recursive` as stated), the CTE read as r8. */
+const readingCte = (body: Cte["query"], materialized: Cte["materialized"]): Select => ({
+	...select(
+		provedCore("certified", [targetAs(at("r8", "c1"), "c1")], [cteRefAs("r9", "r8")], undefined)
+	),
+	with: { recursive: false, ctes: [{ name: "r9", materialized, query: body }] }
+})
+
+/** A two-armed set operation of tag's labels and order's texts, each arm a set. */
+const setOf = (op: "UNION" | "INTERSECT" | "EXCEPT"): Select =>
+	select({
+		kind: "setOp",
+		op,
+		arms: [
+			tagLabels("r1"),
+			provedCore("certified", [target(at("r2", "select"))], [kernelTable("order", "r2")], undefined)
+		]
+	})
+
+/** tag's labels, each with the value `expr` computes over its row. */
+const labelsBeside = (expr: Expr): Select =>
+	select(
+		provedCore(
+			"certified",
+			[targetAs(at("r1", "label"), "c1"), targetAs(expr, "c2")],
+			[kernelTable("tag", "r1")],
+			undefined
+		)
+	)
+
+/** A text literal of tag's label type. */
+const text = (value: string): Expr => lit.text(value, types.text)
+
+/** The recursive CTE counting 1, 2, 3: its seed and its step, the step bounded by a comparison. */
+const countingCte: Select = {
+	...select(
+		provedCore("certified", [targetAs(at("r3", "c1"), "c1")], [cteRefAs("r1", "r3")], undefined)
+	),
+	with: {
+		recursive: true,
+		ctes: [
+			{
+				name: "r1",
+				materialized: undefined,
+				query: select({
+					kind: "setOp",
+					op: "UNION",
+					arms: [
+						provedCore("oneRow", [targetAs(bigintOf(1), "c1")], [], undefined),
+						provedCore(
+							"certified",
+							[targetAs(binary("+", at("r2", "c1"), bigintOf(1)), "c1")],
+							[cteRefAs("r1", "r2")],
+							binary("<", at("r2", "c1"), bigintOf(3))
+						)
+					]
+				})
+			}
+		]
+	}
+}
+
+/** A query of a value under a WITH of one CTE of no column, the unit query, read as r2. */
+const cteOfNoColumn: Select = {
+	...select(distinctCore([targetAs(lit.bool(true), "c1")], [cteRefAs("r1", "r2")], undefined)),
+	with: { recursive: false, ctes: [{ name: "r1", materialized: undefined, query: unitQuery }] }
+}
+
+/**
+ * One statement for each situation of the statement-audit property, built from sql/build.ts's constructors to hold the
+ * construct its situation names: a record over the situations, so a situation with no statement does not compile, and
+ * each reaches its situation on every draw, as the shape (test/support/kernel/shape.ts) reads it.
+ */
+const builtStatements: { readonly [S in StatementSituation]: SqlStatement } = {
+	"statement select": labelsWith({}),
+	"statement insert": insertDefaults("r1", []),
+	"statement update": updateLineItems("r1", []),
+	"statement delete": deleteTag(undefined, []),
+	"statement merge": mergeTag([]),
+	with: readingCte(select(tagLabels("r1")), undefined),
+	"with recursive": countingCte,
+	"cte materialized": readingCte(select(tagLabels("r1")), "MATERIALIZED"),
+	"cte insert": readingCte(insertDefaults("r1", [targetAs(at("r1", "label"), "c1")]), undefined),
+	"cte update": readingCte(updateLineItems("r1", [targetAs(at("r1", "id"), "c1")]), undefined),
+	"cte delete": readingCte(
+		{ ...deleteTag(undefined, []), returning: [targetAs(at("r1", "label"), "c1")] },
+		undefined
+	),
+	"cte merge": readingCte(mergeTag([targetAs(at("r2", "label"), "c1")]), undefined),
+	"from derived": select(
+		provedCore(
+			"certified",
+			[targetAs(at("r2", "c1"), "c1")],
+			[derived(select(tagLabels("r1")), "r2", false)],
+			undefined
+		)
+	),
+	"from values": deleteTag(undefined, [
+		{ kind: "values", rows: [[lit.int(0, types.integer)]], alias: "r2", columns: ["c1"] }
+	]),
+	"from arrays": deleteTag(undefined, [arrays({ kind: "count", count: positionalValue(1) }, "r2")]),
+	"from cte": readingCte(select(tagLabels("r1")), undefined),
+	lateral: select(
+		provedCore(
+			"certified",
+			[targetAs(at("r1", "label"), "c1")],
+			[
+				kernelTable("tag", "r1"),
+				derived(
+					select(
+						provedCore(
+							"certified",
+							[targetAs(at("r1", "label"), "c1")],
+							[kernelTable("order", "r2")],
+							undefined
+						)
+					),
+					"r3",
+					true
+				)
+			],
+			undefined
+		)
+	),
+	join: select(
+		distinctCore(
+			[targetAs(at("r1", "id"), "c1")],
+			[
+				join(
+					kernelTable("order", "r1"),
+					kernelTable("tag", "r2"),
+					eq(at("r1", "select"), at("r2", "label"))
+				)
+			],
+			undefined
+		)
+	),
+	"cross join": select(
+		distinctCore(
+			[targetAs(at("r2", "label"), "c1")],
+			[
+				{
+					kind: "joins",
+					first: kernelTable("tag", "r1"),
+					steps: [{ kind: "cross", source: kernelTable("tag", "r2") }]
+				}
+			],
+			undefined
+		)
+	),
+	"group by": select(
+		grouped(core([targetAs(at("r1", "label"), "c1")], [kernelTable("tag", "r1")], undefined), [
+			at("r1", "label")
+		])
+	),
+	having: select({
+		...grouped(core([targetAs(at("r1", "label"), "c1")], [kernelTable("tag", "r1")], undefined), [
+			at("r1", "label")
+		]),
+		having: binary("<=", countStar(), bigintOf(7))
+	}),
+	distinct: select(
+		distinctCore([targetAs(at("r1", "label"), "c1")], [kernelTable("tag", "r1")], undefined)
+	),
+	"distinct on": {
+		...select(
+			distinctOnCore(
+				[at("r1", "id")],
+				[targetAs(at("r1", "id"), "c1")],
+				[kernelTable("line item", "r1")],
+				undefined
+			)
+		),
+		orderBy: [asc(at("r1", "id"))]
+	},
+	"order by": labelsWith({ orderBy: [desc(at("r1", "label"))] }),
+	"limit param": labelsWith({ limit: param(1, types.bigint) }),
+	"limit literal": labelsWith({ limit: bigintOf(2) }),
+	union: setOf("UNION"),
+	"union all": select({
+		kind: "setOp",
+		op: "UNION ALL",
+		rows: "certified",
+		arms: [
+			tagLabels("r1"),
+			distinctCore([target(at("r2", "select"))], [kernelTable("order", "r2")], undefined)
+		]
+	}),
+	intersect: setOf("INTERSECT"),
+	except: setOf("EXCEPT"),
+	exists: deleteTag(
+		exists(
+			select(
+				provedCore(
+					"certified",
+					[targetAs(at("r2", 'say "hi"'), "c1")],
+					[kernelTable("line item", "r2")],
+					undefined
+				)
+			)
+		),
+		[]
+	),
+	"scalar subquery": labelsBeside({
+		kind: "subquery",
+		query: select(
+			provedCore(
+				"oneRow",
+				[targetAs(countStar(), "c1")],
+				[kernelTable("line item", "r2")],
+				undefined
+			)
+		)
+	}),
+	"in list": deleteTag(
+		{
+			kind: "inList",
+			expr: at("r1", "label"),
+			list: [text("a"), text("b")],
+			not: false
+		},
+		[]
+	),
+	between: deleteTag(
+		{
+			kind: "between",
+			expr: at("r1", "label"),
+			low: text("a"),
+			high: text("b"),
+			not: false
+		},
+		[]
+	),
+	case: deleteTag(
+		{
+			kind: "isTrue",
+			expr: {
+				kind: "case",
+				operand: undefined,
+				whens: [{ when: eq(at("r1", "label"), text("a")), result: lit.bool(true) }],
+				else: lit.bool(false)
+			}
+		},
+		[]
+	),
+	"count(*)": select(
+		provedCore("oneRow", [targetAs(countStar(), "c1")], [kernelTable("order", "r1")], undefined)
+	),
+	"aggregate sum": select(
+		grouped(
+			core(
+				[targetAs(at("r1", "amount"), "c1"), targetAs(call("sum", [at("r1", "amount")]), "c2")],
+				[kernelTable("order", "r1")],
+				undefined
+			),
+			[at("r1", "amount")]
+		)
+	),
+	"aggregate mode": select(
+		grouped(
+			core(
+				[
+					targetAs(at("r1", "id"), "c1"),
+					targetAs({ ...call("mode", []), withinGroup: [asc(at("r1", 'say "hi"'))] }, "c2")
+				],
+				[kernelTable("line item", "r1")],
+				undefined
+			),
+			[at("r1", "id")]
+		)
+	),
+	"window row_number": labelsBeside({
+		...call("row_number", []),
+		over: windowOf([at("r1", "label")], [])
+	}),
+	"window lead": labelsBeside({
+		...call("lead", [at("r1", "label"), lit.int(1, types.integer), at("r1", "label")]),
+		over: windowOf([], [])
+	}),
+	"derived of no column": deleteTag(undefined, [derived(unitQuery, "r2", false)]),
+	"function of no column": deleteTag(undefined, [
+		{
+			kind: "function",
+			call: call("range_minus_multi", [
+				call("int4range", [lit.int(2, types.integer), lit.int(3, types.integer)]),
+				call("int4range", [lit.int(3, types.integer), lit.int(6, types.integer)])
+			]),
+			alias: "r2",
+			columns: { kind: "named", names: [], ordinality: false },
+			lateral: false
+		}
+	]),
+	"arrays of no column": deleteTag(undefined, [
+		arrays({ kind: "count", count: positionalValue(1) }, "r2")
+	]),
+	"cte of no column": cteOfNoColumn,
+	"core of no target": insertDefaults("r1", []),
+	"insert of no column": insertDefaults("r1", [])
+}
+
+/**
+ * The statement-audit property's space: generated statements, and a steered case whose turn aims at a pending situation
+ * drawn as the statement built for it (builtStatements), so the steered phase reaches every situation in at most as many
+ * cases as there are.
+ */
+export const statementSpace: Aimed<SqlStatement, AuditedStatementFeature> = aimed(
+	statementGen(statementCatalog),
+	Arr.map(
+		requiredStatementFeatures,
+		(situation) => [situation, constant(builtStatements[situation])] as const
 	)
 )

@@ -15,12 +15,9 @@
  */
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { steered } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
-import type { SqlStatement } from "#compiler/sql/ast.ts"
 import { printStatement } from "#compiler/sql/print.ts"
-import { aimedSteered } from "#test/support/aims.ts"
 import { succeeded } from "#test/support/assert.ts"
 import {
 	featureCount,
@@ -28,7 +25,6 @@ import {
 	shapeFeatures,
 	shapeOf
 } from "#test/support/kernel/shape.ts"
-import { cteInsertGen, statementGen, unframedWindowGen } from "#test/support/kernel/sqlgen.ts"
 import { auditStatement } from "#test/support/oracle/verify/sql.ts"
 import {
 	admitted,
@@ -42,9 +38,9 @@ import {
 	renamed,
 	renamingSpace,
 	requiredStatementFeatures,
+	statementSpace,
 	rootHoleFirst,
-	type AuditedStatementFeature,
-	statementCatalog
+	type AuditedStatementFeature
 } from "#test/unit/kernel/sql.fixtures.ts"
 
 /** The renaming property's one situation. */
@@ -134,44 +130,40 @@ export const generatedQueriesKeepTheirShapeUnderARenamingOfEveryAlias = property
 /**
  * Generated statements pass both audits and reach every statement kind and every construct an audit rule watches.
  *
- * Budget: its suite's count before the conversion (unit/kernel/statement-audit: 400 independent cases and 48 steered,
- * Vitest at grizzle 4ca3036a). At those counts its required situations went unreached at TEST_SEED=1 (window
- * row_number; toolchain-test run of 2026-11-16 08:21Z), so its steered phase keeps the runner's cap of 200, which it
- * stops short of once every situation is reached. Two situations its stream draws seldom are aimed: a window's ranking
- * call, which needs frames off, and a data-modifying CTE's INSERT (sqlgen.ts unframedWindowGen, cteInsertGen).
+ * @limitKind derived
+ * @owner test/unit/kernel/sql.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 400, its suite's count before the conversion (unit/kernel/statement-audit, Vitest at grizzle
+ *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (sql.fixtures.ts statementSpace, the statement built for it, builtStatements, a record over the
+ *   situations), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts
+ *   Turns), so no situation is pending after as many steered cases as there are situations, where the runner's 200
+ *   measured ones were needed since the generator keeps each choice's floor beside the options a swarm turns on
  */
 export const generatedStatementsPassBothAuditsAndReachEveryStatementKindAndEveryConstructAnAuditRuleWatches =
-	property.explore(
-		aimedSteered(
-			steered<SqlStatement, AuditedStatementFeature>(() => statementGen(statementCatalog)),
-			[
-				["window row_number", unframedWindowGen(statementCatalog)],
-				["cte insert", cteInsertGen(statementCatalog)]
-			]
-		),
-		{
-			needs: {},
-			situations: requiredStatementFeatures,
-			check: (_, c: Case<AuditedStatementFeature>) => (statement) =>
-				Effect.sync(() => {
-					admitted(statement)
-					const shape = shapeOf(statement)
-					c.note(`statement ${shape.statement}`)
-					c.noteAll(shapeFeatures(shape))
-				}),
-			oracle: { kind: "specification", name: "the statement audit and the text audit" },
-			budget: { floor: 100, steered: 200 },
-			kept: [],
-			kills: [
-				{
-					file: "packages/engine/src/core/text.ts",
-					original: `export const quoteIdent = (name: string): string => \`"\${name.replaceAll('"', '""')}"\``,
-					replacement: `export const quoteIdent = (name: string): string => \`"\${name}"\``,
-					why: "A quote inside an identifier is printed bare; the generated statements' audit property fails."
-				}
-			]
-		}
-	)
+	property.explore(statementSpace, {
+		needs: {},
+		situations: requiredStatementFeatures,
+		check: (_, c: Case<AuditedStatementFeature>) => (statement) =>
+			Effect.sync(() => {
+				admitted(statement)
+				const shape = shapeOf(statement)
+				c.note(`statement ${shape.statement}`)
+				c.noteAll(shapeFeatures(shape))
+			}),
+		oracle: { kind: "specification", name: "the statement audit and the text audit" },
+		budget: { floor: 100, steered: requiredStatementFeatures.length },
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/core/text.ts",
+				original: `export const quoteIdent = (name: string): string => \`"\${name.replaceAll('"', '""')}"\``,
+				replacement: `export const quoteIdent = (name: string): string => \`"\${name}"\``,
+				why: "A quote inside an identifier is printed bare; the generated statements' audit property fails."
+			}
+		]
+	})
 
 /**
  * The one-hole walker lists the root statement's rewrites first.
