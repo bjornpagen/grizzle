@@ -57,7 +57,7 @@ import {
 } from "#test/support/oracle/gen/domain.ts"
 import { aggregateOpId, aggregateResult, compareOpId } from "#test/support/oracle/gen/ops.ts"
 import { normalQuery, queryExprs } from "#test/support/oracle/gen/query.ts"
-import { type GenRelation, schemaName } from "#test/support/oracle/gen/schema.ts"
+import { type GenRelation, integers, schemaName } from "#test/support/oracle/gen/schema.ts"
 import { elementAt, nonEmptyList } from "#test/support/oracle/pick.ts"
 import { literalOfValue } from "#test/support/oracle/reference/values.ts"
 import { oracleProperty, type Placement, PropertyFailed } from "#test/support/oracle/runner.ts"
@@ -402,17 +402,7 @@ const foldKeyTwiceGen: Gen<QueryCase> = (source) => {
  * seldom share one otherwise.
  */
 const sharedJoinCase = (facts: ReadonlyArray<readonly [SpelledValue, SpelledValue]>): QueryCase => {
-	const r0: GenRelation = {
-		name: "R0",
-		columns: [
-			{ name: "k", type: int4Type },
-			{ name: "a", type: int4Type },
-			{ name: "b", type: int4Type }
-		],
-		primaryKey: ["k"],
-		keys: [],
-		mutable: false
-	}
+	const r0 = integers("R0", ["k", "a", "b"], ["k"])
 	const q = new Q()
 	const base = (): RelNode =>
 		q.base({ name: r0.name, heading: r0.columns, primaryKey: r0.primaryKey }, conservativeMeta)
@@ -460,16 +450,7 @@ const sharedJoinGen: Gen<QueryCase> = (source) => {
  * that places none delivers the first two rows' a twice.
  */
 const owedDistinctCase = (facts: Arr.NonEmptyReadonlyArray<SpelledValue>): QueryCase => {
-	const r0: GenRelation = {
-		name: "R0",
-		columns: [
-			{ name: "k", type: int4Type },
-			{ name: "a", type: int4Type }
-		],
-		primaryKey: ["k"],
-		keys: [],
-		mutable: false
-	}
+	const r0 = integers("R0", ["k", "a"], ["k"])
 	const q = new Q()
 	const base = q.base(
 		{ name: r0.name, heading: r0.columns, primaryKey: r0.primaryKey },

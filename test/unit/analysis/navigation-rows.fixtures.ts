@@ -17,7 +17,7 @@ import { succeeded } from "#test/support/assert.ts"
 import { everyCallCount } from "#test/support/kernel/calls.ts"
 import { int4Type } from "#test/support/oracle/gen/domain.ts"
 import { canonicalFacts } from "#test/support/oracle/gen/facts.ts"
-import type { GenSchema } from "#test/support/oracle/gen/schema.ts"
+import { type GenSchema, integers } from "#test/support/oracle/gen/schema.ts"
 import { noBindings, Reference, unobserved } from "#test/support/oracle/reference/evaluate.ts"
 import { noFunctions } from "#test/support/oracle/reference/functions.ts"
 import { checking, checkOptions } from "#test/support/policy.ts"
@@ -63,16 +63,7 @@ const columnsOf: Readonly<Record<RelationName, ReadonlyArray<string>>> = {
 /** The reference's view of the schema: each relation's int4 columns in declared order, its primary key. */
 const referenceSchema: GenSchema = {
 	name: "NavigationRows",
-	relations: Arr.map(relations, (name) => {
-		const columns = columnsOf[name]
-		return {
-			name,
-			columns: Arr.map(columns, (c) => ({ name: c, type: int4Type })),
-			primaryKey: columns,
-			keys: [],
-			mutable: false
-		}
-	}),
+	relations: Arr.map(relations, (name) => integers(name, columnsOf[name], columnsOf[name])),
 	closed: [],
 	containments: []
 }

@@ -9,7 +9,7 @@ import type { TypePlant } from "#test/pg/oracle/optimized/support.ts"
 import { optimizerGenConfig, type QueryCase, queryCaseGen } from "#test/support/oracle/gen/case.ts"
 import { canonicallySpelled, int4Type } from "#test/support/oracle/gen/domain.ts"
 import { normalQuery } from "#test/support/oracle/gen/query.ts"
-import { type GenRelation, schemaName } from "#test/support/oracle/gen/schema.ts"
+import { type GenRelation, integers, schemaName } from "#test/support/oracle/gen/schema.ts"
 import { literalOfValue } from "#test/support/oracle/reference/values.ts"
 import { programJudged } from "#test/support/oracle/verify/types.ts"
 import { Q } from "#test/support/unit/lower/conservative/fixtures.ts"
@@ -62,19 +62,6 @@ export const plantsOf = (program: OptimizedProgram): ReadonlyArray<TypePlant> =>
 
 /** An integer in its canonical spelling. */
 const integer = (v: number) => canonicallySpelled(literalOfValue(BigInt(v), int4Type))
-
-/** A relation of integer `columns` keyed by `key`. */
-const integers = (
-	name: string,
-	columns: ReadonlyArray<string>,
-	key: ReadonlyArray<string>
-): GenRelation => ({
-	name,
-	columns: Arr.map(columns, (c) => ({ name: c, type: int4Type })),
-	primaryKey: key,
-	keys: [],
-	mutable: false
-})
 
 /**
  * An attachment's part to plant: R0(k) keyed by k, its rows the parents, and R1(k, v) keyed by (k, v) attached to each

@@ -10,6 +10,7 @@ import type { QueryCase } from "#test/support/oracle/gen/case.ts"
 import { float4Type, float8Type, int4Type } from "#test/support/oracle/gen/domain.ts"
 import type { LiteralRow } from "#test/support/oracle/gen/facts.ts"
 import { normalQuery } from "#test/support/oracle/gen/query.ts"
+import { integers } from "#test/support/oracle/gen/schema.ts"
 import { Q } from "#test/support/unit/lower/conservative/fixtures.ts"
 
 /**
@@ -95,15 +96,7 @@ export const factSetCase = (c: FactSetCase): QueryCase => {
 	return {
 		schema: {
 			name: "FactSets",
-			relations: [
-				{
-					name: "R0",
-					columns: [{ name: "a", type: int4Type }],
-					primaryKey: ["a"],
-					keys: [],
-					mutable: false
-				}
-			],
+			relations: [integers("R0", ["a"], ["a"])],
 			closed: [],
 			containments: []
 		},

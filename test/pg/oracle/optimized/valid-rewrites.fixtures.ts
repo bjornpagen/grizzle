@@ -10,7 +10,7 @@ import { programAsts } from "#test/support/compile.ts"
 import { defaultGenConfig, type QueryCase } from "#test/support/oracle/gen/case.ts"
 import { canonicallySpelled, int4Type } from "#test/support/oracle/gen/domain.ts"
 import { normalQuery } from "#test/support/oracle/gen/query.ts"
-import { type GenRelation, schemaName } from "#test/support/oracle/gen/schema.ts"
+import { integers, schemaName } from "#test/support/oracle/gen/schema.ts"
 import { projectRoot, rootedCaseGen } from "#test/support/oracle/mutants/cases.ts"
 import { literalOfValue } from "#test/support/oracle/reference/values.ts"
 import { Q } from "#test/support/unit/lower/conservative/fixtures.ts"
@@ -48,17 +48,7 @@ export type ValidFeature = typeof retainedPrimaryKey | "R17.placement"
  * owes is elided by it.
  */
 const retainedKeyCase = (keys: ReadonlyArray<number>): QueryCase => {
-	const r0: GenRelation = {
-		name: "R0",
-		columns: [
-			{ name: "k", type: int4Type },
-			{ name: "a", type: int4Type },
-			{ name: "b", type: int4Type }
-		],
-		primaryKey: ["k"],
-		keys: [],
-		mutable: false
-	}
+	const r0 = integers("R0", ["k", "a", "b"], ["k"])
 	const q = new Q()
 	const base = q.base(
 		{ name: r0.name, heading: r0.columns, primaryKey: r0.primaryKey },

@@ -11,18 +11,13 @@ import type { QueryCase } from "#test/support/oracle/gen/case.ts"
 import { int4Type } from "#test/support/oracle/gen/domain.ts"
 import { canonicalFacts } from "#test/support/oracle/gen/facts.ts"
 import { normalQuery } from "#test/support/oracle/gen/query.ts"
-import { type GenRelation, schemaName } from "#test/support/oracle/gen/schema.ts"
+import { type GenRelation, integers, schemaName } from "#test/support/oracle/gen/schema.ts"
 import { literalOfValue } from "#test/support/oracle/reference/values.ts"
 import { Q } from "#test/support/unit/lower/conservative/fixtures.ts"
 
 /** A relation of int4 columns keyed by its first, as the oracle generator declares one. */
-const keyedOnFirst = (name: string, columns: ReadonlyArray<string>): GenRelation => ({
-	name,
-	columns: Arr.map(columns, (c) => ({ name: c, type: int4Type })),
-	primaryKey: Arr.take(columns, 1),
-	keys: [],
-	mutable: false
-})
+const keyedOnFirst = (name: string, columns: ReadonlyArray<string>): GenRelation =>
+	integers(name, columns, Arr.take(columns, 1))
 
 /**
  * The page/generated-optimized counterexample at TEST_SEED=28094260 (its rotating stream's case 872), over R0(a, b)

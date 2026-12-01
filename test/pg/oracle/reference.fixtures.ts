@@ -13,7 +13,7 @@ import {
 	valueClasses
 } from "#test/support/oracle/gen/domain.ts"
 import { defaultQueryConfig, normalQuery, queryGenerators } from "#test/support/oracle/gen/query.ts"
-import { type GenRelation, schemaName } from "#test/support/oracle/gen/schema.ts"
+import { type GenRelation, integers, schemaName } from "#test/support/oracle/gen/schema.ts"
 import { rootedCaseGen } from "#test/support/oracle/mutants/cases.ts"
 import { elementAt } from "#test/support/oracle/pick.ts"
 import { literalOfValue } from "#test/support/oracle/reference/values.ts"
@@ -232,13 +232,7 @@ const oneColumnParentCase = (
 	parents: ReadonlyArray<number>,
 	children: ReadonlyArray<readonly [number, number]>
 ): QueryCase => {
-	const r0: GenRelation = {
-		name: "R0",
-		columns: [{ name: "k", type: int4Type }],
-		primaryKey: ["k"],
-		keys: [],
-		mutable: false
-	}
+	const r0 = integers("R0", ["k"], ["k"])
 	const r1: GenRelation = {
 		name: "R1",
 		columns: [

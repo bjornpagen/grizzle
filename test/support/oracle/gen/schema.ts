@@ -42,6 +42,7 @@ import {
 	allTypeSpecs,
 	baseTypeSpecs,
 	fieldDescOf,
+	int4Type,
 	keyFieldType,
 	resolveValue,
 	type Spelling,
@@ -83,6 +84,19 @@ export interface GenRelation {
 	readonly keys: ReadonlyArray<KeySet>
 	readonly mutable: boolean
 }
+
+/** A closed relation of integer `columns`, each int4, keyed by `key` alone: what a constructed query case reads. */
+export const integers = (
+	name: string,
+	columns: ReadonlyArray<string>,
+	key: ReadonlyArray<string>
+): GenRelation => ({
+	name,
+	columns: Arr.map(columns, (c) => ({ name: c, type: int4Type })),
+	primaryKey: key,
+	keys: [],
+	mutable: false
+})
 
 /**
  * A roster: its live handles in declared order, which is their codes' order, and its codes in the installation, holes

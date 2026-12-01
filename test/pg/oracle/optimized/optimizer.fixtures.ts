@@ -9,7 +9,7 @@ import type { QueryCase } from "#test/support/oracle/gen/case.ts"
 import { canonicallySpelled, int4Type } from "#test/support/oracle/gen/domain.ts"
 import { aggregateOpId, aggregateResult } from "#test/support/oracle/gen/ops.ts"
 import { normalQuery } from "#test/support/oracle/gen/query.ts"
-import { type GenRelation, schemaName } from "#test/support/oracle/gen/schema.ts"
+import { type GenRelation, integers, schemaName } from "#test/support/oracle/gen/schema.ts"
 import { literalOfValue } from "#test/support/oracle/reference/values.ts"
 import { type AggregateSpec, Q } from "#test/support/unit/lower/conservative/fixtures.ts"
 
@@ -32,13 +32,6 @@ export const optimizerSituations = [
 ] as const satisfies ReadonlyArray<OptimizedFeature>
 
 /** A relation of integer columns keyed by k. */
-const keyed = (name: string, columns: ReadonlyArray<string>): GenRelation => ({
-	name,
-	columns: Arr.map(columns, (c) => ({ name: c, type: int4Type })),
-	primaryKey: ["k"],
-	keys: [],
-	mutable: false
-})
 
 /** An integer row in its canonical spelling. */
 const row = (values: ReadonlyArray<number>) =>
@@ -53,8 +46,8 @@ const row = (values: ReadonlyArray<number>) =>
  * equals a parent at both pairs, the parent 1; the parent 2 has no child row.
  */
 const parentPairedTwiceCase = (): QueryCase => {
-	const r0 = keyed("R0", ["k", "b"])
-	const r1 = keyed("R1", ["k", "b", "c"])
+	const r0 = integers("R0", ["k", "b"], ["k"])
+	const r1 = integers("R1", ["k", "b", "c"], ["k"])
 	const q = new Q()
 	const base = (r: GenRelation) =>
 		q.base({ name: r.name, heading: r.columns, primaryKey: r.primaryKey }, conservativeMeta)
@@ -101,8 +94,8 @@ const counted: AggregateSpec = {
  * equal both.
  */
 const foldKeyTwicePerKeyCase = (): QueryCase => {
-	const r0 = keyed("R0", ["k", "a", "b"])
-	const r1: GenRelation = { ...keyed("R1", ["k", "v"]), primaryKey: ["k", "v"] }
+	const r0 = integers("R0", ["k", "a", "b"], ["k"])
+	const r1 = integers("R1", ["k", "v"], ["k", "v"])
 	const q = new Q()
 	const base = (r: GenRelation) =>
 		q.base({ name: r.name, heading: r.columns, primaryKey: r.primaryKey }, conservativeMeta)

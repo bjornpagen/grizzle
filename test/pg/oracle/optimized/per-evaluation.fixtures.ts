@@ -22,7 +22,7 @@ import { canonicallySpelled, int4Type, type SpelledValue } from "#test/support/o
 import { canonicalFacts } from "#test/support/oracle/gen/facts.ts"
 import { aggregateOpId, aggregateResult } from "#test/support/oracle/gen/ops.ts"
 import { normalQuery } from "#test/support/oracle/gen/query.ts"
-import { type GenRelation, schemaName } from "#test/support/oracle/gen/schema.ts"
+import { type GenRelation, integers, schemaName } from "#test/support/oracle/gen/schema.ts"
 import { literalOfValue } from "#test/support/oracle/reference/values.ts"
 import {
 	type AggregateSpec,
@@ -67,13 +67,6 @@ export const perEvaluationRequired = [
  * the last pair alone, so a parent whose b and d differ received the group at its d. Shrunk, it is suite.ts
  * foldKeyTwiceCase over integers: R0 holds (0, 1, 2) and (1, 2, 2), and the parent (0, 1, 2) has no group.
  */
-const keyed = (name: string, columns: ReadonlyArray<string>): GenRelation => ({
-	name,
-	columns: Arr.map(columns, (c) => ({ name: c, type: int4Type })),
-	primaryKey: ["k"],
-	keys: [],
-	mutable: false
-})
 
 const factsOf = (
 	rows: ReadonlyArray<ReadonlyArray<number>>
@@ -107,8 +100,8 @@ const keptCase = (
 
 /** The region of R0's occurrence `tested` (built over R0's node) and R1's occurrence fixing k to R0's a. */
 const lateralConstantCase = (tested: (r0: RelNode) => OccurrenceSpec): QueryCase => {
-	const r0 = keyed("R0", ["k", "a"])
-	const r1 = keyed("R1", ["k", "a"])
+	const r0 = integers("R0", ["k", "a"], ["k"])
+	const r1 = integers("R1", ["k", "a"], ["k"])
 	return keptCase(
 		[
 			[
@@ -138,7 +131,7 @@ const lateralConstantCase = (tested: (r0: RelNode) => OccurrenceSpec): QueryCase
 
 /** R0 grouped by (a, b), each group counted, semi-joined with itself on a = b. */
 const selfSemiJoinCase = (): QueryCase => {
-	const r0 = keyed("R0", ["k", "a", "b"])
+	const r0 = integers("R0", ["k", "a", "b"], ["k"])
 	const count: AggregateSpec = {
 		name: "n",
 		fn: "count",
@@ -176,7 +169,7 @@ const selfSemiJoinCase = (): QueryCase => {
  * a = 1 and a = 2.
  */
 const lateralReaderCase = (): QueryCase => {
-	const r0 = keyed("R0", ["k", "a"])
+	const r0 = integers("R0", ["k", "a"], ["k"])
 	return keptCase(
 		[
 			[
@@ -236,7 +229,7 @@ const lateralReads = (q: Q, r0: () => RelNode): readonly [OccurrenceSpec, Occurr
  * no WITH in reach binds it"). R0 holds a = 1 and a = 2.
  */
 const sharedLateralReaderCase = (): QueryCase => {
-	const r0 = keyed("R0", ["k", "a"])
+	const r0 = integers("R0", ["k", "a"], ["k"])
 	return keptCase(
 		[
 			[
@@ -273,7 +266,7 @@ const sharedLateralReaderCase = (): QueryCase => {
  * holds an empty R0 (k), which the query never reads: an installation has a relation.
  */
 const unheldCorrelationCase = (): QueryCase =>
-	keptCase([[keyed("R0", ["k"]), []]], (q) => {
+	keptCase([[integers("R0", ["k"], ["k"]), []]], (q) => {
 		const heading = [
 			{ name: "p0", type: int4Type },
 			{ name: "p1", type: int4Type }
@@ -326,7 +319,7 @@ const unheldCorrelationCase = (): QueryCase =>
  * outer row's only outside the region's locals (ir/rel.ts regionLocals). R0 holds (1, 1), (2, 2) and (3, 1).
  */
 const attachedLateralConstantCase = (): QueryCase => {
-	const r0 = keyed("R0", ["k", "a"])
+	const r0 = integers("R0", ["k", "a"], ["k"])
 	return keptCase(
 		[
 			[

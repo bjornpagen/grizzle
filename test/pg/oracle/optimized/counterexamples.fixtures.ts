@@ -18,22 +18,9 @@ import type { QueryCase } from "#test/support/oracle/gen/case.ts"
 import { boolType, canonicallySpelled, int4Type } from "#test/support/oracle/gen/domain.ts"
 import { aggregateOpId, aggregateResult, compareOpId } from "#test/support/oracle/gen/ops.ts"
 import { normalQuery } from "#test/support/oracle/gen/query.ts"
-import { type GenRelation, schemaName } from "#test/support/oracle/gen/schema.ts"
+import { type GenRelation, integers, schemaName } from "#test/support/oracle/gen/schema.ts"
 import { literalOfValue } from "#test/support/oracle/reference/values.ts"
 import { type AggregateSpec, Q } from "#test/support/unit/lower/conservative/fixtures.ts"
-
-/** A relation of integer `columns` keyed by `key`. */
-const integers = (
-	name: string,
-	columns: ReadonlyArray<string>,
-	key: ReadonlyArray<string>
-): GenRelation => ({
-	name,
-	columns: Arr.map(columns, (c) => ({ name: c, type: int4Type })),
-	primaryKey: key,
-	keys: [],
-	mutable: false
-})
 
 /** A row of integers in their canonical spelling. */
 const row = (values: ReadonlyArray<number>) =>

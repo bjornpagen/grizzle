@@ -6,7 +6,7 @@ import { type OptimizedFeature, optimizedAims } from "#test/pg/oracle/optimized/
 import { paramNameGenConfig, type QueryCase, queryCaseGen } from "#test/support/oracle/gen/case.ts"
 import { int4Type } from "#test/support/oracle/gen/domain.ts"
 import { normalQuery } from "#test/support/oracle/gen/query.ts"
-import { type GenRelation, schemaName } from "#test/support/oracle/gen/schema.ts"
+import { integers, schemaName } from "#test/support/oracle/gen/schema.ts"
 import { literalOfValue } from "#test/support/oracle/reference/values.ts"
 import { Q } from "#test/support/unit/lower/conservative/fixtures.ts"
 
@@ -16,13 +16,7 @@ import { Q } from "#test/support/unit/lower/conservative/fixtures.ts"
  * a schema of one relation R0(k integer) keyed by k that holds nothing.
  */
 const namedParameterCase = (name: string, values: ReadonlyArray<number>): QueryCase => {
-	const r0: GenRelation = {
-		name: "R0",
-		columns: [{ name: "k", type: int4Type }],
-		primaryKey: ["k"],
-		keys: [],
-		mutable: false
-	}
+	const r0 = integers("R0", ["k"], ["k"])
 	const heading = [{ name: "i0", type: int4Type }] as const
 	const q = new Q()
 	const root = q.input(name, heading)

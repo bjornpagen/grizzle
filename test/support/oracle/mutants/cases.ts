@@ -45,6 +45,7 @@ import { nonEmpty } from "@bjornpagen/testing/assert"
 import {
 	type GenRelation,
 	type GenSchema,
+	integers,
 	schemaName,
 	schemaSketchGen,
 	valueSketchGen
@@ -294,18 +295,6 @@ export const closureRoot = (acyclic: boolean) => {
 
 const intLiteral = (value: bigint): TypedLiteral => ({ kind: "int", value })
 
-const relation = (
-	name: string,
-	columns: ReadonlyArray<string>,
-	primaryKey: ReadonlyArray<string>
-): GenRelation => ({
-	name,
-	columns: Arr.map(columns, (c) => ({ name: c, type: int4Type })),
-	primaryKey,
-	keys: [],
-	mutable: false
-})
-
 const relationHeadingOf = (r: GenRelation): Heading =>
 	Arr.map(r.columns, (c) => ({ name: c.name, type: c.type }))
 
@@ -382,7 +371,7 @@ export const noninjectiveKeyCaseGen: Gen<QueryCase> = map(
 		keepB: source.draw(boolean)
 	}),
 	({ rows, fn, keepB }) => {
-		const r = relation("R0", ["k", "b"], ["k"])
+		const r = integers("R0", ["k", "b"], ["k"])
 		const schema: GenSchema = { name: schemaName, relations: [r], closed: [], containments: [] }
 		const b = new DagBuilder(makeIdSupply())
 		const base = baseNode(b, r, [])
