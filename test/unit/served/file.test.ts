@@ -41,291 +41,220 @@
  * The oracle is the file the compile served, compared as the runtime reads it.
  */
 
-import { type Reached } from "@bjornpagen/testing/features"
-import { array, int } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Scratch } from "@bjornpagen/testing/resources"
-import { float, uuid } from "@bjornpagen/testing/values"
-import { Array as Arr, Effect } from "effect"
-import { documentDimensions } from "#test/support/fixtures/api/search.ts"
-import { caseSketchGen, resolveCase } from "#test/support/oracle/public/generate.ts"
-import { lawLevelGen } from "#test/support/oracle/public/laws.ts"
-import { changeSetSketchGen, resolveChangeSet } from "#test/support/oracle/write/changeset.ts"
-import { factsSketchGen, resolveFacts } from "#test/support/oracle/write/facts.ts"
-import { resolveSchema, schemaSketchGen } from "#test/support/oracle/write/schema.ts"
-import { pickFrom, pickGen } from "#test/support/pick.ts"
+import { Effect } from "effect"
 import {
 	type BoundFeature,
+	boundSituations,
+	boundSpace,
 	boundTrip,
 	type ChangeFeature,
+	changeSituations,
+	changeSpace,
 	changeTrip,
-	component,
 	type Feature,
-	float32Max,
-	loginTrip,
-	servedShape
+	loginSituations,
+	loginSpace,
+	loginTrip
 } from "#test/unit/served/file.fixtures.ts"
 
 /**
  * A served file reads back every drawn login's file as the runtime reads it, and no member is dropped unseen.
  *
- * Budget: its suite's count before the conversion (unit/served/file: 60 independent cases and 0 steered, Vitest at
- * grizzle 4ca3036a).
+ * A case is drawn whole before it runs, its login's roles included (file.fixtures.ts LoginCase), and every situation is
+ * aimed: a witness pending one draws a login serving every member over an ordered case under a law level with a hole
+ * in an unordered roster, which reaches them all (loginSpace).
  */
 export const aServedFileReadsBackEveryDrawnLoginsFileAsTheRuntimeReadsItAndNoMemberIsDroppedUnseen =
-	property.explore(
-		(source) =>
-			[
-				source.draw(caseSketchGen),
-				source.draw(lawLevelGen),
-				source.draw(int(0, 1_000_000))
-			] as const,
-		{
-			needs: { dir: Scratch.dir },
-			situations: [
-				"a shape shared",
-				"a file without its table refused",
-				"a table cut short refused",
-				"a read",
-				"a paged read",
-				"an attachment",
-				"a change",
-				"a roster with a hole",
-				"an unordered roster served",
-				"a dropped member that does not read back",
-				"a file a host reads that loads",
-				"a stale program named",
-				"a list holding a Map"
-			] satisfies ReadonlyArray<Reached<Feature>>,
-			check:
-				(resources, notes: Case<Feature>) =>
-				([sketch, level, pick]) =>
-					Effect.flatMap(resources.dir, (dir) =>
-						loginTrip(dir, notes.draw(resolveCase(sketch)), level, pick, notes.draw, notes.note)
-					).pipe(Effect.scoped, Effect.orDie),
-			oracle: {
-				kind: "specification",
-				name: "the file the compile served, compared as the runtime reads it"
+	property.explore(loginSpace, {
+		needs: { dir: Scratch.dir },
+		situations: loginSituations,
+		check: (resources, notes: Case<Feature>) => (loginCase) =>
+			Effect.flatMap(resources.dir, (dir) => loginTrip(dir, loginCase, notes.note)).pipe(
+				Effect.scoped,
+				Effect.orDie
+			),
+		oracle: {
+			kind: "specification",
+			name: "the file the compile served, compared as the runtime reads it"
+		},
+		budget: { floor: 15, steered: loginSituations.length },
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/served/file.test.ts#aServedFileReadsBackEveryDrawnLoginsFileAsTheRuntimeReadsItAndNoMemberIsDroppedUnseen:-:4.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.2.0.1.0.1.2.1.0.0.0.1.0.1.2.1.2.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.1.0.0.0.0.0.0.1.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.pa8.1.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0"
+				),
+				reason:
+					"a set operation every arm of which its own conditions prove empty died on the binder's refusal (bind.ts Body, 608be870's); it is an empty read, its first arm read `WHERE false` beside its placeholders (sql/bind.ts emptied, pruned)",
+				since: "2026-11-30"
+			}
+		],
+		kills: [
+			{
+				file: "packages/engine/src/served/json.ts",
+				original: '\tif (!isFormatOf("served", format)) {',
+				replacement: "\tif (false) {",
+				why: "A served file of no format, or of another, is read as this grizzle's; the format refusals fail."
 			},
-			budget: { floor: 15, steered: 0 },
-			kept: [
-				{
-					token: ReplayToken(
-						"test/unit/served/file.test.ts#aServedFileReadsBackEveryDrawnLoginsFileAsTheRuntimeReadsItAndNoMemberIsDroppedUnseen:-:4.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.2.0.1.0.1.2.1.0.0.0.1.0.1.2.1.2.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.1.0.0.0.0.0.0.1.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.pa8.1.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0"
-					),
-					reason:
-						"a set operation every arm of which its own conditions prove empty died on the binder's refusal (bind.ts Body, 608be870's); it is an empty read, its first arm read `WHERE false` beside its placeholders (sql/bind.ts emptied, pruned)",
-					since: "2026-11-30"
-				}
-			],
-			kills: [
-				{
-					file: "packages/engine/src/served/json.ts",
-					original: '\tif (!isFormatOf("served", format)) {',
-					replacement: "\tif (false) {",
-					why: "A served file of no format, or of another, is read as this grizzle's; the format refusals fail."
-				},
-				{
-					file: "packages/engine/src/served/json.ts",
-					original: `\t\t\tconst written = shareRepeated([new ServedWriter().record(members)], servedSharing)\n\t\t\tconst wire: RostersWire = Object.fromEntries(\n\t\t\t\tArray.from(rosters, ([roster, codes]) => [roster, rosterWire(codes)])\n\t\t\t)\n\t\t\tconst [root] = written.roots\n\t\t\treturn {\n\t\t\t\t...membersRecord(defined(root, "a served file's members")),`,
-					replacement: `\t\t\tconst unshared = new ServedWriter().record(members)\n\t\t\tconst written = shareRepeated([unshared], servedSharing)\n\t\t\tconst wire: RostersWire = Object.fromEntries(\n\t\t\t\tArray.from(rosters, ([roster, codes]) => [roster, rosterWire(codes)])\n\t\t\t)\n\t\t\tconst [root] = written.roots\n\t\t\treturn {\n\t\t\t\t...membersRecord(defined(root, "a served file's members")),\n\t\t\t\troles: defined(unshared["roles"], "the roles as the writer wrote them"),`,
-					why: "The file's roles are written as the writer wrote them, outside the table; each shape once fails."
-				},
-				{
-					file: "packages/engine/src/served/json.ts",
-					original: '\t\t\treturn { frame: "M", slots: entries.flatMap(entryOf) }',
-					replacement: "\t\t\treturn undefined",
-					why: "No Map is ever an entry of the table; each shape once fails."
-				},
-				{
-					file: "packages/engine/src/served/json.ts",
-					original: "\tif (!isList(shared)) {",
-					replacement: "\tif (shared === null) {",
-					why: "The reader iterates `shared` without reading it as a list; the table's refusal fails."
-				},
-				{
-					file: "packages/engine/src/served/json.ts",
-					original: `\t\t\t\t\t(String(Number(payload)) === payload ? this.#shared[Number(payload)] : undefined) ??\n\t\t\t\t\tunread(\n\t\t\t\t\t\twithin,\n\t\t\t\t\t\t\`a reference to an entry of the file's table read before it, one of \${this.#shared.length}, not ~\${tag}:\${payload}\`\n\t\t\t\t\t)`,
-					replacement: "\t\t\t\t\tthis.#shared[Number(payload)]",
-					why: "A reference is read as whatever the table holds at its index, an entry not read yet included; the table cut short is read rather than refused."
-				},
-				{
-					file: "packages/engine/src/served/json.ts",
-					original: '\t\t\t\treturn rosterOf(this.#handles, "unordered", payload, within)',
-					replacement: '\t\t\t\treturn rosterOf(this.#handles, "ordered", payload, within)',
-					why: "An unordered roster is read back as an ordered one, over its live handles in code order; the round trip fails."
-				},
-				{
-					file: "packages/engine/src/core/canonical.ts",
-					original: "\tvalue instanceof Map\n",
-					replacement: "\tfalse\n",
-					why: "The served file's equality reads a Map as outside the model, so two files of one Map differ at the first member holding one, and check names that member, not the stale program."
-				}
-			]
-		}
-	)
+			{
+				file: "packages/engine/src/served/json.ts",
+				original: `\t\t\tconst written = shareRepeated([new ServedWriter().record(members)], servedSharing)\n\t\t\tconst wire: RostersWire = Object.fromEntries(\n\t\t\t\tArray.from(rosters, ([roster, codes]) => [roster, rosterWire(codes)])\n\t\t\t)\n\t\t\tconst [root] = written.roots\n\t\t\treturn {\n\t\t\t\t...membersRecord(defined(root, "a served file's members")),`,
+				replacement: `\t\t\tconst unshared = new ServedWriter().record(members)\n\t\t\tconst written = shareRepeated([unshared], servedSharing)\n\t\t\tconst wire: RostersWire = Object.fromEntries(\n\t\t\t\tArray.from(rosters, ([roster, codes]) => [roster, rosterWire(codes)])\n\t\t\t)\n\t\t\tconst [root] = written.roots\n\t\t\treturn {\n\t\t\t\t...membersRecord(defined(root, "a served file's members")),\n\t\t\t\troles: defined(unshared["roles"], "the roles as the writer wrote them"),`,
+				why: "The file's roles are written as the writer wrote them, outside the table; each shape once fails."
+			},
+			{
+				file: "packages/engine/src/served/json.ts",
+				original: '\t\t\treturn { frame: "M", slots: entries.flatMap(entryOf) }',
+				replacement: "\t\t\treturn undefined",
+				why: "No Map is ever an entry of the table; each shape once fails."
+			},
+			{
+				file: "packages/engine/src/served/json.ts",
+				original: "\tif (!isList(shared)) {",
+				replacement: "\tif (shared === null) {",
+				why: "The reader iterates `shared` without reading it as a list; the table's refusal fails."
+			},
+			{
+				file: "packages/engine/src/served/json.ts",
+				original: `\t\t\t\t\t(String(Number(payload)) === payload ? this.#shared[Number(payload)] : undefined) ??\n\t\t\t\t\tunread(\n\t\t\t\t\t\twithin,\n\t\t\t\t\t\t\`a reference to an entry of the file's table read before it, one of \${this.#shared.length}, not ~\${tag}:\${payload}\`\n\t\t\t\t\t)`,
+				replacement: "\t\t\t\t\tthis.#shared[Number(payload)]",
+				why: "A reference is read as whatever the table holds at its index, an entry not read yet included; the table cut short is read rather than refused."
+			},
+			{
+				file: "packages/engine/src/served/json.ts",
+				original: '\t\t\t\treturn rosterOf(this.#handles, "unordered", payload, within)',
+				replacement: '\t\t\t\treturn rosterOf(this.#handles, "ordered", payload, within)',
+				why: "An unordered roster is read back as an ordered one, over its live handles in code order; the round trip fails."
+			},
+			{
+				file: "packages/engine/src/core/canonical.ts",
+				original: "\tvalue instanceof Map\n",
+				replacement: "\tfalse\n",
+				why: "The served file's equality reads a Map as outside the model, so two files of one Map differ at the first member holding one, and check names that member, not the stale program."
+			}
+		]
+	})
 
 /**
  * A served file reads back every served ChangeSet as the runtime reads it, and no member is dropped unseen.
  *
- * Budget: its suite's count before the conversion (unit/served/change: 60 independent cases and 16 steered, Vitest at
- * grizzle 4ca3036a).
+ * A case is drawn whole before it runs, its ChangeSet resolved (file.fixtures.ts ChangeCase), and every situation is
+ * aimed: a witness pending one serves the planted arm that reaches it (changeSpace).
  */
 export const aServedFileReadsBackEveryServedChangeSetAsTheRuntimeReadsItAndNoMemberIsDroppedUnseen =
-	property.explore(
-		(source) =>
-			[
-				source.draw(schemaSketchGen),
-				source.draw(pickGen),
-				source.draw(factsSketchGen(5)),
-				source.draw(changeSetSketchGen),
-				source.draw(int(0, 1_000_000))
-			] as const,
-		{
-			needs: { dir: Scratch.dir },
-			situations: [
-				"a shape shared",
-				"a file without its table refused",
-				"a table cut short refused",
-				"a served write",
-				"an array member",
-				"a query member",
-				"a read-back",
-				"more than one stratum",
-				"a dropped member that does not read back",
-				"a file a host reads that loads",
-				"a stale program named"
-			] satisfies ReadonlyArray<Reached<ChangeFeature>>,
-			check:
-				(resources, notes: Case<ChangeFeature>) =>
-				([schemaSketch, groupPick, factsSketch, changesSketch, pick]) =>
-					Effect.gen(function* () {
-						const schema = notes.draw(resolveSchema(schemaSketch))
-						const [first, ...rest] = Arr.filter(schema.groups, (g) => g.role === "drawn")
-						if (first === undefined) {
-							return
-						}
-						const group = pickFrom([first, ...rest], groupPick)
-						const c = notes.draw(
-							resolveChangeSet(group, resolveFacts(group, factsSketch), changesSketch)
-						)
-						const dir = yield* resources.dir
-						yield* changeTrip(dir, group, schema, servedShape(c), pick, notes.note)
-					}).pipe(Effect.scoped, Effect.orDie),
-			oracle: {
-				kind: "specification",
-				name: "the served change forms, compared as the runtime reads them"
-			},
-			budget: { floor: 15, steered: 16 },
-			kept: [],
-			kills: [
-				{
-					file: "packages/engine/src/served/json.ts",
-					original: `\t\t\tconst written = shareRepeated([new ServedWriter().record(members)], servedSharing)\n\t\t\tconst wire: RostersWire = Object.fromEntries(\n\t\t\t\tArray.from(rosters, ([roster, codes]) => [roster, rosterWire(codes)])\n\t\t\t)\n\t\t\tconst [root] = written.roots\n\t\t\treturn {\n\t\t\t\t...membersRecord(defined(root, "a served file's members")),`,
-					replacement: `\t\t\tconst unshared = new ServedWriter().record(members)\n\t\t\tconst written = shareRepeated([unshared], servedSharing)\n\t\t\tconst wire: RostersWire = Object.fromEntries(\n\t\t\t\tArray.from(rosters, ([roster, codes]) => [roster, rosterWire(codes)])\n\t\t\t)\n\t\t\tconst [root] = written.roots\n\t\t\treturn {\n\t\t\t\t...membersRecord(defined(root, "a served file's members")),\n\t\t\t\troles: defined(unshared["roles"], "the roles as the writer wrote them"),`,
-					why: "The file's roles are written as the writer wrote them, outside the table; each shape once fails."
-				},
-				{
-					file: "packages/engine/src/served/json.ts",
-					original: '\t\t\treturn { frame: "M", slots: entries.flatMap(entryOf) }',
-					replacement: "\t\t\treturn undefined",
-					why: "No Map is ever an entry of the table; each shape once fails."
-				},
-				{
-					file: "packages/engine/src/served/json.ts",
-					original: "\tif (!isList(shared)) {",
-					replacement: "\tif (shared === null) {",
-					why: "The reader iterates `shared` without reading it as a list; the table's refusal fails."
-				},
-				{
-					file: "packages/engine/src/served/json.ts",
-					original: `\t\t\t\t\t(String(Number(payload)) === payload ? this.#shared[Number(payload)] : undefined) ??\n\t\t\t\t\tunread(\n\t\t\t\t\t\twithin,\n\t\t\t\t\t\t\`a reference to an entry of the file's table read before it, one of \${this.#shared.length}, not ~\${tag}:\${payload}\`\n\t\t\t\t\t)`,
-					replacement: "\t\t\t\t\tthis.#shared[Number(payload)]",
-					why: "A reference is read as whatever the table holds at its index, an entry not read yet included; the table cut short is read rather than refused."
+	property.explore(changeSpace, {
+		needs: { dir: Scratch.dir },
+		situations: changeSituations,
+		check: (resources, notes: Case<ChangeFeature>) => (changeCase) =>
+			Effect.gen(function* () {
+				if (changeCase.kind === "none") {
+					return
 				}
-			]
-		}
-	)
+				const dir = yield* resources.dir
+				yield* changeTrip(
+					dir,
+					changeCase.group,
+					changeCase.schema,
+					changeCase.c,
+					changeCase.pick,
+					notes.note
+				)
+			}).pipe(Effect.scoped, Effect.orDie),
+		oracle: {
+			kind: "specification",
+			name: "the served change forms, compared as the runtime reads them"
+		},
+		budget: { floor: 15, steered: changeSituations.length },
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/served/json.ts",
+				original: `\t\t\tconst written = shareRepeated([new ServedWriter().record(members)], servedSharing)\n\t\t\tconst wire: RostersWire = Object.fromEntries(\n\t\t\t\tArray.from(rosters, ([roster, codes]) => [roster, rosterWire(codes)])\n\t\t\t)\n\t\t\tconst [root] = written.roots\n\t\t\treturn {\n\t\t\t\t...membersRecord(defined(root, "a served file's members")),`,
+				replacement: `\t\t\tconst unshared = new ServedWriter().record(members)\n\t\t\tconst written = shareRepeated([unshared], servedSharing)\n\t\t\tconst wire: RostersWire = Object.fromEntries(\n\t\t\t\tArray.from(rosters, ([roster, codes]) => [roster, rosterWire(codes)])\n\t\t\t)\n\t\t\tconst [root] = written.roots\n\t\t\treturn {\n\t\t\t\t...membersRecord(defined(root, "a served file's members")),\n\t\t\t\troles: defined(unshared["roles"], "the roles as the writer wrote them"),`,
+				why: "The file's roles are written as the writer wrote them, outside the table; each shape once fails."
+			},
+			{
+				file: "packages/engine/src/served/json.ts",
+				original: '\t\t\treturn { frame: "M", slots: entries.flatMap(entryOf) }',
+				replacement: "\t\t\treturn undefined",
+				why: "No Map is ever an entry of the table; each shape once fails."
+			},
+			{
+				file: "packages/engine/src/served/json.ts",
+				original: "\tif (!isList(shared)) {",
+				replacement: "\tif (shared === null) {",
+				why: "The reader iterates `shared` without reading it as a list; the table's refusal fails."
+			},
+			{
+				file: "packages/engine/src/served/json.ts",
+				original: `\t\t\t\t\t(String(Number(payload)) === payload ? this.#shared[Number(payload)] : undefined) ??\n\t\t\t\t\tunread(\n\t\t\t\t\t\twithin,\n\t\t\t\t\t\t\`a reference to an entry of the file's table read before it, one of \${this.#shared.length}, not ~\${tag}:\${payload}\`\n\t\t\t\t\t)`,
+				replacement: "\t\t\t\t\tthis.#shared[Number(payload)]",
+				why: "A reference is read as whatever the table holds at its index, an entry not read yet included; the table cut short is read rather than refused."
+			}
+		]
+	})
 
 /**
  * A served file reads back every vector a served ChangeSet binds bit for bit as it was bound, and refuses one that is
  * not finite by name.
  *
- * Budget: its suite's count before the conversion (unit/served/bound-vector: 60 independent cases and 16 steered,
- * Vitest at grizzle 4ca3036a).
+ * Every situation is aimed: a witness pending one binds a vector constructed to reach it (boundSpace).
  */
 export const aServedFileReadsBackEveryVectorAServedChangeSetBindsBitForBitAsItWasBoundAndRefusesOneThatIsNotFiniteByName =
-	property.explore(
-		(source) =>
-			[
-				source.draw(array(component, { min: documentDimensions, max: documentDimensions })),
-				source.draw(int(0, documentDimensions - 1)),
-				source.draw(float(-float32Max, float32Max)),
-				source.draw(int(0, 1_000_000)),
-				source.draw(uuid(4))
-			] as const,
-		{
-			needs: { dir: Scratch.dir },
-			situations: [
-				"a vector served bit for bit",
-				"a vector component of -0",
-				"a vector written after it was bound",
-				"a vector that is not finite refused",
-				"a vector not finite when bound and finite after",
-				"a dropped member that does not read back",
-				"a file a host reads that loads"
-			] satisfies ReadonlyArray<Reached<BoundFeature>>,
-			check:
-				(resources, notes: Case<BoundFeature>) =>
-				([components, at, later, pick, account]) =>
-					Effect.flatMap(resources.dir, (dir) =>
-						boundTrip(dir, components, at, later, pick, account, notes.note)
-					).pipe(Effect.scoped, Effect.orDie),
-			oracle: {
-				kind: "specification",
-				name: "the vector bound, bit for bit with -0 as 0, or its refusal by name where it is not finite"
+	property.explore(boundSpace, {
+		needs: { dir: Scratch.dir },
+		situations: boundSituations,
+		check:
+			(resources, notes: Case<BoundFeature>) =>
+			([components, at, later, pick, account]) =>
+				Effect.flatMap(resources.dir, (dir) =>
+					boundTrip(dir, components, at, later, pick, account, notes.note)
+				).pipe(Effect.scoped, Effect.orDie),
+		oracle: {
+			kind: "specification",
+			name: "the vector bound, bit for bit with -0 as 0, or its refusal by name where it is not finite"
+		},
+		budget: { floor: 15, steered: boundSituations.length },
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/served/file.test.ts#aServedFileReadsBackEveryVectorAServedChangeSetBindsBitForBitAsItWasBoundAndRefusesOneThatIsNotFiniteByName:-:2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason: "a vector bound with NaN and written finite after: its bind read it with no text",
+				since: "2026-11-10"
+			}
+		],
+		kills: [
+			{
+				file: "packages/engine/src/served/json.ts",
+				original: `\t\t\tconst written = shareRepeated([new ServedWriter().record(members)], servedSharing)\n\t\t\tconst wire: RostersWire = Object.fromEntries(\n\t\t\t\tArray.from(rosters, ([roster, codes]) => [roster, rosterWire(codes)])\n\t\t\t)\n\t\t\tconst [root] = written.roots\n\t\t\treturn {\n\t\t\t\t...membersRecord(defined(root, "a served file's members")),`,
+				replacement: `\t\t\tconst unshared = new ServedWriter().record(members)\n\t\t\tconst written = shareRepeated([unshared], servedSharing)\n\t\t\tconst wire: RostersWire = Object.fromEntries(\n\t\t\t\tArray.from(rosters, ([roster, codes]) => [roster, rosterWire(codes)])\n\t\t\t)\n\t\t\tconst [root] = written.roots\n\t\t\treturn {\n\t\t\t\t...membersRecord(defined(root, "a served file's members")),\n\t\t\t\troles: defined(unshared["roles"], "the roles as the writer wrote them"),`,
+				why: "The file's roles are written as the writer wrote them, outside the table; each shape once fails."
 			},
-			budget: { floor: 15, steered: 16 },
-			kept: [
-				{
-					token: ReplayToken(
-						"test/unit/served/file.test.ts#aServedFileReadsBackEveryVectorAServedChangeSetBindsBitForBitAsItWasBoundAndRefusesOneThatIsNotFiniteByName:-:2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
-					),
-					reason: "a vector bound with NaN and written finite after: its bind read it with no text",
-					since: "2026-11-10"
-				}
-			],
-			kills: [
-				{
-					file: "packages/engine/src/served/json.ts",
-					original: `\t\t\tconst written = shareRepeated([new ServedWriter().record(members)], servedSharing)\n\t\t\tconst wire: RostersWire = Object.fromEntries(\n\t\t\t\tArray.from(rosters, ([roster, codes]) => [roster, rosterWire(codes)])\n\t\t\t)\n\t\t\tconst [root] = written.roots\n\t\t\treturn {\n\t\t\t\t...membersRecord(defined(root, "a served file's members")),`,
-					replacement: `\t\t\tconst unshared = new ServedWriter().record(members)\n\t\t\tconst written = shareRepeated([unshared], servedSharing)\n\t\t\tconst wire: RostersWire = Object.fromEntries(\n\t\t\t\tArray.from(rosters, ([roster, codes]) => [roster, rosterWire(codes)])\n\t\t\t)\n\t\t\tconst [root] = written.roots\n\t\t\treturn {\n\t\t\t\t...membersRecord(defined(root, "a served file's members")),\n\t\t\t\troles: defined(unshared["roles"], "the roles as the writer wrote them"),`,
-					why: "The file's roles are written as the writer wrote them, outside the table; each shape once fails."
-				},
-				{
-					file: "packages/engine/src/served/json.ts",
-					original: '\t\t\treturn { frame: "M", slots: entries.flatMap(entryOf) }',
-					replacement: "\t\t\treturn undefined",
-					why: "No Map is ever an entry of the table; each shape once fails."
-				},
-				{
-					file: "packages/engine/src/served/json.ts",
-					original: "\tif (!isList(shared)) {",
-					replacement: "\tif (shared === null) {",
-					why: "The reader iterates `shared` without reading it as a list; the table's refusal fails."
-				},
-				{
-					file: "packages/engine/src/served/json.ts",
-					original: `\t\t\t\t\t(String(Number(payload)) === payload ? this.#shared[Number(payload)] : undefined) ??\n\t\t\t\t\tunread(\n\t\t\t\t\t\twithin,\n\t\t\t\t\t\t\`a reference to an entry of the file's table read before it, one of \${this.#shared.length}, not ~\${tag}:\${payload}\`\n\t\t\t\t\t)`,
-					replacement: "\t\t\t\t\tthis.#shared[Number(payload)]",
-					why: "A reference is read as whatever the table holds at its index, an entry not read yet included; the table cut short is read rather than refused."
-				},
-				{
-					file: "packages/engine/src/write/program/compile.ts",
-					original: '\tb.statements.length === 0 ? "own" : "write"',
-					replacement: '\t"write"',
-					why: "A ChangeSet of reads alone lowers its read-back to admit nothing, as one after a statement of its write's own, so its flight holds no statement that admits its caller parameters and its compile dies an internal invariant (write/program/admission.ts readBackAdmitted), as the vector ChangeSet's did since PLANONCE folded the admission into the flight."
-				}
-			]
-		}
-	)
+			{
+				file: "packages/engine/src/served/json.ts",
+				original: '\t\t\treturn { frame: "M", slots: entries.flatMap(entryOf) }',
+				replacement: "\t\t\treturn undefined",
+				why: "No Map is ever an entry of the table; each shape once fails."
+			},
+			{
+				file: "packages/engine/src/served/json.ts",
+				original: "\tif (!isList(shared)) {",
+				replacement: "\tif (shared === null) {",
+				why: "The reader iterates `shared` without reading it as a list; the table's refusal fails."
+			},
+			{
+				file: "packages/engine/src/served/json.ts",
+				original: `\t\t\t\t\t(String(Number(payload)) === payload ? this.#shared[Number(payload)] : undefined) ??\n\t\t\t\t\tunread(\n\t\t\t\t\t\twithin,\n\t\t\t\t\t\t\`a reference to an entry of the file's table read before it, one of \${this.#shared.length}, not ~\${tag}:\${payload}\`\n\t\t\t\t\t)`,
+				replacement: "\t\t\t\t\tthis.#shared[Number(payload)]",
+				why: "A reference is read as whatever the table holds at its index, an entry not read yet included; the table cut short is read rather than refused."
+			},
+			{
+				file: "packages/engine/src/write/program/compile.ts",
+				original: '\tb.statements.length === 0 ? "own" : "write"',
+				replacement: '\t"write"',
+				why: "A ChangeSet of reads alone lowers its read-back to admit nothing, as one after a statement of its write's own, so its flight holds no statement that admits its caller parameters and its compile dies an internal invariant (write/program/admission.ts readBackAdmitted), as the vector ChangeSet's did since PLANONCE folded the admission into the flight."
+			}
+		]
+	})

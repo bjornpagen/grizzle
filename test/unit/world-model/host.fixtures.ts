@@ -1,6 +1,8 @@
 /** What the properties of host.test.ts read: its spaces, models and helpers. */
 
 import {
+	type Aimed,
+	aimed,
 	array,
 	constant,
 	element,
@@ -659,7 +661,8 @@ interface HostCase {
 	readonly session: ContextFacts
 }
 
-export const caseGen: Gen<HostCase> = (source) => {
+/** Any host case: drawn rules or a union shape, a reality holding what the shape selects, and a session. */
+const drawnCases: Gen<HostCase> = (source) => {
 	const shape = source.draw(
 		oneOf([map(rulesGen, (rules): Shape => ({ kind: "drawn", rules })), unionShape])
 	)
@@ -669,6 +672,272 @@ export const caseGen: Gen<HostCase> = (source) => {
 		session: source.draw(sessionGen)
 	}
 }
+
+/** A variable named after a field, as a constructed rule binds it. */
+const fieldVar = (name: string): Term => ({ kind: "var", name })
+
+/** The session's subject, as a rule's field reads it. */
+const sessionSub: Term = { kind: "context", context: "Session", field: "sub" }
+
+/** An occurrence of `source` binding each of `fields` to its term. */
+const occurrence = (source: Source, fields: Readonly<Record<string, Term>>): Occurrence => ({
+	source,
+	fields
+})
+
+/** A rule of `matches` alone, its head the terms `head` names. */
+const plainRule = (
+	matches: Arr.NonEmptyReadonlyArray<Occurrence>,
+	head: Readonly<Record<string, Term>>
+): Rule => ({ matches, negations: [], comparisons: [], head })
+
+/** A reality with `relation`'s facts `held` added, each once, and `dropped` taken away. */
+const adjusted = (
+	reality: HostState,
+	relation: string,
+	held: ReadonlyArray<HostFact>,
+	dropped: ReadonlyArray<HostFact>
+): HostState => {
+	const same = (f: HostFact) => (g: HostFact) => sameIdentity(factKey(g), factKey(f))
+	const kept = Arr.filter(reality.get(relation) ?? [], (f) => !Arr.some(dropped, same(f)))
+	const added = Arr.filter(held, (f) => !Arr.some(kept, same(f)))
+	return new Map([...reality, [relation, [...kept, ...added]] as const])
+}
+
+/** A drawn ordinary relation, a drawn fact of it, and a second fact of it apart from the first. */
+const twoFacts: Gen<readonly [string, HostFact, HostFact]> = (source) => {
+	const relation = source.draw(element(ordinaryNames))
+	const all = allFactsOf(relation)
+	const first = source.draw(element(all))
+	const others = Arr.filter(all, (f) => !sameIdentity(factKey(f), factKey(first)))
+	return [
+		relation,
+		first,
+		source.draw(element(knownNonEmpty(others, `a second fact of ${relation}`)))
+	]
+}
+
+/** A case of rules `rules` over a drawn reality adjusted by `adjust`, under the session `session` draws. */
+const caseOf =
+	(
+		rules: Arr.NonEmptyReadonlyArray<Rule>,
+		adjust: (reality: HostState) => HostState,
+		session: Gen<ContextFacts>
+	): Gen<HostCase> =>
+	(source) => ({
+		shape: { kind: "drawn", rules },
+		reality: adjust(source.draw(realityGen)),
+		session: source.draw(session)
+	})
+
+/**
+ * A rule selecting one fact of an ordinary relation, over a reality holding it, `apart` (none, or a second fact of the
+ * relation held beside it), or not holding it: one row, a comparison that filters, or no rows.
+ */
+const selectedCase =
+	(reality: "held" | "apart" | "absent"): Gen<HostCase> =>
+	(source) => {
+		const [relation, fact, other] = source.draw(twoFacts)
+		const held = reality === "held" ? [fact] : reality === "apart" ? [fact, other] : []
+		return source.draw(
+			caseOf(
+				[selecting(relation, fact)],
+				(r) => adjusted(r, relation, held, reality === "absent" ? [fact] : []),
+				sessionGen
+			)
+		)
+	}
+
+/** The ordinary relations' fields of an ordered kind, each a field a rule compares by `<`. */
+const orderedFields: Arr.NonEmptyReadonlyArray<readonly [string, string]> = [
+	["Org", "plan"],
+	["Doc", "words"],
+	["Note", "no"]
+]
+
+/** Every field of `relation` bound to the variable named after it. */
+const everyField = (relation: string): Readonly<Record<string, Term>> =>
+	Rec.fromEntries(Arr.map(Rec.keys(kindsOf(relation)), (f) => [f, fieldVar(f)] as const))
+
+/**
+ * A rule reading an ordinary relation's every field and comparing one ordered field below a held fact's value there:
+ * the comparison takes the fact away, so it filters, by its order alone.
+ */
+const orderFilteredCase: Gen<HostCase> = (source) => {
+	const [relation, field] = source.draw(element(orderedFields))
+	const fact = source.draw(element(allFactsOf(relation)))
+	return source.draw(
+		caseOf(
+			[
+				{
+					...plainRule([occurrence({ kind: "ordinary", name: relation }, everyField(relation))], {
+						h0: fieldVar(field)
+					}),
+					comparisons: [
+						{
+							left: fieldVar(field),
+							op: "<",
+							right: { kind: "literal", value: fieldValue(fact, field) }
+						}
+					]
+				}
+			],
+			(r) => adjusted(r, relation, [fact], []),
+			sessionGen
+		)
+	)
+}
+
+/** A rule reading an ordinary relation's every field and negating the same occurrence: no row survives a held fact. */
+const negationFilteredCase: Gen<HostCase> = (source) => {
+	const [relation, fact] = source.draw(twoFacts)
+	const read = occurrence({ kind: "ordinary", name: relation }, everyField(relation))
+	return source.draw(
+		caseOf(
+			[
+				{
+					...plainRule([read], {
+						h0: fieldVar(Arr.headNonEmpty(knownNonEmpty(Rec.keys(kindsOf(relation)), "a field")))
+					}),
+					negations: [[read]]
+				}
+			],
+			(r) => adjusted(r, relation, [fact], []),
+			sessionGen
+		)
+	)
+}
+
+/** A session holding the Session context's fact, and one holding none of it, each with its tenant as drawn. */
+const withSession = (held: boolean): Gen<ContextFacts> =>
+	map(sessionGen, (session) => {
+		const rest = Rec.remove(session, "Session")
+		return held ? { ...rest, Session: { sub: Arr.headNonEmpty(pools.sub) } } : rest
+	})
+
+/** Doc read at its id, bound to the variable doc0. */
+const docRead = occurrence({ kind: "ordinary", name: "Doc" }, { id: fieldVar("doc0") })
+
+/**
+ * The cases that reach each feature on every draw: a selected fact held (rows, an ordinary source), held beside another
+ * (a comparison that filters), or absent (no rows); Tier read (the closed source); Session read (a context source);
+ * Doc joined to its shares by its id (a join); Doc's ids without a share and a note of the document (a negated
+ * conjunction), or without a share of the session's subject (a negation reading a context); the shares of the
+ * session's subject, under a session holding it and one holding none; a negated occurrence of the read itself; a
+ * comparison below a held fact's ordered field; and a union of two rules each selecting a fact the other does not.
+ */
+const caseAt = (feature: HostFeature): Gen<HostCase> => {
+	switch (feature) {
+		case "an ordinary source":
+		case "rows":
+			return selectedCase("held")
+		case "no rows":
+			return selectedCase("absent")
+		case "a comparison that filters":
+			return selectedCase("apart")
+		case "the closed source":
+			return caseOf(
+				[
+					plainRule([occurrence({ kind: "closed", name: "Tier" }, { id: fieldVar("tier0") })], {
+						h0: fieldVar("tier0")
+					})
+				],
+				(r) => r,
+				sessionGen
+			)
+		case "a context source":
+			return caseOf(
+				[
+					plainRule([occurrence({ kind: "context", name: "Session" }, { sub: fieldVar("sub0") })], {
+						h0: fieldVar("sub0")
+					})
+				],
+				(r) => r,
+				sessionGen
+			)
+		case "a join":
+			return caseOf(
+				[
+					plainRule(
+						[docRead, occurrence({ kind: "ordinary", name: "Share" }, { doc: fieldVar("doc0") })],
+						{ h0: fieldVar("doc0") }
+					)
+				],
+				(r) => r,
+				sessionGen
+			)
+		case "a negated conjunction":
+			return caseOf(
+				[
+					{
+						...plainRule([docRead], { h0: fieldVar("doc0") }),
+						negations: [
+							[
+								occurrence({ kind: "ordinary", name: "Share" }, { doc: fieldVar("doc0") }),
+								occurrence({ kind: "ordinary", name: "Note" }, { doc: fieldVar("doc0") })
+							]
+						]
+					}
+				],
+				(r) => r,
+				sessionGen
+			)
+		case "a negation reading a context":
+			return caseOf(
+				[
+					{
+						...plainRule([docRead], { h0: fieldVar("doc0") }),
+						negations: [
+							[
+								occurrence(
+									{ kind: "ordinary", name: "Share" },
+									{ doc: fieldVar("doc0"), user: sessionSub }
+								)
+							]
+						]
+					}
+				],
+				(r) => r,
+				sessionGen
+			)
+		case "a context read with its fact":
+		case "a context read without its fact":
+			return caseOf(
+				[
+					plainRule(
+						[
+							occurrence(
+								{ kind: "ordinary", name: "Share" },
+								{ doc: fieldVar("doc0"), user: sessionSub }
+							)
+						],
+						{ h0: fieldVar("doc0") }
+					)
+				],
+				(r) => r,
+				withSession(feature === "a context read with its fact")
+			)
+		case "a negation that filters":
+			return negationFilteredCase
+		case "an order comparison that filters":
+			return orderFilteredCase
+		case "a union both rules feed":
+			return (source) => {
+				const shape = source.draw(unionShape)
+				return {
+					shape,
+					reality: withShape(source.draw(realityGen), shape),
+					session: source.draw(sessionGen)
+				}
+			}
+	}
+}
+
+/** Host cases, aimed at each feature by a case constructed to reach it (caseAt). */
+export const caseGen: Aimed<HostCase, HostFeature> = aimed(
+	drawnCases,
+	Arr.map(situations, (feature) => [feature, caseAt(feature)] as const)
+)
 
 /** What the membership property draws: a reality and a session. */
 export const worldGen: Gen<Omit<HostCase, "shape">> = (source) => ({

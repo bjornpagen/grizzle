@@ -46,6 +46,7 @@ import {
 	boxGen,
 	type Feature,
 	judgesOf,
+	programSituations,
 	programs,
 	storedOfBox
 } from "#test/unit/support/families.fixtures.ts"
@@ -146,50 +147,13 @@ export const theFamilyLoweringHoldsExactlyTheTheoremEachPartByItsOwnConstraints 
  * Family programs commit lawful mutations to their families, refuse breaking ones and misordered shrinks, and never
  * commit a breach.
  *
- * Budget: its suite's count before the conversion (unit/support/families/programs: 300 independent cases and 0
- * steered, Vitest at grizzle 4ca3036a). At those counts its required situations went unreached at TEST_SEED=1 (counted
- * → a misordered shrink; toolchain-test run of 2026-11-16 08:21Z), so its steered phase keeps the runner's cap of 200,
- * which it stops short of once every situation is reached.
+ * Every situation is aimed: a witness pending one runs the program that reaches it, its families and its first step
+ * built for it (families.fixtures.ts programAt), so its steered phase takes one case per situation.
  */
 export const familyProgramsCommitLawfulMutationsToTheirFamiliesRefuseBreakingOnesAndMisorderedShrinksAndNeverCommitABreach =
 	property.explore(programs, {
 		needs: {},
-		situations: [
-			"ordered",
-			"counted",
-			"form create",
-			"form append",
-			"form remove",
-			"form insert-at",
-			"form swap",
-			"form replace",
-			"form drop",
-			"form count-edit",
-			"form beyond",
-			"form gap",
-			"form twice",
-			"form orphan",
-			"form misorder",
-			"committed",
-			"refused at a statement",
-			"refused at commit",
-			"refused by identity",
-			"refused by key",
-			"refused by holding",
-			"refused by last",
-			"refused by closure",
-			"a misordered shrink",
-			"a misorder that commits",
-			"a successor before its predecessor",
-			"an empty family",
-			"a long family",
-			["ordered", "form remove"],
-			["counted", "form remove"],
-			["ordered", "refused by closure"],
-			["counted", "refused by closure"],
-			["ordered", "a misordered shrink"],
-			["counted", "a misordered shrink"]
-		] satisfies ReadonlyArray<Reached<Feature>>,
+		situations: programSituations,
 		check: (_, c: Case<Feature>) => (p) =>
 			Effect.gen(function* () {
 				c.note(p.shape)
@@ -209,7 +173,7 @@ export const familyProgramsCommitLawfulMutationsToTheirFamiliesRefuseBreakingOne
 			kind: "specification",
 			name: "the theorem read from every state a program's statements leave, and each mutation form's claim"
 		},
-		budget: { floor: 75, steered: 200 },
+		budget: { floor: 75, steered: programSituations.length },
 		kept: [],
 		kills: [
 			{

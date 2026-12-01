@@ -64,8 +64,10 @@ import {
  * The worlds model's host semantics evaluates every drawn rule set as the reference evaluates the query an application
  * builds from it.
  *
- * Budget: its suite's count before the conversion (unit/world-model/host: 200 independent cases and 64 steered, Vitest
- * at grizzle 4ca3036a).
+ * Every feature is aimed (host.fixtures.ts caseAt): a witness pending one draws rules, a reality and a session
+ * constructed to reach it, so its steered phase takes one case per feature. Each feature stays the host's own reading
+ * of the drawn case (featuresOf), a function of the rules, the reality and the session alone, which no answer of the
+ * reference or of the builder decides.
  */
 export const theWorldsModelsHostSemanticsEvaluatesEveryDrawnRuleSetAsTheReferenceEvaluatesTheQueryAnApplicationBuildsFromIt =
 	property.explore(caseGen, {
@@ -99,7 +101,7 @@ export const theWorldsModelsHostSemanticsEvaluatesEveryDrawnRuleSetAsTheReferenc
 			kind: "second-implementation",
 			name: "the reference evaluator over the checked DAG of the query an application builds from the rules"
 		},
-		budget: { floor: 50, steered: 64 },
+		budget: { floor: 50, steered: situations.length },
 		kept: [],
 		kills: [
 			{

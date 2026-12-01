@@ -31,10 +31,10 @@ export const situations: Arr.NonEmptyReadonlyArray<CompileFeature> = [
 	...additions
 ]
 
-/** What a case writes under: a drawn installation, or the addition it aims at. */
+/** What a case writes under: a drawn installation, or the situation it aims at. */
 type CompileSketch =
 	| Readonly<{ kind: "drawn"; install: InstallSpec }>
-	| Readonly<{ kind: "aimed"; addition: AdditionFeature }>
+	| Readonly<{ kind: "aimed"; aim: CompileFeature }>
 
 /** The sketch of a case writing under a drawn installation of the documents base. */
 const drawnSketchGen: Gen<CompileSketch> = map(installGen(docsBase), (install): CompileSketch => ({
@@ -43,15 +43,12 @@ const drawnSketchGen: Gen<CompileSketch> = map(installGen(docsBase), (install): 
 }))
 
 /**
- * A case's sketch: a drawn installation; and where a witness's turn aims at an addition no witness reached yet, that
- * addition, which the case aims its action at.
+ * A case's sketch: a drawn installation; and where a witness's turn aims at a situation no witness reached yet, that
+ * situation, which the case aims its action at.
  */
 export const sketchSpace: Aimed<CompileSketch, CompileFeature> = aimed(
 	drawnSketchGen,
-	Arr.map(
-		additions,
-		(addition) => [addition, constant<CompileSketch>({ kind: "aimed", addition })] as const
-	)
+	Arr.map(situations, (aim) => [aim, constant<CompileSketch>({ kind: "aimed", aim })] as const)
 )
 
 /**
@@ -67,7 +64,7 @@ export const installOf = (sketch: CompileSketch): InstallSpec => {
 	}
 }
 
-/** The weights a case's action is drawn under: `weights`, aimed for an aimed case at the addition it aims at. */
+/** The weights a case's action is drawn under: `weights`, aimed for an aimed case at the situation it aims at. */
 export const aimedWeights = (sketch: CompileSketch, weights: Weights): Weights => {
 	switch (sketch.kind) {
 		case "drawn":
@@ -77,8 +74,8 @@ export const aimedWeights = (sketch: CompileSketch, weights: Weights): Weights =
 				...weights,
 				aims: {
 					kind: "every",
-					features: [sketch.addition],
-					read: compiledAdditions,
+					features: [sketch.aim],
+					read: compileFeatures,
 					worth: everyActionWorth,
 					scope: defaultScope
 				}
@@ -86,13 +83,20 @@ export const aimedWeights = (sketch: CompileSketch, weights: Weights): Weights =
 	}
 }
 
-/** What an apply notes where the model admits it past its compile: its additions (features.ts additionsOf). */
-const compiledAdditions =
+/**
+ * What an apply notes of an outcome the model allows it, as the property notes it: `compiled` and its additions
+ * (features.ts additionsOf) where the model admits it past its compile, `compile-refused` where it refuses it there.
+ */
+const compileFeatures =
 	(state: ModelState, action: Action) =>
-	({ observation }: Allowed): ReadonlyArray<string> =>
-		action.kind === "apply" && observation.kind !== "compile-refused"
-			? additionsOf(state, action)
-			: []
+	({ observation }: Allowed): ReadonlyArray<CompileFeature> => {
+		if (action.kind !== "apply") {
+			return []
+		}
+		return observation.kind === "compile-refused"
+			? ["compile-refused"]
+			: ["compiled", ...additionsOf(state, action)]
+	}
 
 /** A compile's refusal; none when it compiles. */
 export const refusalOf = <A, E>(compiled: Engine.Result<A, E>): E | undefined =>

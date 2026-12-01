@@ -11,8 +11,10 @@
  *
  * Every refusal over a write the model admits fails here, whatever its kind, so a description the compiler builds for
  * itself and then refuses is caught on every seed of the unit tier. Required: both verdicts, and the additions the
- * model admits, through a query entry and written whole. A witness whose turn aims at an addition no witness reached
- * yet writes under the documents base's README-shaped worlds, its action aimed at it (sketchSpace).
+ * model admits, through a query entry and written whole. A witness whose turn aims at a situation no witness reached
+ * yet writes under the documents base's README-shaped worlds, its action aimed at it (sketchSpace): the exhaustive box
+ * offers an apply the model admits past its compile, one it refuses there, and one of each addition, so the aimed draw
+ * takes one (generate/weights.ts Aims `every`).
  *
  * The oracle is a second implementation: the worlds model's compile rules against grizzle's compile of the write the
  * executor serves.
@@ -51,8 +53,7 @@ import {
 /**
  * The worlds model's compile rules compile a write exactly where the model admits it past its compile.
  *
- * Budget: its suite's count before the conversion (unit/world-model/compile: 80 independent cases and 16 steered,
- * Vitest at grizzle 4ca3036a).
+ * Every situation is aimed (sketchSpace), so its steered phase takes one case per situation.
  */
 export const theWorldsModelsCompileRulesCompileAWriteExactlyWhereTheModelAdmitsItPastItsCompile =
 	property.explore(sketchSpace, {
@@ -129,7 +130,7 @@ export const theWorldsModelsCompileRulesCompileAWriteExactlyWhereTheModelAdmitsI
 			kind: "second-implementation",
 			name: "the worlds model's compile rules, against grizzle's served compile of the write"
 		},
-		budget: { floor: 20, steered: 16 },
+		budget: { floor: 20, steered: situations.length },
 		kept: [
 			{
 				token: ReplayToken(

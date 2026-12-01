@@ -3,11 +3,21 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
-import { assert } from "@bjornpagen/testing/assert"
-import { constant, element, type Gen, oneOf } from "@bjornpagen/testing/gen"
+import { assert, defined } from "@bjornpagen/testing/assert"
+import {
+	type Aimed,
+	aimed,
+	array,
+	constant,
+	element,
+	type Gen,
+	int,
+	map,
+	oneOf
+} from "@bjornpagen/testing/gen"
 import { agree, exact, set, structuralHash } from "@bjornpagen/testing/oracle"
 import type { ScratchDir } from "@bjornpagen/testing/resources"
-import { float } from "@bjornpagen/testing/values"
+import { float, uuid } from "@bjornpagen/testing/values"
 import {
 	Result as Answered,
 	Array as Arr,
@@ -16,6 +26,7 @@ import {
 	FileSystem,
 	Formatter,
 	Layer,
+	Option,
 	Record as Rec,
 	String as Str
 } from "effect"
@@ -36,25 +47,48 @@ import type { UnservedMember } from "#compiler/served/unserved.ts"
 import { changeSetOver } from "#compiler/write/changeset/value.ts"
 import { artifactRefusal, failed } from "#test/support/assert.ts"
 import { joined, jsonOf } from "#test/support/chunked.ts"
-import { Search, scoredDocuments } from "#test/support/fixtures/api/search.ts"
+import { documentDimensions, Search, scoredDocuments } from "#test/support/fixtures/api/search.ts"
 import { offlineDecoders, servedSourcedLayer } from "#test/support/live-layer.ts"
-import type { LawLevel } from "#test/support/oracle/public/laws.ts"
+import {
+	type CaseSketch,
+	caseSketchGen,
+	orderedCaseSketchGen,
+	resolveCase
+} from "#test/support/oracle/public/generate.ts"
+import { type LawLevel, lawLevelGen } from "#test/support/oracle/public/laws.ts"
 import { printCase } from "#test/support/oracle/public/print.ts"
 import type { ProgramCase } from "#test/support/oracle/public/program.ts"
 import {
 	buildChangeSet,
+	changeSetSketchGen,
+	type PlantedArm,
+	plantedChangeSet,
 	printChangeSet,
+	resolveChangeSet,
 	type WChangeSet
 } from "#test/support/oracle/write/changeset.ts"
+import { factsSketchGen, resolveFacts } from "#test/support/oracle/write/facts.ts"
 import {
 	buildWSchema,
 	printGroup,
+	resolveSchema,
+	type SchemaSketch,
+	schemaSketchGen,
 	type WGroup,
 	type WSchema
 } from "#test/support/oracle/write/schema.ts"
 import { clusterPool } from "#test/support/pg.ts"
 import { offlineConnection } from "#test/support/pg/cli/support.ts"
-import { compiledLogin, drawnLogin, drawnSchema, loginGen } from "#test/support/served-login.ts"
+import { pickFrom, pickGen } from "#test/support/pick.ts"
+import {
+	compiledLogin,
+	type DrawnSchema,
+	drawnLogin,
+	drawnSchema,
+	loginGen,
+	pagedLoginGen,
+	type RoleShape
+} from "#test/support/served-login.ts"
 import {
 	editedAt,
 	firstSql,
@@ -382,7 +416,7 @@ const readsBackWhole = (dir: ScratchDir, file: ServedFile, pick: number, printed
  * `c` as a served call supplies it: every array member's facts the call's, none written in the ChangeSet, every other
  * member a query, and its parameters the call's.
  */
-export const servedShape = (c: WChangeSet): WChangeSet => ({
+const servedShape = (c: WChangeSet): WChangeSet => ({
 	...c,
 	strata: Arr.map(c.strata, (stratum) =>
 		Arr.map(stratum, (m): WChangeSet["strata"][number][number] =>
@@ -393,10 +427,10 @@ export const servedShape = (c: WChangeSet): WChangeSet => ({
 })
 
 /** The largest finite 32-bit float. */
-export const float32Max = 3.4028234663852886e38
+const float32Max = 3.4028234663852886e38
 
 /** A vector's component: a 32-bit float of any scale, -0, or one that is not finite. */
-export const component = oneOf<number>([
+const component = oneOf<number>([
 	float(-float32Max, float32Max),
 	constant(-0),
 	element([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])
@@ -411,20 +445,16 @@ const boundOf = (file: ServedFile, name: string): unknown => {
 }
 
 /**
- * A drawn login over the case `c`'s schema extended by its law level, compiled under the level's codes, its file read
- * back whole in `dir` (readsBackWhole); a login the served compile refuses is no case of this property.
+ * A case's login over its schema extended by its law level, compiled under the level's codes, its file read back whole
+ * in `dir` (readsBackWhole); a login the served compile refuses is no case of this property.
  */
 export const loginTrip = (
 	dir: ScratchDir,
-	c: ProgramCase,
-	level: LawLevel,
-	pick: number,
-	draw: <A>(generator: Gen<A>) => A,
+	{ c, level, shapes, pick }: LoginCase,
 	note: (feature: Feature) => void
 ) =>
 	Effect.gen(function* () {
 		const schema = drawnSchema(c, level)
-		const shapes = draw(loginGen(schema))
 		const printed = () => `${printCase(c)}\n${Formatter.format(level)}\n${Formatter.format(shapes)}`
 		const compiled = yield* Effect.result(
 			compiledLogin(drawnLogin(schema, shapes), schema.laws.codes)
@@ -612,3 +642,293 @@ export const boundTrip = (
 		}
 		note("a file a host reads that loads")
 	})
+
+/**
+ * A login case, drawn whole before it runs: its schema's case, its law level, the place of the member its file drops,
+ * and its login's roles, drawn over the case's schema extended by the level, in that order, as the case's decisions
+ * always ran.
+ */
+export interface LoginCase {
+	readonly c: ProgramCase
+	readonly level: LawLevel
+	readonly pick: number
+	readonly shapes: Arr.NonEmptyReadonlyArray<RoleShape>
+}
+
+/** Login cases of sketches `sketches` and levels `levels`, each login's roles as `roles` draws them over its schema. */
+const loginCasesOf =
+	(
+		sketches: Gen<CaseSketch>,
+		levels: Gen<LawLevel>,
+		roles: (schema: DrawnSchema) => Gen<Arr.NonEmptyReadonlyArray<RoleShape>>
+	): Gen<LoginCase> =>
+	(source) => {
+		const sketch = source.draw(sketches)
+		const level = source.draw(levels)
+		const pick = source.draw(int(0, 1_000_000))
+		const c = source.draw(resolveCase(sketch))
+		return { c, level, pick, shapes: source.draw(roles(drawnSchema(c, level))) }
+	}
+
+/** A law level with a retired handle's hole before its first live one, under the unordered roster's order. */
+const holedLevel: Gen<LawLevel> = (source) => {
+	const level = source.draw(lawLevelGen)
+	return { ...level, order: "unordered", holes: [1, ...Arr.tailNonEmpty(level.holes)] }
+}
+
+/**
+ * Every member a login serves, in its first role: it reads every ordered query of the case paged beside its other
+ * reads (pagedLoginGen), its clocked read, the law level's view, whose code column the level's roster types, and writes
+ * the first relation its query entry does not write through a change, a relation having one writable entry in a role;
+ * every other role as loginGen draws it.
+ */
+const servingEvery =
+	(schema: DrawnSchema): Gen<Arr.NonEmptyReadonlyArray<RoleShape>> =>
+	(source) => {
+		const [first, ...rest] = source.draw(pagedLoginGen(schema))
+		const written = defined(
+			Option.getOrUndefined(
+				Arr.findFirst(
+					schema.relations,
+					(r) => !Option.exists(first.entry, (entry) => entry.target === r.name)
+				)
+			),
+			"a relation the role's query entry does not write"
+		).name
+		return [
+			{
+				...first,
+				writes: Arr.dedupe([...first.writes, written]),
+				changes: Arr.some(
+					first.changes,
+					(ch) => ch.target.kind === "whole" && ch.target.relation === written
+				)
+					? first.changes
+					: [...first.changes, { target: { kind: "whole", relation: written } }],
+				worldReads: ["view"],
+				clocked: true
+			},
+			...rest
+		]
+	}
+
+/** The situations the login property must reach. */
+export const loginSituations = [
+	"a shape shared",
+	"a file without its table refused",
+	"a table cut short refused",
+	"a read",
+	"a paged read",
+	"an attachment",
+	"a change",
+	"a roster with a hole",
+	"an unordered roster served",
+	"a dropped member that does not read back",
+	"a file a host reads that loads",
+	"a stale program named",
+	"a list holding a Map"
+] as const satisfies ReadonlyArray<Feature>
+
+/**
+ * Login cases: drawn ones; and where a witness's turn aims at a pending situation, a login serving every member over a
+ * case whose reads are delivered in order, attaching what they can (orderedCaseSketchGen), under a law level with a
+ * hole before its first live handle in an unordered roster, which reaches every situation at once (servingEvery).
+ */
+export const loginSpace: Aimed<LoginCase, Feature> = aimed(
+	loginCasesOf(caseSketchGen, lawLevelGen, loginGen),
+	Arr.map(
+		loginSituations,
+		(situation) =>
+			[situation, loginCasesOf(orderedCaseSketchGen, holedLevel, servingEvery)] as const
+	)
+)
+
+/**
+ * A ChangeSet case, drawn whole before it runs: its schema, the group it picks, and its ChangeSet as a served call
+ * supplies it (servedShape), with the place of the member its file drops; none for a schema of no drawn group.
+ */
+export type ChangeCase =
+	| Readonly<{ kind: "none" }>
+	| Readonly<{ kind: "change"; schema: WSchema; group: WGroup; c: WChangeSet; pick: number }>
+
+/** A ChangeSet case of the schemas `schemas` draws, its ChangeSet drawn over a drawn group, or planted as `arm`. */
+const changeCasesOf =
+	(schemas: Gen<SchemaSketch>, arm: Option.Option<PlantedArm>): Gen<ChangeCase> =>
+	(source) => {
+		const schemaSketch = source.draw(schemas)
+		const groupPick = source.draw(pickGen)
+		const factsSketch = source.draw(factsSketchGen(5))
+		const changesSketch = source.draw(changeSetSketchGen)
+		const pick = source.draw(int(0, 1_000_000))
+		const schema = source.draw(resolveSchema(schemaSketch))
+		if (Option.isSome(arm)) {
+			const group = defined(
+				Option.getOrUndefined(Arr.findFirst(schema.groups, (g) => g.role === "planted")),
+				"the planted group"
+			)
+			return {
+				kind: "change",
+				schema,
+				group,
+				c: servedShape(plantedChangeSet(group, arm.value)),
+				pick
+			}
+		}
+		const [first, ...rest] = Arr.filter(schema.groups, (g) => g.role === "drawn")
+		if (first === undefined) {
+			return { kind: "none" }
+		}
+		const group = pickFrom([first, ...rest], groupPick)
+		const c = source.draw(resolveChangeSet(group, resolveFacts(group, factsSketch), changesSketch))
+		return { kind: "change", schema, group, c: servedShape(c), pick }
+	}
+
+/** The situations the ChangeSet property must reach. */
+export const changeSituations = [
+	"a shape shared",
+	"a file without its table refused",
+	"a table cut short refused",
+	"a served write",
+	"an array member",
+	"a query member",
+	"a read-back",
+	"more than one stratum",
+	"a dropped member that does not read back",
+	"a file a host reads that loads",
+	"a stale program named"
+] as const satisfies ReadonlyArray<ChangeFeature>
+
+/**
+ * The planted arm (changeset.ts plantedChangeSet) that reaches each situation, on the planted group a schema holding
+ * it offers: an insert of an array of parents, then of their children, two strata ("parent present"); a put of the
+ * mutable relation's own facts at a parameter, a described member ("described put"); a child naming no parent, read
+ * back attaching its parent ("parent violated").
+ */
+const changeArmOf: Readonly<Record<ChangeFeature, PlantedArm>> = {
+	"a shape shared": "parent present",
+	"a file without its table refused": "parent present",
+	"a table cut short refused": "parent present",
+	"a served write": "parent present",
+	"an array member": "parent present",
+	"a query member": "described put",
+	"a read-back": "parent violated",
+	"more than one stratum": "parent present",
+	"a dropped member that does not read back": "parent present",
+	"a file a host reads that loads": "parent present",
+	"a stale program named": "parent present"
+}
+
+/** A schema sketch holding the planted group. */
+const plantedSchemas: Gen<SchemaSketch> = map(schemaSketchGen, (sketch) => ({
+	...sketch,
+	planted: true
+}))
+
+/** ChangeSet cases: drawn ones; and where a witness's turn aims at a pending situation, the planted arm reaching it. */
+export const changeSpace: Aimed<ChangeCase, ChangeFeature> = aimed(
+	changeCasesOf(schemaSketchGen, Option.none()),
+	Arr.map(
+		changeSituations,
+		(situation) =>
+			[situation, changeCasesOf(plantedSchemas, Option.some(changeArmOf[situation]))] as const
+	)
+)
+
+/** A drawn vector's components, the place the caller writes after the bind and what, the member dropped, the account. */
+export type BoundCase = readonly [
+	components: ReadonlyArray<number>,
+	at: number,
+	later: number,
+	pick: number,
+	account: string
+]
+
+/** A finite component: a 32-bit float of any scale, or -0. */
+const finiteComponent = oneOf<number>([float(-float32Max, float32Max), constant(-0)])
+
+/** A component that is not finite. */
+const unfinite = element([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])
+
+/**
+ * Bound cases whose components `components` draws, written after the bind at a drawn place with what `later` draws of
+ * the component bound there.
+ */
+const boundCasesOf =
+	(
+		components: (at: number) => Gen<ReadonlyArray<number>>,
+		later: (bound: number) => Gen<number>
+	): Gen<BoundCase> =>
+	(source) => {
+		const at = source.draw(int(0, documentDimensions - 1))
+		const drawn = source.draw(components(at))
+		return [
+			drawn,
+			at,
+			source.draw(later(defined(drawn[at], "the component written after the bind"))),
+			source.draw(int(0, 1_000_000)),
+			source.draw(uuid(4))
+		]
+	}
+
+/** `documentDimensions` components of `component`, with `atAt` drawing the one at `at`. */
+const vectorOf =
+	(component: Gen<number>, atAt: Gen<number>) =>
+	(at: number): Gen<ReadonlyArray<number>> =>
+	(source) =>
+		Array.from({ length: documentDimensions }, (_, i) => source.draw(i === at ? atAt : component))
+
+/** Any later write: a 32-bit float of any scale. */
+const anyLater = (): Gen<number> => float(-float32Max, float32Max)
+
+/** A later write that differs from the component bound, as a 32-bit float holds both. */
+const otherLater =
+	(bound: number): Gen<number> =>
+	(source) => {
+		const later = source.draw(float(-float32Max, float32Max))
+		return Object.is(Math.fround(later), Math.fround(bound === 0 ? 0 : bound)) ? later + 1 : later
+	}
+
+/** The situations the bound vector property must reach. */
+export const boundSituations = [
+	"a vector served bit for bit",
+	"a vector component of -0",
+	"a vector written after it was bound",
+	"a vector that is not finite refused",
+	"a vector not finite when bound and finite after",
+	"a dropped member that does not read back",
+	"a file a host reads that loads"
+] as const satisfies ReadonlyArray<BoundFeature>
+
+/**
+ * The bound cases that reach each situation on every draw: finite components (served bit for bit, a member dropped, a
+ * host's read), one of them -0, one rewritten after the bind to another value, one that is not finite, and that one
+ * rewritten finite after the bind.
+ */
+const boundAt = (situation: BoundFeature): Gen<BoundCase> => {
+	switch (situation) {
+		case "a vector served bit for bit":
+		case "a dropped member that does not read back":
+		case "a file a host reads that loads":
+			return boundCasesOf(vectorOf(finiteComponent, finiteComponent), anyLater)
+		case "a vector component of -0":
+			return boundCasesOf(vectorOf(finiteComponent, constant(-0)), anyLater)
+		case "a vector written after it was bound":
+			return boundCasesOf(vectorOf(finiteComponent, finiteComponent), otherLater)
+		case "a vector that is not finite refused":
+			return boundCasesOf(vectorOf(component, unfinite), anyLater)
+		case "a vector not finite when bound and finite after":
+			return boundCasesOf(vectorOf(finiteComponent, unfinite), anyLater)
+	}
+}
+
+/** Bound cases: drawn ones; and where a witness's turn aims at a pending situation, one constructed to reach it. */
+export const boundSpace: Aimed<BoundCase, BoundFeature> = aimed(
+	(source) => [
+		source.draw(array(component, { min: documentDimensions, max: documentDimensions })),
+		source.draw(int(0, documentDimensions - 1)),
+		source.draw(float(-float32Max, float32Max)),
+		source.draw(int(0, 1_000_000)),
+		source.draw(uuid(4))
+	],
+	Arr.map(boundSituations, (situation) => [situation, boundAt(situation)] as const)
+)

@@ -18,7 +18,7 @@
  *   parameter types the dropped installation's snapshot.json records (derived.params). The compile under that snapshot
  *   is refused as UninstalledDomain exactly when the login casts a parameter to one it lacks, or as UninstalledIndex
  *   where a program it compiles before reads through an index the dropped installation does not hold (deploy/snapshot/
- *   served.ts snapshotResolver: a typed refusal at the program, never a missed index), and is never refused as
+ *   served.ts snapshotResolver: a typed refusal at the program, never a missed index, a situation of its own), and is never refused as
  *   UninstalledDomain otherwise.
  * - A login compiles under the snapshot generated with its own workload as far as its parameter types and its indexes
  *   go: no compile of it there is refused as UninstalledDomain or UninstalledIndex, its installation planned for every
@@ -32,7 +32,6 @@
  */
 
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
-import type { Reached } from "@bjornpagen/testing/features"
 import { aimed } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
@@ -41,46 +40,42 @@ import { drawnSchema, liveLoginGen } from "#test/support/served-login.ts"
 import {
 	aimsAt,
 	castsInstalled,
+	drawnSketchGen,
 	type Feature,
+	installedSituations,
 	keptOf,
-	sketchGen
+	servedAs
 } from "#test/unit/served/installed-types.fixtures.ts"
 
 /**
  * A served compile under a snapshot casts a parameter only to a type the snapshot's installation installs.
  *
- * Budget: its suite's 60 independent cases (unit/served/installed-types: 60 and 60 steered, Vitest at grizzle
- * 4ca3036a), and 128 steered, measured: at 60 runs its witnesses, fixed by its identity, reach every required
- * situation after 128 steered cases and not before (toolchain-test run with a cap of 1,000, 2026-11-16); at
- * TEST_SEED=1 to 5 every kill is killed.
+ * Every situation is aimed (installed-types.fixtures.ts aims): a witness pending one keeps, of every role's programs,
+ * what reaches it.
  */
 export const aServedCompileUnderASnapshotCastsAParameterOnlyToATypeTheSnapshotsInstallationInstalls =
-	property.explore(aimed(sketchGen({ kind: "drawn" }), aimsAt), {
+	property.explore(aimed(drawnSketchGen, aimsAt), {
 		needs: {},
-		situations: [
-			"an uninstalled pattern domain refused",
-			"an uninstalled domain refused",
-			"a dropped program whose parameter types the installation installs, compiled",
-			"a pattern parameter installed, compiled",
-			"a domain parameter outside the base installed, compiled",
-			"a parameter's pattern domain over a field's structural domain"
-		] satisfies ReadonlyArray<Reached<Feature>>,
+		situations: installedSituations,
 		check:
 			(_, notes: Case<Feature>) =>
-			([sketch, level, keeping]) =>
+			([sketch, level, keeping, serving]) =>
 				Effect.suspend(() => {
 					const schema = drawnSchema(notes.draw(resolveCase(sketch)), level)
-					const roles = mapNonEmpty(notes.draw(liveLoginGen(schema)), (shape) => ({
-						shape,
-						kept: keptOf(keeping, notes.draw)
-					}))
+					const roles = mapNonEmpty(
+						servedAs(serving, notes.draw(liveLoginGen(schema))),
+						(shape) => ({
+							shape,
+							kept: keptOf(keeping, notes.draw)
+						})
+					)
 					return castsInstalled(schema, level, roles, notes.note)
 				}),
 		oracle: {
 			kind: "specification",
 			name: "the parameter types the login declares against those snapshot.json records (derived.params)"
 		},
-		budget: { floor: 15, steered: 128 },
+		budget: { floor: 15, steered: installedSituations.length },
 		kept: [
 			{
 				token: ReplayToken(

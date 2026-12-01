@@ -18,9 +18,15 @@ import { levelChain } from "#compiler/plan/common.ts"
 import type { CreateDomain } from "#compiler/sql/ast.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compiledInstallation, compiledSnapshot } from "#test/support/compiled-served.ts"
-import { type CaseSketch, caseSketchGen } from "#test/support/oracle/public/generate.ts"
+import {
+	admittedSketchGen,
+	type CaseSketch,
+	caseSketchGen
+} from "#test/support/oracle/public/generate.ts"
 import { type LawLevel, lawLevelGen } from "#test/support/oracle/public/laws.ts"
 import { printCase } from "#test/support/oracle/public/print.ts"
+import { fieldKinds } from "#test/support/oracle/public/program.ts"
+import { pickOf } from "#test/support/pick.ts"
 import {
 	compiledLogin,
 	drawnLogin,
@@ -30,13 +36,18 @@ import {
 } from "#test/support/served-login.ts"
 import { declaredBy } from "#test/support/served-reach.ts"
 
-export type Feature =
-	| "an uninstalled pattern domain refused"
-	| "an uninstalled domain refused"
-	| "a dropped program whose parameter types the installation installs, compiled"
-	| "a pattern parameter installed, compiled"
-	| "a domain parameter outside the base installed, compiled"
-	| "a parameter's pattern domain over a field's structural domain"
+/** The situations a case must reach. */
+export const installedSituations = [
+	"an uninstalled pattern domain refused",
+	"an uninstalled domain refused",
+	"a dropped program whose parameter types the installation installs, compiled",
+	"a pattern parameter installed, compiled",
+	"a domain parameter outside the base installed, compiled",
+	"a parameter's pattern domain over a field's structural domain",
+	"a read through an index the installation does not hold refused"
+] as const
+
+export type Feature = (typeof installedSituations)[number]
 
 /** Which of a role's programs the dropped installation keeps (see the header). */
 interface Kept {
@@ -51,37 +62,155 @@ const keptGen: Gen<Kept> = (source) => ({
 	world: source.draw(boolean)
 })
 
+/** Whether a case's first role serves its clocked read whatever its draw, or each role serves it as drawn. */
+export type Serving = "as drawn" | "its clocked read"
+
+/** What a case aimed at a pending feature reads, serves and keeps. */
+interface Aim {
+	readonly sketches: Gen<CaseSketch>
+	readonly serving: Serving
+	readonly kept: Kept
+}
+
+/** The pick of a field kind among the drawn ones. */
+const kindPick = (kind: (typeof fieldKinds)[number]): number =>
+	pickOf(
+		defined(
+			Option.getOrUndefined(Arr.findFirstIndex(fieldKinds, (k) => k === kind)),
+			`the ${kind} field kind`
+		),
+		fieldKinds.length
+	)
+
 /**
- * What a case aimed at a pending feature keeps of every role: every program, for a parameter type installed and
- * compiled; all but the clocked reads, whose `now` is the one domain outside the base, for an uninstalled domain;
- * the clocked reads alone, for an uninstalled pattern domain, a pattern parameter being a read's.
+ * A case sketch whose case binds and compares parameters, its reads looking up by them (admittedSketchGen, the
+ * form-directed population), over relations every drawn field of which is of `kind`.
  */
-const aims: ReadonlyArray<readonly [Feature, Kept]> = [
-	["a pattern parameter installed, compiled", { clocked: true, reads: true, world: true }],
+const admittedOver =
+	(kind: (typeof fieldKinds)[number]): Gen<CaseSketch> =>
+	(source) => {
+		const sketch = source.draw(admittedSketchGen)
+		const pick = kindPick(kind)
+		return {
+			...sketch,
+			relations: Arr.map(sketch.relations, (r) => ({
+				...r,
+				fields: Arr.map(r.fields, (f) => ({ ...f, kind: pick }))
+			}))
+		}
+	}
+
+/** A case over text fields under their pattern, so each parameter it binds is cast to its pattern domain. */
+const patternSketchGen = admittedOver("text")
+
+/**
+ * A case over int4 fields, of no pattern, so each parameter it binds is cast to a type of the base, its reads looking
+ * up through indexes the installation plans for them.
+ */
+const indexedSketchGen = admittedOver("int4")
+
+/**
+ * What a case aimed at a pending feature reads, serves and keeps of every role: a case over text fields, its
+ * parameters cast to their pattern domains, keeping every program, for a pattern parameter installed and compiled and
+ * its domain over its field's structural domain, or the clocked reads alone, for an uninstalled pattern domain; the
+ * first role's clocked read, whose `now` is the one domain outside the base, kept, for that domain installed and
+ * compiled, or dropped, for an uninstalled domain; and all but the reads of the role's own world, for a dropped program
+ * whose parameter types the installation installs, each such read binding its key as the entry's own key field is
+ * typed, a type of the base (liveLoginGen gives the first role a read of its law level's view, so every login drops
+ * one); and the reads of the case's queries dropped from a case over int4 fields, whose reads look up by their
+ * parameters through indexes planned for them, for a read through an index the installation does not hold.
+ */
+const aims: ReadonlyArray<readonly [Feature, Aim]> = [
+	[
+		"a pattern parameter installed, compiled",
+		{
+			sketches: patternSketchGen,
+			serving: "as drawn",
+			kept: { clocked: true, reads: true, world: true }
+		}
+	],
+	[
+		"a parameter's pattern domain over a field's structural domain",
+		{
+			sketches: patternSketchGen,
+			serving: "as drawn",
+			kept: { clocked: true, reads: true, world: true }
+		}
+	],
+	[
+		"an uninstalled pattern domain refused",
+		{
+			sketches: patternSketchGen,
+			serving: "as drawn",
+			kept: { clocked: true, reads: false, world: false }
+		}
+	],
 	[
 		"a domain parameter outside the base installed, compiled",
-		{ clocked: true, reads: true, world: true }
+		{
+			sketches: caseSketchGen,
+			serving: "its clocked read",
+			kept: { clocked: true, reads: true, world: true }
+		}
 	],
-	["an uninstalled domain refused", { clocked: false, reads: true, world: true }],
-	["an uninstalled pattern domain refused", { clocked: true, reads: false, world: false }]
+	[
+		"an uninstalled domain refused",
+		{
+			sketches: caseSketchGen,
+			serving: "its clocked read",
+			kept: { clocked: false, reads: true, world: true }
+		}
+	],
+	[
+		"a dropped program whose parameter types the installation installs, compiled",
+		{
+			sketches: caseSketchGen,
+			serving: "as drawn",
+			kept: { clocked: true, reads: true, world: false }
+		}
+	],
+	[
+		"a read through an index the installation does not hold refused",
+		{
+			sketches: indexedSketchGen,
+			serving: "as drawn",
+			kept: { clocked: true, reads: false, world: true }
+		}
+	]
 ]
 
 /** What the dropped installation keeps of a case's roles: each role's own, drawn, or one `Kept` for every role. */
 type Keeping = Readonly<{ kind: "drawn" }> | Readonly<{ kind: "every role"; kept: Kept }>
 
-/** A case's sketch: its schema's, its law level, and what its installation keeps of its roles. */
-type Sketch = readonly [CaseSketch, LawLevel, Keeping]
+/** A case's sketch: its schema's, its law level, what its installation keeps of its roles, and what they serve. */
+type Sketch = readonly [CaseSketch, LawLevel, Keeping, Serving]
 
-/** A case's sketch whose installation keeps of its roles what `keeping` says. */
-export const sketchGen =
-	(keeping: Keeping): Gen<Sketch> =>
-	(source) => [source.draw(caseSketchGen), source.draw(lawLevelGen), keeping]
+/** A case's sketch of `sketches`, serving as `serving` says, whose installation keeps of its roles what `keeping` says. */
+const sketchOf =
+	(sketches: Gen<CaseSketch>, keeping: Keeping, serving: Serving): Gen<Sketch> =>
+	(source) => [source.draw(sketches), source.draw(lawLevelGen), keeping, serving]
 
-/** The spaces a case aimed at a pending feature `aims` names is drawn from: every role keeping what `aims` says. */
+/** A case's sketch, each role keeping and serving as drawn. */
+export const drawnSketchGen: Gen<Sketch> = sketchOf(caseSketchGen, { kind: "drawn" }, "as drawn")
+
+/** The spaces a case aimed at a pending feature `aims` names is drawn from. */
 export const aimsAt: ReadonlyArray<readonly [Feature, Gen<Sketch>]> = Arr.map(
 	aims,
-	([feature, kept]) => [feature, sketchGen({ kind: "every role", kept })] as const
+	([feature, aim]) =>
+		[feature, sketchOf(aim.sketches, { kind: "every role", kept: aim.kept }, aim.serving)] as const
 )
+
+/** A login's roles serving as `serving` says: the first's clocked read served whatever its draw, or as drawn. */
+export const servedAs = (
+	serving: Serving,
+	shapes: Arr.NonEmptyReadonlyArray<RoleShape>
+): Arr.NonEmptyReadonlyArray<RoleShape> => {
+	if (serving === "as drawn") {
+		return shapes
+	}
+	const [first, ...rest] = shapes
+	return [{ ...first, clocked: true }, ...rest]
+}
 
 /** What the dropped installation keeps of one role, as its case's sketch says. */
 export const keptOf = (keeping: Keeping, draw: <A>(generator: Gen<A>) => A): Kept => {
@@ -239,6 +368,9 @@ export const castsInstalled = (
 		const compiled = yield* Effect.result(
 			snapshotCompiled({ login: built, owned }, snapshot.success, transactionClock)
 		)
+		if (Answered.isFailure(compiled) && unheldIndex(compiled.failure)) {
+			note("a read through an index the installation does not hold refused")
+		}
 		if (missingPatternDomains.length > 0 || missingDomains.length > 0) {
 			assert.ok(
 				Answered.isFailure(compiled) &&
