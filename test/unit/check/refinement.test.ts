@@ -37,10 +37,11 @@ import { checkAuthored, checking, checkOptions } from "#test/support/policy.ts"
 import { queryDesc } from "#test/support/unit/check/dsl.ts"
 import {
 	armOf,
-	closedCaseGen,
+	closedCaseSpace,
 	closedSchema,
 	columnType,
 	type ConstantFeature,
+	constantSituations,
 	deliverers,
 	featureOf,
 	guaranteed,
@@ -264,14 +265,25 @@ export const theJoinOfTwoTextsIsTheLeastTypeGrizzleCanStateThatHoldsBoth = prope
 	}
 )
 
-/** Refined constants list exactly the closed payload cells of a type whose domain carries a CHECK, each at its field's type. Its budget is its suite's before it was a property (test/unit/check/refinement.test.ts at 4ca3036a): 100 runs and 100 steered cases. */
+/**
+ * Refined constants list exactly the closed payload cells of a type whose domain carries a CHECK, each at its
+ * field's type.
+ *
+ * @limitKind derived
+ * @owner test/unit/check/refinement.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 100, its suite's count before it was a property (test/unit/check/refinement.test.ts at
+ *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (refinement.fixtures.ts closedCaseSpace, a row of a refined kind, of a plain kind, or none), and the
+ *   runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
+ *   situation is pending after as many steered cases as there are situations
+ */
 export const refinedConstantsListExactlyTheClosedPayloadCellsOfATypeWhoseDomainCarriesACHECKEachAtItsFieldsType =
-	property.explore(closedCaseGen, {
+	property.explore(closedCaseSpace, {
 		needs: {},
-		budget: { runs: 100, steered: 100 },
-		situations: ["a refined cell", "an unrefined cell", "no row"] satisfies ReadonlyArray<
-			Reached<ConstantFeature>
-		>,
+		budget: { runs: 100, steered: constantSituations.length },
+		situations: constantSituations satisfies ReadonlyArray<Reached<ConstantFeature>>,
 		check: (_, k: Case<ConstantFeature>) => (c) =>
 			Effect.sync(() => {
 				const checked = checking(closedSchema(c))

@@ -689,35 +689,6 @@ const orderableArmsGen = (s: DrawnSchema): Gen<Arr.NonEmptyReadonlyArray<Arm>> =
 		[2, twinsGen(s)]
 	])
 
-/**
- * Two arms over one relation of the schema, each binding its `id` and stating a `tag` of its own: the second states a
- * `k` beside it, so the two headings differ, share `id` and `tag`, hold the relation's key within those, and are told
- * apart by Kind: a union of several headings its order may complete, ordered or bounded by a take over its common
- * columns.
- */
-export const keyedOrderCaseGen: Gen<UnionCase> = (source) => {
-	const schema = source.draw(drawnSchemaGen(3))
-	const relation = source.draw(element(Arr.map(schema.relations, (_, i) => i)))
-	const at = source.draw(int(0, handles.length - 1))
-	const step = source.draw(int(1, handles.length - 1))
-	const arm = (tag: Handle, k: Text | "none"): Arm => ({
-		relation,
-		fields: ["id"],
-		tag,
-		k,
-		marks: "none",
-		attached: false
-	})
-	const arms: Arr.NonEmptyReadonlyArray<Arm> = [
-		arm(Arr.getUnsafe(handles, at), "none"),
-		arm(Arr.getUnsafe(handles, (at + step) % handles.length), source.draw(element(texts)))
-	]
-	const order = source.draw(orderGen(["id", "tag"]))
-	return source.draw(boolean)
-		? { schema, arms, consumer: { kind: "ordered", order } }
-		: { schema, arms, consumer: { kind: "taken", order, k: source.draw(int(1, 5)) } }
-}
-
 /** A relation of a drawn schema keyed by its `id` alone, of `kind`. */
 const idOnly = (name: string, kind: ColumnKind): DrawnRelation => ({
 	name,

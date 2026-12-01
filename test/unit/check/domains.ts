@@ -1,4 +1,12 @@
-import { array, boolean, element, type Gen } from "@bjornpagen/testing/gen"
+import {
+	aimed,
+	type Aimed,
+	array,
+	boolean,
+	constant,
+	element,
+	type Gen
+} from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import type { FieldDesc } from "#compiler/ir/desc.ts"
 import {
@@ -105,7 +113,7 @@ const declaredGen: Gen<DeclaredDomain> = (source) => ({
 	nonnegative: source.draw(boolean)
 })
 
-export const domainCaseGen: Gen<DomainCase> = (source) => ({
+const domainCaseGen: Gen<DomainCase> = (source) => ({
 	schemaQty: source.draw(boolean),
 	declared: [source.draw(declaredGen), ...source.draw(array(declaredGen, { min: 0, max: 2 }))]
 })
@@ -135,3 +143,47 @@ export const domainFeatures = (c: DomainCase): ReadonlyArray<DomainFeature> => {
 		...(twice && clash.length === 0 ? ["one descriptor declared twice" as const] : [])
 	]
 }
+
+/** The domain property's situations: a clash, each way the schema's own descriptor is declared, a repeat, admitted. */
+export const domainSituations = [
+	"one name declared with two descriptors",
+	"the schema's domain declared otherwise",
+	"the schema's own descriptor declared again",
+	"one descriptor declared twice",
+	"admitted"
+] as const satisfies ReadonlyArray<DomainFeature>
+
+/** Fresh over `base`, nonnegative where `nonnegative` says. */
+const fresh = (base: DeclaredDomain["base"], nonnegative: boolean): DeclaredDomain => ({
+	name: "Fresh",
+	base,
+	nonnegative
+})
+
+/**
+ * The case each situation is reached by on every draw, read off conflicting and domainFeatures: Fresh over integer
+ * and over bigint; the schema's Qty declared over bigint; the schema's Qty declared as it is; Fresh declared twice as
+ * one descriptor; Fresh alone. Keyed by every situation, so one with no case does not compile.
+ */
+const situationCase: { readonly [F in (typeof domainSituations)[number]]: DomainCase } = {
+	"one name declared with two descriptors": {
+		schemaQty: false,
+		declared: [fresh("int4", true), fresh("int8", true)]
+	},
+	"the schema's domain declared otherwise": {
+		schemaQty: true,
+		declared: [{ ...schemaQty, base: "int8" }]
+	},
+	"the schema's own descriptor declared again": { schemaQty: true, declared: [schemaQty] },
+	"one descriptor declared twice": {
+		schemaQty: false,
+		declared: [fresh("int4", false), fresh("int4", false)]
+	},
+	admitted: { schemaQty: false, declared: [fresh("int4", false)] }
+}
+
+/** The domain cases, aimed at each situation by the case that reaches it. */
+export const domainCaseSpace: Aimed<DomainCase, DomainFeature> = aimed(
+	domainCaseGen,
+	Arr.map(domainSituations, (situation) => [situation, constant(situationCase[situation])] as const)
+)

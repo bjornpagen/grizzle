@@ -22,29 +22,31 @@ import { checkAuthored, checking, checkOptions } from "#test/support/policy.ts"
 import { schemaDescOf } from "#test/unit/check/drawn.ts"
 import {
 	admittedFeatures,
-	rules,
 	unionCaseSpace,
+	unionSituations,
 	type UnionFeature
 } from "#test/unit/check/unions.fixtures.ts"
 import { caseDesc, verdictOf } from "#test/unit/check/unions.ts"
 
-/** A union of rules is grouped by heading, typed per column, told apart by its discriminant, ordered group by group and narrowed by a match's constants, as the model of its rules decides. Its budget is its suite's before it was a property (test/unit/check/unions.test.ts at 4ca3036a): 400 runs and 1200 steered cases. */
+/**
+ * A union of rules is grouped by heading, typed per column, told apart by its discriminant, ordered group by group and
+ * narrowed by a match's constants, as the model of its rules decides.
+ *
+ * @limitKind derived
+ * @owner test/unit/check/unions.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 400, its suite's count before it was a property (test/unit/check/unions.test.ts at 4ca3036a);
+ *   steered, one case per situation: each steered case reaches the situation its turn aims at by construction
+ *   (unions.fixtures.ts unionCaseSpace, a union built for each situation over one schema), and the runner's turns aim
+ *   a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending
+ *   after as many steered cases as there are situations
+ */
 export const aUnionOfRulesIsGroupedByHeadingTypedPerColumnToldApartByItsDiscriminantOrderedGroupByGroupAndNarrowedByAMatchsConstantsAsTheModelOfItsRulesDecides =
 	property.explore(unionCaseSpace, {
 		needs: {},
-		budget: { runs: 400, steered: 1200 },
-		situations: [
-			...rules,
-			"one heading",
-			"several headings told apart by Kind",
-			"several headings told apart by every literal column",
-			"a widened column",
-			"an attached arm admitted",
-			"a keyed order over several headings",
-			"an order over several headings, each group by its own key",
-			"a match narrowed to some arms",
-			"a set column beside a discriminant of Kind"
-		] satisfies ReadonlyArray<Reached<UnionFeature>>,
+		budget: { runs: 400, steered: unionSituations.length },
+		situations: unionSituations satisfies ReadonlyArray<Reached<UnionFeature>>,
 		check: (_, k: Case<UnionFeature>) => (c) =>
 			Effect.sync(() => {
 				const v = verdictOf(c)

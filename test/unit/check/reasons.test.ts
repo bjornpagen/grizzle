@@ -29,11 +29,12 @@ import { caseSketchGen, resolveCase } from "#test/support/oracle/public/generate
 import { checkAuthored, checking, checkOptions } from "#test/support/policy.ts"
 import {
 	conflicting,
-	domainCaseGen,
+	domainCaseSpace,
 	type DomainFeature,
 	domainFeatures,
 	domainQuery,
-	domainSchema
+	domainSchema,
+	domainSituations
 } from "#test/unit/check/domains.ts"
 import { faults, liveOf, type Planted } from "#test/unit/check/faults.ts"
 import {
@@ -42,27 +43,30 @@ import {
 	type FaultFeature,
 	literalAt,
 	type LiteralFeature,
+	literalSituations,
 	readAt,
-	slotGen
+	slotSpace
 } from "#test/unit/check/reasons.fixtures.ts"
 import { Lab } from "#test/unit/check/schemas.ts"
 
-/** A literal at a typed slot is no literal of another host kind or range, refused outside its domain or language, and admitted within. Its budget is its suite's before it was a property (test/unit/check/reasons.test.ts at 4ca3036a): 300 runs and 300 steered cases. */
+/**
+ * A literal at a typed slot is no literal of another host kind or range, refused outside its domain or language,
+ * and admitted within.
+ *
+ * @limitKind derived
+ * @owner test/unit/check/reasons.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 300, its suite's count before it was a property (test/unit/check/reasons.test.ts at 4ca3036a);
+ *   steered, one case per situation: each steered case reaches the situation its turn aims at by construction
+ *   (reasons.fixtures.ts slotSpace, a literal chosen for each situation), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts
+ *   Turns), so no situation is pending after as many steered cases as there are situations
+ */
 export const aLiteralAtATypedSlotIsNoLiteralOfAnotherHostKindOrRangeRefusedOutsideItsDomainOrLanguageAndAdmittedWithin =
-	property.explore(slotGen, {
+	property.explore(slotSpace, {
 		needs: {},
-		budget: { runs: 300, steered: 300 },
-		situations: [
-			"Cents bound",
-			"Qty bound",
-			"Qty compared",
-			"Qty an import binds",
-			"lower-case label compared",
-			"lower-case label bound",
-			"admitted",
-			"DomainLiteral",
-			"MalformedDescription"
-		] satisfies ReadonlyArray<Reached<LiteralFeature>>,
+		budget: { runs: 300, steered: literalSituations.length },
+		situations: literalSituations satisfies ReadonlyArray<Reached<LiteralFeature>>,
 		check:
 			(_, c: Case<LiteralFeature>) =>
 			({ slot, value }) =>
@@ -102,18 +106,24 @@ export const aLiteralAtATypedSlotIsNoLiteralOfAnotherHostKindOrRangeRefusedOutsi
 		]
 	})
 
-/** A query's domains are one descriptor per name across the query and its schema, a name declared with two refused with that name. Its budget is its suite's before it was a property (test/unit/check/reasons.test.ts at 4ca3036a): 100 runs and 200 steered cases. */
+/**
+ * A query's domains are one descriptor per name across the query and its schema, a name declared with two refused
+ * with that name.
+ *
+ * @limitKind derived
+ * @owner test/unit/check/reasons.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 100, its suite's count before it was a property (test/unit/check/reasons.test.ts at 4ca3036a);
+ *   steered, one case per situation: each steered case reaches the situation its turn aims at by construction
+ *   (domains.ts domainCaseSpace, the declarations built for each situation), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts
+ *   Turns), so no situation is pending after as many steered cases as there are situations
+ */
 export const aQuerysDomainsAreOneDescriptorPerNameAcrossTheQueryAndItsSchemaANameDeclaredWithTwoRefusedWithThatName =
-	property.explore(domainCaseGen, {
+	property.explore(domainCaseSpace, {
 		needs: {},
-		budget: { runs: 100, steered: 200 },
-		situations: [
-			"one name declared with two descriptors",
-			"the schema's domain declared otherwise",
-			"the schema's own descriptor declared again",
-			"one descriptor declared twice",
-			"admitted"
-		] satisfies ReadonlyArray<Reached<DomainFeature>>,
+		budget: { runs: 100, steered: domainSituations.length },
+		situations: domainSituations satisfies ReadonlyArray<Reached<DomainFeature>>,
 		check: (_, k: Case<DomainFeature>) => (c) =>
 			Effect.sync(() => {
 				k.noteAll(domainFeatures(c))

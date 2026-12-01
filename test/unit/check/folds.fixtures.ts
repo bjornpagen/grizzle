@@ -1,6 +1,15 @@
 /** What the properties of folds.test.ts read: its spaces, models and helpers. */
 
-import { array, boolean, element, type Gen, int } from "@bjornpagen/testing/gen"
+import {
+	aimed,
+	type Aimed,
+	array,
+	boolean,
+	constant,
+	element,
+	type Gen,
+	int
+} from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Order, Record as Rec } from "effect"
 import type { CompileReason } from "#compiler/core/errors.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
@@ -117,7 +126,7 @@ const fieldsOf: Readonly<Record<RelationName, readonly [Field, Field, Field]>> =
 
 type Fn = "count" | "sum" | "mean" | "min" | "max"
 
-const fns: Arr.NonEmptyReadonlyArray<Fn> = ["count", "sum", "mean", "min", "max"]
+const fns = ["count", "sum", "mean", "min", "max"] as const satisfies ReadonlyArray<Fn>
 
 /** A fact row of three integer columns, in its relation's declared order. */
 type Fact = readonly [number, number, number]
@@ -174,7 +183,7 @@ const shapeGen: Gen<Shape> = (source) => {
 	return { kind: kind === 1 ? "join" : "attached", commentId: source.draw(boolean) }
 }
 
-export const caseGen: Gen<FoldCase> = (source) => ({
+const caseGen: Gen<FoldCase> = (source) => ({
 	commentKey: source.draw(element(commentKeys)),
 	shape: source.draw(shapeGen),
 	fn: source.draw(element(fns)),
@@ -510,7 +519,21 @@ export type Feature =
 	| "refused a key of two fields bound in part"
 	| "admitted a key of two fields"
 
-export const situations: Arr.NonEmptyReadonlyArray<Feature> = [
+/** A count over no fact by a match of Post binding `bound`, Comment keyed by its id alone: the box's plainest case. */
+const plainCase = (bound: ReadonlyArray<Field>, fn: Fn): FoldCase => ({
+	commentKey: ["id"],
+	shape: { kind: "one", relation: "Post", bound },
+	fn,
+	grouped: false,
+	constant: false,
+	database: { Post: [], Comment: [] }
+})
+
+/** A count over no fact of `shape`, its Comment's id bound or not. */
+const shaped = (shape: Shape): FoldCase => ({ ...plainCase(["id"], "count"), shape })
+
+/** The situations a fixed case reaches, every one but those of an aggregate. */
+const shapeSituations = [
 	"refused one",
 	"admitted one",
 	"refused join",
@@ -520,9 +543,64 @@ export const situations: Arr.NonEmptyReadonlyArray<Feature> = [
 	"equal values summed twice",
 	"a constant beside the fold",
 	"refused a key of two fields bound in part",
-	"admitted a key of two fields",
-	...Arr.flatMap(fns, (fn): ReadonlyArray<Feature> => [`refused ${fn}`, `admitted ${fn}`])
-]
+	"admitted a key of two fields"
+] as const satisfies ReadonlyArray<Feature>
+
+/**
+ * The case each shape situation is reached by on every draw, read off the key rule (built's refusedAt): a match of
+ * Post binding its org and not its key, or its key; the join and the attachment with Comment's id unbound, so the
+ * match binds no key of Comment, or bound; a sum over two comments of one author, Comment's id and author bound; a
+ * constant beside an admitted fold; and Comment keyed by (post, id), a match binding its id alone, or both. Keyed by
+ * every situation, so one with no case does not compile.
+ */
+const shapeCase: { readonly [F in (typeof shapeSituations)[number]]: FoldCase } = {
+	"refused one": plainCase(["org"], "count"),
+	"admitted one": plainCase(["id"], "count"),
+	"refused join": shaped({ kind: "join", commentId: false }),
+	"admitted join": shaped({ kind: "join", commentId: true }),
+	"refused attached": shaped({ kind: "attached", commentId: false }),
+	"admitted attached": shaped({ kind: "attached", commentId: true }),
+	"equal values summed twice": {
+		...plainCase(["id"], "sum"),
+		shape: { kind: "one", relation: "Comment", bound: ["id", "author"] },
+		database: {
+			Post: [],
+			Comment: [
+				[1, 1, 100],
+				[2, 1, 100]
+			]
+		}
+	},
+	"a constant beside the fold": { ...plainCase(["id"], "count"), constant: true },
+	"refused a key of two fields bound in part": {
+		...plainCase(["id"], "count"),
+		commentKey: ["post", "id"],
+		shape: { kind: "one", relation: "Comment", bound: ["id"] }
+	},
+	"admitted a key of two fields": {
+		...plainCase(["id"], "count"),
+		commentKey: ["post", "id"],
+		shape: { kind: "one", relation: "Comment", bound: ["post", "id"] }
+	}
+}
+
+/** The fold property's situations: each shape kind and form refused and admitted, and each aggregate refused and admitted. */
+export const foldSituations = [
+	...shapeSituations,
+	...Arr.flatMap(fns, (fn) => [`refused ${fn}` as const, `admitted ${fn}` as const])
+] as const satisfies ReadonlyArray<Feature>
+
+/**
+ * The fold cases, aimed at each situation: a shape situation by its case, and an aggregate refused or admitted by
+ * itself over a match of Post binding its org, which is no key, or its id.
+ */
+export const foldSpace: Aimed<FoldCase, Feature> = aimed(caseGen, [
+	...Arr.map(shapeSituations, (situation) => [situation, constant(shapeCase[situation])] as const),
+	...Arr.flatMap(fns, (fn) => [
+		[`refused ${fn}` as const, constant(plainCase(["org"], fn))] as const,
+		[`admitted ${fn}` as const, constant(plainCase(["id"], fn))] as const
+	])
+])
 
 export const refusalOf = (
 	reason: CompileReason

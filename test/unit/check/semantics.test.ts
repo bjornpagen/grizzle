@@ -36,7 +36,6 @@ import {
 import {
 	type ParamFeature,
 	paramCaseDesc,
-	paramCaseGen,
 	paramFeatures,
 	paramVerdict
 } from "#test/unit/check/params.ts"
@@ -47,12 +46,16 @@ import {
 	judgeDeclared,
 	memberCaseSpace,
 	memberLocOf,
+	memberSituations,
+	paramCaseSpace,
+	paramSituations,
 	Tagged,
-	taggedCaseGen,
+	taggedCaseSpace,
+	taggedSituations,
 	taggedFacts,
 	type TakeBoundFeature,
 	takeBoundFeatures,
-	takeBoundGen,
+	takeBoundSpace,
 	top,
 	untagged,
 	withinInt4
@@ -103,36 +106,26 @@ export const theCheckersParameterMemberAndBoundRulesGiveEveryGeneratedReadsCheck
 		]
 	})
 
-/** The checker's parameter, member and bound rules type each query's own parameters by the declarations their uses share, never an import's own, join a variable's fields within one family where one's kind guarantees the other's (31664c74c6), and refuse what those rules refuse. Its budget is its suite's before it was a property (test/unit/check/semantics.test.ts at 4ca3036a): 300 runs and 600 steered cases. */
+/**
+ * The checker's parameter, member and bound rules type each query's own parameters by the declarations their uses
+ * share, never an import's own, join a variable's fields within one family where one's kind guarantees the other's
+ * (31664c74c6), and refuse what those rules refuse.
+ *
+ * @limitKind derived
+ * @owner test/unit/check/semantics.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 300, its suite's count before it was a property (test/unit/check/semantics.test.ts at
+ *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (semantics.fixtures.ts paramCaseSpace, a case built for each situation over one schema), and the runner's turns aim a window's cases at distinct pending
+ *   situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there
+ *   are situations
+ */
 export const theCheckersParameterMemberAndBoundRulesTypeEachQuerysOwnParametersByTheDeclarationsTheirUsesShareNeverAnImportsOwnJoinAVariablesFieldsWithinOneFamilyAndRefuseWhatThoseRulesRefuse =
-	property.explore(paramCaseGen, {
+	property.explore(paramCaseSpace, {
 		needs: {},
-		budget: { runs: 300, steered: 600 },
-		situations: [
-			"declarations of two families",
-			"a bound variable of another family",
-			"a computed negation over an outer variable",
-			"a variable bound to fields of two families",
-			"a variable bound to fields no one of whose kinds guarantees the other's",
-			"a variable joined across refinements",
-			"a parameter widened",
-			...Arr.map(
-				[
-					"a parameter a match binds",
-					"a parameter a comparison reads",
-					"a head parameter",
-					"a negated source's parameter",
-					"a computed negation over its own parameter",
-					"a take's parameter",
-					"an import bound to a parameter",
-					"an import bound to a literal",
-					"an import bound to a variable",
-					"a negated import",
-					"one name in two scopes"
-				] as const,
-				(f): readonly [ParamFeature, ParamFeature] => [f, "admitted"]
-			)
-		] satisfies ReadonlyArray<Reached<ParamFeature>>,
+		budget: { runs: 300, steered: paramSituations.length },
+		situations: paramSituations,
 		check: (_, k: Case<ParamFeature>) => (c) =>
 			Effect.sync(() => {
 				const v = paramVerdict(c)
@@ -184,30 +177,26 @@ export const theCheckersParameterMemberAndBoundRulesTypeEachQuerysOwnParametersB
 		]
 	})
 
-/** The checker's parameter, member and bound rules hold a member's head to its relation's heading for its op, every column entering its field at the field's own type, one heading and no attachment, refused at the member or the attachment. Its budget is its suite's before it was a property (test/unit/check/semantics.test.ts at 4ca3036a): 300 runs and 600 steered cases. */
+/**
+ * The checker's parameter, member and bound rules hold a member's head to its relation's heading for its op, every
+ * column entering its field at the field's own type, one heading and no attachment, refused at the member or the
+ * attachment.
+ *
+ * @limitKind derived
+ * @owner test/unit/check/semantics.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 300, its suite's count before it was a property (test/unit/check/semantics.test.ts at
+ *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (semantics.fixtures.ts memberCaseSpace, a member built for each situation over one schema), and the runner's turns aim a window's cases at distinct pending
+ *   situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there
+ *   are situations
+ */
 export const theCheckersParameterMemberAndBoundRulesHoldAMembersHeadToItsRelationsHeadingForItsOpEveryColumnEnteringItsFieldAtTheFieldsOwnTypeOneHeadingAndNoAttachmentRefusedAtTheMemberOrTheAttachment =
 	property.explore(memberCaseSpace, {
 		needs: {},
-		budget: { runs: 300, steered: 600 },
-		situations: [
-			"insert",
-			"put",
-			"delete",
-			"admitted",
-			"an attachment on an arm",
-			"an attach stage",
-			"no discriminant",
-			"several headings",
-			"a missing field",
-			"an extra column",
-			"a column of another type",
-			"incompatible arms",
-			"a parameter written as its field",
-			"a sum written into a field",
-			"two arms of one heading",
-			"a numeric of another typmod",
-			"a text of another pattern"
-		] satisfies ReadonlyArray<Reached<MemberFeature>>,
+		budget: { runs: 300, steered: memberSituations.length },
+		situations: memberSituations satisfies ReadonlyArray<Reached<MemberFeature>>,
 		check: (_, k: Case<MemberFeature>) => (c) =>
 			Effect.sync(() => {
 				const v = memberVerdict(c)
@@ -270,11 +259,24 @@ export const theCheckersParameterMemberAndBoundRulesHoldAMembersHeadToItsRelatio
 		]
 	})
 
-/** The checker's parameter, member and bound rules bound take's parameter, which an import binds to a literal, by int4's positive range. Its budget is its suite's before it was a property (test/unit/check/semantics.test.ts at 4ca3036a): 60 runs and 60 steered cases. */
+/**
+ * The checker's parameter, member and bound rules bound take's parameter, which an import binds to a literal, by
+ * int4's positive range.
+ *
+ * @limitKind derived
+ * @owner test/unit/check/semantics.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 60, its suite's count before it was a property (test/unit/check/semantics.test.ts at
+ *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (semantics.fixtures.ts takeBoundSpace, a literal of each kind, the least bound within and zero outside), and the runner's turns aim a window's cases at distinct pending
+ *   situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there
+ *   are situations
+ */
 export const theCheckersParameterMemberAndBoundRulesBoundTakesParameterWhichAnImportBindsToALiteralByInt4sPositiveRange =
-	property.explore(takeBoundGen, {
+	property.explore(takeBoundSpace, {
 		needs: {},
-		budget: { runs: 60, steered: 60 },
+		budget: { runs: 60, steered: takeBoundFeatures.length },
 		situations: takeBoundFeatures satisfies ReadonlyArray<Reached<TakeBoundFeature>>,
 		check: (_, c: Case<TakeBoundFeature>) => (bound) =>
 			Effect.sync(() => {
@@ -321,18 +323,26 @@ export const theCheckersParameterMemberAndBoundRulesBoundTakesParameterWhichAnIm
 		]
 	})
 
-/** The checker's parameter, member and bound rules bind a negated match's parameter, which an import binds to a literal, to that literal. Its budget is its suite's before it was a property (test/unit/check/semantics.test.ts at 4ca3036a): 60 runs and 60 steered cases. */
+/**
+ * The checker's parameter, member and bound rules bind a negated match's parameter, which an import binds to a
+ * literal, to that literal.
+ *
+ * @limitKind derived
+ * @owner test/unit/check/semantics.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 60, its suite's count before it was a property (test/unit/check/semantics.test.ts at
+ *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (semantics.fixtures.ts taggedCaseSpace, item 0 tagged at the label or at another alone), and the runner's turns aim a window's cases at distinct pending
+ *   situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there
+ *   are situations
+ */
 export const theCheckersParameterMemberAndBoundRulesBindANegatedMatchsParameterWhichAnImportBindsToALiteralToThatLiteral =
-	property.explore(taggedCaseGen, {
+	property.explore(taggedCaseSpace, {
 		needs: {},
-		budget: { runs: 60, steered: 60 },
-		situations: [
-			"an item tagged at the label",
-			"an item tagged at another label"
-		] satisfies ReadonlyArray<
-			Reached<"an item tagged at the label" | "an item tagged at another label">
-		>,
-		check: (_, k: Case<"an item tagged at the label" | "an item tagged at another label">) => (c) =>
+		budget: { runs: 60, steered: taggedSituations.length },
+		situations: taggedSituations,
+		check: (_, k: Case<(typeof taggedSituations)[number]>) => (c) =>
 			Effect.sync(() => {
 				const importer = queryDesc(
 					rule({

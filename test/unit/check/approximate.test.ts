@@ -7,8 +7,10 @@ import { approximateMisuse, approximatePageMisuse } from "#compiler/check/approx
 import { refused, succeeded } from "#test/support/assert.ts"
 import { checkAuthored, checking, checkOptions } from "#test/support/policy.ts"
 import {
+	compositions,
+	eligibilitySituations,
 	type EligibilityFeature,
-	rules,
+	provenanceSpace,
 	searchCaseSpace,
 	searches
 } from "#test/unit/check/approximate.fixtures.ts"
@@ -16,28 +18,31 @@ import {
 	approximate,
 	type Composition,
 	provenanceDesc,
-	provenanceGen,
 	searchCaseDesc,
 	searchSchema,
 	searchVerdict
 } from "#test/unit/check/approximate.ts"
 
-/** ApproximateNearest admits exactly a search whose one rule, read once per execution, ranks by a query vector's cosine distance to an indexable stored vector, refusing every other with its reason. Its budget is its suite's before it was a property (test/unit/check/approximate.test.ts at 4ca3036a): 300 runs and 600 steered cases. */
+/**
+ * ApproximateNearest admits exactly a search whose one rule, read once per execution, ranks by a query vector's
+ * cosine distance to an indexable stored vector, refusing every other with its reason.
+ *
+ * @limitKind derived
+ * @owner test/unit/check/approximate.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 300, its suite's count before it was a property (test/unit/check/approximate.test.ts at
+ *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (approximate.fixtures.ts searchCaseSpace, the admitted search with the one part each
+ *   situation names changed), and the runner's turns aim a window's cases at distinct pending
+ *   situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there
+ *   are situations
+ */
 export const approximateNearestAdmitsExactlyASearchWhoseOneRuleReadOncePerExecutionRanksByAQueryVectorsCosineDistanceToAnIndexableStoredVectorRefusingEveryOtherWithItsReason =
 	property.explore(searchCaseSpace, {
 		needs: {},
-		budget: { runs: 300, steered: 600 },
-		situations: [
-			...rules,
-			"refused, an attachment filtering by its parent",
-			"refused, an attachment binding its parent",
-			"admitted, the query",
-			"admitted, an import bound to a parameter",
-			"admitted at HNSW's bound",
-			"admitted, a keyed vector",
-			"admitted, a vector its where keys",
-			"refused, its own keyed vector"
-		] satisfies ReadonlyArray<Reached<EligibilityFeature>>,
+		budget: { runs: 300, steered: eligibilitySituations.length },
+		situations: eligibilitySituations satisfies ReadonlyArray<Reached<EligibilityFeature>>,
 		check: (_, k: Case<EligibilityFeature>) => (c) =>
 			Effect.sync(() => {
 				const v = searchVerdict(c)
@@ -121,18 +126,24 @@ export const approximateNearestAdmitsExactlyASearchWhoseOneRuleReadOncePerExecut
 		]
 	})
 
-/** ApproximateNearest bans a page over, and a derived definition of, exactly the results computed from a search. Its budget is its suite's before it was a property (test/unit/check/approximate.test.ts at 4ca3036a): 60 runs and 100 steered cases. */
+/**
+ * ApproximateNearest bans a page over, and a derived definition of, exactly the results computed from a search.
+ *
+ * @limitKind derived
+ * @owner test/unit/check/approximate.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 60, its suite's count before it was a property (test/unit/check/approximate.test.ts at
+ *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (approximate.fixtures.ts provenanceSpace, each composition over an admitted search), and the runner's turns aim a window's cases at distinct pending
+ *   situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there
+ *   are situations
+ */
 export const approximateNearestBansAPageOverAndADerivedDefinitionOfExactlyTheResultsComputedFromASearch =
-	property.explore(provenanceGen, {
+	property.explore(provenanceSpace, {
 		needs: {},
-		budget: { runs: 60, steered: 100 },
-		situations: [
-			"the search",
-			"an import of the search",
-			"a count over the search",
-			"the source ordered by distance",
-			"the source"
-		] satisfies ReadonlyArray<Reached<Composition>>,
+		budget: { runs: 60, steered: compositions.length },
+		situations: compositions satisfies ReadonlyArray<Reached<Composition>>,
 		check: (_, k: Case<Composition>) => (p) =>
 			Effect.sync(() => {
 				k.note(p.composition)

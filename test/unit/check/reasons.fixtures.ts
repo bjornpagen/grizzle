@@ -2,10 +2,21 @@
 
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { codePoint, element, type Gen, int, oneOf, string } from "@bjornpagen/testing/gen"
+import {
+	aimed,
+	type Aimed,
+	codePoint,
+	constant,
+	element,
+	type Gen,
+	int,
+	oneOf,
+	string
+} from "@bjornpagen/testing/gen"
 import type { CorruptedFeature } from "@bjornpagen/testing/lsw"
 import { bigint as bigintGen, double } from "@bjornpagen/testing/values"
 import { regex } from "arkregex"
+import { Array as Arr } from "effect"
 import { checkQuery } from "#compiler/check/index.ts"
 import type { CompileError, CompileReasonTag } from "#compiler/core/errors.ts"
 import { childLoc, type SourceLoc } from "#compiler/core/loc.ts"
@@ -196,7 +207,7 @@ interface SlotLiteral {
 	readonly value: Parameters<typeof lit>[0]
 }
 
-export const slotGen: Gen<SlotLiteral> = oneOf<SlotLiteral>([
+const slotGen: Gen<SlotLiteral> = oneOf<SlotLiteral>([
 	(source) => ({
 		slot: "Cents bound",
 		value: source.draw(
@@ -222,6 +233,46 @@ export const slotGen: Gen<SlotLiteral> = oneOf<SlotLiteral>([
 		value: source.draw(string(codePoint(0x20, 0x7e), { min: 0, max: 6 }))
 	})
 ])
+
+/** The literal property's situations: each slot, and each verdict. */
+export const literalSituations = [
+	"Cents bound",
+	"Qty bound",
+	"Qty compared",
+	"Qty an import binds",
+	"lower-case label compared",
+	"lower-case label bound",
+	"admitted",
+	"DomainLiteral",
+	"MalformedDescription"
+] as const satisfies ReadonlyArray<LiteralFeature>
+
+/**
+ * The literal each situation is reached by on every draw, read off expectedOf: a slot by an admitted literal at it,
+ * 5n for Cents, 3 for a Qty slot, "abc" for a label; admitted by Cents' 5n; DomainLiteral by Cents' -1n, below its
+ * domain; MalformedDescription by Cents' 1, a number where its base is a bigint. Keyed by every situation, so one with
+ * no literal does not compile.
+ */
+const situationLiteral: { readonly [F in (typeof literalSituations)[number]]: SlotLiteral } = {
+	"Cents bound": { slot: "Cents bound", value: 5n },
+	"Qty bound": { slot: "Qty bound", value: 3 },
+	"Qty compared": { slot: "Qty compared", value: 3 },
+	"Qty an import binds": { slot: "Qty an import binds", value: 3 },
+	"lower-case label compared": { slot: "lower-case label compared", value: "abc" },
+	"lower-case label bound": { slot: "lower-case label bound", value: "abc" },
+	admitted: { slot: "Cents bound", value: 5n },
+	DomainLiteral: { slot: "Cents bound", value: -1n },
+	MalformedDescription: { slot: "Cents bound", value: 1 }
+}
+
+/** The literals at their slots, aimed at each situation by the literal that reaches it. */
+export const slotSpace: Aimed<SlotLiteral, LiteralFeature> = aimed(
+	slotGen,
+	Arr.map(
+		literalSituations,
+		(situation) => [situation, constant(situationLiteral[situation])] as const
+	)
+)
 
 /**
  * The answer the literal's type gives it: a value of another host kind or outside the base's range is no literal of

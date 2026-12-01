@@ -7,23 +7,36 @@ import {
 	blogOf,
 	boundPart,
 	built,
-	caseGen,
 	equalValuesTwice,
 	type Feature,
 	hostAnswer,
 	keyOf,
 	matchesComment,
 	referenceAnswer,
-	refusalOf,
-	situations
+	foldSituations,
+	foldSpace,
+	refusalOf
 } from "#test/unit/check/folds.fixtures.ts"
 
-/** A fold reads each fact it matches once, by a key is refused exactly where a match binds no key of its source, and otherwise folds every matched fact. Its budget is its suite's before it was a property (test/unit/check/folds.test.ts at 4ca3036a): 400 runs and 2000 steered cases. */
+/**
+ * A fold reads each fact it matches once, by a key is refused exactly where a match binds no key of its source, and
+ * otherwise folds every matched fact.
+ *
+ * @limitKind derived
+ * @owner test/unit/check/folds.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 400, its suite's count before it was a property (test/unit/check/folds.test.ts at 4ca3036a);
+ *   steered, one case per situation: each steered case reaches the situation its turn aims at by construction
+ *   (folds.fixtures.ts foldSpace, a case built for each situation, read off the key rule), and the runner's turns aim
+ *   a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending
+ *   after as many steered cases as there are situations
+ */
 export const aFoldReadsEachFactItMatchesOnceByAKeyIsRefusedExactlyWhereAMatchBindsNoKeyOfItsSourceAndOtherwiseFoldsEveryMatchedFact =
-	property.explore(caseGen, {
+	property.explore(foldSpace, {
 		needs: {},
-		budget: { runs: 400, steered: 2000 },
-		situations: situations satisfies ReadonlyArray<Reached<Feature>>,
+		budget: { runs: 400, steered: foldSituations.length },
+		situations: foldSituations satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, k: Case<Feature>) => (c) =>
 			Effect.sync(() => {
 				const b = built(c)

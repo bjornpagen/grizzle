@@ -1,7 +1,16 @@
 /** What the properties of head-literals.test.ts read: its spaces, models and helpers. */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { aimed, type Aimed, array, element, type Gen, map, weighted } from "@bjornpagen/testing/gen"
+import {
+	aimed,
+	type Aimed,
+	array,
+	constant,
+	element,
+	type Gen,
+	map,
+	weighted
+} from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Record as Rec } from "effect"
 import { baseOf, sameScalarType, type ScalarType } from "#compiler/ir/scalar.ts"
 import {
@@ -370,7 +379,7 @@ export const featuresOf = (
 export const checked = checking(Cells)
 
 /** The types a plain literal takes by its JavaScript default, each the default of some plain value. */
-export const plainDefaults: Arr.NonEmptyReadonlyArray<Token> = [
+const plainDefaults: Arr.NonEmptyReadonlyArray<Token> = [
 	"text",
 	"integer",
 	"bigint",
@@ -398,11 +407,89 @@ const plainOnlyGen = (type: Token): Gen<ReadonlyArray<Arm>> => {
 	)
 }
 
-/** One to four arms, aimed at plain literals alone typed by each JavaScript default. */
+/** The situations a fixed union reaches, every one but those of a JavaScript default. */
+const fixedSituations = [
+	"a plain text its rule fixes Kind to",
+	"a plain text its rule fixes Kind to by a handle",
+	"a Numeric or a Money",
+	"a plain literal beside a term-typed arm",
+	"a plain literal the term-typed arms' type refuses",
+	"a handle",
+	"a typed literal",
+	"plain literals only",
+	"a number that is no safe integer",
+	"text of two refinements",
+	"refused",
+	"typed"
+] as const satisfies ReadonlyArray<Feature>
+
+/** The situations of the head literal property: each arm kind, each way a match fixes the handle, each type and refusal. */
+export const headLiteralSituations = [
+	...fixedSituations,
+	...Arr.map(plainDefaults, (type) => `plain literals only, typed ${type}` as const)
+] as const satisfies ReadonlyArray<Feature>
+
+/** A plain literal's arm, fixing the handle as `fix` says, spelled as `spelling` says. */
+const plainArm = (value: Plain, fix: Arm["fix"], spelling: Arm["spelling"]): Arm => ({
+	delivery: { kind: "plain", value },
+	fix,
+	spelling
+})
+
+/** A term-typed arm delivering `delivery`, fixing no handle. */
+const termArm = (delivery: Exclude<Delivery, { readonly kind: "plain" }>): Arm => ({
+	delivery,
+	fix: "none",
+	spelling: "value"
+})
+
+/**
+ * The union each fixed situation is reached by on every draw, read off featuresOf and expectedOf: a plain "A" whose
+ * rule fixes Kind to "A", by its value or its handle; a plain Numeric; a plain 1 beside the integer field n, which
+ * admits it, and a plain "zz" beside it, which it refuses; a handle; a typed integer; a plain 1 alone; a plain 1.5, no
+ * safe integer, so refused; Short's field beside the plain "lengthy" Short refuses, so text of two refinements; and the
+ * field n alone, typed integer. Keyed by every fixed situation, so one with no union does not compile.
+ */
+const fixedArms: {
+	readonly [F in (typeof fixedSituations)[number]]: Arr.NonEmptyReadonlyArray<Arm>
+} = {
+	"a plain text its rule fixes Kind to": [plainArm("A", "A", "value")],
+	"a plain text its rule fixes Kind to by a handle": [plainArm("A", "A", "handle")],
+	"a Numeric or a Money": [plainArm(Numeric.of("2.5"), "none", "value")],
+	"a plain literal beside a term-typed arm": [
+		termArm({ kind: "field", field: "n" }),
+		plainArm(1, "none", "value")
+	],
+	"a plain literal the term-typed arms' type refuses": [
+		termArm({ kind: "field", field: "n" }),
+		plainArm("zz", "none", "value")
+	],
+	"a handle": [termArm({ kind: "handle", member: "A" })],
+	"a typed literal": [termArm({ kind: "typed", type: "integer" })],
+	"plain literals only": [plainArm(1, "none", "value")],
+	"a number that is no safe integer": [plainArm(1.5, "none", "value")],
+	"text of two refinements": [
+		termArm({ kind: "field", field: "s" }),
+		plainArm("lengthy", "none", "value")
+	],
+	refused: [plainArm(1.5, "none", "value")],
+	typed: [termArm({ kind: "field", field: "n" })]
+}
+
+/**
+ * One to four arms, aimed at each situation: a fixed situation by its union, and plain literals alone typed by each
+ * JavaScript default by one to four plain literals of that default.
+ */
 export const armsSpace: Aimed<ReadonlyArray<Arm>, Feature> = aimed(
 	array(armGen, { min: 1, max: 4 }),
-	Arr.map(
-		plainDefaults,
-		(type) => [`plain literals only, typed ${type}` as const, plainOnlyGen(type)] as const
-	)
+	[
+		...Arr.map(
+			fixedSituations,
+			(situation) => [situation, constant(fixedArms[situation])] as const
+		),
+		...Arr.map(
+			plainDefaults,
+			(type) => [`plain literals only, typed ${type}` as const, plainOnlyGen(type)] as const
+		)
+	]
 )

@@ -20,6 +20,7 @@
  * bound, and an item tagged at the label or at another.
  */
 import { assert, defined } from "@bjornpagen/testing/assert"
+import { type Reached } from "@bjornpagen/testing/features"
 import {
 	aimed,
 	type Aimed,
@@ -55,13 +56,23 @@ import {
 	take,
 	vars
 } from "#test/support/unit/check/dsl.ts"
+import type { DrawnSchema } from "#test/unit/check/drawn.ts"
 import {
+	type MemberArm,
 	type MemberCase,
 	memberCaseGen,
 	memberDesc,
 	type MemberFeature,
-	otherKindCaseGen
+	type Op,
+	type Term
 } from "#test/unit/check/members.ts"
+import {
+	type BindTo,
+	type Import,
+	type ParamCase,
+	paramCaseGen,
+	type ParamFeature
+} from "#test/unit/check/params.ts"
 import { Lab } from "#test/unit/check/schemas.ts"
 
 /** Items and the labels they are tagged with, by small integers. */
@@ -120,7 +131,7 @@ interface TaggedCase {
 	readonly label: number
 }
 
-export const taggedCaseGen: Gen<TaggedCase> = (source) => ({
+const taggedCaseGen: Gen<TaggedCase> = (source) => ({
 	items: source.draw(subarray([0, 1, 2, 3])),
 	tags: source.draw(
 		subarray(
@@ -129,6 +140,23 @@ export const taggedCaseGen: Gen<TaggedCase> = (source) => ({
 	),
 	label: source.draw(int(0, 2))
 })
+
+/** The tagged property's situations: an item tagged at the label the import binds, and one tagged only at another. */
+export const taggedSituations = [
+	"an item tagged at the label",
+	"an item tagged at another label"
+] as const
+
+/**
+ * The databases, aimed at each situation by item 0 tagged at label 0 or at label 1 alone, the import binding label 0.
+ */
+export const taggedCaseSpace: Aimed<TaggedCase, (typeof taggedSituations)[number]> = aimed(
+	taggedCaseGen,
+	[
+		["an item tagged at the label", constant({ items: [0], tags: [[0, 0]], label: 0 })],
+		["an item tagged at another label", constant({ items: [0], tags: [[0, 1]], label: 0 })]
+	]
+)
 
 type QueryRead = Extract<ProgramRead, { readonly kind: "query" }>
 
@@ -245,29 +273,8 @@ const int4Max = 2 ** 31 - 1
 export const withinInt4 = (value: number | string): boolean =>
 	typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= int4Max
 
-/**
- * A literal a take's bound is bound to, by what it is: the range's ends and the integers between, and each way a
- * literal leaves the range or is no integer, every one a case of its own.
- */
-type TakeBound = Readonly<{
-	kind:
-		| "the least bound"
-		| "the greatest bound"
-		| "a bound between"
-		| "zero"
-		| "a negative integer"
-		| "one past the greatest"
-		| "an integer past int4"
-		| "a fraction"
-		| "a double"
-		| "a bound's digits as text"
-		| "other text"
-	value: number | string
-}>
-
-export type TakeBoundFeature = TakeBound["kind"] | "within" | "outside"
-
-export const takeBoundFeatures: Arr.NonEmptyReadonlyArray<TakeBoundFeature> = [
+/** The kinds of literal a take's bound is bound to: the range's ends and the integers between, and each way out. */
+const takeBoundKinds = [
 	"the least bound",
 	"the greatest bound",
 	"a bound between",
@@ -278,28 +285,71 @@ export const takeBoundFeatures: Arr.NonEmptyReadonlyArray<TakeBoundFeature> = [
 	"a fraction",
 	"a double",
 	"a bound's digits as text",
-	"other text",
+	"other text"
+] as const
+
+/**
+ * A literal a take's bound is bound to, by what it is: the range's ends and the integers between, and each way a
+ * literal leaves the range or is no integer, every one a case of its own.
+ */
+type TakeBound = Readonly<{
+	kind: (typeof takeBoundKinds)[number]
+	value: number | string
+}>
+
+export type TakeBoundFeature = TakeBound["kind"] | "within" | "outside"
+
+export const takeBoundFeatures = [
+	...takeBoundKinds,
 	"within",
 	"outside"
-]
+] as const satisfies ReadonlyArray<TakeBoundFeature>
 
 const boundOf =
 	(kind: TakeBound["kind"]) =>
 	(value: number | string): TakeBound => ({ kind, value })
 
-export const takeBoundGen: Gen<TakeBound> = weighted<TakeBound>([
-	[2, constant(boundOf("the least bound")(1))],
-	[2, constant(boundOf("the greatest bound")(int4Max))],
-	[4, map(int(2, int4Max - 1), boundOf("a bound between"))],
-	[2, constant(boundOf("zero")(0))],
-	[2, map(int(-(2 ** 40), -1), boundOf("a negative integer"))],
-	[2, constant(boundOf("one past the greatest")(int4Max + 1))],
-	[2, map(int(int4Max + 2, 2 ** 40), boundOf("an integer past int4"))],
-	[2, map(int(-(2 ** 20), 2 ** 20), (n) => boundOf("a fraction")(n + 0.5))],
-	[2, map(double(-Number.MAX_VALUE, Number.MAX_VALUE), boundOf("a double"))],
-	[2, map(int(1, int4Max), (n) => boundOf("a bound's digits as text")(String(n)))],
-	[2, map(string(codePoint(0x20, 0x7e), { min: 0, max: 3 }), boundOf("other text"))]
-])
+/** The literals of each kind: every one of them a literal of that kind, by its construction. */
+const takeBoundOf: { readonly [K in TakeBound["kind"]]: Gen<TakeBound> } = {
+	"the least bound": constant(boundOf("the least bound")(1)),
+	"the greatest bound": constant(boundOf("the greatest bound")(int4Max)),
+	"a bound between": map(int(2, int4Max - 1), boundOf("a bound between")),
+	zero: constant(boundOf("zero")(0)),
+	"a negative integer": map(int(-(2 ** 40), -1), boundOf("a negative integer")),
+	"one past the greatest": constant(boundOf("one past the greatest")(int4Max + 1)),
+	"an integer past int4": map(int(int4Max + 2, 2 ** 40), boundOf("an integer past int4")),
+	"a fraction": map(int(-(2 ** 20), 2 ** 20), (n) => boundOf("a fraction")(n + 0.5)),
+	"a double": map(double(-Number.MAX_VALUE, Number.MAX_VALUE), boundOf("a double")),
+	"a bound's digits as text": map(int(1, int4Max), (n) =>
+		boundOf("a bound's digits as text")(String(n))
+	),
+	"other text": map(string(codePoint(0x20, 0x7e), { min: 0, max: 3 }), boundOf("other text"))
+}
+
+/**
+ * The take bounds, aimed at each situation: a kind by a literal of it, within int4's positive range by its least
+ * bound, and outside it by zero.
+ */
+export const takeBoundSpace: Aimed<TakeBound, TakeBoundFeature> = aimed(
+	weighted<TakeBound>([
+		[2, takeBoundOf["the least bound"]],
+		[2, takeBoundOf["the greatest bound"]],
+		[4, takeBoundOf["a bound between"]],
+		[2, takeBoundOf.zero],
+		[2, takeBoundOf["a negative integer"]],
+		[2, takeBoundOf["one past the greatest"]],
+		[2, takeBoundOf["an integer past int4"]],
+		[2, takeBoundOf["a fraction"]],
+		[2, takeBoundOf["a double"]],
+		[2, takeBoundOf["a bound's digits as text"]],
+		[2, takeBoundOf["other text"]]
+	]),
+	[
+		...Arr.map(takeBoundKinds, (kind) => [kind, takeBoundOf[kind]] as const),
+		["within", takeBoundOf["the least bound"]],
+		["outside", takeBoundOf.zero]
+	]
+)
 
 /** The items of Lab by their quantity, greatest first, bounded by a take of the parameter `k`. */
 export const top = take(
@@ -321,11 +371,338 @@ export const top = take(
 	"k"
 )
 
+/** The member property's situations: each op, admitted, each member rule, and each shape the rule admits. */
+export const memberSituations = [
+	"insert",
+	"put",
+	"delete",
+	"admitted",
+	"an attachment on an arm",
+	"an attach stage",
+	"no discriminant",
+	"several headings",
+	"a missing field",
+	"an extra column",
+	"a column of another type",
+	"incompatible arms",
+	"a parameter written as its field",
+	"a sum written into a field",
+	"two arms of one heading",
+	"a numeric of another typmod",
+	"a text of another pattern"
+] as const satisfies ReadonlyArray<MemberFeature>
+
 /**
- * The member cases, aimed at a member writing its field from another kind of the field's family, which a drawn schema
- * seldom pairs: a numeric of another typmod, or a text of another pattern.
+ * The schema each member case is built over, the target R0 of an integer id, a numeric of typmod (10, 2) and a
+ * lower-case text; R1 of the same names at a numeric of typmod (12, 4) and a code text; R2 of the same names with a
+ * bigint under the text's name. Each keyed by its id.
  */
-export const memberCaseSpace: Aimed<MemberCase, MemberFeature> = aimed(memberCaseGen, [
-	["a numeric of another typmod", otherKindCaseGen(["num10", "num12"])],
-	["a text of another pattern", otherKindCaseGen(["lower", "code", "prose"])]
+const memberSchema: DrawnSchema = {
+	relations: Arr.map(
+		[
+			["R0", "num10", "lower"],
+			["R1", "num12", "code"],
+			["R2", "num10", "int8"]
+		] as const,
+		([name, a, t]) => ({
+			name,
+			fields: [
+				{ name: "id", kind: "int4" },
+				{ name: "a", kind: a },
+				{ name: "t", kind: t }
+			],
+			key: ["id"]
+		})
+	)
+}
+
+/** An arm from R`source` writing the target's id, a and t by `terms`, each its variable where it says none. */
+const memberArm = (
+	source: number,
+	terms: Partial<Readonly<Record<"id" | "a" | "t", Term>>>,
+	more: Partial<Pick<MemberArm, "extra" | "tag" | "attached">>
+): MemberArm => ({
+	source,
+	writes: Arr.map(["id", "a", "t"] as const, (field) => ({ field, term: terms[field] ?? "var" })),
+	extra: more.extra ?? false,
+	tag: more.tag ?? "none",
+	attached: more.attached ?? false
+})
+
+/** A member of R0 by `arms`, inserted unless `op` says otherwise. */
+const memberOf = (
+	arms: Arr.NonEmptyReadonlyArray<MemberArm>,
+	op: Op,
+	attached: boolean
+): MemberCase => ({ schema: memberSchema, target: 0, op, arms, attached })
+
+/** An arm writing R0's a and t, not its id: of another heading than an arm writing every field. */
+const lacksId = (tag: MemberArm["tag"]): MemberArm => ({
+	...memberArm(0, {}, { tag }),
+	writes: [
+		{ field: "a", term: "var" },
+		{ field: "t", term: "var" }
+	]
+})
+
+/**
+ * The member each situation is reached by on every draw, read off the member rule's model (members.ts memberVerdict,
+ * memberFeatures): R0's own row under each op, admitted; an arm attached; an attach stage; an arm of every field beside
+ * one lacking the id, untagged, and tagged apart; an arm lacking the id; an arm with an extra column; R1's row, whose
+ * numeric is of another typmod; R0's row beside R2's, whose t is a bigint; R0's numeric written by a parameter, or by
+ * its sum; R0's row twice; and R1's id and code text beside a literal numeric, its text of another pattern entering
+ * as R0's. Keyed by every situation, so one with no member does not compile.
+ */
+const memberCaseOf: { readonly [F in (typeof memberSituations)[number]]: MemberCase } = {
+	insert: memberOf([memberArm(0, {}, {})], "insert", false),
+	put: memberOf([memberArm(0, {}, {})], "put", false),
+	delete: memberOf([memberArm(0, {}, {})], "delete", false),
+	admitted: memberOf([memberArm(0, {}, {})], "insert", false),
+	"an attachment on an arm": memberOf([memberArm(0, {}, { attached: true })], "insert", false),
+	"an attach stage": memberOf([memberArm(0, {}, {})], "insert", true),
+	"no discriminant": memberOf([memberArm(0, {}, {}), lacksId("none")], "insert", false),
+	"several headings": memberOf([memberArm(0, {}, { tag: "H0" }), lacksId("H1")], "insert", false),
+	"a missing field": memberOf([lacksId("none")], "insert", false),
+	"an extra column": memberOf([memberArm(0, {}, { extra: true })], "insert", false),
+	"a column of another type": memberOf([memberArm(1, {}, {})], "insert", false),
+	"incompatible arms": memberOf([memberArm(0, {}, {}), memberArm(2, {}, {})], "insert", false),
+	"a parameter written as its field": memberOf([memberArm(0, { a: "param" }, {})], "insert", false),
+	"a sum written into a field": memberOf([memberArm(0, { a: "sum" }, {})], "insert", false),
+	"two arms of one heading": memberOf(
+		[memberArm(0, {}, {}), memberArm(0, {}, {})],
+		"insert",
+		false
+	),
+	"a numeric of another typmod": memberOf([memberArm(1, {}, {})], "insert", false),
+	"a text of another pattern": memberOf([memberArm(1, { a: "literal" }, {})], "insert", false)
+}
+
+/** The member cases, aimed at each situation by the member that reaches it. */
+export const memberCaseSpace: Aimed<MemberCase, MemberFeature> = aimed(
+	memberCaseGen,
+	Arr.map(memberSituations, (situation) => [situation, constant(memberCaseOf[situation])] as const)
+)
+
+/** The parameter property's situations: each refusal and widening, and each place a parameter is named, admitted. */
+const paramAdmittedFeatures = [
+	"a parameter a match binds",
+	"a parameter a comparison reads",
+	"a head parameter",
+	"a negated source's parameter",
+	"a computed negation over its own parameter",
+	"a take's parameter",
+	"an import bound to a parameter",
+	"an import bound to a literal",
+	"an import bound to a variable",
+	"a negated import",
+	"one name in two scopes"
+] as const satisfies ReadonlyArray<ParamFeature>
+
+const paramPlainSituations = [
+	"declarations of two families",
+	"a bound variable of another family",
+	"a computed negation over an outer variable",
+	"a variable bound to fields of two families",
+	"a variable bound to fields no one of whose kinds guarantees the other's",
+	"a variable joined across refinements",
+	"a parameter widened"
+] as const satisfies ReadonlyArray<ParamFeature>
+
+export const paramSituations = [
+	...paramPlainSituations,
+	...Arr.map(paramAdmittedFeatures, (feature): readonly [ParamFeature, ParamFeature] => [
+		feature,
+		"admitted"
+	])
+] as const satisfies ReadonlyArray<Reached<ParamFeature>>
+
+/**
+ * The schema each parameter case is built over: R0 of an integer id, a numeric of typmod (10, 2), a lower-case text and
+ * a bigint, and R1 of an integer id, a numeric of typmod (12, 4), the wildcard text and a bigint, each keyed by its id.
+ */
+const paramSchema: DrawnSchema = {
+	relations: [
+		{
+			name: "R0",
+			fields: [
+				{ name: "id", kind: "int4" },
+				{ name: "a", kind: "num10" },
+				{ name: "t", kind: "lower" },
+				{ name: "n", kind: "int8" }
+			],
+			key: ["id"]
+		},
+		{
+			name: "R1",
+			fields: [
+				{ name: "id", kind: "int4" },
+				{ name: "a", kind: "num12" },
+				{ name: "t", kind: "prose" },
+				{ name: "n", kind: "int8" }
+			],
+			key: ["id"]
+		}
+	]
+}
+
+/** The root alone: R0 matched, its id delivered, no parameter named. */
+const paramBase: ParamCase = {
+	schema: paramSchema,
+	relation: 0,
+	bound: [{ field: "id", to: "var" }],
+	joined: [],
+	where: [],
+	head: [],
+	negated: [],
+	computed: "none",
+	imports: [],
+	take: "none"
+}
+
+/** R1 imported, its id bound to its own parameter q, the bind map binding q to `to`. */
+const importOfQ = (to: BindTo, negated: boolean): Import => ({
+	relation: 1,
+	bound: [{ field: "id", to: { name: "q", kind: "int4" } }],
+	computed: "none",
+	negated,
+	bind: [{ name: "q", to }]
+})
+
+/**
+ * The case each parameter situation is reached by on every draw, the root with one part added, read off the model
+ * (params.ts paramVerdict, paramFeatures): p declared integer and lower-case text in the head; an import binding its
+ * lower-case text's parameter to the root's integer id; an import whose computed negation reads a parameter bound to
+ * the root's bigint; R1's wildcard text joined to the root's integer id; R1's numeric joined to the root's numeric of
+ * another typmod; R1's wildcard text joined to the root's lower-case text, which it guarantees; p declared at two
+ * numeric typmods; and, admitted, a parameter the match binds, a comparison reads, the head delivers, a negation's
+ * source binds, a computed negation reads or a take bounds, an import binding its parameter to a root parameter, a
+ * literal or the root's id, negated, and an import's own p beside the root's head p. Keyed by every situation, so one
+ * with no case does not compile.
+ */
+const paramCaseOf: {
+	readonly [
+		F in (typeof paramPlainSituations)[number] | (typeof paramAdmittedFeatures)[number]
+	]: ParamCase
+} = {
+	"declarations of two families": {
+		...paramBase,
+		head: [
+			{ name: "p", kind: "int4" },
+			{ name: "p", kind: "lower" }
+		]
+	},
+	"a bound variable of another family": {
+		...paramBase,
+		imports: [
+			{
+				relation: 0,
+				bound: [{ field: "t", to: { name: "p", kind: "lower" } }],
+				computed: "none",
+				negated: false,
+				bind: [{ name: "p", to: { kind: "var", field: "id" } }]
+			}
+		]
+	},
+	"a computed negation over an outer variable": {
+		...paramBase,
+		bound: [
+			{ field: "id", to: "var" },
+			{ field: "n", to: "var" }
+		],
+		imports: [
+			{
+				relation: 0,
+				bound: [{ field: "id", to: "var" }],
+				computed: { relation: 0, field: "n", use: { name: "p", kind: "int8" } },
+				negated: false,
+				bind: [{ name: "p", to: { kind: "var", field: "n" } }]
+			}
+		]
+	},
+	"a variable bound to fields of two families": {
+		...paramBase,
+		joined: [{ relation: 1, field: "t", to: "id" }]
+	},
+	"a variable bound to fields no one of whose kinds guarantees the other's": {
+		...paramBase,
+		bound: [
+			{ field: "id", to: "var" },
+			{ field: "a", to: "var" }
+		],
+		joined: [{ relation: 1, field: "a", to: "a" }]
+	},
+	"a variable joined across refinements": {
+		...paramBase,
+		bound: [
+			{ field: "id", to: "var" },
+			{ field: "t", to: "var" }
+		],
+		joined: [{ relation: 1, field: "t", to: "t" }]
+	},
+	"a parameter widened": {
+		...paramBase,
+		head: [
+			{ name: "p", kind: "num10" },
+			{ name: "p", kind: "num12" }
+		]
+	},
+	"a parameter a match binds": {
+		...paramBase,
+		bound: [
+			{ field: "id", to: "var" },
+			{ field: "a", to: { name: "p", kind: "num10" } }
+		]
+	},
+	"a parameter a comparison reads": {
+		...paramBase,
+		where: [{ field: "id", op: "eq", use: { name: "p", kind: "int4" } }]
+	},
+	"a head parameter": { ...paramBase, head: [{ name: "p", kind: "int4" }] },
+	"a negated source's parameter": {
+		...paramBase,
+		negated: [{ relation: 1, field: "id", use: { name: "p", kind: "int4" } }]
+	},
+	"a computed negation over its own parameter": {
+		...paramBase,
+		computed: { relation: 0, field: "n", use: { name: "p", kind: "int8" } }
+	},
+	"a take's parameter": { ...paramBase, take: "p" },
+	"an import bound to a parameter": {
+		...paramBase,
+		imports: [importOfQ({ kind: "param", use: { name: "p", kind: "int4" } }, false)]
+	},
+	"an import bound to a literal": {
+		...paramBase,
+		imports: [importOfQ({ kind: "literal" }, false)]
+	},
+	"an import bound to a variable": {
+		...paramBase,
+		imports: [importOfQ({ kind: "var", field: "id" }, false)]
+	},
+	"a negated import": { ...paramBase, imports: [importOfQ({ kind: "literal" }, true)] },
+	"one name in two scopes": {
+		...paramBase,
+		head: [{ name: "p", kind: "int4" }],
+		imports: [
+			{
+				relation: 1,
+				bound: [{ field: "id", to: { name: "p", kind: "int4" } }],
+				computed: "none",
+				negated: false,
+				bind: [{ name: "p", to: { kind: "literal" } }]
+			}
+		]
+	}
+}
+
+/** The parameter cases, aimed at each situation by the case that reaches it, a pair by its feature's admitted case. */
+export const paramCaseSpace: Aimed<ParamCase, ParamFeature> = aimed(paramCaseGen, [
+	...Arr.map(
+		paramPlainSituations,
+		(situation) => [situation, constant(paramCaseOf[situation])] as const
+	),
+	...Arr.map(
+		paramAdmittedFeatures,
+		(feature) => [[feature, "admitted"] as const, constant(paramCaseOf[feature])] as const
+	)
 ])

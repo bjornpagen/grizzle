@@ -1,7 +1,7 @@
 /** What the properties of refinement.test.ts read: its spaces, models and helpers. */
 
 import { defined } from "@bjornpagen/testing/assert"
-import { array, element, type Gen, subarray } from "@bjornpagen/testing/gen"
+import { aimed, type Aimed, array, element, type Gen, subarray } from "@bjornpagen/testing/gen"
 import { matching } from "@bjornpagen/testing/pattern"
 import { bigint } from "@bjornpagen/testing/values"
 import { regex } from "arkregex"
@@ -526,7 +526,7 @@ interface ClosedCase {
 	}>
 }
 
-export const closedCaseGen: Gen<ClosedCase> = (source) => {
+const closedCaseGen: Gen<ClosedCase> = (source) => {
 	const kinds = source.draw(array(element(payloads), { min: 1, max: 4 }))
 	const fields = Arr.map(kinds, (payload, i) => ({ payload, name: `p${i}` }))
 	return {
@@ -566,3 +566,35 @@ export const closedSchema = (c: ClosedCase): SchemaDesc => ({
 })
 
 export type ConstantFeature = "a refined cell" | "an unrefined cell" | "no row"
+
+/** The refined constants property's situations: a refined cell, an unrefined one, and a relation of no row. */
+export const constantSituations = [
+	"a refined cell",
+	"an unrefined cell",
+	"no row"
+] as const satisfies ReadonlyArray<ConstantFeature>
+
+/** The payload kind of `name`, one of payloads. */
+const payloadNamed = (name: string): Payload =>
+	defined(Option.getOrUndefined(Arr.findFirst(payloads, (p) => p.name === name)), name)
+
+/** One payload field of `kind` and a row at each of `keys`, its value drawn by the kind. */
+const closedOf =
+	(kind: string, keys: ReadonlyArray<(typeof keyHandles)[number]>): Gen<ClosedCase> =>
+	(source) => {
+		const payload = payloadNamed(kind)
+		return {
+			fields: [{ payload, name: "p0" }],
+			rows: Arr.map(keys, (key) => ({ key, values: [source.draw(payload.value)] }))
+		}
+	}
+
+/**
+ * The closed relations, aimed at each situation: a row of a handle, a domain whose CHECK refines its cell; a row of a
+ * plain bigint, whose cell no CHECK refines; and no row.
+ */
+export const closedCaseSpace: Aimed<ClosedCase, ConstantFeature> = aimed(closedCaseGen, [
+	["a refined cell", closedOf("handle", ["K0"])],
+	["an unrefined cell", closedOf("plain", ["K0"])],
+	["no row", closedOf("plain", [])]
+])

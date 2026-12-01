@@ -15,12 +15,16 @@
  * Features: each broken rule, each reading refused or admitted, a vector at HNSW's bound, and each composition.
  */
 
-import { aimed, type Aimed } from "@bjornpagen/testing/gen"
+import { aimed, type Aimed, constant, map } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
+import { hnswPolicy } from "#compiler/check/approximate/policy.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import type { NodeOf, RelDag } from "#compiler/ir/rel.ts"
 import {
 	admittedGen,
+	type Composition,
+	type Provenance,
+	provenanceGen,
 	type Reading,
 	type SearchCase,
 	searchCaseGen,
@@ -50,7 +54,7 @@ export type EligibilityFeature =
 	| "admitted, a vector its where keys"
 	| "refused, its own keyed vector"
 
-export const rules: Arr.NonEmptyReadonlyArray<SearchRule> = [
+const rules = [
 	"by naming no column",
 	"a bound that is no positive integer",
 	"a source read per parent row",
@@ -60,12 +64,95 @@ export const rules: Arr.NonEmptyReadonlyArray<SearchRule> = [
 	"an aggregate",
 	"an indexed vector past HNSW's bound",
 	"by naming another column"
-]
+] as const satisfies ReadonlyArray<SearchRule>
 
-/** The searches, aimed at a search admitted under each reading that admits one, which a free draw seldom makes. */
-export const searchCaseSpace: Aimed<SearchCase, EligibilityFeature> = aimed(searchCaseGen, [
-	["admitted, the query", admittedGen("the query")],
-	["admitted, an import bound to a parameter", admittedGen("an import bound to a parameter")],
-	["admitted, a keyed vector", admittedGen("the query")],
-	["admitted, a vector its where keys", admittedGen("the query")]
-])
+/** The eligibility property's situations: each broken rule, each reading refused or admitted, each admitted score. */
+export const eligibilitySituations = [
+	...rules,
+	"refused, an attachment filtering by its parent",
+	"refused, an attachment binding its parent",
+	"admitted, the query",
+	"admitted, an import bound to a parameter",
+	"admitted at HNSW's bound",
+	"admitted, a keyed vector",
+	"admitted, a vector its where keys",
+	"refused, its own keyed vector"
+] as const satisfies ReadonlyArray<EligibilityFeature>
+
+/** An admitted search read as the query: a parameter's distance, a few dimensions, nearest by distance, bounded by 1. */
+const admitted: SearchCase = {
+	dimensions: 3,
+	score: "query distance",
+	union: false,
+	by: "distance",
+	take: 1,
+	reading: "the query"
+}
+
+/**
+ * The search each situation is reached by on every draw, the admitted search with one part changed, read off the
+ * eligibility rule (approximate.ts searchVerdict): by a stray name the heading has not; take 0; read in an attachment
+ * per parent row, or imported bound to an outer variable; a stored weight's score; a union; an aggregate; a vector
+ * one dimension past HNSW's bound; by the id; the admitted search under each reading that admits one, at HNSW's bound,
+ * or by a keyed vector or one its where keys; and the ranked match's own keyed vector, refused. Keyed by every
+ * situation, so one with no search does not compile.
+ */
+const situationSearch: { readonly [F in (typeof eligibilitySituations)[number]]: SearchCase } = {
+	"by naming no column": { ...admitted, by: "zstray" },
+	"a bound that is no positive integer": { ...admitted, take: 0 },
+	"a source read per parent row": { ...admitted, reading: "an attachment filtering by its parent" },
+	"a source read per outer row": { ...admitted, reading: "an import bound to an outer variable" },
+	"a score that is no query distance": { ...admitted, score: "a stored weight" },
+	"a union": { ...admitted, union: true },
+	"an aggregate": { ...admitted, score: "an aggregate" },
+	"an indexed vector past HNSW's bound": { ...admitted, dimensions: hnswPolicy.maxDimensions + 1 },
+	"by naming another column": { ...admitted, by: "id" },
+	"refused, an attachment filtering by its parent": {
+		...admitted,
+		reading: "an attachment filtering by its parent"
+	},
+	"refused, an attachment binding its parent": {
+		...admitted,
+		reading: "an attachment binding its parent"
+	},
+	"admitted, the query": admitted,
+	"admitted, an import bound to a parameter": {
+		...admitted,
+		reading: "an import bound to a parameter"
+	},
+	"admitted at HNSW's bound": { ...admitted, dimensions: hnswPolicy.maxDimensions },
+	"admitted, a keyed vector": { ...admitted, score: "a keyed vector" },
+	"admitted, a vector its where keys": { ...admitted, score: "a vector its where keys" },
+	"refused, its own keyed vector": { ...admitted, score: "its own keyed vector" }
+}
+
+/** The searches, aimed at each situation by the search that reaches it. */
+export const searchCaseSpace: Aimed<SearchCase, EligibilityFeature> = aimed(
+	searchCaseGen,
+	Arr.map(
+		eligibilitySituations,
+		(situation) => [situation, constant(situationSearch[situation])] as const
+	)
+)
+
+/** The provenance property's situations: each composition over an admitted search. */
+export const compositions = [
+	"the search",
+	"an import of the search",
+	"a count over the search",
+	"the source ordered by distance",
+	"the source"
+] as const satisfies ReadonlyArray<Composition>
+
+/** The admitted searches read as the query, aimed at each composition by that composition over one of them. */
+export const provenanceSpace: Aimed<Provenance, Composition> = aimed(
+	provenanceGen,
+	Arr.map(
+		compositions,
+		(composition) =>
+			[
+				composition,
+				map(admittedGen("the query"), (search): Provenance => ({ search, composition }))
+			] as const
+	)
+)

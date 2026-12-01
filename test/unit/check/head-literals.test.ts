@@ -13,31 +13,31 @@ import {
 	expectedOf,
 	type Feature,
 	featuresOf,
-	plainDefaults,
+	headLiteralSituations,
 	tokenOf,
 	unionOf
 } from "#test/unit/check/head-literals.fixtures.ts"
 
-/** Head literal typing types a head literal by the field it writes, its union's term-typed arms or its value, and a handle by its roster. Its budget is its suite's before it was a property (test/unit/check/head-literals.test.ts at 4ca3036a): 400 runs and 400 steered cases. */
+/**
+ * Head literal typing types a head literal by the field it writes, its union's term-typed arms or its value, and a
+ * handle by its roster.
+ *
+ * @limitKind derived
+ * @owner test/unit/check/head-literals.test.ts's property, its search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 400, its suite's count before it was a property (test/unit/check/head-literals.test.ts at
+ *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
+ *   construction (head-literals.fixtures.ts armsSpace, a union built for each fixed situation, and plain literals of
+ *   one JavaScript default for each default), and the runner's turns aim a window's cases at distinct pending
+ *   situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there
+ *   are situations
+ */
 export const headLiteralTypingTypesAHeadLiteralByTheFieldItWritesItsUnionsTermTypedArmsOrItsValueAndAHandleByItsRoster =
 	property.explore(armsSpace, {
 		needs: {},
-		budget: { runs: 400, steered: 400 },
-		situations: [
-			"a plain text its rule fixes Kind to",
-			"a plain text its rule fixes Kind to by a handle",
-			"a Numeric or a Money",
-			"a plain literal beside a term-typed arm",
-			"a plain literal the term-typed arms' type refuses",
-			"a handle",
-			"a typed literal",
-			"plain literals only",
-			...Arr.map(plainDefaults, (type) => `plain literals only, typed ${type}` as const),
-			"a number that is no safe integer",
-			"text of two refinements",
-			"refused",
-			"typed"
-		] satisfies ReadonlyArray<Reached<Feature>>,
+		budget: { runs: 400, steered: headLiteralSituations.length },
+		situations: headLiteralSituations satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, c: Case<Feature>) => (drawnArms) =>
 			Effect.sync(() => {
 				const [first, ...rest] = drawnArms
