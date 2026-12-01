@@ -1276,8 +1276,12 @@ const chainedSelect = (
 				? (renames.get(`${x.table}.${x.column}`) ?? x)
 				: x
 	}
-	const rename = (e: Expr): Expr => transformExpr(e, renaming)
+	/** Where no key set carried a column yet, `renames` moves none: every expression and item reads as it stands. */
+	const rename = (e: Expr): Expr => (renames.size === 0 ? e : transformExpr(e, renaming))
 	const renameItem = (item: FromItem): FromItem => {
+		if (renames.size === 0) {
+			return item
+		}
 		const wrapped = transformQuery(
 			operandSelect(core([target(lit.bool(true))], [item], undefined)),
 			renaming
