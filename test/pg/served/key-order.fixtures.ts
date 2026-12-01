@@ -2,7 +2,7 @@
  * space and its expectation. */
 
 import { defined } from "@bjornpagen/testing/assert"
-import { constant, type Gen, int, oneOf, shuffled } from "@bjornpagen/testing/gen"
+import { aimed, constant, type Gen, int, oneOf, shuffled } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { isRecord } from "#compiler/core/record.ts"
 import { Fn } from "#compiler/public/compute.ts"
@@ -202,13 +202,41 @@ const ordersGen: Gen<KeyOrders> = oneOf<KeyOrders>([
 	})
 ])
 
-export const caseGen: Gen<KeyOrderCase> = (source) => {
-	const count = source.draw(int(1, 3))
-	return {
-		orders: source.draw(ordersGen),
-		seeds: Array.from({ length: count }, (_, id) => source.draw(seedGen(id)))
+/** A case of the orders `orders` draws and of `count`'s seeds. */
+const caseOf =
+	(orders: Gen<KeyOrders>, count: Gen<number>): Gen<KeyOrderCase> =>
+	(source) => {
+		const seeds = source.draw(count)
+		return {
+			orders: source.draw(orders),
+			seeds: Array.from({ length: seeds }, (_, id) => source.draw(seedGen(id)))
+		}
 	}
-}
+
+/** Every record in its names' order but those `apart` writes, each written backward, out of its names' order. */
+const apartFrom = (apart: Partial<KeyOrders>): Gen<KeyOrders> =>
+	constant<KeyOrders>({ ...sortedOrders, ...apart })
+
+/**
+ * A drawn case, aimed at each situation by a case constructed to reach it: Single's heading written backward; mix's
+ * argument list; mix's call's arguments; every record in its names' order; and two or three seeds.
+ */
+export const caseGen = aimed<KeyOrderCase, KeyOrderFeature>(caseOf(ordersGen, int(1, 3)), [
+	[
+		"a heading written out of its names' order",
+		caseOf(apartFrom({ single: Arr.reverse(singleNames) }), int(1, 3))
+	],
+	[
+		"an argument list written out of its names' order",
+		caseOf(apartFrom({ mixArgs: Arr.reverse(mixNames) }), int(1, 3))
+	],
+	[
+		"a call's arguments written out of their names' order",
+		caseOf(apartFrom({ mixCall: Arr.reverse(mixNames) }), int(1, 3))
+	],
+	["every record written in its names' order", caseOf(constant(sortedOrders), int(1, 3))],
+	["several seeds", caseOf(ordersGen, int(2, 3))]
+])
 
 /** A case's facts, as the installation loads them. */
 export const factsOf = (c: KeyOrderCase) => ({

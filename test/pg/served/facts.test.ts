@@ -6,7 +6,6 @@ import { memberCalls, variantOf } from "#adapter/db/handles.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
-	caseGen,
 	type Feature,
 	featureOf,
 	Item,
@@ -16,8 +15,8 @@ import {
 	labelsInstall,
 	labelsTemplate,
 	plainRows,
+	plantedCases,
 	plantedFacts,
-	plantGen,
 	sameItems
 } from "#test/pg/served/facts.fixtures.ts"
 import { writeAnswerOf, readOnce, writeOnce } from "#test/support/calls.ts"
@@ -25,18 +24,34 @@ import { openedIn } from "#test/support/pg/reads/support.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
+const situations = [
+	"no plant",
+	"a member's facts emptied",
+	"a member's facts omitted",
+	"the put's and delete's facts swapped"
+] as const satisfies ReadonlyArray<Reached<Feature>>
+
 /** A served ChangeSet's array members write exactly the facts each call supplies, and a handle that loses some is caught. */
 export const aServedChangeSetsArrayMembersWriteExactlyTheFactsEachCallSuppliesAndAHandleThatLosesSomeIsCaught =
-	property.explore((source) => [source.draw(caseGen), source.draw(plantGen)] as const, {
+	property.explore(plantedCases, {
 		needs: { labelled: Substrate.fresh(labelsTemplate) },
-		situations: [
-			"no plant",
-			"a member's facts emptied",
-			"a member's facts omitted",
-			"the put's and delete's facts swapped"
-		] satisfies ReadonlyArray<Reached<Feature>>,
-		/** Its pre-conversion budget: runs 32, coverage cases 32 (facts.test.ts at bf4f43bb). */
-		budget: { runs: 32, steered: 32 },
+		situations,
+		/**
+		 * Its budget:
+		 *
+		 * @limitKind derived
+		 * @owner test/pg/served/facts.test.ts, this property's search
+		 * @unit cases: the rotating stream's runs, and the steered phase's most
+		 * @scope one search of this property in one run, on any run seed: its floor, its steered phase and its rotating
+		 *   stream
+		 * @derivation runs 32, the rotating stream's exploration as it stood, which no claim reads; steered, one case per
+		 *   situation: each steered case reaches the situation its turn aims at by construction (facts.fixtures.ts
+		 *   plantedCases, an aim for every situation), and the runner's turns aim a window's cases at distinct pending
+		 *   situations (the toolchain's features.ts Turns), so none is pending after as many steered cases as there are
+		 *   situations, where it was 32, its pre-conversion count. The kill's witness is no plant's case, which deletes
+		 *   at least one stored item, so a call that deletes nothing stores another set of items
+		 */
+		budget: { runs: 32, steered: situations.length },
 		check:
 			({ labelled }, notes: Case<Feature>) =>
 			([{ stored, facts }, plant]) =>

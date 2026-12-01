@@ -23,11 +23,6 @@
  *   one's, a derived relation two levels down and a query entry's definition, each granted; a call only another role
  *   reaches, withheld; a role reading only a live derived relation over its call, and a writer of a holder reading a
  *   stored relation through its definition, each run as its role.
- *
- * Its budget: 8 runs, each case an installation of its own (about 3 s on cassowary under load), and a steered cap of
- * one case a situation: its floor's two cases and its steered phase's one window, each case aimed at a situation of its
- * own (`aims`), reach every situation, and its witnesses go red under each kill (TEST_SEED=2219874524, run2.log and
- * kills.log in ~/.cache/grizzle/STORECLOSED2-GR-logs, 2026-11-24).
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -65,8 +60,26 @@ const features = [
 	"a writer of a holder reading a stored relation through its definition, run as the role"
 ] as const satisfies ReadonlyArray<Reached<ReachedFeature>>
 
-/** A role may execute exactly the declared functions its programs reach, through every definition they read, and runs
- * each of them. */
+/**
+ * A role may execute exactly the declared functions its programs reach, through every definition they read, and runs
+ * each of them.
+ *
+ * Its budget:
+ *
+ * @limitKind derived
+ * @owner test/pg/served/reached-calls.test.ts, this property's search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one search of this property in one run, on any run seed: its kept case, its floor, its steered phase and its
+ *   rotating stream
+ * @derivation runs 8, the rotating stream's exploration as it stood, which no claim reads; steered, one case per
+ *   situation: each steered case reaches the situation its turn aims at by construction (reached-calls.fixtures.ts
+ *   aims, an aim for every situation), and the runner's turns aim a window's cases at distinct pending situations (the
+ *   toolchain's features.ts Turns), so none is pending after as many steered cases as there are situations. Each
+ *   kill's witness is a kept case's or a situation's: the kept writer of Item from Entry's, whose world view's body
+ *   unfolded no more is an internal compiler error at generate; a call in a live, a stored or a nested derived
+ *   relation's definition, refused its function where grants follow a program's own calls alone; and a call in a query
+ *   entry's definition, refused entryFn where grants follow no entry
+ */
 export const aRoleMayExecuteExactlyTheDeclaredFunctionsItsProgramsReachThroughEveryDefinitionTheyReadAndRunsEachOfThem =
 	property.explore(aimed(caseGen, aims), {
 		needs: { substrate: Substrate.fresh(baseSubstrate) },

@@ -1,7 +1,7 @@
 /** What the property of call-numeric.test.ts reads: its schema, its programs, its space and its model. */
 
-import { constant, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
-import { Array as Arr, Option, String as Str } from "effect"
+import { aimed, constant, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
+import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Fn, Num } from "#compiler/public/compute.ts"
 import { Numeric, int4, numeric } from "#compiler/public/fields.ts"
@@ -155,61 +155,52 @@ const numericText =
 		return `${source.draw(sign)}${integer}${tail}`
 	}
 
+/** A drawn decimal of each kind, by its feature. */
+const drawnOf: { readonly [F in NumericFeature]: Gen<Drawn> } = {
+	"a fraction a scale-0 typmod would round away (7/40 as 0.17)": constant<Drawn>({
+		text: "0.17",
+		feature: "a fraction a scale-0 typmod would round away (7/40 as 0.17)"
+	}),
+	"a value past 1e300": (source) => ({
+		text: source.draw(numericText(source.draw(int(301, 320)), source.draw(int(0, 3)))),
+		feature: "a value past 1e300"
+	}),
+	"a value below 1e-300": (source) => {
+		const zeros = source.draw(int(300, 320))
+		return {
+			text: `${source.draw(sign)}0.${Str.repeat(zeros)("0")}${source.draw(digitsOf(source.draw(int(1, 4)), true))}`,
+			feature: "a value below 1e-300"
+		}
+	},
+	"numeric's widest integer, whose double PostgreSQL refuses with 22003": constant<Drawn>({
+		text: Str.repeat(numericMaxIntegerDigits)("9"),
+		feature: "numeric's widest integer, whose double PostgreSQL refuses with 22003"
+	}),
+	"numeric's finest fraction": (source) => ({
+		text: `${source.draw(sign)}0.${Str.repeat(numericMaxFractionDigits - 1)("0")}${source.draw(element(["1", "3"] as const))}`,
+		feature: "numeric's finest fraction"
+	}),
+	NaN: constant<Drawn>({ text: "NaN", feature: "NaN" }),
+	"an infinity": (source) => ({
+		text: source.draw(element(["Infinity", "-Infinity"] as const)),
+		feature: "an infinity"
+	}),
+	"an ordinary decimal": (source) => ({
+		text: source.draw(numericText(source.draw(int(0, 6)), source.draw(int(0, 6)))),
+		feature: "an ordinary decimal"
+	})
+}
+
 /** Every drawn decimal's kind, weighted toward the values a typmod-less numeric is for. */
 const drawnGen: Gen<Drawn> = weighted([
-	[
-		2,
-		constant<Drawn>({
-			text: "0.17",
-			feature: "a fraction a scale-0 typmod would round away (7/40 as 0.17)"
-		})
-	],
-	[
-		2,
-		(source) => ({
-			text: source.draw(numericText(source.draw(int(301, 320)), source.draw(int(0, 3)))),
-			feature: "a value past 1e300"
-		})
-	],
-	[
-		2,
-		(source) => {
-			const zeros = source.draw(int(300, 320))
-			return {
-				text: `${source.draw(sign)}0.${Str.repeat(zeros)("0")}${source.draw(digitsOf(source.draw(int(1, 4)), true))}`,
-				feature: "a value below 1e-300"
-			}
-		}
-	],
-	[
-		1,
-		constant<Drawn>({
-			text: Str.repeat(numericMaxIntegerDigits)("9"),
-			feature: "numeric's widest integer, whose double PostgreSQL refuses with 22003"
-		})
-	],
-	[
-		1,
-		(source) => ({
-			text: `${source.draw(sign)}0.${Str.repeat(numericMaxFractionDigits - 1)("0")}${source.draw(element(["1", "3"] as const))}`,
-			feature: "numeric's finest fraction"
-		})
-	],
-	[1, constant<Drawn>({ text: "NaN", feature: "NaN" })],
-	[
-		1,
-		(source) => ({
-			text: source.draw(element(["Infinity", "-Infinity"] as const)),
-			feature: "an infinity"
-		})
-	],
-	[
-		2,
-		(source) => ({
-			text: source.draw(numericText(source.draw(int(0, 6)), source.draw(int(0, 6)))),
-			feature: "an ordinary decimal"
-		})
-	]
+	[2, drawnOf["a fraction a scale-0 typmod would round away (7/40 as 0.17)"]],
+	[2, drawnOf["a value past 1e300"]],
+	[2, drawnOf["a value below 1e-300"]],
+	[1, drawnOf["numeric's widest integer, whose double PostgreSQL refuses with 22003"]],
+	[1, drawnOf["numeric's finest fraction"]],
+	[1, drawnOf.NaN],
+	[1, drawnOf["an infinity"]],
+	[2, drawnOf["an ordinary decimal"]]
 ])
 
 /** A case: the decimals it draws, each a Source row's text and a Held row's value, its id its position. */
@@ -217,9 +208,33 @@ export interface NumericCase {
 	readonly drawn: ReadonlyArray<Drawn>
 }
 
-export const caseGen: Gen<NumericCase> = (source) => ({
+/** What a case reaches: each kind of drawn decimal, and whether every sum of one doubled is answered. */
+export type NumericSituation =
+	| NumericFeature
+	| "a sum past numeric's format refused"
+	| "every sum answered"
+
+const drawnCase: Gen<NumericCase> = (source) => ({
 	drawn: Array.from({ length: source.draw(int(1, 5)) }, () => source.draw(drawnGen))
 })
+
+/** A case of the one decimal of `feature`'s kind. */
+const oneOf =
+	(feature: NumericFeature): Gen<NumericCase> =>
+	(source) => ({ drawn: [source.draw(drawnOf[feature])] })
+
+/**
+ * The drawn decimals, aimed at each situation by a case of one decimal that reaches it: each kind's own; numeric's
+ * widest integer, whose double is past numeric's format; and an ordinary decimal, whose double is answered.
+ */
+export const caseGen = aimed<NumericCase, NumericSituation>(drawnCase, [
+	...Arr.map(Rec.keys(drawnOf), (feature) => [feature, oneOf(feature)] as const),
+	[
+		"a sum past numeric's format refused",
+		oneOf("numeric's widest integer, whose double PostgreSQL refuses with 22003")
+	],
+	["every sum answered", oneOf("an ordinary decimal")]
+])
 
 /** The model of a drawn text: its Numeric, as the host parses it. */
 export const modelOf = (text: string): Numeric =>

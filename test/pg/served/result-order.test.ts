@@ -13,8 +13,9 @@
  * - **Oracle:** the ruling as a model (result-order.fixtures.ts expectedOf): each read's distinct rows sorted by its
  *   key's declared fields, the shelf the parameter fixes ordering nothing, or by the whole heading where no key is kept,
  *   texts by code point and integers numerically.
- * - **Features:** a key declared out of its fields' name order, a row moved after it was inserted, texts ordered by
- *   code point where UTF-16 differs, a shelf's read and a projection that keeps no key.
+ * - **Features:** a key declared out of its fields' name order that orders a shelf's rows otherwise than their names'
+ *   order, a table holding its rows out of their key's order, a row moved after it was inserted, texts ordered by code
+ *   point where UTF-16 differs, a shelf's read and a projection that keeps no key.
  * - **Kills:** the ORDER BY a delivered statement carries dropped, so rows come in the table's physical order; a key's
  *   fields appended in heading order, their names', where the declared order was asked.
  */
@@ -45,7 +46,8 @@ import { member, withServedDb } from "#test/support/served-db.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 const situations = [
-	"a key declared out of its fields' name order",
+	"a key declared out of its fields' name order, a shelf's rows ordered otherwise by it",
+	"a table holding its rows out of their key's order",
 	"a row moved after it was inserted",
 	"texts ordered by code point where UTF-16 differs",
 	"a shelf's read, its shelf fixed",
@@ -71,7 +73,24 @@ const sideRow = (row: unknown): Row =>
 		isRecord(row) && row["side"] === 0 ? ["side", "a", "b", "c", "note"] : ["side", "a", "b", "c"]
 	)(row)
 
-/** Every served read's rows come in its key's declared order, or its whole heading's, whatever the table's order. */
+/**
+ * Every served read's rows come in its key's declared order, or its whole heading's, whatever the table's order.
+ *
+ * Its budget:
+ *
+ * @limitKind derived
+ * @owner test/pg/served/result-order.test.ts, this property's search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one search of this property in one run, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 12, the rotating stream's exploration as it stood, which no claim reads; steered, one case per
+ *   situation: each steered case reaches the situation its turn aims at by construction
+ *   (test/support/pg/served/result-order.fixtures.ts caseGen, an aim for every situation), and the runner's turns aim
+ *   a window's cases at distinct pending situations (the toolchain's features.ts Turns), so none is pending after as
+ *   many steered cases as there are situations. Each kill's witness is a situation's case: a table holding its rows
+ *   out of their key's order, which a read and a read-back delivered unordered return as the table holds them; and a
+ *   key declared out of its names' order over a shelf whose rows its order puts otherwise, which a key, a union's key
+ *   or a heading completed in its names' order delivers in theirs
+ */
 export const everyServedReadDeliversItsRowsInItsKeysDeclaredOrderWhateverTheTablesOrder =
 	property.explore(caseGen, {
 		needs: { substrate: Substrate.fresh(baseSubstrate) },

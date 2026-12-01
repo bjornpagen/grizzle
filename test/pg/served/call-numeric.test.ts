@@ -33,7 +33,7 @@ import {
 	modelOf,
 	negatedModel,
 	type NumericCase,
-	type NumericFeature,
+	type NumericSituation,
 	numericTemplate,
 	programsOf,
 	worldOf
@@ -42,8 +42,6 @@ import { readOnce, writeOnce } from "#test/support/calls.ts"
 import { loadMigrated } from "#test/support/install-migrate.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
-
-type Feature = NumericFeature | "a sum past numeric's format refused" | "every sum answered"
 
 const features = [
 	"a fraction a scale-0 typmod would round away (7/40 as 0.17)",
@@ -56,7 +54,7 @@ const features = [
 	"an ordinary decimal",
 	"a sum past numeric's format refused",
 	"every sum answered"
-] as const satisfies ReadonlyArray<Reached<Feature>>
+] as const satisfies ReadonlyArray<Reached<NumericSituation>>
 
 /** A row's column `key` as the model's Numeric reads it, by its one text, or how it is no Numeric. */
 const decimalAt = (row: unknown, key: string): string => {
@@ -85,14 +83,30 @@ const modelById = (
 ): ReadonlyArray<readonly [number, string]> =>
 	Arr.map(c.drawn, (d, id) => [id, f(modelOf(d.text)).text] as const)
 
-/** A declared function of numeric of no typmod passes its value as it is, and a bare numeric's arithmetic is PostgreSQL's. */
+/**
+ * A declared function of numeric of no typmod passes its value as it is, and a bare numeric's arithmetic is
+ * PostgreSQL's.
+ *
+ * Its budget:
+ *
+ * @limitKind derived
+ * @owner test/pg/served/call-numeric.test.ts, this property's search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one search of this property in one run, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 16, the rotating stream's exploration as it stood, which no claim reads; steered, one case per
+ *   situation: each steered case reaches the situation its turn aims at by construction (call-numeric.fixtures.ts
+ *   caseGen, an aim for every situation), and the runner's turns aim a window's cases at distinct pending situations
+ *   (the toolchain's features.ts Turns), so none is pending after as many steered cases as there are situations. Each
+ *   kill's witness is a situation's case: 0.17's, which a scale-0 typmod reads as 0; and every case's, whose schema's
+ *   doubled a sum held ResourceBound refuses to compile
+ */
 export const aCallOfANumericOfNoTypmodPassesItsValueAsItIsThroughReadsAndWrites = property.explore(
 	caseGen,
 	{
 		needs: Substrate.oneOf({ numeric: numericTemplate }, Substrate.fresh),
 		situations: features,
 		budget: { runs: 16, steered: features.length },
-		check: (templates, notes: Case<Feature>) => (c) =>
+		check: (templates, notes: Case<NumericSituation>) => (c) =>
 			Effect.scoped(
 				Effect.gen(function* () {
 					for (const d of c.drawn) {

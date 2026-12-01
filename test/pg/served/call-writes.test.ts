@@ -17,7 +17,6 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { steered } from "@bjornpagen/testing/gen"
 import { assertThat, elementsAre, fieldsAre } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Formatter, Result } from "effect"
@@ -27,9 +26,9 @@ import {
 	expectedOf,
 	factsOf,
 	type GradingFeature,
+	gradingCases,
 	gradingTemplate,
 	programsOf,
-	steeredGrading,
 	worldOf,
 	writtenOf
 } from "#test/pg/served/call-writes.fixtures.ts"
@@ -46,10 +45,25 @@ const features = [
 	"values of several lines"
 ] as const satisfies ReadonlyArray<Reached<GradingFeature>>
 
-/** One stratum's writes from one call of a declared function, guarded by a derived relation, call it once and write the
- * guarded rows alone. */
+/**
+ * One stratum's writes from one call of a declared function, guarded by a derived relation, call it once and write the
+ * guarded rows alone.
+ *
+ * Its budget:
+ *
+ * @limitKind derived
+ * @owner test/pg/served/call-writes.test.ts, this property's search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one search of this property in one run, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 16, the rotating stream's exploration as it stood, which no claim reads; steered, one case per
+ *   situation: each steered case reaches the situation its turn aims at by construction (call-writes.fixtures.ts
+ *   gradingCases, an aim for every situation), and the runner's turns aim a window's cases at distinct pending
+ *   situations (the toolchain's features.ts Turns), so none is pending after as many steered cases as there are
+ *   situations. The kill's witness is every case's, whose plan the check reads first: without the copy of graded each
+ *   member's statement calls grade
+ */
 export const writesFromACallGuardedByADerivedRelationCallItOnceAndWriteTheGuardedRows =
-	property.explore(steered(steeredGrading), {
+	property.explore(gradingCases, {
 		needs: Substrate.oneOf({ grading: gradingTemplate }, Substrate.fresh),
 		situations: features,
 		budget: { runs: 16, steered: features.length },

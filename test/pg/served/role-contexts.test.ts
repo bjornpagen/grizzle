@@ -1,11 +1,10 @@
-import { assert } from "@bjornpagen/testing/assert"
-import { type Reached } from "@bjornpagen/testing/features"
 /**
  * A full role's declared contexts are what its served Db decodes from the token: a program over the schema matching
  * them writes exactly as the token's claims say.
- *
- * Its budget: 24 runs and 24 steered cases, beside a space of 24 cases, every one of which the floor reaches.
  */
+
+import { assert } from "@bjornpagen/testing/assert"
+import { type Reached } from "@bjornpagen/testing/features"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Result } from "effect"
@@ -32,19 +31,21 @@ import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
 import { tokenOf } from "#test/support/worlds.ts"
 
+const situations = [
+	"the student's own sitting started",
+	"another student's sitting unchanged",
+	"a subject with no account unchanged",
+	"an act recorded",
+	"no act recorded nothing",
+	"no subject refused at token",
+	"an act that is no object refused at token"
+] as const satisfies ReadonlyArray<Reached<ContextsFeature>>
+
 /** A full role's declared contexts are what its served Db decodes from the token, so a program over the schema matching them writes exactly as the token's claims say. */
 export const aFullRolesDeclaredContextsAreWhatItsServedDbDecodesFromTheTokenSoAProgramOverTheSchemaMatchingThemWritesExactlyAsTheTokensClaimsSay =
 	property.explore(contextsCases, {
 		needs: { sittings: Substrate.fresh(sittingsTemplate) },
-		situations: [
-			"the student's own sitting started",
-			"another student's sitting unchanged",
-			"a subject with no account unchanged",
-			"an act recorded",
-			"no act recorded nothing",
-			"no subject refused at token",
-			"an act that is no object refused at token"
-		] satisfies ReadonlyArray<Reached<ContextsFeature>>,
+		situations,
 		check:
 			({ sittings }, cx: Case<ContextsFeature>) =>
 			(c) =>
@@ -135,7 +136,23 @@ export const aFullRolesDeclaredContextsAreWhatItsServedDbDecodesFromTheTokenSoAP
 			kind: "specification",
 			name: "the start and the act each write exactly as the token's sub and act claims say"
 		},
-		budget: { runs: 24, steered: 24 },
+		/**
+		 * Its budget:
+		 *
+		 * @limitKind derived
+		 * @owner test/pg/served/role-contexts.test.ts, this property's search
+		 * @unit cases: the rotating stream's runs, and the steered phase's most
+		 * @scope one search of this property in one run, on any run seed: its floor, its steered phase and its rotating
+		 *   stream
+		 * @derivation runs 24, the rotating stream's exploration as it stood, which no claim reads; steered, one case per
+		 *   situation: each steered case reaches the situation its turn aims at by construction (role-contexts.fixtures.ts
+		 *   contextsCases, an aim for every situation), and the runner's turns aim a window's cases at distinct pending
+		 *   situations (the toolchain's features.ts Turns), so none is pending after as many steered cases as there are
+		 *   situations, where it was 24, the space's size. Each kill's witness is a situation's case: an act recorded,
+		 *   which records the student where Acting reads the token's top-level sub and nothing where the served role
+		 *   drops Acting; and no act recorded nothing, which records the student where Acting reads that sub
+		 */
+		budget: { runs: 24, steered: situations.length },
 		kept: [],
 		kills: [
 			{

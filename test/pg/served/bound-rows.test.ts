@@ -29,6 +29,7 @@ import { Array as Arr, Effect, Formatter, Result } from "effect"
 import { memberCalls, memberExplains } from "#adapter/db/handles.ts"
 import {
 	type BoundCase,
+	type BoundFeature,
 	boundCaseGen,
 	boundRowsTemplate,
 	factsOf,
@@ -41,12 +42,6 @@ import { readOnce, writeOnce } from "#test/support/calls.ts"
 import { loadMigrated } from "#test/support/install-migrate.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
-
-type BoundFeature =
-	| "a child with open visits"
-	| "a child none of whose sittings is open"
-	| "an admitted operator"
-	| "an operator Admin does not hold"
 
 const features = [
 	"a child with open visits",
@@ -103,7 +98,22 @@ const tookOf = (c: BoundCase) => {
 	}
 }
 
-/** A relation parameter bound to a higher level's query reads its rows in the lower level's one statement. */
+/**
+ * A relation parameter bound to a higher level's query reads its rows in the lower level's one statement.
+ *
+ * Its budget:
+ *
+ * @limitKind derived
+ * @owner test/pg/served/bound-rows.test.ts, this property's search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one search of this property in one run, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 16, the rotating stream's exploration as it stood, which no claim reads; steered, one case per
+ *   situation: each steered case reaches the situation its turn aims at by construction (bound-rows.fixtures.ts
+ *   boundCaseGen, an aim for every situation), and the runner's turns aim a window's cases at distinct pending
+ *   situations (the toolchain's features.ts Turns), so none is pending after as many steered cases as there are
+ *   situations. The kill's witness is a situation's case: a child with open visits, which the bound write, reading
+ *   rows no caller gives, leaves unsuspended
+ */
 export const aRelationParameterBoundToAHigherLevelsQueryReadsItsRowsInTheLowerLevelsOneStatement =
 	property.explore(boundCaseGen, {
 		needs: Substrate.oneOf({ bound: boundRowsTemplate }, Substrate.fresh),

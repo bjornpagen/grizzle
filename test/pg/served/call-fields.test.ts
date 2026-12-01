@@ -22,12 +22,13 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { assertThat, elementsAre, fieldsAre } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Effect, Formatter, Result } from "effect"
+import { Array as Arr, Effect, Formatter, Result } from "effect"
 import { memberExplains, memberCalls } from "#adapter/db/handles.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import {
 	answeredTexts,
 	attachedBySession,
+	type AttachedFeature,
 	attachedCaseGen,
 	drawnFeatures,
 	fieldBySession,
@@ -64,7 +65,24 @@ const readFeatures = [
 	"rows answered"
 ] as const satisfies ReadonlyArray<Reached<FieldsFeature<ReadProgram>>>
 
-/** A read of the fields of a function's one row answers the reference's rows of its model, a NULL refused 22004. */
+/**
+ * A read of the fields of a function's one row answers the reference's rows of its model, a NULL refused 22004.
+ *
+ * Its budget:
+ *
+ * @limitKind derived
+ * @owner test/pg/served/call-fields.test.ts, this property's search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one search of this property in one run, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 32, the rotating stream's exploration as it stood, which no claim reads; steered, one case per
+ *   situation: each steered case reaches the situation its turn aims at by construction (call-fields.fixtures.ts
+ *   readCaseGen, an aim for every situation), and the runner's turns aim a window's cases at distinct pending
+ *   situations (the toolchain's features.ts Turns), so none is pending after as many steered cases as there are
+ *   situations. Each kill's witness is a situation's case: a NULL field's, which the row's check refuses; a NULL
+ *   element's and a row holding NULL's, delivered without the element's check; any case that answers rows, every
+ *   program reading a, which the reversed index reads as flow; and a repeated row's, answered twice without its
+ *   DISTINCT
+ */
 export const aReadOfTheFieldsOfAFunctionsRowAnswersTheReferencesRowsOfItsModel = property.explore(
 	readCaseGen,
 	{
@@ -180,7 +198,23 @@ const onceFeatures = [
 	"rows answered"
 ] as const satisfies ReadonlyArray<Reached<FieldsFeature<SharingProgram>>>
 
-/** A statement that reads several fields of one call plans one call of it, and writes its model's rows of each. */
+/**
+ * A statement that reads several fields of one call plans one call of it, and writes its model's rows of each.
+ *
+ * Its budget:
+ *
+ * @limitKind derived
+ * @owner test/pg/served/call-fields.test.ts, this property's search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one search of this property in one run, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 16, the rotating stream's exploration as it stood, which no claim reads; steered, one case per
+ *   situation: each steered case reaches the situation its turn aims at by construction (call-fields.fixtures.ts
+ *   sharingCaseGen, an aim for every situation), and the runner's turns aim a window's cases at distinct pending
+ *   situations (the toolchain's features.ts Turns), so none is pending after as many steered cases as there are
+ *   situations. Each kill's witness is a statement's case, whatever its items, since its plan is read before any
+ *   outcome: pair's and either's, whose statement then holds no evaluation; each's, whose region then holds none;
+ *   and land's, whose members then hold one each
+ */
 export const aStatementThatReadsSeveralFieldsOfOneCallCallsItOnce = property.explore(
 	sharingCaseGen,
 	{
@@ -283,12 +317,9 @@ export const aStatementThatReadsSeveralFieldsOfOneCallCallsItOnce = property.exp
 	}
 )
 
-/** What a case of the attached read reaches: one session, several, or a call machine refuses. */
-type AttachedFeature = "one session" | "several sessions" | "a refused call, every read refused"
-
 const attachedFeatures = [
 	"one session",
-	"several sessions",
+	"two sessions whose rows of a field differ",
 	"a refused call, every read refused"
 ] as const satisfies ReadonlyArray<Reached<AttachedFeature>>
 
@@ -296,6 +327,20 @@ const attachedFeatures = [
  * A read whose attachments read one call at their parent's key answers what a read of each field over the parents
  * answers, and plans one call of machine: `attached`, each session with its attachments a and c each reading machine's
  * run at the session's key, against `eachA` and `eachC`, each session's rows of one field read in a region.
+ *
+ * Its budget:
+ *
+ * @limitKind derived
+ * @owner test/pg/served/call-fields.test.ts, this property's search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one search of this property in one run, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 16, the rotating stream's exploration as it stood, which no claim reads; steered, one case per
+ *   situation: each steered case reaches the situation its turn aims at by construction (call-fields.fixtures.ts
+ *   attachedCaseGen, an aim for every situation), and the runner's turns aim a window's cases at distinct pending
+ *   situations (the toolchain's features.ts Turns), so none is pending after as many steered cases as there are
+ *   situations. Each kill's witness is a situation's case: one session's, answered, whose attachments then call
+ *   machine each; and two sessions' whose rows of a field differ, so that an attachment holding every session's rows
+ *   holds more than its own in one of them
  */
 export const aReadWhoseAttachmentsReadOneCallAtTheirParentsKeyAnswersWhatEachFieldsReadAnswersInOneCall =
 	property.explore(attachedCaseGen, {
@@ -344,7 +389,22 @@ export const aReadWhoseAttachmentsReadOneCallAtTheirParentsKeyAnswersWhatEachFie
 												`the attached read answers: ${Formatter.format(attached.failure)}`
 											)
 										}
-										notes.note(c.sessions.length > 1 ? "several sessions" : "one session")
+										if (c.sessions.length === 1) {
+											notes.note("one session")
+										}
+										const rowsDiffer = (rows: ReadonlyArray<unknown>) => {
+											const by = fieldBySession(rows)
+											return (
+												Arr.dedupe(
+													Arr.map(c.sessions, (s) =>
+														Arr.join(by.get(String(s.session)) ?? [], "\n")
+													)
+												).length > 1
+											)
+										}
+										if (rowsDiffer(a.success) || rowsDiffer(cs.success)) {
+											notes.note("two sessions whose rows of a field differ")
+										}
 										const plans = yield* explains.explain(input)
 										assertThat(
 											declaredEvaluations(plans),

@@ -1,7 +1,7 @@
 /** What the properties of facts.test.ts read: its spaces, models and helpers. */
 
 import { deepEquals } from "@bjornpagen/testing/assert"
-import { element, type Gen, int, shuffled } from "@bjornpagen/testing/gen"
+import { aimed, element, type Gen, int, shuffled } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { isRecord } from "#compiler/core/record.ts"
 import { int4 } from "#compiler/public/fields.ts"
@@ -97,7 +97,7 @@ const labelFacts: ReadonlyArray<LabelFact> = Arr.flatMap(Arr.range(1, 6), (item)
 	Arr.map(tags, (tag) => ({ item, tag }))
 )
 
-export const caseGen: Gen<FactsCase> = (source) => {
+const caseGen: Gen<FactsCase> = (source) => {
 	const stored = source.draw(itemsGen(storedIds))
 	const deleted = source.draw(int(1, stored.length))
 	return {
@@ -112,10 +112,28 @@ export const caseGen: Gen<FactsCase> = (source) => {
 
 const memberGen: Gen<MemberKey> = element(["insert", "put", "delete"] as const)
 
-export const plantGen: Gen<Plant> = (source) => {
-	const kind = source.draw(element(["none", "emptied", "omitted", "swapped"] as const))
-	return kind === "none" || kind === "swapped" ? { kind } : { kind, member: source.draw(memberGen) }
-}
+/** A plant of `kind`, its member drawn where it names one. */
+const plantOf =
+	(kind: Plant["kind"]): Gen<Plant> =>
+	(source) =>
+		kind === "none" || kind === "swapped" ? { kind } : { kind, member: source.draw(memberGen) }
+
+const plantGen: Gen<Plant> = (source) =>
+	source.draw(plantOf(source.draw(element(["none", "emptied", "omitted", "swapped"] as const))))
+
+/** A case and the plant its call is made under. */
+const caseUnder =
+	(plant: Gen<Plant>): Gen<readonly [FactsCase, Plant]> =>
+	(source) =>
+		[source.draw(caseGen), source.draw(plant)] as const
+
+/** A case under a drawn plant, aimed at each situation by a case under the plant it names. */
+export const plantedCases = aimed<readonly [FactsCase, Plant], Feature>(caseUnder(plantGen), [
+	["no plant", caseUnder(plantOf("none"))],
+	["a member's facts emptied", caseUnder(plantOf("emptied"))],
+	["a member's facts omitted", caseUnder(plantOf("omitted"))],
+	["the put's and delete's facts swapped", caseUnder(plantOf("swapped"))]
+])
 
 /** `facts` with the member `member`'s record replaced by `record`. */
 const withMember = (facts: CallFacts, member: MemberKey, record: unknown): unknown => ({

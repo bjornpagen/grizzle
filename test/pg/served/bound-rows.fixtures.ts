@@ -1,6 +1,6 @@
 /** What the property of bound-rows.test.ts reads: its levels, its programs, its space and its oracle. */
 
-import { array, constant, type Gen, int, weighted } from "@bjornpagen/testing/gen"
+import { aimed, array, constant, type Gen, int, map, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Order } from "effect"
 import { isRecord } from "#compiler/core/record.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
@@ -296,7 +296,7 @@ const suspendedGen = weighted([
 const pairs = <A>(gen: Gen<A>): Gen<ReadonlyArray<A>> => array(gen, { min: 0, max: 6 })
 
 /** A drawn case, its rows deduplicated by their keys. */
-export const boundCaseGen: Gen<BoundCase> = (source) => {
+const drawnCase: Gen<BoundCase> = (source) => {
 	const visit = (s: typeof source) => ({
 		child: s.draw(small),
 		stage: s.draw(small),
@@ -341,6 +341,52 @@ export const factsOf = (c: BoundCase) => ({
 	Stage: c.stages,
 	Admin: Arr.map(c.admins, (user) => ({ user }))
 })
+
+/** What a case reaches: whether its child has an open visit, and whether Admin holds its operator. */
+export type BoundFeature =
+	| "a child with open visits"
+	| "a child none of whose sittings is open"
+	| "an admitted operator"
+	| "an operator Admin does not hold"
+
+/**
+ * A drawn case, aimed at each situation by the drawn one made to reach it: the child's stage 1 a sitting of it, with
+ * an unsuspended visit of it and no end; no stage of the child's, so no sitting of its; the operator among the admins;
+ * and the operator none of them.
+ */
+export const boundCaseGen = aimed<BoundCase, BoundFeature>(drawnCase, [
+	[
+		"a child with open visits",
+		map(drawnCase, (c) => {
+			const at = { child: c.child, stage: 1 }
+			const visit = { ...at, k: 1 }
+			const same = (x: { readonly child: number; readonly stage: number }) =>
+				x.child === at.child && x.stage === at.stage
+			return {
+				...c,
+				stages: [
+					...Arr.filter(c.stages, (s) => !(s.child === at.child && s.key === at.stage)),
+					{ child: at.child, key: at.stage }
+				],
+				visits: [...Arr.filter(c.visits, (x) => !(same(x) && x.k === visit.k)), visit],
+				suspended: Arr.filter(c.suspended, (x) => !same(x)),
+				ended: Arr.filter(c.ended, (e) => !same(e))
+			}
+		})
+	],
+	[
+		"a child none of whose sittings is open",
+		map(drawnCase, (c) => ({ ...c, stages: Arr.filter(c.stages, (s) => s.child !== c.child) }))
+	],
+	[
+		"an admitted operator",
+		map(drawnCase, (c) => ({ ...c, admins: Arr.dedupe([...c.admins, c.operator]) }))
+	],
+	[
+		"an operator Admin does not hold",
+		map(drawnCase, (c) => ({ ...c, admins: Arr.filter(c.admins, (a) => a !== c.operator) }))
+	]
+])
 
 /** The child's own sittings, the rows the app's guard returns. */
 export const sittingsOfCase = (c: BoundCase) =>

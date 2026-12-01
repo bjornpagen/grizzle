@@ -1,5 +1,5 @@
 /** What the property of role-contexts.test.ts reads: its schema, its role and login, its space and its model. */
-import { element, type Gen } from "@bjornpagen/testing/gen"
+import { aimed, element, type Gen, map } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option } from "effect"
 import type { Json } from "#compiler/core/canonical.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
@@ -134,11 +134,35 @@ export interface ContextsCase {
 	readonly act: Act
 }
 
-export const contextsCases: Gen<ContextsCase> = (source) => ({
+const drawnContexts: Gen<ContextsCase> = (source) => ({
 	student: source.draw(element(persons)),
 	subject: source.draw(element(subjects)),
 	act: source.draw(element(acts))
 })
+
+/** A drawn case with `fixed` in place of what it draws. */
+const fixing = (fixed: Partial<ContextsCase>): Gen<ContextsCase> =>
+	map(drawnContexts, (c) => ({ ...c, ...fixed }))
+
+/**
+ * The drawn cases, aimed at each situation by a case that reaches it: ann's token for ann, ann's for bob, cat's, each
+ * with no act; ann's own with staff's act and with none; one of no subject; and one whose act is no object.
+ */
+export const contextsCases = aimed<ContextsCase, ContextsFeature>(drawnContexts, [
+	[
+		"the student's own sitting started",
+		fixing({ student: "p_ann", subject: "u_ann", act: "none" })
+	],
+	[
+		"another student's sitting unchanged",
+		fixing({ student: "p_bob", subject: "u_ann", act: "none" })
+	],
+	["a subject with no account unchanged", fixing({ subject: "u_cat", act: "none" })],
+	["an act recorded", fixing({ subject: "u_ann", act: "staff" })],
+	["no act recorded nothing", fixing({ subject: "u_ann", act: "none" })],
+	["no subject refused at token", fixing({ subject: "none" })],
+	["an act that is no object refused at token", fixing({ subject: "u_ann", act: "malformed" })]
+])
 
 /** The payload the case's token spells. */
 export const payloadOf = (c: ContextsCase): { readonly [key: string]: Json } => ({

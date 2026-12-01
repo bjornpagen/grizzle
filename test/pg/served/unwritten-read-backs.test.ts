@@ -41,18 +41,35 @@ import { Served } from "#test/support/served-db.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
 
+const situations = [
+	"no parent",
+	"a parent with a tag and a badge",
+	"a parent with neither",
+	"a parent with one of them",
+	"a tag of no parent"
+] as const satisfies ReadonlyArray<Reached<Feature>>
+
 /** A role that writes nothing runs the read-backs its login serves, each delivering exactly the rows the model states. */
 export const aRoleThatWritesNothingRunsTheReadBacksItsLoginServesEachDeliveringExactlyTheRowsTheModelStates =
 	property.explore(caseGen, {
 		needs: { family: Served.of(readerApp(Family), Substrate.fresh(familyTemplate)) },
-		situations: [
-			"no parent",
-			"a parent with a tag and a badge",
-			"a parent with neither",
-			"a parent with one of them",
-			"a tag of no parent"
-		] satisfies ReadonlyArray<Reached<Feature>>,
-		budget: { runs: 16, steered: 16 },
+		situations,
+		/**
+		 * Its budget:
+		 *
+		 * @limitKind derived
+		 * @owner test/pg/served/unwritten-read-backs.test.ts, this property's search
+		 * @unit cases: the rotating stream's runs, and the steered phase's most
+		 * @scope one search of this property in one run, on any run seed: its floor, its steered phase and its rotating
+		 *   stream
+		 * @derivation runs 16, the rotating stream's exploration as it stood, which no claim reads; steered, one case per
+		 *   situation: each steered case reaches the situation its turn aims at by construction
+		 *   (unwritten-read-backs.fixtures.ts caseGen, an aim for every situation), and the runner's turns aim a window's
+		 *   cases at distinct pending situations (the toolchain's features.ts Turns), so none is pending after as many
+		 *   steered cases as there are situations, where it was 16. The kill's witness is every case's, its read-back's
+		 *   plan calling the refusal function, which PostgreSQL checks EXECUTE on as the plan starts
+		 */
+		budget: { runs: 16, steered: situations.length },
 		check:
 			({ family }, notes: Case<Feature>) =>
 			(c) =>

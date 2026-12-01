@@ -1,6 +1,6 @@
 /** What the properties of unwritten-read-backs.test.ts read: its spaces, models and helpers. */
 
-import { element, type Gen, shuffled, subarray } from "@bjornpagen/testing/gen"
+import { aimed, element, type Gen, map, shuffled, subarray } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option } from "effect"
 import { isRecord } from "#compiler/core/record.ts"
 import { workload } from "#compiler/program/workload/value.ts"
@@ -138,7 +138,7 @@ const labelGen: Gen<Option.Option<string>> = (source) => {
 
 const ids: Arr.NonEmptyReadonlyArray<number> = Arr.range(1, 6)
 
-export const caseGen: Gen<FamilyCase> = (source) => ({
+const drawnCase: Gen<FamilyCase> = (source) => ({
 	parents: Arr.map(source.draw(shuffled(ids, { min: 0, max: 3 })), (id) => ({
 		id,
 		tag: source.draw(labelGen),
@@ -146,6 +146,31 @@ export const caseGen: Gen<FamilyCase> = (source) => ({
 	})),
 	strays: Arr.map(source.draw(subarray([7, 8] as const)), (id) => id)
 })
+
+/** A drawn case whose parents are one of id 1, its tag and its badge `tag` and `badge`, a label where some. */
+const oneParent = (tag: boolean, badge: boolean): Gen<FamilyCase> =>
+	map(drawnCase, (c) => ({
+		...c,
+		parents: [
+			{
+				id: 1,
+				tag: tag ? Option.some(Arr.headNonEmpty(labels)) : Option.none(),
+				badge: badge ? Option.some(Arr.headNonEmpty(labels)) : Option.none()
+			}
+		]
+	}))
+
+/**
+ * A drawn case, aimed at each situation by the drawn one made to reach it: no parent; one parent with a tag and a
+ * badge, with neither, with a tag alone; and a tag of the stray id 7.
+ */
+export const caseGen = aimed<FamilyCase, Feature>(drawnCase, [
+	["no parent", map(drawnCase, (c) => ({ ...c, parents: [] }))],
+	["a parent with a tag and a badge", oneParent(true, true)],
+	["a parent with neither", oneParent(false, false)],
+	["a parent with one of them", oneParent(true, false)],
+	["a tag of no parent", map(drawnCase, (c) => ({ ...c, strays: [7] }))]
+])
 
 /** The features a case reaches. */
 export const featuresOf = (c: FamilyCase): ReadonlyArray<Feature> => [

@@ -1,6 +1,6 @@
 /** What the property of calls.test.ts reads: its schema, its programs, its space and its oracle. */
 
-import { array, element, type Gen, int } from "@bjornpagen/testing/gen"
+import { aimed, array, constant, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Order, String as Str } from "effect"
 import { isRecord } from "#compiler/core/record.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
@@ -24,7 +24,8 @@ import { fullWorld } from "#test/support/worlds.ts"
  * of the names; `scale`, an SQL function of two integers, their product; and `moodOf`, of a closed id of Mood, which
  * returns it. The program matches each seed, then explode's rows at the seed's item's lines and the seed's shift, a
  * call reading two variables of the match before it, and finds each with scale(pos, 3), a call term, and moodOf of the
- * seed's mood.
+ * seed's mood. And `twice` reads one call of explode twice, at every item's lines and its parameter shift, an
+ * argument no value of the statement restricts: the rows of that call paired with its rows of the same text.
  */
 
 /** Any text. */
@@ -97,7 +98,23 @@ export const programsOf = (language: Language) => {
 		const { pos, txt } = v(Item, "line")
 		return r.match(Item, { item: r.param("item", int4), pos, txt }).find({ pos, txt })
 	})
+	/** Every item's lines, a rows argument no value of the statement restricts. */
+	const everyLine = query(s).rule((r) => {
+		const { pos, txt } = v(Item, "line")
+		return r.match(Item, { pos, txt }).find({ pos, txt })
+	})
 	return {
+		/**
+		 * One call of explode read twice: its rows at every item's lines and the shift the statement binds, each paired
+		 * with every row of the same text, so the statement reads the call at two places and no value of it fixes the
+		 * call at a row (lower/optimize/cte-policy readWhole), its cost its own stage's (cte-policy ownCost, `Call`).
+		 */
+		twice: query(s).rule((r) => {
+			const run = Fn.rows(explode, { program: everyLine, shift: r.param("shift", int4) })
+			const { pos, out } = v(run, "run")
+			const { pos: again } = v(run, "again")
+			return r.match(run, { pos, out }).match(run, { pos: again, out }).find({ pos, again, out })
+		}),
 		run: query(s).rule((r) => {
 			const { item, shift, mood } = v(Seed, "seed")
 			const run = Fn.rows(explode, { program: linesOf.bind({ item }), shift })
@@ -126,7 +143,7 @@ function templateOf(language: Language): SubstrateTemplate<Generated> {
 	return generatedTemplate({
 		declaredIn: import.meta,
 		name: `calls_${language}`,
-		content: { language, programs: ["run"] },
+		content: { language, programs: ["run", "twice"] },
 		build: (name) => {
 			const s = callsSchema(language)(name)
 			return { schema: s, logins: [fullWorld(s, programsOf(language), []).server] }
@@ -159,7 +176,8 @@ export interface CallsCase {
 
 const items = [1, 2, 3] as const
 
-export const caseGen: Gen<CallsCase> = (source) => {
+/** A case of every language and item, drawn: each item's lines, and a seed of it or none. */
+const drawnCase: Gen<CallsCase> = (source) => {
 	const language = source.draw(element(languages))
 	const lines = Arr.flatMap(items, (item) =>
 		Arr.map(Arr.dedupe(source.draw(array(int(0, 5), { min: 0, max: 4 }))), (pos) => ({
@@ -176,6 +194,50 @@ export const caseGen: Gen<CallsCase> = (source) => {
 	return { language, lines, seeds }
 }
 
+/**
+ * A case of one seed, of item 1 at a drawn shift and mood, and exactly `lines` of item 1, its language `language`
+ * draws: no other item holds a line or a seed, so the call's rows are those lines' alone.
+ */
+const seededAt =
+	(
+		lines: ReadonlyArray<Readonly<{ pos: number; txt: string }>>,
+		language: Gen<Language>
+	): Gen<CallsCase> =>
+	(source) => ({
+		language: source.draw(language),
+		lines: Arr.map(lines, (l) => ({ item: 1, pos: l.pos, txt: l.txt })),
+		seeds: [{ item: 1, shift: source.draw(int(-2, 2)), mood: source.draw(element(moods)) }]
+	})
+
+/**
+ * A case of every language and item (drawnCase), aimed at each situation by a case constructed to reach it: each
+ * language's one line of text; no seed, the drawn lines kept; a seed of no line; two lines of one text whose halves of
+ * pos agree, 0 and 1, one row; a line of empty text, its row NULL; and one line of text, a row answered. Every case
+ * explains twice, its call read twice.
+ */
+export const caseGen = aimed<CallsCase, CallsFeature>(drawnCase, [
+	["a PL/pgSQL body", seededAt([{ pos: 0, txt: "a" }], constant("plpgsql"))],
+	["an SQL body", seededAt([{ pos: 0, txt: "a" }], constant("sql"))],
+	["no seed", (source) => ({ ...source.draw(drawnCase), seeds: [] })],
+	["a seed of no line, an empty rows argument", seededAt([], element(languages))],
+	[
+		"two lines giving one row",
+		seededAt(
+			[
+				{ pos: 0, txt: "a" },
+				{ pos: 1, txt: "a" }
+			],
+			element(languages)
+		)
+	],
+	["a row holding NULL, refused", seededAt([{ pos: 0, txt: "" }], element(languages))],
+	["rows answered", seededAt([{ pos: 0, txt: "ab" }], element(languages))],
+	[
+		"a call read twice that no value restricts, evaluated once",
+		seededAt([{ pos: 0, txt: "a" }], element(languages))
+	]
+])
+
 export type CallsFeature =
 	| "a PL/pgSQL body"
 	| "an SQL body"
@@ -184,6 +246,7 @@ export type CallsFeature =
 	| "two lines giving one row"
 	| "a row holding NULL, refused"
 	| "rows answered"
+	| "a call read twice that no value restricts, evaluated once"
 
 /** The features a case reaches by its draw, beside the outcome its check notes. */
 export const drawnFeatures = (c: CallsCase): ReadonlyArray<CallsFeature> => {

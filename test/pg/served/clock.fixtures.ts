@@ -1,8 +1,8 @@
 /** What the properties of clock.test.ts read: its spaces, models and helpers. */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { element, type Gen, int } from "@bjornpagen/testing/gen"
-import { Record as Rec } from "effect"
+import { aimed, element, type Gen, int, map } from "@bjornpagen/testing/gen"
+import { Array as Arr, Record as Rec } from "effect"
 import { isRecord } from "#compiler/core/record.ts"
 import { clockedMember } from "#compiler/program/workload/value.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
@@ -80,10 +80,32 @@ const wantGen: Gen<Want> = (source) => {
 	return { past, offset: BigInt(offset) }
 }
 
-export const caseGen: Gen<ClockCase> = (source) => ({
+const drawnCase: Gen<ClockCase> = (source) => ({
 	unit: source.draw(element(["micros", "millis"] as const)),
 	wants: Array.from({ length: source.draw(int(1, 40)) }, () => source.draw(wantGen))
 })
+
+/**
+ * A drawn case, aimed at each situation by the drawn one made to reach it: each unit; a row due exactly at the first
+ * reading beside its wants; a row due an hour on beside them; and its wants all due an hour on, so none is due. The
+ * readings every case makes reach the rest.
+ */
+export const caseGen = aimed<ClockCase, Feature>(drawnCase, [
+	["micros", map(drawnCase, (c) => ({ ...c, unit: "micros" }))],
+	["millis", map(drawnCase, (c) => ({ ...c, unit: "millis" }))],
+	[
+		"a row due exactly at the first reading",
+		map(drawnCase, (c) => ({ ...c, wants: [{ past: true, offset: 0n }, ...c.wants] }))
+	],
+	[
+		"a row due an hour on",
+		map(drawnCase, (c) => ({ ...c, wants: [{ past: false, offset: 0n }, ...c.wants] }))
+	],
+	[
+		"no row due",
+		map(drawnCase, (c) => ({ ...c, wants: Arr.map(c.wants, (w) => ({ ...w, past: false })) }))
+	]
+])
 
 export type Feature =
 	| "micros"
@@ -93,6 +115,7 @@ export type Feature =
 	| "no row due"
 	| "a domain that admits the reading"
 	| "a domain that refuses the reading"
+	| "a reading past half its millisecond"
 
 /** The one bigint member of a read's one row, `name`. */
 export const onlyReading = (rows: ReadonlyArray<unknown>, name: string): bigint => {

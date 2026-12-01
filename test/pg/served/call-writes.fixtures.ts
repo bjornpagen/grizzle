@@ -1,8 +1,8 @@
 /** What the property of call-writes.test.ts reads: its schema, its ChangeSet, its space and its oracle. */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { array, element, type Gen, int, map, oneOf, type Steered } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, Option, Order, String as Str } from "effect"
+import { aimed, array, element, type Gen, int, map } from "@bjornpagen/testing/gen"
+import { Array as Arr, Effect, Order, String as Str } from "effect"
 import { isRecord } from "#compiler/core/record.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
@@ -209,23 +209,27 @@ const openOfNoLine = (c: GradingCase): GradingCase => {
 	return { ...openAt(c, answered), lines: Arr.filter(c.lines, (l) => l.session !== answered) }
 }
 
-/** The rare situations a steered case is aimed at, each with the case it makes of a drawn one. */
-const aims: ReadonlyArray<readonly [GradingFeature, (c: GradingCase) => GradingCase]> = [
-	["values of several lines", openOfSeveralLines],
-	["an open session of no line", openOfNoLine]
-]
+/** A case answering a session it holds, closed by an Attempt (at shift 0 where it holds no row of it). */
+const closedAt = (c: GradingCase): GradingCase => {
+	const open = openAt(c, answeredOf(c))
+	return { ...open, closed: Arr.append(open.closed, open.answered) }
+}
+
+/** A case answering a session it does not hold: session 4, which no case holds. */
+const noSuchSession = (c: GradingCase): GradingCase => ({ ...c, answered: 4 })
 
 /**
- * The cases a witness checks: drawn ones (caseGen), or, while a rare situation is pending (Pending `names`: values of
- * several lines, an open session of no line), as many again of the drawn one aimed at each pending one (aims), so
- * each witness the steered phase draws may reach it. Unsteered (the rotating stream), a plain draw.
+ * The cases a witness checks: drawn ones (caseGen), aimed at each situation by the drawn one made to reach it: an open
+ * session of several lines (openOfSeveralLines) for one graded and for several lines' values, a closed one (closedAt),
+ * none (noSuchSession), and an open one of no line (openOfNoLine).
  */
-export const steeredGrading: Steered<GradingCase, GradingFeature>["under"] = (steering) => {
-	const arms = Arr.flatMap(aims, ([feature, aimed]) =>
-		Option.exists(steering, (pending) => pending.names(feature)) ? [map(caseGen, aimed)] : []
-	)
-	return Arr.isReadonlyArrayNonEmpty(arms) ? oneOf([caseGen, ...arms]) : caseGen
-}
+export const gradingCases = aimed<GradingCase, GradingFeature>(caseGen, [
+	["an open session graded", map(caseGen, openOfSeveralLines)],
+	["a closed session left unwritten", map(caseGen, closedAt)],
+	["no such session", map(caseGen, noSuchSession)],
+	["an open session of no line", map(caseGen, openOfNoLine)],
+	["values of several lines", map(caseGen, openOfSeveralLines)]
+])
 
 /** The features a case reaches by its draw. */
 export const drawnFeatures = (c: GradingCase): ReadonlyArray<GradingFeature> => {

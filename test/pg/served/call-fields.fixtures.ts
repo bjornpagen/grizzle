@@ -376,8 +376,50 @@ const markedOf =
 /** The programs that evaluate every read they make, whatever another read holds: one field, and a union of rules. */
 const everyReadPrograms = ["alone", "either"] as const
 
-/** A case of a program that reads (readPrograms), aimed at each refusal and at a repeated row. */
+/**
+ * A case of one of `programs` whose program reads only plain items: each a case of them, its items of the session it
+ * binds, the one `each` reads, replaced by one plain item in every field the program reads where `filled`, by none where
+ * not, so it reads every field full (and answers rows), or every field empty.
+ */
+const plainOf =
+	<P extends Program>(
+		programs: Arr.NonEmptyReadonlyArray<P>,
+		filled: boolean
+	): Gen<FieldsCase<P>> =>
+	(source) => {
+		const c = source.draw(caseOf(programs))
+		const unread = Arr.filter(c.items, (i) => i.session !== c.session)
+		return {
+			...c,
+			sessions: [{ session: c.session, seed: c.seed }],
+			items: [
+				...unread,
+				...(filled
+					? Arr.map(readSlots[c.program], (slot, k) => ({
+							session: c.session,
+							slot,
+							k,
+							v: source.draw(element(["", "a"] as const)),
+							mark: marks.plain
+						}))
+					: [])
+			]
+		}
+	}
+
+/** The aims at each program of `programs`: a case of it alone, whose feature its program is. */
+const programAims = <P extends Program>(programs: Arr.NonEmptyReadonlyArray<P>) =>
+	Arr.map(programs, (program) => [program, caseOf([program])] as const)
+
+/**
+ * A case of a program that reads (readPrograms), aimed at each of its situations: each program; each refusal, a
+ * repeated row and an empty field by a case of the item that makes it (markedOf, plainOf); rows answered by a case of
+ * plain items in every field it reads.
+ */
 export const readCaseGen = aimed(caseOf(readPrograms), [
+	...programAims(readPrograms),
+	["an empty field, the empty source", plainOf(readPrograms, false)],
+	["rows answered", plainOf(readPrograms, true)],
 	["a NULL row, refused", markedOf(readPrograms, marks.nullRow)],
 	["a NULL field, refused", markedOf(readPrograms, marks.nullField)],
 	["a NULL element, refused", markedOf(everyReadPrograms, marks.nullElement)],
@@ -385,10 +427,15 @@ export const readCaseGen = aimed(caseOf(readPrograms), [
 	["a repeated row, read once", markedOf(readPrograms, marks.twice)]
 ])
 
-/** A case of a statement that reads several fields of one call (sharingPrograms), aimed at each refusal. */
+/**
+ * A case of a statement that reads several fields of one call (sharingPrograms), aimed at each of its situations: each
+ * statement, each refusal (markedOf), and rows answered by a `land` of plain items in every field it writes.
+ */
 export const sharingCaseGen = aimed(caseOf(sharingPrograms), [
+	...programAims(sharingPrograms),
 	["a NULL row, refused", markedOf(sharingPrograms, marks.nullRow)],
-	["a NULL field, refused", markedOf(sharingPrograms, marks.nullField)]
+	["a NULL field, refused", markedOf(sharingPrograms, marks.nullField)],
+	["rows answered", plainOf(["land"], true)]
 ])
 
 /** The parameters a case's program binds, by name, as a served call takes them: none for `each`. */
@@ -723,11 +770,44 @@ export const landingOf = (
 		: Result.succeed({ a, b, c: cc })
 }
 
+/** What a case of the attached read reaches: one session, two whose rows of a field differ, or a refused call. */
+export type AttachedFeature =
+	| "one session"
+	| "two sessions whose rows of a field differ"
+	| "a refused call, every read refused"
+
+/**
+ * Two sessions, the first holding a plain item of a's slot and the second none, so their rows of a differ: a case of
+ * `attached`'s sessions and items, its sessions replaced by sessions 1 and 2.
+ */
+const differingSessions: Gen<FieldsCase<"each">> = (source) => {
+	const c = source.draw(caseOf(["each"] as const))
+	return {
+		...c,
+		sessions: [
+			{ session: 1, seed: c.seed },
+			{ session: 2, seed: c.seed }
+		],
+		items: [
+			...Arr.filter(c.items, (i) => i.session !== 1 && i.session !== 2),
+			{ session: 1, slot: 0, k: 0, v: "a", mark: marks.plain }
+		]
+	}
+}
+
 /**
  * A case of `attached` (programsOf): sessions with their seeds and their items, each item's mark drawn as every other
- * program's, so machine refuses a session's row or field where a mark says.
+ * program's, so machine refuses a session's row or field where a mark says; aimed at each situation, one session of
+ * plain items (plainOf), two whose rows of a differ (differingSessions), and a session of a NULL row (markedOf).
  */
-export const attachedCaseGen: Gen<FieldsCase<"each">> = caseOf(["each"] as const)
+export const attachedCaseGen = aimed<FieldsCase<"each">, AttachedFeature>(
+	caseOf(["each"] as const),
+	[
+		["one session", plainOf(["each"] as const, true)],
+		["two sessions whose rows of a field differ", differingSessions],
+		["a refused call, every read refused", markedOf(["each"] as const, marks.nullRow)]
+	]
+)
 
 /** Each session's rows of one field, as texts, sorted, by its session: an `each` program's answer grouped. */
 export const fieldBySession = (

@@ -10,12 +10,15 @@
  *   line of empty text, the call is refused, its statement raising SQLSTATE 22004, null_value_not_allowed.
  * - **Oracle:** PostgreSQL: the owner's direct call of explode at each seed's array of its lines and of scale at each
  *   row, as plain SQL over the installation's tables, each row's mood the one the case drew for its seed.
+ *   And `twice`, one call of explode at every item's lines read at two places, no value of its statement restricting
+ *   it, is evaluated once: its plan evaluates explode once, its one declared function evaluated.
  * - **Features:** each language, no seed, a seed of no line (an empty rows argument), two lines giving one row, a row
- *   holding NULL refused, and rows answered.
+ *   holding NULL refused, rows answered, and the call read twice evaluated once.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
+import { assertThat, elementsAre, fieldsAre } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Result } from "effect"
 import { memberExplains, memberCalls } from "#adapter/db/handles.ts"
@@ -33,7 +36,7 @@ import {
 	withMood,
 	worldOf
 } from "#test/pg/served/calls.fixtures.ts"
-import { readOnce } from "#test/support/calls.ts"
+import { declaredEvaluations, readOnce } from "#test/support/calls.ts"
 import { loadMigrated } from "#test/support/install-migrate.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -45,10 +48,26 @@ const features = [
 	"a seed of no line, an empty rows argument",
 	"two lines giving one row",
 	"a row holding NULL, refused",
-	"rows answered"
+	"rows answered",
+	"a call read twice that no value restricts, evaluated once"
 ] as const satisfies ReadonlyArray<Reached<CallsFeature>>
 
-/** A served program's calls of declared functions answer PostgreSQL's own rows of those calls, a NULL row refused. */
+/**
+ * A served program's calls of declared functions answer PostgreSQL's own rows of those calls, a NULL row refused.
+ *
+ * Its budget:
+ *
+ * @limitKind derived
+ * @owner test/pg/served/calls.test.ts, this property's search
+ * @unit cases: the rotating stream's runs, and the steered phase's most
+ * @scope one search of this property in one run, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation runs 16, the rotating stream's exploration as it stood, which no claim reads; steered, one case per
+ *   situation: each steered case reaches the situation its turn aims at by construction (calls.fixtures.ts caseGen, an
+ *   aim for every situation), and the runner's turns aim a window's cases at distinct pending situations (the
+ *   toolchain's features.ts Turns), so none is pending after as many steered cases as there are situations. Each
+ *   kill's witness is a situation's case: a row holding NULL's, which the first kill answers; and every case's, twice's
+ *   plan explained in each, which the second plans with two evaluations of explode
+ */
 export const aServedProgramsCallsAnswerPostgresqlsOwnRowsOfThem = property.explore(caseGen, {
 	needs: Substrate.oneOf(callsTemplates, Substrate.fresh),
 	situations: features,
@@ -74,6 +93,17 @@ export const aServedProgramsCallsAnswerPostgresqlsOwnRowsOfThem = property.explo
 							({ ctx: db, loadWithTables }) =>
 								Effect.gen(function* () {
 									const loaded = yield* loadWithTables(programsOf(c.language))
+									const twice = memberExplains(db, loaded.tables, member(loaded.members, "twice"))
+									if (twice.kind !== "read") {
+										return assert.fail("a read explains as a read")
+									}
+									const planned = yield* twice.explain({ params: { shift: 0 }, facts: {} })
+									assertThat(
+										declaredEvaluations(planned),
+										elementsAre([fieldsAre({ name: "explode" })]),
+										"twice's one call of explode, read at two places, is evaluated once"
+									)
+									notes.note("a call read twice that no value restricts, evaluated once")
 									const run = member(loaded.members, "run")
 									const input = { params: {}, facts: {} }
 									const answered = yield* Effect.result(readOnce(memberCalls(db, run))(input))
@@ -128,6 +158,12 @@ export const aServedProgramsCallsAnswerPostgresqlsOwnRowsOfThem = property.explo
 			original: "\treturn calledRows(node, columns, [item], [noNull], cx)",
 			replacement: "\treturn calledRows(node, columns, [item], [], cx)",
 			why: "A row of the function's holding NULL is delivered, not refused, so a call of a line of empty text answers."
+		},
+		{
+			file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
+			original: '\t"ApproximateNearest",\n\t"Call"\n]',
+			replacement: '\t"ApproximateNearest"\n]',
+			why: "A call costs no more than its arguments, so twice's call of explode, read at two places and restricted by no value of the statement, is a cheap scan inlined at each read, and its plan evaluates explode twice."
 		}
 	]
 })

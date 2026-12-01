@@ -20,21 +20,40 @@ import { openedIn } from "#test/support/pg/reads/support.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
+const situations = [
+	"micros",
+	"millis",
+	"a row due exactly at the first reading",
+	"a row due an hour on",
+	"no row due",
+	"a domain that admits the reading",
+	"a domain that refuses the reading",
+	"a reading past half its millisecond"
+] as const satisfies ReadonlyArray<Reached<Feature>>
+
 /** A member bound to the database's clock reads the instant its call's transaction began once per call, in its unit, and answers at that instant alone. */
 export const aMemberBoundToTheDatabasesClockReadsTheInstantItsCallsTransactionBeganOncePerCallInItsUnitAndAnswersAtThatInstantAlone =
 	property.explore(caseGen, {
 		needs: Substrate.oneOf(clockTemplates, Substrate.fresh),
-		situations: [
-			"micros",
-			"millis",
-			"a row due exactly at the first reading",
-			"a row due an hour on",
-			"no row due",
-			"a domain that admits the reading",
-			"a domain that refuses the reading"
-		] satisfies ReadonlyArray<Reached<Feature>>,
-		/** Its pre-conversion budget: runs 16, coverage cases 16 (clock.test.ts at bf4f43bb). */
-		budget: { runs: 16, steered: 16 },
+		situations,
+		/**
+		 * Its budget:
+		 *
+		 * @limitKind derived
+		 * @owner test/pg/served/clock.test.ts, this property's search
+		 * @unit cases: the rotating stream's runs, and the steered phase's most
+		 * @scope one search of this property in one run, on any run seed: its floor, its steered phase and its rotating
+		 *   stream
+		 * @derivation runs 16, the rotating stream's exploration as it stood, which no claim reads; steered, one case per
+		 *   situation: each steered case reaches the situation its turn aims at by construction (clock.fixtures.ts
+		 *   caseGen, an aim for each drawn situation, and every case reaches the rest), and the runner's turns aim a
+		 *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so none is pending after as
+		 *   many steered cases as there are situations, where it was 16, its pre-conversion count. Each kill's witness is
+		 *   every case's: its stamps of two strata and of one statement, which a statement's clock or the wall clock
+		 *   reads apart; its readings in both units, swapped; its one reading past half its millisecond, which a rounding
+		 *   reads a millisecond on; and its clocked read's answer, which ends in `end`
+		 */
+		budget: { runs: 16, steered: situations.length },
 		check: (clocks, notes: Case<Feature>) => (c) =>
 			Effect.scoped(
 				Effect.gen(function* () {
@@ -56,10 +75,17 @@ export const aMemberBoundToTheDatabasesClockReadsTheInstantItsCallsTransactionBe
 							const firstRows = yield* readOnce(calls("reading"))(call)
 							const first = onlyReading(firstRows, "now")
 
-							const both = yield* readOnce(calls("both"))(call)
-							const us = onlyReading(both, "us")
-							const ms = onlyReading(both, "ms")
-							assert.equal(ms, us / 1_000n, "one call's milliseconds are its microseconds floored")
+							let us = 0n
+							do {
+								const both = yield* readOnce(calls("both"))(call)
+								us = onlyReading(both, "us")
+								assert.equal(
+									onlyReading(both, "ms"),
+									us / 1_000n,
+									"one call's milliseconds are its microseconds floored"
+								)
+							} while (us % 1_000n < 500n)
+							notes.note("a reading past half its millisecond")
 
 							const wanted = Arr.map(c.wants, (w, i) => ({
 								key: i + 1,
