@@ -243,7 +243,7 @@ type CatalogRef =
  * The scalar operation a native node serves (computeSpecs), the comparisons, the boolean constructs, the set algebra
  * over a roster, the text operations, a bytes value's digest and the casts; cond has no entry, it is the IR's cond node. The complement serves
  * only the difference and the subset test: it sets a set's hole and padding bits, so no scalar operation yields it;
- * right serves only the suffix test, endsWith; strpos only the containment test, contains; replace and btrim serve only the whiteSpace collapse, and regexp_count
+ * right serves only the suffix test, endsWith; strpos only the containment test, contains; btrim's one-operand form serves only the whiteSpace collapse, and regexp_count
  * only a text's UTF-16 code units, utf16Length; datePlus, date + integer, only the date of an epoch day,
  * dateOfEpochDay. canonical serves no scalar operation
  * either: it is the canonical form a set delivers of a non-identity equality type wherever it may take one value of
@@ -287,10 +287,12 @@ export type NativeFn =
 	| "matches"
 	| "translate"
 	| "lowerAscii"
+	| "lowercase"
 	| "collapse"
 	| "resolveReference"
 	| "cutBefore"
 	| "cutFrom"
+	| "trim"
 	| "isXsdPattern"
 	| "replace"
 	| "btrim"
@@ -385,10 +387,12 @@ export const nullRules: { readonly [F in NativeFn]: NullRule } = Object.freeze({
 	matches: "strict",
 	translate: "strict",
 	lowerAscii: "strict",
+	lowercase: "strict",
 	collapse: "strict",
 	resolveReference: "strict",
 	cutBefore: "strict",
 	cutFrom: "strict",
+	trim: "strict",
 	isXsdPattern: "strict",
 	replace: "strict",
 	btrim: "strict",
@@ -487,10 +491,12 @@ export const computeSpecs: { readonly [F in ComputeFn]: ComputeSpec } = deepFree
 	matches: { arity: 2, check: true, nodes: ["matches"] },
 	translate: { arity: 3, check: true, nodes: ["translate"] },
 	lowerAscii: { arity: 1, check: true, nodes: ["lowerAscii"] },
+	lowercase: { arity: 1, check: true, nodes: ["lowercase"] },
 	collapse: { arity: 1, check: true, nodes: ["collapse"] },
 	resolveReference: { arity: 2, check: true, nodes: ["resolveReference"] },
 	cutBefore: { arity: 2, check: true, nodes: ["cutBefore"] },
 	cutFrom: { arity: 2, check: true, nodes: ["cutFrom"] },
+	trim: { arity: 2, check: true, nodes: ["trim"] },
 	replace: { arity: 3, check: true, nodes: ["replace"] },
 	isXsdPattern: { arity: 1, check: true, nodes: ["isXsdPattern"] },
 	parseFloat8: { arity: 1, check: true, nodes: ["parseFloat8"] },
@@ -1098,6 +1104,50 @@ const textLowerAscii: FixedOverload = frozen({
 })
 
 /**
+ * A text's lowercase, Text.lower wherever it stands (compute/typing.ts lowercase): PostgreSQL's lower under the
+ * builtin C.UTF-8 provider, every grizzle text's collation (pg_c_utf8, and the database's default, operations.md), which
+ * maps each code point by its simple lowercase mapping, one code point to one, and reads no context: Final_Sigma and
+ * U+0130's `i̇` are the full mappings, which C.UTF-8 never applies. @bjornpagen/grizzle-text/text unicodeLower is the
+ * same table, which test/pg/compute/lower.test.ts holds to the server's over every code point. lower allocates its
+ * operand's bytes and grows to what the mappings need, U+023A and U+023E two bytes to three, so its result is within
+ * three halves of its operand's bytes: a query holds it only where that is within the most bytes one varlena holds
+ * (compute/typing.ts lowercase), and a check or generated field over longer texts fails its write. lower(text) is
+ * IMMUTABLE in pg_proc, so it is one value wherever it stands, a generated column among them.
+ *
+ * @derivation lower is "out_string = str_tolower(VARDATA_ANY(in_string), VARSIZE_ANY_EXHDR(in_string),
+ *   PG_GET_COLLATION());" (https://github.com/postgres/postgres/blob/REL_19_0/src/backend/utils/adt/oracle_compat.c#L55-L58);
+ *   str_tolower over a locale whose ctype is no C takes "dstsize = srclen + 1; dst = palloc(dstsize); needed =
+ *   pg_strlower(dst, dstsize, src, srclen, mylocale); if (needed + 1 > dstsize) { dstsize = needed + 1; dst =
+ *   repalloc(dst, dstsize);" (https://github.com/postgres/postgres/blob/REL_19_0/src/backend/utils/adt/formatting.c#L1658-L1666);
+ *   the builtin provider's is "return unicode_strlower(dest, destsize, src, srclen, locale->builtin.casemap_full);"
+ *   (https://github.com/postgres/postgres/blob/REL_19_0/src/backend/utils/adt/pg_locale_builtin.c#L98-L103), whose
+ *   "result->builtin.casemap_full = (strcmp(locstr, "PG_UNICODE_FAST") == 0);" is false for C.UTF-8
+ *   (https://github.com/postgres/postgres/blob/REL_19_0/src/backend/utils/adt/pg_locale_builtin.c#L275), so casemap
+ *   skips "if (full && case_map_special[idx] && …" and takes "*simple = casekind_map[casekind][idx];"
+ *   (https://github.com/postgres/postgres/blob/REL_19_0/src/common/unicode_case.c#L444-L452), Unicode 17.0's
+ *   ("#define PG_UNICODE_VERSION "17.0""), one code point for one.
+ * @verified 2026-12-01
+ */
+const textLower: FixedOverload = fnCall("lowercase", "lower", ["text"], "text", total, "value")
+
+/**
+ * A text trimmed of a set of characters at either end, Text.trim wherever it stands (compute/typing.ts trim):
+ * PostgreSQL's btrim(text, text), which reads its second operand's characters, code points in a UTF8 database, as a
+ * set, and strips the longest prefix and suffix of them, as @bjornpagen/grizzle-text/text trimmedOf computes it. It
+ * allocates at most its operand's own bytes, so it is defined on every pair of texts, in a query as in a check, and it
+ * is IMMUTABLE in pg_proc.
+ *
+ * @derivation btrim is "proname => 'btrim', prorettype => 'text', proargtypes => 'text text', prosrc => 'btrim'"
+ *   (https://github.com/postgres/postgres/blob/REL_19_0/src/include/catalog/pg_proc.dat#L3767-L3768), whose body is
+ *   "ret = dotrim(VARDATA_ANY(string), VARSIZE_ANY_EXHDR(string), VARDATA_ANY(set), VARSIZE_ANY_EXHDR(set), true,
+ *   true);" (https://github.com/postgres/postgres/blob/REL_19_0/src/backend/utils/adt/oracle_compat.c#L365-L367); dotrim reads
+ *   both by pg_mblen, "if (pg_database_encoding_max_length() > 1)", and returns "cstring_to_text_with_len(string,
+ *   stringlen)" of a part of its operand.
+ * @verified 2026-12-01
+ */
+const textTrim: FixedOverload = fnCall("trim", "btrim", ["text", "text"], "text", total, "value")
+
+/**
  * A reference's target resolved against a base, RFC 3986 §5.2's strict transformation and §5.3's recomposition, as
  * @bjornpagen/grizzle-text's uri.ts resolveReference computes it on the host, Text.resolveReference wherever it
  * stands (compute/typing.ts resolveReference): a call of the installation's library function
@@ -1494,8 +1544,8 @@ const endpoint = (
  * What the registry admits is the catalogue, not the catalog: same-type operands only, because the scalar operations
  * take two terms of one type, but right(text, integer), which only the suffix test reads, strpos(text, text), which only
  * the containment test reads, date + integer, which only the date of an epoch day reads, and set_bit over a set and a closed id's code, which only Bits.singleton reads; of text's
- * functions only its length, concatenation, prefix, suffix and containment tests, regex match, translate and lower
- * under the C collation, no array
+ * functions only its length, concatenation, prefix, suffix and containment tests, regex match, translate, btrim, lower
+ * and lower under the C collation, no array
  * function, of bit's only the set algebra over a roster, and of bytea's only its SHA-256 digest; no money * money,
  * money unary minus, abs(money) or float %, which PostgreSQL does not define; and no money / integer, which the public
  * signatures cannot spell. The gaps where PostgreSQL has no same-type overload are compositions of entries here,
@@ -1538,6 +1588,10 @@ const endpoint = (
  *   bytes within translateMaxBytes, and a check or generated column holding it fails a write whose operand is longer;
  * - a text's ASCII case fold, lower under the C collation (textLowerAscii), total, everywhere: it allocates its
  *   operand's own length;
+ * - a text's lowercase, lower under C.UTF-8 (textLower): it allocates within three halves of its operand's bytes, so a
+ *   query holds it only over an operand whose pattern bounds that within one varlena's bytes;
+ * - btrim(text, text), a text trimmed of a set of characters at either end (textTrim), total, everywhere: it allocates
+ *   at most its operand's own bytes;
  * - a double's parse from its decimal text, `lexical` over every double's text, everywhere: no function it reads
  *   allocates past its operand's own size;
  * - a decimal's parse from its text, `lexical` over every decimal text within numericTextMaxBytes, everywhere: numeric_in
@@ -1705,6 +1759,8 @@ const catalogOverloads = {
 		"value"
 	),
 	"btrim(text)": fnCall("btrim", "btrim", ["text"], "text", total, "value"),
+	"btrim(text,text)": textTrim,
+	"lower(text)": textLower,
 	"collapse:text": textCollapse,
 	"lowerAscii:text": textLowerAscii,
 	"resolveReference:text": textResolveReference,

@@ -6,8 +6,10 @@ import {
 	collapsed,
 	cutBefore,
 	cutFrom,
+	lowered,
 	replacedAll,
-	translated
+	translated,
+	trimmedOf
 } from "@bjornpagen/grizzle-text/text"
 import { resolveReference } from "@bjornpagen/grizzle-text/uri"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
@@ -723,6 +725,10 @@ const applied = (op: NativeOp, argTypes: ReadonlyArray<ScalarType>, type: Scalar
 			return (args) => Result.ok(collapsed(hostOf("text", a(args))))
 		case "lowerAscii":
 			return (args) => Result.ok(asciiLowered(hostOf("text", a(args))))
+		case "lowercase":
+			return (args) => Result.ok(lowered(hostOf("text", a(args))))
+		case "trim":
+			return (args) => Result.ok(trimmedOf(hostOf("text", a(args)), hostOf("text", b(args))))
 		case "resolveReference":
 			return (args) => Result.ok(resolveReference(hostOf("text", a(args)), hostOf("text", b(args))))
 		case "cutBefore":

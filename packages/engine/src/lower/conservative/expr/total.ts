@@ -243,10 +243,12 @@ const exactIn = (
 		case "matches":
 		case "translate":
 		case "lowerAscii":
+		case "lowercase":
 		case "collapse":
 		case "resolveReference":
 		case "cutBefore":
 		case "cutFrom":
+		case "trim":
 		case "isXsdPattern":
 		case "replace":
 		case "btrim":

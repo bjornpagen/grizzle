@@ -1,8 +1,9 @@
 /**
  * Text as PostgreSQL's C.UTF-8 domain and XML read it, one implementation of each rule for grizzle and every
- * program beside it: a text's code points and their order, PostgreSQL's translate, replace and ASCII case fold, a text
- * cut at the first of a set of characters, and XML's whiteSpace replace and collapse and a list's tokens. Every function here reads strings alone, imports nothing and
- * runs wherever JavaScript does, a browser included.
+ * program beside it: a text's code points and their order, PostgreSQL's translate, replace, btrim, lowercase and ASCII
+ * case fold, a text cut at the first of a set of characters, and XML's whiteSpace replace and collapse and a list's
+ * tokens. Every function here reads strings alone, imports only its generated lowercase table and runs wherever
+ * JavaScript does, a browser included.
  *
  * Equality is exact Unicode scalar sequence equality and ordering is code point order, as pg_catalog.pg_c_utf8
  * compares. There is no normalization, case folding or locale. JavaScript's default string order compares UTF-16 code
@@ -10,6 +11,8 @@
  * U+D800-U+DFFF) meets a BMP scalar in U+E000-U+FFFF. Over well-formed strings, `compareCodePoints` repairs that one
  * case at the first differing unit, which is code point order and also UTF-8 byte order.
  */
+
+import { lowerRuns } from "#text/lower.generated.ts"
 
 /** Places surrogates (U+D800-U+DFFF) above U+E000-U+FFFF and keeps every other unit's order. */
 const codePointRank = (unit: number): number =>
@@ -120,6 +123,44 @@ export const asciiFold: ReadonlyMap<number, number> = new Map(
 /** A text's ASCII case fold (asciiFold), code point by code point: each capital its small letter, every other kept. */
 export const asciiLowered = (text: string): string =>
 	codePointsText(codePoints(text).map((c) => asciiFold.get(c) ?? c))
+
+/**
+ * Each code point's simple lowercase mapping where it is another code point (lower.generated.ts lowerRuns), as
+ * PostgreSQL's builtin C.UTF-8 provider lowers a text, Text.lower: one code point to one, so a text's lowercase has its
+ * length in code points. Its only mappings to a wider UTF-8 character are U+023A and U+023E, two bytes to three.
+ */
+export const unicodeLower: ReadonlyMap<number, number> = new Map(
+	lowerRuns.split(",").flatMap((run) => {
+		const [start = 0, count = 0, stride = 0, delta = 0] = run.split(":").map((n) => parseInt(n, 36))
+		return Array.from({ length: count }, (_, i) => {
+			const point = start + i * stride
+			return [point, point + delta] as const
+		})
+	})
+)
+
+/** A text's lowercase (unicodeLower), code point by code point: PostgreSQL's lower under C.UTF-8, Text.lower. */
+export const lowered = (text: string): string =>
+	codePointsText(codePoints(text).map((c) => unicodeLower.get(c) ?? c))
+
+/**
+ * PostgreSQL's btrim(text, chars), Text.trim: `text` without its longest prefix and longest suffix of characters among
+ * `chars`, by code point, each character of `chars` one member of the set, a repeat none more and a `chars` of none
+ * trimming nothing.
+ */
+export const trimmedOf = (text: string, chars: string): string => {
+	const set = new Set(codePoints(chars))
+	const points = codePoints(text)
+	let start = 0
+	let end = points.length
+	while (start < end && set.has(points[start] ?? -1)) {
+		start += 1
+	}
+	while (end > start && set.has(points[end - 1] ?? -1)) {
+		end -= 1
+	}
+	return codePointsText(points.slice(start, end))
+}
 
 /**
  * The four characters XML calls white space, `S ::= (#x20 | #x9 | #xD | #xA)+` (XML 1.0, §2.3): tab, LF, CR and space.

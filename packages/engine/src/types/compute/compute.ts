@@ -1301,6 +1301,17 @@ export interface TextApi {
 		x: A & FirstTerm<A> & InputTerm<X, PA, OA, "text">
 	): Admitted<TakesFirst<A, "text">, Term<string, PA, ComputedOrigin<OA>, "text">>
 	/**
+	 * x's lowercase, PostgreSQL's lower under C.UTF-8, every grizzle text's collation: each code point by its simple
+	 * lowercase mapping (Unicode's, as @bjornpagen/grizzle-text/text unicodeLower states it), one code point for one, so
+	 * `İ` lowers to `i` and a final `Σ` to `σ`, where JavaScript's toLowerCase gives `i̇` and `ς`. Compilation reads the
+	 * result as text of the image of x's language under the map, so a bounded pattern stays bounded. It allocates within
+	 * three halves of x's bytes, so a query lowers only a text whose type bounds that within the most bytes one varlena
+	 * holds; a domain predicate, row check or generated field lowers any text, and its write fails on a longer one.
+	 */
+	lower<A extends TermBase | FirstValue, X, PA, OA>(
+		x: A & FirstTerm<A> & InputTerm<X, PA, OA, "text">
+	): Admitted<TakesFirst<A, "text">, Term<string, PA, ComputedOrigin<OA>, "text">>
+	/**
 	 * XML Schema's whiteSpace replace: translate(x, "\t\n\r", "   "), tab, LF and CR each a space, as Text.translate
 	 * is admitted, and within x's byte bound.
 	 */
@@ -1357,6 +1368,21 @@ export interface TextApi {
 	 * is an href's query and fragment and the two concatenate to x. Typed, lowered and admitted as Text.cutBefore is.
 	 */
 	cutFrom<A extends TermBase | FirstValue, X, PA, OA, const B>(
+		x: A & First<A, [B]> & InputTerm<X, PA, OA, "text">,
+		chars: Fit<B, NoInfer<Meets<X, "text"> | string>>
+	): Admitted<
+		Every<[TakesFirst<A, "text">, Takes<B, Meets<X, "text"> | string>]>,
+		Term<string, PA & P<B>, ComputedOrigin<OA | O<B>>, "text">
+	>
+	/**
+	 * `x` without its longest prefix and longest suffix of characters among `chars`, PostgreSQL's btrim(x, chars), as
+	 * @bjornpagen/grizzle-text/text trimmedOf computes it: `Text.trim(name, " \t\n")` strips spaces, tabs and LFs at
+	 * either end. Characters are code points, and each character of chars is one member of the set, so a chars of none
+	 * trims nothing. Text of no pattern, which compilation reads within x's bytes. btrim allocates at most x's own bytes,
+	 * so it is defined on every pair of texts, in a query as in a check or a generated field. chars is a text term x
+	 * meets, a parameter among them, or a string.
+	 */
+	trim<A extends TermBase | FirstValue, X, PA, OA, const B>(
 		x: A & First<A, [B]> & InputTerm<X, PA, OA, "text">,
 		chars: Fit<B, NoInfer<Meets<X, "text"> | string>>
 	): Admitted<

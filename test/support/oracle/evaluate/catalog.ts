@@ -159,10 +159,12 @@ const evaluationOf = (op: NativeOp): Evaluation => {
 		case "matches":
 		case "translate":
 		case "lowerAscii":
+		case "lowercase":
 		case "collapse":
 		case "resolveReference":
 		case "cutBefore":
 		case "cutFrom":
+		case "trim":
 		case "replace":
 		case "isXsdPattern":
 		case "parseFloat8":
@@ -850,6 +852,31 @@ const catalogApply = (
 		}
 		case "lowerAscii":
 			return isString(a) ? Result.succeed(asciiLowered(a)) : mismatch(op)
+		case "lowercase":
+			return isString(a)
+				? Result.succeed(
+						Arr.join(
+							Arr.map(Array.from(a), (point) => Array.from(point.toLowerCase())[0] ?? point),
+							""
+						)
+					)
+				: mismatch(op)
+		case "trim": {
+			if (!isString(a) || !isString(b)) {
+				return mismatch(op)
+			}
+			const points = Array.from(a)
+			const set = Array.from(b)
+			const start = Option.getOrElse(
+				Arr.findFirstIndex(points, (point) => !Arr.contains(set, point)),
+				() => points.length
+			)
+			const end = Option.getOrElse(
+				Arr.findLastIndex(points, (point) => !Arr.contains(set, point)),
+				() => start - 1
+			)
+			return Result.succeed(Arr.join(points.slice(start, end + 1), ""))
+		}
 		case "resolveReference":
 			return isString(a) && isString(b) ? Result.succeed(resolvedReference(a, b)) : mismatch(op)
 		case "replace": {

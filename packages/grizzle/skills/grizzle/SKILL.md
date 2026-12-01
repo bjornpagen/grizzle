@@ -861,7 +861,10 @@ to fix, or the compiler's refusal of a schema or login with its fix, and no line
   (`Text.concat(Text.concat(a, b), c)` is a, b and c, built in order). Its first operand is a term: write a leading literal as
   `Type.literal(Prose, "item-")`. Normalize text with `Text.translate(x, from, to)`, strings of one length with
   each character of `from` once (`Text.translate(title, "\t\n\r", "   ")` for `xs:normalizedString`), and fold
-  ASCII case with `Text.lowerAscii(x)`, never a locale's `lower`. A translation is text of the image of `x`'s
+  ASCII case with `Text.lowerAscii(x)`, or every letter's case with `Text.lower(x)`, C.UTF-8's simple lowercase
+  (one code point for one: `İ` is `i`, a final `Σ` is `σ`), in a query only over a text whose type bounds its
+  bytes; trim a set of characters from either end with `Text.trim(x, chars)` (`Text.trim(name, " \t\n")`), by
+  code points, in a query over any text. A translation is text of the image of `x`'s
   pattern, so store it as `generated(T, Type.cast(Text.translate(…), T))` for any refined text `T` the image
   lies in, which compilation proves; translate in a query only over a pattern that bounds its length, though a query
   folds ASCII case (`Text.lowerAscii`) over any text, so fold an unbounded attribute in the query rather than in a

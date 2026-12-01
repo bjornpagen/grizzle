@@ -9,7 +9,7 @@ import {
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { Patterns, PatternSource } from "@bjornpagen/grizzle-text/regex/parse"
 import { regexMaxRepeat } from "@bjornpagen/grizzle-text/regex/parse"
-import { asciiFold } from "@bjornpagen/grizzle-text/text"
+import { asciiFold, unicodeLower } from "@bjornpagen/grizzle-text/text"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import {
 	canonicalTextOf,
@@ -2765,6 +2765,19 @@ class Typing<R extends Refs> {
 	}
 
 	/**
+	 * Text.trim(x, chars), x without its longest prefix and suffix of characters among chars (registry.ts textTrim):
+	 * the node computes text, and the term is text of no pattern within x's bytes where they are bounded, since the trim
+	 * is a part of x; any text where x is unbounded, or where the text goes unanalyzed. btrim allocates at most x's own
+	 * bytes, so it stands in a query over any text, as in a check or a generated field.
+	 */
+	trim(subjectDesc: ExprDesc<Located, R>, charsDesc: ExprDesc<Located, R>, at: SourceLoc): Typed {
+		const [x, chars] = this.texts("trim", subjectDesc, charsDesc, at)
+		const op = this.overload("trim", [x.actual, chars.actual], at)
+		const node = this.native(op, [x, chars], wildcardText, undefined, at, spelling.trim)
+		return this.restate(node, this.textWithinBytes(textBytes(x), at), node.actual, node.facts)
+	}
+
+	/**
 	 * Text.replace(x, from, to), PostgreSQL's replace (registry.ts "replace(text,text,text)"): the node computes text,
 	 * and the term is text of no pattern within the most bytes it can hold, where x's and to's are bounded: x's bytes,
 	 * and for each occurrence of from x can hold, what to adds past from's own bytes, from's a literal's own and a
@@ -3085,6 +3098,32 @@ class Typing<R extends Refs> {
 		const op = this.overload("lowerAscii", [x.actual], at)
 		const node = this.native(op, [x], wildcardText, undefined, at, spelling.lowerAscii)
 		return this.mapped(x, node, asciiFold, at)
+	}
+
+	/**
+	 * Text.lower(x), x's lowercase under C.UTF-8 (registry.ts textLower): each code point by its simple lowercase
+	 * mapping (@bjornpagen/grizzle-text/text unicodeLower), one node wherever it stands, typed as the translation by that
+	 * map is (mapped), so a term of a bounded pattern is text of its image. lower allocates within three halves of x's
+	 * bytes, since its only wider mappings are two bytes to three, and a read never fails on a value, so a
+	 * query lowers only an x whose bytes are proved within that much of one varlena (textBytes); a check or generated
+	 * field lowers any text, and its write fails on a longer one.
+	 */
+	lowercase(subjectDesc: ExprDesc<Located, R>, at: SourceLoc): Typed {
+		const x = this.term(subjectDesc, childLoc(at, 0))
+		if (baseOf(x.actual).carrier !== "text") {
+			return stop("MalformedDescription", at, `a text term for lower, not ${typeLabel(x.nominal)}`)
+		}
+		const bytes = textBytes(x)
+		const most = bytes === undefined ? undefined : Math.floor((bytes * 3) / 2)
+		if (most === undefined || most > byteaMaxLength) {
+			this.refusedAt("query", at, {
+				kind: "prose",
+				sentence: `lower in a query over a text whose pattern bounds its lowercase within ${byteaMaxLength} bytes: lower allocates its result, up to three halves of its operand's bytes, which PostgreSQL refuses past 1 GB, and a read never fails on a value; ${most === undefined ? "the operand's pattern bounds no length" : `the operand's lowercase may take ${most} bytes`}, so bound it, or lower in a domain predicate, row check or generated field`
+			})
+		}
+		const op = this.overload("lowercase", [x.actual], at)
+		const node = this.native(op, [x], wildcardText, undefined, at, spelling.lowercase)
+		return this.mapped(x, node, unicodeLower, at)
 	}
 
 	/**
@@ -4860,11 +4899,15 @@ class Typing<R extends Refs> {
 				return this.translate(arg(0), arg(1), arg(2), here)
 			case "lowerAscii":
 				return this.lowerAscii(arg(0), here)
+			case "lowercase":
+				return this.lowercase(arg(0), here)
 			case "resolveReference":
 				return this.resolveReference(arg(0), arg(1), here)
 			case "cutBefore":
 			case "cutFrom":
 				return this.cut(desc.fn, arg(0), arg(1), here)
+			case "trim":
+				return this.trim(arg(0), arg(1), here)
 			case "replace":
 				return this.replace(arg(0), arg(1), arg(2), here)
 			case "isXsdPattern":
