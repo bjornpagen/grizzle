@@ -12,8 +12,9 @@
  * Property, for each situation and tree: the rows the write's statements read and pair (rowsScannedAndPaired,
  * bench/harness/explain.ts: every scan's rows over all of its loops, and every pair a join examined past its keys, the
  * same whichever sort, hash or merge the planner chooses for a step) grow no faster than linearly with the unit, and so
- * do the unit delete's alone, the write's statements that delete: over n, 2n and 4n, the increment over the second
- * step, twice as wide as the first, is at most twice the increment over the first. A cost of a fixed part and a part per
+ * do the unit delete's alone, the write's statements that delete, and its borrow statement's and guard's alone, the two
+ * that write no row (`borrowed`): over n, 2n and 4n, the increment over the second step, twice as wide as the first, is
+ * at most twice the increment over the first. A cost of a fixed part and a part per
  * row, a·n + b, increments by a·n and then by 2a·n, exactly twice, whatever the sign of its fixed part: a unit of n
  * nodes holds n − 1 children, so a read of each node's parent finds n − 1 rows, 99, 199 and 399, which no ratio of
  * sizes admits, since a negative fixed part more than doubles; a cost with any term above linear increments by more than
@@ -26,8 +27,17 @@
  * cross: each a member of its Doc's counted family and of its assembly's, so a replace beside a new Doc placing one of
  * the unit's assemblies keeps none of the unit's placements, every group reached across the crossing (write/delete/
  * unit.ts wholeAcross), whose walk reads each broken group once, its members once a group, where a walk over the broken
- * rows read a group again for every row of it, the square of the unit.
- * The pages the statements read and
+ * rows read a group again for every row of it, the square of the unit. The replace's borrow statement and the guard
+ * beside it (write/borrow/statement.ts) read the unit's rows at the keys the write names, each by a lookup at its key's
+ * sources, the arm's last item (write/borrow/plan.ts siteValues), which the binder makes one index probe of the
+ * looked-up relation for each key the sources drive: each statement reads, for each lookup, the rows its keys find,
+ * here the unit's placements by their doc and by their assembly, 2n rows. A lookup read ahead of its sources reads its
+ * relation whole, the second unit's rows beside the unit's, once for each key the sources hand it: the census's red
+ * (replay 1.0.0) read 673,000, 1,373,200 and 2,893,600 rows by the borrow statement and 653,000, 1,293,200 and
+ * 2,573,600 by its guard at 100, 200 and 400 rows a family, where each now reads 200, 400 and 800. The borrow statement
+ * is ungrouped, so each aggregate of its arms' keys stands under a COALESCE whose last argument is the empty array of
+ * its type, the array it hands the borrow function and records for the guard where its arms find no key, as the
+ * structural audit asks of an aggregate an empty input makes NULL. The pages the statements read and
  * the temp they wrote are reported beside the rows, unjudged. Every size is measured on a fresh installation that no
  * ANALYZE has run on when the write begins: autovacuum is off on each of its tables before the unit a case stores first
  * is committed, so no analyze races the write however long the case waits, and the case checks that the installation
@@ -101,6 +111,13 @@ export const theRowsReplacingAStoredUnitReadsGrowNoFasterThanLinearlyWithTheUnit
 						)
 						assert.ok(
 							linear(
+								[n.cost.borrowed, twice.cost.borrowed, four.cost.borrowed],
+								[n.cost.borrowedSlack, twice.cost.borrowedSlack, four.cost.borrowedSlack]
+							),
+							`${sketch.situation} in ${sketch.tree}: its borrow statement and guard read rows faster than linearly: ${sizes}`
+						)
+						assert.ok(
+							linear(
 								[n.cost.written, twice.cost.written, four.cost.written],
 								[n.cost.writtenSlack, twice.cost.writtenSlack, four.cost.writtenSlack]
 							),
@@ -147,6 +164,19 @@ export const theRowsReplacingAStoredUnitReadsGrowNoFasterThanLinearlyWithTheUnit
 				replacement:
 					"\tconst returnings = mapNonEmpty([...unitRelations(units, below), ...unitRelations(units, below)], (relation): FamilyReturning => {\n",
 				why: "The unit delete deletes each relation's rows by two DELETEs, a CTE of each in its statement: the replace's unit deletes Doc's and Asm's rows twice over where one set-based DELETE of each deletes them."
+			},
+			{
+				file: "packages/engine/src/write/borrow/plan.ts",
+				original: "\t\t\t\tfrom: [...reader.from, made.item],\n",
+				replacement: "\t\t\t\tfrom: [made.item, ...reader.from],\n",
+				why: "A borrow's lookup is its arm's first item, ahead of the items its key's sources read: the borrow statement and its guard read the looked-up relation whole, both units' placements, once for each key the sources hand them, the square of the unit."
+			},
+			{
+				file: "packages/engine/src/write/borrow/statement.ts",
+				original:
+					'\tconst [ids, exclusive] = [\n\t\tfirstNonNull([taken.ids, lit.text("{}", arrayType(types.bigint))]),\n\t\tfirstNonNull([taken.exclusive, lit.text("{}", arrayType(types.boolean))])\n\t]\n',
+				replacement: "\tconst [ids, exclusive] = [taken.ids, taken.exclusive]\n",
+				why: "The recorded borrow statement hands the borrow function and its guard's settings each aggregate as it is, NULL where its arms find no key: an aggregate in an ungrouped query, which the structural audit refuses."
 			}
 		]
 	}

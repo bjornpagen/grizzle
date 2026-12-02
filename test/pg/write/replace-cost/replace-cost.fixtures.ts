@@ -233,14 +233,17 @@ const assembliesOf = (units: ReadonlyArray<{ readonly doc: bigint; readonly rows
 	)
 
 /**
- * What one size's write cost: the rows its unit delete read and paired, the rows all its statements did, and the pages
- * they read and the temp they wrote.
+ * What one size's write cost: the rows its unit delete read and paired, the rows its borrow statement and guard did,
+ * the rows all its statements did, and the pages they read and the temp they wrote.
  */
 interface Cost {
 	readonly rows: number
 	readonly read: number
 	/** How far `read` may stand from the rows the unit delete truly read and paired (rowsScannedAndPairedSlack). */
 	readonly readSlack: number
+	readonly borrowed: number
+	/** How far `borrowed` may stand from the rows the borrow statement and its guard truly read and paired. */
+	readonly borrowedSlack: number
 	readonly written: number
 	/** How far `written` may stand from the rows the write's statements truly read and paired. */
 	readonly writtenSlack: number
@@ -249,7 +252,7 @@ interface Cost {
 }
 
 export const costText = (c: Cost): string =>
-	`${c.read} ± ${c.readSlack} rows read and paired by the unit delete at ${c.rows} rows a family (the write's statements ${c.written} ± ${c.writtenSlack}, ${c.pages} pages read, ${c.temp} temp pages written)`
+	`${c.read} ± ${c.readSlack} rows read and paired by the unit delete at ${c.rows} rows a family (its borrow statement and guard ${c.borrowed} ± ${c.borrowedSlack}, the write's statements ${c.written} ± ${c.writtenSlack}, ${c.pages} pages read, ${c.temp} temp pages written)`
 
 /** Whether a plan deletes: a ModifyTable node of a DELETE. */
 const deletes = (plan: PlanNode): boolean =>
@@ -257,6 +260,13 @@ const deletes = (plan: PlanNode): boolean =>
 		[...planNodes(plan)],
 		(n) => n.nodeType === "ModifyTable" && Option.contains(n.operation, "Delete")
 	)
+
+/**
+ * Whether a plan writes no row: no ModifyTable node. Of a replace's statements, its borrow statement and the guard
+ * beside it (write/borrow/statement.ts), each of which reads the unit's rows at the keys the write names.
+ */
+const writesNothing = (plan: PlanNode): boolean =>
+	!Arr.some([...planNodes(plan)], (n) => n.nodeType === "ModifyTable")
 
 /**
  * The cost of replacing a unit of `rows` rows a family, stored first through the Db, on a fresh installation whose
@@ -322,6 +332,10 @@ export const costOf = (situation: Situation, tree: TreeShape, rows: number) =>
 				Arr.filter(plans, (p) => deletes(p.plan)),
 				`the replace of ${rows} rows a family runs a statement that deletes`
 			)
+			const borrows = nonEmpty(
+				Arr.filter(plans, (p) => writesNothing(p.plan)),
+				`the replace of ${rows} rows a family runs a borrow statement`
+			)
 			assertThat(
 				deletesPerRelation(plans),
 				each(where("its DELETEs", ([, deletes]) => deletes, atMost(1))),
@@ -335,6 +349,12 @@ export const costOf = (situation: Situation, tree: TreeShape, rows: number) =>
 					rows,
 					read: Arr.reduce(unit, 0, (sum, p) => sum + rowsScannedAndPaired(p.plan)),
 					readSlack: Arr.reduce(unit, 0, (sum, p) => sum + rowsScannedAndPairedSlack(p.plan)),
+					borrowed: Arr.reduce(borrows, 0, (sum, p) => sum + rowsScannedAndPaired(p.plan)),
+					borrowedSlack: Arr.reduce(
+						borrows,
+						0,
+						(sum, p) => sum + rowsScannedAndPairedSlack(p.plan)
+					),
 					written: Arr.reduce(plans, 0, (sum, p) => sum + rowsScannedAndPaired(p.plan)),
 					writtenSlack: Arr.reduce(plans, 0, (sum, p) => sum + rowsScannedAndPairedSlack(p.plan)),
 					pages: Arr.reduce(

@@ -25,18 +25,19 @@
  * statement took, the two arrays it hands the borrow function, each as its text in a setting local to the transaction
  * (`borrowedSettings`), which the transaction's end discards:
  *
- *   SELECT "<schema>"."__borrow"(pg_catalog.array_agg("r1"."c1" ORDER BY "r1"."c1"),
- *            pg_catalog.array_agg("r1"."c2" ORDER BY "r1"."c1"))::text AS "c3",
+ *   SELECT "<schema>"."__borrow"(COALESCE(pg_catalog.array_agg("r1"."c1" ORDER BY "r1"."c1"), '{}'::bigint[]),
+ *            COALESCE(pg_catalog.array_agg("r1"."c2" ORDER BY "r1"."c1"), '{}'::boolean[]))::text AS "c3",
  *          pg_catalog.set_config('grizzle.__borrowed',
- *            COALESCE(pg_catalog.array_agg("r1"."c1" ORDER BY "r1"."c1")::text, '{}'), true) AS "c4", …
+ *            COALESCE(pg_catalog.array_agg("r1"."c1" ORDER BY "r1"."c1"), '{}'::bigint[])::text, true) AS "c4", …
  *   FROM (SELECT "r2"."c1", pg_catalog.bool_or("r2"."c2") FROM (<arm> UNION ALL …) AS "r2"("c1", "c2")
  *         GROUP BY "r2"."c1") AS "r1"("c1", "c2")
  *
- * ungrouped, so it returns its one row and sets both settings whatever its arms find, the empty arrays where they find no
- * key, and hands the function the NULL arrays, which take no lock. Its guard, the flight's next statement, sent in the
- * same pipeline, reads each such site's keys again at a snapshot of its own, taken after every lock, and refuses the call
- * as a concurrent change (core/errors.ts TransientReason `LookupMoved`) where one names a lock the borrow statement did
- * not take, or took shared where the site's borrow is exclusive (`buildGuard`, write/refusal.ts sourcedRefusalGuard):
+ * ungrouped, so it returns its one row and sets both settings whatever its arms find, each array the empty one where
+ * they find no key, over which its aggregate is NULL, and which the function walks taking no lock. Its guard, the
+ * flight's next statement, sent in the same pipeline, reads each such site's keys again at a snapshot of its own, taken
+ * after every lock, and refuses the call as a concurrent change (core/errors.ts TransientReason `LookupMoved`) where one
+ * names a lock the borrow statement did not take, or took shared where the site's borrow is exclusive (`buildGuard`,
+ * write/refusal.ts sourcedRefusalGuard):
  *
  *   WITH "r3"("c5", "c6", "c7", "c8") AS (
  *     SELECT 4, '40Z01', '<relation>', 'a["LookupMoved","<relation>",[],[]]'
@@ -217,12 +218,12 @@ const takenLocks = (
 const keyedId = (a: KeyedArm, rankOf: (lock: BorrowLock) => Expr): Expr =>
 	lockId(rankOf(a.lock), a.lock.kind === "unit" ? a.lock.unit : a.lock.relation, a.keys.fields)
 
-/** The borrow function of `schema` called over the ids and modes `taken`'s arrays hold, its value as text. */
-const borrowCall = (schema: string, taken: ReturnType<typeof takenLocks>): Expr =>
+/** The borrow function of `schema` called over the ids `ids` and the modes `exclusive`, its value as text. */
+const borrowCall = (schema: string, ids: Expr, exclusive: Expr): Expr =>
 	cast(
 		qualifiedCall({ kind: "qualified", schema, name: borrowFunctionName, volatility: "VOLATILE" }, [
-			taken.ids,
-			taken.exclusive
+			ids,
+			exclusive
 		]),
 		types.text
 	)
@@ -245,7 +246,7 @@ export const borrowQuery = (
 		grouped(
 			core(
 				[
-					targetAs(borrowCall(schema, taken), names.column(internal("borrowed"))),
+					targetAs(borrowCall(schema, taken.ids, taken.exclusive), names.column(internal("borrowed"))),
 					target(col(taken.locks, carried))
 				],
 				[taken.from],
@@ -258,8 +259,9 @@ export const borrowQuery = (
 
 /**
  * The query that takes every lock of `arms` as `borrowQuery` does and records them for its guard (see the module's
- * header): one row, which sets each of `borrowedSettings` to the text of its array, the empty array where `arms` find no
- * key.
+ * header): one row, ungrouped, each array the empty array of its type where `arms` find no key, over which an
+ * aggregate is NULL, which the borrow function walks taking no lock, and which sets each of `borrowedSettings` to its
+ * array's text.
  */
 const recordedBorrowQuery = (
 	schema: string,
@@ -268,21 +270,21 @@ const recordedBorrowQuery = (
 	names: BorrowNames
 ): Select => {
 	const taken = takenLocks(arms, rankOf, lockNames(names), undefined)
+	const [ids, exclusive] = [
+		firstNonNull([taken.ids, lit.text("{}", arrayType(types.bigint))]),
+		firstNonNull([taken.exclusive, lit.text("{}", arrayType(types.boolean))])
+	]
 	const recorded = (setting: string, array: Expr, label: string) =>
 		targetAs(
-			call("set_config", [
-				lit.text(setting, types.text),
-				firstNonNull([cast(array, types.text), lit.text("{}", types.text)]),
-				lit.bool(true)
-			]),
+			call("set_config", [lit.text(setting, types.text), cast(array, types.text), lit.bool(true)]),
 			names.column(internal(label))
 		)
 	return provedSelect(
 		"oneRow",
 		[
-			targetAs(borrowCall(schema, taken), names.column(internal("borrowed"))),
-			recorded(borrowedSettings.ids, taken.ids, "the borrowed ids"),
-			recorded(borrowedSettings.exclusive, taken.exclusive, "the borrowed modes")
+			targetAs(borrowCall(schema, ids, exclusive), names.column(internal("borrowed"))),
+			recorded(borrowedSettings.ids, ids, "the borrowed ids"),
+			recorded(borrowedSettings.exclusive, exclusive, "the borrowed modes")
 		],
 		[taken.from],
 		undefined

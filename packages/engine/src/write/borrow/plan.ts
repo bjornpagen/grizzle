@@ -27,7 +27,10 @@
  * - `bound`: each unit key field from its source, the arm's rows its inputs' rows, one key per distinct row;
  * - `learned`, `held`: a lookup of every row of the relation at its key's sources, as the member's queries read it or
  *   by its table where a column it reads is a law column, refused where the member's role reads it neither way
- *   (`lookupIn`), each unit key field the lookup's column at its place in `columns`, one key per row it finds;
+ *   (`lookupIn`), each unit key field the lookup's column at its place in `columns`, one key per row it finds; the
+ *   lookup the arm's last item, after every item its key reads, so the binding makes it a probe (sql/bind.ts), one
+ *   index probe of the relation for each key its sources drive, never a read of the relation whole joined to them,
+ *   and a found key's lookup likewise after the items its own key reads;
  * - a declared parameter is its placeholder, cast to its base type; a context field its column of the session's claims
  *   (lower/conservative/claims contextSourceOf); an input's field its column of the input's arrays, a member slot's, a
  *   relation parameter's or a stratum's host-filled rows', allocated once for the statement, a member slot's over every
@@ -37,6 +40,7 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
+	concatNonEmpty,
 	isNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
@@ -404,7 +408,10 @@ interface SiteValues {
 	readonly values: NonEmptyReadonlyArray<Expr>
 }
 
-/** A site's keys (KeySite) as its arm reads them (SiteValues), a point or held site's by its lookup (`lookupOf`). */
+/**
+ * A site's keys (KeySite) as its arm reads them (SiteValues), a point or held site's by its lookup (`lookupOf`), the
+ * arm's last item, after the items its key's sources read (see the module's header).
+ */
 const siteValues = (lookupOf: LookupOf, reader: ArmReader, site: KeySite): SiteValues => {
 	switch (site.kind) {
 		case "bound": {
@@ -416,8 +423,8 @@ const siteValues = (lookupOf: LookupOf, reader: ArmReader, site: KeySite): SiteV
 		case "held": {
 			const made = lookupOf(site, reader.value)
 			return {
-				from: [made.item, ...reader.from],
-				where: and([...made.at, ...reader.where]),
+				from: [...reader.from, made.item],
+				where: and(concatNonEmpty(reader.where, made.at)),
 				values: mapNonEmpty(site.columns, (c) => made.column(c))
 			}
 		}
