@@ -54,6 +54,7 @@ const chains: Space<Chain> = (source) => ({
 const facts = (keys: ReadonlyArray<ReadonlyArray<string>>): RelationFacts => ({
 	triggerLaws: [],
 	keys,
+	primary: keys[0] ?? [],
 	exclusions: [],
 	generated: [],
 	countedGroups: [],
@@ -94,6 +95,7 @@ const installationOf = (chain: Chain) => {
 			])
 		],
 		new Map<string, UnitPlace>([["W", { unit: "W", fields: [{ key: "v", field: "v" }] }]]),
+		new Set(),
 		new Set(),
 		new Set(),
 		new Map()
@@ -151,7 +153,8 @@ const memberOf = (chain: Chain): MemberFacts => {
 						op: "delete",
 						keyedBy: "reads",
 						sets: [],
-						from: [{ cte: undefined, read: 0 }]
+						from: [{ cte: undefined, read: 0 }],
+						carriers: []
 					}
 				],
 				reads,
@@ -159,7 +162,8 @@ const memberOf = (chain: Chain): MemberFacts => {
 				cores: [],
 				uses: [],
 				ctes: [],
-				stashes: false
+				stashes: false,
+				fills: []
 			}
 		]
 	}

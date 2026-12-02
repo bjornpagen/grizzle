@@ -92,6 +92,7 @@ const caseGen: Gen<Case> = (s) => ({
 const facts = (key: ReadonlyArray<string>): RelationFacts => ({
 	triggerLaws: [],
 	keys: [key],
+	primary: key,
 	exclusions: [],
 	generated: [],
 	countedGroups: [],
@@ -156,14 +157,15 @@ const memberOf = (c: Case): MemberFacts => {
 	const statement = (at: 0 | 1): StatementFacts => ({
 		writes:
 			w.at === at
-				? [{ relation: w.relation, op: "insert", keyedBy: "arbiter", sets: [], from: [] }]
+				? [{ relation: w.relation, op: "insert", keyedBy: "arbiter", sets: [], from: [], carriers: [] }]
 				: [],
 		reads: c.readAt === at ? readsOf(c.reads) : [],
 		probes: [],
 		cores: [],
 		uses: [],
 		ctes: [],
-		stashes: true
+		stashes: true,
+		fills: []
 	})
 	return { name: "m", statements: [statement(0), statement(1)] }
 }

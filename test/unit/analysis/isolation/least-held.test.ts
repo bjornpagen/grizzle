@@ -108,6 +108,7 @@ const memberOf = (needFirst: boolean): MemberFacts => ({
 					relation: "TestContent",
 					op: "delete",
 					keyedBy: "reads",
+					sets: [],
 					carriers: [],
 					from: [{ cte: undefined, read: 3 }]
 				}

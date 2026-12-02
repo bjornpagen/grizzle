@@ -182,6 +182,7 @@ const insertFact = (relation: string): WriteFact => ({
 	relation,
 	op: "insert",
 	keyedBy: "arbiter",
+	sets: [],
 	carriers: [],
 	from: []
 })

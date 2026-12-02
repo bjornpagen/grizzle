@@ -18,7 +18,7 @@ import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { silentPhases } from "#compiler/core/phase.ts"
 import { installationWrites, installedBorrows } from "#compiler/program/isolation/borrows.ts"
-import { loginChanges } from "#compiler/program/workload/change.ts"
+import { loginChanges, noneKept } from "#compiler/program/workload/change.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Crypto } from "#compiler/public/compute.ts"
 import { generated, int4, sha256 } from "#compiler/public/fields.ts"
@@ -85,7 +85,7 @@ export const anInstallationsNamesAreStatedOnceForEveryRoleOverIt = property.exha
 					succeeded(installationWrites(changes.artifacts, [changes]), "the login's writes")
 				)
 				const [compiled, counted] = yield* callCounts(
-					Effect.sync(() => loginChanges(changes, installation, silentPhases)),
+					Effect.sync(() => loginChanges(changes, installation, silentPhases, noneKept)),
 					nameSites
 				)
 				assert.equal(succeeded(compiled, "the login's compile").size, roles, "every role compiled")

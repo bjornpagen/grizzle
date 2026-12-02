@@ -152,6 +152,7 @@ const installationOf = (c: Case) => {
 		new Map(),
 		new Set(),
 		new Set(),
+		new Set(),
 		new Map(Arr.map(relations, (r) => [r, served.of(r)] as const))
 	)
 }
@@ -160,12 +161,12 @@ const installationOf = (c: Case) => {
 const memberOf = (c: Case): MemberFacts => {
 	const write: WriteFact =
 		c.judged === "Recording's insert"
-			? { relation: "Recording", op: "insert", keyedBy: "arbiter", sets: [], from: [] }
-			: { relation: "Object", op: "update", keyedBy: "reads", sets: [], from: [] }
+			? { relation: "Recording", op: "insert", keyedBy: "arbiter", sets: [], from: [], carriers: [] }
+			: { relation: "Object", op: "update", keyedBy: "reads", sets: [], from: [], carriers: [] }
 	return {
 		name: c.judged === "Recording's insert" ? "record" : "putObject",
 		statements: [
-			{ writes: [write], reads: [], probes: [], cores: [], uses: [], ctes: [], stashes: false }
+			{ writes: [write], reads: [], probes: [], cores: [], uses: [], ctes: [], stashes: false, fills: [] }
 		]
 	}
 }

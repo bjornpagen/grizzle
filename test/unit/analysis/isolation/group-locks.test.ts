@@ -51,6 +51,7 @@ const facts = (
 ): RelationFacts => ({
 	triggerLaws: [],
 	keys,
+	primary: keys[0] ?? [],
 	exclusions: [],
 	generated: [],
 	countedGroups: [],
@@ -83,6 +84,7 @@ const installationOf = (c: Case) =>
 			)
 		],
 		new Map([["Team", { unit: "Squad", fields: [{ key: "team", field: "team" }] }]]),
+		new Set(),
 		new Set(),
 		new Set(),
 		new Map(
@@ -137,7 +139,7 @@ const memberOf = (c: Case): MemberFacts => {
 		name: c.judged,
 		statements: [
 			{
-				writes: [{ relation, op: "insert", keyedBy: "arbiter", sets: [], from: [] }],
+				writes: [{ relation, op: "insert", keyedBy: "arbiter", sets: [], from: [], carriers: [] }],
 				reads: [
 					arbiter,
 					...(c.judged === "seat"
@@ -148,7 +150,8 @@ const memberOf = (c: Case): MemberFacts => {
 				cores: [],
 				uses: [],
 				ctes: [],
-				stashes: false
+				stashes: false,
+				fills: []
 			}
 		]
 	}
