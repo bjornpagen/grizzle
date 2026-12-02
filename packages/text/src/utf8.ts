@@ -279,6 +279,29 @@ const asciiEscapes: ReadonlyArray<string | undefined> = Array.from({ length: 0x8
 )
 
 /**
+ * The code units JSON.stringify may write other than as themselves: each ASCII unit it escapes (escapedUnit), and
+ * every surrogate, which it escapes where the surrogate is lone (ECMA-262 QuoteJSONString), so a string that holds none
+ * is its literal's text between its quotation marks.
+ */
+const unitsEscaped = new RegExp(
+	`[${asciiEscapes.flatMap((escape, unit) => (escape === undefined ? [] : [unicodeEscape(unit)])).join("")}\\ud800-\\udfff]`
+)
+
+/**
+ * `jsonText` of a string, its JSON literal: the string between quotation marks where it holds no unit JSON.stringify
+ * may escape (unitsEscaped), so its literal is built without a pass of the serializer, which a canonical text calls for
+ * each of its strings; JSON.stringify's where it holds one. Well-formed, since a string with no surrogate is.
+ */
+export const jsonStringText = (text: string): WellFormedText => {
+	if (unitsEscaped.test(text)) {
+		return jsonText(text)
+	}
+	const literal = `"${text}"`
+	proved(literal)
+	return literal
+}
+
+/**
  * The JSON escape of one UTF-16 code unit inside a string literal, as JSON.stringify writes it (escapedUnit), read from
  * the escapes made once as the module loads, so no escape is spelled again for each unit; none for a unit JSON writes
  * as itself, a surrogate among them, which is escaped only where it is lone (Utf8Writer.jsonString). The one spelling

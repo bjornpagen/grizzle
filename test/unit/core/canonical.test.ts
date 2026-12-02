@@ -177,6 +177,12 @@ export const theCanonicalTextIsRFC8785OverTheSpecifiedJSONFormWhateverTheKeyInse
 				original: "\tsortKeys(keys)\n",
 				replacement: "\tkeys.sort((a, b) => a.localeCompare(b))\n",
 				why: "a record's keys in locale order, not UTF-16 code unit order; the text property fails."
+			},
+			{
+				file: "packages/text/src/utf8.ts",
+				original: "\tif (unitsEscaped.test(text)) {\n",
+				replacement: "\tif (false) {\n",
+				why: "A string's literal is the string quoted whatever it holds (grizzle-text jsonStringText): a quotation mark, a reverse solidus or a control in a string or a key is written as itself, not as JSON.stringify escapes it, so the text is no RFC 8785 text."
 			}
 		]
 	})

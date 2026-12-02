@@ -4,6 +4,7 @@ import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { ChunkWriter, readJson, type TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import {
+	jsonStringText,
 	jsonText,
 	Utf8Writer,
 	type WellFormedText,
@@ -1748,6 +1749,17 @@ const chunkedText: TextBound = () => undefined
  * its TextOut's: past V8's longest string a text it builds stops with ResourceBound (stringLength), measured before the
  * text is built past it, and its chunks are never built.
  */
+/**
+ * Each key's JSON literal and the colon after it, as a TextSink writes a record's member: the texts of the property
+ * names a compiler's values hold, a few hundred, each made once for the process, where a canonical text called
+ * JSON.stringify again for every member of every record it wrote.
+ */
+const keyLiterals = new Map<string, WellFormedText>()
+
+/** A key's literal and its colon (keyLiterals). */
+const keyLiteral = (key: string): WellFormedText =>
+	keyLiterals.getOrInsertComputed(key, (k) => wellFormed(`${jsonStringText(k)}${punctuation.colon}`))
+
 class TextSink implements Sink {
 	readonly #out: TextOut
 	readonly #bound: TextBound
@@ -1760,43 +1772,40 @@ class TextSink implements Sink {
 	}
 
 	scalar(value: string | number | boolean): void {
-		this.written(jsonText(value))
+		this.written(typeof value === "string" ? jsonStringText(value) : jsonText(value))
 	}
 
 	/** A value whose canonical text is `text`, written as it is (Walk.over). */
 	written(text: WellFormedText): void {
-		this.#write(this.#after, text, false)
+		this.#write(this.#after, text)
 		this.#after = true
 	}
 
 	open(kind: ContainerKind): void {
-		this.#write(this.#after, punctuation[kind].open, false)
+		this.#write(this.#after, punctuation[kind].open)
 		this.#after = false
 	}
 
 	key(key: string): void {
-		this.#write(this.#after, jsonText(key), true)
+		this.#write(this.#after, keyLiteral(key))
 		this.#after = false
 	}
 
 	close(kind: ContainerKind): void {
-		this.#write(false, punctuation[kind].close, false)
+		this.#write(false, punctuation[kind].close)
 		this.#after = true
 	}
 
 	/**
-	 * `piece` written, after a comma where `comma` says and before a colon where `colon` says, refused together where the
-	 * text they make passes its bound, before it is written.
+	 * `piece` written, after a comma where `comma` says, refused together where the text they make passes its bound,
+	 * before it is written.
 	 */
-	#write(comma: boolean, piece: WellFormedText, colon: boolean): void {
-		this.#bound(this.#out.length + (comma ? 1 : 0) + piece.length + (colon ? 1 : 0))
+	#write(comma: boolean, piece: WellFormedText): void {
+		this.#bound(this.#out.length + (comma ? 1 : 0) + piece.length)
 		if (comma) {
 			this.#out.append(punctuation.comma)
 		}
 		this.#out.append(piece)
-		if (colon) {
-			this.#out.append(punctuation.colon)
-		}
 	}
 }
 
