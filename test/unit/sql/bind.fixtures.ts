@@ -288,8 +288,8 @@ const tablesOnly: ReadCatalog = {
 					: undefined,
 	view: () => undefined,
 	fired: () => undefined,
-	domainBase: (type) =>
-		sameTypeRef(type, eDomain) || sameTypeRef(type, eOther) ? types.integer : undefined
+	domainContains: (sup, sub) =>
+		(sameTypeRef(sub, eDomain) || sameTypeRef(sub, eOther)) && sameTypeRef(sup, sub)
 }
 
 /** A world view's definition over T, every row's a and b, and its body bound under its view scope, the first. */
@@ -335,7 +335,7 @@ export const catalog: ReadCatalog = {
 					? worldOf("t_leaky", ["wa"])
 					: undefined,
 	fired: () => undefined,
-	domainBase: tablesOnly.domainBase
+	domainContains: tablesOnly.domainContains
 }
 
 /** A session's context, one claim `sub` delivered as `c1`, read as `x`, its claims document's row written `m`. */
@@ -1621,14 +1621,19 @@ const castStepType: Readonly<Record<CastStep, TypeRef>> = {
  * `fenced`, of the output `x` a derived table fenced by OFFSET 0 delivers it as, the reader's conjunct moved beneath the
  * fence (sql/bind.ts pushedInto) reading e through that output.
  */
-export const castChainStatement = (steps: ReadonlyArray<CastStep>, fenced: boolean): Select => {
+export const castChainStatement = (
+	steps: ReadonlyArray<CastStep>,
+	fenced: boolean,
+	value: ComparedValue
+): Select => {
 	const chain = Arr.reduce(steps, col("t", "e"), (e, step) => cast(e, castStepType[step]))
+	const compared = value === "integer" ? lit.int(7, types.integer) : param(1, eOther)
 	if (!fenced) {
 		return select(
 			keyedSet(
 				[target(col("t", "a"))],
 				[table("app", "t", "t")],
-				eq(chain, lit.int(7, types.integer)),
+				eq(chain, compared),
 				"a level of T at a cast of e"
 			)
 		)
@@ -1643,17 +1648,22 @@ export const castChainStatement = (steps: ReadonlyArray<CastStep>, fenced: boole
 		keyedSet(
 			[target(col("d", "a"))],
 			[derived(inner, "d", false)],
-			eq(col("d", "x"), lit.int(7, types.integer)),
+			eq(col("d", "x"), compared),
 			"a level of T's fenced rows at a cast of e"
 		)
 	)
 }
 
+/** What a cast chain of T's e is compared with: the literal 7, an integer, or the placeholder $1 typed `app.e_other`. */
+export type ComparedValue = "integer" | "other"
+
 /**
- * Whether every cast of `steps` keeps e's value (sql/uncast.ts): each to e's own domain, its base, another domain over
- * its base or a wider integer, none a conversion to numeric.
+ * Whether every cast of `steps` keeps e's value and raises nothing at a value e holds, compared with `value`
+ * (sql/uncast.ts): each to e's own domain, its base or a wider integer, or to `app.e_other`, whose CHECK e's own domain
+ * does not imply, only where the value it is compared with is typed `app.e_other`; none a conversion to numeric.
  */
-export const keepsValue = (steps: ReadonlyArray<CastStep>): boolean => !steps.includes("converted")
+export const keepsValue = (steps: ReadonlyArray<CastStep>, value: ComparedValue): boolean =>
+	!steps.includes("converted") && (value === "other" || !steps.includes("other"))
 
 /**
  * Whether PostgreSQL reads T's e under the casts `steps` as e itself, so its B-tree serves the equality: each a cast to

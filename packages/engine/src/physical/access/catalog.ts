@@ -37,7 +37,8 @@ import {
 	fewValued,
 	isRangeCarrier,
 	nativeNames,
-	type ScalarType
+	type ScalarType,
+	subsumes
 } from "#compiler/ir/scalar.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import type { InstallBuilder, TargetField } from "#compiler/physical/ddl/context.ts"
@@ -58,7 +59,7 @@ import type {
 	ReadCatalog,
 	WorldBinding
 } from "#compiler/sql/bind.ts"
-import { namedType, sameTypeRef } from "#compiler/sql/build.ts"
+import { namedType } from "#compiler/sql/build.ts"
 import { type Alias, wholeViewAlias } from "#compiler/sql/naming.ts"
 import type { IndexColumn } from "#compiler/sql/requests.ts"
 import { installationTypes } from "#compiler/sql/type-schemas.ts"
@@ -159,11 +160,11 @@ type CatalogNames = PhysicalNames & {
 export interface LawCatalog {
 	readonly tables: ReadonlyMap<NameKey, BindTable>
 	readonly views: ReadonlyMap<NameKey, BindView>
-	/** The base type of each domain a stored column is declared by, by the domain's key (`domainKey`). */
-	readonly domainBases: ReadonlyMap<string, TypeRef>
+	/** The type of each domain a stored column is declared by, by the domain's key (`domainKey`). */
+	readonly domains: ReadonlyMap<string, ScalarType>
 }
 
-/** A domain's key, of a named type of no array (`domainBase`); none for any other type. */
+/** A domain's key, of a named type of no array (`domainContains`); none for any other type. */
 const domainKey = (type: TypeRef): string | undefined =>
 	type.kind === "named" && !type.array && type.typmod.length === 0
 		? `${type.schema}\u0000${type.name}`
@@ -201,7 +202,7 @@ const lawCatalogOf = (
 ): LawCatalog => {
 	const tables = new Map<NameKey, BindTable>(bookkeeping)
 	const views = new Map<NameKey, BindView>()
-	const domainBases = new Map<string, TypeRef>()
+	const domains = new Map<string, ScalarType>()
 	const aliases = wholeViewAliases(model)
 	const lawColumns = Map.groupBy(
 		model.natives.flatMap(({ object }) => (object.kind === "LawColumn" ? [object] : [])),
@@ -289,10 +290,12 @@ const lawCatalogOf = (
 				(c) => [c.column, lawTypes(names, c.field.type)] as const
 			)
 		])
-		for (const t of types.values()) {
-			const key = domainKey(t.own)
-			if (key !== undefined && !sameTypeRef(t.own, t.base)) {
-				domainBases.set(key, t.base)
+		for (const f of r.fields) {
+			for (let t: ScalarType | undefined = f.type; t !== undefined; t = t.domain?.base) {
+				const key = domainKey(fieldColumnType(names, t).type)
+				if (key !== undefined) {
+					domains.set(key, t)
+				}
 			}
 		}
 		const table: BindTable = { relation, columns, keys, hashRow, digests, types }
@@ -309,7 +312,7 @@ const lawCatalogOf = (
 			})
 		}
 	}
-	return { tables, views, domainBases }
+	return { tables, views, domains }
 }
 
 /**
@@ -330,9 +333,11 @@ const catalogOver = (
 		view: (key) =>
 			law.views.get(key) ?? world.get(key) ?? (apart(key, law.tables) ? apartView : undefined),
 		fired,
-		domainBase: (type) => {
-			const key = domainKey(type)
-			return key === undefined ? undefined : law.domainBases.get(key)
+		domainContains: (sup, sub) => {
+			const [up, down] = [domainKey(sup), domainKey(sub)]
+			const supType = up === undefined ? undefined : law.domains.get(up)
+			const subType = down === undefined ? undefined : law.domains.get(down)
+			return supType !== undefined && subType !== undefined && subsumes(supType, subType)
 		}
 	}
 }

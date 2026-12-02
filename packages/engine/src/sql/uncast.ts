@@ -13,9 +13,12 @@
  *
  * - a cast to the type the value already has, to the column's base type or to that base's unbounded form (`numeric` of
  *   a `numeric(p, s)`, a vector of any dimension of a `vector(n)`): the value as it is;
- * - a cast to a domain over the column's base type: the value as it is, the domain's CHECK proved where the lowering
- *   writes the cast (an IR domain cast carries its proof, ir/expr.ts `domainCast` OperationProof; a closing cast or a
- *   relabel names the type the value already has in the IR), so it rejects no row the comparison reads;
+ * - a cast to a domain whose CHECK every value of the column's own type meets, the column's own domain or an ancestor
+ *   along its chain (ir/scalar.ts subsumes): the value as it is, and no error, since no value the column holds fails it;
+ * - in an equality whose other side is typed at the domain (a placeholder, a literal, a cast, a stored column of it), a
+ *   cast to any domain over the column's base: a value the domain refuses equals no value of it, so the cast's error
+ *   stands only at a row the equality matches nothing at, and the bare equality reads that row as no match, as it
+ *   reads every other row it matches nothing at. Never in another comparison, which such a row can satisfy;
  * - a widening of an integer (int2 to int4 or int8, int4 to int8): its value exactly, which PostgreSQL's cross-type
  *   integer operators compare with the other side (btree integer_ops: int48eq, int84lt, ...), an index of the column
  *   serving them.
@@ -71,17 +74,27 @@ const widens = (from: TypeRef, to: TypeRef): boolean => {
 }
 
 /**
- * Whether a cast to `to` keeps the value of a column of types `column` (see the header): to its own type, its base, its
- * base's unbounded form or a domain over its base, or an integer widening of its base.
+ * Whether a cast to `to` of a column of types `column` keeps its value and raises nothing for any value it holds (see
+ * the header): a cast to its own type, its base, its base's unbounded form, an integer widening of its base, or a domain
+ * whose CHECK every value of the column's own type meets (ReadCatalog domainContains: the domain is the column's own or
+ * an ancestor along its chain); or, in an equality whose other side is typed `to` (`compared`), any domain over the
+ * column's base: a value the domain refuses equals no value of it, so the error the cast raises stands only at a row
+ * the equality reads no match at.
  */
-const keepsValue = (column: ColumnPgTypes, to: TypeRef, catalog: ReadCatalog): boolean => {
+const keepsValue = (
+	column: ColumnPgTypes,
+	to: TypeRef,
+	catalog: ReadCatalog,
+	compared: ReadonlyArray<TypeRef> | undefined
+): boolean => {
 	const free = unbounded(column.base)
-	const toBase = catalog.domainBase(to) ?? to
 	return (
 		sameTypeRef(to, column.own) ||
-		sameTypeRef(toBase, column.base) ||
-		(free !== undefined && sameTypeRef(toBase, free)) ||
-		widens(column.base, toBase)
+		sameTypeRef(to, column.base) ||
+		(free !== undefined && sameTypeRef(to, free)) ||
+		widens(column.base, to) ||
+		catalog.domainContains(to, column.own) ||
+		(compared !== undefined && compared.length > 0 && compared.every((t) => sameTypeRef(t, to)))
 	)
 }
 
@@ -93,9 +106,28 @@ const uncastHooks = (
 	catalog: ReadCatalog,
 	typesOf: (e: Extract<Expr, { readonly kind: "column" }>) => ColumnPgTypes | undefined
 ): AstHooks => {
-	/** The stored column `e` is, under casts that keep its value; none where it is no such column. */
+	/** The type an expression is typed at as written: a placeholder's, a literal's, a cast's, a stored column's own. */
+	const typedAt = (e: Expr): TypeRef | undefined => {
+		switch (e.kind) {
+			case "param":
+			case "literal":
+			case "cast":
+				return e.type
+			case "collate":
+				return typedAt(e.expr)
+			case "column":
+				return typesOf(e)?.own
+			default:
+				return undefined
+		}
+	}
+	/**
+	 * The stored column `e` is, under casts that keep its value, in an equality whose other sides are typed `compared`
+	 * (none in any other comparison); none where it is no such column.
+	 */
 	const columnUnder = (
-		e: Expr
+		e: Expr,
+		compared: ReadonlyArray<TypeRef> | undefined
 	): { readonly column: Expr; readonly types: ColumnPgTypes } | undefined => {
 		if (e.kind === "column") {
 			const t = typesOf(e)
@@ -104,22 +136,36 @@ const uncastHooks = (
 		if (e.kind !== "cast") {
 			return undefined
 		}
-		const inner = columnUnder(e.expr)
-		return inner !== undefined && keepsValue(inner.types, e.type, catalog) ? inner : undefined
+		const inner = columnUnder(e.expr, compared)
+		return inner !== undefined && keepsValue(inner.types, e.type, catalog, compared)
+			? inner
+			: undefined
 	}
 	/** A side of a comparison, the stored column it is under casts that keep its value, bare. */
-	const side = (e: Expr): Expr => {
+	const side = (e: Expr, others: ReadonlyArray<Expr> | undefined): Expr => {
 		if (e.kind === "collate") {
-			const expr = side(e.expr)
+			const expr = side(e.expr, others)
 			return expr === e.expr ? e : { ...e, expr }
 		}
-		return e.kind === "cast" ? (columnUnder(e)?.column ?? e) : e
+		if (e.kind !== "cast") {
+			return e
+		}
+		const typed = others?.map(typedAt)
+		const compared =
+			typed?.every((t) => t !== undefined) === true
+				? typed.filter((t) => t !== undefined)
+				: undefined
+		return columnUnder(e, compared)?.column ?? e
 	}
 	return {
 		...identityHooks,
 		expr: (e) => {
-			if (e.kind === "inList" || e.kind === "equalsAny") {
-				const expr = side(e.expr)
+			if (e.kind === "inList") {
+				const expr = side(e.expr, e.not ? undefined : e.list)
+				return expr === e.expr ? e : { ...e, expr }
+			}
+			if (e.kind === "equalsAny") {
+				const expr = side(e.expr, undefined)
 				return expr === e.expr ? e : { ...e, expr }
 			}
 			if (
@@ -131,8 +177,9 @@ const uncastHooks = (
 			) {
 				return e
 			}
-			const left = side(e.left)
-			const right = side(e.right)
+			const equality = e.op === "="
+			const left = side(e.left, equality ? [e.right] : undefined)
+			const right = side(e.right, equality ? [e.left] : undefined)
 			return left === e.left && right === e.right ? e : { ...e, left, right }
 		}
 	}

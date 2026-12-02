@@ -175,7 +175,6 @@ import {
 	placeholderReadings,
 	Transform,
 	transformExpr,
-	transformQuery,
 	visitExpr,
 	visitLevelExpr
 } from "#compiler/sql/transform.ts"
@@ -375,10 +374,11 @@ export interface ReadCatalog {
 	 */
 	readonly fired: (fn: NameKey) => ReadonlyMap<string, TypeRef> | undefined
 	/**
-	 * The base type of a domain a stored column is declared by (ColumnPgTypes `own` over `base`), by the domain: what a
-	 * cast of a column to it is read against (sql/uncast.ts). None for any other type.
+	 * Whether every value of the domain `sub` is a value of the domain `sup` (ir/scalar.ts subsumes: `sup` is `sub` or an
+	 * ancestor along its domain chain), each a domain a stored column's type is or refines: so a cast of a column of
+	 * `sub` to `sup` judges a CHECK every value of the column meets (sql/uncast.ts). False for any other pair.
 	 */
-	readonly domainBase: (type: TypeRef) => TypeRef | undefined
+	readonly domainContains: (sup: TypeRef, sub: TypeRef) => boolean
 }
 
 declare const boundBrand: unique symbol
@@ -3945,7 +3945,8 @@ class Binder {
 	#restrictions: ReadonlyMap<FromSource, ReadonlyArray<Expr>> = new Map()
 	/**
 	 * The hooks that compare each stored column of the statement bound bare (sql/uncast.ts), which a conjunct the binding
-	 * itself writes of a column read through a target is compared by (`#compared`, `fixedThrough`): the identity for a
+	 * itself writes of a column read through a target is compared by, each level's WHERE after it reads each fixed column as
+	 * its value (`fixedThrough`) and after its reader's conjuncts are moved beneath a fence into it (`pushedInto`): the identity for a
 	 * world view's body, which the binding reads as its installation states it and never rewrites.
 	 */
 	#compare: AstHooks = identityHooks
@@ -4122,15 +4123,6 @@ class Binder {
 	/** Every column PostgreSQL reads of the written alias `alias` (Needs `read`), in name order. */
 	#read(alias: string): ReadonlyArray<string> {
 		return [...(this.#needs.read.get(alias) ?? [])].toSorted()
-	}
-
-	/**
-	 * A query a conjunct of its reader was pushed into (`pushedInto`), each comparison of a stored column of it comparing
-	 * the column bare (sql/uncast.ts): the pushed conjunct reads each column of its reader through the target the query
-	 * delivers it by, a closing cast or a relabel among them, which the text states.
-	 */
-	#compared(query: OperandSelect): OperandSelect {
-		return transformQuery(query, this.#compare)
 	}
 
 	/** The binding with each conjunct it writes compared by `hooks` (`#compare`), those of the statement it binds. */
@@ -5712,7 +5704,7 @@ class Binder {
 				continue
 			}
 			pool.splice(pool.indexOf(c), 1)
-			query = this.#compared(pushed)
+			query = pushed
 			lateral ||= joins
 		}
 		const step = this.#stepOf(entry, ons, this.#declared(here, written, alias, here.depth, place))

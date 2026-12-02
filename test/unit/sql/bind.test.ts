@@ -1098,12 +1098,15 @@ export const aComparisonOfAColumnUnderCastsComparesItBareExactlyWhereEveryCastKe
 	property.exhaust(
 		finite((source) => ({
 			steps: Array.from({ length: source.draw(int(0, 3)) }, () => source.draw(element(castSteps))),
-			fenced: source.draw(element([false, true]))
+			fenced: source.draw(element([false, true])),
+			value: source.draw(element(["integer", "other"] as const))
 		})),
 		{
 			needs: {},
 			situations: [
 				"read through a fence's output",
+				"compared with a value of the other domain",
+				"a cast to another domain beside an integer, its CHECK judged",
 				"the bare column",
 				"a cast to the column's own domain",
 				"a domain's relabel to its base",
@@ -1117,6 +1120,8 @@ export const aComparisonOfAColumnUnderCastsComparesItBareExactlyWhereEveryCastKe
 					_,
 					c: Case<
 						| "read through a fence's output"
+						| "compared with a value of the other domain"
+						| "a cast to another domain beside an integer, its CHECK judged"
 						| "the bare column"
 						| "a cast to the column's own domain"
 						| "a domain's relabel to its base"
@@ -1126,9 +1131,9 @@ export const aComparisonOfAColumnUnderCastsComparesItBareExactlyWhereEveryCastKe
 						| "a conversion under a cast that keeps the value"
 					>
 				) =>
-				({ steps, fenced }) =>
+				({ steps, fenced, value }) =>
 					Effect.sync(() => {
-						const statement = castChainStatement(steps, fenced)
+						const statement = castChainStatement(steps, fenced, value)
 						const text = printStatement(statement)
 						const bound = bindSelect(statement, new AdviceScope(), catalog)
 						const printed = printStatement(bound.statement)
@@ -1136,13 +1141,16 @@ export const aComparisonOfAColumnUnderCastsComparesItBareExactlyWhereEveryCastKe
 							Arr.filter(planRequests(bound.plan), (r) => r.relation === "T"),
 							(r) => Arr.map(r.keys, (k) => keyTermText(k.column))
 						)
-						if (keepsValue(steps)) {
-							assert.ok(Str.includes('"e" = 7')(printed), `e compared bare\n${text}\n${printed}`)
+						if (keepsValue(steps, value)) {
+							assert.ok(
+								Str.includes(value === "integer" ? '"e" = 7' : '"e" = $1')(printed),
+								`e compared bare\n${text}\n${printed}`
+							)
 							assert.deepEqual(sought, [["e"]], `T sought at e alone, no expression of it\n${text}`)
 						} else {
 							assert.ok(
-								Str.includes("::numeric")(printed),
-								`the conversion kept as written\n${printed}`
+								Str.includes(Arr.contains(steps, "converted") ? "::numeric" : '"e_other"')(printed),
+								`the cast kept as written\n${printed}`
 							)
 							assert.ok(
 								!Arr.some(sought, (keys) => Arr.contains(keys, "e")),
@@ -1152,6 +1160,12 @@ export const aComparisonOfAColumnUnderCastsComparesItBareExactlyWhereEveryCastKe
 						const converted = steps.indexOf("converted")
 						c.noteAll([
 							...(fenced ? (["read through a fence's output"] as const) : []),
+							...(value === "other"
+								? (["compared with a value of the other domain"] as const)
+								: []),
+							...(value === "integer" && Arr.contains(steps, "other")
+								? (["a cast to another domain beside an integer, its CHECK judged"] as const)
+								: []),
 							...(steps.length === 0 ? (["the bare column"] as const) : []),
 							...(steps.includes("own") ? (["a cast to the column's own domain"] as const) : []),
 							...(steps.includes("base") ? (["a domain's relabel to its base"] as const) : []),
@@ -1174,9 +1188,16 @@ export const aComparisonOfAColumnUnderCastsComparesItBareExactlyWhereEveryCastKe
 			kills: [
 				{
 					file: "packages/engine/src/sql/uncast.ts",
-					original: "\tconst toBase = catalog.domainBase(to) ?? to\n",
-					replacement: "\tconst toBase = to\n",
-					why: "A cast to another domain over the column's base is kept: metis's ops read compares `number::<the stage domain> = $1`, a CoerceToDomain PostgreSQL reads whole, its read of the stored table never sought at number."
+					original: "\t\tcatalog.domainContains(to, column.own) ||\n",
+					replacement: "\t\ttrue ||\n",
+					why: "A cast to a domain whose CHECK the column's own type does not imply is dropped beside a value of another type: `e::app.e_other = 7` compared as `e = 7`, where a stored e that app.e_other refuses raises 23514 in the written comparison and reads as a match in the bare one."
+				},
+				{
+					file: "packages/engine/src/sql/uncast.ts",
+					original:
+						"\t\t(compared !== undefined && compared.length > 0 && compared.every((t) => sameTypeRef(t, to)))\n",
+					replacement: "\t\tfalse\n",
+					why: "A cast to the domain the equality's other side is typed at is kept: metis's ops read of __stored_6r73zmaei2 at `number::<the stage domain> = <a stage>`, a CoerceToDomain PostgreSQL reads whole, where a value the domain refuses equals no stage."
 				},
 				{
 					file: "packages/engine/src/sql/uncast.ts",
@@ -1187,21 +1208,15 @@ export const aComparisonOfAColumnUnderCastsComparesItBareExactlyWhereEveryCastKe
 				{
 					file: "packages/engine/src/sql/uncast.ts",
 					original:
-						"\t\treturn inner !== undefined && keepsValue(inner.types, e.type, catalog) ? inner : undefined\n",
-					replacement: "\t\treturn inner\n",
+						"\t\treturn inner !== undefined && keepsValue(inner.types, e.type, catalog, compared)\n",
+					replacement: "\t\treturn inner !== undefined\n",
 					why: "A conversion is dropped: `e::numeric = 7` compared as `e = 7`, another comparison than the one written wherever a cast changes a value (a numeric typmod's rounding, a narrowing)."
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
-					original: "\t\t\tquery = this.#compared(pushed)\n",
-					replacement: "\t\t\tquery = pushed\n",
-					why: 'A conjunct moved beneath a fence reads the column through the output\'s cast as written: `"t"."e"::<another domain> = 7` in the fenced query, a CoerceToDomain PostgreSQL reads whole (metis\'s ops read of __stored_6r73zmaei2 at `number::<the stage domain>`).'
-				},
-				{
-					file: "packages/engine/src/sql/bind.ts",
-					original: "\tconst bound = binder.selectOf(once)\n\treturn nominal<",
-					replacement: "\tconst bound = binder.selectOf(selectOnce(query))\n\treturn nominal<",
-					why: "A query is bound as written, every cast over its stored columns kept: `e::<its own domain> = 7`, which PostgreSQL reads as e, is no binding, and a keyed read of it the missed-index internal compiler error (world-model's Share, metis's TestMember)."
+					original: "\t\t\twhere[at] = transformExpr(conjunct, this.#compare)\n",
+					replacement: "\t\t\twhere[at] = conjunct\n",
+					why: 'A level\'s conjunct the binding moves beneath a fence reads the column through the output\'s cast as written: `"t"."e"::<its own domain> = 7` in the fenced query, and metis\'s ops read of __stored_6r73zmaei2 at `number::<the stage domain> = <a stage>`, a CoerceToDomain PostgreSQL reads whole.'
 				}
 			]
 		}
