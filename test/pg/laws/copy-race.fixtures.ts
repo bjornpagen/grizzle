@@ -40,7 +40,8 @@ const Item = relation("Item", { owner: int8, k: int8, pv: accumulated(int8, 0n) 
  * Owner's `v` along the family's owner axis, and Owner mutable in the unit P, so the axis is the containment of each
  * Item's (owner, pv) in its Owner's (owner, v), which a write changes, held by its row probes (laws/model/plan.ts
  * `#ownerCopies`). The role `joiner`'s member `join` inserts an Item of the Owner its facts name, its copy drawn from
- * the Owner it reads; the role `setter`'s member `set` puts an Owner with a new `v`, whose statement writes its stored
+ * the Owner it reads, and recounts that Owner's size, so the role writes Item in full, which grants it the recount's
+ * UPDATE (physical/ddl/roles.ts ownerHolds): an insert alone of a mutable member holds no UPDATE of its owner; the role `setter`'s member `set` puts an Owner with a new `v`, whose statement writes its stored
  * Items' copies (write/family/copies.ts). Two roles of one login, so each is certified against the other.
  */
 const copyShape = (name: string): Shape => {
@@ -55,7 +56,7 @@ const copyShape = (name: string): Shape => {
 			unit("P", { owner: int8 })
 		]
 	)
-	const joiner = role(base, "joiner", { Owner, Item }, { insert: ["Item"] })
+	const joiner = role(base, "joiner", { Owner, Item }, { write: ["Item"] })
 	const setter = role(base, "setter", { Owner, Item }, { write: ["Owner"] })
 	const join = ChangeSet.empty(joiner).insert(joiner.relations.Item, [])
 	const set = ChangeSet.empty(setter).put(setter.relations.Owner, [])
