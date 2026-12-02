@@ -99,7 +99,7 @@ type Fault =
 	| "claims that do not decode"
 	| "a stored note's id"
 	| "a note of another author"
-	| "an edit of a held note"
+	| "an edit of a note a direct writer is adding"
 
 /**
  * The faults only an HTTP request carries: its path, method, body and header are the request's own, and a Db of a role
@@ -132,7 +132,7 @@ export const classOf = (fault: Fault): CallErrorKind => {
 			return "refused"
 		case "a note of another author":
 			return "outsideWorld"
-		case "an edit of a held note":
+		case "an edit of a note a direct writer is adding":
 			return "transient"
 	}
 }
@@ -157,7 +157,7 @@ const faultGen: Gen<Fault> = weighted<Fault>([
 	[1, () => "claims that do not decode"],
 	[2, () => "a stored note's id"],
 	[2, () => "a note of another author"],
-	[2, () => "an edit of a held note"]
+	[2, () => "an edit of a note a direct writer is adding"]
 ])
 
 export const provokedGen: Gen<Provoked> = (source) => {

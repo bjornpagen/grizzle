@@ -253,7 +253,6 @@ export const failures = {
 		"refused",
 		"input",
 		"paramRejected",
-		"transient",
 		"credentialRefused",
 		"unavailable",
 		"transport",

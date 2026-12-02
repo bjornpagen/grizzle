@@ -20,8 +20,8 @@
  *   decode: `tokenRefused`;
  * - a note whose id a stored note holds: `refused`, by the primary key;
  * - a note whose author is not the session's `sub`: `outsideWorld`;
- * - an edit of a note a direct writer holds, its UPDATE waiting on the writer's lock until the writer commits:
- *   `transient`, SERIALIZABLE's refusal of a concurrent update.
+ * - an edit of a note a direct writer is adding, its INSERT waiting on the writer's uncommitted note at its key until
+ *   the writer commits: `transient`, PutTargetConflict, a concurrent commit at the key after the put's deletion.
  *
  * Properties: the call's answer is exactly its one error event and its end (no item before it); the error's kind is
  * the class's; its retry is the classification's (live/events.ts callErrors); and the retry holds operationally: a
@@ -58,7 +58,7 @@ import { ordinarySession } from "#test/support/ambient.ts"
 import { installGenerated } from "#test/support/install-migrate.ts"
 import { sourcedDbLayer } from "#test/support/live-layer.ts"
 import { liveSurfaces, wireOf } from "#test/support/live/calls.ts"
-import { commitDirectly, insertRow, updateRow } from "#test/support/live/direct.ts"
+import { commitDirectly, insertRow } from "#test/support/live/direct.ts"
 import { clusterConnection, clusterPool } from "#test/support/pg.ts"
 import { blockedBefore } from "#test/support/substrate/barrier.ts"
 import {
@@ -248,11 +248,11 @@ export const aFailingLiveCallEndsWithItsClasssCallErrorWhoseRetryHoldsWhenTheCal
 												facts: { insert: { MyNote: [{ ...note(p.sub + 1), id: p.id + 10 }] } }
 											})
 										)
-									case "an edit of a held note":
+									case "an edit of a note a direct writer is adding":
 										return outcomeKind(
 											(p.overHttp ? surfaces.http : surfaces.inProcess).write("edit", {
 												params: {},
-												facts: { put: { MyNote: [note(p.sub)] } }
+												facts: { put: { MyNote: [{ ...note(p.sub), id: p.id + 10 }] } }
 											})
 										)
 								}
@@ -266,10 +266,14 @@ export const aFailingLiveCallEndsWithItsClasssCallErrorWhoseRetryHoldsWhenTheCal
 												report: `${p.fault} ended as ${kind}, its meaning is ${expected} (retry ${callErrors[expected].retry})`
 											})
 										)
-							if (p.fault === "an edit of a held note") {
+							if (p.fault === "an edit of a note a direct writer is adding") {
 								yield* directWriter.begin
 								yield* directWriter.query(
-									updateRow(installed.plan, "Note", { id: p.id, body: p.body + 100 }),
+									insertRow(installed.plan, "Note", {
+										id: p.id + 10,
+										author: p.sub,
+										body: p.body + 100
+									}),
 									[]
 								)
 								const edit = yield* Effect.forkChild(call())
@@ -314,6 +318,12 @@ export const aFailingLiveCallEndsWithItsClasssCallErrorWhoseRetryHoldsWhenTheCal
 		},
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/write/insert/protocol.ts",
+				original: "\t\t\t\t? verdictClass.change\n",
+				replacement: "\t\t\t\t? verdictClass.conflict\n",
+				why: "A put's insert half reads a fact a concurrent transaction committed at its key after the put's deletion as the key law's conflict witness, so an edit of a note a direct writer is adding ends `refused` where it owes `transient`, PutTargetConflict; the class's assertion fails."
+			},
 			{
 				file: "packages/engine/src/live/codec.ts",
 				original:

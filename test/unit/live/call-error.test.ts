@@ -279,6 +279,12 @@ export const everySourcesReadingReadsItsFailuresAsExactlyTheKindsTheEventModelGi
 				why: "The event model gives a read outsideWorld, which no read failure reads as; the exact property fails."
 			},
 			{
+				file: "packages/engine/src/live/events.ts",
+				original: '\t\t"paramRejected",\n\t\t"credentialRefused",',
+				replacement: '\t\t"paramRejected",\n\t\t"transient",\n\t\t"credentialRefused",',
+				why: "The event model gives a read transient, which no read failure reads as: a read runs READ COMMITTED or REPEATABLE READ READ ONLY and retries nothing, so its document's error union names a kind its call never ends with; the exact property fails (census X20, main at 0a6e28ed)."
+			},
+			{
 				file: "packages/grizzle/src/adapter/live/call-error.ts",
 				original: '\tCommitLost: "transport",',
 				replacement: '\tCommitLost: "commitUnknown",',
