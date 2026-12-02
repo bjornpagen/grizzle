@@ -8,6 +8,7 @@ import {
 	doc1,
 	doc7,
 	docOf,
+	type DrawnRace,
 	endGen,
 	interruptionGen,
 	memberClaims,
@@ -21,8 +22,7 @@ import {
 	setRole,
 	tenantOf
 } from "#test/schedules/worlds/support.ts"
-import type { RaceOp, WorldRace, WorldRaceFeature } from "#test/support/schedules/worlds.ts"
-import { docsInstall } from "#test/support/worlds/model/bases/docs.ts"
+import type { RaceOp, WorldRaceFeature } from "#test/support/schedules/worlds.ts"
 
 const SESSIONS = ["ann", "reader", "dan"] as const
 
@@ -82,9 +82,8 @@ const probe = (session: number): RaceOp => ({ kind: "probe", session })
  * place it is checked after an interruption: the worlds model's serial drivers never have a call in flight to
  * interrupt. The moves are ordered by the case's PCT schedule.
  */
-export const race = (c: Case, nature: Nature): WorldRace => ({
+export const race = (c: Case, nature: Nature): DrawnRace => ({
 	name: "a reader and a member interleave on one pooled connection",
-	install: docsInstall,
 	reality: new Map([
 		[
 			"Org",

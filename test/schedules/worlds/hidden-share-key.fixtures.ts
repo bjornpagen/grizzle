@@ -6,6 +6,7 @@ import {
 	claimsOf,
 	doc1,
 	docOf,
+	type DrawnRace,
 	endGen,
 	exhaustive,
 	memberClaims,
@@ -16,8 +17,7 @@ import {
 	poolSizeGen,
 	setRole
 } from "#test/schedules/worlds/support.ts"
-import type { RaceSession, WorldRace } from "#test/support/schedules/worlds.ts"
-import { docsOneShareInstall } from "#test/support/worlds/model/bases/docs.ts"
+import type { RaceSession } from "#test/support/schedules/worlds.ts"
 
 interface Case {
 	readonly pool: 1 | 2
@@ -49,7 +49,7 @@ export const caseGen: Gen<Case> = (source) => ({
  * of the hidden share; concurrently the key still holds, and a writer may fail with a typed transient failure instead.
  * Every order of the moves is explored, with reduction. The oracle is the worlds model, judging every order.
  */
-export const race = (c: Case): WorldRace => {
+export const race = (c: Case): DrawnRace => {
 	const bob: RaceSession =
 		c.rival === "db"
 			? {
@@ -79,7 +79,6 @@ export const race = (c: Case): WorldRace => {
 				}
 	return {
 		name: "two writers meet a key over shares outside their worlds",
-		install: docsOneShareInstall,
 		reality: new Map([
 			["Org", [{ id: orgA, plan: 1 }]],
 			["Doc", [docOf(doc1, orgA, "u_carl", c.words)]],

@@ -5,6 +5,7 @@ import {
 	act,
 	doc1,
 	docOf,
+	type DrawnRace,
 	endGen,
 	exhaustive,
 	memberToken,
@@ -14,8 +15,7 @@ import {
 	poolSizeGen,
 	setRole
 } from "#test/schedules/worlds/support.ts"
-import type { RaceSession, WorldRace } from "#test/support/schedules/worlds.ts"
-import { docsOneShareInstall } from "#test/support/worlds/model/bases/docs.ts"
+import type { RaceSession } from "#test/support/schedules/worlds.ts"
 import type { DirectStatement, SettingScope } from "#test/support/worlds/model/types.ts"
 
 interface Case {
@@ -59,7 +59,7 @@ export const caseGen: Gen<Case> = (source) => ({
  * with a typed transient failure; a carl reads his own shares, which no
  * other writer's claims ever reach. Every order of the moves is explored, with reduction.
  */
-export const race = (c: Case): WorldRace => {
+export const race = (c: Case): DrawnRace => {
 	const reads: ReadonlyArray<DirectStatement> =
 		c.reads === "reads its shares first"
 			? [{ kind: "select-view", role: "member", relation: "MyShare", filter: { kind: "none" } }]
@@ -86,7 +86,6 @@ export const race = (c: Case): WorldRace => {
 	}
 	return {
 		name: "a direct writer with hand-set claims races a grizzle write",
-		install: docsOneShareInstall,
 		reality: new Map([
 			["Org", [{ id: orgA, plan: 1 }]],
 			["Doc", [docOf(doc1, orgA, "u_eve", c.words)]],

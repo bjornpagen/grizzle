@@ -6,6 +6,7 @@ import {
 	claimsOf,
 	doc1,
 	docOf,
+	type DrawnRace,
 	endGen,
 	exhaustive,
 	memberClaims,
@@ -16,8 +17,7 @@ import {
 	setRole,
 	tenantOf
 } from "#test/schedules/worlds/support.ts"
-import type { RaceSession, WorldRace } from "#test/support/schedules/worlds.ts"
-import { docsInstall } from "#test/support/worlds/model/bases/docs.ts"
+import type { RaceSession } from "#test/support/schedules/worlds.ts"
 
 /** A case: the environment's pool size and the rival's ending and kind, and the values the race writes. */
 interface Case {
@@ -67,7 +67,7 @@ const reader = (c: Case): ReadonlyArray<RaceSession> =>
  * refused when the ChangeSet compiles (docs/reads-and-writes.md "Where a read-back runs"; model/session/apply.ts sideCrosses), which would
  * leave ann's note out of the race. Every order of the moves is explored, with reduction.
  */
-export const race = (c: Case): WorldRace => {
+export const race = (c: Case): DrawnRace => {
 	const deletion: RaceSession =
 		c.rival === "db"
 			? {
@@ -105,7 +105,6 @@ export const race = (c: Case): WorldRace => {
 				}
 	return {
 		name: "a note through MyNote races the deletion of its document",
-		install: docsInstall,
 		reality: new Map([
 			["Org", [{ id: orgA, plan: 1 }]],
 			["Doc", [docOf(doc1, orgA, "u_ann", c.words)]],

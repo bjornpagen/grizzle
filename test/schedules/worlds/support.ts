@@ -3,7 +3,9 @@ import type { Situations } from "@bjornpagen/testing/features"
 import { type Aimed, constant, type Gen, weighted } from "@bjornpagen/testing/gen"
 import type { Nature, PctSchedule } from "@bjornpagen/testing/interleave"
 import { type Case, type Kept, type Kill, property } from "@bjornpagen/testing/property"
-import { Effect } from "effect"
+import { Effect, Option } from "effect"
+import { ordinarySession } from "#test/support/ambient.ts"
+import { templateNeedBudget } from "#test/support/budgets.ts"
 import { every, type Strategy } from "#test/support/schedules/interleave.ts"
 import {
 	type RaceOp,
@@ -11,12 +13,19 @@ import {
 	type WorldRace,
 	type WorldRaceFeature
 } from "#test/support/schedules/worlds.ts"
-import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
+import { Substrate, type SubstrateTemplate } from "#test/support/substrate/substrate.ts"
+import {
+	type TemplateWorld,
+	templateWorld,
+	worldTemplate
+} from "#test/support/worlds/execute/template.ts"
+import { docsInstall, docsOneShareInstall } from "#test/support/worlds/model/bases/docs.ts"
 import type {
 	Action,
 	ContextFacts,
 	DirectStatement,
 	HostFact,
+	InstallSpec,
 	Token
 } from "#test/support/worlds/model/types.ts"
 
@@ -123,32 +132,72 @@ export const pctOf =
 const raceRuns = 6
 
 /**
- * A worlds race property: cases drawn from `space`, each resolved to a race (its installation realized, its Dbs opened,
- * its interleavings explored under its strategy, nature the case itself, and each run judged by the worlds model), each
- * case on its own clone of the base template (Substrate.fresh), and the features every run must reach; `kept`, the
- * cases a run once failed on, replayed by token.
+ * The installation a worlds race suite races over and its world as a template (execute/template.ts worldTemplate),
+ * under the cluster's own ambient: drafted, applied and planned once per member, each case racing over a clone of it.
+ * A race reaches no further than its database (it opens Dbs, sets roles and claims, reads and writes, and makes and
+ * drops no role), so the roles every clone shares with the template are as a case of its own would find them.
+ */
+export interface RaceWorld {
+	readonly install: InstallSpec
+	readonly template: SubstrateTemplate<TemplateWorld>
+}
+
+const raceWorld = (name: string, install: InstallSpec): RaceWorld => ({
+	install,
+	template: worldTemplate({
+		declaredIn: import.meta,
+		name: `worlds race ${name}`,
+		install,
+		ambient: ordinarySession,
+		budget: templateNeedBudget
+	})
+})
+
+/** The documents installation's race world. */
+export const docsWorld: RaceWorld = raceWorld("docs", docsInstall)
+
+/** The race world of the documents installation's one-share variant, a document holding at most one share. */
+export const docsOneShareWorld: RaceWorld = raceWorld("docs one share", docsOneShareInstall)
+
+/** A race as a case draws it: everything but its installation, which is its suite's world's (RaceWorld). */
+export type DrawnRace = Omit<WorldRace, "install">
+
+/**
+ * A worlds race property over `world`: cases drawn from `space`, each resolved to a race (its Dbs opened on a clone of
+ * the world's template, realized with the race's pool size, its interleavings explored under its strategy, nature the
+ * case itself, and each run judged by the worlds model), and the features every run must reach; `kept`, the cases a
+ * run once failed on, replayed by token.
  *
  * Its pre-conversion budget: runs 6, coverage cases 6 (test/schedules/worlds/support.ts at 27203b46b).
  */
 export const worldRaceSuite = <C>(spec: {
+	readonly world: RaceWorld
 	readonly space: Gen<C> | Aimed<C, WorldRaceFeature>
-	readonly race: (c: C, nature: Nature) => WorldRace
+	readonly race: (c: C, nature: Nature) => DrawnRace
 	readonly required: Situations<WorldRaceFeature>
 	readonly kept: ReadonlyArray<Kept>
 	/** The bugs the suite must catch, each an engine mutant its races rule out. */
 	readonly kills: ReadonlyArray<Kill>
 }) =>
 	property.explore(spec.space, {
-		needs: { substrate: Substrate.fresh(baseSubstrate) },
+		needs: { world: Substrate.fresh(spec.world.template) },
 		situations: spec.required,
 		check:
-			({ substrate }, k: Case<WorldRaceFeature>) =>
-			(c) =>
-				Effect.provideServiceEffect(
-					Effect.scoped(runWorldRace({ race: spec.race(c, k), note: k.note })),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
-				),
+			({ world }, k: Case<WorldRaceFeature>) =>
+			(c) => {
+				const race: WorldRace = { ...spec.race(c, k), install: spec.world.install }
+				return Effect.scoped(
+					Effect.flatMap(world, (taken) =>
+						Effect.provideService(
+							Effect.flatMap(templateWorld(taken, Option.some(race.poolSize)), (realized) =>
+								runWorldRace({ race, world: realized, note: k.note })
+							),
+							Substrate,
+							taken.substrate
+						)
+					)
+				)
+			},
 		oracle: {
 			kind: "second-implementation",
 			name: "the worlds model, stepped through every serial order of the race's actions: each run's observations and what it committed, read back as the owner"

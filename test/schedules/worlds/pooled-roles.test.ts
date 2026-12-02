@@ -1,9 +1,10 @@
-import { worldRaceSuite } from "#test/schedules/worlds/support.ts"
+import { docsWorld, worldRaceSuite } from "#test/schedules/worlds/support.ts"
 
 import { caseGen, race } from "#test/schedules/worlds/pooled-roles.fixtures.ts"
 
 export const rolesOfOneLoginInterleavedOnItsPoolLeaveNoRoleClaimsOrTransactionOnTheConnectionHoweverATransactionEnds =
 	worldRaceSuite({
+		world: docsWorld,
 		space: caseGen,
 		race,
 		required: [

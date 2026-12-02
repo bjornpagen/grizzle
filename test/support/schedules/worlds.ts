@@ -1,7 +1,6 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, Option, Record, Scope, String as Str } from "effect"
-import { ordinarySession } from "#test/support/ambient.ts"
 import {
 	type HostSchema,
 	rowsDifference,
@@ -30,7 +29,7 @@ import {
 import type { StepOutcome } from "#test/support/schedules/types.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { submittedTexts } from "#test/support/worlds/drive/index.ts"
-import { realizeRace, type RacingWorld } from "#test/support/worlds/execute/index.ts"
+import type { RacingWorld } from "#test/support/worlds/execute/index.ts"
 import { installedNames } from "#test/support/worlds/execute/names.ts"
 import { hostSchemaOf } from "#test/support/worlds/model/host.ts"
 import { loginHolding } from "#test/support/worlds/model/session/state.ts"
@@ -1217,20 +1216,22 @@ const setUp = (race: WorldRace, world: RacingWorld) =>
 	})
 
 /**
- * Runs a race: realizes its installation with the race's pool size, then explores its sessions' interleavings under
- * the race's strategy, each run from its reality with its Dbs opened again (setUp), and judges each run by the worlds
- * model (judgeWorldRun) against what the run committed, read back as the owner.
+ * Runs a race over `world`, its installation realized with the race's pool size (a clone of its template, seated once
+ * per member: test/schedules/worlds/support.ts raceWorld): explores its sessions' interleavings under the race's
+ * strategy, each run from its reality with its Dbs opened again (setUp), and judges each run by the worlds model
+ * (judgeWorldRun) against what the run committed, read back as the owner.
  */
 export const runWorldRace = ({
 	race,
+	world,
 	note
 }: {
 	readonly race: WorldRace
+	readonly world: RacingWorld
 	readonly note: (f: WorldRaceFeature) => void
 }) =>
 	Effect.gen(function* () {
 		const s = yield* Substrate
-		const world = yield* realizeRace(race.install, ordinarySession, race.poolSize)
 		const host = hostSchemaOf(race.install.base, world.names)
 		const raceScope = yield* Effect.scope
 		const initial = yield* setUp(race, world)

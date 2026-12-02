@@ -6,6 +6,7 @@ import {
 	claimsOf,
 	doc7,
 	docOf,
+	type DrawnRace,
 	endGen,
 	exhaustive,
 	memberClaims,
@@ -17,8 +18,7 @@ import {
 	setRole,
 	tenantOf
 } from "#test/schedules/worlds/support.ts"
-import type { RaceSession, WorldRace } from "#test/support/schedules/worlds.ts"
-import { docsInstall } from "#test/support/worlds/model/bases/docs.ts"
+import type { RaceSession } from "#test/support/schedules/worlds.ts"
 
 interface Case {
 	readonly pool: 1 | 2
@@ -58,7 +58,7 @@ export const caseGen: Gen<Case> = (source) => ({
  * the writer submitted and nothing of the hidden fact, and concurrently PostgreSQL may refuse one writer instead with
  * a typed transient failure. Every order of the moves is explored, with reduction.
  */
-export const race = (c: Case): WorldRace => {
+export const race = (c: Case): DrawnRace => {
 	const rival: RaceSession =
 		c.rival === "db"
 			? {
@@ -106,7 +106,6 @@ export const race = (c: Case): WorldRace => {
 				}
 	return {
 		name: "two worlds insert one document id",
-		install: docsInstall,
 		reality: new Map([
 			[
 				"Org",
