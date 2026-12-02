@@ -3,7 +3,7 @@
  * login's reads install over their footprint tables (the publication and the replica identity its plan asks for)
  * changes no borrow. Over the QTI-shaped learner (the isolation oracle's sitting shape,
  * test/support/pg/isolation/support/shapes.ts: an importer writing a Doc and its Pools, a learner starting a Sitting by
- * reading the Doc's group, or naming every value of it) and the platform fixture (test/support/fixtures/api/platform.ts,
+ * reading the Doc's group, or naming every value of it, every relation under the Doc's unit) and the platform fixture (test/support/fixtures/api/platform.ts,
  * its billing role's served workload), each drafted as `grizzle generate` drafts it from the empty snapshot
  * (cli/generate.ts draftSchema):
  *
@@ -18,7 +18,7 @@
  * The oracle is the borrow rules' proof without the live source: the same logins' draft with every read left out,
  * whose workloads hold their writes alone, and whose roles, privileges and writes are the drawn draft's.
  *
- * Reads drawn: for the sitting shape, a drawn set of reads over its four relations (a Doc by its node, a Doc's Pools,
+ * Reads drawn: for the sitting shape, a drawn set of reads over its four relations (a Doc by its key, a Doc's Pools,
  * a Doc's Sittings, a Sitting's Served rows, every Doc), served to a reader of its own login, which holds every relation
  * whole and writes nothing, and serves nothing in the draft without reads; for the platform, a drawn subset of the
  * billing workload's reads, its billing role and login built again over the same schema.

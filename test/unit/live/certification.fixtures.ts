@@ -35,13 +35,7 @@ type Fixture =
 	| { readonly kind: "platform" }
 
 /** The reads the sitting shape is given, each over a role of it. */
-const sittingReads = [
-	"docByNode",
-	"poolsOfDoc",
-	"sittingsOfDoc",
-	"servedOfSitting",
-	"docs"
-] as const
+const sittingReads = ["docByKey", "poolsOfDoc", "sittingsOfDoc", "servedOfSitting", "docs"] as const
 
 type SittingRead = (typeof sittingReads)[number]
 
@@ -49,7 +43,7 @@ type SittingRead = (typeof sittingReads)[number]
 export const sittingFootprint: {
 	readonly [R in SittingRead]: keyof ReturnType<typeof sittingShape>["schema"]["relations"]
 } = {
-	docByNode: "Doc",
+	docByKey: "Doc",
 	poolsOfDoc: "Pool",
 	sittingsOfDoc: "Sitting",
 	servedOfSitting: "Served",
@@ -145,10 +139,10 @@ const readsOf = (w: AnyWorkload): ReadonlyArray<string> =>
 const sittingRead = (reader: SittingReader, read: SittingRead): unknown => {
 	const { Doc, Pool, Sitting, Served } = reader.relations
 	switch (read) {
-		case "docByNode":
+		case "docByKey":
 			return query(reader).rule((r) => {
 				const { n } = v(Doc, "doc")
-				return r.match(Doc, { node: r.param("node", Id), n }).find({ n })
+				return r.match(Doc, { doc: r.param("doc", Id), n }).find({ n })
 			})
 		case "poolsOfDoc":
 			return query(reader).rule((r) => {
@@ -167,8 +161,8 @@ const sittingRead = (reader: SittingReader, read: SittingRead): unknown => {
 			})
 		case "docs":
 			return query(reader).rule((r) => {
-				const { node, n } = v(Doc, "doc")
-				return r.match(Doc, { node, n }).find({ node, n })
+				const { doc, n } = v(Doc, "doc")
+				return r.match(Doc, { doc, n }).find({ doc, n })
 			})
 	}
 }
