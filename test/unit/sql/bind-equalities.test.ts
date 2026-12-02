@@ -6,12 +6,16 @@
  * SEQ_SCAN at each driving row (lane TC1's finding: scoped-replace's `(R.s, R.a, R.c) = (…)` read R whole where no row
  * split stood).
  *
+ * A computed key, a function of T's columns alone (`t.a * 2`), binds as a column does, the plan asking an index of its
+ * expression; a side reading T beside a parameter is no key an index holds, so its comparison is a filter, never the
+ * missed-index error (metis UserEmailStored's held `(strpos(email, $1) > 0) = true`, G-ICE-HELDBOOL).
+ *
  * Property: over T(a, b, f, v, d) keyed by a and S(k, w) keyed by k (bind.fixtures.ts `catalog`), each form of a
  * conjunct over T's a and b and two values (bind-equalities.fixtures.ts `equalityForms`), each read of T where it stands:
  * a level's item after S at S's k and w, a level's one item at literals, a DELETE's target using S at S's k and w.
- * Oracle: the specification of the binding: a form the normalization reads column by column binds T at a and b, the plan
- * asking an index of T at exactly them; a form it cannot is an internal compiler error naming the missed index; a form
- * that relates no column of T to a value reads T whole, asking no index of it.
+ * Oracle: the specification of the binding: a form the normalization reads key by key binds T at its keys (columns and
+ * computed keys), the plan asking an index of T at exactly them; a form it cannot is an internal compiler error naming
+ * the missed index; a form that equates no key of T with a value reads T whole, asking no index of it.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -49,7 +53,7 @@ export const everyEqualityOfAStoredTablesColumnsWithDrivingValuesBindsItsReadOrI
 				const statement = equalityStatement(drawn)
 				const outcome = caseOutcome(drawn)
 				const bind = () => bindStatement(statement, new AdviceScope(), catalog, keyedReads)
-				if (outcome === "refused") {
+				if (outcome.kind === "refused") {
 					assert.throws(
 						bind,
 						(e) =>
@@ -70,15 +74,15 @@ export const everyEqualityOfAStoredTablesColumnsWithDrivingValuesBindsItsReadOrI
 				)
 				assert.deepEqual(
 					keys,
-					outcome === "keyed" ? [["a", "b"]] : [],
-					`${drawn.form} at ${drawn.place}: T read ${outcome === "keyed" ? "at a and b" : "whole"}\n${printStatement(bound.statement)}`
+					outcome.kind === "keyed" ? [outcome.keys] : [],
+					`${drawn.form} at ${drawn.place}: T read ${outcome.kind === "keyed" ? `at ${Arr.join(outcome.keys, ", ")}` : "whole"}\n${printStatement(bound.statement)}`
 				)
 			}),
 		oracle: {
 			kind: "second-implementation",
-			name: "a reading of each conjunct apart from the binder's: its equalities column by column (bind-equalities.fixtures.ts outcomeOf)"
+			name: "a reading of each conjunct apart from the binder's: its equalities key by key (bind-equalities.fixtures.ts outcomeOf)"
 		},
-		box: "eleven forms of a conjunct over T's a and b, each at S's columns after S, at literals, and in a DELETE's target using S",
+		box: "twelve forms of a conjunct over T's a and b, each at S's columns after S, at literals, and in a DELETE's target using S",
 		kept: [],
 		kills: [
 			{
@@ -116,7 +120,19 @@ export const everyEqualityOfAStoredTablesColumnsWithDrivingValuesBindsItsReadOrI
 				file: "packages/engine/src/sql/bind.ts",
 				original: "\t\tif (this.#whole) {\n\t\t\treturn\n\t\t}\n\t\tconst missed",
 				replacement: "\t\tif (true) {\n\t\t\treturn\n\t\t}\n\t\tconst missed",
-				why: "A keyed read whole beside an equality no binding reads is planned as a sequential scan, silently: a row's membership and a computed column's equality read T whole at each row of S, no index asked of it."
+				why: "A keyed read whole beside an equality no binding reads is planned as a sequential scan, silently: a row's membership reads T whole at each row of S, no index asked of it."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: '\t"row",\n\t"subscript"\n])',
+				replacement: '\t"row",\n\t"subscript",\n\t"param"\n])',
+				why: "A side reading T beside a parameter is read as a computed key: the held `(strpos(b::text, $1) > 0) = true` asks an index of an expression holding $1, which no index holds, where it is a filter."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\tconst column = columnBindingOf(c, alias)\n\tif (column !== undefined || ",
+				replacement: "\tconst column = columnBindingOf(c, alias)\n\tif (true || ",
+				why: "A computed key binds nothing: `t.a * 2 = s.k` is an equality no binding reads, the missed-index error, where an index of the expression serves the read."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",

@@ -10,6 +10,8 @@ import type { Delete, Expr, Select } from "#compiler/sql/ast.ts"
 import {
 	and,
 	binary,
+	call,
+	cast,
 	col,
 	eq,
 	isIn,
@@ -17,12 +19,14 @@ import {
 	lit,
 	not,
 	objectName,
+	param,
 	row,
 	select,
 	table,
 	target,
 	types
 } from "#compiler/sql/build.ts"
+import { printExpr } from "#compiler/sql/print.ts"
 
 /** The forms an emitter may write of a conjunct over T's a and b and two values, each built by conjunctOf. */
 export const equalityForms = [
@@ -36,17 +40,22 @@ export const equalityForms = [
 	"an equality of a computed column",
 	"equalities of the columns' identities of arithmetic",
 	"a row equality of a column's float zero sum",
-	"an equality of T's columns with each other"
+	"an equality of T's columns with each other",
+	"a held comparison of a column with a parameter"
 ] as const
 
 export type EqualityForm = (typeof equalityForms)[number]
 
 /**
- * What the binder makes of a conjunct over T: a read of T bound at a and b (`keyed`); an equality of a column of T with
- * a value no binding reads, an internal compiler error (`refused`); or T read whole, where the conjunct relates no
- * column of T to a value (`whole`).
+ * What the binder makes of a conjunct over T: a read of T bound at its keys, each a column or a computed key (a
+ * function of T's columns alone, by its printed text in parentheses, as requests.ts keyTermText spells it), sorted
+ * (`keyed`); an equality of a key of T with a value no binding reads, an internal compiler error (`refused`); or T read
+ * whole, where the conjunct equates no key of T with a value (`whole`).
  */
-export type EqualityOutcome = "keyed" | "refused" | "whole"
+export type EqualityOutcome =
+	| { readonly kind: "keyed"; readonly keys: Array<string> }
+	| { readonly kind: "refused" }
+	| { readonly kind: "whole" }
 
 /** Where the read of T stands, its values S's columns or literals. */
 export const equalityPlaces = [
@@ -105,6 +114,17 @@ const conjunctOf = (form: EqualityForm, x: Expr, y: Expr): Expr => {
 			return eq(row([binary("+", a, lit.float(0, types.double)), b]), row([x, y]))
 		case "an equality of T's columns with each other":
 			return eq(a, b)
+		case "a held comparison of a column with a parameter":
+			// metis UserEmailStored's search (R40's held boolean): `(strpos(email, $1) > 0) = true`, its side reading T
+			// beside a parameter, no key an index holds, so a filter.
+			return eq(
+				binary(
+					">",
+					call("strpos", [cast(b, types.text), param(1, types.text)]),
+					lit.int(0, types.integer)
+				),
+				lit.bool(true)
+			)
 	}
 }
 
@@ -162,6 +182,12 @@ const leavesOf = (e: Expr): ReadonlyArray<Expr> => {
 	if (e.kind === "inList") {
 		return [...leavesOf(e.expr), ...Arr.flatMap(e.list, leavesOf)]
 	}
+	if (e.kind === "call") {
+		return Arr.flatMap(e.args, leavesOf)
+	}
+	if (e.kind === "cast") {
+		return leavesOf(e.expr)
+	}
 	return [e]
 }
 
@@ -169,12 +195,39 @@ const leavesOf = (e: Expr): ReadonlyArray<Expr> => {
 const readsT = (e: Expr): boolean =>
 	Arr.some(leavesOf(e), (leaf) => leaf.kind === "column" && leaf.table === "t")
 
-/** Whether `e` reads a value: a column of another table or a literal. */
+/** Whether `e` reads a value: a column of another table, a literal or a parameter. */
 const readsValue = (e: Expr): boolean =>
 	Arr.some(
 		leavesOf(e),
-		(leaf) => (leaf.kind === "column" && leaf.table !== "t") || leaf.kind === "literal"
+		(leaf) =>
+			(leaf.kind === "column" && leaf.table !== "t") ||
+			leaf.kind === "literal" ||
+			leaf.kind === "param"
 	)
+
+/**
+ * Whether `e` is a computed key of T: no bare column, a function of T's columns and constants alone (it reads a column
+ * of T, and no other column or parameter).
+ */
+const computedOfT = (e: Expr): boolean =>
+	e.kind !== "column" &&
+	readsT(e) &&
+	Arr.every(
+		leavesOf(e),
+		(leaf) => (leaf.kind === "column" && leaf.table === "t") || leaf.kind === "literal"
+	)
+
+/** A computed key's text as a request states it: its columns unqualified, printed, in parentheses (through the binary
+ * operators and columns the forms' computed keys are built of). */
+const computedText = (e: Expr): string => {
+	const unqualified = (x: Expr): Expr =>
+		x.kind === "column"
+			? { ...x, table: undefined }
+			: x.kind === "binary"
+				? { ...x, left: unqualified(x.left), right: unqualified(x.right) }
+				: x
+	return `(${printExpr(unqualified(e))})`
+}
 
 /**
  * The equalities `e` is, side by side, where it is a conjunction of equalities: a row equality read item by item, a NOT
@@ -226,36 +279,46 @@ const comparedSide = (e: Expr): Expr => {
 	return e.op !== "-" && isNumberLiteral(e.left, zero) ? comparedSide(e.right) : e
 }
 
-/** The column of T an equality binds to a value, if it does: a bare column of T on one side, through its identities of
- * arithmetic (comparedSide), a value on the other. */
-const boundColumn = ([left, right]: readonly [Expr, Expr]): string | undefined => {
-	const l = comparedSide(left)
-	const r = comparedSide(right)
-	if (l.kind === "column" && l.table === "t" && !readsT(r)) {
-		return l.column
+/** The key of T a side is: a bare column of T, through its identities of arithmetic (comparedSide), or a computed
+ * key of T (computedOfT); none for any other side. */
+const keyOf = (side: Expr): string | undefined => {
+	const s = comparedSide(side)
+	return s.kind === "column" && s.table === "t"
+		? s.column
+		: computedOfT(s)
+			? computedText(s)
+			: undefined
+}
+
+/** The key of T an equality binds to a value, if it does: a key of T on one side (keyOf), a value on the other. */
+const boundKey = ([left, right]: readonly [Expr, Expr]): string | undefined => {
+	const l = keyOf(left)
+	if (l !== undefined && !readsT(right)) {
+		return l
 	}
-	if (r.kind === "column" && r.table === "t" && !readsT(l)) {
-		return r.column
-	}
-	return undefined
+	const r = keyOf(right)
+	return r !== undefined && !readsT(left) ? r : undefined
 }
 
 /**
  * The binder's outcome at `conjunct`, by a reading of the conjunct apart from the binder's (sql/bind.ts): keyed where
- * it is a conjunction of equalities, each binding a bare column of T to a value, that bind a and b; whole where it
- * relates no column of T to a value; refused otherwise.
+ * it is a conjunction of equalities, each binding a key of T to a value (boundKey), at those keys; whole where no
+ * equality's side is a key of T beside a value; refused otherwise.
  */
 const outcomeOf = (conjunct: Expr): EqualityOutcome => {
 	const equalities = equalitiesOf(conjunct)
-	const bound = equalities === undefined ? undefined : Arr.map(equalities, boundColumn)
-	if (
-		bound !== undefined &&
-		Arr.every(bound, (column) => column !== undefined) &&
-		Arr.join(Arr.dedupe(Arr.sort(bound, Order.String)), ",") === "a,b"
-	) {
-		return "keyed"
+	const bound = equalities === undefined ? undefined : Arr.map(equalities, boundKey)
+	if (bound !== undefined && Arr.every(bound, (key) => key !== undefined)) {
+		return { kind: "keyed", keys: Arr.dedupe(Arr.sort(bound, Order.String)) }
 	}
-	return readsT(conjunct) && readsValue(conjunct) ? "refused" : "whole"
+	const keyed = Arr.some(
+		equalities ?? [],
+		([l, r]) =>
+			(keyOf(l) !== undefined && readsValue(r)) || (keyOf(r) !== undefined && readsValue(l))
+	)
+	return keyed || (equalities === undefined && readsT(conjunct) && readsValue(conjunct))
+		? { kind: "refused" }
+		: { kind: "whole" }
 }
 
 /** The binder's outcome at a case's conjunct (outcomeOf), its values S's columns. */

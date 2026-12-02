@@ -840,7 +840,7 @@ const seedOf = (
 					bound(w, name, f.member, col(g, defined(groups.group[i], "a group column")))
 				),
 				{
-					column: index,
+					key: { kind: "column", column: index },
 					value: binary("-", col(g, groups.first), lit.int(1, types.bigint)),
 					schema: undefined
 				}

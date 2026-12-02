@@ -59,7 +59,7 @@ import {
 import { col, derived, eq, simpleSelect, targetAs } from "#compiler/sql/build.ts"
 import { settingCarrier } from "#compiler/sql/carriers.ts"
 import { printExpr, printObjectName } from "#compiler/sql/print.ts"
-import { identityHooks, transformExpr, visitLevelExpr } from "#compiler/sql/transform.ts"
+import { identityHooks, probedKeyAt, transformExpr, visitLevelExpr } from "#compiler/sql/transform.ts"
 
 /**
  * How the extractor reads one role's statements back:
@@ -2090,7 +2090,7 @@ export class Walk<Top extends Arrival> {
 			[inner, storedAt(source, table, undefined, this.#statement.names)]
 		])
 		const conditions = [
-			...columns.map((c) => eq(col(inner, c.column), c.value)),
+			...columns.map((c) => eq(probedKeyAt(inner, c.key), c.value)),
 			...filter.flatMap(conjunctsOf)
 		]
 		const read = this.#table({

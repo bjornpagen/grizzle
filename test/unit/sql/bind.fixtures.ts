@@ -598,7 +598,7 @@ export const statementOf = (c: BindCase): Select => {
 				inner: "q",
 				by: {
 					kind: c.place.how,
-					columns: [{ column: "b", value: col("s", "k"), schema: undefined }],
+					columns: [{ key: { kind: "column", column: "b" }, value: col("s", "k"), schema: undefined }],
 					order: [c.place.order]
 				},
 				filter: [],

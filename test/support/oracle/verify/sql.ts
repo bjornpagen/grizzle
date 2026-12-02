@@ -40,6 +40,7 @@ import {
 	type OperandSelect,
 	type OrderItem,
 	type PlStatement,
+	probedColumns,
 	readConditions,
 	selectColumns,
 	type SelectCore,
@@ -1238,7 +1239,9 @@ class StatementAuditor {
 				this.at("by", () => {
 					for (const [i, c] of item.by.columns.entries()) {
 						this.at(i, () => {
-							this.ident(c.column, "probed column", "column")
+							for (const column of probedColumns(c.key)) {
+								this.ident(column, "probed column", "column")
+							}
 							this.expr(c.value, ctx)
 						})
 					}

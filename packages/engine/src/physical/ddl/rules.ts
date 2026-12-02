@@ -144,7 +144,7 @@ import {
 } from "#compiler/sql/build.ts"
 import { assignments, ungenerated } from "#compiler/sql/generation.ts"
 import { freshNames, NameSupply, namedQuery } from "#compiler/sql/naming.ts"
-import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
+import { type AccessIndexRequest, keyTermText } from "#compiler/sql/requests.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { lockId } from "#compiler/write/borrow/lock.ts"
 import { borrowQuery } from "#compiler/write/borrow/statement.ts"
@@ -482,6 +482,11 @@ export const routineRequests = (
 			const term = k.column
 			if (term.kind === "law") {
 				return [{ column: term, dir: k.dir, opclass: k.opclass }]
+			}
+			if (term.kind === "computed") {
+				return defect(
+					`a judged read's key of the computed key ${keyTermText(term)} of ${request.relation}, which a law's probe states of no column`
+				)
 			}
 			const of = term.kind === "suffix" ? term.of : term
 			if (of.kind === "law") {

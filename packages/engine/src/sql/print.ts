@@ -122,7 +122,7 @@ import {
 import { lineFeedsEscaped } from "#compiler/sql/escape.ts"
 import { printedBlock, printedFunction, printedOnce } from "#compiler/sql/print-once.ts"
 import { assertBlockScoped } from "#compiler/sql/scope.ts"
-import { identityHooks, statementParams, Transform } from "#compiler/sql/transform.ts"
+import { identityHooks, probedKeyAt, statementParams, Transform } from "#compiler/sql/transform.ts"
 
 /**
  * The most entries one select list holds, a SELECT's target list or a RETURNING list, each refused as ResourceBound
@@ -1186,11 +1186,12 @@ const stepCondition = (source: FromSource, on: Expr): Expr =>
 const levelWhere = (from: ReadonlyArray<FromItem>, where: Expr | undefined): Expr | undefined =>
 	conjunction([...levelConditions(from), ...(where === undefined ? [] : [where])])
 
-/** A probed column bound to its driving row's value: `"<inner>"."<column>" = <value>`, at its operator. */
+/** A probed key bound to its driving row's value: `"<inner>"."<column>" = <value>`, or its computed key's expression
+ * under `inner` (`probedKeyAt`), at its operator. */
 const boundColumn = (inner: string, c: ProbeColumn): Expr => ({
 	kind: "binary",
 	op: "=",
-	left: { kind: "column", table: inner, column: c.column },
+	left: probedKeyAt(inner, c.key),
 	right: c.value,
 	schema: c.schema
 })

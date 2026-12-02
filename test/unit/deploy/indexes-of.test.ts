@@ -17,7 +17,7 @@
  * records; each with a B-tree's direction, or none for a range key's GiST.
  */
 
-import { defined } from "@bjornpagen/testing/assert"
+import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
@@ -122,6 +122,8 @@ export const indexesOfNamesEachIndexsReasonsAndKeyColumnsInOrderAndMappedThrough
 									return { kind: "law", laws: column.laws, direction: column.direction }
 								case "suffix":
 									return { kind: column.kind, direction: column.direction }
+								case "computed":
+									return assert.fail(`the computed key ${column.text}, which no drawn schema's read asks`)
 							}
 						}),
 						reasons: index.reasons

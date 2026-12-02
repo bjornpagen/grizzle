@@ -128,7 +128,10 @@ import {
 } from "#compiler/sql/ast.ts"
 import type { ConstantFunctions } from "#compiler/sql/constants.ts"
 import { type AccessIndexRequest, type KeyTerm, keyTermText } from "#compiler/sql/requests.ts"
+import type { Expr } from "#compiler/sql/ast.ts"
+import { printExpr } from "#compiler/sql/print.ts"
 import { suffixedColumnOf } from "#compiler/sql/suffix.ts"
+import { inertVisitor, visitExpr } from "#compiler/sql/transform.ts"
 
 /** Entries in the code-unit order of their keys. */
 const byKey: Comparator<readonly [string, unknown]> = mapInput(
@@ -623,14 +626,17 @@ interface GatheredTable {
 }
 
 /**
- * A key column of an index's statement: the column it names, or whose suffix key it holds (sql/suffix.ts), and its
- * direction (IndexKeyColumn).
+ * A key column of an index's statement: the column it names, or whose suffix key it holds (sql/suffix.ts), or a
+ * computed key's expression, by its text and the columns it reads; and its direction (IndexKeyColumn).
  */
-interface KeyAt {
-	readonly column: string
-	readonly held: "column" | "suffix"
-	readonly direction: IndexKeyColumn["direction"]
-}
+type KeyAt = { readonly direction: IndexKeyColumn["direction"] } & (
+	| { readonly held: "column" | "suffix"; readonly column: string }
+	| {
+			readonly held: "computed"
+			readonly text: string
+			readonly columns: NonEmptyReadonlyArray<string>
+	  }
+)
 
 /** The record of `entries` in code-unit order of their keys, each value mapped by `value`. */
 const keyOrdered = <A, B>(
@@ -694,8 +700,22 @@ const constraintKeys = (constraint: TableConstraint): NonEmptyReadonlyArray<KeyA
 	}
 }
 
+/** The columns an index key's expression reads, each unqualified as CREATE INDEX states it, in the walk's order. */
+const columnsRead = (e: Expr): ReadonlyArray<string> => {
+	const columns: Array<string> = []
+	visitExpr(e, {
+		...inertVisitor,
+		expr: (x) => {
+			if (x.kind === "column") {
+				columns.push(x.column)
+			}
+		}
+	})
+	return columns
+}
+
 /**
- * The key columns of a CREATE INDEX, each a column it names or the suffix key of one, the one expression a key holds,
+ * The key columns of a CREATE INDEX, each a column it names, the suffix key of one, or a computed key's expression,
  * a B-tree's with its direction, any other's with none.
  */
 const createdKeys = (create: CreateIndex): NonEmptyReadonlyArray<KeyAt> =>
@@ -708,9 +728,10 @@ const createdKeys = (create: CreateIndex): NonEmptyReadonlyArray<KeyAt> =>
 		if (suffixed !== undefined) {
 			return { column: suffixed, held: "suffix", direction }
 		}
-		defect(
-			`the index ${create.name} over an expression no suffix key is, which no installation creates`
-		)
+		const [c0, ...cs] = [...new Set(columnsRead(k.key.expr))]
+		return c0 === undefined
+			? defect(`the index ${create.name} over an expression of no column, which no installation creates`)
+			: { held: "computed", text: printExpr(k.key.expr), columns: [c0, ...cs], direction }
 	})
 
 /**
@@ -773,25 +794,31 @@ const snapshotTablesOf = (installation: Installation): SnapshotTables => {
 		if (on === undefined) {
 			defect(`the index ${name} is on a relation's table, not ${table.name}`)
 		}
-		const columnOf = (k: KeyAt): IndexedColumn => {
-			const field = on.fields.get(k.column)
+		const columnOf = (column: string): IndexedColumn => {
+			const field = on.fields.get(column)
 			if (field !== undefined) {
 				return { kind: "field", field }
 			}
-			const held = valueAt(holds, on.relation, k.column)
-			const laws = valueAt(lawColumns, nameKey(table), k.column)
+			const held = valueAt(holds, on.relation, column)
+			const laws = valueAt(lawColumns, nameKey(table), column)
 			if (held === undefined || laws === undefined) {
-				defect(`the column ${k.column} of index ${name}: a field or a law column of ${on.relation}`)
+				defect(`the column ${column} of index ${name}: a field or a law column of ${on.relation}`)
 			}
 			return { kind: "law", holds: held, laws }
 		}
 		const columns = mapNonEmpty(keys, (k): IndexKeyColumn => {
-			const column = columnOf(k)
 			switch (k.held) {
 				case "suffix":
-					return { kind: k.held, of: column, direction: k.direction }
+					return { kind: k.held, of: columnOf(k.column), direction: k.direction }
 				case "column":
-					return { ...column, direction: k.direction }
+					return { ...columnOf(k.column), direction: k.direction }
+				case "computed":
+					return {
+						kind: k.held,
+						text: k.text,
+						reads: mapNonEmpty(k.columns, columnOf),
+						direction: k.direction
+					}
 			}
 		})
 		on.indexes.set(name, { columns, reasons })
@@ -1468,9 +1495,40 @@ const indexedForm = (c: IndexedColumn): IndexedColumn =>
 		? { kind: c.kind, field: c.field }
 		: { kind: c.kind, holds: c.holds, laws: c.laws }
 
+/**
+ * The JSON form of a computed key's expression (sql/requests.ts ComputedKey), the SQL AST as the binder built it: each
+ * member in the order it was built in, a member of no value (`undefined`) left out, as JSON leaves it, so the revived
+ * expression reads every member alike.
+ */
+const exprForm = (value: Expr): FormOf<never> => {
+	const form = (v: unknown): FormOf<never> | undefined => {
+		if (v === undefined) {
+			return undefined
+		}
+		if (typeof v === "string" || typeof v === "number" || typeof v === "boolean" || typeof v === "bigint") {
+			return v
+		}
+		if (Array.isArray(v)) {
+			return v.map((x: unknown) => form(x) ?? defect("an expression's array member of a value"))
+		}
+		if (typeof v === "object" && v !== null) {
+			return Object.fromEntries(
+				Object.entries(v).flatMap(([k, x]) => {
+					const f = form(x)
+					return f === undefined ? [] : [[k, f] as const]
+				})
+			)
+		}
+		return defect("an expression's member of a JSON value")
+	}
+	return form(value) ?? defect("an expression of a value")
+}
+
 /** The JSON form of an index key's column (physical/indexes/coverage.ts KeyTerm), its members in their fixed order. */
 const keyTermForm = (c: KeyTerm): SnapshotForm => {
 	switch (c.kind) {
+		case "computed":
+			return { kind: c.kind, expr: exprForm(c.expr), text: c.text, reads: c.reads.map(keyTermForm) }
 		case "suffix":
 			return { kind: c.kind, of: keyTermForm(c.of) }
 		case "field":
@@ -1634,7 +1692,14 @@ const derivedForm = <S>(d: SnapshotDerived, units: Units<S>): RecordOf<S> => ({
 									columns: i.columns.map((c) =>
 										c.kind === "suffix"
 											? { kind: c.kind, of: indexedForm(c.of), direction: c.direction }
-											: { ...indexedForm(c), direction: c.direction }
+											: c.kind === "computed"
+												? {
+														kind: c.kind,
+														text: c.text,
+														reads: c.reads.map(indexedForm),
+														direction: c.direction
+													}
+												: { ...indexedForm(c), direction: c.direction }
 									),
 									reasons: i.reasons
 								}

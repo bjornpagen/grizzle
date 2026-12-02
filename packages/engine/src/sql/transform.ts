@@ -6,6 +6,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import type {
+	ProbedKey,
 	AlterDomain,
 	AlterDomainAction,
 	AlterTable,
@@ -200,6 +201,18 @@ export const identityHooks: AstHooks = {
 	functionRef: same,
 	extension: same
 }
+
+/**
+ * A probed key (sql/ast.ts ProbedKey) read under the probe's inner alias `inner`: its column, or its computed key's
+ * expression with each column it reads qualified by `inner`, as the probe's WHERE states it.
+ */
+export const probedKeyAt = (inner: string, key: ProbedKey): Expr =>
+	key.kind === "column"
+		? { kind: "column", table: inner, column: key.column }
+		: new Transform({
+				...identityHooks,
+				expr: (x) => (x.kind === "column" && x.table === undefined ? { ...x, table: inner } : x)
+			}).expr(key.expr)
 
 /** The database default names no schema object. */
 export class Transform {

@@ -118,7 +118,7 @@ export const bound = (
 	f: LawField,
 	value: Expr
 ): ProbeColumn => ({
-	column: w.names.column(relation, f.name),
+	key: { kind: "column", column: w.names.column(relation, f.name) },
 	value,
 	schema: operatorSchemaOf(w.names, f.type)
 })
@@ -153,8 +153,8 @@ export const atObject = (
 ): ProbeAccess =>
 	u.kind === "guarded" && u.reach.kind === "index"
 		? {
-				key: mapNonEmpty(u.reach.columns, (c) => ({
-					column: installed(w, relation, c.column),
+				key: mapNonEmpty(u.reach.columns, (c): ProbeColumn => ({
+					key: { kind: "column", column: installed(w, relation, c.column) },
 					value: value(c.field),
 					schema: operatorSchemaOf(w.names, c.field.type)
 				})),

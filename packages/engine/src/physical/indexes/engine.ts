@@ -74,6 +74,7 @@ import {
 	orderKeyOf,
 	ownMethod,
 	readColumn,
+	readColumns,
 	requestLabel,
 	resolverOf,
 	sameColumn,
@@ -279,7 +280,7 @@ const refusedUndigested = (
 	const { keys, roles } = stated
 	const equalities = keys.filter((_, at) => roles[at] === "equality")
 	const unbounded = equalities.filter((k) => {
-		const field = o.field(readColumn(k.column))
+		const field = k.column.kind === "computed" ? undefined : o.field(readColumn(k.column))
 		return (
 			field !== undefined &&
 			field.desc.kind !== "bytea" &&
@@ -941,18 +942,23 @@ const planOver = (
 					index.method === "hash"
 						? []
 						: index.keys.flatMap((k) =>
-								k.column.kind === "suffix" ? [] : [target.column(k.column)]
+								k.column.kind === "suffix" || k.column.kind === "computed"
+									? []
+									: [target.column(k.column)]
 							),
 				returns: returnsOf(
 					index.method,
-					index.keys.map(
-						(k) =>
-							baseOf(
-								defined(
-									target.field(readColumn(k.column)),
-									`the field ${keyTermText(k.column)} of ${index.relation}`
-								).type
-							).carrier
+					index.keys.flatMap((k) =>
+						k.column.kind === "computed"
+							? []
+							: [
+									baseOf(
+										defined(
+											target.field(readColumn(k.column)),
+											`the field ${keyTermText(k.column)} of ${index.relation}`
+										).type
+									).carrier
+								]
 					)
 				)
 			})
@@ -1046,7 +1052,11 @@ const plannedRoles =
 	(k) =>
 		defined(
 			planned.roles[
-				planned.keys.findIndex((p) => sameColumn(readColumn(p.column), readColumn(k.column)))
+				planned.keys.findIndex((p) =>
+					p.column.kind === "computed" || k.column.kind === "computed"
+						? sameColumn(p.column, k.column)
+						: sameColumn(readColumn(p.column), readColumn(k.column))
+				)
 			],
 			"a role per key"
 		)
@@ -1179,7 +1189,11 @@ const createIndex = (
 	const targetField = (column: IndexColumn): TargetField =>
 		o.field(column) ??
 		fail("MalformedDescription", label, `a field ${keyTermText(column)} of ${request.relation}`)
-	const proposed = keysOf(draft, (k) => planned.target.place(readColumn(k.column)), planned.columns)
+	const proposed = keysOf(
+		draft,
+		(k) => Math.max(...readColumns(k.column).map((c) => planned.target.place(c))),
+		planned.columns
+	)
 	/** The index refused for `fault`, its keys the proposed ones. */
 	const unrepresentable = (fault: KeyFault): NonEmptyReadonlyArray<IndexKey> => {
 		const fields = proposed.map((k) => keyTermText(k.column))
@@ -1207,7 +1221,11 @@ const createIndex = (
 				const columns = keyDatums(
 					proposed.map((k) => ({
 						field: keyTermText(k.column),
-						desc: targetField(readColumn(k.column)).desc
+						desc: targetField(
+							k.column.kind === "computed"
+								? defect(`a GiST key of the computed key ${keyTermText(k.column)}, which no request asks`)
+								: readColumn(k.column)
+						).desc
 					}))
 				)
 				if (!columns.ok) {
@@ -1278,9 +1296,13 @@ const createIndex = (
 			members.map((k) => keyTermText(k.column))
 		)
 		const typeName = objectName(identifierOf(level), b.name(typed))
+		const columnOfRow = (k: IndexKey): IndexColumn =>
+			k.column.kind === "computed"
+				? defect(`a hashed row of the computed key ${keyTermText(k.column)}, which a row equality states of no column`)
+				: readColumn(k.column)
 		const attributes = mapNonEmpty(members, (k): ColumnDefinition => {
-			const { type, collation } = lawColumnType(b.names, targetField(readColumn(k.column)).type)
-			return { name: o.column(readColumn(k.column)), type, collation }
+			const { type, collation } = lawColumnType(b.names, targetField(columnOfRow(k)).type)
+			return { name: o.column(columnOfRow(k)), type, collation }
 		})
 		const node = b.add(
 			{
@@ -1295,7 +1317,7 @@ const createIndex = (
 			},
 			[b.levelNode(request.relation)]
 		)
-		const columns = mapNonEmpty(members, (k) => tableCol(o.column(readColumn(k.column))))
+		const columns = mapNonEmpty(members, (k) => tableCol(o.column(columnOfRow(k))))
 		return {
 			node,
 			key: {
@@ -1317,7 +1339,9 @@ const createIndex = (
 				? mapNonEmpty(keys, (k) => ({
 						...(k.column.kind === "suffix"
 							? exprKey(suffixKeyOf(tableCol(o.column(k.column.of))))
-							: columnKey(o.column(k.column))),
+							: k.column.kind === "computed"
+								? exprKey(k.column.expr)
+								: columnKey(o.column(k.column))),
 						opclass:
 							k.opclass.kind === "default"
 								? undefined
@@ -1339,7 +1363,7 @@ const createIndex = (
 			phase: "indexes"
 		},
 		[
-			...o.after(keys.map((k) => readColumn(k.column))),
+			...o.after(keys.flatMap((k) => readColumns(k.column))),
 			...(rowed === undefined ? [] : [rowed.node]),
 			...(method === "gist" && keys.some((k) => planned.columns.holds(k.column) !== "range")
 				? [b.provider("btree_gist")]

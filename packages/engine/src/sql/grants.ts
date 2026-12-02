@@ -22,6 +22,7 @@ import {
 	type Merge,
 	nameKey,
 	type ObjectName,
+	probedColumns,
 	type SqlStatement,
 	type Update
 } from "#compiler/sql/ast.ts"
@@ -77,7 +78,9 @@ class NamingWalk extends Transform {
 				this.#names.read(source.inner, c.read)
 			}
 			for (const c of source.by.columns) {
-				this.#names.read(source.inner, c.column)
+				for (const column of probedColumns(c.key)) {
+					this.#names.read(source.inner, column)
+				}
 			}
 			if (source.by.kind === "group" || source.by.kind === "last") {
 				for (const c of source.by.order) {

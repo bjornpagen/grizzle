@@ -429,7 +429,7 @@ const unboundIn = (
 	const conditions = [...conjunctsOf(core.where), ...Arr.flatMap(on, (c) => conjunctsOf(c))]
 	return Arr.flatMap(sources, (source) => {
 		if (source.kind === "probe") {
-			const by = Arr.findFirst(source.by.columns, (c) => c.column === "child").pipe(
+			const by = Arr.findFirst(source.by.columns, (c) => c.key.kind === "column" && c.key.column === "child").pipe(
 				Option.getOrUndefined
 			)
 			return unitTables.has(source.table.name) && (by === undefined || !childParam(by.value, slots))

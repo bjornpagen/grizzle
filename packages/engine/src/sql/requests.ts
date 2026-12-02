@@ -8,6 +8,7 @@ import type { IndexMethod } from "#compiler/core/identity.ts"
 import type { ColumnIdent } from "#compiler/core/ids.ts"
 import type { IndexOpclass } from "#compiler/core/opclass.ts"
 import type { Direction } from "#compiler/core/order.ts"
+import type { Expr } from "#compiler/sql/ast.ts"
 
 /**
  * The accesses workload programs ask an index for; each decides how a request's keys must lead a serving index
@@ -97,13 +98,25 @@ export type IndexColumn =
  * surrogates, which no text holds. The engine drafts a B-tree on a suffix key only where a judged read's plan ranges one
  * (physical/ddl/rules.ts routineRequests), never a workload's, whose statements state no suffix range.
  */
-export type KeyTerm = IndexColumn | { readonly kind: "suffix"; readonly of: IndexColumn }
+export type KeyTerm =
+	| IndexColumn
+	| { readonly kind: "suffix"; readonly of: IndexColumn }
+	| ComputedKey
 
-/** A key of an index, or one a request asks an index for. */
-export interface IndexKey {
-	readonly column: KeyTerm
-	readonly dir: Direction
-	readonly opclass: IndexOpclass
+/**
+ * A computed key: a function of a stored table's columns alone, IMMUTABLE, which a read equates with a value its level
+ * drives or fixes (sql/bind.ts withComputedKeys), so the index that serves the read holds the function's value, an
+ * expression index over `expr`, which reads the table's installed columns unqualified, as CREATE INDEX states them.
+ * `text` is the expression as printed, the key's identity (`keyTermText`), and `reads` the columns it reads, in their
+ * first occurrence's order, whose objects the index stands after. No B-tree entry is proved to hold its value, whose
+ * width nothing bounds, so a lookup binding it alone reads a hash index on it, and one beside other equalities a B-tree
+ * over them, the computed key a filter beside it (physical/indexes/coverage.ts coveredOf).
+ */
+export interface ComputedKey {
+	readonly kind: "computed"
+	readonly expr: Expr
+	readonly text: string
+	readonly reads: readonly [IndexColumn, ...Array<IndexColumn>]
 }
 
 /** A key of an index, or one a request asks an index for: what it holds (KeyTerm), its direction and its operator class. */
@@ -114,9 +127,9 @@ export interface IndexKey {
 }
 
 /**
- * A key's text as the plan orders, labels and names its indexes by: a field's name, a law column's identifier, or a
- * suffix key's `suffix(<column>)`. A law column's identifier starts with `__`, and no declared name holds a parenthesis,
- * so the texts of a relation's keys are distinct.
+ * A key's text as the plan orders, labels and names its indexes by: a field's name, a law column's identifier, a
+ * suffix key's `suffix(<column>)`, or a computed key's printed expression, parenthesized. A law column's identifier
+ * starts with `__`, and no declared name holds a parenthesis, so the texts of a relation's keys are distinct.
  */
 export const keyTermText = (c: KeyTerm): string => {
 	switch (c.kind) {
@@ -126,6 +139,8 @@ export const keyTermText = (c: KeyTerm): string => {
 			return c.column
 		case "suffix":
 			return `suffix(${keyTermText(c.of)})`
+		case "computed":
+			return `(${c.text})`
 	}
 }
 

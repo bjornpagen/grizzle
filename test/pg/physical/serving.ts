@@ -410,7 +410,12 @@ interface RequestedKey {
 
 /** The installed column an index key of `relation` holds, or holds the suffix key of. */
 const keyColumn = (installation: Installation, relation: string, key: IndexKey): string => {
-	const column = key.column.kind === "suffix" ? key.column.of : key.column
+	const column =
+		key.column.kind === "suffix"
+			? key.column.of
+			: key.column.kind === "computed"
+				? assert.fail(`a probe of the computed key ${keyTermText(key.column)} of ${relation}, which no population asks`)
+				: key.column
 	return column.kind === "field" ? installation.names.column(relation, column.field) : column.column
 }
 
@@ -439,7 +444,7 @@ const requestKeys = (
 						: k.column.kind === "law"
 							? k.column.column
 							: assert.fail(
-									`a probe of the suffix key of ${request.relation}.${keyTermText(k.column.of)}, which no population asks`
+									`a probe of the key ${request.relation}.${keyTermText(k.column)}, which no population asks`
 								),
 				dir: k.dir,
 				opclass: k.opclass

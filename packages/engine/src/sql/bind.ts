@@ -73,7 +73,10 @@ import {
 	type FromSource,
 	type Insert,
 	isSetQuery,
+	builtinFunctions,
 	isVolatileCall,
+	type ProbedKey,
+	probedColumns,
 	isValuesTarget,
 	type JoinStep,
 	type LevelAccess,
@@ -158,7 +161,9 @@ import {
 	type AccessIndexRequest,
 	type AccessUse,
 	holdsKeyOf,
-	type IndexColumn
+	type ComputedKey,
+	type IndexColumn,
+	keyTermText
 } from "#compiler/sql/requests.ts"
 import { suffixKeyText } from "#compiler/sql/suffix.ts"
 import {
@@ -195,7 +200,7 @@ type Holds = "many" | "few"
 export type BindColumn =
 	| {
 			readonly kind: "scalar" | "text" | "network" | "bytes"
-			readonly column: IndexColumn
+			readonly column: IndexColumn | ComputedKey
 			readonly holds: Holds
 	  }
 	| {
@@ -629,6 +634,173 @@ const columnOf = (e: Expr): { readonly table: string; readonly column: string } 
 		: undefined
 }
 
+/**
+ * The node kinds a computed key's expression holds besides its table's columns and its calls (`rowFunction`): each a
+ * value of its operands alone, by an IMMUTABLE operator or cast of the types grizzle installs, so the expression is a
+ * function of a row's columns that an expression index may hold (CREATE INDEX refuses a function not IMMUTABLE).
+ */
+const rowValued: ReadonlySet<Expr["kind"]> = new Set<Expr["kind"]>([
+	"literal",
+	"cast",
+	"collate",
+	"binary",
+	"negate",
+	"and",
+	"or",
+	"not",
+	"isTrue",
+	"between",
+	"inList",
+	"case",
+	"greatest",
+	"least",
+	"coalesce",
+	"nullif",
+	"lowerAscii",
+	"complement",
+	"row",
+	"subscript"
+])
+
+/**
+ * Whether `e` is a function of the columns of `alias` alone, read in no other way: every column it reads `alias`'s,
+ * every call a plain call of an IMMUTABLE function of one row (no aggregate, window or set-returning call), every other
+ * node a value of its operands (`rowValued`), so no parameter, clock, sublink or outer value; and it reads a column.
+ */
+const rowFunction = (e: Expr, alias: string): boolean => {
+	let row = true
+	visitExpr(e, {
+		...inertVisitor,
+		expr: (x) => {
+			row &&=
+				x.kind === "column"
+					? x.table === alias
+					: x.kind === "call"
+						? !x.star &&
+							x.over === undefined &&
+							(x.fn.kind === "qualified"
+								? x.fn.volatility === "IMMUTABLE"
+								: builtinFunctions[x.fn.name].reach === "row" &&
+									builtinFunctions[x.fn.name].volatility === "IMMUTABLE")
+						: rowValued.has(x.kind)
+		}
+	})
+	return row && qualifiersOf(e).has(alias)
+}
+
+/**
+ * A computed key a side of an equality is (requests.ts ComputedKey), before its columns are read as the table's: the
+ * side's expression with its columns unqualified, as CREATE INDEX states them, that expression as printed, the key's
+ * identity, and the columns it reads by their installed names, in their first occurrence's order. None for a column,
+ * through a collation (`columnOf`), which binds as itself, a suffix key, which a range ranges (`rangedKeyOf`), and any
+ * side no function of `alias`'s columns alone (`rowFunction`).
+ */
+interface ComputedSide {
+	readonly expr: Expr
+	readonly text: string
+	readonly names: NonEmptyReadonlyArray<string>
+}
+
+/** Each side's computed key by the alias it was asked for (`computedSideOf`), read once: bindingOf asks it at every level. */
+const computedSides = new WeakMap<Expr, Map<string, ComputedSide | undefined>>()
+
+/** The computed key `e` is of `alias` (ComputedSide), asked once per side and alias (`computedSides`). */
+const computedSideOf = (e: Expr, alias: string): ComputedSide | undefined =>
+	computedSides
+		.getOrInsertComputed(e, () => new Map())
+		.getOrInsertComputed(alias, (): ComputedSide | undefined => {
+			if (columnOf(e) !== undefined || suffixKeyText(e) !== undefined || !rowFunction(e, alias)) {
+				return undefined
+			}
+			const expr = new Transform({
+				...identityHooks,
+				expr: (x) => (x.kind === "column" && x.table === alias ? { ...x, table: undefined } : x)
+			}).expr(e)
+			const [n0, ...ns] = [...new Set(exprFacts(e).columns.map((c) => c.column))]
+			return n0 === undefined ? undefined : { expr, text: printExpr(expr), names: [n0, ...ns] }
+		})
+
+/** The name a binding of a computed key binds it by, the key's text (requests.ts keyTermText), which no column holds. */
+const computedName = (side: ComputedSide): string => `(${side.text})`
+
+/**
+ * `table` with a column for each computed key `conjuncts` equate with a value reading none of `alias` (BindColumn, a
+ * scalar's of many values), named as its bindings bind it (`computedName`), so a read binds it as it binds a column, its
+ * request a key of the computed key's expression (requests.ts ComputedKey); `table` itself where none does, or where a
+ * column the key reads is a law column's or none a B-tree holds.
+ */
+const withComputedKeys = (
+	table: BindTable,
+	alias: string,
+	conjuncts: ReadonlyArray<Expr>
+): BindTable => {
+	const added = conjuncts.flatMap((c): ReadonlyArray<readonly [string, BindColumn]> => {
+		if (c.kind !== "binary" || c.op !== "=" || c.schema !== undefined || opaque(c)) {
+			return []
+		}
+		return (
+			[
+				[c.left, c.right],
+				[c.right, c.left]
+			] as const
+		).flatMap(([own, value]): ReadonlyArray<readonly [string, BindColumn]> => {
+			const side = computedSideOf(own, alias)
+			if (side === undefined || qualifiersOf(value).has(alias)) {
+				return []
+			}
+			const reads = side.names.map((n) => btreeColumn(table, n)?.column)
+			const [r0, ...rs] = reads
+			return r0 === undefined ||
+				r0.kind === "computed" ||
+				rs.some((r) => r === undefined || r.kind === "computed")
+				? []
+				: [
+						[
+							computedName(side),
+							{
+								kind: "scalar",
+								column: {
+									kind: "computed",
+									expr: side.expr,
+									text: side.text,
+									reads: [
+										r0,
+										...rs.flatMap((r) => (r === undefined || r.kind === "computed" ? [] : [r]))
+									]
+								},
+								holds: "many"
+							}
+						] as const
+					]
+		})
+	})
+	return added.length === 0 ? table : { ...table, columns: new Map([...table.columns, ...added]) }
+}
+
+/**
+ * The key a probe of `table` binds by the binding of `column` (sql/ast.ts ProbedKey): the column itself, or the computed
+ * key the table holds under that name (`withComputedKeys`), its expression and the columns it reads.
+ */
+const probedKeyOf = (table: BindTable, column: string): ProbedKey => {
+	const held = table.columns.get(column)?.column
+	if (held?.kind !== "computed") {
+		return { kind: "column", column }
+	}
+	const names: Array<string> = []
+	visitExpr(held.expr, {
+		...inertVisitor,
+		expr: (x) => {
+			if (x.kind === "column" && !names.includes(x.column)) {
+				names.push(x.column)
+			}
+		}
+	})
+	const [n0, ...ns] = names
+	return n0 === undefined
+		? defect(`the computed key ${held.text} of ${table.relation}, which reads a column`)
+		: { kind: "computed", expr: held.expr, columns: [n0, ...ns] }
+}
+
 /** A column reference an expression holds, by its qualifier and its column. */
 interface ColumnRef {
 	readonly table: string
@@ -914,7 +1086,7 @@ interface Binding {
  * (`freeQualifiersOf`), so a seek reads the rows at the array's values; none for a conjunct holding any other sublink or a
  * VOLATILE call (`opaque`).
  */
-const bindingOf = (c: Expr, alias: string): Binding | undefined => {
+const columnBindingOf = (c: Expr, alias: string): Binding | undefined => {
 	if (c.kind === "equalsAny") {
 		const ref = columnOf(c.expr)
 		return ref?.table === alias &&
@@ -954,11 +1126,50 @@ const bindingOf = (c: Expr, alias: string): Binding | undefined => {
 }
 
 /**
- * The first of `conjuncts` that equates `alias`'s columns with a value `driving` says its level drives (an earlier
+ * A conjunct as a binding of the read of `alias` (Binding): a column's (`columnBindingOf`), or an equality of a computed
+ * key of it (`computedSideOf`) with a value reading none of it, through the builtin operator, bound by the key's name
+ * (`computedName`), which only a table that holds the key as a column of its own binds (`withComputedKeys`).
+ */
+const bindingOf = (c: Expr, alias: string): Binding | undefined => {
+	const column = columnBindingOf(c, alias)
+	if (
+		column !== undefined ||
+		c.kind !== "binary" ||
+		c.op !== "=" ||
+		c.schema !== undefined ||
+		opaque(c)
+	) {
+		return column
+	}
+	const computedLeft = computedSideOf(c.left, alias)
+	if (computedLeft !== undefined && !qualifiersOf(c.right).has(alias)) {
+		return {
+			conjunct: c,
+			column: computedName(computedLeft),
+			value: c.right,
+			schema: undefined,
+			op: "="
+		}
+	}
+	const computedRight = computedSideOf(c.right, alias)
+	return computedRight !== undefined && !qualifiersOf(c.left).has(alias)
+		? {
+				conjunct: c,
+				column: computedName(computedRight),
+				value: c.left,
+				schema: undefined,
+				op: "="
+			}
+		: undefined
+}
+
+/**
+ * The first of `conjuncts` that equates a key of `alias` with a value `driving` says its level drives (an earlier
  * item's column, an enclosing level's, a parameter, a constant), which no binding of the read states (`bindingOf`), its
- * conjunct normalization (`decomposed`) leaving it whole: an `=` of a side reading `alias` alone and a side reading
- * none of it, or such a side's membership in a list or an array of such values; none where the value is VOLATILE,
- * which no index condition reads. A keyed read of the table whole beside one asks no index of the read (Binder
+ * conjunct normalization (`decomposed`) leaving it whole: an `=` of a side that is a column of `alias` or a computed key
+ * of it (`computedSideOf`), which an index holds, and a side reading none of it, or such a side's membership in a list
+ * or an array of such values; none where the value is VOLATILE, which no index condition reads. A side that reads
+ * `alias` beside a parameter, a clock or an outer value is no key an index holds: its comparison is a filter. A keyed read of the table whole beside one asks no index of the read (Binder
  * `#keyedWhole`).
  */
 const undecomposedEquality = (
@@ -967,7 +1178,7 @@ const undecomposedEquality = (
 	driving: (value: Expr) => boolean
 ): Expr | undefined =>
 	conjuncts.find((c) => {
-		if (bindingOf(c, alias) !== undefined) {
+		if (columnBindingOf(c, alias) !== undefined) {
 			return false
 		}
 		const sides: ReadonlyArray<readonly [Expr, Expr]> =
@@ -982,10 +1193,8 @@ const undecomposedEquality = (
 						? [[c.expr, { kind: "row", items: c.list }]]
 						: []
 		return sides.some(([own, value]) => {
-			const reads = freeQualifiersOf(own)
 			return (
-				reads.size > 0 &&
-				[...reads].every((q) => q === alias) &&
+				(columnOf(own)?.table === alias || computedSideOf(own, alias) !== undefined) &&
 				!qualifiersOf(value).has(alias) &&
 				!volatile(value) &&
 				driving(value)
@@ -1486,7 +1695,7 @@ const keyedRequest = (
 					: key.kind === "field"
 						? { kind: "suffix", of: key }
 						: defect(
-								`a suffix key of the law column ${key.column} of ${table.relation}, which no text read ranges`
+								`a suffix key of ${keyTermText(key)} of ${table.relation}, no field, which no text read ranges`
 							),
 			dir: k.dir,
 			opclass: k.opclass
@@ -4556,7 +4765,13 @@ class Binder {
 		const { inner, inside } = this.#driven(
 			source.table,
 			source.inner,
-			by.columns.map((c) => c.column),
+			by.columns.map((c) =>
+				c.key.kind === "column"
+					? c.key.column
+					: defect(
+							`a stated probe of ${source.table.name} by a computed key, which only a binding states`
+						)
+			),
 			by.kind === "group" || by.kind === "last"
 				? { kind: "ordered", order: by.order }
 				: { kind: by.kind === "arbiter" ? "key" : by.kind },
@@ -4598,7 +4813,6 @@ class Binder {
 	): BoundEntry {
 		const written = source.alias
 		const stored = this.#stored(source.table)
-		const table = stored?.table
 		const ons = onConjuncts(entry)
 		const stated: ReadonlyArray<Array<Expr>> = entry.join === "left" ? [ons] : [where, ons]
 		/**
@@ -4608,6 +4822,9 @@ class Binder {
 		 */
 		const restricted: ReadonlyArray<Expr> = this.#restrictions.get(source) ?? []
 		const pools: ReadonlyArray<Array<Expr>> = [...stated, [...restricted]]
+		/** The stored table, with a column for each computed key its conjuncts equate (`withComputedKeys`). */
+		const table =
+			stored === undefined ? undefined : withComputedKeys(stored.table, written, pools.flat())
 		if (table !== undefined) {
 			for (const pool of pools) {
 				owedDigests(table, written, pool)
@@ -4678,7 +4895,7 @@ class Binder {
 			return this.probeEntry(
 				entry,
 				source,
-				stored,
+				table === undefined ? stored : { ...stored, table },
 				bindings,
 				ons,
 				where,
@@ -5112,7 +5329,11 @@ class Binder {
 		const filter: Array<Expr> = []
 		for (const b of bindings) {
 			if (b.op === "=") {
-				columns.push({ column: b.column, value: this.expr(b.value, here), schema: b.schema })
+				columns.push({
+					key: probedKeyOf(table, b.column),
+					value: this.expr(b.value, here),
+					schema: b.schema
+				})
 			} else {
 				filter.push(this.expr(b.conjunct, inside))
 			}
@@ -5123,9 +5344,17 @@ class Binder {
 		for (const c of entry.join === "on" ? ons.splice(0) : []) {
 			where.push(c)
 		}
-		const keyed = holdsKey(table, new Set(columns.map((c) => c.column)))
+		const keyed = holdsKey(
+			table,
+			new Set(columns.flatMap((c) => (c.key.kind === "column" ? [c.key.column] : [])))
+		)
 		const bound = [...new Set(bindings.map((b) => b.column))].toSorted()
-		const delivered = needs.length > 0 ? needs : bound
+		const delivered =
+			needs.length > 0
+				? needs
+				: [
+						...new Set(bindings.flatMap((b) => probedColumns(probedKeyOf(table, b.column))))
+					].toSorted()
 		const [d0, ...ds] = delivered.map((c): DrivenColumn => ({ read: c, as: c }))
 		const [c0, ...cs] = columns
 		const [k0, ...ks] = bound
@@ -5439,7 +5668,9 @@ class Binder {
 		}
 		const alias = this.#alias(written)
 		const place = bound.length
-		const catalogTable = this.#catalog.table(nameKey(table))
+		/** The target's stored table, with a column for each computed key its condition equates (`withComputedKeys`). */
+		const stored = this.#catalog.table(nameKey(table))
+		const catalogTable = stored === undefined ? undefined : withComputedKeys(stored, written, where)
 		const earlier = earlierIn(here, place)
 		/**
 		 * The target's tuple id its condition states equal to a value: one its level fixes (a PL variable, a parameter, an

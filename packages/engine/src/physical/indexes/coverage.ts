@@ -42,6 +42,7 @@ import { type DatumBound, lookupEntry } from "#compiler/schema/representability.
 import type { IndexRef } from "#compiler/sql/index-ref.ts"
 import {
 	type AccessUse,
+	type ComputedKey,
 	type IndexColumn,
 	type IndexKey,
 	type KeyTerm,
@@ -52,12 +53,17 @@ import {
 export const indexColumnOf = (c: NativeColumn): IndexColumn =>
 	c.kind === "field" ? { kind: "field", field: c.field.name } : c
 
-/** Whether two keys hold one thing: one field, one law column, or the suffix key of one, which no equality reads. */
+/**
+ * Whether two keys hold one thing: one field, one law column, the suffix key of one, which no equality reads, or one
+ * computed key, by its printed expression (requests.ts ComputedKey `text`).
+ */
 export const sameColumn = (a: KeyTerm, b: KeyTerm): boolean => {
 	if (a.kind === "suffix" || b.kind === "suffix") {
 		return a.kind === "suffix" && b.kind === "suffix" && sameColumn(a.of, b.of)
 	}
 	switch (a.kind) {
+		case "computed":
+			return b.kind === "computed" && a.text === b.text
 		case "field":
 			return b.kind === "field" && a.field === b.field
 		case "law":
@@ -71,8 +77,13 @@ export const sameColumn = (a: KeyTerm, b: KeyTerm): boolean => {
  */
 const suffixDatum = (text: DatumBound): DatumBound => ({ ...text, bytes: text.bytes + 1 })
 
-/** The column a key reads: its own, or the column it is the suffix key of. */
-export const readColumn = (c: KeyTerm): IndexColumn => (c.kind === "suffix" ? c.of : c)
+/** The column a key of a column reads: its own, or the column it is the suffix key of. */
+export const readColumn = (c: Exclude<KeyTerm, ComputedKey>): IndexColumn =>
+	c.kind === "suffix" ? c.of : c
+
+/** The columns a key reads: its column (`readColumn`), or each a computed key's expression reads. */
+export const readColumns = (c: KeyTerm): NonEmptyReadonlyArray<IndexColumn> =>
+	c.kind === "computed" ? c.reads : [readColumn(c)]
 
 /** What a column of `relation` holds, by its text (`keyTermText`): none for a column it does not hold. */
 const columnHolds = (relation: IndexedTable, column: IndexColumn): Holds | undefined => {
@@ -83,6 +94,9 @@ const columnHolds = (relation: IndexedTable, column: IndexColumn): Holds | undef
 /** A key's widest datum on `relation`: its column's (IndexedTable `datums`), a suffix key's with the sentinel's byte
  * (`suffixDatum`); none for a text of no byte bound or a bytes field, which no entry holds. */
 export const keyDatum = (relation: IndexedTable, k: IndexKey): DatumBound | undefined => {
+	if (k.column.kind === "computed") {
+		return undefined
+	}
 	const text = keyTermText(readColumn(k.column))
 	const datum = Object.hasOwn(relation.datums, text) ? relation.datums[text] : undefined
 	return k.column.kind === "suffix" && datum !== undefined ? suffixDatum(datum) : datum
@@ -103,7 +117,7 @@ export const fittingKeys = (
 		mapNonEmpty(keys, (k, at) => ({
 			name: keyTermText(k.column),
 			datum: keyDatum(relation, k),
-			nullable: readColumn(k.column).kind === "law",
+			nullable: k.column.kind === "computed" || readColumn(k.column).kind === "law",
 			role: roleOf(k, at)
 		}))
 	)
@@ -607,12 +621,15 @@ export const statedOf = (request: IndexRequest, relation: IndexedTable, label: s
 			`a key column of ${request.relation}; ${keyTermText(column)} is none, and expression keys are the workload compiler's`
 		)
 	for (const key of stated) {
-		held(readColumn(key.column))
+		if (key.column.kind !== "computed") {
+			held(readColumn(key.column))
+		}
 	}
 	const blocks = blocksOf(request, stated)
 	const keys = extendNonEmpty(blocks[0], blocks.slice(1).flat())
 	const columns: Columns = {
-		holds: (column) => (column.kind === "suffix" ? "many" : held(column))
+		holds: (column) =>
+			column.kind === "suffix" || column.kind === "computed" ? "many" : held(column)
 	}
 	return {
 		request,
@@ -638,7 +655,9 @@ export interface Covered extends Stated {
 
 /**
  * A stated request as coverage reads it (Covered): its entry's keys judged where its own index is a B-tree; a lookup of a
- * stored derived relation's table by equalities of one column no B-tree entry holds reads a hash index on it, and the
+ * stored derived relation's table by equalities of one column no B-tree entry holds, or of any table by the equality of
+ * one computed key alone (requests.ts ComputedKey), whose value no bound sizes, reads a hash index on it, its entry the
+ * value's 4-byte hash code, a computed key beside other equalities a filter beside the B-tree over them; and the
  * binding states a lookup of several such columns as one equality of their row (AccessUse `row equality`), which a hash
  * index over the row serves, so no lookup of several reaches here: one is an internal compiler error. The one derivation
  * of what serves a request, planning's and resolution's (`resolverOf`).
@@ -654,7 +673,7 @@ export const coveredOf = (stated: Stated): Covered => {
 		!entry.ok &&
 		entry.error.kind === "unboundedText" &&
 		roles.every((role) => role === "equality") &&
-		relation.stored
+		(relation.stored || (keys.length === 1 && keys[0].column.kind === "computed"))
 	) {
 		return isNonEmpty(keys.slice(1))
 			? defect(

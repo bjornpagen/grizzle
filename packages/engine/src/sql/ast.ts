@@ -697,15 +697,30 @@ export type ArraysSource =
 	| { readonly kind: "setting"; readonly columns: NonEmptyReadonlyArray<CarriedColumn> }
 
 /**
- * One column of a probed table bound to a value of the row that drives the probe, a column of a source before it, and
+ * One key of a probed table bound to a value of the row that drives the probe, a column of a source before it, and
  * compared by equality: the builtin operator, or the extension's qualified one over a vector (`schema`, as Expr
- * `binary` holds it).
+ * `binary` holds it). The key is a column of the table (`column`), or a computed key over its columns
+ * (sql/requests.ts ComputedKey), its expression reading them unqualified, read under the probe's inner alias
+ * (`probedKeyAt`), and `columns` the columns it reads.
  */
 export interface ProbeColumn {
-	readonly column: string
+	readonly key: ProbedKey
 	readonly value: Expr
 	readonly schema: string | undefined
 }
+
+/** What a probe binds of its table (ProbeColumn): a column, or a computed key's expression and the columns it reads. */
+export type ProbedKey =
+	| { readonly kind: "column"; readonly column: string }
+	| {
+			readonly kind: "computed"
+			readonly expr: Expr
+			readonly columns: NonEmptyReadonlyArray<string>
+	  }
+
+/** The columns of its table a probed key reads (ProbedKey). */
+export const probedColumns = (key: ProbedKey): NonEmptyReadonlyArray<string> =>
+	key.kind === "column" ? [key.column] : key.columns
 
 /** A column a read driven by a row delivers (FromSource `probe`): the stored table's column it reads, and the
  * statement's own generated name it delivers it under. */

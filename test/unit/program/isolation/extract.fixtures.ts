@@ -1223,7 +1223,7 @@ const fromSource = (
 	switch (p.kind) {
 		case "probe": {
 			const columns = Arr.map(p.equalities, (e) => ({
-				column: e.column,
+				key: { kind: "column" as const, column: e.column },
 				value: valueOf(e.other),
 				schema: undefined
 			}))
