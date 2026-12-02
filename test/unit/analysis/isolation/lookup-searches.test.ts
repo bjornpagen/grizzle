@@ -240,8 +240,9 @@ export const eachLookupIsSearchedOnceARound = property.exhaust(finite(chains), {
 		},
 		{
 			file: "packages/engine/src/analysis/isolation/borrows.ts",
-			original: "\t\t\tif (!open) {\n\t\t\t\tdecided.set(read, site)\n",
-			replacement: "\t\t\tif (!open || site === undefined) {\n\t\t\t\tdecided.set(read, site)\n",
+			original: "\t\t\tif (underWay.size === 0) {\n\t\t\t\tdecided.set(read, site)\n",
+			replacement:
+				"\t\t\tif (underWay.size === 0 || site === undefined) {\n\t\t\t\tdecided.set(read, site)\n",
 			why: "A lookup that met one under way decided at the none it found then: Head and each level read above the last find none in the first round, the last level not yet decided, and are decided none, so W is refused where the chain ends at a parameter; the property fails."
 		}
 	]

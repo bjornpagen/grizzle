@@ -87,7 +87,7 @@
  * of each held lookup a site reads, its own and each its key is found by in turn, before the lock it keys
  * (lockOrder); an installation whose members need a cycle has none.
  */
-import { appendAll, sameMembers } from "@bjornpagen/grizzle-text/base/array"
+import { appendAll, maxOf, sameMembers } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	appendNonEmpty,
@@ -939,7 +939,6 @@ type SitesOf = (
  * constant, which keys no lock, or any other.
  */
 const keyValues = (
-	at: BorrowInstallation,
 	reach: Reach,
 	reads: ReadonlyArray<ReadFact>,
 	by: FieldBinding["by"],
@@ -973,9 +972,9 @@ const keyValues = (
 	const values: Array<KeySource | FoundKey> = []
 	let every = true
 	for (const member of union.members) {
-		const each = keyValues(at, reach, member.reads, member.by, under, member.seen, sitesOf)
+		const each = keyValues(reach, member.reads, member.by, under, member.seen, sitesOf)
 		every &&= each !== undefined
-		values.push(...(each ?? []))
+		appendAll(values, each ?? [])
 	}
 	return every && isNonEmpty(values) ? values : undefined
 }
@@ -993,7 +992,7 @@ const keyValue = (
 	under: BorrowLock | undefined
 ): KeySource | FoundKey | undefined => {
 	const [one, ...more] =
-		keyValues(at, reach, reads, by, under, path, (lookup, columns) =>
+		keyValues(reach, reads, by, under, path, (lookup, columns) =>
 			lookupSite(at, reach, lookup, columns)
 		) ?? []
 	return isNonEmpty(more) ? undefined : one
@@ -1015,7 +1014,10 @@ const leastHeldOf = <T>(
 ): NonEmptyReadonlyArray<T> | undefined =>
 	alternatives.reduce<NonEmptyReadonlyArray<T> | undefined>((best, each) => {
 		const held = (all: NonEmptyReadonlyArray<T>): number =>
-			Math.max(...all.map((t) => heldWithin(site(t)).length))
+			maxOf(
+				all.map((t) => heldWithin(site(t)).length),
+				0
+			)
 		return best === undefined || held(each) < held(best) ? each : best
 	}, undefined)
 
@@ -1380,11 +1382,11 @@ interface LockSite {
 const ownerHeldKey = (
 	at: BorrowInstallation,
 	reach: Reach,
-	site: SiteRead,
+	siteRead: SiteRead,
 	place: UnitPlace,
 	editing: (family: FamilyGroup) => boolean
 ): NonEmptyReadonlyArray<LockSite> | undefined => {
-	const relation = site.read.relation
+	const relation = siteRead.read.relation
 	const keyed = unitKey(place)
 	const owners = (at.relations.get(relation)?.families ?? []).flatMap((family) =>
 		editing(family) ? ownerPlace(at, family) : []
@@ -1446,18 +1448,25 @@ const ownerHeldKey = (
 		if (union?.kind !== "union") {
 			return undefined
 		}
-		const [each, ...more] = mapNonEmpty(union.members, (member) =>
+		const each = mapNonEmpty(union.members, (member) =>
 			choice(mapNonEmpty(bys, (by, i) => (i === chosen ? member : by)))
 		)
-		return more.reduce<NonEmptyReadonlyArray<LockSite> | undefined>(
-			(all, next) => (all === undefined || next === undefined ? undefined : [...all, ...next]),
-			each
-		)
+		const sites: Array<LockSite> = []
+		for (const memberSites of each) {
+			if (memberSites === undefined) {
+				return undefined
+			}
+			appendAll(sites, memberSites)
+		}
+		return isNonEmpty(sites) ? sites : undefined
 	}
 	return choice(
 		mapNonEmpty(place.fields, (f) => {
-			const by = fieldBinding(at, site.read, f.field) ?? sameRowBinding(at, reach, site, f.field)
-			return by === undefined ? undefined : { reads: site.reads, by, seen: new Set([site.read]) }
+			const by =
+				fieldBinding(at, siteRead.read, f.field) ?? sameRowBinding(at, reach, siteRead, f.field)
+			return by === undefined
+				? undefined
+				: { reads: siteRead.reads, by, seen: new Set([siteRead.read]) }
 		})
 	)
 }
@@ -1570,7 +1579,7 @@ const searchedSites = (
 			if (round.has(read)) {
 				continue
 			}
-			let open = false
+			const underWay = new Set<ReadFact>()
 			const site = siteOfLookup(at, reach, one.lookup, one.columns, (lookup, its) => {
 				const known = kept.get(lookup.read)
 				if (known !== undefined) {
@@ -1580,11 +1589,11 @@ const searchedSites = (
 					if (!searched.has(lookup.read)) {
 						searched.set(lookup.read, { lookup, columns: its })
 					}
-					open = true
+					underWay.add(lookup.read)
 				}
 				return atColumns(round.get(lookup.read), its)
 			})
-			if (!open) {
+			if (underWay.size === 0) {
 				decided.set(read, site)
 			} else if (site !== undefined) {
 				cut.set(read, site)
@@ -1630,7 +1639,7 @@ const siteOfLookup = (
 				keyFields.has(b.field) && place !== undefined
 					? { kind: "unit", unit: place.unit }
 					: undefined
-			const sources = keyValues(at, reach, lookup.reads, b.by, under, within, sitesOf)
+			const sources = keyValues(reach, lookup.reads, b.by, under, within, sitesOf)
 			return sources === undefined ? [] : [{ field: b.field, sources }]
 		})
 		const declared =
@@ -1951,7 +1960,9 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 		for (const w of s.writes) {
 			writtenIn.set(w, statement)
 			/** Its rows' place: its own unit's, else its family owner's (ownerPlaces), under which every write of a
-			 * member at a group writes the owner there, exclusively, so the member's rows there change under it alone. */
+			 * member at a group writes the owner there, exclusively, so the member's rows there change under it alone.
+			 * None outside every declared unit, where an insert takes no lock of its own, its key's unique or exclusion
+			 * index arbitrating it, and an update or a delete changes rows no unit holds. */
 			const place = at.units.get(w.relation) ?? ownerPlaces(at, w.relation)[0]
 			if (!at.relations.has(w.relation)) {
 				faults.push({ kind: "facts", statement, relation: w.relation })
@@ -1966,7 +1977,8 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			 * arbitration's occupant an upsert changes. An insert whose row binds no group key, or a write whose reads bind
 			 * none, is a fault.
 			 */
-			for (const grouped of groupPlaces(at, w.relation)) {
+			const groupedPlaces = groupPlaces(at, w.relation)
+			for (const grouped of groupedPlaces) {
 				const made = w.op === "insert" ? madeKey(statement, w, grouped) : undefined
 				const reads =
 					made === undefined || at.changed.has(w.relation)
@@ -2022,8 +2034,6 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 				continue
 			}
 			if (place === undefined) {
-				/** An insert outside every declared unit takes no lock of its own, its key's unique or exclusion index
-				 * arbitrating it; an update or a delete there changes rows no unit holds. */
 				if (w.op !== "insert") {
 					faults.push({
 						kind: w.op === "update" ? "update" : "delete",
@@ -2119,7 +2129,9 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 	 * binds (keyOf); else the group fields of the row it finds, a held lookup of its own (lookupSite); else, each choice
 	 * of the keys it binds at its own unit's place (ownerHeldKey), the owner's unit where the row is a held lookup's
 	 * under it, or the group fields of the row at a key the call holds the member's own unit at, read under that unit
-	 * (KeySite `held`), which every mover of the row holds. None where some choice holds neither.
+	 * (KeySite `held`), which every mover of the row holds. None where some choice holds neither. A read of the owner
+	 * data, the columns the family alone writes, borrows the owner's unit shared there whatever unit the member sits in:
+	 * holding the member's own unit is not enough, since a shift of its family writes them under the owner's unit alone.
 	 */
 	const ownerDataSites = (
 		p: PlacedRead,
@@ -2171,9 +2183,6 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 		if (findsKeptRows(member, at, p)) {
 			continue
 		}
-		/** A read of its family's owner data, the columns the family alone writes, borrows the owner's unit shared at its
-		 * rows' group, whatever unit the member sits in: holding the member's own unit is not enough, since a shift of its
-		 * family writes them under the owner's unit alone (ownerHeldKey). */
 		if (
 			!p.read.own &&
 			p.seal.kind !== "unwritten" &&
@@ -2257,13 +2266,13 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 		if (sealed(p.seal) || ownerArbitrated(p)) {
 			continue
 		}
-		/** An immutable fact needs no borrow, the gate judging it (gateFaults), but where its group's lock holds it, which
-		 * every write of its rows there borrows exclusively since another read needs it (groupPlaces), the call borrows the
-		 * lock shared there and the fact is held: no row of it appears there while the call runs. */
 		if (immutableFact(p)) {
 			if (!p.read.own) {
 				facts.add(p.read.relation)
 			}
+			/** An immutable fact needs no borrow, the gate judging it (gateFaults), but where its group's lock holds it,
+			 * which every write of its rows there borrows exclusively since another read needs it (groupPlaces), the call
+			 * borrows the lock shared there and the fact is held: no row of it appears there while the call runs. */
 			const held = p.read.own ? undefined : ownerHeld(p, groupPlaces(at, p.read.relation))
 			if (held !== undefined) {
 				for (const site of held.sites) {
@@ -2365,8 +2374,8 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			return true
 		}
 		for (const { group, place } of referencedGroups(at, o.relation)) {
-			const through = tied(place)
-			if (through !== undefined && isNonEmpty(sitesAt(through))) {
+			const referenced = tied(place)
+			if (referenced !== undefined && isNonEmpty(sitesAt(referenced))) {
 				groups.set(groupReadText(group), group)
 			}
 		}

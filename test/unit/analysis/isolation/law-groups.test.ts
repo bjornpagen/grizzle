@@ -25,7 +25,16 @@ import { type Case as PropertyCase, property } from "@bjornpagen/testing/propert
 import { Array as Arr, Effect } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4 } from "#compiler/public/fields.ts"
-import { contained, login, mutable, on, relation, role, schema, unit } from "#compiler/public/schema.ts"
+import {
+	contained,
+	login,
+	mutable,
+	on,
+	relation,
+	role,
+	schema,
+	unit
+} from "#compiler/public/schema.ts"
 import { workload } from "#compiler/public/workload.ts"
 import { changeLogin, compiledMembers } from "#test/support/change-login.ts"
 
@@ -117,11 +126,16 @@ export const aLawOverTheRowsReferencingTheWrittenRowIsHeldExactlyWhereEveryWrite
 						(b) => `${b.lock.kind === "unit" ? b.lock.unit : b.lock.relation} ${b.mode}`
 					)
 				)
-				assert.deepEqual(borrows, ["Id exclusive"], "the judged member borrows Item's unit at its id")
+				assert.deepEqual(
+					borrows,
+					["Id exclusive"],
+					"the judged member borrows Item's unit at its id"
+				)
 				const refGroups = Arr.flatMap(judged, (m) =>
 					Arr.map(
 						m.entry.compiled.locks.groups,
-						(g) => `${g.child}(${Arr.join(g.fields, ",")}) -> ${g.relation}(${Arr.join(g.columns, ",")})`
+						(g) =>
+							`${g.child}(${Arr.join(g.fields, ",")}) -> ${g.relation}(${Arr.join(g.columns, ",")})`
 					)
 				)
 				assert.deepEqual(
@@ -144,8 +158,8 @@ export const aLawOverTheRowsReferencingTheWrittenRowIsHeldExactlyWhereEveryWrite
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\t\t...(facts?.containments ?? []).map(\n",
-				replacement: "\t\t...(facts?.containments ?? []).slice(0, 0).map(\n",
+				original: "\t\t...(facts?.containments ?? []).map((c): Reference => ({\n",
+				replacement: "\t\t...(facts?.containments ?? []).slice(0, 0).map((c): Reference => ({\n",
 				why: "A containment the judge checks at COMMIT read as no reference: Refs at an Item, which no foreign key installs, are no group, so a put of an Item faults on Ref ⊆ Item."
 			}
 		]

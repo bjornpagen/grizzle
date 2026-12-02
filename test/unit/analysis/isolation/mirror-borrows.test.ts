@@ -388,8 +388,8 @@ export const aMirrorsWriteBorrowsTheOthersUnitSharedAtTheKeyTheWrittenRowsFields
 		kills: [
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: '\t\t\ttake(unitKey(place).lock, "shared", site)\n\t\t}\n\t\treturn true\n',
-				replacement: "\t\t}\n\t\treturn true\n",
+				original: '\t\t\t\ttake(unitKey(own).lock, "shared", site)\n\t\t\t}\n\t\t\treturn true\n',
+				replacement: "\t\t\t}\n\t\t\treturn true\n",
 				why: "The law holds its other row without borrowing it: the judged call takes no lock the other row's writer meets, and a write of the other at :tie commits beside it unseen."
 			},
 			{

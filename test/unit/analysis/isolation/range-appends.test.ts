@@ -121,9 +121,9 @@ export const anInsertIntoARangePrimaryKeyOutsideEveryUnitIsAnAppendItsExclusionC
 			kills: [
 				{
 					file: "packages/engine/src/analysis/isolation/borrows.ts",
-					original: '\t\t\t\tif (w.op === "insert") {\n\t\t\t\t\tcontinue\n',
+					original: '\t\t\t\tif (w.op !== "insert") {\n',
 					replacement:
-						'\t\t\t\tif (w.op === "insert") {\n\t\t\t\t\tfaults.push({ kind: "update", statement, relation: w.relation })\n\t\t\t\t\tcontinue\n',
+						'\t\t\t\tif (w.op === "insert") {\n\t\t\t\t\tfaults.push({ kind: "update", statement, relation: w.relation })\n\t\t\t\t}\n\t\t\t\tif (w.op !== "insert") {\n',
 					why: "An insert into a relation outside every declared unit faults as one no borrow holds, as the `range` and `insert` faults did (census B11, grizzle-actor.test.ts's timekeeping Employment): the closed Slot's insert fails, though its key's exclusion constraint decides it."
 				}
 			]

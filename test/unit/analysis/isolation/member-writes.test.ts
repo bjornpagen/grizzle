@@ -237,8 +237,8 @@ export const aFamilyMemberOutsideEveryUnitIsWrittenUnderItsOwnersUnitAtItsGroup 
 		kills: [
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\t\tif (sealed(p.seal) || immutableFact(p) || ownerArbitrated(p)) {\n",
-				replacement: "\t\tif (sealed(p.seal) || immutableFact(p)) {\n",
+				original: "\t\tif (sealed(p.seal) || ownerArbitrated(p)) {\n",
+				replacement: "\t\tif (sealed(p.seal)) {\n",
 				why: "The probe of an append's key alone, of a member a role changes, faults `borrow` though the append is held at its group (contention.test.ts's family insert's arbiter probes at member): the append fails."
 			},
 			{
@@ -251,8 +251,8 @@ export const aFamilyMemberOutsideEveryUnitIsWrittenUnderItsOwnersUnitAtItsGroup 
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original:
-					"\t\tconst by = fieldBinding(at, site.read, f.field) ?? sameRowBinding(at, reach, site, f.field)\n",
-				replacement: "\t\tconst by = fieldBinding(at, site.read, f.field)\n",
+					"\t\t\tconst by = fieldBinding(at, site.read, f.field) ?? sameRowBinding(at, reach, site, f.field)\n",
+				replacement: "\t\t\tconst by = fieldBinding(at, site.read, f.field)\n",
 				why: "A read at a whole key bound to the row another read finds binds none of that row's other fields: the predecessor's update, found at the group, faults `key` and `borrow` (the family successor's update of contention.test.ts)."
 			}
 		]
