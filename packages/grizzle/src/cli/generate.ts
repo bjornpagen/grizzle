@@ -124,7 +124,7 @@ import {
 	spellingsOf,
 	type InstallBasis,
 	type PlanBasis,
-	type RealityReading
+	readingWithin
 } from "#compiler/plan/serve.ts"
 
 interface GenerateOptions {
@@ -393,15 +393,12 @@ const plannedLogins = Effect.fn("plannedLogins")(function* (
 	)
 	const options = { artifacts: configuredArtifacts }
 	/**
-	 * How every level below reads its relations: within the installation (engine analysis/schema.ts RealityReading
-	 * `within`), the configured schema's checked schema, the one its plan's artifacts and its served artifacts read, its
-	 * info, holding, canonical relation, definition and analysis of each relation, by reference, where each level
-	 * analyzed its whole chain again (metis at PIN 2: nine levels, about 60 MB of analysis each, the shared base's).
+	 * How every level below reads its relations: within the installation (engine physical/install/plan.ts
+	 * readingWithin), the configured schema's checked schema, the one its plan's artifacts and its served artifacts
+	 * read, its info, holding, canonical relation, definition and analysis of each relation, by reference, where each
+	 * level analyzed its whole chain again (metis at PIN 2: nine levels, about 60 MB of analysis each, the shared base's).
 	 */
-	const within: RealityReading = {
-		kind: "within",
-		installation: configuredArtifacts.derived.schema
-	}
+	const within = readingWithin(configuredArtifacts.derived.schema)
 	/**
 	 * Each distinct level below the configured schema's a login stands on, its basis built once from the first such
 	 * login's owned base, before the plan, and read by every login over the same level (sameLevel, the levels' content,
@@ -524,7 +521,9 @@ const plannedLogins = Effect.fn("plannedLogins")(function* (
 		}
 		const level = Arr.findFirst(below, (b) => sameLevel(b.content, l.login.base.content))
 		if (Option.isNone(level)) {
-			return defect(`the artifacts of login ${l.owned.name}'s level, a level its plan planned it over`)
+			return defect(
+				`the artifacts of login ${l.owned.name}'s level, a level its plan planned it over`
+			)
 		}
 		return level.value.artifacts
 	}

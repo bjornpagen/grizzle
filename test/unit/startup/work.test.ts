@@ -161,9 +161,9 @@ export const startupWorkReadsASchemasContentOnceCompilesItOncePerCommandNothingF
 			},
 			{
 				file: "packages/grizzle/src/cli/generate.ts",
-				original: "\t\t\treturn Effect.succeed(servedArtifacts)",
+				original: "\t\t\treturn servedArtifacts\n",
 				replacement:
-					'\t\t\treturn Effect.mapError(fromEngine(artifactsOver(basis, params)), refusedAt("workload"))',
+					"\t\t\tconst again = artifactsOver(basis, params)\n\t\t\treturn again.ok ? again.value : servedArtifacts\n",
 				why: "generate plans each login's served artifacts again over the basis at the configured level, where it reuses the installation's (cli/generate.ts plannedLogins); the count of plans fails."
 			}
 		]

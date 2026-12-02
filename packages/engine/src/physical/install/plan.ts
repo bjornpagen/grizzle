@@ -320,11 +320,23 @@ export const basisOf = (
 		})
 	)
 
+/**
+ * How a level of an installation reads its relations within it (analysis/schema.ts RealityReading `within`): from
+ * `installation`, the installation's checked schema, which holds the info, holding, canonical relation, definition and
+ * analysis of each relation the level reads, by reference. The reading generate plans and serves each level below its
+ * configured schema over (planBasis `reading`, cli/generate.ts plannedLogins), named here so the shell, which reads no
+ * checked schema itself, holds one without naming the analysis's types.
+ */
+export const readingWithin = (installation: CheckedSchema): RealityReading => ({
+	kind: "within",
+	installation
+})
+
 /** The plan's basis of an installation of `owned` under its codes `codes`, its law model under `cycles`, its checked
  * schema read as `reading` says (analysis/schema.ts RealityReading: a level's within its installation, where generate
- * holds the installation's), each closed relation's constants named as `closed` records them and its text domains as
- * `textDomains` does: a Db's, from its snapshot, which packs no cell. Its compile ends here, so every unrepresentable
- * key its model met is refused here, all at once (core/canonical.ts settled). */
+ * holds the installation's, readingWithin), each closed relation's constants named as `closed` records them and its
+ * text domains as `textDomains` does: a Db's, from its snapshot, which packs no cell. Its compile ends here, so every
+ * unrepresentable key its model met is refused here, all at once (core/canonical.ts settled). */
 export const planBasis = (
 	owned: Owned,
 	codes: Codebook,

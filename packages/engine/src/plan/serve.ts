@@ -62,7 +62,8 @@ export {
 	type InstallBasis,
 	installBasis,
 	type PlanBasis,
-	planBasis
+	planBasis,
+	readingWithin
 } from "#compiler/physical/install/plan.ts"
 export { installationsOf } from "#compiler/schema/own.ts"
 export { footprintOf, type RoleProgram, servedImportsOf } from "#compiler/schema/reach.ts"
