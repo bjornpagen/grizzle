@@ -23,6 +23,7 @@ import {
 	TransportFailure
 } from "#adapter/errors/execution.ts"
 import {
+	type BatchRefused,
 	type CommitRefused,
 	type ConnectionLost,
 	type DriverFailure,
@@ -36,7 +37,10 @@ import {
 	applyOutcome,
 	type Classified,
 	classifyServerError,
-	type FailureOrigin
+	type FailureOrigin,
+	type HiddenOccupant,
+	hiddenOccupantAt,
+	hiddenOccupantRefusal
 } from "#adapter/outcomes/index.ts"
 import type { ExecutionInputs, HostParams } from "#adapter/reader/execution.ts"
 import { type ParamValues, relationStreams } from "#adapter/reader/params.ts"
@@ -51,6 +55,7 @@ import {
 	type PreparedStatement,
 	type Flight,
 	type FlightBatch,
+	type FlightsAnswer,
 	joinFlights,
 	nothingImmediate,
 	oneShotStatement,
@@ -412,14 +417,26 @@ const unmatchedKeyOf = (unmatched: Unmatched, outcomes: ReadonlyArray<BatchOutco
 /**
  * What a diagnosis's failure makes of its witness (unmatchedWitness): a refusal of its flight, its fence's or a
  * statement's, met a state another commit changed, `unreproduced`; a lost connection, an answer grizzle cannot read or
- * a session without pg_plan_advice fails the call as the write's own flight would.
+ * a session without pg_plan_advice fails the call as the write's own flight would (`diagnosedRefusal`).
  */
-const diagnosisFailure = (failure: FlightFailure): Effect.Effect<Witness, ApplyError> => {
+const diagnosisFailure = (failure: FlightFailure): Effect.Effect<Witness, ApplyError> =>
+	Effect.as(diagnosedRefusal(failure), unreproduced)
+
+/**
+ * The statement's refusal a diagnosis flight's failure is (unmatchedWitness, hiddenOccupant): a statement's, as the
+ * server reported it; none for its prologue's or its fence's, which met a state another commit changed; a lost
+ * connection, an answer grizzle cannot read or a session without pg_plan_advice fails the call as the write's own
+ * flight would.
+ */
+const diagnosedRefusal = (
+	failure: FlightFailure
+): Effect.Effect<BatchRefused | undefined, ApplyError> => {
 	switch (failure._tag) {
 		case "BatchRefused":
+			return Effect.succeed(failure)
 		case "PrologueRefused":
 		case "StaleSnapshot":
-			return Effect.succeed(unreproduced)
+			return Effect.undefined
 		case "ConnectionLost":
 		case "DriverFailure":
 		case "UnreadableAnswer":
@@ -435,6 +452,60 @@ const diagnosisFailure = (failure: FlightFailure): Effect.Effect<Witness, ApplyE
 			)
 	}
 }
+
+/**
+ * A statement's refusal a hidden occupant's diagnosis flight met (hiddenOccupant): the server's report, the statement's
+ * origin in that flight, and how a refusal is judged there (witnessContext).
+ */
+interface Diagnosed {
+	readonly failure: ServerError
+	readonly origin: FailureOrigin
+	readonly context: WitnessContext
+}
+
+/**
+ * What a 42501 a hidden occupant may have raised means (outcomes hiddenOccupantAt): the write's statements were sent
+ * again by `diagnosis`, in a transaction of the write's frame that sends no SET CONSTRAINTS and ends ROLLBACK, as
+ * unmatchedWitness sends them, so their precheck reads at READ COMMITTED the facts committed since, the occupant among
+ * them, and nothing of the flight lasts. A refusal of its precheck by the key's law at the stratum the 42501 was raised
+ * in (outcomes hiddenOccupantRefusal) is the write's answer, `invariant-rejected` with that law and the precheck's
+ * witness, the key the write submitted: the outcome of the write run after the occupant's commit, which the borrow rules
+ * give every call of grizzle's. Anything else, a flight that commits nothing refused, another refusal, or the same 42501
+ * again, a privilege refusal, leaves the write's own report `unconfirmed`, an ExecutionFailure.
+ */
+const hiddenOccupant = <R>(
+	hidden: HiddenOccupant,
+	diagnosis: Effect.Effect<Diagnosed | undefined, ApplyError>,
+	unconfirmed: Effect.Effect<ApplyOutcome<R>, ApplyError>
+): Effect.Effect<ApplyOutcome<R>, ApplyError> =>
+	Effect.flatMap(diagnosis, (diagnosed) => {
+		const refusal =
+			diagnosed === undefined
+				? undefined
+				: hiddenOccupantRefusal(
+						hidden,
+						classifyServerError(diagnosed.failure, {
+							...diagnosed.context,
+							origin: diagnosed.origin
+						}),
+						diagnosed.origin
+					)
+		return refusal === undefined ? unconfirmed : outcomeOf<R>(refusal)
+	})
+
+/**
+ * The hidden occupant `failure` at `sent[index]` may be, where its flight sent `sent` (outcomes hiddenOccupantAt): the
+ * steps the flight sent before it read for its stratum's precheck.
+ */
+const hiddenAt = (
+	failure: BatchRefused,
+	sent: ReadonlyArray<SentStatement>
+): HiddenOccupant | undefined =>
+	hiddenOccupantAt(
+		failure.failure,
+		statementOrigin(sent, failure.index),
+		Arr.map(Arr.take(sent, failure.index), (one) => one.statement.step)
+	)
 
 /** The key a witness query's one row names (write/unmatched.ts), its DETAIL as the installation's encoding reads it. */
 const unmatchedKey = (unmatched: Unmatched, detail: OutputText): Witness => {
@@ -625,7 +696,35 @@ export const runWrite = <R>(
 		if (Result.isFailure(ran)) {
 			const failure = ran.failure
 			if (failure._tag !== "CommitRefused") {
-				return yield* flightFailure<R>(failure, sent, context)
+				const unconfirmed = flightFailure<R>(failure, sent, context)
+				const hidden = failure._tag === "BatchRefused" ? hiddenAt(failure, sent) : undefined
+				return yield* hidden === undefined
+					? unconfirmed
+					: hiddenOccupant<R>(
+							hidden,
+							Effect.flatMap(
+								Effect.result(
+									runFramed(
+										session,
+										{ ...frame, immediate: nothingImmediate, end: "ROLLBACK" },
+										writes.statements
+									)
+								),
+								(again) =>
+									Result.isSuccess(again)
+										? Effect.undefined
+										: Effect.map(diagnosedRefusal(again.failure), (refused) =>
+												refused === undefined
+													? undefined
+													: {
+															failure: refused.failure,
+															origin: statementOrigin(sent, refused.index),
+															context
+														}
+											)
+							),
+							unconfirmed
+						)
 			}
 			const unmatched = entry.witness.unmatched(failure.failure)
 			return yield* commitRefusal<R>(
@@ -826,9 +925,18 @@ export const runWriteShares = <R>(
 			const failure = answer.failure
 			if (failure._tag !== "CommitRefused") {
 				const share = answer.at
-				return yield* share === undefined
-					? flightFailure<R>(failure, [], unshared)
-					: flightFailure<R>(failure, share.sent, witnessContext(entry, share.stated))
+				if (share === undefined) {
+					return yield* flightFailure<R>(failure, [], unshared)
+				}
+				const unconfirmed = flightFailure<R>(
+					failure,
+					share.sent,
+					witnessContext(entry, share.stated)
+				)
+				const hidden = failure._tag === "BatchRefused" ? hiddenAt(failure, share.sent) : undefined
+				return yield* hidden === undefined
+					? unconfirmed
+					: hiddenOccupant<R>(hidden, hiddenShares(session, frame, entry, drawn), unconfirmed)
 			}
 			const unmatched = entry.witness.unmatched(failure.failure)
 			return yield* commitRefusal<R>(
@@ -886,12 +994,52 @@ const shareFlights = (session: Session, entry: WriteEntry, drawn: SharedCall) =>
 }
 
 /**
+ * A call drawn in shares sent again for a diagnosis (unmatchedShares, hiddenShares): every share drawn again and sent
+ * as the call's were, in a transaction of `frame` that sends no SET CONSTRAINTS and ends ROLLBACK, `closing` its closing
+ * flight, so what the diagnosis reads is the state the write leaves, one share's facts held at a time, and nothing of
+ * it lasts. A share its host refuses now met a state another commit changed: none; a lost connection or an input
+ * refused fails the call as the write's own flights would.
+ */
+const sharesAgain = (
+	session: Session,
+	frame: Frame,
+	entry: WriteEntry,
+	drawn: SharedCall,
+	closing: ReadonlyArray<BatchStatement>
+): Effect.Effect<FlightsAnswer<SentShare> | undefined, ApplyError> =>
+	Effect.flatMap(
+		Effect.result(
+			runFramedFlights(
+				session,
+				{ ...frame, immediate: nothingImmediate, end: "ROLLBACK" },
+				shareFlights(session, entry, drawn),
+				() => undefined,
+				closing
+			)
+		),
+		(ran): Effect.Effect<FlightsAnswer<SentShare> | undefined, ApplyError> => {
+			if (Result.isSuccess(ran)) {
+				return Effect.succeed(ran.success)
+			}
+			const failure = ran.failure
+			switch (failure._tag) {
+				case "ShareRejected":
+					return Effect.undefined
+				case "ConnectionLost":
+					return Effect.fail(new TransportFailure({ reason: failure }))
+				case "EncodingFailure":
+				case "InputTooLarge":
+					return Effect.fail(inputApplyError(failure))
+			}
+		}
+	)
+
+/**
  * The witness of a COMMIT a deferred foreign key refused, for a call drawn in shares (runWriteShares): every share drawn
- * again and sent as the call's were, in a transaction of `frame` that sends no SET CONSTRAINTS and ends ROLLBACK, the
- * key's witness query its closing flight, so the query reads the state the write leaves, one share's facts held at a
- * time, and nothing of it lasts, as unmatchedWitness reads a whole call's: the write's SET CONSTRAINTS ... IMMEDIATE
- * would refuse the key again before the query read its row. A share its host refuses now, or a statement's refusal, met
- * a state another commit changed: `unreproduced`.
+ * again (sharesAgain), the key's witness query its closing flight, so the query reads the state the write leaves, as
+ * unmatchedWitness reads a whole call's: the write's SET CONSTRAINTS ... IMMEDIATE would refuse the key again before the
+ * query read its row. A share its host refuses now, or a statement's refusal, met a state another commit changed:
+ * `unreproduced`.
  */
 const unmatchedShares = (
 	session: Session,
@@ -901,31 +1049,43 @@ const unmatchedShares = (
 	unmatched: Unmatched
 ): Effect.Effect<Witness, ApplyError> =>
 	Effect.flatMap(
-		Effect.result(
-			runFramedFlights(
-				session,
-				{ ...frame, immediate: nothingImmediate, end: "ROLLBACK" },
-				shareFlights(session, entry, drawn),
-				() => undefined,
-				[oneShotStatement(unmatched.sql, [])]
-			)
-		),
-		(ran): Effect.Effect<Witness, ApplyError> => {
-			if (Result.isFailure(ran)) {
-				const failure = ran.failure
-				switch (failure._tag) {
-					case "ShareRejected":
-						return Effect.succeed(unreproduced)
-					case "ConnectionLost":
-						return Effect.fail(new TransportFailure({ reason: failure }))
-					case "EncodingFailure":
-					case "InputTooLarge":
-						return Effect.fail(inputApplyError(failure))
-				}
+		sharesAgain(session, frame, entry, drawn, [oneShotStatement(unmatched.sql, [])]),
+		(answer): Effect.Effect<Witness, ApplyError> => {
+			if (answer === undefined) {
+				return Effect.succeed(unreproduced)
 			}
-			const answer = ran.success
 			return answer.kind === "committed"
 				? Effect.succeed(unmatchedKeyOf(unmatched, answer.closing))
 				: diagnosisFailure(answer.failure)
+		}
+	)
+
+/**
+ * A hidden occupant's diagnosis for a call drawn in shares (hiddenOccupant): every share drawn again (sharesAgain), with
+ * no closing statement, and the statement's refusal it met, at its origin in its share's flight, judged over that
+ * share's stated rows, as runWriteShares judges a share's refusal.
+ */
+const hiddenShares = (
+	session: Session,
+	frame: Frame,
+	entry: WriteEntry,
+	drawn: SharedCall
+): Effect.Effect<Diagnosed | undefined, ApplyError> =>
+	Effect.flatMap(
+		sharesAgain(session, frame, entry, drawn, []),
+		(answer): Effect.Effect<Diagnosed | undefined, ApplyError> => {
+			if (answer === undefined || answer.kind === "committed") {
+				return Effect.undefined
+			}
+			const at = answer.at
+			return Effect.map(diagnosedRefusal(answer.failure), (refused) =>
+				refused === undefined || at === undefined
+					? undefined
+					: {
+							failure: refused.failure,
+							origin: statementOrigin(at.sent, refused.index),
+							context: witnessContext(entry, at.stated)
+						}
+			)
 		}
 	)

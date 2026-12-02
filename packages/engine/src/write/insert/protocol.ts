@@ -279,11 +279,12 @@ const payloadOf = (shape: InsertShape): ReadonlyArray<LawField> => {
  * read of that key (program/isolation/extract.ts). The precheck refuses, on its key's
  * law, a fact outside the entry at a requested key that its snapshot holds; the borrow rules hold that key against
  * every other call from the precheck to COMMIT (analysis/isolation/borrows.ts), or generate refuses the write, so the
- * INSERT meets no fact the precheck did not read. The variant is chosen by relation and
- * member shape alone (`shapeOf`), the
- * payload being every field the facts state beside the key (input.ts inputStated): the caller's, and a nested owner's
- * sequences' counts and ends, which its facts state with the members they nest, so an owner inserted again with
- * another sequence differs:
+ * INSERT meets no fact the precheck did not read but one a direct writer, which takes no borrow, committed after the
+ * precheck's snapshot: row security refuses the DO SELECT that reaches it with a 42501, which the adapter reads as the
+ * key law's refusal the precheck gives that fact (packages/grizzle/src/adapter/outcomes hiddenOccupantAt). The variant
+ * is chosen by relation and member shape alone (`shapeOf`), the payload being every field the facts state beside the
+ * key (input.ts inputStated): the caller's, and a nested owner's sequences' counts and ends, which its facts state with
+ * the members they nest, so an owner inserted again with another sequence differs:
  *
  * - Facts with a payload: ON CONFLICT (the key) DO SELECT, as above.
  * - A family owner, and the insert half of a put whose UPDATE wrote every stored occupant it keeps (statement.ts

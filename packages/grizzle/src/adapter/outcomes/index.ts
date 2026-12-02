@@ -40,8 +40,12 @@ import { outcomeKind, sqlstates } from "#compiler/plan/runtime.ts"
  *   is `outside-world` for the entry it names; 40Z01 with an `a` DETAIL, a concurrent change the statement met, is the
  *   TransientFailure of the reason it names (LookupMoved, PutTargetConflict). The installation's violation classifier
  *   converts them (packages/grizzle/src/adapter/witness). A query entry's precheck raises a key a fact outside the entry holds the same
- *   way, on that key's law at the submitted key (write/entry/precheck.ts), so an insert through an entry meets no fact
- *   its role cannot see: a 42501 there is a privilege refusal, an ExecutionFailure like any other.
+ *   way, on that key's law at the submitted key (write/entry/precheck.ts), and the borrow rules hold that key against
+ *   every other call from the precheck to COMMIT, so an insert through an entry meets no fact its role cannot see but
+ *   one a direct writer, which takes no borrow, committed after the precheck's snapshot: its arbiter's DO SELECT
+ *   reaches that fact, which row security refuses with a 42501, and the write's diagnosis flight reads the fact at the
+ *   precheck, the key's law's refusal (`hiddenOccupantAt`, apply/run.ts hiddenOccupant). Any other 42501 is a privilege
+ *   refusal, an ExecutionFailure like any other.
  * - SQLSTATEs (errors/execution.ts deadlockRefusal, `unseenOccupantRefusal`): 40P01 is a TransientFailure Deadlock; no
  *   transaction runs SERIALIZABLE, so none meets 40001; and a 23505 or 23P01 an insert's INSERT raises at an object its
  *   statement gates it on is a TransientFailure UnseenOccupant, a fact committed after the statement's snapshot. Every
@@ -326,6 +330,89 @@ export const classifyServerError = (failure: ServerError, context: ClassifyConte
 				})
 			}
 	}
+}
+
+/**
+ * Where a write's INSERT may have met a fact its role cannot see (`hiddenOccupantAt`): the stratum of the statement
+ * that raised it, and the relations its arbitrated inserts write.
+ */
+export interface HiddenOccupant {
+	readonly stratum: Extract<WriteStep, { readonly kind: "check" }>["stratum"]
+	readonly relations: Arr.NonEmptyReadonlyArray<
+		Extract<WriteStep, { readonly kind: "write" }>["relation"]
+	>
+}
+
+/**
+ * Whether the server's report `failure`, raised by the statement at `origin` with the steps `before` sent ahead of it
+ * in its flight, may be a hidden occupant's refusal, and where: a 42501 raised by a write or single statement that
+ * inserts through ON CONFLICT at its primary key DO SELECT (InsertResult `variant` protocol or pureSet,
+ * write/insert/protocol.ts), behind a query entry's precheck of its stratum.
+ *
+ * The precheck refuses, on its key's law, a fact outside its entry at a key the addition proposes that its snapshot
+ * holds, and the borrow rules hold that key against every other call from the precheck to COMMIT
+ * (analysis/isolation/borrows.ts), so no call of grizzle's commits a fact there in between. A direct writer takes no
+ * borrow: a fact it commits at the key after the precheck's snapshot is one the arbiter waits for and its DO SELECT
+ * then reaches, and row security refuses the DO SELECT where the role cannot see the fact, with a 42501 that names no
+ * table or constraint. Serially the precheck would have read that fact and refused the key's law. The report alone does
+ * not tell it from a privilege refusal of the statement, so the write's diagnosis flight decides
+ * (`hiddenOccupantRefusal`); undefined for any other report, origin or flight, which stays the classifier's.
+ */
+export const hiddenOccupantAt = (
+	failure: ServerError,
+	origin: FailureOrigin,
+	before: ReadonlyArray<WriteStep>
+): HiddenOccupant | undefined => {
+	if (failure.sqlstate !== sqlstates.insufficientPrivilege || origin.kind !== "statement") {
+		return undefined
+	}
+	const step = origin.step
+	if (step.kind !== "write" && step.kind !== "single") {
+		return undefined
+	}
+	const stratum = step.stratum
+	const relations = Arr.dedupe(
+		Arr.flatMap(resultsAt(origin), (r) =>
+			r.kind === "insert" && (r.variant === "protocol" || r.variant === "pureSet")
+				? [r.relation]
+				: []
+		)
+	)
+	return Arr.isReadonlyArrayNonEmpty(relations) &&
+		Arr.some(before, (s) => s.kind === "check" && s.stratum === stratum)
+		? { stratum, relations }
+		: undefined
+}
+
+/**
+ * The refusal a hidden occupant's diagnosis confirms (`hiddenOccupantAt`, apply/run.ts hiddenOccupant): `classified`,
+ * what the diagnosis flight, the write sent again in a transaction that ends ROLLBACK, was refused with at `origin`,
+ * where it is a query entry's precheck of `hidden`'s stratum refusing the primary-key law of a relation its arbitrated
+ * inserts write, every law it names: a fact outside the entry at a key the write proposes, which the write's arbiter
+ * met, the refusal the write and that fact run one after the other give. Undefined for any other refusal, the diagnosis
+ * met another state or the same 42501, a privilege refusal, which the write's report stays.
+ */
+export const hiddenOccupantRefusal = (
+	hidden: HiddenOccupant,
+	classified: Classified,
+	origin: FailureOrigin
+): Extract<Classified, { readonly kind: "rejected" }> | undefined => {
+	if (
+		classified.kind !== "rejected" ||
+		classified.refused.kind === "above" ||
+		origin.kind !== "statement" ||
+		origin.step.kind !== "check" ||
+		origin.step.stratum !== hidden.stratum
+	) {
+		return undefined
+	}
+	const relations: ReadonlyArray<string> = hidden.relations
+	return Arr.every(classified.refused.laws, (refused) => {
+		const law = refused.law
+		return law.kind === "primaryKey" && Arr.contains(relations, law.relation)
+	})
+		? classified
+		: undefined
 }
 
 /** The public counts of a WriteProgram's netted outcome: one entry per written relation, in code point order. */

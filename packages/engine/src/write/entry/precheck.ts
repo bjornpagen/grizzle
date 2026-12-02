@@ -229,7 +229,11 @@ const membershipOf = (
  * through the entry, so neither is a probe's answer. A row the statement then inserts meets no fact outside the entry
  * in the transaction's snapshot at any unique object: a unique violation the server still raises there is a fact a
  * concurrent transaction committed, which aborts the apply (insert/unique.ts), and a 42501 is no outcome of the write
- * but its failure.
+ * but its failure, but for one: a fact a direct writer, which takes no borrow, committed at a key the addition proposes
+ * after the check's snapshot, which the arbiter's DO SELECT reaches and row security refuses the role. The adapter
+ * sends the write again in a transaction that ends in ROLLBACK, where this check reads the fact and refuses the key's
+ * law, the refusal the two writes run one after the other give (packages/grizzle/src/adapter/outcomes
+ * hiddenOccupantAt).
  *
  * An addition into an entry whose fixed fields read a context the Db holds no fact of has every fact outside the world
  * (frontend OutsideWrite): its check refuses any row of its source, with no membership to evaluate, at the start of its

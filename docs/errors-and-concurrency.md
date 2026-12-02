@@ -628,7 +628,12 @@ workload of the login and run `grizzle generate`, which drafts the migration tha
 **Direct SQL.** A direct writer, psql included, writes READ COMMITTED, or at whatever level its session states:
 nothing refuses it for its level. It writes as a role, so it meets the role's grants and every law of the table, each
 a constraint PostgreSQL checks or a rule its judge holds at COMMIT, but it takes no unit borrow, so nothing orders it
-against a served call beyond the locks PostgreSQL itself takes.
+against a served call beyond the locks PostgreSQL itself takes. So a row it commits at a key a served insertion through
+a query entry proposes, after the entry's check read that key and found it free, is a row the insertion meets that its
+role cannot see, which row security refuses with 42501; grizzle then sends the write again in a transaction that ends
+in ROLLBACK, whose check reads that row, and the call is refused on the key's law, the refusal the two writes run one
+after the other give, as though the row had been there first. Where the second flight meets no such row, the call fails
+with the 42501.
 
 **Referencing content another role writes.** A ChangeSet that inserts rows referencing content another role maintains
 (an author edits questions, a learner's answer names a question) reads that content in its foreign key checks. Content
