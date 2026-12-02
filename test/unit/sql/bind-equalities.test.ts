@@ -133,14 +133,15 @@ export const everyEqualityOfAStoredTablesColumnsWithDrivingValuesBindsItsReadOrI
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: '\tconst side = keys === "keys" && schema === undefined ? computedSideOf(e, alias) : undefined\n',
+				original:
+					'\tconst side = keys === "keys" && schema === undefined ? computedSideOf(e, alias) : undefined\n',
 				replacement: "\tconst side = undefined\n",
 				why: "A computed key binds nothing: `t.a * 2 = s.k` is an equality no binding reads, the missed-index error, where an index of the expression serves the read."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\tconst key = keyNameOf(c.expr, alias, undefined, keys)\n",
-				replacement: '\t\tconst key = keyNameOf(c.expr, alias, undefined, "columns")\n',
+				original: "\t\tconst key = keyNameOf(c.expr, alias, table, undefined, keys)\n",
+				replacement: '\t\tconst key = keyNameOf(c.expr, alias, table, undefined, "columns")\n',
 				why: "A computed key's membership in a list binds nothing: `t.a * 2 IN (s.k, s.w)` is a membership no binding reads, the missed-index error, where an index of the expression serves it."
 			},
 			{

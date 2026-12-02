@@ -105,8 +105,8 @@ export const aCallSendsItsPrologueAStatementPerStratumAndAFillPerCarriedBinding 
 			},
 			{
 				file: "packages/engine/src/write/program/slot-carriers.ts",
-				original: '\t\tif (p.kind !== "own" || p.step.kind === "borrow") {\n\t\t\tcontinue\n',
-				replacement: '\t\tif (p.kind !== "own") {\n\t\t\tcontinue\n',
+				original: '\t\tif (p.kind === "readBack" || p.step.kind === "borrow") {\n\t\t\tcontinue\n',
+				replacement: '\t\tif (p.kind === "readBack") {\n\t\t\tcontinue\n',
 				why: "A borrow statement is a reader of the slots whose keys it borrows at: the one-stratum write's one member's facts, read by its borrow and its write, are staged into a carrier its flight fills first, a statement past its shape's."
 			}
 		]

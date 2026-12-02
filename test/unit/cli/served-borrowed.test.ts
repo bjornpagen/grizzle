@@ -320,8 +320,8 @@ export const everyServedWriteRunsReadCommittedWithTheBorrowsItsProofNamesAndNoth
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\t\t\t\t\t\t\t\t\t!held(i) &&\n",
-				replacement: "\t\t\t\t\t\t\t\t\tfalse &&\n",
+				original: "\t\t\t\t\t\t\t\t\t!held(i)\n",
+				replacement: "\t\t\t\t\t\t\t\t\tfalse\n",
 				why: "A law's witness row another call can make true unseen is never a fault: a ban inserted beside a write of a bar at its code is served with no borrow, where no borrow holds the bar's row, and the draft the borrow rules refuse is served."
 			},
 			{

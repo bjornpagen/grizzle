@@ -147,7 +147,7 @@ export const anInsertOrAPutInPlaceRacingADirectWriterAtACandidateKeyInsideItsPri
 		kills: [
 			{
 				file: "packages/engine/src/write/put/statement.ts",
-				original: '\t\t\tunseen: unseenAt(spec.relation.uniques, "gated")\n',
+				original: "\t\t\tunseen: unseenAt(spec.relation.uniques)\n",
 				replacement: "\t\t\tunseen: []\n",
 				why: "An upsert names no object its 23505 is an unseen occupant at: the apply waiting at col on the direct writer's seat is refused by col's law on its first try, where it meets the commit as one UnseenOccupant."
 			},

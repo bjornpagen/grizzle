@@ -91,15 +91,14 @@ export const aMemberWhoseKeyARowAnotherReadFindsHoldsBorrowsAtThatRowsFieldLearn
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original:
-					'\theldWithin(site).some((h) => h.under.kind === "unit" && h.under.unit === unit)\n',
+				original: "\theldWithin(site).some((h) => sameLock(h.under, lock))\n",
 				replacement: "\tfalse\n",
 				why: "A lookup read under the very unit it keys is a site: the buddy's score is read at a key held under Learner keying Learner, a cycle of one the lock order refuses for the whole installation (metis's student admitOwnEvents, its PlayerSession found at the clerk's person, keyed the event's Learner read until the earliest lookup was taken), where the rules leave the one read's key."
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\t\t\tconst unit = unitKey.has(b.field) ? place?.unit : undefined\n",
-				replacement: "\t\t\tconst unit = place?.unit\n",
+				original: "\t\t\t\tkeyFields.has(b.field) && place !== undefined\n",
+				replacement: "\t\t\t\tplace !== undefined\n",
 				why: "Every field of a held lookup's key, not its unit's key alone, is never found under the unit it is held under: the current stage's session, held under Learner at the child the call holds, is read at no stage the learner's Current row holds there, since Current is held under Learner too, so the package is read at the set of the learner's sessions, where the call holds Learner at the child before it reads either (948f1c07b's rule, which closed metis's cycle of held borrows at Assignment's child)."
 			},
 			{

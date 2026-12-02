@@ -290,9 +290,9 @@ export const aWritesParametersAdmittedBeforeItsStatementsAgainstPostgreSQL19APar
 			{
 				file: "packages/engine/src/write/program/admission.ts",
 				original:
-					"const sentWherever = (p: OwnPlaced, exposed: Needs): boolean => covers(sentWhereOf(p), exposed)",
+					"const sentWherever = (p: OwnFlight, exposed: Needs): boolean => covers(sentWhereOf(p), exposed)",
 				replacement:
-					'const sentWherever = (p: OwnPlaced, exposed: Needs): boolean => p.kind === "own" || covers(sentWhereOf(p), exposed)',
+					'const sentWherever = (p: OwnFlight, exposed: Needs): boolean => p.kind === "own" || p.kind === "unbound" || covers(sentWhereOf(p), exposed)',
 				why: "Every parameter rides the flight's first statement as its needs stand, sent only where the first stratum has items, and no statement is sent besides: guarded with none sends no statement, so a code outside Code is answered unchanged."
 			},
 			{

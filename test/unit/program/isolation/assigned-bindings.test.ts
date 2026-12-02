@@ -104,8 +104,8 @@ export const anUpdatesWriteBindsEachFieldItAssignsToWhatItsValueIsBoundTo = prop
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
 				original:
-					"\t\t\t\t\t(a) => [a.column, carriedBinding(a.value, scope, this.#statement.slotOf)] as const\n",
-				replacement: "\t\t\t\t\t(a) => [a.column, undefined] as const\n",
+					"\t\t\t\t\t\t: [[a.column, carriedBinding(a.value, scope, this.#statement.slotOf)] as const]\n",
+				replacement: "\t\t\t\t\t\t: [[a.column, undefined] as const]\n",
 				why: "An update's write binds no field it assigns, as before: the put of Visit assigning its site from the input faults `check` at Rota's unit (census B13); the property fails at every bound value."
 			},
 			{

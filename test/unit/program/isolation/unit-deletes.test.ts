@@ -74,9 +74,10 @@ export const aDeletionOfAUnitsRowsBorrowsItAtTheKeyItBindsAndFaultsWhereItBindsN
 		kills: [
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\t\t\tconst place = at.units.get(w.relation)\n",
+				original:
+					"\t\t\tconst place = at.units.get(w.relation) ?? ownerPlaces(at, w.relation)[0]\n",
 				replacement:
-					'\t\t\tconst place = w.op === "delete" ? undefined : at.units.get(w.relation)\n',
+					'\t\t\tconst place = w.op === "delete" ? undefined : (at.units.get(w.relation) ?? ownerPlaces(at, w.relation)[0])\n',
 				why: "A deletion is judged outside its relation's unit: Item's rows deleted at the unit's key borrow no lock of it and fault as a change outside every unit, and grizzle's own CLI tier's deletion of every item (world.ts `clear`, refused at main d13cb2ca) faults beside its key fault as a delete of no unit; the property fails."
 			}
 		]

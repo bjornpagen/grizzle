@@ -19,7 +19,12 @@ import { assert } from "@bjornpagen/testing/assert"
 import { boolean, element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
-import type { CteUse, ReadBinding, ReadFact, StatementFacts } from "#compiler/analysis/isolation/facts.ts"
+import type {
+	CteUse,
+	ReadBinding,
+	ReadFact,
+	StatementFacts
+} from "#compiler/analysis/isolation/facts.ts"
 import { memberFacts } from "#compiler/program/isolation/extract.ts"
 import type { Insert, OperandSelect } from "#compiler/sql/ast.ts"
 import {
@@ -184,8 +189,8 @@ export const anExceptsColumnCarriesItsLeftArmsBindingAndAnIntersectsAnyArms = pr
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
 				original:
-					"\t\t\t\t\t\treturn values.find((v) => callOf(v) !== undefined) ?? values.find((v) => v !== undefined)\n",
-				replacement: "\t\t\t\t\t\treturn values[0]\n",
+					"\t\t\t\t\t\t\tvalues.find((v) => callOf(v) !== undefined) ?? values.find((v) => v !== undefined)\n",
+				replacement: "\t\t\t\t\t\t\tvalues[0]\n",
 				why: "An INTERSECT's column binds as its first arm alone: r.c_id INTERSECT $3 binds R's id, where the call holds $3; the property fails."
 			}
 		]

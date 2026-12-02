@@ -72,7 +72,7 @@ export const aBooleanTermWhereAPredicateStandsIsTheDescriptionOfItsEqualityWithT
 			kills: [
 				{
 					file: "packages/engine/src/scalar/compute/term.ts",
-					original: "\t\t: booleanHolds(entry.expr, true)\n",
+					original: "\t\t: heldBoolean(entry, true)\n",
 					replacement: "\t\t: entry.expr\n",
 					why: "A rule's where, r.and and r.or hold a bare boolean, a second Description of the predicate, which no analysis reads as fixing the boolean and whose law identity and SQL differ from the equality's."
 				},

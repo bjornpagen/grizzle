@@ -67,7 +67,7 @@ export const aJoinOfAnItemAndAPutOfItsOwnersCopiedValueRacedInEveryInterleavingR
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original:
-					'\t\t\t\tfor (const site of key.sites) {\n\t\t\t\t\ttake(place.unit, "shared", site)\n\t\t\t\t}\n',
+					'\t\t\t\tfor (const site of key.sites) {\n\t\t\t\t\ttake(unitKey(place).lock, "shared", site)\n\t\t\t\t}\n',
 				replacement: "",
 				why: "A read of a unit's rows at its key site borrows nothing: the joiner's probe of the Owner whose value it copies holds no shared borrow of the Owner's unit, so a put of the Owner commits between the probe and the join, an Item holding its Owner's old value, which no serial order of the two leaves."
 			}

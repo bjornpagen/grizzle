@@ -256,8 +256,7 @@ export const theClaimsOfACompilesRewritePipelineCostTheNodesItsPassesBuildAtMost
 		kills: [
 			{
 				file: "packages/engine/src/logical/annotate.ts",
-				original:
-					"\t\tconst self = own(node)\n\t\tif (self !== undefined) {\n\t\t\treturn self\n\t\t}\n\t\tconst entry = entryOf(state, node)\n",
+				original: "\t\tconst entry = entryOf(state, node)\n",
 				replacement: "\t\tconst entry = undefined\n",
 				why: "An analysis reads nothing an earlier analysis of the compile annotated, so every pass that rebuilt the DAG annotates its output whole, the nodes no pass touched among them."
 			}

@@ -104,24 +104,24 @@ export const aStoredRelationKeptByItsDeltaProgramEqualsItsDefinitionAfterEveryCo
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: '\t\t\t\t\t\treturn [partCall("lost", unitBody(loss))]',
+				original: '\t\t\t\t\t\treturn partCall("lost", unitBody(loss))',
 				replacement:
-					'\t\t\t\t\t\treturn [partCall("lost", ((a) => ({ by: a.by, body: a.body.slice(1) }))(unitBody(loss)))]',
+					'\t\t\t\t\t\treturn partCall("lost", ((a) => ({ ...a, statements: a.statements.slice(1) }))(unitBody(loss)))',
 				why: "A monotone form deletes nothing at the units the rows a write removes touch, only inserting what they derive: a data step's delete of a visit leaves its pairs in Pairs' table."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: '\t\t\t\t\t\treturn [partCall("lost", checkedBody(loss))]',
+				original: '\t\t\t\t\t\treturn partCall("lost", checkedBody(loss))',
 				replacement:
-					'\t\t\t\t\t\treturn [partCall("lost", ((a) => ({ by: a.by, body: a.body.map((s): PlStatement => ({ kind: "if", branches: [{ condition: lit.bool(false), body: [s] }], else: [] })) }))(checkedBody(loss)))]',
+					'\t\t\t\t\t\treturn partCall("lost", ((a) => ({ ...a, statements: a.statements.map((s): PlStatement => ({ kind: "if", branches: [{ condition: lit.bool(false), body: [s] }], else: [] })) }))(checkedBody(loss)))',
 				why: "A checked form deletes nothing, its DELETE never run: an end inserted under a standing visit withdraws Standing's fact of the visit, which its table keeps."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
 				original:
-					'\t\t\treturn appendNonEmpty(\n\t\t\t\tlost,\n\t\t\t\tpartCall("gained", {\n\t\t\t\t\tby: deltaRequester,\n\t\t\t\t\tbody: { declare: [], body: [inserting(gained.statement, headingOf(gained))] }\n\t\t\t\t})\n\t\t\t)\n',
+					'\t\t\treturn [\n\t\t\t\t...lost,\n\t\t\t\t...partCall("gained", {\n\t\t\t\t\tby: deltaRequester,\n\t\t\t\t\tdeclare: [],\n\t\t\t\t\tstatements: gained.empty ? [] : [inserting(gained.statement, headingOf(gained))]\n\t\t\t\t})\n\t\t\t]\n',
 				replacement:
-					'\t\t\treturn [\n\t\t\t\tpartCall("gained", {\n\t\t\t\t\tby: deltaRequester,\n\t\t\t\t\tbody: { declare: [], body: [inserting(gained.statement, headingOf(gained))] }\n\t\t\t\t}),\n\t\t\t\t...lost\n\t\t\t]\n',
+					'\t\t\treturn [\n\t\t\t\t...partCall("gained", {\n\t\t\t\t\tby: deltaRequester,\n\t\t\t\t\tdeclare: [],\n\t\t\t\t\tstatements: gained.empty ? [] : [inserting(gained.statement, headingOf(gained))]\n\t\t\t\t}),\n\t\t\t\t...lost\n\t\t\t]\n',
 				why: "A delta form's gain runs before its removal: a fact the write changed at one key of the stored relation meets the withdrawn fact still standing there, its insert a conflict on the key that inserts nothing, and the removal then deletes the withdrawn fact, the relation left without the fact its definition gives (the kept case)."
 			},
 			{

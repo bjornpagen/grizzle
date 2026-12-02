@@ -207,8 +207,8 @@ export const eachLookupIsSearchedOnceHoweverManyCutPathsReachIt = property.exhau
 	kills: [
 		{
 			file: "packages/engine/src/analysis/isolation/borrows.ts",
-			original: "\tif (found !== undefined && found.cut.every((r) => seen.has(r))) {\n",
-			replacement: "\tif (found !== undefined && found.cut.length === 0) {\n",
+			original: "\tif (found?.cut.every((r) => seen.has(r)) === true) {\n",
+			replacement: "\tif (found?.cut.length === 0) {\n",
 			why: "A none kept only where its search was cut at no read of its path, as the cut counter kept: every level read is cut at Head, so each is searched again by every path to it, Head's search with them; the count fails."
 		}
 	]

@@ -129,8 +129,9 @@ export const eachChildsWindowsAreTheStretchesOfItsStoredWindowsAndItsCommittedRe
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: '\t\t\t\ttake(place.unit, "exclusive", site)\n',
-				replacement: '\t\t\t\ttake(place.unit, w.op === "insert" ? "shared" : "exclusive", site)\n',
+				original: '\t\t\t\ttake(unitKey(place).lock, "exclusive", site)\n',
+				replacement:
+					'\t\t\t\ttake(unitKey(place).lock, w.op === "insert" ? "shared" : "exclusive", site)\n',
 				why: "An insertion borrows its unit shared: two marks of one window at one child run at once, the later one's statement reads under a snapshot that holds no row of the earlier, proposes its window, and meets the exclusion constraint's 23P01 once the earlier commits, where it is an exact repeat, and the property fails."
 			}
 		],

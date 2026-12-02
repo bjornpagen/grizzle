@@ -32,9 +32,8 @@ export const oneRefusalNamesEveryMemberTheBorrowRulesRefuseInLoginRoleAndMemberO
 		kills: [
 			{
 				file: "packages/engine/src/program/isolation/certification.ts",
-				original: "\t\t\t\t\t\trefused.push({ member: at, faults })\n",
-				replacement:
-					"\t\t\t\t\t\treturn Result.err(borrowRefused([{ member: at, faults }], servedWrites))\n",
+				original: "\tconst refused = refusedMembers(entries)\n",
+				replacement: "\tconst refused = refusedMembers(entries).slice(0, 1)\n",
 				why: "generate refuses the first member with a site no borrow proves alone, as before: a consumer meets one refused member per run, and the refusal of a shape with two or more members names one."
 			}
 		]

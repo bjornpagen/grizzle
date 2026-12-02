@@ -272,7 +272,7 @@ export const aFamilysMembersAreHeldAtTheirGroupUnderTheirOwnersUnitWhenReadThere
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original:
-					'\t\t\treturn key.kind === "site" ? [{ unit: owner.unit, sites: key.sites }] : []\n',
+					'\t\t\treturn key.kind === "site" ? [{ lock: owner.lock, sites: key.sites }] : []\n',
 				replacement: "\t\t\treturn []\n",
 				why: "A read of a family's members at their group binds no key of their own unit, a `key` fault, though every writer of a member there holds the owner's unit (test/pg/closed/absent.fixtures.ts: Member's ordered family's counted reads at owner)."
 			},
