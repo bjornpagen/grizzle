@@ -7,13 +7,13 @@
  * fence records before its statements, one per statement of it and one for its ledger rows, one per folder recorded
  * alone, then one drift check per schema, the record of its proofs where the folders changed what they prove, and the
  * release of its apply lock. The drift check alone is three flights: whether the ledger and the proofs exist, read off
- * the catalog, then one SERIALIZABLE transaction over two, the rows of the ledger and the proofs that exist apart in
+ * the catalog, then one REPEATABLE READ transaction over two, the rows of the ledger and the proofs that exist apart in
  * front of its reads of the installed catalog, then the replay of what no proof proves into a scratch schema, its
  * reads, and the ROLLBACK. No statement names a table the catalog does not hold, so the server refuses none, and a
  * first install logs no ERROR.
  *
  * - **Property:** each apply's round trips are exactly the steps its report says it ran, and each drift check run
- *   alone after it is three round trips, its transaction framed as one read-write SERIALIZABLE transaction that rolls
+ *   alone after it is three round trips, its transaction framed as one read-write REPEATABLE READ transaction that rolls
  *   back (frameOf, the frame's structure read off its simple queries), the session idle after it; and no backend
  *   ErrorResponse answers any statement of either, the absent ledger of a first install among them.
  * - **Oracle:** the flight model (stepsOf), the runner's documented steps restated over its own report.
@@ -135,6 +135,12 @@ export const flights = property.exhaust(finite(historyGen), {
 	box: "the shop's histories of one to three versions, each applied up to every split folder, then whole, then again",
 	kept: [],
 	kills: [
+		{
+			file: "packages/grizzle/src/adapter/admission/drift.ts",
+			original: '\taccess: "readWrite",\n\tsnapshot: "transaction",\n',
+			replacement: '\taccess: "readWrite",\n\tsnapshot: "statement",\n',
+			why: "The drift check runs READ COMMITTED, each of its reads of the catalog on a snapshot of its own, so a migration committed between two of them is read half: its frame names no REPEATABLE READ."
+		},
 		{
 			file: "packages/grizzle/src/adapter/migrate/apply.ts",
 			original: "\tconst answered = yield* Effect.mapError(",

@@ -146,7 +146,7 @@ export const admittedAlone = (tapped: Tapped, m: MigrationSession, target: Migra
 			frameOf(window),
 			{
 				kind: "framed",
-				isolation: "SERIALIZABLE",
+				isolation: "REPEATABLE READ",
 				access: "read write",
 				deferrable: false,
 				end: "rollback"
