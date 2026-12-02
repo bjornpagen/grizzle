@@ -250,6 +250,51 @@ const plainPlan: unknown = [
 	}
 ]
 
+/**
+ * a set join of doc and node by doc, node hashed whole on its inner side, under HASH_JOIN(n) (PostgreSQL 19.0, EXPLAIN
+ * (GENERIC_PLAN, COSTS OFF, PLAN_ADVICE, VERBOSE, RANGE_TABLE, FORMAT JSON), lane PHYS, on tables of the box's shape).
+ */
+const hashedPlan: unknown = [
+	{
+		Plan: {
+			"Node Type": "Hash Join",
+			Disabled: false,
+			"Hash Cond": "(d.doc = n.doc)",
+			Plans: [
+				{
+					"Node Type": "Seq Scan",
+					"Relation Name": "doc",
+					Alias: "d",
+					"Scan RTI": 1,
+					Disabled: false,
+					Filter: "(d.owner = $1)"
+				},
+				{
+					"Node Type": "Hash",
+					Disabled: false,
+					Plans: [
+						{
+							"Node Type": "Seq Scan",
+							"Relation Name": "node",
+							Alias: "n",
+							"Scan RTI": 2,
+							Disabled: false
+						}
+					]
+				}
+			]
+		},
+		"Supplied Plan Advice":
+			"SEQ_SCAN(d) /* matched */\nSEQ_SCAN(n) /* matched */\nJOIN_ORDER(d n) /* matched */\nHASH_JOIN(n) /* matched */\nNO_GATHER(d) /* matched */\nNO_GATHER(n) /* matched */\n",
+		"Generated Plan Advice": "JOIN_ORDER(d n)\nHASH_JOIN(n)\nSEQ_SCAN(d n)\nNO_GATHER(d n)",
+		"Range Table": [
+			{ RTI: 1, Alias: "d ()" },
+			{ RTI: 2, Alias: "n ()" },
+			{ RTI: 3, Eref: "unnamed_join (doc, owner, doc, f1, f2, v)" }
+		]
+	}
+]
+
 /** a correlated EXISTS (... LIMIT 1), flattened into a semi-join (PostgreSQL 19.0, EXPLAIN (GENERIC_PLAN, COSTS OFF, PLAN_ADVICE, VERBOSE, RANGE_TABLE, FORMAT JSON)). */
 const flattenedPlan: unknown = [
 	{
@@ -691,7 +736,11 @@ const catalogPlan: unknown = [
  * - `unadvised`: a flight that carried its advice to no transaction;
  * - `related`: the probe, its scan's filter an equality of two of the row's own columns, f2 = v, which a match binding
  *   one variable at two fields leaves and no index condition can hold: Law 2 admits it;
- * - `rechecked`: the same, its filter re-checking f2's binding beside it: Law 2 finds f2 in its filter.
+ * - `rechecked`: the same, its filter re-checking f2's binding beside it: Law 2 finds f2 in its filter;
+ * - `hashed`: doc and node joined by doc as a set join, node hashed whole on its inner side, in a keyed scope: a binding
+ *   lost to a set join, which the binder makes a probe (Law 2);
+ * - `filled`: the same plan in a whole scope, a data step's, whose reads are whole by design and joined by a hash:
+ *   Law 2 admits it.
  */
 export const adviceCases = [
 	"probe",
@@ -710,7 +759,9 @@ export const adviceCases = [
 	"catalog",
 	"unadvised",
 	"related",
-	"rechecked"
+	"rechecked",
+	"hashed",
+	"filled"
 ] as const
 
 export type AdviceCase = (typeof adviceCases)[number]
@@ -747,6 +798,7 @@ const flight = (
 ): LawScope => ({
 	label: "the flight",
 	sends: "every",
+	reading: "keyed",
 	advice,
 	aliases,
 	targets,
@@ -759,6 +811,15 @@ const flight = (
 
 const probeAdvice =
 	"JOIN_ORDER(d s) NESTED_LOOP_PLAIN(s) SEQ_SCAN(d) INDEX_SCAN(n@s public.node_pkey) NO_GATHER(d s n@s)"
+
+const hashedAdvice = "JOIN_ORDER(d n) HASH_JOIN(n) SEQ_SCAN(d n) NO_GATHER(d n)"
+
+/** The set join's flight: doc and node joined by doc, neither read through an index. */
+const hashedFlight = flight(hashedAdvice, ["d", "n"], ["d", "n"], [], [], {
+	label: "the set join",
+	sql: "SELECT n.v FROM doc d CROSS JOIN node n WHERE n.doc = d.doc AND d.owner = $1",
+	params: 1
+})
 
 /** Each case's scope and the plans PostgreSQL made under it. */
 const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } = {
@@ -874,6 +935,7 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 		{
 			label: "the flight",
 			sends: "every",
+			reading: "keyed",
 			advice:
 				"INDEX_SCAN(r1 public.doc_pkey) NO_GATHER(r1) INDEX_SCAN(r1 public.node_pkey) NO_GATHER(r1)",
 			aliases: ["r1", "r1"],
@@ -909,6 +971,7 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 		{
 			label: "the flight",
 			sends: "every",
+			reading: "keyed",
 			advice:
 				"INDEX_SCAN(r1 public.doc_pkey) NO_GATHER(r1) SEQ_SCAN(r2) INDEX_SCAN(r3@r4 public.node_pkey) NO_GATHER(r2) NO_GATHER(r3@r4)",
 			aliases: ["r1", "r2", "r3", "r4"],
@@ -992,6 +1055,7 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 		{
 			label: "the flight",
 			sends: "every",
+			reading: "keyed",
 			advice:
 				"SEQ_SCAN(r1) INDEX_SCAN(v1@r4 public.node_doc_f1) INDEX_SCAN(v1@r6 public.node_pkey) NO_GATHER(r1 v1@r4 v1@r6)",
 			aliases: ["r1", "r4", "v1", "r6", "v1"],
@@ -1031,6 +1095,11 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 			catalog: ["r1"]
 		},
 		{ inForce: "", plans: [read(catalogPlan)] }
+	],
+	hashed: [hashedFlight, { inForce: hashedAdvice, plans: [read(hashedPlan)] }],
+	filled: [
+		{ ...hashedFlight, reading: "whole" },
+		{ inForce: hashedAdvice, plans: [read(hashedPlan)] }
 	],
 	unadvised: [
 		flight(

@@ -102,6 +102,7 @@ export const adviceAtLastStatement = (
 export const statementScope = (label: string, sql: string, set: string): LawScope => ({
 	label,
 	sends: "sent",
+	reading: "keyed",
 	advice: set,
 	aliases: [],
 	targets: [],
@@ -143,6 +144,7 @@ export const rowsScope = (
 ): LawScope => ({
 	label: "the runner's rows",
 	sends: "sent",
+	reading: "keyed",
 	advice: set,
 	aliases: [],
 	targets: [],

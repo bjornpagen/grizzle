@@ -87,7 +87,7 @@ import {
 import type { AnyContext, AnySchema } from "#compiler/public/schema.ts"
 import { printAdvice } from "#compiler/sql/advice.ts"
 import { type EmittedSql, nameKey, type ObjectName, transitionTables } from "#compiler/sql/ast.ts"
-import { type PlannedStatement, plannedOf } from "#compiler/sql/bind.ts"
+import { type BoundReads, type PlannedStatement, plannedOf } from "#compiler/sql/bind.ts"
 import type { IndexRef } from "#compiler/sql/index-ref.ts"
 import {
 	joinPlans,
@@ -883,11 +883,15 @@ export type ScopeSends = (typeof scopeSends)[number]
  * the view body's, stands at each level that reads it, its targets apart by their levels) and each level it named once
  * for each level; its reads, each by its target with the columns its index condition binds, a TID scan's its ctid; the
  * aliases of its reads of PostgreSQL's system catalogs (PlanScan `catalog`), which Law 1 and the budget leave to
- * PostgreSQL's costs; its statements; and its vehicle.
+ * PostgreSQL's costs; how its statements' reads were bound (`reading`, sql/bind.ts BoundReads): `keyed`, a flight's
+ * and a keyed routine's, each read of a second relation a probe by the row that binds it, or `whole`, a migration's
+ * data steps' and a data step's re-check routine's, every read whole or at the values it fixes and joined by a hash,
+ * O(n + m) where n probes cost n descents; its statements; and its vehicle.
  */
 export interface LawScope {
 	readonly label: string
 	readonly sends: ScopeSends
+	readonly reading: BoundReads["kind"]
 	readonly advice: string
 	readonly aliases: ReadonlyArray<string>
 	readonly targets: ReadonlyArray<string>
@@ -962,6 +966,7 @@ export const routineScopes = (installation: Installation): ReadonlyArray<LawScop
 					{
 						label: `the routine ${routine.fn.schema}.${routine.fn.name}`,
 						sends: "every",
+						reading: routine.reading,
 						advice: printAdvice(routine.plan),
 						...planFacts(routine.plan),
 						statements: [first, ...rest],
@@ -1042,6 +1047,7 @@ export const flightScope = (
 	return {
 		label,
 		sends: "every",
+		reading: "keyed",
 		advice: printAdvice(plan),
 		...planFacts(plan),
 		statements: Arr.map(sent, (s, at): ScopeStatement => ({
@@ -1115,6 +1121,7 @@ export const fileScope = (file: AdvisedFile, resolve: IndexResolver, set: string
 	return {
 		label: `the data steps of ${file.file.name}`,
 		sends: "every",
+		reading: "whole",
 		advice: printAdvice(plan),
 		...planFacts(plan),
 		statements: [first, ...rest],
@@ -1214,6 +1221,7 @@ export const callScope = (
 ): LawScope => ({
 	label,
 	sends,
+	reading: "keyed",
 	advice: printAdvice(plan),
 	...planFacts(plan),
 	statements,
@@ -1448,10 +1456,12 @@ const planIdentity = (scope: LawScope, planned: PlannedScope): ReadonlyArray<str
  * row's own columns, which no index condition can hold (a match binding one variable at two fields, one of them bound:
  * `bool = jsonb_insert` beside bool's membership), and none it binds is in a condition
  * a join of that statement pairs its sides by; and no join's filter equates a column of a stored read with another's, a
- * binding the statement's shape lost to a plain join, which the binder makes a probe, nor does a hash or merge join pair
- * a column of a stored read on its inner side with a column of its outer side, a binding lost to a set join (sql/bind.ts:
- * a stored table an earlier item binds is never a set join's inner, whether the equality is a Join Filter, a Hash Cond or
- * a Merge Cond).
+ * binding the statement's shape lost to a plain join, which the binder makes a probe, nor, in a keyed scope (LawScope
+ * `reading`), does a hash or merge join pair a column of a stored read on its inner side with a column of its outer
+ * side, a binding lost to a set join (sql/bind.ts: a stored table an earlier item binds is never a keyed binding's set
+ * join's inner, whether the equality is a Join Filter, a Hash Cond or a Merge Cond). A whole scope's set joins are its
+ * binding's by design: it reads each table whole, once, and joins by a hash, O(n + m), where a probe of each row costs
+ * n descents (sql/bind.ts BoundReads `whole`).
  */
 const binding = (scope: LawScope, planned: PlannedScope): ReadonlyArray<string> => {
 	const statements = Arr.map(planned.plans, (p) => [...lawNodes(p.root)])
@@ -1484,7 +1494,12 @@ const binding = (scope: LawScope, planned: PlannedScope): ReadonlyArray<string> 
 		)
 		const setJoined = Arr.flatMap(nodes, (n) => {
 			const [outer, inner] = n.children
-			if (outer === undefined || inner === undefined || !Arr.isReadonlyArrayNonEmpty(n.paired)) {
+			if (
+				scope.reading === "whole" ||
+				outer === undefined ||
+				inner === undefined ||
+				!Arr.isReadonlyArrayNonEmpty(n.paired)
+			) {
 				return []
 			}
 			const before = scannedUnder(outer, false)

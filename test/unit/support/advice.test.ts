@@ -17,10 +17,11 @@
  *   (Laws 2 and 3); none for a read of a system catalog, which grizzle carries nothing for; for a flight whose
  *   advice reached no transaction, a plan under no advice (Law 1); none for the probe beside an equality of two of its
  *   row's own columns, which no index condition holds, and for it re-checking a binding in its filter, the column in
- *   its filter (Law 2).
+ *   its filter (Law 2); for doc and node joined as a set join by a hash, node on its inner side, in a keyed scope, the
+ *   binding lost to it (Law 2), and none for the same plan in a whole scope, a data step's, joined by a hash by design.
  * - **Oracle:** the specification: each plan's problems, stated, from the measurements of e1 to e3 and lanes LAWS and
  *   LAWS2.
- * - **Box, exhausted:** the seventeen cases, the plain join's plan under two claims.
+ * - **Box, exhausted:** the nineteen cases, the plain join's plan under two claims, the set join's under two scopes.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -93,6 +94,10 @@ const expected: { readonly [C in AdviceCase]: ReadonlyArray<string> } = {
 	rechecked: [
 		"the flight: n@s.f2 is bound, read in its filter of its Index Scan of n using node_pkey"
 	],
+	hashed: [
+		"the flight: its Hash Join pairs d.doc = n.doc as a set join, a stored read on its inner side that its outer side binds, which no index condition holds"
+	],
+	filled: [],
 	unadvised: [
 		"the flight: its vehicle holds no INDEX_SCAN(r1 public.doc_pkey)",
 		"the flight: its vehicle holds no NO_GATHER(r1)",
@@ -118,7 +123,7 @@ export const theLawsFindExactlyTheFailuresOfEachMeasuredPlan = property.exhaust(
 		kind: "specification",
 		name: "each measured plan's problems under Laws 1 to 3, stated"
 	},
-	box: "the plans PostgreSQL 19.0 made for a probe, its mutants, a scope of two statements, a FROM-less EXISTS, a tuple-id target, a disabled scan, a whole view read at two levels, a catalog read, a flight under no advice, and the probe beside an equality of its row's own columns, alone and with its binding re-checked",
+	box: "the plans PostgreSQL 19.0 made for a probe, its mutants, a scope of two statements, a FROM-less EXISTS, a tuple-id target, a disabled scan, a whole view read at two levels, a catalog read, a flight under no advice, the probe beside an equality of its row's own columns, alone and with its binding re-checked, and a set join by a hash in a keyed scope and in a whole one",
 	kept: [],
 	kills: [
 		{
@@ -150,6 +155,18 @@ export const theLawsFindExactlyTheFailuresOfEachMeasuredPlan = property.exhaust(
 			original: "\t\treturn matchedIn.length === 1",
 			replacement: "\t\treturn matchedIn.length >= 1",
 			why: "An atom matched in two statements of its scope passes Law 3: an alias two statements share goes unseen there."
+		},
+		{
+			file: "test/support/advice.ts",
+			original: "\t\t\t\tscope.reading === \"whole\" ||\n",
+			replacement: "\t\t\t\tfalse ||\n",
+			why: "A whole scope's set joins held to a keyed binding's: a data step's join by a hash, its binding's by design, O(n + m), is refused as a binding lost to a set join (check-cost's data steps, X40)."
+		},
+		{
+			file: "test/support/advice.ts",
+			original: "(bound.has(a.alias) && before.has(b.alias)) || (bound.has(b.alias) && before.has(a.alias))",
+			replacement: "false",
+			why: "A hash join that hashes a stored read on its inner side by a column its outer side binds is read as no lost binding: a keyed read bound as a set join, the whole table hashed for each statement, passes Law 2."
 		},
 		{
 			file: "test/support/advice.ts",
