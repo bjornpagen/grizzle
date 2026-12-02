@@ -108,20 +108,14 @@ const holds = (c: Case, i: number): Expr =>
 
 /** ks AS (SELECT u.key FROM (<tagged arms>) AS u(key, tag) GROUP BY u.key HAVING <all held, none held>) */
 const keptOf = (c: Case): Cte => {
-	const [first, ...rest] = [...c.all, ...c.none].map((_, i) => taggedArm(i))
+	const arms = Arr.map(Arr.appendAll(c.all, c.none), (_, i) => taggedArm(i))
 	return cte(
 		"ks",
 		select({
 			...grouped(
 				core(
 					[targetAs(col("u", "key"), "key")],
-					[
-						derived(
-							namedQuery(operandSelect(operandUnionAll([first, ...rest])), ["key", "tag"]),
-							"u",
-							false
-						)
-					],
+					[derived(namedQuery(operandSelect(operandUnionAll(arms)), ["key", "tag"]), "u", false)],
 					undefined
 				),
 				[col("u", "key")]
@@ -138,7 +132,7 @@ const statementOf = (c: Case): Delete => ({
 	kind: "delete",
 	with: {
 		recursive: false,
-		ctes: [...Arr.map([...c.all, ...c.none], keysetOf), keptOf(c)]
+		ctes: Arr.append(Arr.map(Arr.appendAll(c.all, c.none), keysetOf), keptOf(c))
 	},
 	table: objectName("app", "w"),
 	alias: "d",
@@ -160,7 +154,7 @@ const expected = (c: Case): ReadonlyArray<string> => {
 }
 
 export const aKeysetsHavingCarriesWhatAKeptKeysetCarries = property.exhaust(
-	finite((g) => {
+	finite((g): Case => {
 		const roles = g.draw(
 			element(["all of one, none of one", "all of two", "all of two, none of one"] as const)
 		)
