@@ -12,7 +12,7 @@
  * login's change compile: one, whatever the roles.
  */
 
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, nonEmpty } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
@@ -50,8 +50,11 @@ const Notes = schema("NamesOnce", [Note], [])
 
 /** The login of `roles` roles, each inserting a Note from its parameters. */
 const loginOf = (roles: number) => {
-	const writers = Array.from({ length: roles }, (_, at) =>
-		role(Notes, `writer${String(at)}`, { Note }, { insert: ["Note"] })
+	const writers = nonEmpty(
+		Array.from({ length: roles }, (_, at) =>
+			role(Notes, `writer${String(at)}`, { Note }, { insert: ["Note"] })
+		),
+		"the login's roles"
 	)
 	return changeLogin(
 		login(Notes, "app", writers, {

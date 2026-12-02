@@ -257,6 +257,107 @@ interface ClassBound {
 type ColumnBound = Extract<BoundTo, { readonly kind: "column" }>
 
 /**
+ * A field of a read, by the read and the field, as the statement's bindings bind it (statementFacts `held`): the
+ * bindings the call holds that it is equal to (`held`, by their texts), its term over the nodes it reads, and the nodes
+ * that read it.
+ */
+interface HeldNode {
+	readonly body: Body
+	readonly read: TableFound<Arrival>
+	readonly field: string
+	held: ReadonlyMap<string, ReadBinding>
+	readonly users: Array<HeldNode>
+	term: HeldTerm | undefined
+}
+
+/**
+ * What a field is equal to: a binding the call holds (`value`), a node's bindings (`node`), each of several terms'
+ * (`any`), or a UNION of one binding of each arm's (`union`).
+ */
+type HeldTerm =
+	| { readonly kind: "value"; readonly value: ReadBinding }
+	| { readonly kind: "node"; readonly node: HeldNode }
+	| { readonly kind: "any"; readonly terms: ReadonlyArray<HeldTerm> }
+	| { readonly kind: "union"; readonly arms: ReadonlyArray<HeldTerm> }
+
+/** The bindings a term holds, by their texts (bindingText): a UNION's each choice of one of each arm's. */
+const termHeld = (t: HeldTerm): ReadonlyMap<string, ReadBinding> => {
+	switch (t.kind) {
+		case "value":
+			return new Map([[bindingText(t.value), t.value]])
+		case "node":
+			return t.node.held
+		case "any":
+			return new Map(t.terms.flatMap((term) => [...termHeld(term)]))
+		case "union": {
+			let choices: ReadonlyArray<ReadonlyArray<ReadBinding>> = [[]]
+			for (const arm of t.arms) {
+				const each = [...termHeld(arm).values()]
+				choices = choices.flatMap((chosen) => each.map((b) => [...chosen, b]))
+			}
+			return new Map(
+				choices.flatMap((chosen) => {
+					const made = unionBinding(chosen)
+					return made === undefined ? [] : [[bindingText(made), made] as const]
+				})
+			)
+		}
+	}
+}
+
+/** The binding of a UNION's column whose arms bind it to `members`: each member once, a union's members each, in their
+ * texts' order; the one member itself; none for none (ReadBinding `union`). */
+const unionBinding = (members: ReadonlyArray<ReadBinding>): ReadBinding | undefined => {
+	const [only, ...more] = [
+		...new Map(
+			members
+				.flatMap((m) => (m.kind === "union" ? m.members : [m]))
+				.map((m) => [bindingText(m), m] as const)
+		)
+	]
+		.toSorted(([a], [b]) => compareStrings(a, b))
+		.map(([, m]) => m)
+	return only === undefined
+		? undefined
+		: isNonEmpty(more)
+			? { kind: "union", members: [only, ...more] }
+			: only
+}
+
+/** The rank of a binding's kind in the order bindings are chosen by (leastBinding): what the call holds first. */
+const bindingRank: Readonly<Record<ReadBinding["kind"], number>> = {
+	param: 0,
+	context: 1,
+	input: 2,
+	constant: 3,
+	computed: 4,
+	union: 5,
+	placed: 6,
+	own: 7,
+	proposed: 8,
+	stored: 9
+}
+
+/**
+ * The least of `bindings` by their kind's rank, then their texts (bindingText): the one a field equal to each is bound
+ * to, whichever order the statement's equalities reached them in; none of none.
+ */
+const leastBinding = (bindings: Iterable<ReadBinding>): ReadBinding | undefined => {
+	let least: ReadBinding | undefined
+	for (const b of bindings) {
+		if (
+			least === undefined ||
+			bindingRank[b.kind] < bindingRank[least.kind] ||
+			(bindingRank[b.kind] === bindingRank[least.kind] &&
+				compareStrings(bindingText(b), bindingText(least)) < 0)
+		) {
+			least = b
+		}
+	}
+	return least
+}
+
+/**
  * What a column a read's conditions bind is bound to as the walk finds it: a binding the call holds or its own rows
  * carry (CallBinding); or a column of a stored table's source in scope, or one an own source carries up from such a
  * source its query reads, that is a field (`column`, by the field), which the body's facts resolve to that source's read
@@ -2829,39 +2930,186 @@ const statementFacts = (
 	const walk = new Walk<undefined>(statement, [])
 	walk.statement(sent)
 	const relation = (t: ObjectName): string => names.relationOf(t) ?? `?${printObjectName(t)}`
+	/** Each read's columns' bindings (bindingsOf), stated once per read. */
+	const boundOf = new Map<Found, ReadonlyArray<Bound>>()
+	const boundAt = (f: TableFound<Arrival>): ReadonlyArray<Bound> =>
+		boundOf.getOrInsertComputed(f, () =>
+			bindingsOf(f.alias, f.conditions, f.columns, names.generatedOf(relation(f.table)), slotOf)
+		)
+	/** The read of the same relation a read's `ctid = <another read's ctid>` names (identifiedFields), if `b` is that. */
+	const identifiedBy = (
+		body: Body,
+		rel: string,
+		b: Bound
+	): { readonly body: Body; readonly found: TableFound<Arrival> } | undefined => {
+		if (b.column !== rowIdentity || b.by.kind !== "column" || b.by.field !== rowIdentity) {
+			return undefined
+		}
+		const at = foundAt(body, b.by.of.at, b.by.via)
+		return at === undefined || at.found.kind === "opaque" || relation(at.found.table) !== rel
+			? undefined
+			: { body: at.body, found: at.found }
+	}
+	/** Whether a binding resolves to anything (`resolved`): what it resolves to aside, which `held` settles. */
+	const resolves = (body: Body, by: BoundTo | ClassBound): boolean => {
+		switch (by.kind) {
+			case "class":
+				return by.members.some((m) => resolves(body, m))
+			case "union":
+				return by.members.every((m) => resolves(body, m))
+			case "column":
+				return (
+					storedPlace(body, by.of.at, by.via) !== undefined ||
+					enclosingPlace(walk, by.of.at, by.via) !== undefined
+				)
+			case "param":
+			case "context":
+			case "input":
+			case "constant":
+			case "own":
+			case "proposed":
+			case "computed":
+			case "placed":
+				return true
+		}
+	}
+	/**
+	 * The bindings the call holds by itself (heldByCall) that each field of each read is equal to, a field of a read
+	 * being a node (HeldNode): the least fixpoint of the statement's equalities, so that what a field is bound to depends
+	 * on the statement alone, never on the path a resolution takes to it. A field is equal to what each of its read's
+	 * columns of that field is bound to (Bound), every member of a class each, every arm of a UNION together; where no
+	 * column of the read binds the field, to what a read of the same relation whose row its `ctid` names binds there
+	 * (identifiedFields). The nodes a field depends on are made as it is asked for, each once, and a node is evaluated
+	 * again only when one it reads grows, so the fixpoint costs O(nodes + edges) evaluations for each value a node can
+	 * hold.
+	 */
+	const nodes = new Map<Found, Map<string, HeldNode>>()
+	const fresh: Array<HeldNode> = []
+	const nodeAt = (body: Body, read: TableFound<Arrival>, field: string): HeldNode =>
+		nodes
+			.getOrInsertComputed(read, () => new Map())
+			.getOrInsertComputed(field, () => {
+				const made: HeldNode = { body, read, field, held: new Map(), users: [], term: undefined }
+				fresh.push(made)
+				return made
+			})
+	/** What a binding contributes to the field it binds: what the call holds of it, the fields it is equal to. */
+	const heldTerm = (body: Body, by: BoundTo | ClassBound): HeldTerm => {
+		switch (by.kind) {
+			case "class":
+				return { kind: "any", terms: by.members.map((m) => heldTerm(body, m)) }
+			case "union":
+				return { kind: "union", arms: by.members.map((m) => heldTerm(body, m)) }
+			case "column": {
+				const at = by.field === rowIdentity ? undefined : foundAt(body, by.of.at, by.via)
+				return at === undefined || at.found.kind === "opaque"
+					? { kind: "any", terms: [] }
+					: { kind: "node", node: nodeAt(at.body, at.found, by.field) }
+			}
+			case "param":
+			case "context":
+			case "input":
+			case "constant":
+			case "own":
+			case "proposed":
+			case "computed":
+			case "placed":
+				return { kind: "any", terms: heldByCall(by) ? [{ kind: "value", value: by }] : [] }
+		}
+	}
+	/** A node's term: its read's columns of its field, or, where none resolves, the reads its `ctid` names'. */
+	const termOf = (n: HeldNode): HeldTerm => {
+		const rel = relation(n.read.table)
+		const bound = boundAt(n.read)
+		const own = bound.filter(
+			(b) => names.fieldOf(rel, b.column) === n.field && resolves(n.body, b.by)
+		)
+		if (isNonEmpty(own)) {
+			return { kind: "any", terms: own.map((b) => heldTerm(n.body, b.by)) }
+		}
+		return {
+			kind: "any",
+			terms: bound.flatMap((b) => {
+				const at = identifiedBy(n.body, rel, b)
+				return at === undefined
+					? []
+					: [{ kind: "node", node: nodeAt(at.body, at.found, n.field) } satisfies HeldTerm]
+			})
+		}
+	}
+	/** The nodes a term reads. */
+	const readsOfTerm = (t: HeldTerm): ReadonlyArray<HeldNode> => {
+		switch (t.kind) {
+			case "value":
+				return []
+			case "node":
+				return [t.node]
+			case "any":
+				return t.terms.flatMap(readsOfTerm)
+			case "union":
+				return t.arms.flatMap(readsOfTerm)
+		}
+	}
+	/** Settles every node made since the last: each one's term, then the worklist to the fixpoint. */
+	const settle = (): void => {
+		const pending: Array<HeldNode> = []
+		for (let n = fresh.pop(); n !== undefined; n = fresh.pop()) {
+			const term = termOf(n)
+			n.term = term
+			for (const read of readsOfTerm(term)) {
+				read.users.push(n)
+			}
+			pending.push(n)
+		}
+		const queued = new Set(pending)
+		for (let n = pending.pop(); n !== undefined; n = pending.pop()) {
+			queued.delete(n)
+			const grown = evaluated(n)
+			if (grown.size > n.held.size) {
+				n.held = grown
+				for (const user of n.users) {
+					if (!queued.has(user)) {
+						queued.add(user)
+						pending.push(user)
+					}
+				}
+			}
+		}
+	}
+	/** The bindings a node's term holds over its nodes' bindings now. */
+	const evaluated = (n: HeldNode): ReadonlyMap<string, ReadBinding> =>
+		n.term === undefined ? defect("a node is evaluated once its term is made") : termHeld(n.term)
+	/** What the call holds of the field `field` of the read `read` finds, by text: none for its row's identity. */
+	const held = (
+		body: Body,
+		read: TableFound<Arrival>,
+		field: string
+	): ReadonlyMap<string, ReadBinding> => {
+		const n = nodeAt(body, read, field)
+		settle()
+		return n.held
+	}
 	/**
 	 * What a read's column is bound to as its body's facts state it (ReadBinding): a stored table's field resolved to its
 	 * source's read, among `body`'s or a query CTE's it reads, through the CTEs' sources it is carried up through
-	 * (storedPlace); none where no read of the body it reaches is that source's.
+	 * (storedPlace), as the least binding the call holds of that field (held, leastBinding) where it holds one; a class
+	 * to the least binding of its members' other than a stored field, else every stored field they are; none where no
+	 * read of the body it reaches is that source's.
 	 */
 	const resolved = (body: Body, by: BoundTo | ClassBound): ReadBinding | undefined => {
 		if (by.kind === "class") {
 			const each = by.members.flatMap((m) => resolved(body, m) ?? [])
-			const held = each.find((b) => b.kind !== "stored")
+			const least = leastBinding(each.filter((b) => b.kind !== "stored"))
 			const at = [
 				...new Map(
 					each.flatMap((b) => (b.kind === "stored" ? b.at : [])).map((f) => [JSON.stringify(f), f])
 				).values()
 			]
-			return held ?? (isNonEmpty(at) ? { kind: "stored", at } : undefined)
+			return least ?? (isNonEmpty(at) ? { kind: "stored", at } : undefined)
 		}
 		if (by.kind === "union") {
 			const each = by.members.map((m) => resolved(body, m))
-			const members = [
-				...new Map(
-					each
-						.flatMap((m) => (m === undefined ? [] : m.kind === "union" ? m.members : [m]))
-						.map((m) => [bindingText(m), m] as const)
-				)
-			]
-				.toSorted(([a], [b]) => compareStrings(a, b))
-				.map(([, m]) => m)
-			const [only, ...more] = members
-			return only === undefined || each.includes(undefined)
-				? undefined
-				: isNonEmpty(more)
-					? { kind: "union", members: [only, ...more] }
-					: only
+			return each.includes(undefined) ? undefined : unionBinding(each.flatMap((m) => m ?? []))
 		}
 		if (by.kind !== "column") {
 			return by
@@ -2877,55 +3125,14 @@ const statementFacts = (
 						at: [{ uses: outer.uses, read: outer.read, field: by.field }]
 					}
 		}
-		const held = foundField(body, by)
-		return held ?? { kind: "stored", at: [{ uses: place.uses, read: place.read, field: by.field }] }
-	}
-	/**
-	 * What the read of a stored source binds a field of its rows to, where the call holds that binding by itself
-	 * (heldByCall): every row the read finds holds that value there, so a column equal to the field is bound to it; none
-	 * for a field it binds otherwise or not at all, the row's identity, or a read whose own bindings lead back to a read
-	 * being resolved (`resolving`), two reads joined on each other's columns.
-	 */
-	const resolving = new Set<Found>()
-	/** The reads being resolved a resolution has found again on its own path, counted, so a resolution knows whether
-	 * its own did: one that found none is the read's whatever path reaches it, and is kept (`heldFields`). */
-	let cut = 0
-	/** Each read's columns' bindings (bindingsOf), stated once per read. */
-	const boundOf = new Map<Found, ReadonlyArray<Bound>>()
-	const boundAt = (f: Extract<Found, { readonly kind: "table" }>): ReadonlyArray<Bound> =>
-		boundOf.getOrInsertComputed(f, () =>
-			bindingsOf(f.alias, f.conditions, f.columns, names.generatedOf(relation(f.table)), slotOf)
-		)
-	/** Each read's field bindings the call holds by itself (foundField), by the read and the field, resolved once:
-	 * a read joined on a class of n others is resolved once, where each path to it resolved it again, n^depth. */
-	const heldFields = new Map<Found, Map<string, { readonly by: ReadBinding | undefined }>>()
-	const foundField = (
-		body: Body,
-		by: Extract<BoundTo, { readonly kind: "column" }>
-	): ReadBinding | undefined => {
 		const at = by.field === rowIdentity ? undefined : foundAt(body, by.of.at, by.via)
-		if (at === undefined || at.found.kind === "opaque") {
-			return undefined
-		}
-		const f = at.found
-		const kept = heldFields.get(f)?.get(by.field)
-		if (kept !== undefined) {
-			return kept.by
-		}
-		if (resolving.has(f)) {
-			cut += 1
-			return undefined
-		}
-		const before = cut
-		resolving.add(f)
-		const held = fields(at.body, relation(f.table), boundAt(f), false).find(
-			(b) => b.field === by.field && heldByCall(b.by)
-		)?.by
-		resolving.delete(f)
-		if (cut === before) {
-			heldFields.getOrInsertComputed(f, () => new Map()).set(by.field, { by: held })
-		}
-		return held
+		const least =
+			at === undefined || at.found.kind === "opaque"
+				? undefined
+				: leastBinding(held(at.body, at.found, by.field).values())
+		return (
+			least ?? { kind: "stored", at: [{ uses: place.uses, read: place.read, field: by.field }] }
+		)
 	}
 	/**
 	 * The fields of `rel` a read's bound columns are, each with what it is bound to, in `body` (resolved); none for a
@@ -2946,38 +3153,46 @@ const statementFacts = (
 			const by = resolved(body, b.by)
 			return field === undefined || by === undefined ? [] : [{ field, by }]
 		})
-		const identified = bound.flatMap((b) =>
-			b.column === rowIdentity ? identifiedFields(body, rel, b.by) : []
-		)
+		const identified = bound.flatMap((b) => {
+			const at = identifiedBy(body, rel, b)
+			return at === undefined ? [] : identifiedFields(at.body, at.found)
+		})
 		return [...own, ...identified.filter((i) => !own.some((o) => o.field === i.field))]
 	}
 	/**
-	 * A read's fields at `ctid = <the ctid of a row of the same table another read finds>`: that read's group, each field
-	 * bound as that read binds it where the call holds the binding by itself, a parameter's, a context's, an input's or a
-	 * constant. The ctid names exactly the row that read found (PostgreSQL 19 nodeTidscan.c TidListEval, one tuple per
-	 * TID), so the read reads that row or none, at that read's key; none for any other binding.
+	 * A read's fields at `ctid = <the ctid of a row of the same table another read `found` finds>`: each field that read
+	 * binds, by its name, bound to the least binding the call holds of it there (held), a parameter's, a context's, an
+	 * input's or a constant. The ctid names exactly the row that read found (PostgreSQL 19 nodeTidscan.c TidListEval, one
+	 * tuple per TID), so the read reads that row or none, at that read's key; none for any other binding.
 	 */
-	const identifiedFields = (
-		body: Body,
-		rel: string,
-		by: BoundTo | ClassBound
-	): ReadonlyArray<FieldBinding> => {
-		if (by.kind !== "column" || by.field !== rowIdentity) {
-			return []
+	const identifiedFields = (body: Body, found: TableFound<Arrival>): ReadonlyArray<FieldBinding> =>
+		[...namedFields(body, found)].toSorted(compareStrings).flatMap((field) => {
+			const least = leastBinding(held(body, found, field).values())
+			return least === undefined ? [] : [{ field, by: least }]
+		})
+	/** The fields a read binds: its columns' fields, and those of every read its `ctid` names, each so. */
+	const namedFields = (body: Body, found: TableFound<Arrival>): ReadonlySet<string> => {
+		const named = new Set<string>()
+		const seen = new Set<Found>()
+		const visit = (at: Body, read: TableFound<Arrival>): void => {
+			if (seen.has(read)) {
+				return
+			}
+			seen.add(read)
+			const rel = relation(read.table)
+			for (const b of boundAt(read)) {
+				const field = names.fieldOf(rel, b.column)
+				if (field !== undefined) {
+					named.add(field)
+				}
+				const next = identifiedBy(at, rel, b)
+				if (next !== undefined) {
+					visit(next.body, next.found)
+				}
+			}
 		}
-		const at = foundAt(body, by.of.at, by.via)
-		if (at === undefined || at.found.kind === "opaque" || relation(at.found.table) !== rel) {
-			return []
-		}
-		if (resolving.has(at.found)) {
-			cut += 1
-			return []
-		}
-		const f = at.found
-		resolving.add(f)
-		const held = fields(at.body, rel, boundAt(f), false).filter((b) => heldByCall(b.by))
-		resolving.delete(f)
-		return held
+		visit(body, found)
+		return named
 	}
 	/** The relations the statement's DML writes, which a probe of arbitrates. */
 	const writes = statement.sinks.flatMap((sink, at) =>

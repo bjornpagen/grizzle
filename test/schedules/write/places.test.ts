@@ -450,15 +450,9 @@ export const aDeleteOfAPlacesWholeGroupsDeletesTheirHeadsSoEachClearedGroupStamp
 			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
-				original: "\t\t\tb.column === rowIdentity ? identifiedFields(body, rel, b.by) : []\n",
-				replacement: "\t\t\t[]\n",
+				original: "\t\t\treturn at === undefined ? [] : identifiedFields(at.body, at.found)\n",
+				replacement: "\t\t\treturn []\n",
 				why: "A read at the ctid another read of its table found binds nothing: clearer.clear's DELETE of each Session at the ctid its lookup at the call's child and item found binds no key of unit Item, so generate refuses the role (BorrowRefused) and the rig never installs."
-			},
-			{
-				file: "packages/engine/src/program/isolation/extract.ts",
-				original: "\t\tconst held = foundField(body, by)\n",
-				replacement: "\t\tconst held = undefined\n",
-				why: "A column equal to a field another read binds to the call's parameter binds that read's row alone: clearer.clear's lookup of each Mark at its Session's child and item binds no key of unit Item, so generate refuses the role (BorrowRefused)."
 			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
