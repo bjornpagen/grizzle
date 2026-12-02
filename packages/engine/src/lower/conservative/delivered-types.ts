@@ -1,29 +1,30 @@
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import { fieldColumnType, type PhysicalNames } from "#compiler/ir/physical.ts"
-import type { RootedDag } from "#compiler/ir/rel.ts"
+import type { RelDag } from "#compiler/ir/rel.ts"
 import {
 	type Cte,
 	type Expr,
 	type FromSource,
 	nameKey,
 	type OperandBody,
+	type OperandSelect,
 	selectColumns,
 	type Select,
 	storedColumnKey,
 	type StoredColumnKey
 } from "#compiler/sql/ast.ts"
-import { sameTypeRef } from "#compiler/sql/build.ts"
+import { core, operandSelect, sameTypeRef, unitTargets } from "#compiler/sql/build.ts"
 import { inertVisitor, visitSelect } from "#compiler/sql/transform.ts"
 
 /**
- * The PostgreSQL type of every installed column a definition's DAG reads: each column of an ordinary relation's table,
+ * The PostgreSQL type of every installed column the nodes of `dag` read: each column of an ordinary relation's table,
  * and of a lower derived relation's stored table, at its field's column type (ir/physical.ts fieldColumnType). A table
  * column is created at that type, and a stored table's column is closed to it by its own definition
- * (definition.ts withColumnTypes).
+ * (physical/derived/definition.ts withColumnTypes).
  */
-const installedColumns = (
-	dag: RootedDag,
+export const installedColumns = (
+	dag: RelDag,
 	names: PhysicalNames
 ): ReadonlyMap<StoredColumnKey, TypeRef> => {
 	const out = new Map<StoredColumnKey, TypeRef>()
@@ -43,8 +44,8 @@ const installedColumns = (
 }
 
 /**
- * The PostgreSQL type a lowered definition delivers at each output position, where the statement fixes it, so a view
- * column already at its column type needs no cast to it.
+ * The PostgreSQL type a lowered query delivers at each output position, or an expression over its FROM items, where
+ * the statement fixes it, so a column already at its type needs no cast to it.
  *
  * The type follows PostgreSQL's own resolution, back through derived tables, CTEs, VALUES lists and set operation
  * arms: a typed literal, a typed placeholder or a cast is its type; a COLLATE keeps its operand's; an installed
@@ -62,7 +63,7 @@ class Delivered {
 	readonly #items = new Map<string, FromSource>()
 	readonly #ctes = new Map<string, Cte>()
 
-	constructor(query: Select, installed: ReadonlyMap<StoredColumnKey, TypeRef>) {
+	constructor(query: OperandSelect, installed: ReadonlyMap<StoredColumnKey, TypeRef>) {
 		this.#installed = installed
 		visitSelect(query, {
 			...inertVisitor,
@@ -100,7 +101,7 @@ class Delivered {
 		switch (body.kind) {
 			case "core": {
 				const t = body.targets[p]
-				return t === undefined ? undefined : this.#expr(t.expr, active)
+				return t === undefined ? undefined : this.expr(t.expr, active)
 			}
 			case "select":
 				return this.body(body.body, p, active)
@@ -117,7 +118,7 @@ class Delivered {
 			: undefined
 	}
 
-	#expr(e: Expr, active: ReadonlySet<string>): TypeRef | undefined {
+	expr(e: Expr, active: ReadonlySet<string>): TypeRef | undefined {
 		switch (e.kind) {
 			case "literal":
 			case "param":
@@ -126,7 +127,7 @@ class Delivered {
 				return e.type
 			case "collate":
 			case "access":
-				return this.#expr(e.expr, active)
+				return this.expr(e.expr, active)
 			case "column":
 				return e.table === undefined ? undefined : this.#column(e.table, e.column, active)
 			case "subquery":
@@ -201,7 +202,7 @@ class Delivered {
 	}
 
 	#cell(e: Expr | undefined, active: ReadonlySet<string>): TypeRef | undefined {
-		return e === undefined ? undefined : this.#expr(e, active)
+		return e === undefined ? undefined : this.expr(e, active)
 	}
 
 	/** A data-modifying CTE's columns are its RETURNING targets', which no derived definition reads: unknown. */
@@ -219,14 +220,26 @@ class Delivered {
 }
 
 /**
- * The PostgreSQL type the definition `query`, lowered from `dag`, delivers at an output position, undefined where the
+ * The PostgreSQL type the query `query`, lowered from `dag`, delivers at an output position, undefined where the
  * statement does not fix it (Delivered).
  */
 export const deliveredTypes = (
 	query: Select,
-	dag: RootedDag,
+	dag: RelDag,
 	names: PhysicalNames
 ): ((position: number) => TypeRef | undefined) => {
 	const delivered = new Delivered(query, installedColumns(dag, names))
 	return (position) => delivered.body(query.body, position, new Set())
+}
+
+/**
+ * The PostgreSQL type an expression over the one FROM item `item` delivers, undefined where the statement does not fix
+ * it (Delivered), its installed columns' types `installed`: a set operation's arm's term over the arm's source.
+ */
+export const deliveredOver = (
+	item: FromSource,
+	installed: ReadonlyMap<StoredColumnKey, TypeRef>
+): ((e: Expr) => TypeRef | undefined) => {
+	const delivered = new Delivered(operandSelect(core(unitTargets, [item], undefined)), installed)
+	return (e) => delivered.expr(e, new Set())
 }

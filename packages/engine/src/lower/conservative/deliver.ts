@@ -46,7 +46,7 @@ import type {
 	PageParamSlot,
 	ProgramDelivery
 } from "#compiler/lower/conservative/types.ts"
-import { armCore, setOperation } from "#compiler/lower/conservative/union/arms.ts"
+import { armCores, setOperation } from "#compiler/lower/conservative/union/arms.ts"
 import { columnType } from "#compiler/runtime/lower/columns.ts"
 import {
 	type AttachedTree,
@@ -824,10 +824,7 @@ export class ConservativeDelivery<Own extends PageParamSlot = never> extends Del
 			let rows = filteredGroup(
 				this.cx,
 				plan,
-				setOperation(
-					"UNION",
-					mapNonEmpty(group.arms, (arm) => armCore(this.cx, arm, group.heading, emptyEnv))
-				),
+				setOperation("UNION", armCores(this.cx, group.arms, group.heading, emptyEnv)),
 				group.heading,
 				(targets, from, where) => distinctSelect(targets, [from], [where])
 			)

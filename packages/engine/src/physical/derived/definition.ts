@@ -13,9 +13,9 @@ import { fieldColumnType, type PhysicalNames } from "#compiler/ir/physical.ts"
 import type { Heading, RootedDag } from "#compiler/ir/rel.ts"
 import { baseOf, numericTypmodOf, type ScalarType, vectorTypmodOf } from "#compiler/ir/scalar.ts"
 import { queryEvidence } from "#compiler/logical/annotate.ts"
+import { deliveredTypes } from "#compiler/lower/conservative/delivered-types.ts"
 import { lowerComposed, optimizedInput } from "#compiler/lower/optimize/pipeline.ts"
 import { structuralRegex } from "#compiler/physical/ddl/domains.ts"
-import { deliveredTypes } from "#compiler/physical/derived/delivered.ts"
 import type {
 	Collation,
 	Expr,
@@ -233,10 +233,11 @@ export const derivedReading = (
  * closes in the outermost SELECT:
  *
  * - a domain: the lowering delivers a domain value at its domain where it reads it from a column of the domain
- *   or an aggregate lowering casts it there, and at the base type elsewhere: every arm of a set operation casts a
- *   refined column to its base (union/arms.ts), and a literal or a recursive state is base-typed. Every domain column
- *   the statement does not deliver at its domain (delivered.ts deliveredTypes) is cast to the domain; the cast changes
- *   no value, because the checker proved the domain;
+ *   or an aggregate lowering casts it there, and at the base type elsewhere: a literal or a recursive state is
+ *   base-typed, and a set operation some arm of which delivers a refined column at another type casts it to its base in
+ *   every arm (lower/conservative/union/arms.ts armsColumns). Every domain column the statement does not deliver at its
+ *   domain (lower/conservative/delivered-types.ts deliveredTypes) is cast to the domain; the cast changes no value,
+ *   because the checker proved the domain;
  * - a closed id: the lowering delivers a code at its roster domain where it reads it from a column of the domain, and
  *   as a smallint elsewhere: a code literal is base-typed (ir/physical.ts baseTypeRef), so a closed relation's facts,
  *   a VALUES source of code literals, deliver smallint. Every closed id column the statement does not deliver at its

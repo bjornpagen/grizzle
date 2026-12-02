@@ -1,5 +1,5 @@
 import type { Lowerers, NodeLowerer } from "#compiler/lower/conservative/context.ts"
-import { armCore, setOperation } from "#compiler/lower/conservative/union/arms.ts"
+import { armCores, setOperation } from "#compiler/lower/conservative/union/arms.ts"
 
 /**
  * Difference: the left input's tuples absent from the right.
@@ -10,10 +10,7 @@ import { armCore, setOperation } from "#compiler/lower/conservative/union/arms.t
  * heading order.
  */
 const lowerDifference: NodeLowerer<"Difference"> = (node, cx, env) =>
-	setOperation("EXCEPT", [
-		armCore(cx, node.left, node.heading, env),
-		armCore(cx, node.right, node.heading, env)
-	])
+	setOperation("EXCEPT", armCores(cx, [node.left, node.right], node.heading, env))
 
 /** This kind's entry of the conservative kind table (dispatch.ts). */
 export const differenceLowering: Lowerers<"Difference"> = { Difference: lowerDifference }

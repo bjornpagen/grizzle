@@ -509,8 +509,8 @@ export const castDomain = (verdicts: ReadonlyArray<Verdict>, claim: Claim): Type
  * Both deliveries use it: the optimized one in shapes/refined, and the conservative one here (refineConservative),
  * before emission. A declared parameter's placeholder stays typed by its refinement's domain, so PostgreSQL validates
  * it as it binds it, before any row exists, which is the parameter's one check: a value outside its refinement is
- * refused whatever the result delivers. The conservative lowering casts every refined column of a set operation's arms
- * to its base (union/arms.ts). Every refined delivered column some definition of which is unproved is cast to its domain
+ * refused whatever the result delivers. The conservative lowering casts a refined column of a set operation's arms to
+ * its base where some arm delivers it at another type than its own (union/arms.ts armsColumns). Every refined delivered column some definition of which is unproved is cast to its domain
  * in the outermost target list, and an ORDER BY item that is the cast column is cast alike, which SELECT DISTINCT needs
  * of an ORDER BY expression.
  *

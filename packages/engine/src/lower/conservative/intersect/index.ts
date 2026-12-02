@@ -1,5 +1,5 @@
 import type { Lowerers, NodeLowerer } from "#compiler/lower/conservative/context.ts"
-import { armCore, setOperation } from "#compiler/lower/conservative/union/arms.ts"
+import { armCores, setOperation } from "#compiler/lower/conservative/union/arms.ts"
 
 /**
  * Intersect: the set intersection of two inputs of one heading.
@@ -10,10 +10,7 @@ import { armCore, setOperation } from "#compiler/lower/conservative/union/arms.t
  * heading order.
  */
 const lowerIntersect: NodeLowerer<"Intersect"> = (node, cx, env) =>
-	setOperation("INTERSECT", [
-		armCore(cx, node.left, node.heading, env),
-		armCore(cx, node.right, node.heading, env)
-	])
+	setOperation("INTERSECT", armCores(cx, [node.left, node.right], node.heading, env))
 
 /** This kind's entry of the conservative kind table (dispatch.ts). */
 export const intersectLowering: Lowerers<"Intersect"> = { Intersect: lowerIntersect }

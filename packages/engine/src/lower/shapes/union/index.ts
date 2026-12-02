@@ -1,4 +1,5 @@
 import {
+	flatMapNonEmpty,
 	isNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
@@ -15,7 +16,11 @@ import {
 	noRestriction
 } from "#compiler/lower/conservative/context.ts"
 import { type OrderTotality, orderItemsOf } from "#compiler/lower/conservative/take/order.ts"
-import { armColumns, armTargets } from "#compiler/lower/conservative/union/arms.ts"
+import {
+	type ArmColumns,
+	type ArmSource,
+	armsColumns
+} from "#compiler/lower/conservative/union/arms.ts"
 import type { ShapeFacts } from "#compiler/lower/shapes/share/physical.ts"
 import {
 	isSetBody,
@@ -42,28 +47,43 @@ import {
 	unionAll
 } from "#compiler/sql/build.ts"
 
+/** One arm of a union as its statement reads it (ArmSource), and the condition its rows are those of. */
+interface RestrictedArm extends ArmSource {
+	readonly where: Expr | undefined
+}
+
 /**
- * One arm read as a derived table and projected onto `heading`, in its order, each refined column cast
- * to its base type so the arms agree on every column's PostgreSQL type (armTargets), its rows those `restriction`
- * keeps: each column it names equal to its value, by the arm's column of that name.
+ * One arm read in `env` as a derived table, its rows those `restriction` keeps: each column it names equal to its
+ * value, by the arm's column of that name, on `heading`.
  */
-const armBody = (
+const restrictedArm = (
 	cx: LowerContext,
-	arm: RelNode,
+	node: RelNode,
 	heading: Heading,
 	env: Env,
-	form: ArmForm,
 	restriction: ColumnEqualities
-): SelectCore => {
-	const source = cx.source(arm, env)
-	const targets = armTargets(cx, heading, arm, source.map)
+): RestrictedArm => {
+	const source = cx.source(node, env)
 	/** An arm that holds the restriction itself (context.ts heldIn) is read at the values already. */
-	const where = heldIn(env, arm, restriction)
+	const where = heldIn(env, node, restriction)
 		? undefined
 		: conjunction(equalitiesOver(cx, heading, source.map, restriction))
+	return { node, source, where }
+}
+
+/**
+ * One arm projected onto its set operation's heading, in its order, by `columns`, the arms' columns as they agree on
+ * every column's PostgreSQL type (union/arms.ts armsColumns), its rows those its restriction keeps, under `form`.
+ */
+const armBody = (
+	arm: RestrictedArm,
+	columns: (arm: ArmSource) => ArmColumns,
+	form: ArmForm
+): SelectCore => {
+	const { targets } = columns(arm)
 	return form === "certified"
-		? provedCore("certified", targets, [source.item], where)
-		: core(targets, [source.item], where)
+		? provedCore("certified", targets, [arm.source.item], arm.where)
+		: core(targets, [arm.source.item], arm.where)
 }
 
 /**
@@ -155,32 +175,37 @@ export const keyedUnion = (
 	restriction: ColumnEqualities
 ): OperandSelect => {
 	const form = armForm(facts, node)
-	const group = (arms: NonEmptyReadonlyArray<RelNode>): OperandBody => {
+	const groups = mapNonEmpty(node.groups, (g) =>
+		mapNonEmpty(g.arms, (arm) => restrictedArm(cx, arm, node.heading, env, restriction))
+	)
+	/** Every group's arms are arms of the one UNION ALL that concatenates the groups. */
+	const columns = armsColumns(
+		cx,
+		node.heading,
+		flatMapNonEmpty(groups, (arms) => arms)
+	)
+	const group = (arms: NonEmptyReadonlyArray<RestrictedArm>): OperandBody => {
 		const [only, ...others] = arms
 		if (others.length > 0) {
 			return chain(
 				form,
-				mapNonEmpty(arms, (arm) => armBody(cx, arm, node.heading, env, form, restriction))
+				mapNonEmpty(arms, (arm) => armBody(arm, columns, form))
 			)
 		}
-		const source = cx.source(only, env)
 		const targets =
 			node.groups.length > 1
-				? armTargets(cx, node.heading, only, source.map)
-				: headingTargets(node.heading, source.map)
-		const where = heldIn(env, only, restriction)
-			? undefined
-			: conjunction(equalitiesOver(cx, node.heading, source.map, restriction))
+				? columns(only).targets
+				: headingTargets(node.heading, only.source.map)
 		switch (form) {
 			case "union":
-				return distinctCore(targets, [source.item], where)
+				return distinctCore(targets, [only.source.item], only.where)
 			case "certified":
-				return provedCore("certified", targets, [source.item], where)
+				return provedCore("certified", targets, [only.source.item], only.where)
 			case "operand":
-				return core(targets, [source.item], where)
+				return core(targets, [only.source.item], only.where)
 		}
 	}
-	return groupsConcatenated(mapNonEmpty(node.groups, (g) => group(g.arms)))
+	return groupsConcatenated(mapNonEmpty(groups, group))
 }
 
 /**
@@ -218,11 +243,16 @@ export const armBoundedUnion = (
 ): OperandSelect => {
 	const form = armForm(facts, union)
 	const columns = union.heading.map((c) => c.name)
-	const arms = mapNonEmpty(union.groups, (g) =>
-		mapNonEmpty(g.arms, (node) => {
-			const source = cx.source(node, env)
-			return { node, source, ...armColumns(cx, union.heading, node, source.map) }
-		})
+	const read = mapNonEmpty(union.groups, (g) =>
+		mapNonEmpty(g.arms, (node): ArmSource => ({ node, source: cx.source(node, env) }))
+	)
+	const columnsOf = armsColumns(
+		cx,
+		union.heading,
+		flatMapNonEmpty(read, (group) => group)
+	)
+	const arms = mapNonEmpty(read, (group) =>
+		mapNonEmpty(group, (arm) => ({ ...arm, ...columnsOf(arm) }))
 	)
 	const k = limit()
 	/**
@@ -270,11 +300,13 @@ export const groupRows = (
 		facts.realization(union) === "plain" && facts.unique(union) !== undefined
 			? "certified"
 			: "union"
+	const arms = mapNonEmpty(g.arms, (arm) => restrictedArm(cx, arm, g.heading, env, noRestriction))
+	const columns = armsColumns(cx, g.heading, arms)
 	return select(
 		setBodyOf(
 			chain(
 				form,
-				mapNonEmpty(g.arms, (arm) => armBody(cx, arm, g.heading, env, form, noRestriction))
+				mapNonEmpty(arms, (arm) => armBody(arm, columns, form))
 			),
 			"a heading group's set union"
 		)

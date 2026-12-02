@@ -3,7 +3,7 @@
  *
  * A lowering writes a stored column under casts where it reads the column at another type than its own: a derived
  * relation's closing cast to its heading's type (physical/derived/definition.ts withColumnTypes), a union arm's relabel
- * to its base (union/arms.ts), a domain cast (ir/expr.ts `domainCast`), a widening; a flatten (sql/pull-up.ts) then
+ * to its base where another arm delivers the column at another type (union/arms.ts armsColumns), a domain cast (ir/expr.ts `domainCast`), a widening; a flatten (sql/pull-up.ts) then
  * carries such a projection into the comparisons its reader states of it. PostgreSQL reads a comparison of a cast it
  * converts by (a CoerceToDomain, an int48 conversion, a numeric's typmod coercion) as a comparison of a computed value:
  * no index of the column serves it and no statistic of the column estimates it (PostgreSQL 19.0's EXPLAIN: `c::d2 = $1`

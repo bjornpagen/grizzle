@@ -67,7 +67,7 @@ import type {
 	PageParamSlot,
 	PageStatementSlot
 } from "#compiler/lower/conservative/types.ts"
-import { armCore, setOperation } from "#compiler/lower/conservative/union/arms.ts"
+import { armCores, setOperation } from "#compiler/lower/conservative/union/arms.ts"
 import type { CtePlan } from "#compiler/lower/optimize/cte-policy/index.ts"
 import type { DedupPlan } from "#compiler/lower/optimize/dedup/plan.ts"
 import {
@@ -334,10 +334,7 @@ const conservativeKit = <F extends PageFill>(
 		},
 		rows: (node) => cx.lower(node, emptyEnv),
 		group: (plan, g) => {
-			const rel = setOperation(
-				"UNION",
-				mapNonEmpty(g.arms, (arm) => armCore(cx, arm, g.heading, emptyEnv))
-			)
+			const rel = setOperation("UNION", armCores(cx, g.arms, g.heading, emptyEnv))
 			return filteredGroup(cx, plan, rel, g.heading, (targets, from, where) =>
 				distinctSelect(targets, [from], [where])
 			)

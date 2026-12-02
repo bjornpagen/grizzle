@@ -1313,7 +1313,7 @@ export class LowerContext {
 	}
 
 	/**
-	 * The set union of a union node's arms, each projected onto its heading (union/arms.ts armCore): UNION, under
+	 * The set union of a union node's arms, each projected onto its heading (union/arms.ts armCores): UNION, under
 	 * PostgreSQL's equality, off a write's fact spine; on it, the arms' UNION ALL formed into one set of facts by their
 	 * identity (setOf), so a member's -0 and +0 at otherwise equal fields stay two facts.
 	 */

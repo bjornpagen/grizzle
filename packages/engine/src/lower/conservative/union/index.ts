@@ -1,6 +1,6 @@
-import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import { flatMapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { LowerContext, Lowerers, NodeLowerer } from "#compiler/lower/conservative/context.ts"
-import { armCore } from "#compiler/lower/conservative/union/arms.ts"
+import { armCores } from "#compiler/lower/conservative/union/arms.ts"
 
 /**
  * Union: the set union of rule arms.
@@ -17,12 +17,16 @@ import { armCore } from "#compiler/lower/conservative/union/arms.ts"
  * invisible to the consumer. A heterogeneous union delivered to the host is one statement per heading group instead
  * (deliver.ts), each a part of the program's one statement, never one relation padded to every group's columns.
  */
-const lowerUnion: NodeLowerer<"Union"> = (node, cx: LowerContext, env) => {
-	const [first, ...rest] = mapNonEmpty(node.groups, (g) =>
-		mapNonEmpty(g.arms, (arm) => armCore(cx, arm, node.heading, env))
+const lowerUnion: NodeLowerer<"Union"> = (node, cx: LowerContext, env) =>
+	cx.unionOf(
+		node,
+		armCores(
+			cx,
+			flatMapNonEmpty(node.groups, (g) => g.arms),
+			node.heading,
+			env
+		)
 	)
-	return cx.unionOf(node, [...first, ...rest.flat()])
-}
 
 /** This kind's entry of the conservative kind table (dispatch.ts). */
 export const unionLowering: Lowerers<"Union"> = { Union: lowerUnion }
