@@ -234,8 +234,8 @@ const everyRowOf = (target: typeof Blob | typeof Held) =>
 	})
 
 /**
- * The full world's workload: the stored rows written with the facts each call gives; every staged value put into Held
- * through a query; the edits, one write that puts and deletes Blob facts, each op's facts each call gives; and Blob's
+ * The full world's workload: the stored rows written with the facts each call gives; the staged value at the call's id
+ * put into Held through a query, at the key of the unit the put's rows sit in; the edits, one write that puts and deletes Blob facts, each op's facts each call gives; and Blob's
  * and Held's rows read back.
  */
 const programs = Object.freeze({
@@ -244,7 +244,11 @@ const programs = Object.freeze({
 		Held,
 		query(Edits).rule((r) => {
 			const { id, body } = v(Stage, "staged")
-			return r.match(Stage, { id, body }).match(Held, { id }).find({ id, body })
+			return r
+				.match(Stage, { id, body })
+				.match(Held, { id })
+				.where(r.eq(id, r.param("id", int4)))
+				.find({ id, body })
 		})
 	),
 	edit: ChangeSet.empty(Edits).put(Blob, []).delete(Blob, []),

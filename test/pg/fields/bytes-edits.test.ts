@@ -5,8 +5,9 @@
  * A case stores a few rows twice over, in Blob and in Held, and a staged value for some of them in Stage. One ChangeSet
  * puts some Blob rows again, some with the value they hold, some one byte off or of another length, some new, and
  * deletes some by their exact facts, one byte off or not; a fact may be stated twice, or a second fact one byte off
- * stated at its key. Another puts every staged value into Held through a query, a put of existing keys, whose UPDATE
- * returns each row's old fact beside its new one, so a value one byte off its old one is netted by its digest alone.
+ * stated at its key. Another puts each id's staged value into Held through a query at the call's id, a put of an
+ * existing key, whose UPDATE returns the row's old fact beside its new one, so a value one byte off its old one is
+ * netted by its digest alone.
  *
  * Oracle: a model of the relations' rows, which counts each put whose value differs from the stored one and each exact
  * delete of a stored fact, refuses two facts at one key one byte apart, and holds every row each ChangeSet leaves.
@@ -83,29 +84,31 @@ export const countsEachPutOfAnotherValueAndEachExactDelete = property.explore(ca
 									)
 									assert.equal(stored._tag, "accepted", "every stored row is written")
 								}
-								const staging = yield* writeAnswerOf(
-									db.workload.stage.once({ params: {}, facts: {} })
-								)
-								const staged = Arr.filter(
-									d.staged,
-									(st) => st.as === "one byte off" || st.as === "resized"
-								).length
-								if (staged === 0) {
-									assert.equal(staging._tag, "unchanged", "no staged value changes a row")
-								} else {
-									if (staging._tag !== "accepted") {
-										return assert.fail(`the staged values are put, not ${staging._tag}`)
-									}
-									assert.equal(
-										defined(
-											Option.getOrUndefined(
-												Arr.findFirst(staging.counts, (n) => n.relation === "Held")
-											),
-											"the held relation's counts"
-										).put,
-										BigInt(staged),
-										"a described put counts each row whose value its digest says changed"
+								for (const [id, st] of d.staged.entries()) {
+									const staging = yield* writeAnswerOf(
+										db.workload.stage.once({ params: { id }, facts: {} })
 									)
+									if (st.as !== "one byte off" && st.as !== "resized") {
+										assert.equal(
+											staging._tag,
+											"unchanged",
+											`no staged value at ${id} changes its row`
+										)
+									} else {
+										if (staging._tag !== "accepted") {
+											return assert.fail(`the staged value at ${id} is put, not ${staging._tag}`)
+										}
+										assert.equal(
+											defined(
+												Option.getOrUndefined(
+													Arr.findFirst(staging.counts, (n) => n.relation === "Held")
+												),
+												"the held relation's counts"
+											).put,
+											1n,
+											`a described put counts the row at ${id}, whose value its digest says changed`
+										)
+									}
 								}
 								const heldRows = yield* listedRows(
 									db.workload.heldRows.once({ params: {}, facts: {} })
