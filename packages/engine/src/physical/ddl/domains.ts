@@ -217,10 +217,11 @@ export interface FieldPatternLaw {
 
 /**
  * The pattern laws of a schema's law model: one per field of a stored relation that a structural text domain types
- * (structuralRegex), by relation name, each relation's fields in declared order. A tautology erases (text/refinement.ts),
- * a domain's pattern is its domain's law, and a closed relation, a derived relation or a context field stores no
- * field, so none of them states one. The installation lists its text domains' laws from these
- * (physical/install/compile.ts) and lawsOf lists their laws (program/laws.ts), so the two can never disagree.
+ * (structuralRegex), in the model's relation order (level by level, by relation name within one), each relation's
+ * fields in declared order. A tautology erases (text/refinement.ts), a domain's pattern is its domain's law, and a
+ * closed relation, a derived relation or a context field stores no field, so none of them states one. The installation
+ * lists its text domains' laws from these (physical/install/compile.ts) and lawsOf lists their laws (program/laws.ts),
+ * so the two can never disagree.
  */
 export const fieldPatternLaws = (model: LawModel): ReadonlyArray<FieldPatternLaw> =>
 	[...model.relations.values()].flatMap(({ relation }) =>
@@ -268,10 +269,11 @@ export interface FieldVariantLaw {
 }
 
 /**
- * The variant laws of a schema's law model: one per field of a stored relation a variant types, by relation name, each
- * relation's fields in declared order. The installation lists the variant's domain's law at each such field's column,
- * and each domain of an arm's field, a domain's or a text pattern's, the same law at that column
- * (physical/install/plan.ts), and lawsOf lists their laws (program/laws.ts), so the two can never disagree.
+ * The variant laws of a schema's law model: one per field of a stored relation a variant types, in the model's relation
+ * order (level by level, by relation name within one), each relation's fields in declared order. The installation
+ * lists the variant's domain's law at each such field's column, and each domain of an arm's field, a domain's or a text
+ * pattern's, the same law at that column (physical/install/plan.ts), and lawsOf lists their laws (program/laws.ts), so
+ * the two can never disagree.
  */
 export const fieldVariantLaws = (model: LawModel): ReadonlyArray<FieldVariantLaw> =>
 	[...model.relations.values()].flatMap(({ relation }) =>

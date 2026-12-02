@@ -158,15 +158,15 @@ const derivedLaws = (model: LawModel): SchemaLaws => {
  * by their ids, with no search and no table of ids of its own.
  *
  * In the schema's canonical order of laws, whatever order the schema declares its relations and statements in: the
- * theory's laws in theory order (each ordinary relation's primary key by relation name, then the statements' laws in
- * canonical statement order, then each domain's by domain name), each described as an outcome describes it
- * (analysis/theory/description.ts lawDescription); then each stored field's pattern law (physical/ddl/domains.ts
- * fieldPatternLaws); then each stored field's variant law (fieldVariantLaws); then each generated field's law
- * (generatedFieldLaws); the last three by relation name and each relation's fields in declared order; then each sealed
- * unit's seal law, by unit name (physical/ddl/seal.ts sealLaws). The installation reads its text, variant and arm
- * fields' domains' and generated columns' laws from those same fields, and its seal triggers'
- * laws from the same units, so the two can never disagree. A law two statements state, such as a key that restates the primary
- * key, is listed once.
+ * theory's laws in theory order (each ordinary relation's primary key level by level, by relation name within one, then
+ * the statements' laws in canonical statement order, then each domain's level by level, by domain name within one),
+ * each described as an outcome describes it (analysis/theory/description.ts lawDescription); then each stored field's
+ * pattern law (physical/ddl/domains.ts fieldPatternLaws); then each stored field's variant law (fieldVariantLaws); then
+ * each generated field's law (generatedFieldLaws); the last three level by level, by relation name within one, and
+ * each relation's fields in declared order; then each sealed unit's seal law, by unit name (physical/ddl/seal.ts
+ * sealLaws). The installation reads its text, variant and arm fields' domains' and generated columns' laws from those
+ * same fields, and its seal triggers' laws from the same units, so the two can never disagree. A law two statements
+ * state, such as a key that restates the primary key, is listed once.
  *
  * It throws CompileError for any other value, a role's included, and for a schema that does not compile. A built
  * schema's laws are compiled once, where any of lawsOf, lawsByStatement and constraintNamesOf first reads them.

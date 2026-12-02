@@ -22,12 +22,12 @@
  * under the table or domain that owns it as PostgreSQL reports a violation; every law a write statement's refusal
  * raises; the generated law of every column the script creates; and the seal law of every seal trigger it creates. Every law it can report is in lawsOf exactly once,
  * by sameLaw, and lawsOf holds no law it cannot report. The order is held to the case's declarations: lawsOf opens with
- * each ordinary relation's primary key by relation name, as the relation declares it, and closes with the pattern law of
+ * each ordinary relation's primary key level by level, by relation name within one, as the relation declares it, and closes with the pattern law of
  * every stored text field whose column a planned text domain types, spelled as the case declares it (a core tree's
  * root texts, on its relation and on the members of a family it owns, among them: fill.ts rootTextFieldsOf), then the
  * variant law of every variant field, which its variant's domain and every domain of its arms' fields report at its
- * column, then the law of every generated field, each by relation name and each relation's fields in declared order, then the sealed unit's
- * seal law; between them every domain's law follows every statement's, by domain name; and the same schema declared in another order of its
+ * column, then the law of every generated field, each level by level, by relation name within one, and each relation's fields in declared order, then the sealed unit's
+ * seal law; between them every domain's law follows every statement's, level by level and by domain name within one; and the same schema declared in another order of its
  * relations and statements lists the same laws in the same order. Planted in a scratch copy, lawsOf leaving out the
  * primary keys, the pattern laws or the generated laws, listing a law twice, or ordering the pattern laws by declaration
  * each fail it.
@@ -78,6 +78,7 @@ import { relationName, rootTextFieldsOf, rootTextPattern } from "#test/support/f
 import { callCounts } from "#test/support/kernel/calls.ts"
 import { identityText, installationNamesOf, installationOf } from "#test/support/kernel/naming.ts"
 import {
+	baseDomainsOf,
 	caseGen,
 	declaredFields,
 	lawKinds,
@@ -225,13 +226,14 @@ export const lawsOfListsExactlyTheLawsTheInstallationCanReportEachOnceInTheSchem
 				}
 
 				const { base, above } = levelsOf(c)
-				const relations = Arr.sort(
-					Arr.flatMap([base, ...Option.toArray(above)], (level) =>
+				/** The ordinary relations level by level, the base's then the level above's, by name within one. */
+				const relations = Arr.flatMap([base, ...Option.toArray(above)], (level) =>
+					Arr.sort(
 						Arr.flatMap(level.relations, ([, r]): ReadonlyArray<AnyRelation> =>
 							r.kind === "relation" ? [r] : []
-						)
-					),
-					Order.mapInput(Order.String, (r: AnyRelation) => r.name)
+						),
+						Order.mapInput(Order.String, (r: AnyRelation) => r.name)
+					)
 				)
 				const primaryKeys = Arr.map(relations, (r): OwnLaw =>
 					derivedLaw({
@@ -331,12 +333,20 @@ export const lawsOfListsExactlyTheLawsTheInstallationCanReportEachOnceInTheSchem
 					"lawsOf opens with the primary keys and closes with the pattern laws, then the variant fields' laws, then the generated fields' laws, then the sealed units' seal laws, as the case declares them"
 				)
 				const domains = Arr.flatMap(middle, (l) => (l.kind === "domain" ? [l.domain] : []))
+				const baseDomains = baseDomainsOf(c)
 				assert.deepEqual(
 					Arr.drop(middle, middle.length - domains.length),
-					Arr.map(Arr.sort(domains, Order.String), (domain): OwnLaw =>
-						derivedLaw({ kind: "domain", domain: domain })
+					Arr.map(
+						Arr.sort(
+							domains,
+							Order.combine(
+								Order.mapInput(Order.Boolean, (domain: string) => !baseDomains.has(domain)),
+								Order.String
+							)
+						),
+						(domain): OwnLaw => derivedLaw({ kind: "domain", domain: domain })
 					),
-					"every domain's law follows every statement's, by domain name"
+					"every domain's law follows every statement's, level by level, by domain name within one"
 				)
 				const twin = subjectOf(c, (items) => reordered(items, c.reorder))
 				assert.deepEqual(

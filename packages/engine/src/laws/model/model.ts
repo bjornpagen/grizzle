@@ -502,7 +502,8 @@ export interface LawModel {
 	/** The rules over queries, in law order, with the triggers that discharge them at every COMMIT. */
 	readonly rules: ReadonlyArray<RuleTrigger>
 	/** Each ordinary relation by name, with its primary key and the unique objects its natives install (uniques.ts
-	 * relationLaws): one per primary key the model seeds, so one per ordinary relation. */
+	 * relationLaws): one per primary key the model seeds, so one per ordinary relation, in the theory's order of primary
+	 * keys, level by level and by relation name within one. */
 	readonly relations: ReadonlyMap<string, RelationLaws>
 	/** The checker's reading of the owned schema, whose relation handles the theory's laws read. */
 	readonly checked: CheckedSchema

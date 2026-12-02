@@ -32,6 +32,7 @@ import {
 	type Statement
 } from "#compiler/public/schema.ts"
 import { namedAbove, namedLaw } from "#compiler/runtime/law-entry.ts"
+import { levelOf } from "#compiler/schema/level.ts"
 import {
 	generatedField,
 	generatedRelation,
@@ -682,6 +683,21 @@ export const subjectOf = (
 				order(level.statements)
 			)
 	})
+}
+
+/**
+ * The domains the case's base level holds, natural's among them (schema/levels.ts SchemaContent domains): the ones a
+ * domain is owned at the base by, the lowest level of a relation that uses it (schema/own.ts OwnedDeclaredDomain).
+ */
+export const baseDomainsOf = (c: SchemaCase): ReadonlySet<string> => {
+	const { base } = levelsOf(c)
+	const level = levelOf(
+		schema("Laws", Rec.values(Rec.fromEntries(base.relations)), base.statements)
+	)
+	if (level?.kind !== "schema") {
+		throw new Error("the case's base level is a schema's level")
+	}
+	return new Set(level.content.domains.keys())
 }
 
 /** The installation's own constraint-to-law map, as adapter/served/refusals.ts installationWitness builds it. */
