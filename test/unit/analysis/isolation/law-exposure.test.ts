@@ -434,8 +434,9 @@ export const aLawsUnheldOccurrenceIsJudgedByItsWritersNetEffectOnTheLawsView = p
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\t\treturn isNonEmpty(inserts) && inserts.every((w) => borrowedAt(w, q, o))\n",
-				replacement: "\t\treturn isNonEmpty(inserts) && inserts.length < 0\n",
+				original:
+					'\t\t\tinserts.every((w) => borrowedAt(w, { occurrence: q, makes: "present" }, o))\n',
+				replacement: "\t\t\tinserts.length < 0\n",
 				why: "A fresh Claim's own Holds anchor no borrow: the second Live row's Hold, under the Seat the call borrows at its own Hold's res, reads as unheld."
 			},
 			{

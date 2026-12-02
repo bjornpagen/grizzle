@@ -164,14 +164,16 @@ export interface WriteFact extends Joined {
 	 */
 	readonly keyedBy: "arbiter" | "reads"
 	/**
-	 * Each field an update assigns the rows it writes (an UPDATE's SET, a MERGE's WHEN MATCHED UPDATE's, an ON CONFLICT
-	 * DO UPDATE's), with what the assigned value is bound to (AssignedValue): the written row holds that value there,
-	 * whatever the row it updates held. None for an insert, whose written row its arbitration binds, or a delete.
+	 * Each field the write sets in the rows it makes, with what the value it sets there is bound to (AssignedValue): an
+	 * INSERT's every column it proposes (a MERGE's WHEN NOT MATCHED INSERT's too), as its arbitration's values carry them,
+	 * and each field an update assigns (an UPDATE's SET, a MERGE's WHEN MATCHED UPDATE's, an ON CONFLICT DO UPDATE's).
+	 * The row it makes holds that value there, whatever the row it updates held; a field it sets nothing in keeps the
+	 * updated row's. None for a delete.
 	 */
 	readonly sets: ReadonlyArray<FieldAssigned>
 }
 
-/** A field an update assigns, and what the assigned value is bound to (WriteFact `sets`). */
+/** A field a write sets, and what the value it sets is bound to (WriteFact `sets`). */
 export interface FieldAssigned {
 	readonly field: string
 	readonly by: AssignedValue

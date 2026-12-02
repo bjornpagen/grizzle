@@ -12,7 +12,8 @@
  *
  * And a law L ⊆ M over the two, none, probed, or a whole rule Learner holds (facts.ts LawHolding): a write making a row
  * of L present, or one of M absent, faults on the other occurrence where some role can make it true, unless the law's
- * unit holds it; and a foreign key into L(k, n) from M(k, n), from M(n, k) or none, whose check of a changed L at a
+ * unit holds it or, the other in Learner and the witness tied, the write borrows Learner shared at each parameter its
+ * relation's read binds k to (borrowedAt); and a foreign key into L(k, n) from M(k, n), from M(n, k) or none, whose check of a changed L at a
  * written M's row is held where M sits in Learner too and its key reaches L's unit key from M's, borrowed shared at
  * Learner's key where M's field referencing L's unit key binds a parameter, a fault otherwise; and
  * Learner sealed or open, a sealed Learner's tied rows held wherever a present row, the written one or one the write
@@ -24,8 +25,9 @@
  * read at no key, a change outside every unit, an insert into a relation a role changes, a read of a relation no role
  * writes, a read of a relation a role changes, an arbitration a unique check decides, an absence outside every unit, an
  * immutable fact, an unborrowed read, each of the gate's three faults, a law's occurrence held by a whole rule's unit
- * alone and one an open unit's present row shows at its key. Aims: the gate's case at its two faults, a foreign key
- * check's into a changed L, an arbitration across units where no write of it stands, an open unit's row a present row
+ * alone, one an open unit's present row shows at its key and one borrowed shared at the written row's key, and a
+ * crossed foreign key check from a row its write's unit holds at another key. Aims: the gate's case at its two faults, a
+ * foreign key check's into a changed L, crossed from a row its write's unit holds too, an arbitration across units where no write of it stands, an open unit's row a present row
  * shows, a sealed unit's row a write outside it reads, a law's at an insert of L or M beside the other granted every
  * change, and an arbitration's fixed row read again, beside one that fixes nothing.
  */
@@ -62,6 +64,10 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 			["a write not joined with a fact its statement reads", gateGen],
 			["a write before a fact read only later", gateGen],
 			["a foreign key check of a row its write's unit holds", checkGen],
+			[
+				"a crossed foreign key check from a row its write's unit holds at another key, borrowed shared",
+				checkGen
+			],
 			["a law's occurrence only a whole rule's unit holds", lawGen],
 			["a law's occurrence in an open unit a present row shows at its key", shownGen],
 			["an arbitration a unique check decides across units", acrossGen],
@@ -111,7 +117,9 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 				"an observation beside a decision, its reads unborrowed",
 				"a statement that writes nothing but stashes, its reads borrowed",
 				"a point read at a key an arbitration of a statement inserting nothing there read",
-				"a sealed unit's row a write outside it reads at its own field's key"
+				"a sealed unit's row a write outside it reads at its own field's key",
+				"a law's occurrence in another unit borrowed shared at the written row's key",
+				"a crossed foreign key check from a row its write's unit holds at another key, borrowed shared"
 			] satisfies ReadonlyArray<BorrowFeature>,
 			check: (_, c: Case<BorrowFeature>) => (drawn: Drawn) =>
 				Effect.sync(() => {

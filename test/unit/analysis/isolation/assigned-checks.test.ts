@@ -17,8 +17,9 @@
  * :s: 5 cases.
  *
  * Oracle: the specification. Every case borrows Id exclusively at :i; the parameter's, into Rota's site or its law
- * column, borrow Site shared at :s and fault nothing; the others bind no key of Site at the written row's referencing
- * field, a `check` fault.
+ * column, borrow Site shared at :s and fault nothing; the update assigning nothing leaves the found row's site, which
+ * its read at id = :i, a point lookup of Visit held under Id, finds, so it borrows Site shared at the found site and
+ * faults nothing; the others bind no key of Site at the written row's referencing field, a `check` fault.
  *
  * Features: each case.
  */
@@ -179,7 +180,9 @@ const expectedOf = (
 	a === "site assigned a parameter" ||
 	a === "site assigned a parameter, into the target's law column"
 		? { faults: [], borrows: ["Id exclusive id=:i", "Site shared site=:s"] }
-		: { faults: ["check"], borrows: ["Id exclusive id=:i"] }
+		: a === "site not assigned"
+			? { faults: [], borrows: ["Id exclusive id=:i", "Site shared held"] }
+			: { faults: ["check"], borrows: ["Id exclusive id=:i"] }
 
 /** A borrow as the comparison reads it: its unit, its mode and each bound site's fields with what binds them. */
 const borrowText = (b: Borrow): string =>
@@ -239,7 +242,7 @@ export const aForeignKeyCheckOfAnUpdatedRowReadsTheReferencedRowAtTheValuesTheUp
 				}),
 			oracle: {
 				kind: "specification",
-				name: "the check of an updated row borrows the referenced unit at the key its assigned values bind; a field assigned nothing bound, a field not assigned the read binds no key of, and a law column over an assigned field bind none"
+				name: "the check of an updated row borrows the referenced unit at the key its assigned values bind, a field not assigned at the found row's; a field assigned nothing bound and a law column over an assigned field bind none"
 			},
 			kept: [],
 			kills: [
@@ -252,9 +255,8 @@ export const aForeignKeyCheckOfAnUpdatedRowReadsTheReferencedRowAtTheValuesTheUp
 				{
 					file: "packages/engine/src/analysis/isolation/borrows.ts",
 					original:
-						"\t\t\t\t\t\t\t\tconst key = keyOf(at, reach, writtenRow(at, siteOf(member, p), w), referencing)\n",
-					replacement:
-						"\t\t\t\t\t\t\t\tconst key = keyOf(at, reach, siteOf(member, p), referencing)\n",
+						'\t\t\t\t\t\t\t\tconst row = writtenRow(at, w, "present", siteOf(member, p), heldBy(referencing))\n',
+					replacement: "\t\t\t\t\t\t\t\tconst row = siteOf(member, p)\n",
 					why: "The check reads the found row's bindings alone, as before (census B13, the put of Visit assigning its site from the input): the assigned parameter's case faults `check`."
 				},
 				{

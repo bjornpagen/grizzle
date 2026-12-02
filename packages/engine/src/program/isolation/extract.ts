@@ -1872,18 +1872,23 @@ export class Walk<Top extends Arrival> {
 	 * none for a value it binds to nothing (WriteFact `sets`).
 	 */
 	#assigns(at: number | undefined, assignments: ReadonlyArray<Assignment>, scope: Scope): void {
-		const w = at === undefined ? undefined : this.#statement.sinks[at]
-		if (at === undefined || w?.kind !== "write") {
-			return
-		}
-		this.#statement.sinks[at] = {
-			...w,
-			sets: new Map(
+		this.#sets(
+			at,
+			new Map(
 				assignments.map(
 					(a) => [a.column, carriedBinding(a.value, scope, this.#statement.slotOf)] as const
 				)
 			)
+		)
+	}
+
+	/** The columns the write `at` sets in the rows it makes, each with what its value binds (WriteFact `sets`). */
+	#sets(at: number | undefined, sets: ReadonlyMap<string, BoundTo | undefined>): void {
+		const w = at === undefined ? undefined : this.#statement.sinks[at]
+		if (at === undefined || w?.kind !== "write") {
+			return
 		}
+		this.#statement.sinks[at] = { ...w, sets }
 	}
 
 	#feedingWrites(at: ReadonlyArray<number>, f: () => void): void {
@@ -1932,6 +1937,8 @@ export class Walk<Top extends Arrival> {
 				}
 			}
 		})
+		const values = insertValues(s, inner.ctes, this.#statement)
+		this.#sets(at[0], new Map(s.columns.map((column) => [column, values.get(column)] as const)))
 		if (typeof s.table !== "string") {
 			this.#statement.arbitrations.push({
 				table: s.table,
@@ -1941,7 +1948,7 @@ export class Walk<Top extends Arrival> {
 						: conflict.kind === "columns"
 							? conflict.columns
 							: undefined,
-				values: insertValues(s, inner.ctes, this.#statement)
+				values
 			})
 		}
 		for (const t of s.returning) {
@@ -2024,7 +2031,7 @@ export class Walk<Top extends Arrival> {
 		const here: Context<Top> = { ...inner, scope }
 		for (const [i, w] of s.whens.entries()) {
 			const write = written[i]
-			if (write?.op === "update") {
+			if (write !== undefined) {
 				this.#assigns(write.at[0], assignmentsOf(w), scope)
 			}
 		}

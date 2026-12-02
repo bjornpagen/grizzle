@@ -321,6 +321,8 @@ export type BorrowFeature =
 	| "a statement that writes nothing but stashes, its reads borrowed"
 	| "a point read at a key an arbitration of a statement inserting nothing there read"
 	| "a sealed unit's row a write outside it reads at its own field's key"
+	| "a law's occurrence in another unit borrowed shared at the written row's key"
+	| "a crossed foreign key check from a row its write's unit holds at another key, borrowed shared"
 
 /** The text of a read's group, as two reads of one group share it. */
 const groupText = (r: DrawnRead): string =>
@@ -540,12 +542,19 @@ export const expectedOf = (d: Drawn): Expected => {
 					features.add(
 						"a foreign key check of a changed unit's row borrowed shared at its referencing key"
 					)
+					if (d.inUnit.has("M") && Arr.some(referencing, (r) => param(r.k) && r.k !== r.n)) {
+						features.add(
+							"a crossed foreign key check from a row its write's unit holds at another key, borrowed shared"
+						)
+					}
 				} else {
 					faults.add(`${statement}|L|check`)
 					features.add("a foreign key check of a changed unit's row at no borrowed key")
 				}
 			}
-			const unheld = lawFaultsAt(d, w, features)
+			const unheld = lawFaultsAt(d, w, s.reads, features, (r) => {
+				take(r, "shared")
+			})
 			if (unheld.size > 0) {
 				faults.add(`${statement}|${w.rel}|law`)
 				features.add("a law's occurrence another role can make true")
@@ -612,10 +621,19 @@ export const expectedOf = (d: Drawn): Expected => {
  * some role can make true is a fault unless held: by the whole rule's Learner, by Learner at the written row's key
  * where the witness is tied and both sit in it, or, an occurrence of L needed present that no role changes, by an
  * aligned key over a tied witness from the written row of M, or from M held so; or, Learner sealed, a tied occurrence in
- * it that such a present row shows at its key (`shown`), an open Learner's row there not fixed by it. Each occurrence held
- * by the whole rule's Learner alone, and each an open Learner's present row shows, is a feature.
+ * it that such a present row shows at its key (`shown`), an open Learner's row there not fixed by it; or, a tied occurrence
+ * in Learner, borrowed shared at each key k binds to a parameter at a read of the written relation that finds the
+ * written rows (`reads`: an insert's arbitration, any other write's other reads), there being one (`borrow`). Each
+ * occurrence held by the whole rule's Learner alone, each an open Learner's present row shows, and each borrowed so, is
+ * a feature.
  */
-const lawFaultsAt = (d: Drawn, w: DrawnWrite, features: Set<BorrowFeature>): ReadonlySet<Rel> => {
+const lawFaultsAt = (
+	d: Drawn,
+	w: DrawnWrite,
+	reads: ReadonlyArray<DrawnRead>,
+	features: Set<BorrowFeature>,
+	borrow: (r: DrawnRead) => void
+): ReadonlySet<Rel> => {
 	const law = d.law
 	if (law.shape === "none") {
 		return new Set()
@@ -685,7 +703,23 @@ const lawFaultsAt = (d: Drawn, w: DrawnWrite, features: Set<BorrowFeature>): Rea
 				features.add("a sealed unit's row a write outside it reads at its own field's key")
 			}
 			if (!unitHeld(o) && !(d.sealed && shown(o))) {
-				unheld.add(o.rel)
+				const keyed = Arr.filter(
+					reads,
+					(r) =>
+						r.rel === w.rel &&
+						(w.op === "insert" ? r.mode === "arbiter" : r.mode !== "arbiter") &&
+						(r.k === ":k" || r.k === ":n")
+				)
+				if (law.tied && d.inUnit.has(o.rel) && Arr.isReadonlyArrayNonEmpty(keyed)) {
+					for (const r of keyed) {
+						borrow(r)
+					}
+					features.add(
+						"a law's occurrence in another unit borrowed shared at the written row's key"
+					)
+				} else {
+					unheld.add(o.rel)
+				}
 			}
 		}
 	}
@@ -816,7 +850,8 @@ export const lawGen: Gen<Drawn> = (s) => {
 }
 
 /** A case aimed at an open unit's row a present row shows: an insert of M, outside Learner or in it, under a tied pair
- * over M and L in Learner, M's foreign key into L aligned, Learner open or sealed, L granted every change. */
+ * over M and L in Learner, no foreign key of M's borrowing Learner beside the law, Learner open or sealed, L granted
+ * every change. */
 export const shownGen: Gen<Drawn> = (s) => {
 	const all = new Set<TablePrivilege>(["SELECT", "INSERT", "UPDATE", "DELETE"])
 	return {
@@ -828,7 +863,7 @@ export const shownGen: Gen<Drawn> = (s) => {
 		]),
 		law: { shape: "pair", tied: true, held: "probed" },
 		sealed: s.draw(boolean),
-		references: "aligned",
+		references: "none",
 		statements: [
 			{
 				reads: [{ rel: "M", mode: "arbiter", k: ":k", n: ":n" }],
