@@ -28,7 +28,8 @@ import {
 import { carrierReads } from "#test/support/carrier-reads.ts"
 import { programWrites } from "#test/support/worlds.ts"
 
-const Owner = relation("Owner", { id: int4, v: int8, n: drawn(natural) }, ["id"])
+/** An owner, keyed apart from its items' and Fixed's ids, so it lies in a unit of its own. */
+const Owner = relation("Owner", { owner: int4, v: int8, n: drawn(natural) }, ["owner"])
 
 const Item = relation("Item", { id: int4, owner: int4, cv: accumulated(int8, 0n) }, ["id"])
 
@@ -41,7 +42,8 @@ const Fixed = relation("Fixed", { id: int4, w: int4 }, ["id"])
 
 /**
  * The box's schema: owners counting their items, each item copying its owner's v (a refill when the owner's v changes),
- * and the candidate-keyed Fixed beside them, each mutable inside the unit of its id.
+ * and the candidate-keyed Fixed beside them, each mutable: each owner one unit Owner at its key, each item and each
+ * Fixed fact one unit Row at its id, so every write binds the unit of each row it names at that row's key.
  */
 const build = (name: string) =>
 	schema(
@@ -49,11 +51,12 @@ const build = (name: string) =>
 		[Owner, Item, Fixed],
 		[
 			counted(on(Item, "owner"), fin(Owner, "n")),
-			contained(on(Item, "owner", "cv"), on(Owner, "id", "v")),
+			contained(on(Item, "owner", "cv"), on(Owner, "owner", "v")),
 			key(on(Fixed, "w")),
 			mutable(Owner),
 			mutable(Item),
 			mutable(Fixed),
+			unit("Owner", { owner: int4 }),
 			unit("Row", { id: int4 })
 		]
 	)
@@ -120,7 +123,7 @@ const seedOf = (s: Schema) =>
 	ChangeSet.empty(s)
 		.insert(
 			Owner,
-			Arr.map(indices(owners), (id) => ({ id, v: BigInt(id) }))
+			Arr.map(indices(owners), (owner) => ({ owner, v: BigInt(owner) }))
 		)
 		.insert(
 			Item,
@@ -134,7 +137,7 @@ const seedOf = (s: Schema) =>
 /** The write of a case: its shape over the first `keys` owners, a moved item going to the owner `owners / 2` on. */
 const writeOf = (s: Schema, sketch: Sketch) => {
 	const named = indices(sketch.keys)
-	const ownersPut = Arr.map(named, (id) => ({ id, v: BigInt(id + 1) }))
+	const ownersPut = Arr.map(named, (owner) => ({ owner, v: BigInt(owner + 1) }))
 	switch (sketch.shape) {
 		case "a candidate-keyed relation put":
 			return ChangeSet.empty(s).put(
