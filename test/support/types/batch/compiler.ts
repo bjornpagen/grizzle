@@ -10,7 +10,8 @@ import { Array as Arr, Data, Duration, Effect, Fiber, Option, Stream } from "eff
 import { ChildProcess } from "effect/process"
 
 /**
- * The repository's compiler, the patched TypeScript 7 tsgo, run to completion as a child process under a stall guard. A
+ * The repository's compiler, the patched TypeScript 7 tsgo, run to completion as a child process under a stall guard,
+ * and the guard itself, which a worker's warm compiler (checker.ts) races each request against. A
  * check that keeps making progress runs for as long as it takes; one whose process tree is idle over a window has
  * stalled, a hang no output will end, so the guard asks it for its goroutines (SIGQUIT, on which Go's runtime prints
  * every goroutine's stack and exits) and fails with CompilerStalled, carrying that dump, instead of waiting on it for as
@@ -35,8 +36,8 @@ export interface Ran {
  * @limitKind measured
  * @owner the type tier's compiler runs (test/types/batch)
  * @unit milliseconds
- * @scope one tsgo check the type-test batch or a scaling test runs, from its spawn to its exit, measured on its whole
- *   process tree
+ * @scope one request of a worker's warm compiler (checker.ts), from its send to its answer, or one tsgo check a
+ *   scaling test runs, from its spawn to its exit, measured on the server's or the check's whole process tree
  * @evidence ~/.cache/grizzle-release/GREENTRUNK/out/stall/ on cassowary: evidence-1.txt, the output of
  *   ~/.cache/grizzle-release/GREENTRUNK/tools/stall-evidence.sh, whose stall-measure.mjs runs a check and reads its
  *   process tree from /proc every 10 ms as the guard reads it (each process's utime, stime, cutime and cstime in clock
@@ -73,14 +74,14 @@ const stallWindow = 30_000
 type StallGuard = Readonly<{ window: Duration.Duration }>
 
 /** The guard the type tier's compiler runs under. */
-const compilerStallGuard: StallGuard = { window: Duration.millis(stallWindow) }
+export const compilerStallGuard: StallGuard = { window: Duration.millis(stallWindow) }
 
 /**
  * A checked command's process tree stood still for a whole window of its guard, as the testing library's judge read it
  * (`overrun`, the leg and what it measured): `command` and `args` are what ran, and `goroutines` what it printed on
  * stderr once asked for its goroutines, the dump an upstream report needs.
  */
-class CompilerStalled extends Data.TaggedError("CompilerStalled")<{
+export class CompilerStalled extends Data.TaggedError("CompilerStalled")<{
 	readonly command: string
 	readonly args: ReadonlyArray<string>
 	readonly overrun: Overrun
@@ -101,7 +102,7 @@ const text = <E>(stream: Stream.Stream<Uint8Array, E>) => Stream.mkString(Stream
  * budget: a check that progresses runs for as long as it takes. The one judge of the toolchain, where this module read
  * the tree's /proc files on the live clock with a judge of its own.
  */
-const stalled = (pid: number, guard: StallGuard): Effect.Effect<Overrun> =>
+export const stalled = (pid: number, guard: StallGuard): Effect.Effect<Overrun> =>
 	Effect.flatMap(processWorkNow(Option.some(pid), toldLedger()), (work) =>
 		overrun(work, boundOver(Number.POSITIVE_INFINITY, Duration.toMillis(guard.window)))
 	)

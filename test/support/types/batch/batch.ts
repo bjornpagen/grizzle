@@ -1,5 +1,4 @@
 import { defined } from "@bjornpagen/testing/assert"
-import { regex } from "arkregex"
 import {
 	Array as Arr,
 	Data,
@@ -13,8 +12,14 @@ import {
 	Result,
 	String as Str
 } from "effect"
+import {
+	type Diagnostic,
+	DiagnosticCategory,
+	type FormatDiagnosticsHost,
+	formatDiagnostics
+} from "typescript/async"
 import { jsonText } from "#compiler/core/trusted.ts"
-import { compiled, type Ran } from "#test/support/types/batch/compiler.ts"
+import type { WarmChecker } from "#test/support/types/batch/checker.ts"
 import {
 	type Directive,
 	disarm,
@@ -23,8 +28,8 @@ import {
 } from "#test/support/types/batch/directives.ts"
 
 /**
- * A type-test batch: the cases of one batch of a type property written as one program, which the repository's compiler
- * (tsgo) checks once in the batch's own directory, every diagnostic then attributed to whoever answers for the line it
+ * A type-test batch: the cases of one batch of a type property written as one program in the batch's own directory,
+ * which the worker's warm compiler (checker.ts, a tsgo API server) checks once, every diagnostic then attributed to whoever answers for the line it
  * stands on, the batch itself or one of its cases, so each case's verdict is its own lines' diagnostics. Loading the
  * sources' type graph is most of a small program's check, so a batch amortizes it over its cases, and a failing case
  * still prints, shrinks and replays alone (a batch of one).
@@ -225,14 +230,6 @@ const textLines = (module: ProgramModule): ReadonlyArray<string> =>
 /** Who answers for each line of a module, by its index (its line, less one). */
 const ownersOf = (module: ProgramModule): ReadonlyArray<Owner> =>
 	Arr.flatMap(module.parts, (part) => Arr.map(partLines(part), () => part.owner))
-
-/** "index.ts(12,3): error TS2345: ..." -> its path, line, category and code. */
-const diagnosticLine = regex(
-	"^(.+?)\\((\\d+),(\\d+)\\): (error|warning|message|suggestion) (TS\\d+): "
-)
-
-/** A continuation line of the diagnostic above it. */
-const continuationLine = regex("^\\s")
 
 /**
  * A refusal as a diagnostic prints its type, `Refusal<"…">`: the message as TypeScript spells a string literal type, a
@@ -467,12 +464,57 @@ const place = (root: string, dir: string, program: Program) =>
 		return placed
 	})
 
+/** How a batch prints a diagnostic: as tsc --pretty false prints it, its path relative to the batch's directory. */
+const hostAt = (dir: string): FormatDiagnosticsHost => ({
+	getCurrentDirectory: () => dir,
+	getCanonicalFileName: (file) => file,
+	getNewLine: () => "\n"
+})
+
 /**
- * Attributes every line tsgo printed, run in `dir`, to the owner of the program line it names, and judges each owner's
- * lines against its directives. A line naming no line of the program, and whatever tsgo printed on stderr or an exit
- * past its two statuses of diagnostics, the batch answers for.
+ * Diagnostics in the order tsc prints them (its sortAndDeduplicateDiagnostics): by file, start, end, code and text, one
+ * of each.
  */
-const attribute = (ran: Ran, dir: string, placed: Placed, count: number) =>
+const printedOrder = (
+	diagnostics: ReadonlyArray<Diagnostic>,
+	host: FormatDiagnosticsHost
+): ReadonlyArray<Readonly<{ diagnostic: Diagnostic; lines: ReadonlyArray<string> }>> =>
+	Arr.dedupeWith(
+		Arr.sort(
+			Arr.map(diagnostics, (diagnostic) => ({
+				diagnostic,
+				lines: Str.split(Str.trimEnd(formatDiagnostics([diagnostic], host)), "\n")
+			})),
+			Order.mapInput(
+				Order.Tuple([Order.String, Order.Number, Order.Number, Order.Number, Order.String]),
+				({
+					diagnostic,
+					lines
+				}: Readonly<{ diagnostic: Diagnostic; lines: ReadonlyArray<string> }>) =>
+					[
+						diagnostic.fileName ?? "",
+						diagnostic.pos,
+						diagnostic.end,
+						diagnostic.code,
+						Arr.join(lines, "\n")
+					] as const
+			)
+		),
+		(a, b) =>
+			Arr.join(a.lines, "\n") === Arr.join(b.lines, "\n") && a.diagnostic.pos === b.diagnostic.pos
+	)
+
+/**
+ * Attributes every diagnostic the checker gave for the program in `dir` to the owner of the program line it stands on,
+ * each printed as tsc prints it, and judges each owner's lines against its directives. A diagnostic on no line of the
+ * program (a source file's, an option's) the batch answers for.
+ */
+const attribute = (
+	diagnostics: ReadonlyArray<Diagnostic>,
+	dir: string,
+	placed: Placed,
+	count: number
+) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
@@ -483,60 +525,43 @@ const attribute = (ran: Ran, dir: string, placed: Placed, count: number) =>
 		}
 		const outputs = Array.from({ length: count + 1 }, (): Array<string> => [])
 		const printed: Array<
-			Readonly<{ at: FileLine; code: string; owner: Owner; lines: Array<string> }>
+			Readonly<{ at: FileLine; code: string; owner: Owner; lines: ReadonlyArray<string> }>
 		> = []
 		const unattributed: Array<string> = []
 		const slot = (owner: Owner): number => (owner.kind === "batch" ? count : owner.at)
-		let current: Array<string> | undefined
-		let continued: Array<string> | undefined
-		for (const line of Str.split(ran.stdout, "\n")) {
-			if (Str.trim(line) === "") {
+		for (const { diagnostic, lines } of printedOrder(diagnostics, hostAt(dir))) {
+			const named = yield* Effect.option(
+				Effect.flatMap(Effect.fromOption(Option.fromUndefinedOr(diagnostic.fileName)), (name) =>
+					fs.realPath(name)
+				)
+			)
+			const file = Option.flatMap(named, (real) => Option.fromUndefinedOr(files.get(real)))
+			const line = Option.map(Option.fromUndefinedOr(diagnostic.startPosition), (at) => at.line + 1)
+			const placedAt = Option.flatMap(Option.all([file, line]), ([module, at]) =>
+				Option.map(
+					Arr.get(defined(placed.owners.get(module), "a placed module's owners"), at - 1),
+					(owner) => ({ module, at, owner })
+				)
+			)
+			if (Option.isNone(placedAt)) {
+				for (const line of lines) {
+					unattributed.push(line)
+				}
 				continue
 			}
-			if (continuationLine.test(line) && current !== undefined) {
-				current.push(line)
-				continued?.push(line)
-				continue
+			const { module, at, owner } = placedAt.value
+			const output = Arr.getUnsafe(outputs, slot(owner))
+			for (const line of lines) {
+				output.push(line)
 			}
-			continued = undefined
-			const match = diagnosticLine.exec(line)
-			const named =
-				match === null
-					? undefined
-					: yield* fs.realPath(path.resolve(dir, defined(match[1], "the file a diagnostic names")))
-			const file = named === undefined ? undefined : files.get(named)
-			const owner =
-				match === null || file === undefined
-					? Option.none<Owner>()
-					: Arr.get(
-							defined(placed.owners.get(file), "a placed module's owners"),
-							Number(match[2]) - 1
-						)
-			if (match === null || file === undefined || Option.isNone(owner)) {
-				unattributed.push(line)
-				current = unattributed
-				continue
-			}
-			const output = Arr.getUnsafe(outputs, slot(owner.value))
-			output.push(line)
-			current = output
-			if (match[4] === "error") {
-				continued = [line]
+			if (diagnostic.category === DiagnosticCategory.Error) {
 				printed.push({
-					at: { file, line: Number(match[2]) },
-					code: defined(match[5], "the code a diagnostic names"),
-					owner: owner.value,
-					lines: continued
+					at: { file: module, line: at },
+					code: `${diagnostic.source === undefined || diagnostic.source === "" ? "TS" : diagnostic.source}${diagnostic.code}`,
+					owner,
+					lines
 				})
 			}
-		}
-		for (const line of Str.split(ran.stderr, "\n")) {
-			if (Str.trim(line) !== "") {
-				unattributed.push(line)
-			}
-		}
-		if (ran.status > 2) {
-			unattributed.push(`tsgo exited abnormally: status ${ran.status}`)
 		}
 		const texted = Arr.map(printed, (p) => ({
 			file: p.at.file,
@@ -583,10 +608,11 @@ export const entryFrom =
 
 /**
  * Checks the program `write` gives for `dir`'s Entry against the repository checked out at `checkout` (a mutant's
- * worker tree under the mutator), written into the empty directory `dir` with its directives disarmed, by the
- * checkout's compiler under its stall guard: each of its `count` cases' verdict, in place order.
+ * worker tree under the mutator), written into the empty directory `dir` with its directives disarmed, by the worker's
+ * warm compiler under its stall guard: each of its `count` cases' verdict, in place order.
  */
 export const checkedBatch = (
+	checker: WarmChecker,
 	checkout: string,
 	dir: string,
 	count: number,
@@ -599,7 +625,10 @@ export const checkedBatch = (
 		const at = yield* fs.realPath(dir)
 		const program = write(entryFrom(path, root, at))
 		const placed = yield* place(root, at, program)
-		const ran = yield* compiled(root, at, ["--pretty", "false", "-p", "tsconfig.json"])
-		const attributed = yield* attribute(ran, at, placed, count)
+		const diagnostics = yield* checker.check(
+			at,
+			Arr.map(program, (module) => path.join(at, module.file))
+		)
+		const attributed = yield* attribute(diagnostics, at, placed, count)
 		return verdictsOf(program, attributed)
 	})

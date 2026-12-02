@@ -1,0 +1,413 @@
+import { Checkout } from "@bjornpagen/testing/checkout"
+import { type Need, NeedFailed } from "@bjornpagen/testing/property"
+import type * as NodeServices from "@effect/platform-node/NodeServices"
+import {
+	Array as Arr,
+	Data,
+	Deferred,
+	Effect,
+	Exit,
+	Fiber,
+	FileSystem,
+	Option,
+	Path,
+	Result,
+	Scope,
+	type PlatformError,
+	Stream,
+	String as Str,
+	SynchronizedRef
+} from "effect"
+import { ChildProcess } from "effect/process"
+import { API, type Diagnostic, type Snapshot } from "typescript/async"
+import { CompilerStalled, compilerStallGuard, stalled } from "#test/support/types/batch/compiler.ts"
+
+/**
+ * The repository's compiler kept warm for a worker's life: one tsgo API server (`tsc --api --async`), which a type-test
+ * batch asks for its program's diagnostics, where each batch ran tsgo from cold. A cold check loads the sources' type
+ * graph, ~1,200 files, before it reaches the batch's own modules (10 s of CPU); the server parses and binds them once,
+ * and each later batch opens its own project in a snapshot updated from the last one's, which reuses every source file
+ * the last one held, then asks for the diagnostics of its modules alone (~100 ms of CPU).
+ *
+ * The worker spawns the server itself and talks to it over the socket it listens at, a socket in a directory the worker
+ * made, so the server's pid is the worker's to judge and signal and its stderr the worker's to read: TypeScript's own
+ * spawn mode keeps its process private and inherits stderr. The checkout is fixed for a worker's life (a mutant's worker
+ * tree holds its mutant before its workers start), so the server's sources never change under it.
+ */
+
+/** A check's failure that is the server's, not the program's: the server stopped answering as a server does. */
+export class CheckerFailed extends Data.TaggedError("CheckerFailed")<{ readonly reason: string }> {
+	override get message(): string {
+		return `the warm compiler failed: ${this.reason}`
+	}
+}
+
+/**
+ * A worker's warm compiler: `check(dir, files)` opens the program of `dir`'s tsconfig.json and gives the diagnostics of
+ * its configuration, of the program, and of `files` alone, its syntax and its types.
+ */
+export type WarmChecker = Readonly<{
+	check: (
+		dir: string,
+		files: ReadonlyArray<string>
+	) => Effect.Effect<ReadonlyArray<Diagnostic>, CompilerStalled | CheckerFailed>
+}>
+
+/** The project a server's live snapshot holds open: the last batch's. */
+type Opened = Readonly<{ snapshot: Snapshot; config: string }>
+
+/**
+ * A running server: its API client, its spawned process (strace's under the runner's guard, tsgo's otherwise), what
+ * tsgo prints on stderr to its end, the scope it lives in, and the project it holds open, none before its first check.
+ */
+type Server = Readonly<{
+	api: API
+	pid: number
+	exe: string
+	stderr: Fiber.Fiber<string, PlatformError.PlatformError>
+	scope: Scope.Closeable
+	opened: Option.Option<Opened>
+}>
+
+/** A worker's server: running, or dead after a stall or a failed request, opened again by the next check. */
+type Held = Readonly<{ kind: "live"; server: Server }> | Readonly<{ kind: "dead" }>
+
+/** What one check came to, and the server it leaves. */
+type Step = readonly [
+	Result.Result<ReadonlyArray<Diagnostic>, CompilerStalled | CheckerFailed>,
+	Held
+]
+
+const failed = (reason: string) => (cause: unknown) =>
+	new CheckerFailed({ reason: `${reason}: ${String(cause)}` })
+
+/** A request to the server. */
+const asked = <A>(reason: string, request: () => Promise<A>) =>
+	Effect.tryPromise({ try: request, catch: failed(reason) })
+
+/**
+ * Ends once `name` stands in `dir`: a watch of `dir` armed before the entry is looked for, so it is neither polled for
+ * nor missed. The watch is of the worker's own data, which the runner's guard reads as no observation.
+ */
+const entered = (fs: FileSystem.FileSystem, dir: string, name: string) =>
+	Effect.scoped(
+		Effect.gen(function* () {
+			const armed = yield* Deferred.make<void>()
+			const appeared = yield* Effect.forkScoped(
+				Stream.runHead(
+					Stream.filter(
+						fs.watch(dir, { onReady: () => Deferred.doneUnsafe(armed, Effect.void) }),
+						(event) => event.path === name
+					)
+				)
+			)
+			yield* Deferred.await(armed)
+			if (!(yield* fs.exists(`${dir}/${name}`))) {
+				yield* Fiber.join(appeared)
+			}
+		})
+	)
+
+/**
+ * The native compiler's executable, where typescript/lib/getExePath.js finds it from the checkout's TypeScript: its
+ * platform's package, which the package manager links beside the TypeScript package it is an optional dependency of,
+ * where Node's resolution from TypeScript's own directory finds it.
+ */
+const exeOf = (root: string) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const path = yield* Path.Path
+		const typescript = yield* fs.realPath(path.join(root, "node_modules/typescript"))
+		return yield* fs.realPath(
+			path.join(
+				path.dirname(typescript),
+				"@typescript",
+				`typescript-${process.platform}-${process.arch}`,
+				"lib",
+				"tsc"
+			)
+		)
+	})
+
+/**
+ * A server for the checkout at `root`, in a scope of its own under `parent`: spawned with its socket under a directory
+ * this worker made, ready once the socket stands. tsgo makes `--pipe`'s directory and listens at its `socket`, prints
+ * nothing when ready, ignores SIGTERM (so its scope kills its tree with SIGKILL), and exits when its parent does. Its
+ * scope's close asks nothing of it, since a dead server answers no request: a live one's client is closed first
+ * (closedLive).
+ */
+const serverOf = (root: string, exe: string, parent: Scope.Scope) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const scope = yield* Scope.fork(parent)
+		const started = Effect.gen(function* () {
+			const dir = yield* fs.makeTempDirectoryScoped({ prefix: "tsgo-" })
+			const pipe = `${dir}/api`
+			const ready = yield* Effect.forkScoped(
+				Effect.andThen(entered(fs, dir, "api"), entered(fs, pipe, "socket"))
+			)
+			const handle = yield* ChildProcess.make(
+				exe,
+				["--api", "--async", "--cwd", root, "--pipe", pipe],
+				{
+					cwd: root,
+					env: { PWD: root },
+					extendEnv: true,
+					stdin: "ignore",
+					stdout: "ignore",
+					stderr: "pipe",
+					killSignal: "SIGKILL"
+				}
+			)
+			const stderr = yield* Effect.forkScoped(Stream.mkString(Stream.decodeText(handle.stderr)))
+			yield* Fiber.join(ready)
+			const server: Server = {
+				api: new API({ pipe: `${pipe}/socket` }),
+				pid: handle.pid,
+				exe,
+				stderr,
+				scope,
+				opened: Option.none()
+			}
+			return server
+		})
+		return yield* Effect.onError(
+			Scope.provide(scope)(Effect.mapError(started, failed("starting the server"))),
+			(cause) => Scope.close(scope, Exit.failCause(cause))
+		)
+	})
+
+/** A process's children, read from each of its threads. */
+const childrenOf = (fs: FileSystem.FileSystem, pid: number) =>
+	Effect.gen(function* () {
+		const tasks = yield* fs.readDirectory(`/proc/${pid}/task`)
+		const children = yield* Effect.forEach(tasks, (task) =>
+			fs.readFileString(`/proc/${pid}/task/${task}/children`)
+		)
+		return Arr.flatMap(children, (text) =>
+			Arr.filterMap(Str.split(text, " "), (word) =>
+				word === "" ? Result.failVoid : Result.succeed(Number(word))
+			)
+		)
+	})
+
+/** The processes of `pid`'s tree, itself first. */
+const treeOf = (fs: FileSystem.FileSystem, pid: number) =>
+	Effect.gen(function* () {
+		const tree: Array<number> = []
+		const pending = [pid]
+		for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+			tree.push(next)
+			for (const child of yield* Effect.orElseSucceed(childrenOf(fs, next), () => [])) {
+				pending.push(child)
+			}
+		}
+		return tree
+	})
+
+/**
+ * Asks a stalled server for its goroutines and ends it: SIGQUIT to the tree's tsgo (under the guard the spawned process
+ * is strace, which a SIGQUIT kills before tsgo prints anything), on which Go's runtime prints every goroutine and exits;
+ * what it printed on stderr to its end, read within one stall window, is the dump. Then its scope closes, which kills
+ * what is left of the tree.
+ */
+const dumped = (server: Server) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const tree = yield* treeOf(fs, server.pid)
+		const tsgo = yield* Effect.filter(tree, (pid) =>
+			Effect.map(
+				Effect.option(fs.readLink(`/proc/${pid}/exe`)),
+				(exe) => Option.isSome(exe) && exe.value === server.exe
+			)
+		)
+		for (const pid of tsgo) {
+			yield* Effect.ignore(
+				Effect.try({
+					try: () => process.kill(pid, "SIGQUIT"),
+					catch: failed("asking tsgo for its goroutines")
+				})
+			)
+		}
+		const goroutines = yield* Effect.timeoutOption(
+			Effect.orElseSucceed(Fiber.join(server.stderr), () => ""),
+			compilerStallGuard.window
+		)
+		yield* Scope.close(server.scope, Exit.void)
+		return Option.getOrElse(goroutines, () => "(tsgo printed nothing within a stall window)")
+	})
+
+/**
+ * The diagnostics `files` of the program of `config` raise, asked of `server`: the project opened in a snapshot updated
+ * from the server's last (which closes the last project and keeps every source file the two share), the last disposed,
+ * then the configuration's diagnostics, the program's, and the syntax and types of `files` alone. Never the global
+ * diagnostics or the whole program's types, each a check of every file (~8 s): the sources' facts make them moot
+ * (moduleDetection force, so no batch module adds a global), and the repository's typecheck owns them.
+ */
+const diagnosticsOf = (server: Server, config: string, files: ReadonlyArray<string>) =>
+	Effect.gen(function* () {
+		const snapshot = yield* Option.match(server.opened, {
+			onNone: () =>
+				asked("opening the program", () => server.api.createSnapshot({ openProjects: [config] })),
+			onSome: (opened) =>
+				asked("opening the program", () =>
+					opened.snapshot.update({ openProjects: [config], closeProjects: [opened.config] })
+				)
+		})
+		yield* Option.match(server.opened, {
+			onNone: () => Effect.void,
+			onSome: (opened) => asked("releasing the last program", () => opened.snapshot.dispose())
+		})
+		const next: Server = { ...server, opened: Option.some({ snapshot, config }) }
+		const project = snapshot.getConfiguredProject(config)
+		if (project === undefined) {
+			return yield* new CheckerFailed({ reason: `the server opened no project for ${config}` })
+		}
+		const program = project.program
+		const [configured, programmed, syntax, types] = yield* Effect.all([
+			asked("reading the configuration's diagnostics", () =>
+				program.getConfigFileParsingDiagnostics()
+			),
+			asked("reading the program's diagnostics", () => program.getProgramDiagnostics()),
+			asked("reading the syntax's diagnostics", () => program.getSyntacticDiagnostics(files)),
+			asked("reading the types' diagnostics", () => program.getSemanticDiagnostics(files))
+		])
+		const checked: ReadonlyArray<Diagnostic> = [...configured, ...programmed, ...syntax, ...types]
+		return [checked, next] as const
+	})
+
+/**
+ * One check on `held`'s server, opened first where it is dead: the request raced against the stall guard on the
+ * server's process tree. A stall dumps the server's goroutines and leaves it dead; a failed request leaves it dead too,
+ * its scope closed, since its state is then unknown.
+ */
+const checkOn = (
+	root: string,
+	exe: string,
+	parent: Scope.Scope,
+	held: Held,
+	config: string,
+	files: ReadonlyArray<string>
+): Effect.Effect<Step, CheckerFailed, NodeServices.NodeServices> =>
+	Effect.gen(function* () {
+		const dead: Held = { kind: "dead" }
+		const server = held.kind === "live" ? held.server : yield* serverOf(root, exe, parent)
+		const ended = yield* Effect.raceFirst(
+			Effect.map(Effect.result(diagnosticsOf(server, config, files)), (result) => ({
+				kind: "answered" as const,
+				result
+			})),
+			Effect.map(stalled(server.pid, compilerStallGuard), (stall) => ({
+				kind: "stalled" as const,
+				stall
+			}))
+		)
+		switch (ended.kind) {
+			case "answered":
+				return yield* Result.match(ended.result, {
+					onSuccess: ([checked, next]) => {
+						const live: Held = { kind: "live", server: next }
+						return Effect.succeed([Result.succeed(checked), live] as const)
+					},
+					onFailure: (error) =>
+						Effect.as(Scope.close(server.scope, Exit.void), [
+							Result.fail<CompilerStalled | CheckerFailed>(error),
+							dead
+						] as const)
+				})
+			case "stalled": {
+				const goroutines = yield* dumped(server)
+				const stall = new CompilerStalled({
+					command: exe,
+					args: ["--api", "--async", "--cwd", root],
+					overrun: ended.stall,
+					goroutines
+				})
+				return [Result.fail<CompilerStalled | CheckerFailed>(stall), dead] as const
+			}
+		}
+	})
+
+/**
+ * Closes a worker's server at the worker's end: a live one's client first, which releases its snapshot, within one
+ * stall window, then its scope, which kills its tree.
+ */
+const closedLive = (held: Held) =>
+	held.kind === "live"
+		? Effect.andThen(
+				Effect.timeoutOption(
+					Effect.ignore(asked("closing the client", () => held.server.api.close())),
+					compilerStallGuard.window
+				),
+				Scope.close(held.server.scope, Exit.void)
+			)
+		: Effect.void
+
+/**
+ * The CPU WarmChecker's open may spend (property.ts Need budget): it resolves the native compiler, spawns its API
+ * server and waits for the server's socket, which the server makes before it loads anything.
+ *
+ * @limitKind measured
+ * @owner the type tier's agreements (test/support/types/batch/agreement.ts)
+ * @unit milliseconds of CPU as the runner's meter reads it (live.ts processWorkNow): the worker's and its descendants'
+ * @scope each open of WarmChecker on one worker, in the group of an agreement's needs (Scratch.dir, Checkout.dir)
+ * @evidence ~/.cache/grizzle-release/census/warmcheck/open.txt: five runs of warm.mjs (beside it), which spawns the
+ *   server and waits for its socket as serverOf does, and reads the server's CPU from /proc/<pid>/stat
+ * @observed 2026-12-01, 23:38 UTC
+ * @environment cassowary, Ubuntu 26.04 (Linux 7.0.0) on an AWS Graviton3 (arm64) instance with 64 logical CPUs, Node
+ *   26.13.1, TypeScript 7.1.0-beta (tsgo, patched by effect-tsgo); load average 38 to 69
+ * @workload one open: the spawn, the two watches and the socket's appearance
+ * @result 7 to 137 ms of wall from the spawn to the socket (the slowest the first, a cold executable), the server's
+ *   CPU under one clock tick (10 ms) in each
+ * @decision 1 s: seven times the slowest open measured, whose wall bounds its CPU. Nothing the open does can take long;
+ *   past it the spawn or the server's start has regressed
+ * @revalidate a TypeScript 7 or tsgo upgrade, a server that loads its sources before it listens, another machine
+ */
+const warmCheckerBudgetMillis = 1000
+
+/** The key of WarmChecker, by which every agreement of a worker shares its one server. */
+const key = "grizzle test/support/types/batch/checker.ts WarmChecker"
+
+const needFailed = (error: { readonly message: string }) =>
+	NeedFailed.make({ need: key, message: error.message })
+
+/**
+ * A worker's warm compiler, its server opened with the need and kept for the worker's life, killed with the worker's
+ * scope. Its checks are one at a time: each moves the server's one live snapshot to its own program.
+ */
+export const WarmChecker: Need<WarmChecker> = {
+	key,
+	budget: warmCheckerBudgetMillis,
+	runNeeds: [],
+	open: Effect.map(
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem
+			const path = yield* Path.Path
+			const parent = yield* Scope.Scope
+			const services = yield* Effect.context<NodeServices.NodeServices>()
+			const checkout = yield* Effect.flatMap(Checkout.dir.open, (take) => Effect.scoped(take))
+			const root = yield* Effect.mapError(fs.realPath(checkout), needFailed)
+			const exe = yield* Effect.mapError(exeOf(root), needFailed)
+			const first = yield* Effect.mapError(serverOf(root, exe, parent), needFailed)
+			const held = yield* SynchronizedRef.make<Held>({ kind: "live", server: first })
+			yield* Effect.addFinalizer(() => Effect.flatMap(SynchronizedRef.get(held), closedLive))
+			const checker: WarmChecker = {
+				check: (dir, files) =>
+					Effect.flatMap(
+						SynchronizedRef.modifyEffect(held, (now) =>
+							checkOn(root, exe, parent, now, path.join(dir, "tsconfig.json"), files).pipe(
+								Effect.catch((error) => {
+									const step: Step = [Result.fail(error), now]
+									return Effect.succeed(step)
+								}),
+								Effect.provideContext(services)
+							)
+						),
+						(step: Step[0]) => Effect.fromResult(step)
+					)
+			}
+			return checker
+		}),
+		Effect.succeed
+	)
+}

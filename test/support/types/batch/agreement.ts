@@ -22,14 +22,17 @@ import {
 	type Program,
 	type TypesDisagreed
 } from "#test/support/types/batch/batch.ts"
+import { WarmChecker } from "#test/support/types/batch/checker.ts"
 import { typeBatches, typeWindow } from "#test/support/types/batch/size.ts"
 
 /**
  * A type agreement: a property whose cases are entries of a generated program, checked a batch at a time (batch.ts),
- * one tsgo check of the batch's program in the batch's own directory, each case's verdict its own lines' diagnostics.
+ * one check of the batch's program in the batch's own directory by the worker's warm compiler (checker.ts), each case's
+ * verdict its own lines' diagnostics.
  * Its space draws the cases, so a failing entry prints, shrinks and replays alone; its situations are what the
  * witnesses of the search must reach, which each case notes as `notes` reads it. The compiler reads the sources from
- * disk, so the agreement needs the checkout (Checkout.dir): a mutant reaches it only in a worker tree. It states what
+ * disk, so the agreement needs the checkout (Checkout.dir), which the warm compiler is the server of: a mutant reaches it
+ * only in a worker tree. It states what
  * a batched property states (situations, oracle, kept, kills, and any budget it cites), less what the agreement
  * supplies: its window and batches (size.ts), its needs, how a case prints and the batch's check.
  */
@@ -44,30 +47,31 @@ export type AgreementSpec<C, F extends string> = Omit<
 		program: (cases: Arr.NonEmptyReadonlyArray<C>, entry: Entry) => Program
 	}>
 
-/** What an agreement's case needs: a directory of its own for its batch's program, and the checkout the compiler reads. */
-const agreementNeeds = { dir: Scratch.dir, checkout: Checkout.dir } as const
+/**
+ * What an agreement's case needs: a directory of its own for its batch's program, the checkout the compiler reads, and
+ * the worker's warm compiler of that checkout.
+ */
+const agreementNeeds = { dir: Scratch.dir, checkout: Checkout.dir, checker: WarmChecker } as const
 
 /**
- * How long one agreement case may run: a batch of one (a kept case, a shrink candidate) pays its program's whole fixed
- * load alone, one tsgo check of the sources its prelude reaches, and a batch of n cases runs n times this long. A check
- * that stops making progress is the stall guard's (compiler.ts stallWindow), so this bounds only a check still working.
+ * How long one agreement case may run: a batch of one (a kept case, a shrink candidate) on a worker whose server has
+ * checked nothing yet pays the server's load of the sources alone, and a batch of n cases runs n times this long. A
+ * check that stops making progress is the stall guard's (compiler.ts stallWindow), so this bounds only a check still
+ * working.
  *
  * @limitKind measured
  * @owner the type tier's agreements (test/support/types/batch/agreement.ts)
  * @unit milliseconds
  * @scope one case of an agreement or a box agreement, a batch of n cases n times it
- * @evidence ~/.cache/grizzle-release/TESTSYS/GZ-TYPES/measure/budgets/evidence.default.txt, evidence.old-240.txt and
- *   faults.old-152.txt (toolchain-test run of one property, eight runs at once); measure/evidence.txt (the access
- *   program of one login under GNU time)
- * @observed 2026-11-16, 08:40 to 08:53 UTC; 02:30 UTC
- * @environment cassowary, Ubuntu 26.04 arm64, 64 cores, Node 26.13, TypeScript 7.1.0-beta (tsgo), toolchain 2fd6250;
- *   load average 470 to 670 from other sessions and the eight runs
- * @workload the evidence and faults agreements' kept cases, each replayed alone as a batch of one (three modules of a
- *   query and its prelude); the access agreement's program of one login
- * @result each of the three kept cases ran past the runner's 60 s case deadline and was reported hung, its search never
- *   reaching its streams; at load 317 the access program of one login took 15.2 s of wall for 8.2 s of CPU, its fixed
- *   load
- * @decision 300 s: a batch of one's check is about 8 s of CPU, which a machine at load 600 and more stretches past 60 s;
+ * @evidence ~/.cache/grizzle-release/census/warmcheck/per-batch.tsv (size.ts programCpu's record): each server's first
+ *   check; ~/.cache/grizzle-release/TESTSYS/GZ-TYPES/measure/budgets/evidence.default.txt, the cold check's kept cases
+ *   at load 470 to 670
+ * @observed 2026-12-01, 23:35 UTC; 2026-11-16, 08:40 to 08:53 UTC
+ * @environment size.ts programCpu's; cassowary at load average 470 to 670, tsgo from cold, toolchain 2fd6250
+ * @workload size.ts programCpu's; the evidence and faults agreements' kept cases, each replayed alone as a batch of one
+ * @result a server's first check 1.7 to 10.2 s of CPU, 1.6 to 4.2 s of wall at load 38 to 69; a cold check of the same
+ *   load, about 8 s of CPU, ran past 60 s of wall at load 470 to 670
+ * @decision 300 s: a worker's first check is about 10 s of CPU, which a machine at load 600 and more stretches past 60 s;
  *   300 s is five times that, as the stall guard's case deadline is
  * @revalidate a TypeScript 7 or tsgo upgrade; an agreement whose program of one case passes 20 s of CPU; another machine
  */
@@ -107,10 +111,12 @@ const checkAllOf =
 		Effect.gen(function* () {
 			const dir = yield* resources.dir
 			const checkout = yield* resources.checkout
+			const checker = yield* resources.checker
 			for (const [value, c] of cases) {
 				noteReached(c, spec.notes(value))
 			}
 			const verdicts: ReadonlyArray<Effect.Effect<void, AgreementFailure>> = yield* checkedBatch(
+				checker,
 				checkout,
 				dir,
 				cases.length,
