@@ -621,22 +621,31 @@ const isUnitStatement = (desc: unknown): boolean =>
 	typeof desc === "object" && desc !== null && "kind" in desc && desc.kind === "unit"
 
 /**
- * `desc` owned at the lowest level of `bare`, a description holding its units alone, that admits it beside them: a
- * level states a law only over its own relations and through the ones below it as its level allows (schema/own.ts
- * LevelRefused), so a statement of a lower level is owned at that level, under the levels below it; the top level's
- * refusal when none does.
+ * `desc` owned at the lowest level of `bare`, a description holding its units alone, that admits it beside them, every
+ * level above it held as `bare` holds it: a level states a law only over its own relations and through the ones below
+ * it as its level allows (schema/own.ts LevelRefused), so a statement of a lower level is owned at that level; and a
+ * unit is stated at or below every relation under it, so a unit of a lower level may hold only relations of the levels
+ * above, which ownership refuses at its level alone (a level whose relations a tree family keys, below tables keyed by
+ * id). The top level's refusal when none admits it.
  */
 const ownedAtItsLevel = (
 	bare: SrcSchemaDesc,
 	desc: unknown
 ): Result.Result<Owned, CompileError> => {
-	const below = bare.bases[0] === undefined ? undefined : ownedAtItsLevel(bare.bases[0], desc)
-	return below?.ok === true
-		? below
-		: Result.flatMap(
-				parseSchemaInput({ ...bare, statements: [desc, ...bare.statements] }),
-				ownInput
-			)
+	/** `level` with `desc` stated `depth` levels below it, the value the schema boundary parses. */
+	const statedAt = (level: SrcSchemaDesc, depth: number): unknown =>
+		depth === 0
+			? { ...level, statements: [desc, ...level.statements] }
+			: { ...level, bases: [statedAt(defined(level.bases[0], "a level below"), depth - 1)] }
+	const depthOf = (level: SrcSchemaDesc): number =>
+		level.bases[0] === undefined ? 0 : 1 + depthOf(level.bases[0])
+	const ownedAt = (depth: number): Result.Result<Owned, CompileError> =>
+		Result.flatMap(parseSchemaInput(statedAt(bare, depth)), ownInput)
+	const lowest = (depth: number): Result.Result<Owned, CompileError> => {
+		const owned = ownedAt(depth)
+		return owned.ok || depth === 0 ? owned : lowest(depth - 1)
+	}
+	return lowest(depthOf(bare))
 }
 
 /**

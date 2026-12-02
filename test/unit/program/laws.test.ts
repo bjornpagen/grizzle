@@ -61,7 +61,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Order, Record as Rec } from "effect"
 import { rowEvaluator } from "#adapter/public/host.ts"
 import { bindFrame } from "#adapter/wire/batch.ts"
@@ -561,7 +561,16 @@ export const lawsOfListsExactlyTheLawsTheInstallationCanReportEachOnceInTheSchem
 			kind: "specification",
 			name: "the installation's constraint-to-law map, the naming door's owned statements, and the case's declared keys, patterns and generated fields"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/program/laws.test.ts#lawsOfListsExactlyTheLawsTheInstallationCanReportEachOnceInTheSchemasCanonicalOrder:-:c.0.0.0.1.0.1.1.1.0.0.0.1.1.0.0.1.0.1.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.1.1.0.0.0.0.0.1.0.2.0.0.0.0.0.0.0.0.2.0.0.1.1.0.1.0.0.3.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"Two trees in the core, each a relation of its own keyed by its member terms, under tables a level above, one of them mutable: the core's level states the unit of the tables' id domain, which holds the table above alone, so the core's level owned alone, its units beside it, refused the unit (MalformedDescription, it holds no relation) and the oracle read each tree as stated above it, where LevelRefused refused it; it now owns a statement at its level beneath the levels above it, their units beside (census X19, GREEN2's suite at 0ac7bde7, seed 832719165)",
+				since: "2026-12-01"
+			}
+		],
 		kills: [
 			{
 				file: "packages/engine/src/program/laws.ts",
