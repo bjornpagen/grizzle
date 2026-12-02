@@ -231,6 +231,13 @@ export const domainIdentityIsADomainOverItsBaseAndItsOwnBrandOneIdentityPerEqual
 					original: "\t\t\t\ta.range.width === b.range.width &&",
 					replacement: "\t\t\t\ta.range.width !== b.range.width &&",
 					why: "Operator mutant (comparison) at packages/engine/src/ir/scalar.ts:868 in sameRange: `===` becomes `!==`; the property fails (lane CATCH, grizzle 0baff5d6)."
+				},
+				{
+					file: "packages/engine/src/scalar/compute/term.ts",
+					original:
+						'\tentry.kind === "typed" && baseOf(entry.scalarType).carrier !== "bool"\n\t\t? undefined',
+					replacement: '\tentry.kind === "typed" && false\n\t\t? undefined',
+					why: "A predicate position takes a term its builder typed as no boolean, so a domain's predicate `(v) => v` over an integer is admitted as `v = true`, where the predicate is malformed; the property fails."
 				}
 			]
 		}

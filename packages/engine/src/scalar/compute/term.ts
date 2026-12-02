@@ -5,7 +5,7 @@ import { type Built, built, builtMark } from "#compiler/core/phantom.ts"
 import { hasProperties } from "#compiler/core/record.ts"
 import type { GuardDesc } from "#compiler/ir/desc.ts"
 import type { OpenExpr, OpenHead } from "#compiler/ir/open.ts"
-import type { ScalarType } from "#compiler/ir/scalar.ts"
+import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import type { SqlTag } from "#compiler/scalar/registry.ts"
 
 export interface PredicateValue extends Built {
@@ -330,9 +330,10 @@ export const booleanHolds = <E>(
 })
 
 /**
- * The expression of `value` where a predicate stands: a predicate's own, or a term's as booleanHolds reads it, holding
- * where its value is true; undefined where it is neither. Whether a term is boolean is its builder's to check where it
- * knows the type, and the checker's otherwise, which types a predicate as boolean (scalar/compute/typing.ts predicate).
+ * The expression of `value` where a predicate stands: a predicate's own, or a boolean term's as booleanHolds reads it,
+ * holding where its value is true; undefined where it is neither, a term its builder typed as no boolean among them
+ * (heldBoolean). A term whose type its builder does not know the checker types as boolean (scalar/compute/typing.ts
+ * predicate).
  */
 export const heldPredicate = (value: unknown): OpenExpr | undefined => {
 	const entry = registeredOf(value)
@@ -341,7 +342,7 @@ export const heldPredicate = (value: unknown): OpenExpr | undefined => {
 	}
 	return entry.kind === "predicate" || entry.kind === "guard"
 		? entry.expr
-		: booleanHolds(entry.expr, true)
+		: heldBoolean(entry, true)
 }
 
 /**
@@ -356,5 +357,17 @@ export const negatedPredicate = (value: unknown): OpenExpr | undefined => {
 	}
 	return entry.kind === "predicate" || entry.kind === "guard"
 		? { kind: "not", arg: entry.expr }
-		: booleanHolds(entry.expr, false)
+		: heldBoolean(entry, false)
 }
+
+/**
+ * A term's equality with `value` where a predicate stands it (booleanHolds), or undefined where its builder typed it as
+ * no boolean: an integer's `v = true` is no predicate, so every position a predicate stands refuses it by one rule.
+ */
+const heldBoolean = (
+	entry: Extract<Registered, { readonly kind: "typed" | "carried" | "untyped" }>,
+	value: boolean
+): OpenExpr | undefined =>
+	entry.kind === "typed" && baseOf(entry.scalarType).carrier !== "bool"
+		? undefined
+		: booleanHolds(entry.expr, value)

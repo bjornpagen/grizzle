@@ -7,7 +7,7 @@ import { isList } from "#compiler/core/record.ts"
 import { type CompareOp, connectiveExpr, type LiteralDesc } from "#compiler/ir/desc.ts"
 import { isInstantType } from "#compiler/ir/instant.ts"
 import type { OpenExpr, OpenHead } from "#compiler/ir/open.ts"
-import { baseOf, type ScalarType, rangeCarrierOf, rangeOf, typeLabel } from "#compiler/ir/scalar.ts"
+import { type ScalarType, rangeCarrierOf, rangeOf, typeLabel } from "#compiler/ir/scalar.ts"
 import { type AggregateName, aggregateOverload } from "#compiler/scalar/aggregate.ts"
 import {
 	booleanLiteralRefusal,
@@ -348,17 +348,10 @@ export const membership = (a: unknown, values: unknown): PredicateValue => {
 }
 
 /**
- * A predicate, or a boolean term, which holds where its value is true (scalar/compute/term.ts heldPredicate). A term
- * whose type the builder knows is refused here unless it is boolean; an untyped one the checker types as a predicate.
+ * A predicate, or a boolean term, which holds where its value is true (scalar/compute/term.ts heldPredicate, which
+ * refuses a term its builder typed as no boolean); an untyped one the checker types as a predicate.
  */
 export const predicateOperand = (value: unknown, label: string): OpenExpr => {
-	const term = termOf(value)
-	if (term?.typing.kind === "typed" && baseOf(term.typing.type).carrier !== "bool") {
-		throw malformed(
-			label,
-			`a predicate, or a boolean term: this term is ${typeLabel(term.typing.type)}`
-		)
-	}
 	const expr = heldPredicate(value)
 	if (expr !== undefined) {
 		return expr
