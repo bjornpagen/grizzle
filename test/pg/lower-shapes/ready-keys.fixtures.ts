@@ -837,14 +837,18 @@ const reads = ["list", "guard", "one", "open", "responses"] as const satisfies R
 /**
  * The indexes the workload's access builds over each storage's stored relations, each its table and its columns as the
  * index engine groups the requests: the paths its reads' chains seek by that no declared key's prefix and no index the
- * laws build serves, no more. A learner's assignments of a test by a seek no key leads with, and live, each status arm's
- * events at a sitting's number and kind; a round's attempts, which drive their responses, at the round alone, which no
+ * laws build serves, no more. Live, a learner's assignments of a test by a seek no key leads with, and each status arm's
+ * events at a sitting's number and kind. Stored, none over assignment: the open read's assignment binds the test only
+ * its own condition reads, so it is an existence test at the sitting's key with that condition over it
+ * (lower/optimize/existence/index.ts shapedExistence, R02's own condition since 54dc197958), and the stored statuses
+ * drive the read at the learner and the status, through an index over the stored view's own table, no table of the
+ * ledger's. Both, a round's attempts, which drive their responses, at the round alone, which no
  * key and no index the laws build leads with (physical/access/extract.ts visit, a driven semi-join's driver read at
  * what its reader pushes, never probed at the pairs); a round's responses are read at their learner and their attempt,
  * their key's prefix (lower/optimize/eliminate R03.containedEquality), so none is built over them.
  */
 const accessIndexes: Readonly<Record<Storage, ReadonlyArray<string>>> = {
-	stored: ["assignment(test, child)", "attempt(round)"],
+	stored: ["attempt(round)"],
 	live: ["assignment(test, child)", "attempt(round)", "sitting_event(number, kind)"]
 }
 
