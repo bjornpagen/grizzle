@@ -129,6 +129,13 @@ export const aPutMovingAFamilysMemberBorrowsItsOldOwnerAtTheOwnerItsStoredRowHol
 					"\t\tif (member.relation.primaryFields.some((f) => columnKeyOf(f.name) === k)) {\n\t\t\treturn stored\n\t\t}\n",
 				replacement: "",
 				why: "A shifted member's key column is the COALESCE of the put's row at that key and the stored one, a value its own row computes, which binds no read: its delete and its write again key no unit, faults of the member's unit."
+			},
+			{
+				file: "packages/engine/src/write/family/removals.ts",
+				original: "\t\tif (keyField !== undefined) {\n\t\t\treturn storedAt(keyField)\n",
+				replacement:
+					"\t\tif (keyField !== undefined) {\n\t\t\treturn ownOr(key, storedAt(keyField))\n",
+				why: "A re-placed member's key column in the merged write is the CASE of its written row's and its stored row's, equal by their join but a value its own row computes, which binds no read: the sequence's move, whose shifted members its statement inserts again, inserts and updates Member at no key of either unit, faults of both."
 			}
 		]
 	})

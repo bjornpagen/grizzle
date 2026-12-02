@@ -1366,7 +1366,9 @@ interface LockSite {
  * that unit's key at no site (keyOf): every choice of a UNION member (keyAt) keyed at the place, its sites of the
  * unit's lock; or, where a choice binds each of the place's fields to the same field of the row one lookup of the
  * relation itself finds, and that lookup is held under the unit of an owner of a family of the relation that
- * `editing` admits (lookupSite `held`, ownerPlace), that owner's unit at the key the lookup holds it at (siteUnder),
+ * `editing` admits (lookupSite `held`, ownerPlace), the owner whose place's fields the lookup's key binds each (two
+ * families of one owner share its lock, each at its own group, and the lookup holds the row at one of them), that
+ * owner's unit at the key the lookup holds it at (siteUnder),
  * which the lookup found under no lock of that unit (lookupSite's `under`). The row so keyed is the lookup's own, a
  * member at the owner's group. Every write of a member writes its owner at its group, borrowing the owner's unit
  * exclusively there, so no other call changes, moves or removes the row while the call holds the owner's unit there:
@@ -1426,10 +1428,10 @@ const ownerHeldKey = (
 				mapNonEmpty(fields, (f) => f.field)
 			)
 			const held = found?.flatMap((site): ReadonlyArray<LockSite> => {
-				const owner =
-					site.kind === "held"
-						? owners.find((o) => sameLock(unitKey(o).lock, site.under))
-						: undefined
+				const ofLock = owners.filter(
+					(o) => site.kind === "held" && sameLock(unitKey(o).lock, site.under)
+				)
+				const owner = site.kind === "held" ? heldPlace(site, ofLock) : undefined
 				return site.kind === "held" && owner !== undefined
 					? [{ lock: site.under, site: { kind: "bound", fields: siteUnder(site, owner) } }]
 					: []
@@ -1923,9 +1925,10 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 		}
 		held.keys.set(siteText(site), site)
 		for (const lookup of heldWithin(site)) {
-			const under = writtenPlaces(at, lookup.relation).find(
+			const ofUnit = writtenPlaces(at, lookup.relation).filter(
 				(p) => lookup.under.kind === "unit" && p.unit === lookup.under.unit
 			)
+			const under = heldPlace(lookup, ofUnit) ?? ofUnit[0]
 			if (under !== undefined) {
 				take(unitKey(under).lock, "shared", { kind: "bound", fields: siteUnder(lookup, under) })
 			}
@@ -2458,6 +2461,14 @@ const heldWithin = (site: KeySite): ReadonlyArray<HeldSite> => {
 
 /** A held key site (KeySite `held`). */
 type HeldSite = Extract<KeySite, { readonly kind: "held" }>
+
+/**
+ * The place a held site's lookup holds its row at among `places`, the places of the unit it is held under: the one
+ * whose fields the lookup's key binds each, as two families of one owner put the owner's unit at two places of their
+ * member, each at its own group, and the lookup holds the row at one of them (lookupSite); none where it binds none.
+ */
+const heldPlace = (site: HeldSite, places: ReadonlyArray<UnitPlace>): UnitPlace | undefined =>
+	places.find((p) => p.fields.every((f) => site.key.some((k) => k.field === f.field)))
 
 /** The key of `under` a held site's lookup binds: each of its unit's key fields with the lookup's source for it. */
 const siteUnder = (site: HeldSite, under: UnitPlace): NonEmptyReadonlyArray<KeyField> =>

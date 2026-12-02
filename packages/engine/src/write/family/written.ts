@@ -247,7 +247,7 @@ export const updatedResult = (
  * The owner fields a recount returns: the owner's key, then each recounted family's count and ends, each once, the
  * columns it sets: a member's writer holds SELECT on no other column of its owner.
  */
-const recountFields = (
+export const recountFields = (
 	owner: RelationInfo,
 	families: ReadonlyArray<Family>
 ): NonEmptyReadonlyArray<LawField> => {
@@ -448,28 +448,26 @@ export interface Seam {
 }
 
 /**
- * The seams of one member relation's families in `seams`, each group's the stored member just before the slot the
- * statement draws from, its first drawn slot, or its count where it draws none, which the statement keeps: its
- * successor ‹s› becomes its successor as the statement leaves the group, the slot after its own below the group's count
- * and its own slot at the last, as the scan draws every member's (write/family/scan.ts). A group whose seam is slot 0
- * has none. One UPDATE of the relation, of no column but the successors, so it writes no fact and returns no row: the
- * seam members whose successor changes, each found at its group and slot by its family's key, at their primary keys,
- * one row each where a member is the seam of several of its families (PostgreSQL applies one change of a row a
- * statement's CTEs update twice, so one UPDATE sets each family's successor of the row, its own where the row is no
- * seam of that family). An append writes its owner, its appended members and these members, whatever the length of the
- * group.
+ * One family's seam as a statement reads it (`seamUpdate`), over a member read as `m` and its group's row read as `g`:
+ * the member's installed successor column, its successor as the statement leaves its group, and whether it is the seam
+ * of the group.
  */
-export const seamUpdate = (
+export interface SeamPart {
+	readonly s: Seam
+	readonly f: Family
+	readonly next: string
+	readonly successor: (m: string, g: string) => Expr
+	readonly isSeam: (m: string, g: string) => NonEmptyReadonlyArray<Expr>
+}
+
+/** Each of one member relation's `seams` as a statement reads it (`SeamPart`). */
+export const seamParts = (
 	w: WriteContext,
-	supply: NameSupply,
-	ctes: Array<Cte>,
 	seams: NonEmptyReadonlyArray<Seam>
-): void => {
-	const member = seams[0].family.member
-	const name = member.name
+): NonEmptyReadonlyArray<SeamPart> => {
+	const name = seams[0].family.member.name
 	const bigint = types.bigint
-	/** Each family's seam, over a member read as `m` and its group's row read as `g`. */
-	const parts = mapNonEmpty(seams, (s) => {
+	return mapNonEmpty(seams, (s): SeamPart => {
 		const f = s.family
 		const index = f.shape.index
 		const indexType = index.kind === "field" ? index.field.type : f.count.type
@@ -525,6 +523,29 @@ export const seamUpdate = (
 		}
 		return { s, f, next, successor, isSeam }
 	})
+}
+
+/**
+ * The seams of one member relation's families in `seams`, each group's the stored member just before the slot the
+ * statement draws from, its first drawn slot, or its count where it draws none, which the statement keeps: its
+ * successor ‹s› becomes its successor as the statement leaves the group, the slot after its own below the group's count
+ * and its own slot at the last, as the scan draws every member's (write/family/scan.ts). A group whose seam is slot 0
+ * has none. One UPDATE of the relation, of no column but the successors, so it writes no fact and returns no row: the
+ * seam members whose successor changes, each found at its group and slot by its family's key, at their primary keys,
+ * one row each where a member is the seam of several of its families (PostgreSQL applies one change of a row a
+ * statement's CTEs update twice, so one UPDATE sets each family's successor of the row, its own where the row is no
+ * seam of that family). An append writes its owner, its appended members and these members, whatever the length of the
+ * group.
+ */
+export const seamUpdate = (
+	w: WriteContext,
+	supply: NameSupply,
+	ctes: Array<Cte>,
+	seams: NonEmptyReadonlyArray<Seam>
+): void => {
+	const member = seams[0].family.member
+	const name = member.name
+	const parts = seamParts(w, seams)
 	const key = member.primaryFields
 	const keyColumns = mapNonEmpty(key, () => supply.column(internal("seam member key")))
 	const arms = mapNonEmpty(parts, (p) => {

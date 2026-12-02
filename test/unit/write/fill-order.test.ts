@@ -100,6 +100,14 @@ export const theFillOrderASchemaGenerateAcceptsIsOneEveryWriteOfFillsDrawnSchema
 				reason:
 					"a follow-up the schedule refuses as UnorderableStratum, its cycle the schema's own: R1's put and R2's insert, R1 naming R2 by an immediate owner axis and R2 copying R1's drawn index and copy",
 				since: "2026-11-18"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/write/fill-order.test.ts#theFillOrderASchemaGenerateAcceptsIsOneEveryWriteOfFillsDrawnSchemasCompileExactlyWhereTheReferenceModelAdmitsThemAndThenWrite:-:0.0.0.1.1.1.0.0.0.3.1.0.0.1.0.0.4.1.0.2.0.1.0.0.1.1.0.2.0.0.0.0.1.0.0"
+				),
+				reason:
+					"two counted families of one mutable owner R0 over one member R1, each at its own group, beside R1's tree: a lookup of R1 held under R0's unit at one family's group borrows R0's unit at the place of the first, whose key it does not bind, and the compile died on the internal error that a held site's lookup binds its unit's whole key",
+				since: "2026-12-02"
 			}
 		],
 		kills: [
@@ -130,6 +138,12 @@ export const theFillOrderASchemaGenerateAcceptsIsOneEveryWriteOfFillsDrawnSchema
 				original: "\tfor (const root of roots) {",
 				replacement: "\tfor (const root of new Set<string>()) {",
 				why: "The schema admits families that nest relations in a cycle below a unit's root (analysis/theory/fill.ts `unwritable` looking at no root), so the reference's UnwritableRelation unitCycle compiles; the kept case of the swarm's shrink fails."
+			},
+			{
+				file: "packages/engine/src/analysis/isolation/borrows.ts",
+				original: "\t\t\tconst under = heldPlace(lookup, ofUnit) ?? ofUnit[0]\n",
+				replacement: "\t\t\tconst under = ofUnit[0]\n",
+				why: "A held lookup's shared borrow of the unit it is held under takes the first place of that unit its relation sits at, though two families of one owner put the owner's unit at two, each at its own group: the kept case of 2026-12-02 dies on the internal error that a held site's lookup binds its unit's whole key."
 			}
 		]
 	})

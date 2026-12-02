@@ -31,7 +31,11 @@
  * row writes the copy.
  */
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
-import { isNonEmpty, mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	isNonEmpty,
+	mapNonEmpty,
+	type NonEmptyReadonlyArray
+} from "@bjornpagen/grizzle-text/base/nonempty"
 import { factFieldEq } from "#compiler/ir/compare.ts"
 import { changesThrough, type CopyHop } from "#compiler/ir/copies.ts"
 import type { Family } from "#compiler/ir/family.ts"
@@ -59,6 +63,9 @@ import { assignments } from "#compiler/sql/generation.ts"
 import { internal, type NameSupply } from "#compiler/sql/naming.ts"
 import type { WriteContext } from "#compiler/write/insert/statement.ts"
 import { installed, joinedAtKey } from "#compiler/write/probe.ts"
+
+/** One copy an owner axis carries (ir/copies.ts). */
+type Copy = CopyHop["copies"][number]
 
 /** The owner columns a relation's copy hops read of its rows: each hop's group's owner fields and its copies' sources. */
 const carriedOf = (
@@ -98,19 +105,29 @@ export const copyReturning = (
 	supply: NameSupply,
 	relation: RelationInfo,
 	changes: (column: NativeColumn) => boolean
-):
-	| {
-			readonly returning: ReadonlyArray<Target>
-			readonly write: (cteName: string) => OwnerWrite
-	  }
-	| undefined => {
+): CopyReturning | undefined => {
 	const hops = (w.copies.get(relation.name) ?? []).filter((h) =>
 		h.copies.some((c) => changes(c.to))
 	)
 	if (!isNonEmpty(hops)) {
 		return undefined
 	}
-	const carried = carriedOf(hops)
+	return returningOf(w, supply, relation, carriedOf(hops))
+}
+
+/** A data-modifying CTE's RETURNING for its relation's copy hops, and the OwnerWrite its CTE then is (`copyReturning`). */
+export interface CopyReturning {
+	readonly returning: ReadonlyArray<Target>
+	readonly write: (cteName: string) => OwnerWrite
+}
+
+/** The RETURNING of `carried`, each column after the write and before (`copyReturning`). */
+const returningOf = (
+	w: WriteContext,
+	supply: NameSupply,
+	relation: RelationInfo,
+	carried: ReadonlyArray<{ readonly key: ColumnKey; readonly column: NativeColumn }>
+): CopyReturning => {
 	const fresh = new Map(carried.map((c) => [c.key, supply.column(internal("copied new"))] as const))
 	const old = new Map(carried.map((c) => [c.key, supply.column(internal("copied old"))] as const))
 	const at = (key: ColumnKey, side: "new" | "old"): string =>
@@ -126,6 +143,75 @@ export const copyReturning = (
 		),
 		write: (cteName) => ({ relation, cte: cteName, fresh, old })
 	}
+}
+
+/** The owner rows a write changed at a column a hop carries (`changedOf`): the CTE, each row's key, its carried values. */
+export interface Changed {
+	readonly name: string
+	readonly group: NonEmptyReadonlyArray<string>
+	readonly copies: NonEmptyReadonlyArray<string>
+}
+
+/**
+ * The owner rows `write` changed at a column of `copies`, a hop of `family` carries: each one's key and its carried
+ * values after, a CTE pushed onto `ctes`.
+ */
+const changedOf = (
+	w: WriteContext,
+	supply: NameSupply,
+	ctes: Array<Cte>,
+	write: OwnerWrite,
+	family: Family,
+	copies: NonEmptyReadonlyArray<Copy>
+): Changed => {
+	const owner = write.relation.name
+	const ownerColumn = (key: ColumnKey, side: "new" | "old"): string =>
+		defined(
+			(side === "new" ? write.fresh : write.old).get(key),
+			`the carried column ${key} of ${owner}`
+		)
+	const groupKeys = mapNonEmpty(family.group, (g) => columnKeyOf(g.owner.name))
+	const changed = {
+		name: supply.relation(internal("copied owner")),
+		group: mapNonEmpty(groupKeys, () => supply.column(internal("copied owner key"))),
+		copies: mapNonEmpty(copies, () => supply.column(internal("copied owner value")))
+	}
+	const c0 = supply.relation(internal("written owner"))
+	const moved = mapNonEmpty(copies, (c): Expr => {
+		const key = columnKey(c.to)
+		return not(
+			factFieldEq(
+				c.type,
+				col(c0, ownerColumn(key, "new")),
+				col(c0, ownerColumn(key, "old")),
+				w.names
+			)
+		)
+	})
+	ctes.push(
+		cte(
+			changed.name,
+			select(
+				provedCore(
+					"keyed",
+					[
+						...mapNonEmpty(groupKeys, (k, i) =>
+							targetAs(col(c0, ownerColumn(k, "new")), defined(changed.group[i], "a copied key"))
+						),
+						...mapNonEmpty(copies, (c, i) =>
+							targetAs(
+								col(c0, ownerColumn(columnKey(c.to), "new")),
+								defined(changed.copies[i], "a copied value")
+							)
+						)
+					],
+					[cteRefAs(write.cte, c0)],
+					or(moved)
+				)
+			)
+		)
+	)
+	return changed
 }
 
 /**
@@ -155,53 +241,8 @@ export const copyWrites = (
 		}
 		const member = family.member
 		const name = member.name
-		const ownerColumn = (key: ColumnKey, side: "new" | "old"): string =>
-			defined(
-				(side === "new" ? write.fresh : write.old).get(key),
-				`the carried column ${key} of ${owner}`
-			)
-		const groupKeys = mapNonEmpty(family.group, (g) => columnKeyOf(g.owner.name))
 		/** The owner rows the write changed at a column the hop carries: each one's key and its carried values after. */
-		const changed = {
-			name: supply.relation(internal("copied owner")),
-			group: mapNonEmpty(groupKeys, () => supply.column(internal("copied owner key"))),
-			copies: mapNonEmpty(copies, () => supply.column(internal("copied owner value")))
-		}
-		const c0 = supply.relation(internal("written owner"))
-		const moved = mapNonEmpty(copies, (c): Expr => {
-			const key = columnKey(c.to)
-			return not(
-				factFieldEq(
-					c.type,
-					col(c0, ownerColumn(key, "new")),
-					col(c0, ownerColumn(key, "old")),
-					w.names
-				)
-			)
-		})
-		ctes.push(
-			cte(
-				changed.name,
-				select(
-					provedCore(
-						"keyed",
-						[
-							...mapNonEmpty(groupKeys, (k, i) =>
-								targetAs(col(c0, ownerColumn(k, "new")), defined(changed.group[i], "a copied key"))
-							),
-							...mapNonEmpty(copies, (c, i) =>
-								targetAs(
-									col(c0, ownerColumn(columnKey(c.to), "new")),
-									defined(changed.copies[i], "a copied value")
-								)
-							)
-						],
-						[cteRefAs(write.cte, c0)],
-						or(moved)
-					)
-				)
-			)
-		)
+		const changed = changedOf(w, supply, ctes, write, family, copies)
 		const m = supply.relation(internal(`copied ${name}`))
 		const c1 = supply.relation(internal("copied owner row"))
 		const value = (i: number): Expr => col(c1, defined(changed.copies[i], "a copied value"))
@@ -275,3 +316,83 @@ export const memberCopies = (
 		changesThrough(relation, (c) => assigned.has(installed(w, relation.name, c)))
 	)
 }
+
+/** A copy hop a write of its owner's rows fires: the hop, and its copies whose owner column the write may change. */
+export interface FiredHop {
+	readonly hop: CopyHop
+	readonly copies: NonEmptyReadonlyArray<Copy>
+}
+
+/**
+ * The copy hops of `owner` but `drawn`'s, whose members the statement draws whole itself, that a write which may change
+ * the owner's columns `changes` holds of fires, in the schema's order, each with the copies it writes: as `copyWrites`
+ * fires them of the write `copyReturning` returns, every copy whose owner column some hop with a copy `changes` holds
+ * of carries.
+ */
+export const firedHops = (
+	w: WriteContext,
+	owner: string,
+	changes: (column: NativeColumn) => boolean,
+	drawn: ReadonlyArray<Family>
+): ReadonlyArray<FiredHop> => {
+	const hops = w.copies.get(owner) ?? []
+	const carried = new Set(
+		carriedOf(hops.filter((h) => h.copies.some((c) => changes(c.to)))).map((c) => c.key)
+	)
+	const drawnKeys = new Set(drawn.map((f) => familyKey(f.id)))
+	return hops.flatMap((hop): ReadonlyArray<FiredHop> => {
+		if (drawnKeys.has(familyKey(hop.family.id))) {
+			return []
+		}
+		const copies = hop.copies.filter((c) => carried.has(columnKey(c.to)))
+		return isNonEmpty(copies) ? [{ hop, copies }] : []
+	})
+}
+
+/**
+ * The RETURNING an update of `relation` adds for the copy hops it fires (`FiredHop`): each hop's group's owner fields and
+ * each fired copy's owner column, after the write and before, and the OwnerWrite its CTE then is.
+ */
+export const firedReturning = (
+	w: WriteContext,
+	supply: NameSupply,
+	relation: RelationInfo,
+	fired: NonEmptyReadonlyArray<FiredHop>
+): CopyReturning => {
+	const out = new Map<ColumnKey, NativeColumn>()
+	for (const f of fired) {
+		for (const g of f.hop.family.group) {
+			out.set(columnKeyOf(g.owner.name), { kind: "field", field: g.owner })
+		}
+		for (const c of f.copies) {
+			out.set(columnKey(c.to), c.to)
+		}
+	}
+	return returningOf(
+		w,
+		supply,
+		relation,
+		[...out].map(([key, column]) => ({ key, column }))
+	)
+}
+
+/**
+ * A fired copy hop's owner rows a write changed (`changedOf`), which its member relation's one update of the statement
+ * reads its members' new copies from, at their groups (write/family/removals.ts mergedWrite).
+ */
+export interface CopyInto {
+	readonly fired: FiredHop
+	readonly changed: Changed
+}
+
+/** The owner rows `write` changed at a column the fired hop carries, a CTE pushed onto `ctes` (`CopyInto`). */
+export const copyInto = (
+	w: WriteContext,
+	supply: NameSupply,
+	ctes: Array<Cte>,
+	write: OwnerWrite,
+	fired: FiredHop
+): CopyInto => ({
+	fired,
+	changed: changedOf(w, supply, ctes, write, fired.hop.family, fired.copies)
+})

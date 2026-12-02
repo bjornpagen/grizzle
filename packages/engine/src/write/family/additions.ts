@@ -71,7 +71,7 @@ import {
 import { withGenerationInputs } from "#compiler/analysis/theory/fill.ts"
 import { domainLawIdentity } from "#compiler/analysis/theory/theory.ts"
 import { identifierOf } from "#compiler/core/identity.ts"
-import type { LawId } from "#compiler/core/ids.ts"
+import type { LawId, StoredRelationName } from "#compiler/core/ids.ts"
 import { typedEq } from "#compiler/ir/compare.ts"
 import { baseLiteral, type Family, isSequence } from "#compiler/ir/family.ts"
 import type { GroupStart, FillColumn } from "#compiler/ir/fill.ts"
@@ -159,6 +159,8 @@ import {
 	type Deferring,
 	type DrawIn,
 	type EditedMember,
+	type Last,
+	mergingOf,
 	riderWrites
 } from "#compiler/write/family/removals.ts"
 import {
@@ -468,6 +470,37 @@ interface Drawn {
 }
 
 /**
+ * The riders of every member the additions append (AppendedMember `riders`), one per relation: each member lists every
+ * rider of its stratum, each family with the refills rooted at its own appends, so a rider's families are each member's,
+ * their refills together.
+ */
+const combinedRiders = (members: ReadonlyArray<AppendedMember>): ReadonlyArray<EditedMember> => {
+	const out = new Map<string, EditedMember>()
+	for (const rider of members.flatMap((m) => m.riders)) {
+		const name = rider.relation.name
+		const known = out.get(name)
+		if (known === undefined) {
+			out.set(name, rider)
+			continue
+		}
+		if (known.families.length !== rider.families.length) {
+			defect(`the riders of ${name} with other families`)
+		}
+		out.set(name, {
+			...known,
+			families: mapNonEmpty(known.families, (f, i) => {
+				const other = defined(rider.families[i], `a family of the rider ${name}`)
+				if (familyKey(other.family.id) !== familyKey(f.family.id)) {
+					defect(`the riders of ${name} with other families`)
+				}
+				return { ...f, refills: [...f.refills, ...other.refills] }
+			})
+		})
+	}
+	return [...out.values()]
+}
+
+/**
  * The family additions of a stratum (see the header): its appended members' inserts and its mutable owners' recounts,
  * as one statement of the write's flight.
  */
@@ -499,6 +532,32 @@ export const additionsSql = (
 	/** Every source's rows as the statement reads them, each source this statement stamps with its stamps beside them
 	 * (`stampedSources`). */
 	const { slots, nested, stamped } = stampedSources(w, supply, ctes, members, stated, sent)
+	/** Each mutable owner's families whose groups an append joins, each drawing the appended rows of one of its
+	 * member's sources (`draws`). */
+	const appending = (member: AppendedMember) =>
+		member.families.filter(
+			(f) => f.family.owner.mutable && member.sources.some((source) => draws(f.family, source))
+		)
+	const riders = combinedRiders(members)
+	/** Whether the statement merges its writes of each relation (removals.ts mergingOf): its riders' and its own seams
+	 * and recounts, which then set none apart. */
+	const merging = mergingOf(w, riders, relations, {
+		seams: members
+			.filter((m) => appending(m).some((f) => f.start.kind === "kept"))
+			.map((m) => m.relation),
+		recounts: [
+			...new Map(
+				[
+					...members.flatMap((m) => appending(m).map((f) => f.family)),
+					...putOwners.flatMap((p) => p.families)
+				].map((f) => [familyKey(f.id), f] as const)
+			).values()
+		]
+	})
+	/** Each appended member relation's seams and each owner's recounted families' last members, by name, which the
+	 * merged writes set where the statement merges. */
+	const otherSeams = new Map<string, NonEmptyReadonlyArray<Seam>>()
+	const otherLasts = new Map<string, NonEmptyReadonlyArray<Last>>()
 	/** The rows of an owner relation the stratum inserts whose copied columns the parameters hold (schedule.ts
 	 * CopySource `held`), each source as this statement reads it (schedule.ts HeldSource): a slot's facts or the
 	 * stratum's nested rows, with the stamps it takes of them where it appends the owner (`stampedSources`). */
@@ -585,7 +644,11 @@ export const additionsSql = (
 			}
 		}
 		if (isNonEmpty(memberSeams)) {
-			seamUpdate(w, supply, seams, memberSeams)
+			if (merging === undefined) {
+				seamUpdate(w, supply, seams, memberSeams)
+			} else {
+				otherSeams.set(member.relation.name, memberSeams)
+			}
 		}
 		return sources.map((x) => ({ member, source: x.source, appended: x.appended, scans: x.scans }))
 	})
@@ -655,35 +718,40 @@ export const additionsSql = (
 		const [first, ...rest] = [...byFamily.values()]
 		if (first !== undefined) {
 			const owner = defined(relations.get(ownerName), `the owner relation ${ownerName}`)
-			recounts.push(recountOf(w, supply, ctes, owner, [first, ...rest]))
+			if (merging === undefined) {
+				recounts.push(recountOf(w, supply, ctes, owner, [first, ...rest]))
+			} else {
+				otherLasts.set(ownerName, appendLasts(w, supply, ctes, owner, [first, ...rest]))
+			}
 		}
 	}
-	/** Each member's riders, drawn again from the rows its families' scans append, a moved row among them. */
-	const riding = members.flatMap((member): ReadonlyArray<FamilyReturning> => {
-		if (!isNonEmpty(member.riders)) {
-			return []
-		}
-		const at: DrawIn = {
-			w,
-			supply,
-			ctes,
-			slots,
-			deferred: deferring.map((d) => ({ ...d, facts: slots(d.relation, d.slot) }))
-		}
-		return riderWrites(
-			at,
-			member.riders,
-			(relation, family) =>
-				defined(
-					scanned.find(
-						(x) =>
-							x.family.member.name === relation && familyKey(x.family.id) === familyKey(family.id)
-					),
-					`the appends of ${relation} a refill starts from`
-				).scan,
-			relations
-		)
+	const drawIn = (): DrawIn => ({
+		w,
+		supply,
+		ctes,
+		slots,
+		deferred: deferring.map((d) => ({ ...d, facts: slots(d.relation, d.slot) }))
 	})
+	const rewritten = (relation: StoredRelationName, family: Family): Shaped =>
+		defined(
+			scanned.find(
+				(x) => x.family.member.name === relation && familyKey(x.family.id) === familyKey(family.id)
+			),
+			`the appends of ${relation} a refill starts from`
+		).scan
+	/** The riders, drawn again from the rows the members' scans append, a moved row among them: each member's apart, or
+	 * where the statement merges, every member's at once, whose merged writes set its seams and recounts too. */
+	const riding =
+		merging === undefined
+			? members.flatMap((member): ReadonlyArray<FamilyReturning> =>
+					isNonEmpty(member.riders)
+						? riderWrites(drawIn(), member.riders, rewritten, relations, undefined)
+						: []
+				)
+			: riderWrites(drawIn(), riders, rewritten, relations, {
+					merging,
+					other: { seams: otherSeams, lasts: otherLasts }
+				})
 	appendAll(ctes, seams)
 	const [firstReturning, ...restReturnings] = [...recounts, ...inserts, ...redrawn, ...riding]
 	if (firstReturning === undefined) {
@@ -2711,22 +2779,21 @@ interface Recounted {
 }
 
 /**
- * The recount of a mutable owner relation's groups its families' appends join, or its put names: each family's count,
- * and each end, its last member's column: an appended group's from its scan, its new count and its last appended member;
- * a put owner's other group's as the removals leave it, its kept count `max(index) + 1` and its stored last member, or
- * the end's start where it has none. One UPDATE of the relation's rows whose count or end changes, every family keeping
- * its stored values where it recounts no group of the row.
+ * Each recounted family's last member of each group of `owner` its appends join or its put names (`Last`), a CTE each
+ * pushed onto `ctes`, one row a group: an appended group's from its scan, its new count and its last appended member; a
+ * put owner's other group's as the removals leave it, its kept count `max(index) + 1` and its stored last member, or the
+ * end's start where it has none.
  */
-const recountOf = (
+const appendLasts = (
 	w: WriteContext,
 	supply: NameSupply,
 	ctes: Array<Cte>,
 	owner: RelationInfo,
 	recounted: NonEmptyReadonlyArray<Recounted>
-): FamilyReturning => {
+): NonEmptyReadonlyArray<Last> => {
 	const name = owner.name
 	const bigint = types.bigint
-	const lasts = mapNonEmpty(recounted, ({ family, scans, puts }) => {
+	return mapNonEmpty(recounted, ({ family, scans, puts }): Last => {
 		const memberName = family.member.name
 		const ends = familyEnds(family)
 		const last = {
@@ -2822,6 +2889,23 @@ const recountOf = (
 		ctes.push(cte(last.name, select(unionAll("disjoint", [firstArm, ...restArms]))))
 		return { family, last }
 	})
+}
+
+/**
+ * The recount of a mutable owner relation's groups its families' appends join, or its put names: each family's count,
+ * and each end, its last member's column (`appendLasts`). One UPDATE of the relation's rows whose count or end changes,
+ * every family keeping its stored values where it recounts no group of the row.
+ */
+const recountOf = (
+	w: WriteContext,
+	supply: NameSupply,
+	ctes: Array<Cte>,
+	owner: RelationInfo,
+	recounted: NonEmptyReadonlyArray<Recounted>
+): FamilyReturning => {
+	const name = owner.name
+	const bigint = types.bigint
+	const lasts = appendLasts(w, supply, ctes, owner, recounted)
 	const o = supply.relation(internal("recounted owner"))
 	const ownerKey = (family: Family): ReadonlyArray<Expr> =>
 		family.group.map((g) => col(o, w.names.column(name, g.owner.name)))

@@ -738,6 +738,115 @@ const ownerPutBesideReplacedCountedMember: ClusterCase = {
 }
 
 /**
+ * A row one statement re-places and recounts: R1 is an ordered member of R0 and the owner of R2's counted family, its
+ * fold a sum, and R2 an ordered member of R0 too. A follow-up moves D (R1 row 3) to R0 row 2's group, which re-places X
+ * (row 4, its slot 1 now 0), and deletes M (R2 row 5), X's counted member, which recounts X and re-places N (R2 row 6,
+ * its slot 1 now 0). Each relation the follow-up's statement writes is one write (write/family/removals.ts
+ * mergedWrite), whose re-inserts read the finals; at 8bc14b31 the follow-up died on the internal error of two updates of
+ * R2 that may meet at a row (sql/regions.ts disjointUpdates), its seams and its redrawn rows.
+ */
+const replacedRecountedOwner: ClusterCase = {
+	spec: {
+		relations: [
+			{ generated: noGeneration, mutable: true },
+			{ generated: noGeneration, mutable: true },
+			{ generated: noGeneration, mutable: true }
+		],
+		families: [
+			{ kind: "ordered", owner: 0, member: 1, fold: "none" },
+			{ kind: "counted", owner: 1, member: 2, fold: "sum" },
+			{ kind: "ordered", owner: 0, member: 2, fold: "none" }
+		],
+		copies: [],
+		steps: []
+	},
+	rows: [
+		{ relation: 0, id: 1, v: 1n, memberOf: [] },
+		{ relation: 0, id: 2, v: 2n, memberOf: [] },
+		{ relation: 1, id: 3, v: 3n, memberOf: [{ family: 0, owner: 1, slot: 0 }] },
+		{ relation: 1, id: 4, v: 4n, memberOf: [{ family: 0, owner: 1, slot: 1 }] },
+		{
+			relation: 2,
+			id: 5,
+			v: 5n,
+			memberOf: [
+				{ family: 1, owner: 4, slot: 0 },
+				{ family: 2, owner: 1, slot: 0 }
+			]
+		},
+		{
+			relation: 2,
+			id: 6,
+			v: 6n,
+			memberOf: [
+				{ family: 1, owner: 4, slot: 0 },
+				{ family: 2, owner: 1, slot: 1 }
+			]
+		}
+	],
+	followUp: Option.some({
+		owner: 0,
+		row: 2,
+		put: Option.none(),
+		inserted: [],
+		removed: Option.some({ id: 5, family: 2 }),
+		appended: Option.none(),
+		moved: Option.some({ id: 3, family: 0 })
+	})
+}
+
+/**
+ * A row re-placed and recounted: D (R1 row 3), an ordered member of R0 and the owner of R2's counted family, its fold a
+ * sum, is moved to R0 row 2's group beside an insert of an R2 member under D, which recounts D. At 8bc14b31 the
+ * follow-up died on the internal error of two updates of R1 that may meet at a row (sql/regions.ts disjointUpdates), its
+ * recount and its seams, which its statement now writes as one (write/family/removals.ts mergedWrite).
+ */
+const movedRecountedOwner: ClusterCase = {
+	spec: {
+		relations: [
+			{ generated: noGeneration, mutable: true },
+			{ generated: noGeneration, mutable: true },
+			{ generated: noGeneration, mutable: true }
+		],
+		families: [
+			{ kind: "ordered", owner: 0, member: 1, fold: "none" },
+			{ kind: "counted", owner: 1, member: 2, fold: "sum" }
+		],
+		copies: [],
+		steps: []
+	},
+	rows: [
+		{ relation: 0, id: 1, v: 1n, memberOf: [] },
+		{ relation: 0, id: 2, v: 2n, memberOf: [] },
+		{ relation: 1, id: 3, v: 3n, memberOf: [{ family: 0, owner: 1, slot: 0 }] },
+		{ relation: 1, id: 4, v: 4n, memberOf: [{ family: 0, owner: 1, slot: 1 }] },
+		{ relation: 2, id: 5, v: 5n, memberOf: [{ family: 1, owner: 3, slot: 0 }] }
+	],
+	followUp: Option.some({
+		owner: 0,
+		row: 2,
+		put: Option.none(),
+		inserted: [{ relation: 2, id: 6, v: 6n, memberOf: [{ family: 1, owner: 3, slot: 0 }] }],
+		removed: Option.none(),
+		appended: Option.none(),
+		moved: Option.some({ id: 3, family: 0 })
+	})
+}
+
+/**
+ * `replacedRecountedOwner` with R2 copying R0's count of R1 along R2's ordered family's owner axis: the delete of M
+ * re-places N (R2 row 6, its slot 1 now 0), whose copy of R0 row 1's count the move of D changes, so N's re-insert reads
+ * the new copy, beside X re-placed and recounted; it died at 8bc14b31 as `replacedRecountedOwner` did.
+ */
+const replacedRecountedOwnerCounted: ClusterCase = {
+	...replacedRecountedOwner,
+	spec: {
+		...replacedRecountedOwner.spec,
+		copies: [{ family: 2, axis: "owner", source: { kind: "count", family: 0 } }]
+	}
+}
+
+/**
  * A case whose specification's generated fields read fields grizzle draws or accumulates on their own row, admitted by
  * the reference by construction (fill.ts `generationDrawn`), with an instance and a written follow-up or none.
  */
@@ -1176,5 +1285,8 @@ export const recordedFirstInserts: Arr.NonEmptyReadonlyArray<ClusterCase> = [
 	generatedPredecessor,
 	ownerPutBesideRemoval,
 	movedSequenceCopy,
-	ownerPutBesideReplacedCountedMember
+	ownerPutBesideReplacedCountedMember,
+	replacedRecountedOwner,
+	movedRecountedOwner,
+	replacedRecountedOwnerCounted
 ]
