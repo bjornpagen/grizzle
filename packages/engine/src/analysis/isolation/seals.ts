@@ -11,6 +11,7 @@ import {
 	type CteUse,
 	bindingRows,
 	type FieldBinding,
+	type Joined,
 	groupFields,
 	type MemberFacts,
 	type ReadAt,
@@ -938,15 +939,19 @@ interface StatementPlacement {
 export interface MemberReads {
 	readonly placed: ReadonlyArray<PlacedRead>
 	readonly fed: ReadonlyArray<ReadonlyArray<Fed>>
+	/** For each fill of each statement (StatementFacts `fills`), its carrier and what its rows are joined with (Fed). */
+	readonly filled: ReadonlyArray<ReadonlyArray<{ readonly carrier: string; readonly fed: Fed }>>
 }
 
 /**
- * What condition 5b reads of the reads one write's rows are positively joined with (WriteFact `from`), each at the
- * instance it is read at: the groups they read (groupOf), and whether one of them is the call's own row read positively.
+ * What condition 5b reads of what one write's or one fill's rows are positively joined with (Joined), each read at the
+ * instance it is read at: the groups they read (groupOf), whether one of them is the call's own row read positively,
+ * and the carriers they come through (Joined `carriers`).
  */
 export interface Fed {
 	readonly joined: ReadonlySet<string>
 	readonly own: boolean
+	readonly carriers: ReadonlySet<string>
 }
 
 /** A read placed (PlacedRead): one for each read of a statement, mode and seal the conditions read (readsOf). */
@@ -972,6 +977,7 @@ export const readsUnder = (
 ): MemberReads => {
 	const placed: Array<PlacedRead> = []
 	const fed: Array<ReadonlyArray<Fed>> = []
+	const filled: Array<ReadonlyArray<{ readonly carrier: string; readonly fed: Fed }>> = []
 	/** Each read fact's canonical text, written once for every instance that holds it (readKey). */
 	const texts = new Map<ReadFact, string>()
 	const readKey = (read: ReadFact): string =>
@@ -998,29 +1004,29 @@ export const readsUnder = (
 				placed.push(placedRead(statement, place, query, read, seal, mode))
 			}
 		}
-		fed.push(
-			s.writes.map((w): Fed => {
-				const joined = new Set<string>()
-				let own = false
-				for (const place of w.from) {
-					const body = bodyAt(s, place.cte)
-					const read = body?.reads[place.read]
-					const seal = at.seal(place)
-					if (body === undefined || read === undefined || seal === undefined) {
-						continue
-					}
-					const modes = at.modes(place, read)
-					if (modes.size === 0) {
-						continue
-					}
-					joined.add(rules.group(read, body.reads))
-					own ||= seal.kind === "own" && modes.has("positive")
+		const fedOf = (w: Joined): Fed => {
+			const joined = new Set<string>()
+			let own = false
+			for (const place of w.from) {
+				const body = bodyAt(s, place.cte)
+				const read = body?.reads[place.read]
+				const seal = at.seal(place)
+				if (body === undefined || read === undefined || seal === undefined) {
+					continue
 				}
-				return { joined, own }
-			})
-		)
+				const modes = at.modes(place, read)
+				if (modes.size === 0) {
+					continue
+				}
+				joined.add(rules.group(read, body.reads))
+				own ||= seal.kind === "own" && modes.has("positive")
+			}
+			return { joined, own, carriers: new Set(w.carriers) }
+		}
+		fed.push(s.writes.map(fedOf))
+		filled.push(s.fills.map((f) => ({ carrier: f.carrier, fed: fedOf(f) })))
 	})
-	return { placed, fed }
+	return { placed, fed, filled }
 }
 
 /**

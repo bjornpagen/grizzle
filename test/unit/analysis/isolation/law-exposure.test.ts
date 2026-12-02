@@ -284,7 +284,8 @@ const statement = (
 	cores: [],
 	uses: [],
 	ctes: [],
-	stashes: false
+	stashes: false,
+	fills: []
 })
 
 /** The judged member's statements: `claim`'s insert of Claim and its Holds, or `retire`'s deletions. */
@@ -295,8 +296,8 @@ const memberOf = (c: Case): MemberFacts => {
 			statements: [
 				statement(
 					[
-						{ relation: "Claim", op: "insert", keyedBy: "arbiter", from: [] },
-						{ relation: "Hold", op: "insert", keyedBy: "arbiter", from: [] }
+						{ relation: "Claim", op: "insert", keyedBy: "arbiter", carriers: [], from: [] },
+						{ relation: "Hold", op: "insert", keyedBy: "arbiter", carriers: [], from: [] }
 					],
 					[
 						read("Claim", "arbiter", [
@@ -325,6 +326,7 @@ const memberOf = (c: Case): MemberFacts => {
 						relation: "Ended",
 						op: "delete",
 						keyedBy: "reads",
+						carriers: [],
 						from: [{ cte: undefined, read: 0 }]
 					},
 					...(deletesClaim
@@ -333,6 +335,7 @@ const memberOf = (c: Case): MemberFacts => {
 									relation: "Claim",
 									op: "delete",
 									keyedBy: "reads",
+									carriers: [],
 									from: [{ cte: undefined, read: 1 }]
 								} as const
 							]

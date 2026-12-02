@@ -154,8 +154,8 @@ const memberOf = (c: Case): MemberFacts => ({
 		{
 			writes: [
 				c.member === "an insert"
-					? { relation: "Member", op: "insert", keyedBy: "arbiter", from: [] }
-					: { relation: "Owner", op: "update", keyedBy: "reads", from: [] }
+					? { relation: "Member", op: "insert", keyedBy: "arbiter", carriers: [], from: [] }
+					: { relation: "Owner", op: "update", keyedBy: "reads", carriers: [], from: [] }
 			],
 			reads: [
 				...(c.member === "an insert" ? [] : [ownerRead]),
@@ -189,7 +189,8 @@ const memberOf = (c: Case): MemberFacts => ({
 			cores: [],
 			uses: [],
 			ctes: [],
-			stashes: false
+			stashes: false,
+			fills: []
 		}
 	]
 })

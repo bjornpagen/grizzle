@@ -83,6 +83,7 @@ const memberOf = (anchor: Anchor): MemberFacts => ({
 					relation: "Assignment",
 					op: "delete",
 					keyedBy: "reads",
+					carriers: [],
 					from: [{ cte: undefined, read: 2 }]
 				}
 			],
@@ -130,7 +131,8 @@ const memberOf = (anchor: Anchor): MemberFacts => ({
 			cores: [],
 			uses: [],
 			ctes: [],
-			stashes: false
+			stashes: false,
+			fills: []
 		}
 	]
 })

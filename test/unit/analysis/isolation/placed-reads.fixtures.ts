@@ -167,6 +167,7 @@ const writesOf = (s: DrawnStatement): ReadonlyArray<WriteFact> =>
 					relation: s.write.rel,
 					op: s.write.op,
 					keyedBy: s.write.op === "insert" ? "arbiter" : "reads",
+					carriers: [],
 					from: s.own[0]?.mode === "positive" ? [{ cte: undefined, read: 0 }] : []
 				}
 			]
@@ -204,7 +205,8 @@ const statementOf = (d: Drawn, s: DrawnStatement): StatementFacts => {
 		]),
 		uses,
 		ctes,
-		stashes: false
+		stashes: false,
+		fills: []
 	}
 }
 
@@ -213,13 +215,14 @@ const statementOf = (d: Drawn, s: DrawnStatement): StatementFacts => {
  * that writes nothing, which the borrow rules place no read of (analysis/isolation/borrows.ts memberBorrows).
  */
 const closing: StatementFacts = {
-	writes: [{ relation: "F", op: "insert", keyedBy: "arbiter", from: [] }],
+	writes: [{ relation: "F", op: "insert", keyedBy: "arbiter", carriers: [], from: [] }],
 	reads: [],
 	probes: [],
 	cores: [],
 	uses: [],
 	ctes: [],
-	stashes: false
+	stashes: false,
+	fills: []
 }
 
 /** The case's member: one statement per drawn statement, in flight order, then the closing insert. */
@@ -250,7 +253,8 @@ export const expansionOf = (d: Drawn): MemberFacts => ({
 				cores: coresOf(Arr.map(reads, (_, read): CoreSource => ({ kind: "read", read }))),
 				uses: [],
 				ctes: [],
-				stashes: false
+				stashes: false,
+				fills: []
 			}
 		}),
 		closing

@@ -19,6 +19,8 @@ import {
 	type ReadFact,
 	type ReadGroup,
 	type CoreSource,
+	type FillFact,
+	type Joined,
 	type SiteCore,
 	type StatementFacts,
 	sameBinding,
@@ -54,6 +56,7 @@ import {
 	type With
 } from "#compiler/sql/ast.ts"
 import { col, derived, eq, simpleSelect, targetAs } from "#compiler/sql/build.ts"
+import { settingCarrier } from "#compiler/sql/carriers.ts"
 import { printExpr, printObjectName } from "#compiler/sql/print.ts"
 import { identityHooks, transformExpr, visitLevelExpr } from "#compiler/sql/transform.ts"
 
@@ -1305,6 +1308,53 @@ const stashedColumn = (value: Expr): Expr | undefined => {
 }
 
 /**
+ * The carrier a value fills, `set_config(<a carrier's setting>, ...)` (write/carriers/carriers.ts carrierStash): its
+ * column's array of the core's rows, or a carrier of no column's count of them; none for any other value.
+ */
+const carrierFill = (value: Expr): string | undefined => {
+	const u = uncast(value)
+	if (u.kind !== "call" || u.fn.kind !== "builtin" || u.fn.name !== "set_config") {
+		return undefined
+	}
+	const setting = textLiteral(u.args[0])
+	return setting === undefined ? undefined : settingCarrier(setting)
+}
+
+/** The carriers a core's values fill (carrierFill), each once, in their order. */
+const filledCarriers = (values: ReadonlyArray<Expr>): ReadonlyArray<string> => [
+	...new Set(values.flatMap((v) => carrierFill(v) ?? []))
+]
+
+/**
+ * The carrier a FROM source reads (sql/carriers.ts carrierReading): its columns' arrays, each the setting of one carrier,
+ * or a carrier of no column's series over its count; none for any other source.
+ */
+const readCarrier = (source: FromSource): string | undefined => {
+	if (source.kind === "function") {
+		const u = uncast(source.call)
+		const [, count] = u.kind === "call" ? u.args : []
+		const setting = count === undefined ? undefined : settingRead(count)
+		return u.kind === "call" &&
+			u.fn.kind === "builtin" &&
+			u.fn.name === "generate_series" &&
+			setting !== undefined
+			? settingCarrier(setting)
+			: undefined
+	}
+	if (source.kind !== "arrays" || source.source.kind !== "setting") {
+		return undefined
+	}
+	const carriers = new Set(
+		source.source.columns.map((c) => {
+			const setting = settingRead(c.array)
+			return setting === undefined ? undefined : settingCarrier(setting)
+		})
+	)
+	const [only, ...rest] = carriers
+	return rest.length === 0 ? only : undefined
+}
+
+/**
  * A binding a carrier's rows carry to every later statement of the flight: one the call holds by itself, a declared
  * parameter's, a context's field's, a relation input's field's, a constant or a generation's over those alone; a stored
  * row's field, which its statement's facts state as the row its read finds (statementFacts, ReadBinding `placed` to
@@ -1488,6 +1538,13 @@ export class Walk<Top extends Arrival> {
 	readonly probes: Array<WalkProbe<number | Top>> = []
 	readonly cores: Array<ReadonlyArray<CoreSource>> = []
 	readonly uses: Array<CteUse> = []
+	/** Every read of a carrier an earlier statement filled (sql/carriers.ts carrierReading), by the carrier's name, in
+	 * its mode, and the writes and fills its rows feed (Feeds). */
+	readonly carriers: Array<{
+		readonly carrier: string
+		readonly mode: ReadFact["mode"]
+		readonly feeds: Feeds
+	}> = []
 	/** The use of a query CTE's instance each of its sources reads it through, by its place in `uses`, and the walk of
 	 * the instance's query, which a column the source carries up from a stored table's source is that source's read in. */
 	readonly through = new Map<FromSource, CteThrough>()
@@ -1591,8 +1648,16 @@ export class Walk<Top extends Arrival> {
 		op: WriteFact["op"],
 		keyedBy: WriteFact["keyedBy"]
 	): ReadonlyArray<number> {
-		this.#statement.writes.push({ table, op, keyedBy })
-		return [this.#statement.writes.length - 1]
+		this.#statement.sinks.push({ kind: "write", table, op, keyedBy })
+		return [this.#statement.sinks.length - 1]
+	}
+
+	/** The fill of each carrier a core's set_config calls fill (filledCarriers), each a sink of its own. */
+	#fillsOf(carriers: ReadonlyArray<string>): ReadonlyArray<number> {
+		return carriers.map((carrier) => {
+			this.#statement.sinks.push({ kind: "fill", carrier })
+			return this.#statement.sinks.length - 1
+		})
 	}
 
 	#feedingWrites(at: ReadonlyArray<number>, f: () => void): void {
@@ -1846,14 +1911,31 @@ export class Walk<Top extends Arrival> {
 	 * (JoinedSource).
 	 */
 	#core(parts: CoreParts, c: Context<Top>, pushed: ReadonlyArray<Scoped>): number {
+		const fills = filledCarriers(parts.values)
+		if (!isNonEmpty(fills)) {
+			return this.#coreOf(parts, c, pushed)
+		}
+		let core = 0
+		this.#feedingWrites(this.#fillsOf(fills), () => {
+			core = this.#coreOf(parts, c, pushed)
+		})
+		return core
+	}
+
+	/** `#core`, its writes and fills fed as the walk stands: a carrier's fill aggregates its core's rows into the
+	 * carrier's arrays, which carry those rows, so it counts nothing (carrierFill). */
+	#coreOf(parts: CoreParts, c: Context<Top>, pushed: ReadonlyArray<Scoped>): number {
 		const sources = sourcesOf(parts.from)
 		const conditions = [...conjunctsOf(parts.where), ...innerConditions(sources)]
 		const outerConditions = sources.flatMap((s) => (s.join === "left" ? conjunctsOf(s.on) : []))
 		const aggregates =
 			parts.grouped ||
-			[...conditions, ...outerConditions, ...conjunctsOf(parts.having), ...parts.values].some(
-				holdsRows
-			)
+			[
+				...conditions,
+				...outerConditions,
+				...conjunctsOf(parts.having),
+				...parts.values.filter((v) => carrierFill(v) === undefined)
+			].some(holdsRows)
 		const core = this.cores.length
 		this.cores.push([])
 		const here = this.#opening(
@@ -1965,6 +2047,7 @@ export class Walk<Top extends Arrival> {
 				return rows
 			}
 			case "function":
+				this.#carrierRead(source, here)
 				this.expr(source.call, source.lateral ? beneath : { ...beneath, scope: enclosing })
 				return []
 			case "values":
@@ -1973,8 +2056,18 @@ export class Walk<Top extends Arrival> {
 				}
 				return []
 			case "arrays":
+				this.#carrierRead(source, here)
+				return []
 			case "context":
 				return []
+		}
+	}
+
+	/** A source's read of a carrier (readCarrier), recorded in its mode with the writes and fills it feeds. */
+	#carrierRead(source: FromSource, here: Context<Top>): void {
+		const carrier = readCarrier(source)
+		if (carrier !== undefined) {
+			this.carriers.push({ carrier, mode: modeOf(here, false), feeds: this.#feeds() })
 		}
 	}
 
@@ -2230,11 +2323,17 @@ const noneCarried: ReadonlyMap<string, BoundTo> = new Map()
  * the statement's extraction, with every walk and every query of the statement it keys: no fact holds it.
  */
 export class Statement {
-	readonly writes: Array<{
-		readonly table: ObjectName
-		readonly op: WriteFact["op"]
-		readonly keyedBy: WriteFact["keyedBy"]
-	}> = []
+	/** What the statement makes, each a place its reads feed (Feeds): each write of its DML, and each carrier a core of
+	 * it fills. */
+	readonly sinks: Array<
+		| {
+				readonly kind: "write"
+				readonly table: ObjectName
+				readonly op: WriteFact["op"]
+				readonly keyedBy: WriteFact["keyedBy"]
+		  }
+		| { readonly kind: "fill"; readonly carrier: string }
+	> = []
 	readonly arbitrations: Array<Arbitration> = []
 	readonly instances: Array<Instance> = []
 	readonly names: ExtractNames
@@ -2872,7 +2971,13 @@ const statementFacts = (
 		return held
 	}
 	/** The relations the statement's DML writes, which a probe of arbitrates. */
-	const written = new Set(statement.writes.map((w) => relation(w.table)))
+	const writes = statement.sinks.flatMap((sink, at) =>
+		sink.kind === "write" ? [{ ...sink, at }] : []
+	)
+	const fills = statement.sinks.flatMap((sink, at) =>
+		sink.kind === "fill" ? [{ ...sink, at }] : []
+	)
+	const written = new Set(writes.map((w) => relation(w.table)))
 	const readOf = (body: Body, f: Found): Placed => {
 		if (f.kind === "opaque") {
 			return {
@@ -2943,26 +3048,54 @@ const statementFacts = (
 		found.flatMap((r, read) =>
 			r.read.mode === "positive" && fedAt(r.feeds, arrival).includes(write) ? [{ cte, read }] : []
 		)
+	/** The carriers whose rows a body arriving from a site feeding `arrival` reads positively to feed `sink`. */
+	const carrying = (
+		body: Pick<Walk<undefined>, "carriers">,
+		arrival: ReadonlyArray<number>,
+		sink: number
+	): ReadonlyArray<string> =>
+		body.carriers.flatMap((r) =>
+			r.mode === "positive" && fedAt(r.feeds, arrival).includes(sink) ? [r.carrier] : []
+		)
+	/** What every row `sink` makes is joined with (Joined). */
+	const joinedOf = (sink: number): Joined => ({
+		from: [
+			...feeding(undefined, reads, [], sink),
+			...statement.instances.flatMap((instance, cte) =>
+				feeding(cte, readsOf(instance.template), instance.arrival, sink)
+			)
+		],
+		carriers: [
+			...new Set([
+				...carrying(walk, [], sink),
+				...statement.instances.flatMap((instance) =>
+					carrying(instance.template.walk, instance.arrival, sink)
+				)
+			])
+		]
+	})
+	/** A probe's gates, by the places of the writes it gates among the statement's writes. */
+	const writePlace = new Map(writes.map((w, i) => [w.at, i]))
+	const gatesOf = <Core extends SiteCore>(p: ProbeFact<Core>): ProbeFact<Core> => ({
+		...p,
+		gates: p.gates.flatMap((g) => writePlace.get(g) ?? [])
+	})
 	return {
-		writes: statement.writes.map((w, i): WriteFact => ({
+		writes: writes.map((w): WriteFact => ({
 			relation: relation(w.table),
 			op: w.op,
 			keyedBy: w.keyedBy,
-			from: [
-				...feeding(undefined, reads, [], i),
-				...statement.instances.flatMap((instance, cte) =>
-					feeding(cte, readsOf(instance.template), instance.arrival, i)
-				)
-			]
+			...joinedOf(w.at)
 		})),
+		fills: fills.map((f): FillFact => ({ carrier: f.carrier, ...joinedOf(f.at) })),
 		reads: [...reads.map((r) => r.read), ...arbitrations],
 		stashes: statement.stashed.size > 0,
-		probes: walk.probes.map((p) => probeAt(p, [])),
+		probes: walk.probes.map((p) => gatesOf(probeAt(p, []))),
 		cores: walk.cores,
 		uses: walk.uses,
 		ctes: statement.instances.map((instance): CteFacts => ({
 			reads: readFactsOf(instance.template),
-			probes: instance.template.walk.probes.map((p) => probeAt(p, instance.arrival)),
+			probes: instance.template.walk.probes.map((p) => gatesOf(probeAt(p, instance.arrival))),
 			cores: instance.template.walk.cores,
 			uses: instance.template.walk.uses.map((u) => ({
 				...u,

@@ -105,6 +105,7 @@ const memberOf = (personFirst: boolean): MemberFacts => ({
 					relation: "TestContent",
 					op: "delete",
 					keyedBy: "reads",
+					carriers: [],
 					from: [{ cte: undefined, read: 4 }]
 				}
 			],
@@ -142,7 +143,8 @@ const memberOf = (personFirst: boolean): MemberFacts => ({
 			cores: [],
 			uses: [],
 			ctes: [],
-			stashes: false
+			stashes: false,
+			fills: []
 		}
 	]
 })

@@ -98,7 +98,13 @@ const memberOf = (c: Case): MemberFacts => {
 		statements: [
 			{
 				writes: [
-					{ relation: "Hold", op: "delete", keyedBy: "reads", from: [{ cte: undefined, read: 0 }] }
+					{
+						relation: "Hold",
+						op: "delete",
+						keyedBy: "reads",
+						carriers: [],
+						from: [{ cte: undefined, read: 0 }]
+					}
 				],
 				reads: [
 					{
@@ -114,7 +120,8 @@ const memberOf = (c: Case): MemberFacts => {
 				cores: [],
 				uses: [],
 				ctes: [],
-				stashes: false
+				stashes: false,
+				fills: []
 			}
 		]
 	}

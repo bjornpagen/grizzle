@@ -9,6 +9,7 @@ import {
 	type UnitPlace
 } from "#compiler/analysis/isolation/borrows.ts"
 import type {
+	ReadAt,
 	ReadBinding,
 	MemberFacts,
 	ReadFact,
@@ -41,13 +42,17 @@ interface DrawnWrite {
 	readonly op: WriteFact["op"]
 	/** Whether the write's rows are joined with its statement's first read. */
 	readonly joined: boolean
+	/** Whether the write's rows come through the carrier c an earlier statement filled (WriteFact `carriers`). */
+	readonly carried: boolean
 }
 
 interface DrawnStatement {
 	readonly reads: ReadonlyArray<DrawnRead>
 	readonly write: DrawnWrite | undefined
-	/** Whether it sets a setting a later statement may read (StatementFacts `stashes`). */
+	/** Whether it sets a setting a later statement may read (StatementFacts `stashes`): the carrier c's fill
+	 * (StatementFacts `fills`), its rows joined with its statement's first read where `fillJoined` says so. */
 	readonly stashes: boolean
+	readonly fillJoined: boolean
 }
 
 /** Whether a drawn statement decides anything of its call: it writes or it stashes a setting; an observation else. */
@@ -100,12 +105,18 @@ const writeGen: Gen<DrawnWrite> = (s) => ({
 			[1, constant("delete")]
 		])
 	),
-	joined: s.draw(boolean)
+	joined: s.draw(boolean),
+	carried: false
 })
 
 const statementGen: Gen<DrawnStatement> = (s) => {
 	const reads = Array.from({ length: s.draw(int(0, 2)) }, () => s.draw(readGen))
-	return { reads, write: s.draw(boolean) ? s.draw(writeGen) : undefined, stashes: false }
+	return {
+		reads,
+		write: s.draw(boolean) ? s.draw(writeGen) : undefined,
+		stashes: false,
+		fillJoined: false
+	}
 }
 
 const grantGen: Gen<ReadonlySet<TablePrivilege>> = (s) =>
@@ -224,6 +235,10 @@ const readOf = (r: DrawnRead): ReadFact => {
 	}
 }
 
+/** The statement's first read, where its rows can join it: a positive one. */
+const firstJoined = (s: DrawnStatement): ReadonlyArray<ReadAt> =>
+	s.reads[0]?.mode === "positive" ? [{ cte: undefined, read: 0 }] : []
+
 const statementOf = (s: DrawnStatement): StatementFacts => ({
 	writes:
 		s.write === undefined
@@ -233,12 +248,13 @@ const statementOf = (s: DrawnStatement): StatementFacts => ({
 						relation: s.write.rel,
 						op: s.write.op,
 						keyedBy: s.write.op === "insert" ? "arbiter" : "reads",
-						from:
-							s.write.joined && s.reads.length > 0 && s.reads[0]?.mode === "positive"
-								? [{ cte: undefined, read: 0 }]
-								: []
+						from: s.write.joined ? firstJoined(s) : [],
+						carriers: s.write.carried ? ["c"] : []
 					}
 				],
+	fills: s.stashes
+		? [{ carrier: "c", from: s.fillJoined ? firstJoined(s) : [], carriers: [] }]
+		: [],
 	reads: Arr.map(s.reads, readOf),
 	probes: [],
 	cores: [],
@@ -284,6 +300,8 @@ export type BorrowFeature =
 	| "an unborrowed read"
 	| "a write not joined with a fact its statement reads"
 	| "a write after a fact, joined with no held row"
+	| "a write after a fact, joined with a carrier a gated fill filled"
+	| "a write after a fact, through a carrier its fill filled apart from it"
 	| "a write before a fact read only later"
 	| "a law's occurrence another role can make true"
 	| "a law's occurrence its borrows hold"
@@ -291,6 +309,7 @@ export type BorrowFeature =
 	| "a foreign key check of a row its write's unit holds"
 	| "a foreign key check of a changed unit's row borrowed shared at its referencing key"
 	| "a foreign key check of a changed unit's row at no borrowed key"
+	| "a foreign key crossed from a row of the write's unit"
 	| "a law's occurrence only a whole rule's unit holds"
 	| "a law's occurrence in an open unit a present row shows at its key"
 	| "a point read of a row an earlier statement's arbitration fixed"
@@ -405,6 +424,46 @@ export const expectedOf = (d: Drawn): Expected => {
 		Math.min(least, s)
 	)
 	const lastFirst = maxOf(firsts.values(), Number.NEGATIVE_INFINITY)
+	/** Whether the carrier c's last fill before each statement met none of the gate's faults: its rows are held. */
+	const heldBefore: Array<boolean> = []
+	/**
+	 * The gate over rows statement `statement` makes, joined with its first read where `joined` says so and coming
+	 * through c where `carried` does: unjoined from a fact it reads, unowned after a fact where it joins no held row and
+	 * no held carrier, early before a fact read first later.
+	 */
+	const gateOf = (
+		s: DrawnStatement,
+		statement: number,
+		joined: boolean,
+		carried: boolean
+	): {
+		readonly unjoined: boolean
+		readonly unowned: boolean
+		readonly early: boolean
+		readonly ownRow: boolean
+	} => {
+		const [first] = s.reads
+		const at = joined && first?.mode === "positive" ? first : undefined
+		const own = at !== undefined && d.inUnit.has(at.rel) && param(at.k)
+		const held = carried && heldBefore[statement] === true
+		return {
+			unjoined: Arr.some(
+				s.reads,
+				(r) => fact(r, statement) && (at === undefined || groupText(at) !== groupText(r))
+			),
+			unowned: statement > firstFact && !own && !held,
+			early: lastFirst > statement,
+			ownRow: own
+		}
+	}
+	let filled = false
+	for (const [statement, s] of d.statements.entries()) {
+		heldBefore.push(filled)
+		if (s.stashes) {
+			const gate = gateOf(s, statement, s.fillJoined, false)
+			filled = !gate.unjoined && !gate.unowned && !gate.early
+		}
+	}
 	for (const [statement, s] of d.statements.entries()) {
 		const w = s.write
 		if (w !== undefined) {
@@ -431,23 +490,22 @@ export const expectedOf = (d: Drawn): Expected => {
 				faults.add(`${statement}|${w.rel}|insert`)
 				features.add("an insert into a relation a role changes")
 			}
-			const [first] = s.reads
-			const joined = w.joined && first?.mode === "positive" ? first : undefined
-			const own = joined !== undefined && d.inUnit.has(joined.rel) && param(joined.k)
-			if (
-				Arr.some(
-					s.reads,
-					(r) => fact(r, statement) && (joined === undefined || groupText(joined) !== groupText(r))
-				)
-			) {
+			const gate = gateOf(s, statement, w.joined, w.carried)
+			if (gate.unjoined) {
 				faults.add(`${statement}|${w.rel}|gate`)
 				features.add("a write not joined with a fact its statement reads")
 			}
-			if (statement > firstFact && !own) {
+			if (gate.unowned) {
 				faults.add(`${statement}|${w.rel}|gate`)
-				features.add("a write after a fact, joined with no held row")
+				features.add(
+					w.carried
+						? "a write after a fact, through a carrier its fill filled apart from it"
+						: "a write after a fact, joined with no held row"
+				)
+			} else if (statement > firstFact && w.carried && !gate.ownRow) {
+				features.add("a write after a fact, joined with a carrier a gated fill filled")
 			}
-			if (lastFirst > statement) {
+			if (gate.early) {
 				faults.add(`${statement}|${w.rel}|gate`)
 				features.add("a write before a fact read only later")
 			}
@@ -466,6 +524,9 @@ export const expectedOf = (d: Drawn): Expected => {
 					),
 					(r) => param(d.references === "aligned" ? r.k : r.n)
 				)
+				if (d.inUnit.has("M") && d.references === "crossed") {
+					features.add("a foreign key crossed from a row of the write's unit")
+				}
 				if (d.inUnit.has("M") && d.references === "aligned") {
 					features.add("a foreign key check of a row its write's unit holds")
 				} else if (Arr.isReadonlyArrayNonEmpty(referencing)) {
@@ -632,7 +693,7 @@ const lawFaultsAt = (d: Drawn, w: DrawnWrite, features: Set<BorrowFeature>): Rea
  * the statement after, M in Learner or not. */
 export const gateGen: Gen<Drawn> = (s) => {
 	const fact: DrawnRead = { rel: "F", mode: "positive", k: ":k", n: undefined }
-	const write: DrawnWrite = { rel: "M", op: "insert", joined: s.draw(boolean) }
+	const write: DrawnWrite = { rel: "M", op: "insert", joined: s.draw(boolean), carried: false }
 	const arbiter: DrawnRead = { rel: "M", mode: "arbiter", k: ":k", n: ":n" }
 	const together = s.draw(boolean)
 	return {
@@ -646,15 +707,51 @@ export const gateGen: Gen<Drawn> = (s) => {
 		sealed: false,
 		references: "none",
 		statements: together
-			? [{ reads: [fact, arbiter], write, stashes: false }]
+			? [{ reads: [fact, arbiter], write, stashes: false, fillJoined: false }]
 			: [
 					{
 						reads: s.draw(boolean) ? [fact] : [],
 						write: s.draw(boolean) ? write : undefined,
-						stashes: s.draw(boolean)
+						stashes: s.draw(boolean),
+						fillJoined: false
 					},
-					{ reads: [arbiter, fact], write, stashes: false }
+					{ reads: [arbiter, fact], write, stashes: false, fillJoined: false }
 				]
+	}
+}
+
+/**
+ * A case aimed at a carrier the gate holds: statement 0 reads F's immutable fact and fills the carrier c joined with
+ * it or not; statement 1 reads the fact again and writes M joined with it, its rows through c, M in Learner or not (metis's admitStudent: its puts read the carrier its first statement filled from the admitting
+ * service account).
+ */
+export const carriedGen: Gen<Drawn> = (s) => {
+	const fact: DrawnRead = { rel: "F", mode: "positive", k: ":k", n: undefined }
+	const arbiter: DrawnRead = { rel: "M", mode: "arbiter", k: ":k", n: ":n" }
+	return {
+		inUnit: new Set(s.draw(boolean) ? ["M" as const] : []),
+		grants: new Map([
+			["L", new Set<TablePrivilege>()],
+			["M", new Set<TablePrivilege>(["SELECT", "INSERT"])],
+			["F", new Set<TablePrivilege>(["SELECT", "INSERT"])]
+		]),
+		law: { shape: "none", tied: false, held: "probed" },
+		sealed: false,
+		references: "none",
+		statements: [
+			{
+				reads: [fact],
+				write: undefined,
+				stashes: true,
+				fillJoined: s.draw(boolean)
+			},
+			{
+				reads: [fact, arbiter],
+				write: { rel: "M", op: "insert", joined: true, carried: true },
+				stashes: false,
+				fillJoined: false
+			}
+		]
 	}
 }
 
@@ -676,8 +773,9 @@ export const checkGen: Gen<Drawn> = (s) => {
 		statements: [
 			{
 				reads: [arbiter],
-				write: { rel: "M", op: "insert", joined: s.draw(boolean) },
-				stashes: false
+				write: { rel: "M", op: "insert", joined: s.draw(boolean), carried: false },
+				stashes: false,
+				fillJoined: false
 			}
 		]
 	}
@@ -706,8 +804,9 @@ export const lawGen: Gen<Drawn> = (s) => {
 		statements: [
 			{
 				reads: [{ rel, mode: "arbiter", k: ":k", n: ":n" }],
-				write: { rel, op: "insert", joined: false },
-				stashes: false
+				write: { rel, op: "insert", joined: false, carried: false },
+				stashes: false,
+				fillJoined: false
 			}
 		]
 	}
@@ -730,8 +829,9 @@ export const shownGen: Gen<Drawn> = (s) => {
 		statements: [
 			{
 				reads: [{ rel: "M", mode: "arbiter", k: ":k", n: ":n" }],
-				write: { rel: "M", op: "insert", joined: false },
-				stashes: false
+				write: { rel: "M", op: "insert", joined: false, carried: false },
+				stashes: false,
+				fillJoined: false
 			}
 		]
 	}
@@ -752,15 +852,22 @@ export const arbitratedGen: Gen<Drawn> = (s) => ({
 	statements: [
 		{
 			reads: [{ rel: "F", mode: "arbiter", k: ":k", n: undefined }],
-			write: { rel: s.draw(element(["F", "M"] as const)), op: "insert", joined: false },
-			stashes: false
+			write: {
+				rel: s.draw(element(["F", "M"] as const)),
+				op: "insert",
+				joined: false,
+				carried: false
+			},
+			stashes: false,
+			fillJoined: false
 		},
 		{
 			reads: [
 				{ rel: "F", mode: "positive", k: s.draw(element([":k", ":n"] as const)), n: undefined }
 			],
-			write: { rel: "M", op: "insert", joined: s.draw(boolean) },
-			stashes: false
+			write: { rel: "M", op: "insert", joined: s.draw(boolean), carried: false },
+			stashes: false,
+			fillJoined: false
 		}
 	]
 })
@@ -782,8 +889,11 @@ export const acrossGen: Gen<Drawn> = (s) => {
 		statements: [
 			{
 				reads: [{ rel: "M", mode: "arbiter", k: "row.c", n: ":n" }],
-				write: s.draw(boolean) ? { rel: "F", op: "insert", joined: false } : undefined,
-				stashes: s.draw(boolean)
+				write: s.draw(boolean)
+					? { rel: "F", op: "insert", joined: false, carried: false }
+					: undefined,
+				stashes: s.draw(boolean),
+				fillJoined: false
 			}
 		]
 	}
@@ -806,8 +916,9 @@ export const sealedGen: Gen<Drawn> = (s) => {
 		statements: [
 			{
 				reads: [{ rel: "M", mode: "arbiter", k: ":k", n: ":n" }],
-				write: { rel: "M", op: "insert", joined: false },
-				stashes: false
+				write: { rel: "M", op: "insert", joined: false, carried: false },
+				stashes: false,
+				fillJoined: false
 			}
 		]
 	}

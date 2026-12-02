@@ -94,7 +94,7 @@ const memberOf = (c: Case): MemberFacts => ({
 	name: "m",
 	statements: [
 		{
-			writes: [{ relation: "Attr", op: "insert", keyedBy: "arbiter", from: [] }],
+			writes: [{ relation: "Attr", op: "insert", keyedBy: "arbiter", carriers: [], from: [] }],
 			reads: [
 				{
 					relation: "Attr",
@@ -115,7 +115,8 @@ const memberOf = (c: Case): MemberFacts => ({
 			cores: [],
 			uses: [],
 			ctes: [],
-			stashes: false
+			stashes: false,
+			fills: []
 		}
 	]
 })

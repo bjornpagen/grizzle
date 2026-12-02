@@ -93,9 +93,11 @@ import {
 import {
 	bodyAt,
 	breaksAt,
+	type Fed,
 	keyIn,
 	madeBy,
 	type Made,
+	type MemberReads,
 	type PlacedRead,
 	permitted,
 	type ReadSeal,
@@ -860,7 +862,6 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			: factSeal(at, reach, view, read, reads)
 	}
 	const read = readsUnder({ seal: placementSeal, group: factGroup(reach) }, at.relations, member)
-	const fed = read.fed
 	const placed = read.placed.filter((p) => {
 		const s = member.statements[p.statement]
 		return s !== undefined && decides(s)
@@ -1012,7 +1013,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			})
 		}
 	}
-	appendAll(faults, gateFaults(member, reach, placed, fed, at))
+	appendAll(faults, gateFaults(member, reach, placed, read, at))
 	/**
 	 * Whether the member borrows the unit `o` sits in at `o`'s key, each of the unit's key fields of one class with a
 	 * field of the written row `written` whose binding at every bound site of `w` is the site field's of the borrow
@@ -1268,16 +1269,19 @@ const distinctFaults = (faults: ReadonlyArray<BorrowFault>): ReadonlyArray<Borro
 
 /**
  * The gate's faults (the module's doc), over the immutable facts outside every unit a member reads: each write not
- * joined with such a fact its statement reads (`unjoined`), each after a statement that read one not joined with a
- * row its call wrote (`unowned`), and each before a statement that first reads one (`early`).
+ * joined with such a fact its statement reads (`unjoined`), each after a statement that read one joined with no row the
+ * call holds (`unowned`), and each before a statement that first reads one (`early`). A carrier's rows are the call's
+ * own where the fill that last filled it before met none of the three, as a write would: its rows then exist only where
+ * every such fact was found, so a write joined with them is joined with a row the call holds.
  */
+/** Why the gate refuses a write (BorrowFault `gate`). */
+type GateWhy = Extract<BorrowFault, { readonly kind: "gate" }>["why"]
+
 const gateFaults = (
 	member: MemberFacts,
 	reach: Reach,
 	placed: ReadonlyArray<PlacedRead>,
-	fed: ReadonlyArray<
-		ReadonlyArray<{ readonly joined: ReadonlySet<string>; readonly own: boolean }>
-	>,
+	read: MemberReads,
 	at: BorrowInstallation
 ): ReadonlyArray<BorrowFault> => {
 	const facts = placed.filter(
@@ -1295,24 +1299,34 @@ const gateFaults = (
 	const firsts = [...first.values()]
 	const firstFact = firsts.reduce((least, s) => Math.min(least, s), Number.POSITIVE_INFINITY)
 	const lastFirst = firsts.reduce((most, s) => Math.max(most, s), Number.NEGATIVE_INFINITY)
-	return member.statements.flatMap((s, statement) =>
-		s.writes.flatMap((w, place): ReadonlyArray<BorrowFault> => {
-			const joined = fed[statement]?.[place]
-			const site = { statement, relation: w.relation }
-			const unjoined = facts.some(
-				(p) => p.statement === statement && !(joined?.joined.has(groupAt(p)) ?? false)
-			)
-			return [
-				...(unjoined ? [{ ...site, kind: "gate" as const, why: "unjoined" as const }] : []),
-				...(statement > firstFact && !(joined?.own ?? false)
-					? [{ ...site, kind: "gate" as const, why: "unowned" as const }]
-					: []),
-				...(lastFirst > statement
-					? [{ ...site, kind: "gate" as const, why: "early" as const }]
-					: [])
-			]
-		})
-	)
+	/** Whether each carrier's last fill so far met none of the gate's faults: its rows are the call's own. */
+	const gated = new Map<string, boolean>()
+	/** The gate's faults of rows a statement makes joined as `fed` (Fed), by the faults' `why`. */
+	const gateOf = (statement: number, fed: Fed | undefined): ReadonlyArray<GateWhy> => [
+		...(facts.some((p) => p.statement === statement && !(fed?.joined.has(groupAt(p)) ?? false))
+			? (["unjoined"] as const)
+			: []),
+		...(statement > firstFact &&
+		!(fed?.own ?? false) &&
+		![...(fed?.carriers ?? [])].some((c) => gated.get(c) === true)
+			? (["unowned"] as const)
+			: []),
+		...(lastFirst > statement ? (["early"] as const) : [])
+	]
+	return member.statements.flatMap((s, statement) => {
+		const faults = s.writes.flatMap((w, place): ReadonlyArray<BorrowFault> =>
+			gateOf(statement, read.fed[statement]?.[place]).map((why) => ({
+				statement,
+				relation: w.relation,
+				kind: "gate" as const,
+				why
+			}))
+		)
+		for (const fill of read.filled[statement] ?? []) {
+			gated.set(fill.carrier, gateOf(statement, fill.fed).length === 0)
+		}
+		return faults
+	})
 }
 
 /**

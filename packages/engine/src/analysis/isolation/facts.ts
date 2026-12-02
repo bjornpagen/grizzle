@@ -136,10 +136,18 @@ export interface ReadAt {
 }
 
 /**
- * One relation a statement writes and how. `from` lists the statement's reads, by their bodies and places (ReadAt),
- * every row it writes is positively joined with, so a read that finds nothing makes it write nothing.
+ * What every row a statement makes, a write's or a carrier fill's, is positively joined with: `from`, the statement's
+ * reads, by their bodies and places (ReadAt), so a read that finds nothing makes it make nothing; and `carriers`, the
+ * carriers an earlier statement filled whose rows it comes through (sql/carriers.ts carrierReading, by their names), so
+ * an empty carrier makes it make nothing too.
  */
-export interface WriteFact {
+export interface Joined {
+	readonly from: ReadonlyArray<ReadAt>
+	readonly carriers: ReadonlyArray<string>
+}
+
+/** One relation a statement writes and how, and what every row it writes is joined with (Joined). */
+export interface WriteFact extends Joined {
 	readonly relation: string
 	readonly op: "insert" | "update" | "delete"
 	/**
@@ -148,7 +156,15 @@ export interface WriteFact {
 	 * reads of the relation, an UPDATE's, a DELETE's and a MERGE's.
 	 */
 	readonly keyedBy: "arbiter" | "reads"
-	readonly from: ReadonlyArray<ReadAt>
+}
+
+/**
+ * One carrier a statement fills (write/carriers/carriers.ts), by its name, and what every row it carries is joined with
+ * (Joined): its fill aggregates the rows of the core it stands in into the carrier's arrays, so a later statement reading
+ * the carrier reads those rows, none where that core has none.
+ */
+export interface FillFact extends Joined {
+	readonly carrier: string
 }
 
 /**
@@ -425,6 +441,7 @@ export interface CteFacts extends BodyFacts<number | "site"> {
  */
 export interface StatementFacts extends BodyFacts<number | undefined> {
 	readonly writes: ReadonlyArray<WriteFact>
+	readonly fills: ReadonlyArray<FillFact>
 	readonly ctes: ReadonlyArray<CteFacts>
 	/** Whether it sets a setting a later statement of its member may read (program/isolation/extract.ts
 	 * Statement.stash), the one way its rows reach a later statement. */

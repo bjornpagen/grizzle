@@ -45,6 +45,7 @@ import {
 	expectedOf,
 	faultKey,
 	gateGen,
+	carriedGen,
 	lawGen,
 	drawnInstallation,
 	memberOf,
@@ -69,7 +70,10 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 				"a point read at a key an arbitration of a statement inserting nothing there read",
 				arbitratedGen
 			],
-			["a sealed unit's row a write outside it reads at its own field's key", sealedGen]
+			["a sealed unit's row a write outside it reads at its own field's key", sealedGen],
+			["a write after a fact, joined with a carrier a gated fill filled", carriedGen],
+			["a write after a fact, through a carrier its fill filled apart from it", carriedGen],
+			["a foreign key crossed from a row of the write's unit", checkGen]
 		]),
 		{
 			needs: {},
@@ -90,6 +94,8 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 				"an unborrowed read",
 				"a write not joined with a fact its statement reads",
 				"a write after a fact, joined with no held row",
+				"a write after a fact, joined with a carrier a gated fill filled",
+				"a write after a fact, through a carrier its fill filled apart from it",
 				"a write before a fact read only later",
 				"a law's occurrence another role can make true",
 				"a law's occurrence its borrows hold",
@@ -97,6 +103,7 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 				"a foreign key check of a row its write's unit holds",
 				"a foreign key check of a changed unit's row borrowed shared at its referencing key",
 				"a foreign key check of a changed unit's row at no borrowed key",
+				"a foreign key crossed from a row of the write's unit",
 				"a law's occurrence only a whole rule's unit holds",
 				"a law's occurrence in an open unit a present row shows at its key",
 				"a point read of a row an earlier statement's arbitration fixed",
@@ -225,9 +232,21 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 				},
 				{
 					file: "packages/engine/src/analysis/isolation/borrows.ts",
-					original: "\t\t\t\t...(statement > firstFact && !(joined?.own ?? false)\n",
-					replacement: "\t\t\t\t...(statement >= firstFact && !(joined?.own ?? false)\n",
+					original: "\t\t...(statement > firstFact &&\n",
+					replacement: "\t\t...(statement >= firstFact &&\n",
 					why: "A write in the statement that first reads an immutable fact counted as after it (analysis/isolation/borrows.ts gateFaults): joined with that fact, it is refused as unowned, as though an earlier statement had read it."
+				},
+				{
+					file: "packages/engine/src/analysis/isolation/borrows.ts",
+					original: "\t\t![...(fed?.carriers ?? [])].some((c) => gated.get(c) === true)\n",
+					replacement: "\t\ttrue\n",
+					why: "A carrier's rows never the call's own: a write after the gate's fact whose rows come only through the carrier a fact-joined fill filled refused as unowned (metis's admitStudent, its EmailHolder and PersonEmail puts read from the carrier its first statement filled from the admitting service account, lane GATE-PUT)."
+				},
+				{
+					file: "packages/engine/src/analysis/isolation/borrows.ts",
+					original: "\t\t\tgated.set(fill.carrier, gateOf(statement, fill.fed).length === 0)\n",
+					replacement: "\t\t\tgated.set(fill.carrier, true)\n",
+					why: "Every carrier's rows the call's own, whatever its fill joined: a write after a fact through a carrier filled apart from that fact writes where an earlier statement missed it."
 				},
 				{
 					file: "packages/engine/src/analysis/isolation/borrows.ts",
