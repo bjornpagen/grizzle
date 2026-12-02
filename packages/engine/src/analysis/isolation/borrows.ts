@@ -254,14 +254,21 @@ const parentPlace = (
 }
 
 /**
- * The group of `relation`'s rows a read binds at one of its foreign keys (facts.ts Reference) into a whole declared
- * key of the relation it references (GroupRead), the first in its references' order whose referencing fields at the
- * referenced row's place (parentPlace) the read binds; none where it binds no such key. What a read no unit key or
- * family owner holds needs, so that every write of the rows at that group borrows the referenced row's place there
- * (WrittenBy `grouped`).
+ * The group of `relation`'s rows a read binds (GroupRead): its own row at the whole key of its derived unit (rowsPlace),
+ * the relation referencing itself there, where it binds that key; else at one of its foreign keys (facts.ts Reference)
+ * into a whole declared key of the relation it references, the first in its references' order whose referencing fields
+ * at the referenced row's place (parentPlace) the read binds; none where it binds no such key. What a read no unit key
+ * or family owner holds needs, so that every write of the rows at that group borrows that place there (WrittenBy
+ * `grouped`): a read of a team's row, which another call's insert of it may make present, and a count of its seats,
+ * each under the team's lock.
  */
 const groupOf = (at: BorrowInstallation, reach: Reach, site: SiteRead): GroupRead | undefined => {
 	const relation = site.read.relation
+	const own = rowsPlace(at, relation)
+	if (own !== undefined && keyOf(at, reach, site, own).kind === "site") {
+		const key = heldBy(own)
+		return { child: relation, relation, fields: key, columns: key }
+	}
 	for (const stated of at.relations.get(relation)?.references ?? []) {
 		const target = at.relations.get(stated.relation)
 		const [field, ...fields] = stated.fields
@@ -1891,6 +1898,8 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 		})[0]
 	/** The groups the member's reads read that nothing else holds (MemberBorrows `groups`), by their texts. */
 	const groups = new Map<string, GroupRead>()
+	/** The immutable facts the member reads that a group's lock holds, which the gate does not judge. */
+	const heldFacts = new Set<PlacedRead>()
 	/**
 	 * An arbitration of a family member outside every unit, by an insert of its statement held under the owner's unit at
 	 * the group its row states (writeSites): an occupant it meets at that group is the call's to change alone, and one at
@@ -1950,7 +1959,20 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			}
 			continue
 		}
-		if (sealed(p.seal) || immutableFact(p) || ownerArbitrated(p)) {
+		if (sealed(p.seal) || ownerArbitrated(p)) {
+			continue
+		}
+		/** An immutable fact needs no borrow, the gate judging it (gateFaults), but where its group's lock holds it, which
+		 * every write of its rows there borrows exclusively since another read needs it (groupPlaces), the call borrows the
+		 * lock shared there and the fact is held: no row of it appears there while the call runs. */
+		if (immutableFact(p)) {
+			const held = p.read.own ? undefined : ownerHeld(p, groupPlaces(at, p.read.relation))
+			if (held !== undefined) {
+				for (const site of held.sites) {
+					take(held.lock, "shared", site)
+				}
+				heldFacts.add(p)
+			}
 			continue
 		}
 		const owner = family ?? (p.read.own ? undefined : grouped())
@@ -1981,7 +2003,16 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			)
 		}
 	}
-	appendAll(faults, gateFaults(member, reach, placed, read, at))
+	appendAll(
+		faults,
+		gateFaults(
+			member,
+			reach,
+			placed.filter((p) => !heldFacts.has(p)),
+			read,
+			at
+		)
+	)
 	/**
 	 * Whether the call holds the unit `o` sits in at `o`'s key from the row `written` of write `w`, borrowing it shared
 	 * there (WitnessAt `borrowed`), as a foreign key check of a changed unit's row borrows its unit: each of the unit's

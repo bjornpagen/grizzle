@@ -336,7 +336,8 @@ export type WrittenBy =
 /**
  * A foreign key of a relation at whose groups some served member reads its rows (analysis/isolation/borrows.ts
  * MemberBorrows `groups`): the relation it references, at a whole declared key of it, its referencing fields and the
- * columns they reference, by their texts (analysis/isolation/facts.ts Reference). Every served write of the
+ * columns they reference, by their texts (analysis/isolation/facts.ts Reference); or the relation itself at its own
+ * derived unit's key, its primary key's fields referencing themselves, where a member reads its row there. Every served write of the
  * relation's rows borrows the referenced row's unit exclusively at the group its rows hold, so a read of the group
  * borrowing it shared sees every write there that committed before and none commits until it ends.
  */

@@ -32,10 +32,11 @@ export const seatsPerTeam = 2
 
 /**
  * The schema, Team under the unit Squad where `squad`, Seat's crew contained in Team's team, and the role `writer`,
- * which inserts Seat and Gate. Its login `server` serves `seat`, inserting a Seat at :team where the team holds fewer
- * than seatsPerTeam (a count of the group Seat(crew) -> Team(team), and the team's absence of seats); `enrol`,
- * inserting the Seats its facts state, reading no group; and each again as `held…`, followed in a later stratum by an
- * insert of a Gate row.
+ * which inserts Team, Seat and Gate. Its login `server` serves `seat`, inserting a Seat at :team where the team holds
+ * fewer than seatsPerTeam (a count of the group Seat(crew) -> Team(team), and the team's absence of seats); `enrol`,
+ * inserting the Seats its facts state, reading no group; `found`, inserting the Team :team and then `seat`'s Seat
+ * there, a parent created in the call that counts its group; and each again as `held…`, followed in a later stratum by
+ * an insert of a Gate row, and `heldTeam`, inserting the Team :team alone and then a Gate row.
  */
 const seats = (squad: boolean) => (name: string) => {
 	const base = schema(
@@ -46,7 +47,7 @@ const seats = (squad: boolean) => (name: string) => {
 			contained(on(Seat, "crew"), on(Team, "team"))
 		]
 	)
-	const writer = role(base, "writer", { Team, Seat, Gate }, { insert: ["Seat", "Gate"] })
+	const writer = role(base, "writer", { Team, Seat, Gate }, { insert: ["Team", "Seat", "Gate"] })
 	const direct = role(base, "direct", { Team, Seat, Gate })
 	const mine = writer.relations
 	const counted = query(writer).rule((r) => {
@@ -73,6 +74,11 @@ const seats = (squad: boolean) => (name: string) => {
 			)
 	)
 	const enrol = ChangeSet.empty(writer).insert(mine.Seat, [])
+	const team = ChangeSet.empty(writer).insert(
+		mine.Team,
+		query(writer).rule((r) => r.find({ team: r.param("team", int4) }))
+	)
+	const found = ChangeSet.sequence(team, seat)
 	const gate = ChangeSet.empty(writer).insert(mine.Gate, [])
 	return {
 		schema: base,
@@ -84,7 +90,9 @@ const seats = (squad: boolean) => (name: string) => {
 					seat,
 					enrol,
 					heldSeat: ChangeSet.sequence(seat, gate),
-					heldEnrol: ChangeSet.sequence(enrol, gate)
+					heldEnrol: ChangeSet.sequence(enrol, gate),
+					heldFound: ChangeSet.sequence(found, gate),
+					heldTeam: ChangeSet.sequence(team, gate)
 				})
 			]
 		}),
@@ -96,10 +104,11 @@ export const squadSeats = seats(true)
 
 export const looseSeats = seats(false)
 
-/** W's member: `seat` or `enrol`. */
-export type WMember = "seat" | "enrol"
+/** W's member: `seat`, `enrol`, `found` or `team`, the Team alone. */
+export type WMember = "seat" | "enrol" | "found" | "team"
 
-/** One case of the box: W's member, A's `seat` at W's team or another, the seats W's team holds before, and where Team sits. */
+/** One case of the box: W's member, A's `seat` at W's team or another, the seats W's team holds before (none, and no
+ * Team row there, where W inserts it), and where Team sits. */
 export interface Race {
 	readonly w: WMember
 	readonly sameTeam: boolean
@@ -107,16 +116,21 @@ export interface Race {
 	readonly squad: boolean
 }
 
-export const raceGen: Gen<Race> = (s) => ({
-	w: s.draw(element(["seat", "enrol"] as const)),
-	sameTeam: s.draw(element([false, true] as const)),
-	before: s.draw(element([0, 1, 2] as const)),
-	squad: s.draw(element([false, true] as const))
-})
+export const raceGen: Gen<Race> = (s) => {
+	const w = s.draw(element(["seat", "enrol", "found", "team"] as const))
+	return {
+		w,
+		sameTeam: s.draw(element([false, true] as const)),
+		before: w === "found" || w === "team" ? 0 : s.draw(element([0, 1, 2] as const)),
+		squad: s.draw(element([false, true] as const))
+	}
+}
 
 export type RaceFeature =
 	| "W counts and inserts"
 	| "W inserts reading no group"
+	| "W founds the team and seats there"
+	| "W inserts the team alone"
 	| "A at W's team"
 	| "A at another team"
 	| "A seated after W"
@@ -135,7 +149,7 @@ export const aSeat = 20
 
 /** The seats seeded at W's team, ids 1 and 2 as `before` asks. */
 export const seededSeats = (before: number): ReadonlyArray<number> =>
-	Arr.makeBy(before, (i) => i + 1)
+	Arr.take([1, 2], before)
 
 /**
  * The serial order W, then A, over the seats seeded: the seats each team holds after it, as `id,team` texts, and
@@ -144,12 +158,36 @@ export const seededSeats = (before: number): ReadonlyArray<number> =>
 export const serialWThenA = (c: Race): { readonly seats: ReadonlyArray<string>; readonly aSeated: boolean } => {
 	const seeded = Arr.map(seededSeats(c.before), (id) => ({ id, team: wTeam }))
 	const afterW =
-		c.w === "enrol" || seeded.length < seatsPerTeam ? [...seeded, { id: wSeat, team: wTeam }] : seeded
+		c.w === "team"
+			? seeded
+			: c.w !== "seat" || seeded.length < seatsPerTeam
+				? [...seeded, { id: wSeat, team: wTeam }]
+				: seeded
 	const aTeam = c.sameTeam ? wTeam : otherTeam
 	const aSeated = Arr.filter(afterW, (s) => s.team === aTeam).length < seatsPerTeam
 	const final = aSeated ? [...afterW, { id: aSeat, team: aTeam }] : afterW
 	return { seats: Arr.sort(Arr.map(final, (s) => `${s.id},${s.team}`), Order.String), aSeated }
 }
+
+/** A case of an insert at a team no row holds: the member that inserts, and where Team sits. */
+export interface Absent {
+	readonly member: "seat" | "enrol"
+	readonly squad: boolean
+}
+
+export const absentGen: Gen<Absent> = (s) => ({
+	member: s.draw(element(["seat", "enrol"] as const)),
+	squad: s.draw(element([false, true] as const))
+})
+
+export type AbsentFeature =
+	| "a counted insert at an absent team: unchanged"
+	| "an insert at an absent team: refused on Seat's containment"
+	| "Team under Squad"
+	| "Team in no unit"
+
+/** A team no row holds. */
+export const absentTeam = 9
 
 /** The schedule's installations made once per member (support/schedules/rig.ts rigTemplate), Team under Squad or not. */
 export const squadRig = rigTemplate(import.meta, "team seats under Squad", squadSeats)

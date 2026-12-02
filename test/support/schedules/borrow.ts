@@ -55,8 +55,8 @@ export const directBorrow = (
 		).type
 	const arms = Arr.flatMap(rows, (row) =>
 		Arr.map(writtenPlaces(at, row.relation), (place): BorrowArm => ({
-			kind: "unit",
-			unit: place.unit,
+			kind: "keyed",
+			lock: { kind: "unit", unit: place.unit },
 			exclusive: true,
 			keys: {
 				from: [],
