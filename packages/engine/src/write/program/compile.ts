@@ -18,7 +18,7 @@ import { canonicalEquals, catchRefusal, unwrap } from "#compiler/core/canonical.
 import type { Borrow, BorrowFault, GroupRead, SweepFacts } from "#compiler/core/certificate.ts"
 import { CompileError } from "#compiler/core/errors.ts"
 import { identifierOf } from "#compiler/core/identity.ts"
-import type { ParamId } from "#compiler/core/ids.ts"
+import type { ColumnIdent, ParamId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { prepared } from "#compiler/core/prepared.ts"
@@ -1356,6 +1356,13 @@ const filledInput = (frontend: WriteFrontend, parameter: ParamId): KeyInput | un
 
 /** What the lock plan reads of a write's front end and its installation's units to lower its keys (KeyBindings). */
 const keyBindings = (frontend: WriteFrontend, installation: BorrowInstallation): KeyBindings => {
+	/** Each law column the write's laws add to a relation's table, by the relation's name and the column's identifier. */
+	const lawColumns = new Map<string, Map<string, ColumnIdent>>()
+	for (const { object: o } of frontend.laws.natives) {
+		if (o.kind === "LawColumn") {
+			lawColumns.getOrInsertComputed(o.relation.name, () => new Map()).set(o.column, o.column)
+		}
+	}
 	const field = (relationName: string, name: string): ScalarType =>
 		defined(
 			defined(
@@ -1422,7 +1429,8 @@ const keyBindings = (frontend: WriteFrontend, installation: BorrowInstallation):
 				defined(desc, `the context ${context} of the write's role`).fields
 			).map(([name, d]) => ({ name, type: frontend.schema.fieldType(d, loc) }))
 			return isNonEmpty(heading) ? heading : defect(`the context ${context} of no field`)
-		}
+		},
+		lawColumn: (relation, column) => lawColumns.get(relation)?.get(column)
 	}
 }
 

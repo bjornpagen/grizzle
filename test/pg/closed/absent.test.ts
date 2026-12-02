@@ -30,8 +30,9 @@
  * - a containment of a selection's (kind, flag) into Allowed, under a drawn predicate: a table CHECK whose guard is
  *   the selection;
  * - a key over a selection's integer, under a drawn predicate: a law column `CASE WHEN φ THEN n END`, which grizzle's
- *   writer probes by a query that lowers the selection again. Each drawn row is written at every kind, so a row the
- *   selection keeps and one it leaves unknown share their integer;
+ *   writer probes by a query that lowers the selection again, and which the insert's borrow reads of Keyed's table,
+ *   since no role's view holds a law column. Each drawn row is written at every kind, so a row the selection keeps and
+ *   one it leaves unknown share their integer;
  * - a generated field of each read, each its own relation: a closed id, an integer, a numeric, a text, a domain and
  *   a refined text read by Pick.at; a set and an integer read by FlagRel.row and FlagW.at at the own and at the picked
  *   flag; the singleton of the own and of the picked flag; the union of the own flag's FlagRel.row with the picked
@@ -146,6 +147,19 @@ export const aClosedReadAtAnAbsentKeyIsJudgedByTheRuleThatReadsItNeverRefusedByA
 					replacement:
 						'\t\t? closedRead(site, set, [lower(code), ...set.args.map(lower)], { kind: "has" })\n',
 					why: "A membership in a closed row reads the key set at the code before the row's prefix, another key's bit; the kept FlagRel case, x → {x} and y → {x, y}, accepts kind a's flag y, which FlagRel.row(x) does not hold."
+				},
+				{
+					file: "packages/engine/src/write/borrow/plan.ts",
+					original: "\t\t\t\t? col(alias, law(c) ?? names.column(site.relation, c))\n",
+					replacement: "\t\t\t\t? col(alias, names.column(site.relation, c))\n",
+					why: "A borrow's lookup names each column it reads as a field: the selection key's law column of Keyed, `__n_*`, which the insert's borrow reads, is no field, and every compile of the world dies on it (MalformedDescription, physical: no field Keyed.__n_*)."
+				},
+				{
+					file: "packages/engine/src/write/borrow/plan.ts",
+					original:
+						"\t\tconst names = [...columns].some((c) => law(c) !== undefined) ? w.names : w.cx.names\n",
+					replacement: "\t\tconst names = w.cx.names\n",
+					why: "A borrow's lookup at a law column reads the relation through the role's view, which holds no law column: the insert's borrow of Keyed's selection key reads a column the view lacks, and PostgreSQL refuses the statement."
 				}
 			]
 		}

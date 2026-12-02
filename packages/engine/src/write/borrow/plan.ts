@@ -17,8 +17,9 @@
  * A site's keys:
  *
  * - `bound`: each unit key field from its source, the arm's rows its inputs' rows, one key per distinct row;
- * - `learned`, `held`: a lookup of the relation, as the member reads it, at its key's sources, each unit key field the
- *   lookup's column at its place in `columns`, one key per row it finds;
+ * - `learned`, `held`: a lookup of the relation, as the member reads it, at its key's sources, its table where a column
+ *   it reads is a law column (`lookupIn`), each unit key field the lookup's column at its place in `columns`, one key
+ *   per row it finds;
  * - a declared parameter is its placeholder, cast to its base type; a context field its column of the session's claims
  *   (lower/conservative/claims contextSourceOf); an input's field its column of the input's arrays, a member slot's, a
  *   relation parameter's or a stratum's host-filled rows', allocated once for the statement, a member slot's over every
@@ -44,7 +45,7 @@ import type {
 	LookupSite
 } from "#compiler/core/certificate.ts"
 import { CompileError } from "#compiler/core/errors.ts"
-import type { ParamId, StoredRelationName } from "#compiler/core/ids.ts"
+import type { ColumnIdent, ParamId, StoredRelationName } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type { FilledRows, ScalarParamDecl } from "#compiler/ir/products.ts"
 import type { Heading, HeadingColumn } from "#compiler/ir/rel.ts"
@@ -102,6 +103,12 @@ export interface KeyBindings {
 	readonly input: (parameter: ParamId) => KeyInput
 	/** A context the session's claims hold, by its name: its heading, every field it declares. */
 	readonly context: (context: string) => NonEmptyReadonlyArray<HeadingColumn>
+	/**
+	 * The law column of `relation` a column of a key site names (ir/law.ts ColumnKey), by its identifier: one the law
+	 * model adds to the relation's table, which no view of it holds (physical/ddl/names.ts roleReadNames); none where it
+	 * names a field.
+	 */
+	readonly lawColumn: (relation: string, column: string) => ColumnIdent | undefined
 }
 
 /** The held sites a site reads a row under: itself where it is held, and every held site its found keys read, in turn. */
@@ -192,18 +199,24 @@ interface ArmReader {
 	readonly value: (source: KeySource | FoundKey) => Expr
 }
 
-/** A lookup of a site's relation in an arm: its FROM item, its alias, and the conditions at its key. */
+/**
+ * A lookup of a site's relation in an arm: its FROM item, the conditions at its key, and each column of the row it
+ * finds, by its key (ir/law.ts ColumnKey).
+ */
 interface Lookup {
 	readonly item: FromItem
-	readonly alias: string
 	readonly at: NonEmptyReadonlyArray<Expr>
+	readonly column: (column: string) => Expr
 }
+
+/** The lookup of a site in an arm, at the values `value` reads of its key's sources there (`lookupIn`). */
+type LookupOf = (site: LookupSite, value: ArmReader["value"]) => Lookup
 
 /**
  * The reader of one statement's key sources: each input's placeholders allocated once, a member slot's over the fields
  * `keyFields` names of it, every field the statement's keys read, and a relation parameter's or nested rows' over its whole
- * heading, and each arm's own FROM items, an input's arrays, the context's claims or a found key's lookup, under an alias
- * of the arm's. A member slot's facts are a set the host made, each array written by its field's name
+ * heading, and each arm's own FROM items, an input's arrays, the context's claims or a found key's lookup (`lookupOf`),
+ * under an alias of the arm's. A member slot's facts are a set the host made, each array written by its field's name
  * (codec/recordset.ts memberArray), and no borrow statement reads them through a carrier (write/program/slot-carriers.ts),
  * so its arrays are the keys' fields alone: the slot's other columns, a bytes value's among them, travel once, in the
  * statements that write them. A relation parameter's arrays are normalized over the heading its placeholders declare,
@@ -212,11 +225,10 @@ interface Lookup {
 const keyReader = (
 	w: WriteContext,
 	bindings: KeyBindings,
-	keyFields: ReadonlyMap<ParamId, ReadonlySet<string>>
+	keyFields: ReadonlyMap<ParamId, ReadonlySet<string>>,
+	lookupOf: LookupOf
 ) => {
 	const cx = w.cx
-	const names = cx.names
-	const lookupOf = lookupIn(w)
 	const slots = new Map<ParamId, NonEmptyReadonlyArray<ArraySlot>>()
 	const inputSlots = (parameter: ParamId): NonEmptyReadonlyArray<ArraySlot> =>
 		slots.getOrInsertComputed(parameter, () => {
@@ -266,7 +278,7 @@ const keyReader = (
 		const where: Array<Expr> = []
 		const inputs = new Map<ParamId, InputRead>()
 		const contexts = new Map<string, InputRead>()
-		const found = new Map<LookupSite, string>()
+		const found = new Map<LookupSite, Lookup>()
 		const value = (source: KeySource | FoundKey): Expr => {
 			switch (source.kind) {
 				case "param": {
@@ -302,13 +314,13 @@ const keyReader = (
 					return fieldOf(read, source.field)
 				}
 				case "found": {
-					const alias = found.getOrInsertComputed(source.site, () => {
-						const made = lookupOf(source.site, value)
-						from.push(made.item)
-						appendAll(where, made.at)
-						return made.alias
+					const made = found.getOrInsertComputed(source.site, () => {
+						const lookup = lookupOf(source.site, value)
+						from.push(lookup.item)
+						appendAll(where, lookup.at)
+						return lookup
 					})
-					return col(alias, names.column(source.site.relation, source.column))
+					return made.column(source.column)
 				}
 			}
 		}
@@ -318,22 +330,79 @@ const keyReader = (
 
 /**
  * A lookup of a point or held site's relation in an arm, under an alias of the arm's, at its key: each key field's
- * column equal to the value `value` reads of its source there.
+ * column equal to the value `value` reads of its source there. It reads the relation as the member reads it: by the
+ * names its queries read it by, a role's view under a role, where every column `read` names of the site is a field;
+ * else by its table, as the write's own probe at a key of a law column reads it (write/probe.ts installed), each field
+ * at its installed column and each law column at its identifier, which no view holds (physical/ddl/names.ts
+ * roleReadNames), the key's UNIQUE index serving the lookup there.
  */
 const lookupIn =
-	(w: WriteContext) =>
-	(site: LookupSite, value: ArmReader["value"]): Lookup => {
-		const names = w.cx.names
+	(
+		w: WriteContext,
+		bindings: KeyBindings,
+		read: ReadonlyMap<LookupSite, ReadonlySet<string>>
+	): LookupOf =>
+	(site, value) => {
+		const columns = defined(
+			read.get(site),
+			`the columns the borrow statement reads of a lookup of ${site.relation}`
+		)
+		const law = (column: string): ColumnIdent | undefined =>
+			bindings.lawColumn(site.relation, column)
+		const names = [...columns].some((c) => law(c) !== undefined) ? w.names : w.cx.names
 		const alias = w.cx.relationAlias({ kind: "internal", purpose: "learned key" })
 		const at = names.relation(site.relation)
+		const column = (c: string): Expr =>
+			columns.has(c)
+				? col(alias, law(c) ?? names.column(site.relation, c))
+				: defect(`the column ${c} of a lookup of ${site.relation} no key reads`)
 		return {
 			item: table(at.schema, at.name, alias),
-			alias,
-			at: mapNonEmpty(site.key, (f) =>
-				eq(col(alias, names.column(site.relation, f.field)), value(f.source))
-			)
+			at: mapNonEmpty(site.key, (f) => eq(column(f.field), value(f.source))),
+			column
 		}
 	}
+
+/**
+ * The columns the keys of `stage` read of each lookup site's row (LookupSite), by key (ir/law.ts ColumnKey): its key's,
+ * its own `columns` where it is a site of a borrow, and each found key's column of it (FoundKey), its key's sites' in
+ * turn.
+ */
+const lookupColumns = (
+	stage: ReadonlyArray<Borrow>
+): ReadonlyMap<LookupSite, ReadonlySet<string>> => {
+	const read = new Map<LookupSite, Set<string>>()
+	const visit = (fields: ReadonlyArray<KeyField>): void => {
+		for (const { source } of fields) {
+			if (source.kind === "found") {
+				lookup(source.site, [source.column])
+			}
+		}
+	}
+	const lookup = (site: LookupSite, columns: ReadonlyArray<string>): void => {
+		const at = read.getOrInsertComputed(site, () => new Set())
+		for (const c of [...site.key.map((f) => f.field), ...columns]) {
+			at.add(c)
+		}
+		visit(site.key)
+	}
+	for (const b of stage) {
+		for (const site of b.keys) {
+			switch (site.kind) {
+				case "bound":
+					visit(site.fields)
+					break
+				case "learned":
+				case "held":
+					lookup(site, site.columns)
+					break
+				case "delta":
+					break
+			}
+		}
+	}
+	return read
+}
 
 /** The conditions of an arm's FROM: none, or their conjunction. */
 const whereOf = (conditions: ReadonlyArray<Expr>): Expr | undefined =>
@@ -347,8 +416,8 @@ interface SiteValues {
 	readonly values: NonEmptyReadonlyArray<Expr>
 }
 
-/** A site's keys (KeySite) as its arm reads them (SiteValues). */
-const siteValues = (w: WriteContext, reader: ArmReader, site: KeySite): SiteValues => {
+/** A site's keys (KeySite) as its arm reads them (SiteValues), a point or held site's by its lookup (`lookupOf`). */
+const siteValues = (lookupOf: LookupOf, reader: ArmReader, site: KeySite): SiteValues => {
 	switch (site.kind) {
 		case "bound": {
 			/** Read first: reading a source adds the FROM items and conditions it reads to the arm's. */
@@ -357,13 +426,11 @@ const siteValues = (w: WriteContext, reader: ArmReader, site: KeySite): SiteValu
 		}
 		case "learned":
 		case "held": {
-			const made = lookupIn(w)(site, reader.value)
+			const made = lookupOf(site, reader.value)
 			return {
 				from: [made.item, ...reader.from],
 				where: and([...made.at, ...reader.where]),
-				values: mapNonEmpty(site.columns, (c) =>
-					col(made.alias, w.cx.names.column(site.relation, c))
-				)
+				values: mapNonEmpty(site.columns, (c) => made.column(c))
 			}
 		}
 		case "delta":
@@ -374,12 +441,12 @@ const siteValues = (w: WriteContext, reader: ArmReader, site: KeySite): SiteValu
 /** The keys of a site (KeySite) of a unit keyed by `key`, declared or derived, as its arm reads them, each key field at
  * its type. */
 const siteKeys = (
-	w: WriteContext,
+	lookupOf: LookupOf,
 	key: NonEmptyReadonlyArray<UnitKeyField>,
 	reader: ArmReader,
 	site: KeySite
 ): BorrowKeys => {
-	const read = siteValues(w, reader, site)
+	const read = siteValues(lookupOf, reader, site)
 	return {
 		from: read.from,
 		where: read.where,
@@ -449,7 +516,8 @@ const stageArms = (
 	bindings: KeyBindings,
 	stage: NonEmptyReadonlyArray<Borrow>
 ): NonEmptyReadonlyArray<BorrowArm> => {
-	const reader = keyReader(w, bindings, inputFields(stage))
+	const lookupOf = lookupIn(w, bindings, lookupColumns(stage))
+	const reader = keyReader(w, bindings, inputFields(stage), lookupOf)
 	/** A borrow's arms: a series' lock's one, or one for each site of a unit's. */
 	const armsOf = (b: Borrow): ReadonlyArray<BorrowArm> => {
 		const exclusive = b.mode === "exclusive"
@@ -465,7 +533,7 @@ const stageArms = (
 			kind: "keyed",
 			lock,
 			exclusive,
-			keys: siteKeys(w, key, reader(), site)
+			keys: siteKeys(lookupOf, key, reader(), site)
 		}))
 	}
 	const arms = stage.flatMap(armsOf)
