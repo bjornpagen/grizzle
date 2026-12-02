@@ -20,6 +20,7 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
+import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Layer, Order } from "effect"
 import { Db } from "#adapter/public/db.ts"
@@ -198,41 +199,45 @@ export const aDigestRoundTripsAKeyOverItHoldsAnyPathAndAParameterOfItFindsItsRow
 
 /**
  * A value of any length but SHA-256's is refused by the digest domain from a direct writer.
- *
- * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
-export const aValueOfAnotherLengthIsRefusedByTheDigestDomain = property.explore(wrongLength, {
-	needs: { fixture: Substrate.rolledBack(digestsTemplate) },
-	situations: ["a shorter value", "a longer value"] satisfies ReadonlyArray<Reached<LengthFeature>>,
-	check:
-		({ fixture }, c: Case<LengthFeature>) =>
-		(length: number) =>
-			Effect.gen(function* () {
-				c.note(length < digestLength ? "a shorter value" : "a longer value")
-				const held = yield* fixture
-				const names = namesOf(held.value.installed)
-				const direct = yield* probe(
-					held.bare,
-					`INSERT INTO ${names.table(Media)} (${names.column(Media, "digest")}, ${names.column(Media, "path")}, ${names.column(Media, "size")}) VALUES (pg_catalog.decode($1::text, 'hex'), 'x', 0)`,
-					[new Uint8Array(length).toHex()]
-				)
-				assert.equal(
-					direct.kind === "refused" ? direct.code : direct.kind,
-					"23514",
-					`a direct writer's value of ${length} bytes is refused by the digest domain's CHECK`
-				)
-			}),
-	oracle: {
-		kind: "specification",
-		name: "SHA-256's digest length: a value of any other is no digest"
-	},
-	kept: [],
-	kills: [
-		{
-			file: "packages/engine/src/physical/ddl/ledger.ts",
-			original: "lit.int(sha256Octets, types.integer)",
-			replacement: 'call("octet_length", [{ kind: "domainValue" }])',
-			why: "The digest domain's CHECK dropped, `octet_length(VALUE) = octet_length(VALUE)`, which holds of every bytea: a direct writer's value of another length is stored."
-		}
-	]
-})
+export const aValueOfAnotherLengthIsRefusedByTheDigestDomain = property.exhaust(
+	finite(wrongLength),
+	{
+		box: "every length but SHA-256's, shorter or longer, up to twice it",
+		needs: { fixture: Substrate.rolledBack(digestsTemplate) },
+		situations: ["a shorter value", "a longer value"] satisfies ReadonlyArray<
+			Reached<LengthFeature>
+		>,
+		check:
+			({ fixture }, c: Case<LengthFeature>) =>
+			(length: number) =>
+				Effect.gen(function* () {
+					c.note(length < digestLength ? "a shorter value" : "a longer value")
+					const held = yield* fixture
+					const names = namesOf(held.value.installed)
+					const direct = yield* probe(
+						held.bare,
+						`INSERT INTO ${names.table(Media)} (${names.column(Media, "digest")}, ${names.column(Media, "path")}, ${names.column(Media, "size")}) VALUES (pg_catalog.decode($1::text, 'hex'), 'x', 0)`,
+						[new Uint8Array(length).toHex()]
+					)
+					assert.equal(
+						direct.kind === "refused" ? direct.code : direct.kind,
+						"23514",
+						`a direct writer's value of ${length} bytes is refused by the digest domain's CHECK`
+					)
+				}),
+		oracle: {
+			kind: "specification",
+			name: "SHA-256's digest length: a value of any other is no digest"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/physical/ddl/ledger.ts",
+				original: "lit.int(sha256Octets, types.integer)",
+				replacement: 'call("octet_length", [{ kind: "domainValue" }])',
+				why: "The digest domain's CHECK dropped, `octet_length(VALUE) = octet_length(VALUE)`, which holds of every bytea: a direct writer's value of another length is stored."
+			}
+		]
+	}
+)

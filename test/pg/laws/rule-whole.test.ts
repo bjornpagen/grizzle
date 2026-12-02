@@ -39,6 +39,7 @@
  *   judge holds a SIRead lock on all of Node, Expr or an index of theirs, and both commit, each judge read per unit
  *   of its region.
  */
+import { finite } from "@bjornpagen/testing/gen"
 import { family, type Kill, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record as Rec } from "effect"
 import {
@@ -161,7 +162,8 @@ export const aWholeRulesStatementReadsTheUnitsATransactionWroteAloneBesideAnyNum
 				const templates = storedTemplates(shape)
 				return [
 					shape,
-					property.explore(localityGen(shape), {
+					property.exhaust(finite(localityGen(shape)), {
+						box: "30 to 60 documents written, with no statistics or analyzed",
 						needs: {
 							stored: Substrate.rolledBack(templates.stored),
 							more: Substrate.rolledBack(templates.more)
@@ -199,11 +201,10 @@ export const aWholeRulesStatementReadsTheUnitsATransactionWroteAloneBesideAnyNum
  * read, inside Reached's recursion and in Reach's second arm, each correlated to the unit, no one node a key set
  * computes (lower/shapes/share/keys.ts); test/unit/physical/judge-units is the proof of a node shared across those
  * reads, computed at the units' keys.
- *
- * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
 export const twoTransactionsEachWritingAUnitOfItsOwnBothCommitAndNeithersJudgeLocksARelationTheOtherWrites =
-	property.explore(commuteGen, {
+	property.exhaust(finite(commuteGen), {
+		box: "each commute case's shape over its stored documents",
 		needs: Substrate.oneOf(commuteTemplates, Substrate.fresh),
 		situations: ["two units written at once, both committed"],
 		check: (templates, c) => (drawn) =>

@@ -1,5 +1,6 @@
 import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
+import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Exit, Option, Result } from "effect"
 import { ReadFailure } from "#adapter/errors/execution.ts"
@@ -41,12 +42,11 @@ import {
 /**
  * Every declared parameter admitted at the read boundary refuses a scalar parameter of another host type whether or
  * not the optimized artifact binds it, and admits a valid one.
- *
- * Budget: its suite's count before the conversion (unit/adapter/reader-eliminated-parameter: 100 independent cases and
- * 0 steered, Vitest at grizzle 4ca3036a).
+
  */
 export const everyDeclaredParameterAdmittedAtTheReadBoundaryRefusesAScalarParameterOfAnotherHostTypeWhetherOrNotTheOptimizedArtifactBindsItAndAdmitsAValidOne =
-	property.explore(pinnedReadGen, {
+	property.exhaust(finite(pinnedReadGen), {
+		box: "each interior and outer pin, each type p is declared as, and each value of another host type given for it",
 		needs: {},
 		situations: [
 			"a parameter only an eliminated rule reads",
@@ -120,7 +120,6 @@ export const everyDeclaredParameterAdmittedAtTheReadBoundaryRefusesAScalarParame
 			kind: "specification",
 			name: "every declared parameter is admitted at the read boundary, whatever the optimizer eliminated"
 		},
-		budget: { floor: 25, steered: 0 },
 		kept: [],
 		kills: [
 			{

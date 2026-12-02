@@ -28,7 +28,7 @@
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { aimed, boolean, constant, element, type Gen } from "@bjornpagen/testing/gen"
+import { boolean, element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import {
 	Array as Arr,
@@ -197,27 +197,17 @@ const rosterOf =
 		unknown: s.draw(unknown)
 	})
 
-/**
- * The rosters, aimed: a turn aimed at an install or a refusal is a roster of tzdata's zones alone, or one beside
- * noZone.
- */
-const rosterGen = aimed(rosterOf(boolean), {
-	"a roster of tzdata's zones installs": rosterOf(constant(false)),
-	"a roster naming no zone is refused": rosterOf(constant(true))
-})
+/** The rosters: each of tzdata's zones alone, and each beside noZone. */
+const rosterGen = finite(rosterOf(boolean))
 
 /**
  * A zone roster's migration reads each handle as a time zone: one the server's tzdata lacks refuses it with 22023.
- *
- * Its budget, derived:
- *
- * @limitKind derived
- * @derivation runs 4, as it ran before: the rotating stream explores for what no situation names, and no claim rests
- *   on it
  */
 export const aZoneRostersMigrationReadsEachHandleAsATimeZoneOneTheServersTzdataLacksRefusesItWith22023 =
-	property.explore(rosterGen, {
+	property.exhaust(rosterGen, {
+		box: "each of tzdata's zones in the dictionary, alone or beside noZone",
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
+		situations: ["a roster of tzdata's zones installs", "a roster naming no zone is refused"],
 		check:
 			(
 				{ substrate },
@@ -262,7 +252,6 @@ export const aZoneRostersMigrationReadsEachHandleAsATimeZoneOneTheServersTzdataL
 			name: "PostgreSQL's timezone(text, timestamptz) over each handle"
 		},
 		show: Formatter.format,
-		budget: { floor: 1 },
 		kept: [],
 		kills: [
 			{

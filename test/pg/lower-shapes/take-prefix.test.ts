@@ -20,6 +20,7 @@
  * state.
  */
 import type { Reached } from "@bjornpagen/testing/features"
+import { finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import {
@@ -34,12 +35,11 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
 /**
  * A take ordered first by one read's columns reads that read's leading tie group times what each row joins, never the
  * whole product: its scans read at most (t + 1) × (n + 1) rows.
- *
- * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
-export const aTakeOrderedByOneReadsPrefixReadsItsLeadingTieGroupTimesItsJoin = property.explore(
-	prefixGen,
+export const aTakeOrderedByOneReadsPrefixReadsItsLeadingTieGroupTimesItsJoin = property.exhaust(
+	finite(prefixGen),
 	{
+		box: "each form and pg_class state, its documents, nodes, attributes, other and further rows within their ranges",
 		needs: { stored: Substrate.rolledBack(takePrefixTemplate) },
 		situations: [
 			"k = 1",

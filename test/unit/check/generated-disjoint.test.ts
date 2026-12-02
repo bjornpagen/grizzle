@@ -14,6 +14,7 @@
 
 import { assert, assertVariant } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
+import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Formatter, Option } from "effect"
 import { refused } from "#test/support/assert.ts"
@@ -32,10 +33,11 @@ type DisjointFeature =
 
 /**
  * A generated field is refused exactly when no value of its expression's type is one of its declared type's. Each case
- * compiles a fresh installation, so its budget is the runner's own 150 runs, which reach its 6 situations.
+ * compiles a fresh installation.
  */
 export const aGeneratedFieldIsRefusedExactlyWhenNoValueOfItsExpressionsTypeIsOneOfItsDeclaredTypes =
-	property.explore(disjointCaseGen, {
+	property.exhaust(finite(disjointCaseGen), {
+		box: "each declared text type, each stored one, each generation map",
 		needs: {},
 		situations: [
 			"a disjoint pair by language under identity",

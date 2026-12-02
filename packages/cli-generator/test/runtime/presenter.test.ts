@@ -8,6 +8,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
+import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
@@ -79,9 +80,10 @@ export const presented = property.explore(aimedPresentations, {
 
 /**
  * exitForHelp ends help with errors at 2, help without at 0, and passes other failures through. It replaces three
- * example cases; its budget is 6 drawn failures, steered up to 6 while a situation is unreached.
+ * example cases.
  */
-export const helpExit = property.explore(helpExits, {
+export const helpExit = property.exhaust(finite(helpExits), {
+	box: "help or another failure, beside none to three errors",
 	needs: {},
 	situations: [
 		"help with errors",
@@ -99,7 +101,6 @@ export const helpExit = property.explore(helpExits, {
 		name: "help with errors exits 2, help without exits 0, any other failure keeps its own"
 	},
 	kept: [],
-	budget: { floor: 2, steered: 6 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/runtime-src/runtime/output.ts",

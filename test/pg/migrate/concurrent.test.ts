@@ -29,21 +29,20 @@
  *
  * Features: two installations waiting on the gate at once, each inside its publish statements; two installations of a
  * case granting on the vector extension's schema; the two doors in one case; three installations at once. Each is
- * aimed at while pending.
+ * reached by a case of the box, every one of which runs.
  */
 
-import { aimed } from "@bjornpagen/testing/gen"
+import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Effect } from "effect"
+import { Effect, Record as Rec } from "effect"
 import { aims, caseGen, type Feature, walk } from "#test/pg/migrate/concurrent.fixtures.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /** Installations migrating into one database at once every installation sent at once, by either door, installs whole, and the rows they share hold what each wrote. */
-export const concurrent = property.explore(aimed(caseGen, aims), {
+export const concurrent = property.exhaust(finite(caseGen), {
+	box: "two or three installations, each of every drawn shape and door",
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
-	/** Every situation is aimed at by a case constructed to reach it (aims), so its steered phase is one case per
-	 * situation, derived. */
-	budget: { floor: 2 },
+	situations: Rec.keys(aims),
 	check:
 		({ substrate }, cx: Case<Feature>) =>
 		(c) =>

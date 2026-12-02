@@ -1,8 +1,20 @@
 import { assert } from "@bjornpagen/testing/assert"
 import type { Situations } from "@bjornpagen/testing/features"
-import { constant, type Gen, weighted, type Steered } from "@bjornpagen/testing/gen"
+import {
+	constant,
+	type FiniteSpace,
+	type Gen,
+	type Steered,
+	weighted
+} from "@bjornpagen/testing/gen"
 import type { Nature, PctSchedule } from "@bjornpagen/testing/interleave"
-import { type Case, type Kept, type Kill, property } from "@bjornpagen/testing/property"
+import {
+	type Case,
+	type Kept,
+	type Kill,
+	property,
+	type Resources
+} from "@bjornpagen/testing/property"
 import { Effect, Option } from "effect"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { templateNeedBudget } from "#test/support/budgets.ts"
@@ -163,28 +175,32 @@ export const docsOneShareWorld: RaceWorld = raceWorld("docs one share", docsOneS
 export type DrawnRace = Omit<WorldRace, "install">
 
 /**
- * A worlds race property over `world`: cases drawn from `space`, each resolved to a race (its Dbs opened on a clone of
- * the world's template, realized with the race's pool size, its interleavings explored under its strategy, nature the
- * case itself, and each run judged by the worlds model), and the features every run must reach; `kept`, the cases a
- * run once failed on, replayed by token.
- *
- * Its pre-conversion budget: runs 6, coverage cases 6 (test/schedules/worlds/support.ts at 27203b46b).
+ * What a worlds race property states beside its space: its world, its races, the features every run must reach, kept
+ * cases and kills.
  */
-export const worldRaceSuite = <C>(spec: {
-	readonly world: RaceWorld
-	readonly space: Gen<C> | Steered<C, WorldRaceFeature>
-	readonly race: (c: C, nature: Nature) => DrawnRace
-	readonly required: Situations<WorldRaceFeature>
-	readonly kept: ReadonlyArray<Kept>
+type WorldRaceSpec<C> = Readonly<{
+	world: RaceWorld
+	race: (c: C, nature: Nature) => DrawnRace
+	required: Situations<WorldRaceFeature>
+	kept: ReadonlyArray<Kept>
 	/** The bugs the suite must catch, each an engine mutant its races rule out. */
-	readonly kills: ReadonlyArray<Kill>
-}) =>
-	property.explore(spec.space, {
-		needs: { world: Substrate.fresh(spec.world.template) },
+	kills: ReadonlyArray<Kill>
+}>
+
+/**
+ * What every worlds race property over `world` is beside its search: each case resolved to a race (its Dbs opened on a
+ * clone of the world's template, realized with the race's pool size, its interleavings explored under its strategy,
+ * nature the case itself, and each run judged by the worlds model), and the features every run must reach; `kept`, the
+ * cases a run once failed on, replayed by token.
+ */
+const raceStated = <C>(spec: WorldRaceSpec<C>) => {
+	const needs = { world: Substrate.fresh(spec.world.template) }
+	return {
+		needs,
 		situations: spec.required,
 		check:
-			({ world }, k: Case<WorldRaceFeature>) =>
-			(c) => {
+			({ world }: Resources<typeof needs>, k: Case<WorldRaceFeature>) =>
+			(c: C) => {
 				const race: WorldRace = { ...spec.race(c, k), install: spec.world.install }
 				return Effect.scoped(
 					Effect.flatMap(world, (taken) =>
@@ -202,7 +218,25 @@ export const worldRaceSuite = <C>(spec: {
 			kind: "second-implementation",
 			name: "the worlds model, stepped through every serial order of the race's actions: each run's observations and what it committed, read back as the owner"
 		},
-		budget: { floor: Math.ceil(raceRuns / 4), steered: raceRuns },
 		kept: spec.kept,
 		kills: spec.kills
+	} as const
+}
+
+/**
+ * A worlds race property over cases drawn from `space` (raceStated).
+ *
+ * Its pre-conversion budget: runs 6, coverage cases 6 (test/schedules/worlds/support.ts at 27203b46b).
+ */
+export const worldRaceSuite = <C>(
+	spec: WorldRaceSpec<C> & Readonly<{ space: Gen<C> | Steered<C, WorldRaceFeature> }>
+) =>
+	property.explore(spec.space, {
+		...raceStated(spec),
+		budget: { floor: Math.ceil(raceRuns / 4), steered: raceRuns }
 	})
+
+/** A worlds race property over every case of a finite space, proved inside its `box` (raceStated). */
+export const worldRaceExhaustion = <C>(
+	spec: WorldRaceSpec<C> & Readonly<{ space: FiniteSpace<C>; box: string }>
+) => property.exhaust(spec.space, { box: spec.box, ...raceStated(spec) })

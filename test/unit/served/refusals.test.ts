@@ -28,7 +28,7 @@
  */
 
 import { type Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAtList } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { resolveCase } from "#test/support/oracle/public/generate.ts"
@@ -68,7 +68,7 @@ const situations = [
  */
 export const aServedLoginsClassifierClassifiesEveryRefusalARolesWritesCanRaiseExactlyAsItsInstallationsFullClassifierDoes =
 	property.explore(
-		aimed(loginSketchGen("drawn"), [
+		steeredAtList(loginSketchGen("drawn"), [
 			[domainClaim, loginSketchGen("domain claim")],
 			[entryWrite, loginSketchGen("entry write")]
 		]),

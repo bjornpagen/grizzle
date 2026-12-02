@@ -33,7 +33,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { aimed, steeredAt } from "@bjornpagen/testing/gen"
+import { steeredAt } from "@bjornpagen/testing/gen"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"

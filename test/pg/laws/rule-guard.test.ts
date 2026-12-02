@@ -33,12 +33,11 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
 /**
  * The judge of a write of the content runs its probe only where a learner's row stands at the written package, and
  * judges every such row as it stands at COMMIT, one the same transaction wrote among them.
- *
- * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
-export const aProbeOfTheContentRunsOnlyWhereALearnersRowStandsAtItsUnit = property.explore(
-	learnerGen,
+export const aProbeOfTheContentRunsOnlyWhereALearnersRowStandsAtItsUnit = property.exhaust(
+	finite(learnerGen),
 	{
+		box: "each learner's row and where it stands",
 		needs: { fresh: Substrate.fresh(guardTemplate) },
 		situations: [
 			"skipped where no value of the package stands",
@@ -106,11 +105,10 @@ export const aProbeOfTheContentRunsOnlyWhereALearnersRowStandsAtItsUnit = proper
  * broken state: at READ COMMITTED the judge of the later commit reads the earlier one's row, the publish's guard the
  * learner's session at the unit or the learner's probe the publish's part at the item, and refuses it. A session
  * standing before the publish, or written by the publish after its part, runs the publish's probe, which refuses it.
- *
- * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
 export const aGuardedPublishRacingALearnersWriteAtItsUnitNeverCommitsBesideItIntoABrokenState =
-	property.explore(raceGen, {
+	property.exhaust(finite(raceGen), {
+		box: "the publish or the learner's write first, a session standing or not, the publish's own later session or not",
 		needs: { fresh: Substrate.fresh(guardTemplate) },
 		situations: [
 			"the publish refused beside a standing session",

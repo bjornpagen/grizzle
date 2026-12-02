@@ -11,6 +11,7 @@
  */
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
+import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { serial } from "#test/support/worlds/drive/index.ts"
@@ -39,12 +40,11 @@ import {
  * The worlds generators enumerate a finite box, duplicate-free up to renaming, covering every action kind the state
  * offers.
  *
- * Budget: its suite's count before the conversion (unit/world-model/generate-box: 24 independent cases and 0 steered,
- * Vitest at grizzle 4ca3036a). Its six fixed witnesses reach no arm with attachments, so that case is kept (its kept
- * token, found by the kill's mutant at the runner's budget and shrunk): at TEST_SEED=1 to 5 every kill is killed.
+ * Its kept case is an arm with attachments, the case a kill's mutant failed on, shrunk.
  */
 export const theWorldsGeneratorsEnumerateAFiniteBoxDuplicateFreeUpToRenamingCoveringEveryActionKindTheStateOffers =
-	property.explore(stepsGen, {
+	property.exhaust(finite(stepsGen), {
+		box: "each number of steps a case takes from the reality it draws",
 		needs: { box },
 		situations: [
 			"kind open-db",
@@ -81,7 +81,6 @@ export const theWorldsGeneratorsEnumerateAFiniteBoxDuplicateFreeUpToRenamingCove
 			kind: "specification",
 			name: "the box's canonical form up to renaming, the offered kinds and the serial rule"
 		},
-		budget: { floor: 6, steered: 0 },
 		kept: [
 			{
 				token: ReplayToken(
@@ -118,7 +117,8 @@ export const theWorldsGeneratorsEnumerateAFiniteBoxDuplicateFreeUpToRenamingCove
  * specification, one object and one draft an installation.
  */
 export const aStatesMigrationsAreTheSameInstallationsAtEveryEnumerationAndEachIsDraftedOnce =
-	property.explore(stepsGen, {
+	property.exhaust(finite(stepsGen), {
+		box: "each number of steps a case takes from the reality it draws",
 		needs: { box },
 		situations: [
 			"an installation of the box",

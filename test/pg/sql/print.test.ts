@@ -82,37 +82,14 @@ import {
 
 /**
  * Printed SQL on PostgreSQL 19 reads a catalog read of several arms as the set union of their rows, a row two arms share once.
- *
- * Its budget, measured (fastcycle's cull):
- *
- * @limitKind measured
- * @owner test/pg/sql/print.test.ts, this property's search
- * @unit cases of the rotating stream; the floor stream runs a quarter of them, rounded up
- * @scope one search of this property in one run; the steered phase's cases, its cap, run only while a required
- *   situation is pending
- * @evidence `TEST_SEED=2219874524 pnpm exec toolchain-test kills test/pg/sql/print.test.ts` at its budget before, `{
- *   runs: 60, steered: 60 }`, each kill's verdict printed with where its witnesses went red (judgedLine with the red's
- *   headline, a local print), in ~/.cache/grizzle-release/CULL-COMPUTE/kills-current.log; this budget run by path in
- *   run-budgets.log there
- * @observed 2026-11-23, 04:00 to 06:00 UTC
- * @environment cassowary, Ubuntu 26.04 on arm64 in AWS, 64 cores and 247 GiB at load 440 to 530; PostgreSQL 19 in
- *   memory (the family grizzle-m-cull-compute); Node 26.13.1; grizzle at dbcb09929 with lane CULL-COMPUTE's cull,
- *   vendor/toolchain at 2cc4817
- * @workload each declared kill applied alone and judged on the property's witnesses: its kept cases, its floor stream
- *   and its steered phase, which no run seed moves
- * @result its kill went red on the first case of its floor stream
- * @decision 1, the least a generative search draws, whose floor stream holds that one case; no headroom: a kill its
- *   witnesses stop killing fails the kill gate, which measures it again
- * @revalidate a change of its space, situations, kept cases or kills, of its label (the floor stream's seed), or of the
- *   runner's floor rule
  */
 export const printedSQLOnPostgreSQL19ReadsACatalogReadOfSeveralArmsAsTheSetUnionOfTheirRowsARowTwoArmsShareOnce =
-	property.explore(catalogArmsGen, {
+	property.exhaust(finite(catalogArmsGen), {
+		box: "two to four arms, each selecting one of the arm texts",
 		needs: { tx: Substrate.rolledBack(baseSubstrate) },
 		situations: ["a row two arms share", "arms apart"] satisfies ReadonlyArray<
 			Reached<"a row two arms share" | "arms apart">
 		>,
-		budget: { floor: 1, steered: 60 },
 		check:
 			({ tx }, c: Case<"a row two arms share" | "arms apart">) =>
 			(texts) =>
@@ -510,35 +487,12 @@ export const printedSQLOnPostgreSQL19EvaluatesGeneratedAggregatesWithDISTINCTThe
 
 /**
  * Printed SQL on PostgreSQL 19 raises every generated RAISE with the SQLSTATE, message and DETAIL its USING options give.
- *
- * Its budget, measured (fastcycle's cull):
- *
- * @limitKind measured
- * @owner test/pg/sql/print.test.ts, this property's search
- * @unit cases of the rotating stream; the floor stream runs a quarter of them, rounded up
- * @scope one search of this property in one run; the steered phase's cases, its cap, run only while a required
- *   situation is pending
- * @evidence `TEST_SEED=2219874524 pnpm exec toolchain-test kills test/pg/sql/print.test.ts` at its budget before, `{
- *   runs: 24, steered: 0 }`, each kill's verdict printed with where its witnesses went red (judgedLine with the red's
- *   headline, a local print), in ~/.cache/grizzle-release/CULL-COMPUTE/kills-current.log; this budget run by path in
- *   run-budgets.log there
- * @observed 2026-11-23, 04:00 to 06:00 UTC
- * @environment cassowary, Ubuntu 26.04 on arm64 in AWS, 64 cores and 247 GiB at load 440 to 530; PostgreSQL 19 in
- *   memory (the family grizzle-m-cull-compute); Node 26.13.1; grizzle at dbcb09929 with lane CULL-COMPUTE's cull,
- *   vendor/toolchain at 2cc4817
- * @workload each declared kill applied alone and judged on the property's witnesses: its kept cases, its floor stream
- *   and its steered phase, which no run seed moves
- * @result its kill went red on the first case of its floor stream
- * @decision 1, the least a generative search draws, whose floor stream holds that one case; no headroom: a kill its
- *   witnesses stop killing fails the kill gate, which measures it again
- * @revalidate a change of its space, situations, kept cases or kills, of its label (the floor stream's seed), or of the
- *   runner's floor rule
  */
 export const printedSQLOnPostgreSQL19RaisesEveryGeneratedRAISEWithTheSQLSTATEMessageAndDETAILItsUSINGOptionsGive =
-	property.explore(raiseGen, {
+	property.exhaust(finite(raiseGen), {
+		box: "a RAISE with each subset of ERRCODE, DETAIL and HINT",
 		needs: { tx: Substrate.rolledBack(baseSubstrate) },
 		situations: [],
-		budget: { floor: 1, steered: 0 },
 		check:
 			({ tx }) =>
 			({ message, code, detail, hint }) =>

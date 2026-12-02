@@ -2,7 +2,7 @@
 
 import { jsonText } from "@bjornpagen/grizzle-text/utf8"
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { aimed, element, type Gen, int, map, steeredAt } from "@bjornpagen/testing/gen"
+import { aimed, element, type Gen, int, map } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, FileSystem, Option, String as Str } from "effect"
@@ -118,12 +118,18 @@ const twinsGen: Gen<Twins> = runPairGen
 /** Twins, or, for a witness while a situation is pending, twins aimed at it. */
 export const twinsSpace = aimed(twinsGen, {
 	"run from the project": map(twinsGen, (t) => ({ ...t, runs: firstFrom(t.runs, "the project") })),
-	"run from the workspace": map(twinsGen, (t) => ({ ...t, runs: firstFrom(t.runs, "the workspace") })),
-	"run from the checkout": map(twinsGen, (t) => ({ ...t, runs: firstFrom(t.runs, "the checkout") })),
+	"run from the workspace": map(twinsGen, (t) => ({
+		...t,
+		runs: firstFrom(t.runs, "the workspace")
+	})),
+	"run from the checkout": map(twinsGen, (t) => ({
+		...t,
+		runs: firstFrom(t.runs, "the checkout")
+	})),
 	"a project nested in a path with a space": map(twinsGen, (t) => ({
-			...t,
-			runs: [{ ...t.runs[0], nesting: ["with space"] }, t.runs[1]] as const
-		})),
+		...t,
+		runs: [{ ...t.runs[0], nesting: ["with space"] }, t.runs[1]] as const
+	})),
 	"a configuration file of another name": map(twinsGen, (t) => ({ ...t, config: otherConfigName }))
 })
 
@@ -243,9 +249,7 @@ const changedGen: Gen<Changed> = (source) => ({
 })
 
 /** A change of any kind, or, for a witness while a kind is pending, one of that kind. */
-export const changedSpace = aimed(
-	changedGen,
-	{
+export const changedSpace = aimed(changedGen, {
 	flags: map(changedGen, (d) => ({ ...d, change: "flags" })),
 	configuration: map(changedGen, (d) => ({ ...d, change: "configuration" })),
 	lockfile: map(changedGen, (d) => ({ ...d, change: "lockfile" })),
@@ -253,10 +257,15 @@ export const changedSpace = aimed(
 	grizzle: map(changedGen, (d) => ({ ...d, change: "grizzle" })),
 	node: map(changedGen, (d) => ({ ...d, change: "node" })),
 	"a hidden entry": map(changedGen, (d) => ({ ...d, change: "a hidden entry" })),
-	"a file beside the configuration": map(changedGen, (d) => ({ ...d, change: "a file beside the configuration" })),
-	"a file beside grizzle's sources": map(changedGen, (d) => ({ ...d, change: "a file beside grizzle's sources" }))
-}
-)
+	"a file beside the configuration": map(changedGen, (d) => ({
+		...d,
+		change: "a file beside the configuration"
+	})),
+	"a file beside grizzle's sources": map(changedGen, (d) => ({
+		...d,
+		change: "a file beside grizzle's sources"
+	}))
+})
 
 /**
  * A copy of a project's whole tree under `base`: the project, its configuration file, schema module, lockfile and

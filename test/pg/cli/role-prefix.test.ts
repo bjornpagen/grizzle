@@ -30,21 +30,21 @@
  * Features: the second installation under another prefix, and under none; an uninstall refused, then done.
  */
 import type { Reached } from "@bjornpagen/testing/features"
+import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { spaceCase, type SpaceFeature, spacesGen } from "#test/pg/cli/role-prefix.fixtures.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /** Two installations of one generated output on one cluster, each under its own role space install one output into two databases under disjoint role spaces, each working against its own database only, and uninstall exactly one of them, refused whole while a role is held elsewhere. */
-export const rolePrefix = property.explore(spacesGen, {
+export const rolePrefix = property.exhaust(finite(spacesGen), {
+	box: "a second installation prefixed or under the first's stems, its roles held elsewhere or not",
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
 	situations: [
 		"the second under another prefix",
 		"the second under no prefix",
 		"an uninstall refused, then done"
 	] satisfies ReadonlyArray<Reached<SpaceFeature>>,
-	/** Its pre-conversion budget: runs 4, coverage cases 8 (role-prefix.test.ts at bf4f43bb). */
-	budget: { floor: 1, steered: 8 },
 	check:
 		({ substrate }, c: Case<SpaceFeature>) =>
 		(value) =>

@@ -13,6 +13,7 @@
  */
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
+import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Scratch } from "@bjornpagen/testing/resources"
 import { Effect } from "effect"
@@ -226,10 +227,10 @@ export const sharedAllOf = property.explore(sharedSpace, {
 
 /**
  * A content key that is no media type is reported once, by the grammar check, however many stages read the body
- * (MED-24): a generation of documents holding such keys reports exactly one refusal per key. Its budget replaces the one
- * example case of the suite it converts, on two drawn documents.
+ * (MED-24): a generation of documents holding such keys reports exactly one refusal per key.
  */
-export const invalidMediaKeyOnce = property.explore(invalidKeySpace, {
+export const invalidMediaKeyOnce = property.exhaust(finite(invalidKeySpace), {
+	box: "one or two operations, each body holding one or two keys that are no media type, on either spec line",
 	needs: { scratch: Scratch.dir, digest: digestService },
 	situations: [],
 	check: (resources) => (sketch) =>
@@ -244,7 +245,6 @@ export const invalidMediaKeyOnce = property.explore(invalidKeySpace, {
 		name: "one MED-24 refusal per content key that is no media type"
 	},
 	kept: [],
-	budget: { floor: 1, steered: 0 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/generate.ts",

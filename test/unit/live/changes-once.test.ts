@@ -20,7 +20,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { element, int } from "@bjornpagen/testing/gen"
+import { element, finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Exit, Fiber, Formatter, Option, Queue, Ref, Stream } from "effect"
 import type { ChangeSink, ChangeSource } from "#adapter/live/source.ts"
@@ -41,17 +41,16 @@ import {
 /**
  * A registered live read's changes are taken once: a second take dies wherever it comes, and the first consumer hears
  * every change.
- *
- * Budget: its suite's count before the conversion (unit/live/changes-once: 48 independent cases and 0 steered, Vitest
- * at grizzle 4ca3036a).
+
  */
 export const aRegisteredLiveReadsChangesAreTakenOnceASecondTakeDiesWhereverItComesAndTheFirstConsumerHearsEveryChange =
-	property.explore(
-		(source) => ({
+	property.exhaust(
+		finite((source) => ({
 			heardBefore: source.draw(int(0, 2)),
 			second: source.draw(element<Second>(["waiting", "stopped"]))
-		}),
+		})),
 		{
+			box: "none to two changes heard before a second take, waiting or stopped",
 			needs: {},
 			situations: [
 				"a second take while the first consumer waits",
@@ -154,7 +153,6 @@ export const aRegisteredLiveReadsChangesAreTakenOnceASecondTakeDiesWhereverItCom
 				kind: "specification",
 				name: "the drawn point of the second take and the row written"
 			},
-			budget: { floor: 12, steered: 0 },
 			kept: [],
 			kills: [
 				{

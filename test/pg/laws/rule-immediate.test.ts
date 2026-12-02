@@ -15,6 +15,7 @@
  * rows, so it passes its statement in either mode and the bracket's re-check refuses it under Expressed's law (23000).
  * The lawful one commits; after each transaction the judge's log holds no row.
  */
+import { finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { immediateGen, runImmediate } from "#test/pg/laws/rule-immediate.fixtures.ts"
@@ -25,11 +26,10 @@ import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
  * Every served write is judged in its transaction, at its statement after SET CONSTRAINTS ALL IMMEDIATE and at COMMIT
  * before it, a data step's breaking delete by its bracket's re-check in either mode, and no row of the judge's log
  * outlives the transaction that wrote it.
- *
- * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
 export const everyWriteIsJudgedInItsTransactionAtItsStatementAfterSetConstraintsAllImmediate =
-	property.explore(immediateGen, {
+	property.exhaust(finite(immediateGen), {
+		box: "each shape, under each constraint mode, each write",
 		needs: Substrate.oneOf(judgeTemplates, Substrate.fresh),
 		situations: [
 			"a lawful write committed",

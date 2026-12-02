@@ -16,16 +16,17 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { planNodeOf, runTiming, timingCases } from "#test/pg/adapter/flight-advice.fixtures.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /** A prepared statement a Db transaction sends is planned at its first Bind under the advice that transaction's prologue sets. */
-export const aStatementIsPlannedUnderItsTransactionsAdvice = property.explore(timingCases, {
+export const aStatementIsPlannedUnderItsTransactionsAdvice = property.exhaust(finite(timingCases), {
+	box: "each scan, at a key its table holds or past them",
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
 	situations: ["read whole", "read through the key's index"],
-	budget: { floor: 2, steered: 16 },
 	check:
 		({ substrate }, c) =>
 		(x) =>

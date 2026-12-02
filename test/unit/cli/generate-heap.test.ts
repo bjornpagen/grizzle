@@ -31,6 +31,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
+import { finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, FileSystem } from "effect"
 import { jsonText, trustedJson } from "#compiler/core/trusted.ts"
@@ -47,7 +48,8 @@ import {
 
 /** generate's live heap holds its compile and one artifact in flight, and its folder renders without the served files' inputs. */
 export const generatesLiveHeapHoldsItsCompileAndOneArtifactInFlightAndItsFolderRendersWithoutTheServedFilesInputs =
-	property.explore(heapCaseGen, {
+	property.exhaust(finite(heapCaseGen), {
+		box: "four to eight logins, each over eight to twelve relations of the compile benchmark's schema",
 		needs: { checkout: Checkout.dir },
 		situations: [],
 		check: (resources) => (c) =>
@@ -99,7 +101,6 @@ export const generatesLiveHeapHoldsItsCompileAndOneArtifactInFlightAndItsFolderR
 			kind: "specification",
 			name: "the compile's heap and one artifact in flight, twice its UTF-8 bytes at most"
 		},
-		budget: { floor: 1, steered: 0 },
 		kept: [],
 		kills: [
 			{

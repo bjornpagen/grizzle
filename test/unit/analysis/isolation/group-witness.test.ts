@@ -16,6 +16,7 @@
  *
  * Features: a count, a sum, a min, a max, and one row of a match.
  */
+import { finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import {
 	drawnGen,
@@ -26,11 +27,10 @@ import {
 /**
  * A writer of rows a whole rule folds, under no unit, is refused at the rule's law, and a writer of rows it reads one at
  * a time is served, borrowing nothing.
- *
- * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
 export const aWholeRulesWitnessReadsAGroupItFoldsAsAGroupSoAnInsertOnlyWriterOfItUnderNoUnitIsRefused =
-	property.explore(drawnGen, {
+	property.exhaust(finite(drawnGen), {
+		box: "one or two statements, the relations in the unit, each relation's grant and each law's shape, tie and hold",
 		needs: {},
 		situations: [
 			"a count",

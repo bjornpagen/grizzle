@@ -819,7 +819,8 @@ const evaluator = Result.getOrThrow(rowEvaluator(Variants))
  * lengths, empty, with a capital or a digit; a tally below zero and at its greatest. Oracle: PostgreSQL, the domain's
  * CHECK the reply is written under.
  */
-export const aVariantsHostAdmissionIsItsDomain = property.explore(replySpace, {
+export const aVariantsHostAdmissionIsItsDomain = property.exhaust(finite(replySpace), {
+	box: "every reply the property draws, and each it keeps",
 	needs: { fixture: Substrate.fresh(variantsTemplate) },
 	situations: [
 		"a score below zero",

@@ -21,6 +21,7 @@
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
+import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import type { LiteralValue } from "#compiler/core/literal.ts"
@@ -158,100 +159,103 @@ const plannedOf = (s: SqlStatement): ReadonlyArray<Planned> => {
 }
 
 /** No table's CHECK or stored generation plans a constant: each calls a row function or reads nothing past the bound. */
-export const noStatementPlansAConstantOfATablesChecksOrGenerations = property.explore(rowCaseGen, {
-	needs: {},
-	budget: { floor: 10, steered: 40 },
-	situations: [
-		"a CHECK calling a row function",
-		"a generation calling a row function",
-		"a CHECK left inline",
-		"a generation left inline",
-		"a row function for its constants alone",
-		"a row function for literals just past the bound"
-	] satisfies ReadonlyArray<Reached<RowFeature>>,
-	check: (_, c: Case<RowFeature>) => (rowCase) =>
-		Effect.sync(() => {
-			const statements = installationOf(rowCase).statements
-			const { data, rows } = constantsOf(statements)
-			for (const s of statements) {
-				if (s.kind !== "createConstant" || s.language !== "plpgsql") {
-					continue
-				}
-				const body = walked(s.body)
-				const callsData = Arr.some(body.called, (name) => data.has(name))
-				const matchesPattern = matchesALiteral(body.nodes)
-				const bytes = literalData(body.nodes)
-				if (callsData && bytes <= inlineLiteralMaxBytes) {
-					c.note("a row function for its constants alone")
-				}
-				if (
-					!callsData &&
-					!matchesPattern &&
-					bytes > inlineLiteralMaxBytes &&
-					bytes <= 2 * inlineLiteralMaxBytes
-				) {
-					c.note("a row function for literals just past the bound")
-				}
-			}
-
-			for (const s of statements) {
-				for (const { expr, kind } of plannedOf(s)) {
-					const read = walked(expr)
-					for (const name of read.called) {
-						assert.ok(!data.has(name), `a ${kind} calls the constant ${name}`)
+export const noStatementPlansAConstantOfATablesChecksOrGenerations = property.exhaust(
+	finite(rowCaseGen),
+	{
+		box: "a row of a heading of each descriptor",
+		needs: {},
+		situations: [
+			"a CHECK calling a row function",
+			"a generation calling a row function",
+			"a CHECK left inline",
+			"a generation left inline",
+			"a row function for its constants alone",
+			"a row function for literals just past the bound"
+		] satisfies ReadonlyArray<Reached<RowFeature>>,
+		check: (_, c: Case<RowFeature>) => (rowCase) =>
+			Effect.sync(() => {
+				const statements = installationOf(rowCase).statements
+				const { data, rows } = constantsOf(statements)
+				for (const s of statements) {
+					if (s.kind !== "createConstant" || s.language !== "plpgsql") {
+						continue
 					}
-					const called = Arr.some(read.called, (name) => rows.has(name))
-					const bytes = literalData(read.nodes)
-					assert.ok(
-						bytes <= inlineLiteralMaxBytes,
-						`a ${kind} holds literals of ${bytes} bytes, past ${inlineLiteralMaxBytes}`
-					)
-					assert.ok(!matchesALiteral(read.nodes), `a ${kind} matches a pattern in place`)
-					c.note(
-						kind === "CHECK"
-							? called
-								? "a CHECK calling a row function"
-								: "a CHECK left inline"
-							: called
-								? "a generation calling a row function"
-								: "a generation left inline"
-					)
+					const body = walked(s.body)
+					const callsData = Arr.some(body.called, (name) => data.has(name))
+					const matchesPattern = matchesALiteral(body.nodes)
+					const bytes = literalData(body.nodes)
+					if (callsData && bytes <= inlineLiteralMaxBytes) {
+						c.note("a row function for its constants alone")
+					}
+					if (
+						!callsData &&
+						!matchesPattern &&
+						bytes > inlineLiteralMaxBytes &&
+						bytes <= 2 * inlineLiteralMaxBytes
+					) {
+						c.note("a row function for literals just past the bound")
+					}
 				}
+
+				for (const s of statements) {
+					for (const { expr, kind } of plannedOf(s)) {
+						const read = walked(expr)
+						for (const name of read.called) {
+							assert.ok(!data.has(name), `a ${kind} calls the constant ${name}`)
+						}
+						const called = Arr.some(read.called, (name) => rows.has(name))
+						const bytes = literalData(read.nodes)
+						assert.ok(
+							bytes <= inlineLiteralMaxBytes,
+							`a ${kind} holds literals of ${bytes} bytes, past ${inlineLiteralMaxBytes}`
+						)
+						assert.ok(!matchesALiteral(read.nodes), `a ${kind} matches a pattern in place`)
+						c.note(
+							kind === "CHECK"
+								? called
+									? "a CHECK calling a row function"
+									: "a CHECK left inline"
+								: called
+									? "a generation calling a row function"
+									: "a generation left inline"
+						)
+					}
+				}
+			}),
+		oracle: {
+			kind: "specification",
+			name: "the constants and literals a statement writing a table plans, read off its CHECKs and generations"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/physical/ddl/row-functions.ts",
+				original: "\tif (!hoists(scope, expr)) {\n",
+				replacement: "\tif (expr === expr) {\n",
+				why: "No expression is hoisted: every CHECK and stored generation calls its constants and holds its literals in place, so every statement that writes the table evaluates each constant and reads each literal back again."
+			},
+			{
+				file: "packages/engine/src/physical/ddl/row-functions.ts",
+				original: "\t\tbytes > inlineLiteralMaxBytes\n",
+				replacement: "\t\tbytes > 2 * inlineLiteralMaxBytes\n",
+				why: "Literals up to twice the bound stay inline, so a statement writing its table reads back literals whose bytes cost it more than a row's call of the function."
+			},
+			{
+				file: "packages/engine/src/physical/ddl/row-functions.ts",
+				original: "\t\tnodes.some((e) => matchedLanguage(scope, e) !== undefined) ||\n",
+				replacement: "\t\tnodes.some(() => false) ||\n",
+				why: "A pattern whose spelling's ARE is short stays inline, so a statement writing its table reads it back, and two spellings of one language install different objects."
+			},
+			{
+				file: "packages/engine/src/physical/ddl/context.ts",
+				original:
+					"\t\t\treadsConstant: (fn) => fn.schema === this.schema && this.#readsData(fn.name),\n",
+				replacement: "\t\t\treadsConstant: (fn) => fn.schema !== fn.schema,\n",
+				why: "A CHECK or a generation calling a constant of the installation's data stays inline unless a literal hoists it, so a statement writing its table evaluates the constant and copies its value."
 			}
-		}),
-	oracle: {
-		kind: "specification",
-		name: "the constants and literals a statement writing a table plans, read off its CHECKs and generations"
-	},
-	kept: [],
-	kills: [
-		{
-			file: "packages/engine/src/physical/ddl/row-functions.ts",
-			original: "\tif (!hoists(scope, expr)) {\n",
-			replacement: "\tif (expr === expr) {\n",
-			why: "No expression is hoisted: every CHECK and stored generation calls its constants and holds its literals in place, so every statement that writes the table evaluates each constant and reads each literal back again."
-		},
-		{
-			file: "packages/engine/src/physical/ddl/row-functions.ts",
-			original: "\t\tbytes > inlineLiteralMaxBytes\n",
-			replacement: "\t\tbytes > 2 * inlineLiteralMaxBytes\n",
-			why: "Literals up to twice the bound stay inline, so a statement writing its table reads back literals whose bytes cost it more than a row's call of the function."
-		},
-		{
-			file: "packages/engine/src/physical/ddl/row-functions.ts",
-			original: "\t\tnodes.some((e) => matchedLanguage(scope, e) !== undefined) ||\n",
-			replacement: "\t\tnodes.some(() => false) ||\n",
-			why: "A pattern whose spelling's ARE is short stays inline, so a statement writing its table reads it back, and two spellings of one language install different objects."
-		},
-		{
-			file: "packages/engine/src/physical/ddl/context.ts",
-			original:
-				"\t\t\treadsConstant: (fn) => fn.schema === this.schema && this.#readsData(fn.name),\n",
-			replacement: "\t\t\treadsConstant: (fn) => fn.schema !== fn.schema,\n",
-			why: "A CHECK or a generation calling a constant of the installation's data stays inline unless a literal hoists it, so a statement writing its table evaluates the constant and copies its value."
-		}
-	]
-})
+		]
+	}
+)
 
 /** A value an expression of the lead box computes: an integer, a text, a truth value, or NULL. */
 type Value = bigint | string | boolean | null
@@ -336,11 +340,11 @@ type LeadFeature =
  * the call of the pattern's row function, so a row of a kind outside the list makes no call, and one of a listed kind
  * one.
  */
-export const aRowAHoistedConjunctionsInlineOperandsDecideCallsNoRowFunction = property.explore(
-	leadCaseGen,
+export const aRowAHoistedConjunctionsInlineOperandsDecideCallsNoRowFunction = property.exhaust(
+	finite(leadCaseGen),
 	{
+		box: "a selection or a check over each non-empty subset of the four kinds, of each kind",
 		needs: {},
-		budget: { floor: 10, steered: 40 },
 		situations: [
 			"a selection's row outside its kinds",
 			"a selection's row outside its one kind, which the law model holds after its pattern",

@@ -32,6 +32,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
+import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Formatter } from "effect"
 import {
@@ -66,9 +67,10 @@ const situations = [
  * A read of a refined text or a domain a function's result, a token or a query types compiles, its every domain
  * installed, whatever stored field declares it. Each case compiles a fresh login, so its budget is the runner's.
  */
-export const everyDomainAServedProgramOrItsInstallationTypesAValueByIsInstalled = property.explore(
-	caseGen,
+export const everyDomainAServedProgramOrItsInstallationTypesAValueByIsInstalled = property.exhaust(
+	finite(caseGen),
 	{
+		box: "each refinement, at each placement, under each read",
 		needs: {},
 		situations,
 		check: (_, k: Case<TextDomainFeature>) => (c) =>

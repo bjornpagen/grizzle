@@ -18,6 +18,7 @@
  * served, has written no catalog row, its session's first included; after each COMMIT and after the rollback the log
  * holds no row; before the rollback the transaction's one slot reaches each row it logged once, by tuple id; and no role but the judge's definer holds a privilege on it.
  */
+import { finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { commitsGen, runCommits } from "#test/pg/laws/rule-commit.fixtures.ts"
@@ -27,11 +28,10 @@ import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 /**
  * A judged transaction writes no catalog row, takes no predicate lock on the judge's log and leaves no row of it, and the
  * log is its owner's alone.
- *
- * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
 export const aJudgedTransactionWritesNoCatalogRowTakesNoPredicateLockOnTheLogAndLeavesNoRowOfIt =
-	property.explore(commitsGen, {
+	property.exhaust(finite(commitsGen), {
+		box: "each judge, over each shape, each document dropped",
 		needs: Substrate.oneOf(judgeTemplates, Substrate.fresh),
 		situations: [
 			"a whole judge's log",

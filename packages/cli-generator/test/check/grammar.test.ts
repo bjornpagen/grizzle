@@ -11,6 +11,7 @@
  */
 import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
+import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
@@ -636,7 +637,8 @@ export const schemaKeywords = property.explore(schemasSpace, {
 })
 
 /** The check entry reports every structure and every grammar finding, in document order: by pointer, then by code. */
-export const specTextInOrder = property.explore(entrySpace, {
+export const specTextInOrder = property.exhaust(finite(entrySpace), {
+	box: "a document of either spec line holding any subset of the entry's defects",
 	needs: {},
 	situations: [
 		"a componentKey defect",

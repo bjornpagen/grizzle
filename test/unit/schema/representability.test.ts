@@ -18,7 +18,16 @@ import { maxOf } from "@bjornpagen/grizzle-text/base/array"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { Patterns } from "@bjornpagen/grizzle-text/regex/parse"
 import type { Reached } from "@bjornpagen/testing/features"
-import { array, boolean, constant, element, int, map, weighted } from "@bjornpagen/testing/gen"
+import {
+	array,
+	boolean,
+	constant,
+	element,
+	finite,
+	int,
+	map,
+	weighted
+} from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { regex as arkregex } from "arkregex"
 import { Array as Arr, Effect, Option, Record as Rec } from "effect"
@@ -476,16 +485,16 @@ export const bTreeEntriesNbtreeHBTMaxItemSizeRefuseAKeyWhoseEntryInAnyOrderCanPa
 		}
 	)
 
-/** B-tree entries (nbtree.h BTMaxItemSize) refuses a key of more than 32 fields, PostgreSQL's INDEX_MAX_KEYS, and admits one of at most 32, range keys included. Its budget is its suite's before it was a property (test/unit/schema/representability.test.ts at 4ca3036a): 120 runs and 120 steered cases. */
+/** B-tree entries (nbtree.h BTMaxItemSize) refuses a key of more than 32 fields, PostgreSQL's INDEX_MAX_KEYS, and admits one of at most 32, range keys included. */
 export const bTreeEntriesNbtreeHBTMaxItemSizeRefusesAKeyOfMoreThan32FieldsPostgreSQLsINDEXMAXKEYSAndAdmitsOneOfAtMost32RangeKeysIncluded =
-	property.explore(
-		(source) => ({
+	property.exhaust(
+		finite((source) => ({
 			width: source.draw(int(postgresIndexMaxKeys - 3, postgresIndexMaxKeys + 3)),
 			kind: source.draw(element(["primary" as const, "candidate" as const, "range" as const]))
-		}),
+		})),
 		{
+			box: "a primary, candidate or range key of INDEX_MAX_KEYS - 3 to INDEX_MAX_KEYS + 3 fields",
 			needs: {},
-			budget: { floor: 30, steered: 120 },
 			situations: [
 				"primary admitted",
 				"primary refused",

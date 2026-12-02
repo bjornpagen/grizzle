@@ -16,6 +16,7 @@
  *   publish's judge of these rules reads the tokens of the documents it writes, once each, which is the work a native
  *   foreign key of a stored token does: its probe of each token's target.
  */
+import { finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
@@ -98,11 +99,10 @@ export const aRuleOverATextsTokensIsJudgedAsXMLReadsTheListItsTokensSplitAtEachR
  * Each whole statement of the rules over a relation of tokens reads the tokens of the documents a transaction wrote
  * alone, however many documents stand beside them, with statistics or none, and its work grows with the documents
  * written, not with their square.
- *
- * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
 export const aWholeRuleOverATextsTokensReadsTheTokensOfTheUnitsATransactionWroteAlone =
-	property.explore(tokensLocalityGen, {
+	property.exhaust(finite(tokensLocalityGen), {
+		box: "30 to 60 documents written, with no statistics or analyzed",
 		needs: {
 			stored: Substrate.rolledBack(localityTemplates.stored),
 			more: Substrate.rolledBack(localityTemplates.more)

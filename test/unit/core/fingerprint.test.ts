@@ -16,6 +16,7 @@
 
 import { assert, assertVariant, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
+import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Formatter, Record } from "effect"
 import {
@@ -269,7 +270,8 @@ export const aDigestAllocatesNoHeapForEachCharacterOfTheStringsItEncodes = prope
 
 /** A schema level's fingerprint hashes bytes linear in its distinct parts: a union chain one level deeper adds as many bytes at every depth, where its canonical text doubles. */
 export const aSchemaLevelsFingerprintHashesBytesLinearInItsDistinctPartsAUnionChainOneLevelDeeperAddsAsManyBytesAtEveryDepth =
-	property.explore(chainGen, {
+	property.exhaust(finite(chainGen), {
+		box: "each union chain's depth and its levels' reads",
 		needs: {},
 		situations: [],
 		check:
@@ -314,7 +316,8 @@ export const aSchemaLevelsFingerprintHashesBytesLinearInItsDistinctPartsAUnionCh
 
 /** Identity digests take each frozen container's identity once however often it is asked: a frozen value asked again, and each of its parts asked as a value of its own, digests nothing more than asking it once, and each answer is the value's identity digest. */
 export const identityDigestsTakeEachFrozenContainersIdentityOnceHoweverOftenItIsAsked =
-	property.explore(askedChainGen, {
+	property.exhaust(finite(askedChainGen), {
+		box: "each union chain's depth and its levels' reads, the level asked again each number of times",
 		needs: {},
 		situations: [],
 		check:
@@ -428,9 +431,9 @@ const statedMargin = 64
  * bound cannot tell a bound ByteSink from a free one, so the digest is read past it.
  */
 export const aDigestOverACanonicalTextPastV8sLongestStringIsADigestWhereEncodeWhichBuildsItRefusesIt =
-	property.explore(pastLongestGen, {
+	property.exhaust(finite(pastLongestGen), {
+		box: "a record of one megabyte of one code unit, `a` or `z`, under each of its 512 keys",
 		needs: {},
-		budget: { floor: 1, steered: 0 },
 		situations: [],
 		check: () => (p) =>
 			Effect.sync(() => {

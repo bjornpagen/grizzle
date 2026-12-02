@@ -10,6 +10,7 @@
  * a variable no identifier names is refused (rule-concat-probe.fixtures.ts).
  */
 import type { Reached } from "@bjornpagen/testing/features"
+import { finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
@@ -24,12 +25,11 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
  * Each scan a rule's probe makes of a stored text a concatenation names reads, a loop, at most the rows the text
  * matches, however many rows share its package: the rows the judge touches grow with the write, flat
  * in the stored rows.
- *
- * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
-export const aProbeOfATextAConcatenationNamesReadsItsRowsAsAPointLookup = property.explore(
-	storedGen,
+export const aProbeOfATextAConcatenationNamesReadsItsRowsAsAPointLookup = property.exhaust(
+	finite(storedGen),
 	{
+		box: "each lawful cell, its parts unstated or stated again",
 		needs: Substrate.oneOf(concatProbeTemplates, Substrate.rolledBack),
 		situations: [
 			"a few thousand references a package",

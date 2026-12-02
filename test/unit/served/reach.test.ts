@@ -27,7 +27,7 @@
  */
 
 import { type Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAtList } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { resolveCase } from "#test/support/oracle/public/generate.ts"
@@ -56,44 +56,49 @@ const situations = [
  * login seldom makes, at the role constructed to make it (served-login.ts aimedLogin).
  */
 export const aLoginsServedFileHoldsExactlyTheRostersAndTheLawsTheLoginsCodeCanReach =
-	property.explore(aimed(loginSketchGen("drawn"), [[entryWrite, loginSketchGen("entry write")]]), {
-		needs: {},
-		situations,
-		check:
-			(_, notes: Case<Feature>) =>
-			([sketch, level, login]) =>
-				Effect.suspend(() => {
-					const drawn = drawnSchema(notes.draw(resolveCase(sketch)), level)
-					return reach(drawn, level, aimedLogin(drawn, login, notes.draw), notes.note)
-				}),
-		oracle: {
-			kind: "specification",
-			name: "the reach computed from the compiled program and its installation (test/support/served-reach.ts)"
-		},
-		budget: { floor: 15, steered: situations.length },
-		kept: [
-			{
-				token: ReplayToken(
-					"test/unit/served/reach.test.ts#aLoginsServedFileHoldsExactlyTheRostersAndTheLawsTheLoginsCodeCanReach:3ff.0:2.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.2.1.0.0.1.0.1.0.1.0.1.0.0.0.1.0.1.2.1.0.1.0.1.0.1.0.1.0.1.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.4.0.0.0.0.0.0.0.0.0.0.0.0.xpn.0.0.1.0.0.0.0.0.1.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.cn4.0.0.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.1.0.0.1.0.1.0.0.1.0.0.0.0.1.1.0.0"
-				),
-				reason:
-					"a set operation every arm of which its own conditions prove empty died on the binder's refusal (bind.ts Body, 608be870's); it is an empty read, its first arm read `WHERE false` beside its placeholders (sql/bind.ts emptied, pruned)",
-				since: "2026-11-30"
-			}
-		],
-		kills: [
-			{
-				file: "packages/grizzle/src/adapter/served/project.ts",
-				original: "\t\t\t\t\tArr.filter([...snapshot.codes.rosters], ([name]) => used.has(name)),",
-				replacement: "\t\t\t\t\t[...snapshot.codes.rosters],",
-				why: "The file holds every roster of the snapshot (adapter/served/project.ts); rosters' minimality fails, and the file loads without the added codes."
+	property.explore(
+		steeredAtList(loginSketchGen("drawn"), [[entryWrite, loginSketchGen("entry write")]]),
+		{
+			needs: {},
+			situations,
+			check:
+				(_, notes: Case<Feature>) =>
+				([sketch, level, login]) =>
+					Effect.suspend(() => {
+						const drawn = drawnSchema(notes.draw(resolveCase(sketch)), level)
+						return reach(drawn, level, aimedLogin(drawn, login, notes.draw), notes.note)
+					}),
+			oracle: {
+				kind: "specification",
+				name: "the reach computed from the compiled program and its installation (test/support/served-reach.ts)"
 			},
-			{
-				file: "packages/grizzle/src/adapter/served/project.ts",
-				original: "\t\t\t\t\tArr.filter([...snapshot.codes.rosters], ([name]) => used.has(name)),",
-				replacement:
-					"\t\t\t\t\tArr.drop(\n\t\t\t\t\t\tArr.filter([...snapshot.codes.rosters], ([name]) => used.has(name)),\n\t\t\t\t\t\t1\n\t\t\t\t\t),",
-				why: "The file drops the first roster it would hold; rosters' sufficiency fails, and the file does not load."
-			}
-		]
-	})
+			budget: { floor: 15, steered: situations.length },
+			kept: [
+				{
+					token: ReplayToken(
+						"test/unit/served/reach.test.ts#aLoginsServedFileHoldsExactlyTheRostersAndTheLawsTheLoginsCodeCanReach:3ff.0:2.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.2.1.0.0.1.0.1.0.1.0.1.0.0.0.1.0.1.2.1.0.1.0.1.0.1.0.1.0.1.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.4.0.0.0.0.0.0.0.0.0.0.0.0.xpn.0.0.1.0.0.0.0.0.1.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.cn4.0.0.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.1.0.0.1.0.1.0.0.1.0.0.0.0.1.1.0.0"
+					),
+					reason:
+						"a set operation every arm of which its own conditions prove empty died on the binder's refusal (bind.ts Body, 608be870's); it is an empty read, its first arm read `WHERE false` beside its placeholders (sql/bind.ts emptied, pruned)",
+					since: "2026-11-30"
+				}
+			],
+			kills: [
+				{
+					file: "packages/grizzle/src/adapter/served/project.ts",
+					original:
+						"\t\t\t\t\tArr.filter([...snapshot.codes.rosters], ([name]) => used.has(name)),",
+					replacement: "\t\t\t\t\t[...snapshot.codes.rosters],",
+					why: "The file holds every roster of the snapshot (adapter/served/project.ts); rosters' minimality fails, and the file loads without the added codes."
+				},
+				{
+					file: "packages/grizzle/src/adapter/served/project.ts",
+					original:
+						"\t\t\t\t\tArr.filter([...snapshot.codes.rosters], ([name]) => used.has(name)),",
+					replacement:
+						"\t\t\t\t\tArr.drop(\n\t\t\t\t\t\tArr.filter([...snapshot.codes.rosters], ([name]) => used.has(name)),\n\t\t\t\t\t\t1\n\t\t\t\t\t),",
+					why: "The file drops the first roster it would hold; rosters' sufficiency fails, and the file does not load."
+				}
+			]
+		}
+	)

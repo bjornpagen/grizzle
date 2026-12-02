@@ -24,6 +24,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
+import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import {
@@ -123,11 +124,10 @@ export const aMemberOverTheCallsRowsReadsEachDefinitionBesideThemByThemAndDerive
  * A definition the call's rows bind is navigated once for each set of its columns they bind, however many members of a
  * write read it so: each binding pattern's import of it one query (its channels named by place, never by the reader's
  * variable, navigate.ts Passing), which the write's one navigation navigates once (Navigation `navigated`).
- *
- * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
 export const aDefinitionTheCallsRowsBindIsNavigatedOnceForEachSetOfColumnsTheyBind =
-	property.explore(patternsGen, {
+	property.exhaust(finite(patternsGen), {
+		box: "one to three members of one write, each reading the sittings attempted beside the call's rows at a pattern",
 		needs: {},
 		situations: [
 			"a pattern read once",

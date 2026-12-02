@@ -20,6 +20,7 @@
  * Features: two rules and three; limits of two arms and three; a read beside a few children and beside many.
  */
 import type { Reached } from "@bjornpagen/testing/features"
+import { finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
@@ -37,11 +38,10 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
 /**
  * The judge of a write of k budgets, each rule reading the limits at its budget's sitting, reads at most k times the
  * rows it reads for one budget.
- *
- * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
 export const aSubQueryEveryRuleReadsAtItsRowIsComputedOnceForEachTouchedRowSoTheJudgeGrowsWithTheWriteNeverItsSquare =
-	property.explore(copiesGen, {
+	property.exhaust(finite(copiesGen), {
+		box: "two or three rules of two or three limit arms, each count of touched rows from 20 to its most",
 		needs: Substrate.oneOf(copiesTemplates, Substrate.rolledBack),
 		situations: [
 			"two rules",

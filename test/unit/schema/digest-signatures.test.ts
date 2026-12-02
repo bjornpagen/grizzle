@@ -15,6 +15,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
+import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, String as Str } from "effect"
 import {
@@ -31,11 +32,10 @@ import {
 /**
  * A declared function takes and returns a digest, alone or in rows or a row, its signature at bytea, and a read of its
  * digest value casts it to the digest domain.
- *
- * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
 export const aDeclaredFunctionTakesAndReturnsADigestAloneOrInRowsAndAReadCastsItsValueToTheDigestDomain =
-	property.explore(space, {
+	property.exhaust(finite(space), {
+		box: "each statement form, the mirrors' sides in either order",
 		needs: {},
 		situations: places satisfies ReadonlyArray<Reached<Place>>,
 		check: (_, c: Case<Place>) => (d: DigestCase) =>

@@ -34,6 +34,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
+import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { refused, refusedKeys, succeeded } from "#test/support/assert.ts"
@@ -49,9 +50,10 @@ type DigestFeature = Form | "sought by its digest" | "refused undigested" | "rea
 /** Where a created index's comment ends with the keys it leaves out (core/identity.ts accessIndex). */
 const filteredTail = " filtered beside it, not indexed: no byte bound fits the entry"
 
-/** A read that binds a text of no byte bound by equality seeks by the text's declared digest and rechecks the text, a read by a key reads one row, and a read that binds no digest of the text is refused naming it. Its budget is the runner's: a new property, with no suite before it to carry a count from. */
+/** A read that binds a text of no byte bound by equality seeks by the text's declared digest and rechecks the text, a read by a key reads one row, and a read that binds no digest of the text is refused naming it. */
 export const aLookupThatBindsATextOfNoByteBoundByEqualitySeeksByItsDeclaredDigestAndOneThatBindsNoDigestOfItIsRefused =
-	property.explore(digestCaseGen, {
+	property.exhaust(finite(digestCaseGen), {
+		box: "each form, sought by its digest, refused, or read by its key",
 		needs: {},
 		situations: [
 			"a literal",

@@ -10,6 +10,7 @@ import {
 	boolean,
 	constant,
 	element,
+	finite,
 	type Gen,
 	int,
 	map,
@@ -556,37 +557,17 @@ export const unionSpace: Aimed<UnionCase, KeyUnionFeature> = aimed(unionCaseGen,
 	"three arms": unionAim("three arms")
 })
 
-const copy: Mapping = { kind: "copy" }
+/** The situations the forged equalities property requires. */
+export const forgeSituations = [
+	"every arm makes b equal to a",
+	"an arm shifts",
+	"arms shifting by different amounts",
+	"an equality through a filter",
+	"three arms"
+] as const satisfies ReadonlyArray<Reached<ForgeFeature>>
 
-const shift = (by: number): Mapping => ({ kind: "shift", by })
-
-/**
- * Mappings that reach `feature` on every draw: two copies; a shift beside a copy; shifts by two amounts; a filter
- * beside a copy; or three copies.
- */
-const forgeAim = (feature: ForgeFeature): Gen<Mappings> => {
-	switch (feature) {
-		case "every arm makes b equal to a":
-			return constant([copy, [copy]])
-		case "an arm shifts":
-			return map(int(1, 3), (by): Mappings => [shift(by), [copy]])
-		case "arms shifting by different amounts":
-			return constant([shift(1), [shift(2)]])
-		case "an equality through a filter":
-			return constant([{ kind: "filtered" }, [copy]])
-		case "three arms":
-			return constant([copy, [copy, copy]])
-	}
-}
-
-/** The forged equalities property's space: mappingsGen, and a steered case aimed at a pending situation drawn at it. */
-export const forgeSpace: Aimed<Mappings, ForgeFeature> = aimed(mappingsGen, {
-	"every arm makes b equal to a": forgeAim("every arm makes b equal to a"),
-	"an arm shifts": forgeAim("an arm shifts"),
-	"arms shifting by different amounts": forgeAim("arms shifting by different amounts"),
-	"an equality through a filter": forgeAim("an equality through a filter"),
-	"three arms": forgeAim("three arms")
-})
+/** The forged equalities property's space: every mappings mappingsGen draws. */
+export const forgeSpace = finite(mappingsGen)
 
 /** What a keeping case reaches: a region binding every column, and each filter and semi-join of its chain. */
 export type KeepingFeature = "a region binding every column" | "a filter" | "a semi-join"
@@ -598,28 +579,5 @@ export const keepingSituations = [
 	"a semi-join"
 ] as const satisfies ReadonlyArray<Reached<KeepingFeature>>
 
-/**
- * A keeping that reaches `feature` on every draw: over a region, or a chain that begins with a filter or a semi-join.
- */
-const keepingAim = (feature: KeepingFeature): Gen<Keeping> => {
-	switch (feature) {
-		case "a region binding every column":
-			return (source) => ({
-				region: true,
-				filters: source.draw(array(boolean, { min: 1, max: 3 }))
-			})
-		case "a filter":
-		case "a semi-join":
-			return (source) => ({
-				region: source.draw(boolean),
-				filters: [feature === "a filter", ...source.draw(array(boolean, { min: 0, max: 2 }))]
-			})
-	}
-}
-
-/** The kept facts property's space: keepingGen, and a steered case aimed at a pending situation drawn at it. */
-export const keepingSpace: Aimed<Keeping, KeepingFeature> = aimed(keepingGen, {
-	"a region binding every column": keepingAim("a region binding every column"),
-	"a filter": keepingAim("a filter"),
-	"a semi-join": keepingAim("a semi-join")
-})
+/** The kept facts property's space: every keeping keepingGen draws. */
+export const keepingSpace = finite(keepingGen)

@@ -8,6 +8,7 @@
  * and each one's facts and bytes, never a collected heap's reading, whose timing the machine's load moves.
  */
 import { assert } from "@bjornpagen/testing/assert"
+import { finite } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
@@ -25,12 +26,11 @@ import {
 
 /**
  * A call of many shares' worth of facts holds on the host what a call of one share holds: one share bound at a time.
- *
- * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
-export const aCallOfManySharesOfFactsHoldsOnTheHostWhatACallOfOneShareHolds = property.explore(
-	drawnGen,
+export const aCallOfManySharesOfFactsHoldsOnTheHostWhatACallOfOneShareHolds = property.exhaust(
+	finite(drawnGen),
 	{
+		box: "every body width from 100 to 300",
 		needs: {},
 		situations: ["a narrow body", "a wide body"] satisfies ReadonlyArray<Feature>,
 		check: (_, c: Case<Feature>) => (d: Drawn) =>

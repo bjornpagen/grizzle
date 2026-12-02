@@ -23,6 +23,7 @@
  */
 
 import type { Reached } from "@bjornpagen/testing/features"
+import { finite } from "@bjornpagen/testing/gen"
 import { assertThat, each, truly } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
@@ -56,9 +57,9 @@ const functionsSql =
 
 /** Every function an installation emits, of every kind the installer names a constant by, passes the installed-catalog checker, judged by the kind the installer recorded. */
 export const everyFunctionAnInstallationEmitsOfEveryConstantKindPassesTheInstalledCatalogChecker =
-	property.explore(functionCaseGen, {
+	property.exhaust(finite(functionCaseGen), {
+		box: "each row case, each library use, and each set of handles held unread",
 		needs: { substrate2: Substrate.fresh(baseSubstrate) },
-		budget: { floor: 4, steered: 16 },
 		situations: [
 			"a closed relation's constant",
 			"a roster's constant",

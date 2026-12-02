@@ -8,6 +8,7 @@
  */
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
+import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
@@ -19,10 +20,10 @@ import {
 } from "#test/normalize/dynamic-parameter.fixtures.ts"
 
 /**
- * A parameter reaching a dynamic keyword is refused keeping its required mark; one that reaches none is built. Its
- * budget replaces the eleven example cases of the suite it converts, twice over.
+ * A parameter reaching a dynamic keyword is refused keeping its required mark; one that reaches none is built.
  */
-export const dynamicParameter = property.explore(dynamicSpace, {
+export const dynamicParameter = property.exhaust(finite(dynamicSpace), {
+	box: "a parameter of every reach on every location and carrier, optional or required (a path parameter required), on either spec line",
 	needs: {},
 	situations: [
 		"nowhere",
@@ -49,7 +50,6 @@ export const dynamicParameter = property.explore(dynamicSpace, {
 		name: "a schema the generator cannot check refuses its parameter, keeping required"
 	},
 	kept: [],
-	budget: { floor: 6, steered: 128 },
 	kills: [
 		{
 			file: "packages/cli-generator/src/resolve/index.ts",

@@ -30,6 +30,7 @@
  *   (governor, name, package), which PostgreSQL prices at one row as it does the key's (selfuncs.c btcostestimate), and
  *   the shorter tree wins: the read takes every row of the prefix. Both statistics are required situations.
  */
+import { finite } from "@bjornpagen/testing/gen"
 import { property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
@@ -115,11 +116,10 @@ export const aRuleOverAQueryJudgesTheTransactionsNetWriteAsTheRulesWholeCheckJud
  * Every statement the judge runs over a row, a probe of the facts it adds and a stored relation's upkeep at its key,
  * reads the same rows however many rows share a strict subset of its key's columns under an index, with statistics or
  * none.
- *
- * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
 export const aProbeOfTheFactsARowAddsReadsTheSameRowsBesideAnIndexOfPartOfItsKeyWithStatisticsOrNone =
-	property.explore(tieGen, {
+	property.exhaust(finite(tieGen), {
+		box: "either governor, with no statistics or analyzed",
 		needs: {
 			few: Substrate.rolledBack(tieTemplates.few),
 			more: Substrate.rolledBack(tieTemplates.more)

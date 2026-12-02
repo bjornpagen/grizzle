@@ -56,10 +56,12 @@ import {
 	doublyDag,
 	factCaseGen,
 	type ForgeFeature,
+	forgeSituations,
 	forgeSpace,
 	ghost,
 	int4,
 	type KeepingFeature,
+	keepingSituations,
 	keepingSpace,
 	keptParameterFacts,
 	type KeysFeature,
@@ -481,18 +483,12 @@ export const keysOfAUnionAreClosedUnderTheColumnsEveryArmMakesEqualAndOnlyThose 
 /**
  * The key kernel's union equalities refuses a forged equal step whose arms only determine the column, or that cites a
  * column pair none has.
- *
- * Its space is aimed (forgeSpace): a steered case whose turn aims at a pending situation is drawn at it, so the
- * steered phase reaches every situation the floor left in at most as many cases as there are situations.
- *
- * @limitKind derived
- * @derivation floor 50, a quarter of 200, what its suite stated before it became a property
- *   (test/unit/analysis/logical/keys.test.ts:677 at 8cad5bce, its runs and its coverage's cases)
  */
 export const theKeyKernelsUnionEqualitiesRefusesAForgedEqualStepWhoseArmsOnlyDetermineTheColumnOrThatCitesAColumnPairNoneHas =
-	property.explore(forgeSpace, {
+	property.exhaust(forgeSpace, {
+		box: "a first arm and one or two more, each a copy, a filter or a shift by one to three",
 		needs: {},
-		budget: { floor: 50 },
+		situations: forgeSituations,
 		check: (_, c: Case<ForgeFeature>) => (sketch) =>
 			Effect.gen(function* () {
 				const mappings = (([head, tail]) => [head, ...tail] as const)(sketch)
@@ -646,17 +642,12 @@ export const theKeyKernelsUnionEqualitiesRefusesAForgedEqualStepWhoseArmsOnlyDet
  * sign alone: over a parameter of a double precision column and an int4 column, a chain of one to three filters and
  * semi-joins reading it as their left, over the parameter or a region binding every column of it, claims no key and many
  * rows, since (0, 1) and ('-0', 1) are two of its rows that PostgreSQL's equality holds equal.
- *
- * Its space is aimed (keepingSpace): a steered case whose turn aims at a pending situation is drawn at it, so the
- * steered phase reaches every situation the floor left in at most as many cases as there are situations.
- *
- * @limitKind derived
- * @derivation floor 25, a quarter of 100, the rotating count the property states, unchanged
  */
 export const aNodeKeepingARelationParametersFactsUnmergedClaimsNoKeyWhereTwoMayBeApartInAFloatZerosSignAlone =
-	property.explore(keepingSpace, {
+	property.exhaust(keepingSpace, {
+		box: "over the parameter or a region, a chain of one to three filters and semi-joins",
 		needs: {},
-		budget: { floor: 25 },
+		situations: keepingSituations,
 		check: (_, c: Case<KeepingFeature>) => (keeping) =>
 			Effect.sync(() => {
 				if (keeping.region) {

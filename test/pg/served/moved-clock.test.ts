@@ -27,6 +27,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Ref } from "effect"
 import { Db } from "#adapter/public/db.ts"
@@ -53,7 +54,8 @@ import { withLayer } from "#test/support/with-layer.ts"
 
 /** A Db over a moved clock reads every reading and stamp of a call as exactly the instant the call states, so a lease is judged and a mark stamped at the instant its test states. */
 export const aDbOverAMovedClockReadsEveryReadingAndStampOfACallAsExactlyTheInstantTheCallStates =
-	property.explore(movingGen, {
+	property.exhaust(finite(movingGen), {
+		box: "each instant taken, under each budget, as the space draws them",
 		needs: { fixture: Substrate.fresh(movedTemplate) },
 		situations,
 		check:

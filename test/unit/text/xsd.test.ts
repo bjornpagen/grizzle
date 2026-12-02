@@ -29,6 +29,7 @@ import { nameChar, nameStart } from "@bjornpagen/grizzle-text/regex/xml"
 import { xsdPattern } from "@bjornpagen/grizzle-text/regex/xsd"
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
+import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect, Formatter, String as Str } from "effect"
 import { Xml } from "#compiler/public/compute.ts"
@@ -225,7 +226,8 @@ export const xsdNameEscapesAreXML10SecondEditionsNameCharactersAndNotTheFifthEdi
 
 /** Each construct outside Appendix F's grammar, after a prefix of letters, is refused at its offset, by its reason. */
 export const xsdPatternRefusesEachConstructOutsideTheGrammarAtItsOffsetByItsReason =
-	property.explore(refusedGen, {
+	property.exhaust(finite(refusedGen), {
+		box: "each refused construct, after none to two of a, b and c and a bar",
 		needs: {},
 		situations: [
 			"a malformed construct",
@@ -268,9 +270,10 @@ export const xsdPatternRefusesEachConstructOutsideTheGrammarAtItsOffsetByItsReas
  * Every class escape, a multi-character, category or block escape, positive or negative, holds exactly the characters
  * Appendix F's definition does, over drawn escapes and every character of the pool.
  */
-export const everyClassEscapeHoldsExactlyTheCharactersAppendixFsDefinitionDoes = property.explore(
-	escapeGen,
+export const everyClassEscapeHoldsExactlyTheCharactersAppendixFsDefinitionDoes = property.exhaust(
+	finite(escapeGen),
 	{
+		box: "every class escape: each multi-character escape, and each category or block escape, positive or negative",
 		needs: {},
 		situations: [
 			"a character the escape holds",

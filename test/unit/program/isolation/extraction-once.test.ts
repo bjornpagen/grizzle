@@ -21,6 +21,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
+import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { silentPhases } from "#compiler/core/phase.ts"
@@ -37,11 +38,11 @@ type Situation =
 	| "a write that borrows a lock"
 
 /** The compile and certification extract each compiled write's facts once. */
-export const theCompileAndCertificationExtractEachCompiledWritesFactsOnce = property.explore(
-	drawnGen,
+export const theCompileAndCertificationExtractEachCompiledWritesFactsOnce = property.exhaust(
+	finite(drawnGen),
 	{
+		box: "each primary, with a declared function or none",
 		needs: {},
-		budget: { floor: 8, steered: 30 },
 		situations: [
 			"a login served",
 			"a member refused by the borrow rules",

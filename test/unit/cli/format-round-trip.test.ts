@@ -150,9 +150,10 @@ const schemaOf = (kind: LiteralKind) => {
 
 /** A generated snapshot reads back as written, every literal kind among it, and a second generate drafts nothing. */
 export const aGeneratedSnapshotReadsBackAsItWasWrittenAndASecondGenerateOverItDraftsNothing =
-	property.explore(
+	property.exhaust(
 		finite((source): LiteralKind => source.draw(element(literalKinds))),
 		{
+			box: "each literal kind",
 			needs: {},
 			situations: literalKinds satisfies ReadonlyArray<Reached<LiteralKind>>,
 			check: (_, c: Case<LiteralKind>) => (kind) =>

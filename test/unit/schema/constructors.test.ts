@@ -23,6 +23,7 @@ import {
 	boolean,
 	constant,
 	element,
+	finite,
 	int,
 	shuffled,
 	uniqueArray,
@@ -804,9 +805,9 @@ export const statementsOnNamesANonemptyListOfDistinctTermsOfTheHeadingInTheOrder
 		}
 	)
 
-/** Statements contained and mirrors relate two sides built by on, of one width. Its budget is its suite's before it was a property (test/unit/schema/constructors.test.ts at 4ca3036a): 200 runs and 200 steered cases. */
-export const statementsContainedAndMirrorsRelateTwoSidesBuiltByOnOfOneWidth = property.explore(
-	(source) => ({
+/** Statements contained and mirrors relate two sides built by on, of one width. */
+export const statementsContainedAndMirrorsRelateTwoSidesBuiltByOnOfOneWidth = property.exhaust(
+	finite((source) => ({
 		statement: source.draw(element<SideStatement>(["contained", "mirrors"])),
 		left: source.draw(int(1, 3)),
 		right: source.draw(int(1, 3)),
@@ -817,10 +818,10 @@ export const statementsContainedAndMirrorsRelateTwoSidesBuiltByOnOfOneWidth = pr
 				[1, constant("right")]
 			])
 		)
-	}),
+	})),
 	{
+		box: "contained or mirrors, each side one to three wide, neither, the left or the right bare",
 		needs: {},
-		budget: { floor: 50, steered: 200 },
 		situations: Arr.flatMap(["contained", "mirrors"] as const, (st) =>
 			Arr.map(
 				["related", "widths differ", "a bare relation"] as const,

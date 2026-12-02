@@ -1,10 +1,12 @@
-import { docsOneShareWorld, worldRaceSuite } from "#test/schedules/worlds/support.ts"
+import { finite } from "@bjornpagen/testing/gen"
+import { docsOneShareWorld, worldRaceExhaustion } from "#test/schedules/worlds/support.ts"
 
 import { caseGen, race } from "#test/schedules/worlds/hidden-share-key.fixtures.ts"
 
-export const writersMeetingAKeyOverFactsOutsideTheirWorldsNeverBreakIt = worldRaceSuite({
+export const writersMeetingAKeyOverFactsOutsideTheirWorldsNeverBreakIt = worldRaceExhaustion({
 	world: docsOneShareWorld,
-	space: caseGen,
+	space: finite(caseGen),
+	box: "each pool size, a Db or a direct rival, each end, none to nine words, none or one stored",
 	race,
 	required: ["ended: commit", "ended: refusal", "overlapping"],
 	kept: [],

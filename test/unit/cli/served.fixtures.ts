@@ -2,7 +2,6 @@
 
 import { assert, containsText, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import {
-	aimed,
 	array,
 	constant,
 	element,
@@ -10,10 +9,19 @@ import {
 	int,
 	map,
 	oneOf,
-	unicodeScalar, steeredAt
+	unicodeScalar,
+	steeredAt
 } from "@bjornpagen/testing/gen"
 import { type Need, NeedFailed } from "@bjornpagen/testing/property"
-import { Array as Arr, Cause, Effect, FileSystem, Order, String as Str } from "effect"
+import {
+	Array as Arr,
+	Cause,
+	Effect,
+	FileSystem,
+	Order,
+	String as Str,
+	Record as Rec
+} from "effect"
 import { type Json, writeCanonicalJson } from "#compiler/core/canonical.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { trusted, trustedJson } from "#compiler/core/trusted.ts"
@@ -334,12 +342,18 @@ const aims = {
 	"another layout": layoutGen,
 	"the module edited": moduleGen(constant("module" as const), constant("edited" as const)),
 	"the module missing": moduleGen(constant("module" as const), constant("missing" as const)),
-	"the declaration edited": moduleGen(constant("declaration" as const), constant("edited" as const)),
-	"the declaration missing": moduleGen(constant("declaration" as const), constant("missing" as const))
-}
+	"the declaration edited": moduleGen(
+		constant("declaration" as const),
+		constant("edited" as const)
+	),
+	"the declaration missing": moduleGen(
+		constant("declaration" as const),
+		constant("missing" as const)
+	)
+} satisfies { readonly [S in Situation]?: Gen<Plant> }
 
 /** The situations a case must reach, each one an aim reaches. */
-export const servedSituations = Arr.map(aims, ([situation]) => situation)
+export const servedSituations = Rec.keys(aims)
 
 /**
  * The plants a case runs: every plant, or, for a witness while a situation is pending, the arm of the plant generator

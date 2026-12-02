@@ -23,6 +23,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
+import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import { DagTemplates } from "#compiler/ir/dag-digest.ts"
@@ -58,7 +59,8 @@ type Planned = "carried" | "none carried" | "a copy" | "no copy"
 
 /** The share planning keyed by blocks carries what the planning keyed by each node's whole reach carried. */
 export const theSharePlanningKeyedByBlocksCarriesWhatThePlanningKeyedByEachNodesWholeReachCarried =
-	property.explore(sketchGen, {
+	property.exhaust(finite(sketchGen), {
+		box: "one to six members, each shared or not",
 		needs: {},
 		situations: ["carried", "none carried", "a copy", "no copy"] satisfies ReadonlyArray<
 			Reached<Planned>
@@ -112,9 +114,10 @@ export const theSharePlanningKeyedByBlocksCarriesWhatThePlanningKeyedByEachNodes
 type Ordered = "the lesser key read first" | "the greater key read first"
 
 /** The carried shares do not depend on the order the members stand in: a round's tied classes go by their least key. */
-export const theCarriedSharesDoNotDependOnTheOrderTheMembersStandIn = property.explore(
-	memberOrderGen,
+export const theCarriedSharesDoNotDependOnTheOrderTheMembersStandIn = property.exhaust(
+	finite(memberOrderGen),
 	{
+		box: "every order of the four statements of twoClasses",
 		needs: {},
 		situations: ["the lesser key read first", "the greater key read first"] satisfies ReadonlyArray<
 			Reached<Ordered>
@@ -316,7 +319,8 @@ export const twoFoldsOfOneRegionAreOfOneKeyExactlyWhenTheyReadByOneOccurrence = 
  * node's entry, a name and a key, for each node and each edge.
  */
 export const keyingEveryNodeOfADagDigestsEachBlockOnceInUnitsLinearInItsDistinctNodes =
-	property.explore(depthGen, {
+	property.exhaust(finite(depthGen), {
+		box: "each depth of levels",
 		needs: {},
 		situations: [],
 		check: () => (depth) =>

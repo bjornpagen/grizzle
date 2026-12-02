@@ -31,6 +31,7 @@
  * Features: a suspension after a snapshot, and none.
  */
 import type { Reached } from "@bjornpagen/testing/features"
+import { finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
@@ -48,47 +49,48 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
 /**
  * A join an attachment reads twice, held once at the sitting's keys, beside a chain that reads it at the values of the
  * steps before it, is read in place there, and the read is well scoped and right.
- *
- * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
-export const aHeldNodeRestrictedBelowAtAChainStepsValuesIsReadInPlace = property.explore(scopeGen, {
-	needs: { stored: Substrate.rolledBack(heldScopeTemplate) },
-	situations: [
-		"sessions sharing an instant",
-		"no two sessions sharing an instant"
-	] satisfies ReadonlyArray<Reached<ScopeFeature>>,
-	check:
-		({ stored }, c) =>
-		(drawn) =>
-			Effect.gen(function* () {
-				const clone = yield* stored
-				yield* runScope(clone, drawn, c)
-			}),
-	oracle: {
-		kind: "universal",
-		name: "the read runs at PostgreSQL and its attachment holds exactly the pairs of the sitting's sessions that share an instant"
-	},
-	kept: [],
-	kills: [
-		{
-			file: "packages/engine/src/lower/conservative/context.ts",
-			original:
-				"\t\t\t\t\t\t\t\t(!subtreeOf(node).has(under.id) ||\n\t\t\t\t\t\t\t\t\tnow.every((e) => [...relationsRead(e.value)].every((r) => held.inScope.has(r))))\n",
-			replacement: "\t\t\t\t\t\t\t\ttrue\n",
-			why: "A restriction of a node under the held one never releases it, as before, only the held node's own does: the join, a projection held at the sitting, stays held while the chain step's row site restricts the relations under it at the session's place, its CTE takes those values, and PostgreSQL refuses the read (42P01, a relation of the attachment's FROM read in its WITH)."
-		}
-	]
-})
+export const aHeldNodeRestrictedBelowAtAChainStepsValuesIsReadInPlace = property.exhaust(
+	finite(scopeGen),
+	{
+		box: "two to four sessions of one or two attempts each, over one to three instants",
+		needs: { stored: Substrate.rolledBack(heldScopeTemplate) },
+		situations: [
+			"sessions sharing an instant",
+			"no two sessions sharing an instant"
+		] satisfies ReadonlyArray<Reached<ScopeFeature>>,
+		check:
+			({ stored }, c) =>
+			(drawn) =>
+				Effect.gen(function* () {
+					const clone = yield* stored
+					yield* runScope(clone, drawn, c)
+				}),
+		oracle: {
+			kind: "universal",
+			name: "the read runs at PostgreSQL and its attachment holds exactly the pairs of the sitting's sessions that share an instant"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/lower/conservative/context.ts",
+				original:
+					"\t\t\t\t\t\t\t\t(!subtreeOf(node).has(under.id) ||\n\t\t\t\t\t\t\t\t\tnow.every((e) => [...relationsRead(e.value)].every((r) => held.inScope.has(r))))\n",
+				replacement: "\t\t\t\t\t\t\t\ttrue\n",
+				why: "A restriction of a node under the held one never releases it, as before, only the held node's own does: the join, a projection held at the sitting, stays held while the chain step's row site restricts the relations under it at the session's place, its CTE takes those values, and PostgreSQL refuses the read (42P01, a relation of the attachment's FROM read in its WITH)."
+			}
+		]
+	}
+)
 
 /**
  * A chain step whose correlation reads an occurrence the chain ranks after it is printed after that occurrence, and the
  * read is well scoped and right.
- *
- * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
-export const aChainStepIsPrintedAfterEveryOccurrenceItsCorrelationReads = property.explore(
-	orderGen,
+export const aChainStepIsPrintedAfterEveryOccurrenceItsCorrelationReads = property.exhaust(
+	finite(orderGen),
 	{
+		box: "one to three snapshots and suspensions, over one or two moments",
 		needs: { stored: Substrate.rolledBack(heldOrderTemplate) },
 		situations: [
 			"a suspension after a snapshot",

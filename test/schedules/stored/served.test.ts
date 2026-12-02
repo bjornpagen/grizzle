@@ -19,6 +19,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { finite } from "@bjornpagen/testing/gen"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Result } from "effect"
@@ -47,7 +48,8 @@ type ServedFeature =
 
 /** A served write of a stored relation's holder stands the judge up and keeps the stored relation at its COMMIT. */
 export const aServedWriteOfAStoredRelationsHolderStandsTheJudgeUpAndKeepsTheStoredRelationAtItsCommit =
-	property.explore(storedCaseGen, {
+	property.exhaust(finite(storedCaseGen), {
+		box: "none to two rows seeded under each of two shelves, the writes at either shelf",
 		needs: { rigged: Substrate.fresh(storedRig) },
 		situations: [
 			"one document",

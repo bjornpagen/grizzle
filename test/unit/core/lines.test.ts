@@ -148,10 +148,10 @@ export const theTextBoundAWrittenTextIsExactlyItsLinesJoinedWhenItFitsAndRefused
 		}
 	)
 
-/** The text bound a text past JavaScript's longest string is refused with its length before it is built. Its budget is its suite's before it was a property (test/unit/core/lines.test.ts at 4ca3036a): 8 runs and 8 steered cases. */
+/** The text bound a text past JavaScript's longest string is refused with its length before it is built. */
 export const theTextBoundATextPastJavaScriptsLongestStringIsRefusedWithItsLengthBeforeItIsBuilt =
-	property.explore(
-		(s) => ({
+	property.exhaust(
+		finite((s) => ({
 			width: s.draw(element([2 ** 20, 2 ** 22, 2 ** 24] as const)),
 			extra: s.draw(
 				weighted([
@@ -159,10 +159,10 @@ export const theTextBoundATextPastJavaScriptsLongestStringIsRefusedWithItsLength
 					[1, int(1, 3)]
 				])
 			)
-		}),
+		})),
 		{
+			box: "a width of 2^20, 2^22 or 2^24, none to three units past it",
 			needs: {},
-			budget: { floor: 2, steered: 8 },
 			situations: ["the fewest lines past", "more lines past"] satisfies ReadonlyArray<
 				Reached<Past>
 			>,

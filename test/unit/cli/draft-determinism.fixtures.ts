@@ -1,7 +1,15 @@
 /** What the property of draft-determinism.test.ts reads: its space, its runs of the bin and the trees they write. */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { aimed, boolean, constant, element, type Gen, map, weighted, steeredAt } from "@bjornpagen/testing/gen"
+import {
+	boolean,
+	constant,
+	element,
+	type Gen,
+	map,
+	weighted,
+	steeredAt
+} from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, FileSystem, Option, Order, String as Str } from "effect"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
@@ -86,26 +94,29 @@ export const draftingSpace = steeredAt(draftingGen, {
 	"a folder named by --name": map(draftingGen, (d) => ({ ...d, named: true })),
 	"a custom second folder": map(draftingGen, (d) => ({ ...d, second: "custom" as const })),
 	"a drafted second folder": map(draftingGen, (d) => ({ ...d, second: "drafted" as const })),
-	"a second folder after the epoch's": map(draftingGen, (d) => ({ ...d, committed: { kind: "as drafted" as const } })),
+	"a second folder after the epoch's": map(draftingGen, (d) => ({
+		...d,
+		committed: { kind: "as drafted" as const }
+	})),
 	"a second folder after a clock's second": (source): Drafting => ({
-			...source.draw(draftingGen),
-			committed: { kind: "by a clock", second: source.draw(clockSecondGen) }
-		}),
+		...source.draw(draftingGen),
+		committed: { kind: "by a clock", second: source.draw(clockSecondGen) }
+	}),
 	"run from the project": fromCwd("the project"),
 	"run from the workspace": fromCwd("the workspace"),
 	"run from the checkout": fromCwd("the checkout"),
 	"a project nested in a path with a space": map(draftingGen, (d) => ({
-			...d,
-			pair: {
-				...d.pair,
-				runs: [{ ...d.pair.runs[0], nesting: ["with space"] }, d.pair.runs[1]] as const
-			}
-		})),
+		...d,
+		pair: {
+			...d.pair,
+			runs: [{ ...d.pair.runs[0], nesting: ["with space"] }, d.pair.runs[1]] as const
+		}
+	})),
 	"a hidden directory with a snapshot.json": map(draftingGen, (d) => ({ ...d, hidden: true })),
 	"a configuration file of another name": map(draftingGen, (d) => ({
-			...d,
-			pair: { ...d.pair, config: otherConfigName }
-		}))
+		...d,
+		pair: { ...d.pair, config: otherConfigName }
+	}))
 })
 
 export type DraftFeature =

@@ -21,7 +21,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { array, element, int } from "@bjornpagen/testing/gen"
+import { array, element, finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Exit, Formatter, Layer, Stream, String as Str } from "effect"
 import { ListenerLost } from "#adapter/errors/failures.ts"
@@ -49,11 +49,10 @@ import { answer, read } from "#test/support/unit/live/leading.fixtures.ts"
 /**
  * The installation's live source opens under its layer's own services, never a watch's, and each watch's read runs
  * under its own.
- *
- * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
 export const theLiveSourceOpensUnderItsLayersOwnServicesTheBuildsTraceLeftBehindNeverUnderAWatchsAndEachWatchsReadRunsUnderItsOwn =
-	property.explore(array(int(1, 3), { min: 1, max: 4 }), {
+	property.exhaust(finite(array(int(1, 3), { min: 1, max: 4 })), {
+		box: "one to four watches, each reading one to three times",
 		needs: {},
 		situations: [
 			"a source opened by its first watch",
@@ -158,98 +157,106 @@ export const theLiveSourceOpensUnderItsLayersOwnServicesTheBuildsTraceLeftBehind
  * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
 export const aDbsCallRunsForTheCallerThatMakesItInProcessUnderItsCallersTraceOverHttpUnderNoTraceNeverTheHandlersBuild =
-	property.explore(array(element<Door>(["Db.open", "HTTP"]), { min: 1, max: 4 }), {
-		needs: {},
-		situations: [
-			"a Db opened by Db.open",
-			"a Db opened by an HTTP request"
-		] satisfies ReadonlyArray<Reached<ServicesFeature>>,
-		check: (_, c: Case<ServicesFeature>) => (doors) =>
-			Effect.scoped(
-				Effect.gen(function* () {
-					const attempts: Array<Seen> = []
-					const services = yield* Layer.build(DbLayer.make(shelvingConfig(attempts))).pipe(
-						asCaller(built)
-					)
-					const handler = yield* httpHandler({
-						logins: [ShelvingServed],
-						heartbeatMs: c.draw(heartbeatGen)
-					}).pipe(Effect.provideContext(services), asCaller(built))
-					const [route] = fileRoutes(ShelvingServed.file)
-					assert.ok(route !== undefined, "the login serves its member's route")
-					const callers = Arr.map(doors, (_, at) => `caller ${at}`)
-					for (const [at, door] of doors.entries()) {
-						const name = `caller ${at}`
-						const before = attempts.length
-						switch (door) {
-							case "Db.open": {
-								const called = yield* Effect.exit(
-									Effect.gen(function* () {
-										const db = yield* Db.open(ShelvingServed.roles.shelver, {})
-										return yield* db.workload.shelve.once(shelveInput)
-									}).pipe(Effect.provideContext(services), asCaller(name))
+	property.explore(
+		(source) => ({
+			doors: source.draw(array(element<Door>(["Db.open", "HTTP"]), { min: 1, max: 4 })),
+			heartbeatMs: source.draw(heartbeatGen)
+		}),
+		{
+			needs: {},
+			situations: [
+				"a Db opened by Db.open",
+				"a Db opened by an HTTP request"
+			] satisfies ReadonlyArray<Reached<ServicesFeature>>,
+			check:
+				(_, c: Case<ServicesFeature>) =>
+				({ doors, heartbeatMs }) =>
+					Effect.scoped(
+						Effect.gen(function* () {
+							const attempts: Array<Seen> = []
+							const services = yield* Layer.build(DbLayer.make(shelvingConfig(attempts))).pipe(
+								asCaller(built)
+							)
+							const handler = yield* httpHandler({
+								logins: [ShelvingServed],
+								heartbeatMs
+							}).pipe(Effect.provideContext(services), asCaller(built))
+							const [route] = fileRoutes(ShelvingServed.file)
+							assert.ok(route !== undefined, "the login serves its member's route")
+							const callers = Arr.map(doors, (_, at) => `caller ${at}`)
+							for (const [at, door] of doors.entries()) {
+								const name = `caller ${at}`
+								const before = attempts.length
+								switch (door) {
+									case "Db.open": {
+										const called = yield* Effect.exit(
+											Effect.gen(function* () {
+												const db = yield* Db.open(ShelvingServed.roles.shelver, {})
+												return yield* db.workload.shelve.once(shelveInput)
+											}).pipe(Effect.provideContext(services), asCaller(name))
+										)
+										assert.ok(Exit.isFailure(called), "the password refuses the call's attempt")
+										c.note("a Db opened by Db.open")
+										break
+									}
+									case "HTTP": {
+										const path = Str.slice("POST ".length)(route.line)
+										const request = new Request(`http://grizzle.invalid${path}`, {
+											method: "POST",
+											headers: { "grizzle-wire": route.digest },
+											body: shelveBody
+										})
+										yield* answered(handler, request).pipe(asCaller(name))
+										c.note("a Db opened by an HTTP request")
+										break
+									}
+								}
+								const made = Arr.drop(attempts, before)
+								assert.ok(
+									made.length > 0,
+									`${name}'s call makes a connection attempt, whose password runs: ${Formatter.format(made)}`
 								)
-								assert.ok(Exit.isFailure(called), "the password refuses the call's attempt")
-								c.note("a Db opened by Db.open")
-								break
+								for (const s of made) {
+									switch (door) {
+										case "Db.open":
+											assert.equal(
+												s.caller,
+												name,
+												`the attempt Db.open's call makes runs under ${name}'s services`
+											)
+											assert.ok(
+												s.traces.includes(name) && underNone(s.traces, [built]),
+												`the attempt Db.open's call makes runs under ${name}'s trace, never the build's: ${Formatter.format(s)}`
+											)
+											break
+										case "HTTP":
+											assert.equal(
+												s.caller,
+												built,
+												"an HTTP request's attempt runs under the handler's own services"
+											)
+											assert.ok(
+												underNone(s.traces, [built, ...callers]),
+												`an HTTP request's attempt runs under no trace, the handler's build's or a caller's: ${Formatter.format(s)}`
+											)
+											break
+									}
+								}
 							}
-							case "HTTP": {
-								const path = Str.slice("POST ".length)(route.line)
-								const request = new Request(`http://grizzle.invalid${path}`, {
-									method: "POST",
-									headers: { "grizzle-wire": route.digest },
-									body: shelveBody
-								})
-								yield* answered(handler, request).pipe(asCaller(name))
-								c.note("a Db opened by an HTTP request")
-								break
-							}
-						}
-						const made = Arr.drop(attempts, before)
-						assert.ok(
-							made.length > 0,
-							`${name}'s call makes a connection attempt, whose password runs: ${Formatter.format(made)}`
-						)
-						for (const s of made) {
-							switch (door) {
-								case "Db.open":
-									assert.equal(
-										s.caller,
-										name,
-										`the attempt Db.open's call makes runs under ${name}'s services`
-									)
-									assert.ok(
-										s.traces.includes(name) && underNone(s.traces, [built]),
-										`the attempt Db.open's call makes runs under ${name}'s trace, never the build's: ${Formatter.format(s)}`
-									)
-									break
-								case "HTTP":
-									assert.equal(
-										s.caller,
-										built,
-										"an HTTP request's attempt runs under the handler's own services"
-									)
-									assert.ok(
-										underNone(s.traces, [built, ...callers]),
-										`an HTTP request's attempt runs under no trace, the handler's build's or a caller's: ${Formatter.format(s)}`
-									)
-									break
-							}
-						}
-					}
-				})
-			),
-		oracle: {
-			kind: "specification",
-			name: "services.ts ownServices: the caller each piece of work runs for"
-		},
-		kept: [],
-		kills: [
-			{
-				file: "packages/grizzle/src/http/handler.ts",
-				original: "\t\tconst context = yield* ownServices<DbLayerOf<Ls[number]>>()",
-				replacement: "\t\tconst context = yield* Effect.context<DbLayerOf<Ls[number]>>()",
-				why: "The handler runs every request under the context it was built in, its trace included, as httpAnswers did: each request's call, its connection attempt among its work, is traced under the handler's build, which ended with it."
-			}
-		]
-	})
+						})
+					),
+			oracle: {
+				kind: "specification",
+				name: "services.ts ownServices: the caller each piece of work runs for"
+			},
+			kept: [],
+			kills: [
+				{
+					file: "packages/grizzle/src/http/handler.ts",
+					original: "\t\tconst context = yield* ownServices<DbLayerOf<Ls[number]>>()",
+					replacement: "\t\tconst context = yield* Effect.context<DbLayerOf<Ls[number]>>()",
+					why: "The handler runs every request under the context it was built in, its trace included, as httpAnswers did: each request's call, its connection attempt among its work, is traced under the handler's build, which ended with it."
+				}
+			]
+		}
+	)

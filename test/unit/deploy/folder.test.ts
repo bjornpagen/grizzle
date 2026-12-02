@@ -85,6 +85,7 @@ import {
 	type NamesFeature,
 	namesSpace,
 	type ProofFeature,
+	proofSituations,
 	proofSpace,
 	type StampedNameFeature,
 	stampedNameSpace,
@@ -392,11 +393,12 @@ const recordedAs = (s: DraftedStep): MetaStep =>
 			}
 		: s
 
-/** Generate proves a draft's record before it records it, generated: a draft whose decision is written as another drafted statement is refused, and every other is recorded with each statement that holds no placeholder by its tokens' digest, its record holding each of its files as a reviewer writes it, its placeholder filled. Its rotating stream runs 40 cases, its count when it was written; its space is aimed at each of its situations (proofSpace), so its steered phase is one case per situation, derived. */
+/** Generate proves a draft's record before it records it, generated: a draft whose decision is written as another drafted statement is refused, and every other is recorded with each statement that holds no placeholder by its tokens' digest, its record holding each of its files as a reviewer writes it, its placeholder filled. */
 export const generateProvesADraftsRecordRefusingADecisionWrittenAsAnotherStatementAndRecordingEveryOtherStatementByItsTokensDigest =
-	property.explore(proofSpace, {
+	property.exhaust(proofSpace, {
+		box: "a draft with a loss or none, a near miss of each kind planted or none",
 		needs: {},
-		budget: { floor: 10 },
+		situations: proofSituations,
 		check:
 			(_, c: Case<ProofFeature>) =>
 			({ files, miss }) =>

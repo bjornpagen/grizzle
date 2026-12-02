@@ -40,11 +40,10 @@ import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 /**
  * A transaction's captures cost the log one row per statement and each row written once, none rewritten, and the judge's
  * claim deletes each once.
- *
- * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
 export const aCaptureCostsTheLogItsOwnRowsAndTheLogIsInsertOnlyUntilTheJudgeClaimsIt =
-	property.explore(loggingGen, {
+	property.exhaust(finite(loggingGen), {
+		box: "each count of statements, writing 1 to 16 rows",
 		needs: { selection: Substrate.fresh(selectionTemplate) },
 		situations: [
 			"one statement",
@@ -129,8 +128,6 @@ export const twoSerializableWritersOfDocumentsOfTheirOwnBothCommitTheirJudgesRea
  * (rule-log.fixtures.ts runEntry), at one, ten and a hundred rows, on a fresh log and after ten thousand transactions.
  * The arm row each transaction inserted, moved and deleted beside its delta row cost it five writes and 25 pages of the
  * log, 30 after ten thousand transactions (lane JUDGEENTRY, main d7d621ac).
- *
- * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
 export const aTransactionOfOneCaptureEntersTheJudgeAtItsBoundAtAnyHistory = property.exhaust(
 	finite(entryGen),

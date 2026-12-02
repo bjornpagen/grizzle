@@ -21,6 +21,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
+import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
@@ -54,14 +55,12 @@ import {
 /**
  * A write of large bytes values refuses a member past the message from its lengths alone, allocating none of it, and
  * copies a member that fits once.
- *
- * Budget: 8 runs and 12 steered cases, what its suite stated before it became a property
- * (test/unit/write/bytes-memory.test.ts:90 at 8cad5bce, its runs and its coverage's cases).
+
  */
 export const aWriteOfLargeBytesValuesRefusesAMemberPastTheMessageFromItsLengthsAloneAllocatingNoneOfItAndCopiesAMemberThatFitsOnce =
-	property.explore(cases, {
+	property.exhaust(finite(cases), {
+		box: "one bytes column of 1 to 20 facts, or two of 1 to 10",
 		needs: { valueNeed },
-		budget: { floor: 2, steered: 12 },
 		situations: [
 			"a member refused from its lengths",
 			"a member bound",

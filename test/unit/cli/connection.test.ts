@@ -29,7 +29,7 @@
  */
 import { assert, lacksText } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { element } from "@bjornpagen/testing/gen"
+import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, FileSystem, Record as Rec, Redacted } from "effect"
 import { startupVariableNames } from "#adapter/connection/environment.ts"
@@ -259,17 +259,15 @@ export const theConfigurationsConnectionReadsItsCaThroughTheCommandLinesFileSyst
  * The migration's process environment, generated refuses at stage environment exactly the environments that set
  * PGREPLICATION, naming it, and admits one that sets PGOPTIONS, which reaches no owner's session: each sets its own
  * options, generic plans (physical/ddl/startup.ts ownerStartupOptions).
- *
- * Budget: its suite's count before the conversion (unit/cli/owner-environment: 100 independent cases and 0 steered,
- * Vitest at grizzle 4ca3036a).
  */
 export const theMigrationsProcessEnvironmentGeneratedRefusesAtStageEnvironmentExactlyTheEnvironmentsThatSetPGREPLICATION =
-	property.explore(
-		(source): OwnerEnvironment => ({
+	property.exhaust(
+		finite((source): OwnerEnvironment => ({
 			PGOPTIONS: source.draw(variableGen),
 			PGREPLICATION: source.draw(variableGen)
-		}),
+		})),
 		{
+			box: "each value of PGOPTIONS beside each of PGREPLICATION",
 			needs: {},
 			situations: [
 				"refused PGREPLICATION",
@@ -317,7 +315,6 @@ export const theMigrationsProcessEnvironmentGeneratedRefusesAtStageEnvironmentEx
 				kind: "specification",
 				name: "an environment that sets PGREPLICATION to a text is refused, its value never quoted, and PGOPTIONS admitted"
 			},
-			budget: { floor: 25, steered: 0 },
 			kept: [],
 			kills: [
 				{

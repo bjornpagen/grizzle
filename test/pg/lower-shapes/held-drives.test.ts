@@ -32,6 +32,7 @@
  * Features: each form of the call's rows; each pg_class state.
  */
 import type { Reached } from "@bjornpagen/testing/features"
+import { finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { type HeldFeature, heldGen, runHeld } from "#test/pg/lower-shapes/held-drives.fixtures.ts"
@@ -41,10 +42,9 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 /**
  * A write reading the call's rows reads the same rows of every learner relation however many learners stand beside
  * them, in every pg_class state: each relation the rows bind on a key is read per row at their values.
- *
- * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
-export const aHeldSetsRowsDriveEveryStoredReadTheyBindOnAKey = property.explore(heldGen, {
+export const aHeldSetsRowsDriveEveryStoredReadTheyBindOnAKey = property.exhaust(finite(heldGen), {
+	box: "each form, over each state of pg_class",
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
 	situations: [
 		"the relation input",

@@ -8,16 +8,17 @@ import {
 	codePoint,
 	constant,
 	element,
+	finite,
 	type Gen,
 	int,
 	map,
 	shuffled,
 	type Size,
+	steeredAt,
 	string,
 	subarray,
 	weighted,
-	type Weighted,
-	steeredAt
+	type Weighted
 } from "@bjornpagen/testing/gen"
 import { matching } from "@bjornpagen/testing/pattern"
 import { regex } from "arkregex"
@@ -785,42 +786,15 @@ export type ProofFeature =
 	| "a record proved, each statement by its digest"
 	| "a placeholder kept by its text"
 
-/** The situations of a draft's proof, each reached by its aim in proofSpace on every draw. */
+/** The situations of a draft's proof, each reached by a case of proofSpace. */
 export const proofSituations: Arr.NonEmptyReadonlyArray<ProofFeature> = [
 	...recordMisses,
 	"a record proved, each statement by its digest",
 	"a placeholder kept by its text"
 ]
 
-/** A draft's files, with a loss where `loss` draws true, and no miss planted: its record proved, each statement of it
- * that holds no placeholder by its digest, the one that holds one by its text (draftedOf). */
-const unplantedGen: Gen<ProofCase> = map(boolean, (loss) => ({
-	files: draftedOf(loss),
-	miss: Option.none()
-}))
-
-/**
- * proofCaseGen aimed at each situation: a draft holding a loss, its loss's statement planted again; a draft holding a
- * confirmed group, as every draft does, its first statement planted again; and a draft planted with none.
- */
-export const proofSpace = aimed(proofCaseGen, {
-	"a loss written as another statement": constant<ProofCase>({
-		files: defined(
-			missed(draftedOf(true), "a loss written as another statement"),
-			"a draft with a loss"
-		),
-		miss: Option.some("a loss written as another statement")
-	}),
-	"a confirmed statement written twice": map(boolean, (loss): ProofCase => ({
-		files: defined(
-			missed(draftedOf(loss), "a confirmed statement written twice"),
-			"a draft's confirmed group"
-		),
-		miss: Option.some("a confirmed statement written twice")
-	})),
-	"a record proved, each statement by its digest": unplantedGen,
-	"a placeholder kept by its text": unplantedGen
-})
+/** Every draft's files proofCaseGen draws, a near miss of each kind planted or none. */
+export const proofSpace = finite(proofCaseGen)
 
 /** A drafted meta of a record: its other fields fixed, as no reader of its record reads them. */
 export const draftedMetaOf = (files: ReadonlyArray<MetaFile>): MigrationMeta => ({

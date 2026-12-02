@@ -17,6 +17,7 @@
  */
 
 import { type Reached } from "@bjornpagen/testing/features"
+import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { succeeded } from "#test/support/assert.ts"
@@ -32,11 +33,12 @@ type PersistentTextFeature = `a ${Site} over ${TextMap}`
 
 /**
  * A containment into a computed text, a generated cast into an undeclared text type and a pattern check over a computed
- * text install, each with every text domain it names and every library function it calls, for every text map. Each case compiles a fresh installation, so its budget is the runner's own 150
- * runs, which reach its 12 situations.
+ * text install, each with every text domain it names and every library function it calls, for every text map. Each case compiles a fresh
+ * installation.
  */
 export const aComputedTextALawReadsOrAPersistentExpressionCastsInstallsWithItsDomainsAndFunctions =
-	property.explore(persistentTextCaseGen, {
+	property.exhaust(finite(persistentTextCaseGen), {
+		box: "each operand, each text map, at each site",
 		needs: {},
 		situations: [
 			"a containment over collapse",

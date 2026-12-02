@@ -22,6 +22,7 @@ import { assert } from "@bjornpagen/testing/assert"
  * made, by its user and its level.
  */
 import type { Reached } from "@bjornpagen/testing/features"
+import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import {
@@ -32,63 +33,66 @@ import {
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /** One call makes no more pg_stat_statements entries, at any user and level, than its member's planned bound. */
-export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.explore(planGen, {
-	needs: { substrate: Substrate.fresh(baseSubstrate) },
-	situations: [
-		"a rule over a query judged",
-		"a refused write",
-		"a mutable fact put",
-		"a referenced row deleted",
-		"a stored join kept",
-		"a read"
-	] satisfies ReadonlyArray<Reached<PlannedFeature>>,
-	check:
-		({ substrate }, c: Case<PlannedFeature>) =>
-		(s) =>
-			Effect.provideServiceEffect(
-				Effect.scoped(
-					Effect.gen(function* () {
-						const calls = yield* measured(s, c.note)
-						for (const call of calls) {
-							const bound = call.bound
-							assert.ok(
-								bound.kind === "bounded",
-								`${call.program} is bounded: ${Formatter.format(bound)}`
-							)
-							const made = Arr.reduce([...call.entries.values()], 0, (sum, n) => sum + n)
-							assert.ok(
-								made <= bound.queries,
-								`${call.program} made ${String(made)} entries past its bound ${String(bound.queries)}: ${Arr.join(call.texts, "; ")}`
-							)
-							for (const user of ["login", "role", "owner"] as const) {
-								for (const level of ["top", "nested"] as const) {
-									const at = call.entries.get(`${user} ${level}`) ?? 0
-									assert.ok(
-										at <= bound.by[user][level],
-										`${call.program} made ${String(at)} entries as the ${user} at the ${level} level, past its bound ${String(bound.by[user][level])}: ${Arr.join(call.texts, "; ")}`
-									)
+export const aCallMakesNoMoreStatementEntriesThanItsPlannedBound = property.exhaust(
+	finite(planGen),
+	{
+		box: "one to three members, each mutable or not and every one past the first a child or not, with no join or a join checked or not",
+		needs: { substrate: Substrate.fresh(baseSubstrate) },
+		situations: [
+			"a rule over a query judged",
+			"a refused write",
+			"a mutable fact put",
+			"a referenced row deleted",
+			"a stored join kept",
+			"a read"
+		] satisfies ReadonlyArray<Reached<PlannedFeature>>,
+		check:
+			({ substrate }, c: Case<PlannedFeature>) =>
+			(s) =>
+				Effect.provideServiceEffect(
+					Effect.scoped(
+						Effect.gen(function* () {
+							const calls = yield* measured(s, c.note)
+							for (const call of calls) {
+								const bound = call.bound
+								assert.ok(
+									bound.kind === "bounded",
+									`${call.program} is bounded: ${Formatter.format(bound)}`
+								)
+								const made = Arr.reduce([...call.entries.values()], 0, (sum, n) => sum + n)
+								assert.ok(
+									made <= bound.queries,
+									`${call.program} made ${String(made)} entries past its bound ${String(bound.queries)}: ${Arr.join(call.texts, "; ")}`
+								)
+								for (const user of ["login", "role", "owner"] as const) {
+									for (const level of ["top", "nested"] as const) {
+										const at = call.entries.get(`${user} ${level}`) ?? 0
+										assert.ok(
+											at <= bound.by[user][level],
+											`${call.program} made ${String(at)} entries as the ${user} at the ${level} level, past its bound ${String(bound.by[user][level])}: ${Arr.join(call.texts, "; ")}`
+										)
+									}
 								}
 							}
-						}
-					})
+						})
+					),
+					Substrate,
+					Effect.map(substrate, (taken) => taken.substrate)
 				),
-				Substrate,
-				Effect.map(substrate, (taken) => taken.substrate)
-			),
-	oracle: {
-		kind: "postgresql",
-		name: "pg_stat_statements, track all and track_planning on, every entry of the case's database one call on a brand-new backend made after its reset, by user and level"
-	},
-	budget: { floor: 2, steered: 8 },
-	show: Formatter.format,
-	kept: [],
-	kills: [
-		{
-			file: "packages/engine/src/physical/planned/graph.ts",
-			original: "\t\t\t\twalked: walkBody(fn, event, shape.table)\n",
-			replacement:
-				'\t\t\t\twalked:\n\t\t\t\t\tshape.kind === "capture"\n\t\t\t\t\t\t? { ...walkBody(fn, event, shape.table), identities: [], raises: [] }\n\t\t\t\t\t\t: walkBody(fn, event, shape.table)\n',
-			why: "The rule judge's captures plan nothing: every capture's query of the rows its statement wrote, its log of them and its move of the arm, leaves the count, and a write of a captured table makes more entries as the installation's owner than its bound."
-		}
-	]
-})
+		oracle: {
+			kind: "postgresql",
+			name: "pg_stat_statements, track all and track_planning on, every entry of the case's database one call on a brand-new backend made after its reset, by user and level"
+		},
+		show: Formatter.format,
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/physical/planned/graph.ts",
+				original: "\t\t\t\twalked: walkBody(fn, event, shape.table)\n",
+				replacement:
+					'\t\t\t\twalked:\n\t\t\t\t\tshape.kind === "capture"\n\t\t\t\t\t\t? { ...walkBody(fn, event, shape.table), identities: [], raises: [] }\n\t\t\t\t\t\t: walkBody(fn, event, shape.table)\n',
+				why: "The rule judge's captures plan nothing: every capture's query of the rows its statement wrote, its log of them and its move of the arm, leaves the count, and a write of a captured table makes more entries as the installation's owner than its bound."
+			}
+		]
+	}
+)

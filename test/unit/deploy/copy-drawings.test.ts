@@ -6,6 +6,7 @@
  * layer, each one sorted stream of the axis's rows carrying every copy of its layer, where it held one a copy.
  */
 
+import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
@@ -15,10 +16,18 @@ import {
 	notesOf
 } from "#test/unit/deploy/copy-drawings.fixtures.ts"
 
-/** Copies along one axis cost one drawing a layer: K copies that read no copy among them one drawing of the axis's rows, a chain one a link. Its rotating stream runs 60 cases, its count when it was written; its space is aimed at each of its situations (drawingsSpace), so its steered phase is one case per situation, derived. */
-export const copiesAlongOneAxisCostOneDrawingALayer = property.explore(drawingsSpace, {
+/** Copies along one axis cost one drawing a layer: K copies that read no copy among them one drawing of the axis's rows, a chain one a link. */
+export const copiesAlongOneAxisCostOneDrawingALayer = property.exhaust(drawingsSpace, {
+	box: "a counted, ordered or tree axis, and one to three copies, each of a target no copy before it reads",
 	needs: {},
-	budget: { floor: 15 },
+	situations: [
+		"counted",
+		"ordered",
+		"tree",
+		"one copy",
+		"several copies of one layer",
+		"a chain"
+	] satisfies ReadonlyArray<Reached<DrawingsFeature>>,
 	check: (_, c: Case<DrawingsFeature>) => (drawingsCase) =>
 		Effect.sync(() => {
 			c.noteAll(notesOf(drawingsCase))
