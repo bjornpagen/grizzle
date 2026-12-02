@@ -1197,7 +1197,8 @@ const writtenByForm = (by: WrittenBy): FormOf<never> => {
 						fields: fields(d.fields),
 						with: d.with.map((o) => ({ relation: o.relation, fields: fields(o.fields) }))
 					}
-		)
+		),
+		grouped: by.grouped.map((g) => ({ relation: g.relation, fields: g.fields, columns: g.columns }))
 	}
 }
 
