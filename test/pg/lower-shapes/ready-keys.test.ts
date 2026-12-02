@@ -241,8 +241,8 @@ export const aSignedInLearnersReadsOverLiveViewsReadItsOwnRowsAlone = property.e
 		{
 			file: "packages/engine/src/lower/shapes/share/keys.ts",
 			original:
-				"\t\t\t\t\tif (restrictedByValues(q.source) || (held && unitAtValues(region, q))) {\n",
-			replacement: "\t\t\t\t\tif (restrictedByValues(q.source) || held) {\n",
+				"\t\t\t\t\tif (valuesBind(q.source, columns, this.#fixed) || (held && unitAtValues(region, q))) {\n",
+			replacement: "\t\t\t\t\tif (valuesBind(q.source, columns, this.#fixed) || held) {\n",
 			why: "A constant on a column no key leads with seeds a key set as the claims do: the open sittings' status is derived at every learner's assignments of the test, the key set of the test's assignments alone, where the claims' Clerk user's own reach one."
 		},
 		{

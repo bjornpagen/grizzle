@@ -66,6 +66,8 @@ const unitTables: ReadonlySet<string> = new Set(["session", "visit", "mark"])
  * - `negated`: an insert of the projected rows where Visit holds none, Visit read under NOT EXISTS at their columns;
  * - `shared`: an insert of Mark from two rules, each reading one query of every visit at the child, a node both read;
  * - `unioned`: a read-back of Visit at the rows of a union both arms of which project the parameter;
+ * - `pooled`: a read-back of every child's visits and sessions, a union no arm of which reads the parameter, read by two
+ *   rules each filtering it at the parameter, a node two readers read, whose arms only the pass binds;
  * - `held`: the shared query of every visit read at the child by one rule filtering it at the parameter and by another
  *   joining it to the child's sessions, a query that holds its child at the parameter by its filter and so at the
  *   child's own refined text, where the filter spells it as plain text;
@@ -78,6 +80,7 @@ export type Program =
 	| "negated"
 	| "shared"
 	| "unioned"
+	| "pooled"
 	| "held"
 	| "ranked"
 	| "delta"
@@ -88,6 +91,7 @@ export const programGen: Gen<Program> = element<Program>([
 	"negated",
 	"shared",
 	"unioned",
+	"pooled",
 	"held",
 	"ranked",
 	"delta"
@@ -114,6 +118,17 @@ const either = query(Ledger)
 	.rule((r) => {
 		const child = r.param("child", Child)
 		const { stage } = v(l.Session, "s")
+		return r.match(l.Session, { child, stage }).find({ child, stage, path: stage })
+	})
+
+/** Every child's visits and sessions' first paths, a union no arm of which reads a parameter. */
+const anyVisit = query(Ledger)
+	.rule((r) => {
+		const { child, stage, path } = v(l.Visit, "x")
+		return r.match(l.Visit, { child, stage, path }).find({ child, stage, path })
+	})
+	.rule((r) => {
+		const { child, stage } = v(l.Session, "s")
 		return r.match(l.Session, { child, stage }).find({ child, stage, path: stage })
 	})
 
@@ -246,6 +261,28 @@ const changeOf = (program: Program) => {
 							.match(l.Visit, { child, stage, path })
 							.find({ child, stage, path })
 					})
+				)
+		case "pooled":
+			return ChangeSet.empty(Ledger)
+				.insert(l.Visit, due)
+				.read("again", () =>
+					query(Ledger)
+						.rule((r) => {
+							const { child, stage, path } = v(anyVisit, "a")
+							return r
+								.match(anyVisit, { child, stage, path })
+								.where(r.eq(child, r.param("child", Child)))
+								.find({ child, stage, path })
+						})
+						.rule((r) => {
+							const { child, stage } = v(l.Session, "s")
+							const { path } = v(anyVisit, "a")
+							return r
+								.match(l.Session, { child, stage })
+								.match(anyVisit, { child, stage, path })
+								.where(r.eq(child, r.param("child", Child)))
+								.find({ child, stage, path: stage })
+						})
 				)
 		case "delta":
 			return ChangeSet.empty(Ledger)
@@ -414,24 +451,169 @@ const sourcesOf = (
 	return { sources, on }
 }
 
+type Derived = Extract<FromSource, { readonly kind: "derived" }>
+
+/** Whether an OFFSET is none or the literal 0, which keeps every row. */
+const keepsEveryRow = (offset: Expr | undefined): boolean =>
+	offset === undefined ||
+	(offset.kind === "literal" && offset.value.kind === "int" && offset.value.value === 0n)
+
 /**
- * The stored reads of a unit relation in `core` whose key `child` no condition of the core equates with the parameter
- * `child` where it stands: each a description of the read. A write's probe binds its key in its own `by`.
+ * The cores a query's rows come through, each row one core's: its body's core, such a query's, or each arm's of a UNION
+ * every arm of which is such, through no LIMIT and no OFFSET but 0; none through an INTERSECT, an EXCEPT, a LIMIT or
+ * another OFFSET, which keep or drop a row by others (the borrow checker's filtersThrough, program/isolation/extract.ts).
+ */
+const coresThrough = (q: OperandSelect): ReadonlyArray<SelectCore> | undefined =>
+	q.limit === undefined && keepsEveryRow(q.offset) ? bodyCores(q.body) : undefined
+
+const bodyCores = (body: OperandBody): ReadonlyArray<SelectCore> | undefined => {
+	switch (body.kind) {
+		case "core":
+			return [body]
+		case "select":
+			return coresThrough(body)
+		case "setOp": {
+			if (body.op !== "UNION" && body.op !== "UNION ALL") {
+				return undefined
+			}
+			const arms = Arr.map(body.arms, (arm) => (arm.kind === "core" ? [arm] : coresThrough(arm)))
+			return Arr.every(arms, (a) => a !== undefined) ? Arr.flatten(arms) : undefined
+		}
+	}
+}
+
+/**
+ * Whether a core keeps each row of its sources its conditions keep as one row of its own, or as one with every other of
+ * the same values (DISTINCT): no GROUP BY, HAVING or DISTINCT ON, and each target a column, a placeholder or a literal
+ * through casts, so a condition over its rows is a condition over its sources' (the borrow checker's coreFiltered,
+ * narrowed to targets that compute nothing).
+ */
+const keepsRows = (core: SelectCore): boolean =>
+	core.groupBy.length === 0 &&
+	core.having === undefined &&
+	typeof core.distinct === "boolean" &&
+	Arr.every(core.targets, (t) => {
+		const u = uncast(t.expr)
+		return u.kind === "column" || u.kind === "param" || u.kind === "literal"
+	})
+
+/** The conditions a core states of the sources it joins inner or crosswise: its WHERE's and each inner join's ON's. */
+const innerConditionsOf = (core: SelectCore): ReadonlyArray<Expr> => [
+	...conjunctsOf(core.where),
+	...Arr.flatMap(core.from, (item) =>
+		item.kind === "joins"
+			? Arr.flatMap(item.steps, (s) => (s.kind === "on" ? conjunctsOf(s.on) : []))
+			: []
+	)
+]
+
+/**
+ * The equalities of `conditions` over a derived table's columns, carried into one core its rows come through
+ * (coresThrough, keepsRows): each `x = y` exactly one side of which is a column of the derived table whose target at
+ * its place in `core` is a column through casts, that side read as that column and the other kept, as the borrow checker
+ * keys a read (program/isolation/extract.ts pushedInto).
+ */
+const carriedInto = (
+	source: Derived,
+	core: SelectCore,
+	conditions: ReadonlyArray<Expr>
+): ReadonlyArray<Expr> => {
+	if (!keepsRows(core)) {
+		return []
+	}
+	const names = selectColumns(source.query)
+	const lineage = (e: Expr): Expr | undefined => {
+		if (e.kind !== "column" || e.table !== source.alias) {
+			return undefined
+		}
+		const target: Target | undefined = core.targets[names.indexOf(e.column)]
+		const value = target === undefined ? undefined : uncast(target.expr)
+		return value?.kind === "column" ? value : undefined
+	}
+	return Arr.flatMap(conditions, (c): ReadonlyArray<Expr> => {
+		if (c.kind !== "binary" || c.op !== "=") {
+			return []
+		}
+		const left = lineage(c.left)
+		const right = lineage(c.right)
+		if (left !== undefined && right === undefined) {
+			return [{ ...c, left }]
+		}
+		return right !== undefined && left === undefined ? [{ ...c, right }] : []
+	})
+}
+
+/**
+ * The conditions each core of a statement is read under beyond its own: those of the core a derived table stands in,
+ * its own and those carried into it, carried into each core the derived table's rows come through (carriedInto), level
+ * by level, a UNION's every arm among them, as the borrow checker keys each read beneath a filter; none into a core
+ * read from more than one place, beneath a LEFT JOIN, or anywhere but a FROM list.
+ */
+const carriedOf = (statement: SqlStatement): ((core: SelectCore) => ReadonlyArray<Expr>) => {
+	const readers = new Map<
+		SelectCore,
+		Array<{ readonly reader: SelectCore; readonly source: Derived }>
+	>()
+	transformStatement(statement, {
+		...identityHooks,
+		core: (core, original) => {
+			const joined = Arr.flatMap(original.from, (item): ReadonlyArray<FromSource> =>
+				item.kind === "joins"
+					? [item.first, ...Arr.flatMap(item.steps, (s) => (s.kind === "left" ? [] : [s.source]))]
+					: [item]
+			)
+			for (const source of joined) {
+				if (source.kind === "derived") {
+					for (const inner of coresThrough(source.query) ?? []) {
+						readers.getOrInsertComputed(inner, () => []).push({ reader: original, source })
+					}
+				}
+			}
+			return core
+		}
+	})
+	const known = new Map<SelectCore, ReadonlyArray<Expr>>()
+	const carried = (core: SelectCore): ReadonlyArray<Expr> => {
+		const found = known.get(core)
+		if (found !== undefined) {
+			return found
+		}
+		const [one, ...more] = readers.get(core) ?? []
+		const out =
+			one === undefined || more.length > 0
+				? []
+				: carriedInto(one.source, core, [...innerConditionsOf(one.reader), ...carried(one.reader)])
+		known.set(core, out)
+		return out
+	}
+	return carried
+}
+
+/**
+ * The stored reads of a unit relation in `core` whose key `child` no condition of the core, its own or one its reader
+ * carries into it (carriedOf), equates with the parameter `child` where it stands: each a description of the read. A
+ * write's probe binds its key in its own `by`.
  */
 const unboundIn = (
 	core: SelectCore,
-	slots: ReadonlyArray<WriteParamSlot>
+	slots: ReadonlyArray<WriteParamSlot>,
+	carried: ReadonlyArray<Expr>
 ): ReadonlyArray<string> => {
 	if (scanOf(core) !== undefined || renames(core)) {
 		return []
 	}
 	const { sources, on } = sourcesOf(core.from)
-	const conditions = [...conjunctsOf(core.where), ...Arr.flatMap(on, (c) => conjunctsOf(c))]
+	const conditions = [
+		...conjunctsOf(core.where),
+		...Arr.flatMap(on, (c) => conjunctsOf(c)),
+		...carried
+	]
 	return Arr.flatMap(sources, (source) => {
 		if (source.kind === "probe") {
-			const by = Arr.findFirst(source.by.columns, (c) => c.key.kind === "column" && c.key.column === "child").pipe(
-				Option.getOrUndefined
-			)
+			const by = Arr.findFirst(
+				source.by.columns,
+				(c) => c.key.kind === "column" && c.key.column === "child"
+			).pipe(Option.getOrUndefined)
 			return unitTables.has(source.table.name) && (by === undefined || !childParam(by.value, slots))
 				? [
 						`a probe of ${source.table.name} at ${by === undefined ? "no child" : "a child no parameter spells"}`
@@ -538,15 +720,16 @@ const carries = (e: Expr, defined: Defined, slots: ReadonlyArray<WriteParamSlot>
 
 /**
  * Every place a statement reads or writes a unit relation without the parameter `child` at its key (the oracle): each
- * stored read whose core spells no `child = $child` (unboundIn), and each INSERT into one with ON CONFLICT whose child
- * value carries no parameter (carries).
+ * stored read whose core spells no `child = $child`, of its own or carried into it from the core above (unboundIn), and
+ * each INSERT into one with ON CONFLICT whose child value carries no parameter (carries).
  */
 export const unboundOf = (sent: Sent): ReadonlyArray<string> => {
 	const found: Array<string> = []
+	const carried = carriedOf(sent.ast)
 	transformStatement(sent.ast, {
 		...identityHooks,
-		core: (core) => {
-			for (const read of unboundIn(core, sent.slots)) {
+		core: (core, original) => {
+			for (const read of unboundIn(original, sent.slots, carried(original))) {
 				found.push(read)
 			}
 			return core

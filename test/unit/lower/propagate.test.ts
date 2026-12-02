@@ -4,14 +4,16 @@
  * child first, a refined text as edullm's learner is, which a filter of the parameter spells as plain text, and a box
  * of ChangeSets whose every read and write of one is at the parameter `child`, which reaches the read only through a
  * column that carries it, a query's projection of the parameter, a filter above the join a write navigates, a union
- * whose every arm projects it, a take correlated with a projected row, a node two readers read at it, one of them
- * through a source a filter holds at it, or a delta the change added (its producer, the delta's insert). Each program
+ * whose every arm projects it, a union no arm of which reads it that two readers read at it, a take correlated with a
+ * projected row, a node two readers read at it, one of them through a source a filter holds at it, or a delta the
+ * change added (its producer, the delta's insert). Each program
  * compiles as a reality write at READ COMMITTED, its write statements in every form and its read-backs.
  *
  * Oracle: specification, read off each statement's AST apart from the compiler (propagate.fixtures.ts unboundOf): every
  * stored read of a unit relation stands in a core whose conditions spell `child = $child`, the placeholder itself
- * through casts, and every INSERT into one with ON CONFLICT takes its child from the placeholder, through its own CTEs,
- * as the borrow checker reads both (program/isolation/extract.ts).
+ * through casts, its own or an equality of the core above a derived table carried into each core the table's rows come
+ * through, a UNION's every arm among them, and every INSERT into one with ON CONFLICT takes its child from the
+ * placeholder, through its own CTEs, as the borrow checker reads both (program/isolation/extract.ts pushedInto).
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -67,7 +69,14 @@ export const everyKeyAProgramFixesAtItsParameterIsBoundToItWhereItsStoredRelatio
 				replacement: "\t\t\t\treturn o\n",
 				why: "No occurrence of a stored relation fixes the key its region holds at the parameter: the read-back joins Visit to the projected rows by the column of their CTE, which binds nothing."
 			},
-
+			{
+				file: "packages/engine/src/lower/optimize/propagate/index.ts",
+				original:
+					'\t\tcase "OrderedResult":\n\t\tcase "Union":\n\t\tcase "Intersect":\n\t\tcase "Difference":\n\t\t\treturn edgesOf(node)\n\t\t\t\t.filter((e) => e === input)\n\t\t\t\t.map(() => kept)\n',
+				replacement:
+					'\t\tcase "OrderedResult":\n\t\tcase "Intersect":\n\t\tcase "Difference":\n\t\t\treturn edgesOf(node)\n\t\t\t\t.filter((e) => e === input)\n\t\t\t\t.map(() => kept)\n\t\tcase "Union":\n\t\t\treturn edgesOf(node)\n\t\t\t\t.filter((e) => e === input)\n\t\t\t\t.map(() => none)\n',
+				why: "A union's arm is kept at nothing its readers keep the union at: the pooled read-back's union of every child's visits and sessions, which both its rules read at the parameter, reads Visit and Session at the keys of the rows its readers read it at, a column of their CTE, where each arm read them at the placeholder; no condition of the arm's core or of one above it spells the parameter, and the oracle finds each arm unbound."
+			},
 			{
 				file: "packages/engine/src/write/frontend/compile.ts",
 				original:

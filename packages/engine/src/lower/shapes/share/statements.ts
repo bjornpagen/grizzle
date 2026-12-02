@@ -34,6 +34,7 @@ import {
 import { feedbackReadsOf, nodeGraph } from "#compiler/lower/optimize/demand/editor.ts"
 import { type KeyedRead, KeyedLowering, type KeyScope } from "#compiler/lower/shapes/share/keyed.ts"
 import {
+	beyondValues,
 	computedAt,
 	type FixedOf,
 	KeyAnalysis,
@@ -489,9 +490,10 @@ export const planStatementShares = (
 
 /**
  * The carried sub-queries of a single statement, each held at the keys every read of its copies reads them at
- * (keys.ts KeyAnalysis over the program's DAG, its roots whole: magic sets) where no value of the statement restricts it, every read restricts it,
- * and no cycle closes (keyedOrder): computed once at its key set's rows, a union's each arm at them, a fold's below its
- * aggregate, a join's LATERAL per key into it (keyed.ts KeyedLowering body); and each join no value of the
+ * (keys.ts KeyAnalysis over the program's DAG, its roots whole: magic sets) where its reads key it at a column the
+ * statement's values leave free (keys.ts beyondValues), every read restricts it, and no cycle closes (keyedOrder):
+ * computed once at its key set's rows, a union's each arm at them, a fold's below its aggregate, a join's LATERAL per
+ * key into it (keyed.ts KeyedLowering body); and each join no value of the
  * statement restricts (ShareIndex restrictable) that the statements read twice or more, its copies one share key's,
  * carried so at its keys, where each read restated it whole; one no read restricts stays inline at each. Each is
  * filled past every carried sub-query its computation reads, its key set's among them. metis's assign derived the
@@ -545,9 +547,11 @@ const keyedShares = (
 		(node) => index.inputs(node),
 		shares.map((share) => ({
 			copies: share.copies,
-			keys: restrictedByValues(share.node)
-				? wholeKeys
-				: computedAt(share.node, analysis.keysOfAll(share.copies)),
+			keys: beyondValues(
+				share.copies,
+				computedAt(share.node, analysis.keysOfAll(share.copies)),
+				fixed
+			),
 			height: share.height
 		}))
 	)

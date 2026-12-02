@@ -8,7 +8,7 @@ import {
 import type { FixedFacts } from "#compiler/analysis/physical/props.ts"
 import { outerOf } from "#compiler/analysis/physical/rules.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
-import { exprClosure, type ScalarExpr } from "#compiler/ir/expr.ts"
+import { exprClosure, readsNoRelation, type ScalarExpr } from "#compiler/ir/expr.ts"
 import { Fold } from "#compiler/ir/fold.ts"
 import {
 	edgesOf,
@@ -636,16 +636,18 @@ export class KeyAnalysis {
 			reach({ seed: true, atom: { kind: "outer", node: row.node, bindings: row.bindings } })
 		}
 		/**
-		 * The occurrences a constant of the statement's holds at no key and no unit (share/sites.ts unitAtValues), each its
-		 * seed and its step where an index reads it at keys: a seed only where nothing the statement fixes tighter reaches
-		 * the read's variables, else a step read at the slots an atom before it binds, its constants beside them.
+		 * The occurrences a constant of the statement's holds at no key and no unit (share/sites.ts unitAtValues), or whose
+		 * source the statement's values restrict (cte-policy restrictedByValues) at some column the region reads it at but
+		 * not at every one (valuesBind), each its seed and its step where an index reads it at keys: a seed only where
+		 * nothing the statement fixes tighter reaches the read's variables, else a step read at the slots an atom before it
+		 * binds, its constants beside them.
 		 */
 		const loose: Array<{ readonly seed: Candidate; readonly step: Candidate | undefined }> = []
 		/**
 		 * Each other occurrence as the atoms the key source reads for it: its source where it reads no outer row, or a
-		 * correlated one decorrelated (#decorrelated); a seed where what the statement fixes restricts it, its rows a
-		 * set the statement's values restrict or a stored relation's at a key or a unit its constants bind (`loose` for
-		 * any other a constant holds).
+		 * correlated one decorrelated (#decorrelated); a seed where what the statement fixes restricts it, its rows at every
+		 * column the region reads it at values the statement's bind (valuesBind) or a stored relation's at a key or a unit
+		 * its constants bind (`loose` for any other the statement's values restrict).
 		 */
 		const pending = new Set(
 			region.occurrences.flatMap((q): ReadonlyArray<Candidate> => {
@@ -655,15 +657,16 @@ export class KeyAnalysis {
 				if (readable(q)) {
 					const atom = readOf(q)
 					const slots = atom.bindings.map((b) => b.slot)
+					const columns = atom.bindings.map((b) => b.column)
 					const held = q.constants.some((c) => statementValue(c.expr))
 					/** A source no index reads at keys (#lookup), a fold, a union or a computed node among them, is no step. */
 					const step = this.#lookups.readByLookup(q.source)
 						? { slots, seeds: [], steps: [atom] }
 						: undefined
-					if (restrictedByValues(q.source) || (held && unitAtValues(region, q))) {
+					if (valuesBind(q.source, columns, this.#fixed) || (held && unitAtValues(region, q))) {
 						return [{ slots, seeds: [atom], steps: [] }]
 					}
-					if (held) {
+					if (held || restrictedByValues(q.source)) {
 						loose.push({ seed: { slots, seeds: [atom], steps: [] }, step })
 					}
 					return step === undefined ? [] : [step]
@@ -1085,6 +1088,162 @@ export class Lookups {
 		return lookup
 	}
 }
+
+/** Each node's columns the statement's values bind (boundByValues), per reading of what its columns are fixed to. */
+const boundColumns = new WeakMap<FixedOf, WeakMap<RelNode, ReadonlySet<string>>>()
+
+/**
+ * The columns of a node the statement's own values bind, each row of the node holding at them a value the statement
+ * fixes or a row of a set the call passes in: what its columns are fixed to per evaluation where that is a parameter, a
+ * literal or a computation over them and no outer row (PhysicalProps fixed); every column of a set the call passes in or
+ * a closed relation; a region's variables a constant of the statement's, a correlation to one or a bound column of an
+ * occurrence's source binds, through each stored relation they bind at one of its declared keys, its row then one per
+ * bound key and its every column bound; a projection's columns that copy a bound one; a fold's bound grouping columns;
+ * a union's every arm binds; and through a node that keeps its input's rows, its input's, a semi-join's left columns too
+ * whose right columns are, an intersection's either side's. A stored relation read whole, a recursion and a call bind
+ * none.
+ */
+export const boundByValues = (node: RelNode, fixed: FixedOf): ReadonlySet<string> => {
+	const known = boundColumns.getOrInsertComputed(fixed, () => new WeakMap())
+	const held = known.get(node)
+	if (held !== undefined) {
+		return held
+	}
+	const own = [...fixed(node)].flatMap(([column, facts]) =>
+		facts.some((f) => f.fixed.kind !== "outer" && f.just.outer.length === 0) ? [column] : []
+	)
+	const bound = new Set([...own, ...structurallyBound(node, (n) => boundByValues(n, fixed))])
+	known.set(node, bound)
+	return bound
+}
+
+/** The columns of a node its own structure binds where `inner` binds its inputs' (boundByValues). */
+const structurallyBound = (
+	node: RelNode,
+	inner: (node: RelNode) => ReadonlySet<string>
+): ReadonlyArray<string> => {
+	switch (node.kind) {
+		case "InputSet":
+		case "Delta":
+		case "Context":
+		case "Closed":
+			return node.heading.map((c) => c.name)
+		case "MatchRegion": {
+			const classOf = regionVarClasses(node)
+			const bound = new Set(
+				node.correlated.flatMap((c) => (readsNoRelation(c.expr) ? [classOf(c.var)] : []))
+			)
+			for (const o of node.occurrences) {
+				const source = inner(o.source)
+				for (const b of o.bindings) {
+					if (source.has(b.column)) {
+						bound.add(classOf(b.var))
+					}
+				}
+			}
+			const boundAt = (o: Occurrence, column: string): boolean =>
+				o.constants.some((c) => c.column === column && readsNoRelation(c.expr)) ||
+				o.bindings.some((b) => b.column === column && bound.has(classOf(b.var)))
+			for (let grew = true; grew;) {
+				grew = false
+				for (const o of node.occurrences) {
+					const base = o.source
+					if (
+						base.kind === "Base" &&
+						[base.primaryKey, ...base.keys].some((k) => k.every((c) => boundAt(o, c)))
+					) {
+						for (const b of o.bindings) {
+							if (!bound.has(classOf(b.var))) {
+								bound.add(classOf(b.var))
+								grew = true
+							}
+						}
+					}
+				}
+			}
+			return node.vars.flatMap((v) => (bound.has(classOf(v)) ? [v.name] : []))
+		}
+		case "ProjectSet": {
+			const input = inner(node.input)
+			return node.out.flatMap((c) =>
+				c.expr.kind === "column" &&
+				c.expr.column.node === node.input.id &&
+				input.has(c.expr.column.name)
+					? [c.name]
+					: []
+			)
+		}
+		case "Group":
+		case "OrderedSetAggregate": {
+			const input = inner(node.input)
+			return node.keys.filter((k) => input.has(k))
+		}
+		case "Union": {
+			const [first, ...rest] = mapNonEmpty(unionArms(node.groups), inner)
+			return [...first].filter((c) => rest.every((arm) => arm.has(c)))
+		}
+		case "Step":
+		case "Window":
+			return [...inner(node.input)]
+		case "SemiJoin": {
+			const right = inner(node.right)
+			return [...inner(node.left), ...node.on.flatMap((p) => (right.has(p.right) ? [p.left] : []))]
+		}
+		case "Intersect":
+			return [...inner(node.left), ...inner(node.right)]
+		case "AntiJoin":
+		case "Difference":
+			return [...inner(node.left)]
+		case "Filter":
+		case "Take":
+			return [...inner(node.input)]
+		case "OrderedResult":
+			return [...inner(node.input)]
+		case "Attach":
+			return [...inner(node.parent)]
+		case "Forbid":
+			return [...inner(node.violation)]
+		case "ApproximateNearest":
+		case "Base":
+		case "Call":
+		case "Produce":
+		case "Recursive":
+		case "SelfRef":
+			return []
+	}
+}
+
+/**
+ * Whether the statement's own values bind every one of `columns` of a node (boundByValues): its rows there are the
+ * values the statement fixes or a set's the call passes in, so the node computed once holds at those columns only the
+ * rows a read keyed at them reads, and a key set over them would restate its restriction. A node read at keys its
+ * restriction binds is computed whole, never at them (keyPlan, statements.ts keyedShares), and seeds a key source
+ * first (#crossing); one read at a column its restriction leaves free, a prefix every unit's rows share, holds every
+ * unit's rows there, which only its reads' keys narrow, however tightly its values restrict it elsewhere. Measured on
+ * PostgreSQL 19 (union-probe.test.ts): the latest attempts of a call's sessions, read at each session alone, held
+ * whole read 26 to 962 buffers as the attempts per session grew from 1 to 50, keyed 24 to 29; metis's answer read the
+ * parts ended at the call's stage, a join of PartEnd and TestSession its stage alone restricts, every learner's,
+ * carried whole for two reads that each read it at the call's own sitting, (child, stage).
+ */
+export const valuesBind = (
+	node: RelNode,
+	columns: ReadonlyArray<string>,
+	fixed: FixedOf
+): boolean => {
+	const bound = boundByValues(node, fixed)
+	return columns.length > 0 && columns.every((c) => bound.has(c))
+}
+
+/**
+ * The key set `copies` are computed at, whole where the statement's values bind every column of it in their restriction
+ * already (valuesBind), its reads keyed nowhere finer than that restriction.
+ */
+export const beyondValues = (
+	copies: ReadonlyArray<RelNode>,
+	keys: KeyRestriction,
+	fixed: FixedOf
+): KeyRestriction =>
+	keys.kind === "keys" && copies.some((c) => valuesBind(c, keys.columns, fixed)) ? whole : keys
 
 /**
  * Whether a key source restricts the node it keys: a slot a value of the statement's fixes, or a seed that reads one (a
@@ -1795,8 +1954,9 @@ export const keyedOrder = (
 /**
  * The key sets a statement computes its nodes at (KeyAnalysis over the statement's own `nodes`, each of `roots` at the
  * key set it is given): each sub-query it computes once (`once`, its copies, a CTE or a part) at its copies' key set,
- * and each union or fold it lowers in place, uncorrelated, at its own, where no value of the statement restricts it and
- * no cycle closes (keyedOrder); every other node whole. A fold is computed at its grouping keys alone (computedAt).
+ * and each union or fold it lowers in place, uncorrelated, at its own, where its reads key it at a column the
+ * statement's values leave free (beyondValues) and no cycle closes (keyedOrder); every other node whole. A fold is
+ * computed at its grouping keys alone (computedAt).
  */
 export const keyPlan = (statement: {
 	readonly nodes: ReadonlyArray<RelNode>
@@ -1883,18 +2043,17 @@ export const keyPlan = (statement: {
 			return {
 				copies,
 				keys:
-					first === undefined || copies.some(restrictedByValues) || overComputed(first)
+					first === undefined || overComputed(first)
 						? whole
-						: computedAt(first, analysis.keysOfAll(copies)),
+						: beyondValues(copies, computedAt(first, analysis.keysOfAll(copies)), statement.fixed),
 				height: copies.reduce((h, c) => Math.max(h, statement.height(c)), 0)
 			}
 		}),
 		...inPlace.map((node) => ({
 			copies: [node],
-			keys:
-				restrictedByValues(node) || overComputed(node)
-					? whole
-					: computedAt(node, analysis.keysOf(node)),
+			keys: overComputed(node)
+				? whole
+				: beyondValues([node], computedAt(node, analysis.keysOf(node)), statement.fixed),
 			height: statement.height(node)
 		}))
 	]

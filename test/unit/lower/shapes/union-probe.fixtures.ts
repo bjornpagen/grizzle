@@ -58,13 +58,16 @@ const sessions = { session: int4 } as const
 
 /**
  * How the case reads the outcomes in force: a write at the call's sessions, a relation parameter; a write of the outcomes
- * in force of the call's latest attempts, beside them, two reads the call's sessions restrict; a write beside every
- * stored attempt, which no value of the call restricts; or a workload's read beside every stored attempt.
+ * in force of the call's latest attempts, beside them, two reads the call's sessions restrict, the union at its
+ * sessions alone, read at each latest attempt; a write of the outcomes in force of those sessions, read at each session
+ * alone; a write beside every stored attempt, which no value of the call restricts; or a workload's read beside every
+ * stored attempt.
  */
 export type Joined =
 	| "written at the attempts opened at the call's value"
 	| "written at the call's sessions"
 	| "written at the call's latest attempts"
+	| "written at the call's latest sessions"
 	| "written beside every attempt"
 	| "read beside every attempt"
 
@@ -76,6 +79,7 @@ export const boxGen: Gen<Box> = element<Box>([
 	{ joined: "written at the attempts opened at the call's value" },
 	{ joined: "written at the call's sessions" },
 	{ joined: "written at the call's latest attempts" },
+	{ joined: "written at the call's latest sessions" },
 	{ joined: "written beside every attempt" },
 	{ joined: "read beside every attempt" }
 ])
@@ -129,7 +133,9 @@ const latestSessionOf = query(Written).rule((r) => {
 /**
  * The outcomes in force of the call's latest attempts, as edullm's grade admission reads its values in force: the union
  * bound to the latest attempts' sessions (a bound import whose relation parameter is bound to another bound import of
- * the call's `sittings`), beside the latest attempts, a fold over them. Each read the call's sessions restrict.
+ * the call's `sittings`), beside the latest attempts, a fold over them. Each read the call's sessions restrict, the
+ * union at its session alone, every attempt's outcomes of the session in it, where the fold reads it at each session's
+ * latest attempt, (session, attempt).
  */
 const atLatest = query(Written).rule((r) => {
 	const latest = latestOf.bind({ sittings: r.relation("sittings", sessions) })
@@ -140,6 +146,21 @@ const atLatest = query(Written).rule((r) => {
 	const { variable, value } = v(outcomes, "outcome")
 	return r
 		.match(latest, { session, attempt })
+		.match(outcomes, { session, attempt, variable, value })
+		.find({ session, attempt, variable, value })
+})
+
+/**
+ * The outcomes in force of the call's latest attempts' sessions, read at each of those sessions alone: the union bound
+ * to them as `atLatest` binds it, its every outcome the read reads.
+ */
+const atLatestSessions = query(Written).rule((r) => {
+	const outcomes = inForceOf.bind({
+		sessions: latestSessionOf.bind({ sittings: r.relation("sittings", sessions) })
+	})
+	const { session, attempt, variable, value } = v(outcomes, "outcome")
+	return r
+		.match(latestSessionOf.bind({ sittings: r.relation("sittings", sessions) }), { session })
 		.match(outcomes, { session, attempt, variable, value })
 		.find({ session, attempt, variable, value })
 })
@@ -207,6 +228,10 @@ export const statementsOf = (box: Box): ReadonlyArray<Sent> => {
 			)
 		case "written at the call's latest attempts":
 			return writeOf(ChangeSet.empty(Written).insert(Recorded, atLatest).bind({ sittings: named }))
+		case "written at the call's latest sessions":
+			return writeOf(
+				ChangeSet.empty(Written).insert(Recorded, atLatestSessions).bind({ sittings: named })
+			)
 		case "written beside every attempt":
 			return writeOf(ChangeSet.empty(Written).insert(Recorded, besideAttempts))
 		case "read beside every attempt": {
