@@ -1,9 +1,10 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { importLabels, servedDerivations } from "#compiler/analysis/derived/served.ts"
+import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import { clockParams, sourcedParams } from "#compiler/check/clock.ts"
 import { type AdmittedQuery, checkQuery } from "#compiler/check/index.ts"
 import { CheckSession } from "#compiler/check/session.ts"
-import { catchRefusal } from "#compiler/core/canonical.ts"
+import { canonicalEquals, catchRefusal } from "#compiler/core/canonical.ts"
 import { type CompileError, malformedDescription } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type { ClockBinding, ClockSource } from "#compiler/ir/clock.ts"
@@ -212,6 +213,59 @@ export const readBinding = (
 		: { kind: "advised", scope: new AdviceScope(), catalog: artifacts.catalog }
 
 /**
+ * A query's check as a role's served read makes it (compileQuery), made ahead of that read's compile by generate's
+ * workload plan, on the role's reader (program/workload/compile.ts plannedRead), and handed to the compile through the
+ * plan's hand-offs (program/workload/planned.ts PlannedFrontends takeCheck): the checked schema it was checked over,
+ * the Description it checked, how it was read and the clock binding it was checked under, and the admitted query with
+ * the session that checked it, a fresh one's, whose closed imports the served statement holds to its tables
+ * (importLabels).
+ */
+export interface CheckedRead {
+	readonly over: CheckedSchema
+	readonly desc: QueryDesc
+	readonly read: TemplateReading["read"]
+	readonly clock: ClockBinding
+	readonly admitted: AdmittedQuery
+	readonly session: CheckSession
+}
+
+/**
+ * The check of `source` over `read`, the checked schema it is checked against, that compileQuery lowers, with the session
+ * it was made in: `planned`'s, where it checked the same Description over the same checked schema, read alike under the
+ * same clock binding, the check this compile would make, since checkQuery reads nothing else of its options but the
+ * label, `query` alike, and its session, a fresh one in both; its own otherwise, so a check made over another reader or
+ * clock (a role whose reader another login's role of its content made, reads.ts ReadCompiles) is made again.
+ */
+const sourceCheck = (
+	read: CheckedSchema,
+	source: QuerySource,
+	options: CompileQueryOptions,
+	planned: CheckedRead | undefined
+): {
+	readonly checked: Result.Result<AdmittedQuery, CompileError>
+	readonly session: CheckSession
+} => {
+	if (
+		planned?.over === read &&
+		planned.desc === source.desc &&
+		planned.read === options.read &&
+		canonicalEquals(planned.clock, options.clock)
+	) {
+		return { checked: Result.ok(planned.admitted), session: planned.session }
+	}
+	const session = CheckSession.own()
+	return {
+		checked: checkQuery(read, source.desc, {
+			read: options.read,
+			label: "query",
+			clock: options.clock,
+			session
+		}),
+		session
+	}
+}
+
+/**
  * Compiling a query into its template.
  *
  * A template is compiled for one execution context, `snapshot` (Db reads, which may rely on lawful committed-snapshot
@@ -224,22 +278,18 @@ export const readBinding = (
  * evidence context it needs, from the schema's catalog (laws/model/catalog.ts evidenceCatalog). No parameter value enters a
  * template.
  *
- * The template of a query's source (querySchema), whose artifacts `options` carries.
+ * The template of a query's source (querySchema), whose artifacts `options` carries, its check `planned`'s where that is
+ * the check it would make (sourceCheck).
  */
 export const compileQuery = (
 	source: QuerySource,
-	options: CompileQueryOptions
+	options: CompileQueryOptions,
+	planned: CheckedRead | undefined
 ): Result.Result<QueryTemplate, CompileError> => {
 	const { context, artifacts } = options
 	/** The checked schema the query is checked against, its artifacts' own: a role's, over its base, or reality's. */
 	const read = artifacts.world.kind === "role" ? artifacts.world.checked : artifacts.derived.schema
-	const session = CheckSession.own()
-	const checkedQuery = checkQuery(read, source.desc, {
-		read: options.read,
-		label: "query",
-		clock: options.clock,
-		session
-	})
+	const { checked: checkedQuery, session } = sourceCheck(read, source, options, planned)
 	if (!checkedQuery.ok) {
 		return checkedQuery
 	}

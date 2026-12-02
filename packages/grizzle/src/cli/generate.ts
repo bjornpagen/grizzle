@@ -463,6 +463,7 @@ const plannedLogins = Effect.fn("plannedLogins")(function* (
 	const planning = yield* Effect.forEach(logins, (l) =>
 		Effect.map(planningOf(l), (artifacts) => ({
 			login: l.owned,
+			roles: l.login.roles,
 			workloads: l.login.workload,
 			artifacts
 		}))

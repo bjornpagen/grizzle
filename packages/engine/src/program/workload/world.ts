@@ -21,10 +21,21 @@ import {
 	type VarDesc
 } from "#compiler/ir/desc.ts"
 
-/** A world relation as inlineWorlds reads it: its definition, and the fields of its heading. */
+/** A world relation as inlineWorlds reads it: its name, its definition, and the fields of its heading. */
 interface InlinedWorld {
+	readonly name: string
 	readonly definition: QueryDesc
 	readonly fields: ReadonlyArray<string>
+}
+
+/**
+ * A query over a role read over its base (inlineWorlds), and whether it reads a world relation of the role: a source, a
+ * match or a variable's origin naming one, each of which the base reads through the relation's definition. A query
+ * that reads none is the role's query as it was, each relation it reads one its role holds whole, the base's own.
+ */
+export interface InlinedQuery {
+	readonly query: QueryDesc
+	readonly inlined: boolean
 }
 
 /**
@@ -47,9 +58,10 @@ interface InlinedWorld {
  * own check over the role (program/compile.ts compileQuery). A negated match binds only what it constrains, and
  * imports the definition under its bindings.
  *
- * `query`, over `role`, the role's checked schema, with every match of a world relation importing its definition.
+ * `query`, over `role`, the role's checked schema, with every match of a world relation importing its definition, and
+ * whether it reads one (InlinedQuery `inlined`).
  */
-export const inlineWorlds = (query: QueryDesc, role: CheckedSchema): QueryDesc => {
+export const inlineWorlds = (query: QueryDesc, role: CheckedSchema): InlinedQuery => {
 	const worlds = new Map<string, InlinedWorld>(
 		role.entries.flatMap((e) =>
 			e.kind === "world"
@@ -57,6 +69,7 @@ export const inlineWorlds = (query: QueryDesc, role: CheckedSchema): QueryDesc =
 						[
 							e.name,
 							{
+								name: e.name,
 								definition: e.entry.query,
 								fields: e.analysis.read.heading.map((c) => c.name)
 							}
@@ -65,11 +78,17 @@ export const inlineWorlds = (query: QueryDesc, role: CheckedSchema): QueryDesc =
 				: []
 		)
 	)
+	/** The world relations the query reads, by name, each where it is inlined. */
+	const read = new Set<string>()
 	const source = (s: SourceDesc): SourceDesc => {
 		switch (s.kind) {
 			case "relation": {
 				const world = worlds.get(s.name)
-				return world === undefined ? s : { kind: "query", query: world.definition, bind: {} }
+				if (world === undefined) {
+					return s
+				}
+				read.add(s.name)
+				return { kind: "query", query: world.definition, bind: {} }
 			}
 			case "query":
 			case "step":
@@ -109,8 +128,13 @@ export const inlineWorlds = (query: QueryDesc, role: CheckedSchema): QueryDesc =
 	const bindings = (b: BindingsDesc): BindingsDesc => mapBindingTerms(b, expr)
 	const expr = (e: ExprDesc): ExprDesc => mapExpr(e, { leaf: (x) => x, term: expr, source })
 	const head = (t: HeadTermDesc): HeadTermDesc => mapHeadTerms(t, expr)
-	const variable = (v: VarDesc): VarDesc =>
-		v.origin !== undefined && worlds.has(v.origin.relation) ? { ...v, origin: undefined } : v
+	const variable = (v: VarDesc): VarDesc => {
+		if (v.origin === undefined || !worlds.has(v.origin.relation)) {
+			return v
+		}
+		read.add(v.origin.relation)
+		return { ...v, origin: undefined }
+	}
 	/** A match of the rule at `place`, with the variables it adds for the fields of a world relation it leaves unbound. */
 	const match = (
 		m: MatchDesc,
@@ -123,6 +147,7 @@ export const inlineWorlds = (query: QueryDesc, role: CheckedSchema): QueryDesc =
 				vars: []
 			}
 		}
+		read.add(world.name)
 		const fresh = world.fields.flatMap((field) =>
 			Object.hasOwn(m.bindings, field)
 				? []
@@ -179,5 +204,6 @@ export const inlineWorlds = (query: QueryDesc, role: CheckedSchema): QueryDesc =
 		}
 	}
 	const inQuery = (q: QueryDesc): QueryDesc => ({ ...q, stage: stage(q.stage) })
-	return inQuery(query)
+	const inlined = inQuery(query)
+	return { query: inlined, inlined: read.size > 0 }
 }

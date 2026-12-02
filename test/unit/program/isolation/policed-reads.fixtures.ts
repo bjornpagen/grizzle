@@ -189,7 +189,7 @@ export const policedLoginOf = ({ filter, write }: Drawn) => {
 	const ownedLogin = succeeded(ownLoginOver(built, owned), "the login over its base")
 	const planned = succeeded(
 		planWorkload(
-			[{ login: ownedLogin, workloads: built.workload, artifacts: checking }],
+			[{ login: ownedLogin, roles: built.roles, workloads: built.workload, artifacts: checking }],
 			built.base,
 			{ artifacts: checking },
 			silentPhases

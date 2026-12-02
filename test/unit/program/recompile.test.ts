@@ -34,7 +34,7 @@ export const compilingAgainEveryGeneratedReadCompilesAsADbCompilesItAndCompiling
 				const artifacts = inputArtifacts(input, testCompile)
 				const asDb = (query: unknown) =>
 					Result.flatMap(artifacts, (a) =>
-						Result.flatMap(queryInput(query), (q) => templateFor(q, input, a, request))
+						Result.flatMap(queryInput(query), (q) => templateFor(q, input, a, request, undefined))
 					)
 				const queries = Arr.flatMap(c.reads, (read) =>
 					read.kind === "query" ? [buildRoot(built, schema, read.query)] : []

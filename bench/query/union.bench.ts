@@ -410,12 +410,18 @@ export default defineGate({
 				installedArtifacts(appInput, fx.installed.installation),
 				(artifacts) =>
 					Engine.flatMap(queryInput(noteActivity), (input) =>
-						templateFor(input, appInput, artifacts, {
-							context: "snapshot",
-							read: "rows",
-							clock: noClock,
-							source: transactionClock
-						})
+						templateFor(
+							input,
+							appInput,
+							artifacts,
+							{
+								context: "snapshot",
+								read: "rows",
+								clock: noClock,
+								source: transactionClock
+							},
+							undefined
+						)
 					)
 			)
 			cases.push(

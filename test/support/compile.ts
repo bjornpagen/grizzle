@@ -379,13 +379,17 @@ const templateOver = (
 	options: TestCompileOptions
 ): Result.Result<OracleTemplate, CompileError> => {
 	const template = Result.flatMap(
-		compileQuery(source, {
-			context: options.context,
-			artifacts,
-			read: options.read,
-			clock: noClock,
-			source: transactionClock
-		}),
+		compileQuery(
+			source,
+			{
+				context: options.context,
+				artifacts,
+				read: options.read,
+				clock: noClock,
+				source: transactionClock
+			},
+			undefined
+		),
 		(compiled) => withConservative(compiled, artifacts.reads)
 	)
 	if (!template.ok) {

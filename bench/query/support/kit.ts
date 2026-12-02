@@ -468,7 +468,9 @@ export const compile = <S>(
 	const start = performance.now()
 	/** The runtime parses the caller's query once (program/compile.ts queryInput), then compiles it. */
 	const compile = () =>
-		Engine.flatMap(queryInput(query), (input) => templateFor(input, reading, artifacts, request))
+		Engine.flatMap(queryInput(query), (input) =>
+			templateFor(input, reading, artifacts, request, undefined)
+		)
 	const compiled = unwrap(compile(), "compile")
 	const compileFirstMs = round(performance.now() - start)
 	const warm: Array<number> = []

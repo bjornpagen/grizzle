@@ -80,6 +80,7 @@ import {
 	templateFor,
 	type IndexResolver,
 	loginReads,
+	noReadChecks,
 	ReadCompiles,
 	RoleReaders,
 	type RoleReads
@@ -514,7 +515,7 @@ const layerRole = (
 			role: input.desc,
 			artifacts,
 			compile: (query, request) =>
-				Engine.map(templateFor(query, input, artifacts, request), (compiled) => ({
+				Engine.map(templateFor(query, input, artifacts, request, undefined), (compiled) => ({
 					compiled,
 					artifacts
 				})),
@@ -640,9 +641,9 @@ export const rankedOver = <S extends ParamSource>(
  * reader over the login's artifacts `artifacts`, once for every role that reads alike (engine program/workload/reads.ts
  * ReadCompiles), its clocked readings counting from `clock` (engine program/workload/compile.ts loginReads), by the
  * role's name: what each role's served form projects its reads from (plannedLoginRoles), for a login no workload plan
- * compiled. A read that does not compile is WorkloadRefused at its role and program. Each role's reader is read from
- * `readers` (RoleReaders): a fresh one for a login compiled once, a holder's own for a login it compiles again and
- * again under one snapshot (compile.ts SnapshotCompiler).
+ * compiled, so each read checks its own query (noReadChecks). A read that does not compile is WorkloadRefused at its
+ * role and program. Each role's reader is read from `readers` (RoleReaders): a fresh one for a login compiled once, a
+ * holder's own for a login it compiles again and again under one snapshot (compile.ts SnapshotCompiler).
  */
 export const loginReadsOver = (
 	login: LoginInput,
@@ -652,7 +653,9 @@ export const loginReadsOver = (
 	readers: RoleReaders
 ): Effect.Effect<ReadonlyMap<string, RoleReads>, WorkloadRefused> =>
 	Effect.mapError(
-		fromEngine(loginReads(login.workload, roles, clock, artifacts, new ReadCompiles(readers))),
+		fromEngine(
+			loginReads(login.workload, roles, clock, artifacts, new ReadCompiles(readers), noReadChecks)
+		),
 		changeRefused
 	)
 

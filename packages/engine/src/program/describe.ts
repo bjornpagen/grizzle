@@ -63,13 +63,17 @@ export const lowerQuery = (query: unknown): Result.Result<LoweredProgram, Compil
 	if (!artifacts.ok) {
 		return artifacts
 	}
-	const template = compileQuery(source.value, {
-		context: "snapshot",
-		artifacts: artifacts.value,
-		read: "rows",
-		clock: noClock,
-		source: transactionClock
-	})
+	const template = compileQuery(
+		source.value,
+		{
+			context: "snapshot",
+			artifacts: artifacts.value,
+			read: "rows",
+			clock: noClock,
+			source: transactionClock
+		},
+		undefined
+	)
 	if (!template.ok) {
 		return template
 	}

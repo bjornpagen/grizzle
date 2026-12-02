@@ -359,13 +359,17 @@ const readOf = (schemaValue: unknown, program: unknown, artifacts: SchemaArtifac
 		Result.flatMap(queryInput(program), (q) =>
 			Result.flatMap(querySchema(q, input), (source) =>
 				Result.map(
-					compileQuery(source, {
-						context: "snapshot",
-						artifacts,
-						read: "rows",
-						clock: noClock,
-						source: transactionClock
-					}),
+					compileQuery(
+						source,
+						{
+							context: "snapshot",
+							artifacts,
+							read: "rows",
+							clock: noClock,
+							source: transactionClock
+						},
+						undefined
+					),
 					(template) => basesOf(template.programs.checked.dag)
 				)
 			)
