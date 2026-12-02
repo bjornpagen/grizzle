@@ -119,9 +119,23 @@ export const aRuleOverAnAggregatingDerivedRelationCommitsExactlyTheWritesWhoseSt
 				reason:
 					"the trigger's cross-arm variant: ItemMode negated only in the rule of DirectOpen that reads no aggregate, an untried session of an adaptive item beside a counted one, brought back through ItemMode alone",
 				since: "2026-11-21"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/laws/rule-aggregate.test.ts#aRuleOverAnAggregatingDerivedRelationCommitsExactlyTheWritesWhoseStateKeepsEveryLawRecomputedOverTheWholeState:3fff.2:0.0.1.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"a count of Attempt's rows whose item is not adaptive grouped by the child, read directly, closed, under a key at the child, its groups, the key the aggregate proves (floor stream 0x17e1fa47, case 2): the key was a law whose triggers read the aggregate, and the installation refused BorrowRefused for the change member's write, a borrow for a law no state breaks; since ISO-LAWS a key holding the key its definition proves is no law, live or stored, so it installs and its insert commits",
+				since: "2026-12-02"
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/analysis/theory/laws.ts",
+				original: "\t\t\t\t\tread !== undefined &&\n",
+				replacement: "\t\t\t\t\tfalse &&\n",
+				why: "A key holding the key its definition proves is a law again: the kept key at the child over a count grouped by the child is judged, its installation refused BorrowRefused, and the property fails."
+			},
 			{
 				file: "packages/engine/src/analysis/theory/navigate.ts",
 				original: '\t\t([field, e]) => !folded(field) || (e.kind === "var" && readNowhere(e.var))',

@@ -1,32 +1,74 @@
-/** What the property of heading-keys.test.ts reads: its box, each case's schema and the key laws its theory states. */
+/** What the property of heading-keys.test.ts reads: its box, each case's schema and what its theory and view state. */
 
+import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
+import type { CompileError } from "#compiler/core/errors.ts"
+import { SourceLoc } from "#compiler/core/loc.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import { derived, key, on, relation, schema, select } from "#compiler/public/schema.ts"
-import { succeeded } from "#test/support/assert.ts"
+import {
+	derived,
+	key,
+	on,
+	relation,
+	schema,
+	sealed,
+	select,
+	unit
+} from "#compiler/public/schema.ts"
 import { testArtifacts, testCompile } from "#test/support/compile.ts"
 
 /**
  * Start's definition: one arm over Own, two arms each delivering its own `at`, or two arms renaming their columns to
- * `at`, Own's `epoch` and Carried's `start`, as metis's RecordingStart does.
+ * `at`, Own's `epoch` and Carried's `start`, as metis's RecordingStart does, each proving its whole heading its key; or
+ * Own's facts aggregated by their number, each number's count as its `generation` and its greatest `at` as its own,
+ * proving the number its key, its groups.
  */
-export type Arms = "one arm" | "two arms naming at" | "two arms renaming to at"
+export type Arms = "one arm" | "two arms naming at" | "two arms renaming to at" | "an aggregate"
 
-/** The key's terms: Start's whole heading in its order or another, or `number` alone, narrower. */
-export type Terms = "number, generation, at" | "at, number, generation" | "number"
+/**
+ * The key's terms: Start's whole heading in its order or another, the number and the generation, the number alone, or
+ * the generation alone.
+ */
+export type Terms =
+	| "number, generation, at"
+	| "at, number, generation"
+	| "number, generation"
+	| "number"
+	| "generation"
 
-/** A case: Start's definition, the key's terms, and whether the key reads Start's facts whose `at` is not 0. */
+/**
+ * Where Start's rows live: in its definition alone, read live, or in a table of its own, which the installation keeps
+ * where every relation it reads sits in a unit sealed at founding, keyed by the number first (analysis/derived/storage.ts).
+ */
+export type Holding = "live" | "stored"
+
+/**
+ * A case: Start's definition, where its rows live, the key's terms, and whether the key reads Start's facts whose `at`
+ * is not 0.
+ */
 export interface HeadingCase {
 	readonly arms: Arms
+	readonly holding: Holding
 	readonly terms: Terms
 	readonly selected: boolean
 }
 
 export const headingGen: Gen<HeadingCase> = (s) => ({
-	arms: s.draw(element<Arms>(["one arm", "two arms naming at", "two arms renaming to at"])),
-	terms: s.draw(element<Terms>(["number, generation, at", "at, number, generation", "number"])),
+	arms: s.draw(
+		element<Arms>(["one arm", "two arms naming at", "two arms renaming to at", "an aggregate"])
+	),
+	holding: s.draw(element<Holding>(["live", "stored"])),
+	terms: s.draw(
+		element<Terms>([
+			"number, generation, at",
+			"at, number, generation",
+			"number, generation",
+			"number",
+			"generation"
+		])
+	),
 	selected: s.draw(element([false, true]))
 })
 
@@ -34,27 +76,37 @@ export type HeadingFeature =
 	| "a whole heading in its order"
 	| "a whole heading in another order"
 	| "a whole heading over renamed arms"
-	| "a whole heading over a selection"
-	| "a narrower key"
+	| "an aggregate's groups"
+	| "a proven key over a selection"
+	| "a proven key of a stored relation"
+	| "a key holding no proven key"
+	| "a key holding no proven key over a stored relation's every fact"
+	| "a key holding no proven key over a stored relation's selection, refused"
 
 const Own = relation("Own", { id: int4, number: int4, generation: int4, epoch: int4, at: int4 }, [
+	"number",
 	"id"
 ])
 const Carried = relation(
 	"Carried",
 	{ id: int4, number: int4, generation: int4, start: int4, at: int4 },
-	["id"]
+	["number", "id"]
 )
-const Base = schema("HeadingKeysBase", [Own, Carried], [])
 
-/** Own's facts at their own `at`. */
-const ownAt = query(Base).rule((r) => {
-	const { number, generation, at } = v(Own, "own")
-	return r.match(Own, { number, generation, at }).find({ number, generation, at })
-})
+/** Own and Carried, in a unit of each number sealed at founding where Start is stored, in none where it is live. */
+const baseOf = (holding: Holding) =>
+	schema(
+		"HeadingKeysBase",
+		[Own, Carried],
+		holding === "stored" ? [sealed(unit("Book", { number: int4 }))] : []
+	)
 
-/** Start of the case's arms, its heading (number, generation, at). */
-const startOf = (arms: Arms) => {
+/** Start of the case's arms over `Base`, its heading (number, generation, at). */
+const startOf = (Base: ReturnType<typeof baseOf>, arms: Arms) => {
+	const ownAt = query(Base).rule((r) => {
+		const { number, generation, at } = v(Own, "own")
+		return r.match(Own, { number, generation, at }).find({ number, generation, at })
+	})
 	switch (arms) {
 		case "one arm":
 			return derived("Start", ownAt)
@@ -83,12 +135,23 @@ const startOf = (arms: Arms) => {
 							.find({ number, generation, at: start })
 					})
 			)
+		case "an aggregate":
+			return derived(
+				"Start",
+				query(Base).rule((r) => {
+					const { id, number, at } = v(Own, "own")
+					return r
+						.match(Own, { id, number, at })
+						.find({ number, generation: r.count(), at: r.max(at) })
+				})
+			)
 	}
 }
 
-/** Start of the case's arms and the case's key over it. */
+/** Start of the case's arms, held as the case holds it, and the case's key over it. */
 const schemaOf = (c: HeadingCase) => {
-	const Start = startOf(c.arms)
+	const Base = baseOf(c.holding)
+	const Start = startOf(Base, c.arms)
 	const side = c.selected ? select(Start, (x) => x.not(x.eq(x.at, 0))) : Start
 	const stated = (() => {
 		switch (c.terms) {
@@ -96,23 +159,66 @@ const schemaOf = (c: HeadingCase) => {
 				return key(on(side, "number", "generation", "at"))
 			case "at, number, generation":
 				return key(on(side, "at", "number", "generation"))
+			case "number, generation":
+				return key(on(side, "number", "generation"))
 			case "number":
 				return key(on(side, "number"))
+			case "generation":
+				return key(on(side, "generation"))
 		}
 	})()
 	return schema.extend([Base], "HeadingKeys", [Start], [stated])
 }
 
-/** The number of laws the case's key statement states, as its compiled theory holds them. */
-export const keyLawsOf = (c: HeadingCase): number => {
-	const artifacts = succeeded(testArtifacts(schemaOf(c), testCompile), "the schema compiles")
-	return Arr.filter(artifacts.laws.theory.laws, (law) => law.source.kind === "key").length
+/**
+ * What the case's compiled schema states of its key: where Start's rows live, the laws its theory states of the key
+ * statement, and the keys Start's view as a query reads it holds beyond those its definition proves; or the compile's
+ * refusal.
+ */
+export interface Stated {
+	readonly holding: string | undefined
+	readonly laws: number
+	readonly viewKeys: number
+}
+
+export const statedOf = (c: HeadingCase): Result.Result<Stated, CompileError> =>
+	Result.map(testArtifacts(schemaOf(c), testCompile), (artifacts) => {
+		const checked = artifacts.laws.checked
+		const held = checked.relation("Start", SourceLoc("heading-keys", []))
+		const proven = checked.canonicalNamed("Start")?.definition.read.keys.length ?? 0
+		return {
+			holding: checked.holdings.get("Start")?.kind,
+			laws: Arr.filter(artifacts.laws.theory.laws, (law) => law.source.kind === "key").length,
+			viewKeys: held.kind === "derived" ? held.analysis.read.keys.length - proven : -1
+		}
+	})
+
+/** The fields of the case's key, as its terms name them. */
+const fieldsOf = (terms: Terms): ReadonlyArray<string> => {
+	switch (terms) {
+		case "number, generation, at":
+		case "at, number, generation":
+			return ["number", "generation", "at"]
+		case "number, generation":
+			return ["number", "generation"]
+		case "number":
+			return ["number"]
+		case "generation":
+			return ["generation"]
+	}
 }
 
 /**
- * Whether the case's key names Start's whole heading, the second implementation the ownership's (schema/own.ts
- * OwnedKeyLaw `heading`) is held to, from the terms alone: its facts are a set, so a key over every one of their
- * fields, in any order and over any selection of them, holds of every database, and only `number` alone states
- * anything.
+ * The key Start's definition proves, the second implementation the theory's (analysis/derived/analyze.ts provesKey) is
+ * held to, from its arms alone: an aggregate's groups, the number, which each group's one fact holds; else its whole
+ * heading, its facts a set, where no arm delivers a key of the relation it reads.
  */
-export const wholeHeading = (c: HeadingCase): boolean => c.terms !== "number"
+export const provenKeyOf = (arms: Arms): ReadonlyArray<string> =>
+	arms === "an aggregate" ? ["number"] : ["number", "generation", "at"]
+
+/**
+ * Whether the case's key holds the key Start's definition proves: then it holds of every database, over every fact and
+ * any selection of them, live or stored, and states no law; else it states one.
+ */
+export const holdsProvenKey = (c: HeadingCase): boolean =>
+	Arr.every(provenKeyOf(c.arms), (f) => Arr.contains(fieldsOf(c.terms), f))

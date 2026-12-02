@@ -1,4 +1,4 @@
-import { appendAll, sameMembers } from "@bjornpagen/grizzle-text/base/array"
+import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	isNonEmpty,
@@ -361,12 +361,27 @@ export const definitionRead = (
 })
 
 /**
+ * Whether a key over `fields` of a derived relation its definition reads as `read` is one the definition proves: the
+ * fields hold one of its proven keys, which a key over more fields than it holds of the same rows. Its proven keys are
+ * never none, a definition of one heading group proving its whole heading where nothing narrower is (logical/derived.ts
+ * inheritedKeys), so the fields of its whole heading hold one, and an aggregate's groups hold its group key. Such a key
+ * holds of every database, over any selection of the facts as over all of them, so it is no law (analysis/theory/laws.ts
+ * `#key`), live or stored alike, and nothing judges it: metis's RecordingStart, keyed by its whole heading, held a law
+ * whose triggers read both its arms and refused a borrow at every write of either for a law no database breaks. A stored
+ * relation's table keeps a unique index on the key the definition proves (analysis/derived/storage.ts
+ * storedSecondaryKeys), so its view needs no key of its own for it (`storedRead`).
+ */
+export const provesKey = (read: ViewRead, fields: ReadonlyArray<string>): boolean =>
+	read.keys.some((k) => k.fields.every((f) => fields.includes(f)))
+
+/**
  * A stored derived relation's view as a Base over its table reads it: its definition's proven keys and each key a law
  * states of its fields, every fact read (ir/desc.ts candidateKeyFields), which the law model installs as a UNIQUE of its
  * table (laws/model/plan.ts projectedKey) and the theory states as its evidence (analysis/theory/theory.ts
  * storedViewKey): a key of the view on that constraint, immediate, as a stored relation's declared key is. One status a
  * sitting, which metis's laws state of its stored statuses, keys a sitting's status by the sitting, where its definition
- * proves the sitting and the status together alone. Narrowest first.
+ * proves the sitting and the status together alone. A key its definition proves (`provesKey`) is no law, so it adds
+ * none. Narrowest first.
  */
 export const storedRead = (owned: Owned, relation: string, read: ViewRead): ViewRead => {
 	const declared = owned.statements.flatMap((s) => {
@@ -374,9 +389,7 @@ export const storedRead = (owned: Owned, relation: string, read: ViewRead): View
 			s.kind === "key" && s.key.kind === "projected" && s.side.relation === relation
 				? candidateKeyFields(s.side)
 				: undefined
-		return fields === undefined || read.keys.some((k) => sameMembers(k.fields, fields))
-			? []
-			: [fields]
+		return fields === undefined || provesKey(read, fields) ? [] : [fields]
 	})
 	if (!isNonEmpty(declared)) {
 		return read

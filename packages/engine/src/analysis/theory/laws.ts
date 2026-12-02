@@ -8,6 +8,7 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
+import { provesKey } from "#compiler/analysis/derived/analyze.ts"
 import {
 	type JoinColumn,
 	type Met,
@@ -84,6 +85,7 @@ import {
 	exprChildren,
 	expandSeries,
 	type FieldDesc,
+	fieldTermsOf,
 	type InferredExpr,
 	type InferredQuery,
 	type MonoidName,
@@ -101,6 +103,7 @@ import {
 	storedColumn
 } from "#compiler/ir/expr.ts"
 import type { AxisKind, Family, FamilyFold, TreeFamily } from "#compiler/ir/family.ts"
+import type { ViewRead } from "#compiler/ir/keys.ts"
 import {
 	type DeclaredSide,
 	type FamilyId,
@@ -598,6 +601,11 @@ export interface SidesEnv {
 export interface NormalizeEnv extends SidesEnv {
 	/** Each derived relation's definition, by name: undefined for a stored or closed relation. */
 	readonly definition: (relation: string) => QueryDesc | undefined
+	/**
+	 * Each derived relation's definition as a Base over it reads it, its proven keys (analysis/derived/analyze.ts
+	 * DerivedDefinition `read`), by name, live or stored: undefined for an authored or closed relation.
+	 */
+	readonly derivedRead: (relation: string) => ViewRead | undefined
 	/** The descriptor each column of a definition is delivered at (query.ts LiveEnv.columnType). */
 	readonly columnType: LiveEnv["columnType"]
 	/** How the violation queries read their relations live, each query read once (query.ts LiveReading). */
@@ -1651,14 +1659,13 @@ export class Normalizer {
 
 	/**
 	 * A key statement: a candidate key as the checked schema minted it, a key over a projected side, a rule over a
-	 * query where that side reads a derived relation, or none for a key over a derived relation's whole heading, which
-	 * the relation's being a set proves (schema/own.ts OwnedKeyLaw `heading`).
+	 * query where that side reads a live derived relation, or none for a key over a derived relation, live or stored,
+	 * whose fields hold a key its definition proves, its whole heading's or an aggregate's groups', which holds of every
+	 * database (analysis/derived/analyze.ts provesKey).
 	 */
 	#key(s: KeyStatement, index: number, sources: ReadonlyArray<StatementSource>): void {
 		const loc = s.loc
 		switch (s.key.kind) {
-			case "heading":
-				return
 			case "candidate": {
 				const r = this.#sides.relation(s.side.relation, loc)
 				this.#push(
@@ -1673,6 +1680,18 @@ export class Normalizer {
 				return
 			}
 			case "projected": {
+				const read = this.env.derivedRead(s.side.relation)
+				const fields = fieldTermsOf(s.side.terms)
+				if (
+					read !== undefined &&
+					fields !== undefined &&
+					provesKey(
+						read,
+						fields.map((t) => t.field)
+					)
+				) {
+					return
+				}
 				if (this.env.definition(s.side.relation) !== undefined) {
 					this.#queryRule(
 						{

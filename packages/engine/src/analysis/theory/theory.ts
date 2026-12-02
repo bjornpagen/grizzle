@@ -554,14 +554,15 @@ class Builder {
 	)
 
 	/**
-	 * What normalizing the schema's laws reads of it: its relations, each derived relation's definition and the types its
-	 * columns are delivered at, the naming door's law identities, and the typing environment its predicates and terms
-	 * lower in.
+	 * What normalizing the schema's laws reads of it: its relations, each derived relation's definition, the keys it
+	 * proves and the types its columns are delivered at, the naming door's law identities, and the typing environment its
+	 * predicates and terms lower in.
 	 */
 	env(): NormalizeEnv {
 		return {
 			...this.sides,
 			definition: this.#readLive,
+			derivedRead: (relation) => this.checked.canonicalNamed(relation)?.definition.read,
 			columnType: this.#columns,
 			live: this.#live,
 			named: lawIdentityOf,

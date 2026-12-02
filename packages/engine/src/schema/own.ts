@@ -381,14 +381,13 @@ export interface SidePair {
  * What ownership made of a key statement. A key over a whole relation whose terms are all fields is a candidate key of
  * the relation, its identity minted, which the relation's keys hold beside its primary key. A key over a selection or
  * with a pred term constrains only the facts its side reads, so it is no key of the relation: it is a law over the
- * side, which the law model lowers from the statement's side. A key over a derived relation whose terms are fields
- * naming its whole heading, over every fact or a selection of them, states only that the facts it reads are a set,
- * which every relation's are: it is proved by what a relation is, so it is no law (`heading`), and nothing judges it.
+ * side, which the law model lowers from the statement's side. A key over a derived relation is `projected` too: the
+ * theory states no law of one whose fields hold a key its definition proves, its whole heading's or its groups', live
+ * or stored (analysis/derived/analyze.ts provesKey), which ownership, before any definition is analyzed, cannot know.
  */
 export type OwnedKeyLaw =
 	| { readonly kind: "candidate"; readonly key: OwnedKey }
 	| { readonly kind: "projected" }
-	| { readonly kind: "heading" }
 
 /**
  * A statement as ownership admitted it. A statement over two sides holds their scopes and their terms paired by
@@ -2239,10 +2238,7 @@ class Owner {
 			case "key": {
 				const read = this.#checkRuleSide(d.side, s)
 				if (read.kind === "derived") {
-					const fields = fieldTermsOf(d.side.terms)
-					const heading =
-						fields !== undefined && read.fields.isSubsetOf(new Set(fields.map((t) => t.field)))
-					return { ...d, key: { kind: heading ? "heading" : "projected" } }
+					return { ...d, key: { kind: "projected" } }
 				}
 				const entry = read.entry
 				if (entry.desc.kind !== "relation") {

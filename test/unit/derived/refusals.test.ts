@@ -13,11 +13,11 @@
  *   Task's unit fields (id), so a probe of a touched group would fold again every row of a group that ranges Task's
  *   units, and the entry that compiles the laws refuses each as UnsupportedLawFamily, naming the remedy, to group within
  *   a unit (analysis/theory/query.ts refuseAggregatesAcrossUnits: lane NOSETTINGS's 37b7e030f2 and 51aa55e1f8), where
- *   it installed each, its probes reading the groups a write touched (GroupedMatch). A key naming the derived
- *   relation's whole heading is no law, since it states only that the facts are a set, which every relation's are
- *   (schema/own.ts OwnedKeyLaw `heading`), so it installs. Oracle: that rule, restated per law shape. Features: each
- *   law shape, a key over the whole heading, a law naming both derived relations, a containment out of and into a
- *   derived relation.
+ *   it installed each, its probes reading the groups a write touched (GroupedMatch). A key whose fields hold the
+ *   account, the key AccountBudget's definition proves, one fact an account, its whole heading's among them, holds of
+ *   every database, so it is no law (analysis/derived/analyze.ts provesKey) and installs. Oracle: that rule, restated
+ *   per law shape. Features: each law shape, a key holding the key its definition proves and one holding none, a law
+ *   naming both derived relations, a containment out of and into a derived relation.
  * - Unwritable definitions: levels, parameters and contexts an unchecked description can still write down are refused
  *   as MalformedDescription, a derived definition reading no parameter and holding no session. Each case draws a schema
  *   of the derived oracle (drawn levels and definitions over drawn base relations), which ownership admits, and one
@@ -42,7 +42,7 @@ import { Id } from "#test/support/ids.ts"
 import { buildSchema } from "#test/support/pg/derived/oracle/gen.ts"
 import {
 	entries,
-	keysWholeHeading,
+	keysProvenKey,
 	type LawFeature,
 	lawOf,
 	lawSpace,
@@ -92,13 +92,16 @@ export const derivedRelationRefusalsRefuseAStatementWritingADerivedRelationsRows
 				const [owned, analyzed, installed] = entries(desc)
 				assert.ok(owned?.ok === true, "ownership owns a rule over a derived relation")
 				assert.ok(analyzed?.ok === true, "the analysis of derived relations reads it")
-				if (keysWholeHeading(law)) {
-					c.note("a key over the whole heading")
+				if (keysProvenKey(law)) {
+					c.note("a key holding the key its definition proves")
 					succeeded(
 						defined(installed, "the installation's entry"),
-						"a key over the whole heading is no law: it states only that the facts are a set, and installs"
+						"a key holding the account, the key the definition proves, is no law: it holds of every database, and installs"
 					)
 					return
+				}
+				if (law.kind === "key") {
+					c.note("a key holding no key its definition proves")
 				}
 				const why =
 					"the entry that compiles the laws refuses the rule, naming the remedy: its groups, by account, range Task's units, keyed by id, so it groups within a unit, adding id"
@@ -128,7 +131,7 @@ export const derivedRelationRefusalsRefuseAStatementWritingADerivedRelationsRows
 					"test/unit/derived/refusals.test.ts#derivedRelationRefusalsRefuseAStatementWritingADerivedRelationsRowsAtEveryEntryAndARuleOverAnAggregateAcrossUnitsWhereTheLawsCompile:-:0.0.1.0"
 				),
 				reason:
-					"A key over AccountBudget at its account, an aggregate whose groups by account cross Task's units (id): installed with its probes reading the touched groups until NOSETTINGS's refusal (37b7e030f2, 51aa55e1f8), refused UnsupportedLawFamily on the merged tree, where the oracle said installed (floor stream 0xb011c592, case 0)",
+					"A key over AccountBudget at its account, an aggregate whose groups by account cross Task's units (id): installed with its probes reading the touched groups until NOSETTINGS's refusal (37b7e030f2, 51aa55e1f8), refused UnsupportedLawFamily on the merged tree, where the oracle said installed (floor stream 0xb011c592, case 0); since ISO-LAWS the account, AccountBudget's groups, is the key its definition proves, so the key is no law and installs, judged by nothing",
 				since: "2026-11-27"
 			}
 		],
@@ -138,6 +141,12 @@ export const derivedRelationRefusalsRefuseAStatementWritingADerivedRelationsRows
 				original: "\t\t\t\t\tconst free = freeUnitIn(body, at, unitOf)\n",
 				replacement: "\t\t\t\t\tconst free = freeUnitIn(body, at, () => [])\n",
 				why: "No binding leaves a unit free, so a rule over AccountBudget, whose groups by account cross Task's units, compiles again, its probe folding every row of a touched account's tasks at each write: the installation succeeds where it is refused, and the property fails."
+			},
+			{
+				file: "packages/engine/src/analysis/theory/laws.ts",
+				original: "\t\t\t\t\tread !== undefined &&\n",
+				replacement: "\t\t\t\t\tfalse &&\n",
+				why: "A key holding the key its definition proves is a law again: a key over AccountBudget at its account, the kept case, reads the aggregate across Task's units and is refused UnsupportedLawFamily where it installs, and the property fails."
 			},
 			{
 				file: "packages/engine/src/analysis/schema.ts",
