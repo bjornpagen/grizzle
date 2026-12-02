@@ -375,8 +375,10 @@ export interface ReadCatalog {
 	readonly fired: (fn: NameKey) => ReadonlyMap<string, TypeRef> | undefined
 	/**
 	 * Whether every value of the domain `sub` is a value of the domain `sup` (ir/scalar.ts subsumes: `sup` is `sub` or an
-	 * ancestor along its domain chain), each a domain a stored column's type is or refines: so a cast of a column of
-	 * `sub` to `sup` judges a CHECK every value of the column meets (sql/uncast.ts). False for any other pair.
+	 * ancestor along its domain chain; or, of two text refinements, check/refinement/index.ts guarantees: `sub`'s
+	 * language within its bound lies inside `sup`'s and within its bound), each a domain a stored column's type is or
+	 * refines: so a cast of a column of `sub` to `sup` judges a CHECK every value of the column meets (sql/uncast.ts).
+	 * False for any other pair.
 	 */
 	readonly domainContains: (sup: TypeRef, sub: TypeRef) => boolean
 }

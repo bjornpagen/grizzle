@@ -14,7 +14,10 @@
  * - a cast to the type the value already has, to the column's base type or to that base's unbounded form (`numeric` of
  *   a `numeric(p, s)`, a vector of any dimension of a `vector(n)`): the value as it is;
  * - a cast to a domain whose CHECK every value of the column's own type meets, the column's own domain or an ancestor
- *   along its chain (ir/scalar.ts subsumes): the value as it is, and no error, since no value the column holds fails it;
+ *   along its chain (ir/scalar.ts subsumes), or the text refinement's whose language within its bound holds the
+ *   column's (check/refinement/index.ts guarantees), as a union's column type is the arm's whose refinement holds the
+ *   other's (check/refinement/index.ts combine): the value as it is, and no error, since no value the column holds
+ *   fails it;
  * - in an equality whose other side is typed at the domain (a placeholder, a literal, a cast, a stored column of it), a
  *   cast to any domain over the column's base: a value the domain refuses equals no value of it, so the cast's error
  *   stands only at a row the equality matches nothing at, and the bare equality reads that row as no match, as it
@@ -77,9 +80,9 @@ const widens = (from: TypeRef, to: TypeRef): boolean => {
  * Whether a cast to `to` of a column of types `column` keeps its value and raises nothing for any value it holds (see
  * the header): a cast to its own type, its base, its base's unbounded form, an integer widening of its base, or a domain
  * whose CHECK every value of the column's own type meets (ReadCatalog domainContains: the domain is the column's own or
- * an ancestor along its chain); or, in an equality whose other side is typed `to` (`compared`), any domain over the
- * column's base: a value the domain refuses equals no value of it, so the error the cast raises stands only at a row
- * the equality reads no match at.
+ * an ancestor along its chain, or a text refinement's holding the column's language within its bound); or, in an
+ * equality whose other side is typed `to` (`compared`), any domain over the column's base: a value the domain refuses
+ * equals no value of it, so the error the cast raises stands only at a row the equality reads no match at.
  */
 const keepsValue = (
 	column: ColumnPgTypes,

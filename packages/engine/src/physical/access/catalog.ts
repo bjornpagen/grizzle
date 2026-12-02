@@ -16,6 +16,7 @@
  * UnrepresentableKey (physical/indexes/engine.ts refusedUndigested), so the rule of what no entry holds has one place.
  */
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import { guarantees } from "#compiler/check/refinement/index.ts"
 import { catchCompileError } from "#compiler/core/canonical.ts"
 import {
 	type Identity,
@@ -43,6 +44,7 @@ import {
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import type { InstallBuilder, TargetField } from "#compiler/physical/ddl/context.ts"
 import { ledgerHeadTableName } from "#compiler/physical/ddl/ledger.ts"
+import type { PatternDfas } from "#compiler/scalar/regex/inclusion.ts"
 import {
 	judgeLogColumns,
 	type NameKey,
@@ -166,6 +168,13 @@ export interface LawCatalog {
 	 * of.
 	 */
 	readonly domains: ReadonlyMap<string, ScalarType>
+	/**
+	 * The admitted patterns of the law model's own compile (laws/model/model.ts LawModel `checked`, check/schema.ts
+	 * CheckedSchema `patterns`), whose automata prove one text refinement's language within its bound inside another's
+	 * (`domainContains`): every domain of `domains` is a stored field's type, so each pattern it reads is the schema's
+	 * own, and no pattern of a served compile enters the table.
+	 */
+	readonly patterns: PatternDfas
 }
 
 /** A domain's key, of a named type of no array (`domainContains`); none for any other type. */
@@ -314,12 +323,17 @@ const lawCatalogOf = (
 			})
 		}
 	}
-	return { tables, views, domains }
+	return { tables, views, domains, patterns: model.checked.patterns }
 }
 
 /**
  * The catalog of `law` (LawCatalog) with `worlds`, a role's world views (BindView `world`), beside its whole views, and
- * which other names are views PostgreSQL plans apart, `apart`: a name is a whole view's before a world view's.
+ * which other names are views PostgreSQL plans apart, `apart`: a name is a whole view's before a world view's. A domain
+ * holds every value of another (ReadCatalog `domainContains`) where it is the other or an ancestor along its chain
+ * (ir/scalar.ts subsumes), or where both are text refinements and the other's language within its bound lies inside its
+ * own and within its bound (check/refinement/index.ts guarantees), which its CHECK, the bound's test and the pattern's
+ * (text/membership.ts membershipTerms), tests: a union's arm's column of 64 bytes of `^.+$`, cast to the union's column
+ * type, the other arm's 69 bytes of `^.*$`, which holds both (check/refinement/index.ts combine).
  */
 const catalogOver = (
 	law: LawCatalog,
@@ -339,7 +353,11 @@ const catalogOver = (
 			const [up, down] = [domainKey(sup), domainKey(sub)]
 			const supType = up === undefined ? undefined : law.domains.get(up)
 			const subType = down === undefined ? undefined : law.domains.get(down)
-			return supType !== undefined && subType !== undefined && subsumes(supType, subType)
+			return (
+				supType !== undefined &&
+				subType !== undefined &&
+				(subsumes(supType, subType) || guarantees(subType, supType, law.patterns))
+			)
 		}
 	}
 }
