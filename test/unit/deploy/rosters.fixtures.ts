@@ -299,6 +299,9 @@ const lawOfPair = (): LawId => lawNamesOf(descOf(declarationOf(initial))).lawOfD
 interface Prepared {
 	readonly pairLaw: LawId
 	readonly first: DeploySnapshot
+	/** The fingerprint of each declaration's fresh installation (freshOfDeclaration), by its description's canonical
+	 * text: a function of the description alone, so the transitions that declare one description draft it once. */
+	readonly fresh: Map<string, DeploySnapshot["fingerprint"]>
 }
 
 /** The names the roster's codes hold in code order, a hole the empty name. */
@@ -745,6 +748,13 @@ const freshOfDeclaration = (d: Declaration): DeploySnapshot => {
 	return draft.value.snapshot
 }
 
+/** The fingerprint of `d`'s fresh installation, drafted once for each description (Prepared `fresh`). */
+const freshFingerprint = (prepared: Prepared, d: Declaration): DeploySnapshot["fingerprint"] =>
+	prepared.fresh.getOrInsertComputed(
+		canonicalTextOf(descOf(d)),
+		() => freshOfDeclaration(d).fingerprint
+	)
+
 /** Whether the law's violation query has a row over the target's closed rows, by the reference evaluator, a second
  * implementation of the query's meaning. */
 const lawBroken = (pairLawId: LawId, installation: Installation): boolean => {
@@ -836,7 +846,7 @@ const judged = (
 	)
 	const holed = Arr.some(after.codes, (c) => !c.live)
 	assert.equal(
-		freshOfDeclaration(declared).fingerprint === draft.snapshot.fingerprint,
+		freshFingerprint(prepared, declared) === draft.snapshot.fingerprint,
 		!holed,
 		`${at}: a fresh installation is the migrated one's snapshot exactly when no code is a hole`
 	)
@@ -1019,7 +1029,7 @@ export const transitions: Need<ReadonlyMap<string, Stepped>> = {
 	budget: fixtureNeedBudget,
 	runNeeds: [],
 	open: Effect.sync(() => {
-		const prepared: Prepared = { pairLaw: lawOfPair(), first: firstSnapshot() }
+		const prepared: Prepared = { pairLaw: lawOfPair(), first: firstSnapshot(), fresh: new Map() }
 		const table = new Map<string, Stepped>()
 		for (const r of reached) {
 			const from = pathKey(r.path)
