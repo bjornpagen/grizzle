@@ -83,6 +83,7 @@ export const aStratumsSourcesOfOneOperationOnOneRelationAreOneActionSoAStratumTh
 							 * through, Old's notes by their n among them, as generate plans an application's. */
 							const fx = yield* installWrites(fixture, "mergedmembers", {
 								programs: { write: writeOf(fixture, c) },
+								writes: {},
 								logins: () => []
 							})
 							const S = build(fx.installed.declared)

@@ -1,10 +1,12 @@
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { utf8Text } from "@bjornpagen/grizzle-text/utf8"
-import { Effect, Record as Rec, Redacted, type Scope } from "effect"
+import { Array as Arr, Effect, Record as Rec, Redacted, type Scope, String as Str } from "effect"
 import { TokenRefused } from "#adapter/errors/failures.ts"
 import type { Json } from "#compiler/core/canonical.ts"
 import { jsonText, trusted, trustedJson } from "#compiler/core/trusted.ts"
+import { unclocked } from "#compiler/ir/desc.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import { workload } from "#compiler/program/workload/value.ts"
+import { workload, workloadState } from "#compiler/program/workload/value.ts"
 import {
 	type AnyClosed,
 	type AnyContext,
@@ -20,6 +22,7 @@ import { loginBuilder as login } from "#compiler/schema/world.ts"
 import type { DeclaredContexts, RoleRelations } from "#compiler/types/schema/world.ts"
 import { soleWorldOf } from "#test/support/kernel/naming.ts"
 import type { SqlError } from "#test/support/pg.ts"
+import { owning } from "#test/support/policy.ts"
 import type { SubstrateWorld } from "#test/support/substrate/session.ts"
 import { Substrate, type TemplateBinding } from "#test/support/substrate/substrate.ts"
 import { templatePassword } from "#test/support/substrate/templates.ts"
@@ -89,6 +92,101 @@ export const fullWorld = <
 	contexts: C
 ) => writingWorld(base, programs, contexts, wholeWritesOf(base))
 
+/** What a role writes: the relations it inserts into (`insert`) and the relations it changes (`write`), its lists. */
+export interface Writes {
+	readonly insert?: ReadonlyArray<string>
+	readonly write?: ReadonlyArray<string>
+}
+
+/**
+ * The relations the ChangeSets among `programs` write, as a role's lists (Writes), read off each one's Description as
+ * the write compiler judges a role's writes (write/frontend/compile.ts targetOf, refuseNestedOutsideRole, unitBelow):
+ * an insert member's relation inserted into, and every member of an ordered family its nesting reaches, at any depth,
+ * whose rows travel nested in order under their owner's; a put's or a delete's relation changed, and a delete of a
+ * unit's root (a relation that owns a family, a tree's its own, and is no other family's member) every member of a
+ * family owned below it, transitively, which its rows take with them; and a write of a family's member, but one nested
+ * under its owner's insert or below a unit's root deleted, changes its owner's row at its group, its count, ends and
+ * accumulators, so an open owner is changed (program/isolation/borrows.ts ServedWrites; a counted member's insert where
+ * the role only inserts into its owner is OutsideRole). A relation changed is in the write list alone, which inserts
+ * too. Each program is read as a workload over `base` reads it (program/workload/value.ts), a clocked one its
+ * ChangeSet; a read writes nothing.
+ */
+export const programWrites = (
+	base: Reality,
+	programs: Readonly<Record<string, unknown>>
+): Writes => {
+	const owned = owning(base)
+	/** Each non-tree family's owner and member; a tree's relation only owns its own family. */
+	const families = Arr.flatMap(owned.statements, (s) =>
+		s.kind === "family"
+			? [{ owner: s.slots.owner, member: s.member.relation, ordered: s.order === "ordered" }]
+			: []
+	)
+	const owners = new Set([
+		...Arr.map(families, (f) => f.owner),
+		...Arr.flatMap(owned.statements, (s) => (s.kind === "tree" ? [s.member.relation] : []))
+	])
+	const members = new Set(Arr.map(families, (f) => f.member))
+	/** `from` and every member of a family `follows` admits owned by one reached, transitively. */
+	const reached = (
+		from: string,
+		follows: (f: (typeof families)[number]) => boolean
+	): ReadonlyArray<string> => {
+		const out = [from]
+		for (const owner of out) {
+			for (const f of families) {
+				if (f.owner === owner && follows(f) && !out.includes(f.member)) {
+					out.push(f.member)
+				}
+			}
+		}
+		return out
+	}
+	const described = defined(workloadState(workload(base, programs)), "the programs' workload")
+	const written = Arr.flatMap(Rec.values(described.desc.programs), (program) => {
+		const of = unclocked(program)
+		return of.kind === "changeSet" ? Arr.flatMap(of.changeSet.strata, (s) => s.members) : []
+	})
+	/** The open owners of the families `member` is a member of, whose rows a write of it updates at its group. */
+	const open = new Set(
+		Arr.flatMap(owned.statements, (s) => (s.kind === "mutable" ? [s.relation] : []))
+	)
+	const updatedOwners = (member: string): ReadonlyArray<string> =>
+		Arr.flatMap(families, (f) => (f.member === member && open.has(f.owner) ? [f.owner] : []))
+	return listsOf(
+		Arr.flatMap(written, (m) => (m.op === "insert" ? reached(m.relation, (f) => f.ordered) : [])),
+		Arr.flatMap(written, (m) => {
+			switch (m.op) {
+				case "insert":
+					return updatedOwners(m.relation)
+				case "put":
+					return [m.relation, ...updatedOwners(m.relation)]
+				case "delete":
+					return owners.has(m.relation) && !members.has(m.relation)
+						? reached(m.relation, () => true)
+						: [m.relation, ...updatedOwners(m.relation)]
+			}
+		})
+	)
+}
+
+/** A role's lists of the relations it inserts into and changes: each once, in code point order, a relation changed in
+ * the write list alone, which inserts too. */
+const listsOf = (insert: Iterable<string>, write: Iterable<string>): Writes => {
+	const changed = new Set(write)
+	return {
+		insert: Arr.sort(
+			Arr.filter(Arr.dedupe(Arr.fromIterable(insert)), (r) => !changed.has(r)),
+			Str.Order
+		),
+		write: Arr.sort(Arr.fromIterable(changed), Str.Order)
+	}
+}
+
+/** Two roles' lists as one role's (listsOf). */
+export const mergedWrites = (a: Writes, b: Writes): Writes =>
+	listsOf([...(a.insert ?? []), ...(b.insert ?? [])], [...(a.write ?? []), ...(b.write ?? [])])
+
 /**
  * The world of `base` fullWorld is, but its role writing only `writes`, the relations it inserts into (`insert`) and
  * changes (`write`): a world whose programs read a relation no role writes, which its test loads as the owner, so
@@ -103,7 +201,7 @@ export const writingWorld = <
 	base: B,
 	programs: P,
 	contexts: C,
-	writes: { readonly insert?: ReadonlyArray<string>; readonly write?: ReadonlyArray<string> }
+	writes: Writes
 ) => {
 	/** Built over any relations, which the role builder checks; the role is then typed by B's own relations (HeldOf). */
 	const reality: Reality = base

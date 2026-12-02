@@ -139,10 +139,11 @@ export default defineGate({
 				Workload,
 				programs,
 				{ tasksTitled },
+				{},
 				"benchworkload",
 				() => []
 			)
-			const bare = yield* installFixture(Workload, {}, {}, "benchworkloadbare", () => [])
+			const bare = yield* installFixture(Workload, {}, {}, {}, "benchworkloadbare", () => [])
 			for (const f of [fx, bare]) {
 				yield* fill(f, "Account", options.accounts, { id: "g::int8", region: "(g % 100)::int4" })
 				yield* fill(f, "Task", options.tasks, {

@@ -17,7 +17,16 @@ import {
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { drawn, natural, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import { fin, mutable, on, relation, schema, tree, unit } from "#compiler/public/schema.ts"
+import {
+	fin,
+	mutable,
+	on,
+	relation,
+	schema,
+	tree,
+	unit,
+	wholeWritesOf
+} from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import type { Generated } from "#test/support/install-migrate.ts"
@@ -151,7 +160,11 @@ const deletesOf = (explained: Explained): ReadonlyArray<PlanNode> =>
 export const runDelete = (stored: Stored, generated: Generated, c: Case<DeleteFeature>) =>
 	Effect.scoped(
 		Effect.gen(function* () {
-			const fx = fixtureOf(build("UnitDeleteCost"), generated.installed)
+			const fx = fixtureOf(
+				build("UnitDeleteCost"),
+				generated.installed,
+				wholeWritesOf(build("UnitDeleteCost"))
+			)
 			const S: Schema = build(fx.installed.declared)
 			const substrate = yield* Substrate
 			const db = yield* openFull(fx, S)

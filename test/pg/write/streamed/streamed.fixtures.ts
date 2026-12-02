@@ -20,7 +20,8 @@ import {
 	on,
 	relation,
 	schema,
-	tree
+	tree,
+	wholeWritesOf
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
@@ -300,7 +301,7 @@ export const runStreamed = (c: Streamed, generated: Generated, k: Case<StreamedF
 				),
 				(rows) => Number(rows[0]?.[0] ?? 0)
 			)
-			const fx = fixtureOf(build("Streamed"), generated.installed)
+			const fx = fixtureOf(build("Streamed"), generated.installed, wholeWritesOf(build("Streamed")))
 			const S = build(fx.installed.declared)
 			const db = yield* openFull(fx, S)
 			const served = yield* db.serve({

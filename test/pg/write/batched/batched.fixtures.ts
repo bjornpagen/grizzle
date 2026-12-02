@@ -103,6 +103,7 @@ export const runBatched = (c: Batched, k: Case<BatchedFeature>) =>
 		Effect.gen(function* () {
 			const fx = yield* installWrites(build("Batched"), "batched", {
 				programs: {},
+				writes: { insert: c.after ? ["Note", "Wide"] : ["Wide"] },
 				logins: () => []
 			})
 			const S = build(fx.installed.declared)

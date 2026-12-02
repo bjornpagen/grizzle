@@ -26,6 +26,7 @@ import {
 	unit
 } from "#compiler/public/schema.ts"
 import { carrierReads } from "#test/support/carrier-reads.ts"
+import { programWrites } from "#test/support/worlds.ts"
 
 const Owner = relation("Owner", { id: int4, v: int8, n: drawn(natural) }, ["id"])
 
@@ -191,8 +192,13 @@ interface Planned {
 export const plannedOf = (sketch: Sketch) =>
 	Effect.scoped(
 		Effect.gen(function* () {
-			const fx = yield* installWrites(build("CarrierKeys"), "carrierkeys", {
+			const declared = build("CarrierKeys")
+			const fx = yield* installWrites(declared, "carrierkeys", {
 				programs: {},
+				writes: programWrites(declared, {
+					seed: seedOf(declared),
+					write: writeOf(declared, sketch)
+				}),
 				logins: () => []
 			})
 			const s = build(fx.installed.declared)

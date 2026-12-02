@@ -76,7 +76,7 @@ import {
 	withConservative
 } from "#test/support/conservative.ts"
 import { ledgerPrologue, prologueStepOf } from "#test/support/flight/model.ts"
-import { type Installed, installGenerated } from "#test/support/install-migrate.ts"
+import { type Installed, installGenerated, type Version } from "#test/support/install-migrate.ts"
 import { renamed } from "#test/support/installed.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
@@ -85,7 +85,14 @@ import type { TransactionRolledBack } from "#test/support/substrate/errors.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
 import { claimsOfNoFact, Substrate, worldSession } from "#test/support/substrate/substrate.ts"
 import { textsOfParams } from "#test/support/wire.ts"
-import { type FullWorld, fullWorld } from "#test/support/worlds.ts"
+import {
+	type FullWorld,
+	type fullWorld,
+	programWrites,
+	mergedWrites,
+	type Writes,
+	writingWorld
+} from "#test/support/worlds.ts"
 
 /**
  * The shared kit of the query rule gates.
@@ -99,7 +106,7 @@ import { type FullWorld, fullWorld } from "#test/support/worlds.ts"
  *   builders and installed by the fresh-install compiler with its workload, so every index the statements
  *   rely on is one a law or a workload program justifies; the queries are compiled as a Db compiles them
  *   (packages/engine/src/program/template.ts) and delivered by the runtime's own delivery (packages/grizzle/src/adapter/reader/run.ts
- *   programFlight) on an adapter session logged in as the login of the fixture's full world, in the flights a Db of its
+ *   programFlight) on an adapter session logged in as the login of the fixture's world, in the flights a Db of its
  *   role sends (packages/grizzle/src/adapter/wire/batch.ts readFrame, whose prologue enters the role). The statements that delivery sends, with their parameters exactly as bound (scalar
  *   encoders, the VALUES or recordset transport of a relation parameter), are recorded and
  *   become the variant the harness explains and times;
@@ -133,8 +140,13 @@ export interface Fixture<S> {
 	readonly schema: S
 	readonly installed: Installed
 	/**
-	 * The full world the fixture is installed with, over its declared schema (test/support/worlds.ts fullWorld): the role
-	 * every raw and runtime session takes on unless a gate names another it installed.
+	 * What the fixture's role writes, as installFixture installed it: exactly what its programs' ChangeSets write and
+	 * what its gate stated besides (fixtureWrites).
+	 */
+	readonly writes: Writes
+	/**
+	 * The world the fixture is installed with, over its declared schema (test/support/worlds.ts writingWorld), its role
+	 * writing `writes`: the role every raw and runtime session takes on unless a gate names another it installed.
 	 */
 	readonly world: FullWorld
 	/** The qualified, quoted table of a relation, and the quoted column of one of its fields. */
@@ -156,20 +168,21 @@ export interface Fixture<S> {
 }
 
 /**
- * The fixture of `schema` as `installed` installed it: its full world over the declared schema, and the names a gate
- * addresses its tables, columns, rosters and handles by. `installed` is installFixture's installation, or a clone's of a
- * template that drafts the same version (test/support/installed.ts fullWorldTemplate, which a gate of no further login
- * and no outside program installs once per member).
+ * The fixture of `schema` as `installed` installed it, its role writing `writes`: its world over the declared schema,
+ * and the names a gate addresses its tables, columns, rosters and handles by. `installed` is installFixture's
+ * installation, or a clone's of a template that drafts the same version (test/support/installed.ts fullWorldTemplate,
+ * which a gate of no further login and no outside program installs once per member, its role writing wholeWritesOf).
  */
 export const fixtureOf = <S extends Parameters<typeof fullWorld>[0]>(
 	schema: S,
-	installed: Installed
+	installed: Installed,
+	writes: Writes
 ): Fixture<S> => {
-	const world: FullWorld = fullWorld<
+	const world: FullWorld = writingWorld<
 		Parameters<typeof fullWorld>[0],
 		Readonly<Record<string, unknown>>,
 		readonly []
-	>(schema, {}, [])
+	>(schema, {}, [], writes)
 	const names = installed.names
 	const table = (relation: string): string => {
 		const n = names.relation(relation)
@@ -186,6 +199,7 @@ export const fixtureOf = <S extends Parameters<typeof fullWorld>[0]>(
 	return {
 		schema,
 		installed,
+		writes,
 		world,
 		table,
 		column,
@@ -205,13 +219,46 @@ export const fixtureOf = <S extends Parameters<typeof fullWorld>[0]>(
 }
 
 /**
+ * What an installed fixture's role writes: exactly what the ChangeSets among `programs` write (worlds.ts
+ * programWrites) and what `stated` names besides, the gate's own writes outside the login's workload, the ChangeSets it
+ * applies outside it and its direct SQL writers'.
+ */
+export const fixtureWrites = (
+	schema: Parameters<typeof fullWorld>[0],
+	programs: Readonly<Record<string, unknown>>,
+	stated: Writes
+): Writes => mergedWrites(programWrites(schema, programs), stated)
+
+/**
+ * The version installFixture installs of `schema` under the allocated name `name`: `schema` rebuilt under that name
+ * (installed.ts renamed), with the login of its world, whose workload holds `programs` and whose role writes `writes`
+ * (worlds.ts writingWorld), and the further logins `logins` builds under that name.
+ */
+export const fixtureVersion =
+	(
+		schema: Parameters<typeof fullWorld>[0],
+		programs: Readonly<Record<string, unknown>>,
+		writes: Writes,
+		logins: (name: string) => ReadonlyArray<AnyLogin>
+	) =>
+	(name: string): Version => {
+		const named = renamed(schema, name)
+		return {
+			schema: named,
+			logins: [writingWorld(named, programs, [], writes).server, ...logins(name)]
+		}
+	}
+
+/**
  * Installs `schema` complete under a fresh schema name of the gate's database as `grizzle generate` drafts and serves
- * it (install-migrate.ts installGenerated), rebuilt under that name (installed.ts renamed), with its full world's
- * login, whose workload holds `programs` and `outside`, so the installation holds the access paths they request (R13:
- * every index beyond a key's own has a recorded justification) and the types they cast their parameters to, and the
- * further logins `logins` builds under that name, which a gate's own roles are in, as its fixture (fixtureOf).
- * `outside` are the programs a gate compiles outside the workload it measures, served by the login as generate serves
- * every program of its workload.
+ * it (install-migrate.ts installGenerated), as fixtureVersion builds it under that name, as its fixture (fixtureOf):
+ * the login's workload holds `programs` and `outside`, so the installation holds the access paths they request (R13:
+ * every index beyond a key's own has a recorded justification) and the types they cast their parameters to, and its
+ * role writes exactly what their ChangeSets write and the writes `stated` names, the gate's own outside the workload:
+ * the ChangeSets it applies outside it and its direct SQL writers'. A relation no program writes and no gate states
+ * is one no call changes, so every read of it is sealed (analysis/isolation/seals.ts ReadSeal `unwritten`). `outside`
+ * are the programs a gate compiles outside the workload it measures, served by the login as generate serves every
+ * program of its workload; `logins` builds the further logins a gate's own roles are in.
  */
 export const installFixture = Effect.fn("installFixture")(function* <
 	S extends Parameters<typeof fullWorld>[0]
@@ -219,6 +266,7 @@ export const installFixture = Effect.fn("installFixture")(function* <
 	schema: S,
 	programs: Readonly<Record<string, unknown>>,
 	outside: Readonly<Record<string, unknown>>,
+	stated: Writes,
 	label: string,
 	logins: (name: string) => ReadonlyArray<AnyLogin>
 ): Effect.fn.Return<
@@ -226,17 +274,13 @@ export const installFixture = Effect.fn("installFixture")(function* <
 	CompileError | SqlError | TransactionRolledBack,
 	Substrate | Scope.Scope
 > {
-	const { installed } = yield* installGenerated(
-		(name) => {
-			const named = renamed(schema, name)
-			return {
-				schema: named,
-				logins: [fullWorld(named, { ...programs, ...outside }, []).server, ...logins(name)]
-			}
-		},
-		{ ambient: ordinarySession, label }
-	)
-	return fixtureOf(schema, installed)
+	const served = { ...programs, ...outside }
+	const writes = fixtureWrites(schema, served, stated)
+	const { installed } = yield* installGenerated(fixtureVersion(schema, served, writes, logins), {
+		ambient: ordinarySession,
+		label
+	})
+	return fixtureOf(schema, installed, writes)
 })
 
 /** Stores `rows` generated facts of `relation`: each column's SQL expression over the row number `g`, 1 to `rows`. */

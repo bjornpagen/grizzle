@@ -62,6 +62,7 @@ import {
 import { carrierFills } from "#test/support/carrier-reads.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
+import { programWrites } from "#test/support/worlds.ts"
 
 /** A delivered row of `written` as the property compares it, its fields in heading order joined, or a failure naming
  * what it is. */
@@ -98,6 +99,9 @@ export const aWritesReadBackOfItsOwnDeltaReadsItAsTheWholeWriteLeavesTheStateCar
 							k.note(c.read)
 							const fx = yield* installWrites(build("CarriedReads").schema, "carriedreads", {
 								programs: {},
+								writes: programWrites(build("CarriedReads").schema, {
+									change: changeOf(build("CarriedReads"), c)
+								}),
 								logins: () => []
 							})
 							const b = build(fx.installed.declared)

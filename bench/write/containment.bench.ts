@@ -95,6 +95,7 @@ export default defineGate({
 		Effect.gen(function* () {
 			const fx = yield* installWrites(build("Shifts"), "benchcontain", {
 				programs: {},
+				writes: { insert: ["Shift", "Timesheet"] },
 				logins: () => []
 			})
 			const names = namesOf(fx.installed)

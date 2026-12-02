@@ -28,6 +28,7 @@ import {
 } from "#compiler/public/schema.ts"
 import { reportedOwnerOf } from "#test/support/substrate/errors.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
+import { programWrites } from "#test/support/worlds.ts"
 
 /** A sequence's owner, its count the slots of its lines. */
 const Doc = relation("Doc", { id: int8, lines: drawn(natural) }, ["id"])
@@ -248,8 +249,13 @@ const danglingAnswer = (fx: Fixture<Schema>, kind: Kind, n: number) =>
 export const costOf = (kind: Kind, n: number) =>
 	Effect.scoped(
 		Effect.gen(function* () {
-			const fx = yield* installWrites(build("AppendCost"), "appendcost", {
+			const declared: Schema = build("AppendCost")
+			const fx = yield* installWrites(declared, "appendcost", {
 				programs: {},
+				writes: programWrites(declared, {
+					stored: storedFamily(declared, kind, n),
+					append: appendOne(declared, kind, n)
+				}),
 				logins: () => []
 			})
 			const S: Schema = build(fx.installed.declared)

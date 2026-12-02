@@ -347,6 +347,7 @@ const runAt = (c: HeldCase, learners: number) =>
 			const base = build("HeldDrives")
 			const fx = yield* installWrites(base, "helddrives", {
 				programs: Rec.fromEntries(Arr.map(forms, (f) => [f, changeOf(base, f)] as const)),
+				writes: {},
 				logins: () => []
 			})
 			const S = build(fx.installed.declared)

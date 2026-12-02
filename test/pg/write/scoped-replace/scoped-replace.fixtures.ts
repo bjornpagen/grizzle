@@ -19,6 +19,7 @@ import { int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { mutable, relation, schema, unit } from "#compiler/public/schema.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
+import { programWrites } from "#test/support/worlds.ts"
 import { writeAuditViolations } from "#test/support/write-audit.ts"
 
 /** A fact of a scope: its scope `s`, its key `a` within it, and its payload `c`. */
@@ -126,8 +127,13 @@ const replaceWork = (db: OpenedDb, s: Schema, held: number) =>
 export const runReplace = (d: ReplaceCase, noteReached: (f: ReplaceFeature) => void) =>
 	Effect.scoped(
 		Effect.gen(function* () {
-			const fx = yield* installWrites(build("ScopedReplace"), "scopedreplace", {
+			const declared: Schema = build("ScopedReplace")
+			const fx = yield* installWrites(declared, "scopedreplace", {
 				programs: {},
+				writes: programWrites(declared, {
+					background: backgroundOf(declared, 2, 3),
+					replace: replaceOf(declared, d.held)
+				}),
 				logins: () => []
 			})
 			const S: Schema = build(fx.installed.declared)

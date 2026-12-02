@@ -95,6 +95,7 @@ const runAt = (earlier: Earlier, scale: number) =>
 			 * served compile under its snapshot refuses a read through one it does not hold, UninstalledIndex). */
 			const fx = yield* installWrites(fixture.schema, "standingreads", {
 				programs: { sit: changeOf(fixture) },
+				writes: {},
 				logins: () => []
 			})
 			const B = build(fx.installed.declared)

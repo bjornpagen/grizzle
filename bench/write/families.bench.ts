@@ -34,6 +34,7 @@ import {
 	schema,
 	unit
 } from "#compiler/public/schema.ts"
+import { programWrites } from "#test/support/worlds.ts"
 
 /**
  * families (W5.BF): what a family's writes cost, by the family's length (fin.md §4.5, §5.3).
@@ -170,8 +171,13 @@ export default defineGate({
 	} satisfies { readonly full: Options; readonly quick: Options },
 	run: ({ options }) =>
 		Effect.gen(function* () {
-			const fx = yield* installWrites(build("Families"), "benchfamilies", {
+			const declared = build("Families")
+			const fx = yield* installWrites(declared, "benchfamilies", {
 				programs: {},
+				writes: programWrites(declared, {
+					fresh: freshFamily(declared, 0, 0),
+					stored: storedGroups(declared, [])
+				}),
 				logins: () => []
 			})
 			const S = build(fx.installed.declared)

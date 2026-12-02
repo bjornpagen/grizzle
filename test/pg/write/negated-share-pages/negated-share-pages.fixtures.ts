@@ -16,6 +16,7 @@ import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, relation, schema, unit } from "#compiler/public/schema.ts"
+import { programWrites } from "#test/support/worlds.ts"
 
 const application = { child: int8, at: int8, op: int4 } as const
 
@@ -101,6 +102,13 @@ const paramsOf = (at: number) => {
 	return { replies: [row], feedbacks: [row] }
 }
 
+/** The stored demands of a size, none processed or evaluated, written through the Db. */
+const seedOf = (built: ReturnType<typeof build>, size: Size) =>
+	ChangeSet.empty(built.level).insert(
+		Demand,
+		Arr.map(indices(size), (i) => ({ child: BigInt(i), at: BigInt(i), op: i }))
+	)
+
 /** The scans that read a stored relation through an index by their own index condition. */
 const indexScans: ReadonlySet<string> = new Set(["Index Scan", "Index Only Scan"])
 
@@ -124,21 +132,20 @@ interface Planned {
 export const plannedAt = (size: Size, placement: Placement) =>
 	Effect.scoped(
 		Effect.gen(function* () {
-			const fx = yield* installWrites(build("NegatedSharePages").level, "negatedsharepages", {
+			const declared = build("NegatedSharePages")
+			const fx = yield* installWrites(declared.level, "negatedsharepages", {
 				programs: {},
+				writes: programWrites(declared.level, {
+					seed: seedOf(declared, size),
+					write: writeOf(declared)
+				}),
 				logins: () => []
 			})
 			const built = build(fx.installed.declared)
 			const db = yield* openFull(fx, built.level)
-			const seeded = yield* (yield* observedChange(
-				db,
-				ChangeSet.empty(built.level).insert(
-					Demand,
-					Arr.map(indices(size), (i) => ({ child: BigInt(i), at: BigInt(i), op: i }))
-				),
-				attemptLabel,
-				{ kind: "none" }
-			)).apply({})
+			const seeded = yield* (yield* observedChange(db, seedOf(built, size), attemptLabel, {
+				kind: "none"
+			})).apply({})
 			assert.equal(seeded.value.kind, "accepted", "the demands are written")
 			const demand = fx.relationName("Demand")
 			const plans = yield* explainedChange(db, writeOf(built), paramsOf(namedAt(placement)))

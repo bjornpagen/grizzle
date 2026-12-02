@@ -445,6 +445,7 @@ export default defineGate({
 			const base = queueSchema("Queue")
 			const fx = yield* installWrites(base, "benchqueue", {
 				programs: { claim: claimOf(base), settle: settleOf(base) },
+				writes: {},
 				logins: (name) => {
 					const named = queueBenchWorlds(queueSchema(name))
 					return [named.workers, named.enqueuers, named.operators]

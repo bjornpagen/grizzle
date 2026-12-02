@@ -32,6 +32,7 @@ import {
 	unit
 } from "#compiler/public/schema.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
+import { programWrites } from "#test/support/worlds.ts"
 import { deletesPerRelation, writeAuditViolations } from "#test/support/write-audit.ts"
 
 const Doc = relation(
@@ -266,8 +267,14 @@ const deletes = (plan: PlanNode): boolean =>
 export const costOf = (situation: Situation, tree: TreeShape, rows: number) =>
 	Effect.scoped(
 		Effect.gen(function* () {
-			const fx = yield* installWrites(build("ReplaceCost"), "replacecost", {
+			const declared: Schema = build("ReplaceCost")
+			const fx = yield* installWrites(declared, "replacecost", {
 				programs: {},
+				writes: programWrites(declared, {
+					write: insertOf(declared, [{ doc: 1n, rows, changed: situation, tree }], false)
+						.delete(Doc, [{ id: 1n, note: 0n }])
+						.delete(Asm, [])
+				}),
 				logins: () => []
 			})
 			const S: Schema = build(fx.installed.declared)

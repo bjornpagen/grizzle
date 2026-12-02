@@ -73,7 +73,7 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
 
 import { ConnectionLost, type ServerError, type TransientReason } from "#adapter/errors/failures.ts"
 import { paramText } from "#test/support/wire.ts"
-import { fullWorld } from "#test/support/worlds.ts"
+import { type fullWorld, type Writes, writingWorld } from "#test/support/worlds.ts"
 
 const round = (x: number): number => Math.round(x * 1000) / 1000
 
@@ -128,21 +128,23 @@ type TextRow = readonly [text: string]
 
 /**
  * Installs `schema`, the template-named value of a gate's builder, complete, with the access paths its workload programs
- * request, under a fresh schema name, with its full world and the further logins `logins` builds under that name, which
- * the gate's own roles are in.
+ * request, under a fresh schema name, with its world, whose role writes exactly what its programs' ChangeSets write and
+ * what `writes` states besides, the gate's own writes outside the workload (bench/query/support/kit.ts installFixture),
+ * and the further logins `logins` builds under that name, which the gate's own roles are in.
  */
 export const installWrites = <S extends Parameters<typeof fullWorld>[0]>(
 	schema: S,
 	label: string,
 	options: {
 		readonly programs: Readonly<Record<string, unknown>>
+		readonly writes: Writes
 		readonly logins: (name: string) => ReadonlyArray<AnyLogin>
 	}
 ): Effect.Effect<
 	Fixture<S>,
 	CompileError | SqlError | TransactionRolledBack,
 	Substrate | Scope.Scope
-> => installFixture(schema, options.programs, {}, label, options.logins)
+> => installFixture(schema, options.programs, {}, options.writes, label, options.logins)
 
 /**
  * A served Db of a role over the gate's schema rebuilt under the installed name (test/support/served-db.ts
@@ -225,15 +227,18 @@ export const openDb = Effect.fn("openDb")(function* <F>(
 	return { ...db, role: served }
 })
 
-/** A Db of the full world of `value`, the gate's schema rebuilt under the installed name (openDb). */
+/**
+ * A Db of the fixture's world over `value`, the gate's schema rebuilt under the installed name (openDb): its role
+ * writing what the fixture's installed role writes (Fixture `writes`).
+ */
 export const openFull = <F>(
 	fixture: Fixture<F>,
 	value: Parameters<typeof fullWorld>[0]
 ): Effect.Effect<OpenedDb, OpenError, Scope.Scope> =>
-	openDb(fixture, fullWorld(value, {}, []).server.roles.app)
+	openDb(fixture, writingWorld(value, {}, [], fixture.writes).server.roles.app)
 
 /**
- * The login role of the fixture's full world: what pg_stat_activity names a session of it by, the session user of every
+ * The login role of the fixture's world: what pg_stat_activity names a session of it by, the session user of every
  * grizzle writer and every direct writer of the gate.
  */
 export const loginRoleOf = <S>(fixture: Fixture<S>): string =>
