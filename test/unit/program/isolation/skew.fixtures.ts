@@ -50,17 +50,19 @@ const Served = relation("Served", { sitting: int4, doc: int4, pool: int4 }, ["si
 
 /**
  * The sitting shape under the name `name`, QTI's learner in small, its importer's extension and its learner's start one
- * role, `learner`, every relation outside every unit: `extend` adds a Pool to a stored Doc, and `start` begins a Sitting
- * of a Doc holding the count of its Pools, then serves the Sitting each Pool of its Doc in a later statement. At READ
- * COMMITTED a Pool committed between a start's two statements leaves a Sitting that counts one Pool and is served two, a
- * read of no one snapshot: the start counts and reads Pool, which the role inserts, outside every unit, and inserts its
- * Sitting before its last read of a fact. The extension reads Doc alone, which no role writes, and is proven. The same
- * shape under the Doc's unit is proven whole (test/support/pg/isolation/support/shapes.ts).
+ * role, `learner`, every relation outside every unit, a Pool naming its Doc by value alone: `extend` adds a Pool to a
+ * stored Doc, and `start` begins a Sitting of a Doc holding the count of its Pools, then serves the Sitting each Pool of
+ * its Doc in a later statement. At READ COMMITTED a Pool committed between a start's two statements leaves a Sitting
+ * that counts one Pool and is served two, a read of no one snapshot: the start counts and reads Pool, which the role
+ * inserts, outside every unit, at a group no row's place holds, its Pools referencing no Doc. The extension reads Doc
+ * alone, which no role writes, and is proven. With each Pool contained in its Doc the same learner is proven, Doc's
+ * derived unit holding its Pools, which the start borrows shared at its doc and the extension exclusively (docs/schema.md
+ * "Every other relation sits in its derived unit"), as it is under the Doc's declared unit
+ * (test/support/pg/isolation/support/shapes.ts).
  */
 const sittingShape = (name: string) => {
 	const relations = { Doc, Pool, Sitting, Served } as const
 	const base = schema(name, Rec.values(relations), [
-		contained(on(Pool, "doc"), on(Doc, "node")),
 		contained(on(Sitting, "doc"), on(Doc, "node")),
 		contained(on(Served, "sitting", "doc"), on(Sitting, "id", "doc")),
 		contained(on(Served, "doc", "pool"), on(Pool, "doc", "pool"))
@@ -111,30 +113,29 @@ const Came = relation("Came", { who: int4 }, ["who"])
 const Met = relation("Met", { who: int4, friend: int4 }, ["who", "friend"])
 
 /**
- * The meeting shape under the name `name`: the role `visitor`'s one member `arrive` records that its caller came, and that
- * it met its friend where its friend came already, a point read of Came at its key beside the insert of the caller's own.
- * At READ COMMITTED two callers arriving at once, each awaiting the other, both come and neither meets the other, a write
- * skew through a row written beside the read that misses the other's: the arrival writes rows its statement's read of
- * Came is not joined with.
+ * The meeting shape under the name `name`: the role `visitor`'s members `arrive` and `arriveInTurn` each record that their
+ * caller came, and that it met its friend where its friend came already, a point read of Came at its key; `arrive` in
+ * one statement, beside the insert of the caller's own, `arriveInTurn` in two, the caller's own first. At READ
+ * COMMITTED two callers arriving at once, each awaiting the other, both come and neither meets the other, a write skew
+ * through a row written before or beside the read that misses the other's: `arrive` writes rows its statement's read
+ * of Came is not joined with, and `arriveInTurn` writes its caller's before its first read of Came.
  */
 const meetingShape = (name: string) => {
 	const base = schema(name, [Came, Met], [])
 	const visitor = role(base, "visitor", { Came, Met }, { insert: ["Came", "Met"] })
 	const mine = visitor.relations
-	const arrive = ChangeSet.empty(visitor)
-		.insert(
-			mine.Came,
-			query(visitor).rule((r) => r.find({ who: r.param("who", int4) }))
-		)
-		.insert(
-			mine.Met,
-			query(visitor).rule((r) =>
-				r
-					.match(mine.Came, { who: r.param("friend", int4) })
-					.find({ who: r.param("who", int4), friend: r.param("friend", int4) })
-			)
-		)
-	return login(base, "app", [visitor], { workload: [workload(visitor, { arrive })] })
+	const came = query(visitor).rule((r) => r.find({ who: r.param("who", int4) }))
+	const met = query(visitor).rule((r) =>
+		r
+			.match(mine.Came, { who: r.param("friend", int4) })
+			.find({ who: r.param("who", int4), friend: r.param("friend", int4) })
+	)
+	const arrive = ChangeSet.empty(visitor).insert(mine.Came, came).insert(mine.Met, met)
+	const arriveInTurn = ChangeSet.sequence(
+		ChangeSet.empty(visitor).insert(mine.Came, came),
+		ChangeSet.empty(visitor).insert(mine.Met, met)
+	)
+	return login(base, "app", [visitor], { workload: [workload(visitor, { arrive, arriveInTurn })] })
 }
 
 /** A shape: the exclusion, sitting or meeting shape. */
