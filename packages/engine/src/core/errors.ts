@@ -1076,8 +1076,16 @@ export const prose = (tag: ProseTag, at: SourceLoc, text: string): CompileReason
 }
 
 /** A lock kind as a borrow fault or a lock order names it. */
-const lockText = (lock: BorrowLock): string =>
-	lock.kind === "unit" ? `unit ${lock.unit}` : `the series lock of ${lock.relation}`
+const lockText = (lock: BorrowLock): string => {
+	switch (lock.kind) {
+		case "unit":
+			return `unit ${lock.unit}`
+		case "series":
+			return `the series lock of ${lock.relation}`
+		case "rows":
+			return `the rows of ${lock.relation} at its primary key`
+	}
+}
 
 /** A law fault's joined fields (core/certificate.ts JoinedField) as `pick` names each, comma-separated. */
 const fieldsText = (
@@ -1095,9 +1103,7 @@ const borrowFaultText = (fault: BorrowFault): string => {
 	switch (fault.kind) {
 		case "update":
 		case "delete":
-			return `${at}: an ${fault.kind === "update" ? "update" : "delete"} of a relation outside every unit, which another call can change at once: declare ${fault.relation} mutable in a unit whose key the write binds`
-		case "insert":
-			return `${at}: an insert into a relation outside every unit that a role updates or deletes, so its key alone decides no append: declare ${fault.relation} in a unit`
+			return `${at}: an ${fault.kind === "update" ? "update" : "delete"} of a relation outside every declared unit at no whole key of its primary key's scalar fields the call binds, so no lock of its rows holds the rows it changes against another call: bind its primary key to the call's parameters, input or context, or declare ${fault.relation} mutable in a unit whose key the write binds`
 		case "key": {
 			const missing = fault.missing.join(", ")
 			const binds = fault.binds.join(", ")

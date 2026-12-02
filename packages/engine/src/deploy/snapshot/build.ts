@@ -1650,9 +1650,7 @@ const derivedForm = <S>(d: SnapshotDerived, units: Units<S>): RecordOf<S> => ({
 		)
 	},
 	borrows: {
-		order: d.borrows.order.map((l): BorrowLock =>
-			l.kind === "unit" ? { kind: "unit", unit: l.unit } : { kind: "series", relation: l.relation }
-		),
+		order: d.borrows.order.map((l): BorrowLock => ({ ...l })),
 		writes: d.borrows.writes.map((w) => ({
 			relation: w.relation,
 			privileges: [...w.privileges],

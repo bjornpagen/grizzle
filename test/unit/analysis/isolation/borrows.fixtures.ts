@@ -1,11 +1,13 @@
 /** What borrows.test.ts reads: its drawn members and installations, and the borrow rules restated over them. */
 
 import { maxOf } from "@bjornpagen/grizzle-text/base/array"
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { boolean, constant, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
-import { Array as Arr } from "effect"
+import { Array as Arr, Order } from "effect"
 import {
 	type BorrowInstallation,
 	borrowInstallation,
+	lockName,
 	type UnitPlace
 } from "#compiler/analysis/isolation/borrows.ts"
 import type {
@@ -277,7 +279,7 @@ export const faultKey = (f: BorrowFault): string => `${f.statement}|${f.relation
 
 /** What a borrow says, as the comparison reads it: its unit, mode, place and how many keys it locks. */
 export const borrowKey = (b: Borrow): string =>
-	`${b.lock.kind === "unit" ? b.lock.unit : b.lock.relation}|${b.mode}|${b.at}|${b.keys.length}`
+	`${lockName(b.lock)}|${b.mode}|${b.at}|${b.keys.length}`
 
 /** The rules restated over a case (the oracle): the faults by their keys, the borrows, and what it reached. */
 export interface Expected {
@@ -324,6 +326,10 @@ export type BorrowFeature =
 	| "a sealed unit's row a write outside it reads at its own field's key"
 	| "a law's occurrence in another unit borrowed shared at the written row's key"
 	| "a crossed foreign key check from a row its write's unit holds at another key, borrowed shared"
+	| "a change outside every declared unit locking its rows"
+	| "a point read of a changed relation outside every declared unit locking its row"
+	| "a foreign key check of a changed row outside every declared unit locking it shared"
+	| "a law's occurrence outside every declared unit its write locks"
 
 /** The text of a read's group, as two reads of one group share it. */
 const groupText = (r: DrawnRead): string =>
@@ -334,7 +340,11 @@ const groupText = (r: DrawnRead): string =>
  * relation binding k to a parameter is held, shared, one of a relation no role writes or an arbitration of its whole
  * key while no role changes it needs no borrow, and any other is a fault; a write of a unit's relation is exclusive
  * at the key its statement's arbitration (an insert) or other read (an update or delete) binds, else a fault; outside
- * the unit, an update or delete is a fault, an insert into a relation a role changes too; a read of a relation no role
+ * the unit, an update or delete locks its rows exclusively at the derived unit's key, its relation's primary key, a read
+ * of its relation binds to parameters, else is a fault, and an insert is its key index's to arbitrate; a positive read of
+ * a changed relation binding its primary key so locks its row shared; a foreign key check of a changed L outside the unit
+ * locks L's row shared at the key M's read binds, and a tied L ⊆ M's write of L locks the M row it needs present shared
+ * where a role deletes M; a read of a relation no role
  * writes is sealed, an arbitration binding a whole key of an insert-only relation too; a read of a changed relation
  * is unborrowed; a positive or counted read binding a whole key to parameters is an immutable fact, a count of it its
  * presence, and any other negated, counted or arbitration read of an inserted one is an absence; the gate holds each
@@ -361,6 +371,17 @@ export const expectedOf = (d: Drawn): Expected => {
 		mode = mode === "exclusive" ? "exclusive" : as
 		keys.add(r.k ?? "")
 	}
+	/** Each derived unit's borrow (BorrowLock `rows`) by its relation: its mode and its keys, each the bindings of its
+	 * primary key's fields, k's and, but for F's, n's. */
+	const rows = new Map<Rel, { mode: "shared" | "exclusive"; readonly keys: Set<string> }>()
+	const lock = (rel: Rel, as: "shared" | "exclusive", key: string): void => {
+		const held = rows.getOrInsertComputed(rel, () => ({ mode: as, keys: new Set() }))
+		held.mode = held.mode === "exclusive" ? "exclusive" : as
+		held.keys.add(key)
+	}
+	/** Whether a read binds its relation's whole primary key to the call's parameters, its derived unit's key. */
+	const rowsBound = (r: DrawnRead): boolean => param(r.k) && (r.rel === "F" || param(r.n))
+	const rowsKey = (r: DrawnRead): string => (r.rel === "F" ? `${r.k}` : `${r.k},${r.n}`)
 	const present = (r: DrawnRead): boolean =>
 		r.k !== undefined && (r.rel === "F" || r.n !== undefined)
 	/** A whole key read once for the call: no field it binds is bound per own row (ReadGroup `one`). */
@@ -490,10 +511,20 @@ export const expectedOf = (d: Drawn): Expected => {
 					features.add("a unit written at no key")
 				}
 			} else if (w.op === "update" || w.op === "delete") {
-				faults.add(`${statement}|${w.rel}|${w.op}`)
-				features.add("a change outside every unit")
+				const bound = Arr.filter(
+					s.reads,
+					(r) => r.rel === w.rel && r.mode !== "arbiter" && rowsBound(r)
+				)
+				if (Arr.isReadonlyArrayNonEmpty(bound)) {
+					for (const r of bound) {
+						lock(w.rel, "exclusive", rowsKey(r))
+					}
+					features.add("a change outside every declared unit locking its rows")
+				} else {
+					faults.add(`${statement}|${w.rel}|${w.op}`)
+					features.add("a change outside every unit")
+				}
 			} else if (changed(w.rel)) {
-				faults.add(`${statement}|${w.rel}|insert`)
 				features.add("an insert into a relation a role changes")
 			}
 			const gate = gateOf(s, statement, w.joined, w.carried)
@@ -553,9 +584,56 @@ export const expectedOf = (d: Drawn): Expected => {
 					features.add("a foreign key check of a changed unit's row at no borrowed key")
 				}
 			}
-			const unheld = lawFaultsAt(d, w, s.reads, features, (r) => {
-				take(r, "shared")
-			})
+			if (
+				d.references !== "none" &&
+				w.rel === "M" &&
+				w.op !== "delete" &&
+				!d.inUnit.has("L") &&
+				changed("L")
+			) {
+				for (const r of Arr.filter(
+					s.reads,
+					(r) =>
+						r.rel === "M" &&
+						(w.op === "insert" ? r.mode === "arbiter" : r.mode !== "arbiter") &&
+						rowsBound(r)
+				)) {
+					lock("L", "shared", d.references === "aligned" ? `${r.k},${r.n}` : `${r.n},${r.k}`)
+					features.add(
+						"a foreign key check of a changed row outside every declared unit locking it shared"
+					)
+				}
+			}
+			/** The written L's occurrence of L ⊆ M, tied, needs M's row present: outside Learner, where a role deletes
+			 * or changes M, the write locks it shared at the key its reads of L bind. */
+			const lawRows =
+				d.law.shape === "contained" &&
+				d.law.tied &&
+				w.rel === "L" &&
+				w.op !== "delete" &&
+				!d.inUnit.has("M") &&
+				((d.grants.get("M")?.has("DELETE") ?? false) || changed("M"))
+					? Arr.filter(
+							s.reads,
+							(r) =>
+								r.rel === "L" &&
+								(w.op === "insert" ? r.mode === "arbiter" : r.mode !== "arbiter") &&
+								rowsBound(r)
+						)
+					: []
+			for (const r of lawRows) {
+				lock("M", "shared", rowsKey(r))
+			}
+			const unheld = lawFaultsAt(
+				d,
+				w,
+				s.reads,
+				features,
+				(r) => {
+					take(r, "shared")
+				},
+				lawRows.length > 0
+			)
 			if (unheld.size > 0) {
 				faults.add(`${statement}|${w.rel}|law`)
 				features.add("a law's occurrence another role can make true")
@@ -592,6 +670,11 @@ export const expectedOf = (d: Drawn): Expected => {
 				features.add("a read of a relation no role writes")
 			} else if (arbitrated(r, statement)) {
 				features.add("a point read of a row an earlier statement's arbitration fixed")
+			} else if (changed(r.rel) && r.mode === "positive" && rowsBound(r)) {
+				lock(r.rel, "shared", rowsKey(r))
+				features.add(
+					"a point read of a changed relation outside every declared unit locking its row"
+				)
 			} else if (changed(r.rel)) {
 				faults.add(`${site}|borrow`)
 				features.add("a read of a relation a role changes")
@@ -610,7 +693,14 @@ export const expectedOf = (d: Drawn): Expected => {
 	}
 	return {
 		faults,
-		borrows: mode === undefined ? [] : [`Learner|${mode}|flight|${keys.size}`],
+		borrows: [
+			...Arr.map(
+				Arr.sort([...rows.keys()], Order.String),
+				(rel) =>
+					`rows ${rel}|${defined(rows.get(rel), "a rows borrow").mode}|flight|${defined(rows.get(rel), "a rows borrow").keys.size}`
+			),
+			...(mode === undefined ? [] : [`unit Learner|${mode}|flight|${keys.size}`])
+		],
 		features
 	}
 }
@@ -633,7 +723,8 @@ const lawFaultsAt = (
 	w: DrawnWrite,
 	reads: ReadonlyArray<DrawnRead>,
 	features: Set<BorrowFeature>,
-	borrow: (r: DrawnRead) => void
+	borrow: (r: DrawnRead) => void,
+	rowsLocked: boolean
 ): ReadonlySet<Rel> => {
 	const law = d.law
 	if (law.shape === "none") {
@@ -703,7 +794,11 @@ const lawFaultsAt = (
 			if (!unitHeld(o) && d.sealed && shown(o) && !d.inUnit.has(w.rel)) {
 				features.add("a sealed unit's row a write outside it reads at its own field's key")
 			}
-			if (!unitHeld(o) && !(d.sealed && shown(o))) {
+			const locked = rowsLocked && o.rel === "M" && o.makes === "absent"
+			if (locked && !unitHeld(o)) {
+				features.add("a law's occurrence outside every declared unit its write locks")
+			}
+			if (!unitHeld(o) && !(d.sealed && shown(o)) && !locked) {
 				const keyed = Arr.filter(
 					reads,
 					(r) =>
@@ -822,6 +917,35 @@ export const checkGen: Gen<Drawn> = (s) => {
 /** A case aimed at a law's occurrence another row holds: an insert of L or M under a law over the two, drawn
  * contained or a pair, tied or not, probed or held by Learner, beside M's foreign key into L, Learner sealed or open
  * over either, the other relation's changes granted. */
+/**
+ * A case aimed at the derived units' tuple locks outside every declared unit, L and M both outside Learner and every
+ * role changing them: an insert of M at :k and :n whose foreign key into L checks a changed row, or an insert of L at
+ * them under a tied L ⊆ M, which needs M's row present.
+ */
+export const rowsGen: Gen<Drawn> = (s) => {
+	const rel = s.draw(element(["L", "M"] as const))
+	const all = new Set<TablePrivilege>(["SELECT", "INSERT", "UPDATE", "DELETE"])
+	return {
+		inUnit: new Set(),
+		grants: new Map([
+			["L", all],
+			["M", all],
+			["F", new Set<TablePrivilege>()]
+		]),
+		law: { shape: "contained", tied: true, held: "probed" },
+		sealed: s.draw(boolean),
+		references: s.draw(element(["aligned", "crossed"] as const)),
+		statements: [
+			{
+				reads: [{ rel, mode: "arbiter", k: ":k", n: ":n" }],
+				write: { rel, op: "insert", joined: false, carried: false },
+				stashes: false,
+				fillJoined: false
+			}
+		]
+	}
+}
+
 export const lawGen: Gen<Drawn> = (s) => {
 	const rel = s.draw(element(["L", "M"] as const))
 	const all = new Set<TablePrivilege>(["SELECT", "INSERT", "UPDATE", "DELETE"])

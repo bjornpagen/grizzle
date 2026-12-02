@@ -12,6 +12,7 @@ import {
 	type RelationSpec
 } from "#compiler/codec/recordset.ts"
 import { countParam, paramEncoder } from "#compiler/codec/scalar.ts"
+import { sameLock } from "#compiler/core/certificate.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { DeclaredSlot, ParamSlot, WriteSlot } from "#compiler/ir/products.ts"
 import type {
@@ -102,11 +103,7 @@ const rankSlotOf = (
 ): Extract<WriteSlot, { readonly kind: "rank" }> => {
 	const lock = slot.lock
 	const ranked = defined(
-		ranks.find((r) =>
-			r.lock.kind === "unit"
-				? lock.kind === "unit" && r.lock.unit === lock.unit
-				: lock.kind === "series" && r.lock.relation === lock.relation
-		),
+		ranks.find((r) => sameLock(r.lock, lock)),
 		"the rank of every lock kind a write borrows"
 	)
 	return { kind: "rank", text: countParam(ranked.rank) }

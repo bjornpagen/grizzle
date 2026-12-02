@@ -60,6 +60,7 @@ export {
 	installedBorrows,
 	regroupedChanges
 } from "#compiler/program/isolation/borrows.ts"
+export { derivedUnitRelations } from "#compiler/program/isolation/input.ts"
 export { installationOrder, type BorrowInstallation } from "#compiler/analysis/isolation/borrows.ts"
 export { borrowRefused, rankedRoles } from "#compiler/program/isolation/certification.ts"
 export { lockRanks } from "#compiler/write/borrow/plan.ts"

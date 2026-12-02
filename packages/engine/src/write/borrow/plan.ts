@@ -46,6 +46,7 @@ import type {
 import { CompileError } from "#compiler/core/errors.ts"
 import type { ParamId, StoredRelationName } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
+import { compareStrings } from "#compiler/core/order.ts"
 import type { FilledRows, ScalarParamDecl } from "#compiler/ir/products.ts"
 import type { Heading, HeadingColumn } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
@@ -56,6 +57,7 @@ import type { ArraySlot, LockRank, RelationColumn } from "#compiler/lower/conser
 import type { EmittedSql, Expr, FromItem } from "#compiler/sql/ast.ts"
 import { and, arrays, col, eq, table } from "#compiler/sql/build.ts"
 import type { LockKey } from "#compiler/write/borrow/lock.ts"
+import { buildRowsLock, type RowsLock, type SiteValues } from "#compiler/write/borrow/rows.ts"
 import { type BorrowArm, type BorrowKeys, buildBorrow } from "#compiler/write/borrow/statement.ts"
 import type {
 	BorrowResult,
@@ -92,6 +94,9 @@ export type KeyInput =
 export interface KeyBindings {
 	/** A unit's key fields, in its key's order. */
 	readonly unitKey: (unit: string) => NonEmptyReadonlyArray<UnitKeyField>
+	/** A relation's derived unit's key (core/certificate.ts BorrowLock `rows`): its primary key's fields, in its
+	 * key's order. */
+	readonly rowsKey: (relation: string) => NonEmptyReadonlyArray<string>
 	/** A declared scalar parameter, by its name: a call's, or one its served member binds to the database's clock. */
 	readonly param: (name: string) => ScalarParamDecl
 	/** A relation input, by its ParamId: a member slot's (ir/slots.ts reservedSlot), a relation parameter's, or a
@@ -336,6 +341,30 @@ const lookupIn =
 const whereOf = (conditions: ReadonlyArray<Expr>): Expr | undefined =>
 	isNonEmpty(conditions) ? and(conditions) : undefined
 
+/** A site's keys (KeySite) as its arm reads them (SiteValues). */
+const siteValues = (w: WriteContext, reader: ArmReader, site: KeySite): SiteValues => {
+	switch (site.kind) {
+		case "bound": {
+			/** Read first: reading a source adds the FROM items and conditions it reads to the arm's. */
+			const values = mapNonEmpty(site.fields, (f) => reader.value(f.source))
+			return { from: [...reader.from], where: whereOf(reader.where), values }
+		}
+		case "learned":
+		case "held": {
+			const made = lookupIn(w)(site, reader.value)
+			return {
+				from: [made.item, ...reader.from],
+				where: and([...made.at, ...reader.where]),
+				values: mapNonEmpty(site.columns, (c) =>
+					col(made.alias, w.cx.names.column(site.relation, c))
+				)
+			}
+		}
+		case "delta":
+			return defect("a delta site is the judge's, never a flight's")
+	}
+}
+
 /** The keys of a unit's site (KeySite) as its arm reads them, each unit key field at its type. */
 const siteKeys = (
 	w: WriteContext,
@@ -345,31 +374,14 @@ const siteKeys = (
 	site: KeySite
 ): BorrowKeys => {
 	const key = bindings.unitKey(unit)
-	const typeAt = (i: number): ScalarType =>
-		defined(key[i], `the unit ${unit}'s key field ${i}`).type
-	switch (site.kind) {
-		case "bound": {
-			const fields = mapNonEmpty(site.fields, (f, i): LockKey => ({
-				expr: reader.value(f.source),
-				type: typeAt(i)
-			}))
-			return { from: [...reader.from], where: whereOf(reader.where), fields }
-		}
-		case "learned":
-		case "held": {
-			const made = lookupIn(w)(site, reader.value)
-			const fields = mapNonEmpty(site.columns, (c, i): LockKey => ({
-				expr: col(made.alias, w.cx.names.column(site.relation, c)),
-				type: typeAt(i)
-			}))
-			return {
-				from: [made.item, ...reader.from],
-				where: and([...made.at, ...reader.where]),
-				fields
-			}
-		}
-		case "delta":
-			return defect("a delta site is the judge's, never a flight's")
+	const read = siteValues(w, reader, site)
+	return {
+		from: read.from,
+		where: read.where,
+		fields: mapNonEmpty(read.values, (expr, i): LockKey => ({
+			expr,
+			type: defined(key[i], `the unit ${unit}'s key field ${i}`).type
+		}))
 	}
 }
 
@@ -381,8 +393,37 @@ export const borrowStatements = (
 	w: WriteContext,
 	bindings: KeyBindings,
 	borrows: ReadonlyArray<Borrow>
-): ReadonlyArray<WriteStatement<BorrowResult>> =>
-	borrowStages(borrows).map((stage) => buildBorrow(w, () => stageArms(w, bindings, stage)))
+): ReadonlyArray<WriteStatement<BorrowResult>> => {
+	const [advisory, rows] = [
+		borrows.filter((b) => b.lock.kind !== "rows"),
+		borrows.filter((b) => b.at === "flight" && b.lock.kind === "rows")
+	]
+	return [
+		...borrowStages(advisory).map((stage) => buildBorrow(w, () => stageArms(w, bindings, stage))),
+		...rows
+			.toSorted((a, b) => compareStrings(lockName(a.lock), lockName(b.lock)))
+			.map((b) => buildRowsLock(w, () => rowsLock(w, bindings, b)))
+	]
+}
+
+/**
+ * A derived unit's borrow (core/certificate.ts BorrowLock `rows`) as its statement's lock (write/borrow/rows.ts
+ * RowsLock): its relation, its key fields, the relation's primary key's scalar fields in the key's order, each site's
+ * keys as its arm reads them, and its mode.
+ */
+const rowsLock = (w: WriteContext, bindings: KeyBindings, b: Borrow): RowsLock => {
+	const lock = b.lock
+	if (lock.kind !== "rows" || !isNonEmpty(b.keys)) {
+		return defect(`a rows borrow of ${lockName(lock)} at no key`)
+	}
+	const reader = keyReader(w, bindings, inputFields([b]))
+	return {
+		relation: lock.relation,
+		fields: bindings.rowsKey(lock.relation),
+		exclusive: b.mode === "exclusive",
+		keys: mapNonEmpty(b.keys, (site) => siteValues(w, reader(), site))
+	}
+}
 
 /**
  * The fields the keys of `stage` read of each relation input, by its ParamId: every input source of every key field of
@@ -437,6 +478,9 @@ const stageArms = (
 		const lock = b.lock
 		if (lock.kind === "series") {
 			return [{ kind: "series", relation: lock.relation, exclusive }]
+		}
+		if (lock.kind === "rows") {
+			return defect(`the rows of ${lock.relation} in an advisory stage`)
 		}
 		if (!isNonEmpty(b.keys)) {
 			return defect(`a borrow of the unit ${lock.unit} at no key`)

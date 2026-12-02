@@ -23,6 +23,7 @@ import { SourceLoc } from "#compiler/core/loc.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import type { LockRank } from "#compiler/lower/conservative/types.ts"
 import type { ParamSource } from "#compiler/physical/install/plan.ts"
+import { derivedUnitRelations } from "#compiler/program/isolation/input.ts"
 import {
 	type RoleMembers,
 	rolesEntries,
@@ -76,7 +77,7 @@ export const certification = <S extends ParamSource>(
 		}
 	}
 	return Result.mapError(
-		Result.flatMap(installationOrder(laws, members), (order) =>
+		Result.flatMap(installationOrder(laws, members, derivedUnitRelations(laws)), (order) =>
 			catchRefusal((): Certification<S> => ({ ...certified(changes, members, order), refused }))
 		),
 		(error) => (isNonEmpty(refused) ? borrowRefused(refused, servedWrites) : error)

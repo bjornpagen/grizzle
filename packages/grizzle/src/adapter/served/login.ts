@@ -12,6 +12,7 @@ import {
 	borrowRefused,
 	type ChangeEntry,
 	type ChangeRefused,
+	derivedUnitRelations,
 	extractNames,
 	installationOrder,
 	installationWrites,
@@ -729,7 +730,8 @@ export const loginRoles = (
 								borrows: entry.compiled.locks.borrows
 							}))
 						)
-					)
+					),
+					derivedUnitRelations(artifacts.laws)
 				)
 			),
 			atLogin

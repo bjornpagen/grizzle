@@ -3560,7 +3560,8 @@ const walked = (
 		),
 		orderBy: [],
 		limit: undefined,
-		offset: undefined
+		offset: undefined,
+		locking: undefined
 	}
 	const appended = (onto: string, walkedOnes: string): PlStatement => ({
 		kind: "assign",

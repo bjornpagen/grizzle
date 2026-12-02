@@ -8,7 +8,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { clockInstant } from "#compiler/check/clock.ts"
 import { refuse } from "#compiler/core/canonical.ts"
-import type { BorrowLock } from "#compiler/core/certificate.ts"
+import { type BorrowLock, sameLock } from "#compiler/core/certificate.ts"
 import type { ClockUnit } from "#compiler/core/clock.ts"
 import type { ProseTag } from "#compiler/core/errors.ts"
 import type { ParamPlace } from "#compiler/core/identity.ts"
@@ -482,11 +482,6 @@ export class StatementParams<in out Own extends OwnParamSlot> {
 }
 
 /** Whether two lock kinds are one: a unit's by its name, a series' by its relation's. */
-const sameLock = (a: BorrowLock, b: BorrowLock): boolean =>
-	a.kind === "unit"
-		? b.kind === "unit" && a.unit === b.unit
-		: b.kind === "series" && a.relation === b.relation
-
 /** The placeholders of one write statement: its declared parameters', its member slots' and its nested rows' arrays,
  * and its lock kinds' ranks. */
 export class WriteParams extends StatementParams<
@@ -505,11 +500,7 @@ export class WriteParams extends StatementParams<
 					kind: "rank",
 					placeholder: "value",
 					number,
-					lock: Object.freeze(
-						lock.kind === "unit"
-							? { kind: "unit", unit: lock.unit }
-							: { kind: "series", relation: lock.relation }
-					)
+					lock: Object.freeze({ ...lock })
 				}
 				this.#ranks.push(made)
 				return made

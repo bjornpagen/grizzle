@@ -140,6 +140,23 @@ const nativeExclusions = (
 	)
 
 /**
+ * The relations of `model` each of which sits in its derived unit (core/certificate.ts BorrowLock `rows`), in code
+ * point order: every relation with a primary key of scalars (primaryKeys) that no declared unit holds, neither
+ * under one by its key (Owned `unitOf`) nor a stored relation the judge keeps at its holders' unit (analysis/theory/
+ * theory.ts upkeeps), exactly those analysis/isolation/borrows.ts rowsPlace places.
+ */
+export const derivedUnitRelations = (model: LawModel): ReadonlyArray<string> => {
+	const kept = new Set(model.theory.upkeeps.map((u) => u.relation))
+	return [...primaryKeys(model)]
+		.flatMap(([relation, fields]) =>
+			fields.length > 0 && !model.owned.unitOf.has(relation) && !kept.has(relation)
+				? [relation]
+				: []
+		)
+		.toSorted(compareStrings)
+}
+
+/**
  * The law columns of each relation generated from one of its fields, by its declared name (RelationFacts
  * `generated`): every LawColumn native whose value is generated from a term that is a field of its relation, guarded or
  * not.

@@ -1364,6 +1364,13 @@ const keyBindings = (frontend: WriteFrontend, installation: BorrowInstallation):
 			)
 			return mapNonEmpty(place.fields, (f) => ({ field: f.key, type: field(name, f.field) }))
 		},
+		/** A derived unit's key: the relation's primary key's fields, as the installation's facts hold them. */
+		rowsKey: (relation) => {
+			const primary = installation.relations.get(relation)?.primary ?? []
+			return isNonEmpty(primary)
+				? primary
+				: defect(`the derived unit of ${relation}, keyed by no field`)
+		},
 		param: (name) => {
 			const decl = defined(
 				frontend.params.find((p) => p.name === name),

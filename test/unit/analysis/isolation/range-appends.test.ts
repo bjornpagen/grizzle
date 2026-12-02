@@ -5,13 +5,13 @@
  * unseen occupant the call run again reads (write/insert/protocol.ts buildInsert). Before, such an insert faulted
  * `range`, and a timekeeping schema's closed Employment, keyed (employee, during), refused every installation that
  * inserts it (test/schedules/actors/grizzle-actor.test.ts, census B11); where a role updates or deletes the relation,
- * the insert faults `insert`, as into any relation outside every unit.
+ * the insert still takes no lock, its key's exclusion constraint deciding it, as any insert outside every declared unit.
  *
  * The box: Slot keyed (k, during), during a range, an exclusion over k, in no unit, granted SELECT and INSERT, or every
  * privilege; one member: an insert of Slot arbitrated at k = :k and during = :d: 2 cases.
  *
- * Oracle: the specification. The closed Slot's insert faults nothing and borrows nothing; the changed one's faults
- * `insert`, and its arbitration, of a relation a role changes, `borrow`.
+ * Oracle: the specification. The closed Slot's insert faults nothing and borrows nothing; the changed one's insert
+ * faults nothing either, and its arbitration, of a relation a role changes, `borrow`.
  *
  * Features: each grant.
  */
@@ -106,23 +106,23 @@ export const anInsertIntoARangePrimaryKeyOutsideEveryUnitIsAnAppendItsExclusionC
 					const proof = memberBorrows(member, installationOf(g))
 					assert.deepEqual(
 						Arr.map(proof.faults, (f) => f.kind),
-						g === "inserted only" ? [] : ["insert", "borrow"],
+						g === "inserted only" ? [] : ["borrow"],
 						`${g}: the member's faults`
 					)
 					assert.deepEqual(proof.borrows, [], `${g}: the member's borrows`)
 				}),
 			oracle: {
 				kind: "specification",
-				name: "an insert into a closed range primary key outside every unit needs no borrow; one into a relation a role changes faults insert, its arbitration borrow"
+				name: "an insert into a closed range primary key outside every unit needs no borrow; one into a relation a role changes faults its arbitration alone, borrow"
 			},
 			kept: [],
 			kills: [
 				{
 					file: "packages/engine/src/analysis/isolation/borrows.ts",
-					original: "\t\t\t\t} else if (at.changed.has(w.relation)) {\n",
+					original: '\t\t\t\tif (w.op === "insert") {\n\t\t\t\t\tcontinue\n',
 					replacement:
-						"\t\t\t\t} else if (at.changed.has(w.relation) || at.relations.get(w.relation)?.exclusions.length !== 0) {\n",
-					why: "An insert into a range primary key outside every unit faults as one no borrow holds, as the `range` fault did (census B11, grizzle-actor.test.ts's timekeeping Employment): the closed Slot's insert fails."
+						'\t\t\t\tif (w.op === "insert") {\n\t\t\t\t\tfaults.push({ kind: "update", statement, relation: w.relation })\n\t\t\t\t\tcontinue\n',
+					why: "An insert into a relation outside every declared unit faults as one no borrow holds, as the `range` and `insert` faults did (census B11, grizzle-actor.test.ts's timekeeping Employment): the closed Slot's insert fails, though its key's exclusion constraint decides it."
 				}
 			]
 		}

@@ -31,7 +31,8 @@ export interface RelationFacts {
 	 * Its primary key's fields, by name, none for a relation with no primary key: what no served update changes, a put
 	 * finding its row there and setting only the fields outside it, and grizzle's own upkeep of a row (a family's count,
 	 * ends, successors and copies) setting only fields outside it too, so an update makes a row neither present nor absent
-	 * at a value of these fields alone (borrows.ts exposed).
+	 * at a value of these fields alone (borrows.ts exposed). The fields of its derived unit too (core/certificate.ts
+	 * BorrowLock `rows`, borrows.ts rowsPlace) where no declared unit holds it.
 	 */
 	readonly primary: ReadonlyArray<string>
 	/**

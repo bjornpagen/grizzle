@@ -1,7 +1,7 @@
 /** What lock-order.test.ts reads: its drawn members' borrows, and the lock order restated over them by brute force. */
 
 import { boolean, element, type Gen, int } from "@bjornpagen/testing/gen"
-import { Array as Arr, Order } from "effect"
+import { Array as Arr, Order, String as Str } from "effect"
 import { lockName } from "#compiler/analysis/isolation/borrows.ts"
 import type {
 	Borrow,
@@ -56,8 +56,11 @@ const heldWithin = (site: KeySite): ReadonlyArray<HeldSite> => {
 	]
 }
 
+/** The locks a borrow takes: the box's, and the derived unit of S (BorrowLock `rows`), under which no site is held. */
+const BORROWED: Arr.NonEmptyReadonlyArray<BorrowLock> = [...LOCKS, { kind: "rows", relation: "S" }]
+
 const borrowGen: Gen<Borrow> = (s) => ({
-	lock: s.draw(element(LOCKS)),
+	lock: s.draw(element(BORROWED)),
 	mode: s.draw(element(["shared", "exclusive"] as const)),
 	at: s.draw(element(["flight", "judge"] as const)),
 	keys: Array.from({ length: s.draw(int(0, 2)) }, () => s.draw(siteGen))
@@ -69,11 +72,19 @@ export type Drawn = ReadonlyArray<{
 	readonly borrows: ReadonlyArray<Borrow>
 }>
 
+/**
+ * A case's members, each borrowing a derived unit in flight alone and then no lock at the judge, as memberBorrows
+ * borrows: a judge borrow after a tuple lock would need it ranked before an advisory lock.
+ */
 export const drawnGen: Gen<Drawn> = (s) =>
-	Array.from({ length: s.draw(int(1, 3)) }, (_, i) => ({
-		at: { login: "l", role: "r", member: `m${i}` },
-		borrows: Array.from({ length: s.draw(int(0, 3)) }, () => s.draw(borrowGen))
-	}))
+	Array.from({ length: s.draw(int(1, 3)) }, (_, i) => {
+		const borrows = Array.from({ length: s.draw(int(0, 3)) }, () => s.draw(borrowGen))
+		const rows = Arr.some(borrows, (b) => b.lock.kind === "rows")
+		return {
+			at: { login: "l", role: "r", member: `m${i}` },
+			borrows: Arr.map(borrows, (b): Borrow => (rows ? { ...b, at: "flight" } : b))
+		}
+	})
 
 /** What a case reaches, as the oracle reads it off the drawn borrows. */
 export type OrderFeature =
@@ -85,6 +96,7 @@ export type OrderFeature =
 	| "a lock only a held site names"
 	| "a cycle of one"
 	| "a cycle of several locks"
+	| "a derived unit after every other lock"
 
 /** One edge as the oracle states it: the names of its two locks, and the member that first needs it. */
 export interface StatedEdge {
@@ -122,7 +134,8 @@ const byNames = Order.mapInput(Order.String, (order: ReadonlyArray<string>) =>
  * judge, and from the lock of each held lookup a site reads, the site's own and each a key of it is found by in turn,
  * to the lock its borrow takes, each stated by the first member that needs it;
  * and, among every order of the locks that puts each edge's first lock before its second (none for an edge from a lock
- * to itself), the least by name, place by place, found by trying them all.
+ * to itself) and every derived unit's lock after every other lock, the least by name, place by place, found by trying
+ * them all.
  */
 export const expectedOf = (d: Drawn): Expected => {
 	const features = new Set<OrderFeature>()
@@ -163,8 +176,21 @@ export const expectedOf = (d: Drawn): Expected => {
 	if (edges.size === 0) {
 		features.add("an order with no edge")
 	}
-	const valid = Arr.filter(permutations([...names]), (order) =>
-		Arr.every([...edges.values()], (e) => order.indexOf(e.from) < order.indexOf(e.to))
+	/** Whether an order puts every derived unit's lock (BorrowLock `rows`) after every other lock. */
+	const rowsLast = (order: ReadonlyArray<string>): boolean => {
+		const rows = Arr.filter(order, (n) => Str.startsWith("rows ")(n))
+		return Arr.every(rows, (r) =>
+			Arr.every(order, (n) => Str.startsWith("rows ")(n) || order.indexOf(n) < order.indexOf(r))
+		)
+	}
+	if (Arr.some([...names], (n) => Str.startsWith("rows ")(n)) && names.size > 1) {
+		features.add("a derived unit after every other lock")
+	}
+	const valid = Arr.filter(
+		permutations([...names]),
+		(order) =>
+			rowsLast(order) &&
+			Arr.every([...edges.values()], (e) => order.indexOf(e.from) < order.indexOf(e.to))
 	)
 	const order = Arr.isReadonlyArrayNonEmpty(valid) ? Arr.min(valid, byNames) : undefined
 	if (order !== undefined && edges.size > 0 && valid.length > 1) {

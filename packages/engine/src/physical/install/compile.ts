@@ -80,6 +80,7 @@ import {
 import { assertCreatesOwned } from "#compiler/physical/obligations/created.ts"
 import { addRangeStorage } from "#compiler/physical/range/storage.ts"
 import { refinedConstantsExtension } from "#compiler/physical/refined/constants.ts"
+import { derivedUnitRelations } from "#compiler/program/isolation/input.ts"
 import { type Owned, ownedIdentities, rostersOf } from "#compiler/schema/own.ts"
 import { printAdvice } from "#compiler/sql/advice.ts"
 import type { ObjectName, SqlStatement } from "#compiler/sql/ast.ts"
@@ -216,7 +217,8 @@ const borrowsOf = (
 	order: unwrap(
 		installationOrder(
 			model,
-			extensions.flatMap((e) => e.borrows.members)
+			extensions.flatMap((e) => e.borrows.members),
+			derivedUnitRelations(model)
 		)
 	),
 	writes: extensions.flatMap((e) => e.borrows.writes)

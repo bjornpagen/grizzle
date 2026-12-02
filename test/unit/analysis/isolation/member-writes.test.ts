@@ -15,7 +15,8 @@
  *
  * Oracle: the specification. The insert and the predecessor's update borrow Holder exclusively at :o, the owner's
  * update's key and theirs, and fault nothing; the update at :m alone binds no key of Holder: a `key` fault of the write,
- * and its read of rows another call writes, outside every unit, a `borrow` fault.
+ * and its read of Member at its whole primary key, a relation a role changes outside every declared unit, locks that
+ * row shared, Member's derived unit (core/certificate.ts BorrowLock `rows`).
  *
  * Features: each member.
  */
@@ -176,7 +177,7 @@ const expectedOf = (
 	readonly borrows: ReadonlyArray<string>
 } =>
 	m === "an update at its own key alone"
-		? { faults: ["key", "borrow"], borrows: ["exclusive id=:o"] }
+		? { faults: ["key"], borrows: ["shared mid=:m", "exclusive id=:o"] }
 		: { faults: [], borrows: ["exclusive id=:o"] }
 
 /** A borrow as the comparison reads it: its mode and each bound site's fields with what binds them. */

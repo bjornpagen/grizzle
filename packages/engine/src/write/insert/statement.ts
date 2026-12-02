@@ -671,7 +671,8 @@ export const returnedRows = (
 			),
 			orderBy: [],
 			limit: undefined,
-			offset: undefined
+			offset: undefined,
+			locking: undefined
 		},
 		columns.map((c) => c.delivered),
 		[]

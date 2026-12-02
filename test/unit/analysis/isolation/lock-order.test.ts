@@ -21,7 +21,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { array, boolean, element, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order } from "effect"
+import { Array as Arr, Effect, Order, String as Str } from "effect"
 import { installationOrder, lockName, lockOrder } from "#compiler/analysis/isolation/borrows.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { failed, succeeded } from "#test/support/assert.ts"
@@ -45,7 +45,8 @@ export const theLockOrderIsTheLeastByNameOfTheOrdersTheMembersBorrowsNeedOrOneCy
 			"a tie broken by name",
 			"a lock only a held site names",
 			"a cycle of one",
-			"a cycle of several locks"
+			"a cycle of several locks",
+			"a derived unit after every other lock"
 		] satisfies ReadonlyArray<OrderFeature>,
 		check: (_, c: Case<OrderFeature>) => (drawn: Drawn) =>
 			Effect.sync(() => {
@@ -83,8 +84,8 @@ export const theLockOrderIsTheLeastByNameOfTheOrdersTheMembersBorrowsNeedOrOneCy
 		kills: [
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\tconst names = [...locks.keys()].toSorted(compareStrings)\n",
-				replacement: "\tconst names = [...locks.keys()].toSorted((a, b) => compareStrings(b, a))\n",
+				original: "\t\t(a, b) => rowsLast(a) - rowsLast(b) || compareStrings(a, b)\n",
+				replacement: "\t\t(a, b) => rowsLast(a) - rowsLast(b) || compareStrings(b, a)\n",
 				why: "Ties broken by the greatest name: two installations of one schema agree, but the order is no longer the one its doc and the lock plan's ids name."
 			},
 			{
@@ -100,6 +101,12 @@ export const theLockOrderIsTheLeastByNameOfTheOrdersTheMembersBorrowsNeedOrOneCy
 					'\t\t...key.flatMap((k) => (k.source.kind === "found" ? heldWithin(k.source.site) : []))\n',
 				replacement: "",
 				why: "A held lookup a key is found by ranked anywhere: the call reads the row whose column keys the lookup under a lock it takes only later, so the found key moves before the lookup's own lock is taken (a chain of lookups, as qti-pie's ledger reads Package content at the package a learner's item session found at its stage holds)."
+			},
+			{
+				file: "packages/engine/src/analysis/isolation/borrows.ts",
+				original: "\t\t(a, b) => rowsLast(a) - rowsLast(b) || compareStrings(a, b)\n",
+				replacement: "\t\t(a, b) => compareStrings(a, b)\n",
+				why: "A derived unit's tuple locks ranked by name among the advisory ones: rows R ranks before unit A, but every call takes its rows statements after its advisory borrow statements, so the order no longer names the order calls take their locks in."
 			}
 		]
 	})
@@ -111,12 +118,15 @@ interface Installed {
 	readonly declared: ReadonlyArray<string>
 	readonly series: boolean
 	readonly judged: ReadonlyArray<string>
+	/** The relations each in its derived unit (program/isolation/input.ts derivedUnitRelations). */
+	readonly derived: ReadonlyArray<string>
 }
 
 type InstalledFeature =
 	| "a declared unit no member borrows ranked"
 	| "a declared series no member borrows ranked"
 	| "every declared lock borrowed"
+	| "a derived unit no member borrows ranked"
 
 const unitsGen: Gen<ReadonlyArray<string>> = (s) =>
 	Arr.dedupe(s.draw(array(element(["A", "B", "C", "D", "E"] as const), { min: 0, max: 5 })))
@@ -127,7 +137,8 @@ const installedGen: Gen<Installed> = (s) => {
 		members: s.draw(drawnGen),
 		declared,
 		judged: Arr.filter(s.draw(unitsGen), (u) => declared.includes(u)),
-		series: s.draw(boolean)
+		series: s.draw(boolean),
+		derived: Arr.dedupe(s.draw(array(element(["S", "T"] as const), { min: 0, max: 2 })))
 	}
 }
 
@@ -139,7 +150,8 @@ export const theInstallationsOrderRanksEveryDeclaredUnitAfterTheOrderItsMembersA
 		situations: [
 			"a declared unit no member borrows ranked",
 			"a declared series no member borrows ranked",
-			"every declared lock borrowed"
+			"every declared lock borrowed",
+			"a derived unit no member borrows ranked"
 		] satisfies ReadonlyArray<InstalledFeature>,
 		check: (_, c: Case<InstalledFeature>) => (drawn: Installed) =>
 			Effect.sync(() => {
@@ -157,7 +169,8 @@ export const theInstallationsOrderRanksEveryDeclaredUnitAfterTheOrderItsMembersA
 								: []
 						}
 					},
-					drawn.members
+					drawn.members,
+					drawn.derived
 				)
 				if (!members.ok) {
 					assert.ok(!got.ok, "a cycle of the members' borrows is the installation's refusal")
@@ -178,15 +191,28 @@ export const theInstallationsOrderRanksEveryDeclaredUnitAfterTheOrderItsMembersA
 				if (units.length === 0 && series.length === 0) {
 					c.note("every declared lock borrowed")
 				}
+				const derivedRest = Arr.filter(
+					Arr.sort(drawn.derived, Order.String),
+					(r) => !placed.has(`rows ${r}`)
+				)
+				if (derivedRest.length > 0) {
+					c.note("a derived unit no member borrows ranked")
+				}
+				const ordered = Arr.map(members.value, lockName)
 				assert.deepEqual(
 					Arr.map(succeeded(got, "the installation's order"), lockName),
-					[...Arr.map(members.value, lockName), ...Arr.sort([...units, ...series], Order.String)],
-					"the members' and judge's order, then every declared unit and series it leaves, by name"
+					[
+						...Arr.filter(ordered, (n) => !Str.startsWith("rows ")(n)),
+						...Arr.sort([...units, ...series], Order.String),
+						...Arr.filter(ordered, (n) => Str.startsWith("rows ")(n)),
+						...Arr.map(derivedRest, (r) => `rows ${r}`)
+					],
+					"the members' and judge's advisory order, every declared unit and series it leaves, by name, then its derived units, and every derived unit it leaves, by name"
 				)
 			}),
 		oracle: {
 			kind: "specification",
-			name: "the installation's order: the members' and judge's least order, then each declared unit and series it leaves, by name"
+			name: "the installation's order: the members' and judge's least order, each declared unit and series it leaves by name before its derived units, then each derived unit it leaves, by name"
 		},
 		kept: [],
 		kills: [
@@ -203,6 +229,13 @@ export const theInstallationsOrderRanksEveryDeclaredUnitAfterTheOrderItsMembersA
 					'\t\t\t\t\ts.kind === "series" ? [{ kind: "series", relation: s.relation }] : []\n',
 				replacement: "\t\t\t\t\t[]\n",
 				why: "The installation ranks a series' lock only where some served member writes its relation: a test's or an ad-hoc ChangeSet appending to the series beside them, which borrows its lock, is refused UnrankedLock."
+			},
+			{
+				file: "packages/engine/src/analysis/isolation/borrows.ts",
+				original:
+					'\t\t\t\t...derived.toSorted(compareStrings).flatMap((relation) => left({ kind: "rows", relation }))\n',
+				replacement: "\t\t\t\t...derived.toSorted(compareStrings).flatMap(() => [])\n",
+				why: "The installation ranks no derived unit no member borrows: an ad-hoc ChangeSet that updates a family owner outside every declared unit, or checks a changed row's foreign key, is refused UnrankedLock for its rows."
 			}
 		]
 	})
