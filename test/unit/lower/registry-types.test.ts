@@ -16,7 +16,7 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
-import { queryEvidence } from "#compiler/logical/annotate.ts"
+import { queryEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
 import { lowerConservative } from "#compiler/lower/conservative/index.ts"
 import { conservativeInput, flight } from "#compiler/lower/conservative/types.ts"
 import { annotatedInput, lowerOptimized } from "#compiler/lower/optimize/pipeline.ts"
@@ -75,13 +75,18 @@ export const theScalarTypesOfLoweredStatementsAreTheRegistrysEveryPlainOrWildcar
 					const catalog = genCatalog(c.schema)
 					const admission = admitGenerated(query)
 					const optimized = admission.ok
-						? lowerOptimized(succeeded(annotatedInput(admission.value, queryEvidence)), {
-								binding: costChosen,
-								names,
-								context: "snapshot",
-								catalog,
-								subject: { kind: "query" }
-							})
+						? lowerOptimized(
+								succeeded(
+									annotatedInput(admission.value, new SharedAnalyses(queryEvidence, () => true))
+								),
+								{
+									binding: costChosen,
+									names,
+									context: "snapshot",
+									catalog,
+									subject: { kind: "query" }
+								}
+							)
 						: admission
 					if (!optimized.ok) {
 						n.note("a query a lowering refuses")

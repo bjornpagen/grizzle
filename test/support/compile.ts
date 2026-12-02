@@ -25,7 +25,7 @@ import type { TemplateContext } from "#compiler/ir/evidence.ts"
 import type { LogicalQuery, ParamDecl, StatementSpec } from "#compiler/ir/products.ts"
 import type { NodeOf, RelKind, RelNode } from "#compiler/ir/rel.ts"
 import { evidenceCatalog } from "#compiler/laws/model/catalog.ts"
-import { queryEvidence } from "#compiler/logical/annotate.ts"
+import { queryEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
 import type { Env, LowerContext, NodeLowerer } from "#compiler/lower/conservative/context.ts"
 import { lowerConservative } from "#compiler/lower/conservative/index.ts"
 import {
@@ -504,16 +504,18 @@ export const lowerAligned = (
 		(conservative) =>
 			Result.map(
 				Result.flatMap(admitGenerated(query), (q) =>
-					Result.flatMap(annotatedInput(q, queryEvidence), (input) =>
-						kind === "query"
-							? lowerOptimized(input, { ...options, subject: { kind } })
-							: Result.map(
-									lowerComposed(input, { ...options, subject: { kind } }),
-									(composed): OptimizedProgram => ({
-										...composed,
-										statement: sentStatement(composed.statement, options.binding)
-									})
-								)
+					Result.flatMap(
+						annotatedInput(q, new SharedAnalyses(queryEvidence, () => true)),
+						(input) =>
+							kind === "query"
+								? lowerOptimized(input, { ...options, subject: { kind } })
+								: Result.map(
+										lowerComposed(input, { ...options, subject: { kind } }),
+										(composed): OptimizedProgram => ({
+											...composed,
+											statement: sentStatement(composed.statement, options.binding)
+										})
+									)
 					)
 				),
 				(optimized) => {

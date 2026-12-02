@@ -59,6 +59,7 @@ import {
 } from "#compiler/laws/model/catalog.ts"
 import { generations } from "#compiler/laws/model/generation.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
+import { SharedAnalyses } from "#compiler/logical/annotate.ts"
 import { evaluationWidth, readsOnlyParameters } from "#compiler/lower/conservative/call/index.ts"
 import { type LowerContext, WriteParams } from "#compiler/lower/conservative/context.ts"
 import type {
@@ -171,6 +172,7 @@ import {
 	type MemberSlot,
 	type SlotGroup,
 	stratumLayouts,
+	transactionEvidence,
 	type WriteFrontend
 } from "#compiler/write/frontend/compile.ts"
 import type { EntryClaims } from "#compiler/write/frontend/entry.ts"
@@ -1447,7 +1449,10 @@ const optimizedPlacement = (
 		state.drain()
 		return statement
 	}
-	/** How the read-backs lower: over the installed names, each Delta node read where its program says. */
+	/**
+	 * How the read-backs lower: over the installed names, each Delta node read where its program says, each annotated
+	 * through the one store of the compile's read-backs, under the transaction's evidence.
+	 */
 	const readBackOptions = {
 		binding: w.binding,
 		names: options.names,
@@ -1456,7 +1461,8 @@ const optimizedPlacement = (
 		params: frontend.params,
 		schema: frontend,
 		templates: w.cx.templates,
-		bound: lowering.bound
+		bound: lowering.bound,
+		analyses: new SharedAnalyses(transactionEvidence(frontend.laws), () => true)
 	}
 	/** The statement `build` builds, placed after `dependsOn` with the step `step` gives of it. */
 	const placed = <S extends WriteStatement | PutStatement>(

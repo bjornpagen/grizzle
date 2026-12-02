@@ -15,7 +15,7 @@ import { type Codebook, firstCodebook } from "#compiler/ir/codes.ts"
 import type { TemplateContext } from "#compiler/ir/evidence.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import { evidenceCatalog } from "#compiler/laws/model/catalog.ts"
-import { queryEvidence } from "#compiler/logical/annotate.ts"
+import { queryEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
 import { lowerConservative } from "#compiler/lower/conservative/index.ts"
 import { conservativeInput, flight } from "#compiler/lower/conservative/types.ts"
 import { annotatedInput, lowerOptimized } from "#compiler/lower/optimize/pipeline.ts"
@@ -306,7 +306,7 @@ const lowered = (c: QueryCase, context: TemplateContext): Lowered => {
 	}
 	sent(conservativeStatement(conservative.value).statement)
 	const optimized = Result.flatMap(admitGenerated(query), (q) =>
-		lowerOptimized(succeeded(annotatedInput(q, queryEvidence)), {
+		lowerOptimized(succeeded(annotatedInput(q, new SharedAnalyses(queryEvidence, () => true))), {
 			binding: costChosen,
 			names,
 			catalog: evidenceCatalog(artifacts.value),

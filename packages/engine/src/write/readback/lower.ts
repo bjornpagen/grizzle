@@ -11,6 +11,7 @@ import type { Delivered, DeltaSide, RelNode } from "#compiler/ir/rel.ts"
 import type { ReadBack } from "#compiler/ir/write.ts"
 import { type CatalogSchema, evidenceCatalog } from "#compiler/laws/model/catalog.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
+import type { SharedAnalyses } from "#compiler/logical/annotate.ts"
 import type {
 	BoundCarrierOf,
 	DeclaredParamSlot,
@@ -23,7 +24,6 @@ import type { EmittedSql, StatementText, UnprintedSql } from "#compiler/sql/ast.
 import type { Emitting } from "#compiler/sql/emit.ts"
 import type { NameSupplyStart } from "#compiler/sql/naming.ts"
 import { type CarrierColumn, headingColumn } from "#compiler/write/carriers/carriers.ts"
-import { transactionEvidence } from "#compiler/write/frontend/compile.ts"
 import type { WriteNames } from "#compiler/write/insert/statement.ts"
 import { type DeltaHeld, deltaTarget } from "#compiler/write/readback/deltas.ts"
 import { breachGuard } from "#compiler/write/refusal.ts"
@@ -44,6 +44,13 @@ interface ReadBackOptions {
 	readonly bound: BoundCarrierOf
 	/** What a read-back placed as a statement of its own is bound under: its write's (sql/emit.ts Emitting). */
 	readonly binding: Emitting
+	/**
+	 * The store every read-back of the write's compile is annotated through (lower/optimize/pipeline.ts
+	 * annotatedInput), made with its write's evidence (write/frontend/compile.ts transactionEvidence of `schema`'s law
+	 * model) and dropped with the compile: the read-backs' roots are nodes of the write's one DAG, so each sub-DAG they
+	 * share is annotated once.
+	 */
+	readonly analyses: SharedAnalyses
 }
 
 /** Where a read-back's Delta nodes read each delta it names, by the relation the Delta names and its side. */
@@ -327,8 +334,8 @@ const loweredAfresh = (
 			SourceLoc(`read ${read.name}`, [])
 		)
 	)
-	/** The read-back as the optimized lowering takes it, annotated under its write's evidence (transactionEvidence). */
-	const input = unwrap(annotatedInput(admitted, transactionEvidence(options.schema.laws)))
+	/** The read-back as the optimized lowering takes it, annotated under its write's evidence (ReadBackOptions `analyses`). */
+	const input = unwrap(annotatedInput(admitted, options.analyses))
 	const program = unwrap(
 		lowerComposed(input, {
 			names: options.reads,

@@ -58,7 +58,7 @@ import {
 } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { type Anchor, RowKey } from "#compiler/live/index.ts"
-import { queryEvidence } from "#compiler/logical/annotate.ts"
+import { queryEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
 import { lowerConservative } from "#compiler/lower/conservative/index.ts"
 import {
 	conservativeInput,
@@ -1455,13 +1455,18 @@ export const generatedProperty = (
 			const catalog = genCatalog(o.c.schema)
 			const admission = admitGenerated(query)
 			const optimized = admission.ok
-				? lowerOptimized(succeeded(annotatedInput(admission.value, queryEvidence)), {
-						binding: costChosen,
-						names,
-						context: "snapshot",
-						catalog,
-						subject: { kind: "query" }
-					})
+				? lowerOptimized(
+						succeeded(
+							annotatedInput(admission.value, new SharedAnalyses(queryEvidence, () => true))
+						),
+						{
+							binding: costChosen,
+							names,
+							context: "snapshot",
+							catalog,
+							subject: { kind: "query" }
+						}
+					)
 				: admission
 			if (!optimized.ok) {
 				return yield* new PropertyFailed({

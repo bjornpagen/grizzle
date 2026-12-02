@@ -17,7 +17,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { emptyCodebook } from "#compiler/ir/codes.ts"
 import { conservativeMeta } from "#compiler/ir/rel.ts"
-import { queryEvidence } from "#compiler/logical/annotate.ts"
+import { queryEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
 import { annotatedInput, lowerOptimized } from "#compiler/lower/optimize/pipeline.ts"
 import { costChosen } from "#compiler/sql/emit.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -53,7 +53,12 @@ const chainOf = (steps: Steps) => {
 
 /** The calls of chainedSelect and of transformQuery the optimized lowering makes over a chain of `steps` steps. */
 const lowering = (steps: Steps) => {
-	const input = succeeded(annotatedInput(succeeded(admitGenerated(chainOf(steps))), queryEvidence))
+	const input = succeeded(
+		annotatedInput(
+			succeeded(admitGenerated(chainOf(steps))),
+			new SharedAnalyses(queryEvidence, () => true)
+		)
+	)
 	return Effect.map(
 		callCounts(
 			Effect.sync(() =>

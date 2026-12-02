@@ -147,7 +147,9 @@ export const optimizedInput = (
 	query: AdmittedQuery,
 	evidence: LogicalEnv
 ): Result.Result<OptimizedInput, CompileError> =>
-	Result.flatMap(everyParentTakes(query), (restated) => annotatedInput(restated.query, evidence))
+	Result.flatMap(everyParentTakes(query), (restated) =>
+		annotatedInput(restated.query, new SharedAnalyses(evidence, () => true))
+	)
 
 /**
  * What the optimized lowering takes: the query annotated, and the store of the compile's analyses it was annotated
@@ -161,16 +163,17 @@ export interface OptimizedInput {
 }
 
 /**
- * `query` annotated under `evidence` through a store of its own, every node shared, as the optimized lowering takes it:
- * a query restated already (optimizedInput), or a write's read-back, whose takes its write's restatement restated.
+ * `query` annotated through `analyses`, as the optimized lowering takes it: a query restated already, through a store
+ * of its own, every node shared (optimizedInput), or a write's read-back, whose takes its write's restatement restated,
+ * through the store its write's read-backs share (write/readback/lower.ts ReadBackOptions `analyses`), whose roots are
+ * nodes of the write's one DAG, so a sub-DAG two read-backs read, a delta or a relation they join it to, is annotated
+ * once for every read-back of the write, where each read-back's store of its own annotated it again.
  */
 export const annotatedInput = (
 	query: AdmittedQuery,
-	evidence: LogicalEnv
-): Result.Result<OptimizedInput, CompileError> => {
-	const analyses = new SharedAnalyses(evidence, () => true)
-	return Result.map(annotateQuery(query, analyses), (annotated) => ({ query: annotated, analyses }))
-}
+	analyses: SharedAnalyses
+): Result.Result<OptimizedInput, CompileError> =>
+	Result.map(annotateQuery(query, analyses), (annotated) => ({ query: annotated, analyses }))
 
 /**
  * The rewrite passes up to and including specialized lowering, in normative order, under the compilation's catalog

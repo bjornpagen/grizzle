@@ -6,7 +6,7 @@ import { Array as Arr, Effect } from "effect"
 import { compiledPageRuntime } from "#adapter/served/forms.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { callerParams } from "#compiler/ir/products.ts"
-import { queryEvidence } from "#compiler/logical/annotate.ts"
+import { queryEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
 import { lowerConservative } from "#compiler/lower/conservative/index.ts"
 import { conservativeInput, flight } from "#compiler/lower/conservative/types.ts"
 import { annotatedInput, lowerOptimized } from "#compiler/lower/optimize/pipeline.ts"
@@ -86,13 +86,18 @@ export const thePageCompilerAndThePageRuntimeTemplateCompileEveryGeneratedOrdere
 					const catalog = genCatalog(o.c.schema)
 					const admission = admitGenerated(query)
 					const optimized = admission.ok
-						? lowerOptimized(succeeded(annotatedInput(admission.value, queryEvidence)), {
-								binding: costChosen,
-								names,
-								context: "snapshot",
-								catalog,
-								subject: { kind: "query" }
-							})
+						? lowerOptimized(
+								succeeded(
+									annotatedInput(admission.value, new SharedAnalyses(queryEvidence, () => true))
+								),
+								{
+									binding: costChosen,
+									names,
+									context: "snapshot",
+									catalog,
+									subject: { kind: "query" }
+								}
+							)
 						: admission
 					if (!optimized.ok) {
 						c.note("a query a lowering refuses")
