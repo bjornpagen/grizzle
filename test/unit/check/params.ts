@@ -134,7 +134,6 @@ export type ParamRule =
 	| "a variable bound to fields no one of whose kinds guarantees the other's"
 	| "declarations of two families"
 	| "a bound variable of another family"
-	| "a computed negation over an outer variable"
 
 /** What the model makes of a case: its own parameters by name and type, or a refusal for one of the reasons. */
 export type ParamVerdict =
@@ -192,8 +191,9 @@ const guaranteesKind = (a: ColumnKind, b: ColumnKind): boolean =>
  * typmods or refinements of one family met); the root's own uses are its bindings', comparisons', head's, negations', computed negation's, its bind
  * maps' parameter terms', and its take's, declared integer; an import binding one of its parameters to a root parameter
  * adds that parameter's uses in the import, at their own declarations, to the root parameter's; one bound to a root
- * variable is refused where the variable's field is of another family than its uses (MalformedDescription), and where
- * a computed negation reads it (UnsupportedOperation).
+ * variable is refused where the variable's field is of another family than its uses (MalformedDescription), and
+ * admitted where a computed negation reads it, the negated column correlated with the value the term computes from each
+ * row (check/checker.ts #negatedTerm).
  */
 export const paramVerdict = (c: ParamCase): ParamVerdict => {
 	const root = relationAt(c.schema, c.relation)
@@ -239,12 +239,6 @@ export const paramVerdict = (c: ParamCase): ParamVerdict => {
 						rules.push({
 							reason: "MalformedDescription",
 							rule: "a bound variable of another family"
-						})
-					}
-					if (im.computed !== "none" && im.computed.use.name === b.name) {
-						rules.push({
-							reason: "UnsupportedOperation",
-							rule: "a computed negation over an outer variable"
 						})
 					}
 					break
@@ -632,6 +626,7 @@ export type ParamFeature =
 	| "a head parameter"
 	| "a negated source's parameter"
 	| "a computed negation over its own parameter"
+	| "a computed negation over an outer variable"
 	| "a take's parameter"
 	| "an import bound to a parameter"
 	| "an import bound to a literal"
@@ -667,6 +662,15 @@ export const paramFeatures = (c: ParamCase, v: ParamVerdict): ReadonlyArray<Para
 	when(c.head.length > 0, "a head parameter")
 	when(c.negated.length > 0, "a negated source's parameter")
 	when(c.computed !== "none", "a computed negation over its own parameter")
+	when(
+		Arr.some(c.imports, (im) =>
+			Arr.some(
+				im.bind,
+				(b) => b.to.kind === "var" && im.computed !== "none" && im.computed.use.name === b.name
+			)
+		),
+		"a computed negation over an outer variable"
+	)
 	when(c.take !== "none", "a take's parameter")
 	when(
 		Arr.some(binds, (b) => b.to.kind === "param"),

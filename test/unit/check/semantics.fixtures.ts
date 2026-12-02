@@ -505,6 +505,7 @@ const paramAdmittedFeatures = [
 	"a head parameter",
 	"a negated source's parameter",
 	"a computed negation over its own parameter",
+	"a computed negation over an outer variable",
 	"a take's parameter",
 	"an import bound to a parameter",
 	"an import bound to a literal",
@@ -516,7 +517,6 @@ const paramAdmittedFeatures = [
 const paramPlainSituations = [
 	"declarations of two families",
 	"a bound variable of another family",
-	"a computed negation over an outer variable",
 	"a variable bound to fields of two families",
 	"a variable bound to fields no one of whose kinds guarantees the other's",
 	"a variable joined across refinements",

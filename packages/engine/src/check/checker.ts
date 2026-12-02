@@ -66,7 +66,7 @@ import {
 	refuseWith,
 	unwrap
 } from "#compiler/core/canonical.ts"
-import { type CompileError, unsupported } from "#compiler/core/errors.ts"
+import type { CompileError } from "#compiler/core/errors.ts"
 import type { NodeId, ParamId, VarId } from "#compiler/core/ids.ts"
 import { childLoc, type SourceLoc } from "#compiler/core/loc.ts"
 import { type Comparator, compareStrings, mapInput } from "#compiler/core/order.ts"
@@ -686,6 +686,12 @@ type NegatedBinding =
 	| { readonly kind: "constant"; readonly column: string; readonly expr: ScalarExpr }
 	| {
 			readonly kind: "filtered"
+			readonly column: string
+			readonly type: ScalarType
+			readonly value: ScalarExpr
+	  }
+	| {
+			readonly kind: "computed"
 			readonly column: string
 			readonly type: ScalarType
 			readonly value: ScalarExpr
@@ -5575,7 +5581,7 @@ class RuleCheck {
 			for (const [column, e] of entries(filter.bindings)) {
 				const slot = slotOf(e)
 				if (slot === undefined) {
-					if (e.kind === "var" || e.kind === "parent") {
+					if (this.#readsRegion(e)) {
 						return undefined
 					}
 					continue
@@ -5658,7 +5664,7 @@ class RuleCheck {
 		const heading = source.heading
 		const placed = entries(filter.bindings).map(([column, e]) =>
 			this.#negatedBinding(
-				source,
+				left,
 				heading,
 				column,
 				e,
@@ -5673,17 +5679,19 @@ class RuleCheck {
 		const digests = this.#digestsOf(source, loc)
 		const owed = placed.flatMap((p): ReadonlyArray<NegatedBinding> => {
 			const digest =
-				p.kind === "constant" || p.kind === "filtered" ? digests.get(p.column) : undefined
+				p.kind === "constant" || p.kind === "filtered" || p.kind === "computed"
+					? digests.get(p.column)
+					: undefined
 			if (digest === undefined || placed.some((q) => q.kind !== "none" && q.column === digest)) {
 				return []
 			}
 			if (p.kind === "constant") {
 				return [{ kind: "constant", column: digest, expr: this.cx.textDigest(p.expr, loc) }]
 			}
-			return p.kind === "filtered"
+			return p.kind === "filtered" || p.kind === "computed"
 				? [
 						{
-							kind: "filtered",
+							kind: p.kind,
 							column: digest,
 							type: defined(columnOf(heading, digest), "a digest field of the negated relation")
 								.type,
@@ -5723,6 +5731,10 @@ class RuleCheck {
 			correlatedDigests.map((d) => ({ column: d.var.name, var: d.var }))
 		const constants: Array<{ readonly column: string; readonly expr: ScalarExpr }> = []
 		const vars: Array<VarDecl> = correlatedDigests.map((d) => d.var)
+		/** Columns fixed to a value computed from the row of `left`, each a variable the negated region correlates. */
+		const correlated: Array<{ readonly var: VarDecl; readonly expr: ScalarExpr }> = [
+			...correlatedDigests
+		]
 		const on: Array<{ readonly left: string; readonly right: string }> = []
 		/** Columns fixed to a value through a variable of the negated region and a filter over it. */
 		const filtered: Array<{
@@ -5743,6 +5755,8 @@ class RuleCheck {
 			bindings.push({ column: p.column, var: decl })
 			if (p.kind === "correlated") {
 				on.push({ left: p.left, right: p.column })
+			} else if (p.kind === "computed") {
+				correlated.push({ var: decl, expr: p.value })
 			} else {
 				filtered.push({ column: p.column, type: p.type, value: p.value })
 			}
@@ -5755,7 +5769,7 @@ class RuleCheck {
 				vars,
 				occurrences: [{ id: occurrence, source, bindings, constants }],
 				equalities: [],
-				correlated: correlatedDigests,
+				correlated,
 				heading: vars.map((v) => ({ name: v.name, type: v.type }))
 			},
 			loc
@@ -5784,7 +5798,7 @@ class RuleCheck {
 					)
 		const fixedOnly = new Set([
 			...filtered.map((f) => f.column),
-			...correlatedDigests.map((d) => d.var.name)
+			...correlated.map((d) => d.var.name)
 		])
 		const rightOut = regionOut.filter((c) => !fixedOnly.has(c.name))
 		const right = this.cx.node(
@@ -5826,7 +5840,7 @@ class RuleCheck {
 	 * of the negated region, a column fixed through a variable of the negated region and a filter over it, or nothing.
 	 */
 	#negatedBinding(
-		source: RelNode,
+		left: RelNode,
 		heading: Heading,
 		column: string,
 		e: ResolvedExpr,
@@ -5845,7 +5859,7 @@ class RuleCheck {
 			return { kind: "constant", column, expr: this.#negatedLiteral(e, col, at) }
 		}
 		if (e.kind !== "param") {
-			return { kind: "constant", column, expr: this.#negatedTerm(source, e, col, at) }
+			return this.#negatedTerm(left, column, e, col, at)
 		}
 		const resolved = this.cx.resolveParam(e.cell, this.scope, at)
 		if (resolved.kind === "literal") {
@@ -5935,43 +5949,23 @@ class RuleCheck {
 	}
 
 	/**
-	 * A computed binding of a negated match, lowered over the negated source, of a type that meets its column (types.ts
-	 * meets), as a match's computed binding is (#constant): an exact integer or money value fixes a plain column of its
-	 * family. An own or literal-bound parameter is a constant here; a parameter an import binds to an outer variable reads
-	 * the rule's region, which the negated source cannot, like a variable.
+	 * A computed binding of a negated match, of a type that meets its column (types.ts meets), as a match's computed
+	 * binding is (#constant): an exact integer or money value fixes a plain column of its family. It is lowered over the
+	 * negation's left input, whose row carries every slot of the rule's region: a term that reads none of it, of own or
+	 * literal-bound parameters alone, is a constant of the negated region; one that reads the region, a variable, a parent
+	 * or a parameter an import binds to an outer variable, is a variable of the negated region correlated with the value
+	 * the term computes from each row of `left` (ir/rel.ts MatchRegion `correlated`), as a text's digest is, so the
+	 * anti-join seeks the column at that value: `r.not(Key, { k: g.Type.base(child) })`, a containment's violation
+	 * query over a side whose head retypes its variables, reads Key at each row's base of child.
 	 */
-	#negatedTerm(source: RelNode, e: ResolvedExpr, col: HeadingColumn, at: SourceLoc): ScalarExpr {
-		const base = this.env(source.id, at, "value")
-		const term = unwrap(
-			lowerTerm(e, {
-				...base,
-				leaf: (d, loc) =>
-					Result.err(
-						unsupported(
-							loc,
-							`relational negation over a computed binding of ${d.kind === "var" ? `variable ${d.var}` : `a ${d.kind} reference`}; bind the variable to the column itself and compute in the rule's filter`
-						)
-					),
-				params: {
-					kind: "scope",
-					lower: (param, loc) => {
-						const resolved = catchRefusal(() => this.cx.resolveParam(param.cell, this.scope, loc))
-						if (!resolved.ok) {
-							return Result.err(resolved.error)
-						}
-						if (resolved.value.kind === "column") {
-							return Result.err(
-								unsupported(
-									loc,
-									`relational negation over a computed binding of parameter ${param.cell.name}, which the import binds to an outer variable; bind the variable to the column itself and compute in the rule's filter`
-								)
-							)
-						}
-						return base.params.lower(param, loc)
-					}
-				}
-			})
-		)
+	#negatedTerm(
+		left: RelNode,
+		column: string,
+		e: ResolvedExpr,
+		col: HeadingColumn,
+		at: SourceLoc
+	): NegatedBinding {
+		const term = unwrap(lowerTerm(e, this.env(left.id, at, "value")))
 		if (!meets(term.nominal, col.type)) {
 			refuse(
 				"MalformedDescription",
@@ -5979,7 +5973,9 @@ class RuleCheck {
 				`operands of one type: ${col.name} is ${typeLabel(col.type)}`
 			)
 		}
-		return term.expr
+		return term.expr.deps.nodes.includes(left.id)
+			? { kind: "computed", column, type: col.type, value: term.expr }
+			: { kind: "constant", column, expr: term.expr }
 	}
 
 	/** A head term other than an aggregate or producer, over `input`. */

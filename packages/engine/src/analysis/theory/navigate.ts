@@ -1034,9 +1034,8 @@ class Navigator {
 	 * its region (analysis/theory/query.ts overRegion) and the meeting part over them, which navigation reads no
 	 * further (`RuleReads`), with each of its relational filters a chain of its own after them (`#filteredAfter`), as
 	 * after any chain. As written, a filter of the side its rows meet, a containment's target that negates, was the
-	 * target's join PostgreSQL planned by its estimates, and a negation whose binding computes over a variable of the
-	 * filtered query, a guarded cast an inlined definition's head left, reached the checker, which lowers no computed
-	 * binding of a negation (check/checker.ts #negatedTerm), where navigated it is a condition of the filter's own step.
+	 * target's join PostgreSQL planned by its estimates; navigated, a negation whose binding computes over a variable of
+	 * the filtered query, a guarded cast an inlined definition's head left, is a condition of the filter's own step.
 	 * A filter navigation reads no part of (`#readable`) stays the rule's condition as written, as after a chain
 	 * (`#chain` `asWritten`): a negation of an import whose rule reads a call's rows or a text's split, which a stored
 	 * relation's upkeep and a whole rule read per unit over the steps their imports' joins navigate to, edullm's WalkFloat
