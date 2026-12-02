@@ -279,6 +279,7 @@ export type BorrowFeature =
 	| "an arbitration a unique check decides"
 	| "an absence outside every unit"
 	| "an immutable fact"
+	| "a count of an immutable fact"
 	| "an unborrowed read"
 	| "a write not joined with a fact its statement reads"
 	| "a write after a fact, joined with no held row"
@@ -309,8 +310,9 @@ const groupText = (r: DrawnRead): string =>
  * at the key its statement's arbitration (an insert) or other read (an update or delete) binds, else a fault; outside
  * the unit, an update or delete is a fault, an insert into a relation a role changes too; a read of a relation no role
  * writes is sealed, an arbitration binding a whole key of an insert-only relation too; a read of a changed relation
- * is unborrowed; a negated, counted or arbitration read of an inserted one is an absence; a positive read binding a
- * whole key to parameters is an immutable fact, which the gate holds: each write joined with every such fact its
+ * is unborrowed; a positive or counted read binding a whole key to parameters is an immutable fact, a count of it its
+ * presence, and any other negated, counted or arbitration read of an inserted one is an absence; the gate holds each
+ * immutable fact: each write joined with every such fact its
  * statement reads, joined with a held row after a statement that read one, and before no statement that first reads
  * one; any other read is unborrowed.
  */
@@ -387,7 +389,7 @@ export const expectedOf = (d: Drawn): Expected => {
 		!d.inUnit.has(r.rel) &&
 		written(r.rel) &&
 		!changed(r.rel) &&
-		r.mode === "positive" &&
+		(r.mode === "positive" || r.mode === "counted") &&
 		point(r) &&
 		!arbitrated(r, statement)
 	const firsts = new Map<string, number>()
@@ -520,11 +522,11 @@ export const expectedOf = (d: Drawn): Expected => {
 				features.add("a read of a relation a role changes")
 			} else if (r.mode === "arbiter" && present(r)) {
 				features.add("an arbitration a unique check decides")
+			} else if ((r.mode === "positive" || r.mode === "counted") && point(r)) {
+				features.add(r.mode === "counted" ? "a count of an immutable fact" : "an immutable fact")
 			} else if (r.mode !== "positive") {
 				faults.add(`${site}|absence`)
 				features.add("an absence outside every unit")
-			} else if (point(r)) {
-				features.add("an immutable fact")
 			} else {
 				faults.add(`${site}|borrow`)
 				features.add("an unborrowed read")

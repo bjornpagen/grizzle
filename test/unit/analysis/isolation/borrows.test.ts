@@ -86,6 +86,7 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 				"an arbitration a unique check decides",
 				"an absence outside every unit",
 				"an immutable fact",
+				"a count of an immutable fact",
 				"an unborrowed read",
 				"a write not joined with a fact its statement reads",
 				"a write after a fact, joined with no held row",
@@ -215,6 +216,12 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 						'\t\t} else if (p.mode === "negated" || p.mode === "counted" || p.mode === "arbiter") {\n',
 					replacement: "\t\t} else if (false) {\n",
 					why: "An absence outside every unit read as unborrowed and so the same fault, never the absence the help names; and a negated read of a whole key of an inserted relation read as an immutable fact."
+				},
+				{
+					file: "packages/engine/src/analysis/isolation/borrows.ts",
+					original: '\t\t? p.mode === "positive" || p.mode === "counted"\n',
+					replacement: '\t\t? p.mode === "positive"\n',
+					why: "A count at a whole key of an insert-only relation read as an absence no lock holds, where it tells only the immutable fact's presence: metis admitStudent#0 and #3, `ServiceAccount absence counted`, the put protocol's carrier fill and key restriction over `admitting` (census L10)."
 				},
 				{
 					file: "packages/engine/src/analysis/isolation/borrows.ts",

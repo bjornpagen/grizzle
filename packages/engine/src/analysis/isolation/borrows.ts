@@ -26,11 +26,13 @@
  *   owner's unit key there (ownerPlaces), is held under the owner's unit shared, whatever unit the members sit in:
  *   every write of a member at a group writes its owner there, under the owner's unit borrowed exclusively. A
  *   read of the call's own rows, of a relation no role writes, an arbitration and a read of a row an arbitration
- *   fixed are sealed (seals.ts ReadSeal). Outside every unit, a positive whole-key or counted read of an
- *   insert-only relation is an immutable fact, gated (below), its key bound to values the call holds once before its
- *   first snapshot: parameters, context fields, constants, or the fields of a learned lookup's row (factSeal); a negated or counted read, or an arbitration of no whole
- *   key, of a relation a role inserts reads an absence no lock holds; and any other read of rows another call can
- *   write reads them without a borrow.
+ *   fixed are sealed (seals.ts ReadSeal). Outside every unit, a whole-key read of an insert-only relation, positive
+ *   or counted, and a positive read of a family's counted members are immutable facts, gated (below), their keys bound
+ *   to values the call holds once before its first snapshot: parameters, context fields, constants, or the fields of a
+ *   learned lookup's row (factSeal). A count at a whole key counts one row at most, which is there or not and never
+ *   changes once it is: it tells only the fact's presence. A negated read, a count of no whole key, or an arbitration
+ *   of no whole key, of a relation a role inserts reads an absence no lock holds; and any other read of rows another
+ *   call can write reads them without a borrow.
  * - The gate, for the immutable facts a member reads outside every unit: every row a write writes is joined with each
  *   such fact its statement reads, and, after a statement that read one, with a row its call wrote; and no such fact is
  *   first read after a write. A fact it misses then makes it write nothing, so its history is the one where it ran
@@ -787,10 +789,12 @@ const sealed = (seal: ReadSeal): boolean =>
 	seal.kind === "arbiter" ||
 	seal.kind === "arbitrated"
 
-/** Whether a placed read is an immutable fact outside every unit: a whole-key or counted group of an insert-only
- * relation, read positively. */
+/** Whether a placed read is an immutable fact outside every unit: a whole-key group of an insert-only relation, read
+ * positively or counted, which counts its one row at most, its presence; or a family's counted group, read positively. */
 const immutableFact = (p: PlacedRead): boolean =>
-	p.mode === "positive" && (p.seal.kind === "point" || p.seal.kind === "counted")
+	p.seal.kind === "point"
+		? p.mode === "positive" || p.mode === "counted"
+		: p.mode === "positive" && p.seal.kind === "counted"
 
 /**
  * Whether a statement decides anything of its call, an observation where it does not: it writes, its laws judging
