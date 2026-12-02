@@ -48,8 +48,8 @@ interface Shape {
 
 /**
  * A region of `width` occurrences of Posting, each its account bound to one shared variable and its id to one of its
- * own, so none is an existence test and the pass reads the region as it stands, and its source a chain of `depth`
- * nodes, projections of a scan's columns over the scan, none reading the region; its shared variable delivered.
+ * own, and its source a chain of `depth` nodes, projections of a scan's columns over the scan, none reading the
+ * region; every variable delivered, so none is an existence test and the pass reads the region as it stands.
  */
 const regionOf = ({ width, depth }: Shape) => {
 	const q = new Q()
@@ -75,7 +75,11 @@ const regionOf = ({ width, depth }: Shape) => {
 			constants: {}
 		}))
 	)
-	return queryOf(q.build(q.project(region, [["a", "a"]], conservativeMeta)).dag, [])
+	const delivered: ReadonlyArray<readonly [string, string]> = [
+		["a", "a"],
+		...Array.from({ length: width }, (_, at) => [`i${at}`, `i${at}`] as const)
+	]
+	return queryOf(q.build(q.project(region, delivered, conservativeMeta)).dag, [])
 }
 
 /** The calls of unreadBindings and of regionColumns the existence pass makes over `shape`'s region. */
@@ -155,15 +159,15 @@ export const theExistencePassReadsEachOccurrenceOnceAndWalksOnlyTheExpressionsTh
 				kind: "universal",
 				name: "linearity and a bound: the calls of unreadBindings over w occurrences are two occurrences' and w − 2 times what the third added; the calls of regionColumns over sources d deep are those over sources one deep"
 			},
-			box: "every region of one to eight occurrences of Posting sharing one variable, each binding one of its own, over sources one to eight nodes deep",
+			box: "every region of one to eight occurrences of Posting sharing one variable, each binding one of its own, every variable delivered, over sources one to eight nodes deep",
 			kept: [],
 			kills: [
 				{
 					file: "packages/engine/src/lower/optimize/existence/index.ts",
 					original:
-						"\tconst binds = region.occurrences.map((x) => unreadBindings(cell, region, x, classOf))\n",
+						"\tconst binds = region.occurrences.map((x, at) => unreadBindings(region, x, readsAt(at), classOf))\n",
 					replacement:
-						"\tconst binds = region.occurrences.map((x) => (region.occurrences.forEach((y) => unreadBindings(cell, region, y, classOf)), unreadBindings(cell, region, x, classOf)))\n",
+						"\tconst binds = region.occurrences.map((x, at) => (region.occurrences.forEach((y, k) => unreadBindings(region, y, readsAt(k), classOf)), unreadBindings(region, x, readsAt(at), classOf)))\n",
 					why: "Each occurrence gathers every occurrence's bindings again, as each gathered every other's at f1bf91a2f: the reads grow with the square of the width, and the property fails."
 				},
 				{

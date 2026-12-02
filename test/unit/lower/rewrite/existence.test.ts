@@ -1,9 +1,10 @@
 /**
  * R02 (lower/optimize/existence): express existence as existence. An occurrence whose every variable another occurrence
  * binds contributes only existence and becomes a semi-join's right side, its constants with it, the reader's heading
- * and a fold's bound tuple unchanged; a match binding a witness of its own is never touched. A set comparison becomes a
- * semi- or anti-join only over a physically unique left input, its key's premises and context in the certificate. An
- * occurrence over a correlated source, or whose source another occurrence reads laterally, stays in its region. Every
+ * and a fold's bound tuple unchanged; a match binding a witness of its own the reader reads is never touched, and one
+ * whose own variable only its own condition reads is an uncorrelated existence test under that condition. A set
+ * comparison becomes a semi- or anti-join only over a physically unique left input, its key's premises and context in
+ * the certificate. An occurrence over a correlated source, or whose source another occurrence reads laterally, stays in its region. Every
  * rewritten query delivers what its original does, by the reference evaluator, on every database of the candidate
  * facts, and lowers conservatively.
  *
@@ -11,15 +12,15 @@
  * delivery (a second implementation); the scope search is the guard population's (rewrite/guarded.ts).
  *
  * Features: each Account occurrence under each reader, each posting source; each set comparison rewritten and kept; the
- * scoped shapes and a scoped occurrence that stayed.
+ * scoped shapes and a scoped occurrence that stayed; each reader of an occurrence's own variable.
  */
 
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { assert, contains, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
-import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option, Record as Rec } from "effect"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
+import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
 import { catchCompileError } from "#compiler/core/canonical.ts"
 import { type CertificateRule, makeCertificate } from "#compiler/ir/certificate.ts"
 import { nodesByLabel, topoOrder } from "#compiler/ir/dag.ts"
@@ -69,6 +70,10 @@ import {
 	type Left,
 	ledgerFacts,
 	matched,
+	type OverlapReader,
+	overlapReaders,
+	type OwnRead,
+	ownConditioned,
 	type PostingSource,
 	type Reader,
 	rewritten,
@@ -605,6 +610,163 @@ export const aCorrelatedSourceReadsTheKeptMemberOfAClassItsRewriteReplacesAndBin
 					replacement:
 						"\treturn new Set(o.bindings.filter((b) => !reads.has(b.var.name)).map((b) => classOf(b.var)))\n",
 					why: "Reads are told apart from bindings by name, so the rewrite fires with no kept member: Owned passes for a binder of the id's class it reads, the item's match becomes an existence test, and Owned is left reading itself (UnsupportedOperation)."
+				}
+			]
+		}
+	)
+
+/**
+ * An occurrence whose own variable only a condition over it alone reads is an existence test, the condition with it
+ * (existence/index.ts shapedExistence, ownConditions): a posting beside a posting bound at its amount alone, which no
+ * other occurrence binds, under a filter over that amount alone, alone or beside a condition of the other's, becomes an
+ * uncorrelated semi-join, an EXISTS PostgreSQL reads once, where as a join operand under the region's DISTINCT it was
+ * a product of the two (X37: serving's GiST kept case spent 2.5 min in one backend on 20,000 rows a side). The condition
+ * beside it stays over the region. A condition relating the amount to the other posting, or a reader that delivers it,
+ * keeps it a join operand: the amount is a contribution then, which no semi-join delivers. Every rewritten query
+ * delivers what its original does, by the reference evaluator, on every database of the ledger's facts.
+ */
+export const anOccurrenceWhoseOwnVariableOnlyItsOwnConditionReadsIsAnExistenceTestTheConditionWithIt =
+	property.exhaust(
+		finite((source) => ({
+			own: source.draw(
+				element<OwnRead>([
+					"its own condition",
+					"its own condition beside another",
+					"a condition relating it to the rest",
+					"the reader"
+				])
+			),
+			posting: source.draw(element<PostingSource>(["a scan", "its own rule"]))
+		})),
+		{
+			needs: {},
+			situations: [
+				"read by its own condition",
+				"read by its own condition beside another",
+				"read by a condition relating it to the rest",
+				"read by the reader",
+				"tested from a scan",
+				"tested from its own rule"
+			] satisfies ReadonlyArray<Reached<`read by ${OwnRead}` | `tested from ${PostingSource}`>>,
+			check:
+				(_, c: Case<`read by ${OwnRead}` | `tested from ${PostingSource}`>) =>
+				({ own, posting }) =>
+					Effect.sync(() => {
+						c.note(`read by ${own}`)
+						c.note(`tested from ${posting}`)
+						const shape = ownConditioned(own, posting)
+						const ran = rewritten(shape.dag, [prunePass, existencePass], ledgerFacts)
+						const tested = Arr.some(
+							ran.certificates,
+							(x) => x.rule === "R02.semiJoin" && x.inputs[0] === shape.tested.id
+						)
+						const conditioned =
+							own === "its own condition" || own === "its own condition beside another"
+						assert.equal(
+							tested,
+							conditioned,
+							`${own}: the posting matched at its amount alone ${tested ? "became" : "stayed out of"} an existence test`
+						)
+						if (!conditioned) {
+							return
+						}
+						const nodes = topoOrder(ran.query.dag)
+						assert.ok(
+							Arr.some(nodes, (n) => n.kind === "SemiJoin" && n.on.length === 0),
+							`${own}: the existence test reads nothing of the region, an uncorrelated EXISTS`
+						)
+						assert.equal(
+							Arr.filter(nodes, (n) => n.kind === "Filter").length,
+							own === "its own condition beside another" ? 2 : 1,
+							`${own}: the condition over the amount went with the test, and the other's stayed over the region`
+						)
+					}),
+			oracle: {
+				kind: "specification",
+				name: "an occurrence whose own variable only its own condition reads becomes an uncorrelated semi-join under that condition; one whose variable the rest or the reader reads stays; the reference's delivery on every database"
+			},
+			box: "a posting beside a posting bound at its amount alone, the amount read by its own condition, that condition beside the other's, a condition relating it to the other, or the reader; the second posting scanned or from a rule of its own",
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/lower/optimize/existence/index.ts",
+					original:
+						"(binders.get(c) ?? 0) > (classes.has(c) ? 1 : 0) || own.some((v) => v.id === b.var.id)",
+					replacement: "(binders.get(c) ?? 0) > (classes.has(c) ? 1 : 0)",
+					why: "A variable only its occurrence binds is never existence, as before X37: the posting matched at its amount stays a join operand, a product under the region's DISTINCT."
+				},
+				{
+					file: "packages/engine/src/lower/optimize/existence/index.ts",
+					original: "\treturn readAbove ? undefined : { existential: e, filters }\n",
+					replacement: "\treturn { existential: e, filters }\n",
+					why: "An own variable the reader delivers is taken for a witness: the semi-join drops the amount the projection reads, and the rewrite fails or delivers another set."
+				},
+				{
+					file: "packages/engine/src/lower/optimize/existence/index.ts",
+					original: ") <= whole\n",
+					replacement: ") === whole - (o.bindings.length === 0 ? 1 : 0)\n",
+					why: "An occurrence alone in its group that binds variables of its own counts as disconnecting the region, as before X37: the rewrite is refused and the product stays."
+				}
+			]
+		}
+	)
+
+/**
+ * A booking matched beside a booking whose span only its own overlap reads lowers to an uncorrelated EXISTS, the
+ * overlap within it (X37): written in the rule or in the query the second match reads, which R01 fuses into the rule,
+ * the compiled read holds an R02 semi-join and no cross join. At main 3f4b1d38 it read `SELECT DISTINCT r2.room FROM
+ * booking r2 CROSS JOIN booking r3 WHERE r3.during && r3.during`, which on serving's GiST kept case (20,000 bookings)
+ * ran 4 * 10^8 pairs under DISTINCT in one backend for minutes, where the EXISTS reads the second booking until its
+ * first overlap, once.
+ */
+export const aBookingBesideABookingWhoseSpanOnlyItsOwnOverlapReadsLowersToAnUncorrelatedExists =
+	property.exhaust(
+		finite((source) =>
+			source.draw(element<OverlapReader>(nonEmpty(Rec.keys(overlapReaders), "a shape")))
+		),
+		{
+			needs: {},
+			situations: [],
+			check: () => (shape: OverlapReader) =>
+				Effect.sync(() => {
+					const template = succeeded(
+						Result.flatMap(
+							catchCompileError(() => overlapReaders[shape]()),
+							(q) => compileTemplate(q, undefined, testCompile)
+						),
+						`${shape}: compiles`
+					)
+					contains(rulesOf(template.certificates), "R02.semiJoin")
+					const sql = template.run.statement.sql.text
+					assert.ok(!Str.includes("CROSS JOIN")(sql), `${shape}: the read joins no product\n${sql}`)
+					const [, tested] = Str.split("WHERE EXISTS (")(sql)
+					assert.ok(
+						tested !== undefined && Str.includes('"during" && "')(tested),
+						`${shape}: the overlap is read within the EXISTS\n${sql}`
+					)
+				}),
+			oracle: {
+				kind: "specification",
+				name: "the compiled read's statement: an R02 semi-join, an EXISTS holding the overlap, no cross join"
+			},
+			box: "the X37 shape: a booking beside a booking whose span only its own overlap reads, the overlap in the rule or in the query the second match reads",
+			kept: [
+				{
+					token: ReplayToken(
+						"test/unit/lower/rewrite/existence.test.ts#aBookingBesideABookingWhoseSpanOnlyItsOwnOverlapReadsLowersToAnUncorrelatedExists:-:0"
+					),
+					reason:
+						"X37: serving's GiST kept case at main 3f4b1d38 in small, the handoff's unit repro: a booking matched beside a booking whose span only its own overlap reads, `find({ room: a.room })`, compiled to SELECT DISTINCT r2.room FROM booking r2 CROSS JOIN booking r3 WHERE r3.during && r3.during, 4 * 10^8 pairs on the case's 20,000 bookings",
+					since: "2026-12-01"
+				}
+			],
+			kills: [
+				{
+					file: "packages/engine/src/lower/optimize/existence/index.ts",
+					original:
+						"(binders.get(c) ?? 0) > (classes.has(c) ? 1 : 0) || own.some((v) => v.id === b.var.id)",
+					replacement: "(binders.get(c) ?? 0) > (classes.has(c) ? 1 : 0)",
+					why: "A variable only its occurrence binds is never existence, as at main 3f4b1d38: the second booking stays a join operand, CROSS JOIN under DISTINCT."
 				}
 			]
 		}

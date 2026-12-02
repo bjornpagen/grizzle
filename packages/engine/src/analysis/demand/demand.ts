@@ -44,8 +44,11 @@ import { topoOrder } from "#compiler/ir/dag.ts"
 import { type ColumnRef, columnReads, type ScalarExpr } from "#compiler/ir/expr.ts"
 import {
 	edgesOf,
+	type Heading,
 	inputsOf,
 	type NodeOf,
+	type NodeOver,
+	type RefKinds,
 	type RelDag,
 	type RelNode,
 	scopeExprs,
@@ -172,32 +175,34 @@ type Pinned = (node: RelNode) => boolean
 export const noPins: Pinned = () => false
 
 /**
- * What `reader` needs of its input `input`, given the columns of `reader` that are demanded.
+ * What `reader` needs of its input `input`, given the columns of `reader` that are demanded and, where `reader` is a
+ * region, the variables of it that stay bound `live`: over a finished DAG's nodes and over an editor's cells alike,
+ * `input` labelled `label` and delivering `heading`.
  *
  * A single-heading union needs of each arm what its readers need, and its discriminant: the literal columns
  * that tell its arms apart are what proves them disjoint.
  */
-const need = (
-	reader: RelNode,
-	input: RelNode,
+export const readerNeeds = <R extends RefKinds & { readonly expr: ScalarExpr }>(
+	reader: NodeOver<R>,
+	input: { readonly node: R["node"]; readonly label: NodeId; readonly heading: Heading },
 	demanded: ReadonlySet<string>,
-	liveVars: (region: NodeOf<"MatchRegion">) => ReadonlySet<VarDecl>
+	live: ReadonlySet<R["var"]>
 ): ReadonlySet<string> => {
+	const whole = (): ReadonlySet<string> => new Set(input.heading.map((c) => c.name))
 	switch (reader.kind) {
 		case "Filter":
-			return new Set([...demanded, ...exprColumns([reader.pred], input.id)])
+			return new Set([...demanded, ...exprColumns([reader.pred], input.label)])
 		case "Step":
 			return demanded
 		case "ProjectSet":
 			return new Set(
 				exprColumns(
 					reader.out.filter((o) => demanded.has(o.name)).map((o) => o.expr),
-					input.id
+					input.label
 				)
 			)
 		case "MatchRegion": {
-			const live = liveVars(reader)
-			const reading = reader.occurrences.filter((o) => o.source === input)
+			const reading = reader.occurrences.filter((o) => o.source === input.node)
 			return new Set(
 				reading.flatMap((o) => [
 					...o.bindings.filter((b) => live.has(b.var)).map((b) => b.column),
@@ -208,21 +213,21 @@ const need = (
 		case "SemiJoin":
 		case "AntiJoin": {
 			return new Set([
-				...(reader.left === input ? [...demanded, ...reader.on.map((p) => p.left)] : []),
-				...(reader.right === input ? reader.on.map((p) => p.right) : [])
+				...(reader.left === input.node ? [...demanded, ...reader.on.map((p) => p.left)] : []),
+				...(reader.right === input.node ? reader.on.map((p) => p.right) : [])
 			])
 		}
 		case "Union":
 			return reader.groups.length === 1
-				? new Set([...demanded, ...reader.discriminant].filter((c) => all(input).has(c)))
-				: all(input)
+				? new Set([...demanded, ...reader.discriminant].filter((c) => whole().has(c)))
+				: whole()
 		case "Group":
 			return new Set([
 				...reader.bound.columns,
 				...reader.keys,
 				...exprColumns(
 					reader.aggs.flatMap((a) => [...a.args, ...(a.filter === undefined ? [] : [a.filter])]),
-					input.id
+					input.label
 				)
 			])
 		case "Base":
@@ -243,7 +248,7 @@ const need = (
 		case "Window":
 		case "OrderedSetAggregate":
 		case "Call":
-			return all(input)
+			return whole()
 	}
 }
 
@@ -292,20 +297,21 @@ export const analyzeDemand = (dag: RelDag, pinned: Pinned): DemandAnalysis => {
 		liveVars.set(region.id, live)
 		return live
 	}
+	const none: ReadonlySet<never> = new Set()
 	for (const node of order.toReversed()) {
 		if (pinned(node)) {
 			add(node.id, all(node))
 		}
 		const mine = demanded.get(node.id) ?? new Set<string>()
 		demanded.set(node.id, mine)
-		if (node.kind === "MatchRegion") {
-			liveOf(node)
-		}
+		const live = node.kind === "MatchRegion" ? liveOf(node) : none
 		for (const input of inputsOf(node)) {
-			add(input.id, need(node, input, mine, liveOf))
+			add(
+				input.id,
+				readerNeeds(node, { node: input, label: input.id, heading: input.heading }, mine, live)
+			)
 		}
 	}
-	const none: ReadonlySet<never> = new Set()
 	return {
 		dag,
 		order,

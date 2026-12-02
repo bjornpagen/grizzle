@@ -1,6 +1,7 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
-import { defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { defined, invariant } from "@bjornpagen/grizzle-text/base/invariant"
 import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { readerNeeds } from "#compiler/analysis/demand/demand.ts"
 import { keyedBy } from "#compiler/analysis/physical/props.ts"
 import type { NodeId, VarId } from "#compiler/core/ids.ts"
 import { nodePremises } from "#compiler/ir/certificate.ts"
@@ -19,10 +20,12 @@ import {
 	type VarDecl
 } from "#compiler/ir/rel.ts"
 import { baseOf, sameScalarType } from "#compiler/ir/scalar.ts"
+import { conjuncts } from "#compiler/logical/props.ts"
 import {
 	cellGraph,
 	DagEditor,
 	derivedMeta,
+	restrictMeta,
 	widenedHeading
 } from "#compiler/lower/optimize/demand/editor.ts"
 import {
@@ -38,6 +41,7 @@ import {
 	restrictionKept,
 	roots
 } from "#compiler/lower/optimize/demand/restriction.ts"
+import { conjunction } from "#compiler/lower/optimize/simplify/boolean.ts"
 import { carrierEquality } from "#compiler/scalar/compute/registry.ts"
 
 const semiJoinRule = "R02.semiJoin"
@@ -92,12 +96,11 @@ const boundClasses = (region: Region): ((v: VarDecl) => VarId) =>
  * owned.id`, follows the class's other binder, so it binds none of it, and the other binder is no existence test.
  */
 const unreadBindings = (
-	region: Cell,
 	node: Region,
 	o: Occurrence,
+	reads: ReadonlySet<string>,
 	classOf: (v: VarDecl) => VarId
 ): ReadonlySet<VarId> => {
-	const reads = regionReads(region, o)
 	const read = new Set(node.vars.filter((v) => reads.has(v.name)).map(classOf))
 	return new Set(o.bindings.map((b) => classOf(b.var)).filter((c) => !read.has(c)))
 }
@@ -111,22 +114,39 @@ const unreadBindings = (
 const readsNode = (e: ScalarExpr, node: NodeId): boolean => e.deps.nodes.includes(node)
 
 /**
- * The existence-only occurrences of a region as its cells say, which no lateral read may name. A variable
+ * An existence-only occurrence of a region (shapedExistence), and its own variables: those it binds that nothing else of
+ * the region relates, which only a condition over them may read (ownConditions).
+ */
+interface Existential {
+	readonly occurrence: Occurrence
+	readonly own: ReadonlyArray<VarDecl>
+}
+
+/**
+ * The existence-only occurrences of a region as its cells say, which no lateral read may name, each with its own
+ * variables. Each variable an occurrence binds is bound elsewhere, or is its own. A variable
  * counts as bound elsewhere only by an occurrence that does not
  * itself read it: a correlated source binding the variable it is correlated on needs another binder in scope before
  * it, so an occurrence whose only other binder of a variable is such a source is that binder, not an
- * existence test, and moving it into a semi-join would leave the correlated source with nothing to follow.
+ * existence test, and moving it into a semi-join would leave the correlated source with nothing to follow. A variable
+ * is the occurrence's own where no other occurrence binds it or its source reads it, and no equality or correlation of
+ * the region names it: nothing in the region relates it to the rest, so it is a contribution, or a witness whose
+ * conditions read it alone, which the region's readers settle (ownConditions).
  */
-const shapedExistence = (cx: RewriteCx, cell: Cell, region: Region): ReadonlyArray<Occurrence> => {
+const shapedExistence = (cx: RewriteCx, cell: Cell, region: Region): ReadonlyArray<Existential> => {
 	if (region.occurrences.length < 2 || cx.cells.feedback.has(cell)) {
 		return []
 	}
 	const classOf = boundClasses(region)
+	/** What each occurrence's source reads of the region (regionReads), index for index. */
+	const reads = region.occurrences.map((x) => regionReads(cell, x))
+	const readsAt = (at: number): ReadonlySet<string> =>
+		defined(reads[at], "an occurrence's reads, index for index")
 	/**
 	 * Each occurrence's classes of variables it binds without reading them, index for index: a variable a where equates
 	 * to a row in hand's is bound where the row's is, as one the match shares is (where-reach.test.ts).
 	 */
-	const binds = region.occurrences.map((x) => unreadBindings(cell, region, x, classOf))
+	const binds = region.occurrences.map((x, at) => unreadBindings(region, x, readsAt(at), classOf))
 	/**
 	 * How many occurrences bind each class without reading it: one binds it elsewhere for an occurrence when more do
 	 * than the occurrence itself, so each occurrence asks a count, where it gathered every other occurrence's bindings
@@ -139,20 +159,57 @@ const shapedExistence = (cx: RewriteCx, cell: Cell, region: Region): ReadonlyArr
 			binders.set(c, (binders.get(c) ?? 0) + 1)
 		}
 	}
-	return region.occurrences.filter((o, at) => {
-		const own = defined(binds[at], "an occurrence's bindings, index for index")
+	/**
+	 * How many occurrences bind each variable and read each name, so each occurrence's own variables are counted, never
+	 * gathered from every other occurrence again; and the variables the region's equalities and correlation name.
+	 */
+	const bound = new Map<VarId, number>()
+	for (const x of region.occurrences) {
+		for (const v of new Set(x.bindings.map((b) => b.var.id))) {
+			bound.set(v, (bound.get(v) ?? 0) + 1)
+		}
+	}
+	const read = new Map<string, number>()
+	for (const names of reads) {
+		for (const n of names) {
+			read.set(n, (read.get(n) ?? 0) + 1)
+		}
+	}
+	const tied = new Set([
+		...region.equalities.flatMap((e) => [e.a.id, e.b.id]),
+		...region.correlated.map((c) => c.var.id)
+	])
+	return region.occurrences.flatMap((o, at) => {
+		const mine = readsAt(at)
+		const own = [
+			...new Map(
+				o.bindings
+					.filter(
+						(b) =>
+							!tied.has(b.var.id) &&
+							bound.get(b.var.id) === 1 &&
+							(read.get(b.var.name) ?? 0) === (mine.has(b.var.name) ? 1 : 0)
+					)
+					.map((b) => [b.var.id, b.var] as const)
+			).values()
+		]
+		const classes = defined(binds[at], "an occurrence's bindings, index for index")
 		if (
 			!o.bindings.every((b) => {
 				const c = classOf(b.var)
-				return (binders.get(c) ?? 0) > (own.has(c) ? 1 : 0)
+				return (
+					(binders.get(c) ?? 0) > (classes.has(c) ? 1 : 0) || own.some((v) => v.id === b.var.id)
+				)
 			})
 		) {
-			return false
+			return []
 		}
 		if (columnReads(o.constants.map((c) => c.expr)).length > 0) {
-			return false
+			return []
 		}
 		return !DagEditor.correlated(o.source) && !cx.cells.feedback.has(o.source)
+			? [{ occurrence: o, own }]
+			: []
 	})
 }
 
@@ -160,7 +217,7 @@ const shapedExistence = (cx: RewriteCx, cell: Cell, region: Region): ReadonlyArr
 interface Shaped {
 	readonly node: Region
 	readonly at: number
-	readonly occurrences: ReadonlyArray<Occurrence>
+	readonly occurrences: ReadonlyArray<Existential>
 }
 
 /**
@@ -176,7 +233,7 @@ const shapes = new WeakMap<DagEditor, Map<Cell, Shaped>>()
  * regions an edit reached alone, where both worked out every region at every state (qti's write compile at hub
  * f1bf91a2f: about 34M of them in its read-backs' rewrite passes).
  */
-const shapedOf = (cx: RewriteCx, cell: Cell, region: Region): ReadonlyArray<Occurrence> => {
+const shapedOf = (cx: RewriteCx, cell: Cell, region: Region): ReadonlyArray<Existential> => {
 	let kept = shapes.get(cx.editor)
 	if (kept === undefined) {
 		kept = new Map()
@@ -224,32 +281,101 @@ const groups = (region: Region, occurrences: ReadonlyArray<Occurrence>): number 
 	return new Set(occurrences.map((o) => find(`o${o.id}`))).size
 }
 
+/** A filter stacked over a region (filtersAbove): its cell, the cell it reads and its predicate. */
+interface Above {
+	readonly at: Cell
+	readonly below: Cell
+	readonly pred: ScalarExpr
+}
+
 /**
  * The filters stacked over `cell`, nearest first, each with the cell it reads: each single reader above it while it is
  * a filter, whose columns are its input's, so each reads the region's columns by their names.
  */
-const filtersAbove = (
-	cx: RewriteCx,
-	cell: Cell
-): ReadonlyArray<{ readonly below: Cell; readonly pred: ScalarExpr }> => {
+const filtersAbove = (cx: RewriteCx, cell: Cell): ReadonlyArray<Above> => {
 	const [above, ...more] = cx.cells.readers(cell)
 	if (above === undefined || more.length > 0) {
 		return []
 	}
 	const node = above.current
 	return node.kind === "Filter"
-		? [{ below: cell, pred: node.pred }, ...filtersAbove(cx, above)]
+		? [{ at: above, below: cell, pred: node.pred }, ...filtersAbove(cx, above)]
 		: []
 }
 
+/** The names of the columns of `node` the expression tree `e` reads. */
+const readOf = (e: ScalarExpr, node: NodeId): ReadonlyArray<string> =>
+	columnReads([e]).flatMap((r) => (r.node === node ? [r.name] : []))
+
 /**
- * Whether a filter over `region` (`filtersAbove`) reads a variable `o` alone binds beside a variable of a class none of
- * `o`'s bindings is in: a condition that joins `o` to the rest of the region past the class equality, as the digest
- * equality a join of a digested text states joins the text's digest to the other side's text, `h = sha256(u)` beside
- * `t = u` (check/checker.ts #stateDigests). A semi-join's column pairs carry no such condition, so the rewrite reads it
- * at the class's other binder, `h = sha256(t)`, which reads `o` no longer: the read of T then binds its text by `o`'s
- * row alone, seeks by no digest and is refused as undigested (test/unit/physical/digest-seeks, "a joined text" and "a
- * shared variable"). Such an `o` stays a join operand, read where its rows drive the condition.
+ * How an existence-only occurrence leaves its region (ownConditions): the filters stacked over the region, nearest
+ * first, each with its conjuncts that read the occurrence's own variables, which go with it into the existence test. An
+ * occurrence with no variable of its own takes no filter.
+ */
+interface Leaving {
+	readonly existential: Existential
+	readonly filters: ReadonlyArray<Above & { readonly moving: ReadonlyArray<ScalarExpr> }>
+}
+
+/**
+ * How `e` leaves the region `cell`, or undefined where its own variables are what the region delivers: each must be
+ * read, past the region, only by conjuncts of the filters stacked over it (filtersAbove) that read nothing but its own
+ * variables, constants and parameters, and by nothing that reads the topmost of them (the region where none is), which
+ * no root may stand at nor any scope expression read. What a reader reads of it is what it needs given its whole heading
+ * and every variable of a region bound (analysis/demand readerNeeds), at least what its readers demand. Such a variable
+ * is a witness only its conditions read, `b.during` matched beside a room and read by `b.during && b.during` alone:
+ * the occurrence and those conditions are one existence test, an EXISTS read once, where as a join operand under the
+ * region's DISTINCT it made a product of the region's rows with the occurrence's (serving's GiST kept case, X37: 20,000
+ * rows each side, 4 * 10^8 pairs).
+ */
+const ownConditions = (cx: RewriteCx, cell: Cell, e: Existential): Leaving | undefined => {
+	if (e.own.length === 0) {
+		return { existential: e, filters: [] }
+	}
+	const own = new Set(e.own.map((v) => v.name))
+	const chain = filtersAbove(cx, cell)
+	const filters: Array<Above & { readonly moving: ReadonlyArray<ScalarExpr> }> = []
+	for (const f of chain) {
+		const moving: Array<ScalarExpr> = []
+		for (const part of conjuncts(f.pred)) {
+			const read = readOf(part, f.below.id)
+			if (!read.some((n) => own.has(n))) {
+				continue
+			}
+			if (!read.every((n) => own.has(n)) || part.deps.nodes.some((n) => n !== f.below.id)) {
+				return undefined
+			}
+			moving.push(part)
+		}
+		filters.push({ ...f, moving })
+	}
+	const top = chain.at(-1)?.at ?? cell
+	if (cx.editor.isRoot(top) || [cell, ...chain.map((f) => f.at)].some((c) => cx.cells.lateral(c))) {
+		return undefined
+	}
+	const delivered = { node: top, label: top.id, heading: top.current.heading }
+	const readAbove = cx.cells.readers(top).some((reader) => {
+		const node = reader.current
+		const needs = readerNeeds<EditRefs>(
+			node,
+			delivered,
+			new Set(node.heading.map((c) => c.name)),
+			new Set(node.kind === "MatchRegion" ? node.vars : [])
+		)
+		return [...needs].some((n) => own.has(n))
+	})
+	return readAbove ? undefined : { existential: e, filters }
+}
+
+/**
+ * Whether a conjunct of a filter over `region` (`filtersAbove`) reads a variable `o` alone binds beside a variable of a
+ * class none of `o`'s bindings is in: a condition that joins `o` to the rest of the region past the class equality, as
+ * the digest equality a join of a digested text states joins the text's digest to the other side's text, `h =
+ * sha256(u)` beside `t = u` (check/checker.ts #stateDigests); conjuncts that each read one side join nothing. A
+ * semi-join's column pairs carry no such condition, so the rewrite reads it at the class's other binder, `h =
+ * sha256(t)`, which reads `o` no longer: the read of T then binds its text by `o`'s row alone, seeks by no digest and
+ * is refused as undigested (test/unit/physical/digest-seeks, "a joined text" and "a shared variable"). Such an `o`
+ * stays a join operand, read where its rows drive the condition.
  */
 const joinedAbove = (cx: RewriteCx, cell: Cell, region: Region, o: Occurrence): boolean => {
 	const classOf = boundClasses(region)
@@ -268,25 +394,30 @@ const joinedAbove = (cx: RewriteCx, cell: Cell, region: Region, o: Occurrence): 
 	}
 	const classes = new Set(o.bindings.map((b) => classOf(b.var)))
 	const apart = new Set(region.vars.filter((v) => !classes.has(classOf(v))).map((v) => v.name))
-	return filtersAbove(cx, cell).some(({ below, pred }) => {
-		const read = columnReads([pred]).filter((r) => r.node === below.id)
-		return read.some((r) => own.has(r.name)) && read.some((r) => apart.has(r.name))
-	})
+	return filtersAbove(cx, cell).some(({ below, pred }) =>
+		conjuncts(pred).some((part) => {
+			const read = readOf(part, below.id)
+			return read.some((n) => own.has(n)) && read.some((n) => apart.has(n))
+		})
+	)
 }
 
-/** The existence-only occurrences of `candidates` whose removal joins no two inputs without a condition. */
-const connectedOf = (
+/**
+ * The existence-only occurrences of `candidates` whose removal joins no two inputs without a condition: it leaves as
+ * many groups as the region has, or one fewer where the occurrence is a group alone, sharing no variable, as one that
+ * binds none or binds only its own (shapedExistence) is, whose removal joins nothing the region did not.
+ */
+const connectedOf = <O extends { readonly existential: Existential }>(
 	region: Region,
-	candidates: ReadonlyArray<Occurrence>
-): ReadonlyArray<Occurrence> => {
+	candidates: ReadonlyArray<O>
+): ReadonlyArray<O> => {
 	const whole = groups(region, region.occurrences)
 	return candidates.filter(
-		(o) =>
+		({ existential: { occurrence: o } }) =>
 			groups(
 				region,
 				region.occurrences.filter((x) => x.id !== o.id)
-			) ===
-			whole - (o.bindings.length === 0 ? 1 : 0)
+			) <= whole
 	)
 }
 
@@ -430,8 +561,90 @@ const redirectReads = (
 	}
 }
 
-const rewrite = (cx: RewriteCx, cell: Cell, region: Region, o: Occurrence): void => {
+/**
+ * The existence test `o` leaving its region becomes (ownConditions): its one-occurrence region `right`, under the
+ * conditions that read `o`'s own variables alone, each reading the test's variable of the same name where it read its
+ * filter's input's; the region alone where none does.
+ */
+const existenceTest = (
+	ed: DagEditor,
+	region: Region,
+	right: Cell,
+	leaving: Leaving,
+	own: ReadonlySet<string>
+): Cell => {
+	const conditions = leaving.filters.flatMap((f) =>
+		f.moving.map((part) => ({ below: f.below, part }))
+	)
+	const [first] = conditions
+	if (first === undefined) {
+		return right
+	}
+	const below = new Set(conditions.map((c) => c.below.id))
+	const copy = ed.copier((ref, expr) =>
+		below.has(ref.node) && own.has(ref.name)
+			? ed.expr({
+					kind: "column",
+					column: { node: right.id, name: ref.name },
+					args: [],
+					type: expr.type,
+					nonNull: expr.nonNull
+				})
+			: undefined
+	)
+	return ed.add({
+		kind: "Filter",
+		input: right,
+		pred: conjunction(
+			ed,
+			conditions.map((c) => copy.of(c.part)),
+			first.part
+		),
+		heading: right.current.heading,
+		meta: derivedMeta(region.meta),
+		loc: undefined
+	})
+}
+
+/**
+ * Each filter over a region `o` left (ownConditions), which reads what the region became: it delivers that, keeping the
+ * conjuncts that read none of `o`'s own variables `own`, and one left with none is its input. The filters it set.
+ */
+const leftConditions = (
+	ed: DagEditor,
+	leaving: Leaving,
+	own: ReadonlySet<string>
+): ReadonlyArray<NodeId> => {
+	const set: Array<NodeId> = []
+	for (const f of leaving.filters) {
+		const node = f.at.current
+		invariant(node.kind === "Filter", "a filter over the region (ownConditions)")
+		const input = node.input
+		const parts = conjuncts(node.pred)
+		const kept = parts.filter((part) => !readOf(part, input.id).some((n) => own.has(n)))
+		const [like] = kept
+		if (like === undefined) {
+			ed.redirect(f.at, input)
+			continue
+		}
+		const below = input.current.heading
+		ed.set(f.at, {
+			...node,
+			pred: kept.length === parts.length ? node.pred : conjunction(ed, kept, like),
+			heading: below,
+			meta: restrictMeta(node.meta, below)
+		})
+		set.push(f.at.id)
+	}
+	return set
+}
+
+const rewrite = (cx: RewriteCx, cell: Cell, region: Region, leaving: Leaving): void => {
 	const ed: DagEditor = cx.editor
+	const o = leaving.existential.occurrence
+	/** `o`'s own variables (shapedExistence), which leave the region with it, read by the conditions that go with it. */
+	const ownIds = new Set(leaving.existential.own.map((v) => v.id))
+	const ownNames = new Set(leaving.existential.own.map((v) => v.name))
 	const classOf = boundClasses(region)
 	const rest = region.occurrences.filter((x) => x.id !== o.id)
 	/**
@@ -439,7 +652,7 @@ const rewrite = (cx: RewriteCx, cell: Cell, region: Region, o: Occurrence): void
 	 * may stand as, never a correlated source's binding of a class it reads, which would read itself.
 	 */
 	const unread = rest.flatMap((x) => {
-		const classes = unreadBindings(cell, region, x, classOf)
+		const classes = unreadBindings(region, x, regionReads(cell, x), classOf)
 		return x.bindings.flatMap((q) => (classes.has(classOf(q.var)) ? [q.var] : []))
 	})
 	/**
@@ -449,7 +662,7 @@ const rewrite = (cx: RewriteCx, cell: Cell, region: Region, o: Occurrence): void
 	 * bound by `o` alone, leaves the region.
 	 */
 	const boundBy = new Map<VarId, VarDecl>()
-	for (const b of o.bindings) {
+	for (const b of o.bindings.filter((x) => !ownIds.has(x.var.id))) {
 		const own = rest.some((x) => x.bindings.some((q) => q.var.id === b.var.id))
 		const other = unread.find((v) => classOf(v) === classOf(b.var))
 		boundBy.set(
@@ -481,8 +694,20 @@ const rewrite = (cx: RewriteCx, cell: Cell, region: Region, o: Occurrence): void
 	 * bindings onto the witnesses.
 	 */
 	const fresh = new Map<VarId, { readonly shared: VarDecl; readonly witness: VarDecl }>()
+	/** Each of `o`'s own variables, and the variable of the existence test that stands for it. */
+	const ownFresh = new Map<VarId, VarDecl>()
 	const bindings: Array<{ readonly column: string; readonly var: VarDecl }> = []
 	for (const b of o.bindings) {
+		if (ownIds.has(b.var.id)) {
+			const witness = ownFresh.get(b.var.id) ?? {
+				id: ed.freshVar(),
+				name: b.var.name,
+				type: b.var.type
+			}
+			ownFresh.set(b.var.id, witness)
+			bindings.push({ column: b.column, var: witness })
+			continue
+		}
 		const known = fresh.get(b.var.id)
 		if (known !== undefined) {
 			bindings.push({ column: b.column, var: known.witness })
@@ -495,10 +720,11 @@ const rewrite = (cx: RewriteCx, cell: Cell, region: Region, o: Occurrence): void
 	}
 	const occurrence = ed.freshOccurrence()
 	const witnesses = [...fresh.values()].map((f) => f.witness)
+	const tested = [...witnesses, ...ownFresh.values()]
 	const right = ed.add({
 		kind: "MatchRegion",
 		scope: ed.freshScope(),
-		vars: witnesses,
+		vars: tested,
 		occurrences: [
 			{
 				id: occurrence,
@@ -509,10 +735,11 @@ const rewrite = (cx: RewriteCx, cell: Cell, region: Region, o: Occurrence): void
 		],
 		equalities: [],
 		correlated: [],
-		heading: witnesses.map((w) => ({ name: w.name, type: w.type })),
+		heading: tested.map((w) => ({ name: w.name, type: w.type })),
 		meta: derivedMeta(region.meta),
 		loc: undefined
 	})
+	const test = existenceTest(ed, region, right, leaving, ownNames)
 	const on = [...fresh.values()].map(({ shared, witness }) => ({
 		left: shared.name,
 		right: witness.name
@@ -522,20 +749,22 @@ const rewrite = (cx: RewriteCx, cell: Cell, region: Region, o: Occurrence): void
 	 * (a join variable outside its heading) widens it, a variable `o` alone bound leaves it for its class's (`kept`),
 	 * and a projection restores the heading the region had.
 	 */
+	/** What the region delivers once `o` leaves it: its heading but `o`'s own variables, which no reader reads. */
+	const delivered = region.heading.filter((c) => !ownNames.has(c.name))
 	const heading = widenedHeading(
-		region.heading.filter((c) => !region.vars.some((v) => v.name === c.name && replaced.has(v.id))),
+		delivered.filter((c) => !region.vars.some((v) => v.name === c.name && replaced.has(v.id))),
 		[...fresh.values()].map((f) => f.shared)
 	)
 	const restored =
-		replaced.size > 0 || heading.length !== region.heading.length
-			? region.heading.map((c) => {
+		replaced.size > 0 || heading.length !== delivered.length
+			? delivered.map((c) => {
 					const v = region.vars.find((x) => x.name === c.name)
 					return { column: c, from: v === undefined ? c.name : kept(v).name }
 				})
 			: undefined
 	ed.set(cell, {
 		...region,
-		vars: region.vars.filter((v) => !replaced.has(v.id)),
+		vars: region.vars.filter((v) => !replaced.has(v.id) && !ownIds.has(v.id)),
 		occurrences: redirected.occurrences,
 		equalities: region.equalities.flatMap((e) => {
 			const [a, b] = [kept(e.a), kept(e.b)]
@@ -545,18 +774,18 @@ const rewrite = (cx: RewriteCx, cell: Cell, region: Region, o: Occurrence): void
 		heading,
 		meta: derivedMeta(region.meta)
 	})
-	const outputs: Array<NodeId> = [cell.id, right.id, ...redirected.cells]
+	const outputs: Array<NodeId> = [cell.id, right.id, test.id, ...redirected.cells]
 	ed.insertAbove(cell, (left) => {
 		const semi = ed.add({
 			kind: "SemiJoin",
 			left,
 			right: defined(
-				semiJoinRight(cellGraph, left, right),
+				semiJoinRight(cellGraph, left, test),
 				"an existence-only occurrence's source reads nothing outside it (shapedExistence), so none of its region"
 			),
 			on,
 			heading,
-			meta: restored === undefined ? region.meta : derivedMeta(region.meta),
+			meta: restored === undefined ? restrictMeta(region.meta, heading) : derivedMeta(region.meta),
 			loc: undefined
 		})
 		outputs.push(semi.id)
@@ -576,21 +805,22 @@ const rewrite = (cx: RewriteCx, cell: Cell, region: Region, o: Occurrence): void
 					)
 				)
 			})),
-			heading: region.heading,
-			meta: region.meta,
+			heading: delivered,
+			meta: restrictMeta(region.meta, delivered),
 			loc: undefined
 		})
 		outputs.push(projected.id)
 		return projected
 	})
+	appendAll(outputs, leftConditions(ed, leaving, ownNames))
 	const equality = witnesses.map((w) => carrierEquality(baseOf(w.type).carrier))
 	cx.certify({
 		rule: semiJoinRule,
-		inputs: [o.source.id, cell.id],
+		inputs: [o.source.id, cell.id, ...leaving.filters.map((f) => f.at.id)],
 		outputs,
 		premises: nodePremises([o.source.id]),
 		context: "queryLocal",
-		preservedHeading: region.heading.map((c) => c.name),
+		preservedHeading: delivered.map((c) => c.name),
 		equality,
 		coercion: [],
 		params: undefined
@@ -604,20 +834,28 @@ const existenceRule: Rule = {
 		if (node.kind !== "MatchRegion") {
 			return false
 		}
-		const candidates = shapedOf(cx, cell, node).filter(
-			(o) => !cx.cells.lateral(o.source) && !joinedAbove(cx, cell, node, o)
-		)
+		const candidates = shapedOf(cx, cell, node).flatMap((e) => {
+			const o = e.occurrence
+			if (cx.cells.lateral(o.source) || joinedAbove(cx, cell, node, o)) {
+				return []
+			}
+			const leaving = ownConditions(cx, cell, e)
+			return leaving === undefined ? [] : [leaving]
+		})
 		if (candidates.length === 0) {
 			return false
 		}
-		const connected = connectedOf(node, candidates)
+		const leavingOf = new Map(candidates.map((l) => [l.existential.occurrence, l] as const))
+		const leave = (o: Occurrence): Leaving =>
+			defined(leavingOf.get(o), "a candidate's leaving, by its occurrence")
+		const connected = connectedOf(node, candidates).map((l) => l.existential.occurrence)
 		if (!isNonEmpty(connected)) {
 			return false
 		}
 		const keeping = connected.filter((o) => keepsRestriction(node, o))
 		const [only, ...more] = connected
 		if (more.length === 0 && keeping.length === 1 && !heldOutside(node, only)) {
-			rewrite(cx, cell, node, only)
+			rewrite(cx, cell, node, leave(only))
 			return true
 		}
 		return overPhysical(({ physical }) => {
@@ -629,7 +867,7 @@ const existenceRule: Rule = {
 			if (!isNonEmpty(admitted)) {
 				return false
 			}
-			rewrite(cx, cell, node, unkeyedFirst(physical, admitted))
+			rewrite(cx, cell, node, leave(unkeyedFirst(physical, admitted)))
 			return true
 		})
 	}
@@ -710,7 +948,10 @@ export const existencePotential: Potential = (cx) => {
 	for (const cell of cx.cells.order) {
 		const node = cell.current
 		if (node.kind === "MatchRegion") {
-			appendAll(shaped, shapedOf(cx, cell, node))
+			appendAll(
+				shaped,
+				shapedOf(cx, cell, node).map((e) => e.occurrence)
+			)
 		}
 		if (node.kind === "Intersect" || node.kind === "Difference") {
 			comparisons++
@@ -737,8 +978,18 @@ export const existencePotential: Potential = (cx) => {
  * one witness per selected row instead of every matching one. Whether the EXISTS target list may also drop
  * its DISTINCT is the separate R02.existence multiplicity certificate of dedup placement.
  *
- * A variable bound only by the occurrence is a contribution or a dead witness, and demand pruning (../prune) makes a
- * dead one existential first; a match binding a witness id another stage reads is never touched. A correlated source,
+ * A variable bound only by the occurrence, which nothing else of the region relates (its own, shapedExistence), is a
+ * contribution, a dead witness, or a witness only its own conditions read. Demand pruning (../prune) makes a dead one
+ * existential first; one the region's readers read is a contribution, and a match binding it is never touched. One that
+ * only conjuncts of the filters over the region read, each reading nothing of the region but such variables, is a
+ * witness of the test: the occurrence leaves with it and those conjuncts, a filter over the right side, and
+ *
+ *   pi_V(sigma_{p(w)}(O1 |><| ... |><| Ok))  =  pi_V(O1 |><| ... |><| Ok-1)  semi-join  sigma_{p(w)}(Ok)
+ *
+ * for `w` Ok's own and `p` reading `w` alone (ownConditions); an occurrence binding nothing it shares is an EXISTS that
+ * reads nothing of the region, which PostgreSQL evaluates once, where the join was a product of the region with it
+ * under the region's DISTINCT (X37, serving's GiST kept case: one backend for minutes over 20,000 rows a side). A
+ * correlated source,
  * a source some expression reads laterally (another occurrence's constant included), a constant that reads another
  * node, and a region on a recursive step are refused: the semi-join's right side is evaluated in another scope.
  *

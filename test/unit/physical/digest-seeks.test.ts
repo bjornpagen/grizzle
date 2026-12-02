@@ -228,8 +228,8 @@ export const aLookupThatBindsATextOfNoByteBoundByEqualitySeeksByItsDeclaredDiges
 			},
 			{
 				file: "packages/engine/src/lower/optimize/existence/index.ts",
-				original: "\t\t\t(o) => !cx.cells.lateral(o.source) && !joinedAbove(cx, cell, node, o)\n",
-				replacement: "\t\t\t(o) => !cx.cells.lateral(o.source)\n",
+				original: "\t\t\tif (cx.cells.lateral(o.source) || joinedAbove(cx, cell, node, o)) {\n",
+				replacement: "\t\t\tif (cx.cells.lateral(o.source)) {\n",
 				why: "A match whose text a digest equality joins to T's is an existence test again: the semi-join takes S out of the region and the equality reads T's own text, h = sha256(t), so T is read whole and S probed at its own text u, of no byte bound and no digest, for each row: refused undigestedText naming u, though T declares h and S read whole first seeks T by it (the joined text of a whole match)."
 			},
 			{

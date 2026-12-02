@@ -2,6 +2,7 @@
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
+import { ALLEN } from "#compiler/allen/mask.ts"
 import { emptyCodebook } from "#compiler/ir/codes.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import { exprClosure, type TypedLiteral } from "#compiler/ir/expr.ts"
@@ -41,6 +42,7 @@ import {
 	type Ran,
 	runPasses
 } from "#test/support/unit/lower/rewrite/support.ts"
+import { Booking, Schedule } from "#test/support/unit/query/fixtures.ts"
 import { correlatedSources } from "#test/unit/lower/rewrite/guarded.ts"
 
 /** A uuid literal of the ledger fixture's n-th id (conservative/fixtures.ts uuidOf). */
@@ -616,3 +618,111 @@ export const correlatedReaders = {
 
 /** Each shape of an item beside a correlated source. */
 export type CorrelatedReader = keyof typeof correlatedReaders
+
+/**
+ * What reads the variable a posting's match binds of its own beside a posting, its amount: a condition over it alone
+ * (`m > 6`), that condition in a conjunction with one over the other posting (`m > 6 and amount > 4`), a condition
+ * relating it to the other posting (`m > amount`), or the reader, the query delivering it beside the other's id.
+ */
+export type OwnRead =
+	| "its own condition"
+	| "its own condition beside another"
+	| "a condition relating it to the rest"
+	| "the reader"
+
+/**
+ * A posting matched beside a posting bound at its amount alone, `m`, which no other occurrence binds, under a filter
+ * `own` says reads it and a projection onto the first posting's id (and `m`, where the reader reads it), the second
+ * posting read as stored or through a rule of its own: the X37 shape (lower/optimize/existence ownConditions), a
+ * booking matched beside a booking whose span only its own overlap reads. The second posting's node, `tested`.
+ */
+export const ownConditioned = (own: OwnRead, source: PostingSource) => {
+	const q = new Q()
+	const tested =
+		source === "a scan"
+			? q.base(Posting, conservativeMeta)
+			: q.project(
+					q.region([
+						{
+							source: q.base(Posting, conservativeMeta),
+							bind: { id: "id", account: "acct", amount: "amount" },
+							constants: {}
+						}
+					]),
+					[
+						["id", "id"],
+						["account", "acct"],
+						["amount", "amount"]
+					],
+					conservativeMeta
+				)
+	const region = q.region([
+		{
+			source: q.base(Posting, conservativeMeta),
+			bind: { id: "id", amount: "amount" },
+			constants: {}
+		},
+		{ source: tested, bind: { amount: "m" }, constants: {} }
+	])
+	const gt = (a: string, b: number | string) =>
+		q.op(
+			"int8gt",
+			[q.col(region, a), typeof b === "number" ? q.lit(i8(b), T.int8) : q.col(region, b)],
+			T.bool
+		)
+	const pred =
+		own === "its own condition beside another"
+			? q.op("and", [gt("m", 6), gt("amount", 4)], T.bool)
+			: own === "a condition relating it to the rest"
+				? gt("m", "amount")
+				: gt("m", 6)
+	const delivered: ReadonlyArray<readonly [string, string]> =
+		own === "the reader"
+			? [
+					["id", "id"],
+					["m", "m"]
+				]
+			: [["id", "id"]]
+	return {
+		dag: q.build(q.project(q.filter(region, pred), delivered, conservativeMeta)).dag,
+		tested
+	}
+}
+
+/**
+ * A booking matched beside a booking whose span only its own overlap reads, `find({ room: a.room })` (X37, serving's
+ * GiST kept case at main 3f4b1d38 in small): the overlap written in the rule, or in the query the second match reads,
+ * which R01 fuses into the rule, its condition lifted above the fused region.
+ */
+export const overlapReaders = {
+	"in the rule": () =>
+		query(Schedule).rule((r) => {
+			const a = v(Booking, "first")
+			const b = v(Booking, "second")
+			return r
+				.match(Booking, { room: a.room, during: a.during })
+				.match(Booking, { during: b.during })
+				.where(r.allen(b.during, ALLEN.intersects, b.during))
+				.find({ room: a.room })
+		}),
+	"in the query it matches": () => {
+		const overlapping = query(Schedule).rule((r) => {
+			const b = v(Booking, "second")
+			return r
+				.match(Booking, { during: b.during })
+				.where(r.allen(b.during, ALLEN.intersects, b.during))
+				.find({ during: b.during })
+		})
+		return query(Schedule).rule((r) => {
+			const a = v(Booking, "first")
+			const b = v(Booking, "second")
+			return r
+				.match(Booking, { room: a.room, during: a.during })
+				.match(overlapping, { during: b.during })
+				.find({ room: a.room })
+		})
+	}
+} as const
+
+/** Where the overlap of an X37 shape is written. */
+export type OverlapReader = keyof typeof overlapReaders
