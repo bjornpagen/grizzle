@@ -10,6 +10,7 @@ import {
 	col,
 	eq,
 	keyedSet,
+	lit,
 	param,
 	select,
 	table,
@@ -58,12 +59,16 @@ export const catalog: ReadCatalog = {
 
 /**
  * The reads a case binds, each a situation: the public oracle's floor case 7 (a negation of Rel0x0 at its vector and
- * its range, two equalities), a range's equality alone, and a range's equality beside another range's Allen relation.
+ * its range, two equalities), a range's equality alone, a range's equality beside another range's Allen relation, and
+ * both beside a computed key's equality, the GiST computed-key ICE of the served oracle's draws (installed-types.test.ts,
+ * file.test.ts): a CASE over a column equated beside a range's Allen relation asked GiST of the computed key, which
+ * the index engine holds no GiST key of (physical/indexes/engine.ts `heldKeys`).
  */
 export const rangeReads = [
 	"a range's equality beside a vector's",
 	"a range's equality alone",
-	"a range's equality beside another range's Allen relation"
+	"a range's equality beside another range's Allen relation",
+	"a computed key's equality beside a range's equality and another range's Allen relation"
 ] as const
 
 export type RangeRead = (typeof rangeReads)[number]
@@ -81,6 +86,12 @@ const rangeEquality: Expr = eq(col("r", "s"), param(2, types.int4range))
 
 const allen: Expr = binary("&&", col("r", "t"), param(3, types.int4range))
 
+/** k's successor's equality, a computed key of R's row alone (sql/bind.ts withComputedKeys). */
+const computedEquality: Expr = eq(
+	binary("+", col("r", "k"), lit.int(1, types.integer)),
+	param(4, types.integer)
+)
+
 /** The statement of a read: R's k at its conjuncts, under the alias `r`. */
 export const statementOf = (read: RangeRead): Select => {
 	const conjuncts: Arr.NonEmptyReadonlyArray<Expr> =
@@ -88,7 +99,9 @@ export const statementOf = (read: RangeRead): Select => {
 			? [vectorEquality, rangeEquality]
 			: read === "a range's equality alone"
 				? [rangeEquality]
-				: [rangeEquality, allen]
+				: read === "a range's equality beside another range's Allen relation"
+					? [rangeEquality, allen]
+					: [computedEquality, rangeEquality, allen]
 	const [only, ...rest] = conjuncts
 	return select(
 		keyedSet(
@@ -116,7 +129,9 @@ export const requestsOf = (plan: ReadPlan<AccessIndexRequest>) =>
  * The request the specification states of each read: a range's equality is an equality like any column's, a B-tree's
  * (pgvector's `=` and range_ops' B-tree class), so beside a vector's equality and alone it is one equality lookup of
  * the columns bound, in name order; beside another range's Allen relation it is the GiST request of the relation, the
- * equality ahead of the range its relation reads, through range_ops' GiST class, fixed by one key.
+ * equality ahead of the range its relation reads, through range_ops' GiST class, fixed by one key; and beside a computed
+ * key's equality too, that same request, the computed key a filter beside it, since a GiST index the plan creates keys
+ * columns alone (sql/bind.ts #classified).
  */
 /** A request as a read asks it of R (`requestsOf`). */
 type Asked = ReturnType<typeof requestsOf>[number]
@@ -128,6 +143,7 @@ export const specified = (read: RangeRead): Array<Asked> => {
 		case "a range's equality alone":
 			return [{ method: "btree", keys: ["s"], fixed: 1, use: "equality lookup" }]
 		case "a range's equality beside another range's Allen relation":
+		case "a computed key's equality beside a range's equality and another range's Allen relation":
 			return [{ method: "gist", keys: ["s", "t"], fixed: 1, use: "range predicate" }]
 	}
 }

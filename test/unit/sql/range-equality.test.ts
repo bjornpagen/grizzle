@@ -8,7 +8,11 @@
  *
  * Property: over R(k, x, s, t) keyed by k, x a vector and s and t ranges, each read binds the requests the specification
  * states (range-equality.fixtures.ts `specified`): a range's equality beside a vector's and alone, one B-tree equality
- * lookup of the columns bound; beside another range's Allen relation, one GiST request, the equality ahead of the range.
+ * lookup of the columns bound; beside another range's Allen relation, one GiST request, the equality ahead of the range;
+ * and beside a computed key's equality too, that same GiST request, the computed key a filter beside it, since a GiST
+ * index the plan creates keys columns alone (physical/indexes/engine.ts `heldKeys`). The served oracle's draws
+ * (installed-types.test.ts, file.test.ts) met the computed route: a CASE over a column equated beside a range's Allen
+ * relation asked GiST of the computed key, which the index engine holds no GiST key of, an internal error.
  *
  * Oracle: the specification of the binding's access rules (sql/bind.ts #classified).
  *
@@ -49,7 +53,7 @@ export const aRangesEqualityIsBoundAsAnEquality = property.exhaust(
 			}),
 		oracle: { kind: "specification", name: "the binding's access rules (sql/bind.ts #classified)" },
 		show: Formatter.format,
-		box: "each of the three reads of R",
+		box: "each of the four reads of R",
 		kept: [],
 		kills: [
 			{
@@ -57,6 +61,13 @@ export const aRangesEqualityIsBoundAsAnEquality = property.exhaust(
 				original: '\tallen: new Set(["&&", "@>", "<@", "<<", ">>", "&<", "&>", "-|-"]),\n',
 				replacement: '\tallen: new Set(["&&", "@>", "<@", "<<", ">>", "&<", "&>", "-|-", "="]),\n',
 				why: "A range's equality matched as an Allen relation again: the read of floor case 7 asks GiST of a vector through btree_gist, which has no class of it, and the range's equality alone a GiST index where a B-tree serves it."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original:
+					'\t\t\t\teq: bindings.filter(\n\t\t\t\t\t(b) => b.op === "=" && table.columns.get(b.column)?.column.kind !== "computed"\n\t\t\t\t),\n',
+				replacement: '\t\t\t\teq: bindings.filter((b) => b.op === "="),\n',
+				why: "A computed key's equality joined a range's Allen relation's GiST request again: the read beside it asks a GiST key of the computed key, which the index engine holds none of (physical/indexes/engine.ts heldKeys), the internal error of the served oracle's draws."
 			}
 		]
 	}

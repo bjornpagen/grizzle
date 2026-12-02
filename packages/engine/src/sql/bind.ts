@@ -5618,7 +5618,9 @@ class Binder {
 	 *   filters;
 	 * - a range's Allen relation, after its equalities through btree_gist (`range`), a range's own equality among them, as
 	 *   range_ops' GiST class serves it, and a membership of none: a GiST
-	 *   index searches no array (gist.c amsearcharray), so its scan reads `IN` or `= ANY` as a filter beside them;
+	 *   index searches no array (gist.c amsearcharray), so its scan reads `IN` or `= ANY` as a filter beside them; nor a
+	 *   computed key's (`withComputedKeys`): a GiST index the plan creates keys columns alone, never an expression
+	 *   (physical/indexes/engine.ts `heldKeys`), so its scan reads the key's equality as a filter beside them too;
 	 * - the one range past its equalities, of the column bounded on both sides first, then the least by name, where a
 	 *   column it or they bind holds many values (`range`, a text column bounded on both sides a prefix search), as the
 	 *   workload's access paths have always ranged a read;
@@ -5680,7 +5682,9 @@ class Binder {
 		if (allen !== undefined) {
 			return {
 				kind: "allen",
-				eq: bindings.filter((b) => b.op === "="),
+				eq: bindings.filter(
+					(b) => b.op === "=" && table.columns.get(b.column)?.column.kind !== "computed"
+				),
 				column: allen.column,
 				conjunct: allen.conjunct
 			}
