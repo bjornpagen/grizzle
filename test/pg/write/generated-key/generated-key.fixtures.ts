@@ -101,8 +101,11 @@ const positiveTag = key(
 	)
 )
 
-/** A mapping's entries, in order, each named by its text, so a put appends one, and each a typed key of its own. */
-const Mapping = relation("Mapping", { id: int4, n: drawnField(natural) }, ["id"])
+/**
+ * A mapping's entries, in order, each named by its text, so a put appends one, and each a typed key of its own: the
+ * mapping keyed by its mapping as its entries are, so a mapping and its entries are one unit Map.
+ */
+const Mapping = relation("Mapping", { mapping: int4, n: drawnField(natural) }, ["mapping"])
 const Entry = relation.generated(
 	"Entry",
 	{ mapping: int4, at: drawnField(natural), text: KeyText },
@@ -174,8 +177,8 @@ const programs = Object.freeze({
 		return r.match(Tag, { id, text, value }).find({ id, text, value })
 	}),
 	mappings: query(Keys).rule((r) => {
-		const { id, n } = v(Mapping, "m")
-		return r.match(Mapping, { id, n }).find({ id, n })
+		const { mapping, n } = v(Mapping, "m")
+		return r.match(Mapping, { mapping, n }).find({ mapping, n })
 	}),
 	entries: query(Keys).rule((r) => {
 		const { mapping, at, text, value, negative } = v(Entry, "e")
@@ -318,7 +321,7 @@ const useFact = (r: UseRow): HostFact => ({
 const mappingFacts = (
 	r: MappingRow
 ): { readonly mapping: HostFact; readonly entries: ReadonlyArray<HostFact> } => ({
-	mapping: { id: r.id, n: r.entries.length },
+	mapping: { mapping: r.id, n: r.entries.length },
 	entries: Arr.map(r.entries, (text, at) => ({
 		mapping: r.id,
 		at,
@@ -369,7 +372,7 @@ const hostOf = (laws: KeysLaws): HostSchema => ({
 		relationOf("MapKey", ["mapping", "text", "value", "negative"], ["mapping", "text"], true),
 		relationOf("Use", ["id", "mapping", "value", "negative"], ["id"], false),
 		relationOf("Tag", ["id", "text", "value"], ["id"], true),
-		relationOf("Mapping", ["id", "n"], ["id"], true),
+		relationOf("Mapping", ["mapping", "n"], ["mapping"], true),
 		relationOf("Entry", ["mapping", "at", "text", "value", "negative"], ["mapping", "text"], true)
 	],
 	laws: [
@@ -402,7 +405,7 @@ const hostOf = (laws: KeysLaws): HostSchema => ({
 				pinned: { value: 1 }
 			}
 		},
-		keyLaw(laws.mappingPrimary, "Mapping", ["id"]),
+		keyLaw(laws.mappingPrimary, "Mapping", ["mapping"]),
 		keyLaw(laws.entryPrimary, "Entry", ["mapping", "text"]),
 		keyLaw(laws.entryKey, "Entry", ["mapping", "value", "negative"])
 	]
@@ -459,7 +462,7 @@ const appendedOps = (stored: Stored, writes: ReadonlyArray<Write>): ReadonlyArra
 				{
 					relation: "Mapping",
 					kind: "put",
-					facts: Arr.map(groups, (g) => ({ id: g.id, n: g.held + g.texts.length }))
+					facts: Arr.map(groups, (g) => ({ mapping: g.id, n: g.held + g.texts.length }))
 				}
 			]
 		: []
@@ -1028,7 +1031,7 @@ export const keysCase = (taken: SubstrateCase<Generated>, k: Case, c: PropertyCa
 						Arr.map(mapKeys, (k) => texts([k.mapping, k.text, k.value, k.negative])),
 						Arr.map(uses, (u) => texts([u.id, u.mapping, u.value, u.negative])),
 						Arr.map(tags, (t) => texts([t.id, t.text, t.value])),
-						Arr.map(mappings, (m) => texts([m.id, m.n])),
+						Arr.map(mappings, (m) => texts([m.mapping, m.n])),
 						Arr.map(entryRows, (e) => texts([e.mapping, e.at, e.text, e.value, e.negative]))
 					],
 					(relationRows) => Arr.sort(relationRows, Arr.makeOrder(Order.String))
@@ -1111,7 +1114,7 @@ export const keysCase = (taken: SubstrateCase<Generated>, k: Case, c: PropertyCa
 							relation: w.relation,
 							changes: ChangeSet.empty(S).insert(Mapping, []),
 							rows: Arr.map(w.rows, (m) => ({
-								id: m.id,
+								mapping: m.id,
 								n: Arr.map(m.entries, (text) => ({ text }))
 							}))
 						}
@@ -1185,7 +1188,7 @@ export const keysCase = (taken: SubstrateCase<Generated>, k: Case, c: PropertyCa
 							Use: k.stored.uses,
 							Tag: k.stored.tags,
 							Mapping: Arr.map(k.stored.mappings, (m) => ({
-								id: m.id,
+								mapping: m.id,
 								n: Arr.map(m.entries, (text) => ({ text }))
 							}))
 						}
