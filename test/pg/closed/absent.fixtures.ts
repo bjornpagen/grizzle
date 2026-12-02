@@ -885,8 +885,8 @@ const schemaOf = (c: AbsentCase) => {
 	}
 	const Owner = relation(
 		"Owner",
-		{ id: int4, members: drawnField(natural), total: accumulated(int4, 0) },
-		["id"]
+		{ owner: int4, members: drawnField(natural), total: accumulated(int4, 0) },
+		["owner"]
 	)
 	const Member = relation(
 		"Member",
@@ -996,11 +996,12 @@ const schemaOf = (c: AbsentCase) => {
 				"before",
 				"after"
 			),
-			on(Owner, "id", "total")
+			on(Owner, "owner", "total")
 		),
 		mutable(Owner),
 		mutable(Member),
-		unit("Holder", { id: int4 })
+		unit("Holder", { id: int4 }),
+		unit("Owner", { owner: int4 })
 	] as const
 	const relations = {
 		Kind,
@@ -1436,7 +1437,7 @@ export const absentCase = (c: AbsentCase, notes: Case<Feature>) =>
 				writeAnswerOf(
 					db.workload.insertOwner.once({
 						params: {},
-						facts: { insert: { Owner: [{ id: 0, members }] } }
+						facts: { insert: { Owner: [{ owner: 0, members }] } }
 					})
 				)
 			)
@@ -1445,7 +1446,7 @@ export const absentCase = (c: AbsentCase, notes: Case<Feature>) =>
 				writeAnswerOf(
 					db.workload.insertOwner.once({
 						params: {},
-						facts: { insert: { Owner: [{ id: 1, members: [] }] } }
+						facts: { insert: { Owner: [{ owner: 1, members: [] }] } }
 					})
 				)
 			)
@@ -1518,7 +1519,7 @@ export const absentCase = (c: AbsentCase, notes: Case<Feature>) =>
 			)
 		}
 		const totals = yield* owner.values(
-			`SELECT ${names.column(built.Owner, "id")}::text, ${names.column(built.Owner, "total")}::text FROM ${names.table(built.Owner)} ORDER BY ${names.column(built.Owner, "id")}`,
+			`SELECT ${names.column(built.Owner, "owner")}::text, ${names.column(built.Owner, "total")}::text FROM ${names.table(built.Owner)} ORDER BY ${names.column(built.Owner, "owner")}`,
 			[]
 		)
 		const totalLines: ReadonlyArray<string> = Arr.map(totals, (row) =>
