@@ -5,7 +5,7 @@ import { Array as Arr } from "effect"
 import { schemaContainments, viewContainments } from "#compiler/analysis/derived/drawn.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type { ContainedDependency } from "#compiler/ir/keys.ts"
-import { conservativeMeta } from "#compiler/ir/rel.ts"
+import { conservativeMeta, type RelNode } from "#compiler/ir/rel.ts"
 import { natural, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { contained, derived, key, on, relation, schema } from "#compiler/public/schema.ts"
@@ -186,11 +186,10 @@ export const unionGen: Gen<UnionBox> = (s) => ({
 })
 
 /**
- * The containments the union of `box` draws (analysis/derived/drawn.ts viewContainments), each its target and its pairs:
- * `arms` arms, the i-th a region binding x in each of the first `paths` relations at mark i, each reaching the root
- * through its own containment.
+ * The union of `box`: `arms` arms, the i-th a region binding x in each of the first `paths` relations at mark i, each
+ * reaching the root through its own containment.
  */
-export const unionDraws = (box: UnionBox): ReadonlyArray<string> => {
+export const unionOf = (box: UnionBox): RelNode => {
 	const q = new Ir(new SchemaModel(Paths, {}))
 	const vias = Arr.take(["Via1", "Via2", "Via3"] as const, box.paths)
 	const arm = (i: number) =>
@@ -203,10 +202,14 @@ export const unionDraws = (box: UnionBox): ReadonlyArray<string> => {
 		)
 	const first = arm(0)
 	const rest = Array.from({ length: box.arms - 1 }, (_, i) => arm(i + 1))
-	const root = Arr.isReadonlyArrayNonEmpty(rest)
-		? q.union([first, ...rest], [], conservativeMeta)
-		: first
-	return Arr.map(
+	return Arr.isReadonlyArrayNonEmpty(rest) ? q.union([first, ...rest], [], conservativeMeta) : first
+}
+
+/**
+ * The containments a union (unionOf) draws (analysis/derived/drawn.ts viewContainments), each its target and its pairs.
+ */
+export const unionDraws = (root: RelNode): ReadonlyArray<string> =>
+	Arr.map(
 		viewContainments(schemaContainments(Paths.owned), root),
 		(c) =>
 			`${c.target}(${Arr.join(
@@ -214,7 +217,6 @@ export const unionDraws = (box: UnionBox): ReadonlyArray<string> => {
 				", "
 			)})`
 	)
-}
 
 /** The counts of views a schema over the ledger is checked with, in the containments' collection count. */
 export type ViewCount = 1 | 2 | 6

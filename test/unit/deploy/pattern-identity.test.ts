@@ -19,12 +19,15 @@
  */
 
 import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
+import { boolean, finite, map } from "@bjornpagen/testing/gen"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record as Rec } from "effect"
 import { compareStrings } from "#compiler/core/order.ts"
-import { installedSpellings } from "#compiler/ir/pattern.ts"
+import { installedSpellings, noSpellings, type PatternValue } from "#compiler/ir/pattern.ts"
 import type { SqlStatement } from "#compiler/sql/ast.ts"
+import { spelled } from "#test/support/fixtures/ir/scalar.ts"
+import { callCounts } from "#test/support/kernel/calls.ts"
 import {
 	fieldRenamedOver,
 	heldSpellingsGen,
@@ -268,3 +271,94 @@ export const anInstallationSpellsEachLanguageByItsHistoryElseItsLeastSpellingWha
 			}
 		]
 	})
+
+/** A frozen schema's patterns: the spellings of one language, or of two. */
+type WalkBox = "one language" | "two languages"
+
+/** Two spellings of a language, and with them one of another, each admitted afresh, so no walk before fixed it. */
+const walkSpellings = (box: WalkBox): ReadonlyArray<PatternValue> => {
+	const one = [spelled("a|b"), spelled("b|a")]
+	switch (box) {
+		case "one language":
+			return one
+		case "two languages":
+			return [spelled("c+"), ...one, spelled("cc*")]
+	}
+}
+
+/**
+ * A frozen schema's patterns are walked once however many plans spell it (ir/pattern.ts installedSpellings,
+ * fixedPatterns): a frozen schema two objects deep over the spellings of one language or two, spelled a second time, is
+ * walked at its root alone, each object under it fixed by the first walk, and is spelled as the first walk spelled it,
+ * each language in its order; each level's plan walked every object of the schema it shares with the levels above
+ * (metis's suite generate: 5.2 s of CPU over its levels).
+ *
+ * The box, exhausted: a schema of one language's two spellings, and one of two languages' four.
+ *
+ * Oracle: specification, a second walk visits the root alone and spells what the first spelled.
+ */
+export const aFrozenSchemasPatternsAreWalkedOnceHoweverManyPlansSpellIt = property.exhaust(
+	finite(map(boolean, (two): WalkBox => (two ? "two languages" : "one language"))),
+	{
+		needs: {},
+		situations: ["one language", "two languages"] satisfies ReadonlyArray<WalkBox>,
+		check: (_, k: Case<WalkBox>) => (box) =>
+			Effect.gen(function* () {
+				k.note(box)
+				const held = walkSpellings(box)
+				const schema = Object.freeze({
+					relations: Object.freeze([Object.freeze({ checks: Object.freeze(held.slice(0, 2)) })]),
+					statements: Object.freeze(held.slice(2))
+				})
+				const site = { walked: { file: "packages/engine/src/ir/pattern.ts", name: "visit" } }
+				const [first, once] = yield* callCounts(
+					Effect.sync(() => installedSpellings(noSpellings, schema)),
+					site
+				)
+				const [again, twice] = yield* callCounts(
+					Effect.sync(() => installedSpellings(noSpellings, schema)),
+					site
+				)
+				assert.deepEqual(
+					Arr.map([...first.table], ([, spelling]) => spelling),
+					box === "one language" ? ["a|b"] : ["c+", "a|b"],
+					"each language is spelled by its least spelling, in the order the walk meets it"
+				)
+				assert.deepEqual(
+					[...again.table],
+					[...first.table],
+					"a schema walked again is spelled as its first walk spelled it, in its order"
+				)
+				assert.equal(once.walked, 5 + held.length, "the first walk visits every object of the schema")
+				assert.equal(twice.walked, 1, "a schema walked again is walked at its root alone")
+			}),
+		oracle: {
+			kind: "specification",
+			name: "a second walk of a frozen schema visits its root alone and spells what the first walk spelled"
+		},
+		box: "a frozen schema of one language's two spellings, and one of two languages' four",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/ir/pattern.ts",
+				original:
+					"\t\t\tconst patterns = holds.length === 0 ? noPatterns : [...new Set(holds)]\n\t\t\tfixedPatterns.set(x, patterns)\n",
+				replacement:
+					"\t\t\tconst patterns = holds.length === 0 ? noPatterns : [...new Set(holds)]\n",
+				why: "No object holding patterns is fixed: each level's plan walks every object of the schema it shares with the levels above again, metis's suite generate paying 5.2 s of CPU for it."
+			},
+			{
+				file: "packages/engine/src/ir/pattern.ts",
+				original: "\t\tif (fixed !== undefined) {\n\t\t\temit(fixed)\n",
+				replacement: "\t\tif (fixed !== undefined) {\n",
+				why: "An object a walk fixed holds no pattern in the next walk: a level's plan spells none of the patterns the levels below share with it, and its SQL reads each as written."
+			},
+			{
+				file: "packages/engine/src/ir/pattern.ts",
+				original: "[...new Set(holds)]",
+				replacement: "[...new Set(holds)].reverse()",
+				why: "An object's fixed patterns stand in another order than its walk meets them, so a schema walked again lists its languages in another order than its first walk."
+			}
+		]
+	}
+)

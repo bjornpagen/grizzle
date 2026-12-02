@@ -175,29 +175,78 @@ const heldPattern = (x: object): HeldPattern | undefined => {
 }
 
 /**
+ * The pattern values each object holds that no walk can see change (patternsIn): a frozen object whose every object is
+ * one, so its own properties are its for good and so is every object under them; a pattern value is one when it is
+ * frozen, its properties read alone. An installation's schema at each level shares its descriptions with every level
+ * above it, and each level's plan walks its schema (physical/install/plan.ts planInstallation), so each shared object
+ * is walked once, where each level's walk went through every object of its schema again (metis's suite generate: 5.2 s
+ * of CPU over its levels).
+ */
+const fixedPatterns = new WeakMap<object, ReadonlyArray<HeldPattern>>()
+
+/** The patterns of an object that holds none. */
+const noPatterns: ReadonlyArray<HeldPattern> = Object.freeze([])
+
+/**
  * Every pattern value `value` holds, each object once, in the order its arrays and properties hold them: through data
- * properties alone, so no getter a description's object defines is run, whatever it computes.
+ * properties alone, so no getter a description's object defines is run, whatever it computes. An object whose patterns
+ * a walk has fixed (fixedPatterns) is not walked again: its patterns are each object's it holds first, in its order,
+ * and those a walk has already met it meets again, since every object it holds was walked whole, none cyclic.
  */
 const patternsIn = (value: unknown): ReadonlyArray<HeldPattern> => {
 	const out: Array<HeldPattern> = []
+	const met = new Set<HeldPattern>()
 	const seen = new Set<object>()
-	const visit = (x: unknown): void => {
-		if (typeof x !== "object" || x === null || seen.has(x)) {
-			return
+	const emit = (patterns: ReadonlyArray<HeldPattern>): void => {
+		for (const p of patterns) {
+			if (!met.has(p)) {
+				met.add(p)
+				out.push(p)
+			}
+		}
+	}
+	/** Walks `x`, and the patterns it holds when they are fixed: undefined when they are not, or `x` was met before. */
+	const visit = (x: object): ReadonlyArray<HeldPattern> | undefined => {
+		const fixed = fixedPatterns.get(x)
+		if (fixed !== undefined) {
+			emit(fixed)
+			return fixed
+		}
+		if (seen.has(x)) {
+			return undefined
 		}
 		seen.add(x)
 		const held = Array.isArray(x) ? undefined : heldPattern(x)
 		if (held !== undefined) {
-			out.push(held)
-			return
+			const patterns = [held]
+			emit(patterns)
+			if (!Object.isFrozen(x)) {
+				return undefined
+			}
+			fixedPatterns.set(x, patterns)
+			return patterns
 		}
+		let holds: Array<HeldPattern> | undefined = Object.isFrozen(x) ? [] : undefined
 		for (const property of Object.values(Object.getOwnPropertyDescriptors(x))) {
-			if ("value" in property) {
-				visit(property.value)
+			const inner: unknown = "value" in property ? property.value : undefined
+			if (typeof inner === "object" && inner !== null) {
+				const under = visit(inner)
+				if (holds !== undefined) {
+					holds =
+						under === undefined ? undefined : under.length === 0 ? holds : [...holds, ...under]
+				}
 			}
 		}
+		if (holds !== undefined) {
+			const patterns = holds.length === 0 ? noPatterns : [...new Set(holds)]
+			fixedPatterns.set(x, patterns)
+			return patterns
+		}
+		return undefined
 	}
-	visit(value)
+	if (typeof value === "object" && value !== null) {
+		visit(value)
+	}
 	return out
 }
 

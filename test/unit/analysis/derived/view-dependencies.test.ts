@@ -29,6 +29,7 @@ import {
 	type UnionFeature,
 	unionDraws,
 	unionGen,
+	unionOf,
 	type ViewCount,
 	viewCountGen
 } from "#test/unit/analysis/derived/view-dependencies.fixtures.ts"
@@ -93,7 +94,10 @@ export const aViewsNumberDeterminesItsLearnerExactlyWhereEveryRuleDrawsThemFromA
  * many paths each arm reaches a relation by (analysis/derived/drawn.ts drawSet): a union of `arms` arms, each reading
  * the root's value through `paths` relations contained in the root, draws the root once and each relation once, `paths`
  * + 1 draws, where draws differing only in the containments they ride on multiplied across the arms, paths^arms of the
- * root's, and a 4-arm union of metis's ops role held 6,098 draws, 34 distinct, its compile out of memory.
+ * root's, and a 4-arm union of metis's ops role held 6,098 draws, 34 distinct, its compile out of memory. Each region
+ * reads a variable's class once per heading column and once per binding (drawn.ts boundColumns), at most arms x (paths +
+ * 1), where each draw of each occurrence read every binding's and heading column's again for each of its columns
+ * (metis's suite generate: 5.3 s of CPU of its derived relations' evidence).
  *
  * The box, exhausted: unions of one to six arms, each over one to three paths.
  *
@@ -112,11 +116,19 @@ export const aUnionsDrawsAreItsDistinctDrawsWhateverItsArmsAndPaths = property.e
 			"several arms, several paths"
 		] satisfies ReadonlyArray<UnionFeature>,
 		check: (_, k: Case<UnionFeature>) => (box) =>
-			Effect.sync(() => {
+			Effect.gen(function* () {
 				k.note(
 					`${box.arms === 1 ? "one arm" : "several arms"}, ${box.paths === 1 ? "one path" : "several paths"}`
 				)
-				const draws = unionDraws(box)
+				const root = unionOf(box)
+				const [draws, read] = yield* callCounts(
+					Effect.sync(() => unionDraws(root)),
+					{ classes: { file: "packages/engine/src/ir/rel.ts", name: "find" } }
+				)
+				assert.ok(
+					read.classes <= box.arms * (box.paths + 1),
+					`${Formatter.format(box)}: ${String(read.classes)} reads of a variable's class, where each region reads its heading column's and each binding's once, ${String(box.arms * (box.paths + 1))}`
+				)
 				assert.equal(
 					draws.length,
 					box.paths + 1,
@@ -137,6 +149,14 @@ export const aUnionsDrawsAreItsDistinctDrawsWhateverItsArmsAndPaths = property.e
 				replacement:
 					"const drawSet = (draws: ReadonlyArray<Draw>): ReadonlyArray<Draw> => {\n\treturn draws\n",
 				why: "Draws are a list again: a union meets each arm's draws of the root, one per path, with every one its arms before kept, paths^arms draws of one root, and a union of many arms over many paths runs its compile out of memory."
+			},
+			{
+				file: "packages/engine/src/analysis/derived/drawn.ts",
+				original:
+					"\t\t\t\tconst named = bound(o)\n\t\t\t\treturn renamedDraws(drawn(o.source, drawing), (column) => named.get(column) ?? [])\n",
+				replacement:
+					"\t\t\t\treturn renamedDraws(drawn(o.source, drawing), (column) => bound(o).get(column) ?? [])\n",
+				why: "Each draw's column of an occurrence reads its bindings' classes again: O(draws x columns x bindings) per occurrence, metis's derived relations' evidence paying 5.3 s of CPU for it."
 			}
 		]
 	}

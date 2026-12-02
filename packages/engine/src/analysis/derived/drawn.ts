@@ -1,7 +1,14 @@
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { VarId } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import type { ContainedDependency } from "#compiler/ir/keys.ts"
-import { type RelNode, regionVarClasses, unionArms } from "#compiler/ir/rel.ts"
+import {
+	type Occurrence,
+	type RelNode,
+	regionVarClasses,
+	unionArms,
+	type VarDecl
+} from "#compiler/ir/rel.ts"
 import type { Owned } from "#compiler/schema/own.ts"
 
 /**
@@ -227,6 +234,38 @@ const drawn = (node: RelNode, drawing: Drawing): ReadonlyArray<Draw> => {
 }
 
 /**
+ * Each column an occurrence of the region `node` binds, by its name, to the region's heading columns, in its heading's
+ * order, whose variable (the first the region declares of the column's name) is of a class one of the column's
+ * bindings binds: the region's columns a row draws from the occurrence's column, since a variable equals every column
+ * its class binds.
+ */
+const boundColumns = (
+	node: Extract<RelNode, { readonly kind: "MatchRegion" }>
+): ((o: Occurrence) => ReadonlyMap<string, ReadonlyArray<string>>) => {
+	const classOf = regionVarClasses(node)
+	const vars = new Map<string, VarDecl>()
+	for (const v of node.vars) {
+		vars.getOrInsert(v.name, v)
+	}
+	const headed = node.heading.flatMap((h) => {
+		const v = vars.get(h.name)
+		return v === undefined ? [] : [{ name: h.name, class: classOf(v) }]
+	})
+	return (o) => {
+		const classes = new Map<string, Set<VarId>>()
+		for (const b of o.bindings) {
+			classes.getOrInsertComputed(b.column, () => new Set()).add(classOf(b.var))
+		}
+		return new Map(
+			[...classes].map(
+				([column, bound]) =>
+					[column, headed.flatMap((h) => (bound.has(h.class) ? [h.name] : []))] as const
+			)
+		)
+	}
+}
+
+/**
  * The draws of a node's rows (`Draw`), each a relation every row of the node takes the drawn columns from, jointly, from
  * one row: a stored relation's own rows, closed under its declared containments; a region's columns that one
  * occurrence's source binds, its row's (every binding of a region is a row of each occurrence, and a variable equals
@@ -251,29 +290,21 @@ const drawsOf = (node: RelNode, drawing: Drawing): ReadonlyArray<Draw> => {
 					)
 				: []
 		case "MatchRegion": {
-			const classOf = regionVarClasses(node)
-			return node.occurrences.flatMap((o) =>
-				renamedDraws(drawn(o.source, drawing), (column) => {
-					const bound = o.bindings.filter((b) => b.column === column)
-					return node.heading.flatMap((h) => {
-						const v = node.vars.find((x) => x.name === h.name)
-						return v !== undefined && bound.some((b) => classOf(b.var) === classOf(v))
-							? [h.name]
-							: []
-					})
-				})
-			)
+			const bound = boundColumns(node)
+			return node.occurrences.flatMap((o) => {
+				const named = bound(o)
+				return renamedDraws(drawn(o.source, drawing), (column) => named.get(column) ?? [])
+			})
 		}
-		case "ProjectSet":
-			return renamedDraws(drawn(node.input, drawing), (column) =>
-				node.out.flatMap((o) =>
-					o.expr.kind === "column" &&
-					o.expr.column.node === node.input.id &&
-					o.expr.column.name === column
-						? [o.name]
-						: []
-				)
-			)
+		case "ProjectSet": {
+			const named = new Map<string, Array<string>>()
+			for (const o of node.out) {
+				if (o.expr.kind === "column" && o.expr.column.node === node.input.id) {
+					named.getOrInsertComputed(o.expr.column.name, () => []).push(o.name)
+				}
+			}
+			return renamedDraws(drawn(node.input, drawing), (column) => named.get(column) ?? [])
+		}
 		case "Filter":
 		case "Step":
 		case "Take":
