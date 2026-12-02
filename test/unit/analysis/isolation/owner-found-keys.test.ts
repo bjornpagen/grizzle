@@ -45,6 +45,7 @@ const caseGen: Gen<Case> = (s) => ({
 const facts = (keys: ReadonlyArray<ReadonlyArray<string>>): RelationFacts => ({
 	triggerLaws: [],
 	keys,
+	primary: keys[0] ?? [],
 	exclusions: [],
 	generated: [],
 	countedGroups: [],

@@ -67,7 +67,8 @@ const loc = SourceLoc("witnesses", [])
 
 export const nameOf = (relation: number): string => `R${relation}`
 
-/** A conjunctive arm reading `relations`, each match binding its field f to a variable of its own. */
+/** A conjunctive arm reading `relations`, each match binding its field f to a variable of its own and its field g to
+ * a literal, as a selection on a column does. */
 const conjunctiveOf = (relations: Arr.NonEmptyReadonlyArray<number>, prefix: string) => {
 	const vars = Arr.map(relations, (_, i) => ({ id: `${prefix}${i}`, origin: undefined, loc }))
 	return {
@@ -75,7 +76,10 @@ const conjunctiveOf = (relations: Arr.NonEmptyReadonlyArray<number>, prefix: str
 		matches: Arr.map(relations, (relation, i) => ({
 			kind: "stored" as const,
 			relation: nameOf(relation),
-			bindings: { f: { kind: "var" as const, var: `${prefix}${i}` } },
+			bindings: {
+				f: { kind: "var" as const, var: `${prefix}${i}` },
+				g: { kind: "literal" as const, value: "selected" }
+			},
 			loc
 		})),
 		where: [],
@@ -167,6 +171,10 @@ export const expectedWitnesses = (
 			)
 	}
 }
+
+/** The fields each occurrence of a plan's witnesses reads (WitnessOccurrence `reads`): f, which its match binds to a
+ * variable, and g, which it binds to a literal. */
+export const readFields: ReadonlyArray<string> = ["f", "g"]
 
 /** A witness's three lists, as plain lists of relation names. */
 export interface Named {

@@ -4922,20 +4922,27 @@ export interface Witness {
 }
 
 /**
- * One occurrence of a witness: the relation one row of which it reads, and the class of each field of that row the
- * witness binds to a variable of its arms (number), by the field's name. Two fields of a witness's occurrences that
- * share a class hold one value in every violation through it: one variable of one arm, or two its matches tie together,
- * a definition's head to the term its match binds there, a negation's arm's head to the term it negates at, a key's two
- * facts at its terms, and a containment's source to its target at theirs. A field bound to any other term, every field
- * of an aggregate's read and of a whole rule's occurrences, has no class: none is stated equal to any other.
+ * One occurrence of a witness: the relation one row of which it reads; the class of each field of that row the
+ * witness binds to a variable of its arms (number), by the field's name; and every field of that row it reads
+ * (`reads`), each its match binds, to a variable or to any other term, and each column a whole rule reads of it, so a
+ * write that changes none of them changes nothing the witness reads of the row. Two fields of a witness's occurrences
+ * that share a class hold one value in every violation through it: one variable of one arm, or two its matches tie
+ * together, a definition's head to the term its match binds there, a negation's arm's head to the term it negates at, a
+ * key's two facts at its terms, and a containment's source to its target at theirs. A field bound to any other term,
+ * every field of an aggregate's read and of a whole rule's occurrences, has no class: none is stated equal to any other.
  */
 export interface WitnessOccurrence {
 	readonly relation: string
 	readonly fields: ReadonlyMap<string, number>
+	readonly reads: ReadonlySet<string>
 }
 
-/** An occurrence of `relation` no field of which the witness ties to another: an aggregate's read, a whole rule's. */
-const unclassed = (relation: string): WitnessOccurrence => ({ relation, fields: new Map() })
+/** A whole rule's read of a relation as an occurrence, no field of which the witness ties to another. */
+const unclassed = (read: RelationRead): WitnessOccurrence => ({
+	relation: read.relation,
+	fields: new Map(),
+	reads: new Set(read.columns)
+})
 
 /** The scoped variable a term is, none for any other term: a variable of one instance of an arm a witness reads, by the
  * instance's scope, a number of the witness's own, and its name. */
@@ -5144,6 +5151,7 @@ class WitnessBuilder {
 		const classes = new Map<string, number>()
 		const resolve = (o: PendingOccurrence): WitnessOccurrence => ({
 			relation: o.relation,
+			reads: o.reads,
 			fields: new Map(
 				o.fields.map(([field, v]) => [
 					field,
@@ -5159,15 +5167,19 @@ class WitnessBuilder {
 	}
 }
 
-/** An occurrence before its witness resolves its classes: its relation and each field's scoped variable. */
+/** An occurrence before its witness resolves its classes: its relation, each field's scoped variable, and every field
+ * it reads (WitnessOccurrence `reads`). */
 interface PendingOccurrence {
 	readonly relation: string
 	readonly fields: ReadonlyArray<readonly [string, string]>
+	readonly reads: ReadonlySet<string>
 }
 
-/** A stored match's occurrence, each field it binds to a variable by that variable in its scope. */
+/** A stored match's occurrence, each field it binds to a variable by that variable in its scope, every field it binds
+ * read. */
 const storedOccurrence = (m: StoredMatch, scope: number): PendingOccurrence => ({
 	relation: m.relation,
+	reads: new Set(Object.keys(m.bindings)),
 	fields: Object.entries(m.bindings).flatMap(([field, term]) => {
 		const v = scopedVar(scope, term)
 		return v === undefined ? [] : [[field, v] as const]
@@ -5276,13 +5288,13 @@ export const witnesses = (rule: QueryRule): NonEmptyReadonlyArray<Witness> => {
 	switch (rule.kind) {
 		case "whole": {
 			const at = (polarities: ReadonlyArray<Yields>): ReadonlyArray<WitnessOccurrence> =>
-				rule.reads.flatMap((r) => (polarities.includes(r.polarity) ? [unclassed(r.relation)] : []))
+				rule.reads.flatMap((r) => (polarities.includes(r.polarity) ? [unclassed(r)] : []))
 			const [first, ...rest] = at(["positive"])
 			return [
 				{
 					rows:
 						first === undefined
-							? mapNonEmpty(rule.reads, (r) => unclassed(r.relation))
+							? mapNonEmpty(rule.reads, unclassed)
 							: [first, ...rest],
 					present: at(["both"]),
 					absent: at(["negative", "both"])

@@ -29,7 +29,7 @@ import type { ChangeSetDesc, EqualedDesc } from "#compiler/ir/desc.ts"
 import { triggerLawsOver } from "#compiler/laws/model/model.ts"
 import { checkedRole, grantedPrivileges } from "#compiler/physical/ddl/roles.ts"
 import type { ParamSource } from "#compiler/physical/install/plan.ts"
-import { relationFacts } from "#compiler/program/isolation/input.ts"
+import { rangeKeyed, relationFacts } from "#compiler/program/isolation/input.ts"
 import type { SchemaArtifacts } from "#compiler/program/schema.ts"
 import type { ChangeLogin } from "#compiler/program/workload/change.ts"
 import { programsOn } from "#compiler/program/workload/roles.ts"
@@ -51,7 +51,7 @@ export const installationWrites = <S extends ParamSource>(
 ): Result.Result<ReadonlyArray<InstalledWrite>, CompileError> => {
 	const writes = new Map<string, Set<TablePrivilege>>()
 	const direct = new Set<string>()
-	const served = new ServedWrites(artifacts.laws.families)
+	const served = new ServedWrites(artifacts.laws.families, rangeKeyed(artifacts.laws))
 	for (const login of logins) {
 		for (const role of login.named.roles) {
 			const checked = checkedRole(artifacts.derived.schema, role)
@@ -109,13 +109,18 @@ const equaledFields = (
  * Every write the served ChangeSets state of each relation (core/certificate.ts WrittenBy `served`), gathered member by
  * member: each member's own writes, and the family writes each implies over the law model's families: an insert or a
  * put of an owner inserts (and a put updates and deletes) the rows of each family it owns, at any depth; a delete of an
- * owner deletes them; and any write of a member updates its owner's row at the member's group. A whole deletion
- * (ServedDeletion `whole`) is a field-equality delete; its `with`, every other such delete of its ChangeSet of a
- * relation the ChangeSet writes no row of by any other write, its own or one implied.
+ * owner deletes them; and any write of a member updates its owner's row at the member's group. A put of a relation
+ * inserts and updates it, and deletes rows of it only where its primary key holds a range (`rangeKeyed`): a put leaves
+ * a row at each value of the key it writes, the row it finds there kept or its fields outside the key set, so at a key
+ * of scalars it makes no row absent at any value of the key, and at a key holding a range it displaces every row of its
+ * scalars whose range overlaps its own, each at another value of the key. A whole deletion (ServedDeletion `whole`) is a
+ * field-equality delete; its `with`, every other such delete of its ChangeSet of a relation the ChangeSet writes no row
+ * of by any other write, its own or one implied.
  */
 export class ServedWrites {
 	readonly #owned = new Map<string, Array<string>>()
 	readonly #ownerOf = new Map<string, Array<string>>()
+	readonly #rangeKeyed: ReadonlySet<string>
 	readonly #inserts = new Set<string>()
 	readonly #updates = new Set<string>()
 	readonly #deletes = new Map<string, Array<ServedDeletion>>()
@@ -124,8 +129,10 @@ export class ServedWrites {
 		families: ReadonlyArray<{
 			readonly member: { readonly name: string }
 			readonly owner: { readonly name: string }
-		}>
+		}>,
+		ranged: ReadonlySet<string>
 	) {
+		this.#rangeKeyed = ranged
 		for (const f of families) {
 			this.#owned.getOrInsertComputed(f.owner.name, () => []).push(f.member.name)
 			this.#ownerOf.getOrInsertComputed(f.member.name, () => []).push(f.owner.name)
@@ -169,7 +176,12 @@ export class ServedWrites {
 					}
 					break
 				case "put":
-					for (const r of [m.relation, ...members]) {
+					inserts.add(m.relation)
+					updates.add(m.relation)
+					if (this.#rangeKeyed.has(m.relation)) {
+						rows.add(m.relation)
+					}
+					for (const r of members) {
 						inserts.add(r)
 						updates.add(r)
 						rows.add(r)

@@ -71,6 +71,7 @@ const bindingOf = (by: By): ReadBinding => {
 const attr: RelationFacts = {
 	triggerLaws: [],
 	keys: [["package", "path"]],
+	primary: ["package", "path"],
 	exclusions: [],
 	generated: [{ column: "__package_sel", field: "package" }],
 	countedGroups: [],

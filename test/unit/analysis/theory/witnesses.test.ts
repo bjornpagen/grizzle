@@ -16,7 +16,8 @@
  *   negations, its presences every target arm's negated matches then the arm's matches under two negations; a key one
  *   per pair of breaking arms, an arm with itself and with every later arm, its rows both arms' matches, its absences
  *   both arms' negated matches, its presences both arms' matches under two negations. Each list is a multiset in the
- *   plan's order, so an occurrence counted once for two fails.
+ *   plan's order, so an occurrence counted once for two fails. Every occurrence reads each field its match binds, to a
+ *   variable or to a literal (WitnessOccurrence `reads`).
  * - Touches agreement: for each relation, an INSERT of it can break the rule (Touches `added` or `both`) exactly when it
  *   stands among some witness's rows or presences, and a DELETE (`removed` or `both`) exactly when it stands among some
  *   witness's absences; neither when no witness reads it, where touches gives none.
@@ -40,6 +41,7 @@ import {
 	type Named,
 	nameOf,
 	planGen,
+	readFields,
 	RELATIONS,
 	ruleOf
 } from "#test/unit/analysis/theory/witnesses.fixtures.ts"
@@ -114,6 +116,13 @@ export const aRuleOverAQuerysWitnessesAreTheShapesItsArmsGiveItsViolationEveryOc
 						absent: Arr.map(w.absent, nameOf)
 					}))
 					assert.deepEqual(actual, expected, "the witnesses, every occurrence")
+					for (const o of Arr.flatMap(ws, (w) => [...w.rows, ...w.present, ...w.absent])) {
+						assert.deepEqual(
+							o.reads,
+							new Set(readFields),
+							`the fields ${o.relation}'s occurrence reads, each its match binds`
+						)
+					}
 					for (let r = 0; r < RELATIONS; r += 1) {
 						const name = nameOf(r)
 						const added = Arr.some(
@@ -147,6 +156,13 @@ export const aRuleOverAQuerysWitnessesAreTheShapesItsArmsGiveItsViolationEveryOc
 			},
 			kept: [],
 			kills: [
+				{
+					file: "packages/engine/src/analysis/theory/query.ts",
+					original: "\treads: new Set(Object.keys(m.bindings)),\n",
+					replacement:
+						'\treads: new Set(Object.entries(m.bindings).flatMap(([f, t]) => (t.kind === "var" ? [f] : []))),\n',
+					why: "A field a match binds to a literal read as no field the witness reads: metis's containment into select(LegacyObject, source = 'recordings') at its key read as reading sourceKey and sourceVersion alone, so an update of source would change nothing it reads."
+				},
 				{
 					file: "packages/engine/src/analysis/theory/query.ts",
 					original:

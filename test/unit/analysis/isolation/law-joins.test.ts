@@ -46,7 +46,11 @@ const caseGen: Gen<Case> = (s) => ({
 const occurrence = (
 	relation: string,
 	fields: ReadonlyArray<readonly [string, number]>
-): WitnessOccurrence => ({ relation, fields: new Map(fields) })
+): WitnessOccurrence => ({
+	relation,
+	fields: new Map(fields),
+	reads: new Set(Arr.map(fields, ([field]) => field))
+})
 
 /** The pin law: a Room and a Ready, joined as drawn, where no Pinned is. */
 const pinLaw = (c: Case): TriggerLaw => ({
@@ -83,6 +87,7 @@ const pinLaw = (c: Case): TriggerLaw => ({
 const facts = (c: Case, keys: ReadonlyArray<ReadonlyArray<string>>): RelationFacts => ({
 	triggerLaws: [pinLaw(c)],
 	keys,
+	primary: keys[0] ?? [],
 	exclusions: [],
 	generated: [],
 	countedGroups: [],

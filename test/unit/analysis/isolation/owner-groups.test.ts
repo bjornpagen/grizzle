@@ -61,7 +61,7 @@ const base = {
 
 const relations = (c: Case): ReadonlyMap<string, RelationFacts> =>
 	new Map<string, RelationFacts>([
-		["Owner", { ...base, triggerLaws: [], keys: [["id"]], families: [], references: [] }],
+		["Owner", { ...base, triggerLaws: [], keys: [["id"]], primary: ["id"], families: [], references: [] }],
 		[
 			"Member",
 			{
@@ -73,8 +73,8 @@ const relations = (c: Case): ReadonlyMap<string, RelationFacts> =>
 								witnesses: [
 									{
 										rows: [
-											{ relation: "Member", fields: new Map([["owner", 0]]) },
-											{ relation: "Owner", fields: new Map([["id", 0]]) }
+											{ relation: "Member", fields: new Map([["owner", 0]]), reads: new Set(["owner"]) },
+											{ relation: "Owner", fields: new Map([["id", 0]]), reads: new Set(["id"]) }
 										],
 										present: [],
 										absent: []
@@ -85,6 +85,7 @@ const relations = (c: Case): ReadonlyMap<string, RelationFacts> =>
 						]
 					: [],
 				keys: [["mid"]],
+				primary: ["mid"],
 				families: [{ owner: "Owner", group: [{ field: "owner", owner: "id" }] }],
 				references: [
 					c.reference === "into Owner"

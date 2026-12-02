@@ -239,7 +239,7 @@ export const run = (c: Case, note: (feature: Feature) => void) =>
 					lawIds.slice(0, recorded.asked.length % (lawIds.length + 1)),
 					(law): TriggerLaw => ({
 						law,
-						witnesses: [{ rows: [{ relation, fields: new Map() }], present: [], absent: [] }],
+						witnesses: [{ rows: [{ relation, fields: new Map(), reads: new Set() }], present: [], absent: [] }],
 						held: { kind: "probed" }
 					})
 				)
@@ -290,7 +290,15 @@ export const run = (c: Case, note: (feature: Feature) => void) =>
 				object.kind === "LawColumn" ? [`${object.relation.name}.${object.column}`] : []
 			)
 		)
+		const primaries = new Map(
+			Arr.map(c.spec.relations, (_, r) => [relationName(r), keyOfRelation(c.spec, r)] as const)
+		)
 		for (const [name, facts] of input.relations) {
+			assert.deepEqual(
+				facts.primary,
+				defined(primaries.get(name), `the primary key of ${name}`),
+				`${name}'s primary key, the fields no served update changes`
+			)
 			/** A column of `name` as the oracles write it: a field's name, or `law` for one of its law columns. */
 			const spelled = (column: string): string =>
 				lawColumns.has(`${name}.${column}`) ? law : column

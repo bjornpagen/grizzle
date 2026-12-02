@@ -37,6 +37,7 @@ const anchorGen: Gen<Anchor> = (source) =>
 const facts = (keys: ReadonlyArray<ReadonlyArray<string>>): RelationFacts => ({
 	triggerLaws: [],
 	keys,
+	primary: keys[0] ?? [],
 	exclusions: [],
 	generated: [],
 	countedGroups: [],

@@ -163,7 +163,8 @@ const occurrenceOf = (relation: Rel, tied: boolean): WitnessOccurrence => ({
 					["n", 1]
 				]
 			: []
-	)
+	),
+	reads: new Set(["k", "n"])
 })
 
 /** The drawn law's one witness (DrawnShape). */
@@ -184,6 +185,7 @@ const relationFacts = (rel: Rel, d: Drawn): RelationFacts => ({
 					}
 				],
 	keys: [rel === "F" ? ["k"] : ["k", "n"]],
+	primary: rel === "F" ? ["k"] : ["k", "n"],
 	generated: [],
 	countedGroups: [],
 	families: [],

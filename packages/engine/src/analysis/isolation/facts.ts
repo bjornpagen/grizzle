@@ -27,6 +27,13 @@ export interface RelationFacts {
 	readonly triggerLaws: ReadonlyArray<TriggerLaw>
 	readonly keys: ReadonlyArray<ReadonlyArray<string>>
 	/**
+	 * Its primary key's fields, by name, none for a relation with no primary key: what no served update changes, a put
+	 * finding its row there and setting only the fields outside it, and grizzle's own upkeep of a row (a family's count,
+	 * ends, successors and copies) setting only fields outside it too, so an update makes a row neither present nor absent
+	 * at a value of these fields alone (borrows.ts exposed).
+	 */
+	readonly primary: ReadonlyArray<string>
+	/**
 	 * Each range key's scalar columns (a WITHOUT OVERLAPS key's, primary or candidate), by their texts as `keys` names
 	 * them: the exclusion constraint compares them by equality and its range by overlap, so an arbitration binding them
 	 * whole is decided by that constraint (23P01), though no read by them is a point read.

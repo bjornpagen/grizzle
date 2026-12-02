@@ -264,6 +264,7 @@ export const expansionOf = (d: Drawn): MemberFacts => ({
 const relationFacts = (rel: Rel): RelationFacts => ({
 	triggerLaws: [],
 	keys: [rel === "F" ? ["k"] : ["k", "n"]],
+	primary: rel === "F" ? ["k"] : ["k", "n"],
 	generated: [],
 	countedGroups: [],
 	families: [],

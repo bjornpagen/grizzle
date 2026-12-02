@@ -1506,7 +1506,9 @@ const ownRows = (
 
 /**
  * Whether a write the borrows do not hold may make occurrence `i` of a witness true with the rest of it (the net view
- * delta of each writer of its relation, WrittenBy): any `direct` write; an update, which may move any row there; for a
+ * delta of each writer of its relation, WrittenBy): any `direct` write; an update where the occurrence reads a field
+ * outside its relation's primary key (RelationFacts `primary`), which may move a row there, where one that reads only
+ * fields of the key reads nothing a served update changes, so the update makes its row neither present nor absent; for a
  * row it needs absent, a deletion but a covered one: a whole deletion whose call deletes, as wholly, a relation of a
  * row it needs present at values of one class with the deleted row's, under that relation's unit at those values, so
  * the row it needs present does not survive the write that exposes it; for a row it needs present, an insert, but where
@@ -1520,7 +1522,8 @@ const exposed = (at: BorrowInstallation, needs: ReadonlyArray<Need>, i: number):
 	if (by.kind === "direct") {
 		return true
 	}
-	if (by.updates) {
+	const primary = at.relations.get(n.occurrence.relation)?.primary ?? []
+	if (by.updates && [...n.occurrence.reads].some((f) => !primary.includes(f))) {
 		return true
 	}
 	if (n.makes === "absent") {

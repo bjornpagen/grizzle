@@ -20,6 +20,8 @@
  *   column, a tree's `end` after it, then a fold's accumulator, a law column, where it folds; and each owner's holding
  *   reference's target, its key with its first field where the count is above 0, a law column, a tree's own (that law
  *   column, `d<f>p`, `start`) among them. A check by a law column's key is so a check by a whole declared key.
+ * - Primary key: each relation's is its primary key's fields in key order, `id` or a tree's root fields then `start`
+ *   (fill.ts keyOfRelation).
  * - Counted groups: a second implementation over the specification's own names: each relation's are, for each family
  *   it is the member of whose owner is immutable (a tree's owner its own relation), the family's group fields, and none
  *   for any other.
@@ -64,6 +66,12 @@ export const isolationFactsGiveOneFactForEveryRelationAndEveryMemberEachItsBuild
 		},
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/program/isolation/input.ts",
+				original: "\t\t\tprimary: primary.get(name) ?? [],\n",
+				replacement: "\t\t\tprimary: [],\n",
+				why: "No relation's primary key known to the borrow rules: every update read as changing a field its law's witness reads, so a put of metis's LegacyObject exposes the containment into its key (exposed)."
+			},
 			{
 				file: "packages/engine/src/program/isolation/input.ts",
 				original:

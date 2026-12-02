@@ -100,6 +100,30 @@ const nativeKeys = (model: LawModel): ReadonlyMap<string, ReadonlyArray<Readonly
 		})
 	)
 
+/** The primary key's fields of each relation by its declared name (RelationFacts `primary`). */
+const primaryKeys = (model: LawModel): ReadonlyMap<string, ReadonlyArray<string>> =>
+	new Map(
+		model.natives.flatMap(({ object }) =>
+			object.kind === "PrimaryKey"
+				? [[object.relation.name, object.columns.map((field) => field.name)] as const]
+				: []
+		)
+	)
+
+/**
+ * The relations whose primary key holds a range (laws/model/plan.ts PrimaryKeyPlan `WithoutOverlaps`), by declared
+ * name: each insertion into one meets the stored rows its range overlaps (InsertsFact `overlapping`), and a put of one
+ * displaces each of them, at another value of the key (program/isolation/borrows.ts ServedWrites).
+ */
+export const rangeKeyed = (model: LawModel): ReadonlySet<string> =>
+	new Set<string>(
+		model.natives.flatMap(({ object }) =>
+			object.kind === "WithoutOverlaps" && object.key.kind === "primary"
+				? [object.relation.name]
+				: []
+		)
+	)
+
 /**
  * Each range key's scalar columns by its relation's declared name (RelationFacts `exclusions`): a WITHOUT OVERLAPS key's,
  * primary or candidate, every column but its range, by its text as nativeKeys names it.
@@ -231,9 +255,10 @@ const upkeptOf = (model: LawModel): ReadonlyMap<string, ReadonlyArray<string>> =
  * <digest>`, whose table a write's upkeep keeps, a rule's witness reads by its name and a role reads through its whole
  * view (program/isolation/member-facts.ts extractNames), as a derived relation's: the laws its rule-over-query triggers
  * still discharge (`triggerLawsOver`), its declared keys, its law columns generated from a field (`generatedColumns`),
- * its counted groups, the families it is the member of (`familyGroups`), its references, what an insertion into it
- * meets, and the stored relations a write of it keeps (`upkeptOf`). The relation half of isolationInput, which the borrow rules' installation reads too
- * (program/isolation/borrows.ts borrowInstallationOf).
+ * its primary key (`primaryKeys`), its counted groups, the families it is the member of (`familyGroups`), its
+ * references, what an insertion into it meets, and the stored relations a write of it keeps (`upkeptOf`). The relation
+ * half of isolationInput, which the borrow rules' installation reads too (program/isolation/borrows.ts
+ * borrowInstallationOf).
  */
 export const relationFacts = (
 	model: LawModel,
@@ -246,20 +271,14 @@ export const relationFacts = (
 	const counted = countedGroups(model)
 	const references = nativeReferences(model)
 	const upkept = upkeptOf(model)
-	/** The relations whose primary key holds a range (laws/model/plan.ts PrimaryKeyPlan `WithoutOverlaps`), each
-	 * insertion into which meets the stored rows its range overlaps (InsertsFact `overlapping`). */
-	const overlapping = new Set<string>(
-		model.natives.flatMap(({ object }) =>
-			object.kind === "WithoutOverlaps" && object.key.kind === "primary"
-				? [object.relation.name]
-				: []
-		)
-	)
+	const primary = primaryKeys(model)
+	const overlapping = rangeKeyed(model)
 	const factsOf = (name: string, inserts: InsertsFact): readonly [string, RelationFacts] => [
 		name,
 		{
 			triggerLaws: triggerLawsOver(model, name),
 			keys: keys.get(name) ?? [],
+			primary: primary.get(name) ?? [],
 			exclusions: exclusions.get(name) ?? [],
 			generated: generated.get(name) ?? [],
 			countedGroups: counted.get(name) ?? [],

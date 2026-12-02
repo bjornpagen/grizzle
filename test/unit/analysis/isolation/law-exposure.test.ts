@@ -84,7 +84,8 @@ const occurrence = (
 	fields: ReadonlyArray<readonly [string, number]>
 ): WitnessOccurrence => ({
 	relation,
-	fields: new Map(fields)
+	fields: new Map(fields),
+	reads: new Set(Arr.map(fields, ([field]) => field))
 })
 
 /** Live's key: two Live rows at one (res, seat), each a Hold joined to its Claim where no Ended is. */
@@ -159,6 +160,7 @@ const facts = (
 ): RelationFacts => ({
 	triggerLaws: laws,
 	keys,
+	primary: keys[0] ?? [],
 	exclusions: [],
 	generated: [],
 	countedGroups: [],
@@ -238,7 +240,7 @@ const retireDesc = (c: Case): ChangeSetDesc =>
 
 /** The installation: both members' writes, every relation INSERT, UPDATE and DELETE by their role. */
 const installationOf = (c: Case) => {
-	const served = new ServedWrites([{ member: { name: "Hold" }, owner: { name: "Claim" } }])
+	const served = new ServedWrites([{ member: { name: "Hold" }, owner: { name: "Claim" } }], new Set())
 	served.member(changeSet([insertRows("Claim")]))
 	served.member(retireDesc(c))
 	const all = new Set<TablePrivilege>(["SELECT", "INSERT", "UPDATE", "DELETE"])
