@@ -1317,6 +1317,41 @@ export const admittedSketchGen: Gen<CaseSketch> = (decisions) => {
 	}
 }
 
+/** The field kind pick that selects prose, the one text of no byte bound (build.ts prose). */
+const prosePick = pickOf(fieldKinds.indexOf("prose"), fieldKinds.length)
+
+/**
+ * The field of a relation sketch of drawnWidth fields that resolves to its sketch's kind whatever the case's gates
+ * draw: its third, since resolveRelation's first field is a key's, a spelled relation's second its double precision and
+ * a handled relation's last its handle (kindAt), and every field a gate adds follows them.
+ */
+const ungatedAt = 2
+
+/**
+ * A case sketch whose case holds a field of unbounded prose, the one text of no byte bound (build.ts prose), so a read
+ * of it can ask an index of it, which grizzle refuses as UnrepresentableKey: the case sketch drawn, a planted one, whose
+ * hand-built case reads no relation sketch, resolved as the plain population under a swarm drawn after it, and its
+ * first relation widened to drawnWidth fields, each widened field the floor of every pick as resolveRelation widens
+ * one, the field at ungatedAt prose. What a suite aims at to reach a page seek or an equality lookup of such a text
+ * (test/pg/oracle/public/suite.ts aims).
+ */
+export const proseSketchGen: Gen<CaseSketch> = (decisions) => {
+	const drawn = decisions.draw(caseSketchGen)
+	const sketch: CaseSketch =
+		drawn.population === "planted"
+			? { ...drawn, population: "swarm", swarm: decisions.draw(populationSwarm("swarm")) }
+			: drawn
+	const [first, ...rest] = sketch.relations
+	if (first === undefined) {
+		throw new Error("a case sketch with no relation")
+	}
+	const fields = Arr.map(indices(Math.max(drawnWidth, first.fields.length)), (i): FieldSketch => {
+		const field = first.fields[i] ?? { name: 0, kind: 0, key: 0 }
+		return i === ungatedAt ? { ...field, kind: prosePick } : field
+	})
+	return { ...sketch, relations: [{ ...first, fields }, ...rest] }
+}
+
 const nonEmpty = <A>(items: ReadonlyArray<A>): Arr.NonEmptyReadonlyArray<A> | undefined => {
 	const [first, ...rest] = items
 	return first === undefined ? undefined : [first, ...rest]

@@ -17,6 +17,7 @@ import {
 	type Population,
 	type ProgramFeature,
 	programForms,
+	proseSketchGen,
 	resolveCase
 } from "#test/support/oracle/public/generate.ts"
 import {
@@ -109,10 +110,15 @@ export type PublicFeature =
 
 /**
  * The reads a case runs: its sketch's, or in their place one get bound to the key of a fact the case then leaves out
- * (missingKeyCaseGen), which answers none, or one paged read ordered first by a text of no byte bound
- * (unboundedOrderCaseGen), whose page seek grizzle refuses.
+ * (missingKeyCaseGen), which answers none, one paged read ordered first by a text of no byte bound
+ * (unboundedOrderCaseGen), whose page seek grizzle refuses, or one read binding such a text alone to a value
+ * (undigestedLookupCaseGen), whose equality lookup grizzle refuses.
  */
-type ReadsRun = "sketched" | "a key left out" | "an order led by unbounded text"
+type ReadsRun =
+	| "sketched"
+	| "a key left out"
+	| "an order led by unbounded text"
+	| "unbounded text looked up"
 
 /** A case of the suite as it is drawn: its sketch, resolved on the case's own decisions, and the reads it runs. */
 interface PublicSketch extends CaseSketch {
@@ -284,15 +290,45 @@ const unboundedOrderCaseGen =
 		})
 	}
 
-/** The suite's sketches, each running the reads `readsRun` names. */
+/**
+ * The case's schema and facts read by one read constructed to reach an equality lookup grizzle refuses: over a relation
+ * with a field of a text of no byte bound (prose), drawn, a read of its every other field whose match binds that field
+ * alone to a parameter (program.ts boundRead), bound to one of its facts' values there, drawn, or to the empty text
+ * where it holds none. Every key of the relation holds a field of a kind a key may hold, never prose, so the read binds
+ * none beside the text and no B-tree entry finds its rows (seek.ts lookupUndigested), and it is delivered as a set,
+ * asking no page seek: run.ts judges the refusal as specified. None where no relation has such a field.
+ */
+const undigestedLookupCaseGen =
+	(c: ProgramCase): Gen<Option.Option<ProgramCase>> =>
+	(source) => {
+		const [first, ...rest] = Arr.flatMap(c.schema.relations, (stored) =>
+			Arr.flatMap(stored.fields, (field, at) =>
+				field.kind === "prose" ? [{ stored, field, at }] : []
+			)
+		)
+		if (first === undefined) {
+			return Option.none()
+		}
+		const { stored, field, at } = source.draw(element([first, ...rest]))
+		const [fact, ...facts] = c.facts.get(stored.name) ?? []
+		const value: TypedLiteral =
+			fact === undefined
+				? { kind: "text", value: "" }
+				: defined(source.draw(element([fact, ...facts]))[at], "the fact's value at its prose field")
+						.literal
+		return Option.some({ ...c, reads: [boundRead(stored, new Map([[field.name, value]]))] })
+	}
+
+/** The suite's sketches of `sketches`, each running the reads `readsRun` names. */
 const publicSketchGen =
-	(readsRun: ReadsRun): Gen<PublicSketch> =>
-	(source) => ({ ...source.draw(caseSketchGen), readsRun })
+	(sketches: Gen<CaseSketch>, readsRun: ReadsRun): Gen<PublicSketch> =>
+	(source) => ({ ...source.draw(sketches), readsRun })
 
 /**
  * The case a sketch runs, resolved on the tape after it: the sketch's, or, where it runs a key left out,
  * missingKeyCaseGen's of it, the sketch's own where no relation holding facts has such a key, and where it runs an order
- * led by unbounded text, unboundedOrderCaseGen's of it, the sketch's own where no relation has such a field.
+ * led by unbounded text or unbounded text looked up, unboundedOrderCaseGen's or undigestedLookupCaseGen's of it, the
+ * sketch's own where no relation has such a field, which a prose sketch always has (generate.ts proseSketchGen).
  */
 const caseOf =
 	(sketch: PublicSketch): Gen<ProgramCase> =>
@@ -305,6 +341,8 @@ const caseOf =
 				return Option.getOrElse(source.draw(missingKeyCaseGen(sketched)), () => sketched)
 			case "an order led by unbounded text":
 				return Option.getOrElse(source.draw(unboundedOrderCaseGen(sketched)), () => sketched)
+			case "unbounded text looked up":
+				return Option.getOrElse(source.draw(undigestedLookupCaseGen(sketched)), () => sketched)
 		}
 	}
 
@@ -315,15 +353,21 @@ const resolvedOf = (sketches: Gen<PublicSketch>): Gen<ProgramCase> =>
 /**
  * The situations a drawn case seldom reaches, each with the case aimed at it, which a witness whose turn aims at it
  * draws (aimed), runs, prints and keeps: a get of no row, a case reading a key its facts leave out; a page seek grizzle
- * refuses, a case paging a read in an order led by a text of no byte bound (unboundedOrderCaseGen); and a negated
- * import bound to an outer variable beside a filter, a form-directed case whose swarm holds a negation too and whose
- * reads take every gate that form is drawn through (negatedImportCaseSketchGen), where a drawn case reaches it about
- * once in a hundred and fifty, so the suite's fixed witnesses met none. Each is resolved as every sketch is (resolvedOf).
+ * refuses, a case paging a read in an order led by a text of no byte bound (unboundedOrderCaseGen), and an equality
+ * lookup it refuses, a case binding such a text alone (undigestedLookupCaseGen), each over a prose sketch, which holds
+ * such a text by construction (generate.ts proseSketchGen), where a drawn case holds one only as its draws fall, so the
+ * suite's fixed witnesses met neither; and a negated import bound to an outer variable beside a filter, a form-directed
+ * case whose swarm holds a negation too and whose reads take every gate that form is drawn through
+ * (negatedImportCaseSketchGen), where a drawn case reaches it about once in a hundred and fifty, so the suite's fixed
+ * witnesses met none. Each is resolved as every sketch is (resolvedOf).
  */
 const aims = {
-	"get none": resolvedOf(publicSketchGen("a key left out")),
+	"get none": resolvedOf(publicSketchGen(caseSketchGen, "a key left out")),
 	"a page seek refused for its keyed prefix": resolvedOf(
-		publicSketchGen("an order led by unbounded text")
+		publicSketchGen(proseSketchGen, "an order led by unbounded text")
+	),
+	"an equality lookup refused for a text of no byte bound": resolvedOf(
+		publicSketchGen(proseSketchGen, "unbounded text looked up")
 	),
 	"a negated import bound to an outer variable beside a filter": resolvedOf((source) => ({
 		...source.draw(negatedImportCaseSketchGen),
@@ -377,7 +421,7 @@ const aims = {
  * no row (aims), beside issue #3's acceptance cases (acceptanceSketches), then resolves it (caseOf).
  */
 export const publicCases = steeredAt(
-	resolvedOf(recorded(publicSketchGen("sketched"), acceptanceSketches)),
+	resolvedOf(recorded(publicSketchGen(caseSketchGen, "sketched"), acceptanceSketches)),
 	aims
 )
 
