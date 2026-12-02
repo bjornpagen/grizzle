@@ -65,27 +65,33 @@ import {
 } from "#compiler/ir/law.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { WriteParams } from "#compiler/lower/conservative/context.ts"
-import type { Assignment, Cte, Expr, JoinStep, SetArm, UpdateRegion } from "#compiler/sql/ast.ts"
+import type { Assignment, Cte, Expr, SetArm, UpdateRegion } from "#compiler/sql/ast.ts"
 import {
 	and,
+	asc,
 	binary,
 	call,
 	cast,
 	col,
+	core,
 	countStar,
 	cte,
 	cteRef,
 	cteRefAs,
+	derived,
 	distinctCore,
 	eq,
 	exists,
 	firstNonNull,
 	ge,
+	grouped,
 	join,
 	lit,
 	lt,
 	not,
 	notExists,
+	operandSelect,
+	operandUnionAll,
 	or,
 	provedCore,
 	select,
@@ -96,7 +102,7 @@ import {
 	unionAll
 } from "#compiler/sql/build.ts"
 import { assignments } from "#compiler/sql/generation.ts"
-import { internal, NameSupply } from "#compiler/sql/naming.ts"
+import { internal, NameSupply, namedBody, namedQuery } from "#compiler/sql/naming.ts"
 import {
 	type CopyInto,
 	copyInto,
@@ -109,6 +115,7 @@ import {
 import {
 	type Hop,
 	type KeyArm,
+	type Keyset,
 	heldAmong,
 	keyedAt,
 	keysetAmong,
@@ -2598,12 +2605,11 @@ export const mergingOf = (
 
 /**
  * A member's written rows as its relation's merged write reads them (`mergedWrite`): every row its edit writes
- * (`writtenOf`), each column at its final value, a column true of each (`present`), NULL where the write reads a stored
- * row it does not hold, and, where the statement re-places some of its written rows, whether it re-places the row.
+ * (`writtenOf`), each column at its final value, and, where the statement re-places some of its written rows, whether
+ * it re-places the row.
  */
 interface OwnRows {
 	readonly shaped: Shaped
-	readonly present: string
 	readonly replaced: string | undefined
 }
 
@@ -2619,7 +2625,6 @@ const ownRows = (
 	const layout = read.member.layout
 	const rows = writtenOf(w, supply, ctes, read, own)
 	const shaped = shapedCte(supply, "merged own", layoutKeys(layout))
-	const present = supply.column(internal("merged own present"))
 	const replaced =
 		replacing.kind === "none" ? undefined : supply.column(internal("merged re-placed"))
 	const a = supply.relation(internal("merged written"))
@@ -2633,7 +2638,6 @@ const ownRows = (
 						...layoutColumns(layout).map((c) =>
 							targetAs(written(w, rows.finalOf(a, c.key), c.type), columnAt(shaped, c.key))
 						),
-						targetAs(lit.bool(true), present),
 						...(replaced === undefined
 							? []
 							: [
@@ -2651,7 +2655,7 @@ const ownRows = (
 			)
 		)
 	)
-	return { shaped, present, replaced }
+	return { shaped, replaced }
 }
 
 /** The arm of the members of the owners a fired copy hop's owner write changed (`CopyInto`) whose copies differ from the
@@ -2693,6 +2697,204 @@ const copyArm = (
 }
 
 /**
+ * A source of the rows a relation's merged write writes (`mergedWrite`): its arm, which reaches each stored row it
+ * writes, read as `row`, from a row of its CTE, read as the arm's held alias, at most one of which reaches a stored row;
+ * and each column it draws there, by key, the column of its CTE that holds its value.
+ */
+interface MergedSource {
+	readonly arm: KeyArm
+	readonly row: string
+	readonly draws: ReadonlyMap<ColumnKey, string>
+}
+
+/** The source of the rows of `shaped`, a CTE keyed by `relation`'s primary key, at the stored rows at that key. */
+const keyedSource = (
+	w: WriteContext,
+	supply: NameSupply,
+	relation: RelationInfo,
+	shaped: Shaped,
+	draws: ReadonlyMap<ColumnKey, string>
+): MergedSource => {
+	const r = supply.relation(internal("merged source"))
+	const s = supply.relation(internal("merged source row"))
+	return {
+		arm: {
+			held: { cte: shaped.name, alias: r },
+			hops: [
+				{
+					kind: "key",
+					relation,
+					alias: s,
+					at: (f) => col(r, columnAt(shaped, columnKeyOf(f.name)))
+				}
+			],
+			where: undefined,
+			key: storedKey(w, { kind: "key", relation }, s)
+		},
+		row: s,
+		draws
+	}
+}
+
+/** The source of an arm whose last hop reaches the stored rows a merged write writes. */
+const reachedSource = (arm: KeyArm, draws: ReadonlyMap<ColumnKey, string>): MergedSource => {
+	const last = arm.hops.at(-1)
+	if (last === undefined) {
+		defect("a merged write's source that reaches no stored row")
+	}
+	return { arm, row: last.alias, draws }
+}
+
+/**
+ * A column of a merged write's sources (`mergedSources`): at each stored row, the value of `key` the first of `by` that
+ * draws it there holds, the stored row's column `stored` where none does, of `type`; `value` the column each source's
+ * row holds its own value under, `column` the one the sources' CTE holds the first under.
+ */
+interface MergedCell {
+	readonly key: ColumnKey
+	readonly stored: string
+	readonly type: ScalarType
+	readonly by: NonEmptyReadonlyArray<MergedSource>
+	readonly value: string
+	readonly column: string
+}
+
+/** Whether a merged write re-places a row: the column of the source of the member's written rows (`OwnRows`) that says
+ * it, and the columns the sources' rows and their CTE hold it under (`mergedSources`). */
+interface MergedReplaced {
+	readonly source: MergedSource
+	readonly held: string
+	readonly value: string
+	readonly column: string
+}
+
+/**
+ * The sources of a relation's merged write (`MergedSource`) at the stored rows they reach, a CTE pushed onto `ctes`:
+ * each row once at its key, by one GROUP BY over every source's rows (keyset.ts tagged), with each cell's value
+ * (`MergedCell`) and, where the write re-places some rows, whether it re-places the row. Each source's row holds its own
+ * value of each column it draws and the stored row's of every other, so the first of a cell's values ordered by its
+ * sources, the stored one last, is the value it takes: one a source supplies, NULL as any other, never a NULL that
+ * stands for a source that does not reach the row, as an outer join's would. A row of each source joins the stored row
+ * it reaches at its key, and the GROUP BY reads each once, by one sort or hash, whatever PostgreSQL estimates the
+ * sources at.
+ */
+const mergedSources = (
+	w: WriteContext,
+	supply: NameSupply,
+	ctes: Array<Cte>,
+	relation: RelationInfo,
+	sources: NonEmptyReadonlyArray<MergedSource>,
+	cells: ReadonlyArray<MergedCell>,
+	replaced: MergedReplaced | undefined
+): Keyset => {
+	const name = supply.relation(internal("merged sources"))
+	const columns = mapNonEmpty(relation.primaryFields, () =>
+		supply.column(internal("merged sources key"))
+	)
+	const d = supply.relation(internal("merged source rows"))
+	const key = mapNonEmpty(relation.primaryFields, () =>
+		supply.column(internal("merged source key"))
+	)
+	const tag = supply.column(internal("tag"))
+	const tagOf = (s: MergedSource): Expr => {
+		const i = sources.indexOf(s)
+		if (i < 0) {
+			defect("a merged write's cell drawn by none of its sources")
+		}
+		return lit.int(i, types.integer)
+	}
+	const arm = (s: MergedSource, i: number) =>
+		core(
+			[
+				...s.arm.key.map((e) => target(e)),
+				target(lit.int(i, types.integer)),
+				...cells.map((c) => {
+					const drawn = c.by.includes(s) ? s.draws.get(c.key) : undefined
+					return target(
+						written(
+							w,
+							drawn === undefined ? col(s.row, c.stored) : col(s.arm.held.alias, drawn),
+							c.type
+						)
+					)
+				}),
+				...(replaced === undefined
+					? []
+					: [
+							target(s === replaced.source ? col(s.arm.held.alias, replaced.held) : lit.bool(false))
+						])
+			],
+			[reachFrom(w, supply, s.arm)],
+			s.arm.where
+		)
+	const keyExprs = mapNonEmpty(key, (c) => col(d, c))
+	/** A cell's value of the row: its sources' values ordered by their order in the cell, the stored one last, the first. */
+	const first = (c: MergedCell): Expr =>
+		written(
+			w,
+			{
+				kind: "subscript",
+				array: {
+					...call("array_agg", [col(d, c.value)]),
+					orderBy: [
+						asc({
+							kind: "case",
+							operand: undefined,
+							whens: mapNonEmpty(c.by, (s, j) => ({
+								when: eq(col(d, tag), tagOf(s)),
+								result: lit.int(j, types.integer)
+							})),
+							else: lit.int(c.by.length, types.integer)
+						})
+					]
+				},
+				index: lit.int(1, types.integer)
+			},
+			c.type
+		)
+	ctes.push(
+		cte(
+			name,
+			namedBody(
+				select(
+					grouped(
+						core(
+							[
+								...keyExprs.map((e) => target(e)),
+								...cells.map((c) => target(first(c))),
+								...(replaced === undefined
+									? []
+									: [target(call("bool_or", [col(d, replaced.value)]))])
+							],
+							[
+								derived(
+									namedQuery(operandSelect(operandUnionAll(mapNonEmpty(sources, arm))), [
+										...key,
+										tag,
+										...cells.map((c) => c.value),
+										...(replaced === undefined ? [] : [replaced.value])
+									]),
+									d,
+									false
+								)
+							],
+							undefined
+						),
+						[...keyExprs]
+					)
+				),
+				[
+					...columns,
+					...cells.map((c) => c.column),
+					...(replaced === undefined ? [] : [replaced.column])
+				]
+			)
+		)
+	)
+	return { name, access: { kind: "key", relation }, columns }
+}
+
+/**
  * What a relation's merged write sets (`mergedWrite`): where the statement edits it, its member's read and own redraws
  * (`writesOf`); its families' seams (written.ts seamUpdate), its members' and its other writes' (`OtherWrites`); its
  * redrawn families of mutable owners it owns, which the statement recounts (`recountOf`); the last members of the groups
@@ -2719,10 +2921,10 @@ interface MergedColumn {
 /**
  * The writes of one relation of a merging statement (`Merging`), after its deletions, each row the statement writes
  * written once: every row any of its writes reaches (`MergedSources`), its member's written rows, each family's seam
- * whose successor changes, each recounted group's owner and each member whose copy an owner write before it changed, read
- * once at its key beside its stored row, each column at its final value, the first of a changed copy, a seam's
- * successor, a recount's count or end, the member's own final value where the statement writes the row, and the stored
- * one (`merged row`). Each written row the statement re-places is inserted again at those values, and each other row
+ * whose successor changes, each recounted group's owner and each member whose copy an owner write before it changed,
+ * every source's rows read once at their stored rows' keys by one GROUP BY (`mergedSources`) and each key joined to its
+ * stored row, each column at its final value: the first of a changed copy, a seam's successor, a recount's count or
+ * end, the member's own final value where the statement writes the row, and the stored one (`merged row`). Each written row the statement re-places is inserted again at those values, and each other row
  * updated in place by one UPDATE where any column changes, which returns the rows whose own columns change as the facts
  * of its own update (`writesOf`), each other row whose count or an end changes as a recount's counts (`recountOf`), and
  * the columns the copy hops it fires carry, whose changed owners its members' writes read (`CopyInto`).
@@ -2790,13 +2992,30 @@ const mergedWrite = (
 	if (new Set(lasts.map((l) => familyKey(l.family.id))).size !== lasts.length) {
 		defect(`a merged write of ${name} that recounts a family twice`)
 	}
-	const arms: ReadonlyArray<KeyArm> = [
-		...(own === undefined ? [] : [shapedArm(supply, relation, own.shaped)]),
-		...seams.map((s) => shapedArm(supply, relation, s.shaped)),
-		...lasts.map((l) => recountArm(w, supply, relation, l)),
-		...x.copies.map((c) => copyArm(w, supply, relation, c))
-	]
-	if (!isNonEmpty(arms)) {
+	const ownSources =
+		own === undefined ? [] : [keyedSource(w, supply, relation, own.shaped, own.shaped.columns)]
+	const seamSources = seams.map((s) =>
+		keyedSource(w, supply, relation, s.shaped, new Map([[s.key, columnAt(s.shaped, s.key)]]))
+	)
+	const lastSources = lasts.map((l) =>
+		reachedSource(
+			recountArm(w, supply, relation, l),
+			new Map([[columnKeyOf(l.family.count.name), l.last.count], ...l.last.columns])
+		)
+	)
+	const copySources = x.copies.map((c) =>
+		reachedSource(
+			copyArm(w, supply, relation, c),
+			new Map(
+				c.fired.copies.map(
+					(copy, i) =>
+						[columnKey(copy.from), defined(c.changed.copies[i], "a copied value")] as const
+				)
+			)
+		)
+	)
+	const sources = [...ownSources, ...seamSources, ...lastSources, ...copySources]
+	if (!isNonEmpty(sources)) {
 		if (isNonEmpty(x.fired)) {
 			defect(`a merged write of ${name} that fires copies and writes no row`)
 		}
@@ -2843,58 +3062,53 @@ const mergedWrite = (
 	if (pkKeys.some((key) => set.has(key))) {
 		defect(`a merged write of ${name} that sets its key`)
 	}
-	const keyset = keysetOf(w, supply, ctes, { kind: "key", relation }, arms, undefined)
 	const k = supply.relation(internal("merged key"))
 	const t = supply.relation(internal("merged stored row"))
-	const oA = supply.relation(internal("merged own row"))
-	const seamRows = seams.map((s) => ({ ...s, alias: supply.relation(internal("merged seam row")) }))
-	const lastRows = lasts.map((l) => ({
-		...l,
-		alias: supply.relation(internal("merged recount row"))
-	}))
-	const copyRows = x.copies.map((c) => ({
-		...c,
-		alias: supply.relation(internal("merged copy row"))
-	}))
-	/** Each column's values the write's other writes draw, in priority order: a changed copy, a seam's successor, a
-	 * recount's count or end, each NULL where the row is not theirs. */
-	const drawn = new Map<ColumnKey, Array<Expr>>()
-	const drawnAt = (key: ColumnKey, value: Expr): void => {
-		drawn.getOrInsertComputed(key, () => []).push(value)
-	}
-	for (const c of copyRows) {
-		c.fired.copies.forEach((copy, i) => {
-			drawnAt(columnKey(copy.from), col(c.alias, defined(c.changed.copies[i], "a copied value")))
-		})
-	}
-	for (const s of seamRows) {
-		drawnAt(s.key, col(s.alias, columnAt(s.shaped, s.key)))
-	}
-	for (const l of lastRows) {
-		drawnAt(columnKeyOf(l.family.count.name), col(l.alias, l.last.count))
-		for (const [key, column] of l.last.columns) {
-			drawnAt(key, col(l.alias, column))
+	/** The cells the write reads of its sources (`MergedCell`), each once by its column and the sources that draw it. */
+	const cells = new Map<string, MergedCell>()
+	/**
+	 * A column's value at the row as the first of `by` that reaches it draws it, else the stored row's column `stored`,
+	 * a cell of the sources (`mergedSources`); the stored row's column itself where none of `by` draws it.
+	 */
+	const sourced = (
+		key: ColumnKey,
+		stored: string,
+		type: ScalarType,
+		by: ReadonlyArray<MergedSource>
+	): Expr => {
+		if (!isNonEmpty(by)) {
+			return col(t, stored)
 		}
+		const id = [key, ...by.map((s) => sources.indexOf(s))].join(" ")
+		const cell = cells.getOrInsertComputed(id, () => ({
+			key,
+			stored,
+			type,
+			by,
+			value: supply.column(internal("merged source value")),
+			column: supply.column(internal("merged value"))
+		}))
+		return col(k, cell.column)
 	}
-	/** A column's value as the member's written row holds it where the statement writes the row, else `stored`. */
-	const ownOr = (key: ColumnKey, stored: Expr): Expr => {
-		const column = own?.shaped.columns.get(key)
-		return own === undefined || column === undefined
-			? stored
-			: {
-					kind: "case",
-					operand: undefined,
-					whens: [{ when: col(oA, own.present), result: col(oA, column) }],
-					else: stored
-				}
-	}
-	/** A column's final value: the first value another write draws of it, else `ownOr`'s. */
-	const valueOf = (key: ColumnKey, stored: Expr): Expr => {
-		const [first, ...rest] = drawn.get(key) ?? []
-		return first === undefined
-			? ownOr(key, stored)
-			: firstNonNull([first, ...rest, ownOr(key, stored)])
-	}
+	/** A column's final value: the first value another write draws of it, a changed copy, a seam's successor, a recount's
+	 * count or end, else the member's own final value where the statement writes the row, else the stored one. */
+	const finalOf = (key: ColumnKey, s: MergedColumn): Expr =>
+		sourced(
+			key,
+			s.column,
+			s.type,
+			[...copySources, ...seamSources, ...lastSources, ...ownSources].filter((source) =>
+				source.draws.has(key)
+			)
+		)
+	/** A column's value as the member's written row holds it where the statement writes the row, else the stored one. */
+	const ownOf = (key: ColumnKey, stored: string, type: ScalarType): Expr =>
+		sourced(
+			key,
+			stored,
+			type,
+			ownSources.filter((source) => source.draws.has(key))
+		)
 	const storedAt = (field: LawField): Expr => col(t, w.names.column(name, field.name))
 	const keys: Array<ColumnKey> = []
 	for (const key of [
@@ -2906,6 +3120,9 @@ const mergedWrite = (
 		}
 	}
 	const rows = shapedCte(supply, "merged row", keys)
+	const layoutAt = new Map(
+		(reinserted === undefined ? [] : layoutColumns(reinserted)).map((c) => [c.key, c] as const)
+	)
 	/**
 	 * A column's value in the merged row: a field of the key the stored row's own, which binds whatever the read of that
 	 * row binds, the written row's being equal by their join; a column the write sets its final value; any other the
@@ -2918,27 +3135,32 @@ const mergedWrite = (
 		}
 		const s = set.get(key)
 		if (s !== undefined) {
-			return written(w, valueOf(key, col(t, s.column)), s.type)
+			return finalOf(key, s)
 		}
-		return col(oA, columnAt(defined(own, `the written rows of ${name}`).shaped, key))
+		const c = defined(layoutAt.get(key), `the written rows of ${name} at ${key}`)
+		return ownOf(key, installed(w, name, c.column), c.type)
 	}
 	/** Whether the row is one the statement re-places, false for every other. */
-	const replacedFlag =
+	const replaced: MergedReplaced | undefined =
 		own?.replaced === undefined
 			? undefined
 			: {
-					alias: supply.column(internal("merged re-placed row")),
-					value: firstNonNull([col(oA, own.replaced), lit.bool(false)])
+					source: defined(ownSources[0], `the written rows of ${name}`),
+					held: own.replaced,
+					value: supply.column(internal("merged source re-placed")),
+					column: supply.column(internal("merged re-placed"))
 				}
+	const replacedFlag =
+		replaced === undefined
+			? undefined
+			: { alias: supply.column(internal("merged re-placed row")), value: col(k, replaced.column) }
 	/** Whether the member's own final value changes a column it sets, as its own update in place tests (`writesOf`). */
 	const ownChanges = (): Expr | undefined =>
 		isNonEmpty(settable)
 			? or(
 					mapNonEmpty(settable, (c) => {
-						const stored = col(t, installed(w, name, c.column))
-						return not(
-							factFieldEq(c.type, stored, written(w, ownOr(c.key, stored), c.type), w.names)
-						)
+						const column = installed(w, name, c.column)
+						return not(factFieldEq(c.type, col(t, column), ownOf(c.key, column, c.type), w.names))
 					})
 				)
 			: undefined
@@ -2952,14 +3174,7 @@ const mergedWrite = (
 				value: (): Expr => {
 					const changes = or(
 						mapNonEmpty(counted, (c) =>
-							not(
-								factFieldEq(
-									c.type,
-									col(t, c.column),
-									written(w, valueOf(c.key, col(t, c.column)), c.type),
-									w.names
-								)
-							)
+							not(factFieldEq(c.type, col(t, c.column), finalOf(c.key, c), w.names))
 						)
 					)
 					const ownChanged = ownChanges()
@@ -2967,73 +3182,36 @@ const mergedWrite = (
 				}
 			}
 		: undefined
-	const steps: Array<JoinStep> = [
-		{
-			kind: "on",
-			source: tableAs(w, name, t),
-			on: and([keyedAt(w, k, keyset, t), ...keysetAmong(w, supply, keyset, t)])
-		}
-	]
-	const atKey = (shaped: Shaped, alias: string): Expr =>
-		fieldsEq(w, relation.primaryFields, storedAt, (f) =>
-			col(alias, columnAt(shaped, columnKeyOf(f.name)))
-		)
-	if (own !== undefined) {
-		steps.push({ kind: "left", source: cteRefAs(own.shaped.name, oA), on: atKey(own.shaped, oA) })
-	}
-	for (const s of seamRows) {
-		steps.push({
-			kind: "left",
-			source: cteRefAs(s.shaped.name, s.alias),
-			on: atKey(s.shaped, s.alias)
-		})
-	}
-	for (const l of lastRows) {
-		steps.push({
-			kind: "left",
-			source: cteRefAs(l.last.name, l.alias),
-			on: sameGroupExprs(w.names, l.family, ownerKeyAt(w, name, l.family, t), l.alias, l.last.group)
-		})
-	}
-	for (const c of copyRows) {
-		const family = c.fired.hop.family
-		steps.push({
-			kind: "left",
-			source: cteRefAs(c.changed.name, c.alias),
-			on: and(
-				mapNonEmpty(family.group, (g, j) =>
-					typedEq(
-						g.member.type,
-						col(t, w.names.column(name, g.member.name)),
-						col(c.alias, defined(c.changed.group[j], "a copied key")),
-						w.names
-					)
-				)
-			)
-		})
-	}
-	const [firstStep, ...restSteps] = steps
-	if (firstStep === undefined) {
-		defect("a merged write reads its stored rows")
-	}
 	const ownChanged = ownChanges()
+	const targets = [
+		...keys.map((key) => targetAs(valueAt(key), columnAt(rows, key))),
+		...(replacedFlag === undefined ? [] : [targetAs(replacedFlag.value, replacedFlag.alias)]),
+		...(ownChange === undefined || ownChanged === undefined
+			? []
+			: [targetAs(ownChanged, ownChange.alias)]),
+		...(countChange === undefined ? [] : [targetAs(countChange.value(), countChange.alias)])
+	]
+	const keyset = mergedSources(w, supply, ctes, relation, sources, [...cells.values()], replaced)
 	ctes.push(
 		cte(
 			rows.name,
 			select(
 				provedCore(
 					"keyed",
+					targets,
 					[
-						...keys.map((key) => targetAs(valueAt(key), columnAt(rows, key))),
-						...(replacedFlag === undefined
-							? []
-							: [targetAs(replacedFlag.value, replacedFlag.alias)]),
-						...(ownChange === undefined || ownChanged === undefined
-							? []
-							: [targetAs(ownChanged, ownChange.alias)]),
-						...(countChange === undefined ? [] : [targetAs(countChange.value(), countChange.alias)])
+						{
+							kind: "joins",
+							first: cteRefAs(keyset.name, k),
+							steps: [
+								{
+									kind: "on",
+									source: tableAs(w, name, t),
+									on: and([keyedAt(w, k, keyset, t), ...keysetAmong(w, supply, keyset, t)])
+								}
+							]
+						}
 					],
-					[{ kind: "joins", first: cteRefAs(keyset.name, k), steps: [firstStep, ...restSteps] }],
 					undefined
 				)
 			)

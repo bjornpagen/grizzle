@@ -201,8 +201,25 @@ export const everyStatementAGeneratedWriteProgramPlacesPassesBothAuditsPrintsAsI
 			kind: "universal",
 			name: "both audits admit it, its twin prints alike, the codec and emit read it back, compiling again places the same text"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/sql/audit.test.ts#everyStatementAGeneratedWriteProgramPlacesPassesBothAuditsPrintsAsItsTwinDoesSurvivesTheSnapshotsCodecAndEmitAndCompilesDeterministically@small-stack:3ff.0:0.1.0.0.0.0.0.2.0"
+				),
+				reason:
+					"A mutable crew's insert then put, one merging statement: its relation's merged write read each source of its rows by a LEFT JOIN to their keyset (write/family/removals.ts mergedWrite at 6c6341a2), an outer join the text audit refuses",
+				since: "2026-12-02"
+			}
+		],
 		kills: [
+			{
+				file: "packages/engine/src/write/family/removals.ts",
+				original:
+					'\t\t\t\t\t\t\tfirst: cteRefAs(keyset.name, k),\n\t\t\t\t\t\t\tsteps: [\n\t\t\t\t\t\t\t\t{\n\t\t\t\t\t\t\t\t\tkind: "on",',
+				replacement:
+					'\t\t\t\t\t\t\tfirst: cteRefAs(keyset.name, k),\n\t\t\t\t\t\t\tsteps: [\n\t\t\t\t\t\t\t\t{\n\t\t\t\t\t\t\t\t\tkind: "left",',
+				why: "A merged write reads its stored rows by a LEFT JOIN to its sources' keys (write/family/removals.ts mergedWrite), an outer join the text audit refuses, as 6c6341a2's did; the kept case fails."
+			},
 			{
 				file: "packages/engine/src/sql/emit.ts",
 				original: "\ttext: emitted(printStatement(bound.statement)),",
