@@ -32,8 +32,10 @@ import { succeeded } from "#test/support/assert.ts"
 import { jsonOf } from "#test/support/chunked.ts"
 import { compiledSnapshot } from "#test/support/compiled-served.ts"
 import { type BuiltSchema, buildRoot, buildSchema } from "#test/support/oracle/public/build.ts"
+import { type CaseSketch, caseSketchGen } from "#test/support/oracle/public/generate.ts"
 import {
 	type LawLevel,
+	lawLevelGen,
 	type Laws,
 	type LevelRelation,
 	lawsOf
@@ -212,7 +214,7 @@ const checkedDomain = (f: DeclaredField): boolean =>
  * through the entry meets that domain's CHECK when it casts the claim (test/unit/served/refusals.test.ts). The key, the
  * held claim and the write's op are drawn among those that qualify; none where no field qualifies for either.
  */
-export const domainClaimRoleGen =
+const domainClaimRoleGen =
 	(drawn: DrawnSchema): Gen<Option.Option<RoleShape>> =>
 	(source) => {
 		const fields = declaredFields(drawn)
@@ -236,6 +238,56 @@ export const domainClaimRoleGen =
 			clocked: false
 		})
 	}
+
+/**
+ * A role writing through its query entry alone, the entry drawn as heldEntryGen draws it; none where no field of the
+ * schema may carry a claim.
+ */
+const entryWriteRoleGen =
+	(drawn: DrawnSchema): Gen<Option.Option<RoleShape>> =>
+	(source) =>
+		Option.map(source.draw(heldEntryGen(drawn)), (entry): RoleShape => ({
+			writes: [],
+			entry: Option.some(entry),
+			changes: [{ target: { kind: "entry" } }],
+			reads: [],
+			worldReads: [],
+			clocked: false
+		}))
+
+/**
+ * How a case draws its login: as loginGen draws it, or as the one role constructed to meet what a drawn login seldom
+ * meets, a write through its query entry (entryWriteRoleGen) or one casting a context claim to a checked declared
+ * domain that types only unwritten columns (domainClaimRoleGen).
+ */
+export type LoginAim = "drawn" | "entry write" | "domain claim"
+
+/** A case's sketch: its schema's, its law level, and how it draws its login. */
+export type LoginSketch = readonly [CaseSketch, LawLevel, LoginAim]
+
+/** A sketch whose login is drawn as `aim` says. */
+export const loginSketchGen =
+	(aim: LoginAim): Gen<LoginSketch> =>
+	(source) => [source.draw(caseSketchGen), source.draw(lawLevelGen), aim]
+
+/**
+ * The login a case's roles are, as its sketch's aim says: drawn ones, or the one role its aim constructs, where the
+ * schema holds what that role needs, else drawn ones.
+ */
+export const aimedLogin = (
+	drawn: DrawnSchema,
+	aim: LoginAim,
+	draw: <A>(generator: Gen<A>) => A
+): Arr.NonEmptyReadonlyArray<RoleShape> => {
+	if (aim === "drawn") {
+		return draw(loginGen(drawn))
+	}
+	const role = draw(aim === "entry write" ? entryWriteRoleGen(drawn) : domainClaimRoleGen(drawn))
+	return Option.match(role, {
+		onNone: () => draw(loginGen(drawn)),
+		onSome: (r): Arr.NonEmptyReadonlyArray<RoleShape> => [r]
+	})
+}
 
 /** A query entry over a relation of the schema with a field a claim may carry, or none where no relation has one. */
 const heldEntryGen =

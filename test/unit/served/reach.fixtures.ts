@@ -39,6 +39,9 @@ export type Feature =
 	| "a write through a query entry reading a context"
 	| "a clocked member with a domain-typed param"
 
+/** A requirement a drawn login seldom meets, which a case whose turn aims at it is constructed to meet. */
+export const entryWrite: Feature = "a write through a query entry reading a context"
+
 /** Whether the JSON value of a served file reads and loads as a layer loads it: no defect, no refusal. */
 const loads = (json: unknown, login: string): boolean => {
 	const file = servedFile(json)

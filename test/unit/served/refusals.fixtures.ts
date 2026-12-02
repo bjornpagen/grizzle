@@ -15,21 +15,13 @@ import type { SchemaArtifacts } from "#compiler/program/schema.ts"
 import type { ConcurrentChangeTag } from "#compiler/runtime/write/refusal.ts"
 import type { Refuser } from "#compiler/runtime/write/witness.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
-import { type CaseSketch, caseSketchGen } from "#test/support/oracle/public/generate.ts"
-import {
-	type LawFeature,
-	lawFeatures,
-	type LawLevel,
-	lawLevelGen
-} from "#test/support/oracle/public/laws.ts"
+import { type LawFeature, lawFeatures, type LawLevel } from "#test/support/oracle/public/laws.ts"
 import { printCase } from "#test/support/oracle/public/print.ts"
 import { encodeRefusalDetail } from "#test/support/oracle/write/detail.ts"
 import {
 	compiledLogin,
-	domainClaimRoleGen,
 	drawnLogin,
 	type DrawnSchema,
-	loginGen,
 	roleName,
 	type RoleShape,
 	rolesOf
@@ -437,38 +429,9 @@ export const differential = (
 		}
 	})
 
-/** The requirement a drawn login seldom meets, which a case whose turn aims at it is constructed to meet. */
+/** A requirement a drawn login seldom meets, which a case whose turn aims at it is constructed to meet. */
 export const domainClaim: Feature =
 	"a write reading a context field whose declared domain types only unwritten stored columns"
 
-/** How a case draws its login: as drawn, or aimed at a write casting a context claim to a checked declared domain. */
-type Login = "drawn" | "domain claim"
-
-/** A case's sketch: its schema's, its law level, and how it draws its login. */
-type Sketch = readonly [CaseSketch, LawLevel, Login]
-
-/** A sketch whose login is drawn as `login` says. */
-export const sketchGen =
-	(login: Login): Gen<Sketch> =>
-	(source) => [source.draw(caseSketchGen), source.draw(lawLevelGen), login]
-
-/**
- * The login a case's roles are, as its sketch says: drawn ones, or the one role constructed to cast a context claim to
- * a checked declared domain that types only unwritten columns (served-login.ts domainClaimRoleGen), where the
- * schema holds such a claim and an entry target apart from it.
- */
-export const loginOf = (
-	drawn: DrawnSchema,
-	login: Login,
-	draw: <A>(generator: Gen<A>) => A
-): Arr.NonEmptyReadonlyArray<RoleShape> => {
-	switch (login) {
-		case "drawn":
-			return draw(loginGen(drawn))
-		case "domain claim":
-			return Option.match(draw(domainClaimRoleGen(drawn)), {
-				onNone: () => draw(loginGen(drawn)),
-				onSome: (role): Arr.NonEmptyReadonlyArray<RoleShape> => [role]
-			})
-	}
-}
+/** A requirement a drawn login seldom meets, which a case whose turn aims at it is constructed to meet. */
+export const entryWrite: Feature = "a fact outside a written query entry classified alike"

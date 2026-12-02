@@ -27,46 +27,50 @@
  */
 
 import { type Reached } from "@bjornpagen/testing/features"
+import { aimed } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
-import { caseSketchGen, resolveCase } from "#test/support/oracle/public/generate.ts"
-import { lawLevelGen } from "#test/support/oracle/public/laws.ts"
-import { drawnSchema, loginGen } from "#test/support/served-login.ts"
-import { type Feature, reach } from "#test/unit/served/reach.fixtures.ts"
+import { resolveCase } from "#test/support/oracle/public/generate.ts"
+import { aimedLogin, drawnSchema, loginSketchGen } from "#test/support/served-login.ts"
+import { entryWrite, type Feature, reach } from "#test/unit/served/reach.fixtures.ts"
+
+/** Every situation the reach's search reaches. */
+const situations = [
+	"a roster the login reaches",
+	"a roster of the installation no role reaches",
+	"a role that writes",
+	"a role that writes nothing",
+	"a relation a role may write and does not",
+	"a written column typed by a roster",
+	"a domain shared with a relation the role does not write",
+	"a law a write statement raises",
+	"a write through a query entry reading a context",
+	"a clocked member with a domain-typed param"
+] as const satisfies ReadonlyArray<Reached<Feature>>
 
 /**
  * A login's served file holds exactly the rosters and the laws the login's code can reach.
  *
  * Budget: its suite's count before the conversion (unit/served/reach: 60 independent cases and 0 steered, Vitest at
- * grizzle 4ca3036a).
+ * grizzle 4ca3036a); a steered case for each situation, its turn aiming a write through the query entry, which a drawn
+ * login seldom makes, at the role constructed to make it (served-login.ts aimedLogin).
  */
 export const aLoginsServedFileHoldsExactlyTheRostersAndTheLawsTheLoginsCodeCanReach =
-	property.explore((source) => [source.draw(caseSketchGen), source.draw(lawLevelGen)] as const, {
+	property.explore(aimed(loginSketchGen("drawn"), [[entryWrite, loginSketchGen("entry write")]]), {
 		needs: {},
-		situations: [
-			"a roster the login reaches",
-			"a roster of the installation no role reaches",
-			"a role that writes",
-			"a role that writes nothing",
-			"a relation a role may write and does not",
-			"a written column typed by a roster",
-			"a domain shared with a relation the role does not write",
-			"a law a write statement raises",
-			"a write through a query entry reading a context",
-			"a clocked member with a domain-typed param"
-		] satisfies ReadonlyArray<Reached<Feature>>,
+		situations,
 		check:
 			(_, notes: Case<Feature>) =>
-			([sketch, level]) =>
+			([sketch, level, login]) =>
 				Effect.suspend(() => {
 					const drawn = drawnSchema(notes.draw(resolveCase(sketch)), level)
-					return reach(drawn, level, notes.draw(loginGen(drawn)), notes.note)
+					return reach(drawn, level, aimedLogin(drawn, login, notes.draw), notes.note)
 				}),
 		oracle: {
 			kind: "specification",
 			name: "the reach computed from the compiled program and its installation (test/support/served-reach.ts)"
 		},
-		budget: { floor: 15, steered: 0 },
+		budget: { floor: 15, steered: situations.length },
 		kept: [
 			{
 				token: ReplayToken(
