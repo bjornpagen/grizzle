@@ -5,10 +5,10 @@
  *
  * A shape is a unit Doc of `doc` and its member M0(doc, k0, v0, v1), keyed by (doc, k0), closed or mutable; a
  * definition over M0, the union of M0's (doc, k0, v0) with itself, a count of its rows by (doc, k0) or by `doc`, or M0
- * without the rows its own negation finds at (doc, k0), delivering (doc, v0); two or three derived relations of that one
- * definition, D0, D1 and D2, aliases of one canonical relation (analysis/derived/canonical.ts); and one to four live
- * reads, each of an alias, by `doc` alone, by `doc` and the first field after it, or by `doc` and the last, a count
- * never, so a read may ask for an index past the table's key.
+ * without the rows whose v1 is the k0 of a row of their doc, a negation of M0 at (doc, v1), delivering (doc, v0); two
+ * or three derived relations of that one definition, D0, D1 and D2, aliases of one canonical relation
+ * (analysis/derived/canonical.ts); and one to four live reads, each of an alias, by `doc` alone, by `doc` and the first
+ * field after it, or by `doc` and the last, a count never, so a read may ask for an index past the table's key.
  */
 
 import { defined } from "@bjornpagen/testing/assert"
@@ -114,7 +114,7 @@ const definitionOf = (base: ReturnType<typeof schema>, d: Definition) => {
 			return queryOver(base).rule((r: RuleValue) => {
 				const { m, ruled } = all(r, "m")
 				return ruled
-					.where(r.not(M0, { doc: m["doc"], k0: m["k0"] }))
+					.where(r.not(M0, { doc: m["doc"], k0: m["v1"] }))
 					.find({ doc: m["doc"], v0: m["v0"] })
 			})
 	}

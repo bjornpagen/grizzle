@@ -766,7 +766,27 @@ const extend = (plan: Plan, step: PlanStep): Plan => {
 const integerVariables = (head: ReadonlyArray<Column>): ReadonlyArray<number> =>
 	Arr.flatMap(head, (c, i) => (c.variable !== undefined && c.type === "int4" ? [i] : []))
 
-/** Every step valid after a plan, in a fixed order. */
+/**
+ * Whether a match or a negation of `source` binds `field` to the variable `id`: a negation of the source there beside a
+ * match of it there refuses every fact the match reads, an arm the checker refuses (vacuousArm), so neither a join nor
+ * a negation that would make one is offered.
+ */
+const boundAt = (state: OpenRule, source: SourceName, field: FieldName, id: string): boolean =>
+	Arr.some(
+		[...state.matches, ...Arr.flatMap(state.where, (w) => (w.kind === "absent" ? [w] : []))],
+		(c) => {
+			const bound = c.bindings[field]
+			return (
+				(c.source.kind === "relation" || c.source.kind === "param") &&
+				c.source.name === source &&
+				bound?.kind === "var" &&
+				bound.var === id
+			)
+		}
+	)
+
+/** Every step valid after a plan, in a fixed order: never a negation of a fact a match reads at its own term, nor a
+ * match of a fact a negation refuses. */
 const stepsAfter = (plan: Plan, grammar: Grammar): ReadonlyArray<PlanStep> => {
 	const state = plan.state
 	const columns = columnsOf(state)
@@ -849,23 +869,24 @@ const stepsAfter = (plan: Plan, grammar: Grammar): ReadonlyArray<PlanStep> => {
 		...Arr.flatMap(grammar.sources, (source) =>
 			Arr.flatMap(vars, (column) =>
 				Arr.flatMap(integerFields(source), (field) =>
-					Arr.map(
-						Option.isNone(otherField(source, field))
-							? (["witness"] as const)
-							: (["head", "witness"] as const),
-						(other): PlanStep => ({ op: "join", source, column, field, other })
-					)
+					boundAt(state, source, field, variableAt(state.head, column))
+						? []
+						: Arr.map(
+								Option.isNone(otherField(source, field))
+									? (["witness"] as const)
+									: (["head", "witness"] as const),
+								(other): PlanStep => ({ op: "join", source, column, field, other })
+							)
 				)
 			)
 		),
 		...Arr.flatMap(grammar.sources, (source) =>
 			Arr.flatMap(vars, (column) =>
-				Arr.map(integerFields(source), (field): PlanStep => ({
-					op: "negate",
-					source,
-					column,
-					field
-				}))
+				Arr.flatMap(integerFields(source), (field): ReadonlyArray<PlanStep> =>
+					boundAt(state, source, field, variableAt(state.head, column))
+						? []
+						: [{ op: "negate", source, column, field }]
+				)
 			)
 		),
 		...(allVariables && wholeMatches(state.matches)
@@ -906,8 +927,9 @@ const stepsAfter = (plan: Plan, grammar: Grammar): ReadonlyArray<PlanStep> => {
  * - filter: a head variable equal to the literal 1 or to the parameter p;
  * - project: the head cut to a proper subset of its columns, the empty one included;
  * - join: a match of a source binding one of its fields to a head variable, its other field a fresh head variable or
- *   left unbound, an existential witness;
- * - negate: no fact of a source agrees with a head variable on one of its fields;
+ *   left unbound, an existential witness, never at a field and variable a negation of the source binds;
+ * - negate: no fact of a source agrees with a head variable on one of its fields, never one a match of the source
+ *   binds there, whose every fact the negation would refuse;
  * - count: the head grouped by a subset of its columns, with a count;
  * - take: the first row in the order of the head's first column, completed by the checker;
  * - union: a second arm scanning a relation into the same head, untagged or with a literal tag column telling the arms

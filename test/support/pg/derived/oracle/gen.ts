@@ -319,7 +319,8 @@ export interface AggSketch {
 export interface RuleSketch {
 	readonly matches: ReadonlyArray<MatchSketch>
 	readonly preds: ReadonlyArray<PredSketch>
-	/** A negation: -1 for none, otherwise a source, bound through one variable of a field's kind, never a computed numeric. */
+	/** A negation: -1 for none, otherwise a source, bound through one variable of a field's kind, never a computed numeric,
+	 * that no match of the source binds the field to; none where every such pair is a match's own. */
 	readonly not: number
 	readonly head: ReadonlyArray<number>
 	readonly aggregate: boolean
@@ -701,6 +702,10 @@ const runRule = (
 	const bound = (whole: boolean) => {
 		const vars: Array<Variable> = []
 		const reads = new Set<string>()
+		const occurrences: Array<{
+			readonly source: string
+			readonly bindings: Readonly<Record<string, unknown>>
+		}> = []
 		let cond = false
 		let rule = r
 		for (const [mi, m] of sketch.matches.entries()) {
@@ -735,9 +740,10 @@ const runRule = (
 				bindings[c.name] = minted[c.name]
 				vars.push({ kind: c.kind, type: c.type, term: minted[c.name] })
 			}
+			occurrences.push({ source: source.name, bindings })
 			rule = rule.match(source.value, bindings)
 		}
-		return { vars, reads, rule, cond }
+		return { vars, reads, rule, cond, occurrences }
 	}
 	/** Whether the rule folds: drawn so, or a plain rule with no variable a head may find, which counts instead. */
 	const folds = (vars: ReadonlyArray<Variable>): boolean =>
@@ -758,13 +764,27 @@ const runRule = (
 	let negation = false
 	if (sketch.not >= 0) {
 		const source = pick(sources, sketch.not)
-		const target = Arr.findFirst(
-			source.columns,
-			(c) => c.kind !== "num" && Arr.some(vars, (x) => x.kind === c.kind)
+		/**
+		 * The first field of the negated source and variable of its kind that no match of the source binds the field to:
+		 * a negation at a match's own term refuses every fact the match reads, an arm the checker refuses (vacuousArm).
+		 */
+		const at = Arr.findFirst(
+			Arr.flatMap(source.columns, (c) =>
+				c.kind === "num"
+					? []
+					: Arr.map(
+							Arr.filter(vars, (y) => y.kind === c.kind),
+							(y) => ({ c, y })
+						)
+			),
+			({ c, y }) =>
+				!Arr.some(
+					matched.occurrences,
+					(m) => m.source === source.name && m.bindings[c.name] === y.term
+				)
 		)
-		const x = Option.flatMap(target, (t) => Arr.findFirst(vars, (y) => y.kind === t.kind))
-		if (Option.isSome(target) && Option.isSome(x)) {
-			predicates.push(r.not(source.value, { [target.value.name]: x.value.term }))
+		if (Option.isSome(at)) {
+			predicates.push(r.not(source.value, { [at.value.c.name]: at.value.y.term }))
 			reads.add(source.name)
 			negation = true
 		}

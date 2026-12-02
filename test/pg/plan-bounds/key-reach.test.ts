@@ -64,10 +64,10 @@ export const aReadByAKeyAloneCarriesTheKeyIntoEveryScanThroughEveryDerivation = 
 			},
 			{
 				token: ReplayToken(
-					"test/pg/plan-bounds/key-reach.test.ts#aReadByAKeyAloneCarriesTheKeyIntoEveryScanThroughEveryDerivation:2.1:0.0.0.0.1.0.1.1.0.1.0.0.0.0.0.1.0.0.0.0"
+					"test/pg/plan-bounds/key-reach.test.ts#aReadByAKeyAloneCarriesTheKeyIntoEveryScanThroughEveryDerivation:-:1.0.0.0.0.0.0.0.1.0.0.0.1.1.1.0.1.0.0.0.0.0.0.0.1.0.0.0.0"
 				),
 				reason:
-					"a live derivation with a negation, read at the document a row of Owner names: rule 5b made it the statement's MATERIALIZED CTE, read once per row of Owner, and the key set its read found was dropped (no lookup reads an anti-join), so M0 was scanned with its document unbound, every document's rows (lane REDS7's census of main 29a4d30c)",
+					"a live derivation with a negation, M0 without the rows of M1 at its (doc, k0), read at the document a row of Owner names: rule 5b made it the statement's MATERIALIZED CTE, read once per row of Owner, and the key set its read found was dropped (no lookup reads an anti-join), so M0 was scanned with its document unbound, every document's rows (lane REDS7's census of main 29a4d30c)",
 				since: "2026-11-28"
 			},
 			{

@@ -7,9 +7,9 @@
  * of its own, `k0` and `k1`, holding one or two values, `v0` and `v1`, closed or mutable inside the unit; a member keyed
  * by `doc` and `k0` alone may be a parent, and a later member may hold its `k0` as a reference into it, a containment
  * PostgreSQL states as a foreign key. Above them stand up to two derived relations, each a join of one or two members on
- * `doc` and `k0`, half the time without the rows of a member a negation finds at them, delivering every match's `v0`
- * beside `doc` and `k0` or beside `doc` alone, or a count of the join's rows by `doc` and `k0` or by `doc` alone; or a
- * union of two members' `(doc, k0, v0)`, and half the time an alias of the first, a derived relation of its
+ * `doc` and `k0`, half the time without the rows of another member a negation finds at them, delivering every match's
+ * `v0` beside `doc` and `k0` or beside `doc` alone, or a count of the join's rows by `doc` and `k0` or by `doc` alone;
+ * or a union of two members' `(doc, k0, v0)`, and half the time an alias of the first, a derived relation of its
  * definition. Above those stands, half the time, a derived relation over the first: it read
  * once or joined to itself on `doc` and `k0`, delivering its keys, or counted by `doc`. Half the shapes also hold
  * published content: a sealed unit Pkg of two closed relations keyed by `(pkg, item)`, the publication fact F, the
@@ -48,9 +48,10 @@ interface MemberSketch {
 
 /**
  * A derived relation over the members (level 1): a join of members on `doc` and `k0`, without the rows of the member
- * `without` finds at them where it names one, delivering each match's `v0` beside `doc` and `k0` (`whole`) or beside
- * `doc` alone (`values`), a count of its rows by `doc` and `k0` (`byKey`) or by `doc` alone (`byDoc`); or a union of
- * two members' `(doc, k0, v0)`. Over the first of them (level 2), `over`: it read once or `twice`, joined to itself on
+ * `without` finds at them where it names one, never a member the join matches, every fact of which a negation at the
+ * match's own `doc` and `k0` refuses (vacuousArm): the drawn member, or the next the join does not match, or none;
+ * delivering each match's `v0` beside `doc` and `k0` (`whole`) or beside `doc` alone (`values`), a count of its rows by
+ * `doc` and `k0` (`byKey`) or by `doc` alone (`byDoc`); or a union of two members' `(doc, k0, v0)`. Over the first of them (level 2), `over`: it read once or `twice`, joined to itself on
  * `doc` and `k0`, delivering its keys, or counted by `doc` (`byDoc`).
  */
 type DerivedSketch =
@@ -120,15 +121,24 @@ const derivedGen =
 			weighted<DerivedSketch>([
 				[
 					3,
-					() => ({
-						kind: "join",
-						members:
+					() => {
+						const members: Arr.NonEmptyReadonlyArray<number> =
 							count > 1 && source.draw(boolean)
 								? [source.draw(member), source.draw(member)]
-								: [source.draw(member)],
-						without: source.draw(boolean) ? Option.some(source.draw(member)) : Option.none(),
-						head: source.draw(element(["whole", "values", "byKey", "byDoc"] as const))
-					})
+								: [source.draw(member)]
+						/** The first member at or after the drawn one, cyclically, that the join does not match. */
+						const unmatched = (at: number): Option.Option<number> =>
+							Arr.findFirst(
+								Arr.map(Arr.range(0, count - 1), (i) => (at + i) % count),
+								(i) => !members.includes(i)
+							)
+						return {
+							kind: "join",
+							members,
+							without: source.draw(boolean) ? unmatched(source.draw(member)) : Option.none(),
+							head: source.draw(element(["whole", "values", "byKey", "byDoc"] as const))
+						}
+					}
 				],
 				[1, () => ({ kind: "union", members: [source.draw(member), source.draw(member)] })]
 			])

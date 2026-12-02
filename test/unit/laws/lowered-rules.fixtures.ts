@@ -289,6 +289,11 @@ const literalOf = (target: Target, field: number): number =>
 	100 + 10 * TARGETS.indexOf(target) + field
 /** The literal a condition fixes a fixed variable to. */
 const fixedLiteral = (name: number): number => 7 + name
+/**
+ * The literal the negation binds R1's a to, beside k at the first head term's variable: one no match binds, so the
+ * negation is never of the facts a match of R1 reads at its own terms, an arm the checker refuses (vacuousArm).
+ */
+const negatedLiteral = 6
 
 const fieldAt = (target: Target, at: number): string =>
 	defined(FIELDS[target][at], "a binding names a field of its relation")
@@ -408,7 +413,13 @@ const definitionOf = (c: LoweringCase) => {
 	}))
 	const broken: ReadonlyArray<ExprDesc> =
 		c.breaks === "a negation"
-			? [{ kind: "absent", source: relationSource("R1"), bindings: { k: varRef(headVar(0)) } }]
+			? [
+					{
+						kind: "absent",
+						source: relationSource("R1"),
+						bindings: { a: literal(negatedLiteral), k: varRef(headVar(0)) }
+					}
+				]
 			: c.breaks === "a condition no equality with a literal"
 				? [compare("lt", varRef(headVar(0)), literal(5))]
 				: c.breaks === "a head variable fixed to a literal"

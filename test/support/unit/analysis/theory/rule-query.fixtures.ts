@@ -67,7 +67,11 @@ const bounds = ["variable", "literal"] as const
 /** The Mark row a definition joins: none, or one binding its id and on each by a variable or a literal. */
 type Joined = "none" | { readonly id: Bound; readonly on: Bound }
 
-/** The Mark row a definition negates: none, one of the item, or one of the item whose on is a literal. */
+/**
+ * The Mark row a definition negates: none, one of the item, or one of the item whose on is a literal, 2, which a joined
+ * Mark's literal on, 1, is not. One of the item alone is drawn only beside no joined Mark: beside one, which binds the
+ * item too, it negates the very fact the join reads, an arm the checker refuses (vacuousArm).
+ */
 type Negated = "none" | "item" | "literal"
 
 /** How the rule reads the derived relation: itself, or through Item's semijoin with it on id, bound so. */
@@ -83,18 +87,24 @@ interface RuleCase {
 	readonly rule: Kind
 }
 
-export const ruleCase: Gen<RuleCase> = (s) => ({
-	kind: s.draw(element(bounds)),
-	joined: s.draw(
+export const ruleCase: Gen<RuleCase> = (s) => {
+	const kind = s.draw(element(bounds))
+	const joined = s.draw(
 		element<Joined>([
 			"none",
 			...Arr.flatMap(bounds, (id) => Arr.map(bounds, (on): Joined => ({ id, on })))
 		])
-	),
-	negated: s.draw(element(["none", "item", "literal"] as const)),
-	read: s.draw(element(["itself", ...bounds] as const)),
-	rule: s.draw(element(["into", "out of", "check", "check named as Item's"] as const))
-})
+	)
+	return {
+		kind,
+		joined,
+		negated: s.draw(
+			element<Negated>(joined === "none" ? ["none", "item", "literal"] : ["none", "literal"])
+		),
+		read: s.draw(element(["itself", ...bounds] as const)),
+		rule: s.draw(element(["into", "out of", "check", "check named as Item's"] as const))
+	}
+}
 
 const Item = relation("Item", { id: int4, kind: int4 }, ["id"])
 
@@ -131,7 +141,7 @@ export const schemaOf = (c: RuleCase) => {
 				c.negated === "none"
 					? joined
 					: joined.where(
-							c.negated === "literal" ? r.not(Mark, { item: id, on: 1 }) : r.not(Mark, { item: id })
+							c.negated === "literal" ? r.not(Mark, { item: id, on: 2 }) : r.not(Mark, { item: id })
 						)
 			return negated.find({ id })
 		})

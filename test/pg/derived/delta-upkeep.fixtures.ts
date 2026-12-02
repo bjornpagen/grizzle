@@ -55,6 +55,21 @@ const holderNames = [
 ] as const satisfies ReadonlyArray<Holder>
 
 /**
+ * The holder a negation beside an occurrence of `held` reads, drawn as `drawn`: the drawn holder, or the next after it
+ * where it is `held`, since a negation of the occurrence's own holder at its own terms refuses every fact the
+ * occurrence reads, an arm the checker refuses (vacuousArm).
+ */
+const apart = (held: Holder, drawn: Holder): Holder => (drawn === held ? nextHolder[drawn] : drawn)
+
+/** Each holder's next in `holderNames`, cyclically. */
+const nextHolder: Readonly<Record<Holder, Holder>> = {
+	Visit: "Suspension",
+	Suspension: "Presented",
+	Presented: "End",
+	End: "Visit"
+}
+
+/**
  * How a drawn rule joins its two occurrences, each read at the sitting (child, stage), their unit:
  *
  * - `key`: at the candidate session k too, each occurrence's own key or a prefix of it;
@@ -69,7 +84,8 @@ const holderNames = [
 const joins = ["key", "next", "sitting", "later", "single", "unless"] as const
 export type Join = (typeof joins)[number]
 
-/** A drawn rule: its two occurrences' holders, how they join, and the literal of the fact's `strict`. */
+/** A drawn rule: its two occurrences' holders, the second another than the first where it is negated (`unless`), how
+ * they join, and the literal of the fact's `strict`. */
 export interface RuleSketch {
 	readonly first: Holder
 	readonly second: Holder
@@ -79,9 +95,9 @@ export interface RuleSketch {
 
 /**
  * A drawn rule of Standing, AssignmentStatus's shape in the box's terms: one occurrence of a holder, every field of it
- * the fact's, read at its key from the fact, beside negations of holders at the occurrence's candidate session or at its
- * sitting, its fact tagged by the rule's literal `tag`, so two rules of one tag derive one fact twice where their rows
- * agree.
+ * the fact's, read at its key from the fact, beside negations of other holders at the occurrence's candidate session or
+ * at its sitting, its fact tagged by the rule's literal `tag`, so two rules of one tag derive one fact twice where their
+ * rows agree.
  */
 export interface StandingSketch {
 	readonly holder: Holder
@@ -144,12 +160,17 @@ export interface Row {
 	readonly at: number
 }
 
-const ruleGen: Gen<RuleSketch> = (s) => ({
-	first: s.draw(element(holderNames)),
-	second: s.draw(element(holderNames)),
-	join: s.draw(element(joins)),
-	strict: s.draw(int(0, 1)) === 1
-})
+const ruleGen: Gen<RuleSketch> = (s) => {
+	const first = s.draw(element(holderNames))
+	const second = s.draw(element(holderNames))
+	const join = s.draw(element(joins))
+	return {
+		first,
+		second: join === "unless" ? apart(first, second) : second,
+		join,
+		strict: s.draw(int(0, 1)) === 1
+	}
+}
 
 const rowGen: Gen<Row> = (s) => ({
 	into: s.draw(element(holderNames)),
@@ -159,19 +180,22 @@ const rowGen: Gen<Row> = (s) => ({
 	at: s.draw(int(0, 3))
 })
 
-const standingGen: Gen<StandingSketch> = (s) => ({
-	holder: s.draw(element(holderNames)),
-	unless: s.draw(
-		array(
-			(t) => ({
-				holder: t.draw(element(holderNames)),
-				at: t.draw(element(["session", "sitting"] as const))
-			}),
-			{ min: 0, max: 2 }
-		)
-	),
-	tag: s.draw(int(0, 1))
-})
+const standingGen: Gen<StandingSketch> = (s) => {
+	const holder = s.draw(element(holderNames))
+	return {
+		holder,
+		unless: s.draw(
+			array(
+				(t) => ({
+					holder: apart(holder, t.draw(element(holderNames))),
+					at: t.draw(element(["session", "sitting"] as const))
+				}),
+				{ min: 0, max: 2 }
+			)
+		),
+		tag: s.draw(int(0, 1))
+	}
+}
 
 /** A write of a data step, or of a writer of open holders: any write. */
 const anyWriteGen: Gen<StepWrite> = (t) => {
