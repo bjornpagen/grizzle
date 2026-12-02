@@ -28,8 +28,11 @@ export {
 	snapshotSeal
 } from "#compiler/deploy/snapshot/read.ts"
 export {
+	type DecodedSnapshot,
+	decodedSnapshot,
 	installedRoles,
 	type InstalledIndexes,
+	servedAt,
 	servedSnapshot,
 	snapshotIndexes,
 	snapshotResolver,

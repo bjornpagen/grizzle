@@ -42,9 +42,11 @@ import {
 } from "#compiler/plan/migration.ts"
 import type { RoleReads } from "#compiler/plan/read.ts"
 import {
+	type DecodedSnapshot,
+	decodedSnapshot,
 	installedRoles,
 	type ServedSnapshot,
-	servedSnapshot,
+	servedAt,
 	snapshotResolver,
 	type UncoveredRead,
 	type UninstalledRole
@@ -132,16 +134,16 @@ export const atRole = (refused: ChangeRefused): ServedRefusal => ({
 })
 
 /**
- * What an application's DbLayer reads of `snapshot`, the JSON value of the snapshot.json beside `login`'s served file,
- * at the level `login` is over (deploy/snapshot/served.ts servedSnapshot), decoded once; one that does not decode is
+ * What an application's DbLayer reads of `snapshot`, the snapshot.json beside `login`'s served file decoded once
+ * (deploy/snapshot/served.ts decodedSnapshot), at the level `login` is over (servedAt); one that does not read there is
  * refused at the login.
  */
 const servedOf = (
 	login: ServedInput,
-	snapshot: unknown
+	snapshot: DecodedSnapshot
 ): Effect.Effect<ServedSnapshot, ServedRefusal> =>
 	Effect.mapError(
-		fromEngine(servedSnapshot(snapshot, levelChain(login.login.base.desc).length - 1)),
+		fromEngine(servedAt(snapshot, levelChain(login.login.base.desc).length - 1)),
 		atLogin
 	)
 
@@ -243,14 +245,14 @@ export const servedEntryOf = Effect.fn("servedEntryOf")(function* (compiled: Com
 })
 
 /**
- * The served file of `login` under `snapshot`, the JSON value of the snapshot.json beside it, compiled over its base's
+ * The served file of `login` under `snapshot`, the snapshot.json beside it decoded once (servedOf), compiled over its base's
  * artifacts `artifacts`, its ChangeSets as `changes` compiled and ranked them over those artifacts, its reads as `reads`
  * compiled them for each role, and its read programs' footprints as
  * `footprints` read them (compileServed, then `servedEntryOf`).
  */
 export const servedEntry = (
 	login: ServedInput,
-	snapshot: unknown,
+	snapshot: DecodedSnapshot,
 	artifacts: InstalledArtifacts,
 	changes: ReadonlyMap<string, ServableRole<InstalledSource>>,
 	reads: ReadonlyMap<string, RoleReads>,
@@ -282,7 +284,8 @@ export const snapshotCompiled = Effect.fn("snapshotCompiled")(function* (
 	snapshot: unknown,
 	clock: ClockSource
 ): Effect.fn.Return<SnapshotCompiled, ServedRefusal> {
-	const served = yield* servedOf(login, snapshot)
+	const decoded = yield* Effect.mapError(fromEngine(decodedSnapshot(snapshot)), atLogin)
+	const served = yield* servedOf(login, decoded)
 	const base = login.owned.base
 	const reach = yield* Effect.mapError(workloadReach(login.login, login.owned), atRole)
 	const artifacts = yield* Effect.mapError(

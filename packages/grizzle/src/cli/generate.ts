@@ -107,6 +107,8 @@ import {
 } from "#compiler/plan/migration.ts"
 import type { RoleReads } from "#compiler/plan/read.ts"
 import {
+	type DecodedSnapshot,
+	decodedSnapshot,
 	type DeploySnapshot,
 	derivedHolds,
 	installationsOf,
@@ -941,13 +943,16 @@ const stagedOver =
 	}
 
 /**
- * The JSON value of the snapshot.json text a draft lays out (writeRuntimeSnapshot), as an application's import of the
- * file yields it: what every login's served file compiles under. The text is held no longer than its read.
+ * The snapshot.json text a draft lays out (writeRuntimeSnapshot), as an application's import of the file yields it,
+ * decoded once (deploy/snapshot/served.ts decodedSnapshot): what every login's served file compiles under, each at its
+ * own level. The text is held no longer than its read. The draft writes the text in this grizzle's format with every
+ * derived fact the decode reads, so a text that does not read as JSON, or a value that does not decode, is an internal
+ * compiler error.
  */
-const runtimeSnapshotValue = (
+const runtimeSnapshot = (
 	schema: CompiledSchema,
 	draft: DraftSnapshot
-): Effect.Effect<unknown, CliError> =>
+): Effect.Effect<DecodedSnapshot, CliError> =>
 	Effect.mapBoth(fromEngine(writeRuntimeSnapshot(draft.snapshot, draft.derived)), {
 		onFailure: draftRefused(schema.declared, "draft"),
 		onSuccess: (text) => {
@@ -955,13 +960,18 @@ const runtimeSnapshotValue = (
 			if (!read.ok) {
 				defect(`the snapshot.json a draft lays out reads as JSON: ${read.error.expected}`)
 			}
-			return read.value
+			const decoded = decodedSnapshot(read.value)
+			if (!decoded.ok) {
+				defect(`the snapshot.json a draft lays out decodes as served: ${decoded.error.message}`)
+			}
+			return decoded.value
 		}
 	})
 
 /**
  * Each login's served file, in configured order, handed to `sink` as it is compiled: its workload compiled under the
- * snapshot.json text the draft lays out, the draft's (adapter/served/compile.ts servedEntry), over the artifacts
+ * snapshot.json text the draft lays out, decoded once for every login (runtimeSnapshot, adapter/served/compile.ts
+ * servedEntry), over the artifacts
  * `served` holds for it, its ChangeSets and its reads as the draft's workload plan compiled them (PlannedLogin), each
  * read's served form projected from that one compile, advised by the indexes the snapshot records: a login over the
  * schema's own level over the installation's artifacts, and one over a level below, whose ownership is its own
@@ -1001,7 +1011,7 @@ const servedEntries = Effect.fn("eachServedFile")(function* <A, E, R>(
 	if (served.kind === "noLogin") {
 		return []
 	}
-	const snapshot = yield* runtimeSnapshotValue(schema, draft)
+	const snapshot = yield* runtimeSnapshot(schema, draft)
 	return yield* Effect.forEach(schema.logins, (login) => {
 		const planned = served.logins.get(login.owned.name)
 		if (planned === undefined) {

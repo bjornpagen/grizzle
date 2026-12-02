@@ -160,22 +160,24 @@ const servedDerived = (recorded: unknown): Result.Result<SnapshotDerived, Compil
 }
 
 /**
- * The snapshot an application's DbLayer serves over its level `level` (its base's, the last of the base's own levels),
- * from the JSON value an import of snapshot.json yields, refused unless it records this grizzle's format
+ * A snapshot.json decoded once, whatever level is served over it: refused unless it records this grizzle's format
  * (core/format.ts artifactFormat), then trusted as the snapshot `grizzle generate` wrote, whose content is verified
- * where it is drafted, checked and migrated from (readSnapshot): its recorded fingerprint; every level's
- * schema and recorded fingerprint, and the laws of each level above `level`, their canonical tags revived (`fromJson`);
- * its constraint-to-law map and its rosters' codes, revived; and the installation's derived runtime facts
- * (SnapshotDerived), each closed relation's constants as readers address them, the foreign key graph's cycles and the
- * installed tables and their indexes. Every member it reads is revived (`revived`), none read as its JSON form: a
- * closed relation's key cells are a bigint. Nothing else of it is read: the laws of `level` and
- * the levels below it are the layer's own artifacts', and manifest.json, the rest of the snapshot, is generate's,
- * check's, drift's and migrate's.
+ * where it is drafted, checked and migrated from (readSnapshot): its recorded fingerprint; every level's schema and
+ * recorded fingerprint; its constraint-to-law map and its rosters' codes, revived; and the installation's derived
+ * runtime facts (SnapshotDerived), each closed relation's constants as readers address them, the foreign key graph's
+ * cycles and the installed tables and their indexes. Each level's laws stay as recorded, revived only for a level
+ * served below it (servedAt). Every member it reads is revived (`revived`), none read as its JSON form: a closed
+ * relation's key cells are a bigint. Nothing else of it is read: manifest.json, the rest of the snapshot, is
+ * generate's, check's, drift's and migrate's. generate decodes the snapshot its draft lays out once and serves each
+ * of its logins over it, each at its own level, so no login decodes it again.
  */
-export const servedSnapshot = (
-	json: unknown,
-	level: number
-): Result.Result<ServedSnapshot, CompileError> => {
+export interface DecodedSnapshot extends Omit<ServedSnapshot, "above"> {
+	/** Every level as recorded, root first: its name and laws, revived where a level below it is served. */
+	readonly levels: ReadonlyArray<LevelJson>
+}
+
+/** `json`, the JSON value an import of snapshot.json yields, decoded once (DecodedSnapshot). */
+export const decodedSnapshot = (json: unknown): Result.Result<DecodedSnapshot, CompileError> => {
 	if (!isRecord(json)) {
 		return Result.err(malformedArtifact("snapshot", [], "a snapshot.json's JSON form, a record"))
 	}
@@ -186,22 +188,6 @@ export const servedSnapshot = (
 	const derived = servedDerived(served.derived)
 	if (!derived.ok) {
 		return derived
-	}
-	const above: Array<{ readonly name: string; readonly laws: ReadonlyArray<DescribedLaw> }> = []
-	const first = level + 1
-	for (const [i, l] of served.levels.slice(first).entries()) {
-		const laws = revived(l.laws, ["levels", first + i, "laws"])
-		if (!laws.ok) {
-			return laws
-		}
-		const name = revived(l.name, ["levels", first + i, "name"])
-		if (!name.ok) {
-			return name
-		}
-		above.push({
-			name: trusted<string>(name.value),
-			laws: trusted<ReadonlyArray<DescribedLaw>>(laws.value)
-		})
 	}
 	const heads = revived(
 		{
@@ -236,12 +222,58 @@ export const servedSnapshot = (
 		fingerprint: head.fingerprint,
 		schemas: head.levels.map((l) => l.schema),
 		fingerprints: head.levels.map((l) => l.fingerprint),
-		above,
+		levels: served.levels,
 		constraintToLaw: trusted<ConstraintLaws>(constraintToLaw.value),
 		codes: rosterCodebook(rosters),
 		derived: derived.value
 	})
 }
+
+/**
+ * The snapshot a layer serves over its level `level` (its base's, the last of the base's own levels), read off the
+ * snapshot `decoded`: its members, with the laws of each level above `level`, their canonical tags revived
+ * (`fromJson`). The laws of `level` and the levels below it are the layer's own artifacts'.
+ */
+export const servedAt = (
+	decoded: DecodedSnapshot,
+	level: number
+): Result.Result<ServedSnapshot, CompileError> => {
+	const above: Array<{ readonly name: string; readonly laws: ReadonlyArray<DescribedLaw> }> = []
+	const first = level + 1
+	for (const [i, l] of decoded.levels.slice(first).entries()) {
+		const laws = revived(l.laws, ["levels", first + i, "laws"])
+		if (!laws.ok) {
+			return laws
+		}
+		const name = revived(l.name, ["levels", first + i, "name"])
+		if (!name.ok) {
+			return name
+		}
+		above.push({
+			name: trusted<string>(name.value),
+			laws: trusted<ReadonlyArray<DescribedLaw>>(laws.value)
+		})
+	}
+	return Result.ok({
+		fingerprint: decoded.fingerprint,
+		schemas: decoded.schemas,
+		fingerprints: decoded.fingerprints,
+		above,
+		constraintToLaw: decoded.constraintToLaw,
+		codes: decoded.codes,
+		derived: decoded.derived
+	})
+}
+
+/**
+ * The snapshot an application's DbLayer serves over its level `level`, from the JSON value an import of snapshot.json
+ * yields: the snapshot decoded (decodedSnapshot), then read at `level` (servedAt).
+ */
+export const servedSnapshot = (
+	json: unknown,
+	level: number
+): Result.Result<ServedSnapshot, CompileError> =>
+	Result.flatMap(decodedSnapshot(json), (decoded) => servedAt(decoded, level))
 
 /**
  * Each index the installation holds, its key columns and its reasons (SnapshotIndex), by the declared name of the

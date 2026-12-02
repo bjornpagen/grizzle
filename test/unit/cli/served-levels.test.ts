@@ -256,3 +256,74 @@ export const aDraftCollectsItsInstallationsArtifactObjectsOnceHoweverManyLevelsB
 		]
 	})
 
+/** The calls the served files' decode of the draft's snapshot is counted by (deploy/snapshot/served.ts decodedSnapshot). */
+const decodeWork = Object.freeze({
+	decodes: { file: "packages/engine/src/deploy/snapshot/served.ts", name: "decodedSnapshot" }
+})
+
+/**
+ * The served files decode the snapshot.json their draft lays out once, however many logins compile under it, each at
+ * its own level (cli/generate.ts runtimeSnapshot, adapter/served/compile.ts servedOf): the decode reads the
+ * installation's derived facts whole (deploy/snapshot/served.ts servedDerived), which no level changes, where each login
+ * decoded the snapshot again (metis's suite: 0.5 to 0.9 s a decode of its 30 MB snapshot.json, for each of its 29
+ * logins). A draft with a login over Work beside the one over Reports decodes it once.
+ */
+export const theServedFilesDecodeTheirDraftsSnapshotOnceHoweverManyLoginsCompileUnderIt =
+	property.explore(caseGen, {
+		needs: {},
+		situations: [
+			"a ChangeSet over the level below",
+			"a ChangeSet over the configured level"
+		] satisfies ReadonlyArray<Reached<Feature>>,
+		check: (_, notes: CaseOf<Feature>) => (c) =>
+			Effect.gen(function* () {
+				notes.note("a ChangeSet over the level below")
+				if (c.above.length > 0) {
+					notes.note("a ChangeSet over the configured level")
+				}
+				const writer = workWriter()
+				const reporter = reportsWriter()
+				const below = login(Work, "app", [writer], {
+					workload: [workload(writer, programsOf(c.below, writer))]
+				})
+				const above = login(Reports, "reports", [reporter], {
+					workload: [workload(reporter, { ...programsOf(c.above, reporter), counts })]
+				})
+				const { configured, compiled } = yield* compiledOver(
+					defineConfig({
+						installations: () => Promise.resolve({ schemas: [Reports], logins: [below, above] }),
+						migrations: "migrations",
+						rolePrefixBytes: 0,
+						connection: Effect.succeed(offlineOwner)
+					})
+				)
+				const draft = yield* draftSchema(
+					compiled,
+					emptySnapshot({ schemaName: configured.declared, schema: configured.ident }),
+					[],
+					noDeclarations,
+					silentPhases
+				)
+				const [entries, work] = yield* callCounts(
+					eachServedFile(compiled, draft, draft.served, silentPhases, Effect.succeed),
+					decodeWork
+				)
+				assert.equal(entries.length, 2, "a served file for each login")
+				assert.equal(work.decodes, 1, "the draft's snapshot is decoded once for both logins")
+			}),
+		oracle: {
+			kind: "specification",
+			name: "the served files' decodes of their draft's snapshot, counted (kernel/calls.ts callCounts): one for two logins"
+		},
+		budget: { floor: 4, steered: 0 },
+		kept: [],
+		kills: [
+			{
+				file: "packages/grizzle/src/cli/generate.ts",
+				original: "\t\tconst planned = served.logins.get(login.owned.name)\n",
+				replacement:
+					"\t\tEffect.runSync(Effect.orDie(runtimeSnapshot(schema, draft)))\n\t\tconst planned = served.logins.get(login.owned.name)\n",
+				why: "Each login decodes the draft's snapshot again, as each login's servedEntry decoded it from its JSON value."
+			}
+		]
+	})
