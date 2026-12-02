@@ -445,11 +445,11 @@ const fixedBuiltins: ReadonlySet<string> = new Set([
 ])
 
 /** What a migration's statements know of the installation, before and after: each table's indexes, which relations
- * hold a TOAST table, each view's and function's names, each table's triggers' functions and the tables its foreign
- * keys join, each domain's base and the tables whose columns it types, each table's constraints, policies and
- * defaults, each publication's tables. Built once from every statement the previous and the target installation
- * hold (lockCatalog), and grown by the statements of the transaction as they are counted (learn), what each removes
- * taken once it is (settle). */
+ * hold a TOAST table, each view's, stored table's and function's names, each table's triggers' functions and the
+ * tables its foreign keys join, each domain's base and the tables whose columns it types, each table's constraints,
+ * policies and defaults, each publication's tables. Built once from every statement the previous and the target
+ * installation hold (lockCatalog), and grown by the statements of the transaction as they are counted (learn), what
+ * each removes taken once it is (settle). */
 export interface LockCatalog {
 	/**
 	 * Each table's indexes standing, by name, each with the columns it reads: its key columns, its key expressions' and
@@ -459,7 +459,15 @@ export interface LockCatalog {
 	 */
 	readonly indexes: Map<string, Map<string, ReadonlySet<string>>>
 	readonly toasted: Set<string>
+	/** Each view's query: what a query that reads the view runs, the rewriter putting it in the view's place
+	 * (rewriteHandler.c ApplyRetrieveRule), and the rule its drop deletes. */
 	readonly views: Map<string, Names>
+	/**
+	 * Each stored table's definition (CreateStoredTable), whose columns are of the types its query delivers, as a
+	 * view's are: a table of rows of its own, which a query reads as it reads any table, its definition never run in its
+	 * place, and which holds no rule.
+	 */
+	readonly stored: Map<string, Names>
 	readonly bodies: Map<string, Names>
 	readonly triggers: Map<string, Set<string>>
 	readonly triggerNames: Map<string, Set<string>>
@@ -493,6 +501,7 @@ const emptyCatalog = (): LockCatalog => ({
 	indexes: new Map(),
 	toasted: new Set(),
 	views: new Map(),
+	stored: new Map(),
 	bodies: new Map(),
 	triggers: new Map(),
 	triggerNames: new Map(),
@@ -729,7 +738,7 @@ const learn = (catalogOf: LockCatalog, s: SqlStatement | RecordedStatement): voi
 		case "createStoredTable": {
 			const key = relationKey(catalogOf, s.name)
 			catalogOf.toasted.add(key)
-			catalogOf.views.set(key, queryNames(s.query))
+			catalogOf.stored.set(key, queryNames(s.query))
 			return
 		}
 		case "createView":
@@ -958,6 +967,7 @@ const renamedRelation = (catalogOf: LockCatalog, from: ObjectName, to: ObjectNam
 	}
 	copy(catalogOf.indexes, (v) => new Map(v))
 	copy(catalogOf.views, (v) => v)
+	copy(catalogOf.stored, (v) => v)
 	copy(catalogOf.triggers, (v) => new Set(v))
 	copy(catalogOf.triggerNames, (v) => new Set(v))
 	copy(catalogOf.constraintTriggers, (v) => new Set(v))
@@ -1167,9 +1177,27 @@ class Locks {
 	}
 
 	/**
+	 * A stored table, which CREATE TABLE AS … WITH NO DATA defines from its query's target list, neither rewriting,
+	 * planning nor running the query, nor storing it (createas.c ExecCreateTableAs, create_ctas_nodata): the table
+	 * created, each relation the query names, which its parse opens, and the types its columns record a dependency on,
+	 * as a view's do: each type the query names and each column type of what it reads.
+	 */
+	storedTable(name: ObjectName, read: Names): void {
+		this.created(name, true)
+		this.names(read, "parsed")
+		for (const t of read.types) {
+			this.add([typeOf(t)])
+		}
+		for (const t of read.arrays) {
+			this.add([target("arrayType", named(t))])
+		}
+		this.viewColumnTypes(read.reads, new Set())
+	}
+
+	/**
 	 * The types of the columns of what a view reads, each of its own columns typed by one of them, which its row type's
 	 * attributes record a dependency on (heap.c AddNewAttributeTuples): every column type of each relation it reads, a
-	 * view's through what it reads in turn.
+	 * view's and a stored table's through what its definition reads in turn.
 	 */
 	viewColumnTypes(reads: ReadonlyArray<ObjectName>, seen: Set<string>): void {
 		for (const r of reads) {
@@ -1181,9 +1209,9 @@ class Locks {
 			for (const t of this.#catalog.columnTypes.get(key)?.values() ?? []) {
 				this.type(t)
 			}
-			const view = this.#catalog.views.get(key)
-			if (view !== undefined) {
-				this.viewColumnTypes(view.reads, seen)
+			const definition = this.#catalog.views.get(key) ?? this.#catalog.stored.get(key)
+			if (definition !== undefined) {
+				this.viewColumnTypes(definition.reads, seen)
 			}
 		}
 	}
@@ -1195,7 +1223,8 @@ class Locks {
 		}
 	}
 
-	/** A relation a query reads: it and its indexes, and a view's own reads. */
+	/** A relation a query reads: it and its indexes, and a view's own reads, which the rewriter runs in its place; a
+	 * stored table's definition never is (LockCatalog stored). */
 	read(name: ObjectName): void {
 		const key = named(name)
 		this.add([relation(name)])
@@ -1239,10 +1268,13 @@ class Locks {
 
 	/**
 	 * What a statement's expressions, query or body name: `run`, a query planned and run, each relation it reads or
-	 * writes with its indexes and every function it calls run; or `stored`, an expression stored in the catalog, each
-	 * object it names locked as a dependency, its relations parsed (parse_relation.c parserOpenTable) and no index.
+	 * writes with its indexes and every function it calls run; `stored`, an expression stored in the catalog, each
+	 * object it names locked as a dependency, its relations parsed (parse_relation.c parserOpenTable) and no index; or
+	 * `parsed`, a query parsed alone, neither planned nor stored (createas.c create_ctas_nodata), each relation it names
+	 * opened by its parse and nothing else it names, no index, function, operator or type: the parser locks none, and
+	 * no dependency of the query is recorded.
 	 */
-	names(n: Names, how: "run" | "stored"): void {
+	names(n: Names, how: "run" | "stored" | "parsed"): void {
 		switch (how) {
 			case "stored":
 				for (const t of n.types) {
@@ -1259,6 +1291,11 @@ class Locks {
 				}
 				for (const f of n.functions) {
 					this.add([functionOf(f)])
+				}
+				return
+			case "parsed":
+				for (const r of [...n.reads, ...n.writes]) {
+					this.add([relation(r)])
 				}
 				return
 			case "run":
@@ -1523,15 +1560,16 @@ class Locks {
 
 	/**
 	 * What validating a domain's constraint locks (typecmds.c validateDomainCheckConstraint over get_rels_with_domain):
-	 * the domain's array type, and every relation a column of the domain types, a view's among them, with the row type and
-	 * array type of each, which a value of the domain may be stored inside (find_composite_type_dependencies).
+	 * the domain's array type, and every relation a column of the domain types, a view's or a stored table's among them,
+	 * with the row type and array type of each, which a value of the domain may be stored inside
+	 * (find_composite_type_dependencies).
 	 */
 	domainTables(domain: ObjectName): void {
 		this.add([target("arrayType", named(domain))])
 		const tables = this.#catalog.domainColumns.get(named(domain)) ?? new Set<string>()
 		const typed = (key: string): boolean => tables.has(key)
-		const viewed = [...this.#catalog.views].flatMap(([key, view]) =>
-			view.reads.some((r) => typed(named(r))) ? [key] : []
+		const viewed = [...this.#catalog.views, ...this.#catalog.stored].flatMap(([key, definition]) =>
+			definition.reads.some((r) => typed(named(r))) ? [key] : []
 		)
 		for (const t of [...tables, ...viewed]) {
 			const name = this.#catalog.names.get(t)
@@ -1888,9 +1926,11 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 			locks.dropped([relation(s.name)])
 			return
 		case "createStoredTable":
+			locks.storedTable(s.name, queryNames(s.query))
+			return
 		case "createView": {
 			const read = queryNames(s.query)
-			locks.created(s.name, s.kind === "createStoredTable")
+			locks.created(s.name, false)
 			locks.names(read, "stored")
 			locks.viewColumnTypes(read.reads, new Set())
 			locks.add(toastedCatalog("pg_rewrite"))
