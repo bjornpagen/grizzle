@@ -1,7 +1,7 @@
 /**
  * The public differential's ordered sketch (test/support/oracle/public/generate.ts orderedCaseSketchGen), the case a
  * suite aims at to reach a paged member or an ordered read's texts (unit/http/routes.test.ts, unit/live/routes.test.ts):
- * its contract, held directly rather than through the suites that aim at it, is that every query read it resolves to is
+ * its promise, held directly rather than through the suites that aim at it, is that every query read it resolves to is
  * delivered in order wherever its head has a column to order by, and as a set only where it has none, by construction
  * (its swarm holds "ordered" at full weight), never by a draw.
  *

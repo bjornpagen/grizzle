@@ -182,9 +182,9 @@ const digestOf = (first: Uint8Array | undefined, message: Uint8Array): Uint8Arra
 	tail[rest] = 0x80
 	const tailView = new DataView(tail.buffer)
 	const hashed = message.length + (first === undefined ? 0 : block.bytes)
-	const wordSpan = 2 ** 29
-	tailView.setUint32(tail.length - 8, Math.floor(hashed / wordSpan))
-	tailView.setUint32(tail.length - 4, (hashed % wordSpan) * 8)
+	const highWordBytes = 2 ** 29
+	tailView.setUint32(tail.length - 8, Math.floor(hashed / highWordBytes))
+	tailView.setUint32(tail.length - 4, (hashed % highWordBytes) * 8)
 	for (let at = 0; at < tail.length; at += block.bytes) {
 		compress(hash, schedule, tailView, at)
 	}

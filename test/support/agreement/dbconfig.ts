@@ -43,7 +43,7 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  *   (a CA beside a Unix socket, a directory beside a network host). Each call stands on one line, so its refusal is the
  *   line's, wherever the checker reports it.
  * - The channels the reader cannot see, each a type-only domain stated with its reason (typeOnly): a password is a
- *   Redacted or an Effect yielding one that fails only with CredentialError and needs no service; verify fails only
+ *   function of the role whose Effect yields a Redacted, fails only with CredentialError and needs no service; verify fails only
  *   with TokenRefused; and the driver's Client has pipeline mode, which every flight's one round trip needs. Over every
  *   combination of a transport, a password or none, a verify and a driver, the reader admits each config but one
  *   missing the verify a login reading a context needs, a network transport's without a password, and a Unix socket's
@@ -128,12 +128,13 @@ const foreignSettings = (kind: Kind): ReadonlyArray<string> =>
 	)
 
 /**
- * A password as a config states it: a Redacted, an Effect of one by its error and service channels, plain text, which
- * neither admits, or none.
+ * A password as a config states it: a function of the role, by its Effect's error and service channels; a bare Redacted,
+ * a bare Effect of one and plain text, which neither admits; or none.
  */
-type Password = "redacted" | "credential" | "otherFailure" | "service" | "text" | "none"
+type Password = "redacted" | "effect" | "credential" | "otherFailure" | "service" | "text" | "none"
 const passwords: Arr.NonEmptyReadonlyArray<Password> = [
 	"redacted",
+	"effect",
 	"credential",
 	"otherFailure",
 	"service",
@@ -290,12 +291,14 @@ const channelConfig = (c: ChannelCase): LoginConfig => {
 		c.password === "none"
 			? {}
 			: {
-					password:
-						c.password === "redacted"
-							? Redacted.make("secret")
-							: c.password === "text"
-								? "secret"
-								: Effect.succeed(Redacted.make("secret"))
+					password: {
+						redacted: Redacted.make("secret"),
+						effect: Effect.succeed(Redacted.make("secret")),
+						credential: () => Effect.succeed(Redacted.make("secret")),
+						otherFailure: () => Effect.succeed(Redacted.make("secret")),
+						service: () => Effect.succeed(Redacted.make("secret")),
+						text: "secret"
+					}[c.password]
 				}
 	const verify: Readonly<Record<string, unknown>> =
 		c.verify === "none"
@@ -377,7 +380,7 @@ const settingLines = (
 		...nested("transport", transportOf[kind].text),
 		...line("top", "database", '\tdatabase: "work",'),
 		...(kind === "sslRequest"
-			? line("top", "password", '\tpassword: Redacted.make("secret"),')
+			? line("top", "password", '\tpassword: () => Effect.succeed(Redacted.make("secret")),')
 			: []),
 		...nested("pool", [["max", "1"]]),
 		...line("top", "login", `\tlogin: ${login}Served,`),
@@ -424,6 +427,7 @@ const channelOf = (c: ChannelCase, i: number): Stated => {
 	const broken = Arr.filter(Rec.toEntries(typeOnly), ([, holds]) => !holds(c))
 	const password = {
 		redacted: ', password: Redacted.make("secret")',
+		effect: ", password: constantPassword",
 		credential: ", password: credentialPassword",
 		otherFailure: ", password: failingPassword",
 		service: ", password: servicedPassword",
@@ -600,9 +604,10 @@ const configHeader: ReadonlyArray<string> = [
 	'export const WebLoginServed = served<typeof WebLogin>(file, "web")',
 	"export declare const verifyToken: Verify",
 	"export declare const verifyFailing: (token: string) => Effect.Effect<unknown, Error>",
-	"export declare const credentialPassword: Effect.Effect<Redacted.Redacted, CredentialError>",
-	"export declare const failingPassword: Effect.Effect<Redacted.Redacted, Error>",
-	'export declare const servicedPassword: Effect.Effect<Redacted.Redacted, CredentialError, "Vault">',
+	"export declare const constantPassword: Effect.Effect<Redacted.Redacted, CredentialError>",
+	"export declare const credentialPassword: (role: string) => Effect.Effect<Redacted.Redacted, CredentialError>",
+	"export declare const failingPassword: (role: string) => Effect.Effect<Redacted.Redacted, Error>",
+	'export declare const servicedPassword: (role: string) => Effect.Effect<Redacted.Redacted, CredentialError, "Vault">',
 	'export declare const unpipelined: Omit<typeof pgDriver, "Client"> & { readonly Client: new (config: ClientConfig) => Omit<Client, "pipeline"> }',
 	'export const base = { driver: pgDriver, transport: { kind: "sslRequest", host: "localhost", port: 5433, open: () => new net.Socket(), ca: "PEM", servername: "localhost" }, database: "work", pool: { max: 1 } } as const',
 	'export const socketBase = { driver: pgDriver, transport: { kind: "unixSocket", directory: "/run/postgresql", port: 5432 }, database: "work", pool: { max: 1 } } as const',

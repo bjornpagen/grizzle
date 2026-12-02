@@ -1314,7 +1314,7 @@ const keyBindings = (frontend: WriteFrontend, installation: BorrowInstallation):
 		).type
 	return {
 		/** A unit's key fields, typed by a relation under it that the write's own laws hold: the installation's units
-		 * span every level, and the write's laws know the relations of its own. Every relation under a unit holds its
+		 * reach every level, and the write's laws know the relations of its own. Every relation under a unit holds its
 		 * key fields at the unit's heading's types, so any of them types it. */
 		unitKey: (unit) => {
 			const [name, place] = defined(

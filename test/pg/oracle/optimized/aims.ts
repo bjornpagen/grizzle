@@ -58,10 +58,14 @@ import { keyed as keyedMeta, plainRegion } from "#test/support/unit/lower/conser
 import { acrossParentsCase, withinOneParentCase } from "#test/support/unit/lower/dedup/cases.ts"
 import { witnessAim } from "#test/support/witnesses/search.ts"
 
-/** What the dense population must reach: a delivered row, and a DISTINCT placed where its rows repeat. */
+/**
+ * What the dense population must reach: a delivered row, a DISTINCT placed where its rows repeat, and two copies of one
+ * set delivering different rows.
+ */
 export const denseSituations = [
 	"nonempty",
-	"R17.placement"
+	"R17.placement",
+	"copies of one set delivering different rows"
 ] as const satisfies ReadonlyArray<OptimizedFeature>
 
 /** A situation some optimized differential requires. */
@@ -258,6 +262,43 @@ const rosterRead = shaped({
 	relations: [R0],
 	closed: [K0],
 	build: (q) => ({ root: rosterRegion(q) })
+})
+
+/**
+ * The roster K0 projected onto no column, its one row, twice in a union of no column: once read plainly through a
+ * semi-join with R0 on nothing, its rows repeating, and once counted, its rows a set under the count: two copies of one
+ * set the placement realizes apart, each delivering its own rows (suite.ts copiesApart), which one class of copies read
+ * through one lowering would deliver alike (dense's kept case, rotating seed 0xdf3498f0).
+ */
+const copiesApartCase = shaped({
+	relations: [R0],
+	closed: [K0],
+	build: (q, base) => {
+		const plain = q.project(
+			q.project(
+				q.semi(
+					rosterRegion(q),
+					q.region([{ source: base("R0"), bind: { k: "k" }, constants: {} }]),
+					[]
+				),
+				[["id", "id"]],
+				conservativeMeta
+			),
+			[],
+			conservativeMeta
+		)
+		const count = q.group(
+			q.region([
+				{ source: q.project(rosterRegion(q), [], conservativeMeta), bind: {}, constants: {} }
+			]),
+			[],
+			[],
+			[counted],
+			conservativeMeta
+		)
+		const existing = q.project(q.group(count, ["n"], [], [], conservativeMeta), [], conservativeMeta)
+		return { root: q.union([plain, existing], []) }
+	}
 })
 
 /** A region of a region of R0: the two fused into one (R01.fusion). */
@@ -701,6 +742,7 @@ const situationAims: { readonly [S in AimedSituation]: Gen<QueryCase> } = {
 	"per-parent take over an attachment": () => withinOneParentCase(),
 	"a fold key correlated with two parent columns": foldKeyTwiceGen,
 	nonempty: wholeRelation,
+	"copies of one set delivering different rows": copiesApartCase,
 	"correlated take": firstPerParent,
 	"correlated region": correlatedRead,
 	"a correlated child under a nested attachment": () => withinOneParentCase(),

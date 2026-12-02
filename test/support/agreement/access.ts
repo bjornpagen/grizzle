@@ -1102,7 +1102,7 @@ const accessHeader: ReadonlyArray<string> = [
 	"type Expect<T extends true> = T",
 	'declare const overTls: Omit<Extract<DbConfigShape<typeof L0>, { readonly transport: { readonly kind: "sslRequest" } }>, "login" | "password" | "verify">',
 	'declare const overSocket: Omit<Extract<DbConfigShape<typeof L0>, { readonly transport: { readonly kind: "unixSocket" } }>, "login" | "password" | "verify">',
-	"declare const password: Redacted.Redacted",
+	"declare const password: ConnectionPassword",
 	"declare const verify: Verify",
 	"declare const file: unknown",
 	""

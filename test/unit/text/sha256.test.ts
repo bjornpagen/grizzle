@@ -152,8 +152,8 @@ export const sha256AndHmacSha256AreWebCryptosOfEveryMessageAndKey = property.exp
 			},
 			{
 				file: "packages/text/src/sha256.ts",
-				original: "\ttailView.setUint32(tail.length - 4, (hashed % wordSpan) * 8)",
-				replacement: "\ttailView.setUint32(tail.length - 4, hashed % wordSpan)",
+				original: "\ttailView.setUint32(tail.length - 4, (hashed % highWordBytes) * 8)",
+				replacement: "\ttailView.setUint32(tail.length - 4, hashed % highWordBytes)",
 				why: "The padding writes the message's length in bytes where FIPS 180-4 writes it in bits, so every digest is another message's."
 			},
 			{

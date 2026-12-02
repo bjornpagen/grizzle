@@ -47,7 +47,7 @@ interface Shape {
 const chainOf = ({ filters, endpoint }: Shape) => {
 	const q = new Q()
 	let node: RelNode = q.closed(
-		"Spans",
+		"Ranges",
 		heading(["a", T.range8], ["b", T.range8], ["x", T.int8], ["y", T.int8]),
 		[]
 	)
