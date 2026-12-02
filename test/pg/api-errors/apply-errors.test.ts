@@ -293,15 +293,14 @@ export const aCallWhoseParamsHoldAKeyItsMemberDeclaresNoParameterOfIsRefusedAsIn
 			{
 				file: "packages/grizzle/src/adapter/reader/params.ts",
 				original:
-					"\t\t\t? Result.fail(new CallInputRefused({ fault: { program, parameter: undeclared.value } }))\n",
-				replacement: '\t\t\t? Result.fail(encodeFailure("factShape", factPlace))\n',
+					"\t\t\treturn Result.fail(new CallInputRefused({ fault: { program, parameter: undeclared.value } }))\n",
+				replacement: '\t\t\treturn Result.fail(encodeFailure("factShape", factPlace))\n',
 				why: "The undeclared key is refused as a fact's shape at the facts, `a value was refused: factShape`, naming neither the member nor the key: metis's by-grade suite read its call's empty facts as refused."
 			},
 			{
 				file: "packages/grizzle/src/adapter/reader/params.ts",
-				original:
-					"\t\tconst undeclared = Arr.findFirst(Rec.keys(params), (key) => !names.includes(key))\n",
-				replacement: "\t\tconst undeclared = Arr.findFirst(Rec.keys(params), () => false)\n",
+				original: "\t\t\t(key) => !Arr.some(declared, (decl) => decl.name === key)\n",
+				replacement: "\t\t\t() => false\n",
 				why: "A key of the params that names no parameter binds nothing: a parameter the caller meant and misspelled, or one another member takes, is dropped without a word, and the write runs."
 			}
 		]

@@ -41,9 +41,12 @@ export type ParamValues = Readonly<Record<string, unknown>>
 const unreadParams = new CallInputRefused({ fault: "params" })
 
 /**
- * The values of the parameters `names` of the program `program`, as its workload serves it, off a JavaScript caller's
+ * The values of the parameters `declared` of the program `program`, as its workload serves it, off a JavaScript caller's
  * map of them, read once at the call's boundary (core/host.ts hostRead): each a data property's value, or what its
- * getter returns called once, and nothing else of the map, so every later read is of the copy. An argument that is no
+ * getter returns called once, and nothing else of the map, so every later read is of the copy; a relation parameter the
+ * map leaves out holds no facts, an empty array, as a fact array a call's facts leave out does (ParamArg types its key
+ * optional), so every reader after it, a read's encoder and a write's binding alike, meets a relation parameter's facts
+ * and never its absence, and a scalar one left out stays absent, which its codec refuses. An argument that is no
  * record (undefined, null, any other primitive, a function or an array, none of which ParamArg admits), or a map whose
  * reading throws (a refusing proxy), is refused as the input's `params`, whether or not the program declares a
  * parameter; a key of the map that names none of the program's parameters, which ParamArg refuses too, is refused as
@@ -53,18 +56,34 @@ const unreadParams = new CallInputRefused({ fault: "params" })
  */
 export const readParams = (
 	program: string,
-	names: ReadonlyArray<string>,
+	declared: ReadonlyArray<CallerParamDecl>,
 	params: unknown
 ): Result.Result<ParamValues, CallInputRefused> =>
 	readHost(unreadParams, () => {
 		if (typeof params !== "object" || !hasProperties(params) || isList(params)) {
 			return Result.fail(unreadParams)
 		}
-		const undeclared = Arr.findFirst(Rec.keys(params), (key) => !names.includes(key))
-		return undeclared._tag === "Some"
-			? Result.fail(new CallInputRefused({ fault: { program, parameter: undeclared.value } }))
-			: Result.succeed(valuesAt(names, params))
+		const undeclared = Arr.findFirst(
+			Rec.keys(params),
+			(key) => !Arr.some(declared, (decl) => decl.name === key)
+		)
+		if (undeclared._tag === "Some") {
+			return Result.fail(new CallInputRefused({ fault: { program, parameter: undeclared.value } }))
+		}
+		const values: Record<string, unknown> = {}
+		for (const decl of declared) {
+			const value = params[decl.name]
+			if (value !== undefined) {
+				values[decl.name] = value
+			} else if (decl.kind === "relation") {
+				values[decl.name] = noFacts
+			}
+		}
+		return Result.succeed(values)
 	})
+
+/** The facts of a relation parameter its call's map leaves out: none. */
+const noFacts: ReadonlyArray<never> = Object.freeze([])
 
 /**
  * A key's values off a JavaScript caller's record, read once at the boundary as readParams reads a map: the values at
@@ -155,11 +174,7 @@ export const hostParams = (
 	params: unknown
 ): Effect.Effect<HostParams, ReadFailure> =>
 	Effect.suspend(() => {
-		const given = readParams(
-			program,
-			Arr.map(declared, (decl) => decl.name),
-			params
-		)
+		const given = readParams(program, declared, params)
 		if (Result.isFailure(given)) {
 			return Effect.fail(new ReadFailure({ reason: given.failure }))
 		}

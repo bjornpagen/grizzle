@@ -65,7 +65,7 @@ Rows are typed from the query: `commentsPerAuthor` gives `{ author: string; comm
 | filter | `r.eq`, `r.ne`, `r.lt`, `r.le`, `r.gt`, `r.ge`, `r.between`, `r.in`, `r.and`, `r.or`; an empty `r.in` list or `r.or([])` matches no row, `r.and([])` every row; a boolean term is a predicate itself, `.where(flag)`, and `Logic.not(flag)` its negation, so a boolean is never compared with a literal |
 | exclude | `r.not(Table, { ... })`: no matching row exists |
 | take a parameter | `r.param("name", type)`: a term of that type |
-| pass a row list | `r.relation("name", fields)`: a parameter that is a list of rows, matched like a table; `Q.bind({ name: rows })` binds it to a query's rows, of a level above among them ([Levels](schema.md#levels)) |
+| pass a row list | `r.relation("name", fields)`: a parameter that is a list of rows, matched like a table, none where a call's `params` leave it out, as an empty array is; `Q.bind({ name: rows })` binds it to a query's rows, of a level above among them ([Levels](schema.md#levels)) |
 | aggregate | `r.count()`, `r.sum(x)`, `r.mean(x)`, `r.min(x)`, `r.max(x)`, grouped by the other columns of `find`; a min or max is one of its values, at its type, domain included |
 | combine | a second `.rule(...)`, the union of both rules' rows. Rules of different columns need a constant that tells them apart; a rule with an attachment shares its columns with no other. A take or attachment over a union of several headings is no rule of a further union, takes once and is never paged |
 | nest | `.attach(name, (parent) => child, delivery)`, delivery `"array"`, `"option"` or `"one"` |

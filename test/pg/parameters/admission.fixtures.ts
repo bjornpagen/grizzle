@@ -58,8 +58,8 @@ const listed = ChangeSet.sequence(
 
 /**
  * Each fact of the relation parameter `named`, an item, picked with the code `p`: the one statement that reads `p` is
- * sent only where `named` holds a fact, and every case passes it none, so `p` is read by a statement the runtime leaves
- * out.
+ * sent only where `named` holds a fact, and every case leaves it out, which holds none, so `p` is read by a statement
+ * the runtime leaves out.
  */
 const guarded = ChangeSet.sequence(
 	freshItems,

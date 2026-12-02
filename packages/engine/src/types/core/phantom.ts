@@ -1060,16 +1060,31 @@ export interface ParamMap {
 export type NoParamsArg = { readonly [key: string]: never }
 
 /**
- * The argument a program's parameter map P is bound with: each scalar parameter's value of its language, each relation
- * parameter's facts; a parameterless program's, NoParamsArg, so `42`, `"x"`, `[1]` and `{ extra: 1 }` are refused as
- * an extra key is refused for a program that has parameters. Each argument is a ParamValue, which the second member of
- * the intersection states by construction, so the runtime takes every argument as a ParamMap: a Stream relation
- * parameter is a Stream with no requirement because the program's type says so, never because a run-time check claims
- * it.
+ * The argument a program's parameter map P is bound with: each scalar parameter's value of its language, which every
+ * call supplies; each relation parameter's facts, a key the argument may leave out, which holds no facts, as a fact
+ * array a call's facts leave out does (adapter/reader/params.ts readParams); a parameterless program's, NoParamsArg, so
+ * `42`, `"x"`, `[1]` and `{ extra: 1 }` are refused as an extra key is refused for a program that has parameters. The
+ * argument is an object, its first member: a program whose every parameter is a relation's has a map of optional keys
+ * alone, which a number would satisfy. Each argument is a ParamValue, which the last member states by construction, so
+ * the runtime takes every argument as a ParamMap: a Stream relation parameter is a Stream with no requirement because
+ * the program's type says so, never because a run-time check claims it.
  */
 export type ParamArg<P> = [keyof P] extends [never]
 	? NoParamsArg
-	: { readonly [K in keyof P]: ArgumentOf<P[K]> } & { readonly [K in keyof P]: ParamValue }
+	: object & {
+			readonly [K in keyof P as K extends ScalarKeys<P> ? K : never]: ArgumentOf<P[K]>
+		} & {
+			readonly [K in keyof P as K extends ScalarKeys<P> ? never : K]?: ArgumentOf<P[K]>
+		} & { readonly [K in keyof P]?: ParamValue }
+
+/**
+ * The keys of a parameter map P that name scalar parameters, each entry a ParamType with its language; every other key
+ * names a relation parameter, its entry its facts. An entry two uses left never is a scalar one, which no argument
+ * satisfies.
+ */
+type ScalarKeys<P> = {
+	[K in keyof P]-?: P[K] extends { readonly language: unknown } ? K : never
+}[keyof P]
 
 /**
  * Whether a parameter argument A names only the parameters of its program's map P: the runtime reads a parameter map

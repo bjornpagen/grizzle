@@ -2720,7 +2720,7 @@ const verdictOf = (spec: CaseSpec): Verdict => {
 		Result.isFailure(
 			readParams(
 				"the case's ChangeSet",
-				Arr.map(program.value.params, (p) => p.name),
+				program.value.params,
 				Rec.fromEntries(Arr.map(entries, ([n]) => [n, 0] as const))
 			)
 		)

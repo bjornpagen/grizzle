@@ -19,9 +19,9 @@
  *
  * - `picked` inserts into Pick each stored item with the scalar parameter `p` as its code;
  * - `listed` inserts into Pick the one fact of the relation parameter `named`, the second stored item with its code;
- * - `guarded` inserts into Pick each item of the relation parameter `named` with `p` as its code, and every case passes
- *   `named` none, so the one statement that reads `p` is left out (runtime/write/steps.ts needs), and where `fresh` is
- *   none too, no statement is sent for the write's facts.
+ * - `guarded` inserts into Pick each item of the relation parameter `named` with `p` as its code, and every case leaves
+ *   `named` out, which holds no facts (adapter/reader/params.ts readParams), so the one statement that reads `p` is left
+ *   out (runtime/write/steps.ts needs), and where `fresh` is none too, no statement is sent for the write's facts.
  *
  * A fourth, `scanned`, is a ChangeSet of reads alone: it reads back the stored items whose code is `p` under the
  * constant false filter, which leaves `p` unread, so its read-back's admission alone holds a placeholder of it.
@@ -94,7 +94,9 @@ import { withLayer } from "#test/support/with-layer.ts"
  *   kills went red; drawn plainly, its floor and a steered cap of 40 reached neither a relation parameter's field after
  *   a failing statement nor guarded's left-out parameter (pg2.log), and a cap of 200 took 160 steered cases (pg3.log);
  *   with `scanned` and its two situations (lane ROWEVAL, 2026-11-27), its eleven situations were
- *   reached in 29 cases, 16 of them steered, and each of its four kills went red
+ *   reached in 29 cases, 16 of them steered, and each of its four kills went red; guarded leaving `named` out and its
+ *   fifth kill (lane R27-RELPARAM, 2026-12-01) are unjudged here, the property's need refused at 0a6e28ed by the
+ *   borrow checker's read of picked outside every unit (census B9)
  * @decision 13 runs and a steered cap of 40, the budget before guarded and the empty first stratum: each turn of the
  *   steered phase aims at a pending situation and draws a case that reaches it, so the phase stops at 16, within the cap
  * @revalidate a change of its space, aims, situations, kept cases or kills, of its label (the floor stream's seed), or
@@ -158,7 +160,7 @@ export const aWritesParametersAdmittedBeforeItsStatementsAgainstPostgreSQL19APar
 															facts: {}
 														})
 													: db.workload.guarded.once({
-															params: { fresh: freshOf(k.first), named: [], p: k.code },
+															params: { fresh: freshOf(k.first), p: k.code },
 															facts: {}
 														})
 									)
@@ -299,6 +301,12 @@ export const aWritesParametersAdmittedBeforeItsStatementsAgainstPostgreSQL19APar
 					'\tsubject.kind === "query" || (subject.kind === "readBack" && subject.admission === "own")',
 				replacement: '\tsubject.kind === "query"',
 				why: "A ChangeSet of reads alone admits no parameter its read-back leaves unread, its flight holding no statement of its own to carry its write's admission: scanned's code outside Code under the constant false is answered unchanged, reading no item back."
+			},
+			{
+				file: "packages/grizzle/src/adapter/reader/params.ts",
+				original: "\t\t\t\tvalues[decl.name] = noFacts\n",
+				replacement: "\t\t\t\tvalues[decl.name] = undefined\n",
+				why: "A relation parameter the call's map leaves out reaches the write's binding absent, which refuses it as no facts' shape (runtime/write/bind.ts hostRows): guarded, which leaves `named` out (metis M-PROCTOR's admitOwnEvents leaving its empty sidecars out), fails to encode where it answers."
 			}
 		]
 	})

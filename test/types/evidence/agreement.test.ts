@@ -361,7 +361,22 @@ export const argumentForms = boxAgreement(argumentBox, {
 	program: (cells, entry) => argumentProgram(cells, evidencePrelude(entry)),
 	oracle: { kind: "second-implementation", name: "the runtime's reading of each argument" },
 	kept: [],
-	kills: []
+	kills: [
+		{
+			file: "packages/engine/src/types/core/phantom.ts",
+			original:
+				"\t\t\treadonly [K in keyof P as K extends ScalarKeys<P> ? never : K]?: ArgumentOf<P[K]>\n",
+			replacement:
+				"\t\t\treadonly [K in keyof P as K extends ScalarKeys<P> ? never : K]: ArgumentOf<P[K]>\n",
+			why: "A relation parameter's key is required of the argument, as a scalar's is: a record leaving it out, which the runtime reads as no facts, is refused by the types (the empty form for the relation shape, metis M-PROCTOR's forged empty sidecars); the program fails."
+		},
+		{
+			file: "packages/grizzle/src/adapter/reader/params.ts",
+			original: "\t\t\t\tvalues[decl.name] = noFacts\n",
+			replacement: "\t\t\t\tvalues[decl.name] = undefined\n",
+			why: "A relation parameter the map leaves out reaches the encoder absent, which refuses it as no facts' shape, where the types admit it (the empty form for the relation shape); the program fails."
+		}
+	]
 })
 
 /** Over drawn queries, clean and faulted, the engine's verdict is the same with each rule's filters in the other order. */

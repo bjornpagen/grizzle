@@ -25,7 +25,8 @@ import { batchOwned, caseOwned, type Program } from "#test/support/types/batch/b
  * cells. Each statement is one line, under a directive where the runtime refuses it (directiveOf): a key no parameter
  * is named under its named refusal, whether or not the query declares a parameter (types/core/phantom.ts OnlyParams),
  * an array's included, whose indices are such keys; and a property's value of another type, any other value that is
- * no record, and a record missing a declared parameter, each a structural refusal.
+ * no record, and a record missing a declared scalar parameter, each a structural refusal; a record leaving out a
+ * relation parameter passes it no facts (adapter/reader/params.ts readParams), which both admit.
  */
 
 /** The parameters of a query: none, one scalar parameter of a carrier, or a relation parameter. */
@@ -173,7 +174,7 @@ const directiveOf = (shape: Shape, form: Form): string => {
 const hostArguments: {
 	read(
 		program: string,
-		names: ReadonlyArray<string>,
+		declared: Parameters<typeof readParams>[1],
 		params: unknown
 	): ReturnType<typeof readParams>
 } = { read: readParams }
@@ -185,11 +186,7 @@ const admits = (query: () => unknown, argument: unknown): boolean => {
 		throw new Error(`the engine refuses an argument cell's query: ${template.error.message}`)
 	}
 	const declared = template.value.params
-	const given = hostArguments.read(
-		"the argument cell's query",
-		Arr.map(declared, (d) => d.name),
-		argument
-	)
+	const given = hostArguments.read("the argument cell's query", declared, argument)
 	return (
 		Result.isSuccess(given) &&
 		Result.isSuccess(executionInputs(paramCodecs(declared, emptyCodebook), given.success))

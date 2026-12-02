@@ -133,13 +133,12 @@ const changeCall = (
 	declared: ReadonlyArray<CallerParamDecl>,
 	bound: ReadonlyMap<string, ParamValue>,
 	members: ReadonlyArray<ArrayMember>
-): ChangeCall => {
-	const names = Arr.map(declared, (decl) => decl.name)
-	return Arr.isReadonlyArrayNonEmpty(members)
+): ChangeCall =>
+	Arr.isReadonlyArrayNonEmpty(members)
 		? {
 				kind: "facts",
 				call: (facts, params) =>
-					Result.flatMap(readParams(program, names, params), (read) =>
+					Result.flatMap(readParams(program, declared, params), (read) =>
 						Result.map(toResult(memberFactsOf(facts, members)), (factsRead) => ({
 							params: read,
 							bound,
@@ -150,13 +149,12 @@ const changeCall = (
 		: {
 				kind: "params",
 				call: (params) =>
-					Result.map(readParams(program, names, params), (read) => ({
+					Result.map(readParams(program, declared, params), (read) => ({
 						params: read,
 						bound,
 						members: noMemberFacts
 					}))
 			}
-}
 
 /** A ChangeSet's variants by its fill contexts, each leaf loaded. */
 export type LoadedVariants =
