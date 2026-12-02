@@ -29,7 +29,7 @@ import {
 } from "#compiler/lower/conservative/context.ts"
 import { defaultOps } from "#compiler/lower/conservative/expr/ops.ts"
 import { equalityChain, sharedExpr } from "#compiler/lower/conservative/expr/share.ts"
-import { ieeeForm } from "#compiler/lower/conservative/expr/total.ts"
+import { ieeeForm, integerValue } from "#compiler/lower/conservative/expr/total.ts"
 import { lowerVariant } from "#compiler/lower/conservative/expr/variant.ts"
 import { lowerRangeOp } from "#compiler/lower/conservative/range/index.ts"
 import { lowerSearchOp } from "#compiler/lower/conservative/search/index.ts"
@@ -175,12 +175,18 @@ const refuseIn = (site: ScalarSite, expr: ScalarExpr, tag: ProseTag, capability:
  * rounding into a float as total.ts ieeeForm chooses, which only a query holds: a check refuses it, compute/lower.ts),
  * a domain cast `x::domain`, a conditional CASE with its ELSE, a closed read or membership test a read of its
  * relation's installed constants (`closedRead`), and a variant's operation its attribute or its ROW (variant.ts). No NULL and no COALESCE is produced, and NULLIF only by C.at, whose
- * absent key reads NULL, and by a persistent site's boolean NULL.
+ * absent key reads NULL, and by a persistent site's boolean NULL. An integer expression whose value is a term of it,
+ * through identities of arithmetic and casts between integer types, is that term's SQL (total.ts integerValue).
  */
 export const lowerScalar = (expr: ScalarExpr, site: ScalarSite): Expr => {
 	const whole = site.whole(expr)
 	if (whole !== undefined) {
 		return whole
+	}
+	const value = integerValue(expr)
+	if (value !== undefined) {
+		const term = lowerScalar(value.term, site)
+		return value.cast ? cast(term, site.castType(expr.type, expr)) : term
 	}
 	const lower = (a: ScalarExpr): Expr => lowerScalar(a, site)
 	switch (expr.kind) {

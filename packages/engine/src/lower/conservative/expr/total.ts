@@ -3,7 +3,7 @@ import { exactParts, nanParts } from "#compiler/core/decimal.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { int8ExactDigits } from "#compiler/ir/carriers.ts"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"
-import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
+import { baseOf, type ScalarType, sameScalarType } from "#compiler/ir/scalar.ts"
 import type { ExactCarrier } from "#compiler/scalar/aggregate.ts"
 import { binary64MinExponent } from "#compiler/scalar/compute/cast.ts"
 import { type FloatCarrier, nativeRange } from "#compiler/scalar/compute/native.ts"
@@ -93,18 +93,90 @@ const spaceOf = (t: ScalarType): Space | undefined => {
 
 const spaceType: { readonly [S in Space]: TypeRef } = { int8: types.bigint, numeric: types.numeric }
 
-/** Whether an expression is a plain integer widened into the exact integers, the cast a comparison reads through. */
-const integerWidening = (e: ScalarExpr): boolean => {
-	if (e.kind !== "cast" || e.type.carrier !== "exactInteger") {
-		return false
-	}
-	const [arg] = e.args
-	const c = baseOf(arg.type).carrier
-	return c === "int2" || c === "int4" || c === "int8"
-}
-
 /** The SQL a cast node rendered as `CAST(inner AS type)` holds: its inner expression. */
 const castInner = (e: Expr): Expr => (e.kind === "cast" ? e.expr : e)
+
+/** Whether `t` is an integer's type: a plain integer's, or an exact integer's, through any domain. */
+const isIntegerType = (t: ScalarType): boolean => {
+	const c = baseOf(t).carrier
+	return c === "int2" || c === "int4" || c === "int8" || c === "exactInteger"
+}
+
+/**
+ * The SQL type an integer of `t` is: a plain integer's own, an exact integer's its space's (`spaceOf`, bigint within
+ * int8ExactDigits, numeric past it); none for a domain, whose SQL type is the domain, or any other carrier.
+ */
+const integerSql = (t: ScalarType): "int2" | "int4" | "int8" | "numeric" | undefined => {
+	const b = baseOf(t)
+	if (!sameScalarType(t, b)) {
+		return undefined
+	}
+	if (b.carrier === "exactInteger") {
+		return b.digits <= int8ExactDigits ? "int8" : "numeric"
+	}
+	return b.carrier === "int2" || b.carrier === "int4" || b.carrier === "int8"
+		? b.carrier
+		: undefined
+}
+
+/** Whether `e` is the integer literal `digit`. */
+const isInteger = (e: ScalarExpr, digit: 0n | 1n): boolean =>
+	e.kind === "literal" && e.value.kind === "int" && e.value.value === digit && isIntegerType(e.type)
+
+/**
+ * The term of the integer expression `expr` whose value `expr` has, through every identity of integer arithmetic and
+ * every cast between integer types, or `expr` itself. Each is exact over the integers: `x + 0`, `x - 0` and `x * 1`
+ * are `x` (a literal never stands first, public/compute.ts), and a cast between integer types keeps the value it is defined at (a widening at every
+ * value, a narrowing where its proof holds), as no integer cast rounds. No float folds, whose `x + 0` is its canonical
+ * form, -0 written +0 (ops.ts canonicalForm), nor a numeric, whose `x * 1.0` raises its display scale.
+ */
+const valueOf = (expr: ScalarExpr): ScalarExpr => {
+	if (!isIntegerType(expr.type)) {
+		return expr
+	}
+	if (expr.kind === "cast") {
+		const [arg] = expr.args
+		return isIntegerType(arg.type) ? valueOf(arg) : expr
+	}
+	if (expr.kind !== "op" || expr.args.length !== 2) {
+		return expr
+	}
+	const fn = nativeOp(expr.op)?.fn
+	const identity = fn === "add" || fn === "sub" ? 0n : fn === "mul" ? 1n : undefined
+	const [x, y] = expr.args
+	if (identity === undefined || x === undefined || y === undefined) {
+		return expr
+	}
+	return isInteger(y, identity) && isIntegerType(x.type) ? valueOf(x) : expr
+}
+
+/**
+ * An integer expression whose SQL is its value's (`valueOf`) rather than its own node's (index.ts lowerScalar): the
+ * term whose value it has, and whether that term's SQL is cast into the expression's own SQL type, where the two differ;
+ * none where the value is the expression's own node. So `Type.cast(Num.add(k, 0), int4)` over an integer `k` is `k`,
+ * and an exact operation's `k + 0` is `k::bigint`, in every statement and every persistent expression alike: no index
+ * of a column, which serves the column and no expression over it, is asked to serve an identity of it, and the binder
+ * (sql/bind.ts) reads a comparison of it as one of the column.
+ */
+export const integerValue = (
+	expr: ScalarExpr
+): { readonly term: ScalarExpr; readonly cast: boolean } | undefined => {
+	const term = valueOf(expr)
+	if (term === expr) {
+		return undefined
+	}
+	const own = integerSql(expr.type)
+	return { term, cast: own === undefined || integerSql(term.type) !== own }
+}
+
+/**
+ * Whether a comparison computed in bigint reads the operand `e` bare: its value (`integerValue`) is a plain integer
+ * (through any domain) cast into bigint, whose cast PostgreSQL's cross-type integer operators read through.
+ */
+const readBare = (e: ScalarExpr): boolean => {
+	const value = integerValue(e)
+	return value !== undefined && value.cast && baseOf(value.term.type).carrier !== "exactInteger"
+}
 
 /**
  * An exact operation's SQL (T1): its operands brought into one space, bigint where its digit bounds fit
@@ -138,7 +210,7 @@ export const exactForm = (
 		if (ir === undefined) {
 			return sql
 		}
-		if (comparison && space === "int8" && integerWidening(ir)) {
+		if (comparison && space === "int8" && readBare(ir)) {
 			return castInner(sql)
 		}
 		return spaceOf(ir.type) === space ? sql : cast(sql, spaceType[space])
