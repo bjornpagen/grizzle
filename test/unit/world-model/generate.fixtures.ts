@@ -123,7 +123,7 @@ type Box = Readonly<{
 }>
 
 /** The box, built once per process, at the first case its space draws (walks). */
-const boxes = new Map<InstallSpec, Box>()
+const boxes = new WeakMap<InstallSpec, Box>()
 
 /**
  * The box, built at the first case a process draws, never when the module loads: enumerating the box's realities takes
