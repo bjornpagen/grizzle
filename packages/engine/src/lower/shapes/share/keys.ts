@@ -247,6 +247,29 @@ export class KeyAnalysis {
 		return keyed
 	}
 
+	/** Each node's nodes computed over it (#over). */
+	readonly #overOf = new Map<RelNode, ReadonlySet<RelNode>>()
+
+	/**
+	 * `node` and every node of the statement's that reads it, through the readers of each: what is computed over it. No key
+	 * set of `node` reads one, as `node` computed at it would read `node` before it is computed, a cycle no order computes
+	 * first (keyedOrder), which computed `node` whole.
+	 */
+	#over(node: RelNode): ReadonlySet<RelNode> {
+		const known = this.#overOf.get(node)
+		if (known !== undefined) {
+			return known
+		}
+		const over = new Set<RelNode>([node])
+		for (const at of over) {
+			for (const reader of this.#readers.get(at) ?? []) {
+				over.add(reader)
+			}
+		}
+		this.#overOf.set(node, over)
+		return over
+	}
+
 	/**
 	 * The key set of copies of one sub-query that one computation serves (a share's every copy): the union of each copy's,
 	 * whole where any is.
@@ -495,7 +518,10 @@ export class KeyAnalysis {
 	 * reach none of those variables, else it is a step read at the slots before it, its constants beside them: metis's
 	 * myOpenSittingsOf derived each sitting's status at every learner's assignments of the test the call names, the key
 	 * set of the test's assignments alone, 633 rows beside 105 learners, where the claims' Clerk user, its person and the
-	 * person's assignments of the test reach one.
+	 * person's assignments of the test reach one. No atom the reach takes reads a node computed over the read's source
+	 * (#over), a seed or a step: metis's liftProctored read a share in two regions, one at the keys of the other, which
+	 * joins the share to a fold over it, the share's own rows, and computed the share and the sitting's every visit,
+	 * presence and suspension whole, where the region's own claims-bound sittings reach its keys.
 	 */
 	#crossing(
 		region: NodeOf<"MatchRegion">,
@@ -574,8 +600,19 @@ export class KeyAnalysis {
 		})
 		/** An occurrence the key source may read where it stands: one whose source reads no outer row. */
 		const readable = (q: Occurrence): boolean => q !== o && outerOf(q.source).length === 0
+		const over = this.#over(o.source)
+		/** Whether atoms read a node computed over the read's source, through the key sets they read. */
+		const readsOver = (of: ReadonlyArray<KeyAtom>): boolean =>
+			of.some((a) => (a.kind === "keys" ? keySetReads(a.keys) : [a.node]).some((n) => over.has(n)))
+		/**
+		 * Whether a seed what the statement fixes restricts the read by was left out for reading a node computed over its
+		 * source: it reaches the read tighter than any `loose` seed, which then seeds nothing.
+		 */
+		let tighterOver = false
 		const above = this.keysOf(region)
-		if (above.kind === "keys") {
+		if (above.kind === "keys" && above.sources.some((s) => readsOver(atomsOf(s)))) {
+			tighterOver = true
+		} else if (above.kind === "keys") {
 			reach({
 				seed: true,
 				atom: {
@@ -601,6 +638,10 @@ export class KeyAnalysis {
 		const outerAt = (id: string, column: string, at: string): boolean => {
 			const source = this.#outerSource(id, column)
 			if (source === undefined) {
+				return false
+			}
+			if (over.has(source.node)) {
+				tighterOver = true
 				return false
 			}
 			outerRows
@@ -664,7 +705,14 @@ export class KeyAnalysis {
 						? { slots, seeds: [], steps: [atom] }
 						: undefined
 					if (valuesBind(q.source, columns, this.#fixed) || (held && unitAtValues(region, q))) {
+						if (over.has(q.source)) {
+							tighterOver = true
+							return []
+						}
 						return [{ slots, seeds: [atom], steps: [] }]
+					}
+					if (over.has(q.source)) {
+						return []
 					}
 					if (held || restrictedByValues(q.source)) {
 						loose.push({ seed: { slots, seeds: [atom], steps: [] }, step })
@@ -683,7 +731,14 @@ export class KeyAnalysis {
 							: sibling.bindings.find((x) => x.column === column)
 					return b === undefined ? undefined : slot(b.var)
 				})
-				return decorrelated === undefined ? [] : [decorrelated]
+				if (decorrelated === undefined) {
+					return []
+				}
+				if (readsOver([...decorrelated.seeds, ...decorrelated.steps])) {
+					tighterOver ||= isNonEmpty(decorrelated.seeds)
+					return []
+				}
+				return [decorrelated]
 			})
 		)
 		/** The atom each atom was reached from, by its place: its parent on the path; and the atoms read together. */
@@ -734,7 +789,7 @@ export class KeyAnalysis {
 			}
 		}
 		grow()
-		if (!done()) {
+		if (!done() && !tighterOver) {
 			for (const l of loose) {
 				if (l.step === undefined || pending.delete(l.step)) {
 					take(l.seed, undefined)

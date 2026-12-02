@@ -1,0 +1,66 @@
+/**
+ * A share read through a fold of it and beside the fold is read at the keys the call's sittings key it at
+ * (lower/shapes/share/keys.ts KeyAnalysis crossing, #over), never whole at what the call's values restrict alone:
+ * metis's liftProctored, start and showItem read qti-pie's NextBudget, every learner's suspended candidate sessions'
+ * budgets left, through the fold of the sitting's last one and beside it at the fold's key, and the crossing keyed the
+ * share at that fold, which reads the share, and at the key set of the region above it, which reads it too: a cycle no
+ * order computes first (keyedOrder), so the share was computed whole, every learner's visits, presence and suspensions
+ * at the call's stage, and the borrow checker found the child unbound at those reads (program/isolation/extract.ts).
+ *
+ * The box, exhausted: the budget the sitting's last suspended visit left at the call's clerk's person and at its
+ * session's child, each a sitting the call's value binds through a key, the share read through its fold and beside it;
+ * the sitting's next visit at the clerk's person, the share read through its fold alone; and the budget left at the
+ * sitting the call names, which its values bind whole.
+ *
+ * Oracle: specification, every read of a visit's table binds the child.
+ *
+ * Features: the share through its fold and beside it; through its fold alone; at a sitting a key binds; at a sitting the
+ * values bind.
+ */
+
+import { assert } from "@bjornpagen/testing/assert"
+import { finite } from "@bjornpagen/testing/gen"
+import { type Case, property } from "@bjornpagen/testing/property"
+import { Array as Arr, Effect } from "effect"
+import {
+	boxGen,
+	statementsOf,
+	unkeyedReads,
+	type Written
+} from "#test/unit/lower/shapes/fold-beside-share.fixtures.ts"
+
+/** A share read through its fold and beside it is read at each sitting's child, never at the call's stage alone. */
+export const aShareReadThroughItsFoldAndBesideItIsReadAtEachSittingsChildNeverAtTheCallsStageAlone =
+	property.exhaust(finite(boxGen), {
+		needs: {},
+		situations: [
+			"the budget left at the clerk's person",
+			"the budget left at the session's child",
+			"the next visit at the clerk's person",
+			"the budget left at the named sitting"
+		],
+		check: (_, k: Case<Written>) => (box) =>
+			Effect.sync(() => {
+				k.note(box.written)
+				const statements = statementsOf(box)
+				assert.deepEqual(
+					unkeyedReads(statements),
+					[],
+					`${box.written}: every read of a visit's table binds the child\n${Arr.join(
+						Arr.map(statements, (s) => s.text),
+						"\n\n"
+					)}`
+				)
+			}),
+		oracle: { kind: "specification", name: "every read of a visit's table binds the child" },
+		box: "the budget left at the clerk's person and at the session's child, the share through its fold and beside it; the next visit at the clerk's person, through its fold alone; the budget left at the named sitting",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/lower/shapes/share/keys.ts",
+				original: "\t\tconst over = this.#over(o.source)\n",
+				replacement: "\t\tconst over = new Set<RelNode>()\n",
+				why: "No node is computed over the share as before: the crossing keys the share at the fold over it and at the key set above that reads it, a cycle keyedOrder computes whole, the share's answers and marks read at the call's stage alone."
+			}
+		]
+	})
