@@ -513,7 +513,9 @@ export const traversalsOfGeneratedDAGsHandleAChainOfAnyDepthPastWhatTheCallStack
 
 /**
  * ValidateDag over a DAG of direct references refuses two distinct nodes, or two distinct expressions, under one
- * label, wherever they stand.
+ * label, wherever they stand. A node takes another's label only where no expression reads its columns, which name
+ * their node by its label: relabelling a node an expression reads would leave the expression reading a node no input
+ * of its reader is, which the one constructor refuses (ir/dag.ts relNode) before any DAG holds the clash.
  *
  * @limitKind derived
  * @owner test/unit/ir/dag.test.ts's property, its search
@@ -534,18 +536,23 @@ export const validateDagOverADAGOfDirectReferencesRefusesTwoDistinctNodesOrTwoDi
 			(_, c: Case<Clash>) =>
 			([d, overExprs, first, second]) =>
 				Effect.sync(() => {
-					const twoOf = <A>(pool: ReadonlyArray<A>): Option.Option<readonly [A, A]> => {
+					const twoOf = <A>(
+						pool: ReadonlyArray<A>,
+						relabelled: (x: A) => boolean
+					): Option.Option<readonly [A, A]> => {
 						if (!Arr.isReadonlyArrayNonEmpty(pool)) {
 							return Option.none()
 						}
 						const kept = pickFrom(pool, first)
-						const rest = Arr.filter(pool, (x) => x !== kept)
+						const rest = Arr.filter(pool, (x) => x !== kept && relabelled(x))
 						return Arr.isReadonlyArrayNonEmpty(rest)
 							? Option.some([kept, pickFrom(rest, second)] as const)
 							: Option.none()
 					}
-					const exprPair = twoOf(exprsIn(d))
-					const nodePair = twoOf(topoOrder(d))
+					const exprs = exprsIn(d)
+					const exprPair = twoOf(exprs, () => true)
+					const named = new Set(Arr.flatMap(exprs, (e) => e.deps.nodes))
+					const nodePair = twoOf(topoOrder(d), (node) => !named.has(node.id))
 					const clashExprs = ([kept, relabelled]: Option.Option.Value<typeof exprPair>) => {
 						c.note("two expressions")
 						const clashed = replacedExpr(d, relabelled, builtExpr(relabelled, kept.id))
