@@ -385,8 +385,10 @@ const preconditionText = (kind: PreconditionKind, operand: string): string => {
  * hold (`base` naming the base); a write of a relation outside its insert and write lists; an UPDATE or DELETE of
  * `relation` its grants do not hold, where the role only inserts: `relation` is under its insert list, or owns a family
  * whose open member is, whose recount the program makes (`insert`); a match of `context`, which the role does not declare,
- * so its Db's claims hold no fact of it; or a program over the role's base, which is one only for a role holding every
- * relation of it whole.
+ * so its Db's claims hold no fact of it; a program over the role's base, which is one only for a role holding every
+ * relation of it whole; or a lookup of `relation` at the fields `key` its write's borrow statement makes to find the
+ * keys it locks (write/borrow/plan.ts lookupIn), which reads every row there, where the role reads `relation` through a
+ * query entry or not at all, or the lookup reads a law column of a relation the role does not write whole (`lookup`).
  */
 export type RoleAccess =
 	| { readonly kind: "read"; readonly relation: string; readonly base: string }
@@ -398,6 +400,11 @@ export type RoleAccess =
 	  }
 	| { readonly kind: "context"; readonly context: string; readonly declared: ReadonlyArray<string> }
 	| { readonly kind: "wholeBase"; readonly base: string }
+	| {
+			readonly kind: "lookup"
+			readonly relation: string
+			readonly key: NonEmptyReadonlyArray<string>
+	  }
 
 const accessText = (role: string, access: RoleAccess): string => {
 	switch (access.kind) {
@@ -411,6 +418,8 @@ const accessText = (role: string, access: RoleAccess): string => {
 			return `a context role ${role} declares, whose facts its Db's claims hold (${access.declared.length === 0 ? "it declares none" : access.declared.join(", ")}); ${access.context} is none of them`
 		case "wholeBase":
 			return `a program over a level of role ${role}; its base ${access.base} is one only for a role holding every relation of it whole, and ${role} does not`
+		case "lookup":
+			return `a lookup of every row a borrow statement of role ${role} can make: of a relation it holds whole, or, where it reads a law column, of one it writes whole; the write's borrow statement looks up ${access.relation} at (${access.key.join(", ")}) to find the keys it locks, and ${role} holds ${access.relation} neither way`
 	}
 }
 

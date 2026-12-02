@@ -25,9 +25,9 @@
  * A site's keys:
  *
  * - `bound`: each unit key field from its source, the arm's rows its inputs' rows, one key per distinct row;
- * - `learned`, `held`: a lookup of the relation, as the member reads it, at its key's sources, its table where a column
- *   it reads is a law column (`lookupIn`), each unit key field the lookup's column at its place in `columns`, one key
- *   per row it finds;
+ * - `learned`, `held`: a lookup of every row of the relation at its key's sources, as the member's queries read it or
+ *   by its table where a column it reads is a law column, refused where the member's role reads it neither way
+ *   (`lookupIn`), each unit key field the lookup's column at its place in `columns`, one key per row it finds;
  * - a declared parameter is its placeholder, cast to its base type; a context field its column of the session's claims
  *   (lower/conservative/claims contextSourceOf); an input's field its column of the input's arrays, a member slot's, a
  *   relation parameter's or a stratum's host-filled rows', allocated once for the statement, a member slot's over every
@@ -43,6 +43,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { lockName } from "#compiler/analysis/isolation/borrows.ts"
+import { refuseWith } from "#compiler/core/canonical.ts"
 import type {
 	Borrow,
 	FoundKey,
@@ -118,13 +119,27 @@ export interface KeyBindings {
 	readonly input: (parameter: ParamId) => KeyInput
 	/** A context the session's claims hold, by its name: its heading, every field it declares. */
 	readonly context: (context: string) => NonEmptyReadonlyArray<HeadingColumn>
-	/**
-	 * The law column of `relation` a column of a key site names (ir/law.ts ColumnKey), by its identifier: one the law
-	 * model adds to the relation's table, which no view of it holds (physical/ddl/names.ts roleReadNames); none where it
-	 * names a field.
-	 */
-	readonly lawColumn: (relation: string, column: string) => ColumnIdent | undefined
+	/** Where a lookup of `relation` reading the columns `columns` of its row (ir/law.ts ColumnKey) reads it (LookupSource). */
+	readonly lookup: (relation: string, columns: ReadonlySet<string>) => LookupSource
 }
+
+/**
+ * Where a key site's lookup reads its relation, which it reads every row of at its key (`lookupIn`):
+ *
+ * - `member`: by the names the member's queries read it by, reality's table or a role's whole view of a relation it
+ *   holds whole, where every column the lookup reads is a field;
+ * - `table`: by its table, as the write's own probe at a key of a law column reads it (write/probe.ts installed), each
+ *   field at its installed column and each law column the lookup reads at its identifier in `law`, by its key, which no
+ *   view holds (physical/ddl/names.ts roleReadNames): reality's, or the table of a relation a role writes whole, which
+ *   it holds every row of (physical/ddl/roles.ts entryGrants);
+ * - `outside`: nowhere the role `role`, declared at `at`, reads every row of the relation (core/errors.ts RoleAccess
+ *   `lookup`): it holds the relation through a query entry, whose view and grants narrow its rows, or not at all, or
+ *   the lookup reads a law column of a relation the role does not write whole.
+ */
+export type LookupSource =
+	| { readonly kind: "member" }
+	| { readonly kind: "table"; readonly law: ReadonlyMap<string, ColumnIdent> }
+	| { readonly kind: "outside"; readonly role: string; readonly at: SourceLoc }
 
 /** The held sites a site reads a row under: itself where it is held, and every held site its found keys read, in turn. */
 const heldUnder = (site: KeySite): ReadonlyArray<Extract<KeySite, { readonly kind: "held" }>> => {
@@ -292,11 +307,12 @@ const keyReader = (
 
 /**
  * A lookup of a point or held site's relation in an arm, under an alias of the arm's, at its key: each key field's
- * column equal to the value `value` reads of its source there. It reads the relation as the member reads it: by the
- * names its queries read it by, a role's view under a role, where every column `read` names of the site is a field;
- * else by its table, as the write's own probe at a key of a law column reads it (write/probe.ts installed), each field
- * at its installed column and each law column at its identifier, which no view holds (physical/ddl/names.ts
- * roleReadNames), the key's UNIQUE index serving the lookup there.
+ * column equal to the value `value` reads of its source there. It reads every row of the relation at that key, where
+ * `bindings` says (KeyBindings `lookup`, LookupSource): by the names the member's queries read it by, or by its table,
+ * each law column at its identifier, the key's UNIQUE index serving the lookup there. A lookup a role cannot make so
+ * is refused (core/errors.ts OutsideRole, RoleAccess `lookup`): the borrow rules prove a site's keys over every row of
+ * its relation (core/certificate.ts KeySite), so a lookup of the rows a role's query entry narrows to would lock no key
+ * of a row it hides.
  */
 const lookupIn =
 	(
@@ -309,9 +325,22 @@ const lookupIn =
 			read.get(site),
 			`the columns the borrow statement reads of a lookup of ${site.relation}`
 		)
-		const law = (column: string): ColumnIdent | undefined =>
-			bindings.lawColumn(site.relation, column)
-		const names = [...columns].some((c) => law(c) !== undefined) ? w.names : w.cx.names
+		const source = bindings.lookup(site.relation, columns)
+		if (source.kind === "outside") {
+			return refuseWith({
+				_tag: "OutsideRole",
+				at: source.at,
+				role: source.role,
+				access: {
+					kind: "lookup",
+					relation: site.relation,
+					key: mapNonEmpty(site.key, (f) => f.field)
+				}
+			})
+		}
+		const names = source.kind === "table" ? w.names : w.cx.names
+		const law = (c: string): ColumnIdent | undefined =>
+			source.kind === "table" ? source.law.get(c) : undefined
 		const alias = w.cx.relationAlias({ kind: "internal", purpose: "learned key" })
 		const at = names.relation(site.relation)
 		const column = (c: string): Expr =>

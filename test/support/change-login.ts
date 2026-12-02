@@ -68,6 +68,49 @@ export const changeLogin = (value: unknown): ChangeLogin => {
 	})
 }
 
+/** A change member of a login compiled (compiledMembers): its role's and its member's name, its entry and its facts. */
+export interface CompiledMember {
+	readonly role: string
+	readonly member: string
+	readonly entry: ChangeEntry
+	readonly facts: ReadonlyArray<MemberFacts>
+}
+
+/**
+ * Every change member of `login` compiled as generate compiles it, as compiledMembers gives them, or the refusal of
+ * the role or program that does not compile (program/workload/change.ts ChangeRefused).
+ */
+export const membersOrRefused = (
+	login: ChangeLogin
+): Result.Result<ReadonlyArray<CompiledMember>, ChangeRefused> => {
+	const name = login.named.owned.name
+	const regrouped = regroupedChanges<ChangeEntry, RoleChanges, ChangeRefused>(
+		succeeded(installationWrites(login.artifacts, [login]), "the login's writes"),
+		(w) => installedBorrows(login.artifacts, w),
+		(installation, kept) =>
+			Result.map(
+				loginChanges(login, installation, silentPhases, (role, program) =>
+					kept(name, role, program)
+				),
+				(changes) => new Map([[name, changes] as const])
+			)
+	)
+	return Result.map(regrouped, ({ changes }) => {
+		const roles = defined(changes.get(name), "the login's roles, by its name")
+		return Arr.flatMap([...roles], ([role, compiled]) => {
+			const names = succeeded(extractNames(compiled.artifacts), `the names of role ${role}`)
+			return Arr.flatMap([...compiled.members], ([member, variants]) =>
+				Arr.map(variantsEntries(variants), (entry) => ({
+					role,
+					member,
+					entry,
+					facts: compiledFacts(member, entry.compiled.artifact, names)
+				}))
+			)
+		})
+	})
+}
+
 /**
  * Every change member of `login` compiled as generate compiles it, its flight proved over the installation of the
  * login's roles' writes regrouped by the groups its reads read (program/isolation/borrows.ts installationWrites,
@@ -75,42 +118,8 @@ export const changeLogin = (value: unknown): ChangeLogin => {
  * and its member's name and the facts the borrow rules read of it (member-facts.ts compiledFacts), in the login's
  * order.
  */
-export const compiledMembers = (
-	login: ChangeLogin
-): ReadonlyArray<{
-	readonly role: string
-	readonly member: string
-	readonly entry: ChangeEntry
-	readonly facts: ReadonlyArray<MemberFacts>
-}> => {
-	const name = login.named.owned.name
-	const regrouped = succeeded(
-		regroupedChanges<ChangeEntry, RoleChanges, ChangeRefused>(
-			succeeded(installationWrites(login.artifacts, [login]), "the login's writes"),
-			(w) => installedBorrows(login.artifacts, w),
-			(installation, kept) =>
-				Result.map(
-					loginChanges(login, installation, silentPhases, (role, program) =>
-						kept(name, role, program)
-					),
-					(changes) => new Map([[name, changes] as const])
-				)
-		),
-		"the login's compile"
-	)
-	const roles = defined(regrouped.changes.get(name), "the login's roles, by its name")
-	return Arr.flatMap([...roles], ([role, compiled]) => {
-		const names = succeeded(extractNames(compiled.artifacts), `the names of role ${role}`)
-		return Arr.flatMap([...compiled.members], ([member, variants]) =>
-			Arr.map(variantsEntries(variants), (entry) => ({
-				role,
-				member,
-				entry,
-				facts: compiledFacts(member, entry.compiled.artifact, names)
-			}))
-		)
-	})
-}
+export const compiledMembers = (login: ChangeLogin): ReadonlyArray<CompiledMember> =>
+	succeeded(membersOrRefused(login), "the login's compile")
 
 /**
  * The faults of `members` the borrow rules give a relation they read no fact of: one the installation states none of

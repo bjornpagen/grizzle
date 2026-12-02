@@ -156,8 +156,7 @@ export const aClosedReadAtAnAbsentKeyIsJudgedByTheRuleThatReadsItNeverRefusedByA
 				},
 				{
 					file: "packages/engine/src/write/borrow/plan.ts",
-					original:
-						"\t\tconst names = [...columns].some((c) => law(c) !== undefined) ? w.names : w.cx.names\n",
+					original: '\t\tconst names = source.kind === "table" ? w.names : w.cx.names\n',
 					replacement: "\t\tconst names = w.cx.names\n",
 					why: "A borrow's lookup at a law column reads the relation through the role's view, which holds no law column: the insert's borrow of Keyed's selection key reads a column the view lacks, and PostgreSQL refuses the statement."
 				}

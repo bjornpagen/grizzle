@@ -1,0 +1,202 @@
+/** What the property of role-lookups.test.ts reads: its worlds, its box and a case's login. */
+
+import { element, type Gen } from "@bjornpagen/testing/gen"
+import { Array as Arr } from "effect"
+import { ChangeSet } from "#compiler/public/changeset.ts"
+import { bool, int4, natural } from "#compiler/public/fields.ts"
+import { param, query, v } from "#compiler/public/query.ts"
+import {
+	contained,
+	context,
+	key,
+	login,
+	mutable,
+	on,
+	relation,
+	role,
+	schema,
+	select,
+	unit
+} from "#compiler/public/schema.ts"
+import { str } from "#compiler/public/text.ts"
+import { workload } from "#compiler/public/workload.ts"
+
+const Clerk = str.regex("^u_[a-z]{1,8}$")
+const Session = context("Session", { sub: Clerk })
+const Tenant = context("Tenant", { org: int4 })
+
+/**
+ * A tenant's documents and the notes its clerks write on them: Note under unit Nos by its key and under unit Docs by
+ * the document it is on, so a write of a note locks its document's Docs, which a put or a delete at a note's key
+ * learns by looking the note up.
+ */
+const Doc = relation("Doc", { id: int4, org: int4 }, ["id"])
+const Note = relation("Note", { no: natural, doc: int4, author: Clerk }, ["no"])
+
+const Notes = schema(
+	"Notes",
+	[Doc, Note],
+	[
+		contained(on(Note, "doc"), on(Doc, "id")),
+		unit("Docs", { id: int4 }),
+		unit("Nos", { no: natural }),
+		mutable(Doc),
+		mutable(Note)
+	]
+)
+
+/** The notes a session's clerk wrote on its tenant's documents: a query entry's rows, a narrowing of Note's. */
+const myNotes = () =>
+	query(Notes).rule((r) => {
+		const { no, doc } = v(Note, "note")
+		const { sub } = v(Session, "session")
+		const { org } = v(Tenant, "tenant")
+		return r
+			.match(Note, { no, doc, author: sub })
+			.match(Session, { sub })
+			.match(Tenant, { org })
+			.match(Doc, { id: doc, org })
+			.find({ no, doc, author: sub })
+	})
+
+/** Items under unit Holder by their id, at most one selected item of each `n`: a key over a law column. */
+const Item = relation("Item", { id: int4, n: int4, on: bool }, ["id"])
+
+const Items = schema(
+	"Items",
+	[Item],
+	[
+		key(
+			on(
+				select(Item, (r) => r.on),
+				"n"
+			)
+		),
+		unit("Holder", { id: int4 })
+	]
+)
+
+/**
+ * How the member role holds Note: whole beside the query entry MyNote it writes, MyNote alone, or the query entry
+ * itself named Note, under its write list.
+ */
+export type Holding = "whole" | "narrowed" | "named"
+
+export type Write = "insert" | "put" | "delete"
+
+/**
+ * A case: a write of the member's notes under a holding, or an insert of Item by a role that writes Item whole, whose
+ * borrow looks an item up at its selection key's law column.
+ */
+export type LookupCase =
+	| { readonly world: "notes"; readonly holding: Holding; readonly write: Write }
+	| { readonly world: "items" }
+
+/** Every case, the insert of Item first. */
+const cases: readonly [LookupCase, ...ReadonlyArray<LookupCase>] = [
+	{ world: "items" },
+	...Arr.flatMap(["whole", "narrowed", "named"] as const, (holding) =>
+		Arr.map(["insert", "put", "delete"] as const, (write): LookupCase => ({
+			world: "notes",
+			holding,
+			write
+		}))
+	)
+]
+
+export const lookupGen: Gen<LookupCase> = (source) => source.draw(element(cases))
+
+/** The admin role, which writes Doc and Note whole. */
+const admin = () => role(Notes, "admin", { Doc, Note }, { write: ["Doc", "Note"] })
+
+/** The member's write of its notes under `holding`: an insert or a put of the stated note, or a delete at a key. */
+const notesLogin = (holding: Holding, write: Write) => {
+	switch (holding) {
+		case "whole": {
+			const member = role(
+				Notes,
+				"member",
+				{ Doc, Note, MyNote: myNotes() },
+				{ write: ["MyNote"], contexts: [Session, Tenant] }
+			)
+			const note = query(member).rule((r) =>
+				r.find({
+					no: r.param("no", natural),
+					doc: r.param("doc", int4),
+					author: r.param("author", Clerk)
+				})
+			)
+			const empty = ChangeSet.empty(member)
+			const act =
+				write === "insert"
+					? empty.insert(member.relations.MyNote, note)
+					: write === "put"
+						? empty.put(member.relations.MyNote, note)
+						: empty.deleteWhere({ MyNote: { no: param("no", natural) } })
+			return login(Notes, "notes", [admin(), member], { workload: [workload(member, { act })] })
+		}
+		case "narrowed": {
+			const member = role(
+				Notes,
+				"member",
+				{ Doc, MyNote: myNotes() },
+				{ write: ["MyNote"], contexts: [Session, Tenant] }
+			)
+			const note = query(member).rule((r) =>
+				r.find({
+					no: r.param("no", natural),
+					doc: r.param("doc", int4),
+					author: r.param("author", Clerk)
+				})
+			)
+			const empty = ChangeSet.empty(member)
+			const act =
+				write === "insert"
+					? empty.insert(member.relations.MyNote, note)
+					: write === "put"
+						? empty.put(member.relations.MyNote, note)
+						: empty.deleteWhere({ MyNote: { no: param("no", natural) } })
+			return login(Notes, "notes", [admin(), member], { workload: [workload(member, { act })] })
+		}
+		case "named": {
+			const member = role(
+				Notes,
+				"member",
+				{ Doc, Note: myNotes() },
+				{ write: ["Note"], contexts: [Session, Tenant] }
+			)
+			const note = query(member).rule((r) =>
+				r.find({
+					no: r.param("no", natural),
+					doc: r.param("doc", int4),
+					author: r.param("author", Clerk)
+				})
+			)
+			const empty = ChangeSet.empty(member)
+			const act =
+				write === "insert"
+					? empty.insert(member.relations.Note, note)
+					: write === "put"
+						? empty.put(member.relations.Note, note)
+						: empty.deleteWhere({ Note: { no: param("no", natural) } })
+			return login(Notes, "notes", [admin(), member], { workload: [workload(member, { act })] })
+		}
+	}
+}
+
+/** The member's insert of the stated item, Item held and written whole. */
+const itemsLogin = () => {
+	const admin = role(Items, "admin", { Item }, { insert: ["Item"] })
+	const member = role(Items, "member", { Item }, { insert: ["Item"] })
+	const act = ChangeSet.empty(member).insert(
+		member.relations.Item,
+		query(member).rule((r) =>
+			r.find({ id: r.param("id", int4), n: r.param("n", int4), on: r.param("on", bool) })
+		)
+	)
+	return login(Items, "items", [admin, member], { workload: [workload(member, { act })] })
+}
+
+/** The case's login, its member role's one program `act`. */
+export const loginOf = (c: LookupCase) =>
+	c.world === "notes" ? notesLogin(c.holding, c.write) : itemsLogin()
