@@ -71,7 +71,9 @@ const slots = ordered(on(Slot, "shelf", "at"), fin(Shelf, "slots"))
 const relations = Object.freeze({ Store, Item, Open, Shelf, Slot })
 
 /** The world's schema: the counted family of Items with a sum into Store's stock and Store's region copied into each
- * Item, the ordered family of Slots, and each owner mutable, inside the unit of its id, when `mutability` says so. */
+ * Item, the ordered family of Slots, and each owner mutable, inside the unit of its id, when `mutability` says so; a
+ * mutable Store's Items are mutable with it, since a closed Item's copy of its region would change on a closed row, a
+ * schema refused as UnsupportedLawFamily (laws/model/plan.ts #ownerCopies). */
 export const schemaOf = (mutability: Mutability) =>
 	schema("Shops", Rec.values(relations), [
 		items,
@@ -79,7 +81,7 @@ export const schemaOf = (mutability: Mutability) =>
 		contained(on(Item, "store", "region"), on(Store, "id", "region")),
 		slots,
 		unit("Row", { id: Id }),
-		...(mutability.Store ? [mutable(Store)] : []),
+		...(mutability.Store ? [mutable(Store), mutable(Item)] : []),
 		...(mutability.Shelf ? [mutable(Shelf)] : [])
 	])
 

@@ -227,12 +227,15 @@ const memberGen: Gen<MemberCase> = (source) => ({
 	relation: source.draw(element(written))
 })
 
-/** Whether each owner and Item is open. */
-export const mutabilityGen: Gen<Mutability> = (source) => ({
-	Store: source.draw(boolean),
-	Item: source.draw(boolean),
-	Shelf: source.draw(boolean)
-})
+/**
+ * Whether each owner and Item is open: Item open wherever Store is, since a closed Item's copy of a mutable Store's
+ * region would change on a closed row, a schema refused as UnsupportedLawFamily (laws/model/plan.ts #ownerCopies).
+ */
+export const mutabilityGen: Gen<Mutability> = (source) => {
+	const store = source.draw(boolean)
+	const item = source.draw(boolean)
+	return { Store: store, Item: store || item, Shelf: source.draw(boolean) }
+}
 
 const worldGen: Gen<InsertWorld> = (source) => ({
 	roles: { clerk: source.draw(roleCaseGen), keeper: source.draw(roleCaseGen) },
