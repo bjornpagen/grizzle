@@ -101,6 +101,13 @@ export const aProgramOverTheAuthoringEntryLoadsTheDslAloneNoCompilerInstallOrRun
 				replacement:
 					'export { schemaNameOf, wholeSchemaNameOf } from "#compiler/program/names.ts"\nexport { constraintNamesOf, lawsByStatement, lawsOf } from "#compiler/program/laws.ts"\n',
 				why: "The engine's schema facade re-exports the law model again (lawsOf, lawsByStatement, constraintNamesOf), as it did: every program loads the law compiler."
+			},
+			{
+				file: ".fallowrc.json",
+				original: "core/{allen,clock,decoder,fingerprint,function,hex,identity,ids,lazy,page,",
+				replacement:
+					"core/{allen,clock,decoder,fingerprint,function,hex,identity,ids,lazy,literal,page,",
+				why: "The DSL's core zone names core/literal.ts again, the compiler's literal values and type references, which no module the entry loads reads: the zones name a module the DSL never loads."
 			}
 		]
 	})

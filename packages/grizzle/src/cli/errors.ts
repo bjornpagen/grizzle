@@ -7,13 +7,7 @@ import {
 } from "#adapter/errors/failures.ts"
 import type { ServedRefusal, WorkloadPlace } from "#adapter/served/compile.ts"
 import type { DeclarationRefused } from "#cli/renames.ts"
-import {
-	type CompileError,
-	type RecordedFormat,
-	refusalSite,
-	type Site,
-	siteText
-} from "#compiler/plan/common.ts"
+import type { CompileError, RecordedFormat, Site } from "#compiler/plan/common.ts"
 import {
 	compileReasonText,
 	formatRefusal,
@@ -24,6 +18,8 @@ import {
 	metaFileName,
 	nominal,
 	recordedFormatText,
+	refusalSite,
+	siteText,
 	snapshotFileName
 } from "#compiler/plan/migrate.ts"
 import type { UnservedReason } from "#compiler/plan/migration.ts"

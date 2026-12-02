@@ -170,6 +170,14 @@ export const aCommandOverTheCommittedFilesAloneLoadsNoneOfTheCompilerAndNeverImp
 				why: "The refusal table reads its texts through the engine's compiling facade, which loads the analysis beneath it on every command."
 			},
 			{
+				file: "packages/grizzle/src/cli/errors.ts",
+				original:
+					'\trefusalSite,\n\tsiteText,\n\tsnapshotFileName\n} from "#compiler/plan/migrate.ts"',
+				replacement:
+					'\tsnapshotFileName\n} from "#compiler/plan/migrate.ts"\nimport { refusalSite, siteText } from "#compiler/plan/common.ts"',
+				why: "The command line's errors read a refusal's site and its text through the engine's compiling facade, which loads the analysis and the lowering beneath it on every command."
+			},
+			{
 				file: "packages/grizzle/src/cli/run.ts",
 				original: 'Effect.promise(() => import("#cli/migrate.ts"))',
 				replacement:

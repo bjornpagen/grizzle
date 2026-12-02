@@ -15,7 +15,8 @@ export {
 	compileReasonText,
 	isCompileError,
 	malformedArtifact,
-	namedSpelling
+	namedSpelling,
+	refusalSite
 } from "#compiler/core/errors.ts"
 export { formatRefusal, recordedFormatText, servedFileFix } from "#compiler/core/format.ts"
 export { readCaller } from "#compiler/core/host.ts"
@@ -41,7 +42,7 @@ export {
 	roleSpaceOf
 } from "#compiler/core/identity.ts"
 export { SchemaFingerprint } from "#compiler/core/ids.ts"
-export { SourceLoc } from "#compiler/core/loc.ts"
+export { SourceLoc, siteText } from "#compiler/core/loc.ts"
 export { silentPhases } from "#compiler/core/phase.ts"
 export { statementNameBytes } from "#compiler/core/prepared.ts"
 export { isRecord } from "#compiler/core/record.ts"
