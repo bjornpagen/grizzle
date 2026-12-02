@@ -1,7 +1,7 @@
-import { queryObjects } from "node:v8"
+import { collected } from "@bjornpagen/testing/census"
 import { isolate } from "@bjornpagen/testing/isolate"
 import { Effect } from "effect"
-import { CheckedSchema } from "#compiler/analysis/schema.ts"
+import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import type { Theory } from "#compiler/analysis/theory/theory.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import { type TheoryViolations, theoryViolations } from "#compiler/laws/model/violations.ts"
@@ -61,9 +61,6 @@ const jobEnded = Effect.callback<void>((resume) => {
 	setImmediate(() => resume(Effect.void))
 })
 
-/** A full collection: V8 collects before it counts (node:v8 queryObjects). */
-const collect = (): number => queryObjects(CheckedSchema, { format: "count" })
-
 /** A weak reference to the violation queries one read writes, the read and its result dropped. */
 const writtenAndDropped = (checked: CheckedSchema, theory: Theory): WeakRef<TheoryViolations> =>
 	new WeakRef(succeeded(theoryViolations(checked, theory)))
@@ -88,7 +85,7 @@ export const droppedQueries = violationsHeld.entry(
 				const artifacts = succeeded(testArtifacts(schemaOf(shape), testCompile))
 				const held = writtenAndDropped(artifacts.laws.checked, artifacts.laws.theory)
 				yield* jobEnded
-				collect()
+				yield* collected
 				return {
 					closed: artifacts.laws.checked.closed.size,
 					collected: held.deref() === undefined,

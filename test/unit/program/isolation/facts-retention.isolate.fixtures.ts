@@ -1,4 +1,4 @@
-import { queryObjects } from "node:v8"
+import { census } from "@bjornpagen/testing/census"
 import type { GenValue } from "@bjornpagen/testing/gen"
 import { isolate } from "@bjornpagen/testing/isolate"
 import { Array as Arr } from "effect"
@@ -58,9 +58,9 @@ export const extracted = factsRetention.entry(
 	{ value: trusted<GenValue<typeof cteStoredGen>>, answer: trusted<Extracted> },
 	(drawn) => {
 		const statements = Arr.map(drawn.statements, buildStatement)
-		const before = queryObjects(Statement, { format: "count" })
+		const before = census({ statement: Statement }).statement
 		const facts = memberFacts("member", statements, NAMES, (_s, n) => slotFill(n))
-		const after = queryObjects(Statement, { format: "count" })
+		const after = census({ statement: Statement }).statement
 		return { before, after, statements: statements.length, facts: facts.statements.length }
 	}
 )

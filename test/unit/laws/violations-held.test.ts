@@ -10,7 +10,7 @@
  * (bound imports over one relation), each compiled to its artifacts as a test compiles them.
  *
  * Property, per case: the violation queries of the artifacts' checked schema and theory, written and dropped, held only
- * through a weak reference, are collected by a full collection (node:v8 queryObjects, which collects first) while the
+ * through a weak reference, are collected by a full collection (@bjornpagen/testing/census collected, the inspector's) while the
  * artifacts, their law model, checked schema and theory are held, in an isolate of the case's own
  * (violations-held.isolate.fixtures.ts), whose heap holds the compile and the case's artifacts alone. Oracle:
  * specification, a read's queries are its own. Kill: each schema's violation queries kept by the schema, as the memo kept them.

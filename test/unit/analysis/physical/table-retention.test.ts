@@ -8,7 +8,7 @@
  * entering certification) the kept indexes and counts were 309 MB of its two placement analyses' 1,064 MB of tables,
  * and the empty lists about 91 MB.
  *
- * Oracle: a bound, read off the heap: the Int32Arrays left alive (node:v8 queryObjects, after a full collection) once
+ * Oracle: a bound, read off the heap: the Int32Arrays left alive (a census of the heap, @bjornpagen/testing/census, after a full collection) once
  * every table of a batch kept alive has been asked its keys are no more than before it was asked, whatever the batch's
  * size; and identity: every empty list of every table's dependencies is the one frozen list. Both are read in an
  * isolate of the case's own (table-retention.isolate.fixtures.ts), whose heap holds the table code and the batch alone.

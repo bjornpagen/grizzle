@@ -10,7 +10,7 @@
  * readers of a take bound to a variable, whose restatement analyzes the write again (analyzed-once.test.ts).
  *
  * Property, per case: the folds alive once the write is compiled, the compiled write held, are those alive before its
- * compile, counted by V8 after a full collection (node:v8 queryObjects over ir/fold.ts Fold). Oracle: specification, a
+ * compile, counted by V8 after a full collection (a census of the heap, @bjornpagen/testing/census over ir/fold.ts Fold). Oracle: specification, a
  * compile's folds are its own. Kill: the frontend holds the counterpart that read the analyses beside its map, as it
  * did, so every compiled write holds its restatement's folds.
  *

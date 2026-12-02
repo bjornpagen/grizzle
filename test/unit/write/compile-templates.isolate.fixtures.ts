@@ -1,4 +1,4 @@
-import { queryObjects } from "node:v8"
+import { census } from "@bjornpagen/testing/census"
 import { isolate } from "@bjornpagen/testing/isolate"
 import { Effect } from "effect"
 import { trusted } from "#compiler/core/trusted.ts"
@@ -104,7 +104,7 @@ const compileOf = (shape: Shape): { readonly compile: () => unknown } => {
 const digests = "packages/engine/src/ir/dag-digest.ts"
 
 /** The template stores alive, counted by V8 after a full collection. */
-const storesAlive = (): number => queryObjects(DagTemplates, { format: "count" })
+const storesAlive = (): number => census({ dagTemplates: DagTemplates }).dagTemplates
 
 /**
  * The reads of a store's `name` method observed into `read`, each read's node or expression, until the returned

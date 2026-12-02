@@ -42,7 +42,7 @@
  *
  * And a compile's checks' session, which holds every closed import's record and every shared analysis of the compile, is
  * the compile's alone: once a write is compiled and held, the sessions alive are those alive before its compile, counted
- * by V8 after a full collection (node:v8 queryObjects over check/session.ts CheckSession), in an isolate of the case's
+ * by V8 after a full collection (a census of the heap, @bjornpagen/testing/census over check/session.ts CheckSession), in an isolate of the case's
  * own (shared-imports.isolate.fixtures.ts), whose heap holds the compile and the case's write alone. Oracle:
  * specification. Kill:
  * every session is held by a module.

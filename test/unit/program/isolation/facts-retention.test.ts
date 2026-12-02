@@ -11,7 +11,7 @@
  *   the facts reach, over extract.test.ts's members (test/unit/program/isolation/extract.fixtures.ts caseGen), one to
  *   three statements of DML, query CTEs, probes, arbitrations and met rows, at either level;
  * - held by anything else (a module's state, a cache): no Statement of the extraction is alive after it, read off the
- *   heap (node:v8 queryObjects, after a full collection), over a box of its own, a member whose one statement reads a
+ *   heap (a census of the heap, @bjornpagen/testing/census, after a full collection), over a box of its own, a member whose one statement reads a
  *   query CTE (extract.fixtures.ts cteStoredGen, each relation it draws), alone or sent twice. Every Walk holds its
  *   statement's Statement (extract.ts Walk), so no Statement alive is no Walk alive. A case's own are the Statements
  *   alive after the extraction beyond those alive just before it: both counts follow a full collection, and the

@@ -17,8 +17,8 @@
  *
  * Property, per case: every member's servable entry holds its servable write and nothing more, its front end's fields
  * the schema, written relations and codes alone; and the roles retain no prepared write: the prepared writes alive with
- * the servable roles held are those alive once they are released, each count V8's after a full collection (node:v8
- * queryObjects over write/program/compile.ts PreparedWrite), each read in an isolate of the case's own
+ * the servable roles held are those alive once they are released, each count V8's after a full collection (a census of the heap,
+ * @bjornpagen/testing/census, over write/program/compile.ts PreparedWrite), each read in an isolate of the case's own
  * (servable-roles.isolate.fixtures.ts), whose heap holds the compile and the case's roles alone, so the difference is
  * the prepared writes only the roles keep alive, their retained set, whatever else the isolate holds. Two counts of one synchronous job, the roles released
  * between them by the frame that held them returning, so what another property left alive, or anything the worker

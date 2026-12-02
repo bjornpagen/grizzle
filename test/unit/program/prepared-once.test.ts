@@ -8,7 +8,7 @@
  * The boxes, exhausted: logins of one or two roles, each writing a closed relation (Room), one mutable inside the unit
  * of its room (Hold) and one inside the unit of its id (Plain), each role's workload one or two of the four programs
  * (Room's insert, Hold's put, Plain's insert and put): every login of one or two such roles for the compile's work
- * (110), every one-role login for its heap (10). The heap is read by node:v8 queryObjects, a scan of the worker's whole
+ * (110), every one-role login for its heap (10). The heap is read by a census of the heap, @bjornpagen/testing/census, a scan of the worker's whole
  * heap a count (0.55 s of CPU at a 40 MB heap, ten times a full collection), so only the heap's property reads it.
  *
  * Property (work): the login's compile (loginChanges) prepared every member once (write/program/compile.ts

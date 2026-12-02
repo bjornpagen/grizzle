@@ -1,4 +1,4 @@
-import { queryObjects } from "node:v8"
+import { census } from "@bjornpagen/testing/census"
 import { isolate } from "@bjornpagen/testing/isolate"
 import { Effect } from "effect"
 import { trusted } from "#compiler/core/trusted.ts"
@@ -85,7 +85,7 @@ export const writtenOf = (shape: Shape): Written => {
 }
 
 /** The folds alive, counted by V8 after a full collection. */
-const foldsAlive = (): number => queryObjects(Fold, { format: "count" })
+const foldsAlive = (): number => census({ fold: Fold }).fold
 
 /**
  * `measure`, run on cold code: the call counter's restart (test/support/kernel/calls.ts callCounts) deoptimizes every

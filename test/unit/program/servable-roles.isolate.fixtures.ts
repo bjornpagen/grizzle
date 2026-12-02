@@ -1,5 +1,5 @@
-import { queryObjects } from "node:v8"
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { census } from "@bjornpagen/testing/census"
 import { isolate } from "@bjornpagen/testing/isolate"
 import { Record as Rec } from "effect"
 import { silentPhases } from "#compiler/core/phase.ts"
@@ -47,7 +47,7 @@ export const servableRolesIsolate = isolate(import.meta.url, isolateBudgetMillis
 const fieldsOf = (o: object): ReadonlyArray<string> => Rec.keys(o)
 
 /** The prepared writes alive, counted by V8 after a full collection. */
-const preparedAlive = (): number => queryObjects(PreparedWrite, { format: "count" })
+const preparedAlive = (): number => census({ preparedWrite: PreparedWrite }).preparedWrite
 
 /** The fields of one servable entry, of its compiled write and of its compiled write's front end. */
 interface EntryFields {

@@ -1,4 +1,4 @@
-import { queryObjects } from "node:v8"
+import { census } from "@bjornpagen/testing/census"
 import { isolate } from "@bjornpagen/testing/isolate"
 import { trusted } from "#compiler/core/trusted.ts"
 import type { ValidDag } from "#compiler/ir/rel.ts"
@@ -36,11 +36,11 @@ const isolateBudgetMillis = 10_000
 export const closureCost = isolate(import.meta.url, isolateBudgetMillis)
 
 /**
- * The functions alive, counted by V8 after a full collection (node:v8 queryObjects): a node's logical properties hold
+ * The functions alive, counted by V8 after a full collection (a census of the heap, @bjornpagen/testing/census): a node's logical properties hold
  * their key functions (logical/props.ts Props prove, whole) and the closures those read, so the functions an analysis
  * holds grow with the properties it holds.
  */
-const functionsAlive = (): number => queryObjects(Function, { format: "count" })
+const functionsAlive = (): number => census({ functions: Function }).functions
 
 /**
  * A first analysis of `dag`, uncounted, made in a frame of its own before a count of its twin: it reads its relation's

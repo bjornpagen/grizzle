@@ -1,4 +1,4 @@
-import { queryObjects } from "node:v8"
+import { census } from "@bjornpagen/testing/census"
 import { isolate } from "@bjornpagen/testing/isolate"
 import { Array as Arr } from "effect"
 import { trusted } from "#compiler/core/trusted.ts"
@@ -49,7 +49,7 @@ interface Asked {
 }
 
 /** The Int32Arrays alive after a full collection. */
-const liveCounts = (): number => queryObjects(Int32Array, { format: "count" })
+const liveCounts = (): number => census({ int32Array: Int32Array }).int32Array
 
 /**
  * A batch of the spec's tables, kept alive: their dependencies' empty lists, whether they are one frozen list, and the

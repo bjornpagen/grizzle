@@ -1,4 +1,4 @@
-import { queryObjects } from "node:v8"
+import { census } from "@bjornpagen/testing/census"
 import { isolate } from "@bjornpagen/testing/isolate"
 import { CheckSession } from "#compiler/check/session.ts"
 import { trusted } from "#compiler/core/trusted.ts"
@@ -40,7 +40,7 @@ const isolateBudgetMillis = 10_000
 export const sharedImports = isolate(import.meta.url, isolateBudgetMillis)
 
 /** The checks' sessions alive, counted by V8 after a full collection. */
-const sessionsAlive = (): number => queryObjects(CheckSession, { format: "count" })
+const sessionsAlive = (): number => census({ checkSession: CheckSession }).checkSession
 
 /** What a compile showed: the sessions alive before it and once its write is compiled and held, and its DAG's nodes. */
 interface Sessions {

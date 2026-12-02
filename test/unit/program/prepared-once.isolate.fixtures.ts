@@ -1,5 +1,5 @@
-import { queryObjects } from "node:v8"
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { census } from "@bjornpagen/testing/census"
 import { isolate } from "@bjornpagen/testing/isolate"
 import { Effect } from "effect"
 import { PropsUnder } from "#compiler/analysis/physical/analyze.ts"
@@ -44,11 +44,11 @@ const isolateBudgetMillis = 10_000
 /** The isolate. */
 export const preparedOnce = isolate(import.meta.url, isolateBudgetMillis)
 
-/** The physical analyses alive, counted by V8 after a full collection: one for each placement held. */
-const analysesAlive = (): number => queryObjects(PropsUnder, { format: "count" })
-
-/** The prepared writes alive, counted by V8 after a full collection. */
-const preparedAlive = (): number => queryObjects(PreparedWrite, { format: "count" })
+/**
+ * The physical analyses (one for each placement held) and the prepared writes alive, after a full collection: one census
+ * of the heap for both.
+ */
+const aliveAt = () => census({ analyses: PropsUnder, prepared: PreparedWrite })
 
 /** Nothing counted: what callCounts runs a measured effect under, code the restart of its counting leaves cold. */
 const cold = {} as const
@@ -67,7 +67,8 @@ interface HeapOverCompile {
 /**
  * The login's compile as generate compiles it (servableChanges) and the heap around it, read in one synchronous run of the
  * compile, so no other code of the isolate runs between two counts and each count's difference from the ones before it
- * is exactly what this compile left alive (both node:v8 queryObjects counts follow a full collection): the physical
+ * is exactly what this compile left alive (each count a census of the heap after a full collection, one for every class it
+ * counts, @bjornpagen/testing/census): the physical
  * analyses and the prepared writes alive before the compile; at each of its one role's ChangeSets' start, the prepared
  * writes alive (its member's own alone); at its last ChangeSet's start, where each earlier member has compiled, the
  * analyses alive (none past the compile that read it); and both once the login compiled, its compile held.
@@ -76,9 +77,7 @@ const heapOverCompile = (
 	login: ReturnType<typeof changeLoginOf>,
 	members: number
 ): HeapOverCompile => {
-	const analysesBefore = analysesAlive()
-	const preparedBefore = preparedAlive()
-	let started = 0
+	const before = aliveAt()
 	const atEach: Array<number> = []
 	let atLast = -1
 	const phases: Phases = {
@@ -86,10 +85,10 @@ const heapOverCompile = (
 			if (phase.name !== "changeSet" || edge !== "start") {
 				return
 			}
-			started += 1
-			atEach.push(preparedAlive())
-			if (started === members) {
-				atLast = analysesAlive()
+			const at = aliveAt()
+			atEach.push(at.prepared)
+			if (atEach.length === members) {
+				atLast = at.analyses
 			}
 		}
 	}
@@ -97,15 +96,14 @@ const heapOverCompile = (
 		servableChanges(login, installationOf(login), phases, noneKept),
 		"the login's compile"
 	)
-	const analysesAfter = analysesAlive()
-	const preparedAfter = preparedAlive()
+	const after = aliveAt()
 	return {
-		analysesBefore,
-		preparedBefore,
+		analysesBefore: before.analyses,
+		preparedBefore: before.prepared,
 		atEach,
 		atLast,
-		analysesAfter,
-		preparedAfter,
+		analysesAfter: after.analyses,
+		preparedAfter: after.prepared,
 		roles: roles.size
 	}
 }

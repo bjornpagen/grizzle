@@ -21,7 +21,7 @@
  * own, so a node the share planning's keys read is written again by an evaluation key or a read-back's digest.
  *
  * And no store outlives its compile: the stores alive once the write is compiled, the compiled write and its subject
- * held, are those alive before it (node:v8 queryObjects over DagTemplates, after a full collection), so a compile's
+ * held, are those alive before it (a census of the heap, @bjornpagen/testing/census over DagTemplates, after a full collection), so a compile's
  * templates, one for every node any key of it reached, go with it, where a kept read-back's program, kept for as long
  * as its subject's names (write/readback/lower.ts lowered), would hold them for the generate's life. The compile, its
  * observation and both counts run in an isolate of the case's own (compile-templates.isolate.fixtures.ts), whose heap

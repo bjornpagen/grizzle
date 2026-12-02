@@ -1,5 +1,5 @@
-import { queryObjects } from "node:v8"
 import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
+import { census } from "@bjornpagen/testing/census"
 import { isolate } from "@bjornpagen/testing/isolate"
 import { type CheckedSchema, checkedRoleOver, closedTableOf } from "#compiler/analysis/schema.ts"
 import { trusted } from "#compiler/core/trusted.ts"
@@ -51,7 +51,7 @@ export const closedIndex = isolate(import.meta.url, isolateBudgetMillis)
 export type Shape = "Work" | "Plans"
 
 /** The TupleMaps alive, counted by V8 after a full collection. */
-const tupleMapsAlive = (): number => queryObjects(TupleMap, { format: "count" })
+const tupleMapsAlive = (): number => census({ tupleMap: TupleMap }).tupleMap
 
 /** The roles a case reads over its base: Plans' reader, none of Work's. */
 const rolesOver = (shape: Shape, base: CheckedSchema): ReadonlyArray<CheckedSchema> => {
