@@ -319,9 +319,9 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 				{
 					file: "packages/engine/src/program/isolation/extract.ts",
 					original:
-						"\t\t\tthis.query(e.query, this.#entering(c, { ...c, probe: true, polarity: predicate(c, e.not) }))",
+						"\t\t\t\tthis.#entering(c, { ...c, probe: c.reader, polarity: predicate(c, e.not) })\n",
 					replacement:
-						"\t\t\tthis.query(e.query, this.#entering(c, { ...c, probe: true, polarity: predicate(c, false) }))",
+						"\t\t\t\tthis.#entering(c, { ...c, probe: c.reader, polarity: predicate(c, false) })\n",
 					why: "NOT EXISTS is read as positive."
 				},
 				{

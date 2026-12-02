@@ -1988,6 +1988,12 @@ type Rows =
 class Expect {
 	readonly reads: Array<Expected & { readonly feeds: ReadonlyArray<number> }> = []
 	readonly tail: Array<Expected> = []
+	/** What each INSERT proposes, by the relation it writes: each column it writes at the value its row carries there,
+	 * where it carries one (extract.ts Arbitration `values`). */
+	readonly proposed: Array<{
+		readonly relation: string
+		readonly fields: ReadonlyArray<{ readonly field: string; readonly text: string }>
+	}> = []
 	readonly writes: Array<{
 		readonly relation: string
 		readonly op: "insert" | "update" | "delete"
@@ -2126,8 +2132,31 @@ class Expect {
 	/** Each core's row sources, by number, as the comparison renders them. */
 	readonly cores: Array<ReadonlyArray<Rows>> = []
 
-	constructor(written: ReadonlySet<string>) {
+	/** The INSERTs' proposals a probe of a written relation is judged by (agreesWithProposals): a first walk's, since an
+	 * INSERT's source is walked before its proposal is known. */
+	readonly proposals: Expect["proposed"]
+
+	constructor(written: ReadonlySet<string>, proposals: Expect["proposed"]) {
 		this.written = written
+		this.proposals = proposals
+	}
+
+	/** Whether a probe of `relation` binding `fields` binds no field to another value than an INSERT of it proposes
+	 * there, every INSERT of it apart: then the unique check deciding each proposed row decides the probe's read. */
+	agreesWithProposals(
+		relation: string,
+		fields: ReadonlyArray<{ readonly field: string; readonly text: string }>
+	): boolean {
+		const of = Arr.filter(this.proposals, (p) => p.relation === relation)
+		return (
+			of.length === 0 ||
+			Arr.some(of, (p) =>
+				Arr.every(fields, (b) => {
+					const at = Arr.findFirst(p.fields, (x) => x.field === b.field).pipe(Option.getOrUndefined)
+					return at === undefined || at.text === b.text
+				})
+			)
+		)
 	}
 
 	/** The place `next`, entered from `place`: where it flips the polarity or starts a count, a probe of its own. */
@@ -2276,40 +2305,45 @@ class Expect {
 			),
 			(x: { readonly column: Column }, y: { readonly column: Column }) => x.column === y.column
 		)
-		const mode = this.mode(place, relation, true)
 		/** An arbitration binds a law column, and every column of a table no relation names, by its identifier, as a
 		 * native key over it names it. */
-		const arbiter = mode === "arbiter"
-		const fields = Arr.flatMap(bound, (b) => {
-			const at = b.at
-			const field = arbiter
-				? rel === "X"
-					? b.column
-					: (FIELDS.get(b.column) ?? b.column)
-				: FIELDS.get(b.column)
-			if (FIELDS.get(b.column) === undefined) {
-				this.shapes.add("a law column dropped from a group")
-			}
-			if (at.kind === "stored" && at.text !== undefined && field !== undefined && rel !== "X") {
-				this.shapes.add(
-					b.other?.kind === "own" && this.cteSources.has(b.other.alias)
-						? "a group bound by the row a query CTE's read finds"
-						: "a group bound by the row another table's read finds"
-				)
-			}
-			if (at.kind === "call" && field !== undefined && rel !== "X" && at.rows === "one") {
-				if (
-					(b.other?.kind === "own" && this.fixedOwn.get(b.other.alias)?.kind === "call") ||
-					(b.other?.kind === "limited" && this.fixedStacked.has(b.other.alias))
-				) {
-					this.shapes.add("a group bound by a column its own source's query fixes")
+		const fieldsAs = (arbiter: boolean) =>
+			Arr.flatMap(bound, (b) => {
+				const at = b.at
+				const field = arbiter
+					? rel === "X"
+						? b.column
+						: (FIELDS.get(b.column) ?? b.column)
+					: FIELDS.get(b.column)
+				if (FIELDS.get(b.column) === undefined) {
+					this.shapes.add("a law column dropped from a group")
 				}
-			}
-			const text = at.text
-			return text === undefined || field === undefined || (rel === "X" && !arbiter)
-				? []
-				: [{ field, text, rows: at.rows }]
-		})
+				if (at.kind === "stored" && at.text !== undefined && field !== undefined && rel !== "X") {
+					this.shapes.add(
+						b.other?.kind === "own" && this.cteSources.has(b.other.alias)
+							? "a group bound by the row a query CTE's read finds"
+							: "a group bound by the row another table's read finds"
+					)
+				}
+				if (at.kind === "call" && field !== undefined && rel !== "X" && at.rows === "one") {
+					if (
+						(b.other?.kind === "own" && this.fixedOwn.get(b.other.alias)?.kind === "call") ||
+						(b.other?.kind === "limited" && this.fixedStacked.has(b.other.alias))
+					) {
+						this.shapes.add("a group bound by a column its own source's query fixes")
+					}
+				}
+				const text = at.text
+				return text === undefined || field === undefined || (rel === "X" && !arbiter)
+					? []
+					: [{ field, text, rows: at.rows }]
+			})
+		const probed = this.mode(place, relation, true)
+		const mode =
+			probed === "arbiter" && !this.agreesWithProposals(relation, fieldsAs(true))
+				? this.mode(place, relation, false)
+				: probed
+		const fields = fieldsAs(mode === "arbiter")
 		const sorted = Arr.sort(
 			fields,
 			Order.mapInput(Order.String, (b: { readonly field: string }) => b.field)
@@ -2571,7 +2605,7 @@ class Expect {
 						}
 						rows.push(
 							this.wrapped([
-								this.table(s.rel, { ...beneath, scope: place.scope }, [
+								this.table(s.rel, { ...here, scope: place.scope }, [
 									...Arr.map(s.inner, (e) =>
 										boundPair({ column: ROTATED[e.column], other: { kind: "param", slot: e.slot } })
 									),
@@ -2585,7 +2619,7 @@ class Expect {
 						if (s.equalities.length > 0) {
 							this.shapes.add("a projection outside conditions do not key")
 						}
-						rows.push(this.wrapped([this.table(s.rel, { ...beneath, scope: place.scope }, [])]))
+						rows.push(this.wrapped([this.table(s.rel, { ...here, scope: place.scope }, [])]))
 						break
 					}
 					rows.push(
@@ -2641,7 +2675,7 @@ class Expect {
 					for (const r of this.query(
 						s.query,
 						`${s.alias}q`,
-						{ ...beneath, scope: place.scope },
+						{ ...here, scope: place.scope },
 						env
 					)) {
 						rows.push(r)
@@ -2829,20 +2863,32 @@ class Expect {
 								? [stated ? COLUMNS : ["c_id"]]
 								: [[]]
 					const onConflict = conflict.kind !== "none"
+					/** The value each column the INSERT writes carries, a probe of the written relation's agreement. */
+					const proposedText = (column: Column): string | undefined => {
+						const slot = Arr.findFirstIndex(COLUMNS, (c) => c === column)
+						return stated && Option.isSome(slot)
+							? slot.value < 3
+								? paramText(slot.value + 1)
+								: constantText(ONE)
+							: column === "c_id"
+								? sourced?.text
+								: undefined
+					}
+					this.proposed.push({
+						relation: target,
+						fields: Arr.flatMap(stated ? COLUMNS : ["c_id" as const], (column) => {
+							const text = proposedText(column)
+							return text === undefined
+								? []
+								: [{ field: rel === "X" ? column : (FIELDS.get(column) ?? column), text }]
+						})
+					})
 					for (const columns of arbitrated) {
 						/** An arbitration binds a law column, and every column of a table no relation names, by its identifier,
 						 * as a native key over it names it. */
 						const fields = Arr.flatMap(columns, (column) => {
 							const field = rel === "X" ? column : (FIELDS.get(column) ?? column)
-							const slot = Arr.findFirstIndex(COLUMNS, (c) => c === column)
-							const carried =
-								stated && Option.isSome(slot)
-									? slot.value < 3
-										? paramText(slot.value + 1)
-										: constantText(ONE)
-									: column === "c_id"
-										? sourced?.text
-										: undefined
+							const carried = proposedText(column)
 							if (onConflict && sourced !== undefined && column === "c_id") {
 								this.shapes.add("an ON CONFLICT bound by the value its source query fixes")
 							}
@@ -2996,8 +3042,11 @@ const writtenIn = (s: StatementSpec): ReadonlySet<string> => {
 }
 
 /** A statement's expected facts: its writing CTEs run once at their definition, its query CTEs read where named. */
-export const expected = (s: StatementSpec): Expect => {
-	const x = new Expect(writtenIn(s))
+export const expected = (s: StatementSpec): Expect => walked(s, walked(s, []).proposed)
+
+/** A statement's expected facts, its probes of a written relation judged by `proposals` (Expect `proposals`). */
+const walked = (s: StatementSpec, proposals: Expect["proposed"]): Expect => {
+	const x = new Expect(writtenIn(s), proposals)
 	switch (s.kind) {
 		case "schema":
 			x.shapes.add("a statement no member sends")

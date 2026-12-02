@@ -62,7 +62,8 @@ export const anInsertsProbesAtTheWrittenRelationsWholeKeyAreItsArbitration = pro
 			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
-				original: '\t\t\t\t\tsource.by.kind === "arbiter" ? { ...here, probe: true } : here\n',
+				original:
+					'\t\t\t\t\tsource.by.kind === "arbiter" ? { ...here, probe: here.reader } : here\n',
 				replacement: "\t\t\t\t\there\n",
 				why: "The extractor reads a marked probe as the context it stands in: the withheld row's read in the verdict's FROM is no arbitration and faults; the property fails."
 			}

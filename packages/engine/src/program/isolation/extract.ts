@@ -468,8 +468,11 @@ type Reader = "role" | "owner"
 
 /**
  * Where an expression or a source stands: the polarity its reads reach the statement with, whether a count or an
- * aggregate stands over them, whether it is a source of the core an EXISTS probes or an insert's arbitration probe
- * (sql/ast.ts ProbeBy `arbiter`), whether an expression is a
+ * aggregate stands over them, whose probe it is a source of the core of, an EXISTS's or an insert's arbitration probe
+ * (sql/ast.ts ProbeBy `arbiter`), by the Reader of the place that opened it (`probe`: the role's, in its statement; the
+ * owner's, inside a world function's body; none outside every probe, a view's definition and a policy's predicate
+ * among them), which every FROM source of a probed core carries, a derived table's own FROM sources too, whose rows
+ * are the core's, whether an expression is a
  * condition of its core (WHERE, ON or HAVING, through AND, OR, NOT and IS TRUE), the names and CTEs it sees, whose
  * privileges its reads run under (Reader), the probes of its body it stands beneath, and the innermost core of its body
  * it stands in, its body's arrival (`Top`) outside every core.
@@ -477,7 +480,7 @@ type Reader = "role" | "owner"
 interface Context<Top extends Arrival = Arrival> {
 	readonly polarity: Polarity
 	readonly counted: boolean
-	readonly probe: boolean
+	readonly probe: Reader | undefined
 	readonly condition: boolean
 	readonly scope: Scope
 	readonly ctes: Ctes
@@ -489,7 +492,7 @@ interface Context<Top extends Arrival = Arrival> {
 const top: Context<undefined> = {
 	polarity: "positive",
 	counted: false,
-	probe: false,
+	probe: undefined,
 	condition: false,
 	scope: new Map(),
 	ctes: new Map(),
@@ -521,7 +524,7 @@ const flipped = (p: Polarity): Polarity => {
 }
 
 /** An expression's place as a value: a read under it reaches the statement either way. */
-const valued = <C extends Context>(c: C): C => ({ ...c, condition: false, probe: false })
+const valued = <C extends Context>(c: C): C => ({ ...c, condition: false, probe: undefined })
 
 /** The polarity of a subquery's rows under a predicate, NOT EXISTS or NOT IN flipping it; either way in a value. */
 const predicate = (c: Context, not: boolean): Polarity => {
@@ -1892,7 +1895,11 @@ export class Walk<Top extends Arrival> {
 					alias: s.alias,
 					context:
 						w.match === "NOT MATCHED"
-							? this.#entering(here, { ...here, polarity: flipped(here.polarity), probe: true })
+							? this.#entering(here, {
+									...here,
+									polarity: flipped(here.polarity),
+									probe: here.reader
+								})
 							: here,
 					conditions: targetConditions(w, on).map((expr) => ({ expr, scope })),
 					feeds: this.#feeds(),
@@ -2067,7 +2074,7 @@ export class Walk<Top extends Arrival> {
 		})
 		this.cores[core] = parts.groups || !aggregates ? rows : []
 		for (const e of [...conditions, ...outerConditions, ...conjunctsOf(parts.having)]) {
-			this.expr(e, { ...here, probe: false, condition: true })
+			this.expr(e, { ...here, probe: undefined, condition: true })
 		}
 		for (const e of parts.values) {
 			this.expr(e, valued(here))
@@ -2088,7 +2095,7 @@ export class Walk<Top extends Arrival> {
 		conditions: ReadonlyArray<Scoped>,
 		enclosing: Scope
 	): ReadonlyArray<CoreSource> {
-		const beneath: Context<Top> = { ...here, probe: false }
+		const beneath: Context<Top> = { ...here, probe: undefined }
 		switch (source.kind) {
 			case "read":
 				return defect(
@@ -2111,7 +2118,7 @@ export class Walk<Top extends Arrival> {
 					source.inner,
 					source.by.columns,
 					source.filter,
-					source.by.kind === "arbiter" ? { ...here, probe: true } : here
+					source.by.kind === "arbiter" ? { ...here, probe: here.reader } : here
 				)
 			case "cte":
 			case "enclosing": {
@@ -2131,7 +2138,7 @@ export class Walk<Top extends Arrival> {
 					projection === undefined
 						? this.#query(
 								source.query,
-								source.lateral ? beneath : { ...beneath, scope: enclosing },
+								source.lateral ? here : { ...here, scope: enclosing },
 								pushedInto(source, conditions)
 							)
 						: this.#table({
@@ -2201,7 +2208,7 @@ export class Walk<Top extends Arrival> {
 			columns: undefined
 		})
 		for (const e of conditions) {
-			this.expr(e, { ...here, probe: false, condition: true, scope })
+			this.expr(e, { ...here, probe: undefined, condition: true, scope })
 		}
 		return read
 	}
@@ -2248,7 +2255,7 @@ export class Walk<Top extends Arrival> {
 		}
 		this.expr(
 			policy,
-			ownedAt({ ...found.context, probe: false, condition: true }, new Map([[policyRow, row]]))
+			ownedAt({ ...found.context, probe: undefined, condition: true }, new Map([[policyRow, row]]))
 		)
 	}
 
@@ -2270,7 +2277,7 @@ export class Walk<Top extends Arrival> {
 		const source: DerivedSource = { kind: "derived", query, alias: found.alias, lateral: false }
 		return this.#query(
 			query,
-			ownedAt({ ...found.context, probe: false }, new Map()),
+			ownedAt({ ...found.context, probe: undefined }, new Map()),
 			pushedInto(source, found.conditions)
 		)
 	}
@@ -2301,10 +2308,13 @@ export class Walk<Top extends Arrival> {
 	 */
 	expr(e: Expr, c: Context<Top>): void {
 		if (e.kind === "exists") {
-			this.query(e.query, this.#entering(c, { ...c, probe: true, polarity: predicate(c, e.not) }))
+			this.query(
+				e.query,
+				this.#entering(c, { ...c, probe: c.reader, polarity: predicate(c, e.not) })
+			)
 		}
 		if (e.kind === "subquery" || e.kind === "array") {
-			this.query(e.query, this.#entering(c, { ...c, probe: false, counted: true }))
+			this.query(e.query, this.#entering(c, { ...c, probe: undefined, counted: true }))
 		}
 		if (e.kind === "call" && e.fn.kind === "builtin" && e.fn.name === "set_config") {
 			const setting = textLiteral(e.args[0])
@@ -2660,7 +2670,7 @@ export class Statement {
 			const rows = walk.cte(cte.query, {
 				polarity,
 				counted,
-				probe: false,
+				probe: undefined,
 				condition: false,
 				scope: cte.scope,
 				ctes: new Map([...cte.ctes, [name, ownRows]]),
@@ -3201,6 +3211,35 @@ const statementFacts = (
 		sink.kind === "fill" ? [{ ...sink, at }] : []
 	)
 	const written = new Set(writes.map((w) => relation(w.table)))
+	/**
+	 * What each INSERT of the statement proposes, by the relation it arbitrates: each column it writes bound to the
+	 * binding its value carries (Arbitration `values`), where it carries one.
+	 */
+	const proposals = (rel: string): ReadonlyArray<ReadonlyArray<FieldBinding>> =>
+		statement.arbitrations
+			.filter((a) => relation(a.table) === rel)
+			.map((a) =>
+				[...a.values].flatMap(([column, by]) => fields(walk, rel, [{ column, by }], true))
+			)
+	/**
+	 * Whether a probe of `rel` binding `bound` probes only rows the statement's own INSERTs of `rel` propose, at no
+	 * field binding a value other than the one an INSERT proposes there: then the unique check that decides each
+	 * proposed row decides what the probe reads (seals.ts ReadSeal `arbiter`). A probe binding a field to another value
+	 * than every INSERT proposes, a negation of another key of the relation the statement inserts, reads rows no
+	 * arbitration of it decides, an absence another call's insert can change.
+	 */
+	const agreesWithProposals = (rel: string, bound: ReadonlyArray<FieldBinding>): boolean => {
+		const proposed = proposals(rel)
+		return (
+			proposed.length === 0 ||
+			proposed.some((p) =>
+				bound.every((b) => {
+					const at = p.find((x) => x.field === b.field)
+					return at === undefined || sameBinding(at.by, b.by)
+				})
+			)
+		)
+	}
 	const readOf = (body: Body, f: Found): Placed => {
 		if (f.kind === "opaque") {
 			return {
@@ -3216,7 +3255,10 @@ const statementFacts = (
 			}
 		}
 		const rel = relation(f.table)
-		const arbiter = f.context.probe && f.context.reader === "role" && written.has(rel)
+		const arbiter =
+			f.context.probe === "role" &&
+			written.has(rel) &&
+			agreesWithProposals(rel, fields(body, rel, boundAt(f), true))
 		return {
 			read: {
 				relation: rel,
