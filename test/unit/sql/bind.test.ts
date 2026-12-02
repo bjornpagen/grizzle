@@ -1087,8 +1087,9 @@ export const aPointTheRangesLiteralBoundHoldsOutSplitsNothing = property.exhaust
 /**
  * A comparison of a stored column under casts compares the column bare exactly where every cast keeps its value
  * (sql/uncast.ts): T's e, of the domain app.e_domain over integer, under every chain of up to three casts, each to e's
- * domain, to integer, to another domain over integer, to bigint or to numeric, equal to a literal, stated of T's read or
- * of a fenced derived table's output the reader's conjunct is moved beneath the fence through, is bound as `e = 7`,
+ * domain, to integer, to another domain over integer, to bigint or to numeric, equal to a literal, stated of T's read,
+ * of a fenced derived table's output the reader's conjunct is moved beneath the fence through, or in the ON of T's LEFT
+ * JOIN, which no level's WHERE holds, is bound as `e = 7`,
  * a seek of T at e alone, where no cast is the conversion to numeric, and otherwise keeps its casts as written, no
  * binding of e, since PostgreSQL reads the converted value whole (PostgreSQL 19.0's EXPLAIN over a B-tree of a
  * domain-typed column: `c::d2 = $1`, `(c::text)::d1 = $1` and `n::int8 = $1` of an int4 n a sequential scan, `c = $1`
@@ -1102,13 +1103,20 @@ export const aComparisonOfAColumnUnderCastsComparesItBareExactlyWhereEveryCastKe
 			)
 			const value = source.draw(element(["integer", "other", "derived"] as const))
 			/** A derived table's output beside a fenced one is a join of the two, no comparison of e beneath the fence. */
-			const fenced = value !== "derived" && source.draw(element([false, true]))
-			return { steps, value, fenced }
+			const place = source.draw(
+				element(
+					value === "derived"
+						? (["level", "joined"] as const)
+						: (["level", "fenced", "joined"] as const)
+				)
+			)
+			return { steps, value, place }
 		}),
 		{
 			needs: {},
 			situations: [
 				"read through a fence's output",
+				"stated in a LEFT JOIN's ON",
 				"compared with a value of the other domain",
 				"compared with a derived table's output of the other domain",
 				"a cast to another domain beside an integer, its CHECK judged",
@@ -1125,6 +1133,7 @@ export const aComparisonOfAColumnUnderCastsComparesItBareExactlyWhereEveryCastKe
 					_,
 					c: Case<
 						| "read through a fence's output"
+						| "stated in a LEFT JOIN's ON"
 						| "compared with a value of the other domain"
 						| "compared with a derived table's output of the other domain"
 						| "a cast to another domain beside an integer, its CHECK judged"
@@ -1137,9 +1146,9 @@ export const aComparisonOfAColumnUnderCastsComparesItBareExactlyWhereEveryCastKe
 						| "a conversion under a cast that keeps the value"
 					>
 				) =>
-				({ steps, fenced, value }) =>
+				({ steps, place, value }) =>
 					Effect.sync(() => {
-						const statement = castChainStatement(steps, fenced, value)
+						const statement = castChainStatement(steps, place, value)
 						const text = printStatement(statement)
 						const bound = bindSelect(statement, new AdviceScope(), catalog)
 						const printed = printStatement(bound.statement)
@@ -1170,7 +1179,8 @@ export const aComparisonOfAColumnUnderCastsComparesItBareExactlyWhereEveryCastKe
 						}
 						const converted = steps.indexOf("converted")
 						c.noteAll([
-							...(fenced ? (["read through a fence's output"] as const) : []),
+							...(place === "fenced" ? (["read through a fence's output"] as const) : []),
+							...(place === "joined" ? (["stated in a LEFT JOIN's ON"] as const) : []),
 							...(value === "other"
 								? (["compared with a value of the other domain"] as const)
 								: []),
@@ -1197,7 +1207,7 @@ export const aComparisonOfAColumnUnderCastsComparesItBareExactlyWhereEveryCastKe
 				kind: "specification",
 				name: "PostgreSQL 19.0's casts of a domain-typed column, each keeping its value or converting it, and its operator resolution from the operands' base types"
 			},
-			box: "every chain of up to three casts of a domain-typed column over integer: to its domain, its base, another domain over its base, bigint, numeric; compared in T's level or through a fenced derived table's output",
+			box: "every chain of up to three casts of a domain-typed column over integer: to its domain, its base, another domain over its base, bigint, numeric; compared in T's level, through a fenced derived table's output or in T's LEFT JOIN's ON",
 			kept: [],
 			kills: [
 				{
@@ -1237,6 +1247,12 @@ export const aComparisonOfAColumnUnderCastsComparesItBareExactlyWhereEveryCastKe
 					original: "\t\t\twhere[at] = transformExpr(conjunct, this.#compare)\n",
 					replacement: "\t\t\twhere[at] = conjunct\n",
 					why: 'A level\'s conjunct the binding moves beneath a fence reads the column through the output\'s cast as written: `"t"."e"::<its own domain> = 7` in the fenced query, and metis\'s ops read of __stored_6r73zmaei2 at `number::<the stage domain> = <a stage>`, a CoerceToDomain PostgreSQL reads whole.'
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original: "\treturn { statement: new Transform(hooks).statement(statement), hooks }\n",
+					replacement: "\treturn { statement, hooks }\n",
+					why: "Only a level's WHERE is compared bare: a LEFT JOIN's ON, which the binding reads as its right side's own conditions and never hoists into a level, keeps `\"t\".\"e\"::<its own domain> = 7`, a CoerceToDomain PostgreSQL reads whole, and T is read whole beside it where it is sought at e."
 				}
 			]
 		}

@@ -1618,13 +1618,21 @@ const castStepType: Readonly<Record<CastStep, TypeRef>> = {
 }
 
 /**
- * A level of T at T's e under the casts `steps`, innermost first, equal to the literal 7: stated of T's read itself, or,
- * `fenced`, of the output `x` a derived table fenced by OFFSET 0 delivers it as, the reader's conjunct moved beneath the
- * fence (sql/bind.ts pushedInto) reading e through that output.
+ * Where a cast chain of T's e is compared (castChainStatement): in T's own level, `level`; of the output a derived table
+ * fenced by OFFSET 0 delivers it as, `fenced`, the reader's conjunct moved beneath the fence (sql/bind.ts pushedInto);
+ * or in the ON of T's LEFT JOIN, `joined`, T's own condition, which the binding never hoists into a level's WHERE, so
+ * only the whole statement's comparisons (sql/bind.ts uncastStatement), never a level's (Binder `#compare`), reach it.
+ */
+export type CastPlace = "level" | "fenced" | "joined"
+
+/**
+ * T read at T's e under the casts `steps`, innermost first, equal to `value`, where `place` states the comparison: a
+ * level of T, of a fenced derived table's output delivering the chain as `x`, or a LEFT JOIN of T to the rows the value
+ * comes with, S's or the derived table's delivering it.
  */
 export const castChainStatement = (
 	steps: ReadonlyArray<CastStep>,
-	fenced: boolean,
+	place: CastPlace,
 	value: ComparedValue
 ): Select => {
 	const chain = Arr.reduce(steps, col("t", "e"), (e, step) => cast(e, castStepType[step]))
@@ -1635,7 +1643,7 @@ export const castChainStatement = (
 				? param(1, eOther)
 				: col("p", "v")
 	/** A fenced derived table delivering $1 typed `app.e_other` as `v`, where the value is read through one. */
-	const delivering: ReadonlyArray<FromItem> =
+	const delivering: ReadonlyArray<FromSource> =
 		value === "derived"
 			? [
 					derived(
@@ -1648,7 +1656,17 @@ export const castChainStatement = (
 					)
 				]
 			: []
-	if (!fenced) {
+	if (place === "joined") {
+		const joined: FromItem = {
+			kind: "joins",
+			first: delivering[0] ?? table("app", "s", "s"),
+			steps: [{ kind: "left", source: table("app", "t", "t"), on: eq(chain, compared) }]
+		}
+		return select(
+			keyedSet([target(col("t", "a"))], [joined], undefined, "a left join of T at a cast of e")
+		)
+	}
+	if (place === "level") {
 		return select(
 			keyedSet(
 				[target(col("t", "a"))],
