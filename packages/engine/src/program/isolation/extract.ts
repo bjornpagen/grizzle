@@ -60,7 +60,12 @@ import { col, derived, eq, simpleSelect, targetAs } from "#compiler/sql/build.ts
 import { settingCarrier } from "#compiler/sql/carriers.ts"
 import { namedQuery } from "#compiler/sql/naming.ts"
 import { printExpr, printObjectName } from "#compiler/sql/print.ts"
-import { identityHooks, probedKeyAt, transformExpr, visitLevelExpr } from "#compiler/sql/transform.ts"
+import {
+	identityHooks,
+	probedKeyAt,
+	transformExpr,
+	visitLevelExpr
+} from "#compiler/sql/transform.ts"
 
 /**
  * How the extractor reads one role's statements back:
@@ -1552,6 +1557,105 @@ const definedOf = (
 }
 
 /**
+ * Whether a condition is the constant false, which no row holds: PostgreSQL 19 folds such a qual to a one-time filter
+ * that scans none of its core's sources (createplan.c create_gating_plan).
+ */
+const constantFalse = (e: Expr): boolean =>
+	e.kind === "literal" && e.value.kind === "bool" && !e.value.value
+
+/**
+ * Whether a core's FROM yields no row, whatever the tables hold: a condition of its WHERE or its inner joins, or one
+ * keying it from the core it is a derived table of (`pushed`), is the constant false; or a source every row comes
+ * through yields none itself (emptySource). Then no read of its sources finds a row. `seen` are the queries being
+ * judged, a recursive CTE's reference to itself among them, which may yield rows.
+ */
+const rowlessFrom = (
+	from: ReadonlyArray<FromItem>,
+	where: Expr | undefined,
+	pushed: ReadonlyArray<Expr>,
+	ctes: Ctes,
+	seen: ReadonlySet<OperandSelect>
+): boolean => {
+	const sources = sourcesOf(from)
+	return (
+		[...conjunctsOf(where), ...innerConditions(sources), ...pushed.flatMap(conjunctsOf)].some(
+			constantFalse
+		) || sources.some((s) => s.join === "inner" && emptySource(s.source, ctes, seen))
+	)
+}
+
+/** Whether a FROM source yields no row whatever the tables hold: a query CTE's or a derived table's query that yields
+ * none (emptyQuery); never a table's, a probe's or any other source's. */
+const emptySource = (source: FromSource, ctes: Ctes, seen: ReadonlySet<OperandSelect>): boolean => {
+	const defined = definedOf(source, ctes, new Map())
+	return defined !== undefined && emptyQuery(defined.query, defined.ctes, seen)
+}
+
+/**
+ * Whether a query yields no row whatever the tables hold, its own WITH's CTEs in scope for its body (emptyBody), judged
+ * once per query (emptyQueries), so a statement whose CTEs each read several others is judged in time linear in its
+ * queries. A query met again on its own path, a recursive CTE's, is judged to yield rows, which only keeps a read or a
+ * binding, so the judgment holds wherever the query is met.
+ */
+const emptyQuery = (q: OperandSelect, ctes: Ctes, seen: ReadonlySet<OperandSelect>): boolean => {
+	if (seen.has(q)) {
+		return false
+	}
+	return emptyQueries.getOrInsertComputed(q, () =>
+		emptyBody(q.body, queryCtes(q.with, ctes), new Set([...seen, q]))
+	)
+}
+
+/** Each query's emptyQuery, by the query: a query names the CTEs it reads lexically, so one query judges one way. */
+const emptyQueries = new WeakMap<OperandSelect, boolean>()
+
+/**
+ * Whether a query body yields no row whatever the tables hold: a core whose FROM yields none (rowlessFrom), unless it
+ * aggregates with no GROUP BY, which yields a row over no input; a UNION every arm of which yields none, an INTERSECT
+ * some arm of which does, an EXCEPT whose first arm does.
+ */
+const emptyBody = (body: OperandBody, ctes: Ctes, seen: ReadonlySet<OperandSelect>): boolean => {
+	switch (body.kind) {
+		case "core":
+			return (
+				rowlessFrom(body.from, body.where, [], ctes, seen) &&
+				(body.groupBy.length > 0 ||
+					![...body.targets.map((t) => t.expr), ...conjunctsOf(body.having)].some(aggregating))
+			)
+		case "select":
+			return emptyQuery(body, ctes, seen)
+		case "setOp": {
+			const empty = body.arms.map((arm) =>
+				arm.kind === "core" ? emptyBody(arm, ctes, seen) : emptyQuery(arm, ctes, seen)
+			)
+			switch (body.op) {
+				case "UNION":
+				case "UNION ALL":
+					return empty.every((e) => e)
+				case "INTERSECT":
+					return empty.some((e) => e)
+				case "EXCEPT":
+					return empty[0] === true
+			}
+		}
+	}
+}
+
+/**
+ * `e` as its rows hold it where a COALESCE's arguments but one are scalar subqueries of queries that yield no row
+ * (emptyQuery), each NULL in every row, which COALESCE passes over: that one argument; else `e` itself.
+ */
+const nullFolded = (e: Expr, ctes: Ctes): Expr => {
+	if (e.kind !== "coalesce") {
+		return e
+	}
+	const [only, ...more] = e.args.filter(
+		(a) => a.kind !== "subquery" || !emptyQuery(a.query, ctes, new Set())
+	)
+	return only !== undefined && more.length === 0 ? nullFolded(only, ctes) : e
+}
+
+/**
  * The binding each column an INSERT writes carries, where the call holds it, its own rows carry it or a stored row the
  * statement reads holds it: each item of its one VALUES row that carries one (carriedBinding, over no source), or each
  * column its source query carries one in (Statement.columnBindings), a stored table's column among them, the row its
@@ -2014,7 +2118,8 @@ export class Walk<Top extends Arrival> {
 	 * its own sources' names too; its expressions see both. Every row of it comes through each of its FROM sources
 	 * joined inner or crosswise, unless it aggregates with no GROUP BY, which yields a row over no input: then through
 	 * none. A LEFT JOIN's source is read where its own condition holds, and no row is said to come through it
-	 * (JoinedSource).
+	 * (JoinedSource). A core whose FROM yields no row whatever the tables hold (rowlessFrom) reads none of its sources,
+	 * and no row comes through it; only an aggregate with no GROUP BY evaluates its values, over no input, once.
 	 */
 	#core(parts: CoreParts, c: Context<Top>, pushed: ReadonlyArray<Scoped>): number {
 		const fills = filledCarriers(parts.values)
@@ -2061,6 +2166,22 @@ export class Walk<Top extends Arrival> {
 			),
 			...pushed
 		]
+		if (
+			rowlessFrom(
+				parts.from,
+				parts.where,
+				pushed.map((p) => p.expr),
+				c.ctes,
+				new Set()
+			)
+		) {
+			if (aggregates && !parts.groups) {
+				for (const e of [...conjunctsOf(parts.having), ...parts.values]) {
+					this.expr(e, valued(here))
+				}
+			}
+			return core
+		}
 		const rows = sources.flatMap((s) => {
 			const read = this.#source(
 				s.source,
@@ -2506,7 +2627,8 @@ export class Statement {
 	 * their equalities (equalityClosure, the one closure grizzle reads a conjunction's equalities by, a row equality
 	 * each of its items', equalitiesOf), a value the call holds once before any its own rows carry, a column of each own
 	 * source among them the binding its source carries there; a UNION's or UNION ALL's where every arm carries the same,
-	 * or each its own binding the call holds (unionOf); an EXCEPT's its left arm's, each row of which it is; an
+	 * or each its own binding the call holds (unionOf), an arm that yields no row whatever the tables hold (emptyQuery)
+	 * adding none; an EXCEPT's its left arm's, each row of which it is; an
 	 * INTERSECT's any arm's, each row of which it is, one the call holds or its own rows carry before a stored row's. A
 	 * query's own WITH names its CTEs for its body's sources, which carry their queries' bindings as any CTE's do. A row that carries a binding in a column equals it there, so a read bound to the
 	 * column is bound to it, however many rows the query yields: a relation parameter's query at `child = :child` binds
@@ -2565,10 +2687,11 @@ export class Statement {
 				)
 				const learned = equalityClosure(equalities, columnName, (e) => bindingOf(e) !== undefined)
 				return body.targets.map((t) => {
-					const name = columnName(t.expr)
+					const expr = nullFolded(t.expr, ctes)
+					const name = columnName(expr)
 					const anchor =
 						name === undefined ? undefined : (once(name) ?? carried(name) ?? learned(name))
-					const direct = bindingOf(t.expr)
+					const direct = bindingOf(expr)
 					const call =
 						callOf(direct) ?? (anchor === undefined ? undefined : callOf(bindingOf(anchor)))
 					return call ?? direct ?? (anchor === undefined ? undefined : bindingOf(anchor))
@@ -2588,10 +2711,18 @@ export class Statement {
 					const arms = body.arms.map(armBindings)
 					return Array.from({ length: targetNames(body).length }, (_, i) => {
 						const values = arms.map((arm) => arm?.[i])
-						return values.find((v) => callOf(v) !== undefined) ?? values.find((v) => v !== undefined)
+						return (
+							values.find((v) => callOf(v) !== undefined) ?? values.find((v) => v !== undefined)
+						)
 					})
 				}
-				const [first, ...rest] = body.arms.map(armBindings)
+				const [first, ...rest] = body.arms
+					.filter((arm) =>
+						arm.kind === "core"
+							? !emptyBody(arm, ctes, new Set())
+							: !emptyQuery(arm, ctes, new Set())
+					)
+					.map(armBindings)
 				if (first === undefined || rest.some((arm) => arm === undefined)) {
 					return undefined
 				}
