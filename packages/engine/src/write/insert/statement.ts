@@ -203,7 +203,8 @@ export interface EntryCheckResult {
 	readonly entry: EntryName
 }
 
-/** A call's borrow statement (write/borrow/statement.ts), right after its admission; its row carries nothing to decode. */
+/** A call's borrow statement (write/borrow/statement.ts), right after its admission, or its guard, right after it; the
+ * one row of either carries nothing to decode. */
 export interface BorrowResult {
 	readonly kind: "borrow"
 }

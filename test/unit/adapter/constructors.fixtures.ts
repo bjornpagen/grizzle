@@ -116,6 +116,7 @@ const constructors: {
 	LawRejected: Failures.LawRejected,
 	LayerReleased: Failures.LayerReleased,
 	LiveSourceMissing: gRuntime.LiveSourceMissing,
+	LookupMoved: Failures.LookupMoved,
 	Migrated: Failures.Migrated,
 	Migrating: Failures.Migrating,
 	NoCancelKey: Failures.NoCancelKey,
@@ -383,11 +384,18 @@ const witnessGen: Gen<Public.Witness> = oneOf<Public.Witness>([
 const transientGen: Gen<EngineReason> = (source) => {
 	const relation = source.draw(nameGen)
 	const reason = source.draw(
-		element<EngineReason["_tag"]>(["Deadlock", "PutTargetConflict", "UnseenOccupant"])
+		element<EngineReason["_tag"]>([
+			"Deadlock",
+			"LookupMoved",
+			"PutTargetConflict",
+			"UnseenOccupant"
+		])
 	)
 	switch (reason) {
 		case "Deadlock":
 			return { _tag: "Deadlock" }
+		case "LookupMoved":
+			return { _tag: "LookupMoved", relation }
 		case "PutTargetConflict":
 			return { _tag: "PutTargetConflict", relation }
 		case "UnseenOccupant":
@@ -533,6 +541,8 @@ export const publicReason = (reason: EngineReason): Failures.TransientReason => 
 	switch (reason._tag) {
 		case "Deadlock":
 			return new Failures.Deadlock()
+		case "LookupMoved":
+			return new Failures.LookupMoved({ relation: reason.relation })
 		case "PutTargetConflict":
 			return new Failures.PutTargetConflict({ relation: reason.relation })
 		case "UnseenOccupant":
@@ -593,6 +603,7 @@ export const allFeatures: Arr.NonEmptyReadonlyArray<Feature> = [
 	"report deadlock",
 	"report stale",
 	"transient Deadlock",
+	"transient LookupMoved",
 	"transient PutTargetConflict",
 	"transient UnseenOccupant",
 	"bound MessageBound",

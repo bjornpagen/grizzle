@@ -38,7 +38,7 @@ import { outcomeKind, sqlstates } from "#compiler/plan/runtime.ts"
  * - Refusals a write statement raises: 23000 with a law's identity and a `k` DETAIL, a conflict, a same-key pair or a
  *   unique object's refusal, is `invariant-rejected` with that law and the refused key; 42Z01, a query entry's precheck,
  *   is `outside-world` for the entry it names; 40Z01 with an `a` DETAIL, a concurrent change the statement met, is the
- *   TransientFailure of the reason it names (PutTargetConflict). The installation's violation classifier
+ *   TransientFailure of the reason it names (LookupMoved, PutTargetConflict). The installation's violation classifier
  *   converts them (packages/grizzle/src/adapter/witness). A query entry's precheck raises a key a fact outside the entry holds the same
  *   way, on that key's law at the submitted key (write/entry/precheck.ts), so an insert through an entry meets no fact
  *   its role cannot see: a 42501 there is a privilege refusal, an ExecutionFailure like any other.
@@ -175,7 +175,7 @@ const stepText = (step: WriteStep): string => {
 		case "readBack":
 			return `read-back ${step.name}`
 		case "borrow":
-			return "the borrow statement"
+			return step.statement === "borrow" ? "the borrow statement" : "the borrow statement's guard"
 		case "check":
 			return `the precheck of entry ${step.entry}`
 		case "familyWrite":

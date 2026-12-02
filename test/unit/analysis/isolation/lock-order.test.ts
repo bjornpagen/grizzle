@@ -1,17 +1,18 @@
 /**
  * The lock order (analysis/isolation/borrows.ts lockOrder) over drawn members' borrows: up to three members, each
- * borrowing up to three of the units A, B and C and the series lock of R, in flight or at the judge, each borrow keying
- * up to two sites, each bound to a parameter or held under one of those locks, at the parameter or at the column of
- * the row another held lookup finds (core/certificate.ts FoundKey).
+ * borrowing up to three of the units A, B and C, the series lock of R and the derived unit of S, in flight or at the
+ * judge, each borrow keying up to two sites, each bound to a parameter or held under one of those locks, at the
+ * parameter or at the column of the row another held lookup finds (core/certificate.ts FoundKey).
  *
  * Oracle: the order restated over the drawn borrows and found by trying every order of their locks
- * (lock-order.fixtures.ts expectedOf): where some order puts each edge's first lock before its second, the code's order
- * is the least of them by name, place by place; where none does, the code returns one cycle of those edges in its
+ * (lock-order.fixtures.ts expectedOf): an edge from each lock a member borrows in flight to each it borrows at the
+ * judge, and none from the lock a site is held under, which the call takes in its one borrow statement with the lock
+ * the site keys (write/borrow/plan.ts); where some order puts each edge's first lock before its second, the code's
+ * order is the least of them by name, place by place; where none does, the code returns one cycle of those edges in its
  * order, each the edge the first member that needs it states.
  *
- * Features: an order with no edge, a flight lock before a judge lock, a held site's lock before the lock it keys, a found
- * key's lookup's lock before the lock it keys, a tie
- * broken by name, a lock only a held site names, a cycle of one, and a cycle of several locks.
+ * Features: an order with no edge, a flight lock before a judge lock, a site held under a lock, which orders none, a tie
+ * broken by name, a cycle of one, and a cycle of several locks.
  *
  * The installation's order (installationOrder) over the same members, beside an owned schema declaring some of the
  * units A to E, and R's series or not, and a judge keeping some of the units: the members' order with the judge's
@@ -40,10 +41,8 @@ export const theLockOrderIsTheLeastByNameOfTheOrdersTheMembersBorrowsNeedOrOneCy
 		situations: [
 			"an order with no edge",
 			"a flight lock before a judge lock",
-			"a held site's lock before the lock it keys",
-			"a found key's lookup's lock before the lock it keys",
+			"a site held under a lock, which orders none",
 			"a tie broken by name",
-			"a lock only a held site names",
 			"a cycle of one",
 			"a cycle of several locks"
 		] satisfies ReadonlyArray<OrderFeature>,
@@ -90,16 +89,17 @@ export const theLockOrderIsTheLeastByNameOfTheOrdersTheMembersBorrowsNeedOrOneCy
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original:
-					'\t\t\theldWithin(site).map((held) => ({ from: held.under, to: b.lock, by, why: "under" }))\n',
-				replacement: "\t\t\t[]\n",
-				why: "A held site's lock ranked anywhere: a call reads the key it learns under a lock it takes only later, so the key moves before it is locked."
+					'\t\t\t\t\tthen.at === "judge" ? [{ from: first.lock, to: then.lock, by }] : []\n',
+				replacement: "\t\t\t\t\t[]\n",
+				why: "A judge's lock ranked anywhere: a call holding its flight's lock of one kind waits at its judge for another's, which a second call holds in flight while it waits at its judge for the first kind, and neither commits."
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original:
-					'\t\t...key.flatMap((k) => (k.source.kind === "found" ? heldWithin(k.source.site) : []))\n',
-				replacement: "",
-				why: "A held lookup a key is found by ranked anywhere: the call reads the row whose column keys the lookup under a lock it takes only later, so the found key moves before the lookup's own lock is taken (a chain of lookups, as qti-pie's ledger reads Package content at the package a learner's item session found at its stage holds)."
+					'\tborrows.flatMap((first) =>\n\t\tfirst.at === "flight"\n\t\t\t? borrows.flatMap((then): ReadonlyArray<OrderEdge> =>\n\t\t\t\t\tthen.at === "judge" ? [{ from: first.lock, to: then.lock, by }] : []\n\t\t\t\t)\n\t\t\t: []\n\t)\n',
+				replacement:
+					'\t[\n\t\t...borrows.flatMap((b) =>\n\t\t\tb.keys.flatMap((site) =>\n\t\t\t\theldWithin(site).map((held): OrderEdge => ({ from: held.under, to: b.lock, by }))\n\t\t\t)\n\t\t),\n\t\t...borrows.flatMap((first) =>\n\t\t\tfirst.at === "flight"\n\t\t\t\t? borrows.flatMap((then): ReadonlyArray<OrderEdge> =>\n\t\t\t\t\t\tthen.at === "judge" ? [{ from: first.lock, to: then.lock, by }] : []\n\t\t\t\t\t)\n\t\t\t\t: []\n\t\t)\n\t]\n',
+				why: "A held site's lock ranked before the lock it keys, as before the one borrow statement took every flight lock in id order: the schema whose step reads Place under unit Assembly to key unit Assembly is refused a cycle of held borrows the statement never waits in (test/pg/write/whole.test.ts)."
 			}
 		]
 	})

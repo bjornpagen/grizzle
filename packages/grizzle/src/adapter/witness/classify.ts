@@ -70,9 +70,9 @@ type ViolationFields = Pick<
  *   name and the DETAIL `k[...]`, the refused fact's relation with its values at the law's key fields, each the text of
  *   its column's result codec. The constraint must be a law of this installation; each key text converts through its
  *   column's codec, so the `key` witness carries the key values as the host types them.
- * - SQLSTATE 40Z01 raised by a write statement that met a concurrent change: the DETAIL `a[...]` names the
- *   TransientFailure reason and the relation, one of this installation's stored relations, and the outcome is that
- *   TransientFailure.
+ * - SQLSTATE 40Z01 raised by a write statement that met a concurrent change, a borrow statement's guard among them
+ *   (write/borrow/statement.ts buildGuard): the DETAIL `a[...]` names the TransientFailure reason and the relation, one
+ *   of this installation's stored relations, and the outcome is that TransientFailure.
  * - SQLSTATE 42Z01 raised by a query entry's precheck (write/entry/precheck.ts): the entry's name as the constraint name.
  *   The outcome is `outside-world` for that entry, which carries no value, where it is an entry the role writes
  *   through (ReportedNames); any other name is no outcome.

@@ -1,18 +1,26 @@
 /**
  * A compiled write's lock plan (docs/schema.md "Units"): the borrows its certifier proves it needs in flight
- * (core/certificate.ts Borrow `flight`), as the borrow statements (statement.ts buildBorrow) its flight sends right after
- * its admission and before every other statement, each lowered from its sites' bindings and lookups alone, never from a
- * statement of the member's.
+ * (core/certificate.ts Borrow `flight`), as the borrow statement (statement.ts buildBorrow) its flight sends right after
+ * its admission and before every other statement, and the guard after it (statement.ts buildGuard) where a site reads a
+ * row held under a lock, each lowered from its sites' bindings and lookups alone, never from a statement of the member's.
  *
- * Each kind's borrow goes in one statement, its kind's stage: 0 where no site of it reads a row held under a kind, else
- * one past the latest stage of the kinds its held sites, and the held sites its found keys read, are held under
- * (KeySite `held` `under`, FoundKey), whose locks an earlier statement took, so its lookups read rows no other call
- * changes while the call holds them. Each stage is one statement, sent in stage order in one flight with COMMIT, no host
- * round trip between them: under READ COMMITTED each statement reads at a snapshot of its own, taken after every lock
- * the statements before it took. A kind in two statements could hold a lock above one it then waits for; in one, its
- * locks are taken in id order once. Every kind a held site's kind is held under ranks below it (core/certificate.ts
- * LockOrder), so the statements' locks rise in id order across stages too, and no two calls wait on each other in a
- * cycle.
+ * Every lock the write borrows in flight goes in the one borrow statement, which takes them in the order of their ids,
+ * each kind's rank first (core/certificate.ts LockOrder), so no two calls wait on each other in a cycle. It reads every
+ * key at its own snapshot, taken before any of its locks, so a site that reads a row held under a kind (KeySite `held`,
+ * and every site whose found keys read one, FoundKey) may read there a row another call moves before this one holds the
+ * kind: such a site is guarded. The borrow statement then records the locks it took, and its guard, the flight's next
+ * statement, sent in the same pipeline as COMMIT, no host round trip between them, reads each guarded site's keys again
+ * at a snapshot of its own, taken under READ COMMITTED after every lock, and refuses the call as a concurrent change
+ * (core/errors.ts TransientReason `LookupMoved`) where one of them is a lock the borrow statement did not take at its
+ * borrow's mode, so the call runs again and reads it under the lock.
+ *
+ * Where the guard passes, every lookup finds, at every statement after it, the rows it found at its snapshot, by the
+ * depth of its found keys: a held site's key reads bindings, fixed for the call, or found columns of lookups already so;
+ * the call holds `under` there (KeySite `held`) by a site whose keys read alike at both snapshots or are guarded and
+ * found held at the guard's; and no other call inserts, changes or deletes a row there while the call holds it, from
+ * before the guard's snapshot to the call's commit. So the keys every later statement reads are the ones the guard found
+ * held. A row no other call moved between the two snapshots reads alike at both, so the guard of a call no commit raced
+ * never refuses it.
  *
  * A site's keys:
  *
@@ -57,7 +65,13 @@ import type { ArraySlot, LockRank, RelationColumn } from "#compiler/lower/conser
 import type { EmittedSql, Expr, FromItem } from "#compiler/sql/ast.ts"
 import { and, arrays, col, eq, table } from "#compiler/sql/build.ts"
 import type { LockKey } from "#compiler/write/borrow/lock.ts"
-import { type BorrowArm, type BorrowKeys, buildBorrow } from "#compiler/write/borrow/statement.ts"
+import {
+	type BorrowArm,
+	type BorrowKeys,
+	buildBorrow,
+	buildGuard,
+	type GuardArm
+} from "#compiler/write/borrow/statement.ts"
 import type {
 	BorrowResult,
 	StatementWriting,
@@ -125,59 +139,6 @@ const heldUnder = (site: KeySite): ReadonlyArray<Extract<KeySite, { readonly kin
 		case "delta":
 			return []
 	}
-}
-
-/**
- * The write's flight borrows by stage (see the module's header), each stage's in the order the certifier gave them.
- * A held site's kind is one the write borrows in flight and ranks below the site's own, so the stages exist; a kind it
- * does not borrow, or a cycle, is a defect of the certifier's.
- */
-const borrowStages = (
-	borrows: ReadonlyArray<Borrow>
-): ReadonlyArray<NonEmptyReadonlyArray<Borrow>> => {
-	const flight = borrows.filter((b) => b.at === "flight")
-	const byLock = new Map(flight.map((b) => [lockName(b.lock), b] as const))
-	const stages = new Map<string, number>()
-	const visiting = new Set<string>()
-	const stageOf = (borrow: Borrow): number => {
-		const text = lockName(borrow.lock)
-		const known = stages.get(text)
-		if (known !== undefined) {
-			return known
-		}
-		if (visiting.has(text)) {
-			return defect(`a cycle of held borrows through ${text}`)
-		}
-		visiting.add(text)
-		const stage = borrow.keys
-			.flatMap(heldUnder)
-			.reduce(
-				(at, site) =>
-					Math.max(
-						at,
-						stageOf(
-							defined(
-								byLock.get(lockName(site.under)),
-								"the flight borrow of the kind a held site is held under"
-							)
-						) + 1
-					),
-				0
-			)
-		visiting.delete(text)
-		stages.set(text, stage)
-		return stage
-	}
-	const grouped = new Map<number, Array<Borrow>>()
-	for (const b of flight) {
-		grouped.getOrInsertComputed(stageOf(b), () => []).push(b)
-	}
-	return [...grouped.keys()]
-		.toSorted((a, b) => a - b)
-		.map((stage) => {
-			const at = defined(grouped.get(stage), "a stage's borrows")
-			return isNonEmpty(at) ? at : defect("a stage of no borrow")
-		})
 }
 
 /** A source an arm reads, under its alias there, each field by its column. */
@@ -364,12 +325,11 @@ const lookupIn =
 	}
 
 /**
- * The columns the keys of `stage` read of each lookup site's row (LookupSite), by key (ir/law.ts ColumnKey): its key's,
- * its own `columns` where it is a site of a borrow, and each found key's column of it (FoundKey), its key's sites' in
- * turn.
+ * The columns the keys of `sites` read of each lookup site's row (LookupSite), by key (ir/law.ts ColumnKey): its key's,
+ * its own `columns` where it is one of `sites`, and each found key's column of it (FoundKey), its key's sites' in turn.
  */
 const lookupColumns = (
-	stage: ReadonlyArray<Borrow>
+	sites: ReadonlyArray<KeySite>
 ): ReadonlyMap<LookupSite, ReadonlySet<string>> => {
 	const read = new Map<LookupSite, Set<string>>()
 	const visit = (fields: ReadonlyArray<KeyField>): void => {
@@ -386,19 +346,17 @@ const lookupColumns = (
 		}
 		visit(site.key)
 	}
-	for (const b of stage) {
-		for (const site of b.keys) {
-			switch (site.kind) {
-				case "bound":
-					visit(site.fields)
-					break
-				case "learned":
-				case "held":
-					lookup(site, site.columns)
-					break
-				case "delta":
-					break
-			}
+	for (const site of sites) {
+		switch (site.kind) {
+			case "bound":
+				visit(site.fields)
+				break
+			case "learned":
+			case "held":
+				lookup(site, site.columns)
+				break
+			case "delta":
+				break
 		}
 	}
 	return read
@@ -457,23 +415,60 @@ const siteKeys = (
 	}
 }
 
+/** A site a guard reads again (statement.ts GuardArm): one of a unit borrow's sites that reads a row held under a lock,
+ * the first such row's relation, which its refusal names. */
+interface GuardedSite {
+	readonly lock: Extract<Borrow["lock"], { readonly kind: "unit" | "rows" }>
+	readonly exclusive: boolean
+	readonly site: KeySite
+	readonly relation: string
+}
+
+/** The statements of a write's flight borrows (see the module's header): its borrow statement, and its guard where a
+ * site reads a row held under a lock. */
+export interface FlightBorrows {
+	readonly borrow: WriteStatement<BorrowResult>
+	readonly guard: WriteStatement<BorrowResult> | undefined
+}
+
 /**
- * The borrow statements of a write's flight borrows (see the module's header), one per stage, in stage order: none
- * where it borrows nothing in flight.
+ * The statements of a write's flight borrows (see the module's header): none where it borrows nothing in flight; its
+ * borrow statement alone where no site of them reads a row held under a lock; else its recording borrow statement and
+ * the guard of every such site.
  */
 export const borrowStatements = (
 	w: WriteContext,
 	bindings: KeyBindings,
 	borrows: ReadonlyArray<Borrow>
-): ReadonlyArray<WriteStatement<BorrowResult>> => {
-	return borrowStages(borrows).map((stage) => buildBorrow(w, () => stageArms(w, bindings, stage)))
+): FlightBorrows | undefined => {
+	const flight = borrows.filter((b) => b.at === "flight")
+	if (!isNonEmpty(flight)) {
+		return undefined
+	}
+	const guarded = flight.flatMap((b): ReadonlyArray<GuardedSite> => {
+		const lock = b.lock
+		if (lock.kind === "series") {
+			return []
+		}
+		return b.keys.flatMap((site) => {
+			const held = heldUnder(site)[0]
+			return held === undefined
+				? []
+				: [{ lock, exclusive: b.mode === "exclusive", site, relation: held.relation }]
+		})
+	})
+	const borrow = (recorded: boolean) =>
+		buildBorrow(w, () => flightArms(w, bindings, flight), recorded)
+	return isNonEmpty(guarded)
+		? { borrow: borrow(true), guard: buildGuard(w, () => guardArms(w, bindings, guarded)) }
+		: { borrow: borrow(false), guard: undefined }
 }
 
 /**
- * The fields the keys of `stage` read of each relation input, by its ParamId: every input source of every key field of
- * its sites, a found key's site's own in turn.
+ * The fields the keys of `sites` read of each relation input, by its ParamId: every input source of every key field of
+ * each, a found key's site's own in turn.
  */
-const inputFields = (stage: ReadonlyArray<Borrow>): ReadonlyMap<ParamId, ReadonlySet<string>> => {
+const inputFields = (sites: ReadonlyArray<KeySite>): ReadonlyMap<ParamId, ReadonlySet<string>> => {
 	const read = new Map<ParamId, Set<string>>()
 	const visit = (fields: ReadonlyArray<KeyField>): void => {
 		for (const { source } of fields) {
@@ -491,33 +486,39 @@ const inputFields = (stage: ReadonlyArray<Borrow>): ReadonlyMap<ParamId, Readonl
 			}
 		}
 	}
-	for (const b of stage) {
-		for (const site of b.keys) {
-			switch (site.kind) {
-				case "bound":
-					visit(site.fields)
-					break
-				case "learned":
-				case "held":
-					visit(site.key)
-					break
-				case "delta":
-					break
-			}
+	for (const site of sites) {
+		switch (site.kind) {
+			case "bound":
+				visit(site.fields)
+				break
+			case "learned":
+			case "held":
+				visit(site.key)
+				break
+			case "delta":
+				break
 		}
 	}
 	return read
 }
 
-/** A stage's arms, lowered inside its statement: each series' lock, and each unit borrow's sites, a declared unit's or
+/** The key fields of a unit lock, declared or derived. */
+const lockKey = (
+	bindings: KeyBindings,
+	lock: Extract<Borrow["lock"], { readonly kind: "unit" | "rows" }>
+): NonEmptyReadonlyArray<UnitKeyField> =>
+	lock.kind === "unit" ? bindings.unitKey(lock.unit) : bindings.rowsKey(lock.relation)
+
+/** The borrow statement's arms, lowered inside it: each series' lock, and each unit borrow's sites, a declared unit's or
  * a derived one's, one arm each. */
-const stageArms = (
+const flightArms = (
 	w: WriteContext,
 	bindings: KeyBindings,
-	stage: NonEmptyReadonlyArray<Borrow>
+	flight: NonEmptyReadonlyArray<Borrow>
 ): NonEmptyReadonlyArray<BorrowArm> => {
-	const lookupOf = lookupIn(w, bindings, lookupColumns(stage))
-	const reader = keyReader(w, bindings, inputFields(stage), lookupOf)
+	const sites = flight.flatMap((b) => b.keys)
+	const lookupOf = lookupIn(w, bindings, lookupColumns(sites))
+	const reader = keyReader(w, bindings, inputFields(sites), lookupOf)
 	/** A borrow's arms: a series' lock's one, or one for each site of a unit's. */
 	const armsOf = (b: Borrow): ReadonlyArray<BorrowArm> => {
 		const exclusive = b.mode === "exclusive"
@@ -528,7 +529,7 @@ const stageArms = (
 		if (!isNonEmpty(b.keys)) {
 			return defect(`a borrow of ${lockName(lock)} at no key`)
 		}
-		const key = lock.kind === "unit" ? bindings.unitKey(lock.unit) : bindings.rowsKey(lock.relation)
+		const key = lockKey(bindings, lock)
 		return b.keys.map((site) => ({
 			kind: "keyed",
 			lock,
@@ -536,44 +537,53 @@ const stageArms = (
 			keys: siteKeys(lookupOf, key, reader(), site)
 		}))
 	}
-	const arms = stage.flatMap(armsOf)
-	return isNonEmpty(arms) ? arms : defect("a stage of no arm")
+	const arms = flight.flatMap(armsOf)
+	return isNonEmpty(arms) ? arms : defect("a borrow statement of no arm")
+}
+
+/** The guard's arms, lowered inside it: each guarded site's, its keys read again as the borrow statement reads them. */
+const guardArms = (
+	w: WriteContext,
+	bindings: KeyBindings,
+	guarded: NonEmptyReadonlyArray<GuardedSite>
+): NonEmptyReadonlyArray<GuardArm> => {
+	const sites = guarded.map((g) => g.site)
+	const lookupOf = lookupIn(w, bindings, lookupColumns(sites))
+	const reader = keyReader(w, bindings, inputFields(sites), lookupOf)
+	return mapNonEmpty(guarded, (g) => ({
+		kind: "keyed",
+		lock: g.lock,
+		exclusive: g.exclusive,
+		relation: g.relation,
+		keys: siteKeys(lookupOf, lockKey(bindings, g.lock), reader(), g.site)
+	}))
 }
 
 /**
  * The rank of every lock kind `borrows` takes in flight (lower/conservative/types.ts LockRank), each once: its place in
  * the installation's lock order `order` (core/certificate.ts LockOrder), which the write's rank placeholders bind
- * (runtime/lower/slots.ts); or, where `order` ranks a kind not at all or no higher than a kind one of its held sites is
- * held under, that kind's refusal (UnrankedLock). Certification ranks every write it serves under the order of every
- * served write's borrows, which ranks each of them; a test's write compiled beside them may borrow what it does not.
+ * (runtime/lower/slots.ts); or, where `order` ranks a kind not at all, that kind's refusal (UnrankedLock). Certification
+ * ranks every write it serves under the order of every served write's borrows, which ranks each of them; a test's write
+ * compiled beside them may borrow what it does not.
  */
 export const lockRanks = (
 	borrows: ReadonlyArray<Borrow>,
 	order: LockOrder
 ): Result.Result<ReadonlyArray<LockRank>, CompileError> => {
-	const rankOf = (lock: Borrow["lock"]): number =>
-		order.findIndex((l) => lockName(l) === lockName(lock))
-	const refused = (lock: Borrow["lock"], under: Borrow["lock"] | undefined) =>
-		Result.err(
-			CompileError.make({
-				_tag: "UnrankedLock",
-				at: SourceLoc("the write's borrows", []),
-				lock,
-				under
-			})
-		)
 	const ranks = new Map<string, LockRank>()
 	for (const b of borrows) {
 		if (b.at !== "flight") {
 			continue
 		}
-		const rank = rankOf(b.lock)
+		const rank = order.findIndex((l) => lockName(l) === lockName(b.lock))
 		if (rank < 0) {
-			return refused(b.lock, undefined)
-		}
-		const below = b.keys.flatMap(heldUnder).find((site) => rankOf(site.under) >= rank)
-		if (below !== undefined) {
-			return refused(b.lock, below.under)
+			return Result.err(
+				CompileError.make({
+					_tag: "UnrankedLock",
+					at: SourceLoc("the write's borrows", []),
+					lock: b.lock
+				})
+			)
 		}
 		ranks.getOrInsert(lockName(b.lock), Object.freeze({ lock: b.lock, rank }))
 	}

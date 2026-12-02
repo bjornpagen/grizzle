@@ -1354,13 +1354,15 @@ const directObserved = (i: RaceInstall, result: TxnResult): Observed | string =>
 
 /**
  * Whether each transient reason is a concurrent transaction's work (adapter/errors/execution.ts transientReason): a
- * transaction rollback of class 40, a deadlock's 40P01 or grizzle's concurrent-change code a write statement raises, or
+ * transaction rollback of class 40, a deadlock's 40P01 or grizzle's concurrent-change code a write statement or a borrow
+ * statement's guard raises (PutTargetConflict, LookupMoved), or
  * a unique or exclusion object's own 23505 or 23P01 at an object the insert's statement gates in its snapshot, an
  * occupant a concurrent transaction committed after it (UnseenOccupant). Every tag is named, so a new one is a type
  * error here until it is stated.
  */
 const concurrentReason: { readonly [T in TransientTag]: boolean } = {
 	Deadlock: true,
+	LookupMoved: true,
 	PutTargetConflict: true,
 	UnseenOccupant: true
 }

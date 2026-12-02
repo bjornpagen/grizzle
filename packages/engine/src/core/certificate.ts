@@ -106,9 +106,9 @@ export interface KeyField {
 
 /**
  * A key field's value as the column `column` of the row a point lookup finds at a key site of its own (`site`, KeySite
- * `learned` or `held`), whose key the call holds by bindings or by such columns in turn: the call reads that row once
- * the borrows the site needs are taken, a row no other call changes while it holds them, and then holds the field at
- * its column's value.
+ * `learned` or `held`), whose key the call holds by bindings or by such columns in turn: the call holds the field at
+ * its column's value in the row the lookup finds, read where the call's borrow statement reads it and again once every
+ * lock is taken (KeySite `held`).
  */
 export interface FoundKey {
 	readonly kind: "found"
@@ -132,10 +132,12 @@ export type LookupSite = Extract<KeySite, { readonly kind: "learned" | "held" }>
  *   an immutable fact (an insert-only relation, in a unit or outside every one) or a relation no role writes, so the lookup and the
  *   member's own read of it see one row;
  * - `held`: a lookup of `relation` over a relation every writer of which borrows `under` exclusively, at a key (`key`)
- *   that covers `under`'s whole key, the call holding `under` there: the lookup reads, after the call's own borrow of
- *   `under` (LockOrder ranks `under` before the lock this site keys), rows no other call inserts, changes or deletes
- *   while the call holds it, the one row at a whole declared key or the set of rows at a key that is none, each row's
- *   columns one key of the lock this site keys;
+ *   that covers `under`'s whole key, the call holding `under` there, the one row at a whole declared key or the set of
+ *   rows at a key that is none, each row's columns one key of the lock this site keys. The call's borrow statement reads
+ *   it at its snapshot, before it holds `under`, and takes `under` with the locks the rows it found key; its guard reads
+ *   it again once every lock is taken, rows no other call inserts, changes or deletes while the call holds `under`, and
+ *   refuses the call as transient where a row it then finds keys a lock the call does not hold at its mode
+ *   (write/borrow/plan.ts, core/errors.ts TransientReason `LookupMoved`), so the call runs again;
  * - `delta`: at the judge alone, the unit key fields of the rows the call wrote to `relation`.
  */
 export type KeySite =
@@ -171,10 +173,10 @@ export interface Borrow {
 
 /**
  * Every lock kind of an installation in the one order every call takes them in, each kind's rank its place here: a
- * topological order of the edges from each lock a call borrows in flight to each it borrows at the judge, and from each
- * `held` site's `under` to the lock it keys (KeySite), over every change member of every login, ties broken by name.
- * Certification refuses an installation whose edges cycle (LockOrderCycle), so the
- * order exists; the lock plan reads a kind's rank and orders by nothing else.
+ * topological order of the edges from each lock a call borrows in flight to each it borrows at the judge, over every
+ * change member of every login, ties broken by name. A call takes every lock it borrows in flight in one statement, in
+ * the order of their ids, its kind's rank first, so no edge orders two of them. Certification refuses an installation
+ * whose edges cycle (LockOrderCycle), so the order exists; the lock plan reads a kind's rank and orders by nothing else.
  */
 export type LockOrder = ReadonlyArray<BorrowLock>
 
@@ -284,14 +286,12 @@ export interface RefusedMember {
 
 /**
  * One edge of the lock order (LockOrder), as a member's borrows need it: `from` ranks before `to`, a lock `by` borrows in
- * flight before one it borrows at the judge (`flight`), or a held site's `under` before the lock that site keys
- * (`under`), whose key the call reads only once it holds `under`.
+ * flight before one it borrows at the judge.
  */
 export interface OrderEdge {
 	readonly from: BorrowLock
 	readonly to: BorrowLock
 	readonly by: MemberAt
-	readonly why: "flight" | "under"
 }
 
 /** A served write's borrows, by the member it is a variant of (MemberAt), which the installation's lock order is over. */

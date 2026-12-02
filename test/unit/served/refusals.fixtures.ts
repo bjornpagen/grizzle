@@ -72,7 +72,10 @@ const nativeStates: Arr.NonEmptyReadonlyArray<string> = [
 ]
 
 /** The reasons a write statement raises a concurrent change for. */
-const changeReasons: Arr.NonEmptyReadonlyArray<ConcurrentChangeTag> = ["PutTargetConflict"]
+const changeReasons: Arr.NonEmptyReadonlyArray<ConcurrentChangeTag> = [
+	"LookupMoved",
+	"PutTargetConflict"
+]
 
 /** The codes the installation holds for `roster`, every roster a column or a cast value of it holds among them. */
 const codecNamed = (codes: Codebook, roster: HeldName): RosterCodec =>

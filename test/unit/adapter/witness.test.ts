@@ -97,6 +97,7 @@ export const aServerErrorAtAWriteMeansWhatTheClassificationRulesSayOfTheFieldsGr
 				"a concurrent change",
 				"execution: a precheck naming no entry the role writes through",
 				"Deadlock",
+				"LookupMoved",
 				"PutTargetConflict",
 				"UnseenOccupant",
 				"defect on a code domain",

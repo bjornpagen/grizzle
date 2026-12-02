@@ -332,7 +332,7 @@ const refusalGen: Gen<DetailSketch> = (inner) => ({
 
 const changeGen: Gen<DetailSketch> = (inner) => ({
 	kind: "a concurrent change",
-	reason: inner.draw(element<ConcurrentChangeTag>(["PutTargetConflict"])),
+	reason: inner.draw(element<ConcurrentChangeTag>(["LookupMoved", "PutTargetConflict"])),
 	relation: inner.draw(pick),
 	at: inner.draw(
 		weighted<ChangeAt>([
@@ -612,6 +612,7 @@ export type WitnessFeature =
 	| "outside an entry"
 	| "execution: a precheck naming no entry the role writes through"
 	| "Deadlock"
+	| "LookupMoved"
 	| "PutTargetConflict"
 	| "UnseenOccupant"
 	| "defect on a code domain"
@@ -760,7 +761,7 @@ const closedChangeCase: Gen<WitnessSketch> = witnessGen((source) => ({
 	sqlstate: sqlstates.grizzleConcurrentChange,
 	detail: {
 		kind: "a concurrent change",
-		reason: source.draw(element<ConcurrentChangeTag>(["PutTargetConflict"])),
+		reason: source.draw(element<ConcurrentChangeTag>(["LookupMoved", "PutTargetConflict"])),
 		relation: source.draw(pick),
 		at: "a closed relation"
 	}

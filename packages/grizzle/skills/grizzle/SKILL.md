@@ -1058,7 +1058,9 @@ to fix, or the compiler's refusal of a schema or login with its fix, and no line
   another role maintains needs nothing where every writer of that content states `insert` on it: each foreign key check
   finds a row that never changes. Content some role deletes or updates sits in a unit, and the referencing relation
   sits in the same unit, its key leading with the unit's, so a removal waits for every call that references it. A call
-  may meet a deadlock, 40P01, a `transient` `CallError` whose `reason` is `Deadlock`; an insert may meet a fact a
+  may meet a deadlock, 40P01, a `transient` `CallError` whose `reason` is `Deadlock`; a call whose locks are keyed by
+  a row held under one of them may find, once it holds them all, that a concurrent transaction moved that row first, a
+  `transient` whose `reason` is `LookupMoved`, and the call run again reads it under the lock; an insert may meet a fact a
   concurrent transaction committed at a key after its snapshot, PostgreSQL's 23505 or 23P01 at a key the statement
   probed and found free, a `transient` whose `reason` is `UnseenOccupant`, and the call run again answers `no-change`
   where that occupant is the inserted fact, else the key's refusal with the occupant as witness. `compileServed` of other programs

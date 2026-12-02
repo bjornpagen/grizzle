@@ -81,12 +81,16 @@ export type WriteStep =
 	| BorrowStep
 
 /**
- * A call's borrow statement (write/borrow/statement.ts): before every statement that reads or writes a unit the call
- * borrows, it takes every lock of its stage the call borrows in flight, in the order of their ids (write/borrow/plan.ts).
- * It belongs to no stratum, it is sent in every call, and its one row carries nothing to decode.
+ * A call's borrow statement or its guard (write/borrow/statement.ts), before every statement that reads or writes a unit
+ * the call borrows (write/borrow/plan.ts): the borrow statement takes every lock the call borrows in flight, in the
+ * order of their ids; its guard, right after it where a site reads a row held under a lock, reads each such site's keys
+ * again and refuses the call as a concurrent change (core/errors.ts TransientReason `LookupMoved`) where one names a
+ * lock the borrow statement did not take at its borrow's mode. It belongs to no stratum, it is sent in every call, and
+ * its one row carries nothing to decode.
  */
 export interface BorrowStep {
 	readonly kind: "borrow"
+	readonly statement: "borrow" | "guard"
 }
 
 /**

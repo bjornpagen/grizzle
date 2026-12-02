@@ -51,7 +51,7 @@
  *   whole key, of a relation a role inserts reads an absence no lock holds; and any other read of rows another call
  *   can write reads them without a borrow.
  * - A series. A member that writes a relation a series is declared over borrows the series' one lock exclusively in
- *   flight, at no key, before its first statement (docs/schema.md "The series"), and every read it makes of the
+ *   flight, at no key, before its first statement (docs/schema.md "Units", its series), and every read it makes of the
  *   relation, positive, negated or counted, at any key or none, is held: no other call writes the relation while it
  *   holds the lock. A member that only reads it takes no lock, its reads judged as any read outside every unit is.
  * - The gate, for the immutable facts a member reads outside every unit: every row a write writes is joined with each
@@ -290,14 +290,12 @@ const referencedGroups = (
 	const keyed = new Map<string, Reference>()
 	for (const r of [
 		...(facts?.references ?? []),
-		...(facts?.containments ?? []).map(
-			(c): Reference => ({
-				relation: c.target,
-				fields: c.pairs.map((p) => p.left),
-				columns: c.pairs.map((p) => p.right),
-				checked: "deferrable"
-			})
-		)
+		...(facts?.containments ?? []).map((c): Reference => ({
+			relation: c.target,
+			fields: c.pairs.map((p) => p.left),
+			columns: c.pairs.map((p) => p.right),
+			checked: "deferrable"
+		}))
 	]) {
 		keyed.getOrInsert(JSON.stringify([r.relation, r.fields, r.columns]), r)
 	}
@@ -437,8 +435,8 @@ export interface BorrowInstallation {
 	 */
 	readonly foundedDirectly: ReadonlySet<string>
 	/**
-	 * The relations a series is declared over (docs/schema.md "The series"), by name: every ChangeSet that writes one
-	 * holds the series' one lock exclusively from before its first statement, so each read of it there is exact.
+	 * The relations a series is declared over (docs/schema.md "Units", its series), by name: every ChangeSet that writes
+	 * one holds the series' one lock exclusively from before its first statement, so each read of it there is exact.
 	 */
 	readonly series: ReadonlySet<string>
 	/**
@@ -1836,8 +1834,8 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 	const reach = reachOf(member)
 	/**
 	 * The series relations the member writes, each of whose one lock it so holds exclusively from before its first
-	 * statement (docs/schema.md "The series"): no other call writes the relation while it holds the lock, so every read
-	 * of it, positive, negated or counted, at any key or none, is exact and held.
+	 * statement (docs/schema.md "Units", its series): no other call writes the relation while it holds the lock, so
+	 * every read of it, positive, negated or counted, at any key or none, is exact and held.
 	 */
 	const serieses = new Set(
 		member.statements.flatMap((s) =>
@@ -2497,31 +2495,25 @@ export const lockName = (lock: BorrowLock): string => {
 	}
 }
 
-/** The edges one member's borrows need (OrderEdge): each flight lock before each judge lock, each held site's `under`
- * before the lock it keys. */
-const edgesOf = (by: MemberAt, borrows: ReadonlyArray<Borrow>): ReadonlyArray<OrderEdge> => [
-	...borrows.flatMap((first) =>
+/** The edges one member's borrows need (OrderEdge): each flight lock before each judge lock. Its flight's locks are
+ * taken in one statement in id order, so none is ordered before another (core/certificate.ts LockOrder). */
+const edgesOf = (by: MemberAt, borrows: ReadonlyArray<Borrow>): ReadonlyArray<OrderEdge> =>
+	borrows.flatMap((first) =>
 		first.at === "flight"
 			? borrows.flatMap((then): ReadonlyArray<OrderEdge> =>
-					then.at === "judge" ? [{ from: first.lock, to: then.lock, by, why: "flight" }] : []
+					then.at === "judge" ? [{ from: first.lock, to: then.lock, by }] : []
 				)
 			: []
-	),
-	...borrows.flatMap((b) =>
-		b.keys.flatMap((site): ReadonlyArray<OrderEdge> =>
-			heldWithin(site).map((held) => ({ from: held.under, to: b.lock, by, why: "under" }))
-		)
 	)
-]
 
 /**
  * The order every call takes its locks in (core/certificate.ts LockOrder), over every change member's borrows and the
- * lock kinds `kinds` the judge borrows, which no edge of its own constrains: each lock any of them borrows or holds a
- * site under, in a topological order of the edges their borrows need (OrderEdge), the least lock by name (lockName)
- * first wherever several may come next, so the order is the least such by name;
+ * lock kinds `kinds` the judge borrows, which no edge of its own constrains: each lock any of them borrows, in a
+ * topological order of the edges their borrows need (OrderEdge), the least lock by name (lockName) first wherever
+ * several may come next, so the order is the least such by name;
  * or, where the edges cycle, so no order meets them all, the edges of one cycle in its order, each as the first member
- * that needs it states it (error `order`). An edge from a lock to itself, a held site under the lock it keys or one
- * lock in flight and at the judge, is a cycle of one.
+ * that needs it states it (error `order`). An edge from a lock to itself, one lock in flight and at the judge, is a
+ * cycle of one.
  */
 export const lockOrder = (
 	members: ReadonlyArray<BorrowsAt>,
@@ -2534,7 +2526,6 @@ export const lockOrder = (
 			locks.getOrInsert(lockName(b.lock), b.lock)
 		}
 		for (const e of edgesOf(at, borrows)) {
-			locks.getOrInsert(lockName(e.from), e.from)
 			edges.getOrInsert(JSON.stringify([lockName(e.from), lockName(e.to)]), e)
 		}
 	}

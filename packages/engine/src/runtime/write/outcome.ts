@@ -270,7 +270,9 @@ const insertedCounts = (
  *   refusing a requested fact, that object's law with the fact's values at the object's fields as its witness, on a
  *   put's insert half too;
  * - a concurrent change is SQLSTATE 40Z01: a DO SELECT conflict witness on a put's insert half is a concurrent commit
- *   at the key after the put's deletion, PutTargetConflict.
+ *   at the key after the put's deletion, PutTargetConflict; a borrow statement's guard finding a key it reads again
+ *   once every lock is taken among no lock the call holds at its mode is a concurrent commit that moved the row the
+ *   key was read from (write/borrow/statement.ts buildGuard), LookupMoved, whose refusal carries no key.
  *
  * The runtime classifies the raised error as it does any statement's, its witness converted by this decoder: a
  * refusal's DETAIL carries the refused key's fields and texts, grizzle's own, so nothing is checked. Every other law is

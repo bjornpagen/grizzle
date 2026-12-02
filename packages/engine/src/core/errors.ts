@@ -567,9 +567,8 @@ const keyRefusalText = (key: KeyRefusal): string => keyFaultText(key.subject, ke
  *   (BorrowFault): every write runs READ COMMITTED, so a site no borrow holds is a race another call can win, and
  *   generate serves no such member. One refusal names them all, so one run of generate reports every member to fix.
  * - `UnrankedLock`: a write compiled beside the installation's served writes, a test's ChangeSet, borrows `lock`, which
- *   the installation's lock order ranks not at all, or, held under `under`, ranks at or below it (core/certificate.ts
- *   LockOrder), so no rank of it keeps every call's locks in one order: serve the ChangeSet from a workload of the
- *   login and run grizzle generate.
+ *   the installation's lock order ranks not at all (core/certificate.ts LockOrder), so no rank of it keeps every call's
+ *   locks in one order: serve the ChangeSet from a workload of the login and run grizzle generate.
  * - `LockOrderCycle`: the borrows of the installation's change members need their locks in an order that cycles
  *   (core/certificate.ts LockOrder, analysis/isolation/borrows.ts lockOrder), each edge `cycle`'s as the first member
  *   that needs it states it, so two calls could each wait on a lock the other holds.
@@ -826,7 +825,6 @@ export type CompileReason =
 			readonly _tag: "UnrankedLock"
 			readonly at: SourceLoc
 			readonly lock: BorrowLock
-			readonly under: BorrowLock | undefined
 	  }
 	| {
 			readonly _tag: "LockOrderCycle"
@@ -1132,7 +1130,7 @@ const borrowFaultText = (fault: BorrowFault): string => {
 
 /** The lock order's cycle (LockOrderCycle), each edge by the member that needs it. */
 const lockCycleText = (cycle: NonEmptyReadonlyArray<OrderEdge>): string =>
-	`the installation's borrows need their locks in an order that cycles: ${cycle.map((e) => `${lockText(e.from)} before ${lockText(e.to)} (${e.by.login}.${e.by.role}.${e.by.member}, ${e.why === "flight" ? "borrowed in flight, then at the judge" : "a key read under it"})`).join(", then ")}; so two calls could each wait on a lock the other holds: hold one of these keys under another unit`
+	`the installation's borrows need their locks in an order that cycles: ${cycle.map((e) => `${lockText(e.from)} before ${lockText(e.to)} (${e.by.login}.${e.by.role}.${e.by.member}, borrowed in flight, then at the judge)`).join(", then ")}; so two calls could each wait on a lock the other holds: hold one of these keys under another unit`
 
 /** The sentence a reason states after its tag and location. */
 export const compileReasonText = (reason: CompileReason): string => {
@@ -1227,7 +1225,7 @@ export const compileReasonText = (reason: CompileReason): string => {
 		case "LockOrderCycle":
 			return lockCycleText(reason.cycle)
 		case "UnrankedLock":
-			return `the write borrows ${lockText(reason.lock)}, which the installation's lock order ranks ${reason.under === undefined ? "not at all" : `no higher than ${lockText(reason.under)}, a lock it is held under`}: serve the ChangeSet from a workload of the login and run grizzle generate`
+			return `the write borrows ${lockText(reason.lock)}, which the installation's lock order ranks not at all: serve the ChangeSet from a workload of the login and run grizzle generate`
 		case "UninstalledDomain":
 			return uninstalledText(reason.domain)
 		case "UninstalledFunction":
@@ -1540,11 +1538,15 @@ export type ValueFault = (typeof valueFaultWords)[number]
 export type CodecFault = ValueFault | "nullValue"
 /**
  * The engine's classification of a transient refusal, which the shell turns into the reason class of its
- * TransientFailure (adapter/errors/execution.ts transientReason): a concurrent transaction's work met the attempt, or a
- * server statement the session had named went stale. Each carries the facts every occurrence of it has: the relation and
- * the constraint involved. Every write runs READ COMMITTED, borrow-checked (analysis/isolation/borrows.ts), and no
- * transaction runs SERIALIZABLE, so none meets 40001.
+ * TransientFailure (adapter/errors/execution.ts transientReason): a concurrent transaction's work met the attempt. Each
+ * carries the facts every occurrence of it has, the relation and the constraint involved where it has them. Every write
+ * runs READ COMMITTED, borrow-checked (analysis/isolation/borrows.ts), and no transaction runs SERIALIZABLE, so none
+ * meets 40001.
  * - `Deadlock`: SQLSTATE 40P01: this transaction and a concurrent one each waited for a lock the other held.
+ * - `LookupMoved`: a row of `relation` the call's borrow statement read to key its locks, at its snapshot, before the
+ *   lock the row is held under (core/certificate.ts KeySite `held`), a concurrent transaction moved and committed before
+ *   that lock was taken: the call's guard (write/borrow/statement.ts buildGuard), reading it again once every lock is
+ *   taken, found it keys a lock the call does not hold at its mode. The call run again reads it under the lock.
  * - `PutTargetConflict`: a put into `relation` deleted the fact at its key, and a concurrent transaction then committed
  *   a fact at that key: met as a conflict on the put's insert, or as the unique violation a MERGE raised there.
  * - `UnseenOccupant`: an insert into `relation` met, at the unique or exclusion object `constraint`, a fact a concurrent
@@ -1555,6 +1557,7 @@ export type CodecFault = ValueFault | "nullValue"
  */
 export type TransientReason =
 	| { readonly _tag: "Deadlock" }
+	| { readonly _tag: "LookupMoved"; readonly relation: string }
 	| { readonly _tag: "PutTargetConflict"; readonly relation: string }
 	| { readonly _tag: "UnseenOccupant"; readonly relation: string; readonly constraint: string }
 export type TransientTag = TransientReason["_tag"]
@@ -1562,6 +1565,7 @@ export type TransientTag = TransientReason["_tag"]
 /** Each transient refusal's tag, under itself: the roster is complete by its type. */
 const transientTagRoster: { readonly [T in TransientTag]: T } = {
 	Deadlock: "Deadlock",
+	LookupMoved: "LookupMoved",
 	PutTargetConflict: "PutTargetConflict",
 	UnseenOccupant: "UnseenOccupant"
 }

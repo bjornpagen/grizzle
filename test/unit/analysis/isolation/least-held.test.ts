@@ -2,8 +2,9 @@
  * A key found at several columns of one class is read at the one whose site stands under the fewest held lookups
  * (analysis/isolation/borrows.ts leastHeld, keyValue, keyAt): each column holds the class's one value, and a site found
  * through another site of the value needs every borrow that one does and its own, so choosing it only adds locks, and
- * two keys of one call so chosen can each be held under the other's unit, a cycle no lock order meets (write/borrow/plan.ts
- * borrowStages' defect). metis's read-aloud stamp: once ReadAloud's arms read the sitting the stamp is for, the
+ * two keys of one call so chosen can each be held under the other's unit, a cycle no lock order met while it ranked a
+ * held site's lock before the lock it keys, before the borrow statement took every flight lock at once
+ * (write/borrow/plan.ts). metis's read-aloud stamp: once ReadAloud's arms read the sitting the stamp is for, the
  * Assignment an arm reads beside ReadAloudNeed was held under Learner at a child found at ReadAloudNeed's person, held
  * under Person, while the call's Person borrow was held under Learner, and the suite generate died of "a cycle of held
  * borrows through unit Learner" (lane READALOUD).

@@ -1,9 +1,9 @@
 /**
  * A member that writes a series' relation holds the series' one lock (analysis/isolation/borrows.ts memberBorrows,
- * docs/schema.md "The series"): it borrows the lock exclusively in flight, at no key, and every read it makes of the
- * relation, positive, negated or counted, at any key or none, is held, so none faults and none is an immutable fact
- * the gate judges. A member that only reads it holds no lock, and its reads are judged as any read outside every unit
- * is, exactly as where no series is declared.
+ * docs/schema.md "Units", its series): it borrows the lock exclusively in flight, at no key, and every read it makes of
+ * the relation, positive, negated or counted, at any key or none, is held, so none faults and none is an immutable
+ * fact the gate judges. A member that only reads it holds no lock, and its reads are judged as any read outside every
+ * unit is, exactly as where no series is declared.
  *
  * The box: S, keyed (number) alone, insert-only outside every unit, declared a series or not, and W, another
  * insert-only relation; one member of two statements, each setting a setting the next may read, so both decide. Its
@@ -159,7 +159,16 @@ const memberOf = (c: Case): MemberFacts => {
 	const statement = (at: 0 | 1): StatementFacts => ({
 		writes:
 			w.at === at
-				? [{ relation: w.relation, op: "insert", keyedBy: "arbiter", sets: [], from: [], carriers: [] }]
+				? [
+						{
+							relation: w.relation,
+							op: "insert",
+							keyedBy: "arbiter",
+							sets: [],
+							from: [],
+							carriers: []
+						}
+					]
 				: [],
 		reads: c.readAt === at ? readsOf(c.reads) : [],
 		probes: [],

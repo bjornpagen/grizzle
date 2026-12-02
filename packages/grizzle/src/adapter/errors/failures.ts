@@ -902,6 +902,19 @@ export class Deadlock extends Data.TaggedError("Deadlock") {
 }
 
 /**
+ * A row of `relation` the call read to key its locks, before the lock that row is held under, a concurrent transaction
+ * moved and committed before that lock was taken: the call's guard, reading it again once every lock is taken, found it
+ * keys a lock the call does not hold at its mode (write/borrow/plan.ts). The call run again reads it under the lock.
+ */
+export class LookupMoved extends Data.TaggedError("LookupMoved")<{
+	readonly relation: string
+}> {
+	override get message(): string {
+		return `a concurrent transaction moved a row of ${this.relation} this call read to key its locks before it held them`
+	}
+}
+
+/**
  * A put into `relation` deleted the fact at its key, and a concurrent transaction then committed a fact at that key: met
  * as a conflict on the put's insert, or as the unique violation a MERGE raised there.
  */
@@ -935,9 +948,9 @@ export class UnseenOccupant extends Data.TaggedError("UnseenOccupant")<{
 
 /**
  * Why a TransientFailure's attempt was refused: a concurrent transaction's work met it. Each reason carries the facts
- * every occurrence of it has: the relation and the constraint involved.
+ * every occurrence of it has, the relation and the constraint involved where it has them.
  */
-export type TransientReason = Deadlock | PutTargetConflict | UnseenOccupant
+export type TransientReason = Deadlock | LookupMoved | PutTargetConflict | UnseenOccupant
 
 /**
  * A migration holds the ledger's lock or waits for it (the lock's 55P03), or the ledger holds a folder unfinished, a run

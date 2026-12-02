@@ -135,12 +135,13 @@ import { type StratumAt, strataAt } from "#compiler/ir/stratum.ts"
 import type { Binding } from "#compiler/runtime/write/binding.ts"
 import { noImmediate, type WriteImmediate } from "#compiler/runtime/write/flight.ts"
 import { sentLayout } from "#compiler/runtime/write/nesting.ts"
-import type { FamilyWriteStep, WriteStep } from "#compiler/runtime/write/steps.ts"
+import type { BorrowStep, FamilyWriteStep, WriteStep } from "#compiler/runtime/write/steps.ts"
 import { wildcardText } from "#compiler/scalar/compute/types.ts"
 import type { ReadCatalog } from "#compiler/sql/bind.ts"
 import { costChosen, type Emitting, emitText, unprintedText } from "#compiler/sql/emit.ts"
 import {
 	borrowStatements,
+	type FlightBorrows,
 	type KeyBindings,
 	type KeyInput,
 	lockRanks
@@ -1221,7 +1222,7 @@ const optimizedArtifact = (
 	)
 	return {
 		artifact: settled(
-			isNonEmpty(borrows) ? flight(withBorrows(placed.builder.statements, borrows)) : candidate
+			borrows === undefined ? candidate : flight(withBorrows(placed.builder.statements, borrows))
 		),
 		families: placed.families,
 		locks
@@ -1229,26 +1230,33 @@ const optimizedArtifact = (
 }
 
 /**
- * `placed` with the borrow statements `borrows` first, in stage order (write/borrow/plan.ts), each a statement of its
- * own whose step is `borrow`, every later statement's dependencies moved past them: before every statement that reads
- * or writes a borrowed unit's rows, and after nothing, since each reads the call's bindings alone. Staging then puts its
- * slots' carriers ahead of them (slot-carriers.ts withStagedSlots), which read the call's input alone and which no
- * borrow statement reads, and the admission rides the first statement a call sends (admission.ts admittedFlight).
+ * `placed` with the borrow statement of `borrows` first and its guard, where it has one, right after it
+ * (write/borrow/plan.ts), each a statement of its own whose step is `borrow`, every later statement's dependencies moved
+ * past them: before every statement that reads or writes a borrowed unit's rows, and after nothing but the borrow
+ * statement, whose recorded locks the guard reads, since each reads the call's bindings alone. Staging then puts its
+ * slots' carriers ahead of them (slot-carriers.ts withStagedSlots), which read the call's input alone and which neither
+ * reads, and the admission rides the first statement a call sends (admission.ts admittedFlight).
  */
 const withBorrows = (
 	placed: ReadonlyArray<FlightStatement>,
-	borrows: NonEmptyReadonlyArray<WriteStatement<BorrowResult>>
+	borrows: FlightBorrows
 ): ReadonlyArray<FlightStatement> => {
-	const ahead = borrows.length
+	const led: ReadonlyArray<readonly [BorrowStep["statement"], WriteStatement<BorrowResult>]> =
+		borrows.guard === undefined
+			? [["borrow", borrows.borrow]]
+			: [
+					["borrow", borrows.borrow],
+					["guard", borrows.guard]
+				]
 	const moved = placed.map((p) =>
 		dependingOn(
 			p,
-			p.spec.dependsOn.map((d) => d + ahead)
+			p.spec.dependsOn.map((d) => d + led.length)
 		)
 	)
-	const own = borrows.map((statement, at): PlacedStatement => ({
+	const own = led.map(([kind, statement], at): PlacedStatement => ({
 		kind: "own",
-		step: Object.freeze({ kind: "borrow" }),
+		step: Object.freeze({ kind: "borrow", statement: kind }),
 		spec: writeStatementSpec(statement, at === 0 ? [] : [at - 1]),
 		ast: statement.ast,
 		text: wholeText(statement.sql),

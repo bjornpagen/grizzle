@@ -334,8 +334,10 @@ fails with its `CallError`, by its `_tag`:
   other, and over HTTP the call's error is `unavailable`, reason `verifierUnavailable`, retried safely, so an outage of
   your verifier never reads as a refused token.
 - **`transient`**: its `reason` is `Deadlock` (40P01), this transaction and a concurrent one each waiting for a lock
-  the other held; `PutTargetConflict`, a concurrent transaction's commit at a key a put had deleted; or
-  `UnseenOccupant`, a concurrent transaction's commit at a key after an insert's snapshot. An insert probes every key
+  the other held; `LookupMoved`, a concurrent transaction's commit that moved a row the call read to key its locks,
+  before it held the lock that row is held under ([READ COMMITTED writes](#read-committed-writes)), carrying the
+  relation; `PutTargetConflict`, a concurrent transaction's commit at a key a put had deleted; or `UnseenOccupant`, a
+  concurrent transaction's commit at a key after an insert's snapshot. An insert probes every key
   it writes in the same statement, so an occupant its snapshot holds is a typed refusal by that key's law; only a fact
   committed after the snapshot reaches PostgreSQL's own check of the key, its 23505 or, at a range key, 23P01, which
   is `UnseenOccupant`, carrying the relation and the unique or exclusion object. The call run again reads that
@@ -473,7 +475,7 @@ that refusal's.
 | `UnwritableRelation`                            | the `relation` no write fills, and its `cause`                                                           |
 | `BorrowRefused`                                 | the change `member` (`login`, `role`, `member`) with sites no borrow proves, each of its `faults` with its `statement`, `relation` and `kind` ([READ COMMITTED writes](#read-committed-writes)) |
 | `LockOrderCycle`                                | the `cycle` of edges between locks the installation's borrows need in order, each with the member that needs it |
-| `UnrankedLock`                                  | the `lock` a ChangeSet compiled outside generate borrows that the installation's lock order does not rank, or ranks at or below `under`, a lock it is held under |
+| `UnrankedLock`                                  | the `lock` a ChangeSet compiled outside generate borrows that the installation's lock order does not rank |
 | `ReadBackCrossesStatements`                     | the read-back `read`, and `delta` (`relation`, `side`), a side of a table's delta more than one statement makes, or one a statement of another stratum nets |
 | `UnorderableStratum`                            | the `cycle` of a stratum's writes (`{ relation, op }`: an insert, put or delete, or a family's insert, update or delete of its members' rows or count of its owners), each of which immediate keys order before the next and the last before the first, so no order of the stratum's statements keeps them all |
 | `UnstatedKey`                                   | a put or delete (`op`) of a `relation` whose `key` (`{ kind, fields }`: its primary key, or a declared one a put compares) holds fields grizzle writes (`unstated`) |
@@ -512,9 +514,10 @@ anchor's faults.
   There are no interactive transactions: a read that decides a write is a query inside the ChangeSet, and reads that
   must agree are one query with nested results.
 - **No retries.** A refusal from outside the call's inputs is a `transient` `CallError` (a migration's is `stale`)
-  and changes nothing: a deadlock (40P01), a concurrent transaction's commit at a key a put had deleted
-  (`PutTargetConflict`), or one at a key after an insert's snapshot (`UnseenOccupant`), which the call run again reads
-  as a repeat or as the key's refusal. Running the call again is the caller's.
+  and changes nothing: a deadlock (40P01), a concurrent transaction's commit that moved a row the call read to key its
+  locks before it held them (`LookupMoved`), which the call run again reads under its lock, one at a key a put had
+  deleted (`PutTargetConflict`), or one at a key after an insert's snapshot (`UnseenOccupant`), which the call run again
+  reads as a repeat or as the key's refusal. Running the call again is the caller's.
 - **No timeouts.** grizzle sets no `statement_timeout` or `lock_timeout`, and no connect timeout: a connection attempt
   waits for the server's own answer, or for the failure the operating system reports (a refused, reset or timed-out
   connection) and PostgreSQL's own `authentication_timeout`. Put a deadline on a call yourself, `Effect.timeout`.
@@ -568,9 +571,14 @@ relation. Each site takes a borrow, needs none, or is a fault:
   that unit and its key references the unit's key, which the write borrows.
 
 Every call takes all its locks in one statement before its first read, in one order generate gives every unit and
-series of the installation, so two calls never wait on each other in a cycle; an installation whose borrows need an
-order that cycles is refused, `LockOrderCycle`, naming each edge and the ChangeSet that needs it: hold one of the keys
-under another unit. A ChangeSet compiled outside generate (a test's) whose lock the order does not rank is refused,
+series of the installation, so two calls never wait on each other in a cycle; the locks the commit's law judge takes
+come after them, so an installation whose borrows need an order that cycles, a lock one ChangeSet takes before its
+judge's and another at its judge, is refused, `LockOrderCycle`, naming each edge and the ChangeSet that needs it: hold
+one of the keys under another unit. That statement reads every key at its own snapshot, before its locks, so where a
+key is a column of a row held under a lock, which a concurrent call may move until this one holds that lock, the call
+reads it again once every lock is held, in a statement sent in the same flight, and is refused `transient`,
+`LookupMoved`, where it now keys a lock the call does not hold; the call run again reads it under the lock, and a call
+no commit raced is never so refused. A ChangeSet compiled outside generate (a test's) whose lock the order does not rank is refused,
 `UnrankedLock`: serve it from a workload of the login and run `grizzle generate`.
 
 **Reading a refusal.** `BorrowRefused` names the ChangeSet by its login, role and name, and each fault by the

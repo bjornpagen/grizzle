@@ -354,7 +354,8 @@ interface RefusalGuardInput {
  *   PostgreSQL defines, the relation's primary key constraint as the constraint name, where the change was met, and the
  *   DETAIL `a["<reason>","<relation>",["<field>",...],["<text>",...]]`: the TransientFailure reason, the relation and
  *   the key the change was met at. The key is no part of the reason, which carries names only; it orders the arm's
- *   rows and tells a reader of the server log where the change was met.
+ *   rows and tells a reader of the server log where the change was met. A borrow statement's guard
+ *   (write/borrow/statement.ts buildGuard) raises LookupMoved at no key, naming the relation whose row moved.
  *
  * - a breach of an attachment's delivered type a read-back statement met: SQLSTATE 21Z01, of class 21 (cardinality
  *   violation) and outside every code PostgreSQL defines, the delivered type, `one` or `option`, as the constraint

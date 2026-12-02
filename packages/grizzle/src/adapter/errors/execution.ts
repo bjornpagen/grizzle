@@ -15,6 +15,7 @@ import {
 	InputTooLarge,
 	LawRejected,
 	type LiveSourceMissing,
+	LookupMoved,
 	CallInputRefused,
 	ParamRejected,
 	PutTargetConflict,
@@ -246,6 +247,8 @@ export const transientReason = (reason: EngineTransientReason): TransientReason 
 	switch (reason._tag) {
 		case "Deadlock":
 			return new Deadlock()
+		case "LookupMoved":
+			return new LookupMoved({ relation: reason.relation })
 		case "PutTargetConflict":
 			return new PutTargetConflict({ relation: reason.relation })
 		case "UnseenOccupant":
