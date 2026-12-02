@@ -41,8 +41,8 @@ export const anIndexOfAComputedKeyIsNamedAlikeInEveryInstallation = property.exh
 		kills: [
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t\t\t\t\t\ttext: printExpr(digested.expr(side.expr)),\n",
-				replacement: "\t\t\t\t\t\t\t\ttext: side.text,\n",
+				original: "\t\t\t\t\t\t\ttext: printExpr(digested.expr(side.expr)),\n",
+				replacement: "\t\t\t\t\t\t\ttext: side.text,\n",
 				why: "The computed key's text is its expression as bound, its cast naming the installation's schema's domain, so its index is named __doc_ix_org_pg_catalog_uuid_worlds_one_domain_54_... under worlds_one and ..._worlds_two_... under worlds_two; the property fails."
 			}
 		]

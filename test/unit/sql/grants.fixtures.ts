@@ -24,7 +24,8 @@ const bound: BindTable = {
 	keys: [["a"]],
 	hashRow: { kind: "none" },
 	digests: new Map(),
-	types: new Map()
+	types: new Map(),
+	namedFamilies: new Map()
 }
 
 /** The catalog a served statement is bound over: T a table, V a view (ReadCatalog). */

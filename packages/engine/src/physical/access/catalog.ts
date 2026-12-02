@@ -46,6 +46,7 @@ import type { LawModel } from "#compiler/laws/model/model.ts"
 import type { InstallBuilder, TargetField } from "#compiler/physical/ddl/context.ts"
 import { ledgerHeadTableName } from "#compiler/physical/ddl/ledger.ts"
 import type { PatternDfas } from "#compiler/scalar/regex/inclusion.ts"
+import { datumBound, isFixedWidth } from "#compiler/schema/representability.ts"
 import {
 	judgeLogColumns,
 	type NameKey,
@@ -342,7 +343,20 @@ const lawCatalogOf = (
 				bases.set(typeNameKey(own), sessionTypeRef(names, f.type))
 			}
 		}
-		const table: BindTable = { relation, columns, keys, hashRow, digests, types }
+		/** Each named type of fixed-width base a field of it or a law column's field is declared by, by its name, with the
+		 * family of its values' datum, its base's, as coverage reads the relation's types (physical/indexes/engine.ts
+		 * coveredRelationOf), so the binding sizes a computed key's cast to one as coverage does (sql/bind.ts keyTyping). */
+		const namedFamilies = new Map(
+			[...r.fields, ...(lawColumns.get(r.name) ?? []).map((c) => c.field)].flatMap((f) => {
+				const datum = datumBound(f.desc)
+				if (datum === undefined || !isFixedWidth(datum)) {
+					return []
+				}
+				const { type } = fieldColumnType(names, f.type)
+				return type.kind === "named" && !type.array ? [[type.name, datum.family] as const] : []
+			})
+		)
+		const table: BindTable = { relation, columns, keys, hashRow, digests, types, namedFamilies }
 		tables.set(nameKey(names.relation(relation)), table)
 		/** A relation whose whole view's name does not fit has none: a role that holds it whole is refused where it is
 		 * named (physical/ddl/names.ts namedRole), so no statement reads one. */
@@ -428,7 +442,8 @@ const ledgerHead = (schema: string): ReadonlyMap<NameKey, BindTable> =>
 				keys: [["head"]],
 				hashRow: { kind: "none" },
 				digests: new Map(),
-				types: new Map()
+				types: new Map(),
+				namedFamilies: new Map()
 			}
 		]
 	])
@@ -469,7 +484,8 @@ const judgeLogTable = (
 		keys: [],
 		hashRow: { kind: "none" },
 		digests: new Map(),
-		types: new Map()
+		types: new Map(),
+		namedFamilies: new Map()
 	}
 }
 

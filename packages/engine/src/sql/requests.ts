@@ -7,8 +7,8 @@
 import type { IndexMethod } from "#compiler/core/identity.ts"
 import type { ColumnIdent } from "#compiler/core/ids.ts"
 import type { IndexOpclass } from "#compiler/core/opclass.ts"
-import type { Direction } from "#compiler/core/order.ts"
-import type { Expr } from "#compiler/sql/ast.ts"
+import { compareStrings, type Direction } from "#compiler/core/order.ts"
+import type { BinaryOperator, BuiltinFunctionName, Expr } from "#compiler/sql/ast.ts"
 
 /**
  * The accesses workload programs ask an index for; each decides how a request's keys must lead a serving index
@@ -111,18 +111,191 @@ export type KeyTerm =
  * key's identity (`keyTermText`), which names its index (core/identity.ts accessIndex), so one key names one index in
  * every installation, a cast to its own schema's domain as well; and `reads` the columns it reads, in their first
  * occurrence's order, whose objects the index stands after. Its datum is the type its expression states
- * (physical/indexes/coverage.ts computedDatum), a cast to a domain of its table's by the domain's base: where that type
- * is fixed-width, a B-tree entry holds it and a B-tree of the expression, or over it beside other keys, serves its read;
- * where no bound sizes it, a lookup binding it alone reads a hash index on it, and one beside other equalities a B-tree
- * over them, the computed key a filter beside it (coverage.ts coveredOf). The binder asks no computed key of a type no
- * hash class serves, a set's bit string, money or a search document (sql/bind.ts unhashedValue), none of which a bound
- * sizes, so every one coverage reads alone has a hash index PostgreSQL creates.
+ * (`computedKeyType`), a cast to a domain of its table's by the domain's base: where that type is fixed-width, a B-tree
+ * entry holds it and a B-tree of the expression, or over it beside other keys, serves its read; where no bound sizes it,
+ * no B-tree entry is proved to hold it, so a lookup binding it alone reads a hash index on it, and one beside other
+ * equalities a B-tree over them, the computed key a filter beside it (physical/indexes/coverage.ts coveredOf), and a
+ * read binds one such key at most (`boundComputedKeys`). The binder asks no computed key of a type no hash class serves,
+ * a set's bit string, money or a search document (sql/bind.ts unhashedValue), none of which a bound sizes, so every one
+ * coverage reads alone has a hash index PostgreSQL creates.
  */
 export interface ComputedKey {
 	readonly kind: "computed"
 	readonly expr: Expr
 	readonly text: string
 	readonly reads: readonly [IndexColumn, ...Array<IndexColumn>]
+}
+
+/** The fixed-width builtin types a computed key's value is of where its expression states one (`computedKeyType`), by
+ * their PostgreSQL names: each a datum a bound sizes (schema/representability.ts pgDatumBound). */
+export type ComputedKeyType = "int2" | "int4" | "int8" | "float4" | "float8" | "bool" | "date"
+
+/** The fixed-width scalar types a cast or a literal states, by their SQL names (`computedKeyType`). */
+const fixedTypes: Readonly<Partial<Record<string, ComputedKeyType>>> = {
+	smallint: "int2",
+	integer: "int4",
+	bigint: "int8",
+	real: "float4",
+	"double precision": "float8",
+	boolean: "bool",
+	date: "date"
+}
+
+/** The builtin functions of one fixed-width result type, whatever their arguments' (PostgreSQL 19's pg_proc). */
+const fixedResults: Readonly<Partial<Record<BuiltinFunctionName, ComputedKeyType>>> = {
+	width_bucket: "int4",
+	char_length: "int4",
+	octet_length: "int4",
+	regexp_count: "int4",
+	strpos: "int4",
+	ascii: "int4",
+	cardinality: "int4",
+	array_position: "int4",
+	num_nulls: "int4",
+	get_byte: "int4",
+	scale: "int4",
+	min_scale: "int4",
+	starts_with: "bool",
+	isempty: "bool",
+	lower_inc: "bool",
+	upper_inc: "bool",
+	lower_inf: "bool",
+	upper_inf: "bool"
+}
+
+/** The operators whose value is a boolean, whatever their operands' types. */
+const predicates: ReadonlySet<BinaryOperator> = new Set<BinaryOperator>([
+	"=",
+	"<>",
+	"<",
+	"<=",
+	">",
+	">=",
+	"~",
+	"&&",
+	"@>",
+	"<@",
+	"&<",
+	"&>",
+	"-|-"
+])
+
+/** The arithmetic operators whose value is of its operands' type where both are one integer or float type. */
+const arithmetic: ReadonlySet<BinaryOperator> = new Set<BinaryOperator>(["+", "-", "*", "/", "%"])
+
+/** The families of the integer and float types, each its arithmetic's value's (`arithmetic`). */
+const numericFamilies: ReadonlySet<string> = new Set(["int2", "int4", "int8", "float4", "float8"])
+
+/**
+ * How a reader of computed keys reads a fixed-width type (`computedKeyType`), as `T`: a builtin one's, by its PostgreSQL
+ * name; a named type's, none where the reader holds no fixed-width base of it, so no bound sizes its value; and the
+ * family of either, by which an arithmetic's operands are of one type. Coverage reads each as its datum
+ * (physical/indexes/coverage.ts keyDatum, a named type's by IndexedTable `types`), the binder as its family
+ * (sql/bind.ts withComputedKeys, by BindTable `namedFamilies`), each named type of fixed-width base the table's fields
+ * are declared by alike, so the two judge every computed key alike.
+ */
+export interface KeyTyping<T> {
+	readonly builtin: (type: ComputedKeyType) => T
+	readonly named: (name: string) => T | undefined
+	readonly family: (type: T) => string
+}
+
+/** A fixed-width builtin type `type` names, as `typing` reads it; none where it names none. */
+const fixedOf = <T>(type: ComputedKeyType | undefined, typing: KeyTyping<T>): T | undefined =>
+	type === undefined ? undefined : typing.builtin(type)
+
+/**
+ * The fixed-width type of a computed key's value, by what its expression states (ComputedKey `expr`), as `typing` reads
+ * it: a cast to a fixed-width scalar or a literal of one (`fixedTypes`), or to a named type by `typing`'s, a domain's
+ * its base's, a builtin function of one fixed-width result type (`fixedResults`), a predicate's boolean, an arithmetic
+ * of two operands of one integer or float type that type, a negation its operand's; none for any other value, which no
+ * bound sizes (a text's, a numeric's), so no B-tree entry holds it. The one judgement of a computed key's width, the
+ * binder's (sql/bind.ts withComputedKeys, through `boundComputedKeys`) and coverage's (physical/indexes/coverage.ts
+ * keyDatum).
+ */
+export const computedKeyType = <T>(e: Expr, typing: KeyTyping<T>): T | undefined => {
+	switch (e.kind) {
+		case "cast":
+		case "literal":
+			return e.type.array
+				? undefined
+				: e.type.kind === "named"
+					? typing.named(e.type.name)
+					: fixedOf(fixedTypes[e.type.name], typing)
+		case "and":
+		case "or":
+		case "not":
+		case "isTrue":
+		case "between":
+		case "inList":
+		case "equalsAny":
+			return typing.builtin("bool")
+		case "binary": {
+			if (predicates.has(e.op)) {
+				return typing.builtin("bool")
+			}
+			if (!arithmetic.has(e.op)) {
+				return undefined
+			}
+			const left = computedKeyType(e.left, typing)
+			const right = computedKeyType(e.right, typing)
+			return left !== undefined &&
+				right !== undefined &&
+				typing.family(left) === typing.family(right) &&
+				numericFamilies.has(typing.family(left))
+				? left
+				: undefined
+		}
+		case "negate":
+			return computedKeyType(e.expr, typing)
+		case "call":
+			return e.fn.kind === "builtin" ? fixedOf(fixedResults[e.fn.name], typing) : undefined
+		case "access":
+		case "array":
+		case "attribute":
+		case "case":
+		case "clock":
+		case "coalesce":
+		case "collate":
+		case "column":
+		case "complement":
+		case "domainValue":
+		case "excluded":
+		case "exists":
+		case "field":
+		case "greatest":
+		case "least":
+		case "lowerAscii":
+		case "nullif":
+		case "param":
+		case "plSpecial":
+		case "plVar":
+		case "regclass":
+		case "returning":
+		case "row":
+		case "subquery":
+		case "subscript":
+		case "user":
+			return undefined
+	}
+}
+
+/**
+ * The computed keys of `keys` a read binds, the rest of them each a filter beside its access (sql/bind.ts
+ * withComputedKeys): every one whose value a bound sizes (`computedKeyType`, as `typing` reads it), which a B-tree entry
+ * holds, and of those whose value no bound sizes the least by its text (`keyTermText`, the key's identity), whose
+ * equality alone a hash index on it serves and which a B-tree over other equalities leaves a filter
+ * (physical/indexes/coverage.ts coveredOf). Two such keys no index holds together, a B-tree's entry neither and a hash
+ * index one key alone, so the read binds the first in the canonical order of their texts, whatever order its conjuncts
+ * state them in: one program asks one index in every compile (docs/limits.md "Keys and indexes").
+ */
+export const boundComputedKeys = <K extends ComputedKey, T>(
+	keys: ReadonlyArray<K>,
+	typing: KeyTyping<T>
+): ReadonlyArray<K> => {
+	const sized = (k: K): boolean => computedKeyType(k.expr, typing) !== undefined
+	const [least] = keys.filter((k) => !sized(k)).toSorted((a, b) => compareStrings(a.text, b.text))
+	return keys.filter((k) => sized(k) || k.text === least?.text)
 }
 
 /** A key of an index, or one a request asks an index for: what it holds (KeyTerm), its direction and its operator class. */

@@ -12,6 +12,10 @@
  * key of a type no hash class serves, a set's union of a code's bit with a constant set (the null suite's positions
  * aggregate, `Set.of(item@handle1.flag) ∪ Set.of(row.flag) == {}`): its equality is a filter, the read whole beside it
  * or keyed at the other equalities' keys, where the binder's request at it was a hash index PostgreSQL refuses (42704).
+ * Of two computed keys whose values no bound sizes, a's text and b's (the null suite's positions filter, a text
+ * subscript's membership beside a numeric's equality), the read binds the least by its text, in whichever order the
+ * equalities state them, the other a filter: no B-tree entry is proved to hold either and a hash index holds one alone,
+ * where the binder's request at both was a B-tree coverage refused (UnrepresentableKey, unboundedText).
  *
  * Property: over T(a, b, f, v, d) keyed by a and S(k, w) keyed by k (bind.fixtures.ts `catalog`), each form of a
  * conjunct over T's a and b and two values (bind-equalities.fixtures.ts `equalityForms`), each read of T where it stands:
@@ -88,7 +92,7 @@ export const everyEqualityOfAStoredTablesColumnsWithDrivingValuesBindsItsReadOrI
 			kind: "second-implementation",
 			name: "a reading of each conjunct apart from the binder's: its equalities key by key (bind-equalities.fixtures.ts outcomeOf)"
 		},
-		box: "fifteen forms of a conjunct over T's a and b, each at S's columns after S, at literals, and in a DELETE's target using S",
+		box: "seventeen forms of a conjunct over T's a and b, each at S's columns after S, at literals, and in a DELETE's target using S",
 		kept: [],
 		kills: [
 			{
@@ -156,7 +160,7 @@ export const everyEqualityOfAStoredTablesColumnsWithDrivingValuesBindsItsReadOrI
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					'\t\t(e.kind === "row" && e.items.every((item) => indexHeld(item, alias, table, namedBase)))',
+					'\t\t(e.kind === "row" && e.items.every((item) => indexHeld(item, alias, table)))',
 				replacement: "\t\tfalse",
 				why: "A row of T's columns is no side an index holds: a row's membership in a list of rows reads T whole at each row of S, silently, where it is a missed index."
 			},
@@ -169,9 +173,23 @@ export const everyEqualityOfAStoredTablesColumnsWithDrivingValuesBindsItsReadOrI
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t(side !== undefined && !unhashedValue(side.expr, table, namedBase)) ||\n",
+				original:
+					"\t\t(side !== undefined && btreeColumn(table, computedName(side)) !== undefined) ||\n",
 				replacement: "\t\tside !== undefined ||\n",
 				why: "A set's union is read as a side an index holds: the read of T whole beside its equality, a filter, is the missed-index error, where no index of a bit string serves it."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original:
+					'\t\tkept.has(key) ? [[name, { kind: "scalar", column: key, holds: "many" }] as const] : []\n',
+				replacement: '\t\t[[name, { kind: "scalar", column: key, holds: "many" }] as const]\n',
+				why: "Every computed key an equality binds is bound: the read of T is keyed at a's text and b's, two values no bound sizes, which no B-tree entry is proved to hold, and coverage refuses the request (UnrepresentableKey, unboundedText), as the positions filter's install was."
+			},
+			{
+				file: "packages/engine/src/sql/requests.ts",
+				original: "\t\t.toSorted((a, b) => compareStrings(a.text, b.text))\n",
+				replacement: "",
+				why: "The computed key bound is the first the conjuncts state, not the least by its text: b's text and a's binds b's, one program asking another index than the same equalities in the other order do."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",

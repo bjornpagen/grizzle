@@ -121,10 +121,10 @@ export const aReadByAComputedKeyReadsAnIndexOfItsExpression = property.exhaust(
 				why: "A read by a computed key alone, whose value no bound sizes, finds no hash index of its expression: no B-tree entry holds it, and the installation is refused (metis's sign-in, `lower(email) = lower($1)`)."
 			},
 			{
-				file: "packages/engine/src/physical/indexes/coverage.ts",
+				file: "packages/engine/src/sql/requests.ts",
 				original:
-					'\t\t\tconst fixed = e.fn.kind === "builtin" ? fixedResults[e.fn.name] : undefined\n',
-				replacement: "\t\t\tconst fixed = undefined\n",
+					'\t\t\treturn e.fn.kind === "builtin" ? fixedOf(fixedResults[e.fn.name], typing) : undefined\n',
+				replacement: "\t\t\treturn undefined\n",
 				why: "A builtin function's fixed-width result is read as a value no bound sizes: the prefix test's read is served by a hash index of a boolean, every row of one value in one bucket chain, where a B-tree of the expression holds it in a byte."
 			},
 			{

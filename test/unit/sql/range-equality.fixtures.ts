@@ -44,7 +44,8 @@ const rTable: BindTable = {
 	keys: [["k"]],
 	hashRow: { kind: "none" },
 	digests: new Map(),
-	types: new Map()
+	types: new Map(),
+	namedFamilies: new Map()
 }
 
 /** The catalog of R alone, of the schema `app`. */

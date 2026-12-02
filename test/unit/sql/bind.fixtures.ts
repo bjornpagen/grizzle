@@ -209,7 +209,8 @@ const tTable: BindTable = {
 	keys: [["a"]],
 	hashRow: { kind: "none" },
 	digests: new Map(),
-	types: new Map([["e", { own: eDomain, base: types.integer }]])
+	types: new Map([["e", { own: eDomain, base: types.integer }]]),
+	namedFamilies: new Map([[eDomain.name, "int4"]])
 }
 
 const sTable: BindTable = {
@@ -235,7 +236,8 @@ const sTable: BindTable = {
 	keys: [["k"]],
 	hashRow: { kind: "none" },
 	digests: new Map(),
-	types: new Map()
+	types: new Map(),
+	namedFamilies: new Map()
 }
 
 /**
@@ -276,7 +278,8 @@ const uTable: BindTable = {
 		type: (columns) => namedType(installedTypes("app"), `u_${Arr.join(columns, "_")}`, [])
 	},
 	digests: new Map(),
-	types: new Map()
+	types: new Map(),
+	namedFamilies: new Map()
 }
 
 /** The alias T's whole view's body names T by, which PostgreSQL plans T under where it flattens the view. */
