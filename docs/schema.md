@@ -1328,7 +1328,9 @@ export const Assignments = g.schema(
   lock of its own rank. The judge's borrows at COMMIT are declared units alone: every holder of a stored relation sits
   in that relation's declared unit.
 
-**The series.** A number every new row takes as one past the greatest, with no gap, such as an assignment's place in
+#### The series
+
+A number every new row takes as one past the greatest, with no gap, such as an assignment's place in
 its series, is the one thing no key splits. `series(R)` declares it, over a relation keyed by one field alone, of a
 type grizzle draws:
 
