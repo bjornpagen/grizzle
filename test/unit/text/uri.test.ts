@@ -22,7 +22,7 @@
  *
  * Features: a reference with a scheme, with an authority, with an empty path, with an absolute path, a relative path,
  * a dot segment, a `..` past the root, an undefined query against a base's, the RFC's example base, a percent-encoded
- * dot.
+ * dot, a `..` after an empty segment a walked relative path's leading dot segments stand before (`g:.//..`).
  */
 
 import { decodedPath, resolveReference, resolveWithin } from "@bjornpagen/grizzle-text/uri"
@@ -95,7 +95,8 @@ export const resolveWithinIsWithinExactlyWhenNoDotDotOfTheWalkClimbsPastTheBaseA
 			"a reference with a relative path",
 			"a dot segment",
 			"a .. past the root",
-			"a percent-encoded dot"
+			"a percent-encoded dot",
+			"a .. after a dot-led empty segment"
 		] satisfies ReadonlyArray<Reached<UriFeature>>,
 		check:
 			(_, c: Case<UriFeature>) =>
@@ -121,9 +122,16 @@ export const resolveWithinIsWithinExactlyWhenNoDotDotOfTheWalkClimbsPastTheBaseA
 		kills: [
 			{
 				file: "packages/text/src/uri.ts",
-				original: '		if (output === "") {\n\t\t\tclimbed += 1\n\t\t}\n',
+				original:
+					"\t\tif (depth === 0) {\n\t\t\tclimbed += 1\n\t\t} else {\n\t\t\tdepth -= 1\n\t\t}\n",
+				replacement: "\t\tdepth = Math.max(0, depth - 1)\n",
+				why: "A `..` past the root is clamped, as the RFC clamps it, and not counted: a reference that climbs above its base resolves Within."
+			},
+			{
+				file: "packages/text/src/uri.ts",
+				original: '\t\tif (input.startsWith("/")) {\n\t\t\tdepth += 1\n\t\t}\n',
 				replacement: "",
-				why: "A `..` past the root over an empty output is clamped, as the RFC clamps it, and not counted: a reference that climbs above its base resolves Within."
+				why: "The empty segment a leading `./` or `../` leaves before a `/` is not passed, so the `..` that steps back up from it, as `.//..` does, is counted a climb past the root and the reference resolves AboveBase."
 			}
 		]
 	})

@@ -256,9 +256,10 @@ const dotSegment = (segment: Expr): Expr => ({
  * A push survives where no later run of segments pops more than it pushes: with `n` the running count of pushes less
  * pops, unclamped, the push of a segment survives where every later segment's count before its push (`n` less its
  * own push) is at least its own `n`, so the empty stack a pop leaves alone needs no case. A pop climbs where it finds
- * no unit but the empty one a leading empty segment pushes, the output then empty: with `m` the running count of the
- * units that hold characters less pops, taken after the segment's pop and before its push, a pop climbs where `m` is
- * below zero. The segments are read once, by each window and by the aggregate, so the work is the path's length and
+ * no unit but the empty one an empty first segment pushes, an absolute path's root: with `m` the running count of the
+ * units pushed but that one, less pops, taken after the segment's pop and before its push, a pop climbs where `m` is
+ * below zero. An empty segment after a leading `.` or `..` is one passed, which a later `..` steps back up from
+ * (`.//..` climbs nothing), though it holds no character, as the host's walk counts it. The segments are read once, by each window and by the aggregate, so the work is the path's length and
  * the sort of its segments, and no regular expression is read.
  */
 const dotSegmentWalk = (names: NameSupply, input: Expr): Table => {
@@ -330,7 +331,7 @@ const dotSegmentWalk = (names: NameSupply, input: Expr): Table => {
 				}
 			],
 			["push", push],
-			["held", when(and([l("lead"), eq(l("t"), text(""))]), integer(0), push)],
+			["held", when(and([eq(l("k"), integer(1)), eq(l("t"), text(""))]), integer(0), push)],
 			["pop", when(and([not(l("lead")), eq(l("t"), text(".."))]), integer(1), integer(0))],
 			["leading", and([l("lead"), eq(l("t"), text(".."))])]
 		],

@@ -74,27 +74,40 @@ interface Walked {
 
 /**
  * remove_dot_segments (§5.2.4): the path's `.` and `..` segments interpreted and removed, by the RFC's own loop over
- * an input buffer and an output buffer, steps A to E, counting each `..` that removes no segment, the output holding
- * none: a leading `../` or `..` (steps A and D, which only a path's start meets, its output still empty), or a `/../`
- * or `/..` over an empty output (step C). Only a literal `.` or `..` is a dot segment, `%2E` and `%2E%2E` none.
+ * an input buffer and an output buffer, steps A to E, counting each `..` that steps up past no segment: a leading
+ * `../` or `..` (steps A and D, which only a relative path's start meets, no segment yet passed), or a `/../` or `/..`
+ * (step C) with no segment passed and not yet stepped up from. The segments passed are counted (`depth`), not read
+ * from the output, which cannot tell them: a relative path that step A leaves at a `/` holds an empty segment before
+ * it, which the RFC's output writes as no segment and its `/` as a root (`.//..` passes the empty segment and steps
+ * back up from it, a walk that climbs nothing). Only a literal `.` or `..` is a dot segment, `%2E` and `%2E%2E` none.
  */
 const walked = (path: string): Walked => {
 	let input = path
 	let output = ""
 	let climbed = 0
-	/** The output with its last segment removed, or a climb counted where it holds none. */
+	let depth = 0
+	/** The output with its last segment removed, a step up from the last segment passed, or a climb past none. */
 	const up = (): string => {
-		if (output === "") {
+		if (depth === 0) {
 			climbed += 1
+		} else {
+			depth -= 1
 		}
 		return output.slice(0, Math.max(0, output.lastIndexOf("/")))
 	}
+	/** A leading `../` or `./` removed (step A), the empty segment it leaves before a `/` passed. */
+	const leading = (dots: number): void => {
+		input = input.slice(dots + 1)
+		if (input.startsWith("/")) {
+			depth += 1
+		}
+	}
 	while (input.length > 0) {
 		if (input.startsWith("../")) {
-			input = input.slice(3)
+			leading(2)
 			climbed += 1
 		} else if (input.startsWith("./")) {
-			input = input.slice(2)
+			leading(1)
 		} else if (input.startsWith("/./")) {
 			input = input.slice(2)
 		} else if (input === "/.") {
@@ -115,6 +128,7 @@ const walked = (path: string): Walked => {
 			const end = next < 0 ? input.length : next
 			output += input.slice(0, end)
 			input = input.slice(end)
+			depth += 1
 		}
 	}
 	return { path: output, climbed }

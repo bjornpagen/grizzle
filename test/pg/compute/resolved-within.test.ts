@@ -3,7 +3,7 @@
  * resolvedWithin, physical/ddl/library.ts), served reads on PostgreSQL 19 against the host's resolution within a base
  * and the oracle's own (resolved-within.fixtures.ts): over one transaction's pairings, RFC 3986 §5.4's 42 examples,
  * drawn references of every shape against drawn bases (dot segments, `..` past the root, empty and percent-encoded
- * segments among them) and a package's references against its documents' URIs, each target within its base is the
+ * segments, a `..` after the empty segment a leading `.` leaves, `g:.//..`, among them) and a package's references against its documents' URIs, each target within its base is the
  * host's (@bjornpagen/grizzle-text uri.ts resolveWithin) and the reference's (the oracle's resolution where its own
  * depth over the walked path climbs nowhere), and the pairings whose walk climbs past its root are a negation of it.
  *
@@ -54,6 +54,7 @@ export const aReferencesTargetWithinItsBaseIsRFC3986sTargetWhereNoDotDotClimbsPa
 			"an undefined query against a base's",
 			"the RFC's example base",
 			"a percent-encoded dot",
+			"a .. after a dot-led empty segment",
 			"a package's reference within it",
 			"a package's reference above its root",
 			"a reference of no path against a climbing base"
@@ -116,9 +117,18 @@ export const aReferencesTargetWithinItsBaseIsRFC3986sTargetWhereNoDotDotClimbsPa
 			},
 			{
 				file: "packages/engine/src/physical/ddl/library.ts",
-				original: '\t\t\t["held", when(and([l("lead"), eq(l("t"), text(""))]), integer(0), push)],',
+				original:
+					'\t\t\t["held", when(and([eq(l("k"), integer(1)), eq(l("t"), text(""))]), integer(0), push)],',
 				replacement: '\t\t\t["held", push],',
 				why: "The empty unit an absolute path's empty first segment pushes holds characters, so `../../a.png` from `package:///items/i.xml` pops it and stays within, where the host's walk climbs above the package root."
+			},
+			{
+				file: "packages/engine/src/physical/ddl/library.ts",
+				original:
+					'\t\t\t["held", when(and([eq(l("k"), integer(1)), eq(l("t"), text(""))]), integer(0), push)],',
+				replacement:
+					'\t\t\t["held", when(and([l("lead"), eq(l("t"), text(""))]), integer(0), push)],',
+				why: "An empty segment after a leading `.` or `..` is read as an absolute path's root and holds no unit, so the `..` that steps back up from it, as `g:.//..` does, climbs, where the host's walk resolves it within."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/library.ts",

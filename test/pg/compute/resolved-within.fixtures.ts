@@ -100,7 +100,17 @@ const keptGen: Gen<Pairing> = (s) => ({
 })
 
 /**
- * A batch: RFC 3986 §5.4's 42 examples, up to 24 drawn pairings, up to 12 of a package's, and up to 3 references of no
+ * References with a scheme whose relative paths a `.` or `..` leads before an empty segment, which a later `..` steps
+ * back up from, within (`g:.//..`) or past it (`g:..//..`, `g:.//../..`): the RFC's walk writes the empty segment as a
+ * root, and no `..` climbs past the base by stepping up from it.
+ */
+const dotLedEmpties: Arr.NonEmptyReadonlyArray<Pairing> = Arr.map(
+	["g:.//..", "g:..//..", "g:.//x/../..", "g:.//../.."] as const,
+	(reference) => ({ base: "http://a/b/c/d;p?q", reference })
+)
+
+/**
+ * A batch: RFC 3986 §5.4's 42 examples, the references a dot-led empty segment walks, up to 24 drawn pairings, up to 12 of a package's, and up to 3 references of no
  * path against a climbing base.
  */
 export const pairingsGen: Gen<{
@@ -111,7 +121,7 @@ export const pairingsGen: Gen<{
 	const packaged = s.draw(array(packageGen, { min: 0, max: 12 }))
 	const kept = s.draw(array(keptGen, { min: 0, max: 3 }))
 	return {
-		pairs: [...rfcExamples, ...drawn, ...packaged, ...kept],
+		pairs: [...rfcExamples, ...dotLedEmpties, ...drawn, ...packaged, ...kept],
 		features: Arr.dedupe(Arr.flatMap(drawn, (d) => d.features))
 	}
 }

@@ -21,6 +21,7 @@ export type UriFeature =
 	| "an undefined query against a base's"
 	| "the RFC's example base"
 	| "a percent-encoded dot"
+	| "a .. after a dot-led empty segment"
 
 /** The RFC's example base (§5.4). */
 const rfcBase = "http://a/b/c/d;p?q"
@@ -97,10 +98,51 @@ const segment = element([
 	".%2e"
 ] as const)
 
-/** A path of up to four drawn segments, `/` between them, absolute or relative. */
-const pathGen: Gen<string> = (source) => {
-	const segments = Arr.join(source.draw(array(segment, { min: 0, max: 4 })), "/")
-	return source.draw(element([false, true])) ? `/${segments}` : segments
+/**
+ * A path of up to four drawn segments, `/` between them, absolute or relative, or a relative one a `.` or `..` leads
+ * before an empty segment, which the RFC's walk writes as a root (`.//..`).
+ */
+const pathGen: Gen<string> = weighted([
+	[
+		3,
+		(source) => {
+			const segments = Arr.join(source.draw(array(segment, { min: 0, max: 4 })), "/")
+			return source.draw(element([false, true])) ? `/${segments}` : segments
+		}
+	],
+	[
+		1,
+		(source) =>
+			`${source.draw(element([".", ".."] as const))}//${Arr.join(source.draw(array(segment, { min: 1, max: 3 })), "/")}`
+	]
+])
+
+/**
+ * Whether a relative path's leading `.` and `..` segments stand before an empty one, and a later `..` steps back up
+ * from it: the depth over the segments after it, the empty one a step down, reaches it again.
+ */
+const dotLedEmptyThenUp = (path: string): boolean => {
+	let rest = path
+	let led = false
+	for (;;) {
+		const dots = Str.startsWith("./")(rest) ? 2 : Str.startsWith("../")(rest) ? 3 : 0
+		if (dots === 0) {
+			break
+		}
+		rest = Str.slice(dots)(rest)
+		led = true
+	}
+	if (!led || !Str.startsWith("/")(rest)) {
+		return false
+	}
+	let depth = 1
+	for (const segment of Str.split(Str.slice(1)(rest), "/")) {
+		depth += segment === ".." ? -1 : segment === "." ? 0 : 1
+		if (depth === 0) {
+			return true
+		}
+	}
+	return false
 }
 
 /** A base: the RFC's own, or a drawn absolute URI. */
@@ -154,7 +196,8 @@ export const referenceFeatures = (base: string, reference: string): ReadonlyArra
 		["a .. past the root", Str.includes("../..")(reference) || Str.startsWith("/..")(r.path)],
 		["an undefined query against a base's", r.query === undefined && Str.includes("?")(base)],
 		["the RFC's example base", base === rfcBase],
-		["a percent-encoded dot", Str.includes("%2")(reference) || Str.includes("%2")(base)]
+		["a percent-encoded dot", Str.includes("%2")(reference) || Str.includes("%2")(base)],
+		["a .. after a dot-led empty segment", r.scheme !== undefined && dotLedEmptyThenUp(r.path)]
 	]
 	return Arr.flatMap(reached, ([f, holds]) => (holds ? [f] : []))
 }
