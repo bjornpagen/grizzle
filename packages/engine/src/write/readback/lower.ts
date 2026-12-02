@@ -1,7 +1,9 @@
 import type { CheckedEntry } from "#compiler/analysis/schema.ts"
+import { clockInstant } from "#compiler/check/clock.ts"
 import { admitQuery } from "#compiler/check/index.ts"
 import { everyProperty, unwrap } from "#compiler/core/canonical.ts"
 import { ownedDigest } from "#compiler/core/fingerprint.ts"
+import type { ParamId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type { DagTemplates } from "#compiler/ir/dag-digest.ts"
 import { dagDigest, rooted, topoOrder } from "#compiler/ir/dag.ts"
@@ -284,14 +286,15 @@ const deltaSource = (
  * model (`Lowered`), digested: in its nodes' topological order, which is the structure the query's digest numbers
  * (ir/dag.ts topoOrder), each node's kind, the delta source each Delta node reads, its relation and side as `deltas`
  * gives it, and each Attach's judged type, which its delivered attachment carries (runtime/lower/tree.ts AttachedTree)
- * and a delivery reads (served/read.ts servedAttach); its parameters' declarations; where its names start and which
- * statement admits its parameters (ReadBackAt); and the schema of the refusal function a breach raises through. Its
- * catalog's views, which its lowering reads beside its law model, are no part of it: they are its law model's derived
- * relations' evidence (laws/model/catalog.ts derivedEvidence of the analysis its basis fixes, program/schema.ts
- * baseArtifacts), so the law model its programs are kept under (`Lowered`) fixes them, where each read-back digested
- * every view's keys and containments again (metis's suite generate: 29 s of its change members' CPU). Its context is
- * the transaction's for every read-back. Two read-backs of one query have one surroundings where the rest is one, and two of other kinds in that
- * order are of two queries, told apart here with no digest of either.
+ * and a delivery reads (served/read.ts servedAttach); the declarations of the parameters its lowering reads
+ * (`paramsRead`); where its names start and which statement admits its parameters (ReadBackAt); and the schema of the
+ * refusal function a breach raises through. Its catalog's views, which its lowering reads beside its law model, are no
+ * part of it: they are its law model's derived relations' evidence (laws/model/catalog.ts derivedEvidence of the
+ * analysis its basis fixes, program/schema.ts baseArtifacts), so the law model its programs are kept under (`Lowered`)
+ * fixes them, where each read-back digested every view's keys and containments again (metis's suite generate: 29 s of
+ * its change members' CPU). Its context is the transaction's for every read-back. Two read-backs of one query have one
+ * surroundings where the rest is one, and two of other kinds in that order are of two queries, told apart here with no
+ * digest of either.
  */
 const surroundings = (
 	read: ReadBack,
@@ -311,7 +314,7 @@ const surroundings = (
 							? [n.kind, { bound: options.bound(n.input.param)?.carrier ?? "" }]
 							: [n.kind]
 			),
-			options.params,
+			paramsRead(read, at, options.params),
 			at.start.relationStart,
 			at.start.columnStart,
 			at.admission,
@@ -319,6 +322,30 @@ const surroundings = (
 		],
 		everyProperty
 	)
+
+/**
+ * The declarations of `params`, its ChangeSet's, that a read-back's lowering reads (`surroundings`). Where the
+ * read-back admits its write's caller parameters itself (ReadBackAdmission `own`) that is every one, since its
+ * admission reads each it holds no placeholder of (lower/conservative/admission.ts admissionEntry). Otherwise it is
+ * each its query reads (ir/dag.ts relNode, a node's paramDeps), the only ones a placeholder's cast or a bound reads
+ * (lower/conservative/context.ts scalarParam, boundParam), and the clock's stated instant where its compile declares
+ * it, which every reading of the clock reads (clockReading). The rest are the ChangeSet's other members', which its
+ * lowering never reads, so read-backs of one query in two ChangeSets declaring others are one lowering, where each was
+ * lowered again: on metis's suite generate, 92 of the 114 read-backs lowered again over a query another had lowered
+ * differed in their ChangeSets' parameters, and 39 of them are kept now, 84 of the 234 lowerings asked for where 45
+ * were.
+ */
+const paramsRead = (
+	read: ReadBack,
+	at: ReadBackAt,
+	params: ReadonlyArray<ParamDecl>
+): ReadonlyArray<ParamDecl> => {
+	if (at.admission === "own") {
+		return params
+	}
+	const reads: ReadonlySet<ParamId> = new Set(read.node.meta.paramDeps)
+	return params.filter((p) => reads.has(p.id) || p.id === clockInstant.id)
+}
 
 /** A read-back's delivery program, lowered afresh (lowerReadBack): its statement, parts and delivery, which its readers
  * read, never the rewritten query, the placement plan or the certificates the lowering made beside them. */

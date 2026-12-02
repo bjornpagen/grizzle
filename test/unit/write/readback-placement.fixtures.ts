@@ -3,6 +3,7 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { boolean, element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Equivalence, Option, Order, Record as Rec } from "effect"
+import { type OmitRule, sameUnder } from "#compiler/core/canonical.ts"
 import type { NamedSide } from "#compiler/core/errors.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { mutable, relation, schema, unit } from "#compiler/public/schema.ts"
@@ -265,6 +266,28 @@ const changeOf = (s: Sketch, at: Subject): ChangeSetValue => {
 			: first
 	return both.read("r", readBackOf(s, at, other))
 }
+
+/** The kinds of a generated name's origin (sql/naming.ts NameOrigin). */
+const nameOrigins: ReadonlySet<unknown> = new Set([
+	"occurrence",
+	"node",
+	"var",
+	"field",
+	"param",
+	"internal"
+])
+
+/** Whether a member is a generated name's origin, which travels in diagnostics only (NameOrigin). */
+export const nameOrigin: OmitRule = (key, value) =>
+	key === "origin" &&
+	typeof value === "object" &&
+	value !== null &&
+	"kind" in value &&
+	nameOrigins.has(value.kind)
+
+/** Whether two values are one but for their generated names' origins: a kept read-back's program against one lowered
+ * afresh. */
+export const sameButNameOrigins = sameUnder(nameOrigin)
 
 /** A case's ChangeSet, compiled over reality at SERIALIZABLE. */
 export const compiledSketch = (s: Sketch, at: Subject) =>

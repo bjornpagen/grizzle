@@ -27,11 +27,11 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { boolean, element, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Formatter } from "effect"
-import { sameUnder } from "#compiler/core/canonical.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import {
 	compiledSketch,
 	freshSubject,
+	sameButNameOrigins,
 	type Sketch,
 	sketchGen
 } from "#test/unit/write/readback-placement.fixtures.ts"
@@ -76,26 +76,6 @@ const counted = (sketch: Sketch, at: ReturnType<typeof freshSubject>) =>
 		),
 		([program, counts]) => ({ program, ...counts })
 	)
-
-/** The kinds of a generated name's origin (sql/naming.ts NameOrigin). */
-const nameOrigins: ReadonlySet<unknown> = new Set([
-	"occurrence",
-	"node",
-	"var",
-	"field",
-	"param",
-	"internal"
-])
-
-/** Whether two values are one but for their generated names' origins, which travel in diagnostics only (NameOrigin). */
-const sameButNameOrigins = sameUnder(
-	(key, value) =>
-		key === "origin" &&
-		typeof value === "object" &&
-		value !== null &&
-		"kind" in value &&
-		nameOrigins.has(value.kind)
-)
 
 /** Whether two compiles of one sketch agree: both refused alike, or both compiled to artifacts one but for origins. */
 const agree = (
