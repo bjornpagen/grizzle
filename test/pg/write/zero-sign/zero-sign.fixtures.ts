@@ -18,7 +18,7 @@ import { checking } from "#test/support/policy.ts"
  * A float's -0 and +0 are one key under PostgreSQL's equality and two facts by their identity (scalar/values/identity.ts
  * canonicalText, keyText), through a served ChangeSet over three relations of a double precision field:
  *
- * - M, mutable, keyed by k, its x a payload: every put of it lowers in place, by the form its ChangeSet's shape chooses
+ * - M, mutable, keyed by (g, k), its x a payload: every put of it lowers in place, by the form its ChangeSet's shape chooses
  *   (write/put/choose.ts): an enumerated put an ON CONFLICT DO UPDATE, a put of M's own facts read with x a parameter an
  *   UPDATE ... FROM, a put of a relation parameter beside the deletion of M's other facts in its scope the scope's
  *   deletion and the put's pair; and an
@@ -27,14 +27,15 @@ import { checking } from "#test/support/policy.ts"
  *   (write/put/choose.ts removedRead), its deletion displacing a fact that differs;
  * - K, mutable, keyed by its float x.
  *
- * M and I sit in the unit of their k, and K in the unit of its x.
+ * M sits in the unit of its g, its scope, so the scope's deletion holds the rows it reads, I in the unit of its k, and K
+ * in the unit of its x.
  *
  * The model is the fact identity: a write of a fact at a stored fact's key whose x differs from the stored x by a zero's
  * sign alone writes another fact, so a put stores the written zero and is accepted, an insert is refused by the key, a
  * deletion of it removes nothing; of the same zero, a put and an insert change nothing and a deletion removes it. Two
  * facts of K at -0 and +0 share K's key and are refused on it, before any SQL.
  */
-const M = relation("M", { k: int8, g: int8, x: float8 }, ["k"])
+const M = relation("M", { g: int8, k: int8, x: float8 }, ["g", "k"])
 
 const I = relation("I", { k: int8, x: float8 }, ["k"])
 
@@ -47,7 +48,14 @@ const C = relation("C", { id: int8, x: float8 }, ["id"])
 export const Zeros = schema(
 	"Zeros",
 	[M, I, K, P, C],
-	[mutable(M), mutable(I), mutable(K), unit("Keyed", { k: int8 }), unit("Zero", { x: float8 })]
+	[
+		mutable(M),
+		mutable(I),
+		mutable(K),
+		unit("Scope", { g: int8 }),
+		unit("Keyed", { k: int8 }),
+		unit("Zero", { x: float8 })
+	]
 )
 
 /** M's facts of a relation parameter, matched whole. */
@@ -81,6 +89,7 @@ const programs = Object.freeze({
 			const { k, g, x } = v(M, "m")
 			return r
 				.match(M, { k, g, x })
+				.where(r.eq(g, r.param("g", int8)))
 				.where(r.eq(k, r.param("k", int8)))
 				.find({ k, g, x: r.param("x", float8) })
 		})

@@ -70,7 +70,7 @@ export const aFloatsZerosAreOneKeyAndTwoFactsAWriteOfAFactAtAStoredFactsKeyWhose
 												})
 											case "putDescribed":
 												return db.workload.putDescribed.once({
-													params: { k: at.k, x: s.written },
+													params: { g: at.g, k: at.k, x: s.written },
 													facts: {}
 												})
 											case "putScoped":
@@ -164,12 +164,10 @@ export const aFloatsZerosAreOneKeyAndTwoFactsAWriteOfAFactAtAStoredFactsKeyWhose
 				why: "Two zeros read one sign, so an insert of the other zero is met."
 			},
 			{
-				file: "packages/engine/src/write/probe.ts",
-				original:
-					"\t\t\tconjunction(equal.map((e) => factFieldEq(e.type, at(e.column), e.value, w.names)))",
-				replacement:
-					"\t\t\tconjunction(equal.map((e) => typedEq(e.type, at(e.column), e.value, w.names)))",
-				why: "The stored row an insert meets at its key repeats the fact by PostgreSQL's equality alone, so an insert of the other zero is met and answered unchanged."
+				file: "packages/engine/src/ir/compare.ts",
+				original: "\treturn and([rowEq(sides, names), ...signs])\n",
+				replacement: "\treturn rowEq(sides, names)\n",
+				why: "The stored row an insert meets at its key repeats the fact by PostgreSQL's equality alone (write/insert/protocol.ts metClass, its repeat's factEq), so an insert of the other zero is met and answered unchanged."
 			}
 		]
 	})
