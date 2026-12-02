@@ -40,7 +40,7 @@ import { agree, exact } from "@bjornpagen/testing/oracle"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import { predicateTable, type ScalarExpr } from "#compiler/ir/expr.ts"
-import { FieldTexts, sharedExpr } from "#compiler/lower/conservative/expr/share.ts"
+import { FieldNumbers, sharedExpr } from "#compiler/lower/conservative/expr/share.ts"
 import { closedLeaf } from "#compiler/runtime/write/fill.ts"
 import {
 	compiledExpr,
@@ -122,7 +122,7 @@ export const aTermsSharedSubtermsAreEvaluatedOnceItsRewriteKeepsItsValueAtEveryR
 					closed: installation.names.closedRelations,
 					host: closed,
 					size: () => 0,
-					texts: new FieldTexts()
+					numbers: new FieldNumbers()
 				})
 				const before = hostAt(g, closed)
 				const after = hostAt(rewritten, closed)
@@ -171,6 +171,12 @@ export const aTermsSharedSubtermsAreEvaluatedOnceItsRewriteKeepsItsValueAtEveryR
 		},
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/lower/conservative/expr/share.ts",
+				original: `\t\t\t\t\tkey += \`\${position}:\${this.#value(value)};\`\n`,
+				replacement: `\t\t\t\t\tkey += \`\${position};\`\n`,
+				why: "An expression's own fields are numbered by which fields it holds, not by their values (FieldNumbers fieldsOf): two literals of one type are one structure, so a chain's comparisons of a flag to its values are interned as one and the rewrite's value differs at a row of another flag."
+			},
 			{
 				file: "packages/engine/src/lower/conservative/expr/share.ts",
 				original: "\t\t\t\t\tthis.#nonNullAt(s, facts) &&\n",

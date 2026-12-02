@@ -27,7 +27,7 @@ import { constant as always, element, type Gen, int, weighted } from "@bjornpage
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { predicateTable, type ScalarExpr } from "#compiler/ir/expr.ts"
-import { FieldTexts, sharedExpr } from "#compiler/lower/conservative/expr/share.ts"
+import { FieldNumbers, sharedExpr } from "#compiler/lower/conservative/expr/share.ts"
 import { closedLeaf } from "#compiler/runtime/write/fill.ts"
 import { compiledExpr, type EvalLeaves, noParamLeaf } from "#compiler/scalar/compute/evaluate.ts"
 import { ProgramPatterns, tablePatterns } from "#compiler/scalar/regex/patterns.ts"
@@ -140,7 +140,7 @@ export const theSharingRewriteMakesNoOperationOverConstantsThatRaisesAsPostgreSQ
 					closed: installation.names.closedRelations,
 					host: closed,
 					size: () => 0,
-					texts: new FieldTexts()
+					numbers: new FieldNumbers()
 				})
 				assert.deepEqual(
 					raisingConstants(rewritten, closed),

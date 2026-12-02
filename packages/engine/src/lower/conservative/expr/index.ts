@@ -595,7 +595,7 @@ export const lowerExpr = (cx: LowerContext, expr: ScalarExpr, env: Env): Expr =>
 			closed: cx.names.closedRelations,
 			host: closedLeaf(cx.names.closedIndex),
 			size: (e) => printedSize(() => lowerScalar(e, measured)),
-			texts: cx.fieldTexts
+			numbers: cx.fieldNumbers
 		}),
 		site
 	)

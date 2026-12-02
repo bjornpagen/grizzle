@@ -15,7 +15,7 @@ import {
 	type ScalarExpr,
 	storedColumn
 } from "#compiler/ir/expr.ts"
-import { FieldTexts, sharedExpr } from "#compiler/lower/conservative/expr/share.ts"
+import { FieldNumbers, sharedExpr } from "#compiler/lower/conservative/expr/share.ts"
 import { compiledExpr, sqlNull, noParamLeaf } from "#compiler/scalar/compute/evaluate.ts"
 import { connectiveOps, definedIdOf, overloadOf } from "#compiler/scalar/compute/registry.ts"
 import { plainType } from "#compiler/scalar/native.ts"
@@ -96,7 +96,7 @@ export const shared = (shape: Shape): ScalarExpr =>
 			lowerWith("query", selectionOf(shape), { kind: column, base: column }, true, baseParams),
 			`the selection ${shape} lowers in a query`
 		).root.expr,
-		{ closed: new Map(), host: () => undefined, size: () => 0, texts: new FieldTexts() }
+		{ closed: new Map(), host: () => undefined, size: () => 0, numbers: new FieldNumbers() }
 	)
 
 /** Whether `e` holds a conditional anywhere. */
@@ -221,7 +221,7 @@ export const sharedTerm = (e: ScalarExpr): ScalarExpr =>
 		closed: new Map(),
 		host: () => undefined,
 		size: () => 0,
-		texts: new FieldTexts()
+		numbers: new FieldNumbers()
 	})
 
 /** How many times `e`'s tree reads a closed relation, each read counted where it stands. */

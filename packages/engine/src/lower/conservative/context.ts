@@ -43,7 +43,7 @@ import { regexOf, type RegexRef, type ScalarType } from "#compiler/ir/scalar.ts"
 import type { StratumAt } from "#compiler/ir/stratum.ts"
 import { EvaluationKeys } from "#compiler/lower/conservative/call/keys.ts"
 import { DagIndex } from "#compiler/lower/conservative/dag-index.ts"
-import { FieldTexts } from "#compiler/lower/conservative/expr/share.ts"
+import { FieldNumbers } from "#compiler/lower/conservative/expr/share.ts"
 import type {
 	ArrayPart,
 	ArraySlot,
@@ -686,8 +686,8 @@ interface Shared {
 	scopes: Fold<RelNode, NodeScope> | undefined
 	/** The templates its keys read (`templatesOf`). */
 	readonly templates: DagTemplates
-	/** The texts its expressions' interning reads (expr/share.ts FieldTexts). */
-	readonly fieldTexts: FieldTexts
+	/** The numbers its expressions' interning reads (expr/share.ts FieldNumbers). */
+	readonly fieldNumbers: FieldNumbers
 	/** The evaluation keys of the DAG's reads of fields of calls (call/keys.ts), made at the first key read. */
 	evaluationKeys: EvaluationKeys | undefined
 	/** What the lowering asks of the DAG about a node beside the node (dag-index.ts DagIndex), made at the first question. */
@@ -969,7 +969,7 @@ export class LowerContext {
 			free: new Map(),
 			scopes: undefined,
 			templates: templatesOf(options.subject),
-			fieldTexts: new FieldTexts(),
+			fieldNumbers: new FieldNumbers(),
 			evaluationKeys: undefined,
 			index: undefined,
 			indexVisits: 0
@@ -1117,9 +1117,9 @@ export class LowerContext {
 		return this.#shared.templates
 	}
 
-	/** The texts every expression of the statement is interned by (expr/share.ts FieldTexts). */
-	get fieldTexts(): FieldTexts {
-		return this.#shared.fieldTexts
+	/** The numbers every expression of the statement is interned by (expr/share.ts FieldNumbers). */
+	get fieldNumbers(): FieldNumbers {
+		return this.#shared.fieldNumbers
 	}
 
 	/** The evaluation key of `read`, a read of a field of a call (call/keys.ts EvaluationKeys). */

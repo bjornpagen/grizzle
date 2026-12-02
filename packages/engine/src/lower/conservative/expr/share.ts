@@ -1,7 +1,6 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { canonicalEquals, canonicalTextOf } from "#compiler/core/canonical.ts"
 import { ExprId } from "#compiler/core/ids.ts"
-import { compareStrings } from "#compiler/core/order.ts"
 import {
 	builtExpr,
 	type EqualityKey,
@@ -77,8 +76,8 @@ export interface ShareScope {
 	 * where the site refuses to print it.
 	 */
 	readonly size: (expr: ScalarExpr) => number | undefined
-	/** The texts its interning reads, made once for the statement it lowers (FieldTexts). */
-	readonly texts: FieldTexts
+	/** The numbers its interning reads, made once for the statement it lowers (FieldNumbers). */
+	readonly numbers: FieldNumbers
 }
 
 /**
@@ -148,48 +147,87 @@ const constantArms = {
 	}
 }
 
-/**
- * The canonical texts of the values expressions' own fields hold, and of each expression's own fields, made once for a
- * statement: a type, an operator's proof or a literal is one frozen value its expressions share, a name one string many
- * hold, and an expression's own fields are its own, whichever rewrite of the statement interns it. One store serves
- * every rewrite of one statement's lowering (conservative/context.ts LowerContext fieldTexts).
- */
-export class FieldTexts {
-	readonly #objects = new Map<object, string>()
-	readonly #strings = new Map<string, string>()
-	readonly #fields = new Map<ScalarExpr, string>()
+/** Every field name of any kind of expression (ScalarExpr). */
+type ExprField = ScalarExpr extends infer E ? (E extends unknown ? keyof E : never) : never
 
-	/** The canonical text of one field's value, an object's or a string's made once. */
-	#text(value: unknown): string {
-		if (typeof value === "string") {
-			return this.#strings.getOrInsertComputed(value, canonicalTextOf)
-		}
-		if (typeof value !== "object" || value === null) {
-			return canonicalTextOf(value)
-		}
-		return this.#objects.getOrInsertComputed(value, canonicalTextOf)
+/**
+ * An expression's own fields: every field but its arguments, its label, the derived ones (its dependencies and the
+ * type PostgreSQL gives it) and its volatility, which builtExpr joins from its own and its arguments' and which
+ * stands beside them in its structure (Interned).
+ */
+type OwnField = Exclude<ExprField, "args" | "id" | "deps" | "pgType" | "volatility">
+
+/**
+ * Each own field by its name, every one of every kind: the roster an expression's own fields are read in, one order
+ * for every expression, so two hold the same fields exactly where they hold the same values at the same positions.
+ */
+const ownFieldRoster: { readonly [F in OwnField]: F } = {
+	kind: "kind",
+	type: "type",
+	nonNull: "nonNull",
+	column: "column",
+	param: "param",
+	role: "role",
+	value: "value",
+	op: "op",
+	native: "native",
+	proof: "proof",
+	patterns: "patterns",
+	cast: "cast",
+	relation: "relation",
+	field: "field",
+	function: "function",
+	params: "params"
+}
+
+const ownFields: ReadonlyArray<OwnField> = Object.values(ownFieldRoster)
+
+/**
+ * The numbers of the values expressions' own fields hold, each value's by its canonical text, and of each expression's
+ * own fields, made once for a statement: a type, an operator's proof or a literal is one frozen value its expressions
+ * share, a name one string many hold, so each is numbered once, and two values hold one number exactly where they
+ * hold one canonical text; an expression's own fields are its own, whichever rewrite of the statement interns it, and
+ * are numbered by the numbers of their values at their positions in the roster (ownFieldRoster), so two expressions
+ * hold one number exactly where they hold the same own fields. One store serves every rewrite of one statement's
+ * lowering (conservative/context.ts LowerContext fieldNumbers).
+ */
+export class FieldNumbers {
+	readonly #texts = new Map<string, number>()
+	readonly #objects = new Map<object, number>()
+	readonly #strings = new Map<string, number>()
+	readonly #owns = new Map<string, number>()
+	readonly #fields = new Map<ScalarExpr, number>()
+
+	/** The number of a canonical text. */
+	#numberOf(text: string): number {
+		return this.#texts.getOrInsertComputed(text, () => this.#texts.size)
 	}
 
-	/**
-	 * The canonical text of an expression's own fields but its volatility: every one but its arguments, its label and the
-	 * derived ones, each by its name in code-unit order. Its volatility, which builtExpr joins from its own and its
-	 * arguments', stands beside it in its structure.
-	 */
-	fieldsText(e: ScalarExpr): string {
+	/** The number of one field's value, an object's or a string's made once. */
+	#value(value: unknown): number {
+		if (typeof value === "string") {
+			return this.#strings.getOrInsertComputed(value, (v) => this.#numberOf(canonicalTextOf(v)))
+		}
+		if (typeof value !== "object" || value === null) {
+			return this.#numberOf(canonicalTextOf(value))
+		}
+		return this.#objects.getOrInsertComputed(value, (v) => this.#numberOf(canonicalTextOf(v)))
+	}
+
+	/** The number of an expression's own fields (OwnField): each one it holds, by its position and its value's number. */
+	fieldsOf(e: ScalarExpr): number {
 		return this.#fields.getOrInsertComputed(e, () => {
-			const {
-				args: _args,
-				id: _id,
-				deps: _deps,
-				pgType: _pgType,
-				volatility: _volatility,
-				...own
-			} = e
-			const fields: ReadonlyArray<readonly [string, unknown]> = Object.entries(own)
-			return fields
-				.toSorted(([a], [b]) => compareStrings(a, b))
-				.map(([key, value]) => `${key}=${this.#text(value)}`)
-				.join(";")
+			const own: Readonly<Partial<Record<OwnField, unknown>>> = e
+			let key = ""
+			let position = 0
+			for (const name of ownFields) {
+				const value = own[name]
+				if (value !== undefined) {
+					key += `${position}:${this.#value(value)};`
+				}
+				position += 1
+			}
+			return this.#owns.getOrInsertComputed(key, () => this.#owns.size)
 		})
 	}
 }
@@ -202,14 +240,14 @@ export class FieldTexts {
  */
 class Interned {
 	readonly #byKey = new Map<string, ScalarExpr>()
-	/** Each representative's own fields but its volatility (FieldTexts fieldsText). */
-	readonly #fieldsOf = new Map<ScalarExpr, string>()
+	/** The number of each representative's own fields (FieldNumbers fieldsOf). */
+	readonly #fieldsOf = new Map<ScalarExpr, number>()
 	readonly #numberOf = new Map<ScalarExpr, number>()
 	readonly #representative = new Map<ScalarExpr, ScalarExpr>()
-	readonly #texts: FieldTexts
+	readonly #numbers: FieldNumbers
 
-	constructor(texts: FieldTexts) {
-		this.#texts = texts
+	constructor(numbers: FieldNumbers) {
+		this.#numbers = numbers
 	}
 
 	/** The representative of `e`. */
@@ -230,8 +268,8 @@ class Interned {
 	#made(e: ScalarExpr): ScalarExpr {
 		const args = e.args.map((a) => this.of(a))
 		const same = args.every((a, i) => a === e.args[i])
-		const fields = this.#texts.fieldsText(e)
-		const key = `${fields};volatility=${e.volatility}(${args.map((a) => this.number(a)).join(",")})`
+		const fields = this.#numbers.fieldsOf(e)
+		const key = `${fields}:${e.volatility}(${args.map((a) => this.number(a)).join(",")})`
 		const held = this.#byKey.get(key)
 		if (held !== undefined) {
 			return held
@@ -290,7 +328,7 @@ class Sharing {
 
 	constructor(scope: ShareScope) {
 		this.#scope = scope
-		this.#interned = new Interned(scope.texts)
+		this.#interned = new Interned(scope.numbers)
 	}
 
 	/**

@@ -22,7 +22,7 @@ import {
 	printedSize,
 	type ScalarSite
 } from "#compiler/lower/conservative/expr/index.ts"
-import { FieldTexts, sharedExpr } from "#compiler/lower/conservative/expr/share.ts"
+import { FieldNumbers, sharedExpr } from "#compiler/lower/conservative/expr/share.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
 import { closedLeaf } from "#compiler/runtime/write/fill.ts"
 import {
@@ -273,7 +273,7 @@ export const lowerPersistent = (
 			closed: names.closedRelations,
 			host,
 			size: (e) => printedSize(() => lowered(e)),
-			texts: new FieldTexts()
+			numbers: new FieldNumbers()
 		})
 	)
 }
