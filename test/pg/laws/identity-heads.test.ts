@@ -8,7 +8,7 @@
  *
  * Property: for each form over each key type, every scan of T in every statement the judge runs over the S row,
  * explained with ANALYZE as PL/pgSQL plans it under its advice (test/support/judge.ts judgedPlans), is an index scan
- * whose condition reads k, and T holds no index over an expression. The oracle is the plan contract: the index and its
+ * whose condition reads k, and T holds no index over an expression. The oracle is the plan law: the index and its
  * condition, read off PostgreSQL's own plan.
  *
  * The box, exhausted: `k + 0`, `k - 0`, `k * 1` and `(k + 0) * 1`, over an int4 key, whose identity
@@ -46,7 +46,7 @@ export const aHeadsIdentityOfItsKeyReadsTheRelationByTheKeysOwnIndexAndPlansNoEx
 			}),
 		oracle: {
 			kind: "specification",
-			name: "the plan contract: every scan of T the judge runs over an S row is an index scan whose condition reads k, and T holds no index over an expression"
+			name: "the plan law: every scan of T the judge runs over an S row is an index scan whose condition reads k, and T holds no index over an expression"
 		},
 		box: "four identities of integer arithmetic over T's k (k + 0, k - 0, k * 1, (k + 0) * 1), over an int4 key and an int8 key",
 		kept: [],

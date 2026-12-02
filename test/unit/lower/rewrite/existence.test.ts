@@ -712,14 +712,14 @@ export const anOccurrenceWhoseOwnVariableOnlyItsOwnConditionReadsIsAnExistenceTe
 	)
 
 /**
- * A booking matched beside a booking whose span only its own overlap reads lowers to an uncorrelated EXISTS, the
+ * A booking matched beside a booking whose range only its own overlap reads lowers to an uncorrelated EXISTS, the
  * overlap within it (X37): written in the rule or in the query the second match reads, which R01 fuses into the rule,
  * the compiled read holds an R02 semi-join and no cross join. At main 3f4b1d38 it read `SELECT DISTINCT r2.room FROM
  * booking r2 CROSS JOIN booking r3 WHERE r3.during && r3.during`, which on serving's GiST kept case (20,000 bookings)
  * ran 4 * 10^8 pairs under DISTINCT in one backend for minutes, where the EXISTS reads the second booking until its
  * first overlap, once.
  */
-export const aBookingBesideABookingWhoseSpanOnlyItsOwnOverlapReadsLowersToAnUncorrelatedExists =
+export const aBookingBesideABookingWhoseRangeOnlyItsOwnOverlapReadsLowersToAnUncorrelatedExists =
 	property.exhaust(
 		finite((source) =>
 			source.draw(element<OverlapReader>(nonEmpty(Rec.keys(overlapReaders), "a shape")))
@@ -749,14 +749,14 @@ export const aBookingBesideABookingWhoseSpanOnlyItsOwnOverlapReadsLowersToAnUnco
 				kind: "specification",
 				name: "the compiled read's statement: an R02 semi-join, an EXISTS holding the overlap, no cross join"
 			},
-			box: "the X37 shape: a booking beside a booking whose span only its own overlap reads, the overlap in the rule or in the query the second match reads",
+			box: "the X37 shape: a booking beside a booking whose range only its own overlap reads, the overlap in the rule or in the query the second match reads",
 			kept: [
 				{
 					token: ReplayToken(
-						"test/unit/lower/rewrite/existence.test.ts#aBookingBesideABookingWhoseSpanOnlyItsOwnOverlapReadsLowersToAnUncorrelatedExists:-:0"
+						"test/unit/lower/rewrite/existence.test.ts#aBookingBesideABookingWhoseRangeOnlyItsOwnOverlapReadsLowersToAnUncorrelatedExists:-:0"
 					),
 					reason:
-						"X37: serving's GiST kept case at main 3f4b1d38 in small, the handoff's unit repro: a booking matched beside a booking whose span only its own overlap reads, `find({ room: a.room })`, compiled to SELECT DISTINCT r2.room FROM booking r2 CROSS JOIN booking r3 WHERE r3.during && r3.during, 4 * 10^8 pairs on the case's 20,000 bookings",
+						"X37: serving's GiST kept case at main 3f4b1d38 in small, the handoff's unit repro: a booking matched beside a booking whose range only its own overlap reads, `find({ room: a.room })`, compiled to SELECT DISTINCT r2.room FROM booking r2 CROSS JOIN booking r3 WHERE r3.during && r3.during, 4 * 10^8 pairs on the case's 20,000 bookings",
 					since: "2026-12-01"
 				}
 			],

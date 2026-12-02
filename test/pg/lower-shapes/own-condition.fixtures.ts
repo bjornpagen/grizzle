@@ -27,14 +27,14 @@ import { fullWorldTemplate } from "#test/support/installed.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import type { RolledBack } from "#test/support/substrate/substrate.ts"
 
-/** Bookings of rooms over spans. */
+/** Bookings of rooms over ranges. */
 const Booking = relation("Booking", { room: int4, during: range(int8) }, ["room", "during"])
 
 const Stored = schema("OwnCondition", [Booking], [])
 
 /**
- * The rooms some booking holds where any booking's span overlaps itself: the second booking binds its span alone, which
- * only its own overlap reads (X37, serving's GiST kept case in small).
+ * The rooms some booking holds where any booking's range overlaps itself: the second booking binds its range alone,
+ * which only its own overlap reads (X37, serving's GiST kept case in small).
  */
 const rooms = query(Stored).rule((r) => {
 	const a = v(Booking, "first")
@@ -124,7 +124,7 @@ export const runOwnCondition = (
 			installed,
 			fullWorldRole(installed, Stored, []),
 			rooms,
-			"the rooms where a booking's span overlaps itself"
+			"the rooms where a booking's range overlaps itself"
 		)
 		const plan = yield* servedRun(session, read, {})
 		const rows = yield* connection.queryValues(read.statement.sql, read.params({}))

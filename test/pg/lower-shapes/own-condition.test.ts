@@ -1,7 +1,7 @@
 /**
  * A match whose own variable only its own condition reads is read once, an uncorrelated EXISTS
- * (lower/optimize/existence ownConditions): the rooms some booking holds where any booking's span overlaps itself,
- * the second booking bound at its span alone. At main 3f4b1d38 the read joined the two bookings as a product under
+ * (lower/optimize/existence ownConditions): the rooms some booking holds where any booking's range overlaps itself,
+ * the second booking bound at its range alone. At main 3f4b1d38 the read joined the two bookings as a product under
  * DISTINCT, `CROSS JOIN booking r3 WHERE r3.during && r3.during`, and serving's GiST kept case (X37), 20,000 bookings
  * a side, ran 4 * 10^8 pairs in one backend for minutes, past its 60 s budget.
  *
@@ -26,7 +26,7 @@ import { pgClassStates } from "#test/support/advice.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /**
- * The rooms where a booking's span overlaps itself are read in rows linear in the bookings, the second booking an
+ * The rooms where a booking's range overlaps itself are read in rows linear in the bookings, the second booking an
  * EXISTS read once.
  *
  * Its budget, the least a generative search draws: its kill goes red on any case, every case's product being past the
@@ -47,7 +47,7 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
  * @decision 1, the least a generative search draws; the steered phase reaches each pg_class state
  * @revalidate a change of its space, situations or kill, of its label, or of the runner's floor rule
  */
-export const theRoomsWhereABookingsSpanOverlapsItselfAreReadInRowsLinearInTheBookings =
+export const theRoomsWhereABookingsRangeOverlapsItselfAreReadInRowsLinearInTheBookings =
 	property.explore(stockedGen, {
 		needs: { stored: Substrate.rolledBack(ownConditionTemplate) },
 		situations: Arr.map(

@@ -634,7 +634,7 @@ export type OwnRead =
  * A posting matched beside a posting bound at its amount alone, `m`, which no other occurrence binds, under a filter
  * `own` says reads it and a projection onto the first posting's id (and `m`, where the reader reads it), the second
  * posting read as stored or through a rule of its own: the X37 shape (lower/optimize/existence ownConditions), a
- * booking matched beside a booking whose span only its own overlap reads. The second posting's node, `tested`.
+ * booking matched beside a booking whose range only its own overlap reads. The second posting's node, `tested`.
  */
 export const ownConditioned = (own: OwnRead, source: PostingSource) => {
 	const q = new Q()
@@ -690,7 +690,7 @@ export const ownConditioned = (own: OwnRead, source: PostingSource) => {
 }
 
 /**
- * A booking matched beside a booking whose span only its own overlap reads, `find({ room: a.room })` (X37, serving's
+ * A booking matched beside a booking whose range only its own overlap reads, `find({ room: a.room })` (X37, serving's
  * GiST kept case at main 3f4b1d38 in small): the overlap written in the rule, or in the query the second match reads,
  * which R01 fuses into the rule, its condition lifted above the fused region.
  */
