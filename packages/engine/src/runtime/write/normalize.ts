@@ -464,9 +464,10 @@ export interface KeyGeneration {
 /** The host's same-key checks of one written relation's additions (see `normalizeChangeSet`, step 3), decided with the
  * relation: each declared key's law and fields, primary key first, but a key over a generated field PostgreSQL computes,
  * which the host never holds, so the statement that writes the facts compares them there (insert/unique.ts
- * `hostHeld`), a key generation being one the host fills; and each range candidate key whose pairs the probe leaves to
- * the host (`checks`, `Probed`), its law, its compared fields and its range field. A conflict at a range key names its
- * compared fields, then its range field. Each compares every addition, or the ones it names (`AdditionOp`). */
+ * `hostHeld`), a key generation being one the host fills; and each range key whose pairs are the host's, the primary
+ * key's and each candidate key's the probe leaves to it (write/normalize/normalize.ts hostPaired), its law, its compared
+ * fields and its range field. A conflict at a range key names its compared fields, then its range field. Each compares
+ * every addition, or the ones it names (`AdditionOp`). */
 export interface HostChecks {
 	readonly keys: ReadonlyArray<HostKey>
 	readonly ranges: ReadonlyArray<HostRangeKey>
@@ -481,7 +482,7 @@ export interface HostKey {
 	readonly compares: KeyCompares
 }
 
-/** A range candidate key the host compares a relation's additions at (`HostChecks`), and whose additions it compares
+/** A range key the host compares a relation's additions at (`HostChecks`), and whose additions it compares
  * (`KeyCompares`). */
 export interface HostRangeKey {
 	readonly law: LawId
@@ -893,8 +894,8 @@ type AdmittedGroup =
  *
  * A fact both an insert and a put request is the put's.
  *
- * Overlapping additions under a range candidate key, which exact key values do not show: the
- * statement treats a violation of one as an occupant its snapshot did not see, so a pair within the input must
+ * Overlapping additions under a range key, its primary key or a candidate key, which exact key values do not show:
+ * the statement treats a violation of one as an occupant its snapshot did not see, so a pair within the input must
  * be refused here. A unique index's pairs are the statement's, which evaluates its predicate and compares its fields
  * (insert/unique.ts `Probed`).
  *
@@ -925,7 +926,7 @@ type AdmittedGroup =
  *    key first, then in declaration order, and facts in canonical order, so the refusal is deterministic. A declared
  *    key over a generated field is no host key: PostgreSQL computes the field, so the statement that writes the facts
  *    compares them there (insert/unique.ts `hostHeld`, `Probed`), and a family's member rows meet it at its index. A range
- *    candidate key also refuses two additions whose ranges overlap at equal scalar fields, the pair
+ *    key, primary or candidate, also refuses two additions whose ranges overlap at equal scalar fields, the pair
  *    the statement would otherwise meet as a violation that aborts it. Deletions are judged at no key: a deletion is
  *    exact fact identity, so of two deleted facts at one key at most one is stored, the other's deletion changes
  *    nothing, and the state after them is lawful whichever is.

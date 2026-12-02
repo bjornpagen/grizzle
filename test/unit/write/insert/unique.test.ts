@@ -1,51 +1,55 @@
 /**
- * The host's refusal of overlapping additions under a range candidate key, against a host interval model: enumerated
- * additions, each a booking of a room over a half-open range, are refused before any SQL with the range key's law exactly
- * when two of them hold one room over overlapping ranges, the witness one of those facts' key at the range key's fields;
- * adjacent ranges, and overlapping ranges in other rooms, are admitted. Every booking has an id and a reference of its
- * own, so the primary key and the plain candidate key never decide.
+ * The host's refusal of overlapping additions under a range key, against a host interval model: enumerated additions,
+ * each a booking of a room over a half-open range, are refused before any SQL with the range key's law exactly when two
+ * of them hold one room over overlapping ranges, the witness one of those facts' key at the range key's fields;
+ * adjacent ranges, and overlapping ranges in other rooms, are admitted. The range key is a candidate key, Booking's,
+ * where every booking has an id and a reference of its own, so the primary key and the plain candidate key never decide;
+ * or a primary key, Stay's, whose overlapping pair the INSERT would otherwise propose whole and meet at the exclusion
+ * constraint as an unseen occupant, a concurrent commit, so a caller retrying it would retry forever.
  *
- * Features: overlapping ranges in one room refused, adjacent ranges in one room admitted, overlapping ranges in two rooms
- * admitted.
+ * Features: a range candidate key, a range primary key, overlapping ranges in one room refused, adjacent ranges in one
+ * room admitted, overlapping ranges in two rooms admitted.
  */
 
 import { assert, assertVariant, deepEquals } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { array } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
-import { lawIdOf } from "#test/support/kernel/naming.ts"
+import { lawIdOf, lawNamesOf } from "#test/support/kernel/naming.ts"
 import {
+	additionsGen,
 	bind,
-	bookedGen,
 	Booking,
 	bookingRange,
 	clash,
+	Stay,
 	U,
 	type UniqueFeature
 } from "#test/unit/write/insert/unique.fixtures.ts"
 
 /**
- * Host normalization of a range candidate key refuses additions exactly when two hold one room over overlapping ranges,
- * before any SQL.
+ * Host normalization of a range key, a candidate or a primary key, refuses additions exactly when two hold one room over
+ * overlapping ranges, before any SQL.
  *
  * Budget: 300 runs and 200 steered cases, what its suite stated before it became a property
  * (test/unit/write/insert/unique.test.ts:94 at 8cad5bce, its runs and its coverage's cases).
  */
-export const hostNormalizationOfARangeCandidateKeyRefusesAdditionsExactlyWhenTwoHoldOneRoomOverOverlappingRangesBeforeAnySQL =
-	property.explore(array(bookedGen, { min: 1, max: 4 }), {
+export const hostNormalizationOfARangeKeyRefusesAdditionsExactlyWhenTwoHoldOneRoomOverOverlappingRangesBeforeAnySQL =
+	property.explore(additionsGen, {
 		needs: {},
 		budget: { floor: 75, steered: 200 },
 		situations: [
+			"a range candidate key",
+			"a range primary key",
 			"overlapping ranges in one room refused",
 			"adjacent ranges in one room admitted",
 			"overlapping ranges in two rooms admitted"
 		] satisfies ReadonlyArray<Reached<UniqueFeature>>,
-		check: (_, c: Case<UniqueFeature>) => (bookings) =>
+		check: (_, c: Case<UniqueFeature>) => ({ keyed, bookings }) =>
 			Effect.gen(function* () {
-				const facts = Arr.map(bookings, (b, i) => ({
-					id: i + 1,
+				c.note(keyed === "candidate" ? "a range candidate key" : "a range primary key")
+				const stated = Arr.map(bookings, (b, i) => ({
 					room: b.room,
 					during: { start: b.start, end: b.end },
 					ref: i + 1
@@ -56,7 +60,14 @@ export const hostNormalizationOfARangeCandidateKeyRefusesAdditionsExactlyWhenTwo
 				const clashing = Arr.filter(bookings, (a, i) =>
 					Arr.some(bookings, (b, j) => i !== j && clash(a, b))
 				)
-				const bound = yield* bind(ChangeSet.empty(U).insert(Booking, facts))
+				const bound = yield* bind(
+					keyed === "candidate"
+						? ChangeSet.empty(U).insert(
+								Booking,
+								Arr.map(stated, (s, i) => ({ id: i + 1, ...s }))
+							)
+						: ChangeSet.empty(U).insert(Stay, stated)
+				)
 				if (clashing.length === 0) {
 					assertVariant(bound, "kind", "bound", "no two bookings of one room overlap")
 					if (
@@ -76,13 +87,16 @@ export const hostNormalizationOfARangeCandidateKeyRefusesAdditionsExactlyWhenTwo
 				}
 				c.note("overlapping ranges in one room refused")
 				assertVariant(bound, "kind", "invariant-rejected", "two bookings of one room overlap")
-				assert.equal(bound.law, lawIdOf(U, bookingRange))
+				assert.equal(
+					bound.law,
+					keyed === "candidate" ? lawIdOf(U, bookingRange) : lawNamesOf(U).primaryKeyLaw(Stay)
+				)
 				const witness = bound.witness
 				assert.ok(
 					Arr.some(clashing, (b) =>
 						deepEquals(witness, {
 							kind: "key",
-							relation: "Booking",
+							relation: keyed === "candidate" ? "Booking" : "Stay",
 							values: { room: b.room, during: { start: b.start, end: b.end } }
 						})
 					),
@@ -103,6 +117,12 @@ export const hostNormalizationOfARangeCandidateKeyRefusesAdditionsExactlyWhenTwo
 				original: "\t\t\t\tif (reach === undefined || position(value.end) > reach) {",
 				replacement: "\t\t\t\tif (reach === undefined) {",
 				why: "The reach kept at the first range's end, never moved past it, so a range overlapping a later, longer one is admitted."
+			},
+			{
+				file: "packages/engine/src/write/normalize/normalize.ts",
+				original: "\t\tranges: hostPaired(uniques).flatMap(",
+				replacement: "\t\tranges: uniques.checks.flatMap(",
+				why: "The host compares no pair at a range primary key: two facts at one room whose ranges overlap are both proposed, and the INSERT meets its own row at the exclusion constraint, read as a concurrent commit (adapter/outcomes/index.ts unseenOccupantRefusal), a TransientFailure a caller retries forever."
 			}
 		]
 	})

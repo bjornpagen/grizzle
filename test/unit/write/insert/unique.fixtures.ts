@@ -1,6 +1,6 @@
 /** What the properties of unique.test.ts read: its spaces, models and helpers. */
 
-import { type Gen, int } from "@bjornpagen/testing/gen"
+import { array, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Effect } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
 import { bindFrame } from "#adapter/wire/batch.ts"
@@ -26,7 +26,10 @@ export const Booking = relation(
 
 export const bookingRange = key(on(Booking, "room", "during"))
 
-export const U = schema("U", [Booking], [bookingRange, key(on(Booking, "ref"))])
+/** Stay(room, during, ref): a room held over a range, keyed by the room and the range, its primary key a range key. */
+export const Stay = relation("Stay", { room: int4, during: range(int4), ref: int4 }, ["room", "during"])
+
+export const U = schema("U", [Booking, Stay], [bookingRange, key(on(Booking, "ref"))])
 
 const artifacts = succeeded(testArtifacts(U, testCompile))
 
@@ -58,11 +61,30 @@ export const bookedGen: Gen<Booked> = (source) => {
 	return { room: source.draw(int(1, 2)), start, end: source.draw(int(start + 1, 8)) }
 }
 
+/** Additions under one range key: the key they meet, and the bookings, one to four. */
+export interface Additions {
+	readonly keyed: RangeKeyed
+	readonly bookings: ReadonlyArray<Booked>
+}
+
+const keyedGen = element(["candidate", "primary"] as const)
+const bookingsGen = array(bookedGen, { min: 1, max: 4 })
+
+export const additionsGen: Gen<Additions> = (source) => ({
+	keyed: keyedGen(source),
+	bookings: bookingsGen(source)
+})
+
 /** Two bookings of one room over ranges that share a point: [a, b) and [c, d) with a < d and c < b. */
 export const clash = (a: Booked, b: Booked): boolean =>
 	a.room === b.room && a.start < b.end && b.start < a.end
 
+/** Which range key the additions meet: Booking's candidate key, or Stay's primary key. */
+export type RangeKeyed = "candidate" | "primary"
+
 export type UniqueFeature =
+	| "a range candidate key"
+	| "a range primary key"
 	| "overlapping ranges in one room refused"
 	| "adjacent ranges in one room admitted"
 	| "overlapping ranges in two rooms admitted"

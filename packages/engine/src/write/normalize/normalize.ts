@@ -15,7 +15,8 @@ import type {
 	KeyGeneration
 } from "#compiler/runtime/write/normalize.ts"
 import type { RecordedLaw } from "#compiler/types/changeset/changeset.ts"
-import { hostHeld, type RelationUniques } from "#compiler/write/insert/unique.ts"
+import { readFields } from "#compiler/laws/model/uniques.ts"
+import { hostHeld, type Probed, type RelationUniques } from "#compiler/write/insert/unique.ts"
 
 /** A key field of the relation's facts, by its name, with its type (runtime/write/normalize.ts HostKeyField). */
 const hostKeyField = (f: LawField): HostKeyField => ({ field: f.name, type: f.type })
@@ -64,8 +65,24 @@ const heldAt = (
 	return held
 }
 
+/**
+ * The objects whose pairs within a normalized input the host may compare, each with who compares them: the arbiter,
+ * the host where it holds every field the arbiter reads (insert/unique.ts `hostHeld`), and each probed object as the
+ * probe says (insert/unique.ts Probed). A range arbiter's pair is no key value the host's exact keys show, two facts at
+ * one scalar key whose ranges overlap, and its INSERT proposes both, so only this check keeps the exclusion constraint
+ * from meeting the statement's own row, which unique.ts `unseenAt` reads as a concurrent commit.
+ */
+const hostPaired = (uniques: RelationUniques): ReadonlyArray<Probed> => [
+	{
+		object: uniques.arbiter,
+		witness: "every",
+		pairs: readFields(uniques.arbiter).every(hostHeld) ? "host" : "statement"
+	},
+	...uniques.checks
+]
+
 /** The host checks of a relation's keys, each at the fields it holds of rows that leave out `stamped` (`heldAt`), and of
- * its range candidate keys whose every field such a row holds. */
+ * its range keys, its primary key's and its candidate keys', whose every field such a row holds (`hostPaired`). */
 export const hostChecks = (
 	keyLaws: ReadonlyArray<{
 		readonly fields: ReadonlyArray<LawField>
@@ -89,7 +106,7 @@ export const hostChecks = (
 						})
 					]
 		}),
-		ranges: uniques.checks.flatMap(({ object: check, pairs }) =>
+		ranges: hostPaired(uniques).flatMap(({ object: check, pairs }) =>
 			check.kind !== "range" ||
 			pairs !== "host" ||
 			[...check.equal, check.range].some((f) => stamped.some((s) => s.field.name === f.name))
