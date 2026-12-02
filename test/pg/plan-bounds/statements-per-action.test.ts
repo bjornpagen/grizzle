@@ -14,7 +14,7 @@
  */
 import type { Reached } from "@bjornpagen/testing/features"
 import { boolean, element, type Gen, steeredAt } from "@bjornpagen/testing/gen"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect, Formatter, Option } from "effect"
 import { type BoundFeature, boundCase } from "#test/pg/plan-bounds/observed.ts"
 import { type ShapeSketch, shapeGen } from "#test/pg/plan-bounds/shapes.ts"
@@ -87,7 +87,16 @@ export const aCallSendsItsPrologueAStatementPerStratumAndAFillPerCarriedBinding 
 		oracle: { kind: "postgresql", name: "the wire: every statement a call executes" },
 		budget: { floor: 2, steered: 8 },
 		show: Formatter.format,
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/pg/plan-bounds/statements-per-action.test.ts#aCallSendsItsPrologueAStatementPerStratumAndAFillPerCarriedBinding:-:0.0.0.1.0.0.0.0.1"
+				),
+				reason:
+					"one member of one key and one value under a global key of its own, its key `k0` alone holding no field of Doc: its borrow site is learned, a lookup of the stored row at the written `k0`, whose placeholder the borrow statement binds beside the member's and the rank's, which wire-laws.ts borrowArrays bounded at the member's and the rank's alone",
+				since: "2026-12-02"
+			}
+		],
 		kills: [
 			{
 				file: "packages/engine/src/write/program/served.ts",

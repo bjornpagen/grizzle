@@ -108,16 +108,19 @@ const placeholders = (text: string): number =>
 
 /**
  * C6's borrow, its keys' arrays alone: a write's borrow statement binds, of each member it writes, the arrays of the
- * unit key fields its keys read, `doc` alone in the space, and the rank of its one lock kind, Doc's; never a member's
- * other columns, which travel once, in the statements that write them (write/borrow/plan.ts keyReader). The one- and
- * two-strata writes write every member from its slot and read no relation parameter, so their borrow statement binds a
- * placeholder per member and one more.
+ * fields its sites' keys read, and the rank of its one lock kind, Doc's; never a member's other columns, which travel
+ * once, in the statements that write them (write/borrow/plan.ts keyReader). A member's key that holds `doc` binds its
+ * site at `doc`; the first member's key of `k0` alone, where the shape declares one (`globalKey`), holds no field of
+ * Doc, so its site is learned, a lookup of the stored row at the written `k0` whose `doc` it locks (plan.ts `learned`),
+ * which reads `k0` as well. The one- and two-strata writes write every member from its slot and read no relation
+ * parameter, so their borrow statement binds a placeholder per member, one more for the global key's `k0`, and one more
+ * for the rank.
  */
 export const borrowArrays = (s: ShapeSketch, o: Observed): ReadonlyArray<string> =>
 	Arr.flatMap(o.calls, (call) =>
 		call.program === wholeWrite || call.program === strataWrite
 			? Arr.flatMap(call.sent, (sent) => {
-					const bound = s.members.length + 1
+					const bound = s.members.length + (s.globalKey ? 1 : 0) + 1
 					const named = placeholders(sent.text)
 					return Str.includes('"__borrow"(')(sent.text) && named > bound
 						? [
