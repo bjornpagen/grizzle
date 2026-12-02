@@ -148,10 +148,18 @@ export const notes = (d: Drawn): ReadonlyArray<Feature> => {
 
 const Shelf = relation("Shelf", { id: int4 }, ["id"])
 
-export const Blob = relation("Blob", { id: int4, shelf: int4, body: bytea }, ["id"])
+/** A bytes value on its shelf, keyed by the shelf first, so a shelf's values lie in its unit. */
+export const Blob = relation("Blob", { id: int4, shelf: int4, body: bytea }, ["shelf", "id"])
 
-/** Each id's rows one unit: a shelf's values are deleted, so Blob is mutable. */
-export const Blobs = schema("Bytes", [Shelf, Blob], [mutable(Blob), unit("Item", { id: int4 })])
+/**
+ * Each shelf's values one unit: a shelf's values are deleted, so Blob is mutable, and the deletion at the call's shelf
+ * binds the unit's key, which a write of its rows names.
+ */
+export const Blobs = schema(
+	"Bytes",
+	[Shelf, Blob],
+	[mutable(Blob), unit("OnShelf", { shelf: int4 })]
+)
 
 /** Every bytes value with its shelf. */
 const blobs = query(Blobs).rule((r) => {

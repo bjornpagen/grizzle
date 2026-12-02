@@ -46,8 +46,8 @@ const ledger = query(Exact).rule((r) => {
 
 /**
  * The workload: ledger rows inserted and put with the facts each call gives; every row read back, and each row's count
- * offset by a parameter of the exact integer; each row doubled into Doubled by a query whose head writes exact sums into
- * the exact fields; a doubled row inserted with the facts a call gives, which NotOne judges; and every doubled row read
+ * offset by a parameter of the exact integer; the row at an id doubled into Doubled by a query whose head writes exact sums
+ * into the exact fields, at the unit's key, as a write of unit Entry's rows binds it; a doubled row inserted with the facts a call gives, which NotOne judges; and every doubled row read
  * back.
  */
 const programs = Object.freeze({
@@ -66,6 +66,7 @@ const programs = Object.freeze({
 			const { id, count, total } = v(Ledger, "l")
 			return r
 				.match(Ledger, { id, count, total })
+				.where(r.eq(id, r.param("id", int4)))
 				.find({ id, count: Num.add(count, count), total: Num.add(total, total) })
 		})
 	),

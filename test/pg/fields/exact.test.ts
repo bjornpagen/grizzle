@@ -135,14 +135,16 @@ export const anExactFieldStoresAndReadsBackEveryDrawnValueBitExactlyItsExactSums
 										Arr.map(last, expectedRow),
 										"every row reads back at its last values"
 									)
-									const doubled = yield* writeAnswerOf(
-										db.workload.double.once({ params: {}, facts: {} })
-									)
-									assert.equal(
-										doubled._tag,
-										"accepted",
-										"the doubled rows are written from the query"
-									)
+									for (const row of last) {
+										const doubled = yield* writeAnswerOf(
+											db.workload.double.once({ params: { id: row.id }, facts: {} })
+										)
+										assert.equal(
+											doubled._tag,
+											"accepted",
+											`the doubled row at ${row.id} is written from the query`
+										)
+									}
 									const twiceRows = yield* listedRows(
 										db.workload.doubled.once({ params: {}, facts: {} })
 									)

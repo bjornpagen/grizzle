@@ -78,7 +78,8 @@ const copied = query(Stored).rule((r) => {
 
 /**
  * The workload: Kept's rows written with the facts each call gives, inserted and put; Source, Kept and Copied read;
- * and Copied filled from Source by a query, its instants and documents stated by its terms.
+ * and Copied filled from Source by a query at an id, the key a write of unit Read's rows binds, its instants and
+ * documents stated by its terms.
  */
 const programs = Object.freeze({
 	keep: ChangeSet.empty(Stored).insert(Kept, []),
@@ -87,7 +88,10 @@ const programs = Object.freeze({
 		Copied,
 		query(Stored).rule((r) => {
 			const { id, at, doc } = v(Delivered, "s")
-			return r.match(Delivered, { id, at, doc }).find({ id, at, doc })
+			return r
+				.match(Delivered, { id, at, doc })
+				.where(r.eq(id, r.param("id", int4)))
+				.find({ id, at, doc })
 		})
 	),
 	sources,

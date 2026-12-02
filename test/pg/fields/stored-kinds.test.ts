@@ -175,10 +175,12 @@ export const eachStoredKindIsWrittenAndReadBackExactlyAsAReadDeliveredItACompute
 											"each row reads back with the document its put gave it"
 										)
 									}
-									const copy = yield* writeAnswerOf(
-										db.workload.copy.once({ params: {}, facts: {} })
-									)
-									assert.equal(copy._tag, "accepted", "Copied is filled from Source")
+									for (const row of read) {
+										const copy = yield* writeAnswerOf(
+											db.workload.copy.once({ params: { id: row.id }, facts: {} })
+										)
+										assert.equal(copy._tag, "accepted", `Copied is filled from Source at ${row.id}`)
+									}
 									const copiedRows = yield* listedRows(
 										db.workload.copied.once({ params: {}, facts: {} })
 									)
