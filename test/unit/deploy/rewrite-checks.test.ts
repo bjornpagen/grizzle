@@ -14,10 +14,11 @@
  * `x`, Unsigned over `h`, Bounded over `total` and Kept over `kept`, each a rule over a query of its own derived
  * relation, and XsView over T1, stored, T1 and T2 in a unit of the document.
  *
- * Property: the first version's draft, from no installation, checks every rule and creates every stored table; the second's,
- * which changes nothing, a cap of Cap, `h`'s generation or the field O's fold sums, checks again exactly the rules over
- * a column whose values it writes again, Plain never, though `x` is T1's beside the rewritten `g`, and creates again
- * exactly the stored tables above the tables it rewrites.
+ * Property: the first version's draft, from no installation, checks no rule, every row of each starting at a table it
+ * creates empty (diff.ts ruleChecks), and creates every stored table; the second's, which changes nothing, a cap of Cap,
+ * `h`'s generation or the field O's fold sums, checks again exactly the rules over a column whose values it writes
+ * again, Plain never, though `x` is T1's beside the rewritten `g`, and creates again exactly the stored tables above the
+ * tables it rewrites.
  *
  * Oracle: a specification read off the schema's own reads. The box, exhausted: every change.
  */
@@ -32,7 +33,6 @@ import {
 	changeGen,
 	checkedBy,
 	drafted,
-	laws,
 	recreatedBy,
 	views
 } from "#test/unit/deploy/rewrite-checks.fixtures.ts"
@@ -71,7 +71,11 @@ export const aMigrationThatRewritesAColumnChecksAgainExactlyTheRulesOverIt = pro
 		check: (_, c: Case<Feature>) => (change) =>
 			Effect.sync(() => {
 				const { first, second } = drafted(change)
-				unorderedEqual(first.checked, laws, "the first draft checks every rule it adds")
+				unorderedEqual(
+					first.checked,
+					[],
+					"the first draft checks no rule, each over tables it creates empty, which no data step writes"
+				)
 				unorderedEqual(first.created, views, "the first draft creates every stored table")
 				unorderedEqual(
 					second.checked,

@@ -214,15 +214,19 @@ const overV = (shape: Shape) => {
 }
 
 /**
- * The names of the constraints `statements` give a table beside its primary key and its foreign keys, created with it
- * or added after: its candidate keys, exclusions and CHECKs (sql/ast.ts InlineConstraint), each a law's, the key's
- * and the containment's here.
+ * The names of the constraints `statements` give a table beside its primary key and its foreign keys, created with it,
+ * added after or renamed to (a rename's draft renames each law's object to the name its new field gives it): its
+ * candidate keys, exclusions and CHECKs (sql/ast.ts InlineConstraint), each a law's, the key's and the containment's
+ * here, and each name a renamed constraint takes.
  */
 const lawConstraints = (statements: ReadonlyArray<SqlStatement>): ReadonlySet<string> =>
 	new Set(
 		Arr.flatMap(statements, (s): ReadonlyArray<string> => {
 			if (s.kind === "createTable") {
 				return Arr.map(s.secondary, (c) => c.name)
+			}
+			if (s.kind === "renameConstraint") {
+				return [s.to]
 			}
 			if (s.kind !== "alterTable") {
 				return []

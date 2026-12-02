@@ -69,6 +69,13 @@ export const shapeGen: Gen<Shape> = (s) => ({
 	judge: s.draw(element(["whole", "probed"] as const))
 })
 
+/**
+ * The laws the first version's draft, from no installation, checks: Tiered alone, the one over closed relations, whose
+ * rows the draft writes. Every rule's rows start at a row of a table the draft itself creates and no data step writes
+ * (deploy/diff/diff.ts ruleChecks), so its check provably finds none and the draft states none.
+ */
+export const firstChecked: ReadonlyArray<Law> = ["Tiered"]
+
 /** The laws a change changes the meaning of, by its oracle, the schema's own reads: each law reads its own relation. */
 export const changedBy = (change: Change): ReadonlyArray<Law> => {
 	switch (change) {

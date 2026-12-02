@@ -42,7 +42,7 @@ import { asDrafted, draftChain, fromEmpty, noDeclarations } from "#test/support/
  * is judged over a query: Gs, Xs and Hs deliver no document, so their heads hide the unit
  * (analysis/derived/storage.ts), and Totals and Kepts read O, in no unit.
  */
-export const laws = ["Capped", "Plain", "Unsigned", "Bounded", "Kept"] as const
+const laws = ["Capped", "Plain", "Unsigned", "Bounded", "Kept"] as const
 export type Law = (typeof laws)[number]
 
 /**

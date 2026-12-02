@@ -19,9 +19,11 @@
  * Property 1, one law, one identity: the schema installed in two PostgreSQL schemas, whose checks' SQL names their
  * tables apart, checks each law under one identity in both.
  *
- * Property 2, a changed law alone checked again: a second version that changes nothing, Positive's bound, D1's
- * definition, D2's, a row of TierRank, a cap of Cap, a tier Cap holds or a note of Cap, which no law reads, checks again
- * exactly the laws whose meaning the change changes (fixtures changedBy, the schema's own reads), each once.
+ * Property 2, a changed law alone checked again: the first version's draft checks Tiered, the law over closed
+ * relations, and no rule, each over tables it creates empty (fixtures firstChecked); a second version that changes
+ * nothing, Positive's bound, D1's definition, D2's, a row of TierRank, a cap of Cap, a tier Cap holds or a note of Cap,
+ * which no law reads, checks again exactly the laws whose meaning the change changes (fixtures changedBy, the schema's
+ * own reads), each once.
  *
  * Oracle: a specification read off the schema, each law reading its own relation. The box, exhausted: every change,
  * with T and U immutable, each rule judged whole, or mutable in their document's unit and each definition joining W, in
@@ -44,6 +46,7 @@ import {
 	changedBy,
 	checksIn,
 	drafted,
+	firstChecked,
 	laws,
 	lawOf,
 	shapeGen
@@ -133,7 +136,11 @@ export const aChangeOfALawsMeaningChecksThatLawAgainAndNoOther = property.exhaus
 		check: (_, c: Case<Feature>) => (shape) =>
 			Effect.sync(() => {
 				const { first, second } = drafted(shape)
-				unorderedEqual(first, laws, "the first draft checks every law it adds, each once")
+				unorderedEqual(
+					first,
+					firstChecked,
+					"the first draft checks each law over closed relations, each once, and no rule over its own new tables"
+				)
 				unorderedEqual(
 					second,
 					changedBy(shape.change),
@@ -165,6 +172,13 @@ export const aChangeOfALawsMeaningChecksThatLawAgainAndNoOther = property.exhaus
 				original: "key.has(column.name) || payload.includes(column.name)",
 				replacement: "true",
 				why: "A closed read's facts are its relation's whole rows, so a note no law reads gives Capped, Listed and Covered new identities and the draft checks the stored rows against all three again, under the ledger fence."
+			},
+			{
+				file: "packages/engine/src/deploy/diff/diff.ts",
+				original:
+					'\t\t\t\t!(c.check.starts.kind === "tables" && c.check.starts.tables.every(created))',
+				replacement: "\t\t\t\ttrue",
+				why: "A first draft checks every rule over the tables it creates empty, each check provably finding no row, as metis's cold init drafted 1,809 of them into its validate file."
 			}
 		]
 	}
