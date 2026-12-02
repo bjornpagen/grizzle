@@ -459,17 +459,20 @@ export const installationAbstraction = (installation: Installation): ((text: str
 		}
 		return `[${Arr.join(Arr.map(part, abstracted), ",")}]`
 	}
+	/** The array type's name of a type named `identifier`, where it is clipped: a type's array type is named `_` and the
+	 * type's name, clipped to maxIdentifierBytes (pg_type.c makeArrayTypeName), so that of a hashed name of the longest
+	 * length (a delta's row type's) is spelt without the digest's last character, one byte as every digest character
+	 * is: no text of the name names it. Set after the name, of its length, so the stable sort by length below replaces
+	 * the whole name first where both stand. */
+	const clippedArrayNames = (identifier: string): ReadonlyArray<string> =>
+		utf8Length(identifier) === maxIdentifierBytes ? [`_${Str.slice(0, -1)(identifier)}`] : []
 	const hashed = new Map<string, string>()
 	for (const i of installation.identities) {
 		const label = abstracted(i)
 		if (i.form === "hashed" && Str.includes(markLead)(label)) {
 			hashed.set(i.identifier, label)
-			/** A type's array type is named `_` and the type's name, clipped to maxIdentifierBytes (pg_type.c
-			 * makeArrayTypeName), so that of a hashed name of the longest length (a delta's row type's) is spelt without the
-			 * digest's last character, one byte as every digest character is: no text of the name names it. Set after the
-			 * name, of its length, so the stable sort by length below replaces the whole name first where both stand. */
-			if (utf8Length(i.identifier) === maxIdentifierBytes) {
-				hashed.set(`_${i.identifier.slice(0, -1)}`, `_${label}`)
+			for (const name of clippedArrayNames(i.identifier)) {
+				hashed.set(name, `_${label}`)
 			}
 		}
 	}

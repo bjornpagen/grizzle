@@ -182,6 +182,7 @@ export type DagRule =
 	| "an ordered-set aggregate orders by one column, with a double precision fraction per output"
 	| "a literal fits its type"
 	| "a comparison parameter is bound as its base type"
+	| "a held parameter is read at a refined text"
 	| "an expression's dependencies are the computed ones"
 	| "an expression is stable when an argument is"
 	| "a conditional has a boolean condition and branches of its type"

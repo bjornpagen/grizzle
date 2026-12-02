@@ -88,7 +88,11 @@ interface Drawn {
 }
 
 /** What the second ChangeSet changes of the first. */
-type Change = "a scalar for a relation" | "a checked scalar for an int4 one" | "the clock's binding" | "the clock's source"
+type Change =
+	| "a scalar for a relation"
+	| "a checked scalar for an int4 one"
+	| "the clock's binding"
+	| "the clock's source"
 
 const changes: readonly [Change, ...ReadonlyArray<Change>] = [
 	"a scalar for a relation",
@@ -107,7 +111,10 @@ const drawnOf = (form: Form, change: Change): Drawn => {
 		case "the clock's binding":
 			return { first: base, second: { ...base, clocked: true } }
 		case "the clock's source":
-			return { first: { ...base, clocked: true }, second: { ...base, clocked: true, source: "moved" } }
+			return {
+				first: { ...base, clocked: true },
+				second: { ...base, clocked: true, source: "moved" }
+			}
 	}
 }
 
@@ -229,7 +236,10 @@ const sameButOriginsAndEncoders = sameUnder(
 )
 
 /** What the box's ChangeSets are compiled over: its schema checked, and its artifacts, an object of their own. */
-const subjectOf = () => ({ checked: checking(S), artifacts: succeeded(testArtifacts(S, testCompile)) })
+const subjectOf = () => ({
+	checked: checking(S),
+	artifacts: succeeded(testArtifacts(S, testCompile))
+})
 
 type Subject = ReturnType<typeof subjectOf>
 
@@ -330,28 +340,26 @@ export const aReadBacksLoweringIsKeptByTheDeclarationsOfTheParametersItReads = p
 		kept: [],
 		kills: [
 			{
-				file: lowerings,
+				file: "packages/engine/src/write/readback/lower.ts",
 				original: "\t\t\tparamsRead(read, at, options.params),\n",
 				replacement: "\t\t\toptions.params,\n",
 				why: "A read-back's surroundings digest every parameter its ChangeSet declares, as at c60166751c: the second ChangeSet of a riding read-back, whose other member reads another parameter, lowers its read-back again, and the property fails."
 			},
 			{
-				file: lowerings,
-				original:
-					"\treturn params.filter((p) => reads.has(p.id) || p.id === clockInstant.id)\n",
+				file: "packages/engine/src/write/readback/lower.ts",
+				original: "\treturn params.filter((p) => reads.has(p.id) || p.id === clockInstant.id)\n",
 				replacement: "\treturn []\n",
 				why: "A read-back's surroundings digest none of the parameters it reads: the second ChangeSet, `now` bound to the clock, takes the program of the first, which reads `now`'s placeholder, and the property fails."
 			},
 			{
-				file: lowerings,
-				original:
-					"\treturn params.filter((p) => reads.has(p.id) || p.id === clockInstant.id)\n",
+				file: "packages/engine/src/write/readback/lower.ts",
+				original: "\treturn params.filter((p) => reads.has(p.id) || p.id === clockInstant.id)\n",
 				replacement: "\treturn params.filter((p) => reads.has(p.id))\n",
 				why: "A read-back's surroundings leave out the clock's stated instant, which its query reads through no parameter: the second ChangeSet, compiled under a moved clock, takes the program of the first, which reads the transaction's, and the property fails."
 			},
 			{
-				file: lowerings,
-				original: "\tif (at.admission === \"own\") {\n\t\treturn params\n\t}\n",
+				file: "packages/engine/src/write/readback/lower.ts",
+				original: '\tif (at.admission === "own") {\n\t\treturn params\n\t}\n',
 				replacement: "",
 				why: "A read-back admitting its write's parameters as its own is kept by those its query reads: the first read-back of the second ChangeSet of reads alone, whose other read-back reads a checked parameter it admits, takes the program of the first, which admits none, and the property fails."
 			}

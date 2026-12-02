@@ -117,8 +117,16 @@ const shapeOf = (statement: StatementFacts, by: ReadBinding | undefined): string
 				),
 				", "
 			)}]`
-		default:
-			return `${by?.kind}`
+		case undefined:
+			return "undefined"
+		case "computed":
+		case "constant":
+		case "context":
+		case "input":
+		case "own":
+		case "placed":
+		case "proposed":
+			return by.kind
 	}
 }
 

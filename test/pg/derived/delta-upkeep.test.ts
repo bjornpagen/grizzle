@@ -100,8 +100,8 @@ export const aStoredRelationKeptByItsDeltaProgramEqualsItsDefinitionAfterEveryCo
 		kills: [
 			{
 				file: "test/support/pg/migrate/support.ts",
-				original: "\t\t\tif (utf8Length(i.identifier) === maxIdentifierBytes) {\n",
-				replacement: "\t\t\tif (utf8Length(i.identifier) > maxIdentifierBytes) {\n",
+				original: "\t\tutf8Length(identifier) === maxIdentifierBytes ? [",
+				replacement: "\t\tutf8Length(identifier) > maxIdentifierBytes ? [",
 				why: "An installation's abstraction maps a hashed name of the longest length and not its array type's name, which PostgreSQL clips by the digest's last character: two installations' catalogs differ in that spelling though they are one catalog (the second kept case)."
 			},
 			{

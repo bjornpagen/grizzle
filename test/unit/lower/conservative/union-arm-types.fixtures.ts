@@ -62,7 +62,9 @@ const castsOf = (view: CreateView): ReadonlyArray<ViewCast> => {
 	visitSelect(view.query, {
 		...inertVisitor,
 		expr: (e: Expr) => {
-			if (e.kind === "cast") casts.push({ type: printType(e.type), ofColumn: e.expr.kind === "column" })
+			if (e.kind === "cast") {
+				casts.push({ type: printType(e.type), ofColumn: e.expr.kind === "column" })
+			}
 		}
 	})
 	return casts
@@ -94,7 +96,9 @@ export const installedViewOf = (shape: Shape): Effect.Effect<InstalledView, Serv
 		const x = varsOver(R, "x")
 		const id = defined(x["id"], "the arm's id")
 		return delivers === "stored"
-			? r.match(R, { id, n: defined(x["n"], "the arm's n") }).find({ id, n: defined(x["n"], "the arm's n") })
+			? r
+					.match(R, { id, n: defined(x["n"], "the arm's n") })
+					.find({ id, n: defined(x["n"], "the arm's n") })
 			: r.match(R, { id }).find({ id, n: 0n })
 	}
 	/** The role's one entry, W, typed as the record of any entry, as startup/work.fixtures.ts's roles' entries are. */
@@ -104,17 +108,32 @@ export const installedViewOf = (shape: Shape): Effect.Effect<InstalledView, Serv
 	const owned = owning(Top)
 	const reader = role(Top, "reader", entries)
 	const served = defined(builtLogin(login(Top, "server", [reader], { workload: [] })), "login")
-	return Effect.map(compiledInstallation(served, owned, firstCodebook(rostersOf(owned))), ({ installation }) => {
-		const views = Arr.flatMap(installation.statements, (s) => (s.kind === "createView" ? [s] : []))
-		const view = defined(views.length === 1 ? views[0] : undefined, "the installation's one view, W's")
-		/** The domain the installation declares over the builtin `base`, beside it. */
-		const domainOver = (base: string): Domain => {
-			const found = Arr.flatMap(installation.statements, (s) =>
-				s.kind === "createDomain" && s.base.kind === "builtin" && s.base.name === base ? [s] : []
+	return Effect.map(
+		compiledInstallation(served, owned, firstCodebook(rostersOf(owned))),
+		({ installation }) => {
+			const views = Arr.flatMap(installation.statements, (s) =>
+				s.kind === "createView" ? [s] : []
 			)
-			const domain = defined(found.length === 1 ? found[0] : undefined, `the one domain over ${base}`)
-			return { domain: printObjectName(domain.name), base: printType(domain.base) }
+			const view = defined(
+				views.length === 1 ? views[0] : undefined,
+				"the installation's one view, W's"
+			)
+			/** The domain the installation declares over the builtin `base`, beside it. */
+			const domainOver = (base: string): Domain => {
+				const found = Arr.flatMap(installation.statements, (s) =>
+					s.kind === "createDomain" && s.base.kind === "builtin" && s.base.name === base ? [s] : []
+				)
+				const domain = defined(
+					found.length === 1 ? found[0] : undefined,
+					`the one domain over ${base}`
+				)
+				return { domain: printObjectName(domain.name), base: printType(domain.base) }
+			}
+			return {
+				view,
+				domains: { id: domainOver("uuid"), n: domainOver("bigint") },
+				casts: castsOf(view)
+			}
 		}
-		return { view, domains: { id: domainOver("uuid"), n: domainOver("bigint") }, casts: castsOf(view) }
-	})
+	)
 }

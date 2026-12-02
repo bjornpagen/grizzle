@@ -79,7 +79,7 @@ const installationOf = (held: boolean) =>
 				? [["Session", { unit: "Learner", fields: [{ key: "child", field: "child" }] }] as const]
 				: [])
 		]),
-		new Set(),
+		new Map(),
 		new Set(),
 		new Set(),
 		new Map()

@@ -696,7 +696,7 @@ export const familyAfter = (before: FamilyState, w: FamilyWrites): FamilyOutcome
 		const bs = nodesOf(b)
 		return (
 			as.length === bs.length &&
-			Arr.every(as, (n, i) => bs[i]?.key === n.key && bs[i]?.row === n.row)
+			Arr.every(Arr.zip(as, bs), ([x, y]) => x.key === y.key && x.row === y.row)
 		)
 	}
 	/** The deleted trees the stratum inserts again exactly, each of whose nodes stays. */

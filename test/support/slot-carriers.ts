@@ -13,7 +13,9 @@ export const slotCarriers = (artifact: WriteArtifact): ReadonlyMap<string, Membe
 	new Map(
 		Arr.flatMap(artifact.statements, (s): ReadonlyArray<readonly [string, MemberParamSlot]> => {
 			const [first] = s.spec.paramSlots
-			return s.step.kind === "carrier" && first?.kind === "member" ? s.step.carriers.map((c) => [c, first] as const) : []
+			return s.step.kind === "carrier" && first?.kind === "member"
+				? Arr.map(s.step.carriers, (c) => [c, first] as const)
+				: []
 		})
 	)
 

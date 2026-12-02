@@ -2,16 +2,16 @@
  * count. */
 
 import { Array as Arr } from "effect"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import type { Draft } from "#compiler/deploy/diff/plan.ts"
 import { fileLockSets, lockTargetText, migrationCatalog } from "#compiler/deploy/locks/demand.ts"
 import type { DraftFile } from "#compiler/deploy/phases/files.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import type { WholeStatement } from "#compiler/deploy/snapshot/recorded.ts"
-import type { ObjectName, Select, TypeRef } from "#compiler/sql/ast.ts"
+import type { ObjectName, Select } from "#compiler/sql/ast.ts"
 import {
 	col,
 	lit,
-	namedType,
 	provedCore,
 	select,
 	table,
@@ -66,7 +66,10 @@ const namesIn = (schema: string) => ({
 
 /** The type of the installation's `name` in `schema`, its array where `array` holds. */
 const typeIn = (schema: string, name: string, array: boolean): TypeRef => ({
-	...namedType(installedTypes(schema), name, []),
+	kind: "named",
+	schema: installedTypes(schema),
+	name,
+	typmod: [],
 	array
 })
 

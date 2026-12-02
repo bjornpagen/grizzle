@@ -25,11 +25,7 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
-import {
-	compiledOf,
-	type Drawn,
-	drawnGen
-} from "#test/unit/write/stratum-fills.fixtures.ts"
+import { compiledOf, type Drawn, drawnGen } from "#test/unit/write/stratum-fills.fixtures.ts"
 
 type Feature = "an insert beside a put" | "a delete beside a put" | "a stratum filling nothing"
 
@@ -59,7 +55,7 @@ export const aStratumReadsItsMembersOnceInItsFirstStatementAndSendsNoMoreStateme
 				assert.equal(
 					fills.length,
 					putting ? 1 : 0,
-					`${drawn.join(", ")}: the stratum's fill statements, one where a put's member is carried, as before`
+					`${Arr.join(drawn, ", ")}: the stratum's fill statements, one where a put's member is carried, as before`
 				)
 				if (putting) {
 					assert.deepEqual(
@@ -67,10 +63,10 @@ export const aStratumReadsItsMembersOnceInItsFirstStatementAndSendsNoMoreStateme
 							s.kind === "write" && s.input.kind === "described" ? [s.relation.name] : []
 						),
 						[],
-						`${drawn.join(", ")}: the writes reading their members inline after the stratum's first statement`
+						`${Arr.join(drawn, ", ")}: the writes reading their members inline after the stratum's first statement`
 					)
 				}
-				assert.deepEqual(faults, [], `${drawn.join(", ")}: the member's borrow faults`)
+				assert.deepEqual(faults, [], `${Arr.join(drawn, ", ")}: the member's borrow faults`)
 			}),
 		oracle: {
 			kind: "specification",
@@ -88,15 +84,14 @@ export const aStratumReadsItsMembersOnceInItsFirstStatementAndSendsNoMoreStateme
 			{
 				file: "packages/engine/src/write/schedule/plan.ts",
 				original:
-					"\tif (isNonEmpty(fills)) {\n\t\tsteps.push({ kind: \"fill\", stratum, held: heldShares(fills), fills })\n",
+					'\tif (isNonEmpty(fills)) {\n\t\tsteps.push({ kind: "fill", stratum, held: heldShares(fills), fills })\n',
 				replacement:
-					"\tfor (const fill of fills) {\n\t\tsteps.push({ kind: \"fill\", stratum, held: [], fills: [fill] })\n",
+					'\tfor (const fill of fills) {\n\t\tsteps.push({ kind: "fill", stratum, held: [], fills: [fill] })\n',
 				why: "Each carrier filled from the stratum's start is a statement of its own: a member carried beside a put's adds a statement, past the stratum's budget."
 			},
 			{
 				file: "packages/engine/src/write/carriers/carriers.ts",
-				original:
-					"\t\t\tast: withLeading(isNonEmpty(rest) ? crossed() : stash(only), held),\n",
+				original: "\t\t\tast: withLeading(isNonEmpty(rest) ? crossed() : stash(only), held),\n",
 				replacement: "\t\t\tast: withLeading(stash(only), held),\n",
 				why: "A fill statement fills its first carrier alone: every other carrier it fills is never filled, so the write reading it reads no row the call's gate held, and the gate refuses it."
 			}

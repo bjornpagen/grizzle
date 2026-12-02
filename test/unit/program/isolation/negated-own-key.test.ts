@@ -77,7 +77,7 @@ export const aNegationOfTheInsertedRelationAtTheInsertedRowsKeyIsItsArbitrationA
 					[],
 					`the census's faults negating Hour at ${negated}`
 				)
-				assert.deepEqual(
+				assert.deepEqual<ReadonlyArray<Borrow>>(
 					Arr.flatMap(members, ({ entry }) => entry.compiled.locks.borrows),
 					expected(negated),
 					`the census's borrows negating Hour at ${negated}`

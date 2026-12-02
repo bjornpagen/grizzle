@@ -85,7 +85,7 @@ const installation = borrowInstallation(
 		["Asm", { unit: "Assembly", fields: [{ key: "a", field: "a" }] }],
 		["Inst", { unit: "Exam", fields: [{ key: "t", field: "t" }] }]
 	]),
-	new Set(),
+	new Map(),
 	new Set(),
 	new Set(),
 	new Map()

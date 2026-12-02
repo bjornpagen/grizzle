@@ -178,7 +178,11 @@ const changeOf = (S: Schema, form: Form, asked: Arr.NonEmptyReadonlyArray<Asked>
 		case "insert":
 			return ChangeSet.empty(S).insert(Stay, facts)
 		case "inserts":
-			return Arr.reduce(asked, ChangeSet.empty(S), (change, a) => change.insert(Stay, [factOf(a)]))
+			return Arr.reduce(
+				Arr.tailNonEmpty(asked),
+				ChangeSet.empty(S).insert(Stay, [factOf(Arr.headNonEmpty(asked))]),
+				(change, a) => change.insert(Stay, [factOf(a)])
+			)
 		case "put":
 			return ChangeSet.empty(S).put(Stay, facts)
 		case "replace":
@@ -274,16 +278,10 @@ export const runMemberPairs = (c: MemberPairsCase, noteReached: (f: MemberPairsF
 					`the ${what}'s outcome`
 				)
 			}
-			assert.deepEqual(
-				yield* stays(fx.table("Stay")),
-				Arr.map(model.after, rowOf),
-				`Stay after the ${what}`
-			)
-			assert.deepEqual(
-				yield* counts(fx.table("Room")),
-				countsOf(model.after),
-				`Room's counts after the ${what}`
-			)
+			const stayed = yield* stays(fx.table("Stay"))
+			assert.deepEqual(stayed, Arr.map(model.after, rowOf), `Stay after the ${what}`)
+			const roomCounts = yield* counts(fx.table("Room"))
+			assert.deepEqual(roomCounts, countsOf(model.after), `Room's counts after the ${what}`)
 			noteReached(`${c.form}: ${model.verdict}`)
 		})
 	)

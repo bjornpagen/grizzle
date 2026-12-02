@@ -748,7 +748,8 @@ export const aNodesStepsReadTheirSourcesOffItsReadingIndexedOnceAffineInItsColum
 					)
 					const root = defined(analysis.dag.roots[0], "the region")
 					assert.equal(
-						defined(analysis.analyzed.props.get(root), "the region's properties, kept").columns.length,
+						defined(analysis.analyzed.props.get(root), "the region's properties, kept").columns
+							.length,
 						2 * m,
 						"the region's 2m variables"
 					)
@@ -758,7 +759,7 @@ export const aNodesStepsReadTheirSourcesOffItsReadingIndexedOnceAffineInItsColum
 						}
 						const props = defined(analysis.analyzed.props.get(node), "the node's properties, kept")
 						assert.ok(
-							props.stated.rows.some((row) => row.to.length >= m),
+							Arr.some(props.stated.rows, (row) => row.to.length >= m),
 							`the ${node.kind}'s step of m targets is live, so the analysis reads its sources`
 						)
 					}
@@ -831,8 +832,8 @@ export const aNodesPropertiesCostTheSameAtEveryDepthItsInputsDroppedColumnsKeptO
 					const root = defined(analysis.dag.roots[0], "the chain's last projection")
 					attributes.set(
 						n,
-						defined(analysis.analyzed.props.get(root), "the root's properties, kept").stated.attributes
-							.names.length
+						defined(analysis.analyzed.props.get(root), "the root's properties, kept").stated
+							.attributes.names.length
 					)
 					counted.set(
 						n,
@@ -842,7 +843,13 @@ export const aNodesPropertiesCostTheSameAtEveryDepthItsInputsDroppedColumnsKeptO
 				assert.equal(
 					new Set(attributes.values()).size,
 					1,
-					`the root's attributes at n = ${[...attributes.keys()].join(", ")}: ${[...attributes.values()].join(", ")}`
+					`the root's attributes at n = ${Arr.join(
+						Arr.map([...attributes.keys()], (n) => `${n}`),
+						", "
+					)}: ${Arr.join(
+						Arr.map([...attributes.values()], (a) => `${a}`),
+						", "
+					)}`
 				)
 				affine(
 					(n) => defined(counted.get(n), `the calls at n = ${n}`),
@@ -893,7 +900,10 @@ export const aProductsKeySearchesReadEachDependencyOnceForAllItsFactorsAffineInT
 						Str.endsWith("logical/props.ts")
 					)
 					const region = defined(analysis.dag.roots[0], "the region")
-					const keys = defined(analysis.analyzed.props.get(region), "the region's properties, kept").keys
+					const keys = defined(
+						analysis.analyzed.props.get(region),
+						"the region's properties, kept"
+					).keys
 					assert.equal(keys.length, 1, `the region's proofs at k = ${k}`)
 					assert.deepEqual(
 						Arr.map(defined(keys[0], "the region's key").factors, (f) => f.alternatives.length),

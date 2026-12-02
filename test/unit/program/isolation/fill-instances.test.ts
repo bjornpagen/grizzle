@@ -121,7 +121,9 @@ const filling = (d: Drawn): Cte => ({
 const through: Cte = {
 	name: "g",
 	materialized: undefined,
-	query: operandSelect(core([targetAs(lit.int(1, types.integer), "one")], [cteRefAs("f", "f")], undefined))
+	query: operandSelect(
+		core([targetAs(lit.int(1, types.integer), "one")], [cteRefAs("f", "f")], undefined)
+	)
 }
 
 /** The body's FROM: f once, f twice, or g. */
@@ -183,7 +185,7 @@ export const aQueryCteFillingACarrierFromAnotherQueryCteReadsItForTheFillWhateve
 				k.note(`the body ${d.body}`)
 				const facts = memberFacts("member", [statementOf(d)], NAMES, (_s, n) => slotFill(n))
 				const statement = Arr.getUnsafe(facts.statements, 0)
-				const reading = statement.ctes.flatMap((cte, at) => (cte.reads.length > 0 ? [at] : []))
+				const reading = Arr.flatMap(statement.ctes, (cte, at) => (cte.reads.length > 0 ? [at] : []))
 				assert.equal(reading.length, 1, "one instance reads app.r: q's, read for the fill alone")
 				const qAt = Arr.getUnsafe(reading, 0)
 				assert.deepEqual(
@@ -206,7 +208,11 @@ export const aQueryCteFillingACarrierFromAnotherQueryCteReadsItForTheFillWhateve
 					"every use of a CTE's instance names an instance of the statement, each of q the one q's read is"
 				)
 				assert.deepEqual(
-					Arr.map(statement.writes, (w) => ({ relation: w.relation, from: w.from, carriers: w.carriers })),
+					Arr.map(statement.writes, (w) => ({
+						relation: w.relation,
+						from: w.from,
+						carriers: w.carriers
+					})),
 					d.body === "an insert" ? [{ relation: "W", from: [], carriers: [] }] : [],
 					"the INSERT, through f's one aggregate row, is joined with nothing"
 				)

@@ -32,7 +32,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { followed } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Record } from "effect"
+import { Array as Arr, Effect, Record, String as Str } from "effect"
 import { draftedStatements } from "#compiler/deploy/diff/plan.ts"
 import { fileLockSets, lockTargetText, migrationCatalog } from "#compiler/deploy/locks/demand.ts"
 import { type DraftFile, planFiles } from "#compiler/deploy/phases/files.ts"
@@ -282,7 +282,8 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 	kills: [
 		{
 			file: "packages/engine/src/deploy/render/advise.ts",
-			original: "\t\treturn index !== undefined && !swapped.has(nameKey(index.name)) && readable(index.name)\n",
+			original:
+				"\t\treturn index !== undefined && !swapped.has(nameKey(index.name)) && readable(index.name)\n",
 			replacement: "\t\treturn index !== undefined && !swapped.has(nameKey(index.name))\n",
 			why: "A data step seeks through an index of the target whether or not it stands where the step runs: the kept case's containment check reads R0 through the key the structure dropped and adds again only after it, and the draft dies an internal compiler error."
 		},
@@ -417,7 +418,8 @@ export const aCommentLocksNothingPastItsCatalog = property.explore(
 									Arr.filter([...f.locks], (t) => !bare.has(t)),
 									lockTargetText
 								),
-								(t) => !commentCatalogs.has(t) && !Arr.some(commentParts, (k) => t.startsWith(k))
+								(t) =>
+									!commentCatalogs.has(t) && !Arr.some(commentParts, (k) => Str.startsWith(k)(t))
 							)
 							assert.ok(
 								past.length === 0,
@@ -457,7 +459,8 @@ export const aCommentLocksNothingPastItsCatalog = property.explore(
 			},
 			{
 				file: "test/support/pg/migrate-gen/support.ts",
-				original: "\t\tif (named(from.schema, added.name) || declared.relations.has(added.name)) {\n",
+				original:
+					"\t\tif (named(from.schema, added.name) || declared.relations.has(added.name)) {\n",
 				replacement: "\t\tif (named(from.schema, added.name)) {\n",
 				why: "A relation's alias pairs another spelling of a name a declared rename takes from another relation: the declarations carry the alias's relation into the renamed one and declare no drop of it, which the draft, carrying out the rename first, reads as dropped (the second kept case's step 3 refused)."
 			},

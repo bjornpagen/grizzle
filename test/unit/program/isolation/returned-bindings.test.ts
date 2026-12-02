@@ -35,6 +35,7 @@ import {
 	param,
 	proved,
 	select,
+	tableCol,
 	targetAs,
 	types
 } from "#compiler/sql/build.ts"
@@ -56,8 +57,7 @@ interface Shape {
 /** W's column c_b is stored, generated from its c_a. */
 const GENERATED: ExtractNames = {
 	...NAMES,
-	generatedOf: (relation) =>
-		relation === "W" ? [{ column: "c_b", expr: col(undefined, "c_a") }] : []
+	generatedOf: (relation) => (relation === "W" ? [{ column: "c_b", expr: tableCol("c_a") }] : [])
 }
 
 const returnedOf = (s: Shape): Expr =>
@@ -154,20 +154,27 @@ export const aWritesReturnedColumnOfAFoundValueBindsItsReaderToTheReadThatFoundI
 						kind: "param",
 						name: `p${n}`
 					}))
-					const reads = facts.statements[0]?.reads ?? []
-					const readOf = (relation: string): number =>
-						Option.getOrElse(
-							Arr.findFirstIndex(reads, (r) => r.relation === relation),
-							() => -1
-						)
+					const { reads } = Arr.headNonEmpty(facts.statements)
 					const expected: ReadBinding = !found(s)
 						? { kind: "own", alias: "c", column: "k", rows: "many" }
 						: s.column === "c_id"
 							? { kind: "param", name: "p1" }
-							: { kind: "stored", at: [{ uses: [], read: readOf("W"), field: "b" }] }
-					const r = reads[readOf("R")]
+							: {
+									kind: "stored",
+									at: [
+										{
+											uses: [],
+											read: Option.getOrThrow(Arr.findFirstIndex(reads, (r) => r.relation === "W")),
+											field: "b"
+										}
+									]
+								}
+					const id = Option.flatMap(
+						Arr.findFirst(reads, (r) => r.relation === "R"),
+						(r) => Arr.findFirst(r.group?.bound ?? [], (b) => b.field === "id")
+					)
 					assert.deepEqual(
-						r?.group?.bound.find((b) => b.field === "id")?.by,
+						Option.getOrUndefined(Option.map(id, (b) => b.by)),
 						expected,
 						`${s.write} returning ${s.side} ${s.column}, read ${s.path}: R's read binds id`
 					)

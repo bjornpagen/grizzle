@@ -3,7 +3,12 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Order } from "effect"
-import { attemptLabel, installWrites, observedChange, openFull } from "#bench/write/support/writes.ts"
+import {
+	attemptLabel,
+	installWrites,
+	observedChange,
+	openFull
+} from "#bench/write/support/writes.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4, range } from "#compiler/public/fields.ts"
 import { query } from "#compiler/public/query.ts"
@@ -183,7 +188,9 @@ const changeOf = (S: Schema, form: Form) => {
 		case "put":
 			return ChangeSet.empty(S).put(Stay, asked)
 		case "replace":
-			return ChangeSet.empty(S).delete(Stay, [factOf(stored)]).insert(Stay, asked)
+			return ChangeSet.empty(S)
+				.delete(Stay, [factOf(stored)])
+				.insert(Stay, asked)
 	}
 }
 
@@ -230,7 +237,10 @@ export const runPairs = (c: PairsCase, noteReached: (f: PairsFeature) => void) =
 			const write = yield* observedChange(db, changeOf(S, c.form), attemptLabel, { kind: "none" })
 			const outcome = yield* write.apply(paramsOf(asks[c.ask]))
 			const what = `${c.form} of ${c.ask}`
-			if (model.verdict === "refused for a pair within it" || model.verdict === "refused at the stored stay") {
+			if (
+				model.verdict === "refused for a pair within it" ||
+				model.verdict === "refused at the stored stay"
+			) {
 				if (outcome.value.kind !== "invariant-rejected") {
 					return assert.fail(`the ${what} is refused by the key's law, not ${outcome.value.kind}`)
 				}
@@ -247,11 +257,8 @@ export const runPairs = (c: PairsCase, noteReached: (f: PairsFeature) => void) =
 					`the ${what}'s outcome`
 				)
 			}
-			assert.deepEqual(
-				yield* stays(fx.table("Stay")),
-				Arr.map(model.after, rowOf),
-				`Stay after the ${what}`
-			)
+			const stayed = yield* stays(fx.table("Stay"))
+			assert.deepEqual(stayed, Arr.map(model.after, rowOf), `Stay after the ${what}`)
 			noteReached(`${c.form}: ${model.verdict}`)
 		})
 	)

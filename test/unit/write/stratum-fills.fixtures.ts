@@ -2,13 +2,13 @@
 
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { element, type Gen } from "@bjornpagen/testing/gen"
-import { Array as Arr } from "effect"
-import { ChangeSet } from "#compiler/public/changeset.ts"
+import { Array as Arr, Option, String as Str } from "effect"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, type Rule, v } from "#compiler/public/query.ts"
 import { login, mutable, relation, role, schema, unit } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { workload } from "#compiler/public/workload.ts"
+import { changeSetOver, type ChangeSetValue } from "#compiler/write/changeset/value.ts"
 import type { PlanStep } from "#compiler/write/schedule/plan.ts"
 import { changeLogin, compiledMembers } from "#test/support/change-login.ts"
 
@@ -75,8 +75,8 @@ const admitting = (r: Rule<Writer>) => {
 }
 
 /** The case's ChangeSet, each action drawn through `admitting`, its member a query of its own. */
-const changeOf = (writer: Writer, drawn: Drawn) =>
-	Arr.reduce(drawn, ChangeSet.empty(writer), (change, action) => {
+const changeOf = (writer: Writer, drawn: Drawn): ChangeSetValue =>
+	Arr.reduce(drawn, changeSetOver.empty(writer), (change, action) => {
 		const person = (r: Rule<Writer>) => r.param("person", int4)
 		switch (action) {
 			case "insert Person":
@@ -112,9 +112,14 @@ export interface Compiled {
 }
 
 export const compiledOf = (drawn: Drawn): Compiled => {
-	const { base, writer, admin } = writerOf(`StratumFills_${drawn.map((a) => a.split(" ")[1]).join("")}`)
+	const { base, writer, admin } = writerOf(
+		`StratumFills_${Arr.join(
+			Arr.map(drawn, (a) => Arr.lastNonEmpty(Str.split(" ")(a))),
+			""
+		)}`
+	)
 	const change = changeOf(writer, drawn)
-	const admit = ChangeSet.empty(admin).insert(Account, [])
+	const admit = changeSetOver.empty(admin).insert(Account, [])
 	const members = compiledMembers(
 		changeLogin(
 			login(base, "app", [writer, admin], {
@@ -123,7 +128,7 @@ export const compiledOf = (drawn: Drawn): Compiled => {
 		)
 	)
 	const { compiled } = defined(
-		members.find((m) => m.member === "change"),
+		Option.getOrUndefined(Arr.findFirst(members, (m) => m.member === "change")),
 		"the case's member"
 	).entry
 	return {

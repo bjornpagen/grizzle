@@ -34,11 +34,10 @@ import {
 /** The kill of the catalog that judges a domain's chain alone, as it did. */
 const chainAlone = {
 	file: "packages/engine/src/physical/access/catalog.ts",
-	original:
-		"\t\t\t\t(subsumes(supType, subType) || guarantees(subType, supType, law.patterns))\n",
+	original: "\t\t\t\t(subsumes(supType, subType) || guarantees(subType, supType, law.patterns))\n",
 	replacement: "\t\t\t\tsubsumes(supType, subType)\n",
 	why: "A text refinement holds no other's values: a union's inner arm's column, cast to the outer arm's refinement, is sought at the cast, which no index holds, and the read is refused UnrepresentableKey, metis's Author and Child."
-}
+} as const
 
 /**
  * The catalog judges a domain to hold another's values exactly where the model does: it is the other or the other's

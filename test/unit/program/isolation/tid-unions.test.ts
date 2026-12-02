@@ -21,7 +21,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
-import { Effect } from "effect"
+import { Array as Arr, Effect, Option, Order } from "effect"
 import { bindingText, type ReadBinding } from "#compiler/analysis/isolation/facts.ts"
 import { memberFacts } from "#compiler/program/isolation/extract.ts"
 import type { CteBody, Delete, Expr, OperandCore } from "#compiler/sql/ast.ts"
@@ -121,7 +121,7 @@ const statementOf = (c: Case): Delete =>
 						cte("u", unionOf(c)),
 						cte(
 							"v",
-							select(
+							operandSelect(
 								core(
 									[targetAs(col("d", "ctid"), "t")],
 									[table("app", "w", "d"), cteRefAs("u", "x")],
@@ -138,9 +138,7 @@ const p = (n: number): ReadBinding => ({ kind: "param", name: `p${n}` })
 /** What each arm's read binds, field to placeholder: no arm a DELETE of W names where b reads app.r. */
 const armBindings = (c: Case): ReadonlyArray<ReadonlyMap<string, number>> => {
 	const a = new Map(
-		c.first === "at c_id = $1"
-			? [["id", 1] as const]
-			: [["id", 1] as const, ["a", 2] as const]
+		c.first === "at c_id = $1" ? [["id", 1] as const] : [["id", 1] as const, ["a", 2] as const]
 	)
 	switch (c.second) {
 		case "none":
@@ -161,9 +159,12 @@ const armBindings = (c: Case): ReadonlyArray<ReadonlyMap<string, number>> => {
 /** The model's bindings of the DELETE's read, by field and text, sorted by field. */
 const expected = (c: Case): ReadonlyArray<string> => {
 	const arms = armBindings(c)
-	return ["a", "id"].flatMap((field) => {
-		const slots = arms.flatMap((m) => m.get(field) ?? [])
-		const [lo, hi] = [...new Set(slots)].toSorted((x, y) => x - y)
+	return Arr.flatMap(["a", "id"], (field) => {
+		const slots = Arr.flatMap(arms, (m) => {
+			const slot = m.get(field)
+			return slot === undefined ? [] : [slot]
+		})
+		const [lo, hi] = Arr.sort([...new Set(slots)], Order.Number)
 		const by: ReadBinding | undefined =
 			arms.length === 0 || slots.length < arms.length || lo === undefined
 				? undefined
@@ -200,9 +201,15 @@ export const aReadAtAUnionsCtidBindsWhatEveryArmsReadHolds = property.exhaust(
 					kind: "param",
 					name: `p${n}`
 				}))
-				const deleted = facts.statements[0]?.reads.find((r) => r.relation === "W")
-				assert.deepEqual(
-					(deleted?.group?.bound ?? []).map((b) => `${b.field} ${bindingText(b.by)}`),
+				const deleted = Arr.findFirst(
+					Arr.headNonEmpty(facts.statements).reads,
+					(r) => r.relation === "W"
+				)
+				assert.deepEqual<ReadonlyArray<string>>(
+					Arr.map(
+						Option.match(deleted, { onNone: () => [], onSome: (r) => r.group?.bound ?? [] }),
+						(b) => `${b.field} ${bindingText(b.by)}`
+					),
 					expected(c),
 					`a ${c.first}, b ${c.second}, ${c.shape}, read ${c.reader}: the DELETE's read binds`
 				)
