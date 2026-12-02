@@ -106,7 +106,7 @@ import {
 	emptyNameMap
 } from "#compiler/sql/naming.ts"
 import {
-	buildFillCarrier,
+	buildFillCarriers,
 	type CarrierTyping,
 	type WriteCarrier,
 	carrierColumns,
@@ -1558,14 +1558,14 @@ const optimizedPlacement = (
 				 * BoundInput). */
 				const { input, carrier } = step
 				placed(
-					() => buildFillCarrier(w, carrier, { kind: "member", node: input.node }),
+					() => buildFillCarriers(w, [{ carrier, source: { kind: "member", node: input.node } }]),
 					tracker.add(
 						[...input.node.meta.reads.map(relationAccess), ...boundReads(plan.bound, [input.node])],
 						[carrierAccess(carrier.name)]
 					),
 					() => ({
 						kind: "carrier",
-						carrier: carrier.name,
+						carriers: [carrier.name],
 						stratum: input.stratum,
 						casts: castsNothing
 					})
@@ -1595,46 +1595,54 @@ const optimizedPlacement = (
 						: { kind: "none" }
 				)
 				break
-			case "fillMember": {
-				const reads = [...step.node.meta.reads.map(relationAccess), ...sharedReads(step.node)]
-				const deps = tracker.add(reads, [carrierAccess(step.carrier.name)])
-				placed(
-					() => buildFillCarrier(w, step.carrier, { kind: "member", node: step.node }),
-					deps,
-					() => ({
-						kind: "carrier",
-						carrier: step.carrier.name,
-						stratum: step.stratum,
-						casts: { kind: "member", relation: step.relation, stratum: step.stratum }
-					})
-				)
-				break
-			}
-			case "fillShare": {
-				const { share } = step
+			case "fill": {
+				const { lead, riders } = step
+				const fills = [lead, ...riders] as const
+				const nodes = fills.map((f) => (f.kind === "member" ? f.node : f.share.node))
 				const reads = [
-					...share.node.meta.reads.map(relationAccess),
-					...boundReads(plan.bound, [share.node])
+					...nodes.flatMap((node) => node.meta.reads.map(relationAccess)),
+					...(lead.kind === "share" ? boundReads(plan.bound, [lead.share.node]) : []),
+					...fills.flatMap((f) => (f.kind === "member" ? sharedReads(f.node) : []))
 				]
-				const deps = tracker.add(reads, [carrierAccess(step.carrier.name)])
-				/** A shared sub-query's fill lowers its own copies rather than reading the carrier it fills. */
-				const fill = { ...w, cx: w.cx.withDispatch(sharing.filling(share)) }
+				const deps = tracker.add(
+					reads,
+					fills.map((f) => carrierAccess(f.carrier.name))
+				)
+				/** A shared sub-query's fill lowers its own copies rather than reading the carrier it fills; no rider reads
+				 * them (plan.ts sequentialSteps). */
+				const fill =
+					lead.kind === "share" ? { ...w, cx: w.cx.withDispatch(sharing.filling(lead.share)) } : w
+				/** The relations whose types the members' fills cast into, each once. */
+				const relations = [
+					...new Set(fills.flatMap((f) => (f.kind === "member" ? [f.relation] : [])))
+				]
 				placed(
-					() => buildFillCarrier(fill, step.carrier, { kind: "member", node: share.node }),
+					() =>
+						buildFillCarriers(
+							fill,
+							mapNonEmpty(fills, (f) => ({
+								carrier: f.carrier,
+								source: { kind: "member", node: f.kind === "member" ? f.node : f.share.node }
+							}))
+						),
 					deps,
 					() => ({
 						kind: "carrier",
-						carrier: step.carrier.name,
+						carriers: mapNonEmpty(fills, (f) => f.carrier.name),
 						stratum: step.stratum,
-						casts: castsNothing
+						casts: isNonEmpty(relations)
+							? { kind: "member", relations, stratum: step.stratum }
+							: castsNothing
 					})
 				)
-				sharing.carry(share, {
-					kind: "carrier",
-					carrier: step.carrier.name,
-					table: step.carrier.declaration.columns,
-					columns: carrierColumns(step.carrier)
-				})
+				if (lead.kind === "share") {
+					sharing.carry(lead.share, {
+						kind: "carrier",
+						carrier: lead.carrier.name,
+						table: lead.carrier.declaration.columns,
+						columns: carrierColumns(lead.carrier)
+					})
+				}
 				break
 			}
 			case "write": {

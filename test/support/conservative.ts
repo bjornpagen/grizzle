@@ -222,7 +222,7 @@ const conservativeArtifact = (
 					step.statement,
 					{
 						kind: "carrier",
-						carrier: result.carrier,
+						carriers: result.carriers,
 						stratum: step.stratum,
 						casts: step.casts
 					},

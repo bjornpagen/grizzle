@@ -131,9 +131,8 @@ export type PlannedWrite = {
  * - `bound`, a relation parameter the ChangeSet binds to a query that a reader in another state reads (ir/write.ts
  *   BoundInput): its carrier, filled from its query first among its stratum's steps, every reader's InputSet of it
  *   reading that carrier;
- * - `fillMember`, a member's carrier, filled from its node: the facts its action writes into `relation`, cast into its
- *   columns' types;
- * - `fillShare`, the carrier of a sub-query several statements of the stratum read, filled from the share's copy;
+ * - `fill`, one statement filling carriers of the stratum from the state it is in: its `lead` (CarrierFill) and the
+ *   member carriers `riders` filled beside it, none of which reads a carrier the statement fills (`sequentialSteps`);
  * - a write action's statement;
  * - `single`, a stratum's write actions as one statement over one snapshot (see `planWrite`): each sub-query several of
  *   them read, a CTE of the statement, and each action's write, in action order, its member read inline or as a
@@ -147,18 +146,10 @@ export type PlannedWrite = {
 export type PlanStep =
 	| { readonly kind: "bound"; readonly input: BoundInput; readonly carrier: WriteCarrier }
 	| {
-			readonly kind: "fillMember"
-			readonly carrier: WriteCarrier
-			readonly node: RelNode
-			/** The relation its action writes, by declared name, whose columns type the carrier. */
-			readonly relation: StoredRelationName
+			readonly kind: "fill"
 			readonly stratum: StratumAt
-	  }
-	| {
-			readonly kind: "fillShare"
-			readonly carrier: WriteCarrier
-			readonly share: CarriedShare
-			readonly stratum: StratumAt
+			readonly lead: CarrierFill
+			readonly riders: ReadonlyArray<MemberFill>
 	  }
 	| PlannedWrite
 	| {
@@ -190,6 +181,22 @@ export type PlanStep =
 			 * into its carrier inside the statement from its insert's RETURNING (`placeReadBacks`); none for any other. */
 			readonly carries: ReadonlyArray<CarriedSide>
 	  }
+
+/** A member's carrier, filled from its node: the facts its action writes into `relation`, cast into its columns'
+ * types. */
+export interface MemberFill {
+	readonly kind: "member"
+	readonly carrier: WriteCarrier
+	readonly node: RelNode
+	/** The relation its action writes, by declared name, whose columns type the carrier. */
+	readonly relation: StoredRelationName
+}
+
+/** A carrier a fill statement fills: a member's (MemberFill), or the carrier of a sub-query several statements of the
+ * stratum read, filled from the share's copy. */
+export type CarrierFill =
+	| MemberFill
+	| { readonly kind: "share"; readonly carrier: WriteCarrier; readonly share: CarriedShare }
 
 /**
  * One side of a relation's delta carried out of the one statement that makes it whole, for the read-backs after the
@@ -580,7 +587,12 @@ const familyStepsOf = (
 		const input = { kind: "carrier", carrier, proof: unproved } as const
 		sources.set(node, { kind: "carrier", input })
 		return [
-			{ kind: "fillMember", carrier, node, relation: c.relation.name, stratum },
+			{
+				kind: "fill",
+				stratum,
+				lead: { kind: "member", carrier, node, relation: c.relation.name },
+				riders: []
+			},
 			{ kind: "check", stratum, input, check }
 		]
 	}
@@ -597,10 +609,35 @@ const familyStepsOf = (
 	}
 }
 
-/** The steps of stratum `stratum` realized one statement after another: each shared sub-query carried from the start
- * of the stratum; each described member read inline by the one statement that reads it when no earlier statement of
- * the stratum writes a relation it reads directly, and carried from the start of the stratum otherwise; then each
- * action's statements. */
+/** Whether `root` reaches a node of `carried`, a shared sub-query's copy whose carrier a statement of its stratum
+ * fills. */
+const readsCarried = (root: RelNode, carried: ReadonlySet<RelNode>): boolean => {
+	const seen = new Set<RelNode>([root])
+	const queue = [root]
+	for (const node of queue) {
+		if (carried.has(node)) {
+			return true
+		}
+		const fresh = inputsOf(node).filter((input) => !seen.has(input))
+		for (const input of fresh) {
+			seen.add(input)
+			queue.push(input)
+		}
+	}
+	return false
+}
+
+/**
+ * The steps of stratum `stratum` realized one statement after another: each shared sub-query carried from the start
+ * of the stratum; each described member carried from the start of the stratum too, but one read inline by the one
+ * statement that reads it, which no earlier statement of the stratum writes a relation it reads directly, where the
+ * stratum fills no carrier, or where the member reads a share's carrier; then each action's statements. Every carrier
+ * filled from the stratum's start is filled by its first statement, the first share's or the first member's fill, but
+ * a member's that reads a share's carrier, which follows the shares' fills: so the stratum reads its members once, in
+ * one statement, and a member that reads a fact outside every unit reads it there, where the gate decides the call
+ * once (analysis/isolation/borrows.ts gateFaults), a later statement never reading it again after another call may
+ * have made it true. Carrying a member read inline adds no statement: it rides the statement that fills the rest.
+ */
 const sequentialSteps = (
 	stratum: StratumAt,
 	drafted: ReadonlyArray<ActionDraft>,
@@ -610,18 +647,53 @@ const sequentialSteps = (
 	supply: CarrierSupply,
 	evidence: PlanEvidence
 ): ReadonlyArray<PlanStep> => {
-	const steps: Array<PlanStep> = []
-	for (const share of shares) {
-		const carrier = supply.next(
-			share.node.heading.map((c) => ({ name: c.name, type: c.type })),
-			nodeRows([share.node], "a shared sub-query")
-		)
-		steps.push({ kind: "fillShare", carrier, share, stratum })
-	}
+	const shareFills = shares.map(
+		(share): CarrierFill => ({
+			kind: "share",
+			carrier: supply.next(
+				share.node.heading.map((c) => ({ name: c.name, type: c.type })),
+				nodeRows([share.node], "a shared sub-query")
+			),
+			share
+		})
+	)
 	const carried = new Set(shares.flatMap((share) => share.copies))
 	/** The relations the statements of the actions placed so far write. */
 	const written = new Set<string>()
-	const placeAction = (draft: ActionDraft): PlacedAction => {
+	/** The family statements that run before the action at `index`, which its member's statement then reads after. */
+	const familyBefore = (index: number): ReadonlyArray<FamilyAt> =>
+		family.filter((f) => f.at <= index)
+	/** Each action's statement that may read its described member inline, by the action's index: its one statement, where
+	 * no addition of it is excepted and no earlier statement of the stratum writes a relation it reads directly. */
+	const inlineAt = drafted.map((draft): DraftStep | undefined => {
+		for (const f of familyBefore(draft.at.index)) {
+			for (const relation of familyNodeRelations(f.node)) {
+				written.add(relation)
+			}
+		}
+		const reads = draft.action.info.reads
+		const step = loneStep(draft.steps)
+		const inline =
+			reads.kind === "described" &&
+			step !== undefined &&
+			!drafted.some((d) => d.excepts.includes(draft.at.index)) &&
+			!directReads(reads.node, carried).some((r) => written.has(r))
+				? step
+				: undefined
+		if (draft.steps.some(isWriteStep)) {
+			written.add(draft.action.info.relation.name)
+		}
+		return inline
+	})
+	/** Whether the stratum fills a carrier from its start whatever its members are read by: a share's, or a member's no
+	 * statement of it may read inline. */
+	const filling =
+		isNonEmpty(shares) ||
+		drafted.some(
+			(draft, i) => draft.action.info.reads.kind === "described" && inlineAt[i] === undefined
+		)
+	const memberFills: Array<MemberFill> = []
+	const placeAction = (draft: ActionDraft, inline: DraftStep | undefined): PlacedAction => {
 		const { action } = draft
 		const reads = action.info.reads
 		if (reads.kind !== "described") {
@@ -629,37 +701,33 @@ const sequentialSteps = (
 		}
 		const relation = action.info.relation
 		const proof = memberProof(action, reads.node, evidence)
-		const step = loneStep(draft.steps)
-		if (
-			step !== undefined &&
-			!drafted.some((d) => d.excepts.includes(draft.at.index)) &&
-			!directReads(reads.node, carried).some((r) => written.has(r))
-		) {
-			return { kind: "inline", draft, step, input: { kind: "described", node: reads.node, proof } }
+		if (inline !== undefined && (!filling || readsCarried(reads.node, carried))) {
+			return {
+				kind: "inline",
+				draft,
+				step: inline,
+				input: { kind: "described", node: reads.node, proof }
+			}
 		}
 		const fields = keyFirst(relation).filter((f) =>
 			action.info.heading.some((c) => c.name === f.name)
 		)
 		const heading = action.op === "delete" ? compareHeading(fields) : factHeading(fields)
 		const carrier = supply.next(heading, nodeRows([reads.node], `a member of ${relation.name}`))
-		steps.push({ kind: "fillMember", carrier, node: reads.node, relation: relation.name, stratum })
+		memberFills.push({ kind: "member", carrier, node: reads.node, relation: relation.name })
 		return { kind: "reread", draft, input: { kind: "carrier", carrier, proof } }
 	}
-	/** The family statements that run before the action at `index`, which its member's statement then reads after. */
-	const familyBefore = (index: number): ReadonlyArray<FamilyAt> =>
-		family.filter((f) => f.at <= index)
-	const placed = drafted.map((draft) => {
-		for (const f of familyBefore(draft.at.index)) {
-			for (const relation of familyNodeRelations(f.node)) {
-				written.add(relation)
-			}
+	const placed = drafted.map((draft, i) => placeAction(draft, inlineAt[i]))
+	const steps: Array<PlanStep> = []
+	const [lead, ...after] = [...shareFills, ...memberFills]
+	if (lead !== undefined) {
+		const rides = (f: CarrierFill): f is MemberFill =>
+			f.kind === "member" && !readsCarried(f.node, carried)
+		steps.push({ kind: "fill", stratum, lead, riders: after.filter(rides) })
+		for (const f of after.filter((f) => !rides(f))) {
+			steps.push({ kind: "fill", stratum, lead: f, riders: [] })
 		}
-		const p = placeAction(draft)
-		if (draft.steps.some(isWriteStep)) {
-			written.add(draft.action.info.relation.name)
-		}
-		return p
-	})
+	}
 	const familyPlaced = new Set<FamilyAt>()
 	const familySteps = (upTo: number): ReadonlyArray<PlanStep> =>
 		family.flatMap((f): ReadonlyArray<PlanStep> => {
@@ -705,8 +773,7 @@ const stepWrites = (step: PlanStep): ReadonlyArray<string> => {
 		case "family":
 			return familyNodeRelations(step.node)
 		case "bound":
-		case "fillMember":
-		case "fillShare":
+		case "fill":
 		case "check":
 		case "readBack":
 			return []
@@ -844,8 +911,7 @@ const stepSides = (step: PlanStep): ReadonlyArray<SideWrite> => {
 				}))
 			)
 		case "bound":
-		case "fillMember":
-		case "fillShare":
+		case "fill":
 		case "check":
 		case "readBack":
 			return []

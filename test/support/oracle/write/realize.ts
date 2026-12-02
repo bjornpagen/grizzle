@@ -29,7 +29,8 @@ import type { EmittedSql } from "#compiler/sql/ast.ts"
 import { emitText, costChosen } from "#compiler/sql/emit.ts"
 import { emptyNameMap, freshNames } from "#compiler/sql/naming.ts"
 import {
-	buildFillCarrier,
+	buildFillCarriers,
+	type CarrierSource,
 	type CarrierDeclaring,
 	carrierField,
 	carrierRows,
@@ -181,14 +182,14 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 	const steps: Array<ConservativeStep> = []
 	const carry = (
 		carrier: WriteCarrier,
-		source: Parameters<typeof buildFillCarrier>[2],
+		source: CarrierSource,
 		stratum: StratumAt | undefined,
 		casts: CarrierCasts
 	) => {
 		steps.push(
 			Object.freeze({
 				kind: "carrier",
-				statement: buildFillCarrier(w, carrier, source),
+				statement: buildFillCarriers(w, [{ carrier, source }]),
 				stratum,
 				casts
 			})
@@ -254,7 +255,7 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 				const carrier = supply.next(heading, nodeRows([reads.node], "a member"))
 				carry(carrier, { kind: "member", node: reads.node }, s, {
 					kind: "member",
-					relation: info.relation.name,
+					relations: [info.relation.name],
 					stratum: s
 				})
 				const input: RereadInput = { kind: "carrier", carrier, proof: unproved }
@@ -385,7 +386,7 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 						ast,
 						sql: emitText(ast, emptyNameMap, costChosen),
 						params: [],
-						result: Object.freeze({ kind: "carrier" as const, carrier: carrier.name }),
+						result: Object.freeze({ kind: "carrier" as const, carriers: [carrier.name] as const }),
 						needs: always
 					}),
 					stratum: undefined,

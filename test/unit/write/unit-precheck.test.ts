@@ -49,7 +49,7 @@ export const aClaimsCheckedUnitDeleteFedByAQueryReadsTheOneEvaluationItsPrecheck
 				const program = succeeded(
 					compileWrite(world.checked, descOf(closing(source)), world.options)
 				)
-				const fills = Arr.filter(program.plan.steps, (step) => step.kind === "fillMember")
+				const fills = Arr.filter(program.plan.steps, (step) => step.kind === "fill")
 				assert.equal(fills.length, 1, `${source}: the precheck fills one carrier`)
 				const units = Arr.flatMap(program.placements, (placement) =>
 					placement.node.kind === "unit" ? placement.node.units : []

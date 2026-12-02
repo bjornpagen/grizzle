@@ -229,7 +229,7 @@ const fillOf = (staged: StagedSlot): UnboundStatement => {
 		kind: "unbound",
 		step: Object.freeze({
 			kind: "carrier",
-			carrier: carrier.name,
+			carriers: [carrier.name] as const,
 			stratum: undefined,
 			casts: castsNothing
 		}),
@@ -245,7 +245,7 @@ const fillOf = (staged: StagedSlot): UnboundStatement => {
 					part: { kind: "column", index }
 				}))
 			),
-			heading: resultHeading({ kind: "carrier", carrier: carrier.name }),
+			heading: resultHeading({ kind: "carrier", carriers: [carrier.name] }),
 			role: "carrier",
 			dependsOn: []
 		}),

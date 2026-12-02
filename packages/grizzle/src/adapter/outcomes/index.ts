@@ -148,7 +148,7 @@ const statementAt = (origin: FailureOrigin): StatementAt => {
 			return { kind: "precheck", stratum: step.stratum, entry: step.entry }
 		case "carrier":
 			return step.casts.kind === "member"
-				? { kind: "write", stratum: step.casts.stratum, relations: [step.casts.relation] }
+				? { kind: "write", stratum: step.casts.stratum, relations: step.casts.relations }
 				: unstated
 		case "readBack":
 		case "borrow":
@@ -171,7 +171,7 @@ const stepText = (step: WriteStep): string => {
 				", "
 			)}`
 		case "carrier":
-			return `the fill of carrier ${step.carrier}`
+			return `the fill of carriers ${Arr.join(step.carriers, ", ")}`
 		case "readBack":
 			return `read-back ${step.name}`
 		case "borrow":

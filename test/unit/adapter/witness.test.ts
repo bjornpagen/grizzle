@@ -340,7 +340,7 @@ export const aServerErrorAtAWriteMeansWhatTheClassificationRulesSayOfTheFieldsGr
 											? {
 													kind: "write",
 													stratum: origin.step.casts.stratum,
-													relations: [origin.step.casts.relation]
+													relations: origin.step.casts.relations
 												}
 											: origin.step.kind === "check"
 												? {

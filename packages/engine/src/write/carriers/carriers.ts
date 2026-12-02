@@ -357,7 +357,7 @@ export const carrierColumnDef = (column: string, type: TypeRef): ColumnDef =>
  * which shows exactly the entry's rows. A relation's carriers hold its fields in heading order, so every operand's
  * columns follow the filled carrier's position by position.
  */
-type CarrierSource =
+export type CarrierSource =
 	| { readonly kind: "member"; readonly node: RelNode }
 	| { readonly kind: "relation"; readonly relation: RelationInfo; readonly names: PhysicalNames }
 	| {
@@ -494,25 +494,54 @@ const fillQuery = (w: WriteContext, carrier: WriteCarrier, source: CarrierSource
 	}
 }
 
+/** A carrier and what fills it (buildFillCarriers). */
+export interface CarrierFilling {
+	readonly carrier: WriteCarrier
+	readonly source: CarrierSource
+}
+
 /**
- * The statement filling `carrier` from `source` (`carrierStash`), a statement of its own in the write's flight, first
- * among the statements that read it: its one row carries nothing to decode.
+ * The statement filling each of `fills` from its source (`carrierStash`), a statement of its own in the write's flight,
+ * first among the statements that read them, none of its sources reading a carrier it fills: one carrier's stash, or
+ * several stashes each a derived table of the one row it aggregates into, crossed, so the statement's one row is every
+ * stash's and each is evaluated, whatever rows its source holds. Its one row carries nothing to decode.
  */
-export const buildFillCarrier = (
+export const buildFillCarriers = (
 	w: StatementWriting<EmittedSql>,
-	carrier: WriteCarrier,
-	source: CarrierSource
+	fills: NonEmptyReadonlyArray<CarrierFilling>
 ): WriteStatement<CarrierResult> =>
 	buildStatement(w, ownBuild, (supply) => {
 		const origin = { kind: "internal", purpose: "carrier fill" } as const
-		const rows = fillQuery(w, carrier, source)
-		return {
-			ast: carrierStash(carrier, rows, {
+		const stash = ({ carrier, source }: CarrierFilling): Select => {
+			const rows = fillQuery(w, carrier, source)
+			return carrierStash(carrier, rows, {
 				alias: supply.relation(origin),
 				columns: carrier.heading.map(() => supply.column(origin))
-			}),
+			})
+		}
+		const [only, ...rest] = fills
+		const crossed = (): Select => {
+			const stashes = fills.map((f) => {
+				const query = stash(f)
+				const alias = supply.relation(origin)
+				/** Its targets, one per carrier column, or the count of a carrier of no column (`carrierStash`). */
+				const width = Math.max(f.carrier.declaration.columns.length, 1)
+				const columns = Array.from({ length: width }, () => supply.column(origin))
+				return { query, alias, columns }
+			})
+			return provedSelect(
+				"oneRow",
+				stashes.flatMap(({ alias, columns }) => columns.map((c) => target(col(alias, c)))),
+				stashes.map(({ query, alias, columns }) =>
+					derived(namedQuery(query, columns), alias, false)
+				),
+				undefined
+			)
+		}
+		return {
+			ast: isNonEmpty(rest) ? crossed() : stash(only),
 			role: "carrier",
-			result: { kind: "carrier", carrier: carrier.name },
+			result: { kind: "carrier", carriers: mapNonEmpty(fills, (f) => f.carrier.name) },
 			needs: always
 		}
 	})

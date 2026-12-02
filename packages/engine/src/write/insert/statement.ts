@@ -192,7 +192,7 @@ export interface DeleteResult {
 /** A carrier's fill (write/carriers/carriers.ts carrierStash); its one row carries nothing to decode. */
 export interface CarrierResult {
 	readonly kind: "carrier"
-	readonly carrier: string
+	readonly carriers: NonEmptyReadonlyArray<string>
 }
 
 /** A query entry's check of the facts an addition is about to write: no rows, or the

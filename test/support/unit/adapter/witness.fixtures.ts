@@ -546,9 +546,9 @@ export const originOf = (
 			return statement(
 				{
 					kind: "carrier",
-					carrier: "Carrier",
+					carriers: ["Carrier"],
 					stratum: firstStratum,
-					casts: { kind: "member", relation: first, stratum: firstStratum }
+					casts: { kind: "member", relations: [first], stratum: firstStratum }
 				},
 				[first]
 			)

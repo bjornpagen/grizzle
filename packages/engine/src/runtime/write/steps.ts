@@ -23,12 +23,17 @@ export const removedTag = (result: DeleteResult): RemovedTag =>
 	result.mode === "exact" ? "delete" : "displaced"
 
 /**
- * What a carrier's statement casts into a stored relation's types: an action's member, which its fill writes into a
- * carrier typed by the action's relation's columns, so the fill casts the facts the action writes, a domain's CHECK
- * among the casts; nothing for a shared sub-query's fill, a bound input's, a snapshot or a delta.
+ * What a carrier's statement casts into stored relations' types: its actions' members', each of which it writes into a
+ * carrier typed by its action's relation's columns, so the fill casts the facts the actions write, a domain's CHECK
+ * among the casts, by the relations, each once; nothing for a statement filling no member's carrier: a shared
+ * sub-query's fill alone, a bound input's, a snapshot or a delta.
  */
 export type CarrierCasts =
-	| { readonly kind: "member"; readonly relation: StoredRelationName; readonly stratum: StratumAt }
+	| {
+			readonly kind: "member"
+			readonly relations: NonEmptyReadonlyArray<StoredRelationName>
+			readonly stratum: StratumAt
+	  }
 	| { readonly kind: "none" }
 
 export type WriteStep =
@@ -47,11 +52,12 @@ export type WriteStep =
 	  }
 	| {
 			/**
-			 * A carrier's fill (write/carriers/carriers.ts carrierStash): the transaction-local settings its columns
-			 * travel in, written to its rows. No step makes or empties a carrier: a setting is the transaction's own.
+			 * A fill of carriers (write/carriers/carriers.ts buildFillCarriers), by their names: the transaction-local
+			 * settings their columns travel in, written to their rows. No step makes or empties a carrier: a setting is
+			 * the transaction's own.
 			 */
 			readonly kind: "carrier"
-			readonly carrier: string
+			readonly carriers: NonEmptyReadonlyArray<string>
 			/** Its stratum, none for a carrier around the strata. */
 			readonly stratum: StratumAt | undefined
 			/** What its statement casts into a stored relation's types (CarrierCasts). */
