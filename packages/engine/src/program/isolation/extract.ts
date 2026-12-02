@@ -493,12 +493,21 @@ interface WalkProbe<Core extends SiteCore> {
 type Reader = "role" | "owner"
 
 /**
+ * A place that reads a relation its statement may write as the statement's arbitration of it (ReadFact `mode`), by the
+ * Reader of the place that opened it (`reader`: the role's, in its statement; the owner's, inside a world function's
+ * body) and how (`mode`): `probe`, an EXISTS's or an insert's probe at its key (sql/ast.ts ProbeBy `arbiter`), a scan at
+ * the statement's snapshot; `arbiter`, a MERGE's NOT MATCHED, which meets the row its insert conflicts with.
+ */
+interface Probing {
+	readonly reader: Reader
+	readonly mode: "probe" | "arbiter"
+}
+
+/**
  * Where an expression or a source stands: the polarity its reads reach the statement with, whether a count or an
- * aggregate stands over them, whose probe it is a source of the core of, an EXISTS's or an insert's arbitration probe
- * (sql/ast.ts ProbeBy `arbiter`), by the Reader of the place that opened it (`probe`: the role's, in its statement; the
- * owner's, inside a world function's body; none outside every probe, a view's definition and a policy's predicate
- * among them), which every FROM source of a probed core carries, a derived table's own FROM sources too, whose rows
- * are the core's, whether an expression is a
+ * aggregate stands over them, whose probe it is a source of the core of (Probing), which every FROM source of a probed
+ * core carries, a derived table's own FROM sources too, whose rows are the core's, none outside every probe, a view's
+ * definition and a policy's predicate among them, whether an expression is a
  * condition of its core (WHERE, ON or HAVING, through AND, OR, NOT and IS TRUE), the names and CTEs it sees, whose
  * privileges its reads run under (Reader), the probes of its body it stands beneath, and the innermost core of its body
  * it stands in, its body's arrival (`Top`) outside every core.
@@ -506,7 +515,7 @@ type Reader = "role" | "owner"
 interface Context<Top extends Arrival = Arrival> {
 	readonly polarity: Polarity
 	readonly counted: boolean
-	readonly probe: Reader | undefined
+	readonly probe: Probing | undefined
 	readonly condition: boolean
 	readonly scope: Scope
 	readonly ctes: Ctes
@@ -2326,7 +2335,7 @@ export class Walk<Top extends Arrival> {
 							? this.#entering(here, {
 									...here,
 									polarity: flipped(here.polarity),
-									probe: here.reader
+									probe: { reader: here.reader, mode: "arbiter" }
 								})
 							: here,
 					conditions: targetConditions(w, on).map((expr) => ({ expr, scope })),
@@ -2563,7 +2572,9 @@ export class Walk<Top extends Arrival> {
 					source.inner,
 					source.by.columns,
 					source.filter,
-					source.by.kind === "arbiter" ? { ...here, probe: here.reader } : here
+					source.by.kind === "arbiter"
+						? { ...here, probe: { reader: here.reader, mode: "probe" } }
+						: here
 				)
 			case "cte":
 			case "enclosing": {
@@ -2618,7 +2629,7 @@ export class Walk<Top extends Arrival> {
 	#carrierRead(source: FromSource, here: Context<Top>): void {
 		const carrier = readCarrier(source)
 		if (carrier !== undefined) {
-			this.carriers.push({ carrier, mode: modeOf(here, false), feeds: this.#feeds() })
+			this.carriers.push({ carrier, mode: modeOf(here, undefined), feeds: this.#feeds() })
 		}
 	}
 
@@ -2763,7 +2774,11 @@ export class Walk<Top extends Arrival> {
 		if (e.kind === "exists") {
 			this.query(
 				e.query,
-				this.#entering(c, { ...c, probe: c.reader, polarity: predicate(c, e.not) })
+				this.#entering(c, {
+					...c,
+					probe: { reader: c.reader, mode: "probe" },
+					polarity: predicate(c, e.not)
+				})
 			)
 		}
 		if (e.kind === "subquery" || e.kind === "array") {
@@ -3495,13 +3510,20 @@ const levelPreorder = (e: Expr): ReadonlyArray<Expr> => {
 	return out
 }
 
-/** A read's base mode: its mode were every probe above it a function of positive reads, an arbitration or positive. */
-const baseOf = (arbiter: boolean): ReadFact["mode"] => (arbiter ? "arbiter" : "positive")
+/**
+ * A read's base mode: its mode were every probe above it a function of positive reads, its arbitration's (Probing
+ * `mode`) where it is one, else positive.
+ */
+const baseOf = (arbitration: Probing["mode"] | undefined): ReadFact["mode"] =>
+	arbitration ?? "positive"
 
-/** A read's mode: an arbitration, a probe of a table its statement writes; else by its polarity and its count. */
-const modeOf = (c: Context, arbiter: boolean): ReadFact["mode"] => {
-	if (arbiter) {
-		return "arbiter"
+/**
+ * A read's mode: its arbitration's, where it probes a table its statement writes (Probing `mode`); else by its polarity
+ * and its count.
+ */
+const modeOf = (c: Context, arbitration: Probing["mode"] | undefined): ReadFact["mode"] => {
+	if (arbitration !== undefined) {
+		return arbitration
 	}
 	if (c.polarity !== "positive") {
 		return "negated"
@@ -4013,18 +4035,20 @@ const statementFacts = (
 			}
 		}
 		const rel = relation(f.table)
-		const arbiter =
-			f.context.probe === "role" &&
+		const arbitration =
+			f.context.probe?.reader === "role" &&
 			written.has(rel) &&
 			agreesWithProposals(rel, fields(body, rel, boundAt(f), true))
+				? f.context.probe.mode
+				: undefined
 		return {
 			read: {
 				relation: rel,
-				mode: modeOf(f.context, arbiter),
-				base: baseOf(arbiter),
+				mode: modeOf(f.context, arbitration),
+				base: baseOf(arbitration),
 				probes: f.context.probes,
 				own: false,
-				group: boundGroup(fields(body, rel, boundAt(f), arbiter)),
+				group: boundGroup(fields(body, rel, boundAt(f), arbitration !== undefined)),
 				columns: readColumns(rel, f)
 			},
 			feeds: f.feeds
@@ -4267,11 +4291,12 @@ const probeAt = <Core extends SiteCore>(
  * The facts of one change member's flight (analysis/isolation/facts.ts MemberFacts), read from its statements in the
  * order they run: what each writes, with the reads each written row is positively joined with, and what each reads.
  *
- * - A read's mode: `arbiter` for a table an EXISTS of the statement's own text probes that its statement writes, an ON
- *   CONFLICT and a MERGE's NOT MATCHED; else `negated` where its rows reach the statement by their absence (NOT
- *   EXISTS, NOT IN, EXCEPT's later arms, NOT) or either way (a predicate in a value or a branch, a NOT MATCHED BY
- *   SOURCE's source, a schema function no names clear); else `counted` beneath a scalar or ARRAY subquery or a core that
- *   counts; else `positive`.
+ * - A read's mode: `probe` for a table an EXISTS of the statement's own text, or an insert's probe at its key, probes
+ *   that its statement writes, at no field bound otherwise than its INSERTs propose there; `arbiter` for an ON
+ *   CONFLICT, an INSERT's own arbitration and a MERGE's NOT MATCHED; else `negated` where its rows reach the
+ *   statement by their absence (NOT EXISTS, NOT IN, EXCEPT's later arms, NOT) or either way (a predicate in a value or
+ *   a branch, a NOT MATCHED BY SOURCE's source, a schema function no names clear); else `counted` beneath a scalar or
+ *   ARRAY subquery or a core that counts; else `positive`.
  * - A write's read of a stored table driven by its rows (a `probe` source) is a read of that table under its own
  *   conditions alone, each probed column equal to its value and the filter's conjuncts, read where it stands: a probe
  *   is a source every row of its core comes through.

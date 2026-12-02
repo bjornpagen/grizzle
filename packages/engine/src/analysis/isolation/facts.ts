@@ -220,12 +220,13 @@ export interface FillFact extends Joined {
  *
  * - `mode`: `positive` where the rows it finds feed the statement, `negated` where their absence does (an anti-join,
  *   NOT EXISTS, r.not) or may (a value or a branch that reads both), `counted` where their number or an aggregate over
- *   them does, and `arbiter` where it is the arbitration of a relation the statement writes (an EXISTS or NOT EXISTS
- *   probe of it, an INSERT's ON CONFLICT, one per object an ON CONFLICT with no target arbitrates, or a MERGE's NOT
- *   MATCHED), which PostgreSQL's unique check decides whatever the call read when its group binds a whole declared key,
- *   or the read, by a later statement of the call, of the row such an arbitration met by DO NOTHING, for a row the
- *   INSERT proposed and did not insert, which is committed once the INSERT returns, since it waits for a conflicting
- *   writer in progress, so every later statement's snapshot sees it;
+ *   them does, `probe` where it is a probe of a relation the statement writes at no field bound otherwise than the
+ *   statement's INSERTs propose there (an EXISTS or NOT EXISTS of the statement's own text, or an insert's probe at its
+ *   key, sql/ast.ts ProbeBy `arbiter`), a scan at the statement's snapshot whose every row is committed before it or
+ *   the call's own, and `arbiter` where it is the arbitration of a relation the statement writes (an INSERT's ON
+ *   CONFLICT, one per object an ON CONFLICT with no target arbitrates, or a MERGE's NOT MATCHED), which meets a row
+ *   whatever the snapshot sees, waiting for a conflicting writer in progress. PostgreSQL's unique check decides either
+ *   (core/certificate.ts arbitrating) whatever the call read when its group binds a whole declared key;
  * - `own`: whether the read can see only rows the call's own earlier statements wrote;
  * - `group`: the group it binds (ReadGroup), or none where it reads the relation otherwise;
  * - `columns`: the columns of its relation its statement names of the rows it finds, each a field by its name and a law

@@ -169,9 +169,9 @@ export const aCarriersFillIsFedByItsCoresReadsAndALaterWriteComesThroughTheCarri
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
 				original:
-					"\t\t\tthis.carriers.push({ carrier, mode: modeOf(here, false), feeds: this.#feeds() })\n",
+					"\t\t\tthis.carriers.push({ carrier, mode: modeOf(here, undefined), feeds: this.#feeds() })\n",
 				replacement:
-					"\t\t\tthis.carriers.push({ carrier, mode: modeOf(here, false), feeds: [] })\n",
+					"\t\t\tthis.carriers.push({ carrier, mode: modeOf(here, undefined), feeds: [] })\n",
 				why: "A carrier's read feeds no write: a write whose rows come only through a carrier comes through nothing, and metis's admitStudent's puts after the gate's fact are refused as unowned (lane GATE-PUT)."
 			},
 			{

@@ -40,8 +40,9 @@
  *   holding the unit's key of every row it reads (determinedSite, `learned`). A read of a family's members at its group, binding the
  *   owner's unit key there (ownerPlaces), is held under the owner's unit shared, whatever unit the members sit in:
  *   every write of a member at a group writes its owner there, under the owner's unit borrowed exclusively. A
- *   read of the call's own rows, of a relation no role writes, an arbitration and a read of a row an arbitration
- *   fixed are sealed (seals.ts ReadSeal). Outside every unit, a whole-key read of an insert-only relation, positive
+ *   read of the call's own rows, of a relation no role writes, an arbitration, a read of a row an arbitration
+ *   fixed and a read of the row a containment fixes at a key the row another read finds carries (containedSeal) are
+ *   sealed (seals.ts ReadSeal). Outside every unit, a whole-key read of an insert-only relation, positive
  *   or counted, and a positive read of a family's counted members are immutable facts, gated (below), their keys bound
  *   to values the call holds once before its first snapshot: parameters, context fields, constants, or the fields of a
  *   learned lookup's row (factSeal). A count at a whole key counts one row at most, which is there or not and never
@@ -115,7 +116,9 @@ import {
 import {
 	bodyAt,
 	breaksAt,
+	containedColumns,
 	type Fed,
+	fixedKey,
 	keyIn,
 	madeBy,
 	type Made,
@@ -151,7 +154,7 @@ import type {
 	SweepFacts,
 	WrittenBy
 } from "#compiler/core/certificate.ts"
-import { sameLock } from "#compiler/core/certificate.ts"
+import { arbitrating, sameLock } from "#compiler/core/certificate.ts"
 import { CompileError } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
@@ -682,17 +685,24 @@ interface Reach {
 	readonly use: (reads: ReadonlyArray<ReadFact>, use: number) => ReadonlyArray<ReadFact> | undefined
 	/** The reads of the member's statement at `place` itself, the body a `placed` binding's fields stand in. */
 	readonly statement: (place: number) => ReadonlyArray<ReadFact> | undefined
+	/** The member's statements before the one whose body, its own or a query CTE instance's, reads `reads`; none for a
+	 * body of no statement of the member. */
+	readonly before: (reads: ReadonlyArray<ReadFact>) => ReadonlyArray<StatementFacts> | undefined
 }
 
 /** The bodies of a member's statements, each by its reads (Reach). */
 const reachOf = (member: MemberFacts): Reach => {
 	const bodies = new Map<
 		ReadonlyArray<ReadFact>,
-		{ readonly uses: ReadonlyArray<CteUse>; readonly statement: StatementFacts }
+		{
+			readonly uses: ReadonlyArray<CteUse>
+			readonly statement: StatementFacts
+			readonly place: number
+		}
 	>()
-	for (const statement of member.statements) {
+	for (const [place, statement] of member.statements.entries()) {
 		for (const body of [statement, ...statement.ctes]) {
-			bodies.getOrInsert(body.reads, { uses: body.uses, statement })
+			bodies.getOrInsert(body.reads, { uses: body.uses, statement, place })
 		}
 	}
 	return {
@@ -701,7 +711,11 @@ const reachOf = (member: MemberFacts): Reach => {
 			const cte = body?.uses[use]?.cte
 			return body === undefined || cte === undefined ? undefined : body.statement.ctes[cte]?.reads
 		},
-		statement: (place) => member.statements[place]?.reads
+		statement: (place) => member.statements[place]?.reads,
+		before: (reads) => {
+			const body = bodies.get(reads)
+			return body === undefined ? undefined : member.statements.slice(0, body.place)
+		}
 	}
 }
 
@@ -860,7 +874,8 @@ const onceAt = (
  * A read outside every unit as the borrow rules seal it (seals.ts ReadSeal): its seal over the call's own values
  * (sealOf); and, where that leaves it unsealed, a point where it binds every field to one value for the call before
  * its first snapshot (onceAt), a learned lookup's field or a constant among them, and those fields hold a whole declared
- * key of an insert-only relation: its row there is an immutable fact, as at a key its parameters bind.
+ * key of an insert-only relation: its row there is an immutable fact, as at a key its parameters bind; else the row a
+ * containment fixes where the fields of the row another read finds carry such a key (containedSeal).
  */
 const factSeal = (
 	at: BorrowInstallation,
@@ -870,22 +885,86 @@ const factSeal = (
 	reads: ReadonlyArray<ReadFact>
 ): ReadSeal => {
 	const seal = sealOf(view, read)
+	if (seal.kind !== "unsealed" || arbitrating(read.mode)) {
+		return seal
+	}
 	const bound = read.group?.bound ?? []
 	const facts = at.relations.get(read.relation)
-	if (
-		seal.kind !== "unsealed" ||
-		read.mode === "arbiter" ||
+	const key =
 		at.changed.has(read.relation) ||
 		facts === undefined ||
 		!bound.every((b) => onceAt(at, reach, reads, b.by))
-	) {
-		return seal
+			? undefined
+			: keyIn(
+					facts,
+					bound.map((b) => b.field)
+				)
+	return key === undefined
+		? (containedSeal(at, reach, view, read, reads) ?? seal)
+		: { kind: "point", key }
+}
+
+/**
+ * The seal of a read no arbitration makes, of a relation T, where the rows another read of its statement finds fix it
+ * (seals.ts ReadSeal `contained`): that other read, F, of a relation A, is no arbitration, and no statement of the member
+ * before its own writes A, so every row it finds is one another call committed; some declared containment of A's fields
+ * in T's (RelationFacts `containments`) pairs, for each field of a whole declared key of insert-only T (fixedKey), the
+ * field of F's row the read binds that field to (facts.ts ReadBinding `stored`, storedRead) with that very field of T.
+ * The law held at that row's commit, its check finding T's row at the key before it, so the snapshot that holds F's row
+ * holds T's there, the one row at the key, which never changes. One containment's pairs, since two containments each
+ * fix a row of T, not one row holding both; and the field the containment carries a binding to, not another of T's.
+ * None where no such read and containment are.
+ */
+const containedSeal = (
+	at: BorrowInstallation,
+	reach: Reach,
+	view: SealView,
+	read: ReadFact,
+	reads: ReadonlyArray<ReadFact>
+): ReadSeal | undefined => {
+	const rows = new Map<
+		ReadFact,
+		{ readonly row: SiteRead; readonly carried: Array<{ field: string; column: string }> }
+	>()
+	for (const b of read.group?.bound ?? []) {
+		if (b.by.kind !== "stored") {
+			continue
+		}
+		for (const stored of b.by.at) {
+			const row = storedRead(reach, reads, stored)
+			if (row !== undefined) {
+				rows
+					.getOrInsertComputed(row.read, () => ({ row, carried: [] }))
+					.carried.push({ field: b.field, column: stored.field })
+			}
+		}
 	}
-	const key = keyIn(
-		facts,
-		bound.map((b) => b.field)
-	)
-	return key === undefined ? seal : { kind: "point", key }
+	for (const { row, carried } of rows.values()) {
+		const before = reach.before(row.reads)
+		if (
+			row.read.mode === "arbiter" ||
+			before === undefined ||
+			before.some((s) => s.writes.some((w) => w.relation === row.read.relation))
+		) {
+			continue
+		}
+		for (const c of at.relations.get(row.read.relation)?.containments ?? []) {
+			if (c.target !== read.relation) {
+				continue
+			}
+			const key = fixedKey(
+				view,
+				read.relation,
+				carried.flatMap(({ field, column }) =>
+					c.pairs.some((p) => p.left === column && p.right === field) ? [field] : []
+				)
+			)
+			if (key !== undefined) {
+				return { kind: "contained", key }
+			}
+		}
+	}
+	return undefined
 }
 
 /**
@@ -1222,6 +1301,7 @@ const determinedSite = (
 	const start = new Map<string, string>(
 		[...place.fields.map((f) => f.field), ...values.keys()].map((f) => [f, f])
 	)
+	const view = sealView(at)
 	const seen = new Set<string>()
 	let level: ReadonlyArray<{
 		readonly relation: string
@@ -1250,12 +1330,11 @@ const determinedSite = (
 				const column = one.carried.get(field)
 				return column === undefined ? [] : [{ field: column, source }]
 			})
-			const key = at.changed.has(one.relation)
-				? undefined
-				: keyIn(
-						facts,
-						held.map((h) => h.field)
-					)
+			const key = fixedKey(
+				view,
+				one.relation,
+				held.map((h) => h.field)
+			)
 			const unitColumns = columns.flatMap((c) => (c === undefined ? [] : [c]))
 			if (key !== undefined && unitColumns.length === columns.length && isNonEmpty(unitColumns)) {
 				const fields = key.flatMap((k) => held.filter((h) => h.field === k).slice(0, 1))
@@ -1264,13 +1343,7 @@ const determinedSite = (
 				}
 			}
 			for (const c of facts.containments) {
-				const carried = new Map<string, string>()
-				for (const [field, column] of one.carried) {
-					const target = c.pairs.find((p) => p.left === column)?.right
-					if (target !== undefined) {
-						carried.set(field, target)
-					}
-				}
+				const carried = containedColumns(c, one.carried)
 				if (place.fields.every((f) => carried.has(f.field))) {
 					next.push({ relation: c.target, carried })
 				}
@@ -1728,13 +1801,14 @@ interface Gathered {
 	readonly keys: Map<string, KeySite>
 }
 
-/** Whether a placed read's seal needs no borrow: the call's own rows, a relation no role writes, an arbitration, or a
- * row an arbitration fixed. */
+/** Whether a placed read's seal needs no borrow: the call's own rows, a relation no role writes, an arbitration, a
+ * row an arbitration fixed, or a row a containment fixed. */
 const sealed = (seal: ReadSeal): boolean =>
 	seal.kind === "own" ||
 	seal.kind === "unwritten" ||
 	seal.kind === "arbiter" ||
-	seal.kind === "arbitrated"
+	seal.kind === "arbitrated" ||
+	seal.kind === "contained"
 
 /** Whether a placed read is an immutable fact outside every unit: a whole-key group of an insert-only relation, read
  * positively or counted, which counts its one row at most, its presence; or a family's counted group, read positively. */
@@ -1954,7 +2028,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			(p) =>
 				p.statement === statement &&
 				p.read.relation === relation &&
-				(keyedBy === "arbiter" ? p.mode === "arbiter" : p.mode !== "arbiter")
+				(keyedBy === "arbiter") === arbitrating(p.mode)
 		)
 	/**
 	 * The key at the place `place` of the rows the insert `w` of statement `statement` makes (keyAt): each of the
@@ -2133,7 +2207,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 	 * which moves it to the group only by writing the owner there too, under the unit the call holds.
 	 */
 	const ownerArbitrated = (p: PlacedRead): boolean =>
-		p.mode === "arbiter" &&
+		arbitrating(p.mode) &&
 		(member.statements[p.statement]?.writes ?? []).some(
 			(w) =>
 				w.op === "insert" &&
@@ -2317,7 +2391,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			})
 		} else if (!foundedGroups(member, p, at)) {
 			fault(
-				p.mode === "negated" || p.mode === "counted" || p.mode === "arbiter"
+				p.mode === "negated" || p.mode === "counted" || arbitrating(p.mode)
 					? { ...site, kind: "absence", mode: p.mode }
 					: {
 							...site,

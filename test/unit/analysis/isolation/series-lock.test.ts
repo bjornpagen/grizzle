@@ -48,7 +48,7 @@ type By = ":n" | "row.c" | "nothing"
 
 /** The member's reads of S: one read, by its mode and binding, or assign's three, each binding nothing. */
 type Reads =
-	| { readonly kind: "one"; readonly mode: Exclude<ReadMode, "arbiter">; readonly by: By }
+	| { readonly kind: "one"; readonly mode: Exclude<ReadMode, "probe" | "arbiter">; readonly by: By }
 	| { readonly kind: "assign" }
 
 interface Case {
@@ -122,7 +122,7 @@ const installationOf = (series: boolean): BorrowInstallation =>
 		new Map()
 	)
 
-const readOf = (mode: Exclude<ReadMode, "arbiter">, by: By): ReadFact => ({
+const readOf = (mode: Exclude<ReadMode, "probe" | "arbiter">, by: By): ReadFact => ({
 	relation: "S",
 	mode,
 	base: mode,

@@ -6,6 +6,7 @@
 import { sameMembers, sameOrder } from "@bjornpagen/grizzle-text/base/array"
 import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { TupleSet } from "@bjornpagen/grizzle-text/base/tuple-map"
+import type { FieldContainment } from "#compiler/analysis/derived/drawn.ts"
 import {
 	type BodyFacts,
 	type CteUse,
@@ -25,12 +26,14 @@ import {
 } from "#compiler/analysis/isolation/facts.ts"
 import type { Witness } from "#compiler/analysis/theory/query.ts"
 import { canonicalTextOf } from "#compiler/core/canonical.ts"
+import { arbitrating } from "#compiler/core/certificate.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
 
 /**
  * What a read of a change member is, as the borrow rules read it (analysis/isolation/borrows.ts memberBorrows):
  *
- * - `arbiter`: grizzle's own key arbitration of a relation the statement writes, binding every field of a declared key,
+ * - `arbiter`: grizzle's own key arbitration of a relation the statement writes, or its probe at the rows the statement
+ *   proposes (facts.ts ReadFact `mode` `arbiter` or `probe`, core/certificate.ts arbitrating), binding every field of a declared key,
  *   by whatever binds it, a stored row's field another read finds among them, which PostgreSQL's unique check decides
  *   whatever the call read: the index checks a proposed row against every committed and in-progress row at its key,
  *   waiting for an in-progress writer and raising 23505 once that writer commits the key (PostgreSQL 19 nbtinsert.c
@@ -56,6 +59,15 @@ import type { TablePrivilege } from "#compiler/core/privilege.ts"
  *   call's own or committed and never changes, so the read sees exactly it, filtered by its other bindings, and misses
  *   no write. A raced relation's arbitration fixes only the row at its race key, the one it met there whatever it holds
  *   at its other keys;
+ * - `contained`: a read of an insert-only relation that binds each field of a declared key (`key`) to the field of the
+ *   row another read of its statement finds (facts.ts ReadBinding `stored`) that a declared containment of that read's
+ *   relation carries into that very column (RelationFacts `containments`), whatever else it binds, where that read is
+ *   no arbitration and no earlier statement of the member writes its relation: every committed row's contained fields
+ *   are one of the target's rows', and the target's row committed before it, as the law's check read it, so wherever
+ *   the other read finds a row, its snapshot holds the one row at the key it carries, which never changes, and the read
+ *   finds exactly it, filtered by its other bindings, whatever another call writes. A row the call's own earlier
+ *   statement wrote may carry a key its deferred check has yet to find, and an arbitration's row may be an in-progress
+ *   one, so neither is such a read's;
  * - `factless`: a read of a relation the installation states no fact of, which nothing here can judge: no relation of
  *   it, or a name grizzle left unresolved;
  * - `unsealed`: any other outside read, with why; a read of one group per own row of the call among them, which
@@ -69,6 +81,7 @@ export type ReadSeal =
 	| { readonly kind: "counted"; readonly key: ReadonlyArray<string> }
 	| { readonly kind: "point"; readonly key: ReadonlyArray<string> }
 	| { readonly kind: "arbitrated"; readonly key: ReadonlyArray<string> }
+	| { readonly kind: "contained"; readonly key: ReadonlyArray<string> }
 	| { readonly kind: "factless" }
 	| { readonly kind: "unsealed"; readonly detail: string }
 
@@ -147,7 +160,7 @@ export const sealOf = (at: SealView, read: ReadFact): ReadSeal => {
 	if (at.writers.unwritten(read.relation)) {
 		return { kind: "unwritten" }
 	}
-	if (read.mode === "arbiter") {
+	if (arbitrating(read.mode)) {
 		return at.writers.insertOnly(read.relation) || at.writers.inUnit(read.relation)
 			? arbiterSeal(facts, read.group === undefined ? undefined : groupFields(read.group))
 			: {
@@ -193,6 +206,37 @@ export const keyIn = (
 	columns: ReadonlyArray<string>
 ): ReadonlyArray<string> | undefined => facts.keys.find((k) => k.every((c) => columns.includes(c)))
 
+/**
+ * A declared key of `relation` whose every column `columns` holds (keyIn), where the relation is insert-only: a read
+ * binding it reads one row at most, which no call changes once committed. None where the relation states no fact, a
+ * role updates or deletes it, or `columns` hold no whole key.
+ */
+export const fixedKey = (
+	view: SealView,
+	relation: string,
+	columns: ReadonlyArray<string>
+): ReadonlyArray<string> | undefined => {
+	const facts = view.relations.get(relation)
+	return facts === undefined || !view.writers.insertOnly(relation)
+		? undefined
+		: keyIn(facts, columns)
+}
+
+/**
+ * What a containment carries of `carried`, each field by the column of the contained relation that holds it: each
+ * field whose column the containment pairs (FieldContainment `left`), at the target's column it pairs it with.
+ */
+export const containedColumns = (
+	containment: FieldContainment,
+	carried: ReadonlyMap<string, string>
+): ReadonlyMap<string, string> =>
+	new Map(
+		[...carried].flatMap(([field, column]) => {
+			const target = containment.pairs.find((p) => p.left === column)?.right
+			return target === undefined ? [] : [[field, target] as const]
+		})
+	)
+
 /** The seal of a read by `columns` that hold no whole declared key, nor a family's counted members. */
 const unkeyed = (columns: ReadonlyArray<string>): ReadSeal => ({
 	kind: "unsealed",
@@ -224,7 +268,8 @@ const outside = (seal: ReadSeal): boolean =>
 	seal.kind !== "arbiter" &&
 	seal.kind !== "own" &&
 	seal.kind !== "unwritten" &&
-	seal.kind !== "arbitrated"
+	seal.kind !== "arbitrated" &&
+	seal.kind !== "contained"
 
 /**
  * One read of a member as the conditions read it: its statement's place in the member's flight, its body and its place
@@ -876,7 +921,7 @@ const placementsOf = (
 		for (const { read, seal } of seals) {
 			const group = callGroup(read)
 			if (
-				read.mode === "arbiter" &&
+				arbitrating(read.mode) &&
 				seal.kind === "arbiter" &&
 				s.writes.some((w) => w.relation === read.relation && w.op === "insert") &&
 				group?.rows === "one" &&

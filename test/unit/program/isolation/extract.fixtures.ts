@@ -1795,7 +1795,10 @@ export const buildStatement = (s: StatementSpec): SqlStatement => {
 	}
 }
 
-type Mode = "positive" | "negated" | "counted" | "arbiter"
+type Mode = "positive" | "negated" | "counted" | "probe" | "arbiter"
+
+/** A probe's mode, by what opened it: an EXISTS's, a scan at the statement's snapshot; a MERGE's NOT MATCHED, an arbitration. */
+type Probing = "probe" | "arbiter"
 
 type Polarity = "positive" | "negated" | "both"
 
@@ -1885,12 +1888,13 @@ const callRows = (
 		: undefined
 }
 
-/** Where a read stands: its polarity, whether a count stands over it, whether it is a probe's, the writes its rows
- * feed, the own sources' aliases it sees, the probes above it, and the innermost core it stands in. */
+/** Where a read stands: its polarity, whether a count stands over it, the probe it is a source of (Probing), none
+ * outside every probe, the writes its rows feed, the own sources' aliases it sees, the probes above it, and the
+ * innermost core it stands in. */
 interface Place {
 	readonly polarity: Polarity
 	readonly counted: boolean
-	readonly probe: boolean
+	readonly probe: Probing | undefined
 	readonly feeds: ReadonlyArray<number>
 	readonly scope: ReadonlyArray<string>
 	readonly probes: ReadonlyArray<number>
@@ -1900,7 +1904,7 @@ interface Place {
 const topPlace: Place = {
 	polarity: "positive",
 	counted: false,
-	probe: false,
+	probe: undefined,
 	feeds: [],
 	scope: [],
 	probes: [],
@@ -1915,6 +1919,7 @@ export type Shape =
 	| "a positive read"
 	| "a negated read"
 	| "a counted read"
+	| "a probe read"
 	| "an arbiter read"
 	| "a read either way"
 	| "a read no relation names"
@@ -2239,8 +2244,8 @@ class Expect {
 	}
 
 	mode(place: Place, relation: string, probeable: boolean): Mode {
-		if (probeable && place.probe && this.written.has(relation)) {
-			return "arbiter"
+		if (probeable && place.probe !== undefined && this.written.has(relation)) {
+			return place.probe
 		}
 		if (place.polarity !== "positive") {
 			return "negated"
@@ -2254,8 +2259,8 @@ class Expect {
 			Str.startsWith(prefix)(fact.relation)
 		)
 			? "negated"
-			: fact.mode === "arbiter"
-				? "arbiter"
+			: fact.mode === "arbiter" || fact.mode === "probe"
+				? fact.mode
 				: "positive"
 		this.based.push(`${readKey(fact)}|${base}|${place.probes.length}`)
 		this.shapes.add(
@@ -2265,7 +2270,9 @@ class Expect {
 					? "a negated read"
 					: fact.mode === "counted"
 						? "a counted read"
-						: "an arbiter read"
+						: fact.mode === "probe"
+							? "a probe read"
+							: "an arbiter read"
 		)
 		if (place.polarity === "both") {
 			this.shapes.add("a read either way")
@@ -2400,10 +2407,11 @@ class Expect {
 			})
 		const probed = this.mode(place, relation, true)
 		const mode =
-			probed === "arbiter" && !this.agreesWithProposals(relation, fieldsAs(true))
+			(probed === "probe" || probed === "arbiter") &&
+			!this.agreesWithProposals(relation, fieldsAs(true))
 				? this.mode(place, relation, false)
 				: probed
-		const fields = fieldsAs(mode === "arbiter")
+		const fields = fieldsAs(mode === "probe" || mode === "arbiter")
 		const sorted = Arr.sort(
 			fields,
 			Order.mapInput(Order.String, (b: { readonly field: string }) => b.field)
@@ -2548,7 +2556,7 @@ class Expect {
 		const owns = ownAliases(sources)
 		const tables = Arr.flatMap(sources, (s) => (s.kind === "table" ? [s.alias] : []))
 		const within = [...place.scope, ...owns]
-		const beneath: Place = { ...here, probe: false }
+		const beneath: Place = { ...here, probe: undefined }
 		const limited = new Set(
 			Arr.flatMap(sources, (s) =>
 				s.kind === "table" && (s.form === "limited" || s.form === "stacked") ? [s.alias] : []
@@ -2783,7 +2791,7 @@ class Expect {
 				this.query(
 					p.query,
 					`${path}p`,
-					this.enter(value, { ...value, probe: true, polarity: "both" }),
+					this.enter(value, { ...value, probe: "probe", polarity: "both" }),
 					env
 				)
 				break
@@ -2849,7 +2857,7 @@ class Expect {
 					`${path}q`,
 					this.enter(place, {
 						...place,
-						probe: true,
+						probe: "probe",
 						polarity: f.not ? flip(place.polarity) : place.polarity
 					}),
 					env
@@ -3068,9 +3076,11 @@ class Expect {
 						if (this.written.has(relation)) {
 							this.shapes.add("a MERGE's NOT MATCHED arbiter")
 						}
-						this.table(d.rel, this.enter(place, { ...place, polarity: "negated", probe: true }), [
-							boundPair(on)
-						])
+						this.table(
+							d.rel,
+							this.enter(place, { ...place, polarity: "negated", probe: "arbiter" }),
+							[boundPair(on)]
+						)
 					} else {
 						this.table(
 							d.rel,

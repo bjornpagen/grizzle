@@ -111,6 +111,7 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 				"a positive read",
 				"a negated read",
 				"a counted read",
+				"a probe read",
 				"an arbiter read",
 				"a read either way",
 				"a read no relation names",
@@ -343,10 +344,8 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 				},
 				{
 					file: "packages/engine/src/program/isolation/extract.ts",
-					original:
-						"\t\t\t\tthis.#entering(c, { ...c, probe: c.reader, polarity: predicate(c, e.not) })\n",
-					replacement:
-						"\t\t\t\tthis.#entering(c, { ...c, probe: c.reader, polarity: predicate(c, false) })\n",
+					original: "\t\t\t\t\tpolarity: predicate(c, e.not)\n",
+					replacement: "\t\t\t\t\tpolarity: predicate(c, false)\n",
 					why: "NOT EXISTS is read as positive."
 				},
 				{
@@ -384,8 +383,10 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 				},
 				{
 					file: "packages/engine/src/analysis/isolation/seals.ts",
-					original: '\tconst bound = (read.group?.bound ?? []).filter((b) => bindingRows(b.by) !== "stored")\n',
-					replacement: '\tconst bound = (read.group?.bound ?? []).filter((b) => b.by.kind !== "stored")\n',
+					original:
+						'\tconst bound = (read.group?.bound ?? []).filter((b) => bindingRows(b.by) !== "stored")\n',
+					replacement:
+						'\tconst bound = (read.group?.bound ?? []).filter((b) => b.by.kind !== "stored")\n',
 					why: "A read's call group keeps every binding but a stored row field's, a union over one among them, so a read bound to the union of a constant and a stored row's field reads a group per own row where it binds no value of the call (the kept MERGE case)."
 				}
 			]

@@ -10,7 +10,14 @@ import type { ParamId } from "#compiler/core/ids.ts"
 import type { LiteralValue, TypeRef } from "#compiler/core/literal.ts"
 
 /** How a read reaches its statement (analysis/isolation/facts.ts ReadFact `mode`). */
-export type ReadMode = "positive" | "negated" | "counted" | "arbiter"
+export type ReadMode = "positive" | "negated" | "counted" | "probe" | "arbiter"
+
+/**
+ * Whether a read of `mode` is one PostgreSQL's unique check decides where its group binds a whole declared key: a probe,
+ * a scan at its statement's snapshot of a relation the statement inserts, at the rows its INSERTs propose, or an
+ * arbitration itself (facts.ts ReadFact `mode`).
+ */
+export const arbitrating = (mode: ReadMode): boolean => mode === "probe" || mode === "arbiter"
 
 /**
  * What a borrow locks: a declared unit (`unit`), by its name, at the keys its sites name, an advisory lock a key; the

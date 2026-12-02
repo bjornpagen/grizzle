@@ -61,7 +61,10 @@ const relationFacts = (
 })
 
 /** A containment in `target` of the same fields. */
-const onto = (target: string, fields: ReadonlyArray<string>): RelationFacts["containments"][number] => ({
+const onto = (
+	target: string,
+	fields: ReadonlyArray<string>
+): RelationFacts["containments"][number] => ({
 	target,
 	pairs: Arr.map(fields, (f) => ({ left: f, right: f }))
 })
@@ -79,7 +82,10 @@ const installationOf = (c: Case) =>
 					[onto("Assignment", c.carriesChild ? ["child", "number"] : ["number"])]
 				)
 			],
-			["Mark", relationFacts([["child", "number", "step"]], [onto("Event", ["child", "number", "step"])])]
+			[
+				"Mark",
+				relationFacts([["child", "number", "step"]], [onto("Event", ["child", "number", "step"])])
+			]
 		]),
 		[
 			new Map<string, ReadonlySet<TablePrivilege>>([
@@ -144,7 +150,14 @@ const atAssignment: ReadonlyArray<Borrow> = [
 ]
 
 const unkeyed = (read: Read): ReadonlyArray<BorrowFault> => [
-	{ kind: "key", statement: 0, relation: read, unit: "Learner", missing: ["child"], binds: ["number"] }
+	{
+		kind: "key",
+		statement: 0,
+		relation: read,
+		unit: "Learner",
+		missing: ["child"],
+		binds: ["number"]
+	}
 ]
 
 export const aReadIsKeyedWhereItsBoundFieldsDetermineTheUnitKey = property.exhaust(
@@ -158,11 +171,7 @@ export const aReadIsKeyedWhereItsBoundFieldsDetermineTheUnitKey = property.exhau
 				const proof = memberBorrows(memberOf(c.read), installationOf(c))
 				const determined = !c.updated && (c.read === "Assignment" || c.carriesChild)
 				const label = `${c.read}, Assignment ${c.updated ? "updated" : "insert-only"}, Event contained ${c.carriesChild ? "at (child, number)" : "at number"}`
-				assert.deepEqual(
-					proof.borrows,
-					determined ? atAssignment : [],
-					`${label}: the borrows`
-				)
+				assert.deepEqual(proof.borrows, determined ? atAssignment : [], `${label}: the borrows`)
 				assert.deepEqual(proof.faults, determined ? [] : unkeyed(c.read), `${label}: the faults`)
 			}),
 		oracle: {
@@ -172,14 +181,15 @@ export const aReadIsKeyedWhereItsBoundFieldsDetermineTheUnitKey = property.exhau
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\t\t\tconst key = at.changed.has(one.relation)\n\t\t\t\t? undefined\n\t\t\t\t: keyIn(",
-				replacement: "\t\t\tconst key = false\n\t\t\t\t? undefined\n\t\t\t\t: keyIn(",
-				why: "A relation a role updates determines the key too: its row at :number may move to another child while the call reads, and the updated cases are held where they must fault; the property fails."
+				file: "packages/engine/src/analysis/isolation/seals.ts",
+				original: "\treturn facts === undefined || !view.writers.insertOnly(relation)\n",
+				replacement: "\treturn facts === undefined\n",
+				why: "A relation a role updates fixes the key too (seals.ts fixedKey): its row at :number may move to another child while the call reads, and the updated cases are held where they must fault; the property fails."
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\t\t\t\tif (place.fields.every((f) => carried.has(f.field))) {\n\t\t\t\t\tnext.push({ relation: c.target, carried })\n\t\t\t\t}\n",
+				original:
+					"\t\t\t\tif (place.fields.every((f) => carried.has(f.field))) {\n\t\t\t\t\tnext.push({ relation: c.target, carried })\n\t\t\t\t}\n",
 				replacement: "",
 				why: "No containment is followed, only the read's own keys: Event and Mark fault `key` as before MAT-NODE, and the property fails."
 			},
