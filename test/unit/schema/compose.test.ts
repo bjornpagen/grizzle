@@ -8,9 +8,9 @@
  * Oracle: a model of the declarations by name, variant and level, written apart from the builder. A drawn composition is
  * levels of lists over a pool of relations of a few drawn names, each name in two variants (another heading), each
  * relation the pool's own value or a copy built again, every one keyed by its id, under the unit of its id the root
- * states (compose.fixtures.ts entity); each level states `mutable` over relations, each a pool relation
- * (some listed nowhere), one its own list holds, one a lower level's list holds, or one a lower level states. The model
- * walks the levels in order and predicts the build's first refusal, DuplicateIdentity at the later declaration with the
+ * states wherever some level lists a relation, since a unit holding none is refused (compose.fixtures.ts entity); each
+ * level states `mutable` over relations, each a pool relation (some listed nowhere), one its own list holds, one a
+ * lower level's list holds, or one a lower level states. The model walks the levels in order and predicts the build's first refusal, DuplicateIdentity at the later declaration with the
  * earlier's location, or a statement over a name no level declares. Over a composition that builds, it walks the
  * statements, each one statement however many levels state it, held at the lowest that does (own.ts
  * #collectStatements), and predicts the first that reaches below: one over a relation first declared at a level below
@@ -183,13 +183,14 @@ export const composingRelationsIntoASchemaRefusesTwoDeclarationsOfOneNameDifferi
 						lists: ReadonlyArray<ReadonlyArray<AnyRelation>>
 					): Result.Result<AnySchema | undefined, CompileError> =>
 						catchCompileError(() => {
+							const units = Arr.some(lists, Arr.isReadonlyArrayNonEmpty) ? [entity] : []
 							let below: AnySchema | undefined
 							for (const [index, [list, level]] of Arr.zip(lists, built).entries()) {
 								const statements = Arr.map(level.stated, ({ statement }) => statement)
 								const name = Arr.getUnsafe(s.levelNames, index)
 								below =
 									below === undefined
-										? schema(name, list, [entity, ...statements], [])
+										? schema(name, list, [...units, ...statements], [])
 										: schema.extend([below], name, list, statements, [])
 							}
 							return below

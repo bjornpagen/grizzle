@@ -91,7 +91,10 @@ export const statedGen = (
 		...againOf(Arr.flatMap(below, (level) => level.stated))
 	])
 
-/** The unit of a relation's id, which every relation of the pool, keyed by its id, sits in: the root states it. */
+/**
+ * The unit of a relation's id, which every relation of the pool, keyed by its id, sits in: the root states it wherever
+ * some level lists a relation, since a unit holding no relation is refused (schema/own.ts).
+ */
 export const entity = unitBuilder("Entity", { id: Id }, [])
 
 /** A relation of the name `name` in the variant `variant`: an id, and in the second variant a count beside it. */
