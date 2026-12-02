@@ -58,6 +58,7 @@ const relationFacts = (keys: ReadonlyArray<ReadonlyArray<string>>): RelationFact
 	families: [],
 	references: [],
 	inserts: { kind: "repeatable" },
+	containments: [],
 	upkept: []
 })
 

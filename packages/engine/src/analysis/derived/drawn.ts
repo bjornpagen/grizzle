@@ -18,13 +18,13 @@ import type { Owned } from "#compiler/schema/own.ts"
  */
 
 /** A containment of fields in `target`'s, field for field: each row's `left` fields are one row's `right` fields. */
-interface FieldContainment {
+export interface FieldContainment {
 	readonly target: string
 	readonly pairs: ReadonlyArray<{ readonly left: string; readonly right: string }>
 }
 
 /**
- * A schema's declared containments (declaredContainments) beside the schema they are of: what every draw of its
+ * A schema's declared containments (wholeContainments) beside the schema they are of: what every draw of its
  * definitions and every dependency its containments give read, collected once for the schema (schemaContainments,
  * held by its checked schema, analysis/schema.ts CheckedSchema `containments`), where each derived relation's and
  * each world relation's definition collected them again from every statement of the schema, O(definitions x
@@ -32,28 +32,39 @@ interface FieldContainment {
  */
 export interface SchemaContainments {
 	readonly owned: Owned
+	/** Those onto an ordinary relation, whose stored rows a draw reads. */
 	readonly declared: ReadonlyMap<string, ReadonlyArray<FieldContainment>>
+	/** Onto any relation, ordinary, derived or closed (wholeContainments): every row of the contained relation's fields
+	 * is one of the target's rows' (analysis/isolation/facts.ts RelationFacts `containments`). */
+	readonly whole: ReadonlyMap<string, ReadonlyArray<FieldContainment>>
 }
 
 /** The declared containments of `owned`, collected once (SchemaContainments). */
-export const schemaContainments = (owned: Owned): SchemaContainments => ({
-	owned,
-	declared: declaredContainments(owned)
-})
+export const schemaContainments = (owned: Owned): SchemaContainments => {
+	const whole = wholeContainments(owned)
+	return {
+		owned,
+		whole,
+		declared: new Map(
+			[...whole].flatMap(([relation, containments]) => {
+				const onto = containments.filter((c) => owned.relations[c.target]?.kind === "relation")
+				return onto.length > 0 ? [[relation, onto] as const] : []
+			})
+		)
+	}
+}
 
 /**
- * Each relation's declared containments that read every fact of it, onto an ordinary relation, field for field, by its
- * name: a side that selects reads some facts alone, and a pair that reads no field is no field's containment.
+ * Each relation's declared containments that read every fact of it, onto any relation, field for field, by its name: a
+ * side that selects reads some facts alone, and a pair that reads no field is no field's containment. A target side
+ * that selects holds its rows among the target's still.
  */
-const declaredContainments = (
+const wholeContainments = (
 	owned: Owned
 ): ReadonlyMap<string, ReadonlyArray<FieldContainment>> => {
 	const out = new Map<string, Array<FieldContainment>>()
 	for (const s of owned.statements) {
 		if (s.kind !== "contained" || s.left.selection.conjuncts.length > 0) {
-			continue
-		}
-		if (owned.relations[s.right.relation]?.kind !== "relation") {
 			continue
 		}
 		const pairs = s.pairs.flatMap((p) =>

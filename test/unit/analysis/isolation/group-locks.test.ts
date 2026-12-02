@@ -57,6 +57,7 @@ const facts = (
 	countedGroups: [],
 	families: [],
 	references,
+	containments: [],
 	inserts: { kind: "repeatable" },
 	upkept: []
 })

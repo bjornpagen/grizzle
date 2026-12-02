@@ -168,6 +168,7 @@ const facts = (
 	families: [],
 	references: [],
 	inserts: { kind: "repeatable" },
+	containments: [],
 	upkept: []
 })
 

@@ -108,16 +108,20 @@ export const castIdentity = (from: ScalarType, to: ScalarType): `cast:${Carrier}
 
 /**
  * The value an equality compares an operand at: under every cast that maps distinct values to distinct values
- * (castInjective), and under a canonical form, which gives one value of equal ones and distinct values of distinct
- * ones (ir/expr.ts canonicalIds), its operand, so an equality of the cast values is an equality of the
+ * (castInjective), a coercion into a domain or a refinement among them (`domainCast`), which only validates its value's
+ * membership and keeps the value, and under a canonical form, which gives one value of equal ones and distinct values
+ * of distinct ones (ir/expr.ts canonicalIds), its operand, so an equality of the cast values is an equality of the
  * values. An equality of a column with an expression over parameters and literals fixes the column, and of two columns
- * equates them, whatever carriers and widenings the comparison is written at, and a projection that delivers a
- * column's canonical form delivers the column.
+ * equates them, whatever carriers and widenings the comparison is written at, and a projection that delivers a column's
+ * canonical form delivers the column.
  */
 export const comparedValue = (e: ScalarExpr): ScalarExpr => {
 	const peeled = canonicalPeeled(e)
 	if (peeled.canonical) {
 		return comparedValue(peeled.term)
+	}
+	if (e.kind === "domainCast") {
+		return comparedValue(e.args[0])
 	}
 	if (e.kind !== "cast") {
 		return e

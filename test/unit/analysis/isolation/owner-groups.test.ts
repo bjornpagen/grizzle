@@ -56,6 +56,7 @@ const base = {
 	generated: [],
 	countedGroups: [],
 	inserts: { kind: "repeatable" },
+	containments: [],
 	upkept: []
 } as const
 

@@ -94,6 +94,7 @@ const facts = (c: Case, keys: ReadonlyArray<ReadonlyArray<string>>): RelationFac
 	families: [],
 	references: [],
 	inserts: { kind: "repeatable" },
+	containments: [],
 	upkept: []
 })
 

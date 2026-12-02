@@ -100,6 +100,7 @@ const facts = (law: TriggerLaw, primary: ReadonlyArray<string>): RelationFacts =
 	countedGroups: [],
 	families: [],
 	references: [],
+	containments: [],
 	inserts: { kind: "repeatable" },
 	upkept: []
 })

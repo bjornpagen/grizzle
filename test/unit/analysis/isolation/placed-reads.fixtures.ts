@@ -271,6 +271,7 @@ const relationFacts = (rel: Rel): RelationFacts => ({
 	families: [],
 	references: [],
 	inserts: { kind: "repeatable" },
+	containments: [],
 	upkept: [],
 	exclusions: []
 })

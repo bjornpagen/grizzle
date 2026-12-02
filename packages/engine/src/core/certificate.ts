@@ -176,7 +176,8 @@ export interface FaultSite {
  * - `insert`: it inserts into a relation outside every unit that some role updates or deletes, so no append there is
  *   decided by its key alone;
  * - `key`: it reads or writes a unit's rows at no key it can borrow: the unit's key fields are not all bound to the
- *   call's bindings (`missing`, the unit's fields it does not bind);
+ *   call's bindings (`missing`, the unit's fields it does not bind), nor determined by a declared key from the fields it
+ *   binds to them (`binds`, analysis/isolation/borrows.ts determinedSite);
  * - `borrow`: it reads rows another call can write, outside every unit, by no whole key of an immutable fact;
  * - `absence`: it reads the absence or a count of a relation a role inserts, outside every unit, or arbitrates no
  *   whole declared key of it (`mode`);
@@ -194,6 +195,7 @@ export type BorrowFault = FaultSite &
 				readonly kind: "key"
 				readonly unit: string
 				readonly missing: NonEmptyReadonlyArray<string>
+				readonly binds: ReadonlyArray<string>
 		  }
 		| { readonly kind: "facts" }
 		| { readonly kind: "borrow"; readonly detail: string }

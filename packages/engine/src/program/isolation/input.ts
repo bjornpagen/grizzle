@@ -249,22 +249,73 @@ const upkeptOf = (model: LawModel): ReadonlyMap<string, ReadonlyArray<string>> =
 }
 
 /**
+ * Each derived relation's proven keys by its name: every key its definition proves (ViewRead `keys`), and each key a
+ * dependency its columns hold makes of another, the dependency's determinants in place of the fields it determines,
+ * until none is new, each kept where no key found is within it: a member of a key's class, a column equal to the field
+ * it is of (ViewKey `members`), and the field the column; an alternative of a factor, its columns beside the fields
+ * given before it, and the factor's fields (ViewKey `alternatives`); and a dependency a containment gives (ViewRead
+ * `determined`). A key so found is a key of every fact the relation holds, as a declared key is, so a read binding it
+ * reads one row there: metis's SittingTest, keyed by its assignment's number, is keyed by its stage, the number cast
+ * into the ledger's key.
+ */
+const derivedKeys = (model: LawModel): ReadonlyMap<string, ReadonlyArray<ReadonlyArray<string>>> =>
+	new Map(
+		model.checked.derived.map((d) => {
+			const dependencies: ReadonlyArray<{
+				readonly by: ReadonlyArray<string>
+				readonly fields: ReadonlyArray<string>
+			}> = [
+				...d.read.keys.flatMap((k) => [
+					...k.members.flatMap((m) => [
+						{ by: [m.column], fields: [m.of] },
+						{ by: [m.of], fields: [m.column] }
+					]),
+					...k.alternatives.flatMap((a) => [
+						{ by: [...a.columns, ...a.given], fields: a.of },
+						{ by: [...a.of, ...a.given], fields: a.columns }
+					])
+				]),
+				...d.read.determined
+			]
+			const found = new Map<string, ReadonlyArray<string>>()
+			const add = (key: ReadonlyArray<string>): void => {
+				const sorted = [...new Set(key)].toSorted(compareStrings)
+				if (![...found.values()].some((k) => k.every((f) => sorted.includes(f)))) {
+					found.set(JSON.stringify(sorted), sorted)
+				}
+			}
+			for (const k of d.read.keys) {
+				add(k.fields)
+			}
+			for (const key of found.values()) {
+				for (const dep of dependencies) {
+					if (key.some((f) => dep.fields.includes(f) && !dep.by.includes(f))) {
+						add([...key.filter((f) => !dep.fields.includes(f)), ...dep.by])
+					}
+				}
+			}
+			return [d.name, [...found.values()]] as const
+		})
+	)
+
+/**
  * The facts of every relation the installation holds, by its name (analysis/isolation/facts.ts RelationFacts): each
  * relation the model's owned schema states, at every level, stored, closed and derived alike, by its declared name, and
  * each stored canonical relation of an import no declaration names (analysis/derived/canonical.ts), `__canonical_
  * <digest>`, whose table a write's upkeep keeps, a rule's witness reads by its name and a role reads through its whole
  * view (program/isolation/member-facts.ts extractNames), as a derived relation's: the laws its rule-over-query triggers
- * still discharge (`triggerLawsOver`), its declared keys, its law columns generated from a field (`generatedColumns`),
- * its primary key (`primaryKeys`), its counted groups, the families it is the member of (`familyGroups`), its
- * references, what an insertion into it meets, and the stored relations a write of it keeps (`upkeptOf`). The relation
- * half of isolationInput, which the borrow rules' installation reads too (program/isolation/borrows.ts
- * borrowInstallationOf).
+ * still discharge (`triggerLawsOver`), its declared keys and, of a derived relation, the keys its definition proves
+ * (`derivedKeys`), its law columns generated from a field (`generatedColumns`), its primary key (`primaryKeys`), its
+ * counted groups, the families it is the member of (`familyGroups`), its references, what an insertion into it meets,
+ * and the stored relations a write of it keeps (`upkeptOf`). The relation half of isolationInput, which the borrow
+ * rules' installation reads too (program/isolation/borrows.ts borrowInstallationOf).
  */
 export const relationFacts = (
 	model: LawModel,
 	triggerLawsOver: (model: LawModel, relation: string) => ReadonlyArray<TriggerLaw>
 ): ReadonlyMap<string, RelationFacts> => {
 	const keys = nativeKeys(model)
+	const proven = derivedKeys(model)
 	const exclusions = nativeExclusions(model)
 	const generated = generatedColumns(model)
 	const families = familyGroups(model)
@@ -276,13 +327,14 @@ export const relationFacts = (
 		name,
 		{
 			triggerLaws: triggerLawsOver(model, name),
-			keys: keys.get(name) ?? [],
+			keys: [...(keys.get(name) ?? []), ...(proven.get(name) ?? [])],
 			primary: primary.get(name) ?? [],
 			exclusions: exclusions.get(name) ?? [],
 			generated: generated.get(name) ?? [],
 			countedGroups: counted.get(name) ?? [],
 			families: families.get(name) ?? [],
 			references: references.get(name) ?? [],
+			containments: model.checked.containments.whole.get(name) ?? [],
 			inserts,
 			upkept: upkept.get(name) ?? []
 		}

@@ -27,7 +27,9 @@
  *   its body reads (facts.ts Binding `stored` `uses`), a positive point lookup at a whole declared key bound so, or by
  *   the columns of rows such lookups find in turn (a chain, core/certificate.ts FoundKey): of an immutable fact or a
  *   relation no role writes (`learned`), or of a unit's rows at that unit's whole key (`held`), the call borrowing that
- *   unit shared there too, before the unit the lookup keys. A read of a family's members at its group, binding the
+ *   unit shared there too, before the unit the lookup keys; or, where its bindings bind none, as the fields it binds
+ *   determine it, a whole declared key of an insert-only relation, its own or one its declared containments reach,
+ *   holding the unit's key of every row it reads (determinedSite, `learned`). A read of a family's members at its group, binding the
  *   owner's unit key there (ownerPlaces), is held under the owner's unit shared, whatever unit the members sit in:
  *   every write of a member at a group writes its owner there, under the owner's unit borrowed exclusively. A
  *   read of the call's own rows, of a relation no role writes, an arbitration and a read of a row an arbitration
@@ -377,8 +379,21 @@ export interface MemberBorrows {
 	readonly groups: ReadonlyArray<GroupRead>
 }
 
-/** A unit key as a read binds it: a place the call holds whole keys of the unit (KeySite), or the fields it leaves. */
+/**
+ * A unit key as a read binds it: a place the call holds whole keys of the unit (KeySite), or the fields it leaves
+ * (`missing`), with the fields it binds to values the call holds (`binds`, determinedSite's), which a declared key
+ * would have to determine them from.
+ */
 type KeyBinding =
+	| { readonly kind: "site"; readonly sites: NonEmptyReadonlyArray<KeySite> }
+	| {
+			readonly kind: "missing"
+			readonly fields: NonEmptyReadonlyArray<string>
+			readonly binds: ReadonlyArray<string>
+	  }
+
+/** A unit key as one choice of a read's bindings binds it (keyAt): its sites, or the fields it leaves. */
+type ChoiceKey =
 	| { readonly kind: "site"; readonly sites: NonEmptyReadonlyArray<KeySite> }
 	| { readonly kind: "missing"; readonly fields: NonEmptyReadonlyArray<string> }
 
@@ -760,6 +775,24 @@ const keyOf = (
 	site: SiteRead,
 	place: UnitPlace
 ): KeyBinding => {
+	const key = choicesKey(at, reach, site, place)
+	if (key.kind === "site") {
+		return key
+	}
+	const values = heldValues(at, reach, site, place.unit)
+	const determined = determinedSite(at, site.read.relation, values, place)
+	return determined === undefined
+		? { kind: "missing", fields: key.fields, binds: [...values.keys()].toSorted(compareStrings) }
+		: { kind: "site", sites: [determined] }
+}
+
+/** The unit key a read binds at its place through its bindings alone, every choice of a UNION member (keyOf). */
+const choicesKey = (
+	at: BorrowInstallation,
+	reach: Reach,
+	site: SiteRead,
+	place: UnitPlace
+): ChoiceKey => {
 	const arms = mapNonEmpty(place.fields, (f) => {
 		const by = fieldBinding(at, site.read, f.field) ?? sameRowBinding(at, reach, site, f.field)
 		return by?.kind === "union" ? by.members : ([by] as const)
@@ -777,6 +810,102 @@ const keyOf = (
 }
 
 /**
+ * The fields a read binds to values the call holds, each with its value (keyValue): a binding it holds before its first
+ * snapshot, or the column of a row a lookup finds at a key site of its own, none found under `unit`, the unit the read
+ * keys.
+ */
+const heldValues = (
+	at: BorrowInstallation,
+	reach: Reach,
+	site: SiteRead,
+	unit: string
+): ReadonlyMap<string, KeySource | FoundKey> => {
+	const values = new Map<string, KeySource | FoundKey>()
+	for (const b of site.read.group?.bound ?? []) {
+		const value = keyValue(at, reach, site.reads, b.by, new Set([site.read]), unit)
+		if (value !== undefined) {
+			values.set(b.field, value)
+		}
+	}
+	return values
+}
+
+/**
+ * The unit key a read's rows hold where its bindings bind none, as the fields it binds determine it through declared
+ * keys and containments (a functional dependency): of `relation`, or of a relation a chain of its declared containments
+ * reaches (facts.ts RelationFacts `containments`, a foreign key's or a law's alike), each through the fields the one
+ * before it carries, one insert-only (no role updates or deletes it), whose whole declared key the fields bound to
+ * values the call holds (`values`) are carried onto, and which holds every one of the unit's key fields at a field the
+ * chain carries it to. Every committed row's contained fields are one of the target's rows', so each row the read finds
+ * holds, through the chain, a row of that relation at the key its bound fields carry, the one row there, which no call
+ * changes once committed: its fields are the unit's key of every such row. So the read's rows lie at the key a point
+ * lookup of that relation finds (`learned`, core/certificate.ts KeySite), whatever else the read binds them by: metis's
+ * sitting facts, each contained in Assignment(child, number), read at `number` alone are Learner's rows at the child
+ * Assignment's key(number) holds. A containment that selects its contained side reads some facts alone and carries
+ * nothing. None where no chain reaches such a relation.
+ */
+const determinedSite = (
+	at: BorrowInstallation,
+	relation: string,
+	values: ReadonlyMap<string, KeySource | FoundKey>,
+	place: UnitPlace
+): LookupSite | undefined => {
+	const start = new Map<string, string>(
+		[...place.fields.map((f) => f.field), ...values.keys()].map((f) => [f, f])
+	)
+	const seen = new Set<string>()
+	let level: ReadonlyArray<{ readonly relation: string; readonly carried: ReadonlyMap<string, string> }> = [
+		{ relation, carried: start }
+	]
+	while (isNonEmpty(level)) {
+		const next: Array<{ readonly relation: string; readonly carried: ReadonlyMap<string, string> }> = []
+		for (const one of level) {
+			const state = JSON.stringify([one.relation, [...one.carried].toSorted(([a], [b]) => compareStrings(a, b))])
+			if (seen.has(state)) {
+				continue
+			}
+			seen.add(state)
+			const facts = at.relations.get(one.relation)
+			if (facts === undefined) {
+				continue
+			}
+			const columns = mapNonEmpty(place.fields, (f) => one.carried.get(f.field))
+			const held = [...values].flatMap(([field, source]) => {
+				const column = one.carried.get(field)
+				return column === undefined ? [] : [{ field: column, source }]
+			})
+			const key = at.changed.has(one.relation)
+				? undefined
+				: keyIn(
+						facts,
+						held.map((h) => h.field)
+					)
+			const unitColumns = columns.flatMap((c) => (c === undefined ? [] : [c]))
+			if (key !== undefined && unitColumns.length === columns.length && isNonEmpty(unitColumns)) {
+				const fields = key.flatMap((k) => held.filter((h) => h.field === k).slice(0, 1))
+				if (isNonEmpty(fields)) {
+					return { kind: "learned", relation: one.relation, key: fields, columns: unitColumns }
+				}
+			}
+			for (const c of facts.containments) {
+				const carried = new Map<string, string>()
+				for (const [field, column] of one.carried) {
+					const target = c.pairs.find((p) => p.left === column)?.right
+					if (target !== undefined) {
+						carried.set(field, target)
+					}
+				}
+				if (place.fields.every((f) => carried.has(f.field))) {
+					next.push({ relation: c.target, carried })
+				}
+			}
+		}
+		level = next
+	}
+	return undefined
+}
+
+/**
  * The unit key a read binds at its place where each of the place's fields is bound to `bys`, in field order, none
  * itself a union (keyOf): see there.
  */
@@ -786,7 +915,7 @@ const keyAt = (
 	site: SiteRead,
 	place: UnitPlace,
 	bys: NonEmptyReadonlyArray<FieldBinding["by"] | undefined>
-): KeyBinding => {
+): ChoiceKey => {
 	const fields = mapNonEmpty(place.fields, (f, i) => {
 		const by = bys[i]
 		const ats = by === undefined ? [] : fieldAts(at, reach, site.reads, by, new Set([site.read]))
@@ -1225,10 +1354,8 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			 */
 			for (const grouped of groupPlaces(at, w.relation)) {
 				const reads = writtenKeys(statement, w.relation, w.keyedBy)
-				const stated = reads.flatMap((p) => {
-					const key = keyOf(at, reach, siteOf(member, p), grouped)
-					return key.kind === "site" ? key.sites : []
-				})
+				const keys = reads.map((p) => keyOf(at, reach, siteOf(member, p), grouped))
+				const stated = keys.flatMap((key) => (key.kind === "site" ? key.sites : []))
 				const sites = isNonEmpty(stated)
 					? stated
 					: reads.flatMap((p) => {
@@ -1245,7 +1372,8 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 						statement,
 						relation: w.relation,
 						unit: grouped.unit,
-						missing: heldBy(grouped)
+						missing: heldBy(grouped),
+						binds: keys.find((key) => key.kind === "missing")?.binds ?? []
 					})
 				}
 			}
@@ -1284,7 +1412,8 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 					statement,
 					relation: w.relation,
 					unit: place.unit,
-					missing: first?.kind === "missing" ? first.fields : heldBy(place)
+					missing: first?.kind === "missing" ? first.fields : heldBy(place),
+					binds: first?.kind === "missing" ? first.binds : []
 				})
 				continue
 			}
@@ -1352,7 +1481,8 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 					statement: p.statement,
 					relation: p.read.relation,
 					unit: place.unit,
-					missing: key.fields
+					missing: key.fields,
+					binds: key.binds
 				})
 			}
 			continue

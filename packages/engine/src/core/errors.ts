@@ -1098,8 +1098,13 @@ const borrowFaultText = (fault: BorrowFault): string => {
 			return `${at}: an ${fault.kind === "update" ? "update" : "delete"} of a relation outside every unit, which another call can change at once: declare ${fault.relation} mutable in a unit whose key the write binds`
 		case "insert":
 			return `${at}: an insert into a relation outside every unit that a role updates or deletes, so its key alone decides no append: declare ${fault.relation} in a unit`
-		case "key":
-			return `${at}: a read or write of unit ${fault.unit}'s rows that binds no key of it, its fields ${fault.missing.join(", ")} unbound: bind them to the call's parameters, input or context`
+		case "key": {
+			const missing = fault.missing.join(", ")
+			const binds = fault.binds.join(", ")
+			return fault.binds.length === 0
+				? `${at}: a read or write of unit ${fault.unit}'s rows that binds no key of it, its fields ${missing} unbound: bind them to the call's parameters, input or context`
+				: `${at}: a read or write of unit ${fault.unit}'s rows that binds no key of it, its fields ${missing} unbound where it binds ${binds}: bind them to the call's parameters, input or context, or declare that ${binds} determine them: a key over ${binds} of an insert-only relation that holds ${missing}, ${fault.relation} itself or one a chain of its declared containments reaches`
+		}
 		case "facts":
 			return `${at}: a relation the installation states no fact of, which no borrow can be proved for: name no table or function in the ChangeSet that is no relation of the installation; where grizzle named it (a function of its own, named __), report the line to grizzle`
 		case "borrow":
