@@ -2107,7 +2107,7 @@ const keysOf = (
 	membersOf: (cs: ReadonlyArray<string>) => ReadonlyArray<KeyMember>,
 	scratch: PropsScratch
 ): ReadonlyArray<KeyProof> => {
-	const { attributes } = rest
+	const attributes = attributesOf(steps)
 	const heading = attributes.heading
 	/** Each attribute's class's representative, its first column, by position; a hidden attribute stands for itself. */
 	const representativeAt = attributes.names.map((c, p) => {
@@ -2356,6 +2356,138 @@ const rowKeys = (
 }
 
 /**
+ * The table a node's properties are worked out over (finish): its heading's columns, then each of its hidden attributes
+ * a dependency its heading determines reads, and the first of those none reads that such dependencies reach, one for
+ * each set of them reaching one; and each dependency its heading determines, in the node's order.
+ *
+ * The bound: a node's properties are worked out from its inputs' in time proportional to its own heading and keys,
+ * whatever the depth beneath it. Each parent names its input's attributes again (carried, regionProps) and its
+ * dependencies target what its input's keys reach, hidden attributes among them, so every attribute kept is a hidden
+ * attribute of every node above it: kept whole, the attributes of a node a hundred projections high are its every
+ * input's dropped columns, and each closure, key search and proof over them grows with the depth. Kept as here, a node's
+ * attributes are its heading, the hidden attributes its own dependencies read, and one for each set of them reaching
+ * one none reads, however deep its inputs (test/unit/analysis/logical/closure-cost.test.ts).
+ *
+ * What is left out is what no property can tell apart. Every closure the node's properties and its parents read starts
+ * from columns of its heading or from a determinant of one of these dependencies (determinantsOf), so it reaches only
+ * what the heading determines and fires only the dependencies the heading determines: a dependency the heading does not
+ * determine never fires, and a hidden attribute none of them reaches is never reached. A hidden attribute none of them
+ * reads is a target alone, which determines nothing: no closure fires a row by it, no copy reads its name (an equality
+ * copies its determinant's), and it is of no class, which ranges over the heading; the name a closure gives it, carried
+ * from its input, is read by its own image in a parent alone. Two such attributes the same dependencies reach are
+ * reached together, by the same dependency, in every closure: each derivation through one is the derivation through the
+ * other, each factor search reads them alike (neither leans on anything), and a parent's dependency targets both or
+ * neither. Keeping the first of them keeps every key, proof, premise, derivation and name the node and its parents
+ * state.
+ *
+ * The heading's closure is worked out over the dependencies' names, each counting its determinants not yet reached and
+ * each attribute the dependencies reading it, so the work is their determinants and targets, read once.
+ */
+const liveTable = (
+	attributes: Attributes,
+	dependencies: ReadonlyArray<Dependency>
+): { readonly attributes: Attributes; readonly dependencies: ReadonlyArray<Dependency> } => {
+	const size = attributes.names.length
+	const at = (c: string): number =>
+		defined(attributes.at.get(c), "a dependency's determinant is an attribute of its node")
+	/** Each attribute's dependencies reading it, by index, and each dependency's determinants not yet reached. */
+	const readers: Array<Array<number>> = Array.from({ length: size }, () => [])
+	const missing = new Int32Array(dependencies.length)
+	const reached = new Uint8Array(size)
+	const due: Array<number> = []
+	dependencies.forEach((d, i) => {
+		const from = new Set(d.from)
+		missing[i] = from.size
+		for (const c of from) {
+			defined(readers[at(c)], "an attribute's readers").push(i)
+		}
+		if (from.size === 0) {
+			due.push(i)
+		}
+	})
+	const queue: Array<number> = []
+	const reach = (p: number): void => {
+		if (reached[p] === 0) {
+			reached[p] = 1
+			queue.push(p)
+		}
+	}
+	for (const p of attributes.headingAt) {
+		reach(p)
+	}
+	let next = 0
+	while (next < queue.length || due.length > 0) {
+		const i = due.pop()
+		if (i !== undefined) {
+			for (const c of defined(dependencies[i], "a dependency due").to) {
+				const p = attributes.at.get(c)
+				if (p !== undefined) {
+					reach(p)
+				}
+			}
+			continue
+		}
+		const p = defined(queue[next], "an attribute reached")
+		next += 1
+		for (const r of defined(readers[p], "the dependencies reading an attribute")) {
+			const left = (missing[r] ?? 0) - 1
+			missing[r] = left
+			if (left === 0) {
+				due.push(r)
+			}
+		}
+	}
+	const live = dependencies.filter((_, i) => missing[i] === 0)
+	/** The attributes a dependency the heading determines reads, every one of them reached. */
+	const read = new Uint8Array(size)
+	for (const d of live) {
+		for (const c of d.from) {
+			read[at(c)] = 1
+		}
+	}
+	/** Each hidden attribute none of them reads, and the ones of them reaching it, by index in the node's order. */
+	const unread = new Uint8Array(size)
+	for (const h of attributes.hidden) {
+		const p = at(h)
+		unread[p] = 1 - (read[p] ?? 0)
+	}
+	const reaching: Array<Array<number> | undefined> = []
+	live.forEach((d, i) => {
+		for (const c of d.to) {
+			const p = attributes.at.get(c)
+			if (p !== undefined && unread[p] === 1) {
+				const by = (reaching[p] ??= [])
+				if (by[by.length - 1] !== i) {
+					by.push(i)
+				}
+			}
+		}
+	})
+	const reachedBy = new Set<string>()
+	const hidden = attributes.hidden.filter((h) => {
+		const p = at(h)
+		if (read[p] === 1) {
+			return true
+		}
+		const by = reaching[p]?.join(" ")
+		if (by === undefined || reachedBy.has(by)) {
+			return false
+		}
+		reachedBy.add(by)
+		return true
+	})
+	return live.length === dependencies.length && hidden.length === attributes.hidden.length
+		? { attributes, dependencies }
+		: {
+				attributes: attributesOver(
+					attributes.headingAt.map((p) => attributeAt(attributes, p)),
+					hidden
+				),
+				dependencies: live
+			}
+}
+
+/**
  * The props of `node` stating `dependencies`, its keys derived from them.
  *
  * The keys are searched over the classes' representatives (classesIn): a minimal key holds at most one column of a
@@ -2390,9 +2522,11 @@ const finish = (subject: Finished, dependencies: ReadonlyArray<Dependency>, rest
 	 * What the properties' functions (prove, whole) read: the node's rows and what its rest states, never its reading or
 	 * its rest's provenance, which read its inputs' properties, so the properties hold no input's.
 	 */
-	const { attributes, discriminant, inner } = rest
+	const { discriminant, inner } = rest
+	const live = liveTable(rest.attributes, dependencies)
+	const attributes = live.attributes
 	const heading = attributes.heading
-	const stated = rowsOf(attributes, dependencies)
+	const stated = rowsOf(attributes, live.dependencies)
 	const steps: Steps = {
 		node,
 		reading: subject.reading,

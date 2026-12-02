@@ -2071,7 +2071,7 @@ const keysOf = (
 	proofOf: (key: KeySet, reach: Reach) => KeyProof,
 	membersOf: (cs: ReadonlyArray<string>) => ReadonlyArray<KeyMember>
 ): ReadonlyArray<KeyProof> => {
-	const { attributes } = rest
+	const attributes = attributesOf(steps)
 	const heading = attributes.heading
 	/** Each attribute's class's representative, its first column, by position; a hidden attribute stands for itself. */
 	const representativeAt = attributes.names.map((c, p) => {
@@ -2318,6 +2318,51 @@ const rowKeys = (
 	return keys
 }
 
+/**
+ * The table a node's properties are worked out over: its heading's columns, each hidden attribute a dependency its
+ * heading determines reads, and the first hidden attribute none of them reads for each set of them reaching one; and
+ * those dependencies, in the node's order. What the heading determines is found by passes over the dependencies, each
+ * firing every one whose determinants are all reached, until a pass reaches nothing new.
+ */
+const liveTable = (
+	attributes: Attributes,
+	dependencies: ReadonlyArray<Dependency>
+): { readonly attributes: Attributes; readonly dependencies: ReadonlyArray<Dependency> } => {
+	const headingNames = attributes.headingAt.map((p) => attributeAt(attributes, p))
+	const reached = new Set(headingNames)
+	const fires = (d: Dependency): boolean => d.from.every((c) => reached.has(c))
+	for (let grew = true; grew; ) {
+		grew = false
+		for (const d of dependencies.filter(fires)) {
+			for (const c of d.to.filter((t) => attributes.at.has(t) && !reached.has(t))) {
+				reached.add(c)
+				grew = true
+			}
+		}
+	}
+	const live = dependencies.filter(fires)
+	const read = new Set(live.flatMap((d) => d.from))
+	const reachers = (h: string): string => live.flatMap((d, i) => (d.to.includes(h) ? [i] : [])).join(" ")
+	const kept = new Set<string>()
+	return {
+		attributes: attributesOver(
+			headingNames,
+			attributes.hidden.filter((h) => {
+				if (read.has(h)) {
+					return true
+				}
+				const by = reachers(h)
+				if (by === "" || kept.has(by)) {
+					return false
+				}
+				kept.add(by)
+				return true
+			})
+		),
+		dependencies: live
+	}
+}
+
 const finish = (subject: Finished, dependencies: ReadonlyArray<Dependency>, rest: Rest): Props => {
 	const { node } = subject
 	const columns = node.heading.map((c) => c.name)
@@ -2325,9 +2370,11 @@ const finish = (subject: Finished, dependencies: ReadonlyArray<Dependency>, rest
 	 * What the properties' functions (prove, whole) read: the node's rows and what its rest states, never its reading or
 	 * its rest's provenance, which read its inputs' properties, so the properties hold no input's.
 	 */
-	const { attributes, discriminant, inner } = rest
+	const { discriminant, inner } = rest
+	const live = liveTable(rest.attributes, dependencies)
+	const attributes = live.attributes
 	const heading = attributes.heading
-	const stated = rowsOf(attributes, dependencies)
+	const stated = rowsOf(attributes, live.dependencies)
 	const steps: Steps = {
 		node,
 		reading: subject.reading,

@@ -47,6 +47,10 @@
  *   logical properties are their relation's reading's, built once for every query of the schema that reads the relation
  *   so, and their physical properties under one catalog likewise, where every Base and every Delta of each query built
  *   both again. Oracle: the specification, one build a reading however many queries read it.
+ * - A node's table (logical/props.ts liveTable): its heading, the hidden attributes its steps read, and one hidden
+ *   attribute no step reads for each set of its steps reaching one, so over a chain of n projections each dropping the
+ *   column the one below computed the root's attributes are as many at every n and the analysis's calls are affine in
+ *   n. Oracle: that count, constant in n, and that growth.
  *
  * The counts are work, never time: V8's precise coverage counts each function's calls (kernel/calls.ts callCounts), so
  * neither guard depends on the machine.
@@ -55,7 +59,7 @@
  * again once a value is named, a value named and a column reached by a row that names nothing; a search from n = 4 and
  * from n = 6; a factor search from m = 4 and from m = 6; one relation and several joined; one query of a reading and several;
  * sets from n = 16 and from n = 18; a shared chain from n = 4 and from n = 6; a child of one column kept beside its correlated one and of two; chains of
- * 40 and 60 analyzed and held, and of 60 and 90.
+ * 40 and 60 analyzed and held, and of 60 and 90; chains of dropped computations from n = 20 and from n = 30.
  */
 
 import { indices } from "@bjornpagen/grizzle-text/base/array"
@@ -106,6 +110,8 @@ import {
 	columnsIn,
 	columnsOf,
 	type CyclePoint,
+	type DepthPoint,
+	droppedComputations,
 	factorSites,
 	type FactorPoint,
 	indexedReading,
@@ -777,6 +783,69 @@ export const aNodesStepsReadTheirSourcesOffItsReadingIndexedOnceAffineInItsColum
 				replacement:
 					"src.columns.filter((m) => rootIn(src.forest, m) === rootIn(src.forest, c)).find((m) => varsAt.has(m))",
 				why: "A region finds a source column's class by scanning the source's heading for each column it gives (logical/props.ts regionProps givenBy); the calls grow as m²."
+			}
+		]
+	})
+
+/**
+ * A node's properties are worked out from its inputs' in time proportional to its own heading and keys, whatever the
+ * depth beneath it (logical/props.ts liveTable): of the hidden attributes no step of a node reads it keeps one for each
+ * set of its steps reaching one, so over a chain of n projections each dropping the column the one below computed, the
+ * root's attributes are as many at every n and the analysis's calls are affine in n, where each node kept every dropped
+ * column below it, n of them at the root, and the calls grew as n².
+ */
+export const aNodesPropertiesCostTheSameAtEveryDepthItsInputsDroppedColumnsKeptOnceForEachSetOfStepsReachingThem =
+	property.exhaust(finite(int(2, 3)), {
+		needs: {},
+		situations: ["from n = 20", "from n = 30"] satisfies ReadonlyArray<Reached<DepthPoint>>,
+		check: (_, c: Case<DepthPoint>) => (step) =>
+			Effect.gen(function* () {
+				c.note(step === 2 ? "from n = 20" : "from n = 30")
+				const counted = new Map<number, number>()
+				const attributes = new Map<number, number>()
+				for (const n of [10 * step, 20 * step, 30 * step]) {
+					analyzedOnce(droppedComputations(n))
+					const [analysis, counts] = yield* callCountsIn(
+						Effect.sync(() => {
+							const dag = droppedComputations(n)
+							return { dag, analyzed: succeeded(analyzeLogical(dag, checkerEvidence, everyNode)) }
+						}),
+						Str.endsWith("logical/props.ts")
+					)
+					const root = defined(analysis.dag.roots[0], "the chain's last projection")
+					attributes.set(
+						n,
+						defined(analysis.analyzed.props.get(root), "the root's properties, kept").stated.attributes
+							.names.length
+					)
+					counted.set(
+						n,
+						Arr.reduce([...counts.values()], 0, (k, calls) => k + calls)
+					)
+				}
+				assert.equal(
+					new Set(attributes.values()).size,
+					1,
+					`the root's attributes at n = ${[...attributes.keys()].join(", ")}: ${[...attributes.values()].join(", ")}`
+				)
+				affine(
+					(n) => defined(counted.get(n), `the calls at n = ${n}`),
+					10 * step,
+					"the analysis's calls in props.ts"
+				)
+			}),
+		oracle: {
+			kind: "universal",
+			name: "a size made of a fixed part and a part per node increments alike over two equal steps"
+		},
+		box: "chains of 10s, 20s and 30s projections, s at 2 and 3",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/logical/props.ts",
+				original: "\t\tif (by === undefined || reachedBy.has(by)) {",
+				replacement: "\t\tif (by === undefined) {",
+				why: "A node keeps every hidden attribute a step reaches (logical/props.ts liveTable), so each projection's dropped column is an attribute of every node above it: the root's attributes grow as n and the calls as n²."
 			}
 		]
 	})

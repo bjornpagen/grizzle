@@ -608,6 +608,31 @@ export const indexedReading = (m: number): ValidDag => {
 	).dag
 }
 
+export type DepthPoint = "from n = 20" | "from n = 30"
+
+/**
+ * A chain of n projections over the automatic tasks, each delivering the task, its budget and the budget doubled, which
+ * the next projection computes again and drops its input's: each projection's step from the task determines its every
+ * output and its input's every attribute, so the doubled budget each projection below computed is a hidden attribute of
+ * every node above it, which no step reads and the one step from the task reaches.
+ */
+export const droppedComputations = (n: number): ValidDag => {
+	const q = new Ir(workModel())
+	let chain = q.base("AutomaticTask")
+	for (const _ of indices(n)) {
+		chain = q.project(
+			chain,
+			[
+				["task", "task"],
+				["budget", "budget"],
+				["doubled", q.op("add", [q.col(chain, "budget"), q.col(chain, "budget")])]
+			],
+			conservativeMeta
+		)
+	}
+	return q.build(chain).dag
+}
+
 /**
  * A chain of n projections of the tasks attached under each account, and a version of its annotated DAG (`over`) that
  * builds one node alone, a projection of the annotated attachment, as a rewrite pass that rebuilt only the root delivers
