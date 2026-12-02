@@ -22,11 +22,11 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { catchCompileError } from "#compiler/core/canonical.ts"
-import { v } from "#compiler/public/query.ts"
+import { query, v } from "#compiler/public/query.ts"
 import * as RuleTerms from "#compiler/query/build/terms.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
 import { rowHelpers } from "#compiler/schema/terms.ts"
-import { descOf, Preference } from "#test/support/unit/query/fixtures.ts"
+import { descOf, Preference, Settings } from "#test/support/unit/query/fixtures.ts"
 import {
 	type BooleanFeature,
 	operands,
@@ -124,6 +124,23 @@ const compared = (builder: Builder, name: Comparison, b: unknown, literal: boole
 	}
 }
 
+/**
+ * The comparison `name` of the builder, of Preference's boolean field and the JavaScript boolean `literal`, made inside
+ * a rule callback, where v types the field, as the compile error it throws or the value it makes.
+ */
+const comparedInARule = (builder: Builder, name: Comparison, literal: boolean) => {
+	let made: ReturnType<typeof catchCompileError<unknown>> | undefined
+	query(Settings).rule((r) => {
+		const { account, enabled } = v(Preference, "preference")
+		made = catchCompileError(() => compared(builder, name, enabled, literal))
+		return r.match(Preference, { account, enabled }).find({ account })
+	})
+	if (made === undefined) {
+		throw new Error("the rule callback ran")
+	}
+	return made
+}
+
 /** A comparison of a boolean term with a literal is refused by every builder of a comparison. */
 export const aComparisonOfABooleanTermWithALiteralIsRefusedByEveryBuilderOfAComparison =
 	property.exhaust(
@@ -145,8 +162,7 @@ export const aComparisonOfABooleanTermWithALiteralIsRefusedByEveryBuilderOfAComp
 				(_, c: Case<RefusalFeature>) =>
 				([builder, name, literal]) =>
 					Effect.sync(() => {
-						const { enabled } = v(Preference, "preference")
-						const made = catchCompileError(() => compared(builder, name, enabled, literal))
+						const made = comparedInARule(builder, name, literal)
 						if (made.ok) {
 							return assert.fail(`${builder}'s ${name} of a boolean with ${literal} is refused`)
 						}
