@@ -2903,10 +2903,16 @@ class Expect {
 									? undefined
 									: held(constantText(ONE))
 					/** The value the source carries c_id at: one the call holds, a stored row's field, which binds the
-					 * proposed row's c_id to that row's (extract.ts insertValues), or a UNION's of such, its arms' each. */
+					 * proposed row's c_id to that row's (extract.ts insertValues), or a UNION's of such, its arms' each, one
+					 * per proposed row where the call holds every arm's and none of the call's where an arm is a stored
+					 * row's (facts.ts bindingRows). */
 					const sourced =
 						carried?.kind === "union"
-							? { kind: "union" as const, text: unionText(carried.members) }
+							? {
+									kind: "union" as const,
+									text: unionText(carried.members),
+									rows: callish(carried) ? ("many" as const) : ("stored" as const)
+								}
 							: carried?.kind === "call" || carried?.kind === "stored"
 								? carried
 								: undefined
@@ -2958,7 +2964,7 @@ class Expect {
 											: column === "c_id" && !stated && sourced?.kind === "stored"
 												? ("stored" as const)
 												: column === "c_id" && !stated && sourced?.kind === "union"
-													? ("many" as const)
+													? sourced.rows
 													: ("one" as const)
 								}
 							]

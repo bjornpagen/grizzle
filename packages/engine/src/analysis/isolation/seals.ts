@@ -117,10 +117,10 @@ export interface SealView {
 }
 
 /**
- * The group a read binds by values the call holds or its own rows carry: its bindings but each to the row another read
- * finds (facts.ts Binding `stored`), which no rule here reads, and how many groups that is, `one` where every binding
- * takes one value for the call, a constant's among them, else `many`, one per own row; none where it binds no such
- * field.
+ * The group a read binds by values the call holds or its own rows carry: its bindings but each that takes no value of
+ * the call (facts.ts bindingRows `stored`: a field of the row another read finds, `stored` or `placed`, or a union or a
+ * computed value over one), which no rule here reads, and how many groups that is, `one` where every binding takes one
+ * value for the call, a constant's among them, else `many`, one per own row; none where it binds no such field.
  */
 export interface CallGroup {
 	readonly bound: NonEmptyReadonlyArray<FieldBinding>
@@ -129,7 +129,7 @@ export interface CallGroup {
 
 /** A read's CallGroup. */
 export const callGroup = (read: ReadFact): CallGroup | undefined => {
-	const bound = (read.group?.bound ?? []).filter((b) => b.by.kind !== "stored")
+	const bound = (read.group?.bound ?? []).filter((b) => bindingRows(b.by) !== "stored")
 	return isNonEmpty(bound)
 		? { bound, rows: bound.every((b) => bindingRows(b.by) === "one") ? "one" : "many" }
 		: undefined

@@ -292,6 +292,14 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 					reason:
 						"INSERT INTO W from a UNION of a plain core over W, whose column is the constant 1, and a GROUP BY core over three W reads, whose column is the first's c_a: the arbitration binds id to the union of the constant and that row's field, which the model bound to the proposed c_id where an arm is a stored row's (rotating seed 0xf02a9ded, case 37, at 0a6e28ed)",
 					since: "2026-12-01"
+				},
+				{
+					token: ReplayToken(
+						"test/unit/program/isolation/extract.test.ts#aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindingAndEveryWriteByThePositiveReadsThatFeedItAsTheSpecificationRestatedOverTheDrawnStatementsSays:-:1.0.3.0.1.2.1.1.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.1.0.0.0.0.0"
+					),
+					reason:
+						"MERGE INTO W USING a UNION of an own arrays core and a GROUP BY core over three W reads, WHEN MATCHED UPDATE: the positive read of W binds id to the union of the constant 1 and a stored row's field, which takes no value of the call, so the read's call group binds none, where seals.ts callGroup kept every binding but a stored one's and counted a group per own row (rotating seed 0x524a86ae, case 175, at 7a78eafc)",
+					since: "2026-12-02"
 				}
 			],
 			kills: [
@@ -310,8 +318,8 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 				},
 				{
 					file: "packages/engine/src/program/isolation/extract.ts",
-					original: "\t\t? { ...by, via: [source, ...by.via] }\n",
-					replacement: "\t\t? { ...by, via: by.via }\n",
+					original: "\t\t\t: { ...by, via: [source, ...by.via] }\n",
+					replacement: "\t\t\t: { ...by, via: by.via }\n",
 					why: "A query CTE's column that is a stored table's column of its query carries it with no source it is carried through, so the reader's body resolves it among its own reads, finds none, and a read joined on it binds nothing there, where the domain binds it to that row's field (qti-pie's ledger: a read of Package content at `package = r14.c46`, r14's column test_session's package found inside the CTE at its whole key, 317 of the 367 unit reads binding no unit key)."
 				},
 				{
@@ -373,6 +381,12 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 						"\t\tconst query = this.#queries.getOrInsertComputed(cte.query, () => this.#queries.size)",
 					replacement: "\t\tconst query = this.#queries.size > 0 ? 0 : this.#queries.size",
 					why: "Every query CTE after the first takes the first's query, so the instances of different queries read as one query; the same check fails."
+				},
+				{
+					file: "packages/engine/src/analysis/isolation/seals.ts",
+					original: '\tconst bound = (read.group?.bound ?? []).filter((b) => bindingRows(b.by) !== "stored")\n',
+					replacement: '\tconst bound = (read.group?.bound ?? []).filter((b) => b.by.kind !== "stored")\n',
+					why: "A read's call group keeps every binding but a stored row field's, a union over one among them, so a read bound to the union of a constant and a stored row's field reads a group per own row where it binds no value of the call (the kept MERGE case)."
 				}
 			]
 		}
