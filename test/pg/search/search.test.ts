@@ -291,6 +291,14 @@ export const atScaleAMatchOfAMarkerWordFewLessonsHoldReadsLessonThroughTheGINInd
 				reason:
 					"matching's read of 2,000 lessons for a marker word ten hold, beside its subject and grade: the binding ranked the match after the subject's and the grade's range and asked no GIN index, none was installed, and the read ranged every lesson of the subject (lane REDS7's census of main 29a4d30c)",
 				since: "2026-11-28"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/search/search.test.ts#atScaleAMatchOfAMarkerWordFewLessonsHoldReadsLessonThroughTheGINIndexWithNoSequentialScanAndTouchesBuffersInProportionToItsMatches:-:ol.4.0.tdui8t"
+				),
+				reason:
+					"matching's read of 2,885 lessons for a marker word every 204th holds, all of subject 0: its bitmap, whose advice names no index, was the BitmapAnd of the GIN index and ofSubject's (subject, grade) B-tree, PostgreSQL free to range the subject's grades beside the match, 19 buffers past the 17 of the GIN descent and the marker's 15 heap pages; the match is a level of its own wherever another conjunct reads the read, fenced, its filters above it (sql/bind.ts tableEntry; lane SEARCH, rotating seed 0xe0ad433e)",
+				since: "2026-12-01"
 			}
 		],
 		kills: [
@@ -299,6 +307,13 @@ export const atScaleAMatchOfAMarkerWordFewLessonsHoldReadsLessonThroughTheGINInd
 				original: '\t\tconst search = matched("search")\n',
 				replacement: "\t\tconst search = undefined\n",
 				why: "The binding reads no search document's match: the read of Lesson ranges its subject's grades through the B-tree ofSubject earns, the match a filter above it, it asks no GIN index, none is installed, and Lesson is read at every lesson of the subject up to the grade; the plan check fails."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original:
+					"\t\t\tstated.flat().some((c) => c !== access.conjunct && qualifiersOf(c).has(written))\n",
+				replacement: "\t\t\tstated.flat().some(() => false)\n",
+				why: "A match shares its level with its filters: the bitmap heap scan's advice names no index, and PostgreSQL ANDs the GIN index's bitmap with ofSubject's (subject, grade) B-tree for the subject and grade beside it, touching that B-tree's pages past the GIN descent and the marker's heap pages; the buffer check fails."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",

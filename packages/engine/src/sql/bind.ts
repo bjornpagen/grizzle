@@ -4773,6 +4773,42 @@ class Binder {
 				alias
 			)
 		}
+		/**
+		 * A search document's match beside another conjunct reading the read: the match alone a level of its own, a fenced
+		 * derived table under the read's alias delivering every column the statement names of it, each under its own
+		 * name, its other conjuncts above it. A bitmap heap scan's advice names no index (pg_plan_advice's README), and
+		 * PostgreSQL ANDs into a bitmap every index a restriction of the relation matches (indxpath.c choose_bitmap_and),
+		 * so a read whose level also held its filters was free to range them through a B-tree beside the GIN index, as
+		 * matching's read of Lesson ranged its subject's grades through ofSubject's (subject, grade) index, every lesson of
+		 * the subject a read of that index; fenced, the bitmap's one restriction is the match, which only the GIN index
+		 * serves, and the read touches its descent and the heap pages of its matches alone.
+		 */
+		const matchApart =
+			access.kind === "search" &&
+			stated.flat().some((c) => c !== access.conjunct && qualifiersOf(c).has(written))
+		if (matchApart) {
+			take(access.conjunct)
+			const [t0, ...ts] = delivers.map((c) => targetAs(col(written, c), c))
+			const matchedAlone = operandSelect(
+				core(
+					t0 === undefined ? [targetAs(lit.int(1, types.integer), "one")] : [t0, ...ts],
+					[{ ...source }],
+					access.conjunct
+				)
+			)
+			return {
+				source: {
+					kind: "derived",
+					query: this.query(fenced(matchedAlone), outer, { kind: "named", name: alias }),
+					alias,
+					lateral: false
+				},
+				step: this.#stepOf(entry, ons, self),
+				item: { alias, scan: { kind: "rows" } },
+				method: "set",
+				appended: []
+			}
+		}
 		/** A conjunct the read binds or matches, moved out of its level into the read, read under the read's alias. */
 		const moved = (conjunct: Expr): Expr => {
 			take(conjunct)
@@ -4921,8 +4957,8 @@ class Binder {
 	 * order its level's LIMIT states of it (`order`), in this order of what reaches the fewest rows by construction:
 	 * - its equalities where they hold a unique key whole, at one row (`seek`, a key lookup);
 	 * - a search document's match (`search`), its rows those its query's lexemes hold, every row the read delivers among
-	 *   them, its other conjuncts filters above them: the match drives its read, and no index is asked of the relation
-	 *   for the filters beside it (docs/reads-and-writes.md "Full text search");
+	 *   them, its other conjuncts filters above them, the match a level of its own (`tableEntry`): the match drives its
+	 *   read, and no index is asked of the relation for the filters beside it (docs/reads-and-writes.md "Full text search");
 	 * - its level's index order: a take's or a page's ORDER BY of its B-tree columns past the ones its equalities fix,
 	 *   after them (`ordered`), or an approximate search's distance from a fixed vector (`nearest`), the equalities then
 	 *   filters;

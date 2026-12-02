@@ -24,8 +24,9 @@
  * - for each stored relation, its scan: `SEQ_SCAN(t)` read whole; `INDEX_ONLY_SCAN(t <index>)` through an index that
  *   returns what it stores and stores every column the statement reads of it, else `INDEX_SCAN(t <index>)`, each
  *   disabling every other index of the relation and every other scan kind; `BITMAP_HEAP_SCAN(t)` through a bitmap,
- *   which names no index (pg_plan_advice's README: a bitmap heap scan takes no index specification), so the index set
- *   gives each bitmap read exactly one index able to serve it; `TID_SCAN(t)` at tuple ids;
+ *   which names no index (pg_plan_advice's README: a bitmap heap scan takes no index specification), so the binding
+ *   gives each bitmap read one restriction, its match, a level of its own wherever another conjunct reads it (sql/bind.ts
+ *   Binder tableEntry), which exactly one index of the set serves; `TID_SCAN(t)` at tuple ids;
  * - `NO_GATHER(t)` for every item, every range-table entry of the level, a UNION ALL's members it flattens into an
  *   append relation among them, so no read runs in parallel; but for a relation of PostgreSQL's system catalogs, whose
  *   read the advice holds no item of (sql/plan.ts PlanScan `catalog`).
