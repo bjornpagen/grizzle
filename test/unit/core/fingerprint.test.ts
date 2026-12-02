@@ -237,10 +237,15 @@ export const aDigestAllocatesNoHeapForEachCharacterOfTheStringsItEncodes = prope
 					allocated < longLength / 2,
 					`a digest of two strings of ${longLength} code units of ${Formatter.format(unit)} allocates ${allocated} heap bytes`
 				)
+				assert.equal(
+					succeeded(digest("allocation", v, everyProperty), "a digest of two long strings"),
+					platformDigest(framedText("allocation", specified(v))),
+					"the digest of the framed specified text, each string past a chunk written in place"
+				)
 			}),
 		oracle: {
 			kind: "specification",
-			name: "a digest's heap allocation, which no character of its strings adds to"
+			name: "a digest's heap allocation, which no character of its strings adds to; and its digest, the framed specified text's"
 		},
 		kept: [],
 		kills: [
@@ -251,6 +256,12 @@ export const aDigestAllocatesNoHeapForEachCharacterOfTheStringsItEncodes = prope
 				replacement:
 					"\t\tconst length = text.length\n\t\tif (length > 0) {\n\t\t\tthis.text(jsonText(text))\n\t\t\treturn\n\t\t}\n\t\tthis.#reserve(length * jsonUnitMaxBytes + 2)\n",
 				why: "A string's literal is built as a text by JSON.stringify and then written as its UTF-8, as the canonical text's strings were before the writer: each string's characters are allocated again, a megabyte and more each digest."
+			},
+			{
+				file: "packages/text/src/utf8.ts",
+				original: "\t\tif (!plainJsonBytes(out, this.#pairs, from, to)) {\n",
+				replacement: "\t\tif (false) {\n",
+				why: "A string past a draining writer's chunk is written as its UTF-8 between quotation marks whatever it holds (grizzle-text Utf8Writer.jsonString): a quotation mark or a control in a megabyte string is written as itself, not escaped, and the digest is no digest of the canonical text."
 			}
 		]
 	}
@@ -455,6 +466,12 @@ export const aDigestOverACanonicalTextPastV8sLongestStringIsADigestWhereEncodeWh
 				replacement:
 					'\t\tif (typeof value === "string") {\n\t\t\tthis.#out.jsonString(value)\n\t\t\tboundCanonicalText(this.#out.units, maxStringLength)\n\t\t} else if (typeof value === "number") {',
 				why: "ByteSink bounded again by V8's longest string, as a built text is: a digest of a text no string holds, a snapshot's content fingerprint past it, is refused, as metis's installation's was (lane META8)."
+			},
+			{
+				file: "packages/text/src/utf8.ts",
+				original: "\t\tout[to] = 0x22\n\t\tthis.#at = to + 1\n",
+				replacement: "\t\tthis.#at = to\n",
+				why: "A string past a draining writer's chunk written by the platform's encoder with no closing quotation mark (grizzle-text Utf8Writer.jsonString): each megabyte member's literal is left open, and the digest is no digest of the canonical text."
 			}
 		]
 	})

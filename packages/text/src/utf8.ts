@@ -296,6 +296,68 @@ const writeAscii = (out: Uint8Array, to: number, text: string): number => {
 	return to + text.length
 }
 
+/**
+ * Whether a byte is one JSON.stringify writes escaped, a control's, a quotation mark's or a reverse solidus's; a place
+ * past the bytes, which no encoder wrote, is read as one, so the bytes are never taken for a literal there.
+ */
+const escapedByte = (byte: number | undefined): boolean =>
+	byte === undefined || byte < 0x20 || byte === 0x22 || byte === 0x5c
+
+/**
+ * Whether a pair of bytes holds one JSON.stringify escapes (escapedByte), both tested at once by the subtraction tests
+ * of a byte below a bound and of a zero byte (S. E. Anderson, "Bit Twiddling Hacks": hasless, exact for a bound up to
+ * 0x80, and haszero), the quotation mark and the reverse solidus each made a zero byte by XOR. A pair, not a word of
+ * four: every value of a pair is a small integer, which V8 holds unboxed in any tier, where a word past 2^30 is a heap
+ * number its interpreter allocates for each one read.
+ */
+const escapedPair = (pair: number | undefined): boolean => {
+	if (pair === undefined) {
+		return true
+	}
+	const quote = pair ^ 0x2222
+	const solidus = pair ^ 0x5c5c
+	return (
+		((((pair - 0x2020) & ~pair) | ((quote - 0x0101) & ~quote) | ((solidus - 0x0101) & ~solidus)) &
+			0x8080) !==
+		0
+	)
+}
+
+/**
+ * Whether UTF-8 bytes `from` to `to` of `bytes`, a writer's own buffer from its first byte, whose pairs `pairs` are, hold
+ * no byte JSON.stringify escapes, so the text they encode is its own literal's: a byte before the first aligned pair and
+ * one after the last alone (escapedByte), and the pairs between two bytes at a time (escapedPair), every byte of a code point past
+ * ASCII being 0x80 or more, so none of them is read as an escape.
+ */
+const plainJsonBytes = (
+	bytes: Uint8Array,
+	pairs: Uint16Array,
+	from: number,
+	to: number
+): boolean => {
+	const head = Math.min(to, (from + 1) & ~1)
+	const tail = Math.max(head, to & ~1)
+	for (let at = from; at < head; at++) {
+		if (escapedByte(bytes[at])) {
+			return false
+		}
+	}
+	for (let pair = head >> 1; pair < tail >> 1; pair++) {
+		if (escapedPair(pairs[pair])) {
+			return false
+		}
+	}
+	for (let at = tail; at < to; at++) {
+		if (escapedByte(bytes[at])) {
+			return false
+		}
+	}
+	return true
+}
+
+/** The platform's UTF-8 encoder, which a string past a draining writer's chunk is written by (Utf8Writer.jsonString). */
+const platformUtf8 = new TextEncoder()
+
 /** The buffer a writer begins with, which holds nothing, so its first piece grows it: one for every writer. */
 const noBytes = new Uint8Array(0)
 
@@ -308,6 +370,8 @@ const noBytes = new Uint8Array(0)
  */
 export class Utf8Writer {
 	#bytes = noBytes
+	/** The buffer's bytes in pairs, read where a literal is scanned for an escape (plainJsonBytes). */
+	#pairs = new Uint16Array(noBytes.buffer)
 	/** Where the next byte goes: how many bytes the buffer holds since it was last drained. */
 	#at = 0
 	/** How many bytes were drained before. */
@@ -386,6 +450,9 @@ export class Utf8Writer {
 	 * QuoteJSONString), and every other code point as its UTF-8 (`writePoint`).
 	 */
 	jsonString(text: string): void {
+		if (this.#pastChunk(text.length) && this.#platformLiteral(text)) {
+			return
+		}
 		const length = text.length
 		this.#reserve(length * jsonUnitMaxBytes + 2)
 		const out = this.#bytes
@@ -454,6 +521,41 @@ export class Utf8Writer {
 		this.#units += sign + digits
 	}
 
+	/**
+	 * Whether a piece of `units` code units is longer than the chunk a draining writer passes on (`Overflow`): a piece
+	 * the buffer holds past its chunk whatever writes it, a megabyte's string a digest's text holds, where one call of
+	 * the platform's encoder is a vanishing part of its cost; any shorter string's literal is written by the loop, whose
+	 * cost for a few code units is less than one call's.
+	 */
+	#pastChunk(units: number): boolean {
+		return this.#overflow.kind === "drain" && units > this.#overflow.chunk
+	}
+
+	/**
+	 * A well-formed string's literal written where its UTF-8 holds no byte JSON.stringify escapes (plainJsonBytes): its
+	 * UTF-8 between quotation marks, written by the platform's encoder (TextEncoder.encodeInto), which writes a
+	 * well-formed text's bytes as writeUtf8 does, and read once for an escape, each at the speed of memory, with no text
+	 * built of it; whether it was, nothing written where it was not.
+	 */
+	#platformLiteral(text: string): boolean {
+		if (!isWellFormedText(text)) {
+			return false
+		}
+		const length = text.length
+		this.#reserve(length * utf8UnitMaxBytes + 2)
+		const out = this.#bytes
+		const from = this.#at + 1
+		const to = from + platformUtf8.encodeInto(text, out.subarray(from)).written
+		if (!plainJsonBytes(out, this.#pairs, from, to)) {
+			return false
+		}
+		out[this.#at] = 0x22
+		out[to] = 0x22
+		this.#at = to + 1
+		this.#units += length + 2
+		return true
+	}
+
 	/** Room for `bytes` more bytes: the buffer drained first where it holds a chunk, and grown where they still do not fit. */
 	#reserve(bytes: number): void {
 		if (this.#at + bytes <= this.#bytes.length) {
@@ -467,14 +569,16 @@ export class Utf8Writer {
 			}
 		}
 		const doubled = 2 * Math.max(this.#bytes.length, this.#at + bytes)
-		const grown = new Uint8Array(
+		const buffer = new ArrayBuffer(
 			Math.max(
 				this.#at + bytes,
 				overflow.kind === "drain" ? Math.min(doubled, overflow.chunk) : doubled
 			)
 		)
+		const grown = new Uint8Array(buffer)
 		grown.set(this.#bytes)
 		this.#bytes = grown
+		this.#pairs = new Uint16Array(buffer, 0, buffer.byteLength >> 1)
 	}
 }
 
