@@ -7,7 +7,12 @@
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { isNonEmpty, mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { type ReadonlyTupleMap, TupleMap, TupleSet } from "@bjornpagen/grizzle-text/base/tuple-map"
+import {
+	type ReadonlyTupleMap,
+	type ReadonlyTupleSet,
+	TupleMap,
+	TupleSet
+} from "@bjornpagen/grizzle-text/base/tuple-map"
 import type { MemberFacts } from "#compiler/analysis/isolation/facts.ts"
 import { catchRefusal, unwrap } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
@@ -188,18 +193,7 @@ const inputFill = (
 export const extractNames = (
 	artifacts: SchemaArtifacts
 ): Result.Result<ExtractNames, CompileError> => {
-	const names = artifacts.names
-	const tabled = new Set([
-		...Object.values(artifacts.owned.relations).flatMap((r) =>
-			r.kind === "relation" ? [r.name] : []
-		),
-		...artifacts.derived.order.map((a) => a.name)
-	])
-	const relations = new TupleMap<readonly [string, string], string>()
-	for (const name of tabled) {
-		const table = names.relation(name)
-		relations.set([table.schema, table.name], name)
-	}
+	const installed = installedOf(artifacts)
 	const world = artifacts.world
 	const read =
 		world.kind === "role" ? catchRefusal(() => roleWorld(artifacts, world)) : Result.ok(noWorld)
@@ -207,18 +201,81 @@ export const extractNames = (
 		return read
 	}
 	const { functions, policies, definitions } = read.value
+	/** The role's whole views, each the relation it names: installed objects all, so none is named as a table is. */
+	const viewed = new TupleMap<Qualified, string>()
 	if (world.kind === "role") {
+		const names = artifacts.names
 		for (const view of world.named.views.values()) {
-			if (view.kind === "whole" && tabled.has(view.relation)) {
-				relations.set([identifierOf(view.schema), identifierOf(view.name)], view.relation)
+			if (view.kind === "whole" && installed.tabled.has(view.relation)) {
+				viewed.set([identifierOf(view.schema), identifierOf(view.name)], view.relation)
 			}
 		}
 		for (const { name } of anonymousTables(world.checked)) {
 			const view = names.canonicalWholeView(name)
-			relations.set([identifierOf(view.schema), identifierOf(view.name)], view.relation)
+			viewed.set([identifierOf(view.schema), identifierOf(view.name)], view.relation)
 		}
 	}
-	const columns = new TupleMap<readonly [string, string], string>()
+	const { relations, columns, noTable, generations } = installed
+	return Result.ok({
+		relationOf: (table) =>
+			relations.get([table.schema, table.name]) ?? viewed.get([table.schema, table.name]),
+		fieldOf: (relation, column) => columns.get([relation, column]),
+		readsNoTable: (fn) => noTable.has([fn.schema, fn.name]),
+		bodyOf: (fn) => functions.get([fn.schema, fn.name]),
+		policyOf: (table) => policies.get([table.schema, table.name]),
+		definitionOf: (view) => definitions.get([view.schema, view.name]),
+		generatedOf: (relation) => generations.get(relation) ?? []
+	})
+}
+
+/**
+ * What extractNames reads off an installation, whatever world reads it (ExtractNames): its relations' tables and its
+ * heads' tables, each the relation it is (`relations`), the stored relations among them (`tabled`), its relations'
+ * columns each the field it is, the functions that read no table, and each relation's generations, stated once per
+ * installation (installedOf). PostgreSQL names no table and no view alike in one schema (pg_class's unique
+ * (relname, relnamespace)), so a world's views name none of these tables.
+ */
+interface InstalledNames {
+	readonly tabled: ReadonlySet<string>
+	readonly relations: ReadonlyTupleMap<Qualified, string>
+	readonly columns: ReadonlyTupleMap<Qualified, string>
+	readonly noTable: ReadonlyTupleSet<Qualified>
+	readonly generations: ReadonlyMap<string, ReadonlyArray<Generation>>
+}
+
+/** Each installation's InstalledNames, by the objects it is read from: its names, owned schema, laws and derived
+ * analysis, which every role over a base holds of the base's (program/schema.ts roleArtifacts). */
+const installations = new WeakMap<
+	SchemaArtifacts["names"],
+	WeakMap<
+		SchemaArtifacts["owned"],
+		WeakMap<SchemaArtifacts["laws"], WeakMap<SchemaArtifacts["derived"], InstalledNames>>
+	>
+>()
+
+/** An installation's InstalledNames, stated once (installations). */
+const installedOf = (artifacts: SchemaArtifacts): InstalledNames =>
+	installations
+		.getOrInsertComputed(artifacts.names, () => new WeakMap())
+		.getOrInsertComputed(artifacts.owned, () => new WeakMap())
+		.getOrInsertComputed(artifacts.laws, () => new WeakMap())
+		.getOrInsertComputed(artifacts.derived, () => installedNames(artifacts))
+
+/** An installation's InstalledNames, read from its artifacts. */
+const installedNames = (artifacts: SchemaArtifacts): InstalledNames => {
+	const names = artifacts.names
+	const tabled = new Set([
+		...Object.values(artifacts.owned.relations).flatMap((r) =>
+			r.kind === "relation" ? [r.name] : []
+		),
+		...artifacts.derived.order.map((a) => a.name)
+	])
+	const relations = new TupleMap<Qualified, string>()
+	for (const name of tabled) {
+		const table = names.relation(name)
+		relations.set([table.schema, table.name], name)
+	}
+	const columns = new TupleMap<Qualified, string>()
 	const refuse = refusalFunction(names.schema)
 	const borrow = borrowFunction(names.schema)
 	const noTable = new TupleSet<readonly [string, string]>()
@@ -272,15 +329,7 @@ export const extractNames = (
 			relations.set([table.schema, table.name], named.relation)
 		}
 	}
-	return Result.ok({
-		relationOf: (table) => relations.get([table.schema, table.name]),
-		fieldOf: (relation, column) => columns.get([relation, column]),
-		readsNoTable: (fn) => noTable.has([fn.schema, fn.name]),
-		bodyOf: (fn) => functions.get([fn.schema, fn.name]),
-		policyOf: (table) => policies.get([table.schema, table.name]),
-		definitionOf: (view) => definitions.get([view.schema, view.name]),
-		generatedOf: (relation) => generations.get(relation) ?? []
-	})
+	return { tabled, relations, columns, noTable, generations }
 }
 
 /** An installed object by its schema and its name. */
