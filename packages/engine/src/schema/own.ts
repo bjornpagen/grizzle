@@ -315,7 +315,10 @@ export interface Owned extends OwnedSchema {
 	readonly levels: NonEmptyReadonlyArray<OwnedLevel>
 	readonly relations: Readonly<Record<string, OwnedRelation>>
 	/**
-	 * Every statement of every level, deduplicated, in canonical order, each at its location in the decoded description.
+	 * Every statement of every level, deduplicated, each at its location in the decoded description, in canonical order:
+	 * level by level (`statementLevels`), by identity within one, so a level's own schema, owned alone, states a prefix of
+	 * them, each at the index it has here, and every index into them (a law's source and statements) is the same in a
+	 * level as in every level above it.
 	 */
 	readonly statements: ReadonlyArray<OwnedStatement>
 	/**
@@ -1457,7 +1460,9 @@ class Owner {
 		const fieldIds = Object.values(relations)
 			.flatMap((r) => Object.values(r.fields).map((f) => f.id))
 			.toSorted()
-		const ordered = statements.toSorted((a, b) => compareStrings(a.identity, b.identity))
+		const ordered = statements.toSorted(
+			(a, b) => a.level - b.level || compareStrings(a.identity, b.identity)
+		)
 		return {
 			desc: canonical,
 			fingerprint,

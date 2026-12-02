@@ -570,16 +570,18 @@ class Builder {
 	}
 
 	/**
-	 * Primary keys, in relation order; every family's and tree's shape, so a containment knows the axes it may ride;
-	 * the statements, in canonical order; domains, in name order, with every column and range endpoint that stores
+	 * Primary keys, in relation order, level by level and by name within one; every family's and tree's shape, so a
+	 * containment knows the axes it may ride; the statements, in canonical order (Owned statements: level by level);
+	 * domains, level by level and by name within one, with every column and range endpoint that stores
 	 * their values. Then the drawn and accumulated fields' namings are checked: every law kept, none written yet. The
 	 * relations and statements are the whole schema's, each law sourced at its index in it.
 	 */
 	#normalize(): Normalizer {
 		const normalizer = new Normalizer(this.env())
 		const stored = Object.values(this.owned.relations)
-			.flatMap((r) => (r.kind === "derived" ? [] : [r.name]))
-			.toSorted(compareStrings)
+			.flatMap((r) => (r.kind === "derived" ? [] : [r]))
+			.toSorted((a, b) => a.level - b.level || compareStrings(a.name, b.name))
+			.map((r) => r.name)
 		for (const [index, name] of stored.entries()) {
 			const r = this.sides.relations.get(name)
 			if (r?.kind === "relation") {
@@ -590,7 +592,9 @@ class Builder {
 		for (const [index, statement] of this.owned.statements.entries()) {
 			normalizer.statement(statement, index)
 		}
-		const domains = Object.entries(this.owned.domains).toSorted(([a], [b]) => compareStrings(a, b))
+		const domains = Object.entries(this.owned.domains).toSorted(
+			([a, x], [b, y]) => x.level - y.level || compareStrings(a, b)
+		)
 		for (const [index, [name, domain]] of domains.entries()) {
 			const uses = [...this.sides.relations.values()].flatMap((r) =>
 				r.kind === "relation" ? r.fields.flatMap((f) => domainUses(r, f, name)) : []

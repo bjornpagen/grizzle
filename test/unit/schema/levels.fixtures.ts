@@ -2,6 +2,7 @@
 
 import { defined } from "@bjornpagen/testing/assert"
 import { boolean, element, type Gen } from "@bjornpagen/testing/gen"
+import { Array as Arr, Order } from "effect"
 import { drawn, natural } from "#compiler/public/fields.ts"
 import { key, on, relation, schema, unit } from "#compiler/public/schema.ts"
 import { own } from "#compiler/schema/own.ts"
@@ -193,3 +194,18 @@ export const ownedUp = (statement: Statement) => {
 	const Up: AnySchema = schema.extend([Lo], "Up", [C, U, UM], [statement])
 	return own(defined(schemaDescOf(Up), "Up's description"))
 }
+
+/** Lo owned alone, as a process over Lo owns it. */
+export const ownedLo = () => own(defined(schemaDescOf(Lo), "Lo's description"))
+
+/** The canonical texts of an owned schema's statements, in its order (Owned statementAt). */
+export const statementTexts = (owned: {
+	readonly statementAt: ReadonlyMap<string, number>
+}): ReadonlyArray<string> =>
+	Arr.map(
+		Arr.sort(
+			[...owned.statementAt],
+			Order.mapInput(Order.Number, ([, at]: readonly [string, number]) => at)
+		),
+		([text]) => text
+	)

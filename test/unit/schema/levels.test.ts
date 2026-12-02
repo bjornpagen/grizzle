@@ -16,14 +16,18 @@
  * An admitted statement's levels each install in the PostgreSQL schema their own declared name converts to.
  */
 
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
+import { checkedSchema } from "#compiler/analysis/schema.ts"
+import { buildTheory } from "#compiler/analysis/theory/theory.ts"
 import { conversionOf, identifierOf } from "#compiler/core/identity.ts"
 import {
+	ownedLo,
 	ownedUp,
+	statementTexts,
 	levelRefusedAt,
 	shapeGen,
 	shapeText,
@@ -133,3 +137,96 @@ export const aLevelsLawsOverTheLevelsBelowItReachALowerRelationOnlyByAContainmen
 			}
 		]
 	})
+
+/**
+ * A level's own schema, owned alone, states a prefix of the statements of every schema over it, each at the index it
+ * has there (schema/own.ts Owned `statements`: level by level, by identity within one), so a law's source and its
+ * statements, indices into them, are the same in the level as above it, and the theory of the level is the theory of
+ * the schema over it up to the level's last statement. The box: Up over Lo stating each admitted statement of the
+ * shapes' space; Lo owned alone is the oracle.
+ */
+/** A result's value, its error thrown. */
+const unwrapped = <A>(
+	r: { readonly ok: true; readonly value: A } | { readonly ok: false; readonly error: unknown }
+): A => {
+	if (!r.ok) {
+		throw new Error(`refused: ${String(r.error)}`)
+	}
+	return r.value
+}
+
+export const aLevelsOwnStatementsAreAPrefixOfTheStatementsOfEverySchemaOverIt = property.exhaust(
+	finite(shapeGen),
+	{
+		needs: {},
+		situations: ["admitted", "refused"] satisfies ReadonlyArray<Reached<Situation>>,
+		check: (_, c: Case<Situation>) => (shape) =>
+			Effect.sync(() => {
+				const up = ownedUp(statementOf(shape))
+				if (!up.ok) {
+					c.note("refused")
+					return
+				}
+				c.note("admitted")
+				const lo = ownedLo()
+				assert.equal(lo.ok, true, "Lo owns alone")
+				if (!lo.ok) {
+					return
+				}
+				const below = statementTexts(lo.value)
+				assert.deepEqual<ReadonlyArray<string>>(
+					statementTexts(up.value).slice(0, below.length),
+					below,
+					`${shapeText(shape)}: Up states Lo's statements first, each at its index in Lo`
+				)
+				assert.deepEqual<ReadonlyArray<number>>(
+					up.value.statementLevels.slice(0, below.length),
+					lo.value.statementLevels,
+					`${shapeText(shape)}: each of Lo's statements at Lo's level`
+				)
+				/** Each law of an owned schema's theory with its source; none where the theory refuses it (Up's drawn count is
+				 * named only by a counted family's statement). */
+				const sources = (owned: typeof lo.value): ReadonlyArray<string> | undefined => {
+					const theory = buildTheory(unwrapped(checkedSchema(owned)))
+					return theory.ok
+						? Arr.map(
+								theory.value.laws,
+								(law) => `${law.id} ${law.source.kind} ${law.source.statement}`
+							)
+						: undefined
+				}
+				const loLaws = defined(sources(lo.value), "Lo's theory")
+				const upLaws = sources(up.value)
+				if (upLaws !== undefined) {
+					assert.deepEqual<ReadonlyArray<string>>(
+						Arr.filter(upLaws, (law) => loLaws.includes(law)),
+						loLaws,
+						`${shapeText(shape)}: each of Lo's laws sourced in Up at its index in Lo, in Lo's order`
+					)
+				}
+			}),
+		oracle: {
+			kind: "second-implementation",
+			name: "Lo owned alone: its statements, in its order"
+		},
+		box: "a key, a check, mutable and a counted family over each level; every containment of four sources into eight targets",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/schema/own.ts",
+				original:
+					"\t\tconst ordered = statements.toSorted(\n\t\t\t(a, b) => a.level - b.level || compareStrings(a.identity, b.identity)\n",
+				replacement:
+					"\t\tconst ordered = statements.toSorted(\n\t\t\t(a, b) => compareStrings(a.identity, b.identity)\n",
+				why: "Statements in identity order across levels: an upper statement whose identity sorts first moves every index of Lo's."
+			},
+			{
+				file: "packages/engine/src/analysis/theory/theory.ts",
+				original:
+					"\t\t\t.toSorted((a, b) => a.level - b.level || compareStrings(a.name, b.name))\n",
+				replacement: "\t\t\t.toSorted((a, b) => compareStrings(a.name, b.name))\n",
+				why: "Primary keys in name order across levels: Up's C sorts between Lo's A and L, so L's primary key law is sourced at another index in Up than in Lo."
+			}
+		]
+	}
+)
