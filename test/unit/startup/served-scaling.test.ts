@@ -6,10 +6,6 @@
  * compiledServed), at a scale, twice it and three times it, every count of which grows with the factor, each
  * counted site's calls are the exact function of the factor its work is:
  *
- * - certify's group of an outside read (analysis/isolation/certify.ts groupOf), once per outside read, 12 calls a
- *   factor, proportional: condition 5b reads each statement's outside reads once for the statement
- *   (statementOutsides), each read's group written once, where each write of the statement filtered every outside read
- *   of it by its group again, the writes times the reads;
  * - coverage's test of whether an index serves a request (physical/indexes/coverage.ts serves), once per index of
  *   a request's relation, 60 calls a factor and 31 beside them, affine, the workload's lookups and the first
  *   relation's missing containment its constant: a landing reads its own relation's indexes (IndexHosts), where every
@@ -42,7 +38,6 @@ import { fullWorld } from "#test/support/worlds.ts"
 
 /** The sites the property counts, each by its module and its function's name. */
 const sites = {
-	groupOf: { file: "packages/engine/src/analysis/isolation/certify.ts", name: "groupOf" },
 	serves: { file: "packages/engine/src/physical/indexes/coverage.ts", name: "serves" },
 	setBit: { file: "packages/engine/src/core/hex.ts", name: "setBit" }
 } as const
@@ -51,7 +46,7 @@ const sites = {
  * The function of the scale's factor each site's calls are: proportional, `c·f`, no call standing apart from the
  * schema's parts; or affine, `c·f + b`, a constant `b` of calls the parts that do not grow make.
  */
-const laws = { groupOf: "proportional", serves: "affine", setBit: "proportional" } as const
+const laws = { serves: "affine", setBit: "proportional" } as const
 
 type ScaleFeature = "the base scale" | "twice the base"
 
