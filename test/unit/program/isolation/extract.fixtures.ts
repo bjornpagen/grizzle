@@ -1017,9 +1017,10 @@ const noOuter: Outer = () => undefined
  * What a drawn query's OWN_COLUMN carries (Fixed): a core's target, a plain or HAVING core's constant 1, a GROUP BY
  * core's column, carrying a value the call holds once, a fixed or one-row own source's, or a table source's column, or
  * equated with one through any chain of its WHERE's and its inner joins' equalities, the WHERE's first in their order,
- * each placeholder or constant anchoring before a column does, a value the call holds before a table's column; a set
- * operation of several cores only where it is a UNION and every core carries the same value the call holds, since no
- * two cores read one table source.
+ * each placeholder or constant anchoring before a column does, a value the call holds before a table's column; an
+ * EXCEPT what its first core carries, each row being one of its; an INTERSECT what any core carries, each row being one
+ * of every core's, a value the call holds before a table's column; a UNION only where every core carries the same value
+ * the call holds, or each one the call holds by itself, since no two cores read one table source.
  */
 const fixedOfQuery = (
 	q: QuerySpec,
@@ -1030,8 +1031,14 @@ const fixedOfQuery = (
 ): Fixed | undefined => {
 	const fixed = Arr.map(q.cores, (c, k) => fixedOfCore(c, `${path}c${k}`, scope, env, outer))
 	const [first, ...rest] = fixed
-	if (rest.length === 0) {
+	if (rest.length === 0 || q.op === "EXCEPT") {
 		return first
+	}
+	if (q.op === "INTERSECT") {
+		return Arr.findFirst(fixed, (t) => t !== undefined && t.kind !== "stored").pipe(
+			Option.orElse(() => Arr.findFirst(fixed, (t) => t !== undefined)),
+			Option.getOrUndefined
+		)
 	}
 	if (
 		q.op === "UNION" &&
@@ -1039,9 +1046,6 @@ const fixedOfQuery = (
 		Arr.every(rest, (t) => t?.kind === "call" && t.text === first.text)
 	) {
 		return first
-	}
-	if (q.op !== "UNION") {
-		return undefined
 	}
 	/** Every arm a value the call holds by itself: each row holds one of them (extract.ts unionOf). */
 	const members = Arr.flatMap(fixed, (t): ReadonlyArray<string | undefined> =>

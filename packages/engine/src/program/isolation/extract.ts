@@ -49,6 +49,7 @@ import {
 	type QualifiedFunctionRef,
 	cteColumns,
 	selectColumns,
+	type SetOperand,
 	type SetOperation,
 	type SqlStatement,
 	type Update,
@@ -2395,8 +2396,9 @@ export class Statement {
 	 * their equalities (equalityClosure, the one closure grizzle reads a conjunction's equalities by, a row equality
 	 * each of its items', equalitiesOf), a value the call holds once before any its own rows carry, a column of each own
 	 * source among them the binding its source carries there; a UNION's or UNION ALL's where every arm carries the same,
-	 * or each its own binding the call holds (unionOf). A query's own WITH names its CTEs for its body's sources, which
-	 * carry their queries' bindings as any CTE's do. No other set operation carries any. A row that carries a binding in a column equals it there, so a read bound to the
+	 * or each its own binding the call holds (unionOf); an EXCEPT's its left arm's, each row of which it is; an
+	 * INTERSECT's any arm's, each row of which it is, one the call holds or its own rows carry before a stored row's. A
+	 * query's own WITH names its CTEs for its body's sources, which carry their queries' bindings as any CTE's do. A row that carries a binding in a column equals it there, so a read bound to the
 	 * column is bound to it, however many rows the query yields: a relation parameter's query at `child = :child` binds
 	 * every read joined on its `child` to `:child`, and an input's query binds every read joined on a column of its
 	 * arrays to that field of the input. A recursive CTE's query reads itself: its self-reference carries none while its
@@ -2465,14 +2467,21 @@ export class Statement {
 			case "select":
 				return this.#targetBindings(body.body, queryCtes(body.with, ctes), scope)
 			case "setOp": {
-				if (body.op !== "UNION" && body.op !== "UNION ALL") {
-					return undefined
-				}
-				const [first, ...rest] = body.arms.map((arm) =>
+				const armBindings = (arm: SetOperand): ReadonlyArray<BoundTo | undefined> | undefined =>
 					arm.kind === "core"
 						? this.#targetBindings(arm, ctes, scope)
 						: this.#targetBindings(arm.body, queryCtes(arm.with, ctes), scope)
-				)
+				if (body.op === "EXCEPT") {
+					return armBindings(body.arms[0])
+				}
+				if (body.op === "INTERSECT") {
+					const arms = body.arms.map(armBindings)
+					return Array.from({ length: targetNames(body).length }, (_, i) => {
+						const values = arms.map((arm) => arm?.[i])
+						return values.find((v) => callOf(v) !== undefined) ?? values.find((v) => v !== undefined)
+					})
+				}
+				const [first, ...rest] = body.arms.map(armBindings)
 				if (first === undefined || rest.some((arm) => arm === undefined)) {
 					return undefined
 				}

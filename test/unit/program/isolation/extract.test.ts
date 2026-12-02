@@ -36,7 +36,8 @@
  *   its first such value in the conditions' order, before its first such column; the field-less column dropped but
  *   by an arbitration, which binds a law column and every column of a table no relation names by its identifier;
  *   sorted; its binding is what binds each (facts.ts bindingText; a stored row's field by the relation of the read that
- *   finds it, a UNION's arms' values the call holds by itself each once), one group for the
+ *   finds it, a UNION's arms' values the call holds by itself each once, an EXCEPT's its first arm's, an INTERSECT's
+ *   any arm's, a value the call holds before a stored row's field), one group for the
  *   call where each but the stored rows' is a placeholder, the context's claim or a derived table of one row of it (one
  *   core over such sources alone, filtering, counting and projecting nothing beyond its column), else one per row. A
  *   column an own source's query carries from a table its cores read binds that table's row's field, a derived
