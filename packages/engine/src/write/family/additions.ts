@@ -37,9 +37,11 @@
  * columns (runtime/write/bind.ts freshOwners), and the statement takes the host's members of it in the scan's place
  * (`HostDrawn`), so each group is drawn by one engine. Whether the host drew a group is read beside its kept count with no
  * join, and an exact repeat of a stored owner whose group holds stored members is the scan's, past them. A closed
- * owner's family takes no member once inserted, and its groups' kept counts are never read: a closed owner the stratum
- * restates, met stored, holds a member at each slot the host drew, which the member's probe at its slot key finds
- * (`probeGates`), so the statement refuses it in the call's one flight.
+ * owner's family takes no member once inserted, so a member the stratum adds to a closed owner's group that holds stored
+ * members, which its scan draws past them as any append to a stored group, breaks that family's law, and the member's
+ * inserts refuse it in the statement, witnessed by the member's key, in the call's one flight (`joinedArms`); one it
+ * adds to a stored closed owner's group of no member meets the owner's count, never recounted, at the commit, which
+ * its deferred foreign key refuses and the shell diagnoses (adapter/apply/run.ts unmatchedWitness).
  *
  * The appended rows are inserted whole, each with every family's columns. Each mutable owner they join, and each the
  * stratum puts whose groups its edits touch, whose recount the removals leave to this statement after the put, is
@@ -130,6 +132,7 @@ import {
 	eq,
 	exists,
 	firstNonNull,
+	gt,
 	join,
 	le,
 	lit,
@@ -235,7 +238,7 @@ import {
 	probeKey,
 	storedAt
 } from "#compiler/write/probe.ts"
-import { raised, refusalRef } from "#compiler/write/refusal.ts"
+import { raised, refusalRank, refusalRef, type SourcedArm } from "#compiler/write/refusal.ts"
 
 /**
  * Where a member relation's appended rows come from:
@@ -610,7 +613,13 @@ export const additionsSql = (
 			supply,
 			ctes,
 			member,
-			mapNonEmpty(candidates, (c) => c.rows)
+			mapNonEmpty(candidates, (c) => c.rows),
+			joinedArms(
+				w,
+				supply,
+				member,
+				scanned.filter((x) => x.family.member.name === member.relation.name)
+			)
 		)
 		return candidates.map(({ d, rows }) => insertOf(w, supply, ctes, d, rows, gates))
 	})
@@ -2512,14 +2521,15 @@ const candidatesOf = (
  * The gates of a member relation's inserts (statements.ts candidateGate) over its candidate rows, every source's
  * (`candidatesOf`): the probe at every unique object, the primary key first, its inserts being plain INSERTs of rows no
  * stored row repeats (`appendedOf`), so a stated row that meets one is refused by its law with its own key there, a pair between two
- * sources' rows among them.
+ * sources' rows among them; and beside it the arms `joined` (`joinedArms`), ranked with the probe's in one guard.
  */
 const probeGates = (
 	w: WriteContext,
 	supply: NameSupply,
 	ctes: Array<Cte>,
 	member: AppendedMember,
-	candidates: NonEmptyReadonlyArray<LaidRows>
+	candidates: NonEmptyReadonlyArray<LaidRows>,
+	joined: ReadonlyArray<SourcedArm>
 ): (() => ReadonlyArray<Expr>) => {
 	const [first, ...rest] = candidates
 	const gate = candidateGate(
@@ -2529,12 +2539,76 @@ const probeGates = (
 			relation: member.relation,
 			layout: member.layout,
 			uniques: member.uniques,
-			refusing: memberRefusal(member)
+			refusing: memberRefusal(member),
+			beside: joined
 		},
 		isNonEmpty(rest) ? candidatesUnion(supply, ctes, [first, ...rest]) : first
 	)
 	appendAll(ctes, gate.ctes)
 	return gate.guards
+}
+
+/**
+ * The arms that refuse an appended member joining a stored closed owner's group, which its inserts' gate raises beside
+ * its probe's (`probeGates`): one for each counted family of a closed owner among the member's scans (`scans`, in the
+ * member's order of its families). A closed owner's family is fixed when the owner is inserted (docs/schema.md "A closed
+ * owner's family is fixed when the owner is inserted"), so a member the stratum adds to a group of it that holds stored
+ * members, which its scan draws past them (Scanned `first` over 0), breaks that family's own law, witnessed by the
+ * member's key: the first such family in that order, each later arm leaving the members an earlier one refuses, so a
+ * member is refused by one law whatever the plan. A group the host drew is a fresh one, its members drawn from slot 0
+ * (`withHostDrawn`), and none is refused here; nor is a stored group that holds no member, whose new member's count
+ * the closed owner's count, never recounted, refuses at the commit by its deferred foreign key (adapter/apply/run.ts
+ * unmatchedWitness). Each arm ranks as a conflict, after every arm of the probe (write/refusal.ts refusalRank), so a
+ * stated row at a stored key is refused by its key's law first.
+ */
+const joinedArms = (
+	w: WriteContext,
+	supply: NameSupply,
+	member: AppendedMember,
+	scans: ReadonlyArray<{ readonly family: Family; readonly scan: Scanned }>
+): ReadonlyArray<SourcedArm> => {
+	const relation = member.relation
+	const closed = scans.filter((s) => !isSequence(s.family) && !s.family.owner.mutable)
+	/** Whether the scan's row read as `alias` joins a group that holds stored members. */
+	const joins = (alias: string, scan: Scanned): Expr =>
+		gt(col(alias, scan.first), lit.int(0, types.bigint))
+	/** The member's key in the scan's row read as `alias`. */
+	const keyAt = (alias: string, scan: Scanned) =>
+		mapNonEmpty(relation.primaryFields, (field) => ({
+			field,
+			expr: col(alias, columnAt(scan, columnKeyOf(field.name)))
+		}))
+	return closed.map(({ family, scan }, k): SourcedArm => {
+		const alias = supply.relation(internal("joined member"))
+		const key = keyAt(alias, scan)
+		/** The members an earlier family's arm refuses, left to it. */
+		const earlier = closed.slice(0, k).map((e) => {
+			const b = supply.relation(internal("earlier joined member"))
+			return notExists(
+				simpleSelect(
+					[target(lit.int(1, types.integer))],
+					[cteRefAs(e.scan.name, b)],
+					and([
+						joins(b, e.scan),
+						...mapNonEmpty(keyAt(b, e.scan), (x, i) =>
+							typedEq(x.field.type, x.expr, defined(key[i], "a key column").expr, w.names)
+						)
+					])
+				)
+			)
+		})
+		return {
+			rank: refusalRank.conflict,
+			from: cteRefAs(scan.name, alias),
+			when: and([joins(alias, scan), ...earlier]),
+			refusal: {
+				kind: "law",
+				law: family.law,
+				relation: relation.name,
+				key: key.map((x) => ({ field: x.field.name, expr: x.expr, type: x.field.type }))
+			}
+		}
+	})
 }
 
 /** The union of a member's sources' candidate rows, at every layout column, as its probe reads them. */

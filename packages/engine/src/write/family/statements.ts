@@ -6,6 +6,7 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	extendNonEmpty,
+	isNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
@@ -23,6 +24,7 @@ import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { lowerLiteral } from "#compiler/lower/conservative/expr/index.ts"
 import type { LaidColumn, LaidLayout } from "#compiler/runtime/write/nesting.ts"
 import type { Cte, Expr } from "#compiler/sql/ast.ts"
+import { cteRef } from "#compiler/sql/build.ts"
 import type { NameSupply } from "#compiler/sql/naming.ts"
 import { fieldColumns } from "#compiler/write/defined.ts"
 import type { WriteContext } from "#compiler/write/insert/statement.ts"
@@ -30,11 +32,12 @@ import {
 	buildProbe,
 	type ObjectRefusal,
 	type Probed,
-	probeGuard,
+	probeArms,
 	type RelationUniques,
 	type Requested,
 	unnormalized
 } from "#compiler/write/insert/unique.ts"
+import { type SourcedArm, sourcedRefusalGuard } from "#compiler/write/refusal.ts"
 
 /**
  * A column of a member relation's row layout: its native column, its key, its type, and whether a redraw's update in
@@ -188,8 +191,9 @@ export interface LaidRows {
 }
 
 /**
- * A member relation's INSERT as its gate reads it: its relation, its row layout, its unique objects, and what it refuses
- * a conflict at each object as (write/family/additions.ts memberRefusal). It is a plain INSERT of rows no stored row
+ * A member relation's INSERT as its gate reads it: its relation, its row layout, its unique objects, what it refuses
+ * a conflict at each object as (write/family/additions.ts memberRefusal), and the arms it refuses its rows by beside its
+ * probe's, each over rows of its own (write/family/additions.ts joinedArms). It is a plain INSERT of rows no stored row
  * repeats: its probes find every stored repeat and conflict, and its groups are drawn past their stored members (scan.ts
  * GroupState `stored`), so the only row its INSERT can meet is a racer's, committed after the statement's snapshot,
  * whose 23505 names the object and the key the racer took, which its classifier reads (adapter/witness/classify.ts).
@@ -199,13 +203,15 @@ interface GatedInsert {
 	readonly layout: RowLayout
 	readonly uniques: RelationUniques
 	readonly refusing: ObjectRefusal
+	readonly beside: ReadonlyArray<SourcedArm>
 }
 
 /**
  * The gate of a member relation's INSERT of `candidates`: the probe (write/insert/unique.ts buildProbe) of the
  * candidates under the statement's snapshot at every unique object, the primary key first (Requested `none`); and the
- * refusal guard that raises the probe's
- * refusal (probeGuard), none where it probes nothing, built anew for each INSERT it gates (Guarded). As every insert of the insert protocol probes each unique object
+ * refusal guard that raises the probe's refusal (probeArms) or one of the insert's arms beside it (GatedInsert
+ * `beside`), ranked together as one guard's (write/refusal.ts sourcedRefusalGuard), none where it probes nothing and
+ * holds no arm beside, built anew for each INSERT it gates (Guarded). As every insert of the insert protocol probes each unique object
  * besides its arbiter, a stated row that meets one, a stored occupant or another candidate, is refused by the object's
  * law, its witness the row's values at the object's fields (witnessFields), never by PostgreSQL's 23505, which names no
  * row. The candidates are drawn on the host and in the statement (a tree's starts, a sequence's indexes), which no host
@@ -242,9 +248,17 @@ export const candidateGate = (
 		inputs,
 		rows: "rows"
 	})
-	if (probe === undefined) {
+	const arms = [
+		...(probe === undefined
+			? []
+			: probeArms(insert.refusing, probe.checks, probe.ordinal, probe.refusalValue).map(
+					(a): SourcedArm => ({ ...a, from: cteRef(probe.refusal) })
+				)),
+		...insert.beside
+	]
+	if (!isNonEmpty(arms)) {
 		return { ctes: [], guards: () => [] }
 	}
-	const guarded = probeGuard(w, supply, insert.refusing, probe)
-	return { ctes: [...probe.ctes, guarded.cte], guards: () => [guarded.guard()] }
+	const guarded = sourcedRefusalGuard(supply, w.names.schema, arms)
+	return { ctes: [...(probe?.ctes ?? []), guarded.cte], guards: () => [guarded.guard()] }
 }

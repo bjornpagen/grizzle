@@ -263,11 +263,17 @@ export const aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsSto
 					"test/pg/write/reinsert/reinsert.test.ts#aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsStoredAsStatedAcceptedWhereItAddsRowsAndInvariantRejectedOnTheKeyOfAStatedRowThatDiffersWitnessedByThatRowsKey:-:8.0.0.0.1.1.0.0.0.3.0.0.1.0.0.3.0.1.0.1.0.1.0.0.0.1.0.1.0.0.0.0.0.0.0.0.1.0.1.1.1.0"
 				),
 				reason:
-					"a counted member of a closed owner renamed: R1 a member of three counted families of the closed R0, member 2 stored at slot 0 of owner 1's groups, inserted again as member 3 beside owner 1 restated, which the host draws at slot 0 with the stored count. The oracle accepted it, adding member 3, where the README refuses a member joining a stored closed owner's family on the family's rule alone, witnessed by the member's key; the slot key refused it with no witness, the host's facts naming no drawn slot. At grizzle 01719b22 it is refused, witnessed by member 3's key, but by the deferred foreign key __r_1_fk_o_0_predecessor_n_0_index_n_0 at the SET CONSTRAINTS IMMEDIATE before COMMIT, and diagnosed in a second flight, where member 3's own statement refuses it in the call's one flight, which the one-flight judge asserts (test/support/one-flight.ts RefusedBy `statement`): write/family/additions.ts draws member 3 past stored member 2 at the closed owner's kept count, where member 3's probe at slot 0 is to meet member 2. Red until that fix, WRITE-FAMILY's",
+					"a counted member of a closed owner renamed: R1 a member of three counted families of the closed R0, member 2 stored at slot 0 of owner 1's groups, inserted again as member 3 beside owner 1 restated, which the host draws at slot 0 with the stored count. The oracle accepted it, adding member 3, where the README refuses a member joining a stored closed owner's family on the family's rule alone, witnessed by the member's key; the slot key refused it with no witness, the host's facts naming no drawn slot. At grizzle 01719b22 it is refused, witnessed by member 3's key, but by the deferred foreign key __r_1_fk_o_0_predecessor_n_0_index_n_0 at the SET CONSTRAINTS IMMEDIATE before COMMIT, and diagnosed in a second flight, where member 3's own statement refuses it in the call's one flight, which the one-flight judge asserts (test/support/one-flight.ts RefusedBy `statement`): write/family/additions.ts draws member 3 past stored member 2 at the closed owner's kept count, and nothing in its statement refused a member joining a group that holds stored members. Its inserts' gate now refuses it there, ranked with its probe's arms, on the first such family's law, witnessed by member 3's key (additions.ts joinedArms), in the one flight",
 				since: "2026-11-26"
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/write/family/additions.ts",
+				original: "\t\t\tbeside: joined\n",
+				replacement: "\t\t\tbeside: []\n",
+				why: "A member joining a stored closed owner's group of stored members, drawn past them, is refused by nothing in its statement, and the family's deferred predecessor foreign key refuses it at the commit, diagnosed in a second flight: the kept case's member 3, refused in two flights where its own statement is to refuse it in one."
+			},
 			{
 				file: "test/support/families/again.ts",
 				original: "\t\t\t\t\t\t!relationAt(spec, f.owner).mutable &&\n",

@@ -1113,10 +1113,10 @@ copies and fold planes, and the write inserts the members as drawn. Every other 
 owner, which only the database holds, so the family's statement draws it in SQL, by a window over the group in slot
 order, past its stored members. Whether a group holds a stored member is a fact of the database, so the statement
 decides it as it runs: an exact repeat of a stored owner beside an append to its group is drawn in SQL past the stored
-members, as any append to a stored group is, and under a closed owner refused by the family's count, as before. Where
-the closed owner restated holds the very count the host drew, the new member meets a stored member at its family's
-slot, and the member's insert, which takes every row it meets as data rather than an error, refuses it on that
-family's rule in its own statement, witnessed by the member's key, in the call's one round trip.
+members, as any append to a stored group is. Under a closed owner, whose family is fixed when the owner is inserted,
+a new member of a group that holds stored members is refused on that family's rule in its own statement, witnessed by
+the member's key, in the call's one round trip; a new member of a stored closed owner's group of no member meets the
+owner's count, which no write changes, and is refused by the family's count when the write commits.
 A fresh group's members are walked in their key's order, each key field by the host's order of its values, which is
 PostgreSQL's `ORDER BY` of them (test/pg/values/order.test.ts holds the two equal for every type), so a member's hidden
 index is the one the window gives it, and a migration that draws a family over stored rows draws the same values again.

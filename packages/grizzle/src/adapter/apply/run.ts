@@ -382,7 +382,7 @@ const commitRefusal = <R>(
  * grizzle cannot read fails the call as the write's own flight would (`flightFailure`), the refusal unreported to no
  * one. The success path sends none of it: a write that commits pays nothing for its witness, and the foreign key stays
  * its law's one check. Only a COMMIT is diagnosed: a statement judges its own refusals, a member joining a stored
- * closed owner's group among them (write/family/additions.ts metRefusal).
+ * closed owner's group that holds stored members among them (write/family/additions.ts joinedArms).
  */
 const unmatchedWitness = (
 	session: Session,
