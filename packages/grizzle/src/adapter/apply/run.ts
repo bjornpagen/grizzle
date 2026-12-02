@@ -887,10 +887,11 @@ const shareFlights = (session: Session, entry: WriteEntry, drawn: SharedCall) =>
 
 /**
  * The witness of a COMMIT a deferred foreign key refused, for a call drawn in shares (runWriteShares): every share drawn
- * again and sent as the call's were, in a transaction of `frame` that ends ROLLBACK, the key's witness query its closing
- * flight, so the query reads the state the write leaves, one share's facts held at a time, and nothing of it lasts, as
- * unmatchedWitness reads a whole call's. A share its host refuses now, or a statement's refusal, met a state another
- * commit changed: `unreproduced`.
+ * again and sent as the call's were, in a transaction of `frame` that sends no SET CONSTRAINTS and ends ROLLBACK, the
+ * key's witness query its closing flight, so the query reads the state the write leaves, one share's facts held at a
+ * time, and nothing of it lasts, as unmatchedWitness reads a whole call's: the write's SET CONSTRAINTS ... IMMEDIATE
+ * would refuse the key again before the query read its row. A share its host refuses now, or a statement's refusal, met
+ * a state another commit changed: `unreproduced`.
  */
 const unmatchedShares = (
 	session: Session,
@@ -903,7 +904,7 @@ const unmatchedShares = (
 		Effect.result(
 			runFramedFlights(
 				session,
-				{ ...frame, end: "ROLLBACK" },
+				{ ...frame, immediate: nothingImmediate, end: "ROLLBACK" },
 				shareFlights(session, entry, drawn),
 				() => undefined,
 				[oneShotStatement(unmatched.sql, [])]
