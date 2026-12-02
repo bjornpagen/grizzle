@@ -49,6 +49,9 @@ import type {
  * exactly the keys entryKeyed states. Beyond it the model states the plain semantics (semanticKey), which every
  * key grizzle proves must meet, and which grizzle need not reach:
  *
+ * - A key of the committed rules tested at the read's fields, not searched for: every arm determines its heading from
+ *   them and every two arms are told apart on them (Definition.keyed), whichever keys the search lists. A union key
+ *   holding different keys of different arms, which no one arm states beside the separators, is one.
  * - A rule with no row: one of its negations negates only occurrences its own matches imply (each a match's source,
  *   every field it binds bound to the match's term there), so every binding its body makes is one the negation refuses. A union's arm with no row contributes none; a world relation every arm of which
  *   has no row is empty, and a read of it is at most one row whatever it binds.
@@ -429,12 +432,23 @@ const separated = (cs: ReadonlyArray<string>, a: Arm, b: Arm): boolean =>
 		return x !== undefined && y !== undefined && x !== y
 	})
 
-/** The root keys of a rule set's definition: its one arm's, or its union's. */
-const rulesKeys = (base: BaseSpec, rules: Arr.NonEmptyReadonlyArray<Rule>): Keys => {
+/** A rule set's definition as its keys read it. */
+interface Definition {
+	/** Its root keys, as grizzle's search finds them: its one arm's, or its union's. */
+	readonly keys: Keys
+	/**
+	 * Whether head fields are a key of it in its plain semantics, tested at them and no search: its one arm determines
+	 * its heading from them; or, with the fields every arm fixes alike and those equal to them in every arm, every arm
+	 * determines its heading and every two arms are told apart.
+	 */
+	readonly keyed: (fields: ReadonlyArray<string>) => boolean
+}
+
+const definitionOf = (base: BaseSpec, rules: Arr.NonEmptyReadonlyArray<Rule>): Definition => {
 	const arms = Arr.map(rules, (r) => armOf(base, r))
 	const [first, ...rest] = arms
 	if (rest.length === 0) {
-		return first.keys
+		return { keys: first.keys, keyed: first.determines }
 	}
 	const heading = first.heading
 	const pairs = Arr.flatMap(arms, (a, i) => Arr.map(arms.slice(i + 1), (b) => [a, b] as const))
@@ -507,13 +521,29 @@ const rulesKeys = (base: BaseSpec, rules: Arr.NonEmptyReadonlyArray<Rule>): Keys
 		}
 		return within(heading, [...known])
 	}
-	return antichain(
-		heading,
-		minimalSets(
-			Arr.filter(heading, (f) => !commonFixed.includes(f)),
-			reaches
-		)
-	)
+	const keyed = (given: ReadonlyArray<string>): boolean => {
+		const known = new Set([...given, ...commonFixed])
+		for (let changed = true; changed;) {
+			changed = false
+			for (const [a, b] of equal) {
+				if (known.has(a) && !known.has(b)) {
+					known.add(b)
+					changed = true
+				}
+			}
+		}
+		return isKey([...known])
+	}
+	return {
+		keys: antichain(
+			heading,
+			minimalSets(
+				Arr.filter(heading, (f) => !commonFixed.includes(f)),
+				reaches
+			)
+		),
+		keyed
+	}
 }
 
 /** Whether two occurrences' terms at a field are one term: one variable, one literal, one handle or one context field. */
@@ -688,7 +718,7 @@ export const inCommittedClass = (entry: EntrySpec): boolean =>
 /** The keys of a role relation: its relation's for a whole entry, its definition's as a view's for a query entry. */
 const entryKeys = (base: BaseSpec, entry: EntrySpec): Keys =>
 	entry.kind === "query"
-		? inherited(canonical(Rec.keys(entry.rules[0].head)), rulesKeys(base, entry.rules))
+		? inherited(canonical(Rec.keys(entry.rules[0].head)), definitionOf(base, entry.rules).keys)
 		: relationSpecOf(base, entry.relation) !== undefined
 			? keysOf(base, entry.relation)
 			: sourceKeys(base, { kind: "closed", name: entry.relation })
@@ -722,9 +752,9 @@ export const entryKeyed = (
 export type SemanticKey = "committed" | "no row" | "derived" | "apart"
 
 /**
- * Why a field set of a role relation is a key in its plain semantics, or none (see the header): as entryKeyed states, a
- * view's definition read without its arms with no row; every field set of a view with no row; or by derivation, its
- * arms alike or told apart by a negation (derivedKey).
+ * Why a field set of a role relation is a key in its plain semantics, or none (see the header): a key its definition,
+ * read without its arms with no row, holds at the fields (Definition.keyed); every field set of a view with no row; or
+ * by derivation, its arms alike or told apart by a negation (derivedKey).
  */
 export const semanticKey = (
 	base: BaseSpec,
@@ -741,7 +771,5 @@ export const semanticKey = (
 	if (!Arr.isReadonlyArrayNonEmpty(live)) {
 		return "no row"
 	}
-	return entryKeyed(base, { ...entry, rules: live }, fields)
-		? "committed"
-		: derivedKey(base, live, fields)
+	return definitionOf(base, live).keyed(fields) ? "committed" : derivedKey(base, live, fields)
 }

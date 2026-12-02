@@ -278,9 +278,25 @@ export const theWorldsModelsHostSemanticsProvesARoleRelationsFieldSetAKeyExactly
 				reason:
 					"a union keyed by Doc's id where words is 0 and by its org where words is 1: (id, org, words) is a key though no one arm's key beside the separator is",
 				since: "2026-11-05"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/world-model/host.test.ts#theWorldsModelsHostSemanticsProvesARoleRelationsFieldSetAKeyExactlyWhereGrizzlesLogicalAnalysisProvesItsReadAtMostOneRow:-:0.0.0.0.1.0.0.3.1.1.1.0.0.0.0.0.0.0.1.1.1.0.0.0.1.1.0.0.0.0.0.1.1.0.27.0.0.0.0.0.0.0.0.0.1.1.0.2.0.0.0.0.2.0.1.0.0.1.1.0.0.0.0"
+				),
+				reason:
+					"a union of Doc where words is 0, keyed by its org (Doc's key (org, words)), and of Doc beside the tenant's organization under one id where words is 1, keyed by its owner: (org, owner, words) holds a key of each arm beside the separator words, a key no one arm states, which grizzle proves and the semantics read as none while it searched each arm's keys apart",
+				since: "2026-12-02"
 			}
 		],
 		kills: [
+			{
+				file: "test/support/worlds/model/session/keys.ts",
+				original:
+					'\treturn definitionOf(base, live).keyed(fields) ? "committed" : derivedKey(base, live, fields)',
+				replacement:
+					'\treturn entryKeyed(base, { ...entry, rules: live }, fields) ? "committed" : derivedKey(base, live, fields)',
+				why: "The semantics reads a union's keys as the search lists them, each arm's keys apart beside the separators, not as tested at the read's fields: (org, owner, words) of the kept union, a key of each arm beside words, is no key to it, so grizzle's proof of it reads as unsound."
+			},
 			{
 				file: "test/support/worlds/model/session/keys.ts",
 				original:
