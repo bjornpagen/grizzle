@@ -33,7 +33,7 @@ import { opened } from "#test/support/open.ts"
 import { definitionOf, type RuleSources } from "#test/support/worlds/execute/describe.ts"
 import { carrierOf, isWide } from "#test/support/worlds/execute/host.ts"
 import { attempt, type RealizeRefused } from "#test/support/worlds/execute/refused.ts"
-import { servedReads } from "#test/support/worlds/execute/session.ts"
+import { servedReads, servedWrites } from "#test/support/worlds/execute/session.ts"
 import { contextsRead } from "#test/support/worlds/generate/entries.ts"
 import { fieldDomain } from "#test/support/worlds/model/host.ts"
 import { relationSpecOf } from "#test/support/worlds/model/session/state.ts"
@@ -88,8 +88,11 @@ export interface Built {
 	 * The logins as the installation is drafted with them (install-migrate.ts generatedDraft), each serving every read
 	 * each of its roles serves (session.ts servedReads), so the installation holds every index a read action reads
 	 * through, as generate plans an application's: an action compiles its read under the snapshot, which refuses a read
-	 * through an index it does not hold (UninstalledIndex). Each of their roles is built again over the base, since a
-	 * role value is in exactly one login.
+	 * through an index it does not hold (UninstalledIndex); and a ChangeSet of every op through every relation each
+	 * writes (session.ts servedWrites), so each role that writes is an application's that writes through grizzle, its
+	 * relations written by its ChangeSets, no direct writer's (program/isolation/borrows.ts installationWrites), and the
+	 * snapshot's borrows, which a write action's served compile proves its member over, hold every write its ChangeSet
+	 * states. Each of their roles is built again over the base, since a role value is in exactly one login.
 	 */
 	readonly drafting: ReadonlyArray<AnyLogin>
 }
@@ -609,7 +612,10 @@ export const buildInstall = (
 					const role = yield* found(specs, r, "role spec")
 					const value = yield* roleOf(spec, made, role)
 					const reads = yield* servedReads(spec.base, role, value)
-					const served = yield* attempt(`the reads of role ${r}`, () => workload(value, reads))
+					const writes = yield* servedWrites(spec.base, role, value)
+					const served = yield* attempt(`the programs of role ${r}`, () =>
+						workload(value, { ...reads, ...writes })
+					)
 					return { value, served }
 				})
 			)
