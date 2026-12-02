@@ -11,6 +11,7 @@ import type { TypeRef } from "#compiler/core/literal.ts"
 import { defaultOpclass } from "#compiler/core/opclass.ts"
 import type {
 	Expr,
+	FromItem,
 	FromSource,
 	LevelAccess,
 	OperandBody,
@@ -1627,12 +1628,31 @@ export const castChainStatement = (
 	value: ComparedValue
 ): Select => {
 	const chain = Arr.reduce(steps, col("t", "e"), (e, step) => cast(e, castStepType[step]))
-	const compared = value === "integer" ? lit.int(7, types.integer) : param(1, eOther)
+	const compared =
+		value === "integer"
+			? lit.int(7, types.integer)
+			: value === "other"
+				? param(1, eOther)
+				: col("p", "v")
+	/** A fenced derived table delivering $1 typed `app.e_other` as `v`, where the value is read through one. */
+	const delivering: ReadonlyArray<FromItem> =
+		value === "derived"
+			? [
+					derived(
+						{
+							...operandSelect(keyedRead([targetAs(param(1, eOther), "v")], [], undefined)),
+							offset: lit.int(0, types.bigint)
+						},
+						"p",
+						false
+					)
+				]
+			: []
 	if (!fenced) {
 		return select(
 			keyedSet(
 				[target(col("t", "a"))],
-				[table("app", "t", "t")],
+				[...delivering, table("app", "t", "t")],
 				eq(chain, compared),
 				"a level of T at a cast of e"
 			)
@@ -1647,15 +1667,18 @@ export const castChainStatement = (
 	return select(
 		keyedSet(
 			[target(col("d", "a"))],
-			[derived(inner, "d", false)],
+			[...delivering, derived(inner, "d", false)],
 			eq(col("d", "x"), compared),
 			"a level of T's fenced rows at a cast of e"
 		)
 	)
 }
 
-/** What a cast chain of T's e is compared with: the literal 7, an integer, or the placeholder $1 typed `app.e_other`. */
-export type ComparedValue = "integer" | "other"
+/**
+ * What a cast chain of T's e is compared with: the literal 7, an integer; the placeholder $1 typed `app.e_other`; or a
+ * fenced derived table's output delivering that placeholder, typed by what delivers it (sql/uncast.ts `delivered`).
+ */
+export type ComparedValue = "integer" | "other" | "derived"
 
 /**
  * Whether every cast of `steps` keeps e's value and raises nothing at a value e holds, compared with `value`
@@ -1663,7 +1686,7 @@ export type ComparedValue = "integer" | "other"
  * does not imply, only where the value it is compared with is typed `app.e_other`; none a conversion to numeric.
  */
 export const keepsValue = (steps: ReadonlyArray<CastStep>, value: ComparedValue): boolean =>
-	!steps.includes("converted") && (value === "other" || !steps.includes("other"))
+	!steps.includes("converted") && (value !== "integer" || !steps.includes("other"))
 
 /**
  * Whether PostgreSQL reads T's e under the casts `steps` as e itself, so its B-tree serves the equality: each a cast to

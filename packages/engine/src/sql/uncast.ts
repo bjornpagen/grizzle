@@ -32,8 +32,8 @@
  * printer prints, the bare column.
  */
 import type { TypeRef } from "#compiler/core/literal.ts"
-import type { BinaryOperator, Expr, FromSource } from "#compiler/sql/ast.ts"
-import { nameKey } from "#compiler/sql/ast.ts"
+import type { BinaryOperator, Expr, FromSource, OperandBody } from "#compiler/sql/ast.ts"
+import { nameKey, selectColumns } from "#compiler/sql/ast.ts"
 import type { ColumnPgTypes, ReadCatalog } from "#compiler/sql/bind.ts"
 import { sameTypeRef, types } from "#compiler/sql/build.ts"
 import { type AstHooks, identityHooks } from "#compiler/sql/transform.ts"
@@ -99,14 +99,37 @@ const keepsValue = (
 }
 
 /**
+ * The expressions each output of a query body delivers, by place: a core's target, a nested query's, and every arm's of a
+ * set operation at that place.
+ */
+const outputsOf = (body: OperandBody): ReadonlyArray<ReadonlyArray<Expr>> => {
+	switch (body.kind) {
+		case "core":
+			return body.targets.map((t) => [t.expr])
+		case "select":
+			return outputsOf(body.body)
+		case "setOp": {
+			const arms: ReadonlyArray<ReadonlyArray<ReadonlyArray<Expr>>> = body.arms.map(outputsOf)
+			const [first] = arms
+			return (first ?? []).map((_, at) => arms.flatMap((arm) => arm[at] ?? []))
+		}
+	}
+}
+
+/**
  * The hooks that compare each stored column bare (see the header), every column of the statement read by `typesOf`,
  * its types where the reference is to a stored table's column.
  */
 const uncastHooks = (
 	catalog: ReadCatalog,
-	typesOf: (e: Extract<Expr, { readonly kind: "column" }>) => ColumnPgTypes | undefined
+	typesOf: (e: Extract<Expr, { readonly kind: "column" }>) => ColumnPgTypes | undefined,
+	delivered: (e: Extract<Expr, { readonly kind: "column" }>) => ReadonlyArray<Expr> | undefined
 ): AstHooks => {
-	/** The type an expression is typed at as written: a placeholder's, a literal's, a cast's, a stored column's own. */
+	/**
+	 * The type an expression is typed at as written: a placeholder's, a literal's, a cast's, a stored column's own, and a
+	 * derived table's or a CTE's column's, the one type every expression that delivers it is typed at (`delivered`), as
+	 * PostgreSQL resolves a set operation's column to a domain only where every arm delivers that domain.
+	 */
 	const typedAt = (e: Expr): TypeRef | undefined => {
 		switch (e.kind) {
 			case "param":
@@ -115,8 +138,16 @@ const uncastHooks = (
 				return e.type
 			case "collate":
 				return typedAt(e.expr)
-			case "column":
-				return typesOf(e)?.own
+			case "column": {
+				const own = typesOf(e)?.own
+				if (own !== undefined) {
+					return own
+				}
+				const [first, ...rest] = (delivered(e) ?? []).map(typedAt)
+				return first !== undefined && rest.every((t) => t !== undefined && sameTypeRef(t, first))
+					? first
+					: undefined
+			}
 			default:
 				return undefined
 		}
@@ -195,6 +226,20 @@ export const uncastComparisons = (
 	walk: (hooks: AstHooks) => unknown
 ): AstHooks => {
 	const read = new Map<string, ((column: string) => ColumnPgTypes | undefined) | undefined>()
+	/** Each derived table's and each CTE's outputs, by its alias or name, each the expressions that deliver it. */
+	const outputs = new Map<string, ReadonlyMap<string, ReadonlyArray<Expr>> | undefined>()
+	/** Each CTE reference's CTE, by the reference's alias. */
+	const references = new Map<string, string>()
+	const record = (name: string, query: Extract<OperandBody, { readonly kind: "select" }>): void => {
+		const names = selectColumns(query)
+		const delivered = outputsOf(query.body)
+		outputs.set(
+			name,
+			outputs.has(name)
+				? undefined
+				: new Map(names.map((column, at) => [column, delivered[at] ?? []] as const))
+		)
+	}
 	const columnsOf = (
 		source: FromSource
 	): ((column: string) => ColumnPgTypes | undefined) | undefined => {
@@ -221,10 +266,29 @@ export const uncastComparisons = (
 			if (source.kind === "table" || source.kind === "read") {
 				read.set(source.alias, read.has(source.alias) ? undefined : columnsOf(source))
 			}
+			if (source.kind === "derived") {
+				record(source.alias, source.query)
+			}
+			if (source.kind === "cte" && source.alias !== undefined) {
+				references.set(source.alias, source.name)
+			}
 			return source
+		},
+		select: (query) => {
+			for (const cte of query.with?.ctes ?? []) {
+				if (cte.query.kind === "select") {
+					record(cte.name, cte.query)
+				}
+			}
+			return query
 		}
 	})
-	return uncastHooks(catalog, (e) =>
-		e.table === undefined ? undefined : read.get(e.table)?.(e.column)
+	return uncastHooks(
+		catalog,
+		(e) => (e.table === undefined ? undefined : read.get(e.table)?.(e.column)),
+		(e) =>
+			e.table === undefined
+				? undefined
+				: outputs.get(references.get(e.table) ?? e.table)?.get(e.column)
 	)
 }

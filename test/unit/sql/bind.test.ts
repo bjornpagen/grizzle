@@ -1096,16 +1096,21 @@ export const aPointTheRangesLiteralBoundHoldsOutSplitsNothing = property.exhaust
  */
 export const aComparisonOfAColumnUnderCastsComparesItBareExactlyWhereEveryCastKeepsItsValue =
 	property.exhaust(
-		finite((source) => ({
-			steps: Array.from({ length: source.draw(int(0, 3)) }, () => source.draw(element(castSteps))),
-			fenced: source.draw(element([false, true])),
-			value: source.draw(element(["integer", "other"] as const))
-		})),
+		finite((source) => {
+			const steps = Array.from({ length: source.draw(int(0, 3)) }, () =>
+				source.draw(element(castSteps))
+			)
+			const value = source.draw(element(["integer", "other", "derived"] as const))
+			/** A derived table's output beside a fenced one is a join of the two, no comparison of e beneath the fence. */
+			const fenced = value !== "derived" && source.draw(element([false, true]))
+			return { steps, value, fenced }
+		}),
 		{
 			needs: {},
 			situations: [
 				"read through a fence's output",
 				"compared with a value of the other domain",
+				"compared with a derived table's output of the other domain",
 				"a cast to another domain beside an integer, its CHECK judged",
 				"the bare column",
 				"a cast to the column's own domain",
@@ -1121,6 +1126,7 @@ export const aComparisonOfAColumnUnderCastsComparesItBareExactlyWhereEveryCastKe
 					c: Case<
 						| "read through a fence's output"
 						| "compared with a value of the other domain"
+						| "compared with a derived table's output of the other domain"
 						| "a cast to another domain beside an integer, its CHECK judged"
 						| "the bare column"
 						| "a cast to the column's own domain"
@@ -1143,7 +1149,12 @@ export const aComparisonOfAColumnUnderCastsComparesItBareExactlyWhereEveryCastKe
 						)
 						if (keepsValue(steps, value)) {
 							assert.ok(
-								Str.includes(value === "integer" ? '"e" = 7' : '"e" = $1')(printed),
+								(value === "integer"
+									? /"e" = 7/
+									: value === "other"
+										? /"e" = \$1/
+										: /"e" = "r\d+"\."v"/
+								).test(printed),
 								`e compared bare\n${text}\n${printed}`
 							)
 							assert.deepEqual(sought, [["e"]], `T sought at e alone, no expression of it\n${text}`)
@@ -1162,6 +1173,9 @@ export const aComparisonOfAColumnUnderCastsComparesItBareExactlyWhereEveryCastKe
 							...(fenced ? (["read through a fence's output"] as const) : []),
 							...(value === "other"
 								? (["compared with a value of the other domain"] as const)
+								: []),
+							...(value === "derived"
+								? (["compared with a derived table's output of the other domain"] as const)
 								: []),
 							...(value === "integer" && Arr.contains(steps, "other")
 								? (["a cast to another domain beside an integer, its CHECK judged"] as const)
@@ -1186,6 +1200,12 @@ export const aComparisonOfAColumnUnderCastsComparesItBareExactlyWhereEveryCastKe
 			box: "every chain of up to three casts of a domain-typed column over integer: to its domain, its base, another domain over its base, bigint, numeric; compared in T's level or through a fenced derived table's output",
 			kept: [],
 			kills: [
+				{
+					file: "packages/engine/src/sql/uncast.ts",
+					original: "\t\t\t\tconst [first, ...rest] = (delivered(e) ?? []).map(typedAt)\n",
+					replacement: "\t\t\t\tconst [first, ...rest]: ReadonlyArray<TypeRef | undefined> = []\n",
+					why: "A derived table's output is typed at nothing: metis's ops read compares `number::<the stage domain>` with r37.c106, an output delivering a stage, and keeps the CoerceToDomain PostgreSQL reads whole, its read of __stored_6r73zmaei2 never sought at number."
+				},
 				{
 					file: "packages/engine/src/sql/uncast.ts",
 					original: "\t\tcatalog.domainContains(to, column.own) ||\n",
