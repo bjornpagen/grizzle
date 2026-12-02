@@ -162,12 +162,28 @@ const installationOf = (c: Case) => {
 const memberOf = (c: Case): MemberFacts => {
 	const write: WriteFact =
 		c.judged === "Recording's insert"
-			? { relation: "Recording", op: "insert", keyedBy: "arbiter", sets: [], from: [], carriers: [] }
+			? {
+					relation: "Recording",
+					op: "insert",
+					keyedBy: "arbiter",
+					sets: [],
+					from: [],
+					carriers: []
+				}
 			: { relation: "Object", op: "update", keyedBy: "reads", sets: [], from: [], carriers: [] }
 	return {
 		name: c.judged === "Recording's insert" ? "record" : "putObject",
 		statements: [
-			{ writes: [write], reads: [], probes: [], cores: [], uses: [], ctes: [], stashes: false, fills: [] }
+			{
+				writes: [write],
+				reads: [],
+				probes: [],
+				cores: [],
+				uses: [],
+				ctes: [],
+				stashes: false,
+				fills: []
+			}
 		]
 	}
 }
@@ -222,16 +238,14 @@ export const aPutKeepsItsKeySoOnlyADeletionExposesAnOccurrenceReadingTheKeyAlone
 		kills: [
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original:
-					"\tif (by.updates && [...n.occurrence.reads].some((f) => !primary.includes(f))) {\n",
+				original: "\tif (by.updates && updateMoves(n.occurrence, (f) => !primary.includes(f))) {\n",
 				replacement: "\tif (by.updates) {\n",
 				why: "Every update read as moving a row: metis's carry, copiedObjects and statedWorld, which put LegacyObject and insert LegacyRecording, faulted on the containment into LegacyObject's key, which no put changes (census L14, 8 faults)."
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original:
-					"\tif (by.updates && [...n.occurrence.reads].some((f) => !primary.includes(f))) {\n",
-				replacement: "\tif (by.updates && [...n.occurrence.reads].some(() => false)) {\n",
+				original: "\tif (by.updates && updateMoves(n.occurrence, (f) => !primary.includes(f))) {\n",
+				replacement: "\tif (by.updates && updateMoves(n.occurrence, () => false)) {\n",
 				why: "An update read as moving no row even where the law reads a field it sets: a put that changes body takes a Recording's Object out of the target the law selects, unjudged."
 			},
 			{

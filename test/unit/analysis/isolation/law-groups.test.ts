@@ -11,11 +11,13 @@
  * served member of `app` (`addRef`), by no member though `app` may insert them, or by a second role `direct` with no
  * member, whose writes take no borrow. The judged member puts or deletes an Item: 3 × 2 = 6 cases.
  *
- * Oracle: the specification. Where a served member inserts Refs, the judged member's law is held: it borrows Id
- * exclusively at its Item's id, and, compiled again over the installation its gathered group regroups, reads no group
- * unheld; where no served write makes a Ref present, no occurrence is exposed and it holds the law too; where `direct`
- * inserts them, no lock holds the Refs at the Item: it faults on the law at Ref, joined at Item(id) = Ref(item), its
- * group gathered still.
+ * Oracle: the specification. A put of an Item keeps its id and sets only its label, a field the law does not read, so
+ * it makes no Item absent under a Ref and breaks no witness, wherever the Refs come from (analysis/isolation/borrows.ts
+ * updateMoves). Where a served member inserts Refs, a delete of an Item holds its law: it borrows Id exclusively at its
+ * Item's id, and, compiled again over the installation its gathered group regroups, reads no group unheld; where no
+ * served write makes a Ref present, no occurrence is exposed and it holds the law too; where `direct` inserts them, no
+ * lock holds the Refs at the Item: it faults on the law at Ref, joined at Item(id) = Ref(item), its group gathered
+ * still.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -115,10 +117,11 @@ export const aLawOverTheRowsReferencingTheWrittenRowIsHeldExactlyWhereEveryWrite
 							: f.kind
 					)
 				)
+				const unheld = c.judged === "deleteItem" && c.refs === "direct"
 				assert.deepEqual(
 					faults,
-					c.refs === "direct" ? ["law Ref id=item"] : [],
-					`${c.judged} with Refs ${c.refs}: held exactly where no direct role inserts Refs`
+					unheld ? ["law Ref id=item"] : [],
+					`${c.judged} with Refs ${c.refs}: held unless it deletes an Item a direct role's Refs may reference`
 				)
 				const borrows = Arr.flatMap(judged, (m) =>
 					Arr.map(
@@ -140,8 +143,8 @@ export const aLawOverTheRowsReferencingTheWrittenRowIsHeldExactlyWhereEveryWrite
 				)
 				assert.deepEqual(
 					Arr.dedupe(refGroups),
-					c.refs === "direct" ? ["Ref(item) -> Item(id)"] : [],
-					"the judged member, compiled over the installation its groups regroup, reads the Refs' group unheld exactly where a direct role inserts them"
+					unheld ? ["Ref(item) -> Item(id)"] : [],
+					"the judged member, compiled over the installation its groups regroup, reads the Refs' group unheld exactly where it deletes an Item and a direct role inserts Refs"
 				)
 			}),
 		oracle: {
@@ -154,13 +157,13 @@ export const aLawOverTheRowsReferencingTheWrittenRowIsHeldExactlyWhereEveryWrite
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original: "\t\t\t\tgroups.set(groupReadText(group), group)\n",
 				replacement: "",
-				why: "A law over a group the installation never gathers: no write of a Ref borrows Item's unit at its item, so a put of an Item faults on Ref ⊆ Item for good."
+				why: "A law over a group the installation never gathers: no write of a Ref borrows Item's unit at its item, so a delete of an Item faults on Ref ⊆ Item for good."
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original: "\t\t...(facts?.containments ?? []).map((c): Reference => ({\n",
 				replacement: "\t\t...(facts?.containments ?? []).slice(0, 0).map((c): Reference => ({\n",
-				why: "A containment the judge checks at COMMIT read as no reference: Refs at an Item, which no foreign key installs, are no group, so a put of an Item faults on Ref ⊆ Item."
+				why: "A containment the judge checks at COMMIT read as no reference: Refs at an Item, which no foreign key installs, are no group, so a delete of an Item faults on Ref ⊆ Item."
 			}
 		]
 	})

@@ -10,22 +10,24 @@
  *
  * The box, after edullm's adaptive item (test/pg/laws/rule-aggregate.fixtures.ts `trigger`, DirectOpen negating
  * ItemMode over the counted sessions): Mode(item, mode) under unit Item(item), and the law that each Mode's item has a
- * Total row, or that none has (Total needed absent or present). Total(item, n) is stored over Extra(item, n, other),
+ * Total row, or that none has (Total needed absent or present), reading Mode's mode as edullm's reads ItemMode's
+ * adaptive, or its item alone. Total(item, n) is stored over Extra(item, n, other),
  * its item held by Extra's item, by Extra's other, by no field (a stored relation whose lineage the upkeep cannot
  * state), or by Extra's item where a call writes Extra by direct SQL; or Total is written by served calls itself, or by
  * direct SQL; under Item or in no unit. One member is judged: setMode, an insert or update of Mode; addHolder, an insert
  * of the holder (Extra where Total is stored, else Total); or dropHolder, a delete of it; the installation's roles
- * insert Mode, update it or write it not at all; each write binds every field of its row or one alone. 96 cases of
- * setMode and 144 of each holder's write: 384.
+ * insert Mode, update it (setting its mode) or write it not at all; each write binds every field of its row or one
+ * alone. 192 cases of setMode and 288 of each holder's write: 768.
  *
  * Oracle: the specification restated as a model (`expectedOf`). Total is upkept where it is stored with a lineage that
  * holds its item at a field of a served holder, or written served itself. setMode borrows Item exclusively at the Mode
- * it binds, and faults on the law at Total unless Total is under Item, or Total is upkept and the write binds its key.
- * Under Item no holder's write borrows besides its own unit's key; else a write of Extra borrows Item shared at the
- * field of Extra holding Total's item wherever Total is upkept through it and some role writes Mode, and a write of
- * Total itself where it makes Total as the law needs and Mode is inserted (whose rows any write exposes, the
- * reference-style borrow of lawFaults' borrowedAt) or, Total served, updated; a fault at that field where it binds no
- * key there.
+ * it binds, and faults on the law at Total unless Total is under Item, Total is upkept and the write binds its key, or
+ * it updates Mode where the law reads Mode's item alone, which the update keeps (analysis/isolation/borrows.ts
+ * updateMoves). Under Item no holder's write borrows besides its own unit's key; else a write of Extra borrows Item
+ * shared at the field of Extra holding Total's item wherever Total is upkept through it and some role writes Mode, and
+ * a write of Total itself where it makes Total as the law needs and some role inserts Mode, or updates it where the law
+ * reads its mode (whose rows such a write exposes, the reference-style borrow of lawFaults' borrowedAt), or, Total
+ * served, updates it at all (lawFaults' upkept arm); a fault at that field where it binds no key there.
  */
 
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
@@ -76,10 +78,14 @@ type ModeWrite = "inserted" | "updated" | "unwritten"
 
 type Need = "present" | "absent"
 
+/** The fields of Mode the law reads: its mode beside its item, as edullm's reads ItemMode's adaptive, or its item alone. */
+type Reads = "mode" | "item alone"
+
 interface Case {
 	readonly judged: Judged
 	readonly total: TotalBy
 	readonly need: Need
+	readonly reads: Reads
 	readonly totalUnit: "Item" | "none"
 	readonly modeWrite: ModeWrite
 	readonly bound: boolean
@@ -89,6 +95,7 @@ type Feature =
 	| `${Judged} judged`
 	| `Total ${TotalBy}`
 	| `Total needed ${Need}`
+	| `the law reads Mode's ${Reads}`
 	| "Total under Item"
 	| `Mode ${ModeWrite}`
 	| "unbound"
@@ -111,6 +118,7 @@ const caseGen: Gen<Case> = (s) => {
 			] as const)
 		),
 		need: s.draw(element(["present", "absent"] as const)),
+		reads: s.draw(element(["mode", "item alone"] as const)),
 		totalUnit: s.draw(element(["Item", "none"] as const)),
 		modeWrite: s.draw(
 			judged === "setMode"
@@ -130,15 +138,20 @@ const occurrence = (
 	reads: new Set(Arr.map(fields, ([field]) => field))
 })
 
-/** The law at a Mode's item: a Mode where a Total is there, or where none is. */
-const lawOf = (need: Need): TriggerLaw => {
+/** The law at a Mode's item, reading its mode or not: a Mode where a Total is there, or where none is. */
+const lawOf = (need: Need, reads: Reads): TriggerLaw => {
 	const total = [occurrence("Total", [["item", 0]])]
 	return {
 		law: wild.lawId("mode_total"),
 		held: { kind: "probed" },
 		witnesses: [
 			{
-				rows: [occurrence("Mode", [["item", 0]])],
+				rows: [
+					{
+						...occurrence("Mode", [["item", 0]]),
+						reads: new Set(reads === "mode" ? ["item", "mode"] : ["item"])
+					}
+				],
 				present: need === "present" ? total : [],
 				absent: need === "absent" ? total : []
 			}
@@ -200,7 +213,7 @@ const lineageOf = (c: Case): ReadonlyMap<string, Lineage> => {
 
 const installationOf = (c: Case) => {
 	const holder = holderOf(c)
-	const law = lawOf(c.need)
+	const law = lawOf(c.need, c.reads)
 	return borrowInstallation(
 		new Map([
 			["Mode", facts([["item"]], [law])],
@@ -373,8 +386,9 @@ const upkept = (total: TotalBy): boolean =>
 const expectedOf = (c: Case): Expected => {
 	const underItem = c.totalUnit === "Item"
 	if (c.judged === "setMode") {
+		const moves = c.modeWrite === "inserted" || c.reads === "mode"
 		return {
-			laws: underItem || (c.bound && upkept(c.total)) ? [] : ["Mode Total item~item"],
+			laws: !moves || underItem || (c.bound && upkept(c.total)) ? [] : ["Mode Total item~item"],
 			item: c.bound ? [`exclusive item=${c.modeWrite === "inserted" ? "Mode.item" : ":item"}`] : []
 		}
 	}
@@ -393,7 +407,8 @@ const expectedOf = (c: Case): Expected => {
 			? (c.total === "stored at item" || c.total === "stored at other") &&
 				c.modeWrite !== "unwritten"
 			: makes === c.need &&
-				(c.modeWrite === "inserted" || (c.total === "served" && c.modeWrite === "updated"))
+				(c.modeWrite === "inserted" ||
+					(c.modeWrite === "updated" && (c.reads === "mode" || c.total === "served")))
 	const field = c.total === "stored at other" ? "other" : "item"
 	if (!relied) {
 		return { laws: [], item: [] }
@@ -406,7 +421,7 @@ const expectedOf = (c: Case): Expected => {
 /** A row its holders' served writes upkeep is held at a unit's write wherever each such write borrows the unit shared at its row. */
 export const aLawsRowItsHoldersServedWritesUpkeepIsHeldAtAUnitsWriteWhereEveryHoldersWriteBorrowsTheUnitSharedAtItsRow =
 	property.exhaust(finite(caseGen), {
-		box: "after edullm's adaptive item: Mode(item, mode) under Item(item), the law that each Mode's item has a Total, or none; Total(item, n) stored over Extra(item, n, other) at Extra's item, at its other, without lineage or over a direct Extra, or served, or direct; Total under Item or not; setMode, addHolder or dropHolder judged; Mode inserted, updated or unwritten; each write binding every field or one",
+		box: "after edullm's adaptive item: Mode(item, mode) under Item(item), the law that each Mode's item has a Total, or none, reading its mode or its item alone; Total(item, n) stored over Extra(item, n, other) at Extra's item, at its other, without lineage or over a direct Extra, or served, or direct; Total under Item or not; setMode, addHolder or dropHolder judged; Mode inserted, updated at its mode or unwritten; each write binding every field or one",
 		needs: {},
 		situations: [
 			"setMode judged",
@@ -420,6 +435,8 @@ export const aLawsRowItsHoldersServedWritesUpkeepIsHeldAtAUnitsWriteWhereEveryHo
 			"Total direct",
 			"Total needed present",
 			"Total needed absent",
+			"the law reads Mode's mode",
+			"the law reads Mode's item alone",
 			"Total under Item",
 			"Mode inserted",
 			"Mode updated",
@@ -434,6 +451,7 @@ export const aLawsRowItsHoldersServedWritesUpkeepIsHeldAtAUnitsWriteWhereEveryHo
 				k.note(`${c.judged} judged`)
 				k.note(`Total ${c.total}`)
 				k.note(`Total needed ${c.need}`)
+				k.note(`the law reads Mode's ${c.reads}`)
 				if (c.totalUnit === "Item") {
 					k.note("Total under Item")
 				}
@@ -502,7 +520,7 @@ export const aLawsRowItsHoldersServedWritesUpkeepIsHeldAtAUnitsWriteWhereEveryHo
 				original:
 					'\t...(at.lineage.has(relation) || at.by(relation).kind === "direct" ? [] : [relation])\n',
 				replacement: "",
-				why: "A served relation's own writes upheld by nothing: a served write of Total that makes the row a Mode's law needs, under Mode's updates (which expose nothing the reference-style borrow sees), borrows no Item, though the write of Mode holds Total by that borrow."
+				why: "A served relation's own writes upheld by nothing: a served write of Total that makes the row a Mode's law needs, under Mode's updates where the law reads Mode's item alone (which expose nothing the reference-style borrow sees), borrows no Item, though the write of Mode holds Total by that borrow."
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",

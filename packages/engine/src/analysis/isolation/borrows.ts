@@ -2770,10 +2770,10 @@ const gateFaults = (
 
 /**
  * The laws' faults: of each witness a write of a relation breaks, for each occurrence of the written relation the
- * written row may be (`mine`), every other occurrence some role's write can make true that the write's borrows do not
- * hold (WitnessAt `held`, ownRows) and whose writers' writes may expose (exposed), none where another occurrence takes
- * the witness over (WitnessAt `passed`), and none where the written row is a deletion no served write of its relation
- * makes a witness by (exposed, its deletions each covered).
+ * written row may be (`mine`) whose read of the row the write changes (updateMoves), every other occurrence some role's
+ * write can make true that the write's borrows do not hold (WitnessAt `held`, ownRows) and whose writers' writes may
+ * expose (exposed), none where another occurrence takes the witness over (WitnessAt `passed`), and none where the
+ * written row is a deletion no served write of its relation makes a witness by (exposed, its deletions each covered).
  */
 const lawFaults = (
 	member: MemberFacts,
@@ -2800,7 +2800,11 @@ const lawFaults = (
 						const occurrences = needsOf(witness)
 						const unheld = new Map<string, Map<string, JoinedField>>()
 						for (const [mine, o] of occurrences.entries()) {
-							if (o.occurrence.relation !== w.relation || !made.has(o.makes)) {
+							if (
+								o.occurrence.relation !== w.relation ||
+								!made.has(o.makes) ||
+								(w.op === "update" && !updateMoves(o.occurrence, setBy(w)))
+							) {
 								continue
 							}
 							if (o.makes === "absent" && !exposed(at, occurrences, mine)) {
@@ -2860,6 +2864,23 @@ const lawFaults = (
 		})
 	)
 }
+
+/**
+ * Whether an update that may set the fields `sets` holds may change what occurrence `q` of its relation reads of a row
+ * (WitnessOccurrence `reads`), so make a row there present or absent: where it sets a field `q` reads, the row it
+ * makes keeping the updated row's every other field. One that keeps every field `q` reads leaves the witness's view of
+ * its relation as it found it: its row probe probes nothing where it keeps every column the probes read
+ * (physical/ddl/rules.ts addRowProbes). The fields are a judged write's own (setBy), or, for a role's served updates,
+ * every field outside the relation's primary key (exposed), which a served update keeps.
+ */
+const updateMoves = (q: WitnessOccurrence, sets: (field: string) => boolean): boolean =>
+	[...q.reads].some(sets)
+
+/** The fields update `w` may set (updateMoves): those its facts name (WriteFact `sets`), or any where they name none. */
+const setBy =
+	(w: WriteFact) =>
+	(field: string): boolean =>
+		!isNonEmpty(w.sets) || w.sets.some((s) => s.field === field)
 
 /**
  * The fields of the written row `written` each of one class with a field of the occurrence `o` (JoinedField): where the
@@ -2951,14 +2972,15 @@ const ownRows = (
 /**
  * Whether a write the borrows do not hold may make occurrence `i` of a witness true with the rest of it (the net view
  * delta of each writer of its relation, WrittenBy): any `direct` write; an update where the occurrence reads a field
- * outside its relation's primary key (RelationFacts `primary`), which may move a row there, where one that reads only
- * fields of the key reads nothing a served update changes, so the update makes its row neither present nor absent; for a
- * row it needs absent, a deletion but a covered one: a whole deletion whose call deletes, as wholly, a relation of a
- * row it needs present at values of one class with the deleted row's, under that relation's unit at those values, so
- * the row it needs present does not survive the write that exposes it; for a row it needs present, an insert, but where
- * it is the owner of another row it needs present of a member held only at its owner's row (ownedOnly), at its group:
- * an insert that is the owner's first finds no member row there but the ones its own call writes, each a write of that
- * other row, which its own occurrence judges, and one that repeats a committed row changes nothing.
+ * outside its relation's primary key (RelationFacts `primary`), which may move a row there (updateMoves), where one that
+ * reads only fields of the key reads nothing a served update changes, so the update makes its row neither present nor
+ * absent; for a row it needs absent, a deletion but a covered one: a whole deletion whose call deletes, as wholly, a
+ * relation of a row it needs present at values of one class with the deleted row's, under that relation's unit at
+ * those values, so the row it needs present does not survive the write that exposes it; for a row it needs present, an
+ * insert, but where it is the owner of another row it needs present of a member held only at its owner's row
+ * (ownedOnly), at its group: an insert that is the owner's first finds no member row there but the ones its own call
+ * writes, each a write of that other row, which its own occurrence judges, and one that repeats a committed row changes
+ * nothing.
  */
 const exposed = (at: BorrowInstallation, needs: ReadonlyArray<Need>, i: number): boolean => {
 	const n = defined(needs[i], "an occurrence of the witness")
@@ -2967,7 +2989,7 @@ const exposed = (at: BorrowInstallation, needs: ReadonlyArray<Need>, i: number):
 		return true
 	}
 	const primary = at.relations.get(n.occurrence.relation)?.primary ?? []
-	if (by.updates && [...n.occurrence.reads].some((f) => !primary.includes(f))) {
+	if (by.updates && updateMoves(n.occurrence, (f) => !primary.includes(f))) {
 		return true
 	}
 	if (n.makes === "absent") {
