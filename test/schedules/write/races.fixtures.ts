@@ -1550,7 +1550,11 @@ const candidateKeyRaceGen: Gen<InserterCase> = (source) => {
 	}
 }
 
-/** Independent children: ins1 held at its gate, ins2 at another id and another code, which runs while ins1 waits. */
+/**
+ * Independent children: ins1 held at its gate, ins2 at another id and another code. Where ins2's id is not ins1's gate,
+ * the two state no Id in common and ins2 runs while ins1 waits; where it is, they share that Id (apartAtId), and ins2
+ * waits there for ins1's commit.
+ */
 const independentChildrenGen: Gen<InserterCase> = (source) => {
 	const [k1, k2] = source.draw(shuffled(ids, { min: 2, max: 2 }))
 	const [c1, c2] = source.draw(shuffled(ids, { min: 2, max: 2 }))
@@ -1579,7 +1583,10 @@ export const inserterCaseGen: Gen<InserterCase> = weighted([
 	]
 ])
 
-/** Whether two calls state no Badge id, no Badge code and no Gate fact in common: independent children. */
+/**
+ * Whether two calls state no Badge id, no Badge code and no Gate fact in common: independent children, which meet at no
+ * law, so neither call's answer reads the other's facts.
+ */
 const independent = (a: InserterCall, b: InserterCall): boolean => {
 	const cells = (call: InserterCall, i: number): ReadonlyArray<string> =>
 		Arr.map(call.badges, (f) => f[i] ?? "")
@@ -1592,6 +1599,24 @@ const independent = (a: InserterCall, b: InserterCall): boolean => {
 			Arr.map(a.gates, (f) => f[0] ?? ""),
 			Arr.map(b.gates, (f) => f[0] ?? "")
 		)
+	)
+}
+
+/**
+ * Whether two calls state no Id in common and no code: Badge and Gate both sit under the unit Id at their id
+ * (support.ts), so one call's Gate fact and the other's Badge fact at one id share Id's lock, which the second to take
+ * it waits at until the first commits. Only calls apart at Id and at code take no lock in common.
+ */
+const apartAtId = (a: InserterCall, b: InserterCall): boolean => {
+	const idsOf = (call: InserterCall): ReadonlyArray<string> => [
+		...Arr.map(call.badges, (f) => f[0] ?? ""),
+		...Arr.map(call.gates, (f) => f[0] ?? "")
+	]
+	const codesOf = (call: InserterCall): ReadonlyArray<string> =>
+		Arr.map(call.badges, (f) => f[1] ?? "")
+	return (
+		!Arr.some(idsOf(a), (id) => idsOf(b).includes(id)) &&
+		!Arr.some(codesOf(a), (code) => codesOf(b).includes(code))
 	)
 }
 
@@ -1717,7 +1742,9 @@ const inserterSessions = ["ins1", "ins2"] as const
  * The inserter race: `inserter`'s change as `served` gives it (the served file's, or a plant's), run by two writers of
  * the role over the case's Badge state, the owner holding Gate beside them where the case says, in every order, each
  * call run again after each transient refusal. Each run is judged by the serial model, each call by the owner's item 1
- * (triesProblem), and two independent calls must never wait on each other.
+ * (triesProblem). Two independent calls meet at no law, so each answers on its first try, no unseen occupant of the
+ * other's among its refusals; they may wait on each other only at an Id they share (apartAtId), a lock the first to
+ * take it holds to its commit, and two calls apart at Id and at code never wait on each other.
  */
 export const runInserters = (
 	ic: InserterCase,
@@ -1855,10 +1882,20 @@ export const runInserters = (
 							)
 						const crossed = waitedOn("ins1") || waitedOn("ins2")
 						const [first, second] = ic.calls
-						if (crossed && independent(first, second)) {
+						if (crossed && apartAtId(first, second)) {
 							return refusedJudgment(
-								`${describe}\none inserter waited on the other, where two calls stating no key, code or gate in common never wait`
+								`${describe}\none inserter waited on the other, where two calls stating no Id (a Badge's or a Gate's id) and no code in common take no lock in common and never wait`
 							)
+						}
+						if (independent(first, second)) {
+							for (const [actor] of calls) {
+								const answered = defined(seen.get(actor), `${actor}'s answer`)
+								if (answered.refused.length > 0) {
+									return refusedJudgment(
+										`${describe}\n${actor}'s call was refused transiently by [${Arr.join(answered.refused, ", ")}], where a call meeting the other at no law answers on its first try, waiting at most at an Id they share until the other commits`
+									)
+								}
+							}
 						}
 						const judged = judgeRun(laws, initial, observed, final)
 						if (judged !== undefined) {
@@ -1881,7 +1918,7 @@ export const runInserters = (
 							]),
 							...(crossed ? ["an inserter waited on the other's insert" as const] : []),
 							...(waitedOn("gate") ? ["an inserter held at its gate" as const] : []),
-							...(independent(first, second) &&
+							...(apartAtId(first, second) &&
 							Arr.some(observed, (x) =>
 								Arr.some(observed, (y) => x.session !== y.session && overlap(x.range, y.range))
 							)

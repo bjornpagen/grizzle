@@ -56,11 +56,15 @@ import {
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /**
- * Write races, judged by a serial model ${inserterRuns} cases of READ COMMITTED inserters racing at Badge: every run serial, every call answered on its first try or after one unseen occupant, and independent calls never waiting on each other.
+ * Write races, judged by a serial model ${inserterRuns} cases of READ COMMITTED inserters racing at Badge: every run serial, every call answered on its first try or after one unseen occupant, and independent calls on their first try, waiting on each other only at an Id they share.
+ *
+ * Badge and Gate both sit under the unit Id at their id (support.ts), so one call's Gate fact and another's Badge fact at
+ * one id share Id's lock: two calls meeting at no law may wait there, the second to take it until the first commits, and
+ * two calls apart at Id and at code never wait on each other (races.fixtures.ts apartAtId).
  *
  * Its pre-conversion budget: runs inserterRuns, coverage cases inserterRuns (test/schedules/write/races.test.ts at d8eed1786).
  */
-export const writeRacesJudgedByASerialModelInserterRunsCasesOfCertifiedREADCOMMITTEDInsertersRacingAtBadgeEveryRunSerialEveryCallAnsweredOnItsFirstTryOrAfterOneUnseenOccupantAndIndependentCallsNeverWaitingOnEachOther =
+export const writeRacesJudgedByASerialModelInserterRunsCasesOfCertifiedREADCOMMITTEDInsertersRacingAtBadgeEveryRunSerialEveryCallAnsweredOnItsFirstTryOrAfterOneUnseenOccupantAndIndependentCallsOnTheirFirstTryWaitingOnEachOtherOnlyAtAnIdTheyShare =
 	property.explore(inserterCaseGen, {
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
 		situations: [
@@ -84,7 +88,7 @@ export const writeRacesJudgedByASerialModelInserterRunsCasesOfCertifiedREADCOMMI
 				),
 		oracle: {
 			kind: "second-implementation",
-			name: "the serial model (model.ts judgeRun): a real-time serial order of the calls explains every answer and the state, each call answered on its first try or after one unseen occupant"
+			name: "the serial model (model.ts judgeRun): a real-time serial order of the calls explains every answer and the state, each call answered on its first try or after one unseen occupant, a call meeting the other at no law on its first try, waiting on it only at an Id they share"
 		},
 		budget: { floor: Math.ceil(inserterRuns / 4), steered: inserterRuns },
 		kept: [],
