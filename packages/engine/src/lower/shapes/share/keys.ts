@@ -609,10 +609,22 @@ export class KeyAnalysis {
 		 * source: it reaches the read tighter than any `loose` seed, which then seeds nothing.
 		 */
 		let tighterOver = false
-		const above = this.keysOf(region)
-		if (above.kind === "keys" && above.sources.some((s) => readsOver(atomsOf(s)))) {
-			tighterOver = true
-		} else if (above.kind === "keys") {
+		/**
+		 * The key set of the region above, read past the nodes computed over the read's source where it reads one
+		 * (keysPast), through the inputs below them holding their rows; left out where none holds them.
+		 */
+		const above = ((): KeyRestriction => {
+			const keys = this.keysOf(region)
+			if (keys.kind !== "keys" || !keys.sources.some((s) => readsOver(atomsOf(s)))) {
+				return keys
+			}
+			const past = keysPast(keys, (n) => over.has(n))
+			if (past.kind !== "keys") {
+				tighterOver = true
+			}
+			return past
+		})()
+		if (above.kind === "keys") {
 			reach({
 				seed: true,
 				atom: {
@@ -1328,6 +1340,210 @@ const perRow = (source: ShareKeySource): boolean =>
 	atomsOf(source).some(
 		(a) => a.kind === "outer" || (a.kind === "keys" && a.keys.sources.some(perRow))
 	)
+
+/**
+ * The input whose rows hold every row of `node`, each column at its value: an existence test's left, a difference's or
+ * an intersection's, a filter's input, a step's, a take's; none for any other node.
+ */
+const rowsWithin = (node: RelNode): RelNode | undefined => {
+	switch (node.kind) {
+		case "SemiJoin":
+		case "AntiJoin":
+		case "Intersect":
+		case "Difference":
+			return node.left
+		case "Filter":
+		case "Step":
+		case "Take":
+			return node.input
+		case "ApproximateNearest":
+		case "Attach":
+		case "Base":
+		case "Call":
+		case "Closed":
+		case "Context":
+		case "Delta":
+		case "Forbid":
+		case "Group":
+		case "InputSet":
+		case "MatchRegion":
+		case "OrderedResult":
+		case "OrderedSetAggregate":
+		case "Produce":
+		case "ProjectSet":
+		case "Recursive":
+		case "SelfRef":
+		case "Union":
+		case "Window":
+			return undefined
+	}
+}
+
+/** A read's columns followed down to a node (keysPast): the node, and each column's name there, in the read's order. */
+interface ColumnsAt {
+	readonly node: RelNode
+	readonly columns: ReadonlyArray<string>
+}
+
+/**
+ * The inputs each holding every row of `at`'s node at its columns, each at the columns they are there: the input whose
+ * rows hold each of its rows (rowsWithin) at the same columns; a projection's input at the columns each of them
+ * copies; a fold's at its grouping keys; and each of a region's occurrences at the columns it binds each column's
+ * variable by, or a variable equal to it, as each row of a region joins a row of each occurrence's source at its
+ * variables. An input that holds one of the columns at none is no such input. None for any other node.
+ */
+const columnsWithin = (at: ColumnsAt): ReadonlyArray<ColumnsAt> => {
+	const { node, columns } = at
+	/** `input` at the columns `follow` follows each column to, where it follows every one. */
+	const to = (
+		input: RelNode,
+		follow: (column: string) => string | undefined
+	): ReadonlyArray<ColumnsAt> => {
+		const followed = columns.flatMap((c) => {
+			const there = follow(c)
+			return there === undefined ? [] : [there]
+		})
+		return followed.length === columns.length ? [{ node: input, columns: followed }] : []
+	}
+	const rows = rowsWithin(node)
+	if (rows !== undefined) {
+		return to(rows, (c) => c)
+	}
+	if (node.kind === "ProjectSet") {
+		const input = node.input
+		return to(input, (c) => {
+			const out = node.out.find((o) => o.name === c)
+			return out?.expr.kind === "column" && out.expr.column.node === input.id
+				? out.expr.column.name
+				: undefined
+		})
+	}
+	if (node.kind === "Group") {
+		return to(node.input, (c) => (node.keys.includes(c) ? c : undefined))
+	}
+	if (node.kind === "MatchRegion") {
+		const classOf = regionVarClasses(node)
+		return node.occurrences.flatMap((o) =>
+			to(o.source, (c) => {
+				const v = node.vars.find((x) => x.name === c)
+				return v === undefined
+					? undefined
+					: o.bindings.find((b) => classOf(b.var) === classOf(v))?.column
+			})
+		)
+	}
+	return []
+}
+
+/** Where a read's columns followed down (keysPast) first reach a node read past: any, and one the values restrict. */
+interface Stops {
+	readonly any: ColumnsAt | undefined
+	readonly restricted: ColumnsAt | undefined
+}
+
+const noStops: Stops = { any: undefined, restricted: undefined }
+
+/**
+ * `keys` with each node its sources read that `blocked` holds read instead through the inputs holding its rows at the
+ * columns the read binds (columnsWithin), at the first `blocked` does not hold, uncorrelated and with each of those
+ * columns, at the columns each is followed to: a superset of the keys, as a conjunctive query over larger relations
+ * binds every key the smaller ones bind; whole where a read reaches no such input, or a source then restricts nothing.
+ * A read of a node the statement's values restrict (cte-policy restrictedByValues) is followed to one they restrict
+ * where some path reaches one, so the source it seeds still restricts. Each node is followed at each list of columns
+ * once (`met`), and each key set read past once (`past`), however many paths reach them, so its steps are at most the
+ * pairs of a node and the columns a read reaches it at. A key set that reads a node computed over the node it keys
+ * keys it at rows only that node's computation delivers, where a node below it holds each of them: metis's showItem
+ * computed its parts' ends whole, the key set of one read of them its anti-join of the sessions not yet ended, which
+ * itself reads the parts' ends.
+ */
+export const keysPast = (keys: Keys, blocked: (node: RelNode) => boolean): KeyRestriction => {
+	const met = new Map<RelNode, Map<string, Stops>>()
+	const stops = (at: ColumnsAt): Stops => {
+		const seen = met.getOrInsertComputed(at.node, () => new Map<string, Stops>())
+		const key = at.columns.join("\u0000")
+		const known = seen.get(key)
+		if (known !== undefined) {
+			return known
+		}
+		const found = ((): Stops => {
+			if (!blocked(at.node)) {
+				const heading = new Set(at.node.heading.map((h) => h.name))
+				return outerOf(at.node).length === 0 && at.columns.every((c) => heading.has(c))
+					? { any: at, restricted: restrictedByValues(at.node) ? at : undefined }
+					: noStops
+			}
+			let any: ColumnsAt | undefined
+			let restricted: ColumnsAt | undefined
+			for (const next of columnsWithin(at)) {
+				const below = stops(next)
+				any ??= below.any
+				restricted ??= below.restricted
+				if (restricted !== undefined) {
+					break
+				}
+			}
+			return { any, restricted }
+		})()
+		seen.set(key, found)
+		return found
+	}
+	const atom = (a: KeyAtom): KeyAtom | undefined => {
+		switch (a.kind) {
+			case "keys": {
+				const inner = past(a.keys)
+				return inner.kind === "keys" ? { ...a, keys: inner } : undefined
+			}
+			case "read": {
+				const found = stops({
+					node: a.node,
+					columns: [...a.bindings.map((b) => b.column), ...a.constants.map((c) => c.column)]
+				})
+				const to = (restrictedByValues(a.node) ? found.restricted : undefined) ?? found.any
+				if (to === undefined) {
+					return undefined
+				}
+				const column = (k: number): string => defined(to.columns[k], "a read's column, followed")
+				return {
+					...a,
+					node: to.node,
+					bindings: a.bindings.map((b, k) => ({ ...b, column: column(k) })),
+					constants: a.constants.map((c, k) => ({ ...c, column: column(a.bindings.length + k) }))
+				}
+			}
+			case "outer":
+			case "filtered":
+				return blocked(a.node) ? undefined : a
+		}
+	}
+	const pastOf = new Map<Keys, KeyRestriction>()
+	const past = (of: Keys): KeyRestriction => {
+		const known = pastOf.get(of)
+		if (known !== undefined) {
+			return known
+		}
+		const sources = of.sources.flatMap((s): ReadonlyArray<ShareKeySource> => {
+			const seeds = s.seeds.flatMap((a) => {
+				const read = atom(a)
+				return read === undefined ? [] : [read]
+			})
+			const steps = s.steps.flatMap((a) => {
+				const read = atom(a)
+				return read === undefined || read.kind !== "read" ? [] : [read]
+			})
+			const kept = { ...s, seeds, steps }
+			return seeds.length === s.seeds.length && steps.length === s.steps.length && restricting(kept)
+				? [kept]
+				: []
+		})
+		const found: KeyRestriction =
+			isNonEmpty(sources) && sources.length === of.sources.length
+				? { kind: "keys", columns: of.columns, sources }
+				: whole
+		pastOf.set(of, found)
+		return found
+	}
+	return past(keys)
+}
 
 /**
  * A key set over the columns `rename` maps to, each kept column renamed: the columns a reader keeps of its input under

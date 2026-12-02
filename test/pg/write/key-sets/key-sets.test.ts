@@ -252,9 +252,9 @@ export const contentEveryReadRestrictsIsComputedAtItsReadsKeysAtEveryDepthItsRow
 			{
 				file: "packages/engine/src/lower/shapes/share/keys.ts",
 				original:
-					"\t\t\t\t\tif (valuesBind(q.source, columns, this.#fixed) || (held && unitAtValues(region, q))) {\n\t\t\t\t\t\treturn [{ slots, seeds: [atom], steps: [] }]\n\t\t\t\t\t}\n\t\t\t\t\tif (held || restrictedByValues(q.source)) {\n",
+					"\t\t\t\t\tif (valuesBind(q.source, columns, this.#fixed) || (held && unitAtValues(region, q))) {\n\t\t\t\t\t\tif (over.has(q.source)) {\n\t\t\t\t\t\t\ttighterOver = true\n\t\t\t\t\t\t\treturn []\n\t\t\t\t\t\t}\n\t\t\t\t\t\treturn [{ slots, seeds: [atom], steps: [] }]\n\t\t\t\t\t}\n\t\t\t\t\tif (over.has(q.source)) {\n\t\t\t\t\t\treturn []\n\t\t\t\t\t}\n\t\t\t\t\tif (held || restrictedByValues(q.source)) {\n",
 				replacement:
-					"\t\t\t\t\tif (held && unitAtValues(region, q)) {\n\t\t\t\t\t\treturn [{ slots, seeds: [atom], steps: [] }]\n\t\t\t\t\t}\n\t\t\t\t\tif (held) {\n",
+					"\t\t\t\t\tif (held && unitAtValues(region, q)) {\n\t\t\t\t\t\tif (over.has(q.source)) {\n\t\t\t\t\t\t\ttighterOver = true\n\t\t\t\t\t\t\treturn []\n\t\t\t\t\t\t}\n\t\t\t\t\t\treturn [{ slots, seeds: [atom], steps: [] }]\n\t\t\t\t\t}\n\t\t\t\t\tif (over.has(q.source)) {\n\t\t\t\t\t\treturn []\n\t\t\t\t\t}\n\t\t\t\t\tif (held) {\n",
 				why: "A read the statement's values restrict seeds no crossing: the open items no longer key the content, which is computed whole, and the content rows read grow with the content."
 			},
 			{
