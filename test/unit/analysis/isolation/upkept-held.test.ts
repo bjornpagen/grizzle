@@ -33,7 +33,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { type Case as PropertyCase, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter } from "effect"
+import { Array as Arr, Effect, Formatter, String as Str } from "effect"
 import {
 	borrowInstallation,
 	memberBorrows,
@@ -446,7 +446,7 @@ export const aLawsRowItsHoldersServedWritesUpkeepIsHeldAtAUnitsWriteWhereEveryHo
 					if (c.totalUnit === "none" && expected.laws.length === 0) {
 						k.note("held by its holders' borrows")
 					}
-				} else if (expected.item.some((b) => b.startsWith("shared"))) {
+				} else if (Arr.some(expected.item, Str.startsWith("shared"))) {
 					k.note("a holder's write borrows Item shared")
 				} else if (expected.laws.length > 0) {
 					k.note("a holder's write faults")
@@ -467,7 +467,7 @@ export const aLawsRowItsHoldersServedWritesUpkeepIsHeldAtAUnitsWriteWhereEveryHo
 				const items = Arr.flatMap(proof.borrows, (b) =>
 					b.lock.kind === "unit" && b.lock.unit === "Item" ? [borrowText(b)] : []
 				)
-				assert.deepEqual(
+				assert.deepEqual<Expected>(
 					{ laws, item: items },
 					expected,
 					`${Formatter.format(c)}: law faults and borrows of Item`
