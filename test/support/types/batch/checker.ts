@@ -1,3 +1,4 @@
+import { gunzipSync } from "node:zlib"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import { type Need, NeedFailed } from "@bjornpagen/testing/property"
 import type * as NodeServices from "@effect/platform-node/NodeServices"
@@ -21,6 +22,7 @@ import {
 import { ChildProcess } from "effect/process"
 import { API, type Diagnostic, type Snapshot } from "typescript/async"
 import { CompilerStalled, compilerStallGuard, stalled } from "#test/support/types/batch/compiler.ts"
+import { inuseBytes } from "#test/support/types/batch/heap.ts"
 
 /**
  * The repository's compiler kept warm for a worker's life: one tsgo API server (`tsc --api --async`), which a type-test
@@ -33,6 +35,12 @@ import { CompilerStalled, compilerStallGuard, stalled } from "#test/support/type
  * made, so the server's pid is the worker's to judge and signal and its stderr the worker's to read: TypeScript's own
  * spawn mode keeps its process private and inherits stderr. The checkout is fixed for a worker's life (a mutant's worker
  * tree holds its mutant before its workers start), so the server's sources never change under it.
+ *
+ * A server holds one program: the sources, parsed and bound (~300 MB live), and the open batch's checker, at most
+ * twice that resident under Go's collector (GOGC 100), ~0.8 to 1.0 GB a server in the 13-worker sample of
+ * ~/.cache/grizzle-release/census/warmcheck2; a run holds one server a worker that checks a batch, so at most
+ * testWorkers of them, half the run's processors. What a batch it has left adds is nothing (diagnosticsOf), which
+ * test/types/batch/warm-checker.test.ts holds.
  */
 
 /** A check's failure that is the server's, not the program's: the server stopped answering as a server does. */
@@ -44,17 +52,22 @@ export class CheckerFailed extends Data.TaggedError("CheckerFailed")<{ readonly 
 
 /**
  * A worker's warm compiler: `check(dir, files)` opens the program of `dir`'s tsconfig.json and gives the diagnostics of
- * its configuration, of the program, and of `files` alone, its syntax and its types.
+ * its configuration, of the program, and of `files` alone, its syntax and its types. `held` is the bytes its server's
+ * heap holds live after a collection, what a check leaves behind it (heldOf).
  */
 export type WarmChecker = Readonly<{
 	check: (
 		dir: string,
 		files: ReadonlyArray<string>
 	) => Effect.Effect<ReadonlyArray<Diagnostic>, CompilerStalled | CheckerFailed>
+	held: Effect.Effect<number, CompilerStalled | CheckerFailed>
 }>
 
-/** The project a server's live snapshot holds open: the last batch's. */
-type Opened = Readonly<{ snapshot: Snapshot; config: string }>
+/**
+ * The project a server's live snapshot holds open, the last batch's, and the files that batch placed: its
+ * configuration and its modules, which the next batch's update reports gone.
+ */
+type Opened = Readonly<{ snapshot: Snapshot; config: string; placed: ReadonlyArray<string> }>
 
 /**
  * A running server: its API client, its spawned process (strace's under the runner's guard, tsgo's otherwise), what
@@ -72,11 +85,13 @@ type Server = Readonly<{
 /** A worker's server: running, or dead after a stall or a failed request, opened again by the next check. */
 type Held = Readonly<{ kind: "live"; server: Server }> | Readonly<{ kind: "dead" }>
 
-/** What one check came to, and the server it leaves. */
-type Step = readonly [
-	Result.Result<ReadonlyArray<Diagnostic>, CompilerStalled | CheckerFailed>,
-	Held
-]
+/** What one request came to, and the server it leaves. */
+type Step<A> = readonly [Result.Result<A, CompilerStalled | CheckerFailed>, Held]
+
+/** A request to a live server: its answer, and the server as the request leaves it. */
+type Ask<A> = (
+	server: Server
+) => Effect.Effect<readonly [A, Server], CheckerFailed, NodeServices.NodeServices>
 
 const failed = (reason: string) => (cause: unknown) =>
 	new CheckerFailed({ reason: `${reason}: ${String(cause)}` })
@@ -243,6 +258,13 @@ const dumped = (server: Server) =>
  * then the configuration's diagnostics, the program's, and the syntax and types of `files` alone. Never the global
  * diagnostics or the whole program's types, each a check of every file (~8 s): the sources' facts make them moot
  * (moduleDetection force, so no batch module adds a global), and the repository's typecheck owns them.
+ *
+ * The update reports the last batch's files deleted, as they are (its Scratch.dir went with its case): a file-change
+ * notice is what makes tsgo's session drop every file text it cached that no open project reads (project/snapshot.go
+ * shouldCleanDiskCache), and the API's project opens and closes are none, so without it a server kept the text of every
+ * batch it ever checked, ~0.7 MB a batch of the schema and ChangeSet agreements, for the worker's life. So a server
+ * holds the sources and one batch's files, never more; the last batch's are held until the next update, the first
+ * moment they can go, since closing its project before the next opens would release the sources as well.
  */
 const diagnosticsOf = (server: Server, config: string, files: ReadonlyArray<string>) =>
 	Effect.gen(function* () {
@@ -251,14 +273,18 @@ const diagnosticsOf = (server: Server, config: string, files: ReadonlyArray<stri
 				asked("opening the program", () => server.api.createSnapshot({ openProjects: [config] })),
 			onSome: (opened) =>
 				asked("opening the program", () =>
-					opened.snapshot.update({ openProjects: [config], closeProjects: [opened.config] })
+					opened.snapshot.update({
+						openProjects: [config],
+						closeProjects: [opened.config],
+						fileNotifications: { deleted: [...opened.placed] }
+					})
 				)
 		})
 		yield* Option.match(server.opened, {
 			onNone: () => Effect.void,
 			onSome: (opened) => asked("releasing the last program", () => opened.snapshot.dispose())
 		})
-		const next: Server = { ...server, opened: Option.some({ snapshot, config }) }
+		const next: Server = { ...server, opened: Option.some({ snapshot, config, placed: [config, ...files] }) }
 		const project = snapshot.getConfiguredProject(config)
 		if (project === undefined) {
 			return yield* new CheckerFailed({ reason: `the server opened no project for ${config}` })
@@ -277,23 +303,52 @@ const diagnosticsOf = (server: Server, config: string, files: ReadonlyArray<stri
 	})
 
 /**
- * One check on `held`'s server, opened first where it is dead: the request raced against the stall guard on the
+ * The bytes `server`'s heap holds live, and the server: the inuse_space of a heap profile it writes into a directory
+ * this worker made, taken twice, since Go's heap profile counts the heap as of the last collection whose sweep has
+ * ended and the first request's collection (runtime.GC in tsgo's pprof.SaveHeapProfile) is the one the second reads.
+ */
+const heldOf: Ask<number> = (server) =>
+	Effect.scoped(
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem
+			const dir = yield* Effect.mapError(
+				fs.makeTempDirectoryScoped({ prefix: "tsgo-heap-" }),
+				failed("making the heap profile's directory")
+			)
+			yield* asked("collecting the server's heap", () => server.api.debug.saveHeapProfile(dir))
+			const written = yield* asked("profiling the server's heap", () =>
+				server.api.debug.saveHeapProfile(dir)
+			)
+			const profile = yield* Effect.mapError(fs.readFile(written), failed("reading the heap profile"))
+			const unzipped = yield* Effect.try({
+				try: () => gunzipSync(profile),
+				catch: failed("unzipping the heap profile")
+			})
+			const bytes = yield* Effect.mapError(
+				Effect.fromOption(inuseBytes(unzipped)),
+				() => new CheckerFailed({ reason: `the heap profile ${written} counts no inuse_space` })
+			)
+			return [bytes, server] as const
+		})
+	)
+
+/**
+ * One request on `held`'s server, opened first where it is dead: the request raced against the stall guard on the
  * server's process tree. A stall dumps the server's goroutines and leaves it dead; a failed request leaves it dead too,
  * its scope closed, since its state is then unknown.
  */
-const checkOn = (
+const askedOn = <A>(
 	root: string,
 	exe: string,
 	parent: Scope.Scope,
 	held: Held,
-	config: string,
-	files: ReadonlyArray<string>
-): Effect.Effect<Step, CheckerFailed, NodeServices.NodeServices> =>
+	ask: Ask<A>
+): Effect.Effect<Step<A>, CheckerFailed, NodeServices.NodeServices> =>
 	Effect.gen(function* () {
 		const dead: Held = { kind: "dead" }
 		const server = held.kind === "live" ? held.server : yield* serverOf(root, exe, parent)
 		const ended = yield* Effect.raceFirst(
-			Effect.map(Effect.result(diagnosticsOf(server, config, files)), (result) => ({
+			Effect.map(Effect.result(ask(server)), (result) => ({
 				kind: "answered" as const,
 				result
 			})),
@@ -305,9 +360,9 @@ const checkOn = (
 		switch (ended.kind) {
 			case "answered":
 				return yield* Result.match(ended.result, {
-					onSuccess: ([checked, next]) => {
+					onSuccess: ([answer, next]) => {
 						const live: Held = { kind: "live", server: next }
-						return Effect.succeed([Result.succeed(checked), live] as const)
+						return Effect.succeed([Result.succeed(answer), live] as const)
 					},
 					onFailure: (error) =>
 						Effect.as(Scope.close(server.scope, Exit.void), [
@@ -391,20 +446,23 @@ export const WarmChecker: Need<WarmChecker> = {
 			const first = yield* Effect.mapError(serverOf(root, exe, parent), needFailed)
 			const held = yield* SynchronizedRef.make<Held>({ kind: "live", server: first })
 			yield* Effect.addFinalizer(() => Effect.flatMap(SynchronizedRef.get(held), closedLive))
+			const onServer = <A>(ask: Ask<A>) =>
+				Effect.flatMap(
+					SynchronizedRef.modifyEffect(held, (now) =>
+						askedOn(root, exe, parent, now, ask).pipe(
+							Effect.catch((error) => {
+								const step: Step<A> = [Result.fail(error), now]
+								return Effect.succeed(step)
+							}),
+							Effect.provideContext(services)
+						)
+					),
+					(step: Step<A>[0]) => Effect.fromResult(step)
+				)
 			const checker: WarmChecker = {
 				check: (dir, files) =>
-					Effect.flatMap(
-						SynchronizedRef.modifyEffect(held, (now) =>
-							checkOn(root, exe, parent, now, path.join(dir, "tsconfig.json"), files).pipe(
-								Effect.catch((error) => {
-									const step: Step = [Result.fail(error), now]
-									return Effect.succeed(step)
-								}),
-								Effect.provideContext(services)
-							)
-						),
-						(step: Step[0]) => Effect.fromResult(step)
-					)
+					onServer((server) => diagnosticsOf(server, path.join(dir, "tsconfig.json"), files)),
+				held: onServer(heldOf)
 			}
 			return checker
 		}),
