@@ -49,6 +49,7 @@ import {
 	instanceFacts,
 	instanceGen,
 	type InstanceRow,
+	laidOut,
 	mutableOrDrawn,
 	noGeneration,
 	openedCopyMembers,
@@ -452,12 +453,17 @@ const neededBy = (
 	reads: new Set(Arr.flatMap(stale, (s) => s.passed))
 })
 
-/** A put's rows from a query over `value`: the rows of a relation parameter, which the host never sees. */
+/**
+ * A put's rows from a query over `value`: the rows of a relation parameter, which the host never sees, in the world
+ * every key leads with.
+ */
 const restated = (value: ReturnType<ReturnType<typeof buildFill>["rename"]>) =>
 	query(value).rule((r) => {
-		const rows = r.relation("rows", { id: Id, v: int8 })
+		const rows = r.relation("rows", { world: Id, id: Id, v: int8 })
 		const row = v(rows, "row")
-		return r.match(rows, { id: row.id, v: row.v }).find({ id: row.id, v: row.v })
+		return r
+			.match(rows, { world: row.world, id: row.id, v: row.v })
+			.find({ world: row.world, id: row.id, v: row.v })
 	})
 
 /**
@@ -964,7 +970,9 @@ export const fillSituations: Arr.NonEmptyReadonlyArray<FillSituation> = [
  * stored instance or none: a follow-up needs a mutable owner, which a relation is only now and then as drawn.
  */
 const caseGen: Gen<FillCase> = (source) => {
-	const spec = source.draw(mutableOrDrawn(fillSpecGen({ relations: 4, families: 4, copies: 3 })))
+	const spec = source.draw(
+		laidOut(mutableOrDrawn(fillSpecGen({ relations: 4, families: 4, copies: 3 })))
+	)
 	const rows = source.draw(instanceGen(spec))
 	return { spec, rows, followUp: source.draw(followUpGen(spec, rows)) }
 }
@@ -976,7 +984,10 @@ const caseGen: Gen<FillCase> = (source) => {
  */
 const generationCaseGen: Gen<FillCase> = (source) => {
 	const spec = source.draw(
-		generationDrawn(mutableOrDrawn(fillSpecGen({ relations: 4, families: 4, copies: 3 })), false)
+		generationDrawn(
+			laidOut(mutableOrDrawn(fillSpecGen({ relations: 4, families: 4, copies: 3 }))),
+			false
+		)
 	)
 	const rows = source.draw(instanceGen(spec))
 	return { spec, rows, followUp: source.draw(followUpGen(spec, rows)) }
@@ -1084,7 +1095,7 @@ const plantedCaseGen =
 	(planted: Gen<FillSpec>): Gen<FillCase> =>
 	(source) => {
 		const base = source.draw(
-			mutableOrDrawn(admittedFillSpecGen({ relations: 3, families: 3, copies: 2 }))
+			laidOut(mutableOrDrawn(admittedFillSpecGen({ relations: 3, families: 3, copies: 2 })))
 		)
 		const spec = openedCopyMembers(besides(base, source.draw(planted)))
 		const rows = source.draw(instanceGen(spec))
@@ -1364,16 +1375,15 @@ export const boxSituations: Arr.NonEmptyReadonlyArray<BoxSituation> = [
  * - `re-placed owner`: R0 owns an ordered family of R1, and R1 a counted family of R2 whose owner copy reads R1's `v`,
  *   `g` or index; R1's put or delete re-places R1's rows, deleting and inserting them again, which no cascade follows,
  *   so the copy itself is the value drawn again.
- * - `put beneath a fixed owner`: R0, immutable, owns an ordered family of R1, and R1 a counted family of R2, immutable
- *   too, whose owner copy reads R1's `v`; R1's put re-places nothing, an immutable owner's family being fixed, so the
- *   copy is carried by its cascade and nothing is drawn again, though a refill of R2 would be refused.
- * - `second-order refusal`: R0 has no family. R1 owns an ordered family of R2, whose sum steps R2's copy of R1's `v` or
- *   `g`, and a counted family of R3, an immutable relation, whose sum steps R3's copy of the first family's end. R1's put
- *   refills the first family, whose refill changes the end the second's members copy, a refill of an immutable
- *   relation's rows, refused at R1's put beside a put of R0, which every order of the ChangeSet's writes puts first.
- * - `chained refill`: the second-order refusal's families over a mutable R3: the first family's refill changes the end
- *   the second's members copy, a value that reads what a refill itself changes, which grizzle does not refill in turn,
- *   refused at R1's put beside a put of R0.
+ * - `put beneath a fixed owner`: R0, immutable, owns an ordered family of R1, and R1 a counted family of R2, mutable in
+ *   R1's unit (a closed member's copy of a mutable owner's column is unsupported, laws/model/plan.ts), whose owner copy
+ *   reads R1's `v`; R1's put re-places nothing, an immutable owner's family being fixed, so the copy is carried by its
+ *   cascade and nothing is drawn again.
+ * - `chained refill`: R0 has no family. R1 owns an ordered family of R2, whose sum steps R2's copy of R1's `v` or `g`,
+ *   and a counted family of R3, whose sum steps R3's copy of the first family's end, every relation mutable (a closed
+ *   R3's copy of a mutable R1's end is unsupported, laws/model/plan.ts). R1's put refills the first family, whose refill
+ *   changes the end the second's members copy, a value that reads what a refill itself changes, which grizzle does not
+ *   refill in turn, refused at R1's put beside a put of R0, which every order of the ChangeSet's writes puts first.
  *
  * The value is a predecessor copy, a last copy, along a tree's owner axis a node's copy of its parent's, or, after a
  * put, a sum fold stepping the copy, which the member row's own CHECK judges.
@@ -1386,7 +1396,6 @@ type StalePath =
 	| "edit through a copy"
 	| "re-placed owner"
 	| "put beneath a fixed owner"
-	| "second-order refusal"
 	| "chained refill"
 
 interface StaleShape {
@@ -1405,7 +1414,6 @@ export const staleShapeGen: Gen<StaleShape> = (source) => ({
 			"edit through a copy",
 			"re-placed owner",
 			"put beneath a fixed owner",
-			"second-order refusal",
 			"chained refill"
 		] as const)
 	),
@@ -1419,15 +1427,10 @@ export const staleShapeGen: Gen<StaleShape> = (source) => ({
 export const staleSpec = (shape: StaleShape): FillSpec | undefined => {
 	const relation = { generated: generationOfV, mutable: true }
 	const relations: FillSpec["relations"] = [relation, relation, relation]
-	if (shape.path === "second-order refusal" || shape.path === "chained refill") {
+	if (shape.path === "chained refill") {
 		return shape.reader === "step" && (shape.source === "caller" || shape.source === "generated")
 			? {
-					relations: [
-						relation,
-						relation,
-						relation,
-						{ ...relation, mutable: shape.path === "chained refill" }
-					],
+					relations: [relation, relation, relation, relation],
 					families: [
 						{ kind: "ordered", owner: 1, member: 2, fold: "sum" },
 						{ kind: "counted", owner: 1, member: 3, fold: "sum" }
@@ -1450,7 +1453,7 @@ export const staleSpec = (shape: StaleShape): FillSpec | undefined => {
 	if (shape.path === "put beneath a fixed owner") {
 		return shape.reader === "owner" && shape.source === "caller"
 			? {
-					relations: [{ ...relation, mutable: false }, relation, { ...relation, mutable: false }],
+					relations: [{ ...relation, mutable: false }, relation, relation],
 					families: [
 						{ kind: "ordered", owner: 0, member: 1, fold: "none" },
 						{ kind: "counted", owner: 1, member: 2, fold: "none" }

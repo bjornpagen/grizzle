@@ -4,16 +4,21 @@
  * verdict a reference model of the fill order gives it, the schema value the builders make of it, an instance of it,
  * and the rows a reference writer fills of that instance.
  *
- * A specification is relations R0 … Rn−1, each holding a uuid `id` and a bigint `v` its caller writes, with a generated
- * `g` = `v` where it says so, each keyed by its `id` but a tree's relation, keyed by its root fields and its drawn start
- * (`keyOfRelation`); families between them, a tree on one relation, an ordered family or a counted one of an owner and a
- * member, each with a fold over it or none, a sum stepping its member's `v` or a copy of it; copies, each an accumulated
- * field `c<j>` riding one axis of one family and reading one column of the axis's target row; and mutable relations.
- * Family `f` names its count `n<f>`, its member's group (`groupFieldsOf`: a tree's root `d<f>`, `d<f>p` and drawn
- * parent `o<f>`, the parent's start; the owner's root `o<f>d`, `o<f>dp` and start `o<f>` where its owner is a tree's
- * relation; else the owner's id `o<f>`), an ordered family's or a tree's index `i<f>` and a fold's end `s<f>`; a tree's
- * interval is `start` and `end`, and each root's parent is its own start, 0. A tree's root is two texts, pantry's
- * (package, path): a package shared by a third of the roots and a path of its own (`rootValuesOf`).
+ * A specification is relations R0 … Rn−1, each holding a uuid `world`, a uuid `id` and a bigint `v` its caller writes,
+ * with a generated `g` = `v` where it says so, each keyed as its unit layout asks (`keyOfRelation`, `UnitLayout`): by
+ * its world and its `id`, a tree's relation by its world, its root fields and its drawn start, and, under the `owners`
+ * layout, a member of a family whose owner comes before it by that family's group and its `id`; families between them,
+ * a tree on one relation, an ordered family or a counted one of an owner and a member, each with a fold over it or
+ * none, a sum stepping its member's `v` or a copy of it; copies, each an accumulated field `c<j>` riding one axis of
+ * one family and reading one column of the axis's target row; and mutable relations, open in the units the layout lays
+ * out (`buildFill`). Every row of an instance is in one world (`worldOfRows`), as an application's content is in its
+ * package, so every key and every group leads with it. Family `f` names its count `n<f>`, its member's group
+ * (`groupFieldsOf`, the world and then: a tree's root `d<f>`, `d<f>p` and drawn parent `o<f>`, the parent's start; the
+ * rest of its owner's key, its root `o<f>d`, `o<f>dp` and start `o<f>` where its owner is a tree's relation, else
+ * `o<f>_<field>` for each field of its owner's group key and `o<f>` for its id), an ordered family's or a tree's index
+ * `i<f>` and a fold's end `s<f>`; a tree's interval is `start` and `end`, and each root's parent is its own start, 0. A
+ * tree's root is the world and two texts, pantry's (package, path): a package shared by a third of the roots and a
+ * path of its own (`rootValuesOf`).
  *
  * The reference verdict (`verdictOf`) is a model of the fill order written apart from the engine's analysis
  * (analysis/theory/fill.ts), over the specification's own names: the stage at which a write fills each column of a row
@@ -55,11 +60,13 @@ import {
 	finBuilder,
 	foldBuilder,
 	monoids,
+	mutableBuilder,
 	onBuilder,
 	orderedBuilder,
 	predBuilder,
 	selectBuilder,
-	treeBuilder
+	treeBuilder,
+	unitBuilder
 } from "#compiler/schema/statements.ts"
 import type { FieldBase } from "#compiler/types/fields/field.ts"
 import type { AnyRelation, Relation } from "#compiler/types/schema/relation.ts"
@@ -139,15 +146,58 @@ type StepSpec =
 	| { readonly kind: "copy"; readonly family: number; readonly copy: number }
 	| { readonly kind: "generated"; readonly family: number }
 
+/**
+ * How a specification's relations sit in units (`buildFill`), each relation keyed as its unit asks (`keyOfRelation`):
+ *
+ * - `world`: the one unit over the world every key leads with, as an application whose content is one package's sits
+ *   whole in that package's unit; every relation is keyed by its world and its `id`, a tree's by its root and start.
+ * - `owners`: a unit for each owner, as pantry's content sits in its package's: a relation that is a member of a family
+ *   whose owner comes before it, no tree's, is keyed by its first such family's group and its `id`, so it sits in the
+ *   unit over that group, its owner's key as the family carries it (`groupFieldsOf`), and a member of two families is
+ *   placed under its owner's unit at each one's group; a tree's relation sits in the unit over its root, and any other
+ *   relation in the unit over its own key, its world and its `id`. A member keyed by its family's group never moves to
+ *   another owner: the move would change its key (`keysMember`).
+ *
+ * A specification that names none is laid out over the world.
+ */
+export type UnitLayout = "world" | "owners"
+
 export interface FillSpec {
 	readonly relations: Arr.NonEmptyReadonlyArray<RelationSpec>
 	readonly families: ReadonlyArray<FamilySpec>
 	readonly copies: ReadonlyArray<CopySpec>
 	readonly steps: ReadonlyArray<StepSpec>
+	readonly units?: UnitLayout
 }
+
+/** The unit layouts a case draws, the world's first (`laidOut`). */
+export const unitLayouts: Arr.NonEmptyReadonlyArray<UnitLayout> = ["world", "owners"]
+
+/** A specification's unit layout: the one it names, else the world's. */
+export const layoutOf = (spec: FillSpec): UnitLayout => spec.units ?? "world"
+
+/** `spec`'s layout as a specification states it, none where it names none: what a specification built beside it keeps. */
+const unitsOf = (spec: FillSpec): { readonly units?: UnitLayout } =>
+	spec.units === undefined ? {} : { units: spec.units }
+
+/**
+ * A specification `specs` draws, under a unit layout drawn before it (`unitLayouts`), so a case drawn over the world
+ * draws as it did before layouts were drawn, its every decision after the layout's first one.
+ */
+export const laidOut =
+	(specs: Gen<FillSpec>): Gen<FillSpec> =>
+	(source) => {
+		const units = source.draw(element(unitLayouts))
+		return { ...source.draw(specs), units }
+	}
 
 /** The specification's names: relation `i`, family `f`'s fields, copy `j`'s field. */
 export const relationName = (i: number): string => `R${i}`
+/**
+ * The field every relation's key and every family's group leads with: the world an instance's rows share, as pantry's
+ * content relations share their package.
+ */
+export const worldName = "world"
 const countName = (f: number): string => `n${f}`
 export const groupName = (f: number): string => `o${f}`
 /** Family `f`'s member's fields naming its owner's root, where its owner is a tree's relation keyed by its root and start. */
@@ -212,33 +262,97 @@ export const treeOn = (spec: FillSpec, r: number): number | undefined =>
 		Arr.findFirstIndex(spec.families, (x) => x.kind === "tree" && x.owner === r)
 	)
 
+/** Tree `f`'s root, as its statement names it: the world, then its root fields (`rootFieldsOf`). */
+export const treeRootOf = (f: number): Arr.NonEmptyReadonlyArray<string> => [
+	worldName,
+	...rootFieldsOf(f)
+]
+
 /**
- * Relation `r`'s primary key: a tree's relation is keyed by its root fields and its drawn start (the tree's T1), every
- * other relation by its uuid `id`.
+ * The family whose group keys relation `r` under the `owners` layout (`UnitLayout`): the first family, no tree, `r` is
+ * a member of whose owner comes before it, every row of `r` a member of it (a counted family's member names an owner
+ * of each, and a sequence's member is nested under one, a relation a member of one sequence at most); none under the
+ * `world` layout, on a tree's relation, and where `r` is a member of no such family. Each such family's owner comes
+ * before its member, so no relation is keyed by its own key.
+ */
+export const keyFamilyOf = (spec: FillSpec, r: number): number | undefined =>
+	layoutOf(spec) === "world" || treeOn(spec, r) !== undefined
+		? undefined
+		: Option.getOrUndefined(
+				Arr.findFirstIndex(
+					spec.families,
+					(family) => family.kind !== "tree" && family.member === r && family.owner < r
+				)
+			)
+
+/** Whether family `f`'s group keys its member (`keyFamilyOf`): a member of it never moves to another owner's group. */
+export const keysMember = (spec: FillSpec, f: number): boolean =>
+	keyFamilyOf(spec, familyAt(spec, f).member) === f
+
+/**
+ * Relation `r`'s primary key, led by its world: a tree's relation is keyed by its root (`treeRootOf`) and its drawn
+ * start (the tree's T1); a relation its family's group keys (`keyFamilyOf`) by that group and its uuid `id`; every
+ * other relation by its world and its `id`.
  */
 export const keyOfRelation = (spec: FillSpec, r: number): Arr.NonEmptyReadonlyArray<string> => {
 	const tree = treeOn(spec, r)
-	return tree === undefined ? ["id"] : [...rootFieldsOf(tree), "start"]
+	if (tree !== undefined) {
+		return [...treeRootOf(tree), "start"]
+	}
+	const keyFamily = keyFamilyOf(spec, r)
+	return keyFamily === undefined ? [worldName, "id"] : [...groupFieldsOf(spec, keyFamily), "id"]
 }
 
 /**
- * Family `f`'s group on its member, the fields that pair with its owner's primary key: a tree's root fields and its
- * drawn parent, the parent's start; a family whose owner is a tree's relation, the owner's root (`o<f>d`, `o<f>dp`) and
- * its start (`o<f>`); any other, the owner's id (`o<f>`).
+ * The name family `f`'s group gives the field of its owner's key it carries between the world and the key's last
+ * field: a tree root's (`o<f>d`, `o<f>dp`) where its owner is a tree's relation, else `o<f>_` and the owner's own name.
+ */
+const carriedName = (spec: FillSpec, f: number, field: string, at: number): string => {
+	const ownerTree = treeOn(spec, familyAt(spec, f).owner)
+	return ownerTree === undefined
+		? `${groupName(f)}_${field}`
+		: defined(groupRootNames(f)[at], `${field}, a tree's root field`)
+}
+
+/**
+ * Family `f`'s group on its member, the fields that pair with its owner's primary key, led by the world: a tree's root
+ * and its drawn parent, the parent's start; any other family's, the world, a field for each of its owner's key's
+ * between the world and its last (`carriedName`: a tree's root, `o<f>d` and `o<f>dp`, or a group that keys the owner),
+ * and `o<f>`, the owner's id or its tree's start.
  */
 export const groupFieldsOf = (spec: FillSpec, f: number): Arr.NonEmptyReadonlyArray<string> => {
 	const family = familyAt(spec, f)
 	if (family.kind === "tree") {
-		return [...rootFieldsOf(f), groupName(f)]
+		return [...treeRootOf(f), groupName(f)]
 	}
-	return treeOn(spec, family.owner) === undefined
-		? [groupName(f)]
-		: [...groupRootNames(f), groupName(f)]
+	const carried = Arr.drop(Arr.dropRight(keyOfRelation(spec, family.owner), 1), 1)
+	return [
+		worldName,
+		...Arr.map(carried, (field, at) => carriedName(spec, f, field, at)),
+		groupName(f)
+	]
 }
 
 /**
+ * The types of relation `r`'s primary key's fields, in its order (`keyOfRelation`), as a group that pairs with it holds
+ * them: a uuid world, a tree's root texts and its start a natural, a group's own (`groupTypesOf`), and a uuid `id`.
+ */
+const keyTypesOf = (spec: FillSpec, r: number): Arr.NonEmptyReadonlyArray<FieldBase> => {
+	if (treeOn(spec, r) !== undefined) {
+		return [Id, rootText, rootText, natural]
+	}
+	const keyFamily = keyFamilyOf(spec, r)
+	return keyFamily === undefined ? [Id, Id] : [...groupTypesOf(spec, keyFamily), Id]
+}
+
+/** The types of family `f`'s group's fields, no tree's, in its order (`groupFieldsOf`): its owner's key's. */
+const groupTypesOf = (spec: FillSpec, f: number): Arr.NonEmptyReadonlyArray<FieldBase> =>
+	keyTypesOf(spec, familyAt(spec, f).owner)
+
+/**
  * Relation `r`'s root text fields, in declared order, by the specification's names: a tree's root (`d<f>`, `d<f>p`) on
- * its relation, and its owner's root (`o<f>d`, `o<f>dp`) on the member of a family whose owner is a tree's relation.
+ * its relation, and the fields of a group that carry one (`o<f>d`, `o<f>dp` where its owner is a tree's relation) on a
+ * family's member.
  */
 export const rootTextFieldsOf = (spec: FillSpec, r: number): ReadonlyArray<string> =>
 	Arr.flatMap(spec.families, (family, f): ReadonlyArray<string> => {
@@ -248,7 +362,9 @@ export const rootTextFieldsOf = (spec: FillSpec, r: number): ReadonlyArray<strin
 		if (family.kind === "tree") {
 			return rootFieldsOf(f)
 		}
-		return treeOn(spec, family.owner) === undefined ? [] : groupRootNames(f)
+		return Arr.flatMap(Arr.zip(groupFieldsOf(spec, f), groupTypesOf(spec, f)), ([name, type]) =>
+			type === rootText ? [name] : []
+		)
 	})
 
 /** The field a source names on its row. */
@@ -1011,7 +1127,7 @@ export const rootText = str.bytes(16, str.regex(rootTextPattern.source, rootText
 
 /** The fields of relation `r` of a specification, in declared order. */
 const fieldsOf = (spec: FillSpec, r: number): Record<string, FieldBase> => {
-	const fields: Record<string, FieldBase> = { id: Id, v: int8 }
+	const fields: Record<string, FieldBase> = { [worldName]: Id, id: Id, v: int8 }
 	for (const [f, family] of spec.families.entries()) {
 		if (family.owner === r) {
 			fields[countName(f)] = drawn(natural)
@@ -1030,13 +1146,13 @@ const fieldsOf = (spec: FillSpec, r: number): Record<string, FieldBase> => {
 				fields[groupName(f)] = drawn(natural)
 				fields["start"] = drawn(natural)
 				fields["end"] = drawn(natural)
-			} else if (treeOn(spec, family.owner) === undefined) {
-				fields[groupName(f)] = Id
 			} else {
-				for (const name of groupRootNames(f)) {
-					fields[name] = rootText
+				for (const [name, type] of Arr.drop(
+					Arr.zip(groupFieldsOf(spec, f), groupTypesOf(spec, f)),
+					1
+				)) {
+					fields[name] = type
 				}
-				fields[groupName(f)] = natural
 			}
 			if (family.kind !== "counted") {
 				fields[indexName(f)] = drawn(natural)
@@ -1131,7 +1247,7 @@ const familyStatement = (
 	switch (familyAt(spec, f).kind) {
 		case "tree":
 			return treeBuilder(onBuilder(member, [groupName(f), indexName(f)]), slots, {
-				root: rootFieldsOf(f)
+				root: treeRootOf(f)
 			})
 		case "ordered":
 			return orderedBuilder(onBuilder(member, [...groupFieldsOf(spec, f), indexName(f)]), slots)
@@ -1140,7 +1256,57 @@ const familyStatement = (
 	}
 }
 
-/** The schema value of a specification, by the builders, each statement where the specification states it. */
+/**
+ * The heading of the unit relation `r` sits in under the `owners` layout (`UnitLayout`), each field by its name and
+ * type: a tree's relation's root, its key but its start; a relation its family's group keys, that group, its key but its
+ * `id`; any other relation's whole key, its world and its `id`.
+ */
+const headingOf = (spec: FillSpec, r: number): ReadonlyArray<readonly [string, FieldBase]> => {
+	const key = Arr.zip(keyOfRelation(spec, r), keyTypesOf(spec, r))
+	return treeOn(spec, r) === undefined && keyFamilyOf(spec, r) === undefined
+		? key
+		: Arr.dropRight(key, 1)
+}
+
+/**
+ * The units and `mutable` statements that open a specification's mutable relations, by its layout (`UnitLayout`): over
+ * the world, the one unit over the world every key leads with (test/support/open.ts opened), as an application's
+ * content sits in its package's unit, so every read a write makes, a family's group, a law's row or a delete through an
+ * owner, binds the world; over owners, a unit for each heading a mutable relation sits under (`headingOf`), named by its
+ * fields, so a read binds the unit of each row it reaches, an owner's key where a member's group carries it.
+ */
+const openedOf = (
+	spec: FillSpec,
+	values: ReadonlyArray<BuiltRelation>
+): ReadonlyArray<Statement> => {
+	const open = Arr.filter(relationIndices(spec), (r) => relationAt(spec, r).mutable)
+	const valueAt = (r: number): BuiltRelation => defined(values[r], `the relation value ${r}`)
+	if (layoutOf(spec) === "world") {
+		return opened(Arr.map(open, valueAt))
+	}
+	const headings = new Map<string, ReadonlyArray<readonly [string, FieldBase]>>()
+	for (const r of open) {
+		const heading = headingOf(spec, r)
+		headings.set(
+			`u_${Arr.join(
+				Arr.map(heading, ([name]) => name),
+				"_"
+			)}`,
+			heading
+		)
+	}
+	return [
+		...Arr.map(Arr.fromIterable(headings), ([name, heading]) =>
+			unitBuilder(name, Rec.fromEntries(heading), [])
+		),
+		...Arr.map(open, (r) => mutableBuilder(valueAt(r)))
+	]
+}
+
+/**
+ * The schema value of a specification, by the builders, each statement where the specification states it, and its
+ * mutable relations open in the units its layout lays them in (`openedOf`).
+ */
 export const buildFill = (spec: FillSpec): BuiltFill => {
 	const values = Arr.map(spec.relations, (_, r) => relationValue(spec, r))
 	const valueAt = (r: number): AnyRelation => defined(values[r], `the relation value ${r}`)
@@ -1204,7 +1370,7 @@ export const buildFill = (spec: FillSpec): BuiltFill => {
 				break
 		}
 	}
-	appendAll(statements, opened(Arr.filter(values, (_, r) => relationAt(spec, r).mutable)))
+	appendAll(statements, openedOf(spec, values))
 	const relations = Rec.fromEntries(Arr.map(values, (v) => [v.name, v] as const))
 	return {
 		relations,
@@ -1354,6 +1520,9 @@ export const membershipIn = (
 export const uuidOfRow = (id: number): string =>
 	`00000000-0000-4000-8000-${pipe(id.toString(16), Str.padStart(12, "0"))}`
 
+/** The world every row of an instance is written in (`worldName`): the uuid of no row, an instance's rows numbered from 1. */
+export const worldOfRows: string = uuidOfRow(0)
+
 /** A row's fields as the reference writer fills them, by name: a uuid's text, every number a bigint. */
 export type WrittenRow = Readonly<Record<string, string | bigint>>
 
@@ -1451,9 +1620,33 @@ export const writtenRows = (
 			}
 		}
 	}
+	/**
+	 * The values of a row's primary key, in its order (`keyOfRelation`): its world and a tree's root and its start, or
+	 * the key of its owner in the family whose group keys it and its id, or its world and its id.
+	 */
+	const keyValuesOf = (row: InstanceRow): ReadonlyArray<string | bigint> => {
+		const tree = treeOn(spec, row.relation)
+		if (tree !== undefined) {
+			return [
+				worldOfRows,
+				...rootValuesOf(rootOf(row, tree).id),
+				sourceValue(row, { kind: "start" })
+			]
+		}
+		const keyFamily = keyFamilyOf(spec, row.relation)
+		if (keyFamily === undefined) {
+			return [worldOfRows, uuidOfRow(row.id)]
+		}
+		const up = defined(membership(row, keyFamily), `the owner of ${row.id} in family ${keyFamily}`)
+		return [...keyValuesOf(rowOf(up.owner)), uuidOfRow(row.id)]
+	}
 	return new Map(
 		Arr.map(rows, (row) => {
-			const fields: Record<string, string | bigint> = { id: uuidOfRow(row.id), v: row.v }
+			const fields: Record<string, string | bigint> = {
+				[worldName]: worldOfRows,
+				id: uuidOfRow(row.id),
+				v: row.v
+			}
 			if (holdsGenerated(spec, row.relation)) {
 				fields["g"] = sourceValue(row, { kind: "generated" })
 			}
@@ -1477,18 +1670,11 @@ export const writtenRows = (
 					fields["start"] = sourceValue(row, { kind: "start" })
 					fields["end"] = sourceValue(row, { kind: "end" })
 				} else {
-					const ownerTree = treeOn(spec, family.owner)
-					if (ownerTree === undefined) {
-						fields[groupName(f)] = uuidOfRow(up === undefined ? row.id : up.owner)
-					} else {
-						const owner = up === undefined ? row : rowOf(up.owner)
-						for (const [name, value] of Arr.zip(
-							groupRootNames(f),
-							rootValuesOf(rootOf(owner, ownerTree).id)
-						)) {
-							fields[name] = value
-						}
-						fields[groupName(f)] = sourceValue(owner, { kind: "start" })
+					for (const [name, value] of Arr.zip(
+						groupFieldsOf(spec, f),
+						keyValuesOf(up === undefined ? row : rowOf(up.owner))
+					)) {
+						fields[name] = value
 					}
 				}
 				if (family.kind !== "counted") {
@@ -1510,9 +1696,9 @@ type Fact = { readonly [field: string]: unknown }
 
 /**
  * The facts a ChangeSet inserts of an instance, by relation: each row no ordered family nests and no tree holds as a
- * member, with its caller's fields, its counted families' group fields, a tree root's own id as its root field, and
- * every sequence's members nested at its count field in slot order, a tree's children among them; a nested member
- * states its caller's fields alone.
+ * member, with its world, its caller's fields, its counted families' group fields, a tree root's own id as its root
+ * field, and every sequence's members nested at its count field in slot order, a tree's children among them; a nested
+ * member states its caller's fields and its counted families' group fields alone, its nesting supplying its world.
  */
 export const instanceFacts = (
 	spec: FillSpec,
@@ -1520,8 +1706,8 @@ export const instanceFacts = (
 ): ReadonlyMap<number, ReadonlyArray<Fact>> => factsAmong(spec, rows, rows)
 
 /**
- * The group fields of family `f` naming `owner`, as a fact states them: the values of the owner's primary key, its id
- * or its root and start, as the reference writer fills them in `written`.
+ * The group fields of family `f` naming `owner`, as a fact states them: the values of the owner's primary key, its
+ * world and its id or its root and start, as the reference writer fills them in `written`.
  */
 export const groupEntries = (
 	spec: FillSpec,
@@ -1549,11 +1735,15 @@ const factsAmong = (
 ): ReadonlyMap<number, ReadonlyArray<Fact>> => {
 	const written = writtenRows(spec, rows)
 	const factOf = (row: InstanceRow, nested: boolean): Fact => {
-		const fact: Record<string, unknown> = { id: uuidOfRow(row.id), v: row.v }
+		const fact: Record<string, unknown> = nested
+			? { id: uuidOfRow(row.id), v: row.v }
+			: { [worldName]: worldOfRows, id: uuidOfRow(row.id), v: row.v }
 		for (const m of row.memberOf) {
 			if (familyAt(spec, m.family).kind === "counted") {
 				for (const [field, value] of groupEntries(spec, written, m.family, m.owner)) {
-					fact[field] = value
+					if (!nested || field !== worldName) {
+						fact[field] = value
+					}
 				}
 			}
 		}
@@ -2321,7 +2511,8 @@ const plantedShape =
 
 /**
  * Two specifications side by side, over disjoint relations: `planted`'s relations, families, copies and steps after
- * `base`'s, renumbered past them. Neither reads the other, so the union is admitted exactly where both are.
+ * `base`'s, renumbered past them, under `base`'s unit layout. Neither reads the other, so the union is admitted exactly
+ * where both are.
  */
 export const besides = (base: FillSpec, planted: FillSpec): FillSpec => {
 	const r = base.relations.length
@@ -2381,7 +2572,8 @@ export const besides = (base: FillSpec, planted: FillSpec): FillSpec => {
 					? { kind: "copy", family: x.family + f, copy: x.copy + c }
 					: { kind: "generated", family: x.family + f }
 			)
-		]
+		],
+		...unitsOf(base)
 	}
 }
 
@@ -2417,10 +2609,10 @@ const ownsSequence = (spec: FillSpec, r: number): boolean =>
  * that owns no row of one of its ordered families (`removed`), or none; and puts a member at the end of one ordered
  * family it owns, whose member owns no sequence, is mutable where it owns a family and names a row of the owner of
  * every counted family it is a member of, every such owner mutable: a new one (`appended`), or a stored one of another
- * owner's group (`moved`), its relation mutable, or none. Half the time, where an owner's row holds a stored member of
- * such a family, the follow-up is around such a row and deletes a member, moves one or both, and appends none. A
- * deletion or a move re-places every member after it in its group, and a moved member keeps the rows it owns. Each new
- * row's id follows the instance's largest.
+ * owner's group (`moved`), its relation mutable and the family's group no part of its key (`keysMember`), or none. Half
+ * the time, where an owner's row holds a stored member of such a family, the follow-up is around such a row and deletes
+ * a member, moves one or both, and appends none. A deletion or a move re-places every member after it in its group, and
+ * a moved member keeps the rows it owns. Each new row's id follows the instance's largest.
  */
 export interface FollowUp {
 	readonly owner: number
@@ -2446,8 +2638,8 @@ export interface FollowUpMember {
 }
 
 /**
- * A row's caller fields as a fact states them: its `v`, and the group fields of every family it is a member of, its
- * owner's key as the reference writer fills it in `written`.
+ * A row's caller fields as a fact states them: its world, its `v`, and the group fields of every family it is a member
+ * of, its owner's key as the reference writer fills it in `written`.
  */
 const memberFact = (
 	spec: FillSpec,
@@ -2456,6 +2648,7 @@ const memberFact = (
 	v: bigint
 ): Fact =>
 	Rec.fromEntries([
+		[worldName, worldOfRows] as const,
 		["id", uuidOfRow(row.id)] as const,
 		["v", v] as const,
 		...Arr.flatMap(row.memberOf, (m) => groupEntries(spec, written, m.family, m.owner))
@@ -2651,7 +2844,7 @@ export const followUpGen =
 			: storedMember(
 					(x, family) => {
 						const m = membershipIn(x, family)
-						return m !== undefined && m.owner !== row.id
+						return m !== undefined && m.owner !== row.id && !keysMember(spec, family)
 					},
 					(candidates) =>
 						defined(candidates[source.draw(int(0, candidates.length - 1))], "a member")
@@ -2722,13 +2915,17 @@ export const appendGen =
 
 /**
  * Every move a follow-up over the ordered family `family` may make of a member that owns a row, its relation mutable,
- * to the end of another owner's group, in the instance's order: its member and that owner, by id.
+ * to the end of another owner's group, in the instance's order: its member and that owner, by id; none where the
+ * family's group keys its member (`keysMember`), which a move would key anew.
  */
 const ownerMoves = (
 	spec: FillSpec,
 	rows: ReadonlyArray<InstanceRow>,
 	family: number
 ): ReadonlyArray<{ readonly id: number; readonly row: number }> => {
+	if (keysMember(spec, family)) {
+		return []
+	}
 	const owner = familyAt(spec, family).owner
 	return Arr.flatMap(rows, (m) => {
 		const from = membershipIn(m, family)?.owner
