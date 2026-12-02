@@ -141,7 +141,6 @@ import {
 	replayLocks,
 	sqlstateClass,
 	sqlstates,
-	statedLocks,
 	textArrayParam,
 	textParam
 } from "#compiler/plan/migrate.ts"
@@ -784,13 +783,14 @@ interface Locked {
 
 /**
  * Each transaction of a schema's plan whose locks its folders state, as deploy/locks/demand.ts counts them: each
- * planned file's, where its folder's meta.json records the file as written (statedLocks), and the drift check's replay
- * of a schema's first migration, which replays every object of its snapshot with no proof to spare one.
+ * planned file's, where its folder's meta.json records the file as written (input.ts ParsedFile `locks`), and the
+ * drift check's replay of a schema's first migration, which replays every object of its snapshot with no proof to
+ * spare one.
  */
 const lockedTransactions = (p: Planned): ReadonlyArray<Locked> => [
 	...Arr.flatMap(p.plan.runs, (r) =>
 		Arr.flatMap(runFiles(r), (f): ReadonlyArray<Locked> => {
-			const locks = statedLocks(r.folder.meta, f)
+			const locks = f.locks
 			return locks === undefined
 				? []
 				: [

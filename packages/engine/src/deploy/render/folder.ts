@@ -436,48 +436,6 @@ const writtenAsRecorded = (
 }
 
 /**
- * Whether a folder's meta records a file exactly as its text holds it: a drafted folder's record holds the file, and the
- * file's statements are the record's every statement of it, in draft order, one for one, each written as its recorded
- * statement (writtenAsRecorded: a placeholder filled by any value). So a loss left out or a confirmed group removed is
- * no file the record states. A custom migration records no statement, so no file.
- */
-export const recordsAsWritten = (
-	meta: ReadMeta,
-	file: { readonly name: string; readonly text: TextChunks }
-): boolean => {
-	if (meta.kind === "custom") {
-		return false
-	}
-	const recorded = meta.record.files.find((f) => f.name === file.name)
-	if (recorded === undefined) {
-		return false
-	}
-	const drafted = recorded.steps.flatMap(stepStatements)
-	const written = splitStatements(new ChunkView(file.text))
-	return (
-		drafted.length === written.length &&
-		written.every((w, i) => {
-			const d = drafted[i]
-			return d !== undefined && writtenAsRecorded(d, statementTokens(w))
-		})
-	)
-}
-
-/**
- * The lock demand of `file`, the most objects one transaction of it holds locked, as its folder's meta records it of
- * its drafted statements (MetaFile): where the record holds the file as written (recordsAsWritten), so the statements
- * it counted are the file's; none for a file edited past its record, whose statements no count read, or a custom
- * migration's, which records none.
- */
-export const statedLocks = (
-	meta: ReadMeta,
-	file: { readonly name: string; readonly text: TextChunks }
-): number | undefined =>
-	meta.kind === "drafted" && recordsAsWritten(meta, file)
-		? meta.record.files.find((f) => f.name === file.name)?.locks
-		: undefined
-
-/**
  * The plan advice a file's transaction runs under, statement by statement, as its folder's meta records it of its
  * drafted data steps (MetaFile `advice`): `advice` over each of the file's statements that is a recorded one, and none
  * over each `reviewed`, a reviewer's statement between them, a data step written at a draft's slot.
@@ -488,22 +446,38 @@ export interface StatedAdvice {
 }
 
 /**
- * The plan advice `file`'s transaction runs under (StatedAdvice), of its folder's meta: the record's advice where every
- * statement the record holds of the file still stands in it, in its order, each written as recorded (writtenAsRecorded,
- * a placeholder filled by any value), and every other statement of the file is a reviewer's, between them, which runs
- * under none, as a custom migration's statements do, since grizzle binds none of it; none at all for a file whose
- * recorded statements no longer all stand in order, one deleted, rewritten or moved, or a custom migration's.
+ * How a file's statements stand against its folder's meta, read in one walk of them: each written statement, in its
+ * order, is the record's next statement of the file where it is written as it (writtenAsRecorded, a placeholder filled
+ * by any value), and a reviewer's otherwise.
+ *
+ * - `advice`: the plan advice its transaction runs under (statedAdvice);
+ * - `locks`: its lock demand as the record counts it, where the record holds the file exactly as written
+ *   (recordsAsWritten: every statement the record's, one for one); none otherwise.
  */
-export const statedAdvice = (
+export interface RecordedStanding {
+	readonly advice: StatedAdvice
+	readonly locks: number | undefined
+}
+
+/**
+ * How the file `name`, whose statements are `written` as the drafted files' own splitter reads them (markers.ts
+ * splitStatements), stands against its folder's meta (RecordedStanding): what `grizzle migrate` reads of a file it split
+ * once where it read its text (adapter/migrate/input.ts SourceFile), and statedAdvice, statedLocks and recordsAsWritten
+ * read of a file's text.
+ */
+export const recordedStanding = (
 	meta: ReadMeta,
-	file: { readonly name: string; readonly text: TextChunks }
-): StatedAdvice => {
-	const written = splitStatements(new ChunkView(file.text))
-	const none: StatedAdvice = { advice: "", reviewed: written.map(() => false) }
+	name: string,
+	written: ReadonlyArray<string>
+): RecordedStanding => {
+	const none: RecordedStanding = {
+		advice: { advice: "", reviewed: written.map(() => false) },
+		locks: undefined
+	}
 	if (meta.kind === "custom") {
 		return none
 	}
-	const recorded = meta.record.files.find((f) => f.name === file.name)
+	const recorded = meta.record.files.find((f) => f.name === name)
 	if (recorded === undefined) {
 		return none
 	}
@@ -517,8 +491,54 @@ export const statedAdvice = (
 		}
 		return true
 	})
-	return next === drafted.length ? { advice: recorded.advice, reviewed } : none
+	if (next !== drafted.length) {
+		return none
+	}
+	return {
+		advice: { advice: recorded.advice, reviewed },
+		locks: next === written.length ? recorded.locks : undefined
+	}
 }
+
+/** How `file` stands against its folder's meta (recordedStanding), its statements read from its text. */
+const standingOf = (
+	meta: ReadMeta,
+	file: { readonly name: string; readonly text: TextChunks }
+): RecordedStanding => recordedStanding(meta, file.name, splitStatements(new ChunkView(file.text)))
+
+/**
+ * Whether a folder's meta records a file exactly as its text holds it: a drafted folder's record holds the file, and the
+ * file's statements are the record's every statement of it, in draft order, one for one, each written as its recorded
+ * statement (writtenAsRecorded: a placeholder filled by any value). So a loss left out or a confirmed group removed is
+ * no file the record states. A custom migration records no statement, so no file.
+ */
+export const recordsAsWritten = (
+	meta: ReadMeta,
+	file: { readonly name: string; readonly text: TextChunks }
+): boolean => standingOf(meta, file).locks !== undefined
+
+/**
+ * The lock demand of `file`, the most objects one transaction of it holds locked, as its folder's meta records it of
+ * its drafted statements (MetaFile): where the record holds the file as written (recordsAsWritten), so the statements
+ * it counted are the file's; none for a file edited past its record, whose statements no count read, or a custom
+ * migration's, which records none.
+ */
+export const statedLocks = (
+	meta: ReadMeta,
+	file: { readonly name: string; readonly text: TextChunks }
+): number | undefined => standingOf(meta, file).locks
+
+/**
+ * The plan advice `file`'s transaction runs under (StatedAdvice), of its folder's meta: the record's advice where every
+ * statement the record holds of the file still stands in it, in its order, each written as recorded (writtenAsRecorded,
+ * a placeholder filled by any value), and every other statement of the file is a reviewer's, between them, which runs
+ * under none, as a custom migration's statements do, since grizzle binds none of it; none at all for a file whose
+ * recorded statements no longer all stand in order, one deleted, rewritten or moved, or a custom migration's.
+ */
+export const statedAdvice = (
+	meta: ReadMeta,
+	file: { readonly name: string; readonly text: TextChunks }
+): StatedAdvice => standingOf(meta, file).advice
 
 /** A committed folder's meta.json as readMeta reads it. */
 export type ReadMeta =

@@ -85,8 +85,7 @@ export {
 	orderFolderFiles,
 	parseMigrationName,
 	readDecodedMeta,
-	statedAdvice,
-	statedLocks,
+	recordedStanding,
 	timestampParts,
 	timestampText
 } from "#compiler/deploy/render/folder.ts"

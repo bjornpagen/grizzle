@@ -15,12 +15,18 @@ import {
 	isNoTransaction,
 	leadingTokens,
 	orderFolderFiles,
+	recordedStanding,
 	resolveVariables,
 	sha256ChunksHex,
-	splitStatements,
-	statedAdvice
+	splitStatements
 } from "#compiler/plan/migrate.ts"
-import type { InstallationNames, ReadMeta, StatedAdvice, Token } from "#compiler/plan/migration.ts"
+import type {
+	InstallationNames,
+	ReadMeta,
+	RecordedStanding,
+	StatedAdvice,
+	Token
+} from "#compiler/plan/migration.ts"
 import type { DeploySnapshot } from "#compiler/plan/serve.ts"
 
 /**
@@ -76,17 +82,37 @@ export interface FolderSource {
 	readonly files: ReadonlyArray<SourceFile>
 }
 
-/** A folder's texts, parsed once (FolderSource). */
-export const folderSource = (folder: FolderTexts): FolderSource => ({
-	name: folder.name,
-	meta: readMeta(folder.metaText),
-	metaDigest: sha256ChunksHex(folder.metaText),
-	files: Arr.map(folder.files, (f) => ({
-		name: f.name,
-		text: f.text,
-		statements: splitStatements(new ChunkView(f.text))
+/**
+ * Each folder's texts as folderSource parsed them, by the texts: `grizzle migrate` checks a tree's folders and then
+ * applies them (cli/files-check.ts checkFiles, then targetOf), and a caller that applies a directory again with each
+ * folder it adds hands the folders it applied before as the same texts, so a folder's texts are parsed once.
+ */
+const sources = new WeakMap<FolderTexts, FolderSource>()
+
+/** A folder's texts, parsed once (FolderSource): the same parse for the same texts. */
+export const folderSource = (folder: FolderTexts): FolderSource =>
+	sources.getOrInsertComputed(folder, () => ({
+		name: folder.name,
+		meta: readMeta(folder.metaText),
+		metaDigest: sha256ChunksHex(folder.metaText),
+		files: Arr.map(folder.files, (f) => ({
+			name: f.name,
+			text: f.text,
+			statements: splitStatements(new ChunkView(f.text))
+		}))
 	}))
-})
+
+/**
+ * Each parsed file's standing against its folder's meta (recordedStanding), by the meta, then the file: the walk of its
+ * every statement's tokens against the record's, read once for a file however many times its folder is applied.
+ */
+const standings = new WeakMap<ReadMeta, WeakMap<SourceFile, RecordedStanding>>()
+
+/** How `file` stands against `meta`, its folder's (recordedStanding), over the statements its parse split. */
+const standingOf = (meta: ReadMeta, file: SourceFile): RecordedStanding =>
+	standings
+		.getOrInsertComputed(meta, () => new WeakMap())
+		.getOrInsertComputed(file, () => recordedStanding(meta, file.name, file.statements))
 
 /** One declared schema to apply: the snapshot the application knows and every folder of its migrations directory. */
 export interface MigrationTarget {
@@ -112,6 +138,9 @@ export interface ParsedFile {
 	 * reviewer's between them; none at all for a file of no data step, one whose recorded statements no longer all
 	 * stand, and a custom migration's. */
 	readonly advice: StatedAdvice
+	/** Its lock demand as its folder's meta.json records it, where the record holds the file as written
+	 * (deploy/render/folder.ts statedLocks); none for a file edited past its record or a custom migration's. */
+	readonly locks: number | undefined
 }
 
 export interface ParsedFolder {
@@ -231,10 +260,8 @@ export const parseTarget = (
 			return refuse({ kind: "fileNames", folder, error: ordered.error })
 		}
 		const files: Array<ParsedFile> = []
-		for (const {
-			file: { name, text, statements: split },
-			ordinal
-		} of ordered.value) {
+		for (const { file, ordinal } of ordered.value) {
+			const { name, text, statements: split } = file
 			const statements: Array<MigrationText> = []
 			for (const [i, statement] of split.entries()) {
 				const control = transactionControl(statement)
@@ -259,6 +286,7 @@ export const parseTarget = (
 				}
 				statements.push(reviewed(filled.value))
 			}
+			const standing = standingOf(meta.success, file)
 			files.push({
 				name,
 				ordinal,
@@ -266,7 +294,8 @@ export const parseTarget = (
 				digest: sha256ChunksHex(text),
 				noTransaction: isNoTransaction(new ChunkView(text)),
 				statements,
-				advice: statedAdvice(meta.success, { name, text })
+				advice: standing.advice,
+				locks: standing.locks
 			})
 		}
 		folders.push({

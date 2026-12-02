@@ -67,6 +67,7 @@ export {
 	parseMigrationName,
 	readDecodedMeta,
 	type ReadMeta,
+	type RecordedStanding,
 	type StatedAdvice,
 	statedAdvice,
 	statedLocks,
