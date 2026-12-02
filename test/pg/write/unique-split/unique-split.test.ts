@@ -6,7 +6,9 @@
  * so one that swapped two names would raise 23505 on a lawful final state; the pair deletes every moved row before it
  * inserts any. A row that keeps its name takes no part in a swap, so it is updated in place: no dead tuple, no new entry
  * in the key's or the name's index, and no deferred reference to it checked again, where the pair deleted and
- * inserted every row (FKJUDGE: 660 buffers of RI checks for one test referenced by 20 deferred keys).
+ * inserted every row (FKJUDGE: 660 buffers of RI checks for one test referenced by 20 deferred keys). The split's insert
+ * half proposes only the facts no stored row holds, the moved ones (write/schedule/plan.ts putOps), each other a row its
+ * UPDATE wrote, which a proposal would meet again at the arbiter and return (8 Insert rows where 0, census X39).
  *
  * The budget: the put's statements, each explained with ANALYZE in its place and rolled back
  * (bench/write/support/writes.ts explainedChange), delete and insert exactly the moved rows and update exactly the
@@ -59,6 +61,14 @@ export const aPutRoutesThroughThePairOnlyTheRowsThatMoveAUniqueValueAndUpdatesEv
 					'\t\t\t\t\t\treturn primary.kind === "key" && !deltaRead.has(action.relation)\n\t\t\t\t\t\t\t? chosen({ ...place, target: "uniqueSplit", reason: "candidateKey", inPlace, moved })\n\t\t\t\t\t\t\t: pair("candidateKey")\n',
 				replacement: '\t\t\t\t\t\treturn pair("candidateKey")\n',
 				why: "Every row of a put that may move a name routed through the pair: each test whose name stays deleted and inserted again, a dead tuple and an entry in the key's and the name's index each, and every deferred reference to it checked again."
+			},
+			{
+				file: "packages/engine/src/write/schedule/plan.ts",
+				original:
+					'\t\t\t\t{ op: "updateFrom", inPlace: choice.inPlace },\n\t\t\t\t{ op: "putInsert", proposes: "unstored" }\n',
+				replacement:
+					'\t\t\t\t{ op: "updateFrom", inPlace: choice.inPlace },\n\t\t\t\t{ op: "putInsert", proposes: proposalOf(relation) }\n',
+				why: "The split's insert half proposing every fact put: each row its UPDATE wrote proposed again, met at the arbiter and returned by its DO SELECT, an Insert row and an index probe each where none is due."
 			}
 		]
 	})

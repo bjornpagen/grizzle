@@ -73,7 +73,7 @@ import {
 	keyFirst,
 	keyOrderedSource,
 	type ModifyingStatement,
-	proposalOf,
+	type Proposal,
 	requestedValue,
 	returnedColumn,
 	returnedRows,
@@ -115,6 +115,9 @@ interface InsertSpec {
 	 * the put's first statement, its deletion or a family owner's UPDATE, which raises PutTargetConflict; a same-key pair
 	 * still raises the key law. */
 	readonly of: InsertOf
+	/** Which requested facts its INSERT proposes (statement.ts Proposal): an insertion's, by its relation (proposalOf);
+	 * a put's insert half's, by its put's target (write/schedule/plan.ts putOps). */
+	readonly proposes: Proposal
 	/** The instant fields its rows leave out, each stamped by its clock (write/insert/stamp.ts); none for an insert that
 	 * states every one, and for a put's insert half, which states every one. */
 	readonly stamps: ReadonlyArray<Stamped>
@@ -284,7 +287,8 @@ const payloadOf = (shape: InsertShape): ReadonlyArray<LawField> => {
  * another sequence differs:
  *
  * - Facts with a payload: ON CONFLICT (the key) DO SELECT, as above.
- * - A family owner (statement.ts Proposal, `proposalOf`): the INSERT reads only the requested facts no stored row holds
+ * - A family owner, and the insert half of a put whose UPDATE wrote every stored occupant it keeps (statement.ts
+ *   Proposal `unstored`, InsertSpec `proposes`): the INSERT reads only the requested facts no stored row holds
  *   the key of, `WHERE NOT EXISTS (SELECT 1 FROM <relation> s WHERE s.<key> = r1.<key>)`. A proposed row carries every
  *   count and end its input does not carry at its start, and PostgreSQL judges it by every CHECK before the arbiter
  *   meets its key, so a stored owner proposed again would meet a check over an end at that placeholder. For an
@@ -351,13 +355,14 @@ export const buildInsert = <T extends StatementText>(
 	const guarantees = inputGuarantees(input)
 	const sameKeyCheck = variant === "protocol" && !keyUniqueBy(guarantees.keyUnique)
 	const written = writtenFields(relation)
-	const proposes = proposalOf(relation)
+	const proposes = spec.proposes
 	const payload = payloadOf(shape)
 	const meets = writesMet(spec.of)
 	/** Whether the INSERT proposes only the requested facts no stored row meets at the arbiter (statement.ts Proposal
-	 * `unstored`), an insertion's and a put's insert half's alike: a family owner's put half, whose stored owner the
-	 * put's UPDATE wrote, and a range key's, whose deletion left at a fact's key only the occupant equal to it, its
-	 * no-change (write/delete/exact.ts collidingAtKey), each such stored row a verdict row of its own (`withheld`). */
+	 * `unstored`), an insertion's and a put's insert half's alike: the half of a put whose UPDATE wrote every stored
+	 * occupant it keeps, a unique split's and a family owner's, and a range key's, whose deletion left at a fact's key
+	 * only the occupant equal to it, its no-change (write/delete/exact.ts collidingAtKey), each such stored row a verdict
+	 * row of its own (`withheld`). */
 	const withholds = proposes === "unstored"
 	/** The class of a stored fact the insert meets at its arbiter key that differs from the request at a stated field
 	 * (`occupantVerdict`). */

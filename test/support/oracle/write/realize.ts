@@ -64,6 +64,7 @@ import {
 	type InsertOf,
 	type InsertResult,
 	keyFirst,
+	proposalOf,
 	type StatementShare,
 	writeContext,
 	type WriteNames,
@@ -303,7 +304,13 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 			 * which states every one (write/program/compile.ts). */
 			const insert = (of: InsertOf) => {
 				statement(
-					buildInsert(w, { relation, input, of, stamps: of === "insert" ? action.info.stamps : [] })
+					buildInsert(w, {
+						relation,
+						input,
+						of,
+						proposes: proposalOf(relation),
+						stamps: of === "insert" ? action.info.stamps : []
+					})
 				)
 			}
 			switch (action.op) {

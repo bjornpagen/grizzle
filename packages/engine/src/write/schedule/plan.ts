@@ -49,7 +49,13 @@ import {
 	type WriteInput
 } from "#compiler/write/insert/input.ts"
 import { writesMet } from "#compiler/write/insert/protocol.ts"
-import { compareHeading, factHeading, keyFirst } from "#compiler/write/insert/statement.ts"
+import {
+	compareHeading,
+	factHeading,
+	keyFirst,
+	type Proposal,
+	proposalOf
+} from "#compiler/write/insert/statement.ts"
 import type { OutsideProbe } from "#compiler/write/insert/unique.ts"
 
 import {
@@ -104,7 +110,7 @@ type WriteOpStep =
 	| { readonly op: "exactDelete"; readonly except: ReadonlyArray<WriteInput> }
 	| { readonly op: "anchoredDelete"; readonly anchor: DeleteAnchor }
 	| { readonly op: "displace"; readonly differing: NonEmptyReadonlyArray<LawField> }
-	| { readonly op: "putInsert" }
+	| { readonly op: "putInsert"; readonly proposes: Proposal }
 	| {
 			readonly op: "upsert"
 			readonly input: RelationInput
@@ -417,7 +423,10 @@ const claimedPrecheckOf = (action: ChosenAction): ReadonlyArray<DraftStep> => {
 	return claims.kind === "claimed" ? [{ op: "precheck", check: claims }] : []
 }
 
-/** The statements of a put's chosen target. */
+/** The statements of a put's chosen target. The insert half of a put whose UPDATE ... FROM writes every stored occupant
+ * it keeps, a split's and an owner's, proposes only the facts no stored row holds (insert/statement.ts Proposal
+ * `unstored`): each other is a row the UPDATE wrote, which a proposal would only meet again at the arbiter. The pair's
+ * proposes as its relation's insertion does (proposalOf). */
 const putOps = (put: Extract<ChosenAction, { readonly op: "put" }>): ReadonlyArray<DraftStep> => {
 	const { choice } = put
 	const relation = put.info.relation
@@ -427,7 +436,7 @@ const putOps = (put: Extract<ChosenAction, { readonly op: "put" }>): ReadonlyArr
 			return [
 				...(differing === undefined ? [] : [{ op: "displace", differing } as const]),
 				...precheckOf(put),
-				{ op: "putInsert" }
+				{ op: "putInsert", proposes: proposalOf(relation) }
 			]
 		}
 		case "onConflictDoUpdate":
@@ -447,7 +456,7 @@ const putOps = (put: Extract<ChosenAction, { readonly op: "put" }>): ReadonlyArr
 				{ op: "displace", differing: choice.moved },
 				...precheckOf(put),
 				{ op: "updateFrom", inPlace: choice.inPlace },
-				{ op: "putInsert" }
+				{ op: "putInsert", proposes: "unstored" }
 			]
 		case "ownerPut":
 			return [
@@ -455,7 +464,7 @@ const putOps = (put: Extract<ChosenAction, { readonly op: "put" }>): ReadonlyArr
 				...(choice.inPlace === undefined
 					? []
 					: [{ op: "updateFrom", inPlace: choice.inPlace } as const]),
-				{ op: "putInsert" }
+				{ op: "putInsert", proposes: "unstored" }
 			]
 	}
 }
