@@ -269,30 +269,61 @@ const groupOf = (at: BorrowInstallation, reach: Reach, site: SiteRead): GroupRea
 		const key = heldBy(own)
 		return { child: relation, relation, fields: key, columns: key }
 	}
-	for (const stated of at.relations.get(relation)?.references ?? []) {
+	return referencedGroups(at, relation).find(
+		({ place }) => keyOf(at, reach, site, place).kind === "site"
+	)?.group
+}
+
+/**
+ * The groups of `relation`'s rows at each of its foreign keys (facts.ts Reference) and each declared containment of its
+ * fields in another relation's (RelationFacts `containments`), a law the judge checks at COMMIT where no foreign key
+ * installs it, into a whole declared key of the relation it references, each once, its foreign keys first in their
+ * order, each with the referenced row's place as the key carries it to `relation`'s fields (parentPlace); none at a key
+ * whose place no field of `relation` holds whole. A containment's rows reference a row of its target as a foreign
+ * key's do: the rows at a group are the rows a judge of the law reads beside the referenced row.
+ */
+const referencedGroups = (
+	at: BorrowInstallation,
+	relation: string
+): ReadonlyArray<{ readonly group: GroupRead; readonly place: KeyPlace }> => {
+	const facts = at.relations.get(relation)
+	const keyed = new Map<string, Reference>()
+	for (const r of [
+		...(facts?.references ?? []),
+		...(facts?.containments ?? []).map(
+			(c): Reference => ({
+				relation: c.target,
+				fields: c.pairs.map((p) => p.left),
+				columns: c.pairs.map((p) => p.right),
+				checked: "deferrable"
+			})
+		)
+	]) {
+		keyed.getOrInsert(JSON.stringify([r.relation, r.fields, r.columns]), r)
+	}
+	return [...keyed.values()].flatMap((stated) => {
 		const target = at.relations.get(stated.relation)
 		const [field, ...fields] = stated.fields
 		const [column, ...columns] = stated.columns
 		const place = parentPlace(at, relation, stated)
-		if (
-			target === undefined ||
+		return target === undefined ||
 			keyIn(target, carriedReference(at, relation, stated).columns) === undefined ||
 			field === undefined ||
 			column === undefined ||
 			place === undefined
-		) {
-			continue
-		}
-		if (keyOf(at, reach, site, place).kind === "site") {
-			return {
-				child: relation,
-				relation: stated.relation,
-				fields: [field, ...fields],
-				columns: [column, ...columns]
-			}
-		}
-	}
-	return undefined
+			? []
+			: [
+					{
+						group: {
+							child: relation,
+							relation: stated.relation,
+							fields: [field, ...fields],
+							columns: [column, ...columns]
+						},
+						place
+					}
+				]
+	})
 }
 
 /**
@@ -2245,38 +2276,55 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 	 * relation of a mirror holds the other's row through the written row's fields, in whatever unit each sits (metis
 	 * admitStudent: EmailHolder under EmailFold(folded), PersonEmail under Person(person), PersonEmail's put moving
 	 * `folded` from the stored row's to :folded; loadPeople: each at its own input's fields). None where no read binds
-	 * the key at a site: a fault.
+	 * the key at a site: a fault, and where the witness ties a reference of `o`'s relation (referencedGroups) whole to
+	 * fields the write binds, the group there is gathered (MemberBorrows `groups`), so the installation's writes of `o`'s
+	 * relation borrow the referenced row's place at the group of each row they make, and the member, compiled again over
+	 * it, holds the law's rows there under the unit it writes (witnessAt's sameUnit over writtenPlaces): races'
+	 * Ref(item) ⊆ Item(id), judged at COMMIT, at a delete of an Item.
 	 */
 	const borrowedAt = (w: WriteFact, written: Need, o: WitnessOccurrence): boolean => {
-		const place = at.units.get(o.relation)
 		const statement = writtenIn.get(w)
-		if (place === undefined || statement === undefined) {
+		if (statement === undefined) {
 			return false
 		}
-		const fields = place.fields.flatMap((f): ReadonlyArray<UnitField> => {
-			const c = o.fields.get(f.field)
-			const field = [...written.occurrence.fields].find(([, k]) => k === c)?.[0]
-			return c === undefined || field === undefined ? [] : [{ key: f.key, field }]
-		})
-		if (!isNonEmpty(fields) || fields.length !== place.fields.length) {
-			return false
+		/** The place `place` of `o`'s relation as the witness ties it to the written row: each key field at the written
+		 * row's field of one class with `o`'s field holding it; none where one is of no such class. */
+		const tied = (place: KeyPlace): KeyPlace | undefined => {
+			const fields = place.fields.flatMap((f): ReadonlyArray<UnitField> => {
+				const c = o.fields.get(f.field)
+				const field = [...written.occurrence.fields].find(([, k]) => k === c)?.[0]
+				return c === undefined || field === undefined ? [] : [{ key: f.key, field }]
+			})
+			return isNonEmpty(fields) && fields.length === place.fields.length
+				? { lock: place.lock, fields }
+				: undefined
 		}
-		const through: UnitPlace = { unit: place.unit, fields }
-		const sites = writtenKeys(statement, w.relation, w.keyedBy).flatMap((p) => {
-			if (written.makes === "present" && p.at.cte !== undefined) {
-				return []
+		/** The keys the write binds at `through`, a place as the written row's fields hold it. */
+		const sitesAt = (through: KeyPlace): ReadonlyArray<KeySite> =>
+			writtenKeys(statement, w.relation, w.keyedBy).flatMap((p) => {
+				if (written.makes === "present" && p.at.cte !== undefined) {
+					return []
+				}
+				const row = writtenRow(at, w, written.makes, siteOf(member, p), heldBy(through))
+				const key = keyOf(at, reach, row, through)
+				return key.kind === "site" ? key.sites : []
+			})
+		const own = at.units.get(o.relation)
+		const through = own === undefined ? undefined : tied(unitKey(own))
+		const sites = through === undefined ? [] : sitesAt(through)
+		if (own !== undefined && isNonEmpty(sites)) {
+			for (const site of sites) {
+				take(unitKey(own).lock, "shared", site)
 			}
-			const row = writtenRow(at, w, written.makes, siteOf(member, p), heldBy(through))
-			const key = keyOf(at, reach, row, unitKey(through))
-			return key.kind === "site" ? key.sites : []
-		})
-		if (!isNonEmpty(sites)) {
-			return false
+			return true
 		}
-		for (const site of sites) {
-			take(unitKey(place).lock, "shared", site)
+		for (const { group, place } of referencedGroups(at, o.relation)) {
+			const through = tied(place)
+			if (through !== undefined && isNonEmpty(sitesAt(through))) {
+				groups.set(groupReadText(group), group)
+			}
 		}
-		return true
+		return false
 	}
 	for (const [statement, s] of member.statements.entries()) {
 		for (const w of s.writes) {
