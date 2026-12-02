@@ -312,6 +312,13 @@ export const everyServedWriteRunsReadCommittedWithTheBorrowsItsProofNamesAndNoth
 		kept: [],
 		kills: [
 			{
+				file: "packages/engine/src/deploy/snapshot/build.ts",
+				original:
+					"\t\tgrouped: by.grouped.map((g) => ({ relation: g.relation, fields: g.fields, columns: g.columns }))\n",
+				replacement: "",
+				why: "A snapshot that records a relation's writes without the groups its members read them at: a served compile from it reads WrittenBy `grouped` as absent and dies proving any write (ABSENCE-NEG's den census at test/pg/served/empty-level), where its borrows must be the installation's."
+			},
+			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original: "\t\t\t\t\t\t\t\t\t!held(i) &&\n",
 				replacement: "\t\t\t\t\t\t\t\t\tfalse &&\n",
