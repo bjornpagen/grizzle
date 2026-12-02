@@ -112,7 +112,10 @@ import { batchOwned, caseOwned, type Program } from "#test/support/types/batch/b
  * write's every one its bind map leaves free, a bound query's those its bind map needs and a query's its own among them
  * (scopeVerdict).
  * A refusal both name is under its named directive (namedRefusal): a JavaScript value at a first operand (firstOperand,
- * computeFirst, condThen) is "a term first", whatever value it is. Every other refusal is structural: the statement
+ * computeFirst, condThen) is "a term first", whatever value it is, and a JavaScript boolean opposite a term in a
+ * comparison (selfJoinOperand, secondOperand, checkRow) is "a boolean term is a predicate itself", the term written
+ * where it holds and Logic.not of it where it fails (scalar/compute/builders.ts booleanLiteralRefusal, the types'
+ * NoBooleanLiteral). Every other refusal is structural: the statement
  * does not compile. The positions whose verdict turns on two constants being one value (deadFilter, heteroClash,
  * threeArmsClash, attachedArmApart, attachedArmKeptApart) and the attached arms beside an arm of their heading, whose
  * verdict turns on no constant, draw only the kinds whose value the types carry, a primitive or a handle (valued): the
@@ -407,6 +410,12 @@ const namedRefusal = (position: AdmissionPosition, kind: ConstantKind): Refused 
 			return isJavaScriptValue(kind)
 				? "a term first: a literal takes its place opposite a term, never first"
 				: undefined
+		case "selfJoinOperand":
+		case "secondOperand":
+		case "checkRow":
+			return kind === "boolean"
+				? "a boolean term is a predicate itself: write the term where it holds and Logic.not of it where it fails, never its comparison with a literal"
+				: undefined
 		case "deadFilter":
 			return "no arm of the source delivers the bound constants"
 		case "heteroClash":
@@ -420,8 +429,6 @@ const namedRefusal = (position: AdmissionPosition, kind: ConstantKind): Refused 
 		case "binding":
 		case "unionBinding":
 		case "selfJoinBinding":
-		case "selfJoinOperand":
-		case "secondOperand":
 		case "computeSecond":
 		case "condElse":
 		case "head":
@@ -429,7 +436,6 @@ const namedRefusal = (position: AdmissionPosition, kind: ConstantKind): Refused 
 		case "attachParent":
 		case "selfJoinAttachParent":
 		case "pageOrderKey":
-		case "checkRow":
 		case "paramBinding":
 		case "computedBinding":
 		case "attachedArmApart":
