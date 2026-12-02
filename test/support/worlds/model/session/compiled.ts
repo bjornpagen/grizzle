@@ -3,15 +3,23 @@
  * it, which the worlds model reads where a migration's world change turns on it (catalog.ts worldObjects). A role's
  * view, filter function or key probe is lowered under the installation's keys and containments, and its statement says
  * what the lowering proves (a DISTINCT dropped where a key makes the rows a set), which the model has no lowering of its
- * own to restate: it reads the statement, and states only which objects there are and what each reads.
+ * own to restate: it reads the statement, and states only which objects there are and what each reads. How many
+ * instances of a query entry's view the role's workload reads (viewInstances) is its reads' lowering's as well, so the
+ * model reads those off the compile too.
  */
 
 import { Array as Arr, Effect, Option, Order } from "effect"
 import { fromEngine } from "#adapter/engine.ts"
+import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { heldOf } from "#compiler/deploy/diff/privileges.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { recordedObject, sameRecord, samePrinted } from "#compiler/deploy/snapshot/recorded.ts"
-import { namedRole, type WorldNames, worldNames } from "#compiler/physical/ddl/names.ts"
+import {
+	type NamedRole,
+	namedRole,
+	type WorldNames,
+	worldNames
+} from "#compiler/physical/ddl/names.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { ownRole } from "#compiler/schema/own.ts"
 import { roleDescOf } from "#compiler/schema/world.ts"
@@ -25,11 +33,12 @@ import type { InstallSpec } from "#test/support/worlds/model/types.ts"
 
 /**
  * Where a role's world object stands among an installation's statements: its view of a role relation (a whole entry's
- * relation or a query entry's name), its policy on a table it writes, a written query entry's filter function, or its
- * key probe over a key of its target.
+ * relation or a query entry's name), the `k`-th instance of a query entry's view, from the second (viewInstances), its
+ * policy on a table it writes, a written query entry's filter function, or its key probe over a key of its target.
  */
 export type WorldLocus =
 	| { readonly kind: "view"; readonly relation: string }
+	| { readonly kind: "instance"; readonly entry: string; readonly k: number }
 	| { readonly kind: "policy"; readonly target: string }
 	| { readonly kind: "filter"; readonly entry: string }
 	| { readonly kind: "key-probe"; readonly entry: string; readonly key: ReadonlyArray<string> }
@@ -70,30 +79,49 @@ const compiledOf = (install: InstallSpec): Compiled => {
 	return compiled
 }
 
-/** The names of a role's world objects in a compiled installation. */
-const namesOf = (compiled: Compiled, role: string): WorldNames => {
+/** A role of a compiled installation, named under the installation's levels. */
+const namedOf = (compiled: Compiled, role: string): NamedRole => {
 	const value = compiled.built.roles[role]
 	const desc = value === undefined ? undefined : roleDescOf(value)
 	if (desc === undefined) {
 		throw new Error(`the worlds model reads role ${role}, which the installation does not build`)
 	}
 	const owned = Effect.runSync(Effect.orDie(fromEngine(ownRole(desc))))
-	return worldNames(
-		succeeded(namedRole(owned, compiled.installation.names.levels), `role ${role} named`),
-		compiled.installation.names
-	)
+	return succeeded(namedRole(owned, compiled.installation.names.levels), `role ${role} named`)
+}
+
+/** The names of a role's world objects in a compiled installation. */
+const namesOf = (compiled: Compiled, role: string): WorldNames =>
+	worldNames(namedOf(compiled, role), compiled.installation.names)
+
+/**
+ * The name of the `k`-th instance of a role's query entry's view, from the second, in the view's schema
+ * (core/identity.ts roleViewInstance, physical/access/world-views.ts `instance`); none for an entry it reads whole.
+ */
+const instanceName = (named: NamedRole, entry: string, k: number): ObjectName | undefined => {
+	const view = named.views.get(entry)
+	return view?.kind === "query"
+		? {
+				schema: identifierOf(view.schema),
+				name: identifierOf(identity.roleViewInstance(view.name, k))
+			}
+		: undefined
 }
 
 const sameName = (a: ObjectName, b: ObjectName): boolean =>
 	a.schema === b.schema && a.name === b.name
 
-/** Whether a statement creates the world object at `locus` of the role named by `names`. */
-const creates =
-	(compiled: Compiled, names: WorldNames, locus: WorldLocus) =>
-	(s: SqlStatement): boolean => {
+/** Whether a statement creates the world object at `locus` of the role `named`. */
+const creates = (compiled: Compiled, named: NamedRole, locus: WorldLocus) => {
+	const names = worldNames(named, compiled.installation.names)
+	return (s: SqlStatement): boolean => {
 		switch (locus.kind) {
 			case "view":
 				return s.kind === "createView" && sameName(s.name, names.view(locus.relation))
+			case "instance": {
+				const name = instanceName(named, locus.entry, locus.k)
+				return s.kind === "createView" && name !== undefined && sameName(s.name, name)
+			}
 			case "policy":
 				return (
 					s.kind === "createPolicy" &&
@@ -111,12 +139,15 @@ const creates =
 				)
 		}
 	}
+}
 
 /** A world object's place, as a defect names it. */
 const locusText = (locus: WorldLocus): string => {
 	switch (locus.kind) {
 		case "view":
 			return `view of ${locus.relation}`
+		case "instance":
+			return `instance ${locus.k} of the view of ${locus.entry}`
 		case "policy":
 			return `policy on ${locus.target}`
 		case "filter":
@@ -135,7 +166,7 @@ export const heldStatement = (install: InstallSpec, role: string, locus: WorldLo
 	const compiled = compiledOf(install)
 	const statement = Arr.findFirst(
 		compiled.installation.statements,
-		creates(compiled, namesOf(compiled, role), locus)
+		creates(compiled, namedOf(compiled, role), locus)
 	)
 	if (Option.isNone(statement)) {
 		throw new Error(
@@ -143,6 +174,31 @@ export const heldStatement = (install: InstallSpec, role: string, locus: WorldLo
 		)
 	}
 	return printStatement(statement.value)
+}
+
+/**
+ * The instances of a role's query entry's view an installation creates past the view itself, the first, each by its
+ * place `k` from the second (physical/ddl/roles.ts, core/identity.ts roleViewInstance): a statement of the role's
+ * workload reads the view through an instance of its own each time past the first it reads it (sql/bind.ts Binder
+ * `#world`), and the installation creates each instance up to the furthest one a statement reads. How often a
+ * statement reads the view is its lowering's (an anchored page seeks it once per run of one direction of its completed
+ * order, lower/shapes/page/seek.ts, so a key that settles the order before its direction turns leaves it one seek),
+ * which the model has no lowering of its own to restate, so it reads them off the compile.
+ */
+export const viewInstances = (
+	install: InstallSpec,
+	role: string,
+	entry: string
+): ReadonlyArray<number> => {
+	const compiled = compiledOf(install)
+	const named = namedOf(compiled, role)
+	const created = (k: number): boolean =>
+		Arr.some(
+			compiled.installation.statements,
+			creates(compiled, named, { kind: "instance", entry, k })
+		)
+	const from = (k: number): ReadonlyArray<number> => (created(k) ? [k, ...from(k + 1)] : [])
+	return from(2)
 }
 
 /** An object a statement creates or a GRANT names, by its kind and its schema-qualified name, a function's argument types

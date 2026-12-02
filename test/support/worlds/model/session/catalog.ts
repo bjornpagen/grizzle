@@ -1,6 +1,10 @@
 import { Array as Arr, Option, Order, Record as Rec, String as Str } from "effect"
 import { writableSupplier } from "#test/support/worlds/model/host.ts"
-import { heldStatement, type WorldLocus } from "#test/support/worlds/model/session/compiled.ts"
+import {
+	heldStatement,
+	viewInstances,
+	type WorldLocus
+} from "#test/support/worlds/model/session/compiled.ts"
 import { domainLawKey, lawDomainsOf } from "#test/support/worlds/model/session/domains.ts"
 import {
 	loginHolding,
@@ -276,13 +280,15 @@ const holdsQuery = (install: InstallSpec, role: string): boolean =>
  * differs exactly when the object or its grant does, what it is, where it stands and what it reads (WorldObject):
  * the whole view of each relation some role holds whole (a closed roster held whole has none), once, `whole <relation>`,
  * reading the relation; and for each role, under its name: its view of each query entry, named by the entry, reading
- * what the entry reads; its policy on each table it writes that has row security (rowSecured), named by the table,
- * reading what the entry it writes through reads and the table; the key probe of a written query entry for each key of
- * its target, named by the entry and the key's fields and typed by their base types; and the filter function of a
- * written query entry whose membership reads a stored relation besides its target's row, typed by the target fields the
- * membership reads; each function reading what its entry reads and its target. A migration's Structure file drops the
- * ones it changes or removes and creates the changed ones again with their grants, each where its schema or role stood
- * before (standsWithin), and creates every new world function (the others wait for their schema or role, in Publish).
+ * what the entry reads, and each instance of that view past the first its workload reads (compiled.ts viewInstances),
+ * named by the entry and its place, reading what the entry reads, a view of its own in the role's schema; its policy on
+ * each table it writes that has row security (rowSecured), named by the table, reading what the entry it writes through
+ * reads and the table; the key probe of a written query entry for each key of its target, named by the entry and the
+ * key's fields and typed by their base types; and the filter function of a written query entry whose membership reads
+ * a stored relation besides its target's row, typed by the target fields the membership reads; each function reading
+ * what its entry reads and its target. A migration's Structure file drops the ones it changes or removes and creates
+ * the changed ones again with their grants, each where its schema or role stood before (standsWithin), and creates
+ * every new world function (the others wait for their schema or role, in Publish).
  */
 const worldObjects = (install: InstallSpec): ReadonlyMap<string, WorldObject> => {
 	const base = install.base
@@ -320,7 +326,19 @@ const worldObjects = (install: InstallSpec): ReadonlyMap<string, WorldObject> =>
 										locus: { kind: "view", relation: name },
 										reads: readsOf(entry, [])
 									}
-								]
+								],
+								...Arr.map(
+									viewInstances(install, role, name),
+									(k): readonly [string, WorldObject] => [
+										`${role} view ${name} instance ${k}`,
+										{
+											kind: "view",
+											role,
+											locus: { kind: "instance", entry: name, k },
+											reads: readsOf(entry, [])
+										}
+									]
+								)
 							]
 						: []
 			)

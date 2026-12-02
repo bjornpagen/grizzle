@@ -239,6 +239,14 @@ export const theWorldsModelsMigrationFoldersDraftsAFoldersFilesInTheOrderAndNumb
 					reason:
 						"alpha's view_0 reads Doc at `words <> 0 AND words >= 0`, a range its point splits into two seeks at install, read at Doc's id and words by a reader: the reader's restrictions made the read a seek at the id, not a range, so the body bound again split nothing and minted 8 names where its installation minted 12, an internal compiler error at generate (main 7983ad63); the split is judged from the read's own conjuncts now, as its installation judged it, and a restriction changes no level (sql/bind.ts tableEntry `shaping`, lane WORLDVIEW)",
 					since: "2026-11-30"
+				},
+				{
+					token: ReplayToken(
+						"test/unit/world-model/step.test.ts#theWorldsModelsMigrationFoldersDraftsAFoldersFilesInTheOrderAndNumberGrizzlesGenerateDraftsThem:-:5.0.0.1.0.0.0.0.0.1.0.0.0.0.0.0.0.0.1.1.0.0.0.1.3.1.0.0.0.3.0.7.45.0.0.0.0.0.0.0.0.0.4.0.0.0.0.0.0.0.1.5.3z.0.0.0.0.1.0.1.0.0.0.0.0.0.0.1.6"
+					),
+					reason:
+						"a key added on Note(doc) under alpha's View0, Org at its id joined to the Notes whose doc is that id, which alpha pages under (id asc, no_via desc): the key makes id the view's key, so the page's order is settled at id and its anchored seek is one, not one per run of a direction, and the second read of View0 that read through its instance 2 is gone; generate's Structure drops the instance (`__view_0_2_…`), where the model, whose world objects held one view per query entry, drafted no Structure file at all. The model reads each instance an installation creates off its compile now (compiled.ts viewInstances, the instances 6cbd9596 introduced; lane RED-C)",
+					since: "2026-12-02"
 				}
 			],
 			kills: [
