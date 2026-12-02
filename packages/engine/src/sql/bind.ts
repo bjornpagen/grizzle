@@ -168,14 +168,18 @@ import {
 } from "#compiler/sql/requests.ts"
 import { suffixKeyText } from "#compiler/sql/suffix.ts"
 import {
+	type AstHooks,
 	exprParams,
 	identityHooks,
 	inertVisitor,
 	placeholderReadings,
 	Transform,
+	transformExpr,
+	transformQuery,
 	visitExpr,
 	visitLevelExpr
 } from "#compiler/sql/transform.ts"
+import { uncastComparisons } from "#compiler/sql/uncast.ts"
 
 /** What a B-tree holds of a column the binding classifies: many values, or few (a roster's codes, a boolean), whose share
  * of the rows no index bounds, a filter beside a binding; a range's is its own kind (BindColumn `range`). */
@@ -370,6 +374,11 @@ export interface ReadCatalog {
 	 * no trigger fires.
 	 */
 	readonly fired: (fn: NameKey) => ReadonlyMap<string, TypeRef> | undefined
+	/**
+	 * The base type of a domain a stored column is declared by (ColumnPgTypes `own` over `base`), by the domain: what a
+	 * cast of a column to it is read against (sql/uncast.ts). None for any other type.
+	 */
+	readonly domainBase: (type: TypeRef) => TypeRef | undefined
 }
 
 declare const boundBrand: unique symbol
@@ -3934,6 +3943,12 @@ class Binder {
 	 * lets that read's access path take what it fixes, and nothing else of the binding reads it (Binder `#world`).
 	 */
 	#restrictions: ReadonlyMap<FromSource, ReadonlyArray<Expr>> = new Map()
+	/**
+	 * The hooks that compare each stored column of the statement bound bare (sql/uncast.ts), which a conjunct the binding
+	 * itself writes of a column read through a target is compared by (`#compared`, `fixedThrough`): the identity for a
+	 * world view's body, which the binding reads as its installation states it and never rewrites.
+	 */
+	#compare: AstHooks = identityHooks
 	readonly #instances: Array<ObjectName> = []
 	/**
 	 * The bodies of the recursive CTEs the walk is in, each the UNION of its recursion, which PostgreSQL plans as a
@@ -4107,6 +4122,21 @@ class Binder {
 	/** Every column PostgreSQL reads of the written alias `alias` (Needs `read`), in name order. */
 	#read(alias: string): ReadonlyArray<string> {
 		return [...(this.#needs.read.get(alias) ?? [])].toSorted()
+	}
+
+	/**
+	 * A query a conjunct of its reader was pushed into (`pushedInto`), each comparison of a stored column of it comparing
+	 * the column bare (sql/uncast.ts): the pushed conjunct reads each column of its reader through the target the query
+	 * delivers it by, a closing cast or a relabel among them, which the text states.
+	 */
+	#compared(query: OperandSelect): OperandSelect {
+		return transformQuery(query, this.#compare)
+	}
+
+	/** The binding with each conjunct it writes compared by `hooks` (`#compare`), those of the statement it binds. */
+	comparing(hooks: AstHooks): this {
+		this.#compare = hooks
+		return this
 	}
 
 	/**
@@ -4537,6 +4567,9 @@ class Binder {
 		const viewed = name?.kind === "top" ? this.#scope.topViews : new Set<Alias>()
 		const entries = innerHoisted(entriesOf(c.from), where)
 		fixedThrough(entries, where)
+		for (const [at, conjunct] of where.entries()) {
+			where[at] = transformExpr(conjunct, this.#compare)
+		}
 		const driven = this.#drivenOrder(entries, where, here, order)
 		for (const [place, logical] of driven.entries()) {
 			const entry = this.#apart(empty ? entryBeneathEmpty(logical) : logical, viewed)
@@ -5679,7 +5712,7 @@ class Binder {
 				continue
 			}
 			pool.splice(pool.indexOf(c), 1)
-			query = pushed
+			query = this.#compared(pushed)
 			lateral ||= joins
 		}
 		const step = this.#stepOf(entry, ons, this.#declared(here, written, alias, here.depth, place))
@@ -6268,8 +6301,10 @@ export type AskedRoutine =
 	| { readonly kind: "readsWhole"; readonly plan: ReadPlan<AccessIndexRequest> }
 
 /** `fn` after its logical rewrites (sql/print-once.ts printedOnce), bound by `binder` (see the header). */
-const routineBound = (fn: CreateFunction, binder: Binder): CreateFunction => {
-	const once = printedOnce(fn)
+const routineBound = (fn: CreateFunction, binder: Binder, catalog: ReadCatalog): CreateFunction => {
+	const uncast = uncastStatement(printedOnce(fn), catalog)
+	const once = uncast.statement
+	binder.comparing(uncast.hooks)
 	if (once.kind !== "createFunction") {
 		return defect("a routine printed once a routine still")
 	}
@@ -6292,7 +6327,7 @@ export const bindRoutine = (
 	catalog: ReadCatalog
 ): AskedRoutine => {
 	const binder = new Binder(scope, catalog, { kind: "asked" })
-	const bound = routineBound(fn, binder)
+	const bound = routineBound(fn, binder, catalog)
 	return binder.leftWhole()
 		? { kind: "readsWhole", plan: binder.plan() }
 		: { kind: "bound", routine: boundRoutine(binder, bound) }
@@ -6310,7 +6345,7 @@ export const bindWholeRoutine = (
 	serves: (request: AccessIndexRequest) => boolean
 ): BoundRoutine => {
 	const binder = new Binder(scope, catalog, { kind: "whole", serves })
-	return boundRoutine(binder, routineBound(fn, binder))
+	return boundRoutine(binder, routineBound(fn, binder, catalog))
 }
 
 /** A name PL/pgSQL reads in a query, as the planner gets it: a typed placeholder, each name one number. */
@@ -6477,6 +6512,29 @@ export const plannedOf = (
 	return out
 }
 
+/**
+ * A statement with each comparison of a stored column of it comparing the column bare (sql/uncast.ts), over the stored
+ * tables of `catalog`: what the binding binds and the printer prints.
+ */
+const uncastStatement = (
+	statement: SqlStatement,
+	catalog: ReadCatalog
+): { readonly statement: SqlStatement; readonly hooks: AstHooks } => {
+	const hooks = uncastComparisons(catalog, (h) => new Transform(h).statement(statement))
+	return { statement: new Transform(hooks).statement(statement), hooks }
+}
+
+/** A query compared bare (`uncastStatement`), a query still. */
+const uncastSelect = (
+	query: Select,
+	catalog: ReadCatalog
+): { readonly query: Select; readonly hooks: AstHooks } => {
+	const uncast = uncastStatement(query, catalog)
+	return uncast.statement.kind === "select"
+		? { query: uncast.statement, hooks: uncast.hooks }
+		: defect("a query compared bare a query still")
+}
+
 /** A query after its logical rewrites (sql/print-once.ts printedOnce), a query still. */
 const selectOnce = (query: Select): Select => {
 	const once = printedOnce(query)
@@ -6515,12 +6573,13 @@ export const bindView = (
 	ordinal: number,
 	catalog: ReadCatalog
 ): { readonly prepared: Select; readonly bound: Select; readonly minted: number } => {
-	const once = selectOnce(definition)
+	const uncast = uncastSelect(selectOnce(definition), catalog)
+	const once = uncast.query
 	const prepared = isSetQuery(once)
 		? once
 		: defect("a view's body after its logical rewrites a set still")
 	const scope = new ViewScope(ordinal)
-	const binder = new Binder(scope, catalog, keyedReads)
+	const binder = new Binder(scope, catalog, keyedReads).comparing(uncast.hooks)
 	const bound = binder.selectOf(prepared)
 	binder.settle()
 	return { prepared, bound, minted: scope.minted() }
@@ -6532,8 +6591,9 @@ export const bindSelect = (
 	scope: AdviceScope,
 	catalog: ReadCatalog
 ): BoundStatement<Select> => {
-	const once = selectOnce(query)
-	const binder = new Binder(scope, catalog, keyedReads)
+	const uncast = uncastSelect(selectOnce(query), catalog)
+	const once = uncast.query
+	const binder = new Binder(scope, catalog, keyedReads).comparing(uncast.hooks)
 	const bound = binder.selectOf(once)
 	return nominal<
 		{ readonly statement: Select; readonly plan: ReadPlan<AccessIndexRequest> },
@@ -6577,7 +6637,9 @@ export const bindBlock = (
 	reads: BoundReads
 ): { readonly block: PlBlock; readonly plan: ReadPlan<AccessIndexRequest> } => {
 	const binder = new Binder(scope, catalog, reads)
-	const bound = binder.blockOf(printedBlock(block))
+	const printed = printedBlock(block)
+	const hooks = uncastComparisons(catalog, (h) => new Transform(h).plBlock(printed))
+	const bound = binder.comparing(hooks).blockOf(new Transform(hooks).plBlock(printed))
 	return { block: bound, plan: binder.plan() }
 }
 
@@ -6592,7 +6654,8 @@ export const bindStatement = (
 	reads: BoundReads
 ): BoundStatement => {
 	const binder = new Binder(scope, catalog, reads)
-	const bound = binder.statement(printedOnce(statement))
+	const uncast = uncastStatement(printedOnce(statement), catalog)
+	const bound = binder.comparing(uncast.hooks).statement(uncast.statement)
 	return nominal<
 		{ readonly statement: SqlStatement; readonly plan: ReadPlan<AccessIndexRequest> },
 		BoundStatement

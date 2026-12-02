@@ -23,6 +23,7 @@ import {
 	identity,
 	parseDeclaredName
 } from "#compiler/core/identity.ts"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import { compareNumbers, compareStrings } from "#compiler/core/order.ts"
 import { digestsOf } from "#compiler/ir/law.ts"
 import {
@@ -57,7 +58,7 @@ import type {
 	ReadCatalog,
 	WorldBinding
 } from "#compiler/sql/bind.ts"
-import { namedType } from "#compiler/sql/build.ts"
+import { namedType, sameTypeRef } from "#compiler/sql/build.ts"
 import { type Alias, wholeViewAlias } from "#compiler/sql/naming.ts"
 import type { IndexColumn } from "#compiler/sql/requests.ts"
 import { installationTypes } from "#compiler/sql/type-schemas.ts"
@@ -158,7 +159,15 @@ type CatalogNames = PhysicalNames & {
 export interface LawCatalog {
 	readonly tables: ReadonlyMap<NameKey, BindTable>
 	readonly views: ReadonlyMap<NameKey, BindView>
+	/** The base type of each domain a stored column is declared by, by the domain's key (`domainKey`). */
+	readonly domainBases: ReadonlyMap<string, TypeRef>
 }
+
+/** A domain's key, of a named type of no array (`domainBase`); none for any other type. */
+const domainKey = (type: TypeRef): string | undefined =>
+	type.kind === "named" && !type.array && type.typmod.length === 0
+		? `${type.schema}\u0000${type.name}`
+		: undefined
 
 /**
  * A field's column's PostgreSQL types (sql/bind.ts ColumnPgTypes): the type the installer declares it by, a domain's, a
@@ -192,6 +201,7 @@ const lawCatalogOf = (
 ): LawCatalog => {
 	const tables = new Map<NameKey, BindTable>(bookkeeping)
 	const views = new Map<NameKey, BindView>()
+	const domainBases = new Map<string, TypeRef>()
 	const aliases = wholeViewAliases(model)
 	const lawColumns = Map.groupBy(
 		model.natives.flatMap(({ object }) => (object.kind === "LawColumn" ? [object] : [])),
@@ -279,6 +289,12 @@ const lawCatalogOf = (
 				(c) => [c.column, lawTypes(names, c.field.type)] as const
 			)
 		])
+		for (const t of types.values()) {
+			const key = domainKey(t.own)
+			if (key !== undefined && !sameTypeRef(t.own, t.base)) {
+				domainBases.set(key, t.base)
+			}
+		}
 		const table: BindTable = { relation, columns, keys, hashRow, digests, types }
 		tables.set(nameKey(names.relation(relation)), table)
 		/** A relation whose whole view's name does not fit has none: a role that holds it whole is refused where it is
@@ -293,7 +309,7 @@ const lawCatalogOf = (
 			})
 		}
 	}
-	return { tables, views }
+	return { tables, views, domainBases }
 }
 
 /**
@@ -313,7 +329,11 @@ const catalogOver = (
 		table: (key) => law.tables.get(key),
 		view: (key) =>
 			law.views.get(key) ?? world.get(key) ?? (apart(key, law.tables) ? apartView : undefined),
-		fired
+		fired,
+		domainBase: (type) => {
+			const key = domainKey(type)
+			return key === undefined ? undefined : law.domainBases.get(key)
+		}
 	}
 }
 

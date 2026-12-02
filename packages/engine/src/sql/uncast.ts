@@ -1,0 +1,183 @@
+/**
+ * Uncast: every comparison of a stored column compares the column bare.
+ *
+ * A lowering writes a stored column under casts where it reads the column at another type than its own: a derived
+ * relation's closing cast to its heading's type (physical/derived/definition.ts withColumnTypes), a union arm's relabel
+ * to its base (union/arms.ts), a domain cast (ir/expr.ts `domainCast`), a widening; a flatten (sql/pull-up.ts) then
+ * carries such a projection into the comparisons its reader states of it. PostgreSQL reads a comparison of a cast it
+ * converts by (a CoerceToDomain, an int48 conversion, a numeric's typmod coercion) as a comparison of a computed value:
+ * no index of the column serves it and no statistic of the column estimates it (PostgreSQL 19.0's EXPLAIN: `c::d2 = $1`
+ * over d1's c, and `(c::text)::d1 = $1`, read c whole). So each side of a comparison that is a stored column under casts
+ * that keep its value is the column itself, and the comparison is made where PostgreSQL resolves it from the column's own
+ * type, its operator the one it resolved through the casts:
+ *
+ * - a cast to the type the value already has, to the column's base type or to that base's unbounded form (`numeric` of
+ *   a `numeric(p, s)`, a vector of any dimension of a `vector(n)`): the value as it is;
+ * - a cast to a domain over the column's base type: the value as it is, the domain's CHECK proved where the lowering
+ *   writes the cast (an IR domain cast carries its proof, ir/expr.ts `domainCast` OperationProof; a closing cast or a
+ *   relabel names the type the value already has in the IR), so it rejects no row the comparison reads;
+ * - a widening of an integer (int2 to int4 or int8, int4 to int8): its value exactly, which PostgreSQL's cross-type
+ *   integer operators compare with the other side (btree integer_ops: int48eq, int84lt, ...), an index of the column
+ *   serving them.
+ *
+ * PostgreSQL resolves a comparison's operator from its operands' base types (parse_oper.c, a domain read as its base),
+ * so the comparison of the bare column is by the operator of the cast one, of the same values. A text column's domain
+ * compares under its own collation, pg_c_utf8, where its base's cast compared under the database's default, C.UTF-8
+ * (hard-assumed): one equality and one order, and the one its B-tree holds. A COLLATE over the column stays over it.
+ *
+ * Applied to a statement after its logical rewrites, before its binding (sql/bind.ts), so the binding binds, and the
+ * printer prints, the bare column.
+ */
+import type { TypeRef } from "#compiler/core/literal.ts"
+import type { BinaryOperator, Expr, FromSource } from "#compiler/sql/ast.ts"
+import { nameKey } from "#compiler/sql/ast.ts"
+import type { ColumnPgTypes, ReadCatalog } from "#compiler/sql/bind.ts"
+import { sameTypeRef, types } from "#compiler/sql/build.ts"
+import { type AstHooks, identityHooks } from "#compiler/sql/transform.ts"
+
+/** The comparisons a B-tree serves, each of two scalars of one type family. */
+const comparisons: ReadonlySet<BinaryOperator> = new Set<BinaryOperator>([
+	"=",
+	"<>",
+	"<",
+	"<=",
+	">",
+	">="
+])
+
+/** The width of each integer type, by which a cast of one to another widens. */
+const integerWidth: Partial<Readonly<Record<string, number>>> = {
+	smallint: 2,
+	integer: 4,
+	bigint: 8
+}
+
+/** A type's unbounded form, the type its typmod bounds: `numeric` of `numeric(p, s)`, a named type's of no typmod. */
+const unbounded = (t: TypeRef): TypeRef | undefined => {
+	if (t.kind === "named") {
+		return t.typmod.length === 0 ? undefined : { ...t, typmod: [] }
+	}
+	return t.name === "numeric" && !t.array && t.precision !== undefined ? types.numeric : undefined
+}
+
+/** Whether a cast of a value of base type `from` to `to`, an integer type, widens it. */
+const widens = (from: TypeRef, to: TypeRef): boolean => {
+	if (from.kind !== "builtin" || to.kind !== "builtin" || from.array || to.array) {
+		return false
+	}
+	const f = integerWidth[from.name]
+	const t = integerWidth[to.name]
+	return f !== undefined && t !== undefined && t > f
+}
+
+/**
+ * Whether a cast to `to` keeps the value of a column of types `column` (see the header): to its own type, its base, its
+ * base's unbounded form or a domain over its base, or an integer widening of its base.
+ */
+const keepsValue = (column: ColumnPgTypes, to: TypeRef, catalog: ReadCatalog): boolean => {
+	const free = unbounded(column.base)
+	const toBase = catalog.domainBase(to) ?? to
+	return (
+		sameTypeRef(to, column.own) ||
+		sameTypeRef(toBase, column.base) ||
+		(free !== undefined && sameTypeRef(toBase, free)) ||
+		widens(column.base, toBase)
+	)
+}
+
+/**
+ * The hooks that compare each stored column bare (see the header), every column of the statement read by `typesOf`,
+ * its types where the reference is to a stored table's column.
+ */
+const uncastHooks = (
+	catalog: ReadCatalog,
+	typesOf: (e: Extract<Expr, { readonly kind: "column" }>) => ColumnPgTypes | undefined
+): AstHooks => {
+	/** The stored column `e` is, under casts that keep its value; none where it is no such column. */
+	const columnUnder = (
+		e: Expr
+	): { readonly column: Expr; readonly types: ColumnPgTypes } | undefined => {
+		if (e.kind === "column") {
+			const t = typesOf(e)
+			return t === undefined ? undefined : { column: e, types: t }
+		}
+		if (e.kind !== "cast") {
+			return undefined
+		}
+		const inner = columnUnder(e.expr)
+		return inner !== undefined && keepsValue(inner.types, e.type, catalog) ? inner : undefined
+	}
+	/** A side of a comparison, the stored column it is under casts that keep its value, bare. */
+	const side = (e: Expr): Expr => {
+		if (e.kind === "collate") {
+			const expr = side(e.expr)
+			return expr === e.expr ? e : { ...e, expr }
+		}
+		return e.kind === "cast" ? (columnUnder(e)?.column ?? e) : e
+	}
+	return {
+		...identityHooks,
+		expr: (e) => {
+			if (e.kind === "inList" || e.kind === "equalsAny") {
+				const expr = side(e.expr)
+				return expr === e.expr ? e : { ...e, expr }
+			}
+			if (
+				e.kind !== "binary" ||
+				e.schema !== undefined ||
+				!comparisons.has(e.op) ||
+				e.left.kind === "row" ||
+				e.right.kind === "row"
+			) {
+				return e
+			}
+			const left = side(e.left)
+			const right = side(e.right)
+			return left === e.left && right === e.right ? e : { ...e, left, right }
+		}
+	}
+}
+
+/**
+ * The hooks that compare each stored column of a statement bare (see the header): `walk` walks the statement once to
+ * read each alias's stored table from its FROM sources, a table's or a whole view's, an alias a statement names two
+ * relations by read as neither, and returns the hooks the statement is then rewritten by.
+ */
+export const uncastComparisons = (
+	catalog: ReadCatalog,
+	walk: (hooks: AstHooks) => unknown
+): AstHooks => {
+	const read = new Map<string, ((column: string) => ColumnPgTypes | undefined) | undefined>()
+	const columnsOf = (
+		source: FromSource
+	): ((column: string) => ColumnPgTypes | undefined) | undefined => {
+		if (source.kind !== "table" && source.kind !== "read") {
+			return undefined
+		}
+		const key = nameKey(source.table)
+		const table = catalog.table(key)
+		if (table !== undefined) {
+			return (column) => table.types.get(column)
+		}
+		const view = catalog.view(key)
+		if (view?.kind !== "whole") {
+			return undefined
+		}
+		return (column) => {
+			const installed = view.columns.get(column)
+			return installed === undefined ? undefined : view.table.types.get(installed)
+		}
+	}
+	walk({
+		...identityHooks,
+		fromSource: (source) => {
+			if (source.kind === "table" || source.kind === "read") {
+				read.set(source.alias, read.has(source.alias) ? undefined : columnsOf(source))
+			}
+			return source
+		}
+	})
+	return uncastHooks(catalog, (e) =>
+		e.table === undefined ? undefined : read.get(e.table)?.(e.column)
+	)
+}

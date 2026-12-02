@@ -47,6 +47,7 @@ import {
 	operandSelect,
 	param,
 	provedCore,
+	sameTypeRef,
 	select,
 	setOperation,
 	table,
@@ -286,7 +287,9 @@ const tablesOnly: ReadCatalog = {
 					? uTable
 					: undefined,
 	view: () => undefined,
-	fired: () => undefined
+	fired: () => undefined,
+	domainBase: (type) =>
+		sameTypeRef(type, eDomain) || sameTypeRef(type, eOther) ? types.integer : undefined
 }
 
 /** A world view's definition over T, every row's a and b, and its body bound under its view scope, the first. */
@@ -331,7 +334,8 @@ export const catalog: ReadCatalog = {
 				: key === nameKey({ schema: "app", name: "t_leaky" })
 					? worldOf("t_leaky", ["wa"])
 					: undefined,
-	fired: () => undefined
+	fired: () => undefined,
+	domainBase: tablesOnly.domainBase
 }
 
 /** A session's context, one claim `sub` delivered as `c1`, read as `x`, its claims document's row written `m`. */
@@ -1592,40 +1596,72 @@ export const fencedTagsStatement = (): Select => {
 
 /**
  * A cast of T's e a chain states (castChainStatement): to e's own domain, to its base type, to another domain over the
- * base, or to a wider integer.
+ * base, to a wider integer, each of which keeps e's value, or to numeric, a conversion.
  */
-export type CastStep = "own" | "base" | "other" | "widened"
+export type CastStep = "own" | "base" | "other" | "widened" | "converted"
 
-export const castSteps: Arr.NonEmptyReadonlyArray<CastStep> = ["own", "base", "other", "widened"]
+export const castSteps: Arr.NonEmptyReadonlyArray<CastStep> = [
+	"own",
+	"base",
+	"other",
+	"widened",
+	"converted"
+]
 
 const castStepType: Readonly<Record<CastStep, TypeRef>> = {
 	own: eDomain,
 	base: types.integer,
 	other: eOther,
-	widened: types.bigint
+	widened: types.bigint,
+	converted: types.numeric
 }
 
-/** A level of T at T's e under the casts `steps`, innermost first, equal to the literal 7. */
-export const castChainStatement = (steps: ReadonlyArray<CastStep>): Select =>
-	select(
+/**
+ * A level of T at T's e under the casts `steps`, innermost first, equal to the literal 7: stated of T's read itself, or,
+ * `fenced`, of the output `x` a derived table fenced by OFFSET 0 delivers it as, the reader's conjunct moved beneath the
+ * fence (sql/bind.ts pushedInto) reading e through that output.
+ */
+export const castChainStatement = (steps: ReadonlyArray<CastStep>, fenced: boolean): Select => {
+	const chain = Arr.reduce(steps, col("t", "e"), (e, step) => cast(e, castStepType[step]))
+	if (!fenced) {
+		return select(
+			keyedSet(
+				[target(col("t", "a"))],
+				[table("app", "t", "t")],
+				eq(chain, lit.int(7, types.integer)),
+				"a level of T at a cast of e"
+			)
+		)
+	}
+	const inner: OperandSelect = {
+		...operandSelect(
+			keyedRead([target(col("t", "a")), targetAs(chain, "x")], [table("app", "t", "t")], undefined)
+		),
+		offset: lit.int(0, types.bigint)
+	}
+	return select(
 		keyedSet(
-			[target(col("t", "a"))],
-			[table("app", "t", "t")],
-			eq(
-				Arr.reduce(steps, col("t", "e"), (e, step) => cast(e, castStepType[step])),
-				lit.int(7, types.integer)
-			),
-			"a level of T at a cast of e"
+			[target(col("d", "a"))],
+			[derived(inner, "d", false)],
+			eq(col("d", "x"), lit.int(7, types.integer)),
+			"a level of T's fenced rows at a cast of e"
 		)
 	)
+}
+
+/**
+ * Whether every cast of `steps` keeps e's value (sql/uncast.ts): each to e's own domain, its base, another domain over
+ * its base or a wider integer, none a conversion to numeric.
+ */
+export const keepsValue = (steps: ReadonlyArray<CastStep>): boolean => !steps.includes("converted")
 
 /**
  * Whether PostgreSQL reads T's e under the casts `steps` as e itself, so its B-tree serves the equality: each a cast to
  * the type the value has, of which its parser makes no node, e's own domain while no cast has relabeled it, or a
- * domain's relabel to its base, and its base after; never a cast of the base back up to a domain, to another domain or
- * to a wider integer, each a conversion (PostgreSQL 19.0's EXPLAIN over a B-tree of a domain-typed column: `c::d1 = $1`
- * and `c::text = $1` an index scan, `c::d2 = $1`, `(c::text)::d1 = $1` and `n::int8 = $1` of an int4 n a sequential
- * one).
+ * domain's relabel to its base, and its base after; never a cast of the base back up to a domain, to another domain, to
+ * a wider integer or to numeric, each a conversion (PostgreSQL 19.0's EXPLAIN over a B-tree of a domain-typed column:
+ * `c::d1 = $1` and `c::text = $1` an index scan, `c::d2 = $1`, `(c::text)::d1 = $1` and `n::int8 = $1` of an int4 n a
+ * sequential one).
  */
 export const readsAsColumn = (steps: ReadonlyArray<CastStep>): boolean => {
 	let based = false
@@ -1637,4 +1673,51 @@ export const readsAsColumn = (steps: ReadonlyArray<CastStep>): boolean => {
 		}
 	}
 	return true
+}
+
+/**
+ * A reader of a world view over T whose definition delivers T's e under the casts `steps` as `x`, at `x = 7`, and the
+ * catalog that holds the view, `app.t_cast_world`: PostgreSQL pushes the reader's conjunct past the view's barrier into
+ * the installed text as it stands, the casts with it (sql/bind.ts `#world`), so the binding binds T's read where
+ * PostgreSQL reads the pushed conjunct as e, through the casts it makes no conversion of (`relabeled`).
+ */
+export const castWorldRead = (
+	steps: ReadonlyArray<CastStep>
+): { readonly statement: Select; readonly catalog: ReadCatalog } => {
+	const chain = Arr.reduce(steps, col("t", "e"), (e, step) => cast(e, castStepType[step]))
+	const definition = select(
+		keyedSet(
+			[target(col("t", "a")), targetAs(chain, "x")],
+			[table("app", "t", "t")],
+			undefined,
+			"T's world under casts"
+		)
+	)
+	const body = bindView(definition, 1, tablesOnly)
+	const view: BindView = {
+		kind: "world",
+		view: {
+			name: { schema: "app", name: "t_cast_world" },
+			prepared: body.prepared,
+			ordinal: 1,
+			minted: body.minted,
+			columns: ["a", "x"],
+			leaky: new Set(),
+			instance: (k) => ({ name: { schema: "app", name: `t_cast_world__${k}` }, ordinal: k })
+		}
+	}
+	return {
+		statement: select(
+			keyedSet(
+				[target(col("w", "a"))],
+				[table("app", "t_cast_world", "w")],
+				eq(col("w", "x"), lit.int(7, types.integer)),
+				"a reader of T's world at x"
+			)
+		),
+		catalog: {
+			...tablesOnly,
+			view: (key) => (key === nameKey({ schema: "app", name: "t_cast_world" }) ? view : undefined)
+		}
+	}
 }

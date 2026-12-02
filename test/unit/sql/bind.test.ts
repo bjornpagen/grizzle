@@ -59,6 +59,7 @@ import {
 	boundAccess,
 	castChainStatement,
 	castSteps,
+	castWorldRead,
 	catalog,
 	contextLevel,
 	evaluated,
@@ -80,6 +81,7 @@ import {
 	firstItemOf,
 	itemOf,
 	joinedMembers,
+	keepsValue,
 	placeholdersRead,
 	printedTwiceOf,
 	rangeAlone,
@@ -1083,13 +1085,137 @@ export const aPointTheRangesLiteralBoundHoldsOutSplitsNothing = property.exhaust
 )
 
 /**
- * An equality of a column under casts binds the column exactly where PostgreSQL reads it as the column (sql/bind.ts
- * relabeled): T's e, of the domain app.e_domain over integer, under every chain of up to three casts, each to e's
- * domain, to integer, to another domain over integer or to bigint, equal to a literal, is a seek of T at e where each
- * cast is one PostgreSQL makes no node of or relabels, no expression of e asked beside it, and otherwise no binding of
- * e, since PostgreSQL reads the converted value whole (its read asks an index of the cast's expression, a computed key).
+ * A comparison of a stored column under casts compares the column bare exactly where every cast keeps its value
+ * (sql/uncast.ts): T's e, of the domain app.e_domain over integer, under every chain of up to three casts, each to e's
+ * domain, to integer, to another domain over integer, to bigint or to numeric, equal to a literal, stated of T's read or
+ * of a fenced derived table's output the reader's conjunct is moved beneath the fence through, is bound as `e = 7`,
+ * a seek of T at e alone, where no cast is the conversion to numeric, and otherwise keeps its casts as written, no
+ * binding of e, since PostgreSQL reads the converted value whole (PostgreSQL 19.0's EXPLAIN over a B-tree of a
+ * domain-typed column: `c::d2 = $1`, `(c::text)::d1 = $1` and `n::int8 = $1` of an int4 n a sequential scan, `c = $1`
+ * an index scan, through the base type's and the cross-type integer operators alike).
  */
-export const anEqualityOfAColumnUnderCastsBindsItExactlyWherePostgreSQLReadsItAsTheColumn =
+export const aComparisonOfAColumnUnderCastsComparesItBareExactlyWhereEveryCastKeepsItsValue =
+	property.exhaust(
+		finite((source) => ({
+			steps: Array.from({ length: source.draw(int(0, 3)) }, () => source.draw(element(castSteps))),
+			fenced: source.draw(element([false, true]))
+		})),
+		{
+			needs: {},
+			situations: [
+				"read through a fence's output",
+				"the bare column",
+				"a cast to the column's own domain",
+				"a domain's relabel to its base",
+				"a cast to another domain over its base",
+				"a widening",
+				"a conversion",
+				"a conversion under a cast that keeps the value"
+			],
+			check:
+				(
+					_,
+					c: Case<
+						| "read through a fence's output"
+						| "the bare column"
+						| "a cast to the column's own domain"
+						| "a domain's relabel to its base"
+						| "a cast to another domain over its base"
+						| "a widening"
+						| "a conversion"
+						| "a conversion under a cast that keeps the value"
+					>
+				) =>
+				({ steps, fenced }) =>
+					Effect.sync(() => {
+						const statement = castChainStatement(steps, fenced)
+						const text = printStatement(statement)
+						const bound = bindSelect(statement, new AdviceScope(), catalog)
+						const printed = printStatement(bound.statement)
+						const sought = Arr.map(
+							Arr.filter(planRequests(bound.plan), (r) => r.relation === "T"),
+							(r) => Arr.map(r.keys, (k) => keyTermText(k.column))
+						)
+						if (keepsValue(steps)) {
+							assert.ok(Str.includes('"e" = 7')(printed), `e compared bare\n${text}\n${printed}`)
+							assert.deepEqual(sought, [["e"]], `T sought at e alone, no expression of it\n${text}`)
+						} else {
+							assert.ok(
+								Str.includes("::numeric")(printed),
+								`the conversion kept as written\n${printed}`
+							)
+							assert.ok(
+								!Arr.some(sought, (keys) => Arr.contains(keys, "e")),
+								`a converted e is no binding of e, which PostgreSQL reads whole\n${text}`
+							)
+						}
+						const converted = steps.indexOf("converted")
+						c.noteAll([
+							...(fenced ? (["read through a fence's output"] as const) : []),
+							...(steps.length === 0 ? (["the bare column"] as const) : []),
+							...(steps.includes("own") ? (["a cast to the column's own domain"] as const) : []),
+							...(steps.includes("base") ? (["a domain's relabel to its base"] as const) : []),
+							...(steps.includes("other")
+								? (["a cast to another domain over its base"] as const)
+								: []),
+							...(steps.includes("widened") ? (["a widening"] as const) : []),
+							...(converted >= 0 ? (["a conversion"] as const) : []),
+							...(converted >= 0 && Arr.some(steps.slice(converted + 1), (s) => s !== "converted")
+								? (["a conversion under a cast that keeps the value"] as const)
+								: [])
+						])
+					}),
+			oracle: {
+				kind: "specification",
+				name: "PostgreSQL 19.0's casts of a domain-typed column, each keeping its value or converting it, and its operator resolution from the operands' base types"
+			},
+			box: "every chain of up to three casts of a domain-typed column over integer: to its domain, its base, another domain over its base, bigint, numeric; compared in T's level or through a fenced derived table's output",
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/sql/uncast.ts",
+					original: "\tconst toBase = catalog.domainBase(to) ?? to\n",
+					replacement: "\tconst toBase = to\n",
+					why: "A cast to another domain over the column's base is kept: metis's ops read compares `number::<the stage domain> = $1`, a CoerceToDomain PostgreSQL reads whole, its read of the stored table never sought at number."
+				},
+				{
+					file: "packages/engine/src/sql/uncast.ts",
+					original: "\treturn f !== undefined && t !== undefined && t > f\n",
+					replacement: "\treturn false\n",
+					why: "An integer widening is kept: `n::bigint = $1` of an int4 n, an int48 conversion PostgreSQL reads whole, where the cross-type operator compares n bare at its index."
+				},
+				{
+					file: "packages/engine/src/sql/uncast.ts",
+					original:
+						"\t\treturn inner !== undefined && keepsValue(inner.types, e.type, catalog) ? inner : undefined\n",
+					replacement: "\t\treturn inner\n",
+					why: "A conversion is dropped: `e::numeric = 7` compared as `e = 7`, another comparison than the one written wherever a cast changes a value (a numeric typmod's rounding, a narrowing)."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original: "\t\t\tquery = this.#compared(pushed)\n",
+					replacement: "\t\t\tquery = pushed\n",
+					why: 'A conjunct moved beneath a fence reads the column through the output\'s cast as written: `"t"."e"::<another domain> = 7` in the fenced query, a CoerceToDomain PostgreSQL reads whole (metis\'s ops read of __stored_6r73zmaei2 at `number::<the stage domain>`).'
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original: "\tconst bound = binder.selectOf(once)\n\treturn nominal<",
+					replacement: "\tconst bound = binder.selectOf(selectOnce(query))\n\treturn nominal<",
+					why: "A query is bound as written, every cast over its stored columns kept: `e::<its own domain> = 7`, which PostgreSQL reads as e, is no binding, and a keyed read of it the missed-index internal compiler error (world-model's Share, metis's TestMember)."
+				}
+			]
+		}
+	)
+
+/**
+ * A world view's reader binds T's read where PostgreSQL reads the conjunct it pushes past the view's barrier as T's e
+ * (sql/bind.ts relabeled): the view delivers e under every chain of up to three casts, each to e's domain, to integer, to
+ * another domain over integer, to bigint or to numeric, as `x`, which the installed text states and grizzle never
+ * rewrites; its reader at `x = 7` seeks T at e alone exactly where each cast is one PostgreSQL makes no node of or
+ * relabels, and otherwise binds no e, since PostgreSQL reads the converted value whole (its read asks an index of the
+ * cast's expression, a computed key).
+ */
+export const aWorldReaderBindsTheColumnExactlyWherePostgreSQLReadsThePushedConjunctAsTheColumn =
 	property.exhaust(
 		finite((source) =>
 			Array.from({ length: source.draw(int(0, 3)) }, () => source.draw(element(castSteps)))
@@ -1101,8 +1227,7 @@ export const anEqualityOfAColumnUnderCastsBindsItExactlyWherePostgreSQLReadsItAs
 				"a cast to the column's own domain",
 				"a domain's relabel to its base",
 				"a relabel's base cast back to the domain",
-				"a cast to another domain",
-				"a widening"
+				"a conversion"
 			],
 			check:
 				(
@@ -1112,15 +1237,14 @@ export const anEqualityOfAColumnUnderCastsBindsItExactlyWherePostgreSQLReadsItAs
 						| "a cast to the column's own domain"
 						| "a domain's relabel to its base"
 						| "a relabel's base cast back to the domain"
-						| "a cast to another domain"
-						| "a widening"
+						| "a conversion"
 					>
 				) =>
 				(steps) =>
 					Effect.sync(() => {
-						const statement = castChainStatement(steps)
-						const text = printStatement(statement)
-						const bound = bindSelect(statement, new AdviceScope(), catalog)
+						const read = castWorldRead(steps)
+						const text = printStatement(read.statement)
+						const bound = bindSelect(read.statement, new AdviceScope(), read.catalog)
 						const sought = Arr.map(
 							Arr.filter(planRequests(bound.plan), (r) => r.relation === "T"),
 							(r) => Arr.map(r.keys, (k) => keyTermText(k.column))
@@ -1141,15 +1265,16 @@ export const anEqualityOfAColumnUnderCastsBindsItExactlyWherePostgreSQLReadsItAs
 							...(at >= 0 && steps.slice(at).includes("own")
 								? (["a relabel's base cast back to the domain"] as const)
 								: []),
-							...(steps.includes("other") ? (["a cast to another domain"] as const) : []),
-							...(steps.includes("widened") ? (["a widening"] as const) : [])
+							...(Arr.some(steps, (s) => s === "other" || s === "widened" || s === "converted")
+								? (["a conversion"] as const)
+								: [])
 						])
 					}),
 			oracle: {
 				kind: "specification",
 				name: "PostgreSQL 19.0's casts of a domain-typed column, each no node, a relabel or a conversion, as its EXPLAIN reads them"
 			},
-			box: "every chain of up to three casts of a domain-typed column over integer: to its domain, its base, another domain over its base, bigint",
+			box: "every chain of up to three casts of a domain-typed column over integer a world view delivers: to its domain, its base, another domain over its base, bigint, numeric",
 			kept: [],
 			kills: [
 				{
@@ -1163,14 +1288,14 @@ export const anEqualityOfAColumnUnderCastsBindsItExactlyWherePostgreSQLReadsItAs
 					original:
 						'\treturn sameTypeRef(e.type, pg.base) ? { ref: inner.ref, at: "base" } : undefined\n',
 					replacement: "\treturn undefined\n",
-					why: "A domain's relabel to its base is no binding of the column, where PostgreSQL strips the RelabelType and seeks the column's B-tree: a keyed read is the missed-index internal compiler error (world-model's Share, metis's TestMember)."
+					why: "A domain's relabel to its base is no binding of the column, where PostgreSQL strips the RelabelType and seeks the column's B-tree: a world view's keyed read is the missed-index internal compiler error."
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
 					original: "\tconst ref = relabeled(e, alias, table)?.ref\n",
 					replacement:
 						'\tconst ref = e.kind === "column" && e.table === alias ? { column: e.column } : undefined\n',
-					why: "A cast to the column's own type, of which PostgreSQL's parser makes no node, is no binding: the world-model's Share read at `user::<its own text domain> = $1` is the missed-index internal compiler error."
+					why: "A cast to the column's own type, of which PostgreSQL's parser makes no node, is no binding: the world-model's Share read at `user::<its own text domain> = $1`, pushed past its world view's barrier, is the missed-index internal compiler error."
 				}
 			]
 		}
