@@ -57,6 +57,7 @@ export const publicSituations = [
 	"get none",
 	"get refused: not proved at most one row",
 	"a page seek refused for its keyed prefix",
+	"an equality lookup refused for a text of no byte bound",
 	"key get some",
 	"key get none",
 	"page",

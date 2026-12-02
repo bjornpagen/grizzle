@@ -110,7 +110,7 @@ import {
 	type StoredFact,
 	type Var
 } from "#test/support/oracle/public/program.ts"
-import { seekUnrepresentable } from "#test/support/oracle/public/seek.ts"
+import { lookupUndigested, seekUnrepresentable } from "#test/support/oracle/public/seek.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
 import { installationGroup, replaceRows } from "#test/support/substrate/replace.ts"
 import { claimsOfNoFact, Substrate, worldSession } from "#test/support/substrate/substrate.ts"
@@ -1686,7 +1686,8 @@ interface Members {
  * key no B-tree entry holds, a text of no byte bound (unboundedText, or undigestedText where the read binds it by
  * equality and the schema declares no digest of it, which no generated schema does) or an entry past BTMaxItemSize,
  * where one of the case's paged reads asks a page seek no B-tree entry holds (seek.ts seekUnrepresentable, over this
- * oracle's own keyed prefix of its order, never the compiler's cut).
+ * oracle's own keyed prefix of its order, never the compiler's cut) or one of its reads looks a text of no byte bound
+ * up by equality with no key bound beside it (seek.ts lookupUndigested).
  */
 const refusedAsSpecified = (c: ProgramCase, e: unknown): boolean =>
 	isCompileError(e) &&
@@ -1699,7 +1700,10 @@ const refusedAsSpecified = (c: ProgramCase, e: unknown): boolean =>
 			k.fault.kind === "orderedColumns" ||
 			k.fault.kind === "btreeEntry"
 	) &&
-	seekUnrepresentable(c)
+	refusalPredicted(c)
+
+/** Whether the oracle predicts the case's installation refused: a page seek or an equality lookup no entry holds. */
+const refusalPredicted = (c: ProgramCase): boolean => seekUnrepresentable(c) || lookupUndigested(c)
 
 /**
  * One case through grizzle's public runtime, judged against the reference.
@@ -1773,12 +1777,16 @@ export const runCase = (
 		)
 		if (Result.isFailure(installation)) {
 			if (refusedAsSpecified(c, installation.failure)) {
-				note("a page seek refused for its keyed prefix")
+				note(
+					seekUnrepresentable(c)
+						? "a page seek refused for its keyed prefix"
+						: "an equality lookup refused for a text of no byte bound"
+				)
 				return
 			}
 			return yield* unready(
-				seekUnrepresentable(c)
-					? "grizzle refused the installation, whose page seek the oracle predicts refused, but not as the refusal it predicts"
+				refusalPredicted(c)
+					? "grizzle refused the installation, which the oracle predicts refused, but not as the refusal it predicts"
 					: "grizzle refused an installation the oracle predicts it admits"
 			)(installation.failure)
 		}
