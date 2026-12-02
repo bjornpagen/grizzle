@@ -56,12 +56,16 @@ import {
 
 /**
  * One borrow as its arm of the borrow statement takes it: whether exclusive, and what it locks, a lock kind
- * (core/certificate.ts BorrowLock) whose rank its statement reads (`rankOf`): a unit, at its keys, the rows of a source,
- * one key per row, each key field's value over it in the unit's key order; a series' lock, which takes no key; or the
+ * (core/certificate.ts BorrowLock) whose rank its statement reads (`rankOf`): a unit, declared or derived, at its keys,
+ * the rows of a source, one key per row, each key field's value over it in the unit's key order; a series' lock, which takes no key; or the
  * locks whose ids a source holds already, each computed where its row was (`LoggedIds`).
  */
 export type BorrowArm = { readonly exclusive: boolean } & (
-	| { readonly kind: "unit"; readonly unit: string; readonly keys: BorrowKeys }
+	| {
+			readonly kind: "keyed"
+			readonly lock: Extract<BorrowLock, { readonly kind: "unit" | "rows" }>
+			readonly keys: BorrowKeys
+	  }
 	| { readonly kind: "series"; readonly relation: string }
 	| { readonly kind: "logged"; readonly ids: LoggedIds }
 )
@@ -102,9 +106,19 @@ export const borrowQuery = (
 	const arm = (a: BorrowArm): SetOperand => {
 		const mode = targetAs(lit.bool(a.exclusive), exclusive)
 		switch (a.kind) {
-			case "unit":
+			case "keyed":
 				return core(
-					[targetAs(lockId(rankOf(a), a.unit, a.keys.fields), id), mode],
+					[
+						targetAs(
+							lockId(
+								rankOf(a.lock),
+								a.lock.kind === "unit" ? a.lock.unit : a.lock.relation,
+								a.keys.fields
+							),
+							id
+						),
+						mode
+					],
 					a.keys.from,
 					a.keys.where
 				)

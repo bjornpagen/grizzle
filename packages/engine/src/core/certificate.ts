@@ -15,10 +15,9 @@ export type ReadMode = "positive" | "negated" | "counted" | "arbiter"
 /**
  * What a borrow locks: a declared unit (`unit`), by its name, at the keys its sites name, an advisory lock a key; the
  * declared series lock (`series`) of a relation, one lock for the whole relation, which takes no key; or the derived
- * unit of a relation no declared unit holds (`rows`), its primary key of scalars, at the keys its sites name: PostgreSQL's own tuple locks on the relation's rows there, FOR NO KEY UPDATE exclusive and FOR SHARE
- * shared, which take no lock-table slot, so their number is unbounded. A tuple lock holds a row that exists, never an
- * absent one: an insert at a whole key is arbitrated by the key's own unique or exclusion index, and a read of an
- * absence there takes no `rows` borrow.
+ * unit of a relation no declared unit holds (`rows`), keyed by its primary key of scalars, at the keys its sites name,
+ * an advisory lock a key as a declared unit's. Such a relation is closed, so its derived unit is borrowed only as the
+ * place of a referenced row whose group of referencing rows a served member reads (WrittenBy `grouped`).
  */
 export type BorrowLock =
 	| { readonly kind: "unit"; readonly unit: string }
@@ -173,10 +172,8 @@ export interface Borrow {
 /**
  * Every lock kind of an installation in the one order every call takes them in, each kind's rank its place here: a
  * topological order of the edges from each lock a call borrows in flight to each it borrows at the judge, and from each
- * `held` site's `under` to the lock it keys (KeySite), over every change member of every login, ties broken by name,
- * every `rows` kind after every other: no site is held under a `rows` lock, so none has an edge out of it, and a call
- * takes its tuple locks after its advisory ones, in the order's own order of their relations and each relation's in its
- * key's order. Certification refuses an installation whose edges cycle (LockOrderCycle), so the
+ * `held` site's `under` to the lock it keys (KeySite), over every change member of every login, ties broken by name.
+ * Certification refuses an installation whose edges cycle (LockOrderCycle), so the
  * order exists; the lock plan reads a kind's rank and orders by nothing else.
  */
 export type LockOrder = ReadonlyArray<BorrowLock>
@@ -191,8 +188,7 @@ export interface FaultSite {
  * Why a site of a member is not proven (analysis/isolation/borrows.ts memberBorrows), which generate refuses the member
  * by (core/errors.ts BorrowRefused):
  *
- * - `update`, `delete`: it changes rows of a relation outside every declared unit at no whole key of its derived unit
- *   (BorrowLock `rows`) the call binds;
+ * - `update`, `delete`: it changes rows of a relation outside every declared unit, which no unit holds;
  * - `key`: it reads or writes a unit's rows at no key it can borrow: the unit's key fields are not all bound to the
  *   call's bindings (`missing`, the unit's fields it does not bind), nor determined by a declared key from the fields it
  *   binds to them (`binds`, analysis/isolation/borrows.ts determinedSite);

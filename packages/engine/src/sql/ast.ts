@@ -1335,18 +1335,6 @@ export interface Select {
 	readonly orderBy: ReadonlyArray<OrderItem>
 	readonly limit: Expr | undefined
 	readonly offset: Expr | undefined
-	readonly locking: RowLocking | undefined
-}
-
-/**
- * A statement's locking clause (PostgreSQL 19 documentation, "SELECT", "The Locking Clause"), `FOR <strength> OF
- * <aliases>`: the tuple lock it takes on each row it returns of the FROM items `of` names, by their aliases, in the order
- * it returns them, after its ORDER BY (a LockRows node above its sort), `NO KEY UPDATE` or `SHARE`. Only a statement's
- * own query carries one (write/borrow/plan.ts rowsStatement).
- */
-export interface RowLocking {
-	readonly strength: "NO KEY UPDATE" | "SHARE"
-	readonly of: NonEmptyReadonlyArray<string>
 }
 
 /**

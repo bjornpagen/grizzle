@@ -111,8 +111,7 @@ const readOf = (schema: string, name: string, chunkLength: number): string => {
 			),
 			orderBy: [],
 			limit: undefined,
-			offset: undefined,
-			locking: undefined
+			offset: undefined
 		},
 		[textColumn, { kind: "bytes" }],
 		[],

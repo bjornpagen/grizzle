@@ -256,7 +256,6 @@ export const deliveredRows = (
 		),
 		orderBy: [],
 		limit: undefined,
-		offset: undefined,
-		locking: undefined
+		offset: undefined
 	}
 }

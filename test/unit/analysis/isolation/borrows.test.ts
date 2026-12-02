@@ -49,7 +49,6 @@ import {
 	gateGen,
 	carriedGen,
 	lawGen,
-	rowsGen,
 	drawnInstallation,
 	memberOf,
 	shownGen,
@@ -67,8 +66,6 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 			"a foreign key check of a row its write's unit holds": checkGen,
 			"a crossed foreign key check from a row its write's unit holds at another key, borrowed shared":
 				checkGen,
-			"a foreign key check of a changed row outside every declared unit locking it shared": rowsGen,
-			"a law's occurrence outside every declared unit its write locks": rowsGen,
 			"a law's occurrence only a whole rule's unit holds": lawGen,
 			"a law's occurrence in an open unit a present row shows at its key": shownGen,
 			"an arbitration a unique check decides across units": acrossGen,
@@ -118,11 +115,7 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 				"a point read at a key an arbitration of a statement inserting nothing there read",
 				"a sealed unit's row a write outside it reads at its own field's key",
 				"a law's occurrence in another unit borrowed shared at the written row's key",
-				"a crossed foreign key check from a row its write's unit holds at another key, borrowed shared",
-				"a change outside every declared unit locking its rows",
-				"a point read of a changed relation outside every declared unit locking its row",
-				"a foreign key check of a changed row outside every declared unit locking it shared",
-				"a law's occurrence outside every declared unit its write locks"
+				"a crossed foreign key check from a row its write's unit holds at another key, borrowed shared"
 			] satisfies ReadonlyArray<BorrowFeature>,
 			check: (_, c: Case<BorrowFeature>) => (drawn: Drawn) =>
 				Effect.sync(() => {
@@ -228,30 +221,6 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 					original: '\t\t\t\ttake(unitKey(place).lock, "exclusive", site)\n',
 					replacement: '\t\t\t\ttake(unitKey(place).lock, "shared", site)\n',
 					why: "A unit a member writes borrowed shared, as a read alone needs: two writers of one learner run at once."
-				},
-				{
-					file: "packages/engine/src/analysis/isolation/borrows.ts",
-					original: '\t\t\t\t\ttake(rows.lock, "exclusive", site)\n',
-					replacement: '\t\t\t\t\ttake(rows.lock, "shared", site)\n',
-					why: "A change of a row outside every declared unit locked FOR SHARE: two calls updating one family owner's row both read its count before either writes it, and one increment is lost."
-				},
-				{
-					file: "packages/engine/src/analysis/isolation/borrows.ts",
-					original: '\t\t\t\ttake(rows.lock, "shared", pointSite)\n',
-					replacement: "",
-					why: "A point read of a changed row outside every declared unit locks nothing: another call changes the row between the read and the write it feeds, a lost update."
-				},
-				{
-					file: "packages/engine/src/analysis/isolation/borrows.ts",
-					original: '\t\t\t\t\t\t\t\ttake(referencing.lock, "shared", site)\n',
-					replacement: "",
-					why: "A foreign key check of a changed row outside every declared unit locks nothing before the flight: a direct writer's replacement of that row (a delete and an insert at its key) refuses the check that waited on the old row (timekeeping's Employment)."
-				},
-				{
-					file: "packages/engine/src/analysis/isolation/borrows.ts",
-					original: '\t\t\t\t\t\t\t\t\ttake(tied.lock, "shared", site)\n',
-					replacement: "",
-					why: "A law's occurrence outside every declared unit that the written row needs present is held by a lock the write never takes: another call deletes it between the write and its judge, and the law breaks unjudged."
 				},
 				{
 					file: "packages/engine/src/analysis/isolation/borrows.ts",

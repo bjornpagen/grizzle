@@ -3,27 +3,22 @@
  * referenced row's place, is held under that place shared at the group, where the installation's served writes of the
  * relation borrow it exclusively there (analysis/isolation/borrows.ts groupPlaces, parentPlace, groupOf,
  * core/certificate.ts WrittenBy `grouped`): the referenced relation's declared unit, or, where it sits in none, its
- * derived unit, the referenced row's own tuple lock (BorrowLock `rows`); and only there: a write of a relation no member
- * reads a group of takes no lock of the row it references.
+ * derived unit (BorrowLock `rows`); and only there: a write of a relation no member reads a group of takes no lock of
+ * the row it references. A write borrows the place at the group of each row it makes, an insert's at the fields it sets.
  *
  * The box, the brief's seats (derived-units-brief.md "The FK-parent group lock"): Team(team) under unit Squad(team) or
- * in no unit, Seat(id, team) outside every unit, its team a foreign key into Team's key. Five members: `seat`,
+ * in no unit, Seat(id, team) outside every unit, its team a foreign key into Team's key. Three members: `seat`,
  * counting Seat at :team and inserting a Seat there ("at most 2 seats per team"); `enrol`, inserting a Seat at its
- * input's team, reading no group; `badge`, inserting a Badge(id), which references nothing; `clear`, deleting every
- * Seat at :team, a delete at the group and at no whole key of Seat's own; and `move`, updating every Seat at :team to
- * :to, which takes rows out of the group. Seat's writes grouped at team or not, as the installation's pre-pass would
- * find them: 5 × 2 × 2 = 20 cases.
+ * input's team, reading no group; and `badge`, inserting a Badge(id), which references nothing. Seat's writes grouped at
+ * team or not, as the installation's pre-pass would find them: 3 × 2 × 2 = 12 cases.
  *
  * Oracle: the specification. `seat` reads the group Seat(team) -> Team(team) whether or not the installation groups
  * it; it is held, borrowing Team's place (Squad, or Team's own rows) exclusively at :team, exactly where it does, and
- * faults on its count's absence otherwise. `enrol` reads no group; it borrows Team's place exclusively at its input's
- * team exactly where the installation groups Seat, and takes no borrow otherwise. `badge` reads no group and takes no
- * borrow either way. `clear` and `move` read the group; where it is grouped, `clear`'s delete is held by the group's
- * lock it borrows exclusively at :team, and `move`, which sets the group's field, faults on its update, the rows it
- * makes at :to held by no lock it borrows; where it is not, each faults on its change and its read.
+ * faults on its count's absence otherwise. `enrol` reads no group; it borrows Team's place exclusively at the team its
+ * row is set to exactly where the installation groups Seat, and takes no borrow otherwise. `badge` reads no group and
+ * takes no borrow either way.
  */
 
-import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite, type Gen } from "@bjornpagen/testing/gen"
@@ -41,7 +36,7 @@ import { ParamId } from "#compiler/core/ids.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
 
 interface Case {
-	readonly judged: "seat" | "enrol" | "badge" | "clear" | "move"
+	readonly judged: "seat" | "enrol" | "badge"
 	readonly grouped: boolean
 	readonly squad: boolean
 }
@@ -50,14 +45,12 @@ type Feature =
 	| "seat judged"
 	| "enrol judged"
 	| "badge judged"
-	| "clear judged"
-	| "move judged"
 	| "Seat grouped at team"
 	| "Team under Squad"
 	| "Team in no unit"
 
 const caseGen: Gen<Case> = (s) => ({
-	judged: s.draw(element(["seat", "enrol", "badge", "clear", "move"] as const)),
+	judged: s.draw(element(["seat", "enrol", "badge"] as const)),
 	grouped: s.draw(element([false, true] as const)),
 	squad: s.draw(element([false, true] as const))
 })
@@ -103,11 +96,7 @@ const installationOf = (c: Case) =>
 					(r) =>
 						[
 							r,
-							new Set<TablePrivilege>(
-								r === "Seat" && (c.judged === "clear" || c.judged === "move")
-									? ["SELECT", "INSERT", c.judged === "clear" ? "DELETE" : "UPDATE"]
-									: ["SELECT", "INSERT"]
-							)
+							new Set<TablePrivilege>(["SELECT", "INSERT"])
 						] as const
 				)
 			)
@@ -156,49 +145,28 @@ const read = (
 	}
 }
 
-/** The judged member: `seat`'s count of Seat at :team gating its insert there, `enrol`'s insert of a Seat at its
- * input's team, `badge`'s insert of a Badge, `clear`'s delete of every Seat at :team, or `move`'s update of every Seat
- * at :team to :to. */
+/** The judged member: `seat`'s count of Seat at :team gating its insert of its input's row, `enrol`'s insert of its
+ * input's row, or `badge`'s insert of a Badge, each insert setting its row's fields to its input's. */
 const memberOf = (c: Case): MemberFacts => {
-	if (c.judged === "clear" || c.judged === "move") {
-		return {
-			name: c.judged,
-			statements: [
-				{
-					writes: [
-						{
-							relation: "Seat",
-							op: c.judged === "clear" ? "delete" : "update",
-							keyedBy: "reads",
-							sets:
-								c.judged === "clear"
-									? []
-									: [{ field: "team", by: { kind: "bound", binding: { kind: "param", name: "to" } } }],
-							from: [],
-							carriers: []
-						}
-					],
-					reads: [read("Seat", "positive", [["team", { kind: "param", name: "team" }]])],
-					probes: [],
-					cores: [],
-					uses: [],
-					ctes: [],
-					stashes: false,
-					fills: []
-				}
-			]
-		}
-	}
 	const relation = c.judged === "badge" ? "Badge" : "Seat"
-	const arbiter = read(relation, "arbiter", [
-		["id", input("row", "id")],
-		...(relation === "Seat" ? [["team", input("row", "team")] as const] : [])
-	])
+	const arbiter = read(relation, "arbiter", [["id", input("row", "id")]])
 	return {
 		name: c.judged,
 		statements: [
 			{
-				writes: [{ relation, op: "insert", keyedBy: "arbiter", sets: [], from: [], carriers: [] }],
+				writes: [
+					{
+						relation,
+						op: "insert",
+						keyedBy: "arbiter",
+						sets: Arr.map(relation === "Seat" ? ["id", "team"] : ["id"], (field) => ({
+							field,
+							by: { kind: "bound", binding: input("row", field) }
+						})),
+						from: [],
+						carriers: []
+					}
+				],
 				reads: [
 					arbiter,
 					...(c.judged === "seat"
@@ -229,25 +197,16 @@ const expected = (
 		return { borrows: [], faults: [], groups: [] }
 	}
 	const reads = c.judged === "enrol" ? [] : ["Seat(team) -> Team(team)"]
-	const changes = c.judged === "clear" ? ["delete"] : c.judged === "move" ? ["update"] : []
 	if (!c.grouped) {
-		return {
-			borrows: [],
-			faults: c.judged === "seat" ? ["absence"] : isNonEmpty(changes) ? [...changes, "borrow"] : [],
-			groups: reads
-		}
+		return { borrows: [], faults: c.judged === "seat" ? ["absence"] : [], groups: reads }
 	}
 	return {
 		borrows: [
 			`${c.squad ? "Squad" : "Team"} exclusive ${
-				c.judged === "seat"
-					? "team=param team; team=input row.team"
-					: c.judged === "enrol"
-						? "team=input row.team"
-						: "team=param team"
+				c.judged === "seat" ? "team=param team; team=input row.team" : "team=input row.team"
 			}`
 		],
-		faults: c.judged === "move" ? changes : [],
+		faults: [],
 		groups: reads
 	}
 }
@@ -268,8 +227,6 @@ export const aGroupReadAtAForeignKeyIsHeldUnderTheReferencedRowsUnitExactlyWhere
 			"seat judged",
 			"enrol judged",
 			"badge judged",
-			"clear judged",
-			"move judged",
 			"Seat grouped at team",
 			"Team under Squad",
 			"Team in no unit"
@@ -319,16 +276,10 @@ export const aGroupReadAtAForeignKeyIsHeldUnderTheReferencedRowsUnitExactlyWhere
 		kills: [
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\t\t\t\tif ((rows === undefined || !isNonEmpty(sites)) && atGroup) {\n",
-				replacement: "\t\t\t\tif (rows === undefined && atGroup) {\n",
-				why: "A delete of a group's rows at no whole key of their own refused though the group's lock it borrows exclusively holds every row it changes: clear faults on its delete with Seat grouped at team."
-			},
-			{
-				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original:
-					"\t\t\t\t\tisNonEmpty(stated) && !w.sets.some((set) => heldBy(grouped).includes(set.field))\n",
-				replacement: "\t\t\t\t\tisNonEmpty(stated)\n",
-				why: "An update that moves a group's rows to another group taken as held by the lock of the group it reads alone: move's rows at :to change under no lock another write of that group borrows, a count there racing it, and move is admitted."
+					'\t\t\t\tconst made = w.op === "insert" ? madeKey(statement, w, grouped) : undefined\n',
+				replacement: "\t\t\t\tconst made = undefined\n",
+				why: "An insert's group lock keyed by its arbitration's key alone, not by the row it makes: enrol's arbitration binds its id, no team, so it is refused on Team's key though its row states its team."
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",

@@ -46,7 +46,6 @@ import type {
 import { CompileError } from "#compiler/core/errors.ts"
 import type { ParamId, StoredRelationName } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
-import { compareStrings } from "#compiler/core/order.ts"
 import type { FilledRows, ScalarParamDecl } from "#compiler/ir/products.ts"
 import type { Heading, HeadingColumn } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
@@ -57,7 +56,6 @@ import type { ArraySlot, LockRank, RelationColumn } from "#compiler/lower/conser
 import type { EmittedSql, Expr, FromItem } from "#compiler/sql/ast.ts"
 import { and, arrays, col, eq, table } from "#compiler/sql/build.ts"
 import type { LockKey } from "#compiler/write/borrow/lock.ts"
-import { buildRowsLock, type RowsLock, type SiteValues } from "#compiler/write/borrow/rows.ts"
 import { type BorrowArm, type BorrowKeys, buildBorrow } from "#compiler/write/borrow/statement.ts"
 import type {
 	BorrowResult,
@@ -94,9 +92,9 @@ export type KeyInput =
 export interface KeyBindings {
 	/** A unit's key fields, in its key's order. */
 	readonly unitKey: (unit: string) => NonEmptyReadonlyArray<UnitKeyField>
-	/** A relation's derived unit's key (core/certificate.ts BorrowLock `rows`): its primary key's fields, in its
-	 * key's order. */
-	readonly rowsKey: (relation: string) => NonEmptyReadonlyArray<string>
+	/** A relation's derived unit's key fields (core/certificate.ts BorrowLock `rows`): its primary key's, in its key's
+	 * order. */
+	readonly rowsKey: (relation: string) => NonEmptyReadonlyArray<UnitKeyField>
 	/** A declared scalar parameter, by its name: a call's, or one its served member binds to the database's clock. */
 	readonly param: (name: string) => ScalarParamDecl
 	/** A relation input, by its ParamId: a member slot's (ir/slots.ts reservedSlot), a relation parameter's, or a
@@ -341,6 +339,14 @@ const lookupIn =
 const whereOf = (conditions: ReadonlyArray<Expr>): Expr | undefined =>
 	isNonEmpty(conditions) ? and(conditions) : undefined
 
+/** The keys of one site of a borrow as its arm reads them: its source's rows, filtered by `where`, each the key
+ * `values` read over it, in the key's order. */
+interface SiteValues {
+	readonly from: ReadonlyArray<FromItem>
+	readonly where: Expr | undefined
+	readonly values: NonEmptyReadonlyArray<Expr>
+}
+
 /** A site's keys (KeySite) as its arm reads them (SiteValues). */
 const siteValues = (w: WriteContext, reader: ArmReader, site: KeySite): SiteValues => {
 	switch (site.kind) {
@@ -365,22 +371,21 @@ const siteValues = (w: WriteContext, reader: ArmReader, site: KeySite): SiteValu
 	}
 }
 
-/** The keys of a unit's site (KeySite) as its arm reads them, each unit key field at its type. */
+/** The keys of a site (KeySite) of a unit keyed by `key`, declared or derived, as its arm reads them, each key field at
+ * its type. */
 const siteKeys = (
 	w: WriteContext,
-	bindings: KeyBindings,
+	key: NonEmptyReadonlyArray<UnitKeyField>,
 	reader: ArmReader,
-	unit: string,
 	site: KeySite
 ): BorrowKeys => {
-	const key = bindings.unitKey(unit)
 	const read = siteValues(w, reader, site)
 	return {
 		from: read.from,
 		where: read.where,
 		fields: mapNonEmpty(read.values, (expr, i): LockKey => ({
 			expr,
-			type: defined(key[i], `the unit ${unit}'s key field ${i}`).type
+			type: defined(key[i], `the key field ${i} of a borrowed lock`).type
 		}))
 	}
 }
@@ -394,35 +399,7 @@ export const borrowStatements = (
 	bindings: KeyBindings,
 	borrows: ReadonlyArray<Borrow>
 ): ReadonlyArray<WriteStatement<BorrowResult>> => {
-	const [advisory, rows] = [
-		borrows.filter((b) => b.lock.kind !== "rows"),
-		borrows.filter((b) => b.at === "flight" && b.lock.kind === "rows")
-	]
-	return [
-		...borrowStages(advisory).map((stage) => buildBorrow(w, () => stageArms(w, bindings, stage))),
-		...rows
-			.toSorted((a, b) => compareStrings(lockName(a.lock), lockName(b.lock)))
-			.map((b) => buildRowsLock(w, () => rowsLock(w, bindings, b)))
-	]
-}
-
-/**
- * A derived unit's borrow (core/certificate.ts BorrowLock `rows`) as its statement's lock (write/borrow/rows.ts
- * RowsLock): its relation, its key fields, the relation's primary key's scalar fields in the key's order, each site's
- * keys as its arm reads them, and its mode.
- */
-const rowsLock = (w: WriteContext, bindings: KeyBindings, b: Borrow): RowsLock => {
-	const lock = b.lock
-	if (lock.kind !== "rows" || !isNonEmpty(b.keys)) {
-		return defect(`a rows borrow of ${lockName(lock)} at no key`)
-	}
-	const reader = keyReader(w, bindings, inputFields([b]))
-	return {
-		relation: lock.relation,
-		fields: bindings.rowsKey(lock.relation),
-		exclusive: b.mode === "exclusive",
-		keys: mapNonEmpty(b.keys, (site) => siteValues(w, reader(), site))
-	}
+	return borrowStages(borrows).map((stage) => buildBorrow(w, () => stageArms(w, bindings, stage)))
 }
 
 /**
@@ -465,7 +442,8 @@ const inputFields = (stage: ReadonlyArray<Borrow>): ReadonlyMap<ParamId, Readonl
 	return read
 }
 
-/** A stage's arms, lowered inside its statement: each series' lock, and each unit borrow's sites, one arm each. */
+/** A stage's arms, lowered inside its statement: each series' lock, and each unit borrow's sites, a declared unit's or
+ * a derived one's, one arm each. */
 const stageArms = (
 	w: WriteContext,
 	bindings: KeyBindings,
@@ -479,17 +457,15 @@ const stageArms = (
 		if (lock.kind === "series") {
 			return [{ kind: "series", relation: lock.relation, exclusive }]
 		}
-		if (lock.kind === "rows") {
-			return defect(`the rows of ${lock.relation} in an advisory stage`)
-		}
 		if (!isNonEmpty(b.keys)) {
-			return defect(`a borrow of the unit ${lock.unit} at no key`)
+			return defect(`a borrow of ${lockName(lock)} at no key`)
 		}
+		const key = lock.kind === "unit" ? bindings.unitKey(lock.unit) : bindings.rowsKey(lock.relation)
 		return b.keys.map((site) => ({
-			kind: "unit",
-			unit: lock.unit,
+			kind: "keyed",
+			lock,
 			exclusive,
-			keys: siteKeys(w, bindings, reader(), lock.unit, site)
+			keys: siteKeys(w, key, reader(), site)
 		}))
 	}
 	const arms = stage.flatMap(armsOf)

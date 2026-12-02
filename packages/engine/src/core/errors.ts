@@ -1083,7 +1083,7 @@ const lockText = (lock: BorrowLock): string => {
 		case "series":
 			return `the series lock of ${lock.relation}`
 		case "rows":
-			return `the rows of ${lock.relation} at its primary key`
+			return `the derived unit of ${lock.relation} at its primary key`
 	}
 }
 

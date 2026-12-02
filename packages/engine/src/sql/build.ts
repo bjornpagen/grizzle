@@ -726,8 +726,7 @@ export const select = (body: SelectBody): Select => ({
 	body,
 	orderBy: [],
 	limit: undefined,
-	offset: undefined,
-	locking: undefined
+	offset: undefined
 })
 
 /**

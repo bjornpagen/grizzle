@@ -107,8 +107,7 @@ export const aDeliveryAtChunkBoundariesReadsBackEveryRowStoredInTheStatementsOrd
 										),
 										orderBy: d.ordered ? [desc(col(r, column("id")))] : [],
 										limit: d.limit === undefined ? undefined : lit.int(d.limit, types.bigint),
-										offset: undefined,
-										locking: undefined
+										offset: undefined
 									},
 									columns,
 									[],

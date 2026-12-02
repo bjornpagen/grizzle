@@ -74,7 +74,6 @@ import {
 	type OperandBody,
 	type OperandSelect,
 	type OrderItem,
-	type RowLocking,
 	type PackConstant,
 	type PackLayout,
 	type PerformQuery,
@@ -1593,13 +1592,6 @@ const selectBlock = (out: Lines, select: OperandSelect): void => {
 	tailClauses(out, select)
 }
 
-/** A statement's locking clause (sql/ast.ts RowLocking): none, or its line. */
-const lockingLine = (out: Lines, locking: RowLocking | undefined): void => {
-	if (locking !== undefined) {
-		out.line(`FOR ${locking.strength} OF ${locking.of.map(quoteIdent).join(", ")}`)
-	}
-}
-
 const printAssignments = (
 	set: ReadonlyArray<{ readonly column: string; readonly value: Expr }>
 ): string => set.map((a) => `${quoteIdent(a.column)} = ${printExpr(a.value)}`).join(", ")
@@ -2545,8 +2537,7 @@ export const printCommentTarget = (on: CommentTarget): string => {
 const writeCommand = (out: Lines, statement: SqlStatement): void => {
 	switch (statement.kind) {
 		case "select":
-			selectBlock(out, statement)
-			return lockingLine(out, statement.locking)
+			return selectBlock(out, statement)
 		case "insert":
 		case "update":
 		case "delete":

@@ -1318,17 +1318,15 @@ export const Assignments = g.schema(
   that takes them, `__borrow`, which every role executes: handed a call's locks in the order of their ids, each with
   its mode, it takes them in that order, so a call that waits holds only locks below the one it waits for, and no two
   calls ever wait on each other in a cycle.
-- **Every other relation sits in its derived unit.** A stored relation no declared unit holds, keyed by scalars, is
-  locked at its primary key by PostgreSQL's own tuple locks on its rows, never an advisory lock: a tuple lock lives in the row and takes
-  no lock-table slot, so a call locks any number of rows. A write that changes rows at the whole key, a family's update
-  of its owner's row included, takes `FOR NO KEY UPDATE` on them there; a point read of a row a role changes, the row a
-  foreign key check finds, and the row a law's written row needs present take `FOR SHARE`, so no other call changes or
-  deletes it before the call's judge reads it at COMMIT. An insert needs no lock: its key's unique or exclusion index
-  refuses or meets the row another call holds. A tuple lock holds a row that exists, so a negated or counted read, or
-  one at less than the whole key, takes none, and stays refused outside every declared unit. A call takes its tuple
-  locks after its advisory ones, one statement a relation, each relation's rows in its key's order, so they too rise in
-  one order across calls. The judge's borrows at COMMIT are declared units alone: every holder of a stored relation
-  sits in that relation's declared unit.
+- **Every other relation sits in its derived unit.** A relation no declared unit holds is closed, since `mutable`
+  needs a unit, so no call changes or deletes its rows, and its derived unit, keyed by its primary key of scalars, is
+  locked only as a referenced row's place. A count, an absence or any read of a relation's rows at a group, the rows
+  whose foreign key references one row, holds that group by the referenced row's place: its declared unit, or else its
+  derived unit, at the referenced key, shared. Every write of the relation's rows a served member makes then borrows that
+  place exclusively, at the group of each row it makes, so a count of the seats of a team and an insert of a seat there
+  never run at once, whichever member inserts it. A derived unit's key is locked as a declared unit's is, an advisory
+  lock of its own rank. The judge's borrows at COMMIT are declared units alone: every holder of a stored relation sits
+  in that relation's declared unit.
 
 **The series.** A number every new row takes as one past the greatest, with no gap, such as an assignment's place in
 its series, is the one thing no key splits. `series(R)` declares it, over a relation keyed by one field alone, of a

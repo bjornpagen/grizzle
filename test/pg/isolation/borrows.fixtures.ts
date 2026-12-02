@@ -318,8 +318,8 @@ const armOf = (b: DrawnBorrow): BorrowArm => {
 		return { kind: "series", relation: b.kind, exclusive: b.exclusive }
 	}
 	return {
-		kind: "unit",
-		unit: b.kind,
+		kind: "keyed",
+		lock: { kind: "unit", unit: b.kind },
 		exclusive: b.exclusive,
 		keys: { from: [], where: undefined, fields: nonEmptyList(lockKeys(b), "a unit's key") }
 	}

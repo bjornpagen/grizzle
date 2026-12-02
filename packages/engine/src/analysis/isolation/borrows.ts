@@ -17,18 +17,14 @@
  *   other insert into a relation outside every unit takes no lock, and its
  *   arbitration, a read of mode `arbiter` sealed at a whole declared key, is decided by PostgreSQL's unique check, or
  *   at a primary key holding a range by its exclusion constraint, whose 23P01 at a row another call commits after the
- *   statement's snapshot is an unseen occupant the call run again reads (write/insert/protocol.ts buildInsert).
- *   Outside every declared unit an update or a delete of a relation keyed by scalars locks the rows it changes at
- *   its derived unit's key (core/certificate.ts BorrowLock `rows`, rowsPlace), its primary key, exclusively, by their
- *   tuple locks, where its reads bind that key; one whose reads bind a group of its rows a served member reads, at a
- *   foreign key into the whole key of the referenced row's place, and that sets none of the group's fields, is held by
- *   that group's lock, which it borrows exclusively there as every write of the group's rows does (groupPlaces).
- * - A derived unit's tuple locks hold the rows that exist alone. A positive point read of a relation a role changes,
- *   outside every declared unit, at its derived unit's whole key, locks its row shared; a foreign key check of such a
- *   row locks it shared at the key the write's referencing fields bind; and an occurrence of a law the written row
- *   needs present, of such a relation, whose derived unit's key the witness ties to the written row's fields, is held by
- *   the write locking it shared there (rowsHeld). Any other read of it, negated, counted or at less than that key, is
- *   judged as the rules below judge a read outside every unit.
+ *   statement's snapshot is an unseen occupant the call run again reads (write/insert/protocol.ts buildInsert). A
+ *   relation outside every declared unit is closed (schema/own.ts refuses `mutable` over one), so no role updates or
+ *   deletes its rows.
+ * - A group. A read of a relation's rows at a group no unit key or family owner holds, at a foreign key into the whole
+ *   key of the referenced row's place (parentPlace), is held under that place shared at the group, where every served
+ *   write of the relation's rows borrows it exclusively, at the group of each row it makes (groupPlaces): the
+ *   referenced relation's declared unit, or, where it sits in none, its derived unit (core/certificate.ts BorrowLock
+ *   `rows`, rowsPlace), an advisory lock at each key of its primary key.
  * - A read. A read of a unit's rows binding the unit's whole key is held, whatever its shape: negated, counted, one
  *   group per own row, the call borrowing the unit shared there (or exclusively, where it writes it at that key); one
  *   binding no unit key is sealed as a read outside every unit is, or a fault: an arbitration of a whole declared key of
@@ -223,8 +219,7 @@ export const writtenPlaces = (
 /**
  * Where a write of `relation`'s rows locks each group some served member reads them at (core/certificate.ts WrittenBy
  * `grouped`): for each such foreign key, the referenced row's place (parentPlace), its declared unit's or, where it sits
- * in none, its derived unit's, its own row's tuple lock (BorrowLock `rows`), as the key carries it to `relation`'s
- * fields. Every served write of the relation's rows borrows it exclusively at the group its rows hold (memberBorrows),
+ * in none, its derived unit's (BorrowLock `rows`), as the key carries it to `relation`'s fields. Every served write of the relation's rows borrows it exclusively at the group its rows hold (memberBorrows),
  * so a read of the group under it shared, a check of the referenced row, and a law's row of that unit at that key are
  * each held by it. A relation a role with no change member writes has none: its writes take no borrow, so no read of
  * its groups is held by one.
@@ -242,7 +237,7 @@ const groupPlaces = (at: BorrowInstallation, relation: string): ReadonlyArray<Ke
 /**
  * The place of the row a foreign key `stated` of `relation` references, as the key carries it to `relation`'s fields
  * (referencingPlace): the referenced relation's declared unit's (unitKey), or, where it sits in none, its derived
- * unit's (rowsPlace), the referenced row's own tuple lock at its primary key. None where the key references a column
+ * unit's (rowsPlace), at its primary key. None where the key references a column
  * of no field of that unit's key, a unique key other than a derived unit's primary one among them: such a group has no
  * one row whose lock holds it.
  */
@@ -360,9 +355,9 @@ const unitKey = (place: UnitPlace): KeyPlace => ({
 })
 
 /**
- * The derived unit of a relation no declared unit holds (core/certificate.ts BorrowLock `rows`): its rows' own tuple
- * locks at its primary key (facts.ts RelationFacts `primary`), each field its own key's; none for a relation in a
- * declared unit, or keyed by a range (WITHOUT OVERLAPS), whose primary key states no fields.
+ * The derived unit of a relation no declared unit holds (core/certificate.ts BorrowLock `rows`), keyed by its primary
+ * key (facts.ts RelationFacts `primary`), each field its own key's; none for a relation in a declared unit, or keyed by
+ * a range (WITHOUT OVERLAPS), whose primary key states no fields.
  */
 const rowsPlace = (at: BorrowInstallation, relation: string): KeyPlace | undefined => {
 	if (at.units.has(relation)) {
@@ -1746,6 +1741,23 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 				p.read.relation === relation &&
 				(keyedBy === "arbiter" ? p.mode === "arbiter" : p.mode !== "arbiter")
 		)
+	/**
+	 * The key at the place `place` of the rows the insert `w` of statement `statement` makes (keyAt): each of the
+	 * place's fields at the value the insert sets it to (WriteFact `sets`), read in the statement's own body, where it
+	 * sets it to a binding.
+	 */
+	const madeKey = (statement: number, w: WriteFact, place: KeyPlace): ChoiceKey => {
+		const reads = member.statements[statement]?.reads ?? []
+		return keyAt(
+			at,
+			reach,
+			place,
+			mapNonEmpty(place.fields, (f) => {
+				const set = w.sets.find((one) => one.field === f.field)
+				return set?.by.kind === "bound" ? { reads, by: set.by.binding, seen: new Set() } : undefined
+			})
+		)
+	}
 	for (const [statement, s] of member.statements.entries()) {
 		for (const w of s.writes) {
 			writtenIn.set(w, statement)
@@ -1757,29 +1769,32 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 				continue
 			}
 			/**
-			 * Each group its rows hold that a served member reads (groupPlaces), the referenced row's place, its declared
-			 * unit or its own tuple lock, borrowed exclusively at the key its reads bind there, or the keys the rows its
-			 * reads find hold, each such read a held lookup of the written relation at a whole key (lookupSite), as a write
-			 * of a unit's rows finds them below. A write whose reads bind a group's key and that sets none of the group's
-			 * fields changes rows of that group alone (`atGroup`), every one of which every other write borrows the group
-			 * at exclusively.
+			 * Each group its rows hold that a served member reads (groupPlaces), the referenced row's place, borrowed
+			 * exclusively at the group of each row the write makes or changes: an insert's rows at the fields it sets them
+			 * to (madeKey); and the rows its reads find, at the key its reads bind there, or the keys the rows its reads
+			 * find hold, each such read a held lookup of the written relation at a whole key (lookupSite), as a write of a
+			 * unit's rows finds them below, for an update, a delete, or an insert of a relation a role changes, whose
+			 * arbitration's occupant an upsert changes. An insert whose row binds no group key, or a write whose reads bind
+			 * none, is a fault.
 			 */
-			const readGroups = groupPlaces(at, w.relation)
-			let atGroup = false
-			for (const grouped of readGroups) {
-				const reads = writtenKeys(statement, w.relation, w.keyedBy)
+			for (const grouped of groupPlaces(at, w.relation)) {
+				const made = w.op === "insert" ? madeKey(statement, w, grouped) : undefined
+				const reads =
+					made === undefined || at.changed.has(w.relation)
+						? writtenKeys(statement, w.relation, w.keyedBy)
+						: []
 				const keys = reads.map((p) => keyOf(at, reach, siteOf(member, p), grouped))
 				const stated = keys.flatMap((key) => (key.kind === "site" ? key.sites : []))
-				atGroup ||= isNonEmpty(stated) && !w.sets.some((set) => heldBy(grouped).includes(set.field))
-				const sites = isNonEmpty(stated)
+				const found = isNonEmpty(stated)
 					? stated
 					: reads.flatMap((p) => {
-							const found = lookupSite(at, reach, siteOf(member, p), heldBy(grouped), new Set())
-							return found === undefined || found.some((site) => foundUnder(site, grouped.lock))
+							const lookup = lookupSite(at, reach, siteOf(member, p), heldBy(grouped), new Set())
+							return lookup === undefined || lookup.some((site) => foundUnder(site, grouped.lock))
 								? []
-								: found
+								: lookup
 						})
-				if (isNonEmpty(sites)) {
+				const sites = [...(made?.kind === "site" ? made.sites : []), ...found]
+				if (made?.kind !== "missing" && isNonEmpty(sites)) {
 					for (const site of sites) {
 						take(grouped.lock, "exclusive", site)
 					}
@@ -1789,7 +1804,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 						statement,
 						relation: w.relation,
 						unit: grouped.lock.kind === "unit" ? grouped.lock.unit : grouped.lock.relation,
-						missing: heldBy(grouped),
+						missing: made?.kind === "missing" ? made.fields : heldBy(grouped),
 						binds: keys.find((key) => key.kind === "missing")?.binds ?? []
 					})
 				}
@@ -1818,35 +1833,14 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 				continue
 			}
 			if (place === undefined) {
-				if (w.op === "insert") {
-					continue
-				}
-				/** An update or a delete outside every declared unit locks the rows it changes at the whole keys of the
-				 * relation's derived unit (rowsPlace) its reads bind, exclusively; one at no such key whose reads bind a
-				 * group its rows hold, setting none of its fields (`atGroup`), changes rows that group's lock, borrowed
-				 * exclusively above, holds: every other write of them borrows it there, and a read of one of them at its key
-				 * locks the row itself, which the write's own tuple lock waits on. */
-				const rows = rowsPlace(at, w.relation)
-				const sites =
-					rows === undefined
-						? []
-						: writtenKeys(statement, w.relation, w.keyedBy).flatMap((p) => {
-								const key = keyOf(at, reach, siteOf(member, p), rows)
-								return key.kind === "site" ? key.sites : []
-							})
-				if ((rows === undefined || !isNonEmpty(sites)) && atGroup) {
-					continue
-				}
-				if (rows === undefined || !isNonEmpty(sites)) {
+				/** An insert outside every declared unit takes no lock of its own, its key's unique or exclusion index
+				 * arbitrating it; an update or a delete there changes rows no unit holds. */
+				if (w.op !== "insert") {
 					faults.push({
 						kind: w.op === "update" ? "update" : "delete",
 						statement,
 						relation: w.relation
 					})
-					continue
-				}
-				for (const site of sites) {
-					take(rows.lock, "exclusive", site)
 				}
 				continue
 			}
@@ -1966,23 +1960,6 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			}
 			continue
 		}
-		/**
-		 * A positive point read of rows another call can change, at the whole key of its relation's derived unit
-		 * (rowsPlace), locks the row it reads there shared: no other call changes or deletes it
-		 * while the call holds it, and a row absent there is one the call reads before its inserter, whose insert changes
-		 * nothing the call read.
-		 */
-		const rows =
-			p.mode === "positive" && at.changed.has(p.read.relation)
-				? rowsPlace(at, p.read.relation)
-				: undefined
-		const point = rows === undefined ? undefined : keyOf(at, reach, siteOf(member, p), rows)
-		if (rows !== undefined && point?.kind === "site") {
-			for (const pointSite of point.sites) {
-				take(rows.lock, "shared", pointSite)
-			}
-			continue
-		}
 		const site = { statement: p.statement, relation: p.read.relation }
 		if (p.seal.kind === "factless") {
 			faults.push({ ...site, kind: "facts" })
@@ -2057,26 +2034,8 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			for (const stated of at.relations.get(w.relation)?.references ?? []) {
 				const r = carriedReference(at, w.relation, stated)
 				const place = at.units.get(r.relation)
-				if (place === undefined) {
-					/**
-					 * A check of a changed row outside every declared unit locks the row it finds at its derived unit's key
-					 * the write's referencing fields bind, shared, before the flight, so the check reads it committed and
-					 * unchanged; a replacement of it by another call, a delete and an insert at its key, commits first or
-					 * waits. Where they bind no key the check reads as PostgreSQL's own row locks hold it.
-					 */
-					const rows = at.changed.has(r.relation) ? rowsPlace(at, r.relation) : undefined
-					const referencing = rows === undefined ? undefined : referencingPlace(rows, r)
-					if (referencing !== undefined) {
-						for (const p of writtenKeys(statement, w.relation, w.keyedBy)) {
-							const key = keyOf(at, reach, siteOf(member, p), referencing)
-							for (const site of key.kind === "site" ? key.sites : []) {
-								take(referencing.lock, "shared", site)
-							}
-						}
-					}
-					continue
-				}
 				if (
+					place === undefined ||
 					!at.changed.has(r.relation) ||
 					writtenPlaces(at, w.relation).some((from) =>
 						writtenPlaces(at, r.relation).some((to) => heldCheck(from, r, to))
@@ -2103,60 +2062,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			}
 		}
 	}
-	/**
-	 * The rows each write holds of its laws' occurrences outside every declared unit (rowsHeld): an occurrence a
-	 * witness the write breaks needs present, of a relation a role changes, each field of whose derived unit's key is of
-	 * one class with a field of the written row, which the write's reads bind at that key; the write borrows those rows
-	 * shared there, so no other call deletes or changes them before its judge reads them at COMMIT, and one absent there
-	 * the judge finds absent, whose creator's insert can only keep the law.
-	 */
-	const rowsHeld = new Map<WriteFact, Set<WitnessOccurrence>>()
-	for (const [statement, s] of member.statements.entries()) {
-		for (const w of s.writes) {
-			const made = new Set(madeBy(w.op))
-			for (const law of at.relations.get(w.relation)?.triggerLaws ?? []) {
-				for (const witness of law.witnesses.filter((x) => breaksAt(made, x, w.relation))) {
-					const needs = needsOf(witness)
-					for (const written of needs) {
-						if (written.occurrence.relation !== w.relation || !made.has(written.makes)) {
-							continue
-						}
-						for (const n of needs) {
-							const rows =
-								n === written ||
-								n.makes !== "absent" ||
-								!(at.made.get(n.occurrence.relation)?.has("absent") ?? false)
-									? undefined
-									: rowsPlace(at, n.occurrence.relation)
-							const tied =
-								rows === undefined ? undefined : tiedPlace(rows, written.occurrence, n.occurrence)
-							const sites =
-								tied === undefined
-									? []
-									: writtenKeys(statement, w.relation, w.keyedBy).flatMap((p) => {
-											const key = keyOf(at, reach, siteOf(member, p), tied)
-											return key.kind === "site" ? key.sites : []
-										})
-							if (tied !== undefined && isNonEmpty(sites)) {
-								for (const site of sites) {
-									take(tied.lock, "shared", site)
-								}
-								rowsHeld.getOrInsertComputed(w, () => new Set()).add(n.occurrence)
-							}
-						}
-					}
-				}
-			}
-		}
-	}
-	appendAll(
-		faults,
-		lawFaults(
-			member,
-			at,
-			(w, written, o) => borrowedAt(w, written, o) || (rowsHeld.get(w)?.has(o) ?? false)
-		)
-	)
+	appendAll(faults, lawFaults(member, at, borrowedAt))
 	const series = [...serieses].map((relation): Gathered => ({
 		lock: { kind: "series", relation },
 		mode: "exclusive",
@@ -2242,17 +2148,9 @@ export const lockName = (lock: BorrowLock): string => {
 	}
 }
 
-/** The edges `edges`, none from a derived unit's lock (BorrowLock `rows`): no site is held under one, and a call
- * borrows one in flight and then nothing at the judge, so every `rows` kind ranks after every other (lockOrder). */
-const ranksRowsLast = (edges: ReadonlyArray<OrderEdge>): ReadonlyArray<OrderEdge> =>
-	edges.some((e) => e.from.kind === "rows")
-		? defect("an edge from a derived unit's lock, which ranks after every other")
-		: edges
-
 /** The edges one member's borrows need (OrderEdge): each flight lock before each judge lock, each held site's `under`
  * before the lock it keys. */
-const edgesOf = (by: MemberAt, borrows: ReadonlyArray<Borrow>): ReadonlyArray<OrderEdge> =>
-	ranksRowsLast([
+const edgesOf = (by: MemberAt, borrows: ReadonlyArray<Borrow>): ReadonlyArray<OrderEdge> => [
 		...borrows.flatMap((first) =>
 			first.at === "flight"
 				? borrows.flatMap((then): ReadonlyArray<OrderEdge> =>
@@ -2265,13 +2163,13 @@ const edgesOf = (by: MemberAt, borrows: ReadonlyArray<Borrow>): ReadonlyArray<Or
 				heldWithin(site).map((held) => ({ from: held.under, to: b.lock, by, why: "under" }))
 			)
 		)
-	])
+	]
 
 /**
  * The order every call takes its locks in (core/certificate.ts LockOrder), over every change member's borrows and the
  * lock kinds `kinds` the judge borrows, which no edge of its own constrains: each lock any of them borrows or holds a
- * site under, in a topological order of the edges their borrows need (OrderEdge), every `rows` kind after every other,
- * the least lock by name (lockName) first wherever several may come next, so the order is the least such by name;
+ * site under, in a topological order of the edges their borrows need (OrderEdge), the least lock by name (lockName)
+ * first wherever several may come next, so the order is the least such by name;
  * or, where the edges cycle, so no order meets them all, the edges of one cycle in its order, each as the first member
  * that needs it states it (error `order`). An edge from a lock to itself, a held site under the lock it keys or one
  * lock in flight and at the judge, is a cycle of one.
@@ -2300,13 +2198,7 @@ export const lockOrder = (
 	const placed = new Set<string>()
 	const ready = (name: string): boolean =>
 		!placed.has(name) && [...(into.get(name)?.keys() ?? [])].every((from) => placed.has(from))
-	/** Every `rows` kind after every other: no site is held under one, so no edge leaves it, and a call takes its tuple
-	 * locks after its advisory ones (core/certificate.ts LockOrder). */
-	const rowsLast = (name: string): number =>
-		defined(locks.get(name), "a lock").kind === "rows" ? 1 : 0
-	const names = [...locks.keys()].toSorted(
-		(a, b) => rowsLast(a) - rowsLast(b) || compareStrings(a, b)
-	)
+	const names = [...locks.keys()].toSorted(compareStrings)
 	for (let next = names.find(ready); next !== undefined; next = names.find(ready)) {
 		placed.add(next)
 		order.push(defined(locks.get(next), "a lock of the order"))
@@ -2895,27 +2787,6 @@ const writtenRow = (
 }
 
 /**
- * A derived unit's place `rows`, the relation of occurrence `o`'s, as a law's witness ties it to the written row's
- * occurrence `written`: each of its key fields at a field of the written relation of one class with it
- * (WitnessOccurrence `fields`); none where one is of no class a written field holds.
- */
-const tiedPlace = (
-	rows: KeyPlace,
-	written: WitnessOccurrence,
-	o: WitnessOccurrence
-): KeyPlace | undefined => {
-	const fields = rows.fields.map((f): UnitField | undefined => {
-		const c = o.fields.get(f.field)
-		const field = [...written.fields].find(([, class_]) => c !== undefined && class_ === c)?.[0]
-		return field === undefined ? undefined : { key: f.key, field }
-	})
-	const whole = fields.flatMap((f) => (f === undefined ? [] : [f]))
-	return whole.length === fields.length && isNonEmpty(whole)
-		? { lock: rows.lock, fields: whole }
-		: undefined
-}
-
-/**
  * The place `place`, a referenced relation's in its unit, declared or derived (KeyPlace), as a foreign key `r` into it carries it to the referencing
  * relation: each of the unit's key fields at the referencing field that references the column holding it; none where a
  * key field's column is no column the key references. A foreign key check of a changed unit's row, which a delete and
@@ -2963,11 +2834,10 @@ const judgeLocks = (
  * The one order every call of an installation takes its locks in (core/certificate.ts LockOrder): over `members`, every
  * served write's borrows, each by its login, role and member, and the judge's kinds of the model's `upkeeps`
  * (judgeLocks), which no edge of the judge's own constrains (lockOrder); then every declared unit and every declared
- * series of the model's owned schema it does not place yet, by name, and every derived unit of `derived`'s relations
- * (program/isolation/input.ts derivedUnitRelations) it does not place yet, by name, after them: a kind no member
- * borrows has no edge, so any place keeps the order acyclic, and after the ordered kinds by name is one place (a
- * derived one after every other, as lockOrder places them), so a write compiled beside the served ones, a test's
- * ChangeSet or an ad-hoc one, borrows any declared unit, series or derived unit at a rank. Or the cycle its edges need
+ * series of the model's owned schema, and every derived unit of `derived`'s relations (program/isolation/input.ts
+ * derivedUnitRelations), it does not place yet, by name, after them: a kind no member borrows has no edge, so any place
+ * keeps the order acyclic, and after the ordered kinds by name is one place, so a write compiled beside the served
+ * ones, a test's ChangeSet or an ad-hoc one, borrows any declared unit, series or derived unit at a rank. Or the cycle its edges need
  * (LockOrderCycle). Certification ranks the served writes under it, and the installation its judge's locks.
  */
 export const installationOrder = (
@@ -3001,19 +2871,11 @@ export const installationOrder = (
 					s.kind === "series" ? [{ kind: "series", relation: s.relation }] : []
 				)
 			]
-			const left = (lock: BorrowLock): ReadonlyArray<BorrowLock> =>
-				placed.has(lockName(lock)) ? [] : [lock]
-			const [advisory, rows] = [
-				order.filter((l) => l.kind !== "rows"),
-				order.filter((l) => l.kind === "rows")
-			]
 			return [
-				...advisory,
-				...declared
+				...order,
+				...[...declared, ...derived.map((relation): BorrowLock => ({ kind: "rows", relation }))]
 					.filter((lock) => !placed.has(lockName(lock)))
-					.toSorted((a, b) => compareStrings(lockName(a), lockName(b))),
-				...rows,
-				...derived.toSorted(compareStrings).flatMap((relation) => left({ kind: "rows", relation }))
+					.toSorted((a, b) => compareStrings(lockName(a), lockName(b)))
 			]
 		}
 	)
