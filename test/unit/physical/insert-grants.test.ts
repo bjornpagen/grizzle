@@ -76,6 +76,7 @@ import {
 	tablePrivileges,
 	type InsertWorld,
 	worldSpace,
+	writesCopies,
 	written
 } from "#test/support/unit/physical/insert-grants.fixtures.ts"
 
@@ -168,13 +169,15 @@ export const rolesThatWriteEachRelationUnderItsListTheDeclarationItsGrantsAndThe
 						}
 						if (writes[t] !== "none" && modes[t] === "insert") {
 							const recounts =
-								(isOwner(t) && writes[memberOf[t]] !== "none") || setsSuccessors(d, w.mutability, t)
+								(isOwner(t) && writes[memberOf[t]] !== "none") ||
+								setsSuccessors(d, w.mutability, t) ||
+								writesCopies(d, w.mutability, t)
 							assert.ok(
 								Arr.every(
 									installed,
 									(p) => p === "SELECT" || p === "INSERT" || (recounts && p === "UPDATE")
 								),
-								`${d.name} holds no DELETE on ${t}, which its insert list names, and no UPDATE but a recount's or a successor's`
+								`${d.name} holds no DELETE on ${t}, which its insert list names, and no UPDATE but a recount's, a successor's or a copy's`
 							)
 							if (mutableIn(w.mutability, t)) {
 								c.note("an open relation inserted into alone")
@@ -345,6 +348,12 @@ export const rolesThatWriteEachRelationUnderItsListTheDeclarationItsGrantsAndThe
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/physical/ddl/roles.ts",
+				original: "\t\t\t...copyGrants(b.model, baseGrants(b.model, written, holds))\n",
+				replacement: "",
+				why: "A role's GRANTs leave out the copies its owner updates write (physical/ddl/roles.ts addRole, copyGrants), which its RoleGrants hold: a keeper writing a mutable Store under its write list holds no UPDATE of Item's region copy as installed, though grantedPrivileges says it does."
+			},
 			{
 				file: "packages/engine/src/write/program/insert-only.ts",
 				original:

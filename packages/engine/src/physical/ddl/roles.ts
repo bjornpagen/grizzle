@@ -1218,19 +1218,10 @@ const familyGrants = (
 	})
 ]
 
-/**
- * The RoleGrants of a role's world over `model` (see RoleGrants), each column by its installed identifier: its entries'
- * and its families' grants, then, closed over the chains of owner axes, the copies each owner it updates carries into
- * a family's members (ir/copies.ts CopyHops), which its update writes in the same statement (write/family/copies.ts):
- * SELECT of the owner's group key and carried columns, which the update returns, SELECT of the members' group and
- * copies, which the copy write reaches and compares, and UPDATE of the copies, every member that holds one mutable
- * (laws/model/plan.ts `#ownerCopies`).
- */
-export const roleGrants = (model: LawModel, world: RoleWorld): RoleGrants => {
-	const written = roleWrites(world)
-	const out = new Map<string, Map<TablePrivilege, TableHeld>>()
-	const hold = (relation: string, privilege: TablePrivilege, held: TableHeld): void => {
-		const at = out.getOrInsertComputed(relation, () => new Map())
+/** Folds `g` into `out` (RoleGrants): a table grant holds every column of each of its privileges. */
+const foldInto = (out: Map<string, Map<TablePrivilege, TableHeld>>, g: TableGrant): void => {
+	const at = out.getOrInsertComputed(g.relation, () => new Map())
+	const hold = (privilege: TablePrivilege, held: TableHeld): void => {
 		const was = at.get(privilege)
 		at.set(
 			privilege,
@@ -1241,32 +1232,56 @@ export const roleGrants = (model: LawModel, world: RoleWorld): RoleGrants => {
 					: { kind: "columns", columns: new Set([...was.columns, ...held.columns]) }
 		)
 	}
-	for (const g of [
-		...written.flatMap((w) => entryGrants(model.natives, w)),
-		...familyGrants(model, written, ownerHolds(model, written))
-	]) {
-		switch (g.kind) {
-			case "table":
-				for (const p of g.privileges) {
-					hold(g.relation, p, { kind: "table" })
-				}
-				break
-			case "columns":
-				hold(g.relation, g.privilege, { kind: "columns", columns: new Set(g.columns) })
-				break
-		}
+	switch (g.kind) {
+		case "table":
+			for (const p of g.privileges) {
+				hold(p, { kind: "table" })
+			}
+			return
+		case "columns":
+			hold(g.privilege, { kind: "columns", columns: new Set(g.columns) })
+			return
 	}
-	/** Holds `columns` of `relation` under `privilege`, whether it held any of them not already. */
+}
+
+/** `grants` folded by relation and privilege (`foldInto`). */
+const foldGrants = (
+	grants: ReadonlyArray<TableGrant>
+): Map<string, Map<TablePrivilege, TableHeld>> => {
+	const out = new Map<string, Map<TablePrivilege, TableHeld>>()
+	for (const g of grants) {
+		foldInto(out, g)
+	}
+	return out
+}
+
+/**
+ * The grants a role's `base` grants (its entries' and families') close over along the chains of owner axes: for each
+ * owner it updates, the copies that owner carries into a family's members (ir/copies.ts CopyHops), which its update
+ * writes in the same statement (write/family/copies.ts): SELECT of the owner's group key and carried columns, which the
+ * update returns, SELECT of the members' group and copies, which the copy write reaches and compares, and UPDATE of the
+ * copies, every member that holds one mutable (laws/model/plan.ts `#ownerCopies`). Each column grant names only the
+ * columns `base` and the closure before it do not hold.
+ */
+const copyGrants = (
+	model: LawModel,
+	base: ReadonlyArray<TableGrant>
+): ReadonlyArray<TableGrant> => {
+	const held = foldGrants(base)
+	const added: Array<TableGrant> = []
+	/** Grants `columns` of `relation` under `privilege` where it holds any of them not already, whether it did. */
 	const holdsMore = (
 		relation: string,
-		privilege: TablePrivilege,
+		privilege: ColumnPrivilege,
 		columns: ReadonlyArray<string>
 	): boolean => {
-		const unheld = columns.filter((c) => !holdsColumn(out.get(relation)?.get(privilege), c))
+		const unheld = columns.filter((c) => !holdsColumn(held.get(relation)?.get(privilege), c))
 		if (!isNonEmpty(unheld)) {
 			return false
 		}
-		hold(relation, privilege, { kind: "columns", columns: new Set(unheld) })
+		const grant: TableGrant = { kind: "columns", relation, privilege, columns: unheld }
+		added.push(grant)
+		foldInto(held, grant)
 		return true
 	}
 	for (let grown = true; grown;) {
@@ -1274,7 +1289,7 @@ export const roleGrants = (model: LawModel, world: RoleWorld): RoleGrants => {
 		for (const hops of model.copies.values()) {
 			for (const hop of hops) {
 				const owner = hop.family.owner
-				const updates = out.get(owner.name)?.get("UPDATE")
+				const updates = held.get(owner.name)?.get("UPDATE")
 				if (updates === undefined) {
 					continue
 				}
@@ -1298,7 +1313,41 @@ export const roleGrants = (model: LawModel, world: RoleWorld): RoleGrants => {
 			}
 		}
 	}
-	return out
+	return added
+}
+
+/**
+ * The grants a role's entries (`entryGrants`, each its write plan's, `writePlan`) and families (`familyGrants`) state,
+ * which its copy grants close over (`copyGrants`).
+ */
+const baseGrants = (
+	model: LawModel,
+	written: ReadonlyArray<WrittenEntry>,
+	holds: ReadonlyArray<OwnerHold>
+): ReadonlyArray<TableGrant> => [
+	...written.flatMap((w) => entryGrants(model.natives, w)),
+	...familyGrants(model, written, holds)
+]
+
+/**
+ * Every grant a role's installation states on its base's tables (TableGrant), what its GRANTs print (`addRole`) and its
+ * RoleGrants fold (`roleGrants`): its base grants (`baseGrants`), then their closure over the copies the owners it
+ * updates carry (`copyGrants`).
+ */
+const roleTableGrants = (
+	model: LawModel,
+	written: ReadonlyArray<WrittenEntry>,
+	holds: ReadonlyArray<OwnerHold>
+): ReadonlyArray<TableGrant> => {
+	const base = baseGrants(model, written, holds)
+	return [...base, ...copyGrants(model, base)]
+}
+
+/** The RoleGrants of a role's world over `model` (see RoleGrants), each column by its installed identifier: every grant
+ * its installation states (`roleTableGrants`), folded. */
+export const roleGrants = (model: LawModel, world: RoleWorld): RoleGrants => {
+	const written = roleWrites(world)
+	return foldGrants(roleTableGrants(model, written, ownerHolds(model, written)))
 }
 
 /** The installed identifier of a native column: a field's column, a law column's own. */
@@ -1705,7 +1754,13 @@ const addRole = (
 		})
 	}
 	const holds = ownerHolds(b.model, written)
-	appendAll(grants, familyGrants(b.model, written, holds).map(grantStatement(b, theory)))
+	appendAll(
+		grants,
+		[
+			...familyGrants(b.model, written, holds),
+			...copyGrants(b.model, baseGrants(b.model, written, holds))
+		].map(grantStatement(b, theory))
+	)
 	for (const hold of holds) {
 		const owner = hold.owner.name
 		columnDomains(b, hold.update, use)

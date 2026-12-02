@@ -529,6 +529,21 @@ export const sortedPrivileges = (xs: Iterable<TablePrivilege>): ReadonlyArray<Ta
 	Arr.filter(tablePrivileges, (p) => Arr.some([...xs], (x) => x === p))
 
 /**
+ * Whether a role writes copies into `t`: Item, whose region the family's owner axis copies from a mutable Store a
+ * write-list entry of the role updates the region of; the update writes the stored Items' copies in its own statement
+ * (write/family/copies.ts), reading their group and copy and updating the copy (physical/ddl/roles.ts copyGrants).
+ */
+export const writesCopies = (
+	d: InsertDeclared,
+	mutability: Mutability,
+	t: Written | "Open"
+): boolean =>
+	t === "Item" &&
+	mutability.Store &&
+	d.role.writes.Store !== "none" &&
+	d.role.modes.Store === "write"
+
+/**
  * The rule restated: the table privileges a declared role holds on `t`. On a relation it writes, SELECT and INSERT, by
  * its write list UPDATE and DELETE, and UPDATE where it sets the member's successors (`setsSuccessors`); on the owner of
  * a family whose member it writes and which it does not write whole by its write list, SELECT, and UPDATE where the
@@ -564,6 +579,10 @@ export const rulePrivileges = (
 		if (mutability[t] && (modes[member] === "write" || !mutableIn(mutability, member))) {
 			out.add("UPDATE")
 		}
+	}
+	if (writesCopies(d, mutability, t)) {
+		out.add("SELECT")
+		out.add("UPDATE")
 	}
 	return sortedPrivileges(out)
 }
