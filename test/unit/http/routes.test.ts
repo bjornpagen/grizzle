@@ -29,8 +29,10 @@
  * case every read of which is ordered (oracle/public/generate.ts orderedCaseSketchGen), its login's first role reading
  * each of them paged (served-login.ts pagedLoginGen), and after its drawn probes it calls a paged member's route,
  * naming the route's wire, with a bearer token (routes.fixtures.ts pagedProbesGen), so a paged route is reached through
- * the aim by construction, never left to the tape, whose fixed floor witnesses missed it once bbf0a29d drew a law
- * level's order.
+ * the aim by construction, never left to the tape. A call whose body is no JSON passes every check before the body's:
+ * it names its route's wire, and it holds a bearer token or its role reads no context, which a drawn call of a route
+ * does one time in nine, or two where its role reads none; a witness whose turn aims at it calls, after its drawn probes, any route, naming its wire, with
+ * a bearer token (aimed, `no JSON`). Each aim takes one steered case.
  */
 
 import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
@@ -61,11 +63,10 @@ import {
 	fileRoutes,
 	heartbeatGen,
 	noBearer,
-	noBearerProbesGen,
-	pagedProbesGen,
+	noJson,
 	pagedRoute,
 	probeRequest,
-	probesGen,
+	probingProbesGen,
 	refusedAs,
 	sketchGen
 } from "#test/support/unit/http/routes.fixtures.ts"
@@ -75,14 +76,22 @@ import { testVerify } from "#test/support/worlds.ts"
 /**
  * An HTTP handler's routes are exactly the served members, and every request is answered as one stream of events.
  *
- * Budget: its suite's count before the conversion (unit/http/routes: 60 independent cases and 0 steered, Vitest at
- * grizzle 4ca3036a).
+ * @limitKind derived
+ * @owner test/unit/http/routes.test.ts's property, its search
+ * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
+ * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
+ * @derivation floor 15, a quarter of 60, its suite's count before the conversion (unit/http/routes, Vitest at grizzle
+ *   4ca3036a); steered, one case per aim: each steered case reaches the situation its turn aims at by construction
+ *   (routes.fixtures.ts sketchGen and probingProbesGen), and the runner's turns aim a window's cases at distinct
+ *   pending situations (the toolchain's features.ts Turns), so no aimed situation is pending after as many steered
+ *   cases as there are aims
  */
 export const anHTTPHandlersRoutesAreExactlyTheServedMembersAndEveryRequestIsAnsweredAsOneStreamOfEvents =
 	property.explore(
 		aimed(sketchGen("drawn"), [
 			[noBearer, sketchGen("no bearer")],
-			[pagedRoute, sketchGen("paged")]
+			[pagedRoute, sketchGen("paged")],
+			[noJson, sketchGen("no JSON")]
 		]),
 		{
 			needs: {},
@@ -106,7 +115,6 @@ export const anHTTPHandlersRoutesAreExactlyTheServedMembersAndEveryRequestIsAnsw
 				([sketch, level, probing]) =>
 					Effect.gen(function* () {
 						const schema = drawnSchema(notes.draw(resolveCase(sketch)), level)
-						const aimedAtNoBearer = probing === "no bearer"
 						const shapes =
 							probing === "paged"
 								? notes.draw(pagedLoginGen(schema))
@@ -136,13 +144,7 @@ export const anHTTPHandlersRoutesAreExactlyTheServedMembersAndEveryRequestIsAnsw
 						if (!Arr.isReadonlyArrayNonEmpty(routes)) {
 							return
 						}
-						const probes = notes.draw(
-							aimedAtNoBearer
-								? noBearerProbesGen(routes)
-								: probing === "paged"
-									? pagedProbesGen(routes)
-									: probesGen(routes.length)
-						)
+						const probes = notes.draw(probingProbesGen(probing, routes))
 						yield* Effect.gen(function* () {
 							const handler = yield* httpHandler({
 								logins: [login],
@@ -174,7 +176,7 @@ export const anHTTPHandlersRoutesAreExactlyTheServedMembersAndEveryRequestIsAnsw
 				kind: "specification",
 				name: "the served file's members, their roles' contexts, and the order of a call's checks"
 			},
-			budget: { floor: 15, steered: 0 },
+			budget: { floor: 15, steered: 3 },
 			kept: [],
 			kills: [
 				{

@@ -161,7 +161,7 @@ const probeGen =
 	}
 
 /** Between one and eight probes of a login of `routes` routes. */
-export const probesGen =
+const probesGen =
 	(routes: number): Gen<ReadonlyArray<Probe>> =>
 	(source) =>
 		upTo(source.draw(int(1, 8)), () => source.draw(probeGen(routes)))
@@ -171,12 +171,14 @@ export const noBearer: Feature = "a route called with no bearer token"
 
 export const pagedRoute: Feature = "a paged member's route"
 
+export const noJson: Feature = "a route whose body is no JSON"
+
 /**
- * How a case draws its login and its probes: as drawn; aimed at a call with no bearer token; or aimed at a paged
- * member, its case's every read ordered (generate.ts orderedCaseSketchGen) and its login's first role reading each
- * paged (served-login.ts pagedLoginGen) (see the header).
+ * How a case draws its login and its probes: as drawn; aimed at a call with no bearer token; aimed at a paged member,
+ * its case's every read ordered (generate.ts orderedCaseSketchGen) and its login's first role reading each paged
+ * (served-login.ts pagedLoginGen); or aimed at a call whose body is no JSON (see the header).
  */
-type Probing = "drawn" | "no bearer" | "paged"
+export type Probing = "drawn" | "no bearer" | "paged" | "no JSON"
 
 /** A case's sketch: its schema's, its law level, and how it draws its login and its probes. */
 type Sketch = readonly [CaseSketch, LawLevel, Probing]
@@ -219,15 +221,39 @@ const aimedProbesGen =
  * wire, with no Authorization header, of a route whose role reads a context, drawn among them, where the login serves
  * one.
  */
-export const noBearerProbesGen = (routes: ReadonlyArray<FileRoute>): Gen<ReadonlyArray<Probe>> =>
+const noBearerProbesGen = (routes: ReadonlyArray<FileRoute>): Gen<ReadonlyArray<Probe>> =>
 	aimedProbesGen(routes, (r) => r.readsContext, "none")
 
 /**
  * The probes of a case aimed at a paged member (see the header): its drawn ones, then a call naming its wire, with a
  * bearer token, of a paged member's route, drawn among them, where the login serves one.
  */
-export const pagedProbesGen = (routes: ReadonlyArray<FileRoute>): Gen<ReadonlyArray<Probe>> =>
+const pagedProbesGen = (routes: ReadonlyArray<FileRoute>): Gen<ReadonlyArray<Probe>> =>
 	aimedProbesGen(routes, (r) => r.kind === "paged", "bearer")
+
+/**
+ * The probes of a case aimed at a call whose body is no JSON (see the header): its drawn ones, then a call naming its
+ * wire, with a bearer token, of any route, so every check before the body's passes, and every probe's body is `{`.
+ */
+const noJsonProbesGen = (routes: ReadonlyArray<FileRoute>): Gen<ReadonlyArray<Probe>> =>
+	aimedProbesGen(routes, () => true, "bearer")
+
+/** The probes of a login of `routes` routes under its case's probing: drawn, or its aim's. */
+export const probingProbesGen = (
+	probing: Probing,
+	routes: ReadonlyArray<FileRoute>
+): Gen<ReadonlyArray<Probe>> => {
+	switch (probing) {
+		case "drawn":
+			return probesGen(routes.length)
+		case "no bearer":
+			return noBearerProbesGen(routes)
+		case "paged":
+			return pagedProbesGen(routes)
+		case "no JSON":
+			return noJsonProbesGen(routes)
+	}
+}
 
 /** What every route's request line starts with: its method and the space after it. */
 const routeMethod = "POST "
