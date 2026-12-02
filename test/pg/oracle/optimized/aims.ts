@@ -8,9 +8,13 @@
 import { casesToTarget, RISK_TARGET } from "@bjornpagen/testing/features"
 import { type Aimed, aimed, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
+import { int4Max } from "#compiler/core/canonical.ts"
 import { trusted } from "#compiler/core/trusted.ts"
+import { int4Digits, int4Min } from "#compiler/ir/carriers.ts"
 import { conservativeMeta } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
+import { addBounds, ofRange } from "#compiler/scalar/compute/bounds.ts"
+import { exactType } from "#compiler/scalar/compute/types.ts"
 import { optimizerSituations } from "#test/pg/oracle/optimized/optimizer.fixtures.ts"
 import { perEvaluationRequired } from "#test/pg/oracle/optimized/per-evaluation.fixtures.ts"
 import { strataWitnesses } from "#test/pg/oracle/optimized/strata-witnesses.fixtures.ts"
@@ -443,6 +447,19 @@ const projectedTwice = shaped({
 	}
 })
 
+/**
+ * The type of an integer's sum with an integer: int4pl is exact (scalar/compute/registry.ts), so its result is the exact
+ * integer of the digits two integers' sum bounds, a bigint, never an integer, as the checker types Num.add over them
+ * (scalar/compute/typing.ts resultType).
+ */
+const int4SumType = exactType(
+	"exactInteger",
+	addBounds(
+		ofRange(BigInt(int4Min), BigInt(int4Max), int4Digits),
+		ofRange(BigInt(int4Min), BigInt(int4Max), int4Digits)
+	).digits
+)
+
 /** R0's a plus its b, a computed term (computed term). */
 const computedSum = shaped({
 	relations: [R0],
@@ -453,7 +470,7 @@ const computedSum = shaped({
 				region,
 				[
 					["k", "k"],
-					["s", [q.op("int4pl", [q.col(region, "a"), q.col(region, "b")], int4Type), int4Type]]
+					["s", [q.op("int4pl", [q.col(region, "a"), q.col(region, "b")], int4SumType), int4SumType]]
 				],
 				conservativeMeta
 			)
