@@ -4,7 +4,7 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order } from "effect"
 import { closedId, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import { closed, derived, relation, schema } from "#compiler/public/schema.ts"
+import { closed, derived, relation, schema, unit } from "#compiler/public/schema.ts"
 import { queryOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { changeSetOver as ChangeSet, type ChangeSetValue } from "#compiler/write/changeset/value.ts"
@@ -15,7 +15,10 @@ const EventKind = closed.unordered("EventKind", ["start", "submit", "abandon"])
 /**
  * metis's assign, reduced (its statement 6): each child's sittings with the user that assigned them, the test and its
  * subject; each sitting's grade; the invalidations of a sitting and the reinstatements that lift one; the sitting
- * events, each of a kind, that close one; and the origin the write records beside each sitting it assigns.
+ * events, each of a kind, that close one; and the origin the write records beside each sitting it assigns. A sitting
+ * is keyed by its user first, the unit User, as an application assigning under READ COMMITTED keys it: the write reads
+ * the absence of the user's active sittings of the test and of its subject and grade, which only the user's unit holds
+ * against another call's insert of one.
  */
 export const Assignment = relation(
 	"Assignment",
@@ -26,7 +29,7 @@ export const Assignment = relation(
 		test: int4,
 		subject: int4
 	},
-	["child", "number"]
+	["user", "child", "number"]
 )
 export const AssignmentGrade = relation("AssignmentGrade", { number: int4, gradeRank: int4 }, [
 	"number"
@@ -55,7 +58,7 @@ const base = (name: string) =>
 	schema(
 		name,
 		[EventKind, Assignment, AssignmentGrade, Invalidation, Reinstatement, SittingEvent, Origin],
-		[]
+		[unit("User", { user: int4 })]
 	)
 
 /**
