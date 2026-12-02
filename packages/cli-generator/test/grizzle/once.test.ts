@@ -8,7 +8,7 @@
  * through the CLI against A and through B's handler, in the same order, the CLI's by field flags or by one whole
  * `--body`. The login's members are a set read by an int8 floor, a set read by a refined text, a key, an ordered read
  * paged from either end, from a key or at a position, a read at the call's instant bound to the database's clock, a
- * put whose items carry every carrier the fixture holds, and a deletion of every item.
+ * put whose items carry every carrier the fixture holds, and a deletion of the item at an id.
  *
  * The oracle is B's answer, its events as grizzle's handler frames them:
  *
@@ -120,7 +120,7 @@ type Call =
 	| Readonly<{ program: "ranked"; anchor: Anchor; size: number }>
 	| Readonly<{ program: "past" }>
 	| Readonly<{ program: "put"; items: ReadonlyArray<Item> }>
-	| Readonly<{ program: "clear" }>
+	| Readonly<{ program: "clear"; id: number }>
 
 type Program = Call["program"]
 
@@ -311,8 +311,9 @@ const callGen =
 			case "ranked":
 				return { program, anchor: source.draw(anchorGen(stored)), size: source.draw(int(1, 4)) }
 			case "past":
-			case "clear":
 				return { program }
+			case "clear":
+				return { program, id: source.draw(element(calledIds)) }
 			case "put": {
 				const ids = source.draw(shuffled(calledIds, { min: 1, max: 3 }))
 				return { program, items: Arr.map(ids, (id) => source.draw(putItem(id))) }
@@ -497,7 +498,7 @@ const caseFor =
 			case "a write unchanged":
 				return aimedAt(stored, { program: "put", items: Arr.take(stored, 1) }, by)
 			case "a deletion":
-				return aimedAt(stored, { program: "clear" }, by)
+				return aimedAt(stored, { program: "clear", id: source.draw(element(storedIds)) }, by)
 			case "a write a law refuses":
 				return aimedAt(stored, { program: "put", items: [source.draw(storableItem(0))] }, by)
 			case "an input the server refuses":
@@ -563,8 +564,9 @@ const bodyOf = (call: Call): Json => {
 		case "ranked":
 			return { params: {}, facts: {}, window: { anchor: call.anchor, size: call.size } }
 		case "past":
-		case "clear":
 			return { params: {}, facts: {} }
+		case "clear":
+			return { params: { id: call.id }, facts: {} }
 		case "put":
 			return { params: {}, facts: { put: { Item: call.items } } }
 	}
@@ -578,11 +580,11 @@ const fieldArgs = (call: Call): ReadonlyArray<string> => {
 		case "named":
 			return [`--params.name=${call.name}`]
 		case "item":
+		case "clear":
 			return [`--params.id=${String(call.id)}`]
 		case "ranked":
 			return [`--window.anchor=${jsonText(call.anchor)}`, `--window.size=${String(call.size)}`]
 		case "past":
-		case "clear":
 			return []
 		case "put":
 			return [`--facts.put=${jsonText({ Item: call.items })}`]
@@ -991,7 +993,7 @@ export const grizzleOnce = property.explore(
 								while: (answered) => answered.kind === "error" && answered.error.retry === "safe"
 							}
 						)
-					yield* during("storing the case's items", store(twins, c.stored))
+					yield* during("storing the case's items", store(twins, calledIds, c.stored))
 					if (Option.isSome(c.follow)) {
 						const follow = c.follow.value
 						const write: Call = { program: "put", items: [follow.write] }
@@ -1114,7 +1116,7 @@ export const grizzleOnce = property.explore(
 		kept: [
 			{
 				token: ReplayToken(
-					"packages/cli-generator/test/grizzle/once.test.ts#grizzleOnce:3ffff.1:0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.6.0"
+					"packages/cli-generator/test/grizzle/once.test.ts#grizzleOnce:3ffff.1:0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.6.1.0"
 				),
 				reason:
 					"a clear by body: grizzle's door answered the write's outcome tagged by `_tag`, as its codec writes it, where the OpenAPI document's schema stated `kind`, so the generated CLI refused the outcome as invalidData and exited 5 (census 3, floor seed 0xf210bd4d, case 1); the codec and the schema read the one wireTag (live/events.ts)",

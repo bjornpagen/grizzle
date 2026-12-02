@@ -14,8 +14,8 @@
  * worker ends, A's server stops, each twin's layers close, `grizzle uninstall` drops its roles and its slot, and its
  * database is dropped.
  *
- * Every case the worker runs is given the same twins: each case first stores its own items in both (`store`, every item
- * deleted, then the case's put), so no case reads another's.
+ * Every case the worker runs is given the same twins: each case first stores its own items in both (`store`, the item
+ * at each id a call names deleted, then the case's put), so no case reads another's.
  */
 import { jsonText, type Json } from "@bjornpagen/grizzle-text/utf8"
 import * as gClient from "@bjornpagen/grizzle/client"
@@ -444,11 +444,16 @@ const written = (twins: Twins, twin: Twin, program: string, body: Json) =>
 				: Effect.fail(new Unstored({ text: `${program} answers ${Formatter.format(events)}` }))
 	)
 
-/** Each twin's items replaced by `stored`: every item deleted, then `stored` put. */
-export const store = (twins: Twins, stored: ReadonlyArray<Json>) =>
+/**
+ * Each twin's items replaced by `stored`: the item at each of `ids`, every id a call of the tier names, deleted, each by
+ * the login's deletion at its key, then `stored` put.
+ */
+export const store = (twins: Twins, ids: ReadonlyArray<number>, stored: ReadonlyArray<Json>) =>
 	Effect.forEach([twins.a, twins.b], (twin) =>
 		Effect.andThen(
-			written(twins, twin, "clear", { params: {}, facts: {} }),
+			Effect.forEach(ids, (id) => written(twins, twin, "clear", { params: { id }, facts: {} }), {
+				discard: true
+			}),
 			written(twins, twin, "put", { params: {}, facts: { put: { Item: stored } } })
 		)
 	)
