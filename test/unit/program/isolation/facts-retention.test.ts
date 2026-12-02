@@ -6,25 +6,32 @@
  * it returns. On edullm's qti at hub 74dc1011f, 48 s into certification, 15,452 walks held 601 MB of the heap
  * (perf/perf-phys/qti-cert-holders-tip.md), the extraction of one statement in flight.
  *
- * Oracle: universal, read off the heap: after a member's extraction, with its facts alive and its statements alive, no
- * Walk and no Statement of its extraction is alive (node:v8 queryObjects, after a full collection), each living only
- * while its extraction runs; and no object its facts reach is an object of its statements. A case's own are the Walks
- * and Statements alive after the extraction beyond those alive just before it: both counts follow a full collection,
- * and the extraction between them is synchronous (memberFacts returns its facts, awaiting nothing), so no other code
- * runs between the two counts and the difference is exactly what this extraction left alive. The count is the case's,
- * where it counted every Walk of the worker's process: a worker holds several properties' modules, and two Walks of
- * other work in trunk's worker, not this extraction (measured: 3,000 extractions in one process leave 0), reddened the
- * property at 7adcb4b34 and c2e208938.
+ * Two properties, one for each way an extraction's state could outlive it:
+ * - held by what it returns: the facts reach no Walk, no Statement and no node of the statements, read off the objects
+ *   the facts reach, over extract.test.ts's members (test/unit/program/isolation/extract.fixtures.ts caseGen), one to
+ *   three statements of DML, query CTEs, probes, arbitrations and met rows, at either level;
+ * - held by anything else (a module's state, a cache): no Statement of the extraction is alive after it, read off the
+ *   heap (node:v8 queryObjects, after a full collection), over a box of its own, a member whose one statement reads a
+ *   query CTE (extract.fixtures.ts cteStoredGen, each relation it draws), alone or sent twice. Every Walk holds its
+ *   statement's Statement (extract.ts Walk), so no Statement alive is no Walk alive. A case's own are the Statements
+ *   alive after the extraction beyond those alive just before it: both counts follow a full collection, and the
+ *   extraction between them is synchronous (memberFacts returns its facts, awaiting nothing), so no other code runs
+ *   between the two counts and the difference is exactly what this extraction left alive, where other work in the
+ *   worker may hold its own (two Walks of other work in trunk's worker reddened it at 7adcb4b34 and c2e208938).
  *
- * The box: extract.test.ts's members (test/unit/program/isolation/extract.fixtures.ts caseGen), one to three statements
- * of DML, query CTEs, probes, arbitrations and met rows, at either level.
+ * The heap is read only over the finite box because each read is a full collection, about 240 ms of CPU on this
+ * machine where the extraction it judges takes under one: over extract.test.ts's box, which the rotating stream runs
+ * to its bound, the property ran past fifteen minutes and never returned (lane BORROW-TESTS). The box holds the
+ * members that walk a query CTE's instance, the extraction state the 601 MB was; a holder only some other shape
+ * reaches is caught where that shape joins this box.
  *
- * Features: a member whose statements read a query CTE; a member of several statements.
+ * Features (the drawn property): a member whose statements read a query CTE; a member of several statements.
  */
 
 import { queryObjects } from "node:v8"
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
+import { boolean, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record as Rec } from "effect"
 import { isRecord } from "#compiler/core/record.ts"
@@ -32,17 +39,12 @@ import { memberFacts, Statement, Walk } from "#compiler/program/isolation/extrac
 import {
 	buildStatement,
 	caseGen,
+	cteStoredGen,
 	NAMES,
 	slotFill
 } from "#test/unit/program/isolation/extract.fixtures.ts"
 
 type Situation = "a member whose statements read a query CTE" | "a member of several statements"
-
-/** The Walks and the Statements alive, counted by V8 after a full collection. */
-const alive = () => ({
-	walks: queryObjects(Walk, { format: "count" }),
-	statements: queryObjects(Statement, { format: "count" })
-})
 
 /** Every object `value` reaches through its properties and elements, itself included. */
 const objectsOf = (value: unknown): ReadonlySet<object> => {
@@ -74,8 +76,8 @@ const objectsOf = (value: unknown): ReadonlySet<object> => {
 	return seen
 }
 
-/** A member's facts hold no walk, no statement's extraction state and no node of its statements. */
-export const aMembersFactsHoldNoWalkNoStatementsExtractionStateAndNoNodeOfItsStatements =
+/** A member's facts reach no walk, no statement's extraction state and no node of its statements. */
+export const aMembersFactsReachNoWalkNoStatementsExtractionStateAndNoNodeOfItsStatements =
 	property.explore(caseGen, {
 		needs: {},
 		budget: { floor: 10, steered: 20 },
@@ -86,18 +88,24 @@ export const aMembersFactsHoldNoWalkNoStatementsExtractionStateAndNoNodeOfItsSta
 		check: (_, c: Case<Situation>) => (drawn) =>
 			Effect.sync(() => {
 				const statements = Arr.map(drawn.statements, buildStatement)
-				const before = alive()
 				const facts = memberFacts("member", statements, NAMES, (_s, n) => slotFill(n))
-				const after = alive()
-				assert.equal(after.walks - before.walks, 0, "no walk outlives the extraction")
+				const reached = [...objectsOf(facts)]
 				assert.equal(
-					after.statements - before.statements,
+					Arr.filter(reached, (o) => o instanceof Walk).length,
 					0,
-					"no statement's extraction state outlives it"
+					"the facts reach no walk"
+				)
+				assert.equal(
+					Arr.filter(reached, (o) => o instanceof Statement).length,
+					0,
+					"the facts reach no statement's extraction state"
 				)
 				const nodes = objectsOf(statements)
-				const held = Arr.filter([...objectsOf(facts)], (o) => nodes.has(o))
-				assert.equal(held.length, 0, "the facts hold no node of the member's statements")
+				assert.equal(
+					Arr.filter(reached, (o) => nodes.has(o)).length,
+					0,
+					"the facts hold no node of the member's statements"
+				)
 				if (Arr.some(facts.statements, (s) => s.ctes.length > 0)) {
 					c.note("a member whose statements read a query CTE")
 				}
@@ -107,7 +115,7 @@ export const aMembersFactsHoldNoWalkNoStatementsExtractionStateAndNoNodeOfItsSta
 			}),
 		oracle: {
 			kind: "universal",
-			name: "plain facts: no Walk or Statement alive after an extraction, and the facts share no object with the statements"
+			name: "plain facts: the facts reach no Walk or Statement and share no object with the statements"
 		},
 		kept: [],
 		kills: [
@@ -115,7 +123,56 @@ export const aMembersFactsHoldNoWalkNoStatementsExtractionStateAndNoNodeOfItsSta
 				file: "packages/engine/src/program/isolation/extract.ts",
 				original: "\t\treads: [...reads.map((r) => r.read), ...arbitrations],\n",
 				replacement: "\t\treads: [...reads.map((r) => r.read), ...arbitrations],\n\t\twalk,\n",
-				why: "A statement's facts keep its walk, and through it the statement's extraction state, every walk of its query CTEs and the queries they are keyed by: a Walk outlives the extraction, and the property fails."
+				why: "A statement's facts keep its walk, and through it the statement's extraction state, every walk of its query CTEs and the queries they are keyed by: the facts reach a Walk, and the property fails."
+			},
+			{
+				file: "packages/engine/src/program/isolation/extract.ts",
+				original: "\t\tconst { value, type } = structuredClone({ value: e.value, type: e.type })\n",
+				replacement: "\t\tconst { value, type } = e\n",
+				why: "A constant's binding holds its literal's own value and type objects: an INSERT of VALUES (1) binds W's column to the literal's nodes, and the property fails (red on main since a constant became a KeySource, d0ee5806e)."
 			}
 		]
 	})
+
+/** No Statement of an extraction, and so no Walk, is alive once it returns. */
+export const noStatementOfAnExtractionAndSoNoWalkOutlivesIt = property.exhaust(
+	finite((s) => {
+		const member = s.draw(cteStoredGen)
+		return s.draw(boolean)
+			? { statements: Arr.appendAll(member.statements, member.statements) }
+			: member
+	}),
+	{
+		box: "a member whose one statement reads a query CTE at each relation pair cteStoredGen draws, alone or sent twice",
+		needs: {},
+		situations: [],
+		check: () => (drawn) =>
+			Effect.sync(() => {
+				const statements = Arr.map(drawn.statements, buildStatement)
+				const before = queryObjects(Statement, { format: "count" })
+				const facts = memberFacts("member", statements, NAMES, (_s, n) => slotFill(n))
+				const after = queryObjects(Statement, { format: "count" })
+				assert.equal(after - before, 0, "no statement's extraction state outlives it")
+				assert.equal(
+					facts.statements.length,
+					statements.length,
+					"the facts, alive at the count, of each statement"
+				)
+			}),
+		oracle: {
+			kind: "universal",
+			name: "no Statement alive after an extraction beyond those alive before it, so no Walk"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/program/isolation/extract.ts",
+				original:
+					"\t\t\tconst statement = new Statement(names, (n) => slots(i, n), new Map(settings))\n",
+				replacement:
+					"\t\t\tconst statement = new Statement(names, (n) => slots(i, n), new Map(settings))\n\t\t\t;((globalThis as { held?: Array<Statement> }).held ??= []).push(statement)\n",
+				why: "A module's state keeps each statement's extraction state, as a cache of the walks would: a Statement outlives the extraction, its walks with it, and the property fails."
+			}
+		]
+	}
+)
