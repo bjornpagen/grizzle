@@ -583,7 +583,7 @@ statement it sits in, by its place among the statements a call sends, and the re
 | `borrow`          | a read of rows another call can write, outside every unit, at no whole key of an immutable fact               | read it inside a unit the call borrows, or at a whole declared key of an insert-only relation |
 | `absence`         | a negated or counted read of a relation a role inserts, outside every unit                                   | read it inside a unit the call borrows, or arbitrate a whole declared key               |
 | `gate`            | a write not joined with an immutable fact its statement reads, or a fact first read after a write             | join the write with the fact in one statement                                           |
-| `law`             | a rule a trigger holds reads a row another call can make true unseen                                         | hold it in the unit that holds the rule's rows, or key it to the written row            |
+| `law`             | a rule a trigger holds reads a row another call can make true unseen, joined to the written row at the fields it names, a group no single row both reference holds | declare a unit holding both relations at those fields; where it names none, hold it in the unit that holds the rule's rows, or key it to the written row |
 | `check`           | a foreign key check of a unit's row a role changes, at no key the call borrows                               | write the referencing relation in that unit, keyed by its key                           |
 | `facts`           | a table or function the ChangeSet names that is no relation of the installation                              | name only the installation's relations; where grizzle named it, report the line          |
 

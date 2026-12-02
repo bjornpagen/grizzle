@@ -156,7 +156,8 @@ export interface FaultSite {
  *   whole declared key of it (`mode`);
  * - `gate`: a write of it is not joined with an immutable fact its statement reads, or follows a statement that read
  *   one without a row its call wrote, or comes before a fact the member reads only later (`why`);
- * - `law`: a law a trigger holds over a relation it writes reads another occurrence some role can make true;
+ * - `law`: a law a trigger holds over a relation it writes reads another occurrence some role can make true, joined to
+ *   the written row at `joined` (JoinedField), none where no field of the two is of one class;
  * - `check`: its foreign key check reads a unit's row some role changes at no key it borrows;
  * - `facts`: it reads or writes a relation the installation states no fact of, which no rule can judge;
  * - `range`: it inserts into a relation outside every unit whose primary key holds a range, so no borrow holds the
@@ -176,9 +177,25 @@ export type BorrowFault = FaultSite &
 		| { readonly kind: "borrow"; readonly detail: string }
 		| { readonly kind: "absence"; readonly mode: ReadMode }
 		| { readonly kind: "gate"; readonly why: "unjoined" | "unowned" | "early" }
-		| { readonly kind: "law"; readonly law: string; readonly occurrence: string }
+		| {
+				readonly kind: "law"
+				readonly law: string
+				readonly occurrence: string
+				readonly joined: ReadonlyArray<JoinedField>
+		  }
 		| { readonly kind: "check"; readonly unit: string }
 	)
+
+/**
+ * A field of a law fault's written row (BorrowFault `law`) of one class with a field of the occurrence another call can
+ * make true unseen, in the witness the fault is of: the written relation's field (`field`) and the occurrence's
+ * (`occurrence`). Where the fault names some, the witness joins the two rows at these fields and no single row both
+ * reference holds that group, so only a unit declared over them, holding both relations there, orders their writes.
+ */
+export interface JoinedField {
+	readonly field: string
+	readonly occurrence: string
+}
 
 /** A change member by its place in the installation: its login's name, its role's, and its own, as an error names it. */
 export interface MemberAt {

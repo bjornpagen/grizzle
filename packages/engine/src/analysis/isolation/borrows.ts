@@ -106,6 +106,7 @@ import type {
 	BorrowFault,
 	BorrowLock,
 	FoundKey,
+	JoinedField,
 	KeyField,
 	KeySite,
 	KeySource,
@@ -1303,7 +1304,7 @@ const lawFaults = (
 					.filter((witness) => breaksAt(made, witness, w.relation))
 					.flatMap((witness) => {
 						const occurrences = needsOf(witness)
-						const unheld = new Set<string>()
+						const unheld = new Map<string, Map<string, JoinedField>>()
 						for (const [mine, o] of occurrences.entries()) {
 							if (o.occurrence.relation !== w.relation || !made.has(o.makes)) {
 								continue
@@ -1335,22 +1336,47 @@ const lawFaults = (
 									!held(i) &&
 									exposed(at, occurrences, i)
 								) {
-									unheld.add(other.occurrence.relation)
+									const joined = unheld.getOrInsertComputed(
+										other.occurrence.relation,
+										() => new Map()
+									)
+									for (const j of joinedFields(
+										defined(occurrences[mine], "the written row's occurrence").occurrence,
+										other.occurrence
+									)) {
+										joined.set(`${j.field}\u0000${j.occurrence}`, j)
+									}
 								}
 							}
 						}
-						return [...unheld].map((occurrence): BorrowFault => ({
+						return [...unheld].map(([occurrence, joined]): BorrowFault => ({
 							kind: "law",
 							statement,
 							relation: w.relation,
 							law: law.law,
-							occurrence
+							occurrence,
+							joined: [...joined.values()].toSorted(
+								(a, b) =>
+									compareStrings(a.field, b.field) || compareStrings(a.occurrence, b.occurrence)
+							)
 						}))
 					})
 			)
 		})
 	)
 }
+
+/**
+ * The fields of the written row `written` each of one class with a field of the occurrence `o` (JoinedField): where the
+ * witness joins them, the group of `o`'s rows a write of `written` reads there.
+ */
+const joinedFields = (
+	written: WitnessOccurrence,
+	o: WitnessOccurrence
+): ReadonlyArray<JoinedField> =>
+	[...written.fields].flatMap(([field, c]) =>
+		[...o.fields].flatMap(([occurrence, d]) => (c === d ? [{ field, occurrence }] : []))
+	)
 
 /**
  * Whether the installation holds a row of `member`, a member relation of `family`, only where its owner holds a row at

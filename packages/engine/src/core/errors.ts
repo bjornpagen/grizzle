@@ -1,4 +1,8 @@
-import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	isNonEmpty,
+	mapNonEmpty,
+	type NonEmptyReadonlyArray
+} from "@bjornpagen/grizzle-text/base/nonempty"
 import {
 	type ChangedColumn,
 	type ClaimRule,
@@ -41,7 +45,13 @@ import {
 	type UnwritableCause,
 	unwritableRelationText
 } from "#compiler/core/causes.ts"
-import type { BorrowFault, BorrowLock, MemberAt, OrderEdge } from "#compiler/core/certificate.ts"
+import type {
+	BorrowFault,
+	BorrowLock,
+	JoinedField,
+	MemberAt,
+	OrderEdge
+} from "#compiler/core/certificate.ts"
 import {
 	type FormattedFile,
 	formatKey,
@@ -1069,6 +1079,12 @@ export const prose = (tag: ProseTag, at: SourceLoc, text: string): CompileReason
 const lockText = (lock: BorrowLock): string =>
 	lock.kind === "unit" ? `unit ${lock.unit}` : `the series lock of ${lock.relation}`
 
+/** A law fault's joined fields (core/certificate.ts JoinedField) as `pick` names each, comma-separated. */
+const fieldsText = (
+	joined: NonEmptyReadonlyArray<JoinedField>,
+	pick: (j: JoinedField) => string
+): string => joined.map(pick).join(", ")
+
 /** What one unproven site of a member is (core/certificate.ts BorrowFault), its statement first, and its one fix. */
 const borrowFaultText = (fault: BorrowFault): string => {
 	const at = `statement ${fault.statement + 1}, ${fault.relation}`
@@ -1091,7 +1107,9 @@ const borrowFaultText = (fault: BorrowFault): string => {
 		case "gate":
 			return `${at}: a write ${fault.why === "unjoined" ? "not joined with an immutable fact its statement reads" : fault.why === "unowned" ? "after a statement that read an immutable fact, joined with no row its call wrote" : "before a statement that first reads an immutable fact"}: join the write with the fact in one statement`
 		case "law":
-			return `${at}: the law ${fault.law} reads ${fault.occurrence}, which another call can make true unseen: hold it in the unit that holds the law's rows, or key it to the written row`
+			return isNonEmpty(fault.joined)
+				? `${at}: the law ${fault.law} reads ${fault.occurrence}, which another call can make true unseen, joined to the written row at ${fault.relation}(${fieldsText(fault.joined, (j) => j.field)}) = ${fault.occurrence}(${fieldsText(fault.joined, (j) => j.occurrence)}), a group no single row both reference holds: declare a unit holding ${fault.relation} at (${fieldsText(fault.joined, (j) => j.field)}) and ${fault.occurrence} at (${fieldsText(fault.joined, (j) => j.occurrence)})`
+				: `${at}: the law ${fault.law} reads ${fault.occurrence}, which another call can make true unseen at no field of the written row: hold it in the unit that holds the law's rows, or key it to the written row`
 		case "check":
 			return `${at}: a foreign key check of a row of ${fault.relation}, in unit ${fault.unit}, which a role changes, at referencing fields the call binds to none of its values, so no borrow of the unit holds the row the check reads: bind the referencing fields to the call's parameters, input or context`
 	}
