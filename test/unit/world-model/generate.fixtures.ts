@@ -1,9 +1,7 @@
 /** What the properties of generate.test.ts read: its spaces, models and helpers. */
 
-import { element, type Gen, int } from "@bjornpagen/testing/gen"
-import type { Case, Need } from "@bjornpagen/testing/property"
+import { element, type Gen, int, type Space } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Order, Record } from "effect"
-import { fixtureNeedBudget } from "#test/support/budgets.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import type { CountedFunction } from "#test/support/kernel/coverage.ts"
 import { valueText } from "#test/support/laws/model.ts"
@@ -20,6 +18,7 @@ import { createdIndexes } from "#test/support/worlds/model/session/compiled.ts"
 import { initialState, settle, step } from "#test/support/worlds/model/step.ts"
 import {
 	type Action,
+	type ActionKind,
 	type BaseSpec,
 	type HostState,
 	type InstalledNames,
@@ -118,58 +117,73 @@ export const canonicalAction = (state: ModelState, action: Action): string => {
  * The box the generators are tried over: the docs installation's names, as its base's compilation gives them, and every
  * reality of the box over its host schema.
  */
-export type Box = Readonly<{
+type Box = Readonly<{
 	names: InstalledNames
 	realities: Arr.NonEmptyReadonlyArray<HostState>
 }>
 
+/** The box, built once per process, at the first case its space draws (walks). */
+const boxes = new Map<InstallSpec, Box>()
+
 /**
- * The box, built once per worker, when the worker readies the property (the need's open, outside every case's
- * deadline), never when the module loads: enumerating the box's realities takes seconds (4.8 s on cassowary, against
- * 0.4 s for the docs installation's names), and the runner's parent imports every test module and runs none of its
- * cases. A case draws its reality from them, the first draw of its check, after the steps its space drew.
+ * The box, built at the first case a process draws, never when the module loads: enumerating the box's realities takes
+ * seconds (1.9 s on cassowary for its 2,826 realities, against 0.4 s for the docs installation's names), and the
+ * runner's parent imports every test module and draws none of its cases.
  */
-export const box: Need<Box> = {
-	key: "test/unit/world-model/generate.fixtures.ts box",
-	budget: fixtureNeedBudget,
-	runNeeds: [],
-	open: Effect.sync(() => {
+const theBox = (): Box =>
+	boxes.getOrInsertComputed(docsInstall, () => {
 		const docs = initialState(docsInstall, baseNames(docsBase), new Map())
-		return Effect.succeed({
+		return {
 			names: docs.names,
 			realities: knownNonEmpty(
 				enumerateRealities(docsBase, docs.host, defaultScope),
 				"the box's realities"
 			)
-		})
+		}
 	})
-}
 
 /** How many steps a case takes from the reality it draws. */
-export const stepsGen: Gen<number> = int(0, 3)
+const stepsGen: Gen<number> = int(0, 3)
+
+/** A state a case reaches, and the kinds of the steps it took to it, its walk as a case prints. */
+export type Walk = Readonly<{ state: ModelState; taken: ReadonlyArray<ActionKind> }>
 
 /**
- * The state a case reaches: the docs installation over a reality of the box it draws, then `steps` steps, each of a
- * kind the box offers in the state, an action of that kind and an outcome of it, each drawn, ending early in a state
- * the box offers nothing in.
+ * The states the properties are tried in: the docs installation over a reality of the box, then up to three steps,
+ * each of a kind the box offers in the state, an action of that kind and an outcome of it, each drawn, ending early in
+ * a state the box offers nothing in. Every draw is the space's, so the space is the whole of what a case is: thousands
+ * of walks (2,826 realities before any step), each step's choices read off the state it reached.
  */
-export const walkedState = (draw: Case<string>["draw"], at: Box, steps: number): ModelState => {
-	let state = initialState(docsInstall, at.names, draw(element(at.realities)))
-	for (let taken = 0; taken < steps; taken += 1) {
+export const walks: Space<Walk> = (source) => {
+	const steps = source.draw(stepsGen)
+	const at = theBox()
+	let state = initialState(docsInstall, at.names, source.draw(element(at.realities)))
+	const taken: Array<ActionKind> = []
+	for (let walked = 0; walked < steps; walked += 1) {
 		const offered = enumerateActions(state, defaultScope)
 		const [firstKind, ...moreKinds] = [...new Set(Arr.map(offered, (x) => x.kind))]
 		if (firstKind === undefined) {
 			break
 		}
-		const kind = draw(element([firstKind, ...moreKinds]))
+		const kind = source.draw(element([firstKind, ...moreKinds]))
 		const ofKind = knownNonEmpty(
 			Arr.filter(offered, (x) => x.kind === kind),
 			"the box's actions of a kind"
 		)
-		state = settle(draw(element(step(state, draw(element(ofKind))))), installedNames).next
+		state = settle(
+			source.draw(element(step(state, source.draw(element(ofKind))))),
+			installedNames
+		).next
+		taken.push(kind)
 	}
-	return state
+	return { state, taken }
 }
+
+/** How a walk prints: the kinds of its steps. */
+export const showWalk = (walk: Walk): string =>
+	walk.taken.length === 0
+		? "a reality of the box"
+		: `a reality of the box, then ${Arr.join(walk.taken, ", ")}`
 
 /** What a state's migrations reach: an installation of the box, a roster's migration and a new law's. */
 export type MigrationFeature =

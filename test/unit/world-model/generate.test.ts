@@ -11,7 +11,6 @@
  */
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { serial } from "#test/support/worlds/drive/index.ts"
@@ -26,26 +25,28 @@ import { actionKinds } from "#test/support/worlds/generate/weights.ts"
 import { createdIndexes } from "#test/support/worlds/model/session/compiled.ts"
 import type { ActionKind } from "#test/support/worlds/model/types.ts"
 import {
-	box,
 	canonicalAction,
 	draftsReading,
 	type MigrationFeature,
 	migrationFeature,
 	migrationsOf,
-	stepsGen,
-	walkedState
+	showWalk,
+	walks
 } from "#test/unit/world-model/generate.fixtures.ts"
 
 /**
  * The worlds generators enumerate a finite box, duplicate-free up to renaming, covering every action kind the state
  * offers.
  *
- * Its kept case is an arm with attachments, the case a kill's mutant failed on, shrunk.
+ * Budget: its suite's count before its exhaustion (unit/world-model/generate-box: 24 independent cases and 0 steered,
+ * Vitest at grizzle 4ca3036a); the walks are thousands (walks), so a sample of them is the property. Its six fixed
+ * witnesses reach no arm with attachments, so that case is kept (its kept token, found by the kill's mutant at the
+ * runner's budget and shrunk).
  */
 export const theWorldsGeneratorsEnumerateAFiniteBoxDuplicateFreeUpToRenamingCoveringEveryActionKindTheStateOffers =
-	property.exhaust(finite(stepsGen), {
-		box: "each number of steps a case takes from the reality it draws",
-		needs: { box },
+	property.explore(walks, {
+		needs: {},
+		show: showWalk,
 		situations: [
 			"kind open-db",
 			"kind direct-begin",
@@ -54,9 +55,9 @@ export const theWorldsGeneratorsEnumerateAFiniteBoxDuplicateFreeUpToRenamingCove
 			"kind drift",
 			"kind wild"
 		] satisfies ReadonlyArray<Reached<`kind ${ActionKind}`>>,
-		check: (resources, c: Case<`kind ${ActionKind}`>) => (steps) =>
-			Effect.map(resources.box, (at) => {
-				const state = walkedState(c.draw, at, steps)
+		check: (_resources, c: Case<`kind ${ActionKind}`>) => (walk) =>
+			Effect.sync(() => {
+				const state = walk.state
 				const actions = enumerateActions(state, defaultScope)
 				const keys = Arr.map(actions, (x) => canonicalAction(state, x))
 				assert.equal(
@@ -81,6 +82,7 @@ export const theWorldsGeneratorsEnumerateAFiniteBoxDuplicateFreeUpToRenamingCove
 			kind: "specification",
 			name: "the box's canonical form up to renaming, the offered kinds and the serial rule"
 		},
+		budget: { floor: 6, steered: 0 },
 		kept: [
 			{
 				token: ReplayToken(
@@ -110,25 +112,24 @@ export const theWorldsGeneratorsEnumerateAFiniteBoxDuplicateFreeUpToRenamingCove
  * them again and each was drafted again: privileges' floor case 1 enumerated its migrations 77 times and drafted 18
  * installations 138 times, past its case's CPU.
  *
- * Property: from every reality of the box, after drawn steps (walkedState), two enumerations of the state's migrations
+ * Property: from every reality of the box, after drawn steps (walks), two enumerations of the state's migrations
  * offer one installation at each place, and once what grizzle compiles of the box's installations is read (the indexes
  * each creates, model/session/compiled.ts createdIndexes), reading it again, as a second enumeration offers them,
  * drafts none (draftsReading, V8's call counts of the model's draft). Oracle: the
  * specification, one object and one draft an installation.
  */
 export const aStatesMigrationsAreTheSameInstallationsAtEveryEnumerationAndEachIsDraftedOnce =
-	property.exhaust(finite(stepsGen), {
-		box: "each number of steps a case takes from the reality it draws",
-		needs: { box },
+	property.explore(walks, {
+		needs: {},
+		show: showWalk,
 		situations: [
 			"an installation of the box",
 			"a roster migration",
 			"a law migration"
 		] satisfies ReadonlyArray<Reached<MigrationFeature>>,
-		check: (resources, c: Case<MigrationFeature>) => (steps) =>
+		check: (_resources, c: Case<MigrationFeature>) => (walk) =>
 			Effect.gen(function* () {
-				const at = yield* resources.box
-				const state = walkedState(c.draw, at, steps)
+				const state = walk.state
 				const first = migrationsOf(enumerateKind(state, "migrate", defaultScope))
 				const second = migrationsOf(enumerateKind(state, "migrate", defaultScope))
 				assert.equal(second.length, first.length, "two enumerations offer as many migrations")
