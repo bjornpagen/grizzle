@@ -14,6 +14,8 @@ import { strictReader } from "#test/support/kernel/strict.ts"
 
 /** A stored relation's field that holds a closed id, spelled and read by its roster's codes under the installation's. */
 export interface ClosedField {
+	/** A live handle as the text its column stores: its code's digits. */
+	readonly code: (handle: string) => string
 	/** A live handle as the literal its column stores: its code's digits, quoted, so the literal takes the column's domain. */
 	readonly literal: (handle: string) => string
 	/**
@@ -30,8 +32,10 @@ const closedFieldOf = (
 ): ClosedField => {
 	const codec = codecOf(installation.names.codes, defined(rosterOf(type), "a closed id's roster"))
 	const read = strictReader(type, installation.names.codes)
+	const code = (handle: string): string => String(codeOf(codec, handle))
 	return {
-		literal: (handle) => quoteString(String(codeOf(codec, handle))),
+		code,
+		literal: (handle) => quoteString(code(handle)),
 		handle: (text) => {
 			const handle = read(text)
 			if (Result.isFailure(handle) || typeof handle.success !== "string") {

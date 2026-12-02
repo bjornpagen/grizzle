@@ -23,6 +23,7 @@ import { type Generated } from "#test/support/install-migrate.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { familyStoredOf } from "#test/support/pg/fin/family.ts"
 import { openActors } from "#test/support/schedules/actors.ts"
+import { directBorrow } from "#test/support/schedules/borrow.ts"
 import { untilAnswered } from "#test/support/schedules/grizzle.ts"
 import {
 	allowed,
@@ -74,9 +75,6 @@ const contended = (name: string) => {
 	}
 }
 
-/** The one TransientFailure reason a concurrent append to the group may meet: a deadlock with the other's row locks. */
-const deadlock: TransientTag = "Deadlock"
-
 /** The direct writer's member and the grizzle writer's. */
 const DIRECT = 10
 const GRIZZLE = 11
@@ -86,7 +84,7 @@ export const contendedRig = rigTemplate(import.meta, "fin contention", contended
 
 /**
  * Every interleaving of the direct writer's append and the grizzle writer's over the case's clone of the rig (`taken`),
- * each held to the interleaving model; some block, some refuse the grizzle write and run it again, and some commit both.
+ * each held to the interleaving model; some block one writer on the other's borrow of owner 0.
  */
 export const contentionCase = (taken: SubstrateCase<Generated>) =>
 	Effect.gen(function* () {
@@ -112,6 +110,22 @@ export const contentionCase = (taken: SubstrateCase<Generated>) =>
 			(db) => writeAnswerOf(db.workload.noop.once({ params: {}, facts: {} }))
 		)
 		const direct = yield* openActors(s, { direct: { kind: "raw", as: rig.direct } })
+		/**
+		 * The direct writer's borrow, its first statement (schedules/borrow.ts directBorrow): Owner's unit at owner 0,
+		 * which the count update writes and the member insert writes at its group, exclusively, as the grizzle append
+		 * borrows it.
+		 */
+		const row = (relation: string, values: Readonly<Record<string, string>>) => ({
+			relation,
+			text: (field: string) => defined(values[field], `${relation}.${field}`)
+		})
+		const borrow = defined(
+			directBorrow(rig.installed, [
+				row("Owner", { id: "0" }),
+				row("Member", { member: String(DIRECT), g: "0" })
+			]),
+			"the direct append's borrow of Owner's unit"
+		)
 		/** The grizzle write's refusals and answer in the current run, set by its move. */
 		let ran:
 			| Result.Result<
@@ -126,6 +140,7 @@ export const contentionCase = (taken: SubstrateCase<Generated>) =>
 				session: "direct",
 				steps: Arr.map(
 					[
+						borrow,
 						`SELECT ${n} FROM ${owner} WHERE ${id} = 0`,
 						`UPDATE ${owner} SET ${n} = ${n} + 1 WHERE ${id} = 0`,
 						`UPDATE ${member} SET ${next} = ${at} + 1 WHERE ${g} = 0 AND ${at} = (SELECT ${n} - 2 FROM ${owner} WHERE ${id} = 0)`,
@@ -177,10 +192,6 @@ export const contentionCase = (taken: SubstrateCase<Generated>) =>
 				`INSERT INTO ${member} (${m}, ${g}, ${at}, ${next}) VALUES (0, 0, 0, 0)`
 			])
 		).pipe(Effect.orDie)
-		/** Runs in which the grizzle write was refused by a TransientFailure and ran again. */
-		let retried = 0
-		/** Runs in which both writers committed. */
-		let bothCommitted = 0
 		const judge = (run: Interleaving): Judgment => {
 			if (ran === undefined) {
 				return refusedJudgment("the grizzle write made no move")
@@ -189,35 +200,18 @@ export const contentionCase = (taken: SubstrateCase<Generated>) =>
 				return refusedJudgment(`the grizzle write failed: ${ran.failure}`)
 			}
 			const { refused, answer } = ran.success
-			if (answer !== "accepted") {
+			if (answer !== "accepted" || Arr.isReadonlyArrayNonEmpty(refused)) {
 				return refusedJudgment(
-					`the grizzle write answered ${answer} after refusals [${Arr.join(refused, ", ")}], where its append is lawful in either order`
+					`the grizzle write answered ${answer} after refusals [${Arr.join(refused, ", ")}], where its append is lawful in either order and its borrow of owner 0 waits for the direct writer's`
 				)
-			}
-			const other = Arr.filter(refused, (r) => r !== deadlock)
-			if (Arr.isReadonlyArrayNonEmpty(other)) {
-				return refusedJudgment(
-					`the grizzle write was refused by ${Arr.join(other, ", ")}, where only a deadlock meets a concurrent append`
-				)
-			}
-			if (refused.length > 0) {
-				retried += 1
 			}
 			const result = defined(run.results["direct"], "the direct writer's result")
-			const range = (w: string) => defined(run.ranges[w], `${w}'s range`)
-			const [d, a] = [range("direct"), range("app")]
 			if (result._tag === "Failed") {
-				const overlapping = d.start < a.end && a.start < d.end
-				if (
-					result.failure._tag !== "PgError" ||
-					result.failure.fields.code !== "40P01" ||
-					!overlapping
-				) {
-					return refusedJudgment(
-						`the direct writer failed with ${describeStepOutcome(result.failure)}, where only a deadlock's 40P01 beside the grizzle write is allowed`
-					)
-				}
-			} else if (result._tag !== "Committed") {
+				return refusedJudgment(
+					`the direct writer failed with ${describeStepOutcome(result.failure)}, where its borrow of owner 0 orders it with the grizzle write`
+				)
+			}
+			if (result._tag !== "Committed") {
 				return refusedJudgment(`the direct writer ended ${result._tag}`)
 			}
 			if (run.state._tag !== "Read") {
@@ -228,9 +222,6 @@ export const contentionCase = (taken: SubstrateCase<Generated>) =>
 				return refusedJudgment(
 					`the committed state breaks the families theorem: ${Formatter.format(read.failure)}`
 				)
-			}
-			if (Arr.contains(run.commits, "direct") && Arr.contains(run.commits, "app")) {
-				bothCommitted += 1
 			}
 			const want = [0, ...Arr.map(run.commits, (w) => (w === "direct" ? DIRECT : GRIZZLE))]
 			const got = Arr.flatMap(read.success, (f) => (f.owner === 0 ? f.members : []))
@@ -257,14 +248,6 @@ export const contentionCase = (taken: SubstrateCase<Generated>) =>
 		)
 		assert.ok(
 			report.blocked > 0,
-			`of ${report.interleavings} interleavings none blocked on the owner's row`
-		)
-		assert.ok(
-			retried > 0,
-			`of ${report.interleavings} interleavings none refused the grizzle write and ran it again`
-		)
-		assert.ok(
-			bothCommitted > 0,
-			`of ${report.interleavings} interleavings none committed both writers`
+			`of ${report.interleavings} interleavings none blocked on the owner's borrow`
 		)
 	})

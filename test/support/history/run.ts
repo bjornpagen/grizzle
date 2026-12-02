@@ -23,6 +23,7 @@ import { type Immediacy } from "#test/support/history/model.ts"
 import type { Names } from "#test/support/kernel/naming.ts"
 import { type Domains, unorderableCycle } from "#test/support/laws/support.ts"
 import type { SqlError } from "#test/support/pg.ts"
+import { type DirectRow, directBorrow } from "#test/support/schedules/borrow.ts"
 import { untilApplied } from "#test/support/schedules/grizzle.ts"
 
 import {
@@ -146,10 +147,62 @@ const insertSql = (env: HistoryEnv, relation: string, facts: ReadonlyArray<HostF
 	)}`
 
 /**
- * A direct writer's statements for `ops`, each with the relation it writes: every deletion, then every insertion and
- * put, in order.
+ * One statement of a direct writer's transaction and the relations it reads or writes: its borrow (schedules/borrow.ts
+ * directBorrow), over every relation it writes, or a write of one relation.
+ */
+export interface DirectStep {
+	readonly kind: "borrow" | "write"
+	readonly sql: string
+	readonly relations: ReadonlyArray<string>
+}
+
+/** A host value as its column's text: a closed id's code's, a range's as PostgreSQL spells it, any other as itself. */
+const textOf = (closed: ClosedField | undefined, x: HostValue): string => {
+	if (isRange(x)) {
+		return `[${x.start},${x.end})`
+	}
+	return typeof x === "string" && closed !== undefined ? closed.code(x) : String(x)
+}
+
+/**
+ * A direct writer's statements for `ops`: first its borrow of every unit a served write of its rows would hold
+ * (schedules/borrow.ts directBorrow), where any unit holds one, so it orders itself with every grizzle writer's borrows
+ * as a served write does; then every deletion, then every insertion and put, in order.
  */
 export const writeSteps = (
+	env: HistoryEnv,
+	ops: ReadonlyArray<HostOp>
+): ReadonlyArray<DirectStep> => {
+	const borrow = directBorrow(
+		env.rig.installed,
+		Arr.flatMap(ops, (o) =>
+			Arr.map(o.facts, (fact): DirectRow => ({
+				relation: o.relation,
+				text: (field) =>
+					textOf(
+						closedOf(env, o.relation, field),
+						defined(fact[field], `${o.relation} fact without ${field}`)
+					)
+			}))
+		)
+	)
+	const borrowed: ReadonlyArray<DirectStep> =
+		borrow === undefined
+			? []
+			: [{ kind: "borrow", sql: borrow, relations: Arr.dedupe(Arr.map(ops, (o) => o.relation)) }]
+	return [
+		...borrowed,
+		...Arr.map(writeStatements(env, ops), (w): DirectStep => ({
+			kind: "write",
+			sql: w.sql,
+			relations: [w.relation]
+		}))
+	]
+}
+
+/** A direct writer's writes of `ops`, each with the relation it writes: every deletion, then every insertion and put, in
+ * order. */
+const writeStatements = (
 	env: HistoryEnv,
 	ops: ReadonlyArray<HostOp>
 ): ReadonlyArray<{ readonly sql: string; readonly relation: string }> => {

@@ -201,9 +201,15 @@ const ownerPlace = (at: BorrowInstallation, family: FamilyGroup): ReadonlyArray<
 		: []
 }
 
-/** The units a write of `relation` holds at the written row's fields: its own unit's place, and each owner's
- * (ownerPlaces). */
-const writtenPlaces = (at: BorrowInstallation, relation: string): ReadonlyArray<UnitPlace> => {
+/**
+ * The units a write of `relation`'s rows holds exclusively at the written row's fields, a served call's and a direct
+ * writer's that orders itself with them alike: its own unit's place, each owner's (ownerPlaces) and each group's
+ * (groupPlaces).
+ */
+export const writtenPlaces = (
+	at: BorrowInstallation,
+	relation: string
+): ReadonlyArray<UnitPlace> => {
 	const own = at.units.get(relation)
 	return [
 		...(own === undefined ? [] : [own]),

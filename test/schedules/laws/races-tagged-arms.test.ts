@@ -5,4 +5,4 @@
 import { raceSuite } from "#test/schedules/laws/races.ts"
 import { taggedArmsHistory } from "#test/support/history/families.ts"
 
-export const taggedArmsRaces = raceSuite(import.meta, taggedArmsHistory, [])
+export const taggedArmsRaces = raceSuite(import.meta, taggedArmsHistory, [], [])

@@ -15,7 +15,7 @@ import { defined } from "@bjornpagen/testing/assert"
 import type { Situations } from "@bjornpagen/testing/features"
 import { array, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import { pctSchedule } from "@bjornpagen/testing/interleave"
-import { type Case, type Kill, property } from "@bjornpagen/testing/property"
+import { type Case, type Kept, type Kill, property } from "@bjornpagen/testing/property"
 import { fullSwarm, type Swarm, swarm, swarmChoice } from "@bjornpagen/testing/swarm"
 import { Array as Arr, Option, String as Str } from "effect"
 import { Effect, Record } from "effect"
@@ -60,7 +60,7 @@ import {
 	stepFeatures
 } from "#test/support/laws/support.ts"
 
-import { type HistoryEnv, immediacyGen } from "#test/support/history/run.ts"
+import { type HistoryEnv, immediacyGen, writeSteps } from "#test/support/history/run.ts"
 import { elementAt, nonEmptyList } from "#test/support/oracle/pick.ts"
 import { CaseFailed } from "#test/support/oracle/write/harness.ts"
 import { pickFrom, pickGen, pickOf, pickRange } from "#test/support/pick.ts"
@@ -1282,13 +1282,15 @@ const situationsOf = (mode: Mode): Arr.NonEmptyReadonlyArray<RaceFeature> =>
 	mode === "mutable" ? situations : closedSituations
 
 /**
- * Whether another session's move was issued between a replacing session's first move, its first replacement's
- * deletion (directOps), finishing and its next move's issue.
+ * Whether another session's move was issued between a replacing session's first write, its first replacement's
+ * deletion (directOps), the step after its borrow (history/run.ts writeSteps), finishing and its next move's issue;
+ * `replacing` holds each replacing session's deletion's step.
  */
-const insideReplacement = (i: Interleaving, replacing: ReadonlySet<string>): boolean =>
-	Arr.some([...replacing], (session) => {
+const insideReplacement = (i: Interleaving, replacing: ReadonlyMap<string, number>): boolean =>
+	Arr.some([...replacing], ([session, at]) => {
 		const own = Arr.filter(i.moves, (m) => m.session === session)
-		const [deletion, next] = own
+		const deletion = Arr.findFirst(own, (m) => m.step === at).pipe(Option.getOrUndefined)
+		const next = Arr.findFirst(own, (m) => m.step === at + 1).pipe(Option.getOrUndefined)
 		if (deletion === undefined || next === undefined || deletion.result._tag !== "Finished") {
 			return false
 		}
@@ -1336,6 +1338,21 @@ const runRace = <P>(
 		c.note(
 			`mix: ${txnMix(defined(one, "a race's first transaction"))} vs ${txnMix(defined(other, "a race's second transaction"))}`
 		)
+		/** Each replacing session's deletion's step: its first write, after its borrow. */
+		const replacing = new Map(
+			Arr.flatMap(race.txns, (x) =>
+				x.kind === "direct" && race.replacing.has(x.session)
+					? [
+							[
+								x.session,
+								Arr.findFirstIndex(writeSteps(env, x.ops), (w) => w.kind === "write").pipe(
+									Option.getOrThrow
+								)
+							] as const
+						]
+					: []
+			)
+		)
 		const spec = yield* lawExploration(
 			env,
 			`a race on ${race.law}`,
@@ -1353,7 +1370,7 @@ const runRace = <P>(
 				) {
 					c.note("deadlock beside a runnable session")
 				}
-				if (insideReplacement(i, race.replacing)) {
+				if (insideReplacement(i, replacing)) {
 					c.note("inside a replacement's window")
 				}
 				for (const r of history.recorded) {
@@ -1459,6 +1476,7 @@ const modeRaces = <P>(h: HistoryFamily<P>, population: Population<P>) => {
 export const raceSuite = <P>(
 	declaredIn: ImportMeta,
 	h: HistoryFamily<P>,
+	kept: ReadonlyArray<Kept>,
 	kills: ReadonlyArray<Kill>
 ) => {
 	const populations = Arr.map(populationsOf(h.family), (population) => modeRaces(h, population))
@@ -1520,7 +1538,7 @@ export const raceSuite = <P>(
 			name: "the host model of the family's laws, as a serial reference of every interleaving"
 		},
 		budget: { floor: Math.ceil((2 * runsPerTest) / 4), steered: 8 * runsPerTest },
-		kept: [],
+		kept,
 		kills
 	})
 }

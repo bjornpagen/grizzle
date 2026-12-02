@@ -354,7 +354,7 @@ export const regroupedChanges = <
  * another member's compile.
  */
 export const installedBorrows = (
-	artifacts: SchemaArtifacts,
+	artifacts: Pick<SchemaArtifacts, "laws">,
 	writes: ReadonlyArray<InstalledWrite>
 ): BorrowInstallation => {
 	const owned = artifacts.laws.owned

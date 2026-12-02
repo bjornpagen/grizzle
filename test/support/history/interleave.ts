@@ -148,7 +148,7 @@ const txnsOf = (
 					begin: beginReadCommittedAction,
 					steps: [
 						...Arr.map(writeSteps(env, t.ops), (w) =>
-							interleaveStep(w.sql, reach(env.host, [w.relation]))
+							interleaveStep(w.sql, reach(env.host, w.relations))
 						),
 						...Arr.map(immediateSql(t.immediate), (sql) =>
 							interleaveStep(
@@ -277,7 +277,7 @@ const historyOf = (
  * Interleavings of law-family transactions, judged by the history oracle.
  *
  * A test names transactions as host operations, each on a writer: a psql direct writer, whose steps are its statements
- * (writeSteps) and its COMMIT in one READ COMMITTED transaction; or a grizzle writer, whose one step is the db.apply of
+ * (writeSteps), its borrow of the units its rows sit in first, and its COMMIT in one READ COMMITTED transaction; or a grizzle writer, whose one step is the db.apply of
  * their ChangeSet. One writer's transactions run in order on one connection, each starting once the
  * one before it finished. The explorer runs them in the orders its strategy chooses, from the initial state each time,
  * and each interleaving is a history: its committed state is read back and checked as a generated history's is, so the
