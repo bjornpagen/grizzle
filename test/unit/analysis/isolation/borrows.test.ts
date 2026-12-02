@@ -64,12 +64,14 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 			"a write not joined with a fact its statement reads": gateGen,
 			"a write before a fact read only later": gateGen,
 			"a foreign key check of a row its write's unit holds": checkGen,
-			"a crossed foreign key check from a row its write's unit holds at another key, borrowed shared": checkGen,
+			"a crossed foreign key check from a row its write's unit holds at another key, borrowed shared":
+				checkGen,
 			"a law's occurrence only a whole rule's unit holds": lawGen,
 			"a law's occurrence in an open unit a present row shows at its key": shownGen,
 			"an arbitration a unique check decides across units": acrossGen,
 			"a point read of a row an earlier statement's arbitration fixed": arbitratedGen,
-			"a point read at a key an arbitration of a statement inserting nothing there read": arbitratedGen,
+			"a point read at a key an arbitration of a statement inserting nothing there read":
+				arbitratedGen,
 			"a sealed unit's row a write outside it reads at its own field's key": sealedGen,
 			"a write after a fact, joined with a carrier a gated fill filled": carriedGen,
 			"a write after a fact, through a carrier its fill filled apart from it": carriedGen,

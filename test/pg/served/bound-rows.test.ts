@@ -46,7 +46,6 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
  * relation it reads and writes sits under (write/borrow/statement.ts). */
 const borrowStatements = 1
 
-
 /** The open visits of the child's own sittings: no suspension of the visit and no end of its sitting holds. */
 const openOf = (c: BoundCase) =>
 	Arr.filter(
