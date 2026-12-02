@@ -2623,7 +2623,9 @@ export class Walk<Top extends Arrival> {
 
 	/**
 	 * A CTE read where a source names it: a query CTE's rows, through this body's use of the instance its arrival here
-	 * keys (Statement.instance); none for the call's own rows.
+	 * keys (Statement.instance), or, in the walk of a query CTE's query, of the place among the query CTEs that walk
+	 * reads (Statement.nested), wherever in it the source stands, so every use of a query CTE's walk names a place each
+	 * instance of it resolves; none for the call's own rows.
 	 */
 	#cteRead(name: string, c: Context<Top>): ReadonlyArray<CoreSource> {
 		const ref = c.ctes.get(name)
@@ -2633,8 +2635,12 @@ export class Walk<Top extends Arrival> {
 		if (ref.kind !== "query") {
 			return []
 		}
+		const feeds = this.#feeds()
 		this.uses.push({
-			cte: this.#statement.instance(name, ref, c.polarity, c.counted, this.#feeds()),
+			cte:
+				this.#arrival === "site" || feeds === "site"
+					? this.#statement.nested(name, ref, c.polarity, c.counted, feeds)
+					: this.#statement.instance(name, ref, c.polarity, c.counted, feeds),
 			probes: c.probes,
 			core: siteCore(c.core),
 			at: this.found.length
@@ -2727,14 +2733,17 @@ type InstanceKey = readonly [QueryCte, Polarity, boolean, ...ReadonlyArray<numbe
 
 /**
  * A query CTE the walk of another's query reads, as that walk records it: the CTE a source names, by its name, at the
- * source's polarity and count, whose instance each instance of the reader resolves for the writes its own site feeds
- * (Statement.instance).
+ * source's polarity and count, and the writes and fills the source's rows feed there (`feeds`): the site's, the writes
+ * the site that reads an instance of the reader feeds, or the fills of a core of the reader's own (Walk #core), which
+ * feed them whatever site reads it. Each instance of the reader resolves its instance for those writes
+ * (Statement.instance, Statement.nested).
  */
 interface Nested {
 	readonly name: string
 	readonly cte: QueryCte
 	readonly polarity: Polarity
 	readonly counted: boolean
+	readonly feeds: Feeds
 }
 
 /**
@@ -2750,8 +2759,9 @@ interface Template {
 
 /**
  * An instance of a query CTE: its walk (Template), the writes the site that reads it feeds (`arrival`), where its walk
- * recorded the site's, the instance of each query CTE its walk reads, by its place among them, for those writes, and
- * the query it walks, by the number the statement gives each of its query CTEs (Statement.instance).
+ * recorded the site's, the instance of each query CTE its walk reads, by its place among them, for the writes its
+ * source there feeds (Nested `feeds`), and the query it walks, by the number the statement gives each of its query CTEs
+ * (Statement.instance).
  */
 interface Instance {
 	readonly template: Template
@@ -2961,28 +2971,17 @@ export class Statement {
 
 	/**
 	 * The place of the instance of the query CTE `cte`, which a source names `name`, read at `polarity`, counted or not,
-	 * where the site feeds `feeds`: found by its key (InstanceKey), or made from its walk (Template) after the instance
-	 * of each query CTE that walk reads, for the same writes, as a walk of its query would have made them, in its order.
-	 * Read from the walk of another query CTE's query (`feeds` the site's), it is the place among the query CTEs that
-	 * walk reads, which each instance of it resolves, its own walk walked there, where a walk of the reader would have
-	 * walked it.
+	 * where the source's rows feed the writes `feeds`: found by its key (InstanceKey), or made from its walk (Template)
+	 * after the instance of each query CTE that walk reads, for the writes its source there feeds (Nested `feeds`), as a
+	 * walk of its query would have made them, in its order.
 	 */
 	instance(
 		name: string,
 		cte: QueryCte,
 		polarity: Polarity,
 		counted: boolean,
-		feeds: Feeds
+		feeds: ReadonlyArray<number>
 	): number {
-		if (feeds === "site") {
-			const reading = this.#reading.at(-1)
-			if (reading === undefined) {
-				defect("a site feeds the site's writes only in a query CTE's walk")
-			}
-			this.#template(name, cte, polarity, counted)
-			reading.push({ name, cte, polarity, counted })
-			return reading.length - 1
-		}
 		const key: InstanceKey = [cte, polarity, counted, ...feeds]
 		const known = this.#keyed.get(key)
 		if (known !== undefined) {
@@ -2990,13 +2989,29 @@ export class Statement {
 		}
 		const template = this.#template(name, cte, polarity, counted)
 		const nested = template.nested.map((n) =>
-			this.instance(n.name, n.cte, n.polarity, n.counted, feeds)
+			this.instance(n.name, n.cte, n.polarity, n.counted, fedAt(n.feeds, feeds))
 		)
 		const query = this.#queries.getOrInsertComputed(cte.query, () => this.#queries.size)
 		const place = this.instances.length
 		this.instances.push({ template, arrival: feeds, nested, query })
 		this.#keyed.set(key, place)
 		return place
+	}
+
+	/**
+	 * A read of the query CTE `cte` from the walk of another query CTE's query, where the source's rows feed `feeds`
+	 * (Nested): its place among the query CTEs that walk reads, which each instance of the reader resolves (instance),
+	 * its own walk walked there, where a walk of the reader would have walked it. Its rows feed the site's writes, or
+	 * the fills of a core of the reader's own, which every instance of the reader resolves to the same instance.
+	 */
+	nested(name: string, cte: QueryCte, polarity: Polarity, counted: boolean, feeds: Feeds): number {
+		const reading = this.#reading.at(-1)
+		if (reading === undefined) {
+			defect("a site feeds the site's writes only in a query CTE's walk")
+		}
+		this.#template(name, cte, polarity, counted)
+		reading.push({ name, cte, polarity, counted, feeds })
+		return reading.length - 1
 	}
 
 	/**
