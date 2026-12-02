@@ -1,9 +1,28 @@
-import { aimed, type Aimed, boolean, type Gen, int } from "@bjornpagen/testing/gen"
+import { assert } from "@bjornpagen/testing/assert"
+import {
+	aimed,
+	type Aimed,
+	boolean,
+	element,
+	finite,
+	type FiniteSpace,
+	type Gen,
+	int
+} from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import { numericMaxPrecision, numericMaxScale } from "#compiler/scalar/values/fault.ts"
-import { digitString, type Pair, powerBatch, type PowerBatch } from "#test/support/power-pairs.ts"
+import { powerWork } from "#test/support/oracle/evaluate/power.ts"
+import {
+	costliest,
+	digitString,
+	edges,
+	type Pair,
+	powerWorkLimit,
+	powerBatch,
+	type PowerBatch
+} from "#test/support/power-pairs.ts"
 import {
 	baseParams,
 	lowerWith,
@@ -40,7 +59,7 @@ const expr = spelledExpr(
 )
 
 /** Whether the proof admits power(a, b) over a literal base, as the power suite compiles it. */
-export const admitted = ([a, b]: Pair): boolean => {
+const admitted = ([a, b]: Pair): boolean => {
 	const base = Numeric.of(a)
 	const field = baseField(base)
 	return (
@@ -79,11 +98,17 @@ const nearBelow: Gen<Pair> = (source) => {
 	return [`${significand}e${exponent}`, (below ? -y : y).toFixed(9)]
 }
 
-/** A batch that reaches `feature` on every draw: every case runs the costliest admitted power, and a near one beside it. */
+/**
+ * A batch that reaches `feature` on every draw: a power of a one-digit integer to a one-digit exponent, which the proof
+ * admits, its result at most 9^9; and a pair just below exp(6000).
+ */
 const aimOf = (feature: WorkFeature): Gen<PowerBatch> => {
 	switch (feature) {
 		case "an admitted power evaluated":
-			return () => ({ ordinary: [], near: [] })
+			return (source) => ({
+				ordinary: [[String(source.draw(int(1, 9))), String(source.draw(int(0, 9)))]],
+				near: []
+			})
 		case "a power next to exp(6000) evaluated":
 			return (source) => ({ ordinary: [], near: [source.draw(nearBelow)] })
 	}
@@ -97,3 +122,28 @@ export const batchSpace: Aimed<PowerBatch, WorkFeature> = aimed(
 	powerBatch,
 	Arr.map(situations, (feature) => [feature, aimOf(feature)] as const)
 )
+
+/**
+ * The suites' fixed powers: the costliest power the proof admits that they know, and their edges, each a point of the
+ * fixed-work property's box, evaluated once per run.
+ */
+export const fixedPowers: FiniteSpace<Pair> = finite((source) =>
+	source.draw(element([costliest, ...edges]))
+)
+
+/**
+ * Whether the proof admits `pair`; an admitted one is evaluated by the oracle's port of numeric.c, and its digit work
+ * held within powerWorkLimit.
+ */
+export const evaluatedWithinLimit = (pair: Pair): boolean => {
+	if (!admitted(pair)) {
+		return false
+	}
+	const [a, b] = pair
+	const { work } = powerWork(Numeric.of(a), Numeric.of(b))
+	assert.ok(
+		work <= powerWorkLimit,
+		`power(${a}, ${b}) does ${work} digit operations, past ${powerWorkLimit}`
+	)
+	return true
+}
