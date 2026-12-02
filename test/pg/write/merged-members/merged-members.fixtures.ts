@@ -2,7 +2,8 @@
 
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { element, type Gen } from "@bjornpagen/testing/gen"
-import { Array as Arr, Record as Rec } from "effect"
+import { defined } from "@bjornpagen/testing/assert"
+import { Array as Arr, Option, Record as Rec } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { instant, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -172,12 +173,23 @@ const sourceQuery = (s: Schema, name: (typeof sourceNames)[number]) =>
 		return r.match(rows, { child, k, remaining }).find({ child, k, remaining })
 	})
 
-/** The stored notes whose n is `n`, each field, its instant a stored one. */
+/** The child whose stored note is the one of `n` (storedOld). */
+const childOf = (n: number): number =>
+	defined(
+		Arr.findFirst(storedOld, ([, , stored]) => stored === n).pipe(Option.getOrUndefined),
+		`the stored note of n ${n}`
+	)[0]
+
+/**
+ * The stored notes of `n`, each field, its instant a stored one: at its child, the key of the unit Old sits in, as a
+ * delete under READ COMMITTED names the rows it holds, so it borrows unit Learner at that child.
+ */
 const oldOf = (s: Schema, n: number) =>
 	query(s).rule((r) => {
 		const { child, at, n: stored } = v(Old, "old")
 		return r
 			.match(Old, { child, at, n: stored })
+			.where(r.eq(child, childOf(n)))
 			.where(r.eq(stored, n))
 			.find({ child, at, n: stored })
 	})
