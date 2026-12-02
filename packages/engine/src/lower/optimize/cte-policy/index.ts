@@ -6,6 +6,7 @@ import type { Realization } from "#compiler/analysis/physical/props.ts"
 import { outerOf } from "#compiler/analysis/physical/rules.ts"
 import { catchRefusal, maxStringLength, unwrap } from "#compiler/core/canonical.ts"
 import type { NodeId, VarId } from "#compiler/core/ids.ts"
+import { compareStrings } from "#compiler/core/order.ts"
 import {
 	type CertificateRule,
 	localCertificate,
@@ -775,6 +776,13 @@ const extendedChain = (
 					: none
 		}
 	}
+	/**
+	 * Each pending occurrence's bound as the chain stands (`boundOf`): it reads the chain only through the classes of
+	 * the variables the occurrence binds that `bound` holds, so a step forgets it only where it bound one of them, and
+	 * the search asks boundOf at most once per occurrence and once more per class it binds, where it asked it of every
+	 * pending occurrence at every step.
+	 */
+	const bounds = new Map<Occurrence, ReturnType<typeof boundOf>>()
 	while (pending.length > 0) {
 		let best:
 			| { readonly place: number; readonly at: ReadonlyArray<string>; readonly bound: Bound }
@@ -784,7 +792,7 @@ const extendedChain = (
 			if (!readsChained(region, o, bound, chained)) {
 				continue
 			}
-			const b = boundOf(o)
+			const b = bounds.getOrInsertComputed(o, boundOf)
 			if (
 				(b.bound.length > 0 || (b.bound.rank === "cross" && chain.length > 0)) &&
 				(best === undefined || leads(b.bound, best.bound))
@@ -797,8 +805,14 @@ const extendedChain = (
 			return chain
 		}
 		chain.push({ occurrence: next, at: best.at, bound: best.bound })
-		for (const b of next.bindings) {
-			bound.add(classOf(b.var))
+		const added = new Set(next.bindings.map((b) => classOf(b.var)).filter((c) => !bound.has(c)))
+		for (const c of added) {
+			bound.add(c)
+		}
+		for (const o of pending) {
+			if (o.bindings.some((b) => added.has(classOf(b.var)))) {
+				bounds.delete(o)
+			}
 		}
 	}
 	return chain
@@ -1121,6 +1135,21 @@ const keyPrefixLength = (node: RelNode, columns: ReadonlyArray<string>): number 
 	if (columns.length === 0) {
 		return 0
 	}
+	const known = keyPrefixLengths.getOrInsertComputed(node, () => new Map())
+	const at = JSON.stringify(columns.toSorted(compareStrings))
+	return known.getOrInsertComputed(at, () => keyPrefixLengthOf(node, columns))
+}
+
+/**
+ * Each node's prefix lengths (`keyPrefixLength`), by the columns read, for as long as the node lives: a length is the
+ * node's own, whatever order the columns are named in (only their set and their count enter it), and a region's chain
+ * asks it of each source it may read next, a region source's through that region's own chain, so a region nested k
+ * deep was chained again at each read of it at every level above it, where each (node, columns) is now chained once
+ * (metis's ForwardBranchRule, regions nested in regions: its chains 490 ms of CPU, 25 ms after).
+ */
+const keyPrefixLengths = new WeakMap<RelNode, Map<string, number>>()
+
+const keyPrefixLengthOf = (node: RelNode, columns: ReadonlyArray<string>): number => {
 	switch (node.kind) {
 		case "InputSet":
 		case "Delta":
