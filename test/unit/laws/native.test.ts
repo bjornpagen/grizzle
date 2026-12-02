@@ -38,7 +38,7 @@
 
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import {
 	BOX_RULES,
@@ -175,8 +175,23 @@ export const theNativeConstraintsGrizzleInstallsAcceptADrawnSchemasStatesExactly
 		situations: exploredSituations,
 		check: (_, c: Case<ExploredFeature>) => (e) => judgeExplored(e, c),
 		oracle: HOST_ORACLE,
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/laws/native.test.ts#theNativeConstraintsGrizzleInstallsAcceptADrawnSchemasStatesExactlyWhenItsLawsHoldOverSelectionsOfTheWholePredicateLanguagePutsIncluded:-:0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0"
+				),
+				reason:
+					"Item keyed over (owner, code) beside a key over (owner, code) of its facts where code = 0, which the first implies, so the second places no UNIQUE (laws/model/plan.ts impliedKeysOf); two Items of owner 9 and code 0 broke both, and the one UNIQUE refusing them held only the first's law, so the selected key's law had no constraint refusing the state (census X8, GREEN2's suite at 0ac7bde7)",
+				since: "2026-12-01"
+			}
+		],
 		kills: [
+			{
+				file: "packages/engine/src/laws/model/model.ts",
+				original: "\t\t\t).laws.push(implied)\n",
+				replacement: "\t\t\t)\n",
+				why: "A key over a selected side another key implies places no object and joins none (laws/model/model.ts), so its law has no constraint: a state breaking it is refused only under the implying key's law; the explored schemas and the pairs fail."
+			},
 			{
 				file: "packages/engine/src/laws/model/plan.ts",
 				original: '\tterm.kind === "field" && selection.conjuncts.length === 0',
@@ -416,8 +431,29 @@ export const theNativeConstraintsGrizzleInstallsKeepTwoLawsOverSelectionsOfOneRe
 		situations: pairSituations,
 		check: (_, c: Case<PairFeature>) => (p) => judgePairEffect(p, c),
 		oracle: PAIR_ORACLE,
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/laws/native.test.ts#theNativeConstraintsGrizzleInstallsKeepTwoLawsOverSelectionsOfOneRelationApartEachRefusedByItsOwnConstraintAndInstallARuleStatedInBothOrientationsAsOneLaw:-:0.0.0.0.2.0.1.1.2.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"Two keys over (owner, code) of Items, one where not live, the other where not live, not live again and code = 0, which the first implies, so the second places no UNIQUE (laws/model/plan.ts impliedKeysOf); the first's UNIQUE held only the first's law, so the second's law, which no state breaks without the first's, had no constraint at all (census X8, GREEN2's suite at 0ac7bde7)",
+				since: "2026-12-01"
+			}
+		],
 		kills: [
+			{
+				file: "packages/engine/src/laws/model/model.ts",
+				original: "\t\t\t\tkeyObjects.get(by),\n",
+				replacement: "\t\t\t\t[...byKey.values()].find((entry) => entry.laws.includes(by)),\n",
+				why: "An implied key's law joins the first object listing its implying key's law, which is that key's law column where the key reads one (laws/model/model.ts), so no constraint holds the implied law; the pairs fail."
+			},
+			{
+				file: "packages/engine/src/laws/model/model.ts",
+				original: "\t\t\t).laws.push(implied)\n",
+				replacement: "\t\t\t)\n",
+				why: "A key over a selected side another key implies places no object and joins none (laws/model/model.ts), so its law has no constraint: a state breaking it is refused only under the implying key's law; the explored schemas and the pairs fail."
+			},
 			{
 				file: "packages/engine/src/laws/model/plan.ts",
 				original: '\tterm.kind === "field" && selection.conjuncts.length === 0',

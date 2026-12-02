@@ -499,11 +499,6 @@ export interface LawModel {
 	 * installed constant, and installs nothing.
 	 */
 	readonly migrationLaws: ReadonlyArray<LawId>
-	/**
-	 * The keys over projected sides another key of their relation implies (laws/model/plan.ts impliedKeysOf): each
-	 * discharged by the implying key's UNIQUE, which refuses every state that breaks it, and placing no object of its own.
-	 */
-	readonly impliedKeys: ReadonlySet<LawId>
 	/** The rules over queries, in law order, with the triggers that discharge them at every COMMIT. */
 	readonly rules: ReadonlyArray<RuleTrigger>
 	/** Each ordinary relation by name, with its primary key and the unique objects its natives install (uniques.ts
@@ -561,7 +556,6 @@ export const undischargedLaws = (model: LawModel): ReadonlyArray<LawId> => {
 	const discharged = new Set<LawId>([
 		...model.natives.flatMap((n) => n.object.lawIds),
 		...model.migrationLaws,
-		...model.impliedKeys,
 		...model.rules.map((r) => r.law.id)
 	])
 	return [...model.theory.primaryKeys.map((pk) => pk.law), ...model.theory.laws].flatMap((law) =>
@@ -1281,26 +1275,41 @@ class Specializer {
 			...placed.filter((p) => !isKeyLaw(p.plan.law))
 		]
 		const ordered = uniqueOrders(keysFirst)
+		/** Each key law's own object, the UNIQUE or primary key its plan places, which an implied key's law joins. */
+		const keyObjects = new Map<LawId, Merged>()
 		for (const { plan, natives: placedNatives } of keysFirst) {
 			for (const native of placedNatives) {
 				const n = native.kind === "Unique" ? ordered(native) : native
 				const object = this.#materialize(n, plan, deferred, (e) => merged.expr(e))
 				const key = nativeIdentity(object, (side) => this.recognizer.closedSideOrdinal(side))
 				const known = byKey.get(key)
-				if (known === undefined) {
-					const laws = this.#firstLaws(n, plan, implyingKey)
-					byKey.set(key, {
-						kind: "native",
-						object: { ...object, lawIds: laws },
-						laws,
-						law: this.#lawOf(laws[0])
-					})
-					continue
+				const entry: Merged =
+					known ??
+					((): Merged => {
+						const laws = this.#firstLaws(n, plan, implyingKey)
+						const made: Merged = {
+							kind: "native",
+							object: { ...object, lawIds: laws },
+							laws,
+							law: this.#lawOf(laws[0])
+						}
+						byKey.set(key, made)
+						return made
+					})()
+				if (!entry.laws.includes(plan.law.id)) {
+					entry.laws.push(plan.law.id)
 				}
-				if (!known.laws.includes(plan.law.id)) {
-					known.laws.push(plan.law.id)
+				if (isKeyLaw(plan.law) && (n.kind === "Unique" || n.kind === "PrimaryKey")) {
+					keyObjects.set(plan.law.id, keyObjects.get(plan.law.id) ?? entry)
 				}
 			}
+		}
+		/** Each implied key's law joins the object of the key that discharges it, which refuses every state breaking it. */
+		for (const [implied, by] of this.recognizer.impliedKeys) {
+			defined(
+				keyObjects.get(by),
+				`the object of the key ${by}, which discharges the implied key ${implied}`
+			).laws.push(implied)
 		}
 
 		/** Names and the constraint map, each object once, in the order it was first seen; each primary key with its
@@ -1362,7 +1371,6 @@ class Specializer {
 			existence: existenceConstraints(evidence.containments),
 			catalog: theoryIndex(evidence.keys, this.theory.relations),
 			migrationLaws: plans.flatMap((plan) => (plan.discharge === "migration" ? [plan.law.id] : [])),
-			impliedKeys: this.recognizer.impliedKeys,
 			rules,
 			relations: relationLaws(keyed, natives),
 			checked: this.checked,

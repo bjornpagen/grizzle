@@ -1762,35 +1762,41 @@ const keyImplies = (k: KeyShape, implied: KeyShape): boolean =>
 	)
 
 /**
- * The keys over projected sides of ordinary relations another key of their relation implies (`keyImplies`), by law: a
- * law no row can break where that key holds, which its UNIQUE refuses for it, so it emits no UNIQUE of its own, and no
- * law column only that UNIQUE reads. Of keys that imply each other, the first in law order is kept, so each holds where
- * one stands; a primary or candidate key is always kept. A key with a range term is none of these: WITHOUT OVERLAPS
- * holds no equality apart. A foreign key that references an implied key's columns places its own UNIQUE there
- * (`#targetUnique`, `#nativeAxis`), and a read is served by the index planning its request asks for.
+ * The keys over projected sides of ordinary relations another key of their relation implies (`keyImplies`), each by
+ * its law to the law of the key whose UNIQUE discharges it: a law no row can break where that key holds, which its
+ * UNIQUE refuses for it, so it emits no UNIQUE of its own, and no law column only that UNIQUE reads, and that UNIQUE
+ * holds its law beside its own (laws/model/model.ts), so a state breaking it is refused by a constraint of its law. The
+ * discharging key is a declared key that implies it, the primary key first, else the first key over a projected side
+ * in law order that implies it and is implied by none: implication is transitive, so one implies it wherever any does.
+ * Of keys that imply each other, the first in law order is kept, so each holds where one stands; a primary or candidate
+ * key is always kept. A key with a range term is none of these: WITHOUT OVERLAPS holds no equality apart. A foreign key
+ * that references an implied key's columns places its own UNIQUE there (`#targetUnique`, `#nativeAxis`), and a read is
+ * served by the index planning its request asks for.
  */
-const impliedKeysOf = (
-	laws: ReadonlyArray<TheoryLaw>,
-	relations: Readonly<Record<string, TheoryRelation>>
-): ReadonlySet<LawId> => {
-	const fieldsKey = (fields: ReadonlyArray<LawField>): KeyShape | undefined =>
-		fields.some(isRangeField)
-			? undefined
-			: {
-					terms: fields.map((f) => ({ kind: "field" as const, field: f.name })),
-					conjuncts: new Set()
-				}
-	const kept = new Map<string, Array<KeyShape>>()
-	const projected = new Map<string, Array<{ readonly law: LawId; readonly shape: KeyShape }>>()
-	for (const r of Object.values(relations)) {
-		if (r.kind === "relation") {
-			const keys = [r.primaryFields, ...r.keyFields].flatMap((fields) => fieldsKey(fields) ?? [])
-			kept.set(r.name, keys)
-		}
+const impliedKeysOf = (laws: ReadonlyArray<TheoryLaw>): ReadonlyMap<LawId, LawId> => {
+	interface Keyed {
+		readonly law: LawId
+		readonly shape: KeyShape
 	}
+	const declared = new Map<string, Array<Keyed>>()
+	const projected = new Map<string, Array<Keyed>>()
 	for (const law of laws) {
 		const d = law.detail
-		if (
+		if (d.kind === "key" && d.rel.kind === "relation" && !d.key.fields.some(isRangeField)) {
+			const keys = declared.getOrInsertComputed(d.relation, () => [])
+			const keyed = {
+				law: law.id,
+				shape: {
+					terms: d.key.fields.map((f) => ({ kind: "field" as const, field: f.name })),
+					conjuncts: new Set<string>()
+				}
+			}
+			if (d.key.primary) {
+				keys.unshift(keyed)
+			} else {
+				keys.push(keyed)
+			}
+		} else if (
 			d.kind === "projectedKey" &&
 			d.side.rel.kind === "relation" &&
 			!d.side.terms.some((t) => isRangeField(t.column))
@@ -1806,20 +1812,30 @@ const impliedKeysOf = (
 				})
 		}
 	}
-	return new Set(
-		[...projected].flatMap(([relation, keys]) =>
-			keys.flatMap((key, at) =>
-				(kept.get(relation) ?? []).some((k) => keyImplies(k, key.shape)) ||
+	return new Map(
+		[...projected].flatMap(([relation, keys]) => {
+			const kept = declared.get(relation) ?? []
+			const isImplied = (key: Keyed, at: number): boolean =>
+				kept.some((k) => keyImplies(k.shape, key.shape)) ||
 				keys.some(
 					(other, j) =>
 						j !== at &&
 						keyImplies(other.shape, key.shape) &&
 						(!keyImplies(key.shape, other.shape) || j < at)
 				)
-					? [key.law]
-					: []
-			)
-		)
+			const standing = keys.filter((key, at) => !isImplied(key, at))
+			return keys.flatMap((key, at): ReadonlyArray<readonly [LawId, LawId]> => {
+				if (!isImplied(key, at)) {
+					return []
+				}
+				const by = defined(
+					kept.find((k) => keyImplies(k.shape, key.shape)) ??
+						standing.find((k) => keyImplies(k.shape, key.shape)),
+					`a key implying ${key.law} that no other key implies`
+				)
+				return [[key.law, by.law]]
+			})
+		})
 	)
 }
 
@@ -2280,13 +2296,9 @@ const closedSidesOf = (laws: ReadonlyArray<TheoryLaw>): ClosedSides => {
 export class Recognizer {
 	/** Each relation's keys over projected sides, by relation name, which a containment's target may contain. */
 	readonly #projectedKeys: ReadonlyMap<string, ReadonlyArray<ResolvedSide>>
-	/** The keys over projected sides another key implies (`impliedKeysOf`), each emitting no UNIQUE. */
-	readonly #impliedKeys: ReadonlySet<LawId>
-
-	/** The keys over projected sides another key implies (`impliedKeysOf`), each discharged by its implying key's UNIQUE. */
-	get impliedKeys(): ReadonlySet<LawId> {
-		return this.#impliedKeys
-	}
+	/** The keys over projected sides another key implies (`impliedKeysOf`), each by its law to the law of the key
+	 * whose UNIQUE discharges it, each emitting no UNIQUE of its own. */
+	readonly impliedKeys: ReadonlyMap<LawId, LawId>
 	readonly #relations: Readonly<Record<string, TheoryRelation>>
 	/** The same relations by name, as a containment's discharge reads them (`containmentDischarge`). */
 	readonly #relationMap: ReadonlyMap<string, TheoryRelation>
@@ -2348,7 +2360,7 @@ export class Recognizer {
 			}
 		}
 		this.#projectedKeys = projectedKeysOf(laws)
-		this.#impliedKeys = impliedKeysOf(laws, relations)
+		this.impliedKeys = impliedKeysOf(laws)
 		this.#relations = relations
 		this.#relationMap = new Map(Object.entries(relations))
 		this.#facts = facts
@@ -2402,7 +2414,7 @@ export class Recognizer {
 					case "stored":
 						return done(storedKey(d.side, d.side.rel, loc))
 					case "relation":
-						return done(this.#impliedKeys.has(law.id) ? [] : this.#projectedKey(d.side, loc))
+						return done(this.impliedKeys.has(law.id) ? [] : this.#projectedKey(d.side, loc))
 				}
 
 			case "check":

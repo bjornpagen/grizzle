@@ -73,7 +73,7 @@ export const aKeyAnotherKeyOfItsRelationImpliesInstallsNoUniqueOfItsOwn = proper
 			{
 				file: "packages/engine/src/laws/model/plan.ts",
 				original:
-					"\t\t\t\t\t\treturn done(this.#impliedKeys.has(law.id) ? [] : this.#projectedKey(d.side, loc))\n",
+					"\t\t\t\t\t\treturn done(this.impliedKeys.has(law.id) ? [] : this.#projectedKey(d.side, loc))\n",
 				replacement: "\t\t\t\t\t\treturn done(this.#projectedKey(d.side, loc))\n",
 				why: "Every key over a projected side places its UNIQUE and its pred column, an implied one among them, as Node's (package, path, parent, pred(at)) beside (package, path, parent, at) did; the property fails."
 			},

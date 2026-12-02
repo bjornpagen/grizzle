@@ -1040,8 +1040,9 @@ const heldOf = (
 /**
  * Whether every state that breaks `law` breaks `other` too: two keys at one side's terms, every fact `law` selects one
  * `other` selects (selectedWithin), so two facts `law` holds apart are two facts `other` holds apart. No state breaks
- * such a law alone, so none needs a constraint of its own: its UNIQUE reports the key it implies beside it
- * (laws/model/model.ts #implyingKey). Two laws of any other kind are never so judged.
+ * such a law alone, so none needs a constraint of its own: `other`'s UNIQUE holds it beside `other`'s own law, the one
+ * it reports, which every state it refuses breaks (laws/model/plan.ts impliedKeysOf), and is still `other`'s own
+ * constraint. Two laws of any other kind are never so judged.
  */
 const breaksWith = (law: Law, other: Law): boolean =>
 	law.kind === "key" &&
@@ -1149,8 +1150,9 @@ export const PAIR_ORACLE: Oracle = {
 /**
  * A pair of rules of one kind over selections of one relation, judged on their schema. Two statements are one law
  * exactly when they are one in canonical form; each two distinct laws the pair's positions pair are each discharged by
- * a constraint of its own, which a state breaking it alone is refused by, but a law no state breaks alone (breaksWith),
- * which a constraint discharges, or by a rule of its own, a selected containment within one unit the rule judge holds
+ * a constraint of its own, which a state breaking it alone is refused by and which may hold beside it only a law no
+ * state breaks without it, but a law no state breaks alone (breaksWith), which a constraint discharges, or by a rule of
+ * its own, a selected containment within one unit the rule judge holds
  * whole (brokenIn); a rule restated installs the constraints of the rule alone; and the schema accepts a state, and
  * each order of its writes, exactly when its laws hold.
  */
@@ -1191,7 +1193,8 @@ const judgePair = (p: Pair, c: Case<PairFeature>): void => {
 				judged(a.law) ||
 					Arr.some(
 						installed.installation.constraints,
-						(k) => k.laws.includes(a.law) && !k.laws.includes(b.law)
+						(k) =>
+							k.laws.includes(a.law) && (!k.laws.includes(b.law) || breaksWith(b.stated, a.stated))
 					),
 				`the law ${a.law} has no constraint of its own beside ${b.law}'s: ${Arr.join(constraintNames(installed), ", ")}`
 			)
