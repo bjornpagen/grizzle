@@ -58,6 +58,7 @@ import {
 } from "#compiler/sql/ast.ts"
 import { col, derived, eq, simpleSelect, targetAs } from "#compiler/sql/build.ts"
 import { settingCarrier } from "#compiler/sql/carriers.ts"
+import { namedQuery } from "#compiler/sql/naming.ts"
 import { printExpr, printObjectName } from "#compiler/sql/print.ts"
 import { identityHooks, probedKeyAt, transformExpr, visitLevelExpr } from "#compiler/sql/transform.ts"
 
@@ -2252,13 +2253,15 @@ export class Walk<Top extends Arrival> {
 	 * A read of the role's view of a query entry (ExtractNames `definitionOf`): its definition read where the read stands,
 	 * as a derived table of the view's columns under the read's conditions (pushedInto), each through the view's column
 	 * the read's column renames (Found `columns`, a projection of the view), its every read the view's owner's (Reader).
+	 * The derived table names the definition's outputs by the view's columns, in order, as CREATE VIEW's column list
+	 * does (Definition `columns`): a target of its own, such as a closed id's decoded name, names no column itself.
 	 */
 	#defined(found: TableFound<Top>, definition: Definition): ReadonlyArray<CoreSource> {
 		const renamed = found.columns
 		const columns = renamed === undefined ? definition.columns : [...renamed.keys()]
 		const query = simpleSelect(
 			columns.map((c) => targetAs(col(viewRow, renamed?.get(c) ?? c), c)),
-			[derived(definition.query, viewRow, false)],
+			[derived(namedQuery(definition.query, definition.columns), viewRow, false)],
 			undefined
 		)
 		const source: DerivedSource = { kind: "derived", query, alias: found.alias, lateral: false }

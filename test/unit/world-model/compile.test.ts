@@ -147,9 +147,24 @@ export const theWorldsModelsCompileRulesCompileAWriteExactlyWhereTheModelAdmitsI
 				reason:
 					"a put of one Doc read back, Doc keyed on (org, words) beside its id: the put split by its unique values (uniqueSplit) made its added rows two statements', its update's and its insert half's, and generate refused the read-back (ReadBackCrossesStatements), a served put refused (lane STRANGER at main 74cca52e)",
 				since: "2026-11-28"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/world-model/compile.test.ts#theWorldsModelsCompileRulesCompileAWriteExactlyWhereTheModelAdmitsItPastItsCompile:-:0.0.0.1.0.1.1.1.0.1.0.0.0.0.0.0.0.0.0.0.0.1.1.1.0.0.0.0.0.n6.2.0.1.0.0.0.0.0.0.0.0.0.1.1.0.0.1.0.0.0.0.1.0.0.0.0.0.0.1.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.1.1"
+				),
+				reason:
+					"an insert of one Doc that reads View0 back, View0 a union over the closed Tier, so its view's definition holds each id's decoded name beside its code, a target of no column name of its own: the isolation facts read the view as a derived table of its definition by the view's column names, and died an ICE, a derived table's query naming every output it delivers (census I7, lane LOWER-ICE at main 0a6e28ed)",
+				since: "2026-12-01"
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/program/isolation/extract.ts",
+				original:
+					"\t\t\t[derived(namedQuery(definition.query, definition.columns), viewRow, false)],\n",
+				replacement: "\t\t\t[derived(definition.query, viewRow, false)],\n",
+				why: "A read of a query entry's view reads its definition by the names its targets carry, not by the view's columns in order (program/isolation/extract.ts #defined), so a view of a closed id, whose decoded name names no column, is an ICE when its write's isolation facts are extracted."
+			},
 			{
 				file: "packages/engine/src/write/put/choose.ts",
 				original: '\t\t\t\t\t\treturn primary.kind === "key" && !deltaRead.has(action.relation)\n',
