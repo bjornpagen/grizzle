@@ -1354,9 +1354,9 @@ const keyBindings = (frontend: WriteFrontend, installation: BorrowInstallation):
 				frontend.params.find((p) => p.name === name),
 				`the declared parameter ${name}`
 			)
-			return decl.kind === "scalar"
-				? { id: decl.id, type: decl.type }
-				: defect(`a key bound to the ${decl.kind} parameter ${name}`)
+			return decl.kind === "relation"
+				? defect(`a key bound to the relation parameter ${name}`)
+				: decl
 		},
 		input: (parameter) => {
 			const slot = frontend.slotsById.get(parameter)

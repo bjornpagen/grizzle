@@ -190,6 +190,9 @@ export type ParamDecl = { readonly id: ParamId; readonly name: string } & (
 )
 export type RelationParamDecl = Extract<ParamDecl, { readonly kind: "relation" }>
 
+/** A scalar parameter: one a call supplies, or one its served member binds to the database's clock. */
+export type ScalarParamDecl = Exclude<ParamDecl, { readonly kind: "relation" }>
+
 /** A parameter a call supplies: a relation or a scalar parameter, never one its member binds to the clock. */
 export type CallerParamDecl = Exclude<ParamDecl, { readonly kind: "clock" }>
 

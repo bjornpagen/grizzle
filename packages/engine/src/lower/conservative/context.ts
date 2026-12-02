@@ -26,7 +26,7 @@ import {
 	type PhysicalNames,
 	qualifiedType
 } from "#compiler/ir/physical.ts"
-import { type FilledRows, filledRowsKey } from "#compiler/ir/products.ts"
+import { type FilledRows, filledRowsKey, type ScalarParamDecl } from "#compiler/ir/products.ts"
 import {
 	exprsOf,
 	type Heading,
@@ -1553,9 +1553,17 @@ export class LowerContext {
 			return refuseStep("MalformedDescription", at, `a declared scalar parameter ${param}`)
 		}
 		const checked = this.paramTypeRef(p.type, { kind: "scalar", name: param })
+		return this.scalarValue(p, type, checked)
+	}
+
+	/**
+	 * The declared scalar parameter `p` read as a value of `type`, cast to `ref`: its placeholder, or, where its served
+	 * member binds it to the database's clock, the reading itself (sql/ast.ts Expr clock), which no call supplies.
+	 */
+	scalarValue(p: ScalarParamDecl, type: ScalarType, ref: TypeRef): Expr {
 		return p.kind === "clock"
-			? this.clockReading({ kind: "param", param: p.name }, p.unit, checked)
-			: this.params.scalar(param, type, checked)
+			? this.clockReading({ kind: "param", param: p.name }, p.unit, ref)
+			: this.params.scalar(p.id, type, ref)
 	}
 
 	/**

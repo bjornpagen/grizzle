@@ -46,7 +46,7 @@ import type {
 import { CompileError } from "#compiler/core/errors.ts"
 import type { ParamId, StoredRelationName } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
-import type { FilledRows } from "#compiler/ir/products.ts"
+import type { FilledRows, ScalarParamDecl } from "#compiler/ir/products.ts"
 import type { Heading, HeadingColumn } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import type { StratumAt } from "#compiler/ir/stratum.ts"
@@ -92,8 +92,8 @@ export type KeyInput =
 export interface KeyBindings {
 	/** A unit's key fields, in its key's order. */
 	readonly unitKey: (unit: string) => NonEmptyReadonlyArray<UnitKeyField>
-	/** A declared scalar parameter, by its name: its id, which its placeholder carries, and its type. */
-	readonly param: (name: string) => { readonly id: ParamId; readonly type: ScalarType }
+	/** A declared scalar parameter, by its name: a call's, or one its served member binds to the database's clock. */
+	readonly param: (name: string) => ScalarParamDecl
 	/** A relation input, by its ParamId: a member slot's (ir/slots.ts reservedSlot), a relation parameter's, or a
 	 * stratum's host-filled rows' (ir/products.ts filledRowsParam). */
 	readonly input: (parameter: ParamId) => KeyInput
@@ -243,8 +243,8 @@ const keyReader = (w: WriteContext, bindings: KeyBindings) => {
 		const value = (source: KeySource | FoundKey): Expr => {
 			switch (source.kind) {
 				case "param": {
-					const { id, type } = bindings.param(source.name)
-					return cx.params.scalar(id, type, cx.baseTypeRef(type))
+					const p = bindings.param(source.name)
+					return cx.scalarValue(p, p.type, cx.baseTypeRef(p.type))
 				}
 				case "constant":
 					return { kind: "literal", value: source.value, type: source.type }

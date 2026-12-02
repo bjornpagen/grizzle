@@ -12,7 +12,8 @@
  *   positive whole-key read of an insert-only Claim filtered by `at + ttl < now`, is proved clocked exactly as with the
  *   host's `now`, and a range read of what is due is refused alike.
  * - Statements: the clocked file reads the clock by transaction_timestamp() alone, never statement_timestamp() or
- *   clock_timestamp(), and the plain file reads none.
+ *   clock_timestamp(), and binds no placeholder of `now`, a stamp's borrow of its instant's unit among its statements;
+ *   the plain file reads none.
  * - Liveness: a clocked read is served as an instant read, with no footprint, and the snapshot's live plan holds a
  *   relation exactly where a read served live reads it.
  */
@@ -20,12 +21,13 @@ import { assert, containsText, defined, lacksText } from "@bjornpagen/testing/as
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case as CaseOf, property } from "@bjornpagen/testing/property"
 import { Effect, Record as Rec } from "effect"
-import { joined } from "#test/support/chunked.ts"
+import { joined, jsonOf } from "#test/support/chunked.ts"
 import {
 	caseGen,
 	compiled,
 	type Feature,
-	membersOf
+	membersOf,
+	placeholdersOf
 } from "#test/unit/cli/served-clocked.fixtures.ts"
 
 /**
@@ -33,7 +35,8 @@ import {
  * transaction_timestamp() alone, and a clocked read is served at its call's instant, never live.
  *
  * Budget: its suite's count before the conversion (unit/cli/served-clocked: 24 independent cases and 0 steered, Vitest
- * at grizzle 4ca3036a).
+ * at grizzle 4ca3036a); its steered phase keeps the runner's cap of 200, which it stops short of once every situation
+ * is reached, a clocked read of Wanted beside no live read of it served only where no member reads what is due.
  */
 export const aMemberBoundToTheDatabasesClockIsProvedAsItsProgramWithTheCallsNowReadsTheClockByTransactionTimestampAloneAndAClockedReadIsServedAtItsCallsInstantNeverLive =
 	property.explore(caseGen, {
@@ -104,6 +107,11 @@ export const aMemberBoundToTheDatabasesClockIsProvedAsItsProgramWithTheCallsNowR
 						`the plain file reads no clock, ${clock}() among them`
 					)
 				}
+				assert.equal(
+					placeholdersOf(jsonOf(clockedServed.text), "now"),
+					0,
+					"no statement of the clocked file binds a placeholder of now, which no call supplies: each reads the clock"
+				)
 				const members = membersOf(clockedServed.file)
 				for (const name of c.reads) {
 					const member = defined(members.get(name), `the served member ${name}`)
@@ -139,7 +147,7 @@ export const aMemberBoundToTheDatabasesClockIsProvedAsItsProgramWithTheCallsNowR
 			kind: "second-implementation",
 			name: "the same programs compiled with the call's now: their proofs, statements and live plan"
 		},
-		budget: { floor: 6, steered: 0 },
+		budget: { floor: 6, steered: 200 },
 		kept: [],
 		kills: [
 			{
@@ -147,6 +155,12 @@ export const aMemberBoundToTheDatabasesClockIsProvedAsItsProgramWithTheCallsNowR
 				original: `\treturn e.kind === "clock" && e.of.kind === "param"\n\t\t? { kind: "param", name: e.of.param }\n\t\t: undefined`,
 				replacement: "\treturn undefined",
 				why: "The extractor reads a clock reading as an expression no parameter carries, so a key bound to it is bound by no value; the proofs' property fails."
+			},
+			{
+				file: "packages/engine/src/write/borrow/plan.ts",
+				original: "\t\t\t\t\treturn cx.scalarValue(p, p.type, cx.baseTypeRef(p.type))\n",
+				replacement: "\t\t\t\t\treturn cx.params.scalar(p.id, p.type, cx.baseTypeRef(p.type))\n",
+				why: "A borrow's key bound to a clocked parameter reads its placeholder, not the clock: the stamp's lock at the instant binds a placeholder of now, which no clocked call supplies, and the statements' property fails."
 			},
 			{
 				file: "packages/engine/src/sql/print.ts",

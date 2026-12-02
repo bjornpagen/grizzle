@@ -7,6 +7,7 @@ import { resolveConfig } from "#cli/config.ts"
 import { draftSchema, eachServedFile } from "#cli/generate.ts"
 import { compileSchema, loadedConfig } from "#cli/installations.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
+import { isRecord } from "#compiler/core/record.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { clockedMember, workload } from "#compiler/program/workload/value.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
@@ -20,6 +21,7 @@ import {
 	relation,
 	role,
 	schema,
+	unit,
 	wholeEntriesOf
 } from "#compiler/public/schema.ts"
 import type { ServedFile } from "#compiler/served/forms.ts"
@@ -42,14 +44,19 @@ const Claim = relation("Claim", { step: int4, attempt: int4, at: Instant, ttl: i
 	"attempt"
 ])
 
-const Stamp = relation("Stamp", { key: int4, at: Instant }, ["key", "at"])
+const Stamp = relation("Stamp", { at: Instant, key: int4 }, ["at", "key"])
 
 const Wanted = relation("Wanted", { key: int4, due: Instant }, ["key"])
 
+/**
+ * The clock box: Step, Claim and Wanted outside every unit, and Stamp under the unit Moment at its instant, so a claim
+ * borrows none, a stamp borrows Moment at the instant it is keyed by, `now`, which a clocked member reads from the
+ * clock, and a range read of Wanted, rows of no one group, is refused.
+ */
 const Box = schema(
 	"ClockBox",
 	[Step, Claim, Stamp, Wanted],
-	[contained(on(Claim, "step"), on(Step, "id"))]
+	[contained(on(Claim, "step"), on(Step, "id")), unit("Moment", { at: Instant })]
 )
 
 /** The clock box's change programs, each reading `now` as an Instant. */
@@ -284,3 +291,18 @@ export const membersOf = (served: ServedFile) =>
 	new Map(
 		Arr.map(defined(served.roles[0], "the served role worker").members, (m) => [m.name, m] as const)
 	)
+
+/**
+ * The placeholders a served file's statements bind to the parameter `param`, counted over its JSON value: every form
+ * parameter that names it.
+ */
+export const placeholdersOf = (value: unknown, param: string): number =>
+	Arr.isArray(value)
+		? Arr.reduce(value, 0, (n, v) => n + placeholdersOf(v, param))
+		: isRecord(value)
+			? Arr.reduce(
+					Rec.values(value),
+					"placeholder" in value && value["param"] === param ? 1 : 0,
+					(n, v) => n + placeholdersOf(v, param)
+				)
+			: 0
