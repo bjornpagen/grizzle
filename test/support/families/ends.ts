@@ -599,8 +599,15 @@ const memberRelation = (
 export const memberKeyOf = (kind: FamilyKind): ReadonlyArray<string> =>
 	kind === "tree" ? ["doc", "start"] : ["id"]
 
+/** The key fields of a counted or an ordered family's owner, apart from its members' id, so each lies in a unit of its own. */
+const ownerKey = ["owner"] as const
+
+/** The key fields of a relation of a family kind's schema: its owner's, or its members' (memberKeyOf). */
+export const keyFieldsOf = (s: FoldSchema, relation: string): ReadonlyArray<string> =>
+	relation === s.owner.name ? ownerKey : memberKeyOf(s.kind)
+
 /**
- * The schema of a family kind: for a counted or an ordered family, one mutable owner `Owner` (id, label, a count per
+ * The schema of a family kind: for a counted or an ordered family, one mutable owner `Owner` (owner, label, a count per
  * monoid and every end) and a mutable member relation `M_<monoid>` per monoid (id, its owner o, an ordered family's at,
  * its steps and named accumulators); for trees, a relation `T_<monoid>` per monoid, each its own tree, whose every node
  * holds its children's fold.
@@ -644,13 +651,13 @@ export const foldSchema = (kind: FamilyKind): FoldSchema => {
 	const owner = relation(
 		"Owner",
 		Rec.fromEntries([
-			["id", int4],
+			["owner", int4],
 			["label", int4],
 			...Arr.flatMap(groups, (g): ReadonlyArray<Named> =>
 				kind === "tree" ? [] : [[g.count, drawnNatural], ...endFields(rosters, g.cells)]
 			)
 		]),
-		["id"],
+		ownerKey,
 		[]
 	)
 	const statements = Arr.flatMap(groups, (g): ReadonlyArray<Statement> => {
@@ -671,7 +678,7 @@ export const foldSchema = (kind: FamilyKind): FoldSchema => {
 					monoids[c.monoid],
 					onBuilder(g.member, [...(kind === "tree" ? ["doc", "parent"] : ["o"]), ...stepTerms(c)]),
 					onBuilder(kind === "tree" ? g.member : owner, [
-						...(kind === "tree" ? ["doc", "start"] : ["id"]),
+						...(kind === "tree" ? ["doc", "start"] : ["owner"]),
 						...c.ends
 					])
 				)
@@ -687,11 +694,20 @@ export const foldSchema = (kind: FamilyKind): FoldSchema => {
 		),
 		...Arr.map(stored, (r): readonly [string, AnyRoster | AnyRelation] => [r.name, r])
 	])
-	/** A counted or an ordered family's owner and members are open, each keyed by its own id: one unit holds them. */
+	/**
+	 * A counted or an ordered family's owner and members are open, each in a unit of its own at its own key: each owner one
+	 * unit Owner at owner, each member one unit Member at id, so a write binds the unit of every row it names at that
+	 * row's key, a member moved to another owner among them.
+	 */
 	const all: ReadonlyArray<Statement> =
 		kind === "tree"
 			? statements
-			: [...statements, unitBuilder("Id", { id: int4 }, []), mutableBuilder(owner)]
+			: [
+					...statements,
+					unitBuilder("Owner", { owner: int4 }, []),
+					unitBuilder("Member", { id: int4 }, []),
+					mutableBuilder(owner)
+				]
 	return {
 		kind,
 		groups: nonEmpty(groups),
@@ -860,7 +876,7 @@ export const storedRows = (
 	}))
 	const owners = Arr.map(folds, ({ owner, families }) =>
 		Rec.fromEntries([
-			["id", owner.id],
+			["owner", owner.id],
 			["label", owner.label],
 			...Arr.flatMap(families, ({ g, mine, cells }): ReadonlyArray<readonly [string, unknown]> => [
 				[g.count, BigInt(mine.length)],
@@ -994,7 +1010,7 @@ export const brokenOf = (
 										rule,
 										law: ruleLaw(rule, relation, f),
 										relation,
-										key: Arr.map(memberKeyOf(s.kind), (k) => row[k])
+										key: Arr.map(keyFieldsOf(s, relation), (k) => row[k])
 									}
 								]
 					)

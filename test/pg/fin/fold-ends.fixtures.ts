@@ -30,6 +30,7 @@ import {
 	type FoldSchema,
 	foldSchema,
 	type Group,
+	keyFieldsOf,
 	memberKeyOf,
 	membersOf,
 	type MemberState,
@@ -556,7 +557,7 @@ export const slotsOf = (s: FoldSchema, w: Write): ReadonlyArray<ServedSlot> => {
 							relation: s.owner,
 							facts: Arr.map(w.owners, (o) =>
 								Rec.fromEntries([
-									["id", o.id],
+									["owner", o.id],
 									["label", o.label],
 									...Arr.map(s.groups, (g): readonly [string, unknown] => [
 										g.count,
@@ -576,7 +577,7 @@ export const slotsOf = (s: FoldSchema, w: Write): ReadonlyArray<ServedSlot> => {
 						{
 							op: "insert",
 							relation: s.owner,
-							facts: Arr.map(w.owners, (o) => ({ id: o.id, label: o.label }))
+							facts: Arr.map(w.owners, (o) => ({ owner: o.id, label: o.label }))
 						},
 						...each("insert", w.members)
 					]
@@ -584,7 +585,7 @@ export const slotsOf = (s: FoldSchema, w: Write): ReadonlyArray<ServedSlot> => {
 			return each("insert", w.members)
 		case "relabel":
 			return [
-				{ op: "put", relation: s.owner, facts: [{ id: w.owner.id, label: w.owner.label }] },
+				{ op: "put", relation: s.owner, facts: [{ owner: w.owner.id, label: w.owner.label }] },
 				...each("insert", w.members)
 			]
 		case "remove":
@@ -873,7 +874,7 @@ export const judgeRefused = (
 		)
 		return named
 	}
-	const keyFields = memberKeyOf(s.kind)
+	const keyFields = keyFieldsOf(s, witness.relation)
 	const atWitness = (b: Broken): boolean =>
 		b.relation === witness.relation &&
 		Rec.keys(witness.values).length === keyFields.length &&
