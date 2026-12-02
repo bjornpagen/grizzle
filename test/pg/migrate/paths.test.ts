@@ -169,9 +169,25 @@ export const renamedPaths = property.explore(steered(renamedCaseSteered), {
 			reason:
 				"TC18's rotating case 61 (seed 0x7c37f117): B renames R0 to Text under the installation-first path, and the oracle's row read cast each value to a bare text, which named the table's row type: 42846",
 			since: "2026-12-01"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/migrate/paths.test.ts#renamedPaths:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.1.0.0.0.1.1.1.0.0.0.1.0.1.0.1.9.0.0.1.1.0.0.0.0.0.0.0.1.0.0.1.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.3.0.pa8.0.2.0.0.0.0.0.0.0.0.0.0.0.0"
+			),
+			reason:
+				"the rotating case 381 (seed 0x089c4285): a roster with a patterned payload renamed to SegmentSegmentSegmentSegmentSegmentSegmentSegmentCharlie, whose conversion is the identifier's 63 bytes, so its payload relation's name takes 71 and the rename is no rename of it",
+			since: "2026-12-01"
 		}
 	],
 	kills: [
+		{
+			file: "test/support/pg/migrate-gen/support.ts",
+			original:
+				"\tconst payloadFits = !payloadDeclared || converted(`${name}Payload`) !== undefined\n",
+			replacement:
+				'\tconst payloadFits =\n\t\t!payloadDeclared ||\n\t\tBuffer.byteLength(conversionOf(`${name}Payload`), "utf8") <= maxIdentifierBytes\n',
+			why: "A roster renamed to a name at the identifier's limit is asked whether its payload relation's name fits by converting that name, which the naming rule refuses, so the generator dies on its own draw (the rotating case 381, seed 0x089c4285)."
+		},
 		{
 			file: "packages/engine/src/deploy/render/advise.ts",
 			original: "\t\treturn index !== undefined && !swapped.has(nameKey(index.name))\n",

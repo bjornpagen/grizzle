@@ -1,6 +1,7 @@
 /** What the properties of paths.test.ts read: its spaces, models and helpers. */
 
 import { assert } from "@bjornpagen/testing/assert"
+import type { Reached } from "@bjornpagen/testing/features"
 import { weighted, type Steered } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record } from "effect"
@@ -237,35 +238,36 @@ interface RenamedCase {
 }
 
 /**
- * A renamed path's case under its steering: the path pathDrawGen draws, or, while the steering leaves a relation aliased
- * onto its table pending, the stated path whose B does so under a data step (aliasedKeyDrawGen), or, while it leaves a
- * primary key moved under its name pending, the stated path whose B does so under a data step (movedKeyDrawGen), or,
- * while it leaves a relation named text pending, one whose B renames a relation to it, or, while it leaves a catalog-type name pending,
- * one whose B takes one; and the ambient session, its path the installation-first one while the steering leaves that
- * path's pairing with a catalog type's name or with a relation named text pending. Both are the sketch, so a kept case
- * runs them as drawn.
+ * A renamed path's case under its steering: the path pathDrawGen draws, or, for a case whose turn aims at a relation
+ * aliased onto its table, the stated path whose B does so under a data step (aliasedKeyDrawGen); at a primary key moved
+ * under its name, the stated path whose B does so under a data step (movedKeyDrawGen); at a relation named text on the
+ * grizzle-first path, one whose B renames a relation to it; or at a catalog-type name on the grizzle-first path, one
+ * whose B takes one; and the ambient session, its path the grizzle-first one where the case aims at either pairing.
+ * Each case reads its turn's aim alone (features.ts Pending aimed), so the cases of one window aim at distinct pending
+ * situations, where a case that read every pending feature drew the first pending's path in every case of its window.
+ * Both are the sketch, so a kept case runs them as drawn.
  */
 export const renamedCaseSteered: Steered<RenamedCase, Feature>["under"] =
 	(steering) => (source) => {
-		const names = (feature: Feature): boolean =>
-			Option.exists(steering, (pending) => pending.names(feature))
+		const aimed = (situation: Reached<Feature>): boolean =>
+			Option.exists(steering, (pending) => pending.aimed(situation))
+		const text = aimed(["grizzle-first path", "a relation named text"])
+		const catalog = aimed(["grizzle-first path", "catalog-type name"])
 		const draw = source.draw(
-			names("a relation aliased onto its table")
+			aimed("a relation aliased onto its table")
 				? aliasedKeyDrawGen
-				: names("a primary key moved under its name")
+				: aimed("a primary key moved under its name")
 					? movedKeyDrawGen
-					: names("a relation named text")
+					: text
 						? textRenamedDrawGen
-						: names("catalog-type name")
+						: catalog
 							? catalogRenamedDrawGen
 							: pathDrawGen
 		)
 		const ambient = source.draw(ambientSessionGen)
 		return {
 			draw,
-			ambient: names("grizzle-first path")
-				? { ...ambient, path: grizzleFirstSession.path }
-				: ambient
+			ambient: text || catalog ? { ...ambient, path: grizzleFirstSession.path } : ambient
 		}
 	}
 
