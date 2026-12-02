@@ -526,19 +526,29 @@ export interface FamilyWrites {
 	readonly treeDelete: ReadonlyArray<{ readonly package: "p" | "q"; readonly path: string }>
 }
 
-/** Every node of a tree in pre-order, each beside its parent's start (the root its own, 0) and its own start. */
-const preorder = (
-	t: TreeRow
-): ReadonlyArray<{ readonly node: NodeRow; readonly start: number; readonly parent: number }> => {
-	const out: Array<{ readonly node: NodeRow; readonly start: number; readonly parent: number }> = []
-	const walk = (node: NodeRow, parent: number): void => {
+/** A node of a tree beside the fields grizzle draws for it (docs/schema.md, `tree`). */
+interface PlacedNode {
+	readonly node: NodeRow
+	/** Its place in pre-order. */
+	readonly start: number
+	/** Its parent's start, the root its own, 0. */
+	readonly parent: number
+	/** Its place among its parent's children, the root 0. */
+	readonly at: number
+	/** The end of its pre-order interval, past its last descendant. */
+	readonly end: number
+}
+
+/** Every node of a tree in pre-order, each beside its parent's start, its place and its interval. */
+const preorder = (t: TreeRow): ReadonlyArray<PlacedNode> => {
+	const out: Array<PlacedNode> = []
+	const walk = (node: NodeRow, parent: number, at: number): void => {
 		const start = out.length
-		out.push({ node, start, parent })
-		for (const child of node.children) {
-			walk(child, start)
-		}
+		out.push({ node, start, parent, at, end: start })
+		Arr.forEach(node.children, (child, i) => walk(child, start, i))
+		out[start] = { node, start, parent, at, end: out.length }
 	}
-	walk(t.root, 0)
+	walk(t.root, 0, 0)
 	return out
 }
 
@@ -575,23 +585,31 @@ const sameDoc = (a: DocRow, b: DocRow): boolean =>
  * member off its root's path at a node of the tree its path names among them (FamilyBreach). An insert that repeats a stored document exactly, its title and
  * its groups, the lines and notes it nests, changes nothing and meets it (docs/reads-and-writes.md "Rows an insertion met"),
  * and so does a tree node equal at every field to the stored node at its key: a tree inserted again as it is stored
- * changes nothing, and one that differs from it at a node is refused on TreeNode's key. The stratum changes a row where
- * it inserts a fresh document or a node at a key no stored node holds, or deletes a stored document or tree.
+ * changes nothing, and one that differs from it at a node is refused on TreeNode's key. A stored document or tree the
+ * stratum deletes and inserts again exactly, a document's groups and a tree's every node included, stays: a row one
+ * stratum both adds and deletes stays (docs/reads-and-writes.md), so neither its delete nor its insert changes a row.
+ * The stratum changes a row where it inserts a fresh document or a node at a key no stored node holds, or deletes a
+ * stored document or tree it does not insert again exactly.
  */
 export const familyAfter = (before: FamilyState, w: FamilyWrites): FamilyOutcome => {
-	const deletedDocs = Arr.filter([...before.docs.entries()], ([, d]) =>
-		Arr.some(
-			w.docDelete,
-			(x) => x.package === d.package && x.path === d.path && x.title === d.title
+	/** The stored documents the stratum deletes, by key. */
+	const deletedDocs = new Map(
+		Arr.filter([...before.docs.entries()], ([, d]) =>
+			Arr.some(
+				w.docDelete,
+				(x) => x.package === d.package && x.path === d.path && x.title === d.title
+			)
 		)
 	)
 	const docs = new Map(before.docs)
-	for (const [k] of deletedDocs) {
+	for (const k of deletedDocs.keys()) {
 		docs.delete(k)
 	}
 	const breaches: Array<FamilyBreach> = []
-	/** Whether an insert changes a row: a fresh document. */
+	/** Whether an insert changes a row: a fresh document, one no document the stratum deletes is exactly. */
 	let inserted = false
+	/** The deleted documents the stratum inserts again exactly, each of whose rows stays. */
+	const docsAgain = new Set<string>()
 	/** Each line of a document at its key, its package, the digest of the path it states and its place, and its row. */
 	const linesOf = (d: DocRow) =>
 		Arr.map(d.lines, (l, at) => ({
@@ -616,7 +634,12 @@ export const familyAfter = (before: FamilyState, w: FamilyWrites): FamilyOutcome
 		if (was === undefined) {
 			docs.set(k, d)
 			writing.push(d)
-			inserted = true
+			const gone = deletedDocs.get(k)
+			if (gone !== undefined && sameDoc(gone, d)) {
+				docsAgain.add(k)
+			} else {
+				inserted = true
+			}
 		} else if (!sameDoc(was, d)) {
 			breaches.push("doc key")
 			writing.push(d)
@@ -635,16 +658,49 @@ export const familyAfter = (before: FamilyState, w: FamilyWrites): FamilyOutcome
 	if (lineKey) {
 		breaches.push("line key")
 	}
+	/** The stored trees the stratum deletes, by key. */
+	const deletedTrees = new Map(
+		Arr.flatMap(w.treeDelete, (x) => {
+			const k = groupKey(x.package, x.path)
+			const t = before.trees.get(k)
+			return t === undefined ? [] : [[k, t] as const]
+		})
+	)
 	const trees = new Map(before.trees)
-	for (const x of w.treeDelete) {
-		trees.delete(groupKey(x.package, x.path))
+	for (const k of deletedTrees.keys()) {
+		trees.delete(k)
 	}
-	/** Each node's key, its package, the digest of the path it states and its start, and the fields its row holds. */
+	/**
+	 * Each node's key, its package, the digest of the path it states and its start, and the fields its row holds, those
+	 * grizzle draws among them: a node at a stored node's key with its path, label and parent but another place, count of
+	 * children or interval, a root inserted with fewer children than the stored one among them, differs from it.
+	 */
 	const nodesOf = (t: TreeRow) =>
 		Arr.map(preorder(t), (n) => ({
 			key: `${t.package}\u0000${digestHex(n.node.path)}\u0000${String(n.start)}`,
-			row: `${n.node.path}\u0000${String(n.node.label)}\u0000${String(n.parent)}`
+			row: Arr.join(
+				[
+					n.node.path,
+					String(n.node.label),
+					String(n.parent),
+					String(n.at),
+					String(n.node.children.length),
+					String(n.end)
+				],
+				"\u0000"
+			)
 		}))
+	/** Whether two trees are one, node for node at every field. */
+	const sameTree = (a: TreeRow, b: TreeRow): boolean => {
+		const as = nodesOf(a)
+		const bs = nodesOf(b)
+		return (
+			as.length === bs.length &&
+			Arr.every(as, (n, i) => bs[i]?.key === n.key && bs[i]?.row === n.row)
+		)
+	}
+	/** The deleted trees the stratum inserts again exactly, each of whose nodes stays. */
+	const treesAgain = new Set<string>()
 	/** The node rows the stratum's tree statement meets: those of the trees kept past the deletions, by key. */
 	const storedNodes = new Map(
 		Arr.flatMap([...trees.values()], (t) => Arr.map(nodesOf(t), (n) => [n.key, n.row] as const))
@@ -659,16 +715,22 @@ export const familyAfter = (before: FamilyState, w: FamilyWrites): FamilyOutcome
 		if (Arr.some(preorder(t), (n) => digestHex(n.node.path) !== digestHex(t.root.path))) {
 			breaches.push("node axis")
 		}
+		const k = groupKey(t.package, t.root.path)
+		const gone = deletedTrees.get(k)
+		const again = gone !== undefined && !treesAgain.has(k) && sameTree(gone, t)
+		if (again) {
+			treesAgain.add(k)
+		}
 		for (const n of nodesOf(t)) {
 			const stored = storedNodes.get(n.key)
 			if (insertedKeys.has(n.key) || (stored !== undefined && stored !== n.row)) {
 				treeKey = true
-			} else if (stored === undefined) {
+			} else if (stored === undefined && !again) {
 				insertedNode = true
 			}
 			insertedKeys.add(n.key)
 		}
-		trees.set(groupKey(t.package, t.root.path), t)
+		trees.set(k, t)
 	}
 	if (treeKey) {
 		breaches.push("tree key")
@@ -679,8 +741,8 @@ export const familyAfter = (before: FamilyState, w: FamilyWrites): FamilyOutcome
 	const changed =
 		inserted ||
 		insertedNode ||
-		deletedDocs.length > 0 ||
-		Arr.some(w.treeDelete, (x) => before.trees.has(groupKey(x.package, x.path)))
+		Arr.some([...deletedDocs.keys()], (k) => !docsAgain.has(k)) ||
+		Arr.some([...deletedTrees.keys()], (k) => !treesAgain.has(k))
 	return { kind: "applied", state: { docs, trees }, changed }
 }
 
@@ -841,29 +903,53 @@ export const familyCaseGen: Gen<FamilyCase> = (source) => {
 		source.draw(array(docGen, { min: 0, max: 2 })),
 		(a, b) => groupKey(a.package, a.path) === groupKey(b.package, b.path)
 	)
+	const docPut =
+		put === undefined || !source.draw((s) => s.choose(0, 1) === 1)
+			? []
+			: [{ package: put.package, path: put.path, title: (put.title + 1) % 10 }]
+	const docDelete =
+		deleted === undefined || !source.draw((s) => s.choose(0, 1) === 1)
+			? []
+			: [
+					{
+						package: deleted.package,
+						path: deleted.path,
+						title: source.draw(element([deleted.title, (deleted.title + 1) % 10]))
+					}
+				]
+	const treeInserts = source.draw(array(treeGen, { min: 0, max: 1 }))
+	const treeDelete = Arr.map(Arr.take(trees, source.draw(int(0, 1))), (t) => ({
+		package: t.package,
+		path: t.root.path
+	}))
+	/**
+	 * Where the stratum inserts no tree, a stored tree inserted again with its root relabeled one draw in four, a tree at
+	 * a stored key that differs from it, which a drawn tree meets only by its package and path: drawn last, its first
+	 * arm none, so a case recorded before it replays alike.
+	 */
+	const relabeled: ReadonlyArray<TreeRow> =
+		treeInserts.length > 0 || !Arr.isReadonlyArrayNonEmpty(trees)
+			? []
+			: source.draw(
+					weighted<ReadonlyArray<TreeRow>>([
+						[3, constant([])],
+						[
+							1,
+							(s) => {
+								const t = s.draw(element(trees))
+								return [{ ...t, root: { ...t.root, label: (t.root.label + 1) % 10 } }]
+							}
+						]
+					])
+				)
 	return {
 		stored,
 		writes: {
 			docInserts: newDocs,
-			docPut:
-				put === undefined || !source.draw((s) => s.choose(0, 1) === 1)
-					? []
-					: [{ package: put.package, path: put.path, title: (put.title + 1) % 10 }],
-			docDelete:
-				deleted === undefined || !source.draw((s) => s.choose(0, 1) === 1)
-					? []
-					: [
-							{
-								package: deleted.package,
-								path: deleted.path,
-								title: source.draw(element([deleted.title, (deleted.title + 1) % 10]))
-							}
-						],
-			treeInserts: source.draw(array(treeGen, { min: 0, max: 1 })),
-			treeDelete: Arr.map(Arr.take(trees, source.draw(int(0, 1))), (t) => ({
-				package: t.package,
-				path: t.root.path
-			}))
+			docPut,
+			docDelete,
+			treeInserts: [...treeInserts, ...relabeled],
+			treeDelete
 		}
 	}
 }

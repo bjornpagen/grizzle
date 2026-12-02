@@ -395,13 +395,16 @@ type FamilyFeature =
  * carrying the document's title, and TreeNode, a tree keyed by (package, pathDigest, start) whose every member states
  * its path; paths as the flat property's, past the entry limit among them. A case stores lawful documents and trees,
  * then writes one stratum: new documents with lines and notes nested, a stored document's title put, a stored document
- * deleted by its fields or by another title, a new tree, and a stored tree deleted by its root's package and path. A
+ * deleted by its fields or by another title, a new tree or, where it draws none, a stored tree with its root relabeled,
+ * and a stored tree deleted by its root's package and path. A
  * member states its owner's path five draws in six.
  *
  * The oracle is the host model over the same digests (generated-pk.fixtures.ts familyAfter): a stratum's deletions
  * first, then its inserts; an insert at a stored or another inserted owner's key that differs from it is refused on
- * that owner's primary key, an exact repeat of a stored document, its groups included, is met and changes nothing, and a
- * member whose path's digest is not its owner's is refused on its family's law; otherwise every document, line, note and node after it is the model's, and after
+ * that owner's primary key, an exact repeat of a stored document, its groups included, is met and changes nothing, as
+ * does a stored document or tree the stratum deletes and inserts again exactly (a row one stratum both adds and deletes
+ * stays), and a member whose path's digest is not its owner's is refused on its family's law; otherwise every document,
+ * line, note and node after it is the model's, and after
  * the title put, a stratum of its own, each line and note carries its document's title, each digest the model's.
  */
 export const aFamilyOverAKeyGenerationGroupsItsMembersByTheOwnersDigest = property.explore(
@@ -679,6 +682,22 @@ export const aFamilyOverAKeyGenerationGroupsItsMembersByTheOwnersDigest = proper
 				reason:
 					"a document a/x inserted with a line off its path, A/x, beside a stored document A/x holding a line at index 0: the line's group is a key generation over its own path, so it meets the stored document's line at its key, Line's conflict, which the sequence-member rule (655f1573) named as Doc's primary key with A/x's key, a document the write never stated",
 				since: "2026-11-30"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/write/generated-pk/generated-pk.test.ts#aFamilyOverAKeyGenerationGroupsItsMembersByTheOwnersDigest:-:2.0.0.1.2.0.0.0.0.0.0.0.0.0.1.0.0.1.2.0.0.0.1.0.0.0"
+				),
+				reason:
+					"a stratum deleting the stored document q a/x by its fields and inserting it again exactly: the row stays, a row one stratum both adds and deletes, and the write is unchanged, which the model once counted a change for the delete (ISO-EXTRACT's steered case 148)",
+				since: "2026-12-02"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/write/generated-pk/generated-pk.test.ts#aFamilyOverAKeyGenerationGroupsItsMembersByTheOwnersDigest:-:1.0.0.0.0.0.0.1.0.2.0.5.1.0.0.0.0.0.1.0.2.0.5.0.0"
+				),
+				reason:
+					"a tree p a/X inserted as its stored root alone, label 5, beside the stored tree whose root holds a child: the inserted root differs from the stored one in its count of children and its interval, so it is refused on TreeNode's key, which the model once called unchanged, comparing a node's path, label and parent alone",
+				since: "2026-12-02"
 			}
 		],
 		kills: [
