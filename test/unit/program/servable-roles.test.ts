@@ -39,6 +39,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Record as Rec } from "effect"
 import { silentPhases } from "#compiler/core/phase.ts"
 import {
+	noneKept,
 	servableChanges,
 	type ServableEntry,
 	type ServableRole
@@ -111,7 +112,7 @@ const servableRoles = (
 	const login = changeLoginOf(drawn)
 	return [
 		...succeeded(
-			servableChanges(login, installationOf(login), silentPhases),
+			servableChanges(login, installationOf(login), silentPhases, noneKept),
 			"the login's compile"
 		).values()
 	]

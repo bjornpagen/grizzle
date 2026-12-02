@@ -17,6 +17,8 @@ import {
 } from "#compiler/analysis/isolation/borrows.ts"
 import {
 	type EqualedField,
+	type GroupedReference,
+	type GroupRead,
 	type InstalledWrite,
 	type ServedDeletion,
 	type WrittenBy,
@@ -31,9 +33,16 @@ import { checkedRole, grantedPrivileges } from "#compiler/physical/ddl/roles.ts"
 import type { ParamSource } from "#compiler/physical/install/plan.ts"
 import { rangeKeyed, relationFacts } from "#compiler/program/isolation/input.ts"
 import type { SchemaArtifacts } from "#compiler/program/schema.ts"
-import type { ChangeLogin } from "#compiler/program/workload/change.ts"
+import {
+	type ChangeLogin,
+	type KeptMembers,
+	noneKept,
+	type Variants,
+	variantsEntries
+} from "#compiler/program/workload/change.ts"
 import { programsOn } from "#compiler/program/workload/roles.ts"
 import type { OwnedUnit } from "#compiler/schema/own.ts"
+import type { LockProof } from "#compiler/write/program/compile.ts"
 
 /**
  * What every role of every login an installation serves may write, by relation, in code point order: the privileges
@@ -223,16 +232,116 @@ export class ServedWrites {
 		}
 	}
 
-	/** How the served ChangeSets write `relation` (WrittenBy `served`). */
+	/** How the served ChangeSets write `relation` (WrittenBy `served`), at no group a member reads yet (groupedWrites). */
 	of(relation: string): WrittenBy {
 		return {
 			kind: "served",
 			inserts: this.#inserts.has(relation),
 			updates: this.#updates.has(relation),
-			deletes: this.#deletes.get(relation) ?? []
+			deletes: this.#deletes.get(relation) ?? [],
+			grouped: []
 		}
 	}
 }
+
+/**
+ * `writes` with each served relation's groups the members read (core/certificate.ts WrittenBy `grouped`): those it
+ * groups already and every group of `groups`, the members' reads' that nothing else holds (analysis/isolation/borrows.ts MemberBorrows `groups`), at
+ * the relation whose rows it reads, each once, in their texts' order. A relation a role with no change member writes
+ * keeps `direct`: its writes take no borrow, so no read of its groups is held.
+ */
+export const groupedWrites = (
+	writes: ReadonlyArray<InstalledWrite>,
+	groups: ReadonlyArray<GroupRead>
+): ReadonlyArray<InstalledWrite> => {
+	const byChild = new Map<string, Array<GroupRead>>()
+	for (const g of groups) {
+		byChild.getOrInsertComputed(g.child, () => []).push(g)
+	}
+	return writes.map((w): InstalledWrite => {
+		if (w.by.kind !== "served") {
+			return w
+		}
+		const text = (g: GroupedReference): string =>
+			`${g.fields.join(",")} -> ${g.relation}(${g.columns.join(",")})`
+		const at = new Map([
+			...w.by.grouped.map((g) => [text(g), g] as const),
+			...(byChild.get(w.relation) ?? []).map(
+				(g) => [text(g), { relation: g.relation, fields: g.fields, columns: g.columns }] as const
+			)
+		])
+		return {
+			...w,
+			by: {
+				...w.by,
+				grouped: [...at].toSorted(([a], [b]) => compareStrings(a, b)).map(([, g]) => g)
+			}
+		}
+	})
+}
+
+/**
+ * Every login's change members compiled by `compile` over the installation of `writes` (installedBorrows), then, where
+ * their reads read a group nothing else holds (MemberBorrows `groups`), over the installation of `writes` so regrouped
+ * (groupedWrites), whose served writes of each such relation borrow the referenced row's unit at the group: each
+ * member that reads such a group, or writes a relation the regrouping groups, compiled again, every other kept as it
+ * first compiled, its proof one the regrouping leaves as it was (`kept`); and the writes the compile is proved over.
+ * Every member's groups are its facts' alone, whatever the installation's, so one regrouping is the fixpoint: a member
+ * compiles at most twice, and only one the groups name.
+ */
+export const regroupedChanges = <
+	E extends { readonly compiled: { readonly locks: LockProof } },
+	R extends { readonly members: ReadonlyMap<string, Variants<E>> },
+	X
+>(
+	writes: ReadonlyArray<InstalledWrite>,
+	installation: (writes: ReadonlyArray<InstalledWrite>) => BorrowInstallation,
+	compile: (
+		installation: BorrowInstallation,
+		kept: KeptMembers<E>
+	) => Result.Result<ReadonlyMap<string, ReadonlyMap<string, R>>, X>
+): Result.Result<
+	{
+		readonly changes: ReadonlyMap<string, ReadonlyMap<string, R>>
+		readonly writes: ReadonlyArray<InstalledWrite>
+	},
+	X
+> =>
+	Result.flatMap(compile(installation(writes), noneKept), (first) => {
+		const entries = [...first.values()].flatMap((roles) =>
+			[...roles.values()].flatMap((role) => [...role.members.values()].flatMap(variantsEntries))
+		)
+		const regrouped = groupedWrites(
+			writes,
+			entries.flatMap((e) => e.compiled.locks.groups)
+		)
+		const before = new Map(
+			writes.map((w) => [w.relation, w.by.kind === "served" ? w.by.grouped.length : 0] as const)
+		)
+		const grouped = new Set(
+			regrouped.flatMap((w) =>
+				w.by.kind === "served" && w.by.grouped.length > (before.get(w.relation) ?? 0)
+					? [w.relation]
+					: []
+			)
+		)
+		if (grouped.size === 0) {
+			return Result.ok({ changes: first, writes })
+		}
+		const stale = (variants: Variants<E>): boolean =>
+			variantsEntries(variants).some(
+				(e) =>
+					isNonEmpty(e.compiled.locks.groups) ||
+					e.compiled.locks.written.some((r) => grouped.has(r))
+			)
+		return Result.map(
+			compile(installation(regrouped), (login, role, program) => {
+				const variants = first.get(login)?.get(role)?.members.get(program)
+				return variants === undefined || stale(variants) ? undefined : variants
+			}),
+			(changes) => ({ changes, writes: regrouped })
+		)
+	})
 
 /**
  * The borrow rules' installation over `artifacts`, the installation's over every relation, and `writes`, what its roles

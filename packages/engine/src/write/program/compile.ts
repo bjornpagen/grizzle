@@ -15,7 +15,7 @@ import type { MemberFacts } from "#compiler/analysis/isolation/facts.ts"
 import { propsUnder, unplaced } from "#compiler/analysis/physical/analyze.ts"
 import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import { canonicalEquals, catchRefusal, unwrap } from "#compiler/core/canonical.ts"
-import type { Borrow, BorrowFault } from "#compiler/core/certificate.ts"
+import type { Borrow, BorrowFault, GroupRead } from "#compiler/core/certificate.ts"
 import { CompileError } from "#compiler/core/errors.ts"
 import { identifierOf } from "#compiler/core/identity.ts"
 import type { ParamId } from "#compiler/core/ids.ts"
@@ -312,6 +312,12 @@ export interface CompileWriteOptions extends PrepareWriteOptions {
 export interface LockProof {
 	readonly borrows: ReadonlyArray<Borrow>
 	readonly faults: ReadonlyArray<BorrowFault>
+	/** The groups its reads read that nothing else holds (analysis/isolation/borrows.ts MemberBorrows `groups`), which the
+	 * installation's served writes borrow at (program/isolation/borrows.ts groupedWrites). */
+	readonly groups: ReadonlyArray<GroupRead>
+	/** Every relation its flight writes, by name, each once in code point order: what a regrouping of the installation
+	 * recompiles it for (program/workload/change.ts regrouped). */
+	readonly written: ReadonlyArray<string>
 }
 
 export interface CompiledWrite extends ProgramArtifacts<WriteParamSlot> {
@@ -1173,12 +1179,19 @@ const optimizedArtifact = (
 		)
 	}
 	const candidate = settled(placed.builder.statements)
-	const proofs = options.locks
-		.facts(candidate)
-		.map((facts) => memberBorrows(facts, options.locks.installation))
+	const facts = options.locks.facts(candidate)
+	const proofs = facts.map((f) => memberBorrows(f, options.locks.installation))
 	const locks: LockProof = Object.freeze({
 		borrows: Object.freeze(proofs.flatMap((p) => p.borrows)),
-		faults: Object.freeze(proofs.flatMap((p) => p.faults))
+		faults: Object.freeze(proofs.flatMap((p) => p.faults)),
+		groups: Object.freeze(proofs.flatMap((p) => p.groups)),
+		written: Object.freeze(
+			[
+				...new Set(
+					facts.flatMap((f) => f.statements.flatMap((s) => s.writes.map((w) => w.relation)))
+				)
+			].toSorted(compareStrings)
+		)
 	})
 	const borrows = borrowStatements(
 		lowering.w,

@@ -241,7 +241,9 @@ export interface InstalledWrite {
  * change member's ChangeSet states, each family write it implies among them: whether one inserts a row of it
  * (`inserts`, an insert of it or of an owner of a family it is the member of, whose rows travel with the owner's),
  * whether one updates one (`updates`, a put of it or of such an owner, or any write of a member of a family it owns,
- * which writes its row at the member's group), and each deletion of it (ServedDeletion).
+ * which writes its row at the member's group), each deletion of it (ServedDeletion), and each foreign key of it at
+ * whose groups some served member reads its rows (`grouped`, GroupedReference), which every served write of it borrows
+ * the referenced row's unit at.
  */
 export type WrittenBy =
 	| { readonly kind: "direct" }
@@ -250,7 +252,26 @@ export type WrittenBy =
 			readonly inserts: boolean
 			readonly updates: boolean
 			readonly deletes: ReadonlyArray<ServedDeletion>
+			readonly grouped: ReadonlyArray<GroupedReference>
 	  }
+
+/**
+ * A foreign key of a relation at whose groups some served member reads its rows (analysis/isolation/borrows.ts
+ * MemberBorrows `groups`): the relation it references, at a whole declared key of it, its referencing fields and the
+ * columns they reference, by their texts (analysis/isolation/facts.ts Reference). Every served write of the
+ * relation's rows borrows the referenced row's unit exclusively at the group its rows hold, so a read of the group
+ * borrowing it shared sees every write there that committed before and none commits until it ends.
+ */
+export interface GroupedReference {
+	readonly relation: string
+	readonly fields: NonEmptyReadonlyArray<string>
+	readonly columns: NonEmptyReadonlyArray<string>
+}
+
+/** A group a member reads (GroupedReference), with the relation whose rows it reads there (`child`). */
+export interface GroupRead extends GroupedReference {
+	readonly child: string
+}
 
 /**
  * One served change member's deletion of a relation: `whole`, every row of it whose fields `fields` equal values its

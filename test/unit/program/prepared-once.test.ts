@@ -41,7 +41,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { PropsUnder } from "#compiler/analysis/physical/analyze.ts"
 import { type Phases, silentPhases } from "#compiler/core/phase.ts"
-import { loginChanges, servableChanges } from "#compiler/program/workload/change.ts"
+import { loginChanges, noneKept, servableChanges } from "#compiler/program/workload/change.ts"
 import { PreparedWrite } from "#compiler/write/program/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
@@ -116,7 +116,7 @@ const heapOverCompile = (login: ReturnType<typeof changeLoginOf>, members: numbe
 		}
 	}
 	const roles = succeeded(
-		servableChanges(login, installationOf(login), phases),
+		servableChanges(login, installationOf(login), phases, noneKept),
 		"the login's compile"
 	)
 	return {
@@ -143,7 +143,10 @@ export const aRolesMembersArePreparedOnceAndCompiledOnce = property.exhaust(fini
 			const installation = installationOf(login)
 			const [roles, work] = yield* callCounts(
 				Effect.sync(() =>
-					succeeded(loginChanges(login, installation, silentPhases), "the login's compile")
+					succeeded(
+						loginChanges(login, installation, silentPhases, noneKept),
+						"the login's compile"
+					)
 				),
 				counted
 			)

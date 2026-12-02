@@ -5,6 +5,7 @@
  * named over the artifacts that plan's parameter types serve.
  */
 
+import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, String as Str } from "effect"
 import { artifactsOver, builtLogin, ownLoginOver } from "#adapter/served/login.ts"
@@ -15,12 +16,18 @@ import { transactionClock } from "#compiler/ir/clock.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { namedLogin } from "#compiler/physical/ddl/names.ts"
 import { installBasis, unserved } from "#compiler/physical/install/plan.ts"
-import { installationWrites, installedBorrows } from "#compiler/program/isolation/borrows.ts"
+import {
+	installationWrites,
+	installedBorrows,
+	regroupedChanges
+} from "#compiler/program/isolation/borrows.ts"
 import { compiledFacts, extractNames } from "#compiler/program/isolation/member-facts.ts"
 import {
 	type ChangeEntry,
 	type ChangeLogin,
+	type ChangeRefused,
 	loginChanges,
+	type RoleChanges,
 	variantsEntries
 } from "#compiler/program/workload/change.ts"
 import { planWorkload } from "#compiler/program/workload/compile.ts"
@@ -62,7 +69,8 @@ export const changeLogin = (value: unknown): ChangeLogin => {
 
 /**
  * Every change member of `login` compiled as generate compiles it, its flight proved over the installation of the
- * login's roles' writes (program/isolation/borrows.ts installationWrites, installedBorrows), each entry with its role's
+ * login's roles' writes regrouped by the groups its reads read (program/isolation/borrows.ts installationWrites,
+ * regroupedChanges), each entry with its role's
  * and its member's name and the facts the borrow rules read of it (member-facts.ts compiledFacts), in the login's
  * order.
  */
@@ -74,11 +82,22 @@ export const compiledMembers = (
 	readonly entry: ChangeEntry
 	readonly facts: ReadonlyArray<MemberFacts>
 }> => {
-	const installation = installedBorrows(
-		login.artifacts,
-		succeeded(installationWrites(login.artifacts, [login]), "the login's writes")
+	const name = login.named.owned.name
+	const regrouped = succeeded(
+		regroupedChanges<ChangeEntry, RoleChanges, ChangeRefused>(
+			succeeded(installationWrites(login.artifacts, [login]), "the login's writes"),
+			(w) => installedBorrows(login.artifacts, w),
+			(installation, kept) =>
+				Result.map(
+					loginChanges(login, installation, silentPhases, (role, program) =>
+						kept(name, role, program)
+					),
+					(changes) => new Map([[name, changes] as const])
+				)
+		),
+		"the login's compile"
 	)
-	const roles = succeeded(loginChanges(login, installation, silentPhases), "the login's compile")
+	const roles = defined(regrouped.changes.get(name), "the login's roles, by its name")
 	return Arr.flatMap([...roles], ([role, compiled]) => {
 		const names = succeeded(extractNames(compiled.artifacts), `the names of role ${role}`)
 		return Arr.flatMap([...compiled.members], ([member, variants]) =>

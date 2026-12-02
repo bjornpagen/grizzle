@@ -43,6 +43,7 @@ export {
 	compileParsed,
 	type CompiledVariants,
 	loginChanges,
+	noneKept,
 	parsedChange,
 	type RoleChanges,
 	type ServableEntry,
@@ -54,7 +55,11 @@ export {
 	servableChanges,
 	variantsEntries
 } from "#compiler/program/workload/change.ts"
-export { installationWrites, installedBorrows } from "#compiler/program/isolation/borrows.ts"
+export {
+	installationWrites,
+	installedBorrows,
+	regroupedChanges
+} from "#compiler/program/isolation/borrows.ts"
 export { installationOrder, type BorrowInstallation } from "#compiler/analysis/isolation/borrows.ts"
 export { rankedRoles } from "#compiler/program/isolation/certification.ts"
 export { lockRanks } from "#compiler/write/borrow/plan.ts"

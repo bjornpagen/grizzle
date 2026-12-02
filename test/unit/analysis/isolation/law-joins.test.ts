@@ -119,7 +119,8 @@ const installationOf = (c: Case) =>
 		new Map(
 			Arr.map(
 				relations,
-				(r) => [r, { kind: "served", inserts: true, updates: false, deletes: [] }] as const
+				(r) =>
+					[r, { kind: "served", inserts: true, updates: false, deletes: [], grouped: [] }] as const
 			)
 		)
 	)

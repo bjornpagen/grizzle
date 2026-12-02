@@ -26,7 +26,7 @@ import { Array as Arr, Effect } from "effect"
 import { silentPhases } from "#compiler/core/phase.ts"
 import { installationWrites, installedBorrows } from "#compiler/program/isolation/borrows.ts"
 import { certification } from "#compiler/program/isolation/certification.ts"
-import { servableChanges, variantsEntries } from "#compiler/program/workload/change.ts"
+import { noneKept, servableChanges, variantsEntries } from "#compiler/program/workload/change.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import { fencedLoginOf, drawnGen } from "#test/unit/program/isolation/extraction-once.fixtures.ts"
@@ -57,7 +57,7 @@ export const theCompileAndCertificationExtractEachCompiledWritesFactsOnce = prop
 				const [{ roles, certified }, counts] = yield* callCounts(
 					Effect.sync(() => {
 						const compiled = succeeded(
-							servableChanges(login, installation, silentPhases),
+							servableChanges(login, installation, silentPhases, noneKept),
 							"the login's compile"
 						)
 						return {

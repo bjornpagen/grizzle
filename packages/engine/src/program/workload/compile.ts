@@ -48,13 +48,18 @@ import type { ParamSource } from "#compiler/physical/install/plan.ts"
 
 import type { InstalledWrite, BorrowsAt } from "#compiler/core/certificate.ts"
 import type { SchemaInput } from "#compiler/program/input.ts"
-import { installationWrites, installedBorrows } from "#compiler/program/isolation/borrows.ts"
+import {
+	installationWrites,
+	installedBorrows,
+	regroupedChanges
+} from "#compiler/program/isolation/borrows.ts"
 import { certification } from "#compiler/program/isolation/certification.ts"
 import type { SchemaArtifacts } from "#compiler/program/schema.ts"
 import {
 	type ChangeLogin,
 	type ChangeRefused,
 	servableChanges,
+	type ServableEntry,
 	type ServableRole,
 	type ServableVariants,
 	variantsEntries
@@ -1024,17 +1029,35 @@ export const servedWorkload = <S extends ParamSource>(
 	if (!writes.ok) {
 		return Result.err({ kind: "workload", error: writes.error })
 	}
-	const installation = installedBorrows(options.artifacts, writes.value)
-	const changes = new Map<string, ReadonlyMap<string, ServableRole<S>>>()
-	for (const login of logins) {
-		const roles = phased(phases, { name: "loginChanges", of: [login.name] }, () =>
-			servableChanges(login, installation, phases)
-		)
-		if (!roles.ok) {
-			return Result.err({ kind: "login", login: login.name, refused: roles.error })
+	const compiled = regroupedChanges<ServableEntry<S>, ServableRole<S>, ServedWorkloadRefused>(
+		writes.value,
+		(w) => installedBorrows(options.artifacts, w),
+		(
+			installation,
+			kept
+		): Result.Result<
+			ReadonlyMap<string, ReadonlyMap<string, ServableRole<S>>>,
+			ServedWorkloadRefused
+		> => {
+			const each = new Map<string, ReadonlyMap<string, ServableRole<S>>>()
+			for (const login of logins) {
+				const roles = phased(phases, { name: "loginChanges", of: [login.name] }, () =>
+					servableChanges(login, installation, phases, (role, program) =>
+						kept(login.name, role, program)
+					)
+				)
+				if (!roles.ok) {
+					return Result.err({ kind: "login", login: login.name, refused: roles.error })
+				}
+				each.set(login.name, roles.value)
+			}
+			return Result.ok(each)
 		}
-		changes.set(login.name, roles.value)
+	)
+	if (!compiled.ok) {
+		return compiled
 	}
+	const changes = compiled.value.changes
 	const calls = servedCalls(logins)
 	if (!calls.ok) {
 		return calls
@@ -1078,7 +1101,7 @@ export const servedWorkload = <S extends ParamSource>(
 				changes: certified.served,
 				reads: compiledReads,
 				borrows: certified.members,
-				writes: writes.value,
+				writes: compiled.value.writes,
 				carriers: servedCarriers(certified.served),
 				calls: calls.value,
 				programs,

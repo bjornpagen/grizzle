@@ -44,6 +44,7 @@ import { silentPhases } from "#compiler/core/phase.ts"
 import { noClock } from "#compiler/ir/clock.ts"
 import {
 	loginChanges,
+	noneKept,
 	servableEntry,
 	type ServableEntry
 } from "#compiler/program/workload/change.ts"
@@ -78,7 +79,7 @@ export const theServedCompileTakesEachMembersFrontEndFromItsWorkloadsPlanAndComp
 				const [roles, counts] = yield* callCounts(
 					Effect.sync(() =>
 						succeeded(
-							loginChanges(login, installationOf(login), silentPhases),
+							loginChanges(login, installationOf(login), silentPhases, noneKept),
 							"the login's compile"
 						)
 					),
@@ -143,14 +144,15 @@ export const aLoginServedOverItsPlansFrontEndsCompilesWhatItCompilesWithNone = p
 			Effect.sync(() => {
 				const login = changeLoginOf(drawn)
 				const over = succeeded(
-					loginChanges(login, installationOf(login), silentPhases),
+					loginChanges(login, installationOf(login), silentPhases, noneKept),
 					"served over the plan's front ends"
 				)
 				const alone = succeeded(
 					loginChanges(
 						{ ...login, planned: noPlannedFrontends },
 						installationOf(login),
-						silentPhases
+						silentPhases,
+						noneKept
 					),
 					"served compiling every front end"
 				)

@@ -9,12 +9,15 @@ import type { InstallationWitness } from "#adapter/witness/index.ts"
 import type { LawsAbove } from "#adapter/witness/keylaw.ts"
 import {
 	type BorrowInstallation,
+	type ChangeEntry,
 	type ChangeRefused,
 	extractNames,
 	installationOrder,
 	installationWrites,
 	installedBorrows,
 	loginChanges,
+	noneKept,
+	regroupedChanges,
 	loginRole,
 	noPlannedFrontends,
 	programsOn,
@@ -560,7 +563,8 @@ export const loginChangesOver = <S extends ParamSource>(
 						planned: noPlannedFrontends
 					},
 					installation,
-					silentPhases
+					silentPhases,
+					noneKept
 				),
 				(changes) =>
 					Engine.mapError(proved(login.desc.name, changes), (error) => ({
@@ -686,13 +690,32 @@ export const loginRoles = (
 			fromEngine(installationWrites(artifacts, [changeLogin])),
 			atLogin
 		)
-		const installation = installedBorrows(artifacts, writes)
-		const compiled = yield* loginChangesOver(
-			login,
-			named,
-			artifacts,
-			installation,
-			transactionClock
+		const regrouped = yield* Effect.mapError(
+			fromEngine(
+				regroupedChanges<ChangeEntry<InstalledSource>, RoleChanges<InstalledSource>, ChangeRefused>(
+					writes,
+					(w) => installedBorrows(artifacts, w),
+					(installation, kept) =>
+						Engine.map(
+							loginChanges(changeLogin, installation, silentPhases, (role, program) =>
+								kept(login.desc.name, role, program)
+							),
+							(changes) => new Map([[login.desc.name, changes] as const])
+						)
+				)
+			),
+			changeRefused
+		)
+		const installation = installedBorrows(artifacts, regrouped.writes)
+		const compiled = yield* Effect.mapError(
+			fromEngine(
+				proved(
+					login.desc.name,
+					regrouped.changes.get(login.desc.name) ??
+						defect("the login's change compile, by its name")
+				)
+			),
+			atLogin
 		)
 		const order = yield* Effect.mapError(
 			fromEngine(

@@ -90,6 +90,23 @@ const variantsMap = <A, B>(variants: Variants<A>, f: (entry: A) => B): Variants<
 				lacking: variantsMap(variants.lacking, f)
 			})
 
+/**
+ * A first compile's members a compile keeps (program/isolation/borrows.ts regroupedChanges): a ChangeSet's variants by
+ * its login's, its role's and its own name, as an earlier compile of the login made them, where that compile's proof
+ * is the one this compile would make; none for every other, which this compile makes.
+ */
+export type KeptMembers<E> = (
+	login: string,
+	role: string,
+	program: string
+) => Variants<E> | undefined
+
+/** A login's members a compile keeps (KeptMembers), by its role's name and the ChangeSet's. */
+export type RoleKept<E> = (role: string, program: string) => Variants<E> | undefined
+
+/** No member kept: every member compiles. */
+export const noneKept = <E>(): Variants<E> | undefined => undefined
+
 /** The entries of `variants`, every form of its splits, holding side first. */
 export const variantsEntries = <E>(variants: Variants<E>): ReadonlyArray<E> =>
 	variants.kind === "form"
@@ -542,7 +559,8 @@ const membersOf = <S extends ParamSource, E>(
 	base: RoleBase<S>,
 	installation: BorrowInstallation,
 	phases: Phases,
-	keep: (entry: ChangeEntry<S>) => E
+	keep: (entry: ChangeEntry<S>) => E,
+	kept: (program: string) => Variants<E> | undefined
 ): Result.Result<RoleMembers<S, E>, ChangeRefused> => {
 	const names = extractNames(base.artifacts)
 	if (!names.ok) {
@@ -550,6 +568,11 @@ const membersOf = <S extends ParamSource, E>(
 	}
 	const members = new Map<string, Variants<E>>()
 	for (const program of base.programs) {
+		const earlier = kept(program.name)
+		if (earlier !== undefined) {
+			members.set(program.name, earlier)
+			continue
+		}
 		const prepared = phased(phases, { name: "frontEnd", of: [name, program.name] }, () =>
 			program.prepare()
 		)
@@ -588,12 +611,15 @@ const loginMembers = <S extends ParamSource, E>(
 	login: ChangeLogin<S>,
 	installation: BorrowInstallation,
 	phases: Phases,
-	keep: (entry: ChangeEntry<S>) => E
+	keep: (entry: ChangeEntry<S>) => E,
+	kept: RoleKept<E>
 ): Result.Result<ReadonlyMap<string, RoleMembers<S, E>>, ChangeRefused> => {
 	const roles = new Map<string, RoleMembers<S, E>>()
 	for (const parsed of login.roles) {
 		const role = Result.flatMap(roleBase(parsed, login), (base) =>
-			membersOf(parsed.desc.name, base, installation, phases, keep)
+			membersOf(parsed.desc.name, base, installation, phases, keep, (program) =>
+				kept(parsed.desc.name, program)
+			)
 		)
 		if (!role.ok) {
 			return role
@@ -607,14 +633,16 @@ const loginMembers = <S extends ParamSource, E>(
 export const loginChanges = <S extends ParamSource>(
 	login: ChangeLogin<S>,
 	installation: BorrowInstallation,
-	phases: Phases
+	phases: Phases,
+	kept: RoleKept<ChangeEntry<S>>
 ): Result.Result<ReadonlyMap<string, RoleChanges<S>>, ChangeRefused> =>
-	loginMembers(login, installation, phases, (entry) => entry)
+	loginMembers(login, installation, phases, (entry) => entry, kept)
 
 /** Every role of a login with its change members as its served file reads them (loginMembers, ServableRole). */
 export const servableChanges = <S extends ParamSource>(
 	login: ChangeLogin<S>,
 	installation: BorrowInstallation,
-	phases: Phases
+	phases: Phases,
+	kept: RoleKept<ServableEntry<S>>
 ): Result.Result<ReadonlyMap<string, ServableRole<S>>, ChangeRefused> =>
-	loginMembers(login, installation, phases, servableEntry)
+	loginMembers(login, installation, phases, servableEntry, kept)
