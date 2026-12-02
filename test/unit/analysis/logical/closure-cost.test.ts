@@ -139,6 +139,7 @@ import {
 	setSites,
 	type SetsPoint,
 	sharedChain,
+	annotatedVersion,
 	taskReading,
 	twoWordSets,
 	sizeOfMask,
@@ -1067,6 +1068,74 @@ export const aCompilesLaterAnalysisOfASharedSubDagReadsItsRecordAndWalksNoneOfIt
 			}
 		]
 	})
+
+/**
+ * A compile's analysis of a version built from an earlier analysis's annotated nodes reads the record of the nodes that
+ * analysis made (logical/annotate.ts SharedRecord annotated): over a chain of n projections attached under each account,
+ * which the first analysis rebuilds, attachment and chain, a version that builds one node over the annotated
+ * attachment, as a rewrite pass that rebuilt only the root delivers (lower/optimize/pipeline.ts claimed), is analyzed
+ * through the store with the same calls in the modules a node's properties are made in (logical/** but the analysis's
+ * own, logical/annotate.ts, whose sum of a node's readers over the records the DAG reaches grows with them) and in the
+ * modules a walk over nodes runs in at n, 2n and 3n, so it annotates the node it built alone and walks none of the
+ * others, where it annotated every node the first analysis had rebuilt again.
+ */
+export const aVersionOfAnnotatedNodesAnnotatesTheNodesItBuiltAlone = property.exhaust(
+	finite(int(2, 3)),
+	{
+		needs: {},
+		situations: ["from n = 4", "from n = 6"] satisfies ReadonlyArray<Reached<SharedPoint>>,
+		check: (_, c: Case<SharedPoint>) => (step) =>
+			Effect.gen(function* () {
+				c.note(step === 2 ? "from n = 4" : "from n = 6")
+				const counted = new Map<number, number>()
+				/** As the shared chain's: the least size counted twice, its second count kept. */
+				const sizes = [2 * step, 2 * step, 4 * step, 6 * step]
+				for (const n of sizes) {
+					const { query, over } = annotatedVersion(n)
+					const analyses = new SharedAnalyses(checkerEvidence, () => true)
+					const first = succeeded(
+						analyzeLogical(query, analyses, keptNodes([])),
+						"the first analysis"
+					)
+					assert.ok(
+						first.dag.roots[0] !== query.roots[0],
+						"the first analysis rebuilds the attachment"
+					)
+					const version = over(first.dag)
+					const [, counts] = yield* callCountsIn(
+						Effect.sync(() =>
+							succeeded(analyzeLogical(version, analyses, keptNodes([])), "the version's analysis")
+						),
+						(file) =>
+							(Str.includes("engine/src/logical/")(file) &&
+								!Str.endsWith("engine/src/logical/annotate.ts")(file)) ||
+							Arr.some(walks, (module) => Str.endsWith(module)(file))
+					)
+					counted.set(
+						n,
+						Arr.reduce([...counts.values()], 0, (m, k) => m + k)
+					)
+				}
+				const at = (n: number): number => defined(counted.get(n), `the calls at n = ${n}`)
+				assert.equal(at(4 * step), at(2 * step), "the version's calls at 2n as at n")
+				assert.equal(at(6 * step), at(2 * step), "the version's calls at 3n as at n")
+			}),
+		oracle: {
+			kind: "universal",
+			name: "a version's calls, constant in the size of the annotated nodes it keeps"
+		},
+		box: "a chain of n nodes at 2s, 4s and 6s, s at 2 and 3",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/logical/annotate.ts",
+				original: "\trecordAnnotated(state, annotated, made, of, revised)\n",
+				replacement: "",
+				why: "No record of the nodes an analysis made is kept (logical/annotate.ts recordAnnotated): a version built from them annotates every one again; the version's calls grow with n."
+			}
+		]
+	}
+)
 
 export type InsideFeature = "a child of one column besides its correlated one" | "a child of two"
 

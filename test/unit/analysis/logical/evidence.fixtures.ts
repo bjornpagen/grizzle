@@ -1169,7 +1169,7 @@ type VersionFeature =
 	| "a version of the case's own nodes"
 	| "a version built from annotated nodes"
 	| "a version rooted at an annotated attachment's child"
-	| "an annotated node read as its own annotation"
+	| "an annotated node read as recorded"
 
 /**
  * Every case of `draw` analyzed as a compile analyzes its DAG's versions: one store of shared analyses under the case's
@@ -1224,8 +1224,9 @@ export const versionsOn = <S>(draw: CaseDraw<S>, stated: Stated<VersionFeature>)
 						through(assembledDag(ownDrawn), "its own drawn nodes")
 					}
 					const annotated = topoOrder(first.dag)
-					if (Arr.some(annotated, (n) => analyses.state.selves.has(n))) {
-						c.note("an annotated node read as its own annotation")
+					const given = new Set(nodes)
+					if (Arr.some(annotated, (n) => !given.has(n) && analyses.state.entries.has(n))) {
+						c.note("an annotated node read as recorded")
 					}
 					const marks = c.draw(array(boolean, { min: annotated.length, max: annotated.length }))
 					c.note("a version built from annotated nodes")
@@ -1350,7 +1351,7 @@ const versionsAim = (feature: VersionFeature): Built => {
 		case "a version of the case's own nodes":
 		case "a version built from annotated nodes":
 		case "a version rooted at an annotated attachment's child":
-		case "an annotated node read as its own annotation":
+		case "an annotated node read as recorded":
 			return [attached("option"), immediately]
 	}
 }

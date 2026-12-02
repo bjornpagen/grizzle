@@ -1,6 +1,6 @@
 import { appendAll, sameOrder } from "@bjornpagen/grizzle-text/base/array"
 import { postorder } from "@bjornpagen/grizzle-text/base/graph"
-import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { catchRefusal } from "#compiler/core/canonical.ts"
@@ -185,6 +185,14 @@ const withClaims = (node: RelNode, meta: MetaSpec): RelNode =>
  * but the nodes of the records below it, which its own nodes read. So the readers of a node among the recorded nodes
  * of a DAG are the sum, over the records its recorded roots reach, of the readers each record's own nodes are (`reads`),
  * which no analysis walks the recorded nodes again to count.
+ *
+ * An annotation is idempotent (test/unit/analysis/logical/evidence.test.ts): annotating an annotated node states what
+ * the analysis that made it stated, its judgments alike where its children's readers are alike. So the record of the
+ * nodes an analysis annotated is also the record of the nodes it made of them (`annotated`): the very record where it
+ * rebuilt none of them, a record of its own keyed by the rebuilt nodes where it rebuilt every one, and none where it
+ * rebuilt some alone, whose annotated nodes a later analysis annotates again. A later DAG holding the annotated nodes,
+ * a rewrite's that kept them (lower/optimize/pipeline.ts claimed), a write's restatement (write/frontend/compile.ts),
+ * reads them as recorded where it judges their children alike, and annotates the nodes it built alone.
  */
 interface SharedRecord {
 	readonly root: RelNode
@@ -193,6 +201,8 @@ interface SharedRecord {
 	/** How many of the record's own nodes read each node they read. */
 	readonly reads: ReadonlyMap<RelNode, number>
 	readonly below: ReadonlyArray<SharedRecord>
+	/** The record of the nodes the recording analysis made of the record's own: this one, its rebuilt twin, or none. */
+	readonly annotated: SharedRecord | undefined
 }
 
 /**
@@ -226,23 +236,14 @@ interface DagReaders {
 }
 
 /**
- * What a compile's shared analyses hold: the nodes the compile shares, each recorded node's entry, and each annotated
- * node an analysis made of a shared node over a plain sub-DAG (`selves`), with its properties.
- *
- * `selves`: an annotation is idempotent (test/unit/analysis/logical/evidence.test.ts): annotating an annotated node
- * states what the analysis that made it stated. So the annotated node an analysis makes of a shared node is its own
- * annotation in any later analysis of the compile, with the properties made of it, where nothing below it rests on a
- * judgment another DAG could make otherwise: no attachment, whose delivered type and exclusive child's revision rest
- * on its child's readers, and no recursion, and no view's keys restated. A later version of a DAG built from annotated
- * nodes (a write's restatement, its rewrites, write/frontend/compile.ts) annotates the nodes it built alone, where its
- * records, keyed by the nodes an analysis annotated, held none of the annotated ones. Every entry is the store's own
- * environment's (SharedAnalyses env): a store is made with one environment and read under no other, so no annotation
- * one environment made is read under another.
+ * What a compile's shared analyses hold: the nodes the compile shares, and each recorded node's entry, an analysis's
+ * input and the node it made of it alike (SharedRecord annotated). Every entry is the store's own environment's
+ * (SharedAnalyses env): a store is made with one environment and read under no other, so no annotation one environment
+ * made is read under another.
  */
 interface SharedState {
 	readonly shares: (node: RelNode) => boolean
 	readonly entries: WeakMap<RelNode, SharedEntry>
-	readonly selves: WeakMap<RelNode, Props>
 }
 
 /**
@@ -262,7 +263,7 @@ export class SharedAnalyses {
 
 	constructor(env: LogicalEnv, shares: (node: RelNode) => boolean) {
 		this.env = env
-		this.state = { shares, entries: new WeakMap(), selves: new WeakMap() }
+		this.state = { shares, entries: new WeakMap() }
 	}
 }
 
@@ -278,7 +279,8 @@ const entryOf = (state: SharedState, node: RelNode): SharedEntry | undefined =>
  * read as recorded (`agreed`). Inputs come first, so a shared node inside another is recorded under its own record.
  * A sub-DAG is not recorded where it reads a recorded node the analysis annotated again, whose annotation there is
  * not the recorded one, or a recorded node inside a record, not its root, whose record holds nodes outside the
- * sub-DAG.
+ * sub-DAG. Each record made is recorded too as the record of the nodes the analysis made of its own (SharedRecord
+ * annotated), each an exclusive child's revision (`revised`) or its annotated node (`of`).
  */
 const recordInto = (
 	state: SharedState,
@@ -330,7 +332,14 @@ const recordInto = (
 				reads.set(input, (reads.get(input) ?? 0) + 1)
 			}
 		}
-		const record: SharedRecord = { root, exclusive, shared, reads, below: [...below] }
+		const record: SharedRecord = {
+			root,
+			exclusive,
+			shared,
+			reads,
+			below: [...below],
+			annotated: undefined
+		}
 		made.add(record)
 		for (const node of own) {
 			state.entries.set(
@@ -343,6 +352,94 @@ const recordInto = (
 							record
 						}
 					: { kind: "inside", annotated: of(node), scope: scope(node), record }
+			)
+		}
+	}
+	recordAnnotated(state, annotated, made, of, revised)
+}
+
+/**
+ * The record of the nodes an analysis made of each record it made (`made`, SharedRecord annotated), its nodes visited
+ * inputs first (`annotated`): the record itself where the analysis rebuilt none of its own nodes; where it rebuilt every
+ * one, and each record below is held in the annotated DAG as the record of the nodes made of it, a record of its own
+ * keyed by the node each own node stands as in the annotated DAG (`out`, an exclusive child's revision, else its
+ * annotated node), each entry the annotation an analysis of that node makes: the own node's annotated node and
+ * properties, its judged twin the node with its attachments judged as delivered (asDelivered), an annotated node's
+ * delivery being its judgment, and nothing restated; otherwise none.
+ */
+const recordAnnotated = (
+	state: SharedState,
+	annotated: ReadonlyArray<RelNode>,
+	made: ReadonlySet<SharedRecord>,
+	of: (node: RelNode) => AnnotatedNode,
+	revised: ReadonlyMap<RelNode, Annotated>
+): void => {
+	const out = (node: RelNode): RelNode => revised.get(node)?.node ?? of(node).node
+	for (const record of made) {
+		const mutable = record as { annotated: SharedRecord | undefined }
+		const own = annotated.filter((node) => state.entries.get(node)?.record === record)
+		if (own.every((node) => out(node) === node)) {
+			mutable.annotated = record
+			continue
+		}
+		const below: Array<SharedRecord> = []
+		const held = new Set<RelNode>()
+		for (const r of record.below) {
+			if (r.annotated === undefined || out(r.root) !== r.annotated.root) {
+				break
+			}
+			below.push(r.annotated)
+			held.add(r.annotated.root)
+		}
+		const keys = own.map(out)
+		for (const key of keys) {
+			held.add(key)
+		}
+		if (
+			below.length < record.below.length ||
+			own.some((node) => out(node) === node || state.entries.has(out(node))) ||
+			keys.some((key) => inputsOf(key).some((input) => !held.has(input)))
+		) {
+			continue
+		}
+		const reads = new Map<RelNode, number>()
+		for (const key of keys) {
+			for (const input of inputsOf(key)) {
+				reads.set(input, (reads.get(input) ?? 0) + 1)
+			}
+		}
+		const twin = {
+			root: out(record.root),
+			exclusive: new Map(Array.from(record.exclusive.values(), (r) => [r.node, r] as const)),
+			shared: record.shared.map(out),
+			reads,
+			below,
+			annotated: undefined as SharedRecord | undefined
+		}
+		twin.annotated = twin
+		mutable.annotated = twin
+		for (const node of own) {
+			const entry = defined(state.entries.get(node), "an own node of a record made, recorded")
+			const key = out(node)
+			const judged = asDelivered(
+				key,
+				drive(
+					edgeValues<RelNode>(key),
+					(input) =>
+						defined(state.entries.get(input), "a node the record holds, recorded").annotated.judged
+				)
+			)
+			const annotation: AnnotatedNode = { node: of(node).node, judged, restated: false }
+			state.entries.set(
+				key,
+				entry.kind === "root"
+					? {
+							kind: "root",
+							annotated: { ...annotation, props: entry.annotated.props },
+							scope: entry.scope,
+							record: twin
+						}
+					: { kind: "inside", annotated: annotation, scope: entry.scope, record: twin }
 			)
 		}
 	}
@@ -521,16 +618,6 @@ class Annotator<R extends Roots> {
 		const keeps = (node: RelNode): boolean =>
 			kept.kind === "every" || (kept.kind === "named" && kept.nodes.has(node))
 		/**
-		 * Whether this analysis reads the nodes that are their own annotations (SharedState selves): a caller that names
-		 * the nodes it reads the properties of, as one reading the records does, since a node read so walks none below it.
-		 */
-		const readsSelves = kept.kind === "named"
-		/**
-		 * The nodes over a plain sub-DAG (SharedState selves) this analysis met: those it annotated over plain inputs, no
-		 * attachment, recursion or restated view among them, and those it read as their own annotation.
-		 */
-		const plain = new Set<RelNode>()
-		/**
 		 * The records whose annotations this analysis may read: those of a caller that names the nodes it reads the
 		 * properties of, none of them inside the record, whose nodes hold none (SharedEntry), and that the DAG reads
 		 * only through their roots.
@@ -616,7 +703,7 @@ class Annotator<R extends Roots> {
 			}
 		}
 		const propsOf = (node: RelNode): Props => {
-			const own = live.get(node) ?? (readsSelves ? shared.state.selves.get(node) : undefined)
+			const own = live.get(node)
 			if (own !== undefined) {
 				return own
 			}
@@ -706,34 +793,11 @@ class Annotator<R extends Roots> {
 			}
 		}
 		const fold = new Fold<RelNode, AnnotatedNode>(
-			annotationStep(
-				shared.state,
-				agrees,
-				annotate,
-				(node, made) => {
-					annotated.push(node)
-					live.set(node, made.props)
-					if (
-						shared.state.shares(node) &&
-						!made.restated &&
-						node.kind !== "Attach" &&
-						node.kind !== "Recursive" &&
-						node.kind !== "SelfRef" &&
-						inputsOf(node).every((input) => plain.has(input))
-					) {
-						plain.add(node)
-						shared.state.selves.set(made.node, made.props)
-					}
-					built(node)
-				},
-				(node) => {
-					if (!readsSelves || !shared.state.selves.has(node)) {
-						return undefined
-					}
-					plain.add(node)
-					return { node, judged: node, restated: false }
-				}
-			)
+			annotationStep(shared.state, agrees, annotate, (node, made) => {
+				annotated.push(node)
+				live.set(node, made.props)
+				built(node)
+			})
 		)
 		const of = annotatedOf(fold)
 		const dag = assembledDag(mapRoots(this.dag.roots, rootOf(of, "node")))
@@ -752,7 +816,6 @@ class Annotator<R extends Roots> {
 			const read =
 				revised.get(node)?.props ??
 				live.get(node) ??
-				(readsSelves ? shared.state.selves.get(node) : undefined) ??
 				(entry?.kind === "root" && agreed.get(entry.record) === true
 					? entry.annotated.props
 					: undefined)
@@ -770,7 +833,6 @@ class Annotator<R extends Roots> {
 		revised.clear()
 		unread.clear()
 		annotated.length = 0
-		plain.clear()
 		return { dag, judged, of: revisedOf(revisions, of), props }
 	}
 }
@@ -815,22 +877,16 @@ const revisedOf =
 		revisions.get(node) ?? of(node)
 
 /**
- * The fold's step (ir/fold.ts): a node that is its own annotation (`own`, SharedState selves), or the compile's
- * recorded annotation where the DAG judges its sub-DAG alike (`agrees`), each reading no input; otherwise the node
- * annotated from its inputs' values (`annotate`), `made` told of it.
+ * The fold's step (ir/fold.ts): the compile's recorded annotation where the DAG judges its sub-DAG alike (`agrees`),
+ * which reads no input; otherwise the node annotated from its inputs' values (`annotate`), `made` told of it.
  */
 const annotationStep = (
 	state: SharedState,
 	agrees: (record: SharedRecord) => boolean,
 	annotate: (node: RelNode, values: NodeOver<ValueRefs<AnnotatedNode>>) => Annotated,
-	made: (node: RelNode, annotation: Annotated) => void,
-	own: (node: RelNode) => AnnotatedNode | undefined
+	made: (node: RelNode, annotation: Annotated) => void
 ) =>
 	function* (node: RelNode): Generator<RelNode, AnnotatedNode, AnnotatedNode> {
-		const self = own(node)
-		if (self !== undefined) {
-			return self
-		}
 		const entry = entryOf(state, node)
 		if (entry !== undefined && agrees(entry.record)) {
 			return entry.annotated
@@ -899,6 +955,19 @@ export const withLogicalMeta = <R extends Roots>(
 	return assembledDag(mapRoots(dag.roots, (root) => restated.of(root)))
 }
 
+/**
+ * `node` over `body`, its reading with each input replaced by that input's node judged as delivered, with its own
+ * attachment's judged delivered type its delivered type too, nothing else restated: the node itself where its edges and
+ * judgment are as they were.
+ */
+const asDelivered = (node: RelNode, body: NodeOver<ValueRefs<RelNode>>): RelNode => {
+	const meta = metaSpecOf(node.meta)
+	if (body.kind === "Attach" && body.judged !== body.delivered) {
+		return relNode(node.id, { ...body, judged: body.delivered, meta })
+	}
+	return unchangedEdges(node, body) ? node : relNode(node.id, { ...body, meta })
+}
+
 /** A DAG with its attachments judged, and the counterpart there of each node of the DAG it was judged from. */
 export interface JudgedDag<R extends Roots> {
 	readonly dag: ValidDag<R>
@@ -912,12 +981,7 @@ export interface JudgedDag<R extends Roots> {
  */
 export const judgedAsDelivered = <R extends Roots>(dag: ValidDag<R>): JudgedDag<R> => {
 	const judged = new Fold<RelNode, RelNode>(function* (node) {
-		const body = yield* edgeValues<RelNode>(node)
-		const meta = metaSpecOf(node.meta)
-		if (body.kind === "Attach" && body.judged !== body.delivered) {
-			return relNode(node.id, { ...body, judged: body.delivered, meta })
-		}
-		return unchangedEdges(node, body) ? node : relNode(node.id, { ...body, meta })
+		return asDelivered(node, yield* edgeValues<RelNode>(node))
 	})
 	return {
 		dag: assembledDag(mapRoots(dag.roots, (root) => judged.of(root))),

@@ -651,6 +651,44 @@ export const sharedChain = (
 }
 
 /**
+ * A chain of n projections of the tasks attached under each account, and a version of its annotated DAG (`over`) that
+ * builds one node alone, a projection of the annotated attachment, as a rewrite pass that rebuilt only the root delivers
+ * (lower/optimize/pipeline.ts claimed): the annotation rebuilds the attachment and the chain's nodes, each claiming the
+ * keys it proves where the chain stated none.
+ */
+export const annotatedVersion = (
+	n: number
+): { readonly query: ValidDag; readonly over: (annotated: ValidDag) => ValidDag } => {
+	const q = new Ir(workModel())
+	let chain = q.base("Task")
+	for (const _ of indices(n)) {
+		chain = q.project(
+			chain,
+			[
+				["id", "id"],
+				["account", "account"],
+				["kind", "kind"]
+			],
+			conservativeMeta
+		)
+	}
+	const query = q.build(
+		q.attach(q.base("Account"), chain, "tasks", [["id", "account"]], "array", undefined)
+	).dag
+	return {
+		query,
+		over: (annotated) =>
+			q.build(
+				q.project(
+					defined(annotated.roots[0], "the annotated root"),
+					[["id", "id"]],
+					conservativeMeta
+				)
+			).dag
+	}
+}
+
+/**
  * A shared node S over a correlated attachment A whose child only A reads, under an unshared filter, and three DAGs over
  * them: the filter's own, the filter's with A's child a root too, which gives the child a second reader, and one rooted
  * at A and S, which reaches A inside S's record both through S and as a root of its own (logical/annotate.ts

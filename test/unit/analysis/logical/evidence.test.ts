@@ -420,7 +420,7 @@ export const aCompilesVersionsOfADagAnalyzedThroughOneStoreSharingEveryNodeAnnot
 				"a version of the case's own nodes",
 				"a version built from annotated nodes",
 				"a version rooted at an annotated attachment's child",
-				"an annotated node read as its own annotation"
+				"an annotated node read as recorded"
 			],
 			kept: [],
 			kills: [
@@ -432,15 +432,26 @@ export const aCompilesVersionsOfADagAnalyzedThroughOneStoreSharingEveryNodeAnnot
 				},
 				{
 					file: "packages/engine/src/logical/annotate.ts",
-					original: '\t\t\t\t\t\tnode.kind !== "Attach" &&\n',
-					replacement: "",
-					why: "An annotated attachment is read as its own annotation in a later version, whose readers of its child may give it another delivered type or revision than the version that made it; the property fails."
+					original:
+						"\t\t\texclusive: new Map(Array.from(record.exclusive.values(), (r) => [r.node, r] as const)),",
+					replacement: "\t\t\texclusive: new Map(),",
+					why: "The record of an annotated attachment holds no child exclusive, so a later version reads it as recorded though another node reads its child's revision there; the property fails."
 				},
 				{
 					file: "packages/engine/src/logical/annotate.ts",
-					original: "\t\t\t\t\t\tinputsOf(node).every((input) => plain.has(input))\n",
-					replacement: "\t\t\t\t\t\ttrue\n",
-					why: "A node over an attachment is read as its own annotation in a later version, though the attachment below it may be judged otherwise there; the property fails."
+					original:
+						"\t\t\tconst annotation: AnnotatedNode = { node: of(node).node, judged, restated: false }",
+					replacement:
+						"\t\t\tconst annotation: AnnotatedNode = { node: key, judged, restated: false }",
+					why: "An annotated exclusive child read as recorded claims its revision relative to its attachment, where a version reading it apart claims its own evidence; the property fails."
+				},
+				{
+					file: "packages/engine/src/logical/annotate.ts",
+					original:
+						"\t\t\tconst annotation: AnnotatedNode = { node: of(node).node, judged, restated: false }",
+					replacement:
+						"\t\t\tconst annotation: AnnotatedNode = { node: of(node).node, judged: key, restated: false }",
+					why: "An annotated node read as recorded is its own judged twin, though an attachment in it whose judged delivered type is not its delivered type is judged as delivered by an analysis of it; the property fails."
 				}
 			]
 		}
