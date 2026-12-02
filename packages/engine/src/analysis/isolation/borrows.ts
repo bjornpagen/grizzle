@@ -456,7 +456,7 @@ const fieldAts = (
 			const lookup = storedRead(reach, body, stored)
 			if (lookup === undefined || visited.has(lookup.read)) {
 				if (lookup !== undefined && seen.has(lookup.read)) {
-					cutShort(installation)
+					cutShort(installation, lookup.read)
 				}
 				continue
 			}
@@ -782,46 +782,68 @@ const lookupSite = (
 	columns: NonEmptyReadonlyArray<string>,
 	seen: ReadonlySet<ReadFact>
 ): LookupSite | undefined => {
-	const memo = lookupSites.getOrInsertComputed(at, () => ({ sites: new WeakMap(), closed: 0 }))
+	const memo = lookupSites.getOrInsertComputed(at, () => ({ sites: new WeakMap(), searching: [] }))
 	const found = memo.sites.get(lookup.read)
-	if (found !== undefined) {
-		return found.site === undefined ? undefined : { ...found.site, columns }
+	if (found !== undefined && found.site !== undefined) {
+		return { ...found.site, columns }
 	}
-	if (seen.has(lookup.read)) {
-		cutShort(at)
+	if (found !== undefined && found.cut.every((r) => seen.has(r))) {
+		for (const r of found.cut) {
+			cutShort(at, r)
+		}
 		return undefined
 	}
-	const closed = memo.closed
+	if (seen.has(lookup.read)) {
+		cutShort(at, lookup.read)
+		return undefined
+	}
+	const cuts = new Set<ReadFact>()
+	memo.searching.push(cuts)
 	const site = siteOfLookup(at, reach, lookup, columns, seen)
-	if (site !== undefined || memo.closed === closed) {
+	memo.searching.pop()
+	if (site !== undefined) {
 		memo.sites.set(lookup.read, { site })
+		return site
+	}
+	cuts.delete(lookup.read)
+	memo.sites.set(lookup.read, { site, cut: [...cuts] })
+	for (const r of cuts) {
+		cutShort(at, r)
 	}
 	return site
 }
 
 /**
  * Each lookup's site, by the installation and the read (lookupSite), found once: a site found is a chain of lookups
- * each at a key the call holds, whatever chain reached it, so it holds wherever the read is looked up again; no site is
- * kept only where its search cut no search short at a read on its own path (`closed`, the searches so cut, counted,
- * cutShort),
- * so it reached every lookup it could, and none is found again. So each read's site is searched once, where a search
- * of each path to it searched again every lookup its key's classes reach, exponential in the reads a class joins.
+ * each at a key the call holds, whatever chain reached it, so it holds wherever the read is looked up again. No site
+ * is kept with the reads of its search's path the search was cut short at (`cut`, cutShort): its own read apart, which
+ * is on every path to it, those of the path it was reached by. A search reaching the read again by a path that holds
+ * every one of them explores what that search did or less, cut there again, so it finds no site either and reads the
+ * kept none, taking on its cuts; any other search searches again, since it may find more. A path holds only searches
+ * under way (lookupSite `seen`), none of which has a site kept, so a read the kept none was cut at is cut at again. So each read's site is searched once for every set of reads it is cut at, where a search of every path to it,
+ * or every path past a search cut anywhere (a count of cuts, which kept no site a cut search found), searched again
+ * every lookup its key's classes reach, exponential in the reads a class joins.
  */
 const lookupSites = new WeakMap<
 	BorrowInstallation,
-	{ readonly sites: WeakMap<ReadFact, { readonly site: LookupSite | undefined }>; closed: number }
+	{
+		readonly sites: WeakMap<
+			ReadFact,
+			| { readonly site: LookupSite }
+			| { readonly site: undefined; readonly cut: ReadonlyArray<ReadFact> }
+		>
+		/** The searches under way, innermost last, each with the reads of its path it has been cut at. */
+		readonly searching: Array<Set<ReadFact>>
+	}
 >()
 
 /**
- * Counts a search cut short at a read on its own path (lookupSites `closed`): a lookup it reaches again, or a stored
- * binding's read a chain of bindings reaches again (fieldAts), whose chain the search so leaves unexplored, so no
- * search that cut one keeps what it found, since a search reaching that read by another path may find more.
+ * A search cut short at `read`, a read on its own path (lookupSites `cut`): a lookup it reaches again, or a stored
+ * binding's read a chain of bindings reaches again (fieldAts), whose chain the search so leaves unexplored, so what the
+ * innermost search under way finds there holds only on a path through `read`.
  */
-const cutShort = (at: BorrowInstallation): void => {
-	const memo = lookupSites.get(at)
-	if (memo !== undefined) {
-		memo.closed += 1
-	}
+const cutShort = (at: BorrowInstallation, read: ReadFact): void => {
+	lookupSites.get(at)?.searching.at(-1)?.add(read)
 }
 
 /** A lookup's site (lookupSite), searched: see there. */

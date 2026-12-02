@@ -173,7 +173,7 @@ export const aLookupFoundOnOnePathIsFoundOnEvery = property.exhaust(finite(boole
 		{
 			file: "packages/engine/src/analysis/isolation/borrows.ts",
 			original:
-				"\t\t\t\tif (lookup !== undefined && seen.has(lookup.read)) {\n\t\t\t\t\tcutShort(installation)\n\t\t\t\t}\n",
+				"\t\t\t\tif (lookup !== undefined && seen.has(lookup.read)) {\n\t\t\t\t\tcutShort(installation, lookup.read)\n\t\t\t\t}\n",
 			replacement: "",
 			why: "A search a chain of stored bindings cut short keeps its site, as before GREEN7: Content first, Session is searched inside Valid's search, cut at Valid and kept as no site, and Member is refused at Package; the property fails."
 		}
