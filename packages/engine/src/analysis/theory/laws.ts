@@ -1270,20 +1270,6 @@ export class Normalizer {
 		const sources = [{ index, loc }]
 		switch (s.kind) {
 			case "key":
-				if (this.env.definition(s.side.relation) !== undefined) {
-					this.#queryRule(
-						{
-							kind: "key",
-							side: this.#declared({ scope: s.side, terms: s.side.terms, prefix: "side." }, loc)
-						},
-						() => byTriggers,
-						"key",
-						{ statement: index, kind: "key" },
-						sources,
-						loc
-					)
-					return
-				}
 				this.#key(s, index, sources)
 				return
 			case "check": {
@@ -1663,10 +1649,16 @@ export class Normalizer {
 		)
 	}
 
-	/** A key statement: a candidate key as the checked schema minted it, or a key over a projected side. */
+	/**
+	 * A key statement: a candidate key as the checked schema minted it, a key over a projected side, a rule over a
+	 * query where that side reads a derived relation, or none for a key over a derived relation's whole heading, which
+	 * the relation's being a set proves (schema/own.ts OwnedKeyLaw `heading`).
+	 */
 	#key(s: KeyStatement, index: number, sources: ReadonlyArray<StatementSource>): void {
 		const loc = s.loc
 		switch (s.key.kind) {
+			case "heading":
+				return
 			case "candidate": {
 				const r = this.#sides.relation(s.side.relation, loc)
 				this.#push(
@@ -1681,6 +1673,20 @@ export class Normalizer {
 				return
 			}
 			case "projected": {
+				if (this.env.definition(s.side.relation) !== undefined) {
+					this.#queryRule(
+						{
+							kind: "key",
+							side: this.#declared({ scope: s.side, terms: s.side.terms, prefix: "side." }, loc)
+						},
+						() => byTriggers,
+						"key",
+						{ statement: index, kind: "key" },
+						sources,
+						loc
+					)
+					return
+				}
 				const side = this.#sides.side(s.side, s.side.terms, loc)
 				this.#push(
 					{
