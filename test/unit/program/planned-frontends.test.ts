@@ -43,6 +43,7 @@ import { Array as Arr, Effect, Formatter } from "effect"
 import { silentPhases } from "#compiler/core/phase.ts"
 import { noClock } from "#compiler/ir/clock.ts"
 import {
+	compilingLogin,
 	loginChanges,
 	noneKept,
 	servableEntry,
@@ -149,7 +150,7 @@ export const aLoginServedOverItsPlansFrontEndsCompilesWhatItCompilesWithNone = p
 				)
 				const alone = succeeded(
 					loginChanges(
-						{ ...login, planned: noPlannedFrontends },
+						compilingLogin({ ...login, planned: noPlannedFrontends }),
 						installationOf(login),
 						silentPhases,
 						noneKept

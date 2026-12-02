@@ -10,6 +10,13 @@
  *
  * Oracle: the counted statements of an installation's names (kernel/calls.ts callCounts of installedNames) over the
  * login's change compile: one, whatever the roles.
+ *
+ * A role's artifacts and the names its statements are read back by are its login's facts too (program/workload/change.ts
+ * compilingLogin): every pass over the login's roles (program/isolation/borrows.ts regroupedChanges compiles twice where
+ * a pass grouped a foreign key) reads one base per role, so its read-backs are lowered under one PhysicalNames
+ * (write/readback/lower.ts `Lowered`). Before, each pass made each role's again: 24 names objects on metis's suite
+ * generate where its read-backs met, 134 of 201 read-back lowerings a repeat. Oracle: over two passes, the counted
+ * statements of roleArtifacts and extractNames, one each a role.
  */
 
 import { assert, nonEmpty } from "@bjornpagen/testing/assert"
@@ -30,6 +37,18 @@ import { succeeded } from "#test/support/assert.ts"
 import { changeLogin } from "#test/support/change-login.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import type { CountedFunction } from "#test/support/kernel/coverage.ts"
+
+/** The functions that make a role's artifacts and the names its statements are read back by. */
+const roleSites = Object.freeze({
+	roleArtifacts: {
+		file: "packages/engine/src/program/schema.ts",
+		name: "roleArtifacts"
+	} satisfies CountedFunction,
+	extractNames: {
+		file: "packages/engine/src/program/isolation/member-facts.ts",
+		name: "extractNames"
+	} satisfies CountedFunction
+})
 
 /** The one function that reads an installation's names off its artifacts. */
 const nameSites = Object.freeze({
@@ -103,6 +122,47 @@ export const anInstallationsNamesAreStatedOnceForEveryRoleOverIt = property.exha
 				original: "\tconst installed = installedOf(artifacts)\n",
 				replacement: "\tconst installed = installedNames(artifacts)\n",
 				why: "Each role states its installation's names again, as before: a login of k roles states them k times, each generated field lowered k times, and the property fails."
+			}
+		]
+	}
+)
+
+/** Two passes over a login's roles read one base for each role: its artifacts and its names made once. */
+export const aRolesBaseIsMadeOnceOverEveryPass = property.exhaust(
+	finite((source) => source.draw(element([1, 2, 4]))),
+	{
+		box: "one relation with a generated field, a login of 1, 2 or 4 roles each inserting into it, compiled twice",
+		needs: {},
+		situations: [],
+		check: () => (roles: number) =>
+			Effect.gen(function* () {
+				const changes = loginOf(roles)
+				const installation = installedBorrows(
+					changes.artifacts,
+					succeeded(installationWrites(changes.artifacts, [changes]), "the login's writes")
+				)
+				const pass = () => loginChanges(changes, installation, silentPhases, noneKept)
+				const [compiled, counted] = yield* callCounts(
+					Effect.sync(() => [pass(), pass()] as const),
+					roleSites
+				)
+				for (const each of compiled) {
+					assert.equal(succeeded(each, "the login's compile").size, roles, "every role compiled")
+				}
+				assert.equal(counted.roleArtifacts, roles, "each role's artifacts made once over two passes")
+				assert.equal(counted.extractNames, roles, "each role's names made once over two passes")
+			}),
+		oracle: {
+			kind: "specification",
+			name: "the counted statements of a role's artifacts and names over two passes"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/program/workload/change.ts",
+				original: "\t\tbase: (role) => bases.getOrInsertComputed(role, () => roleBase(role, login))\n",
+				replacement: "\t\tbase: (role) => roleBase(role, login)\n",
+				why: "Each pass makes each role's base again, as before: two passes make each role's artifacts and names twice, and the property fails."
 			}
 		]
 	}

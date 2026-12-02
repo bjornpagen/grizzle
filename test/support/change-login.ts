@@ -26,6 +26,7 @@ import {
 	type ChangeEntry,
 	type ChangeLogin,
 	type ChangeRefused,
+	compilingLogin,
 	loginChanges,
 	type RoleChanges,
 	variantsEntries
@@ -57,14 +58,14 @@ export const changeLogin = (value: unknown): ChangeLogin => {
 		artifactsOver(basis, { kind: "planned", types: planned.plan.params }),
 		"the login's artifacts"
 	)
-	return {
+	return compilingLogin({
 		roles: built.roles,
 		workload: built.workload,
 		named: succeeded(namedLogin(ownedLogin, artifacts.names.levels), "the login named"),
 		artifacts,
 		clock: transactionClock,
 		planned: planned.frontends
-	}
+	})
 }
 
 /**

@@ -13,6 +13,7 @@ import {
 	refusedMembers,
 	type ChangeEntry,
 	type ChangeRefused,
+	compilingLogin,
 	derivedUnitRelations,
 	extractNames,
 	installationOrder,
@@ -557,14 +558,14 @@ export const loginChangesOver = <S extends ParamSource>(
 		fromEngine(
 			Engine.flatMap(
 				loginChanges(
-					{
+					compilingLogin({
 						roles: login.roles,
 						workload: login.workload,
 						named,
 						artifacts,
 						clock,
 						planned: noPlannedFrontends
-					},
+					}),
 					installation,
 					silentPhases,
 					noneKept
@@ -677,14 +678,14 @@ export const loginRoles = (
 ): Effect.Effect<ReadonlyArray<LayerRole>, WorkloadRefused> =>
 	Effect.gen(function* () {
 		const named = yield* namedOver(owned, artifacts)
-		const changeLogin = {
+		const changeLogin = compilingLogin({
 			roles: login.roles,
 			workload: login.workload,
 			named,
 			artifacts,
 			clock: transactionClock,
 			planned: noPlannedFrontends
-		}
+		})
 		const atLogin = (error: CompileError) =>
 			changeRefused({ role: login.desc.name, program: undefined, error })
 		const writes = yield* Effect.mapError(

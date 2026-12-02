@@ -42,6 +42,7 @@ export {
 	type ChangeRefused,
 	compileParsed,
 	type CompiledVariants,
+	compilingLogin,
 	loginChanges,
 	noneKept,
 	parsedChange,

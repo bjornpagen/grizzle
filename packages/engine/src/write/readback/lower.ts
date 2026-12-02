@@ -199,8 +199,9 @@ export const lowerRidingReadBack = (
  * Each read-back's delivery program lowered, by the names it reads under and the law model its evidence comes from,
  * then by the digest of everything else its lowering reads but its query (`surroundings`), beside its query's digest
  * (QueryDigest), which tells apart the read-backs of one surroundings: the read-backs of one role's ChangeSets, which
- * read under the names one pass over the role reads under (program/schema.ts roleArtifacts, one per pass) over its law
- * model, meet here, and the programs go with the names they read under.
+ * read under the names their role reads under (program/schema.ts roleArtifacts, made once for each role of its login,
+ * program/workload/change.ts compilingLogin) over its law model, meet here, and the programs go with the names they
+ * read under.
  */
 type Lowered = WeakMap<PhysicalNames, WeakMap<LawModel, Map<string, Array<Kept>>>>
 

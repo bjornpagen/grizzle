@@ -51,7 +51,7 @@ import {
 import { phasedEffect } from "#cli/phases.ts"
 import { rosterRenames } from "#cli/renames.ts"
 import { nextTimestamp } from "#cli/timestamp.ts"
-import type { ServableRole } from "#compiler/plan/change.ts"
+import { compilingLogin, type ServableRole } from "#compiler/plan/change.ts"
 import {
 	type Codebook,
 	type CompileError,
@@ -478,12 +478,14 @@ const plannedLogins = Effect.fn("plannedLogins")(function* (
 					workload,
 					Arr.map(loginsNamed, ({ login: l, named, artifacts }) => ({
 						name: l.owned.name,
-						roles: l.login.roles,
-						workload: l.login.workload,
-						named,
-						artifacts,
-						clock: transactionClock,
-						planned: frontends
+						...compilingLogin({
+							roles: l.login.roles,
+							workload: l.login.workload,
+							named,
+							artifacts,
+							clock: transactionClock,
+							planned: frontends
+						})
 					})),
 					options,
 					phases

@@ -30,6 +30,7 @@ import {
 	type ServedWorkloadPlan,
 	servedWorkload
 } from "#compiler/program/workload/compile.ts"
+import { compilingLogin } from "#compiler/program/workload/change.ts"
 import { installationsOf, type Owned, type OwnedLogin, rostersOf } from "#compiler/schema/own.ts"
 import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 import type { AnyLogin } from "#compiler/types/schema/world.ts"
@@ -87,12 +88,14 @@ const servedPlan = (
 					[
 						{
 							name: ownedLogin.name,
-							roles: login.roles,
-							workload: login.workload,
-							named,
-							artifacts,
-							clock: transactionClock,
-							planned: frontends
+							...compilingLogin({
+								roles: login.roles,
+								workload: login.workload,
+								named,
+								artifacts,
+								clock: transactionClock,
+								planned: frontends
+							})
 						}
 					],
 					options,
