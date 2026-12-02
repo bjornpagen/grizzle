@@ -117,6 +117,7 @@ const installationOf = (c: Case) =>
 		]),
 		new Set(),
 		new Set(),
+		new Set(),
 		new Map()
 	)
 

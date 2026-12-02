@@ -226,7 +226,8 @@ export class ServedWrites {
  * The borrow rules' installation over `artifacts`, the installation's over every relation, and `writes`, what its roles
  * may write (installationWrites): each relation's facts from its law model (input.ts relationFacts); the writes; each
  * relation under a declared unit at its place there, a stored relation (D11) at the unit its holders sit in, its
- * theory's (Theory.stored `declared`), one map every reader reads membership from; and the stored relations. What
+ * theory's (Theory.stored `declared`), one map every reader reads membership from; the stored relations; and the
+ * relations a series is declared over. What
  * certification and each login's change compile build once and both read, so no member's verdict or lock plan reads
  * another member's compile.
  */
@@ -256,6 +257,7 @@ export const installedBorrows = (
 		units,
 		new Set(kept.map((r) => r.name)),
 		new Set([...owned.units.values()].flatMap((u) => (u.sealed ? [u.name] : []))),
+		new Set(owned.statements.flatMap((s) => (s.kind === "series" ? [s.relation] : []))),
 		new Map(writes.map((w) => [w.relation, w.by] as const))
 	)
 }

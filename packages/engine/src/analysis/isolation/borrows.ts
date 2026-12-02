@@ -33,6 +33,10 @@
  *   changes once it is: it tells only the fact's presence. A negated read, a count of no whole key, or an arbitration
  *   of no whole key, of a relation a role inserts reads an absence no lock holds; and any other read of rows another
  *   call can write reads them without a borrow.
+ * - A series. A member that writes a relation a series is declared over borrows the series' one lock exclusively in
+ *   flight, at no key, before its first statement (docs/schema.md "The series"), and every read it makes of the
+ *   relation, positive, negated or counted, at any key or none, is held: no other call writes the relation while it
+ *   holds the lock. A member that only reads it takes no lock, its reads judged as any read outside every unit is.
  * - The gate, for the immutable facts a member reads outside every unit: every row a write writes is joined with each
  *   such fact its statement reads, and, after a statement that read one, with a row its call wrote; and no such fact is
  *   first read after a write. A fact it misses then makes it write nothing, so its history is the one where it ran
@@ -122,6 +126,7 @@ import { CompileError } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
+import type { OwnedStatement } from "#compiler/schema/own.ts"
 
 /**
  * Which unit a relation's rows sit under: the unit, and each field of its key in the key's order (UnitField).
@@ -192,6 +197,11 @@ export interface BorrowInstallation {
 	 */
 	readonly sealed: ReadonlySet<string>
 	/**
+	 * The relations a series is declared over (docs/schema.md "The series"), by name: every ChangeSet that writes one
+	 * holds the series' one lock exclusively from before its first statement, so each read of it there is exact.
+	 */
+	readonly series: ReadonlySet<string>
+	/**
 	 * How the installation's calls write each relation (core/certificate.ts WrittenBy), by name: `direct` for one a role
 	 * with no change member writes, for a stored relation, which the judge's upkeep writes, and for one it names no fact
 	 * of. What a law's occurrence is judged by where no borrow holds it (lawFaults' exposed).
@@ -203,8 +213,9 @@ export interface BorrowInstallation {
  * The installation's borrow facts (BorrowInstallation) from each relation's facts, every role's privileges, the units
  * the IR declares by relation, and the stored relations (D11), whose rows the judge deletes and inserts again at a unit
  * as its holders change, so each is changed and made present and absent by its writers whatever the grants say, but
- * one under a sealed unit (`sealed`), which its founding's upkeep alone writes, once, by inserts; and how the
- * installation's calls write each relation (`by`), every one it names no fact of `direct`.
+ * one under a sealed unit (`sealed`), which its founding's upkeep alone writes, once, by inserts; the relations a series
+ * is declared over (`series`); and how the installation's calls write each relation (`by`), every one it names no fact
+ * of `direct`.
  */
 export const borrowInstallation = (
 	relations: ReadonlyMap<string, RelationFacts>,
@@ -212,6 +223,7 @@ export const borrowInstallation = (
 	units: ReadonlyMap<string, UnitPlace>,
 	stored: ReadonlySet<string>,
 	sealed: ReadonlySet<string>,
+	series: ReadonlySet<string>,
 	by: ReadonlyMap<string, WrittenBy>
 ): BorrowInstallation => {
 	const made = new Map<string, Set<Made>>()
@@ -249,6 +261,7 @@ export const borrowInstallation = (
 		made,
 		changed,
 		sealed,
+		series,
 		by: (relation) => (stored.has(relation) ? direct : (by.get(relation) ?? direct))
 	}
 }
@@ -824,11 +837,25 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 	}
 	const view = sealView(at)
 	const reach = reachOf(member)
-	/** A read of a unit's rows at a key site seals as the call's own for placement: no other call writes them while
-	 * the call holds the unit, so no probe above it reads a write another call may make. */
+	/**
+	 * The series relations the member writes, each of whose one lock it so holds exclusively from before its first
+	 * statement (docs/schema.md "The series"): no other call writes the relation while it holds the lock, so every read
+	 * of it, positive, negated or counted, at any key or none, is exact and held.
+	 */
+	const serieses = new Set(
+		member.statements.flatMap((s) =>
+			s.writes.flatMap((w) => (at.series.has(w.relation) ? [w.relation] : []))
+		)
+	)
+	/**
+	 * A read of a unit's rows at a key site, or of a series the member holds, seals as the call's own for placement: no
+	 * other call writes them while the call holds the lock, so no probe above it reads a write another call may make.
+	 * A series' read so needs no borrow but its lock, and is no fact the gate judges.
+	 */
 	const placementSeal: SealOfRead = (read, reads) => {
 		const place = at.units.get(read.relation)
-		return place !== undefined && keyOf(at, reach, { read, reads }, place).kind === "site"
+		return serieses.has(read.relation) ||
+			(place !== undefined && keyOf(at, reach, { read, reads }, place).kind === "site")
 			? { kind: "own" }
 			: factSeal(at, reach, view, read, reads)
 	}
@@ -1060,7 +1087,12 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 		}
 	}
 	appendAll(faults, lawFaults(member, at, borrowedAt))
-	const borrows = [...gathered.values()]
+	const series = [...serieses].map((relation): Gathered => ({
+		lock: { kind: "series", relation },
+		mode: "exclusive",
+		keys: new Map()
+	}))
+	const borrows = [...gathered.values(), ...series]
 		.toSorted((a, b) => compareStrings(lockName(a.lock), lockName(b.lock)))
 		.map((g): Borrow => ({
 			lock: g.lock,
@@ -1731,10 +1763,10 @@ const judgeLocks = (
 /**
  * The one order every call of an installation takes its locks in (core/certificate.ts LockOrder): over `members`, every
  * served write's borrows, each by its login, role and member, and the judge's kinds of the model's `upkeeps`
- * (judgeLocks), which no edge of the judge's own constrains (lockOrder); then every declared unit of the model's owned
- * schema it does not place yet, by name: a kind no member borrows has no edge, so any place keeps the order acyclic, and
- * after the ordered kinds by name is one place, so a write compiled beside the served ones, a test's ChangeSet or an
- * ad-hoc one, borrows any declared unit at a rank. Or the cycle its edges need (LockOrderCycle). Certification ranks the
+ * (judgeLocks), which no edge of the judge's own constrains (lockOrder); then every declared unit and every declared
+ * series of the model's owned schema it does not place yet, by name: a kind no member borrows has no edge, so any place
+ * keeps the order acyclic, and after the ordered kinds by name is one place, so a write compiled beside the served
+ * ones, a test's ChangeSet or an ad-hoc one, borrows any declared unit or series at a rank. Or the cycle its edges need (LockOrderCycle). Certification ranks the
  * served writes under it, and the installation its judge's locks.
  */
 export const installationOrder = (
@@ -1744,7 +1776,10 @@ export const installationOrder = (
 				readonly stored: { readonly declared: { readonly unit: string } }
 			}>
 		}
-		readonly owned: { readonly units: ReadonlyMap<string, unknown> }
+		readonly owned: {
+			readonly units: ReadonlyMap<string, unknown>
+			readonly statements: ReadonlyArray<OwnedStatement>
+		}
 	},
 	members: ReadonlyArray<BorrowsAt>
 ): Result.Result<LockOrder, CompileError> =>
@@ -1758,13 +1793,17 @@ export const installationOrder = (
 		),
 		(order): LockOrder => {
 			const placed = new Set(order.map(lockName))
+			const declared = [
+				...[...model.owned.units.keys()].map((unit): BorrowLock => ({ kind: "unit", unit })),
+				...model.owned.statements.flatMap((s): ReadonlyArray<BorrowLock> =>
+					s.kind === "series" ? [{ kind: "series", relation: s.relation }] : []
+				)
+			]
 			return [
 				...order,
-				...[...model.owned.units.keys()]
-					.toSorted(compareStrings)
-					.flatMap((unit): ReadonlyArray<BorrowLock> =>
-						placed.has(lockName({ kind: "unit", unit })) ? [] : [{ kind: "unit", unit }]
-					)
+				...declared
+					.filter((lock) => !placed.has(lockName(lock)))
+					.toSorted((a, b) => compareStrings(lockName(a), lockName(b)))
 			]
 		}
 	)

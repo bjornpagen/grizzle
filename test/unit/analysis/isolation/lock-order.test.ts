@@ -14,15 +14,16 @@
  * broken by name, a lock only a held site names, a cycle of one, and a cycle of several locks.
  *
  * The installation's order (installationOrder) over the same members, beside an owned schema declaring some of the
- * units A to E and a judge keeping some of them: the members' order with the judge's kinds, then every declared unit it
- * does not place, by name; a cycle stays the members' cycle.
+ * units A to E, and R's series or not, and a judge keeping some of the units: the members' order with the judge's
+ * kinds, then every declared unit and series it does not place, by name; a cycle stays the members' cycle.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { array, element, type Gen } from "@bjornpagen/testing/gen"
+import { array, boolean, element, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Order } from "effect"
 import { installationOrder, lockName, lockOrder } from "#compiler/analysis/isolation/borrows.ts"
+import { SourceLoc } from "#compiler/core/loc.ts"
 import { failed, succeeded } from "#test/support/assert.ts"
 import {
 	type Drawn,
@@ -103,15 +104,19 @@ export const theLockOrderIsTheLeastByNameOfTheOrdersTheMembersBorrowsNeedOrOneCy
 		]
 	})
 
-/** A case of the installation's order: the members' borrows, the units the owned schema declares, and those its judge
- * keeps. */
+/** A case of the installation's order: the members' borrows, the units the owned schema declares, whether it declares
+ * R's series, and the units its judge keeps. */
 interface Installed {
 	readonly members: Drawn
 	readonly declared: ReadonlyArray<string>
+	readonly series: boolean
 	readonly judged: ReadonlyArray<string>
 }
 
-type InstalledFeature = "a declared unit no member borrows ranked" | "every declared unit borrowed"
+type InstalledFeature =
+	| "a declared unit no member borrows ranked"
+	| "a declared series no member borrows ranked"
+	| "every declared lock borrowed"
 
 const unitsGen: Gen<ReadonlyArray<string>> = (s) =>
 	Arr.dedupe(s.draw(array(element(["A", "B", "C", "D", "E"] as const), { min: 0, max: 5 })))
@@ -121,18 +126,20 @@ const installedGen: Gen<Installed> = (s) => {
 	return {
 		members: s.draw(drawnGen),
 		declared,
-		judged: Arr.filter(s.draw(unitsGen), (u) => declared.includes(u))
+		judged: Arr.filter(s.draw(unitsGen), (u) => declared.includes(u)),
+		series: s.draw(boolean)
 	}
 }
 
-/** The installation's order ranks every declared unit: the members' order with the judge's kinds, then each declared
- * unit it leaves, by name. */
+/** The installation's order ranks every declared unit and series: the members' order with the judge's kinds, then each
+ * declared lock it leaves, by name. */
 export const theInstallationsOrderRanksEveryDeclaredUnitAfterTheOrderItsMembersAndJudgeNeedByName =
 	property.explore(installedGen, {
 		needs: {},
 		situations: [
 			"a declared unit no member borrows ranked",
-			"every declared unit borrowed"
+			"a declared series no member borrows ranked",
+			"every declared lock borrowed"
 		] satisfies ReadonlyArray<InstalledFeature>,
 		check: (_, c: Case<InstalledFeature>) => (drawn: Installed) =>
 			Effect.sync(() => {
@@ -143,7 +150,12 @@ export const theInstallationsOrderRanksEveryDeclaredUnitAfterTheOrderItsMembersA
 						theory: {
 							upkeeps: Arr.map(drawn.judged, (unit) => ({ stored: { declared: { unit } } }))
 						},
-						owned: { units: new Map(Arr.map(drawn.declared, (u) => [u, u] as const)) }
+						owned: {
+							units: new Map(Arr.map(drawn.declared, (u) => [u, u] as const)),
+							statements: drawn.series
+								? [{ kind: "series", relation: "R", field: "n", loc: SourceLoc("R", []) }]
+								: []
+						}
 					},
 					drawn.members
 				)
@@ -152,33 +164,45 @@ export const theInstallationsOrderRanksEveryDeclaredUnitAfterTheOrderItsMembersA
 					return
 				}
 				const placed = new Set(Arr.map(members.value, lockName))
-				const rest = Arr.filter(
-					Arr.sort(drawn.declared, Order.String),
-					(u) => !placed.has(`unit ${u}`)
+				const units = Arr.filter(
+					Arr.map(drawn.declared, (u) => `unit ${u}`),
+					(name) => !placed.has(name)
 				)
-				c.note(
-					rest.length > 0
-						? "a declared unit no member borrows ranked"
-						: "every declared unit borrowed"
-				)
+				const series = drawn.series && !placed.has("series R") ? ["series R"] : []
+				if (units.length > 0) {
+					c.note("a declared unit no member borrows ranked")
+				}
+				if (series.length > 0) {
+					c.note("a declared series no member borrows ranked")
+				}
+				if (units.length === 0 && series.length === 0) {
+					c.note("every declared lock borrowed")
+				}
 				assert.deepEqual(
 					Arr.map(succeeded(got, "the installation's order"), lockName),
-					[...Arr.map(members.value, lockName), ...Arr.map(rest, (u) => `unit ${u}`)],
-					"the members' and judge's order, then every declared unit it leaves, by name"
+					[...Arr.map(members.value, lockName), ...Arr.sort([...units, ...series], Order.String)],
+					"the members' and judge's order, then every declared unit and series it leaves, by name"
 				)
 			}),
 		oracle: {
 			kind: "specification",
-			name: "the installation's order: the members' and judge's least order, then each declared unit it leaves, by name"
+			name: "the installation's order: the members' and judge's least order, then each declared unit and series it leaves, by name"
 		},
 		kept: [],
 		kills: [
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original:
-					'\t\t\t\t\t\tplaced.has(lockName({ kind: "unit", unit })) ? [] : [{ kind: "unit", unit }]\n',
-				replacement: "\t\t\t\t\t\t[]\n",
-				why: "The installation ranks only the kinds some member borrows: an ad-hoc ChangeSet served beside them that borrows another declared unit is refused UnrankedLock (test/pg/adapter/second-call, unit Row)."
+					'\t\t\t\t...[...model.owned.units.keys()].map((unit): BorrowLock => ({ kind: "unit", unit })),\n',
+				replacement: "",
+				why: "The installation ranks only the units some member borrows: an ad-hoc ChangeSet served beside them that borrows another declared unit is refused UnrankedLock (test/pg/adapter/second-call, unit Row)."
+			},
+			{
+				file: "packages/engine/src/analysis/isolation/borrows.ts",
+				original:
+					'\t\t\t\t\ts.kind === "series" ? [{ kind: "series", relation: s.relation }] : []\n',
+				replacement: "\t\t\t\t\t[]\n",
+				why: "The installation ranks a series' lock only where some served member writes its relation: a test's or an ad-hoc ChangeSet appending to the series beside them, which borrows its lock, is refused UnrankedLock."
 			}
 		]
 	})

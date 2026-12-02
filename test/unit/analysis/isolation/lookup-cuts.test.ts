@@ -77,6 +77,7 @@ const installation = borrowInstallation(
 	]),
 	new Set(),
 	new Set(),
+	new Set(),
 	new Map()
 )
 

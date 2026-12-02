@@ -1341,8 +1341,9 @@ export const Numbers = g.schema(
   pred("number")), on(R, "number"))`, so the numbers run 0, 1, 2, … with no gap: a schema that states that
   containment too states it once.
 - **Its lock.** Every ChangeSet that writes `R` holds the series' one lock, from before its first read until it
-  commits, so its read of the greatest number is exact and the next append waits for it. Appends queue one at a time,
-  which is what a gapless series means at any level.
+  commits, so its read of the greatest number is exact and the next append waits for it: every read it makes of `R`,
+  of a number, of the greatest, of the absence of a greater one or of their count, is held by the lock. Appends queue
+  one at a time, which is what a gapless series means at any level.
 - **The only lock no key splits.** A call takes it only by writing `R`: no statement or ChangeSet names a lock, every
   other lock is a unit's, whose heading holds a field at least, a clock stays refused first in its key
   (`childless`) and a place first in its key (`groupless`). And the series carries its law, so it is never a lock to
