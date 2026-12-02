@@ -759,7 +759,13 @@ const runRule = (
 			continue
 		}
 		const op = ordered.has(x.kind) ? pick(compareOps, p.op) : pick(compareOps, p.op % 2)
-		predicates.push(r[op](x.term, literalOf(x.kind, p.n + shift)))
+		const value = literalOf(x.kind, p.n + shift)
+		if (typeof value === "boolean") {
+			/** A boolean variable is the predicate it is itself: held where its comparison holds, negated where not. */
+			predicates.push((op === "eq") === value ? x.term : computeCore.not(x.term))
+			continue
+		}
+		predicates.push(r[op](x.term, value))
 	}
 	let negation = false
 	if (sketch.not >= 0) {

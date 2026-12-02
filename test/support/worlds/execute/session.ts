@@ -12,6 +12,7 @@ import { pagedMember, workload } from "#compiler/program/workload/value.ts"
 import { int2, int4, int8 } from "#compiler/public/fields.ts"
 import { queryOver, type QueryValue, varsOver } from "#compiler/query/build/query.ts"
 import type { FinishedValue, RuleValue } from "#compiler/query/build/rule.ts"
+import { compute } from "#compiler/scalar/compute/builders.ts"
 import type { ServedFile } from "#compiler/served/forms.ts"
 import { regexField } from "#compiler/text/field.ts"
 import type { LoginRole } from "#compiler/types/schema/world.ts"
@@ -271,13 +272,18 @@ const deliveredWindows = (
 		return { kind: "windows", windows }
 	})
 
+/** A key field's predicate at its value: a boolean field held or negated, any other equal to its literal. */
+const keyed = (r: RuleValue, field: unknown, literal: unknown): unknown =>
+	typeof literal === "boolean" ? (literal ? field : compute.not(field)) : r.eq(field, literal)
+
 /**
  * A program over a session's role reading a source of one of its relations' heading, `of` the relation's value (the
  * relation itself, or a delta of it inside a read-back), at `key`: each key field equal to its value, a literal of the
  * field's type, and the whole heading in the head. It is built as an application writes one with query(S).rule(...),
  * so its rows decode through the builder's own decoder, which a query rebuilt from its Description alone never has.
  * Read whole, the key is empty; `db.get` takes it as any query proved to return at most one row, and compiles it only
- * when the relation proves the key's fields a key. The builder throws its refusal.
+ * when the relation proves the key's fields a key; a boolean key field is the predicate it is itself, held at true
+ * and negated at false, never compared with a literal. The builder throws its refusal.
  */
 const relationRead = (
 	session: WritingRole,
@@ -289,7 +295,7 @@ const relationRead = (
 	return queryOver(session.value).rule((r: RuleValue): FinishedValue => {
 		const vars = varsOver(value, "value")
 		return Arr.reduce(Rec.toEntries(key), r.match(of(value), vars), (matched, [field, literal]) =>
-			matched.where(r.eq(vars[field], literal))
+			matched.where(keyed(r, vars[field], literal))
 		).find(vars)
 	})
 }

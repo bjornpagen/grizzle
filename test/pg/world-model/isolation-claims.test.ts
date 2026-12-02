@@ -21,6 +21,13 @@ export const isolationClaims = programProperty({
 	kept: [],
 	kills: [
 		{
+			file: "test/support/worlds/execute/session.ts",
+			original:
+				'\ttypeof literal === "boolean" ? (literal ? field : compute.not(field)) : r.eq(field, literal)\n',
+			replacement: "\tr.eq(field, literal)\n",
+			why: "A role's declared read by its key compares a boolean key field with its pool value again, which every builder refuses (a boolean term is a predicate itself): the reads the role serves are refused and the case dies."
+		},
+		{
 			file: "packages/grizzle/src/adapter/pool/served.ts",
 			original:
 				"\tconst read = readCaller(value, tokenKeys)\n\tif (!read.ok) {\n\t\treturn Result.fail(noToken())\n\t}\n\tconst { kind, base, login, role } = read.value.data\n",

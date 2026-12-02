@@ -105,6 +105,10 @@ export const confirmed = query(S).rule((r) => {
 })
 `
 
+/** The gate's bypass parameter where it holds, or its negation where it fails: a boolean is the predicate it is itself. */
+const bypassed = (holds: boolean): string =>
+	holds ? `r.param("bypass", bool)` : `Logic.not(r.param("bypass", bool))`
+
 /** Arm a of `chosen`: a named test, or the first of a grade's pool beside the caller's titles, the gate bypassed or not. */
 const chosenArm = (a: number): string =>
 	a % 2 === 0
@@ -112,7 +116,7 @@ const chosenArm = (a: number): string =>
 		const { test } = v(r.relation("test", namedTest), "named")
 		return r
 			.match(r.relation("test", namedTest), { test })
-			.where(r.eq(r.param("bypass", bool), ${a % 4 === 0 ? "true" : "false"}), r.not(Result, { user: r.param("user", natural), test }))
+			.where(${bypassed(a % 4 === 0)}, r.not(Result, { user: r.param("user", natural), test }))
 			.find({ test, arm: ${a}n })
 	})`
 		: `	.rule((r) => {
@@ -124,7 +128,7 @@ const chosenArm = (a: number): string =>
 			.match(r.relation("grade", namedGrade), { subject, grade })
 			.match(r.relation("titles", { title: Title }), { title })
 			.match(first, { test })
-			.where(r.eq(r.param("bypass", bool), ${a % 4 === 1 ? "true" : "false"}))
+			.where(${bypassed(a % 4 === 1)})
 			.find({ test, arm: ${a}n })
 	})`
 

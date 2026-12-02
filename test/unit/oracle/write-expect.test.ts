@@ -266,6 +266,13 @@ export const theWriteOraclesJudgementPassesAFaithfulRealizationAndRefusesEveryPl
 		kept: [],
 		kills: [
 			{
+				file: "test/support/worlds/execute/build.ts",
+				original:
+					'\t\t\tif (typeof value === "boolean") {\n\t\t\t\treturn value ? compute.and([term]) : compute.not(term)\n\t\t\t}\n',
+				replacement: "",
+				why: "A selection compares a boolean field with its value again, the projected key's selector `c = true` over G1R2 and G1R12, which every builder refuses (a boolean term is a predicate itself): the planted group's schema dies a defect."
+			},
+			{
 				file: "packages/engine/src/physical/install/compile.ts",
 				original: '\t\tif (!(lower || ch === "_" || (i > 0 && isAsciiDigit(ch.charCodeAt(0))))) {',
 				replacement:

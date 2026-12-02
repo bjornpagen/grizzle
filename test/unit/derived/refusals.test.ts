@@ -203,8 +203,23 @@ export const derivedRelationRefusalsRefuseALevelParameterOrContextAnUncheckedDes
 			kind: "specification",
 			name: "a derived relation stands above the root, reads only lower levels, reads no parameter and matches no context"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/derived/refusals.test.ts#derivedRelationRefusalsRefuseALevelParameterOrContextAnUncheckedDescriptionCanStillWriteDown:-:1.3.0.3.0.0.1.1.1.0.0.1.4.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"A root's derived relation over a rule whose drawn predicate compares a boolean variable with a literal, Logic.eq(flag, true), which every builder refuses since a boolean term is a predicate itself (R40): the rule holds or negates the variable instead (rotating stream 0xeb86963b, case 6, shrunk; lane GEN-BOOL at main 0a6e28ed)",
+				since: "2026-12-01"
+			}
+		],
 		kills: [
+			{
+				file: "test/support/pg/derived/oracle/gen.ts",
+				original: '\t\tif (typeof value === "boolean") {\n',
+				replacement: "\t\tif (false) {\n",
+				why: "A rule compares a boolean variable with a literal again, Logic.eq(flag, true), which every builder refuses (a boolean term is a predicate itself): a drawn rule over a boolean field dies a defect."
+			},
 			{
 				file: "packages/engine/src/schema/own.ts",
 				original: "\t\t\tif (uses.inputs.size > 0) {",

@@ -73,6 +73,12 @@ export const schemas = agreement(
 		],
 		kills: [
 			{
+				file: "test/support/agreement/schemas.ts",
+				original: '\tv === "boolean"\n\t\t? "booleanLiteral"\n',
+				replacement: '\tfalse\n\t\t? "booleanLiteral"\n',
+				why: "A literal probe takes a boolean literal for a literal of a bool field again, where every comparison refuses it (a boolean term is a predicate itself): the oracle refuses a probe planting literalKind, or none, for the boolean's own refusal, and the case dies."
+			},
+			{
 				file: "packages/engine/src/schema/own.ts",
 				original: '\t\tif (st.kind === "mutable" && !unitOf.has(st.relation)) {',
 				replacement: '\t\tif (st.kind === "mutable" && unitOf.size < 0) {',

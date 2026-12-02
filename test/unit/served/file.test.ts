@@ -169,6 +169,13 @@ export const aServedFileReadsBackEveryServedChangeSetAsTheRuntimeReadsItAndNoMem
 		kept: [],
 		kills: [
 			{
+				file: "test/support/worlds/execute/build.ts",
+				original:
+					'\t\t\tif (typeof value === "boolean") {\n\t\t\t\treturn value ? compute.and([term]) : compute.not(term)\n\t\t\t}\n',
+				replacement: "",
+				why: "A selection compares a boolean field with its value again, the projected key's selector `c = true` over G1R2 and G1R12, which every builder refuses (a boolean term is a predicate itself): the planted group's schema dies a defect."
+			},
+			{
 				file: "packages/engine/src/served/json.ts",
 				original: `\t\t\tconst written = shareRepeated([new ServedWriter().record(members)], servedSharing)\n\t\t\tconst wire: RostersWire = Object.fromEntries(\n\t\t\t\tArray.from(rosters, ([roster, codes]) => [roster, rosterWire(codes)])\n\t\t\t)\n\t\t\tconst [root] = written.roots\n\t\t\treturn {\n\t\t\t\t...membersRecord(defined(root, "a served file's members")),`,
 				replacement: `\t\t\tconst unshared = new ServedWriter().record(members)\n\t\t\tconst written = shareRepeated([unshared], servedSharing)\n\t\t\tconst wire: RostersWire = Object.fromEntries(\n\t\t\t\tArray.from(rosters, ([roster, codes]) => [roster, rosterWire(codes)])\n\t\t\t)\n\t\t\tconst [root] = written.roots\n\t\t\treturn {\n\t\t\t\t...membersRecord(defined(root, "a served file's members")),\n\t\t\t\troles: defined(unshared["roles"], "the roles as the writer wrote them"),`,

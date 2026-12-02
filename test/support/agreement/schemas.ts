@@ -336,6 +336,7 @@ const schemaFaults = [
 	"parameterizedSelect",
 	"parameterizedDomain",
 	"literalKind",
+	"booleanLiteral",
 	"finNotDrawn",
 	"countedPair",
 	"monoidMismatch",
@@ -560,6 +561,9 @@ const refusals: { readonly [F in SchemaFault | KeptFault]: Refusing } = {
 	literalKind: structural(
 		{ tag: "MalformedDescription" },
 		"a literal is a host value of its field's kind"
+	),
+	booleanLiteral: named(
+		"a boolean term is a predicate itself: write the term where it holds and Logic.not of it where it fails, never its comparison with a literal"
 	),
 	finNotDrawn: structural(
 		{ tag: "MalformedDescription" },
@@ -4545,6 +4549,15 @@ const literalTargets = [
 ] as const
 type LiteralTarget = (typeof literalTargets)[number]
 
+/**
+ * The targets an in set of literals is admitted at: each but bool, whose term is a predicate itself, compared with no
+ * literal. A boolean literal is no rule probe's: the literal probe plants its refusal.
+ */
+const inSetTargets = nonEmpty(
+	Arr.filter(literalTargets, (t) => t !== "bool"),
+	"the targets an in set is admitted at"
+)
+
 /** A JavaScript value a literal probe writes, by the kind its host type is. */
 const literalValues = [
 	"number",
@@ -4617,23 +4630,34 @@ const literalOf = (
 }
 
 /**
+ * The fault a literal of kind `v` compared with a field of `target` plants: none where it is a literal of the field's
+ * type; a boolean's own, which every comparison refuses, a boolean being the predicate it is itself; else a literal of
+ * another kind.
+ */
+const literalFault = (
+	target: LiteralTarget,
+	v: LiteralValue
+): "booleanLiteral" | "literalKind" | undefined =>
+	v === "boolean"
+		? "booleanLiteral"
+		: Arr.contains(literalsOfTarget(target), v)
+			? undefined
+			: "literalKind"
+
+/**
  * A literal compared with a field in a row check, a selection or a domain's predicate: a value of every host kind
  * at every field kind (literalsAt), the engine admitting it exactly where it is a literal of the field's type.
  */
 const literalProbe = (d: Drawing, base: Base): Probe => {
 	const roster = d.from(base.rosters)
 	const target = d.from(literalTargets)
-	const literal = literalOf(
-		d.toward(literalsAt(target), (v) =>
-			Arr.contains(literalsOfTarget(target), v) ? ["literalProbe"] : ["literalKind"]
-		),
-		roster
-	)
+	const kind = d.toward(literalsAt(target), (v) => [literalFault(target, v) ?? "literalProbe"])
+	const literal = literalOf(kind, roster)
 	const type = targetType(target, roster.name)
 	const site = d.from(["check", "select", "domain"] as const)
 	return {
 		construct: "literalProbe",
-		refused: "literalKind",
+		refused: literalFault(target, kind),
 		text: (ids, own) => {
 			const field = fieldSource(type, ids)
 			switch (site) {
@@ -7349,10 +7373,14 @@ const ruleProbe = (d: Drawing, base: Base): Probe => {
 			}
 		}
 	)
-	const target = d.from(literalTargets)
+	const target = d.from(form === "inSet" ? inSetTargets : literalTargets)
 	const type = targetType(target, roster.name)
-	const kinds: Arr.NonEmptyReadonlyArray<LiteralValue> =
-		form === "inSet" ? literalsOfTarget(target) : literalsAt(target)
+	const kinds = nonEmpty(
+		form === "inSet"
+			? literalsOfTarget(target)
+			: Arr.filter(literalsAt(target), (v) => v !== "boolean"),
+		"an in set's literal kinds"
+	)
 	const literal = literalOf(
 		d.toward(kinds, (v) =>
 			form === "inSetKind" && !Arr.contains(literalsOfTarget(target), v)
@@ -7638,8 +7666,11 @@ const ruleProbe = (d: Drawing, base: Base): Probe => {
 	}
 }
 
-/** The literal values of a literal target's own type: those a literal probe's engine admits at it. */
-const literalsOfTarget = (t: LiteralTarget): Arr.NonEmptyReadonlyArray<LiteralValue> => {
+/**
+ * The literal values of a literal target's own type: those a literal probe's engine admits at it. A bool target has
+ * none: a boolean term is the predicate it is itself, compared with no literal.
+ */
+const literalsOfTarget = (t: LiteralTarget): ReadonlyArray<LiteralValue> => {
 	switch (t) {
 		case "int4":
 			return ["number"]
@@ -7648,7 +7679,7 @@ const literalsOfTarget = (t: LiteralTarget): Arr.NonEmptyReadonlyArray<LiteralVa
 		case "numeric":
 			return ["bigint", "decimal", "decimalValue"]
 		case "bool":
-			return ["boolean"]
+			return []
 		case "closedId":
 			return ["handle"]
 		case "uuid":

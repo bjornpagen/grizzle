@@ -277,7 +277,9 @@ const refusalNotes = {
 	"a closed id of a closed.unordered roster has no order: declare its roster closed.ordered to compare or order by its handles":
 		"refused: no order",
 	"a pattern for Text.matches is a Pattern, Text.pattern(source), or a term whose every value the schema holds: a literal is any text, no pattern":
-		"refused: a literal pattern"
+		"refused: a literal pattern",
+	"a boolean term is a predicate itself: write the term where it holds and Logic.not of it where it fails, never its comparison with a literal":
+		"refused: a boolean literal"
 } as const
 type ComputeRefusal = keyof typeof refusalNotes
 type RefusalNote = (typeof refusalNotes)[ComputeRefusal]
@@ -290,7 +292,8 @@ const computeRefusals = [
 	"refused: a literal first",
 	"refused: an endpoint",
 	"refused: no order",
-	"refused: a literal pattern"
+	"refused: a literal pattern",
+	"refused: a boolean literal"
 ] as const satisfies Arr.NonEmptyReadonlyArray<RefusalNote>
 
 /** The inferences the program asserts of an admitted case, by what the engine typed it. */
@@ -4525,9 +4528,9 @@ type AimedNote =
 
 /**
  * The case each note is reached in, by construction: a verdict of either kind and a structural refusal; each Refusal
- * at the operation whose precondition, cast or order it names; each inference at an operation it is typed by; each
- * decision at the construct the engine decides it of; a bigint literal beside a smallint's exact sum, of 1 and of 16
- * digits; and a constant of Rate its domain refuses at a square root, a power and a quotient, and at a square root
+ * at the operation whose precondition, cast or order it names, a boolean literal's at the comparison it stands in;
+ * each inference at an operation it is typed by; each decision at the construct the engine decides it of; a bigint
+ * literal beside a smallint's exact sum, of 1 and of 16 digits; and a constant of Rate its domain refuses at a square root, a power and a quotient, and at a square root
  * whose precondition it lacks too, which both refuse for different reasons.
  */
 const noteAims: { readonly [N in AimedNote]: Drawn } = {
@@ -4547,6 +4550,7 @@ const noteAims: { readonly [N in AimedNote]: Drawn } = {
 		"matches",
 		"typed operand"
 	),
+	"refused: a boolean literal": compareAim("eq", cellAt("flag"), literalAt("true")),
 	"an exact integer": admittedAims.neg,
 	"exact money": applyAim("sub", cellAt("money"), cellAt("money")),
 	"a domain kept": admittedAims.cast,

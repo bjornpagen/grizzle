@@ -402,7 +402,8 @@ const comparedWide = (
 
 /**
  * A selection's predicate over the row of a relation built at run time: each selected field equal to its value,
- * conjoined. A field the relation does not hold is a defect of the caller's spec.
+ * conjoined, a boolean field the predicate it is itself, held for true and negated for false, never compared with a
+ * literal. A field the relation does not hold is a defect of the caller's spec.
  */
 export const selectorOf = (
 	row: Row,
@@ -413,6 +414,9 @@ export const selectorOf = (
 			const term = row[field]
 			if (term === undefined) {
 				throw new Error(`a selector reads ${field}, which its relation does not hold`)
+			}
+			if (typeof value === "boolean") {
+				return value ? compute.and([term]) : compute.not(term)
 			}
 			return row.eq(term, value)
 		})
