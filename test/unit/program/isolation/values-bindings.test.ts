@@ -215,7 +215,7 @@ const docBound = (reads: ReadonlyArray<ReadFact>, read: ReadFact): boolean => {
 }
 
 export const aMembersWriteOfARuleOverAContainedRowBindsTheContainersKeyAtTheRowsField = property.exhaust(
-	finite(element(["put", "delete"] as const)),
+	finite((source): Write => source.draw(element(["put", "delete"] as const))),
 	{
 		box: "Notes' member putting or deleting MyNote, Note's rows of the session's author at a Doc of the tenant's org, Note contained in Doc at doc, compiled as generate compiles it",
 		needs: {},
