@@ -13,7 +13,6 @@ import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { type Codebook, rosterCodebook, type RosterCodec } from "#compiler/ir/codes.ts"
 import { rosterOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import type { SchemaArtifacts } from "#compiler/program/schema.ts"
-import type { ConcurrentChangeTag } from "#compiler/runtime/write/refusal.ts"
 import type { Refuser } from "#compiler/runtime/write/witness.ts"
 import type { ServedRoleForm } from "#compiler/served/forms.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
@@ -33,6 +32,7 @@ import {
 } from "#test/support/served-login.ts"
 import {
 	castBy,
+	guardedBy,
 	type Raised,
 	raisedBy,
 	typeRosters,
@@ -69,12 +69,6 @@ const nativeStates: Arr.NonEmptyReadonlyArray<string> = [
 	sqlstates.foreignKeyViolation,
 	sqlstates.checkViolation,
 	sqlstates.exclusionViolation
-]
-
-/** The reasons a write statement raises a concurrent change for. */
-const changeReasons: Arr.NonEmptyReadonlyArray<ConcurrentChangeTag> = [
-	"LookupMoved",
-	"PutTargetConflict"
 ]
 
 /** The codes the installation holds for `roster`, every roster a column or a cast value of it holds among them. */
@@ -153,11 +147,17 @@ const writingTables = (
 	Arr.filter([...written], (r) => tables.has(artifacts.names.relation(r).name))
 
 /**
- * Every refusal the writes of `written` can raise (Raised), as PostgreSQL reports each (see the header), its free values
- * drawn: a native state, a refused key's texts, a concurrent change's reason.
+ * Every refusal the writes of `written` can raise (Raised), and their guards' moved lookups at `guarded`
+ * (served-reach.ts guardedBy), as PostgreSQL reports each (see the header), its free values drawn: a native state, a
+ * refused key's texts.
  */
 const refusalsGen =
-	(artifacts: SchemaArtifacts, shape: RoleShape, raised: Raised): Gen<ReadonlyArray<Refusal>> =>
+	(
+		artifacts: SchemaArtifacts,
+		shape: RoleShape,
+		raised: Raised,
+		guarded: ReadonlySet<string>
+	): Gen<ReadonlyArray<Refusal>> =>
 	(source) => {
 		const names = artifacts.names
 		const schema = names.schema
@@ -288,16 +288,23 @@ const refusalsGen =
 				feature: undefined
 			}
 		])
-		const changes = Arr.map([...written], (relation): Refusal => ({
+		const conflicts = Arr.map([...written], (relation): Refusal => ({
 			reported: {
 				...nothingReported,
 				sqlstate: sqlstates.grizzleConcurrentChange,
-				detail: encodeRefusalDetail(
-					{ kind: "change", reason: source.draw(element(changeReasons)), relation },
-					[]
-				)
+				detail: encodeRefusalDetail({ kind: "change", reason: "PutTargetConflict", relation }, [])
 			},
 			at: [relation],
+			feature: "a concurrent change classified alike"
+		}))
+		const moved = Arr.map([...guarded], (relation): Refusal => ({
+			reported: {
+				...nothingReported,
+				sqlstate: sqlstates.grizzleConcurrentChange,
+				constraint: relation,
+				detail: encodeRefusalDetail({ kind: "change", reason: "LookupMoved", relation }, [])
+			},
+			at: [],
 			feature: "a concurrent change classified alike"
 		}))
 		const outside = Arr.map([...raised.entries.values()], (entry): Refusal => ({
@@ -315,7 +322,8 @@ const refusalsGen =
 			...laws,
 			...rosters,
 			...generated,
-			...changes,
+			...conflicts,
+			...moved,
 			...outside,
 			...claimsOf(artifacts, shape, writtenTables, schema)
 		]
@@ -431,7 +439,9 @@ export const refusalCaseGen =
 						written,
 						castBy(role.served, role.compiled)
 					)
-					const refusals = source.draw(refusalsGen(role.compiled.artifacts, shape, raised))
+					const refusals = source.draw(
+						refusalsGen(role.compiled.artifacts, shape, raised, guardedBy(role.served))
+					)
 					return [
 						[
 							{ ...role, written, raised },

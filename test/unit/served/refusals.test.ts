@@ -19,8 +19,9 @@
  *   domain a context claim is cast to, at a statement writing through the query entry that reads the context, where
  *   that domain types only stored columns of relations the role does not write; a write statement's refusal of a law,
  *   its DETAIL's key decoded through the refused relation's heading; a roster domain's CHECK, which is grizzle's
- *   defect; a generated column's NOT NULL; a concurrent change at a written relation; a fact outside a query entry the
- *   role writes through. The cut's outcome is the full classifier's, the same value as the runtime reads it
+ *   defect; a generated column's NOT NULL; a put's conflict at a written relation; a guard's moved lookup at a
+ *   relation it reads held, in the text of the statements the role sends (served-reach.ts guardedBy); a fact outside a
+ *   query entry the role writes through. The cut's outcome is the full classifier's, the same value as the runtime reads it
  *   (test/support/served.ts runtimeDifference), the host asked the same of the same columns; a feature is noted only
  *   where that outcome is a law outcome.
  * - Narrowing (R2): a domain shared with a relation the role does not write is classified alike at a statement writing

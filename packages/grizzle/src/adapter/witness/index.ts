@@ -135,7 +135,12 @@ export const servedWitness = (
 	/** The witness reading a refusal by each pattern domain of `params` as its parameter's. */
 	const reading = (params: ReadonlyMap<string, ServedParamDomain>): InstallationWitness => ({
 		laws,
-		classify: violationClassifier(laws, decoder, { stored, entries, params }),
+		classify: violationClassifier(laws, decoder, {
+			stored,
+			guarded: refusals.guarded,
+			entries,
+			params
+		}),
 		domain: domainRefusal(laws, params),
 		declaring: (domains) => reading(new Map([...params, ...domains])),
 		unmatched

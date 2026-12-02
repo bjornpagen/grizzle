@@ -1,4 +1,4 @@
-import { Array as Arr } from "effect"
+import { Array as Arr, Record as Rec } from "effect"
 import { type InstallationWitness, servedWitness } from "#adapter/witness/index.ts"
 import type { LawsAbove } from "#adapter/witness/keylaw.ts"
 import { type InstallNames, paramDomainsOf } from "#compiler/plan/catalog.ts"
@@ -102,12 +102,15 @@ const writtenEntries = (
  * (program/schema.ts raisableOf): the key-law tables of those constraints, laws and rosters, each of those stored
  * relations' heading, which a refusal's key text decodes through, the query entries the role writes through into them
  * and the relations it writes held to its claims (CheckedSchema claimsMembership), each precheck's refusal naming its
- * entry or relation, and the pattern domains its members' parameters `params` are cast to (physical/ddl/domains.ts paramDomainsOf).
+ * entry or relation, the pattern domains its members' parameters `params` are cast to (physical/ddl/domains.ts
+ * paramDomainsOf), and `guarded`, the relations its writes' guards read held (write/borrow/plan.ts guardedRelations),
+ * each a moved lookup's refusal names.
  */
 export const refusalsOf = (
 	artifacts: Pick<SchemaArtifacts, "names" | "world">,
 	raisable: Raisable,
-	params: ReadonlyArray<ParamDecl>
+	params: ReadonlyArray<ParamDecl>,
+	guarded: ReadonlySet<string>
 ): ServedRefusals => {
 	const relations = raisable.relations
 	return {
@@ -122,14 +125,17 @@ export const refusalsOf = (
 		relations: new Map(Arr.map(relations, (r) => [r.name, r.heading] as const)),
 		entries: writtenEntries(artifacts, new Set(Arr.map(relations, (r) => r.name))),
 		params: paramDomainsOf(params),
-		unmatched: raisable.unmatched
+		unmatched: raisable.unmatched,
+		guarded
 	}
 }
 
 /**
  * Every refusal a compiled installation's artifacts state, drawn as data (refusalsOf), cut to none: every roster of
  * their names' codes among them, the rosters their schema declares, its level's and those below it
- * (physical/ddl/names.ts levelCodes).
+ * (physical/ddl/names.ts levelCodes); and every relation a guard can read held, each relation of its theory but a closed
+ * one, its ordinary and stored derived relations, the only relations a unit or a row lock holds
+ * (analysis/isolation/borrows.ts BorrowInstallation).
  */
 export const installationRefusals = (
 	artifacts: Pick<
@@ -147,7 +153,12 @@ export const installationRefusals = (
 			rosters: new Set(artifacts.names.codes.rosters.keys()),
 			generatedEntries: artifacts.laws.owned.declared.generated
 		},
-		[]
+		[],
+		new Set(
+			Arr.flatMap(Rec.values(artifacts.laws.theory.relations), (r) =>
+				r.kind === "closed" ? [] : [r.name]
+			)
+		)
 	)
 
 /**

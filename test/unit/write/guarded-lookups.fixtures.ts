@@ -1,9 +1,18 @@
-/** What the property of guarded-lookups.test.ts reads: its schema, its box and a case's ChangeSet. */
+/** What the properties of guarded-lookups.test.ts read: their schema, their box, a case's ChangeSet and its login. */
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { int4, natural } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import { derived, relation, schema, unit } from "#compiler/public/schema.ts"
+import {
+	derived,
+	login,
+	relation,
+	role,
+	schema,
+	unit,
+	wholeEntriesOf
+} from "#compiler/public/schema.ts"
+import { workload } from "#compiler/public/workload.ts"
 import { changeSetOver as ChangeSet, type ChangeSetValue } from "#compiler/write/changeset/value.ts"
 
 /** A document's places, in the unit of the document's shelf. */
@@ -60,3 +69,24 @@ const docTally = () =>
  */
 export const changeOf = (via: Via): ChangeSetValue =>
 	ChangeSet.empty(Shelved).insert(Seen, via === "Counted" ? countedTally() : docTally())
+
+/**
+ * The case's login: the role `counter`, which writes Seen alone and calls the case's ChangeSet (changeOf), and the role
+ * `shelver`, which writes Doc, so Doc and Counted, kept under Shelf, are held relations of the installation, and the
+ * counter's lookup of `via` is one its write's guard reads again, a relation the counter never writes.
+ */
+export const loginOf = (via: Via) => {
+	const counter = role(Shelved, "counter", wholeEntriesOf(Shelved), { insert: ["Seen"] })
+	const shelver = role(Shelved, "shelver", wholeEntriesOf(Shelved), { insert: ["Doc"] })
+	return login(Shelved, "shelves", [counter, shelver], {
+		workload: [
+			workload(counter, {
+				count: ChangeSet.empty(counter).insert(
+					Seen,
+					via === "Counted" ? countedTally() : docTally()
+				)
+			}),
+			workload(shelver, { shelve: ChangeSet.empty(shelver).insert(Doc, []) })
+		]
+	})
+}

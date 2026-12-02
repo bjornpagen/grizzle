@@ -492,8 +492,10 @@ export interface ServedParamDomain {
  * The classifier of a role's refusals as data (adapter witness/index.ts InstallationWitness): its key laws, each stored
  * relation's heading, which a refusal's key text decodes through, the query entries the role writes through, and the
  * pattern domains its members' parameters are cast to, by identifier, which generate names (paramDomainsOf), so a
- * refusal by one names its parameter with no compile at load; and the witness query of each deferred foreign key its
- * writes can raise at COMMIT (write/unmatched.ts), which names the row a refused COMMIT left unmatched.
+ * refusal by one names its parameter with no compile at load; the witness query of each deferred foreign key its
+ * writes can raise at COMMIT (write/unmatched.ts), which names the row a refused COMMIT left unmatched; and the
+ * relations its writes' guards read held, in code point order (write/borrow/plan.ts guardedRelations), which a moved
+ * lookup's refusal names (core/errors.ts TransientReason `LookupMoved`), a relation the role need not write.
  */
 export interface ServedRefusals {
 	readonly laws: ServedKeyLaws
@@ -501,4 +503,5 @@ export interface ServedRefusals {
 	readonly entries: ReadonlyMap<StoredRelationName, EntryKey>
 	readonly params: ReadonlyMap<string, ServedParamDomain>
 	readonly unmatched: ReadonlyArray<UnmatchedQuery>
+	readonly guarded: ReadonlySet<string>
 }

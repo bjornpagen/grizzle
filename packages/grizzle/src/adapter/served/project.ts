@@ -10,6 +10,7 @@ import {
 	type ClosedRows,
 	type ClosedTable,
 	closedTableOf,
+	guardedRelations,
 	projectWrite,
 	type ReadCalled,
 	type ServableWrite,
@@ -291,7 +292,9 @@ const closedOfLogin = (roles: ReadonlyArray<LayerRole>): ClosedTable => {
  * relation those writes change besides them, a family's owner and members (schema/reach.ts writesOf), which
  * raisableOf reads with the stored derived relations the judge keeps from them at COMMIT; and for each
  * compiled write, the type of each claim of a context the role reads and of each scalar parameter it declares, which
- * its statements cast to it. A role whose members write nothing judges nothing, so it classifies nothing.
+ * its statements cast to it. Beside them, every relation a guard of its compiled writes reads held
+ * (write/borrow/plan.ts guardedRelations), which its moved lookup's refusal names, written by the role or not. A role
+ * whose members write nothing judges nothing and guards nothing, so it classifies nothing.
  */
 const refusalsOf = (role: LayerRole): ServedRefusals => {
 	const writes = Arr.flatMap(role.workload, (member) =>
@@ -317,7 +320,8 @@ const refusalsOf = (role: LayerRole): ServedRefusals => {
 				...Arr.map(clocked, (param) => param.type)
 			]
 		}),
-		params
+		params,
+		new Set(guardedRelations(Arr.flatMap(writes, (write) => write.locks.borrows)))
 	)
 }
 

@@ -18,8 +18,9 @@
  * - Laws, sufficiency and minimality: each role's refusals hold exactly what its writes can raise of its installation,
  *   its table constraints and triggers, each domain's CHECK with its uses on the written tables alone, its unstored
  *   declared domains, the theory's laws over the written relations, their generated columns, their rosters' domains,
- *   their tables and headings, and the query entries it writes through into them; and every role, writing or not,
- *   holds the domains its members' parameters are cast to at the boundary, and their rosters' (served-reach.ts castBy).
+ *   their tables and headings, the query entries it writes through into them, and the relations its guards refuse a
+ *   moved lookup at (served-reach.ts guardedBy); and every role, writing or not, holds the domains its members'
+ *   parameters are cast to at the boundary, and their rosters' (served-reach.ts castBy).
  *
  * The oracle is the reach computed independently from the compiled program and the installation
  * (test/support/served-reach.ts): the statements' parameters and written relations, the decoders, and the written

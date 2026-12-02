@@ -1,4 +1,6 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
+import { defined } from "@bjornpagen/testing/assert"
+import { regex } from "arkregex"
 import { Array as Arr, Order, Record as Rec, String as Str } from "effect"
 import type { ChangeVariants, WorkloadForm } from "#adapter/db/workload.ts"
 import type { LayerRole } from "#adapter/served/login.ts"
@@ -18,6 +20,8 @@ import type { ConstraintLaw } from "#compiler/laws/model/model.ts"
 import type { DescribedLaw } from "#compiler/physical/install/plan.ts"
 import type { ServableWrite } from "#compiler/plan/change.ts"
 import type { SchemaArtifacts } from "#compiler/program/schema.ts"
+import type { ServedStatement } from "#compiler/runtime/write/flight.ts"
+import type { CutText } from "#compiler/runtime/write/parted.ts"
 import type {
 	ServedMember,
 	ServedRoleForm,
@@ -47,7 +51,9 @@ import type {
  * member binds to the database's clock, whose reading its statement casts to its type; and, where the role
  * writes, every claim of a context it reads, which each of its write statements casts to its type. A cast value meets
  * each declared domain of its type's domain chain, outermost first, and its pattern's text domain. A role that writes
- * nothing raises what its cast values meet alone: those domains' CHECKs and their rosters' domains.
+ * nothing raises what its cast values meet alone: those domains' CHECKs and their rosters' domains. A write whose guard
+ * reads a row held under a lock again raises a moved lookup at that row's relation (guardedBy), one the role reads and
+ * need not write.
  */
 
 /** The roster a type's values are codes of: a closed id's or a set's, none for any other carrier. */
@@ -133,6 +139,48 @@ export const writtenBy = (role: ServedRoleForm): ReadonlySet<StoredRelationName>
 			member.kind === "change"
 				? Arr.flatMap(changesOf(member.variants), (change) =>
 						Arr.map(change.program.written, (w) => w.relation)
+					)
+				: []
+		)
+	)
+
+/** A moved lookup's DETAIL as a statement's text holds it, a literal (write/borrow/statement.ts buildGuard): its
+ * relation's declared name, an identifier, which the DETAIL's JSON holds as it is. */
+const movedLookup = regex('a\\["LookupMoved","([A-Za-z_][A-Za-z0-9_]*)",\\[\\],\\[\\]\\]', "g")
+
+/** A cut text's own texts, its head and the text after each placeholder, none of which spans a placeholder. */
+const cutTexts = (cut: CutText): ReadonlyArray<string> => [
+	cut.head,
+	...Arr.map(cut.holes, (h) => h.after)
+]
+
+/** The texts a statement sends: its whole text, or each unit's CTEs' and arms'. */
+const statementTexts = (statement: ServedStatement): ReadonlyArray<string> =>
+	statement.kind === "whole"
+		? [statement.form.text.sql]
+		: Arr.flatMap(statement.form.units, (unit) => [
+				...cutTexts(unit.ctes),
+				...Arr.flatMap(unit.kind === "always" ? unit.arms : [unit.arm], cutTexts)
+			])
+
+/**
+ * The relations a served role's writes refuse a moved lookup at (core/errors.ts TransientReason `LookupMoved`): each
+ * relation a moved lookup's DETAIL names, `a["LookupMoved","<relation>",[],[]]`, in the text of any statement of any
+ * variant of its ChangeSets, read off the statements a call sends and never through the plan's borrows
+ * (write/borrow/plan.ts guardedRelations).
+ */
+export const guardedBy = (role: ServedRoleForm): ReadonlySet<string> =>
+	new Set(
+		Arr.flatMap(role.members, (member) =>
+			member.kind === "change"
+				? Arr.flatMap(changesOf(member.variants), (change) =>
+						Arr.flatMap(change.program.statements, (statement) =>
+							Arr.flatMap(statementTexts(statement), (text) =>
+								Arr.map(Arr.fromIterable(Str.matchAll(movedLookup)(text)), (match) =>
+									defined(match[1], "a moved lookup's relation")
+								)
+							)
+						)
 					)
 				: []
 		)

@@ -55,6 +55,7 @@ import type {
 import { CompileError } from "#compiler/core/errors.ts"
 import type { ColumnIdent, ParamId, StoredRelationName } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
+import { compareStrings } from "#compiler/core/order.ts"
 import type { FilledRows, ScalarParamDecl } from "#compiler/ir/products.ts"
 import type { Heading, HeadingColumn } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
@@ -431,6 +432,31 @@ export interface FlightBorrows {
 	readonly guard: WriteStatement<BorrowResult> | undefined
 }
 
+/** The sites the guard of a write borrowing `borrows` reads again (GuardedSite): each site of a unit or rows borrow it
+ * takes in flight that reads a row held under a lock. */
+const guardedSites = (borrows: ReadonlyArray<Borrow>): ReadonlyArray<GuardedSite> =>
+	borrows.flatMap((b): ReadonlyArray<GuardedSite> => {
+		const lock = b.lock
+		if (b.at !== "flight" || lock.kind === "series") {
+			return []
+		}
+		return b.keys.flatMap((site) => {
+			const held = heldUnder(site)[0]
+			return held === undefined
+				? []
+				: [{ lock, exclusive: b.mode === "exclusive", site, relation: held.relation }]
+		})
+	})
+
+/**
+ * The relations the guard of a write borrowing `borrows` names in its refusals (core/errors.ts TransientReason
+ * `LookupMoved`): each guarded site's (GuardedSite), each once, in code point order; none where it has no guard. A
+ * relation the write reads held need not be one it writes, a stored derived relation among them, so its role's
+ * classifier reads these names apart from the relations it writes (served/forms.ts ServedRefusals `guarded`).
+ */
+export const guardedRelations = (borrows: ReadonlyArray<Borrow>): ReadonlyArray<string> =>
+	[...new Set(guardedSites(borrows).map((g) => g.relation))].toSorted(compareStrings)
+
 /**
  * The statements of a write's flight borrows (see the module's header): none where it borrows nothing in flight; its
  * borrow statement alone where no site of them reads a row held under a lock; else its recording borrow statement and
@@ -445,18 +471,7 @@ export const borrowStatements = (
 	if (!isNonEmpty(flight)) {
 		return undefined
 	}
-	const guarded = flight.flatMap((b): ReadonlyArray<GuardedSite> => {
-		const lock = b.lock
-		if (lock.kind === "series") {
-			return []
-		}
-		return b.keys.flatMap((site) => {
-			const held = heldUnder(site)[0]
-			return held === undefined
-				? []
-				: [{ lock, exclusive: b.mode === "exclusive", site, relation: held.relation }]
-		})
-	})
+	const guarded = guardedSites(flight)
 	const borrow = (recorded: boolean) =>
 		buildBorrow(w, () => flightArms(w, bindings, flight), recorded)
 	return isNonEmpty(guarded)

@@ -71,8 +71,10 @@ type ViolationFields = Pick<
  *   its column's result codec. The constraint must be a law of this installation; each key text converts through its
  *   column's codec, so the `key` witness carries the key values as the host types them.
  * - SQLSTATE 40Z01 raised by a write statement that met a concurrent change, a borrow statement's guard among them
- *   (write/borrow/statement.ts buildGuard): the DETAIL `a[...]` names the TransientFailure reason and the relation, one
- *   of this installation's stored relations, and the outcome is that TransientFailure.
+ *   (write/borrow/statement.ts buildGuard): the DETAIL `a[...]` names the TransientFailure reason and the relation, and
+ *   the outcome is that TransientFailure where the relation is one the reason names: a put's conflict
+ *   (PutTargetConflict) one of the stored relations the role writes, a moved lookup (LookupMoved) one its writes'
+ *   guards read held, which it need not write (ReportedNames).
  * - SQLSTATE 42Z01 raised by a query entry's precheck (write/entry/precheck.ts): the entry's name as the constraint name.
  *   The outcome is `outside-world` for that entry, which carries no value, where it is an entry the role writes
  *   through (ReportedNames); any other name is no outcome.
@@ -233,17 +235,22 @@ const refusalRejection = (
 }
 
 /**
- * A concurrent change a write statement raised: its reason, at a stored relation of this installation; undefined for a
- * DETAIL that names no reason a write statement raises, or a relation `stored` does not hold, or none.
+ * A concurrent change a write statement raised: its reason, at a relation `names` holds for it, a put's conflict at a
+ * stored relation the role writes and a moved lookup at one its guards read held (ReportedNames); undefined for a
+ * DETAIL that names no reason a write statement raises, or a relation no write of the role raises it at, or none.
  */
 const concurrentChange = (
 	detail: string | undefined,
-	stored: ReadonlySet<string>
+	names: Pick<ReportedNames, "stored" | "guarded">
 ): Violation | undefined => {
 	const read = detail === undefined ? undefined : readChangeDetail(detail)
-	return read === undefined || !stored.has(read.relation)
-		? undefined
-		: { kind: "aborted", reason: { _tag: read.reason, relation: read.relation } }
+	if (read === undefined) {
+		return undefined
+	}
+	const raisedAt = read.reason === "LookupMoved" ? names.guarded : names.stored
+	return raisedAt.has(read.relation)
+		? { kind: "aborted", reason: { _tag: read.reason, relation: read.relation } }
+		: undefined
 }
 
 /** The installed object a native violation reports, `constraint` under `owner`, as an outcome names it. */
@@ -416,11 +423,14 @@ const generatedViolation = (
 
 /**
  * What a violation names the installation's relations by, as the server reports them: its stored relations, by declared
- * name, which a concurrent change's DETAIL names; and the query entries the role writes through, each by its name,
- * which a precheck's refusal reports as its constraint, so a name the role writes through no entry is no outcome.
+ * name, which a put's conflict names (PutTargetConflict); the relations its writes' guards read held, which a moved
+ * lookup names (LookupMoved), a stored derived relation or one the role only reads among them (served/forms.ts
+ * ServedRefusals `guarded`); and the query entries the role writes through, each by its name, which a precheck's
+ * refusal reports as its constraint, so a name the role writes through no entry is no outcome.
  */
 export interface ReportedNames {
 	readonly stored: ReadonlySet<string>
+	readonly guarded: ReadonlySet<string>
 	readonly entries: ReadonlyMap<string, EntryName>
 	/** The pattern domains the role's parameters are cast to, by identifier, each with the parameter it checks. */
 	readonly params: ReadonlyMap<string, ServedParamDomain>
@@ -479,7 +489,7 @@ export const violationClassifier =
 	(laws: KeyLaws, decoder: KeyDecoder, names: ReportedNames): ViolationClassifier =>
 	(failure, written) => {
 		if (failure.sqlstate === sqlstates.grizzleConcurrentChange) {
-			return concurrentChange(failure.detail, names.stored)
+			return concurrentChange(failure.detail, names)
 		}
 		if (failure.sqlstate === sqlstates.grizzleOutsideWorld) {
 			const entry =

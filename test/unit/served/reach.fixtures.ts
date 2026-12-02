@@ -19,6 +19,7 @@ import {
 import {
 	castBy,
 	constraintText,
+	guardedBy,
 	heldRosters,
 	partedTexts,
 	type Raised,
@@ -109,6 +110,7 @@ const refusalsReach = (role: ServedRoleForm, raised: Raised, printed: () => stri
 		`role ${role.name}'s written query entries`,
 		printed
 	)
+	exactly(role.refusals.guarded, guardedBy(role), `role ${role.name}'s guarded relations`, printed)
 }
 
 export const reach = (
