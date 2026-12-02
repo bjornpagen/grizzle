@@ -138,8 +138,9 @@ export type InsertOf = "insert" | "put"
  *   from its row, or the row a put's UPDATE wrote, its families as they are. Into a range primary key, whose exclusion
  *   constraint no ON CONFLICT DO SELECT arbitrates: a stored row whose range overlaps the request's at its scalar
  *   fields is an insertion's exact repeat where it equals the request, else its conflict, read from its row under the
- *   statement's snapshot, which holds every row of the unit the write borrows exclusively at the key
- *   (analysis/isolation/borrows.ts), so no other call's row at the key commits unseen.
+ *   statement's snapshot, which under a unit holds every row of it the write borrows exclusively at the key
+ *   (analysis/isolation/borrows.ts); a row another call commits there after the snapshot, outside every unit, is an
+ *   unseen occupant (InsertResult `unseen`).
  */
 export type Proposal = "every" | "unstored"
 

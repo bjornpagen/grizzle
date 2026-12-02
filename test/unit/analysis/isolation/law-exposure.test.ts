@@ -241,7 +241,10 @@ const retireDesc = (c: Case): ChangeSetDesc =>
 
 /** The installation: both members' writes, every relation INSERT, UPDATE and DELETE by their role. */
 const installationOf = (c: Case) => {
-	const served = new ServedWrites([{ member: { name: "Hold" }, owner: { name: "Claim" } }], new Set())
+	const served = new ServedWrites(
+		[{ member: { name: "Hold" }, owner: { name: "Claim" } }],
+		new Set()
+	)
 	served.member(changeSet([insertRows("Claim")]))
 	served.member(retireDesc(c))
 	const all = new Set<TablePrivilege>(["SELECT", "INSERT", "UPDATE", "DELETE"])
@@ -296,8 +299,15 @@ const memberOf = (c: Case): MemberFacts => {
 			statements: [
 				statement(
 					[
-						{ relation: "Claim", op: "insert", keyedBy: "arbiter", carriers: [], from: [] },
-						{ relation: "Hold", op: "insert", keyedBy: "arbiter", carriers: [], from: [] }
+						{
+							relation: "Claim",
+							op: "insert",
+							keyedBy: "arbiter",
+							sets: [],
+							carriers: [],
+							from: []
+						},
+						{ relation: "Hold", op: "insert", keyedBy: "arbiter", sets: [], carriers: [], from: [] }
 					],
 					[
 						read("Claim", "arbiter", [
@@ -327,6 +337,7 @@ const memberOf = (c: Case): MemberFacts => {
 						op: "delete",
 						keyedBy: "reads",
 						carriers: [],
+						sets: [],
 						from: [{ cte: undefined, read: 0 }]
 					},
 					...(deletesClaim
@@ -336,6 +347,7 @@ const memberOf = (c: Case): MemberFacts => {
 									op: "delete",
 									keyedBy: "reads",
 									carriers: [],
+									sets: [],
 									from: [{ cte: undefined, read: 1 }]
 								} as const
 							]

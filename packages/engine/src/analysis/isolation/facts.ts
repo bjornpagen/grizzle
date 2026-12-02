@@ -101,15 +101,15 @@ export type LawHolding =
 
 /**
  * What an insertion meets at a stored row (ir/law.ts Inserts): `repeatable`, an exact repeat at every field it states
- * or a refusal, so once its statement commits every key it stated holds the row it proposed; `overlapping`, the same
- * at a primary key holding a range, which meets every stored row whose range overlaps the request's at the key's
- * scalar fields, and which only a read under the relation's unit borrowed at the key tells apart (write/insert/
- * protocol.ts buildInsert); or `race`, at `key`, its primary key's fields, any row, so only the arbitration at that key
- * fixes the row there, and the row at another key it stated may be another call's or none.
+ * or a refusal, so once its statement commits every key it stated holds the row it proposed, at a primary key holding
+ * a range too, which meets every stored row whose range overlaps the request's at the key's scalar fields, and where a
+ * row another call commits after the statement's snapshot raises the exclusion constraint's 23P01, an unseen occupant
+ * the call run again reads (write/insert/protocol.ts buildInsert); or `race`, at `key`, its primary key's fields, any
+ * row, so only the arbitration at that key fixes the row there, and the row at another key it stated may be another
+ * call's or none.
  */
 export type InsertsFact =
 	| { readonly kind: "repeatable" }
-	| { readonly kind: "overlapping" }
 	| { readonly kind: "race"; readonly key: NonEmptyReadonlyArray<string> }
 
 /**
@@ -163,7 +163,28 @@ export interface WriteFact extends Joined {
 	 * reads of the relation, an UPDATE's, a DELETE's and a MERGE's.
 	 */
 	readonly keyedBy: "arbiter" | "reads"
+	/**
+	 * Each field an update assigns the rows it writes (an UPDATE's SET, a MERGE's WHEN MATCHED UPDATE's, an ON CONFLICT
+	 * DO UPDATE's), with what the assigned value is bound to (AssignedValue): the written row holds that value there,
+	 * whatever the row it updates held. None for an insert, whose written row its arbitration binds, or a delete.
+	 */
+	readonly sets: ReadonlyArray<FieldAssigned>
 }
+
+/** A field an update assigns, and what the assigned value is bound to (WriteFact `sets`). */
+export interface FieldAssigned {
+	readonly field: string
+	readonly by: AssignedValue
+}
+
+/**
+ * What an assigned value is bound to: `bound`, a binding the statement states (ReadBinding); or `unbound`, a value
+ * bound to nothing it states, so the written row holds there no value any binding names, and none the row it updates
+ * held.
+ */
+export type AssignedValue =
+	| { readonly kind: "bound"; readonly binding: ReadBinding }
+	| { readonly kind: "unbound" }
 
 /**
  * One carrier a statement fills (write/carriers/carriers.ts), by its name, and what every row it carries is joined with

@@ -15,6 +15,7 @@ import {
 	type FieldBinding,
 	type MemberFacts,
 	type ProbeFact,
+	type FieldAssigned,
 	type ReadAt,
 	type ReadFact,
 	type ReadGroup,
@@ -1854,7 +1855,7 @@ export class Walk<Top extends Arrival> {
 		op: WriteFact["op"],
 		keyedBy: WriteFact["keyedBy"]
 	): ReadonlyArray<number> {
-		this.#statement.sinks.push({ kind: "write", table, op, keyedBy })
+		this.#statement.sinks.push({ kind: "write", table, op, keyedBy, sets: new Map() })
 		return [this.#statement.sinks.length - 1]
 	}
 
@@ -1864,6 +1865,25 @@ export class Walk<Top extends Arrival> {
 			this.#statement.sinks.push({ kind: "fill", carrier })
 			return this.#statement.sinks.length - 1
 		})
+	}
+
+	/**
+	 * The assignments of the update `at` writes, each column with what its value binds under `scope` (carriedBinding),
+	 * none for a value it binds to nothing (WriteFact `sets`).
+	 */
+	#assigns(at: number | undefined, assignments: ReadonlyArray<Assignment>, scope: Scope): void {
+		const w = at === undefined ? undefined : this.#statement.sinks[at]
+		if (at === undefined || w?.kind !== "write") {
+			return
+		}
+		this.#statement.sinks[at] = {
+			...w,
+			sets: new Map(
+				assignments.map(
+					(a) => [a.column, carriedBinding(a.value, scope, this.#statement.slotOf)] as const
+				)
+			)
+		}
 	}
 
 	#feedingWrites(at: ReadonlyArray<number>, f: () => void): void {
@@ -1887,6 +1907,10 @@ export class Walk<Top extends Arrival> {
 						[s.alias, storedAt(s, s.table, undefined, this.#statement.names)]
 					])
 		const after: Context<Top> = { ...inner, scope }
+		const updated = conflict?.action
+		if (updated?.kind === "doUpdate") {
+			this.#assigns(at[1], updated.set, scope)
+		}
 		this.#feedingWrites(at, () => {
 			if (s.source.kind === "query") {
 				this.query(s.source.query, inner)
@@ -1927,10 +1951,25 @@ export class Walk<Top extends Arrival> {
 
 	#update(s: Update, c: Context<Top>): void {
 		const inner = this.#with(s.with, c)
-		this.#feedingWrites(this.#writeOf(s.table, "update", "reads"), () =>
+		const at = this.#writeOf(s.table, "update", "reads")
+		const from: ReadonlyArray<FromItem> = [
+			{ kind: "table", table: s.table, alias: s.alias },
+			...s.from
+		]
+		this.#assigns(
+			at[0],
+			s.set,
+			new Map([
+				...inner.scope,
+				...sourcesOf(from).map(({ source }) =>
+					namedIn(source, inner.ctes, this.#statement, inner.scope)
+				)
+			])
+		)
+		this.#feedingWrites(at, () =>
 			this.#core(
 				{
-					from: [{ kind: "table", table: s.table, alias: s.alias }, ...s.from],
+					from,
 					where: s.where,
 					having: undefined,
 					values: [...s.set.map((a) => a.value), ...s.returning.map((t) => t.expr)],
@@ -1968,12 +2007,14 @@ export class Walk<Top extends Arrival> {
 	 */
 	#merge(s: Merge, c: Context<Top>): void {
 		const inner = this.#with(s.with, c)
-		const at = s.whens.flatMap((w) => {
+		/** Each WHEN clause's write, by the clause, none for DO NOTHING. */
+		const written = s.whens.map((w) => {
 			const op = mergeOp(w)
 			return op === undefined
-				? []
-				: this.#writeOf(s.table, op, op === "insert" ? "arbiter" : "reads")
+				? undefined
+				: { op, at: this.#writeOf(s.table, op, op === "insert" ? "arbiter" : "reads") }
 		})
+		const at = written.flatMap((w) => w?.at ?? [])
 		const using = sourcesOf([s.using])
 		const scope: Scope = new Map([
 			...inner.scope,
@@ -1981,6 +2022,12 @@ export class Walk<Top extends Arrival> {
 			...using.map(({ source }) => namedIn(source, inner.ctes, this.#statement, inner.scope))
 		])
 		const here: Context<Top> = { ...inner, scope }
+		for (const [i, w] of s.whens.entries()) {
+			const write = written[i]
+			if (write?.op === "update") {
+				this.#assigns(write.at[0], assignmentsOf(w), scope)
+			}
+		}
 		const on = [...conjunctsOf(s.on), ...innerConditions(using)]
 		const bySource = s.whens.some((w) => w.match === "NOT MATCHED BY SOURCE")
 		this.#feedingWrites(at, () => {
@@ -2555,14 +2602,16 @@ const noneCarried: ReadonlyMap<string, BoundTo> = new Map()
  * the statement's extraction, with every walk and every query of the statement it keys: no fact holds it.
  */
 export class Statement {
-	/** What the statement makes, each a place its reads feed (Feeds): each write of its DML, and each carrier a core of
-	 * it fills. */
+	/** What the statement makes, each a place its reads feed (Feeds): each write of its DML, with the columns an update
+	 * assigns, each with what its value binds (Walk #assigns), none for an insert or a delete; and each carrier a core
+	 * of it fills. */
 	readonly sinks: Array<
 		| {
 				readonly kind: "write"
 				readonly table: ObjectName
 				readonly op: WriteFact["op"]
 				readonly keyedBy: WriteFact["keyedBy"]
+				readonly sets: ReadonlyMap<string, BoundTo | undefined>
 		  }
 		| { readonly kind: "fill"; readonly carrier: string }
 	> = []
@@ -3434,6 +3483,22 @@ const statementFacts = (
 			)
 		}
 	})
+	/**
+	 * The fields an update assigns (WriteFact `sets`), each column a field of `rel` or a law column by its identifier,
+	 * as an arbitration's (`fields`), with its value's binding resolved in the statement's body, none where the value
+	 * binds nothing the body states.
+	 */
+	const assigned = (
+		rel: string,
+		sets: ReadonlyMap<string, BoundTo | undefined>
+	): ReadonlyArray<FieldAssigned> =>
+		[...sets].map(([column, by]): FieldAssigned => {
+			const binding = by === undefined ? undefined : resolved(walk, by)
+			return {
+				field: names.fieldOf(rel, column) ?? column,
+				by: binding === undefined ? { kind: "unbound" } : { kind: "bound", binding }
+			}
+		})
 	/** The reads of a body arriving from a site feeding `arrival` that feed `write`, by their places (ReadAt). */
 	const feeding = (
 		cte: number | undefined,
@@ -3481,6 +3546,7 @@ const statementFacts = (
 			relation: relation(w.table),
 			op: w.op,
 			keyedBy: w.keyedBy,
+			sets: assigned(relation(w.table), w.sets),
 			...joinedOf(w.at)
 		})),
 		fills: fills.map((f): FillFact => ({ carrier: f.carrier, ...joinedOf(f.at) })),

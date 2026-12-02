@@ -113,7 +113,12 @@ const changeSet = (members: ReadonlyArray<MemberDesc>): ChangeSetDesc => ({
 	boundRows: {}
 })
 
-const putObject: MemberDesc = { op: "put", relation: "Object", member: { kind: "array", slot: "object" }, loc }
+const putObject: MemberDesc = {
+	op: "put",
+	relation: "Object",
+	member: { kind: "array", slot: "object" },
+	loc
+}
 const deleteObject: MemberDesc = {
 	op: "delete",
 	relation: "Object",
@@ -155,8 +160,8 @@ const installationOf = (c: Case) => {
 const memberOf = (c: Case): MemberFacts => {
 	const write: WriteFact =
 		c.judged === "Recording's insert"
-			? { relation: "Recording", op: "insert", keyedBy: "arbiter", from: [] }
-			: { relation: "Object", op: "update", keyedBy: "reads", from: [] }
+			? { relation: "Recording", op: "insert", keyedBy: "arbiter", sets: [], from: [] }
+			: { relation: "Object", op: "update", keyedBy: "reads", sets: [], from: [] }
 	return {
 		name: c.judged === "Recording's insert" ? "record" : "putObject",
 		statements: [

@@ -185,10 +185,7 @@ export interface FaultSite {
  * - `law`: a law a trigger holds over a relation it writes reads another occurrence some role can make true, joined to
  *   the written row at `joined` (JoinedField), none where no field of the two is of one class;
  * - `check`: its foreign key check reads a unit's row some role changes at no key it borrows;
- * - `facts`: it reads or writes a relation the installation states no fact of, which no rule can judge;
- * - `range`: it inserts into a relation outside every unit whose primary key holds a range, so no borrow holds the
- *   stored rows its range overlaps against another call's insert, and an exact repeat of one in flight is no-change only
- *   under a borrow (write/insert/protocol.ts buildInsert).
+ * - `facts`: it reads or writes a relation the installation states no fact of, which no rule can judge.
  */
 export type BorrowFault = FaultSite &
 	(
@@ -199,7 +196,6 @@ export type BorrowFault = FaultSite &
 				readonly missing: NonEmptyReadonlyArray<string>
 		  }
 		| { readonly kind: "facts" }
-		| { readonly kind: "range" }
 		| { readonly kind: "borrow"; readonly detail: string }
 		| { readonly kind: "absence"; readonly mode: ReadMode }
 		| { readonly kind: "gate"; readonly why: "unjoined" | "unowned" | "early" }

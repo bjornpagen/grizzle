@@ -132,7 +132,9 @@ const memberOf = (c: Case): MemberFacts => {
 		name: `admit${c.judged}`,
 		statements: [
 			{
-				writes: [{ relation: c.judged, op: "insert", keyedBy: "arbiter", from: [], carriers: [] }],
+				writes: [
+					{ relation: c.judged, op: "insert", keyedBy: "arbiter", sets: [], from: [], carriers: [] }
+				],
 				reads: [
 					{
 						relation: c.judged,

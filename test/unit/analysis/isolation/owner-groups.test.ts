@@ -61,7 +61,10 @@ const base = {
 
 const relations = (c: Case): ReadonlyMap<string, RelationFacts> =>
 	new Map<string, RelationFacts>([
-		["Owner", { ...base, triggerLaws: [], keys: [["id"]], primary: ["id"], families: [], references: [] }],
+		[
+			"Owner",
+			{ ...base, triggerLaws: [], keys: [["id"]], primary: ["id"], families: [], references: [] }
+		],
 		[
 			"Member",
 			{
@@ -73,7 +76,11 @@ const relations = (c: Case): ReadonlyMap<string, RelationFacts> =>
 								witnesses: [
 									{
 										rows: [
-											{ relation: "Member", fields: new Map([["owner", 0]]), reads: new Set(["owner"]) },
+											{
+												relation: "Member",
+												fields: new Map([["owner", 0]]),
+												reads: new Set(["owner"])
+											},
 											{ relation: "Owner", fields: new Map([["id", 0]]), reads: new Set(["id"]) }
 										],
 										present: [],
@@ -155,8 +162,15 @@ const memberOf = (c: Case): MemberFacts => ({
 		{
 			writes: [
 				c.member === "an insert"
-					? { relation: "Member", op: "insert", keyedBy: "arbiter", carriers: [], from: [] }
-					: { relation: "Owner", op: "update", keyedBy: "reads", carriers: [], from: [] }
+					? {
+							relation: "Member",
+							op: "insert",
+							keyedBy: "arbiter",
+							sets: [],
+							carriers: [],
+							from: []
+						}
+					: { relation: "Owner", op: "update", keyedBy: "reads", sets: [], carriers: [], from: [] }
 			],
 			reads: [
 				...(c.member === "an insert" ? [] : [ownerRead]),

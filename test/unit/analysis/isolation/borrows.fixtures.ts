@@ -250,6 +250,7 @@ const statementOf = (s: DrawnStatement): StatementFacts => ({
 						relation: s.write.rel,
 						op: s.write.op,
 						keyedBy: s.write.op === "insert" ? "arbiter" : "reads",
+						sets: [],
 						from: s.write.joined ? firstJoined(s) : [],
 						carriers: s.write.carried ? ["c"] : []
 					}

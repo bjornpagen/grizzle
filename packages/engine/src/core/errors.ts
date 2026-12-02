@@ -1100,8 +1100,6 @@ const borrowFaultText = (fault: BorrowFault): string => {
 			return `${at}: an insert into a relation outside every unit that a role updates or deletes, so its key alone decides no append: declare ${fault.relation} in a unit`
 		case "key":
 			return `${at}: a read or write of unit ${fault.unit}'s rows that binds no key of it, its fields ${fault.missing.join(", ")} unbound: bind them to the call's parameters, input or context`
-		case "range":
-			return `${at}: an insert into a relation outside every unit whose primary key holds a range, so no borrow holds the rows its range overlaps against another call's insert: declare ${fault.relation} in a unit whose key the write binds`
 		case "facts":
 			return `${at}: a relation the installation states no fact of, which no borrow can be proved for: name no table or function in the ChangeSet that is no relation of the installation; where grizzle named it (a function of its own, named __), report the line to grizzle`
 		case "borrow":

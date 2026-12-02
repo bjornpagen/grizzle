@@ -155,7 +155,9 @@ const memberOf = (c: Case): MemberFacts => {
 	const w = writer(c)
 	const statement = (at: 0 | 1): StatementFacts => ({
 		writes:
-			w.at === at ? [{ relation: w.relation, op: "insert", keyedBy: "arbiter", from: [] }] : [],
+			w.at === at
+				? [{ relation: w.relation, op: "insert", keyedBy: "arbiter", sets: [], from: [] }]
+				: [],
 		reads: c.readAt === at ? readsOf(c.reads) : [],
 		probes: [],
 		cores: [],

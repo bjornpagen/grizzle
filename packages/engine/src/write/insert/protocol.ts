@@ -333,11 +333,12 @@ const payloadOf = (shape: InsertShape): ReadonlyArray<LawField> => {
  * requested facts no stored row overlaps at the key (statement.ts Proposal `unstored`), with no ON CONFLICT, and each
  * stored row a request overlaps is a verdict row of its own, read by the probe at the key, its range overlapping the
  * request's (`arbiterAccess`): an exact repeat, a put's no-change, where it equals the request at every field the
- * request states, its key's among them, else the key law's conflict witness, or a put's concurrent change. The
- * statement's snapshot holds every committed row at the key: the write borrows the relation's unit exclusively at the
- * key before its first statement, as every other writer of the unit does (analysis/isolation/borrows.ts), and the borrow rules refuse an insert into a range primary key outside every unit.
- * A row a writer outside every borrow commits at the key after the snapshot raises the exclusion constraint's 23P01,
- * an unseen occupant (InsertResult `unseen`): the call run again reads it, a repeat or the key law's conflict. Stored
+ * request states, its key's among them, else the key law's conflict witness, or a put's concurrent change. Under a
+ * unit, the statement's snapshot holds every committed row at the key: the write borrows the relation's unit
+ * exclusively at the key before its first statement, as every other writer of the unit does
+ * (analysis/isolation/borrows.ts). Outside every unit, as from a writer outside every borrow, a row another call
+ * commits at the key after the snapshot raises the exclusion constraint's 23P01, in flight once it commits, an unseen
+ * occupant (InsertResult `unseen`): the call run again reads it, a repeat or the key law's conflict. Stored
  * rows hold no two overlapping ranges at a key, so a request overlapping several equals none of them, and the probe's
  * one row decides it.
  *

@@ -146,7 +146,13 @@ const memberOf = (chain: Chain): MemberFacts => {
 		statements: [
 			{
 				writes: [
-					{ relation: "W", op: "delete", keyedBy: "reads", from: [{ cte: undefined, read: 0 }] }
+					{
+						relation: "W",
+						op: "delete",
+						keyedBy: "reads",
+						sets: [],
+						from: [{ cte: undefined, read: 0 }]
+					}
 				],
 				reads,
 				probes: [],

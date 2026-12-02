@@ -136,6 +136,7 @@ const memberOf = (contentFirst: boolean): MemberFacts => {
 						op: "delete",
 						keyedBy: "reads",
 						carriers: [],
+						sets: [],
 						from: [{ cte: undefined, read: member }]
 					}
 				],

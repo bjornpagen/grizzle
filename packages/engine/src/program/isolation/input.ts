@@ -112,8 +112,8 @@ const primaryKeys = (model: LawModel): ReadonlyMap<string, ReadonlyArray<string>
 
 /**
  * The relations whose primary key holds a range (laws/model/plan.ts PrimaryKeyPlan `WithoutOverlaps`), by declared
- * name: each insertion into one meets the stored rows its range overlaps (InsertsFact `overlapping`), and a put of one
- * displaces each of them, at another value of the key (program/isolation/borrows.ts ServedWrites).
+ * name: each insertion into one meets the stored rows its range overlaps, and a put of one displaces each of them, at
+ * another value of the key (program/isolation/borrows.ts ServedWrites).
  */
 export const rangeKeyed = (model: LawModel): ReadonlySet<string> =>
 	new Set<string>(
@@ -272,7 +272,6 @@ export const relationFacts = (
 	const references = nativeReferences(model)
 	const upkept = upkeptOf(model)
 	const primary = primaryKeys(model)
-	const overlapping = rangeKeyed(model)
 	const factsOf = (name: string, inserts: InsertsFact): readonly [string, RelationFacts] => [
 		name,
 		{
@@ -290,7 +289,7 @@ export const relationFacts = (
 	]
 	return new Map<string, RelationFacts>([
 		...Object.entries(model.owned.relations).map(([name, relation]) =>
-			factsOf(name, overlapping.has(name) ? { kind: "overlapping" } : insertsOf(relation))
+			factsOf(name, insertsOf(relation))
 		),
 		...model.checked.derived.flatMap((d) =>
 			isCanonicalName(d.name) ? [factsOf(d.name, derivedInserts)] : []

@@ -813,7 +813,7 @@ interface Fixed {
 
 /**
  * Whether a committed arbitration at `key` of a relation whose facts are `facts` fixes the row there: every one of a
- * repeatable or overlapping relation, whose insertion at a stored row is an exact repeat at every field it states or
+ * repeatable relation, whose insertion at a stored row is an exact repeat at every field it states or
  * refused, so each key it states holds the row it proposed; and a raced relation's at its race key alone, where the row it met may hold
  * other values at its other keys than the ones it proposed. None of a relation the installation states no fact of.
  */
@@ -823,7 +823,6 @@ const fixesAt = (facts: RelationFacts | undefined, key: ReadonlyArray<string>): 
 	}
 	switch (facts.inserts.kind) {
 		case "repeatable":
-		case "overlapping":
 			return true
 		case "race":
 			return sameMembers(facts.inserts.key, key)

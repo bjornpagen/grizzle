@@ -168,6 +168,7 @@ const writesOf = (s: DrawnStatement): ReadonlyArray<WriteFact> =>
 					op: s.write.op,
 					keyedBy: s.write.op === "insert" ? "arbiter" : "reads",
 					carriers: [],
+					sets: [],
 					from: s.own[0]?.mode === "positive" ? [{ cte: undefined, read: 0 }] : []
 				}
 			]
@@ -215,7 +216,7 @@ const statementOf = (d: Drawn, s: DrawnStatement): StatementFacts => {
  * that writes nothing, which the borrow rules place no read of (analysis/isolation/borrows.ts memberBorrows).
  */
 const closing: StatementFacts = {
-	writes: [{ relation: "F", op: "insert", keyedBy: "arbiter", carriers: [], from: [] }],
+	writes: [{ relation: "F", op: "insert", keyedBy: "arbiter", sets: [], carriers: [], from: [] }],
 	reads: [],
 	probes: [],
 	cores: [],

@@ -9,9 +9,14 @@
  *
  * - A write. An update or a delete of a relation is admitted only inside a unit: the statement reads the rows it
  *   changes at the unit's whole key, bound to the call (KeySource), so the call borrows the unit exclusively there. An
- *   insert into a unit's relation borrows the unit exclusively at the key its arbitration binds. An insert into a
- *   relation outside every unit is an insert-only append: no role updates or deletes the relation, and its
- *   arbitration, a read of mode `arbiter` sealed at a whole declared key, is decided by PostgreSQL's unique check.
+ *   insert into a unit's relation borrows the unit exclusively at the key its arbitration binds. A family member
+ *   outside every unit is written as a relation of its owner's unit at its group (ownerPlaces): every write of a member
+ *   at a group writes its owner there, so the member's rows there change under the owner's unit alone, and the
+ *   arbitration of its insert held there meets at another group only a row that differs at the group's fields. Any
+ *   other insert into a relation outside every unit is an insert-only append: no role updates or deletes the relation, and its
+ *   arbitration, a read of mode `arbiter` sealed at a whole declared key, is decided by PostgreSQL's unique check, or
+ *   at a primary key holding a range by its exclusion constraint, whose 23P01 at a row another call commits after the
+ *   statement's snapshot is an unseen occupant the call run again reads (write/insert/protocol.ts buildInsert).
  * - A read. A read of a unit's rows binding the unit's whole key is held, whatever its shape: negated, counted, one
  *   group per own row, the call borrowing the unit shared there (or exclusively, where it writes it at that key); one
  *   binding no unit key is sealed as a read outside every unit is, or a fault: an arbitration of a whole declared key of
@@ -640,6 +645,91 @@ interface SiteRead {
 	readonly reads: ReadonlyArray<ReadFact>
 }
 
+/**
+ * The binding a read's field holds where the read binds none of its own: what the row another read of its relation
+ * finds holds there, where the read binds each field of a whole declared key to that row's same field (a stored binding
+ * at it, facts.ts ReadBinding `stored`). The key holds at most one row at those values, the very row that read finds,
+ * so the read finds that row, and each of its fields holds what that row holds: the binding that read states of the
+ * field, each stored row it names reached from the read's own body (rebased), or else that row's field itself. None
+ * where no key is so bound.
+ */
+const sameRowBinding = (
+	at: BorrowInstallation,
+	reach: Reach,
+	site: SiteRead,
+	field: string
+): FieldBinding["by"] | undefined => {
+	const bound = site.read.group?.bound ?? []
+	const storedAt = (key: string): ReadonlyArray<StoredField> => {
+		const by = bound.find((b) => b.field === key)?.by
+		return by?.kind === "stored" ? by.at.filter((s) => s.field === key) : []
+	}
+	for (const key of at.relations.get(site.read.relation)?.keys ?? []) {
+		const [first, ...rest] = key
+		if (first === undefined) {
+			continue
+		}
+		for (const candidate of storedAt(first)) {
+			const same = (s: StoredField): boolean =>
+				s.read === candidate.read &&
+				s.uses.length === candidate.uses.length &&
+				s.uses.every((u, i) => u === candidate.uses[i])
+			const row = storedRead(reach, site.reads, candidate)
+			if (
+				row !== undefined &&
+				row.read !== site.read &&
+				row.read.relation === site.read.relation &&
+				rest.every((k) => storedAt(k).some(same))
+			) {
+				const held = fieldBinding(at, row.read, field)
+				return (
+					(held === undefined ? undefined : rebased(held, candidate.uses)) ?? {
+						kind: "stored",
+						at: [{ uses: candidate.uses, read: candidate.read, field }]
+					}
+				)
+			}
+		}
+	}
+	return undefined
+}
+
+/**
+ * A binding a read of the body the query CTE uses `uses` reach states, as the body they are reached from states it:
+ * each stored row's field it names reached through `uses` first; a value the call holds, and a field of a statement's
+ * row (`placed`), as it is. None for an own column, a proposed one or a computed value, which name their body's own
+ * sources.
+ */
+const rebased = (
+	by: FieldBinding["by"],
+	uses: ReadonlyArray<number>
+): FieldBinding["by"] | undefined => {
+	switch (by.kind) {
+		case "param":
+		case "context":
+		case "input":
+		case "constant":
+		case "placed":
+			return by
+		case "stored":
+			return {
+				kind: "stored",
+				at: mapNonEmpty(by.at, (s) => ({ ...s, uses: [...uses, ...s.uses] }))
+			}
+		case "union": {
+			const members = by.members.map((m) => rebased(m, uses))
+			const [one, ...more] = members
+			return one !== undefined && more.every((m) => m !== undefined)
+				? { kind: "union", members: [one, ...more.filter((m) => m !== undefined)] }
+				: undefined
+		}
+		case "own":
+		case "proposed":
+		case "computed":
+			return undefined
+	}
+}
+
 /** A placed read as a SiteRead: its fact, and its body's reads. */
 const siteOf = (member: MemberFacts, p: PlacedRead): SiteRead => {
 	const s = member.statements[p.statement]
@@ -668,7 +758,7 @@ const keyOf = (
 	place: UnitPlace
 ): KeyBinding => {
 	const arms = mapNonEmpty(place.fields, (f) => {
-		const by = fieldBinding(at, site.read, f.field)
+		const by = fieldBinding(at, site.read, f.field) ?? sameRowBinding(at, reach, site, f.field)
 		return by?.kind === "union" ? by.members : ([by] as const)
 	})
 	const [first, ...rest] = everyChoice(arms)
@@ -1115,7 +1205,9 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 		)
 	for (const [statement, s] of member.statements.entries()) {
 		for (const w of s.writes) {
-			const place = at.units.get(w.relation)
+			/** Its rows' place: its own unit's, else its family owner's (ownerPlaces), under which every write of a
+			 * member at a group writes the owner there, exclusively, so the member's rows there change under it alone. */
+			const place = at.units.get(w.relation) ?? ownerPlaces(at, w.relation)[0]
 			if (!at.relations.has(w.relation)) {
 				faults.push({ kind: "facts", statement, relation: w.relation })
 				continue
@@ -1152,9 +1244,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 				}
 			}
 			if (place === undefined) {
-				if (w.op === "insert" && at.relations.get(w.relation)?.inserts.kind === "overlapping") {
-					faults.push({ kind: "range", statement, relation: w.relation })
-				} else if (w.op === "update" || w.op === "delete") {
+				if (w.op === "update" || w.op === "delete") {
 					faults.push({
 						kind: w.op === "update" ? "update" : "delete",
 						statement,
@@ -1208,6 +1298,21 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 		})[0]
 	/** The groups the member's reads read that nothing else holds (MemberBorrows `groups`), by their texts. */
 	const groups = new Map<string, GroupRead>()
+	/**
+	 * An arbitration of a family member outside every unit, by an insert of its statement held under the owner's unit at
+	 * the group its row states (writeSites): an occupant it meets at that group is the call's to change alone, and one at
+	 * another group differs from the request at the group's fields, a conflict whatever else another call changes of it,
+	 * which moves it to the group only by writing the owner there too, under the unit the call holds.
+	 */
+	const ownerArbitrated = (p: PlacedRead): boolean =>
+		p.mode === "arbiter" &&
+		(member.statements[p.statement]?.writes ?? []).some(
+			(w) =>
+				w.op === "insert" &&
+				w.relation === p.read.relation &&
+				!at.units.has(w.relation) &&
+				writeSites.has(w)
+		)
 	for (const p of placed) {
 		const place = at.units.get(p.read.relation)
 		const family = p.read.own ? undefined : ownerHeld(p, ownerPlaces(at, p.read.relation))
@@ -1246,7 +1351,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			}
 			continue
 		}
-		if (sealed(p.seal) || immutableFact(p)) {
+		if (sealed(p.seal) || immutableFact(p) || ownerArbitrated(p)) {
 			continue
 		}
 		const owner = family ?? (p.read.own ? undefined : grouped())
@@ -1338,7 +1443,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 					referencing === undefined
 						? []
 						: writtenKeys(statement, w.relation, w.keyedBy).flatMap((p) => {
-								const key = keyOf(at, reach, siteOf(member, p), referencing)
+								const key = keyOf(at, reach, writtenRow(at, siteOf(member, p), w), referencing)
 								return key.kind === "site" ? key.sites : []
 							})
 				if (isNonEmpty(sites)) {
@@ -1988,16 +2093,48 @@ const refersTo = (
 	})
 
 /**
- * A foreign key of `relation` as its row carries it: each referencing column a law column PostgreSQL generates from one
- * field of the row (facts.ts GeneratedLawColumn), a selected side's `CASE WHEN φ THEN f END` or `f` itself, read as that
- * field, which it equals wherever PostgreSQL checks the key, a NULL column checking nothing (a selected side's key
- * references its target only where its row is selected).
+ * A foreign key of `relation` as its rows carry it: each referencing column, and each column of the target it
+ * references, a law column PostgreSQL generates from one field of its row (facts.ts GeneratedLawColumn), a selected
+ * side's `CASE WHEN φ THEN f END` or `f` itself, read as that field, which it equals wherever PostgreSQL checks the
+ * key: a NULL referencing column checks nothing (a selected side's key references its target only where its row is
+ * selected), and a referenced row whose law column equals a value holds its field at that value (a selected target's
+ * key, a tagged PERIOD foreign key's, is referenced only where its row is selected).
  */
 const carriedReference = (at: BorrowInstallation, relation: string, r: Reference): Reference => {
-	const generated = at.relations.get(relation)?.generated ?? []
+	const carried = (of: string, column: string): string =>
+		(at.relations.get(of)?.generated ?? []).find((g) => g.column === column)?.field ?? column
 	return {
 		...r,
-		fields: r.fields.map((f) => generated.find((g) => g.column === f)?.field ?? f)
+		fields: r.fields.map((f) => carried(relation, f)),
+		columns: r.columns.map((c) => carried(r.relation, c))
+	}
+}
+
+/**
+ * The row a write writes, as the read `site` that finds it binds it (memberBorrows' foreign key checks): the read
+ * itself, where the write assigns nothing; else the read with each field the write assigns bound to its assigned value
+ * (WriteFact `sets`), none where that value is `unbound`, and no law column generated from an assigned field
+ * bound to what the read bound it to, since the written row holds the assigned values there, not the read's.
+ */
+const writtenRow = (at: BorrowInstallation, site: SiteRead, w: WriteFact): SiteRead => {
+	if (!isNonEmpty(w.sets)) {
+		return site
+	}
+	const assigned = new Set(w.sets.map((s) => s.field))
+	for (const g of at.relations.get(w.relation)?.generated ?? []) {
+		if (assigned.has(g.field)) {
+			assigned.add(g.column)
+		}
+	}
+	const bound = [
+		...w.sets.flatMap((s): ReadonlyArray<FieldBinding> =>
+			s.by.kind === "bound" ? [{ field: s.field, by: s.by.binding }] : []
+		),
+		...(site.read.group?.bound ?? []).filter((b) => !assigned.has(b.field))
+	].toSorted((a, b) => compareStrings(a.field, b.field))
+	return {
+		read: { ...site.read, group: isNonEmpty(bound) ? { bound } : undefined },
+		reads: site.reads
 	}
 }
 
