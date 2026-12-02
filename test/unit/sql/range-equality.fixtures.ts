@@ -51,7 +51,8 @@ export const catalog: ReadCatalog = {
 	table: (key) => (key === nameKey({ schema: "app", name: "r" }) ? rTable : undefined),
 	view: () => undefined,
 	fired: () => undefined,
-	domainContains: () => false
+	domainContains: () => false,
+	installed: new Set(["app"])
 }
 
 /**

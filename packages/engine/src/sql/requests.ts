@@ -107,8 +107,10 @@ export type KeyTerm =
  * A computed key: a function of a stored table's columns alone, IMMUTABLE, which a read equates with a value its level
  * drives or fixes (sql/bind.ts withComputedKeys), so the index that serves the read holds the function's value, an
  * expression index over `expr`, which reads the table's installed columns unqualified, as CREATE INDEX states them.
- * `text` is the expression as printed, the key's identity (`keyTermText`), and `reads` the columns it reads, in their
- * first occurrence's order, whose objects the index stands after. No B-tree entry is proved to hold its value, whose
+ * `text` is the expression as printed read in no schema of the installation's (sql/type-schemas.ts digestedHooks), the
+ * key's identity (`keyTermText`), which names its index (core/identity.ts accessIndex), so one key names one index in
+ * every installation, a cast to its own schema's domain as well; and `reads` the columns it reads, in their first
+ * occurrence's order, whose objects the index stands after. No B-tree entry is proved to hold its value, whose
  * width nothing bounds, so a lookup binding it alone reads a hash index on it, and one beside other equalities a B-tree
  * over them, the computed key a filter beside it (physical/indexes/coverage.ts coveredOf).
  */

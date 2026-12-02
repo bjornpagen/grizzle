@@ -175,6 +175,9 @@ export interface LawCatalog {
 	 * own, and no pattern of a served compile enters the table.
 	 */
 	readonly patterns: PatternDfas
+	/** The installation's schemas (ir/physical.ts PhysicalNames installed), as every catalog over the model reads them
+	 * (sql/bind.ts ReadCatalog `installed`). */
+	readonly installed: ReadonlySet<string>
 }
 
 /** A domain's key, of a named type of no array (`domainContains`); none for any other type. */
@@ -323,7 +326,7 @@ const lawCatalogOf = (
 			})
 		}
 	}
-	return { tables, views, domains, patterns: model.checked.patterns }
+	return { tables, views, domains, patterns: model.checked.patterns, installed: names.installed }
 }
 
 /**
@@ -358,7 +361,8 @@ const catalogOver = (
 				subType !== undefined &&
 				(subsumes(supType, subType) || guarantees(subType, supType, law.patterns))
 			)
-		}
+		},
+		installed: law.installed
 	}
 }
 

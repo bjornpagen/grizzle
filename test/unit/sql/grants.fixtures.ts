@@ -35,7 +35,8 @@ export const catalog: ReadCatalog = {
 			? { kind: "whole", table: bound, alias: wholeViewAlias(1), columns: new Map() }
 			: undefined,
 	fired: () => undefined,
-	domainContains: () => false
+	domainContains: () => false,
+	installed: new Set(["s"])
 }
 
 /** What a role holds of one privilege on T: nothing, the column it names, or the table. */

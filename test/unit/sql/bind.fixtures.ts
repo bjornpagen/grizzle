@@ -290,7 +290,8 @@ const tablesOnly: ReadCatalog = {
 	view: () => undefined,
 	fired: () => undefined,
 	domainContains: (sup, sub) =>
-		(sameTypeRef(sub, eDomain) || sameTypeRef(sub, eOther)) && sameTypeRef(sup, sub)
+		(sameTypeRef(sub, eDomain) || sameTypeRef(sub, eOther)) && sameTypeRef(sup, sub),
+	installed: new Set(["app"])
 }
 
 /** A world view's definition over T, every row's a and b, and its body bound under its view scope, the first. */
@@ -336,7 +337,8 @@ export const catalog: ReadCatalog = {
 					? worldOf("t_leaky", ["wa"])
 					: undefined,
 	fired: () => undefined,
-	domainContains: tablesOnly.domainContains
+	domainContains: tablesOnly.domainContains,
+	installed: tablesOnly.installed
 }
 
 /** A session's context, one claim `sub` delivered as `c1`, read as `x`, its claims document's row written `m`. */

@@ -178,6 +178,7 @@ import {
 	visitExpr,
 	visitLevelExpr
 } from "#compiler/sql/transform.ts"
+import { digestedHooks } from "#compiler/sql/type-schemas.ts"
 import { uncastComparisons } from "#compiler/sql/uncast.ts"
 
 /** What a B-tree holds of a column the binding classifies: many values, or few (a roster's codes, a boolean), whose share
@@ -381,6 +382,12 @@ export interface ReadCatalog {
 	 * False for any other pair.
 	 */
 	readonly domainContains: (sup: TypeRef, sub: TypeRef) => boolean
+	/**
+	 * The installation's schemas, each level's (ir/physical.ts PhysicalNames installed): what a computed key's identity
+	 * reads its expression apart from (`withComputedKeys`, sql/type-schemas.ts digestedHooks), so a key over a function or
+	 * a type of the installation's names one index in every installation, whatever its schemas are named.
+	 */
+	readonly installed: ReadonlySet<string>
 }
 
 declare const boundBrand: unique symbol
@@ -752,11 +759,11 @@ const rowFunction = (e: Expr, alias: string): boolean => {
 
 /**
  * A computed key a side of an equality is (requests.ts ComputedKey), before its columns are read as the table's: the
- * side's expression with its columns unqualified, as CREATE INDEX states them, that expression as printed, the key's
- * identity, and the columns it reads by their installed names, in their first occurrence's order. None for a column,
- * through a collation (`columnOf`), which binds as itself, a row, whose items an index holds as columns, one by one (a
- * row equality decomposed, a row's membership the missed index it is), a suffix key, which a range ranges (`rangedKeyOf`), and any
- * side no function of `alias`'s columns alone (`rowFunction`).
+ * side's expression with its columns unqualified, as CREATE INDEX states them, that expression as printed, the name its
+ * bindings bind it by (`computedName`), and the columns it reads by their installed names, in their first occurrence's
+ * order. None for a column, through a collation (`columnOf`), which binds as itself, a row, whose items an index holds
+ * as columns, one by one (a row equality decomposed, a row's membership the missed index it is), a suffix key, which a
+ * range ranges (`rangedKeyOf`), and any side no function of `alias`'s columns alone (`rowFunction`).
  */
 interface ComputedSide {
 	readonly expr: Expr
@@ -788,20 +795,29 @@ const computedSideOf = (e: Expr, alias: string): ComputedSide | undefined =>
 			return n0 === undefined ? undefined : { expr, text: printExpr(expr), names: [n0, ...ns] }
 		})
 
-/** The name a binding of a computed key binds it by, the key's text (requests.ts keyTermText), which no column holds. */
+/**
+ * The name a binding of a computed key binds it by, its expression as printed (ComputedSide `text`), parenthesized, which
+ * no column holds: the name one binding reads, never the key's identity, which its request's text is (requests.ts
+ * keyTermText, `withComputedKeys`).
+ */
 const computedName = (side: ComputedSide): string => `(${side.text})`
 
 /**
  * `table` with a column for each computed key `conjuncts` equate with a value reading none of `alias` (BindColumn, a
  * scalar's of many values), named as its bindings bind it (`computedName`), so a read binds it as it binds a column, its
- * request a key of the computed key's expression (requests.ts ComputedKey); `table` itself where none does, or where a
- * column the key reads is a law column's or none a B-tree holds.
+ * request a key of the computed key's expression (requests.ts ComputedKey), whose text, the key's identity, is the
+ * expression read in no schema of `installed`, the installation's (sql/type-schemas.ts digestedHooks): so the index of
+ * a key over a function or a type of the installation, a cast to one of its domains among them, is named alike in every
+ * installation, a fresh install of a migrated history under another name naming it as the history did. `table` itself
+ * where none does, or where a column the key reads is a law column's or none a B-tree holds.
  */
 const withComputedKeys = (
 	table: BindTable,
 	alias: string,
-	conjuncts: ReadonlyArray<Expr>
+	conjuncts: ReadonlyArray<Expr>,
+	installed: ReadonlySet<string>
 ): BindTable => {
+	const digested = new Transform(digestedHooks(installed))
 	const added = conjuncts.flatMap((c): ReadonlyArray<readonly [string, BindColumn]> => {
 		const binding = bindingOf(c, alias, table)
 		const side = binding === undefined ? undefined : boundSideOf(binding, alias)
@@ -822,7 +838,7 @@ const withComputedKeys = (
 							column: {
 								kind: "computed",
 								expr: side.expr,
-								text: side.text,
+								text: printExpr(digested.expr(side.expr)),
 								reads: [
 									r0,
 									...rs.flatMap((r) => (r === undefined || r.kind === "computed" ? [] : [r]))
@@ -4952,7 +4968,9 @@ class Binder {
 		const pools: ReadonlyArray<Array<Expr>> = [...stated, [...restricted]]
 		/** The stored table, with a column for each computed key its conjuncts equate (`withComputedKeys`). */
 		const table =
-			stored === undefined ? undefined : withComputedKeys(stored.table, written, pools.flat())
+			stored === undefined
+				? undefined
+				: withComputedKeys(stored.table, written, pools.flat(), this.#catalog.installed)
 		if (table !== undefined) {
 			for (const pool of pools) {
 				owedDigests(table, written, pool)
@@ -5801,7 +5819,10 @@ class Binder {
 		const place = bound.length
 		/** The target's stored table, with a column for each computed key its condition equates (`withComputedKeys`). */
 		const stored = this.#catalog.table(nameKey(table))
-		const catalogTable = stored === undefined ? undefined : withComputedKeys(stored, written, where)
+		const catalogTable =
+			stored === undefined
+				? undefined
+				: withComputedKeys(stored, written, where, this.#catalog.installed)
 		const earlier = earlierIn(here, place)
 		/**
 		 * The target's tuple id its condition states equal to a value: one its level fixes (a PL variable, a parameter, an
