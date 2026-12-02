@@ -50,10 +50,10 @@ export const writeOracle = property.explore(perturbedRunGen, {
 	situations: writeSituations,
 	check:
 		({ substrate }, c: Case<WriteOracleFeature>) =>
-		([w, perturbation, restorage]) =>
+		([[w, perturbation, restorage], resolved]) =>
 			Effect.provideServiceEffect(
 				Effect.scoped(
-					runWrite(w, c).pipe(
+					runWrite(w, resolved, c).pipe(
 						Effect.provideService(CurrentPerturbation, perturbation),
 						Effect.provideService(CurrentRestorage, restorage)
 					)

@@ -1,5 +1,5 @@
 import { type ClosedVocabulary, type Reached, type Situations } from "@bjornpagen/testing/features"
-import { type Steered, steeredAtList } from "@bjornpagen/testing/gen"
+import { followed, type Gen, type Steered, steeredAtList } from "@bjornpagen/testing/gen"
 import {
 	type Case,
 	type ExploreStated,
@@ -196,6 +196,13 @@ export type GuardFeature = GuardShape | CertificateRule | `reference ${RewriteAg
 /** A sequence of rewrite passes. */
 type Passes = ReadonlyArray<Pass<LogicalQuery, LogicalQuery>>
 
+/** A case of a guard search: its sketch, which a failure prints and a kept case states, and the case it resolves to. */
+type GuardCase = readonly [QueryCaseSketch, QueryCase]
+
+/** Each sketch `sketches` draws, then the case it resolves to in the guard population. */
+const guardCaseGen = (sketches: Gen<QueryCaseSketch>): Gen<GuardCase> =>
+	followed(sketches, (sketch) => resolveQueryCase(sketch, guardPopulation))
+
 /**
  * Explores the guard population through `passes` in `evidence`'s context: each case's rewritten query delivers what
  * its input delivers by the reference, wherever the reference evaluates both, and lowers conservatively; `holds` states
@@ -220,43 +227,44 @@ export const guardSearch = <const F extends string>(
 		readonly kills: ReadonlyArray<Kill>
 	},
 	explore: (
-		space: Steered<QueryCaseSketch, GuardFeature | F>,
-		spec: ExploreStated<QueryCaseSketch, GuardFeature | F, Needs, never> &
+		space: Steered<GuardCase, GuardFeature | F>,
+		spec: ExploreStated<GuardCase, GuardFeature | F, Needs, never> &
 			RequiredSituations<GuardFeature | F>
 	) => Property
 ): Property =>
 	explore(
 		steeredAtList(
-			queryCaseSketchGen(guardPopulation),
+			guardCaseGen(queryCaseSketchGen(guardPopulation)),
 			Arr.map(
 				spec.aims,
 				([situation, forms]) =>
-					[situation, queryCaseSketchGen(narrowedTo(guardPopulation, forms))] as const
+					[situation, guardCaseGen(queryCaseSketchGen(narrowedTo(guardPopulation, forms)))] as const
 			)
 		),
 		{
 			needs: {},
 			budget: { floor: Math.ceil(spec.runs / 4), steered: 3 * spec.runs },
 			situations: spec.situations,
-			check: (_, c: Case<GuardFeature | F>) => (sketch) =>
-				Effect.sync(() => {
-					const q = c.draw(resolveQueryCase(sketch, guardPopulation))
-					const input = caseQuery(q)
-					c.noteAll(guardShapesOf(input.dag))
-					const ran = succeeded(
-						runPasses(
-							input,
-							spec.passes,
-							passContext({ catalog: genCatalog(q.schema), evidence: spec.evidence })
+			check:
+				(_, c: Case<GuardFeature | F>) =>
+				([, q]) =>
+					Effect.sync(() => {
+						const input = caseQuery(q)
+						c.noteAll(guardShapesOf(input.dag))
+						const ran = succeeded(
+							runPasses(
+								input,
+								spec.passes,
+								passContext({ catalog: genCatalog(q.schema), evidence: spec.evidence })
+							)
 						)
-					)
-					for (const certificate of ran.certificates) {
-						c.note(certificate.rule)
-					}
-					c.note(`reference ${agrees(q, ran.query)}`)
-					succeeded(lowerConservatively(ran.query, schemaCodes(q.schema)))
-					spec.holds(q, input, ran, c)
-				}),
+						for (const certificate of ran.certificates) {
+							c.note(certificate.rule)
+						}
+						c.note(`reference ${agrees(q, ran.query)}`)
+						succeeded(lowerConservatively(ran.query, schemaCodes(q.schema)))
+						spec.holds(q, input, ran, c)
+					}),
 			oracle: {
 				kind: "second-implementation",
 				name: "the reference evaluator's delivery of the query before the passes, and the pass's own guard"

@@ -1,7 +1,7 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { element, finite } from "@bjornpagen/testing/gen"
+import { finite, followed } from "@bjornpagen/testing/gen"
 import { corrupted, corruptedFeature, type CorruptedFeature } from "@bjornpagen/testing/lsw"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
@@ -28,7 +28,6 @@ import {
 	type Arm,
 	arms,
 	type ArtifactsFeature,
-	changedCases,
 	compiledOrThrow,
 	contentChanges,
 	type ContentFeature,
@@ -176,14 +175,14 @@ export const theArtifactsOfASchemaAreOneValueWhicheverInputReachesTheSchemaUnder
 /** A level is its content, not its name admits a query on its schema renamed and naming the Db's schema, and refuses it on one of other content. Its budget is its suite's before it was a property (test/unit/program/schema-input.test.ts at 4ca3036a): 100 runs and 100 steered cases. */
 export const aLevelIsItsContentNotItsNameAdmitsAQueryOnItsSchemaRenamedAndNamingTheDbsSchemaAndRefusesItOnOneOfOtherContent =
 	property.explore(contentGen, {
-		needs: { changed: changedCases },
+		needs: {},
 		budget: { floor: 25, steered: 100 },
 		situations: [
 			...Arr.map(identifierFeatures, (feature) => `renamed: ${feature}` as const),
 			...contentChanges
 		] satisfies ReadonlyArray<Reached<ContentFeature>>,
-		check: (resources, c: Case<ContentFeature>) => (content) =>
-			Effect.map(resources.changed, (changed) => {
+		check: (_, c: Case<ContentFeature>) => (content) =>
+			Effect.sync(() => {
 				if (content.kind === "renamed") {
 					const { built } = content
 					const query = built.subject.query
@@ -207,7 +206,7 @@ export const aLevelIsItsContentNotItsNameAdmitsAQueryOnItsSchemaRenamedAndNaming
 					)
 					return
 				}
-				const db = c.draw(element(changed))
+				const db = content.site
 				const query = db.built.subject.query
 				c.note(db.change)
 				const what = `a query over ${db.built.subject.label} on a Db over it with ${db.change}`
@@ -318,70 +317,76 @@ export const aLevelIsItsContentNotItsNameAdmitsAQueryOnItsSchemaRenamedAndNaming
 
 /** A schema the decoder refuses is refused at the decoder's path, by the schema parser and by a workload compiled against it. Its budget is its suite's before it was a property (test/unit/program/schema-input.test.ts at 4ca3036a): 100 runs and 100 steered cases. */
 export const aSchemaTheDecoderRefusesIsRefusedAtTheDecodersPathByTheSchemaParserAndByAWorkloadCompiledAgainstIt =
-	property.explore(liveSketchGen, {
-		needs: {},
-		budget: { floor: 25, steered: 100 },
-		situations: [
-			"live",
-			"wild an unnamed relation",
-			"wild a field of no kind",
-			"wild a statement of no kind"
-		] satisfies ReadonlyArray<Reached<CorruptedFeature<DecoderRule>>>,
-		check: (_, c: Case<CorruptedFeature<DecoderRule>>) => (sketch) =>
-			Effect.sync(() => {
-				const live = decodedSchema(
-					schemaDesc(c.draw(resolveSchema(sketch, spelling, fullDataSwarm)))
-				)
-				const broken = c.draw(corrupted(live, corruptions))
-				c.note(corruptedFeature(broken))
-				/** A login's workload of no program over the schema: its one question is the schema. */
-				const logins = [{ login: "server", workloads: [{ schema: live.name, programs: {} }] }]
-				/** A broken schema's refusals, by the schema parser and by the workload compiled against it. */
-				const refusalsOf = (value: unknown, what: string): ReadonlyArray<CompileError> => [
-					refusal(parseSchemaInput(value), `parsing ${what}`),
-					refusal(
-						Result.flatMap(parseSchemaInput(value), (input) =>
-							compileInputWorkload(logins, input, testCompile)
-						),
-						`a workload over ${what}`
-					)
-				]
-				if (broken.kind === "live") {
-					const parsed = parseSchemaInput(broken.value)
-					if (!parsed.ok) {
-						throw new Error(
-							`the schema ${live.name} is refused: ${formatLoc(refusalLoc(parsed.error))}`
-						)
-					}
-					const planned = compileTestWorkload(logins, broken.value, testCompile)
-					if (!planned.ok) {
-						throw new Error(
-							`a workload over ${live.name} is refused: ${formatLoc(refusalLoc(planned.error))}`
-						)
-					}
-					return
+	property.explore(
+		followed(liveSketchGen, (sketch) => (source) => {
+			const live = decodedSchema(
+				schemaDesc(source.draw(resolveSchema(sketch, spelling, fullDataSwarm)))
+			)
+			return [live, source.draw(corrupted(live, corruptions))] as const
+		}),
+		{
+			needs: {},
+			budget: { floor: 25, steered: 100 },
+			situations: [
+				"live",
+				"wild an unnamed relation",
+				"wild a field of no kind",
+				"wild a statement of no kind"
+			] satisfies ReadonlyArray<Reached<CorruptedFeature<DecoderRule>>>,
+			check:
+				(_, c: Case<CorruptedFeature<DecoderRule>>) =>
+				([, [live, broken]]) =>
+					Effect.sync(() => {
+						c.note(corruptedFeature(broken))
+						/** A login's workload of no program over the schema: its one question is the schema. */
+						const logins = [{ login: "server", workloads: [{ schema: live.name, programs: {} }] }]
+						/** A broken schema's refusals, by the schema parser and by the workload compiled against it. */
+						const refusalsOf = (value: unknown, what: string): ReadonlyArray<CompileError> => [
+							refusal(parseSchemaInput(value), `parsing ${what}`),
+							refusal(
+								Result.flatMap(parseSchemaInput(value), (input) =>
+									compileInputWorkload(logins, input, testCompile)
+								),
+								`a workload over ${what}`
+							)
+						]
+						if (broken.kind === "live") {
+							const parsed = parseSchemaInput(broken.value)
+							if (!parsed.ok) {
+								throw new Error(
+									`the schema ${live.name} is refused: ${formatLoc(refusalLoc(parsed.error))}`
+								)
+							}
+							const planned = compileTestWorkload(logins, broken.value, testCompile)
+							if (!planned.ok) {
+								throw new Error(
+									`a workload over ${live.name} is refused: ${formatLoc(refusalLoc(planned.error))}`
+								)
+							}
+							return
+						}
+						const what = `${live.name} broken at ${broken.at}`
+						for (const error of refusalsOf(broken.value, what)) {
+							assert.equal(error.reason._tag, "MalformedDescription")
+							assert.ok(
+								holdsPath(refusalLoc(error).path, broken.refusal),
+								`${what} is refused at ${formatLoc(refusalLoc(error))}, not at ${formatPath(broken.refusal)}`
+							)
+						}
+					}),
+			oracle: {
+				kind: "specification",
+				name: "the decoder's own path of each broken site, by the parser and by a workload compiled against it"
+			},
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/ir/shape.ts",
+					original:
+						"\t\t\treturn Result.err(malformedAt(path.subject, keysTo(refused.place), refused.capability))",
+					replacement: "\t\t\treturn Result.err(malformedAt(path.subject, [], refused.capability))",
+					why: "A decoder refusal is placed at the root of the value, with no path."
 				}
-				const what = `${live.name} broken at ${broken.at}`
-				for (const error of refusalsOf(broken.value, what)) {
-					assert.equal(error.reason._tag, "MalformedDescription")
-					assert.ok(
-						holdsPath(refusalLoc(error).path, broken.refusal),
-						`${what} is refused at ${formatLoc(refusalLoc(error))}, not at ${formatPath(broken.refusal)}`
-					)
-				}
-			}),
-		oracle: {
-			kind: "specification",
-			name: "the decoder's own path of each broken site, by the parser and by a workload compiled against it"
-		},
-		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/ir/shape.ts",
-				original:
-					"\t\t\treturn Result.err(malformedAt(path.subject, keysTo(refused.place), refused.capability))",
-				replacement: "\t\t\treturn Result.err(malformedAt(path.subject, [], refused.capability))",
-				why: "A decoder refusal is placed at the root of the value, with no path."
-			}
-		]
-	})
+			]
+		}
+	)

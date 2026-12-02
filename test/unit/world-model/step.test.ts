@@ -26,24 +26,21 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { constant, element, steeredAt } from "@bjornpagen/testing/gen"
+import { constant, steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { draftedPhases } from "#test/support/worlds/execute/catalog.ts"
-import { installedNames } from "#test/support/worlds/execute/names.ts"
-import { actionGen } from "#test/support/worlds/generate/action.ts"
 import { docsInstall } from "#test/support/worlds/model/bases/docs.ts"
 import { invariantsOf } from "#test/support/worlds/model/invariants.ts"
 import { changesWorlds } from "#test/support/worlds/model/session/catalog.ts"
 import { keepsRecordOnlyChange } from "#test/support/worlds/model/session/compiled.ts"
 import { folderFiles } from "#test/support/worlds/model/session/migrate.ts"
 import { roleOf, samePlain } from "#test/support/worlds/model/session/state.ts"
-import { initialState, observedNext, settle, step } from "#test/support/worlds/model/step.ts"
+import { initialState, observedNext } from "#test/support/worlds/model/step.ts"
 import { stranger } from "#test/support/worlds/model/types.ts"
 import {
 	checkReadBacksAsKeyedSets,
 	checkRowsAsKeyedSets,
-	depth,
 	type FolderFeature,
 	migrationGen,
 	names,
@@ -68,14 +65,15 @@ export const theWorldsModelsStepKeepsEveryInvariantOnEveryBranchAndAgreesWithIts
 		situations: stepFeatures satisfies ReadonlyArray<Reached<StepFeature>>,
 		check:
 			(_, c: Case<StepFeature>) =>
-			({ reality, weights }) =>
+			({ reality, steps }) =>
 				Effect.sync(() => {
-					let state = initialState(docsInstall, names, reality)
-					assert.deepEqual(invariantsOf(state), [], "the initial state")
-					for (let i = 0; i < depth; i++) {
-						const action = c.draw(actionGen(state, weights))
+					assert.deepEqual(
+						invariantsOf(initialState(docsInstall, names, reality)),
+						[],
+						"the initial state"
+					)
+					for (const { action, branches } of steps) {
 						c.note(`step:${action.kind}`)
-						const branches = Arr.map(step(state, action), (s) => settle(s, installedNames))
 						for (const b of branches) {
 							assert.deepEqual(
 								invariantsOf(b.next),
@@ -95,7 +93,6 @@ export const theWorldsModelsStepKeepsEveryInvariantOnEveryBranchAndAgreesWithIts
 								c.note("read-backs compared as keyed sets")
 							}
 						}
-						state = c.draw(element(branches)).next
 					}
 				}),
 		oracle: {

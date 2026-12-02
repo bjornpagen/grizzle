@@ -2,7 +2,7 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { subset } from "@bjornpagen/testing/gen"
+import { followed, type Gen, subset } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { type DeclaredName, parseDeclaredName } from "#compiler/core/identity.ts"
@@ -83,11 +83,21 @@ const modelBits = (state: RosterState, handles: ReadonlyArray<string>): string =
 		)
 	)
 
+/** A case of the codes property: a roster's history, and a set of its live handles. */
+export type CodesCase = readonly [RosterHistory, ReadonlyArray<string>]
+
+/** Each history `histories` draws, then a set of its live handles. */
+export const withSet = (histories: Gen<RosterHistory>): Gen<CodesCase> =>
+	followed(histories, (history) => {
+		const live = liveOf(history.state)
+		return subset(live, { min: 0, max: live.length })
+	})
+
 /**
- * Every live handle lowers to the model's code for it, every two compare as their declared positions do (D1), and a
- * drawn set lowers to the model's hex literal at the roster's width.
+ * Every live handle lowers to the model's code for it, every two compare as their declared positions do (D1), and the
+ * case's set lowers to the model's hex literal at the roster's width.
  */
-export const lowersByCodes = (history: RosterHistory, c: Case<RosterFeature>) =>
+export const lowersByCodes = ([history, set]: CodesCase, c: Case<RosterFeature>) =>
 	Effect.sync(() => {
 		const state = history.state
 		const names = namesOf(state)
@@ -112,7 +122,6 @@ export const lowersByCodes = (history: RosterHistory, c: Case<RosterFeature>) =>
 				)
 			}
 		}
-		const set = c.draw(subset(live, { min: 0, max: live.length }))
 		const bits = typeOver(state, { kind: "bit", roster: closed })
 		const literal = lowerLiteral(names, { kind: "handles", handles: set }, bits)
 		assert.deepEqual(

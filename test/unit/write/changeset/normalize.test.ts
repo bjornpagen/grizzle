@@ -99,18 +99,20 @@ export const normalizationAgainstTheAddWinsMeaningRefusesOnlyWhatAddWinsRejectsW
  */
 export const normalizationAgainstTheAddWinsMeaningRefusesAPlantedFactNoRelationAdmitsByItsOwnFaultAndAdmitsTheChangeSetWithoutIt =
 	property.explore(
-		(source) =>
-			[source.draw(array(memberGen, { min: 0, max: 2 })), source.draw(element(faults))] as const,
+		(source) => {
+			const members = source.draw(array(memberGen, { min: 0, max: 2 }))
+			const fault = source.draw(element(faults))
+			return [members, fault, source.draw(plantedGen(fault))] as const
+		},
 		{
 			needs: {},
 			budget: { floor: 50, steered: 100 },
 			situations: faults satisfies ReadonlyArray<Reached<Fault>>,
 			check:
 				(_, c: Case<Fault>) =>
-				([members, fault]) =>
+				([members, fault, plant]) =>
 					Effect.gen(function* () {
 						c.note(fault)
-						const plant = c.draw(plantedGen(fault))
 						const prefix = yield* normalizingPrefix(members)
 						const valid = stratumOf(prefix)
 						refused((yield* normalizedOf(plant(valid))).result, faultOf(fault))

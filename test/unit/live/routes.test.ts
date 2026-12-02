@@ -23,28 +23,37 @@
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Gen, steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Effect } from "effect"
+import { type Array as Arr, Effect } from "effect"
 import {
-	type CaseSketch,
 	caseSketchGen,
 	orderedCaseSketchGen,
 	resolveCase
 } from "#test/support/oracle/public/generate.ts"
 import { type LawLevel, lawLevelGen } from "#test/support/oracle/public/laws.ts"
-import { drawnSchema, loginGen, pagedLoginGen } from "#test/support/served-login.ts"
+import {
+	type DrawnSchema,
+	drawnSchema,
+	loginGen,
+	pagedLoginGen,
+	type RoleShape
+} from "#test/support/served-login.ts"
 import { type Feature, routesOf } from "#test/unit/live/routes.fixtures.ts"
 
 /** How a case draws its schema and login: as drawn, or aimed at a paged member. */
 type Aim = "drawn" | "paged"
 
-/** A case's sketch drawn as `aim` says: aimed at a paged member, every read of its case ordered. */
-const sketchGen =
-	(aim: Aim): Gen<readonly [CaseSketch, LawLevel, Aim]> =>
-	(source) => [
-		source.draw(aim === "paged" ? orderedCaseSketchGen : caseSketchGen),
-		source.draw(lawLevelGen),
-		aim
-	]
+/**
+ * A case drawn as `aim` says, aimed at a paged member every read of its case ordered: its schema's sketch, its law
+ * level, the schema the sketch resolves to under the level, and its login's roles, in that order.
+ */
+const caseGen =
+	(aim: Aim): Gen<readonly [DrawnSchema, LawLevel, Arr.NonEmptyReadonlyArray<RoleShape>]> =>
+	(source) => {
+		const sketch = source.draw(aim === "paged" ? orderedCaseSketchGen : caseSketchGen)
+		const level = source.draw(lawLevelGen)
+		const drawnCase = drawnSchema(source.draw(resolveCase(sketch)), level)
+		return [drawnCase, level, source.draw((aim === "paged" ? pagedLoginGen : loginGen)(drawnCase))]
+	}
 
 /**
  * The HTTP surface's routes are exactly the login's served members, one route each.
@@ -53,8 +62,8 @@ const sketchGen =
  * grizzle 4ca3036a).
  */
 export const theHTTPSurfacesRoutesAreExactlyTheLoginsServedMembersOneRouteEach = property.explore(
-	steeredAt(sketchGen("drawn"), {
-		"a paged member": sketchGen("paged")
+	steeredAt(caseGen("drawn"), {
+		"a paged member": caseGen("paged")
 	}),
 	{
 		needs: {},
@@ -68,16 +77,8 @@ export const theHTTPSurfacesRoutesAreExactlyTheLoginsServedMembersOneRouteEach =
 		] satisfies ReadonlyArray<Reached<Feature>>,
 		check:
 			(_, notes: Case<Feature>) =>
-			([sketch, level, aim]) =>
-				Effect.suspend(() => {
-					const drawnCase = drawnSchema(notes.draw(resolveCase(sketch)), level)
-					return routesOf(
-						drawnCase,
-						level,
-						notes.draw((aim === "paged" ? pagedLoginGen : loginGen)(drawnCase)),
-						notes.note
-					)
-				}),
+			([drawnCase, level, login]) =>
+				Effect.suspend(() => routesOf(drawnCase, level, login, notes.note)),
 		oracle: {
 			kind: "specification",
 			name: "the programs each drawn role's workload was built with, by their drawn names"

@@ -49,7 +49,6 @@ import { printCase } from "#test/support/oracle/public/print.ts"
 import type { ProgramCase } from "#test/support/oracle/public/program.ts"
 import {
 	compiledLogin,
-	type DrawnSchema,
 	drawnLogin,
 	drawnSchema,
 	loginGen,
@@ -636,42 +635,64 @@ export const tagSeenAgain: Feature = "a tag's description seen again under what 
 
 /**
  * Which login a document is of: one it draws over a case it resolves, or the first's, the login its sketch's document
- * before it drew over the case it resolved (Logins), at the document's own law level.
+ * before it drew over the case it resolved (resolvedDocuments), at the document's own law level.
  */
 type LoginOf = "drawn" | "first's"
 
 /** A document of a cross-document case: its case sketch, its law level, and which login it is of. */
 export type Document = readonly [CaseSketch, LawLevel, LoginOf]
 
-/** The cases a case's documents resolved and the logins they drew over them, by the sketch each was resolved from. */
-export type Logins = Map<
-	CaseSketch,
-	{ readonly case: ProgramCase; readonly shapes: Arr.NonEmptyReadonlyArray<RoleShape> }
->
+/**
+ * A document as its case resolved it: the case its sketch resolved to, its law level, and the login over them, drawn
+ * over that case or its sketch's first document's (resolvedDocuments).
+ */
+export type ResolvedDocument = Readonly<{
+	case: ProgramCase
+	level: LawLevel
+	shapes: Arr.NonEmptyReadonlyArray<RoleShape>
+}>
+
+/** A document of a login it draws: its sketch resolved to its case, then the login drawn over the case at `level`. */
+export const resolvedDocument =
+	(sketch: CaseSketch, level: LawLevel): Gen<ResolvedDocument> =>
+	(source) => {
+		const c = source.draw(resolveCase(sketch))
+		return { case: c, level, shapes: source.draw(loginGen(drawnSchema(c, level))) }
+	}
 
 /**
- * The document of a login over a case sketch and a law level, compiled as generate compiles it, held to every property
- * of the header beside the documents `seen` holds; a login the compiler refuses holds nothing. Its case and login are
- * ones `notes` resolves and draws, which `logins` then holds as the sketch's, or, for a document of the first's login,
- * the ones `logins` holds.
+ * A cross-document case's documents resolved in order (resolvedDocument): a document of the first's login takes the
+ * case and login its sketch's document before it drew, at its own law level.
  */
-export const documentHolds = (
-	notes: Case<Feature>,
-	seen: Seen,
-	[sketch, level, loginOf]: Document,
-	logins: Logins
-) =>
+export const resolvedDocuments =
+	(documents: ReadonlyArray<Document>): Gen<ReadonlyArray<ResolvedDocument>> =>
+	(source) => {
+		const drawn = new Map<CaseSketch, ResolvedDocument>()
+		return Arr.map(documents, ([sketch, level, loginOf]): ResolvedDocument => {
+			if (loginOf === "first's") {
+				const held = defined(
+					drawn.get(sketch),
+					"the case and login its sketch's first document drew"
+				)
+				return { ...held, level }
+			}
+			const resolved = source.draw(resolvedDocument(sketch, level))
+			drawn.set(sketch, resolved)
+			return resolved
+		})
+	}
+
+/**
+ * The document of a resolved login (ResolvedDocument), compiled as generate compiles it, held to every property of the
+ * header beside the documents `seen` holds; a login the compiler refuses holds nothing.
+ */
+export const documentHolds = (notes: Case<Feature>, seen: Seen, document: ResolvedDocument) =>
 	Effect.gen(function* () {
-		const held =
-			loginOf === "first's"
-				? defined(logins.get(sketch), "the case and login its sketch's first document drew")
-				: undefined
-		const c = held?.case ?? notes.draw(resolveCase(sketch))
-		const schema = drawnSchema(c, level)
-		const shapes = held?.shapes ?? sketchLogin(notes, schema, sketch, logins)
-		const printed = () => `${printCase(c)}\n${Formatter.format(level)}\n${Formatter.format(shapes)}`
+		const schema = drawnSchema(document.case, document.level)
+		const printed = () =>
+			`${printCase(document.case)}\n${Formatter.format(document.level)}\n${Formatter.format(document.shapes)}`
 		const compiled = yield* Effect.result(
-			compiledLogin(drawnLogin(schema, shapes), schema.laws.codes)
+			compiledLogin(drawnLogin(schema, document.shapes), schema.laws.codes)
 		)
 		if (Answered.isFailure(compiled)) {
 			return
@@ -725,19 +746,15 @@ const distinctSpecs = (file: ServedFile): ReadonlyArray<WireScalar> => {
 }
 
 /**
- * The document of a login over a case sketch and a law level, compiled as generate compiles it, built again from its
- * served file with its builds counted: one witness schema per role and one set of slot schemas per member, so its
+ * The document of a resolved login (ResolvedDocument), compiled as generate compiles it, built again from its served
+ * file with its builds counted: one witness schema per role and one set of slot schemas per member, so its
  * build is linear in its roles and members; a login the compiler refuses builds nothing.
  */
-export const documentBuildsOncePerRoleAndMember = (
-	notes: Case<Feature>,
-	[sketch, level]: readonly [CaseSketch, LawLevel]
-) =>
+export const documentBuildsOncePerRoleAndMember = (document: ResolvedDocument) =>
 	Effect.gen(function* () {
-		const schema = drawnSchema(notes.draw(resolveCase(sketch)), level)
-		const shapes = notes.draw(loginGen(schema))
+		const schema = drawnSchema(document.case, document.level)
 		const compiled = yield* Effect.result(
-			compiledLogin(drawnLogin(schema, shapes), schema.laws.codes)
+			compiledLogin(drawnLogin(schema, document.shapes), schema.laws.codes)
 		)
 		if (Answered.isFailure(compiled)) {
 			return
@@ -764,18 +781,6 @@ export const documentBuildsOncePerRoleAndMember = (
 			`each carrier's schema built once a document: ${String(counted.carriers)} builds, ${String(once.carriers)} for its specs each once`
 		)
 	}).pipe(Effect.scoped, Effect.orDie)
-
-/** A login drawn over `schema`, which `logins` then holds with its case as `sketch`'s. */
-const sketchLogin = (
-	notes: Case<Feature>,
-	schema: DrawnSchema,
-	sketch: CaseSketch,
-	logins: Logins
-): Arr.NonEmptyReadonlyArray<RoleShape> => {
-	const shapes = notes.draw(loginGen(schema))
-	logins.set(sketch, { case: schema.case, shapes })
-	return shapes
-}
 
 /**
  * A cross-document case: one case sketch's documents at two law levels, which differ in what no text of a document may

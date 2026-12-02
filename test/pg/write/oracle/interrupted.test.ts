@@ -24,6 +24,7 @@
 
 import { assert, deepEquals } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
+import { followed } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Deferred, Effect, Exit, Fiber } from "effect"
 import { type InterruptFeature, runGen } from "#test/pg/write/oracle/interrupted.fixtures.ts"
@@ -43,79 +44,82 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
  * without it (40 of 40 replays at four at once); and its floor's one case reaches its situation on every seed.
  */
 export const anInterruptedWriteRunAWriteRunInterruptedMidCaseLeavesNoSessionOfItsWriterOpen =
-	property.explore(runGen, {
-		needs: { substrate: Substrate.fresh(baseSubstrate) },
-		situations: ["interrupted after a commit"] satisfies ReadonlyArray<Reached<InterruptFeature>>,
-		check:
-			({ substrate }, c: Case<InterruptFeature>) =>
-			([run, perturbation, restorage]) =>
-				Effect.provideServiceEffect(
-					Effect.gen(function* () {
-						const s = yield* Substrate
-						const settled = settledRun(run, c.draw(resolveRun(run)))
-						const installation = yield* installRun(run, settled)
-						const before = s.cluster.budget.held()
-						const committed = yield* Deferred.make<void>()
-						/** Hears the run's first flight answered, COMMIT included. */
-						const note = (feature: WriteOracleFeature): void => {
-							if (feature === "flight logged") {
-								Deferred.doneUnsafe(committed, Exit.void)
+	property.explore(
+		followed(runGen, ([run]) => resolveRun(run)),
+		{
+			needs: { substrate: Substrate.fresh(baseSubstrate) },
+			situations: ["interrupted after a commit"] satisfies ReadonlyArray<Reached<InterruptFeature>>,
+			check:
+				({ substrate }, c: Case<InterruptFeature>) =>
+				([[run, perturbation, restorage], resolved]) =>
+					Effect.provideServiceEffect(
+						Effect.gen(function* () {
+							const s = yield* Substrate
+							const settled = settledRun(run, resolved)
+							const installation = yield* installRun(run, settled)
+							const before = s.cluster.budget.held()
+							const committed = yield* Deferred.make<void>()
+							/** Hears the run's first flight answered, COMMIT included. */
+							const note = (feature: WriteOracleFeature): void => {
+								if (feature === "flight logged") {
+									Deferred.doneUnsafe(committed, Exit.void)
+								}
 							}
-						}
-						const cases = yield* Effect.forkChild(
-							withTarget(installation, (t) => runCases(settled, t, note)).pipe(
-								Effect.provideService(CurrentPerturbation, perturbation),
-								Effect.provideService(CurrentRestorage, restorage)
+							const cases = yield* Effect.forkChild(
+								withTarget(installation, (t) => runCases(settled, t, note)).pipe(
+									Effect.provideService(CurrentPerturbation, perturbation),
+									Effect.provideService(CurrentRestorage, restorage)
+								)
 							)
-						)
-						const midCase = yield* Effect.raceFirst(
-							Effect.as(Deferred.await(committed), true),
-							Effect.as(Fiber.await(cases), false)
-						)
-						yield* Fiber.interrupt(cases)
-						const opened = Arr.filter(
-							s.cluster.budget.held(),
-							(h) => !Arr.some(before, (b) => deepEquals(b, h))
-						)
-						c.note(midCase ? "interrupted after a commit" : "ended before any commit")
-						const login = installation.installed.as(
-							installation.built.worldOf(installation.value).server
-						).role
-						const listed = yield* s.admin.queryValues(roleBackendsQuery(login), [])
-						if (listed.length > 0) {
-							c.note("a backend on its way out")
-						}
-						assert.deepEqual(
-							opened,
-							[],
-							"the connections the interrupted run opened and still holds"
-						)
-					}),
-					Substrate,
-					Effect.map(substrate, (taken) => taken.substrate)
-				),
-		oracle: {
-			kind: "specification",
-			name: "the connections the process holds as the interrupted run's fiber has ended, against those it held as the run began: none of the run's left"
-		},
-		budget: { floor: 1, steered: 1 },
-		kept: [
-			{
-				token: ReplayToken(
-					"test/pg/write/oracle/interrupted.test.ts#anInterruptedWriteRunAWriteRunInterruptedMidCaseLeavesNoSessionOfItsWriterOpen:1.0:1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
-				),
-				reason:
-					"5374a0575: a write run interrupted after its first commit, its Db's one session idle, whose pool's release returned with that session's connection open (found again by the kill's mutant over the drawn write runs' open relations, 2026-11-23)",
-				since: "2026-11-23"
-			}
-		],
-		kills: [
-			{
-				file: "packages/grizzle/src/adapter/wire/pool.ts",
-				original: "\t\t\treturn closedAll(closing)",
-				replacement:
-					'\t\t\treturn Effect.interruptible(Effect.all(Arr.map(closing, (session) => session.closed), { concurrency: "unbounded", discard: true }))',
-				why: "A pool's release waits for each idle session's close in a fiber of its own, and in a fiber already interrupted every wait is interrupted before its fiber runs, so none reaches the destroy its session's close holds: the release returns with the idle sessions' connections open (5374a0575's red)."
-			}
-		]
-	})
+							const midCase = yield* Effect.raceFirst(
+								Effect.as(Deferred.await(committed), true),
+								Effect.as(Fiber.await(cases), false)
+							)
+							yield* Fiber.interrupt(cases)
+							const opened = Arr.filter(
+								s.cluster.budget.held(),
+								(h) => !Arr.some(before, (b) => deepEquals(b, h))
+							)
+							c.note(midCase ? "interrupted after a commit" : "ended before any commit")
+							const login = installation.installed.as(
+								installation.built.worldOf(installation.value).server
+							).role
+							const listed = yield* s.admin.queryValues(roleBackendsQuery(login), [])
+							if (listed.length > 0) {
+								c.note("a backend on its way out")
+							}
+							assert.deepEqual(
+								opened,
+								[],
+								"the connections the interrupted run opened and still holds"
+							)
+						}),
+						Substrate,
+						Effect.map(substrate, (taken) => taken.substrate)
+					),
+			oracle: {
+				kind: "specification",
+				name: "the connections the process holds as the interrupted run's fiber has ended, against those it held as the run began: none of the run's left"
+			},
+			budget: { floor: 1, steered: 1 },
+			kept: [
+				{
+					token: ReplayToken(
+						"test/pg/write/oracle/interrupted.test.ts#anInterruptedWriteRunAWriteRunInterruptedMidCaseLeavesNoSessionOfItsWriterOpen:1.0:1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+					),
+					reason:
+						"5374a0575: a write run interrupted after its first commit, its Db's one session idle, whose pool's release returned with that session's connection open (found again by the kill's mutant over the drawn write runs' open relations, 2026-11-23)",
+					since: "2026-11-23"
+				}
+			],
+			kills: [
+				{
+					file: "packages/grizzle/src/adapter/wire/pool.ts",
+					original: "\t\t\treturn closedAll(closing)",
+					replacement:
+						'\t\t\treturn Effect.interruptible(Effect.all(Arr.map(closing, (session) => session.closed), { concurrency: "unbounded", discard: true }))',
+					why: "A pool's release waits for each idle session's close in a fiber of its own, and in a fiber already interrupted every wait is interrupted before its fiber runs, so none reaches the destroy its session's close holds: the release returns with the idle sessions' connections open (5374a0575's red)."
+				}
+			]
+		}
+	)

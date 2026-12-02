@@ -48,10 +48,10 @@
  * steering reads it after every case (steerEvery 1), so the steered phase's one case per intent reaches them all.
  */
 
-import type { Reached } from "@bjornpagen/testing/features"
-import { steered } from "@bjornpagen/testing/gen"
+import type { Reached, Pending } from "@bjornpagen/testing/features"
+import { followed, steered } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Effect, Option } from "effect"
 import {
 	type Feature,
 	intentsCaseSteered,
@@ -77,143 +77,148 @@ const renamedSituations: ReadonlyArray<Reached<Feature>> = [
 ] as const
 
 /** Generated migration paths on PostgreSQL renamed paths: every apply admitted against its snapshot, facts carried, A to C as A to B to C. */
-export const renamedPaths = property.explore(steered(renamedCaseSteered), {
-	needs: { substrate: Substrate.fresh(baseSubstrate) },
-	situations: renamedSituations,
-	/** Each situation is reached by the steered case aimed at it, its sketch drawn over a catalog type's name, over
-	 * text's, on the grizzle-first path, or the stated path of a relation aliased onto its table or of a primary key
-	 * moved under its name, while it is pending
-	 * (paths.fixtures.ts renamedCaseSteered), so its steered phase is one case per situation, derived. */
-	budget: { floor: 1, steered: renamedSituations.length },
-	check:
-		({ substrate }, notes: Case<Feature>) =>
-		(c) =>
-			Effect.provideServiceEffect(
-				pathCase(notes.draw(resolveRenamedDraw(c.draw)), c.ambient, notes),
-				Substrate,
-				Effect.map(substrate, (taken) => taken.substrate)
-			),
-	oracle: {
-		kind: "postgresql",
-		name: "PostgreSQL's refusals, a fresh install's catalog of each version and the carried rows read back; A to C as A to B to C"
-	},
-	kept: [
-		{
-			token: ReplayToken("test/pg/migrate/paths.test.ts#renamedPaths:-:2.0.0.0.0.0.0.0"),
-			reason: "M49: two relation renames referencing each other",
-			since: "2026-10-29"
+export const renamedPaths = property.explore(
+	steered((steering: Option.Option<Pending<Feature>>) =>
+		followed(renamedCaseSteered(steering), (c) => resolveRenamedDraw(c.draw))
+	),
+	{
+		needs: { substrate: Substrate.fresh(baseSubstrate) },
+		situations: renamedSituations,
+		/** Each situation is reached by the steered case aimed at it, its sketch drawn over a catalog type's name, over
+		 * text's, on the grizzle-first path, or the stated path of a relation aliased onto its table or of a primary key
+		 * moved under its name, while it is pending
+		 * (paths.fixtures.ts renamedCaseSteered), so its steered phase is one case per situation, derived. */
+		budget: { floor: 1, steered: renamedSituations.length },
+		check:
+			({ substrate }, notes: Case<Feature>) =>
+			([c, p]) =>
+				Effect.provideServiceEffect(
+					pathCase(p, c.ambient, notes),
+					Substrate,
+					Effect.map(substrate, (taken) => taken.substrate)
+				),
+		oracle: {
+			kind: "postgresql",
+			name: "PostgreSQL's refusals, a fresh install's catalog of each version and the carried rows read back; A to C as A to B to C"
 		},
-		{
-			token: ReplayToken("test/pg/migrate/paths.test.ts#renamedPaths:-:2.1.0.0.0.0.0.0"),
-			reason: "M48: a key carried over a retyped field",
-			since: "2026-10-29"
-		},
-		{
-			token: ReplayToken("test/pg/migrate/paths.test.ts#renamedPaths:-:2.2.0.0.0.0.0.0"),
-			reason: "a key over a field renamed onto the primary key a new reference reads",
-			since: "2026-10-29"
-		},
-		{
-			token: ReplayToken("test/pg/migrate/paths.test.ts#renamedPaths:-:2.3.0.0.0.0.0.0"),
-			reason:
-				"a candidate key promoted over a dropped surrogate, its reference turned immediate in the same migration",
-			since: "2026-11-08"
-		},
-		{
-			token: ReplayToken("test/pg/migrate/paths.test.ts#renamedPaths:-:2.4.0.0.0.0.0.0"),
-			reason: "M36: a field renamed with its type changed",
-			since: "2026-10-29"
-		},
-		{
-			token: ReplayToken("test/pg/migrate/paths.test.ts#renamedPaths:-:2.5.0.0.0.0.0.0"),
-			reason:
-				"M51: statistics over a retyped field, now its table's declared statistics, which the conversion clears, declared again",
-			since: "2026-10-29"
-		},
-		{
-			token: ReplayToken("test/pg/migrate/paths.test.ts#renamedPaths:-:2.6.0.0.0.0.0.0"),
-			reason:
-				"M51: statistics of a renamed relation, now its declared statistics beside a new relation of its old name",
-			since: "2026-10-29"
-		},
-		{
-			token: ReplayToken("test/pg/migrate/paths.test.ts#renamedPaths:-:2.7.0.0.0.0.0.0"),
-			reason:
-				"rosters carrying a text payload: each version's login holds their closed relations as admitted",
-			since: "2026-11-07"
-		},
-		{
-			token: ReplayToken(
-				"test/pg/migrate/paths.test.ts#renamedPaths:-:0.l.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.1.3.1.1.2.2.3.2.3.3.1.3.0.1.2.1.2.6.0.2.1.0.0.0.0.0.0.0.1.3.0.0.0.0.0.0.1.0.0.1.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.1.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.pa8.0.0.0.0.0.1.b.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0"
-			),
-			reason:
-				"FULLSUITE3, kept again: a roster's re-pointed domain over a column of a relation the same step drops, the column holding a code the step removes: the domain's VALIDATE drafted before the drop refused the dropped table's row, 23514 (engine fix 695fe292; the case of 2026-11-16 drew stale, so a fuzz under its kill found this one, red at 04-validate.sql statement 1; its token taken again from its value when the paths' extras lost their extended statistics, DECLSTATS)",
-			since: "2026-11-21"
-		},
-		{
-			token: ReplayToken("test/pg/migrate/paths.test.ts#renamedPaths:-:2.8.0.0.0.0.0.0"),
-			reason:
-				"an aliased relation's key named anew, read by Structure's check of the containment over it before Publish attached it under that name: an internal compiler error of the draft (TC18's rotating case 171 of lock-demand, seed 0xe4c6cd46)",
-			since: "2026-12-01"
-		},
-		{
-			token: ReplayToken("test/pg/migrate/paths.test.ts#renamedPaths:-:2.9.0.0.0.0.0.0"),
-			reason:
-				"B moves R0's primary key from a to b under its own name and contains R1 in R0's b: Validate's check read R0 through the key's name, the previous index over a until Publish swapped the new one in, so its advice named an index of the old definition for a read at b",
-			since: "2026-12-01"
-		},
-		{
-			token: ReplayToken(
-				"test/pg/migrate/paths.test.ts#renamedPaths:-:1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.1.0.0.1.1.0.0.0.0.0.0.0.1.0.0.1.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.2ge.0.0.0.0.1.0.0.0.0.0"
-			),
-			reason:
-				"TC18's rotating case 61 (seed 0x7c37f117): B renames R0 to Text under the installation-first path, and the oracle's row read cast each value to a bare text, which named the table's row type: 42846",
-			since: "2026-12-01"
-		},
-		{
-			token: ReplayToken(
-				"test/pg/migrate/paths.test.ts#renamedPaths:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.1.0.0.0.1.1.1.0.0.0.1.0.1.0.1.9.0.0.1.1.0.0.0.0.0.0.0.1.0.0.1.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.3.0.pa8.0.2.0.0.0.0.0.0.0.0.0.0.0.0"
-			),
-			reason:
-				"the rotating case 381 (seed 0x089c4285): a roster with a patterned payload renamed to SegmentSegmentSegmentSegmentSegmentSegmentSegmentCharlie, whose conversion is the identifier's 63 bytes, so its payload relation's name takes 71 and the rename is no rename of it",
-			since: "2026-12-01"
-		}
-	],
-	kills: [
-		{
-			file: "test/support/pg/migrate-gen/support.ts",
-			original: `\tconst payloadFits = !payloadDeclared || converted(\`\${name}Payload\`) !== undefined\n`,
-			replacement: `\tconst payloadFits =\n\t\t!payloadDeclared ||\n\t\tBuffer.byteLength(conversionOf(\`\${name}Payload\`), "utf8") <= maxIdentifierBytes\n`,
-			why: "A roster renamed to a name at the identifier's limit is asked whether its payload relation's name fits by converting that name, which the naming rule refuses, so the generator dies on its own draw (the rotating case 381, seed 0x089c4285)."
-		},
-		{
-			file: "packages/engine/src/deploy/render/advise.ts",
-			original: "\t\treturn index !== undefined && !swapped.has(nameKey(index.name))\n",
-			replacement: "\t\treturn index !== undefined\n",
-			why: "A data step reads through a key the target redefines under its own name, which names the previous installation's index of the previous definition until Publish swaps the new one in: B's check of R1 in R0's b reads R0 through its primary key, still the index over a, and the draft is refused as an internal compiler error (the stated path 2.9; on main the advice named that index for a read at b, which PostgreSQL's plan advice could not follow)."
-		},
-		{
-			file: "test/support/pg/migrate-gen/support.ts",
-			original: 'const asText = printType(builtinType("text"))',
-			replacement: 'const asText = "text"',
-			why: "The rows are read back with a bare text cast, which under the installation-first path names the row type of a relation named text: 42846, cannot cast type integer to text (TC18's rotating case 61, seed 0x7c37f117, B renaming R0 to Text)."
-		},
-		{
-			file: "packages/engine/src/deploy/diff/declared.ts",
-			original:
-				"\tconst relations = renamedSnapshot(previous, target, renamed, fields, anew, temporaries)",
-			replacement:
-				"\tconst relations = renamedSnapshot(previous, target, renamed, new Map(), anew, temporaries)",
-			why: "A draft ignores every declared field rename in the snapshot it renames, so a renamed field's path fails."
-		},
-		{
-			file: "packages/engine/src/deploy/diff/diff.ts",
-			original: '\t\t\tthis.sql("publish.validate", [',
-			replacement: '\t\t\tthis.sql("validate", [',
-			why: "A re-pointed domain's VALIDATE drafted in Validate, before Publish drops the relations and fields the target no longer has, so a step that removes a handle and drops a relation still holding its code fails 23514 (the engine defect 695fe292 fixed, found red here by the rotating stream at TEST_SEED=604930236, kept as FULLSUITE3's case)."
-		}
-	]
-})
+		kept: [
+			{
+				token: ReplayToken("test/pg/migrate/paths.test.ts#renamedPaths:-:2.0.0.0.0.0.0.0"),
+				reason: "M49: two relation renames referencing each other",
+				since: "2026-10-29"
+			},
+			{
+				token: ReplayToken("test/pg/migrate/paths.test.ts#renamedPaths:-:2.1.0.0.0.0.0.0"),
+				reason: "M48: a key carried over a retyped field",
+				since: "2026-10-29"
+			},
+			{
+				token: ReplayToken("test/pg/migrate/paths.test.ts#renamedPaths:-:2.2.0.0.0.0.0.0"),
+				reason: "a key over a field renamed onto the primary key a new reference reads",
+				since: "2026-10-29"
+			},
+			{
+				token: ReplayToken("test/pg/migrate/paths.test.ts#renamedPaths:-:2.3.0.0.0.0.0.0"),
+				reason:
+					"a candidate key promoted over a dropped surrogate, its reference turned immediate in the same migration",
+				since: "2026-11-08"
+			},
+			{
+				token: ReplayToken("test/pg/migrate/paths.test.ts#renamedPaths:-:2.4.0.0.0.0.0.0"),
+				reason: "M36: a field renamed with its type changed",
+				since: "2026-10-29"
+			},
+			{
+				token: ReplayToken("test/pg/migrate/paths.test.ts#renamedPaths:-:2.5.0.0.0.0.0.0"),
+				reason:
+					"M51: statistics over a retyped field, now its table's declared statistics, which the conversion clears, declared again",
+				since: "2026-10-29"
+			},
+			{
+				token: ReplayToken("test/pg/migrate/paths.test.ts#renamedPaths:-:2.6.0.0.0.0.0.0"),
+				reason:
+					"M51: statistics of a renamed relation, now its declared statistics beside a new relation of its old name",
+				since: "2026-10-29"
+			},
+			{
+				token: ReplayToken("test/pg/migrate/paths.test.ts#renamedPaths:-:2.7.0.0.0.0.0.0"),
+				reason:
+					"rosters carrying a text payload: each version's login holds their closed relations as admitted",
+				since: "2026-11-07"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/migrate/paths.test.ts#renamedPaths:-:0.l.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.1.3.1.1.2.2.3.2.3.3.1.3.0.1.2.1.2.6.0.2.1.0.0.0.0.0.0.0.1.3.0.0.0.0.0.0.1.0.0.1.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.1.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.pa8.0.0.0.0.0.1.b.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"FULLSUITE3, kept again: a roster's re-pointed domain over a column of a relation the same step drops, the column holding a code the step removes: the domain's VALIDATE drafted before the drop refused the dropped table's row, 23514 (engine fix 695fe292; the case of 2026-11-16 drew stale, so a fuzz under its kill found this one, red at 04-validate.sql statement 1; its token taken again from its value when the paths' extras lost their extended statistics, DECLSTATS)",
+				since: "2026-11-21"
+			},
+			{
+				token: ReplayToken("test/pg/migrate/paths.test.ts#renamedPaths:-:2.8.0.0.0.0.0.0"),
+				reason:
+					"an aliased relation's key named anew, read by Structure's check of the containment over it before Publish attached it under that name: an internal compiler error of the draft (TC18's rotating case 171 of lock-demand, seed 0xe4c6cd46)",
+				since: "2026-12-01"
+			},
+			{
+				token: ReplayToken("test/pg/migrate/paths.test.ts#renamedPaths:-:2.9.0.0.0.0.0.0"),
+				reason:
+					"B moves R0's primary key from a to b under its own name and contains R1 in R0's b: Validate's check read R0 through the key's name, the previous index over a until Publish swapped the new one in, so its advice named an index of the old definition for a read at b",
+				since: "2026-12-01"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/migrate/paths.test.ts#renamedPaths:-:1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.1.0.0.1.1.0.0.0.0.0.0.0.1.0.0.1.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.2ge.0.0.0.0.1.0.0.0.0.0"
+				),
+				reason:
+					"TC18's rotating case 61 (seed 0x7c37f117): B renames R0 to Text under the installation-first path, and the oracle's row read cast each value to a bare text, which named the table's row type: 42846",
+				since: "2026-12-01"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/migrate/paths.test.ts#renamedPaths:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.1.0.0.0.1.1.1.0.0.0.1.0.1.0.1.9.0.0.1.1.0.0.0.0.0.0.0.1.0.0.1.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.3.0.pa8.0.2.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"the rotating case 381 (seed 0x089c4285): a roster with a patterned payload renamed to SegmentSegmentSegmentSegmentSegmentSegmentSegmentCharlie, whose conversion is the identifier's 63 bytes, so its payload relation's name takes 71 and the rename is no rename of it",
+				since: "2026-12-01"
+			}
+		],
+		kills: [
+			{
+				file: "test/support/pg/migrate-gen/support.ts",
+				original: `\tconst payloadFits = !payloadDeclared || converted(\`\${name}Payload\`) !== undefined\n`,
+				replacement: `\tconst payloadFits =\n\t\t!payloadDeclared ||\n\t\tBuffer.byteLength(conversionOf(\`\${name}Payload\`), "utf8") <= maxIdentifierBytes\n`,
+				why: "A roster renamed to a name at the identifier's limit is asked whether its payload relation's name fits by converting that name, which the naming rule refuses, so the generator dies on its own draw (the rotating case 381, seed 0x089c4285)."
+			},
+			{
+				file: "packages/engine/src/deploy/render/advise.ts",
+				original: "\t\treturn index !== undefined && !swapped.has(nameKey(index.name))\n",
+				replacement: "\t\treturn index !== undefined\n",
+				why: "A data step reads through a key the target redefines under its own name, which names the previous installation's index of the previous definition until Publish swaps the new one in: B's check of R1 in R0's b reads R0 through its primary key, still the index over a, and the draft is refused as an internal compiler error (the stated path 2.9; on main the advice named that index for a read at b, which PostgreSQL's plan advice could not follow)."
+			},
+			{
+				file: "test/support/pg/migrate-gen/support.ts",
+				original: 'const asText = printType(builtinType("text"))',
+				replacement: 'const asText = "text"',
+				why: "The rows are read back with a bare text cast, which under the installation-first path names the row type of a relation named text: 42846, cannot cast type integer to text (TC18's rotating case 61, seed 0x7c37f117, B renaming R0 to Text)."
+			},
+			{
+				file: "packages/engine/src/deploy/diff/declared.ts",
+				original:
+					"\tconst relations = renamedSnapshot(previous, target, renamed, fields, anew, temporaries)",
+				replacement:
+					"\tconst relations = renamedSnapshot(previous, target, renamed, new Map(), anew, temporaries)",
+				why: "A draft ignores every declared field rename in the snapshot it renames, so a renamed field's path fails."
+			},
+			{
+				file: "packages/engine/src/deploy/diff/diff.ts",
+				original: '\t\t\tthis.sql("publish.validate", [',
+				replacement: '\t\t\tthis.sql("validate", [',
+				why: "A re-pointed domain's VALIDATE drafted in Validate, before Publish drops the relations and fields the target no longer has, so a step that removes a handle and drops a relation still holding its code fails 23514 (the engine defect 695fe292 fixed, found red here by the rotating stream at TEST_SEED=604930236, kept as FULLSUITE3's case)."
+			}
+		]
+	}
+)
 
 /** Generated migration paths on PostgreSQL paths of adversarial rename intents: every apply admitted against its snapshot, facts carried. */
 export const intentPaths = property.explore(steered(intentsCaseSteered), {

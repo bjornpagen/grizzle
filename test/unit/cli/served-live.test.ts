@@ -29,7 +29,12 @@ import { type Feature, liveIsTheUnion } from "#test/unit/cli/served-live.fixture
  * grizzle 4ca3036a).
  */
 export const anInstallationsLivePlanIsExactlyTheUnionOfWhatItsServedReadsRouteBy = property.explore(
-	(source) => [source.draw(caseSketchGen), source.draw(lawLevelGen)] as const,
+	(source) => {
+		const sketch = source.draw(caseSketchGen)
+		const level = source.draw(lawLevelGen)
+		const schema = drawnSchema(source.draw(resolveCase(sketch)), level)
+		return [schema, level, source.draw(liveLoginGen(schema))] as const
+	},
 	{
 		needs: {},
 		situations: [
@@ -39,11 +44,8 @@ export const anInstallationsLivePlanIsExactlyTheUnionOfWhatItsServedReadsRouteBy
 		] satisfies ReadonlyArray<Reached<Feature>>,
 		check:
 			(_, notes: Case<Feature>) =>
-			([sketch, level]) =>
-				Effect.suspend(() => {
-					const schema = drawnSchema(notes.draw(resolveCase(sketch)), level)
-					return liveIsTheUnion(schema, level, notes.draw(liveLoginGen(schema)), notes.note)
-				}),
+			([schema, level, login]) =>
+				Effect.suspend(() => liveIsTheUnion(schema, level, login, notes.note)),
 		oracle: {
 			kind: "second-implementation",
 			name: "the union of the served files' read footprints, named back by the drafted snapshot's theory"

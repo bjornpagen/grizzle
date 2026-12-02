@@ -33,8 +33,12 @@ import {
  */
 export const aLoginOverAnyLevelOfAnInstallationCompilesUnderItsSnapshotServedOrRefusedNeverADefect =
 	property.explore(
-		(source) =>
-			[source.draw(caseSketchGen), source.draw(lawLevelGen), source.draw(topGen)] as const,
+		(source) => {
+			const sketch = source.draw(caseSketchGen)
+			const level = source.draw(lawLevelGen)
+			const top = source.draw(topGen)
+			return [source.draw(resolveCase(sketch)), level, top] as const
+		},
 		{
 			needs: {},
 			situations: [
@@ -46,9 +50,9 @@ export const aLoginOverAnyLevelOfAnInstallationCompilesUnderItsSnapshotServedOrR
 			] satisfies ReadonlyArray<Reached<Feature>>,
 			check:
 				(_, c: Case<Feature>) =>
-				([sketch, level, top]) =>
+				([drawn, level, top]) =>
 					Effect.gen(function* () {
-						const installation = installationOf(c.draw(resolveCase(sketch)), level, top)
+						const installation = installationOf(drawn, level, top)
 						for (const { at, compiled } of yield* compiledOverEachLevel(installation)) {
 							c.note(at)
 							if (compiled.kind === "died") {

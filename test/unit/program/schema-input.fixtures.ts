@@ -2,11 +2,11 @@
 
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { defined, nonEmpty } from "@bjornpagen/testing/assert"
-import { constant, element, type Gen, oneOf } from "@bjornpagen/testing/gen"
+import { element, type Gen, oneOf } from "@bjornpagen/testing/gen"
 import type { Corruption } from "@bjornpagen/testing/lsw"
-import type { Need } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Record as Rec } from "effect"
+import { Array as Arr, Record as Rec } from "effect"
 import type { CompileError } from "#compiler/core/errors.ts"
+import { once } from "#compiler/core/lazy.ts"
 import type { FieldDecl, SchemaDesc } from "#compiler/ir/desc.ts"
 import { parseSchemaInput } from "#compiler/program/input.ts"
 import { schema } from "#compiler/public/schema.ts"
@@ -15,7 +15,6 @@ import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { own } from "#compiler/schema/own.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { fixtureNeedBudget } from "#test/support/budgets.ts"
 import {
 	compileTemplate,
 	type FixtureSchema,
@@ -56,9 +55,9 @@ import { upTo } from "#test/support/up-to.ts"
  *   differential oracle's, gen/schema.ts), each broken at one site of one decoder rule (a corruption,
  *   @bjornpagen/testing/lsw), and the path is the site's, held segment by segment, never as printed text.
  *
- * A changed Db is drawn from every site of every change of content that installs, the finite space cut once, when a
- * worker readies the property (changedCases); a rename draws a schema name other than the root's own. No case is
- * discarded.
+ * A changed Db is drawn from every site of every change of content that installs, the finite space cut once a process,
+ * where its first case draws a change (installingChanges); a rename draws a schema name other than the root's own. No
+ * case is discarded.
  *
  * Features: the schema itself, a level, no level; each pair of inputs; a rename to each kind of name, each change of
  * content; a live schema and each decoder rule broken.
@@ -290,38 +289,27 @@ const changesOf = (base: SchemaDesc): ReadonlyArray<Change> =>
 
 /**
  * Every change of content of every root that installs, at each of its sites, so its one refusal is the level's. Whether
- * a change installs is its compilation's to say, about 50 ms each over 151 sites (94 install), so the finite space is
- * cut once per worker, when the worker readies the property (the need's open, outside every case's deadline), never
- * when the module loads: the runner's parent imports every test module and runs none of its cases. A case draws its
- * change from the whole cut space (contentGen's "changed"): no draw is discarded.
+ * a change installs is its compilation's to say, about 50 ms each over 151 sites (94 install), so they are cut once a
+ * process, where its first case draws a change (once), and held: never when the module loads, since the runner's parent
+ * imports every test module and draws none of its cases. A case draws its change from the whole cut space
+ * (contentGen's "changed"): no draw is discarded.
  */
-export const changedCases: Need<Arr.NonEmptyReadonlyArray<Changed>> = {
-	key: "test/unit/program/schema-input.fixtures.ts changedCases",
-	budget: fixtureNeedBudget,
-	runNeeds: [],
-	open: Effect.sync(() =>
-		Effect.succeed(
-			nonEmpty(
-				Arr.flatMap(roots, (built) =>
-					Arr.flatMap(
-						changesOf(
-							defined(
-								schemaDescOf(built.subject.schema),
-								`the description of ${built.subject.label}`
-							)
-						),
-						({ change, desc }): ReadonlyArray<Changed> =>
-							Result.flatMap(parseSchemaInput(desc), (input) => inputArtifacts(input, testCompile))
-								.ok
-								? [{ built, change, schema: desc }]
-								: []
-					)
+const installingChanges = once((): Arr.NonEmptyReadonlyArray<Changed> =>
+	nonEmpty(
+		Arr.flatMap(roots, (built) =>
+			Arr.flatMap(
+				changesOf(
+					defined(schemaDescOf(built.subject.schema), `the description of ${built.subject.label}`)
 				),
-				"a change of content that installs"
+				({ change, desc }): ReadonlyArray<Changed> =>
+					Result.flatMap(parseSchemaInput(desc), (input) => inputArtifacts(input, testCompile)).ok
+						? [{ built, change, schema: desc }]
+						: []
 			)
-		)
+		),
+		"a change of content that installs"
 	)
-}
+)
 
 /** Each root with the schema names other than its own, which a rename draws from: no draw renames it to itself. */
 const renamings = Object.freeze(
@@ -344,16 +332,13 @@ const renamedCase: Gen<Renamed> = (source) => {
 	}
 }
 
-/**
- * What the space draws of a case: a rename whole, or that the case changes a root's content, which change the case then
- * draws from those a worker cut once (changedCases), the next draw on its tape.
- */
-export type Content = Renamed | Readonly<{ kind: "changed" }>
+/** What the space draws of a case: a rename whole, or a site of a change of a root's content that installs. */
+export type Content = Renamed | Readonly<{ kind: "changed"; site: Changed }>
 
 /** A case: a rename or a change of content, each as often as the other. */
 export const contentGen: Gen<Content> = oneOf<Content>([
 	renamedCase,
-	constant({ kind: "changed" } as const)
+	(source) => ({ kind: "changed", site: source.draw(element(installingChanges())) })
 ])
 
 /** The kinds of name a rename must reach: every kind a schema name is admitted of. */

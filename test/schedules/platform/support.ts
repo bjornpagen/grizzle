@@ -2,7 +2,17 @@ import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { type ReadonlyTupleMap, TupleMap, TupleSet } from "@bjornpagen/grizzle-text/base/tuple-map"
 import { defined, nonEmpty } from "@bjornpagen/testing/assert"
 import type { Situations } from "@bjornpagen/testing/features"
-import { array, constant, type Gen, int, map, oneOf, type Steered } from "@bjornpagen/testing/gen"
+import {
+	array,
+	constant,
+	followed,
+	type Gen,
+	int,
+	map,
+	oneOf,
+	steered,
+	type Steered
+} from "@bjornpagen/testing/gen"
 import { type PctSchedule, pctSchedule } from "@bjornpagen/testing/interleave"
 import { multisetOf } from "@bjornpagen/testing/matcher"
 import {
@@ -86,7 +96,6 @@ import {
 	type Footprint,
 	type Interleaving,
 	interleaveStep,
-	movesOf,
 	opStep,
 	refusedJudgment,
 	relationsFootprint,
@@ -534,18 +543,19 @@ export const writersGen: Gen<ReadonlyArray<WriterChoice>> = (source) => {
  * transaction, the first direct transaction run first and dropped below every other after one of its statements, so it
  * holds its transaction open while the other writers run. PCT places its change points over every move, so its
  * schedules alone hold a direct transaction open across another writer's write too rarely to count on; one race in two
- * draws the preemption itself. It is drawn in the case once the race's transactions and moves are known.
+ * draws the preemption itself. Its space draws it after the race, over the race's placed transactions (placedTxns)
+ * and the moves they make (placedMovesOf).
  */
-const raceSchedule = (txns: ReadonlyArray<Txn>, moves: number): Gen<PctSchedule<string>> => {
+const raceSchedule = (placed: ReadonlyArray<Placed>, moves: number): Gen<PctSchedule<string>> => {
 	const pct = pctSchedule(
 		nonEmpty(
-			Arr.map(txns, (t) => t.session),
+			Arr.map(placed, (p) => p.session),
 			"a race's transactions"
 		),
 		3,
 		moves
 	)
-	const direct = Arr.findFirst(txns, (t) => t.kind === "direct")
+	const direct = Arr.findFirst(placed, (p) => p.kind === "direct")
 	return (source) => {
 		const drawn = source.draw(pct)
 		if (Option.isNone(direct)) {
@@ -555,7 +565,7 @@ const raceSchedule = (txns: ReadonlyArray<Txn>, moves: number): Gen<PctSchedule<
 		const preempt = source.draw(
 			oneOf<Option.Option<number>>([
 				constant(Option.none()),
-				map(int(1, first.steps.length), Option.some)
+				map(int(1, placedSteps(first)), Option.some)
 			])
 		)
 		return Option.match(preempt, {
@@ -1247,6 +1257,20 @@ const placedTxns = <P extends string>(race: Race<P>): ReadonlyArray<Placed> => {
 
 const relationsOf = (w: Write): ReadonlyArray<RelationName> => Arr.map(w.direct, (s) => s.relation)
 
+/**
+ * The steps a placed transaction's explorer transaction takes (txnsOf), read of the race alone: a grizzle write's one
+ * apply; a direct one's statements, and its SET CONSTRAINTS where it checks before COMMIT.
+ */
+const placedSteps = (p: Placed): number =>
+	p.kind === "grizzle" ? 1 : p.write.direct.length + (p.checked === "before COMMIT" ? 1 : 0)
+
+/**
+ * How many moves a race's placed transactions make when every one runs to its end (schedules interleave.ts movesOf of
+ * txnsOf's transactions): each one's steps (placedSteps), and a direct one's BEGIN.
+ */
+const placedMovesOf = (placed: ReadonlyArray<Placed>): number =>
+	Arr.reduce(placed, 0, (sum, p) => sum + placedSteps(p) + (p.kind === "direct" ? 1 : 0))
+
 const txnsOf = (
 	i: RaceInstall,
 	c: Connected,
@@ -1565,8 +1589,37 @@ const exactRepeats = (
 /** The races whose interleavings are all explored: those of at most this many moves. */
 const exhaustiveMoves = 5
 
+/**
+ * A race as its case runs it: resolved from its sketch, and, where its placed transactions make more moves than every
+ * interleaving covers (placedMovesOf), the schedule it runs under (raceSchedule).
+ */
+interface RaceRun<P extends string> {
+	readonly race: Race<P>
+	readonly schedule: Option.Option<PctSchedule<string>>
+}
+
+/** A race drawn by `race`, then its schedule, where it has one (RaceRun). */
+const raceRunGen =
+	<P extends string>(race: Gen<Race<P>>): Gen<RaceRun<P>> =>
+	(source) => {
+		const resolved = source.draw(race)
+		const placed = placedTxns(resolved)
+		const moves = placedMovesOf(placed)
+		return {
+			race: resolved,
+			schedule:
+				moves <= exhaustiveMoves
+					? Option.none()
+					: Option.some(source.draw(raceSchedule(placed, moves)))
+		}
+	}
+
 /** One race case on the installation: it opens the case's writers, explores the race, and notes what it reached. */
-const runRace = <P extends string>(i: RaceInstall, race: Race<P>, c: Case<RaceFeature<P>>) =>
+const runRace = <P extends string>(
+	i: RaceInstall,
+	{ race, schedule }: RaceRun<P>,
+	c: Case<RaceFeature<P>>
+) =>
 	Effect.gen(function* () {
 		const connected = yield* connect(i)
 		const placed = placedTxns(race)
@@ -1580,11 +1633,10 @@ const runRace = <P extends string>(i: RaceInstall, race: Race<P>, c: Case<RaceFe
 		}
 		const seen = new Map<number, GrizzleRan>()
 		const txns = txnsOf(i, connected, placed, seen)
-		const moves = movesOf(txns)
-		const strategy: Strategy =
-			moves <= exhaustiveMoves
-				? every
-				: { kind: "pct", schedule: c.draw(raceSchedule(txns, moves)), nature: c }
+		const strategy: Strategy = Option.match(schedule, {
+			onNone: () => every,
+			onSome: (drawn): Strategy => ({ kind: "pct", schedule: drawn, nature: c })
+		})
 		c.note(strategy.kind === "every" ? "every interleaving" : "pct")
 		const reached: Array<RaceFeature<P>> = []
 		const direct: Partial<Record<DirectSession, DirectActor>> = {}
@@ -1715,8 +1767,8 @@ const runsPerTest = 40
 
 /**
  * A race property: its races drawn as sketches `S` from `sketch` (aimed at what its kept races reached, where it has
- * them), each resolved in the case to its race (a resolution draws what the sketch's swarms thin), on its own clone of
- * the races' template (racesRig), and the features its population must reach.
+ * them), each resolved after its sketch to its race (a resolution draws what the sketch's swarms thin) and its schedule
+ * (raceRunGen), on its own clone of the races' template (racesRig), and the features its population must reach.
  *
  * Its pre-conversion budget: runs 40, coverage cases 40 (test/schedules/platform/support.ts at 1061bc026).
  */
@@ -1729,41 +1781,45 @@ export const raceSuite = <S, const P extends string>(
 		readonly kills: ReadonlyArray<Kill>
 	},
 	explore: (
-		space: Gen<S> | Steered<S, RaceFeature<P>>,
+		space: Gen<readonly [S, RaceRun<P>]> | Steered<readonly [S, RaceRun<P>], RaceFeature<P>>,
 		spec: ExploreStated<
-			S,
+			readonly [S, RaceRun<P>],
 			RaceFeature<P>,
 			{ rigged: TemplateNeed<SubstrateCase<Generated>> },
 			unknown
 		> &
 			RequiredSituations<RaceFeature<P>>
 	) => Property
-): Property =>
-	explore(suite.sketch, {
-		needs: { rigged: Substrate.fresh(racesRig) },
-		situations: suite.required,
-		check:
-			({ rigged }, c: Case<RaceFeature<P>>) =>
-			(sketch) =>
-				Effect.scoped(
-					Effect.flatMap(rigged, (taken) =>
-						Effect.flatMap(racesIn(taken), (installed) =>
-							Effect.provideService(
-								runRace(installed, c.draw(suite.resolve(sketch)), c),
-								Substrate,
-								taken.substrate
+): Property => {
+	const runOf = (sketch: S): Gen<RaceRun<P>> => raceRunGen(suite.resolve(sketch))
+	const sketches = suite.sketch
+	return explore(
+		typeof sketches === "function"
+			? followed(sketches, runOf)
+			: steered((steering) => followed(sketches.under(steering), runOf)),
+		{
+			needs: { rigged: Substrate.fresh(racesRig) },
+			situations: suite.required,
+			check:
+				({ rigged }, c: Case<RaceFeature<P>>) =>
+				([, run]) =>
+					Effect.scoped(
+						Effect.flatMap(rigged, (taken) =>
+							Effect.flatMap(racesIn(taken), (installed) =>
+								Effect.provideService(runRace(installed, run, c), Substrate, taken.substrate)
 							)
 						)
-					)
-				),
-		oracle: {
-			kind: "second-implementation",
-			name: "the host billing model applying a serial order that respects real time explains every run"
-		},
-		budget: { floor: Math.ceil(runsPerTest / 4), steered: runsPerTest },
-		kept: [],
-		kills: suite.kills
-	})
+					),
+			oracle: {
+				kind: "second-implementation",
+				name: "the host billing model applying a serial order that respects real time explains every run"
+			},
+			budget: { floor: Math.ceil(runsPerTest / 4), steered: runsPerTest },
+			kept: [],
+			kills: suite.kills
+		}
+	)
+}
 
 /** The features every platform race suite reaches. */
 export const commonRequired: Arr.NonEmptyReadonlyArray<RaceFeature<never>> = [

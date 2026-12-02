@@ -16,7 +16,6 @@ import { decodeDesc } from "#compiler/ir/desc.ts"
 import { type QueryInput, queryInput } from "#compiler/program/input.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { buildRoot, buildSchema } from "#test/support/oracle/public/build.ts"
-import { resolveCase } from "#test/support/oracle/public/generate.ts"
 import {
 	builtQuery,
 	isRequiredKind,
@@ -30,11 +29,11 @@ import {
 } from "#test/unit/query/desc-order.fixtures.ts"
 
 /** The Descriptions a case's query reads have, each as the public builder makes it. */
-const descsOf = (k: Case<OrderFeature>, oc: OrderCase): ReadonlyArray<QueryInput["desc"]> => {
+const descsOf = (oc: OrderCase): ReadonlyArray<QueryInput["desc"]> => {
 	if (oc.kind === "built") {
 		return [succeeded(queryInput(builtQuery), "the builder admits the built query").desc]
 	}
-	const c = k.draw(resolveCase(oc.sketch))
+	const c = oc.c
 	const built = buildSchema(c.schema)
 	return Arr.flatMap(c.reads, (read) =>
 		read.kind === "query"
@@ -69,7 +68,7 @@ export const aQuerysDescriptionAsItsBuilderMakesItIsTheDescriptionItsDecoderGive
 		situations: orderSituations,
 		check: (_, k: Case<OrderFeature>) => (oc) =>
 			Effect.sync(() => {
-				for (const desc of descsOf(k, oc)) {
+				for (const desc of descsOf(oc)) {
 					k.note("a query")
 					for (const kind of Arr.filter(Arr.fromIterable(kindsOf(desc)), isRequiredKind)) {
 						k.note(`a node of kind ${kind}`)

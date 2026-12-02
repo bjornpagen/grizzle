@@ -33,7 +33,7 @@ export const theBuilderAndTheCheckerGiveEveryGeneratedQueryReadTheMeaningItsProg
 		situations,
 		check: (_, k: Case<Feature>) => (sketch) =>
 			Effect.sync(() => {
-				const c = programCaseOf(sketch, k.draw)
+				const c = programCaseOf(sketch)
 				const declined = new Set<DeclineReason>()
 				const observer: ReferenceObserver = {
 					...unobserved,

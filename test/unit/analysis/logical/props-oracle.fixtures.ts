@@ -1,6 +1,6 @@
 /** What the property of props-oracle.test.ts reads: what a node's properties decide, read off either implementation, and where two decisions first differ. */
 
-import { constant, type Gen, map, steeredAtList } from "@bjornpagen/testing/gen"
+import { constant, followed, type Gen, map, steeredAtList } from "@bjornpagen/testing/gen"
 import {
 	type Case,
 	type Kept,
@@ -221,9 +221,10 @@ export const agreeOn = (
 	}
 }
 
-/** A case of the property: a generated query's sketch, or a DAG built to reach one situation. */
+/** A case of the property: a generated query's sketch and the DAG resolved from it, or a DAG built to reach one
+ * situation. */
 type OracleCase =
-	| { readonly kind: "generated"; readonly sketch: QueryCaseSketch }
+	| { readonly kind: "generated"; readonly sketch: QueryCaseSketch; readonly dag: RelDag }
 	| { readonly kind: "built"; readonly dag: RelDag }
 
 /** The DAG a built aim makes over Work. */
@@ -333,7 +334,10 @@ const oracleAim = (feature: OracleFeature): Gen<OracleCase> => {
 export const decidesAsTheReferenceOn = (config: GenConfig, stated: OracleStated): Property =>
 	property.explore(
 		steeredAtList(
-			map(queryCaseSketchGen(config), (sketch): OracleCase => ({ kind: "generated", sketch })),
+			map(
+				followed(queryCaseSketchGen(config), (sketch) => resolveQueryCase(sketch, config)),
+				([sketch, resolved]): OracleCase => ({ kind: "generated", sketch, dag: resolved.query.dag })
+			),
 			Arr.map(stated.situations, (situation) => [situation, oracleAim(situation)] as const)
 		),
 		{
@@ -342,12 +346,8 @@ export const decidesAsTheReferenceOn = (config: GenConfig, stated: OracleStated)
 			situations: stated.situations,
 			check: (_, c: Case<OracleFeature>) => (drawn) =>
 				Effect.sync(() => {
-					const dag =
-						drawn.kind === "built"
-							? drawn.dag
-							: c.draw(resolveQueryCase(drawn.sketch, config)).query.dag
-					agreeOn(dag, false, (f) => c.note(f))
-					agreeOn(dag, true, (f) => c.note(f))
+					agreeOn(drawn.dag, false, (f) => c.note(f))
+					agreeOn(drawn.dag, true, (f) => c.note(f))
 				}),
 			oracle: {
 				kind: "second-implementation",

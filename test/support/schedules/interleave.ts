@@ -333,16 +333,17 @@ export interface Exploration<E> {
 /**
  * How the decisions of an exploration are made, on the library's interleave: `every` runs every distinct order (sleep
  * sets prune orders of commuting moves; the case's hang guard is its runaway guard); `pct` runs the
- * highest-priority session that can move, its priorities and change points drawn in the case (`pctSchedule`); `drawn`
- * draws each decision from the case's tape; `script` makes the decisions it lists. A drawn or PCT schedule records what
- * PostgreSQL showed at each decision on the case's tape, so a replay that sees otherwise says where.
+ * highest-priority session that can move, its priorities and change points drawn in the property's space
+ * (`pctSchedule`); `drawn` makes each decision by its nature, decisions its space drew (an order of its moves);
+ * `script` makes the decisions it lists. A drawn or PCT schedule records what PostgreSQL showed at each decision on the
+ * case's tape, so a replay that sees otherwise says where.
  */
 export type Strategy =
 	| { readonly kind: "every" }
 	| {
 			readonly kind: "pct"
 			readonly schedule: Interleave.PctSchedule<string>
-			readonly nature: Interleave.Nature
+			readonly nature: Interleave.Observer
 	  }
 	| { readonly kind: "drawn"; readonly nature: Interleave.Nature }
 	| { readonly kind: "script"; readonly choices: ReadonlyArray<Choice> }

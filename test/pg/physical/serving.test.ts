@@ -44,7 +44,6 @@ import {
 	requestSketchGen,
 	workloadCase,
 	type WorkloadFeature,
-	workloadGen,
 	workloadSpace
 } from "#test/pg/physical/serving.fixtures.ts"
 import type { ServingFeature } from "#test/pg/physical/serving.ts"
@@ -80,9 +79,9 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 		situations: workloadSituations,
 		check:
 			({ substrate }, c: Case<ServingFeature | WorkloadFeature>) =>
-			(sketch) =>
+			(workload) =>
 				Effect.provideServiceEffect(
-					Effect.scoped(workloadCase(c.draw(workloadGen(sketch)), c.note)),
+					Effect.scoped(workloadCase(workload, c.note)),
 					Substrate,
 					Effect.map(substrate, (taken) => taken.substrate)
 				),

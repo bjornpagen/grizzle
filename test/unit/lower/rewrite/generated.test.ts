@@ -28,7 +28,7 @@ import { element } from "@bjornpagen/testing/gen"
 import { type Case, family, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record as Rec } from "effect"
 import { lateFetchPass } from "#compiler/lower/optimize/late-fetch/index.ts"
-import { defaultGenConfig, resolveQueryCase } from "#test/support/oracle/gen/case.ts"
+import { defaultGenConfig } from "#test/support/oracle/gen/case.ts"
 import {
 	existsOverTakeRoot,
 	fanoutJoinRoot,
@@ -47,8 +47,8 @@ import {
 	fullPipeline,
 	passNames,
 	pipelineRules,
-	population,
 	preserves,
+	resolvedGen,
 	singlePasses,
 	type SinglePassFeature,
 	sketchGen
@@ -63,10 +63,11 @@ import { wideCaseGen } from "#test/unit/lower/rewrite/wide.ts"
  */
 export const eachRewritePassPreservesTheDeliveredResultOnGeneratedCasesEveryPassAloneOnCasesOfThePopulation =
 	property.explore(
-		(source) => ({
-			pass: source.draw(element(passNames)),
-			sketch: source.draw(sketchGen)
-		}),
+		(source) => {
+			const pass = source.draw(element(passNames))
+			const [sketch, q] = source.draw(resolvedGen(sketchGen))
+			return { pass, sketch, q }
+		},
 		{
 			needs: {},
 			budget: { floor: 38, steered: 150 },
@@ -76,15 +77,10 @@ export const eachRewritePassPreservesTheDeliveredResultOnGeneratedCasesEveryPass
 			) satisfies ReadonlyArray<Reached<SinglePassFeature>>,
 			check:
 				(_, c: Case<SinglePassFeature>) =>
-				({ pass, sketch }) =>
+				({ pass, q }) =>
 					Effect.sync(() => {
 						c.note(`pass ${pass}`)
-						preserves(
-							c.draw(resolveQueryCase(sketch, population)),
-							singlePasses[pass],
-							"snapshot",
-							c
-						)
+						preserves(q, singlePasses[pass], "snapshot", c)
 					}),
 			oracle: {
 				kind: "second-implementation",

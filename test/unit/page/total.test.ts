@@ -1,5 +1,6 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
+import { followed } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { compiledPageRuntime } from "#adapter/served/forms.ts"
@@ -56,87 +57,88 @@ import {
  * Vitest at grizzle 4ca3036a).
  */
 export const thePageCompilerAndThePageRuntimeTemplateCompileEveryGeneratedOrderedQueryOrRefuseItWithATypedCompileErrorOfNoMalformedStructure =
-	property.explore(orderedSketchGen, {
+	property.explore(followed(orderedSketchGen, resolveOrdered), {
 		needs: {},
 		situations: ["heading groups", "attachments"] satisfies ReadonlyArray<Reached<TotalFeature>>,
-		check: (_, c: Case<TotalFeature>) => (sketch) =>
-			Effect.sync(() => {
-				const o = c.draw(resolveOrdered(sketch))
-				const orderedRead = orderedQuery(o)
-				if (orderedRead === undefined) {
-					c.note("a case no ordered read stands for")
-					return
-				}
-				const query = orderedRead.query
-				/** The case's names, under the codes its schema's installation holds. */
-				const codes = schemaCodes(o.c.schema)
-				const names = standInNames("Oracle", codes)
-				/** The lowerings are not this property's subject: a case either of them refuses is noted as such. */
-				const conservative = lowerConservative(conservativeInput(query), {
-					names,
-					params: query.params,
-					subject: { kind: "query" }
-				})
-				if (!conservative.ok) {
-					c.note("a query a lowering refuses")
-					return
-				}
-				const catalog = genCatalog(o.c.schema)
-				const admission = admitGenerated(query)
-				const optimized = admission.ok
-					? lowerOptimized(succeeded(annotatedInput(admission.value, queryEvidence)), {
-							binding: costChosen,
-							names,
-							context: "snapshot",
-							catalog,
-							subject: { kind: "query" }
-						})
-					: admission
-				if (!optimized.ok) {
-					c.note("a query a lowering refuses")
-					return
-				}
-				checkedLowering({
-					optimized: optimized.value,
-					alignment: { kind: "aligned", conservative: conservative.value },
-					context: "snapshot",
-					catalog
-				})
-				const pageInput = {
-					binding: costChosen,
-					checked: query,
-					optimized: optimized.value,
-					names,
-					stated: { keys: orderedRead.stated, at: SourceLoc("generated orderBy", []) }
-				}
-				const page = compilePage(pageInput)
-				if (!page.ok) {
-					assert.ok(page.error.reason._tag !== "MalformedDescription", page.error.message)
-					return
-				}
-				const template = page.value
-				const baseline = succeeded(conservativePage(pageInput, template))
-				registryTypes([template.artifact, baseline])
-				if (baseline.requests.first.delivery.kind === "headingGroups") {
-					c.note("heading groups")
-				}
-				const first = template.artifact.requests.first.program
-				if (Arr.some(flight(first.roots), (s) => s.role.kind === "attachment")) {
-					c.note("attachments")
-				}
-				const runtime = compiledPageRuntime({
-					advice: noAdvice,
-					page: template,
-					params: callerParams(query.params),
-					spine: everyColumnCarried(query.dag),
-					codes
-				})
-				assert.equal(
-					runtime.anchors.length,
-					template.comparators.length,
-					"one anchor codec per comparator"
-				)
-			}),
+		check:
+			(_, c: Case<TotalFeature>) =>
+			([, o]) =>
+				Effect.sync(() => {
+					const orderedRead = orderedQuery(o)
+					if (orderedRead === undefined) {
+						c.note("a case no ordered read stands for")
+						return
+					}
+					const query = orderedRead.query
+					/** The case's names, under the codes its schema's installation holds. */
+					const codes = schemaCodes(o.c.schema)
+					const names = standInNames("Oracle", codes)
+					/** The lowerings are not this property's subject: a case either of them refuses is noted as such. */
+					const conservative = lowerConservative(conservativeInput(query), {
+						names,
+						params: query.params,
+						subject: { kind: "query" }
+					})
+					if (!conservative.ok) {
+						c.note("a query a lowering refuses")
+						return
+					}
+					const catalog = genCatalog(o.c.schema)
+					const admission = admitGenerated(query)
+					const optimized = admission.ok
+						? lowerOptimized(succeeded(annotatedInput(admission.value, queryEvidence)), {
+								binding: costChosen,
+								names,
+								context: "snapshot",
+								catalog,
+								subject: { kind: "query" }
+							})
+						: admission
+					if (!optimized.ok) {
+						c.note("a query a lowering refuses")
+						return
+					}
+					checkedLowering({
+						optimized: optimized.value,
+						alignment: { kind: "aligned", conservative: conservative.value },
+						context: "snapshot",
+						catalog
+					})
+					const pageInput = {
+						binding: costChosen,
+						checked: query,
+						optimized: optimized.value,
+						names,
+						stated: { keys: orderedRead.stated, at: SourceLoc("generated orderBy", []) }
+					}
+					const page = compilePage(pageInput)
+					if (!page.ok) {
+						assert.ok(page.error.reason._tag !== "MalformedDescription", page.error.message)
+						return
+					}
+					const template = page.value
+					const baseline = succeeded(conservativePage(pageInput, template))
+					registryTypes([template.artifact, baseline])
+					if (baseline.requests.first.delivery.kind === "headingGroups") {
+						c.note("heading groups")
+					}
+					const first = template.artifact.requests.first.program
+					if (Arr.some(flight(first.roots), (s) => s.role.kind === "attachment")) {
+						c.note("attachments")
+					}
+					const runtime = compiledPageRuntime({
+						advice: noAdvice,
+						page: template,
+						params: callerParams(query.params),
+						spine: everyColumnCarried(query.dag),
+						codes
+					})
+					assert.equal(
+						runtime.anchors.length,
+						template.comparators.length,
+						"one anchor codec per comparator"
+					)
+				}),
 		oracle: {
 			kind: "universal",
 			name: "totality: a page or a typed refusal of no malformed structure"

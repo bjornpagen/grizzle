@@ -6,8 +6,11 @@ import {
 	boolean,
 	constant,
 	element,
+	followed,
 	type Gen,
 	map,
+	type Steered,
+	steered,
 	steeredAtList
 } from "@bjornpagen/testing/gen"
 import {
@@ -778,32 +781,52 @@ const sketchedOf = <S>(sketch: S): Drawn<S> => ({ kind: "sketched", sketch })
 
 const builtOf = <S>(built: QueryCase): Drawn<S> => ({ kind: "built", built })
 
-/** The case a drawn case is: the sketch resolved from the case's tape, or the built case itself. */
+/** The case a drawn case is: the sketch resolved after it, or the built case itself, drawing nothing. */
 const caseOf =
-	<S, F extends string>(draw: CaseDraw<S>, c: Case<F>) =>
-	(drawn: Drawn<S>): QueryCase =>
-		drawn.kind === "built" ? drawn.built : c.draw(draw.resolve(drawn.sketch))
+	<S>(draw: CaseDraw<S>) =>
+	(drawn: Drawn<S>): Gen<QueryCase> =>
+		drawn.kind === "built" ? constant(drawn.built) : draw.resolve(drawn.sketch)
+
+/** A case a property draws (Drawn), the contexts drawn for it, and the case it is (caseOf). */
+type Resolved<S> = readonly [Drawn<S>, ContextSketch, QueryCase]
+
+/** The cases of `drawn`, each resolved after it (caseOf). */
+const resolvedOf =
+	<S>(draw: CaseDraw<S>) =>
+	(drawn: Gen<readonly [Drawn<S>, ContextSketch]>): Gen<Resolved<S>> =>
+		map(
+			followed(drawn, ([sketched]) => caseOf(draw)(sketched)),
+			([[sketched, context], generated]) => [sketched, context, generated] as const
+		)
 
 /**
- * `draw`'s space aimed at `situations`: a steered case whose turn aims at a pending situation is the built case `aim`
- * gives it, under its contexts.
+ * `draw`'s space aimed at `situations`, each case resolved (resolvedOf): a steered case whose turn aims at a pending
+ * situation is the built case `aim` gives it, under its contexts.
  */
 const aimedAt = <S, const F extends string>(
 	draw: CaseDraw<S>,
 	situations: ReadonlyArray<F>,
 	aim: (feature: F) => Built
-) =>
+): Steered<Resolved<S>, F> =>
 	steeredAtList(
-		map(draw.generator, ([sketch, context]) => [sketchedOf(sketch), context] as const),
+		resolvedOf(draw)(
+			map(draw.generator, ([sketch, context]) => [sketchedOf(sketch), context] as const)
+		),
 		Arr.map(situations, (feature) => {
 			const [built, context] = aim(feature)
-			return [feature, constant([builtOf<S>(built), context] as const)] as const
+			return [feature, resolvedOf(draw)(constant([builtOf<S>(built), context] as const))] as const
 		})
 	)
 
+/** `space`'s cases, each followed by what `next` draws of it. */
+const thenDrawn = <A, B, F extends string>(
+	space: Steered<A, F>,
+	next: (value: A) => Gen<B>
+): Steered<readonly [A, B], F> => steered((steering) => followed(space.under(steering), next))
+
 /**
- * What a suite draws: a sketch and the contexts drawn for it, and how the property resolves the sketch to its case,
- * drawing the swarms' thinning decisions from the case's tape. A failure reports the sketch to keep.
+ * What a suite draws: a sketch and the contexts drawn for it, and how its space resolves the sketch to its case after
+ * them, drawing the swarms' thinning decisions. A failure reports the sketch to keep.
  */
 interface CaseDraw<S> {
 	readonly generator: Gen<readonly [S, ContextSketch]>
@@ -901,9 +924,8 @@ export const restatedOn = <S>(draw: CaseDraw<S>, stated: Stated<RestatedFeature>
 		situations: stated.situations,
 		check:
 			(_, c: Case<RestatedFeature>) =>
-			([drawnSketch, sketch]) =>
+			([, sketch, generated]) =>
 				Effect.sync(() => {
-					const generated = caseOf(draw, c)(drawnSketch)
 					const dag = generated.query.dag
 					const analysis = succeeded(
 						analyzeLogical(dag, envOf(contexted(generated, sketch)), everyNode),
@@ -998,9 +1020,8 @@ export const holdsOn = <S>(draw: CaseDraw<S>, stated: Stated<HoldsFeature>): Pro
 		situations: stated.situations,
 		check:
 			(_, c: Case<EvidenceFeature>) =>
-			([drawnSketch, sketch]) =>
+			([, sketch, generated]) =>
 				Effect.sync(() => {
-					const generated = caseOf(draw, c)(drawnSketch)
 					const {
 						c: contextedCase,
 						execution,
@@ -1082,34 +1103,37 @@ const claimsOf = (props: Props) => ({
  * orders by one SharedAnalyses sharing drawn nodes. Every analysis annotates every node as an analysis of its DAG alone
  * does: the same annotated and judged DAGs, and the same claims of each node.
  */
+/**
+ * Which of a case's nodes (topoOrder) a sharing case shares and which it roots a DAG at: a built case shares its
+ * attachments and roots their children, inside the shared sub-DAGs; a sketched one draws both after its case.
+ */
+const sharedMarksOf = <S>([drawn, , generated]: Resolved<S>): Gen<
+	readonly [ReadonlyArray<boolean>, ReadonlyArray<boolean>]
+> => {
+	const nodes = topoOrder(generated.query.dag)
+	if (drawn.kind === "built") {
+		const builtChildren = new Set(Arr.flatMap(nodes, (n) => (n.kind === "Attach" ? [n.child] : [])))
+		return constant([
+			Arr.map(nodes, (n) => n.kind === "Attach"),
+			Arr.map(nodes, (n) => builtChildren.has(n))
+		] as const)
+	}
+	const size = { min: nodes.length, max: nodes.length }
+	return (source) => [source.draw(array(boolean, size)), source.draw(array(boolean, size))] as const
+}
+
 export const sharedOn = <S>(draw: CaseDraw<S>, stated: Stated<SharedFeature>): Property =>
-	property.explore(aimedAt(draw, stated.situations, sharedAim), {
+	property.explore(thenDrawn(aimedAt(draw, stated.situations, sharedAim), sharedMarksOf), {
 		needs: {},
 		budget: { floor: Math.ceil(evidenceRuns / 4), steered: stated.situations.length },
 		situations: stated.situations,
 		check:
 			(_, c: Case<SharedFeature>) =>
-			([drawnSketch, sketch]) =>
+			([[, sketch, generated], [sharedMarks, rootMarks]]) =>
 				Effect.sync(() => {
-					const generated = caseOf(draw, c)(drawnSketch)
 					const env = envOf(contexted(generated, sketch))
 					const own = generated.query.dag
 					const nodes = topoOrder(own)
-					const size = { min: nodes.length, max: nodes.length }
-					/**
-					 * A built case shares its attachments and roots their children, inside the shared sub-DAGs; a sketched one
-					 * draws both from its tape.
-					 */
-					const builtChildren = new Set(
-						Arr.flatMap(nodes, (n) => (n.kind === "Attach" ? [n.child] : []))
-					)
-					const [sharedMarks, rootMarks] =
-						drawnSketch.kind === "built"
-							? [
-									Arr.map(nodes, (n) => n.kind === "Attach"),
-									Arr.map(nodes, (n) => builtChildren.has(n))
-								]
-							: [c.draw(array(boolean, size)), c.draw(array(boolean, size))]
 					const shared = new Set(Arr.filter(nodes, (_, i) => sharedMarks[i] === true))
 					const children = Arr.flatMap(nodes, (n) => (n.kind === "Attach" ? [n.child] : []))
 					const dags: readonly [ValidDag, ValidDag, ValidDag] = [
@@ -1186,16 +1210,39 @@ type VersionFeature =
  * annotated nodes (all of them, or drawn ones, as a write's restatement and its rewrites build theirs), each analyzed
  * through the store and alone: every version's annotated DAG, judged DAG and roots' claims are the analysis alone's.
  */
+/**
+ * Which of a case's own nodes (topoOrder) and of its annotated DAG's nodes a versions case roots a version at, drawn
+ * after its case: its annotated DAG is the one an analysis of its DAG alone gives, which the store's must equal.
+ */
+const versionMarksOf =
+	<S>([, sketch, generated]: Resolved<S>): Gen<
+		readonly [ReadonlyArray<boolean>, ReadonlyArray<boolean>]
+	> =>
+	(source) => {
+		const own = generated.query.dag
+		const nodes = topoOrder(own)
+		const ownMarks = source.draw(array(boolean, { min: nodes.length, max: nodes.length }))
+		const annotated = topoOrder(
+			succeeded(
+				analyzeLogical(own, envOf(contexted(generated, sketch)), keptNodes(own.roots)),
+				"the case's DAG, alone"
+			).dag
+		)
+		return [
+			ownMarks,
+			source.draw(array(boolean, { min: annotated.length, max: annotated.length }))
+		] as const
+	}
+
 export const versionsOn = <S>(draw: CaseDraw<S>, stated: Stated<VersionFeature>): Property =>
-	property.explore(aimedAt(draw, stated.situations, versionsAim), {
+	property.explore(thenDrawn(aimedAt(draw, stated.situations, versionsAim), versionMarksOf), {
 		needs: {},
 		budget: { floor: Math.ceil(evidenceRuns / 4), steered: stated.situations.length },
 		situations: stated.situations,
 		check:
 			(_, c: Case<VersionFeature>) =>
-			([drawnSketch, sketch]) =>
+			([[, sketch, generated], [ownMarks, marks]]) =>
 				Effect.sync(() => {
-					const generated = caseOf(draw, c)(drawnSketch)
 					const env = envOf(contexted(generated, sketch))
 					const analyses = new SharedAnalyses(env, () => true)
 					const through = (dag: ValidDag, what: string) => {
@@ -1224,7 +1271,6 @@ export const versionsOn = <S>(draw: CaseDraw<S>, stated: Stated<VersionFeature>)
 					const first = through(own, "the case's DAG")
 					const nodes = topoOrder(own)
 					const children = Arr.flatMap(nodes, (n) => (n.kind === "Attach" ? [n.child] : []))
-					const ownMarks = c.draw(array(boolean, { min: nodes.length, max: nodes.length }))
 					c.note("a version of the case's own nodes")
 					through(assembledDag([...own.roots, ...children]), "its own nodes, its children rooted")
 					const ownDrawn = Arr.filter(nodes, (_, i) => ownMarks[i] === true)
@@ -1236,7 +1282,6 @@ export const versionsOn = <S>(draw: CaseDraw<S>, stated: Stated<VersionFeature>)
 					if (Arr.some(annotated, (n) => !given.has(n) && analyses.state.entries.has(n))) {
 						c.note("an annotated node read as recorded")
 					}
-					const marks = c.draw(array(boolean, { min: annotated.length, max: annotated.length }))
 					c.note("a version built from annotated nodes")
 					through(first.dag, "its annotated DAG")
 					const drawn = Arr.filter(annotated, (_, i) => marks[i] === true)
@@ -1270,9 +1315,8 @@ export const idempotentOn = <S>(draw: CaseDraw<S>, stated: Stated<IdempotenceFea
 		situations: stated.situations,
 		check:
 			(_, c: Case<IdempotenceFeature>) =>
-			([drawnSketch, sketch]) =>
+			([, sketch, generated]) =>
 				Effect.sync(() => {
-					const generated = caseOf(draw, c)(drawnSketch)
 					const env = envOf(contexted(generated, sketch))
 					const once = analyzeLogical(generated.query.dag, env, everyNode)
 					if (!once.ok) {

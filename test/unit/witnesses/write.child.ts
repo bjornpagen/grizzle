@@ -40,10 +40,12 @@ import {
 	type FinFeature,
 	finInstallation,
 	finSituations,
+	type ExploredFeature,
 	judgeExplored,
 	judgeFamilyProgram,
 	judgeFinProgram,
 	judgePairEffect,
+	leastPutCase,
 	pairSituations,
 	programs
 } from "#test/unit/laws/native.fixtures.ts"
@@ -69,7 +71,7 @@ const modules: Arr.NonEmptyReadonlyArray<WitnessModule> = [
 				label: `${nativeModule} exploredWitnesses`,
 				space: exploredGen,
 				situations: exploredSituations,
-				judge: judgeExplored
+				judge: (e, c: Case<ExploredFeature>) => judgeExplored(leastPutCase(e), c)
 			}),
 			witnessTable("finWitnesses", "Program", {
 				label: `${nativeModule} finWitnesses`,

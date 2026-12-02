@@ -2,7 +2,8 @@
 
 import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import { element, type Gen, int, map, subarray } from "@bjornpagen/testing/gen"
-import { Result as Answered, Array as Arr, Effect, Formatter, Option } from "effect"
+import { Array as Arr, Effect, Formatter, Option } from "effect"
+import type { LayerRole } from "#adapter/served/login.ts"
 import { installationWitness } from "#adapter/served/refusals.ts"
 import type { WrittenAt } from "#adapter/witness/classify.ts"
 import { servedWitness } from "#adapter/witness/index.ts"
@@ -14,14 +15,18 @@ import { rosterOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import type { SchemaArtifacts } from "#compiler/program/schema.ts"
 import type { ConcurrentChangeTag } from "#compiler/runtime/write/refusal.ts"
 import type { Refuser } from "#compiler/runtime/write/witness.ts"
+import type { ServedRoleForm } from "#compiler/served/forms.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
 import { type LawFeature, lawFeatures, type LawLevel } from "#test/support/oracle/public/laws.ts"
 import { printCase } from "#test/support/oracle/public/print.ts"
 import { encodeRefusalDetail } from "#test/support/oracle/write/detail.ts"
 import {
+	type CompiledLogin,
 	compiledLogin,
 	drawnLogin,
 	type DrawnSchema,
+	loginCaseGen,
+	type LoginAim,
 	roleName,
 	type RoleShape,
 	rolesOf
@@ -148,173 +153,170 @@ const writingTables = (
  * Every refusal the writes of `written` can raise (Raised), as PostgreSQL reports each (see the header), its free values
  * drawn: a native state, a refused key's texts, a concurrent change's reason.
  */
-const refusalsOf = (
-	artifacts: SchemaArtifacts,
-	shape: RoleShape,
-	raised: Raised,
-	draw: <A>(generator: Gen<A>) => A
-): ReadonlyArray<Refusal> => {
-	const names = artifacts.names
-	const schema = names.schema
-	const written = raised.relations
-	const writtenTables = new Set<string>(Arr.map([...written], (r) => names.relation(r).name))
-	const constraints = Arr.flatMap(raised.constraints, (c): ReadonlyArray<Refusal> => {
-		switch (c.kind) {
-			case "constraint":
-			case "trigger":
-				return [
-					{
-						reported: {
-							...nothingReported,
-							sqlstate: draw(element(nativeStates)),
-							constraint: c.name,
-							schema,
-							table: c.owner
-						},
-						at: [],
-						feature: "a table constraint classified alike"
-					}
-				]
-			case "domainConstraint": {
-				const full = Arr.findFirst(
-					artifacts.constraintLaws,
-					(f) => f.kind === "domainConstraint" && f.owner === c.owner && f.name === c.name
-				).pipe(Option.getOrUndefined)
-				const shared =
-					full?.kind === "domainConstraint" &&
-					Arr.some(full.uses, (u) => writtenTables.has(u.table)) &&
-					Arr.some(full.uses, (u) => !writtenTables.has(u.table))
-				return [
-					{
-						reported: {
-							...nothingReported,
-							sqlstate: sqlstates.checkViolation,
-							constraint: c.name,
-							schema,
-							dataType: c.owner
-						},
-						at: writingTables(artifacts, written, new Set(Arr.map(c.uses, (u) => u.table))),
-						feature: shared
-							? "a domain shared with a relation the role does not write, narrowed alike"
-							: undefined
-					}
-				]
+const refusalsGen =
+	(artifacts: SchemaArtifacts, shape: RoleShape, raised: Raised): Gen<ReadonlyArray<Refusal>> =>
+	(source) => {
+		const names = artifacts.names
+		const schema = names.schema
+		const written = raised.relations
+		const writtenTables = new Set<string>(Arr.map([...written], (r) => names.relation(r).name))
+		const constraints = Arr.flatMap(raised.constraints, (c): ReadonlyArray<Refusal> => {
+			switch (c.kind) {
+				case "constraint":
+				case "trigger":
+					return [
+						{
+							reported: {
+								...nothingReported,
+								sqlstate: source.draw(element(nativeStates)),
+								constraint: c.name,
+								schema,
+								table: c.owner
+							},
+							at: [],
+							feature: "a table constraint classified alike"
+						}
+					]
+				case "domainConstraint": {
+					const full = Arr.findFirst(
+						artifacts.constraintLaws,
+						(f) => f.kind === "domainConstraint" && f.owner === c.owner && f.name === c.name
+					).pipe(Option.getOrUndefined)
+					const shared =
+						full?.kind === "domainConstraint" &&
+						Arr.some(full.uses, (u) => writtenTables.has(u.table)) &&
+						Arr.some(full.uses, (u) => !writtenTables.has(u.table))
+					return [
+						{
+							reported: {
+								...nothingReported,
+								sqlstate: sqlstates.checkViolation,
+								constraint: c.name,
+								schema,
+								dataType: c.owner
+							},
+							at: writingTables(artifacts, written, new Set(Arr.map(c.uses, (u) => u.table))),
+							feature: shared
+								? "a domain shared with a relation the role does not write, narrowed alike"
+								: undefined
+						}
+					]
+				}
+				case "unstoredDomainConstraint":
+					return [
+						{
+							reported: {
+								...nothingReported,
+								sqlstate: sqlstates.checkViolation,
+								constraint: c.name,
+								schema,
+								dataType: c.owner
+							},
+							at: [...written],
+							feature: undefined
+						}
+					]
 			}
-			case "unstoredDomainConstraint":
-				return [
-					{
-						reported: {
-							...nothingReported,
-							sqlstate: sqlstates.checkViolation,
-							constraint: c.name,
-							schema,
-							dataType: c.owner
-						},
-						at: [...written],
-						feature: undefined
-					}
-				]
-		}
-	})
-	const relations = Arr.filter([...artifacts.derived.schema.relations.values()], (r) =>
-		written.has(r.name)
-	)
-	const laws = Arr.flatMap(raised.theoryLaws, (l): ReadonlyArray<Refusal> => {
-		const reads = Arr.findFirst(artifacts.laws.theory.laws, (t) => t.id === l.law).pipe(
-			Option.match({ onNone: () => [], onSome: (t) => t.reads })
+		})
+		const relations = Arr.filter([...artifacts.derived.schema.relations.values()], (r) =>
+			written.has(r.name)
 		)
-		const refused = Arr.filter(relations, (r) => Arr.contains(reads, r.name))
-		const [first, ...rest] = refused
-		if (first === undefined) {
-			return []
-		}
-		const relation = draw(element([first, ...rest]))
-		const key = Arr.map(relation.primaryFields, (field) => ({
-			field: field.name,
-			text: draw(keyTextGen(names.codes, field.type))
-		}))
-		return [
+		const laws = Arr.flatMap(raised.theoryLaws, (l): ReadonlyArray<Refusal> => {
+			const reads = Arr.findFirst(artifacts.laws.theory.laws, (t) => t.id === l.law).pipe(
+				Option.match({ onNone: () => [], onSome: (t) => t.reads })
+			)
+			const refused = Arr.filter(relations, (r) => Arr.contains(reads, r.name))
+			const [first, ...rest] = refused
+			if (first === undefined) {
+				return []
+			}
+			const relation = source.draw(element([first, ...rest]))
+			const key = Arr.map(relation.primaryFields, (field) => ({
+				field: field.name,
+				text: source.draw(keyTextGen(names.codes, field.type))
+			}))
+			return [
+				{
+					reported: {
+						...nothingReported,
+						sqlstate: sqlstates.integrityConstraintViolation,
+						constraint: l.law,
+						schema: source.draw(element([schema, undefined])),
+						detail: encodeRefusalDetail({ kind: "law", relation: relation.name }, key)
+					},
+					at: [relation.name],
+					feature: "a law refusal decoded alike"
+				}
+			]
+		})
+		const rosters = Arr.flatMap([...raised.rosters], (roster): ReadonlyArray<Refusal> => {
+			const holding = Arr.flatMap(relations, (r) =>
+				Arr.some(r.fields, (f) => Arr.contains(typeRosters(f.type), roster)) ? [r.name] : []
+			)
+			const codec = codecNamed(names.codes, roster)
+			return Arr.map(
+				[
+					{ domain: names.rosterDomain(roster), check: identity.rosterDomain(parsedName(roster)) },
+					{ domain: names.bitsDomain(roster), check: identity.bitsDomain(roster, codec.width) }
+				],
+				({ domain, check }): Refusal => ({
+					reported: {
+						...nothingReported,
+						sqlstate: sqlstates.checkViolation,
+						constraint: identifierOf(identity.domainCheck(check)),
+						schema: domain.schema,
+						dataType: domain.name
+					},
+					at: holding,
+					feature: "a roster domain's refusal classified alike"
+				})
+			)
+		})
+		const generated = Arr.flatMap(raised.generated, (g): ReadonlyArray<Refusal> => [
 			{
 				reported: {
 					...nothingReported,
-					sqlstate: sqlstates.integrityConstraintViolation,
-					constraint: l.law,
-					schema: draw(element([schema, undefined])),
-					detail: encodeRefusalDetail({ kind: "law", relation: relation.name }, key)
+					sqlstate: sqlstates.notNullViolation,
+					schema,
+					table: g.table,
+					column: g.column
 				},
-				at: [relation.name],
-				feature: "a law refusal decoded alike"
+				at: writingTables(artifacts, written, new Set([g.table])),
+				feature: undefined
 			}
-		]
-	})
-	const rosters = Arr.flatMap([...raised.rosters], (roster): ReadonlyArray<Refusal> => {
-		const holding = Arr.flatMap(relations, (r) =>
-			Arr.some(r.fields, (f) => Arr.contains(typeRosters(f.type), roster)) ? [r.name] : []
-		)
-		const codec = codecNamed(names.codes, roster)
-		return Arr.map(
-			[
-				{ domain: names.rosterDomain(roster), check: identity.rosterDomain(parsedName(roster)) },
-				{ domain: names.bitsDomain(roster), check: identity.bitsDomain(roster, codec.width) }
-			],
-			({ domain, check }): Refusal => ({
-				reported: {
-					...nothingReported,
-					sqlstate: sqlstates.checkViolation,
-					constraint: identifierOf(identity.domainCheck(check)),
-					schema: domain.schema,
-					dataType: domain.name
-				},
-				at: holding,
-				feature: "a roster domain's refusal classified alike"
-			})
-		)
-	})
-	const generated = Arr.flatMap(raised.generated, (g): ReadonlyArray<Refusal> => [
-		{
+		])
+		const changes = Arr.map([...written], (relation): Refusal => ({
 			reported: {
 				...nothingReported,
-				sqlstate: sqlstates.notNullViolation,
-				schema,
-				table: g.table,
-				column: g.column
+				sqlstate: sqlstates.grizzleConcurrentChange,
+				detail: encodeRefusalDetail(
+					{ kind: "change", reason: source.draw(element(changeReasons)), relation },
+					[]
+				)
 			},
-			at: writingTables(artifacts, written, new Set([g.table])),
-			feature: undefined
-		}
-	])
-	const changes = Arr.map([...written], (relation): Refusal => ({
-		reported: {
-			...nothingReported,
-			sqlstate: sqlstates.grizzleConcurrentChange,
-			detail: encodeRefusalDetail(
-				{ kind: "change", reason: draw(element(changeReasons)), relation },
-				[]
-			)
-		},
-		at: [relation],
-		feature: "a concurrent change classified alike"
-	}))
-	const outside = Arr.map([...raised.entries.values()], (entry): Refusal => ({
-		reported: {
-			...nothingReported,
-			sqlstate: sqlstates.grizzleOutsideWorld,
-			constraint: entry,
-			schema
-		},
-		at: [],
-		feature: "a fact outside a written query entry classified alike"
-	}))
-	return [
-		...constraints,
-		...laws,
-		...rosters,
-		...generated,
-		...changes,
-		...outside,
-		...claimsOf(artifacts, shape, writtenTables, schema)
-	]
-}
+			at: [relation],
+			feature: "a concurrent change classified alike"
+		}))
+		const outside = Arr.map([...raised.entries.values()], (entry): Refusal => ({
+			reported: {
+				...nothingReported,
+				sqlstate: sqlstates.grizzleOutsideWorld,
+				constraint: entry,
+				schema
+			},
+			at: [],
+			feature: "a fact outside a written query entry classified alike"
+		}))
+		return [
+			...constraints,
+			...laws,
+			...rosters,
+			...generated,
+			...changes,
+			...outside,
+			...claimsOf(artifacts, shape, writtenTables, schema)
+		]
+	}
 
 /**
  * The CHECK of the domain a written query entry's `held` claim is cast to (served-login.ts EntryShape), its stored
@@ -370,45 +372,97 @@ const claimsOf = (
 	)
 }
 
-export const differential = (
-	drawn: DrawnSchema,
-	level: LawLevel,
-	shapes: Arr.NonEmptyReadonlyArray<RoleShape>,
-	draw: <A>(generator: Gen<A>) => A,
-	note: (feature: Feature) => void
-) =>
-	Effect.gen(function* () {
-		const printed = () =>
-			`${printCase(drawn.case)}\n${Formatter.format(level)}\n${Formatter.format(shapes)}`
-		const compiled = yield* Effect.result(
-			compiledLogin(drawnLogin(drawn, shapes), drawn.laws.codes)
+/** A role of a compiled login that writes: its served and compiled forms, the relations it writes, what they raise. */
+interface WritingRole {
+	readonly served: ServedRoleForm
+	readonly compiled: LayerRole
+	readonly written: ReadonlySet<StoredRelationName>
+	readonly raised: Raised
+}
+
+/** A refusal beside the relations the statement that raises it writes. */
+interface Raising {
+	readonly refusal: Refusal
+	readonly relations: ReadonlyArray<StoredRelationName>
+}
+
+/**
+ * A case: its schema, its law level and its login's roles (served-login.ts loginCaseGen), the login compiled as
+ * `grizzle generate` compiles it, or none where the compile refuses it, and each role that writes with every refusal
+ * its writes can raise, at a statement writing some of its written relations.
+ */
+export interface RefusalCase {
+	readonly drawn: DrawnSchema
+	readonly level: LawLevel
+	readonly shapes: Arr.NonEmptyReadonlyArray<RoleShape>
+	readonly compiled: Option.Option<CompiledLogin>
+	readonly roles: ReadonlyArray<readonly [WritingRole, ReadonlyArray<Raising>]>
+}
+
+/**
+ * A case whose login is drawn as `aim` says: the login case, then, for each role of its compiled login that writes, in
+ * its roles' order, its refusals' free values and the relations each one's statement writes, drawn in that order.
+ * What a role can raise is its compiled login's, so the space compiles the login, as the check would.
+ */
+export const refusalCaseGen =
+	(aim: LoginAim): Gen<RefusalCase> =>
+	(source) => {
+		const [drawn, level, shapes] = source.draw(loginCaseGen(aim))
+		const compiled = Effect.runSync(
+			Effect.option(compiledLogin(drawnLogin(drawn, shapes), drawn.laws.codes))
 		)
-		if (Answered.isFailure(compiled)) {
+		const roles = Option.match(compiled, {
+			onNone: () => [],
+			onSome: (login) =>
+				Arr.flatMap([...shapes.entries()], ([place, shape]) => {
+					const role = Arr.findFirst(rolesOf(login), (r) => r.served.name === roleName(place)).pipe(
+						Option.getOrUndefined
+					)
+					const written =
+						role === undefined ? new Set<StoredRelationName>() : writtenBy(role.served)
+					if (role === undefined || written.size === 0) {
+						return []
+					}
+					const raised = raisedBy(
+						role.compiled.artifacts,
+						written,
+						castBy(role.served, role.compiled)
+					)
+					const refusals = source.draw(refusalsGen(role.compiled.artifacts, shape, raised))
+					return [
+						[
+							{ ...role, written, raised },
+							Arr.map(refusals, (refusal) => ({
+								refusal,
+								relations: source.draw(statementGen(refusal.at, written))
+							}))
+						] as const
+					]
+				})
+		})
+		return { drawn, level, shapes, compiled, roles }
+	}
+
+export const differential = (c: RefusalCase, note: (feature: Feature) => void) =>
+	Effect.sync(() => {
+		const printed = () =>
+			`${printCase(c.drawn.case)}\n${Formatter.format(c.level)}\n${Formatter.format(c.shapes)}`
+		if (Option.isNone(c.compiled)) {
 			return
 		}
-		const { back } = compiled.success
+		const { back } = c.compiled.value
 		const codes = rosterCodebook(back.rosters)
-		for (const [place, shape] of shapes.entries()) {
-			const role = Arr.findFirst(
-				rolesOf(compiled.success),
-				(r) => r.served.name === roleName(place)
-			).pipe(Option.getOrUndefined)
-			const written = role === undefined ? new Set<StoredRelationName>() : writtenBy(role.served)
-			if (role === undefined || written.size === 0) {
-				continue
-			}
+		for (const [role, raisings] of c.roles) {
 			const { artifacts } = role.compiled
 			const cut = servedWitness(role.served.refusals, back.above, codes).classify
 			const full = installationWitness(artifacts, back.above).classify
-			const raised = raisedBy(artifacts, written, castBy(role.served, role.compiled))
-			const writes = new Set<string>(written)
-			if (Arr.some(drawn.laws.relations, (r) => writes.has(r.name))) {
-				for (const feature of lawFeatures(level)) {
+			const writes = new Set<string>(role.written)
+			if (Arr.some(c.drawn.laws.relations, (r) => writes.has(r.name))) {
+				for (const feature of lawFeatures(c.level)) {
 					note(feature)
 				}
 			}
-			for (const refusal of refusalsOf(artifacts, shape, raised, draw)) {
-				const relations = draw(statementGen(refusal.at, written))
+			for (const { refusal, relations } of raisings) {
 				const failure = serverError(refusal.reported)
 				const at = statementAt(relations)
 				const expected = full(failure, at)
@@ -422,7 +476,7 @@ export const differential = (
 				if (refusal.feature !== undefined && expected !== undefined) {
 					note(refusal.feature)
 				}
-				if (relations.length > 0 && relations.length < written.size) {
+				if (relations.length > 0 && relations.length < role.written.size) {
 					note("a statement writing some of the role's written relations")
 				}
 			}

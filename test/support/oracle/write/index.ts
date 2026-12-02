@@ -1,6 +1,6 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { failureText } from "@bjornpagen/testing/failure"
-import { array, element, type Gen } from "@bjornpagen/testing/gen"
+import { array, element, followed, type Gen } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Cause, Effect, Option, type Scope } from "effect"
 import type { CompileError } from "#compiler/core/errors.ts"
@@ -71,12 +71,18 @@ const writeRunGen: Gen<WriteRun> = (source) => ({
  */
 export type WriteSketch = readonly [WriteRun, Perturbation, Restorage]
 
-export const perturbedRunGen: Gen<WriteSketch> = (source) =>
+const writeSketchGen: Gen<WriteSketch> = (source) =>
 	[source.draw(writeRunGen), source.draw(perturbationGen), source.draw(restorageGen)] as const
+
+/** A write suite's case: its sketch, then the run's resolution drawn after it (resolveRun). */
+export const perturbedRunGen: Gen<readonly [WriteSketch, ResolvedRun]> = followed(
+	writeSketchGen,
+	([run]) => resolveRun(run)
+)
 
 /**
  * What a run's resolution draws: its schema and its drawn cases, each thinned by its swarm as the resolution meets each
- * place, so the property draws them once, from the case's own tape, and they replay and shrink with it.
+ * place, so the property's space draws them once, after the run, and they replay and shrink with it.
  */
 export interface ResolvedRun {
 	readonly schema: WSchema
@@ -228,16 +234,16 @@ const failureReport = (cause: Cause.Cause<unknown>): string => {
 }
 
 /**
- * One run: its schema and drawn cases resolved from the case's own draws, the schema installed and opened, its
+ * One run: its schema and drawn cases as its space resolved them (`resolved`), the schema installed and opened, its
  * privileges checked, its cases in order (see the header).
  */
 export const runWrite = (
 	run: WriteRun,
+	resolved: ResolvedRun,
 	c: Case<WriteOracleFeature>
 ): Effect.Effect<void, CaseFailed, Substrate | Scope.Scope> =>
-	Effect.suspend(() => {
-		const resolved = c.draw(resolveRun(run))
-		return runResolved(run, resolved, c.note).pipe(
+	Effect.suspend(() =>
+		runResolved(run, resolved, c.note).pipe(
 			Effect.catchCause((cause) => {
 				const error = Cause.squash(cause)
 				return error instanceof CaseFailed
@@ -249,7 +255,7 @@ export const runWrite = (
 						)
 			})
 		)
-	})
+	)
 
 /**
  * A settled run's schema installed, in the scope, its privileges checked. The installation installs the parameter

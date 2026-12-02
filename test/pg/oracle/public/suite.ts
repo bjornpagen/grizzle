@@ -1,6 +1,6 @@
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { defined } from "@bjornpagen/testing/assert"
-import { element, type Gen, recorded, steeredAt } from "@bjornpagen/testing/gen"
+import { element, followed, type Gen, map, recorded, steeredAt } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Option } from "effect"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
@@ -290,38 +290,46 @@ const publicSketchGen =
 	(source) => ({ ...source.draw(caseSketchGen), readsRun })
 
 /**
+ * The case a sketch runs, resolved on the tape after it: the sketch's, or, where it runs a key left out,
+ * missingKeyCaseGen's of it, the sketch's own where no relation holding facts has such a key, and where it runs an order
+ * led by unbounded text, unboundedOrderCaseGen's of it, the sketch's own where no relation has such a field.
+ */
+const caseOf =
+	(sketch: PublicSketch): Gen<ProgramCase> =>
+	(source) => {
+		const sketched = source.draw(resolveCase(sketch))
+		switch (sketch.readsRun) {
+			case "sketched":
+				return sketched
+			case "a key left out":
+				return Option.getOrElse(source.draw(missingKeyCaseGen(sketched)), () => sketched)
+			case "an order led by unbounded text":
+				return Option.getOrElse(source.draw(unboundedOrderCaseGen(sketched)), () => sketched)
+		}
+	}
+
+/** The case each sketch of `sketches` runs, resolved after it (caseOf). */
+const resolvedOf = (sketches: Gen<PublicSketch>): Gen<ProgramCase> =>
+	map(followed(sketches, caseOf), ([, resolved]) => resolved)
+
+/**
  * The situations a drawn case seldom reaches, each with the case aimed at it, which a witness whose turn aims at it
  * draws (aimed), runs, prints and keeps: a get of no row, a case reading a key its facts leave out; a page seek grizzle
  * refuses, a case paging a read in an order led by a text of no byte bound (unboundedOrderCaseGen); and a negated
  * import bound to an outer variable beside a filter, a form-directed case whose swarm holds a negation too and whose
  * reads take every gate that form is drawn through (negatedImportCaseSketchGen), where a drawn case reaches it about
- * once in a hundred and fifty, so the suite's fixed witnesses met none.
+ * once in a hundred and fifty, so the suite's fixed witnesses met none. Each is resolved as every sketch is (resolvedOf).
  */
 const aims = {
-	"get none": publicSketchGen("a key left out"),
-	"a page seek refused for its keyed prefix": publicSketchGen("an order led by unbounded text"),
-	"a negated import bound to an outer variable beside a filter": (source) => ({
+	"get none": resolvedOf(publicSketchGen("a key left out")),
+	"a page seek refused for its keyed prefix": resolvedOf(
+		publicSketchGen("an order led by unbounded text")
+	),
+	"a negated import bound to an outer variable beside a filter": resolvedOf((source) => ({
 		...source.draw(negatedImportCaseSketchGen),
 		readsRun: "sketched"
-	})
-} as const satisfies { readonly [S in PublicFeature]?: Gen<PublicSketch> }
-
-/**
- * The case a sketch runs, resolved on the case's own decisions: the sketch's, or, where it runs a key left out,
- * missingKeyCaseGen's of it, the sketch's own where no relation holding facts has such a key, and where it runs an order
- * led by unbounded text, unboundedOrderCaseGen's of it, the sketch's own where no relation has such a field.
- */
-const caseOf = (sketch: PublicSketch, c: Case<PublicFeature>): ProgramCase => {
-	const sketched = c.draw(resolveCase(sketch))
-	switch (sketch.readsRun) {
-		case "sketched":
-			return sketched
-		case "a key left out":
-			return Option.getOrElse(c.draw(missingKeyCaseGen(sketched)), () => sketched)
-		case "an order led by unbounded text":
-			return Option.getOrElse(c.draw(unboundedOrderCaseGen(sketched)), () => sketched)
-	}
-}
+	}))
+} as const satisfies { readonly [S in PublicFeature]?: Gen<ProgramCase> }
 
 /**
  * The public-boundary differential's cases: generated programs through grizzle's public builders and
@@ -366,14 +374,13 @@ const caseOf = (sketch: PublicSketch, c: Case<PublicFeature>): ProgramCase => {
  *
  * Explores the public-boundary differential: the adapter's delivery as delivered, its cell texts checked against the
  * library's conversion (cells.ts). A case draws its sketch, one reading a key left out where its turn aims at a get of
- * no row (aims), then resolves it on its own decisions (caseOf), beside issue #3's acceptance cases
- * (acceptanceSketches).
+ * no row (aims), beside issue #3's acceptance cases (acceptanceSketches), then resolves it (caseOf).
  */
 export const publicCases = steeredAt(
-	recorded(publicSketchGen("sketched"), acceptanceSketches),
+	resolvedOf(recorded(publicSketchGen("sketched"), acceptanceSketches)),
 	aims
 )
 
-/** The case a sketch runs, resolved on the case's own decisions (caseOf), run through the public boundary (run.ts). */
-export const publicCase = (sketch: PublicSketch, c: Case<PublicFeature>) =>
-	runCase(caseOf(sketch, c), c.note)
+/** A case run through the public boundary (run.ts). */
+export const publicCase = (resolved: ProgramCase, c: Case<PublicFeature>) =>
+	runCase(resolved, c.note)

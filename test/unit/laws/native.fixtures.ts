@@ -4,7 +4,7 @@ import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonemp
 import { assert, assertVariant, nonEmpty } from "@bjornpagen/testing/assert"
 import { runProgram } from "@bjornpagen/testing/commands"
 import type { Reached } from "@bjornpagen/testing/features"
-import { element, type Gen } from "@bjornpagen/testing/gen"
+import { element, followed, type Gen, steered, type Steered } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Need, Case, Oracle } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Record as Rec, Result } from "effect"
@@ -405,6 +405,38 @@ export const judgePuts = <F extends string>(
 	}
 }
 
+/** One put of a state: a row of a relation, replaced by its twin at a field outside its key. */
+export type Put = Readonly<{ relation: string; row: Row; field: string }>
+
+/** The relations of `on` a put of `state` can replace a row of: each holding a row and a field outside its key. */
+const puttableOf = (on: Relations, state: State): ReadonlyArray<string> =>
+	Arr.filter(
+		Rec.keys(on),
+		(relation) => (state[relation] ?? []).length > 0 && payloadOf(on, relation).length > 0
+	)
+
+/** A put of `state`: a relation, a row of it and a field outside its key, drawn in that order; none where none is. */
+const putGen =
+	(on: Relations, state: State): Gen<Option.Option<Put>> =>
+	(source) => {
+		const puttable = puttableOf(on, state)
+		if (!Arr.isReadonlyArrayNonEmpty(puttable)) {
+			return Option.none()
+		}
+		const relation = source.draw(element(puttable))
+		const row = source.draw(element(nonEmpty([...(state[relation] ?? [])])))
+		const field = source.draw(element(nonEmpty([...payloadOf(on, relation)])))
+		return Option.some({ relation, row, field })
+	}
+
+/** The put of `state` a draw of each first option makes: its first puttable relation's first row, at its first field. */
+const leastPutOf = (on: Relations, state: State): Option.Option<Put> =>
+	Option.map(Arr.head(puttableOf(on, state)), (relation) => ({
+		relation,
+		row: nonEmpty([...(state[relation] ?? [])])[0],
+		field: nonEmpty([...payloadOf(on, relation)])[0]
+	}))
+
 /**
  * A put on a lawful state: one row, drawn, replaced by its twin at the same key, as one DELETE and one INSERT of its
  * table, which a reference into that table sees in passing.
@@ -413,18 +445,13 @@ const judgePut = <F extends string>(
 	installed: Installed,
 	on: Relations,
 	state: State,
+	put: Option.Option<Put>,
 	c: Case<F | Verdict>
 ): void => {
-	const puttable = Arr.filter(
-		Rec.keys(on),
-		(relation) => (state[relation] ?? []).length > 0 && payloadOf(on, relation).length > 0
-	)
-	if (!Arr.isReadonlyArrayNonEmpty(puttable)) {
+	if (Option.isNone(put)) {
 		return
 	}
-	const relation = c.draw(element(puttable))
-	const row = c.draw(element(nonEmpty([...(state[relation] ?? [])])))
-	const field = c.draw(element(nonEmpty([...payloadOf(on, relation)])))
+	const { relation, row, field } = put.value
 	judgeTransaction(installed, on, state, putOf(relation, row, field), c)
 	c.note("a put")
 }
@@ -1363,8 +1390,27 @@ export const pairSituations = [
 	"a selected closure's member at slot 0, its pred undefined"
 ] as const satisfies ReadonlyArray<Reached<PairFeature>>
 
-/** The explored schemas' property's check: the installation of a drawn schema's rules judged on its state, its writes and a put. */
-export const judgeExplored = (e: Explored, c: Case<ExploredFeature>): Effect.Effect<void> =>
+/**
+ * A case of the explored schemas' property: a drawn schema, its state and its variants, and the put its check judges
+ * on the state where its laws hold, drawn after them.
+ */
+export type ExploredCase = readonly [Explored, Option.Option<Put>]
+
+/** The explored schemas' property's space: each case of `space`, then a put of its state. */
+export const withPut = <F extends string>(space: Steered<Explored, F>): Steered<ExploredCase, F> =>
+	steered((steering) => followed(space.under(steering), (e) => putGen(relations, e.state)))
+
+/** An explored case of `e` as a witness search judges it: its put the least one, which a shrunk draw makes. */
+export const leastPutCase = (e: Explored): ExploredCase => [e, leastPutOf(relations, e.state)]
+
+/**
+ * The explored schemas' property's check: the installation of a drawn schema's rules judged on its state, its writes
+ * and its put.
+ */
+export const judgeExplored = (
+	[e, put]: ExploredCase,
+	c: Case<ExploredFeature>
+): Effect.Effect<void> =>
 	Effect.sync(() => {
 		const installed = installRules(e.rules)
 		for (const variant of e.applied) {
@@ -1380,7 +1426,7 @@ export const judgeExplored = (e: Explored, c: Case<ExploredFeature>): Effect.Eff
 		}
 		judgeWrites(installed, relations, e.state, broken.size === 0, c)
 		if (broken.size === 0) {
-			judgePut(installed, relations, e.state, c)
+			judgePut(installed, relations, e.state, put, c)
 		}
 	})
 

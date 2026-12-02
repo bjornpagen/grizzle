@@ -20,9 +20,9 @@
 
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
-import { docsInstalls } from "#test/support/worlds/drive/suite.ts"
 import {
 	coveredWhereMigrated,
+	coverageSpace,
 	type Feature
 } from "#test/unit/world-model/live-coverage.fixtures.ts"
 
@@ -35,7 +35,7 @@ import {
  * TEST_SEED=1 to 5 every kill is killed.
  */
 export const aLoginsServedReadsAreCoveredByTheLiveSourceOfAnInstallationMigratedWithTheLoginsWorkload =
-	property.explore(docsInstalls, {
+	property.explore(coverageSpace, {
 		needs: {},
 		situations: [
 			"a footprint table read table-wide",
@@ -43,7 +43,10 @@ export const aLoginsServedReadsAreCoveredByTheLiveSourceOfAnInstallationMigrated
 			"a read whose footprint holds two tables",
 			"two logins"
 		] satisfies ReadonlyArray<Reached<Feature>>,
-		check: (_, c: Case<Feature>) => (value) => coveredWhereMigrated(value, c),
+		check:
+			(_, c: Case<Feature>) =>
+			([install, routing]) =>
+				coveredWhereMigrated(install, routing, c),
 		oracle: {
 			kind: "second-implementation",
 			name: "generate's served file of the login, against the test door's compile of its own workloads"

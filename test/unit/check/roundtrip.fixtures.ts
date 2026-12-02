@@ -19,7 +19,7 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { TextBounds } from "@bjornpagen/grizzle-text/regex/dfa"
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { type Gen, map, steeredAtList, type Steered } from "@bjornpagen/testing/gen"
+import { constant, type Gen, steeredAtList, type Steered } from "@bjornpagen/testing/gen"
 import {
 	type Broken,
 	type Corrupted,
@@ -64,11 +64,6 @@ import { normalizeDag } from "#test/support/dag.ts"
 import { fromQueryDescription, queryFromDesc } from "#test/support/describe.ts"
 import { buildRoot, buildSchema } from "#test/support/oracle/public/build.ts"
 import {
-	type CaseSketch,
-	caseSketchGen,
-	resolveCase
-} from "#test/support/oracle/public/generate.ts"
-import {
 	type ProgramCase,
 	type KeyKind,
 	keyKinds,
@@ -79,6 +74,7 @@ import { checking, checkMemberOf, checkOptions } from "#test/support/policy.ts"
 import { sitesRead } from "#test/support/sites.ts"
 import { builtOf } from "#test/unit/check/built-programs.fixtures.ts"
 import {
+	drawnSketchGen,
 	plantedSketchGen,
 	programCaseOf,
 	type ProgramSketch
@@ -1342,18 +1338,15 @@ const liveOf = (
 
 /**
  * One query read: the live description round-trips to the same IR, and a corrupted one is refused with its rule's reason.
- * Whether the read is live or broken, and at which rule and site, is `choose`'s, given the read's live artifact.
+ * Whether the read is live or broken, and at which rule and site, is its case's, given the read's live artifact.
  */
 const roundTrip = (
 	c: ProgramCase,
-	read: QueryRead,
-	choose: (live: Live) => Corrupted<Live, Refusal, RuleName>,
+	{ live, desc, corrupted }: HeldRead,
 	note: Case<Feature>["note"]
-): Corrupted<Live, Refusal, RuleName> => {
-	const { live, desc } = liveOf(c, read)
+): void => {
 	const { description, relation, schema } = live
 	const first = ok(checkQuery(checking(schema), desc, checkOptions("query")), "check")
-	const corrupted = choose(live)
 	note(corruptedFeature(corrupted))
 	if (corrupted.kind === "live") {
 		const transported = trustedJson<Json>(jsonText(description))
@@ -1376,7 +1369,7 @@ const roundTrip = (
 			sitesRead(normalized(first))
 		)
 		admitsRewrites(description, schema, c.schema.relations, note)
-		return corrupted
+		return
 	}
 	const label = `${corrupted.kind} ${corrupted.rule} at ${corrupted.at}`
 	const refused = refusedAt(corrupted.refusal.boundary, corrupted.value, schema, relation)
@@ -1387,7 +1380,6 @@ const roundTrip = (
 		`${label}: ${refused.error.message}`
 	)
 	refusalLoc(refused.error, `${label} has no location`)
-	return corrupted
 }
 
 /**
@@ -1396,27 +1388,77 @@ const roundTrip = (
  */
 type Aim = { readonly kind: "live" } | { readonly kind: "broken"; readonly rule: RuleName }
 
+/** How a case's reads are held: each as the corruption library draws it against the read's sites, or to an aim. */
+type Held = { readonly kind: "drawn" } | Aim
+
+/** A query read of a case: its live artifact and Description as the builder makes them, and the read as it is held. */
+type HeldRead = Readonly<{
+	live: Live
+	desc: QueryDesc
+	corrupted: Corrupted<Live, Refusal, RuleName>
+}>
+
 /**
- * A case of the draw: one the public generator resolves from its sketch, each read live or broken as the corruption
- * library draws it against the read's sites, or an aimed one, a program sketch and what its reads are held to.
+ * A case of the draw: a program, one the public generator resolves from its sketch or an aimed one, how its reads are
+ * held, and each query read built and held so, in order: a drawn case's each read drawn on the case's tape after its
+ * program, live or broken as the corruption library draws it against the read's sites; an aimed case's live, or broken
+ * by the aim's rule at the first site of it the case's first read that holds one offers, every other read live.
  */
-type CaseSource =
-	| { readonly kind: "drawn"; readonly sketch: CaseSketch }
-	| { readonly kind: "aimed"; readonly program: ProgramSketch; readonly aim: Aim }
+export type CaseSource = Readonly<{
+	program: ProgramCase
+	held: Held
+	reads: ReadonlyArray<HeldRead>
+}>
 
-/** The case a source stands for, drawn on the case's tape where its sketch is resolved there. */
-export const caseOf = (source: CaseSource, draw: Case<Feature>["draw"]): ProgramCase =>
-	source.kind === "drawn" ? draw(resolveCase(source.sketch)) : programCaseOf(source.program, draw)
+/** The case of each program `programs` draws, its reads held as `held` says. */
+const heldAs =
+	(programs: Gen<ProgramSketch>, held: Held): Gen<CaseSource> =>
+	(source) => {
+		const program = programCaseOf(programs(source))
+		const reads: Array<HeldRead> = []
+		let broke = false
+		for (const read of program.reads) {
+			if (read.kind !== "query") {
+				continue
+			}
+			const { live, desc } = liveOf(program, read)
+			const corrupted = heldIn(held, broke, live)(source)
+			broke ||= corrupted.kind !== "live"
+			reads.push({ live, desc, corrupted })
+		}
+		return { program, held, reads }
+	}
 
-/** A drawn case, by the public generator's sketch. */
-const drawnCase: Gen<CaseSource> = (source) => ({
-	kind: "drawn",
-	sketch: source.draw(caseSketchGen)
-})
-
-/** A case of `program` held to `aim`. */
-const aimedAt = (program: Gen<ProgramSketch>, aim: Aim): Gen<CaseSource> =>
-	map(program, (p): CaseSource => ({ kind: "aimed", program: p, aim }))
+/** A read as `held` holds it, given its live artifact and whether an earlier read of its case was broken. */
+const heldIn = (
+	held: Held,
+	broke: boolean,
+	live: Live
+): Gen<Corrupted<Live, Refusal, RuleName>> => {
+	if (held.kind === "drawn") {
+		return corruptedGen(live, corruptions)
+	}
+	if (held.kind === "live" || broke) {
+		return constant({ kind: "live", value: live })
+	}
+	const rule = held.rule
+	const site = Arr.findFirst(
+		Arr.filter(corruptions, (k) => k.rule === rule),
+		(k) => Arr.head(Arr.map(k.sites(live), (broken) => ({ k, broken })))
+	)
+	return constant(
+		Option.match(site, {
+			onNone: (): Corrupted<Live, Refusal, RuleName> => ({ kind: "live", value: live }),
+			onSome: ({ k, broken }): Corrupted<Live, Refusal, RuleName> => ({
+				kind: k.from,
+				rule,
+				at: broken.at,
+				value: broken.value,
+				refusal: broken.refusal
+			})
+		})
+	)
+}
 
 /**
  * The program each rule is broken in: the planted case (generate.ts plantedCase), whose fixed shape holds a site of most,
@@ -1478,64 +1520,35 @@ const rewrittenIn: { readonly [W in Rewritten]: Gen<ProgramSketch> } = {
  * The drawn cases, and each situation aimed at a case that reaches it on every draw: the planted case live, each
  * rewrite's program live, and each rule's program broken by it.
  */
-export const caseSpace: Steered<CaseSource, Feature> = steeredAtList(drawnCase, [
-	["live", aimedAt(plantedSketchGen, { kind: "live" })],
-	...Arr.map(
-		rewrites,
-		(r) => [r.feature, aimedAt(rewrittenIn[r.feature], { kind: "live" })] as const
-	),
-	...Arr.map(
-		Arr.dedupeWith(corruptions, (x, y) => x.rule === y.rule),
-		(k) =>
-			[
-				`${k.from} ${k.rule}` as const,
-				aimedAt(brokenIn[k.rule], { kind: "broken", rule: k.rule })
-			] as const
-	)
-])
+export const caseSpace: Steered<CaseSource, Feature> = steeredAtList(
+	heldAs(drawnSketchGen, { kind: "drawn" }),
+	[
+		["live", heldAs(plantedSketchGen, { kind: "live" })],
+		...Arr.map(
+			rewrites,
+			(r) => [r.feature, heldAs(rewrittenIn[r.feature], { kind: "live" })] as const
+		),
+		...Arr.map(
+			Arr.dedupeWith(corruptions, (x, y) => x.rule === y.rule),
+			(k) =>
+				[
+					`${k.from} ${k.rule}` as const,
+					heldAs(brokenIn[k.rule], { kind: "broken", rule: k.rule })
+				] as const
+		)
+	]
+)
 
 /**
  * Every query read of a case round-trips, or is refused with its corruption's reason: a drawn case's each as the
- * corruption library draws it, an aimed case's as its aim holds them, which a broken aim's case must hold a site of.
+ * corruption library drew it, an aimed case's as its aim holds them, which a broken aim's case must hold a site of.
  */
-export const roundTrips = (
-	c: ProgramCase,
-	source: CaseSource,
-	draw: Case<Feature>["draw"],
-	note: Case<Feature>["note"]
-): void => {
-	const aim: Aim = source.kind === "aimed" ? source.aim : { kind: "live" }
-	let broke = false
-	for (const read of c.reads) {
-		if (read.kind !== "query") {
-			continue
-		}
-		const corrupted = roundTrip(
-			c,
-			read,
-			(live): Corrupted<Live, Refusal, RuleName> => {
-				if (source.kind === "drawn") {
-					return draw(corruptedGen(live, corruptions))
-				}
-				if (aim.kind === "live" || broke) {
-					return { kind: "live", value: live }
-				}
-				const rule = aim.rule
-				const site = Arr.findFirst(
-					Arr.filter(corruptions, (k) => k.rule === rule),
-					(k) => Arr.head(Arr.map(k.sites(live), (broken) => ({ k, broken })))
-				)
-				if (Option.isNone(site)) {
-					return { kind: "live", value: live }
-				}
-				const { k, broken } = site.value
-				return { kind: k.from, rule, at: broken.at, value: broken.value, refusal: broken.refusal }
-			},
-			note
-		)
-		broke ||= corrupted.kind !== "live"
+export const roundTrips = (source: CaseSource, note: Case<Feature>["note"]): void => {
+	for (const read of source.reads) {
+		roundTrip(source.program, read, note)
 	}
-	if (aim.kind === "broken" && !broke) {
+	const aim = source.held
+	if (aim.kind === "broken" && !Arr.some(source.reads, (read) => read.corrupted.kind !== "live")) {
 		throw new Error(`the case aimed at ${aim.rule} holds no site of it`)
 	}
 }

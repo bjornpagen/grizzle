@@ -34,16 +34,15 @@
  */
 
 import { type Reached } from "@bjornpagen/testing/features"
-import { element, steeredAtList } from "@bjornpagen/testing/gen"
+import { element, followed, steeredAtList } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect } from "effect"
-import { caseSketchGen, resolveCase } from "#test/support/oracle/public/generate.ts"
+import { Array as Arr, Effect, Option } from "effect"
+import { caseGen } from "#test/support/oracle/public/generate.ts"
 import {
-	caseOf,
 	type Feature,
+	readsCaseGen,
 	routedChange,
 	type SeenRead,
-	sketchGen,
 	sound,
 	takeChange,
 	type WorldFeature,
@@ -57,9 +56,9 @@ import {
  * Vitest at grizzle 4ca3036a).
  */
 export const aReadsRoutesReachEveryChangeOfARowThatAltersTheReadsAnswer = property.explore(
-	steeredAtList(sketchGen("drawn"), [
-		[routedChange, sketchGen("routed")],
-		[takeChange, sketchGen("past a take")]
+	steeredAtList(readsCaseGen("drawn"), [
+		[routedChange, readsCaseGen("routed")],
+		[takeChange, readsCaseGen("past a take")]
 	]),
 	{
 		needs: {},
@@ -69,12 +68,7 @@ export const aReadsRoutesReachEveryChangeOfARowThatAltersTheReadsAnswer = proper
 			"a fact of a routed table no answer changes by",
 			"a fact a read past a take changes by"
 		] satisfies ReadonlyArray<Reached<Feature>>,
-		check:
-			(_, notes: Case<Feature>) =>
-			([sketch, reads]) =>
-				Effect.sync(() =>
-					sound(caseOf(notes.draw(resolveCase(sketch)), reads, notes.draw), notes.note)
-				),
+		check: (_, notes: Case<Feature>) => (c) => Effect.sync(() => sound(c, notes.note)),
 		oracle: {
 			kind: "specification",
 			name: "the reference's answer over the case's facts with and without each fact (meaning.ts expectedQuery)"
@@ -108,13 +102,36 @@ export const aReadsRoutesReachEveryChangeOfARowThatAltersTheReadsAnswer = proper
 )
 
 /**
+ * A case and the read through `Seen` it checks, or none where no relation of it holds facts or the drawn fact holds
+ * no value at the drawn field: a relation holding facts, its field, one of its facts and the read's shape, drawn in
+ * that order after the case.
+ */
+const seenSpace = followed(caseGen, (c) => (source) => {
+	const holding = Arr.filter(c.schema.relations, (r) => (c.facts.get(r.name) ?? []).length > 0)
+	if (!Arr.isReadonlyArrayNonEmpty(holding)) {
+		return Option.none()
+	}
+	const stored = source.draw(element(holding))
+	const at = source.draw(element(Arr.map(stored.fields, (field, i) => ({ field, i }))))
+	const facts = c.facts.get(stored.name) ?? []
+	if (!Arr.isReadonlyArrayNonEmpty(facts)) {
+		return Option.none()
+	}
+	const bound = source.draw(element(facts))[at.i]
+	const shape = source.draw(element<SeenRead>(["facts", "count"]))
+	return bound === undefined
+		? Option.none()
+		: Option.some({ c, stored, field: at.field, bound: bound.literal, shape })
+})
+
+/**
  * A read's routes reach every change of a row that alters a read through a query entry.
  *
  * Budget: its suite's count before the conversion (unit/served/routes-sound/world: 60 independent cases and 0 steered,
  * Vitest at grizzle 4ca3036a).
  */
 export const aReadsRoutesReachEveryChangeOfARowThatAltersAReadThroughAQueryEntry = property.explore(
-	caseSketchGen,
+	seenSpace,
 	{
 		needs: {},
 		situations: [
@@ -122,28 +139,15 @@ export const aReadsRoutesReachEveryChangeOfARowThatAltersAReadThroughAQueryEntry
 			"a fact a read through a query entry does not change by",
 			"a fold through a query entry bound by its key"
 		] satisfies ReadonlyArray<Reached<WorldFeature>>,
-		check: (_, notes: Case<WorldFeature>) => (sketch) =>
-			Effect.sync(() => {
-				const c = notes.draw(resolveCase(sketch))
-				const holding = Arr.filter(
-					c.schema.relations,
-					(r) => (c.facts.get(r.name) ?? []).length > 0
-				)
-				if (!Arr.isReadonlyArrayNonEmpty(holding)) {
-					return
-				}
-				const stored = notes.draw(element(holding))
-				const at = notes.draw(element(Arr.map(stored.fields, (field, i) => ({ field, i }))))
-				const facts = c.facts.get(stored.name) ?? []
-				if (!Arr.isReadonlyArrayNonEmpty(facts)) {
-					return
-				}
-				const bound = notes.draw(element(facts))[at.i]
-				const shape = notes.draw(element<SeenRead>(["facts", "count"]))
-				if (bound !== undefined) {
-					worldSound(c, stored, at.field, bound.literal, shape, notes.note)
-				}
-			}),
+		check:
+			(_, notes: Case<WorldFeature>) =>
+			([, seen]) =>
+				Effect.sync(() => {
+					if (Option.isSome(seen)) {
+						const { c, stored, field, bound, shape } = seen.value
+						worldSound(c, stored, field, bound, shape, notes.note)
+					}
+				}),
 		oracle: {
 			kind: "specification",
 			name: "the reference's answer over the read's inlined IR, the case's facts with and without each fact"

@@ -31,13 +31,12 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { steeredAtList } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
-import { resolveCase } from "#test/support/oracle/public/generate.ts"
-import { aimedLogin, drawnSchema, loginSketchGen } from "#test/support/served-login.ts"
 import {
 	domainClaim,
 	differential,
 	entryWrite,
-	type Feature
+	type Feature,
+	refusalCaseGen
 } from "#test/unit/served/refusals.fixtures.ts"
 
 /** Every situation the classifier's search reaches. */
@@ -63,31 +62,19 @@ const situations = [
  *
  * Budget: its suite's count before the conversion (unit/served/refusals: 60 independent cases and 0 steered, Vitest at
  * grizzle 4ca3036a); a steered case for each situation, its turn aiming a pending one a drawn login seldom meets at the
- * role constructed to meet it (served-login.ts aimedLogin): a write through the query entry, or one casting a context
+ * role constructed to meet it (served-login.ts loginCaseGen): a write through the query entry, or one casting a context
  * claim to a checked declared domain that types only unwritten columns.
  */
 export const aServedLoginsClassifierClassifiesEveryRefusalARolesWritesCanRaiseExactlyAsItsInstallationsFullClassifierDoes =
 	property.explore(
-		steeredAtList(loginSketchGen("drawn"), [
-			[domainClaim, loginSketchGen("domain claim")],
-			[entryWrite, loginSketchGen("entry write")]
+		steeredAtList(refusalCaseGen("drawn"), [
+			[domainClaim, refusalCaseGen("domain claim")],
+			[entryWrite, refusalCaseGen("entry write")]
 		]),
 		{
 			needs: {},
 			situations,
-			check:
-				(_, notes: Case<Feature>) =>
-				([sketch, level, login]) =>
-					Effect.suspend(() => {
-						const drawn = drawnSchema(notes.draw(resolveCase(sketch)), level)
-						return differential(
-							drawn,
-							level,
-							aimedLogin(drawn, login, notes.draw),
-							notes.draw,
-							notes.note
-						)
-					}),
+			check: (_, notes: Case<Feature>) => (c) => Effect.suspend(() => differential(c, notes.note)),
 			oracle: {
 				kind: "second-implementation",
 				name: "the installation's full classifier (adapter/served/refusals.ts installationWitness), over the refusals test/support/served-reach.ts computes"

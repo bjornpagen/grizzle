@@ -30,8 +30,7 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { steeredAtList } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
-import { resolveCase } from "#test/support/oracle/public/generate.ts"
-import { aimedLogin, drawnSchema, loginSketchGen } from "#test/support/served-login.ts"
+import { loginCaseGen } from "#test/support/served-login.ts"
 import { entryWrite, type Feature, reach } from "#test/unit/served/reach.fixtures.ts"
 
 /** Every situation the reach's search reaches. */
@@ -53,21 +52,18 @@ const situations = [
  *
  * Budget: its suite's count before the conversion (unit/served/reach: 60 independent cases and 0 steered, Vitest at
  * grizzle 4ca3036a); a steered case for each situation, its turn aiming a write through the query entry, which a drawn
- * login seldom makes, at the role constructed to make it (served-login.ts aimedLogin).
+ * login seldom makes, at the role constructed to make it (served-login.ts loginCaseGen).
  */
 export const aLoginsServedFileHoldsExactlyTheRostersAndTheLawsTheLoginsCodeCanReach =
 	property.explore(
-		steeredAtList(loginSketchGen("drawn"), [[entryWrite, loginSketchGen("entry write")]]),
+		steeredAtList(loginCaseGen("drawn"), [[entryWrite, loginCaseGen("entry write")]]),
 		{
 			needs: {},
 			situations,
 			check:
 				(_, notes: Case<Feature>) =>
-				([sketch, level, login]) =>
-					Effect.suspend(() => {
-						const drawn = drawnSchema(notes.draw(resolveCase(sketch)), level)
-						return reach(drawn, level, aimedLogin(drawn, login, notes.draw), notes.note)
-					}),
+				([drawn, level, roles]) =>
+					Effect.suspend(() => reach(drawn, level, roles, notes.note)),
 			oracle: {
 				kind: "specification",
 				name: "the reach computed from the compiled program and its installation (test/support/served-reach.ts)"

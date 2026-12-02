@@ -14,6 +14,7 @@ import {
 	type ChangeSetSketch,
 	changeSetSketchGen,
 	type PlantedArm,
+	resolveChangeSet,
 	type WChangeSet
 } from "#test/support/oracle/write/changeset.ts"
 import { typeInfo } from "#test/support/oracle/write/domain.ts"
@@ -22,6 +23,7 @@ import {
 	type FactsSketch,
 	factsSketchGen,
 	keyOf,
+	resolveFacts,
 	type WFacts
 } from "#test/support/oracle/write/facts.ts"
 import { plantedCase } from "#test/support/oracle/write/harness.ts"
@@ -31,13 +33,14 @@ import {
 	columnOf,
 	lawNames,
 	relationIn,
+	resolveSchema,
 	type SchemaSketch,
 	schemaSketchGen,
 	type WGroup,
 	type WriteLawNames,
 	type WSchema
 } from "#test/support/oracle/write/schema.ts"
-import { pickGen } from "#test/support/pick.ts"
+import { pickFrom, pickGen } from "#test/support/pick.ts"
 
 /**
  * The law names of a generated schema's real compiled installation, built as the pg oracle builds them
@@ -224,45 +227,10 @@ const armOf: Readonly<Record<WriteExpectFeature, AimedArm>> = {
 }
 
 /**
- * A case: its drawn ChangeSet; and where a witness's turn aims at a pending situation, the planted arm that reaches it
- * (armOf). A drawn ChangeSet reaches most too rarely.
- */
-export const writeSpace: Aimed<WriteSketch, WriteExpectFeature> = aimed(sketchOf("drawn"), {
-	"faithful refusal": sketchOf(armOf["faithful refusal"]),
-	"faithful domain refusal": sketchOf(armOf["faithful domain refusal"]),
-	"mutant: one of a domain's several laws": sketchOf(
-		armOf["mutant: one of a domain's several laws"]
-	),
-	"mutant: an unacceptable law": sketchOf(armOf["mutant: an unacceptable law"]),
-	"mutant: a non-violating key": sketchOf(armOf["mutant: a non-violating key"]),
-	"mutant: a keyless witness of a keyed law": sketchOf(
-		armOf["mutant: a keyless witness of a keyed law"]
-	),
-	"mutant: a keyed witness of a native law": sketchOf(
-		armOf["mutant: a keyed witness of a native law"]
-	),
-	"mutant: refused where applied": sketchOf(armOf["mutant: refused where applied"]),
-	"mutant: applied where domain-refused": sketchOf(armOf["mutant: applied where domain-refused"]),
-	"mutant: a domain's violation unclassified": sketchOf(
-		armOf["mutant: a domain's violation unclassified"]
-	),
-	"faithful refusal at bind": sketchOf(armOf["faithful refusal at bind"]),
-	"mutant: applied where refused at bind": sketchOf(armOf["mutant: applied where refused at bind"]),
-	"mutant: a law's refusal where refused at bind": sketchOf(
-		armOf["mutant: a law's refusal where refused at bind"]
-	),
-	"mutant: a parameter's refusal unclassified": sketchOf(
-		armOf["mutant: a parameter's refusal unclassified"]
-	),
-	"mutant: applied where unorderable": sketchOf(armOf["mutant: applied where unorderable"]),
-	"applied: a typmod cast": sketchOf(armOf["applied: a typmod cast"])
-})
-
-/**
  * The planted group and arm a case judges in place of its drawn case, as its sketch's arm says, on the schema's planted
  * group. None for a drawn arm, and for a schema without the planted group, which runs as drawn.
  */
-export const plantedAimed = (
+const plantedAimed = (
 	schema: WSchema,
 	arm: CaseArm
 ): Option.Option<{ readonly group: WGroup; readonly arm: AimedArm }> =>
@@ -294,7 +262,7 @@ const doubledKey = (c: WChangeSet): WChangeSet => {
 }
 
 /** The group, stored facts and ChangeSet an aimed arm judges on the planted group (harness.ts plantedCase). */
-export const aimedCase = (
+const aimedCase = (
 	group: WGroup,
 	arm: AimedArm,
 	facts: FactsSketch
@@ -305,3 +273,81 @@ export const aimedCase = (
 	const present = plantedCase(group, "parent present", facts)
 	return { ...present, changes: doubledKey(present.changes) }
 }
+
+/** What a case judges: a group of its schema, the group's stored facts, and a ChangeSet of it. */
+type Judged = Readonly<{ group: WGroup; facts: WFacts; c: WChangeSet }>
+
+/**
+ * A case: its schema, resolved from its sketch, and where the schema holds a group, what it judges: the planted group
+ * and arm its sketch's arm aims at, or the group its pick picks, its facts and its ChangeSet resolved from their
+ * sketches.
+ */
+export type WriteCase = Readonly<{ schema: WSchema; judged: Option.Option<Judged> }>
+
+/** The case of each sketch `sketches` draws: its schema resolved, then its drawn group's ChangeSet. */
+const resolvedOf =
+	(sketches: Gen<WriteSketch>): Gen<WriteCase> =>
+	(source) => {
+		const [schemaSketch, groupPick, factsSketch, changesSketch, arm] = source.draw(sketches)
+		const schema = source.draw(resolveSchema(schemaSketch))
+		const [first, ...rest] = schema.groups
+		if (first === undefined) {
+			return { schema, judged: Option.none() }
+		}
+		const judged = Option.match(plantedAimed(schema, arm), {
+			onNone: (): Judged => {
+				const group = pickFrom([first, ...rest], groupPick)
+				const facts = resolveFacts(group, factsSketch)
+				return { group, facts, c: source.draw(resolveChangeSet(group, facts, changesSketch)) }
+			},
+			onSome: ({ group: planted, arm }): Judged => {
+				const aimed = aimedCase(planted, arm, factsSketch)
+				return { group: aimed.group, facts: aimed.facts, c: aimed.changes }
+			}
+		})
+		return { schema, judged: Option.some(judged) }
+	}
+
+/**
+ * A case: its drawn ChangeSet; and where a witness's turn aims at a pending situation, the planted arm that reaches it
+ * (armOf). A drawn ChangeSet reaches most too rarely. Each sketch is resolved in the space (resolvedOf).
+ */
+export const writeSpace: Aimed<WriteCase, WriteExpectFeature> = aimed(
+	resolvedOf(sketchOf("drawn")),
+	{
+		"faithful refusal": resolvedOf(sketchOf(armOf["faithful refusal"])),
+		"faithful domain refusal": resolvedOf(sketchOf(armOf["faithful domain refusal"])),
+		"mutant: one of a domain's several laws": resolvedOf(
+			sketchOf(armOf["mutant: one of a domain's several laws"])
+		),
+		"mutant: an unacceptable law": resolvedOf(sketchOf(armOf["mutant: an unacceptable law"])),
+		"mutant: a non-violating key": resolvedOf(sketchOf(armOf["mutant: a non-violating key"])),
+		"mutant: a keyless witness of a keyed law": resolvedOf(
+			sketchOf(armOf["mutant: a keyless witness of a keyed law"])
+		),
+		"mutant: a keyed witness of a native law": resolvedOf(
+			sketchOf(armOf["mutant: a keyed witness of a native law"])
+		),
+		"mutant: refused where applied": resolvedOf(sketchOf(armOf["mutant: refused where applied"])),
+		"mutant: applied where domain-refused": resolvedOf(
+			sketchOf(armOf["mutant: applied where domain-refused"])
+		),
+		"mutant: a domain's violation unclassified": resolvedOf(
+			sketchOf(armOf["mutant: a domain's violation unclassified"])
+		),
+		"faithful refusal at bind": resolvedOf(sketchOf(armOf["faithful refusal at bind"])),
+		"mutant: applied where refused at bind": resolvedOf(
+			sketchOf(armOf["mutant: applied where refused at bind"])
+		),
+		"mutant: a law's refusal where refused at bind": resolvedOf(
+			sketchOf(armOf["mutant: a law's refusal where refused at bind"])
+		),
+		"mutant: a parameter's refusal unclassified": resolvedOf(
+			sketchOf(armOf["mutant: a parameter's refusal unclassified"])
+		),
+		"mutant: applied where unorderable": resolvedOf(
+			sketchOf(armOf["mutant: applied where unorderable"])
+		),
+		"applied: a typmod cast": resolvedOf(sketchOf(armOf["applied: a typmod cast"]))
+	}
+)

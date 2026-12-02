@@ -13,8 +13,8 @@
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { defined } from "@bjornpagen/testing/assert"
 import type { Situations } from "@bjornpagen/testing/features"
-import { array, type Gen, int, weighted } from "@bjornpagen/testing/gen"
-import { pctSchedule } from "@bjornpagen/testing/interleave"
+import { array, followed, type Gen, int, weighted } from "@bjornpagen/testing/gen"
+import { type PctSchedule, pctSchedule } from "@bjornpagen/testing/interleave"
 import { type Case, type Kept, type Kill, property } from "@bjornpagen/testing/property"
 import { fullSwarm, type Swarm, swarm, swarmChoice } from "@bjornpagen/testing/swarm"
 import { Array as Arr, Option, String as Str } from "effect"
@@ -26,7 +26,12 @@ import {
 	type HistoryFamily,
 	type HistoryInstall
 } from "#test/support/history/families.ts"
-import { type LawTxn, lawActors, lawExploration } from "#test/support/history/interleave.ts"
+import {
+	type LawTxn,
+	lawActors,
+	lawExploration,
+	lawMovesOf
+} from "#test/support/history/interleave.ts"
 import {
 	directOps,
 	expectDirect,
@@ -69,7 +74,6 @@ import {
 	exploreEnv,
 	exploreInterleavings,
 	type Interleaving,
-	movesOf,
 	type Strategy
 } from "#test/support/schedules/interleave.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -108,7 +112,7 @@ type PutForm = "put" | "replacement"
  * One threat as its sketch states it: which stored source fact, or other anchor, it takes, and picks into each field's
  * domain for a fact it draws, both among what the resolver computes, and a direct writer's form for the fact it
  * rewrites at its key. Its kind is chosen among the threats that apply to the initial state, which only the resolver
- * knows, so the property draws it (resolveRaceGen).
+ * knows, so the property's space draws it after the sketch (resolveRaceGen).
  */
 interface ThreatSketch {
 	readonly pick: number
@@ -1302,15 +1306,50 @@ const insideReplacement = (i: Interleaving, replacing: ReadonlyMap<string, numbe
 	})
 
 /**
- * One resolved race on its variant's installation: it opens the case's own connections (the grizzle writers' Dbs and
- * the psql writers), and explores the race, noting what it reached on `c`. A race of more moves than every
- * interleaving covers runs under a PCT schedule it draws on `c` over its sessions: three levels of priority, so up to
- * two change points among its moves.
+ * A race as its case runs it: resolved on its variant's model, and, where it makes more moves than every interleaving
+ * covers (lawMovesOf), the PCT schedule over its sessions it runs under: three levels of priority, so up to two change
+ * points among its moves.
+ */
+interface RaceRun {
+	readonly race: Resolved
+	readonly schedule: Option.Option<PctSchedule<string>>
+}
+
+/** A race sketch's run on the model `env` (RaceRun): its race resolved (resolveRaceGen), then its schedule, drawn. */
+const raceRunGen =
+	(env: RaceModel, sketch: RaceSketch): Gen<RaceRun> =>
+	(source) => {
+		const race = source.draw(resolveRaceGen(env, sketch))
+		const moves = lawMovesOf(race.txns)
+		return {
+			race,
+			schedule:
+				moves <= exhaustiveMoves
+					? Option.none()
+					: Option.some(
+							source.draw(
+								pctSchedule(
+									nonEmptyList(
+										Arr.map(race.txns, (x) => x.session),
+										"a race's transactions"
+									),
+									3,
+									moves
+								)
+							)
+						)
+		}
+	}
+
+/**
+ * One race run (RaceRun) on its variant's installation: it opens the case's own connections (the grizzle writers' Dbs
+ * and the psql writers), and explores the race, noting what it reached on `c`: every interleaving, or the run's PCT
+ * schedule where it has one.
  */
 const runRace = <P>(
 	h: HistoryFamily<P>,
 	install: HistoryInstall<P>,
-	race: Resolved,
+	{ race, schedule }: RaceRun,
 	c: Case<RaceFeature>
 ) =>
 	Effect.gen(function* () {
@@ -1381,24 +1420,10 @@ const runRace = <P>(
 				}
 			}
 		)
-		const moves = movesOf(spec.txns)
-		const strategy: Strategy =
-			moves <= exhaustiveMoves
-				? every
-				: {
-						kind: "pct",
-						schedule: c.draw(
-							pctSchedule(
-								nonEmptyList(
-									Arr.map(race.txns, (x) => x.session),
-									"a race's transactions"
-								),
-								3,
-								moves
-							)
-						),
-						nature: c
-					}
+		const strategy: Strategy = Option.match(schedule, {
+			onNone: () => every,
+			onSome: (drawn): Strategy => ({ kind: "pct", schedule: drawn, nature: c })
+		})
 		c.note(strategy.kind === "every" ? "every interleaving" : "pct")
 		const observer = yield* exploreEnv(s)
 		yield* exploreInterleavings(observer, actors, spec, strategy)
@@ -1494,51 +1519,68 @@ export const raceSuite = <P>(
 	const reach: Situations<RaceFeature> = Arr.flatMap(placed, (q) =>
 		Arr.map(q.reach, (f) => [q.mode, f] as const)
 	)
-	return property.explore(raceCaseGen(variants.length, windows, skewStartsOf(h, variants)), {
-		needs: Substrate.oneOf(h.templates(declaredIn), Substrate.fresh),
-		situations: reach,
-		check: (clones, c: Case<RaceFeature>) => (rc) =>
-			Effect.scoped(
-				Effect.gen(function* () {
-					const variant = elementAt(variants, rc.variant, "the family's schemas")
-					const host = h.family.host(variant)
-					const mode = modeOf(host)
-					/** The case as the race sees it: every feature it notes is also noted beside its mode. */
-					const modal: Case<RaceFeature> = {
-						...c,
-						note: (feature) => {
-							c.note(feature)
-							c.note(mode)
-							c.pair(mode, feature)
-						},
-						noteAll: (noted) => {
-							for (const feature of noted) {
-								c.note(feature)
-								c.pair(mode, feature)
+	return property.explore(
+		followed(raceCaseGen(variants.length, windows, skewStartsOf(h, variants)), (rc) =>
+			raceRunGen(
+				{
+					host: h.family.host(elementAt(variants, rc.variant, "the family's schemas")),
+					domains: h.family.domains
+				},
+				rc.race
+			)
+		),
+		{
+			needs: Substrate.oneOf(h.templates(declaredIn), Substrate.fresh),
+			situations: reach,
+			check:
+				(clones, c: Case<RaceFeature>) =>
+				([rc, run]) =>
+					Effect.scoped(
+						Effect.gen(function* () {
+							const variant = elementAt(variants, rc.variant, "the family's schemas")
+							const host = h.family.host(variant)
+							const mode = modeOf(host)
+							/** The case as the race sees it: every feature it notes is also noted beside its mode. */
+							const modal: Case<RaceFeature> = {
+								...c,
+								note: (feature) => {
+									c.note(feature)
+									c.note(mode)
+									c.pair(mode, feature)
+								},
+								noteAll: (noted) => {
+									for (const feature of noted) {
+										c.note(feature)
+										c.pair(mode, feature)
+									}
+									c.note(mode)
+								}
 							}
-							c.note(mode)
-						}
-					}
-					/** The race on its variant's model, the one the variant's installation holds. */
-					const race = c.draw(resolveRaceGen({ host, domains: h.family.domains }, rc.race))
-					const taken = yield* defined(
-						clones[String(h.family.variants.indexOf(variant))],
-						"the family's clones"
-					)
-					const install = taken.value
-					const problem = enforcementProblem(install.host, install.names)
-					if (problem !== undefined) {
-						return yield* new CaseFailed({ report: `${h.family.describe(variant)}: ${problem}` })
-					}
-					yield* Effect.provideService(runRace(h, install, race, modal), Substrate, taken.substrate)
-				})
-			),
-		oracle: {
-			kind: "specification",
-			name: "the host model of the family's laws, as a serial reference of every interleaving"
-		},
-		budget: { floor: Math.ceil((2 * runsPerTest) / 4), steered: 8 * runsPerTest },
-		kept,
-		kills
-	})
+							const taken = yield* defined(
+								clones[String(h.family.variants.indexOf(variant))],
+								"the family's clones"
+							)
+							const install = taken.value
+							const problem = enforcementProblem(install.host, install.names)
+							if (problem !== undefined) {
+								return yield* new CaseFailed({
+									report: `${h.family.describe(variant)}: ${problem}`
+								})
+							}
+							yield* Effect.provideService(
+								runRace(h, install, run, modal),
+								Substrate,
+								taken.substrate
+							)
+						})
+					),
+			oracle: {
+				kind: "specification",
+				name: "the host model of the family's laws, as a serial reference of every interleaving"
+			},
+			budget: { floor: Math.ceil((2 * runsPerTest) / 4), steered: 8 * runsPerTest },
+			kept,
+			kills
+		}
+	)
 }

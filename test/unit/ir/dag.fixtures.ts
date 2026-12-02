@@ -15,8 +15,9 @@ import {
 	steeredAtList,
 	type Steered
 } from "@bjornpagen/testing/gen"
-import { Array as Arr } from "effect"
-import { conservativeMeta, type ValidDag } from "#compiler/ir/rel.ts"
+import { Array as Arr, Option } from "effect"
+import { topoOrder } from "#compiler/ir/dag.ts"
+import { conservativeMeta, type RelNode, type ValidDag } from "#compiler/ir/rel.ts"
 import { pickGen } from "#test/support/pick.ts"
 import {
 	type Change,
@@ -123,28 +124,39 @@ export const clashSketches: Aimed<ClashSketch, Planted> = aimed(clashOf(labelled
 	"two expressions": clashAt("two expressions")
 })
 
-/** An invariance's sketch: the invariance, the DAG, the supply's advance and the respelling's salt. */
+/**
+ * An invariance's sketch: the invariance, the DAG, the supply's advance, the respelling's salt, and the node whose
+ * location moves, drawn among the DAG's nodes where the invariance is a location moved and the DAG holds one, none
+ * otherwise.
+ */
 export interface InvarianceSketch {
 	readonly invariance: Invariance
 	readonly d: ValidDag
 	readonly burn: ReadonlyArray<"node" | "expr" | "var" | "occurrence" | "scope">
 	readonly salt: string
+	readonly moved: Option.Option<RelNode>
 }
 
 /** An invariance's sketch whose invariance `invariance` draws. */
 const invarianceOf =
 	(invariance: Gen<Invariance>): Gen<InvarianceSketch> =>
-	(source) => ({
-		invariance: source.draw(invariance),
-		d: source.draw(labelled),
-		burn: source.draw(
+	(source) => {
+		const drawn = source.draw(invariance)
+		const d = source.draw(labelled)
+		const burn = source.draw(
 			array(element(["node", "expr", "var", "occurrence", "scope"] as const), {
 				min: 0,
 				max: 40
 			})
-		),
-		salt: source.draw(string(codePoint(0x20, 0x7e), { min: 0, max: 4 }))
-	})
+		)
+		const salt = source.draw(string(codePoint(0x20, 0x7e), { min: 0, max: 4 }))
+		const nodes = topoOrder(d)
+		const moved =
+			drawn === "a location moved" && Arr.isReadonlyArrayNonEmpty(nodes)
+				? Option.some(source.draw(element(nodes)))
+				: Option.none()
+		return { invariance: drawn, d, burn, salt, moved }
+	}
 
 /**
  * The invariance property's space: each invariance drawn, and a steered case whose turn aims at a pending invariance

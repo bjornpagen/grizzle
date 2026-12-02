@@ -34,14 +34,12 @@
  */
 
 import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
-import { subset } from "@bjornpagen/testing/gen"
 import { type Case as CaseOf, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import {
 	caseGen,
 	draftOf,
 	type Feature,
-	platformBillingReads,
 	sittingFootprint
 } from "#test/unit/live/certification.fixtures.ts"
 
@@ -59,11 +57,8 @@ export const theBorrowsOfALoginsServedWritesAreTheSameWithTheLiveSourceOfAnyRead
 		check: (_, notes: CaseOf<Feature>) => (c) =>
 			Effect.gen(function* () {
 				notes.note(c.fixture.kind === "platform" ? "the platform" : "the sitting shape")
-				const platformReads = notes.draw(
-					subset(platformBillingReads, { min: 0, max: platformBillingReads.length })
-				)
-				const withTriggers = yield* draftOf(c, platformReads, true)
-				const without = yield* draftOf(c, platformReads, false)
+				const withTriggers = yield* draftOf(c, true)
+				const without = yield* draftOf(c, false)
 				notes.note(Arr.isReadonlyArrayNonEmpty(withTriggers.kept) ? "a read kept" : "no read kept")
 				assert.deepEqual(
 					withTriggers.borrows,

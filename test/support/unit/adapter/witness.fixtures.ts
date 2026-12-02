@@ -238,7 +238,7 @@ type OwnerSketch =
 /** The column a report names, of the table it reports: a generated field's, another field's, or none. */
 type ColumnSketch = "a generated column of the table" | "another column of the table" | "none"
 
-interface ReportSketch {
+export interface ReportSketch {
 	readonly sqlstate: string
 	readonly constraint: ConstraintSketch
 	readonly schema: SchemaSketch

@@ -40,20 +40,15 @@ import { Array as Arr, Effect, Option, Result } from "effect"
 import { ExecutionFailure } from "#adapter/errors/execution.ts"
 import { ParamRejected } from "#adapter/errors/failures.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
-import { castsTypmod, resolveChangeSet } from "#test/support/oracle/write/changeset.ts"
+import { castsTypmod } from "#test/support/oracle/write/changeset.ts"
 import { expectChangeSet } from "#test/support/oracle/write/expect.ts"
-import { resolveFacts } from "#test/support/oracle/write/facts.ts"
 import { judgeWrite } from "#test/support/oracle/write/harness.ts"
 import type { GroupState, WriteOutcome } from "#test/support/oracle/write/run.ts"
-import { resolveSchema } from "#test/support/oracle/write/schema.ts"
-import { pickFrom } from "#test/support/pick.ts"
 import { nothingReported, serverError } from "#test/support/server-error.ts"
 import {
-	aimedCase,
 	domainRefused,
 	groupLaws,
 	otherKey,
-	plantedAimed,
 	refusedOutcome,
 	someKey,
 	unreported,
@@ -74,29 +69,13 @@ export const theWriteOraclesJudgementPassesAFaithfulRealizationAndRefusesEveryPl
 		needs: {},
 		check:
 			(_, n: Case<WriteExpectFeature>) =>
-			([schemaSketch, groupPick, factsSketch, changesSketch, arm]) =>
+			({ schema, judged }) =>
 				Effect.sync(() => {
-					const schema = n.draw(resolveSchema(schemaSketch))
-					const [first, ...rest] = schema.groups
-					if (first === undefined) {
+					if (Option.isNone(judged)) {
 						return
 					}
 					const laws = writeLawNames(schema)
-					const { group, facts, c } = Option.match(plantedAimed(schema, arm), {
-						onNone: () => {
-							const drawnGroup = pickFrom([first, ...rest], groupPick)
-							const drawnFacts = resolveFacts(drawnGroup, factsSketch)
-							return {
-								group: drawnGroup,
-								facts: drawnFacts,
-								c: n.draw(resolveChangeSet(drawnGroup, drawnFacts, changesSketch))
-							}
-						},
-						onSome: ({ group: planted, arm }) => {
-							const aimed = aimedCase(planted, arm, factsSketch)
-							return { group: aimed.group, facts: aimed.facts, c: aimed.changes }
-						}
-					})
+					const { group, facts, c } = judged.value
 					const expected = expectChangeSet({ group, laws }, facts, c)
 					/** The state a side commits: the initial one, or none where the compile refuses the ChangeSet. */
 					const state: GroupState =

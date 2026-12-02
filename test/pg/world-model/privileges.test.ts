@@ -25,7 +25,7 @@ export const privilegesTamperMigrated = programProperty({
 	kept: [
 		{
 			token: ReplayToken(
-				"test/pg/world-model/privileges.test.ts#privilegesTamperMigrated:-:1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.1.0.1.0.0.1.0.0.0.0.0.0.0.0.2.8.1.2.0.1.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				"test/pg/world-model/privileges.test.ts#privilegesTamperMigrated:-:1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.1.0.1.0.0.1.0.0.0.0.0.0.0.0.2.8.1.2.0.1.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
 			),
 			reason:
 				"row security enabled by hand on Doc, which the old installation already narrows, then a migration to one that narrows it no more: the migration's DISABLE ROW LEVEL SECURITY leaves Doc as the new installation states it, so the run ends ok, where the model kept the hand change standing and wanted the drift refused (STAMPRC5's red on d9a51ea25; the model's rowSecurityHealed)",
@@ -33,7 +33,7 @@ export const privilegesTamperMigrated = programProperty({
 		},
 		{
 			token: ReplayToken(
-				"test/pg/world-model/privileges.test.ts#privilegesTamperMigrated:3ffffff.9:1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.8.2.0.0.0"
+				"test/pg/world-model/privileges.test.ts#privilegesTamperMigrated:3ffffff.9:1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.8.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
 			),
 			reason:
 				"row security enabled by hand on Org, which no role's entry narrows, and a migration that leaves it so: the drift check refuses the run, Org's row security the only fact that departs",
@@ -41,7 +41,7 @@ export const privilegesTamperMigrated = programProperty({
 		},
 		{
 			token: ReplayToken(
-				"test/pg/world-model/privileges.test.ts#privilegesTamperMigrated:3ffffff.1:2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.1.0.1.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.1.0.0.0.0.0.1.0.0.0.1.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				"test/pg/world-model/privileges.test.ts#privilegesTamperMigrated:3ffffff.1:2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.1.0.1.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.1.0.0.0.0.0.1.0.0.0.1.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
 			),
 			reason:
 				'education installed, a catalog tamper, then a migration whose roster AttendanceStatus leaves out "Present": the next installation\'s declared reads of the student\'s Attendance were drawn at "Present", which its own field still listed, and grizzle refused the read as MalformedDescription (STRANGER\'s red on 2978c439; invalid/migrations.ts withMembers)',

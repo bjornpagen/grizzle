@@ -197,23 +197,33 @@ type DagAim =
 	| { readonly kind: "live" }
 	| { readonly kind: "rule"; readonly rule: CorruptedFeature<DagRule> }
 
-/** A case: a live DAG, the live variant it corrupts, and what it aims at. */
-type DagCase = readonly [DagTable, LiveChoice, DagAim]
+/** A case: the live DAG it corrupts, beside which live variant it is, and the corruption it judges. */
+type DagCase = Readonly<{
+	live: LiveDag
+	corrupted: Corrupted<unknown, DagRefusal, DagRule>
+}>
 
-/** A case aimed at nothing: a drawn live DAG and the variant it corrupts. */
-export const drawnCase: Gen<DagCase> = (source) => [
-	source.draw(liveTables),
-	source.draw(choiceGen),
-	{ kind: "drawn" }
-]
+/** The case of a live DAG, the live variant it corrupts, and what it aims at: its corruption drawn after them. */
+const judgedCase =
+	(table: DagTable, choice: LiveChoice, aim: DagAim): Gen<DagCase> =>
+	(source) => {
+		const live = liveFrom(table, choice)
+		return { live, corrupted: source.draw(corruptionOf(live.dag, aim)) }
+	}
+
+/** A case aimed at nothing: a drawn live DAG, the variant it corrupts, and a drawn corruption of it. */
+export const drawnCase: Gen<DagCase> = (source) => {
+	const table = source.draw(liveTables)
+	const choice = source.draw(choiceGen)
+	return source.draw(judgedCase(table, choice, { kind: "drawn" }))
+}
 
 /**
  * A case aimed at `aim`: the every-kind fixture as it stands, no live variant of it, which holds every kind of node and
  * expression and offers a site to every rule, so an aimed case reaches its aim on every draw.
  */
-const aimedCase =
-	(aim: DagAim): Gen<DagCase> =>
-	() => [everyKindTable, { kind: "generated" }, aim]
+const aimedCase = (aim: DagAim): Gen<DagCase> =>
+	judgedCase(everyKindTable, { kind: "generated" }, aim)
 
 /**
  * Each situation of the validator's property and the case aimed at it, which reaches it on every draw: the live
@@ -232,44 +242,42 @@ export const dagSituations: Arr.NonEmptyReadonlyArray<DagFeature> = Arr.map(dagA
  * The corruption a case judges of `dag`, as its aim says: a drawn one; none, the DAG live; or, among the aimed rule's
  * corruptions that hold a site of it, one picked, broken at a site picked, and a drawn one where none holds a site.
  */
-export const corruptionOf = (
-	dag: DagTable,
-	aim: DagAim,
-	draw: <A>(generator: Gen<A>) => A
-): Corrupted<unknown, DagRefusal, DagRule> => {
-	switch (aim.kind) {
-		case "drawn":
-			return draw(corrupted(dag, dagCorruptions))
-		case "live":
-			return { kind: "live", value: dag }
-		case "rule":
-			return Arr.match(
-				Arr.filter(
-					dagCorruptions,
-					(corruption) =>
-						`${corruption.from} ${corruption.rule}` === aim.rule &&
-						Arr.isReadonlyArrayNonEmpty(corruption.sites(dag))
-				),
-				{
-					onEmpty: () => draw(corrupted(dag, dagCorruptions)),
-					onNonEmpty: (aimable): Corrupted<unknown, DagRefusal, DagRule> => {
-						const corruption = pickFrom(aimable, draw(pickGen))
-						const broken = pickFrom(
-							nonEmpty(corruption.sites(dag), "a site of a pending rule"),
-							draw(pickGen)
-						)
-						return {
-							kind: corruption.from,
-							rule: corruption.rule,
-							at: broken.at,
-							value: broken.value,
-							refusal: broken.refusal
+const corruptionOf =
+	(dag: DagTable, aim: DagAim): Gen<Corrupted<unknown, DagRefusal, DagRule>> =>
+	(source) => {
+		switch (aim.kind) {
+			case "drawn":
+				return source.draw(corrupted(dag, dagCorruptions))
+			case "live":
+				return { kind: "live", value: dag }
+			case "rule":
+				return Arr.match(
+					Arr.filter(
+						dagCorruptions,
+						(corruption) =>
+							`${corruption.from} ${corruption.rule}` === aim.rule &&
+							Arr.isReadonlyArrayNonEmpty(corruption.sites(dag))
+					),
+					{
+						onEmpty: () => source.draw(corrupted(dag, dagCorruptions)),
+						onNonEmpty: (aimable): Corrupted<unknown, DagRefusal, DagRule> => {
+							const corruption = pickFrom(aimable, source.draw(pickGen))
+							const broken = pickFrom(
+								nonEmpty(corruption.sites(dag), "a site of a pending rule"),
+								source.draw(pickGen)
+							)
+							return {
+								kind: corruption.from,
+								rule: corruption.rule,
+								at: broken.at,
+								value: broken.value,
+								refusal: broken.refusal
+							}
 						}
 					}
-				}
-			)
+				)
+		}
 	}
-}
 
 /**
  * The live artifact a case corrupts: the generated DAG, or one of its live variants, which must validate, and which
@@ -284,14 +292,14 @@ type LiveVariantDrawn =
 	| { readonly kind: "none" }
 	| { readonly kind: "at"; readonly at: LiveVariantPlace }
 
+/** A live DAG a case corrupts, beside which live variant it is. */
+type LiveDag = Readonly<{ dag: DagTable; variant: LiveVariantDrawn }>
+
 /**
  * The live DAG a case corrupts, as its choice says: the drawn DAG, or one of its live variants, which must validate,
  * beside which variant it is.
  */
-export const liveFrom = (
-	dag: DagTable,
-	choice: LiveChoice
-): { readonly dag: DagTable; readonly variant: LiveVariantDrawn } => {
+const liveFrom = (dag: DagTable, choice: LiveChoice): LiveDag => {
 	const [first, ...rest] = liveVariants(dag)
 	if (choice.kind === "generated" || first === undefined) {
 		return { dag, variant: { kind: "none" } }

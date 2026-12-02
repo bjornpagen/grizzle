@@ -7,7 +7,7 @@ import {
 	type Steered,
 	weighted
 } from "@bjornpagen/testing/gen"
-import type { Nature, PctSchedule } from "@bjornpagen/testing/interleave"
+import type { Observer, PctSchedule } from "@bjornpagen/testing/interleave"
 import {
 	type Case,
 	type Kept,
@@ -134,7 +134,7 @@ export const exhaustive = (): Strategy => every
  * the race must make the moves the schedule's change points were drawn among.
  */
 export const pctOf =
-	(schedule: PctSchedule<string>, moves: number, nature: Nature) =>
+	(schedule: PctSchedule<string>, moves: number, nature: Observer) =>
 	(made: number): Strategy => {
 		assert.equal(made, moves, "the race's moves, which its PCT change points are drawn among")
 		return { kind: "pct", schedule, nature }
@@ -180,7 +180,7 @@ export type DrawnRace = Omit<WorldRace, "install">
  */
 type WorldRaceSpec<C> = Readonly<{
 	world: RaceWorld
-	race: (c: C, nature: Nature) => DrawnRace
+	race: (c: C, nature: Observer) => DrawnRace
 	required: Situations<WorldRaceFeature>
 	kept: ReadonlyArray<Kept>
 	/** The bugs the suite must catch, each an engine mutant its races rule out. */

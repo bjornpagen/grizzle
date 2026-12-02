@@ -18,6 +18,7 @@ import {
 import {
 	type AfterCycle,
 	type InterleavingFailed,
+	type PctSchedule,
 	pctSchedule
 } from "@bjornpagen/testing/interleave"
 import { matches, multisetOf } from "@bjornpagen/testing/matcher"
@@ -84,7 +85,6 @@ import {
 	interleaveStep,
 	type Interleaving,
 	type Judgment,
-	movesOf,
 	type NoSerialOrder,
 	noSerialOrderJudgment,
 	type OpStep,
@@ -564,12 +564,58 @@ const drawnRaceGen: Gen<Race> = (source) => {
 	return { origin: { kind: "drawn" }, initial, sessions }
 }
 
+/** The races explored in every order: those of at most this many moves. */
+const everyOrderMoves = 6
+
 /**
- * A case: every planted race, then one drawn race, on one installation. A race of too many moves to run in every order
- * draws its PCT schedule in the property, once its sessions are known.
+ * How many moves a race's sessions make when every one runs to its end (schedules interleave.ts movesOf of the
+ * transactions runRace builds): a direct session's BEGIN and each statement, a grizzle session's each operation.
+ */
+const raceMovesOf = (race: Race): number =>
+	Arr.reduce(race.sessions, 0, (sum, session) =>
+		session.kind === "direct" ? sum + 1 + session.statements.length : sum + session.ops.length
+	)
+
+/**
+ * A race and how it runs: in every order (none), or, where it makes more moves than everyOrderMoves, under its PCT
+ * schedule over its sessions: three levels of priority, so up to two change points among its moves.
+ */
+interface ScheduledRace {
+	readonly race: Race
+	readonly schedule: Option.Option<PctSchedule<string>>
+}
+
+/** A race with its schedule drawn after it, where it has one (ScheduledRace). */
+const scheduledGen =
+	(race: Race): Gen<ScheduledRace> =>
+	(source) => {
+		const moves = raceMovesOf(race)
+		return {
+			race,
+			schedule:
+				moves <= everyOrderMoves
+					? Option.none()
+					: Option.some(
+							source.draw(
+								pctSchedule(
+									nonEmptyList(
+										Arr.map(race.sessions, (session) => session.actor),
+										"a race's sessions"
+									),
+									3,
+									moves
+								)
+							)
+						)
+		}
+	}
+
+/**
+ * A case: every planted race, then one drawn race, on one installation, each with its schedule (ScheduledRace), drawn
+ * once every race is.
  */
 interface RaceCase {
-	readonly races: ReadonlyArray<Race>
+	readonly races: ReadonlyArray<ScheduledRace>
 	/**
 	 * The ChangeSets of the case no served workload holds, each repeating an array member's operation and relation in
 	 * a later stratum: the planted one, a first stratum's insert into Zed beside a blocker's, and each the drawn race
@@ -589,18 +635,19 @@ export const raceCaseGen: Gen<RaceCase> = (source) => {
 			? Arr.filter(session.ops, (op) => servingOf(op).repeats.length > 0)
 			: []
 	)
+	const races: ReadonlyArray<Race> = [
+		...Arr.map(plantedRaces, (name) => source.draw(plantedRaceGen(name))),
+		{
+			...drawn,
+			sessions: Arr.map(drawn.sessions, (session) =>
+				session.kind === "grizzle"
+					? { ...session, ops: Arr.map(session.ops, (op) => servingOf(op).servable) }
+					: session
+			)
+		}
+	]
 	return {
-		races: [
-			...Arr.map(plantedRaces, (name) => source.draw(plantedRaceGen(name))),
-			{
-				...drawn,
-				sessions: Arr.map(drawn.sessions, (session) =>
-					session.kind === "grizzle"
-						? { ...session, ops: Arr.map(session.ops, (op) => servingOf(op).servable) }
-						: session
-				)
-			}
-		],
+		races: Arr.map(races, (race) => source.draw(scheduledGen(race))),
 		refused: [planted, ...repeating]
 	}
 }
@@ -1180,7 +1227,7 @@ export const runRace = (
 			d2: { kind: "raw", as: o.rig.direct }
 		})
 		const writers = { app, app2 }
-		const raceRun = (race: Race) =>
+		const raceRun = ({ race, schedule }: ScheduledRace) =>
 			Effect.gen(function* () {
 				if (race.origin.kind === "planted") {
 					c.note(`planted ${race.origin.name}`)
@@ -1257,24 +1304,10 @@ export const runRace = (
 					}
 					txns.push({ kind: "grizzle", session: session.actor, steps, after: undefined })
 				}
-				const moves = movesOf(txns)
-				const strategy: Strategy =
-					moves <= 6
-						? every
-						: {
-								kind: "pct",
-								schedule: c.draw(
-									pctSchedule(
-										nonEmptyList(
-											Arr.map(txns, (t) => t.session),
-											"a race's sessions"
-										),
-										3,
-										moves
-									)
-								),
-								nature: c
-							}
+				const strategy: Strategy = Option.match(schedule, {
+					onNone: () => every,
+					onSome: (drawn): Strategy => ({ kind: "pct", schedule: drawn, nature: c })
+				})
 				c.note(strategy.kind === "every" ? "every order" : "pct")
 				const reached: Array<RaceFeature> = []
 				const observedOf = (run: Interleaving): ReadonlyArray<Observed> =>

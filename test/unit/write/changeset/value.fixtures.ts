@@ -4,6 +4,7 @@ import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import {
 	accepted,
 	type Answer,
+	type Command,
 	type Machine,
 	type Real,
 	refused as refusedVerdict,
@@ -396,6 +397,17 @@ interface Params {
 	readonly sequence: { readonly a: number; readonly b: number }
 	readonly fault: { readonly handle: number; readonly fault: Fault }
 }
+
+/** Each stratum's units, by their indexes in model order, in the order a normal form is built in. */
+type UnitOrder = ReadonlyArray<ReadonlyArray<number>>
+
+/** The order a step's new ChangeSet's units are built in, where the model accepts the step: none where it refuses it. */
+interface Ordered {
+	readonly order: Option.Option<UnitOrder>
+}
+
+/** Each command's parameters, beside the order its step's new ChangeSet's normal form is built in. */
+type OrderedParams = { readonly [K in keyof Params]: Params[K] & Ordered }
 
 /** Every refusal of the builder is one reason. */
 type Refusal = Extract<CompileReasonTag, "MalformedDescription">
@@ -790,16 +802,38 @@ const bindValuesGen =
 		}
 	}
 
-export const machine: Machine<Model, Params, Refusal> = {
+/** The newest ChangeSet of a model: the one its last step made. */
+const newest = (m: Model): ModelChangeSet => defined(m.handles.at(-1), "the model's new ChangeSet")
+
+/**
+ * `command`, its parameters drawn, then, where its model accepts the step, the order the step's new ChangeSet's normal
+ * form is built in (drawnOrder), so the real step reads it off its parameters.
+ */
+const ordered = <P>(command: Command<Model, P, Refusal>): Command<Model, P & Ordered, Refusal> => ({
+	...command,
+	parameters: (m) => (s) => {
+		const parameters = s.draw(command.parameters(m))
+		const verdict = command.judge(m, parameters)
+		return {
+			...parameters,
+			order:
+				verdict.kind === "accepted"
+					? Option.some(s.draw(drawnOrder(newest(verdict.next))))
+					: Option.none()
+		}
+	}
+})
+
+export const machine: Machine<Model, OrderedParams, Refusal> = {
 	initial: { handles: [emptyOf("Work")] },
 	commands: {
-		begin: {
+		begin: ordered<Params["begin"]>({
 			weight: 2,
 			applies: () => true,
 			parameters: () => map(element(["Work", "Ext", "Ledger"] as const), (level) => ({ level })),
 			judge: (m, p) => accepted(made(m, emptyOf(p.level)))
-		},
-		write: {
+		}),
+		write: ordered<Params["write"]>({
 			weight: 8,
 			applies: (m) => writableHandles(m).length > 0,
 			parameters: (m) => (s) => {
@@ -832,8 +866,8 @@ export const machine: Machine<Model, Params, Refusal> = {
 							)
 					}
 				})
-		},
-		read: {
+		}),
+		read: ordered<Params["read"]>({
 			weight: 2,
 			applies: (m) => writableHandles(m).length > 0,
 			parameters: (m) => (s) => {
@@ -853,8 +887,8 @@ export const machine: Machine<Model, Params, Refusal> = {
 					const c = handleOf(m, p.handle)
 					return made(m, { ...c, reads: joinReads(c.reads, [readOfStep(p)]) })
 				})
-		},
-		bind: {
+		}),
+		bind: ordered<Params["bind"]>({
 			weight: 5,
 			applies: () => true,
 			parameters: (m) => (s) => {
@@ -865,8 +899,8 @@ export const machine: Machine<Model, Params, Refusal> = {
 				}
 			},
 			judge: (m, p) => judged(bindRule(m, p), () => made(m, bound(handleOf(m, p.handle), p.values)))
-		},
-		fork: {
+		}),
+		fork: ordered<Params["fork"]>({
 			weight: 4,
 			applies: () => true,
 			parameters: (m) => (s) => {
@@ -879,22 +913,22 @@ export const machine: Machine<Model, Params, Refusal> = {
 				const c = handleOf(m, p.handle)
 				return judged(forkRule(c, p), () => made(m, unionOf(bound(c, p.first), bound(c, p.second))))
 			}
-		},
-		union: {
+		}),
+		union: ordered<Params["union"]>({
 			weight: 4,
 			applies: () => true,
 			parameters: pairOf,
 			judge: (m, p) =>
 				judged(combineRule(m, p), () => made(m, unionOf(handleOf(m, p.a), handleOf(m, p.b))))
-		},
-		sequence: {
+		}),
+		sequence: ordered<Params["sequence"]>({
 			weight: 2,
 			applies: () => true,
 			parameters: pairOf,
 			judge: (m, p) =>
 				judged(combineRule(m, p), () => made(m, sequenceOf(handleOf(m, p.a), handleOf(m, p.b))))
-		},
-		fault: {
+		}),
+		fault: ordered<Params["fault"]>({
 			weight: 6,
 			applies: (m) => writableHandles(m).length > 0,
 			parameters: (m) => (s) => ({
@@ -902,7 +936,7 @@ export const machine: Machine<Model, Params, Refusal> = {
 				fault: s.draw(element(faults))
 			}),
 			judge: () => refusedVerdict(malformedTag)
-		}
+		})
 	}
 }
 
@@ -1279,7 +1313,7 @@ const modelOrder = (c: ModelChangeSet): ReadonlyArray<ReadonlyArray<number>> =>
 
 /** Each stratum's units in a drawn order. */
 const drawnOrder =
-	(c: ModelChangeSet): Gen<ReadonlyArray<ReadonlyArray<number>>> =>
+	(c: ModelChangeSet): Gen<UnitOrder> =>
 	(s) =>
 		Arr.map(modelOrder(c), (order) =>
 			s.draw(shuffled(order, { min: order.length, max: order.length }))
@@ -1506,7 +1540,9 @@ const bindArgument = (entries: ReadonlyArray<BindEntry>): Readonly<Record<string
  * The real builder a program runs against, one for each case: each step's call made on the values the program made,
  * every earlier value's Description unchanged after it, and a new value held to the model's ChangeSet (see the header).
  */
-export const algebraOf = (c: Case<AlgebraFeature>): Real<Model, Params, Refusal, never, never> => {
+export const algebraOf = (
+	c: Case<AlgebraFeature>
+): Real<Model, OrderedParams, Refusal, never, never> => {
 	const values: Array<ChangeSetValue> = [ChangeSet.empty(Work)]
 	const texts: Array<string> = Arr.map(values, valueText)
 	const real = (i: number): ChangeSetValue => defined(values[i], "a value of the program")
@@ -1514,7 +1550,8 @@ export const algebraOf = (c: Case<AlgebraFeature>): Real<Model, Params, Refusal,
 		attempt: Result.Result<unknown, CompileError>,
 		after: Model,
 		verdict: Verdict<Model, Refusal>,
-		rule: Rule | undefined
+		rule: Rule | undefined,
+		order: Option.Option<UnitOrder>
 	): Answer<Refusal> => {
 		for (const [i, earlier] of values.entries()) {
 			assert.equal(
@@ -1539,14 +1576,20 @@ export const algebraOf = (c: Case<AlgebraFeature>): Real<Model, Params, Refusal,
 			return assert.fail("a step makes a ChangeSet value")
 		}
 		assert.ok(Object.isFrozen(value), "a ChangeSet value is frozen")
-		const expected = defined(after.handles.at(-1), "the model's new ChangeSet")
+		const expected = newest(after)
 		assert.deepEqual(readBackValue(value), canonOf(expected), "the model's ChangeSet")
 		assert.equal(
 			valueText(normalForm(expected, modelOrder(expected))),
 			valueText(value),
 			"the Description of the normal form in model order"
 		)
-		const drawn = normalForm(expected, c.draw(drawnOrder(expected)))
+		const drawn = normalForm(
+			expected,
+			defined(
+				Option.getOrUndefined(order),
+				"the order the step's parameters draw where the model accepts it"
+			)
+		)
 		assert.equal(
 			valueText(drawn),
 			valueText(value),
@@ -1577,14 +1620,15 @@ export const algebraOf = (c: Case<AlgebraFeature>): Real<Model, Params, Refusal,
 			c.note("a read-back repeated over one query")
 		}
 	}
-	const algebra: Real<Model, Params, Refusal, never, never> = {
+	const algebra: Real<Model, OrderedParams, Refusal, never, never> = {
 		begin: (p, _before, after, verdict) =>
 			Effect.sync(() =>
 				settle(
 					catchCompileError(() => ChangeSet.empty(levelValues[p.level])),
 					after,
 					verdict,
-					undefined
+					undefined,
+					p.order
 				)
 			),
 		write: (p, before, after, verdict) =>
@@ -1601,7 +1645,7 @@ export const algebraOf = (c: Case<AlgebraFeature>): Real<Model, Params, Refusal,
 						for (const fact of facts) {
 							fact.n = 1001
 						}
-						return settle(attempt, after, verdict, writeRule(before, p))
+						return settle(attempt, after, verdict, writeRule(before, p), p.order)
 					}
 					case "query":
 						return settle(
@@ -1613,7 +1657,8 @@ export const algebraOf = (c: Case<AlgebraFeature>): Real<Model, Params, Refusal,
 							),
 							after,
 							verdict,
-							writeRule(before, p)
+							writeRule(before, p),
+							p.order
 						)
 				}
 			}),
@@ -1626,7 +1671,8 @@ export const algebraOf = (c: Case<AlgebraFeature>): Real<Model, Params, Refusal,
 					),
 					after,
 					verdict,
-					readRule(before, p)
+					readRule(before, p),
+					p.order
 				)
 			}),
 		bind: (p, before, after, verdict) =>
@@ -1635,7 +1681,8 @@ export const algebraOf = (c: Case<AlgebraFeature>): Real<Model, Params, Refusal,
 					catchCompileError(() => real(p.handle).bind(bindArgument(p.values))),
 					after,
 					verdict,
-					bindRule(before, p)
+					bindRule(before, p),
+					p.order
 				)
 			),
 		fork: (p, before, after, verdict) =>
@@ -1649,7 +1696,8 @@ export const algebraOf = (c: Case<AlgebraFeature>): Real<Model, Params, Refusal,
 					),
 					after,
 					verdict,
-					forkRule(handleOf(before, p.handle), p)
+					forkRule(handleOf(before, p.handle), p),
+					p.order
 				)
 			}),
 		union: (p, before, after, verdict) =>
@@ -1670,7 +1718,8 @@ export const algebraOf = (c: Case<AlgebraFeature>): Real<Model, Params, Refusal,
 					catchCompileError(() => ChangeSet.union(real(p.a), real(p.b))),
 					after,
 					verdict,
-					combineRule(before, p)
+					combineRule(before, p),
+					p.order
 				)
 			}),
 		sequence: (p, before, after, verdict) =>
@@ -1680,7 +1729,8 @@ export const algebraOf = (c: Case<AlgebraFeature>): Real<Model, Params, Refusal,
 					catchCompileError(() => ChangeSet.sequence(real(p.a), real(p.b))),
 					after,
 					verdict,
-					combineRule(before, p)
+					combineRule(before, p),
+					p.order
 				)
 			}),
 		fault: (p, _before, after, verdict) =>
@@ -1690,7 +1740,8 @@ export const algebraOf = (c: Case<AlgebraFeature>): Real<Model, Params, Refusal,
 					catchCompileError(() => faultCall(p.fault, real(p.handle))),
 					after,
 					verdict,
-					undefined
+					undefined,
+					p.order
 				)
 			})
 	}

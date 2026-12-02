@@ -18,11 +18,10 @@ import { Work } from "#test/support/fixtures/api/work.ts"
 import { Id } from "#test/support/ids.ts"
 import { buildRoot, buildSchema } from "#test/support/oracle/public/build.ts"
 import {
-	caseSketchGen,
+	caseGen,
 	type ProgramFeature,
 	programFeatures,
-	programForms,
-	resolveCase
+	programForms
 } from "#test/support/oracle/public/generate.ts"
 import { printCase } from "#test/support/oracle/public/print.ts"
 import { checkAuthored, checkedIn, checkOptions } from "#test/support/policy.ts"
@@ -31,13 +30,12 @@ import { named, sentForms, text } from "#test/unit/program/describe.fixtures.ts"
 
 /** DescribeQuery, queryFromDescription and lowerQuery rebuild every generated query read as the same Description, which lowers to the same statements. Its budget is its suite's before it was a property (test/unit/program/describe.test.ts at 4ca3036a): 300 runs and 300 steered cases. */
 export const describeQueryQueryFromDescriptionAndLowerQueryRebuildEveryGeneratedQueryReadAsTheSameDescriptionWhichLowersToTheSameStatements =
-	property.explore(caseSketchGen, {
+	property.explore(caseGen, {
 		needs: {},
 		budget: { floor: 75, steered: 300 },
 		situations: programForms satisfies ReadonlyArray<Reached<ProgramFeature>>,
-		check: (_, k: Case<ProgramFeature>) => (sketch) =>
+		check: (_, k: Case<ProgramFeature>) => (c) =>
 			Effect.sync(() => {
-				const c = k.draw(resolveCase(sketch))
 				const built = buildSchema(c.schema)
 				for (const read of c.reads) {
 					if (read.kind !== "query") {

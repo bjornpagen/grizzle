@@ -13,7 +13,7 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { codePoint, oneOf, string } from "@bjornpagen/testing/gen"
+import { codePoint, followed, type GenValue, oneOf, string } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { uuid } from "@bjornpagen/testing/values"
 import { Array as Arr, Effect, Option, Order } from "effect"
@@ -103,6 +103,54 @@ const zsetKills = [
 	}
 ] as const
 
+/** A relation's sequence of changes, as `sequences` draws it. */
+type Sequence = GenValue<typeof sequences>["relations"][number]
+
+/**
+ * Each stratum that changes a relation's sequence, in order: its index, its step, the states before and after it,
+ * their set difference, the facts it removes and adds back identical, and the facts its rows add and remove, each
+ * under each of its tags, added first, as its members write them before any order is drawn.
+ */
+const strataOf = (sequence: Sequence) => {
+	let before = setOf(sequence.start)
+	return Arr.flatMap([...sequence.steps.entries()], ([s, drawnStep]) => {
+		if (Option.isNone(drawnStep)) {
+			return []
+		}
+		const st = drawnStep.value
+		const after = setOf(st.after)
+		const d = stateDelta(before, after)
+		const restored = restoredOf(st, before, after)
+		const added = [...d.added.keys(), ...restored]
+		const removed = [...d.removed.keys(), ...restored]
+		const rows = [
+			...Arr.flatMap(added, (id) =>
+				Arr.map(tagsOf(st.added, id), (tag): ChangeRow => ({ identity: textsId(id), tag }))
+			),
+			...Arr.flatMap(removed, (id) =>
+				Arr.map(tagsOf(st.removed, id), (tag): ChangeRow => ({ identity: textsId(id), tag }))
+			)
+		]
+		const stratum = { s, st, before, after, d, restored, added, removed, rows }
+		before = after
+		return [stratum]
+	})
+}
+
+/**
+ * Sequences of per-stratum changes, then the order each stratum's rows arrive in, a whole shuffle of them, for each
+ * written relation in code point order and each stratum that changes it, in order.
+ */
+const shuffledSequences = followed(sequences, ({ written, relations }) => (source) => {
+	const distinct = [...new Set(written)]
+	return Arr.map(Arr.sort(distinct, byCodePoints), (relation) =>
+		Arr.map(
+			strataOf(defined(relations[distinct.indexOf(relation)], "a relation's sequence")),
+			({ rows }) => source.draw(shuffledAll(rows))
+		)
+	)
+})
+
 /**
  * A write's change summed as a Z-set equals the oracle's netting of deltas and counts for every sequence of per-stratum
  * changes.
@@ -111,7 +159,7 @@ const zsetKills = [
  * (test/unit/write/changeset/delta.test.ts:182 at 8cad5bce, its runs and its coverage's cases).
  */
 export const aWritesChangeSummedAsAZSetEqualsTheOraclesNettingOfDeltasAndCountsForEverySequenceOfPerStratumChanges =
-	property.explore(sequences, {
+	property.explore(shuffledSequences, {
 		needs: {},
 		budget: { floor: 250, steered: 200 },
 		situations: [
@@ -126,7 +174,7 @@ export const aWritesChangeSummedAsAZSetEqualsTheOraclesNettingOfDeltasAndCountsF
 		] satisfies ReadonlyArray<Reached<NettingFeature>>,
 		check:
 			(_, c: Case<NettingFeature>) =>
-			({ written, strata, relations }) =>
+			([{ written, strata, relations }, shuffles]) =>
 				Effect.sync(() => {
 					const distinct = [...new Set(written)]
 					if (distinct.length < written.length) {
@@ -138,21 +186,17 @@ export const aWritesChangeSummedAsAZSetEqualsTheOraclesNettingOfDeltasAndCountsF
 						c.note("names out of code unit order")
 					}
 					const mine = upTo(strata, () => new Map<StoredRelationName, ReadonlyArray<ChangeRow>>())
-					const expected = Arr.map(sorted, (relation) => {
+					const expected = Arr.map(sorted, (relation, r) => {
 						const sequence = defined(relations[distinct.indexOf(relation)], "a relation's sequence")
-						let before = setOf(sequence.start)
-						const start = before
+						const orders = defined(shuffles[r], "the orders the space draws of a relation's strata")
+						const start = setOf(sequence.start)
+						let before = start
 						const theirs: Array<AttributedChange> = []
 						const deltas = []
 						const changes: Array<ReadonlyArray<ChangeRow>> = []
-						for (const [s, drawnStep] of sequence.steps.entries()) {
-							if (Option.isNone(drawnStep)) {
-								continue
-							}
-							const st = drawnStep.value
-							const after = setOf(st.after)
-							const d = stateDelta(before, after)
-							const restored = restoredOf(st, before, after)
+						for (const [k, { s, st, after, d, restored, added, removed }] of strataOf(
+							sequence
+						).entries()) {
 							const pending = oracleNetStrata(deltas)
 							if (restored.length > 0) {
 								c.note("a fact a stratum removed and added back identical")
@@ -166,24 +210,7 @@ export const aWritesChangeSummedAsAZSetEqualsTheOraclesNettingOfDeltasAndCountsF
 							) {
 								c.note("a fact a later stratum's change cancels")
 							}
-							const added = [...d.added.keys(), ...restored]
-							const removed = [...d.removed.keys(), ...restored]
-							const rows: ReadonlyArray<ChangeRow> = c.draw(
-								shuffledAll([
-									...Arr.flatMap(added, (id) =>
-										Arr.map(tagsOf(st.added, id), (tag): ChangeRow => ({
-											identity: textsId(id),
-											tag
-										}))
-									),
-									...Arr.flatMap(removed, (id) =>
-										Arr.map(tagsOf(st.removed, id), (tag): ChangeRow => ({
-											identity: textsId(id),
-											tag
-										}))
-									)
-								])
-							)
+							const rows = defined(orders[k], "the order the space draws of a stratum's rows")
 							if (Arr.some(added, (id) => tagsOf(st.added, id).length > 1)) {
 								c.note("a fact two members of a stratum made present")
 							}

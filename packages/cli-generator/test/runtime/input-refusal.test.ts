@@ -12,10 +12,10 @@
  * planted value.
  */
 import { assert } from "@bjornpagen/testing/assert"
-import type { Reached } from "@bjornpagen/testing/features"
-import { int } from "@bjornpagen/testing/gen"
+import type { Reached, Pending } from "@bjornpagen/testing/features"
+import { followed, int, steered } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Effect } from "effect"
+import { Effect, Option } from "effect"
 import {
 	FEATURES,
 	faultFeatures,
@@ -27,50 +27,57 @@ import {
 } from "#test/runtime/input-refusal.fixtures.ts"
 
 /**
- * A refused body names where it fails and the keyword it breaks, and none of its values. Its budget is the count its
- * suite stated before the conversion: 40 independent cases, and up to 40 steered while a situation is unreached.
+ * A refused body names where it fails and the keyword it breaks, and none of its values, its list holding one to three
+ * items, drawn after its fault. Its budget is the count its suite stated before the conversion: 40 independent cases,
+ * and up to 40 steered while a situation is unreached.
  */
-export const bodyRefusal = property.explore(faults, {
-	needs: {},
-	situations: FEATURES satisfies ReadonlyArray<Reached<RefusalFeature>>,
-	check: (_, c: Case<RefusalFeature>) => (fault) =>
-		Effect.gen(function* () {
-			const items = c.draw(int(1, 3))
-			const { path, expectation, pointer } = plantedAt(fault)
-			c.noteAll(faultFeatures(fault, path))
-			const refused = yield* refusalOf(fault, items)
-			assert.deepEqual(
-				{ message: refused.message, quotesAValue: quotesAValue(refused.message) },
-				{
-					message: `--body: the request body does not match its schema at ${pointer}: ${expectation}`,
-					quotesAValue: false
-				}
-			)
-		}),
-	oracle: {
-		kind: "specification",
-		name: "the planted fault's RFC 6901 pointer and the keyword it breaks, and no planted value in the message"
-	},
-	kept: [],
-	budget: { floor: 10, steered: 40 },
-	kills: [
-		{
-			file: "packages/cli-generator/src/runtime-src/runtime/read.ts",
-			original: '\t\t\t\t? [{ path: [name], refusal: { _tag: "AdditionalProperties" } }]',
-			replacement: "\t\t\t\t? []",
-			why: "A closed object's reader passes a member no property declares, so the body is sent with it; the property fails."
+export const bodyRefusal = property.explore(
+	steered((steering: Option.Option<Pending<RefusalFeature>>) =>
+		followed(faults.under(steering), () => int(1, 3))
+	),
+	{
+		needs: {},
+		situations: FEATURES satisfies ReadonlyArray<Reached<RefusalFeature>>,
+		check:
+			(_, c: Case<RefusalFeature>) =>
+			([fault, items]) =>
+				Effect.gen(function* () {
+					const { path, expectation, pointer } = plantedAt(fault)
+					c.noteAll(faultFeatures(fault, path))
+					const refused = yield* refusalOf(fault, items)
+					assert.deepEqual(
+						{ message: refused.message, quotesAValue: quotesAValue(refused.message) },
+						{
+							message: `--body: the request body does not match its schema at ${pointer}: ${expectation}`,
+							quotesAValue: false
+						}
+					)
+				}),
+		oracle: {
+			kind: "specification",
+			name: "the planted fault's RFC 6901 pointer and the keyword it breaks, and no planted value in the message"
 		},
-		{
-			file: "packages/cli-generator/src/runtime-src/runtime/input.ts",
-			original: '\t\tcase "Required":\n\t\t\treturn "a required member is missing (required)"',
-			replacement: '\t\tcase "Required":\n\t\t\treturn "a required member is missing"',
-			why: "A missing member's message no longer names the keyword it breaks; the property fails."
-		},
-		{
-			file: "packages/cli-generator/src/runtime-src/runtime/input.ts",
-			original: "(step) => JsonPointer.escapeToken(String(step))",
-			replacement: "(step) => String(step)",
-			why: "The refusal's pointer leaves `/` and `~` in a member's name unescaped, so a name holding them points elsewhere; the property fails."
-		}
-	]
-})
+		kept: [],
+		budget: { floor: 10, steered: 40 },
+		kills: [
+			{
+				file: "packages/cli-generator/src/runtime-src/runtime/read.ts",
+				original: '\t\t\t\t? [{ path: [name], refusal: { _tag: "AdditionalProperties" } }]',
+				replacement: "\t\t\t\t? []",
+				why: "A closed object's reader passes a member no property declares, so the body is sent with it; the property fails."
+			},
+			{
+				file: "packages/cli-generator/src/runtime-src/runtime/input.ts",
+				original: '\t\tcase "Required":\n\t\t\treturn "a required member is missing (required)"',
+				replacement: '\t\tcase "Required":\n\t\t\treturn "a required member is missing"',
+				why: "A missing member's message no longer names the keyword it breaks; the property fails."
+			},
+			{
+				file: "packages/cli-generator/src/runtime-src/runtime/input.ts",
+				original: "(step) => JsonPointer.escapeToken(String(step))",
+				replacement: "(step) => String(step)",
+				why: "The refusal's pointer leaves `/` and `~` in a member's name unescaped, so a name holding them points elsewhere; the property fails."
+			}
+		]
+	}
+)

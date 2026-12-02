@@ -1,6 +1,7 @@
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import type { Pending as Unreached, Reached, Situations } from "@bjornpagen/testing/features"
 import {
+	array,
 	element,
 	type Gen,
 	int,
@@ -17,6 +18,7 @@ import {
 	type Property,
 	property
 } from "@bjornpagen/testing/property"
+import { type Chooser, recording } from "@bjornpagen/testing/source"
 import { Array as Arr, Effect, Option, Predicate, Record, type Scope, String as Str } from "effect"
 import { type AmbientSession, ambientFeatures, ambientSessionGen } from "#test/support/ambient.ts"
 import { isImmediate, relationOf, sameValue, valueText } from "#test/support/laws/model.ts"
@@ -617,10 +619,10 @@ export const docsAtBoundRealities = (base: BaseSpec, host: HostSchema): Gen<Host
 /**
  * A program case: an installation and the ambient session its owner sessions start under
  * (test/support/ambient.ts), the case's swarm weights (its kinds the suite's focus), the weights of its lead's draws,
- * what its steering left pending, resolved as it was drawn (PendingFeatures), and how many actions its program runs
- * after them. The property draws the rest from the case's own tape (`Case.draw`): the reality once the installation's
- * names exist, and each action from the model's state as the program reaches it, so every draw replays and shrinks
- * with the case.
+ * what its steering left pending, resolved as it was drawn (PendingFeatures), its count of steps after its lead, and
+ * the decisions of its run (RunDecisions), which its run makes its draws by (decidedDraw): the reality once the
+ * installation's names exist, then each action from the model's state as the program reaches it, which only the run
+ * knows.
  */
 export interface ProgramCase {
 	readonly install: InstallSpec
@@ -631,10 +633,60 @@ export interface ProgramCase {
 	readonly led: boolean
 	readonly pending: PendingFeatures
 	readonly steps: number
+	readonly decisions: RunDecisions
 }
 
-/** How a case draws past its sketch: from its own tape (`Case.draw`), so the draw replays and shrinks with the case. */
-export type CaseDraw = Case<WorldFeature>["draw"]
+/** A draw a case's run makes past its space: of a generator, by the case's run decisions (decidedDraw). */
+export type CaseDraw = <A>(generator: Gen<A>) => A
+
+/**
+ * The decisions of a case's run, drawn in its space after the rest of it, each a whole number: the run's draws are
+ * made by them in turn (decidedChooser), so they shrink, mutate and replay with the case.
+ */
+export type RunDecisions = ReadonlyArray<number>
+
+/**
+ * How many decisions a case's run makes by its space, at most, for each draw it makes (its reality, and each action of
+ * its program): every decision past them is its simplest.
+ * @limitKind derived
+ * @owner the worlds drive's space
+ * @unit decisions of a run's draws, each one of a draw's generator's choices
+ * @scope each draw of a case's run, the reality and each action
+ * @derivation the six kept cases of privileges.test.ts, isolation-writes.test.ts and education.test.ts make 14 to 100
+ *   decisions over their runs, at most 17 a draw on average (privileges' third: 67 over its reality and 3 actions);
+ *   twice that leaves room for a draw larger than the average without a cut
+ */
+const DECISIONS_PER_DRAW = 32
+
+/** The decisions of a run of `draws` draws (RunDecisions): DECISIONS_PER_DRAW each, every one a 31-bit whole number. */
+export const runDecisionsGen = (draws: number): Gen<RunDecisions> =>
+	array(int(0, 2 ** 31 - 1), { min: draws * DECISIONS_PER_DRAW, max: draws * DECISIONS_PER_DRAW })
+
+/**
+ * A chooser over a run's decisions, in order: a decision within the range its draw asks for is its value, one past it
+ * wraps into it, and every decision past them is its draw's simplest; so a decision drawn whole is its draw's value
+ * uniformly, and a shrunk one, lowered toward 0, is its draw's least.
+ */
+const decidedChooser = (decisions: RunDecisions): Chooser => ({
+	exhausted: () => false,
+	draw: (lo, hi, at) => {
+		const decision = decisions[at]
+		if (decision === undefined) {
+			return lo
+		}
+		return decision >= lo && decision <= hi ? decision : lo + (decision % (hi - lo + 1))
+	}
+})
+
+/**
+ * The draws of a case's run that its space cannot make, being of what only the run knows (a reality over the names its
+ * realization gives, an action in the state the system's answers led the model to): made in turn, on one recording,
+ * by the decisions its space drew (decidedChooser).
+ */
+export const decidedDraw = (decisions: RunDecisions): CaseDraw => {
+	const drawn = recording(decidedChooser(decisions))
+	return (generator) => generator(drawn.source)
+}
 
 /**
  * What a case's steering left pending, resolved by the generator that drew it (pendingOf) and kept in its sketch, so a
@@ -845,7 +897,9 @@ const worldDraws = (spec: Pick<ProgramSuite, "focus" | "required" | "lead">): Dr
 /**
  * The program cases of a suite's installations and draws, each running up to `maxSteps` actions after its lead, with
  * what the steering it is drawn under leaves pending of the suite's requirements `required` resolved into its sketch
- * (pendingOf): its lead and its aims read that alone, so the case a kept or replayed sketch runs is the one drawn.
+ * (pendingOf): its lead and its aims read that alone, so the case a kept or replayed sketch runs is the one drawn. Its
+ * run's decisions come last (runDecisionsGen), for its reality and for each move of its lead (programLead) and each
+ * action after them.
  */
 export const programDraw = <F extends string>(
 	installs: Gen<InstallSpec>,
@@ -853,15 +907,26 @@ export const programDraw = <F extends string>(
 	maxSteps: number,
 	required: ReadonlyArray<Reached<F | WorldFeature>>
 ): Steered<ProgramCase, F | WorldFeature> =>
-	steeredSpace((steering) => (source) => ({
-		install: source.draw(installs),
-		ambient: source.draw(ambientSessionGen),
-		weights: { ...source.draw(weightsGen), ...draws },
-		steps: source.draw(int(1, maxSteps)),
-		led: source.draw(int(0, 3)) > 0,
-		pending: pendingOf<F>(steering, required),
-		lead
-	}))
+	steeredSpace((steering) => (source) => {
+		const install = source.draw(installs)
+		const ambient = source.draw(ambientSessionGen)
+		const weights = { ...source.draw(weightsGen), ...draws }
+		const steps = source.draw(int(1, maxSteps))
+		const led = source.draw(int(0, 3)) > 0
+		const pending = pendingOf<F>(steering, required)
+		const actions =
+			programLead({ weights, install, lead, led }, pendingIn<F>(pending, required)).length + steps
+		return {
+			install,
+			ambient,
+			weights,
+			led,
+			pending,
+			lead,
+			steps,
+			decisions: source.draw(runDecisionsGen(actions + 1))
+		}
+	})
 
 /** The features of a required situation: its feature, or both of a pair. */
 export const featuresOfSituation = <F extends string>(
@@ -876,7 +941,7 @@ export interface Staged {
 }
 
 /**
- * Brings a realized world to a drawn reality: the reality is drawn from the case's tape, among the suite's realities
+ * Brings a realized world to a drawn reality: the reality is drawn by `draw` (decidedDraw), among the suite's realities
  * over the host schema the installation's names give, the world reset to it (every session closed, the facts
  * replaced), and the model's initial state over those names checked against the real system.
  * The caller's scope is the case's: every direct writer the case begins ends with it (RealWorld.reset).
@@ -897,7 +962,7 @@ export const stage = (
 	})
 
 /**
- * An action drawn from a case's tape in the state its program reached, under the weights of the draw: the generators
+ * An action drawn by `draw` (decidedDraw) in the state its program reached, under the weights of the draw: the generators
  * draw only actions a program may go on with there (`drivable`), and the driver refuses any other as their defect.
  */
 export const drawAction = (draw: CaseDraw, state: ModelState, weights: Weights): Action =>
@@ -1241,7 +1306,7 @@ export type LeadMove =
 	| { readonly kind: "taken"; readonly action: Action }
 	| { readonly kind: "drawn"; readonly weights: Weights }
 
-/** The action a lead's move performs in a state: the one it took, or one drawn from the case's tape. */
+/** The action a lead's move performs in a state: the one it took, or one drawn by `draw` (decidedDraw). */
 export const moveAction = (draw: CaseDraw, state: ModelState, move: LeadMove): Action => {
 	switch (move.kind) {
 		case "taken":
@@ -1253,7 +1318,7 @@ export const moveAction = (draw: CaseDraw, state: ModelState, move: LeadMove): A
 
 /**
  * The moves of a led inductive case past its planned state, while a required feature is pending (PendingFeatures)
- * where the case was drawn steered and always where it was not: a lead drawn from its tape (`draw`) evenly among the
+ * where the case was drawn steered and always where it was not: a lead drawn by `draw` (decidedDraw) evenly among the
  * leads; its first move drawn evenly among the actions of its kind the box offers in the planned state (offeredOf), or
  * under the weights the lead aims it with; and its later moves steered toward what is pending (steered). None where
  * nothing is pending or the box offers an offered lead's kind nothing. The case's one action aims at the required
@@ -1331,19 +1396,22 @@ interface Progress {
 }
 
 /** A program case's lead draws (Lead), under what its steering left pending (Pending). */
-const programLead = (pc: ProgramCase, pending: Pending): ReadonlyArray<Weights> =>
-	pc.lead(pc.weights, pc.install, { led: pc.led, pending })
+const programLead = (
+	pc: Pick<ProgramCase, "lead" | "weights" | "install" | "led">,
+	pending: Pending
+): ReadonlyArray<Weights> => pc.lead(pc.weights, pc.install, { led: pc.led, pending })
 
 /**
  * Runs a case's program on its staged world: its lead's draws, each under its own weights, then `pc.steps` actions
- * under the case's; each drawn from the case's tape in the state the model is in after the one before (drawAction),
- * performed by the driver (runStep) and held to the suite's own rule. Its lead and its aims read what its steering left
- * pending (`pc.pending`) as resolved of the suite's requirements `required`, the ones it was drawn under
- * (programDraw). Returns the last state.
+ * under the case's; each drawn by `draw` (the case's run decisions, decidedDraw) in the state the model is in after the
+ * one before (drawAction), performed by the driver (runStep) and held to the suite's own rule.
+ * Its lead and its aims read what its steering left pending (`pc.pending`) as resolved of the suite's requirements
+ * `required`, the ones it was drawn under (programDraw). Returns the last state.
  */
 export const driveProgram = <F extends string>(
 	staged: Staged,
 	pc: ProgramCase,
+	draw: CaseDraw,
 	c: Case<F | WorldFeature>,
 	required: ReadonlyArray<Reached<F | WorldFeature>>,
 	check: StepCheck
@@ -1359,7 +1427,7 @@ export const driveProgram = <F extends string>(
 					Effect.gen(function* () {
 						const led = lead[index]
 						const action = drawAction(
-							c.draw,
+							draw,
 							at.state,
 							steered(led ?? pc.weights, pending, at.reached)
 						)
@@ -1506,8 +1574,9 @@ export const programProperty = (spec: ProgramSuite): Property =>
 						const { substrate } = yield* own
 						const world = yield* ownWorld(substrate, pc)
 						noteNaming(pc, c)
-						const staged = yield* stage(world, pc.install, c.draw, spec.realities)
-						yield* driveProgram(staged, pc, c, spec.required, spec.check)
+						const draw = decidedDraw(pc.decisions)
+						const staged = yield* stage(world, pc.install, draw, spec.realities)
+						yield* driveProgram(staged, pc, draw, c, spec.required, spec.check)
 					})
 				),
 		oracle: {

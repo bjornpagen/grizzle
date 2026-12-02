@@ -73,7 +73,7 @@ export const theCheckersParameterMemberAndBoundRulesGiveEveryGeneratedReadsCheck
 		budget: { floor: 50 },
 		check: (_, k: Case<DeclaredFeature>) => (sketch) =>
 			Effect.sync(() => {
-				const c = programCaseOf(sketch, k.draw)
+				const c = programCaseOf(sketch)
 				const built = buildSchema(c.schema)
 				for (const read of c.reads) {
 					if (read.kind !== "query") {

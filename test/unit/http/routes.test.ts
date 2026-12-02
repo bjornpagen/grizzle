@@ -28,7 +28,7 @@
  * reads each of its queries whole (served-login.ts unpaged), and a witness whose turn aims at a paged member draws a
  * case every read of which is ordered (oracle/public/generate.ts orderedCaseSketchGen), its login's first role reading
  * each of them paged (served-login.ts pagedLoginGen), and after its drawn probes it calls a paged member's route,
- * naming the route's wire, with a bearer token (routes.fixtures.ts pagedProbesGen), so a paged route is reached through
+ * naming the route's wire, with a bearer token (routes.fixtures.ts probesOf), so a paged route is reached through
  * the aim by construction, never left to the tape. A call whose body is no JSON passes every check before the body's:
  * it names its route's wire, and it holds a bearer token or its role reads no context, which a drawn call of a route
  * does one time in nine, or two where its role reads none; a witness whose turn aims at it calls, after its drawn probes, any route, naming its wire, with
@@ -44,31 +44,21 @@ import { served } from "#adapter/served/served.ts"
 import type { AnyLogin } from "#compiler/public/schema.ts"
 import { httpHandler, httpRoutes } from "#http/index.ts"
 import { offlineDecoders, servedSourcedLayer } from "#test/support/live-layer.ts"
-import { resolveCase } from "#test/support/oracle/public/generate.ts"
 import { printCase } from "#test/support/oracle/public/print.ts"
 import { clusterPool } from "#test/support/pg.ts"
 import { offlineConnection } from "#test/support/pg/cli/support.ts"
-import {
-	compiledLogin,
-	drawnLogin,
-	drawnSchema,
-	liveLoginGen,
-	loginGen,
-	pagedLoginGen,
-	unpaged
-} from "#test/support/served-login.ts"
+import { compiledLogin, drawnLogin } from "#test/support/served-login.ts"
 import {
 	answered,
+	caseGen,
 	type Feature,
 	fileRoutes,
-	heartbeatGen,
 	noBearer,
 	noJson,
 	pagedRoute,
 	probeRequest,
-	probingProbesGen,
-	refusedAs,
-	sketchGen
+	probesOf,
+	refusedAs
 } from "#test/support/unit/http/routes.fixtures.ts"
 import { withLayer } from "#test/support/with-layer.ts"
 import { testVerify } from "#test/support/worlds.ts"
@@ -88,10 +78,10 @@ import { testVerify } from "#test/support/worlds.ts"
  */
 export const anHTTPHandlersRoutesAreExactlyTheServedMembersAndEveryRequestIsAnsweredAsOneStreamOfEvents =
 	property.explore(
-		steeredAtList(sketchGen("drawn"), [
-			[noBearer, sketchGen("no bearer")],
-			[pagedRoute, sketchGen("paged")],
-			[noJson, sketchGen("no JSON")]
+		steeredAtList(caseGen("drawn"), [
+			[noBearer, caseGen("no bearer")],
+			[pagedRoute, caseGen("paged")],
+			[noJson, caseGen("no JSON")]
 		]),
 		{
 			needs: {},
@@ -112,16 +102,8 @@ export const anHTTPHandlersRoutesAreExactlyTheServedMembersAndEveryRequestIsAnsw
 			] satisfies ReadonlyArray<Reached<Feature>>,
 			check:
 				(_, notes: Case<Feature>) =>
-				([sketch, level, probing]) =>
+				({ schema, level, probing, shapes, planned, heartbeatMs }) =>
 					Effect.gen(function* () {
-						const schema = drawnSchema(notes.draw(resolveCase(sketch)), level)
-						const shapes =
-							probing === "paged"
-								? notes.draw(pagedLoginGen(schema))
-								: Arr.map(
-										notes.draw((probing === "no bearer" ? liveLoginGen : loginGen)(schema)),
-										unpaged
-									)
 						const compiled = yield* Effect.result(
 							compiledLogin(drawnLogin(schema, shapes), schema.laws.codes)
 						)
@@ -144,12 +126,9 @@ export const anHTTPHandlersRoutesAreExactlyTheServedMembersAndEveryRequestIsAnsw
 						if (!Arr.isReadonlyArrayNonEmpty(routes)) {
 							return
 						}
-						const probes = notes.draw(probingProbesGen(probing, routes))
+						const probes = probesOf(probing, planned, routes)
 						yield* Effect.gen(function* () {
-							const handler = yield* httpHandler({
-								logins: [login],
-								heartbeatMs: notes.draw(heartbeatGen)
-							})
+							const handler = yield* httpHandler({ logins: [login], heartbeatMs })
 							for (const probe of probes) {
 								const { request, expected } = probeRequest(routes, lines, probe, notes.note)
 								const { response, read } = yield* answered(handler, request)

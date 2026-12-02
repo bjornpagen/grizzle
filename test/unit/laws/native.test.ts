@@ -101,7 +101,8 @@ import {
 	type RuleFeature,
 	type RangeEntry,
 	type RangeFeature,
-	VERDICTS
+	VERDICTS,
+	withPut
 } from "#test/unit/laws/native.fixtures.ts"
 
 /** The module the explored properties' witnesses are read from, test/unit/witnesses/write.child.ts's output. */
@@ -169,49 +170,52 @@ export const theNativeConstraintsGrizzleInstallsAcceptEveryStateOfARulesBoxExact
  *   steered cases as there are situations
  */
 export const theNativeConstraintsGrizzleInstallsAcceptADrawnSchemasStatesExactlyWhenItsLawsHoldOverSelectionsOfTheWholePredicateLanguagePutsIncluded =
-	property.explore(witnessed(exploredGen, exploredSituations, exploredWitnesses, witnessesModule), {
-		needs: {},
-		budget: { floor: 250, steered: exploredSituations.length },
-		situations: exploredSituations,
-		check: (_, c: Case<ExploredFeature>) => (e) => judgeExplored(e, c),
-		oracle: HOST_ORACLE,
-		kept: [
-			{
-				token: ReplayToken(
-					"test/unit/laws/native.test.ts#theNativeConstraintsGrizzleInstallsAcceptADrawnSchemasStatesExactlyWhenItsLawsHoldOverSelectionsOfTheWholePredicateLanguagePutsIncluded:-:0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0"
-				),
-				reason:
-					"Item keyed over (owner, code) beside a key over (owner, code) of its facts where code = 0, which the first implies, so the second places no UNIQUE (laws/model/plan.ts impliedKeysOf); two Items of owner 9 and code 0 broke both, and the one UNIQUE refusing them held only the first's law, so the selected key's law had no constraint refusing the state (census X8, GREEN2's suite at 0ac7bde7)",
-				since: "2026-12-01"
-			}
-		],
-		kills: [
-			{
-				file: "packages/engine/src/laws/model/model.ts",
-				original: "\t\t\t).laws.push(implied)\n",
-				replacement: "\t\t\t)\n",
-				why: "A key over a selected side another key implies places no object and joins none (laws/model/model.ts), so its law has no constraint: a state breaking it is refused only under the implying key's law; the explored schemas and the pairs fail."
-			},
-			{
-				file: "packages/engine/src/laws/model/plan.ts",
-				original: '\tterm.kind === "field" && selection.conjuncts.length === 0',
-				replacement: '\tterm.kind === "field"',
-				why: "A selected side's field term lowers to its field (laws/model/plan.ts termColumn), so its law holds over every fact; the box, the explored schemas, the range box and the pairs fail."
-			},
-			{
-				file: "packages/engine/src/laws/model/model.ts",
-				original: "\t\treturn from === to || (own !== undefined && own === cycleOf.get(to))",
-				replacement: "\t\treturn from === to",
-				why: "A foreign key on a cycle of the references is installed immediate (laws/model/model.ts onCycleOf finds only a self-reference on a cycle), so a lawful transaction is refused at its statement; the box and the explored schemas fail."
-			},
-			{
-				file: "packages/engine/src/scalar/natural.ts",
-				original: '\t\tguard: [{ kind: "compare", op: "gt", left: x, right: integer(0n) }],',
-				replacement: '\t\tguard: [{ kind: "compare", op: "ge", left: x, right: integer(0n) }],',
-				why: "pred(x) is guarded by x >= 0 (scalar/natural.ts predTerm), so pred(0) is −1 where it is NULL; the fin box and the fin programs fail, the closure refusing slot 0, as do the box, the explored schemas, grizzle's own families and the pairs."
-			}
-		]
-	})
+	property.explore(
+		withPut(witnessed(exploredGen, exploredSituations, exploredWitnesses, witnessesModule)),
+		{
+			needs: {},
+			budget: { floor: 250, steered: exploredSituations.length },
+			situations: exploredSituations,
+			check: (_, c: Case<ExploredFeature>) => (e) => judgeExplored(e, c),
+			oracle: HOST_ORACLE,
+			kept: [
+				{
+					token: ReplayToken(
+						"test/unit/laws/native.test.ts#theNativeConstraintsGrizzleInstallsAcceptADrawnSchemasStatesExactlyWhenItsLawsHoldOverSelectionsOfTheWholePredicateLanguagePutsIncluded:-:0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0"
+					),
+					reason:
+						"Item keyed over (owner, code) beside a key over (owner, code) of its facts where code = 0, which the first implies, so the second places no UNIQUE (laws/model/plan.ts impliedKeysOf); two Items of owner 9 and code 0 broke both, and the one UNIQUE refusing them held only the first's law, so the selected key's law had no constraint refusing the state (census X8, GREEN2's suite at 0ac7bde7)",
+					since: "2026-12-01"
+				}
+			],
+			kills: [
+				{
+					file: "packages/engine/src/laws/model/model.ts",
+					original: "\t\t\t).laws.push(implied)\n",
+					replacement: "\t\t\t)\n",
+					why: "A key over a selected side another key implies places no object and joins none (laws/model/model.ts), so its law has no constraint: a state breaking it is refused only under the implying key's law; the explored schemas and the pairs fail."
+				},
+				{
+					file: "packages/engine/src/laws/model/plan.ts",
+					original: '\tterm.kind === "field" && selection.conjuncts.length === 0',
+					replacement: '\tterm.kind === "field"',
+					why: "A selected side's field term lowers to its field (laws/model/plan.ts termColumn), so its law holds over every fact; the box, the explored schemas, the range box and the pairs fail."
+				},
+				{
+					file: "packages/engine/src/laws/model/model.ts",
+					original: "\t\treturn from === to || (own !== undefined && own === cycleOf.get(to))",
+					replacement: "\t\treturn from === to",
+					why: "A foreign key on a cycle of the references is installed immediate (laws/model/model.ts onCycleOf finds only a self-reference on a cycle), so a lawful transaction is refused at its statement; the box and the explored schemas fail."
+				},
+				{
+					file: "packages/engine/src/scalar/natural.ts",
+					original: '\t\tguard: [{ kind: "compare", op: "gt", left: x, right: integer(0n) }],',
+					replacement: '\t\tguard: [{ kind: "compare", op: "ge", left: x, right: integer(0n) }],',
+					why: "pred(x) is guarded by x >= 0 (scalar/natural.ts predTerm), so pred(0) is −1 where it is NULL; the fin box and the fin programs fail, the closure refusing slot 0, as do the box, the explored schemas, grizzle's own families and the pairs."
+				}
+			]
+		}
+	)
 
 /** The native constraints grizzle installs hold the fin lemma's laws exactly as the family theorem's constraints, over every state of one owner's first four slots. */
 export const theNativeConstraintsGrizzleInstallsHoldTheFinLemmasLawsExactlyAsTheFamilyTheoremsConstraintsOverEveryStateOfOneOwnersFirstFourSlots =

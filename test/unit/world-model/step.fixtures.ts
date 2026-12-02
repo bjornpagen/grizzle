@@ -7,16 +7,18 @@ import { sameValues } from "#test/support/laws/model.ts"
 import { asDrafted, compile } from "#test/support/migrate/kit.ts"
 import { baseBuild } from "#test/support/worlds/execute/build.ts"
 import { installedNames } from "#test/support/worlds/execute/names.ts"
+import { actionGen } from "#test/support/worlds/generate/action.ts"
 import { knownNonEmpty, sameDomain } from "#test/support/worlds/generate/domain.ts"
 import { installGen } from "#test/support/worlds/generate/install.ts"
 import { realityGen } from "#test/support/worlds/generate/reality.ts"
-import { actionKinds, type Weights, weightsGen } from "#test/support/worlds/generate/weights.ts"
+import { actionKinds, weightsGen } from "#test/support/worlds/generate/weights.ts"
 import { takenIdentity } from "#test/support/worlds/invalid/migrations.ts"
 import { docsBase, docsInstall, docsWorlds } from "#test/support/worlds/model/bases/docs.ts"
 import { hostSchemaOf } from "#test/support/worlds/model/host.ts"
 import { type FolderFile } from "#test/support/worlds/model/session/migrate.ts"
-import { observedNext } from "#test/support/worlds/model/step.ts"
+import { initialState, observedNext, settle, step } from "#test/support/worlds/model/step.ts"
 import {
+	type Action,
 	type ActionKind,
 	type ActionOutcome,
 	type BaseSpec,
@@ -112,16 +114,35 @@ export const checkReadBacksAsKeyedSets = (
 	return sites.length > 0
 }
 
-/** A walk's start: a reality of the docs base, and the swarm weights its actions are drawn under. */
-interface Walk {
-	readonly reality: HostState
-	readonly weights: Weights
+/** One step of a walk: the action drawn at its state, and every branch `step` allows it, settled. */
+interface WalkStep {
+	readonly action: Action
+	readonly branches: Arr.NonEmptyReadonlyArray<Branch>
 }
 
-export const walkGen: Gen<Walk> = (source) => ({
-	reality: source.draw(realityGen(docsBase, host)),
-	weights: source.draw(weightsGen)
-})
+/**
+ * A walk: a reality of the docs base, and its `depth` steps from the initial state over that reality, each action drawn
+ * under the walk's swarm weights and continued along a drawn one of its branches.
+ */
+interface Walk {
+	readonly reality: HostState
+	readonly steps: ReadonlyArray<WalkStep>
+}
+
+/** A walk: its reality, its weights, then at each step its action and the branch it continues along, in that order. */
+export const walkGen: Gen<Walk> = (source) => {
+	const reality = source.draw(realityGen(docsBase, host))
+	const weights = source.draw(weightsGen)
+	const steps: Array<WalkStep> = []
+	let state = initialState(docsInstall, names, reality)
+	for (let i = 0; i < depth; i++) {
+		const action = source.draw(actionGen(state, weights))
+		const branches = Arr.map(step(state, action), (s) => settle(s, installedNames))
+		steps.push({ action, branches })
+		state = source.draw(element(branches)).next
+	}
+	return { reality, steps }
+}
 
 /**
  * The laws a migration may add to a base, each one PostgreSQL enforces itself: a key over a field outside a one-field

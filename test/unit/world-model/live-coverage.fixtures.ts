@@ -1,7 +1,7 @@
 /** What the properties of live-coverage.test.ts read: its spaces, models and helpers. */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { boolean, element } from "@bjornpagen/testing/gen"
+import { boolean, element, followed, type Gen } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Record as Rec } from "effect"
 import { compileServed } from "#adapter/public/compile.ts"
@@ -23,6 +23,7 @@ import { jsonOf } from "#test/support/chunked.ts"
 import { repoRoot } from "#test/support/files.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { offlineOwner } from "#test/support/pg/cli/support.ts"
+import { docsInstalls } from "#test/support/worlds/drive/suite.ts"
 import {
 	buildWorlds,
 	type BuiltRole,
@@ -68,16 +69,73 @@ const routedRead = (
 	})
 }
 
+/** A field a role relation's read is routed by, and the carrier of its domain a parameter carries (session.ts rowField). */
+interface Route {
+	readonly field: string
+	readonly carrier: unknown
+}
+
+/** Whether each relation a role holds, in its entries' order, has its read routed, and by which field. */
+type RoleRouting = ReadonlyArray<Option.Option<Route>>
+
+/**
+ * Whether each login of an installation, in its order, routes each of its roles' relation reads, in its roles' order,
+ * and by which field.
+ */
+type Routing = ReadonlyArray<ReadonlyArray<RoleRouting>>
+
+/** The role of the installation named `name`. */
+const roleNamed = (install: InstallSpec, name: string): RoleSpec =>
+	defined(
+		Arr.findFirst(install.roles, (r) => r.name === name).pipe(Option.getOrUndefined),
+		`the role ${name} of the installation`
+	)
+
+/**
+ * For each relation `role` holds, whether its read is routed: where a field of a domain a parameter carries is among
+ * those its entry reads (session.ts rowField), drawn, and if so the field, drawn.
+ */
+const roleRoutingGen =
+	(install: InstallSpec, role: RoleSpec): Gen<RoleRouting> =>
+	(source) =>
+		Arr.map(Rec.keys(role.entries), (relation) => {
+			const routable = Arr.flatMap(
+				Option.getOrElse(entryFields(install.base, role, relation), () => []),
+				(f) =>
+					Option.match(rowField(f.domain), {
+						onNone: () => [],
+						onSome: (carrier): ReadonlyArray<Route> => [{ field: f.field, carrier }]
+					})
+			)
+			return Arr.isReadonlyArrayNonEmpty(routable) && source.draw(boolean)
+				? Option.some(source.draw(element(routable)))
+				: Option.none()
+		})
+
+/**
+ * An installation of the worlds suites' documents bases (drive/suite.ts docsInstalls), then, for each of its logins'
+ * roles in order, which of its relation reads are routed and by which field (roleRoutingGen).
+ */
+export const coverageSpace = followed(
+	docsInstalls,
+	(install): Gen<Routing> =>
+		(source) =>
+			Arr.map(install.logins, (spec) =>
+				Arr.map(spec.roles, (name) =>
+					source.draw(roleRoutingGen(install, roleNamed(install, name)))
+				)
+			)
+)
+
 /**
  * The programs of a role's workload, its `place`th among its login's: for every relation it holds, the executor's read of
- * it, and, where the case draws it, that read routed by a field of a domain a parameter carries (session.ts rowField).
+ * it, and, where `routing` routes it, that read routed by its field.
  */
 const roleProgramsOf = (
-	install: InstallSpec,
 	built: BuiltWorlds,
 	role: RoleSpec,
 	place: number,
-	c: Case<Feature>
+	routing: RoleRouting
 ): Effect.Effect<Readonly<Record<string, QueryValue>>> =>
 	Effect.gen(function* () {
 		const value = defined(built.roles[role.name], `the role ${role.name} as built`)
@@ -85,21 +143,13 @@ const roleProgramsOf = (
 		const programs: Record<string, QueryValue> = {}
 		for (const [i, relation] of Rec.keys(role.entries).entries()) {
 			programs[`r${place}read${i}`] = yield* Effect.orDie(readProgramOf(session, relation))
-			const routable = Arr.flatMap(
-				Option.getOrElse(entryFields(install.base, role, relation), () => []),
-				(f) =>
-					Option.match(rowField(f.domain), {
-						onNone: () => [],
-						onSome: (carrier) => [{ field: f.field, carrier }]
-					})
-			)
-			if (Arr.isReadonlyArrayNonEmpty(routable) && c.draw(boolean)) {
-				const routed = c.draw(element(routable))
+			const routed = routing[i] ?? Option.none()
+			if (Option.isSome(routed)) {
 				programs[`r${place}routed${i}`] = routedRead(
 					session,
 					relation,
-					routed.field,
-					routed.carrier
+					routed.value.field,
+					routed.value.carrier
 				)
 			}
 		}
@@ -111,7 +161,7 @@ const loginWithReads = (
 	install: InstallSpec,
 	built: BuiltWorlds,
 	spec: LoginSpec,
-	c: Case<Feature>
+	routing: ReadonlyArray<RoleRouting>
 ) =>
 	Effect.gen(function* () {
 		const members = yield* Effect.forEach(spec.roles, (name) =>
@@ -120,14 +170,10 @@ const loginWithReads = (
 		const workloads = yield* Effect.forEach(members, (value: BuiltRole, place) =>
 			Effect.map(
 				roleProgramsOf(
-					install,
 					built,
-					defined(
-						Arr.findFirst(install.roles, (r) => r.name === value.name).pipe(Option.getOrUndefined),
-						`the role ${value.name} of the installation`
-					),
+					roleNamed(install, value.name),
 					place,
-					c
+					defined(routing[place], `the routing of role ${value.name}`)
 				),
 				(programs) => workload(value, programs)
 			)
@@ -166,12 +212,17 @@ const notedReads = (served: ServedFile, note: (feature: Feature) => void): void 
 	}
 }
 
-export const coveredWhereMigrated = (install: InstallSpec, c: Case<Feature>) =>
+export const coveredWhereMigrated = (install: InstallSpec, routing: Routing, c: Case<Feature>) =>
 	Effect.gen(function* () {
 		const printed = Formatter.format(install)
 		const built = yield* Effect.orDie(buildWorlds(install, install.base.name))
-		const logins = yield* Effect.forEach(install.logins, (spec) =>
-			loginWithReads(install, built, spec, c)
+		const logins = yield* Effect.forEach(install.logins, (spec, at) =>
+			loginWithReads(
+				install,
+				built,
+				spec,
+				defined(routing[at], `the routing of login ${spec.name}`)
+			)
 		)
 		if (logins.length > 1) {
 			c.note("two logins")

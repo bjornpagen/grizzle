@@ -16,16 +16,12 @@
  * search judged unmatched while the pattern was printed unanchored at its start (scalar/regex/print.ts toEcma).
  */
 import { Matcher } from "@bjornpagen/grizzle-text/regex/match"
-import { buildNfa } from "@bjornpagen/grizzle-text/regex/nfa"
-import { parsePattern } from "@bjornpagen/grizzle-text/regex/parse"
 import { toEcma } from "@bjornpagen/grizzle-text/regex/print"
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { array } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, String as Str } from "effect"
+import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
 import { schemaAdmits } from "#test/support/openapi/validator.ts"
-import { walkGen } from "#test/support/unit/text/generators.ts"
 import { bmpLast, endsAstral, type Feature, patternSpace } from "#test/unit/live/ecma.fixtures.ts"
 
 /**
@@ -48,18 +44,16 @@ export const aRefinedTextsECMA262PatternCompilesUnderUAndHoldsOfExactlyTheTextsT
 		] satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, notes: Case<Feature>) => (c) =>
 			Effect.gen(function* () {
-				const parsed = parsePattern(c.source, c.flags)
-				if (!parsed.ok || parsed.value.kind === "never") {
+				if (Option.isNone(c.matching)) {
 					return
 				}
+				const { pattern, nfa, walked } = c.matching.value
 				notes.note(c.flags === "u" ? "a pattern under u" : "a pattern under su")
 				if (Arr.some(c.alphabet, (cp) => cp > bmpLast)) {
 					notes.note("a pattern of an astral code point")
 				}
 				const label = `/${c.source}/${c.flags}`
-				const schema = { type: "string", pattern: toEcma(parsed.value) }
-				const nfa = buildNfa(parsed.value)
-				const walked = notes.draw(array(walkGen(nfa), { min: 0, max: 4 }))
+				const schema = { type: "string", pattern: toEcma(pattern) }
 				const matcher = Matcher.of(nfa)
 				for (const text of [...c.texts, ...Arr.filter(walked, (w) => w !== undefined)]) {
 					const accepted = matcher.matches(text)

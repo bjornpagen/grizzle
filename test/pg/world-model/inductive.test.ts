@@ -18,11 +18,15 @@
  * invariant is a counterexample no reachable-states search needs to find a path to.
  *
  * The setup's actions are driven and checked like any other, but they note nothing: what a case reached is its one
- * action. Each case runs in a database of its own: a case within its database (inductive.fixtures.ts Reach) of a fixed
+ * action. What a case draws of the state it builds, its reality over its installation's names and the lead's moves and
+ * the action in the states the real system's answers led the model to, only its run knows, so each is drawn in turn
+ * by the run's decisions its space draws after its sketch (drive/suite.ts decidedDraw). Each case runs in a database of its own: a case within its database (inductive.fixtures.ts Reach) of a fixed
  * installation clones that installation's template, and every other case installs its own.
  */
+import type { Pending } from "@bjornpagen/testing/features"
+import { followed, steered } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Effect, Formatter } from "effect"
+import { Effect, Formatter, Option } from "effect"
 import {
 	inductiveNeeds,
 	inductiveSpace,
@@ -36,74 +40,96 @@ import {
 } from "#test/pg/world-model/inductive.fixtures.ts"
 import { runStep } from "#test/support/worlds/drive/index.ts"
 import {
+	decidedDraw,
 	drawAction,
 	type LeadMove,
 	leadOf,
 	moveAction,
+	runDecisionsGen,
 	stage,
 	unnoted
 } from "#test/support/worlds/drive/suite.ts"
 import type { ModelState, WorldFeature } from "#test/support/worlds/model/types.ts"
 
 /**
+ * The draws a case's run makes: its reality, its lead (drive/suite.ts inductiveLeads), the lead's first move and the
+ * one after it of the leads that have one, and its one action.
+ */
+const INDUCTIVE_DRAWS = 5
+
+/**
  * Every invariant holds after one action from any generated state. Its budget is its own: its required situations need
  * more steered cases than the runner's 200, 384 at it.
  */
-export const inductive = property.explore(inductiveSpace, {
-	needs: inductiveNeeds,
-	situations,
-	oracle: {
-		kind: "second-implementation",
-		name: "the worlds model (test/support/worlds/model) over a drawn state: the one action's allowed observations, the stored relations, every open session's probe and every invariant"
-	},
-	kept: [],
-	kills: [
-		{
-			file: "packages/engine/src/sql/print.ts",
-			original: '\t\t\treturn "ENABLE ROW LEVEL SECURITY"',
-			replacement: '\t\t\treturn "DISABLE ROW LEVEL SECURITY"',
-			why: "Every table's ENABLE ROW LEVEL SECURITY is printed as DISABLE (sql/print.ts printAlterTableAction), so no relation's row security keeps a world to its own facts; the installed-catalog check finds it at the installation."
+export const inductive = property.explore(
+	steered((steering: Option.Option<Pending<WorldFeature>>) =>
+		followed(inductiveSpace.under(steering), () => runDecisionsGen(INDUCTIVE_DRAWS))
+	),
+	{
+		needs: inductiveNeeds,
+		situations,
+		oracle: {
+			kind: "second-implementation",
+			name: "the worlds model (test/support/worlds/model) over a drawn state: the one action's allowed observations, the stored relations, every open session's probe and every invariant"
 		},
-		{
-			file: "packages/engine/src/deploy/ledger/ledger.ts",
-			original: '\t\t\ttargetAs(localSetting(claimsSettingName, 3), "c3")',
-			replacement:
-				'\t\t\ttargetAs(call("set_config", [lit.text(claimsSettingName, types.text), param(3, types.text), lit.bool(false)]), "c3")',
-			why: "A Db's claims set for the session, not the transaction, so a pooled connection holds them between transactions; the driver's probe fails."
-		}
-	],
-	show: Formatter.format,
-	budget: { floor: 16, steered: 640 },
-	check: (resources, c: Case<WorldFeature>) => (sketch) =>
-		Effect.scoped(
-			Effect.gen(function* () {
-				const { ic, realities, action: aimed, pending } = startOf(sketch)
-				const setup = setupOf(ic.plan)
-				const poolSize = poolSizeOf(ic)
-				const world = yield* inductiveWorld(resources, ic, poolSize)
-				const staged = yield* stage(world, installOf(ic), c.draw, realities)
-				const planned = yield* Effect.reduce(
-					setup,
-					(): ModelState => staged.start,
-					(state, action, index) =>
-						Effect.map(runStep(world, state, action, index, unnoted), (stepped) => stepped.next)
-				)
-				reachedPlan(planned, ic.plan)
-				const moves: ReadonlyArray<LeadMove> =
-					ic.plan.after.kind === "led"
-						? leadOf(situations, ic.weights, planned, pending, c.draw)
-						: []
-				const reached = yield* Effect.reduce(
-					moves,
-					(): ModelState => planned,
-					(state, move, index) =>
-						Effect.map(
-							runStep(world, state, moveAction(c.draw, state, move), setup.length + index, unnoted),
-							(stepped) => stepped.next
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/sql/print.ts",
+				original: '\t\t\treturn "ENABLE ROW LEVEL SECURITY"',
+				replacement: '\t\t\treturn "DISABLE ROW LEVEL SECURITY"',
+				why: "Every table's ENABLE ROW LEVEL SECURITY is printed as DISABLE (sql/print.ts printAlterTableAction), so no relation's row security keeps a world to its own facts; the installed-catalog check finds it at the installation."
+			},
+			{
+				file: "packages/engine/src/deploy/ledger/ledger.ts",
+				original: '\t\t\ttargetAs(localSetting(claimsSettingName, 3), "c3")',
+				replacement:
+					'\t\t\ttargetAs(call("set_config", [lit.text(claimsSettingName, types.text), param(3, types.text), lit.bool(false)]), "c3")',
+				why: "A Db's claims set for the session, not the transaction, so a pooled connection holds them between transactions; the driver's probe fails."
+			}
+		],
+		show: Formatter.format,
+		budget: { floor: 16, steered: 640 },
+		check:
+			(resources, c: Case<WorldFeature>) =>
+			([sketch, decisions]) =>
+				Effect.scoped(
+					Effect.gen(function* () {
+						const { ic, realities, action: aimed, pending } = startOf(sketch)
+						const draw = decidedDraw(decisions)
+						const setup = setupOf(ic.plan)
+						const poolSize = poolSizeOf(ic)
+						const world = yield* inductiveWorld(resources, ic, poolSize)
+						const staged = yield* stage(world, installOf(ic), draw, realities)
+						const planned = yield* Effect.reduce(
+							setup,
+							(): ModelState => staged.start,
+							(state, action, index) =>
+								Effect.map(runStep(world, state, action, index, unnoted), (stepped) => stepped.next)
 						)
+						reachedPlan(planned, ic.plan)
+						const moves: ReadonlyArray<LeadMove> =
+							ic.plan.after.kind === "led"
+								? leadOf(situations, ic.weights, planned, pending, draw)
+								: []
+						const reached = yield* Effect.reduce(
+							moves,
+							(): ModelState => planned,
+							(state, move, index) =>
+								Effect.map(
+									runStep(
+										world,
+										state,
+										moveAction(draw, state, move),
+										setup.length + index,
+										unnoted
+									),
+									(stepped) => stepped.next
+								)
+						)
+						const action = drawAction(draw, reached, aimed)
+						yield* runStep(world, reached, action, setup.length + moves.length, c)
+					})
 				)
-				const action = drawAction(c.draw, reached, aimed)
-				yield* runStep(world, reached, action, setup.length + moves.length, c)
-			})
-		)
-})
+	}
+)

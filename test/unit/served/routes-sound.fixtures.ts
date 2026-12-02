@@ -1,7 +1,7 @@
 /** What the properties of routes-sound.test.ts read: its spaces, models and helpers. */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { element, type Gen } from "@bjornpagen/testing/gen"
+import { constant, element, type Gen, map } from "@bjornpagen/testing/gen"
 import { Result as Answered, Array as Arr, Formatter, Option, Record as Rec } from "effect"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import type { Footprint } from "#compiler/logical/routes.ts"
@@ -21,7 +21,7 @@ import {
 import { sameIdentity } from "#test/support/kernel/identity.ts"
 import { type Answer, answerEquivalence, shapeOf } from "#test/support/oracle/public/answer.ts"
 import { buildRoot, buildSchema } from "#test/support/oracle/public/build.ts"
-import { type CaseSketch, caseSketchGen } from "#test/support/oracle/public/generate.ts"
+import { caseSketchGen, resolveCase } from "#test/support/oracle/public/generate.ts"
 import { expectedQuery, factsOf, referenceSchema } from "#test/support/oracle/public/meaning.ts"
 import { printCase } from "#test/support/oracle/public/print.ts"
 import {
@@ -334,29 +334,31 @@ const takeCaseGen =
 /** How a case's reads are made: as drawn, or constructed to reach a routed read's change or a change past a take. */
 type Reads = "drawn" | "routed" | "past a take"
 
-/** A case's sketch: its public case's, and how its reads are made. */
-type Sketch = readonly [CaseSketch, Reads]
-
-/** A sketch whose reads are made as `reads` says. */
-export const sketchGen =
-	(reads: Reads): Gen<Sketch> =>
-	(source) => [source.draw(caseSketchGen), reads]
-
-/** The case a case checks, as its sketch's `reads` says: the drawn one, routedCaseGen's or takeCaseGen's. */
-export const caseOf = (
-	c: ProgramCase,
-	reads: Reads,
-	draw: <A>(generator: Gen<A>) => A
-): ProgramCase => {
+/** The case a case of `c`'s reads made as `reads` says checks: `c` itself, routedCaseGen's or takeCaseGen's. */
+const readsOf = (c: ProgramCase, reads: Reads): Gen<ProgramCase> => {
 	switch (reads) {
 		case "drawn":
-			return c
+			return constant(c)
 		case "routed":
-			return Option.getOrElse(draw(routedCaseGen(c)), () => c)
+			return map(
+				routedCaseGen(c),
+				Option.getOrElse(() => c)
+			)
 		case "past a take":
-			return Option.getOrElse(draw(takeCaseGen(c)), () => c)
+			return map(
+				takeCaseGen(c),
+				Option.getOrElse(() => c)
+			)
 	}
 }
+
+/** A case whose reads are made as `reads` says: its sketch, the case it resolves to, then its reads, in that order. */
+export const readsCaseGen =
+	(reads: Reads): Gen<ProgramCase> =>
+	(source) => {
+		const sketch = source.draw(caseSketchGen)
+		return source.draw(readsOf(source.draw(resolveCase(sketch)), reads))
+	}
 
 /** The parameter a read through `Seen` binds its drawn field to. */
 const seenParam = "seen"

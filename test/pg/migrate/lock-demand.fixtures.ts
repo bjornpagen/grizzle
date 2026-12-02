@@ -1,6 +1,6 @@
 /** What the properties of lock-demand.test.ts read: the probing session, the lock names and the drafted paths. */
 
-import { type Gen, type Space, aimed } from "@bjornpagen/testing/gen"
+import { type Gen, type Space, aimed, followed, map } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import {
 	migrationSession,
@@ -11,7 +11,12 @@ import { oneShotStatement, runTransaction, type Transaction } from "#adapter/wir
 import type { Session } from "#adapter/wire/session.ts"
 import type { InstallationNames } from "#compiler/plan/migration.ts"
 import { rowSketchGen } from "#test/support/oracle/gen/facts.ts"
-import { type RenamedDraw, renamedDrawGen } from "#test/support/pg/migrate-gen/support.ts"
+import {
+	type RenamedDraw,
+	type RenamedPath,
+	renamedDrawGen,
+	resolveRenamedDraw
+} from "#test/support/pg/migrate-gen/support.ts"
 import { testSql } from "#test/support/sql.ts"
 
 /** The transaction a migration's file runs in (adapter/migrate/session.ts fileTransaction). */
@@ -265,11 +270,15 @@ const overRows: Gen<RenamedDraw> = (source) => {
 	}
 }
 
+/** A drawn path resolved on the case's tape after it (resolveRenamedDraw): the path a case runs. */
+const resolvedOf = (draws: Gen<RenamedDraw>): Space<RenamedPath> =>
+	map(followed(draws, resolveRenamedDraw), ([, path]) => path)
+
 /**
- * The paths: drawn, and while a situation is pending one that reaches it: every path's first folder installs A fresh,
- * and a path whose A loads a row (overRows) migrates over it.
+ * The paths: drawn, and while a situation is pending one that reaches it, each resolved (resolvedOf): every path's
+ * first folder installs A fresh, and a path whose A loads a row (overRows) migrates over it.
  */
-export const pathSpace = aimed(renamedDrawGen, {
-	"a fresh install": renamedDrawGen,
-	"a migration over rows": overRows
-} satisfies { readonly [S in Feature]?: Space<RenamedDraw> })
+export const pathSpace = aimed(resolvedOf(renamedDrawGen), {
+	"a fresh install": resolvedOf(renamedDrawGen),
+	"a migration over rows": resolvedOf(overRows)
+} satisfies { readonly [S in Feature]?: Space<RenamedPath> })

@@ -31,20 +31,15 @@
  *   it refuses.
  */
 
-import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { steeredAtList } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
-import { resolveCase } from "#test/support/oracle/public/generate.ts"
-import { drawnSchema, liveLoginGen } from "#test/support/served-login.ts"
 import {
 	aimsAt,
 	castsInstalled,
-	drawnSketchGen,
+	drawnCaseGen,
 	type Feature,
-	installedSituations,
-	keptOf,
-	servedAs
+	installedSituations
 } from "#test/unit/served/installed-types.fixtures.ts"
 
 /**
@@ -54,23 +49,13 @@ import {
  * what reaches it.
  */
 export const aServedCompileUnderASnapshotCastsAParameterOnlyToATypeTheSnapshotsInstallationInstalls =
-	property.explore(steeredAtList(drawnSketchGen, aimsAt), {
+	property.explore(steeredAtList(drawnCaseGen, aimsAt), {
 		needs: {},
 		situations: installedSituations,
 		check:
 			(_, notes: Case<Feature>) =>
-			([sketch, level, keeping, serving]) =>
-				Effect.suspend(() => {
-					const schema = drawnSchema(notes.draw(resolveCase(sketch)), level)
-					const roles = mapNonEmpty(
-						servedAs(serving, notes.draw(liveLoginGen(schema))),
-						(shape) => ({
-							shape,
-							kept: keptOf(keeping, notes.draw)
-						})
-					)
-					return castsInstalled(schema, level, roles, notes.note)
-				}),
+			([schema, level, roles]) =>
+				Effect.suspend(() => castsInstalled(schema, level, roles, notes.note)),
 		oracle: {
 			kind: "specification",
 			name: "the parameter types the login declares against those snapshot.json records (derived.params)"

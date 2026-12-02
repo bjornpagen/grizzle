@@ -32,7 +32,7 @@ import { succeeded } from "#test/support/assert.ts"
 import { jsonOf } from "#test/support/chunked.ts"
 import { compiledSnapshot } from "#test/support/compiled-served.ts"
 import { type BuiltSchema, buildRoot, buildSchema } from "#test/support/oracle/public/build.ts"
-import { type CaseSketch, caseSketchGen } from "#test/support/oracle/public/generate.ts"
+import { caseSketchGen, resolveCase } from "#test/support/oracle/public/generate.ts"
 import {
 	type LawLevel,
 	lawLevelGen,
@@ -262,32 +262,40 @@ const entryWriteRoleGen =
  */
 export type LoginAim = "drawn" | "entry write" | "domain claim"
 
-/** A case's sketch: its schema's, its law level, and how it draws its login. */
-export type LoginSketch = readonly [CaseSketch, LawLevel, LoginAim]
-
-/** A sketch whose login is drawn as `aim` says. */
-export const loginSketchGen =
-	(aim: LoginAim): Gen<LoginSketch> =>
-	(source) => [source.draw(caseSketchGen), source.draw(lawLevelGen), aim]
+/** A case: its schema extended by its law level, the level, and its login's roles. */
+export type LoginCase = readonly [DrawnSchema, LawLevel, Arr.NonEmptyReadonlyArray<RoleShape>]
 
 /**
- * The login a case's roles are, as its sketch's aim says: drawn ones, or the one role its aim constructs, where the
- * schema holds what that role needs, else drawn ones.
+ * The login a case's roles are, as `aim` says: drawn ones, or the one role its aim constructs, where the schema holds
+ * what that role needs, else drawn ones.
  */
-export const aimedLogin = (
-	drawn: DrawnSchema,
-	aim: LoginAim,
-	draw: <A>(generator: Gen<A>) => A
-): Arr.NonEmptyReadonlyArray<RoleShape> => {
-	if (aim === "drawn") {
-		return draw(loginGen(drawn))
+const aimedLoginGen =
+	(drawn: DrawnSchema, aim: LoginAim): Gen<Arr.NonEmptyReadonlyArray<RoleShape>> =>
+	(source) => {
+		if (aim === "drawn") {
+			return source.draw(loginGen(drawn))
+		}
+		const role = source.draw(
+			aim === "entry write" ? entryWriteRoleGen(drawn) : domainClaimRoleGen(drawn)
+		)
+		return Option.match(role, {
+			onNone: () => source.draw(loginGen(drawn)),
+			onSome: (r): Arr.NonEmptyReadonlyArray<RoleShape> => [r]
+		})
 	}
-	const role = draw(aim === "entry write" ? entryWriteRoleGen(drawn) : domainClaimRoleGen(drawn))
-	return Option.match(role, {
-		onNone: () => draw(loginGen(drawn)),
-		onSome: (r): Arr.NonEmptyReadonlyArray<RoleShape> => [r]
-	})
-}
+
+/**
+ * A case whose login is drawn as `aim` says: its sketch, its law level, the case the sketch resolves to, then its
+ * login over the schema, drawn in that order.
+ */
+export const loginCaseGen =
+	(aim: LoginAim): Gen<LoginCase> =>
+	(source) => {
+		const sketch = source.draw(caseSketchGen)
+		const level = source.draw(lawLevelGen)
+		const drawn = drawnSchema(source.draw(resolveCase(sketch)), level)
+		return [drawn, level, source.draw(aimedLoginGen(drawn, aim))]
+	}
 
 /** A query entry over a relation of the schema with a field a claim may carry, or none where no relation has one. */
 const heldEntryGen =
@@ -587,7 +595,7 @@ export const drawnLogin = (drawn: DrawnSchema, shapes: Arr.NonEmptyReadonlyArray
  * its roles, each with its artifacts and its compiled workload, the served file and its text, and the file read back
  * from the JSON value its text parses to, as a layer reads it (served/json.ts servedFile).
  */
-interface CompiledLogin {
+export interface CompiledLogin {
 	readonly compiled: CompiledServed
 	readonly entry: ServedEntry
 	readonly json: unknown

@@ -1,5 +1,8 @@
 /** What the properties of ecma.test.ts read: its spaces, models and helpers. */
 
+import type { LiveNode } from "@bjornpagen/grizzle-text/regex/ir"
+import { buildNfa, type Nfa } from "@bjornpagen/grizzle-text/regex/nfa"
+import { parsePattern } from "@bjornpagen/grizzle-text/regex/parse"
 import { array, element, type Gen, int, steeredAt, type Steered } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, String as Str } from "effect"
 import {
@@ -7,7 +10,8 @@ import {
 	type Flags,
 	flagsGen,
 	patternOver,
-	stringsOver
+	stringsOver,
+	walkGen
 } from "#test/support/unit/text/generators.ts"
 
 export type Feature =
@@ -36,6 +40,42 @@ const caseGen: Gen<PatternCase> = (source) => {
 		texts: source.draw(array(stringsOver(element(family.alphabet), 8), { min: 1, max: 12 }))
 	}
 }
+
+/** A case's pattern where it parses to one some text can match: the pattern, its automaton, and texts walked through it. */
+interface Matching {
+	readonly pattern: LiveNode
+	readonly nfa: Nfa
+	readonly walked: ReadonlyArray<string | undefined>
+}
+
+/** A case, and its pattern's matching where it parses to one some text can match. */
+export interface WalkedCase extends PatternCase {
+	readonly matching: Option.Option<Matching>
+}
+
+/**
+ * Each case `cases` draws, then, where its pattern parses to one some text can match, up to four texts walked through
+ * its automaton, a walk reaching no accepting state none.
+ */
+const walkedOf =
+	(cases: Gen<PatternCase>): Gen<WalkedCase> =>
+	(source) => {
+		const c = source.draw(cases)
+		const parsed = parsePattern(c.source, c.flags)
+		if (!parsed.ok || parsed.value.kind === "never") {
+			return { ...c, matching: Option.none() }
+		}
+		const pattern = parsed.value
+		const nfa = buildNfa(pattern)
+		return {
+			...c,
+			matching: Option.some({
+				pattern,
+				nfa,
+				walked: source.draw(array(walkGen(nfa), { min: 0, max: 4 }))
+			})
+		}
+	}
 
 /** The greatest code point the Basic Multilingual Plane holds. */
 export const bmpLast = 0xffff
@@ -87,7 +127,7 @@ const astralEndGen: Gen<PatternCase> = (source) => {
  * Patterns of a family's alphabet, aimed while pending at an end anchor beside a line feed and at one matched after an
  * astral code point.
  */
-export const patternSpace: Steered<PatternCase, Feature> = steeredAt(caseGen, {
-	"an end anchor beside a line feed": lineFeedGen,
-	"an end anchor matched after an astral code point": astralEndGen
+export const patternSpace: Steered<WalkedCase, Feature> = steeredAt(walkedOf(caseGen), {
+	"an end anchor beside a line feed": walkedOf(lineFeedGen),
+	"an end anchor matched after an astral code point": walkedOf(astralEndGen)
 })

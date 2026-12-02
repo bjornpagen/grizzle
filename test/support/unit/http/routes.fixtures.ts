@@ -13,7 +13,7 @@ import {
 	weighted
 } from "@bjornpagen/testing/gen"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
-import { Array as Arr, Effect, String as Str } from "effect"
+import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { isRecord } from "#compiler/core/record.ts"
 import { trustedJson } from "#compiler/core/trusted.ts"
 import { type CallErrorKind, callErrors } from "#compiler/live/index.ts"
@@ -21,11 +21,21 @@ import type { ServedFile } from "#compiler/served/forms.ts"
 import { type HttpHandler } from "#http/index.ts"
 import { readStream, type StreamRead } from "#test/support/event-stream.ts"
 import {
-	type CaseSketch,
 	caseSketchGen,
-	orderedCaseSketchGen
+	orderedCaseSketchGen,
+	resolveCase
 } from "#test/support/oracle/public/generate.ts"
 import { type LawLevel, lawLevelGen } from "#test/support/oracle/public/laws.ts"
+import { pickFrom, pickGen, pickIndex } from "#test/support/pick.ts"
+import {
+	type DrawnSchema,
+	drawnSchema,
+	liveLoginGen,
+	loginGen,
+	pagedLoginGen,
+	type RoleShape,
+	unpaged
+} from "#test/support/served-login.ts"
 import { upTo } from "#test/support/up-to.ts"
 
 export type Feature =
@@ -67,7 +77,11 @@ type Wire = "named" | "absent" | "other"
 
 type Authorization = "bearer" | "none" | "basic"
 
-/** One request a case sends: a call of a served route, or a drawn request line no header names a wire for. */
+/**
+ * One request a case sends: a call of a served route, or a drawn request line no header names a wire for. Its route is
+ * the place of one of the case's routes, which its space draws as a pick (test/support/pick.ts) before the case knows
+ * them.
+ */
 type Probe =
 	| {
 			readonly kind: "route"
@@ -133,38 +147,34 @@ const lineGen =
 	})
 
 /**
- * One probe of a login of `routes` routes, its route drawn first: half of them a call of the route, and the rest a
- * request line, each kind of line constructed: the route's under a method no route answers, any target; its own target
- * with a query; its path mutated; and its own line, sent as a drawn line is, with no header naming its wire.
+ * One probe of a login, its route's pick drawn first: half of them a call of the route, and the rest a request line,
+ * each kind of line constructed: the route's under a method no route answers, any target; its own target with a query;
+ * its path mutated; and its own line, sent as a drawn line is, with no header naming its wire.
  */
-const probeGen =
-	(routes: number): Gen<Probe> =>
-	(source) => {
-		const route = source.draw(int(0, routes - 1))
-		return source.draw(
-			weighted<Probe>([
-				[
-					4,
-					(s) => ({
-						kind: "route",
-						route,
-						wire: s.draw(element(["named", "absent", "other"] as const)),
-						authorization: s.draw(element(["bearer", "none", "basic"] as const))
-					})
-				],
-				[1, lineGen(route, otherMethodGen, mutationGen)],
-				[1, lineGen(route, constant("POST"), constant<Mutation>({ kind: "query" }))],
-				[1, lineGen(route, constant("POST"), pathMutationGen)],
-				[1, lineGen(route, constant("POST"), constant<Mutation>({ kind: "same" }))]
-			])
-		)
-	}
+const probeGen: Gen<Probe> = (source) => {
+	const route = source.draw(pickGen)
+	return source.draw(
+		weighted<Probe>([
+			[
+				4,
+				(s) => ({
+					kind: "route",
+					route,
+					wire: s.draw(element(["named", "absent", "other"] as const)),
+					authorization: s.draw(element(["bearer", "none", "basic"] as const))
+				})
+			],
+			[1, lineGen(route, otherMethodGen, mutationGen)],
+			[1, lineGen(route, constant("POST"), constant<Mutation>({ kind: "query" }))],
+			[1, lineGen(route, constant("POST"), pathMutationGen)],
+			[1, lineGen(route, constant("POST"), constant<Mutation>({ kind: "same" }))]
+		])
+	)
+}
 
-/** Between one and eight probes of a login of `routes` routes. */
-const probesGen =
-	(routes: number): Gen<ReadonlyArray<Probe>> =>
-	(source) =>
-		upTo(source.draw(int(1, 8)), () => source.draw(probeGen(routes)))
+/** Between one and eight probes of a login, each route a pick. */
+const probesGen: Gen<ReadonlyArray<Probe>> = (source) =>
+	upTo(source.draw(int(1, 8)), () => source.draw(probeGen))
 
 /** The requirement a drawn probe seldom meets, which a case whose turn aims at it is built to meet (see the header). */
 export const noBearer: Feature = "a route called with no bearer token"
@@ -180,79 +190,112 @@ export const noJson: Feature = "a route whose body is no JSON"
  */
 export type Probing = "drawn" | "no bearer" | "paged" | "no JSON"
 
-/** A case's sketch: its schema's, its law level, and how it draws its login and its probes. */
-type Sketch = readonly [CaseSketch, LawLevel, Probing]
-
-/** A sketch whose case, login and probes are drawn as `probing` says. */
-export const sketchGen =
-	(probing: Probing): Gen<Sketch> =>
-	(source) => [
-		source.draw(probing === "paged" ? orderedCaseSketchGen : caseSketchGen),
-		source.draw(lawLevelGen),
-		probing
-	]
+/**
+ * A case: its schema, extended by its law level, how it draws its login and its probes, its login's roles, its probes
+ * as planned before its login is compiled, and its handler's heartbeat.
+ */
+export type RouteCase = Readonly<{
+	schema: DrawnSchema
+	level: LawLevel
+	probing: Probing
+	shapes: Arr.NonEmptyReadonlyArray<RoleShape>
+	planned: PlannedProbes
+	heartbeatMs: number
+}>
 
 /**
- * The probes of a case aimed at a situation: its drawn ones, then a call naming its wire, authorized as `authorization`
- * says, of a route drawn among those `aimed` holds of, where the login serves one.
+ * A case whose schema, login and probes are drawn as `probing` says: its schema's sketch, its law level, the case the
+ * sketch resolves to, its login's roles, its planned probes and its heartbeat, in that order.
  */
-const aimedProbesGen =
-	(
-		routes: ReadonlyArray<FileRoute>,
-		aimed: (route: FileRoute) => boolean,
-		authorization: Authorization
-	): Gen<ReadonlyArray<Probe>> =>
+export const caseGen =
+	(probing: Probing): Gen<RouteCase> =>
 	(source) => {
-		const drawnProbes = source.draw(probesGen(routes.length))
-		return Arr.match(
-			Arr.flatMap(routes, (r, place) => (aimed(r) ? [place] : [])),
-			{
-				onEmpty: () => drawnProbes,
-				onNonEmpty: (places): ReadonlyArray<Probe> => [
-					...drawnProbes,
-					{ kind: "route", route: source.draw(element(places)), wire: "named", authorization }
-				]
-			}
-		)
+		const sketch = source.draw(probing === "paged" ? orderedCaseSketchGen : caseSketchGen)
+		const level = source.draw(lawLevelGen)
+		const schema = drawnSchema(source.draw(resolveCase(sketch)), level)
+		const shapes =
+			probing === "paged"
+				? source.draw(pagedLoginGen(schema))
+				: Arr.map(source.draw((probing === "no bearer" ? liveLoginGen : loginGen)(schema)), unpaged)
+		return {
+			schema,
+			level,
+			probing,
+			shapes,
+			planned: source.draw(probingProbesGen(probing)),
+			heartbeatMs: source.draw(heartbeatGen)
+		}
 	}
 
 /**
- * The probes of a case aimed at a call with no bearer token (see the header): its drawn ones, then a call naming its
- * wire, with no Authorization header, of a route whose role reads a context, drawn among them, where the login serves
- * one.
+ * A case's probes as its space draws them, before its login is compiled: its drawn ones, each route a pick, and for a
+ * case aimed at a situation, the pick of the route its aimed call makes.
  */
-const noBearerProbesGen = (routes: ReadonlyArray<FileRoute>): Gen<ReadonlyArray<Probe>> =>
-	aimedProbesGen(routes, (r) => r.readsContext, "none")
+export type PlannedProbes = Readonly<{ drawn: ReadonlyArray<Probe>; aimed: Option.Option<number> }>
+
+/** The planned probes of a case under its probing: drawn, or drawn and then its aim's pick. */
+export const probingProbesGen =
+	(probing: Probing): Gen<PlannedProbes> =>
+	(source) => {
+		const drawn = source.draw(probesGen)
+		return {
+			drawn,
+			aimed: probing === "drawn" ? Option.none() : Option.some(source.draw(pickGen))
+		}
+	}
 
 /**
- * The probes of a case aimed at a paged member (see the header): its drawn ones, then a call naming its wire, with a
- * bearer token, of a paged member's route, drawn among them, where the login serves one.
+ * The routes a case aimed under `probing` makes its aimed call of: a route whose role reads a context, for a call with
+ * no bearer token; a paged member's route; and any route, for a call whose body is no JSON (see the header).
  */
-const pagedProbesGen = (routes: ReadonlyArray<FileRoute>): Gen<ReadonlyArray<Probe>> =>
-	aimedProbesGen(routes, (r) => r.kind === "paged", "bearer")
-
-/**
- * The probes of a case aimed at a call whose body is no JSON (see the header): its drawn ones, then a call naming its
- * wire, with a bearer token, of any route, so every check before the body's passes, and every probe's body is `{`.
- */
-const noJsonProbesGen = (routes: ReadonlyArray<FileRoute>): Gen<ReadonlyArray<Probe>> =>
-	aimedProbesGen(routes, () => true, "bearer")
-
-/** The probes of a login of `routes` routes under its case's probing: drawn, or its aim's. */
-export const probingProbesGen = (
-	probing: Probing,
-	routes: ReadonlyArray<FileRoute>
-): Gen<ReadonlyArray<Probe>> => {
+const aimedOf = (probing: Exclude<Probing, "drawn">, route: FileRoute): boolean => {
 	switch (probing) {
-		case "drawn":
-			return probesGen(routes.length)
 		case "no bearer":
-			return noBearerProbesGen(routes)
+			return route.readsContext
 		case "paged":
-			return pagedProbesGen(routes)
+			return route.kind === "paged"
 		case "no JSON":
-			return noJsonProbesGen(routes)
+			return true
 	}
+}
+
+/** How an aimed call under `probing` authorizes: with no Authorization header for a call with no bearer token. */
+const aimedAuthorization = (probing: Exclude<Probing, "drawn">): Authorization =>
+	probing === "no bearer" ? "none" : "bearer"
+
+/**
+ * The probes of a login of `routes` routes under its case's probing, each pick resolved among them: its drawn ones,
+ * then, for a case aimed at a situation, a call naming its wire, authorized as its aim says, of a route its pick
+ * chooses among those the aim holds of, where the login serves one.
+ */
+export const probesOf = (
+	probing: Probing,
+	planned: PlannedProbes,
+	routes: Arr.NonEmptyReadonlyArray<FileRoute>
+): ReadonlyArray<Probe> => {
+	const drawn = Arr.map(planned.drawn, (probe): Probe => ({
+		...probe,
+		route: pickIndex(probe.route, routes.length)
+	}))
+	if (probing === "drawn" || Option.isNone(planned.aimed)) {
+		return drawn
+	}
+	const pick = planned.aimed.value
+	return Arr.match(
+		Arr.flatMap(routes, (r, place) => (aimedOf(probing, r) ? [place] : [])),
+		{
+			onEmpty: () => drawn,
+			onNonEmpty: (places): ReadonlyArray<Probe> => [
+				...drawn,
+				{
+					kind: "route",
+					route: pickFrom(places, pick),
+					wire: "named",
+					authorization: aimedAuthorization(probing)
+				}
+			]
+		}
+	)
 }
 
 /** What every route's request line starts with: its method and the space after it. */

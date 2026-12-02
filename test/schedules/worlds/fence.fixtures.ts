@@ -11,7 +11,13 @@ import { ordinarySession } from "#test/support/ambient.ts"
 import { blockedBefore, type LockWait } from "#test/support/substrate/barrier.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { checkStart, judged, runStep } from "#test/support/worlds/drive/index.ts"
-import { drawAction, unnoted } from "#test/support/worlds/drive/suite.ts"
+import {
+	decidedDraw,
+	drawAction,
+	type RunDecisions,
+	runDecisionsGen,
+	unnoted
+} from "#test/support/worlds/drive/suite.ts"
 import { realize } from "#test/support/worlds/execute/index.ts"
 import { withOpener } from "#test/support/worlds/generate/action.ts"
 import { applicable } from "#test/support/worlds/generate/offered.ts"
@@ -95,7 +101,11 @@ const checkable: Arr.NonEmptyReadonlyArray<{ readonly relation: string; readonly
 
 const comparisonOps: Arr.NonEmptyReadonlyArray<ComparisonOp> = ["<", "<=", "=", "<>", ">=", ">"]
 
-/** A case: what the holder holds, the check the migration adds, and the weights of the calls drawn. */
+/**
+ * A case: what the holder holds, the check the migration adds, the weights of the calls drawn, and the decisions its
+ * run draws by (drive/suite.ts decidedDraw): its reality over the names its realization gives, then each call in turn
+ * in the state the real system's answers led the model to, which only the run knows.
+ */
 interface FenceCase {
 	readonly holder: Holder
 	readonly check: {
@@ -105,6 +115,7 @@ interface FenceCase {
 		readonly value: number
 	}
 	readonly weights: Weights
+	readonly decisions: RunDecisions
 }
 
 export const caseGen: Gen<FenceCase> = (source) => ({
@@ -114,7 +125,8 @@ export const caseGen: Gen<FenceCase> = (source) => ({
 		op: source.draw(element(comparisonOps)),
 		value: source.draw(int(0, 7))
 	},
-	weights: { ...source.draw(weightsGen), aims: noAims }
+	weights: { ...source.draw(weightsGen), aims: noAims },
+	decisions: source.draw(runDecisionsGen(fenceDraws))
 })
 
 /** The documents installation with the case's check, which its migration adds and so alters the checked relation. */
@@ -175,6 +187,9 @@ const callLogin = (state: ModelState, action: Action): Option.Option<string> =>
 /** The calls a program goes on with after the migration, each drawn live under the case's weights. */
 const after: ReadonlyArray<Call> = ["read", "open-db", "read"]
 
+/** The draws a case's run makes: its reality, the open before the migration, each call during it and each after. */
+const fenceDraws = 2 + calls.length + after.length
+
 /**
  * The state a Db and Db.open meet while a migration to `to` runs, from its first file until its last commits: the
  * state a run stopped part-way leaves, its folder unfinished (docs/operations.md "Deploying").
@@ -213,13 +228,14 @@ export const fenced = (fc: FenceCase, c: Case<FenceFeature>) =>
 	Effect.gen(function* () {
 		const s = yield* Substrate
 		const world = yield* realize(docsInstall, ordinarySession)
-		const reality = c.draw(realityGen(docsBase, hostSchemaOf(docsBase, world.names)))
+		const draw = decidedDraw(fc.decisions)
+		const reality = draw(realityGen(docsBase, hostSchemaOf(docsBase, world.names)))
 		yield* world.reset(reality)
 		const start = yield* checkStart(world, initialState(docsInstall, world.names, reality))
 		const opened = yield* runStep(
 			world,
 			start,
-			drawAction(c.draw, start, liveOf(fc.weights, "open-db")),
+			drawAction(draw, start, liveOf(fc.weights, "open-db")),
 			0,
 			unnoted
 		)
@@ -254,7 +270,7 @@ export const fenced = (fc: FenceCase, c: Case<FenceFeature>) =>
 			Arr.filter(calls, (call) => applicable(during, call)),
 			(): ModelState => during,
 			(state, call, i) => {
-				const action = drawAction(c.draw, state, duringOf(fc.weights, call))
+				const action = drawAction(draw, state, duringOf(fc.weights, call))
 				const judging = Effect.map(judged(world, state, action, 2 + i), (stepped) => {
 					if (action.kind === call) {
 						c.note(`${fc.holder}: ${call} answered`)
@@ -295,13 +311,7 @@ export const fenced = (fc: FenceCase, c: Case<FenceFeature>) =>
 			(): ModelState => landed,
 			(state, call, i) =>
 				Effect.map(
-					runStep(
-						world,
-						state,
-						drawAction(c.draw, state, liveOf(fc.weights, call)),
-						6 + i,
-						unnoted
-					),
+					runStep(world, state, drawAction(draw, state, liveOf(fc.weights, call)), 6 + i, unnoted),
 					(stepped) => stepped.next
 				)
 		)

@@ -21,7 +21,7 @@
 import { postorder } from "@bjornpagen/grizzle-text/base/graph"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { boolean, element, finite, type Gen, int, map, shuffled } from "@bjornpagen/testing/gen"
+import { boolean, finite, type Gen, int, map, shuffled } from "@bjornpagen/testing/gen"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
@@ -594,7 +594,7 @@ export const dagDigestIgnoresAllocationOrderLabelSpellingAndSourceLocations = pr
 		budget: { floor: 50 },
 		check:
 			(_, c: Case<Invariance>) =>
-			({ invariance, d, burn, salt }) =>
+			({ invariance, d, burn, salt, moved: drawnMove }) =>
 				Effect.sync(() => {
 					c.note(invariance)
 					switch (invariance) {
@@ -622,9 +622,8 @@ export const dagDigestIgnoresAllocationOrderLabelSpellingAndSourceLocations = pr
 							return
 						}
 						case "a location moved": {
-							const nodes = topoOrder(d)
-							assert.ok(Arr.isReadonlyArrayNonEmpty(nodes), "a DAG has a node")
-							const moved = c.draw(element(nodes))
+							assert.ok(Option.isSome(drawnMove), "a DAG has a node")
+							const moved = drawnMove.value
 							const withLoc = replacedNode(
 								d,
 								moved,

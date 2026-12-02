@@ -37,9 +37,9 @@ export const agreesWithTheReferenceOnGeneratedProgramsReadThroughEveryPublicForm
 		situations: publicSituations satisfies ReadonlyArray<Reached<PublicFeature>>,
 		check:
 			({ substrate }, c: Case<PublicFeature>) =>
-			(sketch) =>
+			(resolved) =>
 				Effect.provideServiceEffect(
-					Effect.scoped(publicCase(sketch, c)),
+					Effect.scoped(publicCase(resolved, c)),
 					Substrate,
 					Effect.map(substrate, (taken) => taken.substrate)
 				),

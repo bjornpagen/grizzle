@@ -43,8 +43,37 @@ import {
  */
 export const theWriteRefusalChannelItsDETAILReadsBackALawsRefusalAndAConcurrentChangeWhateverTheNamesAndKeyTextsHoldAndHoweverTheyAreSpelled =
 	property.explore(
-		(source) =>
-			[source.draw(storable), source.draw(keyGen), source.draw(element(reasons))] as const,
+		(source) => {
+			const relation = source.draw(storable)
+			const key = source.draw(keyGen)
+			const reason = source.draw(element(reasons))
+			/** The spellings drawn, each as the feature it notes. */
+			const spelled: Array<DetailFeature> = []
+			const spell = (text: string): string =>
+				source.draw(
+					spelledGen(text, (spelling) => {
+						spelled.push(`spelled ${spelling}`)
+					})
+				)
+			const respelled = (leading: ReadonlyArray<string>): string =>
+				`[${Arr.join(
+					[
+						...Arr.map(leading, spell),
+						`[${Arr.join(
+							Arr.map(key, (k) => spell(k.field)),
+							","
+						)}]`,
+						`[${Arr.join(
+							Arr.map(key, (k) => spell(k.text)),
+							","
+						)}]`
+					],
+					","
+				)}]`
+			const law = `k${respelled([relation])}`
+			const change = `a${respelled([reason, relation])}`
+			return { relation, key, reason, law, change, spelled }
+		},
 		{
 			needs: {},
 			budget: { floor: 250, steered: 200 },
@@ -57,7 +86,7 @@ export const theWriteRefusalChannelItsDETAILReadsBackALawsRefusalAndAConcurrentC
 			] satisfies ReadonlyArray<Reached<DetailFeature>>,
 			check:
 				(_, c: Case<DetailFeature>) =>
-				([relation, key, reason]) =>
+				({ relation, key, reason, law, change, spelled }) =>
 					Effect.sync(() => {
 						assert.deepEqual(readLawDetail(encodeRefusalDetail({ kind: "law", relation }, key)), {
 							kind: "law",
@@ -68,29 +97,7 @@ export const theWriteRefusalChannelItsDETAILReadsBackALawsRefusalAndAConcurrentC
 							readChangeDetail(encodeRefusalDetail({ kind: "change", reason, relation }, key)),
 							{ reason, relation }
 						)
-						const spell = (text: string): string =>
-							c.draw(
-								spelledGen(text, (spelling) => {
-									c.note(`spelled ${spelling}`)
-								})
-							)
-						const respelled = (leading: ReadonlyArray<string>): string =>
-							`[${Arr.join(
-								[
-									...Arr.map(leading, spell),
-									`[${Arr.join(
-										Arr.map(key, (k) => spell(k.field)),
-										","
-									)}]`,
-									`[${Arr.join(
-										Arr.map(key, (k) => spell(k.text)),
-										","
-									)}]`
-								],
-								","
-							)}]`
-						const law = `k${respelled([relation])}`
-						const change = `a${respelled([reason, relation])}`
+						c.noteAll(spelled)
 						if (Str.includes("\\ud8")(Str.toLowerCase(law))) {
 							c.note("an escaped surrogate pair")
 						}

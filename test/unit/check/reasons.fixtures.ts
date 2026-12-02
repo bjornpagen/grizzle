@@ -22,6 +22,7 @@ import { checkQuery } from "#compiler/check/index.ts"
 import type { CompileError, CompileReasonTag } from "#compiler/core/errors.ts"
 import { childLoc, type SourceLoc } from "#compiler/core/loc.ts"
 import type { QueryDesc as LocatedQuery } from "#compiler/ir/desc.ts"
+import { queryInput } from "#compiler/program/input.ts"
 import { placeOf, refusalLoc, refused, succeeded } from "#test/support/assert.ts"
 import type { FixtureSchema } from "#test/support/compile.ts"
 import {
@@ -29,6 +30,7 @@ import {
 	decodedQuery,
 	type QueryDesc
 } from "#test/support/fixtures/ir/desc.ts"
+import { type BuiltSchema, buildRoot, buildSchema } from "#test/support/oracle/public/build.ts"
 import type { Binding, Param, ProgramRead } from "#test/support/oracle/public/program.ts"
 import { checking, checkOptions, checkReadBackOf } from "#test/support/policy.ts"
 import {
@@ -46,6 +48,7 @@ import {
 import {
 	faults,
 	type Live,
+	liveOf,
 	type Planted,
 	type Boundary,
 	type FaultRule
@@ -56,6 +59,7 @@ import {
 	headVar,
 	int4 as int4Type,
 	intLiteral,
+	programCaseOf,
 	rKey,
 	type ProgramSketch,
 	queryRead,
@@ -397,37 +401,71 @@ export const faultSituations = [
 ] as const satisfies ReadonlyArray<FaultFeature>
 
 /**
- * What the fault-planting property draws: a program, and the fault each of its reads is broken by, drawn on the case's
- * tape among the faults with a site in the read (`drawn`), or the one the sketch names, at its first site in the read,
- * the read live where it has none (`named`).
+ * A program of the fault-planting property, and how each of its reads is broken: by a fault drawn among the faults with
+ * a site in the read (`drawn`), or by the one the sketch names, at its first site in the read, the read live where it
+ * has none (`named`).
  */
 export type FaultSketch = Readonly<{
 	program: ProgramSketch
 	fault: { readonly kind: "drawn" } | { readonly kind: "named"; readonly rule: FaultRule | "live" }
 }>
 
-/** The fault a read is broken by: drawn by `draw` among those with a site in it, or the one the sketch names. */
-export const faultOf = (
+/** The fault a read is broken by: drawn among those with a site in it, or the one the sketch names. */
+const faultOf = (
 	fault: FaultSketch["fault"],
-	live: Live,
-	draw: <A>(generator: Gen<A>) => A
-): Corrupted<Live, Planted, FaultRule> => {
+	live: Live
+): Gen<Corrupted<Live, Planted, FaultRule>> => {
 	if (fault.kind === "drawn") {
-		return draw(corrupted(live, faults))
+		return corrupted(live, faults)
 	}
 	const corruption = Arr.findFirst(faults, (f) => f.rule === fault.rule)
 	const site = Option.flatMap(corruption, (c) => Arr.head(c.sites(live)))
-	return Option.match(Option.all([corruption, site]), {
-		onNone: () => ({ kind: "live", value: live }),
-		onSome: ([c, broken]) => ({
-			kind: c.from,
-			rule: c.rule,
-			at: broken.at,
-			value: broken.value,
-			refusal: broken.refusal
+	return constant(
+		Option.match(Option.all([corruption, site]), {
+			onNone: (): Corrupted<Live, Planted, FaultRule> => ({ kind: "live", value: live }),
+			onSome: ([c, broken]): Corrupted<Live, Planted, FaultRule> => ({
+				kind: c.from,
+				rule: c.rule,
+				at: broken.at,
+				value: broken.value,
+				refusal: broken.refusal
+			})
 		})
-	})
+	)
 }
+
+/** A query read of a fault-planting case: its description as the builder makes it, and the fault it is broken by. */
+export type FaultRead = Readonly<{ desc: LocatedQuery; fault: Corrupted<Live, Planted, FaultRule> }>
+
+/**
+ * A case of the fault-planting property: its program's schema as the builder makes it, and its query reads, in order,
+ * each drawn after the program on the case's tape.
+ */
+export type FaultCase = Readonly<{ built: BuiltSchema; reads: ReadonlyArray<FaultRead> }>
+
+/**
+ * The case of each sketch `sketches` draws: each query read built, the builder admitting it, then its fault drawn
+ * against its live artifact.
+ */
+const plantedIn =
+	(sketches: Gen<FaultSketch>): Gen<FaultCase> =>
+	(source) => {
+		const sketch = sketches(source)
+		const c = programCaseOf(sketch.program)
+		const built = buildSchema(c.schema)
+		const reads: Array<FaultRead> = []
+		for (const read of c.reads) {
+			if (read.kind !== "query") {
+				continue
+			}
+			const desc = succeeded(
+				queryInput(buildRoot(built, built.schema, read.query)),
+				"the builder admits a generated read"
+			).desc
+			reads.push({ desc, fault: faultOf(sketch.fault, liveOf(c, desc))(source) })
+		}
+		return { built, reads }
+	}
 
 /** R's k at a variable, delivered. */
 const kBound: Binding<never> = { field: rKey, operand: { kind: "var", var: varOf(0, rKey) } }
@@ -533,18 +571,21 @@ const faultCase: { readonly [F in (typeof faultSituations)[number]]: Gen<FaultSk
 }
 
 /** Generated programs, each read's fault drawn, aimed at each situation by a built program and the fault it names. */
-export const faultSpace: Aimed<FaultSketch, FaultFeature> = aimed(
-	map(drawnSketchGen, (program): FaultSketch => ({ program, fault: { kind: "drawn" } })),
+export const faultSpace: Aimed<FaultCase, FaultFeature> = aimed(
+	plantedIn(map(drawnSketchGen, (program): FaultSketch => ({ program, fault: { kind: "drawn" } }))),
 	{
-		live: faultCase["live"],
-		"wild an attachment binding no parent column":
-			faultCase["wild an attachment binding no parent column"],
-		"stale an undeclared variable in a binding":
-			faultCase["stale an undeclared variable in a binding"],
-		"stale an undeclared variable in a bind map":
-			faultCase["stale an undeclared variable in a bind map"],
-		"stale a delta outside a read-back": faultCase["stale a delta outside a read-back"],
-		"wild a delta of the roster": faultCase["wild a delta of the roster"],
-		"admitted as a read-back": faultCase["admitted as a read-back"]
+		live: plantedIn(faultCase["live"]),
+		"wild an attachment binding no parent column": plantedIn(
+			faultCase["wild an attachment binding no parent column"]
+		),
+		"stale an undeclared variable in a binding": plantedIn(
+			faultCase["stale an undeclared variable in a binding"]
+		),
+		"stale an undeclared variable in a bind map": plantedIn(
+			faultCase["stale an undeclared variable in a bind map"]
+		),
+		"stale a delta outside a read-back": plantedIn(faultCase["stale a delta outside a read-back"]),
+		"wild a delta of the roster": plantedIn(faultCase["wild a delta of the roster"]),
+		"admitted as a read-back": plantedIn(faultCase["admitted as a read-back"])
 	}
 )

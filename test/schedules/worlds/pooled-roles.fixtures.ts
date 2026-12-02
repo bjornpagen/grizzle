@@ -1,7 +1,7 @@
 /** What the properties of pooled-roles.test.ts read: its spaces, models and helpers. */
 
 import { constant, type Gen, int, steeredAt, type Steered } from "@bjornpagen/testing/gen"
-import { type Nature, type PctSchedule, pctSchedule } from "@bjornpagen/testing/interleave"
+import { type Observer, type PctSchedule, pctSchedule } from "@bjornpagen/testing/interleave"
 import {
 	act,
 	claimsOf,
@@ -82,7 +82,7 @@ const probe = (session: number): RaceOp => ({ kind: "probe", session })
  * place it is checked after an interruption: the worlds model's serial drivers never have a call in flight to
  * interrupt. The moves are ordered by the case's PCT schedule.
  */
-export const race = (c: Case, nature: Nature): DrawnRace => ({
+export const race = (c: Case, nature: Observer): DrawnRace => ({
 	name: "a reader and a member interleave on one pooled connection",
 	reality: new Map([
 		[

@@ -9,19 +9,17 @@
  * cases it draws is the length of the shortest prefix of its stream reaching them all, derived, never stated. For each
  * situation it keeps the reaching case whose printing (JSON) is shortest, then least by its text, so the witness is a
  * function of the space, the check and the label alone, and a rerun writes the same file byte for byte
- * (each tier's writer, test/unit/witnesses/write.child.ts and test/pg/witnesses/write.child.ts, writeModules). A check that draws on its case's tape (a
- * put's row) is run under every one of its draws (the toolchain's enumerate.ts, each draw's every value), and a case
- * reaches what it notes under all of them, so a witness reaches its situation whatever its run draws. A case the check
- * fails fails the search: a witness is a passing case.
+ * (each tier's writer, test/unit/witnesses/write.child.ts and test/pg/witnesses/write.child.ts, writeModules). A check
+ * draws nothing, as a property's does: its value is its whole case, so a witness reaches its situation by its value
+ * alone. A case the check fails fails the search: a witness is a passing case.
  */
 
 import { deepEquals } from "@bjornpagen/testing/assert"
-import { enumerated, firstBranch } from "@bjornpagen/testing/enumerate"
 import { type Reached, keyOf } from "@bjornpagen/testing/features"
 import { constant, type Gen, steeredAtList, type Steered } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { caseSeed, floorSeed, wordsOf } from "@bjornpagen/testing/random"
-import { generate, randomChooser, recorder, type Source } from "@bjornpagen/testing/source"
+import { generate, randomChooser, recorder } from "@bjornpagen/testing/source"
 import { Array as Arr, Console, Effect, FileSystem, Option, Order, String as Str } from "effect"
 import type { Json } from "#compiler/core/canonical.ts"
 import { jsonText, trusted, trustedJson } from "#compiler/core/trusted.ts"
@@ -52,8 +50,8 @@ export type Found = Readonly<{
 	notes: ReadonlyArray<string>
 }>
 
-/** A Case that records every key a check notes, its draws from `source`; a check that observes is no witness's. */
-const recordingCase = <F extends string>(notes: Set<string>, source: Source): Case<F> => ({
+/** A Case that records every key a check notes; a check that observes is no witness's. */
+const recordingCase = <F extends string>(notes: Set<string>): Case<F> => ({
 	note: (feature) => {
 		notes.add(feature)
 	},
@@ -65,7 +63,6 @@ const recordingCase = <F extends string>(notes: Set<string>, source: Source): Ca
 	pair: (first, second) => {
 		notes.add(keyOf<F>([first, second]))
 	},
-	draw: (generator) => generator(source),
 	measure: () => {},
 	observe: () => {
 		throw new Error(
@@ -74,31 +71,14 @@ const recordingCase = <F extends string>(notes: Set<string>, source: Source): Ca
 	}
 })
 
-/** What `judge` notes of `value` under every draw it makes (module doc): each draw path enumerated, their notes met. */
+/** What `judge` notes of `value`. */
 const reachedOf = <A, F extends string, E>(
 	value: A,
 	judge: WitnessSearch<A, F, E>["judge"]
 ): ReadonlySet<string> => {
-	const recorded = recorder()
-	let reached: Set<string> | undefined
-	for (let branch = Option.some(firstBranch); Option.isSome(branch);) {
-		const step = enumerated(
-			recorded,
-			(source) => {
-				const notes = new Set<string>()
-				Effect.runSync(judge(value, recordingCase<F>(notes, source)))
-				return notes
-			},
-			branch.value
-		)
-		const notes = step.generated.value
-		reached =
-			reached === undefined
-				? notes
-				: new Set(Arr.filter(Arr.fromIterable(reached), (k) => notes.has(k)))
-		branch = step.next
-	}
-	return reached ?? new Set()
+	const notes = new Set<string>()
+	Effect.runSync(judge(value, recordingCase<F>(notes)))
+	return notes
 }
 
 /** A value's printing, which must read back as the value: JSON, so a witness is a literal of no undefined or bigint. */

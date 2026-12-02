@@ -28,6 +28,7 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
+import { followed } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Record as Rec } from "effect"
 import { parseSnapshot } from "#adapter/boundary/snapshot.ts"
@@ -60,7 +61,6 @@ import {
 	catalogAt,
 	cataloguedDeclarations,
 	cataloguedEntries,
-	type EntriesCase,
 	entriesCaseGen,
 	expectedEntry,
 	namedSubjectOf,
@@ -97,6 +97,36 @@ type EntriesFeature =
 	| (typeof lawKinds)[keyof typeof lawKinds]
 
 /** A refused statement that wrote nothing the host judges: PostgreSQL's refusal names its laws, the host none. */
+/**
+ * A case, the artifacts of its schema as each statement's entry names it (namedSubjectOf), and, where they compile and
+ * a relation's primary key holds only carriers keyValueGen draws, the first such relation's key, one value's text at each
+ * of its primary fields, for each law of the theory in order: the space draws the key texts after the case, since what
+ * they are values of is the compiled schema's.
+ */
+const entriesSpace = followed(entriesCaseGen, (c) => (source) => {
+	const compiled = testArtifacts(namedSubjectOf(c).subject, testCompile)
+	if (!compiled.ok) {
+		return { compiled, keys: [] }
+	}
+	const artifacts = compiled.value
+	const refusable = Arr.findFirst([...artifacts.derived.schema.relations.values()], (r) =>
+		Arr.every(r.primaryFields, (f) => keyValueGen(artifacts, f) !== undefined)
+	)
+	return {
+		compiled,
+		keys: Option.match(refusable, {
+			onNone: () => [],
+			onSome: (relation) =>
+				Arr.map(artifacts.theoryLaws, () =>
+					Arr.map(
+						relation.primaryFields,
+						(f) => source.draw(defined(keyValueGen(artifacts, f), "a key value")).text
+					)
+				)
+		})
+	}
+})
+
 const unjudged: WrittenAt = {
 	relations: [],
 	judge: () => ({ witness: { kind: "unreported" }, laws: { kind: "object" } }),
@@ -104,7 +134,7 @@ const unjudged: WrittenAt = {
 }
 
 export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatNamesIt =
-	property.explore(entriesCaseGen, {
+	property.explore(entriesSpace, {
 		needs: {},
 		situations: [
 			"a declared entry",
@@ -129,302 +159,309 @@ export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatN
 			"an accumulated field of an entried type",
 			...Rec.values(lawKinds)
 		] satisfies ReadonlyArray<Reached<EntriesFeature>>,
-		check: (_2, k: Case<EntriesFeature>) => (c: EntriesCase) =>
-			Effect.sync(() => {
-				const stated = statedBy(
-					installationOf(
-						subjectOf(c.laws, (items) => items),
-						{ kind: "declared" }
-					)
-				)
-				/** Each law's identity text, with the catalog entries its statements declare. */
-				const declaredBy = new Map<string, ReadonlySet<number>>()
-				for (const [at, statement] of statementsOf(c.laws).entries()) {
-					const declared = c.declared[at] ?? Option.none<number>()
-					if (Option.isNone(declared)) {
-						continue
-					}
-					if (!statesLaws(statement)) {
-						throwsRefused(
-							() => lawBuilder(catalogAt(declared.value), statement),
-							"MalformedDescription",
-							"law(...) of a statement that states no law is refused"
+		check:
+			(_2, k: Case<EntriesFeature>) =>
+			([c, { compiled, keys }]) =>
+				Effect.sync(() => {
+					const stated = statedBy(
+						installationOf(
+							subjectOf(c.laws, (items) => items),
+							{ kind: "declared" }
 						)
-						k.note("a mutable refused")
-						continue
-					}
-					/** What its entry is keyed by: a unit's own text, its copies' alike, since a unit states no law; else each
-					 * law's identity text. */
-					const keyed = Option.match(unitText(statement), {
-						onSome: (text): ReadonlyArray<string> => [text],
-						onNone: () =>
-							Arr.map(
-								Option.getOrThrowWith(
-									stated(statement),
-									() => new Error(`the installation states the case's ${statement.kind}`)
-								),
-								statedText
-							)
-					})
-					for (const text of keyed) {
-						const known = declaredBy.get(text) ?? new Set<number>()
-						if (known.has(declared.value)) {
-							k.note("one entry declared at two statements of one law")
-						}
-						declaredBy.set(text, new Set([...known, declared.value]))
-					}
-				}
-				if (Arr.some([...declaredBy.values()], (entries) => entries.size > 1)) {
-					throwsRefused(
-						() => lawsOf(namedSubjectOf(c).subject),
-						"MalformedDescription",
-						"two statements of one law, or two copies of one statement, that declare two entries are refused"
 					)
-					k.note("two entries for one law refused")
-					return
-				}
-				const declared = new Map([
-					...Arr.flatMap([...declaredBy], ([text, entries]) =>
-						Arr.map(Arr.take([...entries], 1), (entry) => [text, entry] as const)
-					),
-					...cataloguedEntries(c.catalogued)
-				])
-				const { base, subject, statements } = namedSubjectOf(c)
-				/** `l`, as `site` names it, carries the entry its declaration states. */
-				const named = (l: Law, site: string): void => {
-					if (l.kind === "above") {
-						return assert.fail(
-							`${site} names a law of the schema's own as a law above: ${Formatter.format(l)}`
-						)
-					}
-					const expected = expectedEntry(declared, l)
-					assert.ok(
-						sameEntry(l.entry, expected),
-						`${site} names the ${l.kind} law ${Formatter.format(l)} with the entry ${Formatter.format(expected)}`
-					)
-					k.note(l.entry.kind === "declared" ? "a declared entry" : "a derived entry")
-				}
-
-				const listed = lawsOf(subject)
-				for (const identified of listed) {
-					named(identified.law, "lawsOf")
-					k.note(lawKinds[identified.law.kind])
-					const l = identified.law
-					if (l.entry.kind === "declared") {
-						switch (l.kind) {
-							case "primaryKey":
-								k.note("a relation's declared primary-key entry")
-								break
-							case "generated":
-								k.note("a generated field's declared entry")
-								break
-							case "domain":
-								k.note(
-									l.domain === "natural"
-										? "a builtin domain's declared entry"
-										: "a domain's declared entry"
-								)
-								break
-							case "pattern":
-								if (l.relation === "CatalogDoc") {
-									k.note("an accumulated field of an entried type")
-								}
-								break
-							case "key":
-							case "check":
-							case "contained":
-							case "coverage":
-							case "family":
-							case "tree":
-							case "fold":
-							case "variant":
-							case "sealed":
-								break
-						}
-					}
-				}
-				if (
-					Arr.filter(
-						listed,
-						({ law: l }) =>
-							l.kind === "pattern" && l.relation === "Catalogued" && l.entry.kind === "declared"
-					).length === 2
-				) {
-					k.note("one type's declared entry at its two fields")
-				}
-				for (const declaration of cataloguedDeclarations(c.catalogued)) {
-					throwsRefused(
-						() => lawBuilder(catalogAt(0), declaration),
-						"MalformedDescription",
-						"law(...) of a declaration law(...) has named is refused"
-					)
-				}
-				k.note("lawsOf")
-				const lookup = lawsByStatement(subject)
-				for (const statement of statements) {
-					for (const l of lookup(statement)) {
-						named(l.law, "lawsByStatement")
-					}
-				}
-				k.note("lawsByStatement")
-				const lawful = Arr.findFirst(statements, statesLaws)
-				if (Option.isSome(lawful)) {
-					throwsRefused(
-						() => lawBuilder(catalogAt(0), lawBuilder(catalogAt(1), lawful.value)),
-						"MalformedDescription",
-						"law(...) of a statement law(...) has named is refused"
-					)
-					k.note("an entry given twice refused")
-				}
-
-				const artifacts = succeeded(testArtifacts(subject, testCompile))
-				const witness = installationWitness(artifacts, noLevelAbove)
-				const schemaName = artifacts.names.schema
-				/** The laws the classifier names of a refusal PostgreSQL reports with `fields`. */
-				const classified = (
-					fields: Partial<typeof nothingReported> & { readonly sqlstate: string },
-					written: WrittenAt,
-					what: string
-				): ReadonlyArray<Law> => {
-					const violation = witness.classify(
-						serverError({ ...nothingReported, ...fields }),
-						written
-					)
-					if (violation?.kind !== "rejected") {
-						return assert.fail(`${what} is a law's refusal: ${Formatter.format(violation)}`)
-					}
-					return Arr.map(refusedEntries(violation.refused), (r) => r.law)
-				}
-				for (const constraint of artifacts.constraintLaws) {
-					const table = constraint.kind === "constraint" || constraint.kind === "trigger"
-					for (const l of classified(
-						{
-							sqlstate: sqlstates.checkViolation,
-							constraint: constraint.name,
-							schema: schemaName,
-							...(table ? { table: constraint.owner } : { dataType: constraint.owner })
-						},
-						unjudged,
-						`a violation of ${constraint.name}`
-					)) {
-						named(l, `the classifier's refusal by ${constraint.name}`)
-					}
-					k.note(table ? "a table constraint's refusal" : "a domain's refusal")
-				}
-				const refusable = Arr.findFirst([...artifacts.derived.schema.relations.values()], (r) =>
-					Arr.every(r.primaryFields, (f) => keyValueGen(artifacts, f) !== undefined)
-				)
-				if (Option.isSome(refusable)) {
-					const relation = refusable.value
-					for (const theoryLaw of artifacts.theoryLaws) {
-						const detail = encodeRefusalDetail(
-							{ kind: "law", relation: relation.name },
-							Arr.map(relation.primaryFields, (f) => ({
-								field: f.name,
-								text: k.draw(defined(keyValueGen(artifacts, f), "a key value")).text
-							}))
-						)
-						for (const l of classified(
-							{
-								sqlstate: sqlstates.integrityConstraintViolation,
-								constraint: theoryLaw.law,
-								schema: schemaName,
-								detail
-							},
-							unjudged,
-							`a write statement's refusal of ${theoryLaw.law}`
-						)) {
-							named(l, "the classifier's raised refusal")
-						}
-						k.note("a statement's raised refusal")
-					}
-				}
-				for (const relation of artifacts.derived.schema.relations.values()) {
-					for (const field of relation.fields) {
-						if (field.writing.kind !== "generated") {
+					/** Each law's identity text, with the catalog entries its statements declare. */
+					const declaredBy = new Map<string, ReadonlySet<number>>()
+					for (const [at, statement] of statementsOf(c.laws).entries()) {
+						const declared = c.declared[at] ?? Option.none<number>()
+						if (Option.isNone(declared)) {
 							continue
 						}
+						if (!statesLaws(statement)) {
+							throwsRefused(
+								() => lawBuilder(catalogAt(declared.value), statement),
+								"MalformedDescription",
+								"law(...) of a statement that states no law is refused"
+							)
+							k.note("a mutable refused")
+							continue
+						}
+						/** What its entry is keyed by: a unit's own text, its copies' alike, since a unit states no law; else each
+						 * law's identity text. */
+						const keyed = Option.match(unitText(statement), {
+							onSome: (text): ReadonlyArray<string> => [text],
+							onNone: () =>
+								Arr.map(
+									Option.getOrThrowWith(
+										stated(statement),
+										() => new Error(`the installation states the case's ${statement.kind}`)
+									),
+									statedText
+								)
+						})
+						for (const text of keyed) {
+							const known = declaredBy.get(text) ?? new Set<number>()
+							if (known.has(declared.value)) {
+								k.note("one entry declared at two statements of one law")
+							}
+							declaredBy.set(text, new Set([...known, declared.value]))
+						}
+					}
+					if (Arr.some([...declaredBy.values()], (entries) => entries.size > 1)) {
+						throwsRefused(
+							() => lawsOf(namedSubjectOf(c).subject),
+							"MalformedDescription",
+							"two statements of one law, or two copies of one statement, that declare two entries are refused"
+						)
+						k.note("two entries for one law refused")
+						return
+					}
+					const declared = new Map([
+						...Arr.flatMap([...declaredBy], ([text, entries]) =>
+							Arr.map(Arr.take([...entries], 1), (entry) => [text, entry] as const)
+						),
+						...cataloguedEntries(c.catalogued)
+					])
+					const { base, subject, statements } = namedSubjectOf(c)
+					/** `l`, as `site` names it, carries the entry its declaration states. */
+					const named = (l: Law, site: string): void => {
+						if (l.kind === "above") {
+							return assert.fail(
+								`${site} names a law of the schema's own as a law above: ${Formatter.format(l)}`
+							)
+						}
+						const expected = expectedEntry(declared, l)
+						assert.ok(
+							sameEntry(l.entry, expected),
+							`${site} names the ${l.kind} law ${Formatter.format(l)} with the entry ${Formatter.format(expected)}`
+						)
+						k.note(l.entry.kind === "declared" ? "a declared entry" : "a derived entry")
+					}
+
+					const listed = lawsOf(subject)
+					for (const identified of listed) {
+						named(identified.law, "lawsOf")
+						k.note(lawKinds[identified.law.kind])
+						const l = identified.law
+						if (l.entry.kind === "declared") {
+							switch (l.kind) {
+								case "primaryKey":
+									k.note("a relation's declared primary-key entry")
+									break
+								case "generated":
+									k.note("a generated field's declared entry")
+									break
+								case "domain":
+									k.note(
+										l.domain === "natural"
+											? "a builtin domain's declared entry"
+											: "a domain's declared entry"
+									)
+									break
+								case "pattern":
+									if (l.relation === "CatalogDoc") {
+										k.note("an accumulated field of an entried type")
+									}
+									break
+								case "key":
+								case "check":
+								case "contained":
+								case "coverage":
+								case "family":
+								case "tree":
+								case "fold":
+								case "variant":
+								case "sealed":
+									break
+							}
+						}
+					}
+					if (
+						Arr.filter(
+							listed,
+							({ law: l }) =>
+								l.kind === "pattern" && l.relation === "Catalogued" && l.entry.kind === "declared"
+						).length === 2
+					) {
+						k.note("one type's declared entry at its two fields")
+					}
+					for (const declaration of cataloguedDeclarations(c.catalogued)) {
+						throwsRefused(
+							() => lawBuilder(catalogAt(0), declaration),
+							"MalformedDescription",
+							"law(...) of a declaration law(...) has named is refused"
+						)
+					}
+					k.note("lawsOf")
+					const lookup = lawsByStatement(subject)
+					for (const statement of statements) {
+						for (const l of lookup(statement)) {
+							named(l.law, "lawsByStatement")
+						}
+					}
+					k.note("lawsByStatement")
+					const lawful = Arr.findFirst(statements, statesLaws)
+					if (Option.isSome(lawful)) {
+						throwsRefused(
+							() => lawBuilder(catalogAt(0), lawBuilder(catalogAt(1), lawful.value)),
+							"MalformedDescription",
+							"law(...) of a statement law(...) has named is refused"
+						)
+						k.note("an entry given twice refused")
+					}
+
+					const artifacts = succeeded(compiled)
+					const witness = installationWitness(artifacts, noLevelAbove)
+					const schemaName = artifacts.names.schema
+					/** The laws the classifier names of a refusal PostgreSQL reports with `fields`. */
+					const classified = (
+						fields: Partial<typeof nothingReported> & { readonly sqlstate: string },
+						written: WrittenAt,
+						what: string
+					): ReadonlyArray<Law> => {
+						const violation = witness.classify(
+							serverError({ ...nothingReported, ...fields }),
+							written
+						)
+						if (violation?.kind !== "rejected") {
+							return assert.fail(`${what} is a law's refusal: ${Formatter.format(violation)}`)
+						}
+						return Arr.map(refusedEntries(violation.refused), (r) => r.law)
+					}
+					for (const constraint of artifacts.constraintLaws) {
+						const table = constraint.kind === "constraint" || constraint.kind === "trigger"
 						for (const l of classified(
 							{
-								sqlstate: sqlstates.notNullViolation,
+								sqlstate: sqlstates.checkViolation,
+								constraint: constraint.name,
 								schema: schemaName,
-								table: artifacts.names.relation(relation.name).name,
-								column: field.column
+								...(table ? { table: constraint.owner } : { dataType: constraint.owner })
 							},
-							{ ...unjudged, relations: [relation.name] },
-							`a NULL in the generated ${relation.name}.${field.name}`
+							unjudged,
+							`a violation of ${constraint.name}`
 						)) {
-							named(l, "the classifier's generated refusal")
+							named(l, `the classifier's refusal by ${constraint.name}`)
 						}
-						k.note("a generated field's refusal")
+						k.note(table ? "a table constraint's refusal" : "a domain's refusal")
 					}
-				}
-
-				if (c.laws.levels.kind === "above") {
-					const whole = builtInstallationOf(subject)
-					const snapshot = succeeded(
-						finishSnapshot(
-							succeeded(
-								targetState({ installation: whole, workload: noWorkload, checks: lawChecks(whole) })
+					const refusable = Arr.findFirst([...artifacts.derived.schema.relations.values()], (r) =>
+						Arr.every(r.primaryFields, (f) => keyValueGen(artifacts, f) !== undefined)
+					)
+					if (Option.isSome(refusable)) {
+						const relation = refusable.value
+						for (const [at, theoryLaw] of artifacts.theoryLaws.entries()) {
+							const texts = defined(keys[at], "the key the space draws for the theory's law")
+							const detail = encodeRefusalDetail(
+								{ kind: "law", relation: relation.name },
+								Arr.map(relation.primaryFields, (f, i) => ({
+									field: f.name,
+									text: defined(texts[i], "the key text the space draws at the field")
+								}))
 							)
-						)
-					)
-					const files = succeeded(writeSnapshot(snapshot, derivedOf(whole)))
-					const served = succeeded(parseSnapshot(snapshotJson(files.snapshot), 0))
-					const above = lawsAbove(served)
-					for (const aboveLaw of above.laws.values()) {
-						named(namedAbove(aboveLaw).law, "snapshot.json's law above, read back")
-						k.note("a law above, read back from snapshot.json")
+							for (const l of classified(
+								{
+									sqlstate: sqlstates.integrityConstraintViolation,
+									constraint: theoryLaw.law,
+									schema: schemaName,
+									detail
+								},
+								unjudged,
+								`a write statement's refusal of ${theoryLaw.law}`
+							)) {
+								named(l, "the classifier's raised refusal")
+							}
+							k.note("a statement's raised refusal")
+						}
 					}
-					const baseArtifacts = succeeded(testArtifacts(base, testCompile))
-					const baseWitness = installationWitness(baseArtifacts, above)
-					/** The base's own objects, each by its owner and name: a refusal by one names the base's own laws. */
-					const baseOwns = new Set(
-						Arr.map(baseArtifacts.constraintLaws, (c) => `${c.owner} ${c.name}`)
-					)
-					const aboveSchema = defined(served.schemas[1], "the level above's schema")
-					const owned = [
-						...Arr.map(Rec.toEntries(served.constraintToLaw.tables), ([owner, constraints]) => ({
-							owner: { table: owner },
-							constraints
-						})),
-						...Arr.map(Rec.toEntries(served.constraintToLaw.domains), ([owner, constraints]) => ({
-							owner: { dataType: owner },
-							constraints
-						}))
-					]
-					for (const { owner, constraints } of owned) {
-						for (const [constraint, ids] of Rec.toEntries(constraints)) {
-							const ownerName = "table" in owner ? owner.table : owner.dataType
-							if (
-								!Arr.some(ids, (id) => above.laws.has(id)) ||
-								baseOwns.has(`${ownerName} ${constraint}`)
-							) {
+					for (const relation of artifacts.derived.schema.relations.values()) {
+						for (const field of relation.fields) {
+							if (field.writing.kind !== "generated") {
 								continue
 							}
-							const violation = baseWitness.classify(
-								serverError({
-									...nothingReported,
-									sqlstate: sqlstates.checkViolation,
-									constraint,
-									schema: aboveSchema,
-									...owner
-								}),
-								unjudged
-							)
-							if (violation?.kind !== "rejected" || violation.refused.kind !== "above") {
-								return assert.fail(
-									`a violation of ${constraint} above is an above refusal: ${Formatter.format(violation)}`
-								)
+							for (const l of classified(
+								{
+									sqlstate: sqlstates.notNullViolation,
+									schema: schemaName,
+									table: artifacts.names.relation(relation.name).name,
+									column: field.column
+								},
+								{ ...unjudged, relations: [relation.name] },
+								`a NULL in the generated ${relation.name}.${field.name}`
+							)) {
+								named(l, "the classifier's generated refusal")
 							}
-							for (const refused of violation.refused.above) {
-								named(refused.law.law, `the base's refusal by ${constraint} above`)
-							}
-							k.note("a refusal by a law above")
+							k.note("a generated field's refusal")
 						}
 					}
-				}
-			}),
+
+					if (c.laws.levels.kind === "above") {
+						const whole = builtInstallationOf(subject)
+						const snapshot = succeeded(
+							finishSnapshot(
+								succeeded(
+									targetState({
+										installation: whole,
+										workload: noWorkload,
+										checks: lawChecks(whole)
+									})
+								)
+							)
+						)
+						const files = succeeded(writeSnapshot(snapshot, derivedOf(whole)))
+						const served = succeeded(parseSnapshot(snapshotJson(files.snapshot), 0))
+						const above = lawsAbove(served)
+						for (const aboveLaw of above.laws.values()) {
+							named(namedAbove(aboveLaw).law, "snapshot.json's law above, read back")
+							k.note("a law above, read back from snapshot.json")
+						}
+						const baseArtifacts = succeeded(testArtifacts(base, testCompile))
+						const baseWitness = installationWitness(baseArtifacts, above)
+						/** The base's own objects, each by its owner and name: a refusal by one names the base's own laws. */
+						const baseOwns = new Set(
+							Arr.map(baseArtifacts.constraintLaws, (c) => `${c.owner} ${c.name}`)
+						)
+						const aboveSchema = defined(served.schemas[1], "the level above's schema")
+						const owned = [
+							...Arr.map(Rec.toEntries(served.constraintToLaw.tables), ([owner, constraints]) => ({
+								owner: { table: owner },
+								constraints
+							})),
+							...Arr.map(Rec.toEntries(served.constraintToLaw.domains), ([owner, constraints]) => ({
+								owner: { dataType: owner },
+								constraints
+							}))
+						]
+						for (const { owner, constraints } of owned) {
+							for (const [constraint, ids] of Rec.toEntries(constraints)) {
+								const ownerName = "table" in owner ? owner.table : owner.dataType
+								if (
+									!Arr.some(ids, (id) => above.laws.has(id)) ||
+									baseOwns.has(`${ownerName} ${constraint}`)
+								) {
+									continue
+								}
+								const violation = baseWitness.classify(
+									serverError({
+										...nothingReported,
+										sqlstate: sqlstates.checkViolation,
+										constraint,
+										schema: aboveSchema,
+										...owner
+									}),
+									unjudged
+								)
+								if (violation?.kind !== "rejected" || violation.refused.kind !== "above") {
+									return assert.fail(
+										`a violation of ${constraint} above is an above refusal: ${Formatter.format(violation)}`
+									)
+								}
+								for (const refused of violation.refused.above) {
+									named(refused.law.law, `the base's refusal by ${constraint} above`)
+								}
+								k.note("a refusal by a law above")
+							}
+						}
+					}
+				}),
 		oracle: {
 			kind: "specification",
 			name: "the case's own catalog entries at its statements, read through the naming door's laws of each statement, and the derivation of every other law's"

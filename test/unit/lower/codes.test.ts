@@ -20,7 +20,7 @@
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { historyGen, type RosterFeature } from "#test/support/closed/generate.ts"
-import { closed, lowersByCodes } from "#test/unit/lower/codes.fixtures.ts"
+import { closed, lowersByCodes, withSet } from "#test/unit/lower/codes.fixtures.ts"
 
 /**
  * Closed literals a handle lowers to its code in the roster's history, never its declared position, and codes keep
@@ -31,10 +31,12 @@ import { closed, lowersByCodes } from "#test/unit/lower/codes.fixtures.ts"
  */
 export const closedLiteralsAHandleLowersToItsCodeInTheRostersHistoryNeverItsDeclaredPositionAndCodesKeepDeclaredOrder =
 	property.explore(
-		historyGen(closed, {
-			handles: { min: 1, max: 4 },
-			migrations: { min: 0, max: 6 }
-		}),
+		withSet(
+			historyGen(closed, {
+				handles: { min: 1, max: 4 },
+				migrations: { min: 0, max: 6 }
+			})
+		),
 		{
 			needs: {},
 			budget: { floor: 75, steered: 300 },

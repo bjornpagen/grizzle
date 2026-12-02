@@ -58,21 +58,39 @@
  */
 
 import { type Reached } from "@bjornpagen/testing/features"
-import { steeredAtList } from "@bjornpagen/testing/gen"
+import { followed, type Gen, map, steeredAtList } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { caseSketchGen } from "#test/support/oracle/public/generate.ts"
 import { lawLevelGen } from "#test/support/oracle/public/laws.ts"
 import {
+	type Document,
 	documentBuildsOncePerRoleAndMember,
 	documentHolds,
-	type Logins,
+	type ResolvedDocument,
+	resolvedDocument,
+	resolvedDocuments,
 	sharedDocumentsGen,
 	tagSeenAgain,
 	type Feature,
 	unseen,
 	documentsGen
 } from "#test/support/unit/live/openapi.fixtures.ts"
+
+/** A login's document: a case sketch and a law level, resolved after them (resolvedDocument). */
+const oneDocument: Gen<ResolvedDocument> = map(
+	followed(
+		(source) => [source.draw(caseSketchGen), source.draw(lawLevelGen)] as const,
+		([sketch, level]) => resolvedDocument(sketch, level)
+	),
+	([, document]) => document
+)
+
+/** A cross-document case's documents, each resolved after them in order (resolvedDocuments). */
+const resolvedOf = (
+	documents: Gen<ReadonlyArray<Document>>
+): Gen<ReadonlyArray<ResolvedDocument>> =>
+	map(followed(documents, resolvedDocuments), ([, resolved]) => resolved)
 
 /**
  * A login's OpenAPI document validates, is canonical, and holds one operation per program, its events its shape's.
@@ -81,7 +99,7 @@ import {
  * Vitest at grizzle 4ca3036a).
  */
 export const aLoginsOpenAPIDocumentValidatesIsCanonicalAndHoldsOneOperationPerProgramItsEventsItsShapes =
-	property.explore((source) => [source.draw(caseSketchGen), source.draw(lawLevelGen)] as const, {
+	property.explore(oneDocument, {
 		needs: {},
 		situations: [
 			"a list read",
@@ -94,10 +112,7 @@ export const aLoginsOpenAPIDocumentValidatesIsCanonicalAndHoldsOneOperationPerPr
 			"a schema shared",
 			"a wire node shared"
 		] satisfies ReadonlyArray<Reached<Feature>>,
-		check:
-			(_, notes: Case<Feature>) =>
-			([sketch, level]) =>
-				documentHolds(notes, unseen(), [sketch, level, "drawn"], new Map()),
+		check: (_, notes: Case<Feature>) => (document) => documentHolds(notes, unseen(), document),
 		oracle: {
 			kind: "specification",
 			name: "the served file the document is read off and the event model's own table"
@@ -185,63 +200,65 @@ export const aLoginsOpenAPIDocumentValidatesIsCanonicalAndHoldsOneOperationPerPr
  * the situation to the tape: its fixed floor witnesses missed it once bbf0a29d drew a law level's order.
  */
 export const aLoginsOpenAPIDocumentIsShortEachTextDependingOnWhatItMayDependOnAloneAcrossDocuments =
-	property.explore(steeredAtList(documentsGen, [[tagSeenAgain, sharedDocumentsGen]]), {
-		needs: {},
-		situations: [
-			"a summary seen again under what it may depend on",
-			"a body's description seen again under what it may depend on",
-			"a tag's description seen again under what it may depend on"
-		] satisfies ReadonlyArray<Reached<Feature>>,
-		check: (_, notes: Case<Feature>) => (documents) =>
-			Effect.gen(function* () {
-				const seen = unseen()
-				const logins: Logins = new Map()
-				for (const document of documents) {
-					yield* documentHolds(notes, seen, document, logins)
+	property.explore(
+		steeredAtList(resolvedOf(documentsGen), [[tagSeenAgain, resolvedOf(sharedDocumentsGen)]]),
+		{
+			needs: {},
+			situations: [
+				"a summary seen again under what it may depend on",
+				"a body's description seen again under what it may depend on",
+				"a tag's description seen again under what it may depend on"
+			] satisfies ReadonlyArray<Reached<Feature>>,
+			check: (_, notes: Case<Feature>) => (documents) =>
+				Effect.gen(function* () {
+					const seen = unseen()
+					for (const document of documents) {
+						yield* documentHolds(notes, seen, document)
+					}
+				}),
+			oracle: {
+				kind: "specification",
+				name: "the served file each document is read off: what each text may depend on"
+			},
+			budget: { floor: 15, steered: 0 },
+			kept: [
+				{
+					token: ReplayToken(
+						"test/unit/live/openapi.test.ts#aLoginsOpenAPIDocumentIsShortEachTextDependingOnWhatItMayDependOnAloneAcrossDocuments:-:3.0.1.0.1.0.1.0.1.0.1.0.1.0.1.2.0.1.0.1.0.1.2.1.0.1.0.1.0.1.0.1.2.1.0.1.0.1.0.0.1.0.0.1.0.0.1.0.1.0.1.2.1.0.1.0.0.1.2.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.2.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.1.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.1.0.0.1.0.0.1.0.1.0.0"
+					),
+					reason:
+						"two logins whose roles share a name, contexts and deed counts but write different relations, so a role's description that named its relations would differ under what it may depend on",
+					since: "2026-11-16"
 				}
-			}),
-		oracle: {
-			kind: "specification",
-			name: "the served file each document is read off: what each text may depend on"
-		},
-		budget: { floor: 15, steered: 0 },
-		kept: [
-			{
-				token: ReplayToken(
-					"test/unit/live/openapi.test.ts#aLoginsOpenAPIDocumentIsShortEachTextDependingOnWhatItMayDependOnAloneAcrossDocuments:-:3.0.1.0.1.0.1.0.1.0.1.0.1.0.1.2.0.1.0.1.0.1.2.1.0.1.0.1.0.1.0.1.2.1.0.1.0.1.0.0.1.0.0.1.0.0.1.0.1.0.1.2.1.0.1.0.0.1.2.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.2.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.1.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.1.0.0.1.0.0.1.0.1.0.0"
-				),
-				reason:
-					"two logins whose roles share a name, contexts and deed counts but write different relations, so a role's description that named its relations would differ under what it may depend on",
-				since: "2026-11-16"
-			}
-		],
-		kills: [
-			{
-				file: "test/support/unit/live/openapi.fixtures.ts",
-				original: '\t\t[sketch, source.draw(lawLevelGen), "first\'s"]',
-				replacement: '\t\t[sketch, source.draw(lawLevelGen), "drawn"]',
-				why: "The aim's second document draws a login of its own, so no witness sees a role's tag again but by the tape's luck; the property fails on its unreached tag's description seen again."
-			},
-			{
-				file: "packages/openapi/src/openapi.ts",
-				original: '\t\t\treturn "A write"',
-				replacement: `\t\t\treturn member.wire.member.shape === "write" && member.wire.member.outcome.kind === "change"\n\t\t\t\t? \`A write of \${listed(member.wire.member.outcome.relations)}\`\n\t\t\t\t: "A write"`,
-				why: "A write's summary names the relations it writes."
-			},
-			{
-				file: "packages/openapi/src/openapi.ts",
-				original: `\t\treturn count === 0 ? [] : [\`\${count} \${deedWords[kind]}\`]`,
-				replacement: `\t\treturn count === 0\n\t\t\t? []\n\t\t\t: [\n\t\t\t\t\t\`\${count} \${deedWords[kind]} \${listed(\n\t\t\t\t\t\tprograms.flatMap((program) =>\n\t\t\t\t\t\t\tprogram.deed.kind === kind && program.deed.kind !== "reads" ? program.deed.relations : []\n\t\t\t\t\t\t)\n\t\t\t\t\t)}\`\n\t\t\t\t]`,
-				why: "A role's description names the relations its programs write."
-			},
-			{
-				file: "packages/openapi/src/openapi.ts",
-				original: `\t\t\treturn \`The call's input: \${params}; \${factsWords(input.facts)}.\``,
-				replacement: `\t\t\treturn \`The call's input: \${params}; \${factsWords(input.facts)}, \${listed(input.facts.map((f) => f.relation))}.\``,
-				why: "A body's description names the relations of its facts."
-			}
-		]
-	})
+			],
+			kills: [
+				{
+					file: "test/support/unit/live/openapi.fixtures.ts",
+					original: '\t\t[sketch, source.draw(lawLevelGen), "first\'s"]',
+					replacement: '\t\t[sketch, source.draw(lawLevelGen), "drawn"]',
+					why: "The aim's second document draws a login of its own, so no witness sees a role's tag again but by the tape's luck; the property fails on its unreached tag's description seen again."
+				},
+				{
+					file: "packages/openapi/src/openapi.ts",
+					original: '\t\t\treturn "A write"',
+					replacement: `\t\t\treturn member.wire.member.shape === "write" && member.wire.member.outcome.kind === "change"\n\t\t\t\t? \`A write of \${listed(member.wire.member.outcome.relations)}\`\n\t\t\t\t: "A write"`,
+					why: "A write's summary names the relations it writes."
+				},
+				{
+					file: "packages/openapi/src/openapi.ts",
+					original: `\t\treturn count === 0 ? [] : [\`\${count} \${deedWords[kind]}\`]`,
+					replacement: `\t\treturn count === 0\n\t\t\t? []\n\t\t\t: [\n\t\t\t\t\t\`\${count} \${deedWords[kind]} \${listed(\n\t\t\t\t\t\tprograms.flatMap((program) =>\n\t\t\t\t\t\t\tprogram.deed.kind === kind && program.deed.kind !== "reads" ? program.deed.relations : []\n\t\t\t\t\t\t)\n\t\t\t\t\t)}\`\n\t\t\t\t]`,
+					why: "A role's description names the relations its programs write."
+				},
+				{
+					file: "packages/openapi/src/openapi.ts",
+					original: `\t\t\treturn \`The call's input: \${params}; \${factsWords(input.facts)}.\``,
+					replacement: `\t\t\treturn \`The call's input: \${params}; \${factsWords(input.facts)}, \${listed(input.facts.map((f) => f.relation))}.\``,
+					why: "A body's description names the relations of its facts."
+				}
+			]
+		}
+	)
 
 /**
  * A login's OpenAPI document is built once per role and member: one witness schema per role, one set of slot schemas
@@ -250,10 +267,10 @@ export const aLoginsOpenAPIDocumentIsShortEachTextDependingOnWhatItMayDependOnAl
  * Budget: 20 runs, each one login's document counted once.
  */
 export const aLoginsOpenAPIDocumentBuildsOneWitnessSchemaPerRoleAndOneSetOfSlotSchemasPerMember =
-	property.explore((source) => [source.draw(caseSketchGen), source.draw(lawLevelGen)] as const, {
+	property.explore(oneDocument, {
 		needs: {},
 		situations: [],
-		check: (_, notes: Case<Feature>) => (drawn) => documentBuildsOncePerRoleAndMember(notes, drawn),
+		check: () => (document) => documentBuildsOncePerRoleAndMember(document),
 		oracle: {
 			kind: "specification",
 			name: "the served file's roles and members, the counted builds"

@@ -31,6 +31,7 @@ import {
 import type { SqlError } from "#test/support/pg.ts"
 import {
 	aimScope,
+	decidedDraw,
 	drawnRealities,
 	driveProgram,
 	everyWriterWrites,
@@ -1372,9 +1373,9 @@ const educationWorld = worldTemplate({
 })
 
 /**
- * An education suite's case on `realized`, the world it runs on: it stages a drawn reality on the installation, then
- * runs its program, every action drawn from the model's state, performed on the real system and the model side by
- * side, and held to the suite's properties.
+ * An education suite's case on `realized`, the world it runs on: it stages a reality drawn by its run's decisions on
+ * the installation, then runs its program, every action drawn by them in the model's state (drive/suite.ts
+ * decidedDraw), performed on the real system and the model side by side, and held to the suite's properties.
  */
 const educationCase = (
 	spec: EducationSuite,
@@ -1390,9 +1391,10 @@ const educationCase = (
 				"the suite names the fixture's roles, and the installation holds the stranger's beside them"
 			)
 			const world = yield* realized
-			const staged = yield* stage(world, pc.install, c.draw, drawnRealities)
+			const draw = decidedDraw(pc.decisions)
+			const staged = yield* stage(world, pc.install, draw, drawnRealities)
 			const checks = Arr.map(spec.properties, checkOf)
-			yield* driveProgram(staged, pc, c, spec.required, ({ seen, earlier }) => {
+			yield* driveProgram(staged, pc, draw, c, spec.required, ({ seen, earlier }) => {
 				noteSeen(c, seen, earlier)
 				for (const check of checks) {
 					check({ seen, earlier })

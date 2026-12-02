@@ -8,6 +8,7 @@ import {
 	array,
 	boolean,
 	element,
+	followed,
 	type Gen,
 	int,
 	map,
@@ -9759,17 +9760,23 @@ export const workloadGen =
 		}
 	}
 
+/** The case each sketch of `sketches` installs, resolved on the tape after it (workloadGen). */
+const resolvedOf = (sketches: Gen<WorkloadSketch>): Gen<ProgramCase> =>
+	map(followed(sketches, workloadGen), ([, resolved]) => resolved)
+
 /**
- * The workloads a case draws: a program with its drawn reads, the regressions recorded beside them
- * (workloadRegressions), and, where a witness's turn aims at a membership beside an Allen read, a program read by the
- * read constructed to reach it.
+ * The workloads a case draws, each resolved to the case it installs (resolvedOf): a program with its drawn reads, the
+ * regressions recorded beside them (workloadRegressions), and, where a witness's turn aims at a membership beside an
+ * Allen read, a program read by the read constructed to reach it.
  */
 export const workloadSpace = steeredAt(
-	recorded(map(caseSketchGen, drawnReads), workloadRegressions),
+	resolvedOf(recorded(map(caseSketchGen, drawnReads), workloadRegressions)),
 	{
-		"a membership beside an Allen read": map(caseSketchGen, (program): WorkloadSketch => ({
-			program,
-			reads: "a membership beside an Allen read"
-		}))
+		"a membership beside an Allen read": resolvedOf(
+			map(caseSketchGen, (program): WorkloadSketch => ({
+				program,
+				reads: "a membership beside an Allen read"
+			}))
+		)
 	}
 )

@@ -112,6 +112,17 @@ const reach = (host: HostSchema, relations: ReadonlyArray<string>): Footprint =>
 const immediateSql = (immediate: Immediacy): ReadonlyArray<string> =>
 	immediate === "deferred" ? [] : ["SET CONSTRAINTS ALL IMMEDIATE"]
 
+/**
+ * How many moves the explorer's transactions of `txns` make when every one runs to its end (txnsOf, schedules
+ * interleave.ts movesOf), read of the transactions alone, so a space draws a race's schedule before any installation
+ * names its statements: a grizzle transaction's one apply; a direct one's BEGIN, one statement an operation
+ * (run.ts writeSteps) and its immediacy's statements (immediateSql).
+ */
+export const lawMovesOf = (txns: ReadonlyArray<LawTxn>): number =>
+	Arr.reduce(txns, 0, (sum, t) =>
+		t.kind === "grizzle" ? sum + 1 : sum + 1 + t.ops.length + immediateSql(t.immediate).length
+	)
+
 /** The explorer's transactions of `txns`, and the grizzle runs they record. */
 const txnsOf = (
 	env: HistoryEnv,

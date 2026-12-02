@@ -6,7 +6,7 @@
  * nothing a check of these properties reads.
  */
 
-import { type Gen, map } from "@bjornpagen/testing/gen"
+import { followed, type Gen, map } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
@@ -31,29 +31,36 @@ import type {
 	Var
 } from "#test/support/oracle/public/program.ts"
 
-/** What a property over generated programs draws: a sketch the generator resolves, or a case built for a situation. */
+/**
+ * What a property over generated programs draws: a sketch and the case the generator resolves it to, drawn after it on
+ * the same tape, or a case built for a situation.
+ */
 export type ProgramSketch =
-	| { readonly kind: "drawn"; readonly sketch: CaseSketch }
+	| { readonly kind: "drawn"; readonly sketch: CaseSketch; readonly resolved: ProgramCase }
 	| { readonly kind: "built"; readonly built: ProgramCase }
 
-/** The drawn sketches, each a sketch the generator resolves. */
-export const drawnSketchGen: Gen<ProgramSketch> = map(caseSketchGen, (sketch): ProgramSketch => ({
-	kind: "drawn",
-	sketch
-}))
+/** Each sketch `sketches` draws, then the case the generator resolves it to. */
+const resolvedGen = (sketches: Gen<CaseSketch>): Gen<ProgramSketch> =>
+	map(followed(sketches, resolveCase), ([sketch, resolved]): ProgramSketch => ({
+		kind: "drawn",
+		sketch,
+		resolved
+	}))
+
+/** The drawn sketches, each resolved as the generator resolves it. */
+export const drawnSketchGen: Gen<ProgramSketch> = resolvedGen(caseSketchGen)
 
 /**
  * A sketch of the planted population, resolved to the planted case (generate.ts plantedCase), whose shape is fixed and
  * whose names and values alone are drawn, so what its shape holds every draw of it holds.
  */
-export const plantedSketchGen: Gen<ProgramSketch> = map(caseSketchGen, (sketch): ProgramSketch => ({
-	kind: "drawn",
-	sketch: { ...sketch, population: "planted" }
-}))
+export const plantedSketchGen: Gen<ProgramSketch> = resolvedGen(
+	map(caseSketchGen, (sketch): CaseSketch => ({ ...sketch, population: "planted" }))
+)
 
-/** The case a program sketch is: the generator's resolution of a drawn one, drawn on the case's tape, or the built one. */
-export const programCaseOf = (s: ProgramSketch, draw: <A>(generator: Gen<A>) => A): ProgramCase =>
-	s.kind === "drawn" ? draw(resolveCase(s.sketch)) : s.built
+/** The case a program sketch is: the generator's resolution of a drawn one, or the built one. */
+export const programCaseOf = (s: ProgramSketch): ProgramCase =>
+	s.kind === "drawn" ? s.resolved : s.built
 
 /**
  * A built case's reads over its relations, each holding the facts `facts` states of it and every other none, its

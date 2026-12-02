@@ -12,7 +12,7 @@
  * Every refusal over a write the model admits fails here, whatever its kind, so a description the compiler builds for
  * itself and then refuses is caught on every seed of the unit tier. Required: both verdicts, and the additions the
  * model admits, through a query entry and written whole. A witness whose turn aims at a situation no witness reached
- * yet writes under the documents base's README-shaped worlds, its action aimed at it (sketchSpace): the exhaustive box
+ * yet writes under the documents base's README-shaped worlds, its action aimed at it (caseSpace): the exhaustive box
  * offers an apply the model admits past its compile, one it refuses there, and one of each addition, so the aimed draw
  * takes one (generate/weights.ts Aims `every`).
  *
@@ -20,110 +20,74 @@
  * executor serves.
  */
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { element } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Option, Record as Rec, Result } from "effect"
+import { Array as Arr, Effect, Formatter, Record as Rec, Result } from "effect"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { UnservedMember } from "#compiler/served/unserved.ts"
-import { atDeclaredName } from "#test/support/kernel/naming.ts"
 import { messageOf } from "#test/support/message.ts"
-import { buildInstall } from "#test/support/worlds/execute/build.ts"
-import { namesOfBuilt } from "#test/support/worlds/execute/names.ts"
 import { offlineServed, parsedChange } from "#test/support/worlds/execute/offline.ts"
 import { plannedWrite } from "#test/support/worlds/execute/session.ts"
 import { additionsOf } from "#test/support/worlds/features.ts"
-import { actionGen } from "#test/support/worlds/generate/action.ts"
-import { contextsRead } from "#test/support/worlds/generate/entries.ts"
-import { realityGen } from "#test/support/worlds/generate/reality.ts"
-import { weightsGen } from "#test/support/worlds/generate/weights.ts"
-import { liveFactsGen } from "#test/support/worlds/invalid/tokens.ts"
-import { hostSchemaOf } from "#test/support/worlds/model/host.ts"
-import { initialState, settle, step } from "#test/support/worlds/model/step.ts"
-import type { DbSessionState, ModelState } from "#test/support/worlds/model/types.ts"
+import { settle, step } from "#test/support/worlds/model/step.ts"
 import {
-	aimedWeights,
-	appliesOnly,
+	caseSpace,
 	type CompileFeature,
-	installOf,
-	refusalOf,
-	sketchSpace
+	refusalOf
 } from "#test/unit/world-model/compile.fixtures.ts"
 
 /**
  * The worlds model's compile rules compile a write exactly where the model admits it past its compile.
  *
- * Every situation is aimed (sketchSpace), so its steered phase takes one case per situation.
+ * Every situation is aimed (caseSpace), so its steered phase takes one case per situation.
  */
 export const theWorldsModelsCompileRulesCompileAWriteExactlyWhereTheModelAdmitsItPastItsCompile =
-	property.explore(sketchSpace, {
+	property.explore(caseSpace, {
 		needs: {},
-		check: (_, c: Case<CompileFeature>) => (sketch) =>
-			Effect.gen(function* () {
-				const install = installOf(sketch)
-				const built = yield* Effect.orDie(buildInstall(install, install.base.name))
-				const names = yield* namesOfBuilt(install, built, atDeclaredName)
-				const host = hostSchemaOf(install.base, names)
-				const loaded = initialState(install, names, c.draw(realityGen(install.base, host)))
-				const writers = Arr.filter(install.roles, (r) => r.write.length > 0)
-				const role = c.draw(element(Arr.isReadonlyArrayNonEmpty(writers) ? writers : install.roles))
-				const login = defined(
-					Option.getOrUndefined(Arr.findFirst(install.logins, (l) => l.roles.includes(role.name))),
-					`a login holding ${role.name}`
-				)
-				const session: DbSessionState = {
-					kind: "db",
-					login: login.name,
-					role: role.name,
-					facts: c.draw(liveFactsGen(loaded, contextsRead(install.base, role))),
-					claims: "admitted",
-					connection: 0,
-					snapshot: { version: loaded.version, install, names, host },
-					guard: "held"
-				}
-				const state: ModelState = { ...loaded, sessions: [session] }
-				const weights = appliesOnly(c.draw(weightsGen))
-				const action = c.draw(actionGen(state, aimedWeights(sketch, weights)))
-				if (action.kind !== "apply") {
-					return assert.fail(`an apply, not ${action.kind}`)
-				}
-				const branches = Arr.map(step(state, action), (s) => settle(s, () => names))
-				const refused = Arr.filter(branches, (b) => b.observation.kind === "compile-refused")
-				assert.ok(
-					refused.length === 0 || refused.length === branches.length,
-					`the model refuses ${Formatter.format(action)} when it compiles on some branches only`
-				)
-				const value = defined(built.roles[role.name], `the role ${role.name} as built`)
-				const write = yield* plannedWrite(
-					install.base,
-					{ role, value },
-					action.strata,
-					action.reads
-				)
-				const refusal: CompileError | UnservedMember | undefined = Result.isFailure(write)
-					? write.failure
-					: refusalOf(
-							offlineServed(
-								value,
-								parsedChange(write.success.changes),
-								new Set(Rec.keys(session.facts))
-							)
-						)
-				if (refused.length === 0) {
-					if (refusal !== undefined) {
-						return assert.fail(
-							`the model admits ${Formatter.format(action)} past its compile, and grizzle refuses it: ${messageOf(refusal)}`
-						)
+		check:
+			(_, c: Case<CompileFeature>) =>
+			({ install, built, names, role, session, state, action }) =>
+				Effect.gen(function* () {
+					if (action.kind !== "apply") {
+						return assert.fail(`an apply, not ${action.kind}`)
 					}
-					c.note("compiled")
-					c.noteAll(additionsOf(state, action))
-					return
-				}
-				assert.ok(
-					refusal !== undefined,
-					`the model refuses ${Formatter.format(action)} when it compiles, and grizzle compiles it`
-				)
-				c.note("compile-refused")
-			}),
+					const branches = Arr.map(step(state, action), (s) => settle(s, () => names))
+					const refused = Arr.filter(branches, (b) => b.observation.kind === "compile-refused")
+					assert.ok(
+						refused.length === 0 || refused.length === branches.length,
+						`the model refuses ${Formatter.format(action)} when it compiles on some branches only`
+					)
+					const value = defined(built.roles[role.name], `the role ${role.name} as built`)
+					const write = yield* plannedWrite(
+						install.base,
+						{ role, value },
+						action.strata,
+						action.reads
+					)
+					const refusal: CompileError | UnservedMember | undefined = Result.isFailure(write)
+						? write.failure
+						: refusalOf(
+								offlineServed(
+									value,
+									parsedChange(write.success.changes),
+									new Set(Rec.keys(session.facts))
+								)
+							)
+					if (refused.length === 0) {
+						if (refusal !== undefined) {
+							return assert.fail(
+								`the model admits ${Formatter.format(action)} past its compile, and grizzle refuses it: ${messageOf(refusal)}`
+							)
+						}
+						c.note("compiled")
+						c.noteAll(additionsOf(state, action))
+						return
+					}
+					assert.ok(
+						refusal !== undefined,
+						`the model refuses ${Formatter.format(action)} when it compiles, and grizzle compiles it`
+					)
+					c.note("compile-refused")
+				}),
 		oracle: {
 			kind: "second-implementation",
 			name: "the worlds model's compile rules, against grizzle's served compile of the write"

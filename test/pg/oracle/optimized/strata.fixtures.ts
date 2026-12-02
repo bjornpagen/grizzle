@@ -7,6 +7,7 @@
 import * as Engine from "@bjornpagen/grizzle-text/base/result"
 import type { Gen } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
+import { generate, recorder, simplestChooser } from "@bjornpagen/testing/source"
 import { Array as Arr, Effect, Record as Rec } from "effect"
 import { identity } from "#compiler/core/identity.ts"
 import { ParamId } from "#compiler/core/ids.ts"
@@ -97,8 +98,22 @@ const certifiedRules = (c: QueryCase): ReadonlyArray<CertificateRule> => {
 	return Arr.map(lowered.value.certificates, (certificate) => certificate.rule)
 }
 
+/**
+ * The case a witness's sketch is: its resolution (resolvedStratum), which under strataConfig makes no decision, so it is
+ * the sketch's alone; a resolution that made one would be a case the sketch does not determine, thrown.
+ */
+const sketchedStratum = (sketch: QueryCaseSketch): QueryCase => {
+	const resolved = generate(recorder(), resolvedStratum(sketch), simplestChooser)
+	if (resolved.tape.length > 0) {
+		throw new Error(
+			"a stratum's sketch resolves by decisions of its own: its witness is not its sketch alone"
+		)
+	}
+	return resolved.value
+}
+
 /** A sketch's judgment: the rules its case's optimized artifact rests on, noted. */
 export const judgeStratum = (sketch: QueryCaseSketch, c: Case<OptimizedFeature>) =>
 	Effect.sync(() => {
-		c.noteAll(certifiedRules(c.draw(resolvedStratum(sketch))))
+		c.noteAll(certifiedRules(sketchedStratum(sketch)))
 	})

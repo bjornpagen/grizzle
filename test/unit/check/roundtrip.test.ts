@@ -4,7 +4,6 @@ import { Array as Arr, Effect } from "effect"
 import { messageOf } from "#test/support/message.ts"
 import { printCase } from "#test/support/oracle/public/print.ts"
 import {
-	caseOf,
 	caseSpace,
 	type Feature,
 	rewrites,
@@ -41,11 +40,10 @@ export const generatedQueriesRoundTripThroughTheirDescriptionsALiveDescriptionRe
 		situations,
 		check: (_, k: Case<Feature>) => (source) =>
 			Effect.sync(() => {
-				const c = caseOf(source, k.draw)
 				try {
-					roundTrips(c, source, k.draw, k.note)
+					roundTrips(source, k.note)
 				} catch (e) {
-					throw new Error(`${messageOf(e)}\n${printCase(c)}`, { cause: e })
+					throw new Error(`${messageOf(e)}\n${printCase(source.program)}`, { cause: e })
 				}
 			}),
 		oracle: {

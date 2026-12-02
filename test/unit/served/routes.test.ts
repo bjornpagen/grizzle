@@ -35,44 +35,49 @@ import { type Feature, routesAndKeys } from "#test/unit/served/routes.fixtures.t
  * grizzle 4ca3036a).
  */
 export const aLoginsServedReadsCarryTheFootprintTheirProgramReadsRoutedByTheFieldsItsParametersFixAndTheKeyTheirRowsProve =
-	property.explore((source) => [source.draw(caseSketchGen), source.draw(lawLevelGen)] as const, {
-		needs: {},
-		situations: [
-			"a table a read routes by a parameter",
-			"a table a read reads table-wide",
-			"a read through a query entry",
-			"an ordered read",
-			"a paged read"
-		] satisfies ReadonlyArray<Reached<Feature>>,
-		check:
-			(_, notes: Case<Feature>) =>
-			([sketch, level]) =>
-				Effect.suspend(() => {
-					const schema = drawnSchema(notes.draw(resolveCase(sketch)), level)
-					return routesAndKeys(schema, level, notes.draw(liveLoginGen(schema)), notes.note)
-				}),
-		oracle: {
-			kind: "second-implementation",
-			name: "the footprint climbed from each Base up the program's fixed facts (test/support/served-routes.ts), and the completed orders of the optimized root"
+	property.explore(
+		(source) => {
+			const sketch = source.draw(caseSketchGen)
+			const level = source.draw(lawLevelGen)
+			const schema = drawnSchema(source.draw(resolveCase(sketch)), level)
+			return [schema, level, source.draw(liveLoginGen(schema))] as const
 		},
-		budget: { floor: 15, steered: 0 },
-		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/logical/routes.ts",
-				original:
-					"\t\ttables.set(relation, new Map(routes.toSorted(([a], [b]) => compareStrings(a, b))))",
-				replacement:
-					"\t\ttables.set(relation, new Map(routes.toSorted(([a], [b]) => compareStrings(a, b)).slice(0, -1)))",
-				why: "footprintOf drops each table's last routed field; the footprint property fails."
+		{
+			needs: {},
+			situations: [
+				"a table a read routes by a parameter",
+				"a table a read reads table-wide",
+				"a read through a query entry",
+				"an ordered read",
+				"a paged read"
+			] satisfies ReadonlyArray<Reached<Feature>>,
+			check:
+				(_, notes: Case<Feature>) =>
+				([schema, level, roles]) =>
+					Effect.suspend(() => routesAndKeys(schema, level, roles, notes.note)),
+			oracle: {
+				kind: "second-implementation",
+				name: "the footprint climbed from each Base up the program's fixed facts (test/support/served-routes.ts), and the completed orders of the optimized root"
 			},
-			{
-				file: "packages/engine/src/logical/routes.ts",
-				original:
-					"\t\ttables.set(relation, new Map(routes.toSorted(([a], [b]) => compareStrings(a, b))))",
-				replacement:
-					"\t\tconst [firstColumn] = (occurrences[0]?.heading ?? []).filter((c) => routable[c.type.carrier])\n\t\tconst [firstParam] = named.values()\n\t\tif (routes.length === 0 && firstColumn !== undefined && firstParam !== undefined) {\n\t\t\troutes.push([firstColumn.name, firstParam])\n\t\t}\n\t\ttables.set(relation, new Map(routes.toSorted(([a], [b]) => compareStrings(a, b))))",
-				why: "footprintOf routes a table its program reads table-wide by its first column, under the program's first parameter; the footprint property fails (and routes-sound.test.ts's)."
-			}
-		]
-	})
+			budget: { floor: 15, steered: 0 },
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/logical/routes.ts",
+					original:
+						"\t\ttables.set(relation, new Map(routes.toSorted(([a], [b]) => compareStrings(a, b))))",
+					replacement:
+						"\t\ttables.set(relation, new Map(routes.toSorted(([a], [b]) => compareStrings(a, b)).slice(0, -1)))",
+					why: "footprintOf drops each table's last routed field; the footprint property fails."
+				},
+				{
+					file: "packages/engine/src/logical/routes.ts",
+					original:
+						"\t\ttables.set(relation, new Map(routes.toSorted(([a], [b]) => compareStrings(a, b))))",
+					replacement:
+						"\t\tconst [firstColumn] = (occurrences[0]?.heading ?? []).filter((c) => routable[c.type.carrier])\n\t\tconst [firstParam] = named.values()\n\t\tif (routes.length === 0 && firstColumn !== undefined && firstParam !== undefined) {\n\t\t\troutes.push([firstColumn.name, firstParam])\n\t\t}\n\t\ttables.set(relation, new Map(routes.toSorted(([a], [b]) => compareStrings(a, b))))",
+					why: "footprintOf routes a table its program reads table-wide by its first column, under the program's first parameter; the footprint property fails (and routes-sound.test.ts's)."
+				}
+			]
+		}
+	)

@@ -6,7 +6,7 @@ import { isRecord } from "#compiler/core/record.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
-import { caseSketchGen } from "#test/support/oracle/public/generate.ts"
+import { caseGen } from "#test/support/oracle/public/generate.ts"
 
 /** The keys of every object reachable from `value`, in order, by path: the key order a Description has. */
 export const keyOrders = (value: unknown): ReadonlyArray<string> => {
@@ -83,9 +83,9 @@ export const orderSituations = [
 	...Arr.map(requiredKinds, (kind) => `a node of kind ${kind}` as const)
 ] as const satisfies ReadonlyArray<OrderFeature>
 
-/** A case: a generated public program's sketch, or the query built to hold every required node kind. */
+/** A case: a generated public program, its sketch resolved, or the query built to hold every required node kind. */
 export type OrderCase =
-	| { readonly kind: "drawn"; readonly sketch: GenValue<typeof caseSketchGen> }
+	| { readonly kind: "drawn"; readonly c: GenValue<typeof caseGen> }
 	| { readonly kind: "built" }
 
 const Reading = relation("Reading", { id: int4, n: int4 }, ["id"])
@@ -105,7 +105,7 @@ export const builtQuery = query(schema("Order", [Reading], [])).rule((r) => {
  * there are.
  */
 export const orderSpace: Steered<OrderCase, OrderFeature> = steeredAtList(
-	map(caseSketchGen, (sketch): OrderCase => ({ kind: "drawn", sketch })),
+	map(caseGen, (c): OrderCase => ({ kind: "drawn", c })),
 	Arr.map(
 		orderSituations,
 		(situation) => [situation, constant<OrderCase>({ kind: "built" })] as const

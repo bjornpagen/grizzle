@@ -42,7 +42,7 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { finite } from "@bjornpagen/testing/gen"
+import { finite, followed } from "@bjornpagen/testing/gen"
 import { assertThat, setOf, where } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Result } from "effect"
@@ -74,6 +74,8 @@ import {
 	prepare,
 	type RacingFeature,
 	racingGen,
+	racingNature,
+	racingOrders,
 	refusalName,
 	type Refusing,
 	rewrittenRow,
@@ -370,7 +372,7 @@ export const aMigrationsValidatePhaseOverViolatingRowsEveryKindOfLawRefusesWithI
  * A migration's Validate phase a writer racing the migration cannot slip a violation past a selected side's foreign key.
  */
 export const aMigrationsValidatePhaseAWriterRacingTheMigrationCannotSlipAViolationPastASelectedSidesForeignKey =
-	property.exhaust(finite(racingGen), {
+	property.exhaust(finite(followed(racingGen, () => racingOrders)), {
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
 		situations: [
 			"the migration succeeded",
@@ -382,7 +384,7 @@ export const aMigrationsValidatePhaseAWriterRacingTheMigrationCannotSlipAViolati
 		] satisfies ReadonlyArray<Reached<RacingFeature>>,
 		check:
 			({ substrate }, c: Case<RacingFeature>) =>
-			(k) =>
+			([k, order]) =>
 				Effect.provideServiceEffect(
 					Effect.scoped(
 						Effect.gen(function* () {
@@ -479,7 +481,7 @@ export const aMigrationsValidatePhaseAWriterRacingTheMigrationCannotSlipAViolati
 											return allowed
 										})
 								},
-								{ kind: "drawn", nature: c }
+								{ kind: "drawn", nature: racingNature(order, c.observe) }
 							)
 						})
 					),

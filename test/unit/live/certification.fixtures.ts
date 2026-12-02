@@ -50,16 +50,18 @@ export const sittingFootprint: {
 	docs: "Doc"
 }
 
-/**
- * A case: its fixture, and for the sitting shape the reads its reader is given. The platform's reads kept are drawn
- * where the case runs, among the reads its billing workload holds.
- */
-interface Case {
+/** A case's fixture, and for the sitting shape the reads its reader is given. */
+interface Fixed {
 	readonly fixture: Fixture
 	readonly sitting: ReadonlyArray<SittingRead>
 }
 
-const anyCaseGen: Gen<Case> = (source) => {
+/** A case: its fixture and its sitting reads, and the platform's reads kept, among the reads its billing workload holds. */
+interface Case extends Fixed {
+	readonly platform: ReadonlyArray<string>
+}
+
+const anyCaseGen: Gen<Fixed> = (source) => {
 	const fixture: Fixture = source.draw(boolean)
 		? { kind: "platform" }
 		: {
@@ -75,7 +77,7 @@ const anyCaseGen: Gen<Case> = (source) => {
 
 /** The sitting shape, its members and extension drawn, its reader given `reads`'s reads. */
 const sittingWith =
-	(reads: Gen<ReadonlyArray<SittingRead>>): Gen<Case> =>
+	(reads: Gen<ReadonlyArray<SittingRead>>): Gen<Fixed> =>
 	(source) => ({
 		fixture: {
 			kind: "sitting",
@@ -99,22 +101,37 @@ export const certificationSituations: Arr.NonEmptyReadonlyArray<Feature> = [
 
 const everyRead = constant<ReadonlyArray<SittingRead>>(sittingReads)
 
+/** Each case `fixed` draws, then the platform's reads kept, drawn among the reads its billing workload holds. */
+const withPlatform =
+	(fixed: Gen<Fixed>): Gen<Case> =>
+	(source) => {
+		const c = source.draw(fixed)
+		return {
+			...c,
+			platform: source.draw(
+				subset(platformBillingReads, { min: 0, max: platformBillingReads.length })
+			)
+		}
+	}
+
 /**
  * The cases, aimed at each situation: the sitting shape, its reads drawn; the platform, its reads drawn where it runs;
  * the sitting shape given every read, whose draft keeps reads over every relation its roles write, a borrowing role's
  * and one's that borrows none among them; and given none, which keeps no read.
  */
-export const caseGen = aimed<Case, Feature>(anyCaseGen, {
-	"the sitting shape": sittingWith(subset(sittingReads, { min: 0, max: sittingReads.length })),
-	"the platform": (source) => ({
+export const caseGen = aimed<Case, Feature>(withPlatform(anyCaseGen), {
+	"the sitting shape": withPlatform(
+		sittingWith(subset(sittingReads, { min: 0, max: sittingReads.length }))
+	),
+	"the platform": withPlatform((source) => ({
 		fixture: { kind: "platform" },
 		sitting: source.draw(subset(sittingReads, { min: 0, max: sittingReads.length }))
-	}),
-	"a role whose writes borrow a lock": sittingWith(everyRead),
-	"a role whose writes borrow none": sittingWith(everyRead),
-	"a live table a role writes": sittingWith(everyRead),
-	"no read kept": sittingWith(constant([])),
-	"a read kept": sittingWith(everyRead)
+	})),
+	"a role whose writes borrow a lock": withPlatform(sittingWith(everyRead)),
+	"a role whose writes borrow none": withPlatform(sittingWith(everyRead)),
+	"a live table a role writes": withPlatform(sittingWith(everyRead)),
+	"no read kept": withPlatform(sittingWith(constant([]))),
+	"a read kept": withPlatform(sittingWith(everyRead))
 })
 
 export type Feature =
@@ -181,7 +198,6 @@ type SittingReader = ReturnType<typeof sittingReader>
  */
 const logins = (
 	c: Case,
-	platformReads: ReadonlyArray<string>,
 	withReads: boolean
 ): {
 	readonly schema: AnySchema
@@ -192,7 +208,7 @@ const logins = (
 		const fixture = platformAt("Platform")
 		const billing = defined(fixture.server.workload[0], "the billing workload")
 		const reads = readsOf(billing)
-		const kept = new Set(withReads ? platformReads : [])
+		const kept = new Set(withReads ? c.platform : [])
 		const programs = Rec.filter(
 			billing.programs,
 			(_, name) => !reads.includes(name) || kept.has(name)
@@ -234,9 +250,9 @@ export const platformBillingReads = readsOf(
 const configFile = `${repoRoot}app/grizzle.config.ts`
 
 /** The draft `grizzle generate` makes of a case's schema and logins from the empty snapshot. */
-export const draftOf = (c: Case, platformReads: ReadonlyArray<string>, withReads: boolean) =>
+export const draftOf = (c: Case, withReads: boolean) =>
 	Effect.gen(function* () {
-		const built = logins(c, platformReads, withReads)
+		const built = logins(c, withReads)
 		const config = yield* Effect.flatMap(
 			resolveConfig(
 				defineConfig({

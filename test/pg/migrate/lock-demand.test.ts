@@ -30,6 +30,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
+import { followed } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record } from "effect"
 import { draftedStatements } from "#compiler/deploy/diff/plan.ts"
@@ -80,11 +81,10 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 	budget: { floor: 1 },
 	check:
 		({ substrate }, notes: Case<Feature>) =>
-		(draw) =>
+		(p) =>
 			Effect.provideServiceEffect(
 				Effect.scoped(
 					Effect.gen(function* () {
-						const p = notes.draw(resolveRenamedDraw(draw))
 						const sub = yield* Substrate
 						const x = yield* sub.schema({ create: false, label: "lock_demand" })
 						const tapped = yield* tappedSession({
@@ -331,93 +331,99 @@ const commentCatalogs: ReadonlySet<string> = new Set(
 )
 
 /** The kinds of lock target a comment of a part of a relation or a domain locks besides it (demand.ts commentLocks). */
-const commentParts: ReadonlyArray<string> = ["constraint ", "domainConstraint ", "trigger ", "policy "]
+const commentParts: ReadonlyArray<string> = [
+	"constraint ",
+	"domainConstraint ",
+	"trigger ",
+	"policy "
+]
 
 /** A comment of an object a migration creates or renames locks nothing past its catalog and its part, in every file of
  * every folder. */
-export const aCommentLocksNothingPastItsCatalog = property.explore(renamedDrawGen, {
-	needs: {},
-	situations: ["a fresh install", "a migration"] satisfies ReadonlyArray<
-		Reached<Exclude<Feature, "a migration over rows">>
-	>,
-	check: (_, notes: Case<Exclude<Feature, "a migration over rows">>) => (draw) =>
-		Effect.gen(function* () {
-			const p = notes.draw(resolveRenamedDraw(draw))
-			const steps = yield* Effect.fromResult(
-				drafted(
-					[
-						{ version: p.path.a, origins: p.origins.a },
-						{ version: p.path.b, origins: p.origins.b },
-						{ version: p.path.c, origins: p.origins.c }
-					],
-					"comment_locks",
-					p.choose
-				)
-			)
-			for (const [i, step] of steps.entries()) {
-				if (step.generated.change === "none") {
-					continue
-				}
-				notes.note(i === 0 ? "a fresh install" : "a migration")
-				const files = planFiles(step.generated.plan)
-				const touched = touchedTargets(
-					Arr.flatMap(files, (f) => Arr.flatMap(f.drafts, draftedStatements))
-				)
-				const uncommented = Arr.map(
-					files,
-					(f): DraftFile => ({
-						...f,
-						drafts: Arr.filter(
-							f.drafts,
-							(d) =>
-								!(
-									d.kind === "statement" &&
-									d.statement.kind === "comment" &&
-									touched.has(targetKey(d.statement.on))
-								)
+export const aCommentLocksNothingPastItsCatalog = property.explore(
+	followed(renamedDrawGen, resolveRenamedDraw),
+	{
+		needs: {},
+		situations: ["a fresh install", "a migration"] satisfies ReadonlyArray<
+			Reached<Exclude<Feature, "a migration over rows">>
+		>,
+		check:
+			(_, notes: Case<Exclude<Feature, "a migration over rows">>) =>
+			([, p]) =>
+				Effect.gen(function* () {
+					const steps = yield* Effect.fromResult(
+						drafted(
+							[
+								{ version: p.path.a, origins: p.origins.a },
+								{ version: p.path.b, origins: p.origins.b },
+								{ version: p.path.c, origins: p.origins.c }
+							],
+							"comment_locks",
+							p.choose
 						)
-					})
-				)
-				const previous =
-					steps[i - 1]?.generated.snapshot ??
-					emptySnapshot({
-						schemaName: step.generated.snapshot.schemaName,
-						schema: step.generated.snapshot.schema
-					})
-				const counted = (of: ReadonlyArray<DraftFile>) =>
-					fileLockSets({
-						schema: step.generated.snapshot.schema,
-						catalog: migrationCatalog(previous, installedStatements(step.installation)),
-						files: of
-					})
-				const without = counted(uncommented)
-				for (const [j, f] of counted(files).entries()) {
-					const bare = without[j]?.locks ?? new Set()
-					const past = Arr.filter(
-						Arr.map(
-							Arr.filter([...f.locks], (t) => !bare.has(t)),
-							lockTargetText
-						),
-						(t) => !commentCatalogs.has(t) && !Arr.some(commentParts, (k) => t.startsWith(k))
 					)
-					assert.ok(
-						past.length === 0,
-						`${step.generated.folder.name}/${f.file.name}: its comments lock ${Arr.join(past, ", ")}, which the transaction holds for no other statement`
-					)
-				}
+					for (const [i, step] of steps.entries()) {
+						if (step.generated.change === "none") {
+							continue
+						}
+						notes.note(i === 0 ? "a fresh install" : "a migration")
+						const files = planFiles(step.generated.plan)
+						const touched = touchedTargets(
+							Arr.flatMap(files, (f) => Arr.flatMap(f.drafts, draftedStatements))
+						)
+						const uncommented = Arr.map(files, (f): DraftFile => ({
+							...f,
+							drafts: Arr.filter(
+								f.drafts,
+								(d) =>
+									!(
+										d.kind === "statement" &&
+										d.statement.kind === "comment" &&
+										touched.has(targetKey(d.statement.on))
+									)
+							)
+						}))
+						const previous =
+							steps[i - 1]?.generated.snapshot ??
+							emptySnapshot({
+								schemaName: step.generated.snapshot.schemaName,
+								schema: step.generated.snapshot.schema
+							})
+						const counted = (of: ReadonlyArray<DraftFile>) =>
+							fileLockSets({
+								schema: step.generated.snapshot.schema,
+								catalog: migrationCatalog(previous, installedStatements(step.installation)),
+								files: of
+							})
+						const without = counted(uncommented)
+						for (const [j, f] of counted(files).entries()) {
+							const bare = without[j]?.locks ?? new Set()
+							const past = Arr.filter(
+								Arr.map(
+									Arr.filter([...f.locks], (t) => !bare.has(t)),
+									lockTargetText
+								),
+								(t) => !commentCatalogs.has(t) && !Arr.some(commentParts, (k) => t.startsWith(k))
+							)
+							assert.ok(
+								past.length === 0,
+								`${step.generated.folder.name}/${f.file.name}: its comments lock ${Arr.join(past, ", ")}, which the transaction holds for no other statement`
+							)
+						}
+					}
+				}),
+		oracle: {
+			kind: "specification",
+			name: "a comment's locks, its object's and its catalog's, against the file's locks without it"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/deploy/diff/diff.ts",
+				original: "\t\t\t\tthis.sql(slotFile[slot].comments, [c])\n",
+				replacement: '\t\t\t\tthis.sql("publish.comments", [c])\n',
+				why: "Every comment of an object the migration creates goes to Publish's last transaction, which locks each such object again where its creating transaction held it already: a fresh install's publish holds every table, constraint, index, type and function the folder created, edullm's QTI install 7,403 objects where its views, grants and roles hold 2,840."
 			}
-		}),
-	oracle: {
-		kind: "specification",
-		name: "a comment's locks, its object's and its catalog's, against the file's locks without it"
-	},
-	kept: [],
-	kills: [
-		{
-			file: "packages/engine/src/deploy/diff/diff.ts",
-			original: "\t\t\t\tthis.sql(slotFile[slot].comments, [c])\n",
-			replacement: '\t\t\t\tthis.sql("publish.comments", [c])\n',
-			why: "Every comment of an object the migration creates goes to Publish's last transaction, which locks each such object again where its creating transaction held it already: a fresh install's publish holds every table, constraint, index, type and function the folder created, edullm's QTI install 7,403 objects where its views, grants and roles hold 2,840."
-		}
-	]
-})
+		]
+	}
+)

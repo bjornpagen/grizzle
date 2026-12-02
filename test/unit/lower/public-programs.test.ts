@@ -26,7 +26,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { boolean, element, finite, shuffled } from "@bjornpagen/testing/gen"
+import { boolean, element, finite, followed, shuffled } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import { topoOrder } from "#compiler/ir/dag.ts"
@@ -55,24 +55,25 @@ import {
  * (test/unit/lower/public-programs.test.ts:266 at 8cad5bce, its runs and its coverage's cases).
  */
 export const theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARuleForAGeneratedRead =
-	property.explore(caseSketchGen, {
+	property.explore(followed(caseSketchGen, resolveCase), {
 		needs: {},
 		budget: { floor: 75, steered: 300 },
 		situations: [
 			"an option or bare child over an identity projection's input"
 		] satisfies ReadonlyArray<Reached<IdentityFeature>>,
-		check: (_, n: Case<IdentityFeature>) => (sketch) =>
-			Effect.sync(() => {
-				const c = n.draw(resolveCase(sketch))
-				const built = buildSchema(c.schema)
-				for (const read of c.reads) {
-					if (read.kind === "query") {
-						lowersValid(built.schema, buildRoot(built, built.schema, read.query), n, () =>
-							printCase(c)
-						)
+		check:
+			(_, n: Case<IdentityFeature>) =>
+			([, c]) =>
+				Effect.sync(() => {
+					const built = buildSchema(c.schema)
+					for (const read of c.reads) {
+						if (read.kind === "query") {
+							lowersValid(built.schema, buildRoot(built, built.schema, read.query), n, () =>
+								printCase(c)
+							)
+						}
 					}
-				}
-			}),
+				}),
 		oracle: {
 			kind: "specification",
 			name: "the strict DAG re-reader and the lowering's audit (checkedLowering)"

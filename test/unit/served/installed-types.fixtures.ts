@@ -2,7 +2,7 @@
 
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { boolean, type Gen } from "@bjornpagen/testing/gen"
+import { boolean, constant, type Gen } from "@bjornpagen/testing/gen"
 import { Result as Answered, Array as Arr, Effect, Formatter, Option, Record as Rec } from "effect"
 import { type ServedRefusal, snapshotCompiled } from "#adapter/served/compile.ts"
 import { builtLogin, ownLoginOver } from "#adapter/served/login.ts"
@@ -21,7 +21,8 @@ import { compiledInstallation, compiledSnapshot } from "#test/support/compiled-s
 import {
 	admittedSketchGen,
 	type CaseSketch,
-	caseSketchGen
+	caseSketchGen,
+	resolveCase
 } from "#test/support/oracle/public/generate.ts"
 import { type LawLevel, lawLevelGen } from "#test/support/oracle/public/laws.ts"
 import { printCase } from "#test/support/oracle/public/print.ts"
@@ -31,6 +32,8 @@ import {
 	compiledLogin,
 	drawnLogin,
 	type DrawnSchema,
+	drawnSchema,
+	liveLoginGen,
 	type RoleShape,
 	rolesOf
 } from "#test/support/served-login.ts"
@@ -182,26 +185,39 @@ const aims: ReadonlyArray<readonly [Feature, Aim]> = [
 /** What the dropped installation keeps of a case's roles: each role's own, drawn, or one `Kept` for every role. */
 type Keeping = Readonly<{ kind: "drawn" }> | Readonly<{ kind: "every role"; kept: Kept }>
 
-/** A case's sketch: its schema's, its law level, what its installation keeps of its roles, and what they serve. */
-type Sketch = readonly [CaseSketch, LawLevel, Keeping, Serving]
+/** A case: its schema extended by its law level, the level, and its login's roles with what its installation keeps of each. */
+type InstalledCase = readonly [DrawnSchema, LawLevel, Arr.NonEmptyReadonlyArray<DrawnRole>]
 
-/** A case's sketch of `sketches`, serving as `serving` says, whose installation keeps of its roles what `keeping` says. */
-const sketchOf =
-	(sketches: Gen<CaseSketch>, keeping: Keeping, serving: Serving): Gen<Sketch> =>
-	(source) => [source.draw(sketches), source.draw(lawLevelGen), keeping, serving]
+/**
+ * A case of a sketch of `sketches`, serving as `serving` says, whose installation keeps of its roles what `keeping`
+ * says: the sketch, its law level, the case it resolves to, its login over the schema, then what is kept of each role,
+ * drawn in that order.
+ */
+const caseOf =
+	(sketches: Gen<CaseSketch>, keeping: Keeping, serving: Serving): Gen<InstalledCase> =>
+	(source) => {
+		const sketch = source.draw(sketches)
+		const level = source.draw(lawLevelGen)
+		const schema = drawnSchema(source.draw(resolveCase(sketch)), level)
+		const roles = mapNonEmpty(servedAs(serving, source.draw(liveLoginGen(schema))), (shape) => ({
+			shape,
+			kept: source.draw(keptOf(keeping))
+		}))
+		return [schema, level, roles]
+	}
 
-/** A case's sketch, each role keeping and serving as drawn. */
-export const drawnSketchGen: Gen<Sketch> = sketchOf(caseSketchGen, { kind: "drawn" }, "as drawn")
+/** A case, each role keeping and serving as drawn. */
+export const drawnCaseGen: Gen<InstalledCase> = caseOf(caseSketchGen, { kind: "drawn" }, "as drawn")
 
 /** The spaces a case aimed at a pending feature `aims` names is drawn from. */
-export const aimsAt: ReadonlyArray<readonly [Feature, Gen<Sketch>]> = Arr.map(
+export const aimsAt: ReadonlyArray<readonly [Feature, Gen<InstalledCase>]> = Arr.map(
 	aims,
 	([feature, aim]) =>
-		[feature, sketchOf(aim.sketches, { kind: "every role", kept: aim.kept }, aim.serving)] as const
+		[feature, caseOf(aim.sketches, { kind: "every role", kept: aim.kept }, aim.serving)] as const
 )
 
 /** A login's roles serving as `serving` says: the first's clocked read served whatever its draw, or as drawn. */
-export const servedAs = (
+const servedAs = (
 	serving: Serving,
 	shapes: Arr.NonEmptyReadonlyArray<RoleShape>
 ): Arr.NonEmptyReadonlyArray<RoleShape> => {
@@ -212,13 +228,13 @@ export const servedAs = (
 	return [{ ...first, clocked: true }, ...rest]
 }
 
-/** What the dropped installation keeps of one role, as its case's sketch says. */
-export const keptOf = (keeping: Keeping, draw: <A>(generator: Gen<A>) => A): Kept => {
+/** What the dropped installation keeps of one role, as its case's sketch says: drawn, or the one `Kept` of every role. */
+const keptOf = (keeping: Keeping): Gen<Kept> => {
 	switch (keeping.kind) {
 		case "drawn":
-			return draw(keptGen)
+			return keptGen
 		case "every role":
-			return keeping.kept
+			return constant(keeping.kept)
 	}
 }
 

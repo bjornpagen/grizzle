@@ -1,6 +1,6 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { finite, steeredAt } from "@bjornpagen/testing/gen"
+import { finite, followed, steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import {
@@ -45,27 +45,36 @@ import {
  */
 export const navigationKeepsEveryGeneratedReadsAnswerByTheReferenceOverTheCheckedIR =
 	property.explore(
-		steeredAt(caseSketchGen, {
-			"a navigated read inlining an imported query": navigatedSketchGen(["import", "bind join"]),
-			"a navigated read with a negation": navigatedSketchGen(["negation", "bind join"]),
-			"a navigated read joining a float variable through an inlined import":
+		steeredAt(followed(caseSketchGen, resolveCase), {
+			"a navigated read inlining an imported query": followed(
+				navigatedSketchGen(["import", "bind join"]),
+				resolveCase
+			),
+			"a navigated read with a negation": followed(
+				navigatedSketchGen(["negation", "bind join"]),
+				resolveCase
+			),
+			"a navigated read joining a float variable through an inlined import": followed(
 				floatImportJoinSketchGen,
+				resolveCase
+			),
 			"a navigated read keeping a row beside a one-column negation of a relation that holds a fact":
-				oneColumnNegationSketchGen
+				followed(oneColumnNegationSketchGen, resolveCase)
 		}),
 		{
 			needs: {},
 			budget: { floor: 100, steered: 400 },
 			situations: situations satisfies ReadonlyArray<Reached<Feature>>,
-			check: (_, k: Case<Feature>) => (sketch) =>
-				Effect.sync(() => {
-					const c = k.draw(resolveCase(sketch))
-					for (const read of c.reads) {
-						if (read.kind === "query") {
-							judged(c, read, k.note)
+			check:
+				(_, k: Case<Feature>) =>
+				([, c]) =>
+					Effect.sync(() => {
+						for (const read of c.reads) {
+							if (read.kind === "query") {
+								judged(c, read, k.note)
+							}
 						}
-					}
-				}),
+					}),
 			oracle: {
 				kind: "second-implementation",
 				name: "the read as written, checked and evaluated by the reference beside its navigation"

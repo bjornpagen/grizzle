@@ -20,10 +20,8 @@ import { assert } from "@bjornpagen/testing/assert"
 import { corruptedFeature } from "@bjornpagen/testing/lsw"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
-import { queryInput } from "#compiler/program/input.ts"
 import { placeOf, refusalLoc, refused, succeeded } from "#test/support/assert.ts"
 import { WorkDesc } from "#test/support/fixtures/ir/work.ts"
-import { buildRoot, buildSchema } from "#test/support/oracle/public/build.ts"
 import { checkAuthored, checking, checkOptions } from "#test/support/policy.ts"
 import {
 	conflicting,
@@ -33,13 +31,11 @@ import {
 	domainQuery,
 	domainSchema
 } from "#test/unit/check/domains.ts"
-import { liveOf, type Planted } from "#test/unit/check/faults.ts"
-import { programCaseOf } from "#test/unit/check/programs.fixtures.ts"
+import type { Planted } from "#test/unit/check/faults.ts"
 import {
 	answers,
 	expectedOf,
 	type FaultFeature,
-	faultOf,
 	faultSpace,
 	literalAt,
 	type LiteralFeature,
@@ -159,41 +155,33 @@ export const aFaultPlantedInAGeneratedQueryIsRefusedWithItsReasonAtTheLocationIt
 	property.explore(faultSpace, {
 		needs: {},
 		budget: { floor: 50 },
-		check: (_, k: Case<FaultFeature>) => (sketch) =>
-			Effect.sync(() => {
-				const c = programCaseOf(sketch.program, k.draw)
-				const built = buildSchema(c.schema)
-				for (const read of c.reads) {
-					if (read.kind !== "query") {
-						continue
-					}
-					const desc = succeeded(
-						queryInput(buildRoot(built, built.schema, read.query)),
-						"the builder admits a generated read"
-					).desc
-					succeeded(readAt(built.schema, desc, "query"), "the live read is admitted")
-					const drawnFault = faultOf(sketch.fault, liveOf(c, desc), k.draw)
-					k.note(corruptedFeature(drawnFault))
-					if (drawnFault.kind === "live") {
-						continue
-					}
-					const planted: Planted = drawnFault.refusal
-					const label = `${drawnFault.rule} at ${drawnFault.at}`
-					const e = refused(
-						readAt(built.schema, planted.desc, planted.boundary),
-						planted.reason,
-						label
-					)
-					assert.deepEqual(placeOf(refusalLoc(e)), placeOf(planted.at), `${label}: located`)
-					if (planted.admittedAs !== "none") {
-						succeeded(
-							readAt(built.schema, planted.desc, planted.admittedAs),
-							`${label}, read as a ${planted.admittedAs}`
+		check:
+			(_, k: Case<FaultFeature>) =>
+			({ built, reads }) =>
+				Effect.sync(() => {
+					for (const { desc, fault: drawnFault } of reads) {
+						succeeded(readAt(built.schema, desc, "query"), "the live read is admitted")
+						k.note(corruptedFeature(drawnFault))
+						if (drawnFault.kind === "live") {
+							continue
+						}
+						const planted: Planted = drawnFault.refusal
+						const label = `${drawnFault.rule} at ${drawnFault.at}`
+						const e = refused(
+							readAt(built.schema, planted.desc, planted.boundary),
+							planted.reason,
+							label
 						)
-						k.note("admitted as a read-back")
+						assert.deepEqual(placeOf(refusalLoc(e)), placeOf(planted.at), `${label}: located`)
+						if (planted.admittedAs !== "none") {
+							succeeded(
+								readAt(built.schema, planted.desc, planted.admittedAs),
+								`${label}, read as a ${planted.admittedAs}`
+							)
+							k.note("admitted as a read-back")
+						}
 					}
-				}
-			}),
+				}),
 		oracle: {
 			kind: "specification",
 			name: "the reason and location each planted fault determines (test/unit/check/faults.ts)"

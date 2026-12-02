@@ -2,8 +2,9 @@
 
 import { defined } from "@bjornpagen/testing/assert"
 import { element, type Gen, increasing, int, shuffled } from "@bjornpagen/testing/gen"
+import type * as Interleave from "@bjornpagen/testing/interleave"
 import { matching } from "@bjornpagen/testing/pattern"
-import type { Source } from "@bjornpagen/testing/source"
+import { recording, type Source } from "@bjornpagen/testing/source"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Formatter, Record as Rec, Result, String as Str } from "effect"
 import type { MigrateError, MigrationPlace, ServerReport } from "#adapter/migrate/errors.ts"
@@ -410,6 +411,52 @@ export const racingGen: Gen<Racing> = (source) => ({
 	w1: source.draw(element(writerKinds)),
 	w2: source.draw(element(writerKinds))
 })
+
+/** The racing sessions in the order a decision picks among them, and the moves each makes: an insert and a commit
+ * each writer, the migration's apply. */
+const RACING_MOVES = [
+	["w1", 2],
+	["w2", 2],
+	["m", 1]
+] as const
+
+/**
+ * An order of the racing sessions' five moves, as the decisions a drawn schedule makes: at each move where more than one
+ * session has a move left, the place among them (in RACING_MOVES' order) of the one that moves. Each order of the moves
+ * is one value, so an exhaustion runs each once.
+ */
+export const racingOrders: Gen<ReadonlyArray<number>> = (source) => {
+	const left = new Map<string, number>(RACING_MOVES)
+	const decisions: Array<number> = []
+	for (;;) {
+		const live = Arr.filter(RACING_MOVES, ([session]) => (left.get(session) ?? 0) > 0)
+		if (!Arr.isReadonlyArrayNonEmpty(live)) {
+			return decisions
+		}
+		const at = live.length > 1 ? source.draw(int(0, live.length - 1)) : 0
+		if (live.length > 1) {
+			decisions.push(at)
+		}
+		const [session] = Arr.getUnsafe(live, at)
+		left.set(session, (left.get(session) ?? 0) - 1)
+	}
+}
+
+/**
+ * The nature of a racing run: its decisions made by an order its space drew (racingOrders), each its place among the
+ * sessions that can move, wrapped into them where one waits, every one past them the first; what PostgreSQL showed
+ * recorded on the case's tape (`observe`).
+ */
+export const racingNature = (
+	decisions: ReadonlyArray<number>,
+	observe: Interleave.Observer["observe"]
+): Interleave.Nature => {
+	const decided = recording({
+		exhausted: () => false,
+		draw: (lo, hi, at) => lo + ((decisions[at] ?? 0) % (hi - lo + 1))
+	})
+	return { draw: (generator) => generator(decided.source), observe }
+}
 
 /** The stored worker's id, the id no worker holds, and each writer's assignment's id. */
 export const storedWorker = 1

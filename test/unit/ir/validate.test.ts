@@ -20,13 +20,11 @@ import { corruptedFeature } from "@bjornpagen/testing/lsw"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Record as Rec } from "effect"
 import {
-	corruptionOf,
 	dagAims,
 	type DagFeature,
 	dagSituations,
 	drawnCase,
-	judged,
-	liveFrom
+	judged
 } from "#test/unit/ir/validate.fixtures.ts"
 
 /**
@@ -55,13 +53,11 @@ export const validateDagAcceptsEveryLiveDAGAndItsLiveVariantsAndRaisesADefectFor
 		situations: dagSituations satisfies ReadonlyArray<Reached<DagFeature>>,
 		check:
 			(_, n: Case<DagFeature>) =>
-			([table, choice, aim]) =>
+			({ live, corrupted: c }) =>
 				Effect.sync(() => {
-					const live = liveFrom(table, choice)
 					if (live.variant.kind === "at") {
 						n.note(`variant ${live.variant.at}`)
 					}
-					const c = corruptionOf(live.dag, aim, n.draw)
 					n.note(corruptedFeature(c))
 					const validated = judged(c)
 					for (const node of validated === undefined ? [] : Rec.values(validated.nodes)) {

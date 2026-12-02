@@ -1,7 +1,7 @@
 /** What the properties of generated.test.ts read: its spaces, models and helpers. */
 
 import { type Reached } from "@bjornpagen/testing/features"
-import { type Gen, steeredAtList } from "@bjornpagen/testing/gen"
+import { followed, type Gen, steeredAtList } from "@bjornpagen/testing/gen"
 import {
 	type Case,
 	type Kept,
@@ -135,6 +135,12 @@ export const preserves = (
 /** A case of the population, drawn as its sketch, which a failure prints and a kept case states. */
 export const sketchGen: Gen<QueryCaseSketch> = queryCaseSketchGen(population)
 
+/** Each sketch `sketches` draws, then the case it resolves to in the population. */
+export const resolvedGen = (
+	sketches: Gen<QueryCaseSketch>
+): Gen<readonly [QueryCaseSketch, QueryCase]> =>
+	followed(sketches, (sketch) => resolveQueryCase(sketch, population))
+
 /** The oracle every search of the generated cases states. */
 const delivery: Oracle = {
 	kind: "second-implementation",
@@ -142,7 +148,7 @@ const delivery: Oracle = {
 }
 
 /**
- * Explores the population through `passes`, each sketch resolved in the property, steered toward `situations`, a case
+ * Explores the population through `passes`, each sketch resolved in the property's space, steered toward `situations`, a case
  * aimed at a pending situation of `aims` drawn from the population narrowed to the forms beside it (support.ts
  * narrowedTo); `kept` and `kills` are the calling property's.
  */
@@ -159,21 +165,23 @@ export const exploreSteered = (spec: {
 }): Property =>
 	property.explore(
 		steeredAtList(
-			sketchGen,
+			resolvedGen(sketchGen),
 			Arr.map(
 				spec.aims,
 				([situation, forms]) =>
-					[situation, queryCaseSketchGen(narrowedTo(population, forms))] as const
+					[situation, resolvedGen(queryCaseSketchGen(narrowedTo(population, forms)))] as const
 			)
 		),
 		{
 			needs: {},
 			budget: spec.budget,
 			situations: spec.situations,
-			check: (_, c: Case<RewriteFeature>) => (sketch) =>
-				Effect.sync(() => {
-					preserves(c.draw(resolveQueryCase(sketch, population)), spec.passes, spec.evidence, c)
-				}),
+			check:
+				(_, c: Case<RewriteFeature>) =>
+				([, q]) =>
+					Effect.sync(() => {
+						preserves(q, spec.passes, spec.evidence, c)
+					}),
 			oracle: delivery,
 			kept: spec.kept,
 			kills: spec.kills
