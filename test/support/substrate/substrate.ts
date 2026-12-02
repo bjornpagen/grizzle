@@ -1145,11 +1145,45 @@ export const installTemplate = <P, T, E1, E2>(
 }
 
 /**
- * The substrate of a case over the database `take` gives it (from a need of the toolchain's resources, which a
- * runner's worker opens once and each case takes from): an admin connection to it as the owner, and the substrate built
- * over both (build), every connection drawing from the worker's budget on the database's member (test/support/runner.ts),
- * its schemas, roles, sessions and psql writers released as the case's scope closes, before the database goes back to
- * its need.
+ * The current database's oid where a setting of its own turns pg_stat_statements on, no row where none does: a setting
+ * of the database's or of a role's in it (ALTER DATABASE, ALTER ROLE ... IN DATABASE), each the owner's to make
+ * (pg.config.ts ownerParameters), of pg_stat_statements.track at a level other than none. The cluster holds the library
+ * inert (@bjornpagen/testing/pg settings.ts preloadSettings), so no other backend of the database counts a statement.
+ */
+const trackingQuery = `SELECT d.oid::pg_catalog.text FROM pg_catalog.pg_database AS d WHERE d.datname = pg_catalog.current_database() AND EXISTS (SELECT FROM pg_catalog.pg_db_role_setting AS s, pg_catalog.unnest(s.setconfig) AS c (setting) WHERE s.setdatabase = d.oid AND pg_catalog.starts_with(c.setting, 'pg_stat_statements.track=') AND c.setting <> 'pg_stat_statements.track=none')`
+
+/**
+ * The entries pg_stat_statements holds of `admin`'s database, reset where a setting of the database's own turned it on
+ * (trackingQuery): pg_stat_statements_reset of the database's oid alone, as the bootstrap superuser, the function's
+ * one caller, from the owner's database, which alone holds the extension (@bjornpagen/testing/pg spec.ts
+ * preloadedLibraries). A database that counted nothing resets nothing and opens no connection, so a case that never
+ * turns it on pays one catalog read on its admin connection. An entry outlives its database's drop, and
+ * pg_stat_statements.max bounds a member's entries of every database at once, so the entries of the clones a worker's
+ * cases counted in filled it, and it evicted the entries of a later case counting its own (rule-delta-reads.test.ts,
+ * whose case counts the evictions: lane MIGRATE, 9 then 10). A session that turns it on for itself alone (SET) is no
+ * setting of the database's, and its entries are its case's to reset.
+ */
+const trackedStatementsReset = (
+	cluster: BudgetedCluster,
+	admin: PgConnection
+): Effect.Effect<void> =>
+	Effect.flatMap(Effect.orDie(admin.queryValues(trackingQuery, [])), (rows) =>
+		Option.match(Arr.head(rows), {
+			onNone: () => Effect.void,
+			onSome: ([oid]) =>
+				asSuperuser(cluster, pgCluster.owner, [
+					`SELECT public.pg_stat_statements_reset(0, ${quoteString(String(oid))}::pg_catalog.oid, 0)`
+				])
+		})
+	)
+
+/**
+ * The substrate of a case over the database `take` gives it (from a need of the toolchain's resources, which a runner's
+ * worker opens once and each case takes from): an admin connection to it as the owner, and the substrate built over
+ * both (build), every connection drawing from the worker's budget on the database's member (test/support/runner.ts),
+ * its schemas, roles, sessions and psql writers released as the case's scope closes, then the entries
+ * pg_stat_statements holds of the database reset where the case turned it on there (trackedStatementsReset), its
+ * sessions all closed, before the admin connection closes and the database goes back to its need.
  */
 const substrateOver = (
 	form: string,
@@ -1169,6 +1203,7 @@ const substrateOver = (
 			}),
 			failed
 		)
+		yield* Effect.addFinalizer(() => trackedStatementsReset(cluster, admin))
 		return yield* Effect.mapError(
 			Effect.provideContext(build(cluster, taken.name, admin, processAllocations), spawning),
 			failed
@@ -1178,7 +1213,8 @@ const substrateOver = (
 /**
  * A need of cases each over a clone of `template` of its own, made for the case and dropped after it (the toolchain's
  * Database.fresh): its substrate and the template's value bound to it, the substrate's allocations released as the
- * case's scope closes, before its connections close and the clone is dropped.
+ * case's scope closes, then the clone's statement statistics where the case counted them (substrateOver), before its
+ * connections close and the clone is dropped.
  */
 const freshCases = <T>(
 	form: string,

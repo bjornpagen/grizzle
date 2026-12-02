@@ -1,6 +1,7 @@
 import { assert } from "@bjornpagen/testing/assert"
-import { element, type Gen, int } from "@bjornpagen/testing/gen"
-import { Effect, Random } from "effect"
+import { boolean, element, type Gen, int } from "@bjornpagen/testing/gen"
+import { Array as Arr, Effect, Random } from "effect"
+import { quoteIdent } from "#compiler/core/text.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { templateNeedBudget } from "#test/support/budgets.ts"
@@ -193,4 +194,69 @@ export const plannedOnceTemplate: SubstrateTemplate<string> = installTemplate({
 export const plannedIn = (substrate: SubstrateShape): Effect.Effect<string, SqlError> =>
 	Effect.map(substrate.admin.queryValues("SELECT drawn FROM public.planned_once", []), (rows) =>
 		String(rows[0]?.[0])
+	)
+
+/** Who turns pg_stat_statements on in a case's clone: the clone, for every session of it, or the owner, for its own. */
+const trackers = ["the database", "the owner in the database"] as const
+
+/** The statements a setting that turns pg_stat_statements on counts: top-level ones, or every one. */
+const trackedLevels = ["top", "all"] as const
+
+/** How a case of trackedStatementsLeaveWithTheirCase (forms.test.ts) turns pg_stat_statements on in its clone. */
+export type Tracking =
+	| "untracked"
+	| { readonly by: (typeof trackers)[number]; readonly level: (typeof trackedLevels)[number] }
+
+/** What a case of trackedStatementsLeaveWithTheirCase reaches: its Tracking, by whom and at which level. */
+export type TrackingFeature =
+	| "untracked"
+	| `tracked by ${(typeof trackers)[number]} at ${(typeof trackedLevels)[number]}`
+
+/** A case's Tracking: none, or a tracker and a level. */
+export const trackingGen: Gen<Tracking> = (source) =>
+	source.draw(boolean)
+		? { by: source.draw(element(trackers)), level: source.draw(element(trackedLevels)) }
+		: "untracked"
+
+/** The feature a case of `tracking` reaches. */
+export const trackingFeature = (tracking: Tracking): TrackingFeature =>
+	tracking === "untracked" ? "untracked" : `tracked by ${tracking.by} at ${tracking.level}`
+
+/**
+ * The statements that turn pg_stat_statements on in `database` by `tracking`, for every session that begins after them
+ * there (its own, or the owner's alone): a query id computed for each statement, and statements counted at its level,
+ * each a setting the owner may make (pg.config.ts ownerParameters); none where it is untracked.
+ */
+export const trackingStatements = (database: string, tracking: Tracking): ReadonlyArray<string> =>
+	tracking === "untracked"
+		? []
+		: Arr.map(
+				["compute_query_id = 'on'", `pg_stat_statements.track = '${tracking.level}'`],
+				(setting) =>
+					tracking.by === "the database"
+						? `ALTER DATABASE ${quoteIdent(database)} SET ${setting}`
+						: `ALTER ROLE CURRENT_USER IN DATABASE ${quoteIdent(database)} SET ${setting}`
+			)
+
+/** The oid of the database `admin` is connected to. */
+export const databaseOid = (admin: PgConnection): Effect.Effect<string, SqlError> =>
+	Effect.map(
+		admin.queryValues(
+			"SELECT d.oid::pg_catalog.text FROM pg_catalog.pg_database AS d WHERE d.datname = pg_catalog.current_database()",
+			[]
+		),
+		(rows) => String(rows[0]?.[0])
+	)
+
+/**
+ * The entries pg_stat_statements holds of the database of oid `oid`, read on `statistics`, a session of the owner's
+ * database, which alone holds the extension (@bjornpagen/testing/pg spec.ts preloadedLibraries).
+ */
+export const entriesOf = (statistics: PgConnection, oid: string): Effect.Effect<number, SqlError> =>
+	Effect.map(
+		statistics.queryValues(
+			"SELECT pg_catalog.count(*)::pg_catalog.int4 FROM public.pg_stat_statements AS s WHERE s.dbid = $1::pg_catalog.oid",
+			[oid]
+		),
+		(rows) => Number(rows[0]?.[0])
 	)

@@ -24,7 +24,8 @@ const substrateSessions = ["owner", "observer"] as const
  * @unit connections
  * @scope the client backends one substrate holds on its member at once, outside a test's pool
  * @derivation a substrate opens its owner's session as it builds and its observer's the first time a barrier polls,
- *   and no other session of its own for its life
+ *   and no other session of its own for its life but one superuser session as a case's releases, its observer's
+ *   closed, that resets its database's statement statistics (substrate.ts trackedStatementsReset)
  * @from substrateSessions
  */
 export const substrateConnections = substrateSessions.length

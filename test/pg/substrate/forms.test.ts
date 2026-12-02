@@ -4,12 +4,14 @@
  * writes into what it was given and requires to find what its form promises: the template's installation and no row an
  * earlier case wrote, every login of the installation logging in with the credentials the case derives from the
  * member's owner password. A case that holds several fresh clones at once and a full pool's sessions beside them holds
- * every connection within its worker's budget, which each substrate widens by its own sessions.
+ * every connection within its worker's budget, which each substrate widens by its own sessions. A case that turns
+ * pg_stat_statements on in its fresh clone leaves none of the clone's entries once it is released.
  */
 import { assert } from "@bjornpagen/testing/assert"
+import type { Reached } from "@bjornpagen/testing/features"
 import { finite, int } from "@bjornpagen/testing/gen"
-import { property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order } from "effect"
+import { type Case, property } from "@bjornpagen/testing/property"
+import { Array as Arr, Effect, Order, Scope } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
 import {
@@ -17,6 +19,8 @@ import {
 	immutableTruncateTriggerName
 } from "#compiler/physical/ddl/immutable.ts"
 import {
+	databaseOid,
+	entriesOf,
 	loggedIn,
 	secondWorkTemplate,
 	servedTemplate,
@@ -26,15 +30,20 @@ import {
 	oneOfCase,
 	plannedIn,
 	plannedOnceTemplate,
+	trackingFeature,
+	type TrackingFeature,
+	trackingGen,
+	trackingStatements,
 	workTemplate,
 	writtenAccounts
 } from "#test/pg/substrate/forms.fixtures.ts"
+import { pgCluster } from "#test/support/env.ts"
 import { Account, Work } from "#test/support/fixtures/api/work.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { Served } from "#test/support/served-db.ts"
 import { testPoolMax } from "#test/support/substrate/connections.ts"
 import { connect } from "#test/support/substrate/session.ts"
-import { Substrate } from "#test/support/substrate/substrate.ts"
+import { baseSubstrate, Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
 
 /** A case's own clone of an installed template holds its installation, no earlier case's rows, and its logins. */
@@ -364,6 +373,91 @@ export const oneOfTemplates = property.exhaust(finite(oneOfCase), {
 			original: "\t\tconst level = owned.levels[login.base.levels.length - 1]",
 			replacement: "\t\tconst level = owned.levels[login.base.levels.length - 2]",
 			why: "Operator mutant (bound) at packages/engine/src/physical/install/compile.ts:341 in admittedSettings: `1` becomes `2`; the property fails (lane CATCH, grizzle 0baff5d6)."
+		}
+	]
+})
+
+/**
+ * A case that turns pg_stat_statements on in its fresh clone by a setting of the clone's own leaves no entry of the
+ * clone's once it is released: its substrate resets them as the case's scope closes (substrate.ts
+ * trackedStatementsReset), where they outlived the clone's drop, and the entries of the clones a worker's cases counted
+ * in filled pg_stat_statements.max, which evicted a later case's own (rule-delta-reads.test.ts, lane MIGRATE). Each
+ * case turns it on in its clone or not, as the clone's setting or the owner's in it, at either level, runs a statement
+ * on a session of the clone's that begins after, finds its clone's statements counted exactly where it turned it on,
+ * releases its clone, and finds none of them left.
+ */
+export const trackedStatementsLeaveWithTheirCase = property.exhaust(finite(trackingGen), {
+	needs: { clone: Substrate.fresh(baseSubstrate) },
+	situations: [
+		"untracked",
+		"tracked by the database at top",
+		"tracked by the database at all",
+		"tracked by the owner in the database at top",
+		"tracked by the owner in the database at all"
+	] satisfies ReadonlyArray<Reached<TrackingFeature>>,
+	check:
+		({ clone }, k: Case<TrackingFeature>) =>
+		(tracking) =>
+			Effect.gen(function* () {
+				const outer = yield* Effect.scope
+				const { statistics, oid } = yield* Effect.scoped(
+					Effect.gen(function* () {
+						const { substrate } = yield* clone
+						const statistics = yield* Scope.provide(
+							connect(substrate.cluster, {
+								database: pgCluster.owner,
+								credentials: substrate.owner,
+								label: "statement statistics"
+							}),
+							outer
+						)
+						const oid = yield* databaseOid(substrate.admin)
+						for (const sql of trackingStatements(substrate.database, tracking)) {
+							yield* substrate.admin.query(sql, [])
+						}
+						const counted = yield* connect(substrate.cluster, {
+							database: substrate.database,
+							credentials: substrate.owner,
+							label: "counted"
+						})
+						yield* counted.queryValues("SELECT 1", [])
+						const held = yield* entriesOf(statistics, oid)
+						assert.equal(
+							held > 0,
+							tracking !== "untracked",
+							`the clone's statements are counted exactly where the case turned pg_stat_statements on: ${held} entries`
+						)
+						return { statistics, oid }
+					})
+				)
+				const left = yield* entriesOf(statistics, oid)
+				assert.equal(left, 0, "no entry of the released clone's is left")
+				k.note(trackingFeature(tracking))
+			}),
+	oracle: {
+		kind: "specification",
+		name: "a case's clone leaves no statement statistics past the case, whatever setting of the clone's own counted them"
+	},
+	box: "no tracking, and tracking as the clone's setting or the owner's in it, at top and at all",
+	kept: [],
+	kills: [
+		{
+			file: "test/support/substrate/substrate.ts",
+			original: "\t\tyield* Effect.addFinalizer(() => trackedStatementsReset(cluster, admin))\n",
+			replacement: "",
+			why: "A case's substrate leaves the entries pg_stat_statements holds of its clone, as before: they outlive the clone's drop, and a worker's clones' entries filled pg_stat_statements.max and evicted a later case's own (rule-delta-reads, lane MIGRATE, 9 then 10); the property fails at its first tracked case."
+		},
+		{
+			file: "test/support/substrate/substrate.ts",
+			original: "s.setdatabase = d.oid AND",
+			replacement: "s.setdatabase = d.oid AND s.setrole = 0 AND",
+			why: "Only the clone's own setting counts as turning pg_stat_statements on there, not the owner's in it (ALTER ROLE ... IN DATABASE), so a case that turns it on for the owner alone leaves its entries; the property fails."
+		},
+		{
+			file: "test/support/substrate/substrate.ts",
+			original: "c.setting <> 'pg_stat_statements.track=none'",
+			replacement: "c.setting = 'pg_stat_statements.track=all'",
+			why: "Only tracking of every statement counts as turning pg_stat_statements on, not of top-level ones, so a case that counts its top-level statements leaves their entries; the property fails."
 		}
 	]
 })
