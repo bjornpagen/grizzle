@@ -21,7 +21,14 @@ import type { CompileError } from "#compiler/core/errors.ts"
 import { constantDigest } from "#compiler/core/fingerprint.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
-import type { Action, Declarations, Draft, Step } from "#compiler/deploy/diff/plan.ts"
+import {
+	type Action,
+	type CommentSlot,
+	type Declarations,
+	type Draft,
+	isCommentSlot,
+	type Step
+} from "#compiler/deploy/diff/plan.ts"
 import { type MigrationDraft, draftMigration } from "#compiler/deploy/render/generate.ts"
 import {
 	codebookOf,
@@ -464,14 +471,14 @@ const statementWord = (s: SqlStatement): string => {
 	return `other ${s.kind}`
 }
 
-/** The slots the model speaks for: publish.comments (each new object's COMMENT) and publish.defaults (the PUBLIC
- * revokes, drafted whole whenever the target's change, as a new domain's do) follow rules of their own, outside the
- * roster's. */
-type Unspoken = "publish.comments" | "publish.defaults"
+/** The slots the model speaks for: the comments slots (each new object's COMMENT, in the file that creates it) and
+ * publish.defaults (the PUBLIC revokes, drafted whole whenever the target's change, as a new domain's do) follow rules
+ * of their own, outside the roster's. */
+type Unspoken = CommentSlot | "publish.defaults"
 type Spoken = Exclude<Step["slot"], Unspoken>
 
 const unspoken = (slot: Step["slot"]): slot is Unspoken =>
-	slot === "publish.comments" || slot === "publish.defaults"
+	isCommentSlot(slot) || slot === "publish.defaults"
 
 /** A step's words by slot, the unspoken slots left out. */
 type Seen = ReadonlyMap<Spoken, ReadonlyArray<string>>

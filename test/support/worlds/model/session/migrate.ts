@@ -4,7 +4,6 @@ import { violations } from "#test/support/laws/model.ts"
 import { hostSchemaOf, judgedSchemaOf } from "#test/support/worlds/model/host.ts"
 import {
 	changesWorlds,
-	createsWorldFunction,
 	regrantsStandingWhole,
 	type DepartedFile,
 	departedAt,
@@ -212,8 +211,8 @@ const asLeft = <S extends Unnamed>(state: S): S => state
  * relations that may hold rows; Validate, the constraints validated and the concurrent indexes
  * attached; Publish, the roles, logins, memberships and the grants that change, the new roles' world objects, what the target no longer
  * has (an index a new key serves instead, a roster's old constant, dropped RESTRICT, among it), a re-pointed roster
- * domain's CHECK validated once that is gone, and last the COMMENT of every object the folder creates under a hashed
- * name.
+ * domain's CHECK validated once that is gone. The COMMENT of an object the folder creates under a hashed name runs in the
+ * file that creates it, so it makes no file of its own.
  */
 export type FolderFile = "setup" | "structure" | "indexes" | "concurrent" | "validate" | "publish"
 
@@ -435,14 +434,6 @@ export const folderFiles = (from: InstallSpec, to: InstallSpec): ReadonlyArray<F
 		Arr.some(was.relations, (r) => !Arr.some(now.relations, (x) => x.name === r.name)) ||
 		Arr.some(was.laws, (law) => !Arr.some(now.laws, (x) => samePlain(x, law)))
 	/**
-	 * Whether the folder creates an object under a hashed name (core/identity.ts), whose COMMENT the diff's final step
-	 * writes in Publish: every added law but a declared check, which keeps its readable name (a key's unique constraint,
-	 * a foreign key); a new refined text's domain. A new relation's primary key is one too, and a new relation publishes regardless.
-	 */
-	const hashed =
-		Arr.some(added, (law) => law.kind !== "check") ||
-		Arr.some(lawDomainsOf(now), (d) => d.kind === "text" && !fromDomains.has(domainLawKey(d)))
-	/**
 	 * Publish holds what is left to grant or create once Structure has run: a role the folder creates or drops, the
 	 * privileges that change of one both hold (deploy/diff/privileges.ts) on what Structure does not create again
 	 * (compiled.ts standingGrants), and the revokes from PUBLIC on what the previous installation never revoked on
@@ -453,9 +444,7 @@ export const folderFiles = (from: InstallSpec, to: InstallSpec): ReadonlyArray<F
 	 * grant or revoke is drafted here (catalog.ts regrantsStandingWhole).
 	 */
 	const publish =
-		createsWorldFunction(from, to) ||
 		removes ||
-		hashed ||
 		rosterChanged ||
 		Arr.some(now.relations, (r) => !held(r.name)) ||
 		Arr.some(

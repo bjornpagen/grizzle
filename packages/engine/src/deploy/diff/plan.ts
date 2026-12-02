@@ -77,7 +77,13 @@ export interface WrittenTable {
 export const noDeclarations: Declarations = Object.freeze({ renames: [], drops: [], writes: [] })
 
 /** Where a drafted statement goes. Slots are ordered, and each names the file its steps go to (`slotFile`), which
- * consecutive slots naming one file share; `planFiles` numbers the files in slot order:
+ * consecutive slots naming one file share; `planFiles` numbers the files in slot order. Every file ends in its comments
+ * slot (SlotsFile `comments`: setup.comments, structure.comments, indexes.comments, indexes.concurrent.comments,
+ * validate.comments, publish.comments, revalidate.comments), the COMMENT of each object of the target whose last
+ * creation or rename in the migration is a statement of the file (physical/install/comments.ts, diff.ts comments): in the
+ * transaction that made the object, which holds it locked already, so a comment locks nothing past pg_description, where
+ * a comment in a later transaction locked its object again; publish.comments holds too each comment the target changes
+ * on an object the migration neither creates nor renames:
  *
  * - setup.drop, setup: the holders set aside (`asidesOf`), then the checks of the laws over closed relations alone,
  *   then extensions, new constants and new domains;
@@ -134,15 +140,15 @@ export const noDeclarations: Declarations = Object.freeze({ renames: [], drops: 
  *   views, functions, stored tags, columns, tables and types, in that order; then each domain's VALIDATE
  *   CONSTRAINT, once every column the target no longer has is gone: PostgreSQL validates a domain over every column it
  *   types, and the rows of a column the migration drops do not outlive it (a removed handle's code in a dropped
- *   relation, which no data step converts), while the CHECK, added NOT VALID in Structure, has held every write since;
- *   and last the COMMENT of every object this migration creates or renames, or whose comment the target changes
- *   (physical/install/comments.ts): every statement after Structure that takes ACCESS EXCLUSIVE is here but a changed
- *   law trigger's, in one short transaction that reads no rows but its constants';
+ *   relation, which no data step converts), while the CHECK, added NOT VALID in Structure, has held every write since:
+ *   every statement after Structure that takes ACCESS EXCLUSIVE is here but a changed law trigger's, in one short
+ *   transaction that reads no rows but its constants';
  * - revalidate: VALIDATE CONSTRAINT of the foreign keys publish.references added NOT VALID, in a transaction of its own
  *   that blocks no read, each enforced on every write since its addition. */
 export const slots = [
 	"setup.drop",
 	"setup",
+	"setup.comments",
 	"structure.drop",
 	"structure",
 	"structure.immediate",
@@ -156,10 +162,14 @@ export const slots = [
 	"structure.recheck",
 	"structure.constraints",
 	"structure.worlds",
+	"structure.comments",
 	"indexes",
+	"indexes.comments",
 	"indexes.concurrent",
+	"indexes.concurrent.comments",
 	"validate",
 	"validate.retrigger",
+	"validate.comments",
 	"publish.attach",
 	"publish.references",
 	"publish",
@@ -171,7 +181,8 @@ export const slots = [
 	"publish.removed",
 	"publish.validate",
 	"publish.comments",
-	"revalidate"
+	"revalidate",
+	"revalidate.comments"
 ] as const
 export type Slot = (typeof slots)[number]
 
@@ -185,30 +196,36 @@ export type TableSlot = Extract<Slot, "structure" | "structure.constraints">
 export const isTableSlot = (slot: Slot): slot is TableSlot =>
 	slot === "structure" || slot === "structure.constraints"
 
-/** A file of a phase holding its slots' steps, in one transaction or none. */
+/** The slot that ends a file: the COMMENT of each object its statements create or rename, after every one of them. */
+export type CommentSlot = Extract<Slot, `${string}.comments`>
+
+/** A file of a phase holding its slots' steps, in one transaction or none, and the slot of its comments. */
 export interface SlotsFile {
 	readonly kind: "slots"
 	readonly phase: DeployPhase
 	readonly transaction: boolean
+	readonly comments: CommentSlot
 }
 
-const slotsFile = (phase: DeployPhase, transaction: boolean): SlotsFile => ({
+const slotsFile = (phase: DeployPhase, transaction: boolean, comments: CommentSlot): SlotsFile => ({
 	kind: "slots",
 	phase,
-	transaction
+	transaction,
+	comments
 })
-const setupFile = slotsFile("setup", true)
-const structureFile = slotsFile("structure", true)
-const indexesFile = slotsFile("indexes", true)
-const concurrentIndexesFile = slotsFile("indexes", false)
-const validateFile = slotsFile("validate", true)
-const publishFile = slotsFile("publish", true)
-const revalidateFile = slotsFile("validate", true)
+const setupFile = slotsFile("setup", true, "setup.comments")
+const structureFile = slotsFile("structure", true, "structure.comments")
+const indexesFile = slotsFile("indexes", true, "indexes.comments")
+const concurrentIndexesFile = slotsFile("indexes", false, "indexes.concurrent.comments")
+const validateFile = slotsFile("validate", true, "validate.comments")
+const publishFile = slotsFile("publish", true, "publish.comments")
+const revalidateFile = slotsFile("validate", true, "revalidate.comments")
 
 /** The file each slot's steps go to. A slot exists only with its file, and its phase is its file's. */
 export const slotFile: { readonly [S in Slot]: SlotsFile } = {
 	"setup.drop": setupFile,
 	setup: setupFile,
+	"setup.comments": setupFile,
 	"structure.drop": structureFile,
 	structure: structureFile,
 	"structure.immediate": structureFile,
@@ -222,10 +239,14 @@ export const slotFile: { readonly [S in Slot]: SlotsFile } = {
 	"structure.recheck": structureFile,
 	"structure.constraints": structureFile,
 	"structure.worlds": structureFile,
+	"structure.comments": structureFile,
 	indexes: indexesFile,
+	"indexes.comments": indexesFile,
 	"indexes.concurrent": concurrentIndexesFile,
+	"indexes.concurrent.comments": concurrentIndexesFile,
 	validate: validateFile,
 	"validate.retrigger": validateFile,
+	"validate.comments": validateFile,
 	"publish.attach": publishFile,
 	"publish.references": publishFile,
 	publish: publishFile,
@@ -237,8 +258,12 @@ export const slotFile: { readonly [S in Slot]: SlotsFile } = {
 	"publish.removed": publishFile,
 	"publish.validate": publishFile,
 	"publish.comments": publishFile,
-	revalidate: revalidateFile
+	revalidate: revalidateFile,
+	"revalidate.comments": revalidateFile
 }
+
+/** Whether `slot` is a comments slot: the one its file names (SlotsFile `comments`). */
+export const isCommentSlot = (slot: Slot): slot is CommentSlot => slotFile[slot].comments === slot
 
 /** Why no cast converts a column in place: `values`, the new type's values are other values; or `roster`, a value of one
  * side is a code, which names a handle only under its own roster and the conversion leaves that roster, so a cast would

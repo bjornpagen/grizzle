@@ -18,15 +18,26 @@
  * Features: a fresh install and a migration over stored rows, each required and each aimed at by a path that reaches it
  * (lock-demand.fixtures.ts pathSpace); a migration of an installed schema that holds no row is noted where a path draws
  * no facts.
+ *
+ * Budget: a COMMENT of an object a migration creates or renames locks nothing past its catalog and, for a part of a
+ * relation or a domain (a constraint, a trigger, a policy), the part itself, which get_object_address locks where a
+ * rename locked only its relation. It runs in the transaction of the object's last creation or rename
+ * (deploy/diff/plan.ts SlotsFile `comments`), which holds the object and its relation locked already, so each file's
+ * count is at most its count without those comments, pg_description (with pg_shdescription for a role's) and the parts
+ * it renamed: edullm's QTI install held 7,403 objects in 05-publish.sql, its comments locking again
+ * 4,563 objects 01–04 created, where its views, grants and roles lock 2,840.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record } from "effect"
+import { draftedStatements } from "#compiler/deploy/diff/plan.ts"
 import { fileLockSets, lockTargetText, migrationCatalog } from "#compiler/deploy/locks/demand.ts"
-import { planFiles } from "#compiler/deploy/phases/files.ts"
+import { type DraftFile, planFiles } from "#compiler/deploy/phases/files.ts"
 import { readDecodedMeta, statedLocks } from "#compiler/deploy/render/folder.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
+import { targetKey, touchedTargets } from "#compiler/physical/install/comments.ts"
 import {
 	type Feature,
 	lockDifference,
@@ -38,7 +49,12 @@ import { succeeded } from "#test/support/assert.ts"
 import { installedStatements } from "#test/support/migrate/kit.ts"
 import { factStatements } from "#test/support/oracle/install/load.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
-import { carryChain, planOf, resolveRenamedDraw } from "#test/support/pg/migrate-gen/support.ts"
+import {
+	carryChain,
+	planOf,
+	renamedDrawGen,
+	resolveRenamedDraw
+} from "#test/support/pg/migrate-gen/support.ts"
 import {
 	apply,
 	carried,
@@ -300,6 +316,108 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 			original: '\t\t\t...(kind === "foreignKey" ? foreignKeyTriggers(table, name) : []),\n',
 			replacement: "",
 			why: "A dropped foreign key counts none of the four triggers PostgreSQL made for it, which its drop locks and deletes with it: a publish that drops R1's foreign key to swap R0's key holds four locks past its count (the kept case)."
+		}
+	]
+})
+
+/** What a comment keeps locked of its own (deploy/locks/demand.ts commentCatalog): its catalog, with its TOAST relations
+ * where its row passes TOAST_TUPLE_THRESHOLD; and the part of a relation or a domain it names (`commentParts`). */
+const commentCatalogs: ReadonlySet<string> = new Set(
+	Arr.flatMap(["pg_description", "pg_shdescription"], (c) => [
+		`catalog "${c}"`,
+		`toast "pg_catalog"."${c}"`,
+		`toastIndex "pg_catalog"."${c}"`
+	])
+)
+
+/** The kinds of lock target a comment of a part of a relation or a domain locks besides it (demand.ts commentLocks). */
+const commentParts: ReadonlyArray<string> = ["constraint ", "domainConstraint ", "trigger ", "policy "]
+
+/** A comment of an object a migration creates or renames locks nothing past its catalog and its part, in every file of
+ * every folder. */
+export const aCommentLocksNothingPastItsCatalog = property.explore(renamedDrawGen, {
+	needs: {},
+	situations: ["a fresh install", "a migration"] satisfies ReadonlyArray<
+		Reached<Exclude<Feature, "a migration over rows">>
+	>,
+	check: (_, notes: Case<Exclude<Feature, "a migration over rows">>) => (draw) =>
+		Effect.gen(function* () {
+			const p = notes.draw(resolveRenamedDraw(draw))
+			const steps = yield* Effect.fromResult(
+				drafted(
+					[
+						{ version: p.path.a, origins: p.origins.a },
+						{ version: p.path.b, origins: p.origins.b },
+						{ version: p.path.c, origins: p.origins.c }
+					],
+					"comment_locks",
+					p.choose
+				)
+			)
+			for (const [i, step] of steps.entries()) {
+				if (step.generated.change === "none") {
+					continue
+				}
+				notes.note(i === 0 ? "a fresh install" : "a migration")
+				const files = planFiles(step.generated.plan)
+				const touched = touchedTargets(
+					Arr.flatMap(files, (f) => Arr.flatMap(f.drafts, draftedStatements))
+				)
+				const uncommented = Arr.map(
+					files,
+					(f): DraftFile => ({
+						...f,
+						drafts: Arr.filter(
+							f.drafts,
+							(d) =>
+								!(
+									d.kind === "statement" &&
+									d.statement.kind === "comment" &&
+									touched.has(targetKey(d.statement.on))
+								)
+						)
+					})
+				)
+				const previous =
+					steps[i - 1]?.generated.snapshot ??
+					emptySnapshot({
+						schemaName: step.generated.snapshot.schemaName,
+						schema: step.generated.snapshot.schema
+					})
+				const counted = (of: ReadonlyArray<DraftFile>) =>
+					fileLockSets({
+						schema: step.generated.snapshot.schema,
+						catalog: migrationCatalog(previous, installedStatements(step.installation)),
+						files: of
+					})
+				const without = counted(uncommented)
+				for (const [j, f] of counted(files).entries()) {
+					const bare = without[j]?.locks ?? new Set()
+					const past = Arr.filter(
+						Arr.map(
+							Arr.filter([...f.locks], (t) => !bare.has(t)),
+							lockTargetText
+						),
+						(t) => !commentCatalogs.has(t) && !Arr.some(commentParts, (k) => t.startsWith(k))
+					)
+					assert.ok(
+						past.length === 0,
+						`${step.generated.folder.name}/${f.file.name}: its comments lock ${Arr.join(past, ", ")}, which the transaction holds for no other statement`
+					)
+				}
+			}
+		}),
+	oracle: {
+		kind: "specification",
+		name: "a comment's locks, its object's and its catalog's, against the file's locks without it"
+	},
+	kept: [],
+	kills: [
+		{
+			file: "packages/engine/src/deploy/diff/diff.ts",
+			original: "\t\t\t\tthis.sql(slotFile[slot].comments, [c])\n",
+			replacement: '\t\t\t\tthis.sql("publish.comments", [c])\n',
+			why: "Every comment of an object the migration creates goes to Publish's last transaction, which locks each such object again where its creating transaction held it already: a fresh install's publish holds every table, constraint, index, type and function the folder created, edullm's QTI install 7,403 objects where its views, grants and roles hold 2,840."
 		}
 	]
 })

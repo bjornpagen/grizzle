@@ -400,21 +400,22 @@ dependencyLockAndCheckObject): a column's domain, a CHECK's function, a key's co
 object's schema and owner; every object a GRANT, a REVOKE or a COMMENT names; every relation a query plans over, with
 every index of it, and what each trigger of a table it writes runs; the transient table a rewrite copies a table into,
 which outlives its drop as a lock. The count is an upper bound of what PostgreSQL holds, at most twice it on the
-generated migrations of the suite. A fresh install of edullm's QTI database (Qti, the ledger and delivery) held 539
-objects in 01-setup.sql, 2,640 in 02-structure.sql, 394 in 03-indexes.sql and 1,117 in 04-validate.sql, which a server
-at PostgreSQL 19's defaults, 128 × (100 + 16 + 8 + 10 + 2) = 17,408, holds many times over; a server that keeps 18's
-default of 64 holds 8,704. `grizzle migrate` reads the six settings in its survey, before anything runs, and refuses an
-apply whose largest transaction, with the session's apply lock of each schema it holds through every transaction, the
-table cannot hold (LockTableShort): it names the file, its count and the least max_locks_per_transaction (it takes a
-restart), or max_connections, that holds it, and nothing has run. A schema's first migration counts its drift check
-too, which replays every object of the snapshot beside the schema in one transaction, none yet proven. Every other
-session's locks share the table and are not counted: a server where several migrations or test installs run at once
-needs the count for each, and a test cluster whose workers each install the schema sizes its members by the count
-times the workers a member serves (`migrationLocks` of `@bjornpagen/grizzle/locks` reads a migrations directory's
-largest count). A file edited past its record and a custom migration's file state none, since no count read their
-statements; a statement the server still refuses for want of shared memory stops with SQLSTATE 53200, rolled
-back whole: the refusal (LockTableExhausted) keeps PostgreSQL's message, names `max_locks_per_transaction`, and states
-the six settings it read from the server.
+generated migrations of the suite. A fresh install of edullm's QTI database (Qti, the ledger and delivery) holds 2,419
+objects in 01-setup.sql, 5,146 in 02-structure.sql, 376 in 03-indexes.sql, 4,199 in 04-validate.sql and 2,840 in
+05-publish.sql, which a server at PostgreSQL 19's defaults, 128 × (100 + 16 + 8 + 10 + 2) = 17,408, holds three times
+over; a server that keeps 18's default of 64 holds 8,704. Each COMMENT runs in the transaction that creates or renames
+its object, which holds it locked already, so it locks nothing there but pg_description. `grizzle migrate` reads the six
+settings in its survey, before anything runs, and refuses an apply whose largest transaction, with the session's apply
+lock of each schema it holds through every transaction, the table cannot hold (LockTableShort): it names the file, its
+count and the least max_locks_per_transaction (it takes a restart), or max_connections, that holds it, and nothing has
+run. A schema's first migration counts its drift check too, which replays every object of the snapshot beside the schema
+in one transaction, none yet proven. Every other session's locks share the table and are not counted: a server where
+several migrations or test installs run at once needs the count for each, and a test cluster whose workers each install
+the schema sizes its members by the count times the workers a member serves (`migrationLocks` of
+`@bjornpagen/grizzle/locks` reads a migrations directory's largest count). A file edited past its record and a custom
+migration's file state none, since no count read their statements; a statement the server still refuses for want of
+shared memory stops with SQLSTATE 53200, rolled back whole: the refusal (LockTableExhausted) keeps PostgreSQL's message,
+names `max_locks_per_transaction`, and states the six settings it read from the server.
 
 Build each `DbLayer` once per process, in module scope. Building it reads the login's served file once and rebuilds what
 runs each of its programs: the parameters' codecs, the rows' readers, the refusal classifier and the prologue, under

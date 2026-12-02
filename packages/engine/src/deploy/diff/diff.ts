@@ -64,6 +64,7 @@ import {
 	type RetypeReason,
 	type SetAside,
 	type Slot,
+	slotFile,
 	type Step,
 	type Swap,
 	slots,
@@ -4034,20 +4035,31 @@ class Differ {
 		)
 	}
 
-	/** The final COMMENT step: the comment of every object of the target this migration creates or renames, or whose
-	 * comment the previous snapshot does not hold as the target does (physical/install/comments.ts). */
+	/** The COMMENT steps (physical/install/comments.ts): the comment of every object of the target this migration creates
+	 * or renames, in the comments slot of the file of its last creation or rename (SlotsFile `comments`), whose
+	 * transaction holds the object locked already; and in publish.comments the comment of every other object whose
+	 * comment the previous snapshot does not hold as the target does. */
 	comments(): void {
-		const touched = touchedTargets(this.drafted().flatMap((s) => draftedStatements(s.draft)))
+		const touchedIn = new Map<string, Slot>()
+		for (const step of this.drafted().toSorted(stepOrder)) {
+			for (const key of touchedTargets(draftedStatements(step.draft))) {
+				touchedIn.set(key, step.slot)
+			}
+		}
 		const before = new Map(
 			this.input.previous.manifest.comments.flatMap((c) =>
 				c.kind === "comment" ? [[targetKey(c.on), c.text] as const] : []
 			)
 		)
 		for (const c of this.input.target.manifest.comments) {
-			if (
-				c.kind === "comment" &&
-				(touched.has(targetKey(c.on)) || before.get(targetKey(c.on)) !== c.text)
-			) {
+			if (c.kind !== "comment") {
+				continue
+			}
+			const key = targetKey(c.on)
+			const slot = touchedIn.get(key)
+			if (slot !== undefined) {
+				this.sql(slotFile[slot].comments, [c])
+			} else if (before.get(key) !== c.text) {
 				this.sql("publish.comments", [c])
 			}
 		}

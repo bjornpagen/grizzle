@@ -407,19 +407,6 @@ export const changesWorlds = (from: InstallSpec, to: InstallSpec): boolean => {
 	)
 }
 
-/**
- * Whether a folder creates a world function, a role's filter or key probe, anew or again under a new definition: a
- * function is named by a digest (core/identity.ts), whose COMMENT the diff writes in Publish, where a view, of a readable
- * name, is written whole in Structure (worldObjects).
- */
-export const createsWorldFunction = (from: InstallSpec, to: InstallSpec): boolean => {
-	const before = worldObjects(from)
-	return Arr.some([...worldObjects(to)], ([identity, o]) => {
-		const was = before.get(identity)
-		return o.kind === "function" && (was === undefined || !sameObject(from, to, was, o))
-	})
-}
-
 /** The roles of an installation that hold a relation whole, by name, in order. */
 const holdersOf = (install: InstallSpec, relation: string): ReadonlyArray<string> =>
 	Arr.sort(

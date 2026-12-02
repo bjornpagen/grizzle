@@ -19,7 +19,7 @@
  * second judge, the reference evaluator of the law's violation query, decides, and the field PostgreSQL generates from
  * the closed relation's rows (C.at) takes its new expression (SET EXPRESSION). The closed relation's own constants are
  * held to the one rule for content-addressed objects: every constant the target adds is created in Setup and every one
- * it removes dropped in Publish. The publish.comments and publish.defaults slots are outside the model's specification.
+ * it removes dropped in Publish. The comments slots and publish.defaults are outside the model's specification.
  *
  * Every accepted step is checked against the state the model claims (doctrine rule 11): the new snapshot's codebook is
  * the model's codes, read from the snapshot and from its written text read back (the round trip), and its fingerprint

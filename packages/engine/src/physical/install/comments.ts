@@ -289,9 +289,10 @@ const renamedTo = (s: SqlStatement): ReadonlyArray<CommentTarget> => {
 }
 
 /**
- * The targets, by key (targetKey), of every object `statements` create or rename: a migration's final COMMENT step
- * states each of their comments again, whether or not the previous snapshot held one of that text, since a name a
- * migration frees and takes again (a swap, a chain) carries the comment of the object it held before.
+ * The targets, by key (targetKey), of every object `statements` create or rename: a migration states each of their
+ * comments again in the file of its last creation or rename (deploy/diff/plan.ts SlotsFile `comments`), whether or not
+ * the previous snapshot held one of that text, since a name a migration frees and takes again (a swap, a chain) carries
+ * the comment of the object it held before.
  */
 export const touchedTargets = (statements: Iterable<SqlStatement>): ReadonlySet<string> => {
 	const out = new Set<string>()
