@@ -55,6 +55,10 @@
  * - A product's key (logical/props.ts productKey, factorTargets): its factors' key searches read each dependency's
  *   targets once together, each told its factor by the factor holding it, so over k relations of two keys each in one
  *   region the analysis's calls are affine in k. Oracle: that growth, and the region's one proof of k factors.
+ * - A closure's rows read (logical/closure.ts Closing reach, Rows free, Closure steps): each round tests the rows of no
+ *   determinant and the rows the closure touched, never every row of its table, and keeps each position's row beside
+ *   the sequence, so over the same k relations the closures' tests and visits of rows are affine in k. Oracle: that
+ *   growth, and the region's one proof of k factors.
  *
  * The counts are work, never time: V8's precise coverage counts each function's calls (kernel/calls.ts callCounts), so
  * neither guard depends on the machine.
@@ -193,8 +197,8 @@ export const aClosureFiresEachRowAsPassesInTableOrderWouldVisitingEachAtMostOnce
 						"the columns, in the passes' order"
 					)
 					assert.deepEqual<ReadonlyArray<number>>(
-						[...reached.by],
-						passes.by,
+						reached.steps,
+						passes.steps,
 						"each column by the passes' row"
 					)
 					assert.deepEqual(reached.fired, passes.fired, "the rows that fired, in the passes' order")
@@ -275,8 +279,8 @@ export const aNamingClosureNamesAndFiresAsPassesInTableOrderWould = property.exp
 					"the columns, in the passes' order"
 				)
 				assert.deepEqual<ReadonlyArray<number>>(
-					[...reached.by],
-					passes.by,
+					reached.steps,
+					passes.steps,
 					"each column by the passes' row"
 				)
 				assert.deepEqual(reached.fired, passes.fired, "the rows that fired, in the passes' order")
@@ -352,8 +356,8 @@ export const everyClosureOverOneTableAnswersAsAClosureOfATableOfItsOwn = propert
 							`${at}: the columns`
 						)
 						assert.deepEqual<ReadonlyArray<number>>(
-							[...reached.by],
-							passes.by,
+							reached.steps,
+							passes.steps,
 							`${at}: each column's row`
 						)
 						assert.deepEqual(reached.fired, passes.fired, `${at}: the rows that fired`)
@@ -448,8 +452,8 @@ export const aClosureThroughAStageReadsTheRowsHoldingThroughItAlone = property.e
 						"the columns, in order"
 					)
 					assert.deepEqual<ReadonlyArray<number>>(
-						[...reached.by],
-						passes.by,
+						reached.steps,
+						passes.steps,
 						"each column by its row of the stage's table"
 					)
 					assert.deepEqual(reached.fired, passes.fired, "the rows that fired, in the passes' order")
@@ -935,6 +939,65 @@ export const aProductsKeySearchesReadEachDependencyOnceForAllItsFactorsAffineInT
 				replacement:
 					"\t\t\t\tstated.flatMap((x) => {\n\t\t\t\t\tconst to = x.to.filter((c) => holdsAt(factor, c))\n\t\t\t\t\treturn to.length === 0 ? [] : [{ from: x.from, to: bitsAt(attributes, to) }]\n\t\t\t\t})",
 				why: "Each factor's key search reads every dependency of the node for its targets in the factor (logical/props.ts productKey keysAmong), as before factorTargets; the calls grow as k²."
+			}
+		]
+	})
+
+/**
+ * A closure reads the rows its start and its steps reach and the rows of no determinant, never the whole table
+ * (logical/closure.ts Closing reach, Rows free): a round's first rows due are among the rows of no determinant and the
+ * rows the closure touched, which hold every row whose determinants are all reached, and each position reached keeps
+ * its row beside it in the sequence, never in an array over every attribute (Closure steps). So over k relations of two
+ * keys each matched in one region, whose key search closes each factor's other key over the region's table, twice, the
+ * closures' tests of a row whether to visit it and their visits are affine in k, where each closure tested every row of
+ * the table, k of them and more, and the tests grew as k².
+ */
+export const aClosureReadsTheRowsItReachesNeverTheWholeTableAffineInAProductsFactors =
+	property.exhaust(finite(int(2, 3)), {
+		needs: {},
+		situations: ["from k = 8", "from k = 12"] satisfies ReadonlyArray<Reached<ProductPoint>>,
+		check: (_, c: Case<ProductPoint>) => (step) =>
+			Effect.gen(function* () {
+				c.note(step === 2 ? "from k = 8" : "from k = 12")
+				const counted = new Map<number, number>()
+				for (const k of [4 * step, 8 * step, 12 * step]) {
+					analyzedOnce(productOf(k, "both keys"))
+					const [analysis, counts] = yield* callCounts(
+						Effect.sync(() => {
+							const dag = productOf(k, "both keys")
+							return { dag, analyzed: succeeded(analyzeLogical(dag, checkerEvidence, everyNode)) }
+						}),
+						visitSites
+					)
+					const region = defined(analysis.dag.roots[0], "the region")
+					const keys = defined(analysis.analyzed.props.get(region), "the region's properties, kept").keys
+					assert.deepEqual(
+						Arr.map(keys, (key) => Arr.map(key.factors, (f) => f.alternatives.length)),
+						[Arr.map(indices(k), () => 1)],
+						`the region's one proof at k = ${k}, each factor its alternatives`
+					)
+					counted.set(k, counts.visits + counts.step)
+				}
+				affine(
+					(k) => defined(counted.get(k), `the tests and visits at k = ${k}`),
+					4 * step,
+					"the closures' tests of a row whether to visit it and their visits"
+				)
+			}),
+		oracle: {
+			kind: "universal",
+			name: "a size made of a fixed part and a part per factor increments alike over two equal steps"
+		},
+		box: "k relations of two keys each in one region at 4s, 8s and 12s, s at 2 and 3",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/logical/closure.ts",
+				original:
+					"\t\tfor (const i of this.#rows.free) {\n\t\t\tif (this.visits(i, admission)) {\n\t\t\t\tdue.add(i)\n\t\t\t}\n\t\t}\n\t\tfor (const i of this.#touched) {\n\t\t\tif (this.visits(i, admission)) {\n\t\t\t\tdue.add(i)\n\t\t\t}\n\t\t}\n",
+				replacement:
+					"\t\tfor (let i = 0; i < table.length; i++) {\n\t\t\tif (this.visits(i, admission)) {\n\t\t\t\tdue.add(i)\n\t\t\t}\n\t\t}\n",
+				why: "Each round tests every row of its table whether to visit it (logical/closure.ts Closing reach), as before the rows of no determinant and the rows touched seeded it; the tests grow as k²."
 			}
 		]
 	})

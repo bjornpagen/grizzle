@@ -17,6 +17,7 @@ import {
 	minus,
 	namesOf,
 	noBits,
+	orInto,
 	positions,
 	positionsInto,
 	positionsOf,
@@ -79,6 +80,11 @@ export interface Rows<D = Dependency> {
 	 */
 	readonly readersAt: Int32Array
 	readonly readers: Int32Array
+	/**
+	 * The rows of no determinant, ascending: due in every closure's first round whatever its start, the rows its rounds
+	 * find due beside those it touched (Closing reach).
+	 */
+	readonly free: Int32Array
 	/** The one set of buffers every closure over the rows runs in, one closure at a time (Closing). */
 	readonly buffers: ClosureBuffers
 	/** The most demanding stage a row of the table holds through: 0 for a table of one stage, a logical one among them. */
@@ -106,15 +112,17 @@ export const rowsThrough = <D>(rows: Rows<D>, stage: number): Rows<D> =>
 
 /**
  * What a closure over a table keeps of each row while it runs, held by the table for every closure over it: each row's
- * marks and its determinants not reached yet, the rows due, and the rows the closure touched. Between closures every
- * mark is clear and every count is its row's determinants (Rows determinants), so a closure begins at once and, when it
- * ends, sets back only the rows it touched: its work is what it reads, never the table's size twice over.
+ * marks and its determinants not reached yet, the rows due, and the rows the closure touched; and each row's mark that a
+ * derivation over one of the table's closures reads it (derivationRows). Between closures every mark is clear and every
+ * count is its row's determinants (Rows determinants), so a closure begins at once and, when it ends, sets back only the
+ * rows it touched: its work is what it reads, never the table's size twice over.
  */
 interface ClosureBuffers {
 	readonly marks: Uint8Array
 	readonly missing: Int32Array
 	readonly due: PassQueue
 	readonly touched: Array<number>
+	readonly used: Uint8Array
 }
 
 /** Rows over `attributes`, indexed: each row's determinants counted, each position's readers packed. */
@@ -124,10 +132,14 @@ const indexed = <D>(attributes: Attributes, rows: ReadonlyArray<Row<D>>): Rows<D
 	const readersAt = new Int32Array(size + 1)
 	/** One row's determinants at a time, read out of its set. */
 	const from: Array<number> = []
+	let frees = 0
 	for (let i = 0; i < rows.length; i++) {
 		from.length = 0
 		pushPositions(from, defined(rows[i], "a row of the table").from)
 		determinants[i] = from.length
+		if (from.length === 0) {
+			frees++
+		}
 		for (const p of from) {
 			readersAt[p + 1] = (readersAt[p + 1] ?? 0) + 1
 		}
@@ -137,7 +149,13 @@ const indexed = <D>(attributes: Attributes, rows: ReadonlyArray<Row<D>>): Rows<D
 	}
 	const readers = new Int32Array(readersAt[size] ?? 0)
 	const filled = readersAt.slice(0, size)
+	const free = new Int32Array(frees)
+	let freed = 0
 	for (let i = 0; i < rows.length; i++) {
+		if (determinants[i] === 0) {
+			free[freed] = i
+			freed++
+		}
 		from.length = 0
 		pushPositions(from, defined(rows[i], "a row of the table").from)
 		for (const p of from) {
@@ -150,7 +168,8 @@ const indexed = <D>(attributes: Attributes, rows: ReadonlyArray<Row<D>>): Rows<D
 		marks: new Uint8Array(rows.length),
 		missing: determinants.slice(),
 		due: new PassQueue(rows.length),
-		touched: []
+		touched: [],
+		used: new Uint8Array(rows.length)
 	}
 	const highest = rows.reduce((most, row) => Math.max(most, row.stage), 0)
 	const below =
@@ -162,7 +181,7 @@ const indexed = <D>(attributes: Attributes, rows: ReadonlyArray<Row<D>>): Rows<D
 						rows.filter((row) => row.stage <= stage)
 					)
 				)
-	return { attributes, rows, determinants, readersAt, readers, buffers, highest, below }
+	return { attributes, rows, determinants, readersAt, readers, free, buffers, highest, below }
 }
 
 /** The set of a dependency's determinants `columns`, every one an attribute of its node. */
@@ -219,8 +238,8 @@ export const rowsOver = <D>(
 
 /**
  * What a start determines at a node, each position reached with how: the start's, ascending, then each step's targets in
- * the order its dependency states them, as the step fired; the row each step's targets were reached by; and the value
- * each column a step naming its value reached holds.
+ * the order its dependency states them, as the step fired; the row each was reached by, beside it; and the value each
+ * column a step naming its value reached holds.
  */
 export interface Closure<V, D = Dependency> {
 	readonly rows: Rows<D>
@@ -229,8 +248,11 @@ export interface Closure<V, D = Dependency> {
 	readonly reached: Bits
 	/** The positions reached, in the order reached. */
 	readonly sequence: ReadonlyArray<number>
-	/** How each position was reached, by its row's index plus one: 0 by the start, or for a position not reached. */
-	readonly by: Int32Array
+	/**
+	 * How each position of the sequence was reached, at its index there: by its row's index plus one, 0 by the start. Kept
+	 * beside the sequence, so a closure holds what it reached, never an entry for every attribute of its table.
+	 */
+	readonly steps: ReadonlyArray<number>
 	/** The indexes of the rows that reached a position, in the order they first did. */
 	readonly fired: ReadonlyArray<number>
 	readonly named: ReadonlyMap<number, V>
@@ -347,9 +369,12 @@ const every: Admission<never> = Object.freeze({ kind: "every" })
  * readers), and a row whose count reaches nothing is due, as is an asked row once a value it copies is named (Naming
  * copiers). A row due while the passes would be at a row before it is visited in that pass, at its turn, and one due at
  * or after it in the next (PassQueue), so the visits are the passes' visits that add or learn something, in the passes'
- * order. A closure that names nothing visits each row at most once and tests each row whether to visit it once and again
- * for each of its determinants reached: its work is its rows, their determinants and targets, and a word of the due rows
- * for each 32 rows a pass reads past (test/unit/analysis/logical/closure-cost.test.ts).
+ * order. A round begins by testing the rows of no determinant (Rows free) and the rows the closure touched, which hold
+ * every row whose determinants are all reached, never every row of the table. A closure that names nothing visits each
+ * row at most once and tests a row whether to visit it at most once as its round begins and again for each of its
+ * determinants reached: its work is the rows of no determinant, the rows reading a position it reached, their
+ * determinants and targets, and a word of the due rows for each 32 rows a pass reads past, besides its start's and its
+ * closure's words (test/unit/analysis/logical/closure-cost.test.ts).
  */
 export const closure = <V, D = Dependency>(
 	rows: Rows<D>,
@@ -371,7 +396,7 @@ class Closing<V, D> {
 	readonly #start: Bits
 	readonly #reached: Bits
 	readonly #sequence: Array<number>
-	readonly #by: Int32Array
+	readonly #steps: Array<number>
 	readonly #fired: Array<number> = []
 	/** The values named so far, by position: none until a step names one. */
 	#named: Map<number, V> | undefined
@@ -394,12 +419,12 @@ class Closing<V, D> {
 	readonly #added: Array<number> = []
 
 	constructor(rows: Rows<D>, start: Bits) {
-		const { attributes, readersAt, readers, buffers } = rows
+		const { readersAt, readers, buffers } = rows
 		this.#rows = rows
 		this.#start = start
 		this.#reached = copyBits(start)
 		this.#sequence = positions(start)
-		this.#by = new Int32Array(attributes.names.length)
+		this.#steps = this.#sequence.map(() => 0)
 		this.#marks = buffers.marks
 		this.#missing = buffers.missing
 		this.#due = buffers.due
@@ -447,7 +472,7 @@ class Closing<V, D> {
 			start: this.#start,
 			reached: this.#reached,
 			sequence: this.#sequence,
-			by: this.#by,
+			steps: this.#steps,
 			fired: this.#fired,
 			named: this.#named ?? namedNothing
 		}
@@ -514,8 +539,8 @@ class Closing<V, D> {
 				continue
 			}
 			addTo(reached, p)
-			this.#by[p] = i + 1
 			this.#sequence.push(p)
+			this.#steps.push(i + 1)
 			for (let r = readersAt[p] ?? 0; r < (readersAt[p + 1] ?? 0); r++) {
 				const j = readers[r] ?? 0
 				this.#count(j)
@@ -538,12 +563,21 @@ class Closing<V, D> {
 		}
 	}
 
-	/** A round: every row the first pass would visit due, then each due row visited in the passes' order. */
+	/**
+	 * A round: every row the first pass would visit due, then each due row visited in the passes' order. A row the first
+	 * pass would visit has every determinant reached, so it is a row of no determinant (Rows free) or one the closure
+	 * counted down, which it touched: those alone are tested, never every row of the table.
+	 */
 	reach(admission: Admission<V>): void {
 		const table = this.#rows.rows
 		const due = this.#due
 		due.restart()
-		for (let i = 0; i < table.length; i++) {
+		for (const i of this.#rows.free) {
+			if (this.visits(i, admission)) {
+				due.add(i)
+			}
+		}
+		for (const i of this.#touched) {
 			if (this.visits(i, admission)) {
 				due.add(i)
 			}
@@ -646,34 +680,34 @@ export const stepsOf = <V, D>(c: Closure<V, D>): ReadonlyArray<number> =>
 
 /**
  * The rows that reached `targets` (positions of the closure's attributes), transitively, in the order they first fired:
- * a target the closure did not reach, or reached from the start, needs none.
+ * a target the closure did not reach, or reached from the start, needs none. Read off the sequence backward, a position
+ * wanted once a target or a row read after it wants it, since a row fires only once its every determinant is reached,
+ * so before any position it reaches; each row read is marked in its table's buffers and set back as the rows are read
+ * out in the order they fired. Its work is the sequence and the rows it reads, never the table's every row nor an entry
+ * for every attribute.
  */
 export const derivationRows = <V, D>(
 	c: Closure<V, D>,
 	targets: Iterable<number>
 ): ReadonlyArray<Row<D>> => {
 	const table = c.rows.rows
-	const used = new Uint8Array(table.length)
-	const seen = emptyLike(c.reached)
-	const stack = [...targets]
-	for (let p = stack.pop(); p !== undefined; p = stack.pop()) {
-		if (holdsAt(seen, p)) {
-			continue
-		}
-		addTo(seen, p)
-		const how = c.by[p]
-		if (how === undefined || how === 0) {
-			continue
-		}
-		if (used[how - 1] === 1) {
+	const used = c.rows.buffers.used
+	const wanted = emptyLike(c.reached)
+	for (const p of targets) {
+		addTo(wanted, p)
+	}
+	for (let k = c.sequence.length - 1; k >= 0; k--) {
+		const how = c.steps[k] ?? 0
+		if (how === 0 || used[how - 1] === 1 || !holdsAt(wanted, c.sequence[k] ?? 0)) {
 			continue
 		}
 		used[how - 1] = 1
-		pushPositions(stack, defined(table[how - 1], "a step's row is its closure's").from)
+		orInto(wanted, defined(table[how - 1], "a step's row is its closure's").from)
 	}
 	const rows: Array<Row<D>> = []
 	for (const i of c.fired) {
 		if (used[i] === 1) {
+			used[i] = 0
 			rows.push(defined(table[i], "a fired row is its closure's"))
 		}
 	}

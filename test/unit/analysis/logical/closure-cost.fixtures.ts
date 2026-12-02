@@ -150,8 +150,8 @@ export const namingOf = (
 /** What a closure reaches and how, by the columns' indexes: as logical/closure.ts Closure reads them. */
 export interface PassClosure {
 	readonly sequence: ReadonlyArray<number>
-	/** Each column's row, by its index plus one: 0 by the start, or for a column not reached. */
-	readonly by: ReadonlyArray<number>
+	/** Each column's row at its index in the sequence, by the row's index plus one: 0 by the start. */
+	readonly steps: ReadonlyArray<number>
 	readonly fired: ReadonlyArray<number>
 	readonly named: ReadonlyMap<number, number>
 	/** The passes each round took, the last adding nothing. */
@@ -174,7 +174,7 @@ export const passClosure = (
 	const rows = table.dependencies
 	let reached = start
 	const sequence = Arr.filter(indices(table.width), (c) => (start & (1 << c)) !== 0)
-	const by = Arr.map(indices(table.width), () => 0)
+	const steps = Arr.map(sequence, () => 0)
 	const fired: Array<number> = []
 	const named = new Map<number, number>()
 	const spent = Arr.map(rows, () => false)
@@ -240,8 +240,8 @@ export const passClosure = (
 						continue
 					}
 					reached |= 1 << c
-					by[c] = i + 1
 					sequence.push(c)
+					steps.push(i + 1)
 				}
 				changed = true
 			})
@@ -252,7 +252,7 @@ export const passClosure = (
 		round(true)
 	}
 	round(false)
-	return { sequence, by, fired, named, passes, askedAgain }
+	return { sequence, steps, fired, named, passes, askedAgain }
 }
 
 /** A closure's visit of a due row, and its test of whether a pass would visit a row (logical/closure.ts closure). */
