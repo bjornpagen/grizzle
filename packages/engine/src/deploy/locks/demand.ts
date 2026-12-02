@@ -446,10 +446,10 @@ const fixedBuiltins: ReadonlySet<string> = new Set([
 
 /** What a migration's statements know of the installation, before and after: each table's indexes, which relations
  * hold a TOAST table, each view's, stored table's and function's names, each table's triggers' functions and the
- * tables its foreign keys join, each domain's base and the tables whose columns it types, each table's constraints,
- * policies and defaults, each publication's tables. Built once from every statement the previous and the target
- * installation hold (lockCatalog), and grown by the statements of the transaction as they are counted (learn), what
- * each removes taken once it is (settle). */
+ * tables its foreign keys join, each domain's base and the tables whose columns it types, each composite type's
+ * attributes, each table's constraints, policies and defaults, each publication's tables. Built once from every
+ * statement the previous and the target installation hold (lockCatalog), and grown by the statements of the
+ * transaction as they are counted (learn), what each removes taken once it is (settle). */
 export interface LockCatalog {
 	/**
 	 * Each table's indexes standing, by name, each with the columns it reads: its key columns, its key expressions' and
@@ -483,6 +483,12 @@ export interface LockCatalog {
 	readonly domains: Map<string, TypeRef>
 	readonly domainColumns: Map<string, Set<string>>
 	readonly columnTypes: Map<string, Map<string, TypeRef>>
+	/**
+	 * Each composite type's attributes' types by name (sql/ast.ts CreateRowType), with each attribute an ALTER TYPE ADD
+	 * ATTRIBUTE appends (AlterRowType): what a column of the type reaches, as a table's columns' types (columnTypes) are
+	 * what a column of its row type reaches.
+	 */
+	readonly rowTypes: Map<string, Map<string, TypeRef>>
 	readonly constraints: Map<string, Map<string, TableConstraint["kind"]>>
 	/**
 	 * Each table's NOT NULL columns, every column but a partial projection's (sql/print.ts printColumnDef) and each
@@ -511,6 +517,7 @@ const emptyCatalog = (): LockCatalog => ({
 	domains: new Map(),
 	domainColumns: new Map(),
 	columnTypes: new Map(),
+	rowTypes: new Map(),
 	constraints: new Map(),
 	notNull: new Map(),
 	domainConstraints: new Map(),
@@ -761,6 +768,14 @@ const learn = (catalogOf: LockCatalog, s: SqlStatement | RecordedStatement): voi
 				member(catalogOf.domainConstraints, named(s.name)).add(s.action.constraint.name)
 			}
 			return
+		case "createRowType":
+			catalogOf.rowTypes.set(named(s.name), new Map(s.attributes.map((a) => [a.name, a.type])))
+			return
+		case "alterRowType": {
+			const attributes = catalogOf.rowTypes.get(named(s.name)) ?? new Map<string, TypeRef>()
+			catalogOf.rowTypes.set(named(s.name), attributes.set(s.add.name, s.add.type))
+			return
+		}
 		case "createFunction":
 			catalogOf.bodies.set(
 				named(s.name),
@@ -856,8 +871,6 @@ const learn = (catalogOf: LockCatalog, s: SqlStatement | RecordedStatement): voi
 		case "createDeclaredFunction":
 		case "createExtension":
 		case "createRole":
-		case "createRowType":
-		case "alterRowType":
 		case "createSchema":
 		case "drop":
 		case "dropFunction":
@@ -1043,6 +1056,12 @@ class Locks {
 	readonly #read = new Set<string>()
 	#transients = 0
 
+	/**
+	 * Whether the statement being counted makes its table's TOAST relations: an ALTER TABLE it learned a column of that
+	 * may be stored out of line (LockCatalog toasted), which no column of the table before it was (learn).
+	 */
+	#toastMade = false
+
 	constructor(catalogOf: LockCatalog) {
 		this.#catalog = catalogOf
 	}
@@ -1132,9 +1151,14 @@ class Locks {
 		}
 	}
 
-	/** Every index of a table, each dropped and built again under its name, of a new OID (tablecmds.c ATPostAlterTypeParse). */
-	rebuilt(table: ObjectName): void {
+	/**
+	 * Every index of a table, each dropped and built again under its name, of a new OID (tablecmds.c
+	 * ATPostAlterTypeParse), and the NOT NULL constraint of `column`, the column retyped or re-expressed, where it holds
+	 * one, dropped and made again unlocked (tablecmds.c RememberConstraintForRebuilding).
+	 */
+	rebuilt(table: ObjectName, column: string): void {
 		const key = named(table)
+		this.dropped(this.notNullOf(table, column))
 		for (const index of this.#catalog.indexes.get(key)?.keys() ?? []) {
 			this.dropped([indexOf(table, index)])
 			this.add([indexOf(table, index)])
@@ -1152,6 +1176,50 @@ class Locks {
 		if (type.kind === "named") {
 			const name = { schema: type.schema, name: type.name }
 			this.add([type.array ? target("arrayType", named(name)) : typeOf(name)])
+		}
+	}
+
+	/**
+	 * A column of `type` a statement makes, a table's, a view's, a composite type's attribute, a column added or retyped,
+	 * or a rewrite's transient table's: the dependency it records on its type (type), and the relation of each composite
+	 * type its type reaches, which PostgreSQL opens as it checks the column (composites).
+	 */
+	column(type: TypeRef): void {
+		this.type(type)
+		if (type.kind === "named") {
+			this.composites({ schema: type.schema, name: type.name }, new Set())
+		}
+	}
+
+	/**
+	 * The composite types a column of type `name` or of its array reaches, each of whose relations PostgreSQL opens as
+	 * it checks the column (heap.c CheckAttributeType) and holds to the end of the transaction: a domain reaches what its
+	 * base reaches, and a composite type, a CREATE TYPE AS type (LockCatalog rowTypes) or a table's row type
+	 * (columnTypes), reaches itself and what each of its attributes' types reaches. The check locks no domain: a column
+	 * of one records its dependency on the domain alone (type).
+	 */
+	composites(name: ObjectName, seen: Set<string>): void {
+		const key = named(name)
+		if (seen.has(key)) {
+			return
+		}
+		seen.add(key)
+		const base = this.#catalog.domains.get(key)
+		if (base !== undefined) {
+			if (base.kind === "named") {
+				this.composites({ schema: base.schema, name: base.name }, seen)
+			}
+			return
+		}
+		const attributes = this.#catalog.rowTypes.get(key) ?? this.#catalog.columnTypes.get(key)
+		if (attributes === undefined) {
+			return
+		}
+		this.add([relation(name)])
+		for (const t of attributes.values()) {
+			if (t.kind === "named") {
+				this.composites({ schema: t.schema, name: t.name }, seen)
+			}
 		}
 	}
 
@@ -1179,8 +1247,8 @@ class Locks {
 	/**
 	 * A stored table, which CREATE TABLE AS … WITH NO DATA defines from its query's target list, neither rewriting,
 	 * planning nor running the query, nor storing it (createas.c ExecCreateTableAs, create_ctas_nodata): the table
-	 * created, each relation the query names, which its parse opens, and the types its columns record a dependency on,
-	 * as a view's do: each type the query names and each column type of what it reads.
+	 * created, each relation the query names, which its parse opens, and its columns, each of a type its query delivers,
+	 * as a view's are (queriedColumns).
 	 */
 	storedTable(name: ObjectName, read: Names): void {
 		this.created(name, true)
@@ -1191,13 +1259,26 @@ class Locks {
 		for (const t of read.arrays) {
 			this.add([target("arrayType", named(t))])
 		}
+		this.queriedColumns(read)
+	}
+
+	/**
+	 * The columns of a relation a query defines, a view's or a stored table's, each of a type the query delivers, one it
+	 * names or a column type of what it reads: the composite types each type it names reaches, which the check of a
+	 * column of the type opens (composites), its dependency on the type counted with the query's names; and every column
+	 * type of what it reads, each as a column's (viewColumnTypes).
+	 */
+	queriedColumns(read: Names): void {
+		for (const t of [...read.types, ...read.arrays]) {
+			this.composites(t, new Set())
+		}
 		this.viewColumnTypes(read.reads, new Set())
 	}
 
 	/**
 	 * The types of the columns of what a view reads, each of its own columns typed by one of them, which its row type's
-	 * attributes record a dependency on (heap.c AddNewAttributeTuples): every column type of each relation it reads, a
-	 * view's and a stored table's through what its definition reads in turn.
+	 * attributes record a dependency on (heap.c AddNewAttributeTuples) and check (column): every column type of each
+	 * relation it reads, a view's and a stored table's through what its definition reads in turn.
 	 */
 	viewColumnTypes(reads: ReadonlyArray<ObjectName>, seen: Set<string>): void {
 		for (const r of reads) {
@@ -1207,7 +1288,7 @@ class Locks {
 			}
 			seen.add(key)
 			for (const t of this.#catalog.columnTypes.get(key)?.values() ?? []) {
-				this.type(t)
+				this.column(t)
 			}
 			const definition = this.#catalog.views.get(key) ?? this.#catalog.stored.get(key)
 			if (definition !== undefined) {
@@ -1314,8 +1395,9 @@ class Locks {
 
 	/**
 	 * A relation PostgreSQL creates and drops within the transaction, which leaves its locks behind: a rewrite's
-	 * transient table (cluster.c make_new_heap), with its row type and array type, and its TOAST relations where its
-	 * table has them. Each is a relation of its own, never one before it.
+	 * transient table (cluster.c make_new_heap), with its row type and array type, the role that owns it, on which it
+	 * records its owner (pg_shdepend.c shdepAddDependency), and its TOAST relations where its table has them. Each is a
+	 * relation of its own, never one before it.
 	 */
 	transient(what: string, toasted: boolean): void {
 		const n = String(++this.#transients)
@@ -1323,7 +1405,8 @@ class Locks {
 			target("transient", n, what, "relation"),
 			target("transient", n, what, "type"),
 			target("transient", n, what, "array type"),
-			relfilenodeIndex
+			relfilenodeIndex,
+			owner
 		])
 		if (toasted) {
 			this.add([target("transient", n, what, "toast"), target("transient", n, what, "toast index")])
@@ -1331,23 +1414,32 @@ class Locks {
 	}
 
 	/**
-	 * A table rewritten: its rows copied into a transient table that takes its storage (transient), its own row type
-	 * and array type locked, and every index rebuilt.
+	 * A table rewritten: its rows copied into a transient table that takes its storage (transient), each column of which
+	 * is made of its column's type as it is after the statement (column), its own row type and array type locked, every
+	 * index rebuilt, and where it has TOAST relations, the transient's, which it takes as its own, its own dropped with
+	 * the transient (cluster.c swap_relation_files swaps the two tables' links to them).
 	 */
 	rewrite(table: ObjectName): void {
-		this.transient(`rewrite of ${named(table)}`, this.#catalog.toasted.has(named(table)))
-		this.add([typeOf(table), target("arrayType", named(table)), namespace(table.schema)])
+		const key = named(table)
+		const toasted = this.#catalog.toasted.has(key)
+		this.transient(`rewrite of ${key}`, toasted)
+		this.add([typeOf(table), target("arrayType", key), namespace(table.schema)])
+		if (toasted) {
+			this.add([target("toast", key), target("toastIndex", key)])
+		}
+		for (const t of this.#catalog.columnTypes.get(key)?.values() ?? []) {
+			this.column(t)
+		}
 		this.indexes(table)
 	}
 
 	/**
-	 * A column added to a table: its row type and array type, which the added attribute changes, and its TOAST
-	 * relations where a column of it may be stored out of line, which the alteration makes where the table had none
-	 * (tablecmds.c ATExecAddColumn, AlterTableCreateToastTable).
+	 * A column added to a table: the TOAST relations the alteration makes where the column may be stored out of line and
+	 * the table had none (tablecmds.c AlterTableCreateToastTable, which leaves a table's own alone). PostgreSQL 19 locks
+	 * neither the table's row type nor its array type, which the added attribute changes in pg_attribute alone.
 	 */
 	addedColumn(table: ObjectName): void {
-		this.add([typeOf(table), target("arrayType", named(table))])
-		if (this.#catalog.toasted.has(named(table))) {
+		if (this.#toastMade) {
 			this.add([target("toast", named(table)), target("toastIndex", named(table))])
 		}
 	}
@@ -1653,7 +1745,10 @@ class Locks {
 	}
 
 	learn(s: SqlStatement | RecordedStatement): void {
+		const table = s.kind === "alterTable" ? named(s.table) : undefined
+		const toasted = table !== undefined && this.#catalog.toasted.has(table)
 		learn(this.#catalog, s)
+		this.#toastMade = table !== undefined && !toasted && this.#catalog.toasted.has(table)
 	}
 
 	settle(s: SqlStatement | RecordedStatement): void {
@@ -1671,7 +1766,7 @@ const alterationLocks = (
 	switch (a.kind) {
 		case "addColumn":
 		case "addColumnUnchecked":
-			locks.type(a.column.type)
+			locks.column(a.column.type)
 			locks.addedColumn(table)
 			if (a.column.generated === undefined) {
 				return locks.domainChecked(a.column.type) ? "rewrites" : "keeps"
@@ -1688,13 +1783,13 @@ const alterationLocks = (
 			locks.add(toastedCatalog("pg_attrdef"))
 			return "rewrites"
 		case "addColumnPlaceholder":
-			locks.type(a.column.type)
+			locks.column(a.column.type)
 			locks.typmodCast(a.column.type)
 			locks.addedColumn(table)
 			locks.add(toastedCatalog("pg_attrdef"))
 			return locks.domainChecked(a.column.type) ? "rewrites" : "keeps"
 		case "addColumnDefault":
-			locks.type(a.column.type)
+			locks.column(a.column.type)
 			locks.typmodCast(a.column.type)
 			locks.addedColumn(table)
 			locks.names(exprNames([a.default]), "stored")
@@ -1713,14 +1808,14 @@ const alterationLocks = (
 			locks.droppedDefault(table, a.column)
 			return "keeps"
 		case "alterColumnType":
-			locks.type(a.type)
-			locks.rebuilt(table)
+			locks.column(a.type)
+			locks.rebuilt(table, a.column)
 			if (a.using.kind === "expr") {
 				locks.names(exprNames([a.using.expr]), "stored")
 			}
 			return "rewrites"
 		case "setExpression":
-			locks.rebuilt(table)
+			locks.rebuilt(table, a.column)
 			locks.names(
 				exprNames(
 					a.generation.kind === "partial"
@@ -1783,7 +1878,7 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 		case "createTable": {
 			locks.created(s.table, locks.toasted(s.table))
 			for (const c of s.columns) {
-				locks.type(c.type)
+				locks.column(c.type)
 				if (c.generated === undefined) {
 					continue
 				}
@@ -1932,7 +2027,7 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 			const read = queryNames(s.query)
 			locks.created(s.name, false)
 			locks.names(read, "stored")
-			locks.viewColumnTypes(read.reads, new Set())
+			locks.queriedColumns(read)
 			locks.add(toastedCatalog("pg_rewrite"))
 			return
 		}
@@ -2004,12 +2099,12 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 		case "createRowType":
 			locks.created(s.name, false)
 			for (const a of s.attributes) {
-				locks.type(a.type)
+				locks.column(a.type)
 			}
 			return
 		case "alterRowType":
-			locks.add([relation(s.name), typeOf(s.name)])
-			locks.type(s.add.type)
+			locks.add([relation(s.name)])
+			locks.column(s.add.type)
 			return
 		case "adoptRole":
 			locks.add([target("role", s.role), owner, catalog("pg_auth_members")])
@@ -2078,6 +2173,7 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 			)
 			for (const side of s.sides) {
 				locks.add([target("arrayType", named(side.type))])
+				locks.composites(side.type, new Set())
 			}
 			return
 		case "guardBracket":
