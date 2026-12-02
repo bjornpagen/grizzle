@@ -255,6 +255,7 @@ export const renderExpected = (
 				return {
 					label: s.label,
 					columns: Arr.map(s.heading, (c) => c.name),
+					parentKeyWidth: s.parentKeyWidth,
 					types: Arr.map(s.heading, (c) => c.type),
 					codes: plan.codes,
 					unstated:

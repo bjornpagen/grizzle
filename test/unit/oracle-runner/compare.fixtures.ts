@@ -232,6 +232,7 @@ export const runOf = (name: string, rows: ReadonlyArray<Row>): Run => ({
 		{
 			label: "main",
 			columns: ["n", "f"],
+			parentKeyWidth: 0,
 			types: Arr.map(columns, (c) => c.type),
 			unstated: { kind: "none" },
 			rows: Arr.map(rows, textOf),

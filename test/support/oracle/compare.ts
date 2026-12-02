@@ -5,7 +5,7 @@ import type { Codebook } from "#compiler/ir/codes.ts"
 import type { NodeOf } from "#compiler/ir/rel.ts"
 import { baseOf, numericTypmodOf, type ScalarType, sameScalarType } from "#compiler/ir/scalar.ts"
 import type { StatementRole, StatementRoots, StatementTree } from "#compiler/runtime/lower/tree.ts"
-import { admittedText } from "#compiler/scalar/values/identity.ts"
+import { admittedText, keyText } from "#compiler/scalar/values/identity.ts"
 import { strictReader } from "#test/support/kernel/strict.ts"
 import type { RawRow } from "#test/support/oracle/install/capture.ts"
 
@@ -70,6 +70,13 @@ export interface StatementRows {
 	/** The output column names, the parent key columns of an attachment first. */
 	readonly columns: ReadonlyArray<string>
 	/**
+	 * The count of the leading parent key columns: an attachment's parent key, none otherwise. The shell stitches an
+	 * attachment's rows onto its parents by their key text (adapter/reader/execution.ts attachedOf, values/identity.ts
+	 * keyText), so a parent key cell delivers no value of its own, only its class under PostgreSQL's equality, which is
+	 * what the comparison reads of it (comparedCell).
+	 */
+	readonly parentKeyWidth: number
+	/**
 	 * The output column types, position by position: a lowering's statement heading, or the query's own heading for the
 	 * reference.
 	 */
@@ -114,8 +121,26 @@ export const canonicalCell = (type: ScalarType, codes: Codebook): ((cell: string
 }
 
 /**
- * A statement's rows as values: each cell of a column it states read as its canonical text (canonicalCell), and each
- * cell of a column some row leaves unstated as it is, so two spellings of one value (1.0 and 1.00) are one row.
+ * The text a statement's column `i` is compared by: a parent key column's key text (values/identity.ts keyText of its
+ * canonical text), its class under PostgreSQL's equality, a float's -0 and 0 one, as the shell stitches by it
+ * (StatementRows.parentKeyWidth); any other column's canonical text (canonicalCell), its value.
+ */
+const comparedCell = (s: StatementRows, i: number): ((cell: string) => string) => {
+	const type = s.types[i]
+	if (type === undefined) {
+		throw new Error(`${s.label}: no type for column ${i}`)
+	}
+	const canonical = canonicalCell(type, s.codes)
+	if (i >= s.parentKeyWidth) {
+		return canonical
+	}
+	const spec = carrierSpecOf(type, s.codes)
+	return (cell) => keyText(spec, canonical(cell))
+}
+
+/**
+ * A statement's rows as values: each cell of a column it states read as the text it is compared by (comparedCell), and
+ * each cell of a column some row leaves unstated as it is, so two spellings of one value (1.0 and 1.00) are one row.
  */
 export const canonicalRows = (s: StatementRows): ReadonlyArray<RawRow> => {
 	const unstated = new Set(unstatedColumns(s))
@@ -123,11 +148,7 @@ export const canonicalRows = (s: StatementRows): ReadonlyArray<RawRow> => {
 		if (unstated.has(c)) {
 			return (cell) => cell
 		}
-		const type = s.types[i]
-		if (type === undefined) {
-			throw new Error(`${s.label}: no type for column ${i}`)
-		}
-		return canonicalCell(type, s.codes)
+		return comparedCell(s, i)
 	})
 	return Arr.map(s.rows, (row) => Arr.map(texts, (text, i) => text(cellAt(row, i))))
 }
@@ -294,9 +315,10 @@ const typeDifferences = (
  * row is a difference of its own (`repeated`), so a lowering that loses a DISTINCT it needed fails the comparison even
  * when the distinct rows agree, and two runs that repeat one row alike do not agree. Rows are values, not spellings, so
  * a value a lowering changes (a quotient's digits, a sum's rounding, a lost NaN, a supplementary-plane character) shows
- * up as a different text, while the spelling PostgreSQL picks for one value (1.0 or 1.00, -0 or 0), which grizzle
- * delivers as one value, does not. Row order is ignored: ordering is a delivery concern the comparison does not
- * judge.
+ * up as a different text, a float's -0 for 0 among them, while the spelling PostgreSQL picks for one value (1.0 or
+ * 1.00), which grizzle delivers as one value, does not. An attachment's parent key cells are compared by their key text,
+ * their class under PostgreSQL's equality, since the shell stitches by it and delivers none of them (comparedCell). Row
+ * order is ignored: ordering is a delivery concern the comparison does not judge.
  *
  * Statements are aligned by a structural label, not by position: the main statement, a heading group by its index,
  * an attachment by the label of the statement it hangs off and its name. Two runs whose statements carry different
@@ -316,7 +338,7 @@ export const compareRuns = (left: Run, right: Run): Comparison =>
 	compareRead(readRun(left), readRun(right))
 
 /**
- * A statement's rows read once as values (canonicalCell), every comparison of it reads: each distinct row of the
+ * A statement's rows read once as values (comparedCell), every comparison of it reads: each distinct row of the
  * columns it states with its count, and each distinct row of its rows that state every column, the same multiset for a
  * statement that leaves no cell unstated. Reading a run once lets one baseline be compared with any number of runs
  * without reading its rows again.
@@ -340,13 +362,7 @@ export interface ReadRun {
 /** One statement read once: each row's cells read as values in one pass over its rows. */
 const readStatement = (s: StatementRows): ReadStatement => {
 	const unstated = new Set(unstatedColumns(s))
-	const texts = Arr.map(s.columns, (_, i) => {
-		const type = s.types[i]
-		if (type === undefined) {
-			throw new Error(`${s.label}: no type for column ${i}`)
-		}
-		return canonicalCell(type, s.codes)
-	})
+	const texts = Arr.map(s.columns, (_, i) => comparedCell(s, i))
 	const statedAt = Arr.flatMap(s.columns, (c, i) => (unstated.has(c) ? [] : [i]))
 	const valueAt = (row: RawRow, i: number): string => {
 		const text = texts[i]

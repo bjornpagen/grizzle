@@ -211,6 +211,19 @@ export const compare = (a: Value, b: Value, type: ScalarType): -1 | 0 | 1 => {
 
 export const equal = (a: Value, b: Value, type: ScalarType): boolean => compare(a, b, type) === 0
 
+/** Whether `v` is a float's -0, the one value whose identity as a set's member its native equality does not state. */
+const negativeZero = (v: Value, type: ScalarType): boolean => {
+	const { carrier } = baseOf(type)
+	return (carrier === "float4" || carrier === "float8") && Object.is(v, -0)
+}
+
+/**
+ * Whether two values are one as a set's members (memberIdentity): equal under native equality (equal), and a float's
+ * zero of one sign, since -0 and +0 are two values of one class.
+ */
+export const sameMember = (a: Value, b: Value, type: ScalarType): boolean =>
+	equal(a, b, type) && negativeZero(a, type) === negativeZero(b, type)
+
 /**
  * A value's identity under native equality: its kind ("value" or "declined") and its atoms, each value in its one form,
  * so a stated value's atoms are its own (a numeric by its one text, a float by its number, a set by its members in roster
@@ -334,7 +347,7 @@ const memberIdentity = (v: Value, type: ScalarType): ValueIdentity => {
 	const identity = valueIdentity(v, type)
 	const { carrier } = baseOf(type)
 	return (carrier === "float4" || carrier === "float8") && typeof v === "number"
-		? [...identity, Object.is(v, -0)]
+		? [...identity, negativeZero(v, type)]
 		: identity
 }
 

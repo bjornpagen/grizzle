@@ -69,7 +69,7 @@ import {
 	type StatementParts
 } from "#compiler/lower/shapes/index.ts"
 import { paramDomainIdentity, servedTypesOf } from "#compiler/physical/ddl/domains.ts"
-import { statementOutput, type StatementRoots } from "#compiler/runtime/lower/tree.ts"
+import { keyColumns, statementOutput, type StatementRoots } from "#compiler/runtime/lower/tree.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import { hexOfText, setText } from "#test/support/closed/bit-text.ts"
 import { filledSql } from "#test/support/compile.ts"
@@ -830,6 +830,7 @@ export const runProgram = (
 			statements.push({
 				label: labeled.label,
 				columns: Arr.map(heading, (h) => h.name),
+				parentKeyWidth: keyColumns(part.role).length,
 				codes: schemaCodes(c.schema),
 				unstated: { kind: "none" },
 				types: Arr.map(heading, (h) => h.type),

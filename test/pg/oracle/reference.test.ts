@@ -21,7 +21,7 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect, Formatter } from "effect"
 import {
 	type Offered,
@@ -103,8 +103,23 @@ export const structure = property.explore(structureSpace, {
 		name: "the structural differences a plant makes, read off the program's statement labels before and after it"
 	},
 	show: Formatter.format,
-	kept: [],
+	kept: [
+		{
+			token: ReplayToken(
+				"test/pg/oracle/reference.test.ts#structure:-:1.7.0.1.1.0.0.0.0.0.0.0.3.b.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0"
+			),
+			reason:
+				"an attachment of R0 to itself, correlated on its float key, over the one fact -0, no fault planted (the census's run at 0ac7bde7, seed 0x936ec7b2, case 88): PostgreSQL delivers the attachment's parent key as the stored -0 and the reference as the merged +0, which the shell stitches as one key, so the comparison reads a parent key cell by its key text (compare.ts comparedCell)",
+			since: "2026-12-01"
+		}
+	],
 	kills: [
+		{
+			file: "test/support/oracle/compare.ts",
+			original: "\tif (i >= s.parentKeyWidth) {",
+			replacement: "\tif (i >= 0) {",
+			why: "A parent key cell compared by its value, a float's -0 and 0 two: the kept case's attachment key, -0 in PostgreSQL's run and +0 in the reference's, reads as a difference where the shell stitches both as one key (lane VALUE-ID)."
+		},
 		{
 			file: "packages/engine/src/runtime/lower/tree.ts",
 			original: "\theading.length === 0 ? unitHeading : heading",

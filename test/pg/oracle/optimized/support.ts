@@ -663,6 +663,7 @@ const unfused = (
 		const statement: StatementRows = {
 			label: fusedLabel,
 			columns: [...f.parentColumns, ...Arr.map(child, (h) => h.name)],
+			parentKeyWidth: f.parentColumns.length,
 			types: [...columnTypes(parentColumns), ...columnTypes(child)],
 			codes,
 			unstated: { kind: "none" },
@@ -671,7 +672,7 @@ const unfused = (
 		return {
 			statement,
 			sequence: [
-				[fusedLabel, { rows: canonicalRows(statement), prefix: f.parentColumns.length }] as const
+				[fusedLabel, { rows: canonicalRows(statement), prefix: statement.parentKeyWidth }] as const
 			]
 		}
 	})
@@ -707,6 +708,7 @@ export const delivered = (
 			const statement: StatementRows = {
 				label,
 				columns: Arr.map(heading, (h) => h.name),
+				parentKeyWidth: keyColumns(s.role).length,
 				types: columnTypes(heading),
 				codes,
 				unstated: { kind: "none" },
@@ -716,7 +718,7 @@ export const delivered = (
 			if (attach !== undefined) {
 				sequences.push([
 					label,
-					{ rows: canonicalRows(statement), prefix: keyColumns(s.role).length }
+					{ rows: canonicalRows(statement), prefix: statement.parentKeyWidth }
 				])
 			} else if (isOrdered && s.role.kind === "main") {
 				sequences.push([label, { rows: canonicalRows(statement), prefix: 0 }])

@@ -40,6 +40,7 @@ import {
 	indexIdentity,
 	ReferenceUnsupported,
 	type Row,
+	sameMember,
 	type Value,
 	valueIdentity
 } from "#test/support/oracle/reference/values.ts"
@@ -135,26 +136,28 @@ const headingNames = (s: ExpectedStatement): string =>
 	)
 
 /**
- * Whether two cells of a column of `type` are one as the reference states them: stated values by native equality
- * (reference/values.ts equal), and a declined term's value (values.ts Declined) by its identity alone, the term as
- * PostgreSQL computes it. A rewrite delivers the terms the original delivers, whatever node computes them, so a
- * declined cell is one only with the same term over equal values, and another term, or a stated value in its place, is
- * a difference.
+ * Whether two cells of a column of `type` are one as the reference states them: a stated value by its identity as a
+ * set's member (reference/values.ts sameMember), a float's -0 and 0 two values, as the reference delivers them, but
+ * in a parent key column (`key`), which the shell stitches by its key text and which delivers no value of its own
+ * (oracle/compare.ts comparedCell), by native equality (values.ts equal); and a declined term's value (values.ts
+ * Declined) by its identity alone, the term as PostgreSQL computes it. A rewrite delivers the terms the original
+ * delivers, whatever node computes them, so a declined cell is one only with the same term over equal values, and
+ * another term, or a stated value in its place, is a difference.
  */
-const sameCell = (a: Value, b: Value, type: ScalarType): boolean =>
+const sameCell = (a: Value, b: Value, type: ScalarType, key: boolean): boolean =>
 	a instanceof Declined
 		? b instanceof Declined && sameIdentity(a.identity, b.identity)
-		: !(b instanceof Declined) && equal(a, b, type)
+		: !(b instanceof Declined) && (key ? equal(a, b, type) : sameMember(a, b, type))
 
-/** One row against another, column by column at `heading`'s types (sameCell). */
+/** One row against another, column by column at `heading`'s types, its first `keyWidth` parent key columns (sameCell). */
 const rowEquivalence =
-	(heading: Heading): Equivalence<Row> =>
+	(heading: Heading, keyWidth: number): Equivalence<Row> =>
 	(left, right) =>
 		left.length === right.length &&
 		Arr.every(heading, (c, i) => {
 			const a = left[i]
 			const b = right[i]
-			return a !== undefined && b !== undefined && sameCell(a, b, c.type)
+			return a !== undefined && b !== undefined && sameCell(a, b, c.type, i < keyWidth)
 		})
 			? Option.none()
 			: Option.some("a row has no equal row")
@@ -205,7 +208,15 @@ const statementEquivalence: Equivalence<ExpectedStatement> = (left, right) => {
 			`${left.label}: the heading (${headingNames(left)}) is not (${headingNames(right)})`
 		)
 	}
-	const difference = set(rowHash(left.heading), rowEquivalence(left.heading))(left.rows, right.rows)
+	if (left.parentKeyWidth !== right.parentKeyWidth) {
+		return Option.some(
+			`${left.label}: a parent key of ${left.parentKeyWidth} columns is not one of ${right.parentKeyWidth}`
+		)
+	}
+	const difference = set(rowHash(left.heading), rowEquivalence(left.heading, left.parentKeyWidth))(
+		left.rows,
+		right.rows
+	)
 	return Option.map(difference, (found) => `${left.label}: ${found}`)
 }
 

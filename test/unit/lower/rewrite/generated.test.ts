@@ -98,9 +98,23 @@ export const eachRewritePassPreservesTheDeliveredResultOnGeneratedCasesEveryPass
 					reason:
 						"a conditional of text ~ /^.*$/u whose other branch is text ~ /^.{0,2}$/su, coerced into it with no node of its own since bbfa4eca06 (a refined text's entered type subsumes it), which the DAG's rule refused as a branch of neither the conditional's type nor its entered type (the merged tree's floor stream, seed 0x6149ccb1, case 15): a branch stands at a type either subsumes (ir/expr.ts condProblems)",
 					since: "2026-11-26"
+				},
+				{
+					token: ReplayToken(
+						"test/unit/lower/rewrite/generated.test.ts#eachRewritePassPreservesTheDeliveredResultOnGeneratedCasesEveryPassAloneOnCasesOfThePopulation:-:0.1.0.7.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.a.b.3.1.3.1.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.b.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.2.0.4.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+					),
+					reason:
+						"a relation parameter's two facts 0 and -0, delivered as two rows, -0 and 0 two values as the reference states them (the census's run at 0ac7bde7, seed 0x1a59507d, case 1005): the comparison reads each stated cell as a set's member (reference/values.ts sameMember)",
+					since: "2026-12-01"
 				}
 			],
 			kills: [
+				{
+					file: "test/support/unit/lower/rewrite/support.ts",
+					original: "(key ? equal(a, b, type) : sameMember(a, b, type))",
+					replacement: "equal(a, b, type)",
+					why: "Every delivered cell compared by native equality, a float's -0 and 0 one: the kept case's two facts of a relation parameter, delivered as two rows, read as one row held twice (lane VALUE-ID)."
+				},
 				{
 					file: "packages/engine/src/ir/expr.ts",
 					original: "\t\t[t, e].every((b) => typed.some((branch) => subsumes(branch, b.type)))\n",
@@ -214,9 +228,24 @@ export const theComposedRewritePhasesPreserveTheDeliveredResultDemandSemanticSim
 				),
 				reason: "a filter on a group's key",
 				since: "2026-10-29"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/lower/rewrite/generated.test.ts#theComposedRewritePhasesPreserveTheDeliveredResultDemandSemanticSimplificationAndRelationalRewritesInASnapshotReadFiringEveryRuleFamily:-:1.0.b.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.3.2.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.b.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1"
+				),
+				reason:
+					"a relation parameter's two facts (0, 0) and (0, -0), delivered as two rows, -0 and 0 two values as the reference states them (the census's run at 0ac7bde7, seed 0x0c41b3d4, case 3124): the comparison reads each stated cell as a set's member (reference/values.ts sameMember)",
+				since: "2026-12-01"
 			}
 		],
-		kills: []
+		kills: [
+			{
+				file: "test/support/unit/lower/rewrite/support.ts",
+				original: "(key ? equal(a, b, type) : sameMember(a, b, type))",
+				replacement: "equal(a, b, type)",
+				why: "Every delivered cell compared by native equality, a float's -0 and 0 one: the kept case's two facts of a relation parameter, delivered as two rows, read as one row held twice (lane VALUE-ID)."
+			}
+		]
 	})
 
 /**
