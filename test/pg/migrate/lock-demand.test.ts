@@ -430,8 +430,37 @@ export const aCommentLocksNothingPastItsCatalog = property.explore(
 			kind: "specification",
 			name: "a comment's locks, its object's and its catalog's, against the file's locks without it"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/pg/migrate/lock-demand.test.ts#aCommentLocksNothingPastItsCatalog:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.1.0.0.0.1.0.0.0.0.1.0.0.2.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.1.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.pa8.0.0.0.0.0.1.0.0.0.0.0.1.0.0.0.1"
+				),
+				reason:
+					"step 3 swaps R0 and R1 back, the chosen renames declared, where step 2 spelt R1's a as a_: the alias of R1's field paired B's R1 with C's R1 by name, so the declarations read C's R1.a as B's R1.a_ and dropped B's R0.a, which the swap carries into C's R1 as its a, and the draft refused the --drop as one of a field the schema keeps (lane PUBLISH-LOCKS' replay, DEPLOY-DRAFT2)",
+				since: "2026-12-02"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/migrate/lock-demand.test.ts#aCommentLocksNothingPastItsCatalog:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.1.1.1.1.1.1.0.0.0.0.1.0.0.2.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.1.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.2.pa8.0.0.0.0.0.6.0.0.0.0.0.0.0.0.0.1"
+				),
+				reason:
+					"step 2 swaps R0 and R1 and spells the swapped R1 as R1_; step 3 adds R0's c and swaps them back, the chosen renames declared: R0 is renamed to R1, where R1_, another spelling of R1, was the alias the declarations carried B's R1_ into, so they declared no drop of R1_, which the draft, the rename carried out first, reads as dropped and refused (lane DEPLOY-DRAFT2's rotating stream; paths.test.ts renamedPaths found it too)",
+				since: "2026-12-02"
+			}
+		],
 		kills: [
+			{
+				file: "test/support/pg/migrate-gen/support.ts",
+				original: "\t\t\t\t: x.name === via\n",
+				replacement: "\t\t\t\t: conversionOf(x.name) === conversionOf(r.name)\n",
+				why: "A field's alias pairs two tables by name even where a declared rename takes the one of its name elsewhere: a swap of two relations, one with a field spelt otherwise, pairs that field across the swap, and the declarations drop the other relation's field the swap keeps (the first kept case's step 3 refused)."
+			},
+			{
+				file: "test/support/pg/migrate-gen/support.ts",
+				original: "\t\tif (named(from.schema, added.name) || declared.relations.has(added.name)) {\n",
+				replacement: "\t\tif (named(from.schema, added.name)) {\n",
+				why: "A relation's alias pairs another spelling of a name a declared rename takes from another relation: the declarations carry the alias's relation into the renamed one and declare no drop of it, which the draft, carrying out the rename first, reads as dropped (the second kept case's step 3 refused)."
+			},
 			{
 				file: "packages/engine/src/deploy/diff/diff.ts",
 				original: "\t\t\t\tthis.sql(slotFile[slot].comments, [c])\n",

@@ -639,8 +639,10 @@ export interface Traced {
 }
 
 /** The renames the carry model carries: every alias, and the path's renames when the draft declares them. */
-export const carried = (from: Traced, to: Traced, choose: boolean): Renames =>
-	bothRenames(aliasRenames(from, to), choose ? chosenRenames(from, to) : noRenames)
+export const carried = (from: Traced, to: Traced, choose: boolean): Renames => {
+	const declared = choose ? chosenRenames(from, to) : noRenames
+	return bothRenames(aliasRenames(from, to, declared), declared)
+}
 
 /** One drafted step: its snapshot, and its folder as the reviewer left it, none when the step changes nothing. */
 interface Step {
