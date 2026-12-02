@@ -8,6 +8,7 @@ import { identifierOf } from "#compiler/core/identity.ts"
 import type { ConstraintName, LawId } from "#compiler/core/ids.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { lawsOfConstraint } from "#compiler/ir/products.ts"
+import { typeLabel } from "#compiler/ir/scalar.ts"
 import { constraintLawMap } from "#compiler/laws/model/model.ts"
 import {
 	closed,
@@ -25,13 +26,15 @@ import {
 	wholeWritesOf
 } from "#compiler/public/schema.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
+import { describedField } from "#compiler/schema/protocol.ts"
 import { relationBuilder } from "#compiler/schema/relation.ts"
+import { mutableBuilder, unitBuilder } from "#compiler/schema/statements.ts"
 import type { ObjectName } from "#compiler/sql/ast.ts"
 import type { Predicate } from "#compiler/types/core/phantom.ts"
 import type { FieldBase } from "#compiler/types/fields/field.ts"
 import { foreignKeyColumns, installationNamesOf } from "#test/support/kernel/naming.ts"
 import { nonEmptyArgumentsOf } from "#test/support/list.ts"
-import { opened } from "#test/support/open.ts"
+import { leadingHeadings } from "#test/support/open.ts"
 import type { OracleRelation, OracleSchema } from "#test/support/oracle/addwins.ts"
 import type { RealInstallPlan } from "#test/support/oracle/install/real.ts"
 import { elementAt } from "#test/support/oracle/pick.ts"
@@ -112,19 +115,26 @@ export interface WGroup {
  * - one to four fields named a, b, c and d, so relations of the schema share field names with different types, and two
  *   programs then read back equal statement text over carriers of different column types (the carriers' naming must
  *   keep their result types apart);
- * - its declared primary key, which a pure set makes its whole heading, and at most one candidate key beyond it,
- *   every key over keyable columns (domain.ts) and so representable;
- * - open, `mutable(R)` in the unit over its primary key's first field (test/support/open.ts opened), which a ChangeSet
- *   may put and delete, or closed, the default, which a ChangeSet only inserts into (changeset.ts memberOps);
- * - at most one containment of some of its fields into the primary key, or a candidate key, of an earlier relation of
- *   its group. Into a pure set it is a foreign key immediate by the compiler's deferral rule, judged at every
- *   statement; into a target with a field outside the referenced key, which every candidate key's target has, it is
- *   judged at COMMIT, by a foreign key DEFERRABLE INITIALLY DEFERRED, or by the rule judge where both relations are
- *   immutable and the containment joins within one unit (laws/model/plan.ts containmentDischarge): the same law either
- *   way, refused at COMMIT under the name of whichever holds it;
+ * - its declared primary key, led by its field a, which a pure set makes its whole heading, and at most one candidate
+ *   key beyond it, led by a too, every key over keyable columns (domain.ts) and so representable;
+ * - its place in the unit over a, `a_<a's type>` (test/support/open.ts leadingHeadings), open or closed alike: open,
+ *   `mutable(R)` in that unit, which a ChangeSet may put and delete, or closed, the default, which a ChangeSet only
+ *   inserts into (changeset.ts memberOps);
+ * - at most one containment of some of its fields, a first, into the primary key, or a candidate key, of an earlier
+ *   relation of its group, its a into the target's a. Into a pure set it is a foreign key immediate by the compiler's
+ *   deferral rule, judged at every statement; into a target with a field outside the referenced key, which every
+ *   candidate key's target has, it is judged at COMMIT, by a foreign key DEFERRABLE INITIALLY DEFERRED, or by the rule
+ *   judge where both relations are immutable and the containment joins within one unit (laws/model/plan.ts
+ *   containmentDischarge): the same law either way, refused at COMMIT under the name of whichever holds it;
  * - at most one projected key: of the facts whose boolean field is true, at most one per value of some fields, of the
  *   types of an earlier relation's primary key. It installs as a UNIQUE NULLS DISTINCT over its selected side's law
  *   columns, null where the field is not true, a native law immediate like every key.
+ *
+ * Every relation is keyed by its field a first, its owner, and a containment ties the source's a to its target's, so a
+ * fact, the facts it names and every declared key and containment over them sit in one unit, the unit over a: a
+ * ChangeSet under READ COMMITTED writes and checks each owner's facts and laws at the owner it binds (changeset.ts
+ * WChangeSet), where keys led by any field under a unit of their own, and closed relations in none, left a member's
+ * reads, a key's lookups and a containment's checks outside every unit.
  *
  * Beside the drawn groups a schema may hold the planted group (plantedGroup), of fixed relations whose ChangeSet arms
  * (changeset.ts PlantedArm) reach outcomes the drawn population meets too rarely to rely on.
@@ -247,17 +257,18 @@ const nonEmptyNames = (names: ReadonlyArray<string>): Arr.NonEmptyReadonlyArray<
 	return [first, ...rest]
 }
 
-/** The fields of `names` whose pick is heads, never none and, when `proper`, never all. */
-const subsetOf = (
+/**
+ * A key of a relation of fields `names`: its first field, its owner, which every key of it leads with, then each later
+ * field whose pick is heads, never all of them when `proper`.
+ */
+const ownedKey = (
 	names: ReadonlyArray<string>,
 	picks: ReadonlyArray<number>,
 	proper: boolean
 ): ReadonlyArray<string> => {
-	const chosen = Arr.flatMap(names, (name, i) => (heads(picks[i] ?? 0) ? [name] : []))
-	if (chosen.length === 0) {
-		return [nonEmptyNames(names)[0]]
-	}
-	return proper && chosen.length === names.length ? chosen.slice(0, -1) : chosen
+	const [owner, ...rest] = nonEmptyNames(names)
+	const chosen = Arr.flatMap(rest, (name, i) => (heads(picks[i + 1] ?? 0) ? [name] : []))
+	return [owner, ...(proper && chosen.length === rest.length ? chosen.slice(0, -1) : chosen)]
 }
 
 const columnsOf = (
@@ -274,8 +285,9 @@ const columnsOf = (
 
 /**
  * The relation a sketch draws, its first fields of the kinds `leading` states: a referencing source's partners for the
- * key it references, so `referencing` always finds them. The swarm's thinned features each take a decision of the
- * case, in the order the resolution meets them.
+ * key it references, so `referencing` always finds them, its a the target's a's partner. Its keys lead with its a
+ * (`ownedKey`), a candidate key beyond the primary key kept only where neither implies it, so a primary key of a alone
+ * has none. The swarm's thinned features each take a decision of the case, in the order the resolution meets them.
  */
 const resolveRelation =
 	(
@@ -290,9 +302,9 @@ const resolveRelation =
 		const width = Math.max(1 + pickIndex(sketch.width, 4), leading.length)
 		const names = columnNames.slice(0, width)
 		const pure = width === 1 || kept("pureSets")
-		const primaryKey = pure ? names : subsetOf(names, sketch.key, true)
+		const primaryKey = pure ? names : ownedKey(names, sketch.key, true)
 		const candidate =
-			!pure && kept("candidateKeys") ? subsetOf(names, sketch.candidate, false) : undefined
+			!pure && kept("candidateKeys") ? ownedKey(names, sketch.candidate, false) : undefined
 		const keys =
 			candidate !== undefined &&
 			!Arr.every(primaryKey, (c) => candidate.includes(c)) &&
@@ -356,9 +368,9 @@ const resolveGroup =
 			/**
 			 * The target and the key a reference names come first, so a referencing source draws its partners by
 			 * construction: the target's candidate key, where it has one and the swarm keeps such references,
-			 * else its primary key. A pure set referenced by its primary key is an immediate reference, which fails at
-			 * the statement that breaks it: the target is such a set where one precedes and the swarm keeps such
-			 * references.
+			 * else its primary key, either led by the target's a, which the source's a, of its type and so in its unit,
+			 * references. A pure set referenced by its primary key is an immediate reference, which fails at the
+			 * statement that breaks it: the target is such a set where one precedes and the swarm keeps such references.
 			 */
 			const [pure, ...purer] = Arr.filter([first, ...rest], (x) =>
 				Arr.every(x.columns, (col) => x.primaryKey.includes(col.name))
@@ -416,29 +428,33 @@ const resolveGroup =
 	}
 
 /**
- * The planted group's relations, by the part each plays in a planted arm (changeset.ts PlantedArm), each keyed by its
- * field a:
- * - `parent(a int4, b int4)` and `child(a int4, b int4)`, whose b references the parent's key: the parent's payload
- *   keeps it from being a pure set, so the containment is deferred, and nothing else of the group constrains either
- *   relation, so a ChangeSet that adds or removes a parent and a child fact meets no law but that containment;
+ * The planted group's relations, by the part each plays in a planted arm (changeset.ts PlantedArm), each of an int4
+ * field a, its owner, which every key of it leads with and every containment out of it references by, as a drawn
+ * relation's (WSchema):
+ * - `parent(a, b, c int4)` keyed by a and `child(a, b int4)` keyed by a and b, whose a references the parent's key: the
+ *   parent's payload keeps it from being a pure set, so the containment is deferred, and nothing else of the group
+ *   constrains either relation, so a ChangeSet that adds or removes a parent and a child fact meets no law but that
+ *   containment;
  * - `flagged(a int4, b int4, c bool)`, of which at most one fact whose c is true per value of b: a projected key, a
  *   UNIQUE over its selected side;
- * - `merged(a int4, b int4, c memo)`, whose payload b is a deletion's scope and c an unbounded text, so a
- *   put on it beside a scoped deletion is the deletion and the put's pair, an enumerated one alone an ON CONFLICT DO
- *   UPDATE, and a described
- *   one reading its own keys an UPDATE ... FROM;
- * - `wide(a int4, b text6)` and `narrow(a int4, b text, c text)`, a described member reading the wide text into both
- *   narrow fields, which the narrow text's one domain types;
- * - `keyed(a int4, b int4)` with the candidate key b, which `referrer(a int4, b int4)` references by its b;
- * - the pure set `pure(a int4)`, which `member(a int4, b int4)` references by its b, an immediate containment;
+ * - `merged(a int4, b int4, c memo)` keyed by a and b, whose owner a is a deletion's scope and c an unbounded text, so
+ *   a put on it beside a scoped deletion is the deletion and the put's pair, an enumerated one alone an ON CONFLICT DO
+ *   UPDATE, and a described one reading its own keys an UPDATE ... FROM;
+ * - `wide(a int4, b text6)` and `narrow(a int4, b text, c text)`, each keyed by a and b, a described member reading the
+ *   wide text into both narrow fields, which the narrow text's one domain types;
+ * - `keyed(a, b, c int4)` keyed by a and b, of the parent's heading, with the candidate key a and c, which
+ *   `referrer(a, b int4)` references by its a and b;
+ * - the pure set `pure(a, b int4)`, which `member(a, b, c int4)` keyed by a and b references by its a and c, an
+ *   immediate containment;
  * - `precise(a int4, b numeric(12, 4))` and `rounded(a int4, b numeric(5, 2))`, a described member reading one typmod
  *   into the other;
  * - the pure set `marked(a int4, c bool)`, of which at most one fact whose c is true per value of a, a projected key, so
- *   its facts meet at a unique object besides its key, which `marker(a int4, b int4, c bool)` references by its b and
- *   c, an immediate containment.
+ *   its facts meet at a unique object besides its key, which `marker(a int4, b int4, c bool)` keyed by a and b
+ *   references by its a and c, an immediate containment.
  *
- * The relations a planted arm puts or deletes are open, in the unit over their key a (parent, child, merged, narrow,
- * keyed, pure, member, marked, marker); the rest, which the arms only insert into, are closed.
+ * Every relation sits in the unit over its a, the drawn int4 ones' unit; those a planted arm puts or deletes are open
+ * there (parent, child, merged, narrow, keyed, pure, member, marked, marker), the rest, which the arms only insert
+ * into, closed.
  */
 export interface Planted {
 	readonly parent: WRelation
@@ -478,54 +494,53 @@ const plantedNames = [
 type PlantedName = (typeof plantedNames)[number]
 
 const b = (kind: TypeKind): WColumn => ({ name: "b", kind })
+const int4s = (names: ReadonlyArray<string>): ReadonlyArray<WColumn> =>
+	Arr.map(names, (name) => ({ name, kind: "int4" }))
 
 const contained = (
 	from: WRelation,
+	fromFields: ReadonlyArray<string>,
 	to: WRelation,
-	field: string,
+	toFields: ReadonlyArray<string>,
 	computed: boolean
 ): WContainment => ({
-	from: { relation: from.name, fields: ["b"] },
-	to: { relation: to.name, fields: [field] },
+	from: { relation: from.name, fields: fromFields },
+	to: { relation: to.name, fields: toFields },
 	computed
 })
 
 /** The planted group of index `index` (see Planted), its relations named as a drawn group's are. */
 const plantedGroup = (index: number): WGroup => {
 	const nameOf = (part: PlantedName): string => `G${index}R${plantedNames.indexOf(part)}`
-	/** A relation keyed by a, of int4 unless `key` says otherwise, beside `payload`. */
+	/** A relation of int4 field a, its owner, beside `payload`, keyed by `primaryKey`, which a leads. */
 	const relationOf = (
 		part: PlantedName,
-		key: TypeKind,
 		payload: ReadonlyArray<WColumn>,
+		primaryKey: ReadonlyArray<string>,
 		keys: ReadonlyArray<ReadonlyArray<string>>,
 		isMutable: boolean
 	): WRelation => ({
 		name: nameOf(part),
-		columns: [{ name: "a", kind: key }, ...payload],
-		primaryKey: ["a"],
+		columns: [{ name: "a", kind: "int4" }, ...payload],
+		primaryKey,
 		keys,
 		mutable: isMutable
 	})
-	const parent = relationOf("parent", "int4", [b("int4")], [], true)
-	const child = relationOf("child", "int4", [b("int4")], [], true)
-	const flagged = relationOf("flagged", "int4", [b("int4"), { name: "c", kind: "bool" }], [], false)
-	const merged = relationOf("merged", "int4", [b("int4"), { name: "c", kind: "memo" }], [], true)
-	const keyed = relationOf("keyed", "int4", [b("int4")], [["b"]], true)
-	const pure = relationOf("pure", "int4", [], [], true)
-	const member = relationOf("member", "int4", [b("int4")], [], true)
-	const referrer = relationOf("referrer", "int4", [b("int4")], [], false)
-	const marked: WRelation = {
-		name: nameOf("marked"),
-		columns: [
-			{ name: "a", kind: "int4" },
-			{ name: "c", kind: "bool" }
-		],
-		primaryKey: ["a", "c"],
-		keys: [],
-		mutable: true
-	}
-	const marker = relationOf("marker", "int4", [b("int4"), { name: "c", kind: "bool" }], [], true)
+	const parent = relationOf("parent", int4s(["b", "c"]), ["a"], [], true)
+	const child = relationOf("child", int4s(["b"]), ["a", "b"], [], true)
+	const flagged = relationOf("flagged", [b("int4"), { name: "c", kind: "bool" }], ["a"], [], false)
+	const keyed = relationOf("keyed", int4s(["b", "c"]), ["a", "b"], [["a", "c"]], true)
+	const referrer = relationOf("referrer", int4s(["b"]), ["a", "b"], [], false)
+	const pure = relationOf("pure", int4s(["b"]), ["a", "b"], [], true)
+	const member = relationOf("member", int4s(["b", "c"]), ["a", "b"], [], true)
+	const marked = relationOf("marked", [{ name: "c", kind: "bool" }], ["a", "c"], [], true)
+	const marker = relationOf(
+		"marker",
+		[b("int4"), { name: "c", kind: "bool" }],
+		["a", "b"],
+		[],
+		true
+	)
 	return {
 		index,
 		role: "planted",
@@ -533,27 +548,23 @@ const plantedGroup = (index: number): WGroup => {
 			parent,
 			child,
 			flagged,
-			merged,
-			relationOf("wide", "int4", [b("text6")], [], false),
-			relationOf("narrow", "int4", [b("text"), { name: "c", kind: "text" }], [], true),
+			relationOf("merged", [b("int4"), { name: "c", kind: "memo" }], ["a", "b"], [], true),
+			relationOf("wide", [b("text6")], ["a", "b"], [], false),
+			relationOf("narrow", [b("text"), { name: "c", kind: "text" }], ["a", "b"], [], true),
 			keyed,
 			referrer,
 			pure,
 			member,
-			relationOf("precise", "int4", [b("numeric(12, 4)")], [], false),
-			relationOf("rounded", "int4", [b("numeric(5, 2)")], [], false),
+			relationOf("precise", [b("numeric(12, 4)")], ["a"], [], false),
+			relationOf("rounded", [b("numeric(5, 2)")], ["a"], [], false),
 			marked,
 			marker
 		],
 		containments: [
-			contained(child, parent, "a", false),
-			contained(referrer, keyed, "b", false),
-			contained(member, pure, "a", true),
-			{
-				from: { relation: marker.name, fields: ["b", "c"] },
-				to: { relation: marked.name, fields: ["a", "c"] },
-				computed: true
-			}
+			contained(child, ["a"], parent, ["a"], false),
+			contained(referrer, ["a", "b"], keyed, ["a", "c"], false),
+			contained(member, ["a", "c"], pure, ["a", "b"], true),
+			contained(marker, ["a", "c"], marked, ["a", "c"], true)
 		],
 		projectedKeys: [
 			{ relation: flagged.name, fields: ["b"], selector: "c" },
@@ -691,7 +702,19 @@ export const buildWSchema = (w: WSchema, name: string): WBuiltSchema => {
 			)
 		}
 	}
-	appendAll(statements, opened(Arr.flatMap(all, (r) => (r.mutable ? [relationValue(r.name)] : []))))
+	/** The unit over each leading a (WSchema), every relation sitting in one, the open ones mutable there. */
+	const units = Arr.map(
+		leadingHeadings(
+			Arr.map(all, (r) => relationValue(r.name)),
+			(type, at) => typeLabel(describedField(type, at).scalar)
+		),
+		(h) => unitBuilder(h.name, { [h.field]: h.type }, [])
+	)
+	appendAll(statements, units)
+	appendAll(
+		statements,
+		Arr.flatMap(all, (r) => (r.mutable ? [mutableBuilder(relationValue(r.name))] : []))
+	)
 	for (const g of w.groups) {
 		for (const c of g.containments) {
 			const source = relationValue(c.from.relation)

@@ -53,10 +53,12 @@ import {
 	printChangeSet,
 	printFact,
 	printFacts,
+	readHolds,
 	type ReadSource,
 	resolveChangeSet,
 	type WChangeSet,
-	type WSourceKind
+	type WSourceKind,
+	withoutRead
 } from "#test/support/oracle/write/changeset.ts"
 
 import {
@@ -392,7 +394,6 @@ const witnessProblems = (
 const withoutParent = (row: Fact): Fact =>
 	Rec.fromEntries(Arr.filter(Rec.toEntries(row), ([k]) => k !== parentSlot))
 
-/** The facts a read-back defines over an applied outcome: the final state's facts of its relation, or its delta's. */
 /**
  * Whether a stratum of the expected change adds a fact a later stratum removes, read off the oracle's per-stratum
  * changes (addwins.ts AppliedOutcome strata): the change's counts net the pair away (delta.ts netStrata), as the
@@ -409,10 +410,26 @@ const addedThenRemoved = (outcome: AppliedOutcome): boolean =>
 		)
 	)
 
-const expectedReadFacts = (want: AppliedOutcome, read: WChangeSet["reads"][number]): FactsByTexts =>
-	read.source === "state"
-		? (want.state.relations.get(read.relation) ?? factSetOf([]))
-		: (want.delta.get(read.relation)?.[read.source] ?? factSetOf([]))
+/**
+ * The facts a read-back defines over an applied outcome: the final state's facts of its relation, or its delta's, those
+ * at its filter's owner where it has one (changeset.ts readHolds).
+ */
+const expectedReadFacts = (
+	group: WGroup,
+	c: WChangeSet,
+	want: AppliedOutcome,
+	read: WChangeSet["reads"][number]
+): FactsByTexts =>
+	factSetOf(
+		Arr.filter(
+			[
+				...(read.source === "state"
+					? (want.state.relations.get(read.relation) ?? factSetOf([]))
+					: (want.delta.get(read.relation)?.[read.source] ?? factSetOf([])))
+			],
+			([, fact]) => readHolds(group, c, read, fact)
+		)
+	)
 
 /** The target fact `facts` hold at a row's contained fields, by its positional key. */
 const parentOf = (
@@ -726,7 +743,7 @@ export const judgeWrite = (
 		if (identitySetOf(ids).size !== ids.length) {
 			problems.push(`read-back ${read.name} repeats a row: ${printSet(rows)}`)
 		}
-		const expectedFacts = expectedReadFacts(want, read)
+		const expectedFacts = expectedReadFacts(group, c, want, read)
 		if (!sameIdentities(identitySetOf(ids), identitySetOf(expectedFacts.keys()))) {
 			problems.push(
 				`read-back ${read.name} (${read.source} ${read.relation}): db ${printSet(rows)}, oracle ${printSet(expectedFacts.values())}`
@@ -1111,15 +1128,16 @@ export interface Ran {
  * vacuous.
  */
 /**
- * `rc` with every read-back its compile refuses as crossing statements (ReadBackCrossesStatements) left out, and whether
- * one was (SettledCase): a read-back reads each delta side inside the one statement that makes it whole, or carried out
- * of that statement to the end of the write (write/schedule/plan.ts placeReadBacks), so one naming a side no one
- * statement makes whole is refused; the conservative realization's state comparison, the oracle, knows no statement, so
- * the case judges every other read-back, riding or carried. Each ChangeSet is compiled as a served compile compiles it,
- * over the run's declared schema `built` (its artifacts as a fresh installation's, test/support/compile.ts
- * testArtifacts), before any installation: the run's installation drafts its login's workload from the settled
- * ChangeSets as `grizzle generate` drafts it, which refuses a crossing read-back as the case's own compile does, so no
- * ChangeSet the workload holds is one generate refuses (run.ts installTarget).
+ * `rc` with every read-back its compile refuses as crossing statements (ReadBackCrossesStatements) left out, with the
+ * owner's parameter only it reads (changeset.ts withoutRead), and whether one was (SettledCase): a read-back reads each
+ * delta side inside the one statement that makes it whole, or carried out of that statement to the end of the write
+ * (write/schedule/plan.ts placeReadBacks), so one naming a side no one statement makes whole is refused; the
+ * conservative realization's state comparison, the oracle, knows no statement, so the case judges every other
+ * read-back, riding or carried. Each ChangeSet is compiled as a served compile compiles it, over the run's declared
+ * schema `built` (its artifacts as a fresh installation's, test/support/compile.ts testArtifacts), before any
+ * installation: the run's installation drafts its login's workload from the settled ChangeSets as `grizzle generate`
+ * drafts it, which refuses a crossing read-back as the case's own compile does, so no ChangeSet the workload holds is one
+ * generate refuses (run.ts installTarget).
  */
 export const settledCase = (
 	built: WBuiltSchema,
@@ -1133,8 +1151,7 @@ export const settledCase = (
 		if (compiled.ok || compiled.error.reason._tag !== "ReadBackCrossesStatements") {
 			return { ...rc, changes, dropped }
 		}
-		const read = compiled.error.reason.read
-		return settle({ ...changes, reads: Arr.filter(changes.reads, (r) => r.name !== read) }, true)
+		return settle(withoutRead(changes, compiled.error.reason.read), true)
 	}
 	return settle(rc.changes, false)
 }
@@ -1335,7 +1352,7 @@ export const runCase = (
 		)
 		if (expected.kind === "applied") {
 			const readRows = Arr.flatMap(attached, ({ read, containment }) =>
-				Arr.map([...expectedReadFacts(expected.outcome, read).values()], (row) => ({
+				Arr.map([...expectedReadFacts(group, c, expected.outcome, read).values()], (row) => ({
 					containment,
 					row
 				}))

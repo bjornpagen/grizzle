@@ -131,11 +131,22 @@ type WParent =
 /** The slot an attached read-back delivers its parent in, which no generated field (a to d) is named. */
 export const parentSlot = "parent"
 
+/**
+ * The field every relation leads its keys with and ties its containments by, its owner, the key of the unit it sits in
+ * (schema.ts WSchema), which every drawn write and read binds (see the header).
+ */
+const owner = "a"
+
 interface WRead {
 	readonly name: string
 	readonly relation: string
 	readonly source: ReadSource
 	readonly parent: WParent
+	/**
+	 * The facts it reads: every fact of its source, or those whose owner, its field `column`, equals the parameter
+	 * `param`, as a read of the state and an attached read do (see the header).
+	 */
+	readonly filter: { readonly column: string; readonly param: string } | undefined
 }
 
 /**
@@ -159,22 +170,31 @@ export type WBinding = "passed" | "bound"
  *   the cases add-wins and the counts must get right: exact copies of stored facts,
  *   a stored key with a fresh payload, copies and key variants of facts an earlier member names (a fact both added and
  *   deleted, two puts of one key, a put and an insert of one key), fresh facts and repeats within one member;
- * - a projection: a described member reading one relation of the group, optionally filtered by one equality against
- *   a parameter, whose head gives each target field either a variable of a source field of the same base type or a
- *   parameter. Over its own relation with the key fields kept it is the shape a described put on a
- *   mutable relation realizes as UPDATE ... FROM; a head that fixes a key field to a parameter folds
- *   several facts onto one key, which the in-statement same-key check refuses;
+ * - a projection: a described member reading the facts of one relation of the group at one owner, those whose owner
+ *   equals a parameter, whose head gives each target field either a variable of a source field of the same base type
+ *   or a parameter, the target's owner the source's owner or a parameter. Over its own relation with the key fields
+ *   kept it is the shape a described put on a mutable relation realizes as UPDATE ... FROM; a head that fixes a key
+ *   field to a parameter folds several facts onto one key, which the in-statement same-key check refuses;
  * - a parameter member: the facts of a relation parameter of the target's heading, a described member that reads no
  *   stored relation;
- * - the reread pair: a put of a relation parameter beside a deletion of every fact of the relation within a scope
- *   whose key is not in that parameter, a scoped replace on a mutable relation;
+ * - the reread pair: a put of a relation parameter beside a deletion of every fact of the relation at one owner whose
+ *   key is not in that parameter, a scoped replace on a mutable relation;
  * - a top member, planted only: the first k facts by key of a relation, per value of one of its columns that a
  *   relation parameter names, a take bound to the parameter's rows, whose statement chooses its form by the
  *   parameter's distinct fact count;
  * - a field-equality deletion (ChangeSet.deleteWhere), where a projection's deletion is drawn: the facts of its relation
- *   whose fields its head picks (a term of 2 or more) equal a parameter, or a literal (a term of 4), of each field's own
- *   values, the delete of the query it is (write/frontend/equal.ts), a literal only of a kind whose value is a
- *   JavaScript literal deleteWhere takes (literalKind) and within its field's domain.
+ *   whose owner and the fields its head picks (a term of 2 or more) equal a parameter, or a literal (a term of 4), of
+ *   each field's own values, the owner one a stored fact holds where one does, the delete of the query it is
+ *   (write/frontend/equal.ts), a literal only of a kind whose value is a JavaScript literal deleteWhere takes
+ *   (literalKind) and within its field's domain.
+ *
+ * Every relation is keyed by its owner first and sits in its owner's unit (schema.ts WSchema), and every write and read
+ * drawn binds the owner, as an application writing under READ COMMITTED does: a projection, a scoped deletion and a
+ * field-equality deletion select one owner's facts, a read of the state and an attached read read one owner's, and a
+ * planted arm's facts sit at one owner where its outcome allows. A read of the added or removed facts alone reads the
+ * call's own rows and binds nothing. A read or write binding no key of its unit, as a projection over a whole relation
+ * or a scope at another field did, is a race another call can win, which the installation refuses as it drafts the
+ * served workload (BorrowRefused), so drawing one tested that refusal rather than the write.
  *
  * Every choice among a list is a pick (test/support/pick.ts), an integer in 0..0xffff that selects without modulo
  * skew and shrinks toward the list's first element.
@@ -235,7 +255,8 @@ interface MemberSketch {
 	readonly facts: ReadonlyArray<FactPick>
 	/** A projection reads its own relation, or another of the group. */
 	readonly from: { readonly other: boolean; readonly relation: number }
-	readonly filter: { readonly on: boolean; readonly column: number; readonly value: number }
+	/** The owner a projection's filter and a reread pair's scope bind, a pick of ownerValue. */
+	readonly owner: number
 	/**
 	 * Per target field: 0-3 a variable (preferring the same field), 4 a parameter; the variable's or the parameter's
 	 * pick.
@@ -254,57 +275,60 @@ interface ReadSketch {
 	 * clears the containment's target and source in the last stratum, so every removed fact's parent is gone.
 	 */
 	readonly parent: { readonly on: boolean; readonly containment: number; readonly clear: boolean }
+	/** The owner a read of the state or an attached read binds, a pick of ownerValue. */
+	readonly owner: number
 }
 
 /**
  * The fixed ChangeSets a planted case writes on the planted group (schema.ts Planted), each over facts planted beside
  * the drawn ones (plantedFacts) and realizing one outcome:
- * - "parent present": the change adds three parent facts and, in a later stratum, a child fact naming each, and reads
- *   the added child facts attaching, stated "one", their parents, each present; the parents are written in a stratum
- *   before the children's statement, which the read-back rides, since one statement writing both would read the parents
- *   as they were before it, so the compile would carry the read-back's delta to the end of the write instead
- *   (write/schedule/plan.ts placeReadBacks);
+ * - "parent present": the change adds a parent fact and, in a later stratum, three child facts at its owner, each
+ *   naming it, and reads the added child facts at that owner attaching, stated "one", their parent, present; the parent
+ *   is written in a stratum before the children's statement, which the read-back rides, since one statement writing
+ *   both would read the parent as it was before it, so the compile would carry the read-back's delta to the end of the
+ *   write instead (write/schedule/plan.ts placeReadBacks);
  * - "parent absent": the stored facts hold a parent fact and a child fact naming it, which the change deletes, the
- *   parent in a stratum before the child, under the deferred containment, and it reads the removed child facts
- *   attaching their parents, each gone, for the same reason;
+ *   parent in a stratum before the child, under the deferred containment, and it reads the removed child facts at their
+ *   owner attaching their parent, gone, for the same reason;
  * - "parent violated": the change adds a child fact naming no parent fact, which breaks the deferred containment at
- *   COMMIT, and reads the added child facts attaching their parents;
- * - "projected key taken": the stored facts hold a flagged fact selected at b, and the change adds a second selected
- *   at the same b, refused by the projected key;
- * - "scoped merge": a put of a relation parameter beside the deletion of every fact of the mutable relation in a scope
- *   whose key is not in that parameter, a scoped replace, which the compiler realizes as the scope's deletion and the
- *   put's pair; the stored facts hold a fact the put changes and one the deletion removes, and the put adds a fact at a
- *   key none holds;
+ *   COMMIT, and reads the added child facts at its owner attaching their parents;
+ * - "projected key taken": the stored facts hold a flagged fact selected at b, and the change adds a second, of another
+ *   owner, selected at the same b, refused by the projected key;
+ * - "scoped merge": a put of a relation parameter beside the deletion of every fact of the mutable relation at one
+ *   owner whose key is not in that parameter, a scoped replace, which the compiler realizes as the scope's deletion and
+ *   the put's pair; the stored facts hold a fact the put changes and one the deletion removes, and the put adds a fact
+ *   at a key none holds;
  * - "toast repeat": the same scoped replace putting a stored fact holding a TOAST-sized text, exactly as stored, beside
- *   the deletion of a scope no fact holds, which changes nothing;
+ *   the deletion at an owner no fact holds, which changes nothing;
  * - "toast change": an enumerated put on the mutable relation alone, an ON CONFLICT DO UPDATE, of a stored fact's key
  *   with the TOAST-sized text that differs from the stored one in its last code point alone, which changes it;
- * - "described put": a put on the mutable relation of its own facts at one b, their keys kept and their text a
+ * - "described put": a put on the mutable relation of its own facts at one owner, their keys kept and their text a
  *   parameter, an UPDATE ... FROM;
- * - "wider member": an insert into the narrow relation of the wide one's facts, the wide text read into both narrow
- *   fields, where a stored wide fact holds a text past the narrow domain, which refuses it, naming some of the two
- *   fields' laws;
- * - "wider deletion": a deletion from the narrow relation of the wide one's facts, which removes the stored narrow fact
- *   a stored wide fact equals, while a wide text past the narrow domain matches no fact;
- * - "refused at bind": an insert into the narrow relation of the wide one's keys and texts, its first text a parameter
- *   past the narrow domain, which PostgreSQL refuses as it binds it, by the parameter's own pattern domain
+ * - "wider member": an insert into the narrow relation of the wide one's facts at one owner, the wide text read into
+ *   both narrow fields, where a stored wide fact holds a text past the narrow domain, which refuses it, naming some of
+ *   the two fields' laws;
+ * - "wider deletion": a deletion from the narrow relation of the wide one's facts at one owner, which removes the
+ *   stored narrow fact a stored wide fact equals, while a wide text past the narrow domain matches no fact;
+ * - "refused at bind": an insert into the narrow relation of the wide one's facts at one owner, its first text a
+ *   parameter past the narrow domain, which PostgreSQL refuses as it binds it, by the parameter's own pattern domain
  *   (ParamRejected);
- * - "candidate repeated": the change adds a keyed fact at a stored fact's candidate key, refused by that key;
+ * - "candidate repeated": the change adds a keyed fact at a stored fact's candidate key, its owner and c, refused by
+ *   that key;
  * - "immediate violated": the change adds a member naming no fact of the pure set, refused at its statement by the
  *   immediate containment;
  * - "relation parameters": an insert and a deletion of the keyed relation, each a relation parameter's facts;
- * - "typmod cast": an insert into the rounded relation of a precise fact, its numeric(12, 4) read into numeric(5, 2)
- *   by Type.cast under Num.within of numeric(5, 2)'s range (HeadTerm cast) and rounded by the cast;
- * - "anchored deletion": a deletion of the keyed facts whose b a parameter names, described over the keyed relation
- *   itself, so the DELETE's target plays the member's match (write/delete/anchor.ts);
- * - "single statement": an insert into the parent relation of the keyed facts whose b a parameter names beside the
+ * - "typmod cast": an insert into the rounded relation of the precise facts at one owner, their numeric(12, 4) read
+ *   into numeric(5, 2) by Type.cast under Num.within of numeric(5, 2)'s range (HeadTerm cast) and rounded by the cast;
+ * - "anchored deletion": a deletion of the keyed facts at the owner a parameter names, described over the keyed
+ *   relation itself, so the DELETE's target plays the member's match (write/delete/anchor.ts);
+ * - "single statement": an insert into the parent relation of the keyed facts at the owner a parameter names beside the
  *   anchored deletion of those facts, two writes of distinct relations whose stratum one snapshot suffices for, one
  *   statement (write/program/single.ts) where the insert's member reads the relation the deletion writes;
  * - "single statement refused": an insert into the keyed relation of a fact repeating a stored candidate key beside an
  *   insert into the parent relation, one statement, refused by the candidate key with its witness;
- * - "take per parent": an insert into the parent relation of the first two child facts by key of each parent a
+ * - "take per parent": an insert into the pure set of the first two child facts by key at each parent's owner a
  *   relation parameter names, a take bound to the parameter's rows, sent in its one LATERAL probe form;
- * - "take per one parent": the same insert for the first parent alone;
+ * - "take per one parent": the same insert at the first parent's owner alone;
  * - "unorderable stratum": one stratum inserting a marked fact, putting a marker and deleting another marked fact. The
  *   marked facts meet at their projected key, so the deletion runs before the insertion; the marker's put adds after
  *   the marked relation's additions and removes before its removals, by the immediate containment, so no order keeps
@@ -398,7 +422,7 @@ const memberSketchGen: Gen<MemberSketch> = (source) => ({
 	source: source.draw(int(0, 9)),
 	facts: source.draw(array(factPickGen, { min: 0, max: 3 })),
 	from: { other: source.draw(boolean), relation: source.draw(pickGen) },
-	filter: { on: source.draw(boolean), column: source.draw(pickGen), value: source.draw(pickGen) },
+	owner: source.draw(pickGen),
 	head: source.draw(array(headTermGen, { min: 4, max: 4 }))
 })
 
@@ -421,7 +445,8 @@ const readSketchGen: Gen<ReadSketch> = (source) => ({
 		on: source.draw(boolean),
 		containment: source.draw(pickGen),
 		clear: source.draw(boolean)
-	}
+	},
+	owner: source.draw(pickGen)
 })
 
 export const changeSetSketchGen: Gen<ChangeSetSketch> = (source) => ({
@@ -498,9 +523,11 @@ const plantedFactsOf = (
 		p.wide,
 		[
 			{ a: armKey, b: planted.narrowText },
-			{ a: otherKey, b: planted.pastNarrow }
+			{ a: armKey, b: planted.pastNarrow }
 		]
 	]
+	/** The keyed fact at the arm's owner whose b and c are its owner too. */
+	const keyedFact: Fact = { a: armKey, b: armKey, c: armKey }
 	switch (arm) {
 		case "parent present":
 		case "parent violated":
@@ -510,17 +537,17 @@ const plantedFactsOf = (
 			return []
 		case "twin replaces":
 			return [
-				[p.parent, [{ a: armKey, b: 0 }]],
-				[p.keyed, [{ a: armKey, b: armKey }]]
+				[p.parent, [{ a: armKey, b: 0, c: 0 }]],
+				[p.keyed, [keyedFact]]
 			]
 		case "deletion meeting nowhere":
 			return [
-				[p.pure, [{ a: armKey }]],
-				[p.member, [{ a: armKey, b: armKey }]]
+				[p.pure, [{ a: armKey, b: armKey }]],
+				[p.member, [{ a: armKey, b: armKey, c: armKey }]]
 			]
 		case "parent absent":
 			return [
-				[p.parent, [{ a: armKey, b: 0 }]],
+				[p.parent, [{ a: armKey, b: 0, c: 0 }]],
 				[p.child, [{ a: armKey, b: armKey }]]
 			]
 		case "projected key taken":
@@ -531,7 +558,7 @@ const plantedFactsOf = (
 					p.merged,
 					[
 						{ a: armKey, b: armKey, c: "" },
-						{ a: otherKey, b: armKey, c: "" }
+						{ a: armKey, b: otherKey, c: "" }
 					]
 				]
 			]
@@ -548,34 +575,25 @@ const plantedFactsOf = (
 			return [wide, [p.narrow, [{ a: armKey, b: planted.narrowText, c: planted.narrowText }]]]
 		case "candidate repeated":
 		case "relation parameters":
-			return [[p.keyed, [{ a: armKey, b: armKey }]]]
+		case "single statement":
+		case "single statement refused":
+			return [[p.keyed, [keyedFact]]]
 		case "typmod cast":
 			return [[p.precise, [{ a: armKey, b: planted.preciseValue }]]]
 		case "anchored deletion":
-			return [
-				[
-					p.keyed,
-					[
-						{ a: armKey, b: armKey },
-						{ a: otherKey, b: otherKey }
-					]
-				]
-			]
-		case "single statement":
-		case "single statement refused":
-			return [[p.keyed, [{ a: armKey, b: armKey }]]]
+			return [[p.keyed, [keyedFact, { a: otherKey, b: otherKey, c: otherKey }]]]
 		case "take per parent":
 		case "take per one parent":
 			return [
-				[p.parent, Arr.map([armKey, otherKey, thirdKey], (a) => ({ a, b: 0 }))],
+				[p.parent, Arr.map([armKey, otherKey, thirdKey], (a) => ({ a, b: 0, c: 0 }))],
 				[
 					p.child,
 					[
-						{ a: -10, b: armKey },
-						{ a: -11, b: armKey },
-						{ a: -12, b: armKey },
-						{ a: -20, b: otherKey },
-						{ a: -21, b: otherKey }
+						{ a: armKey, b: -10 },
+						{ a: armKey, b: -11 },
+						{ a: armKey, b: -12 },
+						{ a: otherKey, b: -20 },
+						{ a: otherKey, b: -21 }
 					]
 				]
 			]
@@ -591,24 +609,26 @@ export const plantedFacts = (group: WGroup, stored: WFacts, arm: PlantedArm): WF
 	return out
 }
 
-/** A described member of `relation` reading `from`, filtered where `filter` says, its head `head`. */
+/**
+ * A described member of `relation` reading the facts of `from` whose owner is the parameter `param`, its head `head`.
+ */
 const described = (
 	op: MemberOp,
 	relation: WRelation,
 	from: WRelation,
-	filter: { readonly column: string; readonly param: string } | undefined,
+	param: string,
 	head: Readonly<Record<string, HeadTerm>>
 ): WMember => ({
 	op,
 	relation: relation.name,
-	source: { kind: "project", from: from.name, filter, head }
+	source: { kind: "project", from: from.name, filter: { column: owner, param }, head }
 })
 
 /** A head term reading the source's field `column`. */
 const own = (column: string): HeadTerm => ({ kind: "var", column })
 
-/** The head of a described member of a relation of fields a and b reading its source's own a and b. */
-const wholeFact: Readonly<Record<string, HeadTerm>> = { a: own("a"), b: own("b") }
+/** The head of a described member of a relation of fields a, b and c reading its source's own a, b and c. */
+const wholeFact: Readonly<Record<string, HeadTerm>> = { a: own("a"), b: own("b"), c: own("c") }
 
 /**
  * A head term reading the source's numeric field `column` into the field `field` of `relation`, a numeric of another
@@ -694,12 +714,14 @@ const printHead = (t: HeadTerm): string => {
 /** The ChangeSet a planted arm realizes on the planted group (PlantedArm). */
 export const plantedChangeSet = (group: WGroup, arm: PlantedArm): WChangeSet => {
 	const p = plantedOf(group)
+	/** The read of the child facts in `from` at the owner p0, attaching their parents. */
 	const attached = (from: ReadSource): ReadonlyArray<WRead> => [
 		{
 			name: "read0",
 			relation: p.child.name,
 			source: from,
-			parent: { kind: "one", containment: p.containment }
+			parent: { kind: "one", containment: p.containment },
+			filter: { column: owner, param: "p0" }
 		}
 	]
 	/** A ChangeSet of strata in ChangeSet.sequence order, reading `reads` back. */
@@ -720,8 +742,8 @@ export const plantedChangeSet = (group: WGroup, arm: PlantedArm): WChangeSet => 
 		params: ParamMap
 	): WChangeSet => sequenced([members], reads, params)
 	/**
-	 * A put of the relation parameter rp0 on the mutable relation beside the deletion of its facts whose b is p1 and whose
-	 * key rp0 does not hold: a scoped replace.
+	 * A put of the relation parameter rp0 on the mutable relation beside the deletion of its facts whose owner is p1 and
+	 * whose key rp0 does not hold: a scoped replace.
 	 */
 	const scopedReplace = (put: ReadonlyArray<Fact>, scope: number): WChangeSet =>
 		changeSet(
@@ -730,58 +752,59 @@ export const plantedChangeSet = (group: WGroup, arm: PlantedArm): WChangeSet => 
 				{
 					op: "delete",
 					relation: p.merged.name,
-					source: { kind: "scoped", scope: { column: "b", param: "p1" }, exclude: "rp0" }
+					source: { kind: "scoped", scope: { column: owner, param: "p1" }, exclude: "rp0" }
 				}
 			],
 			[],
 			{ rp0: put, p1: scope }
 		)
 	const widened = (op: MemberOp): WMember =>
-		described(op, p.narrow, p.wide, undefined, { a: own("a"), b: own("b"), c: own("b") })
-	/** The deletion of the keyed facts whose b is p0, described over the keyed relation itself. */
-	const anchored = described(
-		"delete",
-		p.keyed,
-		p.keyed,
-		{ column: "b", param: "p0" },
-		{ a: own("a"), b: own("b") }
-	)
+		described(op, p.narrow, p.wide, "p0", { a: own("a"), b: own("b"), c: own("b") })
+	/** The deletion of the keyed facts whose owner is p0, described over the keyed relation itself. */
+	const anchored = described("delete", p.keyed, p.keyed, "p0", wholeFact)
+	/** The insert into the pure set of the first two child facts by key per owner the relation parameter rp0 holds. */
+	const take = (owners: ReadonlyArray<number>): WChangeSet =>
+		changeSet(
+			[
+				{
+					op: "insert",
+					relation: p.pure.name,
+					source: { kind: "top", from: p.child.name, on: owner, parents: "rp0", k: 2 }
+				}
+			],
+			[],
+			{ rp0: Arr.map(owners, (a) => ({ a })) }
+		)
 	switch (arm) {
 		case "parent present":
 			return sequenced(
 				[
-					[
-						enumerated(
-							"insert",
-							p.parent,
-							Arr.map([armKey, otherKey, thirdKey], (a) => ({ a, b: 0 }))
-						)
-					],
+					[enumerated("insert", p.parent, [{ a: armKey, b: 0, c: 0 }])],
 					[
 						enumerated(
 							"insert",
 							p.child,
-							Arr.map([armKey, otherKey, thirdKey], (a) => ({ a, b: a }))
+							Arr.map([armKey, otherKey, thirdKey], (b) => ({ a: armKey, b }))
 						)
 					]
 				],
 				attached("added"),
-				{}
+				{ p0: armKey }
 			)
 		case "parent absent":
 			return sequenced(
 				[
-					[enumerated("delete", p.parent, [{ a: armKey, b: 0 }])],
+					[enumerated("delete", p.parent, [{ a: armKey, b: 0, c: 0 }])],
 					[enumerated("delete", p.child, [{ a: armKey, b: armKey }])]
 				],
 				attached("removed"),
-				{}
+				{ p0: armKey }
 			)
 		case "parent violated":
 			return changeSet(
 				[enumerated("insert", p.child, [{ a: armKey, b: otherKey }])],
 				attached("added"),
-				{}
+				{ p0: armKey }
 			)
 		case "projected key taken":
 			return changeSet(
@@ -793,7 +816,7 @@ export const plantedChangeSet = (group: WGroup, arm: PlantedArm): WChangeSet => 
 			return scopedReplace(
 				[
 					{ a: armKey, b: armKey, c: "x" },
-					{ a: thirdKey, b: armKey, c: "y" }
+					{ a: armKey, b: thirdKey, c: "y" }
 				],
 				armKey
 			)
@@ -808,56 +831,59 @@ export const plantedChangeSet = (group: WGroup, arm: PlantedArm): WChangeSet => 
 		case "described put":
 			return changeSet(
 				[
-					described(
-						"put",
-						p.merged,
-						p.merged,
-						{ column: "b", param: "p0" },
-						{ a: own("a"), b: own("b"), c: { kind: "param", param: "p1" } }
-					)
+					described("put", p.merged, p.merged, "p0", {
+						a: own("a"),
+						b: own("b"),
+						c: { kind: "param", param: "p1" }
+					})
 				],
 				[],
 				{ p0: armKey, p1: "y" }
 			)
 		case "wider member":
-			return changeSet([widened("insert")], [], {})
+			return changeSet([widened("insert")], [], { p0: armKey })
 		case "wider deletion":
-			return changeSet([widened("delete")], [], {})
+			return changeSet([widened("delete")], [], { p0: armKey })
 		case "refused at bind":
 			return changeSet(
 				[
-					described("insert", p.narrow, p.wide, undefined, {
+					described("insert", p.narrow, p.wide, "p1", {
 						a: own("a"),
 						b: { kind: "param", param: "p0" },
 						c: own("b")
 					})
 				],
 				[],
-				{ p0: planted.pastNarrow }
+				{ p0: planted.pastNarrow, p1: armKey }
 			)
 		case "candidate repeated":
-			return changeSet([enumerated("insert", p.keyed, [{ a: otherKey, b: armKey }])], [], {})
+			return changeSet(
+				[enumerated("insert", p.keyed, [{ a: armKey, b: otherKey, c: armKey }])],
+				[],
+				{}
+			)
 		case "immediate violated":
-			return changeSet([enumerated("insert", p.member, [{ a: armKey, b: otherKey }])], [], {})
+			return changeSet(
+				[enumerated("insert", p.member, [{ a: armKey, b: armKey, c: otherKey }])],
+				[],
+				{}
+			)
 		case "relation parameters":
 			return changeSet(
 				[fromParam("insert", p.keyed, "rp0"), fromParam("delete", p.keyed, "rp1")],
 				[],
 				{
-					rp0: [{ a: otherKey, b: otherKey }],
-					rp1: [{ a: armKey, b: armKey }]
+					rp0: [{ a: otherKey, b: otherKey, c: otherKey }],
+					rp1: [{ a: armKey, b: armKey, c: armKey }]
 				}
 			)
 		case "typmod cast":
 			return changeSet(
 				[
-					described(
-						"insert",
-						p.rounded,
-						p.precise,
-						{ column: "a", param: "p0" },
-						{ a: own("a"), b: castInto(p.rounded, "b", "b") }
-					)
+					described("insert", p.rounded, p.precise, "p0", {
+						a: own("a"),
+						b: castInto(p.rounded, "b", "b")
+					})
 				],
 				[],
 				{ p0: armKey }
@@ -865,58 +891,27 @@ export const plantedChangeSet = (group: WGroup, arm: PlantedArm): WChangeSet => 
 		case "anchored deletion":
 			return changeSet([anchored], [], { p0: armKey })
 		case "single statement":
-			return changeSet(
-				[
-					described(
-						"insert",
-						p.parent,
-						p.keyed,
-						{ column: "b", param: "p0" },
-						{ a: own("a"), b: own("b") }
-					),
-					anchored
-				],
-				[],
-				{ p0: armKey }
-			)
+			return changeSet([described("insert", p.parent, p.keyed, "p0", wholeFact), anchored], [], {
+				p0: armKey
+			})
 		case "single statement refused":
 			return changeSet(
 				[
-					enumerated("insert", p.keyed, [{ a: otherKey, b: armKey }]),
-					enumerated("insert", p.parent, [{ a: armKey, b: 0 }])
+					enumerated("insert", p.keyed, [{ a: armKey, b: otherKey, c: armKey }]),
+					enumerated("insert", p.parent, [{ a: armKey, b: 0, c: 0 }])
 				],
 				[],
 				{}
 			)
 		case "take per parent":
-			return changeSet(
-				[
-					{
-						op: "insert",
-						relation: p.parent.name,
-						source: { kind: "top", from: p.child.name, on: "b", parents: "rp0", k: 2 }
-					}
-				],
-				[],
-				{ rp0: Arr.map([armKey, otherKey, thirdKey], (b) => ({ b })) }
-			)
+			return take([armKey, otherKey, thirdKey])
 		case "take per one parent":
-			return changeSet(
-				[
-					{
-						op: "insert",
-						relation: p.parent.name,
-						source: { kind: "top", from: p.child.name, on: "b", parents: "rp0", k: 2 }
-					}
-				],
-				[],
-				{ rp0: [{ b: armKey }] }
-			)
+			return take([armKey])
 		case "unorderable stratum":
 			return changeSet(
 				[
 					enumerated("insert", p.marked, [{ a: armKey, c: false }]),
-					enumerated("put", p.marker, [{ a: armKey, b: otherKey, c: false }]),
+					enumerated("put", p.marker, [{ a: otherKey, b: armKey, c: false }]),
 					enumerated("delete", p.marked, [{ a: otherKey, c: false }])
 				],
 				[],
@@ -925,9 +920,9 @@ export const plantedChangeSet = (group: WGroup, arm: PlantedArm): WChangeSet => 
 		case "deletion meeting nowhere":
 			return changeSet(
 				[
-					enumerated("put", p.member, [{ a: armKey, b: otherKey }]),
-					enumerated("insert", p.pure, [{ a: otherKey }]),
-					enumerated("delete", p.pure, [{ a: armKey }])
+					enumerated("put", p.member, [{ a: armKey, b: armKey, c: otherKey }]),
+					enumerated("insert", p.pure, [{ a: armKey, b: otherKey }]),
+					enumerated("delete", p.pure, [{ a: armKey, b: armKey }])
 				],
 				[],
 				{}
@@ -935,8 +930,8 @@ export const plantedChangeSet = (group: WGroup, arm: PlantedArm): WChangeSet => 
 		case "added then removed":
 			return sequenced(
 				[
-					[enumerated("insert", p.keyed, [{ a: armKey, b: armKey }])],
-					[enumerated("delete", p.keyed, [{ a: armKey, b: armKey }])]
+					[enumerated("insert", p.keyed, [{ a: armKey, b: armKey, c: armKey }])],
+					[enumerated("delete", p.keyed, [{ a: armKey, b: armKey, c: armKey }])]
 				],
 				[],
 				{}
@@ -945,12 +940,12 @@ export const plantedChangeSet = (group: WGroup, arm: PlantedArm): WChangeSet => 
 			return sequenced(
 				[
 					[
-						described("delete", p.parent, p.parent, { column: "a", param: "p0" }, wholeFact),
-						enumerated("insert", p.parent, [{ a: armKey, b: 1 }])
+						described("delete", p.parent, p.parent, "p0", wholeFact),
+						enumerated("insert", p.parent, [{ a: armKey, b: 1, c: 1 }])
 					],
 					[
-						described("delete", p.keyed, p.keyed, { column: "a", param: "p0" }, wholeFact),
-						enumerated("insert", p.keyed, [{ a: armKey, b: otherKey }])
+						described("delete", p.keyed, p.keyed, "p0", wholeFact),
+						enumerated("insert", p.keyed, [{ a: armKey, b: armKey, c: otherKey }])
 					]
 				],
 				[],
@@ -981,6 +976,27 @@ export const resolveChangeSet =
 			params[name] = facts
 			return name
 		}
+		/**
+		 * The owner a pick selects for `relation`: one a stored fact of it holds, or any of its owner's values, so a
+		 * filter at it mostly reads stored facts.
+		 */
+		const ownerValue = (relation: WRelation, pick: number): ParamValue => {
+			const values = typeInfo[columnOf(relation, owner).kind].values
+			const held = Arr.filter(values, (x) =>
+				Arr.some(recordEntryOf(stored, relation.name, "the stored facts"), (f) =>
+					equalOn(relation, owner, f[owner], x)
+				)
+			)
+			return at([...held, ...values], pick)
+		}
+		/** A filter at `relation`'s owner, the value `pick` selects (ownerValue) its parameter. */
+		const atOwner = (
+			relation: WRelation,
+			pick: number
+		): { readonly column: string; readonly param: string } => ({
+			column: owner,
+			param: scalar(ownerValue(relation, pick))
+		})
 		/** Facts named by earlier members, by relation. */
 		const named = new Map<string, Array<Fact>>()
 		const drawn: Arr.NonEmptyReadonlyArray<ReadonlyArray<MemberSketch>> =
@@ -1125,17 +1141,21 @@ export const resolveChangeSet =
 				const [first] = held
 				return first ?? drawnFrom
 			})()
-			const filterColumn = at(from.columns, m.filter.column)
-			const filter = m.filter.on
-				? {
-						column: filterColumn.name,
-						param: scalar(at(typeInfo[filterColumn.kind].values, m.filter.value))
-					}
-				: undefined
+			const filter = atOwner(from, m.owner)
 			const head: Record<string, HeadTerm> = {}
 			for (const [i, c] of target.columns.entries()) {
 				const h = elementAt(m.head, i, "a member's head")
-				const candidates = Arr.filter(from.columns, (s) => sameBase(s.kind, c.kind))
+				/**
+				 * The target's owner reads only the source's owner, which the filter binds, as it is: of the same kind, or
+				 * of the same base outside the numerics, which read another typmod through a cast; otherwise it is a
+				 * parameter.
+				 */
+				const candidates = Arr.filter(from.columns, (s) =>
+					c.name === owner
+						? s.name === owner &&
+							(s.kind === c.kind || (sameBase(s.kind, c.kind) && !isNumericKind(c.kind)))
+						: sameBase(s.kind, c.kind)
+				)
 				const same =
 					from === target ? Arr.findFirst(candidates, (s) => s.name === c.name) : Option.none()
 				/** A put over its own relation keeps its key fields most of the time: UPDATE ... FROM's shape. */
@@ -1144,7 +1164,7 @@ export const resolveChangeSet =
 				if (keepKey) {
 					head[c.name] = { kind: "var", column: same.value.name }
 				} else if (outside && c.kind === "text") {
-					const wide = Arr.findFirst(from.columns, (s) => s.kind === "text6")
+					const wide = Arr.findFirst(candidates, (s) => s.kind === "text6")
 					head[c.name] =
 						Option.isSome(wide) && pickIndex(h.term, 2) === 0
 							? { kind: "var", column: wide.value.name }
@@ -1196,11 +1216,7 @@ export const resolveChangeSet =
 					const facts = paramFacts(relation, m.facts)
 					remember(relation, facts)
 					const input = relationParam(facts)
-					const scopeColumn = at(relation.columns, m.filter.column)
-					const scope = {
-						column: scopeColumn.name,
-						param: scalar(at(typeInfo[scopeColumn.kind].values, m.filter.value))
-					}
+					const scope = atOwner(relation, m.owner)
 					/**
 					 * A near miss of the reread pair (a deletion that is exactly "every fact of r in a scope whose key is not in
 					 * the put input", and nothing else added to r): the deletion excludes the keys of another relation
@@ -1238,10 +1254,13 @@ export const resolveChangeSet =
 							kind: "equal",
 							fields: Arr.flatMap(relation.columns, (c, i) => {
 								const h = elementAt(m.head, i, "a member's head")
-								if (h.term < 2) {
+								if (h.term < 2 && c.name !== owner) {
 									return []
 								}
-								const value = at(typeInfo[c.kind].values, h.value)
+								const value =
+									c.name === owner
+										? ownerValue(relation, h.value)
+										: at(typeInfo[c.kind].values, h.value)
 								const equaled: Equaled =
 									h.term === 4 && literalKind(c.kind) && fitsField(c.kind, value)
 										? { kind: "literal", value }
@@ -1294,11 +1313,19 @@ export const resolveChangeSet =
 			}
 			const parent: WParent =
 				attached === undefined ? { kind: "none" } : { kind: "one", containment: attached }
-			reads.push({ name: `read${reads.length}`, relation, source, parent })
 			/**
-			 * A read of the removed facts attaching their parents may clear the containment's target, then its source, in
-			 * the last stratum: each removed fact's parent is then absent, and a source fact the stratum keeps or adds
-			 * violates the deferred containment.
+			 * A read of the state, or one attaching a parent, which looks the parent up in the state, reads at one owner; a
+			 * read of the added or removed facts alone reads the call's own rows, whole.
+			 */
+			const filter =
+				source === "state" || parent.kind === "one"
+					? atOwner(relationIn(group, relation), r.owner)
+					: undefined
+			reads.push({ name: `read${reads.length}`, relation, source, parent, filter })
+			/**
+			 * A read of the removed facts attaching their parents may clear the containment's target, then its source, at
+			 * the read's owner in the last stratum: each removed fact it reads, whose parent shares its owner, then lacks its
+			 * parent, and a source fact the stratum keeps or adds there violates the deferred containment.
 			 */
 			const lastStratum = Arr.lastNonEmpty(strata)
 			if (
@@ -1316,7 +1343,7 @@ export const resolveChangeSet =
 						source: {
 							kind: "project",
 							from: of.name,
-							filter: undefined,
+							filter,
 							head: Rec.fromEntries(Arr.map(of.columns, (c) => [c.name, own(c.name)] as const))
 						}
 					})
@@ -1382,6 +1409,27 @@ export const buildChangeSet = (
 	}
 	const bindAll = <T>(relation: WRelation, vars: Readonly<Record<string, T>>): Record<string, T> =>
 		Rec.fromEntries(Arr.map(relation.columns, (col) => [col.name, field(vars, col.name)]))
+	/**
+	 * `r` matching `source`, facts of `relation`, at its variables `vars`: those whose field `filter.column` equals the
+	 * parameter `filter.param`, or every one where `filter` is undefined.
+	 */
+	const matchedIn = (
+		r: RuleValue,
+		source: unknown,
+		relation: WRelation,
+		vars: Readonly<Record<string, unknown>>,
+		filter: WRead["filter"]
+	): RuleValue => {
+		const matched = r.match(source, bindAll(relation, vars))
+		return filter === undefined
+			? matched
+			: matched.where(
+					r.eq(
+						field(vars, filter.column),
+						r.param(filter.param, descriptorOf(relation.name, filter.column))
+					)
+				)
+	}
 	const sourceValue = (
 		target: WRelation,
 		source: Exclude<WSource, { readonly kind: "equal" }>
@@ -1391,19 +1439,9 @@ export const buildChangeSet = (
 				return source.facts
 			case "project": {
 				const from = relationIn(group, source.from)
-				const filter = source.filter
 				return queryOver(schema).rule((r: RuleValue): FinishedValue => {
 					const vars = varsOver(rel(from.name), "from")
-					const matched = r.match(rel(from.name), bindAll(from, vars))
-					const q =
-						filter === undefined
-							? matched
-							: matched.where(
-									r.eq(
-										field(vars, filter.column),
-										r.param(filter.param, descriptorOf(from.name, filter.column))
-									)
-								)
+					const q = matchedIn(r, rel(from.name), from, vars, source.filter)
 					const head: Record<string, unknown> = {}
 					for (const col of target.columns) {
 						const t = source.head[col.name]
@@ -1467,6 +1505,10 @@ export const buildChangeSet = (
 					}
 					return term
 				}
+				/**
+				 * The first k facts at the parameter's parent, ordered by their key past the parent's column, which the
+				 * parameter fixes.
+				 */
 				const first = queryOver(schema)
 					.rule((r: RuleValue): FinishedValue => {
 						const vars = varsOver(rel(from.name), "from")
@@ -1484,7 +1526,14 @@ export const buildChangeSet = (
 							})
 							.find(others)
 					})
-					.orderBy(...argumentsOf(Arr.map(from.primaryKey, (k) => [k, "asc"])))
+					.orderBy(
+						...argumentsOf(
+							Arr.map(
+								Arr.filter(from.primaryKey, (k) => k !== source.on),
+								(k) => [k, "asc"]
+							)
+						)
+					)
 					.take(source.k)
 				return queryOver(schema).rule((r: RuleValue): FinishedValue => {
 					const named = r.relation(source.parents, {
@@ -1543,14 +1592,29 @@ export const buildChangeSet = (
 		const sourceOf = (d: DeltaValue) =>
 			read.source === "state" ? rel(relation.name) : deltaSource(d, read.source, rel(relation.name))
 		const parent = read.parent
+		const filter = read.filter
 		const readBack: (delta: DeltaValue) => unknown =
 			parent.kind === "none"
 				? (d) =>
 						query(schema).rule((r) => {
-							const all = bindAll(relation, v(rel(relation.name), "relation"))
-							return r.match(sourceOf(d), all).find(all)
+							const vars = v(rel(relation.name), "relation")
+							const all = bindAll(relation, vars)
+							const matched = r.match(sourceOf(d), all)
+							return (
+								filter === undefined
+									? matched
+									: matched.where(
+											r.eq(
+												field(vars, filter.column),
+												r.param(filter.param, descriptorOf(relation.name, filter.column))
+											)
+										)
+							).find(all)
 						})
-				: (d) => attachedReadBack(schema, rel, group, relation, sourceOf(d), parent.containment)
+				: (d) =>
+						attachedReadBack(schema, rel, group, relation, parent.containment, (r, vars) =>
+							matchedIn(r, sourceOf(d), relation, vars, filter)
+						)
 		value = value.read(read.name, readBack)
 	}
 	switch (c.binding) {
@@ -1562,17 +1626,17 @@ export const buildChangeSet = (
 }
 
 /**
- * A read-back of `relation`'s facts in `source` attaching, stated "one", the target fact of `containment` at each row's
- * contained fields: its fields outside the referenced key. Built through the untyped core (see the header), whose
- * attachment child receives the parent row's variables by field name.
+ * A read-back of `relation`'s facts `matched` matches at the relation's variables attaching, stated "one", the target
+ * fact of `containment` at each row's contained fields: its fields outside the referenced key. Built through the
+ * untyped core (see the header), whose attachment child receives the parent row's variables by field name.
  */
 const attachedReadBack = (
 	schema: WSchemaValue,
 	rel: (name: string) => WRelationValue,
 	group: WGroup,
 	relation: WRelation,
-	source: unknown,
-	containment: WContainment
+	containment: WContainment,
+	matched: (r: RuleValue, vars: Readonly<Record<string, unknown>>) => RuleValue
 ): QueryValue => {
 	const target = relationIn(group, containment.to.relation)
 	const termOf = (terms: Readonly<Record<string, unknown>>, name: string): unknown => {
@@ -1586,7 +1650,7 @@ const attachedReadBack = (
 		.rule((r: RuleValue): FinishedValue => {
 			const vars = varsOver(rel(relation.name), "relation")
 			const all = Rec.fromEntries(Arr.map(relation.columns, (c) => [c.name, termOf(vars, c.name)]))
-			return r.match(source, all).find(all)
+			return matched(r, vars).find(all)
 		})
 		.attach(
 			parentSlot,
@@ -1616,6 +1680,65 @@ const attachedReadBack = (
 const equalOn = (relation: WRelation, column: string, a: unknown, b: unknown): boolean => {
 	const kind = columnOf(relation, column).kind
 	return valueIdentity(kind, a) === valueIdentity(kind, b)
+}
+
+/** Whether the read-back `read` of `c` reads `fact` of its source: any, or one at its filter's owner (WRead filter). */
+export const readHolds = (group: WGroup, c: WChangeSet, read: WRead, fact: Fact): boolean =>
+	read.filter === undefined ||
+	equalOn(
+		relationIn(group, read.relation),
+		read.filter.column,
+		fact[read.filter.column],
+		c.params[read.filter.param]
+	)
+
+/** The parameters a member's source reads, by name. */
+const sourceParams = (source: WSource): ReadonlyArray<string> => {
+	switch (source.kind) {
+		case "array":
+			return []
+		case "param":
+			return [source.param]
+		case "project":
+			return [
+				...(source.filter === undefined ? [] : [source.filter.param]),
+				...Arr.flatMap(Rec.values(source.head), (h) => (h.kind === "param" ? [h.param] : []))
+			]
+		case "scoped":
+			return [source.scope.param, source.exclude]
+		case "top":
+			return [source.parents]
+		case "equal":
+			return Arr.flatMap(source.fields, (f) =>
+				f.equaled.kind === "param" ? [f.equaled.param] : []
+			)
+	}
+}
+
+/**
+ * `c` without its read-back `name`, and without the parameter its owner's filter binds where no member or other
+ * read-back reads it: that parameter is the read's own (see the header), and ChangeSet.bind refuses a value for a
+ * parameter nothing reads.
+ */
+export const withoutRead = (c: WChangeSet, name: string): WChangeSet => {
+	const reads = Arr.filter(c.reads, (r) => r.name !== name)
+	const read = Arr.findFirst(c.reads, (r) => r.name === name)
+	const own = Option.flatMap(read, (r) => Option.fromUndefinedOr(r.filter?.param))
+	const used = new Set([
+		...Arr.flatMap(Arr.flatten(c.strata), (m) => sourceParams(m.source)),
+		...Arr.flatMap(reads, (r) => (r.filter === undefined ? [] : [r.filter.param]))
+	])
+	return {
+		...c,
+		reads,
+		params: Option.match(own, {
+			onNone: () => c.params,
+			onSome: (param) =>
+				used.has(param)
+					? c.params
+					: Rec.fromEntries(Arr.filter(Rec.toEntries(c.params), ([k]) => k !== param))
+		})
+	}
 }
 
 /** A relation parameter's value: the facts the case binds it to, each a record of field values. */
@@ -1693,12 +1816,11 @@ export const evaluateSource = (
 				)
 			)
 		case "top": {
-			/** The planted top members order an int4 key, which compares as a number. */
+			/** The planted top members order an int4 key, each field of which compares as a number, in key order. */
 			const from = relationIn(group, source.from)
-			const [key, ...more] = from.primaryKey
-			if (key === undefined || more.length > 0) {
-				throw new Error(`a top member over ${from.name}: one key column`)
-			}
+			const byKey = Order.combineAll(
+				Arr.map(from.primaryKey, (k) => Order.mapInput(Order.Number, (f: Fact) => Number(f[k])))
+			)
 			const parents = Arr.map(factsParam(params, source.parents), (p) => p[source.on])
 			return Arr.reduce(
 				Arr.filter(factsOf(state, from.name), (f) =>
@@ -1717,12 +1839,7 @@ export const evaluateSource = (
 				}
 			)
 				.values()
-				.flatMap((byParent) =>
-					Arr.sort(
-						byParent,
-						Order.mapInput(Order.Number, (f: Fact) => Number(f[key]))
-					).slice(0, source.k)
-				)
+				.flatMap((byParent) => Arr.sort(byParent, byKey).slice(0, source.k))
 				.toArray()
 		}
 	}
@@ -1795,7 +1912,7 @@ export const printChangeSet = (c: WChangeSet): string =>
 			...Arr.map(
 				c.reads,
 				(r) =>
-					`read ${r.name}: ${r.source} ${r.relation}${r.parent.kind === "one" ? ` attaching ${r.parent.containment.to.relation} by ${Arr.join(r.parent.containment.from.fields, ", ")} as one` : ""}`
+					`read ${r.name}: ${r.source} ${r.relation}${r.filter === undefined ? "" : ` where ${r.filter.column} = $${r.filter.param}`}${r.parent.kind === "one" ? ` attaching ${r.parent.containment.to.relation} by ${Arr.join(r.parent.containment.from.fields, ", ")} as one` : ""}`
 			),
 			`params: { ${Arr.join(
 				Arr.map(
