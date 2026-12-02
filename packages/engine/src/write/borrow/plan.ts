@@ -21,8 +21,8 @@
  *   lookup's column at its place in `columns`, one key per row it finds;
  * - a declared parameter is its placeholder, cast to its base type; a context field its column of the session's claims
  *   (lower/conservative/claims contextSourceOf); an input's field its column of the input's arrays, a member slot's, a
- *   relation parameter's or a stratum's host-filled rows', allocated once for the statement over every field its arms
- *   read; a found key (FoundKey) the
+ *   relation parameter's or a stratum's host-filled rows', allocated once for the statement, a member slot's over every
+ *   field its arms read and the others' over their whole heading (`keyReader`); a found key (FoundKey) the
  *   column of the row its own site's lookup finds, joined into the arm at that site's key in turn.
  */
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
@@ -197,12 +197,20 @@ interface Lookup {
 }
 
 /**
- * The reader of one statement's key sources: each input's placeholders allocated once, over its whole heading, as every
- * reader of a relation input declares it (insert/input.ts inputColumns, write/program/slot-carriers.ts), whichever of
- * its fields the keys read, and each arm's own FROM items, an input's arrays, the context's claims or a found key's
- * lookup, under an alias of the arm's.
+ * The reader of one statement's key sources: each input's placeholders allocated once, a member slot's over the fields
+ * `keyFields` names of it, every field the statement's keys read, and a relation parameter's or nested rows' over its whole
+ * heading, and each arm's own FROM items, an input's arrays, the context's claims or a found key's lookup, under an alias
+ * of the arm's. A member slot's facts are a set the host made, each array written by its field's name
+ * (codec/recordset.ts memberArray), and no borrow statement reads them through a carrier (write/program/slot-carriers.ts),
+ * so its arrays are the keys' fields alone: the slot's other columns, a bytes value's among them, travel once, in the
+ * statements that write them. A relation parameter's arrays are normalized over the heading its placeholders declare,
+ * and nested rows' parts index the layout the call sends them in, so each declares its whole heading.
  */
-const keyReader = (w: WriteContext, bindings: KeyBindings) => {
+const keyReader = (
+	w: WriteContext,
+	bindings: KeyBindings,
+	keyFields: ReadonlyMap<ParamId, ReadonlySet<string>>
+) => {
 	const cx = w.cx
 	const names = cx.names
 	const lookupOf = lookupIn(w)
@@ -220,8 +228,24 @@ const keyReader = (w: WriteContext, bindings: KeyBindings) => {
 					unchecked
 				)
 			switch (input.kind) {
-				case "slot":
-					return cx.member(parameter, input.relation, columns, "the borrow statement")
+				case "slot": {
+					const fields = defined(
+						keyFields.get(parameter),
+						`the fields the borrow statement reads of ${parameter}`
+					)
+					return cx.member(
+						parameter,
+						input.relation,
+						() =>
+							relationColumns(
+								heading.filter((c) => fields.has(c.name)),
+								() => cx.supply.column(origin),
+								(t) => cx.baseTypeRef(t),
+								unchecked
+							),
+						"the borrow statement"
+					)
+				}
 				case "relation":
 					return cx.params.relation(parameter, columns)
 				case "rows":
@@ -360,13 +384,53 @@ export const borrowStatements = (
 ): ReadonlyArray<WriteStatement<BorrowResult>> =>
 	borrowStages(borrows).map((stage) => buildBorrow(w, () => stageArms(w, bindings, stage)))
 
+/**
+ * The fields the keys of `stage` read of each relation input, by its ParamId: every input source of every key field of
+ * its sites, a found key's site's own in turn.
+ */
+const inputFields = (stage: ReadonlyArray<Borrow>): ReadonlyMap<ParamId, ReadonlySet<string>> => {
+	const read = new Map<ParamId, Set<string>>()
+	const visit = (fields: ReadonlyArray<KeyField>): void => {
+		for (const { source } of fields) {
+			switch (source.kind) {
+				case "input":
+					read.getOrInsertComputed(source.parameter, () => new Set()).add(source.field)
+					break
+				case "found":
+					visit(source.site.key)
+					break
+				case "param":
+				case "context":
+				case "constant":
+					break
+			}
+		}
+	}
+	for (const b of stage) {
+		for (const site of b.keys) {
+			switch (site.kind) {
+				case "bound":
+					visit(site.fields)
+					break
+				case "learned":
+				case "held":
+					visit(site.key)
+					break
+				case "delta":
+					break
+			}
+		}
+	}
+	return read
+}
+
 /** A stage's arms, lowered inside its statement: each series' lock, and each unit borrow's sites, one arm each. */
 const stageArms = (
 	w: WriteContext,
 	bindings: KeyBindings,
 	stage: NonEmptyReadonlyArray<Borrow>
 ): NonEmptyReadonlyArray<BorrowArm> => {
-	const reader = keyReader(w, bindings)
+	const reader = keyReader(w, bindings, inputFields(stage))
 	/** A borrow's arms: a series' lock's one, or one for each site of a unit's. */
 	const armsOf = (b: Borrow): ReadonlyArray<BorrowArm> => {
 		const exclusive = b.mode === "exclusive"

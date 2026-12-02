@@ -7,7 +7,12 @@
 import { Array as Arr, String as Str } from "effect"
 import { lexemesOf } from "#compiler/sql/lexer.ts"
 import type { Observed } from "#test/pg/plan-bounds/observed.ts"
-import { carriedWrite, strataWrite } from "#test/pg/plan-bounds/shapes.ts"
+import {
+	carriedWrite,
+	type ShapeSketch,
+	strataWrite,
+	wholeWrite
+} from "#test/pg/plan-bounds/shapes.ts"
 
 /** The strata a write orders: the one-stratum writes' one, the two-strata and carried writes' two. */
 const strataCount = (write: string): number =>
@@ -15,6 +20,13 @@ const strataCount = (write: string): number =>
 
 /** The bindings a write carries past its stratum: the carried write's `held`. */
 const carriedCount = (write: string): number => (write === carriedWrite ? 1 : 0)
+
+/**
+ * The borrow statements a write sends: one, its flight's borrows in one stage (write/borrow/plan.ts), since every write
+ * of the space writes a unit's rows at the keys its facts or parameters bind, and no site of it reads a row held under
+ * another borrow.
+ */
+const borrowCount = 1
 
 /** Whether a statement's text names a temporary object: `pg_temp`, or a session's own temporary schema, as a word or quoted. */
 const namesTemporary = (text: string): boolean =>
@@ -59,14 +71,19 @@ export const planOnce = (o: Observed): ReadonlyArray<string> =>
 
 /**
  * C6, statements per action: a call sends the statements its action's shape needs and no more: its Db's prologue (the
- * ledger's fence and the snapshot's guard), one statement per stratum its program orders, and one fill for each binding
- * it carries past its stratum, a read one statement in all. A stand-up is a session's, sent at its first call of a write
- * alone; a delta's bookkeeping and a judge run inside the statements and the COMMIT, never as statements of their own.
+ * ledger's fence and the snapshot's guard), a write's borrow statement, one statement per stratum its program orders,
+ * and one fill for each binding it carries past its stratum, a read one statement in all. A stand-up is a session's,
+ * sent at its first call of a write alone; a delta's bookkeeping and a judge run inside the statements and the COMMIT,
+ * never as statements of their own; and a borrow reads the facts' keys through arrays of its own, so no member's facts
+ * are staged for it (write/program/slot-carriers.ts).
  */
 export const statementsPerAction = (o: Observed): ReadonlyArray<string> =>
 	Arr.flatMap(o.calls, (call) => {
 		const bound =
-			2 + (call.kind === "read" ? 1 : strataCount(call.program) + carriedCount(call.program))
+			2 +
+			(call.kind === "read"
+				? 1
+				: borrowCount + strataCount(call.program) + carriedCount(call.program))
 		const sent = call.prologue + call.sent.length
 		return [
 			...(call.sent.length === call.stated
@@ -84,3 +101,29 @@ export const statementsPerAction = (o: Observed): ReadonlyArray<string> =>
 					])
 		]
 	})
+
+/** The distinct placeholders a statement's text names. */
+const placeholders = (text: string): number =>
+	new Set(Arr.flatMap(lexemesOf(text).lexemes, (l) => (l.kind === "param" ? [l.index] : []))).size
+
+/**
+ * C6's borrow, its keys' arrays alone: a write's borrow statement binds, of each member it writes, the arrays of the
+ * unit key fields its keys read, `doc` alone in the space, and the rank of its one lock kind, Doc's; never a member's
+ * other columns, which travel once, in the statements that write them (write/borrow/plan.ts keyReader). The one- and
+ * two-strata writes write every member from its slot and read no relation parameter, so their borrow statement binds a
+ * placeholder per member and one more.
+ */
+export const borrowArrays = (s: ShapeSketch, o: Observed): ReadonlyArray<string> =>
+	Arr.flatMap(o.calls, (call) =>
+		call.program === wholeWrite || call.program === strataWrite
+			? Arr.flatMap(call.sent, (sent) => {
+					const bound = s.members.length + 1
+					const named = placeholders(sent.text)
+					return Str.includes('"__borrow"(')(sent.text) && named > bound
+						? [
+								`${call.program}'s borrow statement binds ${named} placeholders, past its keys' ${bound}: ${Str.slice(0, 160)(sent.text)}`
+							]
+						: []
+				})
+			: []
+	)

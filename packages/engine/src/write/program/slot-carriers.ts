@@ -7,7 +7,9 @@
  * (D EXCEPT A, delete/exact.ts) and the insert writes them, so every added fact, a bytes column's whole values among
  * them, travels once per statement that reads it. The program knows, statement by statement, which slots each reads
  * (its member placeholders), so it decides which travel once: a slot read by two or more statements is
- * staged, and a slot read by one stays that statement's arrays.
+ * staged, and a slot read by one stays that statement's arrays. A borrow statement reads a slot's keys' fields alone,
+ * through arrays of its own (write/borrow/plan.ts keyReader), and is no reader here: it neither stages a slot nor reads
+ * a carrier, so a write that borrows at its facts' keys sends no fill it would not send without the borrow.
  *
  *   SELECT pg_catalog.set_config('grizzle.__carrier_<k>_c1', ...::text, true), ... FROM (SELECT "r1"."c1", "r1"."c2",
  *     ... FROM (SELECT pg_catalog.unnest($1::text[]) AS "c1", ...) AS "r1") AS "r2"(...)   (the carrier filled)
@@ -115,9 +117,9 @@ const sameHeading = (a: MemberParamSlot, b: MemberParamSlot): boolean =>
 	b.columns.every((c) => a.columns.some((k) => sameColumn(k, c)))
 
 /**
- * The slots the statements `placed` read, in the order the program first reads them, each with its first reader's
- * placeholder and the positions of the statements that read it. Every reader declares the slot's heading alike
- * (`sameHeading`), so one carrier holds what each reads.
+ * The slots the statements `placed` read, a borrow statement aside, in the order the program first reads them, each
+ * with its first reader's placeholder and the positions of the statements that read it. Every reader declares the
+ * slot's heading alike (`sameHeading`), so one carrier holds what each reads.
  */
 const slotReaders = (
 	placed: ReadonlyArray<PlacedStatement>
@@ -127,7 +129,7 @@ const slotReaders = (
 		{ readonly first: MemberParamSlot; readonly readers: Set<number> }
 	>()
 	for (const [position, p] of placed.entries()) {
-		if (p.kind !== "own") {
+		if (p.kind !== "own" || p.step.kind === "borrow") {
 			continue
 		}
 		for (const slot of p.spec.paramSlots) {
@@ -494,6 +496,9 @@ export const withStagedSlots = (
 	})
 	const moved = placed.map((p): PlacedStatement => {
 		if (p.kind !== "own") {
+			return { ...p, spec: Object.freeze({ ...p.spec, dependsOn: p.spec.dependsOn.map(move) }) }
+		}
+		if (p.step.kind === "borrow") {
 			return { ...p, spec: Object.freeze({ ...p.spec, dependsOn: p.spec.dependsOn.map(move) }) }
 		}
 		const own = restaged({ ast: p.ast, params: p.spec.paramSlots }, bySlot)

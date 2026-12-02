@@ -1,9 +1,11 @@
 /**
  * C6, statements per action bounded by its shape: a call sends its Db's prologue (the ledger's fence and the snapshot's
- * guard), one statement per stratum its program orders and one fill per binding it carries past its stratum, a read one
- * statement in all, and nothing else (wire-laws.ts statementsPerAction): no stand-up past a session's first call of a write,
- * no carrier emptying, no delta bookkeeping (edullm's start, 130 top-level statements against a shape of 18). The bound
- * is the shape's, computed from the program (wire-laws.ts strataCount, carriedCount), never measured.
+ * guard), a write's borrow statement, one statement per stratum its program orders and one fill per binding it carries
+ * past its stratum, a read one statement in all, and nothing else (wire-laws.ts statementsPerAction): no stand-up past a
+ * session's first call of a write, no carrier emptying, no delta bookkeeping (edullm's start, 130 top-level statements
+ * against a shape of 18), and no fill of a member's facts for its borrow alone, whose statement binds its keys' arrays
+ * and nothing more (wire-laws.ts borrowArrays). The bound is the shape's, computed from the program (wire-laws.ts
+ * borrowCount, strataCount, carriedCount), never measured.
  *
  * Oracle: the wire (test/support/wire-tap.ts), every statement a write's second call on its session executes.
  *
@@ -16,7 +18,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Formatter, Option } from "effect"
 import { type BoundFeature, boundCase } from "#test/pg/plan-bounds/observed.ts"
 import { type ShapeSketch, shapeGen } from "#test/pg/plan-bounds/shapes.ts"
-import { statementsPerAction } from "#test/pg/plan-bounds/wire-laws.ts"
+import { borrowArrays, statementsPerAction } from "#test/pg/plan-bounds/wire-laws.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /**
@@ -73,7 +75,7 @@ export const aCallSendsItsPrologueAStatementPerStratumAndAFillPerCarriedBinding 
 						boundCase(
 							s,
 							c.note,
-							(_, o) => statementsPerAction(o),
+							(shape, o) => [...statementsPerAction(o), ...borrowArrays(shape, o)],
 							"each call sends what its shape needs"
 						)
 					),
@@ -92,6 +94,18 @@ export const aCallSendsItsPrologueAStatementPerStratumAndAFillPerCarriedBinding 
 				replacement:
 					'\t\t\tcompiled.readBacks.filter((read) => read.carried.kind === "sent").length +\n\t\t\t1,\n',
 				why: "The compiler states one statement more than a call sends: every write's stated count is off its wire."
+			},
+			{
+				file: "packages/engine/src/write/borrow/plan.ts",
+				original: "\t\t\t\t\t\t\t\theading.filter((c) => fields.has(c.name)),\n",
+				replacement: "\t\t\t\t\t\t\t\theading,\n",
+				why: "A borrow statement binds a member's whole heading, as its writes read it: every value column of the facts it borrows at travels twice, in the borrow and in the write, past its keys' placeholders."
+			},
+			{
+				file: "packages/engine/src/write/program/slot-carriers.ts",
+				original: '\t\tif (p.kind !== "own" || p.step.kind === "borrow") {\n\t\t\tcontinue\n',
+				replacement: '\t\tif (p.kind !== "own") {\n\t\t\tcontinue\n',
+				why: "A borrow statement is a reader of the slots whose keys it borrows at: the one-stratum write's one member's facts, read by its borrow and its write, are staged into a carrier its flight fills first, a statement past its shape's."
 			}
 		]
 	}

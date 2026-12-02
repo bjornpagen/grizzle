@@ -256,7 +256,7 @@ export const contentRead = "readSightings"
  * document before the call, which the second stratum reads past the first's writes, so the installation carries it
  * (docs/reads-and-writes.md "Writes").
  */
-const wholeWrite = "writeWhole"
+export const wholeWrite = "writeWhole"
 export const strataWrite = "writeStrata"
 export const carriedWrite = "writeCarried"
 export const publishWrite = "writePublish"
