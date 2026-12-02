@@ -5,12 +5,13 @@
  * into one ChangeSet with one read-back `standing`, and its rows are the state after the whole ChangeSet, every stratum
  * of either and of a third sequenced after them, never the state after the stratum of the ChangeSet that declared it.
  *
- * Schema: Item(id, n) keyed by id, mutable inside the unit of its id. Stored: Item 1 | 10 and 2 | 20.
+ * Schema: Item(list, id, n) keyed by (list, id), mutable inside the unit of its list; every fact is list 1's, the call's
+ * list. Stored: Item 1 | 10 and 2 | 20.
  *
  * The box, exhausted: an insert's ChangeSet and a delete's, each reading standing, sequenced either way, unioned in one
  * stratum, or sequenced with a third ChangeSet after them that puts Item 3 | 33 and reads nothing; the insert's fact a
  * fresh one, 3 | 30, or the stored 1 | 10 again; the delete's a stored fact, 2 | 20, or the insert's; standing every
- * fact of Item, or every fact of a relation parameter the combined ChangeSet binds once to a query of Item's facts, as
+ * fact of the call's list, or every fact of a relation parameter the combined ChangeSet binds once to a query of them, as
  * qti-pie's standing reads the sittings metis binds on its whole call. Each case installs the schema on a clone of its
  * own, stores the state and applies the ChangeSet once.
  *
@@ -44,6 +45,7 @@ import {
 	changeOf,
 	factText,
 	Item,
+	list,
 	mergedReadGen,
 	modelOf,
 	type Situation,
@@ -87,8 +89,8 @@ export const twoReadBacksOfOneNameOverOneQueryAreOneReadAfterTheWholeChangeSetIt
 							const names = namesOf(fx.installed)
 							const column = (field: string) => quoteIdent(names.columnIdent(Item, field))
 							yield* owner(
-								`INSERT INTO ${names.table(Item)} (${column("id")}, ${column("n")}) VALUES ${Arr.join(
-									Arr.map(stored, (f) => `(${f.id}, ${f.n})`),
+								`INSERT INTO ${names.table(Item)} (${column("list")}, ${column("id")}, ${column("n")}) VALUES ${Arr.join(
+									Arr.map(stored, (f) => `(${list}, ${f.id}, ${f.n})`),
 									", "
 								)}`
 							)
@@ -103,7 +105,7 @@ export const twoReadBacksOfOneNameOverOneQueryAreOneReadAfterTheWholeChangeSetIt
 							)
 							const db = yield* openFull(fx, S)
 							const observed = yield* observedChange(db, change, attemptLabel, { kind: "none" })
-							const applied = yield* observed.apply({})
+							const applied = yield* observed.apply({ list })
 							const outcome = applied.value
 							const model = modelOf(c)
 							const storedFacts = Arr.map(stored, factText)

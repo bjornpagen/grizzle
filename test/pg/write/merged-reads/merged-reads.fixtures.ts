@@ -8,15 +8,22 @@ import { type QueryValue, queryOver, varsOver } from "#compiler/query/build/quer
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { changeSetOver as ChangeSet, type ChangeSetValue } from "#compiler/write/changeset/value.ts"
 
-/** An item and its count, keyed by its id. */
-export const Item = relation("Item", { id: int4, n: int4 }, ["id"])
+/** An item of a list and its count, keyed by its list first, so a list's items lie in its unit. */
+export const Item = relation("Item", { list: int4, id: int4, n: int4 }, ["list", "id"])
 
+/**
+ * Each list one unit: a read-back of a list's every item, at the call's list, binds the unit's key, as a write under
+ * READ COMMITTED reads only rows it holds.
+ */
 export const build = (name: string) =>
-	schema(name, [Item], [mutable(Item), unit("Row", { id: int4 })])
+	schema(name, [Item], [mutable(Item), unit("List", { list: int4 })])
+
+/** The one list every case writes and reads back, the call's `list`. */
+export const list = 1
 
 export type Schema = ReturnType<typeof build>
 
-/** A fact of Item. */
+/** A fact of Item, in the case's list. */
 export interface Fact {
 	readonly id: number
 	readonly n: number
@@ -94,11 +101,17 @@ const insertedOf = (c: MergedRead): Fact =>
 const deletedOf = (c: MergedRead): Fact =>
 	c.deleted === "a stored fact" ? { id: 2, n: 20 } : insertedOf(c)
 
-/** Item's facts, as `standing` reads them, or as the query a bound standing's relation parameter is bound to. */
+/**
+ * The facts of the call's list, as `standing` reads them, or as the query a bound standing's relation parameter is
+ * bound to.
+ */
 const itemsOf = (s: Schema): QueryValue =>
 	queryOver(s).rule((r: RuleValue) => {
-		const { id, n } = varsOver(Item, "item")
-		return r.match(Item, { id, n }).find({ id, n })
+		const { list, id, n } = varsOver(Item, "item")
+		return r
+			.match(Item, { list, id, n })
+			.where(r.eq(list, r.param("list", int4)))
+			.find({ id, n })
 	})
 
 /** The facts of the relation parameter `rows`, of Item's heading. */
@@ -114,10 +127,10 @@ const rowsOf = (s: Schema): QueryValue =>
 const combinedOf = (s: Schema, c: MergedRead): ChangeSetValue => {
 	const standing = c.standing === "the state" ? itemsOf(s) : rowsOf(s)
 	const insert = ChangeSet.empty(s)
-		.insert(Item, [insertedOf(c)])
+		.insert(Item, [{ list, ...insertedOf(c) }])
 		.read("standing", () => standing)
 	const remove = ChangeSet.empty(s)
-		.delete(Item, [deletedOf(c)])
+		.delete(Item, [{ list, ...deletedOf(c) }])
 		.read("standing", () => standing)
 	switch (c.composition) {
 		case "insert, then delete":
@@ -129,7 +142,7 @@ const combinedOf = (s: Schema, c: MergedRead): ChangeSetValue => {
 		case "then a put":
 			return ChangeSet.sequence(
 				ChangeSet.sequence(insert, remove),
-				ChangeSet.empty(s).put(Item, [putFact])
+				ChangeSet.empty(s).put(Item, [{ list, ...putFact }])
 			)
 	}
 }
