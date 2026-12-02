@@ -560,7 +560,9 @@ back as PostgreSQL's scanner reads it: whitespace, comments and the case of unqu
   `.ts` specifiers, for the declaration's import of the configuration, and leaves the migrations directory's
   JavaScript out of its `include` where it sets `allowJs`. `check` holds both to the ones generate writes, byte for
   byte: the login's served module differs from the one generate writes beside its served file (an edited or
-  ungenerated module); run grizzle generate, which writes the served module again; never edit it by hand.
+  ungenerated module); run grizzle generate, which writes the served module again; never edit it by hand. The
+  login's served module's declaration differs from the one generate writes beside it (an edited or ungenerated
+  declaration); run grizzle generate, which writes the declaration again; never edit it by hand.
 - `openapi/<login>.json`: a login's OpenAPI 3.2 document, read off its served file alone: one
   `POST /<login>/<role>/<program>` per program of each role, its request body the program's `{ params, facts }`
   (a paged program's `{ params, facts, window }`), its answer a `text/event-stream` of the program's events, and the
@@ -628,6 +630,9 @@ schema or workload that does not compile) are `check`'s alone.
 | the login's served module differs from the one generate writes beside its served file (an edited or ungenerated module) | run grizzle generate, which writes the served module again; never edit it by hand |
 | the login has no served module beside its served file (an ungenerated change) | run grizzle generate, which writes the served module |
 | the served module is of a login the configuration does not list over the schema | run grizzle generate, which removes the served module |
+| the login's served module's declaration differs from the one generate writes beside it (an edited or ungenerated declaration) | run grizzle generate, which writes the declaration again; never edit it by hand |
+| the login has no declaration beside its served module (an ungenerated change) | run grizzle generate, which writes the declaration |
+| the declaration is of a login the configuration does not list over the schema | run grizzle generate, which removes the declaration |
 | the schema or a login's workload does not compile | fix the schema or workload it names, then run grizzle generate |
 | grizzle mints no ids (a `serial` or `uuidv7` field) | key the relation by what identifies its fact: its parent's key and its own name or place, `sha256` of its content, a published name and version, or an outside system's id under a domain of its own (docs/schema.md "Identity: natural keys") |
 | a variant's arms changed otherwise than in place: an arm of a code past every arm's (appended to its roster or taken into its subset), an arm of no field taken in or left out, or a field appended to the arm of its greatest code migrate in place; an arm with fields left out of the subset or taken in below an arm's code, and a field removed, retyped or added to another arm, rewrite every stored value: a custom migration | write a custom migration (`generate --custom`) that converts the stored values, or append the change as a new arm |
