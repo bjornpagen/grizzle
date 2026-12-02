@@ -1643,7 +1643,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 					continue
 				}
 				for (const site of kept.sites) {
-					take(kept.owner.unit, "exclusive", site)
+					take(unitKey(kept.owner).lock, "exclusive", site)
 				}
 				continue
 			}
