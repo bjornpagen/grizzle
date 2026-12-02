@@ -446,7 +446,7 @@ export interface ChangeRefused {
 /**
  * One role of `login` before its change members compile: the role parsed, its owned role as the installation named it,
  * its artifacts over its login's, and each ChangeSet of the login's workloads that runs on it, its variants over its
- * fill contexts prepared once (`prepare`, PreparedVariants) and compiled from them (`compile`).
+ * fill contexts prepared where its member's compile begins (`prepare`, PreparedMember) and compiled from them.
  */
 interface RoleBase<S extends ParamSource> {
 	readonly input: ParsedRole
@@ -454,9 +454,17 @@ interface RoleBase<S extends ParamSource> {
 	readonly artifacts: SchemaArtifacts<S>
 	readonly programs: ReadonlyArray<{
 		readonly name: string
-		readonly prepare: () => Result.Result<void, CompileError>
-		readonly compile: (locks: LockPlan) => Result.Result<CompiledVariants<S>, CompileError>
+		readonly prepare: () => Result.Result<PreparedMember<S>, CompileError>
 	}>
+}
+
+/**
+ * A ChangeSet of a role prepared, its variants each prepared (PreparedVariants), and what compiles them
+ * (`variantsCompiled`). Its member's compile holds it, the only thing that does, so each prepared write lives from its
+ * preparation to its member's compile and no longer: a role's compile holds one member's at a time.
+ */
+interface PreparedMember<S extends ParamSource> {
+	readonly compile: (locks: LockPlan) => Result.Result<CompiledVariants<S>, CompileError>
 }
 
 /** One role of `login` before its change members compile (RoleBase). */
@@ -498,23 +506,24 @@ const roleBase = <S extends ParamSource>(
 				clock: program.clock,
 				source: login.clock
 			})
-			const variants = once(() =>
-				preparedVariants(
-					role,
-					artifacts.value,
-					program.value,
-					program.clock,
-					login.clock,
-					fillContexts(owned.writes, program.desc.changeSet),
-					[],
-					planned === undefined ? compiledFrontend : { kind: "planned", frontend: planned }
-				)
-			)
 			return [
 				{
 					name: program.name,
-					prepare: () => variantsPrepared(variants()),
-					compile: (locks: LockPlan) => variantsCompiled(variants(), locks)
+					prepare: () => {
+						const variants = preparedVariants(
+							role,
+							artifacts.value,
+							program.value,
+							program.clock,
+							login.clock,
+							fillContexts(owned.writes, program.desc.changeSet),
+							[],
+							planned === undefined ? compiledFrontend : { kind: "planned", frontend: planned }
+						)
+						return Result.map(variantsPrepared(variants), (): PreparedMember<S> => ({
+							compile: (locks) => variantsCompiled(variants, locks)
+						}))
+					}
 				}
 			]
 		})
@@ -526,7 +535,7 @@ const roleBase = <S extends ParamSource>(
  * (`changeSet`), each member's flight proved and borrowed over `installation` (write/program/compile.ts LockPlan), its
  * facts read back by the role's names (program/isolation/member-facts.ts compiledFacts), or the first that refuses; each
  * entry kept as `keep` makes it in its member's phase, so a member's compile holds only what `keep` keeps of it past the
- * next member's.
+ * next member's, and its prepared write (PreparedMember) dies with its compile.
  */
 const membersOf = <S extends ParamSource, E>(
 	name: string,
@@ -552,7 +561,7 @@ const membersOf = <S extends ParamSource, E>(
 			facts: (artifact) => compiledFacts(program.name, artifact, names.value)
 		}
 		const variants = phased(phases, { name: "changeSet", of: [name, program.name] }, () =>
-			Result.map(program.compile(locks), (compiled) => variantsMap(compiled, keep))
+			Result.map(prepared.value.compile(locks), (compiled) => variantsMap(compiled, keep))
 		)
 		if (!variants.ok) {
 			return Result.err({ role: name, program: program.name, error: variants.error })
