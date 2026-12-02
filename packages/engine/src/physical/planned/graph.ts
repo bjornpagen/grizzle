@@ -20,14 +20,17 @@
  * - **A referential action's query** is its foreign key's kind of query and the two sides it reads (REL_19_0
  *   src/backend/utils/adt/ri_triggers.c, each query's text built from them alone).
  *
- * What a body plans is what it can run: a trigger function's body for the event that fires it, an IF on TG_OP decided by
- * the event (`decided`), every other branch whole, a RAISE's options among them, since a refusal plans them as it runs.
- * A PL/pgSQL RETURN of one variable plans nothing (pl_gram.y make_return_stmt `retvarno`). An SQL function's or an SQL
- * constant's body plans nothing pg_stat_statements records: PostgreSQL inlines it, or runs its stored query, which is
- * parsed with no query id (plancache.c CreateCachedPlanForQuery over `prosqlbody`, parsenodes.h Query `queryId`
- * read_as(0)). A foreign key's check of an inserted or updated row probes the referenced index and plans no query
- * (ri_triggers.c ri_FastPathCheck), but for a PERIOD key's; a NO ACTION check of a removed or re-keyed referenced row
- * plans two, ri_Check_Pk_Match's and its own, a PERIOD key's one.
+ * What a body plans is what it can run: a trigger function's body for the event that fires it, an IF on TG_OP decided
+ * by the event (`decided`), every other branch whole, a RAISE's options among them, since a refusal plans them as it
+ * runs. A body is outlined once (`outlineOf`), each of its queries made canonical once and identified once on each
+ * relation it reads a row of, once where it reads none, so each event a trigger of it fires for chooses what it meets
+ * of the outline (`walkOutline`) and writes no query again. A PL/pgSQL RETURN of one variable plans nothing (pl_gram.y
+ * make_return_stmt `retvarno`). An SQL function's or an SQL constant's body plans nothing pg_stat_statements records:
+ * PostgreSQL inlines it, or runs its stored query, which is parsed with no query id (plancache.c
+ * CreateCachedPlanForQuery over `prosqlbody`, parsenodes.h Query `queryId` read_as(0)). A foreign key's check of an
+ * inserted or updated row probes the referenced index and plans no query (ri_triggers.c ri_FastPathCheck), but for a
+ * PERIOD key's; a NO ACTION check of a removed or re-keyed referenced row plans two, ri_Check_Pk_Match's and its own, a
+ * PERIOD key's one.
  */
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { nominal } from "#compiler/core/brand.ts"
@@ -300,151 +303,272 @@ interface Walked {
 const identityOf = (parts: ReadonlyArray<unknown>): string => sha256Hex(canonicalTextOf(parts))
 
 /**
- * The walk of PL/pgSQL function `fn`'s printed body as a trigger fired by `event` on `table` runs it, or as a call runs
- * it where `event` is none (see the header).
+ * A query a PL/pgSQL body plans, made canonical once (`canonicalPiece`): the parts of its identity but the relation of
+ * a trigger its body runs for, whether it reads a row of that relation, and its identity on each relation, each written
+ * once, one on every relation where it reads no row.
  */
-const walkBody = (
-	fn: PlFunction,
-	event: PlannedEventKind | undefined,
-	table: string | undefined
-): Walked => {
+class BodyQuery {
+	readonly #parts: ReadonlyArray<unknown>
+	readonly #value: unknown
+	readonly #row: boolean
+	readonly #identities = new Map<string | undefined, string>()
+
+	constructor(parts: ReadonlyArray<unknown>, value: unknown, row: boolean) {
+		this.#parts = parts
+		this.#value = value
+		this.#row = row
+	}
+
+	/** Its identity where a trigger on `table` runs its body, or a call runs it where `table` is none (see the header). */
+	identity(table: string | undefined): string {
+		const on = this.#row ? table : undefined
+		const known = this.#identities.get(on)
+		if (known !== undefined) {
+			return known
+		}
+		const made = identityOf([
+			...this.#parts,
+			...(on === undefined ? [] : [["row", on]]),
+			this.#value
+		])
+		this.#identities.set(on, made)
+		return made
+	}
+}
+
+/** A run of a body's statements no IF parts: the queries they plan, their RAISEs' by RAISE, and what they reach. */
+interface Run {
+	readonly kind: "run"
+	readonly queries: ReadonlyArray<BodyQuery>
+	readonly raises: ReadonlyArray<ReadonlyArray<BodyQuery>>
+	readonly reach: Reach
+}
+
+/** An IF of a body: each branch's condition, its test (the run of the condition's query) and its body; its ELSE. */
+interface Branching {
+	readonly kind: "if"
+	readonly branches: ReadonlyArray<{
+		readonly condition: Expr
+		readonly test: Run
+		readonly body: Outline
+	}>
+	readonly else: Outline
+}
+
+/**
+ * A PL/pgSQL body as its walks meet it (`outlineOf`): its runs and its IFs in its order, so the walk of each event a
+ * trigger of it fires for chooses the runs it meets (`walkOutline`), every query of them canonical already.
+ */
+type Outline = ReadonlyArray<Run | Branching>
+
+/**
+ * The outline of PL/pgSQL function `fn`'s printed body (`Outline`): every query it may plan (see the header), each made
+ * canonical once, a CASE's numbered by its place among the body's CASEs, as PostgreSQL numbers the variable it holds
+ * the operand in, in the order it parses the body (pl_gram.y make_case `__Case__Variable_%d__`), whatever event a
+ * trigger runs the body for.
+ */
+const outlineOf = (fn: PlFunction): Outline => {
 	const printed = printedFunction(fn)
 	const frame = [
 		printed.returns === "trigger",
 		printed.params.map((p) => p.type),
 		printed.body.declare.map((d) => [d.name, d.type])
 	]
-	const identities: Array<string> = []
-	const raises: Array<ReadonlyArray<string>> = []
-	const reach = new ReachOf()
 	let cases = 0
-	/** One query the body plans: its kind and its piece, canonical, under the frame it reads. */
-	const identityAt = (
+	/** One query the body plans: its kind and its piece, canonical, under the frame where it reads a variable. */
+	const bodyQuery = (
 		kind: string,
 		piece: (t: Transform, named: (alias: string) => boolean) => unknown,
 		variable: boolean
-	): string => {
+	): BodyQuery => {
 		const { value, reads } = canonicalPiece(piece)
-		return identityOf([
-			"plpgsql",
-			kind,
-			...(variable || reads.variable ? [["frame", frame]] : []),
-			...(reads.row && table !== undefined ? [["row", table]] : []),
-			value
-		])
+		return new BodyQuery(
+			["plpgsql", kind, ...(variable || reads.variable ? [["frame", frame]] : [])],
+			value,
+			reads.row
+		)
 	}
-	/** One query the body plans, its piece's identity (`identityAt`), under the frame where the piece reads a variable. */
-	const query = (
-		kind: string,
-		piece: (t: Transform, named: (alias: string) => boolean) => unknown
-	): void => {
-		identities.push(identityAt(kind, piece, false))
-	}
-	/**
-	 * One query PL/pgSQL builds over a variable of its own, under the frame whatever its piece reads: an assignment's, to
-	 * its target's type; FOUND's test; a CASE's test of its hidden operand.
-	 */
-	const ownQuery = (
-		kind: string,
-		piece: (t: Transform, named: (alias: string) => boolean) => unknown
-	): void => {
-		identities.push(identityAt(kind, piece, true))
-	}
-	const statements = (list: ReadonlyArray<PlStatement>): void => {
-		for (const s of list) {
-			statement(s)
+	/** The outline of statements `list`: each of its IFs, and each run of the statements between them. */
+	const outline = (list: ReadonlyArray<PlStatement>): Outline => {
+		const steps: Array<Run | Branching> = []
+		let queries: Array<BodyQuery> = []
+		let raises: Array<ReadonlyArray<BodyQuery>> = []
+		let reach = new ReachOf()
+		/** The run of the statements met since the last IF, ended. */
+		const ended = (): void => {
+			steps.push({ kind: "run", queries, raises, reach: reach.reach() })
+			queries = []
+			raises = []
+			reach = new ReachOf()
 		}
-	}
-	const statement = (s: PlStatement): void => {
-		switch (s.kind) {
-			case "if": {
-				for (const branch of s.branches) {
-					query("expr", (t) => t.expr(branch.condition))
-					reach.expr(branch.condition)
-					const holds = decided(branch.condition, event)
-					if (holds !== false) {
-						statements(branch.body)
-					}
-					if (holds === true) {
-						return
-					}
-				}
-				return statements(s.else)
+		/** One query the body plans, under the frame where its piece reads a variable. */
+		const query = (
+			kind: string,
+			piece: (t: Transform, named: (alias: string) => boolean) => unknown
+		): void => {
+			queries.push(bodyQuery(kind, piece, false))
+		}
+		/**
+		 * One query PL/pgSQL builds over a variable of its own, under the frame whatever its piece reads: an assignment's,
+		 * to its target's type; FOUND's test; a CASE's test of its hidden operand.
+		 */
+		const ownQuery = (
+			kind: string,
+			piece: (t: Transform, named: (alias: string) => boolean) => unknown
+		): void => {
+			queries.push(bodyQuery(kind, piece, true))
+		}
+		const statements = (each: ReadonlyArray<PlStatement>): void => {
+			for (const s of each) {
+				statement(s)
 			}
-			case "assign":
-				ownQuery(`assign ${s.target}`, (t) => t.expr(s.value))
-				reach.expr(s.value)
-				return
-			case "return":
-				if (s.value.kind !== "plVar" && s.value.kind !== "plSpecial") {
-					query("expr", (t) => t.expr(s.value))
+		}
+		const statement = (s: PlStatement): void => {
+			switch (s.kind) {
+				case "if":
+					ended()
+					steps.push({
+						kind: "if",
+						branches: s.branches.map((branch) => ({
+							condition: branch.condition,
+							test: {
+								kind: "run",
+								queries: [bodyQuery("expr", (t) => t.expr(branch.condition), false)],
+								raises: [],
+								reach: new ReachOf().expr(branch.condition).reach()
+							},
+							body: outline(branch.body)
+						})),
+						else: outline(s.else)
+					})
+					return
+				case "assign":
+					ownQuery(`assign ${s.target}`, (t) => t.expr(s.value))
 					reach.expr(s.value)
-				}
-				return
-			case "forQuery":
-				query("select", (t) => t.setQuery(s.query))
-				reach.setQuery(s.query)
-				return statements(s.body)
-			case "perform":
-				query("perform", (t) => t.performQuery(s.query))
-				reach.perform(s.query)
-				return
-			case "modify":
-				query("dml", (t, named) => unnamedTarget(t.modified(s.statement), named))
-				reach.dml(s.statement)
-				return
-			case "returnQuery":
-				query("select", (t) => t.select(s.query))
-				reach.query(s.query)
-				return
-			case "whenFound":
-				query("found probe", (t) => t.select(s.query))
-				reach.query(s.query)
-				ownQuery("found", () => "FOUND")
-				return statements(s.body)
-			case "wholeReads":
-				return statements(s.body)
-			case "case": {
-				const at = cases
-				cases += 1
-				query("expr", (t) => t.expr(s.operand))
-				reach.expr(s.operand)
-				for (const when of s.whens) {
-					ownQuery(`case ${String(at)} when`, (t) => [
-						t.expr(s.operand),
-						when.values.map((v) => t.expr(v))
-					])
-					for (const v of when.values) {
-						reach.expr(v)
+					return
+				case "return":
+					if (s.value.kind !== "plVar" && s.value.kind !== "plSpecial") {
+						query("expr", (t) => t.expr(s.value))
+						reach.expr(s.value)
 					}
-					statements(when.body)
+					return
+				case "forQuery":
+					query("select", (t) => t.setQuery(s.query))
+					reach.setQuery(s.query)
+					return statements(s.body)
+				case "perform":
+					query("perform", (t) => t.performQuery(s.query))
+					reach.perform(s.query)
+					return
+				case "modify":
+					query("dml", (t, named) => unnamedTarget(t.modified(s.statement), named))
+					reach.dml(s.statement)
+					return
+				case "returnQuery":
+					query("select", (t) => t.select(s.query))
+					reach.query(s.query)
+					return
+				case "whenFound":
+					query("found probe", (t) => t.select(s.query))
+					reach.query(s.query)
+					ownQuery("found", () => "FOUND")
+					return statements(s.body)
+				case "wholeReads":
+					return statements(s.body)
+				case "case": {
+					const at = cases
+					cases += 1
+					query("expr", (t) => t.expr(s.operand))
+					reach.expr(s.operand)
+					for (const when of s.whens) {
+						ownQuery(`case ${String(at)} when`, (t) => [
+							t.expr(s.operand),
+							when.values.map((v) => t.expr(v))
+						])
+						for (const v of when.values) {
+							reach.expr(v)
+						}
+						statements(when.body)
+					}
+					return
 				}
-				return
+				case "raise":
+					raises.push(
+						s.using.map((option) => bodyQuery("expr", (t) => t.expr(option.value), false))
+					)
+					for (const option of s.using) {
+						reach.expr(option.value)
+					}
+					return
+				case "into": {
+					const into = s.statement
+					if (into.kind === "select") {
+						query("select into", (t) => t.select(into))
+						reach.query(into)
+					} else {
+						query("dml into", (t, named) => unnamedTarget(t.modified(into), named))
+						reach.dml(into)
+					}
+					return
+				}
 			}
-			case "raise": {
-				const options: Array<string> = []
-				for (const option of s.using) {
-					options.push(identityAt("expr", (t) => t.expr(option.value), false))
-					reach.expr(option.value)
-				}
-				raises.push(options)
-				return
-			}
-			case "into": {
-				const into = s.statement
-				if (into.kind === "select") {
-					query("select into", (t) => t.select(into))
-					reach.query(into)
-				} else {
-					query("dml into", (t, named) => unnamedTarget(t.modified(into), named))
-					reach.dml(into)
-				}
-				return
+		}
+		statements(list)
+		ended()
+		return steps
+	}
+	return outline(printed.body.body)
+}
+
+/** What every one of `reaches` reaches, at once. */
+const joined = (reaches: ReadonlyArray<Reach>): Reach => ({
+	calls: new Set(reaches.flatMap((r) => [...r.calls])),
+	relations: new Set(reaches.flatMap((r) => [...r.relations])),
+	types: new Set(reaches.flatMap((r) => [...r.types])),
+	writes: reaches.flatMap((r) => r.writes)
+})
+
+/**
+ * The walk of an outlined body as a trigger fired by `event` on `table` runs it, or as a call runs it where `event` is
+ * none (see the header): every run it meets, an IF's branches tested in turn, the body of each the event does not
+ * decide against, until one the event decides holds, and its ELSE where none does.
+ */
+const walkOutline = (
+	outline: Outline,
+	event: PlannedEventKind | undefined,
+	table: string | undefined
+): Walked => {
+	const met: Array<Run> = []
+	const walk = (steps: Outline): void => {
+		for (const step of steps) {
+			if (step.kind === "run") {
+				met.push(step)
+			} else {
+				branching(step)
 			}
 		}
 	}
-	statements(printed.body.body)
-	return { identities, raises, reach: reach.reach() }
+	const branching = (step: Branching): void => {
+		for (const branch of step.branches) {
+			met.push(branch.test)
+			const holds = decided(branch.condition, event)
+			if (holds !== false) {
+				walk(branch.body)
+			}
+			if (holds === true) {
+				return
+			}
+		}
+		walk(step.else)
+	}
+	walk(outline)
+	return {
+		identities: met.flatMap((run) => run.queries.map((q) => q.identity(table))),
+		raises: met.flatMap((run) =>
+			run.raises.map((options) => options.map((q) => q.identity(table)))
+		),
+		reach: joined(met.map((run) => run.reach))
+	}
 }
 
 /**
@@ -778,12 +902,12 @@ export const plannedGraph = (statements: ReadonlyArray<SqlStatement>): PlannedGr
 		string,
 		{ readonly kind: "definer" | "invoker"; readonly walked: Walked }
 	>()
+	const outlines = new Map<string, Outline>()
 	for (const [name, fn] of indexed.plFunctions) {
+		const outline = outlineOf(fn)
+		outlines.set(name, outline)
 		if (fn.returns !== "trigger") {
-			functions.set(name, {
-				kind: "definer",
-				walked: walkBody(fn, undefined, undefined)
-			})
+			functions.set(name, { kind: "definer", walked: walkOutline(outline, undefined, undefined) })
 		}
 	}
 	for (const [name, reach] of indexed.sqlFunctions) {
@@ -802,8 +926,8 @@ export const plannedGraph = (statements: ReadonlyArray<SqlStatement>): PlannedGr
 		}
 	}
 	const walkedTrigger = (shape: TriggerShape): void => {
-		const fn = indexed.plFunctions.get(printObjectName(shape.function))
-		if (fn === undefined) {
+		const outline = outlines.get(printObjectName(shape.function))
+		if (outline === undefined) {
 			return
 		}
 		for (const { event, columns } of shape.events) {
@@ -811,7 +935,7 @@ export const plannedGraph = (statements: ReadonlyArray<SqlStatement>): PlannedGr
 				event,
 				columns: assignedThrough(indexed.tables.get(shape.table), columns),
 				fires: firesOf(shape.kind),
-				walked: walkBody(fn, event, shape.table)
+				walked: walkOutline(outline, event, shape.table)
 			})
 		}
 	}
