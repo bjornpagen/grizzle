@@ -12,6 +12,7 @@ import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { relation, schema, unit } from "#compiler/public/schema.ts"
+import { str } from "#compiler/public/text.ts"
 import type {
 	Expr,
 	FromItem,
@@ -31,16 +32,19 @@ import { succeeded } from "#test/support/assert.ts"
 import { writeOver, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { checking } from "#test/support/policy.ts"
 
+/** A child, a refined text as a learner's key is (edullm's learner). */
+const Child = str.bytes(69, str.regex("^.+$", "su"))
+
 /** A child's unit; each relation keyed by its child first sits in it, a stage's plan outside every unit. */
-const Learner = unit("Learner", { child: int4 })
-const Session = relation("Session", { child: int4, stage: int4 }, ["child", "stage"])
+const Learner = unit("Learner", { child: Child })
+const Session = relation("Session", { child: Child, stage: int4 }, ["child", "stage"])
 const Plan = relation("Plan", { stage: int4, path: int4 }, ["stage", "path"])
-const Visit = relation("Visit", { child: int4, stage: int4, path: int4 }, [
+const Visit = relation("Visit", { child: Child, stage: int4, path: int4 }, [
 	"child",
 	"stage",
 	"path"
 ])
-const Mark = relation("Mark", { child: int4, stage: int4, path: int4, n: int4 }, [
+const Mark = relation("Mark", { child: Child, stage: int4, path: int4, n: int4 }, [
 	"child",
 	"stage",
 	"path",
@@ -62,6 +66,9 @@ const unitTables: ReadonlySet<string> = new Set(["session", "visit", "mark"])
  * - `negated`: an insert of the projected rows where Visit holds none, Visit read under NOT EXISTS at their columns;
  * - `shared`: an insert of Mark from two rules, each reading one query of every visit at the child, a node both read;
  * - `unioned`: a read-back of Visit at the rows of a union both arms of which project the parameter;
+ * - `held`: the shared query of every visit read at the child by one rule filtering it at the parameter and by another
+ *   joining it to the child's sessions, a query that holds its child at the parameter by its filter and so at the
+ *   child's own refined text, where the filter spells it as plain text;
  * - `ranked`: a read-back of each projected row's last visit, a take correlated with the row;
  * - `delta`: a read-back of the marks at the visits the change added, read through delta.added.
  */
@@ -71,6 +78,7 @@ export type Program =
 	| "negated"
 	| "shared"
 	| "unioned"
+	| "held"
 	| "ranked"
 	| "delta"
 
@@ -80,13 +88,14 @@ export const programGen: Gen<Program> = element<Program>([
 	"negated",
 	"shared",
 	"unioned",
+	"held",
 	"ranked",
 	"delta"
 ])
 
 /** The child's stages' paths, the parameter projected as the child. */
 const due = query(Ledger).rule((r) => {
-	const child = r.param("child", int4)
+	const child = r.param("child", Child)
 	const { stage } = v(l.Session, "s")
 	const { path } = v(l.Plan, "p")
 	return r
@@ -98,12 +107,12 @@ const due = query(Ledger).rule((r) => {
 /** The rows of `due` and of the child's sessions' first paths, each arm projecting the parameter as the child. */
 const either = query(Ledger)
 	.rule((r) => {
-		const d = due.bind({ child: r.param("child", int4) })
+		const d = due.bind({ child: r.param("child", Child) })
 		const { child, stage, path } = v(d, "d")
 		return r.match(d, { child, stage, path }).find({ child, stage, path })
 	})
 	.rule((r) => {
-		const child = r.param("child", int4)
+		const child = r.param("child", Child)
 		const { stage } = v(l.Session, "s")
 		return r.match(l.Session, { child, stage }).find({ child, stage, path: stage })
 	})
@@ -111,7 +120,7 @@ const either = query(Ledger)
 /** A child's last visit at a stage: the take of one of its visits there, the last path first. */
 const lastVisit = query(Ledger)
 	.rule((r) => {
-		const child = r.param("child", int4)
+		const child = r.param("child", Child)
 		const stage = r.param("stage", int4)
 		const { path } = v(l.Visit, "x")
 		return r.match(l.Visit, { child, stage, path }).find({ child, stage, path })
@@ -126,7 +135,7 @@ const changeOf = (program: Program) => {
 				.insert(l.Visit, due)
 				.read("again", () =>
 					query(Ledger).rule((r) => {
-						const d = due.bind({ child: r.param("child", int4) })
+						const d = due.bind({ child: r.param("child", Child) })
 						const { child, stage, path } = v(d, "d")
 						return r
 							.match(d, { child, stage, path })
@@ -142,7 +151,7 @@ const changeOf = (program: Program) => {
 					return r
 						.match(l.Session, { child, stage })
 						.match(l.Visit, { child, stage, path })
-						.where(r.eq(child, r.param("child", int4)))
+						.where(r.eq(child, r.param("child", Child)))
 						.find({ child, stage, path, n: r.param("n", int4) })
 				})
 			)
@@ -150,7 +159,7 @@ const changeOf = (program: Program) => {
 			return ChangeSet.empty(Ledger).insert(
 				l.Visit,
 				query(Ledger).rule((r) => {
-					const d = due.bind({ child: r.param("child", int4) })
+					const d = due.bind({ child: r.param("child", Child) })
 					const { child, stage, path } = v(d, "d")
 					return r
 						.match(d, { child, stage, path })
@@ -174,7 +183,7 @@ const changeOf = (program: Program) => {
 							const { child, stage, path } = v(visits, "w")
 							return r
 								.match(visits, { child, stage, path })
-								.where(r.eq(child, r.param("child", int4)))
+								.where(r.eq(child, r.param("child", Child)))
 								.find({ child, stage, path })
 						})
 						.rule((r) => {
@@ -183,8 +192,45 @@ const changeOf = (program: Program) => {
 							return r
 								.match(l.Session, { child, stage })
 								.match(visits, { child, stage, path })
-								.where(r.eq(child, r.param("child", int4)))
+								.where(r.eq(child, r.param("child", Child)))
 								.find({ child, stage, path: stage })
+						})
+				)
+		}
+		case "held": {
+			const visits = query(Ledger).rule((r) => {
+				const { child, stage, path } = v(l.Visit, "x")
+				return r
+					.match(l.Visit, { child, stage, path })
+					.match(l.Plan, { stage, path })
+					.find({ child, stage, path })
+			})
+			const sessions = query(Ledger).rule((r) => {
+				const { child, stage } = v(l.Session, "s")
+				return r
+					.match(l.Session, { child, stage })
+					.where(r.eq(child, r.param("child", Child)))
+					.find({ child, stage })
+			})
+			return ChangeSet.empty(Ledger)
+				.insert(l.Visit, due)
+				.read("again", () =>
+					query(Ledger)
+						.rule((r) => {
+							const { child, stage, path } = v(visits, "w")
+							return r
+								.match(visits, { child, stage, path })
+								.where(r.eq(child, r.param("child", Child)))
+								.find({ child, stage, path })
+						})
+						.rule((r) => {
+							const mine = sessions.bind({ child: r.param("child", Child) })
+							const { child, stage: begun } = v(mine, "s")
+							const { stage, path } = v(visits, "w")
+							return r
+								.match(mine, { child, stage: begun })
+								.match(visits, { child, stage, path })
+								.find({ child, stage: begun, path })
 						})
 				)
 		}
@@ -193,7 +239,7 @@ const changeOf = (program: Program) => {
 				.insert(l.Visit, due)
 				.read("again", () =>
 					query(Ledger).rule((r) => {
-						const e = either.bind({ child: r.param("child", int4) })
+						const e = either.bind({ child: r.param("child", Child) })
 						const { child, stage, path } = v(e, "e")
 						return r
 							.match(e, { child, stage, path })
@@ -220,7 +266,7 @@ const changeOf = (program: Program) => {
 				.insert(l.Visit, due)
 				.read("again", () =>
 					query(Ledger).rule((r) => {
-						const d = due.bind({ child: r.param("child", int4) })
+						const d = due.bind({ child: r.param("child", Child) })
 						const { child, stage, path } = v(d, "d")
 						const last = lastVisit.bind({ child, stage })
 						const { path: latest } = v(last, "last")

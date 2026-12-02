@@ -17,7 +17,13 @@ import {
 	type ValidDag,
 	type VarDecl
 } from "#compiler/ir/rel.ts"
-import { baseOf, equalityIsIdentity, type ScalarType, sameScalarType } from "#compiler/ir/scalar.ts"
+import {
+	baseOf,
+	enteredType,
+	equalityIsIdentity,
+	type ScalarType,
+	sameScalarType
+} from "#compiler/ir/scalar.ts"
 import { conjuncts, equalityOperands } from "#compiler/logical/props.ts"
 import { DagEditor } from "#compiler/lower/optimize/demand/editor.ts"
 import {
@@ -45,18 +51,29 @@ type PropagateCx = Pick<RewriteCx, "editor" | "cells" | "certify">
 
 /**
  * Whether two statement values are one value: one parameter through the same casts to the same types. A parameter's
- * role is only how its placeholder is cast where it is spelled, never what it holds.
+ * role is only how its placeholder is cast where it is spelled, never what it holds, and so are its domain and its
+ * text's refinement, which judge a value and change none (enteredType): one placeholder read at its column's refined
+ * text (heldAs) and as the plain text a filter spells it at is one value. So a node one reader keeps at the parameter
+ * through a source that holds its column there and another through a filter of the parameter is kept at it, where
+ * their meet kept it at none and the node was read over every learner (edullm's decideStage: the child, the package
+ * and the path its readers keep DirectSessionOpen at, its reads binding no key of unit Learner). Every other part of
+ * its base stays the type: a placeholder read at another numeric typmod rounds to another value.
  */
 const sameValue = (a: ScalarExpr, b: ScalarExpr): boolean => {
 	if (a === b) {
 		return true
 	}
+	if (a.kind === "param") {
+		return (
+			b.kind === "param" &&
+			a.param === b.param &&
+			sameScalarType(enteredType(baseOf(a.type)), enteredType(baseOf(b.type)))
+		)
+	}
 	if (!sameScalarType(a.type, b.type)) {
 		return false
 	}
 	switch (a.kind) {
-		case "param":
-			return b.kind === "param" && a.param === b.param
 		case "cast":
 			return b.kind === "cast" && a.cast === b.cast && sameValue(a.args[0], b.args[0])
 		case "domainCast":
@@ -74,6 +91,21 @@ const sameValue = (a: ScalarExpr, b: ScalarExpr): boolean => {
 			return false
 	}
 }
+
+/**
+ * The value a column of type `column` an equality holds at `value` holds, at the column's type: the value itself; or a
+ * parameter compared at the text the column's refinement enters at (scalar.ts enteredType), read at the column's own
+ * type, since in every row the equality keeps it is the column's value, which the refinement holds. A refined text's
+ * parameter is compared as text where it is spelled, so its value would otherwise stand at no column of its own type,
+ * and no reader of the column would read it at the parameter (edullm's learner, a refined text: a write's navigation
+ * read Visit at Session's column, and its insert took Mark's child from that column). None for any other value.
+ */
+const heldAs = (column: ScalarType, value: ScalarExpr): ScalarExpr | undefined =>
+	sameScalarType(column, value.type)
+		? value
+		: value.kind === "param" && sameScalarType(value.type, enteredType(column))
+			? { ...value, type: column }
+			: undefined
 
 /** Whether a value of `value`'s type may stand as a constant of a source column of `column`'s type (its base, or the exact family it widens into), compared at the column's type. */
 const fits = (column: ScalarType, value: ScalarType): boolean =>
@@ -297,13 +329,21 @@ const valuesOf = (
 	const out = new Map<string, ScalarExpr>()
 	const put = (column: string, value: ScalarExpr, byEquality: boolean): void => {
 		const h = node.heading.find((c) => c.name === column)
+		const held =
+			h === undefined
+				? undefined
+				: byEquality
+					? heldAs(h.type, value)
+					: sameScalarType(h.type, value.type)
+						? value
+						: undefined
 		if (
 			h !== undefined &&
-			sameScalarType(h.type, value.type) &&
+			held !== undefined &&
 			(!byEquality || equalityIsIdentity(h.type)) &&
 			!out.has(column)
 		) {
-			out.set(column, value)
+			out.set(column, held)
 		}
 	}
 	const carry = (input: Cell, columns: ReadonlyArray<string> | undefined): void => {

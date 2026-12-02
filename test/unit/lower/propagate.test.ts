@@ -1,11 +1,12 @@
 /**
  * Every key a program fixes at its parameter is bound to the parameter where its stored relation is read (the
  * constant-column pass, lower/optimize/propagate): a learner's ledger, each relation of the unit Learner keyed by its
- * child first, and a box of ChangeSets whose every read and write of one is at the parameter `child`, which reaches the
- * read only through a column that carries it, a query's projection of the parameter, a filter above the join a write
- * navigates, a union whose every arm projects it, a take correlated with a projected row, a node two readers read at
- * it, or a delta the change added (its producer, the delta's insert). Each program compiles as a reality write at READ
- * COMMITTED, its write statements in every form and its read-backs.
+ * child first, a refined text as edullm's learner is, which a filter of the parameter spells as plain text, and a box
+ * of ChangeSets whose every read and write of one is at the parameter `child`, which reaches the read only through a
+ * column that carries it, a query's projection of the parameter, a filter above the join a write navigates, a union
+ * whose every arm projects it, a take correlated with a projected row, a node two readers read at it, one of them
+ * through a source a filter holds at it, or a delta the change added (its producer, the delta's insert). Each program
+ * compiles as a reality write at READ COMMITTED, its write statements in every form and its read-backs.
  *
  * Oracle: specification, read off each statement's AST apart from the compiler (propagate.fixtures.ts unboundOf): every
  * stored read of a unit relation stands in a core whose conditions spell `child = $child`, the placeholder itself
@@ -40,6 +41,20 @@ export const everyKeyAProgramFixesAtItsParameterIsBoundToItWhereItsStoredRelatio
 		},
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/lower/optimize/propagate/index.ts",
+				original:
+					'\t\t: value.kind === "param" && sameScalarType(value.type, enteredType(column))\n',
+				replacement: "\t\t: false\n",
+				why: "A refined child's parameter, compared as text, stands at no column of the child's type: the write's navigation reads Visit at Session's column, and its insert takes Mark's child from it."
+			},
+			{
+				file: "packages/engine/src/lower/optimize/propagate/index.ts",
+				original:
+					"\t\t\tsameScalarType(enteredType(baseOf(a.type)), enteredType(baseOf(b.type)))\n",
+				replacement: "\t\t\tsameScalarType(a.type, b.type)\n",
+				why: "One placeholder read at the child's refined text and at the plain text a filter spells it at is two values: the shared query of every visit, which one rule filters at the parameter and another joins to the sessions a filter holds at it, is kept at no child, and Visit is read over every learner."
+			},
 			{
 				file: "packages/engine/src/lower/optimize/propagate/index.ts",
 				original: "\t\t\t\tread.push(ref.node)\n\t\t\t\treturn value\n",
