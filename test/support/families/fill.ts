@@ -1755,9 +1755,10 @@ type SpecChange =
  * refill's of its own family. An insert also edits the counted families of every counted member its nesting writes,
  * each nested row appended to them as a row of its own would be; their sequences are the walk's, under their fresh
  * owners, and change nothing stored. A relation of `replaced` has rows the ChangeSet deletes and inserts again, which no
- * cascade follows: a member's copy, along a family it owns, of a column a change makes there is stale too, its copy of
- * the family's count among them, and so is its own copy, as a counted family's member, of a column a change makes on
- * its owner; a sequence draws its own re-placed members from their owner as the ChangeSet leaves it.
+ * cascade follows: a member's copy, along a family it owns, of a column a change makes there is stale too, and so is
+ * its own copy, as a counted family's member, of a column a change makes on its owner; a sequence draws its own
+ * re-placed members from their owner as the ChangeSet leaves it. No member holds its owner's count, so no member's
+ * copy of it is stale: each holds its successor, drawn by its own family's statements.
  */
 const staleOf = (
 	spec: FillSpec,
@@ -1783,24 +1784,6 @@ const staleOf = (
 		const next = new Set([...seen, visit])
 		for (const { reader, family } of derivedReaders(spec, at, column, except)) {
 			found.push({ changed, from: change.kind, origin, passed, hops, reader, family })
-		}
-		for (const [k, f] of spec.families.entries()) {
-			if (replaced.has(at) && f.kind !== "tree" && f.owner === at && column === countName(k)) {
-				found.push({
-					changed,
-					from: change.kind,
-					origin,
-					passed,
-					hops,
-					reader: {
-						kind: "owner",
-						family: familyNamed(spec, k),
-						relation: relationName(f.member),
-						column: `‹${countName(k)}›`
-					},
-					family: k
-				})
-			}
 		}
 		for (const [j, c] of spec.copies.entries()) {
 			const family = familyAt(spec, c.family)

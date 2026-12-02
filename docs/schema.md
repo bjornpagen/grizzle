@@ -1203,7 +1203,8 @@ stored values first ([Transactions and concurrency](errors-and-concurrency.md#tr
 - **A re-placed row is drawn whole.** A put that moves a member to another group or changes what its ordered family
   reads of it, and a delete of an ordered family's member, delete rows and insert them again, which no copy write
   follows. Every family the re-placed rows own is refilled where its members copy a column the ChangeSet changes
-  there, the count among them, and each re-placed row is drawn with its owners' values as the ChangeSet leaves them.
+  there, and each re-placed row is drawn with its owners' values and its own counts as the ChangeSet leaves them, its
+  families' members holding their successors and no copy of its count.
 - **Some axes are checked at commit**, decided once for the schema: the owner axis of every family, a tree among them,
   which holds each member to an owner that holds one, a foreign key into a closed owner and, into an open one, whose
   count an append rewrites in place, the family's own row trigger probing the owner at each member written and the

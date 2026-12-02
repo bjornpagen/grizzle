@@ -391,8 +391,8 @@ const replacedOwner: ClusterCase = {
 }
 
 /**
- * replacedOwner beside an append under the owner it re-places: the stored member copies both the owner's index, which
- * the delete's re-placement redraws, and its count, which the append recounts.
+ * replacedOwner beside an append under the owner it re-places: the stored member copies the owner's index, which the
+ * delete's re-placement redraws, and the append recounts the owner the statement re-places.
  */
 const replacedOwnerAppended: ClusterCase = {
 	spec: {

@@ -188,9 +188,25 @@ export const theFillOrderASchemaGenerateAcceptsIsOneEveryWriteOfFillsGeneratedFi
 				reason:
 					"a mutable owner's family read through a generated field: R1, mutable, generates g from its count n3 of R2's counted family F3, R2 copies g along F3's owner axis into c0 and F3's sum s3 steps c0; an append to F3 changes c0 on every member, which F3's additions draw whole from slot 0 at the new count (ir/fill.ts GroupStart), so the instance's insert of R0, R1 and R2 together compiles, where it was refused as a recount reaching F3's own fold (StaleDerivedRead, edit)",
 				since: "2026-11-20"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/write/fill-order.test.ts#theFillOrderASchemaGenerateAcceptsIsOneEveryWriteOfFillsGeneratedFieldsReadingDrawnOrAccumulatedFieldsCompileExactlyWhereTheReferenceModelAdmitsThem:-:0.0.0.1.1.1.0.0.0.1.1.1.0.3.0.0.1.0.0.0.1.0.3.0.0.1.0.3.1.0.2.0.1.0.1.0.2.1.0.0.1.0.1.0.2.0.2.0.0.2.0.0.0.1.0.0.2.0.0.0.0.0.1.1.1.0.0.0.1.0"
+				),
+				reason:
+					"a re-placed owner's recount: R2, a member of R0's ordered family F2, owns R3's counted family F1; the follow-up deletes R3's row 7 under R2's row 4 and moves row 4 to the other R0's group, re-placing it, and compiles and writes, the reference having refused it as a stale copy of the count n1 on R3's members (StaleDerivedRead, edit), a copy no member holds since each holds its successor",
+				since: "2026-12-02"
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/analysis/theory/refill.ts",
+				original:
+					'\t\t\t\tif (j.owner.name !== at.name || j.shape.kind === "tree") {\n\t\t\t\t\tcontinue\n\t\t\t\t}\n',
+				replacement:
+					'\t\t\t\tif (j.owner.name !== at.name || j.shape.kind === "tree") {\n\t\t\t\t\tcontinue\n\t\t\t\t}\n\t\t\t\tif (replaced.has(at.name) && column.kind === "field" && column.field.name === j.count.name) {\n\t\t\t\t\tpaths.push({ change, changed, copies, reader: { kind: "owner", family: j, column }, hops: [...carriedBy, j] })\n\t\t\t\t}\n',
+				why: "A re-placed owner's members are taken to copy its count, as each did before it held its successor: the kept case of 2026-12-02, a delete of a counted member beside the move that re-places its owner, is refused (StaleDerivedRead, edit) where it writes."
+			},
 			{
 				file: "packages/engine/src/write/frontend/refill.ts",
 				original: '\t\t\tgroupStartOf(fill, f.member.name, f).kind === "whole"',
