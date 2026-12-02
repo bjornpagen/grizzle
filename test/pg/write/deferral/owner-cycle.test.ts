@@ -50,7 +50,7 @@ export const aLawsKeyOnACycleWithAFamilysOwnerAxisIsDeferredSoEveryLawfulWriteOf
 						const world = fullWorld(value, {}, [])
 						const lawOf = (s: Statement): LawId => lawIdOf(value, s)
 						const ownerFact = (o: OwnerRow, nested: boolean) => ({
-							id: uuidOf(o.id),
+							o: uuidOf(o.id),
 							x: o.x,
 							flag: o.flag,
 							...(c.spec.family === "ordered"
@@ -133,7 +133,7 @@ export const aLawsKeyOnACycleWithAFamilysOwnerAxisIsDeferredSoEveryLawfulWriteOf
 								})(),
 								facts: {
 									delete: {
-										O: Arr.map(c.owners, (o) => ({ id: uuidOf(o.id), x: o.x, flag: o.flag })),
+										O: Arr.map(c.owners, (o) => ({ o: uuidOf(o.id), x: o.x, flag: o.flag })),
 										M: members,
 										...referred
 									}

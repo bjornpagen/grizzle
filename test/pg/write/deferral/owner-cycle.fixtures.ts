@@ -30,8 +30,15 @@ import { upTo } from "#test/support/up-to.ts"
  * containment from the owner (or a selection of it) into the members (or into a key over a selection of them), or a
  * mirror of the two, closes a cycle of foreign keys with it: no order of an owner's insert and its members' inserts
  * keeps both at every statement, so grizzle defers every key on the cycle (laws/model/model.ts). The family is counted
- * or ordered; its members keyed by their own id or, counted, by their owner; and the owner's side every owner, those
- * with exactly one member, or those flagged, with or without a check that a member-less owner holds x = 0.
+ * or ordered; its members keyed by their owner and their own id or, counted, by their owner alone; and the owner's side
+ * every owner, those with exactly one member, or those flagged, with or without a check that a member-less owner holds
+ * x = 0.
+ *
+ * Every relation is keyed by its owner first, an owner by its own `o`, a member and R's fact by the owner they name and
+ * their id, so all three sit in the owner's unit `o` (test/support/open.ts), as a member is stated in its owner's unit:
+ * a ChangeSet under READ COMMITTED writes and checks each owner's members, laws and slots at the owner it binds, where
+ * members keyed by their own id under a unit of their own left the family's and the laws' reads of an owner's members
+ * at the owner, and of the owners at a member's owner, outside every unit.
  *
  * A counted family's members keyed by their owner may hold their owner and x alone, so a foreign key into them naming
  * both is immediate; and a plain relation R, no family's, may hold facts each contained in a member at its (o, x), an
@@ -59,7 +66,7 @@ interface Spec {
 	readonly family: FamilyKind
 	readonly law: LawKind
 	readonly owners: OwnerSide
-	/** Whether a counted family's members are keyed by their owner, so each owner has at most one. */
+	/** Whether a counted family's members are keyed by their owner alone, so each owner has at most one. */
 	readonly byOwner: boolean
 	/** Whether each owner holds x = 0 unless it has exactly one member. */
 	readonly checked: boolean
@@ -199,7 +206,7 @@ interface Built {
 }
 
 export const buildOf = (spec: Spec): Built => {
-	const O = relation("O", { id: Id, x: int8, flag: bool, n: drawnField(natural) }, ["id"], [])
+	const O = relation("O", { o: Id, x: int8, flag: bool, n: drawnField(natural) }, ["o"], [])
 	const M = relation(
 		"M",
 		{
@@ -208,10 +215,10 @@ export const buildOf = (spec: Spec): Built => {
 			x: int8,
 			...(spec.family === "ordered" ? { at: drawnField(natural) } : {})
 		},
-		[spec.byOwner ? "o" : "id"],
+		spec.byOwner ? ["o"] : ["o", "id"],
 		[]
 	)
-	const R = relation("R", { id: Id, o: Id, x: int8 }, ["id"], [])
+	const R = relation("R", { id: Id, o: Id, x: int8 }, ["o", "id"], [])
 	const slots = finBuilder(O, "n")
 	const family =
 		spec.family === "counted"
@@ -235,13 +242,13 @@ export const buildOf = (spec: Spec): Built => {
 		spec.byOwner && spec.law !== "into a selected key"
 			? undefined
 			: keyBuilder(onBuilder(target, ["o", "x"]))
-	const law = containedBuilder(onBuilder(owners, ["id", "x"]), onBuilder(target, ["o", "x"]))
+	const law = containedBuilder(onBuilder(owners, ["o", "x"]), onBuilder(target, ["o", "x"]))
 	const refers = spec.referrer
 		? containedBuilder(onBuilder(R, ["o", "x"]), onBuilder(target, ["o", "x"]))
 		: undefined
 	const back =
 		spec.law === "mirrors"
-			? containedBuilder(onBuilder(M, ["o", "x"]), onBuilder(owners, ["id", "x"]))
+			? containedBuilder(onBuilder(M, ["o", "x"]), onBuilder(owners, ["o", "x"]))
 			: undefined
 	const checked = spec.checked
 		? check("OneOrNone", O, (o) => o.or([o.eq(o.n, 1n), o.eq(o.x, 0n)]))
