@@ -414,7 +414,9 @@ const keyColumn = (installation: Installation, relation: string, key: IndexKey):
 		key.column.kind === "suffix"
 			? key.column.of
 			: key.column.kind === "computed"
-				? assert.fail(`a probe of the computed key ${keyTermText(key.column)} of ${relation}, which no population asks`)
+				? assert.fail(
+						`a probe of the computed key ${keyTermText(key.column)} of ${relation}, which no population asks`
+					)
 				: key.column
 	return column.kind === "field" ? installation.names.column(relation, column.field) : column.column
 }
@@ -426,7 +428,14 @@ const requestKeys = (
 ): ReadonlyArray<RequestedKey> =>
 	request.role === "lawMaintenance"
 		? Arr.map(request.blocks.flat(), (k) => {
-				const column = k.column.kind === "suffix" ? k.column.of : k.column
+				const column =
+					k.column.kind === "suffix"
+						? k.column.of
+						: k.column.kind === "computed"
+							? assert.fail(
+									`a probe of the computed key ${k.column.text} of ${request.relation}, which no population asks`
+								)
+							: k.column
 				const field = column.kind === "field" ? column.field.name : column.column
 				return {
 					text: k.column.kind === "suffix" ? `suffix(${field})` : field,

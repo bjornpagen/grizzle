@@ -38,7 +38,8 @@ import type { LawIndexRequest, NativeColumn } from "#compiler/ir/law.ts"
 import type { IndexRequest } from "#compiler/ir/products.ts"
 import type { KeyIndex, KeyRole } from "#compiler/physical/ddl/tables.ts"
 import type { IndexResolver, IndexServing } from "#compiler/physical/indexes/ref.ts"
-import { type DatumBound, lookupEntry } from "#compiler/schema/representability.ts"
+import { type DatumBound, lookupEntry, pgDatumBound } from "#compiler/schema/representability.ts"
+import type { BinaryOperator, BuiltinFunctionName, Expr } from "#compiler/sql/ast.ts"
 import type { IndexRef } from "#compiler/sql/index-ref.ts"
 import {
 	type AccessUse,
@@ -91,11 +92,114 @@ const columnHolds = (relation: IndexedTable, column: IndexColumn): Holds | undef
 	return Object.hasOwn(relation.holds, text) ? relation.holds[text] : undefined
 }
 
+/** The fixed-width scalar types a computed key's value is of where its expression states it, by their SQL names. */
+const fixedTypes: Readonly<Partial<Record<string, Parameters<typeof pgDatumBound>[0]>>> = {
+	smallint: "int2",
+	integer: "int4",
+	bigint: "int8",
+	real: "float4",
+	"double precision": "float8",
+	boolean: "bool",
+	date: "date"
+}
+
+/** The builtin functions of one fixed-width result type, whatever their arguments' (PostgreSQL 19's pg_proc). */
+const fixedResults: Readonly<
+	Partial<Record<BuiltinFunctionName, Parameters<typeof pgDatumBound>[0]>>
+> = {
+	width_bucket: "int4",
+	char_length: "int4",
+	octet_length: "int4",
+	regexp_count: "int4",
+	strpos: "int4",
+	ascii: "int4",
+	cardinality: "int4",
+	array_position: "int4",
+	num_nulls: "int4",
+	get_byte: "int4",
+	scale: "int4",
+	min_scale: "int4",
+	starts_with: "bool",
+	isempty: "bool",
+	lower_inc: "bool",
+	upper_inc: "bool",
+	lower_inf: "bool",
+	upper_inf: "bool"
+}
+
+/** The operators whose value is a boolean, whatever their operands' types. */
+const predicates: ReadonlySet<BinaryOperator> = new Set<BinaryOperator>([
+	"=",
+	"<>",
+	"<",
+	"<=",
+	">",
+	">=",
+	"~",
+	"&&",
+	"@>",
+	"<@",
+	"&<",
+	"&>",
+	"-|-"
+])
+
+/** The arithmetic operators whose value is of its operands' type where both are one integer or float type. */
+const arithmetic: ReadonlySet<BinaryOperator> = new Set<BinaryOperator>(["+", "-", "*", "/", "%"])
+
+/**
+ * A computed key's datum, by the type its expression states (sql/requests.ts ComputedKey): a cast to a fixed-width
+ * scalar or a literal of one, a builtin function of one fixed-width result type (`fixedResults`), a predicate's boolean, an arithmetic of two operands of one integer or float type that type, a negation its
+ * operand's; none for any other value, which no bound sizes (a text's, a numeric's), so no B-tree entry holds it.
+ */
+const computedDatum = (e: Expr): DatumBound | undefined => {
+	switch (e.kind) {
+		case "cast":
+		case "literal": {
+			const fixed = e.type.kind === "builtin" && !e.type.array ? fixedTypes[e.type.name] : undefined
+			return fixed === undefined ? undefined : pgDatumBound(fixed)
+		}
+		case "and":
+		case "or":
+		case "not":
+		case "isTrue":
+		case "between":
+		case "inList":
+		case "equalsAny":
+			return pgDatumBound("bool")
+		case "binary": {
+			if (predicates.has(e.op)) {
+				return pgDatumBound("bool")
+			}
+			if (!arithmetic.has(e.op)) {
+				return undefined
+			}
+			const left = computedDatum(e.left)
+			const right = computedDatum(e.right)
+			return left !== undefined &&
+				right !== undefined &&
+				left.family === right.family &&
+				["int2", "int4", "int8", "float4", "float8"].includes(left.family)
+				? left
+				: undefined
+		}
+		case "negate":
+			return computedDatum(e.expr)
+		case "call": {
+			const fixed = e.fn.kind === "builtin" ? fixedResults[e.fn.name] : undefined
+			return fixed === undefined ? undefined : pgDatumBound(fixed)
+		}
+		default:
+			return undefined
+	}
+}
+
 /** A key's widest datum on `relation`: its column's (IndexedTable `datums`), a suffix key's with the sentinel's byte
- * (`suffixDatum`); none for a text of no byte bound or a bytes field, which no entry holds. */
+ * (`suffixDatum`), a computed key's by the type its expression states (`computedDatum`); none for a text of no byte
+ * bound or a bytes field, which no entry holds. */
 export const keyDatum = (relation: IndexedTable, k: IndexKey): DatumBound | undefined => {
 	if (k.column.kind === "computed") {
-		return undefined
+		return computedDatum(k.column.expr)
 	}
 	const text = keyTermText(readColumn(k.column))
 	const datum = Object.hasOwn(relation.datums, text) ? relation.datums[text] : undefined
@@ -224,14 +328,17 @@ export interface Columns {
 /** A run of columns that lead an index together, in any order among themselves. */
 export type Block = NonEmptyReadonlyArray<IndexKey>
 
-/** A law's request's blocks of keys (ir/law.ts LawIndexRequest), each column an index column, a suffix key over one. */
+/** A law's request's blocks of keys (ir/law.ts LawIndexRequest), each column an index column, a suffix key over one, or a
+ * computed key over them. */
 const lawBlocks = (r: LawIndexRequest): NonEmptyReadonlyArray<Block> =>
 	mapNonEmpty(r.blocks, (block) =>
 		mapNonEmpty(block, (k): IndexKey => ({
 			column:
 				k.column.kind === "suffix"
 					? { kind: "suffix", of: indexColumnOf(k.column.of) }
-					: indexColumnOf(k.column),
+					: k.column.kind === "computed"
+						? { ...k.column, reads: mapNonEmpty(k.column.reads, indexColumnOf) }
+						: indexColumnOf(k.column),
 			dir: k.dir,
 			opclass: k.opclass
 		}))

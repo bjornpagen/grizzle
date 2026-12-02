@@ -82,7 +82,7 @@ export const everyEqualityOfAStoredTablesColumnsWithDrivingValuesBindsItsReadOrI
 			kind: "second-implementation",
 			name: "a reading of each conjunct apart from the binder's: its equalities key by key (bind-equalities.fixtures.ts outcomeOf)"
 		},
-		box: "twelve forms of a conjunct over T's a and b, each at S's columns after S, at literals, and in a DELETE's target using S",
+		box: "thirteen forms of a conjunct over T's a and b, each at S's columns after S, at literals, and in a DELETE's target using S",
 		kept: [],
 		kills: [
 			{
@@ -130,9 +130,27 @@ export const everyEqualityOfAStoredTablesColumnsWithDrivingValuesBindsItsReadOrI
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\tconst column = columnBindingOf(c, alias)\n\tif (column !== undefined || ",
-				replacement: "\tconst column = columnBindingOf(c, alias)\n\tif (true || ",
+				original: '\tconst side = keys === "keys" && schema === undefined ? computedSideOf(e, alias) : undefined\n',
+				replacement: "\tconst side = undefined\n",
 				why: "A computed key binds nothing: `t.a * 2 = s.k` is an equality no binding reads, the missed-index error, where an index of the expression serves the read."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\tconst key = keyNameOf(c.expr, alias, undefined, keys)\n",
+				replacement: '\t\tconst key = keyNameOf(c.expr, alias, undefined, "columns")\n',
+				why: "A computed key's membership in a list binds nothing: `t.a * 2 IN (s.k, s.w)` is a membership no binding reads, the missed-index error, where an index of the expression serves it."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: '\t\t\t\te.kind === "row" ||\n',
+				replacement: "",
+				why: "A row of T's columns is read as a computed key: a row's membership in a list of rows asks an index of the row's expression, where its items are columns an index holds apart, and the missed index it is goes unreported."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: '\t(e.kind === "row" && e.items.every((item) => indexHeld(item, alias)))',
+				replacement: "\tfalse",
+				why: "A row of T's columns is no side an index holds: a row's membership in a list of rows reads T whole at each row of S, silently, where it is a missed index."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",

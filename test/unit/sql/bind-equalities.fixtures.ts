@@ -41,7 +41,8 @@ export const equalityForms = [
 	"equalities of the columns' identities of arithmetic",
 	"a row equality of a column's float zero sum",
 	"an equality of T's columns with each other",
-	"a held comparison of a column with a parameter"
+	"a held comparison of a column with a parameter",
+	"a computed column's membership in a list"
 ] as const
 
 export type EqualityForm = (typeof equalityForms)[number]
@@ -114,6 +115,8 @@ const conjunctOf = (form: EqualityForm, x: Expr, y: Expr): Expr => {
 			return eq(row([binary("+", a, lit.float(0, types.double)), b]), row([x, y]))
 		case "an equality of T's columns with each other":
 			return eq(a, b)
+		case "a computed column's membership in a list":
+			return isIn(binary("*", a, lit.int(2, types.integer)), [x, y])
 		case "a held comparison of a column with a parameter":
 			// metis UserEmailStored's search (R40's held boolean): `(strpos(email, $1) > 0) = true`, its side reading T
 			// beside a parameter, no key an index holds, so a filter.
@@ -206,11 +209,12 @@ const readsValue = (e: Expr): boolean =>
 	)
 
 /**
- * Whether `e` is a computed key of T: no bare column, a function of T's columns and constants alone (it reads a column
- * of T, and no other column or parameter).
+ * Whether `e` is a computed key of T: no bare column and no row, whose items are keys apart, a function of T's columns
+ * and constants alone (it reads a column of T, and no other column or parameter).
  */
 const computedOfT = (e: Expr): boolean =>
 	e.kind !== "column" &&
+	e.kind !== "row" &&
 	readsT(e) &&
 	Arr.every(
 		leavesOf(e),
@@ -302,10 +306,22 @@ const boundKey = ([left, right]: readonly [Expr, Expr]): string | undefined => {
 
 /**
  * The binder's outcome at `conjunct`, by a reading of the conjunct apart from the binder's (sql/bind.ts): keyed where
- * it is a conjunction of equalities, each binding a key of T to a value (boundKey), at those keys; whole where no
+ * it is a key of T's membership in a list of constants, at that key (a membership in a list of an earlier item's
+ * columns, which no seek reads, is refused), or a conjunction of equalities, each binding a key of
+ * T to a value (boundKey), at those keys; whole where no
  * equality's side is a key of T beside a value; refused otherwise.
  */
 const outcomeOf = (conjunct: Expr): EqualityOutcome => {
+	if (conjunct.kind === "inList" && !conjunct.not) {
+		const key = keyOf(conjunct.expr)
+		if (key !== undefined && !Arr.some(conjunct.list, (x: Expr) => readsT(x))) {
+			return Arr.every(conjunct.list, (x: Expr) =>
+				Arr.every(leavesOf(x), (leaf) => leaf.kind === "literal" || leaf.kind === "param")
+			)
+				? { kind: "keyed", keys: [key] }
+				: { kind: "refused" }
+		}
+	}
 	const equalities = equalitiesOf(conjunct)
 	const bound = equalities === undefined ? undefined : Arr.map(equalities, boundKey)
 	if (bound !== undefined && Arr.every(bound, (key) => key !== undefined)) {
@@ -321,6 +337,10 @@ const outcomeOf = (conjunct: Expr): EqualityOutcome => {
 		: { kind: "whole" }
 }
 
-/** The binder's outcome at a case's conjunct (outcomeOf), its values S's columns. */
+/** The binder's outcome at a case's conjunct (outcomeOf), its values its place's: literals, or S's columns. */
 export const caseOutcome = (c: EqualityCase): EqualityOutcome =>
-	outcomeOf(conjunctOf(c.form, col("s", "k"), col("s", "w")))
+	outcomeOf(
+		c.place === "a level's one item at literals"
+			? conjunctOf(c.form, lit.int(1, types.integer), lit.int(2, types.integer))
+			: conjunctOf(c.form, col("s", "k"), col("s", "w"))
+	)

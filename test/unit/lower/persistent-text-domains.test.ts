@@ -82,6 +82,13 @@ export const aComputedTextALawReadsOrAPersistentExpressionCastsInstallsWithItsDo
 				original: "\t\tdagObjects(lawsLoc, [], lowered)\n",
 				replacement: "\t\tdagObjects(lawsLoc, [], [])\n",
 				why: "A law's violation query is no place the installation types a refinement by: the containment's judge relabels its sides to the live derived relation's computed text, whose domain the installation does not create."
+			},
+			{
+				file: "packages/engine/src/physical/ddl/rules.ts",
+				original: '\t\t\tif (term.kind === "computed") {\n\t\t\t\tconst reads',
+				replacement:
+					'\t\t\tif (term.kind === "computed") {\n\t\t\t\treturn []\n\t\t\t\tconst reads',
+				why: "A judged read's computed key asks no key of its law's index: the containment's probe by its computed text's btrim, which its judge binds, finds no index of it, and the installation is refused for a read no index serves."
 			}
 		]
 	})

@@ -393,7 +393,13 @@ export const boundColumns = (r: IndexRequest): ReadonlyArray<string> =>
 		? Arr.flatMap(r.blocks.flat(), (k) =>
 				k.column.kind === "suffix"
 					? []
-					: [k.column.kind === "field" ? k.column.field.name : k.column.column]
+					: [
+							k.column.kind === "field"
+								? k.column.field.name
+								: k.column.kind === "computed"
+									? `(${k.column.text})`
+									: k.column.column
+						]
 			)
 		: Arr.map(Arr.take(r.keys, r.fixed), (k) => keyTermText(k.column))
 
@@ -525,7 +531,13 @@ export const boundBlocks = (r: IndexRequest): ReadonlyArray<ReadonlyArray<string
 				Arr.flatMap(block, (k) =>
 					k.column.kind === "suffix"
 						? []
-						: [k.column.kind === "field" ? k.column.field.name : k.column.column]
+						: [
+								k.column.kind === "field"
+									? k.column.field.name
+									: k.column.kind === "computed"
+										? `(${k.column.text})`
+										: k.column.column
+							]
 				)
 			)
 		: [Arr.map(Arr.take(r.keys, r.fixed), (k) => keyTermText(k.column))]

@@ -46,7 +46,7 @@ import { compareNumbers, compareStrings } from "#compiler/core/order.ts"
 import { noClock } from "#compiler/ir/clock.ts"
 import { servedQuery } from "#compiler/ir/derived.ts"
 import type { InferredQuery } from "#compiler/ir/desc.ts"
-import type { LawIndexKey, LawIndexRequest, TheoryTable } from "#compiler/ir/law.ts"
+import type { LawIndexKey, LawIndexRequest, NativeColumn, TheoryTable } from "#compiler/ir/law.ts"
 import type { IndexRequest, PhysicalReason } from "#compiler/ir/products.ts"
 import type { DeltaSide } from "#compiler/ir/rel.ts"
 import type { Unit } from "#compiler/ir/unit.ts"
@@ -484,9 +484,24 @@ export const routineRequests = (
 				return [{ column: term, dir: k.dir, opclass: k.opclass }]
 			}
 			if (term.kind === "computed") {
-				return defect(
-					`a judged read's key of the computed key ${keyTermText(term)} of ${request.relation}, which a law's probe states of no column`
-				)
+				const reads = mapNonEmpty(term.reads, (c): NativeColumn => {
+					if (c.kind === "law") {
+						return c
+					}
+					const field = target.fields.find((f) => f.name === c.field)
+					return field === undefined
+						? defect(
+								`the field ${c.field} of ${request.relation} its computed key ${keyTermText(term)} reads`
+							)
+						: { kind: "field", field }
+				})
+				return [
+					{
+						column: { kind: "computed", expr: term.expr, text: term.text, reads },
+						dir: k.dir,
+						opclass: k.opclass
+					}
+				]
 			}
 			const of = term.kind === "suffix" ? term.of : term
 			if (of.kind === "law") {

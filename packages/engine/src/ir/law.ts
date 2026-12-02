@@ -42,6 +42,7 @@ import {
 	type RangeCarrier
 } from "#compiler/ir/scalar.ts"
 import type { StoredHolding } from "#compiler/ir/unit.ts"
+import type { Expr } from "#compiler/sql/ast.ts"
 
 /** The recognized shapes. */
 const lawShapes = [
@@ -641,11 +642,23 @@ export interface SuffixColumn {
 }
 
 /**
- * A key of a law's index request: a column of its relation by its arm, or a text field's suffix key, its direction and
- * its operator class.
+ * A computed key a law's probe binds (sql/requests.ts ComputedKey): a function of its relation's columns alone, its
+ * expression over their installed names, unqualified, as CREATE INDEX states it, its printed text, its identity, and
+ * the columns it reads by their arms, in their first occurrence's order.
+ */
+export interface ComputedColumn {
+	readonly kind: "computed"
+	readonly expr: Expr
+	readonly text: string
+	readonly reads: NonEmptyReadonlyArray<NativeColumn>
+}
+
+/**
+ * A key of a law's index request: a column of its relation by its arm, a text field's suffix key, or a computed key, its
+ * direction and its operator class.
  */
 export interface LawIndexKey {
-	readonly column: NativeColumn | SuffixColumn
+	readonly column: NativeColumn | SuffixColumn | ComputedColumn
 	readonly dir: Direction
 	readonly opclass: IndexOpclass
 }
