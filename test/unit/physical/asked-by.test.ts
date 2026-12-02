@@ -1,7 +1,8 @@
 /**
  * Every refusal of an index request names the reads that asked for it: index planning takes each request with its
  * askers, one at least (ir/products.ts AskedIndexRequest, IndexAsker), a served program by its login, its name and its
- * Description's call site (ir/desc.ts programAt), so no request reaches it and no refusal of one is written without
+ * Description's logical location (ir/desc.ts programAt), never its file, which no recorded text names (core/loc.ts
+ * formatLoc), so no request reaches it and no refusal of one is written without
  * them, and a request many reads make is planned once, its refusal naming them all (physical/indexes/engine.ts
  * everyAsker, askedLabel). Where a request carried what it asked alone, metis's generate refused
  * "UnrepresentableKey at access index request on SnapshotSingle(value) for equality lookup" naming no read (METIS-TSGRADE's
@@ -12,7 +13,8 @@
  * installation refuses as UnrepresentableKey, and one binding its id.
  *
  * Oracle: the specification. The draft is refused exactly where a text read is served, the refusal naming each served
- * text read by its login, its name and its Description's call site in this box's fixtures, and no other read.
+ * text read by its login, its name and its Description's logical location, and no other read, and naming no file of
+ * this box's fixtures.
  *
  * Features: one text read refused; both refused, named in one refusal; the key read beside them; the key read alone.
  *
@@ -74,21 +76,21 @@ export const aRefusedRequestNamesEveryReadThatAskedForIt = property.exhaust(case
 				`a login serving a text read is refused: ${String(refusal)}`
 			)
 			for (const name of c) {
-				const named = Str.includes(`login app's program ${name} (`)(refusal)
+				const named = Str.includes(`login app's program ${name} (query.rule)`)(refusal)
 				assert.equal(
 					named,
 					textReads.has(name),
-					`the refusal names ${name} exactly where it asked for the refused request: ${refusal}`
+					`the refusal names ${name} at its logical location exactly where it asked for the refused request: ${refusal}`
 				)
 			}
 			assert.ok(
-				Str.includes("asked-by.fixtures.ts:")(refusal),
-				`the refusal names each read's call site: ${refusal}`
+				!Str.includes("asked-by.fixtures.ts")(refusal),
+				`the refusal names no read's file: ${refusal}`
 			)
 		}),
 	oracle: {
 		kind: "specification",
-		name: "the draft refused exactly where a text read is served, naming each served text read by its login, its name and its call site, and no other"
+		name: "the draft refused exactly where a text read is served, naming each served text read by its login, its name and its logical location, and no other, and no file"
 	},
 	box: "a login serving one to three of Note's reads, two binding its text of no byte bound alone and one its key",
 	kept: [
@@ -97,7 +99,7 @@ export const aRefusedRequestNamesEveryReadThatAskedForIt = property.exhaust(case
 				"test/unit/physical/asked-by.test.ts#aRefusedRequestNamesEveryReadThatAskedForIt:-:0.0.0.0"
 			),
 			reason:
-				"a login serving alsoByText alone: the installation refused Note(text) as UnrepresentableKey naming the request and no read, as metis's generate refused SnapshotSingle(value) (METIS-TSGRADE's probe6 at 1b28f756), where the refusal names the program and its call site",
+				"a login serving alsoByText alone: the installation refused Note(text) as UnrepresentableKey naming the request and no read, as metis's generate refused SnapshotSingle(value) (METIS-TSGRADE's probe6 at 1b28f756), where the refusal names the program and its logical location",
 			since: "2026-11-28"
 		}
 	],
@@ -107,6 +109,13 @@ export const aRefusedRequestNamesEveryReadThatAskedForIt = property.exhaust(case
 			original: `\t\`\${requestLabel(asked.request)}, asked by \${asked.askedBy.map(askerText).join("; ")}\`\n`,
 			replacement: "\trequestLabel(asked.request)\n",
 			why: "A refusal names the request alone: a login serving alsoByText is refused as UnrepresentableKey on Note(text) naming no read, so its author cannot tell which program asked."
+		},
+		{
+			file: "packages/engine/src/core/loc.ts",
+			original: '\treturn path === "" ? loc.label : `${loc.label} at ${path}`',
+			replacement:
+				'\tconst site = siteText(loc.site, process.cwd())\n\tconst head = path === "" ? loc.label : `${loc.label} at ${path}`\n\treturn site === undefined ? head : `${head} (${site})`',
+			why: "A location's text names its call site again: the refusal names each asker's file and line, so a recorded refusal changes wherever the checkout stands or a line moves (ruling (a), 46ad1d911e)."
 		},
 		{
 			file: "packages/engine/src/physical/indexes/engine.ts",
