@@ -52,9 +52,43 @@ export const floorOfExact = (x: Exact): bigint => {
 	return x.units < 0n && quotient * unit !== x.units ? quotient - 1n : quotient
 }
 
+/**
+ * 10^n for n at least zero, each power made once, by n: n is a count of digits a type or a bound holds, which a compile
+ * meets few of, where every term typed over a type of numeric's own limit made 10^131072 again for its bounds (about
+ * 54 KB and 2 ms a power; metis's installation import: ~0.3 s).
+ */
+const powers = new Map<number, bigint>()
+
+/** 10^n, n at least zero, made the first time it is asked for and kept (`powers`). */
+const madePower = (n: number): bigint => {
+	const made = pow10(n)
+	powers.set(n, made)
+	return made
+}
+
+/** 10^n, n at least zero, made once (`powers`). */
+const powerOfTen = (n: number): bigint => powers.get(n) ?? madePower(n)
+
 /** 10^digits, exactly, a negative count of digits a fraction: 10^-3 is 1 at scale 3. */
 export const tenTo = (digits: number): Exact =>
-	digits >= 0 ? { units: pow10(digits), scale: 0 } : { units: 1n, scale: -digits }
+	digits >= 0 ? { units: powerOfTen(digits), scale: 0 } : { units: 1n, scale: -digits }
+
+/**
+ * The decimal digits of `n`, at least one, never read off its decimal text, whose making is superlinear in its digits
+ * (10^131072's: about 10 ms): counted up, by comparison with powers of ten (`powerOfTen`), from a count it has at least,
+ * read off its bit length b as the digits of 2^(b-1) at most, 1 + floor((b - 1) · 1233 / 4096), since 1233 / 4096 lies
+ * below log10 2 (0.30102...), and within a few digits of its own for any bigint grizzle bounds.
+ */
+const decimalDigits = (n: bigint): number => {
+	const magnitude = n < 0n ? -n : n
+	const hex = magnitude.toString(16)
+	const bits = (hex.length - 1) * 4 + Number.parseInt(hex.charAt(0), 16).toString(2).length
+	let digits = 1 + Math.floor(((bits - 1) * 1233) / 4096)
+	while (magnitude >= powerOfTen(digits)) {
+		digits++
+	}
+	return digits
+}
 
 /**
  * `x` rounded to `digits` significant digits, to nearest, ties to even: what float4_numeric and float8_numeric do to a
@@ -62,7 +96,7 @@ export const tenTo = (digits: number): Exact =>
  * [significantRound(low, d), significantRound(high, d)].
  */
 export const significantRound = (x: Exact, digits: number): Exact => {
-	const dropped = absExact(x).units.toString().length - digits
+	const dropped = decimalDigits(x.units) - digits
 	if (dropped <= 0) {
 		return x
 	}
@@ -90,7 +124,7 @@ export const log2Magnitude = (x: Exact): number => log2Of(absExact(x).units, pow
  */
 export const digitsOfExact = (a: Exact): number => {
 	const whole = absExact(a).units / pow10(a.scale)
-	return whole === 0n ? 0 : whole.toString().length
+	return whole === 0n ? 0 : decimalDigits(whole)
 }
 
 /** The fractional digits a finite exact value is written with at least. */
