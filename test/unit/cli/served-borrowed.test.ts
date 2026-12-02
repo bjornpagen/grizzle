@@ -4,20 +4,25 @@
  * that runs by it alike: the role's served file projects it, the snapshot records what a compile from it alone proves
  * over, and nothing generate writes names SERIALIZABLE.
  *
- * The box: the ChangeSet agreement's Work (test/support/agreement/changeset-schema.ts) configured alone, one login
- * over it whose writer holds every relation of Work whole and writes a drawn nonempty set of them, under `insert` or
- * `write`, and runs an insert of each relation of a drawn nonempty subset of them, every member supplied by the call;
- * beside it a reader of Work that writes nothing; and beside that login, as a drawn direct writer, none or a login whose
- * one role has no change member and inserts, or writes, a drawn nonempty set of the same relations, as psql does. The
+ * The box: the ChangeSet agreement's Work (test/support/agreement/changeset-schema.ts) beneath two closed relations
+ * outside every unit, Ban and Bar, and the law that no ban shares its code with a bar (served-borrowed.fixtures.ts
+ * Box), configured alone, one login over it whose writer holds every relation of the box whole and writes a drawn
+ * nonempty set of them, under `insert` or `write`, and runs an insert of each relation of a drawn nonempty subset of them, every
+ * member supplied by the call; beside it a reader of the box that writes nothing; and beside that login, as a drawn
+ * direct writer, none or a login whose one role has no change member and inserts, or writes, a drawn nonempty set of
+ * the same relations, as psql does. The
  * relations written cover every kind of field and law Work holds: a closed id, a set and texts (Tag), a serial
- * (Ticket), a domain (Budget), a plain relation (Task), an immutable family owner (Order, Pool) and a tree (Node).
+ * (Ticket), a domain (Budget), a plain relation (Task), an immutable family owner (Order, Pool) and a tree (Node), each
+ * under a unit whose borrow its insert takes; and Ban and Bar, under none: an insert of one borrows none where no write
+ * inserts the other, and is refused where one does, since no borrow holds the other's row at its code.
  *
  * Properties, over the draft's own plan as generate and check compile it (draftSchema, then eachServedFile):
  *
- * - Proof: the draft is served, or refused at one of the writer's members (BorrowRefused), every fault of it naming a
- *   relation of Work, never a table, a function or a statement the names grizzle installs leave unresolved
- *   (`?"schema"."name"`, `?function:...`, `?statement:...`), so every object a compiled write of a whole entry reaches
- *   is one the borrow rules read facts of.
+ * - Proof: the draft is served, or refused at one of the writer's members (BorrowRefused) exactly where the writer
+ *   inserts Ban or Bar beside a write of the other, every fault of it the law's at Ban or Bar, naming a relation of the
+ *   box, never a table, a function or a statement the names grizzle installs leave unresolved (`?"schema"."name"`,
+ *   `?function:...`, `?statement:...`), so every object a compiled write of a whole entry reaches is one the borrow
+ *   rules read facts of.
  * - No SERIALIZABLE: no statement of the installation, no served file and no snapshot.json names it: every transaction
  *   grizzle sends begins READ COMMITTED, a read READ ONLY, or REPEATABLE READ for the drift check's one snapshot
  *   (sql/ast.ts TransactionSnapshot, which spells no other level).
@@ -55,12 +60,13 @@ import { type AnyLogin, login, wholeEntriesOf } from "#compiler/public/schema.ts
 import { roleBuilder as role } from "#compiler/schema/world.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { defineConfig } from "#index.ts"
-import { Work } from "#test/support/agreement/changeset-schema.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { joined, jsonOf } from "#test/support/chunked.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { offlineOwner } from "#test/support/pg/cli/support.ts"
 import {
+	barred,
+	Box,
 	caseGen,
 	type Feature,
 	file,
@@ -95,15 +101,15 @@ export const everyServedWriteRunsReadCommittedWithTheBorrowsItsProofNamesAndNoth
 		check: (_, notes: Case<Feature>) => (c) =>
 			Effect.gen(function* () {
 				notes.note(c.mode === "insert" ? "an insert role" : "a write role")
-				const writer = role(Work, "writer", wholeEntriesOf(Work), listsOf(c.mode, c.writes))
-				const reader = role(Work, "reader", wholeEntriesOf(Work))
+				const writer = role(Box, "writer", wholeEntriesOf(Box), listsOf(c.mode, c.writes))
+				const reader = role(Box, "reader", wholeEntriesOf(Box))
 				const programs = Rec.fromEntries(
 					Arr.map(
 						c.inserts,
 						(w) => [`add${w.name}`, ChangeSet.empty(writer).insert(w.relation, [])] as const
 					)
 				)
-				const app = login(Work, "app", [writer, reader], {
+				const app = login(Box, "app", [writer, reader], {
 					workload: [workload(writer, programs)]
 				})
 				const direct = c.direct
@@ -111,8 +117,8 @@ export const everyServedWriteRunsReadCommittedWithTheBorrowsItsProofNamesAndNoth
 					direct.kind === "none"
 						? []
 						: [
-								login(Work, "psql", [
-									role(Work, "direct", wholeEntriesOf(Work), listsOf(direct.kind, direct.writes))
+								login(Box, "psql", [
+									role(Box, "direct", wholeEntriesOf(Box), listsOf(direct.kind, direct.writes))
 								])
 							]
 				if (
@@ -124,7 +130,7 @@ export const everyServedWriteRunsReadCommittedWithTheBorrowsItsProofNamesAndNoth
 				const config = yield* Effect.flatMap(
 					resolveConfig(
 						defineConfig({
-							installations: () => Promise.resolve({ schemas: [Work], logins: [app, ...psql] }),
+							installations: () => Promise.resolve({ schemas: [Box], logins: [app, ...psql] }),
 							migrations: "migrations",
 							rolePrefixBytes: 0,
 							connection: Effect.succeed(offlineOwner)
@@ -144,6 +150,11 @@ export const everyServedWriteRunsReadCommittedWithTheBorrowsItsProofNamesAndNoth
 						silentPhases
 					)
 				)
+				assert.equal(
+					Result.isFailure(drafted),
+					barred(c),
+					"the draft is refused exactly where the writer inserts Ban or Bar beside a write of the other"
+				)
 				if (Result.isFailure(drafted)) {
 					const reason = drafted.failure.reason
 					const error = reason._tag === "DraftRefused" ? reason.error.reason : undefined
@@ -160,6 +171,10 @@ export const everyServedWriteRunsReadCommittedWithTheBorrowsItsProofNamesAndNoth
 						assert.ok(
 							!Str.startsWith("?")(fault.relation),
 							`${fault.relation} is an object the installed names resolve`
+						)
+						assert.ok(
+							fault.kind === "law" && (fault.relation === "Ban" || fault.relation === "Bar"),
+							`the refusal is the law's at Ban or Bar, not ${fault.kind} at ${fault.relation}`
 						)
 					}
 					notes.note("a member refused by the borrow rules")
@@ -256,12 +271,12 @@ export const everyServedWriteRunsReadCommittedWithTheBorrowsItsProofNamesAndNoth
 					}
 				}
 				/** A role no configuration lists, made for each login it is composed into: a role is in one login. */
-				const visitor = () => role(Work, "visitor", wholeEntriesOf(Work))
+				const visitor = () => role(Box, "visitor", wholeEntriesOf(Box))
 				for (const composed of [
-					login(Work, "composing", [visitor()]),
-					login(Work, "app", [
-						role(Work, "writer", wholeEntriesOf(Work), listsOf(c.mode, c.writes)),
-						role(Work, "reader", wholeEntriesOf(Work)),
+					login(Box, "composing", [visitor()]),
+					login(Box, "app", [
+						role(Box, "writer", wholeEntriesOf(Box), listsOf(c.mode, c.writes)),
+						role(Box, "reader", wholeEntriesOf(Box)),
 						visitor()
 					])
 				]) {
@@ -295,10 +310,10 @@ export const everyServedWriteRunsReadCommittedWithTheBorrowsItsProofNamesAndNoth
 		kept: [],
 		kills: [
 			{
-				file: "packages/grizzle/src/adapter/served/compile.ts",
-				original: "\t\t\tinstalledBorrows(artifacts, served.derived.borrows.writes),\n",
-				replacement: "\t\t\tinstalledBorrows(artifacts, []),\n",
-				why: "The snapshot-only compile proves its login's writes over no role's writes, as if it were the installation's only writer, where generate proved them over every login's: a write that borrows for the direct writer's sake is served from the snapshot alone without that borrow, and its served file is no longer generate's."
+				file: "packages/engine/src/analysis/isolation/borrows.ts",
+				original: "\t\t\t\t\t\t\t\t\t!held(i) &&\n",
+				replacement: "\t\t\t\t\t\t\t\t\tfalse &&\n",
+				why: "A law's witness row another call can make true unseen is never a fault: a ban inserted beside a write of a bar at its code is served with no borrow, where no borrow holds the bar's row, and the draft the borrow rules refuse is served."
 			},
 			{
 				file: "packages/engine/src/deploy/snapshot/served.ts",
