@@ -19,12 +19,14 @@ export type Answered = Exclude<CallError, CallErrorOf<"transient">>
 /**
  * A grizzle write as an application calls it: again after each transient refusal, until a call answers.
  *
- * grizzle makes one attempt per call. Every refusal is a concurrent transaction's: a deadlock (40P01) needs another
- * backend in its cycle, and a put target conflict another transaction's write of the put's target. No count of them is
- * PostgreSQL's, so a write a model judges is retried until it answers, which it does once the race's other
- * transactions have ended, a write that never answers being its case's hang (caseHang). Any
- * other failure is the failure, so none is a refusal. Each refusal is read by its reason (CallError transient
- * `reason`).
+ * grizzle makes one attempt per call, and refuses it as transient only where its reason proves a concurrent
+ * transaction's work (core/errors.ts TransientReason): a deadlock (40P01) needs another backend in its cycle, a put
+ * target conflict another transaction's write of the put's target, and an unseen occupant another transaction's commit
+ * after the statement's snapshot, exact by exhaustion (adapter/outcomes unseenOccupantRefusal). No count of them is
+ * grizzle's or PostgreSQL's, nor stands in for those proofs, so a write a model judges is retried until it answers,
+ * which it does once the race's other transactions have ended, a write that never answers being its case's hang
+ * (caseHang): a refusal no other transaction caused. Any other failure is the failure, so none is a refusal. Each
+ * refusal is read by its reason (CallError transient `reason`).
  */
 export const untilAnswered = <A, R>(
 	call: Effect.Effect<A, CallError, R>

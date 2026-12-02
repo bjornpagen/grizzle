@@ -133,11 +133,13 @@ export const probeIdentity = (
 		: identity.uniqueProbe(role, entry, probe.object.name)
 
 /** An object a statement probes, and who refuses two requested facts of one enumerated input that it cannot both hold:
- * the host, before any SQL (normalize.ts), which compares the values of every declared key whose fields it holds
- * (`hostHeld`), so of every such key object, and the ranges of every range object of such fields an insert of complete
- * facts probes; or the statement, at a unique index, whose predicate and fields are no declared key's, at a range
- * primary key, and at an object reading a generated field, which PostgreSQL computes and the host never does. A carrier's or a described member's pairs are always the statement's: nobody
- * normalized them. */
+ * the host, before any SQL (normalize.ts hostPaired), which compares the values of every declared key whose fields it
+ * holds (`hostHeld`), so of every such key object, and the ranges of every range object of such fields an insert of
+ * complete facts probes, a range primary key's among them (`arbiterPairs`); or the statement, at a unique index, whose
+ * predicate and fields are no declared key's, and at an object reading a field the host does not hold, a generated one,
+ * which PostgreSQL computes and the host never does, or an instant or a place, which the statement stamps. A carrier's
+ * or a described member's pairs are always the statement's: nobody normalized them. A range primary key whose pairs are
+ * the statement's is probed for them alone (protocol.ts buildInsert): its stored occupants are its own to settle. */
 export interface Probed {
 	readonly object: UniqueObject
 	readonly pairs: "host" | "statement"
@@ -176,6 +178,16 @@ export const hostHeld = (field: Pick<LawField, "writing">): boolean => {
 			return false
 	}
 }
+
+/**
+ * Who refuses two requested facts of one enumerated input at a relation's primary key `arbiter` that it cannot both
+ * hold (`Probed`): the host where it holds every field the arbiter reads (`hostHeld`), before any SQL (normalize.ts
+ * hostPaired), else the statement (protocol.ts buildInsert). A scalar arbiter's pair is a same-key pair, which the host
+ * or the statement's same-key check refuses; a range arbiter's is two facts at one scalar key whose ranges overlap,
+ * which no ON CONFLICT arbitrates, so whichever of the two refuses it, the INSERT never proposes both.
+ */
+export const arbiterPairs = (arbiter: PrimaryKeyObject): Probed["pairs"] =>
+	readFields(arbiter).every(hostHeld) ? "host" : "statement"
 
 /** Whether a unique object's guards select the rows it holds apart. */
 const predicated = (u: UniqueObject): boolean => u.kind === "guarded"
@@ -280,12 +292,17 @@ export const relationUniques = (laws: RelationLaws): RelationUniques => {
 
 /**
  * The objects of an insert's relation at which a 23505 or 23P01 its INSERT raises is an unseen occupant (InsertResult
- * `unseen`), by installed name: each object the statement gates its INSERT on in its snapshot, the arbiter, at its DO
- * SELECT or its probe of the stored rows it withholds a request from (protocol.ts `withholds`), and the probed `checks`,
- * and each object of `beside` one of them subsumes (`subsumes`), whose every conflict is a conflict at a gated object. A
- * gated object refuses every occupant its snapshot holds before the INSERT runs, so the INSERT meets at such an object
- * only a fact committed after that snapshot. No object beside them, a family's slot over a drawn law column, is named:
- * a violation there is the object's law.
+ * `unseen`), by installed name, proved so by exhaustion: each object the statement gates its INSERT on, which refuses
+ * before the INSERT runs every occupant its snapshot holds and every pair of requested facts within the INSERT that it
+ * cannot both hold, so the INSERT meets there only a row no snapshot of the statement holds, a fact committed after it.
+ * They are the arbiter, its occupants met by its DO SELECT or by its probe of the stored rows it withholds a request
+ * from (protocol.ts `withholds`), and a range one's pairs refused by the host or by the probe (`arbiterPairs`); the
+ * probed `checks`, each pair of them the host's or the probe's (`Probed`); and each object of `beside` one of them
+ * subsumes (`subsumes`), whose every conflict is a conflict at a gated object. The exhaustion holds of an INSERT that is
+ * its statement's only write of the relation (write/schedule/plan.ts realizationOf): every write of one statement reads
+ * one snapshot, so a row a sibling write of the relation adds is in no snapshot of the statement, and the INSERT
+ * meeting it would read as a concurrent commit. No object beside them, a family's slot over a drawn law column, is
+ * named: a violation there is the object's law.
  */
 export const unseenAt = (
 	uniques: Pick<RelationUniques, "arbiter" | "checks" | "beside">
@@ -638,8 +655,10 @@ const pairedFacts = (
  *   negated, a conflict within the ChangeSet. Host normalization refuses such a pair among an enumerated input's facts
  *   before any SQL at every object whose pairs are the host's (`Probed`); the statement checks it for a carrier
  *   or a described member, which nobody normalized, at a unique index, whose predicate and fields are no declared key's,
- *   at a range primary key a generated addition is probed at, whose overlaps the host does not compare, and at an object
- *   reading a generated field, whose value the host never computes.
+ *   and at an object reading a field the host does not hold, whose value the host never computes. A range primary key
+ *   whose pairs are the statement's (`arbiterPairs`) is probed for them alone, its pair a request's overlap with
+ *   another of the input, since its own stored occupants are the arbiter's to settle: an INSERT into it has no ON
+ *   CONFLICT, and its own row at the exclusion constraint would raise the 23P01 of a concurrent commit.
  *
  * A requested fact's value at a generated field is its generation expression over the fields it carries, cast into
  * their domains as the statement reads its input (statement.ts requestedValue): the value PostgreSQL stores for it, so
@@ -654,7 +673,8 @@ const pairedFacts = (
  * those first, at every key and every object no key subsumes (`OutsideProbe`), so there too only a concurrent commit
  * remains.
  *
- * The objects are a relation's unique objects other than its arbiter: a declared
+ * The objects are a relation's unique objects other than its arbiter, and a range arbiter whose pairs are the
+ * statement's: a declared
  * candidate key (Unique), a key over a selected side (Unique over its law columns, with its selection), the generated
  * uniques of foreign keys, a constant selection's among them (Unique over a superkey), a range candidate key (WithoutOverlaps, an exclusion that raises 23P01) and the temporal unique of a PERIOD
  * reference's selected target. An object whose every conflict is also a conflict of the arbiter or of another probed
@@ -717,6 +737,11 @@ export const buildProbe = (
 							})()
 						: undefined
 			})
+		}
+		/** The arbiter's stored occupants are its own to settle, its DO SELECT's or the probe of the rows it withholds a
+		 * request from, so a range arbiter the statement probes for its pairs (`arbiterPairs`) has no stored branch. */
+		if (requested.kind === "complete" && check === requested.arbiter) {
+			continue
 		}
 		branches.push({
 			ordinal,

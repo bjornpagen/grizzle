@@ -5,8 +5,9 @@ import type { CallError, CallErrorOf } from "#compiler/live/index.ts"
  * A call run as the application runs it: again after each transient refusal, and only after one, each refused attempt
  * handed to `refused` first. grizzle makes one attempt per call and never retries; a transient refusal is one a
  * concurrent transaction's work caused, which changed nothing, and running the call again is the caller's policy. No
- * count bounds it: each refusal, a deadlock or a put target conflict, is another transaction's doing, so a call that
- * never answers hangs its case (caseHang). Every other failure is the call's own.
+ * count bounds it: each refusal's reason proves another transaction's doing (core/errors.ts TransientReason), an
+ * unseen occupant's by exhaustion (adapter/outcomes unseenOccupantRefusal), so a call that never answers hangs its case
+ * (caseHang). Every other failure is the call's own.
  */
 export const untilAnswered = <A, R>(
 	call: Effect.Effect<A, CallError, R>,

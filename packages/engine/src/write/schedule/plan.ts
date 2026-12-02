@@ -296,7 +296,11 @@ type Realization =
 
 /** A stratum realized as one statement where one snapshot suffices: its statements are writes of distinct relations, at
  * least two, each its action's only statement. No statement then reads what another writes, a deletion excepts no
- * addition, and every member reads the stratum's starting state, the statement's own snapshot. The front end makes a
+ * addition, and every member reads the stratum's starting state, the statement's own snapshot. Distinct relations is
+ * also the premise of an INSERT's unseen occupants (insert/unique.ts unseenAt), proved by exhaustion within its one
+ * write: two sibling writes of one relation would each propose rows in no snapshot of the statement, and an INSERT
+ * meeting the other's at a unique object would raise the 23505 or 23P01 of a concurrent commit, a TransientFailure no
+ * rerun ever settles. The front end makes a
  * stratum's sources of one operation on one relation one action (write/frontend/compile.ts compileChangeSet), so a
  * stratum writes one relation twice only by two operations, which the relation's immediate keys order, removals first,
  * or by an insert's sources written at two headings. */

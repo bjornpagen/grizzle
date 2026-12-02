@@ -20,10 +20,11 @@
  * identical Leave in flight, which commits, so the insert's retry finds the repeat, unchanged.
  *
  * Oracle: the serial reference, timing drawn from the case (every order of the race's moves). Features: the insert
- * waited, and the insert refused. Only an interleaving reaches the kept race's abort: Leave's insert lists no in-flight
- * abort, and the Leave in flight, which commits while the insert waits at the range key, fails the insert with 40001
- * (PostgreSQL 19 at SERIALIZABLE), a SerializationFailure the caller runs again; alone, the insert finds the stored
- * Leave instead.
+ * waited, and the insert refused. Only an interleaving reaches the kept race's refusal: the insert's probe reads its
+ * statement's snapshot, which holds no Leave in flight, and its INSERT, which has no ON CONFLICT at a range key, waits
+ * on that Leave at the key's exclusion constraint; once it commits there, the INSERT raises its 23P01, an unseen
+ * occupant (write/insert/unique.ts unseenAt), a TransientFailure the caller runs again at READ COMMITTED, whose probe
+ * reads the committed Leave; alone, the insert finds the stored Leave instead.
  */
 
 import type { Reached } from "@bjornpagen/testing/features"

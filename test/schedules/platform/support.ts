@@ -1184,11 +1184,12 @@ interface GrizzleRan {
 
 /**
  * A grizzle write run as the application runs it: read when it reads, then applied, and the whole again after each
- * transient refusal, until a call answers (untilAnswered). A count of attempts bounds nothing PostgreSQL bounds: an
- * attempt that reads what a transaction SSI has already prepared to commit is refused ("conflict out to pivot", during
- * read) until that commit is visible to a new snapshot, and every attempt run meanwhile is refused alike, however many,
- * for as long as the commit's WAL flush takes under load. Each refusal is a concurrent transaction's, and there are
- * finitely many, so a write that never answers is a hang, which the case's own bound (CaseHung) reports.
+ * transient refusal, until a call answers (untilAnswered). No count of attempts bounds it, nor stands in for what does:
+ * each refusal's reason proves a concurrent transaction's work (core/errors.ts TransientReason), a deadlock another
+ * backend in its cycle, a put target conflict or an unseen occupant another transaction's commit, which the next
+ * attempt's snapshot reads (an unseen occupant's proof is by exhaustion, adapter/outcomes unseenOccupantRefusal). The
+ * race's other transactions are finitely many, so a write that never answers is a hang, which the case's own bound
+ * (CaseHung) reports.
  */
 const runGrizzle = (form: GrizzleWrite, db: RacesDb): Effect.Effect<GrizzleRan> =>
 	Effect.gen(function* () {

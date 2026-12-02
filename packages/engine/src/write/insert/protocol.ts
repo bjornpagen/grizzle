@@ -86,6 +86,7 @@ import {
 } from "#compiler/write/insert/statement.ts"
 
 import {
+	arbiterPairs,
 	buildProbe,
 	ownRefusal,
 	type Probed,
@@ -312,10 +313,11 @@ const payloadOf = (shape: InsertShape): ReadonlyArray<LawField> => {
  *   on the primary key; a pure set needs no same-key check, its key being the whole fact.
  *
  * - Every unique object of the relation besides the arbiter is probed in the same statement, after the
- *   same-key check: a visible occupant, or a pair within an input the host did not refuse, gates the INSERT the same
- *   way and is one more UNION ALL arm of the verdict rows, the requested fact with the object's signed ordinal c11 (0 on
- *   every other row), which raises that object's law; a 23505 or 23P01 the INSERT still raises there is an unseen
- *   occupant, a TransientFailure. A probed statement returns complete facts, which the witness reads from.
+ *   same-key check, and so is a range arbiter, for its pairs alone: a visible occupant, or a pair within an input the
+ *   host did not refuse, gates the INSERT the same way and is one more UNION ALL arm of the verdict rows, the requested
+ *   fact with the object's signed ordinal c11 (0 on every other row), which raises that object's law; a 23505 or 23P01
+ *   the INSERT still raises there is an unseen occupant, a TransientFailure. A probed statement returns complete facts,
+ *   which the witness reads from.
  *
  * ORDER BY the primary key under the fixed collation makes concurrent inserters take new-key locks in one order.
  * Every input value is cast to its column's type where it is not already of that type
@@ -340,7 +342,10 @@ const payloadOf = (shape: InsertShape): ReadonlyArray<LawField> => {
  * commits at the key after the snapshot raises the exclusion constraint's 23P01, in flight once it commits, an unseen
  * occupant (InsertResult `unseen`): the call run again reads it, a repeat or the key law's conflict. Stored
  * rows hold no two overlapping ranges at a key, so a request overlapping several equals none of them, and the probe's
- * one row decides it.
+ * one row decides it. Two requests of one input whose ranges overlap at one scalar key are no stored row's, and an
+ * INSERT proposing both would meet the second at the exclusion constraint, a 23P01 read as a later commit: the host
+ * refuses such a pair before any SQL where it holds every field the key reads (normalize.ts hostPaired), and the probe
+ * refuses every other, a carrier's or a described member's among them, by the key's law (`arbiterChecks`).
  *
  * A vector field compares through the extension's qualified operator, and a row comparison that holds one, such as the
  * verdict's comparison over a vector payload, is spelled column by column: PostgreSQL resolves each column
@@ -402,10 +407,28 @@ export const buildInsert = <T extends StatementText>(
 	 * extension's qualified operator, which a bare or row comparison would resolve through the search_path. */
 	const same = (f: LawField, a: Expr, b: Expr): Expr => typedEq(f.type, a, b, w.names)
 	const integer = (n: number): Expr => lit.int(n, types.integer)
-	/** The requested facts the probe reads and the objects it probes (`buildProbe`): every object besides the arbiter. */
+	const arbiter = relation.uniques.arbiter
+	/** A range arbiter's pairs within the input, two requests at one scalar key whose ranges overlap, where nobody else
+	 * refuses them: an input no host normalized, and one whose arbiter reads a field the host does not hold
+	 * (`arbiterPairs`). Its INSERT has no ON CONFLICT, so such a pair proposed whole would meet its own row at the
+	 * exclusion constraint, a 23P01 `unseen` reads as a concurrent commit; the probe refuses it by the key's law, an
+	 * insertion's naming the request no stored row repeats. */
+	const arbiterChecks: ReadonlyArray<Probed> =
+		arbiter.kind === "range" &&
+		(input.kind !== "relation" || arbiterPairs(arbiter) === "statement")
+			? [
+					{
+						object: arbiter,
+						pairs: "statement",
+						witness: spec.of === "insert" ? "requestedAnew" : "every"
+					}
+				]
+			: []
+	/** The requested facts the probe reads and the objects it probes (`buildProbe`): every object besides the arbiter,
+	 * after a range arbiter's pairs (`arbiterChecks`). */
 	const probed: { readonly requested: Requested; readonly checks: ReadonlyArray<Probed> } = {
-		requested: { kind: "complete", arbiter: relation.uniques.arbiter },
-		checks: relation.uniques.checks
+		requested: { kind: "complete", arbiter },
+		checks: [...arbiterChecks, ...relation.uniques.checks]
 	}
 	/** The outer SELECT returns complete facts: a read-back and the netting across strata read them, and a unique
 	 * refusal's witness is the requested fact at the object's fields. */

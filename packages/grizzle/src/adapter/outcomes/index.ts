@@ -243,23 +243,34 @@ const resultsAt = (origin: FailureOrigin): ReadonlyArray<WrittenResult> => {
  * an insertion and a put in place beside no other session, test/pg/write/oracle/oracle.test.ts writeOracle, a lone
  * writer's generated insertions and puts in place, test/pg/write/swarm/families.test.ts
  * theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRowsEveryUnlawfulOneIsRefusedByALawItBreaksAndEveryRefusalWhenItCompilesIsOneTheOracleStates,
- * family additions, and test/pg/isolation/presence.test.ts
+ * family additions, test/pg/isolation/presence.test.ts
  * eachChildsWindowsAreTheStretchesOfItsStoredWindowsAndItsCommittedReadingsWhateverOrderItsBeaconsCommitInAndCallsAtDifferentChildrenNeverWaitOnEachOther,
- * a range key's withheld proposal.
+ * a range key's withheld proposal, and test/pg/write/range-key-pairs/range-key-pairs.test.ts
+ * aRangeKeysPairsWithinOneDescribedWriteAreRefusedByTheKeysLawByAnInsertAPutAndAReplace, a range primary key's pairs
+ * within one described insert, put or replace, refused by its law, not retried.
  *
- * Every insert form the insert protocol emits gates its INSERT on such objects in the statement's snapshot, and a gated
- * object refuses every occupant that snapshot holds with the object's law, grizzle's 23000, before the INSERT runs: an
- * ON CONFLICT DO SELECT at a scalar arbiter, which meets every occupant at the key and raises nothing there; a put in
- * place's ON CONFLICT DO UPDATE, likewise at its arbiter, whose update sets no field another unique object reads
- * (write/put/choose.ts movingFields); the probe of every other unique object, which every insert of complete facts,
- * every put's insert half, every put in place's insert arm and every family addition's plain INSERT runs; and the probe of the stored rows a range key's proposal withholds a request from, its
- * `unstored` proposal. So a native 23505 or 23P01 there is always a fact a concurrent transaction committed after the
- * snapshot, and the call run again at READ COMMITTED reads it: a repeat answered as no change, or the object's law
- * refused with the occupant as its witness, either way the outcome of the two run one after the other.
+ * Every insert form the insert protocol emits gates its INSERT on such objects in the statement's snapshot, and the
+ * classification is exact by exhaustion: a 23505 or 23P01 at a gated object is a row the INSERT meets there, and each
+ * row it could meet but a later commit is refused before the INSERT runs. A gated object refuses every occupant that
+ * snapshot holds with the object's law, grizzle's 23000: an ON CONFLICT DO SELECT at a scalar arbiter, which meets
+ * every occupant at the key and raises nothing there; a put in place's ON CONFLICT DO UPDATE, likewise at its arbiter,
+ * whose update sets no field another unique object reads (write/put/choose.ts movingFields); the probe of every other
+ * unique object, which every insert of complete facts, every put's insert half, every put in place's insert arm and
+ * every family addition's plain INSERT runs; and the probe of the stored rows a range key's proposal withholds a
+ * request from, its `unstored` proposal, an insertion's and a put's insert half's alike. It refuses every pair of
+ * requested facts within the one INSERT it cannot both hold, two rows the INSERT would propose at it: the host before
+ * any SQL (write/normalize/normalize.ts hostPaired), at every object whose fields it holds, a range primary key's
+ * overlapping ranges at one scalar key among them, or the probe at every other (write/insert/unique.ts Probed,
+ * arbiterPairs), a carrier's or a described member's pairs always. And the INSERT is its statement's only write of the
+ * relation (write/schedule/plan.ts realizationOf), so it meets no row a sibling write of the statement adds, one in no
+ * snapshot of the statement. So a native 23505 or 23P01 there is always a fact a concurrent transaction committed after
+ * the snapshot, and the call run again at READ COMMITTED reads it: a repeat answered as no change, or the object's law
+ * refused with the occupant as its witness, either way the outcome of the two run one after the other. A pair the
+ * exhaustion missed would read as a commit no rerun ever sees, and the call would be retried without end: no retry
+ * bound stands in for the exhaustion.
  *
  * A native violation at any other object stays the classifier's, its object's law: one no gate of the statement
- * covers, a family's slot over a drawn law column, a range key's put half's arbiter, which follows the put's deletion
- * and proposes every fact, and a family removal's re-insert of the members it keeps; and so does every other report:
+ * covers, a family's slot over a drawn law column, and a family removal's re-insert of the members it keeps; and so does every other report:
  * one a statement no insert protocol's result describes raised (an UPDATE, a DELETE, a put in place by UPDATE ... FROM,
  * a carrier's fill), one the COMMIT raised, a 23503 on a foreign key and a 23514 on a CHECK.
  */
