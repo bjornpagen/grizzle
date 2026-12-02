@@ -65,6 +65,7 @@ const facts = (keys: ReadonlyArray<ReadonlyArray<string>>): RelationFacts => ({
 	countedGroups: [],
 	families: [],
 	references: [],
+	containments: [],
 	inserts: { kind: "repeatable" },
 	upkept: []
 })
@@ -108,7 +109,7 @@ const memberOf = (c: Case): MemberFacts => ({
 				{
 					relation: "Book",
 					op: "update",
-					sets: (c.sets === "__next" ? ["__next"] : ["__next", "shelf"]).map((field) => ({
+					sets: Arr.map(c.sets === "__next" ? ["__next"] : ["__next", "shelf"], (field) => ({
 						field,
 						by: { kind: "unbound" }
 					})),

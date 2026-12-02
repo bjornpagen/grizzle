@@ -122,6 +122,9 @@ const runOf = (c: Case) => {
 								borrows: [],
 								faults: [],
 								groups: m.reads ? [seatGroup] : [],
+								sweeps: [],
+								founds: [],
+								reads: m.reads ? ["Seat"] : [],
 								written: [m.writes]
 							}
 						}

@@ -44,6 +44,7 @@ const base = {
 	exclusions: [],
 	generated: [],
 	countedGroups: [],
+	containments: [],
 	inserts: { kind: "repeatable" },
 	references: [],
 	upkept: []

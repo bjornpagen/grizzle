@@ -52,6 +52,7 @@ const base = {
 	exclusions: [],
 	countedGroups: [],
 	families: [],
+	containments: [],
 	inserts: { kind: "repeatable" },
 	upkept: []
 } as const

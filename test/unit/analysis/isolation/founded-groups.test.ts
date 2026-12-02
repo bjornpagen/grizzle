@@ -98,6 +98,7 @@ const base = {
 	triggerLaws: [],
 	exclusions: [],
 	generated: [],
+	containments: [],
 	inserts: { kind: "repeatable" },
 	upkept: [],
 	references: []

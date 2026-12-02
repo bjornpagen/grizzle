@@ -36,6 +36,7 @@ const slot: RelationFacts = {
 	countedGroups: [],
 	families: [],
 	references: [],
+	containments: [],
 	inserts: { kind: "repeatable" },
 	upkept: []
 }

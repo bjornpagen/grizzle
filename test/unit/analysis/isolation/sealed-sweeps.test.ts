@@ -54,6 +54,7 @@ const facts = (keys: ReadonlyArray<ReadonlyArray<string>>): RelationFacts => ({
 	countedGroups: [],
 	families: [],
 	references: [],
+	containments: [],
 	inserts: { kind: "repeatable" },
 	upkept: []
 })

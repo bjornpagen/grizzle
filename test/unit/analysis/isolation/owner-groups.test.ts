@@ -94,7 +94,7 @@ const relations = (c: Case): ReadonlyMap<string, RelationFacts> =>
 					: [],
 				keys: [["mid"]],
 				primary: ["mid"],
-				families: [{ owner: "Owner", group: [{ field: "owner", owner: "id" }] }],
+				families: [{ owner: "Owner", group: [{ field: "owner", owner: "id" }], kept: [] }],
 				references: [
 					c.reference === "into Owner"
 						? { relation: "Owner", fields: ["owner"], columns: ["id"], checked: "immediate" }
