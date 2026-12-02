@@ -1,6 +1,6 @@
 /**
  * A query compiles as a program of the role it runs on, whichever role of one reader content its reader was made at
- * (program/workload/reads.ts ReadCompiles, readerCompile): two roles that read alike, a writer and a reader of the same
+ * (program/workload/reads.ts RoleReaders, ReadCompiles, readerCompile): two roles that read alike, a writer and a reader of the same
  * relations, share one reader, and a query built over either compiles on it.
  *
  * Property: over a login of a level extending another (Stored, then Checks over it, as qti-pie's checks are), whose
@@ -77,9 +77,10 @@ export const aQueryCompilesOnTheRoleItRunsOnWhicheverRoleOfItsReadersContentIsLi
 		kills: [
 			{
 				file: "packages/engine/src/program/workload/reads.ts",
-				original: "const compile = readerCompile(compiles.readerOf(role, base), role.input)",
+				original:
+					"const compile = readerCompile(compiles, compiles.readers.readerOf(role, base), role.input)",
 				replacement:
-					"const compile = readerCompile(compiles.readerOf(role, base), [...roles.values()][0]?.input ?? role.input)",
+					"const compile = readerCompile(compiles, compiles.readers.readerOf(role, base), [...roles.values()][0]?.input ?? role.input)",
 				why: "A shared reader compiles every query as a program of its first role: a query over the reader, listed second behind the writer, is refused as built over none of the levels it compiles against."
 			}
 		]

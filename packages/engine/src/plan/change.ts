@@ -47,6 +47,8 @@ export {
 	noneKept,
 	parsedChange,
 	type RoleChanges,
+	type RoleView,
+	RoleViews,
 	type ServableEntry,
 	servableEntry,
 	type ServableRole,

@@ -80,6 +80,7 @@ export {
 	pageOf,
 	ReadCompiles,
 	type ReadTemplate,
+	RoleReaders,
 	type RoleReads,
 	type RowsMember
 } from "#compiler/program/workload/reads.ts"

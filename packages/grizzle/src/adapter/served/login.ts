@@ -15,7 +15,6 @@ import {
 	type ChangeRefused,
 	compilingLogin,
 	derivedUnitRelations,
-	extractNames,
 	installationOrder,
 	installationWrites,
 	installedBorrows,
@@ -28,6 +27,7 @@ import {
 	rankedRoles,
 	readCalled,
 	type RoleChanges,
+	RoleViews,
 	type ServableRole,
 	servableRoles,
 	type ServableVariants,
@@ -81,6 +81,7 @@ import {
 	type IndexResolver,
 	loginReads,
 	ReadCompiles,
+	RoleReaders,
 	type RoleReads
 } from "#compiler/plan/read.ts"
 import {
@@ -502,12 +503,11 @@ const layerRole = (
 ): Effect.Effect<LayerRole, WorkloadRefused> =>
 	Effect.gen(function* () {
 		const refused = roleRefused(name)
-		const { input, artifacts } = changes
+		const { input, artifacts, names } = changes
 		const theory = theoryRole(artifacts)
 		if (theory === undefined) {
 			return yield* refused(malformedDescription(loc, "a login's role built by role(...)"))
 		}
-		const names = yield* Effect.mapError(fromEngine(extractNames(artifacts)), refused)
 		const role: RoleContext = {
 			schema: input,
 			declared: input.desc.base.name,
@@ -538,13 +538,13 @@ const changeRefused = (refused: ChangeRefused): WorkloadRefused => new WorkloadR
  * `owned`'s roles named under the installation of `artifacts` (physical/ddl/names.ts namedRole), each in the login's
  * order: a role whose PostgreSQL role does not fit is refused as that role's, before any of the login compiles.
  */
-export const namedOver = (
+export const namedLoginOver = (
 	owned: OwnedLogin,
 	artifacts: SchemaArtifacts
-): Effect.Effect<NamedLogin, WorkloadRefused> =>
-	Effect.map(
-		Effect.forEach(owned.roles, (role) =>
-			Effect.mapError(fromEngine(namedRole(role, artifacts.names.levels)), roleRefused(role.name))
+): Engine.Result<NamedLogin, WorkloadRefused> =>
+	Engine.map(
+		Engine.each(owned.roles, (role) =>
+			Engine.mapError(namedRole(role, artifacts.names.levels), roleRefused(role.name))
 		),
 		(roles): NamedLogin => ({ owned, roles })
 	)
@@ -556,31 +556,37 @@ export const namedOver = (
 export type LoginBorrows = Omit<RoleBorrows, "names">
 
 /**
- * Every role of a login, each named under the login's artifacts `artifacts` (namedOver) and then with its change members
- * compiled over them, each flight proved and borrowed over the installation's borrow facts `installation`, their
- * readings of the clock counting from `clock` (program/workload/change.ts loginChanges), by its name in the login: what
- * the login's compile reads of each role, once ranked under its installation's lock order (rankedOver). A member a site
- * of which no borrow proves is refused (BorrowRefused).
+ * Every role of a login, each named under the login's artifacts `artifacts` (namedLoginOver) and then with its change
+ * members compiled over them, each flight proved and borrowed over the installation's borrow facts `installation`,
+ * their readings of the clock counting from `clock` (program/workload/change.ts loginChanges), by its name in the
+ * login: what the login's compile reads of each role, once ranked under its installation's lock order (rankedOver). A
+ * member a site of which no borrow proves is refused (BorrowRefused). Each role's view over `artifacts` is read from
+ * `views` (program/workload/change.ts RoleViews): a fresh one for a login compiled once, a holder's own for a login it
+ * compiles again and again under one snapshot (compile.ts SnapshotCompiler).
  */
 export const loginChangesOver = <S extends ParamSource>(
 	login: LoginInput,
 	named: NamedLogin,
 	artifacts: SchemaArtifacts<S>,
 	installation: BorrowInstallation,
-	clock: ClockSource
+	clock: ClockSource,
+	views: RoleViews<S>
 ): Effect.Effect<ReadonlyMap<string, RoleChanges<S>>, WorkloadRefused> =>
 	Effect.mapError(
 		fromEngine(
 			Engine.flatMap(
 				loginChanges(
-					compilingLogin({
-						roles: login.roles,
-						workload: login.workload,
-						named,
-						artifacts,
-						clock,
-						planned: noPlannedFrontends
-					}),
+					compilingLogin(
+						{
+							roles: login.roles,
+							workload: login.workload,
+							named,
+							artifacts,
+							clock,
+							planned: noPlannedFrontends
+						},
+						views
+					),
 					installation,
 					silentPhases,
 					noneKept
@@ -634,16 +640,19 @@ export const rankedOver = <S extends ParamSource>(
  * reader over the login's artifacts `artifacts`, once for every role that reads alike (engine program/workload/reads.ts
  * ReadCompiles), its clocked readings counting from `clock` (engine program/workload/compile.ts loginReads), by the
  * role's name: what each role's served form projects its reads from (plannedLoginRoles), for a login no workload plan
- * compiled. A read that does not compile is WorkloadRefused at its role and program.
+ * compiled. A read that does not compile is WorkloadRefused at its role and program. Each role's reader is read from
+ * `readers` (RoleReaders): a fresh one for a login compiled once, a holder's own for a login it compiles again and
+ * again under one snapshot (compile.ts SnapshotCompiler).
  */
 export const loginReadsOver = (
 	login: LoginInput,
 	roles: ReadonlyMap<string, ServableRole<InstalledSource>>,
 	artifacts: InstalledArtifacts,
-	clock: ClockSource
+	clock: ClockSource,
+	readers: RoleReaders
 ): Effect.Effect<ReadonlyMap<string, RoleReads>, WorkloadRefused> =>
 	Effect.mapError(
-		fromEngine(loginReads(login.workload, roles, clock, artifacts, new ReadCompiles())),
+		fromEngine(loginReads(login.workload, roles, clock, artifacts, new ReadCompiles(readers))),
 		changeRefused
 	)
 
@@ -692,15 +701,18 @@ export const loginRoles = (
 	resolve: IndexResolver
 ): Effect.Effect<ReadonlyArray<LayerRole>, WorkloadRefused> =>
 	Effect.gen(function* () {
-		const named = yield* namedOver(owned, artifacts)
-		const changeLogin = compilingLogin({
-			roles: login.roles,
-			workload: login.workload,
-			named,
-			artifacts,
-			clock: transactionClock,
-			planned: noPlannedFrontends
-		})
+		const named = yield* fromEngine(namedLoginOver(owned, artifacts))
+		const changeLogin = compilingLogin(
+			{
+				roles: login.roles,
+				workload: login.workload,
+				named,
+				artifacts,
+				clock: transactionClock,
+				planned: noPlannedFrontends
+			},
+			new RoleViews(artifacts)
+		)
 		const atLogin = (error: CompileError) =>
 			changeRefused({ role: login.desc.name, program: undefined, error })
 		const writes = yield* Effect.mapError(
@@ -753,7 +765,13 @@ export const loginRoles = (
 		)
 		const changes = yield* rankedOver(login.desc.name, compiled, order)
 		const roles = servableRoles(changes)
-		const reads = yield* loginReadsOver(login, roles, artifacts, transactionClock)
+		const reads = yield* loginReadsOver(
+			login,
+			roles,
+			artifacts,
+			transactionClock,
+			new RoleReaders()
+		)
 		return yield* plannedLoginRoles(
 			login,
 			roles,

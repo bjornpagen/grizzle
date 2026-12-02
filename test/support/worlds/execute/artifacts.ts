@@ -9,18 +9,25 @@ import { type LoadedMember, loadServed } from "#adapter/served/load.ts"
 import type { BatchStatement } from "#adapter/wire/batch.ts"
 import type { Advice } from "#compiler/core/advice.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+import { identity } from "#compiler/core/identity.ts"
+import { codebookOf } from "#compiler/deploy/snapshot/build.ts"
+import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import type { KeyFields } from "#compiler/live/index.ts"
+import type { SchemaArtifacts } from "#compiler/program/schema.ts"
 import { queryDescOf } from "#compiler/schema/protocol.ts"
 import type { ServedFile, ServedMember } from "#compiler/served/forms.ts"
 import { servedSource } from "#compiler/served/read.ts"
 import { readOnce } from "#test/support/calls.ts"
 import {
-	compileTemplate,
+	compileTemplateOver,
 	type FixtureSchema,
+	installedCodes,
 	type TestCompileOptions,
-	testArtifacts
+	testArtifacts,
+	testCompile
 } from "#test/support/compile.ts"
 import { conservativePageRuntime } from "#test/support/conservative.ts"
+import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { flown, readThrough } from "#test/support/read-calls.ts"
 import { factKeySet, sameFact } from "#test/support/worlds/model/host.ts"
 import type { HostFact } from "#test/support/worlds/model/types.ts"
@@ -116,10 +123,56 @@ const sameDelivery = (left: Delivery, right: Delivery): boolean => {
 type SidedMembers = { readonly [S in Side]: ReadonlyMap<string, LoadedMember> }
 
 /**
+ * The artifacts of each schema a read's queries are compiled over here, under each options value (testArtifacts), made
+ * once for each: a session's options are its snapshot's (sessionCompileOptions), so every read of every session under
+ * one snapshot, in every case over one planned world, compiles against one value. Before, each read made them again,
+ * and once more for each query it compiled and each lowering of a paged one (compileTemplate), from the same schema
+ * under the same allocation and codes. Held weakly, so an entry goes with its schema or its options.
+ */
+const madeArtifacts = new WeakMap<
+	FixtureSchema,
+	WeakMap<TestCompileOptions, Result.Result<SchemaArtifacts, CompileError>>
+>()
+
+/** The artifacts of `schema` under `options` (testArtifacts), made once for each (madeArtifacts). */
+const artifactsOf = (
+	schema: FixtureSchema,
+	options: TestCompileOptions
+): Result.Result<SchemaArtifacts, CompileError> =>
+	madeArtifacts
+		.getOrInsertComputed(schema, () => new WeakMap())
+		.getOrInsertComputed(options, () => toResult(testArtifacts(schema, options)))
+
+/**
+ * The options of each snapshot an installation reached and each name it is declared under: its sessions' per-action
+ * compiles of a read again run under the installation's allocation and the snapshot's codes, held as one value for
+ * each, so every session under one snapshot, in every case over one planned world (index.ts versionPlanOf), compiles
+ * against one making of its role's artifacts (artifactsOf). Held weakly, so an entry goes with its snapshot.
+ */
+const snapshotOptions = new WeakMap<DeploySnapshot, Map<string, TestCompileOptions>>()
+
+/**
+ * The options a session's per-action compile of a read again runs under, its installation declared as `declared` and
+ * at `snapshot`: the installation's allocation and the snapshot's codes, one value for each (snapshotOptions).
+ */
+export const sessionCompileOptions = (
+	snapshot: DeploySnapshot,
+	declared: string
+): TestCompileOptions =>
+	snapshotOptions
+		.getOrInsertComputed(snapshot, () => new Map())
+		.getOrInsertComputed(declared, () => ({
+			...testCompile,
+			installation: identity.schema(parsedSchemaName(declared)),
+			codes: installedCodes(codebookOf(snapshot))
+		}))
+
+/**
  * The members of `role` in `file`, the served file the Db's read was served from, and in its conservative file
  * (conservativeServed), each loaded as a layer loads a file, by name. `queries` holds each read member's query under
- * its name, `schema` the role they read over, and `options` the installation's allocation and codes, which compile
- * each query here as the served file's compile compiled it.
+ * its name, each a query over `schema`, the role they read over, and `options` the installation's allocation and
+ * codes, which compile each query here as the served file's compile compiled it: against the artifacts of `schema`
+ * under them (artifactsOf), which are those of the schema each query reads, its own (compileTemplate).
  */
 export const sidedMembers = (
 	file: ServedFile,
@@ -128,22 +181,25 @@ export const sidedMembers = (
 	schema: FixtureSchema,
 	options: TestCompileOptions
 ): Result.Result<SidedMembers, CompileError> =>
-	Result.flatMap(toResult(testArtifacts(schema, options)), (artifacts) => {
+	Result.flatMap(artifactsOf(schema, options), (artifacts) => {
 		const optimized = servedMembers(file, role)
 		const conservativeOf = (member: ServedMember): Result.Result<ServedMember, CompileError> => {
 			const query = queries.get(member.name)
 			switch (member.kind) {
 				case "read":
 				case "key":
-					return Result.map(toResult(compileTemplate(query, undefined, options)), (oracle) => ({
-						...member,
-						read: { ...member.read, source: servedSource(oracle.runs.conservative) }
-					}))
+					return Result.map(
+						toResult(compileTemplateOver(query, undefined, artifacts, options)),
+						(oracle) => ({
+							...member,
+							read: { ...member.read, source: servedSource(oracle.runs.conservative) }
+						})
+					)
 				case "paged":
 					return Result.gen(function* () {
-						const rows = yield* toResult(compileTemplate(query, undefined, options))
+						const rows = yield* toResult(compileTemplateOver(query, undefined, artifacts, options))
 						const page = yield* toResult(
-							compileTemplate(query, undefined, { ...options, read: "page" })
+							compileTemplateOver(query, undefined, artifacts, { ...options, read: "page" })
 						)
 						const loaded = optimized.get(member.name)
 						if (loaded?.kind !== "paged") {

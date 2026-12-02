@@ -29,6 +29,7 @@ import {
 	compilingLogin,
 	loginChanges,
 	type RoleChanges,
+	RoleViews,
 	variantsEntries
 } from "#compiler/program/workload/change.ts"
 import { planWorkload } from "#compiler/program/workload/compile.ts"
@@ -58,14 +59,17 @@ export const changeLogin = (value: unknown): ChangeLogin => {
 		artifactsOver(basis, { kind: "planned", types: planned.plan.params }),
 		"the login's artifacts"
 	)
-	return compilingLogin({
-		roles: built.roles,
-		workload: built.workload,
-		named: succeeded(namedLogin(ownedLogin, artifacts.names.levels), "the login named"),
-		artifacts,
-		clock: transactionClock,
-		planned: planned.frontends
-	})
+	return compilingLogin(
+		{
+			roles: built.roles,
+			workload: built.workload,
+			named: succeeded(namedLogin(ownedLogin, artifacts.names.levels), "the login named"),
+			artifacts,
+			clock: transactionClock,
+			planned: planned.frontends
+		},
+		new RoleViews(artifacts)
+	)
 }
 
 /** A change member of a login compiled (compiledMembers): its role's and its member's name, its entry and its facts. */

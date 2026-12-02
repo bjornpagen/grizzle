@@ -75,6 +75,7 @@ import {
 	loginReads,
 	ReadCompiles,
 	readPlansOf,
+	RoleReaders,
 	type RoleReads
 } from "#compiler/program/workload/reads.ts"
 import { loginRole, programsOn } from "#compiler/program/workload/roles.ts"
@@ -1117,7 +1118,7 @@ export const servedWorkload = <S extends ParamSource>(
 		}
 		const programs: Array<ServedProgram> = []
 		const compiledReads = new Map<string, ReadonlyMap<string, RoleReads>>()
-		const readCompiles = new ReadCompiles()
+		const readCompiles = new ReadCompiles(new RoleReaders())
 		const compiledLogins = logins.filter((login) => changes.has(login.name))
 		for (const login of compiledLogins.toSorted((a, b) => compareStrings(a.name, b.name))) {
 			const roles = defined(

@@ -22,7 +22,7 @@ import { openServed } from "#adapter/db/served.ts"
 import { fromEngine } from "#adapter/engine.ts"
 import { OpenError } from "#adapter/errors/execution.ts"
 import type { FolderTexts } from "#adapter/migrate/input.ts"
-import { compileServed, type ServedRefusal } from "#adapter/public/compile.ts"
+import type { ServedRefusal } from "#adapter/public/compile.ts"
 import { served } from "#adapter/served/served.ts"
 import type {
 	ConnectionPassword,
@@ -45,7 +45,7 @@ import { roleDescOf, roleBuilder } from "#compiler/schema/world.ts"
 import type { LoginRole } from "#compiler/types/schema/world.ts"
 import type { AmbientSession } from "#test/support/ambient.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { installedCodes, type TestCompileOptions, testCompile } from "#test/support/compile.ts"
+import type { TestCompileOptions } from "#test/support/compile.ts"
 import {
 	appliedGenerated,
 	generatedDraft,
@@ -71,6 +71,7 @@ import type { Credentials } from "#test/support/substrate/session.ts"
 import { rolePsql, Substrate } from "#test/support/substrate/substrate.ts"
 import { templatePassword } from "#test/support/substrate/templates.ts"
 import { upTo } from "#test/support/up-to.ts"
+import { sessionCompileOptions } from "#test/support/worlds/execute/artifacts.ts"
 import {
 	type Built,
 	type BuiltLogin,
@@ -109,7 +110,8 @@ import {
 	readSession,
 	refusedWith,
 	type Seen,
-	seen
+	seen,
+	servedCompilerOf
 } from "#test/support/worlds/execute/session.ts"
 import { type Handed, handedOf, worldVerify } from "#test/support/worlds/execute/token.ts"
 import {
@@ -359,14 +361,14 @@ export const loginsBesides = (
 
 /**
  * `login`'s served file with its own workloads, compiled under `snapshot`, the JSON value of a snapshot.json, as
- * generate compiles it (adapter/public/compile.ts compileServed), and served under its name, as an application serves
- * the file it imports.
+ * generate compiles it (adapter/public/compile.ts compileServed), through the login's compiler under the snapshot
+ * (session.ts servedCompilerOf), and served under its name, as an application serves the file it imports.
  */
 const servedOver = (
 	login: BuiltLogin,
 	snapshot: unknown
 ): Effect.Effect<ServedLogin<BuiltLogin>, ServedRefusal> =>
-	Effect.suspend(() => compileServed(login, snapshot, login.workload))
+	Effect.suspend(() => servedCompilerOf(login, snapshot).compileServed(login, login.workload))
 
 /**
  * The served file of each unheld login (unheldServed) of a planned world, by the fingerprint of the version it was
@@ -438,7 +440,11 @@ const versionPlanOf = (
 		const compiled = yield* Effect.forEach(spec.logins, (l) =>
 			Effect.flatMap(get(built.logins, l.name, "login"), (value) =>
 				Effect.map(
-					Effect.orDie(Effect.suspend(() => compileServed(value, snapshotJson, value.workload))),
+					Effect.orDie(
+						Effect.suspend(() =>
+							servedCompilerOf(value, snapshotJson).compileServed(value, value.workload)
+						)
+					),
 					(file) => [l.name, file] as const
 				)
 			)
@@ -888,12 +894,9 @@ const worldOver = (
 				}
 			})
 
-		/** The options a session's per-action compile of a read again runs under: the installation's allocation and codes. */
-		const compileOf = (v: Version): TestCompileOptions => ({
-			...testCompile,
-			installation: identity.schema(parsedSchemaName(installed.declared)),
-			codes: installedCodes(codebookOf(v.snapshot))
-		})
+		/** The options a session's per-action compile of a read again runs under (artifacts.ts sessionCompileOptions). */
+		const compileOf = (v: Version): TestCompileOptions =>
+			sessionCompileOptions(v.snapshot, installed.declared)
 
 		/**
 		 * An open's end: a refusal of Db.open at its stage; a served compile's refusal of the login's file under the

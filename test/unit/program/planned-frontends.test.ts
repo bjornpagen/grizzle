@@ -46,6 +46,7 @@ import {
 	compilingLogin,
 	loginChanges,
 	noneKept,
+	RoleViews,
 	servableEntry,
 	type ServableEntry
 } from "#compiler/program/workload/change.ts"
@@ -150,7 +151,10 @@ export const aLoginServedOverItsPlansFrontEndsCompilesWhatItCompilesWithNone = p
 				)
 				const alone = succeeded(
 					loginChanges(
-						compilingLogin({ ...login, planned: noPlannedFrontends }),
+						compilingLogin(
+							{ ...login, planned: noPlannedFrontends },
+							new RoleViews(login.artifacts)
+						),
 						installationOf(login),
 						silentPhases,
 						noneKept

@@ -2,6 +2,7 @@ import { defectsKept } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { sameContent } from "#compiler/core/canonical.ts"
 import { CompileError, prose } from "#compiler/core/errors.ts"
+import { once } from "#compiler/core/lazy.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { type ClockSource, noClock, transactionClock } from "#compiler/ir/clock.ts"
@@ -157,29 +158,23 @@ const readerContent = (role: ServableRole): ReaderContent => {
 
 /**
  * A role as its reads read it: the first role of its content (ReaderContent) over a login's artifacts, with its writes
- * erased, and its artifacts over the login's built from that alone (program/schema.ts roleArtifacts), so a read
- * compiled over them reads no write of any role; and every read compiled over them, each query's by its request.
- * Every role of the same content over the same login's artifacts reads through it, and its reads compile once
- * (ReadCompiles).
+ * erased, and its artifacts over the login's built from that alone (program/schema.ts roleArtifacts), where a read
+ * first compiles through it, so a read compiled over them reads no write of any role, and a reader no read compiles
+ * through builds none. Every role of the same content over the same login's artifacts reads through it (RoleReaders).
  */
 interface RoleReader {
 	readonly content: ReaderContent
-	readonly artifacts: Result.Result<SchemaArtifacts, CompileError>
-	readonly compiled: Map<
-		unknown,
-		Array<{
-			readonly request: ExecutionRequest
-			readonly read: Result.Result<ReadTemplate, CompileError>
-		}>
-	>
+	readonly artifacts: () => Result.Result<SchemaArtifacts, CompileError>
 }
 
 /**
- * The reads of one generate's logins, compiled once for each reader (RoleReader) over each login's artifacts, each
- * query once for each request: what every login's read compile reads (loginReads), so a query its workloads run on
- * several roles that read alike compiles once.
+ * The readers of the roles of logins (RoleReader), one for each content over each login's artifacts, made where a
+ * compile first reads it and held for the holder's life: a compile of a login's reads reads them through its
+ * ReadCompiles, and a holder of several compiles of one login under one snapshot, each its own workloads, gives each
+ * the one RoleReaders, so each reader's artifacts are built once for all of them (adapter/served/compile.ts
+ * SnapshotCompiler).
  */
-export class ReadCompiles {
+export class RoleReaders {
 	readonly #readers = new Map<SchemaArtifacts, Array<RoleReader>>()
 
 	/** The reader of `role` over its login's artifacts `base`: the one of its content, made at its first role. */
@@ -192,11 +187,12 @@ export class ReadCompiles {
 		}
 		const reader: RoleReader = {
 			content,
-			artifacts: roleArtifacts(
-				{ ...role.named, owned: { ...role.named.owned, writes: new Map<string, OwnedWrite>() } },
-				base
-			),
-			compiled: new Map()
+			artifacts: once(() =>
+				roleArtifacts(
+					{ ...role.named, owned: { ...role.named.owned, writes: new Map<string, OwnedWrite>() } },
+					base
+				)
+			)
 		}
 		readers.push(reader)
 		return reader
@@ -204,19 +200,47 @@ export class ReadCompiles {
 }
 
 /**
- * `query` compiled for `request` over `reader`'s artifacts, once for the reader (RoleReader `compiled`), as a program of
- * the role `role` names: a query is built over its own role, which a reader shared by roles of one content compiles it
- * under, so a query over any of them is a program of the role it runs on.
+ * The reads of one generate's logins, compiled once for each reader of `readers` (RoleReaders) over each login's
+ * artifacts, each query once for each request: what every login's read compile reads (loginReads), so a query its
+ * workloads run on several roles that read alike compiles once. Its compiles are its own, held for its life alone:
+ * the readers' artifacts may outlive it, its workloads' queries never do.
  */
-const readerCompile =
-	(reader: RoleReader, role: ParsedRole): ReadCompile =>
-	(query, request) => {
-		const known = reader.compiled.getOrInsertComputed(query, () => [])
+export class ReadCompiles {
+	readonly readers: RoleReaders
+	readonly #compiled = new Map<
+		RoleReader,
+		Map<
+			unknown,
+			Array<{
+				readonly request: ExecutionRequest
+				readonly read: Result.Result<ReadTemplate, CompileError>
+			}>
+		>
+	>()
+
+	constructor(readers: RoleReaders) {
+		this.readers = readers
+	}
+
+	/**
+	 * `query` compiled for `request` over `reader`'s artifacts, once for the reader, as a program of the role `role`
+	 * names: a query is built over its own role, which a reader shared by roles of one content compiles it under, so a
+	 * query over any of them is a program of the role it runs on.
+	 */
+	compiled(
+		reader: RoleReader,
+		role: ParsedRole,
+		query: unknown,
+		request: ExecutionRequest
+	): Result.Result<ReadTemplate, CompileError> {
+		const known = this.#compiled
+			.getOrInsertComputed(reader, () => new Map())
+			.getOrInsertComputed(query, () => [])
 		const kept = known.find((k) => sameContent(k.request, request))
 		if (kept !== undefined) {
 			return kept.read
 		}
-		const read = Result.flatMap(reader.artifacts, (artifacts) =>
+		const read = Result.flatMap(reader.artifacts(), (artifacts) =>
 			Result.flatMap(queryInput(query), (input) =>
 				Result.map(templateFor(input, role, artifacts, request), (compiled) => ({
 					compiled,
@@ -227,6 +251,13 @@ const readerCompile =
 		known.push({ request, read })
 		return read
 	}
+}
+
+/** How the reads of the role `role` names compile through `reader` (ReadCompiles `compiled`). */
+const readerCompile =
+	(compiles: ReadCompiles, reader: RoleReader, role: ParsedRole): ReadCompile =>
+	(query, request) =>
+		compiles.compiled(reader, role, query, request)
 
 /**
  * `member` compiled for a role through its reader's compile `compile` (readerCompile), its clocked readings counting
@@ -307,7 +338,7 @@ export const loginReads = (
 			if (!running.ok) {
 				return Result.err({ role: name, program: undefined, error: running.error })
 			}
-			const compile = readerCompile(compiles.readerOf(role, base), role.input)
+			const compile = readerCompile(compiles, compiles.readers.readerOf(role, base), role.input)
 			const reads = new Map<string, CompiledRead>()
 			for (const member of running.value) {
 				if (member.kind === "changeSet") {

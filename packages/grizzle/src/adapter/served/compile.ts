@@ -7,7 +7,7 @@ import {
 	loginChangesOver,
 	type LoginInput,
 	loginReadsOver,
-	namedOver,
+	namedLoginOver,
 	plannedLoginRoles,
 	rankedOver,
 	workloadReach
@@ -15,21 +15,27 @@ import {
 import { type CompiledServed, type RefusedProgram, servedFileOf } from "#adapter/served/project.ts"
 import { lawsAbove } from "#adapter/witness/keylaw.ts"
 import {
+	type BorrowInstallation,
 	type ChangeRefused,
 	installedBorrows,
 	programsOn,
 	type RoleChanges,
+	RoleViews,
 	type ServableRole,
 	servableRoles
 } from "#compiler/plan/change.ts"
 import {
+	type AnyWorkload,
 	type ClockSource,
 	type CompileError,
+	Engine,
 	type InstalledArtifacts,
 	type InstalledSource,
 	levelChain,
-	movedClock,
+	type NamedLogin,
+	once,
 	type OwnedLogin,
+	type QueryDesc,
 	servedRecordsOf,
 	transactionClock
 } from "#compiler/plan/common.ts"
@@ -40,7 +46,7 @@ import {
 	type UnservedMember,
 	type WorkloadPlanRefused
 } from "#compiler/plan/migration.ts"
-import type { RoleReads } from "#compiler/plan/read.ts"
+import { RoleReaders, type RoleReads } from "#compiler/plan/read.ts"
 import {
 	type DecodedSnapshot,
 	decodedSnapshot,
@@ -266,6 +272,131 @@ export const servedEntry = (
 	)
 
 /**
+ * What every compile of a login under one snapshot (SnapshotCompiler) whose workloads reach one set of served imports
+ * reads alike: the installation's artifacts compiled from what the snapshot records over every relation and those
+ * imports (artifactsUnder), the login's roles named under them (namedLoginOver), the installation's borrow facts over
+ * them, and each role's view and reader over them (program/workload/change.ts RoleViews, program/workload/reads.ts
+ * RoleReaders), each made where a compile first reads it.
+ */
+interface ImportsOver {
+	readonly served: ReadonlySet<QueryDesc>
+	readonly over: Engine.Result<
+		{
+			readonly artifacts: InstalledArtifacts
+			readonly named: Engine.Result<NamedLogin, ChangeRefused>
+			readonly installation: BorrowInstallation
+			readonly views: RoleViews<InstalledSource>
+			readonly readers: RoleReaders
+		},
+		CompileError
+	>
+}
+
+/** Whether two sets of served imports hold the same imports. */
+const sameImports = (a: ReadonlySet<QueryDesc>, b: ReadonlySet<QueryDesc>): boolean =>
+	a.size === b.size && a.isSubsetOf(b)
+
+/**
+ * The compiles of one login under one snapshot alone, each of the login with workloads of its own in place of its own
+ * (`compiled`, snapshotCompiled's), and each counting its readings of the clock from a clock of its own: what reads
+ * the snapshot and builds the login's roles over it once for all of them, the snapshot decoded and read at the login's
+ * level once (servedOf), and, for each set of served imports its compiles' workloads reach, the artifacts over them,
+ * the login's roles named under them, the installation's borrow facts and each role's view and reader over them once
+ * (ImportsOver), so a test that compiles a login's programs one at a time under its snapshot compiles each role's views
+ * once, where each compile compiled every role's again. Every compile refuses where snapshotCompiled refuses, in its
+ * order, and compiles to the file a compile of its own compiles to.
+ */
+export interface SnapshotCompiler {
+	readonly compiled: (
+		workload: ReadonlyArray<AnyWorkload>,
+		clock: ClockSource
+	) => Effect.Effect<SnapshotCompiled, ServedRefusal>
+}
+
+/** The compiles of `input` under `snapshot` (SnapshotCompiler). */
+export const snapshotCompiler = (input: ServedInput, snapshot: unknown): SnapshotCompiler => {
+	const servedSnapshot = once(() =>
+		Engine.flatMap(decodedSnapshot(snapshot), (decoded) =>
+			servedAt(decoded, levelChain(input.login.base.desc).length - 1)
+		)
+	)
+	const overs: Array<ImportsOver> = []
+	const overOf = (served: ServedSnapshot, imports: ReadonlySet<QueryDesc>): ImportsOver["over"] => {
+		const known = Arr.findFirst(overs, (o) => sameImports(o.served, imports))
+		if (Option.isSome(known)) {
+			return known.value.over
+		}
+		const over = Engine.map(
+			artifactsUnder(input.owned.base, served.codes, served.derived, { kind: "analyzed" }, imports),
+			(artifacts) => ({
+				artifacts,
+				named: namedLoginOver(input.owned, artifacts),
+				installation: installedBorrows(artifacts, served.derived.borrows.writes),
+				views: new RoleViews(artifacts),
+				readers: new RoleReaders()
+			})
+		)
+		overs.push({ served: imports, over })
+		return over
+	}
+	return {
+		compiled: Effect.fn("snapshotCompiled")(function* (
+			workload: ReadonlyArray<AnyWorkload>,
+			clock: ClockSource
+		): Effect.fn.Return<SnapshotCompiled, ServedRefusal> {
+			const login: ServedInput =
+				workload === input.login.workload
+					? input
+					: { ...input, login: { ...input.login, workload } }
+			const served = yield* Effect.mapError(fromEngine(servedSnapshot()), atLogin)
+			const reach = yield* Effect.mapError(workloadReach(login.login, login.owned), atRole)
+			const over = yield* Effect.mapError(fromEngine(overOf(served, reach.served)), atLogin)
+			yield* Effect.mapError(
+				fromEngine(
+					installedRoles(
+						served,
+						login.login.desc.name,
+						Arr.map(login.login.roles, (r) => r.desc.name)
+					)
+				),
+				(uninstalled): ServedRefusal => ({
+					place: { kind: "role", role: uninstalled.role },
+					error: uninstalled
+				})
+			)
+			const named = yield* Effect.mapError(fromEngine(over.named), atRole)
+			const unranked = yield* Effect.mapError(
+				loginChangesOver(login.login, named, over.artifacts, over.installation, clock, over.views),
+				atRole
+			)
+			const changes = yield* Effect.mapError(
+				rankedOver(login.login.desc.name, unranked, served.derived.borrows.order),
+				atRole
+			)
+			const footprints = yield* Effect.mapError(
+				fromEngine(loginFootprints(login.login.workload, login.login.base, over.artifacts)),
+				(refused) => planRefusal(login, refused)
+			)
+			const roles = servableRoles(changes)
+			const reads = yield* Effect.mapError(
+				loginReadsOver(login.login, roles, over.artifacts, clock, over.readers),
+				atRole
+			)
+			const compiled = yield* compileServed(
+				login,
+				served,
+				over.artifacts,
+				roles,
+				reads,
+				footprints,
+				clock
+			)
+			return { ...compiled, changes }
+		})
+	}
+}
+
+/**
  * The compile of `login` under `snapshot` alone, no installation compiled beside it: the installation's artifacts
  * compiled from what the snapshot records (its codes, its closed relations' constant names, its text domains, its
  * foreign key graph's cycles and the types it casts its served parameters to) over every relation, the law model
@@ -277,60 +408,15 @@ export const servedEntry = (
  * make counting from `clock`: its roles, each with its workload's programs compiled, which a test reads beside the file
  * they project (a change form's compiled entry, its put choices among it). A role the snapshot records no install of
  * (SnapshotDerived `roles`) is refused at the role as UninstalledRole; a program that casts a parameter to
- * a type the snapshot's installation does not install is refused at its role and program as UninstalledDomain.
+ * a type the snapshot's installation does not install is refused at its role and program as UninstalledDomain. The one
+ * compile of a SnapshotCompiler of its own.
  */
-export const snapshotCompiled = Effect.fn("snapshotCompiled")(function* (
+export const snapshotCompiled = (
 	login: ServedInput,
 	snapshot: unknown,
 	clock: ClockSource
-): Effect.fn.Return<SnapshotCompiled, ServedRefusal> {
-	const decoded = yield* Effect.mapError(fromEngine(decodedSnapshot(snapshot)), atLogin)
-	const served = yield* servedOf(login, decoded)
-	const base = login.owned.base
-	const reach = yield* Effect.mapError(workloadReach(login.login, login.owned), atRole)
-	const artifacts = yield* Effect.mapError(
-		fromEngine(
-			artifactsUnder(base, served.codes, served.derived, { kind: "analyzed" }, reach.served)
-		),
-		atLogin
-	)
-	yield* Effect.mapError(
-		fromEngine(
-			installedRoles(
-				served,
-				login.login.desc.name,
-				Arr.map(login.login.roles, (r) => r.desc.name)
-			)
-		),
-		(uninstalled): ServedRefusal => ({
-			place: { kind: "role", role: uninstalled.role },
-			error: uninstalled
-		})
-	)
-	const named = yield* Effect.mapError(namedOver(login.owned, artifacts), atRole)
-	const unranked = yield* Effect.mapError(
-		loginChangesOver(
-			login.login,
-			named,
-			artifacts,
-			installedBorrows(artifacts, served.derived.borrows.writes),
-			clock
-		),
-		atRole
-	)
-	const changes = yield* Effect.mapError(
-		rankedOver(login.login.desc.name, unranked, served.derived.borrows.order),
-		atRole
-	)
-	const footprints = yield* Effect.mapError(
-		fromEngine(loginFootprints(login.login.workload, login.login.base, artifacts)),
-		(refused) => planRefusal(login, refused)
-	)
-	const roles = servableRoles(changes)
-	const reads = yield* Effect.mapError(loginReadsOver(login.login, roles, artifacts, clock), atRole)
-	const compiled = yield* compileServed(login, served, artifacts, roles, reads, footprints, clock)
-	return { ...compiled, changes }
-})
+): Effect.Effect<SnapshotCompiled, ServedRefusal> =>
+	snapshotCompiler(login, snapshot).compiled(login.login.workload, clock)
 
 /**
  * The served file of `login` under `snapshot` alone (`snapshotCompiled`, then `servedEntryOf`), every reading of the
@@ -341,14 +427,3 @@ export const snapshotServedEntry = (
 	snapshot: unknown
 ): Effect.Effect<ServedEntry, ServedRefusal> =>
 	Effect.flatMap(snapshotCompiled(login, snapshot, transactionClock), servedEntryOf)
-
-/**
- * The served file of `login` under `snapshot` alone (`snapshotCompiled`, then `servedEntryOf`), every reading of the
- * clock its clocked reads and ChangeSets make the clock's stated instant, which each of them declares and a Db over a
- * moved clock states at each call (adapter/db/moved.ts): adapter/public/compile.ts compileServedMoved's.
- */
-export const snapshotMovedEntry = (
-	login: ServedInput,
-	snapshot: unknown
-): Effect.Effect<ServedEntry, ServedRefusal> =>
-	Effect.flatMap(snapshotCompiled(login, snapshot, movedClock), servedEntryOf)

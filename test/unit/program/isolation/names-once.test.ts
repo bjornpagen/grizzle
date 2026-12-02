@@ -149,7 +149,11 @@ export const aRolesBaseIsMadeOnceOverEveryPass = property.exhaust(
 				for (const each of compiled) {
 					assert.equal(succeeded(each, "the login's compile").size, roles, "every role compiled")
 				}
-				assert.equal(counted.roleArtifacts, roles, "each role's artifacts made once over two passes")
+				assert.equal(
+					counted.roleArtifacts,
+					roles,
+					"each role's artifacts made once over two passes"
+				)
 				assert.equal(counted.extractNames, roles, "each role's names made once over two passes")
 			}),
 		oracle: {
@@ -160,9 +164,10 @@ export const aRolesBaseIsMadeOnceOverEveryPass = property.exhaust(
 		kills: [
 			{
 				file: "packages/engine/src/program/workload/change.ts",
-				original: "\t\tbase: (role) => bases.getOrInsertComputed(role, () => roleBase(role, login))\n",
-				replacement: "\t\tbase: (role) => roleBase(role, login)\n",
-				why: "Each pass makes each role's base again, as before: two passes make each role's artifacts and names twice, and the property fails."
+				original:
+					"\t\tbase: (role) => bases.getOrInsertComputed(role, () => roleBase(role, login, views))\n",
+				replacement: "\t\tbase: (role) => roleBase(role, login, new RoleViews(input.artifacts))\n",
+				why: "Each pass makes each role's base and its view again, as before: two passes make each role's artifacts and names twice, and the property fails."
 			}
 		]
 	}

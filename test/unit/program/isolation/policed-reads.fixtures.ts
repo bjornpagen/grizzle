@@ -8,7 +8,7 @@ import { transactionClock } from "#compiler/ir/clock.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { namedLogin } from "#compiler/physical/ddl/names.ts"
 import { installBasis, unserved } from "#compiler/physical/install/plan.ts"
-import { compilingLogin } from "#compiler/program/workload/change.ts"
+import { compilingLogin, RoleViews } from "#compiler/program/workload/change.ts"
 import { planWorkload } from "#compiler/program/workload/compile.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { natural } from "#compiler/public/fields.ts"
@@ -200,12 +200,15 @@ export const policedLoginOf = ({ filter, write }: Drawn) => {
 		artifactsOver(basis, { kind: "planned", types: planned.plan.params }),
 		"the login's artifacts"
 	)
-	return compilingLogin({
-		roles: built.roles,
-		workload: built.workload,
-		named: succeeded(namedLogin(ownedLogin, artifacts.names.levels), "the login named"),
-		artifacts,
-		clock: transactionClock,
-		planned: planned.frontends
-	})
+	return compilingLogin(
+		{
+			roles: built.roles,
+			workload: built.workload,
+			named: succeeded(namedLogin(ownedLogin, artifacts.names.levels), "the login named"),
+			artifacts,
+			clock: transactionClock,
+			planned: planned.frontends
+		},
+		new RoleViews(artifacts)
+	)
 }

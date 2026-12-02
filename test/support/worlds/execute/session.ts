@@ -3,7 +3,7 @@ import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, Option, Predicate, Record as Rec, type Ref, Result } from "effect"
 import type { ServedDbContext } from "#adapter/db/context.ts"
 import type { ReadError } from "#adapter/errors/execution.ts"
-import { compileServed, type ServedRefusal } from "#adapter/public/compile.ts"
+import { type ServedCompiler, servedCompiler, type ServedRefusal } from "#adapter/public/compile.ts"
 import type { DecodedRow } from "#adapter/reader/stream.ts"
 import type { LoadedMember } from "#adapter/served/load.ts"
 import { type CompileError, isCompileError } from "#compiler/core/errors.ts"
@@ -15,7 +15,7 @@ import type { FinishedValue, RuleValue } from "#compiler/query/build/rule.ts"
 import { compute } from "#compiler/scalar/compute/builders.ts"
 import type { ServedFile } from "#compiler/served/forms.ts"
 import { regexField } from "#compiler/text/field.ts"
-import type { LoginRole } from "#compiler/types/schema/world.ts"
+import type { AnyLogin, LoginRole } from "#compiler/types/schema/world.ts"
 import { changeSetOver, type ChangeSetValue } from "#compiler/write/changeset/value.ts"
 import type { DeltaValue } from "#compiler/write/delta/source.ts"
 import type { TestCompileOptions } from "#test/support/compile.ts"
@@ -116,10 +116,30 @@ export interface DbSession {
 }
 
 /**
+ * The compiles of each login under each snapshot, the JSON value of a snapshot.json (adapter/public/compile.ts
+ * servedCompiler), by the login, then the snapshot: a template's world is planned once per worker (index.ts
+ * versionPlanOf), so its logins' own files and every program each session of the worker's cases over it compiles
+ * compile through one ServedCompiler, which makes each role's views and readers over the snapshot's installation once,
+ * where each compile made every role's again. Held weakly, so a compiler goes with its login or its snapshot.
+ */
+const compilers = new WeakMap<AnyLogin, WeakMap<object, ServedCompiler>>()
+
+/**
+ * The compiles of `login` under `snapshot` (ServedCompiler), one for each login and snapshot (`compilers`); a snapshot
+ * that is no object, which no compile reads as a snapshot.json, is compiled under by a compiler of its own.
+ */
+export const servedCompilerOf = (login: AnyLogin, snapshot: unknown): ServedCompiler =>
+	typeof snapshot === "object" && snapshot !== null
+		? compilers
+				.getOrInsertComputed(login, () => new WeakMap())
+				.getOrInsertComputed(snapshot, () => servedCompiler(login, snapshot))
+		: servedCompiler(login, snapshot)
+
+/**
  * The served file of the session's login whose role's workload holds exactly `programs`, under the snapshot its layer's
  * file was compiled under, each read answered (served-db.ts answeredPrograms), so its live is none
- * (adapter/public/compile.ts compileServed); a value workload(...) itself refuses is that refusal, as generate refuses
- * it.
+ * (adapter/public/compile.ts compileServed), through the login's compiler under the snapshot (servedCompilerOf); a
+ * value workload(...) itself refuses is that refusal, as generate refuses it.
  */
 const servedFileOf = (
 	session: DbSession,
@@ -132,7 +152,12 @@ const servedFileOf = (
 		),
 		(served) =>
 			Effect.map(
-				Effect.suspend(() => compileServed(session.reached.login, session.snapshot, [served])),
+				Effect.suspend(() =>
+					servedCompilerOf(session.reached.login, session.snapshot).compileServed(
+						session.reached.login,
+						[served]
+					)
+				),
 				(compiled) => compiled.file
 			)
 	)

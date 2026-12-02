@@ -1,4 +1,9 @@
-import { type DefectLog, defectsKept, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import {
+	type DefectLog,
+	defect,
+	defectsKept,
+	defined
+} from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { BorrowInstallation } from "#compiler/analysis/isolation/borrows.ts"
 import type { CheckedSchema } from "#compiler/analysis/schema.ts"
@@ -141,6 +146,8 @@ export interface RoleMembers<S extends ParamSource, E> {
 	readonly named: NamedRole
 	/** Its base's artifacts over every relation, read through its views, as its login's (ChangeLogin `artifacts`). */
 	readonly artifacts: SchemaArtifacts<S>
+	/** The names its statements are read back by (member-facts.ts extractNames), its view's (RoleView). */
+	readonly names: ExtractNames
 	readonly members: ReadonlyMap<string, Variants<E>>
 }
 
@@ -178,6 +185,7 @@ export const rolesEntries = <S extends ParamSource, A, B>(
 		input: role.input,
 		named: role.named,
 		artifacts: role.artifacts,
+		names: role.names,
 		members: new Map([...role.members].map(([name, v]) => [name, variantsMap(v, f)] as const))
 	})
 
@@ -452,22 +460,66 @@ export interface ChangeLoginInput<S extends ParamSource = ParamSource> {
 }
 
 /**
- * A login as its change members compile (ChangeLoginInput), with each role's base (RoleBase), its artifacts read
- * through its views (program/schema.ts roleArtifacts) and the names its statements are read back by
- * (member-facts.ts extractNames), made where a compile first reads it and held for the login's life: every pass over
- * its roles (program/isolation/borrows.ts regroupedChanges) reads one base per role, so every read-back of a role's
- * members is lowered under one PhysicalNames (write/readback/lower.ts `Lowered`), where each pass made its own.
+ * A login as its change members compile (ChangeLoginInput), with each role's base (RoleBase), its view over the login's
+ * artifacts (RoleView), made where a compile first reads it and held for the login's life: every pass over its roles
+ * (program/isolation/borrows.ts regroupedChanges) reads one base per role, so every read-back of a role's members is
+ * lowered under one PhysicalNames (write/readback/lower.ts `Lowered`), where each pass made its own.
  */
 export interface ChangeLogin<S extends ParamSource = ParamSource> extends ChangeLoginInput<S> {
 	readonly base: (role: ParsedRole) => Result.Result<RoleBase<S>, ChangeRefused>
 }
 
-/** `input` as its change members compile (ChangeLogin), each role's base made once, where it is first read. */
-export const compilingLogin = <S extends ParamSource>(input: ChangeLoginInput<S>): ChangeLogin<S> => {
+/**
+ * A role named under its login's installation (names.ts namedRole) as its members compile over its login's artifacts:
+ * its artifacts read through its views (program/schema.ts roleArtifacts) and the names its statements are read back by
+ * (member-facts.ts extractNames). It reads neither the login's workloads nor its clock.
+ */
+export interface RoleView<S extends ParamSource = ParamSource> {
+	readonly artifacts: SchemaArtifacts<S>
+	readonly names: ExtractNames
+}
+
+/**
+ * The view of each role over the login's artifacts `artifacts` (RoleView), by its NamedRole, made where a compile first
+ * reads it and held for the holder's life: a compile of the login's change members reads a role's once
+ * (compilingLogin), and a holder of several compiles of one login under one snapshot, each its own workloads, gives
+ * each the one RoleViews, so the roles' views are made once for all of them (adapter/served/compile.ts
+ * SnapshotCompiler), where each compile made every role's again.
+ */
+export class RoleViews<S extends ParamSource = ParamSource> {
+	readonly artifacts: SchemaArtifacts<S>
+	readonly #views = new Map<NamedRole, Result.Result<RoleView<S>, CompileError>>()
+
+	constructor(artifacts: SchemaArtifacts<S>) {
+		this.artifacts = artifacts
+	}
+
+	/** The view of `named` (RoleView): its artifacts' refusal first, then its names'. */
+	of(named: NamedRole): Result.Result<RoleView<S>, CompileError> {
+		return this.#views.getOrInsertComputed(named, () =>
+			Result.flatMap(roleArtifacts(named, this.artifacts), (artifacts) =>
+				Result.map(extractNames(artifacts), (names): RoleView<S> => ({ artifacts, names }))
+			)
+		)
+	}
+}
+
+/**
+ * `input` as its change members compile (ChangeLogin), each role's base made once, where it is first read, its view
+ * read from `views`, a RoleViews over the input's artifacts: a fresh one for a login compiled once, a holder's own for
+ * a login it compiles again and again under one snapshot (adapter/served/compile.ts SnapshotCompiler).
+ */
+export const compilingLogin = <S extends ParamSource>(
+	input: ChangeLoginInput<S>,
+	views: RoleViews<S>
+): ChangeLogin<S> => {
+	if (views.artifacts !== input.artifacts) {
+		defect("a login's role views over the artifacts its change members compile over")
+	}
 	const bases = new Map<ParsedRole, Result.Result<RoleBase<S>, ChangeRefused>>()
 	const login: ChangeLogin<S> = {
 		...input,
-		base: (role) => bases.getOrInsertComputed(role, () => roleBase(role, login))
+		base: (role) => bases.getOrInsertComputed(role, () => roleBase(role, login, views))
 	}
 	return login
 }
@@ -515,10 +567,11 @@ interface PreparedMember<S extends ParamSource> {
 	readonly compile: (locks: LockPlan) => Result.Result<CompiledVariants<S>, CompileError>
 }
 
-/** One role of `login` before its change members compile (RoleBase). */
+/** One role of `login` before its change members compile (RoleBase), its view read from `views` (RoleViews). */
 const roleBase = <S extends ParamSource>(
 	role: ParsedRole,
-	login: ChangeLoginInput<S>
+	login: ChangeLoginInput<S>,
+	views: RoleViews<S>
 ): Result.Result<RoleBase<S>, ChangeRefused> => {
 	const refused = (error: CompileError): ChangeRefused => ({
 		role: role.desc.name,
@@ -530,14 +583,11 @@ const roleBase = <S extends ParamSource>(
 		login.named.roles.find((r) => r.owned === owned),
 		`role ${owned.name} of login ${login.named.owned.name}, which namedLogin named`
 	)
-	const artifacts = roleArtifacts(named, login.artifacts)
-	if (!artifacts.ok) {
-		return Result.err(refused(artifacts.error))
+	const view = views.of(named)
+	if (!view.ok) {
+		return Result.err(refused(view.error))
 	}
-	const names = extractNames(artifacts.value)
-	if (!names.ok) {
-		return Result.err(refused(names.error))
-	}
+	const { artifacts, names } = view.value
 	const running = programsOn(role, login.workload)
 	if (!running.ok) {
 		return Result.err(refused(running.error))
@@ -545,14 +595,14 @@ const roleBase = <S extends ParamSource>(
 	return Result.ok({
 		input: role,
 		named,
-		artifacts: artifacts.value,
-		names: names.value,
+		artifacts,
+		names,
 		programs: running.value.flatMap((program) => {
 			if (program.kind !== "changeSet") {
 				return []
 			}
 			const planned = login.planned.take({
-				laws: artifacts.value.laws,
+				laws: artifacts.laws,
 				login: login.named.owned.name,
 				role: owned.name,
 				program: program.name,
@@ -565,7 +615,7 @@ const roleBase = <S extends ParamSource>(
 					prepare: () => {
 						const variants = preparedVariants(
 							role,
-							artifacts.value,
+							artifacts,
 							program.value,
 							program.clock,
 							login.clock,
@@ -635,6 +685,7 @@ const membersOf = <S extends ParamSource, E>(
 		input: base.input,
 		named: base.named,
 		artifacts: base.artifacts,
+		names: base.names,
 		members
 	})
 }

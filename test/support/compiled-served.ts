@@ -14,6 +14,7 @@ import {
 	targetState,
 	writeSnapshot
 } from "#compiler/deploy/snapshot/build.ts"
+import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { lawChecks } from "#compiler/deploy/snapshot/violation.ts"
 import { transactionClock } from "#compiler/ir/clock.ts"
 import { type Codebook, firstCodebook } from "#compiler/ir/codes.ts"
@@ -24,13 +25,13 @@ import { namedLogin } from "#compiler/physical/ddl/names.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { type InstallBasis, installBasis, unserved } from "#compiler/physical/install/plan.ts"
 import { installationOver } from "#compiler/program/install.ts"
+import { compilingLogin, RoleViews } from "#compiler/program/workload/change.ts"
 import {
 	planWorkload,
 	servedAccess,
 	type ServedWorkloadPlan,
 	servedWorkload
 } from "#compiler/program/workload/compile.ts"
-import { compilingLogin } from "#compiler/program/workload/change.ts"
 import { installationsOf, type Owned, type OwnedLogin, rostersOf } from "#compiler/schema/own.ts"
 import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 import type { AnyLogin } from "#compiler/types/schema/world.ts"
@@ -88,14 +89,17 @@ const servedPlan = (
 					[
 						{
 							name: ownedLogin.name,
-							...compilingLogin({
-								roles: login.roles,
-								workload: login.workload,
-								named,
-								artifacts,
-								clock: transactionClock,
-								planned: frontends
-							})
+							...compilingLogin(
+								{
+									roles: login.roles,
+									workload: login.workload,
+									named,
+									artifacts,
+									clock: transactionClock,
+									planned: frontends
+								},
+								new RoleViews(artifacts)
+							)
 						}
 					],
 					options,
@@ -158,6 +162,18 @@ export const compiledSnapshot = (
 	owned: Owned,
 	codes: Codebook
 ): Effect.Effect<unknown, ServedRefusal> =>
+	Effect.map(compiledSnapshots(login, owned, codes), (compiled) => compiled.json)
+
+/**
+ * The snapshot generate reaches for an installation of `owned`, `login`'s base, serving `login`, under the codes
+ * `codes`, as a test holds it (`snapshot`), beside the JSON value of the snapshot.json it writes for it
+ * (compiledSnapshot, `json`).
+ */
+export const compiledSnapshots = (
+	login: BuiltLogin,
+	owned: Owned,
+	codes: Codebook
+): Effect.Effect<{ readonly snapshot: DeploySnapshot; readonly json: unknown }, ServedRefusal> =>
 	Effect.gen(function* () {
 		const { installation, plan } = yield* compiledInstallation(login, owned, codes)
 		const { access, requests } = servedAccess(installation)
@@ -174,10 +190,13 @@ export const compiledSnapshot = (
 			),
 			"the base's snapshot"
 		)
-		return jsonOf(
-			succeeded(writeSnapshot(snapshot, derivedOf(installation)), "the base's snapshot files")
-				.snapshot
-		)
+		return {
+			snapshot,
+			json: jsonOf(
+				succeeded(writeSnapshot(snapshot, derivedOf(installation)), "the base's snapshot files")
+					.snapshot
+			)
+		}
 	})
 
 /** A refusal of the login's compile itself, at the login (adapter/served/compile.ts ServedRefusal). */

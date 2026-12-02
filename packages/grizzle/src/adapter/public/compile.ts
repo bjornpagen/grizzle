@@ -3,12 +3,10 @@ import { Effect, type Result } from "effect"
 import { snapshotUnread } from "#adapter/boundary/snapshot.ts"
 import { fromEngine, readHost, toResult } from "#adapter/engine.ts"
 import {
-	type ServedEntry,
-	type ServedInput,
 	type ServedRefusal,
-	snapshotCompiled,
-	snapshotMovedEntry,
-	snapshotServedEntry
+	type SnapshotCompiled,
+	servedEntryOf,
+	snapshotCompiler
 } from "#adapter/served/compile.ts"
 import { builtLogin, ownLoginOver } from "#adapter/served/login.ts"
 import { type PlannedLogin, plannedLogin } from "#adapter/served/planned.ts"
@@ -17,9 +15,13 @@ import type { ServedLogin } from "#adapter/types/layer.ts"
 import {
 	type AnyLogin,
 	type AnyWorkload,
+	type ClockSource,
 	type CompileError,
-	malformedDescription,
 	defect,
+	Engine,
+	malformedDescription,
+	movedClock,
+	once,
 	SourceLoc,
 	transactionClock
 } from "#compiler/plan/common.ts"
@@ -42,48 +44,88 @@ const atLogin = (error: ServedRefusal["error"]): ServedRefusal => ({
 })
 
 /**
- * `login` with `workloads` in place of its own, owned over its base, as a compile under a snapshot reads it, called
- * `caller` in a refusal of a value login(...) did not build.
+ * The compiles of one login under one snapshot (`servedCompiler`), each of the login with workloads of its own in place
+ * of its own: compileServed's, compileServedMoved's and plannedQueriesOf's, each refused where its own call is refused
+ * and compiling to what its own call compiles to. What every compile of the login under the snapshot reads alike, the
+ * login owned over its base, the snapshot read at its level, and the artifacts, borrow facts and each role's view and
+ * reader over every set of served imports its workloads reach (adapter/served/compile.ts SnapshotCompiler), is made
+ * once for all of them, where each call made its own: what a test that compiles a login's programs one at a time under
+ * its snapshot holds. A compile served as a login's type is given the login again, for its type: the compiler's own,
+ * and a compile of any other login is a defect.
  */
-const servedInput = (
-	caller: string,
-	login: AnyLogin,
-	workloads: ReadonlyArray<AnyWorkload>
-): Effect.Effect<ServedInput, ServedRefusal> =>
-	Effect.gen(function* () {
-		const built = builtLogin(login)
-		if (built === undefined) {
-			return yield* Effect.fail(
-				atLogin(malformedDescription(SourceLoc(caller, []), "a login built by login(...)"))
-			)
-		}
-		const base = yield* Effect.mapError(fromEngine(built.base.content.owned()), atLogin)
-		const owned = yield* Effect.mapError(fromEngine(ownLoginOver(built, base)), atLogin)
-		return { login: { ...built, workload: workloads }, owned }
-	})
+export interface ServedCompiler {
+	readonly compileServed: <L extends AnyLogin>(
+		login: L,
+		workloads: ReadonlyArray<AnyWorkload>
+	) => Effect.Effect<ServedLogin<L>, ServedRefusal>
+	readonly compileServedMoved: <L extends AnyLogin>(
+		login: L,
+		workloads: ReadonlyArray<AnyWorkload>
+	) => Effect.Effect<ServedLogin<L>, ServedRefusal>
+	readonly plannedQueriesOf: (
+		workloads: ReadonlyArray<AnyWorkload>
+	) => Effect.Effect<PlannedLogin, ServedRefusal>
+}
 
 /**
- * The served login `login` with `workloads` in place of its own, under `snapshot`, by `entry`, the compile of a login
- * under a snapshot alone, called `caller` in a refusal of a value login(...) did not build: the served file the compile
- * writes, served as L, the login it compiled (served/served.ts served), as the login's generated served module serves
- * the committed one.
+ * The compiles of `login` under `snapshot` (ServedCompiler): `login` owned over its base once, where its first compile
+ * reads it, and a value login(...) did not build refused at each compile, called by the compile's own name.
  */
-const compiledLogin = <L extends AnyLogin>(
-	caller: string,
-	login: L,
-	snapshot: unknown,
-	workloads: ReadonlyArray<AnyWorkload>,
-	entry: (login: ServedInput, snapshot: unknown) => Effect.Effect<ServedEntry, ServedRefusal>
-): Effect.Effect<ServedLogin<L>, ServedRefusal> =>
-	Effect.gen(function* () {
-		const input = yield* servedInput(caller, login, workloads)
-		const compiled = yield* entry(input, snapshot)
-		const read = readJson(compiled.text)
-		if (!read.ok) {
-			defect(`the compile's own served file reads as JSON: ${read.error.expected}`)
-		}
-		return served<L>(read.value, login.name)
+export const servedCompiler = (login: AnyLogin, snapshot: unknown): ServedCompiler => {
+	const compiler = once(() => {
+		const built = builtLogin(login)
+		return built === undefined
+			? undefined
+			: Engine.map(
+					Engine.flatMap(built.base.content.owned(), (base) => ownLoginOver(built, base)),
+					(owned) => snapshotCompiler({ login: built, owned }, snapshot)
+				)
 	})
+	const compiled = (
+		caller: string,
+		workloads: ReadonlyArray<AnyWorkload>,
+		clock: ClockSource
+	): Effect.Effect<SnapshotCompiled, ServedRefusal> =>
+		Effect.suspend(() => {
+			const over = compiler()
+			if (over === undefined) {
+				return Effect.fail(
+					atLogin(malformedDescription(SourceLoc(caller, []), "a login built by login(...)"))
+				)
+			}
+			return Effect.flatMap(Effect.mapError(fromEngine(over), atLogin), (c) =>
+				c.compiled(workloads, clock)
+			)
+		})
+	const servedLogin = <L extends AnyLogin>(
+		caller: string,
+		own: L,
+		workloads: ReadonlyArray<AnyWorkload>,
+		clock: ClockSource
+	): Effect.Effect<ServedLogin<L>, ServedRefusal> => {
+		if (own !== login) {
+			defect(`${caller} of a compiler's own login, ${login.name}, not ${own.name}`)
+		}
+		return Effect.map(
+			Effect.flatMap(compiled(caller, workloads, clock), servedEntryOf),
+			(entry) => {
+				const read = readJson(entry.text)
+				if (!read.ok) {
+					defect(`the compile's own served file reads as JSON: ${read.error.expected}`)
+				}
+				return served<L>(read.value, own.name)
+			}
+		)
+	}
+	return {
+		compileServed: (own, workloads) =>
+			servedLogin("compileServed", own, workloads, transactionClock),
+		compileServedMoved: (own, workloads) =>
+			servedLogin("compileServedMoved", own, workloads, movedClock),
+		plannedQueriesOf: (workloads) =>
+			Effect.map(compiled("plannedQueriesOf", workloads, transactionClock), plannedLogin)
+	}
+}
 
 /**
  * compileServed(login, snapshot, workloads): the served login `login` with `workloads` in place of its own, compiled in
@@ -99,29 +141,30 @@ const compiledLogin = <L extends AnyLogin>(
  * grizzle generate), a program that does not compile for a role it runs on, and a live read whose footprint the
  * snapshot's live source does not decode, so that a watch of it would miss its changes (UncoveredRead, a snapshot of an
  * installation migrated without the program's workload), are each its ServedRefusal, naming where the compile refused;
- * an answered read (workload answered), which no change wakes, needs none of the source.
+ * an answered read (workload answered), which no change wakes, needs none of the source. A test that compiles one
+ * login under one snapshot again and again compiles through one ServedCompiler (servedCompiler) instead.
  */
 export const compileServed = <L extends AnyLogin>(
 	login: L,
 	snapshot: unknown,
 	workloads: ReadonlyArray<AnyWorkload>
 ): Effect.Effect<ServedLogin<L>, ServedRefusal> =>
-	compiledLogin("compileServed", login, snapshot, workloads, snapshotServedEntry)
+	servedCompiler(login, snapshot).compileServed(login, workloads)
 
 /**
  * compileServedMoved(login, snapshot, workloads): compileServed's login `login` with `workloads`, compiled for a moved
- * clock (adapter/served/compile.ts snapshotMovedEntry): every clocked read and every ChangeSet of it declares the
- * clock's stated instant and reads each instant of the database's clock, its clocked parameters' and its stamps' alike,
- * as it, which a Db over a moved clock states at each call (Db.openMoved). A test's login alone: served by its
- * DbLayer as any served login is, its roles opened by Db.openMoved, so a test reads a time-dependent law, and stamps its
- * rows, at exactly the instant it states. Every other program compiles as compileServed compiles it.
+ * clock (engine ir/clock.ts movedClock): every clocked read and every ChangeSet of it declares the clock's stated
+ * instant and reads each instant of the database's clock, its clocked parameters' and its stamps' alike, as it, which a
+ * Db over a moved clock states at each call (Db.openMoved). A test's login alone: served by its DbLayer as any served
+ * login is, its roles opened by Db.openMoved, so a test reads a time-dependent law, and stamps its rows, at exactly the
+ * instant it states. Every other program compiles as compileServed compiles it.
  */
 export const compileServedMoved = <L extends AnyLogin>(
 	login: L,
 	snapshot: unknown,
 	workloads: ReadonlyArray<AnyWorkload>
 ): Effect.Effect<ServedLogin<L>, ServedRefusal> =>
-	compiledLogin("compileServedMoved", login, snapshot, workloads, snapshotMovedEntry)
+	servedCompiler(login, snapshot).compileServedMoved(login, workloads)
 
 /**
  * plannedQueriesOf(login, snapshot, workloads): the bound of the pg_stat_statements entries one call of each program of
@@ -141,12 +184,7 @@ export const plannedQueriesOf = (
 	snapshot: unknown,
 	workloads: ReadonlyArray<AnyWorkload>
 ): Effect.Effect<PlannedLogin, ServedRefusal> =>
-	Effect.map(
-		Effect.flatMap(servedInput("plannedQueriesOf", login, workloads), (input) =>
-			snapshotCompiled(input, snapshot, transactionClock)
-		),
-		plannedLogin
-	)
+	servedCompiler(login, snapshot).plannedQueriesOf(workloads)
 
 /**
  * indexesOf(snapshot): every index the installation holds, by the declared name of the relation whose table holds
