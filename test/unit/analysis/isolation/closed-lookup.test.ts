@@ -66,7 +66,7 @@ const installationOf = (closed: boolean) =>
 			["Assignment", { unit: "Learner", fields: [{ key: "child", field: "child" }] }],
 			["TestContent", { unit: "Test", fields: [{ key: "test", field: "test" }] }]
 		]),
-		new Set(),
+		new Map(),
 		new Set(),
 		new Set(),
 		new Map()

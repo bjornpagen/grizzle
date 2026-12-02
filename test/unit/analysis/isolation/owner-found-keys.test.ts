@@ -81,7 +81,7 @@ const installationOf = (c: Case) => {
 			["Hold", { unit: "Seat", fields: [{ key: "res", field: "res" }] }],
 			["Claim", { unit: "Root", fields: [{ key: "root", field: "root" }] }]
 		]),
-		new Set(),
+		new Map(),
 		new Set(),
 		new Set(),
 		new Map()

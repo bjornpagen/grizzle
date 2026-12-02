@@ -67,7 +67,7 @@ const installation = borrowInstallation(
 		["Open", learner],
 		["Assignment", learner]
 	]),
-	new Set(),
+	new Map(),
 	new Set(),
 	new Set(),
 	new Map()

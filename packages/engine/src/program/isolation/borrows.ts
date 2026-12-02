@@ -15,6 +15,7 @@ import {
 	borrowInstallation,
 	type UnitPlace
 } from "#compiler/analysis/isolation/borrows.ts"
+import { storedWrites } from "#compiler/analysis/theory/upkeep.ts"
 import {
 	type EqualedField,
 	type GroupedReference,
@@ -367,7 +368,8 @@ export const installedBorrows = (
 	 */
 	const kept = artifacts.laws.theory.upkeeps.map((u) => ({
 		name: u.relation,
-		declared: u.stored.declared
+		declared: u.stored.declared,
+		writes: storedWrites(u)
 	}))
 	for (const r of kept) {
 		units.set(r.name, placeIn(owned.units, r.declared.unit, r.declared.fields))
@@ -376,7 +378,7 @@ export const installedBorrows = (
 		relationFacts(artifacts.laws, triggerLawsOver),
 		[new Map(writes.map((w) => [w.relation, new Set<TablePrivilege>(w.privileges)] as const))],
 		units,
-		new Set(kept.map((r) => r.name)),
+		new Map(kept.map((r) => [r.name, r.writes] as const)),
 		new Set([...owned.units.values()].flatMap((u) => (u.sealed ? [u.name] : []))),
 		new Set(owned.statements.flatMap((s) => (s.kind === "series" ? [s.relation] : []))),
 		new Map(writes.map((w) => [w.relation, w.by] as const))

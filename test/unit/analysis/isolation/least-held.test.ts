@@ -81,7 +81,7 @@ const installation = borrowInstallation(
 		["Event", learner],
 		["Role", person]
 	]),
-	new Set(),
+	new Map(),
 	new Set(),
 	new Set(),
 	new Map()

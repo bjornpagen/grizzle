@@ -116,7 +116,7 @@ const installationOf = (series: boolean): BorrowInstallation =>
 			])
 		],
 		new Map(),
-		new Set(),
+		new Map(),
 		new Set(),
 		new Set(series ? ["S"] : []),
 		new Map()

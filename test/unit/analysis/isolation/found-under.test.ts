@@ -75,7 +75,7 @@ const installation = borrowInstallation(
 		["Assignment", learner],
 		["TestContent", { unit: "Test", fields: [{ key: "test", field: "test" }] }]
 	]),
-	new Set(),
+	new Map(),
 	new Set(),
 	new Set(),
 	new Map()

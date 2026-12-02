@@ -113,7 +113,7 @@ const installationOf = (c: Case) =>
 			)
 		],
 		new Map(c.squad ? [["Team", { unit: "Squad", fields: [{ key: "team", field: "team" }] }]] : []),
-		new Set(),
+		new Map(),
 		new Set(),
 		new Set(),
 		new Map(

@@ -88,7 +88,7 @@ const installationOf = (c: Case) =>
 			["Lesson", { unit: "Package", fields: [{ key: "package", field: "package" }] }],
 			["Listed", { unit: "Catalog", fields: [{ key: "catalog", field: "catalog" }] }]
 		]),
-		new Set(),
+		new Map(),
 		new Set(c.sealed ? ["Package"] : []),
 		new Set(),
 		new Map<string, WrittenBy>([

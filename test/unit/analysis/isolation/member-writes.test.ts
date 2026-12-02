@@ -79,7 +79,7 @@ const installation = borrowInstallation(
 		])
 	],
 	new Map([["Owner", { unit: "Holder", fields: [{ key: "id", field: "id" }] }]]),
-	new Set(),
+	new Map(),
 	new Set(),
 	new Set(),
 	new Map()

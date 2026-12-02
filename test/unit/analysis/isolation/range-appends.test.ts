@@ -55,7 +55,7 @@ const installationOf = (g: Grant) =>
 			])
 		],
 		new Map(),
-		new Set(),
+		new Map(),
 		new Set(),
 		new Set(),
 		new Map()

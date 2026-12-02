@@ -104,6 +104,33 @@ export interface DeltaForm {
 }
 
 /**
+ * How the judge's upkeep of a stored relation writes its rows at COMMIT (`storedWrites`): `gains`, inserts alone, so a
+ * row of it, once committed, stands at its key in every later committed state; or `replaces`, deleting rows too, or
+ * moving a count in place.
+ */
+export type StoredWrites = "gains" | "replaces"
+
+/**
+ * How `upkeep` writes its stored relation's rows (StoredWrites): `gains` for a founded form, which inserts at the
+ * founding write alone, and for a delta form whose loss is closed (ClosedLoss), its definition monotone over closed
+ * holders, no row of which a served write removes, and negating none a row it gains could withdraw a fact by, so no
+ * write withdraws a fact; `replaces` for every other form, a unit form's restatement of a unit, a counted form's moved
+ * count, and a delta form's withdrawn facts. A migration's data step, which refills the table in its own transaction
+ * (physical/ddl/recheck.ts), is no served write.
+ */
+export const storedWrites = (upkeep: StoredUpkeep): StoredWrites => {
+	switch (upkeep.form.kind) {
+		case "founded":
+			return "gains"
+		case "delta":
+			return upkeep.form.lost.kind === "closed" ? "gains" : "replaces"
+		case "unit":
+		case "counted":
+			return "replaces"
+	}
+}
+
+/**
  * The loss of a delta form whose every holder is closed and none negated where a row it gains could withdraw a fact:
  * no served write removes a row any derivation of its facts reads, so no write makes it lose one, and its upkeep reads
  * no side of what a write removes. A migration's data step, which drops the guards, makes the stored relation its

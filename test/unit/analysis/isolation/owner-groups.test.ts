@@ -124,7 +124,7 @@ const installationOf = (c: Case) =>
 			["Owner", { unit: "Holder", fields: [{ key: "id", field: "id" }] }],
 			["Member", { unit: "Holder", fields: [{ key: "id", field: "mid" }] }]
 		]),
-		new Set(),
+		new Map(),
 		new Set(),
 		new Set(),
 		new Map()

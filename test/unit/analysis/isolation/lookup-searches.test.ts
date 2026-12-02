@@ -96,7 +96,7 @@ const installationOf = (chain: Chain) => {
 			])
 		],
 		new Map<string, UnitPlace>([["W", { unit: "W", fields: [{ key: "v", field: "v" }] }]]),
-		new Set(),
+		new Map(),
 		new Set(),
 		new Set(),
 		new Map()

@@ -86,7 +86,7 @@ const installation = borrowInstallation(
 	new Map([["Attr", attr]]),
 	[new Map([["Attr", new Set(["SELECT", "INSERT"] as const)]])],
 	new Map([["Attr", { unit: "Package", fields: [{ key: "package", field: "package" }] }]]),
-	new Set(),
+	new Map(),
 	new Set(),
 	new Set(),
 	new Map()

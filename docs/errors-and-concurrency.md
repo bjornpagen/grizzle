@@ -556,7 +556,9 @@ relation. Each site takes a borrow, needs none, or is a fault:
   whole declared key of a relation every role only inserts into is an immutable fact, gated: every row the write
   writes is joined with each such fact its statement reads, so a call that finds nothing writes nothing. Any other read
   of rows another call can write, and any read of the absence or a count of a relation a role inserts outside every
-  unit, is a fault.
+  unit, is a fault. A stored derived relation is one every role only inserts into exactly where its upkeep only
+  inserts: its unit sealed, or its definition monotone, negating and folding nothing a write can change, over closed
+  relations, so no served write withdraws a fact of it ([Derived tables](schema.md#derived-tables)).
 - **A law a trigger holds.** A rule over a query is judged at COMMIT. Of each way a write can break it, every row it
   reads beside the written one is one no role's write can make true, or a row of a unit the write borrows exclusively
   at the key the rule ties to the written row, which every other write of it borrows too, so the judge sees every such

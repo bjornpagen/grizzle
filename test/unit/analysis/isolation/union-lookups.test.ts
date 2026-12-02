@@ -72,7 +72,7 @@ const installation = borrowInstallation(
 	new Map<string, UnitPlace>([
 		["Session", { unit: "Learner", fields: [{ key: "child", field: "child" }] }]
 	]),
-	new Set(),
+	new Map(),
 	new Set(),
 	new Set(),
 	new Map()

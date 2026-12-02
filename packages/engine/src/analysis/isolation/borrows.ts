@@ -130,6 +130,7 @@ import {
 	sealOf
 } from "#compiler/analysis/isolation/seals.ts"
 import type { Witness, WitnessOccurrence } from "#compiler/analysis/theory/query.ts"
+import type { StoredWrites } from "#compiler/analysis/theory/upkeep.ts"
 import type {
 	Borrow,
 	BorrowFault,
@@ -353,15 +354,15 @@ const rowsPlace = (at: BorrowInstallation, relation: string): KeyPlace | undefin
  * unit each relation that sits in one sits under, a stored relation's by its theory's unit as a stored one's (D11), one
  * map every reader reads membership from; and what roles may make of each relation (Made), by their grants, a role's
  * grant of the copies its owner's writes carry into a family's members among them (physical/ddl/roles.ts copyHolds),
- * and a stored relation's rows as its holders' writers make them, none for a relation no role writes: present, and
- * absent too unless its unit is sealed, whose holders' rows at a key never change once its founding commits, so the
- * upkeep there only ever inserts.
+ * and a stored relation's rows as its upkeep makes them (analysis/theory/upkeep.ts StoredWrites), none for a relation
+ * no role writes: present, and absent too where the upkeep removes rows.
  */
 export interface BorrowInstallation {
 	readonly relations: ReadonlyMap<string, RelationFacts>
 	readonly units: ReadonlyMap<string, UnitPlace>
 	readonly made: ReadonlyMap<string, ReadonlySet<Made>>
-	/** Whether some role updates or deletes the relation, so a row of it, once committed, may change. */
+	/** Whether some role, or the judge's upkeep of a stored relation, updates or deletes the relation, so a row of it,
+	 * once committed, may change. */
 	readonly changed: ReadonlySet<string>
 	/**
 	 * The units sealed at founding (schema/own.ts SealedUnit), by name: every row of each at a key is inserted by the one
@@ -389,17 +390,18 @@ export interface BorrowInstallation {
 
 /**
  * The installation's borrow facts (BorrowInstallation) from each relation's facts, every role's privileges, the units
- * the IR declares by relation, and the stored relations (D11), whose rows the judge deletes and inserts again at a unit
- * as its holders change, so each is changed and made present and absent by its writers whatever the grants say, but
- * one under a sealed unit (`sealed`), which its founding's upkeep alone writes, once, by inserts; the relations a series
- * is declared over (`series`); and how the installation's calls write each relation (`by`), every one it names no fact
- * of `direct`.
+ * the IR declares by relation, and the stored relations (D11), each with how the judge's upkeep writes its rows
+ * (analysis/theory/upkeep.ts StoredWrites), whatever the grants say: made present by its writers, and absent and
+ * changed too where the upkeep removes rows, but not where it only inserts, a founded form's or a delta form's whose
+ * loss is closed, whose rows at a key, once committed, stand in every later committed state; the units sealed at
+ * founding (`sealed`); the relations a series is declared over (`series`); and how the installation's calls write each
+ * relation (`by`), every one it names no fact of `direct`.
  */
 export const borrowInstallation = (
 	relations: ReadonlyMap<string, RelationFacts>,
 	privileges: ReadonlyArray<ReadonlyMap<string, ReadonlySet<TablePrivilege>>>,
 	units: ReadonlyMap<string, UnitPlace>,
-	stored: ReadonlySet<string>,
+	stored: ReadonlyMap<string, StoredWrites>,
 	sealed: ReadonlySet<string>,
 	series: ReadonlySet<string>,
 	by: ReadonlyMap<string, WrittenBy>
@@ -425,10 +427,9 @@ export const borrowInstallation = (
 			}
 		}
 	}
-	for (const relation of stored) {
+	for (const [relation, writes] of stored) {
 		note(relation, "insert")
-		const unit = units.get(relation)?.unit
-		if (unit === undefined || !sealed.has(unit)) {
+		if (writes === "replaces") {
 			note(relation, "delete")
 		}
 	}

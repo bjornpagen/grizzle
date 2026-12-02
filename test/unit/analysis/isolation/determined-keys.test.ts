@@ -93,7 +93,7 @@ const installationOf = (c: Case) =>
 			["Event", learner],
 			["Mark", learner]
 		]),
-		new Set(),
+		new Map(),
 		new Set(),
 		new Set(),
 		new Map()

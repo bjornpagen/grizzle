@@ -112,7 +112,7 @@ const installationOf = (a: Assigned) =>
 			["Rota", { unit: "Site", fields: [{ key: "site", field: "site" }] }],
 			["Visit", { unit: "Id", fields: [{ key: "id", field: "id" }] }]
 		]),
-		new Set(),
+		new Map(),
 		new Set(),
 		new Set(),
 		new Map()

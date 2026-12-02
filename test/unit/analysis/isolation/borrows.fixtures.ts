@@ -219,7 +219,7 @@ export const drawnInstallation = (d: Drawn): BorrowInstallation =>
 				{ unit: "Learner", fields: [{ key: "child", field: "k" }] }
 			])
 		),
-		new Set(),
+		new Map(),
 		new Set(d.sealed ? ["Learner"] : []),
 		new Set(),
 		new Map()
