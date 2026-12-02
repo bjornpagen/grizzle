@@ -9,9 +9,15 @@ import { baseBuild } from "#test/support/worlds/execute/build.ts"
 import { installedNames } from "#test/support/worlds/execute/names.ts"
 import { actionGen } from "#test/support/worlds/generate/action.ts"
 import { knownNonEmpty, sameDomain } from "#test/support/worlds/generate/domain.ts"
+import { defaultScope } from "#test/support/worlds/generate/enumerate.ts"
 import { installGen } from "#test/support/worlds/generate/install.ts"
 import { realityGen } from "#test/support/worlds/generate/reality.ts"
-import { actionKinds, weightsGen } from "#test/support/worlds/generate/weights.ts"
+import {
+	actionKinds,
+	type Aims,
+	everyActionWorth,
+	weightsGen
+} from "#test/support/worlds/generate/weights.ts"
 import { takenIdentity } from "#test/support/worlds/invalid/migrations.ts"
 import { docsBase, docsInstall, docsWorlds } from "#test/support/worlds/model/bases/docs.ts"
 import { hostSchemaOf } from "#test/support/worlds/model/host.ts"
@@ -83,6 +89,30 @@ export const checkRowsAsKeyedSets = (
 	}
 }
 
+/** Whether an outcome is an applied call reading back a row: one of its read-backs holds rows or a delta. */
+const readsBackARow = (shown: ActionOutcome): boolean =>
+	shown.kind === "applied" &&
+	Arr.some(
+		shown.reads,
+		(r) => r.rows.length > 0 || r.delta.inserted.length > 0 || r.delta.deleted.length > 0
+	)
+
+/**
+ * Half a walk's draws aimed at a call whose read-backs hold a row (readsBackARow), wherever the box offers one
+ * (generate/weights.ts Aims). A call reads back only through an open Db of a writing role, once its write is admitted
+ * and each relation it reads back has a delta the change determines; a walk of drawn actions, its read-backs drawn among
+ * none to two of the role's relations, reached none in 38 cases at the budget's floor (lane RED-C). The other half keep
+ * the walk's own draws, which reach every action kind.
+ */
+const readBacksAimed: Aims = {
+	kind: "half",
+	features: ["read-backs compared as keyed sets"],
+	read: () => (outcome) =>
+		readsBackARow(outcome.observation) ? ["read-backs compared as keyed sets"] : [],
+	worth: everyActionWorth,
+	scope: defaultScope
+}
+
 /**
  * Read-backs as keyed sets, as the real system shows them: the branch agrees with no read-back that repeats a
  * row of its rows, of its inserted delta or of its deleted delta. Whether any was checked.
@@ -122,17 +152,21 @@ interface WalkStep {
 
 /**
  * A walk: a reality of the docs base, and its `depth` steps from the initial state over that reality, each action drawn
- * under the walk's swarm weights and continued along a drawn one of its branches.
+ * under the walk's swarm weights, half of them aimed at a read-back of a row (readBacksAimed), and continued along a
+ * drawn one of its branches.
  */
 interface Walk {
 	readonly reality: HostState
 	readonly steps: ReadonlyArray<WalkStep>
 }
 
-/** A walk: its reality, its weights, then at each step its action and the branch it continues along, in that order. */
+/**
+ * A walk: its reality, its weights, aimed at read-backs that hold a row (`readBacksAimed`), then at each step its action
+ * and the branch it continues along, in that order.
+ */
 export const walkGen: Gen<Walk> = (source) => {
 	const reality = source.draw(realityGen(docsBase, host))
-	const weights = source.draw(weightsGen)
+	const weights = { ...source.draw(weightsGen), aims: readBacksAimed }
 	const steps: Array<WalkStep> = []
 	let state = initialState(docsInstall, names, reality)
 	for (let i = 0; i < depth; i++) {

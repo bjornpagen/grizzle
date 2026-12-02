@@ -57,7 +57,9 @@ import {
  * The worlds model's step keeps every invariant on every branch and agrees with its own outcomes.
  *
  * Budget: its suite's count before the conversion (unit/world-model/step: 150 independent cases and 0 steered, Vitest
- * at grizzle 4ca3036a).
+ * at grizzle 4ca3036a). A witness aimed at a read-back holding a row is an applied call through an open Db that reads
+ * one back, which half of each walk's draws take wherever the state offers one (step.fixtures.ts readBacksAimed): a
+ * walk of drawn actions reached none in 38 cases.
  */
 export const theWorldsModelsStepKeepsEveryInvariantOnEveryBranchAndAgreesWithItsOwnOutcomes =
 	property.explore(walkGen, {
