@@ -57,7 +57,8 @@ import {
 	ordered,
 	pred,
 	relation as typedRelation,
-	schema
+	schema,
+	unit
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { inForce } from "#compiler/runtime/write/transport.ts"
@@ -78,6 +79,8 @@ import {
 	instanceFacts,
 	instanceGen,
 	mutableOrDrawn,
+	openedCopyMembers,
+	relationAt,
 	relationName
 } from "#test/support/families/fill.ts"
 import { Id } from "#test/support/ids.ts"
@@ -156,7 +159,10 @@ const Label = str.bytes(4, str.regex("^[a-z]*$"))
  * Label, its tag the label collapsed and cast into Label, as a document's id is its lexical's (generated), and its width
  * the octets of that cast, a domain cast nested in its generation, which keeps its cast where a generation's own outer
  * cast into its field's type holds none (scalar/compute/evaluate.ts domainCast); each dab copies its swatch's tag and
- * width along the counted family's owner axis, copies of generated fields the fresh fill evaluates.
+ * width along the counted family's owner axis, copies of generated fields the fresh fill evaluates. Swatch, Dab and
+ * Stroke are keyed by their hue first, the unit Palette, as an application writing them under READ COMMITTED keys them:
+ * a dab's insert counts and folds its swatch's dabs at the swatch, which only the hue's unit holds against another
+ * call's insert of one.
  */
 const paletteOf = (hues: Hues) => {
 	const Hue = closed.ordered("Hue", hues)
@@ -209,13 +215,13 @@ const paletteOf = (hues: Hues) => {
 			tag: accumulated(Label, ""),
 			width: accumulated(int4, 0)
 		},
-		["id"],
+		["hue", "id"],
 		[]
 	)
 	const Stroke = relation(
 		"Stroke",
 		{ id: Id, hue, swatch: Id, at: drawn(natural), shade: hue, prior: accumulated(hue, "a") },
-		["id"],
+		["hue", "id"],
 		[]
 	)
 	const dabs = counted(on(Dab, "hue", "swatch"), fin(Swatch, "n"))
@@ -227,6 +233,7 @@ const paletteOf = (hues: Hues) => {
 		Stroke,
 		relations: [Hue, Glow, Swatch, Dab, Stroke],
 		statements: [
+			unit("Palette", { hue }),
 			dabs,
 			fold(dabs, Monoid.max, on(Dab, "hue", "swatch", "shade"), on(Swatch, "hue", "id", "peak")),
 			fold(dabs, Monoid.or, on(Dab, "hue", "swatch", "marks"), on(Swatch, "hue", "id", "seen")),
@@ -309,6 +316,35 @@ const swatchesGen: Gen<ReadonlyArray<SwatchRow>> = (source) =>
 		source.draw(swatchGen(10 * i + 1, 10 * i + 2))
 	)
 
+/**
+ * `spec` with the owner of every ordered family over a mutable member made mutable, and the copies of its members
+ * opened after it (openedCopyMembers), until none is closed: a member's chain and its owner's last member are rows of
+ * its group the write does not bind, which only a borrow of the owner's unit at the group holds, so an application
+ * writing a sequence's members under READ COMMITTED opens its owner.
+ */
+const openedSequenceOwners = (spec: FillSpec): FillSpec =>
+	pipe(
+		Arr.findFirst(
+			spec.families,
+			(f) =>
+				f.kind === "ordered" &&
+				relationAt(spec, f.member).mutable &&
+				!relationAt(spec, f.owner).mutable
+		),
+		Option.match({
+			onNone: () => spec,
+			onSome: (f) =>
+				openedSequenceOwners(
+					openedCopyMembers({
+						...spec,
+						relations: Arr.map(spec.relations, (r, i) =>
+							i === f.owner ? { ...r, mutable: true } : r
+						)
+					})
+				)
+		})
+	)
+
 /** A drawn schema of families with an instance of it: the fresh groups' counted families, or the fill order's. */
 const familiesGen: Gen<{ readonly spec: FillSpec; readonly rows: ReadonlyArray<InstanceRow> }> = (
 	source
@@ -316,8 +352,8 @@ const familiesGen: Gen<{ readonly spec: FillSpec; readonly rows: ReadonlyArray<I
 	if (source.draw(boolean)) {
 		return source.draw(freshCases)
 	}
-	const spec = source.draw(
-		mutableOrDrawn(admittedFillSpecGen({ relations: 4, families: 4, copies: 3 }))
+	const spec = openedSequenceOwners(
+		source.draw(mutableOrDrawn(admittedFillSpecGen({ relations: 4, families: 4, copies: 3 })))
 	)
 	return { spec, rows: source.draw(instanceGen(spec)) }
 }
