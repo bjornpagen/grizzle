@@ -160,7 +160,11 @@ type CatalogNames = PhysicalNames & {
 export interface LawCatalog {
 	readonly tables: ReadonlyMap<NameKey, BindTable>
 	readonly views: ReadonlyMap<NameKey, BindView>
-	/** The type of each domain a stored column is declared by, by the domain's key (`domainKey`). */
+	/**
+	 * The type of each domain a stored field is declared by, by the domain's key (`domainKey`): each installed, where an
+	 * ancestor along a field type's chain may be a refinement no column declares and the installation installs no domain
+	 * of.
+	 */
 	readonly domains: ReadonlyMap<string, ScalarType>
 }
 
@@ -291,11 +295,9 @@ const lawCatalogOf = (
 			)
 		])
 		for (const f of r.fields) {
-			for (let t: ScalarType | undefined = f.type; t !== undefined; t = t.domain?.base) {
-				const key = domainKey(fieldColumnType(names, t).type)
-				if (key !== undefined) {
-					domains.set(key, t)
-				}
+			const key = domainKey(fieldTypes(names, f.type).own)
+			if (key !== undefined) {
+				domains.set(key, f.type)
 			}
 		}
 		const table: BindTable = { relation, columns, keys, hashRow, digests, types }
