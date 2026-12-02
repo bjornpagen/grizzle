@@ -10,8 +10,8 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { fieldReads } from "#compiler/ir/expr.ts"
-import type { Family } from "#compiler/ir/family.ts"
-import { familyDrawn, type FillOrder } from "#compiler/ir/fill.ts"
+import { type Family, familyColumnType } from "#compiler/ir/family.ts"
+import type { FillOrder } from "#compiler/ir/fill.ts"
 import { columnKey, type NativeColumn, type RelationInfo } from "#compiler/ir/law.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 
@@ -34,8 +34,10 @@ export type CopyHops = ReadonlyMap<string, NonEmptyReadonlyArray<CopyHop>>
 /**
  * The copy hops of a schema's fill order: each family, no tree's, whose owner is mutable, whose rows a write changes in
  * place, and whose owner axis carries copies, its member then mutable too (laws/model/plan.ts `#ownerCopies`),
- * each copy typed as the family's fill draws it (ir/fill.ts familyDrawn, its `ownerCopy` column). A tree's copies of its parent's
- * are drawn as its nodes are (analysis/theory/refill.ts), and an owner no write changes never has a copy to rewrite.
+ * each copy typed as its member's column (ir/family.ts familyColumnType): an accumulated field or hidden accumulator the
+ * fill draws, or a caller's field a containment rides the axis with, which its row states and a change of its owner's
+ * rewrites alike. A tree's copies of its parent's are drawn as its nodes are (analysis/theory/refill.ts), and an owner
+ * no write changes never has a copy to rewrite.
  */
 export const copyHopsOf = (fill: FillOrder): CopyHops => {
 	const out = new Map<string, [CopyHop, ...Array<CopyHop>]>()
@@ -44,14 +46,14 @@ export const copyHopsOf = (fill: FillOrder): CopyHops => {
 		if (family.shape.kind === "tree" || !owner.mutable || !isNonEmpty(family.axes.owner)) {
 			continue
 		}
-		const drawn = familyDrawn(fill, family.member.name, family)
-		const copies = mapNonEmpty(family.axes.owner, (p): Copy => {
-			const read = defined(
-				drawn.find((c) => c.rule.kind === "ownerCopy" && columnKey(c.rule.to) === columnKey(p.to)),
-				`the owner copy ${columnKey(p.from)} of ${family.member.name}, which its fill draws`
+		const copies = mapNonEmpty(family.axes.owner, (p): Copy => ({
+			to: p.to,
+			from: p.from,
+			type: defined(
+				familyColumnType(family, p.from),
+				`the type of ${columnKey(p.from)}, the copy of ${family.member.name} its owner axis carries`
 			)
-			return { to: p.to, from: p.from, type: read.type }
-		})
+		}))
 		const hop: CopyHop = { family, copies }
 		const known = out.get(owner.name)
 		if (known === undefined) {

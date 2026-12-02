@@ -136,6 +136,13 @@ export const aFamilysOwnerWrittenThroughAQueryEntryDeclaresExactlyTheRolesWhoseE
 				original: `\t\t\tif (unitDelete && entry.kind !== "whole") {\n\t\t\t\trefuse(\n\t\t\t\t\t"UnsupportedOperation",\n\t\t\t\t\tloc,\n\t\t\t\t\t\`a delete of \${relation.name} through the query entry \${entry.entry.entry}: a delete of a tree or a family's owner removes every row nested under it, of relations its role holds whole, so delete \${relation.name} whole\`\n\t\t\t\t)\n\t\t\t}\n`,
 				replacement: "",
 				why: "The refusal of a whole delete through a query entry is removed (write/frontend/compile.ts `unitDelete`), so a delete of a fact compiles."
+			},
+			{
+				file: "packages/engine/src/ir/copies.ts",
+				original: "\t\t\t\tfamilyColumnType(family, p.from),\n",
+				replacement:
+					'\t\t\t\tp.from.kind === "field" && p.from.field.writing.kind !== "accumulated" ? undefined : familyColumnType(family, p.from),\n',
+				why: "A copy hop types only the copies its fill draws (ir/copies.ts copyHopsOf), so Item's region, a caller's field the containment rides Store's owner axis with, is an ICE when the model is built."
 			}
 		]
 	})
