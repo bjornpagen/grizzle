@@ -398,7 +398,6 @@ export const runRace = (s: InstalledShape, race: PresenceRace) =>
 			const mark = windowAt(0, at, marked)
 			const sent = yield* Effect.forEach(race.calls, (c, i) =>
 				callStatements(s, {
-					kind: "change",
 					session: `s${i}`,
 					role: "learner",
 					member: c.member,
@@ -667,5 +666,163 @@ export const featuresOf = (race: PresenceRace, run: RaceRun): ReadonlyArray<Pres
 		...(Arr.some(marks, (i) => repeats(race, run, i))
 			? ["an exact repeat counted as met" as const]
 			: [])
+	]
+}
+
+/**
+ * What a writer outside every borrow commits at a beacon's key between the beacon's displacing deletion and its insert
+ * half, child 0 holding no window before: the beacon's own window [reading, reading + 1 µs), equal to its fact; a window
+ * from 1 s before the reading to its window's end, overlapping its fact and differing from it; or a window 10 s after
+ * the reading, apart from it.
+ */
+export type Beside = "equal" | "overlapping" | "apart"
+
+/** Every `Beside`, each one case. */
+export const besideGen: Gen<Beside> = element<Beside>(["equal", "overlapping", "apart"])
+
+export type BesideFeature =
+	| "an equal window committed beside the put"
+	| "an overlapping window committed beside the put"
+	| "a window apart committed beside the put"
+
+/** What a beacon beside a committed window shows: its reading, its statements' outcomes, and the windows it left. */
+export interface BesideRun {
+	readonly reading: bigint
+	readonly outcomes: ReadonlyArray<ScheduleOutcome>
+	readonly windows: ReadonlyArray<Window>
+}
+
+/** The window `beside` commits at child 0 for a beacon's reading (`Beside`). */
+const besideWindow = (beside: Beside, reading: bigint): Window => {
+	switch (beside) {
+		case "equal":
+			return { child: 0, from: reading, to: reading + 1n }
+		case "overlapping":
+			return { child: 0, from: reading - 1_000_000n, to: reading + 1n }
+		case "apart":
+			return { child: 0, from: reading + 10_000_000n, to: reading + 10_000_001n }
+	}
+}
+
+/**
+ * Runs a beacon at child 0 over `s`, no window stored, its statements sent one by one READ COMMITTED as its served write
+ * sends them, and between its displacing deletion and its insert half the observer, the installation's owner, under no
+ * borrow, commits the window `beside` states at its key (`besideWindow`); then the beacon commits where its call succeeded,
+ * else rolls back, and the observer reads the windows.
+ */
+export const runBeside = (s: InstalledShape, beside: Beside) =>
+	Effect.scoped(
+		Effect.gen(function* () {
+			const substrate = yield* Substrate
+			const env = yield* exploreEnv(substrate)
+			yield* Effect.provideService(
+				replaceMigrated(s.installed, { Presence: [] }),
+				Substrate,
+				substrate
+			)
+			const learner = defined(s.shape.roles["learner"], "the learner")
+			const actors = yield* openActors(substrate, {
+				beacon: { kind: "raw", as: s.installed.world(learner) }
+			})
+			const sent = yield* callStatements(s, {
+				session: "beacon",
+				role: "learner",
+				member: "beacon",
+				input: { kind: "params", params: { child: 0, stage: 0n } }
+			})
+			const half = defined(
+				Option.getOrUndefined(Arr.findFirstIndex(sent, Str.includes("INSERT INTO"))),
+				"the beacon's insert half"
+			)
+			yield* actors.beacon.perform(writeBegin(s))
+			const read = yield* actors.beacon.perform({
+				_tag: "Sql",
+				sql: clockSql("transaction_timestamp")
+			})
+			const reading = BigInt(defined(onlyText(read), "the beacon's reading"))
+			const t = s.names
+			const w = besideWindow(beside, reading)
+			const send = (statements: ReadonlyArray<string>, done: ReadonlyArray<ScheduleOutcome>) =>
+				Effect.gen(function* () {
+					const outcomes = [...done]
+					for (const sql of statements) {
+						if (failureOf(outcomes) !== undefined) {
+							break
+						}
+						const outcome = yield* actors.beacon.perform({ _tag: "Sql", sql })
+						outcomes.push(outcome)
+					}
+					return outcomes
+				})
+			const before = yield* send(Arr.take(sent, half), [])
+			yield* env.observer.queryValues(
+				`INSERT INTO ${t.table(Presence)} (${t.column(Presence, "child")}, ${t.column(Presence, "stage")}, ${t.column(Presence, "during")}) VALUES (0, 0, pg_catalog.int8range(${w.from}, ${w.to}))`,
+				[]
+			)
+			const outcomes = yield* send(Arr.drop(sent, half), before)
+			yield* actors.beacon.perform(
+				failureOf(outcomes) === undefined ? { _tag: "Commit" } : { _tag: "Rollback" }
+			)
+			const found = yield* env.observer.queryValues(
+				`SELECT ${t.column(Presence, "child")}::text, pg_catalog.lower(${t.column(Presence, "during")})::text, pg_catalog.upper(${t.column(Presence, "during")})::text FROM ${t.table(Presence)} WHERE ${t.column(Presence, "stage")} = 0`,
+				[]
+			)
+			return {
+				reading,
+				outcomes,
+				windows: Arr.sort(
+					Arr.map(found, (row): Window => ({
+						child: Number(textOfValue(row[0])),
+						from: BigInt(String(textOfValue(row[1]))),
+						to: BigInt(String(textOfValue(row[2])))
+					})),
+					byStart
+				)
+			} satisfies BesideRun
+		})
+	)
+
+/** The feature a beacon beside a committed window reaches: the window committed beside it. */
+export const besideFeatureOf = (beside: Beside): BesideFeature => {
+	switch (beside) {
+		case "equal":
+			return "an equal window committed beside the put"
+		case "overlapping":
+			return "an overlapping window committed beside the put"
+		case "apart":
+			return "a window apart committed beside the put"
+	}
+}
+
+/**
+ * What a beacon beside a committed window should show (docs/reads-and-writes.md "A window a put extends"): its put
+ * asserts its window, so a committed window equal to it is its no-change, the put succeeding over the one window; a
+ * window apart is no occupant, the put succeeding beside it; and one overlapping it and differing is a concurrent change
+ * at its key, PutTargetConflict's 40Z01, the beacon rolled back and the committed window alone. The problems are every
+ * difference.
+ */
+export const besideProblemsOf = (beside: Beside, run: BesideRun): ReadonlyArray<string> => {
+	const failure = failureOf(run.outcomes)
+	const own: Window = { child: 0, from: run.reading, to: run.reading + 1n }
+	const committed = besideWindow(beside, run.reading)
+	const due =
+		beside === "overlapping"
+			? { failure: "40Z01", windows: [committed] }
+			: beside === "equal"
+				? { failure: undefined, windows: [own] }
+				: { failure: undefined, windows: [own, committed] }
+	const text = (w: Window): string =>
+		`${w.child}:[${String(w.from - run.reading)}, ${String(w.to - run.reading)})`
+	const [left, model] = [
+		Arr.join(Arr.map(run.windows, text), "; "),
+		Arr.join(Arr.map(due.windows, text), "; ")
+	]
+	return [
+		...(failure === due.failure
+			? []
+			: [
+					`the beacon beside ${beside}: ${failure ?? "success"}, where ${due.failure ?? "success"} was due`
+				]),
+		...(left === model ? [] : [`the windows: ${left || "none"}, where ${model} was due`])
 	]
 }

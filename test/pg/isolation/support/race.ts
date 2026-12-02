@@ -4,12 +4,7 @@ import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
 import { hostInputs, type InputFailure, valuesFailure } from "#adapter/apply/run.ts"
 import { fromEngine } from "#adapter/engine.ts"
 import type { CallInputRefused } from "#adapter/errors/failures.ts"
-import {
-	type LoadedChange,
-	type LoadedLogin,
-	type LoadedRead,
-	loadServed
-} from "#adapter/served/load.ts"
+import { type LoadedChange, type LoadedLogin, loadServed } from "#adapter/served/load.ts"
 import { bindFrame } from "#adapter/wire/batch.ts"
 import { identity } from "#compiler/core/identity.ts"
 import type { Param } from "#compiler/core/wire.ts"
@@ -42,15 +37,14 @@ export interface Shape {
 }
 
 /**
- * A shape installed as `grizzle generate` drafts and serves it: the installation, its names, each role's ChangeSets and
- * reads as its served file loads them, and the BEGIN of a write, READ COMMITTED, as the served file states it.
+ * A shape installed as `grizzle generate` drafts and serves it: the installation, its names, each role's ChangeSets as
+ * its served file loads them, and the BEGIN of a write, READ COMMITTED, as the served file states it.
  */
 export interface InstalledShape {
 	readonly installed: Installed
 	readonly names: Names
 	readonly shape: Shape
 	readonly changes: ReadonlyMap<string, ReadonlyMap<string, LoadedChange>>
-	readonly reads: ReadonlyMap<string, ReadonlyMap<string, LoadedRead>>
 	readonly writeBegin: LoadedLogin["session"]["begin"]["write"]
 }
 
@@ -64,51 +58,19 @@ export type CallInput =
 
 /**
  * A call a race makes in a session of its own: a ChangeSet member of a role with its input, which the oracle binds and
- * sends statement by statement as the served write's one flight states them; a read member of a role with its
- * parameters, whose one statement the oracle sends in the read's own transaction, SERIALIZABLE READ ONLY; or a
- * transaction of the installation's owner, its statements as written, at the harness session's default level,
- * SERIALIZABLE (test/support/pg.ts harnessSessionOptions), as an operator runs what no role holds.
+ * sends statement by statement as the served write's one flight states them, READ COMMITTED.
  */
-type RaceCall =
-	| {
-			readonly kind: "change"
-			readonly session: string
-			readonly role: string
-			readonly member: string
-			readonly input: CallInput
-	  }
-	| {
-			readonly kind: "read"
-			readonly session: string
-			readonly role: string
-			readonly member: string
-			readonly params: ParamMap
-	  }
-	| {
-			readonly kind: "owner"
-			readonly session: string
-			readonly statements: (s: InstalledShape) => Arr.NonEmptyReadonlyArray<string>
-	  }
-
-/** A race's ChangeSet call (RaceCall). */
-type ChangeCall = Extract<RaceCall, { readonly kind: "change" }>
+type ChangeCall = {
+	readonly session: string
+	readonly role: string
+	readonly member: string
+	readonly input: CallInput
+}
 
 /**
- * Each role's ChangeSets and reads in `loaded`, by role and member, each role's served level, and a read's BEGIN texts.
+ * Each role's ChangeSets in `loaded`, by role and member, and a write's BEGIN text.
  */
 const servedOf = (loaded: LoadedLogin) => ({
-	reads: new Map(
-		Arr.map(loaded.roles, (r) => [
-			r.name,
-			new Map(
-				Arr.flatMap(r.members, (member) =>
-					member.kind === "read" || member.kind === "key"
-						? [[member.name, member.read] as const]
-						: []
-				)
-			)
-		])
-	),
 	writeBegin: loaded.session.begin.write,
 	changes: new Map(
 		Arr.map(loaded.roles, (r) => [

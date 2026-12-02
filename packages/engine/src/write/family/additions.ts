@@ -2624,7 +2624,7 @@ const insertOf = (
 		cte: insert,
 		columns: returned.map((r) => returnedColumn(col(insert, r.alias), r.field.type, r.alias)),
 		relation: name,
-		result: insertedResult(relation, unseenAt(d.member.uniques, "gated")),
+		result: insertedResult(relation, unseenAt(d.member.uniques)),
 		rows: "facts"
 	}
 }

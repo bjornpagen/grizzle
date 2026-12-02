@@ -376,7 +376,6 @@ export const runSkew = (s: InstalledShape, race: SkewRace, note: (f: SkewFeature
 			const txnOf = (call: Sent, session: "s0" | "s1") =>
 				Effect.gen(function* () {
 					const statements = yield* callStatements(s, {
-						kind: "change",
 						session,
 						role: planned.role,
 						member: call.member,

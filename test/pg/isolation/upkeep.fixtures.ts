@@ -426,7 +426,6 @@ export const runRace = (s: InstalledShape, cast: Cast, race: UpkeepRace) =>
 			const sessionOf = new Map(Arr.map(sessions, (_, i) => [actorOf(i).pid, i] as const))
 			const sent = yield* Effect.forEach(race.calls, (c, i) =>
 				callStatements(s, {
-					kind: "change",
 					session: `s${i}`,
 					role: roleOf(cast, c.member),
 					member: c.member,

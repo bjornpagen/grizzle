@@ -354,7 +354,6 @@ export const runRace = (s: InstalledShape, race: StampRace) =>
 			const actorOf = (i: number): DirectActor => defined(actors[`s${i}`], `session s${i}`)
 			const sent = yield* Effect.forEach(race.calls, (c, i) =>
 				callStatements(s, {
-					kind: "change",
 					session: `s${i}`,
 					role: "writer",
 					member: c.clock,
@@ -732,7 +731,6 @@ export const runDirect = (s: InstalledShape, c: DirectCase) =>
 			const head = s.installed.installation.names.head({ kind: "unit", unit: "Kid" })
 			const headTable = `${quoteIdent(head.schema)}.${quoteIdent(head.name)}`
 			const sent = yield* callStatements(s, {
-				kind: "change",
 				session: "served",
 				role: "writer",
 				member: "mark",

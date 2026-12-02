@@ -145,7 +145,7 @@ name is where it lives.
   - an object named by its definition alone (a `domain`'s or a text pattern's domain, a closed relation's constant, a
     set's bit domain over the level's own roster): one copy in each level that uses it, so a level never depends on a
     definition only a higher level uses;
-  - a level's `__refuse` and `__require_serializable` in its own schema; `__ledger` and `__snapshot_guard` once, in the
+  - a level's `__refuse` and `__borrow` in its own schema; `__ledger` and `__snapshot_guard` once, in the
     root's schema (Decision 5).
 - **B.** As A, but an object named by its definition is shared, placed at the lowest level that uses it. A lower level
   that stops using it then moves it up (`ALTER DOMAIN … SET SCHEMA`), and one a lower level starts using moves it down.

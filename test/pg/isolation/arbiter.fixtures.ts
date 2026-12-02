@@ -232,7 +232,6 @@ export const runDisjoint = (s: InstalledShape, race: DisjointRace) =>
 			)
 			const sent = yield* Effect.forEach(race.calls, (c, i) =>
 				callStatements(s, {
-					kind: "change",
 					session: `s${i}`,
 					role: "importer",
 					member: c.member,

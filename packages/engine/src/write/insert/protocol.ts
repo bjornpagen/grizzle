@@ -325,13 +325,13 @@ const payloadOf = (shape: InsertShape): ReadonlyArray<LawField> => {
  *
  * A primary key containing a range field is an exclusion constraint, which arbiter inference skips, so ON CONFLICT over
  * its columns fails with 42P10, and PostgreSQL accepts it as an arbiter only by name and only for DO NOTHING, which
- * tells no requested fact it met from one it made. An insertion into it proposes only the requested facts no stored row
- * overlaps at the key (statement.ts Proposal `unstored`), with no ON CONFLICT, and each stored row a request overlaps
- * is a verdict row of its own, read by the probe at the key, its range overlapping the request's (`arbiterAccess`): an
- * exact repeat where it equals the request at every field the request states, its key's among them, else the key law's
- * conflict witness. The statement's snapshot holds every committed row at the key: the write borrows the relation's
- * unit exclusively at the key before its first statement, as every other writer of the unit does
- * (analysis/isolation/borrows.ts), and the borrow rules refuse an insert into a range primary key outside every unit.
+ * tells no requested fact it met from one it made. An insertion into it, and a put's insert half, propose only the
+ * requested facts no stored row overlaps at the key (statement.ts Proposal `unstored`), with no ON CONFLICT, and each
+ * stored row a request overlaps is a verdict row of its own, read by the probe at the key, its range overlapping the
+ * request's (`arbiterAccess`): an exact repeat, a put's no-change, where it equals the request at every field the
+ * request states, its key's among them, else the key law's conflict witness, or a put's concurrent change. The
+ * statement's snapshot holds every committed row at the key: the write borrows the relation's unit exclusively at the
+ * key before its first statement, as every other writer of the unit does (analysis/isolation/borrows.ts), and the borrow rules refuse an insert into a range primary key outside every unit.
  * A row a writer outside every borrow commits at the key after the snapshot raises the exclusion constraint's 23P01,
  * an unseen occupant (InsertResult `unseen`): the call run again reads it, a repeat or the key law's conflict. Stored
  * rows hold no two overlapping ranges at a key, so a request overlapping several equals none of them, and the probe's
@@ -355,11 +355,10 @@ export const buildInsert = <T extends StatementText>(
 	const payload = payloadOf(shape)
 	const meets = writesMet(spec.of)
 	/** Whether the INSERT proposes only the requested facts no stored row meets at the arbiter (statement.ts Proposal
-	 * `unstored`): every insertion that proposes so, and a family owner's put half, whose stored owner the put's UPDATE
-	 * wrote; a range key's put half proposes every fact, its deletion having removed each overlapping row the unit's
-	 * borrow holds, so a row another writer committed there raises the exclusion constraint's 23P01 rather than leave
-	 * the put unwritten. */
-	const withholds = proposes === "unstored" && (spec.of === "insert" || variant !== "rangeKey")
+	 * `unstored`), an insertion's and a put's insert half's alike: a family owner's put half, whose stored owner the
+	 * put's UPDATE wrote, and a range key's, whose deletion left at a fact's key only the occupant equal to it, its
+	 * no-change (write/delete/exact.ts collidingAtKey), each such stored row a verdict row of its own (`withheld`). */
+	const withholds = proposes === "unstored"
 	/** The class of a stored fact the insert meets at its arbiter key that differs from the request at a stated field
 	 * (`occupantVerdict`). */
 	const differing =
@@ -593,15 +592,16 @@ export const buildInsert = <T extends StatementText>(
 				: otherwise
 		}
 		/**
-		 * An insertion's placeholder proposal withholds each requested fact stored at its key (statement.ts Proposal
-		 * `unstored`), so its INSERT never meets one: each one stored there is a verdict row of its own, the stored row
-		 * read by the probe at its key (probe.ts probeKey) under the statement's snapshot, classed as DO SELECT would
-		 * have classed it. Each stored row is one verdict row: the requests' keys are unique, by the input's proof or,
-		 * where they are not, by the same-key gate, without which the same-key refusal ranks first and the statement raises
-		 * it whatever these rows are.
+		 * A placeholder proposal withholds each requested fact stored at its key (statement.ts Proposal `unstored`), so
+		 * its INSERT never meets one: each one stored there is a verdict row of its own, the stored row read by the probe
+		 * at its key (probe.ts probeKey) under the statement's snapshot, classed as DO SELECT would have classed it: an
+		 * insertion's exact repeat or conflict, a put's own no-change (the row its UPDATE wrote, the occupant its deletion
+		 * kept) or a concurrent change. Each stored row is one verdict row: the requests' keys are unique, by the input's
+		 * proof or, where they are not, by the same-key gate, without which the same-key refusal ranks first and the
+		 * statement raises it whatever these rows are.
 		 */
 		const withheld = (cv: string): ReadonlyArray<SetCore> => {
-			if (spec.of !== "insert" || !withholds) {
+			if (!withholds) {
 				return []
 			}
 			const owner = probeKey(
@@ -794,7 +794,7 @@ export const buildInsert = <T extends StatementText>(
 			columns,
 			fields: fieldNames(outFields),
 			key: fieldNames(relation.primaryFields),
-			unseen: unseenAt(relation.uniques, variant !== "rangeKey" || withholds ? "gated" : "ungated")
+			unseen: unseenAt(relation.uniques)
 		}
 		const inserted = [eq(verdict(cV), integer(verdictClass.inserted))]
 		/** Each side of the rows the statement returns (statement.ts Returning): the verdict rows of each class. */

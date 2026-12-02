@@ -280,19 +280,18 @@ export const relationUniques = (laws: RelationLaws): RelationUniques => {
 
 /**
  * The objects of an insert's relation at which a 23505 or 23P01 its INSERT raises is an unseen occupant (InsertResult
- * `unseen`), by installed name: each object the statement gates its INSERT on in its snapshot, the probed `checks` and,
- * where `arbiter` is `gated`, the arbiter, at its DO SELECT or its probe of the stored rows it withholds a request from
- * (protocol.ts `withholds`), and each object of `beside` one of them subsumes (`subsumes`), whose every conflict is a
- * conflict at a gated object. A gated object refuses every occupant its snapshot holds before the INSERT runs, so the
- * INSERT meets at such an object only a fact committed after that snapshot. No object beside them, a family's slot
- * over a drawn law column or one only an ungated arbiter subsumes, is named: a violation there is the object's law.
+ * `unseen`), by installed name: each object the statement gates its INSERT on in its snapshot, the arbiter, at its DO
+ * SELECT or its probe of the stored rows it withholds a request from (protocol.ts `withholds`), and the probed `checks`,
+ * and each object of `beside` one of them subsumes (`subsumes`), whose every conflict is a conflict at a gated object. A
+ * gated object refuses every occupant its snapshot holds before the INSERT runs, so the INSERT meets at such an object
+ * only a fact committed after that snapshot. No object beside them, a family's slot over a drawn law column, is named:
+ * a violation there is the object's law.
  */
 export const unseenAt = (
-	uniques: Pick<RelationUniques, "arbiter" | "checks" | "beside">,
-	arbiter: "gated" | "ungated"
+	uniques: Pick<RelationUniques, "arbiter" | "checks" | "beside">
 ): ReadonlyArray<ConstraintName> => {
 	const gated: ReadonlyArray<UniqueObject> = [
-		...(arbiter === "gated" ? [uniques.arbiter] : []),
+		uniques.arbiter,
 		...uniques.checks.map((c) => c.object)
 	]
 	const covered = uniques.beside.filter((o) =>

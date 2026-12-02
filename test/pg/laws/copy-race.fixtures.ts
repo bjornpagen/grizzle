@@ -168,7 +168,6 @@ export const runCopyRace = (s: InstalledShape, race: CopyRace, note: (f: CopyFea
 			const txnOf = (call: Call, session: "s0" | "s1", i: 0 | 1) =>
 				Effect.gen(function* () {
 					const statements = yield* callStatements(s, {
-						kind: "change",
 						session,
 						role: sent[i].role,
 						member: call.member,

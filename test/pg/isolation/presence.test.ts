@@ -23,18 +23,31 @@
  *
  * Features: a reading that opened a window, one that extended a window, one that bridged two, calls at one child at
  * once, children apart at once, a call rolled back, a mark inserted and an exact repeat counted as met.
+ *
+ * A beacon beside a committed window (presence.fixtures.ts runBeside): a beacon at a child holding no window, its
+ * statements sent one by one, and between its displacing deletion and its insert half the owner, under no borrow,
+ * commits a window at its key: its own, one overlapping it and differing, or one apart. The put's insert half proposes
+ * only the facts no stored row overlaps and reads each stored row it withholds a fact from as a verdict row
+ * (write/insert/protocol.ts `withheld`). Oracle: specification, a put asserts its fact: its own window is its
+ * no-change, the put succeeding; one apart is no occupant; and one overlapping and differing is a concurrent change,
+ * PutTargetConflict's 40Z01, so no put succeeds without its window.
  */
 
 import type { Reached } from "@bjornpagen/testing/features"
-import { steered } from "@bjornpagen/testing/gen"
+import { finite, steered } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import {
 	aimedPresenceRaces,
+	type BesideFeature,
+	besideFeatureOf,
+	besideGen,
+	besideProblemsOf,
 	featuresOf,
 	generatedShape,
 	type PresenceFeature,
 	problemsOf,
+	runBeside,
 	runRace
 } from "#test/pg/isolation/presence.fixtures.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -105,7 +118,14 @@ export const eachChildsWindowsAreTheStretchesOfItsStoredWindowsAndItsCommittedRe
 				original:
 					"\t\tconst unstored = withholds ? [storedAbsent(w, supply, relation, inCol)] : []\n",
 				replacement: "\t\tconst unstored: ReadonlyArray<Expr> = []\n",
-				why: "An insertion into a range key proposes every requested fact, a stored window among them, while its statement still names the arbiter unseen (InsertResult `unseen`): a mark after a committed mark of its window meets the exclusion constraint's 23P01, an UnseenOccupant with no concurrent transaction, where it is an exact repeat, no-change, and the call fails."
+				why: "An insertion into a range key, and a put's insert half, propose every requested fact, a stored window among them, while the statement still names the arbiter unseen (InsertResult `unseen`): a mark after a committed mark of its window, or a beacon whose window is the one a committed beacon left, meets the exclusion constraint's 23P01, an UnseenOccupant with no concurrent transaction, where it is an exact repeat, no-change, and the call fails."
+			},
+			{
+				file: "packages/engine/src/write/insert/protocol.ts",
+				original: '\tconst withholds = proposes === "unstored"\n',
+				replacement:
+					'\tconst withholds = proposes === "unstored" && (spec.of === "insert" || variant !== "rangeKey")\n',
+				why: "A range key's put half proposes every fact, the occupant equal to it that its deletion kept among them: a beacon that waited at the borrow for one at its child whose window its hull equals, such as the kept case's second beacon, meets the exclusion constraint's 23P01 on its own no-change, and the call fails (qti-pie's same-instant beacons alike)."
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
@@ -115,4 +135,45 @@ export const eachChildsWindowsAreTheStretchesOfItsStoredWindowsAndItsCommittedRe
 			}
 		],
 		show: Formatter.format
+	})
+
+/** A beacon whose insert half meets a window a writer outside every borrow committed at its key after its deletion stands where that window is its own fact, is refused as a concurrent change where it overlaps and differs, and never succeeds without its window. */
+export const aBeaconBesideAWindowCommittedAfterItsDeletionStandsOverItsOwnFactAndIsRefusedOverAnOverlappingOneNeverSucceedingWithoutItsWindow =
+	property.exhaust(finite(besideGen), {
+		needs: { shape: Substrate.fresh(generatedShape) },
+		situations: [
+			"an equal window committed beside the put",
+			"an overlapping window committed beside the put",
+			"a window apart committed beside the put"
+		] satisfies ReadonlyArray<Reached<BesideFeature>>,
+		check:
+			({ shape }, c: Case<BesideFeature>) =>
+			(beside) =>
+				Effect.gen(function* () {
+					const seat = yield* shape
+					const run = yield* Effect.provideService(
+						runBeside(seat.value, beside),
+						Substrate,
+						seat.substrate
+					)
+					c.note(besideFeatureOf(beside))
+					const problems = besideProblemsOf(beside, run)
+					if (problems.length > 0) {
+						return yield* Effect.die(new Error(`${beside}\n${Arr.join(problems, "\n")}`))
+					}
+				}),
+		oracle: {
+			kind: "specification",
+			name: 'a put asserts its fact (docs/reads-and-writes.md "A window a put extends"): an equal stored window is its no-change, one apart no occupant, and one overlapping and differing a concurrent change at its key, PutTargetConflict'
+		},
+		box: "a beacon at a child holding no window, beside a window the owner commits between its deletion and its insert half: its own, one overlapping it from 1 s before, or one 10 s after",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/write/insert/protocol.ts",
+				original: "\t\t\tif (!withholds) {\n",
+				replacement: '\t\t\tif (spec.of !== "insert" || !withholds) {\n',
+				why: "A put's insert half withholds each fact a stored row overlaps and reads none of them as a verdict row: a beacon beside an overlapping window committed after its deletion writes nothing and succeeds, its window lost, where the overlapping window is a concurrent change."
+			}
+		]
 	})

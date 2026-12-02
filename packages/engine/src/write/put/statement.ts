@@ -461,7 +461,7 @@ export const buildUpsert = <T extends StatementText>(
 			columns,
 			fields: fieldNames(all),
 			key: fieldNames(pk),
-			unseen: unseenAt(spec.relation.uniques, "gated")
+			unseen: unseenAt(spec.relation.uniques)
 		}
 		const returning: Returning = {
 			cte: r2,
