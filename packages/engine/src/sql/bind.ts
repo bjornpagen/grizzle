@@ -10,11 +10,12 @@
  * Level by level, as PostgreSQL plans them, each read of a stored table becomes:
  * - a seek (FromSource `read`, LevelAccess `seek`): bound by equalities to values its level fixes, a parameter, a
  *   literal, a PL variable, a column of an enclosing level, an `= ANY` of an array sublink that reads nothing of the
- *   level (an InitPlan, the keys a write holds among them, write/probe.ts amongHeld), and past them by the one range of
- *   the least column it orders against such a value (`<`, `<=`, `>=`, `>`), its request's key after the fixed ones, a
- *   field or a law column alike (BindColumn); each moved out of the level's WHERE or ON into the read, an inner join's
- *   ON conjunct that reads none of its own step a conjunct of the level (`innerHoisted`), and printed back as one of its
- *   level's conjuncts, where PostgreSQL makes it an index condition of its scan;
+ *   level (an InitPlan, the keys a write holds among them, write/probe.ts amongHeld, but one an equality the read keeps
+ *   implies, `impliedBy`), and past them by the one range of the least column it orders against such a value (`<`,
+ *   `<=`, `>=`, `>`), its request's key after the fixed ones, a field or a law column alike (BindColumn); each moved out
+ *   of the level's WHERE or ON into the read, an inner join's ON conjunct that reads none of its own step a conjunct of
+ *   the level (`innerHoisted`), and printed back as one of its level's conjuncts, where PostgreSQL makes it an index
+ *   condition of its scan;
  * - a probe (FromSource `probe`): bound by an equality to a column of an earlier item of its level, a keyed read of a
  *   second relation, printed `LATERAL (SELECT … WHERE <bindings> LIMIT 1 | OFFSET 0)`, which PostgreSQL never
  *   flattens, so every bound column is an index condition, never a join filter (CARRY-THE-PLAN finding 5);
@@ -22,7 +23,8 @@
  * - a write's target bound by another item of its statement: read at the tuple id a probe of it at that binding found
  *   (`tid`), sound where its relation is insert-only or the transaction holds the unit its rows sit under exclusively
  *   (a unit delete's, write/delete/unit.ts; an upkeep's, under the judge's borrows), so no other transaction moves the
- *   row between the probe and the write.
+ *   row between the probe and the write; or the inner of a nested loop over those items, by the index its bindings
+ *   lead (`written`).
  * Every other item of a level (a derived table, a CTE's scan, a function's, arrays' or VALUES rows) is planned apart
  * under its alias: a derived table PostgreSQL would pull up is fenced (OFFSET 0), each conjunct of its reader that reads
  * it beside values its place fixes, and that its query takes, pushed into it first, which binds its reads where it
@@ -36,7 +38,9 @@
  * joins its reads by hash, each read whole or at the values it fixes, never by a probe per row.
  *
  * The pass is total and exact: it changes no result, and every binding it moves into a read node is an equality that
- * was in a WHERE or an ON. A read it cannot classify is an internal compiler error.
+ * was in a WHERE or an ON. The one conjunct it states nowhere is a membership of a held CTE's keys that an equality the
+ * read keeps to a row of the same CTE implies (`impliedMembership`), a probe's, a seek's or a driven write target's
+ * (`impliedBy`), which excludes no row the equality admits. A read it cannot classify is an internal compiler error.
  */
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
@@ -404,15 +408,18 @@ const writtenOf = (source: FromSource): string | undefined =>
 	source.kind === "cte" ? (source.alias ?? source.name) : source.alias
 
 /**
- * A relation a place sees by its written name: its new alias, its level's depth, its place among the level's, and the
+ * A relation a place sees by its written name: its new alias, its level's depth, its place among the level's, the
  * names it delivers its columns under where they are not the written ones (`columns`): a stored read the binding made
- * the derived table of its seeks delivers each column as a generated c<n>, as every derived table does.
+ * the derived table of its seeks delivers each column as a generated c<n>, as every derived table does; and, for a read
+ * of a CTE its statement computes once (Binder `#once`), that CTE's new name (`cte`), so every row it delivers is a row
+ * of what each read of that CTE reads (`impliedMembership`).
  */
 interface Declared {
 	readonly alias: Alias
 	readonly depth: number
 	readonly place: number
 	readonly columns: ReadonlyMap<string, string>
+	readonly cte: Alias | undefined
 }
 
 /** A row's tuple id, the system column a write's target is read at where its condition states it (Binder `written`). */
@@ -427,16 +434,23 @@ interface Env {
 
 const topEnv: Env = { relations: new Map(), ctes: new Map(), depth: 0 }
 
-/** `env` with `written` bound to `alias` at its place `place` of the level of depth `depth`. */
+/**
+ * `env` with `written` bound to `alias` at its place `place` of the level of depth `depth`, a read of the CTE `cte` its
+ * statement computes once where one is given (Declared `cte`, Binder `#onceRead`).
+ */
 const withRelation = (
 	env: Env,
 	written: string,
 	alias: Alias,
 	depth: number,
-	place: number
+	place: number,
+	cte: Alias | undefined = undefined
 ): Env => ({
 	...env,
-	relations: new Map([...env.relations, [written, { alias, depth, place, columns: writtenNames }]])
+	relations: new Map([
+		...env.relations,
+		[written, { alias, depth, place, columns: writtenNames, cte }]
+	])
 })
 
 /** The columns of a relation that delivers each under its written name. */
@@ -1306,6 +1320,89 @@ const undecomposedEquality = (
 			)
 		})
 	})
+
+/** Whether `e` is the column `column` of `alias`, bare: no collation, no cast. */
+const isBareColumn = (e: Expr, alias: string, column: string): boolean =>
+	e.kind === "column" && e.table === alias && e.column === column
+
+/**
+ * Whether the binding `by` of the read `written` implies its binding `b`, so a read at `by`'s value reads only rows `b`
+ * admits: `b` the membership of a column, bare, in the array of a sublink that reads one column of a CTE, bare, out of
+ * every row of it, `x.k = ANY (ARRAY(SELECT DISTINCT h.c FROM n AS h))`; `by` the equality of the same column, bare, at
+ * the same operator, with the same column of a relation `here` sees as a read of the same CTE, one its statement
+ * computes once (Declared `cte`), `x.k = d.c`. Each row `d` delivers is a row of `n`, so a value of `x.k` equal to its
+ * `c` is among `n`'s values of `c`, at the operator and collation of the same two columns: the membership is a fact the
+ * equality implies (write/probe.ts amongHeld states it beside the equality so a set join reaches the stored rows by
+ * index). A read the equality drives or fixes reaches its rows at the equality's value, once a row, where the membership
+ * an index condition or filter beside it would read the array's every element again at each (btree preprocessing an
+ * `= ANY` array at each rescan, nbtutils.c _bt_preprocess_array_keys): its work the product of the read's rows and the
+ * CTE's, where the equality's is the read's alone. So the binding states no implied membership (`impliedBy`). Any other
+ * pair: false.
+ */
+const impliedMembership = (b: Binding, by: Binding, written: string, here: Env): boolean => {
+	if (
+		b.op !== "in" ||
+		by.op !== "=" ||
+		b.column !== by.column ||
+		b.schema !== by.schema ||
+		b.conjunct.kind !== "equalsAny" ||
+		!isBareColumn(b.conjunct.expr, written, b.column) ||
+		b.value.kind !== "array" ||
+		by.conjunct.kind !== "binary" ||
+		by.value.kind !== "column" ||
+		by.value.table === undefined
+	) {
+		return false
+	}
+	const ownSide = by.conjunct.left === by.value ? by.conjunct.right : by.conjunct.left
+	const reading = here.relations.get(by.value.table)?.cte
+	const q = b.value.query
+	const body = q.body
+	if (
+		!isBareColumn(ownSide, written, by.column) ||
+		reading === undefined ||
+		q.with !== undefined ||
+		q.orderBy.length > 0 ||
+		q.limit !== undefined ||
+		q.offset !== undefined ||
+		body.kind !== "core" ||
+		(body.distinct !== true && body.distinct !== false) ||
+		body.where !== undefined ||
+		body.groupBy.length > 0 ||
+		body.having !== undefined
+	) {
+		return false
+	}
+	const [from, ...froms] = body.from
+	const [target, ...targets] = body.targets
+	if (
+		from?.kind !== "cte" ||
+		froms.length > 0 ||
+		target === undefined ||
+		targets.length > 0 ||
+		here.ctes.get(from.name) !== reading
+	) {
+		return false
+	}
+	return isBareColumn(target.expr, from.alias ?? from.name, by.value.column)
+}
+
+/**
+ * The bindings among `bindings` of the read `written` that one of `by`, the equalities that drive or fix it, implies
+ * (`impliedMembership`): the memberships its binding drops, each conjunct stated neither in the read's access nor its
+ * filter, so the read reaches its rows at the equality's value and reads no array again at each. The one predicate of
+ * every read an earlier item or an enclosing level binds: a SELECT's probe or seek (Binder `tableEntry`, `by` its
+ * bindings) and a write's target the items beside it drive (Binder `written`, `by` its driven bindings), an UPDATE's
+ * FROM, a DELETE's USING. A read no equality drives or fixes, a whole one joined by hash, keeps its membership, its
+ * access path to the stored rows by index.
+ */
+const impliedBy = <B extends Binding>(
+	bindings: ReadonlyArray<B>,
+	by: ReadonlyArray<Binding>,
+	written: string,
+	here: Env
+): ReadonlyArray<B> =>
+	bindings.filter((b) => by.some((d) => impliedMembership(b, d, written, here)))
 
 /**
  * The digest equalities `pool`, conjuncts of the level that reads `written`, owes for the texts it binds (BindTable
@@ -3980,6 +4077,13 @@ class Binder {
 	 */
 	readonly #delivered = new Map<Alias, ReadonlyMap<string, string>>()
 	/**
+	 * The new name of each CTE the statement computes once, so every read of it reads the same rows: every CTE of a WITH
+	 * (`with`) but a NOT MATERIALIZED one, which PostgreSQL may inline at each read, each then its own evaluation (a LIMIT
+	 * with no ORDER BY may take other rows at each), and a recursive one that reads itself, whose reads in its own step
+	 * are its working table's rows alone (Declared `cte`, `impliedMembership`).
+	 */
+	readonly #once = new Set<Alias>()
+	/**
 	 * Every missed index the binding met (`#keyedWhole`), each its defect's text, in the order met: the binding goes on
 	 * past each to the next, so its one defect names every missed index of the statement (`settle`), where it named the
 	 * first.
@@ -4114,13 +4218,33 @@ class Binder {
 		return this.#scope.alias(internal(`bound ${written ?? "source"}`))
 	}
 
-	/** `env` with the relation written `written` bound under `alias`, delivering its columns as `#delivered` names them. */
-	#declared(env: Env, written: string, alias: Alias, depth: number, place: number): Env {
+	/**
+	 * `env` with the relation written `written` bound under `alias`, delivering its columns as `#delivered` names them, a
+	 * read of the CTE `cte` its statement computes once where one is given (`#onceRead`).
+	 */
+	#declared(
+		env: Env,
+		written: string,
+		alias: Alias,
+		depth: number,
+		place: number,
+		cte: Alias | undefined = undefined
+	): Env {
 		const columns = this.#delivered.get(alias) ?? writtenNames
 		return {
 			...env,
-			relations: new Map([...env.relations, [written, { alias, depth, place, columns }]])
+			relations: new Map([...env.relations, [written, { alias, depth, place, columns, cte }]])
 		}
+	}
+
+	/**
+	 * The new name of the CTE the item `source` reads, `env` seeing it, where its statement computes it once (`#once`), so
+	 * every row the item delivers is a row of what each read of it reads (Declared `cte`); else undefined: a stored
+	 * table's, a derived table's or a function's item, a NOT MATERIALIZED CTE's, a recursive CTE's read of itself.
+	 */
+	#onceRead(source: FromSource, env: Env): Alias | undefined {
+		const cte = source.kind === "cte" ? env.ctes.get(source.name) : undefined
+		return cte !== undefined && this.#once.has(cte) ? cte : undefined
 	}
 
 	/**
@@ -4375,8 +4499,14 @@ class Binder {
 		}
 		const bound = w.ctes.map((cte, i): Cte => {
 			const name = names[i] ?? defect("a name for each CTE")
-			if (w.recursive && cte.query.kind === "select" && readsCte(cte.query, cte.name)) {
-				this.#recursions.add(cte.query.body)
+			const recursion =
+				w.recursive && cte.query.kind === "select" && readsCte(cte.query, cte.name)
+					? cte.query.body
+					: undefined
+			if (recursion !== undefined) {
+				this.#recursions.add(recursion)
+			} else if (cte.materialized !== "NOT MATERIALIZED") {
+				this.#once.add(name)
 			}
 			const query = this.cteBody(cte.query, { ...env, ctes: new Map(ctes) }, name)
 			ctes.set(cte.name, name)
@@ -4599,7 +4729,14 @@ class Binder {
 				viewed.add(read.item.alias)
 			}
 			if (written !== undefined) {
-				here = this.#declared(here, written, alias, depth, place)
+				here = this.#declared(
+					here,
+					written,
+					alias,
+					depth,
+					place,
+					this.#onceRead(entry.source, here)
+				)
 			}
 		}
 		const rename = this.renamer(here)
@@ -4978,7 +5115,7 @@ class Binder {
 		}
 		const earlier = earlierIn(here, place)
 		const fixed = fixedIn(here)
-		const bindings =
+		const stating =
 			table === undefined
 				? []
 				: pools.flatMap((pool) =>
@@ -5002,6 +5139,18 @@ class Binder {
 				}
 			}
 		}
+		/**
+		 * The read's bindings but each membership one of them implies (`impliedBy`), whose conjunct the read states
+		 * nowhere, neither its access nor a filter: an equality the read keeps drives or fixes it, so it reaches its rows at
+		 * the equality's value, and the membership would be read again at each of them, its array's every element, for no
+		 * row it excludes. A membership whose equality the read does not keep (a whole read's, joined by hash) is the read's
+		 * access path still, the stored rows reached by its index.
+		 */
+		const implied = impliedBy(stating, stating, written, here)
+		for (const b of implied) {
+			take(b.conjunct)
+		}
+		const bindings = stating.filter((b) => !implied.includes(b))
 		/**
 		 * The read's tuple id its condition states equal to a value its level fixes (a PL variable, a parameter, an
 		 * enclosing level's column) or an earlier item's column, so the table is read at that tid, one heap fetch a row
@@ -5787,7 +5936,8 @@ class Binder {
 	 * (an owner's routine's, which holds the table's privileges); where those items bind it, through the index its
 	 * bindings lead, the inner of a nested loop over them, each binding an index condition of its scan, so a statement
 	 * served under a role reads no column its grants leave out, a tuple id, which PostgreSQL checks against the table's
-	 * SELECT alone, among them (a column-granted query entry's writer, test/pg/live/errors); else at its own bindings or
+	 * SELECT alone, among them (a column-granted query entry's writer, test/pg/live/errors), and no membership of a held
+	 * CTE's keys that an equality to an item's row of the same CTE implies (`impliedBy`); else at its own bindings or
 	 * whole.
 	 */
 	written(
@@ -5812,7 +5962,7 @@ class Binder {
 			const alias = this.#alias(w)
 			bound.push(this.entry(entry, place, where, here, env, alias, undefined))
 			if (w !== undefined) {
-				here = withRelation(here, w, alias, depth, place)
+				here = withRelation(here, w, alias, depth, place, this.#onceRead(entry.source, here))
 			}
 		}
 		const alias = this.#alias(written)
@@ -5869,7 +6019,22 @@ class Binder {
 			(b) => b.op === "=" && [...freeQualifiersOf(b.value)].some(earlier)
 		)
 		if (catalogTable !== undefined && driven.length > 0) {
-			const boundColumns = [...new Set(bindings.map((b) => b.column))].toSorted()
+			/**
+			 * The target's bindings but each membership a driven equality implies (`impliedBy`), whose conjunct the write
+			 * states nowhere: the target is the inner of the nested loop over the items, read at the equality's value once
+			 * an item's row, where the membership beside it in its index condition would read the array's every element
+			 * again at each, its work the product of the items' rows and the held CTE's (a set join's DELETE .. USING and
+			 * UPDATE .. FROM, write/probe.ts joinedAtKey).
+			 */
+			const implied = impliedBy(bindings, driven, written, here)
+			for (const b of implied) {
+				const at = where.indexOf(b.conjunct)
+				if (at >= 0) {
+					where.splice(at, 1)
+				}
+			}
+			const kept = bindings.filter((b) => !implied.includes(b))
+			const boundColumns = [...new Set(kept.map((b) => b.column))].toSorted()
 			const [b0, ...bs] = boundColumns
 			if (b0 === undefined) {
 				return defect("a write's target its driven bindings bind no column of")

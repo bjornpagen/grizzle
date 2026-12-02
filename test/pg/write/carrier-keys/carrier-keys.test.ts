@@ -20,6 +20,19 @@
  * Property, for each case: some statement reads a carrier, and no plan node reads a stored relation of the box but by a
  * key, an index scan's or a bitmap's index condition or a TID scan's tids (oracle: PostgreSQL's plan). Its kill drops
  * the restriction, every statement joining the carrier to the stored relation by its key alone.
+ *
+ * The restriction is a fact the join's own equality to a held row implies, so a read that equality drives reaches its
+ * rows at the equality's value, once a held row, and states the restriction nowhere (sql/bind.ts impliedBy): a SELECT's
+ * probe of a stored relation at a held row's key, and a write's target the inner of a nested loop over the held rows,
+ * an UPDATE's FROM and a DELETE's USING alike, where the restriction beside the equality in its index condition read
+ * the array's every element again at each held row (btree preprocessing the array at each rescan, nbtutils.c
+ * _bt_preprocess_array_keys), the statement's work the square of the keys it holds: a family's moved items, 4096 of
+ * them, ran past a minute in one probe. A read joined by hash, read once, keeps it, its access path by the key's index.
+ *
+ * Property, for each shape at 256 keys: some statement reads a carrier, and no plan node run more than once reads the
+ * held keys' array in its own conditions, so each statement reads the keys it holds once at each node, its work linear
+ * in them (oracle: PostgreSQL's plan, its nodes' loops). Its kills state the implied restriction again: at a SELECT's
+ * probe (sql/bind.ts tableEntry) and at a driven write target (sql/bind.ts written).
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -28,6 +41,10 @@ import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import {
+	type OnceSituation,
+	onceGen,
+	onceKeys,
+	onceSituations,
 	plannedOf,
 	type Situation,
 	situations,
@@ -73,6 +90,53 @@ export const aWriteStatementReachesEveryStoredRelationItJoinsToANeverAnalyzedCar
 					'\treturn {\n\t\tkind: "equalsAny",\n\t\texpr: stored,\n\t\tarray: {\n\t\t\tkind: "array",\n\t\t\tquery: select(distinctCore([target(value(h))], [cteRefAs(held, h)], undefined))\n\t\t},\n\t\tschema\n\t}\n',
 				replacement: "\treturn lit.bool(true)\n",
 				why: "A write statement joins a stored relation to the carrier's rows by its key alone (write/probe.ts amongHeld): PostgreSQL plans the never-analyzed carrier at ten pages of rows and scans the relation whole."
+			}
+		]
+	})
+
+/** A write statement reads the array of the keys it holds once at each plan node, never again at each row it joins. */
+export const aWriteStatementReadsTheArrayOfTheKeysItHoldsAtMostOnceAtEachPlanNode =
+	property.exhaust(finite(onceGen), {
+		needs: { substrate: Substrate.fresh(baseSubstrate) },
+		situations: onceSituations satisfies ReadonlyArray<Reached<OnceSituation>>,
+		check:
+			({ substrate }, c: Case<OnceSituation>) =>
+			(sketch) =>
+				Effect.provideServiceEffect(
+					Effect.gen(function* () {
+						const planned = yield* plannedOf(sketch)
+						c.note(`${sketch.shape} at ${onceKeys}`)
+						assert.ok(
+							planned.carriers > 0,
+							`${sketch.shape} at ${sketch.keys}: no statement reads a carrier`
+						)
+						assert.deepEqual(
+							planned.rescanned,
+							[],
+							`${sketch.shape} at ${sketch.keys}: a node reads the held keys' array at each of its loops: ${Arr.join(planned.rescanned, "; ")}`
+						)
+					}),
+					Substrate,
+					Effect.map(substrate, (taken) => taken.substrate)
+				),
+		oracle: {
+			kind: "postgresql",
+			name: "EXPLAIN ANALYZE of each statement in its place: no node run more than once reads the held keys' array"
+		},
+		box: "each shape whose facts its program carries, at 256 keys, over 8192 stored owners of two items each and 8192 candidate-keyed facts, each case on a fresh installation",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "const implied = impliedBy(stating, stating, written, here)",
+				replacement: "const implied = stating.filter(() => false)",
+				why: "A SELECT's probe of a stored relation at a held row's key states the restriction to the held keys its equality implies: its index condition reads the held keys' array again at each held row (sql/bind.ts tableEntry)."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "const implied = impliedBy(bindings, driven, written, here)",
+				replacement: "const implied = bindings.filter(() => false)",
+				why: "A write's target the held rows drive, an UPDATE's FROM or a DELETE's USING, states the restriction to the held keys its equality implies: the nested loop's inner index scan reads the held keys' array again at each held row (sql/bind.ts written)."
 			}
 		]
 	})

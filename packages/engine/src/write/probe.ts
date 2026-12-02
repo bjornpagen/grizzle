@@ -332,7 +332,9 @@ export interface HeldKey {
  * `at`: each of `keys` equal to the held row's value, at its type, and, beside that equality, among the held rows' values of it
  * (`keyedAmong`), a fact the first implies, stated, so PostgreSQL reaches the stored rows by their key's index. A
  * write's UPDATE, DELETE and keyed joins of a stored relation reach it so; an index-led probe (`probeKey`) reaches one
- * row per driving row instead.
+ * row per driving row instead. Where the binding keeps the equality as the read's access, the read the inner of a nested
+ * loop over the held rows, it states the membership nowhere (sql/bind.ts impliedBy), which would read the array again at
+ * each held row.
  */
 export const joinedAtKey = (
 	w: WriteContext,
@@ -358,7 +360,9 @@ export const joinedAtKey = (
  * where it is a row's tid, its array read once, so PostgreSQL reaches the stored rows by it however many rows it
  * estimates the held CTE at, a never-analyzed carrier's ten pages among them, and never reads the relation whole, so
  * the statement's cost follows the rows it writes. Every restriction of a write's stored joins to its rows is this
- * one (`keyedAmong`, family/keyset.ts heldAmong and rowsAmong), stated beside the join's own equalities, which imply it.
+ * one (`keyedAmong`, family/keyset.ts heldAmong and rowsAmong), stated beside the join's own equalities, which imply it:
+ * the binding states none an equality it keeps to a row of the same CTE implies (sql/bind.ts impliedMembership), a
+ * probe's, a seek's or a driven write target's, each reaching its rows at the equality's value.
  */
 export const amongHeld = (
 	supply: NameSupply,

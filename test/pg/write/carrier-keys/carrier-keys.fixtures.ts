@@ -1,4 +1,4 @@
-/** What the property of carrier-keys.test.ts reads: its schema, its shapes and each shape's plans. */
+/** What the properties of carrier-keys.test.ts read: their schema, their shapes and each shape's plans. */
 
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { assert } from "@bjornpagen/testing/assert"
@@ -91,13 +91,21 @@ const sizes = [1, 4096] as const
 
 type Size = (typeof sizes)[number]
 
-/** A case: a shape, and the keys its write names. */
-export interface Sketch {
+/**
+ * The keys a case of the once-read property names (carrier-keys.test.ts
+ * aWriteStatementReadsTheArrayOfTheKeysItHoldsAtMostOnceAtEachPlanNode): enough that a node reading the held keys'
+ * array again at each held row reads it 256 times, each time its 256 keys, few enough that such a plan, quadratic in
+ * the keys, ends in seconds and its case fails at its assertion, never at its run's budget.
+ */
+export const onceKeys = 256
+
+/** A case: a shape, and the keys its write names, of those its property names. */
+export interface Sketch<Keys extends Size | typeof onceKeys = Size | typeof onceKeys> {
 	readonly shape: Shape
-	readonly keys: Size
+	readonly keys: Keys
 }
 
-export const sketchGen: Gen<Sketch> = (source) => ({
+export const sketchGen: Gen<Sketch<Size>> = (source) => ({
 	shape: source.draw(element(shapes)),
 	keys: source.draw(element(sizes))
 })
@@ -106,6 +114,19 @@ export type Situation = `${Shape} at ${Size}`
 
 export const situations: ReadonlyArray<Situation> = Arr.flatMap(shapes, (shape) =>
 	Arr.map(sizes, (keys): Situation => `${shape} at ${keys}`)
+)
+
+/** A case of the once-read property: a shape, its write naming `onceKeys` keys. */
+export const onceGen: Gen<Sketch<typeof onceKeys>> = (source) => ({
+	shape: source.draw(element(shapes)),
+	keys: onceKeys
+})
+
+export type OnceSituation = `${Shape} at ${typeof onceKeys}`
+
+export const onceSituations: ReadonlyArray<OnceSituation> = Arr.map(
+	shapes,
+	(shape): OnceSituation => `${shape} at ${onceKeys}`
 )
 
 /**
@@ -180,17 +201,39 @@ const keyed = (n: PlanNode): boolean =>
 			(b) => Option.isSome(b.indexCond)
 		))
 
-/** What a case's write planned: every scan of a stored relation of the box that reads no key, each named by its
- * statement, node and relation, and how many of its statements read a carrier (test/support/carrier-reads.ts). */
+/**
+ * A condition that reads the array of the keys a write holds, as PostgreSQL 19 prints it:
+ * `ANY ((InitPlan array_N).col1)`, the plan of the array sublink of write/probe.ts amongHeld, which reads nothing of its
+ * level, at whichever operator the key's type compares at; a SubPlan's alike, its array computed again at each
+ * evaluation.
+ */
+const heldArray = /ANY \(\((?:InitPlan|SubPlan) array_\d+\)/
+
+/** The conditions a plan node evaluates at each of its loops: its index condition, recheck, filter and join filter. */
+const conditionsOf = (n: PlanNode): ReadonlyArray<string> => [
+	...Option.toArray(n.indexCond),
+	...Option.toArray(n.recheckCond),
+	...Option.toArray(n.filter),
+	...(n.joinFilter.kind === "filter" ? [n.joinFilter.condition] : [])
+]
+
+/**
+ * What a case's write planned: every scan of a stored relation of the box that reads no key; every node run more than
+ * once whose own conditions read the held keys' array (`heldArray`), so it reads the array's every element again at each
+ * of its loops, a btree scan sorting and deduplicating it again at each rescan (nbtutils.c _bt_preprocess_array_keys);
+ * each named by its statement, node and relation; and how many of its statements read a carrier
+ * (test/support/carrier-reads.ts).
+ */
 interface Planned {
 	readonly unkeyed: ReadonlyArray<string>
+	readonly rescanned: ReadonlyArray<string>
 	readonly carriers: number
 }
 
 /**
  * A case's write on a fresh installation holding the stored state: its statements each run under EXPLAIN ANALYZE in its
- * place, its carriers filled as the call fills them (bench/write/support/writes.ts explainedChange), and every scan of
- * a box relation that reads no key.
+ * place, its carriers filled as the call fills them (bench/write/support/writes.ts explainedChange), every scan of a box
+ * relation that reads no key, and every node that reads the held keys' array at more than one loop.
  */
 export const plannedOf = (sketch: Sketch) =>
 	Effect.scoped(
@@ -229,8 +272,20 @@ export const plannedOf = (sketch: Sketch) =>
 					})
 				)
 			)
+			const rescanned = Arr.flatMap(plans, (p, i) =>
+				Arr.flatMap([...planNodes(p.plan)], (n) =>
+					n.actualLoops > 1 && Arr.some(conditionsOf(n), (cond) => heldArray.test(cond))
+						? [
+								`statement ${i}: ${n.nodeType}${Option.match(n.relation, {
+									onNone: () => "",
+									onSome: (table) => ` of ${names.get(table) ?? table}`
+								})} at ${n.actualLoops} loops`
+							]
+						: []
+				)
+			)
 			const written = yield* observedChange(db, writeOf(s, sketch), attemptLabel, { kind: "none" })
 			const carriers = Arr.filter(written.statements, (st) => carrierReads(st.ast).size > 0).length
-			return { unkeyed, carriers } satisfies Planned
+			return { unkeyed, rescanned, carriers } satisfies Planned
 		})
 	)
