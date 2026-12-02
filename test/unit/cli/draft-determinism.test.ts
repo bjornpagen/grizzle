@@ -2,8 +2,9 @@
  * A draft is a function of its source and its committed chain: `grizzle generate` run on one source twice, from
  * nothing, in two projects at two absolute paths, by two processes each run from another directory (the project, the
  * workspace above it, or the checkout's root naming the configuration by its absolute path), its configuration file
- * under one name or another, in another time zone and
- * another locale (TZ, LANG and LC_ALL), one after the other, writes one tree byte for byte, folder names included; and so
+ * under one name in both, the CLI tests' own or another (a served module imports the configuration's type by it, an
+ * input of the draft), in another time zone and another locale (TZ, LANG and LC_ALL), one after the other, writes one
+ * tree byte for byte, folder names included; and so
  * does a second folder drafted on the committed chain, a draft of the source's next version or a custom folder, the
  * chain's one folder named as drafted or renamed to a second a clock once wrote, as a chain the command line named by
  * its clock before holds it. One project's migrations directory may hold a hidden directory with a snapshot.json, which

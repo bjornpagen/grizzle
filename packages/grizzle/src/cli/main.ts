@@ -28,7 +28,10 @@ const unloaded =
 		cliError(new ConfigUnloaded({ file, thrown: thrownOf(cause) }))
 
 /**
- * The configuration file at `file`, the absolute path the command line names, imported once.
+ * The configuration file at `file`, the absolute path the command line names, imported once, and named by the file
+ * Node's resolver names it: its real path, every symbolic link resolved, as the runtime names every module its import
+ * loads, so its directory is the project root every path from it is read against (core/loc.ts projectPath), and no read
+ * of the file system resolves it but the loader's own.
  *
  * It lies outside grizzle's sources, so the command line imports it by one fixed specifier, `grizzle:config`, which a module
  * resolve hook maps to its file: every import in src/ keeps a literal specifier, the dependency audit's condition for
@@ -52,12 +55,17 @@ export const configAt = (
 		}
 		const url = (yield* Effect.mapError(path.toFileUrl(file), unloaded(file))).href
 		const closure: Array<string> = []
+		let resolved = url
 		yield* Effect.sync(() =>
 			registerHooks({
-				resolve: (specifier, context, nextResolve) =>
-					specifier === "grizzle:config" && context.parentURL === import.meta.url
-						? { url, shortCircuit: true }
-						: nextResolve(specifier, context),
+				resolve: (specifier, context, nextResolve) => {
+					if (specifier !== "grizzle:config" || context.parentURL !== import.meta.url) {
+						return nextResolve(specifier, context)
+					}
+					const real = nextResolve(url, context)
+					resolved = real.url
+					return real
+				},
 				load: (loadedUrl, context, nextLoad) => {
 					if (Str.startsWith("file:")(loadedUrl)) {
 						closure.push(fileURLToPath(loadedUrl))
@@ -73,7 +81,11 @@ export const configAt = (
 		if (typeof module !== "object" || module === null || !("default" in module)) {
 			return yield* cliError(new ExportRefused({ file, fault: "missing" }))
 		}
-		const loaded: ConfigFile = { file, value: module.default, closure: () => closure }
+		const loaded: ConfigFile = {
+			file: fileURLToPath(resolved),
+			value: module.default,
+			closure: () => closure
+		}
 		return loaded
 	})
 

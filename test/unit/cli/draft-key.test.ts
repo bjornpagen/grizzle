@@ -6,7 +6,7 @@
  *   word for word as the roster states it, wrapped, and as many numbered inputs as the roster has members.
  * - **Twin projects give one key, and generate reads the roster alone:** one source at two paths, `grizzle draft-key`
  *   run in each by a process of its own, in two time zones and two locales, from two directories, its configuration
- *   file under one name or another, prints one key; and a real `grizzle generate` in the first, under a read trace
+ *   file under one name in both, the CLI tests' own or another, prints one key; and a real `grizzle generate` in the first, under a read trace
  *   (test/support/read-trace-probe.ts), loads no module, reads no path, reads no variable and reads no clock outside the
  *   roster: every module grizzle's, a package's or the configuration's own, every read the configuration file, a
  *   visible entry of the migrations directory or a path at or under the process's own staging entry of one, every
@@ -14,9 +14,10 @@
  *   own, by Node's own code, and no clock at all.
  * - **One input changed, the key moves; anything else, it stays:** a project's tree, its configuration's two modules,
  *   its lockfile, its migrations directory and a checkout of grizzle's packages, keyed as made, as a twin at another
- *   path, which keys alike, and with one change: a flag, a closure module's bytes, the lockfile's, a visible migrations
- *   entry's, a file of grizzle's packages' or Node's version, each of which moves the key, or a hidden entry, a file
- *   beside the configuration or a file beside grizzle's sources, none of which does.
+ *   path, which keys alike, and with one change: a flag, a closure module's bytes or the configuration file's name,
+ *   the lockfile's bytes, a visible migrations entry's, a file of grizzle's packages' or Node's version, each of which
+ *   moves the key, or a hidden entry, a file beside the configuration or a file beside grizzle's sources, none of which
+ *   does.
  *
  * Oracle: the roster's own statement of its members and their texts (specification); the trace's reads against the
  * roster's own predicates of what each member names (draft-inputs.ts isGrizzleFile, isPackageFile, isVisibleUnder,
@@ -118,6 +119,13 @@ export const twinProjectsOfOneSourceGiveOneKeyAndARealGenerateTracedInOneReadsNo
 				replacement:
 					'\t\t\t\tconst text = [...loginText(schema, entry, kind), process.env["TZ"] ?? ""]\n',
 				why: "generate reads TZ into a served file, a variable no key names."
+			},
+			{
+				file: "packages/grizzle/src/cli/run.ts",
+				original: "\tconst file = path.resolve(cwd, line.config)\n",
+				replacement:
+					"\tconst file = yield* Effect.orElseSucceed((yield* FileSystem.FileSystem).realPath(path.resolve(cwd, line.config)), () => path.resolve(cwd, line.config))\n",
+				why: "The configuration file's real path resolved by grizzle again, beside the loader's: a status read of every directory above the project, none of which the roster names."
 			}
 		]
 	})
@@ -145,6 +153,13 @@ export const oneInputOfTheRosterChangedMovesTheKeyAndAChangeOfNothingTheRosterNa
 				replacement:
 					'\t\tfor (const input of Arr.filter(draftInputOrder, (i) => i !== "lockfile")) {',
 				why: "The key omits a member of the roster, the lockfile: a lockfile changed leaves the key."
+			},
+			{
+				file: "packages/grizzle/src/cli/draft-inputs.ts",
+				original:
+					'\t\t\t\t\t{ label: "configuration file name", bytes: text(path.basename(context.config)) },\n',
+				replacement: "",
+				why: "The key omits the configuration file's name, which each served module imports the configuration's type by: a configuration file renamed drafts another served module under the same key."
 			}
 		]
 	})

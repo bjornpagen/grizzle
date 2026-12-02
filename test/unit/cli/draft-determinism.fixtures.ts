@@ -12,9 +12,9 @@ import {
 	otherConfigName,
 	type Project,
 	projectOf,
-	type RunEnv,
 	type RunFeature,
 	runNotes,
+	type RunPair,
 	runPairGen
 } from "#test/support/bin-runs.ts"
 import { digitsOf, millisOf, type Second, secondAt, secondGen } from "#test/support/calendar.ts"
@@ -42,13 +42,13 @@ type Committed =
 type SecondFolder = "drafted" | "custom"
 
 /**
- * A case: two runs' processes, each in a time zone and a locale of its own and a project at a path of its own, which
- * draft the shop from nothing and then a second folder on the committed chain; the first folder named by `--name` or
+ * A case: two runs' processes, each in a time zone and a locale of its own and a project at a path of its own, their
+ * configuration file of one name, which draft the shop from nothing and then a second folder on the committed chain; the first folder named by `--name` or
  * after its change, the chain's one folder renamed to a second a clock once wrote, or not, and the second project's
  * migrations directory holding a hidden directory with a snapshot.json beside the schema's, or not.
  */
 interface Drafting {
-	readonly runs: readonly [RunEnv, RunEnv]
+	readonly pair: RunPair
 	readonly named: boolean
 	readonly committed: Committed
 	readonly second: SecondFolder
@@ -61,7 +61,7 @@ const clockSecondGen: Gen<Second> = map(secondGen, (s) =>
 )
 
 const draftingGen: Gen<Drafting> = (source) => ({
-	runs: source.draw(runPairGen),
+	pair: source.draw(runPairGen),
 	named: source.draw(boolean),
 	committed: source.draw(
 		weighted<Committed>([
@@ -75,7 +75,7 @@ const draftingGen: Gen<Drafting> = (source) => ({
 
 /** A drafting whose first run runs from `cwd`. */
 const fromCwd = (cwd: Cwd): Gen<Drafting> =>
-	map(draftingGen, (d) => ({ ...d, runs: firstFrom(d.runs, cwd) }))
+	map(draftingGen, (d) => ({ ...d, pair: { ...d.pair, runs: firstFrom(d.pair.runs, cwd) } }))
 
 /**
  * Two runs drafting one source, each drawn on its own (draftingGen), or, for a witness while a situation is pending, a
@@ -104,7 +104,10 @@ export const draftingSpace = aimed(draftingGen, [
 		"a project nested in a path with a space",
 		map(draftingGen, (d) => ({
 			...d,
-			runs: [{ ...d.runs[0], nesting: ["with space"] }, d.runs[1]] as const
+			pair: {
+				...d.pair,
+				runs: [{ ...d.pair.runs[0], nesting: ["with space"] }, d.pair.runs[1]] as const
+			}
 		}))
 	],
 	["a hidden directory with a snapshot.json", map(draftingGen, (d) => ({ ...d, hidden: true }))],
@@ -112,7 +115,7 @@ export const draftingSpace = aimed(draftingGen, [
 		"a configuration file of another name",
 		map(draftingGen, (d) => ({
 			...d,
-			runs: [{ ...d.runs[0], config: otherConfigName }, d.runs[1]] as const
+			pair: { ...d.pair, config: otherConfigName }
 		}))
 	]
 ])
@@ -147,7 +150,7 @@ const draftNotes = (d: Drafting): ReadonlyArray<DraftFeature> => [
 		: "a second folder after a clock's second",
 	d.second === "custom" ? "a custom second folder" : "a drafted second folder",
 	...(d.hidden ? (["a hidden directory with a snapshot.json"] as const) : []),
-	...runNotes(d.runs)
+	...runNotes(d.pair)
 ]
 
 /**
@@ -168,8 +171,8 @@ const configured = (p: Project, version: 1 | 2) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		yield* writeConfig(p.dir, specAt(version))
-		if (p.env.config !== configName) {
-			yield* fs.rename(`${p.dir}/${configName}`, `${p.dir}/${p.env.config}`)
+		if (p.config !== configName) {
+			yield* fs.rename(`${p.dir}/${configName}`, `${p.dir}/${p.config}`)
 		}
 	})
 
@@ -228,9 +231,9 @@ export const draftTwice = (checkout: string, d: Drafting, c: Case<DraftFeature>)
 		Effect.gen(function* () {
 			c.noteAll(draftNotes(d))
 			const fs = yield* FileSystem.FileSystem
-			const [envA, envB] = d.runs
-			const a = yield* projectOf(envA)
-			const b = yield* projectOf(envB)
+			const [envA, envB] = d.pair.runs
+			const a = yield* projectOf(envA, d.pair.config)
+			const b = yield* projectOf(envB, d.pair.config)
 			for (const p of [a, b]) {
 				yield* configured(p, 1)
 			}

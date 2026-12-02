@@ -1,7 +1,9 @@
 /**
  * Runs of the real `grizzle` bin from projects of their own, each in a process of its own: its time zone and locale,
- * where its project lies, where it runs from and what its configuration file is named, drawn two by two, each pair
- * apart in every one of these (test/unit/cli/draft-determinism.test.ts, test/unit/cli/draft-key.test.ts).
+ * where its project lies and where it runs from, drawn two by two, each pair apart in every one of these, and the name
+ * of the configuration file both projects hold, one name for the pair: a served module imports the configuration's type
+ * by it, so it is a draft's input (cli/draft-inputs.ts configuration), which two runs of one source share
+ * (test/unit/cli/draft-determinism.test.ts, test/unit/cli/draft-key.test.ts).
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
@@ -39,23 +41,31 @@ const locales = [
 /** The names a project's configuration file goes by: the one the CLI tests write, or another. */
 const configFiles = [configName, "db.config.ts"] as const
 
+/** A name a project's configuration file goes by. */
+export type ConfigFileName = (typeof configFiles)[number]
+
 /** The segments a project nests under its workspace by: none, or a name, one with a space among them. */
 const segments = ["p", "nested-project", "with space"] as const
 
 /** Where a run's bin runs from: the project, the workspace above it, or the checkout's root, naming the file by its path. */
 export type Cwd = "the project" | "the workspace" | "the checkout"
 
-/** One run's process: its time zone, its locale, how deep its project lies, where it runs from and its file's name. */
+/** One run's process: its time zone, its locale, how deep its project lies and where it runs from. */
 export interface RunEnv {
 	readonly zone: (typeof zones)[number]
 	readonly locale: (typeof locales)[number]
 	readonly nesting: ReadonlyArray<(typeof segments)[number]>
 	readonly cwd: Cwd
-	readonly config: (typeof configFiles)[number]
 }
 
-/** The configuration file name a run's env gives other than the CLI tests' own. */
-export const otherConfigName: RunEnv["config"] = "db.config.ts"
+/** Two runs' processes, and the name of the configuration file both their projects hold. */
+export interface RunPair {
+	readonly runs: readonly [RunEnv, RunEnv]
+	readonly config: ConfigFileName
+}
+
+/** The configuration file name a pair gives other than the CLI tests' own. */
+export const otherConfigName: ConfigFileName = "db.config.ts"
 
 /** Two distinct elements of `values`, in a drawn order. */
 const twoOf =
@@ -78,8 +88,11 @@ const nestingGen: Gen<ReadonlyArray<(typeof segments)[number]>> = array(element(
 /** The directories a run runs from. */
 const cwds: Arr.NonEmptyReadonlyArray<Cwd> = ["the project", "the workspace", "the checkout"]
 
-/** Two runs' processes, apart in their time zones, their locales and where they run from, each nested on its own. */
-export const runPairGen: Gen<readonly [RunEnv, RunEnv]> = (source) => {
+/**
+ * Two runs' processes, apart in their time zones, their locales and where they run from, each nested on its own, and
+ * their configuration file's one name.
+ */
+export const runPairGen: Gen<RunPair> = (source) => {
 	const [zoneA, zoneB] = source.draw(twoOf(zones))
 	const [localeA, localeB] = source.draw(twoOf(locales))
 	const [cwdA, cwdB] = source.draw(twoOf(cwds))
@@ -87,10 +100,12 @@ export const runPairGen: Gen<readonly [RunEnv, RunEnv]> = (source) => {
 		zone,
 		locale,
 		nesting: source.draw(nestingGen),
-		cwd,
-		config: source.draw(element(configFiles))
+		cwd
 	})
-	return [env(zoneA, localeA, cwdA), env(zoneB, localeB, cwdB)] as const
+	return {
+		runs: [env(zoneA, localeA, cwdA), env(zoneB, localeB, cwdB)] as const,
+		config: source.draw(element(configFiles))
+	}
 }
 
 /** `runs` with the first run from `cwd`, the second taking the first's where it ran from there too. */
@@ -107,36 +122,41 @@ export type RunFeature =
 	| "a project nested in a path with a space"
 	| "a configuration file of another name"
 
-export const runNotes = (runs: ReadonlyArray<RunEnv>): ReadonlyArray<RunFeature> => [
-	...Arr.map(runs, (r): RunFeature => `run from ${r.cwd}` as const),
-	...(Arr.some(runs, (r) => Arr.contains(r.nesting, "with space"))
+export const runNotes = (pair: RunPair): ReadonlyArray<RunFeature> => [
+	...Arr.map(pair.runs, (r): RunFeature => `run from ${r.cwd}` as const),
+	...(Arr.some(pair.runs, (r) => Arr.contains(r.nesting, "with space"))
 		? (["a project nested in a path with a space"] as const)
 		: []),
-	...(Arr.some(runs, (r) => r.config !== configName)
-		? (["a configuration file of another name"] as const)
-		: [])
+	...(pair.config === configName ? [] : (["a configuration file of another name"] as const))
 ]
 
-/** A run's project: a directory of its own, at its nesting under a workspace of its own inside the checkout. */
+/**
+ * A run's project: a directory of its own, at its nesting under a workspace of its own inside the checkout, and its
+ * configuration file's name.
+ */
 export interface Project {
 	readonly env: RunEnv
+	readonly config: ConfigFileName
 	readonly workspace: string
 	readonly dir: string
 }
 
-/** A project for `env`: a scratch workspace inside the checkout, removed when the case ends, and its nesting under it. */
-export const projectOf = (env: RunEnv) =>
+/**
+ * A project for `env` holding its configuration file under `config`: a scratch workspace inside the checkout, removed
+ * when the case ends, and its nesting under it.
+ */
+export const projectOf = (env: RunEnv, config: ConfigFileName) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const ws = yield* workspace("draftdet")
 		const dir = Arr.join([ws, ...env.nesting], "/")
 		yield* fs.makeDirectory(dir, { recursive: true })
-		const project: Project = { env, workspace: ws, dir }
+		const project: Project = { env, config, workspace: ws, dir }
 		return project
 	})
 
 /** A project's configuration file, absolute. */
-export const configFileOf = (p: Project): string => `${p.dir}/${p.env.config}`
+export const configFileOf = (p: Project): string => `${p.dir}/${p.config}`
 
 /**
  * The bin of the checkout at `checkout` run as `command` over `argv` for `p`'s project, Node importing `imports` before
@@ -155,7 +175,7 @@ export const binIn = (
 		const relative = Str.slice(p.workspace.length + 1)(configFileOf(p))
 		const [dir, config] =
 			p.env.cwd === "the project"
-				? [p.dir, p.env.config]
+				? [p.dir, p.config]
 				: p.env.cwd === "the workspace"
 					? [p.workspace, relative]
 					: [checkout, configFileOf(p)]

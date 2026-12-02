@@ -31,8 +31,8 @@ import {
 	otherConfigName,
 	type Project,
 	projectOf,
-	type RunEnv,
 	type RunFeature,
+	type RunPair,
 	runNotes,
 	runPairGen
 } from "#test/support/bin-runs.ts"
@@ -107,29 +107,38 @@ const writeProject = (dir: string, config: string, version: 1 | 2) =>
 		yield* fs.writeFileString(`${dir}/${config}`, configText)
 	})
 
-/** A case of the twin runs: two projects' processes, apart in every way a run can be. */
-export interface Twins {
-	readonly runs: readonly [RunEnv, RunEnv]
-}
+/**
+ * A case of the twin runs: two projects' processes, apart in every way a run can be, their configuration file of one
+ * name, an input of the draft.
+ */
+export type Twins = RunPair
 
-const twinsGen: Gen<Twins> = map(runPairGen, (runs) => ({ runs }))
+const twinsGen: Gen<Twins> = runPairGen
 
 /** Twins, or, for a witness while a situation is pending, twins aimed at it. */
 export const twinsSpace = aimed(twinsGen, [
-	["run from the project", map(twinsGen, (t) => ({ runs: firstFrom(t.runs, "the project") }))],
-	["run from the workspace", map(twinsGen, (t) => ({ runs: firstFrom(t.runs, "the workspace") }))],
-	["run from the checkout", map(twinsGen, (t) => ({ runs: firstFrom(t.runs, "the checkout") }))],
+	[
+		"run from the project",
+		map(twinsGen, (t) => ({ ...t, runs: firstFrom(t.runs, "the project") }))
+	],
+	[
+		"run from the workspace",
+		map(twinsGen, (t) => ({ ...t, runs: firstFrom(t.runs, "the workspace") }))
+	],
+	[
+		"run from the checkout",
+		map(twinsGen, (t) => ({ ...t, runs: firstFrom(t.runs, "the checkout") }))
+	],
 	[
 		"a project nested in a path with a space",
 		map(twinsGen, (t) => ({
+			...t,
 			runs: [{ ...t.runs[0], nesting: ["with space"] }, t.runs[1]] as const
 		}))
 	],
 	[
 		"a configuration file of another name",
-		map(twinsGen, (t) => ({
-			runs: [{ ...t.runs[0], config: otherConfigName }, t.runs[1]] as const
-		}))
+		map(twinsGen, (t) => ({ ...t, config: otherConfigName }))
 	]
 ])
 
@@ -194,12 +203,12 @@ const outsideRoster = (trace: ReadTrace, p: Project, checkout: string): Readonly
 export const twinKeysAndTrace = (checkout: string, t: Twins, c: Case<RunFeature>) =>
 	Effect.scoped(
 		Effect.gen(function* () {
-			c.noteAll(runNotes(t.runs))
+			c.noteAll(runNotes(t))
 			const [envA, envB] = t.runs
-			const a = yield* projectOf(envA)
-			const b = yield* projectOf(envB)
-			yield* writeProject(a.dir, a.env.config, 1)
-			yield* writeProject(b.dir, b.env.config, 1)
+			const a = yield* projectOf(envA, t.config)
+			const b = yield* projectOf(envB, t.config)
+			yield* writeProject(a.dir, a.config, 1)
+			yield* writeProject(b.dir, b.config, 1)
 			const keyA = yield* binIn(checkout, a, "draft-key", [], [], {})
 			const keyB = yield* binIn(checkout, b, "draft-key", [], [], {})
 			assert.equal(keyB.stdout, keyA.stdout, "twin projects' keys")
@@ -307,11 +316,21 @@ const changedTree = (context: DraftContext, d: Changed) =>
 						}
 					}
 				} satisfies DraftContext
-			case "configuration":
+			case "configuration": {
+				if (d.which === 3) {
+					const renamed = `${project}/${otherConfigName}`
+					yield* fs.rename(context.config, renamed)
+					return {
+						...context,
+						config: renamed,
+						closure: [renamed, ...Arr.drop(context.closure, 1)]
+					} satisfies DraftContext
+				}
 				yield* append(
 					defined(context.closure[d.which % context.closure.length], "a closure module")
 				)
 				return context
+			}
 			case "lockfile":
 				yield* append(`${project}/${lockfileName}`)
 				return context

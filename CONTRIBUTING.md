@@ -273,8 +273,9 @@ holds this section to, member by member:
   and digests by one code:
   1. the command line's flags: `--name`, `--custom`, `--schema`, and each `--rename`, `--drop` and `--writes` in
      order, as generate reads them, never the configuration file's path or `--phases`, which writes to stderr alone;
-  2. the configuration: the configuration file's bytes, and every module its import loads but grizzle's and a
-     package's, each by its path from the configuration file's directory and its bytes;
+  2. the configuration: the configuration file's name, by which each served module imports its type, and its bytes,
+     and every module its import loads but grizzle's and a package's, each by its path from the configuration file's
+     directory and its bytes;
   3. the lockfile: the `pnpm-lock.yaml` nearest above the configuration file, by its bytes, which names every package
      a module loads through `node_modules`, grizzle's dependencies among them;
   4. the committed migrations directory: every visible entry of the directory the configuration's `migrations` names,

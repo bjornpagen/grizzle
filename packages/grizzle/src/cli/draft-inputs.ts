@@ -220,7 +220,7 @@ export const draftInputs = {
 	},
 	configuration: {
 		documented:
-			"the configuration: the configuration file's bytes, and every module its import loads but grizzle's and a package's, each by its path from the configuration file's directory and its bytes",
+			"the configuration: the configuration file's name, by which each served module imports its type, and its bytes, and every module its import loads but grizzle's and a package's, each by its path from the configuration file's directory and its bytes",
 		gather: (context) =>
 			Effect.gen(function* () {
 				const fs = yield* FileSystem.FileSystem
@@ -234,6 +234,7 @@ export const draftInputs = {
 					Effect.map(fs.readFile(m), (bytes) => ({ label: moduleLabel(directory, m), bytes }))
 				)
 				return [
+					{ label: "configuration file name", bytes: text(path.basename(context.config)) },
 					{ label: "configuration file", bytes: yield* fs.readFile(context.config) },
 					...modules
 				]

@@ -181,11 +181,10 @@ const program = Effect.fn("program")(function* (
 })
 
 /**
- * The command a command line runs, over the configuration file it names, its phases reported to `phases`: the file by
- * its real path, every symbolic link resolved, as the runtime names the modules its import loads, so its directory, the
- * project root, is the one every path from it is read against (core/loc.ts projectPath): a module of its closure in a
- * draft's key, and the call site the shell shows beside a builder's refusal. A file that does not exist keeps the path
- * the command line names, which the load refuses.
+ * The command a command line runs, over the configuration file it names, its phases reported to `phases`: the file as
+ * `load` names it (ConfigFile `file`), by its real path, every symbolic link resolved, as the runtime names the modules
+ * its import loads, so its directory, the project root, is the one every path from it is read against (core/loc.ts
+ * projectPath): a module of its closure in a draft's key, and the call site the shell shows beside a builder's refusal.
  */
 const commandRan = Effect.fn("commandRan")(function* (
 	line: Extract<CommandLine, { readonly kind: "run" }>,
@@ -194,10 +193,8 @@ const commandRan = Effect.fn("commandRan")(function* (
 	load: ConfigLoader,
 	phases: Phases
 ): Effect.fn.Return<Ran, CliError | CommandRefused, FileSystem.FileSystem | Path.Path> {
-	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
-	const named = path.resolve(cwd, line.config)
-	const file = yield* Effect.orElseSucceed(fs.realPath(named), () => named)
+	const file = path.resolve(cwd, line.config)
 	const { loaded, config } = yield* phasedEffect(
 		phases,
 		{ name: "config", of: [] },
