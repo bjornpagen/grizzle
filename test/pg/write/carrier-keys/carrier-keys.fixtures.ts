@@ -1,5 +1,6 @@
 /** What the properties of carrier-keys.test.ts read: their schema, their shapes and each shape's plans. */
 
+import { regex } from "arkregex"
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
@@ -207,7 +208,7 @@ const keyed = (n: PlanNode): boolean =>
  * level, at whichever operator the key's type compares at; a SubPlan's alike, its array computed again at each
  * evaluation.
  */
-const heldArray = /ANY \(\((?:InitPlan|SubPlan) array_\d+\)/
+const heldArray = regex("ANY \\(\\((?:InitPlan|SubPlan) array_\\d+\\)")
 
 /** The conditions a plan node evaluates at each of its loops: its index condition, recheck, filter and join filter. */
 const conditionsOf = (n: PlanNode): ReadonlyArray<string> => [
