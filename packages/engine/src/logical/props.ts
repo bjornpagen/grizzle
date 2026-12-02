@@ -132,7 +132,6 @@ import {
 	reaches,
 	type Row,
 	type Rows,
-	rowsAmong,
 	rowsOf,
 	stepsOf
 } from "#compiler/logical/closure.ts"
@@ -2132,49 +2131,39 @@ const keysOf = (
 		return out
 	}
 	/** Each dependency's determinants and targets by their classes' representatives, its targets in its order. */
-	const exchange = steps.stated.rows.map((row) => {
-		const to = represented(row.to)
-		return {
-			row,
-			from: imageOf(attributes, row.from, representativeAt),
-			to,
-			toBits: bitsAt(attributes, to)
-		}
-	})
+	const exchange = steps.stated.rows.map((row) => ({
+		row,
+		from: imageOf(attributes, row.from, representativeAt),
+		to: represented(row.to)
+	}))
 	/** The keys of rows of several heading groups: each kept input's key minimized and exchanged, one proof each. */
 	const withinKeys = (): ReadonlyArray<KeyProof> =>
 		minimalKeys(
 			representatives,
 			rest.inner.map((k) => bitsAt(attributes, represented(positionsOf(attributes, k.key)))),
 			(cs) => reachOf(intersect(cs, heading)),
-			exchange.map((e) => ({ from: e.from, to: e.toBits }))
+			exchange.map((e) => ({ from: e.from, to: bitsAt(attributes, e.to) }))
 		).map(({ key, witness }) => proofOf(attributeNames(attributes, key), witness))
-	/** The one proof of the minimal keys of rows of one heading group, over its independent factors. */
+	/**
+	 * The one proof of the minimal keys of rows of one heading group, over its independent factors: read over the node's
+	 * table as it stands (liveTable), whose every attribute the heading determines and every dependency the heading's
+	 * closure fires, so the search reads every representative and hidden attribute, each dependency with its targets but
+	 * its own determinants, and each closure the table itself, never the heading closed again to find them.
+	 */
 	const productKey = (): KeyProof => {
-		const reachable = coverOf(steps, heading).reached
-		const stated = exchange.flatMap((e) =>
-			subsetOf(e.row.from, reachable)
-				? [
-						{
-							row: e.row,
-							from: e.from,
-							to: e.to.filter((c) => holdsAt(reachable, c) && !holdsAt(e.from, c))
-						}
-					]
-				: []
-		)
+		const stated = exchange.map((e) => ({
+			row: e.row,
+			from: e.from,
+			to: e.to.filter((c) => !holdsAt(e.from, c))
+		}))
 		const search = independentFactors(
 			scratch.factors,
-			union(representatives, intersect(reachable, bitsOf(attributes, attributes.hidden))),
+			union(representatives, bitsOf(attributes, attributes.hidden)),
 			stated
-		)
-		const deps = rowsAmong(
-			steps.stated,
-			stated.map((x) => x.row)
 		)
 		/** What `cs` determine with the key columns `given` of the factors before theirs. */
 		const closes = (cs: Bits, given: Bits): Closure<never> =>
-			closure(deps, union(cs, given), namesNothing)
+			closure(steps.stated, union(cs, given), namesNothing)
 		/**
 		 * The classes of a factor's delivered columns `delivered` that determine one another given the key columns
 		 * `before` of the factors before it, each in heading order, of two columns or more: p and q are one class when
@@ -2223,19 +2212,27 @@ const keysOf = (
 			)
 		}
 		/**
-		 * The minimal keys among `among`, columns of a factor, given `before`: its keys over those columns, the first its key in
-		 * the proof's key.
+		 * Each factor's dependencies determining one of its columns, in table order, each with its targets in the factor:
+		 * every dependency's targets read once, each told its factor by the factor holding it, so the factors' key
+		 * searches together read the table once, where each read every dependency again.
 		 */
-		const keysAmong = (among: Bits, factor: Bits, before: Bits): ReadonlyArray<Bits> =>
-			minimalKeys(
+		const targeting = factorTargets(attributes, search.factors, stated)
+		/**
+		 * The minimal keys among `among`, columns of the `i`th factor, given `before`: its keys over those columns, the first
+		 * its key in the proof's key.
+		 */
+		const keysAmong = (among: Bits, i: number, before: Bits): ReadonlyArray<Bits> => {
+			const factor = defined(search.factors[i], "a factor of the search")
+			return minimalKeys(
 				among,
 				[among],
 				(cs) => (search.covers(union(cs, before), factor) ? true : undefined),
-				stated.flatMap((x) => {
-					const to = x.to.filter((c) => holdsAt(factor, c))
-					return to.length === 0 ? [] : [{ from: x.from, to: bitsAt(attributes, to) }]
-				})
+				defined(targeting[i], "a factor's dependencies").map((x) => ({
+					from: x.from,
+					to: bitsAt(attributes, x.to)
+				}))
 			).map((k) => k.key)
+		}
 		const chosen = noBits(attributes)
 		const found: Array<KeyFactor> = []
 		/** A factor's keys `keys` among its columns, given `before`: the first chosen, the others its alternatives. */
@@ -2259,8 +2256,13 @@ const keysOf = (
 				)
 			}
 		}
-		for (const factor of search.factors) {
-			const before = copyBits(chosen)
+		for (const [i, factor] of search.factors.entries()) {
+			/**
+			 * The key columns of the factors before it, which its closures start from beside its own columns; none for a
+			 * factor leaning on no other set (FactorSearch alone), which they determine nothing of, so each factor's closures
+			 * read what it leans on, never every factor before it.
+			 */
+			const before = search.alone[i] === true ? noBits(attributes) : copyBits(chosen)
 			const delivered = intersect(factor, heading)
 			const remaining = copyBits(delivered)
 			const given = copyBits(before)
@@ -2283,7 +2285,7 @@ const keysOf = (
 					addTo(given, members[0])
 				}
 			}
-			choose(keysAmong(remaining, factor, given), remaining, factor, given)
+			choose(keysAmong(remaining, i, given), remaining, factor, given)
 		}
 		const key = attributeNames(attributes, intersect(chosen, heading))
 		return rowsKey(
@@ -2356,6 +2358,49 @@ const rowKeys = (
 }
 
 /**
+ * Each of `factors`' dependencies among `stated` determining one of its positions, in `stated`'s order, each with its
+ * targets in the factor in the dependency's order: each target told its factor by the factor holding it, so each
+ * dependency's targets are read once whatever the factors.
+ */
+const factorTargets = (
+	attributes: Attributes,
+	factors: ReadonlyArray<Bits>,
+	stated: ReadonlyArray<{ readonly from: Bits; readonly to: ReadonlyArray<number> }>
+): ReadonlyArray<ReadonlyArray<{ readonly from: Bits; readonly to: ReadonlyArray<number> }>> => {
+	/** Each position's factor, plus one: none for a position of no factor. */
+	const factorAt = new Int32Array(attributes.names.length)
+	for (const [i, factor] of factors.entries()) {
+		for (const p of positions(factor)) {
+			factorAt[p] = i + 1
+		}
+	}
+	const out = factors.map((): Array<{ readonly from: Bits; readonly to: Array<number> }> => [])
+	/** Each factor's entry for the dependency read, by the dependency it was made for, plus one. */
+	const madeFor = new Int32Array(factors.length)
+	const open: Array<{ readonly from: Bits; readonly to: Array<number> } | undefined> = []
+	for (const [d, x] of stated.entries()) {
+		for (const c of x.to) {
+			const f = (factorAt[c] ?? 0) - 1
+			if (f < 0) {
+				continue
+			}
+			if (madeFor[f] === d + 1) {
+				defined(open[f], "the dependency's entry of the factor").to.push(c)
+			} else {
+				madeFor[f] = d + 1
+				const entry = { from: x.from, to: [c] }
+				open[f] = entry
+				defined(out[f], "a factor's dependencies").push(entry)
+			}
+		}
+	}
+	return out
+}
+
+/** The dependencies reading an attribute none reads. */
+const noReaders: ReadonlyArray<number> = Object.freeze([])
+
+/**
  * The table a node's properties are worked out over (finish): its heading's columns, then each of its hidden attributes
  * a dependency its heading determines reads, and the first of those none reads that such dependencies reach, one for
  * each set of them reaching one; and each dependency its heading determines, in the node's order.
@@ -2387,21 +2432,34 @@ const liveTable = (
 	attributes: Attributes,
 	dependencies: ReadonlyArray<Dependency>
 ): { readonly attributes: Attributes; readonly dependencies: ReadonlyArray<Dependency> } => {
+	if (attributes.hidden.length === 0) {
+		/** Every attribute is a column of the heading, so the heading determines every dependency and leaves none out. */
+		return { attributes, dependencies }
+	}
 	const size = attributes.names.length
 	const at = (c: string): number =>
 		defined(attributes.at.get(c), "a dependency's determinant is an attribute of its node")
-	/** Each attribute's dependencies reading it, by index, and each dependency's determinants not yet reached. */
-	const readers: Array<Array<number>> = Array.from({ length: size }, () => [])
+	/**
+	 * Each attribute's dependencies reading it, by index, and each dependency's determinants not yet reached, each
+	 * counted once: an attribute marked with the dependency it was last counted for, plus one.
+	 */
+	const readers: Array<Array<number> | undefined> = []
 	const missing = new Int32Array(dependencies.length)
+	const counted = new Int32Array(size)
 	const reached = new Uint8Array(size)
 	const due: Array<number> = []
 	dependencies.forEach((d, i) => {
-		const from = new Set(d.from)
-		missing[i] = from.size
-		for (const c of from) {
-			defined(readers[at(c)], "an attribute's readers").push(i)
+		let count = 0
+		for (const c of d.from) {
+			const p = at(c)
+			if (counted[p] !== i + 1) {
+				counted[p] = i + 1
+				count += 1
+				;(readers[p] ??= []).push(i)
+			}
 		}
-		if (from.size === 0) {
+		missing[i] = count
+		if (count === 0) {
 			due.push(i)
 		}
 	})
@@ -2429,7 +2487,7 @@ const liveTable = (
 		}
 		const p = defined(queue[next], "an attribute reached")
 		next += 1
-		for (const r of defined(readers[p], "the dependencies reading an attribute")) {
+		for (const r of readers[p] ?? noReaders) {
 			const left = (missing[r] ?? 0) - 1
 			missing[r] = left
 			if (left === 0) {
@@ -2636,22 +2694,25 @@ const keptRest = (
 	node: { readonly heading: Heading },
 	input: Props,
 	context: EvidenceContext
-): Rest => ({
-	exactlyOne: false,
-	provenance: (c) =>
-		node.heading.some((h) => h.name === c) && input.columns.includes(c)
-			? provenanceOf(input, c)
-			: [],
-	context,
-	discriminant: input.discriminant,
-	inner: innerOf(input),
-	groups: input.groups,
-	equal: keptEqualities(input, (c) => node.heading.some((h) => h.name === c)),
-	attributes: attributesOver(
+): Rest => {
+	const attributes = attributesOver(
 		node.heading.map((h) => h.name),
 		input.stated.attributes.hidden
 	)
-})
+	/** Whether `c` is a column of the node's heading: one of its attributes below the heading's length. */
+	const kept = (c: string): boolean =>
+		(attributes.at.get(c) ?? Infinity) < attributes.headingAt.length
+	return {
+		exactlyOne: false,
+		provenance: (c) => (kept(c) && input.columns.includes(c) ? provenanceOf(input, c) : []),
+		context,
+		discriminant: input.discriminant,
+		inner: innerOf(input),
+		groups: input.groups,
+		equal: keptEqualities(input, kept),
+		attributes
+	}
+}
 
 /** Dependencies a node states, and the equalities among them. */
 interface Stated {

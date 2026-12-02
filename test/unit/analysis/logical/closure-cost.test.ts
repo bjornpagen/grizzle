@@ -51,6 +51,9 @@
  *   attribute no step reads for each set of its steps reaching one, so over a chain of n projections each dropping the
  *   column the one below computed the root's attributes are as many at every n and the analysis's calls are affine in
  *   n. Oracle: that count, constant in n, and that growth.
+ * - A product's key (logical/props.ts productKey, factorTargets): its factors' key searches read each dependency's
+ *   targets once together, each told its factor by the factor holding it, so over k relations of two keys each in one
+ *   region the analysis's calls are affine in k. Oracle: that growth, and the region's one proof of k factors.
  *
  * The counts are work, never time: V8's precise coverage counts each function's calls (kernel/calls.ts callCounts), so
  * neither guard depends on the machine.
@@ -59,7 +62,8 @@
  * again once a value is named, a value named and a column reached by a row that names nothing; a search from n = 4 and
  * from n = 6; a factor search from m = 4 and from m = 6; one relation and several joined; one query of a reading and several;
  * sets from n = 16 and from n = 18; a shared chain from n = 4 and from n = 6; a child of one column kept beside its correlated one and of two; chains of
- * 40 and 60 analyzed and held, and of 60 and 90; chains of dropped computations from n = 20 and from n = 30.
+ * 40 and 60 analyzed and held, and of 60 and 90; chains of dropped computations from n = 20 and from n = 30; products
+ * from k = 8 and from k = 12.
  */
 
 import { indices } from "@bjornpagen/grizzle-text/base/array"
@@ -846,6 +850,69 @@ export const aNodesPropertiesCostTheSameAtEveryDepthItsInputsDroppedColumnsKeptO
 				original: "\t\tif (by === undefined || reachedBy.has(by)) {",
 				replacement: "\t\tif (by === undefined) {",
 				why: "A node keeps every hidden attribute a step reaches (logical/props.ts liveTable), so each projection's dropped column is an attribute of every node above it: the root's attributes grow as n and the calls as n²."
+			}
+		]
+	})
+
+export type ProductPoint = "from k = 8" | "from k = 12"
+
+/**
+ * A product's key is searched factor by factor reading each dependency's targets once for every factor (logical/props.ts
+ * productKey, factorTargets): each dependency told its factor by the factor holding its targets, so over k relations of
+ * two keys each matched in one region, the region's key one proof of k factors of one alternative each, the analysis's
+ * calls in props.ts are affine in k, where each factor's key search read every dependency of the region again, k of
+ * them, and the calls grew as k².
+ */
+export const aProductsKeySearchesReadEachDependencyOnceForAllItsFactorsAffineInTheFactors =
+	property.exhaust(finite(int(2, 3)), {
+		needs: {},
+		situations: ["from k = 8", "from k = 12"] satisfies ReadonlyArray<Reached<ProductPoint>>,
+		check: (_, c: Case<ProductPoint>) => (step) =>
+			Effect.gen(function* () {
+				c.note(step === 2 ? "from k = 8" : "from k = 12")
+				const counted = new Map<number, number>()
+				for (const k of [4 * step, 8 * step, 12 * step]) {
+					analyzedOnce(productOf(k, "both keys"))
+					const [analysis, counts] = yield* callCountsIn(
+						Effect.sync(() => {
+							const dag = productOf(k, "both keys")
+							return { dag, analyzed: succeeded(analyzeLogical(dag, checkerEvidence, everyNode)) }
+						}),
+						Str.endsWith("logical/props.ts")
+					)
+					const region = defined(analysis.dag.roots[0], "the region")
+					const keys = defined(analysis.analyzed.props.get(region), "the region's properties, kept").keys
+					assert.equal(keys.length, 1, `the region's proofs at k = ${k}`)
+					assert.deepEqual(
+						Arr.map(defined(keys[0], "the region's key").factors, (f) => f.alternatives.length),
+						Arr.map(indices(k), () => 1),
+						`the region's factors at k = ${k}, each its alternatives`
+					)
+					counted.set(
+						k,
+						Arr.reduce([...counts.values()], 0, (n, calls) => n + calls)
+					)
+				}
+				affine(
+					(k) => defined(counted.get(k), `the calls at k = ${k}`),
+					4 * step,
+					"the analysis's calls in props.ts"
+				)
+			}),
+		oracle: {
+			kind: "universal",
+			name: "a size made of a fixed part and a part per factor increments alike over two equal steps"
+		},
+		box: "k relations of two keys each in one region at 4s, 8s and 12s, s at 2 and 3",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/logical/props.ts",
+				original:
+					'\t\t\t\tdefined(targeting[i], "a factor\'s dependencies").map((x) => ({\n\t\t\t\t\tfrom: x.from,\n\t\t\t\t\tto: bitsAt(attributes, x.to)\n\t\t\t\t}))',
+				replacement:
+					"\t\t\t\tstated.flatMap((x) => {\n\t\t\t\t\tconst to = x.to.filter((c) => holdsAt(factor, c))\n\t\t\t\t\treturn to.length === 0 ? [] : [{ from: x.from, to: bitsAt(attributes, to) }]\n\t\t\t\t})",
+				why: "Each factor's key search reads every dependency of the node for its targets in the factor (logical/props.ts productKey keysAmong), as before factorTargets; the calls grow as k²."
 			}
 		]
 	})

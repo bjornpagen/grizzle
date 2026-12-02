@@ -39,11 +39,17 @@ export type Bits = Array<number> & { readonly [bitsBrand]: true }
 
 const asBits = nominal<Array<number>, Bits>()
 
-/** A word holding no bit. */
-const noWord = (): number => 0
-
-/** A set of `words` words, none of them holding a bit. */
-export const emptyWords = (words: number): Bits => asBits(Array.from({ length: words }, noWord))
+/**
+ * A set of `words` words, none of them holding a bit: pushed one at a time, so the array is of small integers with no
+ * holes, as every set's is, and made with no callback a word.
+ */
+export const emptyWords = (words: number): Bits => {
+	const out: Array<number> = []
+	for (let w = 0; w < words; w++) {
+		out.push(0)
+	}
+	return asBits(out)
+}
 
 /** The word of position `p`. */
 const wordOf = (p: number): number => Math.floor(p / wordBits)
@@ -113,10 +119,10 @@ export const attributesOver = (
 }
 
 /** The empty set of a node's attributes. */
-export const noBits = (attributes: Attributes): Bits => asBits(attributes.heading.map(noWord))
+export const noBits = (attributes: Attributes): Bits => emptyWords(attributes.words)
 
 /** The empty set of the attributes `like` is a set of. */
-export const emptyLike = (like: Bits): Bits => asBits(like.map(noWord))
+export const emptyLike = (like: Bits): Bits => emptyWords(like.length)
 
 /** How many positions a set of the words of `like` has room for: its node's, and the rest of its last word. */
 export const capacityOf = (like: Bits): number => like.length * wordBits

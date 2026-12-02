@@ -217,10 +217,6 @@ export const rowsOver = <D>(
 		})
 	)
 
-/** The rows of a node's dependencies `kept` holds, in table order: a closure over some of its dependencies. */
-export const rowsAmong = <D>(rows: Rows<D>, kept: ReadonlyArray<Row<D>>): Rows<D> =>
-	indexed(rows.attributes, kept)
-
 /**
  * What a start determines at a node, each position reached with how: the start's, ascending, then each step's targets in
  * the order its dependency states them, as the step fired; the row each step's targets were reached by; and the value
@@ -871,6 +867,12 @@ interface FactorDependency {
 export interface FactorSearch {
 	readonly factors: ReadonlyArray<Bits>
 	/**
+	 * Whether each factor leans on no other set: no dependency reading a position outside it determines one of its
+	 * positions, so nothing outside it, the key columns of the factors before it among them, determines any of it, and a
+	 * closure asked about it reads its own columns alone.
+	 */
+	readonly alone: ReadonlyArray<boolean>
+	/**
 	 * Whether `start` determines every position of `targets` under the table's dependencies: a closure of the search's
 	 * engine asked for them, which stops as soon as it holds every one, and none where a target outside `start` is one
 	 * no dependency determines.
@@ -904,6 +906,7 @@ export interface FactorSearch {
  */
 export class FactorScratch implements FactorSearch {
 	factors: ReadonlyArray<Bits> = []
+	alone: ReadonlyArray<boolean> = []
 	#known: Bits = emptyWords(0)
 	#wanted: Bits = emptyWords(0)
 	#rows = 0
@@ -974,9 +977,11 @@ export class FactorScratch implements FactorSearch {
 		this.#begin(-1)
 		this.#add(this.#at, 0, 0)
 		const factors: Array<Bits> = []
+		const alone: Array<boolean> = []
 		const order = this.#order
 		const partAt = this.#partAt
 		const partList = this.#partList
+		const leans = this.#leanHead
 		for (let o = 0; o < parts; o++) {
 			const part = order[o] ?? 0
 			const start = partAt[part] ?? 0
@@ -991,10 +996,12 @@ export class FactorScratch implements FactorSearch {
 					addTo(factor, partList[k] ?? 0)
 				}
 				factors.push(factor)
+				alone.push(leans[part] === -1)
 			}
 			this.#add(partList, start, end)
 		}
 		this.factors = factors
+		this.alone = alone
 		return this
 	}
 

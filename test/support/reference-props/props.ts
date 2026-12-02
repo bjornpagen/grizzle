@@ -138,7 +138,6 @@ import {
 	reaches,
 	type Row,
 	type Rows,
-	rowsAmong,
 	rowsOf,
 	stepsOf
 } from "#test/support/reference-props/closure.ts"
@@ -2096,48 +2095,38 @@ const keysOf = (
 		return out
 	}
 	/** Each dependency's determinants and targets by their classes' representatives, its targets in its order. */
-	const exchange = steps.stated.rows.map((row) => {
-		const to = represented(row.to)
-		return {
-			row,
-			from: imageOf(attributes, row.from, representativeAt),
-			to,
-			toBits: bitsAt(attributes, to)
-		}
-	})
+	const exchange = steps.stated.rows.map((row) => ({
+		row,
+		from: imageOf(attributes, row.from, representativeAt),
+		to: represented(row.to)
+	}))
 	/** The keys of rows of several heading groups: each kept input's key minimized and exchanged, one proof each. */
 	const withinKeys = (): ReadonlyArray<KeyProof> =>
 		minimalKeys(
 			representatives,
 			rest.inner.map((k) => bitsAt(attributes, represented(positionsOf(attributes, k.key)))),
 			(cs) => reachOf(intersect(cs, heading)),
-			exchange.map((e) => ({ from: e.from, to: e.toBits }))
+			exchange.map((e) => ({ from: e.from, to: bitsAt(attributes, e.to) }))
 		).map(({ key, witness }) => proofOf(attributeNames(attributes, key), witness))
-	/** The one proof of the minimal keys of rows of one heading group, over its independent factors. */
+	/**
+	 * The one proof of the minimal keys of rows of one heading group, over its independent factors: read over the node's
+	 * table as it stands (liveTable), whose every attribute the heading determines and every dependency the heading's
+	 * closure fires, so the search reads every representative and hidden attribute, each dependency with its targets but
+	 * its own determinants, and each closure the table itself, never the heading closed again to find them.
+	 */
 	const productKey = (): KeyProof => {
-		const reachable = coverOf(steps, heading).reached
-		const stated = exchange.flatMap((e) =>
-			subsetOf(e.row.from, reachable)
-				? [
-						{
-							row: e.row,
-							from: e.from,
-							to: e.to.filter((c) => holdsAt(reachable, c) && !holdsAt(e.from, c))
-						}
-					]
-				: []
-		)
+		const stated = exchange.map((e) => ({
+			row: e.row,
+			from: e.from,
+			to: e.to.filter((c) => !holdsAt(e.from, c))
+		}))
 		const search = independentFactors(
-			union(representatives, intersect(reachable, bitsOf(attributes, attributes.hidden))),
+			union(representatives, bitsOf(attributes, attributes.hidden)),
 			stated
-		)
-		const deps = rowsAmong(
-			steps.stated,
-			stated.map((x) => x.row)
 		)
 		/** What `cs` determine with the key columns `given` of the factors before theirs. */
 		const closes = (cs: Bits, given: Bits): Closure<never> =>
-			closure(deps, union(cs, given), namesNothing)
+			closure(steps.stated, union(cs, given), namesNothing)
 		/**
 		 * The classes of a factor's delivered columns `delivered` that determine one another given the key columns
 		 * `before` of the factors before it, each in heading order, of two columns or more: p and q are one class when

@@ -228,10 +228,6 @@ const rowsOver = <D>(
 		})
 	)
 
-/** The rows of a node's dependencies `kept` holds, in table order: a closure over some of its dependencies. */
-export const rowsAmong = <D>(rows: Rows<D>, kept: ReadonlyArray<Row<D>>): Rows<D> =>
-	indexed(rows.attributes, kept)
-
 /**
  * What a start determines at a node, each position reached with how: the start's, ascending, then each step's targets in
  * the order its dependency states them, as the step fired; the row each step's targets were reached by; and the value
