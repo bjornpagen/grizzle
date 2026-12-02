@@ -247,6 +247,14 @@ export const theWorldsModelsMigrationFoldersDraftsAFoldersFilesInTheOrderAndNumb
 					reason:
 						"a key added on Note(doc) under alpha's View0, Org at its id joined to the Notes whose doc is that id, which alpha pages under (id asc, no_via desc): the key makes id the view's key, so the page's order is settled at id and its anchored seek is one, not one per run of a direction, and the second read of View0 that read through its instance 2 is gone; generate's Structure drops the instance (`__view_0_2_…`), where the model, whose world objects held one view per query entry, drafted no Structure file at all. The model reads each instance an installation creates off its compile now (compiled.ts viewInstances, the instances 6cbd9596 introduced; lane RED-C)",
 					since: "2026-12-02"
+				},
+				{
+					token: ReplayToken(
+						"test/unit/world-model/step.test.ts#theWorldsModelsMigrationFoldersDraftsAFoldersFilesInTheOrderAndNumberGrizzlesGenerateDraftsThem:-:2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.1.1.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.3.0.0.0.0.1.0.0.j.1.0.0.0.0.0.0.0.0.0"
+					),
+					reason:
+						"alpha's query view over Org, whose arms deliver id as Id, a uuid cast to the domain, and plan as Plan, an int4 cast to the domain, read by id and plan: the access index it asks keys Org by both casts, and the index plan read a cast's target as text with no byte bound, an UnrepresentableKey at generate, where each domain's base is fixed-width (physical/indexes/coverage.ts computedDatum; seed 0xa62b7dce, case 47; lane RED-C)",
+					since: "2026-12-02"
 				}
 			],
 			kills: [

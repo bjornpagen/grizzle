@@ -129,7 +129,7 @@ export const aReadByAComputedKeyReadsAnIndexOfItsExpression = property.exhaust(
 			},
 			{
 				file: "packages/engine/src/physical/indexes/coverage.ts",
-				original: "\t\treturn computedDatum(k.column.expr)\n",
+				original: "\t\treturn computedDatum(k.column.expr, relation.types)\n",
 				replacement: "\t\treturn undefined\n",
 				why: "A computed key of a fixed-width type is read as one no bound sizes: the byte length's read is served by a hash index, where a B-tree of the expression holds it, orders it and serves a range."
 			}

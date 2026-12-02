@@ -149,14 +149,28 @@ const arithmetic: ReadonlySet<BinaryOperator> = new Set<BinaryOperator>(["+", "-
 
 /**
  * A computed key's datum, by the type its expression states (sql/requests.ts ComputedKey): a cast to a fixed-width
- * scalar or a literal of one, a builtin function of one fixed-width result type (`fixedResults`), a predicate's boolean, an arithmetic of two operands of one integer or float type that type, a negation its
- * operand's; none for any other value, which no bound sizes (a text's, a numeric's), so no B-tree entry holds it.
+ * scalar or a literal of one, a builtin by its type (`fixedTypes`) and a named type by `types`, the datums of the named
+ * types of fixed-width base its relation's columns are declared by (IndexedTable `types`), so a cast of a column of a
+ * domain over uuid or an integer through its base back to the domain, a CoerceToDomain no index of the column serves
+ * (sql/bind.ts relabeled) and which a union's arm reads its relation's column as, is the domain's base; a builtin
+ * function of one fixed-width result type (`fixedResults`), a predicate's boolean, an arithmetic of two operands of one
+ * integer or float type that type, a negation its operand's; none for any other value, which no bound sizes (a text's,
+ * a numeric's), so no B-tree entry holds it.
  */
-const computedDatum = (e: Expr): DatumBound | undefined => {
+const computedDatum = (
+	e: Expr,
+	types: Readonly<Record<string, DatumBound>>
+): DatumBound | undefined => {
 	switch (e.kind) {
 		case "cast":
 		case "literal": {
-			const fixed = e.type.kind === "builtin" && !e.type.array ? fixedTypes[e.type.name] : undefined
+			if (e.type.array) {
+				return undefined
+			}
+			if (e.type.kind === "named") {
+				return Object.hasOwn(types, e.type.name) ? types[e.type.name] : undefined
+			}
+			const fixed = fixedTypes[e.type.name]
 			return fixed === undefined ? undefined : pgDatumBound(fixed)
 		}
 		case "and":
@@ -174,8 +188,8 @@ const computedDatum = (e: Expr): DatumBound | undefined => {
 			if (!arithmetic.has(e.op)) {
 				return undefined
 			}
-			const left = computedDatum(e.left)
-			const right = computedDatum(e.right)
+			const left = computedDatum(e.left, types)
+			const right = computedDatum(e.right, types)
 			return left !== undefined &&
 				right !== undefined &&
 				left.family === right.family &&
@@ -184,7 +198,7 @@ const computedDatum = (e: Expr): DatumBound | undefined => {
 				: undefined
 		}
 		case "negate":
-			return computedDatum(e.expr)
+			return computedDatum(e.expr, types)
 		case "call": {
 			const fixed = e.fn.kind === "builtin" ? fixedResults[e.fn.name] : undefined
 			return fixed === undefined ? undefined : pgDatumBound(fixed)
@@ -220,11 +234,11 @@ const computedDatum = (e: Expr): DatumBound | undefined => {
 }
 
 /** A key's widest datum on `relation`: its column's (IndexedTable `datums`), a suffix key's with the sentinel's byte
- * (`suffixDatum`), a computed key's by the type its expression states (`computedDatum`); none for a text of no byte
- * bound or a bytes field, which no entry holds. */
+ * (`suffixDatum`), a computed key's by the type its expression states (`computedDatum`, over the relation's `types`);
+ * none for a text of no byte bound or a bytes field, which no entry holds. */
 export const keyDatum = (relation: IndexedTable, k: IndexKey): DatumBound | undefined => {
 	if (k.column.kind === "computed") {
-		return computedDatum(k.column.expr)
+		return computedDatum(k.column.expr, relation.types)
 	}
 	const text = keyTermText(readColumn(k.column))
 	const datum = Object.hasOwn(relation.datums, text) ? relation.datums[text] : undefined
@@ -289,13 +303,17 @@ export interface KeyedIndex {
 /**
  * What coverage reads of the table a relation's indexes are on (see engine.ts `planIndexes`): what each column an index of it may
  * name holds (Holds), a field by its name and a law column by its identifier (`keyTermText`); each such column's widest
- * datum in an index entry, but a text's of no byte bound and a bytes field's, which no B-tree entry holds; and whether
- * it is a stored derived relation's table, a lookup of which by equalities of columns no B-tree entry holds reads a hash
- * index.
+ * datum in an index entry, but a text's of no byte bound and a bytes field's, which no B-tree entry holds; the datum of
+ * each named type of fixed-width base its fields are declared by (ir/physical.ts fieldColumnType: a declared domain,
+ * named by its definition's digest, a closed id's roster domain, by its roster), by the type's name, which names it in
+ * every installation, whatever schema holds it: a value of one is its base's, whatever the type's CHECK admits, as a
+ * computed key's cast to the type is (`computedDatum`); and whether it is a stored derived relation's table, a lookup of
+ * which by equalities of columns no B-tree entry holds reads a hash index.
  */
 export interface IndexedTable {
 	readonly holds: Readonly<Record<string, Holds>>
 	readonly datums: Readonly<Record<string, DatumBound>>
+	readonly types: Readonly<Record<string, DatumBound>>
 	readonly stored: boolean
 }
 

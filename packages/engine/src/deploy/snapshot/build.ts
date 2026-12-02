@@ -126,10 +126,10 @@ import {
 	tableConstraints,
 	type TableConstraint
 } from "#compiler/sql/ast.ts"
-import type { ConstantFunctions } from "#compiler/sql/constants.ts"
-import { type AccessIndexRequest, type KeyTerm, keyTermText } from "#compiler/sql/requests.ts"
 import type { Expr } from "#compiler/sql/ast.ts"
+import type { ConstantFunctions } from "#compiler/sql/constants.ts"
 import { printExpr } from "#compiler/sql/print.ts"
+import { type AccessIndexRequest, type KeyTerm, keyTermText } from "#compiler/sql/requests.ts"
 import { suffixedColumnOf } from "#compiler/sql/suffix.ts"
 import { inertVisitor, visitExpr } from "#compiler/sql/transform.ts"
 
@@ -730,7 +730,9 @@ const createdKeys = (create: CreateIndex): NonEmptyReadonlyArray<KeyAt> =>
 		}
 		const [c0, ...cs] = [...new Set(columnsRead(k.key.expr))]
 		return c0 === undefined
-			? defect(`the index ${create.name} over an expression of no column, which no installation creates`)
+			? defect(
+					`the index ${create.name} over an expression of no column, which no installation creates`
+				)
 			: { held: "computed", text: printExpr(k.key.expr), columns: [c0, ...cs], direction }
 	})
 
@@ -1506,7 +1508,12 @@ const exprForm = (value: Expr): FormOf<never> => {
 		if (v === undefined) {
 			return undefined
 		}
-		if (typeof v === "string" || typeof v === "number" || typeof v === "boolean" || typeof v === "bigint") {
+		if (
+			typeof v === "string" ||
+			typeof v === "number" ||
+			typeof v === "boolean" ||
+			typeof v === "bigint"
+		) {
 			return v
 		}
 		if (Array.isArray(v)) {
@@ -1641,6 +1648,12 @@ const derivedForm = <S>(d: SnapshotDerived, units: Units<S>): RecordOf<S> => ({
 					datums: Object.fromEntries(
 						Object.entries(t.datums).map(([column, x]) => [
 							column,
+							{ bytes: x.bytes, align: x.align, family: x.family }
+						])
+					),
+					types: Object.fromEntries(
+						Object.entries(t.types).map(([type, x]) => [
+							type,
 							{ bytes: x.bytes, align: x.align, family: x.family }
 						])
 					),

@@ -110,11 +110,13 @@ export type KeyTerm =
  * `text` is the expression as printed read in no schema of the installation's (sql/type-schemas.ts digestedHooks), the
  * key's identity (`keyTermText`), which names its index (core/identity.ts accessIndex), so one key names one index in
  * every installation, a cast to its own schema's domain as well; and `reads` the columns it reads, in their first
- * occurrence's order, whose objects the index stands after. No B-tree entry is proved to hold its value, whose
- * width nothing bounds, so a lookup binding it alone reads a hash index on it, and one beside other equalities a B-tree
- * over them, the computed key a filter beside it (physical/indexes/coverage.ts coveredOf). The binder asks no computed
- * key of a type no hash class serves, a set's bit string, money or a search document (sql/bind.ts unhashedValue), none
- * of which a bound sizes, so every one coverage reads alone has a hash index PostgreSQL creates.
+ * occurrence's order, whose objects the index stands after. Its datum is the type its expression states
+ * (physical/indexes/coverage.ts computedDatum), a cast to a domain of its table's by the domain's base: where that type
+ * is fixed-width, a B-tree entry holds it and a B-tree of the expression, or over it beside other keys, serves its read;
+ * where no bound sizes it, a lookup binding it alone reads a hash index on it, and one beside other equalities a B-tree
+ * over them, the computed key a filter beside it (coverage.ts coveredOf). The binder asks no computed key of a type no
+ * hash class serves, a set's bit string, money or a search document (sql/bind.ts unhashedValue), none of which a bound
+ * sizes, so every one coverage reads alone has a hash index PostgreSQL creates.
  */
 export interface ComputedKey {
 	readonly kind: "computed"

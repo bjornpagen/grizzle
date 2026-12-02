@@ -220,6 +220,14 @@ export const everyWorldTheExecutorPlansInstallsItsStrangerAndAnOpenBesideARolesO
 				reason:
 					"alpha's view_0, a query entry of two rules read as a UNION, read at a key: the key's equality pushed past the view's barrier into each arm's WHERE, a WHERE its installed text lacks, so each arm was bound as a level of its own, its wrapper and its item's pass-through layers minting 21 names where the installation minted 15 (sql/bind.ts #world, an internal compiler error at generate once each role's reads were declared in its login's workload); PostgreSQL plans the installed leaves as they stand, the equality reaching each leaf's item as its own qual (PG19 EXPLAIN: setop_1, setop_2 alike with and without it)",
 				since: "2026-11-28"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/world-model/plan.test.ts#everyWorldTheExecutorPlansInstallsItsStrangerAndAnOpenBesideARolesOwnLoginIsRefusedAsTheModelSays:-:1.0.1.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.1.0.1.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"alpha's query view over Doc, whose arms deliver id and org as Id, each a uuid cast to the domain, read by id and org: the access index it asks keys Doc by both casts, and the index plan read a cast's target as text with no byte bound, an UnrepresentableKey at generate, where Id is a domain over uuid and the cast's entry is 16 bytes (physical/indexes/coverage.ts computedDatum; seed 0x4274fc86, case 111)",
+				since: "2026-12-02"
 			}
 		],
 		kills: [

@@ -35,7 +35,7 @@ import {
 } from "#compiler/core/order.ts"
 import { fewestSharingGroups } from "#compiler/ir/chains.ts"
 import type { LawIndexRequest } from "#compiler/ir/law.ts"
-import { lawColumnType } from "#compiler/ir/physical.ts"
+import { fieldColumnType, lawColumnType, type PhysicalNames } from "#compiler/ir/physical.ts"
 import {
 	type AskedIndexRequest,
 	askerText,
@@ -92,6 +92,7 @@ import {
 	gistEntryBytes,
 	gistMaxItemSize,
 	indexMaxKeys,
+	isFixedWidth,
 	keyDatums
 } from "#compiler/schema/representability.ts"
 import type { ColumnDefinition, CreateIndex, IndexKey as SqlIndexKey } from "#compiler/sql/ast.ts"
@@ -130,8 +131,16 @@ export interface PlannedIndex extends KeyedIndex {
 	readonly requests: ReadonlyArray<IndexRequest>
 }
 
-/** A relation's table as coverage reads it (IndexedTable), each column of its target by its text, in text order. */
-const coveredRelationOf = (target: BuiltTarget, stored: boolean): IndexedTable => {
+/**
+ * A relation's table as coverage reads it (IndexedTable), each column of its target by its text, in text order, and each
+ * named type of fixed-width base a field of it is declared by (`fieldColumnType` under `names`) by its name, with its
+ * values' datum, the base's.
+ */
+const coveredRelationOf = (
+	target: BuiltTarget,
+	stored: boolean,
+	names: PhysicalNames
+): IndexedTable => {
 	const fields = target.fields.toSorted(([a], [b]) => compareStrings(a, b))
 	return {
 		holds: Object.fromEntries(fields.map(([text, field]) => [text, holdsOf(field.type)] as const)),
@@ -140,6 +149,18 @@ const coveredRelationOf = (target: BuiltTarget, stored: boolean): IndexedTable =
 				const datum = field.desc.kind === "bytea" ? undefined : datumBound(field.desc)
 				return datum === undefined ? [] : [[text, datum] as const]
 			})
+		),
+		types: Object.fromEntries(
+			fields
+				.flatMap(([, field]) => {
+					const datum = datumBound(field.desc)
+					if (datum === undefined || !isFixedWidth(datum)) {
+						return []
+					}
+					const { type } = fieldColumnType(names, field.type)
+					return type.kind === "named" && !type.array ? [[type.name, datum] as const] : []
+				})
+				.toSorted(([a], [b]) => compareStrings(a, b))
 		),
 		stored
 	}
@@ -826,7 +847,10 @@ const planOver = (
 				case "deferred":
 					return undefined
 				case "built": {
-					const table = { target: o, covered: coveredRelationOf(o, stored.has(relation)) }
+					const table = {
+						target: o,
+						covered: coveredRelationOf(o, stored.has(relation), b.names)
+					}
 					tables.set(relation, table)
 					return table
 				}

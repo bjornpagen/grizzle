@@ -1,4 +1,5 @@
 import { constant, oneOf } from "@bjornpagen/testing/gen"
+import { ReplayToken } from "@bjornpagen/testing/property"
 import { claimsRequired } from "#test/pg/world-model/isolation-claims.fixtures.ts"
 import {
 	dbSession,
@@ -18,7 +19,16 @@ export const isolationClaims = programProperty({
 	realities: docsTenantRealities,
 	lead: dbSession(claimsRequired),
 	check: noCheck,
-	kept: [],
+	kept: [
+		{
+			token: ReplayToken(
+				"test/pg/world-model/isolation-claims.test.ts#isolationClaims:-:0.1.0.0.0.0.1.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.1.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+			),
+			reason:
+				"alpha's query view over Doc, whose arms deliver id and org as Id, each a uuid cast to the domain, read by id and org: the access index it asks keys Doc by both casts, and the index plan read a cast's target as text with no byte bound, so the install died at UnrepresentableKey where Id is a domain over uuid and the cast's entry is 16 bytes (physical/indexes/coverage.ts computedDatum; case 221 of REDS' census at main 781bd4d2; lane RED-C)",
+			since: "2026-12-02"
+		}
+	],
 	kills: [
 		{
 			file: "test/support/worlds/execute/session.ts",
