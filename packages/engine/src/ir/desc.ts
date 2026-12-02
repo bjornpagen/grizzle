@@ -1146,8 +1146,10 @@ export type SourceDesc<L = Located, R extends Refs = Spelled> =
 			 * `piecesHeading`; r.rest(text, prefix), the text after its prefix, one fact of `restHeading` or none;
 			 * r.decodedPath(text), the path a percent-encoded path spells, one fact of `decodedPathHeading` or none;
 			 * r.resolvedWithin(base, reference), a reference's target within its base, one fact of `resolvedWithinHeading`
-			 * or none; and r.splitLast(text, separator), the text before and after its last separator, one fact of
-			 * `splitLastHeading` or none.
+			 * or none; r.splitLast(text, separator), the text before and after its last separator, one fact of
+			 * `splitLastHeading` or none; r.srcset(text), a `srcset`'s image candidates (HTML §4.8.4.3.10), each a fact
+			 * of `srcsetHeading`; and r.srcsetTrail(text), what follows its last candidate, one fact of
+			 * `srcsetTrailHeading`.
 			 * `args` holds the split's arguments by name (ir/rel.ts splitArguments), each a text term of the scope the
 			 * match stands in: a variable, a parent variable, a parameter or a typed constant, as a call's value argument
 			 * is, or a term computed from them there, as a series' end is, so the facts are a function of the binding the
@@ -3652,7 +3654,9 @@ const sourceDescBody: S.Shape<SourceDesc> = S.tagged<Exclude<SourceDesc, EngineW
 			rest: S.struct({}),
 			decodedPath: S.struct({}),
 			resolvedWithin: S.struct({}),
-			splitLast: S.struct({ separator: S.nonEmptyString })
+			splitLast: S.struct({ separator: S.nonEmptyString }),
+			srcset: S.struct({}),
+			srcsetTrail: S.struct({})
 		}),
 		args: S.recordShape(
 			S.ref("an expression", () => exprDescShape),

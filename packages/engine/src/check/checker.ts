@@ -140,6 +140,8 @@ import {
 	seriesHeading,
 	splitArguments,
 	splitLastHeading,
+	srcsetHeading,
+	srcsetTrailHeading,
 	type TakeBound,
 	type TextSplit,
 	tokensHeading,
@@ -217,6 +219,7 @@ import {
 import { type PlainCarrier, plainType } from "#compiler/scalar/native.ts"
 import type { PatternDfas } from "#compiler/scalar/regex/inclusion.ts"
 import type { PatternAutomata } from "#compiler/scalar/regex/patterns.ts"
+import { srcsetSources } from "#compiler/scalar/regex/srcset.ts"
 import { stretchSource } from "#compiler/scalar/regex/stretch.ts"
 import { tokenSource } from "#compiler/scalar/regex/whitespace.ts"
 import { hasCapability, numericOwnLimits, rangeType } from "#compiler/scalar/registry.ts"
@@ -759,7 +762,9 @@ const splitBuilders: { readonly [K in TextSplit["kind"]]: string } = {
 	rest: "r.rest",
 	decodedPath: "r.decodedPath",
 	resolvedWithin: "r.resolvedWithin",
-	splitLast: "r.splitLast"
+	splitLast: "r.splitLast",
+	srcset: "r.srcset",
+	srcsetTrail: "r.srcsetTrail"
 }
 
 /** Each split as a source of a rule, as a refusal of a match of it names it (sourceLabel). */
@@ -769,7 +774,9 @@ const splitSources: { readonly [K in TextSplit["kind"]]: string } = {
 	rest: "the rest of a text after a prefix",
 	decodedPath: "the path a percent-encoded path spells",
 	resolvedWithin: "a reference's target within its base",
-	splitLast: "a text split at its last separator"
+	splitLast: "a text split at its last separator",
+	srcset: "the image candidates of a srcset",
+	srcsetTrail: "the trail of a srcset"
 }
 
 /** The lowering environment of a query expression, whose parameters are its rule's scope. */
@@ -2884,7 +2891,11 @@ export class Checker {
 	 * - a target within a base's (`resolvedWithinHeading`): `target` (#targetType);
 	 * - a split at the last separator's (`splitLastHeading`): `before`, a stretch of the text's characters, the separator
 	 *   among them, and `after`, a stretch of the text's characters but the separator, each within the text's byte bound
-	 *   (#stretchType), the separator refused as a separator split's is.
+	 *   (#stretchType), the separator refused as a separator split's is;
+	 * - a srcset split's (`srcsetHeading`): `at`, a candidate's place, as a token's, and its `lead`, `url` and
+	 *   `descriptor`, each in its piece's language over the text's characters (scalar/regex/srcset.ts srcsetSources),
+	 *   within the text's byte bound, since each is a stretch of it (#stretchedType);
+	 * - a srcset's trail's (`srcsetTrailHeading`): `trail`, as a lead is.
 	 */
 	#splitHeading(split: TextSplit, texts: (name: string) => TextInfo, loc: SourceLoc): Heading {
 		switch (split.kind) {
@@ -2920,6 +2931,26 @@ export class Checker {
 						type: this.#stretchType(texts("text"), single(this.#separator(split, loc)), loc)
 					}
 				]
+			case "srcset": {
+				const text = texts("text")
+				const pieces = srcsetSources(textPatterns(text), this.patterns)
+				return [
+					{ name: srcsetHeading.at, type: countOverload().result },
+					{ name: srcsetHeading.lead, type: this.#stretchedType(pieces.lead, text, loc) },
+					{ name: srcsetHeading.url, type: this.#stretchedType(pieces.url, text, loc) },
+					{
+						name: srcsetHeading.descriptor,
+						type: this.#stretchedType(pieces.descriptor, text, loc)
+					}
+				]
+			}
+			case "srcsetTrail": {
+				const text = texts("text")
+				const pieces = srcsetSources(textPatterns(text), this.patterns)
+				return [
+					{ name: srcsetTrailHeading.trail, type: this.#stretchedType(pieces.trail, text, loc) }
+				]
+			}
 		}
 	}
 

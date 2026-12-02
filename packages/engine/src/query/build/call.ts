@@ -18,6 +18,8 @@ import {
 	separatorPoint,
 	seriesHeading,
 	splitLastHeading,
+	srcsetHeading,
+	srcsetTrailHeading,
 	tokensHeading
 } from "#compiler/ir/rel.ts"
 import { tokenPattern, wildcardPattern } from "#compiler/ir/scalar.ts"
@@ -39,6 +41,7 @@ import {
 } from "#compiler/scalar/compute/term.ts"
 import { exactIntegerDescriptor } from "#compiler/scalar/exact.ts"
 import { naturalDescriptor } from "#compiler/scalar/natural.ts"
+import { srcsetPatterns } from "#compiler/scalar/regex/srcset.ts"
 import { stretchOver } from "#compiler/scalar/regex/stretch.ts"
 import { bareEnv, type Described, type SqlTag } from "#compiler/scalar/registry.ts"
 import { functionDescOf } from "#compiler/schema/function.ts"
@@ -474,6 +477,66 @@ export const splitLastRows = (
 		}),
 		label,
 		"a text split at its last separator"
+	)
+}
+
+/** A srcset piece's descriptor as the builder types it: its pattern over any text (srcsetPatterns). */
+const srcsetField = (piece: keyof typeof srcsetPatterns): RegexText<string> =>
+	regexField<string>(srcsetPatterns[piece].source, [])
+
+/**
+ * A srcset split's heading's descriptors: each image candidate's place, a natural, and its lead, url and descriptor,
+ * each in its piece's language (srcsetField), the checker typing each over its text's characters and within its bound.
+ */
+const srcsetCarriers = Object.freeze({
+	[srcsetHeading.at]: naturalDescriptor,
+	[srcsetHeading.lead]: srcsetField("lead"),
+	[srcsetHeading.url]: srcsetField("url"),
+	[srcsetHeading.descriptor]: srcsetField("descriptor")
+})
+
+/**
+ * r.srcset(text): a `srcset` attribute's image candidates as the HTML Standard's "parse a srcset attribute" reads them
+ * (§4.8.4.3.10), a source a rule matches as it matches a call's rows, of `srcsetHeading`: `at`, each candidate's place
+ * from 0, `lead`, the ASCII whitespace and commas before it, `url`, a run of no whitespace that starts and ends with no
+ * comma, and `descriptor`, every character after the url to the first comma outside parentheses or the text's end,
+ * empty where the url ended with a comma (ir/rel.ts TextSplit `srcset`). `text` is a term, a parameter or a JavaScript
+ * value, as a call's value argument is (`valueArgument`), which the checker holds to a text.
+ */
+export const srcsetRows = (text: unknown): Built & Headed<typeof srcsetCarriers> => {
+	const label = "r.srcset"
+	return describedSource(
+		{
+			kind: "split",
+			split: { kind: "srcset" },
+			args: { text: valueArgument(text, `${label} text`) }
+		},
+		srcsetCarriers,
+		label,
+		"the image candidates of a srcset"
+	)
+}
+
+/** A srcset's trail's heading's descriptors: the whitespace and commas after its last candidate (srcsetField). */
+const srcsetTrailCarriers = Object.freeze({ [srcsetTrailHeading.trail]: srcsetField("trail") })
+
+/**
+ * r.srcsetTrail(text): what follows a `srcset`'s last image candidate (ir/rel.ts TextSplit `srcsetTrail`), a source a
+ * rule matches as it matches a call's rows, of `srcsetTrailHeading`: one fact, `trail`, its ASCII whitespace and
+ * commas, the whole text where it holds no candidate, so each candidate's lead, url and descriptor (srcsetRows) in order,
+ * then the trail, are the text. `text` is as srcsetRows takes it.
+ */
+export const srcsetTrailRows = (text: unknown): Built & Headed<typeof srcsetTrailCarriers> => {
+	const label = "r.srcsetTrail"
+	return describedSource(
+		{
+			kind: "split",
+			split: { kind: "srcsetTrail" },
+			args: { text: valueArgument(text, `${label} text`) }
+		},
+		srcsetTrailCarriers,
+		label,
+		"the trail of a srcset"
 	)
 }
 

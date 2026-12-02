@@ -30,6 +30,8 @@ import {
 	restRows,
 	seriesRows,
 	splitLastRows,
+	srcsetRows,
+	srcsetTrailRows,
 	tokensRows
 } from "#compiler/query/build/call.ts"
 import { type Heading, heading, withAttachment } from "#compiler/query/build/heading.ts"
@@ -134,6 +136,8 @@ export interface RuleRun<F> {
  *   (resolvedWithinRows).
  * - `splitLast(text, separator)` is a source: the text before and after its separator's last occurrence, one fact or
  *   none (splitLastRows).
+ * - `srcset(text)` is a source: a `srcset`'s image candidates, as HTML parses them (srcsetRows); `srcsetTrail(text)`,
+ *   what follows its last candidate, one fact (srcsetTrailRows).
  * - `series(low, high)` is a source: each integer from low to high (query/build/call.ts seriesRows).
  * - The comparisons, in, and, or, not, allen, pointIn, the producers and the aggregates are terms.ts's.
  *
@@ -433,6 +437,8 @@ export interface RuleValue {
 	readonly decodedPath: (text: unknown) => Built
 	readonly resolvedWithin: (base: unknown, reference: unknown) => Built
 	readonly splitLast: (text: unknown, separator: unknown) => Built
+	readonly srcset: (text: unknown) => Built
+	readonly srcsetTrail: (text: unknown) => Built
 	readonly series: (low: unknown, high: unknown) => Built
 	readonly eq: (a: unknown, b: unknown) => PredicateValue
 	readonly ne: (a: unknown, b: unknown) => PredicateValue
@@ -588,6 +594,8 @@ const ruleValue = <S, Params, Sole, Facts, Cx>(
 			guarded("r.resolvedWithin", [base, reference], () => resolvedWithinRows(base, reference)),
 		splitLast: (text, separator) =>
 			guarded("r.splitLast", [text, separator], () => splitLastRows(text, separator)),
+		srcset: (text) => guarded("r.srcset", [text], () => srcsetRows(text)),
+		srcsetTrail: (text) => guarded("r.srcsetTrail", [text], () => srcsetTrailRows(text)),
 		series: (low, high) => guarded("r.series", [low, high], () => seriesRows(low, high)),
 		eq: (a, b) => guarded("r.eq", [a, b], () => T.compare("eq")(a, b)),
 		ne: (a, b) => guarded("r.ne", [a, b], () => T.compare("ne")(a, b)),

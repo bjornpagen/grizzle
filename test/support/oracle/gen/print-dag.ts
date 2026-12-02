@@ -198,6 +198,8 @@ const calledName = (called: CallFunction): string => {
 				case "rest":
 				case "decodedPath":
 				case "resolvedWithin":
+				case "srcset":
+				case "srcsetTrail":
 					return called.split.kind
 			}
 		case "series":

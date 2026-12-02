@@ -1386,7 +1386,8 @@ export const keyName = (n: number): string => `n${n}`
  * high (r.series), a declared function's rows at its list (Fn.rows), each row of which has a place `at` beside its
  * piece where it has one, or the list's rest after a prefix (r.rest), or its split at its last comma (r.splitLast), one
  * row or none, which has no place; or the text after the last comma of the row's bounded text alone, which keys itself
- * within that text's byte bound.
+ * within that text's byte bound; or the urls of the list's srcset (r.srcset), each at its candidate's place, or its
+ * srcset's trail (r.srcsetTrail), one row, which has no place.
  */
 export const callSources = [
 	"a token split",
@@ -1395,7 +1396,9 @@ export const callSources = [
 	"a declared function's rows",
 	"a rest",
 	"a split at the last separator",
-	"the text after a bounded text's last separator alone"
+	"the text after a bounded text's last separator alone",
+	"a srcset's candidates",
+	"a srcset's trail"
 ] as const
 export type CallSource = (typeof callSources)[number]
 
@@ -1422,8 +1425,8 @@ const seriesUses = [
 ] as const satisfies ReadonlyArray<OrdinalUse>
 
 /**
- * The use of a rest's place, or a split at the last separator's, a case draws: none, either having no place, so its
- * definition drops none.
+ * The use of a rest's place, a split at the last separator's or a srcset's trail's, a case draws: none, each having
+ * no place, so its definition drops none.
  */
 const restUses = ["the place dropped"] as const satisfies ReadonlyArray<OrdinalUse>
 
@@ -1437,7 +1440,8 @@ export const callKeyCase: Gen<CallKeyCase> = (source) => {
 					? seriesUses
 					: call === "a rest" ||
 						  call === "a split at the last separator" ||
-						  call === "the text after a bounded text's last separator alone"
+						  call === "the text after a bounded text's last separator alone" ||
+						  call === "a srcset's trail"
 						? restUses
 						: ordinalUses
 			)
@@ -1527,6 +1531,45 @@ const separatedStored = (c: CallKeyCase) =>
 						.find({ id, piece })
 				})
 			)
+
+/** The stored relation of a srcset's case: the urls of each row's list read as a srcset, at their places where delivered. */
+const srcsetStored = (c: CallKeyCase) =>
+	c.ordinal === "the place in the head"
+		? derived(
+				"D",
+				query(callBase).rule((r) => {
+					const { id, list } = v(Listed, "row")
+					const split = r.srcset(list)
+					const { at, url } = v(split, "candidate")
+					return r
+						.match(Listed, { id, list })
+						.match(split, { at, url })
+						.find({ id, at, piece: url })
+				})
+			)
+		: derived(
+				"D",
+				query(callBase).rule((r) => {
+					const { id, list } = v(Listed, "row")
+					const split = r.srcset(list)
+					const { at, url } = v(split, "candidate")
+					return r
+						.match(Listed, { id, list })
+						.match(split, { at: fixed(c) ? 0n : at, url })
+						.find({ id, piece: url })
+				})
+			)
+
+/** The stored relation of a srcset's trail's case: each row's list's trail, read as a srcset. */
+const srcsetTrailStored = derived(
+	"D",
+	query(callBase).rule((r) => {
+		const { id, list } = v(Listed, "row")
+		const after = r.srcsetTrail(list)
+		const { trail } = v(after, "trail")
+		return r.match(Listed, { id, list }).match(after, { trail }).find({ id, piece: trail })
+	})
+)
 
 /** The stored relation of a rest's case: each row's list after the prefix `a`, where the list starts with it. */
 const restStored = derived(
@@ -1633,6 +1676,10 @@ export const callKeySchema = (c: CallKeyCase) => {
 			return schema.extend([callBase], "CallKeysTop", [splitLastStored], [])
 		case "the text after a bounded text's last separator alone":
 			return schema.extend([callBase], "CallKeysTop", [boundedAfterStored], [])
+		case "a srcset's candidates":
+			return schema.extend([callBase], "CallKeysTop", [srcsetStored(c)], [])
+		case "a srcset's trail":
+			return schema.extend([callBase], "CallKeysTop", [srcsetTrailStored], [])
 		case "a series":
 			return schema.extend([callBase], "CallKeysTop", [seriesStored(c)], [])
 		case "a declared function's rows":
@@ -1643,11 +1690,11 @@ export const callKeySchema = (c: CallKeyCase) => {
 /**
  * What a case's stored relation is keyed by, as the call's rows are (ir/rel.ts callNumbering): a split's and a series' rows
  * at their argument are keyed by their place, which numbers them, so a row of lists and a place key D, and the row
- * alone where a literal fixes the place; a rest and a split at the last separator are one row or none at their
- * arguments, so the row alone keys D, and the text after a bounded path's last comma delivered alone keys D by itself,
+ * alone where a literal fixes the place, a srcset's candidates as a token split's; a rest, a split at the last
+ * separator and a srcset's trail are one row or none at their arguments, so the row alone keys D, and the text after a bounded path's last comma delivered alone keys D by itself,
  * within the path's byte bound; a declared
  * function's rows are a set nothing numbers, keyed by their whole heading, so D by the row and every field of the call
- * it delivers. A token and a piece are texts of no byte bound, which no B-tree entry holds, so a key of either is
+ * it delivers. A token, a piece and a url are texts of no byte bound, which no B-tree entry holds, so a key of either is
  * refused, its whole heading the definition's only key where the place is dropped.
  */
 export const callKeyModel = (
@@ -1658,6 +1705,7 @@ export const callKeyModel = (
 	switch (c.call) {
 		case "a token split":
 		case "a separator split":
+		case "a srcset's candidates":
 			return c.ordinal === "the place in the head"
 				? { kind: "keyed", keys: [["at", "id"]] }
 				: c.ordinal === "the place fixed to a literal"
@@ -1670,6 +1718,7 @@ export const callKeyModel = (
 			}
 		case "a rest":
 		case "a split at the last separator":
+		case "a srcset's trail":
 			return { kind: "keyed", keys: [["id"]] }
 		case "the text after a bounded text's last separator alone":
 			return { kind: "keyed", keys: [["piece"]] }

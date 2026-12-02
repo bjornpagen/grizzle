@@ -78,8 +78,9 @@ export const aRuleOverATextsTokensIsJudgedAsXMLReadsTheListItsTokensSplitAtEachR
 			},
 			{
 				file: "packages/engine/src/lower/conservative/call/index.ts",
-				original: '\t\t\t\treturn binary("-", read(1), lit.int(1, types.bigint))',
-				replacement: "\t\t\t\treturn read(1)",
+				original:
+					'const placeFromZero = (ordinality: Expr): Expr => binary("-", ordinality, lit.int(1, types.bigint))',
+				replacement: "const placeFromZero = (ordinality: Expr): Expr => ordinality",
 				why: "A token's place is its ordinality, from 1, so a list of exactly three tokens holds one at place 3 and is refused by Short list, which admits places 0 to 2."
 			},
 			{

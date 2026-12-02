@@ -1058,6 +1058,14 @@ export type CallArg<R extends RefKinds> =
  *   (r.splitLast): one row, the text before that occurrence and the text after it, so the text is the two joined by
  *   the separator and the text after holds none, where the text holds the separator, and none where it does not, under
  *   `splitLastHeading`; either side may be empty, a separator at either end of the text.
+ * - `srcset`, a `srcset` attribute's image candidates as the HTML Standard's "parse a srcset attribute" reads them
+ *   (r.srcset, §4.8.4.3.10, scalar/regex/srcset.ts): each candidate at its place from 0, its `lead`, the ASCII
+ *   whitespace and commas before it, its `url`, a run of no whitespace that starts and ends with no comma, and its
+ *   `descriptor`, every character after the url to the first comma outside parentheses or the text's end, empty where
+ *   the url ended with a comma, under `srcsetHeading`, none of a text of whitespace and commas alone.
+ * - `srcsetTrail`, what follows a `srcset`'s last image candidate (r.srcsetTrail): one row, its ASCII whitespace and
+ *   commas, the whole text where it holds no candidate, under `srcsetTrailHeading`; so each candidate's lead, url and
+ *   descriptor in order, then the trail, are the text.
  *
  * The separator is the split's own, a constant of its description, never an argument: a piece, and the text after a
  * last separator, is typed as a text that holds no separator, which only a constant states (check/checker.ts
@@ -1070,6 +1078,8 @@ export type TextSplit =
 	| { readonly kind: "decodedPath" }
 	| { readonly kind: "resolvedWithin" }
 	| { readonly kind: "splitLast"; readonly separator: string }
+	| { readonly kind: "srcset" }
+	| { readonly kind: "srcsetTrail" }
 
 /**
  * The code point a separator split's separator is (TextSplit `pieces`, `splitLast`): its text's one Unicode scalar value, which is
@@ -1121,7 +1131,9 @@ export const splitArguments = {
 	rest: ["text", "prefix"],
 	decodedPath: ["text"],
 	resolvedWithin: ["base", "reference"],
-	splitLast: ["text"]
+	splitLast: ["text"],
+	srcset: ["text"],
+	srcsetTrail: ["text"]
 } as const satisfies { readonly [K in TextSplit["kind"]]: NonEmptyReadonlyArray<string> }
 
 /**
@@ -1161,15 +1173,29 @@ export const resolvedWithinHeading = { target: "target" } as const
 export const splitLastHeading = { before: "before", after: "after" } as const
 
 /**
+ * A srcset split's heading (TextSplit `srcset`): each image candidate's place among them, from 0, the whitespace and
+ * commas before it, its url and its descriptor.
+ */
+export const srcsetHeading = {
+	at: "at",
+	lead: "lead",
+	url: "url",
+	descriptor: "descriptor"
+} as const
+
+/** A srcset's trail's heading (TextSplit `srcsetTrail`): the whitespace and commas after its last image candidate. */
+export const srcsetTrailHeading = { trail: "trail" } as const
+
+/**
  * How the rows of one evaluation of a call stand among themselves (CallFunction), which keys them at its arguments, the
  * rows of one evaluation, as a row number keys the rows of its partition (logical/props.ts, ir/keys.ts numberedRow):
  *
  * - `numbered`: a column numbers them, no two alike: a token or separator split's place, the count of the pieces before
- *   it, and a series' element, each integer from its low end to its high end once; a split's rows are keyed by what
- *   keys its text and its ordinal.
+ *   it, a srcset's image candidate's place, and a series' element, each integer from its low end to its high end
+ *   once; a split's rows are keyed by what keys its text and its ordinal.
  * - `one`: there is one row or none, a rest's, a decoded path's, a target within a base's, a split at the last
- *   separator's and a variant's arm's, so what keys its arguments keys its row (ir/keys.ts atMostOneRow): an arm's
- *   source of a cell a key fixes is at most one row.
+ *   separator's, a srcset's trail and a variant's arm's, so what keys its arguments keys its row (ir/keys.ts
+ *   atMostOneRow): an arm's source of a cell a key fixes is at most one row.
  * - `set`: nothing numbers them, a declared function's rows or a field's of its row, which PostgreSQL alone evaluates.
  */
 export type CallNumbering =
@@ -1191,7 +1217,9 @@ export const callNumberings = {
 		rest: { kind: "one" },
 		decodedPath: { kind: "one" },
 		resolvedWithin: { kind: "one" },
-		splitLast: { kind: "one" }
+		splitLast: { kind: "one" },
+		srcset: { kind: "numbered", ordinal: srcsetHeading.at },
+		srcsetTrail: { kind: "one" }
 	},
 	series: { kind: "numbered", ordinal: seriesHeading.at },
 	arm: { kind: "one" }

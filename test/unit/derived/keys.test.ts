@@ -324,8 +324,8 @@ export const derivedRelationKeysStateEachNameAViewsHeadGivesItsKeysVariableAsAKe
 
 /**
  * A stored relation over a call's rows is keyed as they are at the call's argument: a split's and a series' by their
- * place, a rest's and a split at the last separator's by the argument alone, a declared function's by its whole
- * heading.
+ * place, a srcset's candidates by theirs, a rest's, a split at the last separator's and a srcset's trail by the
+ * argument alone, a declared function's by its whole heading.
  *
  * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
@@ -364,7 +364,7 @@ export const aStoredRelationOverACallsRowsIsKeyedByThePlaceThatNumbersThemAtItsA
 			kind: "specification",
 			name: "a call's rows keyed at its argument as its source numbers them: a split's and a series' by their place, a rest's and a split at the last separator's by its argument alone, a declared function's by its whole heading"
 		},
-		box: "a row of lists keyed by its id, beside a token split of its list, a separator split of it, a series from its low to its high or a declared function's rows of its list, each place in the head, fixed to a literal (but a series') or dropped, or its rest after a prefix, or its split at its last comma, or the text after its bounded path's last comma alone",
+		box: "a row of lists keyed by its id, beside a token split of its list, a separator split of it, a series from its low to its high or a declared function's rows of its list, each place in the head, fixed to a literal (but a series') or dropped, or its rest after a prefix, or its split at its last comma, or the text after its bounded path's last comma alone, or the urls of its srcset at their places, in the head, fixed or dropped, or its srcset's trail",
 		kept: [],
 		kills: [
 			{
@@ -381,9 +381,21 @@ export const aStoredRelationOverACallsRowsIsKeyedByThePlaceThatNumbersThemAtItsA
 			},
 			{
 				file: "packages/engine/src/ir/rel.ts",
-				original: '\tsplitLast: { kind: "one" }\n',
-				replacement: '\tsplitLast: { kind: "set" }\n',
+				original: '\tsplitLast: { kind: "one" },\n',
+				replacement: '\tsplitLast: { kind: "set" },\n',
 				why: "A split at the last separator's rows are a set nothing numbers at its argument: a stored relation of the text after a list's last comma proves only its whole heading, a text of no byte bound, and is refused."
+			},
+			{
+				file: "packages/engine/src/ir/rel.ts",
+				original: '\tsrcset: { kind: "numbered", ordinal: srcsetHeading.at },\n',
+				replacement: '\tsrcset: { kind: "set" },\n',
+				why: "A srcset's candidates are a set nothing numbers at its argument: a stored relation of a list's urls at their places proves only its whole heading, a url of no byte bound, and is refused."
+			},
+			{
+				file: "packages/engine/src/ir/rel.ts",
+				original: '\tsrcsetTrail: { kind: "one" }\n',
+				replacement: '\tsrcsetTrail: { kind: "set" }\n',
+				why: "A srcset's trail is a set nothing numbers at its argument: a stored relation of a list's trail proves only its whole heading, a trail of no byte bound, and is refused."
 			},
 			{
 				file: "packages/engine/src/check/checker.ts",

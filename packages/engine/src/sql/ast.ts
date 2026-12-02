@@ -262,6 +262,8 @@ export const builtinFunctions = {
 	array_position: { reach: "row", volatility: "IMMUTABLE" },
 	string_to_array: { reach: "row", volatility: "IMMUTABLE" },
 	regexp_split_to_table: { reach: "row", volatility: "IMMUTABLE" },
+	regexp_matches: { reach: "set", volatility: "IMMUTABLE" },
+	regexp_replace: { reach: "row", volatility: "IMMUTABLE" },
 	ascii: { reach: "row", volatility: "IMMUTABLE" },
 	chr: { reach: "row", volatility: "IMMUTABLE" },
 	to_jsonb: { reach: "row", volatility: "STABLE" },

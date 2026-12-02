@@ -86,6 +86,8 @@ export const splitLibrary = (split: TextSplit): LibraryFn | undefined => {
 		case "pieces":
 		case "rest":
 		case "splitLast":
+		case "srcset":
+		case "srcsetTrail":
 			return undefined
 	}
 }

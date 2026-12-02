@@ -2781,7 +2781,9 @@ const tableNodeShape: S.Shape<TableNode> = S.tagged<TableNode>()("kind", {
 						rest: S.struct({}),
 						decodedPath: S.struct({}),
 						resolvedWithin: S.struct({}),
-						splitLast: S.struct({ separator: S.nonEmptyString })
+						splitLast: S.struct({ separator: S.nonEmptyString }),
+						srcset: S.struct({}),
+						srcsetTrail: S.struct({})
 					})
 				}),
 				series: S.struct({}),

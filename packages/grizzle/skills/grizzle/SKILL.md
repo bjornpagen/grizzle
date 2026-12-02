@@ -889,7 +889,9 @@ to fix, or the compiler's refusal of a schema or login with its fix, and no line
   `r.splitLast(x, ".")` (`{ before, after }`, a row only where `x` holds it, either side possibly empty), so a path's
   extension as Node's `path.posix.extname` reads it is `r.splitLast(Text.concat(Type.literal(Slash, "/"), path), "/")`'s
   `after` as `segment`, then `r.splitLast(segment, ".")`'s `{ before: stem, after: extension }` where
-  `r.ne(stem, "")` and `r.ne(extension, "")`; a split's text may be any text term of the rule, computed or not;
+  `r.ne(stem, "")` and `r.ne(extension, "")`; read a `srcset` attribute's image candidates as HTML parses them with
+  `r.srcset(x)` (`{ at, lead, url, descriptor }`) and what follows the last with `r.srcsetTrail(x)` (`{ trail }`), the
+  pieces in order spelling `x`; a split's text may be any text term of the rule, computed or not;
   percent-decode a URI path with `r.decodedPath(x)` (`{ path }`, a
   row only where `x` is well-formed UTF-8 escapes with no escaped `/`, U+0000 or `%2E` dot segment), and resolve a
   reference within a base with `r.resolvedWithin(base, reference)` (`{ target }`, none where a `..` climbs above the

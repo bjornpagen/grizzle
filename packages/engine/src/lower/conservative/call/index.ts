@@ -24,6 +24,8 @@ import {
 	seriesArguments,
 	seriesHeading,
 	splitLastHeading,
+	srcsetHeading,
+	srcsetTrailHeading,
 	type TextSplit,
 	tokensHeading
 } from "#compiler/ir/rel.ts"
@@ -44,6 +46,7 @@ import type { ParentRows } from "#compiler/lower/conservative/deliver.ts"
 import { lowerExpr } from "#compiler/lower/conservative/expr/index.ts"
 import { collapsedText } from "#compiler/lower/conservative/expr/ops.ts"
 import { provedEmpty } from "#compiler/lower/optimize/cte-policy/index.ts"
+import { srcsetCandidateRegex } from "#compiler/scalar/regex/srcset.ts"
 import type { Call, Cte, Expr, FromSource, OperandSelect, Select } from "#compiler/sql/ast.ts"
 import {
 	arrayOf,
@@ -620,6 +623,11 @@ const splitRows = (
 }
 
 /**
+ * The place from 0 of a row a split's WITH ORDINALITY numbers from 1 (lowerTokens, lowerSrcset): its number less 1.
+ */
+const placeFromZero = (ordinality: Expr): Expr => binary("-", ordinality, lit.int(1, types.bigint))
+
+/**
  * A token split's call (r.tokens): the tokens of its text, each numbered by its place from 0.
  *
  *   SELECT r3.c4 - 1, r3.c3
@@ -651,7 +659,7 @@ const lowerTokens = (node: NodeOf<"Call">, cx: LowerContext, env: Env): OperandS
 		undefined,
 		(name) => {
 			if (name === tokensHeading.at) {
-				return binary("-", read(1), lit.int(1, types.bigint))
+				return placeFromZero(read(1))
 			}
 			if (name === tokensHeading.token) {
 				return read(0)
@@ -864,6 +872,101 @@ const lowerSplitLast = (
 	)
 }
 
+/** The global flag of a PostgreSQL regular expression function: every match in order, each after the one before. */
+const everyMatch = "g"
+
+/**
+ * A srcset split's call (r.srcset): its image candidates as the HTML Standard's "parse a srcset attribute" reads them,
+ * each numbered by its place from 0.
+ *
+ *   SELECT r3.c4 - 1, r3.c3[1], r3.c3[2], r3.c3[3]
+ *     FROM pg_catalog.regexp_matches(<the text>, <candidate>, 'g') WITH ORDINALITY AS r3(c3, c4)
+ *
+ * The candidate expression (scalar/regex/srcset.ts srcsetCandidateRegex) captures a candidate's lead, url and
+ * descriptor, and its matches in order, the global flag's, are the candidates in order, so each match's captures are
+ * its candidate's pieces, none NULL, since each group takes part in every match, and a text of whitespace and commas
+ * alone has none. WITH ORDINALITY numbers each match from 1, so a candidate's place is its number less 1; two candidates
+ * never share one, so the rows are a set its place keys. regexp_matches reads code points under the database's
+ * C.UTF-8, so its classes are the characters the grammar names, and a multibyte character is one of them.
+ */
+const lowerSrcset = (node: NodeOf<"Call">, cx: LowerContext, env: Env): OperandSelect => {
+	const columns = splitColumns(node, 2, cx)
+	const { read } = columns
+	const item = splitItem(
+		call("regexp_matches", [
+			splitArgument(node, "text", cx, env),
+			lit.text(srcsetCandidateRegex, types.text),
+			lit.text(everyMatch, types.text)
+		]),
+		columns,
+		true
+	)
+	const captured = (group: number): Expr => ({
+		kind: "subscript",
+		array: read(0),
+		index: lit.int(group, types.integer)
+	})
+	return splitRows(
+		node,
+		item,
+		undefined,
+		(name) => {
+			switch (name) {
+				case srcsetHeading.at:
+					return placeFromZero(read(1))
+				case srcsetHeading.lead:
+					return captured(1)
+				case srcsetHeading.url:
+					return captured(2)
+				case srcsetHeading.descriptor:
+					return captured(3)
+				default:
+					return defect(
+						`a srcset split's heading of its place, lead, url and descriptor, not ${name}`
+					)
+			}
+		},
+		"a srcset split's rows"
+	)
+}
+
+/**
+ * A srcset's trail's call (r.srcsetTrail): what follows its last image candidate, one row.
+ *
+ *   SELECT r3.c3 FROM pg_catalog.regexp_replace(<the text>, <candidate>, '', 'g') AS r3(c3)
+ *
+ * The candidates are the matches of the candidate expression in order, each from the end of the one before, the first
+ * from the text's start (lowerSrcset), so they cover the text up to the last one's end, and removing every one of them
+ * leaves what follows it: the trail, the whole text where it holds none. The one row is the trail, which the call's
+ * argument determines.
+ */
+const lowerSrcsetTrail = (node: NodeOf<"Call">, cx: LowerContext, env: Env): OperandSelect => {
+	const columns = splitColumns(node, 1, cx)
+	const { read } = columns
+	const item = splitItem(
+		call("regexp_replace", [
+			splitArgument(node, "text", cx, env),
+			lit.text(srcsetCandidateRegex, types.text),
+			lit.text("", types.text),
+			lit.text(everyMatch, types.text)
+		]),
+		columns,
+		false
+	)
+	return splitRows(
+		node,
+		item,
+		undefined,
+		(name) => {
+			if (name === srcsetTrailHeading.trail) {
+				return read(0)
+			}
+			defect(`a srcset's trail's heading of its trail, not ${name}`)
+		},
+		"a srcset's trail's rows"
+	)
+}
+
 /** A split's rows (ir/rel.ts TextSplit), by its kind. */
 const lowerSplit = (
 	node: NodeOf<"Call">,
@@ -884,6 +987,10 @@ const lowerSplit = (
 			return lowerResolvedWithin(node, cx, env)
 		case "splitLast":
 			return lowerSplitLast(node, split.separator, cx, env)
+		case "srcset":
+			return lowerSrcset(node, cx, env)
+		case "srcsetTrail":
+			return lowerSrcsetTrail(node, cx, env)
 	}
 }
 

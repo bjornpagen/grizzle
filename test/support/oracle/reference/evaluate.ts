@@ -29,6 +29,7 @@ import {
 	piecesHeading,
 	seriesArguments,
 	splitLastHeading,
+	srcsetHeading,
 	type TextSplit,
 	tokensHeading,
 	type VarDecl,
@@ -84,6 +85,110 @@ import {
 /** A run of XML whitespace (XML 1.0, S: tab, LF, CR and space), at which a whitespace-separated list splits. */
 const xmlSpaceRuns = regex("[\\t\\n\\r ]+", "u")
 
+/** One image candidate of a `srcset` (srcsetOf): the stretches of the text before its url, of its url, and after it. */
+export interface SrcsetCandidate {
+	readonly lead: string
+	readonly url: string
+	readonly descriptor: string
+}
+
+/** A `srcset` read (srcsetOf): its image candidates in order, and what follows the last. */
+export interface SrcsetRead {
+	readonly candidates: ReadonlyArray<SrcsetCandidate>
+	readonly trail: string
+}
+
+/** HTML's ASCII whitespace (Infra): TAB, LF, FF, CR and SPACE. */
+const isAsciiWhitespace = (c: string | undefined): boolean =>
+	c === "\t" || c === "\n" || c === "\f" || c === "\r" || c === " "
+
+/**
+ * A `srcset` read as the HTML Standard's "parse a srcset attribute" algorithm reads it (§4.8.4.3.10), transcribed step
+ * by step, its position a code unit's, which is a code point's at every character the algorithm names, each ASCII:
+ * the splitting loop collects ASCII whitespace and commas, where the text is done returns the candidates, collects a
+ * run of no ASCII whitespace as the url and, where it ends with a comma, removes its trailing commas and adds the
+ * candidate with no descriptors; otherwise the descriptor tokenizer skips whitespace and runs its states, "in
+ * descriptor", "in parens" and "after descriptor", until a comma in descriptor, which it consumes, or the text's end.
+ * Each candidate is kept as the stretches of the text the algorithm reads it from: its lead, what the splitting loop
+ * collected before it, the trailing commas removed from the url before it among them; its url; and its descriptor,
+ * every character the tokenizer read, but the comma that ended it, which the next splitting loop collects again as it
+ * would have. What the last splitting loop collected is the trail.
+ */
+export const srcsetOf = (input: string): SrcsetRead => {
+	const candidates: Array<SrcsetCandidate> = []
+	let position = 0
+	for (;;) {
+		const leadStart = position
+		while (isAsciiWhitespace(input[position]) || input[position] === ",") {
+			position += 1
+		}
+		if (position >= input.length) {
+			return { candidates, trail: Str.slice(leadStart)(input) }
+		}
+		const urlStart = position
+		while (position < input.length && !isAsciiWhitespace(input[position])) {
+			position += 1
+		}
+		const lead = Str.slice(leadStart, urlStart)(input)
+		const run = Str.slice(urlStart, position)(input)
+		if (Str.endsWith(",")(run)) {
+			let urlEnd = position
+			while (input[urlEnd - 1] === ",") {
+				urlEnd -= 1
+			}
+			candidates.push({ lead, url: Str.slice(urlStart, urlEnd)(input), descriptor: "" })
+			position = urlEnd
+			continue
+		}
+		const descriptorStart = position
+		while (isAsciiWhitespace(input[position])) {
+			position += 1
+		}
+		let state: "in descriptor" | "in parens" | "after descriptor" = "in descriptor"
+		let descriptorEnd: number | undefined
+		while (descriptorEnd === undefined) {
+			const c = input[position]
+			switch (state) {
+				case "in descriptor":
+					if (isAsciiWhitespace(c)) {
+						state = "after descriptor"
+					} else if (c === ",") {
+						descriptorEnd = position
+					} else if (c === "(") {
+						state = "in parens"
+					} else if (c === undefined) {
+						descriptorEnd = position
+					}
+					break
+				case "in parens":
+					if (c === ")") {
+						state = "in descriptor"
+					} else if (c === undefined) {
+						descriptorEnd = position
+					}
+					break
+				case "after descriptor":
+					if (c === undefined) {
+						descriptorEnd = position
+					} else if (!isAsciiWhitespace(c)) {
+						state = "in descriptor"
+						position -= 1
+					}
+					break
+			}
+			if (descriptorEnd === undefined) {
+				position += 1
+			}
+		}
+		candidates.push({
+			lead,
+			url: run,
+			descriptor: Str.slice(descriptorStart, descriptorEnd)(input)
+		})
+		position = descriptorEnd
+	}
+}
+
 /**
  * A split's rows over its arguments `args`, its texts by name (ir/rel.ts splitArguments), in `heading`'s order, by its
  * own reading of each kind: a token split's by XML's reading of a whitespace-separated list (XML Schema Part 2 §4.3.6
@@ -93,7 +198,8 @@ const xmlSpaceRuns = regex("[\\t\\n\\r ]+", "u")
  * prefix's where the text starts with it, none where it does not; a decoded path's (decodedPathOf); a target within a
  * base's, the oracle's own resolution where its walk climbs nowhere (oracle/evaluate/uri.ts); and a split at the last
  * separator's, the text before JavaScript's lastIndexOf of the separator and the text after it, none where the text
- * holds no separator.
+ * holds no separator; a srcset's candidates, each at its place from 0, and its trail, by HTML's own algorithm
+ * (srcsetOf).
  */
 const splitRows = (
 	split: TextSplit,
@@ -143,6 +249,25 @@ const splitRows = (
 					)
 				]
 			})
+		}
+		case "srcset":
+			return Arr.map(srcsetOf(args("text")).candidates, (candidate, place) =>
+				Arr.map(heading, (c): Value => {
+					switch (c.name) {
+						case srcsetHeading.at:
+							return BigInt(place)
+						case srcsetHeading.lead:
+							return candidate.lead
+						case srcsetHeading.url:
+							return candidate.url
+						default:
+							return candidate.descriptor
+					}
+				})
+			)
+		case "srcsetTrail": {
+			const { trail } = srcsetOf(args("text"))
+			return [Arr.map(heading, (): Value => trail)]
 		}
 	}
 }

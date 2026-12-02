@@ -735,6 +735,36 @@ type RuleSplitLast = <const X extends CallArgs<TokensArgs>["text"]>(
 	CallNumberings["split"]["splitLast"]
 >
 
+/**
+ * Rule.srcset: a `srcset` attribute's image candidates as the HTML Standard parses them (§4.8.4.3.10), its text a term
+ * of any text, a parameter or a JavaScript string, as a call's value argument of a text field is: a source a rule
+ * matches as it matches a call's rows (CallSource), its facts each candidate's place, lead, url and descriptor, needing
+ * what its text needs.
+ */
+type RuleSrcset = <const X extends CallArgs<TokensArgs>["text"]>(
+	text: X
+) => CallSource<
+	FactOfFields<SrcsetFields>,
+	BindMapParams<{ readonly text: X }>,
+	SrcsetFields,
+	CallReads<{ readonly text: X }>,
+	CallNumberings["split"]["srcset"]
+>
+
+/**
+ * Rule.srcsetTrail: what follows a `srcset`'s last image candidate, its text as Rule.srcset takes it: a source a rule
+ * matches as it matches a call's rows (CallSource), one fact, the trail, needing what its text needs.
+ */
+type RuleSrcsetTrail = <const X extends CallArgs<TokensArgs>["text"]>(
+	text: X
+) => CallSource<
+	FactOfFields<SrcsetTrailFields>,
+	BindMapParams<{ readonly text: X }>,
+	SrcsetTrailFields,
+	CallReads<{ readonly text: X }>,
+	CallNumberings["split"]["srcsetTrail"]
+>
+
 /** A target within a base's two arguments (RuleResolvedWithin): its base and its reference, each of any text. */
 type WithinArgs = { readonly base: TextField<string>; readonly reference: TextField<string> }
 
@@ -787,6 +817,17 @@ type WithinFields = { readonly target: TextField<string> }
 
 /** A split at the last separator's heading (RuleSplitLast): the text before that separator and the text after it. */
 type SplitLastFields = { readonly before: TextField<string>; readonly after: TextField<string> }
+
+/** A srcset split's heading (RuleSrcset): each image candidate's place from 0, its lead, its url and its descriptor. */
+type SrcsetFields = {
+	readonly at: NaturalField
+	readonly lead: TextField<string>
+	readonly url: TextField<string>
+	readonly descriptor: TextField<string>
+}
+
+/** A srcset's trail's heading (RuleSrcsetTrail): the whitespace and commas after its last image candidate. */
+type SrcsetTrailFields = { readonly trail: TextField<string> }
 
 /** Rule.not: a relational negation over a source of the schema of the rule it is called on (Rule). */
 type RuleNot = <
@@ -904,6 +945,19 @@ export interface Rule<S, Params = unknown, Sole = "no match", Facts = NoFacts, C
 	 * separator, and none where it does not (RuleSplitLast).
 	 */
 	readonly splitLast: RuleSplitLast
+	/**
+	 * A `srcset` attribute's image candidates as the HTML Standard's "parse a srcset attribute" reads them
+	 * (§4.8.4.3.10), a source the rule matches: `at`, each candidate's place from 0, a natural, `lead`, the ASCII
+	 * whitespace and commas before it, `url`, a run of no whitespace that starts and ends with no comma, and
+	 * `descriptor`, every character after the url to the first comma outside parentheses or the text's end (RuleSrcset).
+	 */
+	readonly srcset: RuleSrcset
+	/**
+	 * What follows a `srcset`'s last image candidate, a source the rule matches: one fact, `trail`, its ASCII whitespace
+	 * and commas, the whole text where it holds no candidate, so each candidate's lead, url and descriptor, then the
+	 * trail, are the text (RuleSrcsetTrail).
+	 */
+	readonly srcsetTrail: RuleSrcsetTrail
 	/**
 	 * Each integer from `low` to `high`, both included, none where `low` lies above `high`, a source the rule matches:
 	 * `at`, each integer, of the ends' common type, every one between the least value `low` takes and the greatest

@@ -806,8 +806,9 @@ definition too.
   count of an item does, bind the unit's fields in the law. Its probe would fold every group at its terms again at each
   write, work that grows with the units. A query that reads it is untouched, and so is a law over a derived relation
   that aggregates nothing at terms that leave its unit free, a chain of keyed reads from its terms. A recursion and a
-  text's tokens, pieces, rest, decoded path, target within a base and split at its last separator (`r.tokens`,
-  `r.split`, `r.rest`, `r.decodedPath`, `r.resolvedWithin`, `r.splitLast`, [Text](reads-and-writes.md#text)) are read by a unit-local
+  text's tokens, pieces, rest, decoded path, target within a base, split at its last separator and srcset (`r.tokens`,
+  `r.split`, `r.rest`, `r.decodedPath`, `r.resolvedWithin`, `r.splitLast`, `r.srcset`, `r.srcsetTrail`,
+  [Text](reads-and-writes.md#text)) are read by a unit-local
   rule, below, and refused in any other: a split as `UnsupportedLawFamily` naming what the query does, and a rule over
   a recursion as `Refused`, naming the unit-locality it lacks. `orderBy(...).take(k)`, `attach` or an
   approximate search, in the query or in a query it negates, are refused the same way (`Refused` over a derived
