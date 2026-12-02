@@ -4,8 +4,9 @@
  * against the reference evaluator's per-parent delivery, every cell text's trusting conversion against its strict
  * reading, and every read read again, exactly as it first answered, over its facts stored otherwise.
  *
- * Oracle: the reference evaluator's per-parent delivery, the kernel's strict reader of each cell, and the read itself
- * under another storage order and spelling.
+ * Oracle: the reference evaluator's per-parent delivery, the kernel's strict reader of each cell, the read itself under
+ * another storage order and spelling, and, of which installations grizzle refuses, docs/limits.md's rule ("Keys and
+ * indexes") applied to each read's own filters and orders (test/support/oracle/public/seek.ts).
  *
  * Features: suite.ts's situations, every program form and identifier kind, and each decline of the reference.
  */
@@ -24,11 +25,14 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
  * Agrees with the reference on generated programs, read through every public form, each case installing its program's
  * schema through its migration on a database of its own, as each case of the search installed its own.
  *
- * It searches with the runner's budget (runner/limits.ts searchRuns, steeredCases): it declares no kill, and its
- * catch, issue #3's, which its two kept cases hold, was cured by a representation, the value-only Numeric
- * (scalar/values/decimal.ts), which no one-line mutant plants again: with the mean's trim_scale dropped
- * (lower/conservative/group/index.ts aggregateExpr scaleFree) every witness passed (lane CULL-ORACLE's pubkill.log,
- * 2026-11-23).
+ * It searches with the runner's budget (runner/limits.ts searchRuns, steeredCases). Its kills plant a delivery in no
+ * stated order, and each side of the refusals docs/limits.md states of an index of a text of no byte bound, which its
+ * aimed witnesses reach (suite.ts aims): seek.ts missing an equality in a connective, a membership, a range, a take seek
+ * or a page seek, so grizzle's refusal reads as one of an installation the rule admits, and grizzle admitting one, so
+ * its installation reads as one the rule refuses. Issue #3's catch, which two kept cases hold, was cured by a
+ * representation, the value-only Numeric (scalar/values/decimal.ts), which no one-line mutant plants again: with the
+ * mean's trim_scale dropped (lower/conservative/group/index.ts aggregateExpr scaleFree) every witness passed (lane
+ * CULL-ORACLE's pubkill.log, 2026-11-23).
  */
 export const agreesWithTheReferenceOnGeneratedProgramsReadThroughEveryPublicForm = property.explore(
 	publicCases,
@@ -118,6 +122,70 @@ export const agreesWithTheReferenceOnGeneratedProgramsReadThroughEveryPublicForm
 				original: "\t\t\torderBy: heading.length === 0 ? [] : orderBy(source.map)\n",
 				replacement: "\t\t\torderBy: heading.length >= 0 ? [] : orderBy(source.map)\n",
 				why: "A delivered relation's rows sent in no stated order, its subquery's order assumed to survive the outer level, which PostgreSQL never promises: the order law refuses a read whose rows can stand in more than one order and whose statements state no ORDER BY."
+			},
+			{
+				file: "test/support/oracle/public/seek.ts",
+				original:
+					'const binds = (j: Connective): boolean => j.kind === "and" || j.args.length === 1\n',
+				replacement: "const binds = (j: Connective): boolean => j.args.length === 1\n",
+				why: "The oracle reading an r.and's comparisons as no filter of the rule's, so it misses the equality a text of no byte bound is stated in inside a connective (docs/limits.md, Keys and indexes) and reads grizzle's refusal as one of an installation the rule admits."
+			},
+			{
+				file: "test/support/oracle/public/seek.ts",
+				original:
+					"\tconst members: ReadonlyArray<InSet> = Arr.filter(rule.inSets, (s) => s.values.length > 0)\n",
+				replacement: "\tconst members: ReadonlyArray<InSet> = []\n",
+				why: "The oracle reading an r.in as no lookup, so it misses the membership a text of no byte bound is looked up by and reads grizzle's refusal as one of an installation the rule admits."
+			},
+			{
+				file: "test/support/oracle/public/seek.ts",
+				original: "\t\t...Arr.flatMap(rule.between, betweenSides)\n",
+				replacement: "\t\t...Arr.flatMap(rule.between, () => [])\n",
+				why: "The oracle reading an r.between as no range, so it misses the range a text of no byte bound is read by and reads grizzle's refusal as one of an installation the rule admits."
+			},
+			{
+				file: "test/support/oracle/public/seek.ts",
+				original:
+					'\t...(q.bound.kind === "take" && seekRefused(takeOrder(q.heading, q.bound), queryKeys(q))\n',
+				replacement: "\t...(false\n",
+				why: "The oracle predicting no take's seek, so it misses a take whose order's keyed prefix holds a text of no byte bound and reads grizzle's refusal as one of an installation the rule admits."
+			},
+			{
+				file: "test/support/oracle/public/seek.ts",
+				original: '\t\t\t\t\t? ["page seek" as const]\n',
+				replacement: "\t\t\t\t\t? []\n",
+				why: "The oracle predicting no page's seek, so it misses a page whose order's keyed prefix holds a text of no byte bound and reads grizzle's refusal as one of an installation the rule admits."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t\t? e.args.flatMap(conjunctsIn)\n",
+				replacement: "\t\t\t? [e]\n",
+				why: "A conjunction read as one conjunct, so an equality stated inside an r.and binds nothing, and a read stating a text of no byte bound equal to a value in one is admitted, read whole, where the rule refuses it."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: '\tif (c.kind === "inList" && !c.not) {\n',
+				replacement: '\tif (c.kind === "inList" && c.not) {\n',
+				why: "A membership read as no lookup, so a read looking a text of no byte bound up by an r.in is admitted, read whole, where the rule refuses it."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t\t\t\t? column !== undefined && !equal.has(r.key.column)\n",
+				replacement:
+					'\t\t\t\t\t? column !== undefined && column.kind !== "text" && !equal.has(r.key.column)\n',
+				why: "A range of a text column read as no range, so a read ranging a text of no byte bound is admitted, read whole, where the rule refuses it."
+			},
+			{
+				file: "packages/engine/src/lower/shapes/take/index.ts",
+				original: '\t\t\tlimit: orderedLimit("take seek", orderBy, cx.boundExpr(node.bound))\n',
+				replacement: "\t\t\tlimit: cx.boundExpr(node.bound)\n",
+				why: "A take's LIMIT stated of no index order, so no index of its order is asked, and a take whose order's keyed prefix holds a text of no byte bound is admitted where the rule refuses its seek."
+			},
+			{
+				file: "packages/engine/src/lower/shapes/page/rows.ts",
+				original: '\t\t\tlimit: orderedLimit("page seek", orderBy, limit),\n',
+				replacement: "\t\t\tlimit,\n",
+				why: "A page's LIMIT stated of no index order, so no index of its order is asked, and a page whose order's keyed prefix holds a text of no byte bound is admitted where the rule refuses its seek."
 			}
 		]
 	}

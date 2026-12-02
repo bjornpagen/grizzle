@@ -110,7 +110,7 @@ import {
 	type StoredFact,
 	type Var
 } from "#test/support/oracle/public/program.ts"
-import { lookupUndigested, seekUnrepresentable } from "#test/support/oracle/public/seek.ts"
+import { type RefusalReason, refusalsOf } from "#test/support/oracle/public/seek.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
 import { installationGroup, replaceRows } from "#test/support/substrate/replace.ts"
 import { claimsOfNoFact, Substrate, worldSession } from "#test/support/substrate/substrate.ts"
@@ -1682,14 +1682,12 @@ interface Members {
 }
 
 /**
- * Whether grizzle's refusal `e` of a case's installation is the one the case states: an UnrepresentableKey whose every
- * key no B-tree entry holds, a text of no byte bound (unboundedText, or undigestedText where the read binds it by
- * equality and the schema declares no digest of it, which no generated schema does) or an entry past BTMaxItemSize,
- * where one of the case's paged reads asks a page seek no B-tree entry holds (seek.ts seekUnrepresentable, over this
- * oracle's own keyed prefix of its order, never the compiler's cut) or one of its reads looks a text of no byte bound
- * up by equality with no key bound beside it (seek.ts lookupUndigested).
+ * Whether grizzle's refusal `e` of a case's installation is UnrepresentableKey of entries no B-tree holds, as
+ * docs/limits.md "Keys and indexes" states it of a read: every key it names a text of no byte bound (unboundedText, or
+ * undigestedText where the read binds it by equality and the schema declares no digest of it, which no generated
+ * schema does) or an entry past BTMaxItemSize.
  */
-const refusedAsSpecified = (c: ProgramCase, e: unknown): boolean =>
+const unrepresentable = (e: unknown): boolean =>
 	isCompileError(e) &&
 	e.reason._tag === "UnrepresentableKey" &&
 	Arr.every(
@@ -1699,11 +1697,17 @@ const refusedAsSpecified = (c: ProgramCase, e: unknown): boolean =>
 			(k.fault.kind === "undigestedText" && k.fault.digest === undefined) ||
 			k.fault.kind === "orderedColumns" ||
 			k.fault.kind === "btreeEntry"
-	) &&
-	refusalPredicted(c)
+	)
 
-/** Whether the oracle predicts the case's installation refused: a page seek or an equality lookup no entry holds. */
-const refusalPredicted = (c: ProgramCase): boolean => seekUnrepresentable(c) || lookupUndigested(c)
+/** The situation a refusal of grizzle's is noted as where it is the one refusal the oracle allows of the case. */
+const refusalSituations: Readonly<Record<RefusalReason, PublicFeature>> = {
+	"page seek": "a page seek refused for its keyed prefix",
+	"take seek": "a take seek refused for its keyed prefix",
+	equality: "an equality lookup refused for a text of no byte bound",
+	connective: "an equality in a connective refused for a text of no byte bound",
+	membership: "a membership lookup refused for a text of no byte bound",
+	range: "a range refused for a text of no byte bound"
+}
 
 /**
  * One case through grizzle's public runtime, judged against the reference.
@@ -1775,20 +1779,26 @@ export const runCase = (
 				{ ambient: c.ambient, label: "real" }
 			)
 		)
+		const refusals = refusalsOf(c)
 		if (Result.isFailure(installation)) {
-			if (refusedAsSpecified(c, installation.failure)) {
-				note(
-					seekUnrepresentable(c)
-						? "a page seek refused for its keyed prefix"
-						: "an equality lookup refused for a text of no byte bound"
-				)
+			if (unrepresentable(installation.failure) && refusals.possible.size > 0) {
+				const [only, ...others] = [...refusals.possible]
+				if (only !== undefined && others.length === 0) {
+					note(refusalSituations[only])
+				}
 				return
 			}
 			return yield* unready(
-				refusalPredicted(c)
+				refusals.possible.size > 0
 					? "grizzle refused the installation, which the oracle predicts refused, but not as the refusal it predicts"
 					: "grizzle refused an installation the oracle predicts it admits"
 			)(installation.failure)
+		}
+		if (refusals.certain.size > 0) {
+			return yield* new Disagreement({
+				check: "setup",
+				report: `grizzle admitted an installation the oracle predicts refused (${Arr.join(Arr.fromIterable(refusals.certain), ", ")})\n${printCase(c)}`
+			})
 		}
 		const done = installation.success.installed
 		const value = built.installedAs(done.schema)
