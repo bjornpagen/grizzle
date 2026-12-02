@@ -152,9 +152,12 @@ export const aRelationParameterBoundToAQueryIsReadOnceBeforeThePartItIsBoundOnBy
 										return yield* Effect.die(new Error("the ChangeSet loads as a change"))
 									}
 									const variant = variantOf(ctx, loaded.variants)
+									/** The carriers filled within the call's strata, a binding's among them; a carrier around
+									 * the strata holds a member slot's facts, the call's own input, staged where two statements
+									 * read them (write/program/slot-carriers.ts), never a binding's. */
 									const carriers = Arr.filter(
 										variant.entry.program.statements,
-										(s) => s.step.kind === "carrier"
+										(s) => s.step.kind === "carrier" && s.step.stratum !== undefined
 									).length
 									assertThat(
 										carriers,

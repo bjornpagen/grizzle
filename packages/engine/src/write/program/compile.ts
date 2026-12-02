@@ -1163,7 +1163,7 @@ const optimizedArtifact = (
 		const staged = withStagedSlots(statements, plan.carriers, plan.declaring, lowering.w.binding)
 		return settledArtifact(
 			admittedFlight(
-				staged.statements,
+				borrowsLead(staged.statements),
 				lowering.w.cx,
 				callerParams(frontend.params),
 				lowering.w.binding
@@ -1226,6 +1226,30 @@ const withBorrows = (
 		names: statement.sql.nameMap
 	}))
 	return [...own, ...moved]
+}
+
+/**
+ * `statements`, a flight in the order it runs, once its borrows lead every statement that reads a stored row: ahead of
+ * its last borrow statement stand only borrows and the carriers around the strata, each a member slot's facts staged
+ * from the call's own arrays (slot-carriers.ts), which read no stored row. Any other statement there would read a unit's
+ * rows before the borrow that holds the unit is taken, rows another call may change under READ COMMITTED before this
+ * call's lock is held: an internal compiler error, never a program.
+ */
+const borrowsLead = (statements: ReadonlyArray<PlacedStatement>): ReadonlyArray<PlacedStatement> => {
+	const last = statements.findLastIndex((p) => p.kind === "own" && p.step.kind === "borrow")
+	const early = statements
+		.slice(0, Math.max(last, 0))
+		.findIndex(
+			(p) =>
+				p.kind !== "own" ||
+				!(p.step.kind === "borrow" || (p.step.kind === "carrier" && p.step.stratum === undefined))
+		)
+	if (early >= 0) {
+		defect(
+			`statement ${early} of the flight reads stored rows before borrow statement ${last}, which holds them`
+		)
+	}
+	return statements
 }
 
 /**
