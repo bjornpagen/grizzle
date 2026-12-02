@@ -12,6 +12,7 @@ import {
 	memberBorrows
 } from "#compiler/analysis/isolation/borrows.ts"
 import type { MemberFacts } from "#compiler/analysis/isolation/facts.ts"
+import { propsUnder, unplaced } from "#compiler/analysis/physical/analyze.ts"
 import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import { canonicalEquals, catchRefusal, unwrap } from "#compiler/core/canonical.ts"
 import type { Borrow, BorrowFault } from "#compiler/core/certificate.ts"
@@ -2049,8 +2050,16 @@ const placementOf = (dag: RelDag, schema: CatalogSchema): DedupPlan =>
 	unwrap(
 		placeDeduplication(dag, {
 			context: "transaction",
-			/** A write program records no constraint premise: its statements run in the transaction they prove for. */
-			catalog: evidenceCatalog(schema),
+			/**
+			 * A write program records no constraint premise: its statements run in the transaction they prove for. Its
+			 * placement carries no physical properties computed before it.
+			 */
+			carried: propsUnder({
+				context: "transaction",
+				catalog: evidenceCatalog(schema),
+				realization: unplaced,
+				roots: "ignored"
+			}),
 			roots: "ignored"
 		})
 	)

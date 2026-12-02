@@ -4,6 +4,7 @@ import { assert, nonEmpty } from "@bjornpagen/testing/assert"
 import { type Aimed, aimed, boolean, element, type Gen, map, oneOf } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Record as Rec, Result } from "effect"
+import { propsUnder, unplaced } from "#compiler/analysis/physical/analyze.ts"
 import { NodeId } from "#compiler/core/ids.ts"
 import { nodesByLabel, relNode, rooted } from "#compiler/ir/dag.ts"
 import type { EvidenceCatalog, TemplateContext } from "#compiler/ir/evidence.ts"
@@ -156,7 +157,14 @@ export const sound = (
 	env: Env,
 	c: Case<DedupFeature>
 ): void => {
-	const plan = succeeded(placeDeduplication(dag, env), "the placement")
+	const plan = succeeded(
+		placeDeduplication(dag, {
+			context: env.context,
+			carried: propsUnder({ ...env, realization: unplaced }),
+			roots: env.roots
+		}),
+		"the placement"
+	)
 	const verified = succeeded(verifyMultiplicity(dag, plan, env), "the verification")
 	assert.deepEqual(verified.problems, [])
 	if (plan.placements.length > 0) {

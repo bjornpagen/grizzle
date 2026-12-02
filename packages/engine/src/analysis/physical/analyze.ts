@@ -153,9 +153,9 @@ const noneKept: ReadonlyMap<RelNode, PhysicalProps> = new Map()
  * Each node's physical properties under one env, its inputs' first, each computed once for as long as its holder holds
  * it: a node's properties read its own realization, its inputs' properties and, for a SelfRef, its Recursive's
  * realization (rules.ts), so one value answers every DAG under `env` that holds the node, whichever state of an edit
- * it is read in: a rewrite pass reads the cells of every state of its edited DAG through one (lower/optimize/demand/frame.ts
- * physicalAnalyses), so a node an edit kept (ir/dag.ts finishCells) is computed once for the pass. A node `kept` holds
- * carries the properties it holds there.
+ * it is read in: a compile's rewrite passes read the cells of every state of their edited DAGs through one
+ * (lower/optimize/demand/frame.ts compileProps), so a node an edit or a pass kept (ir/dag.ts finishCells) is computed once
+ * for the compile. A node `kept` holds carries the properties it holds there.
  */
 export class PropsUnder {
 	readonly env: PhysicalEnv
@@ -259,21 +259,73 @@ export const reanalyzePhysical = (
 	previous: PhysicalAnalysis,
 	env: PhysicalEnv,
 	changed: ReadonlySet<NodeId>
+): PhysicalAnalysis =>
+	analysisOver(
+		previous.dag,
+		previous.order,
+		new PropsUnder(
+			env,
+			carriedProps(
+				previous.order,
+				(node) => changed.has(node.id) || (node.kind === "SelfRef" && changed.has(node.recursive)),
+				(node) => previous.of(node).props
+			)
+		)
+	)
+
+/**
+ * The analysis of `dag` under `placement`, in the catalog of `carried`, the properties a compile's rewrites read its
+ * DAGs' nodes through (lower/optimize/demand/frame.ts compileProps): a node whose realization is the one `carried`
+ * computes it under, as is its Recursive's for a SelfRef, and none of whose inputs is computed again, has the
+ * properties `carried` holds or computes for it, which it carries, as reanalyzePhysical's carry; every other node is
+ * computed again, inputs first. The analysis is the one analyzePhysical computes under `placement` in that catalog: a
+ * placement's first (lower/optimize/dedup), whose policy differs from no placement only at its set unions, so every
+ * node below them is the rewrites'.
+ */
+export const analyzePhysicalCarrying = (
+	dag: RelDag,
+	carried: PropsUnder,
+	placement: Omit<PhysicalEnv, "catalog">
 ): PhysicalAnalysis => {
+	const env: PhysicalEnv = { ...placement, catalog: carried.env.catalog }
+	const was = carried.env.realization
+	const order = topoOrder(dag)
+	return analysisOver(
+		dag,
+		order,
+		new PropsUnder(
+			env,
+			carriedProps(
+				order,
+				(node) =>
+					realizationOf(env.realization, node) !== realizationOf(was, node) ||
+					(node.kind === "SelfRef" && env.realization(node.recursive) !== was(node.recursive)),
+				(node) => carried.of(node)
+			)
+		)
+	)
+}
+
+/**
+ * The properties a node of `order` carries into an analysis under a realization that differs from the one `carriedOf`
+ * answers under at the nodes `differs` names: every node that differs in none of them and none of whose inputs is
+ * computed again, in topological order, its inputs' first.
+ */
+const carriedProps = (
+	order: ReadonlyArray<RelNode>,
+	differs: (node: RelNode) => boolean,
+	carriedOf: (node: RelNode) => PhysicalProps
+): ReadonlyMap<RelNode, PhysicalProps> => {
 	const again = new Set<RelNode>()
 	const kept = new Map<RelNode, PhysicalProps>()
-	for (const node of previous.order) {
-		if (
-			changed.has(node.id) ||
-			(node.kind === "SelfRef" && changed.has(node.recursive)) ||
-			inputsOf(node).some((input) => again.has(input))
-		) {
+	for (const node of order) {
+		if (differs(node) || inputsOf(node).some((input) => again.has(input))) {
 			again.add(node)
 		} else {
-			kept.set(node, previous.of(node).props)
+			kept.set(node, carriedOf(node))
 		}
 	}
-	return analysisOver(previous.dag, previous.order, new PropsUnder(env, kept))
+	return kept
 }
 
 /** The analysis of `dag`, its nodes in topological order `order`, under `props`'s env, each node's properties

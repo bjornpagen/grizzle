@@ -78,18 +78,16 @@ export const placementDeliversTheReferenceSetWithNoRepeatsOnGeneratedRootedAndNo
 			{
 				file: "packages/engine/src/analysis/physical/analyze.ts",
 				original:
-					'\t\t\tchanged.has(node.id) ||\n\t\t\t(node.kind === "SelfRef" && changed.has(node.recursive)) ||\n\t\t\tinputsOf(node).some((input) => again.has(input))',
-				replacement:
-					'\t\t\t(node.kind === "SelfRef" && changed.has(node.recursive)) || inputsOf(node).some((input) => again.has(input))',
-				why: 'Operator mutant (disjunct) at packages/engine/src/analysis/physical/analyze.ts:129 in reanalyzePhysical: `changed.has(node.id) ||\n\t\t\t(node.kind === "SelfRef" && changed.has(node.recursiv` becomes `(node.kind === "SelfRef" && changed.has(node.recursive)) || inputsOf(node).some(`; the property fails (lane CATCH, grizzle 0baff5d6).'
+					'\t\t\t\t(node) => changed.has(node.id) || (node.kind === "SelfRef" && changed.has(node.recursive)),',
+				replacement: '\t\t\t\t(node) => node.kind === "SelfRef" && changed.has(node.recursive),',
+				why: "A placement round's analysis carries the properties the round before computed for the very nodes it decided (analysis/physical/analyze.ts reanalyzePhysical), so a node it realized `distinct` keeps its plain form's keys, its obligation stays outstanding, and the next round owes a DISTINCT on a node already `distinct`, a defect."
 			},
 			{
 				file: "packages/engine/src/analysis/physical/analyze.ts",
 				original:
-					'\t\t\tchanged.has(node.id) ||\n\t\t\t(node.kind === "SelfRef" && changed.has(node.recursive)) ||\n\t\t\tinputsOf(node).some((input) => again.has(input))',
-				replacement:
-					'\t\t\t(node.kind === "SelfRef" && changed.has(node.recursive)) || inputsOf(node).some((input) => again.has(input))',
-				why: 'Operator mutant (disjunct) at packages/engine/src/analysis/physical/analyze.ts:129 in reanalyzePhysical: `changed.has(node.id) ||\n\t\t\t(node.kind === "SelfRef" && changed.has(node.recursiv` becomes `(node.kind === "SelfRef" && changed.has(node.recursive)) || inputsOf(node).some(`; the property fails (lane CATCH, grizzle 0baff5d6).'
+					"\t\t\t\t\trealizationOf(env.realization, node) !== realizationOf(was, node) ||\n",
+				replacement: "",
+				why: "A placement's first analysis carries the properties computed under no placement for every node, its set unions too (analysis/physical/analyze.ts analyzePhysicalCarrying), so a union the policy realizes `distinct` has its UNION ALL's keys, and a consumer above it that observes its repeats is owed a DISTINCT on a node already `distinct`, a defect."
 			}
 		]
 	})

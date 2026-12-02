@@ -16,6 +16,7 @@ import { assert, nonEmpty } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
+import { propsUnder, unplaced } from "#compiler/analysis/physical/analyze.ts"
 import { placeDeduplication } from "#compiler/lower/optimize/dedup/place.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { artifactProblems, channelProblems } from "#test/support/oracle/verify/channels.ts"
@@ -60,7 +61,13 @@ export const structuralObligationVerificationReportsEachBreakOfAPlacedPlanUnderI
 						catalog: subject.catalog,
 						roots: "result" as const
 					}
-					const placed = succeeded(placeDeduplication(subject.dag, env))
+					const placed = succeeded(
+						placeDeduplication(subject.dag, {
+							context: env.context,
+							carried: propsUnder({ ...env, realization: unplaced }),
+							roots: env.roots
+						})
+					)
 					assert.deepEqual(
 						succeeded(verifyMultiplicity(subject.dag, placed, env)).problems,
 						[],

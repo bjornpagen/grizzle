@@ -216,17 +216,24 @@ const settle = (query: LogicalQuery, editor: DagEditor<Rooted>): Framed =>
 		? { query, held: editor }
 		: { query: { ...query, dag: editor.finish() }, held: undefined }
 
+/** Each compile's physical properties under no placement (compileProps), made once for as long as its context lives. */
+const propsOfCompile = new WeakMap<PassContext, PropsUnder>()
+
 /**
- * The physical properties a pass reads its DAG's physical analyses through, in the pass context's evidence context,
- * under its catalog: one for every state of the DAG the pass edits, so a node an edit kept is computed once.
+ * The physical properties a compile's passes read its DAGs' physical analyses through, in its pass context's evidence
+ * context, under its catalog, under no placement: one for every state of every DAG its passes edit, so a node an edit
+ * or a pass kept is computed once for the compile, and its deduplication placement carries them into its first
+ * analysis wherever the placement's realization is theirs (lower/optimize/dedup/pass.ts).
  */
-const passProps = (ctx: PassContext): PropsUnder =>
-	propsUnder({
-		context: ctx.evidenceContext,
-		catalog: ctx.catalog,
-		realization: unplaced,
-		roots: "result"
-	})
+export const compileProps = (ctx: PassContext): PropsUnder =>
+	propsOfCompile.getOrInsertComputed(ctx, () =>
+		propsUnder({
+			context: ctx.evidenceContext,
+			catalog: ctx.catalog,
+			realization: unplaced,
+			roots: "result"
+		})
+	)
 
 /**
  * The DAG the editor holds now, finished: what the driver hands a decision, and what a rule that rewrites and then
@@ -237,7 +244,7 @@ export const finishedAnalyses = (editor: DagEditor): FinishedAnalyses => ({
 })
 
 /**
- * The finished DAG `finished`, each cell's physical properties read off the pass's properties `props` at the cell's node
+ * The finished DAG `finished`, each cell's physical properties read off the compile's properties `props` at the cell's node
  * there, when a decision first reads them: a decision reads the properties of the cells it weighs and of nothing else,
  * where each state computed the analysis of its whole DAG (analysis/physical analysisOver: every node's edges classified
  * and every observed input's properties computed, its observed nodes and its obligations), the spine above every edit
@@ -350,7 +357,7 @@ export const rewritePass = (spec: RewritePassSpec): FramePass =>
 	framePass(spec.name, (input, ctx) =>
 		catchRefusal(() => {
 			const editor = editorOf(input)
-			const props = passProps(ctx)
+			const props = compileProps(ctx)
 			const quiet = new QuietCells(editor)
 			let cx = drivenCx(editor, ctx, quiet)
 			const potential = spec.potential(cx)
@@ -380,7 +387,7 @@ interface Fired {
 
 /**
  * Applies the first rule that fires at the first cell in topological order where one does, over the analyses of the
- * current DAG `computed` holds and those its decisions read, each computed once, the physical ones through the pass's
+ * current DAG `computed` holds and those its decisions read, each computed once, the physical ones through the compile's
  * properties `props` (rewritePass). No rule is applied at a cell that reads a recursion's feedback. The cells are judged
  * in order from the first one the pass's quiet cells (QuietCells) hold to judge, a quiet cell passed over: every rule
  * would settle false there again, drawing nothing, so the first rule that fires at the first cell is the one a scan of

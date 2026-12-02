@@ -2,9 +2,10 @@ import { placementCertificate } from "#compiler/analysis/certificates/builder.ts
 
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import {
-	analyzePhysical,
+	analyzePhysicalCarrying,
 	type PhysicalAnalysis,
 	type PhysicalEnv,
+	type PropsUnder,
 	reanalyzePhysical,
 	type RootObservation
 } from "#compiler/analysis/physical/analyze.ts"
@@ -14,7 +15,7 @@ import type { NodeId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type { Certificate, MultiplicityRule } from "#compiler/ir/certificate.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
-import type { EvidenceCatalog, TemplateContext } from "#compiler/ir/evidence.ts"
+import type { TemplateContext } from "#compiler/ir/evidence.ts"
 import { inputsOf, type RelDag, type RelNode } from "#compiler/ir/rel.ts"
 import { certifyPlan } from "#compiler/lower/optimize/dedup/certify.ts"
 import type { DedupPlan, Placement } from "#compiler/lower/optimize/dedup/plan.ts"
@@ -24,11 +25,16 @@ import {
 	placementTarget
 } from "#compiler/lower/optimize/dedup/policy.ts"
 
-interface PlacementEnv {
+export interface PlacementEnv {
 	/** The execution context the evidence must hold in. */
 	readonly context: TemplateContext
-	/** The installed constraints behind declared keys and containments, named as ownership installs them. */
-	readonly catalog: EvidenceCatalog
+	/**
+	 * The physical properties the placement's first analysis carries wherever its realization is theirs
+	 * (analysis/physical/analyze.ts analyzePhysicalCarrying): a compile's, its rewrites' under no placement
+	 * (lower/optimize/demand/frame.ts compileProps). Their catalog, the installed constraints behind declared keys and
+	 * containments named as ownership installs them, is the placement's.
+	 */
+	readonly carried: PropsUnder
 	/** How the program consumes its roots. */
 	readonly roots: RootObservation
 }
@@ -43,7 +49,7 @@ const physicalEnv = (
 ): PhysicalEnv => ({
 	context: env.context,
 	realization: (id) => realization.get(id),
-	catalog: env.catalog,
+	catalog: env.carried.env.catalog,
 	roots: env.roots
 })
 
@@ -116,12 +122,13 @@ export const placeDeduplication = (
 	const pinnedUnions = new Set<RelNode>()
 	const placements: Array<Placement> = []
 	const placementCerts: Array<Certificate<MultiplicityRule>> = []
-	const analyzed = physicalEnv(realization, env)
 	/**
-	 * The current realization's analysis: the policy's at first, then each round's carried into the next over the labels
-	 * the round decided (reanalyzePhysical), so a node below every decision keeps the properties it was computed with.
+	 * The current realization's analysis: the policy's at first, every node below its set unions carrying the properties
+	 * `env.carried` holds of it (analyzePhysicalCarrying), then each round's carried into the next over the labels the
+	 * round decided (reanalyzePhysical), so a node below every decision keeps the properties it was computed with.
 	 */
-	let a = analyzePhysical(dag, analyzed)
+	const analyzed = physicalEnv(realization, env)
+	let a = analyzePhysicalCarrying(dag, env.carried, analyzed)
 	for (;;) {
 		/** 1. Set UNION over unique, pairwise disjoint arms is UNION ALL. */
 		const relaxed = a.order.filter(
