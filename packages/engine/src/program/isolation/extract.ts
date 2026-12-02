@@ -146,7 +146,8 @@ type Named = Stored | OwnRows
  * A stored table's alias as a core sees it, by the statement's node that names it (`at`): its FROM source, a MERGE's or
  * an INSERT's target. The walk keeps the place of that node's read (Walk `places`), so a column of it binds another
  * read of the body, however many derived tables carry the column up to it, to the row this one finds (ReadBinding
- * `stored`); every name of one node, wherever a query is read again for its columns, is the one name.
+ * `stored`); every name of one node, wherever a query is read again for its columns, is the one name. A body the
+ * names give, read at two places, is two nodes (Statement.fresh), each read once.
  */
 interface Stored {
 	readonly kind: "stored"
@@ -1893,7 +1894,8 @@ const targetConditions = (w: MergeWhen, on: ReadonlyArray<Expr>): ReadonlyArray<
  */
 export class Walk<Top extends Arrival> {
 	readonly found: Array<Found<Top>> = []
-	/** The place of the read of each stored table's source among `found` (Stored), the first where several read it. */
+	/** The place of the read of each stored table's source among `found` (Stored), the first where several read it; a
+	 * body the names give, read at two places, is two nodes (Statement.fresh), each its own read's. */
 	readonly places = new Map<StoredAt, number>()
 	readonly probes: Array<WalkProbe<number | Top>> = []
 	readonly cores: Array<ReadonlyArray<CoreSource>> = []
@@ -2583,7 +2585,8 @@ export class Walk<Top extends Arrival> {
 	 * column of it binds a read of the predicate to that row (ReadBinding `stored`): PostgreSQL
 	 * adds it to the read's scan, so a row the policy hides is no row of the read, and every read of its predicate reaches
 	 * the statement as a condition there does. A query entry's view, a world function and a predicate read as their
-	 * owner, under no policy (Reader).
+	 * owner, under no policy (Reader). Each read the policy holds walks a predicate of its own (Statement.fresh), whose
+	 * reads bind its own row and one another, never another read's.
 	 */
 	#policed(found: TableFound<Top>): void {
 		const table = found.table
@@ -2597,7 +2600,7 @@ export class Walk<Top extends Arrival> {
 			defect("a policed read is of a stored table's source, which its scope names")
 		}
 		this.expr(
-			policy,
+			this.#statement.fresh(policy),
 			ownedAt({ ...found.context, probe: undefined, condition: true }, new Map([[policyRow, row]]))
 		)
 	}
@@ -2608,13 +2611,14 @@ export class Walk<Top extends Arrival> {
 	 * the read's column renames (Found `columns`, a projection of the view), its every read the view's owner's (Reader).
 	 * The derived table names the definition's outputs by the view's columns, in order, as CREATE VIEW's column list
 	 * does (Definition `columns`): a target of its own, such as a closed id's decoded name, names no column itself.
+	 * Each read of the view walks a definition of its own (Statement.fresh).
 	 */
 	#defined(found: TableFound<Top>, definition: Definition): ReadonlyArray<CoreSource> {
 		const renamed = found.columns
 		const columns = renamed === undefined ? definition.columns : [...renamed.keys()]
 		const query = simpleSelect(
 			columns.map((c) => targetAs(col(viewRow, renamed?.get(c) ?? c), c)),
-			[derived(namedQuery(definition.query, definition.columns), viewRow, false)],
+			[derived(namedQuery(this.#statement.fresh(definition.query), definition.columns), viewRow, false)],
 			undefined
 		)
 		const source: DerivedSource = { kind: "derived", query, alias: found.alias, lateral: false }
@@ -2696,7 +2700,8 @@ export class Walk<Top extends Arrival> {
 	 * A call of a world function (ExtractNames `bodyOf`), read as its body at its arguments where the call stands, its
 	 * value the body's: the body sees its arguments alone (argumentsRow), each column carrying what its argument carries
 	 * (carriedBinding), else one value per row the call stands over, and reads as the function's owner (Reader). The
-	 * arguments themselves are the call's operands, walked where it stands.
+	 * arguments themselves are the call's operands, walked where it stands. Each call walks a body of its own
+	 * (Statement.fresh), whose reads bind its own arguments and one another, never another call's.
 	 */
 	#inlined(body: Expr, args: ReadonlyArray<Expr>, c: Context<Top>): void {
 		const bound = new Map<string, BoundTo>()
@@ -2706,7 +2711,10 @@ export class Walk<Top extends Arrival> {
 				bound.set(argumentColumn(position), binding)
 			}
 		}
-		this.expr(body, ownedAt(c, new Map([[argumentsRow, { kind: "own", rows: "many", bound }]])))
+		this.expr(
+			this.#statement.fresh(body),
+			ownedAt(c, new Map([[argumentsRow, { kind: "own", rows: "many", bound }]]))
+		)
 	}
 
 	#operandContext(e: Expr, c: Context<Top>): Context<Top> {
@@ -2828,9 +2836,11 @@ export class Statement {
 	 * The columns each query of the statement carries a binding in (columnBindings), by the query: a node of the walk,
 	 * named before its sources are walked, at none, so a recursive CTE's query, which reads itself, meets itself as the
 	 * node it is and carries no binding there while its own are found, and the walk names each query once and ends on
-	 * any cycle.
+	 * any cycle. A body the names give is a node of one walk alone (`fresh`), so its queries carry that walk's bindings.
 	 */
 	readonly #carried = new Map<OperandSelect, ReadonlyMap<string, BoundTo>>()
+	/** The bodies the names give that a walk of the statement has read (`fresh`). */
+	readonly #read = new Set<Expr | OperandSelect>()
 
 	constructor(
 		names: ExtractNames,
@@ -2840,6 +2850,23 @@ export class Statement {
 		this.names = names
 		this.slotOf = slotOf
 		this.settings = settings
+	}
+
+	/**
+	 * A body the names give (ExtractNames `policyOf`, `bodyOf`, `definitionOf`) as a walk reads it where it stands: the
+	 * node itself the first time the statement reads it, a copy of its own every later time, as PostgreSQL's rewriter
+	 * copies a policy's predicate, an inlined function's body and a view's definition into each place it reads them. Each
+	 * place is so a read of its own: a column of a stored table's source in it binds the read its own walk found (Walk
+	 * `places`), and its queries carry the bindings of its own scope (#carried), never those of another place's walk of
+	 * the one node, as a policed table read twice, or a function called twice, would otherwise bind its second walk's
+	 * reads to its first's.
+	 */
+	fresh<Body extends Expr | OperandSelect>(body: Body): Body {
+		if (!this.#read.has(body)) {
+			this.#read.add(body)
+			return body
+		}
+		return structuredClone(body)
 	}
 
 	/** A fill of the carrier setting `setting` whose every row carries `by` (`stashed`). */
