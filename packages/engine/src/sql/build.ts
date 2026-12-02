@@ -298,6 +298,18 @@ export const lit = {
 
 export const cast = (expr: Expr, type: TypeRef): Expr => ({ kind: "cast", expr, type })
 
+/**
+ * `expr` as a column of `type` holds it: builtin text collated pg_catalog.pg_c_utf8, as every stored text and every
+ * column definition is (columnDefinition), and every other type as it is. A value with no column of its own, a
+ * parameter or a literal, has the database's default collation otherwise, so a recursive CTE whose seed reads one and
+ * whose step reads a stored column is refused by PostgreSQL (42P21), and an array of the caller's rows would compare
+ * under another collation than the table it is matched with.
+ */
+export const asColumn = (expr: Expr, type: TypeRef): Expr =>
+	type.kind === "builtin" && type.name === "text"
+		? { kind: "collate", expr, collation: cUtf8Collation }
+		: expr
+
 export const binary = (op: BinaryOperator, left: Expr, right: Expr): Expr => ({
 	kind: "binary",
 	op,

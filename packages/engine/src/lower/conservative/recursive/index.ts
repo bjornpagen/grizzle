@@ -13,7 +13,15 @@ import {
 	refuseStep
 } from "#compiler/lower/conservative/context.ts"
 import type { Select, SelectCore } from "#compiler/sql/ast.ts"
-import { cast, core, cteRefAs, provedSelect, select, target } from "#compiler/sql/build.ts"
+import {
+	asColumn,
+	cast,
+	core,
+	cteRefAs,
+	provedSelect,
+	select,
+	target
+} from "#compiler/sql/build.ts"
 import { namedQuery } from "#compiler/sql/naming.ts"
 
 /**
@@ -153,8 +161,9 @@ export const requireAdmittedFeedback = (rec: NodeOf<"Recursive">): void => {
  * Recursive UNION removes repeated states within and across iterations before they feed the working table,
  * and it is the only feedback form the baseline emits: UNION ALL is never substituted, whatever the
  * edge keys or the graph's shape. Both terms are cast column by column to the declared state type's
- * representation, its base, so PostgreSQL's recursive type agreement never rests on a seed literal's inferred type and
- * no column silently widens. The step reads the working table through its SelfRef, which lowers to a
+ * representation, its base, a text collated pg_c_utf8 (sql/build.ts asColumn), so PostgreSQL's recursive type and
+ * collation agreement never rests on a seed literal's inferred type or a seed parameter's default collation, and no
+ * column silently widens. The step reads the working table through its SelfRef, which lowers to a
  * scan of the recursive CTE; the CTE is in scope for every query nested in its body.
  *
  * PostgreSQL deduplicates a recursive UNION only by hashing, so every state column needs the hashing capability; a
@@ -182,9 +191,10 @@ const lowerRecursive: NodeLowerer<"Recursive"> = (node, cx, env) => {
 		const targets =
 			node.heading.length === 0
 				? headingTargets(node.heading, source.map)
-				: node.heading.map((c) =>
-						target(cast(columnIn(source.map, c.name), terms.baseTypeRef(c.type)))
-					)
+				: node.heading.map((c) => {
+						const type = terms.baseTypeRef(c.type)
+						return target(asColumn(cast(columnIn(source.map, c.name), type), type))
+					})
 		return core(targets, [source.item], undefined)
 	}
 	const base = term(node.base)

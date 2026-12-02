@@ -9,14 +9,18 @@ import {
 	outputNames
 } from "#compiler/lower/conservative/context.ts"
 import type { Expr, OperandSelect, SelectCore, Target } from "#compiler/sql/ast.ts"
-import { cast, core, sameTypeRef, target } from "#compiler/sql/build.ts"
+import { asColumn, cast, core, sameTypeRef, target } from "#compiler/sql/build.ts"
 
 /**
- * An expression cast to a state column's type: unchanged when it is already a literal or a cast of exactly that type,
- * whose printed form carries the cast.
+ * An expression cast to a state column's type, collated as a column of it (asColumn): uncast when it is already a
+ * literal or a cast of exactly that type, whose printed form carries the cast. A seed's text may be a parameter, of the
+ * database's default collation, where the step's is a stored column's.
  */
 const castTo = (e: Expr, type: TypeRef): Expr =>
-	(e.kind === "cast" || e.kind === "literal") && sameTypeRef(e.type, type) ? e : cast(e, type)
+	asColumn(
+		(e.kind === "cast" || e.kind === "literal") && sameTypeRef(e.type, type) ? e : cast(e, type),
+		type
+	)
 
 /** A core of no DISTINCT. */
 type PlainCore = Extract<SelectCore, { readonly distinct: false }>
@@ -81,10 +85,10 @@ const castInPlace = (
  * declared state type's representation.
  *
  * "Cast seed and step outputs to the declared representation": each term's targets are cast to the state column's
- * base type, so PostgreSQL's recursive type agreement never rests on a seed literal's inferred type and no column
- * silently widens. A term whose rows feed the recursive UNION
- * directly needs no DISTINCT of its own: the placement realized it plain, and its
- * query is used as the term itself, its targets cast in place, which is the native shape:
+ * base type, a text collated pg_c_utf8, so PostgreSQL's recursive type and collation agreement never rests on a seed
+ * literal's inferred type or a seed parameter's default collation, and no column silently widens. A term whose rows
+ * feed the recursive UNION directly needs no DISTINCT of its own: the placement realized it plain, and its query is
+ * used as the term itself, its targets cast in place, which is the native shape:
  *
  *   SELECT p.id::uuid, 0::integer FROM network.person AS p WHERE p.id = $1::uuid
  *

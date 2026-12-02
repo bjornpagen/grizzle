@@ -3,7 +3,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { Situations } from "@bjornpagen/testing/features"
 import { type Gen, steeredAtList } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
-import type { Budget, Case, Kill } from "@bjornpagen/testing/property"
+import type { Budget, Case, Kept, Kill } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Function } from "effect"
 import { rooted } from "#compiler/ir/dag.ts"
 import { flight } from "#compiler/lower/conservative/types.ts"
@@ -221,6 +221,8 @@ interface Population {
 	readonly situations: ReadonlyArray<GeneralSituation>
 	/** Its search budget: the old suite's runs and coverage cases, cited where it is stated. */
 	readonly budget: Budget
+	/** The cases it replays before its search, each a red it once met. */
+	readonly kept: ReadonlyArray<Kept>
 	readonly kills: ReadonlyArray<Kill>
 	readonly check: CaseCheck
 }
@@ -238,7 +240,7 @@ export const agreeOn = (population: Population) =>
 				kind: "second-implementation",
 				name: "the conservative lowering's raw text sets, no repeated row on the optimized side"
 			},
-			kept: [],
+			kept: population.kept,
 			kills: population.kills,
 			budget: population.budget,
 			show: Formatter.format,

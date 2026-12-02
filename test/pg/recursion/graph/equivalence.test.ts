@@ -1,4 +1,4 @@
-import { property } from "@bjornpagen/testing/property"
+import { property, ReplayToken } from "@bjornpagen/testing/property"
 /**
  * The optimized lowering with graph recognition against the conservative lowering on PostgreSQL 19.
  *
@@ -74,7 +74,23 @@ export const general = agreeOn({
 	 *   left no headroom: from a floor of 16 the drawn steered phase took exactly 48 cases
 	 */
 	budget: { floor: 16, steered: generalRequired.length },
+	kept: [
+		{
+			token: ReplayToken(
+				"test/pg/recursion/graph/equivalence.test.ts#general:-:0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+			),
+			reason:
+				"a reach from a vertex bound by its parameter, a refined text: the optimized seed projects the parameter where its column was, of the database's default collation, and its step the stored column, collated pg_c_utf8, so PostgreSQL refused the recursive CTE (42P21) until both terms were collated as the state's column (sql/build.ts asColumn)",
+			since: "2026-12-02"
+		}
+	],
 	kills: [
+		{
+			file: "packages/engine/src/lower/shapes/recursion/terms.ts",
+			original: "\tasColumn(\n",
+			replacement: "\t((e: Expr, _: TypeRef): Expr => e)(\n",
+			why: "The optimized recursion's terms are cast to the state's type but not collated as its column, so a seed projecting a text parameter has the default collation where the step's stored column has pg_c_utf8, and PostgreSQL refuses the recursive CTE (42P21)."
+		},
 		{
 			file: "packages/engine/src/lower/shapes/recursion/index.ts",
 			original: '\t\t\t\t\t\tselect({ kind: "setOp", op: "UNION", arms: [base, step] }),',
@@ -123,6 +139,7 @@ export const attached = agreeOn({
 	 *   random.ts and limits.ts)
 	 */
 	budget: { floor: 1, steered: 0 },
+	kept: [],
 	kills: [
 		{
 			file: "packages/engine/src/lower/shapes/attach-recursive/index.ts",
@@ -173,6 +190,16 @@ export const originFilter = agreeOn({
 	 *   random.ts and limits.ts)
 	 */
 	budget: { floor: 1, steered: 0 },
+	kept: [
+		{
+			token: ReplayToken(
+				"test/pg/recursion/graph/equivalence.test.ts#originFilter:-:0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+			),
+			reason:
+				"a reach from a vertex bound by its parameter, filtered at its origin: the pushed-down seed projects the parameter as both its origin and its vertex, of the database's default collation, where the step's are pg_c_utf8, and PostgreSQL refused the recursive CTE (42P21) until both terms were collated as the state's columns (sql/build.ts asColumn)",
+			since: "2026-12-02"
+		}
+	],
 	kills: [
 		{
 			file: "packages/engine/src/lower/optimize/graph/index.ts",
@@ -219,6 +246,16 @@ export const endpointFilter = agreeOn({
 	 *   random.ts and limits.ts)
 	 */
 	budget: { floor: 1, steered: 0 },
+	kept: [
+		{
+			token: ReplayToken(
+				"test/pg/recursion/graph/equivalence.test.ts#endpointFilter:-:0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+			),
+			reason:
+				"a reach from a vertex bound by its parameter, filtered at its end: the seed projects the parameter, of the database's default collation, where the step's stored column is pg_c_utf8, and PostgreSQL refused the recursive CTE (42P21) until both terms were collated as the state's column (sql/build.ts asColumn)",
+			since: "2026-12-02"
+		}
+	],
 	kills: [
 		{
 			file: "packages/engine/src/ir/expr.ts",
