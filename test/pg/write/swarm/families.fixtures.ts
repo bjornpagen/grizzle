@@ -423,17 +423,30 @@ const twoFamilies = coreOf(
 )
 
 /** R0 owning an ordered family of R1 whose members copy R0's `v` along its owner axis and that copy along their
- * predecessor axis, so a put of R0 leaves the predecessor copy stale; R1 mutable or not. */
-const staleCopies = (mutable: boolean): SwarmSpec["fill"] =>
-	coreOf(
-		[true, mutable],
-		[{ kind: "ordered", owner: 0, member: 1, fold: "none" }],
-		[
-			{ family: 0, axis: "owner", source: { kind: "caller" } },
-			{ family: 0, axis: "predecessor", source: { kind: "copy", copy: 0 } }
-		],
-		[]
-	)
+ * predecessor axis, so a put of R0 leaves the predecessor copy stale; both mutable, as a member copying a mutable
+ * owner along its owner axis is (laws/model/plan.ts #ownerCopies). */
+const staleCopies = coreOf(
+	[true, true],
+	[{ kind: "ordered", owner: 0, member: 1, fold: "none" }],
+	[
+		{ family: 0, axis: "owner", source: { kind: "caller" } },
+		{ family: 0, axis: "predecessor", source: { kind: "copy", copy: 0 } }
+	],
+	[]
+)
+
+/** A mutable owner R0 of an ordered family of the mutable R2, whose members copy R0's `v` along its owner axis, which
+ * the sum fold of the counted family the immutable R1 owns them in steps: a put of R0 leaves R1's sum stale, and its
+ * refill would change R1, whose family is fixed when it is inserted. */
+const immutableRefill = coreOf(
+	[true, false, true],
+	[
+		{ kind: "ordered", owner: 0, member: 2, fold: "none" },
+		{ kind: "counted", owner: 1, member: 2, fold: "sum" }
+	],
+	[{ family: 0, axis: "owner", source: { kind: "caller" } }],
+	[{ kind: "copy", family: 1, copy: 0 }]
+)
 
 /** An immutable owner R0 of a counted family of R2, whose members a mutable R1 nests in an ordered family of its own:
  * an insert of R1 appends to R0's family, as R2's own insert would. */
@@ -743,9 +756,9 @@ export const aims: ReadonlyArray<readonly [Situation, Gen<SwarmCase>]> = [
 	],
 	[
 		"a put from a query refused for a value it leaves stale",
-		over(bare(staleCopies(true)), ["query put"])
+		over(bare(staleCopies), ["query put"])
 	],
-	["a refill of an immutable relation refused", over(bare(staleCopies(false)), ["follow-ups"])],
+	["a refill of an immutable relation refused", over(bare(immutableRefill), ["follow-ups"])],
 	[
 		"a delete of everything by field equality accepted",
 		over(importWrite([true, true, true, true, true], nestedImportWriteFamilies), [
@@ -885,7 +898,8 @@ const inserted = (
  * caught, recorded beside the space (gen.ts recorded): 26 keep never found, within 790 to 2720 s each, then five whose
  * tokens keep had found went stale under 0d63f3740's fill generators, none found again in 1162 s; the one keep finds
  * again is kept by its token. A case whose steps delete holds every relation they remove open, as a closed relation's
- * facts are never deleted.
+ * facts are never deleted, and every member copying a mutable owner along its owner axis is open, as a closed one
+ * copies only a closed owner's columns (laws/model/plan.ts #ownerCopies).
  */
 export const recordedSwarmCases: Arr.NonEmptyReadonlyArray<SwarmCase> = [
 	{
@@ -896,7 +910,7 @@ export const recordedSwarmCases: Arr.NonEmptyReadonlyArray<SwarmCase> = [
 					relationFlags(false),
 					relationFlags(false),
 					relationFlags(true),
-					{ generated: generationOfV, mutable: false }
+					{ generated: generationOfV, mutable: true }
 				],
 				families: [{ kind: "ordered", owner: 3, member: 4, fold: "none" }],
 				copies: [
@@ -1639,7 +1653,7 @@ export const recordedSwarmCases: Arr.NonEmptyReadonlyArray<SwarmCase> = [
 		]
 	},
 	{
-		spec: bare(staleCopies(true)),
+		spec: bare(staleCopies),
 		steps: [
 			inserted(
 				[

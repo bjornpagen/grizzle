@@ -232,7 +232,7 @@ export const theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRo
 					"test/pg/write/swarm/families.test.ts#theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRowsEveryUnlawfulOneIsRefusedByALawItBreaksAndEveryRefusalWhenItCompilesIsOneTheOracleStates:-:1"
 				),
 				reason:
-					"VALUEONE's run at 95b9ad11: a follow-up puts R3, the mutable owner of an ordered family whose generated, immutable R4 members copy R3's caller field, stated twice, so its second put of R3 is a query member; the compile refuses it as a put from a query leaving R4's copy stale (StaleDerivedRead, cause query), checked before the immutable refill, where the reference stated the immutable R4 alone",
+					"VALUEONE's run at 95b9ad11: a follow-up puts R3, the mutable owner of an ordered family whose generated R4 members copy R3's caller field (R4 immutable when found, open since a closed member copies only a closed owner's columns), stated twice, so its second put of R3 is a query member; the compile refuses it as a put from a query leaving R4's copy stale (StaleDerivedRead, cause query), checked before the immutable refill, where the reference stated the immutable R4 alone",
 				since: "2026-11-19"
 			},
 			{
