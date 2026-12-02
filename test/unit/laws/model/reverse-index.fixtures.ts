@@ -6,8 +6,7 @@ import {
 	type ColumnType,
 	type ReverseCase,
 	reverseCaseGen,
-	type ReverseFeature,
-	reverseFeatures
+	type ReverseFeature
 } from "#test/support/laws/reverse.ts"
 
 const integer: ColumnType = { kind: "integer" }
@@ -74,7 +73,20 @@ const aimOf = (feature: ReverseFeature): Gen<ReverseCase> => {
  * so the steered phase reaches every situation in at most as many cases as there are. The kept case's token draws
  * reverseCaseGen unsteered, as it did.
  */
-export const reverseSpace: Aimed<ReverseCase, ReverseFeature> = aimed(
-	reverseCaseGen,
-	Arr.map(reverseFeatures, (feature) => [feature, aimOf(feature)] as const)
-)
+export const reverseSpace: Aimed<ReverseCase, ReverseFeature> = aimed(reverseCaseGen, {
+	"free text first": aimOf("free text first"),
+	"free text between": aimOf("free text between"),
+	"free text last": aimOf("free text last"),
+	"only free text": aimOf("only free text"),
+	"a run cut short by width": aimOf("a run cut short by width"),
+	"a B-tree": aimOf("a B-tree"),
+	"a hash index": aimOf("a hash index"),
+	"covered by a declared key": aimOf("covered by a declared key"),
+	"a selected source": aimOf("a selected source"),
+	"into a superkey": aimOf("into a superkey"),
+	"a set referencing column": aimOf("a set referencing column"),
+	"a run cut short by a set": aimOf("a run cut short by a set"),
+	"a key led by a prefix of the referencing columns": aimOf(
+		"a key led by a prefix of the referencing columns"
+	)
+})

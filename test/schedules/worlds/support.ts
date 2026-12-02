@@ -1,6 +1,6 @@
 import { assert } from "@bjornpagen/testing/assert"
 import type { Situations } from "@bjornpagen/testing/features"
-import { type Aimed, constant, type Gen, weighted } from "@bjornpagen/testing/gen"
+import { constant, type Gen, weighted, type Steered } from "@bjornpagen/testing/gen"
 import type { Nature, PctSchedule } from "@bjornpagen/testing/interleave"
 import { type Case, type Kept, type Kill, property } from "@bjornpagen/testing/property"
 import { Effect, Option } from "effect"
@@ -172,7 +172,7 @@ export type DrawnRace = Omit<WorldRace, "install">
  */
 export const worldRaceSuite = <C>(spec: {
 	readonly world: RaceWorld
-	readonly space: Gen<C> | Aimed<C, WorldRaceFeature>
+	readonly space: Gen<C> | Steered<C, WorldRaceFeature>
 	readonly race: (c: C, nature: Nature) => DrawnRace
 	readonly required: Situations<WorldRaceFeature>
 	readonly kept: ReadonlyArray<Kept>

@@ -1,4 +1,4 @@
-import { aimed, array, constant, type Gen } from "@bjornpagen/testing/gen"
+import { array, constant, type Gen, steeredAt } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect } from "effect"
 import { compileInstallation } from "#compiler/program/install.ts"
 import {
@@ -145,10 +145,28 @@ const deliveringCase: CaseSketch = {
 export type DeliveredFeature = `delivered ${PayrollProgramName}`
 
 /** A case: a payroll state's sketch and its parameter sketches, aimed at each program's delivery (deliveringCase). */
-export const caseGen = aimed<CaseSketch, DeliveredFeature>(
-	drawnCase,
-	Arr.map(payrollProgramNames, (name) => [`delivered ${name}`, constant(deliveringCase)] as const)
-)
+export const caseGen = steeredAt<CaseSketch, DeliveredFeature>(drawnCase, {
+	"delivered Org": constant(deliveringCase),
+	"delivered approveShiftsMember": constant(deliveringCase),
+	"delivered employeeCard": constant(deliveringCase),
+	"delivered employeesByPrefix": constant(deliveringCase),
+	"delivered ledger": constant(deliveringCase),
+	"delivered ledgerBalance": constant(deliveringCase),
+	"delivered orgOf": constant(deliveringCase),
+	"delivered payPaymentMember": constant(deliveringCase),
+	"delivered payPutMember": constant(deliveringCase),
+	"delivered payslip": constant(deliveringCase),
+	"delivered postingMember": constant(deliveringCase),
+	"delivered reverseDeleteMember": constant(deliveringCase),
+	"delivered reversePutMember": constant(deliveringCase),
+	"delivered reverseVoidingMember": constant(deliveringCase),
+	"delivered runStages": constant(deliveringCase),
+	"delivered runTotalOf": constant(deliveringCase),
+	"delivered runTotals": constant(deliveringCase),
+	"delivered splitSegments": constant(deliveringCase),
+	"delivered withholdingFor": constant(deliveringCase),
+	"delivered withinTwo": constant(deliveringCase)
+})
 
 /** How Reporting is installed: through its first migration, as an ordinary session, with no extension or login. */
 const options: HistoryOptions = {

@@ -17,14 +17,12 @@
  * only zero of its group, whose canonical zero the native form must take as the composition's merged head does.
  */
 import { assert } from "@bjornpagen/testing/assert"
-import type { Reached } from "@bjornpagen/testing/features"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import type { CertificateRule } from "#compiler/ir/certificate.ts"
 import {
 	type AgreementFeature,
-	agreementFeatures,
 	agreementSpace,
 	descOf,
 	nativeTargets,
@@ -55,7 +53,6 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 export const everyCompositionOfTheCatalogAgreesWithItsNativeRewriteWhichAppliesExactlyTheRulesItsShapeAdmits =
 	property.explore(agreementSpace, {
 		needs: { tx: Substrate.rolledBack(baseSubstrate) },
-		situations: agreementFeatures satisfies ReadonlyArray<Reached<AgreementFeature>>,
 		check:
 			({ tx }, c: Case<AgreementFeature>) =>
 			({ entry, facts }) =>
@@ -117,7 +114,7 @@ export const everyCompositionOfTheCatalogAgreesWithItsNativeRewriteWhichAppliesE
 		show: Formatter.format,
 		/** Every situation is aimed at by the cases that reach it (agreement.fixtures.ts agreementAims), so its steered
 		 * phase is one case per situation, derived, where its measured cap was 120. */
-		budget: { floor: 30, steered: agreementFeatures.length },
+		budget: { floor: 30 },
 		kept: [],
 		kills: [
 			{

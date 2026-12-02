@@ -1,5 +1,4 @@
 import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
-import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import { check } from "#cli/check.ts"
@@ -34,8 +33,7 @@ import {
 	fsNeed,
 	notesOf,
 	plant,
-	plantedGen,
-	plantedSituations
+	plantedGen
 } from "#test/unit/cli/check.fixtures.ts"
 
 /**
@@ -50,7 +48,6 @@ import {
 export const grizzleCheckReportsEveryPlantedFaultAtOnceEachAtItsEntryExactlyAsTheChainWalkImpliesAndExits1ExactlyWhenItFindsOne =
 	property.explore(plantedGen, {
 		needs: { fsNeed },
-		situations: plantedSituations satisfies ReadonlyArray<Reached<CheckFeature>>,
 		check:
 			({ fsNeed }, c: Case<CheckFeature>) =>
 			(p) =>
@@ -83,7 +80,7 @@ export const grizzleCheckReportsEveryPlantedFaultAtOnceEachAtItsEntryExactlyAsTh
 			kind: "specification",
 			name: "each planted fault's own finding at its own entry, as the documented chain walk reaches it"
 		},
-		budget: { floor: 10, steered: plantedSituations.length },
+		budget: { floor: 10 },
 		kept: [],
 		kills: [
 			{

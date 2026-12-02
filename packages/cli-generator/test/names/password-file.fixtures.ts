@@ -6,7 +6,7 @@
  */
 
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
-import { aimed, type Aimed, constant, element, type Gen, map } from "@bjornpagen/testing/gen"
+import { constant, element, type Gen, map, steeredAt, type Steered } from "@bjornpagen/testing/gen"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Option, Order, Record, String as Str } from "effect"
 import { emitCli } from "#emit/cli.ts"
@@ -381,25 +381,109 @@ export const featuresOf = (c: SecretCase): ReadonlyArray<Feature> => [
 ]
 
 /** Bodies, aimed at every shape, the sibling collision and byte fields on each side of 3.0. */
-export const secretSpace: Aimed<SecretCase, Feature> = aimed(
+export const secretSpace: Steered<SecretCase, Feature> = steeredAt(
 	caseGen(element(SHAPES), anyLine, rarely),
-	[
-		...Arr.map(
-			SHAPES,
-			(shape) =>
-				[
-					`a property shaped ${shape}`,
-					caseGen(constant(shape), element<Line>(["3.1", "3.2"]), constant(false))
-				] as const
+	{
+		"a property shaped plain string": caseGen(
+			constant("plain string"),
+			element<Line>(["3.1", "3.2"]),
+			constant(false)
 		),
-		["a secret's sibling colliding", caseGen(constant("password"), anyLine, constant(true))],
-		[
-			"a 3.0 byte field as base64",
-			caseGen(constant("format byte"), constant("3.0"), constant(false))
-		],
-		[
-			"a 3.1 byte field as text",
-			caseGen(constant("format byte"), element<Line>(["3.1", "3.2"]), constant(false))
-		]
-	]
+		"a property shaped password": caseGen(
+			constant("password"),
+			element<Line>(["3.1", "3.2"]),
+			constant(false)
+		),
+		"a property shaped password through a component": caseGen(
+			constant("password through a component"),
+			element<Line>(["3.1", "3.2"]),
+			constant(false)
+		),
+		"a property shaped password through an allOf member": caseGen(
+			constant("password through an allOf member"),
+			element<Line>(["3.1", "3.2"]),
+			constant(false)
+		),
+		"a property shaped password beside a $ref": caseGen(
+			constant("password beside a $ref"),
+			element<Line>(["3.1", "3.2"]),
+			constant(false)
+		),
+		"a property shaped password in an anyOf branch": caseGen(
+			constant("password in an anyOf branch"),
+			element<Line>(["3.1", "3.2"]),
+			constant(false)
+		),
+		"a property shaped password in a oneOf branch": caseGen(
+			constant("password in a oneOf branch"),
+			element<Line>(["3.1", "3.2"]),
+			constant(false)
+		),
+		"a property shaped base64 contentEncoding": caseGen(
+			constant("base64 contentEncoding"),
+			element<Line>(["3.1", "3.2"]),
+			constant(false)
+		),
+		"a property shaped base64url contentEncoding": caseGen(
+			constant("base64url contentEncoding"),
+			element<Line>(["3.1", "3.2"]),
+			constant(false)
+		),
+		"a property shaped format byte": caseGen(
+			constant("format byte"),
+			element<Line>(["3.1", "3.2"]),
+			constant(false)
+		),
+		"a property shaped password array inline": caseGen(
+			constant("password array inline"),
+			element<Line>(["3.1", "3.2"]),
+			constant(false)
+		),
+		"a property shaped password array through items $ref": caseGen(
+			constant("password array through items $ref"),
+			element<Line>(["3.1", "3.2"]),
+			constant(false)
+		),
+		"a property shaped password array component": caseGen(
+			constant("password array component"),
+			element<Line>(["3.1", "3.2"]),
+			constant(false)
+		),
+		"a property shaped password array through allOf": caseGen(
+			constant("password array through allOf"),
+			element<Line>(["3.1", "3.2"]),
+			constant(false)
+		),
+		"a property shaped plain string array": caseGen(
+			constant("plain string array"),
+			element<Line>(["3.1", "3.2"]),
+			constant(false)
+		),
+		"a property shaped format byte array": caseGen(
+			constant("format byte array"),
+			element<Line>(["3.1", "3.2"]),
+			constant(false)
+		),
+		"a property shaped object holding a password": caseGen(
+			constant("object holding a password"),
+			element<Line>(["3.1", "3.2"]),
+			constant(false)
+		),
+		"a property shaped object two deep holding a password": caseGen(
+			constant("object two deep holding a password"),
+			element<Line>(["3.1", "3.2"]),
+			constant(false)
+		),
+		"a secret's sibling colliding": caseGen(constant("password"), anyLine, constant(true)),
+		"a 3.0 byte field as base64": caseGen(
+			constant("format byte"),
+			constant("3.0"),
+			constant(false)
+		),
+		"a 3.1 byte field as text": caseGen(
+			constant("format byte"),
+			element<Line>(["3.1", "3.2"]),
+			constant(false)
+		)
+	}
 )

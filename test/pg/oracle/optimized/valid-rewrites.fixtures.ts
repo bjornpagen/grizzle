@@ -1,4 +1,4 @@
-import { aimed, array, int } from "@bjornpagen/testing/gen"
+import { array, int, steeredAtList } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { conservativeMeta } from "#compiler/ir/rel.ts"
 import { flight } from "#compiler/lower/conservative/types.ts"
@@ -69,7 +69,7 @@ const retainedKeyCase = (keys: ReadonlyArray<number>): QueryCase => {
  * constructed to reach it: a projection that retains R0's key (retainedKeyCase), and a DISTINCT owed over rows that
  * repeat (suite.ts owedDistinctGen).
  */
-export const projectedCases = aimed<QueryCase, ValidFeature>(
+export const projectedCases = steeredAtList<QueryCase, ValidFeature>(
 	rootedCaseGen(projectRoot, defaultGenConfig),
 	[
 		[

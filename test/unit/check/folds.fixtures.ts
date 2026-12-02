@@ -1,14 +1,14 @@
 /** What the properties of folds.test.ts read: its spaces, models and helpers. */
 
 import {
-	aimed,
-	type Aimed,
 	array,
 	boolean,
 	constant,
 	element,
 	type Gen,
-	int
+	int,
+	steeredAtList,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Order, Record as Rec } from "effect"
 import type { CompileReason } from "#compiler/core/errors.ts"
@@ -594,7 +594,7 @@ export const foldSituations = [
  * The fold cases, aimed at each situation: a shape situation by its case, and an aggregate refused or admitted by
  * itself over a match of Post binding its org, which is no key, or its id.
  */
-export const foldSpace: Aimed<FoldCase, Feature> = aimed(caseGen, [
+export const foldSpace: Steered<FoldCase, Feature> = steeredAtList(caseGen, [
 	...Arr.map(shapeSituations, (situation) => [situation, constant(shapeCase[situation])] as const),
 	...Arr.flatMap(fns, (fn) => [
 		[`refused ${fn}` as const, constant(plainCase(["org"], fn))] as const,

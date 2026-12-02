@@ -24,7 +24,6 @@ import {
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
-import type { Aim } from "#test/support/pg/migrate/support.ts"
 import { connect } from "#test/support/substrate/session.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 
@@ -84,30 +83,27 @@ export const caseGen: Gen<ConcurrentCase> = (source) => {
 /** Two installations of `shape`, each sent through `door`. */
 const pairOf = (a: Drawn, b: Drawn): Gen<ConcurrentCase> => constant({ installations: [a, b] })
 
-export const aims: ReadonlyArray<Aim<ConcurrentCase, Feature>> = [
-	[
-		"two installations waiting on the gate at once, each inside its publish statements",
-		pairOf({ shape: "plain", door: "runner" }, { shape: "plain", door: "runner" })
-	],
-	[
-		"two installations granting USAGE on the vector extension's schema at once",
-		pairOf({ shape: "vector", door: "runner" }, { shape: "vector", door: "runner" })
-	],
-	[
-		"an installation sent by the real runner beside one sent by the harness's script door",
-		pairOf({ shape: "vector", door: "runner" }, { shape: "plain", door: "script" })
-	],
-	[
-		"three installations at once",
-		constant<ConcurrentCase>({
-			installations: [
-				{ shape: "vector", door: "runner" },
-				{ shape: "plain", door: "runner" },
-				{ shape: "vector", door: "script" }
-			]
-		})
-	]
-]
+export const aims = {
+	"two installations waiting on the gate at once, each inside its publish statements": pairOf(
+		{ shape: "plain", door: "runner" },
+		{ shape: "plain", door: "runner" }
+	),
+	"two installations granting USAGE on the vector extension's schema at once": pairOf(
+		{ shape: "vector", door: "runner" },
+		{ shape: "vector", door: "runner" }
+	),
+	"an installation sent by the real runner beside one sent by the harness's script door": pairOf(
+		{ shape: "vector", door: "runner" },
+		{ shape: "plain", door: "script" }
+	),
+	"three installations at once": constant<ConcurrentCase>({
+		installations: [
+			{ shape: "vector", door: "runner" },
+			{ shape: "plain", door: "runner" },
+			{ shape: "vector", door: "script" }
+		]
+	})
+}
 
 /** An installation of a case, drafted and given its owner login: what is sent, and as whom. */
 interface Prepared {

@@ -2,7 +2,7 @@ import { inspect } from "node:util"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAtList } from "@bjornpagen/testing/gen"
 import { passed } from "@bjornpagen/testing/lsw"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, pipe, Record, String as Str } from "effect"
@@ -42,7 +42,7 @@ import { echoed, outputText, paramText } from "#test/support/wire.ts"
  * grizzle 4ca3036a).
  */
 export const theEncodersRefuseEveryValueWithAWordOfTheVocabularyOrAdmitItToATextThatRoundTripsAndNeverThrow =
-	property.explore(aimed(caseGen, wildAims), {
+	property.explore(steeredAtList(caseGen, wildAims), {
 		needs: {},
 		situations: encoderSituations,
 		check:

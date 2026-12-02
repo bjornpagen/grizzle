@@ -2,8 +2,6 @@
 
 import { jsonText, utf8Text } from "@bjornpagen/grizzle-text/utf8"
 import {
-	type Aimed,
-	aimed,
 	array,
 	boolean,
 	characterOf,
@@ -16,7 +14,10 @@ import {
 	option,
 	production,
 	string,
-	weighted
+	weighted,
+	steeredAt,
+	type Steered,
+	type Space
 } from "@bjornpagen/testing/gen"
 import {
 	Array as Arr,
@@ -254,29 +255,26 @@ const dataLine = (value: string): Ended => ({
  * Framings, aimed at an event whose data passes the bound only across its lines, each line within it: the bound a
  * record's data lines count toward, which no single line's length checks.
  */
-export const framing = aimed<Framing, ParseFeature>(framingDrawn, [
-	[
-		"data over the bound in lines within it",
-		(source) => ({
-			mark: false,
-			parts: [
-				{
-					kind: "event",
-					source: {
-						type: Option.none(),
-						data: [[textPiece("abc")], [textPiece("abc")]],
-						id: Option.none(),
-						retry: Option.none()
-					},
-					lines: [dataLine("abc"), dataLine("abc"), { line: { kind: "blank" }, ending: "\n" }]
-				}
-			],
-			tail: Option.none(),
-			bound: 3,
-			chunks: [int(1, 7)(source)]
-		})
-	]
-])
+export const framing = steeredAt(framingDrawn, {
+	"data over the bound in lines within it": (source) => ({
+		mark: false,
+		parts: [
+			{
+				kind: "event",
+				source: {
+					type: Option.none(),
+					data: [[textPiece("abc")], [textPiece("abc")]],
+					id: Option.none(),
+					retry: Option.none()
+				},
+				lines: [dataLine("abc"), dataLine("abc"), { line: { kind: "blank" }, ending: "\n" }]
+			}
+		],
+		tail: Option.none(),
+		bound: 3,
+		chunks: [int(1, 7)(source)]
+	})
+} satisfies { readonly [S in ParseFeature]?: Space<Framing> })
 
 const separatorText: Readonly<Record<Separator, string>> = {
 	bare: "",
@@ -809,9 +807,9 @@ const openControlCase: Gen<ControlCase> = (source) => ({
 })
 
 /** Streams under drawn contracts, aimed at the open stream read to its end while it is pending. */
-export const controlSpace: Aimed<ControlCase, ControlFeature> = aimed(controlCase, [
-	["open stream to its end", openControlCase]
-])
+export const controlSpace: Steered<ControlCase, ControlFeature> = steeredAt(controlCase, {
+	"open stream to its end": openControlCase
+})
 
 const contractOf = (control: ControlCase): EventContract => ({
 	events: Rec.fromEntries(

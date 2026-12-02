@@ -26,7 +26,7 @@ import type { RegexFlags } from "@bjornpagen/grizzle-text/regex/parse"
 import { xsdPattern } from "@bjornpagen/grizzle-text/regex/xsd"
 import { assert, matchesObject } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { aimed, array, element, finite, map, option } from "@bjornpagen/testing/gen"
+import { array, element, finite, map, option, steeredAt, type Space } from "@bjornpagen/testing/gen"
 import { drawnFeature, passed, WILD_KINDS } from "@bjornpagen/testing/lsw"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
@@ -93,10 +93,10 @@ export const refusalsWithLocationAndReasonRefusesValidECMAScriptOutsideTheFragme
 /** Refusals with location and reason is MalformedDescription exactly where ECMAScript's Unicode mode throws, on random sources. Its budget is its suite's before it was a property (test/unit/text/parse.test.ts at 4ca3036a): 30000 runs and 1000 steered cases. */
 export const refusalsWithLocationAndReasonIsMalformedDescriptionExactlyWhereECMAScriptsUnicodeModeThrowsOnRandomSources =
 	property.explore(
-		aimed<ReadonlyArray<string>, SourceKind>(array(unit, { min: 0, max: 9 }), [
-			["unsupported", plantedUnits],
-			["malformed by a ')' that closes no group", strayClose]
-		]),
+		steeredAt(array(unit, { min: 0, max: 9 }), {
+			unsupported: plantedUnits,
+			"malformed by a ')' that closes no group": strayClose
+		} satisfies { readonly [S in SourceKind]?: Space<ReadonlyArray<string>> }),
 		{
 			needs: {},
 			budget: { floor: 7500, steered: 1000 },

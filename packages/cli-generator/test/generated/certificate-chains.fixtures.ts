@@ -1,5 +1,5 @@
 import { jsonText } from "@bjornpagen/grizzle-text/utf8"
-import { aimed, boolean, constant, element, type Gen } from "@bjornpagen/testing/gen"
+import { boolean, constant, element, type Gen, steeredAt } from "@bjornpagen/testing/gen"
 import { Array as Arr, Duration, Effect, Option, Path, String as Str } from "effect"
 import {
 	type ScriptedResponse,
@@ -130,22 +130,24 @@ const VIAS: Arr.NonEmptyReadonlyArray<"flag" | "env"> = ["flag", "env"]
  * The stopped runs a search draws: the rotating stream's as the suite drew them (stoppedOf); a case aimed at a stop or
  * a start still pending, from a run made to reach it.
  */
-export const stops = aimed(stoppedOf, [
-	...Arr.map(STOPS, (stop) => [stop, stoppedWith(start, constant(stop))] as const),
-	["a run from the bound origin", stoppedWith(constant<Start>({ kind: "bound" }), element(STOPS))],
-	[
-		"a run from an operator base",
-		stoppedWith(operatorStart(element(VIAS), boolean), element(STOPS))
-	],
-	[
-		"an operator base from the environment",
-		stoppedWith(operatorStart(constant<"flag" | "env">("env"), boolean), element(STOPS))
-	],
-	[
-		"an operator base the flag admits",
-		stoppedWith(operatorStart(element(VIAS), constant(true)), element(STOPS))
-	]
-])
+export const stops = steeredAt(stoppedOf, {
+	"no certificate configured": stoppedWith(start, constant("no certificate configured")),
+	"a certificate path that names no file": stoppedWith(
+		start,
+		constant("a certificate path that names no file")
+	),
+	"a dry run": stoppedWith(start, constant("a dry run")),
+	"a run from the bound origin": stoppedWith(constant<Start>({ kind: "bound" }), element(STOPS)),
+	"a run from an operator base": stoppedWith(operatorStart(element(VIAS), boolean), element(STOPS)),
+	"an operator base from the environment": stoppedWith(
+		operatorStart(constant<"flag" | "env">("env"), boolean),
+		element(STOPS)
+	),
+	"an operator base the flag admits": stoppedWith(
+		operatorStart(element(VIAS), constant(true)),
+		element(STOPS)
+	)
+})
 
 /** One hop as the oracle compares it: its origin, method, target, and the certificate its connection presented. */
 type Hop = Readonly<{

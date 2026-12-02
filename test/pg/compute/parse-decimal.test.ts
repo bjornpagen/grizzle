@@ -20,14 +20,12 @@
  * Features: each digit-count edge and each relation of a pair's second text to its first.
  */
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import { jsonText } from "#compiler/core/trusted.ts"
 import {
 	decimalPairs,
 	type Feature,
-	features,
 	hostValue,
 	parseDecimalInstallation,
 	parseSql,
@@ -47,20 +45,11 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
  * Its budget, derived:
  *
  * @limitKind derived
- * @owner test/pg/compute/parse-decimal.test.ts, this property's search
- * @unit cases: the rotating stream's runs, and the steered phase's most
- * @scope one run of the property, on any run seed: its kept case, its floor, its steered phase and its rotating stream
- * @derivation runs 1, as it ran before: the rotating stream explores for what no situation names, and no claim rests
- *   on it; steered, one case per situation: its space is aimed (parse-decimal.fixtures.ts decimalPairs), a case whose
- *   turn aims at a situation a drawn batch beside the pair that reaches it, so it reaches it by construction, and the
- *   runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so none is
- *   pending after as many steered cases as there are situations. Its kill's witness is its kept case, which replays
- *   before any stream, and the aims past 256 integer and 255 fraction digits, past numeric(511, 255)'s form
+ * @derivation runs 1, as it ran before: the rotating stream explores for what no situation names, and no claim rests on it
  */
 export const computeParseDecimalOnPostgreSQL19TheParsesSQLAStoredRangeTheHostEvaluatorAndXMLSchemasDecimalMappingAgreeExactlyOnEveryDecimalText =
 	property.explore(decimalPairs, {
 		needs: { tx: Substrate.rolledBack(baseSubstrate) },
-		situations: features satisfies ReadonlyArray<Reached<Feature>>,
 		check:
 			({ tx }, c: Case<Feature>) =>
 			(pairs) =>
@@ -120,7 +109,7 @@ export const computeParseDecimalOnPostgreSQL19TheParsesSQLAStoredRangeTheHostEva
 			kind: "second-implementation",
 			name: "XML Schema 1.1's decimal lexical mapping in BigInt, against the host evaluator, the parse's SQL and a stored range's generated fields"
 		},
-		budget: { floor: 1, steered: features.length },
+		budget: { floor: 1 },
 		kept: [
 			{
 				token: ReplayToken(

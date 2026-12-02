@@ -45,7 +45,6 @@ import {
 	type Drawn,
 	type Feature,
 	foundOf,
-	gridSituations,
 	grids,
 	gridSchemaOf,
 	situationOf
@@ -61,7 +60,6 @@ import {
 export const grizzleCheckOverAClosedRelationsLiteralPassesADraftedLiteralAndRefusesAnyEditAtItsFileAndStatementNamingWhatItChanges =
 	property.explore(grids, {
 		needs: {},
-		situations: gridSituations,
 		check: (_, c: Case<Feature>) => (d: Drawn) =>
 			Effect.scoped(
 				Effect.gen(function* () {
@@ -138,7 +136,7 @@ export const grizzleCheckOverAClosedRelationsLiteralPassesADraftedLiteralAndRefu
 			kind: "second-implementation",
 			name: "the grid's cells row-major, read off the oracle's reading of each literal"
 		},
-		budget: { floor: 1, steered: gridSituations.length },
+		budget: { floor: 1 },
 		kept: [
 			{
 				token: ReplayToken(

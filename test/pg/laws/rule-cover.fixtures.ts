@@ -1,7 +1,7 @@
 /** What the property of rule-cover.test.ts reads: the schema and its template, the space, and each case's run. */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { aimed, array, boolean, element, type Gen, weighted } from "@bjornpagen/testing/gen"
+import { array, boolean, element, type Gen, weighted, steeredAt } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Data, Effect, Formatter, Option, Record as Rec, String as Str } from "effect"
 import { clockOrders, probeRows, proofsOf } from "#compiler/analysis/theory/query.ts"
@@ -604,193 +604,151 @@ const sitting = (k: Key, cap: number, began: number): ReadonlyArray<Op> => [
 ]
 
 /** For each situation, a case constructed to reach it, its values drawn, so it commits or is refused as they make it. */
-const coverAims: ReadonlyArray<readonly [CoverFeature, Gen<Schedule>]> = [
-	[
-		"S's and R's rows added in one transaction",
-		(s) => {
-			const k = s.draw(keyGen)
-			return {
-				transactions: [
-					[
-						put("R", k, s.draw(element(caps))),
-						put("S", k, s.draw(element(scores))),
-						...(s.draw(boolean) ? [put("A", k, 0)] : [])
-					]
-				]
-			}
-		}
-	],
-	[
-		"a containment broken in its own transaction",
-		(s) => {
-			const k = s.draw(keyGen)
-			return {
-				transactions: [
-					s.draw(boolean)
-						? [put("S", k, s.draw(element(scores)))]
-						: [
-								put("R", k, 10),
-								put("S", k, 3),
-								put("T", k, 0),
-								{ kind: "remove", relation: "S", k }
-							]
-				]
-			}
-		}
-	],
-	[
-		"R's row replaced at its key under another cap",
-		(s) => {
-			const k = s.draw(keyGen)
-			const score = s.draw(element(scores))
-			return {
-				transactions: [
-					[put("R", k, 10), put("S", k, score)],
-					s.draw(boolean)
-						? [{ kind: "set", relation: "R", k, value: s.draw(element(caps)) }]
-						: [{ kind: "remove", relation: "R", k }, put("R", k, s.draw(element(caps)))]
-				]
-			}
-		}
-	],
-	...Arr.map(
-		[
-			"a row of R unblocking a negated definition",
-			"a dependence withdrawn beside S's row"
-		] as const,
-		(feature): readonly [CoverFeature, Gen<Schedule>] => [
-			feature,
-			(s) => {
-				const k = s.draw(keyGen)
-				const x: Key = k === 1 ? 2 : 1
-				return {
-					transactions: [
-						[
-							put("R", k, 10),
-							put("S", k, s.draw(element(scores))),
-							put(s.draw(element(["A", "B"] as const)), k, 0),
-							{ kind: "depend", k, x }
-						],
-						[
-							feature === "a row of R unblocking a negated definition"
-								? put("R", x, 10)
-								: { kind: "undepend", k, x }
-						]
-					]
-				}
-			}
-		]
-	),
-	[
-		"a cycle's two rows added in one transaction",
-		(s) => {
-			const k = s.draw(keyGen)
-			return {
-				transactions: [[put("X", k, s.draw(element(scores)))], [put("U", k, 0), put("V", k, 0)]]
-			}
-		}
-	],
-	[
-		"a chain's first row added beside R's",
-		(s) => {
-			const k = s.draw(keyGen)
-			return {
-				transactions: [
-					[put("R", k, 10), put("S", k, 3), put("X", k, s.draw(element(scores)))],
-					[put("T", k, 0)]
-				]
-			}
-		}
-	],
-	[
-		"a sitting, its visit and its pause added in one transaction",
-		(s) => {
-			const k = s.draw(keyGen)
-			return {
-				transactions: [
-					[...sitting(k, s.draw(element(limits)), s.draw(element(scores))), put("Pause", k, 0)]
-				]
-			}
-		}
-	],
-	[
-		"a pause added to a visit that stood",
-		(s) => {
-			const k = s.draw(keyGen)
-			return {
-				transactions: [
-					sitting(k, s.draw(element(limits)), s.draw(element(scores))),
-					[put("Pause", k, 0)]
-				]
-			}
-		}
-	],
-	[
-		"a presentation added to a paused visit that stood",
-		(s) => {
-			const k = s.draw(keyGen)
-			return {
-				transactions: [
-					[...sitting(k, 5, 3), put("Pause", k, 0)],
-					[put("Mark", k, s.draw(element(scores)))]
-				]
-			}
-		}
-	],
-	[
-		"a response added in a paused visit that stood",
-		(s) => {
-			const k = s.draw(keyGen)
-			return {
-				transactions: [
-					[...sitting(k, 5, 3), put("Pause", k, 0), put("Item", k, 0)],
-					[put("Snap", k, s.draw(element(scores)))]
-				]
-			}
-		}
-	],
-	[
-		"an item session and its response added beside a pause",
-		(s) => {
-			const k = s.draw(keyGen)
-			return {
-				transactions: [
-					[...sitting(k, 5, 3), put("Pause", k, 0)],
-					[put("Item", k, 0), put("Snap", k, s.draw(element(scores)))]
-				]
-			}
-		}
-	],
-	[
-		"a seat added under a sitting that stood",
-		(s) => {
-			const k = s.draw(keyGen)
-			return {
-				transactions: [
-					sitting(k, s.draw(element(limits)), 3),
-					[put("Seat", k, s.draw(element(limits)))]
-				]
-			}
-		}
-	],
-	[
-		"a visit added beside another's pause that stood",
-		(s) => ({
+const coverAims = {
+	"S's and R's rows added in one transaction": (s) => {
+		const k = s.draw(keyGen)
+		return {
 			transactions: [
-				[...sitting(1, 5, 3), put("Pause", 1, 0)],
-				[put("Visit", 2, s.draw(element(scores)))]
+				[
+					put("R", k, s.draw(element(caps))),
+					put("S", k, s.draw(element(scores))),
+					...(s.draw(boolean) ? [put("A", k, 0)] : [])
+				]
 			]
-		})
-	],
-	[
-		"a row of Kin added at a group a row of Kid stood in",
-		(s) => ({
-			transactions: [[put("Kin", 2, 10), put("Kid", 2, 0)], [put("Kin", 1, s.draw(element(caps)))]]
-		})
-	]
-]
+		}
+	},
+	"a containment broken in its own transaction": (s) => {
+		const k = s.draw(keyGen)
+		return {
+			transactions: [
+				s.draw(boolean)
+					? [put("S", k, s.draw(element(scores)))]
+					: [put("R", k, 10), put("S", k, 3), put("T", k, 0), { kind: "remove", relation: "S", k }]
+			]
+		}
+	},
+	"R's row replaced at its key under another cap": (s) => {
+		const k = s.draw(keyGen)
+		const score = s.draw(element(scores))
+		return {
+			transactions: [
+				[put("R", k, 10), put("S", k, score)],
+				s.draw(boolean)
+					? [{ kind: "set", relation: "R", k, value: s.draw(element(caps)) }]
+					: [{ kind: "remove", relation: "R", k }, put("R", k, s.draw(element(caps)))]
+			]
+		}
+	},
+	"a row of R unblocking a negated definition": (s) => {
+		const k = s.draw(keyGen)
+		const x: Key = k === 1 ? 2 : 1
+		return {
+			transactions: [
+				[
+					put("R", k, 10),
+					put("S", k, s.draw(element(scores))),
+					put(s.draw(element(["A", "B"] as const)), k, 0),
+					{ kind: "depend", k, x }
+				],
+				[put("R", x, 10)]
+			]
+		}
+	},
+	"a dependence withdrawn beside S's row": (s) => {
+		const k = s.draw(keyGen)
+		const x: Key = k === 1 ? 2 : 1
+		return {
+			transactions: [
+				[
+					put("R", k, 10),
+					put("S", k, s.draw(element(scores))),
+					put(s.draw(element(["A", "B"] as const)), k, 0),
+					{ kind: "depend", k, x }
+				],
+				[{ kind: "undepend", k, x }]
+			]
+		}
+	},
+	"a cycle's two rows added in one transaction": (s) => {
+		const k = s.draw(keyGen)
+		return {
+			transactions: [[put("X", k, s.draw(element(scores)))], [put("U", k, 0), put("V", k, 0)]]
+		}
+	},
+	"a chain's first row added beside R's": (s) => {
+		const k = s.draw(keyGen)
+		return {
+			transactions: [
+				[put("R", k, 10), put("S", k, 3), put("X", k, s.draw(element(scores)))],
+				[put("T", k, 0)]
+			]
+		}
+	},
+	"a sitting, its visit and its pause added in one transaction": (s) => {
+		const k = s.draw(keyGen)
+		return {
+			transactions: [
+				[...sitting(k, s.draw(element(limits)), s.draw(element(scores))), put("Pause", k, 0)]
+			]
+		}
+	},
+	"a pause added to a visit that stood": (s) => {
+		const k = s.draw(keyGen)
+		return {
+			transactions: [
+				sitting(k, s.draw(element(limits)), s.draw(element(scores))),
+				[put("Pause", k, 0)]
+			]
+		}
+	},
+	"a presentation added to a paused visit that stood": (s) => {
+		const k = s.draw(keyGen)
+		return {
+			transactions: [
+				[...sitting(k, 5, 3), put("Pause", k, 0)],
+				[put("Mark", k, s.draw(element(scores)))]
+			]
+		}
+	},
+	"a response added in a paused visit that stood": (s) => {
+		const k = s.draw(keyGen)
+		return {
+			transactions: [
+				[...sitting(k, 5, 3), put("Pause", k, 0), put("Item", k, 0)],
+				[put("Snap", k, s.draw(element(scores)))]
+			]
+		}
+	},
+	"an item session and its response added beside a pause": (s) => {
+		const k = s.draw(keyGen)
+		return {
+			transactions: [
+				[...sitting(k, 5, 3), put("Pause", k, 0)],
+				[put("Item", k, 0), put("Snap", k, s.draw(element(scores)))]
+			]
+		}
+	},
+	"a seat added under a sitting that stood": (s) => {
+		const k = s.draw(keyGen)
+		return {
+			transactions: [
+				sitting(k, s.draw(element(limits)), 3),
+				[put("Seat", k, s.draw(element(limits)))]
+			]
+		}
+	},
+	"a visit added beside another's pause that stood": (s) => ({
+		transactions: [
+			[...sitting(1, 5, 3), put("Pause", 1, 0)],
+			[put("Visit", 2, s.draw(element(scores)))]
+		]
+	}),
+	"a row of Kin added at a group a row of Kid stood in": (s) => ({
+		transactions: [[put("Kin", 2, 10), put("Kid", 2, 0)], [put("Kin", 1, s.draw(element(caps)))]]
+	})
+} satisfies { readonly [S in CoverFeature]?: Gen<Schedule> }
 
-export const coverSpace = aimed(scheduleGen, coverAims)
+export const coverSpace = steeredAt(scheduleGen, coverAims)
 
 /** The column a learner's relation's key is in: R's and X's c, every other's k. */
 const keyColumn = (relation: Opened | "W"): "c" | "k" =>

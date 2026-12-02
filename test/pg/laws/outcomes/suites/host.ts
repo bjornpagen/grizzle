@@ -1,6 +1,5 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import {
-	aimed,
 	array,
 	codePoint,
 	constant,
@@ -10,7 +9,8 @@ import {
 	oneOf,
 	recorded,
 	string,
-	weighted
+	weighted,
+	steeredAt
 } from "@bjornpagen/testing/gen"
 import { allOf, assertThat, isSortedBy, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case as PropertyCase } from "@bjornpagen/testing/property"
@@ -228,30 +228,25 @@ const one = (account: Gen<Stated>): Gen<AccountCase> => writeOf((source) => [sou
  * both, two row CHECKs at once (past its rate, its vectors alike), one to four accounts inside every rule, and two
  * accounts breaking one rule.
  */
-const accountAims: ReadonlyArray<readonly [AccountFeature, Gen<AccountCase>]> = [
-	["accepted", writeOf(array(lawful, { min: 1, max: 4 }))],
-	["refused by rate", one(accountGen("gold", withinBronze, inPattern, inPattern, "apart"))],
-	["refused by units", one(accountGen("bronze", pastUnits, inPattern, inPattern, "apart"))],
-	["refused by positive", one(accountGen("bronze", notPositive, inPattern, inPattern, "apart"))],
-	["refused by withinRate", one(accountGen("bronze", pastBronze, inPattern, inPattern, "apart"))],
-	["refused by distinct", one(accountGen("bronze", withinBronze, inPattern, inPattern, "same"))],
-	["refused by code", one(accountGen("bronze", withinBronze, outsidePattern, inPattern, "apart"))],
-	["refused by alias", one(accountGen("bronze", withinBronze, inPattern, outsidePattern, "apart"))],
-	[
-		"refused by the code and the alias at once",
-		one(accountGen("bronze", withinBronze, outsidePattern, outsidePattern, "apart"))
-	],
-	[
-		"refused by two row CHECKs at once",
-		one(accountGen("bronze", pastBronze, inPattern, inPattern, "same"))
-	],
-	[
-		"witnessed among several breaking accounts",
-		writeOf(
-			array(accountGen("bronze", pastBronze, inPattern, inPattern, "apart"), { min: 2, max: 4 })
-		)
-	]
-]
+const accountAims = {
+	accepted: writeOf(array(lawful, { min: 1, max: 4 })),
+	"refused by rate": one(accountGen("gold", withinBronze, inPattern, inPattern, "apart")),
+	"refused by units": one(accountGen("bronze", pastUnits, inPattern, inPattern, "apart")),
+	"refused by positive": one(accountGen("bronze", notPositive, inPattern, inPattern, "apart")),
+	"refused by withinRate": one(accountGen("bronze", pastBronze, inPattern, inPattern, "apart")),
+	"refused by distinct": one(accountGen("bronze", withinBronze, inPattern, inPattern, "same")),
+	"refused by code": one(accountGen("bronze", withinBronze, outsidePattern, inPattern, "apart")),
+	"refused by alias": one(accountGen("bronze", withinBronze, inPattern, outsidePattern, "apart")),
+	"refused by the code and the alias at once": one(
+		accountGen("bronze", withinBronze, outsidePattern, outsidePattern, "apart")
+	),
+	"refused by two row CHECKs at once": one(
+		accountGen("bronze", pastBronze, inPattern, inPattern, "same")
+	),
+	"witnessed among several breaking accounts": writeOf(
+		array(accountGen("bronze", pastBronze, inPattern, inPattern, "apart"), { min: 2, max: 4 })
+	)
+} satisfies { readonly [S in AccountFeature]?: Gen<AccountCase> }
 
 const idOf = (n: number): IdValue =>
 	toId(
@@ -496,4 +491,4 @@ const recordedAccounts: Arr.NonEmptyReadonlyArray<AccountCase> = [
 ]
 
 /** The suite's space: drawn writes beside its recorded values, each situation's turn aimed at it (accountAims). */
-export const accountCases = aimed(recorded(accountCaseGen, recordedAccounts), accountAims)
+export const accountCases = steeredAt(recorded(accountCaseGen, recordedAccounts), accountAims)

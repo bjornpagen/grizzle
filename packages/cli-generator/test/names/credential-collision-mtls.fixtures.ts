@@ -7,14 +7,14 @@
 
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import {
-	aimed,
-	type Aimed,
 	array,
 	constant,
 	element,
 	type Gen,
 	uniqueKeys,
-	weighted
+	weighted,
+	steeredAtList,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Option, Order, Record, String as Str } from "effect"
@@ -415,7 +415,7 @@ const pair = (a: string, b: string, kind: Gen<Kind>): Gen<CredentialCase> =>
 	caseGen(constant([a, b]), kind, constant(Option.some("MT")), noStrays)
 
 /** Schemes, aimed at kept and colliding credentials of each kind, empty names, overrides and the bin-name prefix. */
-export const credentialSpace: Aimed<CredentialCase, Feature> = aimed(anyCase, [
+export const credentialSpace: Steered<CredentialCase, Feature> = steeredAtList(anyCase, [
 	[
 		"a token kept",
 		caseGen(

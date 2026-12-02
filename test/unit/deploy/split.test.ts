@@ -23,7 +23,6 @@
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
 import {
@@ -44,17 +43,14 @@ import {
 	fillable,
 	type SplitFeature,
 	slotOf,
-	splitFeatures,
-	type WrittenFeature,
-	writtenSituations
+	type WrittenFeature
 } from "#test/unit/deploy/split.fixtures.ts"
 
 /** Splitting a no-transaction file into its statements, generated splits exactly at the semicolons that end statements. Its rotating stream runs its suite's 500 runs from before it was a property (test/unit/deploy/split.test.ts at 4ca3036a); its space is aimed at each of its situations (fileSpace), so its steered phase is one case per situation, derived. */
 export const splittingANoTransactionFileIntoItsStatementsGeneratedSplitsExactlyAtTheSemicolonsThatEndStatements =
 	property.explore(fileSpace, {
 		needs: {},
-		budget: { floor: 125, steered: splitFeatures.length },
-		situations: splitFeatures satisfies ReadonlyArray<Reached<SplitFeature>>,
+		budget: { floor: 125 },
 		check:
 			(_, c: Case<SplitFeature>) =>
 			({ pieces, terminated, unterminated }) =>
@@ -149,8 +145,7 @@ const asciiLower = (text: string): string =>
 export const aReviewedStatementReadAgainstItsDraftIsWrittenAsDraftedExactlyWhenItHoldsTheDraftsTokensEachPlaceholderFilledByABalancedRun =
 	property.explore(draftSpace, {
 		needs: {},
-		budget: { floor: 75, steered: writtenSituations.length },
-		situations: writtenSituations satisfies ReadonlyArray<Reached<WrittenFeature>>,
+		budget: { floor: 75 },
 		check: (_, c: Case<WrittenFeature>) => (d) =>
 			Effect.sync(() => {
 				const written = (edit: Option.Option<number>) =>

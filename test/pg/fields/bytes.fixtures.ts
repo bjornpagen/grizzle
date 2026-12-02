@@ -1,6 +1,14 @@
 /** What the properties of bytes.test.ts read: its spaces, models and helpers. */
 
-import { aimed, array, boolean, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
+import {
+	array,
+	boolean,
+	element,
+	type Gen,
+	int,
+	weighted,
+	steeredAt
+} from "@bjornpagen/testing/gen"
 import { Array as Arr, Option } from "effect"
 import { bytesChunkLength } from "#compiler/codec/delivery.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
@@ -252,8 +260,8 @@ const manyBatched: Gen<Drawn> = (s) => ({
  * The cases, aimed: a case whose turn aims at a value past the old bound, a value of exactly a chunk or many rows in
  * one batched insert draws the case built to reach it, which a random case reaches seldom or never.
  */
-export const space = aimed(cases, [
-	["a value past the old bound", pastTheOldBound],
-	["a value of exactly a chunk", exactlyChunks],
-	["many rows in one batched insert", manyBatched]
-])
+export const space = steeredAt(cases, {
+	"a value past the old bound": pastTheOldBound,
+	"a value of exactly a chunk": exactlyChunks,
+	"many rows in one batched insert": manyBatched
+})

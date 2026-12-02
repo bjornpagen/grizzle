@@ -286,7 +286,11 @@ const aimOf = (feature: (typeof plannedFeatures)[number]): Gen<PlannedSketch> =>
  * The property's space: sketchGen, and a steered case whose turn aims at a pending situation drawn at it (aimOf), so
  * the steered phase reaches every situation in at most as many cases as there are.
  */
-export const sketchSpace: Aimed<PlannedSketch, PlannedFeature> = aimed(
-	sketchGen,
-	Arr.map(plannedFeatures, (feature) => [feature, aimOf(feature)] as const)
-)
+export const sketchSpace: Aimed<PlannedSketch, PlannedFeature> = aimed(sketchGen, {
+	"target is the declared key": aimOf("target is the declared key"),
+	"target is a superkey": aimOf("target is a superkey"),
+	admitted: aimOf("admitted"),
+	"a text no pattern bounds, refused": aimOf("a text no pattern bounds, refused"),
+	"target UNIQUE refused, over the limit": aimOf("target UNIQUE refused, over the limit"),
+	"target UNIQUE at the limit, admitted": aimOf("target UNIQUE at the limit, admitted")
+})

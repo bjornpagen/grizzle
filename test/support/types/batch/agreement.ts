@@ -1,15 +1,16 @@
 import { Checkout } from "@bjornpagen/testing/checkout"
 import type { Reached } from "@bjornpagen/testing/features"
 import {
-	type Aimed,
 	type BatchedSpec,
 	type Case,
 	type FiniteSpace,
 	type NeedFailed,
 	type Property,
 	property,
+	type RequiredSituations,
 	type Resources,
-	type Space
+	type Space,
+	type Steered
 } from "@bjornpagen/testing/property"
 import { Scratch } from "@bjornpagen/testing/resources"
 import { Array as Arr, Effect } from "effect"
@@ -128,11 +129,11 @@ const checkAllOf =
  * features are its own closed union (the runner's FiniteVocabulary), which this helper's F cannot be judged as.
  */
 export const agreement = <C, const F extends string>(
-	space: Space<C> | Aimed<C, F>,
-	spec: AgreementSpec<C, F>,
+	space: Space<C> | Steered<C, F>,
+	spec: AgreementSpec<C, F> & RequiredSituations<F>,
 	batched: (
-		space: Space<C> | Aimed<C, F>,
-		spec: BatchedSpec<C, F, typeof agreementNeeds, AgreementFailure>
+		space: Space<C> | Steered<C, F>,
+		spec: BatchedSpec<C, F, typeof agreementNeeds, AgreementFailure> & RequiredSituations<F>
 	) => Property
 ): Property =>
 	batched(space, {
@@ -150,7 +151,9 @@ export const agreement = <C, const F extends string>(
  * own roster of cells (every setting of a config, every kind of a builder), never a population drawn from a generator,
  * so every cell is checked on every run.
  */
-export type BoxSpec<C, F extends string> = AgreementSpec<C, F> & Readonly<{ box: string }>
+export type BoxSpec<C, F extends string> = AgreementSpec<C, F> &
+	RequiredSituations<F> &
+	Readonly<{ box: string }>
 
 /**
  * The agreement of every cell of a finite box with the engine: an exhaustion, its cells checked a batch at a time, as

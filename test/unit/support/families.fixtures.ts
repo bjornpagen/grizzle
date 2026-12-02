@@ -10,7 +10,14 @@ import {
 } from "@bjornpagen/testing/assert"
 import { program } from "@bjornpagen/testing/commands"
 import type { Reached } from "@bjornpagen/testing/features"
-import { type Aimed, aimed, constant, element, type Gen, map } from "@bjornpagen/testing/gen"
+import {
+	constant,
+	element,
+	type Gen,
+	map,
+	steeredAtList,
+	type Steered
+} from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { fullSwarm, type Swarm } from "@bjornpagen/testing/swarm"
 import { Array as Arr, Effect, Option, Result, Struct } from "effect"
@@ -373,7 +380,7 @@ const programAt = (situation: ProgramSituation): Gen<Program> =>
 	typeof situation === "string" ? aimAt[situation] : pairedAt(situation[0])[situation[1]]
 
 /** Family programs, aimed at each situation by the program that reaches it (programAt). */
-export const programs: Aimed<Program, Feature> = aimed(
+export const programs: Steered<Program, Feature> = steeredAtList(
 	drawnPrograms,
 	Arr.map(programSituations, (situation) => [situation, programAt(situation)] as const)
 )

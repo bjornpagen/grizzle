@@ -5,14 +5,15 @@
  */
 
 import {
-	aimed,
 	array,
 	constant,
 	element,
 	type Gen,
 	int,
 	map,
-	weighted
+	weighted,
+	steeredAt,
+	type Space
 } from "@bjornpagen/testing/gen"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, FileSystem, Option, Path, String as Str } from "effect"
@@ -164,18 +165,15 @@ const refusedBy =
 	(source) => ({ ...fileDrawn(source), parts: [{ flag: "secret", given, bytes: bytes(source) }] })
 
 /** A run aimed at each refusal: a missing path, a directory, an unreadable file, and stdin claimed twice. */
-export const fileSpace = aimed<FileCase, FileFeature>(fileDrawn, [
-	["missing file refused", refusedBy("missing")],
-	["directory refused", refusedBy("directory")],
-	["unreadable file refused", refusedBy("unreadable")],
-	[
-		"second stdin claimant refused",
-		(source) => ({
-			...fileDrawn(source),
-			parts: [
-				{ flag: "file", given: "stdin", bytes: bytes(source) },
-				{ flag: "note", given: "stdin", bytes: bytes(source) }
-			]
-		})
-	]
-])
+export const fileSpace = steeredAt(fileDrawn, {
+	"missing file refused": refusedBy("missing"),
+	"directory refused": refusedBy("directory"),
+	"unreadable file refused": refusedBy("unreadable"),
+	"second stdin claimant refused": (source) => ({
+		...fileDrawn(source),
+		parts: [
+			{ flag: "file", given: "stdin", bytes: bytes(source) },
+			{ flag: "note", given: "stdin", bytes: bytes(source) }
+		]
+	})
+} satisfies { readonly [S in FileFeature]?: Space<FileCase> })

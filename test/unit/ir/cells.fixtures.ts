@@ -648,23 +648,17 @@ const statementAt = (stated: Stated): Gen<Statement> => {
 	}
 }
 
-/** What a relation's statement must reach. */
-export const statedSituations = [
-	"rows out of index order",
-	"a row stated twice",
-	"a key collision",
-	"a set",
-	"a function"
-] as const satisfies ReadonlyArray<Stated>
-
 /**
  * The statement property's space: statement, and a steered case whose turn aims at a pending situation made to reach
  * it (statementAt), so the steered phase reaches every situation in at most as many cases as there are.
  */
-export const statements: Aimed<Statement, Stated> = aimed(
-	statement,
-	Arr.map(statedSituations, (stated) => [stated, statementAt(stated)] as const)
-)
+export const statements: Aimed<Statement, Stated> = aimed(statement, {
+	"rows out of index order": statementAt("rows out of index order"),
+	"a row stated twice": statementAt("a row stated twice"),
+	"a key collision": statementAt("a key collision"),
+	"a set": statementAt("a set"),
+	"a function": statementAt("a function")
+})
 
 /**
  * A relation is a set of rows: stated in any order and with repeats it encodes to the constant of its rows in index
@@ -734,21 +728,15 @@ const payloadSizesAt = (payload: Payload): Gen<ReadonlyArray<number>> => {
 	}
 }
 
-/** What a payload space must reach. */
-export const payloadSituations = [
-	"a set",
-	"an empty payload space",
-	"a payload space past 2^53 points"
-] as const satisfies ReadonlyArray<Payload>
-
 /**
  * The payload property's space: payloadSizes, and a steered case whose turn aims at a pending situation made to reach
  * it (payloadSizesAt), so the steered phase reaches every situation in at most as many cases as there are.
  */
-export const payloadSpaces: Aimed<ReadonlyArray<number>, Payload> = aimed(
-	payloadSizes,
-	Arr.map(payloadSituations, (payload) => [payload, payloadSizesAt(payload)] as const)
-)
+export const payloadSpaces: Aimed<ReadonlyArray<number>, Payload> = aimed(payloadSizes, {
+	"a set": payloadSizesAt("a set"),
+	"an empty payload space": payloadSizesAt("an empty payload space"),
+	"a payload space past 2^53 points": payloadSizesAt("a payload space past 2^53 points")
+})
 
 /**
  * Past the box, at payload spaces of up to six coordinates of up to 32,768 codes (a roster's whole code space), a
@@ -1052,26 +1040,24 @@ const historyAt = (reached: Declaration): Gen<History> => {
 	}
 }
 
-/** What a roster's declaration history must reach. */
-export const declarationSituations = [
-	"a removal",
-	"a rename",
-	"a growth",
-	"a name used again",
-	"a name renamed away and declared again",
-	"a reorder",
-	"an unordered roster declared out of its codes' order",
-	"an unordered roster growing past a reorder"
-] as const satisfies ReadonlyArray<Declaration>
-
 /**
  * The roster property's space: history, and a steered case whose turn aims at a pending situation drawn as a history
  * that reaches it (historyAt), so the steered phase reaches every situation in at most as many cases as there are.
  */
-export const historySpace: Aimed<History, Declaration> = aimed(
-	history,
-	Arr.map(declarationSituations, (reached) => [reached, historyAt(reached)] as const)
-)
+export const historySpace: Aimed<History, Declaration> = aimed(history, {
+	"a removal": historyAt("a removal"),
+	"a rename": historyAt("a rename"),
+	"a growth": historyAt("a growth"),
+	"a name used again": historyAt("a name used again"),
+	"a name renamed away and declared again": historyAt("a name renamed away and declared again"),
+	"a reorder": historyAt("a reorder"),
+	"an unordered roster declared out of its codes' order": historyAt(
+		"an unordered roster declared out of its codes' order"
+	),
+	"an unordered roster growing past a reorder": historyAt(
+		"an unordered roster growing past a reorder"
+	)
+})
 
 /**
  * Through a history of declarations, each handle keeps its code across renames, new handles take the codes past every

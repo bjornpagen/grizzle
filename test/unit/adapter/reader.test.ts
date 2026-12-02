@@ -23,7 +23,6 @@ import {
 	delivered,
 	factsOf,
 	headingOf,
-	inputSituations,
 	inputSpace,
 	type InputFeature,
 	Pinned,
@@ -144,7 +143,6 @@ export const everyDeclaredParameterAdmittedAtTheReadBoundaryRefusesAScalarParame
 export const aReadsRelationInputIsItsDistinctFactsInArraysOfEveryColumnOrderASlotReadsFromAnyDeliveryAndAnyNumberOfFactsACodecsRefusalNamesItsSlot =
 	property.explore(inputSpace, {
 		needs: {},
-		situations: inputSituations satisfies ReadonlyArray<Reached<InputFeature>>,
 		check: (_2, k: Case<InputFeature>) => (c) =>
 			Effect.gen(function* () {
 				const heading = headingOf(c.width)
@@ -258,7 +256,7 @@ export const aReadsRelationInputIsItsDistinctFactsInArraysOfEveryColumnOrderASlo
 			kind: "specification",
 			name: "the input's distinct facts, projected onto each column order a slot reads"
 		},
-		budget: { floor: 30, steered: inputSituations.length },
+		budget: { floor: 30 },
 		kept: [],
 		kills: [
 			{

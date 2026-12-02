@@ -175,70 +175,58 @@ export type Feature =
 	| "committed at a bound"
 
 /** Each situation the search must reach that a drawn history reaches rarely, with the case constructed to reach it. */
-export const aims: ReadonlyArray<readonly [Feature, Gen<Case>]> = [
-	[
-		"a start written after its visits refused",
-		(s) => {
-			const sitting = s.draw(sittingGen)
-			const start = s.draw(int(0, 4))
-			return {
-				history: [
-					[{ kind: "visit", sitting, start, length: s.draw(lengthGen) }],
-					[{ kind: "begin", sitting, at: start + s.draw(int(1, 3)) }]
-				]
-			}
+export const aims = {
+	"a start written after its visits refused": (s) => {
+		const sitting = s.draw(sittingGen)
+		const start = s.draw(int(0, 4))
+		return {
+			history: [
+				[{ kind: "visit", sitting, start, length: s.draw(lengthGen) }],
+				[{ kind: "begin", sitting, at: start + s.draw(int(1, 3)) }]
+			]
 		}
-	],
-	[
-		"an end written before a visit's end refused",
-		(s) => {
-			const sitting = s.draw(sittingGen)
-			const start = s.draw(int(1, 4))
-			const length = s.draw(int(2, 3))
-			return {
-				history: [
-					[
-						{ kind: "begin", sitting, at: start - 1 },
-						{ kind: "visit", sitting, start, length }
-					],
-					[{ kind: "end", sitting, at: start + length - 1 }]
-				]
-			}
+	},
+	"an end written before a visit's end refused": (s) => {
+		const sitting = s.draw(sittingGen)
+		const start = s.draw(int(1, 4))
+		const length = s.draw(int(2, 3))
+		return {
+			history: [
+				[
+					{ kind: "begin", sitting, at: start - 1 },
+					{ kind: "visit", sitting, start, length }
+				],
+				[{ kind: "end", sitting, at: start + length - 1 }]
+			]
 		}
-	],
-	[
-		"an open sitting's visit committed",
-		(s) => {
-			const sitting = s.draw(sittingGen)
-			const at = s.draw(int(0, 4))
-			return {
-				history: [
-					[
-						{ kind: "begin", sitting, at },
-						{ kind: "visit", sitting, start: at + 1, length: s.draw(lengthGen) }
-					]
+	},
+	"an open sitting's visit committed": (s) => {
+		const sitting = s.draw(sittingGen)
+		const at = s.draw(int(0, 4))
+		return {
+			history: [
+				[
+					{ kind: "begin", sitting, at },
+					{ kind: "visit", sitting, start: at + 1, length: s.draw(lengthGen) }
 				]
-			}
+			]
 		}
-	],
-	[
-		"committed at a bound",
-		(s) => {
-			const sitting = s.draw(sittingGen)
-			const at = s.draw(int(0, 4))
-			const length = s.draw(lengthGen)
-			return {
-				history: [
-					[
-						{ kind: "begin", sitting, at },
-						{ kind: "visit", sitting, start: at, length },
-						{ kind: "end", sitting, at: at + length }
-					]
+	},
+	"committed at a bound": (s) => {
+		const sitting = s.draw(sittingGen)
+		const at = s.draw(int(0, 4))
+		const length = s.draw(lengthGen)
+		return {
+			history: [
+				[
+					{ kind: "begin", sitting, at },
+					{ kind: "visit", sitting, start: at, length },
+					{ kind: "end", sitting, at: at + length }
 				]
-			}
+			]
 		}
-	]
-]
+	}
+} satisfies { readonly [S in Feature]?: Gen<Case> }
 
 /** The situations the search must reach. */
 export const required: NonEmptyReadonlyArray<Feature> = [

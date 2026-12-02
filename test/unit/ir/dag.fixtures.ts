@@ -11,7 +11,9 @@ import {
 	type Gen,
 	int,
 	string,
-	weighted
+	weighted,
+	steeredAtList,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { conservativeMeta, type ValidDag } from "#compiler/ir/rel.ts"
@@ -62,17 +64,11 @@ export const regionDags: Gen<ValidDag> = constant(regionDag)
 export const aimedDags = <const F extends string>(
 	situations: ReadonlyArray<F>,
 	aimOf: (situation: F) => Gen<ValidDag>
-): Aimed<ValidDag, F> =>
-	aimed(
+): Steered<ValidDag, F> =>
+	steeredAtList(
 		generatedDags,
 		Arr.map(situations, (situation) => [situation, aimOf(situation)] as const)
 	)
-
-/** What the chain property must reach. */
-export const chainSituations = [
-	"a chain a recursion holds",
-	"a chain past a small stack's recursion"
-] as const satisfies ReadonlyArray<ChainFeature>
 
 /** A chain's depth reaching `feature` on every draw: within the small stack's recursion, or past it up to 20,000. */
 const chainDepthAt = (feature: ChainFeature): Gen<number> => {
@@ -88,22 +84,16 @@ const chainDepthAt = (feature: ChainFeature): Gen<number> => {
  * The chain property's space: chainDepth, and a steered case whose turn aims at a pending situation drawn at it
  * (chainDepthAt), so the steered phase reaches every situation in at most as many cases as there are.
  */
-export const chainDepths: Aimed<number, ChainFeature> = aimed(
-	chainDepth,
-	Arr.map(chainSituations, (feature) => [feature, chainDepthAt(feature)] as const)
-)
+export const chainDepths: Aimed<number, ChainFeature> = aimed(chainDepth, {
+	"a chain a recursion holds": chainDepthAt("a chain a recursion holds"),
+	"a chain past a small stack's recursion": chainDepthAt("a chain past a small stack's recursion")
+})
 
 /** A clash's sketch: the DAG, whether it clashes expressions first, and the picks of the kept label and the relabelled. */
 export type ClashSketch = readonly [ValidDag, boolean, number, number]
 
 /** The clashes a DAG may be given: two nodes, or two expressions, under one label. */
 export type Planted = Exclude<Clash, "a DAG holding no two of a kind">
-
-/** What the clash property must reach. */
-export const clashSituations = [
-	"two nodes",
-	"two expressions"
-] as const satisfies ReadonlyArray<Planted>
 
 /** A clash's sketch whose DAG is drawn by `dags` and whose clash over expressions first is drawn by `overExprs`. */
 const clashOf =
@@ -128,10 +118,10 @@ const clashAt = (planted: Planted): Gen<ClashSketch> => {
  * The clash property's space: labelled DAGs, and a steered case whose turn aims at a pending clash drawn at it
  * (clashAt), so the steered phase reaches every clash in at most as many cases as there are.
  */
-export const clashSketches: Aimed<ClashSketch, Planted> = aimed(
-	clashOf(labelled, boolean),
-	Arr.map(clashSituations, (planted) => [planted, clashAt(planted)] as const)
-)
+export const clashSketches: Aimed<ClashSketch, Planted> = aimed(clashOf(labelled, boolean), {
+	"two nodes": clashAt("two nodes"),
+	"two expressions": clashAt("two expressions")
+})
 
 /** An invariance's sketch: the invariance, the DAG, the supply's advance and the respelling's salt. */
 export interface InvarianceSketch {
@@ -163,17 +153,15 @@ const invarianceOf =
  */
 export const invarianceSketches: Aimed<InvarianceSketch, Invariance> = aimed(
 	invarianceOf(element(invariances)),
-	Arr.map(invariances, (invariance) => [invariance, invarianceOf(constant(invariance))] as const)
+	{
+		"a supply advanced": invarianceOf(constant("a supply advanced")),
+		"labels respelled": invarianceOf(constant("labels respelled")),
+		"a location moved": invarianceOf(constant("a location moved"))
+	}
 )
 
 /** A normal form's sketch: the DAG and the respelling's salt. */
 export type NormalSketch = readonly [ValidDag, string]
-
-/** What the normal-form property must reach. */
-export const normalSituations = [
-	"several roots",
-	"a shared input"
-] as const satisfies ReadonlyArray<NormalFeature>
 
 /** A normal form's sketch whose DAG `dags` draws. */
 const normalOf =
@@ -193,7 +181,10 @@ export const normalSketches: Aimed<NormalSketch, NormalFeature> = aimed(
 			[4, generatedDags]
 		])
 	),
-	Arr.map(normalSituations, (feature) => [feature, normalOf(everyKindDag)] as const)
+	{
+		"several roots": normalOf(everyKindDag),
+		"a shared input": normalOf(everyKindDag)
+	}
 )
 
 /** What the semantic-change property must reach. */
@@ -208,7 +199,8 @@ export const changeSituations = [
  * change and whose roots are several, every DAG being given another domain, so the steered phase reaches every change
  * in at most as many cases as there are.
  */
-export const aimedLabelled: Aimed<ValidDag, Change> = aimed(
-	labelled,
-	Arr.map(changeSituations, (change) => [change, everyKindDag] as const)
-)
+export const aimedLabelled: Aimed<ValidDag, Change> = aimed(labelled, {
+	"a literal changed": everyKindDag,
+	"another domain": everyKindDag,
+	"the roots reversed": everyKindDag
+})

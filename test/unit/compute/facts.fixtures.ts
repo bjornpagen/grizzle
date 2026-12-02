@@ -2,13 +2,13 @@
 
 import { nonEmpty } from "@bjornpagen/testing/assert"
 import {
-	aimed,
-	type Aimed,
 	array,
 	boolean,
 	constant,
 	element,
-	type Gen
+	type Gen,
+	steeredAtList,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import type { GuardTest } from "#compiler/core/errors.ts"
@@ -269,4 +269,4 @@ export const situations: ReadonlyArray<Feature> = Arr.map(aims, ([f]) => f)
  * The facts property's space: caseGen, and a steered case whose turn aims at a pending situation drawn at it (aims),
  * so the steered phase reaches every situation in at most as many cases as there are.
  */
-export const factSpace: Aimed<FactCase, Feature> = aimed(caseGen, aims)
+export const factSpace: Steered<FactCase, Feature> = steeredAtList(caseGen, aims)

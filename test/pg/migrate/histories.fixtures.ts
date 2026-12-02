@@ -1006,7 +1006,37 @@ const historyAims: { readonly [F in Feature]: Program<Params> } = {
  * reaches it (historyAims). */
 export const historySpace = aimed<Program<Params>, Feature>(
 	program(machine, historySize, fullSwarm(Struct.keys(machine.commands))),
-	Arr.map(historyFeatures, (f) => [f, constant(historyAims[f])] as const)
+	{
+		"a relation renamed": constant(historyAims["a relation renamed"]),
+		"two relations' names swapped": constant(historyAims["two relations' names swapped"]),
+		"a field renamed": constant(historyAims["a field renamed"]),
+		"a field renamed with its type changed": constant(
+			historyAims["a field renamed with its type changed"]
+		),
+		"a relation removed and one of its shape added": constant(
+			historyAims["a relation removed and one of its shape added"]
+		),
+		"a login renamed": constant(historyAims["a login renamed"]),
+		"a login renamed while its roles change": constant(
+			historyAims["a login renamed while its roles change"]
+		),
+		"a login's and a role's names exchanged, refused": constant(
+			historyAims["a login's and a role's names exchanged, refused"]
+		),
+		"an entry added to a role": constant(historyAims["an entry added to a role"]),
+		"an entry removed from a role": constant(historyAims["an entry removed from a role"]),
+		"a context field renamed": constant(historyAims["a context field renamed"]),
+		"a context field added": constant(historyAims["a context field added"]),
+		"the context renamed": constant(historyAims["the context renamed"]),
+		"a chain of renames": constant(historyAims["a chain of renames"]),
+		"a relation renamed back": constant(historyAims["a relation renamed back"]),
+		"a world entry over a renamed relation": constant(
+			historyAims["a world entry over a renamed relation"]
+		),
+		"a rename declared by identity": constant(historyAims["a rename declared by identity"]),
+		"a drop declared by identity": constant(historyAims["a drop declared by identity"]),
+		"a renamed login kept in place": constant(historyAims["a renamed login kept in place"])
+	}
 )
 
 /** The system a program runs against: one schema, its owner, the folders applied so far, the snapshot they reached and

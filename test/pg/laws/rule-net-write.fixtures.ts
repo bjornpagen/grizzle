@@ -1,7 +1,7 @@
 /** What the properties of rule-net-write.test.ts read: the schema and its template, the spaces, and each case's run. */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { aimed, array, boolean, element, type Gen, weighted } from "@bjornpagen/testing/gen"
+import { array, boolean, element, type Gen, weighted, steeredAt } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Data, Effect, Formatter, Option, Record as Rec, String as Str } from "effect"
 import { rowsRead } from "#bench/harness/explain.ts"
@@ -376,149 +376,125 @@ const keyed = (s: Parameters<Gen<Op>>[0]) => ({
  * The aims of netWrite: for each situation of the net write, a case constructed to reach it, its key and whether the
  * rule it reads holds drawn, so the case commits or is refused as the draw makes it.
  */
-const netAims: ReadonlyArray<readonly [NetFeature, Gen<Schedule>]> = [
-	[
-		"an image put, removed and put again in one transaction",
-		(s) => {
-			const k = keyed(s)
-			return {
-				transactions: [
-					[
-						...(s.draw(boolean) ? [{ kind: "refer" as const, ...k }] : []),
-						{ kind: "put", ...k, governor: 1, note: s.draw(coordinateGen) },
-						{ kind: "remove", ...k },
-						{ kind: "put", ...k, governor: 1, note: s.draw(coordinateGen) }
-					]
+const netAims = {
+	"an image put, removed and put again in one transaction": (s) => {
+		const k = keyed(s)
+		return {
+			transactions: [
+				[
+					...(s.draw(boolean) ? [{ kind: "refer" as const, ...k }] : []),
+					{ kind: "put", ...k, governor: 1, note: s.draw(coordinateGen) },
+					{ kind: "remove", ...k },
+					{ kind: "put", ...k, governor: 1, note: s.draw(coordinateGen) }
 				]
-			}
+			]
 		}
-	],
-	[
-		"an image of governor 2 put and removed before its judge",
-		(s) => {
-			const k = keyed(s)
-			return {
-				transactions: [
-					[
-						{ kind: "put", ...k, governor: 2, note: s.draw(coordinateGen) },
-						{ kind: "remove", ...k },
-						...(s.draw(boolean) ? [{ kind: "judge" as const }] : [])
-					]
+	},
+	"an image of governor 2 put and removed before its judge": (s) => {
+		const k = keyed(s)
+		return {
+			transactions: [
+				[
+					{ kind: "put", ...k, governor: 2, note: s.draw(coordinateGen) },
+					{ kind: "remove", ...k },
+					...(s.draw(boolean) ? [{ kind: "judge" as const }] : [])
 				]
-			}
+			]
 		}
-	],
-	[
-		"an image the transaction found removed and put back as it was",
-		(s) => {
-			const k = keyed(s)
-			const note = s.draw(coordinateGen)
-			return {
-				transactions: [
-					[
-						{ kind: "refer", ...k },
-						{ kind: "put", ...k, governor: 1, note }
-					],
-					[
-						...(s.draw(boolean) ? [{ kind: "unrefer" as const, ...k }] : []),
-						{ kind: "remove", ...k },
-						{ kind: "put", ...k, governor: 1, note: s.draw(coordinateGen) }
-					]
+	},
+	"an image the transaction found removed and put back as it was": (s) => {
+		const k = keyed(s)
+		const note = s.draw(coordinateGen)
+		return {
+			transactions: [
+				[
+					{ kind: "refer", ...k },
+					{ kind: "put", ...k, governor: 1, note }
+				],
+				[
+					...(s.draw(boolean) ? [{ kind: "unrefer" as const, ...k }] : []),
+					{ kind: "remove", ...k },
+					{ kind: "put", ...k, governor: 1, note: s.draw(coordinateGen) }
 				]
-			}
+			]
 		}
-	],
-	[
-		"a read column of a row the transaction put updated",
-		(s) => {
-			const k = keyed(s)
-			return {
-				transactions: [
-					[
-						{ kind: "put", ...k, governor: s.draw(governorGen), note: s.draw(coordinateGen) },
-						{ kind: "govern", ...k, governor: s.draw(governorGen) }
-					]
+	},
+	"a read column of a row the transaction put updated": (s) => {
+		const k = keyed(s)
+		return {
+			transactions: [
+				[
+					{ kind: "put", ...k, governor: s.draw(governorGen), note: s.draw(coordinateGen) },
+					{ kind: "govern", ...k, governor: s.draw(governorGen) }
 				]
-			}
+			]
 		}
-	],
-	[
-		"a column no rule reads updated",
-		(s) => {
-			const k = keyed(s)
-			return {
-				transactions: [
-					[
-						{ kind: "put", ...k, governor: 1, note: 1 },
-						{ kind: "annotate", ...k, note: 2 },
-						...(s.draw(boolean) ? [{ kind: "remove" as const, ...k }] : [])
-					]
+	},
+	"a column no rule reads updated": (s) => {
+		const k = keyed(s)
+		return {
+			transactions: [
+				[
+					{ kind: "put", ...k, governor: 1, note: 1 },
+					{ kind: "annotate", ...k, note: 2 },
+					...(s.draw(boolean) ? [{ kind: "remove" as const, ...k }] : [])
 				]
-			}
+			]
 		}
-	],
-	[
-		"a key of a row the transaction put updated",
-		(s) => {
-			const k = keyed(s)
-			const to = s.draw(coordinateGen) === 1 ? (k.start === 1 ? 2 : 1) : k.start
-			return {
-				transactions: [
-					[
-						{ kind: "refer", ...k, start: s.draw(coordinateGen) },
-						{ kind: "put", ...k, governor: 1, note: s.draw(coordinateGen) },
-						{ kind: "move", ...k, to }
-					]
+	},
+	"a key of a row the transaction put updated": (s) => {
+		const k = keyed(s)
+		const to = s.draw(coordinateGen) === 1 ? (k.start === 1 ? 2 : 1) : k.start
+		return {
+			transactions: [
+				[
+					{ kind: "refer", ...k, start: s.draw(coordinateGen) },
+					{ kind: "put", ...k, governor: 1, note: s.draw(coordinateGen) },
+					{ kind: "move", ...k, to }
 				]
-			}
+			]
 		}
-	],
-	[
-		"a row the transaction put removed by a cascade",
-		(s) => {
-			const k = keyed(s)
-			const back: ReadonlyArray<Op> = s.draw(boolean)
-				? [
-						{ kind: "restore", pkg: k.pkg },
-						{ kind: "put", ...k, governor: 1, note: s.draw(coordinateGen) }
-					]
-				: []
-			return {
-				transactions: [
-					[
-						{ kind: "put", ...k, governor: 1, note: s.draw(coordinateGen) },
-						{ kind: "drop", pkg: k.pkg },
-						...back
-					]
+	},
+	"a row the transaction put removed by a cascade": (s) => {
+		const k = keyed(s)
+		const back: ReadonlyArray<Op> = s.draw(boolean)
+			? [
+					{ kind: "restore", pkg: k.pkg },
+					{ kind: "put", ...k, governor: 1, note: s.draw(coordinateGen) }
 				]
-			}
-		}
-	],
-	[
-		"the judge run inside a transaction that writes on",
-		(s) => {
-			const k = keyed(s)
-			const after: ReadonlyArray<Op> = s.draw(boolean)
-				? [{ kind: "unrefer", ...k }]
-				: [
-						{ kind: "remove", ...k },
-						{ kind: "put", ...k, governor: 1, note: s.draw(coordinateGen) }
-					]
-			return {
-				transactions: [
-					[
-						{ kind: "refer", ...k },
-						{ kind: "put", ...k, governor: 1, note: s.draw(coordinateGen) },
-						{ kind: "judge" },
-						...after
-					]
+			: []
+		return {
+			transactions: [
+				[
+					{ kind: "put", ...k, governor: 1, note: s.draw(coordinateGen) },
+					{ kind: "drop", pkg: k.pkg },
+					...back
 				]
-			}
+			]
 		}
-	]
-]
+	},
+	"the judge run inside a transaction that writes on": (s) => {
+		const k = keyed(s)
+		const after: ReadonlyArray<Op> = s.draw(boolean)
+			? [{ kind: "unrefer", ...k }]
+			: [
+					{ kind: "remove", ...k },
+					{ kind: "put", ...k, governor: 1, note: s.draw(coordinateGen) }
+				]
+		return {
+			transactions: [
+				[
+					{ kind: "refer", ...k },
+					{ kind: "put", ...k, governor: 1, note: s.draw(coordinateGen) },
+					{ kind: "judge" },
+					...after
+				]
+			]
+		}
+	}
+} satisfies { readonly [S in NetFeature]?: Gen<Schedule> }
 
-export const netSpace = aimed(scheduleGen, netAims)
+export const netSpace = steeredAt(scheduleGen, netAims)
 
 /** The statement of one write, on the installation's names, the document's path "d". */
 const statementOf = (installed: Installed, op: Exclude<Op, { readonly kind: "judge" }>): string => {

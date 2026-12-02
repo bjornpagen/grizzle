@@ -18,7 +18,7 @@
 import { deepEquals } from "@bjornpagen/testing/assert"
 import { enumerated, firstBranch } from "@bjornpagen/testing/enumerate"
 import { type Reached, keyOf } from "@bjornpagen/testing/features"
-import { type Aimed, aimed, constant, type Gen } from "@bjornpagen/testing/gen"
+import { constant, type Gen, steeredAtList, type Steered } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { caseSeed, floorSeed, wordsOf } from "@bjornpagen/testing/random"
 import { generate, randomChooser, recorder, type Source } from "@bjornpagen/testing/source"
@@ -174,8 +174,8 @@ export const witnessed = <A, F extends string>(
 	situations: ReadonlyArray<Reached<F>>,
 	table: Witnesses<A>,
 	module: string
-): Aimed<A, F> =>
-	aimed(
+): Steered<A, F> =>
+	steeredAtList(
 		space,
 		Arr.map(situations, (situation) => [situation, witnessAim(table, situation, module)] as const)
 	)

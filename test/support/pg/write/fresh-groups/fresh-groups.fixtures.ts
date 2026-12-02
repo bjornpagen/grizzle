@@ -4,7 +4,15 @@
  * every column, as PostgreSQL stores them.
  */
 import { defined, nonEmpty } from "@bjornpagen/testing/assert"
-import { aimed, boolean, constant, element, type Gen, int, shuffled } from "@bjornpagen/testing/gen"
+import {
+	boolean,
+	constant,
+	element,
+	type Gen,
+	int,
+	shuffled,
+	steeredAt
+} from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Order } from "effect"
 import { printObjectName } from "#compiler/sql/print.ts"
 import type { AnyRelation } from "#compiler/types/schema/relation.ts"
@@ -227,9 +235,9 @@ const nestedCase: FreshCase = {
 }
 
 /** The cases, each pending situation aimed at by a case constructed to reach it, never by filtering draws. */
-export const freshCaseGen = aimed(freshCases, [
-	["a counted member nested in a sequence", constant(nestedCase)]
-] as const)
+export const freshCaseGen = steeredAt(freshCases, {
+	"a counted member nested in a sequence": constant(nestedCase)
+})
 
 /** The relation whose top-level rows carry `r`'s: itself where a ChangeSet inserts it, else its sequence's owner's. */
 const topOf = (spec: FillSpec, r: number): number =>

@@ -79,7 +79,7 @@
  */
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAtList } from "@bjornpagen/testing/gen"
 import { family, type Kill, property, type Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Record as Rec, String as Str } from "effect"
 import {
@@ -145,7 +145,7 @@ export const commitExactlyTheTransactionsWhoseStateTheRulesWholeCheckFindsLawful
 	Rec.fromEntries(
 		Arr.map(judgedShapes, (shape) => [
 			shape,
-			property.explore(aimed(caseGen(shape), aimsOf(shape)), {
+			property.explore(steeredAtList(caseGen(shape), aimsOf(shape)), {
 				needs: { fresh: Substrate.fresh(seedTemplates[shape]) },
 				situations: requiredOf(shape) satisfies ReadonlyArray<Reached<EquivalenceFeature>>,
 				check:

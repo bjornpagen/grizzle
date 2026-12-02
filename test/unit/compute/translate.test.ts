@@ -69,7 +69,6 @@ import {
 	collapsing,
 	escapedPoint,
 	type Fault,
-	faults,
 	imageSituations,
 	imageSpace,
 	type ImageFeature,
@@ -310,20 +309,13 @@ export const computesTranslateAndLowerAsciiTypesATranslationAsTextOfExactlyTheIm
  * place, and compiles the term without it.
  *
  * @limitKind derived
- * @owner test/unit/compute/translate.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 75, a quarter of 300, its suite's before it was a property (test/unit/compute/translate.test.ts at
- *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
- *   construction (translate.fixtures.ts plantedSpace: the fault planted, which the property notes), and the runner's
- *   turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is
- *   pending after as many steered cases as there are situations
+ *   4ca3036a)
  */
 export const computesTranslateAndLowerAsciiRefusesEachFaultPlantedInAValidTranslationOrCollapseByItsReasonAndPlaceAndCompilesTheTermWithoutIt =
 	property.explore(plantedSpace, {
 		needs: {},
-		budget: { floor: 75, steered: faults.length },
-		situations: faults satisfies ReadonlyArray<Reached<Fault>>,
+		budget: { floor: 75 },
 		check: (_, k: Case<Fault>) => (p) =>
 			Effect.sync(() => {
 				k.note(p.fault)

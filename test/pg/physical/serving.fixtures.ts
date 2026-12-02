@@ -5,7 +5,6 @@
  */
 import { assert, defined } from "@bjornpagen/testing/assert"
 import {
-	aimed,
 	array,
 	boolean,
 	element,
@@ -13,7 +12,8 @@ import {
 	int,
 	map,
 	recorded,
-	weighted
+	weighted,
+	steeredAt
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Predicate, Record as Rec, Result } from "effect"
 import { isCompileError } from "#compiler/core/errors.ts"
@@ -9764,12 +9764,12 @@ export const workloadGen =
  * (workloadRegressions), and, where a witness's turn aims at a membership beside an Allen read, a program read by the
  * read constructed to reach it.
  */
-export const workloadSpace = aimed(recorded(map(caseSketchGen, drawnReads), workloadRegressions), [
-	[
-		"a membership beside an Allen read",
-		map(caseSketchGen, (program): WorkloadSketch => ({
+export const workloadSpace = steeredAt(
+	recorded(map(caseSketchGen, drawnReads), workloadRegressions),
+	{
+		"a membership beside an Allen read": map(caseSketchGen, (program): WorkloadSketch => ({
 			program,
 			reads: "a membership beside an Allen read"
 		}))
-	]
-])
+	}
+)

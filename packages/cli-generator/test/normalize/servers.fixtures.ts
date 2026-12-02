@@ -2,7 +2,6 @@
 
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import {
-	aimed,
 	array,
 	boolean,
 	constant,
@@ -11,7 +10,9 @@ import {
 	option,
 	subarray,
 	uniqueKeys,
-	weighted
+	weighted,
+	steeredAt,
+	type Space
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Order, Record as Rec, String as Str } from "effect"
 import { boundOrigins, effectiveServers, type ServerSource } from "#normalize/servers.ts"
@@ -297,23 +298,19 @@ const hostOf = (labels: Arr.NonEmptyReadonlyArray<Part<Label>>): Form => ({
  * expanded together, and at a relative template's path value that opens a second authority, which plain draws reach
  * rarely.
  */
-export const serversSpace = aimed<ServersSketch, ServersFeature>(serversDrawn, [
-	["enumerated host expanded", serverOf(hostOf([enumeratedLabel(["api", "eu"])]))],
-	[
-		"two variables expanded",
-		serverOf(hostOf([enumeratedLabel(["api", "eu", "us"]), enumeratedLabel(["eu", "us"])]))
-	],
-	[
-		"value leaves the authority",
-		(source) => ({
-			...serverOf({
-				kind: "relative",
-				path: { kind: "variable", members: ["v1", "/evil.com"], fallback: "v1" }
-			})(source),
-			retrievalUri: Option.some("https://docs.example.com/specs/openapi.json")
-		})
-	]
-])
+export const serversSpace = steeredAt(serversDrawn, {
+	"enumerated host expanded": serverOf(hostOf([enumeratedLabel(["api", "eu"])])),
+	"two variables expanded": serverOf(
+		hostOf([enumeratedLabel(["api", "eu", "us"]), enumeratedLabel(["eu", "us"])])
+	),
+	"value leaves the authority": (source) => ({
+		...serverOf({
+			kind: "relative",
+			path: { kind: "variable", members: ["v1", "/evil.com"], fallback: "v1" }
+		})(source),
+		retrievalUri: Option.some("https://docs.example.com/specs/openapi.json")
+	})
+} satisfies { readonly [S in ServersFeature]?: Space<ServersSketch> })
 
 /** The members a part may take: its enum then its default, each once. */
 const domainOf = <A>(value: Part<A>): ReadonlyArray<A> =>

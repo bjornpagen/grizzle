@@ -2,14 +2,14 @@
 
 import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import {
-	aimed,
 	boolean,
 	constant,
 	element,
 	type Gen,
 	int,
 	map,
-	weighted
+	weighted,
+	steeredAtList
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect } from "effect"
 import {
@@ -191,7 +191,7 @@ export const planSituations: Arr.NonEmptyReadonlyArray<PlanFeature> = nonEmpty(
 )
 
 /** The probes: drawn, and while a situation is pending one constructed to reach it (planAims). */
-export const probes = aimed(drawnProbes, planAims)
+export const probes = steeredAtList(drawnProbes, planAims)
 
 /**
  * The tree with its planted load, written whole and vacuumed once per member (installed.ts seededSeatTemplate), where

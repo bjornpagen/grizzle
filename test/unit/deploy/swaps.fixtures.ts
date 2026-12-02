@@ -36,23 +36,16 @@ const swapCaseGen: Gen<SwapCase> = map(shuffled(words, { min: 3, max: 4 }), (fie
 	fields
 }))
 
-/** The situations the property must reach: a key over the retyped field added again, the primary key swapped, an
- * aliased relation's keys renamed in place, and its primary key moved and built under its new name. */
-export const swapSituations = [
-	"a key over the retyped field added again",
-	"the primary key swapped",
-	"an aliased relation's keys renamed in place",
-	"an aliased relation's moved key built under its name"
-] as const
-
 /**
  * The swap cases, aimed at each situation by themselves: every case keys its first field alone and with its second,
  * which the retyped successor retypes, and moves its primary key in the moved one, so each reaches both.
  */
-export const caseGen = aimed(
-	swapCaseGen,
-	Arr.map(swapSituations, (feature) => [feature, swapCaseGen] as const)
-)
+export const caseGen = aimed(swapCaseGen, {
+	"a key over the retyped field added again": swapCaseGen,
+	"the primary key swapped": swapCaseGen,
+	"an aliased relation's keys renamed in place": swapCaseGen,
+	"an aliased relation's moved key built under its name": swapCaseGen
+})
 
 /**
  * A version of Task: as drawn, its first field retyped to bigint, its primary key moved to the second and third, or

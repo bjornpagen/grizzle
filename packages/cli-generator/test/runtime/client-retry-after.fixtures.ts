@@ -1,8 +1,6 @@
 /** What the property of client-retry-after.test.ts reads: drawn scripts of answers, the timeout, and the attempts they make. */
 
 import {
-	type Aimed,
-	aimed,
 	array,
 	characterOf,
 	constant,
@@ -12,7 +10,9 @@ import {
 	map,
 	oneOf,
 	string,
-	weighted
+	weighted,
+	steeredAt,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, DateTime, Effect, Fiber, Layer, Option, Ref, Sink, Stdio } from "effect"
 import { Headers, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
@@ -260,63 +260,48 @@ const seconds = (lo: number, hi: number): Gen<RetryAfter> =>
 	map(int(lo, hi), (count): RetryAfter => ({ kind: "seconds", seconds: count }))
 
 /** Schedules, aimed at each pending situation by a script built to reach it. */
-export const aimedSchedules: Aimed<Schedule, ScheduleFeature> = aimed(schedules, [
-	["a delay waited", scheduleOf(one(element(RETRIED), seconds(1, 20)), int(20, 60))],
-	[
-		"a delay equal to the timeout",
-		(s) => {
-			const timeout = s.draw(int(1, 60))
-			return {
-				answers: [
-					{ status: s.draw(element(RETRIED)), retryAfter: { kind: "seconds", seconds: timeout } }
-				],
-				timeout
-			}
+export const aimedSchedules: Steered<Schedule, ScheduleFeature> = steeredAt(schedules, {
+	"a delay waited": scheduleOf(one(element(RETRIED), seconds(1, 20)), int(20, 60)),
+	"a delay equal to the timeout": (s) => {
+		const timeout = s.draw(int(1, 60))
+		return {
+			answers: [
+				{ status: s.draw(element(RETRIED)), retryAfter: { kind: "seconds", seconds: timeout } }
+			],
+			timeout
 		}
-	],
-	[
-		"a delay past the timeout",
-		(s) => {
-			const timeout = s.draw(int(1, 30))
-			return {
-				answers: [
-					{
-						status: s.draw(element(RETRIED)),
-						retryAfter: { kind: "seconds", seconds: timeout + s.draw(int(1, 60)) }
-					}
-				],
-				timeout
-			}
-		}
-	],
-	[
-		"an HTTP date",
-		scheduleOf(
-			one(
-				element(RETRIED),
-				map(int(1, 20), (count): RetryAfter => ({ kind: "date", seconds: count }))
-			),
-			int(1, 60)
-		)
-	],
-	["no cap, a long delay waited", scheduleOf(one(element(RETRIED), seconds(61, 130)), constant(0))],
-	[
-		"retries run out",
-		scheduleOf(
-			(s) =>
-				Arr.makeBy(3, () => ({
+	},
+	"a delay past the timeout": (s) => {
+		const timeout = s.draw(int(1, 30))
+		return {
+			answers: [
+				{
 					status: s.draw(element(RETRIED)),
-					retryAfter: s.draw(seconds(0, 5))
-				})),
-			int(5, 60)
-		)
-	],
-	["a status not retried", scheduleOf(one(element(REFUSED), seconds(60, 130)), int(1, 30))],
-	[
-		"an invalid Retry-After",
-		scheduleOf(
-			one(element(RETRIED), constant<RetryAfter>({ kind: "invalid", text: "soon" })),
-			int(1, 30)
-		)
-	]
-])
+					retryAfter: { kind: "seconds", seconds: timeout + s.draw(int(1, 60)) }
+				}
+			],
+			timeout
+		}
+	},
+	"an HTTP date": scheduleOf(
+		one(
+			element(RETRIED),
+			map(int(1, 20), (count): RetryAfter => ({ kind: "date", seconds: count }))
+		),
+		int(1, 60)
+	),
+	"no cap, a long delay waited": scheduleOf(one(element(RETRIED), seconds(61, 130)), constant(0)),
+	"retries run out": scheduleOf(
+		(s) =>
+			Arr.makeBy(3, () => ({
+				status: s.draw(element(RETRIED)),
+				retryAfter: s.draw(seconds(0, 5))
+			})),
+		int(5, 60)
+	),
+	"a status not retried": scheduleOf(one(element(REFUSED), seconds(60, 130)), int(1, 30)),
+	"an invalid Retry-After": scheduleOf(
+		one(element(RETRIED), constant<RetryAfter>({ kind: "invalid", text: "soon" })),
+		int(1, 30)
+	)
+})

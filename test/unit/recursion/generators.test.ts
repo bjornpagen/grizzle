@@ -27,7 +27,6 @@ import {
 } from "#test/support/oracle/gen/recursive.ts"
 import {
 	type BagFeature,
-	bagSituations,
 	bagSpace,
 	cyclic,
 	pairsOf,
@@ -137,21 +136,13 @@ export const graphShapedRecursiveGeneratorsBuildEachGraphShapeAsNamed = property
  * Graph-shaped recursive generators mark the cases whose recursions terminate without feedback deduplication.
  *
  * @limitKind derived
- * @owner test/unit/recursion/generators.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 75, a quarter of 300, what its suite stated before it became a property
- *   (test/unit/recursion/generators.test.ts:126 at 8cad5bce); steered, one case per situation: each steered case
- *   reaches the situation its turn aims at by construction (generators.fixtures.ts bagSpace, a case resolved under its
- *   situation's form, direction and graph shape, bagLimitsOf), and the runner's turns aim a window's cases at distinct
- *   pending situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as
- *   there are situations
+ *   (test/unit/recursion/generators.test.ts:126 at 8cad5bce)
  */
 export const graphShapedRecursiveGeneratorsMarkTheCasesWhoseRecursionsTerminateWithoutFeedbackDeduplication =
 	property.explore(bagSpace, {
 		needs: {},
-		budget: { floor: 75, steered: bagSituations.length },
-		situations: bagSituations,
+		budget: { floor: 75 },
 		check: (_, n: Case<BagFeature>) => (bag) =>
 			Effect.gen(function* () {
 				const c = resolveRecursiveCase(bag.sketch, bag.limits, "unmutated")

@@ -209,7 +209,23 @@ const situationUnion: { readonly [F in (typeof unionSituations)[number]]: Gen<Un
 }
 
 /** The union cases, aimed at each situation by the union that reaches it. */
-export const unionCaseSpace: Aimed<UnionCase, UnionFeature> = aimed(
-	unionCaseGen,
-	Arr.map(unionSituations, (situation) => [situation, situationUnion[situation]] as const)
-)
+export const unionCaseSpace: Aimed<UnionCase, UnionFeature> = aimed(unionCaseGen, {
+	"an attachment on a shared heading": situationUnion["an attachment on a shared heading"],
+	"incompatible column types": situationUnion["incompatible column types"],
+	"an attached arm widened": situationUnion["an attached arm widened"],
+	"no discriminant": situationUnion["no discriminant"],
+	"constants no arm delivers": situationUnion["constants no arm delivers"],
+	"a column the selected arms lack": situationUnion["a column the selected arms lack"],
+	"one heading": situationUnion["one heading"],
+	"several headings told apart by Kind": situationUnion["several headings told apart by Kind"],
+	"several headings told apart by every literal column":
+		situationUnion["several headings told apart by every literal column"],
+	"a widened column": situationUnion["a widened column"],
+	"an attached arm admitted": situationUnion["an attached arm admitted"],
+	"a keyed order over several headings": situationUnion["a keyed order over several headings"],
+	"an order over several headings, each group by its own key":
+		situationUnion["an order over several headings, each group by its own key"],
+	"a match narrowed to some arms": situationUnion["a match narrowed to some arms"],
+	"a set column beside a discriminant of Kind":
+		situationUnion["a set column beside a discriminant of Kind"]
+})

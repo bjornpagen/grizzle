@@ -19,7 +19,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAtList } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Result } from "effect"
 import { CallInputRefused } from "#adapter/errors/failures.ts"
@@ -46,7 +46,7 @@ import {
  * token, found by the kill's mutant at the runner's budget and shrunk): at TEST_SEED=1 to 5 every kill is killed.
  */
 export const aWindowAdmitsExactlyAnAnchorAndASizeAsItsTemplatesCallAndRefusesEveryOtherWindowByItsMembersItsSizeOrItsAnchor =
-	property.explore(aimed(windowCaseGen, windowAims), {
+	property.explore(steeredAtList(windowCaseGen, windowAims), {
 		needs: {},
 		situations: [
 			"start",

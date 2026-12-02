@@ -1,6 +1,13 @@
 /** What the property of call-levels.test.ts reads: its schemas, its calls, its space and its model. */
 
-import { aimed, type Aimed, array, constant, element, type Gen } from "@bjornpagen/testing/gen"
+import {
+	array,
+	constant,
+	element,
+	type Gen,
+	steeredAtList,
+	type Steered
+} from "@bjornpagen/testing/gen"
 import { Array as Arr, Record as Rec } from "effect"
 import { Fn } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
@@ -191,7 +198,7 @@ export const callSituations: ReadonlyArray<CallFeature> = Arr.flatMap(callKinds,
  * turn aims at a pending situation drawn at its kind and shape (callAt), so the steered phase reaches every situation in
  * at most as many cases as there are.
  */
-export const callSpace: Aimed<CallCase, CallFeature> = aimed(
+export const callSpace: Steered<CallCase, CallFeature> = steeredAtList(
 	callCaseGen,
 	Arr.flatMap(callKinds, (kind) =>
 		Arr.map(shapes, (shape) => [`${kind}:${shape}` as const, callAt(kind, shape)] as const)

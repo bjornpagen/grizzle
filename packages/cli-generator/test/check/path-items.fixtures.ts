@@ -187,13 +187,13 @@ export const keyFeaturesOf = (c: KeysCase): ReadonlyArray<KeyFeature> => {
 }
 
 /** Keys of every map, aimed at an admitted key, a refused one, the empty key and refusals in the later lines' maps. */
-export const keysSpace: Aimed<KeysCase, KeyFeature> = aimed(keysGen, [
-	["a key the grammar admits", keyed(word(specLines), "schemas", constant("Pet.v1-x_y"))],
-	["a key the grammar refuses", keyed(word(specLines), "schemas", constant("bad key"))],
-	["the empty key", keyed(word(specLines), "responses", constant(""))],
-	["a refused key under pathItems", keyed(element(["3.1", "3.2"]), "pathItems", constant("a/b"))],
-	["a refused key under mediaTypes", keyed(constant("3.2"), "mediaTypes", constant("$x"))]
-])
+export const keysSpace: Aimed<KeysCase, KeyFeature> = aimed(keysGen, {
+	"a key the grammar admits": keyed(word(specLines), "schemas", constant("Pet.v1-x_y")),
+	"a key the grammar refuses": keyed(word(specLines), "schemas", constant("bad key")),
+	"the empty key": keyed(word(specLines), "responses", constant("")),
+	"a refused key under pathItems": keyed(element(["3.1", "3.2"]), "pathItems", constant("a/b")),
+	"a refused key under mediaTypes": keyed(constant("3.2"), "mediaTypes", constant("$x"))
+})
 
 /** A diagnostic as the property compares it: its code, its pointer and its message. */
 type Stated = Readonly<{ code: string; pointer: string; message: string }>
@@ -287,32 +287,26 @@ const laterLines = element<SpecLine>(["3.1", "3.2"])
 /** Path items of every holding, aimed at each holding, an escaped `~` and several entries. */
 export const itemsSpace: Aimed<ItemsCase, ItemFeature> = aimed(
 	itemsGen(word(specLines), holdingGen),
-	[
-		["an inline path item", itemsGen(word(specLines), () => constant("inline"))],
-		["a referenced path item", itemsGen(laterLines, () => constant("referenced"))],
-		["a chain of references", itemsGen(laterLines, () => constant("chained"))],
-		[
-			"a key a pointer escapes ~ in",
-			(source) => {
-				const drawn = source.draw(itemsGen(laterLines, holdingGen))
-				return { ...drawn, entries: [{ key: "/x~", holding: "referenced" }, ...drawn.entries] }
+	{
+		"an inline path item": itemsGen(word(specLines), () => constant("inline")),
+		"a referenced path item": itemsGen(laterLines, () => constant("referenced")),
+		"a chain of references": itemsGen(laterLines, () => constant("chained")),
+		"a key a pointer escapes ~ in": (source) => {
+			const drawn = source.draw(itemsGen(laterLines, holdingGen))
+			return { ...drawn, entries: [{ key: "/x~", holding: "referenced" }, ...drawn.entries] }
+		},
+		"several path items": (source) => {
+			const drawn = source.draw(itemsGen(laterLines, holdingGen))
+			return {
+				...drawn,
+				entries: [
+					{ key: "/z", holding: "inline" },
+					{ key: "/y", holding: "chained" },
+					...drawn.entries
+				]
 			}
-		],
-		[
-			"several path items",
-			(source) => {
-				const drawn = source.draw(itemsGen(laterLines, holdingGen))
-				return {
-					...drawn,
-					entries: [
-						{ key: "/z", holding: "inline" },
-						{ key: "/y", holding: "chained" },
-						...drawn.entries
-					]
-				}
-			}
-		]
-	]
+		}
+	}
 )
 
 const inlineItem: Json = { get: { responses: {} } }

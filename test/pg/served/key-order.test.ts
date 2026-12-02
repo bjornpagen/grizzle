@@ -19,7 +19,6 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
-import type { Reached } from "@bjornpagen/testing/features"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Result } from "effect"
@@ -40,35 +39,18 @@ import { installGenerated, loadMigrated } from "#test/support/install-migrate.ts
 import { member, withServedDb } from "#test/support/served-db.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
-const features = [
-	"a heading written out of its names' order",
-	"an argument list written out of its names' order",
-	"a call's arguments written out of their names' order",
-	"every record written in its names' order",
-	"several seeds"
-] as const satisfies ReadonlyArray<Reached<KeyOrderFeature>>
-
 /**
  * A declared call receives each argument by its name, and a row each value by its field's, under every key order.
  *
  * Its budget:
  *
  * @limitKind derived
- * @owner test/pg/served/key-order.test.ts, this property's search
- * @unit cases: the rotating stream's runs, and the steered phase's most
- * @scope one search of this property in one run, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 8, the rotating stream's exploration as it stood, which no claim reads; steered, one case per
- *   situation: each steered case reaches the situation its turn aims at by construction (key-order.fixtures.ts
- *   caseGen, an aim for every situation), and the runner's turns aim a window's cases at distinct pending situations
- *   (the toolchain's features.ts Turns), so none is pending after as many steered cases as there are situations. Each
- *   kill's witness is a situation's case: a heading's out of order, whose values a heading installed in that order
- *   puts at other fields; and an argument list's out of order, whose arguments then install in that order
+ * @derivation runs 8, the rotating stream's exploration as it stood, which no claim reads
  */
 export const aDeclaredCallReceivesEachArgumentByItsNameAndARowEachValueByItsFieldsUnderEveryKeyOrder =
 	property.explore(caseGen, {
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
-		situations: features,
-		budget: { floor: 2, steered: features.length },
+		budget: { floor: 2 },
 		check:
 			({ substrate }, notes: Case<KeyOrderFeature>) =>
 			(c) =>

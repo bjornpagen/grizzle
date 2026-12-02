@@ -20,22 +20,15 @@
  *   at its placeholder, by the reviewer, and no other field is: a code is never cast into another roster's meaning.
  */
 
-import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
-import {
-	type Feature,
-	featureNames,
-	run,
-	sketchSpace
-} from "#test/unit/deploy/continuity.fixtures.ts"
+import { type Feature, run, sketchSpace } from "#test/unit/deploy/continuity.fixtures.ts"
 
 /** Roster continuity carries every roster's codes on through renames, respellings, takes and swaps, and converts a field whose values move to another roster's meaning at its placeholder. Its rotating stream runs its suite's 40 runs from before it was a property (test/unit/deploy/continuity.test.ts at 4ca3036a); its space is aimed at each of its situations (sketchSpace, a sketch whose first changes reach it), so its steered phase is one case per situation, derived. */
 export const rosterContinuityCarriesEveryRostersCodesOnThroughRenamesRespellingsTakesAndSwapsAndConvertsAFieldWhoseValuesMoveToAnotherRostersMeaningAtItsPlaceholder =
 	property.explore(sketchSpace, {
 		needs: {},
-		budget: { floor: 10, steered: featureNames.length },
-		situations: featureNames satisfies ReadonlyArray<Reached<Feature>>,
+		budget: { floor: 10 },
 		check: (_, c: Case<Feature>) => (sketch) => Effect.sync(() => run(sketch, c)),
 		oracle: {
 			kind: "second-implementation",

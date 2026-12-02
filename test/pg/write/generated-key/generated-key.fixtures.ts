@@ -8,7 +8,7 @@ import {
 	int,
 	oneOf,
 	weighted,
-	aimed
+	steeredAt
 } from "@bjornpagen/testing/gen"
 import { assertThat, containsElement, each, oneOf as among } from "@bjornpagen/testing/matcher"
 import { type Case as PropertyCase } from "@bjornpagen/testing/property"
@@ -862,17 +862,17 @@ export type Feature =
 
 /** The situations a drawn case reaches rarely, each with a case aimed at it: a witness whose turn aims at one draws
  * that case (aimed), the case it runs, prints and keeps. */
-const aims: ReadonlyArray<readonly [Feature, Gen<Case>]> = [
-	["typed key refused within the write", twiceSpelledGen(["array", "query"], ["insert", "put"])],
-	["typed key refused for a query's row", twiceSpelledGen(["query"], ["insert", "put"])],
-	["typed key refused for a put", respelledPutGen],
-	["a typed key freed and taken again", retakenGen],
-	["two deletions at one key", deletedTwiceGen],
-	["positive tag refused", positiveTwiceGen],
-	["two signs of zero held apart", signedZerosGen],
-	["entry key refused against a stored entry spelled with a minus", appendedTwiceGen],
-	["an entry appended to a stored mapping", appendedGen]
-]
+const aims = {
+	"typed key refused within the write": twiceSpelledGen(["array", "query"], ["insert", "put"]),
+	"typed key refused for a query's row": twiceSpelledGen(["query"], ["insert", "put"]),
+	"typed key refused for a put": respelledPutGen,
+	"a typed key freed and taken again": retakenGen,
+	"two deletions at one key": deletedTwiceGen,
+	"positive tag refused": positiveTwiceGen,
+	"two signs of zero held apart": signedZerosGen,
+	"entry key refused against a stored entry spelled with a minus": appendedTwiceGen,
+	"an entry appended to a stored mapping": appendedGen
+} satisfies { readonly [S in Feature]?: Gen<Case> }
 
 /** Whether a violation names an entry of a mapping the case does not store, nested under a new mapping, which meets the
  * entry key at its index alone. */
@@ -999,7 +999,7 @@ const lawsOf = (names: LawNames): KeysLaws => ({
  * law model names them (kernel/naming.ts lawNamesOf), which no installation's name moves, aimed at what the drawn cases
  * seldom reach (aims).
  */
-export const keyCases = aimed(caseGen(hostOf(lawsOf(lawNamesOf(Keys)))), aims)
+export const keyCases = steeredAt(caseGen(hostOf(lawsOf(lawNamesOf(Keys)))), aims)
 
 /**
  * A write case over the case's clone of Keys (`taken`): the case's stored state written, its writes applied through

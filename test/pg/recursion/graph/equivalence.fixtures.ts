@@ -1,7 +1,7 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { Situations } from "@bjornpagen/testing/features"
-import { aimed, type Gen } from "@bjornpagen/testing/gen"
+import { type Gen, steeredAtList } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import type { Budget, Case, Kill } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Function } from "effect"
@@ -227,7 +227,7 @@ interface Population {
 
 export const agreeOn = (population: Population) =>
 	oracleProperty(
-		aimed(
+		steeredAtList(
 			recursiveCaseGen(population.limits),
 			Arr.map(population.situations, (situation) => [situation, generalAims[situation]] as const)
 		),

@@ -2,13 +2,14 @@
 
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import {
-	aimed,
 	boolean,
 	constant,
 	type Gen,
 	oneOf,
 	option,
-	weighted
+	weighted,
+	steeredAt,
+	type Space
 } from "@bjornpagen/testing/gen"
 import { regex } from "arkregex"
 import { Array as Arr, Cause, Effect, Exit, Option, Order, String as Str } from "effect"
@@ -373,360 +374,273 @@ const compoundShape: Gen<Shape> = oneOf([
 ])
 
 /** Parameters, aimed at the situations a draw reaches rarely, each by a case built to reach it. */
-export const parameterSpace = aimed<ParameterSketch, ParameterFeature>(drawnParameter, [
-	[
-		"cookie form over an array or object",
-		reaching((source) => ({
-			location: "cookie",
-			name: "sid",
-			carrier: schemaCarrier(compoundShape(source), Option.none(), Option.none())
-		}))
-	],
-	[
-		"cookie explode false refused for good",
-		reaching((source) => ({
-			line: "3.2",
-			location: "cookie",
-			name: "sid",
-			carrier: schemaCarrier(
-				"string",
-				Option.some(oneOf([constant<Style>("form"), constant<Style>("cookie")])(source)),
-				Option.some(false)
-			)
-		}))
-	],
-	[
-		"deepObject under both switches",
-		reaching(() => ({
-			location: "query",
-			name: "q",
-			carrier: schemaCarrier("nestedOrEmpty", Option.some("deepObject"), Option.some(true)),
-			brackets: Option.some(true),
-			scalars: Option.some(true)
-		}))
-	],
-	[
-		"deepObject scalars under the scalar switch",
-		reaching((source) => ({
-			location: "query",
-			name: "q",
-			carrier: schemaCarrier(
+export const parameterSpace = steeredAt(drawnParameter, {
+	"cookie form over an array or object": reaching((source) => ({
+		location: "cookie",
+		name: "sid",
+		carrier: schemaCarrier(compoundShape(source), Option.none(), Option.none())
+	})),
+	"cookie explode false refused for good": reaching((source) => ({
+		line: "3.2",
+		location: "cookie",
+		name: "sid",
+		carrier: schemaCarrier(
+			"string",
+			Option.some(oneOf([constant<Style>("form"), constant<Style>("cookie")])(source)),
+			Option.some(false)
+		)
+	})),
+	"deepObject under both switches": reaching(() => ({
+		location: "query",
+		name: "q",
+		carrier: schemaCarrier("nestedOrEmpty", Option.some("deepObject"), Option.some(true)),
+		brackets: Option.some(true),
+		scalars: Option.some(true)
+	})),
+	"deepObject scalars under the scalar switch": reaching((source) => ({
+		location: "query",
+		name: "q",
+		carrier: schemaCarrier(
+			oneOf([
+				constant<Shape>("numberOrNow"),
+				constant<Shape>("flatOrEmpty"),
+				constant<Shape>("string")
+			])(source),
+			Option.some("deepObject"),
+			Option.none()
+		),
+		scalars: Option.some(true)
+	})),
+	"deepObject nested under the bracket switch": reaching(() => ({
+		location: "query",
+		name: "q",
+		carrier: schemaCarrier("nested", Option.some("deepObject"), Option.some(true)),
+		brackets: Option.some(true)
+	})),
+	"required parameter refused raises its operation": reaching(() => ({
+		location: "header",
+		name: "Cookie",
+		required: true,
+		carrier: schemaCarrier("string", Option.none(), Option.none())
+	})),
+	"querystring with schema fields": reaching((source) => ({
+		line: "3.2",
+		location: "querystring",
+		name: "qs",
+		carrier: {
+			kind: "content",
+			media: "application/json",
+			schema: true,
+			forbidden: Option.some(
 				oneOf([
-					constant<Shape>("numberOrNow"),
-					constant<Shape>("flatOrEmpty"),
-					constant<Shape>("string")
-				])(source),
-				Option.some("deepObject"),
-				Option.none()
+					constant<Forbidden>("schema"),
+					constant<Forbidden>("style"),
+					constant<Forbidden>("explode"),
+					constant<Forbidden>("allowReserved")
+				])(source)
+			)
+		}
+	})),
+	"3.0 header percent-encoding": reaching(() => ({
+		line: "3.0",
+		location: "header",
+		name: "X-Trace",
+		carrier: schemaCarrier("string", Option.none(), Option.none())
+	})),
+	"deepObject nested refused": reaching((source) => ({
+		location: "query",
+		name: "q",
+		carrier: schemaCarrier(
+			oneOf([
+				constant<Shape>("nested"),
+				constant<Shape>("array"),
+				constant<Shape>("refNested"),
+				constant<Shape>("arrayMember")
+			])(source),
+			Option.some("deepObject"),
+			option(boolean)(source)
+		),
+		brackets: Option.none(),
+		scalars: Option.none()
+	})),
+	"deepObject over a non-object": reaching((source) => ({
+		location: "query",
+		name: "q",
+		carrier: schemaCarrier(
+			oneOf([
+				constant<Shape>("string"),
+				constant<Shape>("untyped"),
+				constant<Shape>("cyclic"),
+				constant<Shape>("flatOrEmpty")
+			])(source),
+			Option.some("deepObject"),
+			option(boolean)(source)
+		),
+		scalars: Option.none()
+	})),
+	"deepObject built": reaching((source) => ({
+		location: "query",
+		name: "q",
+		carrier: schemaCarrier(
+			oneOf([constant<Shape>("flat"), constant<Shape>("refFlat"), constant<Shape>("anyOfFlat")])(
+				source
 			),
-			scalars: Option.some(true)
-		}))
-	],
-	[
-		"deepObject nested under the bracket switch",
-		reaching(() => ({
-			location: "query",
-			name: "q",
-			carrier: schemaCarrier("nested", Option.some("deepObject"), Option.some(true)),
-			brackets: Option.some(true)
-		}))
-	],
-	[
-		"required parameter refused raises its operation",
-		reaching(() => ({
-			location: "header",
-			name: "Cookie",
-			required: true,
-			carrier: schemaCarrier("string", Option.none(), Option.none())
-		}))
-	],
-	[
-		"querystring with schema fields",
-		reaching((source) => ({
-			line: "3.2",
-			location: "querystring",
-			name: "qs",
-			carrier: {
-				kind: "content",
-				media: "application/json",
-				schema: true,
-				forbidden: Option.some(
-					oneOf([
-						constant<Forbidden>("schema"),
-						constant<Forbidden>("style"),
-						constant<Forbidden>("explode"),
-						constant<Forbidden>("allowReserved")
-					])(source)
-				)
-			}
-		}))
-	],
-	[
-		"3.0 header percent-encoding",
-		reaching(() => ({
-			line: "3.0",
-			location: "header",
-			name: "X-Trace",
-			carrier: schemaCarrier("string", Option.none(), Option.none())
-		}))
-	],
-	[
-		"deepObject nested refused",
-		reaching((source) => ({
-			location: "query",
-			name: "q",
-			carrier: schemaCarrier(
-				oneOf([
-					constant<Shape>("nested"),
-					constant<Shape>("array"),
-					constant<Shape>("refNested"),
-					constant<Shape>("arrayMember")
-				])(source),
-				Option.some("deepObject"),
-				option(boolean)(source)
+			Option.some("deepObject"),
+			option(boolean)(source)
+		)
+	})),
+	"deepObject explode corrected": reaching((source) => ({
+		line: oneOf([constant<SpecLine>("3.0"), constant<SpecLine>("3.1")])(source),
+		location: "query",
+		name: "q",
+		carrier: schemaCarrier(
+			"flat",
+			Option.some("deepObject"),
+			oneOf([constant(Option.none()), constant(Option.some(false))])(source)
+		)
+	})),
+	"explode not applicable": reaching((source) => ({
+		location: "query",
+		name: "q",
+		carrier: schemaCarrier(
+			"array",
+			Option.some(
+				oneOf([constant<Style>("spaceDelimited"), constant<Style>("pipeDelimited")])(source)
 			),
-			brackets: Option.none(),
-			scalars: Option.none()
-		}))
-	],
-	[
-		"deepObject over a non-object",
-		reaching((source) => ({
-			location: "query",
-			name: "q",
-			carrier: schemaCarrier(
-				oneOf([
-					constant<Shape>("string"),
-					constant<Shape>("untyped"),
-					constant<Shape>("cyclic"),
-					constant<Shape>("flatOrEmpty")
-				])(source),
-				Option.some("deepObject"),
-				option(boolean)(source)
+			Option.some(true)
+		)
+	})),
+	"delimited style over a primitive": reaching((source) => ({
+		location: "query",
+		name: "q",
+		carrier: schemaCarrier(
+			oneOf([constant<Shape>("string"), constant<Shape>("integer")])(source),
+			Option.some(
+				oneOf([constant<Style>("spaceDelimited"), constant<Style>("pipeDelimited")])(source)
 			),
-			scalars: Option.none()
-		}))
-	],
-	[
-		"deepObject built",
-		reaching((source) => ({
-			location: "query",
-			name: "q",
-			carrier: schemaCarrier(
-				oneOf([constant<Shape>("flat"), constant<Shape>("refFlat"), constant<Shape>("anyOfFlat")])(
-					source
-				),
-				Option.some("deepObject"),
-				option(boolean)(source)
-			)
-		}))
-	],
-	[
-		"deepObject explode corrected",
-		reaching((source) => ({
-			line: oneOf([constant<SpecLine>("3.0"), constant<SpecLine>("3.1")])(source),
-			location: "query",
-			name: "q",
-			carrier: schemaCarrier(
-				"flat",
-				Option.some("deepObject"),
-				oneOf([constant(Option.none()), constant(Option.some(false))])(source)
-			)
-		}))
-	],
-	[
-		"explode not applicable",
-		reaching((source) => ({
-			location: "query",
-			name: "q",
-			carrier: schemaCarrier(
-				"array",
-				Option.some(
-					oneOf([constant<Style>("spaceDelimited"), constant<Style>("pipeDelimited")])(source)
-				),
-				Option.some(true)
-			)
-		}))
-	],
-	[
-		"delimited style over a primitive",
-		reaching((source) => ({
-			location: "query",
-			name: "q",
-			carrier: schemaCarrier(
-				oneOf([constant<Shape>("string"), constant<Shape>("integer")])(source),
-				Option.some(
-					oneOf([constant<Style>("spaceDelimited"), constant<Style>("pipeDelimited")])(source)
-				),
-				Option.some(false)
-			)
-		}))
-	],
-	[
-		"delimited style over an array or object",
-		reaching((source) => ({
-			location: "query",
-			name: "q",
-			carrier: schemaCarrier(
-				oneOf([constant<Shape>("array"), constant<Shape>("flat")])(source),
-				Option.some(
-					oneOf([constant<Style>("spaceDelimited"), constant<Style>("pipeDelimited")])(source)
-				),
-				Option.some(false)
-			)
-		}))
-	],
-	[
-		"cookie style on 3.2",
-		reaching(() => ({
-			line: "3.2",
-			location: "cookie",
-			name: "sid",
-			carrier: schemaCarrier("array", Option.some("cookie"), Option.none())
-		}))
-	],
-	[
-		"content without schema",
-		reaching(() => ({
-			location: "query",
-			name: "q",
-			carrier: {
-				kind: "content",
-				media: "application/json",
-				schema: false,
-				forbidden: Option.none()
-			}
-		}))
-	],
-	[
-		"content media type not concrete",
-		reaching((source) => ({
-			location: "header",
-			name: "X-Trace",
-			carrier: {
-				kind: "content",
-				media: oneOf([constant<Media>("*/*"), constant<Media>("text/*")])(source),
-				schema: true,
-				forbidden: Option.none()
-			}
-		}))
-	],
-	[
-		"querystring content",
-		reaching((source) => ({
-			line: "3.2",
-			location: "querystring",
-			name: "qs",
-			carrier: { kind: "content", media: media(source), schema: true, forbidden: Option.none() }
-		}))
-	],
-	[
-		"Cookie header refused",
-		reaching(() => ({
-			location: "header",
-			name: "cookie",
-			carrier: schemaCarrier("string", Option.none(), Option.none())
-		}))
-	],
-	[
-		"ignored header",
-		reaching(() => ({
-			location: "header",
-			name: "AUTHORIZATION",
-			carrier: schemaCarrier("string", Option.none(), Option.none())
-		}))
-	],
-	[
-		"invalid name",
-		reaching(() => ({
-			location: "query",
-			name: "bad\u0001name",
-			carrier: schemaCarrier("string", Option.none(), Option.none())
-		}))
-	],
-	[
-		"invalid cookie name",
-		reaching(() => ({
-			location: "cookie",
-			name: "a b",
-			carrier: schemaCarrier("string", Option.none(), Option.none())
-		}))
-	],
-	[
-		"unreadable parameter",
-		reaching((source) => ({
-			location: "query",
-			name: "q",
-			carrier: oneOf([
-				constant<Carrier>({ kind: "neither" }),
-				constant<Carrier>({ kind: "both" }),
-				constant<Carrier>({ kind: "twoEntries" })
-			])(source)
-		}))
-	],
-	[
-		"allowReserved honored",
-		reaching(() => ({
-			location: "query",
-			name: "q",
-			carrier: {
-				kind: "schema",
-				shape: "string",
-				style: Option.none(),
-				explode: Option.none(),
-				allowReserved: Option.some(true)
-			}
-		}))
-	],
-	[
-		"3.2 path allowReserved honored",
-		reaching(() => ({
-			line: "3.2",
-			location: "path",
-			name: "id",
-			required: true,
-			carrier: {
-				kind: "schema",
-				shape: "string",
-				style: Option.none(),
-				explode: Option.none(),
-				allowReserved: Option.some(true)
-			}
-		}))
-	],
-	[
-		"allowReserved ignored",
-		reaching(() => ({
-			location: "header",
-			name: "X-Trace",
-			carrier: {
-				kind: "schema",
-				shape: "string",
-				style: Option.none(),
-				explode: Option.none(),
-				allowReserved: Option.some(true)
-			}
-		}))
-	],
-	[
-		"allowEmptyValue honored",
-		reaching(() => ({
-			location: "query",
-			name: "q",
-			allowEmptyValue: Option.some(true),
-			carrier: schemaCarrier("string", Option.none(), Option.none())
-		}))
-	],
-	[
-		"allowEmptyValue ignored",
-		reaching(() => ({
-			location: "header",
-			name: "X-Trace",
-			allowEmptyValue: Option.some(true),
-			carrier: schemaCarrier("string", Option.none(), Option.none())
-		}))
-	]
-])
+			Option.some(false)
+		)
+	})),
+	"delimited style over an array or object": reaching((source) => ({
+		location: "query",
+		name: "q",
+		carrier: schemaCarrier(
+			oneOf([constant<Shape>("array"), constant<Shape>("flat")])(source),
+			Option.some(
+				oneOf([constant<Style>("spaceDelimited"), constant<Style>("pipeDelimited")])(source)
+			),
+			Option.some(false)
+		)
+	})),
+	"cookie style on 3.2": reaching(() => ({
+		line: "3.2",
+		location: "cookie",
+		name: "sid",
+		carrier: schemaCarrier("array", Option.some("cookie"), Option.none())
+	})),
+	"content without schema": reaching(() => ({
+		location: "query",
+		name: "q",
+		carrier: {
+			kind: "content",
+			media: "application/json",
+			schema: false,
+			forbidden: Option.none()
+		}
+	})),
+	"content media type not concrete": reaching((source) => ({
+		location: "header",
+		name: "X-Trace",
+		carrier: {
+			kind: "content",
+			media: oneOf([constant<Media>("*/*"), constant<Media>("text/*")])(source),
+			schema: true,
+			forbidden: Option.none()
+		}
+	})),
+	"querystring content": reaching((source) => ({
+		line: "3.2",
+		location: "querystring",
+		name: "qs",
+		carrier: { kind: "content", media: media(source), schema: true, forbidden: Option.none() }
+	})),
+	"Cookie header refused": reaching(() => ({
+		location: "header",
+		name: "cookie",
+		carrier: schemaCarrier("string", Option.none(), Option.none())
+	})),
+	"ignored header": reaching(() => ({
+		location: "header",
+		name: "AUTHORIZATION",
+		carrier: schemaCarrier("string", Option.none(), Option.none())
+	})),
+	"invalid name": reaching(() => ({
+		location: "query",
+		name: "bad\u0001name",
+		carrier: schemaCarrier("string", Option.none(), Option.none())
+	})),
+	"invalid cookie name": reaching(() => ({
+		location: "cookie",
+		name: "a b",
+		carrier: schemaCarrier("string", Option.none(), Option.none())
+	})),
+	"unreadable parameter": reaching((source) => ({
+		location: "query",
+		name: "q",
+		carrier: oneOf([
+			constant<Carrier>({ kind: "neither" }),
+			constant<Carrier>({ kind: "both" }),
+			constant<Carrier>({ kind: "twoEntries" })
+		])(source)
+	})),
+	"allowReserved honored": reaching(() => ({
+		location: "query",
+		name: "q",
+		carrier: {
+			kind: "schema",
+			shape: "string",
+			style: Option.none(),
+			explode: Option.none(),
+			allowReserved: Option.some(true)
+		}
+	})),
+	"3.2 path allowReserved honored": reaching(() => ({
+		line: "3.2",
+		location: "path",
+		name: "id",
+		required: true,
+		carrier: {
+			kind: "schema",
+			shape: "string",
+			style: Option.none(),
+			explode: Option.none(),
+			allowReserved: Option.some(true)
+		}
+	})),
+	"allowReserved ignored": reaching(() => ({
+		location: "header",
+		name: "X-Trace",
+		carrier: {
+			kind: "schema",
+			shape: "string",
+			style: Option.none(),
+			explode: Option.none(),
+			allowReserved: Option.some(true)
+		}
+	})),
+	"allowEmptyValue honored": reaching(() => ({
+		location: "query",
+		name: "q",
+		allowEmptyValue: Option.some(true),
+		carrier: schemaCarrier("string", Option.none(), Option.none())
+	})),
+	"allowEmptyValue ignored": reaching(() => ({
+		location: "header",
+		name: "X-Trace",
+		allowEmptyValue: Option.some(true),
+		carrier: schemaCarrier("string", Option.none(), Option.none())
+	}))
+} satisfies { readonly [S in ParameterFeature]?: Space<ParameterSketch> })
 
 const flatJson: Json = { properties: { a: { type: "string" } }, type: "object" }
 

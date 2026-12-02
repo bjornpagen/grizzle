@@ -3,12 +3,12 @@ import { failureText } from "@bjornpagen/testing/failure"
 import type { Reached } from "@bjornpagen/testing/features"
 import {
 	type Aimed,
-	aimed,
 	constant,
 	type Gen,
 	type Space,
 	type Steered,
-	steered
+	steered,
+	steeredAtList
 } from "@bjornpagen/testing/gen"
 import { inlineRun, searchInline } from "@bjornpagen/testing/inline"
 import {
@@ -21,7 +21,8 @@ import {
 	type ExploreStated,
 	type Needs,
 	type Oracle,
-	type Property
+	type Property,
+	type RequiredSituations
 } from "@bjornpagen/testing/property"
 import { fnv1a32 } from "@bjornpagen/testing/random"
 import type { PgCluster } from "@bjornpagen/testing/resources"
@@ -1300,8 +1301,8 @@ type OracleSpace<S, F extends string> = Space<S> | Aimed<S, F> | Steered<S, F>
  * FiniteVocabulary can be judged (a helper's F is a type parameter, which it cannot resolve).
  */
 export type Explore<S, F extends string, N extends Needs> = (
-	space: OracleSpace<S, F>,
-	spec: ExploreStated<S, F, N, CaseFailure>
+	space: Space<S> | Steered<S, F>,
+	spec: ExploreStated<S, F, N, CaseFailure> & RequiredSituations<F>
 ) => Property
 
 /** How an oracle property's case fails: its verdict's report (underPerturbation), or a need its case could not take. */
@@ -1317,14 +1318,15 @@ const conditioned =
 
 /**
  * A property's space conditioned (conditioned): an aimed space's every aim too, so a case aimed at a situation runs
- * perturbed alike, and a steered space under every steering.
+ * perturbed alike, and a steered space under every steering. An aimed space conditioned is steered at its aims, its
+ * property stating its situations and budget as an oracle spec does.
  */
 const conditionedSpace = <S, F extends string>(
 	space: OracleSpace<S, F>,
 	perturb: Perturb
-): OracleSpace<readonly [S, Conditions], F> =>
+): Space<readonly [S, Conditions]> | Steered<readonly [S, Conditions], F> =>
 	"aims" in space
-		? aimed(
+		? steeredAtList(
 				conditioned(space.space, perturb),
 				Arr.map(space.aims, ([situation, aim]) => [situation, conditioned(aim, perturb)] as const)
 			)

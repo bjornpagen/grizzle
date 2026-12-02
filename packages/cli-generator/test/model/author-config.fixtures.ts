@@ -2,8 +2,6 @@
 
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import {
-	aimed,
-	type Aimed,
 	array,
 	boolean,
 	characterOf,
@@ -15,7 +13,9 @@ import {
 	oneOf,
 	option,
 	string,
-	weighted
+	weighted,
+	steeredAt,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Exit, Option, Order, Predicate, Record, String as Str } from "effect"
@@ -583,39 +583,33 @@ const only = (faults: Partial<Faults>): Gen<Faults> => constant({ ...noFaults, .
 const aimedAt = (faults: Partial<Faults>): Gen<ConfigCase> => caseOf(only(faults), titleGen)
 
 /** Configs, most with no fault or one, aimed at each refusal while it is pending. */
-export const configSpace: Aimed<ConfigCase, Feature> = aimed(
+export const configSpace: Steered<ConfigCase, Feature> = steeredAt(
 	weighted([
 		[3, caseOf(faultsGen, titleGen)],
 		[1, nonObject]
 	]),
-	[
-		["a valid config", aimedAt({})],
-		["a missing bin name", aimedAt({ binName: Option.some("missing") })],
-		["an invalid bin name", aimedAt({ binName: Option.some("invalid") })],
-		["an unsafe commands module", aimedAt({ commands: true })],
-		["an unsupported key", aimedAt({ assertPatterns: true })],
-		["an unknown key", aimedAt({ extra: true })],
-		["a missing key", aimedAt({ pkg: Option.some("missing version") })],
-		["an invalid version", aimedAt({ pkg: Option.some("invalid version") })],
-		["an invalid value", aimedAt({ typed: Option.some("allowInsecure") })],
-		["an invalid field pointer", aimedAt({ naming: Option.some("field pointer") })],
-		["an invalid field flag", aimedAt({ naming: Option.some("field flag") })],
-		["an alias refused", aimedAt({ naming: Option.some("alias") })],
-		[
-			"a key escaped in its pointer",
-			aimedAt({ extra: true, naming: Option.some("field pointer") })
-		],
-		["a value at the root that is no object", nonObject],
-		[
-			"several refusals in pointer order",
-			aimedAt({
-				binName: Option.some("missing"),
-				extra: true,
-				nonStandard: Option.some("unknown key")
-			})
-		],
-		["a hint naming the folded title", caseOf(only({ binName: Option.some("missing") }), titled)]
-	]
+	{
+		"a valid config": aimedAt({}),
+		"a missing bin name": aimedAt({ binName: Option.some("missing") }),
+		"an invalid bin name": aimedAt({ binName: Option.some("invalid") }),
+		"an unsafe commands module": aimedAt({ commands: true }),
+		"an unsupported key": aimedAt({ assertPatterns: true }),
+		"an unknown key": aimedAt({ extra: true }),
+		"a missing key": aimedAt({ pkg: Option.some("missing version") }),
+		"an invalid version": aimedAt({ pkg: Option.some("invalid version") }),
+		"an invalid value": aimedAt({ typed: Option.some("allowInsecure") }),
+		"an invalid field pointer": aimedAt({ naming: Option.some("field pointer") }),
+		"an invalid field flag": aimedAt({ naming: Option.some("field flag") }),
+		"an alias refused": aimedAt({ naming: Option.some("alias") }),
+		"a key escaped in its pointer": aimedAt({ extra: true, naming: Option.some("field pointer") }),
+		"a value at the root that is no object": nonObject,
+		"several refusals in pointer order": aimedAt({
+			binName: Option.some("missing"),
+			extra: true,
+			nonStandard: Option.some("unknown key")
+		}),
+		"a hint naming the folded title": caseOf(only({ binName: Option.some("missing") }), titled)
+	}
 )
 
 /** The config JSON a case holds. */

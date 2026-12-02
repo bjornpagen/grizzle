@@ -32,7 +32,7 @@
  */
 
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAtList } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { resolveCase } from "#test/support/oracle/public/generate.ts"
@@ -54,7 +54,7 @@ import {
  * what reaches it.
  */
 export const aServedCompileUnderASnapshotCastsAParameterOnlyToATypeTheSnapshotsInstallationInstalls =
-	property.explore(aimed(drawnSketchGen, aimsAt), {
+	property.explore(steeredAtList(drawnSketchGen, aimsAt), {
 		needs: {},
 		situations: installedSituations,
 		check:

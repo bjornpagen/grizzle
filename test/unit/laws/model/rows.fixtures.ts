@@ -115,7 +115,12 @@ const columnsAim = (feature: Feature): Gen<ReadonlyArray<Column>> => {
  */
 export const columnsSpace: Aimed<ReadonlyArray<Column>, Feature> = aimed(
 	array(columnGen, { min: 0, max: 12 }),
-	Arr.map(features, (feature) => [feature, columnsAim(feature)] as const)
+	{
+		"a NULL-able column": columnsAim("a NULL-able column"),
+		"a varlena": columnsAim("a varlena"),
+		"mixed alignments": columnsAim("mixed alignments"),
+		"no column": columnsAim("no column")
+	}
 )
 
 /** A relation's drawn stored fields before its bigints, and how far its bigints fall from the largest that fits. */
@@ -171,7 +176,10 @@ const boundAim = (feature: BoundFeature): Gen<BoundCase> => {
  * and a steered case whose turn aims at a pending situation drawn at it (boundAim), so the steered phase reaches every
  * situation in at most as many cases as there are.
  */
-export const boundSpace: Aimed<BoundCase, BoundFeature> = aimed(
-	boundGen,
-	Arr.map(boundFeatures, (feature) => [feature, boundAim(feature)] as const)
-)
+export const boundSpace: Aimed<BoundCase, BoundFeature> = aimed(boundGen, {
+	"within the bound": boundAim("within the bound"),
+	"at the bound": boundAim("at the bound"),
+	"past the bound": boundAim("past the bound"),
+	"a varlena": boundAim("a varlena"),
+	"mixed alignments": boundAim("mixed alignments")
+})

@@ -1,7 +1,7 @@
 /** What result-order.test.ts and test/pg/physical/order-shape.test.ts read: their spaces, schemas, models and loads. */
 
 import { defined } from "@bjornpagen/testing/assert"
-import { aimed, array, element, type Gen, int, map, shuffled } from "@bjornpagen/testing/gen"
+import { array, element, type Gen, int, map, shuffled, steeredAt } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Order, Record as Rec, String as Str } from "effect"
 import { isRecord } from "#compiler/core/record.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
@@ -115,50 +115,40 @@ const withFirst = (c: ResultOrderCase, items: ReadonlyArray<Item>): ResultOrderC
  * an update; an item of each of the script A and the fullwidth z; an item of the shelf the read is called at; and two
  * items, so a projection keeps no key over more than one row.
  */
-export const caseGen = aimed<ResultOrderCase, ResultOrderFeature>(drawnCase, [
-	[
-		"a key declared out of its fields' name order, a shelf's rows ordered otherwise by it",
-		map(drawnCase, (c) => ({
+export const caseGen = steeredAt<ResultOrderCase, ResultOrderFeature>(drawnCase, {
+	"a key declared out of its fields' name order, a shelf's rows ordered otherwise by it": map(
+		drawnCase,
+		(c) => ({
 			...withFirst(c, [
 				{ shelf: 0, a: "a", b: 0, c: "b", note: "a" },
 				{ shelf: 0, a: "b", b: 0, c: "a", note: "a" }
 			]),
 			declared: ["c", "b", "a"]
-		}))
-	],
-	[
-		"a table holding its rows out of their key's order",
-		map(drawnCase, (c) =>
-			withFirst(c, [
-				{ shelf: 0, a: "b", b: 0, c: "a", note: "a" },
-				{ shelf: 0, a: "a", b: 0, c: "a", note: "a" }
-			])
-		)
-	],
-	["a row moved after it was inserted", map(drawnCase, (c) => ({ ...c, moved: [0] }))],
-	[
-		"texts ordered by code point where UTF-16 differs",
-		map(drawnCase, (c) =>
-			withFirst(c, [
-				{ shelf: 0, a: scriptA, b: 0, c: "a", note: "a" },
-				{ shelf: 0, a: fullwidthZ, b: 0, c: "a", note: "a" }
-			])
-		)
-	],
-	[
-		"a shelf's read, its shelf fixed",
-		map(drawnCase, (c) => withFirst(c, [{ shelf: c.shelf, a: "a", b: 1, c: "a", note: "a" }]))
-	],
-	[
-		"a projection that keeps no key",
-		map(drawnCase, (c) =>
-			withFirst(c, [
-				{ shelf: 1, a: "a", b: 2, c: "a", note: "a" },
-				{ shelf: 1, a: "b", b: 2, c: "a", note: "a" }
-			])
-		)
-	]
-])
+		})
+	),
+	"a table holding its rows out of their key's order": map(drawnCase, (c) =>
+		withFirst(c, [
+			{ shelf: 0, a: "b", b: 0, c: "a", note: "a" },
+			{ shelf: 0, a: "a", b: 0, c: "a", note: "a" }
+		])
+	),
+	"a row moved after it was inserted": map(drawnCase, (c) => ({ ...c, moved: [0] })),
+	"texts ordered by code point where UTF-16 differs": map(drawnCase, (c) =>
+		withFirst(c, [
+			{ shelf: 0, a: scriptA, b: 0, c: "a", note: "a" },
+			{ shelf: 0, a: fullwidthZ, b: 0, c: "a", note: "a" }
+		])
+	),
+	"a shelf's read, its shelf fixed": map(drawnCase, (c) =>
+		withFirst(c, [{ shelf: c.shelf, a: "a", b: 1, c: "a", note: "a" }])
+	),
+	"a projection that keeps no key": map(drawnCase, (c) =>
+		withFirst(c, [
+			{ shelf: 1, a: "a", b: 2, c: "a", note: "a" },
+			{ shelf: 1, a: "b", b: 2, c: "a", note: "a" }
+		])
+	)
+})
 
 /**
  * The schema of a case's key order under `name`, Item keyed (shelf, ...declared) and mutable in its shelf, and the

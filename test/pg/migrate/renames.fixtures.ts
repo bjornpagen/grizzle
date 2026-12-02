@@ -2,14 +2,14 @@
 
 import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import {
-	aimed,
 	array,
 	boolean,
 	constant,
 	element,
 	type Gen,
 	int,
-	option
+	option,
+	steeredAtList
 } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
@@ -194,7 +194,7 @@ export const renameSituations: Arr.NonEmptyReadonlyArray<RenameFeature> = nonEmp
 )
 
 /** A plan: drawn whole, and while a feature is pending a plan constructed to reach it (renameAims). */
-export const planSpace = aimed(
+export const planSpace = steeredAtList(
 	planGen,
 	Arr.map(renameSituations, (feature) => [feature, renameAims[feature]] as const)
 )

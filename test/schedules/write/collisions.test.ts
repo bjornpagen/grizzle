@@ -43,7 +43,7 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAtList } from "@bjornpagen/testing/gen"
 import { assertThat, matches, oneOf, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Fiber, Formatter, Option, Result } from "effect"
@@ -92,7 +92,7 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
  * Its pre-conversion budget: runs 400, coverage cases 400 (test/schedules/write/collisions.test.ts at d8eed1786).
  */
 export const collidingAdditionsOfACertifiedREADCOMMITTEDRoleAnswerAsTheSerialOrderDoes =
-	property.explore(aimed(collisionGen, [...aims, ...doubleStartAims]), {
+	property.explore(steeredAtList(collisionGen, [...aims, ...doubleStartAims]), {
 		needs: { rigged: Substrate.fresh(collisionsRig) },
 		situations: [
 			"an exact repeat of a row in flight, after waiting",

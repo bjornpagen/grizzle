@@ -23,8 +23,7 @@
  *
  * The oracle is the curriculum's laws restated over the rows (curriculum.fixtures.ts brokenIn, applyOp).
  */
-import { finite } from "@bjornpagen/testing/gen"
-import { aimed } from "@bjornpagen/testing/gen"
+import { aimed, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Effect, Formatter } from "effect"
 import {
@@ -47,17 +46,6 @@ export const curriculumHistories = property.batched(aimed(curriculumCaseGen, cur
 	window: 16,
 	batches: 1,
 	needs: { fresh: Substrate.fresh(curriculumTemplate) },
-	situations: [
-		"a publish's second stratum writes a membership",
-		"a state breaking the key over the derived union refused",
-		"a claim and the memberships disagreeing refused",
-		"a second claim of a package refused",
-		"a package without a home refused",
-		"a registry delete of a home with members refused at COMMIT",
-		"a registry delete of an empty home accepted",
-		"a catalog split by a comment claims nothing",
-		"a membership in an unregistered home refused"
-	],
 	oracle: {
 		kind: "specification",
 		name: "the curriculum's laws restated over the rows (curriculum.fixtures.ts brokenIn): a call is accepted exactly when the state it leaves keeps every law, and refused naming laws it breaks"

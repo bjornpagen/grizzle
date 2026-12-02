@@ -33,7 +33,8 @@ import {
 	int,
 	map,
 	oneOf,
-	weighted
+	weighted,
+	steeredAtList
 } from "@bjornpagen/testing/gen"
 import { type CorruptedFeature, corruptedFeature } from "@bjornpagen/testing/lsw"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -118,7 +119,7 @@ import {
  */
 export const descriptionsLocatesEveryNodeAJavaScriptAuthorLeavesUnlocatedByItsPathAndKeepsAStatedLocation =
 	property.explore(
-		aimed((source): LocatedCase => {
+		steeredAtList((source): LocatedCase => {
 			const [kind, value] = source.draw(corpusGen)
 			const sites = Arr.map(located(succeeded(decodeHanded(kind, value)), []), (l) => l.path)
 			const site = source.draw(pickGen)
@@ -188,14 +189,8 @@ export const descriptionsLocatesEveryNodeAJavaScriptAuthorLeavesUnlocatedByItsPa
  * chains built to reach it.
  *
  * @limitKind derived
- * @owner test/unit/ir/desc.test.ts's combinators property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 125, a quarter of 500, what its suite stated before it became a property
- *   (test/unit/ir/desc.test.ts:922 at 8cad5bce); steered, one case per situation: each steered case reaches the
- *   situation its turn aims at by construction (chainAims, an aim for every situation), and the runner's turns aim a
- *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
- *   as many steered cases as there are situations, where 500 was the suite's measured coverage count
+ *   (test/unit/ir/desc.test.ts:922 at 8cad5bce)
  */
 export const descriptionsKeepsTheOrderOfAQuerysCombinatorsTwoChainsAreOneDescriptionExactlyWhenTheyAreOneChain =
 	property.explore(
@@ -208,8 +203,7 @@ export const descriptionsKeepsTheOrderOfAQuerysCombinatorsTwoChainsAreOneDescrip
 		}, chainAims),
 		{
 			needs: {},
-			budget: { floor: 125, steered: chainAims.length },
-			situations: Arr.map(chainAims, ([s]) => s) satisfies ReadonlyArray<Reached<ChainFeature>>,
+			budget: { floor: 125 },
 			check:
 				(_, c: Case<ChainFeature>) =>
 				([overRecursion, a, b]) =>
@@ -276,7 +270,7 @@ const orderedPlaceAims = orderedAims([
  *   as many steered cases as there are situations, where 2000 was the suite's measured coverage count
  */
 export const descriptionsAdmitsAnOrderedExactlyWhereAWholeQueryStands = property.explore(
-	aimed(
+	steeredAtList(
 		(source): OrderedCase =>
 			[pickFrom(queried, source.draw(pickGen)), source.draw(pickGen)] as const,
 		orderedPlaceAims
@@ -406,7 +400,7 @@ export const descriptionsDecodesAScaleAndAnAggregatesArgumentExactlyWhereTheirAr
  *   after as many steered cases as there are situations, where 3000 was the suite's measured coverage count
  */
 export const descriptionsRefusesEveryDescriptionBrokenAtOnePartOrOneRuleAndDecodesEveryOther =
-	property.explore(aimed(descCaseGen, descCorruptionAims), {
+	property.explore(steeredAtList(descCaseGen, descCorruptionAims), {
 		needs: {},
 		budget: { floor: 125, steered: descCorruptionAims.length },
 		situations: Arr.map(descCorruptionAims, ([s]) => s) satisfies ReadonlyArray<
@@ -572,7 +566,7 @@ const exprTagAims = tagAims(["~n", "~d", "an escaped tilde"])
  */
 export const descriptionsCarriesBigintDecimalMoneyAndVectorAsTaggedStringsAndEscapesALeadingTilde =
 	property.explore(
-		aimed(
+		steeredAtList(
 			weighted([
 				[4, exprsGen],
 				[1, ownedGen]
@@ -638,7 +632,7 @@ export const descriptionsCarriesBigintDecimalMoneyAndVectorAsTaggedStringsAndEsc
  *   as many steered cases as there are situations, where 300 was the suite's measured coverage count
  */
 export const descriptionsRoundTripsGeneratedExpressions = property.explore(
-	aimed(exprsGen, exprTagAims),
+	steeredAtList(exprsGen, exprTagAims),
 	{
 		needs: {},
 		budget: { floor: 75, steered: exprTagAims.length },
@@ -678,20 +672,13 @@ export const descriptionsRoundTripsGeneratedExpressions = property.explore(
  * connective of the kind or at the place aimed at.
  *
  * @limitKind derived
- * @owner test/unit/ir/desc.test.ts's empty connective property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 50, a quarter of 200, what its suite stated before it became a property
- *   (test/unit/ir/desc.test.ts:1988 at 8cad5bce); steered, one case per situation: each steered case reaches the
- *   situation its turn aims at by construction (emptiedAims, an aim for every situation), and the runner's turns aim a
- *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
- *   as many steered cases as there are situations, where 200 was the suite's measured coverage count
+ *   (test/unit/ir/desc.test.ts:1988 at 8cad5bce)
  */
 export const descriptionsDecodesAnEmptyAndOrOrToTheConstantItsBuilderBuildsOfNoPredicate =
 	property.explore(aimed(emptiedGen, emptiedAims), {
 		needs: {},
-		budget: { floor: 50, steered: emptiedAims.length },
-		situations: Arr.map(emptiedAims, ([s]) => s) satisfies ReadonlyArray<Reached<EmptyFeature>>,
+		budget: { floor: 50 },
 		check: (_, c: Case<EmptyFeature>) => (s) =>
 			Effect.sync(() => {
 				c.note(s.kind === "and" ? "an empty conjunction" : "an empty disjunction")

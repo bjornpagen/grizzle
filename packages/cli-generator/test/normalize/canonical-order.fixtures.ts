@@ -2,13 +2,14 @@
 
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import {
-	aimed,
 	boolean,
 	constant,
 	type Gen,
 	oneOf,
 	uniqueArray,
-	uniqueKeys
+	uniqueKeys,
+	steeredAt,
+	type Space
 } from "@bjornpagen/testing/gen"
 import type { ScratchDir } from "@bjornpagen/testing/resources"
 import {
@@ -147,9 +148,9 @@ const plainSpace: Gen<CanonicalSketch> = (source) => {
 }
 
 /** Generated documents, aimed at a plain one the generator reads with no diagnostic while none has run. */
-export const canonicalSpace = aimed<CanonicalSketch, CanonicalFeature>(drawnSpace, [
-	["a document generated with no diagnostic", plainSpace]
-])
+export const canonicalSpace = steeredAt(drawnSpace, {
+	"a document generated with no diagnostic": plainSpace
+} satisfies { readonly [S in CanonicalFeature]?: Space<CanonicalSketch> })
 
 /** An object's members reversed, or the value itself when it is no object. */
 const reversed = (value: Json): Json =>

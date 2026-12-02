@@ -543,18 +543,16 @@ const lawAim = (situation: (typeof lawSituations)[number]): Gen<LawSketch> => {
  * The law property's space: lawSketchGen, and a steered case whose turn aims at a pending situation drawn at it
  * (lawAim), so the steered phase reaches every situation in at most as many cases as there are.
  */
-export const lawSpace: Aimed<LawSketch, LawFeature> = aimed(
-	lawSketchGen,
-	Arr.map(lawSituations, (situation) => [situation, lawAim(situation)] as const)
-)
-
-/** The unwritable property's situations, each a mutation's kind. */
-export const mutationKinds = [
-	"a derived relation in a root schema",
-	"a definition that reads its own level",
-	"a parameterized definition",
-	"a definition that matches a context"
-] as const satisfies ReadonlyArray<Mutation["kind"]>
+export const lawSpace: Aimed<LawSketch, LawFeature> = aimed(lawSketchGen, {
+	"law key": lawAim("law key"),
+	"law mutable": lawAim("law mutable"),
+	"law check": lawAim("law check"),
+	"law contained": lawAim("law contained"),
+	"law family": lawAim("law family"),
+	"a law naming both derived relations": lawAim("a law naming both derived relations"),
+	"a containment out of a derived relation": lawAim("a containment out of a derived relation"),
+	"a containment into a derived relation": lawAim("a containment into a derived relation")
+})
 
 /** A drawn schema under a mutation of `kind`, at its first target. */
 const mutationAim = (kind: Mutation["kind"]): Gen<UnwritableSketch> => {
@@ -576,7 +574,9 @@ const mutationAim = (kind: Mutation["kind"]): Gen<UnwritableSketch> => {
  * The unwritable property's space: unwritableGen, and a steered case whose turn aims at a pending situation drawn at
  * it (mutationAim), so the steered phase reaches every situation in at most as many cases as there are.
  */
-export const unwritableSpace: Aimed<UnwritableSketch, Mutation["kind"]> = aimed(
-	unwritableGen,
-	Arr.map(mutationKinds, (kind) => [kind, mutationAim(kind)] as const)
-)
+export const unwritableSpace: Aimed<UnwritableSketch, Mutation["kind"]> = aimed(unwritableGen, {
+	"a derived relation in a root schema": mutationAim("a derived relation in a root schema"),
+	"a definition that reads its own level": mutationAim("a definition that reads its own level"),
+	"a parameterized definition": mutationAim("a parameterized definition"),
+	"a definition that matches a context": mutationAim("a definition that matches a context")
+})

@@ -2,8 +2,6 @@
 
 import { assert, nonEmpty } from "@bjornpagen/testing/assert"
 import {
-	type Aimed,
-	aimed,
 	array,
 	boolean,
 	bytes as byteArray,
@@ -14,7 +12,9 @@ import {
 	string,
 	subset,
 	type Weighted,
-	weighted
+	weighted,
+	steeredAt,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Predicate, Record as Rec, String as Str } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
@@ -517,39 +517,33 @@ const plantedAt =
  * a handle no roster holds, a set of one, a bytes value that is no Uint8Array, a nested member's field and a tree
  * child's.
  */
-export const caseSpace: Aimed<DecodeCase, DecodeFeature> = aimed(caseOf(plantedGen, 0), [
-	["a handle no roster holds", caseOf(plantedAt("tone", "purple"), 0)],
-	["a set of a handle no roster holds", caseOf(plantedAt("tones", new Set(["purple"])), 0)],
-	["a bytes field", caseOf(plantedAt("b", "AQI="), 0)],
-	[
-		"a nested member's field",
-		caseOf(
-			(source) => ({
-				kind: "value",
-				site: { relation: "Owner", depth: "member", field: "qty" },
-				row: int(0, 3)(source),
-				value: -1
-			}),
-			0
-		)
-	],
-	[
-		"a tree's child's field",
-		caseOf(
-			(source) => ({
-				kind: "value",
-				site: { relation: "Node", depth: "member", field: "tone" },
-				row: int(0, 3)(source),
-				value: "purple"
-			}),
-			0
-		)
-	],
-	[
-		"a nesting that does not split",
-		caseOf((source) => ({ kind: "unsplit", relation: "Node", row: int(0, 3)(source) }), 0)
-	]
-])
+export const caseSpace: Steered<DecodeCase, DecodeFeature> = steeredAt(caseOf(plantedGen, 0), {
+	"a handle no roster holds": caseOf(plantedAt("tone", "purple"), 0),
+	"a set of a handle no roster holds": caseOf(plantedAt("tones", new Set(["purple"])), 0),
+	"a bytes field": caseOf(plantedAt("b", "AQI="), 0),
+	"a nested member's field": caseOf(
+		(source) => ({
+			kind: "value",
+			site: { relation: "Owner", depth: "member", field: "qty" },
+			row: int(0, 3)(source),
+			value: -1
+		}),
+		0
+	),
+	"a tree's child's field": caseOf(
+		(source) => ({
+			kind: "value",
+			site: { relation: "Node", depth: "member", field: "tone" },
+			row: int(0, 3)(source),
+			value: "purple"
+		}),
+		0
+	),
+	"a nesting that does not split": caseOf(
+		(source) => ({ kind: "unsplit", relation: "Node", row: int(0, 3)(source) }),
+		0
+	)
+})
 
 /** What a case reaches: the faults decode meets and where, the situations its witnesses must reach. */
 export type DecodeFeature =
@@ -760,18 +754,15 @@ const takenOf =
  * The insert's differential's cases (TakenCase): every fault drawn in rows that are arrays, then nothing or a buffer
  * detached; and rows with no fault, each relation's one or more, then a buffer detached, which few draws reach.
  */
-export const takenSpace: Aimed<TakenCase, TakenFeature> = aimed(
+export const takenSpace: Steered<TakenCase, TakenFeature> = steeredAt(
 	takenOf(weighted<Planted>(inArrays), 0, element(afterwards)),
-	[
-		[
-			"a buffer detached since",
-			takenOf(
-				() => ({ kind: "none" }),
-				1,
-				() => "a buffer detached"
-			)
-		]
-	]
+	{
+		"a buffer detached since": takenOf(
+			() => ({ kind: "none" }),
+			1,
+			() => "a buffer detached"
+		)
+	}
 )
 
 /** Each relation a nested row holds, with the family it owns, by its count field and its member relation, or none. */

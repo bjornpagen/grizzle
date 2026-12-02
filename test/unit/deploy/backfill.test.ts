@@ -54,17 +54,14 @@ import {
 	judgeReversal,
 	notesOf,
 	type Reversal,
-	reversalSituations,
 	reversalSpace,
 	placedSituations,
 	placedSpace,
 	type ClockedFeature,
-	clockedSituations,
 	clockedSpace,
 	clockedNotes,
 	judgeClocked,
 	type JoinedFeature,
-	joinedSituations,
 	joinedSpace,
 	joinedNotes,
 	judgeJoined
@@ -126,8 +123,7 @@ export const backfillingAFamilyAddedToStoredRowsGeneratedDrawsEveryValueItsRefer
 export const backfillingAFamilyAddedToStoredRowsGeneratedRemovingAFamilyKeepsEveryRowAndDropsItsColumnsLeavingItsFieldsToTheCallerKeepsTheirValuesAndDrawingOverACallersValuesDrawsThemAnew =
 	property.explore(reversalSpace, {
 		needs: {},
-		budget: { floor: 25, steered: reversalSituations.length },
-		situations: reversalSituations satisfies ReadonlyArray<Reached<Reversal["kind"]>>,
+		budget: { floor: 25 },
 		check: (_, c: Case<Reversal["kind"]>) => (r) =>
 			Effect.sync(() => {
 				c.note(r.kind)
@@ -218,8 +214,7 @@ export const aPlaceAMigrationAddsToStoredRowsNumbersEachGroupByItsByFromZeroAndE
 export const aClockThatJoinsAUnitsScopeOverStoredRowsLeavesTheUnitsHeadAtTheGreatestInstantTheUnitHoldsAtEachKey =
 	property.explore(joinedSpace, {
 		needs: {},
-		budget: { floor: 13, steered: joinedSituations.length },
-		situations: joinedSituations satisfies ReadonlyArray<Reached<JoinedFeature>>,
+		budget: { floor: 13 },
 		check: (_, c: Case<JoinedFeature>) => (joined) =>
 			Effect.sync(() => {
 				c.noteAll(joinedNotes(joined))
@@ -245,8 +240,7 @@ export const aClockThatJoinsAUnitsScopeOverStoredRowsLeavesTheUnitsHeadAtTheGrea
 export const aClockOrAnUnorderedPlaceAMigrationAddsToStoredRowsGivesEveryOneItsOneValueWhereTheNewKeyHoldsTheOldOneAndIsRefusedWhereItDoesNot =
 	property.explore(clockedSpace, {
 		needs: {},
-		budget: { floor: 13, steered: clockedSituations.length },
-		situations: clockedSituations satisfies ReadonlyArray<Reached<ClockedFeature>>,
+		budget: { floor: 13 },
 		check: (_, c: Case<ClockedFeature>) => (clocked) =>
 			Effect.sync(() => {
 				c.noteAll(clockedNotes(clocked))

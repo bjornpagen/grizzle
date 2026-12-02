@@ -19,7 +19,6 @@ import {
 	batchSpace,
 	evaluatedWithinLimit,
 	fixedPowers,
-	situations,
 	type WorkFeature
 } from "#test/unit/compute/power-work.fixtures.ts"
 
@@ -63,20 +62,13 @@ export const numericPowersEvaluationDoesNoMoreDigitWorkThanNumericCDoesWithinThe
  * the suites draw in a batch of their generator.
  *
  * @limitKind derived
- * @owner test/unit/compute/power-work.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 1, a quarter of 4, its suite's before it was a property (test/unit/compute/power-work.test.ts at
- *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
- *   construction (power-work.fixtures.ts batchSpace: a one-digit integer's power, which the proof admits, or a pair
- *   just below exp(6000)), and the runner's turns aim a window's cases at distinct pending situations (the
- *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ *   4ca3036a)
  */
 export const numericPowersEvaluationDoesNoMoreDigitWorkThanNumericCDoesWithinTheMeasuredLimitForEveryPowerTheSuitesDraw =
 	property.explore(batchSpace, {
 		needs: {},
-		budget: { floor: 1, steered: situations.length },
-		situations: situations satisfies ReadonlyArray<Reached<WorkFeature>>,
+		budget: { floor: 1 },
 		check: (_, c: Case<WorkFeature>) => (batch) =>
 			Effect.gen(function* () {
 				for (const [pairs, near] of [

@@ -3,7 +3,7 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { assert } from "@bjornpagen/testing/assert"
-import { type Aimed, aimed, element, type Gen, int } from "@bjornpagen/testing/gen"
+import { element, type Gen, int, steeredAtList, type Steered } from "@bjornpagen/testing/gen"
 import { assertThat, atMost, multisetOf, setOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
@@ -1098,7 +1098,7 @@ const featureAt = (at: Drawn): PageFeature =>
  * The cases: a situation drawn (`drawnAt`) and the rest of a case at it; and where a steered case's turn aims at a
  * situation no case reached yet, a case at that situation (testing gen `aimed`).
  */
-export const pageSpace: Aimed<PageCase, PageFeature> = aimed(
+export const pageSpace: Steered<PageCase, PageFeature> = steeredAtList(
 	(s) => caseAt(s.draw(element(drawnAt)))(s),
 	Arr.appendAll(
 		Arr.map(drawnAt, (at) => [featureAt(at), caseAt(at)] as const),

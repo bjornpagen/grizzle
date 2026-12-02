@@ -253,13 +253,13 @@ const doneWithoutMemoGen: Gen<UnionCase> = (source) => {
  * (cutOutOfOrderGen), which cuts the open group below the union's size, its first rows as stored its last by id; a take
  * past the union's size (takePastGen); and a done task of no memo (doneWithoutMemoGen).
  */
-export const aims: ReadonlyArray<readonly [Feature, Gen<UnionCase>]> = [
-	["a take below the union's size", cutOutOfOrderGen],
-	["a take past the union's size", takePastGen],
-	["a heading group the take cuts", cutOutOfOrderGen],
-	["a cut group stored out of its order", cutOutOfOrderGen],
-	["a done task without a memo", doneWithoutMemoGen]
-]
+export const aims = {
+	"a take below the union's size": cutOutOfOrderGen,
+	"a take past the union's size": takePastGen,
+	"a heading group the take cuts": cutOutOfOrderGen,
+	"a cut group stored out of its order": cutOutOfOrderGen,
+	"a done task without a memo": doneWithoutMemoGen
+} satisfies { readonly [S in Feature]?: Gen<UnionCase> }
 
 /**
  * Whether the take cuts a heading group whose first `k` rows as stored are not its first `k` in the completed order, so

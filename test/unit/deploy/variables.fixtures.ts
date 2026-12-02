@@ -133,18 +133,6 @@ const draftingWith =
 		}
 	}
 
-/** The situations the property must reach: each role space, a capitalized schema, and each kind of variable. */
-export const draftSituations: Arr.NonEmptyReadonlyArray<DraftFeature> = [
-	"a prefix",
-	"no prefix",
-	"a capitalized schema spelling",
-	"an unknown variable",
-	"a stem variable",
-	"an aside variable",
-	"a live source variable",
-	"the database variable"
-]
-
 /**
  * The drafting that reaches `feature` on every draw: a prefix of lowercase words, which parseRolePrefix admits, or
  * none; a schema whose first word is capitalized; an unknown variable; a variable drawn as a stem, a role's aside name
@@ -174,10 +162,16 @@ const draftingAt = (feature: DraftFeature): Gen<Drafting> => {
 }
 
 /** The drawn draftings, aimed at each situation (draftingAt). */
-export const draftingSpace: Aimed<Drafting, DraftFeature> = aimed(
-	draftingGen,
-	Arr.map(draftSituations, (feature) => [feature, draftingAt(feature)] as const)
-)
+export const draftingSpace: Aimed<Drafting, DraftFeature> = aimed(draftingGen, {
+	"a prefix": draftingAt("a prefix"),
+	"no prefix": draftingAt("no prefix"),
+	"a capitalized schema spelling": draftingAt("a capitalized schema spelling"),
+	"an unknown variable": draftingAt("an unknown variable"),
+	"a stem variable": draftingAt("a stem variable"),
+	"an aside variable": draftingAt("an aside variable"),
+	"a live source variable": draftingAt("a live source variable"),
+	"the database variable": draftingAt("the database variable")
+})
 
 /**
  * How a case's variable is drawn: a stem's shape, a role's aside name, an object's aside name, which spells its

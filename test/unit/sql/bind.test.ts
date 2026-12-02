@@ -32,8 +32,7 @@
  */
 
 import { assert, nonEmpty } from "@bjornpagen/testing/assert"
-import { boolean, element, finite, int } from "@bjornpagen/testing/gen"
-import { aimed } from "@bjornpagen/testing/gen"
+import { boolean, element, finite, int, steeredAt } from "@bjornpagen/testing/gen"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
@@ -101,7 +100,7 @@ import {
 
 /** Every read of T is bound as its level fixes it, where it stands, under the scope's one alias. */
 export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlias =
-	property.explore(aimed(bindCaseGen, bindAims), {
+	property.explore(steeredAt(bindCaseGen, bindAims), {
 		needs: {},
 		situations: bindFeatures,
 		check: (_, c: Case<BindFeature>) => (drawn) =>

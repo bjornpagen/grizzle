@@ -3,7 +3,6 @@
 import { ChunkView } from "@bjornpagen/grizzle-text/chunks"
 import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import {
-	type Aimed,
 	aimed,
 	array,
 	int as between,
@@ -14,7 +13,9 @@ import {
 	shuffled,
 	type Size,
 	type Space,
-	weighted
+	weighted,
+	steeredAtList,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { assertThat, fieldsAre, multisetOf } from "@bjornpagen/testing/matcher"
 import { Array as Arr, Option, Order, Record as Rec, Result } from "effect"
@@ -1752,15 +1753,6 @@ export const clockedNotes = (c: Clocked): ReadonlyArray<ClockedFeature> =>
 				...(c.users.length === 0 ? (["over no row"] as const) : [])
 			]
 
-/** The situations the stamped property must reach: each head added over stored rows and refused, and over no row. */
-export const clockedSituations: Arr.NonEmptyReadonlyArray<ClockedFeature> = [
-	"a clock added over stored rows",
-	"a place added over stored rows",
-	"over no row",
-	"refused: the old key not held under a clock",
-	"refused: the old key not held under a place"
-]
-
 /** The stamped case that reaches `feature` on every draw (clockedNotes): its head's held or refused case, or no user. */
 const clockedAt = (feature: ClockedFeature): Space<Clocked> => {
 	switch (feature) {
@@ -1783,10 +1775,17 @@ const clockedAt = (feature: ClockedFeature): Space<Clocked> => {
 }
 
 /** clockedGen aimed at each of clockedSituations. */
-export const clockedSpace = aimed(
-	clockedGen,
-	Arr.map(clockedSituations, (f) => [f, clockedAt(f)] as const)
-)
+export const clockedSpace = aimed(clockedGen, {
+	"a clock added over stored rows": clockedAt("a clock added over stored rows"),
+	"a place added over stored rows": clockedAt("a place added over stored rows"),
+	"over no row": clockedAt("over no row"),
+	"refused: the old key not held under a clock": clockedAt(
+		"refused: the old key not held under a clock"
+	),
+	"refused: the old key not held under a place": clockedAt(
+		"refused: the old key not held under a place"
+	)
+})
 
 /** Sign-ins keyed as `key` names, each by its user and an email. */
 const signedBefore = (key: "user" | "user and email") =>
@@ -1926,14 +1925,6 @@ export const joinedNotes = (j: Joined): ReadonlyArray<JoinedFeature> => [
 	...(j.signIns.length === 0 && j.visits.length === 0 ? (["over no row"] as const) : [])
 ]
 
-/** The situations the joined property must reach: each of JoinedFeature. */
-export const joinedSituations: Arr.NonEmptyReadonlyArray<JoinedFeature> = [
-	"a clock joining its unit's head over stored rows",
-	"a visit past the migration's instant",
-	"a user of visits alone",
-	"over no row"
-]
-
 /** A visit of a user drawn as joinedGen draws one, at an instant drawn from `after` microseconds past the migration's. */
 const visitGen =
 	(user: Gen<number>, after: Gen<number>): Gen<Joined["visits"][number]> =>
@@ -1977,10 +1968,14 @@ const joinedAt = (feature: JoinedFeature): Space<Joined> => {
 }
 
 /** joinedGen aimed at each of joinedSituations. */
-export const joinedSpace = aimed(
-	joinedGen,
-	Arr.map(joinedSituations, (f) => [f, joinedAt(f)] as const)
-)
+export const joinedSpace = aimed(joinedGen, {
+	"a clock joining its unit's head over stored rows": joinedAt(
+		"a clock joining its unit's head over stored rows"
+	),
+	"a visit past the migration's instant": joinedAt("a visit past the migration's instant"),
+	"a user of visits alone": joinedAt("a user of visits alone"),
+	"over no row": joinedAt("over no row")
+})
 
 /** The unit User over Visit, a clock of child user, and SignIn, keyed by user, or by user and its own clock once
  * `clocked`. */
@@ -2706,8 +2701,8 @@ const backfillAt = (feature: BackfillFeature): Space<Backfill> => {
 const backfillAimed = (
 	space: Space<Backfill>,
 	situations: Arr.NonEmptyReadonlyArray<BackfillFeature>
-): Aimed<Backfill, BackfillFeature> =>
-	aimed(
+): Steered<Backfill, BackfillFeature> =>
+	steeredAtList(
 		space,
 		Arr.map(situations, (f) => [f, backfillAt(f)] as const)
 	)
@@ -2746,18 +2741,12 @@ export const placedSituations: Arr.NonEmptyReadonlyArray<BackfillFeature> = [
 /** placedGen aimed at each of placedSituations. */
 export const placedSpace = backfillAimed(placedGen, placedSituations)
 
-/** The situations the reversal property must reach: each reversal. */
-export const reversalSituations: Arr.NonEmptyReadonlyArray<Reversal["kind"]> = [
-	"a counted family removed",
-	"left to its caller",
-	"drawn anew over the caller's values"
-]
-
 /** reversalGen aimed at each reversal: its own arm of reversalGen. */
-export const reversalSpace = aimed(
-	reversalGen,
-	Arr.map(reversalSituations, (kind) => [kind, reversalOf(kind)] as const)
-)
+export const reversalSpace = aimed(reversalGen, {
+	"a counted family removed": reversalOf("a counted family removed"),
+	"left to its caller": reversalOf("left to its caller"),
+	"drawn anew over the caller's values": reversalOf("drawn anew over the caller's values")
+})
 
 /** Each stored row of `rows`'s relation as `fields` read it on the model's state. */
 const valuesOf = (m: Migration, state: State, relation: string, fields: ReadonlyArray<string>) =>

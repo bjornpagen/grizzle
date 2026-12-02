@@ -4,7 +4,7 @@
  * over `*` over `*`) that the runtime's choice, Accept value and response dispatch are held to.
  */
 
-import { aimed, array, element, type Gen, option } from "@bjornpagen/testing/gen"
+import { array, element, type Gen, option, steeredAt, type Space } from "@bjornpagen/testing/gen"
 import { regex } from "arkregex"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import type { MediaDeclaration } from "#runtime-src/runtime/negotiate.ts"
@@ -67,94 +67,70 @@ const negotiationDrawn: Gen<NegotiationCase> = (source) => ({
  * among them) or with none; a range key the operator names a type inside, and an exact key beside its range; responses
  * repeating a key.
  */
-export const negotiationSpace = aimed<NegotiationCase, NegotiationFeature>(negotiationDrawn, [
-	[
-		"JSON key chosen by default",
-		(source) => ({
-			...negotiationDrawn(source),
-			request: [
-				"image/png",
-				element(["application/json", "application/vnd.api+json"])(source),
-				"application/json"
-			],
-			contentType: Option.none()
-		})
-	],
-	[
-		"JSON second of two keys chosen by default",
-		(source) => ({
-			...negotiationDrawn(source),
-			request: [
+export const negotiationSpace = steeredAt(negotiationDrawn, {
+	"JSON key chosen by default": (source) => ({
+		...negotiationDrawn(source),
+		request: [
+			"image/png",
+			element(["application/json", "application/vnd.api+json"])(source),
+			"application/json"
+		],
+		contentType: Option.none()
+	}),
+	"JSON second of two keys chosen by default": (source) => ({
+		...negotiationDrawn(source),
+		request: [
+			element(["image/png", "text/csv"])(source),
+			element(["application/json", "application/vnd.api+json"])(source)
+		],
+		contentType: Option.none()
+	}),
+	"first key by default": (source) => ({
+		...negotiationDrawn(source),
+		request: [
+			element(["image/png", "application/xml"])(source),
+			"text/csv",
+			element(["image/*", "application/xml"])(source)
+		],
+		contentType: Option.none()
+	}),
+	"exact key over its range": (source) => ({
+		...negotiationDrawn(source),
+		request: [element(["image/*", "*/*"])(source), "image/png"],
+		contentType: Option.some(element(["image/png", "Image/PNG"])(source))
+	}),
+	"Accept lists every key once": (source) => ({
+		...negotiationDrawn(source),
+		responses: {
+			"200": ["application/xml", "text/csv"],
+			default: [element(["text/csv", "application/xml"])(source)]
+		},
+		accept: Option.none()
+	}),
+	"Accept narrowed to JSON": (source) => ({
+		...negotiationDrawn(source),
+		responses: {
+			"200": [
 				element(["image/png", "text/csv"])(source),
 				element(["application/json", "application/vnd.api+json"])(source)
-			],
-			contentType: Option.none()
-		})
-	],
-	[
-		"first key by default",
-		(source) => ({
+			]
+		},
+		accept: Option.none()
+	}),
+	"dispatched exactly": (source) => {
+		const key = element(["application/json", "image/png", "text/csv"])(source)
+		return {
 			...negotiationDrawn(source),
-			request: [
-				element(["image/png", "application/xml"])(source),
-				"text/csv",
-				element(["image/*", "application/xml"])(source)
-			],
-			contentType: Option.none()
-		})
-	],
-	[
-		"exact key over its range",
-		(source) => ({
-			...negotiationDrawn(source),
-			request: [element(["image/*", "*/*"])(source), "image/png"],
-			contentType: Option.some(element(["image/png", "Image/PNG"])(source))
-		})
-	],
-	[
-		"Accept lists every key once",
-		(source) => ({
-			...negotiationDrawn(source),
-			responses: {
-				"200": ["application/xml", "text/csv"],
-				default: [element(["text/csv", "application/xml"])(source)]
-			},
-			accept: Option.none()
-		})
-	],
-	[
-		"Accept narrowed to JSON",
-		(source) => ({
-			...negotiationDrawn(source),
-			responses: {
-				"200": [
-					element(["image/png", "text/csv"])(source),
-					element(["application/json", "application/vnd.api+json"])(source)
-				]
-			},
-			accept: Option.none()
-		})
-	],
-	[
-		"dispatched exactly",
-		(source) => {
-			const key = element(["application/json", "image/png", "text/csv"])(source)
-			return {
-				...negotiationDrawn(source),
-				responses: { "200": ["*/*", "image/*", key] },
-				actual: Option.some(key)
-			}
+			responses: { "200": ["*/*", "image/*", key] },
+			actual: Option.some(key)
 		}
-	],
-	[
-		"range key with a type inside it",
-		(source) => ({
-			...negotiationDrawn(source),
-			request: ["application/json", element(["image/*", "*/*"])(source)],
-			contentType: Option.some(element(["image/png", "image/webp"])(source))
-		})
-	]
-])
+	},
+	"range key with a type inside it": (source) => ({
+		...negotiationDrawn(source),
+		request: ["application/json", element(["image/*", "*/*"])(source)],
+		contentType: Option.some(element(["image/png", "image/webp"])(source))
+	})
+} satisfies { readonly [S in NegotiationFeature]?: Space<NegotiationCase> })
 
 const concreteType = regex("^([!#$%&'+.^_`|~0-9a-z-]+)/([!#$%&'+.^_`|~0-9a-z-]+)$", "u")
 

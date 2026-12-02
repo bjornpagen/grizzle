@@ -290,7 +290,10 @@ const drawnSketch: Gen<StructureSketch> = (source) => ({
  * aimed at each situation by a case built to reach it: an attachment of a parent of one column (oneColumnParentGen),
  * which offers each fault a target, planting the fault the situation names, or none.
  */
-export const structureSpace = aimed<StructureSketch, StructureFeature>(drawnSketch, [
-	...Arr.map(plantFeatures, (fault) => [fault, plantingOver(fault)] as const),
-	["an attachment of a parent of one column", plantingOver("no fault")]
-])
+export const structureSpace = aimed<StructureSketch, StructureFeature>(drawnSketch, {
+	"no fault": plantingOver("no fault"),
+	"an attachment dropped": plantingOver("an attachment dropped"),
+	"an attachment renamed": plantingOver("an attachment renamed"),
+	"a column's type narrowed": plantingOver("a column's type narrowed"),
+	"an attachment of a parent of one column": plantingOver("no fault")
+})

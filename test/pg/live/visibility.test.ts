@@ -23,7 +23,7 @@
 
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import type { Reached } from "@bjornpagen/testing/features"
-import { aimed, constant } from "@bjornpagen/testing/gen"
+import { constant, steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import { servedLiveOf } from "#compiler/plan/common.ts"
@@ -48,12 +48,10 @@ import {
  */
 export const theLiveLeadersVisibilityJudgmentHoldsACommitSeenExactlyWhereASnapshotReadsItsRowOverCasesGeneratedSchedules =
 	property.explore(
-		aimed(scheduleGen, [
-			[
-				"a writer running across the snapshot below a later commit before it",
+		steeredAt(scheduleGen, {
+			"a writer running across the snapshot below a later commit before it":
 				constant(laterCommitBelow)
-			]
-		]),
+		}),
 		{
 			needs: { substrate2: Substrate.fresh(baseSubstrate) },
 			situations: [

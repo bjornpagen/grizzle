@@ -73,7 +73,7 @@
  */
 
 import type { Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
@@ -92,12 +92,10 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
  */
 export const aClosedReadAtAnAbsentKeyIsJudgedByTheRuleThatReadsItNeverRefusedByADomainsCast =
 	property.explore(
-		aimed(caseGen, [
-			[
-				"a fold steps a member its selection, one set read, makes true at the empty set of a flag completed nowhere",
+		steeredAt(caseGen, {
+			"a fold steps a member its selection, one set read, makes true at the empty set of a flag completed nowhere":
 				emptySetFoldGen
-			]
-		]),
+		}),
 		{
 			needs: { substrate: Substrate.fresh(baseSubstrate) },
 			situations: situations satisfies ReadonlyArray<Reached<Feature>>,

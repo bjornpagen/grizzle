@@ -235,7 +235,9 @@ const aimOf = (situation: AliasSituation): Gen<AliasShape> => {
  * The property's space: aliasShapeGen, and a steered case whose turn aims at a pending situation drawn at it (aimOf),
  * so the steered phase reaches every situation in at most as many cases as there are.
  */
-export const aliasShapeSpace: Aimed<AliasShape, AliasSituation> = aimed(
-	aliasShapeGen,
-	Arr.map(aliasSituations, (situation) => [situation, aimOf(situation)] as const)
-)
+export const aliasShapeSpace: Aimed<AliasShape, AliasSituation> = aimed(aliasShapeGen, {
+	"a stored canonical relation": aimOf("a stored canonical relation"),
+	"a live canonical relation": aimOf("a live canonical relation"),
+	"an index past the table's key": aimOf("an index past the table's key"),
+	"three aliases": aimOf("three aliases")
+})

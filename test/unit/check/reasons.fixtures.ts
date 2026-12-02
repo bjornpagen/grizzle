@@ -290,13 +290,17 @@ const situationLiteral: { readonly [F in (typeof literalSituations)[number]]: Sl
 }
 
 /** The literals at their slots, aimed at each situation by the literal that reaches it. */
-export const slotSpace: Aimed<SlotLiteral, LiteralFeature> = aimed(
-	slotGen,
-	Arr.map(
-		literalSituations,
-		(situation) => [situation, constant(situationLiteral[situation])] as const
-	)
-)
+export const slotSpace: Aimed<SlotLiteral, LiteralFeature> = aimed(slotGen, {
+	"Cents bound": constant(situationLiteral["Cents bound"]),
+	"Qty bound": constant(situationLiteral["Qty bound"]),
+	"Qty compared": constant(situationLiteral["Qty compared"]),
+	"Qty an import binds": constant(situationLiteral["Qty an import binds"]),
+	"lower-case label compared": constant(situationLiteral["lower-case label compared"]),
+	"lower-case label bound": constant(situationLiteral["lower-case label bound"]),
+	admitted: constant(situationLiteral["admitted"]),
+	DomainLiteral: constant(situationLiteral["DomainLiteral"]),
+	MalformedDescription: constant(situationLiteral["MalformedDescription"])
+})
 
 /**
  * The answer the literal's type gives it: a value of another host kind or outside the base's range is no literal of
@@ -531,5 +535,16 @@ const faultCase: { readonly [F in (typeof faultSituations)[number]]: Gen<FaultSk
 /** Generated programs, each read's fault drawn, aimed at each situation by a built program and the fault it names. */
 export const faultSpace: Aimed<FaultSketch, FaultFeature> = aimed(
 	map(drawnSketchGen, (program): FaultSketch => ({ program, fault: { kind: "drawn" } })),
-	Arr.map(faultSituations, (situation) => [situation, faultCase[situation]] as const)
+	{
+		live: faultCase["live"],
+		"wild an attachment binding no parent column":
+			faultCase["wild an attachment binding no parent column"],
+		"stale an undeclared variable in a binding":
+			faultCase["stale an undeclared variable in a binding"],
+		"stale an undeclared variable in a bind map":
+			faultCase["stale an undeclared variable in a bind map"],
+		"stale a delta outside a read-back": faultCase["stale a delta outside a read-back"],
+		"wild a delta of the roster": faultCase["wild a delta of the roster"],
+		"admitted as a read-back": faultCase["admitted as a read-back"]
+	}
 )

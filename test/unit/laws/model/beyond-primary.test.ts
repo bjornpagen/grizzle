@@ -22,7 +22,6 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { compileLaws } from "#compiler/laws/model/model.ts"
@@ -30,7 +29,6 @@ import { succeeded } from "#test/support/assert.ts"
 import { ownedInput } from "#test/support/policy.ts"
 import {
 	type BeyondFeature,
-	beyondFeatures,
 	caseSpace,
 	restated,
 	sameKeyInTwoOrders,
@@ -43,20 +41,13 @@ import {
  * the plans' immediate laws.
  *
  * @limitKind derived
- * @owner test/unit/laws/model/beyond-primary.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 50, a quarter of 200, its suite's before it was a property
- *   (test/unit/laws/model/beyond-primary.test.ts at 4ca3036a); steered, one case per situation: each steered case
- *   reaches the situation its turn aims at by construction (beyond-primary.fixtures.ts caseSpace, a schema written for
- *   each), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts
- *   Turns), so no situation is pending after as many steered cases as there are situations
+ *   (test/unit/laws/model/beyond-primary.test.ts at 4ca3036a)
  */
 export const theObjectsBeyondAPrimaryKeyAndTheImmediateLawsAreDecidedAsBeforeOnceByGuardsCanonicalTextsAndThePlansImmediateLaws =
 	property.explore(caseSpace, {
 		needs: {},
-		budget: { floor: 50, steered: beyondFeatures.length },
-		situations: beyondFeatures satisfies ReadonlyArray<Reached<BeyondFeature>>,
+		budget: { floor: 50 },
 		check: (_, k: Case<BeyondFeature>) => (c) =>
 			Effect.sync(() => {
 				const owned = succeeded(ownedInput(schemaOf(c)))

@@ -2,7 +2,6 @@
 
 import { defined, nonEmpty } from "@bjornpagen/testing/assert"
 import {
-	aimed,
 	array,
 	constant,
 	element,
@@ -12,7 +11,9 @@ import {
 	oneOf,
 	string,
 	unicodeScalar,
-	weighted
+	weighted,
+	steeredAt,
+	type Space
 } from "@bjornpagen/testing/gen"
 import { bigint, uuid as uuidValue } from "@bjornpagen/testing/values"
 import { Array as Arr, Predicate, String as Str } from "effect"
@@ -771,11 +772,11 @@ const closedChangeCase: Gen<WitnessSketch> = witnessGen((source) => ({
  * column, a shared domain narrowed by the relations written, a constraint its owner lacks, and a concurrent change at a
  * closed relation.
  */
-export const witnessCases = aimed<WitnessSketch, WitnessFeature>(witnessGen(reportGen), [
-	["defect on a code domain", witnessGen(defectReportGen("code"))],
-	["defect on a bits domain", witnessGen(defectReportGen("bits"))],
-	["rejected under a generated column", generatedColumnCase],
-	["a shared domain narrowed by the relations written", sharedDomainCase],
-	["execution: a constraint its owner lacks", lackingOwnerCase],
-	["execution: a concurrent change at a closed relation", closedChangeCase]
-])
+export const witnessCases = steeredAt(witnessGen(reportGen), {
+	"defect on a code domain": witnessGen(defectReportGen("code")),
+	"defect on a bits domain": witnessGen(defectReportGen("bits")),
+	"rejected under a generated column": generatedColumnCase,
+	"a shared domain narrowed by the relations written": sharedDomainCase,
+	"execution: a constraint its owner lacks": lackingOwnerCase,
+	"execution: a concurrent change at a closed relation": closedChangeCase
+} satisfies { readonly [S in WitnessFeature]?: Space<WitnessSketch> })

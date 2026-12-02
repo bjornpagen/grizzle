@@ -126,14 +126,6 @@ const drawingsCaseGen: Gen<DrawingsCase> = drawingsCaseAt({
 	chain: false
 })
 
-/** The situations the property must reach: every axis, one copy, several of one layer, and a chain. */
-export const drawingsSituations: Arr.NonEmptyReadonlyArray<DrawingsFeature> = [
-	...shapes,
-	"one copy",
-	"several copies of one layer",
-	"a chain"
-]
-
 /**
  * The space that reaches `feature` on every draw (notesOf): its axis; one copy; two or three copies of caller fields,
  * one layer; a tree whose first copy reads a caller field, as every first copy does, and whose second reads the first.
@@ -165,10 +157,14 @@ const drawingsAt = (feature: DrawingsFeature): Gen<DrawingsCase> => {
 }
 
 /** drawingsCaseGen aimed at each situation (drawingsAt). */
-export const drawingsSpace = aimed(
-	drawingsCaseGen,
-	Arr.map(drawingsSituations, (feature) => [feature, drawingsAt(feature)] as const)
-)
+export const drawingsSpace = aimed(drawingsCaseGen, {
+	counted: drawingsAt("counted"),
+	ordered: drawingsAt("ordered"),
+	tree: drawingsAt("tree"),
+	"one copy": drawingsAt("one copy"),
+	"several copies of one layer": drawingsAt("several copies of one layer"),
+	"a chain": drawingsAt("a chain")
+})
 
 export const notesOf = (c: DrawingsCase): ReadonlyArray<DrawingsFeature> => [
 	c.shape,

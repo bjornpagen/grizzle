@@ -1,7 +1,6 @@
 /** What the property of places.test.ts reads: its schema, its space, its model and its helpers. */
 
 import { deepEquals } from "@bjornpagen/testing/assert"
-import type { Reached } from "@bjornpagen/testing/features"
 import { constant, element, type Gen, subset } from "@bjornpagen/testing/gen"
 import { matches, setOf } from "@bjornpagen/testing/matcher"
 import { Array as Arr, Formatter, Option, Result } from "effect"
@@ -140,18 +139,15 @@ export const placingGen: Gen<Placing> = (source) => ({
 })
 
 /** A case constructed to reach B waiting for A at a group: both stamping item 1, concurrently. */
-export const aims: ReadonlyArray<readonly [Reached<PlaceFeature>, Gen<Placing>]> = [
-	[
-		"B waited for A at a group",
-		constant<Placing>({
-			mode: "concurrent",
-			heads: { 1: 1, 2: 0 },
-			a: [1],
-			b: [1],
-			marks: { A: 2, B: 1 }
-		})
-	]
-]
+export const aims = {
+	"B waited for A at a group": constant<Placing>({
+		mode: "concurrent",
+		heads: { 1: 1, 2: 0 },
+		a: [1],
+		b: [1],
+		marks: { A: 2, B: 1 }
+	})
+} satisfies { readonly [S in PlaceFeature]?: Gen<Placing> }
 
 /** Whether A and B stamp one item, whose group's head B waits for A at in `concurrent`. */
 export const meets = (c: Placing): boolean => Arr.some(c.a, (item) => Arr.contains(c.b, item))

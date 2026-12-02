@@ -2,8 +2,6 @@
 
 import { nonEmpty } from "@bjornpagen/testing/assert"
 import {
-	aimed,
-	type Aimed,
 	array,
 	boolean,
 	element,
@@ -12,7 +10,9 @@ import {
 	map,
 	oneOf,
 	subarray,
-	weighted
+	weighted,
+	steeredAtList,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { type Drawn, lsw, type WildKind } from "@bjornpagen/testing/lsw"
 import type { Source } from "@bjornpagen/testing/source"
@@ -393,7 +393,7 @@ const offeredTo =
  * Each carrier offered its own live, wild or any carrier's value, aimed where a carrier has stored none yet at its own
  * live values, which its near misses and the values past its range share with the values it stores.
  */
-export const admissionSpace: Aimed<Admission, AdmissionFeature> = aimed(
+export const admissionSpace: Steered<Admission, AdmissionFeature> = steeredAtList(
 	oneOf(
 		Arr.map(carriers, (c) =>
 			offeredTo(

@@ -25,7 +25,6 @@
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { type Reached } from "@bjornpagen/testing/features"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
@@ -36,11 +35,9 @@ import {
 	type DraftCase,
 	draftedWith,
 	type DraftFeature,
-	draftFeatures,
 	draftSpace,
 	indexedColumns,
 	type IndexFeature,
-	indexFeatures,
 	indexSpace,
 	keyColumn,
 	keyIdent,
@@ -58,20 +55,13 @@ import {
  * proved bound.
  *
  * @limitKind derived
- * @owner test/unit/derived/workload-indexes.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 10, a quarter of 40, what its suite stated before it became a property
- *   (test/unit/derived/workload-indexes.test.ts:218 at 8cad5bce); steered, one case per situation: each steered case
- *   reaches the situation its turn aims at by construction (workload-indexes.fixtures.ts indexSpace, a workload written
- *   for each), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts
- *   Turns), so no situation is pending after as many steered cases as there are situations
+ *   (test/unit/derived/workload-indexes.test.ts:218 at 8cad5bce)
  */
 export const workloadIndexesOnADerivedRelationIndexAViewColumnItsKeyOnItsKeyIndexAndAComputedNumericsByItsProvedBound =
 	property.explore(indexSpace, {
 		needs: {},
-		budget: { floor: 10, steered: indexFeatures.length },
-		situations: indexFeatures satisfies ReadonlyArray<Reached<IndexFeature>>,
+		budget: { floor: 10 },
 		check: (_, k: Case<IndexFeature>) => (c) =>
 			Effect.sync(() => {
 				const installation = servedOf(Reports, programsOf(c.programs, false))
@@ -132,20 +122,13 @@ export const workloadIndexesOnADerivedRelationIndexAViewColumnItsKeyOnItsKeyInde
  * after the view a redefinition recreates.
  *
  * @limitKind derived
- * @owner test/unit/derived/workload-indexes.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 8, a quarter of 30, what its suite stated before it became a property
- *   (test/unit/derived/workload-indexes.test.ts:311 at 8cad5bce); steered, one case per situation: each steered case
- *   reaches the situation its turn aims at by construction (workload-indexes.fixtures.ts draftSpace, two drafts written
- *   for each), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts
- *   Turns), so no situation is pending after as many steered cases as there are situations
+ *   (test/unit/derived/workload-indexes.test.ts:311 at 8cad5bce)
  */
 export const workloadIndexesOnADerivedRelationBuildALaterProgramsViewIndexConcurrentlyAndCreateEveryOneAgainAfterTheViewARedefinitionRecreates =
 	property.explore(draftSpace, {
 		needs: {},
-		budget: { floor: 8, steered: draftFeatures.length },
-		situations: draftFeatures satisfies ReadonlyArray<Reached<DraftFeature>>,
+		budget: { floor: 8 },
 		check: (_, k: Case<DraftFeature>) => (c) =>
 			Effect.sync(() => {
 				const draftOf = (d: DraftCase["first"]) => {

@@ -1,15 +1,15 @@
 /** What the properties of redact.test.ts read: drawn recorded values, the forms a server echoes them in, and texts holding them. */
 
 import {
-	type Aimed,
-	aimed,
 	characterOf,
 	element,
 	type Gen,
 	int,
 	map,
 	option,
-	string
+	string,
+	steeredAtList,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { regex } from "arkregex"
 import {
@@ -367,7 +367,7 @@ const armValue = (kind: Kind, form: Form): Gen<string> => {
 }
 
 /** Echoes, aimed at each kind and form while it is pending. */
-export const aimedEchoes: Aimed<Echo, EchoFeature> = aimed(
+export const aimedEchoes: Steered<Echo, EchoFeature> = steeredAtList(
 	echoes,
 	Arr.flatMap(KINDS, (kind) =>
 		Arr.map(FORMS[kind], (form) => [`${kind}: ${form}` as const, echoOf(kind, form)] as const)

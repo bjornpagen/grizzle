@@ -1,7 +1,7 @@
 /** What the properties of facts.test.ts read: its spaces, models and helpers. */
 
 import { deepEquals } from "@bjornpagen/testing/assert"
-import { aimed, element, type Gen, int, shuffled } from "@bjornpagen/testing/gen"
+import { element, type Gen, int, shuffled, steeredAt } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { isRecord } from "#compiler/core/record.ts"
 import { int4 } from "#compiler/public/fields.ts"
@@ -169,19 +169,19 @@ const anyLeftOut: Gen<LeftOut> = (source) =>
 	source.draw(source.draw(element([nothingLeftOut, leftOutOf("relation"), leftOutOf("op")])))
 
 /** A case under a drawn plant, aimed at each situation by a case under the plant it names. */
-export const plantedCases = aimed<readonly [FactsCase, Plant], Feature>(
+export const plantedCases = steeredAt<readonly [FactsCase, Plant], Feature>(
 	caseUnder(plantGen, anyLeftOut),
-	[
-		["no plant", caseUnder(plantOf("none"), nothingLeftOut)],
-		[
-			"a member's relation left out of its op's record",
-			caseUnder(plantOf("none"), leftOutOf("relation"))
-		],
-		["a member's op left out of the facts", caseUnder(plantOf("none"), leftOutOf("op"))],
-		["a member's facts emptied", caseUnder(plantOf("emptied"), nothingLeftOut)],
-		["a member's facts omitted", caseUnder(plantOf("omitted"), nothingLeftOut)],
-		["the put's and delete's facts swapped", caseUnder(plantOf("swapped"), nothingLeftOut)]
-	]
+	{
+		"no plant": caseUnder(plantOf("none"), nothingLeftOut),
+		"a member's relation left out of its op's record": caseUnder(
+			plantOf("none"),
+			leftOutOf("relation")
+		),
+		"a member's op left out of the facts": caseUnder(plantOf("none"), leftOutOf("op")),
+		"a member's facts emptied": caseUnder(plantOf("emptied"), nothingLeftOut),
+		"a member's facts omitted": caseUnder(plantOf("omitted"), nothingLeftOut),
+		"the put's and delete's facts swapped": caseUnder(plantOf("swapped"), nothingLeftOut)
+	}
 )
 
 /** The record a call sends for its case's facts: the facts less what it leaves out. */

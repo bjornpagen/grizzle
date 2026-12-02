@@ -2,7 +2,7 @@
 
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { nonEmpty } from "@bjornpagen/testing/assert"
-import { type Aimed, aimed, element, type Gen, int } from "@bjornpagen/testing/gen"
+import { element, type Gen, int, steeredAtList, type Steered } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Order, String as Str } from "effect"
 import {
 	type DeclaredLanguage,
@@ -412,7 +412,7 @@ export const features: NonEmptyReadonlyArray<FunctionFeature> = nonEmpty(
 )
 
 /** A case's space: drawn whole, and while a feature is pending a case constructed to reach it (functionAims). */
-export const functionCaseSpace: Aimed<FunctionCase, FunctionFeature> = aimed(
+export const functionCaseSpace: Steered<FunctionCase, FunctionFeature> = steeredAtList(
 	drawnCaseGen,
 	functionAims
 )

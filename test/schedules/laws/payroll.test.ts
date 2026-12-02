@@ -27,7 +27,7 @@
  */
 
 import type { Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAtList } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
@@ -45,7 +45,7 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
  * Its pre-conversion budget: runs runs, coverage cases runs (test/schedules/laws/payroll.test.ts at d8eed1786).
  */
 export const thePayrollExamplesRacesAtARangePrimaryKeyEveryRaceOfALeaveInsertAndADirectWritersLeaveIsSerializable =
-	property.explore(aimed(raceGen, leaveAims), {
+	property.explore(steeredAtList(raceGen, leaveAims), {
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
 		situations: ["the insert waited", "the insert refused"] satisfies ReadonlyArray<
 			Reached<LeaveFeature>

@@ -1,5 +1,4 @@
 import { assert } from "@bjornpagen/testing/assert"
-import { type Reached } from "@bjornpagen/testing/features"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
@@ -43,12 +42,10 @@ import { Lab } from "#test/unit/check/schemas.ts"
 import {
 	checkedNames,
 	type DeclaredFeature,
-	declaredSituations,
 	declaredSpace,
 	judgeDeclared,
 	memberCaseSpace,
 	memberLocOf,
-	memberSituations,
 	paramCaseSpace,
 	paramSituations,
 	Tagged,
@@ -56,7 +53,6 @@ import {
 	taggedSituations,
 	taggedFacts,
 	type TakeBoundFeature,
-	takeBoundFeatures,
 	takeBoundSpace,
 	top,
 	untagged,
@@ -68,20 +64,13 @@ import {
  * parameters, each of the type it is declared at.
  *
  * @limitKind derived
- * @owner test/unit/check/semantics.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 50, a quarter of 200, its suite's count before it was a property (test/unit/check/semantics.test.ts
- *   at 4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
- *   construction (semantics.fixtures.ts declaredSpace, a program built for each situation, programs.fixtures.ts), and
- *   the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
- *   situation is pending after as many steered cases as there are situations
+ *   at 4ca3036a)
  */
 export const theCheckersParameterMemberAndBoundRulesGiveEveryGeneratedReadsCheckedQueryExactlyTheReadsOwnParametersEachOfTheTypeItIsDeclaredAt =
 	property.explore(declaredSpace, {
 		needs: {},
-		budget: { floor: 50, steered: declaredSituations.length },
-		situations: declaredSituations satisfies ReadonlyArray<Reached<DeclaredFeature>>,
+		budget: { floor: 50 },
 		check: (_, k: Case<DeclaredFeature>) => (sketch) =>
 			Effect.sync(() => {
 				const c = programCaseOf(sketch, k.draw)
@@ -193,20 +182,13 @@ export const theCheckersParameterMemberAndBoundRulesTypeEachQuerysOwnParametersB
  * attachment.
  *
  * @limitKind derived
- * @owner test/unit/check/semantics.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 75, a quarter of 300, its suite's count before it was a property (test/unit/check/semantics.test.ts
- *   at 4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
- *   construction (semantics.fixtures.ts memberCaseSpace, a member built for each situation over one schema), and the
- *   runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
- *   situation is pending after as many steered cases as there are situations
+ *   at 4ca3036a)
  */
 export const theCheckersParameterMemberAndBoundRulesHoldAMembersHeadToItsRelationsHeadingForItsOpEveryColumnEnteringItsFieldAtTheFieldsOwnTypeOneHeadingAndNoAttachmentRefusedAtTheMemberOrTheAttachment =
 	property.explore(memberCaseSpace, {
 		needs: {},
-		budget: { floor: 75, steered: memberSituations.length },
-		situations: memberSituations satisfies ReadonlyArray<Reached<MemberFeature>>,
+		budget: { floor: 75 },
 		check: (_, k: Case<MemberFeature>) => (c) =>
 			Effect.sync(() => {
 				const v = memberVerdict(c)
@@ -274,20 +256,13 @@ export const theCheckersParameterMemberAndBoundRulesHoldAMembersHeadToItsRelatio
  * int4's positive range.
  *
  * @limitKind derived
- * @owner test/unit/check/semantics.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 15, a quarter of 60, its suite's count before it was a property (test/unit/check/semantics.test.ts
- *   at 4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
- *   construction (semantics.fixtures.ts takeBoundSpace, a literal of each kind, the least bound within and zero
- *   outside), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts
- *   Turns), so no situation is pending after as many steered cases as there are situations
+ *   at 4ca3036a)
  */
 export const theCheckersParameterMemberAndBoundRulesBoundTakesParameterWhichAnImportBindsToALiteralByInt4sPositiveRange =
 	property.explore(takeBoundSpace, {
 		needs: {},
-		budget: { floor: 15, steered: takeBoundFeatures.length },
-		situations: takeBoundFeatures satisfies ReadonlyArray<Reached<TakeBoundFeature>>,
+		budget: { floor: 15 },
 		check: (_, c: Case<TakeBoundFeature>) => (bound) =>
 			Effect.sync(() => {
 				c.note(bound.kind)
@@ -338,20 +313,13 @@ export const theCheckersParameterMemberAndBoundRulesBoundTakesParameterWhichAnIm
  * literal, to that literal.
  *
  * @limitKind derived
- * @owner test/unit/check/semantics.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 15, a quarter of 60, its suite's count before it was a property (test/unit/check/semantics.test.ts
- *   at 4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
- *   construction (semantics.fixtures.ts taggedCaseSpace, item 0 tagged at the label or at another alone), and the
- *   runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
- *   situation is pending after as many steered cases as there are situations
+ *   at 4ca3036a)
  */
 export const theCheckersParameterMemberAndBoundRulesBindANegatedMatchsParameterWhichAnImportBindsToALiteralToThatLiteral =
 	property.explore(taggedCaseSpace, {
 		needs: {},
-		budget: { floor: 15, steered: taggedSituations.length },
-		situations: taggedSituations,
+		budget: { floor: 15 },
 		check: (_, k: Case<(typeof taggedSituations)[number]>) => (c) =>
 			Effect.sync(() => {
 				const importer = queryDesc(

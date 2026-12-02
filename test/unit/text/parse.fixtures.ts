@@ -3,14 +3,14 @@
 import type { RegexNode } from "@bjornpagen/grizzle-text/regex/ir"
 import { parsePattern, type RegexFlags } from "@bjornpagen/grizzle-text/regex/parse"
 import {
-	aimed,
 	array,
 	codePoint,
 	constant,
 	element,
 	type Gen,
 	oneOf,
-	string
+	string,
+	steeredAtList
 } from "@bjornpagen/testing/gen"
 import { lsw, WILD_KINDS, type WildKind } from "@bjornpagen/testing/lsw"
 import { regex } from "arkregex"
@@ -110,7 +110,7 @@ const plantedAmid =
  * Every planting of the dictionary between drawn letters, aimed: a witness whose turn aims at a planting's spelling
  * draws that planting, so each construct is planted within the witnesses on every worker.
  */
-export const plantedSpace = aimed(
+export const plantedSpace = steeredAtList(
 	plantedAmid(element(unsupported)),
 	Arr.map(unsupported, (planted) => [spelling(planted), plantedAmid(constant(planted))] as const)
 )

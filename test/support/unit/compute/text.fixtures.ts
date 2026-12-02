@@ -13,9 +13,11 @@ import {
 	int,
 	map,
 	uniqueKeys,
-	weighted
+	weighted,
+	steeredAt,
+	type Steered
 } from "@bjornpagen/testing/gen"
-import { Array as Arr, Formatter, Option, Order, String as Str } from "effect"
+import { Array as Arr, Formatter, Option, Order, String as Str, Record as Rec } from "effect"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type { ExprDesc } from "#compiler/ir/desc.ts"
@@ -367,10 +369,27 @@ const plantedAt =
  * (plantedAt), which the property notes on every draw, so the steered phase reaches every situation in at most as many
  * cases as there are.
  */
-export const plantedSpace: Aimed<Planted, Fault> = aimed(
-	plantedGen,
-	Arr.map(faults, (fault) => [fault, plantedAt(fault)] as const)
-)
+export const plantedSpace: Aimed<Planted, Fault> = aimed(plantedGen, {
+	"a pattern past the compile space": plantedAt("a pattern past the compile space"),
+	"a construct outside the grammar": plantedAt("a construct outside the grammar"),
+	"a malformed pattern": plantedAt("a malformed pattern"),
+	"a pattern value of another spelling's key": plantedAt(
+		"a pattern value of another spelling's key"
+	),
+	"a pattern no text matches": plantedAt("a pattern no text matches"),
+	"a column as the pattern": plantedAt("a column as the pattern"),
+	"a parameter as the pattern": plantedAt("a parameter as the pattern"),
+	"a computed pattern": plantedAt("a computed pattern"),
+	"a subject that is no text": plantedAt("a subject that is no text"),
+	"an unbounded subject in a query": plantedAt("an unbounded subject in a query"),
+	"concat in a query": plantedAt("concat in a query"),
+	"a literal past the compile space at the builder": plantedAt(
+		"a literal past the compile space at the builder"
+	),
+	"a literal outside a match guard's language": plantedAt(
+		"a literal outside a match guard's language"
+	)
+})
 
 export const vars: Readonly<Record<string, LeafBinding>> = {
 	v: textColumn,
@@ -450,21 +469,21 @@ const letterCase = (
  * letter, and over another; a dictionary of two letters; and an anchor between two letters, `a^b`, whose language holds
  * no text. The situations are read off it, so none lacks its aim.
  */
-const matchAims = [
-	["match", letterCase(["a"], ["a"])],
-	["no match", letterCase(["a"], ["b"])],
-	["dictionary of two", letterCase(["a", "b"], ["a", "b"])],
-	["the empty language", letterCase(["a^b"], ["a", "ab"])]
-] as const satisfies ReadonlyArray<readonly [MatchFeature, Gen<MatchCase>]>
+const matchAims = {
+	match: letterCase(["a"], ["a"]),
+	"no match": letterCase(["a"], ["b"]),
+	"dictionary of two": letterCase(["a", "b"], ["a", "b"]),
+	"the empty language": letterCase(["a^b"], ["a", "ab"])
+} satisfies { readonly [S in MatchFeature]?: Gen<MatchCase> }
 
 /** The matches property's situations, one per aim. */
-export const matchSituations: ReadonlyArray<MatchFeature> = Arr.map(matchAims, ([f]) => f)
+export const matchSituations: ReadonlyArray<MatchFeature> = Rec.keys(matchAims)
 
 /**
  * The matches property's space: matchCase, and a steered case whose turn aims at a pending situation drawn at it
  * (matchAims), so the steered phase reaches every situation in at most as many cases as there are.
  */
-export const matchSpace: Aimed<MatchCase, MatchFeature> = aimed(matchCase, matchAims)
+export const matchSpace: Steered<MatchCase, MatchFeature> = steeredAt(matchCase, matchAims)
 
 /** A text built to begin or to end with a drawn part, which holds it, and is the part's concatenation with the rest. */
 const builtAffix =
@@ -491,25 +510,25 @@ const emptyAgainstPart: Gen<Affix> = (source) => ({
  * which begins, ends with or holds it, and the empty text, which holds no part of a code point; the situations are read
  * off it, so none lacks its aim.
  */
-const affixAims = [
-	["prefix held", builtAffix("prefix")],
-	["suffix held", builtAffix("suffix")],
-	["prefix refused", emptyAgainstPart],
-	["suffix refused", emptyAgainstPart],
-	["containment held", builtAffix("prefix")],
-	["containment refused", emptyAgainstPart],
-	["equation held", builtAffix("prefix")],
-	["equation refused", emptyAgainstPart]
-] as const satisfies ReadonlyArray<readonly [AffixFeature, Gen<Affix>]>
+const affixAims = {
+	"prefix held": builtAffix("prefix"),
+	"suffix held": builtAffix("suffix"),
+	"prefix refused": emptyAgainstPart,
+	"suffix refused": emptyAgainstPart,
+	"containment held": builtAffix("prefix"),
+	"containment refused": emptyAgainstPart,
+	"equation held": builtAffix("prefix"),
+	"equation refused": emptyAgainstPart
+} satisfies { readonly [S in AffixFeature]?: Gen<Affix> }
 
 /** The affix property's situations, one per aim. */
-export const affixSituations: ReadonlyArray<AffixFeature> = Arr.map(affixAims, ([f]) => f)
+export const affixSituations: ReadonlyArray<AffixFeature> = Rec.keys(affixAims)
 
 /**
  * The affix property's space: affix, and a steered case whose turn aims at a pending situation drawn at it (affixAims),
  * so the steered phase reaches every situation in at most as many cases as there are.
  */
-export const affixSpace: Aimed<Affix, AffixFeature> = aimed(affix, affixAims)
+export const affixSpace: Steered<Affix, AffixFeature> = steeredAt(affix, affixAims)
 
 /** A literal pattern of `source`, and a conditional between two literals of `first` and `second`. */
 const literalSpelling = (source: string): PatternSpelling => ({
@@ -537,20 +556,20 @@ const twoPatterns: Gen<readonly [string, string]> = (source) => {
  * one pattern in both arms, and a conditional of two distinct patterns; the situations are read off it, so none lacks
  * its aim.
  */
-const spellingAims = [
-	["a literal's ARE", map(twoPatterns, ([first]) => literalSpelling(first))],
-	["a conditional of one value", map(twoPatterns, ([first]) => condSpelling(first, first))],
-	[
-		"a conditional of two values",
-		map(twoPatterns, ([first, second]) => condSpelling(first, second))
-	]
-] as const satisfies ReadonlyArray<readonly [Spelling, Gen<PatternSpelling>]>
+const spellingAims = {
+	"a literal's ARE": map(twoPatterns, ([first]) => literalSpelling(first)),
+	"a conditional of one value": map(twoPatterns, ([first]) => condSpelling(first, first)),
+	"a conditional of two values": map(twoPatterns, ([first, second]) => condSpelling(first, second))
+} satisfies { readonly [S in Spelling]?: Gen<PatternSpelling> }
 
 /** The spelling property's situations, one per aim. */
-export const spellingSituations: ReadonlyArray<Spelling> = Arr.map(spellingAims, ([f]) => f)
+export const spellingSituations: ReadonlyArray<Spelling> = Rec.keys(spellingAims)
 
 /**
  * The spelling property's space: spellingGen, and a steered case whose turn aims at a pending situation drawn at it
  * (spellingAims), so the steered phase reaches every situation in at most as many cases as there are.
  */
-export const spellingSpace: Aimed<PatternSpelling, Spelling> = aimed(spellingGen, spellingAims)
+export const spellingSpace: Steered<PatternSpelling, Spelling> = steeredAt(
+	spellingGen,
+	spellingAims
+)

@@ -9,8 +9,6 @@ import { codePoints, codePointsText } from "@bjornpagen/grizzle-text/text"
 import { defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import {
-	type Aimed,
-	aimed,
 	array,
 	constant,
 	element,
@@ -18,7 +16,9 @@ import {
 	int,
 	map,
 	shuffled,
-	weighted
+	weighted,
+	steeredAtList,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Formatter, Option, String as Str } from "effect"
 import { SourceLoc } from "#compiler/core/loc.ts"
@@ -611,7 +611,7 @@ export const byteSituations: ReadonlyArray<Reached<ByteFeature>> = Arr.map(byteA
  * The byte cases, and a steered case whose turn aims at a pending situation drawn at it (byteAims), so the steered
  * phase reaches every situation in at most as many cases as there are.
  */
-export const byteCaseSpace: Aimed<ByteCase, ByteFeature> = aimed(byteCaseGen, byteAims)
+export const byteCaseSpace: Steered<ByteCase, ByteFeature> = steeredAtList(byteCaseGen, byteAims)
 
 /**
  * The cast of S(t) into `Target`, bare or under the guard of S(t)'s byte count within `high` bytes, whose otherwise is
@@ -1300,4 +1300,4 @@ export const guardSituations: ReadonlyArray<Feature> = Arr.map(guardAims, ([f]) 
  * The guard property's space: caseGen, and a steered case whose turn aims at a pending situation drawn at it
  * (guardAims), so the steered phase reaches every situation in at most as many cases as there are.
  */
-export const guardSpace: Aimed<Case, Feature> = aimed(caseGen, guardAims)
+export const guardSpace: Steered<Case, Feature> = steeredAtList(caseGen, guardAims)

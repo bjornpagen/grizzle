@@ -1,7 +1,7 @@
 /** What the property of fact-sets.test.ts reads: its fixture, its space and its model. */
 
 import { nonEmpty } from "@bjornpagen/testing/assert"
-import { aimed, element, type Gen, option } from "@bjornpagen/testing/gen"
+import { element, type Gen, option, steeredAtList } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
@@ -411,7 +411,7 @@ const seconds: ReadonlyArray<Option.Option<number>> = [
  * A write's cases, each aimed at its situation: a case of the situation's artifact and write, its values drawn among
  * the pairs that reach it, so every situation is a witness's first draw and its values are any of the ones it holds.
  */
-export const sketchSpace = aimed(
+export const sketchSpace = steeredAtList(
 	sketchGen,
 	Arr.map(features, (feature) => {
 		const reaching = Arr.flatMap(artifacts, (artifact) =>
@@ -587,7 +587,7 @@ export const readFeatureOf = (s: ReadSketch): ReadFeature =>
  * A read's cases, each aimed at its situation: a case of the situation's lowering and read, its values drawn among the
  * pairs that reach it, so every situation is a witness's first draw and its values are any of the ones it holds.
  */
-export const readSketchSpace = aimed(
+export const readSketchSpace = steeredAtList(
 	readSketchGen,
 	Arr.map(readFeatures, (feature) => {
 		const reaching = Arr.flatMap(lowerings, (lowering) =>

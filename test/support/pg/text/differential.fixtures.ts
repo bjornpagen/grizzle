@@ -6,7 +6,6 @@ import { parsePattern } from "@bjornpagen/grizzle-text/regex/parse"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import {
-	aimed,
 	array,
 	boolean,
 	constant,
@@ -15,7 +14,8 @@ import {
 	int,
 	oneOf,
 	uniqueKeys,
-	weighted
+	weighted,
+	steeredAt
 } from "@bjornpagen/testing/gen"
 import { type Case, type Kill, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Record as Rec, String as Str } from "effect"
@@ -239,10 +239,13 @@ const shapeOf: { readonly [K in EdgeLimit]: Gen<Growth> } = {
 }
 
 /** Each limit, with the shape a case whose turn aims at it draws (aimed). */
-const edgeAims: ReadonlyArray<readonly [EdgeFeature, Gen<Growth>]> = Arr.map(
-	edgeLimits,
-	(kind) => [kind, shapeOf[kind]] as const
-)
+const edgeAims = {
+	depth: shapeOf["depth"],
+	arcs: shapeOf["arcs"],
+	matchStates: shapeOf["matchStates"],
+	matchCells: shapeOf["matchCells"],
+	anchors: shapeOf["anchors"]
+} satisfies { readonly [S in EdgeFeature]?: Gen<Growth> }
 
 /** A drawn shape, each limit's among them. */
 const growthGen: Gen<Growth> = weighted<Growth>([
@@ -468,7 +471,7 @@ export const compileWithin = (db: CaseSession, are: string) =>
 	db.query("SELECT 'x' COLLATE pg_catalog.pg_c_utf8 ~ $1::text", [are])
 
 /** The at-limit search's space: a growth along a drawn shape, aimed at each limit's edge. */
-export const growthSpace = aimed(growthGen, edgeAims)
+export const growthSpace = steeredAt(growthGen, edgeAims)
 
 /** How an at-limit case prints: its pattern at the first count, cut to 160 characters. */
 export const showGrowth = (growth: Growth): string =>

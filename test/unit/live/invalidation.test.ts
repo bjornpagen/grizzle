@@ -17,7 +17,6 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
 import { checkedSlot, heardInvalidation } from "#adapter/live/listen.ts"
@@ -27,7 +26,6 @@ import {
 	type Listener,
 	listeners,
 	modelLost,
-	invalidationSituations,
 	position,
 	stepsSpace
 } from "#test/unit/live/invalidation.fixtures.ts"
@@ -43,7 +41,6 @@ import {
 export const aLiveSourcesInvalidationEndsExactlyTheSourcesStandingOnASlotMadeBeforeItWheneverItIsHeardAndNoSourceOfASlotMadeSince =
 	property.explore(stepsSpace, {
 		needs: {},
-		situations: invalidationSituations satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, c: Case<Feature>) => (steps) =>
 			Effect.sync(() => {
 				const world: {
@@ -164,7 +161,7 @@ export const aLiveSourcesInvalidationEndsExactlyTheSourcesStandingOnASlotMadeBef
 			kind: "specification",
 			name: "the model's record of which slot was made when"
 		},
-		budget: { floor: 100, steered: invalidationSituations.length },
+		budget: { floor: 100 },
 		kept: [],
 		kills: [
 			{

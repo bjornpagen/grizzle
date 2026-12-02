@@ -1,7 +1,6 @@
 /** What the properties of theory.test.ts read: its spaces, models and helpers. */
 
 import { defined } from "@bjornpagen/testing/assert"
-import type { Reached } from "@bjornpagen/testing/features"
 import {
 	type Aimed,
 	aimed,
@@ -591,17 +590,6 @@ const pairingGen: Gen<PairingCase> = (source) => {
 	return [a, ...source.draw(pairedGen(a))] as const
 }
 
-/** The situations the field compatibility property requires. */
-export const pairingSituations = [
-	"one carrier",
-	"another carrier",
-	"a twin",
-	"another typmod or refinement",
-	"another roster",
-	"a domain over it or its base",
-	"drawn apart"
-] as const satisfies ReadonlyArray<Reached<ClassFeature>>
-
 /** A numeric containing side, named its own. */
 const numericSide: Gen<DeclaredSketch> = map(numericGen, (desc) =>
 	sided({ desc, rosters: {} }, "a")
@@ -661,31 +649,18 @@ const pairingAim = (feature: ClassFeature): Gen<PairingCase> => {
 /**
  * The field compatibility property's space: pairingGen, and a steered case aimed at a pending situation drawn at it.
  */
-export const pairingSpace: Aimed<PairingCase, ClassFeature> = aimed(
-	pairingGen,
-	Arr.map(pairingSituations, (feature) => [feature, pairingAim(feature)] as const)
-)
+export const pairingSpace: Aimed<PairingCase, ClassFeature> = aimed(pairingGen, {
+	"one carrier": pairingAim("one carrier"),
+	"another carrier": pairingAim("another carrier"),
+	"a twin": pairingAim("a twin"),
+	"another typmod or refinement": pairingAim("another typmod or refinement"),
+	"another roster": pairingAim("another roster"),
+	"a domain over it or its base": pairingAim("a domain over it or its base"),
+	"drawn apart": pairingAim("drawn apart")
+})
 
 /** What a case of Work's facts reaches: each law it violates, none, or several at once. */
 export type FactsFeature = LawName | "lawful" | "several at once"
-
-/** The situations the violation queries property requires. */
-export const factsSituations = [
-	"Account's key",
-	"Task's key",
-	"AutomaticTask's key",
-	"ManualTask's key",
-	"TaskNote's key",
-	"a task's account",
-	"a note's task",
-	"the Automatic arm",
-	"the Manual arm",
-	"Automatic's reverse",
-	"Manual's reverse",
-	"Cents",
-	"lawful",
-	"several at once"
-] as const satisfies ReadonlyArray<Reached<FactsFeature>>
 
 /** Work's facts: none of any relation but those `stated` gives. */
 const factsWith = (stated: Facts): Facts => ({
@@ -785,10 +760,22 @@ const factsAim = (feature: FactsFeature): Gen<Facts> => {
 }
 
 /** The violation queries property's space: factsGen, and a steered case aimed at a pending situation drawn at it. */
-export const factsSpace: Aimed<Facts, FactsFeature> = aimed(
-	factsGen,
-	Arr.map(factsSituations, (feature) => [feature, factsAim(feature)] as const)
-)
+export const factsSpace: Aimed<Facts, FactsFeature> = aimed(factsGen, {
+	"Account's key": factsAim("Account's key"),
+	"Task's key": factsAim("Task's key"),
+	"AutomaticTask's key": factsAim("AutomaticTask's key"),
+	"ManualTask's key": factsAim("ManualTask's key"),
+	"TaskNote's key": factsAim("TaskNote's key"),
+	"a task's account": factsAim("a task's account"),
+	"a note's task": factsAim("a note's task"),
+	"the Automatic arm": factsAim("the Automatic arm"),
+	"the Manual arm": factsAim("the Manual arm"),
+	"Automatic's reverse": factsAim("Automatic's reverse"),
+	"Manual's reverse": factsAim("Manual's reverse"),
+	Cents: factsAim("Cents"),
+	lawful: factsAim("lawful"),
+	"several at once": factsAim("several at once")
+})
 
 /**
  * A schema of every kind of evidence: Item, keyed by its id and by its name, holding a closed id contained in the
@@ -825,15 +812,6 @@ const everyEvidence: SchemaDesc = {
 	bases: []
 }
 
-/** The situations the evidence property requires. */
-export const evidenceSituations = [
-	"a candidate key",
-	"a primary key alone",
-	"a check",
-	"a containment into a closed relation",
-	"a committed-snapshot containment"
-] as const satisfies ReadonlyArray<Reached<EvidenceFeature>>
-
 /** A schema that reaches `feature` on every draw: everyEvidence, which holds each. */
 const evidenceAim = (feature: EvidenceFeature): Gen<SchemaDesc> => {
 	switch (feature) {
@@ -847,10 +825,13 @@ const evidenceAim = (feature: EvidenceFeature): Gen<SchemaDesc> => {
 }
 
 /** The evidence property's space: evidenceSchemaGen, and a steered case aimed at a pending situation drawn at it. */
-export const evidenceSpace: Aimed<SchemaDesc, EvidenceFeature> = aimed(
-	evidenceSchemaGen,
-	Arr.map(evidenceSituations, (feature) => [feature, evidenceAim(feature)] as const)
-)
+export const evidenceSpace: Aimed<SchemaDesc, EvidenceFeature> = aimed(evidenceSchemaGen, {
+	"a candidate key": evidenceAim("a candidate key"),
+	"a primary key alone": evidenceAim("a primary key alone"),
+	"a check": evidenceAim("a check"),
+	"a containment into a closed relation": evidenceAim("a containment into a closed relation"),
+	"a committed-snapshot containment": evidenceAim("a committed-snapshot containment")
+})
 
 /** A schema the differential oracle draws, and a subset of its containments named immediate. */
 export type NamedCase = readonly [SchemaDesc, ReadonlyArray<LawId>]
@@ -870,11 +851,6 @@ const namedGen: Gen<NamedCase> = (source) => {
 /** What a case of named containments reaches. */
 export type NamedFeature = "none named" | "some named"
 
-/** The situations the law specialization property requires. */
-export const namedSituations = ["none named", "some named"] as const satisfies ReadonlyArray<
-	Reached<NamedFeature>
->
-
 /** everyEvidence's containment laws: one into a closed relation, one not. */
 const everyEvidenceContained = containedLawsOf(everyEvidence)
 
@@ -892,10 +868,10 @@ const namedAim = (feature: NamedFeature): Gen<NamedCase> => {
 }
 
 /** The law specialization property's space: namedGen, and a steered case aimed at a pending situation drawn at it. */
-export const namedSpace: Aimed<NamedCase, NamedFeature> = aimed(
-	namedGen,
-	Arr.map(namedSituations, (feature) => [feature, namedAim(feature)] as const)
-)
+export const namedSpace: Aimed<NamedCase, NamedFeature> = aimed(namedGen, {
+	"none named": namedAim("none named"),
+	"some named": namedAim("some named")
+})
 
 /** A case of the law identity property: Work's statements in an order, the extras added, and where each goes. */
 export type IdentityCase = readonly [
@@ -924,13 +900,6 @@ export type IdentityFeature =
 	| "an unrelated statement"
 	| "a law's statement index moved"
 
-/** The situations the law identity property requires. */
-export const identitySituations = [
-	"reordered",
-	"an unrelated statement",
-	"a law's statement index moved"
-] as const satisfies ReadonlyArray<Reached<IdentityFeature>>
-
 /** Work's statements in their own order. */
 const inOrder: ReadonlyArray<number> = [...W.WorkDesc.statements.keys()]
 
@@ -955,7 +924,8 @@ const identityAim = (feature: IdentityFeature): Gen<IdentityCase> => {
 }
 
 /** The law identity property's space: identityGen, and a steered case aimed at a pending situation drawn at it. */
-export const identitySpace: Aimed<IdentityCase, IdentityFeature> = aimed(
-	identityGen,
-	Arr.map(identitySituations, (feature) => [feature, identityAim(feature)] as const)
-)
+export const identitySpace: Aimed<IdentityCase, IdentityFeature> = aimed(identityGen, {
+	reordered: identityAim("reordered"),
+	"an unrelated statement": identityAim("an unrelated statement"),
+	"a law's statement index moved": identityAim("a law's statement index moved")
+})

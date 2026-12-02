@@ -40,15 +40,9 @@
  * renames and drops declared by identity, and a renamed login kept in place, each reached by the program aimed at it.
  */
 
-import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
-import {
-	type Feature,
-	history,
-	historyFeatures,
-	historySpace
-} from "#test/pg/migrate/histories.fixtures.ts"
+import { type Feature, history, historySpace } from "#test/pg/migrate/histories.fixtures.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /**
@@ -59,7 +53,6 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 export const renameHistoriesOnPostgreSQLEveryStepOfARenameHistoryMigratesToAFreshInstallsCatalogItsWorldsIncludedEveryLoginAndRoleKeepsItsPostgreSQLRoleAndTheRowsFollowTheModelsIdentityMap =
 	property.explore(historySpace, {
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
-		situations: historyFeatures satisfies ReadonlyArray<Reached<Feature>>,
 		check:
 			({ substrate }, c: Case<Feature>) =>
 			(steps) =>
@@ -74,7 +67,7 @@ export const renameHistoriesOnPostgreSQLEveryStepOfARenameHistoryMigratesToAFres
 		},
 		/** Every situation is aimed at by the program that reaches it (histories.fixtures.ts historyAims), so its steered
 		 * phase is one case per situation, derived, where its measured cap was 24. */
-		budget: { floor: 1, steered: historyFeatures.length },
+		budget: { floor: 1 },
 		kept: [],
 		kills: [
 			{

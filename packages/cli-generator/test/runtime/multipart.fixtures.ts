@@ -6,7 +6,6 @@
  */
 
 import {
-	aimed,
 	array,
 	boolean,
 	constant,
@@ -15,7 +14,9 @@ import {
 	int,
 	map,
 	option,
-	weighted
+	weighted,
+	steeredAt,
+	type Space
 } from "@bjornpagen/testing/gen"
 import { regex } from "arkregex"
 import {
@@ -785,104 +786,92 @@ export const formDataFeatures = (form: FormDataCase): ReadonlyArray<FormDataFeat
  * A form aimed at what plain draws reach rarely: a base64 file in uneven chunks, a chosen part with a header line sent
  * and one refused, and a positional part with no item rule past its positions.
  */
-export const formDataSpace = aimed<FormDataCase, FormDataFeature>(formDataDrawn, [
-	[
-		"base64 across chunks",
-		(source) => ({
-			parts: [
-				[
-					"file",
-					{
-						kind: "declared",
-						contentType: "application/octet-stream",
-						base64: true,
-						values: [
-							{
-								kind: "file",
-								filename: "doc.bin",
-								chunks: array(
-									map(array(int(0, 255), { min: 1, max: 4 }), (bytes) => Uint8Array.from(bytes)),
-									{ min: 2, max: 4 }
-								)(source)
-							}
-						]
-					}
-				]
-			],
-			required: true,
-			fault: "none"
-		})
-	],
-	[
-		"chosen part with header lines",
-		(source) => ({
-			parts: [
-				[
-					"photo",
-					{
-						kind: "chosen",
-						contentType: Option.some("image/png"),
-						headers: [
-							{
-								name: "X-Trace",
-								value: element(["trace-1", "a b", "0"])(source),
-								explode: false,
-								required: false
-							}
-						],
-						values: [{ kind: "text", value: "x" }]
-					}
-				]
-			],
-			required: true,
-			fault: "none"
-		})
-	],
-	[
-		"header line refused",
-		(source) => ({
-			parts: [
-				[
-					"photo",
-					{
-						kind: "chosen",
-						contentType: Option.some("image/png"),
-						headers: [
-							{
-								name: "X-Trace",
-								value: element(["a\r\nb", "a\nb", "\u0000"])(source),
-								explode: false,
-								required: false
-							}
-						],
-						values: [{ kind: "text", value: "x" }]
-					}
-				]
-			],
-			required: true,
-			fault: "none"
-		})
-	],
-	[
-		"file beyond the positions refused",
-		(source) => ({
-			parts: [
-				[
-					"pages",
-					{
-						kind: "positional",
-						flag: "pages",
-						item: Option.none(),
-						positions: ["application/json"],
-						files: array(fileValue, { min: 2, max: 3 })(source)
-					}
-				]
-			],
-			required: true,
-			fault: "none"
-		})
-	]
-])
+export const formDataSpace = steeredAt(formDataDrawn, {
+	"base64 across chunks": (source) => ({
+		parts: [
+			[
+				"file",
+				{
+					kind: "declared",
+					contentType: "application/octet-stream",
+					base64: true,
+					values: [
+						{
+							kind: "file",
+							filename: "doc.bin",
+							chunks: array(
+								map(array(int(0, 255), { min: 1, max: 4 }), (bytes) => Uint8Array.from(bytes)),
+								{ min: 2, max: 4 }
+							)(source)
+						}
+					]
+				}
+			]
+		],
+		required: true,
+		fault: "none"
+	}),
+	"chosen part with header lines": (source) => ({
+		parts: [
+			[
+				"photo",
+				{
+					kind: "chosen",
+					contentType: Option.some("image/png"),
+					headers: [
+						{
+							name: "X-Trace",
+							value: element(["trace-1", "a b", "0"])(source),
+							explode: false,
+							required: false
+						}
+					],
+					values: [{ kind: "text", value: "x" }]
+				}
+			]
+		],
+		required: true,
+		fault: "none"
+	}),
+	"header line refused": (source) => ({
+		parts: [
+			[
+				"photo",
+				{
+					kind: "chosen",
+					contentType: Option.some("image/png"),
+					headers: [
+						{
+							name: "X-Trace",
+							value: element(["a\r\nb", "a\nb", "\u0000"])(source),
+							explode: false,
+							required: false
+						}
+					],
+					values: [{ kind: "text", value: "x" }]
+				}
+			]
+		],
+		required: true,
+		fault: "none"
+	}),
+	"file beyond the positions refused": (source) => ({
+		parts: [
+			[
+				"pages",
+				{
+					kind: "positional",
+					flag: "pages",
+					item: Option.none(),
+					positions: ["application/json"],
+					files: array(fileValue, { min: 2, max: 3 })(source)
+				}
+			]
+		],
+		required: true,
+		fault: "none"
+	})
+} satisfies { readonly [S in FormDataFeature]?: Space<FormDataCase> })
 
 /** A positional multipart/mixed body as drawn: its parts' bytes, position and item rules, bounds and presence. */
 export type MixedCase = Readonly<{
@@ -1018,17 +1007,14 @@ export const mixedFeatures = (mixed: MixedCase): ReadonlyArray<MixedFeature> => 
  * A positional body, aimed at a required body of no parts, which a plain draw reaches rarely: no bodies, the body
  * required, and no minParts above none.
  */
-export const mixedSpace = aimed<MixedCase, MixedFeature>(mixedDrawn, [
-	[
-		"required with no part",
-		(source) => ({
-			...mixedDrawn(source),
-			bodies: [],
-			minParts: Option.none(),
-			required: true
-		})
-	]
-])
+export const mixedSpace = steeredAt(mixedDrawn, {
+	"required with no part": (source) => ({
+		...mixedDrawn(source),
+		bodies: [],
+		minParts: Option.none(),
+		required: true
+	})
+} satisfies { readonly [S in MixedFeature]?: Space<MixedCase> })
 
 /** What a part's schema asks of it: text, a three-letter code, a whole number, one of two words, a list of texts, a non-empty file, a JSON record, one positional file. */
 export type PartKind = "text" | "code" | "count" | "choice" | "tags" | "file" | "meta" | "pages"
@@ -1554,23 +1540,20 @@ export const assertFeatures = (form: AssertCase): ReadonlyArray<AssertFeature> =
 }
 
 /** A form assertion, aimed at a repeated part of several valid items, which a plain draw reaches rarely. */
-export const assertSpace = aimed<AssertCase, AssertFeature>(assertDrawn, [
-	[
-		"repeated part asserted whole",
-		(source) => ({
-			parts: [
-				{
-					kind: "tags",
-					name: "tags",
-					optional: boolean(source),
-					values: array(
-						map(text, (value): LeafValue => ({ kind: "text", value })),
-						{ min: 2, max: 3 }
-					)(source)
-				}
-			],
-			required: boolean(source),
-			choices: []
-		})
-	]
-])
+export const assertSpace = steeredAt(assertDrawn, {
+	"repeated part asserted whole": (source) => ({
+		parts: [
+			{
+				kind: "tags",
+				name: "tags",
+				optional: boolean(source),
+				values: array(
+					map(text, (value): LeafValue => ({ kind: "text", value })),
+					{ min: 2, max: 3 }
+				)(source)
+			}
+		],
+		required: boolean(source),
+		choices: []
+	})
+} satisfies { readonly [S in AssertFeature]?: Space<AssertCase> })

@@ -12,7 +12,7 @@
  * revocation refused by usage recorded first.
  */
 
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAtList } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { commonRequired, raceSuite } from "#test/schedules/platform/support.ts"
 
@@ -24,7 +24,7 @@ import {
 
 export const revocationRacingUsageEveryRaceIsExplainedByTheBillingModelAndConverges = raceSuite(
 	{
-		sketch: aimed(revokeSketchGen, revocationAims),
+		sketch: steeredAtList(revokeSketchGen, revocationAims),
 		resolve: resolveRevoke,
 		required: [
 			...commonRequired,

@@ -15,7 +15,7 @@
  */
 
 import { type Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import {
 	caseGen,
@@ -40,10 +40,10 @@ import {
  */
 export const normalizationOverAKeyGenerationComparesTheFilledKeyAndKeepsTheMeaningOfWhatItPasses =
 	property.explore(
-		aimed(caseGen, [
-			["refused at a key its reads tell apart", collidingGen],
-			["a fact a stratum both deletes and adds, netted", nettingGen]
-		]),
+		steeredAt(caseGen, {
+			"refused at a key its reads tell apart": collidingGen,
+			"a fact a stratum both deletes and adds, netted": nettingGen
+		}),
 		{
 			needs: {},
 			situations: [
@@ -88,7 +88,9 @@ export const normalizationOverAKeyGenerationComparesTheFilledKeyAndKeepsTheMeani
  */
 export const aNestedInsertOverAKeyGenerationKeysEachOwnerAndItsMembersByTheFilledKey =
 	property.explore(
-		aimed(nestedCaseGen, [["two owners at one key their reads tell apart", nestedCollidingGen]]),
+		steeredAt(nestedCaseGen, {
+			"two owners at one key their reads tell apart": nestedCollidingGen
+		}),
 		{
 			needs: {},
 			situations: [
@@ -118,7 +120,9 @@ export const aNestedInsertOverAKeyGenerationKeysEachOwnerAndItsMembersByTheFille
  * stratum meet at a filled key, by the tree's primary key, and else every node holds its root's k and its own d.
  */
 export const aNestedTreeOverAKeyGenerationGeneratesEachNodesKeyFromItsOwnReads = property.explore(
-	aimed(treeCaseGen, [["two trees at one filled key their reads tell apart", treeCollidingGen]]),
+	steeredAt(treeCaseGen, {
+		"two trees at one filled key their reads tell apart": treeCollidingGen
+	}),
 	{
 		needs: {},
 		situations: [

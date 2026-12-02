@@ -1,6 +1,6 @@
 import { assert, deepEquals, unorderedEqual } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Record as Rec } from "effect"
 import type { ApplyOutcome } from "#adapter/types/db.ts"
@@ -35,14 +35,14 @@ import { fullWorld } from "#test/support/worlds.ts"
  * Its search budget: its floor as the toolchain's cutover set it; its steered phase one case per situation, derived,
  * every situation aimed at by the writes that reach it (counted-set.fixtures.ts aims), where its measured cap was 16.
  */
-const countedSetBudget = { floor: 1, steered: aims.length } as const
+const countedSetBudget = { floor: 1, steered: Rec.size(aims) } as const
 
 /**
  * A counted set keyed by three fields and a name stores each owner's count and folds of exactly the model's members after every insert, delete, move and refill.
 
  */
 export const aCountedSetKeyedByThreeFieldsAndANameStoresEachOwnersCountAndFoldsOfExactlyTheModelsMembersAfterEveryInsertDeleteMoveAndRefill =
-	property.explore(aimed(caseGen, aims), {
+	property.explore(steeredAt(caseGen, aims), {
 		needs: { counted: Substrate.fresh(countedSetTemplate) },
 		situations: situations satisfies ReadonlyArray<Reached<Situation>>,
 		check:

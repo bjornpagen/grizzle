@@ -15,7 +15,6 @@ import {
 	analyzedSoundly,
 	baseOf,
 	type ClosedFeature,
-	closedSituations,
 	closedSpace,
 	closedUnder,
 	columnName,
@@ -29,19 +28,16 @@ import {
 	joinDeps,
 	joinFacts,
 	type JoinFeature,
-	joinSituations,
 	joinSpace,
 	joinRegion,
 	joinSchema,
 	type LateralFeature,
-	lateralSituations,
 	lateralSpace,
 	matchDeps,
 	minimalKeysOf,
 	onlyProof,
 	projected,
 	type ProjectionFeature,
-	projectionSituations,
 	projectionSpace,
 	schemaOf,
 	statedKeys,
@@ -57,20 +53,13 @@ import {
  * steered phase reaches every situation the floor left in at most as many cases as there are situations.
  *
  * @limitKind derived
- * @owner test/unit/analysis/logical/gaps.test.ts, this property's search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 75, a quarter of 300, what its suite stated before it became a property
- *   (test/unit/analysis/logical/gaps.test.ts:316 at 8cad5bce, its runs and its coverage's cases); steered, one case per
- *   situation: each steered case reaches the situation its turn aims at by construction (gaps.fixtures.ts closedAim, a
- *   case for every situation), and the runner's turns aim a window's cases at distinct pending situations (the
- *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ *   (test/unit/analysis/logical/gaps.test.ts:316 at 8cad5bce, its runs and its coverage's cases)
  */
 export const aClosedRelationsColumnsOfIdenticalValuesAreOneClassOfOneTypeAColumnOfDistinctValuesIsAKeyAndEveryClaimHoldsOnTheFacts =
 	property.explore(closedSpace, {
 		needs: {},
-		budget: { floor: 75, steered: closedSituations.length },
-		situations: closedSituations,
+		budget: { floor: 75 },
 		check: (_, c: Case<ClosedFeature>) => (cs) =>
 			Effect.sync(() => {
 				/** Each column's values: its own, or those of the column it copies. */
@@ -164,20 +153,13 @@ export const aClosedRelationsColumnsOfIdenticalValuesAreOneClassOfOneTypeAColumn
  * steered phase reaches every situation the floor left in at most as many cases as there are situations.
  *
  * @limitKind derived
- * @owner test/unit/analysis/logical/gaps.test.ts, this property's search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 75, a quarter of 300, what its suite stated before it became a property
- *   (test/unit/analysis/logical/gaps.test.ts:469 at 8cad5bce, its runs and its coverage's cases); steered, one case per
- *   situation: each steered case reaches the situation its turn aims at by construction (gaps.fixtures.ts lateralAim, a
- *   case for every situation), and the runner's turns aim a window's cases at distinct pending situations (the
- *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ *   (test/unit/analysis/logical/gaps.test.ts:469 at 8cad5bce, its runs and its coverage's cases)
  */
 export const aLateralSourcesColumnFixedToARegionColumnEqualsThatColumnsVariableBothWaysTheRegionsKeysExactlyItsMinimalKeysEveryClaimHoldingOnTheFacts =
 	property.explore(lateralSpace, {
 		needs: {},
-		budget: { floor: 75, steered: lateralSituations.length },
-		situations: lateralSituations,
+		budget: { floor: 75 },
 		check: (_2, c: Case<LateralFeature>) => (lc) =>
 			Effect.sync(() => {
 				c.note(lc.target)
@@ -323,20 +305,13 @@ export const aLateralSourcesColumnFixedToARegionColumnEqualsThatColumnsVariableB
  * steered phase reaches every situation the floor left in at most as many cases as there are situations.
  *
  * @limitKind derived
- * @owner test/unit/analysis/logical/gaps.test.ts, this property's search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 75, a quarter of 300, what its suite stated before it became a property
- *   (test/unit/analysis/logical/gaps.test.ts:742 at 8cad5bce, its runs and its coverage's cases); steered, one case per
- *   situation: each steered case reaches the situation its turn aims at by construction (gaps.fixtures.ts joinAim, a
- *   case for every situation), and the runner's turns aim a window's cases at distinct pending situations (the
- *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ *   (test/unit/analysis/logical/gaps.test.ts:742 at 8cad5bce, its runs and its coverage's cases)
  */
 export const keysOfJoinedRelationsAreOneProofOverIndependentFactorsWhoseChoicesAreExactlyTheJoinsMinimalKeysEachHoldingOnTheFacts =
 	property.explore(joinSpace, {
 		needs: {},
-		budget: { floor: 75, steered: joinSituations.length },
-		situations: joinSituations,
+		budget: { floor: 75 },
 		check: (_, c: Case<JoinFeature>) => (j) =>
 			Effect.sync(() => {
 				const b = new DagBuilder(makeIdSupply())
@@ -388,21 +363,13 @@ export const keysOfJoinedRelationsAreOneProofOverIndependentFactorsWhoseChoicesA
  * steered phase reaches every situation the floor left in at most as many cases as there are situations.
  *
  * @limitKind derived
- * @owner test/unit/analysis/logical/gaps.test.ts, this property's search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 75, a quarter of 300, what its suite stated before it became a property
- *   (test/unit/analysis/logical/gaps.test.ts:810 at 8cad5bce, its runs and its coverage's cases); steered, one case per
- *   situation: each steered case reaches the situation its turn aims at by construction (gaps.fixtures.ts
- *   projectionAim, a case for every situation), and the runner's turns aim a window's cases at distinct pending
- *   situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are
- *   situations
+ *   (test/unit/analysis/logical/gaps.test.ts:810 at 8cad5bce, its runs and its coverage's cases)
  */
 export const projectionsOfAJoinDetermineExactlyWhatTheJoinDeterminesAmongTheirColumnsADependencyThroughADroppedColumnIncluded =
 	property.explore(projectionSpace, {
 		needs: {},
-		budget: { floor: 75, steered: projectionSituations.length },
-		situations: projectionSituations,
+		budget: { floor: 75 },
 		check: (_, c: Case<ProjectionFeature>) => (j) =>
 			Effect.sync(() => {
 				const b = new DagBuilder(makeIdSupply())

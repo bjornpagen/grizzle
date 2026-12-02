@@ -1,7 +1,6 @@
 /** What the properties of admission.test.ts read: its spaces, models and helpers. */
 
-import type { Reached } from "@bjornpagen/testing/features"
-import { aimed, codePoint, element, type Gen, oneOf, string } from "@bjornpagen/testing/gen"
+import { codePoint, element, type Gen, oneOf, string, steeredAt } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, String as Str } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 
@@ -179,31 +178,28 @@ export type Feature =
  * listed's colliding first stratum, after guarded's none and in scanned, and each staged write's code inside Code after
  * a colliding first stratum and after one that collides with nothing, and scanned's.
  */
-export const caseSpace = aimed(caseGen, [
-	[
-		"a scalar parameter read only by a statement after one that fails",
-		caseAt("picked", "colliding", outsideGen)
-	],
-	[
-		"a relation parameter's field read only by a statement after one that fails",
-		caseAt("listed", "colliding", outsideGen)
-	],
-	[
-		"a scalar parameter read only by a statement the runtime leaves out, no statement sent for the write's facts",
-		caseAt("guarded", "none", outsideGen)
-	],
-	[
-		"a scalar parameter of a ChangeSet of reads alone that no statement reads",
-		scannedAt(outsideGen)
-	],
-	["picked refused by the first stratum's key", caseAt("picked", "colliding", insideGen)],
-	["picked accepted", caseAt("picked", "fresh", insideGen)],
-	["listed refused by the first stratum's key", caseAt("listed", "colliding", insideGen)],
-	["listed accepted", caseAt("listed", "fresh", insideGen)],
-	["guarded refused by the first stratum's key", caseAt("guarded", "colliding", insideGen)],
-	["guarded accepted", caseAt("guarded", "fresh", insideGen)],
-	["scanned answered", scannedAt(insideGen)]
-] satisfies ReadonlyArray<readonly [Reached<Feature>, Gen<Case>]>)
+export const caseSpace = steeredAt(caseGen, {
+	"a scalar parameter read only by a statement after one that fails": caseAt(
+		"picked",
+		"colliding",
+		outsideGen
+	),
+	"a relation parameter's field read only by a statement after one that fails": caseAt(
+		"listed",
+		"colliding",
+		outsideGen
+	),
+	"a scalar parameter read only by a statement the runtime leaves out, no statement sent for the write's facts":
+		caseAt("guarded", "none", outsideGen),
+	"a scalar parameter of a ChangeSet of reads alone that no statement reads": scannedAt(outsideGen),
+	"picked refused by the first stratum's key": caseAt("picked", "colliding", insideGen),
+	"picked accepted": caseAt("picked", "fresh", insideGen),
+	"listed refused by the first stratum's key": caseAt("listed", "colliding", insideGen),
+	"listed accepted": caseAt("listed", "fresh", insideGen),
+	"guarded refused by the first stratum's key": caseAt("guarded", "colliding", insideGen),
+	"guarded accepted": caseAt("guarded", "fresh", insideGen),
+	"scanned answered": scannedAt(insideGen)
+})
 
 /** How the module's fixture is installed: its label and the programs its login's workload holds. */
 export const admitInstall = Object.freeze({

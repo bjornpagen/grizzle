@@ -18,7 +18,10 @@ import {
 	oneOf,
 	option,
 	string,
-	weighted
+	weighted,
+	steeredAt,
+	type Steered,
+	steeredAtList
 } from "@bjornpagen/testing/gen"
 import type { ScratchDir } from "@bjornpagen/testing/resources"
 import {
@@ -602,58 +605,48 @@ const splitEcho = (of: Recorded, s: Parameters<Gen<Piece>>[0]): Piece => ({
 const afterFirstByte = (length: number): number => Math.ceil(1000 / length)
 
 /** Scenes, aimed at each pending situation by one built to reach it. */
-export const aimedScenes: Aimed<Scene, SceneFeature> = aimed(scenes, [
-	[
-		"forms that overlap",
-		sceneWith("overlapping", partsGen, false, (_first, _second, parts, s) => [
-			s.draw(plainGen),
-			joinedOf(parts)
-		])
-	],
-	[
-		"a value beginning a longer one",
-		sceneWith("nested", partsGen, false, (_first, _second, parts, s) => [
-			joinedOf(parts),
-			s.draw(plainGen)
-		])
-	],
-	[
-		"echoes that touch",
-		sceneWith("apart", partsGen, false, (first, second) => [whole(first), whole(second)])
-	],
-	[
-		"an empty value recorded",
-		sceneWith("apart", partsGen, true, (_first, second, _parts, s) => [
-			s.draw(plainGen),
-			whole(second)
-		])
-	],
-	[
-		"an echo split by a stripped character",
-		sceneWith("apart", partsGen, false, (first, _second, _parts, s) => [splitEcho(first, s)])
-	],
-	[
-		"a value holding a stripped character",
-		sceneWith("apart", holdingParts, false, (first) => [whole(first)])
-	],
-	[
-		"a split echo after a whole one",
-		sceneWith("apart", partsGen, false, (first, _second, _parts, s) => [
-			whole(first),
-			splitEcho(first, s)
-		])
-	],
-	[
-		"a cut inside a character",
-		map(
-			sceneWith("apart", partsGen, false, (first) => [
-				{ kind: "plain", text: "\u202E" },
-				whole(first)
-			]),
-			(scene): Scene => ({ ...scene, cuts: [afterFirstByte(encoder.encode(textOf(scene)).length)] })
-		)
-	]
-])
+export const aimedScenes: Steered<Scene, SceneFeature> = steeredAt(scenes, {
+	"forms that overlap": sceneWith("overlapping", partsGen, false, (_first, _second, parts, s) => [
+		s.draw(plainGen),
+		joinedOf(parts)
+	]),
+	"a value beginning a longer one": sceneWith(
+		"nested",
+		partsGen,
+		false,
+		(_first, _second, parts, s) => [joinedOf(parts), s.draw(plainGen)]
+	),
+	"echoes that touch": sceneWith("apart", partsGen, false, (first, second) => [
+		whole(first),
+		whole(second)
+	]),
+	"an empty value recorded": sceneWith("apart", partsGen, true, (_first, second, _parts, s) => [
+		s.draw(plainGen),
+		whole(second)
+	]),
+	"an echo split by a stripped character": sceneWith(
+		"apart",
+		partsGen,
+		false,
+		(first, _second, _parts, s) => [splitEcho(first, s)]
+	),
+	"a value holding a stripped character": sceneWith("apart", holdingParts, false, (first) => [
+		whole(first)
+	]),
+	"a split echo after a whole one": sceneWith(
+		"apart",
+		partsGen,
+		false,
+		(first, _second, _parts, s) => [whole(first), splitEcho(first, s)]
+	),
+	"a cut inside a character": map(
+		sceneWith("apart", partsGen, false, (first) => [
+			{ kind: "plain", text: "\u202E" },
+			whole(first)
+		]),
+		(scene): Scene => ({ ...scene, cuts: [afterFirstByte(encoder.encode(textOf(scene)).length)] })
+	)
+})
 
 /** A body made of one unit repeated, and the size of the chunks it is read in, in bytes. */
 export type Body = Readonly<{ unit: string; times: number; chunk: number }>
@@ -740,21 +733,20 @@ export const BODY_SITUATIONS: ReadonlyArray<BodyFeature> = [
 ]
 
 /** Bodies, aimed at each pending situation by one built to reach it. */
-export const aimedBodies: Aimed<Body, BodyFeature> = aimed(bodies, [
-	[
-		"a body read in one chunk",
-		map(bodies, (body) => ({ ...body, times: 1, chunk: LARGEST_CHUNK }))
-	],
-	["a body read in many chunks", map(bodies, (body) => ({ ...body, times: 200, chunk: 7 }))],
-	[
-		"a character cut between chunks",
-		map(bodies, (body) => ({ unit: "é", times: body.times + 1, chunk: 1 }))
-	],
-	[
-		"a body of 100,000 characters or more",
-		map(bodies, (body) => ({ ...body, unit: "y", times: LONG }))
-	]
-])
+export const aimedBodies: Aimed<Body, BodyFeature> = aimed(bodies, {
+	"a body read in one chunk": map(bodies, (body) => ({ ...body, times: 1, chunk: LARGEST_CHUNK })),
+	"a body read in many chunks": map(bodies, (body) => ({ ...body, times: 200, chunk: 7 })),
+	"a character cut between chunks": map(bodies, (body) => ({
+		unit: "é",
+		times: body.times + 1,
+		chunk: 1
+	})),
+	"a body of 100,000 characters or more": map(bodies, (body) => ({
+		...body,
+		unit: "y",
+		times: LONG
+	}))
+})
 
 /** An invalid value the parser refused: of a flag or an argument, its name, the text typed, and what was expected. */
 export type Invalid = Readonly<{
@@ -849,7 +841,7 @@ export const INVALID_SITUATIONS: ReadonlyArray<InvalidFeature> = [
 ]
 
 /** Invalid values, aimed at each kind and expectation while it is pending. */
-export const aimedInvalids: Aimed<Invalid, InvalidFeature> = aimed(
+export const aimedInvalids: Steered<Invalid, InvalidFeature> = steeredAtList(
 	invalids,
 	Arr.flatMap(["flag", "argument"] as const, (kind) =>
 		Arr.map(

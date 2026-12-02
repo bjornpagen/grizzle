@@ -7,7 +7,8 @@ import {
 	map,
 	oneOf,
 	recorded,
-	weighted
+	weighted,
+	steeredAt
 } from "@bjornpagen/testing/gen"
 import { bigint } from "@bjornpagen/testing/values"
 import { type Array as Arr } from "effect"
@@ -230,10 +231,10 @@ const besideNear =
  * a drawn batch beside a pair one percent within the bound, which the proof admits, or one percent past it, which it
  * refuses. Every batch runs the edges (power-pairs.ts edges), which reach the other situations.
  */
-export const powerBatches = aimed(recorded(powerBatch, pastExpPowers), [
-	["next to exp(6000), admitted", besideNear(0.99)],
-	["next to exp(6000), refused", besideNear(1.01)]
-])
+export const powerBatches = steeredAt(recorded(powerBatch, pastExpPowers), {
+	"next to exp(6000), admitted": besideNear(0.99),
+	"next to exp(6000), refused": besideNear(1.01)
+})
 
 /** A batch of drawn guarded powers beside `aim`'s. */
 const besideGuarded =
@@ -247,16 +248,16 @@ const besideGuarded =
  */
 export const guardedBatches = aimed(
 	recorded(array(guardedPowerGen, { min: 1, max: 200 }), overflowingGuardedPowers),
-	[
-		[
-			"guarded power refused",
-			besideGuarded({ guard: { kind: "positive", high: "10" }, exponent: "-10" })
-		],
-		[
-			"guarded power proved",
-			besideGuarded({ guard: { kind: "within", low: "1", high: "2" }, exponent: "2" })
-		]
-	]
+	{
+		"guarded power refused": besideGuarded({
+			guard: { kind: "positive", high: "10" },
+			exponent: "-10"
+		}),
+		"guarded power proved": besideGuarded({
+			guard: { kind: "within", low: "1", high: "2" },
+			exponent: "2"
+		})
+	}
 )
 
 /** A float power of a base of any binary exponent and an exponent of either sign. */
@@ -277,13 +278,13 @@ const besideFloat =
  */
 export const floatBatches = aimed(
 	recorded(array(floatPowerGen, { min: 1, max: 200 }), underflowingFloatPowers),
-	[
-		["admitted", besideFloat({ base: 2, exponent: 2 })],
-		["admitted over a subnormal base", besideFloat({ base: Number.MIN_VALUE, exponent: 0.5 })],
-		[
-			"refused where dpow underflows",
-			besideFloat({ base: 1.6466997816706438e-110, exponent: 527076835 })
-		],
-		["refused where dpow overflows", besideFloat({ base: 2, exponent: 2000 })]
-	]
+	{
+		admitted: besideFloat({ base: 2, exponent: 2 }),
+		"admitted over a subnormal base": besideFloat({ base: Number.MIN_VALUE, exponent: 0.5 }),
+		"refused where dpow underflows": besideFloat({
+			base: 1.6466997816706438e-110,
+			exponent: 527076835
+		}),
+		"refused where dpow overflows": besideFloat({ base: 2, exponent: 2000 })
+	}
 )

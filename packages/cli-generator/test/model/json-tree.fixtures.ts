@@ -2,8 +2,6 @@
 
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import {
-	aimed,
-	type Aimed,
 	array,
 	boolean,
 	constant,
@@ -12,7 +10,9 @@ import {
 	int,
 	map,
 	oneOf,
-	uniqueKeys
+	uniqueKeys,
+	steeredAt,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Record, String as Str } from "effect"
 import { foldJson, isArray, isObject, type JsonFold, stringMember } from "#model/json-tree.ts"
@@ -162,50 +162,41 @@ const objectOf = (entries: ReadonlyArray<readonly [string, Json]>): Json =>
 	Record.fromEntries(entries)
 
 /** Trees, aimed at each kind, member reads, prototype names, unsorted keys and a nonempty start. */
-export const treeSpace: Aimed<TreeCase, Feature> = aimed(caseGen(treeGen(3)), [
-	["an object", caseGen(map(treeGen(2), (tree) => objectOf([["a", tree]])))],
-	["an array", caseGen(map(treeGen(2), (tree) => [tree, 1]))],
-	["null", caseGen(constant(null))],
-	["a string", caseGen(element(["x", "name"]))],
-	["a number or a boolean", caseGen(oneOf<Json>([int(-3, 3), boolean]))],
-	[
-		"an own string member read",
-		(s) => ({ ...s.draw(caseGen(constant(objectOf([["name", "pets"]])))), name: "name" })
-	],
-	[
-		"a member that is no string",
-		(s) => ({ ...s.draw(caseGen(constant(objectOf([["name", 1]])))), name: "name" })
-	],
-	[
-		"a prototype name",
-		(s) => ({
-			...s.draw(caseGen(constant(objectOf([["a", 1]])))),
-			name: s.draw(element(["__proto__", "constructor"]))
-		})
-	],
-	[
-		"keys out of sorted order",
-		caseGen(
-			map(treeGen(1), (tree) =>
-				objectOf([
-					["z", 1],
+export const treeSpace: Steered<TreeCase, Feature> = steeredAt(caseGen(treeGen(3)), {
+	"an object": caseGen(map(treeGen(2), (tree) => objectOf([["a", tree]]))),
+	"an array": caseGen(map(treeGen(2), (tree) => [tree, 1])),
+	null: caseGen(constant(null)),
+	"a string": caseGen(element(["x", "name"])),
+	"a number or a boolean": caseGen(oneOf<Json>([int(-3, 3), boolean])),
+	"an own string member read": (s) => ({
+		...s.draw(caseGen(constant(objectOf([["name", "pets"]])))),
+		name: "name"
+	}),
+	"a member that is no string": (s) => ({
+		...s.draw(caseGen(constant(objectOf([["name", 1]])))),
+		name: "name"
+	}),
+	"a prototype name": (s) => ({
+		...s.draw(caseGen(constant(objectOf([["a", 1]])))),
+		name: s.draw(element(["__proto__", "constructor"]))
+	}),
+	"keys out of sorted order": caseGen(
+		map(treeGen(1), (tree) =>
+			objectOf([
+				["z", 1],
+				[
+					"a",
 					[
-						"a",
-						[
-							true,
-							objectOf([
-								["y", null],
-								["b", "x"]
-							])
-						]
-					],
-					["m", tree]
-				])
-			)
+						true,
+						objectOf([
+							["y", null],
+							["b", "x"]
+						])
+					]
+				],
+				["m", tree]
+			])
 		)
-	],
-	[
-		"a fold from a nonempty start",
-		(s) => ({ ...s.draw(caseGen(treeGen(2))), start: ["root", "0"] })
-	]
-])
+	),
+	"a fold from a nonempty start": (s) => ({ ...s.draw(caseGen(treeGen(2))), start: ["root", "0"] })
+})

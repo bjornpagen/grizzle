@@ -1,6 +1,6 @@
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { defined } from "@bjornpagen/testing/assert"
-import { aimed, element, type Gen, recorded } from "@bjornpagen/testing/gen"
+import { element, type Gen, recorded, steeredAt } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Option } from "effect"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
@@ -297,14 +297,14 @@ const publicSketchGen =
  * reads take every gate that form is drawn through (negatedImportCaseSketchGen), where a drawn case reaches it about
  * once in a hundred and fifty, so the suite's fixed witnesses met none.
  */
-const aims: ReadonlyArray<readonly [PublicFeature, Gen<PublicSketch>]> = [
-	["get none", publicSketchGen("a key left out")],
-	["a page seek refused for its keyed prefix", publicSketchGen("an order led by unbounded text")],
-	[
-		"a negated import bound to an outer variable beside a filter",
-		(source) => ({ ...source.draw(negatedImportCaseSketchGen), readsRun: "sketched" })
-	]
-]
+const aims = {
+	"get none": publicSketchGen("a key left out"),
+	"a page seek refused for its keyed prefix": publicSketchGen("an order led by unbounded text"),
+	"a negated import bound to an outer variable beside a filter": (source) => ({
+		...source.draw(negatedImportCaseSketchGen),
+		readsRun: "sketched"
+	})
+} satisfies { readonly [S in PublicFeature]?: Gen<PublicSketch> }
 
 /**
  * The case a sketch runs, resolved on the case's own decisions: the sketch's, or, where it runs a key left out,
@@ -369,7 +369,10 @@ const caseOf = (sketch: PublicSketch, c: Case<PublicFeature>): ProgramCase => {
  * no row (aims), then resolves it on its own decisions (caseOf), beside issue #3's acceptance cases
  * (acceptanceSketches).
  */
-export const publicCases = aimed(recorded(publicSketchGen("sketched"), acceptanceSketches), aims)
+export const publicCases = steeredAt(
+	recorded(publicSketchGen("sketched"), acceptanceSketches),
+	aims
+)
 
 /** The case a sketch runs, resolved on the case's own decisions (caseOf), run through the public boundary (run.ts). */
 export const publicCase = (sketch: PublicSketch, c: Case<PublicFeature>) =>

@@ -46,7 +46,6 @@ import {
 	judge,
 	respelledDesc,
 	type RespelledFeature,
-	respelledSituations,
 	respellingSpace,
 	rowStepsOf,
 	statementsOf
@@ -126,8 +125,7 @@ export const declaredRenamesAndDropsDropAFieldGrizzleDrawsAgainWithNoDeclaration
 export const declaredRenamesAndDropsARelationAFieldOrARosterRespelledToAnAlikeNameIsOneInstalledObjectAndSoIsALawColumnThatReadsItDraftedWithNoDeclarationAndNothingDropped =
 	property.explore(respellingSpace, {
 		needs: {},
-		budget: { floor: 16, steered: respelledSituations.length },
-		situations: respelledSituations satisfies ReadonlyArray<Reached<RespelledFeature>>,
+		budget: { floor: 16 },
 		check: (_, c: Case<RespelledFeature>) => (respelling) =>
 			Effect.sync(() => {
 				const respelled = Arr.filter(

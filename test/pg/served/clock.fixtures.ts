@@ -1,7 +1,7 @@
 /** What the properties of clock.test.ts read: its spaces, models and helpers. */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { aimed, element, type Gen, int, map } from "@bjornpagen/testing/gen"
+import { element, type Gen, int, map, steeredAt, type Space } from "@bjornpagen/testing/gen"
 import { Array as Arr, Record as Rec } from "effect"
 import { isRecord } from "#compiler/core/record.ts"
 import { clockedMember } from "#compiler/program/workload/value.ts"
@@ -101,22 +101,22 @@ const drawnCase: Gen<ClockCase> = (source) => ({
  * reading beside its wants; a row due an hour on beside them; and its wants all due an hour on, so none is due. The
  * readings every case makes reach the rest.
  */
-export const caseGen = aimed<ClockCase, Feature>(drawnCase, [
-	["micros", map(drawnCase, (c) => ({ ...c, unit: "micros" }))],
-	["millis", map(drawnCase, (c) => ({ ...c, unit: "millis" }))],
-	[
-		"a row due exactly at the first reading",
-		map(drawnCase, (c) => ({ ...c, wants: [{ past: true, offset: 0n }, ...c.wants] }))
-	],
-	[
-		"a row due an hour on",
-		map(drawnCase, (c) => ({ ...c, wants: [{ past: false, offset: 0n }, ...c.wants] }))
-	],
-	[
-		"no row due",
-		map(drawnCase, (c) => ({ ...c, wants: Arr.map(c.wants, (w) => ({ ...w, past: false })) }))
-	]
-])
+export const caseGen = steeredAt(drawnCase, {
+	micros: map(drawnCase, (c) => ({ ...c, unit: "micros" })),
+	millis: map(drawnCase, (c) => ({ ...c, unit: "millis" })),
+	"a row due exactly at the first reading": map(drawnCase, (c) => ({
+		...c,
+		wants: [{ past: true, offset: 0n }, ...c.wants]
+	})),
+	"a row due an hour on": map(drawnCase, (c) => ({
+		...c,
+		wants: [{ past: false, offset: 0n }, ...c.wants]
+	})),
+	"no row due": map(drawnCase, (c) => ({
+		...c,
+		wants: Arr.map(c.wants, (w) => ({ ...w, past: false }))
+	}))
+} satisfies { readonly [S in Feature]?: Space<ClockCase> })
 
 export type Feature =
 	| "micros"

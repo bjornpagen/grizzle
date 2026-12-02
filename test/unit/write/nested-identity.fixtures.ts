@@ -3,14 +3,14 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import {
-	type Aimed,
-	aimed,
 	array,
 	constant,
 	element,
 	type Gen,
 	int,
-	weighted
+	weighted,
+	steeredAt,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Formatter, Order, String as Str } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
@@ -273,22 +273,16 @@ const conflictAt =
  * The set's properties' space (`setGen`), aimed: at one key the nested set alone holds in conflict, beside another
  * owner's fact, and at two such keys, each owner's facts together, the first owner drawn.
  */
-export const setSpace: Aimed<ReadonlyArray<StatedFact>, SetFeature> = aimed(setGen, [
-	[
-		"refused at one key the nested set holds in conflict",
-		(source) => [
-			...source.draw(conflictAt(0)),
-			...source.draw(array(factOf(1), { min: 0, max: 1 }))
-		]
+export const setSpace: Steered<ReadonlyArray<StatedFact>, SetFeature> = steeredAt(setGen, {
+	"refused at one key the nested set holds in conflict": (source) => [
+		...source.draw(conflictAt(0)),
+		...source.draw(array(factOf(1), { min: 0, max: 1 }))
 	],
-	[
-		"refused where the nested set holds two keys in conflict",
-		(source) => {
-			const first = source.draw(int(0, 1))
-			return [...source.draw(conflictAt(first)), ...source.draw(conflictAt(1 - first))]
-		}
-	]
-])
+	"refused where the nested set holds two keys in conflict": (source) => {
+		const first = source.draw(int(0, 1))
+		return [...source.draw(conflictAt(first)), ...source.draw(conflictAt(1 - first))]
+	}
+})
 
 /** What a case of the set's differential reaches. */
 export type SetFeature =

@@ -26,7 +26,6 @@ import {
 	Item,
 	levelStatements,
 	type NamingFeature,
-	namingSituations,
 	namingSpace,
 	referenceKinds,
 	selectedContainments,
@@ -41,20 +40,12 @@ import {
  * domain and text domain, each named by the door's rule.
  *
  * @limitKind derived
- * @owner test/unit/kernel/naming.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 10, a quarter of 40, its suite's count before the conversion (unit/kernel/naming, Vitest at grizzle
- *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
- *   construction (naming.fixtures.ts namingSpace, the case that holds it, namingCaseOf, a record over the situations),
- *   and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so
- *   no situation is pending after as many steered cases as there are situations, where the runner's 200 measured ones
- *   were needed since a readable row check stands in one law-box variant of many
+ *   4ca3036a)
  */
 export const productionNamesFromSrcAgreeWithSrcsRecordsAtEveryNamedNativeKeyAlternativesExpansionCheckedDomainAndTextDomainEachNamedByTheDoorsRule =
 	property.explore(namingSpace, {
 		needs: {},
-		situations: namingSituations,
 		check: (_, k: Case<NamingFeature>) => (c) =>
 			Effect.sync(() => {
 				const { base, subject } = subjectOf(c)
@@ -273,7 +264,7 @@ export const productionNamesFromSrcAgreeWithSrcsRecordsAtEveryNamedNativeKeyAlte
 			kind: "specification",
 			name: "src's law model and installation records, and the naming door's rule restated: readable a row check's conversion, hashed __stem_digest of its identity"
 		},
-		budget: { floor: 10, steered: namingSituations.length },
+		budget: { floor: 10 },
 		kept: [
 			{
 				token: ReplayToken(

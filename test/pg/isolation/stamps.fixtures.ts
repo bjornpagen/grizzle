@@ -224,18 +224,18 @@ const rollbackRace: Gen<StampRace> = (s) => ({
  * sitting, at every situation but a holder's rollback, two children of one unit's clock and a unitless clock's
  * children sharing a field; the rollback race at those three. A rotating case is a drawn race.
  */
-export const aimedStampRaces = aimed(stampRaces, [
-	["a waiter whose holder committed", sittingRace],
-	["a waiter whose holder rolled back", rollbackRace],
-	["three calls at one key", sittingRace],
-	["keys apart at once", sittingRace],
-	["two clocks of one unit at one key", sittingRace],
-	["two clocks of one unit in one call", sittingRace],
-	["two children of one unit's clock at one key", rollbackRace],
-	["children of a clock no unit holds sharing a field", rollbackRace],
-	["a later-begun call stamped first", sittingRace],
-	["a later-begun call stamped first at another clock or child of its unit", sittingRace]
-])
+export const aimedStampRaces = aimed(stampRaces, {
+	"a waiter whose holder committed": sittingRace,
+	"a waiter whose holder rolled back": rollbackRace,
+	"three calls at one key": sittingRace,
+	"keys apart at once": sittingRace,
+	"two clocks of one unit at one key": sittingRace,
+	"two clocks of one unit in one call": sittingRace,
+	"two children of one unit's clock at one key": rollbackRace,
+	"children of a clock no unit holds sharing a field": rollbackRace,
+	"a later-begun call stamped first": sittingRace,
+	"a later-begun call stamped first at another clock or child of its unit": sittingRace
+})
 
 export type StampFeature =
 	| "a waiter whose holder committed"

@@ -15,7 +15,7 @@
 
 import { defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { aimed, type Aimed, type Gen } from "@bjornpagen/testing/gen"
+import { type Gen, steeredAt, type Steered } from "@bjornpagen/testing/gen"
 import { type Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Option, Result } from "effect"
 import { checkQuery } from "#compiler/check/index.ts"
@@ -121,10 +121,53 @@ const plantedOf = {
 const aimOf: { readonly [S in Situation]: Gen<ProgramSketch> } = { ...plantedOf, ...builtOf }
 
 /** The drawn sketches, and each situation's aim. */
-export const sketchSpace: Aimed<ProgramSketch, Feature> = aimed(
-	drawnSketchGen,
-	Arr.map(situations, (situation) => [situation, aimOf[situation]] as const)
-)
+export const sketchSpace: Steered<ProgramSketch, Feature> = steeredAt(drawnSketchGen, {
+	arms: aimOf["arms"],
+	take: aimOf["take"],
+	attachment: aimOf["attachment"],
+	"nested attachment": aimOf["nested attachment"],
+	"join of matches": aimOf["join of matches"],
+	"roster match": aimOf["roster match"],
+	"bind var": aimOf["bind var"],
+	"bind literal": aimOf["bind literal"],
+	"bind param": aimOf["bind param"],
+	"bind parent": aimOf["bind parent"],
+	negation: aimOf["negation"],
+	"a negation deciding part of the answer": aimOf["a negation deciding part of the answer"],
+	"aggregate count": aimOf["aggregate count"],
+	"aggregate sum": aimOf["aggregate sum"],
+	"aggregate min": aimOf["aggregate min"],
+	"zero-column head": aimOf["zero-column head"],
+	"ordered delivery": aimOf["ordered delivery"],
+	"an import": aimOf["an import"],
+	"an import of an attached query": aimOf["an import of an attached query"],
+	"an import bound to an outer variable": aimOf["an import bound to an outer variable"],
+	"an import bound to a parameter": aimOf["an import bound to a parameter"],
+	"a negated import bound to an outer variable beside a filter":
+		aimOf["a negated import bound to an outer variable beside a filter"],
+	"an interior": aimOf["an interior"],
+	"a named stage": aimOf["a named stage"],
+	"a computed head key": aimOf["a computed head key"],
+	"a computed group key": aimOf["a computed group key"],
+	"a between": aimOf["a between"],
+	"an in set": aimOf["an in set"],
+	"an empty in set": aimOf["an empty in set"],
+	"an empty conjunction": aimOf["an empty conjunction"],
+	"an empty disjunction": aimOf["an empty disjunction"],
+	"a relation param": aimOf["a relation param"],
+	"a recursive closure": aimOf["a recursive closure"],
+	"compare a domain field with a param": aimOf["compare a domain field with a param"],
+	"bind a domain field to a param": aimOf["bind a domain field to a param"],
+	"bind a numeric typmod field to a param": aimOf["bind a numeric typmod field to a param"],
+	"compare a numeric typmod field with a param":
+		aimOf["compare a numeric typmod field with a param"],
+	"an Allen relation": aimOf["an Allen relation"],
+	"a point in a range": aimOf["a point in a range"],
+	"arms differing in a literal head key": aimOf["arms differing in a literal head key"],
+	"an attached take": aimOf["an attached take"],
+	"a heterogeneous union whose arms of one key set differ in a literal head key":
+		aimOf["a heterogeneous union whose arms of one key set differ in a literal head key"]
+})
 
 /**
  * Whether a read's negations decide part of its answer: its meaning holds a row, and its meaning with its arms'

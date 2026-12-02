@@ -1,6 +1,6 @@
 /** What the properties of bytes-family.test.ts read: its spaces, models and helpers. */
 
-import { aimed, array, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
+import { array, element, type Gen, int, weighted, steeredAt } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { bytesChunkLength } from "#compiler/codec/delivery.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
@@ -67,11 +67,11 @@ const everyKindReplaced: Gen<Drawn> = (s) => ({
 })
 
 /** The cases, aimed: a case whose turn aims at a kind of re-placed member draws re-placed members of every kind. */
-export const space = aimed(cases, [
-	["a re-placed member of an empty value", everyKindReplaced],
-	["a re-placed member of a chunk or more", everyKindReplaced],
-	["a re-placed member of several chunks", everyKindReplaced]
-])
+export const space = steeredAt(cases, {
+	"a re-placed member of an empty value": everyKindReplaced,
+	"a re-placed member of a chunk or more": everyKindReplaced,
+	"a re-placed member of several chunks": everyKindReplaced
+})
 
 export type Feature =
 	| "the first member deleted"

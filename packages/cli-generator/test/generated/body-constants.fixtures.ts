@@ -1,6 +1,5 @@
 import { jsonText, type Json } from "@bjornpagen/grizzle-text/utf8"
 import {
-	aimed,
 	boolean,
 	characterOf,
 	constant,
@@ -11,7 +10,8 @@ import {
 	int,
 	map,
 	option,
-	string
+	string,
+	steeredAt
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Duration, Effect, Option } from "effect"
 import {
@@ -317,10 +317,19 @@ const caseFor = (focus: ConstantFeature): Gen<Run> => {
  * The runs a case draws: the rotating stream's as the suite drew them (runOf); a case aimed at a required feature still
  * pending, from the run made to reach it (caseFor).
  */
-export const runs = aimed(
-	runOf,
-	Arr.map(FEATURES, (feature) => [feature, caseFor(feature)] as const)
-)
+export const runs = steeredAt(runOf, {
+	"a body built from field flags": caseFor("a body built from field flags"),
+	"a whole body sent as given": caseFor("a whole body sent as given"),
+	"a whole body without its constants refused": caseFor(
+		"a whole body without its constants refused"
+	),
+	"a missing required flag refused": caseFor("a missing required flag refused"),
+	"an optional constant given": caseFor("an optional constant given"),
+	"an optional constant left out": caseFor("an optional constant left out"),
+	"an optional constant given another value refused": caseFor(
+		"an optional constant given another value refused"
+	)
+})
 
 /** The CONSTANTS line `--help` prints for the body's constants, in the order the body declares them. */
 export const constantsLine = Arr.join(

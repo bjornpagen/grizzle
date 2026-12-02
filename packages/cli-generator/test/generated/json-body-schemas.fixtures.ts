@@ -1,6 +1,5 @@
 import { jsonText, type Json } from "@bjornpagen/grizzle-text/utf8"
 import {
-	aimed,
 	array,
 	boolean,
 	characterOf,
@@ -12,7 +11,8 @@ import {
 	oneOf,
 	option,
 	string,
-	weighted
+	weighted,
+	steeredAt
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Duration, Effect, Option, Record as Rec, String as Str } from "effect"
 import {
@@ -673,7 +673,29 @@ export const jsonFixture = workerFixture(
  */
 const unsteered: Gen<Case> = (source) => source.draw(caseFor(source.draw(FOCUS)))
 
-export const cases = aimed(
-	unsteered,
-	Arr.map(FEATURES, (feature) => [feature, caseFor(Option.some(feature))] as const)
-)
+export const cases = steeredAt(unsteered, {
+	"a ref value within both bounds": caseFor(Option.some("a ref value within both bounds")),
+	"a ref value above the sibling maximum": caseFor(
+		Option.some("a ref value above the sibling maximum")
+	),
+	"a ref value below the target minimum": caseFor(
+		Option.some("a ref value below the target minimum")
+	),
+	"a ref value that is not an integer": caseFor(Option.some("a ref value that is not an integer")),
+	"a closed body sent": caseFor(Option.some("a closed body sent")),
+	"an undeclared top key": caseFor(Option.some("an undeclared top key")),
+	"an undeclared nested key": caseFor(Option.some("an undeclared nested key")),
+	"a declared property of another type": caseFor(
+		Option.some("a declared property of another type")
+	),
+	"a pattern-matched key sent": caseFor(Option.some("a pattern-matched key sent")),
+	"a pattern value of another type sent": caseFor(
+		Option.some("a pattern value of another type sent")
+	),
+	"a key no pattern matches in a closed patterned object": caseFor(
+		Option.some("a key no pattern matches in a closed patterned object")
+	),
+	"a nested patterned object sent": caseFor(Option.some("a nested patterned object sent")),
+	"a body that is not an object": caseFor(Option.some("a body that is not an object")),
+	"a spaced body sent as given": caseFor(Option.some("a spaced body sent as given"))
+})

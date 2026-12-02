@@ -2,14 +2,14 @@
 
 import { defined } from "@bjornpagen/testing/assert"
 import {
-	type Aimed,
-	aimed,
 	array,
 	boolean,
 	element,
 	type Gen,
 	int,
-	weighted
+	weighted,
+	steeredAt,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Record as Rec } from "effect"
 import type { EntryRole } from "#compiler/core/identity.ts"
@@ -149,17 +149,17 @@ const wideGen: Gen<LookupSketch> = (source) => {
 	return { fields, use: "equality lookup", fixed: fields.length, keyed: false }
 }
 
-export const lookupGen: Aimed<LookupSketch, LookupFeature> = aimed(
+export const lookupGen: Steered<LookupSketch, LookupFeature> = steeredAt(
 	weighted([
 		[5, drawnGen],
 		[1, wideGen]
 	]),
-	[
-		["refused naming an ordered text", pastGen("page seek")],
-		["refused naming a prefixed text", pastGen("prefix search")],
-		["refused naming an ordered numeric", numericsGen],
-		["a seek's fixed text refused undigested", seekGen]
-	]
+	{
+		"refused naming an ordered text": pastGen("page seek"),
+		"refused naming a prefixed text": pastGen("prefix search"),
+		"refused naming an ordered numeric": numericsGen,
+		"a seek's fixed text refused undigested": seekGen
+	}
 )
 
 /** What each use does with a key past those it binds by equality, stated from the use alone. */

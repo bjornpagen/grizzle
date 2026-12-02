@@ -9,7 +9,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { readDescription } from "#runtime-src/runtime/describe.ts"
@@ -34,14 +34,14 @@ import {
  * while a situation is unreached.
  */
 export const groupSelection = property.explore(
-	aimed(selections.space, [
-		["a name selects its group", selections.nameSelects],
-		["an alias selects its group", selections.aliasSelects],
-		["a trigger loads every group", selections.triggerLoadsAll],
-		["a token holding a name selects nothing", selections.holdingName],
-		["a near-miss trigger loads nothing", selections.nearMissTrigger],
-		["a stub keeps its alias", selections.aliasedStub]
-	]),
+	steeredAt(selections.space, {
+		"a name selects its group": selections.nameSelects,
+		"an alias selects its group": selections.aliasSelects,
+		"a trigger loads every group": selections.triggerLoadsAll,
+		"a token holding a name selects nothing": selections.holdingName,
+		"a near-miss trigger loads nothing": selections.nearMissTrigger,
+		"a stub keeps its alias": selections.aliasedStub
+	}),
 	{
 		needs: {},
 		situations: [
@@ -112,10 +112,10 @@ export const groupSelection = property.explore(
  * while a situation is unreached.
  */
 export const describeDocument = property.explore(
-	aimed(trees.space, [
-		["a nested bound command", trees.nested],
-		["no Servers service", trees.absent]
-	]),
+	steeredAt(trees.space, {
+		"a nested bound command": trees.nested,
+		"no Servers service": trees.absent
+	}),
 	{
 		needs: {},
 		situations: [

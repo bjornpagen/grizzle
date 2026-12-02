@@ -28,12 +28,7 @@ import {
 } from "#test/support/migrate/kit.ts"
 import type { RealInstallPlan } from "#test/support/oracle/install/real.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
-import {
-	type Aim,
-	apply,
-	checkedAdmission,
-	openMigrator
-} from "#test/support/pg/migrate/support.ts"
+import { apply, checkedAdmission, openMigrator } from "#test/support/pg/migrate/support.ts"
 import { attemptChecked } from "#test/support/substrate.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 
@@ -549,73 +544,60 @@ const triggersToKeys = pathOver("union", "selection", "same kind", (kind) => ({
 
 /** The cases each required situation is aimed at while it is pending: the generator draws the one a case's turn aims
  * at (aimed) in place of its plain draw. */
-export const aims: ReadonlyArray<Aim<WalkCase, Feature>> = [
-	[
-		"a stored containment added over stored rows that break it, refused naming its law",
-		addedOver("doc")
-	],
-	[
-		"a triggered rule added over stored rows that break it, refused naming its law",
-		(s) => s.draw(addedOver(s.draw(element(["union", "negated"] as const))))
-	],
-	[
-		"a lowered rule added over stored rows that break it, refused naming its law",
-		addedOver("selection")
-	],
-	["triggers to foreign keys applied over stored rows", triggersToKeys],
-	["a refused write names the law by its trigger", triggersToKeys],
-	["a refused write names the law by its foreign key", triggersToKeys],
-	[
-		"foreign keys to triggers applied over stored rows",
-		(s) =>
-			s.draw(
-				pathOver(
-					"selection",
-					s.draw(element(["union", "negated"] as const)),
-					"same kind",
-					(kind) => ({
-						docs: [[0, kind]],
-						extras: [],
-						uses: [0]
-					})
-				)
+export const aims = {
+	"a stored containment added over stored rows that break it, refused naming its law":
+		addedOver("doc"),
+	"a triggered rule added over stored rows that break it, refused naming its law": (s) =>
+		s.draw(addedOver(s.draw(element(["union", "negated"] as const)))),
+	"a lowered rule added over stored rows that break it, refused naming its law":
+		addedOver("selection"),
+	"triggers to foreign keys applied over stored rows": triggersToKeys,
+	"a refused write names the law by its trigger": triggersToKeys,
+	"a refused write names the law by its foreign key": triggersToKeys,
+	"foreign keys to triggers applied over stored rows": (s) =>
+		s.draw(
+			pathOver(
+				"selection",
+				s.draw(element(["union", "negated"] as const)),
+				"same kind",
+				(kind) => ({
+					docs: [[0, kind]],
+					extras: [],
+					uses: [0]
+				})
 			)
-	],
-	[
-		"a lowered rule's constant changed over stored rows",
-		pathOver("selection", "selection", "other kind", () => ({
+		),
+	"a lowered rule's constant changed over stored rows": pathOver(
+		"selection",
+		"selection",
+		"other kind",
+		() => ({
 			docs: [
 				[0, 0],
 				[1, 1]
 			],
 			extras: [],
 			uses: []
-		}))
-	],
-	[
-		"a lowered rule's constant changed over stored rows that break it, refused naming its law",
+		})
+	),
+	"a lowered rule's constant changed over stored rows that break it, refused naming its law":
 		pathOver("selection", "selection", "other kind", (kind) => ({
 			docs: [[0, kind]],
 			extras: [],
 			uses: [0]
-		}))
-	],
-	[
-		"an intermediate folder refused, two pending",
-		(s) => ({
-			...s.draw(addedOver(s.draw(element(["selection", "union", "doc"] as const)))),
-			applied: "the last two together"
-		})
-	],
-	[
-		"an intermediate folder's foreign key refused, two pending, named by its own laws",
-		(s) => ({
-			...s.draw(addedOver(s.draw(element(["selection", "doc"] as const)))),
-			applied: "the last two together"
-		})
-	],
-	[
-		"triggers to foreign keys over stored rows that break them, refused naming the law",
-		pathOver("union", "selection", "same kind", () => ({ docs: [], extras: [0], uses: [0] }))
-	]
-]
+		})),
+	"an intermediate folder refused, two pending": (s) => ({
+		...s.draw(addedOver(s.draw(element(["selection", "union", "doc"] as const)))),
+		applied: "the last two together"
+	}),
+	"an intermediate folder's foreign key refused, two pending, named by its own laws": (s) => ({
+		...s.draw(addedOver(s.draw(element(["selection", "doc"] as const)))),
+		applied: "the last two together"
+	}),
+	"triggers to foreign keys over stored rows that break them, refused naming the law": pathOver(
+		"union",
+		"selection",
+		"same kind",
+		() => ({ docs: [], extras: [0], uses: [0] })
+	)
+} satisfies { readonly [S in Feature]?: Gen<WalkCase> }

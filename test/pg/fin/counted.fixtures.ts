@@ -1,7 +1,7 @@
 /** What the properties of counted.test.ts read: its spaces, models and helpers. */
 
 import { defined, nonEmpty } from "@bjornpagen/testing/assert"
-import { aimed, constant, element, type Gen, int } from "@bjornpagen/testing/gen"
+import { constant, element, type Gen, int, steeredAtList } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Record as Rec } from "effect"
 import type { AnySchema } from "#compiler/public/schema.ts"
 import { type FoldStatement } from "#test/support/families/fold.ts"
@@ -178,7 +178,7 @@ export const countedSituations = (l: FoldLabel): Arr.NonEmptyReadonlyArray<Count
 	nonEmpty(Arr.map(countedAims(l), ([feature]) => feature))
 
 /** A counted spec's sketches: drawn whole, and while a situation is pending one constructed to reach it (countedAims). */
-export const countedSpace = (l: FoldLabel) => aimed(sketchGen, countedAims(l))
+export const countedSpace = (l: FoldLabel) => steeredAtList(sketchGen, countedAims(l))
 
 /** A plan's statements in a sending: the prescribed order, or with its first update or its count moved first. */
 export const sent = (

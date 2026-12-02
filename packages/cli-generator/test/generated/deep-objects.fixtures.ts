@@ -1,6 +1,5 @@
 import { jsonText, type Json } from "@bjornpagen/grizzle-text/utf8"
 import {
-	aimed,
 	array,
 	characterOf,
 	constant,
@@ -14,7 +13,8 @@ import {
 	option,
 	string,
 	subarray,
-	weighted
+	weighted,
+	steeredAtList
 } from "@bjornpagen/testing/gen"
 import { regex } from "arkregex"
 import { Array as Arr, Duration, Effect, Option, Order, Record as Rec, String as Str } from "effect"
@@ -1133,7 +1133,7 @@ const fixtureOf = (mode: Mode) =>
 
 /** A config's cases: one of its features drawn, the case made to reach it; a case aimed at a pending one, its case. */
 const casesOf = (mode: Mode) =>
-	aimed(
+	steeredAtList(
 		(source) => source.draw(caseFor(mode, source.draw(element(featuresOf(mode))))),
 		Arr.map(featuresOf(mode), (feature) => [feature, caseFor(mode, feature)] as const)
 	)

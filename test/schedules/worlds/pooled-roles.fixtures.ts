@@ -1,6 +1,6 @@
 /** What the properties of pooled-roles.test.ts read: its spaces, models and helpers. */
 
-import { type Aimed, aimed, constant, type Gen, int } from "@bjornpagen/testing/gen"
+import { constant, type Gen, int, steeredAt, type Steered } from "@bjornpagen/testing/gen"
 import { type Nature, type PctSchedule, pctSchedule } from "@bjornpagen/testing/interleave"
 import {
 	act,
@@ -61,11 +61,11 @@ const interruptedWait: Case = {
 }
 
 /** Each case drawn, a turn aiming at a wait or an interruption still pending drawing the interrupted wait. */
-export const caseGen: Aimed<Case, WorldRaceFeature> = aimed(drawnCase, [
-	["blocked", constant(interruptedWait)],
-	["ended: interruption", constant(interruptedWait)],
-	["probed after: interruption", constant(interruptedWait)]
-])
+export const caseGen: Steered<Case, WorldRaceFeature> = steeredAt(drawnCase, {
+	blocked: constant(interruptedWait),
+	"ended: interruption": constant(interruptedWait),
+	"probed after: interruption": constant(interruptedWait)
+})
 
 /** A probe of a Db session's pooled connection between its transactions. */
 const probe = (session: number): RaceOp => ({ kind: "probe", session })

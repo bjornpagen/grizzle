@@ -1,6 +1,6 @@
 /** What the properties of deadline.test.ts read: its spaces, models and helpers. */
 
-import { type Aimed, aimed, array, type Gen, int } from "@bjornpagen/testing/gen"
+import { array, type Gen, int, steeredAt, type Steered } from "@bjornpagen/testing/gen"
 
 /** The features a case shows. */
 export type Feature =
@@ -50,6 +50,6 @@ const shortGapGen: Gen<Silence> = (s) => {
 }
 
 /** Streams under drawn deadlines and silences, aimed at a message one millisecond short of the deadline while pending. */
-export const silenceSpace: Aimed<Silence, Feature> = aimed(silenceGen, [
-	["a message one millisecond short of the deadline", shortGapGen]
-])
+export const silenceSpace: Steered<Silence, Feature> = steeredAt(silenceGen, {
+	"a message one millisecond short of the deadline": shortGapGen
+})

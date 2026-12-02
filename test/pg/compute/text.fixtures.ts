@@ -2,7 +2,7 @@
 
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defined } from "@bjornpagen/testing/assert"
-import { aimed, array, element, type Gen, int } from "@bjornpagen/testing/gen"
+import { array, element, type Gen, int, steeredAt } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
 import { identity } from "#compiler/core/identity.ts"
 import { type Installation, installOptions } from "#compiler/physical/install/compile.ts"
@@ -111,13 +111,13 @@ const dotOverNewline: Gen<Dictionary> = (source) => {
  * The dictionaries, aimed: a turn aimed at a verdict is a dictionary of a known finite language with a member and a
  * text past it, so its patterns admit and refuse by construction; one aimed at a dot is `^.$` over a newline.
  */
-export const dictionary = aimed(drawnDictionary, [
-	["dictionary admits", known],
-	["dictionary refuses", known],
-	["literal admits", known],
-	["literal refuses", known],
-	["a dot read apart over a line terminator", dotOverNewline]
-])
+export const dictionary = steeredAt(drawnDictionary, {
+	"dictionary admits": known,
+	"dictionary refuses": known,
+	"literal admits": known,
+	"literal refuses": known,
+	"a dot read apart over a line terminator": dotOverNewline
+})
 
 export const dictionarySchema = (d: Dictionary) => {
 	const handles = Arr.map(d.patterns, (_, i) => `D${i}`)

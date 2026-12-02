@@ -127,13 +127,39 @@ const situationSearch: { readonly [F in (typeof eligibilitySituations)[number]]:
 }
 
 /** The searches, aimed at each situation by the search that reaches it. */
-export const searchCaseSpace: Aimed<SearchCase, EligibilityFeature> = aimed(
-	searchCaseGen,
-	Arr.map(
-		eligibilitySituations,
-		(situation) => [situation, constant(situationSearch[situation])] as const
-	)
-)
+export const searchCaseSpace: Aimed<SearchCase, EligibilityFeature> = aimed(searchCaseGen, {
+	"by naming no column": constant(situationSearch["by naming no column"]),
+	"a bound that is no positive integer": constant(
+		situationSearch["a bound that is no positive integer"]
+	),
+	"a source read per parent row": constant(situationSearch["a source read per parent row"]),
+	"a source read per outer row": constant(situationSearch["a source read per outer row"]),
+	"a score that is no query distance": constant(
+		situationSearch["a score that is no query distance"]
+	),
+	"a union": constant(situationSearch["a union"]),
+	"an aggregate": constant(situationSearch["an aggregate"]),
+	"an indexed vector past HNSW's bound": constant(
+		situationSearch["an indexed vector past HNSW's bound"]
+	),
+	"by naming another column": constant(situationSearch["by naming another column"]),
+	"refused, an attachment filtering by its parent": constant(
+		situationSearch["refused, an attachment filtering by its parent"]
+	),
+	"refused, an attachment binding its parent": constant(
+		situationSearch["refused, an attachment binding its parent"]
+	),
+	"admitted, the query": constant(situationSearch["admitted, the query"]),
+	"admitted, an import bound to a parameter": constant(
+		situationSearch["admitted, an import bound to a parameter"]
+	),
+	"admitted at HNSW's bound": constant(situationSearch["admitted at HNSW's bound"]),
+	"admitted, a keyed vector": constant(situationSearch["admitted, a keyed vector"]),
+	"admitted, a vector its where keys": constant(
+		situationSearch["admitted, a vector its where keys"]
+	),
+	"refused, its own keyed vector": constant(situationSearch["refused, its own keyed vector"])
+})
 
 /** The provenance property's situations: each composition over an admitted search. */
 export const compositions = [
@@ -145,14 +171,25 @@ export const compositions = [
 ] as const satisfies ReadonlyArray<Composition>
 
 /** The admitted searches read as the query, aimed at each composition by that composition over one of them. */
-export const provenanceSpace: Aimed<Provenance, Composition> = aimed(
-	provenanceGen,
-	Arr.map(
-		compositions,
-		(composition) =>
-			[
-				composition,
-				map(admittedGen("the query"), (search): Provenance => ({ search, composition }))
-			] as const
-	)
-)
+export const provenanceSpace: Aimed<Provenance, Composition> = aimed(provenanceGen, {
+	"the search": map(admittedGen("the query"), (search): Provenance => ({
+		search,
+		composition: "the search"
+	})),
+	"an import of the search": map(admittedGen("the query"), (search): Provenance => ({
+		search,
+		composition: "an import of the search"
+	})),
+	"a count over the search": map(admittedGen("the query"), (search): Provenance => ({
+		search,
+		composition: "a count over the search"
+	})),
+	"the source ordered by distance": map(admittedGen("the query"), (search): Provenance => ({
+		search,
+		composition: "the source ordered by distance"
+	})),
+	"the source": map(admittedGen("the query"), (search): Provenance => ({
+		search,
+		composition: "the source"
+	}))
+})

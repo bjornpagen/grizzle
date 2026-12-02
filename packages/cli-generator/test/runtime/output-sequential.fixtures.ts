@@ -1,15 +1,15 @@
 /** What output-sequential.test.ts's property reads: drawn response bodies, their media types and output settings. */
 
 import {
-	type Aimed,
-	aimed,
 	array,
 	constant,
 	element,
 	type Gen,
 	int,
 	map,
-	weighted
+	weighted,
+	steeredAt,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import type { ScratchDir } from "@bjornpagen/testing/resources"
 import {
@@ -339,74 +339,63 @@ export const writtenFeatures = (
 const media = (at: number): readonly [string | undefined, Kind] => Arr.getUnsafe(MEDIA, at)
 
 /** Writes, aimed at each pending situation by a write built to reach it. */
-export const aimedWrites: Aimed<Written, WrittenFeature> = aimed(writtenGen, [
-	[
-		"an NDJSON body framed",
-		map(writtenGen, (drawn): Written => ({ ...drawn, media: media(0), raw: false }))
-	],
-	[
-		"a JSON-seq body framed",
-		map(writtenGen, (drawn): Written => ({ ...drawn, media: media(4), raw: false }))
-	],
-	[
-		"a media type with parameters",
-		map(writtenGen, (drawn): Written => ({ ...drawn, media: media(2) }))
-	],
-	[
-		"a +json-seq suffix",
-		map(writtenGen, (drawn): Written => ({ ...drawn, media: media(5), raw: false }))
-	],
-	["a text body as received", map(writtenGen, (drawn): Written => ({ ...drawn, media: media(7) }))],
-	[
-		"a binary body as received",
-		map(writtenGen, (drawn): Written => ({ ...drawn, media: media(9), terminal: false }))
-	],
-	[
-		"--raw on a sequential body",
-		map(writtenGen, (drawn): Written => ({
-			...drawn,
-			media: media(0),
-			raw: true,
-			records: [...drawn.records, { tokens: ["[", "1", ",", '"x y"', "]"], spaced: true }]
-		}))
-	],
-	[
-		"a record past --max-record-bytes",
-		map(writtenGen, (drawn): Written => ({
-			...drawn,
-			media: media(0),
-			raw: false,
-			maxRecordBytes: Option.some(6),
-			records: [...drawn.records, { tokens: ["[", '"x y"', ",", "1", "]"], spaced: true }]
-		}))
-	],
-	[
-		"a binary body refused at a terminal",
-		map(writtenGen, (drawn): Written => ({
-			...drawn,
-			media: media(9),
-			terminal: true,
-			output: false
-		}))
-	],
-	[
-		"sequential lines at a terminal",
-		map(writtenGen, (drawn): Written => ({
-			...drawn,
-			media: media(0),
-			terminal: true,
-			output: false
-		}))
-	],
-	["--output", map(writtenGen, (drawn): Written => ({ ...drawn, output: true }))],
-	[
-		"a stdout that breaks",
-		map(writtenGen, (drawn): Written => ({
-			...drawn,
-			media: media(0),
-			terminal: false,
-			output: false,
-			breaksAfter: Option.some(1)
-		}))
-	]
-])
+export const aimedWrites: Steered<Written, WrittenFeature> = steeredAt(writtenGen, {
+	"an NDJSON body framed": map(writtenGen, (drawn): Written => ({
+		...drawn,
+		media: media(0),
+		raw: false
+	})),
+	"a JSON-seq body framed": map(writtenGen, (drawn): Written => ({
+		...drawn,
+		media: media(4),
+		raw: false
+	})),
+	"a media type with parameters": map(writtenGen, (drawn): Written => ({
+		...drawn,
+		media: media(2)
+	})),
+	"a +json-seq suffix": map(writtenGen, (drawn): Written => ({
+		...drawn,
+		media: media(5),
+		raw: false
+	})),
+	"a text body as received": map(writtenGen, (drawn): Written => ({ ...drawn, media: media(7) })),
+	"a binary body as received": map(writtenGen, (drawn): Written => ({
+		...drawn,
+		media: media(9),
+		terminal: false
+	})),
+	"--raw on a sequential body": map(writtenGen, (drawn): Written => ({
+		...drawn,
+		media: media(0),
+		raw: true,
+		records: [...drawn.records, { tokens: ["[", "1", ",", '"x y"', "]"], spaced: true }]
+	})),
+	"a record past --max-record-bytes": map(writtenGen, (drawn): Written => ({
+		...drawn,
+		media: media(0),
+		raw: false,
+		maxRecordBytes: Option.some(6),
+		records: [...drawn.records, { tokens: ["[", '"x y"', ",", "1", "]"], spaced: true }]
+	})),
+	"a binary body refused at a terminal": map(writtenGen, (drawn): Written => ({
+		...drawn,
+		media: media(9),
+		terminal: true,
+		output: false
+	})),
+	"sequential lines at a terminal": map(writtenGen, (drawn): Written => ({
+		...drawn,
+		media: media(0),
+		terminal: true,
+		output: false
+	})),
+	"--output": map(writtenGen, (drawn): Written => ({ ...drawn, output: true })),
+	"a stdout that breaks": map(writtenGen, (drawn): Written => ({
+		...drawn,
+		media: media(0),
+		terminal: false,
+		output: false,
+		breaksAfter: Option.some(1)
+	}))
+})

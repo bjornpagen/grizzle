@@ -12,8 +12,6 @@ import {
 	type Verdict
 } from "@bjornpagen/testing/commands"
 import {
-	type Aimed,
-	aimed,
 	array,
 	constant,
 	element,
@@ -22,7 +20,9 @@ import {
 	map,
 	oneOf,
 	shuffled,
-	weighted
+	weighted,
+	steeredAt,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import type { WildKind } from "@bjornpagen/testing/lsw"
 import type { Case } from "@bjornpagen/testing/property"
@@ -1860,9 +1860,11 @@ const levelPairOf =
  * draws one case in seven and namedGen one in 42: the floor and steered streams of the level check's bare identity, which
  * its kills run, reached none in 250 cases.
  */
-export const levelPairSpace: Aimed<readonly [LevelSubject, Named], LevelPairFeature> = aimed(
+export const levelPairSpace: Steered<readonly [LevelSubject, Named], LevelPairFeature> = steeredAt(
 	levelPairOf(namedGen),
-	[["renamed: plain", levelPairOf(renamedGen((renaming) => renaming.plain))]]
+	{
+		"renamed: plain": levelPairOf(renamedGen((renaming) => renaming.plain))
+	}
 )
 
 /** The arm switch with a relation parameter beside its scalar ones: the notes it is bound to, inserted as they are. */

@@ -1,5 +1,13 @@
 import { jsonText } from "@bjornpagen/grizzle-text/utf8"
-import { aimed, characterOf, element, type Gen, option, string } from "@bjornpagen/testing/gen"
+import {
+	characterOf,
+	element,
+	type Gen,
+	option,
+	string,
+	steeredAt,
+	type Space
+} from "@bjornpagen/testing/gen"
 import { regex } from "arkregex"
 import { Array as Arr, Duration, Effect, Option, String as Str } from "effect"
 import {
@@ -137,9 +145,9 @@ const bodyAcrossOrigins: Gen<Chain> = (source) => ({
  * The chains a case draws: any chain, and for a case aimed at a body refused across origins while no witness has
  * reached it, a chain made to reach it, which a chain of any shape reaches too rarely for the witnesses to meet.
  */
-export const chains = aimed<Chain, ChainFeature>(chain, [
-	["a body refused across origins", bodyAcrossOrigins]
-])
+export const chains = steeredAt(chain, {
+	"a body refused across origins": bodyAcrossOrigins
+} satisfies { readonly [S in ChainFeature]?: Space<Chain> })
 
 /** What one hop carried, as the oracle compares it: its origin, method, target, credentials and body. */
 type Hop = Readonly<{

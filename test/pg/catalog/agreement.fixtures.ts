@@ -469,5 +469,28 @@ export const nativeTargets = (rewritten: CatalogResult): ReadonlyArray<string> =
  * (agreementAims). */
 export const agreementSpace = aimed<AgreementCase, AgreementFeature>(
 	(source) => ({ entry: source.draw(entryGen), facts: source.draw(factsGen) }),
-	Arr.map(agreementFeatures, (f) => [f, agreementAims[f]] as const)
+	{
+		"entry ordinal": agreementAims["entry ordinal"],
+		"entry running": agreementAims["entry running"],
+		"entry bound neighbor": agreementAims["entry bound neighbor"],
+		"entry attached neighbor": agreementAims["entry attached neighbor"],
+		"entry as-of": agreementAims["entry as-of"],
+		"entry grouped share": agreementAims["entry grouped share"],
+		"entry keyed share": agreementAims["entry keyed share"],
+		"entry discrete percentile": agreementAims["entry discrete percentile"],
+		"entry continuous percentile": agreementAims["entry continuous percentile"],
+		"entry mode": agreementAims["entry mode"],
+		"applied R26": agreementAims["applied R26"],
+		"applied R27": agreementAims["applied R27"],
+		"applied R28": agreementAims["applied R28"],
+		"applied R29": agreementAims["applied R29"],
+		"applied R30": agreementAims["applied R30"],
+		"applied R31": agreementAims["applied R31"],
+		"applied R41": agreementAims["applied R41"],
+		"applied R42": agreementAims["applied R42"],
+		"applied none": agreementAims["applied none"],
+		"delivers rows": agreementAims["delivers rows"],
+		"R29 selecting -0": agreementAims["R29 selecting -0"],
+		"R30 selecting -0": agreementAims["R30 selecting -0"]
+	}
 )

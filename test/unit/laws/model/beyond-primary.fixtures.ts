@@ -214,15 +214,6 @@ export type BeyondFeature =
 	| "an immediate containment"
 	| "a deferred containment"
 
-/** The property's situations, each its own. */
-export const beyondFeatures = [
-	"a guarded key subsumed",
-	"two keys over one set in two orders, one object",
-	"a key beyond the primary",
-	"an immediate containment",
-	"a deferred containment"
-] as const satisfies ReadonlyArray<BeyondFeature>
-
 /** A key of T over every fact by `a`: an object beyond T's primary key. */
 const keyOnA: KeyDraw = { fields: ["a"], guard: [] }
 
@@ -273,7 +264,12 @@ const aimOf = (feature: BeyondFeature): Gen<BeyondCase> => {
  * The property's space: caseGen, and a steered case whose turn aims at a pending situation drawn at it (aimOf), so the
  * steered phase reaches every situation in at most as many cases as there are.
  */
-export const caseSpace: Aimed<BeyondCase, BeyondFeature> = aimed(
-	caseGen,
-	Arr.map(beyondFeatures, (feature) => [feature, aimOf(feature)] as const)
-)
+export const caseSpace: Aimed<BeyondCase, BeyondFeature> = aimed(caseGen, {
+	"a guarded key subsumed": aimOf("a guarded key subsumed"),
+	"two keys over one set in two orders, one object": aimOf(
+		"two keys over one set in two orders, one object"
+	),
+	"a key beyond the primary": aimOf("a key beyond the primary"),
+	"an immediate containment": aimOf("an immediate containment"),
+	"a deferred containment": aimOf("a deferred containment")
+})

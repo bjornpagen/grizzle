@@ -142,10 +142,10 @@ export const invalidationSituations: Arr.NonEmptyReadonlyArray<Feature> = [
 /** Drawn interleavings of the protocol's events, aimed at each situation by the history that reaches it. */
 export const stepsSpace: Aimed<ReadonlyArray<Step>, Feature> = aimed(
 	array(stepGen, { min: 1, max: 24 }),
-	[
-		["a stale invalidation heard before the check", staleBeforeCheckGen],
-		["a stale invalidation heard after the check", staleAfterCheckGen],
-		["a real invalidation ending a source", realInvalidationGen],
-		["a check finding no slot", noSlotGen]
-	]
+	{
+		"a stale invalidation heard before the check": staleBeforeCheckGen,
+		"a stale invalidation heard after the check": staleAfterCheckGen,
+		"a real invalidation ending a source": realInvalidationGen,
+		"a check finding no slot": noSlotGen
+	}
 )

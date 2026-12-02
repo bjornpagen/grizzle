@@ -1,7 +1,6 @@
 import { jsonText, type Json } from "@bjornpagen/grizzle-text/utf8"
 import { word } from "@bjornpagen/testing/dictionary"
 import {
-	aimed,
 	array,
 	boolean,
 	characterOf,
@@ -13,7 +12,8 @@ import {
 	int,
 	map,
 	option,
-	string
+	string,
+	steeredAt
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Duration, Effect, Option, Record as Rec, String as Str } from "effect"
 import { jsonContentFlags } from "#test/generated/content-parameters.dictionary.ts"
@@ -333,10 +333,17 @@ const caseFor = (focus: ContentFeature): Gen<Run> => {
  * The runs a case draws: the rotating stream's as the suite drew them (runOf); a case aimed at a required feature still
  * pending, from the run made to reach it (caseFor).
  */
-export const runs = aimed(
-	runOf,
-	Arr.map(FEATURES, (feature) => [feature, caseFor(feature)] as const)
-)
+export const runs = steeredAt(runOf, {
+	"the required parameter missing": caseFor("the required parameter missing"),
+	"text that is not JSON": caseFor("text that is not JSON"),
+	"an empty object": caseFor("an empty object"),
+	"a nested value": caseFor("a nested value"),
+	"an array given": caseFor("an array given"),
+	"an empty array": caseFor("an empty array"),
+	"a header given": caseFor("a header given"),
+	"a cookie given": caseFor("a cookie given"),
+	"text past ASCII": caseFor("text past ASCII")
+})
 
 /** The flags whose content is JSON, each a case of the help property. */
 export const jsonFlags: FiniteSpace<string> = finite(word(jsonContentFlags))

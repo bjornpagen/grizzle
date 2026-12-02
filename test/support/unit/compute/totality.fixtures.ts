@@ -1,6 +1,6 @@
 /** What the properties of totality.test.ts read: its spaces, models and helpers. */
 
-import { aimed, type Aimed, constant, element, type Gen } from "@bjornpagen/testing/gen"
+import { constant, element, type Gen, steeredAtList, type Steered } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import type { PreconditionKind } from "#compiler/core/errors.ts"
 import type { LiteralDesc } from "#compiler/ir/desc.ts"
@@ -230,7 +230,10 @@ const refusalAims = [
  * at a pending situation drawn at it (refusalAims), so the steered phase reaches every situation in at most as many
  * cases as there are.
  */
-export const literalSpace: Aimed<LiteralCase, RefusalFeature> = aimed(literalCaseGen, refusalAims)
+export const literalSpace: Steered<LiteralCase, RefusalFeature> = steeredAtList(
+	literalCaseGen,
+	refusalAims
+)
 
 /** The literals property's situations, one per aim. */
 export const refusalSituations: ReadonlyArray<RefusalFeature> = Arr.map(refusalAims, ([f]) => f)
@@ -364,4 +367,7 @@ export const guardSituations: ReadonlyArray<GuardFeature> = Arr.map(guardAims, (
  * at a pending situation drawn at it (guardAims), so the steered phase reaches every situation in at most as many cases
  * as there are.
  */
-export const guardedSpace: Aimed<GuardedCase, GuardFeature> = aimed(guardedCaseGen, guardAims)
+export const guardedSpace: Steered<GuardedCase, GuardFeature> = steeredAtList(
+	guardedCaseGen,
+	guardAims
+)

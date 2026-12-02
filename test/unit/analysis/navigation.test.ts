@@ -1,6 +1,6 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { aimed, finite } from "@bjornpagen/testing/gen"
+import { finite, steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import {
@@ -45,18 +45,14 @@ import {
  */
 export const navigationKeepsEveryGeneratedReadsAnswerByTheReferenceOverTheCheckedIR =
 	property.explore(
-		aimed(caseSketchGen, [
-			["a navigated read inlining an imported query", navigatedSketchGen(["import", "bind join"])],
-			["a navigated read with a negation", navigatedSketchGen(["negation", "bind join"])],
-			[
-				"a navigated read joining a float variable through an inlined import",
-				floatImportJoinSketchGen
-			],
-			[
-				"a navigated read keeping a row beside a one-column negation of a relation that holds a fact",
+		steeredAt(caseSketchGen, {
+			"a navigated read inlining an imported query": navigatedSketchGen(["import", "bind join"]),
+			"a navigated read with a negation": navigatedSketchGen(["negation", "bind join"]),
+			"a navigated read joining a float variable through an inlined import":
+				floatImportJoinSketchGen,
+			"a navigated read keeping a row beside a one-column negation of a relation that holds a fact":
 				oneColumnNegationSketchGen
-			]
-		]),
+		}),
 		{
 			needs: {},
 			budget: { floor: 100, steered: 400 },

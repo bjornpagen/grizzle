@@ -2,8 +2,6 @@
 
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import {
-	type Aimed,
-	aimed,
 	array,
 	boolean,
 	characterOf,
@@ -16,7 +14,9 @@ import {
 	recursive,
 	string,
 	uniqueArray,
-	weighted
+	weighted,
+	steeredAt,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import {
 	Array as Arr,
@@ -316,66 +316,50 @@ const collectionAliased: Gen<YamlDocument> = (s) => {
 }
 
 /** Documents, aimed at each pending situation by a document built to reach it. */
-export const documents: Aimed<YamlDocument, ValueFeature> = aimed(drawnDocuments, [
-	[
-		"a plain word YAML 1.1 reads as another type",
-		documentsWith(
-			entryWith(
-				{ text: "word", plain: false },
-				map(plainValue, (value): Node => ({ kind: "string", value }))
-			)
+export const documents: Steered<YamlDocument, ValueFeature> = steeredAt(drawnDocuments, {
+	"a plain word YAML 1.1 reads as another type": documentsWith(
+		entryWith(
+			{ text: "word", plain: false },
+			map(plainValue, (value): Node => ({ kind: "string", value }))
 		)
-	],
-	[
-		"a plain key YAML reads as another type",
-		documentsWith(entryWith({ text: "0x1F", plain: true }, scalarNode))
-	],
-	["the merge key over a mapping", documentsWith(mergeEntry)],
-	[
-		"a __proto__ key",
-		documentsWith(
-			entryWith(
-				{ text: "__proto__", plain: true },
-				map(entriesOf(scalarNode, { min: 1, max: 2 }), (entries): Node => ({
-					kind: "map",
-					entries
-				}))
-			)
+	),
+	"a plain key YAML reads as another type": documentsWith(
+		entryWith({ text: "0x1F", plain: true }, scalarNode)
+	),
+	"the merge key over a mapping": documentsWith(mergeEntry),
+	"a __proto__ key": documentsWith(
+		entryWith(
+			{ text: "__proto__", plain: true },
+			map(entriesOf(scalarNode, { min: 1, max: 2 }), (entries): Node => ({
+				kind: "map",
+				entries
+			}))
 		)
-	],
-	["an alias of a collection", collectionAliased],
-	[
-		"a flow sequence hundreds deep",
-		documentsWith(
-			entryWith(
-				{ text: "deep", plain: false },
-				map(int(100, 300), (depth): Node => ({ kind: "flow", depth }))
-			)
+	),
+	"an alias of a collection": collectionAliased,
+	"a flow sequence hundreds deep": documentsWith(
+		entryWith(
+			{ text: "deep", plain: false },
+			map(int(100, 300), (depth): Node => ({ kind: "flow", depth }))
 		)
-	],
-	[
-		"a block sequence",
-		documentsWith(
-			entryWith(
-				{ text: "list", plain: false },
-				map(array(scalarNode, { min: 1, max: 3 }), (items): Node => ({ kind: "seq", items }))
-			)
+	),
+	"a block sequence": documentsWith(
+		entryWith(
+			{ text: "list", plain: false },
+			map(array(scalarNode, { min: 1, max: 3 }), (items): Node => ({ kind: "seq", items }))
 		)
-	],
-	[
-		"a nested mapping",
-		documentsWith(
-			entryWith(
-				{ text: "nested", plain: false },
-				map(entriesOf(scalarNode, { min: 1, max: 3 }), (entries): Node => ({
-					kind: "map",
-					entries
-				}))
-			)
+	),
+	"a nested mapping": documentsWith(
+		entryWith(
+			{ text: "nested", plain: false },
+			map(entriesOf(scalarNode, { min: 1, max: 3 }), (entries): Node => ({
+				kind: "map",
+				entries
+			}))
 		)
-	],
-	["a byte order mark", map(drawnDocuments, (doc): YamlDocument => ({ ...doc, bom: true }))]
-])
+	),
+	"a byte order mark": map(drawnDocuments, (doc): YamlDocument => ({ ...doc, bom: true }))
+})
 
 /** An alias entry's key: one no drawn key can be, so it is never a duplicate. */
 const aliasKey = (at: number, target: number): Text => ({
@@ -594,46 +578,45 @@ const wideEntry: readonly [Text, Node] = [
 ]
 
 /** Documents with one planted hazard, aimed at each pending situation by a plant built to reach it. */
-export const planted: Aimed<Planted, HazardFeature> = aimed(plantedOf(hazardGen, boolean, []), [
-	["a duplicate key", plantedOf(constant<Hazard>({ kind: "duplicate key" }), boolean, [])],
-	["a second document", plantedOf(constant<Hazard>({ kind: "second document" }), boolean, [])],
-	["an alias cycle", plantedOf(constant<Hazard>({ kind: "alias cycle" }), boolean, [])],
-	["a sequence as a key", plantedOf(constant<Hazard>({ kind: "sequence as a key" }), boolean, [])],
-	["a mapping as a key", plantedOf(constant<Hazard>({ kind: "mapping as a key" }), boolean, [])],
-	[
-		"a timestamp tag",
-		plantedOf(constant<Hazard>({ kind: "tag", tag: "!!timestamp 2001-12-14" }), boolean, [])
-	],
-	[
-		"a binary tag",
-		plantedOf(constant<Hazard>({ kind: "tag", tag: "!!binary R0lGODlh" }), boolean, [])
-	],
-	["a custom tag", plantedOf(constant<Hazard>({ kind: "tag", tag: "!custom value" }), boolean, [])],
-	["an infinity", plantedOf(constant<Hazard>({ kind: "non-finite", text: ".inf" }), boolean, [])],
-	[
-		"a NaN",
-		plantedOf(
+export const planted: Steered<Planted, HazardFeature> = steeredAt(
+	plantedOf(hazardGen, boolean, []),
+	{
+		"a duplicate key": plantedOf(constant<Hazard>({ kind: "duplicate key" }), boolean, []),
+		"a second document": plantedOf(constant<Hazard>({ kind: "second document" }), boolean, []),
+		"an alias cycle": plantedOf(constant<Hazard>({ kind: "alias cycle" }), boolean, []),
+		"a sequence as a key": plantedOf(constant<Hazard>({ kind: "sequence as a key" }), boolean, []),
+		"a mapping as a key": plantedOf(constant<Hazard>({ kind: "mapping as a key" }), boolean, []),
+		"a timestamp tag": plantedOf(
+			constant<Hazard>({ kind: "tag", tag: "!!timestamp 2001-12-14" }),
+			boolean,
+			[]
+		),
+		"a binary tag": plantedOf(
+			constant<Hazard>({ kind: "tag", tag: "!!binary R0lGODlh" }),
+			boolean,
+			[]
+		),
+		"a custom tag": plantedOf(constant<Hazard>({ kind: "tag", tag: "!custom value" }), boolean, []),
+		"an infinity": plantedOf(constant<Hazard>({ kind: "non-finite", text: ".inf" }), boolean, []),
+		"a NaN": plantedOf(
 			map(element<".nan" | ".NaN">([".nan", ".NaN"]), (text): Hazard => ({
 				kind: "non-finite",
 				text
 			})),
 			boolean,
 			[]
-		)
-	],
-	["an unclosed flow", plantedOf(constant<Hazard>({ kind: "unclosed flow" }), boolean, [])],
-	[
-		"an unclosed nesting thousands deep",
-		plantedOf(
+		),
+		"an unclosed flow": plantedOf(constant<Hazard>({ kind: "unclosed flow" }), boolean, []),
+		"an unclosed nesting thousands deep": plantedOf(
 			map(int(2000, 5000), (depth): Hazard => ({ kind: "unclosed nesting", depth })),
 			boolean,
 			[]
-		)
-	],
-	["an empty stream", plantedOf(constant<Hazard>({ kind: "empty stream" }), boolean, [])],
-	["a byte order mark before the hazard", plantedOf(locatedHazard, constant(true), [])],
-	["a wide character before the hazard", plantedOf(locatedHazard, boolean, [wideEntry])]
-])
+		),
+		"an empty stream": plantedOf(constant<Hazard>({ kind: "empty stream" }), boolean, []),
+		"a byte order mark before the hazard": plantedOf(locatedHazard, constant(true), []),
+		"a wide character before the hazard": plantedOf(locatedHazard, boolean, [wideEntry])
+	}
+)
 
 /** The lines a hazard adds after the document's own. */
 const hazardLines = (doc: YamlDocument, hazard: Hazard): ReadonlyArray<string> => {

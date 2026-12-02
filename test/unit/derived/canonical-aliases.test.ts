@@ -12,13 +12,11 @@
  * no alias's name can reach.
  */
 import { assert } from "@bjornpagen/testing/assert"
-import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import {
 	aliasShapeSpace,
 	type AliasSituation,
-	aliasSituations,
 	tableObjects,
 	withAliases,
 	withOne
@@ -28,19 +26,11 @@ import {
  * Aliases of one definition plan the one table, key, indexes and publication their canonical relation plans alone.
  *
  * @limitKind derived
- * @owner test/unit/derived/canonical-aliases.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation floor 12, a quarter of 48, as the property stated them; steered, one case per situation: each steered
- *   case reaches the situation its turn aims at by construction (canonical-aliases.fixtures.ts aliasShapeSpace: three
- *   aliases, or a witness shape for each holding and the index past the key), and the runner's turns aim a window's
- *   cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many
- *   steered cases as there are situations
+ * @derivation floor 12, a quarter of 48, as the property stated them
  */
 export const aliasesOfOneDefinitionPlanTheOneTableKeyAndIndexesOfTheirCanonicalRelation =
 	property.explore(aliasShapeSpace, {
 		needs: {},
-		situations: aliasSituations satisfies ReadonlyArray<Reached<AliasSituation>>,
 		check: (_, c: Case<AliasSituation>) => (s) =>
 			Effect.sync(() => {
 				const aliased = withAliases(s)
@@ -66,7 +56,7 @@ export const aliasesOfOneDefinitionPlanTheOneTableKeyAndIndexesOfTheirCanonicalR
 			kind: "second-implementation",
 			name: "the installation of the first alias alone, every read over it"
 		},
-		budget: { floor: 12, steered: aliasSituations.length },
+		budget: { floor: 12 },
 		show: Formatter.format,
 		kept: [],
 		kills: [

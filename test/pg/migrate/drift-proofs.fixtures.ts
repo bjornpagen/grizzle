@@ -1,8 +1,8 @@
 /** What the properties of drift-proofs.test.ts read: its spaces, models and helpers. */
 
 import { defined, nonEmpty } from "@bjornpagen/testing/assert"
-import { aimed, element, type Gen, int } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, Option, Result } from "effect"
+import { element, type Gen, int, steeredAt } from "@bjornpagen/testing/gen"
+import { Array as Arr, Effect, Option, Record as Rec, Result } from "effect"
 import type { DriftMismatch, ProofRow } from "#adapter/admission/drift.ts"
 import type { BatchFailure, InputTooLarge, ServerError } from "#adapter/errors/failures.ts"
 import { type MigrationSession, proofsStage } from "#adapter/migrate/session.ts"
@@ -91,24 +91,24 @@ const editCase =
  * each version's migrate; a case of a history of two versions or more migrates a version over another, a hand edit's
  * own case over a history that holds an object of it. The steered phase reaches each by construction.
  */
-const proofAims: ReadonlyArray<readonly [ProofFeature, Gen<ProofCase>]> = [
-	["the first version", caseGen],
-	["a version over another", editCase("a column added", (held) => Arr.filter(held, (n) => n > 1))],
-	["nothing changed", caseGen],
-	...Arr.map(
-		handEdits,
-		(edit) => [`hand edit: ${edit}` as const, editCase(edit, (held) => held)] as const
-	)
-]
+const proofAims = {
+	"the first version": caseGen,
+	"a version over another": editCase("a column added", (held) => Arr.filter(held, (n) => n > 1)),
+	"nothing changed": caseGen,
+	"hand edit: a column added": editCase("a column added", (held) => held),
+	"hand edit: an index dropped": editCase("an index dropped", (held) => held),
+	"hand edit: a check dropped": editCase("a check dropped", (held) => held),
+	"hand edit: a trigger disabled": editCase("a trigger disabled", (held) => held)
+} satisfies { readonly [S in ProofFeature]?: Gen<ProofCase> }
 
 /** The features every case requires, each aimed at (proofAims). */
 export const proofSituations: Arr.NonEmptyReadonlyArray<ProofFeature> = nonEmpty(
-	Arr.map(proofAims, ([feature]) => feature),
+	Rec.keys(proofAims),
 	"the proof situations"
 )
 
 /** A case: drawn, and while a feature is pending one constructed to reach it (proofAims). */
-export const proofSpace = aimed(caseGen, proofAims)
+export const proofSpace = steeredAt(caseGen, proofAims)
 
 /** The proofs' rows as the drift check reads them, by the proofs' rows statement on the migration session. */
 export const proofRowsOf = (

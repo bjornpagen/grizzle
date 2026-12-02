@@ -2,14 +2,14 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import {
-	aimed,
-	type Aimed,
 	array,
 	constant,
 	element,
 	type Gen,
 	map,
-	weighted
+	weighted,
+	steeredAt,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Record as Rec } from "effect"
 import { baseOf, sameScalarType, type ScalarType } from "#compiler/ir/scalar.ts"
@@ -480,16 +480,34 @@ const fixedArms: {
  * One to four arms, aimed at each situation: a fixed situation by its union, and plain literals alone typed by each
  * JavaScript default by one to four plain literals of that default.
  */
-export const armsSpace: Aimed<ReadonlyArray<Arm>, Feature> = aimed(
+export const armsSpace: Steered<ReadonlyArray<Arm>, Feature> = steeredAt(
 	array(armGen, { min: 1, max: 4 }),
-	[
-		...Arr.map(
-			fixedSituations,
-			(situation) => [situation, constant(fixedArms[situation])] as const
+	{
+		"a plain text its rule fixes Kind to": constant(
+			fixedArms["a plain text its rule fixes Kind to"]
 		),
-		...Arr.map(
-			plainDefaults,
-			(type) => [`plain literals only, typed ${type}` as const, plainOnlyGen(type)] as const
-		)
-	]
+		"a plain text its rule fixes Kind to by a handle": constant(
+			fixedArms["a plain text its rule fixes Kind to by a handle"]
+		),
+		"a Numeric or a Money": constant(fixedArms["a Numeric or a Money"]),
+		"a plain literal beside a term-typed arm": constant(
+			fixedArms["a plain literal beside a term-typed arm"]
+		),
+		"a plain literal the term-typed arms' type refuses": constant(
+			fixedArms["a plain literal the term-typed arms' type refuses"]
+		),
+		"a handle": constant(fixedArms["a handle"]),
+		"a typed literal": constant(fixedArms["a typed literal"]),
+		"plain literals only": constant(fixedArms["plain literals only"]),
+		"a number that is no safe integer": constant(fixedArms["a number that is no safe integer"]),
+		"text of two refinements": constant(fixedArms["text of two refinements"]),
+		refused: constant(fixedArms["refused"]),
+		typed: constant(fixedArms["typed"]),
+		"plain literals only, typed text": plainOnlyGen("text"),
+		"plain literals only, typed integer": plainOnlyGen("integer"),
+		"plain literals only, typed bigint": plainOnlyGen("bigint"),
+		"plain literals only, typed numeric": plainOnlyGen("numeric"),
+		"plain literals only, typed money": plainOnlyGen("money"),
+		"plain literals only, typed boolean": plainOnlyGen("boolean")
+	}
 )

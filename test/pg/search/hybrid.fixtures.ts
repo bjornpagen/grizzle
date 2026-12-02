@@ -1,6 +1,14 @@
 /** What the property of hybrid.test.ts reads: its schema, its hybrid query and the record over it, populations and references. */
 
-import { aimed, array, constant, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
+import {
+	array,
+	constant,
+	element,
+	type Gen,
+	int,
+	weighted,
+	steeredAt
+} from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import type { ExecutedStatement } from "#adapter/types/db.ts"
 import { planNodes } from "#bench/harness/explain.ts"
@@ -574,62 +582,55 @@ const overLarge =
  * (matchedCatalog); and the seeded catalog probed at a narrow route (narrowSeededRoute), once at the anchor's vector,
  * whose hnswEfSearch nearest lessons lie outside the route (seededLessons).
  */
-export const hybridCaseGen = aimed<HybridCase, HybridFeature>(drawnCase, [
-	[
-		"a route some lessons pass",
-		overLarge((c) => {
-			const first = Option.getOrThrowWith(Arr.head(catalogLessons(c)), () => new Error("a lesson"))
-			return {
-				subject: first.subject,
-				grade: first.grade,
-				app: first.app,
-				intervention: first.intervention
-			}
-		}, drawnTake)
-	],
-	[
-		"a route no lesson passes",
-		overLarge((c) => ({ subject: c.subjects, grade: 12, app: 0, intervention: "both" }), drawnTake)
-	],
-	["a nearest arm filled beside the range filter", overLarge(widestRoute, drawnTake)],
-	[
-		"a lesson both arms hold",
-		(s) => {
-			const { catalog, lesson, word } = matchedCatalog(
-				s.draw(int(1, armTake)),
-				s.draw(int(0, 2 ** 31 - 1)),
-				s.draw(int(1, 2)),
-				s.draw(int(1, 2))
-			)
-			const probe = s.draw(probeGen(catalog.subjects, catalog.apps))
-			return {
-				population: { kind: "drawn", catalog },
-				probes: [
-					{
-						...probe,
-						q: word,
-						subject: lesson.subject,
-						grade: lesson.grade,
-						app: lesson.app,
-						intervention: lesson.intervention
-					}
-				]
-			}
+export const hybridCaseGen = steeredAt<HybridCase, HybridFeature>(drawnCase, {
+	"a route some lessons pass": overLarge((c) => {
+		const first = Option.getOrThrowWith(Arr.head(catalogLessons(c)), () => new Error("a lesson"))
+		return {
+			subject: first.subject,
+			grade: first.grade,
+			app: first.app,
+			intervention: first.intervention
 		}
-	],
-	["a take that cuts the fusion short", overLarge(widestRoute, constant(1))],
-	[
-		"a nearest arm served by the HNSW index",
-		probing({ kind: "seeded" }, () => narrowSeededRoute, drawnTake)
-	],
-	[
-		"a nearest arm the HNSW index serves filled over a route admitting none of the candidates nearest its vector",
+	}, drawnTake),
+	"a route no lesson passes": overLarge(
+		(c) => ({ subject: c.subjects, grade: 12, app: 0, intervention: "both" }),
+		drawnTake
+	),
+	"a nearest arm filled beside the range filter": overLarge(widestRoute, drawnTake),
+	"a lesson both arms hold": (s) => {
+		const { catalog, lesson, word } = matchedCatalog(
+			s.draw(int(1, armTake)),
+			s.draw(int(0, 2 ** 31 - 1)),
+			s.draw(int(1, 2)),
+			s.draw(int(1, 2))
+		)
+		const probe = s.draw(probeGen(catalog.subjects, catalog.apps))
+		return {
+			population: { kind: "drawn", catalog },
+			probes: [
+				{
+					...probe,
+					q: word,
+					subject: lesson.subject,
+					grade: lesson.grade,
+					app: lesson.app,
+					intervention: lesson.intervention
+				}
+			]
+		}
+	},
+	"a take that cuts the fusion short": overLarge(widestRoute, constant(1)),
+	"a nearest arm served by the HNSW index": probing(
+		{ kind: "seeded" },
+		() => narrowSeededRoute,
+		drawnTake
+	),
+	"a nearest arm the HNSW index serves filled over a route admitting none of the candidates nearest its vector":
 		(s) => {
 			const probe = s.draw(probing({ kind: "seeded" }, () => narrowSeededRoute, drawnTake))
 			return { ...probe, probes: Arr.map(probe.probes, (p) => ({ ...p, vector: anchor })) }
 		}
-	]
-])
+})
 
 /**
  * The facts a case loads into its own clone: its drawn catalog's, or none over the seeded catalog, which its clone

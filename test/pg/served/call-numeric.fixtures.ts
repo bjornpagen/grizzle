@@ -1,6 +1,6 @@
 /** What the property of call-numeric.test.ts reads: its schema, its programs, its space and its model. */
 
-import { aimed, constant, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
+import { constant, element, type Gen, int, weighted, steeredAtList } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Fn, Num } from "#compiler/public/compute.ts"
@@ -234,7 +234,7 @@ const oneOf =
  * The drawn decimals, aimed at each situation by a case of one decimal that reaches it: each kind's own; numeric's
  * widest integer, whose double is past numeric's format; and an ordinary decimal, whose double is answered.
  */
-export const caseGen = aimed<NumericCase, NumericSituation>(drawnCase, [
+export const caseGen = steeredAtList<NumericCase, NumericSituation>(drawnCase, [
 	...Arr.map(Rec.keys(drawnOf), (feature) => [feature, oneOf(feature)] as const),
 	[
 		"a sum past numeric's format refused",

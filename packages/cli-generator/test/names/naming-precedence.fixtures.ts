@@ -7,14 +7,14 @@
 
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import {
-	aimed,
-	type Aimed,
 	array,
 	constant,
 	element,
 	type Gen,
 	option,
-	weighted
+	weighted,
+	steeredAt,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Order, Record, Result, String as Str } from "effect"
 import { decodeAuthorConfig } from "#model/author-config.ts"
@@ -614,112 +614,74 @@ const one = constant<ReadonlyArray<0 | 1>>([0])
 const both = constant<ReadonlyArray<0 | 1>>([0, 1])
 
 /** Operations, aimed at every command and group source, the group-word drop, aliases of each kind, skips and nesting. */
-export const precedenceSpace: Aimed<ReadonlyArray<OperationSketch>, Feature> = aimed(
+export const precedenceSpace: Steered<ReadonlyArray<OperationSketch>, Feature> = steeredAt(
 	caseGen(element<ReadonlyArray<0 | 1>>([[0], [1], [0, 1]]), (op) => op),
-	[
-		[
-			"a command named by config",
-			caseGen(one, (op) => ({
-				...op,
-				configCommand: Option.some("configured-command"),
-				skip: false
-			}))
-		],
-		[
-			"a command named by x-forge",
-			caseGen(one, (op) => ({
-				...none(op),
-				forge: Option.some({ names: "method", method: "forgeMethod" }),
-				fern: Option.some({ names: "method", method: "fernMethod" })
-			}))
-		],
-		[
-			"a command named by x-fern",
-			caseGen(one, (op) => ({
-				...none(op),
-				fern: Option.some({ names: "method", method: "fernMethod" })
-			}))
-		],
-		[
-			"a command named by operationId",
-			caseGen(one, (op) => ({ ...none(op), operationId: Option.some("fetch") }))
-		],
-		[
-			"a command named by route",
-			caseGen(one, (op) => ({ ...none(op), operationId: Option.none() }))
-		],
-		[
-			"a group named by config",
-			caseGen(one, (op) => ({
-				...none(op),
-				configGroup: Option.some("configured"),
-				tags: ["things"]
-			}))
-		],
-		[
-			"a group named by x-forge",
-			caseGen(one, (op) => ({
-				...none(op),
-				forge: Option.some({ names: "group", group: ["forge-group"] }),
-				fern: Option.some({ names: "group", group: ["fern-group"] })
-			}))
-		],
-		[
-			"a group named by x-fern",
-			caseGen(one, (op) => ({
-				...none(op),
-				fern: Option.some({ names: "group", group: ["fern-group"] }),
-				tags: ["things"]
-			}))
-		],
-		["a group named by tag", caseGen(one, (op) => ({ ...none(op), tags: ["things"] }))],
-		["a group named by none", caseGen(one, (op) => ({ ...none(op), tags: [] }))],
-		[
-			"a group word dropped",
-			caseGen(one, (op) => ({
-				...none(op),
-				operationId: Option.some("things_get"),
-				tags: ["things"]
-			}))
-		],
-		[
-			"an extension alias",
-			caseGen(one, (op) => ({
-				...none(op),
-				operationId: Option.some("zones_status_edit"),
-				aliases: Option.some([
-					{
-						forge: Option.some({ names: "both", group: ["zones", "settings"], method: "pause" }),
-						fern: Option.none(),
-						operationId: Option.none()
-					}
-				])
-			}))
-		],
-		[
-			"a config alias",
-			caseGen(one, (op) => ({
-				...none(op),
-				operationId: Option.some("zones_status_edit"),
-				configAliases: Option.some([
-					{ group: Option.some(["zones"]), method: Option.some("pause") }
-				])
-			}))
-		],
-		[
-			"a skipped operation",
-			caseGen(both, (op) => ({
-				...op,
-				operationId: Option.some(op.slot === 0 ? "fetch" : "store"),
-				skip: op.slot === 0
-			}))
-		],
-		[
-			"a nested extension group",
-			caseGen(one, (op) => ({
-				...none(op),
-				forge: Option.some({ names: "both", group: ["accounts", "members"], method: "suspend" })
-			}))
-		]
-	]
+	{
+		"a command named by config": caseGen(one, (op) => ({
+			...op,
+			configCommand: Option.some("configured-command"),
+			skip: false
+		})),
+		"a command named by x-forge": caseGen(one, (op) => ({
+			...none(op),
+			forge: Option.some({ names: "method", method: "forgeMethod" }),
+			fern: Option.some({ names: "method", method: "fernMethod" })
+		})),
+		"a command named by x-fern": caseGen(one, (op) => ({
+			...none(op),
+			fern: Option.some({ names: "method", method: "fernMethod" })
+		})),
+		"a command named by operationId": caseGen(one, (op) => ({
+			...none(op),
+			operationId: Option.some("fetch")
+		})),
+		"a command named by route": caseGen(one, (op) => ({ ...none(op), operationId: Option.none() })),
+		"a group named by config": caseGen(one, (op) => ({
+			...none(op),
+			configGroup: Option.some("configured"),
+			tags: ["things"]
+		})),
+		"a group named by x-forge": caseGen(one, (op) => ({
+			...none(op),
+			forge: Option.some({ names: "group", group: ["forge-group"] }),
+			fern: Option.some({ names: "group", group: ["fern-group"] })
+		})),
+		"a group named by x-fern": caseGen(one, (op) => ({
+			...none(op),
+			fern: Option.some({ names: "group", group: ["fern-group"] }),
+			tags: ["things"]
+		})),
+		"a group named by tag": caseGen(one, (op) => ({ ...none(op), tags: ["things"] })),
+		"a group named by none": caseGen(one, (op) => ({ ...none(op), tags: [] })),
+		"a group word dropped": caseGen(one, (op) => ({
+			...none(op),
+			operationId: Option.some("things_get"),
+			tags: ["things"]
+		})),
+		"an extension alias": caseGen(one, (op) => ({
+			...none(op),
+			operationId: Option.some("zones_status_edit"),
+			aliases: Option.some([
+				{
+					forge: Option.some({ names: "both", group: ["zones", "settings"], method: "pause" }),
+					fern: Option.none(),
+					operationId: Option.none()
+				}
+			])
+		})),
+		"a config alias": caseGen(one, (op) => ({
+			...none(op),
+			operationId: Option.some("zones_status_edit"),
+			configAliases: Option.some([{ group: Option.some(["zones"]), method: Option.some("pause") }])
+		})),
+		"a skipped operation": caseGen(both, (op) => ({
+			...op,
+			operationId: Option.some(op.slot === 0 ? "fetch" : "store"),
+			skip: op.slot === 0
+		})),
+		"a nested extension group": caseGen(one, (op) => ({
+			...none(op),
+			forge: Option.some({ names: "both", group: ["accounts", "members"], method: "suspend" })
+		}))
+	}
 )

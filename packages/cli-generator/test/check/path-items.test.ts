@@ -25,13 +25,6 @@ import {
 /** Every key of a Components Object map is refused as CMP-13 exactly when the component-name grammar refuses it. */
 export const componentKeys = property.explore(keysSpace, {
 	needs: {},
-	situations: [
-		"a key the grammar admits",
-		"a key the grammar refuses",
-		"the empty key",
-		"a refused key under pathItems",
-		"a refused key under mediaTypes"
-	],
 	check: (_, k: Case<KeyFeature>) => (c) =>
 		Effect.gen(function* () {
 			k.noteAll(keyFeaturesOf(c))
@@ -78,13 +71,6 @@ export const componentKeys = property.explore(keysSpace, {
 /** The path items the checks walk are the `paths` entries in order, each standing for the end of its reference chain. */
 export const entryPathItems = property.explore(itemsSpace, {
 	needs: {},
-	situations: [
-		"an inline path item",
-		"a referenced path item",
-		"a chain of references",
-		"a key a pointer escapes ~ in",
-		"several path items"
-	],
 	check: (_, k: Case<ItemFeature>) => (c) =>
 		Effect.gen(function* () {
 			k.noteAll(itemFeaturesOf(c))

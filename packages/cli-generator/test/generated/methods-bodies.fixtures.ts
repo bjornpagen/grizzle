@@ -1,7 +1,15 @@
 /** What the property of methods-bodies.test.ts reads: its space, the package it runs, and the request each case must send. */
 
 import { jsonText } from "@bjornpagen/grizzle-text/utf8"
-import { type Aimed, aimed, bytes, constant, element, type Gen, map } from "@bjornpagen/testing/gen"
+import {
+	bytes,
+	constant,
+	element,
+	type Gen,
+	map,
+	steeredAt,
+	type Steered
+} from "@bjornpagen/testing/gen"
 import { Array as Arr, Duration, Effect, Record as Rec, String as Str } from "effect"
 import {
 	type CaptureServer,
@@ -141,28 +149,22 @@ const bodyOf = (kind: "file" | "stdin", drawnBytes: Gen<Uint8Array>): Gen<Body> 
  * reach it, since the lower- and mixed-case keys are one operation each among the box's and an empty body one length
  * among sixty-five.
  */
-export const send: Aimed<Send, MethodFeature> = aimed(sendOf(element(OPERATIONS), body), [
-	["a method member", sendOf(map(element(MEMBERS), memberOperation), body)],
-	["an additional operation", sendOf(map(element(ADDITIONAL), additionalOperation), body)],
-	["a lower-case additional method", sendOf(constant(additionalOperation("purge")), body)],
-	["a mixed-case additional method", sendOf(constant(additionalOperation("MkCol")), body)],
-	[
-		"a method holding a token symbol",
-		sendOf(
-			map(element(TOKEN_SYMBOLS), (symbol) => additionalOperation(`M${symbol}9`)),
-			body
-		)
-	],
-	["no body", sendOf(element(OPERATIONS), constant<Body>({ kind: "none" }))],
-	["a file body", sendOf(element(OPERATIONS), bodyOf("file", bytes({ min: 0, max: 64 })))],
-	["a stdin body", sendOf(element(OPERATIONS), bodyOf("stdin", bytes({ min: 0, max: 64 })))],
-	[
-		"an empty body",
-		sendOf(element(OPERATIONS), (source) =>
-			bodyOf(element(["file", "stdin"] as const)(source), constant(new Uint8Array(0)))(source)
-		)
-	]
-])
+export const send: Steered<Send, MethodFeature> = steeredAt(sendOf(element(OPERATIONS), body), {
+	"a method member": sendOf(map(element(MEMBERS), memberOperation), body),
+	"an additional operation": sendOf(map(element(ADDITIONAL), additionalOperation), body),
+	"a lower-case additional method": sendOf(constant(additionalOperation("purge")), body),
+	"a mixed-case additional method": sendOf(constant(additionalOperation("MkCol")), body),
+	"a method holding a token symbol": sendOf(
+		map(element(TOKEN_SYMBOLS), (symbol) => additionalOperation(`M${symbol}9`)),
+		body
+	),
+	"no body": sendOf(element(OPERATIONS), constant<Body>({ kind: "none" })),
+	"a file body": sendOf(element(OPERATIONS), bodyOf("file", bytes({ min: 0, max: 64 }))),
+	"a stdin body": sendOf(element(OPERATIONS), bodyOf("stdin", bytes({ min: 0, max: 64 }))),
+	"an empty body": sendOf(element(OPERATIONS), (source) =>
+		bodyOf(element(["file", "stdin"] as const)(source), constant(new Uint8Array(0)))(source)
+	)
+})
 
 /** What a request carried, as the oracle compares it. */
 type Sent = Readonly<{

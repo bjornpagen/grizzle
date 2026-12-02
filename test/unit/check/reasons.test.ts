@@ -17,7 +17,6 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { type Reached } from "@bjornpagen/testing/features"
 import { corruptedFeature } from "@bjornpagen/testing/lsw"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
@@ -32,8 +31,7 @@ import {
 	type DomainFeature,
 	domainFeatures,
 	domainQuery,
-	domainSchema,
-	domainSituations
+	domainSchema
 } from "#test/unit/check/domains.ts"
 import { liveOf, type Planted } from "#test/unit/check/faults.ts"
 import { programCaseOf } from "#test/unit/check/programs.fixtures.ts"
@@ -42,11 +40,9 @@ import {
 	expectedOf,
 	type FaultFeature,
 	faultOf,
-	faultSituations,
 	faultSpace,
 	literalAt,
 	type LiteralFeature,
-	literalSituations,
 	readAt,
 	slotSpace
 } from "#test/unit/check/reasons.fixtures.ts"
@@ -57,20 +53,13 @@ import { Lab } from "#test/unit/check/schemas.ts"
  * and admitted within.
  *
  * @limitKind derived
- * @owner test/unit/check/reasons.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 75, a quarter of 300, its suite's count before it was a property (test/unit/check/reasons.test.ts
- *   at 4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
- *   construction (reasons.fixtures.ts slotSpace, a literal chosen for each situation), and the runner's turns aim a
- *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
- *   as many steered cases as there are situations
+ *   at 4ca3036a)
  */
 export const aLiteralAtATypedSlotIsNoLiteralOfAnotherHostKindOrRangeRefusedOutsideItsDomainOrLanguageAndAdmittedWithin =
 	property.explore(slotSpace, {
 		needs: {},
-		budget: { floor: 75, steered: literalSituations.length },
-		situations: literalSituations satisfies ReadonlyArray<Reached<LiteralFeature>>,
+		budget: { floor: 75 },
 		check:
 			(_, c: Case<LiteralFeature>) =>
 			({ slot, value }) =>
@@ -115,20 +104,13 @@ export const aLiteralAtATypedSlotIsNoLiteralOfAnotherHostKindOrRangeRefusedOutsi
  * with that name.
  *
  * @limitKind derived
- * @owner test/unit/check/reasons.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 25, a quarter of 100, its suite's count before it was a property (test/unit/check/reasons.test.ts
- *   at 4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
- *   construction (domains.ts domainCaseSpace, the declarations built for each situation), and the runner's turns aim a
- *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
- *   as many steered cases as there are situations
+ *   at 4ca3036a)
  */
 export const aQuerysDomainsAreOneDescriptorPerNameAcrossTheQueryAndItsSchemaANameDeclaredWithTwoRefusedWithThatName =
 	property.explore(domainCaseSpace, {
 		needs: {},
-		budget: { floor: 25, steered: domainSituations.length },
-		situations: domainSituations satisfies ReadonlyArray<Reached<DomainFeature>>,
+		budget: { floor: 25 },
 		check: (_, k: Case<DomainFeature>) => (c) =>
 			Effect.sync(() => {
 				k.noteAll(domainFeatures(c))
@@ -170,21 +152,13 @@ export const aQuerysDomainsAreOneDescriptorPerNameAcrossTheQueryAndItsSchemaANam
  * without it is admitted.
  *
  * @limitKind derived
- * @owner test/unit/check/reasons.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 50, a quarter of 200, its suite's count before it was a property (test/unit/check/reasons.test.ts
- *   at 4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
- *   construction (reasons.fixtures.ts faultSpace, a program built for each situation and the fault it names at its
- *   first site, the fault's draw moved from the check into the sketch), and the runner's turns aim a window's cases at
- *   distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many steered
- *   cases as there are situations
+ *   at 4ca3036a)
  */
 export const aFaultPlantedInAGeneratedQueryIsRefusedWithItsReasonAtTheLocationItDeterminesAndTheQueryWithoutItIsAdmitted =
 	property.explore(faultSpace, {
 		needs: {},
-		budget: { floor: 50, steered: faultSituations.length },
-		situations: faultSituations satisfies ReadonlyArray<Reached<FaultFeature>>,
+		budget: { floor: 50 },
 		check: (_, k: Case<FaultFeature>) => (sketch) =>
 			Effect.sync(() => {
 				const c = programCaseOf(sketch.program, k.draw)

@@ -1,6 +1,6 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
-import { aimed, element, type Gen, int } from "@bjornpagen/testing/gen"
+import { element, type Gen, int, steeredAtList } from "@bjornpagen/testing/gen"
 import { floorSeed } from "@bjornpagen/testing/random"
 import { sample, type Source } from "@bjornpagen/testing/source"
 import { keep, type Swarm, swarm } from "@bjornpagen/testing/swarm"
@@ -8321,7 +8321,7 @@ export const schemaRequired: Arr.NonEmptyReadonlyArray<SchemaNote> = [
  * situation is drawn aimed at it (drawnAt), every decision that reads it taking an option that leaves it reachable, so
  * the steered phase reaches every situation the floor left in at most as many cases as there are situations.
  */
-export const schemaAimed = aimed(
+export const schemaAimed = steeredAtList(
 	schemaCases,
 	Arr.map(
 		schemaRequired,

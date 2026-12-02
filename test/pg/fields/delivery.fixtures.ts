@@ -1,6 +1,5 @@
 /** What the property of delivery.test.ts reads: its cases, the Blob fixture and its template, and the delivery's columns. */
 import {
-	aimed,
 	array,
 	boolean,
 	codePoint,
@@ -9,7 +8,8 @@ import {
 	int,
 	map,
 	string,
-	weighted
+	weighted,
+	steeredAt
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Formatter } from "effect"
 import { type DeliveredColumn, textColumn } from "#compiler/lower/delivery.ts"
@@ -94,9 +94,9 @@ const cases: Gen<Drawn> = (s) => {
 /** The cases a witness draws: plain ones, or, while no case has answered no row (Pending `has`), each with no row
  * stored, the case it runs, prints and keeps. */
 /** The cases, aimed at an answer of no row by a case that stores none. */
-export const deliveryCases = aimed(cases, [
-	["an answer of no row", map(cases, (d) => ({ ...d, rows: [] }))]
-])
+export const deliveryCases = steeredAt(cases, {
+	"an answer of no row": map(cases, (d) => ({ ...d, rows: [] }))
+})
 
 export const Blob = relation("Blob", { id: int4, a: bytea, b: bytea, t: str.regex("^.*$", "su") }, [
 	"id"

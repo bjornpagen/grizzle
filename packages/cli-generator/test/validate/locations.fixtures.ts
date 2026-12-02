@@ -326,67 +326,51 @@ const atTokens =
 		Arr.map(tokens, (each) => s.draw(located(each)))
 
 /** Cases aimed at each way locations group, each spelling and each fault. */
-export const groupSpace: Aimed<GroupCase, GroupFeature> = aimed(anyCase, [
-	[
-		"a deepest pointer reported twice",
-		(s) => ({
-			locations: s.draw(
-				insertedAt(
-					soundLocations,
-					s.draw(
-						atTokens([
-							["b", "b", "b", "b"],
-							["b", "b", "b", "b"]
-						])
-					)
+export const groupSpace: Aimed<GroupCase, GroupFeature> = aimed(anyCase, {
+	"a deepest pointer reported twice": (s) => ({
+		locations: s.draw(
+			insertedAt(
+				soundLocations,
+				s.draw(
+					atTokens([
+						["b", "b", "b", "b"],
+						["b", "b", "b", "b"]
+					])
 				)
 			)
-		})
-	],
-	[
-		"a context owned by the first of its leaves",
-		(s) => ({ locations: s.draw(atTokens([["a", "b"], ["a"], ["a", "a"]])) })
-	],
-	[
-		"the root as context",
-		(s) => ({ locations: s.draw(insertedAt(atTokens([["a"]]), s.draw(atTokens([[]])))) })
-	],
-	["leaves out of report order", (s) => ({ locations: s.draw(atTokens([["b"], ["a"]])) })],
-	["a leaf with no context", (s) => ({ locations: s.draw(atTokens([["a", "b"]])) })],
-	[
-		"a location percent-encoded",
-		(s) => ({
-			locations: s.draw(
-				insertedAt(soundLocations, [
-					s.draw(
-						sound(
-							(inner) => [inner.draw(element(ENCODED))],
-							() => "percent-encoded"
-						)
+		)
+	}),
+	"a context owned by the first of its leaves": (s) => ({
+		locations: s.draw(atTokens([["a", "b"], ["a"], ["a", "a"]]))
+	}),
+	"the root as context": (s) => ({
+		locations: s.draw(insertedAt(atTokens([["a"]]), s.draw(atTokens([[]]))))
+	}),
+	"leaves out of report order": (s) => ({ locations: s.draw(atTokens([["b"], ["a"]])) }),
+	"a leaf with no context": (s) => ({ locations: s.draw(atTokens([["a", "b"]])) }),
+	"a location percent-encoded": (s) => ({
+		locations: s.draw(
+			insertedAt(soundLocations, [
+				s.draw(
+					sound(
+						(inner) => [inner.draw(element(ENCODED))],
+						() => "percent-encoded"
 					)
-				])
-			)
-		})
-	],
-	[
-		"a property name's location",
-		(s) => ({
-			locations: s.draw(
-				insertedAt(soundLocations, [s.draw(sound(anyTokens, () => "property name"))])
-			)
-		})
-	],
-	[
-		"an escaped token",
-		(s) => ({
-			locations: s.draw(
-				insertedAt(soundLocations, [
-					s.draw(sound((inner) => [inner.draw(element(ESCAPED))], spellingGen))
-				])
-			)
-		})
-	],
-	["no hash refused", faultedAt("no hash")],
-	["a broken percent escape refused", faultedAt("a broken percent escape")],
-	["a fragment that is no pointer refused", faultedAt("a fragment that is no pointer")]
-])
+				)
+			])
+		)
+	}),
+	"a property name's location": (s) => ({
+		locations: s.draw(insertedAt(soundLocations, [s.draw(sound(anyTokens, () => "property name"))]))
+	}),
+	"an escaped token": (s) => ({
+		locations: s.draw(
+			insertedAt(soundLocations, [
+				s.draw(sound((inner) => [inner.draw(element(ESCAPED))], spellingGen))
+			])
+		)
+	}),
+	"no hash refused": faultedAt("no hash"),
+	"a broken percent escape refused": faultedAt("a broken percent escape"),
+	"a fragment that is no pointer refused": faultedAt("a fragment that is no pointer")
+})

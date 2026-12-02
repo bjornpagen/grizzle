@@ -27,7 +27,6 @@
  * and no key.
  */
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Order, Predicate, Record as Rec, Result } from "effect"
 import { queryOver as queryBuilt, varsOver } from "#compiler/query/build/query.ts"
@@ -59,11 +58,9 @@ import {
 	keyReason,
 	keysSituations,
 	keysSpace,
-	membershipSituations,
 	referenceRows,
 	rulesOfShape,
 	schema,
-	situations,
 	stateOf,
 	viewSituations,
 	worldGen,
@@ -82,7 +79,6 @@ import {
 export const theWorldsModelsHostSemanticsEvaluatesEveryDrawnRuleSetAsTheReferenceEvaluatesTheQueryAnApplicationBuildsFromIt =
 	property.explore(caseGen, {
 		needs: {},
-		situations: situations satisfies ReadonlyArray<Reached<HostFeature>>,
 		check: (_, c: Case<HostFeature>) => (drawnCase) =>
 			Effect.gen(function* () {
 				const rules = rulesOfShape(drawnCase.shape)
@@ -111,7 +107,7 @@ export const theWorldsModelsHostSemanticsEvaluatesEveryDrawnRuleSetAsTheReferenc
 			kind: "second-implementation",
 			name: "the reference evaluator over the checked DAG of the query an application builds from the rules"
 		},
-		budget: { floor: 50, steered: situations.length },
+		budget: { floor: 50 },
 		kept: [],
 		kills: [
 			{
@@ -133,7 +129,6 @@ export const theWorldsModelsHostSemanticsEvaluatesEveryDrawnRuleSetAsTheReferenc
 export const theWorldsModelsHostSemanticsHoldsInAWritableEntryExactlyTheTargetFactsWhoseHeadProjectionsAreItsRows =
 	property.explore(worldGen, {
 		needs: {},
-		situations: membershipSituations,
 		check:
 			(_, c: Case<"a member" | "a non-member">) =>
 			({ reality, session }) =>
@@ -168,7 +163,7 @@ export const theWorldsModelsHostSemanticsHoldsInAWritableEntryExactlyTheTargetFa
 			kind: "specification",
 			name: "a writable entry's rows are the head projections of the target facts isMember holds"
 		},
-		budget: { floor: 25, steered: membershipSituations.length },
+		budget: { floor: 25 },
 		kept: [],
 		kills: [
 			{
@@ -206,7 +201,6 @@ export const theWorldsModelsHostSemanticsHoldsInAWritableEntryExactlyTheTargetFa
 export const theWorldsModelsHostSemanticsProvesARoleRelationsFieldSetAKeyExactlyWhereGrizzlesLogicalAnalysisProvesItsReadAtMostOneRow =
 	property.explore(keysSpace, {
 		needs: {},
-		situations: keysSituations,
 		check: (_, c: Case<(typeof keysSituations)[number]>) => (install) =>
 			Effect.gen(function* () {
 				c.noteAll(viewSituations(install))
@@ -275,7 +269,7 @@ export const theWorldsModelsHostSemanticsProvesARoleRelationsFieldSetAKeyExactly
 			kind: "second-implementation",
 			name: "grizzle's logical keys (ir/rel.ts MetaSpec.logicalKeys) of the read the model keys"
 		},
-		budget: { floor: 15, steered: keysSituations.length },
+		budget: { floor: 15 },
 		kept: [
 			{
 				token: ReplayToken(

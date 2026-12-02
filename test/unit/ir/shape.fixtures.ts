@@ -302,18 +302,6 @@ export const placed = (
 	}
 }
 
-/** Every way to break a live value. */
-export const breakNames: Arr.NonEmptyReadonlyArray<Break> = [
-	"null",
-	"unknown key",
-	"symbol key refused",
-	"symbol key passed over",
-	"hole",
-	"unknown tag",
-	"missing member",
-	"class instance"
-]
-
 /** A chain of links to an end: a recursive tagged union, each link a container of its own. */
 type Chain = { readonly kind: "end" } | { readonly kind: "link"; readonly next: Chain }
 
@@ -569,17 +557,16 @@ const breakAt =
  * The break property's space: a live value broken at a picked site, and a steered case whose turn aims at a pending
  * break drawn at it (breakAt), so the steered phase reaches every break in at most as many cases as there are.
  */
-export const breakSketches: Aimed<BreakSketch, Break> = aimed(
-	breakSketchGen,
-	Arr.map(breakNames, (name) => [name, breakAt(name)] as const)
-)
-
-/** The cases a decoded live value must reach. */
-export const decodedSituations = [
-	"a list of points",
-	"a point",
-	"a mark"
-] as const satisfies ReadonlyArray<Decoded>
+export const breakSketches: Aimed<BreakSketch, Break> = aimed(breakSketchGen, {
+	null: breakAt("null"),
+	"unknown key": breakAt("unknown key"),
+	"symbol key refused": breakAt("symbol key refused"),
+	"symbol key passed over": breakAt("symbol key passed over"),
+	hole: breakAt("hole"),
+	"unknown tag": breakAt("unknown tag"),
+	"missing member": breakAt("missing member"),
+	"class instance": breakAt("class instance")
+})
 
 /** A live value of the case `decoded` names, on every draw. */
 const liveAt = (decoded: Decoded): Gen<unknown> => {
@@ -597,10 +584,11 @@ const liveAt = (decoded: Decoded): Gen<unknown> => {
  * The decode-again property's space: liveGen, and a steered case whose turn aims at a pending case drawn of it
  * (liveAt), so the steered phase reaches every case in at most as many cases as there are.
  */
-export const decodedLives: Aimed<unknown, Decoded> = aimed(
-	liveGen,
-	Arr.map(decodedSituations, (decoded) => [decoded, liveAt(decoded)] as const)
-)
+export const decodedLives: Aimed<unknown, Decoded> = aimed(liveGen, {
+	"a list of points": liveAt("a list of points"),
+	"a point": liveAt("a point"),
+	"a mark": liveAt("a mark")
+})
 
 /** A live value, the pick of its site, and the unreadable value put there. */
 export interface UnreadableSketch {
@@ -619,13 +607,6 @@ const unreadableSketchGen: Gen<UnreadableSketch> = (source) => ({
 	site: source.draw(pickGen),
 	wild: source.draw(unreadableOf(["proxy", "throwing-getter"]))
 })
-
-/** What the unreadable property must reach. */
-export const unreadableSituations = [
-	"proxy at the root",
-	"proxy nested",
-	"throwing getter nested"
-] as const satisfies ReadonlyArray<UnreadableFeature>
 
 /**
  * A sketch that reaches `feature` on every draw: its unreadable value of the kind it names, at the root (the first
@@ -661,7 +642,11 @@ const unreadableAt = (feature: UnreadableFeature): Gen<UnreadableSketch> => {
  */
 export const unreadableSketches: Aimed<UnreadableSketch, UnreadableFeature> = aimed(
 	unreadableSketchGen,
-	Arr.map(unreadableSituations, (feature) => [feature, unreadableAt(feature)] as const)
+	{
+		"proxy at the root": unreadableAt("proxy at the root"),
+		"proxy nested": unreadableAt("proxy nested"),
+		"throwing getter nested": unreadableAt("throwing getter nested")
+	}
 )
 
 /** What the refinements property reaches. */
@@ -687,17 +672,6 @@ const refinementGen: Gen<RefinementSketch> = (source) => ({
 	list: source.draw(array(int4Gen, { min: 0, max: 3 })),
 	n: source.draw(numberGen)
 })
-
-/** What the refinements property must reach. */
-export const refinementSituations = [
-	"names accepted",
-	"a repeated name refused",
-	"an empty name refused",
-	"an empty list refused",
-	"an integer refused",
-	"a positive integer refused",
-	"a positive integer accepted"
-] as const satisfies ReadonlyArray<RefinementFeature>
 
 /** A nonempty name. */
 const nameGen = element(["a", "b", "c"])
@@ -747,19 +721,18 @@ const refinementAt = (feature: RefinementFeature): Gen<RefinementSketch> => {
  * The refinements property's space: refinementGen, and a steered case whose turn aims at a pending situation drawn at
  * it (refinementAt), so the steered phase reaches every situation in at most as many cases as there are.
  */
-export const refinementSketches: Aimed<RefinementSketch, RefinementFeature> = aimed(
-	refinementGen,
-	Arr.map(refinementSituations, (feature) => [feature, refinementAt(feature)] as const)
-)
+export const refinementSketches: Aimed<RefinementSketch, RefinementFeature> = aimed(refinementGen, {
+	"names accepted": refinementAt("names accepted"),
+	"a repeated name refused": refinementAt("a repeated name refused"),
+	"an empty name refused": refinementAt("an empty name refused"),
+	"an empty list refused": refinementAt("an empty list refused"),
+	"an integer refused": refinementAt("an integer refused"),
+	"a positive integer refused": refinementAt("a positive integer refused"),
+	"a positive integer accepted": refinementAt("a positive integer accepted")
+})
 
 /** A record's entries and where they are decoded. */
 export type RecordSketch = readonly [ReadonlyArray<readonly [string, number]>, DecodedIn]
-
-/** What the record property must reach. */
-export const recordSituations = [
-	"an own __proto__ key in this process",
-	"an own __proto__ key in a consumer's process"
-] as const satisfies ReadonlyArray<`an own __proto__ key in ${DecodedIn}`>
 
 /** Entries holding an own __proto__ key, inserted at a drawn place among drawn entries of other keys. */
 const protoEntriesGen: Gen<ReadonlyArray<readonly [string, number]>> = (source) => {
@@ -781,7 +754,12 @@ const recordAt = (feature: `an own __proto__ key in ${DecodedIn}`): Gen<RecordSk
  */
 export const recordSketches: Aimed<RecordSketch, `an own __proto__ key in ${DecodedIn}`> = aimed(
 	(source) => [source.draw(entriesGen), source.draw(decodedIn)] as const,
-	Arr.map(recordSituations, (feature) => [feature, recordAt(feature)] as const)
+	{
+		"an own __proto__ key in this process": recordAt("an own __proto__ key in this process"),
+		"an own __proto__ key in a consumer's process": recordAt(
+			"an own __proto__ key in a consumer's process"
+		)
+	}
 )
 
 /** A count of containers within the levels a recursion holds on the small stack. */
@@ -833,7 +811,13 @@ const nestedAt = (feature: (typeof nestedSituations)[number]): Gen<NestedSketch>
  */
 export const nestedSketches: Aimed<NestedSketch, NestingFeature> = aimed(
 	(source) => [source.draw(depthGen), source.draw(formGen)] as const,
-	Arr.map(nestedSituations, (feature) => [feature, nestedAt(feature)] as const)
+	{
+		chain: nestedAt("chain"),
+		"nested array": nestedAt("nested array"),
+		"no container": nestedAt("no container"),
+		"within a small stack's recursion": nestedAt("within a small stack's recursion"),
+		"past a small stack's recursion": nestedAt("past a small stack's recursion")
+	}
 )
 
 /** A cycle's containers, the container it goes back to, and its form. */
@@ -899,5 +883,13 @@ const cycleAt = (feature: (typeof cycleSituations)[number]): Gen<CycleSketch> =>
  */
 export const cycleSketches: Aimed<CycleSketch, NestingFeature> = aimed(
 	cycleOf(containers, backGen, formGen),
-	Arr.map(cycleSituations, (feature) => [feature, cycleAt(feature)] as const)
+	{
+		chain: cycleAt("chain"),
+		"nested array": cycleAt("nested array"),
+		"within a small stack's recursion": cycleAt("within a small stack's recursion"),
+		"past a small stack's recursion": cycleAt("past a small stack's recursion"),
+		"a cycle back to its root": cycleAt("a cycle back to its root"),
+		"a cycle back to its last container": cycleAt("a cycle back to its last container"),
+		"a cycle back to a container between": cycleAt("a cycle back to a container between")
+	}
 )

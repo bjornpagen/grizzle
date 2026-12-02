@@ -14,7 +14,6 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
-import type { Reached } from "@bjornpagen/testing/features"
 import { aimed, element, type Gen, int, oneOf } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Order, String as Str } from "effect"
@@ -82,17 +81,6 @@ const shapeGen = (depth: number): Gen<Shape> =>
 				})
 			])
 
-/** The situations the property must reach: every shape kind, and a selection the rename restates and one it leaves. */
-const commentSituations: Arr.NonEmptyReadonlyArray<CommentFeature> = [
-	"compare",
-	"between",
-	"flag",
-	"not",
-	"or",
-	"a selection the rename restates",
-	"a selection the rename leaves"
-]
-
 /**
  * The shape that reaches `feature` on every draw: a leaf of its kind; a negation or a disjunction over shapes of depth
  * one; a comparison or a range, which read the integer field the rename renames; a flag, which reads none.
@@ -117,10 +105,15 @@ const commentAt = (feature: CommentFeature): Gen<Shape> => {
 }
 
 /** Shapes of depth two, aimed at each situation (commentAt). */
-const commentSpace = aimed(
-	shapeGen(2),
-	Arr.map(commentSituations, (feature) => [feature, commentAt(feature)] as const)
-)
+const commentSpace = aimed(shapeGen(2), {
+	compare: commentAt("compare"),
+	between: commentAt("between"),
+	flag: commentAt("flag"),
+	not: commentAt("not"),
+	or: commentAt("or"),
+	"a selection the rename restates": commentAt("a selection the rename restates"),
+	"a selection the rename leaves": commentAt("a selection the rename leaves")
+})
 
 /** The predicate a shape builds over the integer term `n` and the flag `flag`. */
 const built = <N, B>(
@@ -299,8 +292,7 @@ export const aLawsCommentReadsItsSelectionAsTheAuthorWroteItAndARenameRestatesIt
 	commentSpace,
 	{
 		needs: {},
-		situations: commentSituations satisfies ReadonlyArray<Reached<CommentFeature>>,
-		budget: { floor: 15, steered: commentSituations.length },
+		budget: { floor: 15 },
 		check: (_, c: Case<CommentFeature>) => (shape) =>
 			Effect.sync(() => {
 				for (const kind of kindsOf(shape)) {

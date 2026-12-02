@@ -223,7 +223,11 @@ const aimOf = (feature: TakeFeature): Gen<Sketch> => {
  * The property's space: sketchGen, and a steered case whose turn aims at a pending situation drawn at it (aimOf), so
  * the steered phase reaches every situation in at most as many cases as there are.
  */
-export const sketchSpace: Aimed<Sketch, TakeFeature> = aimed(
-	sketchGen,
-	Arr.map(situations, (feature) => [feature, aimOf(feature)] as const)
-)
+export const sketchSpace: Aimed<Sketch, TakeFeature> = aimed(sketchGen, {
+	"a world entry taking from one rule": aimOf("a world entry taking from one rule"),
+	"a world entry taking from a union": aimOf("a world entry taking from a union"),
+	"a world entry taking from a count": aimOf("a world entry taking from a count"),
+	"a take of one row": aimOf("a take of one row"),
+	"a take of two rows or more": aimOf("a take of two rows or more"),
+	"a descending key": aimOf("a descending key")
+})

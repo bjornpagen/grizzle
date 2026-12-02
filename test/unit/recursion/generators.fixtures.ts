@@ -123,15 +123,34 @@ const bagLimitsOf: { readonly [S in (typeof bagSituations)[number]]: RecursiveLi
  */
 export const bagSpace: Aimed<BagCase, BagFeature> = aimed(
 	map(recursiveCaseSketchGen, (sketch): BagCase => ({ sketch, limits })),
-	Arr.map(
-		bagSituations,
-		(situation) =>
-			[
-				situation,
-				map(recursiveCaseSketchGen, (sketch): BagCase => ({
-					sketch,
-					limits: bagLimitsOf[situation]
-				}))
-			] as const
-	)
+	{
+		"reach forward terminates": map(recursiveCaseSketchGen, (sketch): BagCase => ({
+			sketch,
+			limits: bagLimitsOf["reach forward terminates"]
+		})),
+		"reach forward loops": map(recursiveCaseSketchGen, (sketch): BagCase => ({
+			sketch,
+			limits: bagLimitsOf["reach forward loops"]
+		})),
+		"reach reverse loops": map(recursiveCaseSketchGen, (sketch): BagCase => ({
+			sketch,
+			limits: bagLimitsOf["reach reverse loops"]
+		})),
+		"reach both loops": map(recursiveCaseSketchGen, (sketch): BagCase => ({
+			sketch,
+			limits: bagLimitsOf["reach both loops"]
+		})),
+		"walks both terminates": map(recursiveCaseSketchGen, (sketch): BagCase => ({
+			sketch,
+			limits: bagLimitsOf["walks both terminates"]
+		})),
+		"pairs forward terminates": map(recursiveCaseSketchGen, (sketch): BagCase => ({
+			sketch,
+			limits: bagLimitsOf["pairs forward terminates"]
+		})),
+		"pairs forward loops": map(recursiveCaseSketchGen, (sketch): BagCase => ({
+			sketch,
+			limits: bagLimitsOf["pairs forward loops"]
+		}))
+	}
 )

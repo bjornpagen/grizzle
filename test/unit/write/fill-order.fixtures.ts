@@ -1,7 +1,7 @@
 /** What the properties of fill-order.test.ts read: its spaces, models and helpers. */
 
 import { assert, deepEquals, defined } from "@bjornpagen/testing/assert"
-import { aimed, boolean, element, type Gen } from "@bjornpagen/testing/gen"
+import { boolean, element, type Gen, steeredAt, steeredAtList } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Formatter, Option, Record as Rec } from "effect"
 import { collectInputs } from "#adapter/apply/collect.ts"
 import { bindFrame } from "#adapter/wire/batch.ts"
@@ -1021,9 +1021,9 @@ const generationRefusalGen: Gen<FillCase> = (source) => {
 }
 
 /** The generation suite's case, drawn under its steering: a drawn one, or a refused one where its turn aims at one. */
-export const generationDraw = aimed(generationCaseGen, [
-	["refused: a copy of a generated field reading a column filled later", generationRefusalGen]
-])
+export const generationDraw = steeredAt(generationCaseGen, {
+	"refused: a copy of a generated field reading a column filled later": generationRefusalGen
+})
 
 /** What a case of `generationCaseGen` reaches: a generated field reading a stored field, admitted or refused. */
 export type GenerationSituation =
@@ -1157,7 +1157,7 @@ const aims: ReadonlyArray<readonly [FillSituation, Planted]> = [
  * The case a witness runs, drawn under its steering: a drawn one, or, where its turn aims at a situation `aims` plants,
  * a planted one (aimed), so the cases of one window aim at distinct pending situations.
  */
-export const fillDraw = aimed(caseGen, [
+export const fillDraw = steeredAtList(caseGen, [
 	...Arr.map(
 		aims,
 		([situation, planted]) => [situation, plantedCaseGen(plantedGen(planted))] as const

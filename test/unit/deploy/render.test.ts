@@ -17,7 +17,6 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
 import { markerLine } from "#cli/compile-commands.ts"
@@ -27,7 +26,6 @@ import {
 	fileSpace,
 	type MarkerFeature,
 	markerOf,
-	markerSituations,
 	noTransactionLine,
 	textOf
 } from "#test/unit/deploy/render.fixtures.ts"
@@ -36,8 +34,7 @@ import {
 export const aMigrationFilesMarkersGeneratedAreFoundOnExactlyTheLinesTheModelReadsGeneratePrintsEachWithItsOwnKindsFixAndAFileRunsStatementByStatementExactlyWhenItsFirstLineIsTheMarker =
 	property.explore(fileSpace, {
 		needs: {},
-		budget: { floor: 100, steered: markerSituations.length },
-		situations: markerSituations satisfies ReadonlyArray<Reached<MarkerFeature>>,
+		budget: { floor: 100 },
 		check: (_, c: Case<MarkerFeature>) => (file) =>
 			Effect.sync(() => {
 				const text = textOf(file)

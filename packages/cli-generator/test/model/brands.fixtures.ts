@@ -5,8 +5,6 @@
  */
 
 import {
-	aimed,
-	type Aimed,
 	array,
 	constant,
 	element,
@@ -14,7 +12,9 @@ import {
 	map,
 	oneOf,
 	type Space,
-	weighted
+	weighted,
+	steeredAtList,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, String as Str } from "effect"
 import * as Brands from "#model/brands.ts"
@@ -588,7 +588,7 @@ const pathCase = (text: string): Gen<BrandCase> =>
 	constant({ brand: "PathTemplate", input: { kind: "text", text } })
 
 /** Brand cases, aimed at each brand admitting and refusing, and at the path template's and method's own refusals. */
-export const brandSpace: Aimed<BrandCase, Feature> = aimed(anyCase, [
+export const brandSpace: Steered<BrandCase, Feature> = steeredAtList(anyCase, [
 	...Arr.flatMap(brandNames, (brand) => [
 		[`${brand} admitted`, decidedAs(brand, true)] as const,
 		[`${brand} refused`, decidedAs(brand, false)] as const

@@ -29,17 +29,15 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import { word } from "@bjornpagen/testing/dictionary"
-import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect } from "effect"
+import { Effect } from "effect"
 import { draftInputOrder, draftInputs } from "#cli/draft-inputs.ts"
 import type { RunFeature } from "#test/support/bin-runs.ts"
 import { draftInputMembers } from "#test/unit/cli/draft-key.dictionary.ts"
 import {
 	type Change,
 	changedSpace,
-	changes,
 	keyedApart,
 	numberedItems,
 	documentedSection,
@@ -77,15 +75,6 @@ export const contributingsDraftSectionNamesEachMemberOfTheDraftsRosterWordForWor
 		]
 	})
 
-/** The situations the twin property must reach: each place a run starts from, a spaced path, another file's name. */
-const runSituations: Arr.NonEmptyReadonlyArray<RunFeature> = [
-	"run from the project",
-	"run from the workspace",
-	"run from the checkout",
-	"a project nested in a path with a space",
-	"a configuration file of another name"
-]
-
 /**
  * Twin projects of one source give one key, and a real generate traced in one reads nothing outside the roster.
  *
@@ -95,14 +84,13 @@ const runSituations: Arr.NonEmptyReadonlyArray<RunFeature> = [
 export const twinProjectsOfOneSourceGiveOneKeyAndARealGenerateTracedInOneReadsNothingOutsideTheRoster =
 	property.explore(twinsSpace, {
 		needs: { checkout: Checkout.dir },
-		situations: runSituations satisfies ReadonlyArray<Reached<RunFeature>>,
 		check: (resources, c: Case<RunFeature>) => (t) =>
 			Effect.flatMap(resources.checkout, (checkout) => twinKeysAndTrace(checkout, t, c)),
 		oracle: {
 			kind: "specification",
 			name: "the roster's members as its own predicates name them, and the twin runs' keys against each other"
 		},
-		budget: { floor: 1, steered: runSituations.length },
+		budget: { floor: 1 },
 		kept: [],
 		kills: [
 			{
@@ -138,13 +126,12 @@ export const twinProjectsOfOneSourceGiveOneKeyAndARealGenerateTracedInOneReadsNo
 export const oneInputOfTheRosterChangedMovesTheKeyAndAChangeOfNothingTheRosterNamesLeavesIt =
 	property.explore(changedSpace, {
 		needs: {},
-		situations: changes satisfies ReadonlyArray<Reached<Change>>,
 		check: (_, c: Case<Change>) => (d) => keyedApart(d, c),
 		oracle: {
 			kind: "specification",
 			name: "the roster's members: a change of one moves the key, a change of none leaves it"
 		},
-		budget: { floor: 6, steered: changes.length },
+		budget: { floor: 6 },
 		kept: [],
 		kills: [
 			{

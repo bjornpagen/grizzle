@@ -31,7 +31,7 @@ import { changeSetOver as ChangeSet, parseChangeSet } from "#compiler/write/chan
 import { flightOf, servableWrite } from "#compiler/write/program/served.ts"
 import { writeLocks } from "#test/support/compile.ts"
 import {
-	caseGen as previewCaseGen,
+	drawnCaseGen as previewDrawnCaseGen,
 	type PreviewCase,
 	previewInput
 } from "#test/support/pg/write/preview/preview.fixtures.ts"
@@ -156,7 +156,7 @@ export const callOf = (
 
 /** The cases: a preview case, its stamps, one to three crews, and one to three calls, each of a drawn set of relations. */
 export const previewCostCaseGen: Gen<PreviewCostCase> = (source) => {
-	const preview = source.draw(previewCaseGen.space)
+	const preview = source.draw(previewDrawnCaseGen)
 	const stamps = source.draw(element(["none", "stamped", "unstampable"] as const))
 	const crews = Array.from({ length: source.draw(int(1, 3)) }, (_, i) => i + 1)
 	const seats = source.draw(int(1, 2))

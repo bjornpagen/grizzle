@@ -2,7 +2,6 @@
 
 import { deepEquals, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import {
-	aimed,
 	array,
 	characterOf,
 	constant,
@@ -13,7 +12,8 @@ import {
 	oneOf,
 	string,
 	uniqueArray,
-	weighted
+	weighted,
+	steeredAt
 } from "@bjornpagen/testing/gen"
 import { passed } from "@bjornpagen/testing/lsw"
 import { Array as Arr, Option, Result, String as Str } from "effect"
@@ -201,7 +201,9 @@ const alikeHandleGen: Gen<readonly [string, string]> = (source) => {
 }
 
 /** The renames a case reads: a drawn one, or, while it is pending, a handle rename whose sides are one name spelled apart. */
-export const renameSpace = aimed(renameGen, [["an alike handle rename refused", alikeHandleGen]])
+export const renameSpace = steeredAt(renameGen, {
+	"an alike handle rename refused": alikeHandleGen
+})
 
 /** D9's NAME: a declared name. */
 const isName = (text: string): boolean => parseDeclaredName(text).ok
@@ -541,13 +543,13 @@ export const listingFeatures = (listing: Listing): ReadonlyArray<Listed> => {
  * The command lines a case reads: a drawn one, or, for a witness while a situation is pending, one constructed to reach
  * it.
  */
-export const listingSpace = aimed(listingGen, [
-	["parsed", parsedGen],
-	["twice", twiceGen],
-	["merged", mergedGen],
-	["refused", refusedGen],
-	["an alike repeat", alikeRepeatGen]
-])
+export const listingSpace = steeredAt(listingGen, {
+	parsed: parsedGen,
+	twice: twiceGen,
+	merged: mergedGen,
+	refused: refusedGen,
+	"an alike repeat": alikeRepeatGen
+})
 
 /** A handle rename's new side: a roster and a handle. */
 interface Renamed {

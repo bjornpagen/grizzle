@@ -1,7 +1,15 @@
 /** What the property of negation.test.ts reads: its `not` operands, and what a schema negating each admits. */
 
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
-import { aimed, boolean, type Gen, int, option, subarray } from "@bjornpagen/testing/gen"
+import {
+	boolean,
+	type Gen,
+	int,
+	option,
+	subarray,
+	steeredAt,
+	type Space
+} from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
 import { emitDomainSchemas } from "#emit/domain.ts"
 import { nonAssertingKeywords } from "#model/annotation.ts"
@@ -67,9 +75,9 @@ const emptyNegation: Gen<NegationSketch> = (source) => ({
 })
 
 /** String schemas negating drawn operands, aimed at an empty operand while none has run. */
-export const negationSpace = aimed<NegationSketch, NegationFeature>(drawnNegation, [
-	["an empty operand", emptyNegation]
-])
+export const negationSpace = steeredAt(drawnNegation, {
+	"an empty operand": emptyNegation
+} satisfies { readonly [S in NegationFeature]?: Space<NegationSketch> })
 
 /** A value of each annotation a schema may carry, as the operand writes it. */
 const annotationValue = (keyword: string): Json =>

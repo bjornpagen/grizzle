@@ -5,8 +5,6 @@
 
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import {
-	aimed,
-	type Aimed,
 	array,
 	constant,
 	element,
@@ -15,7 +13,10 @@ import {
 	map,
 	option,
 	shuffled,
-	weighted
+	weighted,
+	steeredAt,
+	type Steered,
+	steeredAtList
 } from "@bjornpagen/testing/gen"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Option, Order, Predicate, Record, String as Str } from "effect"
@@ -316,52 +317,55 @@ const scoped =
 	(s) => ({ ...s.draw(sketchGen(noFault)), scope, severity })
 
 /** Diagnostic sketches, aimed at each fault, each scope and severity, and at every and no optional field. */
-export const diagnosticSpace: Aimed<DiagnosticSketch, CodecFeature> = aimed(sketchGen(anyFault), [
-	...Arr.map(
+export const diagnosticSpace: Steered<DiagnosticSketch, CodecFeature> = steeredAtList(
+	sketchGen(anyFault),
+	[
+		...Arr.map(
+			[
+				"a code naming another row",
+				"a malformed code",
+				"an unknown scope",
+				"a pointer that is no RFC 6901 text",
+				"a position below one"
+			] as const,
+			(fault) => [`${fault} refused`, sketchGen(constant(Option.some(fault)))] as const
+		),
+		...Arr.flatMap(["document", "operation", "element", "field"] as const, (scope) =>
+			Arr.map(
+				["refusal", "notice"] as const,
+				(severity) => [`a ${scope} ${severity}`, scoped(scope, severity)] as const
+			)
+		),
 		[
-			"a code naming another row",
-			"a malformed code",
-			"an unknown scope",
-			"a pointer that is no RFC 6901 text",
-			"a position below one"
-		] as const,
-		(fault) => [`${fault} refused`, sketchGen(constant(Option.some(fault)))] as const
-	),
-	...Arr.flatMap(["document", "operation", "element", "field"] as const, (scope) =>
-		Arr.map(
-			["refusal", "notice"] as const,
-			(severity) => [`a ${scope} ${severity}`, scoped(scope, severity)] as const
-		)
-	),
-	[
-		"a diagnostic of every optional field",
-		(s) => {
-			const sketch = s.draw(sketchGen(noFault))
-			return {
-				...sketch,
-				column: Option.some(3),
-				line: Option.some(12),
-				hint: Option.some("h"),
-				operation: Option.some({ method: "GET", path: "/x", operationId: Option.some("list") }),
-				related: Option.some([{ document: "file:///b.json", pointer: "/info" }]),
-				wire: Option.some("session")
+			"a diagnostic of every optional field",
+			(s) => {
+				const sketch = s.draw(sketchGen(noFault))
+				return {
+					...sketch,
+					column: Option.some(3),
+					line: Option.some(12),
+					hint: Option.some("h"),
+					operation: Option.some({ method: "GET", path: "/x", operationId: Option.some("list") }),
+					related: Option.some([{ document: "file:///b.json", pointer: "/info" }]),
+					wire: Option.some("session")
+				}
 			}
-		}
-	],
-	[
-		"a diagnostic of no optional field",
-		(s) => ({
-			...s.draw(sketchGen(noFault)),
-			column: Option.none(),
-			line: Option.none(),
-			hint: Option.none(),
-			operation: Option.none(),
-			related: Option.none(),
-			wire: Option.none()
-		})
-	],
-	["a row whose prefix holds a digit", (s) => ({ ...s.draw(sketchGen(noFault)), prefix: "S30" })]
-])
+		],
+		[
+			"a diagnostic of no optional field",
+			(s) => ({
+				...s.draw(sketchGen(noFault)),
+				column: Option.none(),
+				line: Option.none(),
+				hint: Option.none(),
+				operation: Option.none(),
+				related: Option.none(),
+				wire: Option.none()
+			})
+		],
+		["a row whose prefix holds a digit", (s) => ({ ...s.draw(sketchGen(noFault)), prefix: "S30" })]
+	]
+)
 
 /** A diagnostic list to sort: sound sketches, the documents the set lists, and the order the list arrives in. */
 export type SortCase = Readonly<{
@@ -511,43 +515,31 @@ const at =
 	(s) => ({ ...s.draw(sound), document, pointer, slug })
 
 /** Lists to sort, aimed at array indices, strays, codes at one place and descendants. */
-export const sortSpace: Aimed<SortCase, OrderFeature> = aimed(sortGen(sound), [
-	[
-		"two pointers differing in an array index",
-		(s) => ({
-			...s.draw(sortGen(sound)),
-			sketches: [
-				s.draw(at("file:///a.json", "/p/2", "a")),
-				s.draw(at("file:///a.json", "/p/10", "a"))
-			],
-			arrival: [1, 0]
-		})
-	],
-	[
-		"a document outside the set",
-		(s) => ({
-			listed: ["file:///a.json", "file:///b.json"],
-			sketches: [s.draw(at("file:///z.json", "/a", "a")), s.draw(at("file:///b.json", "/z", "a"))],
-			arrival: [0, 1]
-		})
-	],
-	[
-		"two diagnostics at one place told apart by code",
-		(s) => ({
-			...s.draw(sortGen(sound)),
-			sketches: [s.draw(at("file:///a.json", "/x", "b")), s.draw(at("file:///a.json", "/x", "a"))],
-			arrival: [0, 1]
-		})
-	],
-	[
-		"a pointer and its own descendant",
-		(s) => ({
-			...s.draw(sortGen(sound)),
-			sketches: [
-				s.draw(at("file:///a.json", "/paths/~1x/get", "a")),
-				s.draw(at("file:///a.json", "/paths/~1x", "a"))
-			],
-			arrival: [0, 1]
-		})
-	]
-])
+export const sortSpace: Steered<SortCase, OrderFeature> = steeredAt(sortGen(sound), {
+	"two pointers differing in an array index": (s) => ({
+		...s.draw(sortGen(sound)),
+		sketches: [
+			s.draw(at("file:///a.json", "/p/2", "a")),
+			s.draw(at("file:///a.json", "/p/10", "a"))
+		],
+		arrival: [1, 0]
+	}),
+	"a document outside the set": (s) => ({
+		listed: ["file:///a.json", "file:///b.json"],
+		sketches: [s.draw(at("file:///z.json", "/a", "a")), s.draw(at("file:///b.json", "/z", "a"))],
+		arrival: [0, 1]
+	}),
+	"two diagnostics at one place told apart by code": (s) => ({
+		...s.draw(sortGen(sound)),
+		sketches: [s.draw(at("file:///a.json", "/x", "b")), s.draw(at("file:///a.json", "/x", "a"))],
+		arrival: [0, 1]
+	}),
+	"a pointer and its own descendant": (s) => ({
+		...s.draw(sortGen(sound)),
+		sketches: [
+			s.draw(at("file:///a.json", "/paths/~1x/get", "a")),
+			s.draw(at("file:///a.json", "/paths/~1x", "a"))
+		],
+		arrival: [0, 1]
+	})
+})

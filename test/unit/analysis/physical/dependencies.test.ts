@@ -53,36 +53,26 @@ import {
 	tableOf
 } from "#test/unit/analysis/physical/dependencies.fixtures.ts"
 
-const tableSituations = [
-	"identified",
-	"not identified",
-	"a proof stronger than the whole closure's"
-] as const satisfies ReadonlyArray<Reached<DependencyFeature>>
-
 /**
  * A fragment's dependency table closes, identifies and keys exactly as the brute-force oracle does, and proves every
  * key the capped search found.
  *
  * @limitKind derived
- * @owner test/unit/analysis/physical/dependencies.test.ts's table property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 100, a quarter of 400, what its suite stated before it became a property
- *   (test/unit/analysis/physical/dependencies.test.ts:322 at 8cad5bce); steered, one case per situation: its space is
- *   aimed (dependencies.fixtures.ts dependencyAim), each steered case reaching the situation its turn aims at by
- *   construction, and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
- *   features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ *   (test/unit/analysis/physical/dependencies.test.ts:322 at 8cad5bce)
  */
 export const aFragmentsDependencyTableClosesIdentifiesAndKeysExactlyAsTheBruteForceOracleDoesAndProvesEveryKeyTheCappedSearchFound =
 	property.explore(
-		aimed(
-			specGen,
-			Arr.map(tableSituations, (s) => [s, dependencyAim(s)] as const)
-		),
+		aimed(specGen, {
+			identified: dependencyAim("identified"),
+			"not identified": dependencyAim("not identified"),
+			"a proof stronger than the whole closure's": dependencyAim(
+				"a proof stronger than the whole closure's"
+			)
+		}),
 		{
 			needs: {},
-			budget: { floor: 100, steered: tableSituations.length },
-			situations: tableSituations,
+			budget: { floor: 100 },
 			check: (_, c: Case<DependencyFeature>) => (s) =>
 				Effect.sync(() => {
 					const table = tableOf(s)

@@ -5,8 +5,6 @@
 
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import {
-	aimed,
-	type Aimed,
 	array,
 	boolean,
 	constant,
@@ -17,7 +15,9 @@ import {
 	oneOf,
 	type Space,
 	uniqueKeys,
-	weighted
+	weighted,
+	steeredAt,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Exit, Option, Record, Result, String as Str } from "effect"
@@ -547,82 +547,56 @@ const RFC_DOCUMENT: Json = Record.fromEntries(
 )
 
 /** Pointers into trees, aimed at every outcome, every fault and RFC 6901 section 5's own document. */
-export const pointerSpace: Aimed<PointerCase, PointerFeature> = aimed(
+export const pointerSpace: Steered<PointerCase, PointerFeature> = steeredAt(
 	caseGen(spellingGen(anyForm, rarelyFaulty)),
-	[
-		["a value reached", reaching("a value reached", caseGen(plain))],
-		[
-			"the root by the empty pointer",
-			(s) => ({
-				tree: s.draw(treeGen(2)),
-				tokens: [],
-				spelling: { form: "pointer", encode: [], fault: Option.none() }
-			})
-		],
-		["a member missing", reaching("a member missing", caseGen(plain))],
-		[
-			"an index out of range",
-			(s) => ({
-				tree: [s.draw(leafGen)],
-				tokens: [s.draw(element(["1", "9"]))],
-				spelling: s.draw(plain)
-			})
-		],
-		[
-			"a non-canonical index",
-			(s) => ({
-				tree: [s.draw(leafGen), s.draw(leafGen)],
-				tokens: [s.draw(element(["01", "-", "x", " 0"]))],
-				spelling: s.draw(plain)
-			})
-		],
-		[
-			"a scalar descended into",
-			(s) => ({
-				tree: { foo: [s.draw(element(["bar", "baz"]))] },
-				tokens: ["foo", "0", "x"],
-				spelling: s.draw(plain)
-			})
-		],
-		[
-			"a prototype name",
-			(s) => ({
-				tree: { a: 1 },
-				tokens: [s.draw(element(["__proto__", "constructor"]))],
-				spelling: s.draw(plain)
-			})
-		],
-		[
-			"an escaped token",
-			(s) => ({
-				tree: RFC_DOCUMENT,
-				tokens: [s.draw(element(["a/b", "m~n"]))],
-				spelling: s.draw(plain)
-			})
-		],
-		[
-			"a fragment percent-encoded",
-			(s) => ({
-				tree: RFC_DOCUMENT,
-				tokens: [s.draw(element(["c%d", "e^f", "g|h", "i\\j", 'k"l', " "]))],
-				spelling: {
-					form: "fragment",
-					encode: s.draw(array(boolean, { min: 0, max: 6 })),
-					fault: Option.none()
-				}
-			})
-		],
-		...Arr.map(
-			[
-				"no leading slash",
-				"an escape of `~2`",
-				"a bare `~` at the end",
-				"a broken percent escape",
-				"no hash"
-			] as const,
-			(fault) => [`${fault} refused`, faulted(fault)] as const
-		)
-	]
+	{
+		"a value reached": reaching("a value reached", caseGen(plain)),
+		"the root by the empty pointer": (s) => ({
+			tree: s.draw(treeGen(2)),
+			tokens: [],
+			spelling: { form: "pointer", encode: [], fault: Option.none() }
+		}),
+		"a member missing": reaching("a member missing", caseGen(plain)),
+		"an index out of range": (s) => ({
+			tree: [s.draw(leafGen)],
+			tokens: [s.draw(element(["1", "9"]))],
+			spelling: s.draw(plain)
+		}),
+		"a non-canonical index": (s) => ({
+			tree: [s.draw(leafGen), s.draw(leafGen)],
+			tokens: [s.draw(element(["01", "-", "x", " 0"]))],
+			spelling: s.draw(plain)
+		}),
+		"a scalar descended into": (s) => ({
+			tree: { foo: [s.draw(element(["bar", "baz"]))] },
+			tokens: ["foo", "0", "x"],
+			spelling: s.draw(plain)
+		}),
+		"a prototype name": (s) => ({
+			tree: { a: 1 },
+			tokens: [s.draw(element(["__proto__", "constructor"]))],
+			spelling: s.draw(plain)
+		}),
+		"an escaped token": (s) => ({
+			tree: RFC_DOCUMENT,
+			tokens: [s.draw(element(["a/b", "m~n"]))],
+			spelling: s.draw(plain)
+		}),
+		"a fragment percent-encoded": (s) => ({
+			tree: RFC_DOCUMENT,
+			tokens: [s.draw(element(["c%d", "e^f", "g|h", "i\\j", 'k"l', " "]))],
+			spelling: {
+				form: "fragment",
+				encode: s.draw(array(boolean, { min: 0, max: 6 })),
+				fault: Option.none()
+			}
+		}),
+		"no leading slash refused": faulted("no leading slash"),
+		"an escape of `~2` refused": faulted("an escape of `~2`"),
+		"a bare `~` at the end refused": faulted("a bare `~` at the end"),
+		"a broken percent escape refused": faulted("a broken percent escape"),
+		"no hash refused": faulted("no hash")
+	}
 )
 
 /** A pair of pointers for isPointerWithin, and member names for the `$defs` key and extension readers. */
@@ -735,27 +709,18 @@ const keyed = (key: string, prefixed: boolean): Gen<NameCase> =>
 	map(nameCaseGen(anyRelation), (c) => ({ ...c, key, prefixed }))
 
 /** Name cases, aimed at each relation and each kind of key. */
-export const nameSpace: Aimed<NameCase, NameFeature> = aimed(nameCaseGen(anyRelation), [
-	["a pointer within itself", nameCaseGen(constant("same"))],
-	["a pointer below its ancestor", nameCaseGen(constant("below"))],
-	[
-		"a sibling sharing a text prefix",
-		map(nameCaseGen(constant("sibling")), (c) =>
-			Arr.isReadonlyArrayEmpty(c.ancestor) ? { ...c, ancestor: ["a"], pointer: ["ab"] } : c
-		)
-	],
-	[
-		"a pointer above",
-		map(nameCaseGen(constant("above")), (c) =>
-			Arr.isReadonlyArrayEmpty(c.ancestor) ? { ...c, ancestor: ["a"], pointer: [] } : c
-		)
-	],
-	["the empty ancestor", map(nameCaseGen(constant("below")), (c) => ({ ...c, ancestor: [] }))],
-	["an extension name", keyed("x-a", true)],
-	["an extension in another case", keyed("X-a", true)],
-	[
-		"a $defs key with escapes",
-		(s) => s.draw(keyed(s.draw(element(["a~1b", "a~2", "a/b~c"])), true))
-	],
-	["a reference outside $defs", keyed("a", false)]
-])
+export const nameSpace: Steered<NameCase, NameFeature> = steeredAt(nameCaseGen(anyRelation), {
+	"a pointer within itself": nameCaseGen(constant("same")),
+	"a pointer below its ancestor": nameCaseGen(constant("below")),
+	"a sibling sharing a text prefix": map(nameCaseGen(constant("sibling")), (c) =>
+		Arr.isReadonlyArrayEmpty(c.ancestor) ? { ...c, ancestor: ["a"], pointer: ["ab"] } : c
+	),
+	"a pointer above": map(nameCaseGen(constant("above")), (c) =>
+		Arr.isReadonlyArrayEmpty(c.ancestor) ? { ...c, ancestor: ["a"], pointer: [] } : c
+	),
+	"the empty ancestor": map(nameCaseGen(constant("below")), (c) => ({ ...c, ancestor: [] })),
+	"an extension name": keyed("x-a", true),
+	"an extension in another case": keyed("X-a", true),
+	"a $defs key with escapes": (s) => s.draw(keyed(s.draw(element(["a~1b", "a~2", "a/b~c"])), true)),
+	"a reference outside $defs": keyed("a", false)
+})

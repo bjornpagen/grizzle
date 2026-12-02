@@ -2,14 +2,15 @@ import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { type ReadonlyTupleMap, TupleMap, TupleSet } from "@bjornpagen/grizzle-text/base/tuple-map"
 import { defined, nonEmpty } from "@bjornpagen/testing/assert"
 import type { Situations } from "@bjornpagen/testing/features"
-import { type Aimed, array, constant, type Gen, int, map, oneOf } from "@bjornpagen/testing/gen"
+import { array, constant, type Gen, int, map, oneOf, type Steered } from "@bjornpagen/testing/gen"
 import { type PctSchedule, pctSchedule } from "@bjornpagen/testing/interleave"
 import { multisetOf } from "@bjornpagen/testing/matcher"
 import {
 	type Case,
 	type ExploreStated,
 	type Kill,
-	type Property
+	type Property,
+	type RequiredSituations
 } from "@bjornpagen/testing/property"
 import { type Swarm, swarm, swarmChoice } from "@bjornpagen/testing/swarm"
 import {
@@ -1721,20 +1722,21 @@ const runsPerTest = 40
  */
 export const raceSuite = <S, const P extends string>(
 	suite: {
-		readonly sketch: Gen<S> | Aimed<S, RaceFeature<P>>
+		readonly sketch: Gen<S> | Steered<S, RaceFeature<P>>
 		readonly resolve: (sketch: S) => Gen<Race<P>>
 		readonly required: Situations<RaceFeature<P>>
 		/** The bugs the suite must catch, each an engine mutant its races rule out. */
 		readonly kills: ReadonlyArray<Kill>
 	},
 	explore: (
-		space: Gen<S> | Aimed<S, RaceFeature<P>>,
+		space: Gen<S> | Steered<S, RaceFeature<P>>,
 		spec: ExploreStated<
 			S,
 			RaceFeature<P>,
 			{ rigged: TemplateNeed<SubstrateCase<Generated>> },
 			unknown
-		>
+		> &
+			RequiredSituations<RaceFeature<P>>
 	) => Property
 ): Property =>
 	explore(suite.sketch, {

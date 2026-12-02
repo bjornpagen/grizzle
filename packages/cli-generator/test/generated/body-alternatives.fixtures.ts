@@ -1,5 +1,4 @@
 import {
-	aimed,
 	array,
 	boolean,
 	bytes,
@@ -11,7 +10,8 @@ import {
 	oneOf,
 	option,
 	string,
-	weighted
+	weighted,
+	steeredAt
 } from "@bjornpagen/testing/gen"
 
 /** What the body-alternatives property (body-alternatives.test.ts) draws and its fixture: the box's runs. */
@@ -608,7 +608,17 @@ export const bodyFixture = workerFixture(
 const unsteered: Gen<Send> = (source) =>
 	Option.match(source.draw(FOCUS), { onNone: () => send, onSome: caseFor })(source)
 
-export const cases = aimed(
-	unsteered,
-	Arr.map(FEATURES, (feature) => [feature, caseFor(feature)] as const)
-)
+export const cases = steeredAt(unsteered, {
+	"message as JSON": caseFor("message as JSON"),
+	"message as a form": caseFor("message as a form"),
+	"message as multipart": caseFor("message as multipart"),
+	"upload by default": caseFor("upload by default"),
+	"events as NDJSON": caseFor("events as NDJSON"),
+	"a part flag under the JSON default": caseFor("a part flag under the JSON default"),
+	"--body with multipart named": caseFor("--body with multipart named"),
+	"an undeclared media type": caseFor("an undeclared media type"),
+	"JSON named": caseFor("JSON named"),
+	"tags joined": caseFor("tags joined"),
+	"ids repeated": caseFor("ids repeated"),
+	"a message without its text": caseFor("a message without its text")
+})

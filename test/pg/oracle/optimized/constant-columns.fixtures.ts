@@ -40,10 +40,15 @@ export type ConstantColumnsFeature = ConstantColumnsCase | (typeof passRules)[nu
  */
 export const casesSpace: Aimed<ConstantColumnsCase, ConstantColumnsFeature> = aimed(
 	(source) => source.draw(element(constantColumnsCases)),
-	[
-		...Arr.map(constantColumnsCases, (c) => [c, constant(c)] as const),
-		...Arr.map(passRules, (rule) => [rule, constant<ConstantColumnsCase>("both")] as const)
-	]
+	{
+		both: constant("both"),
+		first: constant("first"),
+		second: constant("second"),
+		zero: constant("zero"),
+		fenced: constant("fenced"),
+		"propagate.restrict": constant<ConstantColumnsCase>("both"),
+		"propagate.substitute": constant<ConstantColumnsCase>("both")
+	}
 )
 
 /** A session S(a) and its marks M(a, b), each keyed by a. */

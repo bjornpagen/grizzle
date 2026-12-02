@@ -2,7 +2,6 @@
 
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import {
-	aimed,
 	boolean,
 	constant,
 	type Gen,
@@ -10,7 +9,9 @@ import {
 	oneOf,
 	option,
 	uniqueKeys,
-	weighted
+	weighted,
+	steeredAt,
+	type Space
 } from "@bjornpagen/testing/gen"
 import type { ScratchDir } from "@bjornpagen/testing/resources"
 import { Array as Arr, Effect, FileSystem, Option, Order, Path, Record as Rec } from "effect"
@@ -267,117 +268,82 @@ const reaching =
 const single = (value: Alternative): Gen<ReadonlyArray<Alternative>> => constant([value])
 
 /** Bodies, aimed at the situations a draw reaches rarely. */
-export const bodySpace = aimed<BodySketch, BodyFeature>(drawnBody, [
-	["empty content refused", reaching(() => constant([]), { required: Option.some(true) })],
-	[
-		"multipart without a schema refused",
-		reaching(
-			() =>
-				single({ key: "multipart/form-data", schema: "none", encoding: false, description: false }),
-			{ line: "3.1" }
-		)
-	],
-	[
-		"form-data object body kept",
-		reaching(
-			() => (source) => [
-				{
-					key: "multipart/form-data",
-					schema: oneOf([constant<SchemaKind>("object"), constant<SchemaKind>("component")])(
-						source
-					),
-					encoding: false,
-					description: false
-				}
-			],
-			{}
-		)
-	],
-	[
-		"form-data array refused",
-		reaching(
-			() =>
-				single({
-					key: "multipart/form-data",
-					schema: "array",
-					encoding: false,
-					description: false
-				}),
-			{}
-		)
-	],
-	[
-		"unnamed multipart parts refused",
-		reaching(
-			() =>
-				single({ key: "multipart/mixed", schema: "object", encoding: false, description: false }),
-			{}
-		)
-	],
-	[
-		"required body refused raises its operation",
-		reaching(
-			() =>
-				single({
-					key: "multipart/form-data",
-					schema: "array",
-					encoding: false,
-					description: false
-				}),
-			{ required: Option.some(true) }
-		)
-	],
-	[
-		"3.2 media description ignored",
-		reaching(
-			() =>
-				single({ key: "application/json", schema: "object", encoding: false, description: true }),
-			{ line: "3.2" }
-		)
-	],
-	[
-		"encoding ignored",
-		reaching(
-			() => single({ key: "text/plain", schema: "none", encoding: true, description: false }),
-			{}
-		)
-	],
-	[
-		"XML alternative carries no schema",
-		reaching(
-			() =>
-				single({ key: "application/xml", schema: "object", encoding: false, description: false }),
-			{}
-		)
-	],
-	[
-		"referenced body",
-		reaching(
-			(line) => (source) => [
-				alternative(line)("application/json")(source),
-				alternative(line)("multipart/form-data")(source)
-			],
-			{ referenced: true }
-		)
-	],
-	[
-		"part name that is no wire name refused",
-		reaching(
-			() => (source) => [
-				{
-					key: oneOf([
-						constant<MediaKey>("multipart/form-data"),
-						constant<MediaKey>("application/x-www-form-urlencoded")
-					])(source),
-					schema: misnamedKind(source),
-					encoding: false,
-					description: false
-				}
-			],
-			{}
-		)
-	]
-])
+export const bodySpace = steeredAt(drawnBody, {
+	"empty content refused": reaching(() => constant([]), { required: Option.some(true) }),
+	"multipart without a schema refused": reaching(
+		() =>
+			single({ key: "multipart/form-data", schema: "none", encoding: false, description: false }),
+		{ line: "3.1" }
+	),
+	"form-data object body kept": reaching(
+		() => (source) => [
+			{
+				key: "multipart/form-data",
+				schema: oneOf([constant<SchemaKind>("object"), constant<SchemaKind>("component")])(source),
+				encoding: false,
+				description: false
+			}
+		],
+		{}
+	),
+	"form-data array refused": reaching(
+		() =>
+			single({
+				key: "multipart/form-data",
+				schema: "array",
+				encoding: false,
+				description: false
+			}),
+		{}
+	),
+	"unnamed multipart parts refused": reaching(
+		() => single({ key: "multipart/mixed", schema: "object", encoding: false, description: false }),
+		{}
+	),
+	"required body refused raises its operation": reaching(
+		() =>
+			single({
+				key: "multipart/form-data",
+				schema: "array",
+				encoding: false,
+				description: false
+			}),
+		{ required: Option.some(true) }
+	),
+	"3.2 media description ignored": reaching(
+		() => single({ key: "application/json", schema: "object", encoding: false, description: true }),
+		{ line: "3.2" }
+	),
+	"encoding ignored": reaching(
+		() => single({ key: "text/plain", schema: "none", encoding: true, description: false }),
+		{}
+	),
+	"XML alternative carries no schema": reaching(
+		() => single({ key: "application/xml", schema: "object", encoding: false, description: false }),
+		{}
+	),
+	"referenced body": reaching(
+		(line) => (source) => [
+			alternative(line)("application/json")(source),
+			alternative(line)("multipart/form-data")(source)
+		],
+		{ referenced: true }
+	),
+	"part name that is no wire name refused": reaching(
+		() => (source) => [
+			{
+				key: oneOf([
+					constant<MediaKey>("multipart/form-data"),
+					constant<MediaKey>("application/x-www-form-urlencoded")
+				])(source),
+				schema: misnamedKind(source),
+				encoding: false,
+				description: false
+			}
+		],
+		{}
+	)
+} satisfies { readonly [S in BodyFeature]?: Space<BodySketch> })
 
 const objectSchema: Json = {
 	properties: { name: { type: "string" }, value: { type: "string" } },

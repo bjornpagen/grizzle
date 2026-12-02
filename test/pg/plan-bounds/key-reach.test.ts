@@ -19,7 +19,7 @@
  * liveKeyReadGen), which few drawn shapes reach.
  */
 import type { Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect, Formatter } from "effect"
 import { keyedReach } from "#test/pg/plan-bounds/laws.ts"
@@ -29,7 +29,9 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /** Every scan of a read by a key alone carries the key in the leading run of an index it reads, through every derivation. */
 export const aReadByAKeyAloneCarriesTheKeyIntoEveryScanThroughEveryDerivation = property.explore(
-	aimed(keyShapeGen, [["a live derivation read by its key alone", liveKeyReadGen]] as const),
+	steeredAt(keyShapeGen, {
+		"a live derivation read by its key alone": liveKeyReadGen
+	}),
 	{
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
 		situations: [

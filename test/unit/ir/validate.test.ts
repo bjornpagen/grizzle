@@ -15,7 +15,7 @@
  */
 
 import { type Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAtList } from "@bjornpagen/testing/gen"
 import { corruptedFeature } from "@bjornpagen/testing/lsw"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Record as Rec } from "effect"
@@ -49,7 +49,7 @@ import {
  *   coverage count
  */
 export const validateDagAcceptsEveryLiveDAGAndItsLiveVariantsAndRaisesADefectForEachOneACorruptionBreaksAtAnySite =
-	property.explore(aimed(drawnCase, dagAims), {
+	property.explore(steeredAtList(drawnCase, dagAims), {
 		needs: {},
 		budget: { floor: 38, steered: dagSituations.length },
 		situations: dagSituations satisfies ReadonlyArray<Reached<DagFeature>>,

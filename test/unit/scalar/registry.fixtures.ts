@@ -4,7 +4,6 @@ import type { TextBounds } from "@bjornpagen/grizzle-text/regex/dfa"
 import type { Patterns, PatternSource } from "@bjornpagen/grizzle-text/regex/parse"
 import { assert, defined, nonEmpty, unorderedEqual } from "@bjornpagen/testing/assert"
 import {
-	aimed,
 	array,
 	boolean,
 	constant,
@@ -12,7 +11,8 @@ import {
 	type Gen,
 	int,
 	map,
-	weighted
+	weighted,
+	steeredAtList
 } from "@bjornpagen/testing/gen"
 import {
 	type Drawn,
@@ -980,7 +980,7 @@ const zeroCarriers = nonEmpty(
  * vector of two finite components at vector(2) for its literal and its snapshot, a live -0 at a carrier it is a
  * literal of, and a wild value of each kind at any carrier.
  */
-export const literalOperandSpace = aimed<LiteralOperand, LiteralFeature>(
+export const literalOperandSpace = steeredAtList<LiteralOperand, LiteralFeature>(
 	(source) => source.draw(operandOf(source.draw(element(literalCases)))),
 	[
 		...Arr.flatMap(
@@ -1132,7 +1132,7 @@ const boundaryCaseGen: Gen<readonly [Drawn<object, "look-alike">, Boundary]> = w
 /**
  * A boundary's case, aimed at each wild kind still pending: a wild value of that kind at any of the three boundaries.
  */
-export const boundarySpace = aimed<
+export const boundarySpace = steeredAtList<
 	readonly [Drawn<object, "look-alike">, Boundary],
 	DescribeFeature
 >(

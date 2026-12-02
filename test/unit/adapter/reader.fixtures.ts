@@ -303,51 +303,53 @@ const admitted: CaseAim = {
  * binds parameters; two columns or three in an order reversed where drawn in their own; each fault, handed over whole;
  * no iterable; and a Stream that fails, no fault.
  */
-export const inputSpace = aimed<InputCase, InputFeature>(inputCaseGen, [
-	...Arr.map(
-		deliveries,
-		(delivery) => [delivery, inputCaseOf({ ...admitted, delivery: constant(delivery) })] as const
-	),
-	["no fact", inputCaseOf({ ...admitted, facts: () => constant({ kind: "few", facts: [] }) })],
-	[
-		"a repeated fact",
-		inputCaseOf({
-			...admitted,
-			facts: (width) =>
-				map(array(int(0, 2), { min: width, max: width }), (fact): Facts => ({
-					kind: "few",
-					facts: [fact, fact]
-				}))
-		})
-	],
-	[
-		"more facts than a statement binds parameters",
-		inputCaseOf({
-			...admitted,
-			facts: () => map(int(65_536, 80_000), (count): Facts => ({ kind: "many", count }))
-		})
-	],
-	[
-		"columns read in another order",
-		inputCaseOf({ ...admitted, width: int(2, columnNames.length), reordered: true })
-	],
-	...Arr.map(
-		["a field no uuid", "a null field", "a null fact"] as const,
-		(kind) =>
-			[
-				`refused: ${kind}`,
-				inputCaseOf({ ...admitted, fault: (width) => faultArms(width)[kind] })
-			] as const
-	),
-	[
-		"refused: no iterable",
-		inputCaseOf({ ...admitted, fault: (width) => faultArms(width)["no iterable"] })
-	],
-	[
-		"refused: a failing Stream",
-		inputCaseOf({ ...admitted, delivery: constant("a Stream that fails") })
-	]
-])
+export const inputSpace = aimed<InputCase, InputFeature>(inputCaseGen, {
+	"an array": inputCaseOf({ ...admitted, delivery: constant("an array") }),
+	"a Stream": inputCaseOf({ ...admitted, delivery: constant("a Stream") }),
+	"an iterable read once": inputCaseOf({
+		...admitted,
+		delivery: constant("an iterable read once")
+	}),
+	"a Stream that fails": inputCaseOf({ ...admitted, delivery: constant("a Stream that fails") }),
+	"no fact": inputCaseOf({ ...admitted, facts: () => constant({ kind: "few", facts: [] }) }),
+	"a repeated fact": inputCaseOf({
+		...admitted,
+		facts: (width) =>
+			map(array(int(0, 2), { min: width, max: width }), (fact): Facts => ({
+				kind: "few",
+				facts: [fact, fact]
+			}))
+	}),
+	"more facts than a statement binds parameters": inputCaseOf({
+		...admitted,
+		facts: () => map(int(65_536, 80_000), (count): Facts => ({ kind: "many", count }))
+	}),
+	"columns read in another order": inputCaseOf({
+		...admitted,
+		width: int(2, columnNames.length),
+		reordered: true
+	}),
+	"refused: a field no uuid": inputCaseOf({
+		...admitted,
+		fault: (width) => faultArms(width)["a field no uuid"]
+	}),
+	"refused: a null field": inputCaseOf({
+		...admitted,
+		fault: (width) => faultArms(width)["a null field"]
+	}),
+	"refused: a null fact": inputCaseOf({
+		...admitted,
+		fault: (width) => faultArms(width)["a null fact"]
+	}),
+	"refused: no iterable": inputCaseOf({
+		...admitted,
+		fault: (width) => faultArms(width)["no iterable"]
+	}),
+	"refused: a failing Stream": inputCaseOf({
+		...admitted,
+		delivery: constant("a Stream that fails")
+	})
+})
 
 /** The declared heading's columns, the first `width` of a, b and c. */
 export const headingOf = (width: number): ReadonlyArray<ColumnName> => columnNames.slice(0, width)

@@ -41,14 +41,12 @@
  * directory deleted.
  */
 import { runProgram } from "@bjornpagen/testing/commands"
-import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { workspace } from "#test/support/pg/cli/support.ts"
 import {
 	machine,
 	type ProjectFeature,
-	projectFeatures,
 	programSpace,
 	realOf
 } from "#test/unit/cli/project.fixtures.ts"
@@ -63,7 +61,6 @@ import {
 export const theLoopOverAGeneratedProjectEveryCommandsExitStatusRefusalAndFoldersAreTheModelsAndWhatGenerateWritesIsThePureGeneratorsDraftByteForByte =
 	property.explore(programSpace, {
 		needs: {},
-		situations: projectFeatures satisfies ReadonlyArray<Reached<ProjectFeature>>,
 		check: (_, c: Case<ProjectFeature>) => (steps) =>
 			Effect.gen(function* () {
 				const dir = yield* workspace("project")
@@ -73,7 +70,7 @@ export const theLoopOverAGeneratedProjectEveryCommandsExitStatusRefusalAndFolder
 			kind: "second-implementation",
 			name: "a model of the documented loop, and the pure generator fed the committed snapshot read before each generate"
 		},
-		budget: { floor: 10, steered: projectFeatures.length },
+		budget: { floor: 10 },
 		kept: [],
 		kills: [
 			{

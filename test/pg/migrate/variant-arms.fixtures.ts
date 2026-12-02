@@ -1,7 +1,7 @@
 /** What variant-arms.test.ts reads: its two versions, its space, and each case's write, migration and reads. */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { aimed, array, boolean, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
+import { array, boolean, element, type Gen, int, weighted, aimed } from "@bjornpagen/testing/gen"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
@@ -173,34 +173,32 @@ export const armsCases = aimed<ArmsCase, ArmsFeature>(
 		picks: s.draw(array(colorGen, { min: 0, max: 3 })),
 		text: s.draw(textGen)
 	}),
-	[
-		[
-			"arms appended over stored values",
-			(s) => ({
-				cells: [{ tag: "count", value: BigInt(s.draw(int(-2, 2))) }],
-				seen: [],
-				picks: [],
-				text: s.draw(textGen)
-			})
-		],
-		[
-			"arms appended over no stored value",
-			(s) => ({ cells: [], seen: [], picks: [], text: s.draw(textGen) })
-		],
-		[
-			"a removed handle a stored value's field holds refused",
-			(s) => ({
-				cells: [{ tag: "pick", color: "green" }],
-				seen: [],
-				picks: [],
-				text: s.draw(textGen)
-			})
-		],
-		[
-			"a removed handle only an unchanged variant's field holds refused",
-			(s) => ({ cells: [], seen: [], picks: ["green"], text: s.draw(textGen) })
-		]
-	]
+	{
+		"arms appended over stored values": (s) => ({
+			cells: [{ tag: "count", value: BigInt(s.draw(int(-2, 2))) }],
+			seen: [],
+			picks: [],
+			text: s.draw(textGen)
+		}),
+		"arms appended over no stored value": (s) => ({
+			cells: [],
+			seen: [],
+			picks: [],
+			text: s.draw(textGen)
+		}),
+		"a removed handle a stored value's field holds refused": (s) => ({
+			cells: [{ tag: "pick", color: "green" }],
+			seen: [],
+			picks: [],
+			text: s.draw(textGen)
+		}),
+		"a removed handle only an unchanged variant's field holds refused": (s) => ({
+			cells: [],
+			seen: [],
+			picks: ["green"],
+			text: s.draw(textGen)
+		})
+	}
 )
 
 export type ArmsFeature =
@@ -527,17 +525,17 @@ const subBeforeGen: Gen<SubBefore> = weighted<SubBefore>([
  * version; and a stored beta, outside it. */
 export const subsetCases = aimed<SubsetCase, SubsetFeature>(
 	(s) => ({ held: s.draw(array(subBeforeGen, { min: 0, max: 5 })), text: s.draw(textGen) }),
-	[
-		[
-			"the subset widened over stored values",
-			(s) => ({ held: [{ tag: "alpha", n: s.draw(int(-2, 2)) }], text: s.draw(textGen) })
-		],
-		["the subset widened over no stored value", (s) => ({ held: [], text: s.draw(textGen) })],
-		[
-			"a narrowing over a stored value outside the subset refused",
-			(s) => ({ held: [{ tag: "beta" }], text: s.draw(textGen) })
-		]
-	]
+	{
+		"the subset widened over stored values": (s) => ({
+			held: [{ tag: "alpha", n: s.draw(int(-2, 2)) }],
+			text: s.draw(textGen)
+		}),
+		"the subset widened over no stored value": (s) => ({ held: [], text: s.draw(textGen) }),
+		"a narrowing over a stored value outside the subset refused": (s) => ({
+			held: [{ tag: "beta" }],
+			text: s.draw(textGen)
+		})
+	}
 )
 
 export type SubsetFeature =

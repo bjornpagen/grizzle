@@ -2,14 +2,14 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import {
-	aimed,
 	array,
 	constant,
 	element,
 	type Gen,
 	int,
 	oneOf,
-	weighted
+	weighted,
+	steeredAt
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Formatter, String as Str } from "effect"
 import type { ExprDesc } from "#compiler/ir/desc.ts"
@@ -184,33 +184,27 @@ const stated = (text: string, feature: XsdPatternFeature): Gen<DrawnText> =>
  * construction: nestings closed, two to nine deep or past a thousand; a `)` before any `(`; a category the tables do
  * not hold; and a count of 2 to 1; the reader admitting a pattern of every construct and refusing one outside it.
  */
-export const batchGen = aimed(drawnBatch, [
-	["a pattern of every construct", besides(ofEveryConstruct)],
-	["a construct outside the grammar", besides(outside)],
-	["a pattern one character off", besides(offByOne)],
-	["a run of the grammar's characters", besides(run)],
-	["nested groups", besides(nestedOf(int(1, 9), constant("groups"), constant(0)))],
-	[
-		"nested class subtractions",
-		besides(nestedOf(int(2, 9), constant("subtractions"), constant(0)))
-	],
-	[
-		"a class subtraction nested and closed",
-		besides(nestedOf(int(2, 9), constant("subtractions"), constant(0)))
-	],
-	["nesting past a thousand", besides(nestedOf(int(1000, 2000), constant("groups"), constant(0)))],
-	["a group closed before one opens", besides(stated("a)(b", "a group closed before one opens"))],
-	[
-		"a category name the grammar lacks",
-		besides(stated("\\p{Foo}", "a category name the grammar lacks"))
-	],
-	[
-		"a count whose greatest is below its least",
-		besides(stated("a{2,1}", "a count whose greatest is below its least"))
-	],
-	["a text the reader admits", besides(ofEveryConstruct)],
-	["a text the reader refuses", besides(outside)]
-])
+export const batchGen = steeredAt(drawnBatch, {
+	"a pattern of every construct": besides(ofEveryConstruct),
+	"a construct outside the grammar": besides(outside),
+	"a pattern one character off": besides(offByOne),
+	"a run of the grammar's characters": besides(run),
+	"nested groups": besides(nestedOf(int(1, 9), constant("groups"), constant(0))),
+	"nested class subtractions": besides(nestedOf(int(2, 9), constant("subtractions"), constant(0))),
+	"a class subtraction nested and closed": besides(
+		nestedOf(int(2, 9), constant("subtractions"), constant(0))
+	),
+	"nesting past a thousand": besides(nestedOf(int(1000, 2000), constant("groups"), constant(0))),
+	"a group closed before one opens": besides(stated("a)(b", "a group closed before one opens")),
+	"a category name the grammar lacks": besides(
+		stated("\\p{Foo}", "a category name the grammar lacks")
+	),
+	"a count whose greatest is below its least": besides(
+		stated("a{2,1}", "a count whose greatest is below its least")
+	),
+	"a text the reader admits": besides(ofEveryConstruct),
+	"a text the reader refuses": besides(outside)
+})
 
 const tested: ExprDesc = { kind: "compute", fn: "isXsdPattern", args: [{ kind: "var", var: "v" }] }
 

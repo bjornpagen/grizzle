@@ -3,7 +3,6 @@
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { defined, nonEmpty } from "@bjornpagen/testing/assert"
 import {
-	type Aimed,
 	aimed,
 	array,
 	boolean,
@@ -18,7 +17,10 @@ import {
 	shuffled,
 	string,
 	type Weighted,
-	weighted
+	weighted,
+	steeredAt,
+	type Steered,
+	steeredAtList
 } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
@@ -255,7 +257,7 @@ const spelledGen: Gen<Spelled> = spelledOf(lineGen)
  * The grammar's lines, and for a witness while a plain command is pending, a line of that command: half the lines are
  * generate's, so each plain command is a fourteenth of the rest, which a floor of fifty cases misses one time in forty.
  */
-export const spelledSpace: Aimed<Spelled, GrammarFeature> = aimed(
+export const spelledSpace: Steered<Spelled, GrammarFeature> = steeredAtList(
 	spelledGen,
 	Arr.map(
 		plainCommands,
@@ -715,18 +717,19 @@ const lastSecond: Second = { year: 9999, month: 12, day: 31, hour: 23, minute: 5
  * Any second, aimed at each situation (nextOf): a chain of no folder; one drafted from nothing; a text naming no second
  * beside it; a chain ending at a day's last second, at a year's, at 9999's; and, for February 29, a second of a leap day.
  */
-export const stampingSpace = aimed<Stamping, StampFeature>(stampingOf(secondGen), [
-	["no folder", stampingWith(secondGen, () => constant([]), 0)],
-	["a chain drafted from nothing", stampingWith(secondGen, () => draftedChainGen, 0)],
-	["a text naming no second", stampingWith(secondGen, (at) => chainEndingGen(constant(at)), 1)],
-	["a day rolled over", stampingWith(secondGen, () => chainEndingGen(dayEndGen), 0)],
-	["a year rolled over", stampingWith(secondGen, () => chainEndingGen(yearEndGen), 0)],
-	[
-		"a timestamp past year 9999",
-		stampingWith(secondGen, () => chainEndingGen(constant(lastSecond)), 0)
-	],
-	["February 29", stampingOf(leapDayGen)]
-])
+export const stampingSpace = aimed<Stamping, StampFeature>(stampingOf(secondGen), {
+	"no folder": stampingWith(secondGen, () => constant([]), 0),
+	"a chain drafted from nothing": stampingWith(secondGen, () => draftedChainGen, 0),
+	"a text naming no second": stampingWith(secondGen, (at) => chainEndingGen(constant(at)), 1),
+	"a day rolled over": stampingWith(secondGen, () => chainEndingGen(dayEndGen), 0),
+	"a year rolled over": stampingWith(secondGen, () => chainEndingGen(yearEndGen), 0),
+	"a timestamp past year 9999": stampingWith(
+		secondGen,
+		() => chainEndingGen(constant(lastSecond)),
+		0
+	),
+	"February 29": stampingOf(leapDayGen)
+})
 
 /**
  * What a new folder's timestamp is by the oracle: the second after the chain's last folder's, by day arithmetic, or the
@@ -993,24 +996,39 @@ const sketchOf =
  * The configurations a case draws: any sketch, and one aimed at each planted fault's kind and each situation of the
  * declared role prefix, so the cases that reach them are constructed, never left to a draw.
  */
-export const sketchSpace: Aimed<ConfigSketch, ConfigFeature> = aimed(sketchOf({}), [
-	...Arr.map(configFaultKinds, (kind): readonly [ConfigFeature, Gen<ConfigSketch>] => [
-		kind,
-		sketchOf({ fault: faultGens[kind] })
-	]),
-	[
-		"a role at the limit under the prefix",
-		sketchOf({ connection: { prefix: "none", atLimit: true } })
-	],
-	[
-		"a connection prefix at the bound",
-		sketchOf({ connection: { prefix: "at the bound", atLimit: false } })
-	],
-	[
-		"a connection prefix past the bound",
-		sketchOf({ connection: { prefix: "past the bound", atLimit: false } })
-	]
-])
+export const sketchSpace: Steered<ConfigSketch, ConfigFeature> = steeredAt(sketchOf({}), {
+	"not an object": sketchOf({ fault: faultGens["not an object"] }),
+	"a plain object": sketchOf({ fault: faultGens["a plain object"] }),
+	"an unknown setting": sketchOf({ fault: faultGens["an unknown setting"] }),
+	"a setting left out": sketchOf({ fault: faultGens["a setting left out"] }),
+	"an export left out": sketchOf({ fault: faultGens["an export left out"] }),
+	"an empty migrations path": sketchOf({ fault: faultGens["an empty migrations path"] }),
+	"a rolePrefixBytes no bound": sketchOf({ fault: faultGens["a rolePrefixBytes no bound"] }),
+	"a role past the limit under the prefix": sketchOf({
+		fault: faultGens["a role past the limit under the prefix"]
+	}),
+	"no schema": sketchOf({ fault: faultGens["no schema"] }),
+	"a schema entry no schema value": sketchOf({
+		fault: faultGens["a schema entry no schema value"]
+	}),
+	"a schema at a second version": sketchOf({ fault: faultGens["a schema at a second version"] }),
+	"a login over an unlisted schema": sketchOf({
+		fault: faultGens["a login over an unlisted schema"]
+	}),
+	"a login over another version": sketchOf({ fault: faultGens["a login over another version"] }),
+	"a login named as a role": sketchOf({ fault: faultGens["a login named as a role"] }),
+	"a login listed twice": sketchOf({ fault: faultGens["a login listed twice"] }),
+	"a login entry no login value": sketchOf({ fault: faultGens["a login entry no login value"] }),
+	"a role at the limit under the prefix": sketchOf({
+		connection: { prefix: "none", atLimit: true }
+	}),
+	"a connection prefix at the bound": sketchOf({
+		connection: { prefix: "at the bound", atLimit: false }
+	}),
+	"a connection prefix past the bound": sketchOf({
+		connection: { prefix: "past the bound", atLimit: false }
+	})
+})
 
 /** The configuration file every case names, in a directory of the repository. */
 export const configFile = `${repoRoot}app/grizzle.config.ts`
@@ -1483,27 +1501,23 @@ export const loadingNotes = (loading: Loading): ReadonlyArray<LoadingFeature> =>
  * each kind of loading, each way an import fails, and a loaded module with no default, a default defineConfig built,
  * and one it did not.
  */
-export const loadingSpace = aimed(loadingGen, [
-	["no file named", noFileGen],
-	["a file that does not exist", absentGen],
-	["a file whose import fails", importFailsGen(failureGen)],
-	["a file that loads", loadsGen(exportsGen)],
-	["a throw", importFailsGen(constant("a throw"))],
-	["a syntax error", importFailsGen(constant("a syntax error"))],
-	["a missing import", importFailsGen(constant("a missing import"))],
-	["a rejected await", importFailsGen(constant("a rejected await"))],
-	["no default export", loadsGen(exportsOf(constant(Option.none())))],
-	[
-		"a default built by defineConfig",
-		loadsGen(
-			exportsOf(map(objectTextGen(valueTextGen(1)), (o) => Option.some(`g.defineConfig(${o})`)))
-		)
-	],
-	[
-		"a default defineConfig did not build",
-		loadsGen(exportsOf(map(objectTextGen(valueTextGen(1)), Option.some)))
-	]
-])
+export const loadingSpace = aimed(loadingGen, {
+	"no file named": noFileGen,
+	"a file that does not exist": absentGen,
+	"a file whose import fails": importFailsGen(failureGen),
+	"a file that loads": loadsGen(exportsGen),
+	"a throw": importFailsGen(constant("a throw")),
+	"a syntax error": importFailsGen(constant("a syntax error")),
+	"a missing import": importFailsGen(constant("a missing import")),
+	"a rejected await": importFailsGen(constant("a rejected await")),
+	"no default export": loadsGen(exportsOf(constant(Option.none()))),
+	"a default built by defineConfig": loadsGen(
+		exportsOf(map(objectTextGen(valueTextGen(1)), (o) => Option.some(`g.defineConfig(${o})`)))
+	),
+	"a default defineConfig did not build": loadsGen(
+		exportsOf(map(objectTextGen(valueTextGen(1)), Option.some))
+	)
+})
 
 /** A fault injected into a drawn line of the grammar. */
 export const faultGen: Gen<Fault> = (source) => source.draw(faultsOf(source.draw(spelledGen)))

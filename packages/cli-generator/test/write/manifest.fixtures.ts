@@ -6,14 +6,14 @@
 import { jsonText } from "@bjornpagen/grizzle-text/utf8"
 import { word } from "@bjornpagen/testing/dictionary"
 import {
-	aimed,
-	type Aimed,
 	characterOf,
 	constant,
 	type Gen,
 	oneOf,
 	string,
-	uniqueArray
+	uniqueArray,
+	steeredAtList,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Order, Result, String as Str } from "effect"
 import type { Schema } from "effect"
@@ -83,7 +83,7 @@ export const manifestFeaturesOf = (c: ManifestCase): ReadonlyArray<ManifestFeatu
 ]
 
 /** Manifests of every flaw, aimed at each, and at a clean one of several files. */
-export const manifestSpace: Aimed<ManifestCase, ManifestFeature> = aimed(
+export const manifestSpace: Steered<ManifestCase, ManifestFeature> = steeredAtList(
 	oneOf([wholeCase(word(wholeFlaws), 0), entryCase(word(entryFlaws))]),
 	[
 		...Arr.map(wholeFlaws, (flaw): readonly [ManifestFeature, Gen<ManifestCase>] => [

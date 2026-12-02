@@ -3,7 +3,6 @@
 import { compareCodePoints } from "@bjornpagen/grizzle-text/text"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import {
-	aimed,
 	array,
 	characterOf,
 	constant,
@@ -11,7 +10,8 @@ import {
 	type Gen,
 	int,
 	string,
-	weighted
+	weighted,
+	steeredAt
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Order, pipe, String as Str } from "effect"
 import {
@@ -293,15 +293,15 @@ export type DocumentFeature =
 	| "a document past its bytes refused"
 
 /** The space, aimed: the documents at and past each of tsvectorin's limits, which a random document never reaches. */
-export const documentSpace = aimed(cases, [
-	["a repeated lexeme refused", repeatedLexeme],
-	["a repeated position refused", repeatedPosition],
-	["a lexeme of the most positions admitted", mostPositions],
-	["a lexeme past the most positions refused", mostPositions],
-	["a lexeme past its bytes refused", longestLexeme],
-	["a document at its bytes admitted", fullest],
-	["a document past its bytes refused", fullest]
-])
+export const documentSpace = steeredAt(cases, {
+	"a repeated lexeme refused": repeatedLexeme,
+	"a repeated position refused": repeatedPosition,
+	"a lexeme of the most positions admitted": mostPositions,
+	"a lexeme past the most positions refused": mostPositions,
+	"a lexeme past its bytes refused": longestLexeme,
+	"a document at its bytes admitted": fullest,
+	"a document past its bytes refused": fullest
+})
 
 /** What a raw document reached, its text `text` and its stored form's `one`. */
 export const documentFeatures = (

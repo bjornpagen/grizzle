@@ -31,7 +31,9 @@ import {
 	map,
 	string,
 	subarray,
-	weighted
+	weighted,
+	steeredAtList,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { double } from "@bjornpagen/testing/values"
@@ -167,10 +169,10 @@ export const taggedSituations = [
  */
 export const taggedCaseSpace: Aimed<TaggedCase, (typeof taggedSituations)[number]> = aimed(
 	taggedCaseGen,
-	[
-		["an item tagged at the label", constant({ items: [0], tags: [[0, 0]], label: 0 })],
-		["an item tagged at another label", constant({ items: [0], tags: [[0, 1]], label: 0 })]
-	]
+	{
+		"an item tagged at the label": constant({ items: [0], tags: [[0, 0]], label: 0 }),
+		"an item tagged at another label": constant({ items: [0], tags: [[0, 1]], label: 0 })
+	}
 )
 
 type QueryRead = Extract<ProgramRead, { readonly kind: "query" }>
@@ -359,11 +361,21 @@ export const takeBoundSpace: Aimed<TakeBound, TakeBoundFeature> = aimed(
 		[2, takeBoundOf["a bound's digits as text"]],
 		[2, takeBoundOf["other text"]]
 	]),
-	[
-		...Arr.map(takeBoundKinds, (kind) => [kind, takeBoundOf[kind]] as const),
-		["within", takeBoundOf["the least bound"]],
-		["outside", takeBoundOf.zero]
-	]
+	{
+		"the least bound": takeBoundOf["the least bound"],
+		"the greatest bound": takeBoundOf["the greatest bound"],
+		"a bound between": takeBoundOf["a bound between"],
+		zero: takeBoundOf["zero"],
+		"a negative integer": takeBoundOf["a negative integer"],
+		"one past the greatest": takeBoundOf["one past the greatest"],
+		"an integer past int4": takeBoundOf["an integer past int4"],
+		"a fraction": takeBoundOf["a fraction"],
+		"a double": takeBoundOf["a double"],
+		"a bound's digits as text": takeBoundOf["a bound's digits as text"],
+		"other text": takeBoundOf["other text"],
+		within: takeBoundOf["the least bound"],
+		outside: takeBoundOf.zero
+	}
 )
 
 /** The items of Lab by their quantity, greatest first, bounded by a take of the parameter `k`. */
@@ -493,10 +505,25 @@ const memberCaseOf: { readonly [F in (typeof memberSituations)[number]]: MemberC
 }
 
 /** The member cases, aimed at each situation by the member that reaches it. */
-export const memberCaseSpace: Aimed<MemberCase, MemberFeature> = aimed(
-	memberCaseGen,
-	Arr.map(memberSituations, (situation) => [situation, constant(memberCaseOf[situation])] as const)
-)
+export const memberCaseSpace: Aimed<MemberCase, MemberFeature> = aimed(memberCaseGen, {
+	insert: constant(memberCaseOf["insert"]),
+	put: constant(memberCaseOf["put"]),
+	delete: constant(memberCaseOf["delete"]),
+	admitted: constant(memberCaseOf["admitted"]),
+	"an attachment on an arm": constant(memberCaseOf["an attachment on an arm"]),
+	"an attach stage": constant(memberCaseOf["an attach stage"]),
+	"no discriminant": constant(memberCaseOf["no discriminant"]),
+	"several headings": constant(memberCaseOf["several headings"]),
+	"a missing field": constant(memberCaseOf["a missing field"]),
+	"an extra column": constant(memberCaseOf["an extra column"]),
+	"a column of another type": constant(memberCaseOf["a column of another type"]),
+	"incompatible arms": constant(memberCaseOf["incompatible arms"]),
+	"a parameter written as its field": constant(memberCaseOf["a parameter written as its field"]),
+	"a sum written into a field": constant(memberCaseOf["a sum written into a field"]),
+	"two arms of one heading": constant(memberCaseOf["two arms of one heading"]),
+	"a numeric of another typmod": constant(memberCaseOf["a numeric of another typmod"]),
+	"a text of another pattern": constant(memberCaseOf["a text of another pattern"])
+})
 
 /** The parameter property's situations: each refusal and widening, and each place a parameter is named, admitted. */
 const paramAdmittedFeatures = [
@@ -711,7 +738,7 @@ const paramCaseOf: {
 }
 
 /** The parameter cases, aimed at each situation by the case that reaches it, a pair by its feature's admitted case. */
-export const paramCaseSpace: Aimed<ParamCase, ParamFeature> = aimed(paramCaseGen, [
+export const paramCaseSpace: Steered<ParamCase, ParamFeature> = steeredAtList(paramCaseGen, [
 	...Arr.map(
 		paramPlainSituations,
 		(situation) => [situation, constant(paramCaseOf[situation])] as const
@@ -835,7 +862,9 @@ const declaredCase: { readonly [F in (typeof declaredSituations)[number]]: Gen<P
 }
 
 /** The generated programs, aimed at each declared situation by the case built for it. */
-export const declaredSpace: Aimed<ProgramSketch, DeclaredFeature> = aimed(
-	drawnSketchGen,
-	Arr.map(declaredSituations, (situation) => [situation, declaredCase[situation]] as const)
-)
+export const declaredSpace: Aimed<ProgramSketch, DeclaredFeature> = aimed(drawnSketchGen, {
+	"a parameter declared by its field": declaredCase["a parameter declared by its field"],
+	"a parameter declared by its base": declaredCase["a parameter declared by its base"],
+	"a relation parameter": declaredCase["a relation parameter"],
+	"an import bound to the read's parameter": declaredCase["an import bound to the read's parameter"]
+})

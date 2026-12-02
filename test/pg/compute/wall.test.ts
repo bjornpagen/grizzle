@@ -28,7 +28,6 @@
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
-import type { Reached } from "@bjornpagen/testing/features"
 import { aimed, boolean, constant, element, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import {
@@ -88,43 +87,17 @@ const zonesRead = (names: ReadonlyArray<ZoneName>) =>
 	})
 
 /**
- * Each side of a transition each way, before 1970, the range's outer cycles, an offset of no whole hour, metis's
- * instants, and a wall clock just before the local epoch.
- */
-const wallSituations = [
-	"an instant short of a transition into daylight time",
-	"an instant past a transition into daylight time",
-	"an instant short of a transition out of daylight time",
-	"an instant past a transition out of daylight time",
-	"an instant before 1970",
-	"an instant of the first Gregorian cycle of the range",
-	"an instant of the last Gregorian cycle of the range",
-	"a zone of an offset not of whole hours",
-	"one of metis's instants",
-	"a wall clock before the local epoch within a day of it"
-] as const satisfies ReadonlyArray<Reached<WallFeature>>
-
-/**
  * Time.wall on PostgreSQL 19: every probe's wall clock is the TZif reference's over the server's own zone files.
  *
  * Its budget, derived:
  *
  * @limitKind derived
- * @owner test/pg/compute/wall.test.ts, this property's search
- * @unit cases: the rotating stream's runs, and the steered phase's most
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 1, as it ran before: the rotating stream explores for what no situation names, and no claim rests
- *   on it; steered, one case per situation: its space is aimed (wall.fixtures.ts caseGen), a case whose turn aims at a
- *   situation a drawn case beside a probe that reaches it by tzdata's rules, so it reaches it by construction, and the
- *   runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so none is
- *   pending after as many steered cases as there are situations. Each kill's witness is a situation's: Chicago a minute
- *   past its 2026 gap, in daylight time, which its epoch's offset misreads; and an instant before 1970 and a wall clock
- *   just before the local epoch, which a truncating division puts a day late
+ * @derivation runs 1, as it ran before: the rotating stream explores for what no situation names, and no claim rests on
+ *   it
  */
 export const timeWallOnPostgreSQL19EveryProbesWallClockIsTheTzifReferencesOverTheServersOwnZoneFiles =
 	property.explore(caseGen, {
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
-		situations: wallSituations,
 		check:
 			({ substrate }, k: Case<WallFeature>) =>
 			(c: WallCase) =>
@@ -177,7 +150,7 @@ export const timeWallOnPostgreSQL19EveryProbesWallClockIsTheTzifReferencesOverTh
 			name: "RFC 8536's TZif read over the server's own zone files (test/support/oracle/reference/tzif.ts)"
 		},
 		show: Formatter.format,
-		budget: { floor: 1, steered: wallSituations.length },
+		budget: { floor: 1 },
 		kept: [],
 		kills: [
 			{
@@ -228,16 +201,10 @@ const rosterOf =
  * The rosters, aimed: a turn aimed at an install or a refusal is a roster of tzdata's zones alone, or one beside
  * noZone.
  */
-const rosterGen = aimed(rosterOf(boolean), [
-	["a roster of tzdata's zones installs", rosterOf(constant(false))],
-	["a roster naming no zone is refused", rosterOf(constant(true))]
-])
-
-/** A roster installed, and one refused. */
-const rosterSituations = [
-	"a roster of tzdata's zones installs",
-	"a roster naming no zone is refused"
-] as const
+const rosterGen = aimed(rosterOf(boolean), {
+	"a roster of tzdata's zones installs": rosterOf(constant(false)),
+	"a roster naming no zone is refused": rosterOf(constant(true))
+})
 
 /**
  * A zone roster's migration reads each handle as a time zone: one the server's tzdata lacks refuses it with 22023.
@@ -245,19 +212,12 @@ const rosterSituations = [
  * Its budget, derived:
  *
  * @limitKind derived
- * @owner test/pg/compute/wall.test.ts, this property's search
- * @unit cases: the rotating stream's runs, and the steered phase's most
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation runs 4, as it ran before: the rotating stream explores for what no situation names, and no claim rests
- *   on it; steered, one case per situation: its space is aimed (rosterGen), a case whose turn aims at an install or a
- *   refusal a roster that installs or one beside noZone, so it reaches it by construction, and the runner's turns aim
- *   a window's cases at distinct pending situations (the toolchain's features.ts Turns), so none is pending after as
- *   many steered cases as there are situations. Its kill's witness is the refusal's: a roster naming noZone installs
+ *   on it
  */
 export const aZoneRostersMigrationReadsEachHandleAsATimeZoneOneTheServersTzdataLacksRefusesItWith22023 =
 	property.explore(rosterGen, {
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
-		situations: rosterSituations,
 		check:
 			(
 				{ substrate },
@@ -302,7 +262,7 @@ export const aZoneRostersMigrationReadsEachHandleAsATimeZoneOneTheServersTzdataL
 			name: "PostgreSQL's timezone(text, timestamptz) over each handle"
 		},
 		show: Formatter.format,
-		budget: { floor: 1, steered: rosterSituations.length },
+		budget: { floor: 1 },
 		kept: [],
 		kills: [
 			{
@@ -314,14 +274,6 @@ export const aZoneRostersMigrationReadsEachHandleAsATimeZoneOneTheServersTzdataL
 		]
 	})
 
-/** A date either side of the epoch, a leap day, and an integer of no date grizzle holds. */
-const daySituations = [
-	"a date before 1970",
-	"a date of 1970 or after",
-	"a leap day",
-	"an integer epoch day of no date grizzle holds"
-] as const satisfies ReadonlyArray<Reached<DayFeature>>
-
 /**
  * Time.epochDay and Time.dateOfEpochDay on PostgreSQL 19, on the host and by Hinnant's day count: each date's epoch
  * day, the date of that epoch day, and the date of an integer, drawn inside grizzle's dates and past them, as three
@@ -331,20 +283,12 @@ const daySituations = [
  * Its budget, derived:
  *
  * @limitKind derived
- * @owner test/pg/compute/wall.test.ts, this property's search
- * @unit cases: the rotating stream's runs, and the steered phase's most
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 1, as it ran before: the rotating stream explores for what no situation names, and no claim rests
- *   on it; steered, one case per situation: its space is aimed (wall.fixtures.ts dayCaseGen), a case whose turn aims at
- *   a situation a drawn batch whose first probe reaches it, so it reaches it by construction, and the runner's turns
- *   aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so none is pending after as
- *   many steered cases as there are situations. Each kill's witness is the floor's case, aimed at the first situation,
- *   a date before 1970, whose epoch day an off-by-one or a turned sign misreads
+ * @derivation runs 1, as it ran before: the rotating stream explores for what no situation names, and no claim rests on
+ *   it
  */
 export const timeEpochDayAndDateOfEpochDayOnPostgreSQL19AndTheHostAreHinnantsDayCount =
 	property.explore(dayCaseGen, {
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
-		situations: daySituations,
 		check:
 			({ substrate }, k: Case<DayFeature>) =>
 			(probes) =>
@@ -421,7 +365,7 @@ export const timeEpochDayAndDateOfEpochDayOnPostgreSQL19AndTheHostAreHinnantsDay
 			name: "Hinnant's days_from_civil and civil_from_days (test/support/oracle/reference/calendar.ts)"
 		},
 		show: Formatter.format,
-		budget: { floor: 1, steered: daySituations.length },
+		budget: { floor: 1 },
 		kept: [],
 		kills: [
 			{

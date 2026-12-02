@@ -26,7 +26,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { aimed, constant, element } from "@bjornpagen/testing/gen"
+import { constant, element, steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { draftedPhases } from "#test/support/worlds/execute/catalog.ts"
@@ -124,11 +124,11 @@ export const theWorldsModelsStepKeepsEveryInvariantOnEveryBranchAndAgreesWithIts
  */
 export const theWorldsModelsMigrationFoldersDraftsAFoldersFilesInTheOrderAndNumberGrizzlesGenerateDraftsThem =
 	property.explore(
-		aimed(migrationGen, [
-			["a world object created again and no Publish file", constant(viewCreatedAgain)],
-			["the stranger holds another relation", constant(strangerMoved)],
-			["a world object kept whose record alone changed", constant(recordOnlyChange)]
-		]),
+		steeredAt(migrationGen, {
+			"a world object created again and no Publish file": constant(viewCreatedAgain),
+			"the stranger holds another relation": constant(strangerMoved),
+			"a world object kept whose record alone changed": constant(recordOnlyChange)
+		}),
 		{
 			needs: {},
 			situations: [

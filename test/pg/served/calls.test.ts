@@ -17,7 +17,6 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
-import type { Reached } from "@bjornpagen/testing/features"
 import { assertThat, elementsAre, fieldsAre } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Result } from "effect"
@@ -41,37 +40,17 @@ import { loadMigrated } from "#test/support/install-migrate.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
-const features = [
-	"a PL/pgSQL body",
-	"an SQL body",
-	"no seed",
-	"a seed of no line, an empty rows argument",
-	"two lines giving one row",
-	"a row holding NULL, refused",
-	"rows answered",
-	"a call read twice that no value restricts, evaluated once"
-] as const satisfies ReadonlyArray<Reached<CallsFeature>>
-
 /**
  * A served program's calls of declared functions answer PostgreSQL's own rows of those calls, a NULL row refused.
  *
  * Its budget:
  *
  * @limitKind derived
- * @owner test/pg/served/calls.test.ts, this property's search
- * @unit cases: the rotating stream's runs, and the steered phase's most
- * @scope one search of this property in one run, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 16, the rotating stream's exploration as it stood, which no claim reads; steered, one case per
- *   situation: each steered case reaches the situation its turn aims at by construction (calls.fixtures.ts caseGen, an
- *   aim for every situation), and the runner's turns aim a window's cases at distinct pending situations (the
- *   toolchain's features.ts Turns), so none is pending after as many steered cases as there are situations. Each
- *   kill's witness is a situation's case: a row holding NULL's, which the first kill answers; and every case's, twice's
- *   plan explained in each, which the second plans with two evaluations of explode
+ * @derivation runs 16, the rotating stream's exploration as it stood, which no claim reads
  */
 export const aServedProgramsCallsAnswerPostgresqlsOwnRowsOfThem = property.explore(caseGen, {
 	needs: Substrate.oneOf(callsTemplates, Substrate.fresh),
-	situations: features,
-	budget: { floor: 4, steered: features.length },
+	budget: { floor: 4 },
 	check: (templates, notes: Case<CallsFeature>) => (c) =>
 		Effect.scoped(
 			Effect.gen(function* () {

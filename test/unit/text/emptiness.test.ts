@@ -20,7 +20,7 @@ import { parsePattern } from "@bjornpagen/grizzle-text/regex/parse"
 import { emptyLanguageAre } from "@bjornpagen/grizzle-text/regex/print"
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached as ReachedOf } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAt, type Space } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, String as Str } from "effect"
 import { matchAre, matchPattern } from "#compiler/scalar/regex/admit.ts"
@@ -28,7 +28,7 @@ import { CompilePatterns } from "#compiler/scalar/regex/patterns.ts"
 import { analyzeText } from "#compiler/text/refinement.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { jsMatcher } from "#test/support/regex.ts"
-import { type Flags } from "#test/support/unit/text/generators.ts"
+import type { Flags } from "#test/support/unit/text/generators.ts"
 import {
 	caseGen,
 	classEmptiedGen,
@@ -44,10 +44,10 @@ import {
 /** A pattern no text matches is never in the IR, refused by analyzeText and admitted by matchPattern as matching no text, exactly when no way through its NFA can match. Its budget is its suite's before it was a property (test/unit/text/emptiness.test.ts at 4ca3036a): 600 runs and 1000 steered cases. */
 export const aPatternNoTextMatchesIsNeverInTheIRRefusedByAnalyzeTextAndMatchedByNoTextExactlyWhenNoWayThroughItsNFACanMatch =
 	property.explore(
-		aimed<readonly [source: string, flags: Flags], Emptiness>(caseGen, [
-			["empty through a class", classEmptiedGen],
-			["empty past the DFA bounds", pastBoundsMisanchoredGen]
-		]),
+		steeredAt(caseGen, {
+			"empty through a class": classEmptiedGen,
+			"empty past the DFA bounds": pastBoundsMisanchoredGen
+		} satisfies { readonly [S in Emptiness]?: Space<readonly [source: string, flags: Flags]> }),
 		{
 			needs: {},
 			budget: { floor: 150, steered: 1000 },

@@ -225,13 +225,13 @@ const noSuchSession = (c: GradingCase): GradingCase => ({ ...c, answered: 4 })
  * session of several lines (openOfSeveralLines) for one graded and for several lines' values, a closed one (closedAt),
  * none (noSuchSession), and an open one of no line (openOfNoLine).
  */
-export const gradingCases = aimed<GradingCase, GradingFeature>(caseGen, [
-	["an open session graded", map(caseGen, openOfSeveralLines)],
-	["a closed session left unwritten", map(caseGen, closedAt)],
-	["no such session", map(caseGen, noSuchSession)],
-	["an open session of no line", map(caseGen, openOfNoLine)],
-	["values of several lines", map(caseGen, openOfSeveralLines)]
-])
+export const gradingCases = aimed<GradingCase, GradingFeature>(caseGen, {
+	"an open session graded": map(caseGen, openOfSeveralLines),
+	"a closed session left unwritten": map(caseGen, closedAt),
+	"no such session": map(caseGen, noSuchSession),
+	"an open session of no line": map(caseGen, openOfNoLine),
+	"values of several lines": map(caseGen, openOfSeveralLines)
+})
 
 /** The features a case reaches by its draw. */
 export const drawnFeatures = (c: GradingCase): ReadonlyArray<GradingFeature> => {

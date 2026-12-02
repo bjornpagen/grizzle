@@ -308,98 +308,74 @@ const resumingAtNoTransaction = (folder: number, regeneration: number): Gen<Redr
  * when the folder holds a file after it: v1 regenerated with its budget's domain renamed, every file alike, completes
  * all of them before its trailing file.
  */
-export const aims: ReadonlyArray<readonly [Feature, Gen<RedraftCase>]> = [
-	[
-		"a regeneration resumed",
-		constant({
-			folder: 0,
-			regeneration: 1,
-			completed: 0,
-			added: false,
-			failNext: false,
-			trailing: false
-		})
-	],
-	[
-		"a regeneration alike in files resumed",
-		constant({
-			folder: 1,
-			regeneration: 8,
-			completed: 3,
-			added: false,
-			failNext: false,
-			trailing: false
-		})
-	],
-	[
-		"the started draft resumed",
-		constant({
-			folder: 2,
-			regeneration: 0,
-			completed: 1,
-			added: false,
-			failNext: false,
-			trailing: false
-		})
-	],
-	["a resume whose next file runs outside a transaction", resumingAtNoTransaction(1, 0)],
-	[
-		"a regeneration's next file refused, its re-record rolled back",
-		constant({
-			folder: 1,
-			regeneration: 1,
-			completed: 0,
-			added: false,
-			failNext: true,
-			trailing: false
-		})
-	],
-	[
-		"a completed file the regeneration changes refused",
-		constant({
-			folder: 0,
-			regeneration: 4,
-			completed: 0,
-			added: false,
-			failNext: false,
-			trailing: false
-		})
-	],
-	[
-		"a regeneration of another source refused",
-		constant({
-			folder: 1,
-			regeneration: 7,
-			completed: 0,
-			added: false,
-			failNext: false,
-			trailing: false
-		})
-	],
-	[
-		"a regeneration of another file count refused",
-		constant({
-			folder: 0,
-			regeneration: 0,
-			completed: 0,
-			added: true,
-			failNext: false,
-			trailing: false
-		})
-	],
-	["a regeneration resuming at a no-transaction file refused", resumingAtNoTransaction(1, 8)],
-	[
-		"a redraft resumed past a completed statement of several commands",
-		constant({
-			folder: 0,
-			regeneration: 5,
-			completed: 4,
-			added: false,
-			failNext: false,
-			trailing: true
-		})
-	]
-]
+export const aims = {
+	"a regeneration resumed": constant({
+		folder: 0,
+		regeneration: 1,
+		completed: 0,
+		added: false,
+		failNext: false,
+		trailing: false
+	}),
+	"a regeneration alike in files resumed": constant({
+		folder: 1,
+		regeneration: 8,
+		completed: 3,
+		added: false,
+		failNext: false,
+		trailing: false
+	}),
+	"the started draft resumed": constant({
+		folder: 2,
+		regeneration: 0,
+		completed: 1,
+		added: false,
+		failNext: false,
+		trailing: false
+	}),
+	"a resume whose next file runs outside a transaction": resumingAtNoTransaction(1, 0),
+	"a regeneration's next file refused, its re-record rolled back": constant({
+		folder: 1,
+		regeneration: 1,
+		completed: 0,
+		added: false,
+		failNext: true,
+		trailing: false
+	}),
+	"a completed file the regeneration changes refused": constant({
+		folder: 0,
+		regeneration: 4,
+		completed: 0,
+		added: false,
+		failNext: false,
+		trailing: false
+	}),
+	"a regeneration of another source refused": constant({
+		folder: 1,
+		regeneration: 7,
+		completed: 0,
+		added: false,
+		failNext: false,
+		trailing: false
+	}),
+	"a regeneration of another file count refused": constant({
+		folder: 0,
+		regeneration: 0,
+		completed: 0,
+		added: true,
+		failNext: false,
+		trailing: false
+	}),
+	"a regeneration resuming at a no-transaction file refused": resumingAtNoTransaction(1, 8),
+	"a redraft resumed past a completed statement of several commands": constant({
+		folder: 0,
+		regeneration: 5,
+		completed: 4,
+		added: false,
+		failNext: false,
+		trailing: true
+	})
+} satisfies { readonly [S in Feature]?: Gen<RedraftCase> }
 
 /** A statement that fails when it runs (22012). */
 const failingStatement = "SELECT 1 / 0;"

@@ -12,7 +12,6 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { type Reached } from "@bjornpagen/testing/features"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record as Rec } from "effect"
@@ -25,8 +24,7 @@ import {
 	listed,
 	namedVars,
 	nodeInputs,
-	reference,
-	scopeSituations
+	reference
 } from "#test/unit/ir/scope.fixtures.ts"
 
 /**
@@ -37,20 +35,13 @@ import {
  * floor left in at most as many cases as there are situations.
  *
  * @limitKind derived
- * @owner test/unit/ir/scope.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 100, a quarter of 400, what its suite stated before it became a property
- *   (test/unit/ir/scope.test.ts:815 at 8cad5bce); steered, one case per situation: each steered case reaches the
- *   situation its turn aims at by construction (builtFor, a total switch over the situations), and the runner's turns
- *   aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending
- *   after as many steered cases as there are situations, where 400 was the suite's measured coverage count
+ *   (test/unit/ir/scope.test.ts:815 at 8cad5bce)
  */
 export const aNodesScopeIsTheDefinitionsTheReferencesBelowItNoNodeOnTheWayBindsAndTheVariablesTheyName =
 	property.explore(aimedPopulation, {
 		needs: {},
-		budget: { floor: 100, steered: scopeSituations.length },
-		situations: scopeSituations satisfies ReadonlyArray<Reached<Feature>>,
+		budget: { floor: 100 },
 		check: (_, c: Case<Feature>) => (d) =>
 			Effect.sync(() => {
 				/** Every table node is a root of the live DAG, so a region a reference names is one of its labels. */

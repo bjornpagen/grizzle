@@ -9,7 +9,7 @@
  */
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Option, String as Str } from "effect"
 import {
@@ -32,7 +32,7 @@ import {
  * halves of fmt-fixes and password-file), so its budget is 9 independent cases; its situations need few more, up to 40
  * steered.
  */
-export const fieldFlags = property.explore(aimed(caseGen, AIMS), {
+export const fieldFlags = property.explore(steeredAt(caseGen, AIMS), {
 	needs: {},
 	situations: [
 		"an integer field",

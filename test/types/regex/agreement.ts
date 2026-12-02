@@ -1,5 +1,5 @@
 import { parsePattern } from "@bjornpagen/grizzle-text/regex/parse"
-import { type Aimed, aimed, element, type Gen, int } from "@bjornpagen/testing/gen"
+import { element, type Gen, int, steeredAtList, type Steered } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import type { CompileReasonTag } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
@@ -755,7 +755,7 @@ export const regexRequired: Arr.NonEmptyReadonlyArray<RegexNote> = [
  * The regex agreement's space: regexCases, and a steered case whose turn aims at a pending situation drawn at it
  * (regexAim), so the steered phase reaches every situation the floor left in at most as many cases as there are.
  */
-export const regexSpace: Aimed<RegexCase, RegexNote> = aimed(
+export const regexSpace: Steered<RegexCase, RegexNote> = steeredAtList(
 	regexCases,
 	Arr.map(regexRequired, (note) => [note, regexAim(note)] as const)
 )

@@ -13,7 +13,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
 import {
@@ -57,24 +57,24 @@ import {
  * count, 30 drawn worlds, and up to 48 steered while a situation is unreached.
  */
 export const credentialChoice = property.explore(
-	aimed(worlds.space, [
-		["the prompt answered", worlds.prompted],
-		["a quit prompt", worlds.quit],
-		["an empty answer", worlds.emptyAnswer],
-		["a variable override", worlds.override],
-		["an AND alternative", worlds.andAlternative],
-		["a credential read from stdin", worlds.fromStdin],
-		["an empty file refused", worlds.emptyFile],
-		["an unreadable file refused", worlds.unreadableFile],
-		["a file not UTF-8 refused", worlds.notUtf8File],
-		["an alternative not all configured skipped", worlds.skippedAlternative],
-		["no requirement, anonymous", worlds.noRequirement],
-		["a stdin file before the prompt", worlds.stdinBeforePrompt],
-		["two stdin readers refused", worlds.twoStdin],
-		["stdin held by the body", worlds.bodyHoldsStdin],
-		["a deprecated scheme chosen", worlds.deprecatedChosen],
-		["the file beats the variable", worlds.fileBeatsEnv]
-	]),
+	steeredAt(worlds.space, {
+		"the prompt answered": worlds.prompted,
+		"a quit prompt": worlds.quit,
+		"an empty answer": worlds.emptyAnswer,
+		"a variable override": worlds.override,
+		"an AND alternative": worlds.andAlternative,
+		"a credential read from stdin": worlds.fromStdin,
+		"an empty file refused": worlds.emptyFile,
+		"an unreadable file refused": worlds.unreadableFile,
+		"a file not UTF-8 refused": worlds.notUtf8File,
+		"an alternative not all configured skipped": worlds.skippedAlternative,
+		"no requirement, anonymous": worlds.noRequirement,
+		"a stdin file before the prompt": worlds.stdinBeforePrompt,
+		"two stdin readers refused": worlds.twoStdin,
+		"stdin held by the body": worlds.bodyHoldsStdin,
+		"a deprecated scheme chosen": worlds.deprecatedChosen,
+		"the file beats the variable": worlds.fileBeatsEnv
+	}),
 	{
 		needs: {},
 		situations: [
@@ -214,19 +214,19 @@ export const credentialChoice = property.explore(
  * up to 40 steered while a situation is unreached.
  */
 export const credentialPlacement = property.explore(
-	aimed(placements.space, [
-		["a managed cookie pair replaced", placements.cookieStrip],
-		["the gate widened to the operator base", placements.widened],
-		["a cookie name refused", placements.oddCookie],
-		["a basic credential refused", placements.basicRefused],
-		["a lone surrogate refused", placements.loneSurrogate],
-		["http basic", placements.schemesOnBound],
-		["a bearer token", placements.schemesOnBound],
-		["an origin matched by origin, not case or port", placements.upperCase],
-		["a header value refused", placements.headerRefused],
-		["the gate ignores a server base", placements.serverBase],
-		["a sibling host carries nothing", placements.sibling]
-	]),
+	steeredAt(placements.space, {
+		"a managed cookie pair replaced": placements.cookieStrip,
+		"the gate widened to the operator base": placements.widened,
+		"a cookie name refused": placements.oddCookie,
+		"a basic credential refused": placements.basicRefused,
+		"a lone surrogate refused": placements.loneSurrogate,
+		"http basic": placements.schemesOnBound,
+		"a bearer token": placements.schemesOnBound,
+		"an origin matched by origin, not case or port": placements.upperCase,
+		"a header value refused": placements.headerRefused,
+		"the gate ignores a server base": placements.serverBase,
+		"a sibling host carries nothing": placements.sibling
+	}),
 	{
 		needs: {},
 		situations: [
@@ -374,16 +374,16 @@ export const credentialPlacement = property.explore(
  * unreached.
  */
 export const plaintextHosts = property.explore(
-	aimed(plaintexts, [
-		["an IPv4-mapped loopback", plaintextArms.mapped],
-		["two trailing dots", plaintextArms.twoDots],
-		["userinfo left out", plaintextArms.userinfo],
-		["https never warned", plaintextArms.https],
-		["IPv6 loopback", plaintextArms.ipv6],
-		["a dotted 127/8 address", plaintextArms.dotted],
-		["a trailing dot", plaintextArms.trailingDot],
-		["no warning without the flag", plaintextArms.noFlag]
-	]),
+	steeredAt(plaintexts, {
+		"an IPv4-mapped loopback": plaintextArms.mapped,
+		"two trailing dots": plaintextArms.twoDots,
+		"userinfo left out": plaintextArms.userinfo,
+		"https never warned": plaintextArms.https,
+		"IPv6 loopback": plaintextArms.ipv6,
+		"a dotted 127/8 address": plaintextArms.dotted,
+		"a trailing dot": plaintextArms.trailingDot,
+		"no warning without the flag": plaintextArms.noFlag
+	}),
 	{
 		needs: {},
 		situations: [
@@ -443,14 +443,14 @@ export const plaintextHosts = property.explore(
  * echo before send); its budget is that count, 18 drawn calls, and up to 26 steered while a situation is unreached.
  */
 export const sentCredentials = property.explore(
-	aimed(calls, [
-		["a token withheld from an unbound base, one notice", callArms.withheld],
-		["an echoed credential scrubbed", callArms.echoed],
-		["a same-origin redirect keeps the token", callArms.sameOrigin],
-		["the allow flag sends to an unbound base", callArms.allowed],
-		["a redirect off origin strips the token", callArms.away],
-		["an alternative falls through", callArms.fallsThrough]
-	]),
+	steeredAt(calls, {
+		"a token withheld from an unbound base, one notice": callArms.withheld,
+		"an echoed credential scrubbed": callArms.echoed,
+		"a same-origin redirect keeps the token": callArms.sameOrigin,
+		"the allow flag sends to an unbound base": callArms.allowed,
+		"a redirect off origin strips the token": callArms.away,
+		"an alternative falls through": callArms.fallsThrough
+	}),
 	{
 		needs: {},
 		situations: [
@@ -530,13 +530,13 @@ export const sentCredentials = property.explore(
  * steered while a situation is unreached.
  */
 export const authHelp = property.explore(
-	aimed(authHelps, [
-		["a deprecated scheme marked", authArms.deprecated],
-		["a current scheme unmarked", authArms.current],
-		["an anonymous alternative", authArms.anonymous],
-		["an undefined scheme named", authArms.undefinedName],
-		["no alternatives", authArms.none]
-	]),
+	steeredAt(authHelps, {
+		"a deprecated scheme marked": authArms.deprecated,
+		"a current scheme unmarked": authArms.current,
+		"an anonymous alternative": authArms.anonymous,
+		"an undefined scheme named": authArms.undefinedName,
+		"no alternatives": authArms.none
+	}),
 	{
 		needs: {},
 		situations: [

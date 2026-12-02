@@ -425,18 +425,11 @@ const tableAim = (feature: KeysFeature): Gen<Table> => {
 /**
  * The minimal keys property's space: tableGen, and a steered case whose turn aims at a pending situation drawn at it.
  */
-export const tableSpace: Aimed<Table, KeysFeature> = aimed(
-	tableGen,
-	Arr.map(tableSituations, (feature) => [feature, tableAim(feature)] as const)
-)
-
-/** The situations the class keys property requires. */
-export const classedSituations = [
-	"eight or more classes of several columns",
-	"a class of three columns",
-	"a column of no other's class",
-	"a projection dropping a class's first column"
-] as const satisfies ReadonlyArray<Reached<ClassFeature>>
+export const tableSpace: Aimed<Table, KeysFeature> = aimed(tableGen, {
+	"one minimal key": tableAim("one minimal key"),
+	"several minimal keys": tableAim("several minimal keys"),
+	"a minimal key of several columns": tableAim("a minimal key of several columns")
+})
 
 /** A heading of the classes `first` sizes, then of drawn ones, its positions, kept columns and projection drawn. */
 const classedAfter =
@@ -492,10 +485,16 @@ const classedAim = (feature: ClassFeature): Gen<Classed> => {
 /**
  * The class keys property's space: classedGen, and a steered case whose turn aims at a pending situation drawn at it.
  */
-export const classedSpace: Aimed<Classed, ClassFeature> = aimed(
-	classedGen,
-	Arr.map(classedSituations, (feature) => [feature, classedAim(feature)] as const)
-)
+export const classedSpace: Aimed<Classed, ClassFeature> = aimed(classedGen, {
+	"eight or more classes of several columns": classedAim(
+		"eight or more classes of several columns"
+	),
+	"a class of three columns": classedAim("a class of three columns"),
+	"a column of no other's class": classedAim("a column of no other's class"),
+	"a projection dropping a class's first column": classedAim(
+		"a projection dropping a class's first column"
+	)
+})
 
 /** The situations the union class keys property requires. */
 export const unionSituations = [
@@ -542,19 +541,20 @@ const unionAim = (feature: KeyUnionFeature): Gen<UnionCase> => {
 }
 
 /** The union class keys property's space: unionCaseGen, and a steered case aimed at a pending situation drawn at it. */
-export const unionSpace: Aimed<UnionCase, KeyUnionFeature> = aimed(
-	unionCaseGen,
-	Arr.map(unionSituations, (feature) => [feature, unionAim(feature)] as const)
-)
-
-/** The situations the forged union equalities property requires. */
-export const forgeSituations = [
-	"every arm makes b equal to a",
-	"an arm shifts",
-	"arms shifting by different amounts",
-	"an equality through a filter",
-	"three arms"
-] as const satisfies ReadonlyArray<Reached<ForgeFeature>>
+export const unionSpace: Aimed<UnionCase, KeyUnionFeature> = aimed(unionCaseGen, {
+	"an equality every arm holds": unionAim("an equality every arm holds"),
+	"an equality some arm lacks": unionAim("an equality some arm lacks"),
+	"an equality every arm holds by copying one column": unionAim(
+		"an equality every arm holds by copying one column"
+	),
+	"an equality every arm holds by its filter": unionAim(
+		"an equality every arm holds by its filter"
+	),
+	"an equality every arm holds through its group": unionAim(
+		"an equality every arm holds through its group"
+	),
+	"three arms": unionAim("three arms")
+})
 
 const copy: Mapping = { kind: "copy" }
 
@@ -580,10 +580,13 @@ const forgeAim = (feature: ForgeFeature): Gen<Mappings> => {
 }
 
 /** The forged equalities property's space: mappingsGen, and a steered case aimed at a pending situation drawn at it. */
-export const forgeSpace: Aimed<Mappings, ForgeFeature> = aimed(
-	mappingsGen,
-	Arr.map(forgeSituations, (feature) => [feature, forgeAim(feature)] as const)
-)
+export const forgeSpace: Aimed<Mappings, ForgeFeature> = aimed(mappingsGen, {
+	"every arm makes b equal to a": forgeAim("every arm makes b equal to a"),
+	"an arm shifts": forgeAim("an arm shifts"),
+	"arms shifting by different amounts": forgeAim("arms shifting by different amounts"),
+	"an equality through a filter": forgeAim("an equality through a filter"),
+	"three arms": forgeAim("three arms")
+})
 
 /** What a keeping case reaches: a region binding every column, and each filter and semi-join of its chain. */
 export type KeepingFeature = "a region binding every column" | "a filter" | "a semi-join"
@@ -615,7 +618,8 @@ const keepingAim = (feature: KeepingFeature): Gen<Keeping> => {
 }
 
 /** The kept facts property's space: keepingGen, and a steered case aimed at a pending situation drawn at it. */
-export const keepingSpace: Aimed<Keeping, KeepingFeature> = aimed(
-	keepingGen,
-	Arr.map(keepingSituations, (feature) => [feature, keepingAim(feature)] as const)
-)
+export const keepingSpace: Aimed<Keeping, KeepingFeature> = aimed(keepingGen, {
+	"a region binding every column": keepingAim("a region binding every column"),
+	"a filter": keepingAim("a filter"),
+	"a semi-join": keepingAim("a semi-join")
+})

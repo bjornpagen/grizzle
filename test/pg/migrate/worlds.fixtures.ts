@@ -19,7 +19,6 @@ import {
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { Id } from "#test/support/ids.ts"
-import type { Aim } from "#test/support/pg/migrate/support.ts"
 
 /** What a version holds, each a knob a history turns. */
 export interface Knobs {
@@ -259,42 +258,37 @@ const reading = ["owned", "shared"] as const satisfies ReadonlyArray<Knobs["mine
 
 /** The history each required situation is aimed at while it is pending, constructed to reach it: the generator draws
  * the one a case's turn aims at (aimed) in place of its plain draw. */
-export const aims: ReadonlyArray<Aim<History, WorldsFeature>> = [
-	["a read query entry's head changes", once(startOf(anyKnobs), turnOf.capped)],
-	[
-		"a written entry's policy filter stops reading another relation",
-		once(startOf({ ...anyKnobs, mine: element(reading) }), (at) =>
-			constant<Knobs>({ ...at, mine: "authored" })
+export const aims = {
+	"a read query entry's head changes": once(startOf(anyKnobs), turnOf.capped),
+	"a written entry's policy filter stops reading another relation": once(
+		startOf({ ...anyKnobs, mine: element(reading) }),
+		(at) => constant<Knobs>({ ...at, mine: "authored" })
+	),
+	"a filter function reads another relation": once(startOf(anyKnobs), (at) =>
+		map(
+			element(
+				nonEmpty(
+					Arr.filter(reading, (m) => m !== at.mine),
+					"a filter reading another relation"
+				)
+			),
+			(mine): Knobs => ({ ...at, mine })
 		)
-	],
-	[
-		"a filter function reads another relation",
-		once(startOf(anyKnobs), (at) =>
-			map(
-				element(
-					nonEmpty(
-						Arr.filter(reading, (m) => m !== at.mine),
-						"a filter reading another relation"
-					)
-				),
-				(mine): Knobs => ({ ...at, mine })
-			)
-		)
-	],
-	["a context's domain changes", once(startOf(anyKnobs), turnOf.capLeast)],
-	["the login is renamed", once(startOf(anyKnobs), turnOf.login)],
-	["the login is renamed back", twice(startOf(anyKnobs), turnOf.login)],
-	[
-		"a roster under a world view grows",
-		once(startOf({ ...anyKnobs, tiers: constant<Knobs["tiers"]>(["Free", "Pro"]) }), turnOf.tiers)
-	],
-	[
-		"a column under a derived relation and a world view is retyped",
-		once(startOf({ ...anyKnobs, words: constant<Knobs["words"]>("integer") }), turnOf.words)
-	],
-	["several knobs turn at once", once(startOf(anyKnobs), (at) => nextGen(at, 2))],
-	["a history of two migrations", twice(startOf(anyKnobs), (at) => nextGen(at, 1))]
-]
+	),
+	"a context's domain changes": once(startOf(anyKnobs), turnOf.capLeast),
+	"the login is renamed": once(startOf(anyKnobs), turnOf.login),
+	"the login is renamed back": twice(startOf(anyKnobs), turnOf.login),
+	"a roster under a world view grows": once(
+		startOf({ ...anyKnobs, tiers: constant<Knobs["tiers"]>(["Free", "Pro"]) }),
+		turnOf.tiers
+	),
+	"a column under a derived relation and a world view is retyped": once(
+		startOf({ ...anyKnobs, words: constant<Knobs["words"]>("integer") }),
+		turnOf.words
+	),
+	"several knobs turn at once": once(startOf(anyKnobs), (at) => nextGen(at, 2)),
+	"a history of two migrations": twice(startOf(anyKnobs), (at) => nextGen(at, 1))
+}
 
 /** What turning `from` into `to` changes, by feature. */
 const turnedOf = (from: Knobs, to: Knobs): ReadonlyArray<WorldsFeature> => [

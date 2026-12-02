@@ -22,7 +22,7 @@ import { assert } from "@bjornpagen/testing/assert"
  * otherwise.
  */
 import type { Reached } from "@bjornpagen/testing/features"
-import { aimed, constant } from "@bjornpagen/testing/gen"
+import { constant, steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Order, String as Str } from "effect"
 import { Db } from "#adapter/public/db.ts"
@@ -146,9 +146,9 @@ const notesOf = (
  */
 export const aWriteNamesItsRowsByTheirTextsAndMeetsEveryOtherFactAtItsKeyGeneration =
 	property.explore(
-		aimed(flatCaseGen, [
-			["edullm: a stimulus ref whose path is past the entry limit", constant(edullmCase)]
-		]),
+		steeredAt(flatCaseGen, {
+			"edullm: a stimulus ref whose path is past the entry limit": constant(edullmCase)
+		}),
 		{
 			needs: { fixture: Substrate.fresh(generatedKeysTemplate) },
 			situations: [

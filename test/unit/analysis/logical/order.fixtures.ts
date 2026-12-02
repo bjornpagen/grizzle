@@ -563,7 +563,16 @@ const orderAim = (feature: (typeof orderSituations)[number]): Gen<ReturnType<typ
 }
 
 /** The completion property's space: caseGen, and a steered case whose turn aims at a pending situation drawn at it. */
-export const orderSpace: Aimed<ReturnType<typeof caseOf>, OrderFeature> = aimed(
-	caseGen,
-	Arr.map(orderSituations, (feature) => [feature, orderAim(feature)] as const)
-)
+export const orderSpace: Aimed<ReturnType<typeof caseOf>, OrderFeature> = aimed(caseGen, {
+	"refused MalformedDescription": orderAim("refused MalformedDescription"),
+	"refused UnsupportedOperation": orderAim("refused UnsupportedOperation"),
+	"an order stated over a column of no order": orderAim(
+		"an order stated over a column of no order"
+	),
+	"a tie broken by an unordered closed id": orderAim("a tie broken by an unordered closed id"),
+	"total as stated": orderAim("total as stated"),
+	"completed by a narrower key": orderAim("completed by a narrower key"),
+	"completed by the heading": orderAim("completed by the heading"),
+	"a fixed column skipped": orderAim("a fixed column skipped"),
+	"the empty heading": orderAim("the empty heading")
+})

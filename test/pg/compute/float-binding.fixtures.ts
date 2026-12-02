@@ -1,5 +1,13 @@
 import { defined } from "@bjornpagen/testing/assert"
-import { aimed, array, constant, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
+import {
+	array,
+	constant,
+	element,
+	type Gen,
+	int,
+	weighted,
+	steeredAt
+} from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Record as Rec } from "effect"
 import {
 	explainStatementWith,
@@ -321,51 +329,49 @@ const atWidth = (width: Width): Gen<BindingCase> =>
  * a difference of that sum and a column, summed, three operations deep under an aggregate, where a core the chain's
  * guarded forms share is bound at each; or the term read at a position.
  */
-export const aimedCaseGen = aimed(caseGen, [
-	["width:float8", atWidth("float8")],
-	["width:float4", atWidth("float4")],
-	[
-		"an operand that is an operation",
-		withTerm((width) => ({
-			tag: "op",
-			width,
-			op: "add",
-			left: overColumns(width, "mul"),
-			right: column(width)
-		}))
-	],
-	[
-		"a cast of an operation",
-		withTerm((width) => ({ tag: "cast", width, arg: overColumns(other[width], "add") }))
-	],
-	["a division", withTerm((width) => overColumns(width, "div"))],
-	[
-		"an operation of an operation of an operation, aggregated",
-		aimedBy((d) =>
-			constant({
-				...d,
-				term: {
+export const aimedCaseGen = steeredAt(caseGen, {
+	"width:float8": atWidth("float8"),
+	"width:float4": atWidth("float4"),
+	"an operand that is an operation": withTerm((width) => ({
+		tag: "op",
+		width,
+		op: "add",
+		left: overColumns(width, "mul"),
+		right: column(width)
+	})),
+	"a cast of an operation": withTerm((width) => ({
+		tag: "cast",
+		width,
+		arg: overColumns(other[width], "add")
+	})),
+	"a division": withTerm((width) => overColumns(width, "div")),
+	"an operation of an operation of an operation, aggregated": aimedBy((d) =>
+		constant({
+			...d,
+			term: {
+				tag: "op",
+				width: d.term.width,
+				op: "sub",
+				left: {
 					tag: "op",
 					width: d.term.width,
-					op: "sub",
-					left: {
-						tag: "op",
-						width: d.term.width,
-						op: "add",
-						left: overColumns(d.term.width, "mul"),
-						right: column(d.term.width)
-					},
+					op: "add",
+					left: overColumns(d.term.width, "mul"),
 					right: column(d.term.width)
 				},
-				position: "summed"
-			})
-		)
-	],
-	...Arr.map(
-		positions,
-		(p) => [`position:${p}` as const, aimedBy((d) => constant({ ...d, position: p }))] as const
-	)
-])
+				right: column(d.term.width)
+			},
+			position: "summed"
+		})
+	),
+	"position:delivered": aimedBy((d) => constant({ ...d, position: "delivered" })),
+	"position:summed": aimedBy((d) => constant({ ...d, position: "summed" })),
+	"position:averaged": aimedBy((d) => constant({ ...d, position: "averaged" })),
+	"position:filtered": aimedBy((d) => constant({ ...d, position: "filtered" })),
+	"position:grouped": aimedBy((d) => constant({ ...d, position: "grouped" })),
+	"position:conditioned": aimedBy((d) => constant({ ...d, position: "conditioned" })),
+	"position:looked up": aimedBy((d) => constant({ ...d, position: "looked up" }))
+})
 
 const mean = (arg: ExprDesc): HeadTermDesc => ({ kind: "aggregate", fn: "mean", arg })
 

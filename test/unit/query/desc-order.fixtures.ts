@@ -1,6 +1,6 @@
 /** What the properties of desc-order.test.ts read: its spaces, models and helpers. */
 
-import { aimed, type Aimed, constant, type GenValue, map } from "@bjornpagen/testing/gen"
+import { constant, type GenValue, map, steeredAtList, type Steered } from "@bjornpagen/testing/gen"
 import { Array as Arr, Record as Rec } from "effect"
 import { isRecord } from "#compiler/core/record.ts"
 import { int4 } from "#compiler/public/fields.ts"
@@ -104,7 +104,7 @@ export const builtQuery = query(schema("Order", [Reading], [])).rule((r) => {
  * built query, which holds every situation, so the steered phase reaches every situation in at most as many cases as
  * there are.
  */
-export const orderSpace: Aimed<OrderCase, OrderFeature> = aimed(
+export const orderSpace: Steered<OrderCase, OrderFeature> = steeredAtList(
 	map(caseSketchGen, (sketch): OrderCase => ({ kind: "drawn", sketch })),
 	Arr.map(
 		orderSituations,

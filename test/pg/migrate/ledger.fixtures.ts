@@ -12,7 +12,7 @@ import {
 	runProgram,
 	took
 } from "@bjornpagen/testing/commands"
-import { aimed, constant, element, type Gen, int } from "@bjornpagen/testing/gen"
+import { constant, element, type Gen, int, steeredAt } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
 import { fullSwarm } from "@bjornpagen/testing/swarm"
@@ -1423,8 +1423,30 @@ const ledgerAimsOf = (shape: ChainShape): { readonly [F in Feature]: Gen<LedgerP
 export const ledgerSpace = (shape: ChainShape) => {
 	const aims = ledgerAimsOf(shape)
 	const machine = machineOf(shape)
-	return aimed<LedgerProgram, Feature>(
+	return steeredAt<LedgerProgram, Feature>(
 		program(machine, { min: 0, max: 12 }, fullSwarm(Struct.keys(machine.commands))),
-		Arr.map(commandKinds, (kind) => [kind, aims[kind]] as const)
+		{
+			"apply in order": aims["apply in order"],
+			"apply up to date": aims["apply up to date"],
+			"apply missing an applied folder": aims["apply missing an applied folder"],
+			"apply with a gap": aims["apply with a gap"],
+			"apply short of the snapshot": aims["apply short of the snapshot"],
+			"a pending folder sorted before an applied one":
+				aims["a pending folder sorted before an applied one"],
+			"apply unreviewed": aims["apply unreviewed"],
+			"apply unreviewed without markers": aims["apply unreviewed without markers"],
+			"apply unreviewed with a loss undecided": aims["apply unreviewed with a loss undecided"],
+			"fail before a file": aims["fail before a file"],
+			"fail after a no-transaction file": aims["fail after a no-transaction file"],
+			"fail inside a no-transaction file": aims["fail inside a no-transaction file"],
+			"resume a partial folder": aims["resume a partial folder"],
+			"edit an applied file": aims["edit an applied file"],
+			busy: aims["busy"],
+			owner: aims["owner"],
+			"transaction control": aims["transaction control"],
+			"another schema's folders": aims["another schema's folders"],
+			"commit refused": aims["commit refused"],
+			"record before the ledger": aims["record before the ledger"]
+		}
 	)
 }

@@ -905,7 +905,45 @@ const aimOf = (feature: Feature): Gen<Sketch> => {
  * the steered phase reaches every situation in at most as many cases as there are. A kept case's token draws sketchGen
  * unsteered, as it did.
  */
-export const sketchSpace: Aimed<Sketch, Feature> = aimed(
-	sketchGen,
-	Arr.map(FEATURES, (feature) => [feature, aimOf(feature)] as const)
-)
+export const sketchSpace: Aimed<Sketch, Feature> = aimed(sketchGen, {
+	"a target a probe reads at its own columns, leading the probe": aimOf(
+		"a target a probe reads at its own columns, leading the probe"
+	),
+	"a target a probe reads at its own columns, within the probe": aimOf(
+		"a target a probe reads at its own columns, within the probe"
+	),
+	"a target no containment out of its selection probes": aimOf(
+		"a target no containment out of its selection probes"
+	),
+	"a target a probe out of its selection misses a term of": aimOf(
+		"a target a probe out of its selection misses a term of"
+	),
+	"a lone target fixing kind by a literal, from a source that holds no kind, that no probe reads":
+		aimOf(
+			"a lone target fixing kind by a literal, from a source that holds no kind, that no probe reads"
+		),
+	"two targets fixing kind to two values over one set of terms, that no probe reads": aimOf(
+		"two targets fixing kind to two values over one set of terms, that no probe reads"
+	),
+	"a target that also selects b = 0, that no probe reads": aimOf(
+		"a target that also selects b = 0, that no probe reads"
+	),
+	"a probe out of another selection of T": aimOf("a probe out of another selection of T"),
+	"K over a selection": aimOf("K over a selection"),
+	"K over every row": aimOf("K over every row"),
+	"K's terms holding the fixed field": aimOf("K's terms holding the fixed field"),
+	"a probed target beside an unprobed one": aimOf("a probed target beside an unprobed one"),
+	"a target's own UNIQUE, K implying it through the field its selection fixes": aimOf(
+		"a target's own UNIQUE, K implying it through the field its selection fixes"
+	),
+	"a generated UNIQUE refusing a pair, reported as K over a selection": aimOf(
+		"a generated UNIQUE refusing a pair, reported as K over a selection"
+	),
+	"constant columns that cost the schema no more objects": aimOf(
+		"constant columns that cost the schema no more objects"
+	),
+	"one target three sources reference beside a chain of probes out of K's selection its superkey serves":
+		aimOf(
+			"one target three sources reference beside a chain of probes out of K's selection its superkey serves"
+		)
+})

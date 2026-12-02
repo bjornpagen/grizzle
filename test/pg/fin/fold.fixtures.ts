@@ -1,7 +1,7 @@
 /** What the property of fold.test.ts reads: its space, models and seat. */
 
 import { defined, nonEmpty } from "@bjornpagen/testing/assert"
-import { aimed, constant, element, type Gen } from "@bjornpagen/testing/gen"
+import { constant, element, type Gen, steeredAtList } from "@bjornpagen/testing/gen"
 import { type Oracle } from "@bjornpagen/testing/property"
 import { Array as Arr, Option } from "effect"
 import {
@@ -231,7 +231,7 @@ export const foldSituations = (
 
 /** The fold's sketches: drawn whole, and while a situation is pending one constructed to reach it (foldAims). */
 export const foldSpace = (label: FoldLabel, planes: number) =>
-	aimed(sketchGen(planes), foldAims(label, planes))
+	steeredAtList(sketchGen(planes), foldAims(label, planes))
 
 /** A plane list with one plane replaced. */
 const replacedPlane = (planes: Planes, plane: number, value: bigint): Planes =>

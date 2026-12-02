@@ -1,7 +1,7 @@
 /** What the property of digest.test.ts reads: its values, its lowerings and its SQL. */
 
 import { assert, nonEmpty } from "@bjornpagen/testing/assert"
-import { aimed, array, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
+import { array, element, type Gen, int, weighted, steeredAt } from "@bjornpagen/testing/gen"
 import type { Need } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import type { ExprDesc } from "#compiler/ir/desc.ts"
@@ -99,31 +99,26 @@ const padsPast = nonEmpty(
  * The batches, aimed: a turn aimed at a situation is a drawn batch beside a value of the arm and length it names, so
  * it reaches that situation (sqlNotes).
  */
-export const batch = aimed(drawnBatch, [
-	["the empty value", besides(() => ({ arm: "empty", length: 0, seed: 1 }))],
-	["one byte", besides((s) => ({ arm: "one byte", length: 1, seed: s.draw(int(0, 255)) }))],
-	[
-		"every byte value",
-		besides((s) => ({ arm: "every byte", length: 256, seed: s.draw(int(0, 255)) }))
-	],
-	[
-		"a value that pads within its block",
-		besides((s) => ({
-			arm: "about a block",
-			length: s.draw(element(padsWithin)),
-			seed: s.draw(seed)
-		}))
-	],
-	[
-		"a value that pads into a block more",
-		besides((s) => ({
-			arm: "about a block",
-			length: s.draw(element(padsPast)),
-			seed: s.draw(seed)
-		}))
-	],
-	["a long value", besides(long)]
-])
+export const batch = steeredAt(drawnBatch, {
+	"the empty value": besides(() => ({ arm: "empty", length: 0, seed: 1 })),
+	"one byte": besides((s) => ({ arm: "one byte", length: 1, seed: s.draw(int(0, 255)) })),
+	"every byte value": besides((s) => ({
+		arm: "every byte",
+		length: 256,
+		seed: s.draw(int(0, 255))
+	})),
+	"a value that pads within its block": besides((s) => ({
+		arm: "about a block",
+		length: s.draw(element(padsWithin)),
+		seed: s.draw(seed)
+	})),
+	"a value that pads into a block more": besides((s) => ({
+		arm: "about a block",
+		length: s.draw(element(padsPast)),
+		seed: s.draw(seed)
+	})),
+	"a long value": besides(long)
+})
 
 export type SqlFeature =
 	| "the empty value"

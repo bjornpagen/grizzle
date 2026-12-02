@@ -36,7 +36,7 @@ import { codePoints } from "@bjornpagen/grizzle-text/text"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { aimed, array, element } from "@bjornpagen/testing/gen"
+import { array, element, steeredAt, type Space } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
 import { wildcardPattern } from "#compiler/ir/scalar.ts"
@@ -48,13 +48,11 @@ import { refinementBounds } from "#test/support/text.ts"
 import { stringsOver } from "#test/support/unit/text/generators.ts"
 import {
 	includedTogetherGen,
-	type InclusionCase,
 	inclusionCaseGen,
 	andBytes,
 	conjunctionGen,
 	dfaAccepts,
 	digitsUnderLengthGen,
-	type GuardCase,
 	guardCaseGen,
 	guardedParse,
 	type GuardFeature,
@@ -73,7 +71,9 @@ import {
 	sizeCaseGen,
 	type SizeFeature,
 	smallintForm,
-	walksOf
+	walksOf,
+	type GuardCase,
+	type InclusionCase
 } from "#test/unit/text/conjunction.fixtures.ts"
 
 /** A pattern automaton's minimization at the text analysis's bounds, what an inclusion compares. */
@@ -206,9 +206,9 @@ export const aConjunctionsLanguageIsEveryMembersAtOnceByTheHostAndByTheIntersect
 /** A conjunction's inclusion holds exactly when no short text or inner walk holds every inner member and misses an outer one. Its budget is its suite's before it was a property (test/unit/text/conjunction.test.ts at 4ca3036a): 1500 runs and 1500 steered cases. */
 export const aConjunctionsInclusionHoldsExactlyWhenNoShortTextOrInnerWalkHoldsEveryInnerMemberAndMissesAnOuterOne =
 	property.explore(
-		aimed<InclusionCase, InclusionFeature>(inclusionCaseGen, [
-			["included by inner members together, by none alone", includedTogetherGen]
-		]),
+		steeredAt(inclusionCaseGen, {
+			"included by inner members together, by none alone": includedTogetherGen
+		} satisfies { readonly [S in InclusionFeature]?: Space<InclusionCase> }),
 		{
 			needs: {},
 			budget: { floor: 375, steered: 1500 },
@@ -298,7 +298,9 @@ export const aConjunctionsInclusionHoldsExactlyWhenNoShortTextOrInnerWalkHoldsEv
 /** A match guard over a refined subject types its branch by the subject's patterns and the match's, so a parse in it compiles exactly when they lie inside the form. Its budget is its suite's before it was a property (test/unit/text/conjunction.test.ts at 4ca3036a): 600 runs and 600 steered cases. */
 export const aMatchGuardOverARefinedSubjectTypesItsBranchByTheSubjectsPatternsAndTheMatchsSoAParseInItCompilesExactlyWhenTheyLieInsideTheForm =
 	property.explore(
-		aimed<GuardCase, GuardFeature>(guardCaseGen, [["admitted", digitsUnderLengthGen]]),
+		steeredAt(guardCaseGen, {
+			admitted: digitsUnderLengthGen
+		} satisfies { readonly [S in GuardFeature]?: Space<GuardCase> }),
 		{
 			needs: {},
 			budget: { floor: 150, steered: 600 },

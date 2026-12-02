@@ -2,7 +2,7 @@
 
 import * as Engine from "@bjornpagen/grizzle-text/base/result"
 import { assert } from "@bjornpagen/testing/assert"
-import { type Aimed, aimed } from "@bjornpagen/testing/gen"
+import { steeredAt, type Steered } from "@bjornpagen/testing/gen"
 import type { Need } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record as Rec } from "effect"
 import type { CompileError } from "#compiler/core/errors.ts"
@@ -85,10 +85,13 @@ const keySetConfig: GenConfig = {
  * parent, or at one proved across parents, draws the page/generated-optimized counterexample's shape with its nested
  * attachment's correlation drawn (cases.ts perParentNestedGen), which the population seldom builds.
  */
-export const keySetCases: Aimed<QueryCase, KeySetFeature> = aimed(queryCaseGen(keySetConfig), [
-	["a key of one parent, deduplicated across parents", perParentNestedGen],
-	["a key set proved across parents by the correlation that fixes them", perParentNestedGen]
-])
+export const keySetCases: Steered<QueryCase, KeySetFeature> = steeredAt(
+	queryCaseGen(keySetConfig),
+	{
+		"a key of one parent, deduplicated across parents": perParentNestedGen,
+		"a key set proved across parents by the correlation that fixes them": perParentNestedGen
+	}
+)
 
 /** The page requests, each a program of its own. */
 const pageVariants: Arr.NonEmptyReadonlyArray<PageVariant> = ["first", "last", "after", "before"]

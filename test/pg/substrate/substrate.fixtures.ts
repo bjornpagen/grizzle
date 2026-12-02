@@ -42,10 +42,14 @@ export const releaseFeatures = [
 ] as const satisfies ReadonlyArray<ReleaseFeature>
 
 /** Each feature, with the schema a case whose turn aims at it releases (aimed): one its creators reach. */
-export const releaseAims: ReadonlyArray<readonly [ReleaseFeature, Gen<Releasing>]> = Arr.map(
-	releaseFeatures,
-	(feature) => [feature, constant({ creators: reaching[feature] })] as const
-)
+export const releaseAims = {
+	"a role the substrate created": constant({ creators: reaching["a role the substrate created"] }),
+	"a role an installation created": constant({
+		creators: reaching["a role an installation created"]
+	}),
+	"roles of both creators": constant({ creators: reaching["roles of both creators"] }),
+	"no role": constant({ creators: reaching["no role"] })
+} satisfies { readonly [S in ReleaseFeature]?: Gen<Releasing> }
 
 /** Every role on the substrate's member whose name starts with the prefix of the allocated schema name `schema`. */
 export const rolesUnder = (s: SubstrateShape, schema: string) =>

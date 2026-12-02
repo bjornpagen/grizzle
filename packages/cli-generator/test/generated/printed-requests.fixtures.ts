@@ -1,7 +1,6 @@
 import { createServer } from "node:net"
 import { jsonText, type Json } from "@bjornpagen/grizzle-text/utf8"
 import {
-	aimed,
 	characterOf,
 	constant,
 	element,
@@ -10,7 +9,8 @@ import {
 	map,
 	option,
 	string,
-	weighted
+	weighted,
+	steeredAt
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Duration, Effect, Option, Order, Record as Rec, String as Str } from "effect"
 import {
@@ -593,7 +593,10 @@ export const failureRun = (
  */
 const unsteered: Gen<Request> = (source) => source.draw(requestFor(source.draw(FOCUS)))
 
-export const requests = aimed(
-	unsteered,
-	Arr.map(SHOWN_FEATURES, (feature) => [feature, requestFor(Option.some(feature))] as const)
-)
+export const requests = steeredAt(unsteered, {
+	"a GET": requestFor(Option.some("a GET")),
+	"a header parameter": requestFor(Option.some("a header parameter")),
+	"a create with no body input": requestFor(Option.some("a create with no body input")),
+	"a create by its flags": requestFor(Option.some("a create by its flags")),
+	"a create by --body": requestFor(Option.some("a create by --body"))
+})

@@ -5,7 +5,6 @@
  */
 
 import {
-	aimed,
 	array,
 	boolean,
 	constant,
@@ -13,7 +12,9 @@ import {
 	type Gen,
 	map,
 	option,
-	weighted
+	weighted,
+	steeredAt,
+	type Space
 } from "@bjornpagen/testing/gen"
 import { regex } from "arkregex"
 import { Array as Arr, Option, Predicate, Record as Rec, Result, String as Str } from "effect"
@@ -764,95 +765,74 @@ const oneProperty =
  * A form, aimed at a non-exploded styled list, a form-style list whose explode defaults, a bracketed deepObject value,
  * and an exploded object one of whose members is named like a declared property.
  */
-export const formSpace = aimed<FormCase, FormFeature>(formDrawn, [
-	[
-		"styled list joined",
-		(source) =>
-			oneProperty(
-				{ style: "form", explode: false, allowReserved: boolean(source) },
-				array(plainText, { min: 2, max: 3 }),
-				[]
-			)(source)
-	],
-	[
-		"form style list with no explode repeats its name",
-		(source) =>
-			oneProperty(
-				{ style: "form", allowReserved: boolean(source) },
-				array(plainText, { min: 2, max: 3 }),
-				[]
-			)(source)
-	],
-	[
-		"bracket convention",
-		(source) =>
-			oneProperty(
-				{ style: "deepObject", brackets: true },
-				weighted<Json>([
-					[1, array(plainText, { min: 1, max: 2 })],
-					[
-						1,
-						(inner) => ({
-							b: { c: plainText(inner) },
-							d: [plainText(inner), { e: plainText(inner) }]
-						})
-					]
-				]),
-				[]
-			)(source)
-	],
-	[
-		"styled object exploded",
-		(source) =>
-			oneProperty(
-				{ style: "form", explode: true },
-				(inner) => ({ R: plainText(inner), "G B": plainText(inner) }),
-				[]
-			)(source)
-	],
-	[
-		"member named like a declared property refused",
-		(source) => {
-			const form = oneProperty(
-				{ explode: true },
-				(inner) => ({ [element(["a", "tag"])(inner)]: plainText(inner) }),
-				[]
-			)(source)
-			return { ...form, properties: [...form.properties, ["a", {}]] }
-		}
-	],
-	[
-		"refused field carried by a bracketed pair refused",
-		(source) => ({
-			through: "body",
-			mediaType: FORM,
-			properties: [["a", {}]],
-			value: Option.some({
-				a: plainText(source),
-				[element(["metadata[a]", "metadata[a][b]"])(source)]: plainText(source)
-			}),
-			refused: Option.some({ [FORM]: ["metadata"] }),
-			required: false
-		})
-	],
-	[
-		"refused field named though it sends nothing refused",
-		(source) => ({
-			through: "body",
-			mediaType: FORM,
-			properties: [
-				["a", {}],
-				["metadata", {}]
-			],
-			value: Option.some({
-				a: plainText(source),
-				metadata: weighted<Json>([
-					[1, constant(jsonNull)],
-					[1, constant([])]
-				])(source)
-			}),
-			refused: Option.some({ [FORM]: ["metadata"] }),
-			required: false
-		})
-	]
-])
+export const formSpace = steeredAt(formDrawn, {
+	"styled list joined": (source) =>
+		oneProperty(
+			{ style: "form", explode: false, allowReserved: boolean(source) },
+			array(plainText, { min: 2, max: 3 }),
+			[]
+		)(source),
+	"form style list with no explode repeats its name": (source) =>
+		oneProperty(
+			{ style: "form", allowReserved: boolean(source) },
+			array(plainText, { min: 2, max: 3 }),
+			[]
+		)(source),
+	"bracket convention": (source) =>
+		oneProperty(
+			{ style: "deepObject", brackets: true },
+			weighted<Json>([
+				[1, array(plainText, { min: 1, max: 2 })],
+				[
+					1,
+					(inner) => ({
+						b: { c: plainText(inner) },
+						d: [plainText(inner), { e: plainText(inner) }]
+					})
+				]
+			]),
+			[]
+		)(source),
+	"styled object exploded": (source) =>
+		oneProperty(
+			{ style: "form", explode: true },
+			(inner) => ({ R: plainText(inner), "G B": plainText(inner) }),
+			[]
+		)(source),
+	"member named like a declared property refused": (source) => {
+		const form = oneProperty(
+			{ explode: true },
+			(inner) => ({ [element(["a", "tag"])(inner)]: plainText(inner) }),
+			[]
+		)(source)
+		return { ...form, properties: [...form.properties, ["a", {}]] }
+	},
+	"refused field carried by a bracketed pair refused": (source) => ({
+		through: "body",
+		mediaType: FORM,
+		properties: [["a", {}]],
+		value: Option.some({
+			a: plainText(source),
+			[element(["metadata[a]", "metadata[a][b]"])(source)]: plainText(source)
+		}),
+		refused: Option.some({ [FORM]: ["metadata"] }),
+		required: false
+	}),
+	"refused field named though it sends nothing refused": (source) => ({
+		through: "body",
+		mediaType: FORM,
+		properties: [
+			["a", {}],
+			["metadata", {}]
+		],
+		value: Option.some({
+			a: plainText(source),
+			metadata: weighted<Json>([
+				[1, constant(jsonNull)],
+				[1, constant([])]
+			])(source)
+		}),
+		refused: Option.some({ [FORM]: ["metadata"] }),
+		required: false
+	})
+} satisfies { readonly [S in FormFeature]?: Space<FormCase> })

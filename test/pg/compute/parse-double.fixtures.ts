@@ -246,7 +246,33 @@ const drawnTexts: Gen<ReadonlyArray<string>> = array(doubleTextGen, { min: 1, ma
  * The texts, beside the recorded map keys (mapKeyDoubles), aimed: a turn aimed at a situation is a drawn batch beside
  * the text that reaches it (reaching), so it reaches it by construction.
  */
-export const doubleTexts = aimed(
-	recorded(drawnTexts, mapKeyDoubles),
-	Arr.map(features, (f) => [f, (s) => [...s.draw(drawnTexts), reaching[f]]] as const)
-)
+export const doubleTexts = aimed(recorded(drawnTexts, mapKeyDoubles), {
+	"a special spelling": (s) => [...s.draw(drawnTexts), reaching["a special spelling"]],
+	"an overflow to an infinity": (s) => [
+		...s.draw(drawnTexts),
+		reaching["an overflow to an infinity"]
+	],
+	"an underflow to a zero": (s) => [...s.draw(drawnTexts), reaching["an underflow to a zero"]],
+	"a negative zero": (s) => [...s.draw(drawnTexts), reaching["a negative zero"]],
+	"a subnormal": (s) => [...s.draw(drawnTexts), reaching["a subnormal"]],
+	"the greatest finite double": (s) => [
+		...s.draw(drawnTexts),
+		reaching["the greatest finite double"]
+	],
+	"a tie": (s) => [...s.draw(drawnTexts), reaching["a tie"]],
+	"more than 15 significant digits": (s) => [
+		...s.draw(drawnTexts),
+		reaching["more than 15 significant digits"]
+	],
+	"more than 17 significant digits": (s) => [
+		...s.draw(drawnTexts),
+		reaching["more than 17 significant digits"]
+	],
+	"an exponent past 400 in magnitude": (s) => [
+		...s.draw(drawnTexts),
+		reaching["an exponent past 400 in magnitude"]
+	],
+	"a leading plus": (s) => [...s.draw(drawnTexts), reaching["a leading plus"]],
+	"a bare fraction": (s) => [...s.draw(drawnTexts), reaching["a bare fraction"]],
+	"a trailing point": (s) => [...s.draw(drawnTexts), reaching["a trailing point"]]
+})

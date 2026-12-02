@@ -21,7 +21,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { aimed, oneOf } from "@bjornpagen/testing/gen"
+import { oneOf, steeredAtList } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import {
@@ -65,7 +65,7 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
  */
 export const theComputeCatalogueAgainstPostgreSQL19AgreesWithPostgreSQLOnTheResultTypeAndValueOfEveryOperationAtEveryBoundaryAndRefusesOnlyWhatTheValuesJustify =
 	property.explore(
-		aimed(
+		steeredAtList(
 			oneOf(Arr.map(catalogue, (e) => e.gen)),
 			Arr.flatMap(catalogue, (e) => e.aims)
 		),

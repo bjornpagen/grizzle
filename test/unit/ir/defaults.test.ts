@@ -10,36 +10,22 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
-import {
-	decodedText,
-	type Feature,
-	querySpace,
-	situations,
-	Writer
-} from "#test/unit/ir/defaults.fixtures.ts"
+import { decodedText, type Feature, querySpace, Writer } from "#test/unit/ir/defaults.fixtures.ts"
 
 /**
  * The Description boundary's defaults a query omitting an import's empty bind map and one stating it decode to one
  * canonical text.
  *
  * @limitKind derived
- * @owner test/unit/ir/defaults.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 100, a quarter of 400, what its suite stated before it became a property
- *   (test/unit/ir/defaults.test.ts:180 at 8cad5bce); steered, one case per situation: each steered case reaches the
- *   situation its turn aims at by construction (defaults.fixtures.ts querySpace, an import under the bind map that
- *   writes it), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts
- *   Turns), so no situation is pending after as many steered cases as there are situations
+ *   (test/unit/ir/defaults.test.ts:180 at 8cad5bce)
  */
 export const theDescriptionBoundarysDefaultsAQueryOmittingAnImportsEmptyBindMapAndOneStatingItDecodeToOneCanonicalText =
 	property.explore(querySpace, {
 		needs: {},
-		budget: { floor: 100, steered: situations.length },
-		situations: situations satisfies ReadonlyArray<Reached<Feature>>,
+		budget: { floor: 100 },
 		check: (_, c: Case<Feature>) => (query) =>
 			Effect.sync(() => {
 				const asDrawn = new Writer({ kind: "drawn", note: c.note })

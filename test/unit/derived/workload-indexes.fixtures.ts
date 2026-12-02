@@ -216,14 +216,6 @@ export type DraftFeature =
 /** A program comparing `column` by the first comparison a B-tree serves. */
 const over = (column: ViewColumn): Program => ({ column, op: 0 })
 
-/** The view-index property's situations, each its own. */
-export const indexFeatures = [
-	"an index of a column",
-	"the key's own index",
-	"two columns indexed",
-	"the empty workload"
-] as const satisfies ReadonlyArray<IndexFeature>
-
 /**
  * A workload that reaches `feature` on every draw: a program over tasks, which no index of the view leads; one over the
  * key, account; one over tasks and one over budget; or none.
@@ -247,7 +239,12 @@ const indexAim = (feature: IndexFeature): Gen<IndexCase> => {
  */
 export const indexSpace: Aimed<IndexCase, IndexFeature> = aimed(
 	(source): IndexCase => ({ programs: source.draw(array(programGen, { min: 0, max: 3 })) }),
-	Arr.map(indexFeatures, (feature) => [feature, indexAim(feature)] as const)
+	{
+		"an index of a column": indexAim("an index of a column"),
+		"the key's own index": indexAim("the key's own index"),
+		"two columns indexed": indexAim("two columns indexed"),
+		"the empty workload": indexAim("the empty workload")
+	}
 )
 
 /** The drafts property's situations, each its own. */
@@ -287,5 +284,9 @@ const draftAim = (feature: DraftFeature): Gen<DraftCase> => {
  */
 export const draftSpace: Aimed<DraftCase, DraftFeature> = aimed(
 	(source): DraftCase => ({ first: source.draw(draftGen), second: source.draw(draftGen) }),
-	Arr.map(draftFeatures, (feature) => [feature, draftAim(feature)] as const)
+	{
+		"an index built concurrently": draftAim("an index built concurrently"),
+		"an index after its recreated view": draftAim("an index after its recreated view"),
+		"a standing index the later draft keeps": draftAim("a standing index the later draft keeps")
+	}
 )

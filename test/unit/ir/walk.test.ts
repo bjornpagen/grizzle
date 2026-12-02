@@ -17,8 +17,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { type Reached } from "@bjornpagen/testing/features"
-import { aimed, type Gen, map } from "@bjornpagen/testing/gen"
+import { aimed, map, steeredAtList, type Gen } from "@bjornpagen/testing/gen"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record as Rec } from "effect"
@@ -106,7 +105,7 @@ const querySituations: Arr.NonEmptyReadonlyArray<QueryFeature> = Arr.map(queryAi
  *   to reach a bind map's variable and parameter beside every kind
  */
 export const anExpressionReadsEveryVariableAndParameterItsDescriptionHoldsOutsideTheQueriesItImportsABindMapsAmongThemAndARewriteReplacesEachOfThem =
-	property.explore(aimed(exprs, exprAims), {
+	property.explore(steeredAtList(exprs, exprAims), {
 		needs: {},
 		budget: { floor: 75, steered: situations.length },
 		situations,
@@ -197,7 +196,7 @@ export const anExpressionReadsEveryVariableAndParameterItsDescriptionHoldsOutsid
  *   pending after as many steered cases as there are situations, where 1000 were the leaves property's measured count
  */
 export const eachNodesChildrenAreTheTermsItsDescriptionHoldsInItsOwnScopeInItsOrderAndAMapOfThemReplacesEachAndNothingElse =
-	property.explore(aimed(exprs, childAims), {
+	property.explore(steeredAtList(exprs, childAims), {
 		needs: {},
 		budget: { floor: 75, steered: childSituations.length },
 		situations: childSituations,
@@ -291,7 +290,7 @@ const spelledNames = (q: InferredQuery): ReadonlyArray<string> => {
  *   pending after as many steered cases as there are situations, where 1000 were the expression walks' measured count
  */
 export const aQuerysParametersReadWithoutRebuildingItAreTheOnesItsRebuildSpellsInItsOrderAndTheReadEntersNoImportedQuery =
-	property.explore(aimed(walkedQueries, queryAims), {
+	property.explore(steeredAtList(walkedQueries, queryAims), {
 		needs: {},
 		budget: { floor: 75, steered: querySituations.length },
 		situations: querySituations,
@@ -396,9 +395,13 @@ const calledInTree = (value: unknown): ReadonlySet<unknown> => {
 }
 
 /** The call property's one situation, and its aim: a call of f over drawn arguments, which names f. */
-const callAims = [
-	["a call named", map(exprs, (arg) => ({ kind: "call", function: "f", args: { a: arg } }))]
-] as const satisfies ReadonlyArray<readonly [Reached<"a call named">, Gen<InferredExpr>]>
+const callAims = {
+	"a call named": map(exprs, (arg): InferredExpr => ({
+		kind: "call",
+		function: "f",
+		args: { a: arg }
+	}))
+} satisfies { readonly [S in "a call named"]?: Gen<InferredExpr> }
 
 /**
  * The declared functions a Description calls (ir/desc.ts callsOf) are every function a call of it names, and the walk
@@ -411,19 +414,12 @@ const callAims = [
  * Its space is aimed: a steered case aimed at its one situation is a call.
  *
  * @limitKind derived
- * @owner test/unit/ir/walk.test.ts's calls property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation floor 75, a quarter of 300, the expression walks'; steered, one case per situation: each steered case
- *   reaches the situation its turn aims at by construction (its call aim, an aim for every situation), and the runner's
- *   turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is
- *   pending after as many steered cases as there are situations, where 300 were the expression walks' measured count
+ * @derivation floor 75, a quarter of 300, the expression walks'
  */
 export const theFunctionsADescriptionCallsAreReadOnceForEachPartItSharesAndAreEveryOneItsCallsName =
 	property.explore(aimed(exprs, callAims), {
 		needs: {},
-		budget: { floor: 75, steered: callAims.length },
-		situations: Arr.map(callAims, ([s]) => s),
+		budget: { floor: 75 },
 		check: (_, c: Case<"a call named">) => (e) =>
 			Effect.gen(function* () {
 				let shared: unknown = e

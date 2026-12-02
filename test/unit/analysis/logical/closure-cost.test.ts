@@ -103,7 +103,6 @@ import {
 	type ClosureFeature,
 	closedMask,
 	closedTable,
-	closureSituations,
 	closureSpace,
 	columnsIn,
 	columnsOf,
@@ -117,7 +116,6 @@ import {
 	keySearchSites,
 	namingOf,
 	type NamingFeature,
-	namingSituations,
 	namingSpace,
 	passClosure,
 	type ReadingFeature,
@@ -125,10 +123,8 @@ import {
 	readingQuery,
 	readings,
 	type SharedFeature,
-	sharedSituations,
 	sharedSpace,
 	type StagedFeature,
-	stagedSituations,
 	stagedSpace,
 	targetSites,
 	redundantTable,
@@ -157,20 +153,13 @@ import type { Table } from "#test/unit/analysis/logical/keys.fixtures.ts"
  * steered phase reaches every situation the floor left in at most as many cases as there are situations.
  *
  * @limitKind derived
- * @owner test/unit/analysis/logical/closure-cost.test.ts, this property's search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation floor 75, a quarter of 300, the rotating count the property states, unchanged; steered, one case per
- *   situation: each steered case reaches the situation its turn aims at by construction (closure-cost.fixtures.ts
- *   closureAim, a case for every situation), and the runner's turns aim a window's cases at distinct pending situations
- *   (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ * @derivation floor 75, a quarter of 300, the rotating count the property states, unchanged
  */
 export const aClosureFiresEachRowAsPassesInTableOrderWouldVisitingEachAtMostOnce = property.explore(
 	closureSpace,
 	{
 		needs: {},
-		budget: { floor: 75, steered: closureSituations.length },
-		situations: closureSituations,
+		budget: { floor: 75 },
 		check:
 			(_, c: Case<ClosureFeature>) =>
 			({ table, start }) =>
@@ -249,18 +238,11 @@ export const aClosureFiresEachRowAsPassesInTableOrderWouldVisitingEachAtMostOnce
  * steered phase reaches every situation the floor left in at most as many cases as there are situations.
  *
  * @limitKind derived
- * @owner test/unit/analysis/logical/closure-cost.test.ts, this property's search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation floor 75, a quarter of 300, the rotating count the property states, unchanged; steered, one case per
- *   situation: each steered case reaches the situation its turn aims at by construction (closure-cost.fixtures.ts
- *   namingAim, a case for every situation), and the runner's turns aim a window's cases at distinct pending situations
- *   (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ * @derivation floor 75, a quarter of 300, the rotating count the property states, unchanged
  */
 export const aNamingClosureNamesAndFiresAsPassesInTableOrderWould = property.explore(namingSpace, {
 	needs: {},
-	budget: { floor: 75, steered: namingSituations.length },
-	situations: namingSituations,
+	budget: { floor: 75 },
 	check:
 		(_, c: Case<NamingFeature>) =>
 		({ table, start, sources }) =>
@@ -320,20 +302,13 @@ export const aNamingClosureNamesAndFiresAsPassesInTableOrderWould = property.exp
  * steered phase reaches every situation the floor left in at most as many cases as there are situations.
  *
  * @limitKind derived
- * @owner test/unit/analysis/logical/closure-cost.test.ts, this property's search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation floor 75, a quarter of 300, the rotating count the property states, unchanged; steered, one case per
- *   situation: each steered case reaches the situation its turn aims at by construction (closure-cost.fixtures.ts
- *   sharedAim, a case for every situation), and the runner's turns aim a window's cases at distinct pending situations
- *   (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ * @derivation floor 75, a quarter of 300, the rotating count the property states, unchanged
  */
 export const everyClosureOverOneTableAnswersAsAClosureOfATableOfItsOwn = property.explore(
 	sharedSpace,
 	{
 		needs: {},
-		budget: { floor: 75, steered: sharedSituations.length },
-		situations: sharedSituations,
+		budget: { floor: 75 },
 		check:
 			(_, c: Case<SharedFeature>) =>
 			({ table, sources, starts }) =>
@@ -415,20 +390,13 @@ export const everyClosureOverOneTableAnswersAsAClosureOfATableOfItsOwn = propert
  * steered phase reaches every situation the floor left in at most as many cases as there are situations.
  *
  * @limitKind derived
- * @owner test/unit/analysis/logical/closure-cost.test.ts, this property's search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation floor 75, a quarter of 300, the rotating count the property states, unchanged; steered, one case per
- *   situation: each steered case reaches the situation its turn aims at by construction (closure-cost.fixtures.ts
- *   stagedAim, a case for every situation), and the runner's turns aim a window's cases at distinct pending situations
- *   (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ * @derivation floor 75, a quarter of 300, the rotating count the property states, unchanged
  */
 export const aClosureThroughAStageReadsTheRowsHoldingThroughItAlone = property.explore(
 	stagedSpace,
 	{
 		needs: {},
-		budget: { floor: 75, steered: stagedSituations.length },
-		situations: stagedSituations,
+		budget: { floor: 75 },
 		check:
 			(_, c: Case<StagedFeature>) =>
 			({ table, start, stages, through }) =>

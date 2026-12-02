@@ -347,7 +347,21 @@ const drawnPairs: Gen<ReadonlyArray<Pair>> = array(pairGen, { min: 1, max: 24 })
  * The pairs, beside the recorded ARIA ranges (ariaRanges), aimed: a turn aimed at a situation is a drawn batch beside
  * the pair that reaches it (reaching), so it reaches it by construction.
  */
-export const decimalPairs = aimed(
-	recorded(drawnPairs, ariaRanges),
-	Arr.map(features, (f) => [f, (s) => [...s.draw(drawnPairs), reaching[f]]] as const)
-)
+export const decimalPairs = aimed(recorded(drawnPairs, ariaRanges), {
+	"past 256 integer digits": (s) => [...s.draw(drawnPairs), reaching["past 256 integer digits"]],
+	"past 255 fraction digits": (s) => [...s.draw(drawnPairs), reaching["past 255 fraction digits"]],
+	"the form's last byte": (s) => [...s.draw(drawnPairs), reaching["the form's last byte"]],
+	"numeric's most fraction digits": (s) => [
+		...s.draw(drawnPairs),
+		reaching["numeric's most fraction digits"]
+	],
+	"a negative zero": (s) => [...s.draw(drawnPairs), reaching["a negative zero"]],
+	"leading zeros": (s) => [...s.draw(drawnPairs), reaching["leading zeros"]],
+	"trailing zeros": (s) => [...s.draw(drawnPairs), reaching["trailing zeros"]],
+	"a bare fraction": (s) => [...s.draw(drawnPairs), reaching["a bare fraction"]],
+	"a trailing point": (s) => [...s.draw(drawnPairs), reaching["a trailing point"]],
+	"a leading plus": (s) => [...s.draw(drawnPairs), reaching["a leading plus"]],
+	"one value spelled twice": (s) => [...s.draw(drawnPairs), reaching["one value spelled twice"]],
+	"a pair out of order": (s) => [...s.draw(drawnPairs), reaching["a pair out of order"]],
+	"a value stored": (s) => [...s.draw(drawnPairs), reaching["a value stored"]]
+})

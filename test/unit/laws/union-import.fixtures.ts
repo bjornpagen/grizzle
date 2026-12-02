@@ -117,10 +117,14 @@ const aimOf = (feature: Feature): Gen<Case> => {
  * The property's space: caseGen, and a steered case whose turn aims at a pending situation drawn at it (aimOf), so the
  * steered phase reaches every situation in at most as many cases as there are.
  */
-export const caseSpace: Aimed<Case, Feature> = aimed(
-	caseGen,
-	Arr.map(features, (feature) => [feature, aimOf(feature)] as const)
-)
+export const caseSpace: Aimed<Case, Feature> = aimed(caseGen, {
+	"a union of one rule": aimOf("a union of one rule"),
+	"a union of two rules": aimOf("a union of two rules"),
+	"a union of three rules": aimOf("a union of three rules"),
+	"compiled from a level above": aimOf("compiled from a level above"),
+	"a snapshot the union holds": aimOf("a snapshot the union holds"),
+	"a snapshot the union lacks": aimOf("a snapshot the union lacks")
+})
 
 const loc = SourceLoc("union-import property", [])
 

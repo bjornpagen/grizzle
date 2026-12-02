@@ -3,8 +3,6 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { assert } from "@bjornpagen/testing/assert"
 import {
-	aimed,
-	type Aimed,
 	boolean,
 	characterOf,
 	constant,
@@ -15,7 +13,10 @@ import {
 	oneOf,
 	option,
 	string,
-	weighted
+	weighted,
+	steeredAt,
+	type Steered,
+	steeredAtList
 } from "@bjornpagen/testing/gen"
 import { regex } from "arkregex"
 import { Array as Arr, Option, pipe, String as Str } from "effect"
@@ -268,7 +269,7 @@ const corruptionCaseOf =
  * A spelling broken by any corruption, aimed at each corruption of the text planted in an exact spelling, where it is
  * the spelling's one fault.
  */
-export const corruptionSpace: Aimed<CorruptionCase, CorruptionFeature> = aimed(
+export const corruptionSpace: Steered<CorruptionCase, CorruptionFeature> = steeredAtList(
 	corruptionCaseOf(spellingGen, element(corruptions)),
 	Arr.map(
 		textCorruptions,
@@ -641,7 +642,7 @@ export type PayloadFeature = "a payload" | "no payload" | "a leading zero"
  * Texts offered as payloads: strings of the characters a payload and its near misses are written with, and the
  * specials and a few near misses themselves, aimed at a value's text led by a zero.
  */
-export const payloadTextSpace: Aimed<string, PayloadFeature> = aimed(
+export const payloadTextSpace: Steered<string, PayloadFeature> = steeredAt(
 	oneOf<string>([
 		string(
 			characterOf(["0", "1", "9", ".", "-", "+", "e", "N", "a", "I", "n", "f", "i", "t", "y"]),
@@ -649,5 +650,7 @@ export const payloadTextSpace: Aimed<string, PayloadFeature> = aimed(
 		),
 		element(["NaN", "Infinity", "-Infinity", "-0", "0.00", "1.50", "1.5", "10", "0.10"])
 	]),
-	[["a leading zero", leadingZeroText]]
+	{
+		"a leading zero": leadingZeroText
+	}
 )

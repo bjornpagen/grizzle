@@ -227,10 +227,36 @@ const armOf: Readonly<Record<WriteExpectFeature, AimedArm>> = {
  * A case: its drawn ChangeSet; and where a witness's turn aims at a pending situation, the planted arm that reaches it
  * (armOf). A drawn ChangeSet reaches most too rarely.
  */
-export const writeSpace: Aimed<WriteSketch, WriteExpectFeature> = aimed(
-	sketchOf("drawn"),
-	Arr.map(situations, (situation) => [situation, sketchOf(armOf[situation])] as const)
-)
+export const writeSpace: Aimed<WriteSketch, WriteExpectFeature> = aimed(sketchOf("drawn"), {
+	"faithful refusal": sketchOf(armOf["faithful refusal"]),
+	"faithful domain refusal": sketchOf(armOf["faithful domain refusal"]),
+	"mutant: one of a domain's several laws": sketchOf(
+		armOf["mutant: one of a domain's several laws"]
+	),
+	"mutant: an unacceptable law": sketchOf(armOf["mutant: an unacceptable law"]),
+	"mutant: a non-violating key": sketchOf(armOf["mutant: a non-violating key"]),
+	"mutant: a keyless witness of a keyed law": sketchOf(
+		armOf["mutant: a keyless witness of a keyed law"]
+	),
+	"mutant: a keyed witness of a native law": sketchOf(
+		armOf["mutant: a keyed witness of a native law"]
+	),
+	"mutant: refused where applied": sketchOf(armOf["mutant: refused where applied"]),
+	"mutant: applied where domain-refused": sketchOf(armOf["mutant: applied where domain-refused"]),
+	"mutant: a domain's violation unclassified": sketchOf(
+		armOf["mutant: a domain's violation unclassified"]
+	),
+	"faithful refusal at bind": sketchOf(armOf["faithful refusal at bind"]),
+	"mutant: applied where refused at bind": sketchOf(armOf["mutant: applied where refused at bind"]),
+	"mutant: a law's refusal where refused at bind": sketchOf(
+		armOf["mutant: a law's refusal where refused at bind"]
+	),
+	"mutant: a parameter's refusal unclassified": sketchOf(
+		armOf["mutant: a parameter's refusal unclassified"]
+	),
+	"mutant: applied where unorderable": sketchOf(armOf["mutant: applied where unorderable"]),
+	"applied: a typmod cast": sketchOf(armOf["applied: a typmod cast"])
+})
 
 /**
  * The planted group and arm a case judges in place of its drawn case, as its sketch's arm says, on the schema's planted

@@ -2,14 +2,15 @@
 
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import {
-	aimed,
 	boolean,
 	constant,
 	type Gen,
 	oneOf,
 	option,
 	uniqueArray,
-	weighted
+	weighted,
+	steeredAt,
+	type Space
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Order, Record as Rec, String as Str } from "effect"
 import type { SpecLine } from "#model/spec-section.ts"
@@ -242,106 +243,94 @@ const styledProperty = (
 	})
 
 /** Form bodies, aimed at the situations a draw reaches rarely. */
-export const formSpace = aimed<FormSketch, FormFeature>(drawnForm, [
-	[
-		"explode not applicable",
-		reaching(() => styledProperty("strings", "spaceDelimited", Option.some(true), false), {})
-	],
-	[
-		"delimited style over a primitive",
-		reaching(() => styledProperty("string", "pipeDelimited", Option.none(), true), {})
-	],
-	[
-		"deepObject over a non-object",
-		reaching(() => styledProperty("integer", "deepObject", Option.some(true), false), {})
-	],
-	[
-		"deepObject nested refused",
-		reaching(() => styledProperty("nested", "deepObject", Option.some(true), true), {
+export const formSpace = steeredAt(drawnForm, {
+	"explode not applicable": reaching(
+		() => styledProperty("strings", "spaceDelimited", Option.some(true), false),
+		{}
+	),
+	"delimited style over a primitive": reaching(
+		() => styledProperty("string", "pipeDelimited", Option.none(), true),
+		{}
+	),
+	"deepObject over a non-object": reaching(
+		() => styledProperty("integer", "deepObject", Option.some(true), false),
+		{}
+	),
+	"deepObject nested refused": reaching(
+		() => styledProperty("nested", "deepObject", Option.some(true), true),
+		{
 			brackets: false
-		})
-	],
-	[
-		"deepObject nested under the bracket switch",
-		reaching(() => styledProperty("nested", "deepObject", Option.some(true), false), {
+		}
+	),
+	"deepObject nested under the bracket switch": reaching(
+		() => styledProperty("nested", "deepObject", Option.some(true), false),
+		{
 			brackets: true
-		})
-	],
-	[
-		"deepObject explode corrected",
-		reaching(() => styledProperty("object", "deepObject", Option.none(), false), { line: "3.1" })
-	],
-	[
-		"unknown encoding key refused",
-		reaching(() => (source) => propertyOn("3.0")("q")(source), { line: "3.0", ghost: true })
-	],
-	[
-		"unknown encoding key ignored on 3.2",
-		reaching(() => (source) => propertyOn("3.2")("q")(source), { line: "3.2", ghost: true })
-	],
-	[
-		"positional fields ignored on 3.2",
-		reaching(() => (source) => propertyOn("3.2")("q")(source), { line: "3.2", positional: true })
-	],
-	[
-		"explicit contentType refused on a required property",
-		reaching(
-			() =>
-				constant({
-					name: "meta",
-					schema: "object",
-					required: true,
-					entry: Option.some({ ...plainEntry, contentType: Option.some("text/plain") })
-				}),
-			{}
-		)
-	],
-	[
-		"explicit contentType refused on an optional property",
-		reaching(
-			() =>
-				constant({
-					name: "meta",
-					schema: "object",
-					required: false,
-					entry: Option.some({ ...plainEntry, contentType: Option.some("image/png") })
-				}),
-			{}
-		)
-	],
-	[
-		"contentType that is no list refused",
-		reaching(
-			() =>
-				constant({
-					name: "q",
-					schema: "string",
-					required: false,
-					entry: Option.some({ ...plainEntry, contentType: Option.some("a/b,") })
-				}),
-			{}
-		)
-	],
-	[
-		"multipart-only fields ignored",
-		reaching(
-			() =>
-				constant({
-					name: "q",
-					schema: "object",
-					required: false,
-					entry: Option.some({
-						...plainEntry,
-						headers: true,
-						nested: true,
-						itemEncoding: true,
-						prefixEncoding: true
-					})
-				}),
-			{ line: "3.2" }
-		)
-	]
-])
+		}
+	),
+	"deepObject explode corrected": reaching(
+		() => styledProperty("object", "deepObject", Option.none(), false),
+		{ line: "3.1" }
+	),
+	"unknown encoding key refused": reaching(() => (source) => propertyOn("3.0")("q")(source), {
+		line: "3.0",
+		ghost: true
+	}),
+	"unknown encoding key ignored on 3.2": reaching(
+		() => (source) => propertyOn("3.2")("q")(source),
+		{ line: "3.2", ghost: true }
+	),
+	"positional fields ignored on 3.2": reaching(() => (source) => propertyOn("3.2")("q")(source), {
+		line: "3.2",
+		positional: true
+	}),
+	"explicit contentType refused on a required property": reaching(
+		() =>
+			constant({
+				name: "meta",
+				schema: "object",
+				required: true,
+				entry: Option.some({ ...plainEntry, contentType: Option.some("text/plain") })
+			}),
+		{}
+	),
+	"explicit contentType refused on an optional property": reaching(
+		() =>
+			constant({
+				name: "meta",
+				schema: "object",
+				required: false,
+				entry: Option.some({ ...plainEntry, contentType: Option.some("image/png") })
+			}),
+		{}
+	),
+	"contentType that is no list refused": reaching(
+		() =>
+			constant({
+				name: "q",
+				schema: "string",
+				required: false,
+				entry: Option.some({ ...plainEntry, contentType: Option.some("a/b,") })
+			}),
+		{}
+	),
+	"multipart-only fields ignored": reaching(
+		() =>
+			constant({
+				name: "q",
+				schema: "object",
+				required: false,
+				entry: Option.some({
+					...plainEntry,
+					headers: true,
+					nested: true,
+					itemEncoding: true,
+					prefixEncoding: true
+				})
+			}),
+		{ line: "3.2" }
+	)
+} satisfies { readonly [S in FormFeature]?: Space<FormSketch> })
 
 /** A property schema as written. */
 const schemaJson = (value: PropertySchema): Json => {

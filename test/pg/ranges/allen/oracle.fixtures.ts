@@ -1,6 +1,6 @@
 /** What the properties of oracle.test.ts read: its spaces, models and helpers. */
 
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAtList } from "@bjornpagen/testing/gen"
 import { exact, ordered, set, structuralHash } from "@bjornpagen/testing/oracle"
 import type { Budget } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order, Result } from "effect"
@@ -79,7 +79,7 @@ export const allenOracleFeatures: Arr.NonEmptyReadonlyArray<AllenOracleFeature> 
 )
 
 /** The property's space: the range cases, each steered case whose turn aims at a feature drawn at its aim. */
-export const allenOracleSpace = aimed(
+export const allenOracleSpace = steeredAtList(
 	rangeCaseGen,
 	Arr.map(allenOracleAims, (aim) => [featureAt(aim), rangeCaseAt(aim)] as const)
 )

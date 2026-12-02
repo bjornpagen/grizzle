@@ -183,7 +183,16 @@ const situationCase: { readonly [F in (typeof domainSituations)[number]]: Domain
 }
 
 /** The domain cases, aimed at each situation by the case that reaches it. */
-export const domainCaseSpace: Aimed<DomainCase, DomainFeature> = aimed(
-	domainCaseGen,
-	Arr.map(domainSituations, (situation) => [situation, constant(situationCase[situation])] as const)
-)
+export const domainCaseSpace: Aimed<DomainCase, DomainFeature> = aimed(domainCaseGen, {
+	"one name declared with two descriptors": constant(
+		situationCase["one name declared with two descriptors"]
+	),
+	"the schema's domain declared otherwise": constant(
+		situationCase["the schema's domain declared otherwise"]
+	),
+	"the schema's own descriptor declared again": constant(
+		situationCase["the schema's own descriptor declared again"]
+	),
+	"one descriptor declared twice": constant(situationCase["one descriptor declared twice"]),
+	admitted: constant(situationCase["admitted"])
+})

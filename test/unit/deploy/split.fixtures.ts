@@ -586,10 +586,24 @@ const splitAt = (feature: SplitFeature): Gen<SplitFile> => {
 }
 
 /** fileGen aimed at each of splitFeatures (splitAt). */
-export const fileSpace = aimed(
-	fileGen,
-	Arr.map(splitFeatures, (feature) => [feature, splitAt(feature)] as const)
-)
+export const fileSpace = aimed(fileGen, {
+	"a dollar-quote tag outside ASCII": splitAt("a dollar-quote tag outside ASCII"),
+	"a run PostgreSQL refuses": splitAt("a run PostgreSQL refuses"),
+	"a block comment left open": splitAt("a block comment left open"),
+	"a semicolon inside parentheses": splitAt("a semicolon inside parentheses"),
+	"a parenthesis left open": splitAt("a parenthesis left open"),
+	"a semicolon inside a BEGIN block": splitAt("a semicolon inside a BEGIN block"),
+	"a BEGIN block inside another": splitAt("a BEGIN block inside another"),
+	"a CASE inside a BEGIN block": splitAt("a CASE inside a BEGIN block"),
+	"a routine opened by CREATE OR REPLACE": splitAt("a routine opened by CREATE OR REPLACE"),
+	"a string continued across a newline": splitAt("a string continued across a newline"),
+	"an escape string continued across a newline": splitAt(
+		"an escape string continued across a newline"
+	),
+	"an escaped quote ending an escape string's later segment": splitAt(
+		"an escaped quote ending an escape string's later segment"
+	)
+})
 
 /** A drafted statement's token: one of the scanner's, or a placeholder the reviewer fills. */
 type DraftToken =
@@ -840,10 +854,19 @@ const writtenAt = (feature: WrittenFeature): Gen<Draft> => {
 }
 
 /** draftGen aimed at each of writtenSituations (writtenAt). */
-export const draftSpace = aimed(
-	draftGen,
-	Arr.map(writtenSituations, (feature) => [feature, writtenAt(feature)] as const)
-)
+export const draftSpace = aimed(draftGen, {
+	"a placeholder filled": writtenAt("a placeholder filled"),
+	"a word edited": writtenAt("a word edited"),
+	"a string edited": writtenAt("a string edited"),
+	"another token edited": writtenAt("another token edited"),
+	"a string kept": writtenAt("a string kept"),
+	"an edit the placeholders absorb": writtenAt("an edit the placeholders absorb"),
+	"an edit only unbalanced runs absorb": writtenAt("an edit only unbalanced runs absorb"),
+	"a draft recorded by its digest, respelled as drafted": writtenAt(
+		"a draft recorded by its digest, respelled as drafted"
+	),
+	"a draft recorded by its digest, edited": writtenAt("a draft recorded by its digest, edited")
+})
 
 /** Another token in place of a drafted one: a word for another word, a string for another string, a word otherwise. */
 export const editOf = (token: ScannedToken): string => {

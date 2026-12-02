@@ -1,7 +1,15 @@
 /** What the properties of check.test.ts read: its spaces, models and helpers. */
 
 import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
-import { aimed, boolean, constant, element, type Gen, weighted } from "@bjornpagen/testing/gen"
+import {
+	aimed,
+	boolean,
+	constant,
+	element,
+	type Gen,
+	weighted,
+	type Space
+} from "@bjornpagen/testing/gen"
 import { type Need, NeedFailed } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
 import { Array as Arr, Cause, Effect, FileSystem, Option, String as Str } from "effect"
@@ -88,36 +96,30 @@ export const plantedSituations: Arr.NonEmptyReadonlyArray<CheckFeature> = [
  * and the snapshot, init's meta.json, a file's COMMIT and a placeholder planted, four findings; init's meta.json faulted
  * and seed's off the chain, which the walk never reaches; and no stray entry beside each finding's own fault.
  */
-export const plantedGen = aimed<Planted, CheckFeature>(plantedBase, [
-	["a stray entry alone", plantedWith({ stray: yes })],
-	[
-		"four findings at once",
-		plantedWith({
-			stray: noStray,
-			snapshot: yes,
-			init: constant("unreadable"),
-			transactionControl: yes,
-			placeholder: yes
-		})
-	],
-	[
-		"a later folder off the chain the walk never reaches",
-		plantedWith({
-			stray: noStray,
-			init: element(["unreadable", "off the chain"] as const),
-			seed: constant("off the chain")
-		})
-	],
-	["strayEntry", plantedWith({ stray: yes })],
-	["unreadableSnapshot", plantedWith({ stray: noStray, snapshot: yes })],
-	["unreadableMeta", plantedWith({ stray: noStray, init: constant("unreadable") })],
-	["brokenChain", plantedWith({ stray: noStray, init: constant("off the chain") })],
-	["transactionControl", plantedWith({ stray: noStray, transactionControl: yes })],
-	["misplacedNoTransaction", plantedWith({ stray: noStray, noTransaction: yes })],
-	["placeholder", plantedWith({ stray: noStray, placeholder: yes })],
-	["fileName", plantedWith({ stray: noStray, fileName: yes })],
-	["folderName", plantedWith({ stray: noStray, folderName: yes })]
-])
+export const plantedGen = aimed(plantedBase, {
+	"a stray entry alone": plantedWith({ stray: yes }),
+	"four findings at once": plantedWith({
+		stray: noStray,
+		snapshot: yes,
+		init: constant("unreadable"),
+		transactionControl: yes,
+		placeholder: yes
+	}),
+	"a later folder off the chain the walk never reaches": plantedWith({
+		stray: noStray,
+		init: element(["unreadable", "off the chain"] as const),
+		seed: constant("off the chain")
+	}),
+	strayEntry: plantedWith({ stray: yes }),
+	unreadableSnapshot: plantedWith({ stray: noStray, snapshot: yes }),
+	unreadableMeta: plantedWith({ stray: noStray, init: constant("unreadable") }),
+	brokenChain: plantedWith({ stray: noStray, init: constant("off the chain") }),
+	transactionControl: plantedWith({ stray: noStray, transactionControl: yes }),
+	misplacedNoTransaction: plantedWith({ stray: noStray, noTransaction: yes }),
+	placeholder: plantedWith({ stray: noStray, placeholder: yes }),
+	fileName: plantedWith({ stray: noStray, fileName: yes }),
+	folderName: plantedWith({ stray: noStray, folderName: yes })
+} satisfies { readonly [S in CheckFeature]?: Space<Planted> })
 
 /** A finding as the model states it: its kind, and the entry it names, a line apart. */
 interface Finding {

@@ -1,6 +1,6 @@
 /** What the property of props-oracle.test.ts reads: what a node's properties decide, read off either implementation, and where two decisions first differ. */
 
-import { aimed, constant, type Gen, map } from "@bjornpagen/testing/gen"
+import { constant, type Gen, map, steeredAtList } from "@bjornpagen/testing/gen"
 import {
 	type Case,
 	type Kept,
@@ -332,7 +332,7 @@ const oracleAim = (feature: OracleFeature): Gen<OracleCase> => {
  */
 export const decidesAsTheReferenceOn = (config: GenConfig, stated: OracleStated): Property =>
 	property.explore(
-		aimed(
+		steeredAtList(
 			map(queryCaseSketchGen(config), (sketch): OracleCase => ({ kind: "generated", sketch })),
 			Arr.map(stated.situations, (situation) => [situation, oracleAim(situation)] as const)
 		),

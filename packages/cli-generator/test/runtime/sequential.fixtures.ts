@@ -1,8 +1,6 @@
 /** What the properties of sequential.test.ts read: drawn NDJSON and JSON-seq bodies, and the records they frame as. */
 
 import {
-	type Aimed,
-	aimed,
 	array,
 	characterOf,
 	constant,
@@ -13,7 +11,9 @@ import {
 	oneOf,
 	recursive,
 	string,
-	weighted
+	weighted,
+	steeredAt,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import {
 	Array as Arr,
@@ -551,85 +551,59 @@ const validRecord = (tokens: Tokens, gaps: ReadonlyArray<string>): SeqRecord => 
 })
 
 /** Bodies of drawn records, aimed at each pending situation by a body built to reach it. */
-export const bodies: Aimed<Body, BodyFeature> = aimed(bodyOf(framing, drawnRecords), [
-	["NDJSON", bodyOf(constant<Body["framing"]>("ndjson"), drawnRecords)],
-	["JSON-seq", bodyOf(constant<Body["framing"]>("jsonseq"), drawnRecords)],
-	[
-		"a number past 2^53",
-		withLast(framing, () =>
-			constant(validRecord(["{", '"a"', ":", "9007199254740993", "}"], [" ", "", " ", ""]))
-		)
-	],
-	[
-		"an escape kept as written",
-		withLast(framing, () => constant(validRecord(["[", '"\\"x\\ud800"', "]"], ["", ""])))
-	],
-	["a raw U+2028", withLast(framing, () => constant(validRecord(['"a\u2028b"'], [])))],
-	[
-		"whitespace inside a record",
-		withLast(framing, () => constant(validRecord(["[", "1", ",", "2", "]"], [" ", " ", "\t", " "])))
-	],
-	[
-		"a line feed inside a JSON-seq record",
-		withLast(constant<Body["framing"]>("jsonseq"), () =>
-			constant(validRecord(["{", '"a"', ":", "1", "}"], ["\n  ", "", " ", "\n"]))
-		)
-	],
-	[
-		"a CRLF terminator",
-		map(bodyOf(framing, someRecords), (body): Body => ({
-			...body,
-			terminators: Arr.map(body.terminators, () => "\r\n")
-		}))
-	],
-	[
-		"a blank line or an empty record",
-		map(bodyOf(framing, someRecords), (body): Body => ({
-			...body,
-			noise: Arr.map(body.noise, () => 2)
-		}))
-	],
-	[
-		"leading whitespace",
-		map(bodyOf(framing, someRecords), (body): Body => ({ ...body, lead: true }))
-	],
-	[
-		"a record split across chunks",
-		map(bodyOf(framing, someRecords), (body): Body => ({ ...body, cuts: [500] }))
-	],
-	[
-		"a record exactly at the bound",
-		withLast(framing, (bound) => constant(sizedString(bound, false)))
-	],
-	[
-		"a record one byte past the bound",
-		withLast(framing, (bound) => constant(sizedString(bound + 1, false)))
-	],
-	[
-		"a wide character in a bounded record",
-		withLast(framing, (bound) => constant(sizedString(bound + 1, true)))
-	],
-	["a record the compactor would change", withLast(framing, () => malformed)],
-	["a record cut short", withLast(framing, () => cut)],
-	[
-		"text after a JSON-seq record",
-		withLast(constant<Body["framing"]>("jsonseq"), () =>
-			map(element(NUMBERS), (text): SeqRecord => ({ kind: "stray", text }))
-		)
-	],
-	["a record that is no UTF-8", withLast(framing, () => undecodable)],
-	[
-		"an NDJSON line that is no UTF-8 ends the stream",
-		map(
-			withLast(constant<Body["framing"]>("ndjson"), () => undecodable),
-			(body): Body => ({ ...body, mark: false, bound: 1024 })
-		)
-	],
-	[
-		"a byte order mark",
-		map(bodyOf(framing, someRecords), (body): Body => ({ ...body, mark: true }))
-	]
-])
+export const bodies: Steered<Body, BodyFeature> = steeredAt(bodyOf(framing, drawnRecords), {
+	NDJSON: bodyOf(constant<Body["framing"]>("ndjson"), drawnRecords),
+	"JSON-seq": bodyOf(constant<Body["framing"]>("jsonseq"), drawnRecords),
+	"a number past 2^53": withLast(framing, () =>
+		constant(validRecord(["{", '"a"', ":", "9007199254740993", "}"], [" ", "", " ", ""]))
+	),
+	"an escape kept as written": withLast(framing, () =>
+		constant(validRecord(["[", '"\\"x\\ud800"', "]"], ["", ""]))
+	),
+	"a raw U+2028": withLast(framing, () => constant(validRecord(['"a\u2028b"'], []))),
+	"whitespace inside a record": withLast(framing, () =>
+		constant(validRecord(["[", "1", ",", "2", "]"], [" ", " ", "\t", " "]))
+	),
+	"a line feed inside a JSON-seq record": withLast(constant<Body["framing"]>("jsonseq"), () =>
+		constant(validRecord(["{", '"a"', ":", "1", "}"], ["\n  ", "", " ", "\n"]))
+	),
+	"a CRLF terminator": map(bodyOf(framing, someRecords), (body): Body => ({
+		...body,
+		terminators: Arr.map(body.terminators, () => "\r\n")
+	})),
+	"a blank line or an empty record": map(bodyOf(framing, someRecords), (body): Body => ({
+		...body,
+		noise: Arr.map(body.noise, () => 2)
+	})),
+	"leading whitespace": map(bodyOf(framing, someRecords), (body): Body => ({
+		...body,
+		lead: true
+	})),
+	"a record split across chunks": map(bodyOf(framing, someRecords), (body): Body => ({
+		...body,
+		cuts: [500]
+	})),
+	"a record exactly at the bound": withLast(framing, (bound) =>
+		constant(sizedString(bound, false))
+	),
+	"a record one byte past the bound": withLast(framing, (bound) =>
+		constant(sizedString(bound + 1, false))
+	),
+	"a wide character in a bounded record": withLast(framing, (bound) =>
+		constant(sizedString(bound + 1, true))
+	),
+	"a record the compactor would change": withLast(framing, () => malformed),
+	"a record cut short": withLast(framing, () => cut),
+	"text after a JSON-seq record": withLast(constant<Body["framing"]>("jsonseq"), () =>
+		map(element(NUMBERS), (text): SeqRecord => ({ kind: "stray", text }))
+	),
+	"a record that is no UTF-8": withLast(framing, () => undecodable),
+	"an NDJSON line that is no UTF-8 ends the stream": map(
+		withLast(constant<Body["framing"]>("ndjson"), () => undecodable),
+		(body): Body => ({ ...body, mark: false, bound: 1024 })
+	),
+	"a byte order mark": map(bodyOf(framing, someRecords), (body): Body => ({ ...body, mark: true }))
+})
 
 /** JSON-seq records each in a chunk of its own, ending at its LF, for the order of pulls and records. */
 export type Paced = ReadonlyArray<SeqRecord>

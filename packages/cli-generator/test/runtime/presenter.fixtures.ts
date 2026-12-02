@@ -1,8 +1,6 @@
 /** What the properties of presenter.test.ts read: drawn invocations of a small CLI, formatters, and what reaches each stream. */
 
 import {
-	type Aimed,
-	aimed,
 	characterOf,
 	constant,
 	element,
@@ -10,7 +8,9 @@ import {
 	int,
 	map,
 	string,
-	weighted
+	weighted,
+	steeredAtList,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { regex } from "arkregex"
 import {
@@ -322,31 +322,34 @@ export const helpExitFeatures = (exit: HelpExit): ReadonlyArray<HelpExitFeature>
 ]
 
 /** Presentations, aimed at each invocation and formatter, and at errors rendered or not, while each is pending. */
-export const aimedPresentations: Aimed<Presentation, PresentationFeature> = aimed(presentations, [
-	...Arr.flatMap(INVOCATIONS, (invocation) =>
-		Arr.map(
-			["value-free", "hostile"] as const,
-			(formatter) =>
-				[
-					`${invocation}, ${formatter}` as const,
-					map(presentations, (drawn): Presentation => ({ ...drawn, invocation, formatter }))
-				] as const
-		)
-	),
+export const aimedPresentations: Steered<Presentation, PresentationFeature> = steeredAtList(
+	presentations,
 	[
-		"errors rendered",
-		map(presentations, (drawn): Presentation => ({
-			...drawn,
-			invocation: "an invalid value",
-			renderErrors: true
-		}))
-	],
-	[
-		"errors left to finalCatch",
-		map(presentations, (drawn): Presentation => ({
-			...drawn,
-			invocation: "an invalid value",
-			renderErrors: false
-		}))
+		...Arr.flatMap(INVOCATIONS, (invocation) =>
+			Arr.map(
+				["value-free", "hostile"] as const,
+				(formatter) =>
+					[
+						`${invocation}, ${formatter}` as const,
+						map(presentations, (drawn): Presentation => ({ ...drawn, invocation, formatter }))
+					] as const
+			)
+		),
+		[
+			"errors rendered",
+			map(presentations, (drawn): Presentation => ({
+				...drawn,
+				invocation: "an invalid value",
+				renderErrors: true
+			}))
+		],
+		[
+			"errors left to finalCatch",
+			map(presentations, (drawn): Presentation => ({
+				...drawn,
+				invocation: "an invalid value",
+				renderErrors: false
+			}))
+		]
 	]
-])
+)

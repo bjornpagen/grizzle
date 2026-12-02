@@ -2,8 +2,6 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import {
-	type Aimed,
-	aimed,
 	boolean,
 	constant,
 	element,
@@ -11,7 +9,9 @@ import {
 	int,
 	map,
 	oneOf,
-	subset
+	subset,
+	steeredAtList,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr } from "effect"
@@ -1002,7 +1002,7 @@ const aimAt = (situation: Feature | readonly [Feature, Feature]): Gen<Law> =>
  * The drawn laws, and a steered case whose turn aims at a pending situation drawn at it (aimAt), so the steered phase
  * reaches every situation in at most as many cases as there are.
  */
-export const lawSpace: Aimed<Law, Feature> = aimed(
+export const lawSpace: Steered<Law, Feature> = steeredAtList(
 	lawGen,
 	Arr.map(situations, (situation) => [situation, aimAt(situation)] as const)
 )

@@ -4,14 +4,14 @@ import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { compareCodePoints } from "@bjornpagen/grizzle-text/text"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import {
-	type Aimed,
-	aimed,
 	array,
 	boolean,
 	constant,
 	element,
 	type Gen,
-	weighted
+	weighted,
+	steeredAt,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Order, Record as Rec, Result } from "effect"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
@@ -291,10 +291,10 @@ const grantedRecountGen: Gen<InsertWorld> = (source) => {
 }
 
 /** The worlds, aimed at a recount refused and one granted, which a drawn world meets rarely. */
-export const worldSpace: Aimed<InsertWorld, InsertFeature> = aimed(worldGen, [
-	["a recount refused", recountGen],
-	["an owner's recount granted", grantedRecountGen]
-])
+export const worldSpace: Steered<InsertWorld, InsertFeature> = steeredAt(worldGen, {
+	"a recount refused": recountGen,
+	"an owner's recount granted": grantedRecountGen
+})
 
 /** The query entry holding every row of `t`, by its name in the role. */
 const allEntry = (s: Shops, t: Exclude<Written, "Slot">): readonly [string, EntryValue] => {

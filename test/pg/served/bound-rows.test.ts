@@ -47,12 +47,6 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
  * relation it reads and writes sits under (write/borrow/statement.ts). */
 const borrowStatements = 1
 
-const features = [
-	"a child with open visits",
-	"a child none of whose sittings is open",
-	"an admitted operator",
-	"an operator Admin does not hold"
-] as const satisfies ReadonlyArray<Reached<BoundFeature>>
 
 /** The open visits of the child's own sittings: no suspension of the visit and no end of its sitting holds. */
 const openOf = (c: BoundCase) =>
@@ -108,21 +102,12 @@ const tookOf = (c: BoundCase) => {
  * Its budget:
  *
  * @limitKind derived
- * @owner test/pg/served/bound-rows.test.ts, this property's search
- * @unit cases: the rotating stream's runs, and the steered phase's most
- * @scope one search of this property in one run, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 16, the rotating stream's exploration as it stood, which no claim reads; steered, one case per
- *   situation: each steered case reaches the situation its turn aims at by construction (bound-rows.fixtures.ts
- *   boundCaseGen, an aim for every situation), and the runner's turns aim a window's cases at distinct pending
- *   situations (the toolchain's features.ts Turns), so none is pending after as many steered cases as there are
- *   situations. The kill's witness is a situation's case: a child with open visits, which the bound write, reading
- *   rows no caller gives, leaves unsuspended
+ * @derivation runs 16, the rotating stream's exploration as it stood, which no claim reads
  */
 export const aRelationParameterBoundToAHigherLevelsQueryReadsItsRowsInTheLowerLevelsOneStatement =
 	property.explore(boundCaseGen, {
 		needs: Substrate.oneOf({ bound: boundRowsTemplate }, Substrate.fresh),
-		situations: features,
-		budget: { floor: 4, steered: features.length },
+		budget: { floor: 4 },
 		check: (templates, notes: Case<BoundFeature>) => (c) =>
 			Effect.scoped(
 				Effect.gen(function* () {

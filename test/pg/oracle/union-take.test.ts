@@ -25,7 +25,6 @@
  * cuts stored out of its order, which the generator builds on a turn aimed at it (cutOutOfOrderGen).
  */
 
-import type { Reached } from "@bjornpagen/testing/features"
 import { aimed } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
@@ -56,14 +55,6 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
 /** The union's heading groups, each delivered as a relation of its own: Held is no arm of the union. */
 const headingGroups: ReadonlyArray<KindHandle> = ["Open", "Done"]
 
-const unionSituations = [
-	"a take below the union's size",
-	"a take past the union's size",
-	"a heading group the take cuts",
-	"a cut group stored out of its order",
-	"a done task without a memo"
-] as const satisfies ReadonlyArray<Reached<Feature>>
-
 /**
  * A bounded heterogeneous union delivered per heading group agrees with the conservative lowering, delivered, consumed
  * and narrowed by kind.
@@ -86,8 +77,7 @@ export const boundedUnion = property.explore(aimed(caseGen, aims), {
 	 *   stored out of its order, which a group statement taking its rows as stored delivers otherwise; and the kept
 	 *   narrowing match of a done arm, whose memo texts a restated import fails to compile
 	 */
-	budget: { floor: 1, steered: unionSituations.length },
-	situations: unionSituations,
+	budget: { floor: 1 },
 	check:
 		({ unions }, c: Case<Feature>) =>
 		(unionCase) =>

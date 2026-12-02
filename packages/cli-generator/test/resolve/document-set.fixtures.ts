@@ -6,8 +6,6 @@
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import { word } from "@bjornpagen/testing/dictionary"
 import {
-	type Aimed,
-	aimed,
 	boolean,
 	constant,
 	element,
@@ -17,7 +15,9 @@ import {
 	int,
 	map,
 	oneOf,
-	weighted
+	weighted,
+	steeredAt,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Order, Record } from "effect"
 import { type DocumentUri, fixedDocumentUri } from "#model/brands.ts"
@@ -511,163 +511,130 @@ const alternating = (members: number, count: number): ReadonlyArray<Hop> =>
 	}))
 
 /** Chains, aimed at each pending situation by one built to reach it. */
-export const aimedChains: Aimed<Chain, ChainFeature> = aimed(chains, [
-	[
-		"a set of one",
-		(s): Chain => ({
+export const aimedChains: Steered<Chain, ChainFeature> = steeredAt(chains, {
+	"a set of one": (s): Chain => ({
+		line: s.draw(element(LINES)),
+		self: false,
+		home: "retrieval",
+		members: 0,
+		hops: [],
+		end: { kind: "parameter" }
+	}),
+	"a chain across two members": (s): Chain => {
+		const members = s.draw(int(2, NAMES.length))
+		return {
+			line: s.draw(element(LINES)),
+			self: false,
+			home: s.draw(element<Home>(["retrieval", "self"])),
+			members,
+			hops: alternating(members, s.draw(int(2, 6))),
+			end: { kind: "parameter" }
+		}
+	},
+	"a chain past two hundred hops": (s): Chain => ({
+		line: s.draw(element(LINES)),
+		self: false,
+		home: "retrieval",
+		members: 2,
+		hops: alternating(2, s.draw(int(201, 260))),
+		end: { kind: "parameter" }
+	}),
+	"a local hop inside a member": (s): Chain => {
+		const members = s.draw(int(1, NAMES.length))
+		const member = s.draw(int(0, members - 1))
+		return {
 			line: s.draw(element(LINES)),
 			self: false,
 			home: "retrieval",
-			members: 0,
-			hops: [],
+			members,
+			hops: [
+				{ member, spelling: "absolute" },
+				{ member, spelling: "local" }
+			],
 			end: { kind: "parameter" }
-		})
-	],
-	[
-		"a chain across two members",
-		(s): Chain => {
-			const members = s.draw(int(2, NAMES.length))
-			return {
-				line: s.draw(element(LINES)),
-				self: false,
-				home: s.draw(element<Home>(["retrieval", "self"])),
-				members,
-				hops: alternating(members, s.draw(int(2, 6))),
-				end: { kind: "parameter" }
-			}
 		}
-	],
-	[
-		"a chain past two hundred hops",
-		(s): Chain => ({
+	},
+	"a relative hop inside a member away from the entry": (s): Chain => {
+		const members = s.draw(int(2, NAMES.length))
+		return {
+			line: s.draw(element(LINES)),
+			self: false,
+			home: "self",
+			members,
+			hops: [
+				{ member: 0, spelling: "absolute" },
+				{ member: 1, spelling: "relative" }
+			],
+			end: { kind: "parameter" }
+		}
+	},
+	"the entry's $self as its base": (s): Chain => {
+		const members = s.draw(int(1, NAMES.length))
+		return {
+			line: "3.2",
+			self: true,
+			home: "self",
+			members,
+			hops: [{ member: s.draw(int(0, members - 1)), spelling: "relative" }],
+			end: { kind: "parameter" }
+		}
+	},
+	"a relative reference only the retrieval URI places in the set": (s): Chain => {
+		const members = s.draw(int(1, NAMES.length))
+		return {
+			line: "3.2",
+			self: true,
+			home: "retrieval",
+			members,
+			hops: [{ member: s.draw(int(0, members - 1)), spelling: "relative" }],
+			end: { kind: "parameter" }
+		}
+	},
+	"a missing target in a member": (s): Chain => {
+		const members = s.draw(int(1, NAMES.length))
+		return {
 			line: s.draw(element(LINES)),
 			self: false,
 			home: "retrieval",
-			members: 2,
-			hops: alternating(2, s.draw(int(201, 260))),
-			end: { kind: "parameter" }
-		})
-	],
-	[
-		"a local hop inside a member",
-		(s): Chain => {
-			const members = s.draw(int(1, NAMES.length))
-			const member = s.draw(int(0, members - 1))
-			return {
-				line: s.draw(element(LINES)),
-				self: false,
-				home: "retrieval",
-				members,
-				hops: [
-					{ member, spelling: "absolute" },
-					{ member, spelling: "local" }
-				],
-				end: { kind: "parameter" }
-			}
+			members,
+			hops: alternating(members, s.draw(int(0, 3))),
+			end: { kind: "missing", member: s.draw(int(0, members - 1)), spelling: "absolute" }
 		}
-	],
-	[
-		"a relative hop inside a member away from the entry",
-		(s): Chain => {
-			const members = s.draw(int(2, NAMES.length))
-			return {
-				line: s.draw(element(LINES)),
-				self: false,
-				home: "self",
-				members,
-				hops: [
-					{ member: 0, spelling: "absolute" },
-					{ member: 1, spelling: "relative" }
-				],
-				end: { kind: "parameter" }
-			}
+	},
+	"a relative file outside the set": (s): Chain => {
+		const members = s.draw(int(0, NAMES.length))
+		return {
+			line: s.draw(element(LINES)),
+			self: false,
+			home: "retrieval",
+			members,
+			hops: members === 0 ? [] : alternating(members, s.draw(int(0, 3))),
+			end: { kind: "outside", spelling: "relative" }
 		}
-	],
-	[
-		"the entry's $self as its base",
-		(s): Chain => {
-			const members = s.draw(int(1, NAMES.length))
-			return {
-				line: "3.2",
-				self: true,
-				home: "self",
-				members,
-				hops: [{ member: s.draw(int(0, members - 1)), spelling: "relative" }],
-				end: { kind: "parameter" }
-			}
+	},
+	"an absolute URI outside the set": (s): Chain => {
+		const members = s.draw(int(0, NAMES.length))
+		return {
+			line: s.draw(element(LINES)),
+			self: false,
+			home: "retrieval",
+			members,
+			hops: members === 0 ? [] : alternating(members, s.draw(int(0, 3))),
+			end: { kind: "outside", spelling: "absolute" }
 		}
-	],
-	[
-		"a relative reference only the retrieval URI places in the set",
-		(s): Chain => {
-			const members = s.draw(int(1, NAMES.length))
-			return {
-				line: "3.2",
-				self: true,
-				home: "retrieval",
-				members,
-				hops: [{ member: s.draw(int(0, members - 1)), spelling: "relative" }],
-				end: { kind: "parameter" }
-			}
+	},
+	"a cycle across documents": (s): Chain => {
+		const members = s.draw(int(2, NAMES.length))
+		return {
+			line: s.draw(element(LINES)),
+			self: false,
+			home: "retrieval",
+			members,
+			hops: alternating(members, s.draw(int(2, 6))),
+			end: { kind: "cycle", back: 0, spelling: "absolute" }
 		}
-	],
-	[
-		"a missing target in a member",
-		(s): Chain => {
-			const members = s.draw(int(1, NAMES.length))
-			return {
-				line: s.draw(element(LINES)),
-				self: false,
-				home: "retrieval",
-				members,
-				hops: alternating(members, s.draw(int(0, 3))),
-				end: { kind: "missing", member: s.draw(int(0, members - 1)), spelling: "absolute" }
-			}
-		}
-	],
-	[
-		"a relative file outside the set",
-		(s): Chain => {
-			const members = s.draw(int(0, NAMES.length))
-			return {
-				line: s.draw(element(LINES)),
-				self: false,
-				home: "retrieval",
-				members,
-				hops: members === 0 ? [] : alternating(members, s.draw(int(0, 3))),
-				end: { kind: "outside", spelling: "relative" }
-			}
-		}
-	],
-	[
-		"an absolute URI outside the set",
-		(s): Chain => {
-			const members = s.draw(int(0, NAMES.length))
-			return {
-				line: s.draw(element(LINES)),
-				self: false,
-				home: "retrieval",
-				members,
-				hops: members === 0 ? [] : alternating(members, s.draw(int(0, 3))),
-				end: { kind: "outside", spelling: "absolute" }
-			}
-		}
-	],
-	[
-		"a cycle across documents",
-		(s): Chain => {
-			const members = s.draw(int(2, NAMES.length))
-			return {
-				line: s.draw(element(LINES)),
-				self: false,
-				home: "retrieval",
-				members,
-				hops: alternating(members, s.draw(int(2, 6))),
-				end: { kind: "cycle", back: 0, spelling: "absolute" }
-			}
-		}
-	]
-])
+	}
+})
 
 /** A schema cycle across the set's first two members: each `/S<i>` of one holds `allOf` of two references to the other's next level. */
 export type SchemaCycle = Readonly<{ line: SpecLine; home: Home; levels: number }>
@@ -765,15 +732,12 @@ export const cycleFeatures = (cycle: SchemaCycle): ReadonlyArray<CycleFeature> =
 ]
 
 /** Schema cycles, aimed at each pending situation by one built to reach it. */
-export const aimedCycles: Aimed<SchemaCycle, CycleFeature> = aimed(schemaCycles, [
-	["one level", (s) => ({ ...s.draw(schemaCycles), levels: 1 })],
-	["an even cycle", (s) => ({ ...s.draw(schemaCycles), levels: 2 * s.draw(int(1, 20)) })],
-	["an odd cycle", (s) => ({ ...s.draw(schemaCycles), levels: 2 * s.draw(int(1, 20)) + 1 })],
-	[
-		"a thousand levels or more",
-		(s) => ({ ...s.draw(schemaCycles), levels: s.draw(int(1000, 2500)) })
-	]
-])
+export const aimedCycles: Steered<SchemaCycle, CycleFeature> = steeredAt(schemaCycles, {
+	"one level": (s) => ({ ...s.draw(schemaCycles), levels: 1 }),
+	"an even cycle": (s) => ({ ...s.draw(schemaCycles), levels: 2 * s.draw(int(1, 20)) }),
+	"an odd cycle": (s) => ({ ...s.draw(schemaCycles), levels: 2 * s.draw(int(1, 20)) + 1 }),
+	"a thousand levels or more": (s) => ({ ...s.draw(schemaCycles), levels: s.draw(int(1000, 2500)) })
+})
 
 /** An unreached member's declaration, on a line that has `$id`, and whether the entry declares the same `$id` too. */
 export type Indexed = Readonly<{

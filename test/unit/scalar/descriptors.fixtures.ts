@@ -2,7 +2,6 @@
 
 import { defined, nonEmpty } from "@bjornpagen/testing/assert"
 import {
-	aimed,
 	array,
 	constant,
 	element,
@@ -12,7 +11,8 @@ import {
 	option,
 	subset,
 	uniqueKeys,
-	weighted
+	weighted,
+	steeredAtList
 } from "@bjornpagen/testing/gen"
 import {
 	type Broken,
@@ -230,7 +230,7 @@ const numericTypmodCaseOf =
  * A numeric(p, s) call: a precision and a scale near their bounds or wild, and how many of them it passes; aimed at
  * each wild kind still pending, a precision of that kind.
  */
-export const numericTypmodSpace = aimed<
+export const numericTypmodSpace = steeredAtList<
 	readonly [Drawn<number, never>, Drawn<number, never>, number],
 	NumericTypmodFeature
 >(
@@ -260,7 +260,7 @@ const vectorCaseOf =
  * A vector(n) call: dimensions near their bounds or wild, and wild arguments past them, or none; aimed at each wild
  * kind still pending, dimensions of that kind.
  */
-export const vectorSpace = aimed<
+export const vectorSpace = steeredAtList<
 	readonly [Drawn<number, never>, Option.Option<ReadonlyArray<Wild>>],
 	VectorFeature
 >(
@@ -307,7 +307,7 @@ const rangeWidthCaseOf =
  * A range(endpoint, width) call: an endpoint, a width near each bound or wild, and how many arguments it passes; aimed at
  * each wild kind still pending, a width of that kind.
  */
-export const rangeWidthSpace = aimed<
+export const rangeWidthSpace = steeredAtList<
 	readonly [DescriptorSketch, Drawn<number | bigint, never>, number],
 	RangeWidthFeature
 >(

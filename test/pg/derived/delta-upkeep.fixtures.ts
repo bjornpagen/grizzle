@@ -5,7 +5,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { aimed, array, element, type Gen, int } from "@bjornpagen/testing/gen"
+import { array, element, type Gen, int, steeredAt } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, type Scope } from "effect"
 import { isCanonicalName } from "#compiler/analysis/derived/canonical.ts"
@@ -256,156 +256,138 @@ const rowAt = (into: Holder, stage: number, k: number, at: number): Row => ({
  * The aims of the case space: for each situation of a lost fact, a case constructed to reach it, the rest of it drawn,
  * so the stored relations around it are as any case's.
  */
-const deltaAims: ReadonlyArray<readonly [DeltaFeature, Gen<DeltaCase>]> = [
-	[
-		"a Pairs fact its monotone form loses",
-		(s) => {
-			const c = caseGen(s)
-			const stage = s.draw(int(1, 2))
-			const first = s.draw(element(["Visit", "Suspension"] as const))
-			const second = s.draw(element(["Presented", "End"] as const))
-			return {
-				...c,
-				rules: [
-					{
-						first,
-						second,
-						join: s.draw(element(["sitting", "later"] as const)),
-						strict: s.draw(int(0, 1)) === 1
-					}
-				],
-				transactions: [
-					{
-						kind: "writer",
-						writes: [
-							{ kind: "insert", row: rowAt(first, stage, 0, 0) },
-							{ kind: "insert", row: rowAt(second, stage, 1, 1) }
-						]
-					},
-					{ kind: c.open ? "writer" : "data step", writes: [{ kind: "delete", pick: 0 }] }
-				]
-			}
+const deltaAims = {
+	"a Pairs fact its monotone form loses": (s) => {
+		const c = caseGen(s)
+		const stage = s.draw(int(1, 2))
+		const first = s.draw(element(["Visit", "Suspension"] as const))
+		const second = s.draw(element(["Presented", "End"] as const))
+		return {
+			...c,
+			rules: [
+				{
+					first,
+					second,
+					join: s.draw(element(["sitting", "later"] as const)),
+					strict: s.draw(int(0, 1)) === 1
+				}
+			],
+			transactions: [
+				{
+					kind: "writer",
+					writes: [
+						{ kind: "insert", row: rowAt(first, stage, 0, 0) },
+						{ kind: "insert", row: rowAt(second, stage, 1, 1) }
+					]
+				},
+				{ kind: c.open ? "writer" : "data step", writes: [{ kind: "delete", pick: 0 }] }
+			]
 		}
-	],
-	[
-		"a fact two rules derive lost one derivation",
-		(s) => {
-			const c = caseGen(s)
-			const [one, two] = [s.draw(element(["Visit", "Presented"] as const)), "Suspension" as const]
-			const stage = s.draw(int(1, 2))
-			const k = s.draw(int(0, 2))
-			const at = s.draw(int(0, 3))
-			return {
-				...c,
-				standing: [
-					{ holder: one, unless: [], tag: 0 },
-					{ holder: two, unless: [], tag: 0 }
-				],
-				transactions: [
-					{
-						kind: "writer",
-						writes: [
-							{ kind: "insert", row: rowAt(one, stage, k, at) },
-							{ kind: "insert", row: rowAt(two, stage, k, at) }
-						]
-					},
-					{ kind: c.open ? "writer" : "data step", writes: [{ kind: "delete", pick: 0 }] }
-				]
-			}
+	},
+	"a fact two rules derive lost one derivation": (s) => {
+		const c = caseGen(s)
+		const [one, two] = [s.draw(element(["Visit", "Presented"] as const)), "Suspension" as const]
+		const stage = s.draw(int(1, 2))
+		const k = s.draw(int(0, 2))
+		const at = s.draw(int(0, 3))
+		return {
+			...c,
+			standing: [
+				{ holder: one, unless: [], tag: 0 },
+				{ holder: two, unless: [], tag: 0 }
+			],
+			transactions: [
+				{
+					kind: "writer",
+					writes: [
+						{ kind: "insert", row: rowAt(one, stage, k, at) },
+						{ kind: "insert", row: rowAt(two, stage, k, at) }
+					]
+				},
+				{ kind: c.open ? "writer" : "data step", writes: [{ kind: "delete", pick: 0 }] }
+			]
 		}
-	],
-	[
-		"a fact withdrawn by a negated row's insert",
-		(s) => {
-			const c = caseGen(s)
-			const stage = s.draw(int(1, 2))
-			const k = s.draw(int(0, 2))
-			return {
-				...c,
-				standing: [{ holder: "Visit", unless: [{ holder: "End", at: "sitting" }], tag: 0 }],
-				transactions: [
-					{
-						kind: "writer",
-						writes: [{ kind: "insert", row: rowAt("Visit", stage, k, s.draw(int(0, 3))) }]
-					},
-					{
-						kind: "writer",
-						writes: [{ kind: "insert", row: rowAt("End", stage, k, s.draw(int(0, 3))) }]
-					}
-				]
-			}
+	},
+	"a fact withdrawn by a negated row's insert": (s) => {
+		const c = caseGen(s)
+		const stage = s.draw(int(1, 2))
+		const k = s.draw(int(0, 2))
+		return {
+			...c,
+			standing: [{ holder: "Visit", unless: [{ holder: "End", at: "sitting" }], tag: 0 }],
+			transactions: [
+				{
+					kind: "writer",
+					writes: [{ kind: "insert", row: rowAt("Visit", stage, k, s.draw(int(0, 3))) }]
+				},
+				{
+					kind: "writer",
+					writes: [{ kind: "insert", row: rowAt("End", stage, k, s.draw(int(0, 3))) }]
+				}
+			]
 		}
-	],
-	[
-		"a fact gained by a negated row's removal",
-		(s) => {
-			const c = caseGen(s)
-			const stage = s.draw(int(1, 2))
-			const k = s.draw(int(0, 2))
-			return {
-				...c,
-				standing: [{ holder: "Visit", unless: [{ holder: "Suspension", at: "session" }], tag: 0 }],
-				transactions: [
-					{
-						kind: "writer",
-						writes: [
-							{ kind: "insert", row: rowAt("Suspension", stage, k, s.draw(int(0, 3))) },
-							{ kind: "insert", row: rowAt("Visit", stage, k, s.draw(int(0, 3))) }
-						]
-					},
-					{ kind: c.open ? "writer" : "data step", writes: [{ kind: "delete", pick: 0 }] }
-				]
-			}
+	},
+	"a fact gained by a negated row's removal": (s) => {
+		const c = caseGen(s)
+		const stage = s.draw(int(1, 2))
+		const k = s.draw(int(0, 2))
+		return {
+			...c,
+			standing: [{ holder: "Visit", unless: [{ holder: "Suspension", at: "session" }], tag: 0 }],
+			transactions: [
+				{
+					kind: "writer",
+					writes: [
+						{ kind: "insert", row: rowAt("Suspension", stage, k, s.draw(int(0, 3))) },
+						{ kind: "insert", row: rowAt("Visit", stage, k, s.draw(int(0, 3))) }
+					]
+				},
+				{ kind: c.open ? "writer" : "data step", writes: [{ kind: "delete", pick: 0 }] }
+			]
 		}
-	],
-	[
-		"a Pairs fact withdrawn by a negated row's insert",
-		(s) => {
-			const c = caseGen(s)
-			const stage = s.draw(int(1, 2))
-			const k = s.draw(int(0, 2))
-			const first = s.draw(element(["Visit", "Suspension"] as const))
-			const second = first === "Visit" ? ("Suspension" as const) : ("Visit" as const)
-			return {
-				...c,
-				rules: [{ first, second, join: "unless", strict: s.draw(int(0, 1)) === 1 }],
-				transactions: [
-					{
-						kind: "writer",
-						writes: [{ kind: "insert", row: rowAt(first, stage, k, s.draw(int(0, 3))) }]
-					},
-					{
-						kind: "writer",
-						writes: [{ kind: "insert", row: rowAt(second, stage, k, s.draw(int(0, 3))) }]
-					}
-				]
-			}
+	},
+	"a Pairs fact withdrawn by a negated row's insert": (s) => {
+		const c = caseGen(s)
+		const stage = s.draw(int(1, 2))
+		const k = s.draw(int(0, 2))
+		const first = s.draw(element(["Visit", "Suspension"] as const))
+		const second = first === "Visit" ? ("Suspension" as const) : ("Visit" as const)
+		return {
+			...c,
+			rules: [{ first, second, join: "unless", strict: s.draw(int(0, 1)) === 1 }],
+			transactions: [
+				{
+					kind: "writer",
+					writes: [{ kind: "insert", row: rowAt(first, stage, k, s.draw(int(0, 3))) }]
+				},
+				{
+					kind: "writer",
+					writes: [{ kind: "insert", row: rowAt(second, stage, k, s.draw(int(0, 3))) }]
+				}
+			]
 		}
-	],
-	[
-		"a writer updated an open holder's row",
-		(s) => {
-			const c = caseGen(s)
-			const row = rowAt(
-				s.draw(element(holderNames)),
-				s.draw(int(1, 2)),
-				s.draw(int(0, 2)),
-				s.draw(int(0, 3))
-			)
-			return {
-				...c,
-				open: true,
-				transactions: [
-					{ kind: "writer", writes: [{ kind: "insert", row }] },
-					{ kind: "writer", writes: [{ kind: "update", pick: 0, to: s.draw(int(0, 3)) }] },
-					...c.transactions
-				]
-			}
+	},
+	"a writer updated an open holder's row": (s) => {
+		const c = caseGen(s)
+		const row = rowAt(
+			s.draw(element(holderNames)),
+			s.draw(int(1, 2)),
+			s.draw(int(0, 2)),
+			s.draw(int(0, 3))
+		)
+		return {
+			...c,
+			open: true,
+			transactions: [
+				{ kind: "writer", writes: [{ kind: "insert", row }] },
+				{ kind: "writer", writes: [{ kind: "update", pick: 0, to: s.draw(int(0, 3)) }] },
+				...c.transactions
+			]
 		}
-	]
-]
+	}
+} satisfies { readonly [S in DeltaFeature]?: Gen<DeltaCase> }
 
-export const deltaCaseGen = aimed(caseGen, deltaAims)
+export const deltaCaseGen = steeredAt(caseGen, deltaAims)
 
 /** What a case reached: each join of a stored definition's rule, a level above, two sittings in one transaction, a
  * data step's delete of a stored relation's holder's row, an open holder's update and delete by a writer, each way a

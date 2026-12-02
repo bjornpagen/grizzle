@@ -41,7 +41,6 @@ import {
 	closedSchema,
 	columnType,
 	type ConstantFeature,
-	constantSituations,
 	deliverers,
 	featureOf,
 	guaranteed,
@@ -270,20 +269,13 @@ export const theJoinOfTwoTextsIsTheLeastTypeGrizzleCanStateThatHoldsBoth = prope
  * field's type.
  *
  * @limitKind derived
- * @owner test/unit/check/refinement.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 25, a quarter of 100, its suite's count before it was a property
- *   (test/unit/check/refinement.test.ts at 4ca3036a); steered, one case per situation: each steered case reaches the
- *   situation its turn aims at by construction (refinement.fixtures.ts closedCaseSpace, a row of a refined kind, of a
- *   plain kind, or none), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
- *   features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ *   (test/unit/check/refinement.test.ts at 4ca3036a)
  */
 export const refinedConstantsListExactlyTheClosedPayloadCellsOfATypeWhoseDomainCarriesACHECKEachAtItsFieldsType =
 	property.explore(closedCaseSpace, {
 		needs: {},
-		budget: { floor: 25, steered: constantSituations.length },
-		situations: constantSituations satisfies ReadonlyArray<Reached<ConstantFeature>>,
+		budget: { floor: 25 },
 		check: (_, k: Case<ConstantFeature>) => (c) =>
 			Effect.sync(() => {
 				const checked = checking(closedSchema(c))

@@ -30,7 +30,6 @@
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
-import type { Reached } from "@bjornpagen/testing/features"
 
 import { type Case as CaseOf, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
@@ -59,7 +58,6 @@ import {
 	outOfLocks,
 	type LockPlace,
 	lockPlaceOf,
-	places,
 	reasonAt,
 	refusingAlongside,
 	refusingTransaction,
@@ -77,10 +75,9 @@ import { tappedSession } from "#test/support/wire-tap.ts"
 /** A migration that runs out of the server's lock table is refused by name at its place, with the server's report and lock-table settings, and commits nothing. */
 export const lockTable = property.explore(lockSpace, {
 	needs: { caseSubstrate: Substrate.fresh(baseSubstrate) },
-	situations: places satisfies ReadonlyArray<Reached<LockPlace>>,
 	/** Every place is aimed at by a case refusing the first statement at it (lock-table.fixtures.ts lockSpace), so its
 	 * steered phase is one case per place, derived. */
-	budget: { floor: 3, steered: places.length },
+	budget: { floor: 3 },
 	check:
 		({ caseSubstrate }, c: CaseOf<LockPlace>) =>
 		(x) =>
@@ -232,12 +229,7 @@ export const lockTable = property.explore(lockSpace, {
  */
 export const lockTablePreflight = property.explore(preflightSpace, {
 	needs: { caseSubstrate: Substrate.fresh(baseSubstrate) },
-	situations: Arr.map(preflightSpace.aims, ([place]) => place) satisfies ReadonlyArray<
-		Reached<PreflightPlace>
-	>,
-	/** Every place is aimed at by a case sized at it (lock-table.fixtures.ts preflightSpace), so its steered phase is
-	 * one case per place, derived. */
-	budget: { floor: 2, steered: preflightSpace.aims.length },
+	budget: { floor: 2 },
 	check:
 		({ caseSubstrate }, c: CaseOf<PreflightPlace>) =>
 		(x) =>

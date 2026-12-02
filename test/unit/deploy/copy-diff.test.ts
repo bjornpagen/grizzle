@@ -13,13 +13,11 @@
  * second version installs from nothing, on the catalog model of PostgreSQL (test/support/migrate/interpret.ts).
  */
 
-import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
 	type CopyFeature,
 	copyCases,
-	copySituations,
 	judge,
 	notesOf
 } from "#test/unit/deploy/copy-diff.fixtures.ts"
@@ -28,8 +26,7 @@ import {
 export const oneChangeToAnAxissCopiesOrAMembersGeneratedFieldTouchesOnlyItAndWhatReadsIt =
 	property.explore(copyCases, {
 		needs: {},
-		budget: { floor: 50, steered: copySituations.length },
-		situations: copySituations satisfies ReadonlyArray<Reached<CopyFeature>>,
+		budget: { floor: 50 },
 		check: (_, c: Case<CopyFeature>) => (copyCase) =>
 			Effect.sync(() => {
 				c.noteAll(notesOf(copyCase))

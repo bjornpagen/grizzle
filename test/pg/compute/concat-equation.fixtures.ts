@@ -169,30 +169,27 @@ const stated = (texts: Arr.NonEmptyReadonlyArray<string>, side: "left" | "right"
  * holding over a and b, its columns of no bound, and over a, b and a against aaa, of its lengths and not its middle;
  * a NULL part, é, and an empty part; three parts of no bound bracketed to the left, a concatenation nested in a side.
  */
-export const equationCases = aimed(loweredEquationGen, [
-	["two parts", constant(stated(["a", "b"], "left"))],
-	["three parts", constant(stated(["a", "b", "c"], "left"))],
-	["four parts", constant(stated(["a", "b", "c", "d"], "left"))],
-	["five parts", constant(stated(["a", "b", "c", "d", "e"], "left"))],
-	["a concatenation nested two deep", constant(stated(["a", "b", "c", "d"], "left"))],
-	["a concatenation nested in a second operand", constant(stated(["a", "b", "c"], "right"))],
-	["the equation holds", constant(stated(["a", "b"], "left"))],
-	[
-		"the lengths hold and a middle part differs",
-		constant(statedOver(["a", "b", "a"], "left", "aaa"))
-	],
-	["a NULL operand", constant(statedOver([null, "b"], "left", "b"))],
-	["a part of multibyte characters", constant(stated(["é", "b"], "left"))],
-	["an empty part", constant(stated(["", "b"], "left"))],
-	[
-		"a concatenation nested in a side over a column of no bound",
-		constant(stated(["a", "b", "c"], "left"))
-	],
-	[
-		"the equation holds over a part of no bound and a whole of some bytes",
-		constant(stated(["a", "b"], "left"))
-	]
-])
+export const equationCases = aimed(loweredEquationGen, {
+	"two parts": constant(stated(["a", "b"], "left")),
+	"three parts": constant(stated(["a", "b", "c"], "left")),
+	"four parts": constant(stated(["a", "b", "c", "d"], "left")),
+	"five parts": constant(stated(["a", "b", "c", "d", "e"], "left")),
+	"a concatenation nested two deep": constant(stated(["a", "b", "c", "d"], "left")),
+	"a concatenation nested in a second operand": constant(stated(["a", "b", "c"], "right")),
+	"the equation holds": constant(stated(["a", "b"], "left")),
+	"the lengths hold and a middle part differs": constant(
+		statedOver(["a", "b", "a"], "left", "aaa")
+	),
+	"a NULL operand": constant(statedOver([null, "b"], "left", "b")),
+	"a part of multibyte characters": constant(stated(["é", "b"], "left")),
+	"an empty part": constant(stated(["", "b"], "left")),
+	"a concatenation nested in a side over a column of no bound": constant(
+		stated(["a", "b", "c"], "left")
+	),
+	"the equation holds over a part of no bound and a whole of some bytes": constant(
+		stated(["a", "b"], "left")
+	)
+})
 
 /**
  * One case on PostgreSQL, over its transaction's session `db`: the equation lowered at both sites, a query's and a
@@ -508,23 +505,19 @@ const besideReference =
  * form is no split of it, or with an inline one so, which the judge or the CHECK refuses; and a drawn package beside a
  * reference of a, b, a and the empty trail against aaa, its lengths and not its middle, or one of é.
  */
-export const writtenGen = aimed(drawnWritten, [
-	["accepted", constant({ references: [splitReference(["a", "b", "", ""])], inline: [] })],
-	["refused by a split over the join", besideReference(referenceOf(["a", "b", "", ""], "zz"))],
-	[
-		"refused by Inline split",
-		(s) => {
-			const drawn = s.draw(drawnWritten)
-			return { ...drawn, inline: [...drawn.inline, referenceOf(["a", "b", "", ""], "zz")] }
-		}
-	],
-	[
-		"the lengths hold and a middle part differs",
-		besideReference(referenceOf(["a", "b", "a", ""], "aaa"))
-	],
-	["a part of multibyte characters", besideReference(splitReference(["é", "b", "", ""]))],
-	["an empty part", besideReference(splitReference(["a", "", "b", ""]))]
-])
+export const writtenGen = aimed(drawnWritten, {
+	accepted: constant({ references: [splitReference(["a", "b", "", ""])], inline: [] }),
+	"refused by a split over the join": besideReference(referenceOf(["a", "b", "", ""], "zz")),
+	"refused by Inline split": (s) => {
+		const drawn = s.draw(drawnWritten)
+		return { ...drawn, inline: [...drawn.inline, referenceOf(["a", "b", "", ""], "zz")] }
+	},
+	"the lengths hold and a middle part differs": besideReference(
+		referenceOf(["a", "b", "a", ""], "aaa")
+	),
+	"a part of multibyte characters": besideReference(splitReference(["é", "b", "", ""])),
+	"an empty part": besideReference(splitReference(["a", "", "b", ""]))
+})
 
 export type SplitFeature =
 	| "accepted"

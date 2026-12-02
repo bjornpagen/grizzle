@@ -81,11 +81,11 @@ const nonReproduction = (population: Population) => {
 	const mutant = mutants[population.id]
 	const lowering = mutantLowering(mutant)
 	return oracleProperty(
-		aimed<QueryCase, NonReproductionFeature>(population.gen, [
-			["mutant rewrote", counterexampleOf[population.id]],
-			["mutant killed", counterexampleOf[population.id]],
-			["R17.placement", owedDistinctGen]
-		]),
+		aimed<QueryCase, NonReproductionFeature>(population.gen, {
+			"mutant rewrote": counterexampleOf[population.id],
+			"mutant killed": counterexampleOf[population.id],
+			"R17.placement": owedDistinctGen
+		}),
 		{
 			situations: counterSituations,
 			perturb: "planner",

@@ -2,7 +2,7 @@
 
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
-import { aimed, element, type Gen, int } from "@bjornpagen/testing/gen"
+import { element, type Gen, int, steeredAtList } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Layer, Option, Record as Rec } from "effect"
 import { readLedger } from "#adapter/migrate/apply.ts"
 import type { FolderTexts } from "#adapter/migrate/input.ts"
@@ -191,12 +191,15 @@ const extended = nonEmptyList(
  * a history of each family, one of a family of more than one level that adds its extension or drops it, and one that
  * drafts its first version again.
  */
-export const historySpace = aimed<History, FixtureFeature>(historyFrom(families), [
+export const historyAims: ReadonlyArray<readonly [FixtureFeature, Gen<History>]> = [
 	...Arr.map(families, (f) => [f.label, historyFrom([f])] as const),
 	["an extension added", historyAt(extended, [0, 1])],
 	["an extension dropped", historyAt(extended, [1, 0])],
 	["a version drafted again", historyAt(families, [0, 0])]
-])
+]
+
+/** The histories' space, steered at each of historyAims while its situation is pending. */
+export const historySpace = steeredAtList(historyFrom(families), historyAims)
 
 /**
  * Each version of `history` under `name` as `grizzle generate` drafts and serves it (install-migrate.ts

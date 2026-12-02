@@ -1,7 +1,7 @@
 /** What the properties of generated.test.ts read: its spaces, models and helpers. */
 
 import { type Reached } from "@bjornpagen/testing/features"
-import { aimed, type Gen } from "@bjornpagen/testing/gen"
+import { type Gen, steeredAtList } from "@bjornpagen/testing/gen"
 import {
 	type Case,
 	type Kept,
@@ -158,7 +158,7 @@ export const exploreSteered = (spec: {
 	readonly kills: ReadonlyArray<Kill>
 }): Property =>
 	property.explore(
-		aimed(
+		steeredAtList(
 			sketchGen,
 			Arr.map(
 				spec.aims,

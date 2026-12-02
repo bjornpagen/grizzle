@@ -10,7 +10,7 @@ import {
 	int,
 	map,
 	oneOf,
-	unicodeScalar
+	unicodeScalar, steeredAt
 } from "@bjornpagen/testing/gen"
 import { type Need, NeedFailed } from "@bjornpagen/testing/property"
 import { Array as Arr, Cause, Effect, FileSystem, Order, String as Str } from "effect"
@@ -321,28 +321,22 @@ const plantGen: Gen<Plant> = oneOf<Plant>([
  * is pending, the file's programs in its order, its second role's last: every program edited reaches both roles, and
  * the last one alone the second role alone.
  */
-const aims: Arr.NonEmptyReadonlyArray<readonly [Situation, Gen<Plant>]> = [
-	["a program edited", editedGen(someGen)],
-	["programs of both roles edited", editedGen(constant({ kind: "every" }))],
-	["a program of the second role edited alone", editedGen(constant({ kind: "last" }))],
-	["the file missing", missingGen],
-	["a stray file", strayGen],
-	["a character inserted", characterGen(constant("insert" as const))],
-	["a character replaced", characterGen(constant("replace" as const))],
-	["a character deleted", characterGen(constant("delete" as const))],
-	["a member dropped", droppedGen],
-	["another layout", layoutGen],
-	["the module edited", moduleGen(constant("module" as const), constant("edited" as const))],
-	["the module missing", moduleGen(constant("module" as const), constant("missing" as const))],
-	[
-		"the declaration edited",
-		moduleGen(constant("declaration" as const), constant("edited" as const))
-	],
-	[
-		"the declaration missing",
-		moduleGen(constant("declaration" as const), constant("missing" as const))
-	]
-]
+const aims = {
+	"a program edited": editedGen(someGen),
+	"programs of both roles edited": editedGen(constant({ kind: "every" })),
+	"a program of the second role edited alone": editedGen(constant({ kind: "last" })),
+	"the file missing": missingGen,
+	"a stray file": strayGen,
+	"a character inserted": characterGen(constant("insert" as const)),
+	"a character replaced": characterGen(constant("replace" as const)),
+	"a character deleted": characterGen(constant("delete" as const)),
+	"a member dropped": droppedGen,
+	"another layout": layoutGen,
+	"the module edited": moduleGen(constant("module" as const), constant("edited" as const)),
+	"the module missing": moduleGen(constant("module" as const), constant("missing" as const)),
+	"the declaration edited": moduleGen(constant("declaration" as const), constant("edited" as const)),
+	"the declaration missing": moduleGen(constant("declaration" as const), constant("missing" as const))
+}
 
 /** The situations a case must reach, each one an aim reaches. */
 export const servedSituations = Arr.map(aims, ([situation]) => situation)
@@ -351,7 +345,7 @@ export const servedSituations = Arr.map(aims, ([situation]) => situation)
  * The plants a case runs: every plant, or, for a witness while a situation is pending, the arm of the plant generator
  * that reaches it.
  */
-export const plantSpace = aimed(plantGen, aims)
+export const plantSpace = steeredAt(plantGen, aims)
 
 /** The finding a plant makes: its kind, the served file it names, and what its problem must say. */
 interface Expected {

@@ -100,7 +100,6 @@ import {
 	spelledSpace,
 	type StampFeature,
 	stampingSpace,
-	stampSituations,
 	statusOf,
 	stemUnderPrefix,
 	valueOf
@@ -230,7 +229,6 @@ export const theCommandLineGeneratedPrintsTheUsageForHelpOrHAnywhereAndForNoArgu
 export const folderTimestampsGeneratedAreTheUTCSecondAsFourteenDigitsReadBackAsTheSecondTheyNameAndANewFoldersIsTheSecondAfterItsChainsLastFolders =
 	property.explore(stampingSpace, {
 		needs: {},
-		situations: stampSituations satisfies ReadonlyArray<Reached<StampFeature>>,
 		check: (_, c: Case<StampFeature>) => (s) =>
 			Effect.sync(() => {
 				if (s.at.month === 2 && s.at.day === 29) {
@@ -262,7 +260,7 @@ export const folderTimestampsGeneratedAreTheUTCSecondAsFourteenDigitsReadBackAsT
 			kind: "second-implementation",
 			name: "day arithmetic of the Gregorian calendar, and the documented rule: one second past the chain's last folder's, the epoch for none"
 		},
-		budget: { floor: 100, steered: stampSituations.length },
+		budget: { floor: 100 },
 		kept: [],
 		kills: [
 			{
@@ -448,21 +446,6 @@ export const theConfigurationFileGeneratedResolvesToExactlyItsSchemasLoginsAndMi
 		]
 	})
 
-/** The situations the loading property must reach: each loading, each import failure, each default export. */
-const loadingSituations: Arr.NonEmptyReadonlyArray<LoadingFeature> = [
-	"no file named",
-	"a file that does not exist",
-	"a file whose import fails",
-	"a file that loads",
-	"a throw",
-	"a syntax error",
-	"a missing import",
-	"a rejected await",
-	"no default export",
-	"a default built by defineConfig",
-	"a default defineConfig did not build"
-]
-
 /**
  * The bin's configuration file is named by the command line, loaded and checked before any command runs: every way
  * loading fails is refused, writing nothing. A refusal at stage config states its own fix, and no fix of the stage
@@ -475,7 +458,6 @@ const loadingSituations: Arr.NonEmptyReadonlyArray<LoadingFeature> = [
 export const theBinsConfigurationFileIsNamedByTheCommandLineLoadedAndCheckedBeforeAnyCommandRunsEveryWayLoadingFailsIsRefusedWritingNothing =
 	property.explore(loadingSpace, {
 		needs: { checkout: Checkout.dir },
-		situations: loadingSituations satisfies ReadonlyArray<Reached<LoadingFeature>>,
 		check: (_, c: Case<LoadingFeature>) => (loading) =>
 			Effect.gen(function* () {
 				c.noteAll(loadingNotes(loading))
@@ -512,7 +494,7 @@ export const theBinsConfigurationFileIsNamedByTheCommandLineLoadedAndCheckedBefo
 			kind: "specification",
 			name: "the exit statuses run.ts documents: 1 for a refusal, 2 for a usage error; and a refusal writes nothing"
 		},
-		budget: { floor: 2, steered: loadingSituations.length },
+		budget: { floor: 2 },
 		kept: [],
 		kills: [
 			{

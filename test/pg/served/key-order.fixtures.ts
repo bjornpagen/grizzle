@@ -221,22 +221,22 @@ const apartFrom = (apart: Partial<KeyOrders>): Gen<KeyOrders> =>
  * A drawn case, aimed at each situation by a case constructed to reach it: Single's heading written backward; mix's
  * argument list; mix's call's arguments; every record in its names' order; and two or three seeds.
  */
-export const caseGen = aimed<KeyOrderCase, KeyOrderFeature>(caseOf(ordersGen, int(1, 3)), [
-	[
-		"a heading written out of its names' order",
-		caseOf(apartFrom({ single: Arr.reverse(singleNames) }), int(1, 3))
-	],
-	[
-		"an argument list written out of its names' order",
-		caseOf(apartFrom({ mixArgs: Arr.reverse(mixNames) }), int(1, 3))
-	],
-	[
-		"a call's arguments written out of their names' order",
-		caseOf(apartFrom({ mixCall: Arr.reverse(mixNames) }), int(1, 3))
-	],
-	["every record written in its names' order", caseOf(constant(sortedOrders), int(1, 3))],
-	["several seeds", caseOf(ordersGen, int(2, 3))]
-])
+export const caseGen = aimed<KeyOrderCase, KeyOrderFeature>(caseOf(ordersGen, int(1, 3)), {
+	"a heading written out of its names' order": caseOf(
+		apartFrom({ single: Arr.reverse(singleNames) }),
+		int(1, 3)
+	),
+	"an argument list written out of its names' order": caseOf(
+		apartFrom({ mixArgs: Arr.reverse(mixNames) }),
+		int(1, 3)
+	),
+	"a call's arguments written out of their names' order": caseOf(
+		apartFrom({ mixCall: Arr.reverse(mixNames) }),
+		int(1, 3)
+	),
+	"every record written in its names' order": caseOf(constant(sortedOrders), int(1, 3)),
+	"several seeds": caseOf(ordersGen, int(2, 3))
+})
 
 /** A case's facts, as the installation loads them. */
 export const factsOf = (c: KeyOrderCase) => ({

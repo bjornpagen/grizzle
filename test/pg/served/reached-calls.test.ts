@@ -26,7 +26,6 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
-import type { Reached } from "@bjornpagen/testing/features"
 import { aimed } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Result } from "effect"
@@ -49,17 +48,6 @@ import { installGenerated, loadMigrated } from "#test/support/install-migrate.ts
 import { openServedDbOf, servedGenerated } from "#test/support/served-db.ts"
 import { baseSubstrate, Substrate } from "#test/support/substrate/substrate.ts"
 
-const features = [
-	"a call in a program's own Description, granted",
-	"a call in a live derived relation's definition, granted",
-	"a call in a stored derived relation's definition, granted",
-	"a call two derived relations down, granted",
-	"a call in a query entry's definition, granted",
-	"a call only another role's programs reach, withheld",
-	"a role reading only a live derived relation over its call, run as the role",
-	"a writer of a holder reading a stored relation through its definition, run as the role"
-] as const satisfies ReadonlyArray<Reached<ReachedFeature>>
-
 /**
  * A role may execute exactly the declared functions its programs reach, through every definition they read, and runs
  * each of them.
@@ -67,23 +55,12 @@ const features = [
  * Its budget:
  *
  * @limitKind derived
- * @owner test/pg/served/reached-calls.test.ts, this property's search
- * @unit cases: the rotating stream's runs, and the steered phase's most
- * @scope one search of this property in one run, on any run seed: its kept case, its floor, its steered phase and its
- *   rotating stream
- * @derivation runs 8, the rotating stream's exploration as it stood, which no claim reads; steered, one case per
- *   situation: each steered case reaches the situation its turn aims at by construction (reached-calls.fixtures.ts
- *   aims, an aim for every situation), and the runner's turns aim a window's cases at distinct pending situations (the
- *   toolchain's features.ts Turns), so none is pending after as many steered cases as there are situations. Each
- *   kill's witness is a situation's case: a call in a live, a stored or a nested derived relation's definition, refused
- *   its function where grants follow a program's own calls alone; and a call in a query entry's definition, refused
- *   entryFn where grants follow no entry
+ * @derivation runs 8, the rotating stream's exploration as it stood, which no claim reads
  */
 export const aRoleMayExecuteExactlyTheDeclaredFunctionsItsProgramsReachThroughEveryDefinitionTheyReadAndRunsEachOfThem =
 	property.explore(aimed(caseGen, aims), {
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
-		situations: features,
-		budget: { floor: 2, steered: features.length },
+		budget: { floor: 2 },
 		check:
 			({ substrate }, notes: Case<ReachedFeature>) =>
 			(c) =>

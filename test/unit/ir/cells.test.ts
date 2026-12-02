@@ -27,7 +27,6 @@ import {
 	bijection,
 	box,
 	type Declaration,
-	declarationSituations,
 	dense,
 	type Dependent,
 	type Edited,
@@ -43,7 +42,6 @@ import {
 	owners,
 	patterns,
 	type Payload,
-	payloadSituations,
 	payloadSpaces,
 	type Relation,
 	roundTrip,
@@ -53,7 +51,6 @@ import {
 	small,
 	spaces,
 	type Stated,
-	statedSituations,
 	statements,
 	theorem
 } from "#test/unit/ir/cells.fixtures.ts"
@@ -211,20 +208,13 @@ export const aRelationsArraysDecodeBackToExactlyItsTuplesInLiteralsOfORowsThatRe
  * key.
  *
  * @limitKind derived
- * @owner test/unit/ir/cells.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 100, a quarter of 400, what its suite stated before it became a property
- *   (test/unit/ir/cells.test.ts:732 at 8cad5bce); steered, one case per situation: each steered case reaches the
- *   situation its turn aims at by construction (cells.fixtures.ts statements), and the runner's turns aim a window's
- *   cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many
- *   steered cases as there are situations
+ *   (test/unit/ir/cells.test.ts:732 at 8cad5bce)
  */
 export const aRelationsStringOfCellsIsTheSameForItsRowsInAnyOrderAndRepeatedAndRefusesTwoPayloadsAtOneKey =
 	property.explore(statements, {
 		needs: {},
-		budget: { floor: 100, steered: statedSituations.length },
-		situations: statedSituations,
+		budget: { floor: 100 },
 		check: (_, c: Case<Stated>) => (value) => setOfRows(value, c),
 		oracle: {
 			kind: "universal",
@@ -245,20 +235,13 @@ export const aRelationsStringOfCellsIsTheSameForItsRowsInAnyOrderAndRepeatedAndR
  * A constant states its payload space's points exactly, past 2^53, and 1 for a space of no point.
  *
  * @limitKind derived
- * @owner test/unit/ir/cells.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 75, a quarter of 300, what its suite stated before it became a property
- *   (test/unit/ir/cells.test.ts:790 at 8cad5bce); steered, one case per situation: each steered case reaches the
- *   situation its turn aims at by construction (cells.fixtures.ts payloadSpaces), and the runner's turns aim a window's
- *   cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many
- *   steered cases as there are situations
+ *   (test/unit/ir/cells.test.ts:790 at 8cad5bce)
  */
 export const aConstantStatesItsPayloadSpacesPointsExactlyPast253AndOneForASpaceOfNone =
 	property.explore(payloadSpaces, {
 		needs: {},
-		budget: { floor: 75, steered: payloadSituations.length },
-		situations: payloadSituations,
+		budget: { floor: 75 },
 		check: (_, c: Case<Payload>) => (value) => exact(value, c),
 		oracle: {
 			kind: "specification",
@@ -309,20 +292,13 @@ export const aRostersCodesLeaveAHoleForEachRemovedHandleNeverReusedUnderEveryHol
  * ordered roster's reorder; an unordered roster's declaration holds its codes in any order.
  *
  * @limitKind derived
- * @owner test/unit/ir/cells.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 100, a quarter of 400, what its suite stated before it became a property
- *   (test/unit/ir/cells.test.ts:1111 at 8cad5bce); steered, one case per situation: each steered case reaches the
- *   situation its turn aims at by construction (cells.fixtures.ts historySpace), and the runner's turns aim a window's
- *   cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many
- *   steered cases as there are situations
+ *   (test/unit/ir/cells.test.ts:1111 at 8cad5bce)
  */
 export const aRostersCodesKeepEachHandlesCodeThroughRenamesAppendNewHandlesPastEveryCodeMintedAndRefuseAnOrderedRostersReorder =
 	property.explore(historySpace, {
 		needs: {},
-		budget: { floor: 100, steered: declarationSituations.length },
-		situations: declarationSituations,
+		budget: { floor: 100 },
 		check: (_, c: Case<Declaration>) => (value) => histories(value, c),
 		oracle: {
 			kind: "specification",

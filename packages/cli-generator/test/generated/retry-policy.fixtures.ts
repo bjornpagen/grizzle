@@ -1,6 +1,5 @@
 import { jsonText } from "@bjornpagen/grizzle-text/utf8"
 import {
-	aimed,
 	array,
 	boolean,
 	constant,
@@ -8,7 +7,8 @@ import {
 	type Gen,
 	map,
 	option,
-	weighted
+	weighted,
+	steeredAt
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Duration, Effect, FileSystem, Option, Path, Record as Rec } from "effect"
 import {
@@ -825,7 +825,20 @@ export const retryFixture = workerFixture(
  */
 const unsteered: Gen<Case> = (source) => source.draw(caseFor(source.draw(FOCUS)))
 
-export const cases = aimed(
-	unsteered,
-	Arr.map(FEATURES, (feature) => [feature, caseFor(Option.some(feature))] as const)
-)
+export const cases = steeredAt(unsteered, {
+	"a retried status retried": caseFor(Option.some("a retried status retried")),
+	"the budget spent": caseFor(Option.some("the budget spent")),
+	"a status never retried": caseFor(Option.some("a status never retried")),
+	"a POST not retried": caseFor(Option.some("a POST not retried")),
+	"--retry-unsafe": caseFor(Option.some("--retry-unsafe")),
+	"an Idempotency-Key": caseFor(Option.some("an Idempotency-Key")),
+	"a one-shot body": caseFor(Option.some("a one-shot body")),
+	"a file body sent again": caseFor(Option.some("a file body sent again")),
+	"a Retry-After waited": caseFor(Option.some("a Retry-After waited")),
+	"a Retry-After past the timeout": caseFor(Option.some("a Retry-After past the timeout")),
+	"a header timeout": caseFor(Option.some("a header timeout")),
+	"no --retries": caseFor(Option.some("no --retries")),
+	"the retries variable ignored": caseFor(Option.some("the retries variable ignored")),
+	"the timeout variable": caseFor(Option.some("the timeout variable")),
+	"a zero timeout": caseFor(Option.some("a zero timeout"))
+})

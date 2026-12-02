@@ -3,7 +3,14 @@
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { contains, unorderedEqual } from "@bjornpagen/testing/assert"
-import { type Aimed, aimed, type Gen, map, oneOf, weighted } from "@bjornpagen/testing/gen"
+import {
+	type Gen,
+	map,
+	oneOf,
+	weighted,
+	steeredAtList,
+	type Steered
+} from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Record as Rec } from "effect"
 import { NodeId, ParamId } from "#compiler/core/ids.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
@@ -171,8 +178,8 @@ const brokenGen =
 export const brokenSpace = <S, const F extends string>(
 	subject: Gen<S>,
 	features: Arr.NonEmptyReadonlyArray<F>
-): Aimed<Broken<S, F>, F> =>
-	aimed(
+): Steered<Broken<S, F>, F> =>
+	steeredAtList(
 		brokenGen(subject, []),
 		Arr.map(features, (feature) => [feature, brokenGen(subject, [feature])] as const)
 	)

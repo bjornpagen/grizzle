@@ -5,8 +5,6 @@
 
 import { awaitFact } from "@bjornpagen/testing/fact"
 import {
-	type Aimed,
-	aimed,
 	array,
 	characterOf,
 	constant,
@@ -16,7 +14,9 @@ import {
 	map,
 	option,
 	string,
-	weighted
+	weighted,
+	steeredAt,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import type { ScratchDir } from "@bjornpagen/testing/resources"
 import {
@@ -589,35 +589,29 @@ const flagOverVariable: Gen<IdleRun> = (s) => {
 }
 
 /** Runs, aimed at each pending situation by one built to reach it. */
-export const aimedRuns: Aimed<IdleRun, IdleFeature> = aimed(runs, [
-	["a wait past the bound on stdout", stalled(200, "stdout", false)],
-	["a wait past the bound writing --output", stalled(200, "file", false)],
-	["a wait past the bound in an error body", stalled(500, "stdout", false)],
-	["the end past the bound", stalled(200, "stdout", true)],
-	["a body past the bound in all", readWhole(200)],
-	["no bound, a wait past every bound", unbounded],
-	["the flag decides over the variable", flagOverVariable],
-	[
-		"an unprefixed variable alone",
-		(s) => ({
-			...s.draw(runs),
-			settings: {
-				flag: Option.none(),
-				variable: { kind: "absent" },
-				unprefixed: Option.some(s.draw(seconds))
-			}
-		})
-	],
-	[
-		"an invalid variable",
-		(s) => ({
-			...s.draw(runs),
-			settings: {
-				flag: Option.none(),
-				variable: { kind: "invalid", text: s.draw(element(INVALID)) },
-				unprefixed: s.draw(unprefixed)
-			}
-		})
-	],
-	["an error body read whole", readWhole(500)]
-])
+export const aimedRuns: Steered<IdleRun, IdleFeature> = steeredAt(runs, {
+	"a wait past the bound on stdout": stalled(200, "stdout", false),
+	"a wait past the bound writing --output": stalled(200, "file", false),
+	"a wait past the bound in an error body": stalled(500, "stdout", false),
+	"the end past the bound": stalled(200, "stdout", true),
+	"a body past the bound in all": readWhole(200),
+	"no bound, a wait past every bound": unbounded,
+	"the flag decides over the variable": flagOverVariable,
+	"an unprefixed variable alone": (s) => ({
+		...s.draw(runs),
+		settings: {
+			flag: Option.none(),
+			variable: { kind: "absent" },
+			unprefixed: Option.some(s.draw(seconds))
+		}
+	}),
+	"an invalid variable": (s) => ({
+		...s.draw(runs),
+		settings: {
+			flag: Option.none(),
+			variable: { kind: "invalid", text: s.draw(element(INVALID)) },
+			unprefixed: s.draw(unprefixed)
+		}
+	}),
+	"an error body read whole": readWhole(500)
+})

@@ -878,43 +878,6 @@ export type ProjectFeature =
 	| "check passes"
 	| `check finds ${(typeof checkedKinds)[number]}`
 
-export const projectFeatures = [
-	"a first draft",
-	"a change drafted",
-	"nothing to draft",
-	"a draft named by --name",
-	"a draft named after its change",
-	"a folder named at the file name limit",
-	"a custom folder",
-	"a custom folder before the first draft",
-	"two schemas drafted at once",
-	"--schema by its declared name",
-	"--schema by its PostgreSQL schema",
-	"a placeholder drafted",
-	"the placeholders reviewed",
-	"a first draft beside an abandoned schema",
-	"the loss decided",
-	"renames and drops declared",
-	"a hidden entry ignored",
-	"a leftover directory deleted",
-	"generate refused: SchemaChoiceRefused",
-	"generate refused: TreeRefused",
-	"generate refused: RosterReordered",
-	"generate refused: UndeclaredDrop",
-	"check passes",
-	"check finds placeholder",
-	"check finds unresolvedLoss",
-	"check finds undeclaredDrop",
-	"check finds rosterReordered",
-	"check finds ungenerated",
-	"check finds servedMissing",
-	"check finds servedStale",
-	"check finds documentMissing",
-	"check finds documentStale",
-	"check finds strayEntry",
-	"check finds strayInstallation"
-] as const satisfies ReadonlyArray<ProjectFeature>
-
 /** The workspace one program runs in, and the case its steps note what they reach through. */
 interface Workspace {
 	readonly dir: string
@@ -1785,7 +1748,47 @@ const scriptOf: Readonly<Record<ProjectFeature, Arr.NonEmptyReadonlyArray<Script
  * The programs a case runs: any program of the loop, or, for a witness while a situation is pending, one that runs the
  * steps that reach it first (scriptOf), and then any program of the loop from the state they leave.
  */
-export const programSpace = aimed(
-	programsGen,
-	Arr.map(projectFeatures, (feature) => [feature, scripted(scriptOf[feature])] as const)
-)
+export const programSpace = aimed(programsGen, {
+	"a first draft": scripted(scriptOf["a first draft"]),
+	"a change drafted": scripted(scriptOf["a change drafted"]),
+	"nothing to draft": scripted(scriptOf["nothing to draft"]),
+	"a draft named by --name": scripted(scriptOf["a draft named by --name"]),
+	"a draft named after its change": scripted(scriptOf["a draft named after its change"]),
+	"a folder named at the file name limit": scripted(
+		scriptOf["a folder named at the file name limit"]
+	),
+	"a custom folder": scripted(scriptOf["a custom folder"]),
+	"a custom folder before the first draft": scripted(
+		scriptOf["a custom folder before the first draft"]
+	),
+	"two schemas drafted at once": scripted(scriptOf["two schemas drafted at once"]),
+	"--schema by its declared name": scripted(scriptOf["--schema by its declared name"]),
+	"--schema by its PostgreSQL schema": scripted(scriptOf["--schema by its PostgreSQL schema"]),
+	"a placeholder drafted": scripted(scriptOf["a placeholder drafted"]),
+	"the placeholders reviewed": scripted(scriptOf["the placeholders reviewed"]),
+	"a first draft beside an abandoned schema": scripted(
+		scriptOf["a first draft beside an abandoned schema"]
+	),
+	"the loss decided": scripted(scriptOf["the loss decided"]),
+	"renames and drops declared": scripted(scriptOf["renames and drops declared"]),
+	"a hidden entry ignored": scripted(scriptOf["a hidden entry ignored"]),
+	"a leftover directory deleted": scripted(scriptOf["a leftover directory deleted"]),
+	"generate refused: SchemaChoiceRefused": scripted(
+		scriptOf["generate refused: SchemaChoiceRefused"]
+	),
+	"generate refused: TreeRefused": scripted(scriptOf["generate refused: TreeRefused"]),
+	"generate refused: RosterReordered": scripted(scriptOf["generate refused: RosterReordered"]),
+	"generate refused: UndeclaredDrop": scripted(scriptOf["generate refused: UndeclaredDrop"]),
+	"check passes": scripted(scriptOf["check passes"]),
+	"check finds placeholder": scripted(scriptOf["check finds placeholder"]),
+	"check finds unresolvedLoss": scripted(scriptOf["check finds unresolvedLoss"]),
+	"check finds undeclaredDrop": scripted(scriptOf["check finds undeclaredDrop"]),
+	"check finds rosterReordered": scripted(scriptOf["check finds rosterReordered"]),
+	"check finds ungenerated": scripted(scriptOf["check finds ungenerated"]),
+	"check finds servedMissing": scripted(scriptOf["check finds servedMissing"]),
+	"check finds servedStale": scripted(scriptOf["check finds servedStale"]),
+	"check finds documentMissing": scripted(scriptOf["check finds documentMissing"]),
+	"check finds documentStale": scripted(scriptOf["check finds documentStale"]),
+	"check finds strayEntry": scripted(scriptOf["check finds strayEntry"]),
+	"check finds strayInstallation": scripted(scriptOf["check finds strayInstallation"])
+})

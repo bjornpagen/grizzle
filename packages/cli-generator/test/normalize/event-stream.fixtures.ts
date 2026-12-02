@@ -2,15 +2,15 @@
 
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import {
-	type Aimed,
-	aimed,
 	array,
 	constant,
 	element,
 	type Gen,
 	map,
 	oneOf,
-	weighted
+	weighted,
+	steeredAt,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Record as Rec } from "effect"
 import { fixedDocumentUri } from "#model/brands.ts"
@@ -159,9 +159,9 @@ const twiceAlike: Gen<ItemSchema> = (source) => {
 }
 
 /** Item schemas, aimed at an event named twice alike while it is pending. */
-export const itemSpace: Aimed<ItemSchema, ReadingFeature> = aimed(itemSchema, [
-	["event named twice alike", twiceAlike]
-])
+export const itemSpace: Steered<ItemSchema, ReadingFeature> = steeredAt(itemSchema, {
+	"event named twice alike": twiceAlike
+})
 
 const mediaPointer = "/paths/~1a/get/responses/200/content/text~1event-stream"
 

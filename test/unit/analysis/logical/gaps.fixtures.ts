@@ -553,20 +553,12 @@ const closedAim = (feature: ClosedFeature): Gen<ClosedCase> => {
 }
 
 /** The closed relation property's space: closedCaseGen, and a steered case aimed at a pending situation drawn at it. */
-export const closedSpace: Aimed<ClosedCase, ClosedFeature> = aimed(
-	closedCaseGen,
-	Arr.map(closedSituations, (feature) => [feature, closedAim(feature)] as const)
-)
-
-/** The situations the lateral source property requires. */
-export const lateralSituations = [
-	"the region's column",
-	"the earlier occurrence's column",
-	"through a projection",
-	"a key of the source holding its fixed column",
-	"a key holding the fixed column's variable",
-	"a take of one row"
-] as const satisfies ReadonlyArray<Reached<LateralFeature>>
+export const closedSpace: Aimed<ClosedCase, ClosedFeature> = aimed(closedCaseGen, {
+	"two columns of identical values": closedAim("two columns of identical values"),
+	"identical values under two types": closedAim("identical values under two types"),
+	"a distinct column of a class of several": closedAim("a distinct column of a class of several"),
+	"a class of three columns": closedAim("a class of three columns")
+})
 
 /** The lowest column a key mask holds. */
 const lowestOf = (mask: number): number =>
@@ -602,10 +594,18 @@ const lateralAim = (feature: LateralFeature): Gen<LateralCase> => {
 }
 
 /** The lateral source property's space: lateralCaseGen, and a steered case aimed at a pending situation drawn at it. */
-export const lateralSpace: Aimed<LateralCase, LateralFeature> = aimed(
-	lateralCaseGen,
-	Arr.map(lateralSituations, (feature) => [feature, lateralAim(feature)] as const)
-)
+export const lateralSpace: Aimed<LateralCase, LateralFeature> = aimed(lateralCaseGen, {
+	"the region's column": lateralAim("the region's column"),
+	"the earlier occurrence's column": lateralAim("the earlier occurrence's column"),
+	"through a projection": lateralAim("through a projection"),
+	"a key of the source holding its fixed column": lateralAim(
+		"a key of the source holding its fixed column"
+	),
+	"a key holding the fixed column's variable": lateralAim(
+		"a key holding the fixed column's variable"
+	),
+	"a take of one row": lateralAim("a take of one row")
+})
 
 /** A join case of `matched`, its rows drawn and its projections keeping `keep`. */
 const joinOf =
@@ -643,17 +643,12 @@ const joinAim = (feature: JoinFeature): Gen<JoinCase> => {
 }
 
 /** The join keys property's space: joinCaseGen, and a steered case aimed at a pending situation drawn at it. */
-export const joinSpace: Aimed<JoinCase, JoinFeature> = aimed(
-	joinCaseGen(3),
-	Arr.map(joinSituations, (feature) => [feature, joinAim(feature)] as const)
-)
-
-/** The situations the projection property requires. */
-export const projectionSituations = [
-	"a dependency only a dropped column carries, from no key",
-	"two stacked projections dropping columns",
-	"a key of the projection narrower than its heading"
-] as const satisfies ReadonlyArray<Reached<ProjectionFeature>>
+export const joinSpace: Aimed<JoinCase, JoinFeature> = aimed(joinCaseGen(3), {
+	"a factor of two minimal keys": joinAim("a factor of two minimal keys"),
+	"two factors of two minimal keys each": joinAim("two factors of two minimal keys each"),
+	"relations joined on a variable": joinAim("relations joined on a variable"),
+	"a minimal key of several columns": joinAim("a minimal key of several columns")
+})
 
 /**
  * A join and its projections that reach `feature` on every draw: R0(v0, v5) keyed by v0, R1(v5, v3, v1) keyed by v5
@@ -682,7 +677,14 @@ const projectionAim = (feature: ProjectionFeature): Gen<JoinCase> => {
 }
 
 /** The projection property's space: joinCaseGen, and a steered case aimed at a pending situation drawn at it. */
-export const projectionSpace: Aimed<JoinCase, ProjectionFeature> = aimed(
-	joinCaseGen(3),
-	Arr.map(projectionSituations, (feature) => [feature, projectionAim(feature)] as const)
-)
+export const projectionSpace: Aimed<JoinCase, ProjectionFeature> = aimed(joinCaseGen(3), {
+	"a dependency only a dropped column carries, from no key": projectionAim(
+		"a dependency only a dropped column carries, from no key"
+	),
+	"two stacked projections dropping columns": projectionAim(
+		"two stacked projections dropping columns"
+	),
+	"a key of the projection narrower than its heading": projectionAim(
+		"a key of the projection narrower than its heading"
+	)
+})

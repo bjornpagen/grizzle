@@ -31,21 +31,18 @@
  * a live source variable, the database variable.
  */
 
-import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import {
 	draftCase,
 	type DraftFeature,
-	draftingSpace,
-	draftSituations
+	draftingSpace
 } from "#test/unit/deploy/variables.fixtures.ts"
 
 /** The variables of a drafted migration fill every drafted statement under each drawn role space as psql interpolates it, byte for byte under none, name every created role by its variable, and refuse every variable that is neither DBNAME nor a role's stem, aside or live source name. Its rotating stream runs its suite's 24 runs from before it was a property (test/unit/deploy/variables.test.ts at 4ca3036a); its space is aimed at each of its situations (draftingSpace), so its steered phase is one case per situation, derived. */
 export const theVariablesOfADraftedMigrationFillEveryDraftedStatementUnderEachDrawnRoleSpaceAsPsqlInterpolatesItByteForByteUnderNoneNameEveryCreatedRoleByItsVariableAndRefuseEveryVariableThatIsNeitherDBNAMENorARolesStemAsideOrLiveSourceName =
 	property.explore(draftingSpace, {
 		needs: {},
-		budget: { floor: 6, steered: draftSituations.length },
-		situations: draftSituations satisfies ReadonlyArray<Reached<DraftFeature>>,
+		budget: { floor: 6 },
 		check: (_, c: Case<DraftFeature>) => (value) => draftCase(value, c),
 		oracle: {
 			kind: "specification",

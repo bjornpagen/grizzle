@@ -49,7 +49,6 @@ import { workModel } from "#test/support/fixtures/ir/work.ts"
 import { KeyKernel } from "#test/support/keys/kernel.ts"
 import {
 	type ClassFeature,
-	classedSituations,
 	classedSpace,
 	type DoublyKey,
 	type DoublyReader,
@@ -57,22 +56,18 @@ import {
 	doublyDag,
 	factCaseGen,
 	type ForgeFeature,
-	forgeSituations,
 	forgeSpace,
 	ghost,
 	int4,
 	type KeepingFeature,
-	keepingSituations,
 	keepingSpace,
 	keptParameterFacts,
 	type KeysFeature,
 	partition,
 	type ReadingId,
 	readingProjection,
-	tableSituations,
 	tableSpace,
 	type KeyUnionFeature,
-	unionSituations,
 	unionSpace
 } from "#test/unit/analysis/logical/keys.fixtures.ts"
 
@@ -83,20 +78,13 @@ import {
  * steered phase reaches every situation the floor left in at most as many cases as there are situations.
  *
  * @limitKind derived
- * @owner test/unit/analysis/logical/keys.test.ts, this property's search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 125, a quarter of 500, what its suite stated before it became a property
- *   (test/unit/analysis/logical/keys.test.ts:102 at 8cad5bce, its runs and its coverage's cases); steered, one case per
- *   situation: each steered case reaches the situation its turn aims at by construction (keys.fixtures.ts tableAim, a
- *   case for every situation), and the runner's turns aim a window's cases at distinct pending situations (the
- *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ *   (test/unit/analysis/logical/keys.test.ts:102 at 8cad5bce, its runs and its coverage's cases)
  */
 export const minimalKeysAreExactlyTheTablesMinimalKeysEveryOneFoundFromTheWholeHeading =
 	property.explore(tableSpace, {
 		needs: {},
-		budget: { floor: 125, steered: tableSituations.length },
-		situations: tableSituations,
+		budget: { floor: 125 },
 		check: (_, c: Case<KeysFeature>) => (table) =>
 			Effect.sync(() => {
 				const columns = Arr.map(indices(table.width), (i) => `c${i}`)
@@ -195,20 +183,13 @@ export const minimalKeysAreExactlyTheTablesMinimalKeysEveryOneFoundFromTheWholeH
  * steered phase reaches every situation the floor left in at most as many cases as there are situations.
  *
  * @limitKind derived
- * @owner test/unit/analysis/logical/keys.test.ts, this property's search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 75, a quarter of 300, what its suite stated before it became a property
- *   (test/unit/analysis/logical/keys.test.ts:236 at 8cad5bce, its runs and its coverage's cases); steered, one case per
- *   situation: each steered case reaches the situation its turn aims at by construction (keys.fixtures.ts classedAim, a
- *   case for every situation), and the runner's turns aim a window's cases at distinct pending situations (the
- *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ *   (test/unit/analysis/logical/keys.test.ts:236 at 8cad5bce, its runs and its coverage's cases)
  */
 export const keysOverClassesOfEqualColumnsAreOneKeyForKPairsOfEqualColumnsNever2KEachClasssFirstColumnTheOthersItsMembers =
 	property.explore(classedSpace, {
 		needs: {},
-		budget: { floor: 75, steered: classedSituations.length },
-		situations: classedSituations,
+		budget: { floor: 75 },
 		check: (_, c: Case<ClassFeature>) => (drawnCase) =>
 			Effect.sync(() => {
 				/** Class i's columns c<i>_<j>, in the order the filter chains them. */
@@ -344,21 +325,14 @@ export const keysOverClassesOfEqualColumnsAreOneKeyForKPairsOfEqualColumnsNever2
  * steered phase reaches every situation the floor left in at most as many cases as there are situations.
  *
  * @limitKind derived
- * @owner test/unit/analysis/logical/keys.test.ts, this property's search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 75, a quarter of 300, what its suite stated before it became a property
- *   (test/unit/analysis/logical/keys.test.ts:476 at 8cad5bce, its runs and its coverage's cases); steered, one case per
- *   situation: each steered case reaches the situation its turn aims at by construction (keys.fixtures.ts unionAim, a
- *   case for every situation), and the runner's turns aim a window's cases at distinct pending situations (the
- *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ *   (test/unit/analysis/logical/keys.test.ts:476 at 8cad5bce, its runs and its coverage's cases)
  */
 export const keysOfAUnionAreClosedUnderTheColumnsEveryArmMakesEqualAndOnlyThose = property.explore(
 	unionSpace,
 	{
 		needs: {},
-		budget: { floor: 75, steered: unionSituations.length },
-		situations: unionSituations,
+		budget: { floor: 75 },
 		check: (_, c: Case<KeyUnionFeature>) => (drawnCase) =>
 			Effect.sync(() => {
 				const columns = Arr.map(indices(drawnCase.width), (j) => `c${j}`)
@@ -512,20 +486,13 @@ export const keysOfAUnionAreClosedUnderTheColumnsEveryArmMakesEqualAndOnlyThose 
  * steered phase reaches every situation the floor left in at most as many cases as there are situations.
  *
  * @limitKind derived
- * @owner test/unit/analysis/logical/keys.test.ts, this property's search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 50, a quarter of 200, what its suite stated before it became a property
- *   (test/unit/analysis/logical/keys.test.ts:677 at 8cad5bce, its runs and its coverage's cases); steered, one case per
- *   situation: each steered case reaches the situation its turn aims at by construction (keys.fixtures.ts forgeAim, a
- *   case for every situation), and the runner's turns aim a window's cases at distinct pending situations (the
- *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ *   (test/unit/analysis/logical/keys.test.ts:677 at 8cad5bce, its runs and its coverage's cases)
  */
 export const theKeyKernelsUnionEqualitiesRefusesAForgedEqualStepWhoseArmsOnlyDetermineTheColumnOrThatCitesAColumnPairNoneHas =
 	property.explore(forgeSpace, {
 		needs: {},
-		budget: { floor: 50, steered: forgeSituations.length },
-		situations: forgeSituations,
+		budget: { floor: 50 },
 		check: (_, c: Case<ForgeFeature>) => (sketch) =>
 			Effect.gen(function* () {
 				const mappings = (([head, tail]) => [head, ...tail] as const)(sketch)
@@ -684,19 +651,12 @@ export const theKeyKernelsUnionEqualitiesRefusesAForgedEqualStepWhoseArmsOnlyDet
  * steered phase reaches every situation the floor left in at most as many cases as there are situations.
  *
  * @limitKind derived
- * @owner test/unit/analysis/logical/keys.test.ts, this property's search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation floor 25, a quarter of 100, the rotating count the property states, unchanged; steered, one case per
- *   situation: each steered case reaches the situation its turn aims at by construction (keys.fixtures.ts keepingAim, a
- *   case for every situation), and the runner's turns aim a window's cases at distinct pending situations (the
- *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ * @derivation floor 25, a quarter of 100, the rotating count the property states, unchanged
  */
 export const aNodeKeepingARelationParametersFactsUnmergedClaimsNoKeyWhereTwoMayBeApartInAFloatZerosSignAlone =
 	property.explore(keepingSpace, {
 		needs: {},
-		budget: { floor: 25, steered: keepingSituations.length },
-		situations: keepingSituations,
+		budget: { floor: 25 },
 		check: (_, c: Case<KeepingFeature>) => (keeping) =>
 			Effect.sync(() => {
 				if (keeping.region) {

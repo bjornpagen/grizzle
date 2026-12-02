@@ -21,10 +21,9 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
-import type { Reached } from "@bjornpagen/testing/features"
 import { aimed } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect } from "effect"
+import { Effect } from "effect"
 import {
 	aims,
 	expectedOf,
@@ -39,10 +38,9 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 /** A CHECK the target defines otherwise over a generated field re-expressed in place is dropped before the SET EXPRESSION, so the migration applies over every row its previous definition held and leaves the new values. */
 export const redefinedChecksOverReexpressedFields = property.explore(aimed(storedGen, aims), {
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
-	situations: Arr.map(aims, ([situation]) => situation) satisfies ReadonlyArray<Reached<Feature>>,
 	/** Every situation is aimed at by a case constructed to reach it (aims), so its steered phase is one case per
 	 * situation, derived. */
-	budget: { floor: 1, steered: aims.length },
+	budget: { floor: 1 },
 	check:
 		({ substrate }, c: Case<Feature>) =>
 		(stored: Stored) =>

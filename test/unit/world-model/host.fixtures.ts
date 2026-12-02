@@ -958,10 +958,22 @@ const caseAt = (feature: HostFeature): Gen<HostCase> => {
 }
 
 /** Host cases, aimed at each feature by a case constructed to reach it (caseAt). */
-export const caseGen: Aimed<HostCase, HostFeature> = aimed(
-	drawnCases,
-	Arr.map(situations, (feature) => [feature, caseAt(feature)] as const)
-)
+export const caseGen: Aimed<HostCase, HostFeature> = aimed(drawnCases, {
+	"an ordinary source": caseAt("an ordinary source"),
+	"the closed source": caseAt("the closed source"),
+	"a context source": caseAt("a context source"),
+	"a join": caseAt("a join"),
+	"a negation that filters": caseAt("a negation that filters"),
+	"a negated conjunction": caseAt("a negated conjunction"),
+	"a negation reading a context": caseAt("a negation reading a context"),
+	"a comparison that filters": caseAt("a comparison that filters"),
+	"an order comparison that filters": caseAt("an order comparison that filters"),
+	"a context read with its fact": caseAt("a context read with its fact"),
+	"a context read without its fact": caseAt("a context read without its fact"),
+	"a union both rules feed": caseAt("a union both rules feed"),
+	rows: caseAt("rows"),
+	"no rows": caseAt("no rows")
+})
 
 /** A world the membership property reads: a reality and a session. */
 type World = Omit<HostCase, "shape">
@@ -996,10 +1008,10 @@ const tenantWorld: Gen<World> = (source) => {
 }
 
 /** Worlds, aimed at both situations by one whose member's writable Doc holds a member and a non-member. */
-export const worldGen: Aimed<World, (typeof membershipSituations)[number]> = aimed(
-	drawnWorlds,
-	Arr.map(membershipSituations, (situation) => [situation, tenantWorld] as const)
-)
+export const worldGen: Aimed<World, (typeof membershipSituations)[number]> = aimed(drawnWorlds, {
+	"a member": tenantWorld,
+	"a non-member": tenantWorld
+})
 
 /** The documents base built as an application builds it, and the values its rules match. */
 const docsBuilt = await Effect.runPromise(Effect.orDie(buildBase(docsBase, "docs")))
@@ -1310,5 +1322,19 @@ export const viewSituations = (install: InstallSpec): ReadonlyArray<KeysSituatio
  */
 export const keysSpace: Aimed<InstallSpec, KeysSituation> = aimed(
 	oneOf([installGen(docsBase), unionAcrossArmsGen]),
-	Arr.map(keysSituations, (situation) => [situation, constant(keysAt(situation))] as const)
+	{
+		"a key": constant(keysAt("a key")),
+		"no key": constant(keysAt("no key")),
+		"an arm its own negation empties": constant(keysAt("an arm its own negation empties")),
+		"a union of identical arms": constant(keysAt("a union of identical arms")),
+		"a key of a view with no row": constant(keysAt("a key of a view with no row")),
+		"a key by derivation": constant(keysAt("a key by derivation")),
+		"a key of arms told apart by a negation": constant(
+			keysAt("a key of arms told apart by a negation")
+		),
+		"a proof beyond the committed class": constant(keysAt("a proof beyond the committed class")),
+		"a missed proof outside the committed class": constant(
+			keysAt("a missed proof outside the committed class")
+		)
+	}
 )

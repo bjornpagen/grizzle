@@ -35,7 +35,7 @@
  */
 
 import type { Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAtList } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
@@ -52,7 +52,7 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
  * Its pre-conversion budget: runs 12, coverage cases 12 (test/pg/laws/superkey-orders.test.ts at d8eed1786).
  */
 export const referencesIntoOneRelationsSuperkeysInDifferentOrdersOneUniqueIndexPerColumnSetEveryReferencesForeignKeyLandingOnItAndHolding =
-	property.explore(aimed(drawnGen, aims), {
+	property.explore(steeredAtList(drawnGen, aims), {
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
 		situations: [
 			"two references over one set in two orders",

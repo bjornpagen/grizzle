@@ -1,5 +1,4 @@
 import { assert } from "@bjornpagen/testing/assert"
-import { type Reached } from "@bjornpagen/testing/features"
 import { type Case as CaseOf, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Result } from "effect"
 import { decodePlan } from "#adapter/explain/plan.ts"
@@ -12,7 +11,6 @@ import {
 	depthOf,
 	installedJson,
 	type PlanFeature,
-	planSituations,
 	printed,
 	projected
 } from "#test/unit/adapter/explain.fixtures.ts"
@@ -28,7 +26,6 @@ import {
 export const eXPLAINFORMATJSONVERBOSEDecodingKeepsEachNodesTypeEstimatesAndChildrenNamesWhatItReadsByTheServedFileAndRefusesWhatTheFileDoesNotName =
 	property.explore(caseGen, {
 		needs: {},
-		situations: planSituations satisfies ReadonlyArray<Reached<PlanFeature>>,
 		check: (_, k: CaseOf<PlanFeature>) => (c) =>
 			Effect.sync(() => {
 				const nodes = all(c.root)
@@ -88,7 +85,7 @@ export const eXPLAINFORMATJSONVERBOSEDecodingKeepsEachNodesTypeEstimatesAndChild
 			kind: "specification",
 			name: "the plan tree's projection onto the Plan's documented fields, its targets named by the drawn installed tables"
 		},
-		budget: { floor: 75, steered: planSituations.length },
+		budget: { floor: 75 },
 		kept: [],
 		kills: [
 			{

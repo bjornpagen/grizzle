@@ -24,7 +24,7 @@
  */
 
 import type { Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
@@ -37,7 +37,9 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /** Dependent keys through grizzle's migrations on PostgreSQL 19 a changed count replaces its counts' and its rows' constants, a kept constant keeps its body, a rename or a grown slot roster replaces none of it, and every probe is admitted exactly into Last's rows. */
 export const finMigrations = property.explore(
-	aimed(historyGen, [["a position renamed", renamedHistoryGen]]),
+	steeredAt(historyGen, {
+		"a position renamed": renamedHistoryGen
+	}),
 	{
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
 		situations: [

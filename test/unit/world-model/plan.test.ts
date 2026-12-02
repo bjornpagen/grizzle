@@ -22,7 +22,7 @@
  */
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { aimed, constant, element, oneOf } from "@bjornpagen/testing/gen"
+import { constant, element, oneOf, steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import {
 	Array as Arr,
@@ -70,7 +70,7 @@ const declared = "worlds_plan"
  * The worlds the executor plans: the fixed installations, the roster worlds of one login first, and the generated
  * installations of the documents bases; a case aimed at a role beside the stranger's layer alone, the roster worlds.
  */
-const installs = aimed(
+const installs = steeredAt(
 	oneOf([
 		element([
 			docsHeldRosterInstall,
@@ -81,7 +81,9 @@ const installs = aimed(
 		]),
 		generatedDocsInstalls
 	]),
-	[["a role beside the stranger's layer alone", constant(docsHeldRosterInstall)]]
+	{
+		"a role beside the stranger's layer alone": constant(docsHeldRosterInstall)
+	}
 )
 
 /**

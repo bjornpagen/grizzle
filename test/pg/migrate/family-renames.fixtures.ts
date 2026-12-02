@@ -2,14 +2,14 @@
 
 import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import {
-	aimed,
 	boolean,
 	constant,
 	element,
 	type Gen,
 	int,
 	parents,
-	shuffled
+	shuffled,
+	steeredAtList
 } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
@@ -70,7 +70,6 @@ import {
 import { transaction } from "#test/support/oracle/install/transaction.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import {
-	type Aim,
 	apply,
 	checkedAdmission,
 	kept,
@@ -713,7 +712,7 @@ export const renameSituations: Arr.NonEmptyReadonlyArray<RenameFeature> = nonEmp
 )
 
 /** Renaming histories: drawn whole, and while a feature is pending one constructed to reach it (renameAims). */
-export const renameSpace = aimed(
+export const renameSpace = steeredAtList(
 	renameCaseGen,
 	Arr.map(renameSituations, (feature) => [feature, renameAims[feature]] as const)
 )
@@ -1336,7 +1335,6 @@ const reshaped =
 		const c = source.draw(space)
 		return { ...c, shape: over(c.shape) }
 	}
-
 /** The changes a family of every kind may make: every change but the group's, a counted or ordered family's alone. */
 const anyKindChanges = ["fold step", "copy target", "fold added"] as const
 
@@ -1347,68 +1345,55 @@ const anyKindChanges = ["fold step", "copy target", "fold added"] as const
  * ordered family or a tree), selecting by a kind or a weight; a copy target's copy; two owners stored; and each
  * regroup of an ordered family's group change.
  */
-export const changeAims: ReadonlyArray<Aim<ChangeCase, ChangeFeature>> = [
-	...Arr.map(
-		kinds,
-		(kind) =>
-			[kind, changeCaseOf(element(anyKindChanges), () => [kind], rowsOf, swarmedRegroup)] as const
+export const changeAims = {
+	counted: changeCaseOf(element(anyKindChanges), () => ["counted"], rowsOf, swarmedRegroup),
+	ordered: changeCaseOf(element(anyKindChanges), () => ["ordered"], rowsOf, swarmedRegroup),
+	tree: changeCaseOf(element(anyKindChanges), () => ["tree"], rowsOf, swarmedRegroup),
+	"fold hidden": reshaped(changedAs("fold step", kinds), (shape) => ({ ...shape, fold: "hidden" })),
+	"fold named": reshaped(changedAs("fold step", ["ordered", "tree"]), (shape) => ({
+		...shape,
+		fold: "named"
+	})),
+	copy: changedAs("copy target", kinds),
+	"fold step": changeCaseOf(
+		constant("fold step"),
+		() => ["counted", "ordered"],
+		unlikeMembers,
+		swarmedRegroup
 	),
-	[
-		"fold hidden",
-		reshaped(changedAs("fold step", kinds), (shape) => ({ ...shape, fold: "hidden" }))
-	],
-	[
-		"fold named",
-		reshaped(changedAs("fold step", ["ordered", "tree"]), (shape) => ({ ...shape, fold: "named" }))
-	],
-	["copy", changedAs("copy target", kinds)],
-	[
-		"fold step",
-		changeCaseOf(constant("fold step"), () => ["counted", "ordered"], unlikeMembers, swarmedRegroup)
-	],
-	[
-		"copy target",
-		changeCaseOf(
-			constant("copy target"),
-			() => ["counted", "ordered"],
-			unlikeMembers,
-			swarmedRegroup
-		)
-	],
-	["group", changedAs("group", ["counted", "ordered"])],
-	["fold added", changedAs("fold added", kinds)],
-	...Arr.map(
-		anyKindChanges,
-		(change) => [`${change} on a tree` as const, changedAs(change, ["tree"])] as const
+	"copy target": changeCaseOf(
+		constant("copy target"),
+		() => ["counted", "ordered"],
+		unlikeMembers,
+		swarmedRegroup
 	),
-	[
-		"fold selecting by kind",
-		reshaped(changedAs("fold step", kinds), (shape) => ({ ...shape, selection: "kind" }))
-	],
-	[
-		"fold selecting by weight",
-		reshaped(changedAs("fold step", kinds), (shape) => ({ ...shape, selection: "weight" }))
-	],
-	[
-		"stored members",
-		changeCaseOf(
-			element(anyKindChanges),
-			() => ["counted", "ordered"],
-			() => (source) => [
-				...source.draw(familyRowsOf({ owners: int(2, 3), total: int(0, 6), sharing: false })),
-				source.draw(spareRows)
-			],
-			swarmedRegroup
-		)
-	],
-	["group kept on an ordered family", regroupedAs("kept")],
-	["group refused, moved onto a family, on an ordered family", regroupedAs("broken onto a family")],
-	[
-		"group refused, moved onto no family, on an ordered family",
-		regroupedAs("broken onto no family")
-	],
-	["group redrawn as declared on an ordered family", regroupedAs("redrawn")]
-]
+	group: changedAs("group", ["counted", "ordered"]),
+	"fold added": changedAs("fold added", kinds),
+	"fold step on a tree": changedAs("fold step", ["tree"]),
+	"copy target on a tree": changedAs("copy target", ["tree"]),
+	"fold added on a tree": changedAs("fold added", ["tree"]),
+	"fold selecting by kind": reshaped(changedAs("fold step", kinds), (shape) => ({
+		...shape,
+		selection: "kind"
+	})),
+	"fold selecting by weight": reshaped(changedAs("fold step", kinds), (shape) => ({
+		...shape,
+		selection: "weight"
+	})),
+	"stored members": changeCaseOf(
+		element(anyKindChanges),
+		() => ["counted", "ordered"],
+		() => (source) => [
+			...source.draw(familyRowsOf({ owners: int(2, 3), total: int(0, 6), sharing: false })),
+			source.draw(spareRows)
+		],
+		swarmedRegroup
+	),
+	"group kept on an ordered family": regroupedAs("kept"),
+	"group refused, moved onto a family, on an ordered family": regroupedAs("broken onto a family"),
+	"group refused, moved onto no family, on an ordered family": regroupedAs("broken onto no family"),
+	"group redrawn as declared on an ordered family": regroupedAs("redrawn")
+}
 
 /** What a reshaping history's second version is: its family without the fold it adds, or as it is. */
 const shapeBefore = (c: ChangeCase): Shape =>
@@ -1810,46 +1795,53 @@ const secondReading = [
  * owner's end, so it writes some; a tree's change, a copy target's change under a fold that steps over
  * the copy, and a group change that empties a family.
  */
-export const redrawAims: ReadonlyArray<Aim<RedrawCase, RedrawFeature>> = [
-	...Arr.map(
-		["counted", "ordered"] as const,
-		(kind) =>
-			[
-				kind,
-				redrawCaseOf(["fold step", "copy target", "fold added", "weights"], [kind], "drawn")
-			] as const
+export const redrawAims = {
+	counted: redrawCaseOf(
+		["fold step", "copy target", "fold added", "weights"],
+		["counted"],
+		"drawn"
 	),
-	...Arr.map(
-		["group", "fold added", "weights"] as const,
-		(change) => [change, redrawCaseOf([change], kinds, "drawn")] as const
+	ordered: redrawCaseOf(
+		["fold step", "copy target", "fold added", "weights"],
+		["ordered"],
+		"drawn"
 	),
-	...Arr.map(
-		["fold step", "copy target"] as const,
-		(change) =>
-			[
-				change,
-				redrawOf([change], ["counted", "ordered"], unlikeMembers, constant("drawn"), "drawn")
-			] as const
+	group: redrawCaseOf(["group"], kinds, "drawn"),
+	"fold added": redrawCaseOf(["fold added"], kinds, "drawn"),
+	weights: redrawCaseOf(["weights"], kinds, "drawn"),
+	"fold step": redrawOf(
+		["fold step"],
+		["counted", "ordered"],
+		unlikeMembers,
+		constant("drawn"),
+		"drawn"
 	),
-	["every row alike", redrawOf(secondReading, kinds, rowsOf, constant("every"), "drawn")],
-	["some rows alike", redrawOf(secondReading, kinds, rowsOf, constant("some"), "drawn")],
-	[
-		"a table the re-draw writes no row of",
-		redrawOf(["fold step"], ["counted", "ordered"], someMembers, constant("every"), "drawn")
-	],
-	[
-		"a table the re-draw writes some rows of",
-		(source) => {
-			const c = source.draw(
-				redrawOf(["fold step"], ["ordered"], unlikeMembers, constant("drawn"), "drawn")
-			)
-			return { ...c, change: { ...c.change, shape: { ...c.change.shape, fold: "named" } } }
-		}
-	],
-	["tree", redrawCaseOf(["fold step", "copy target", "fold added", "weights"], ["tree"], "drawn")],
-	["a fold over the copy", redrawCaseOf(["copy target"], kinds, "always")],
-	["a family emptied by its regroup", emptiedByRegroup]
-]
+	"copy target": redrawOf(
+		["copy target"],
+		["counted", "ordered"],
+		unlikeMembers,
+		constant("drawn"),
+		"drawn"
+	),
+	"every row alike": redrawOf(secondReading, kinds, rowsOf, constant("every"), "drawn"),
+	"some rows alike": redrawOf(secondReading, kinds, rowsOf, constant("some"), "drawn"),
+	"a table the re-draw writes no row of": redrawOf(
+		["fold step"],
+		["counted", "ordered"],
+		someMembers,
+		constant("every"),
+		"drawn"
+	),
+	"a table the re-draw writes some rows of": (source) => {
+		const c = source.draw(
+			redrawOf(["fold step"], ["ordered"], unlikeMembers, constant("drawn"), "drawn")
+		)
+		return { ...c, change: { ...c.change, shape: { ...c.change.shape, fold: "named" } } }
+	},
+	tree: redrawCaseOf(["fold step", "copy target", "fold added", "weights"], ["tree"], "drawn"),
+	"a fold over the copy": redrawCaseOf(["copy target"], kinds, "always"),
+	"a family emptied by its regroup": emptiedByRegroup
+} satisfies { readonly [S in RedrawFeature]?: Gen<RedrawCase> }
 
 export type RedrawFeature =
 	| Kind

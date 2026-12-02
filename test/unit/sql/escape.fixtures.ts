@@ -148,27 +148,24 @@ const placed =
 	(source) =>
 		shape(source.draw(pairGen), source.draw(longText))
 
-export const aims: ReadonlyArray<readonly [Reached<ShownFeature>, Gen<Pair>]> = [
-	[
-		"a carriage return at the difference",
-		placed((p, long) => ({ first: `${long}\r${p.first}`, second: `${long}\n${p.second}` }))
-	],
-	[
-		"a control character in a window",
-		placed((p) => ({ first: `\u0085\t${p.first}x`, second: `\u0085\t${p.first}y` }))
-	],
-	[
-		"a backslash in a window",
-		placed((p) => ({ first: `\\r${p.first}x`, second: `\\r${p.first}y` }))
-	],
-	[
-		"an astral character before the difference",
-		placed((p) => ({ first: `😀${p.first}😀`, second: `😀${p.first}🙂` }))
-	],
-	[
-		"a window cut before",
-		placed((p, long) => ({ first: `${long}${p.first}x`, second: `${long}${p.first}y` }))
-	],
-	["a window cut after", placed((_, long) => ({ first: `x${long}`, second: `y${long}` }))],
-	["one text a prefix of the other", placed((p) => ({ first: p.first, second: `${p.first}z` }))]
-]
+export const aims = {
+	"a carriage return at the difference": placed((p, long) => ({
+		first: `${long}\r${p.first}`,
+		second: `${long}\n${p.second}`
+	})),
+	"a control character in a window": placed((p) => ({
+		first: `\u0085\t${p.first}x`,
+		second: `\u0085\t${p.first}y`
+	})),
+	"a backslash in a window": placed((p) => ({ first: `\\r${p.first}x`, second: `\\r${p.first}y` })),
+	"an astral character before the difference": placed((p) => ({
+		first: `😀${p.first}😀`,
+		second: `😀${p.first}🙂`
+	})),
+	"a window cut before": placed((p, long) => ({
+		first: `${long}${p.first}x`,
+		second: `${long}${p.first}y`
+	})),
+	"a window cut after": placed((_, long) => ({ first: `x${long}`, second: `y${long}` })),
+	"one text a prefix of the other": placed((p) => ({ first: p.first, second: `${p.first}z` }))
+} satisfies { readonly [S in ShownFeature]?: Gen<Pair> }

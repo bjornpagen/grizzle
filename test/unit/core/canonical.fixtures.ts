@@ -4,8 +4,6 @@ import { indices } from "@bjornpagen/grizzle-text/base/array"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import {
-	type Aimed,
-	aimed,
 	array,
 	boolean,
 	codePoint,
@@ -18,7 +16,9 @@ import {
 	string,
 	unicodeScalar,
 	uniqueArray,
-	weighted
+	weighted,
+	steeredAt,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { bigint, double, float } from "@bjornpagen/testing/values"
 import { regex } from "arkregex"
@@ -928,11 +928,12 @@ const continuedBeforeClose: Gen<readonly [unknown, unknown]> = (source) => {
 }
 
 /** Two values drawn apart, or alike but for one leaf, aimed at two numbers whose texts begin one another. */
-export const tokensSpace: Aimed<readonly [unknown, unknown], TokenFeature> = aimed(tokensGen, [
-	["two numbers, one's text beginning the other's, nothing after it", continuedAlone],
-	["two numbers, one's text beginning the other's, a comma after it", continuedBeforeComma],
-	[
-		"two numbers, one's text beginning the other's, a closing bracket after it",
-		continuedBeforeClose
-	]
-])
+export const tokensSpace: Steered<readonly [unknown, unknown], TokenFeature> = steeredAt(
+	tokensGen,
+	{
+		"two numbers, one's text beginning the other's, nothing after it": continuedAlone,
+		"two numbers, one's text beginning the other's, a comma after it": continuedBeforeComma,
+		"two numbers, one's text beginning the other's, a closing bracket after it":
+			continuedBeforeClose
+	}
+)

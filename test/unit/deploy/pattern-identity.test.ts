@@ -37,16 +37,14 @@ import {
 	respelledOver,
 	renameCases,
 	type SpellingCaseFeature,
-	spellingCases,
-	spellingSituations
+	spellingCases
 } from "#test/unit/deploy/pattern-identity.fixtures.ts"
 
 /** Two spellings of one pattern install one identity exactly when they spell one language. Its rotating stream runs 60 cases, its count when it was written; its space is aimed at each of its situations (spellingCases), so its steered phase is one case per situation, derived. */
 export const twoSpellingsOfAPatternInstallOneIdentityExactlyWhenTheySpellOneLanguage =
 	property.explore(spellingCases, {
 		needs: {},
-		budget: { floor: 15, steered: spellingSituations.length },
-		situations: spellingSituations satisfies ReadonlyArray<Reached<SpellingCaseFeature>>,
+		budget: { floor: 15 },
 		check: (_, c: Case<SpellingCaseFeature>) => (s) =>
 			Effect.sync(() => {
 				c.note(s.respelling)
@@ -123,9 +121,6 @@ export const twoSpellingsOfAPatternInstallOneIdentityExactlyWhenTheySpellOneLang
 		]
 	})
 
-/** The rename property's one situation. */
-const renameSituations = ["renamed"] as const
-
 /** Whether a statement does work over stored rows or an index: a table, column or constraint added, dropped,
  * re-expressed or validated, an index built or dropped, a stored derived relation's table created or filled. */
 const worksOverRows = (st: SqlStatement): boolean =>
@@ -156,8 +151,7 @@ export const aDeclaredFieldRenameRenamesTheLawColumnsOverItByTheirDefinitions = 
 	renameCases,
 	{
 		needs: {},
-		budget: { floor: 4, steered: renameSituations.length },
-		situations: renameSituations satisfies ReadonlyArray<Reached<"renamed">>,
+		budget: { floor: 4 },
 		check: (_, c: Case<"renamed">) => (r) =>
 			Effect.sync(() => {
 				const drafted = fieldRenamedOver(installedOf(r.pattern), r.pattern, r.to)

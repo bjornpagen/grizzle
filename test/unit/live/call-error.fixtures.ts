@@ -10,7 +10,8 @@ import {
 	element,
 	type Gen,
 	string,
-	weighted
+	weighted,
+	type Space
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import { CredentialError } from "#adapter/errors/credential.ts"
@@ -728,32 +729,6 @@ const rosterFailures: Arr.NonEmptyReadonlyArray<Failure> = [
 	{ kind: "statement refused", sqlstate: "P0001" }
 ]
 
-/** The situations the property must reach: each reason a failure reads as, a driver's refusal, and each path. */
-export const metSituations: Arr.NonEmptyReadonlyArray<ConnectFeature> = [
-	"passwordFailed",
-	"passwordRefused",
-	"loginRefused",
-	"tlsUnverified",
-	"driverRefused",
-	"connectionRefused",
-	"hostUnreachable",
-	"hostUnresolved",
-	"timedOut",
-	"connectionClosed",
-	"serverDown",
-	"tooManyConnections",
-	"layerReleased",
-	"sessionLost",
-	"otherSqlstate",
-	"otherSocketCode",
-	"failed",
-	"a driver's refusal",
-	"a read",
-	"a write",
-	"a live source",
-	"a live leader"
-]
-
 /** The failures of the roster that `holds` holds of, which the aim at `feature` draws among. */
 const rosterWhere = (feature: ConnectFeature, holds: (failure: Failure) => boolean): Gen<Failure> =>
 	element(nonEmpty(Arr.filter(rosterFailures, holds), `a failure that reaches ${feature}`))
@@ -777,7 +752,27 @@ const metAt = (feature: ConnectFeature): Gen<Drawn> => {
 }
 
 /** The drawn cases (failureGen), aimed at each situation (metAt). */
-export const metGen = aimed<Drawn, ConnectFeature>(
-	metOf(failureGen),
-	Arr.map(metSituations, (feature) => [feature, metAt(feature)] as const)
-)
+export const metGen = aimed(metOf(failureGen), {
+	passwordFailed: metAt("passwordFailed"),
+	passwordRefused: metAt("passwordRefused"),
+	loginRefused: metAt("loginRefused"),
+	tlsUnverified: metAt("tlsUnverified"),
+	driverRefused: metAt("driverRefused"),
+	connectionRefused: metAt("connectionRefused"),
+	hostUnreachable: metAt("hostUnreachable"),
+	hostUnresolved: metAt("hostUnresolved"),
+	timedOut: metAt("timedOut"),
+	connectionClosed: metAt("connectionClosed"),
+	serverDown: metAt("serverDown"),
+	tooManyConnections: metAt("tooManyConnections"),
+	layerReleased: metAt("layerReleased"),
+	sessionLost: metAt("sessionLost"),
+	otherSqlstate: metAt("otherSqlstate"),
+	otherSocketCode: metAt("otherSocketCode"),
+	failed: metAt("failed"),
+	"a driver's refusal": metAt("a driver's refusal"),
+	"a read": metAt("a read"),
+	"a write": metAt("a write"),
+	"a live source": metAt("a live source"),
+	"a live leader": metAt("a live leader")
+} satisfies { readonly [S in ConnectFeature]?: Space<Drawn> })

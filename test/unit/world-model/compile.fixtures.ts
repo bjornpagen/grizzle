@@ -46,10 +46,12 @@ const drawnSketchGen: Gen<CompileSketch> = map(installGen(docsBase), (install): 
  * A case's sketch: a drawn installation; and where a witness's turn aims at a situation no witness reached yet, that
  * situation, which the case aims its action at.
  */
-export const sketchSpace: Aimed<CompileSketch, CompileFeature> = aimed(
-	drawnSketchGen,
-	Arr.map(situations, (aim) => [aim, constant<CompileSketch>({ kind: "aimed", aim })] as const)
-)
+export const sketchSpace: Aimed<CompileSketch, CompileFeature> = aimed(drawnSketchGen, {
+	compiled: constant<CompileSketch>({ kind: "aimed", aim: "compiled" }),
+	"compile-refused": constant<CompileSketch>({ kind: "aimed", aim: "compile-refused" }),
+	"addition:entry": constant<CompileSketch>({ kind: "aimed", aim: "addition:entry" }),
+	"addition:whole": constant<CompileSketch>({ kind: "aimed", aim: "addition:whole" })
+})
 
 /**
  * The installation a case writes under: an aimed case's, the documents base's README-shaped worlds (docsInstall), whose

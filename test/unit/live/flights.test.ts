@@ -32,7 +32,6 @@
  */
 
 import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
-import { type Reached } from "@bjornpagen/testing/features"
 import { aimed, constant, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import { type Case as CaseOf, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Exit, Formatter, Option } from "effect"
@@ -92,52 +91,34 @@ const anyFault: Gen<Fault> = weighted<Fault>([
 
 const routedMember = element<Member>(["sittings", "ordered"])
 
-/** The situations the property must reach: each member, each fault, and each answer of a read with no fault. */
-const flightSituations: Arr.NonEmptyReadonlyArray<Feature> = [
-	"sittings",
-	"ordered",
-	"weight",
-	"none",
-	"statement refused",
-	"statement fatal",
-	"statement lost",
-	"COMMIT refused",
-	"COMMIT lost",
-	"fence refused by a migration",
-	"no session",
-	"a read of rows",
-	"a read of none",
-	"a watch of a closed-only read"
-]
-
 /**
  * The cases, aimed at each situation: its member; its fault, a refusal of any of the three SQLSTATEs; a routed read of
  * rows and of none with no fault; and the closed-only read with none.
  */
-const flightSpace = aimed(flightOf(anyMember, int(0, 3), anyFault), [
-	["sittings", flightOf(constant("sittings"), int(0, 3), anyFault)],
-	["ordered", flightOf(constant("ordered"), int(0, 3), anyFault)],
-	["weight", flightOf(constant("weight"), int(0, 3), anyFault)],
-	["none", flightOf(anyMember, int(0, 3), constant({ kind: "none" }))],
-	["statement refused", flightOf(anyMember, int(0, 3), element(nonEmpty(refusals, "a refusal")))],
-	...Arr.map(
-		[
-			"statement fatal",
-			"statement lost",
-			"COMMIT refused",
-			"COMMIT lost",
-			"fence refused by a migration",
-			"no session"
-		] as const,
-		(kind) => [kind, flightOf(anyMember, int(0, 3), constant<Fault>({ kind }))] as const
+const flightSpace = aimed(flightOf(anyMember, int(0, 3), anyFault), {
+	sittings: flightOf(constant("sittings"), int(0, 3), anyFault),
+	ordered: flightOf(constant("ordered"), int(0, 3), anyFault),
+	weight: flightOf(constant("weight"), int(0, 3), anyFault),
+	none: flightOf(anyMember, int(0, 3), constant({ kind: "none" })),
+	"statement refused": flightOf(anyMember, int(0, 3), element(nonEmpty(refusals, "a refusal"))),
+	"statement fatal": flightOf(anyMember, int(0, 3), constant<Fault>({ kind: "statement fatal" })),
+	"statement lost": flightOf(anyMember, int(0, 3), constant<Fault>({ kind: "statement lost" })),
+	"COMMIT refused": flightOf(anyMember, int(0, 3), constant<Fault>({ kind: "COMMIT refused" })),
+	"COMMIT lost": flightOf(anyMember, int(0, 3), constant<Fault>({ kind: "COMMIT lost" })),
+	"fence refused by a migration": flightOf(
+		anyMember,
+		int(0, 3),
+		constant<Fault>({ kind: "fence refused by a migration" })
 	),
-	["a read of rows", flightOf(routedMember, int(1, 3), constant({ kind: "none" }))],
-	["a read of none", flightOf(routedMember, constant(0), constant({ kind: "none" }))],
-	[
-		"a watch of a closed-only read",
-		flightOf(constant("weight"), int(0, 3), constant({ kind: "none" }))
-	]
-])
+	"no session": flightOf(anyMember, int(0, 3), constant<Fault>({ kind: "no session" })),
+	"a read of rows": flightOf(routedMember, int(1, 3), constant({ kind: "none" })),
+	"a read of none": flightOf(routedMember, constant(0), constant({ kind: "none" })),
+	"a watch of a closed-only read": flightOf(
+		constant("weight"),
+		int(0, 3),
+		constant({ kind: "none" })
+	)
+})
 
 /**
  * A live answer over the protocol's results sends ready only after its COMMIT answered, and ends every failure with
@@ -150,7 +131,6 @@ const flightSpace = aimed(flightOf(anyMember, int(0, 3), anyFault), [
 export const aLiveAnswerOverTheProtocolsResultsSendsReadyOnlyAfterItsCOMMITAnsweredAndEndsEveryFailureWithItsMeaningsCallErrorAndRetry =
 	property.explore(flightSpace, {
 		needs: {},
-		situations: flightSituations satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, notes: CaseOf<Feature>) => (c) =>
 			Effect.scoped(
 				Effect.gen(function* () {
@@ -256,7 +236,7 @@ export const aLiveAnswerOverTheProtocolsResultsSendsReadyOnlyAfterItsCOMMITAnswe
 			kind: "specification",
 			name: "each fault's meaning: whether anything may have committed, and whether the failure is the call's own"
 		},
-		budget: { floor: 50, steered: flightSituations.length },
+		budget: { floor: 50 },
 		kept: [],
 		kills: [
 			{

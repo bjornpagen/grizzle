@@ -205,22 +205,22 @@ const judged: Gen<LiteralCase> = (source) => {
 	return { ...c, selected: `${source.draw(shortText)}\r${source.draw(shortText)}\u2028` }
 }
 
-export const aims: ReadonlyArray<readonly [Reached<LiteralFeature>, Gen<LiteralCase>]> = [
-	["a carriage return in a check's constant", withRun("\r", "forbidden")],
-	["a line feed in a check's constant", withRun("\n", "forbidden")],
-	["a CR LF pair in a check's constant", withRun("\r\n", "forbidden")],
-	["a tab in a check's constant", withRun("\t", "forbidden")],
-	["another C0 control in a check's constant", withRun("\u000b", "forbidden")],
-	["a C1 control or DEL in a check's constant", withRun("\u0085", "forbidden")],
-	["a line or paragraph separator in a check's constant", withRun("\u2028", "forbidden")],
-	["a quote and a backslash in a check's constant", withRun("'\\", "forbidden")],
-	["a long check constant", withLong("forbidden")],
-	["a carriage return in a function body's constant", withRun("\r", "selected")],
-	["a line or paragraph separator in a function body's constant", withRun("\u2029", "selected")],
-	["a long function body constant", withLong("selected")],
-	["the selected text judged in D", judged],
-	["the selected text rewritten judged out of D", judged]
-]
+export const aims = {
+	"a carriage return in a check's constant": withRun("\r", "forbidden"),
+	"a line feed in a check's constant": withRun("\n", "forbidden"),
+	"a CR LF pair in a check's constant": withRun("\r\n", "forbidden"),
+	"a tab in a check's constant": withRun("\t", "forbidden"),
+	"another C0 control in a check's constant": withRun("\u000b", "forbidden"),
+	"a C1 control or DEL in a check's constant": withRun("\u0085", "forbidden"),
+	"a line or paragraph separator in a check's constant": withRun("\u2028", "forbidden"),
+	"a quote and a backslash in a check's constant": withRun("'\\", "forbidden"),
+	"a long check constant": withLong("forbidden"),
+	"a carriage return in a function body's constant": withRun("\r", "selected"),
+	"a line or paragraph separator in a function body's constant": withRun("\u2029", "selected"),
+	"a long function body constant": withLong("selected"),
+	"the selected text judged in D": judged,
+	"the selected text rewritten judged out of D": judged
+} satisfies { readonly [S in LiteralFeature]?: Gen<LiteralCase> }
 
 /** Whether a character is a line boundary of Python's str.splitlines other than the line feed and the CR LF pair. */
 const isBoundary = (ch: string): boolean =>

@@ -445,54 +445,52 @@ export const bindCaseGen: Gen<BindCase> = (source) =>
  * of the box's thirty arms alone reaches: a UNION ALL in parentheses, a NOT EXISTS beside its level side's fixed value,
  * and a bound over a column a derived table fixes.
  */
-export const bindAims: ReadonlyArray<readonly [BindFeature, Gen<BindCase>]> = [
-	[
-		"a probe of a group in its order, an ordered seek of its group then its order",
-		caseAt({ kind: "ordered", how: "group", order: "a" })
-	],
-	[
-		"a probe of a group's last row, an ordered seek of its group then its order",
-		caseAt({ kind: "ordered", how: "last", order: "a" })
-	],
-	[
-		"a probe in an order no B-tree holds, an internal compiler error",
-		caseAt({ kind: "ordered", how: "last", order: "d" })
-	],
-	[
-		"a reader's conjunct moved through every arm of a fenced UNION nested in another's arm, binding the read there",
-		caseAt({ kind: "nested" })
-	],
-	[
-		"a reader's numeric tag excludes an arm of a derived UNION ALL, its other arm the body, T read once",
-		caseAt({ kind: "tagged" })
-	],
-	["a whole read beneath a window, at no partition", caseAt({ kind: "window", at: "b" })],
-	["a seek beneath a window, at its partition", caseAt({ kind: "window", at: "a" })],
-	[
-		"a derived table read per earlier row at its stored read's key",
-		(source): BindCase => ({
-			place: { kind: "joined", over: "stored" },
-			fixed: Arr.filter(fixedColumns, (f) => f !== "b" && source.draw(boolean)),
-			ranged: false
-		})
-	],
-	[
-		"a whole read of few values alone",
-		(): BindCase => ({ place: { kind: "top" }, fixed: ["f"], ranged: false })
-	],
-	[
-		"a derived UNION ALL in parentheses, its members appended to its reader's item",
-		caseAt({ kind: "union", at: "parenthesized" })
-	],
-	[
-		"a NOT EXISTS whose level side its level fixes, anti-joined by a nested loop",
-		caseAt({ kind: "exists", not: true, over: "values", pinned: true })
-	],
-	[
-		"a reader's conjunct over a column its derived table fixes, placed where the value is",
-		caseAt({ kind: "fixed through" })
-	]
-]
+export const bindAims = {
+	"a probe of a group in its order, an ordered seek of its group then its order": caseAt({
+		kind: "ordered",
+		how: "group",
+		order: "a"
+	}),
+	"a probe of a group's last row, an ordered seek of its group then its order": caseAt({
+		kind: "ordered",
+		how: "last",
+		order: "a"
+	}),
+	"a probe in an order no B-tree holds, an internal compiler error": caseAt({
+		kind: "ordered",
+		how: "last",
+		order: "d"
+	}),
+	"a reader's conjunct moved through every arm of a fenced UNION nested in another's arm, binding the read there":
+		caseAt({ kind: "nested" }),
+	"a reader's numeric tag excludes an arm of a derived UNION ALL, its other arm the body, T read once":
+		caseAt({ kind: "tagged" }),
+	"a whole read beneath a window, at no partition": caseAt({ kind: "window", at: "b" }),
+	"a seek beneath a window, at its partition": caseAt({ kind: "window", at: "a" }),
+	"a derived table read per earlier row at its stored read's key": (source): BindCase => ({
+		place: { kind: "joined", over: "stored" },
+		fixed: Arr.filter(fixedColumns, (f) => f !== "b" && source.draw(boolean)),
+		ranged: false
+	}),
+	"a whole read of few values alone": (): BindCase => ({
+		place: { kind: "top" },
+		fixed: ["f"],
+		ranged: false
+	}),
+	"a derived UNION ALL in parentheses, its members appended to its reader's item": caseAt({
+		kind: "union",
+		at: "parenthesized"
+	}),
+	"a NOT EXISTS whose level side its level fixes, anti-joined by a nested loop": caseAt({
+		kind: "exists",
+		not: true,
+		over: "values",
+		pinned: true
+	}),
+	"a reader's conjunct over a column its derived table fixes, placed where the value is": caseAt({
+		kind: "fixed through"
+	})
+} satisfies { readonly [S in BindFeature]?: Gen<BindCase> }
 
 /** The conjunct of T's WHERE fixing `column`: a literal's, a placeholder's, and v's through pgvector's `=`. */
 const fixing = (column: FixedColumn): Expr =>

@@ -1,13 +1,13 @@
 /** What output-sink.test.ts's property reads: drawn bodies, destinations and faults, and where their bytes land. */
 
 import {
-	type Aimed,
-	aimed,
 	constant,
 	element,
 	type Gen,
 	map,
-	weighted
+	weighted,
+	steeredAt,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import type { ScratchDir } from "@bjornpagen/testing/resources"
 import {
@@ -354,43 +354,40 @@ const file = (
 })
 
 /** Writes, aimed at each pending situation by one built to reach it. */
-export const aimedSinkings: Aimed<Sinking, SinkFeature> = aimed(sinkings, [
-	[
-		"text to a terminal",
-		forced({
-			media: ["application/json", true],
-			destination: { kind: "stdout" },
-			terminal: true,
-			fault: "none"
-		})
-	],
-	[
-		"binary refused at a terminal",
-		forced({ media: ["image/png", false], destination: { kind: "stdout" }, terminal: true })
-	],
-	[
-		"--output - with binary at a terminal",
-		forced({ media: ["image/png", false], destination: { kind: "dash" }, terminal: true })
-	],
-	[
-		"a reader gone away",
-		forced({ media: ["application/json", true], destination: { kind: "stdout" }, fault: "EPIPE" })
-	],
-	[
-		"a stdout write failure",
-		forced({
-			media: ["application/json", true],
-			destination: { kind: "stdout" },
-			fault: "disk full"
-		})
-	],
-	["a failing body", forced({ destination: file("fresh", false), fault: "none", bodyFails: true })],
-	["a fresh file", forced({ destination: file("fresh", false), bodyFails: false })],
-	["an existing file refused", forced({ destination: file("existing", false) })],
-	["an existing file forced", forced({ destination: file("existing", true), bodyFails: false })],
-	[
-		"a file made while streaming",
-		forced({ destination: file("made while streaming", false), bodyFails: false })
-	],
-	["a missing directory", forced({ destination: file("in a missing directory", false) })]
-])
+export const aimedSinkings: Steered<Sinking, SinkFeature> = steeredAt(sinkings, {
+	"text to a terminal": forced({
+		media: ["application/json", true],
+		destination: { kind: "stdout" },
+		terminal: true,
+		fault: "none"
+	}),
+	"binary refused at a terminal": forced({
+		media: ["image/png", false],
+		destination: { kind: "stdout" },
+		terminal: true
+	}),
+	"--output - with binary at a terminal": forced({
+		media: ["image/png", false],
+		destination: { kind: "dash" },
+		terminal: true
+	}),
+	"a reader gone away": forced({
+		media: ["application/json", true],
+		destination: { kind: "stdout" },
+		fault: "EPIPE"
+	}),
+	"a stdout write failure": forced({
+		media: ["application/json", true],
+		destination: { kind: "stdout" },
+		fault: "disk full"
+	}),
+	"a failing body": forced({ destination: file("fresh", false), fault: "none", bodyFails: true }),
+	"a fresh file": forced({ destination: file("fresh", false), bodyFails: false }),
+	"an existing file refused": forced({ destination: file("existing", false) }),
+	"an existing file forced": forced({ destination: file("existing", true), bodyFails: false }),
+	"a file made while streaming": forced({
+		destination: file("made while streaming", false),
+		bodyFails: false
+	}),
+	"a missing directory": forced({ destination: file("in a missing directory", false) })
+})

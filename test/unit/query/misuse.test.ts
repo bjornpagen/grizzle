@@ -38,7 +38,7 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { aimed, finite } from "@bjornpagen/testing/gen"
+import { finite, steeredAtList } from "@bjornpagen/testing/gen"
 import { drawnFeature } from "@bjornpagen/testing/lsw"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
@@ -76,7 +76,7 @@ import {
  *   after as many steered cases as there are situations
  */
 export const theQueryBuildersUntypedCoreBuildsACanonicalDescriptionFromALiveArgumentRefusesAStaleOneAndFromAnyOtherRefusesWithATypedErrorOrBuildsOne =
-	property.explore(aimed(caseGen, aims), {
+	property.explore(steeredAtList(caseGen, aims), {
 		needs: {},
 		budget: { floor: 375, steered: situations.length },
 		situations: situations satisfies ReadonlyArray<Reached<MisuseFeature>>,

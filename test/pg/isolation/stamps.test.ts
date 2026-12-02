@@ -48,45 +48,18 @@ import {
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /**
- * Each way a stamping race meets: waiters, keys shared and apart, a unit's clocks and children, and a later-begun call
- * stamped first.
- */
-const raceSituations = [
-	"a waiter whose holder committed",
-	"a waiter whose holder rolled back",
-	"three calls at one key",
-	"keys apart at once",
-	"two clocks of one unit at one key",
-	"two clocks of one unit in one call",
-	"two children of one unit's clock at one key",
-	"children of a clock no unit holds sharing a field",
-	"a later-begun call stamped first",
-	"a later-begun call stamped first at another clock or child of its unit"
-] as const satisfies ReadonlyArray<Reached<StampFeature>>
-
-/**
  * Calls that stamp one scope's key take turns and stamp as their serial run in commit order does, across every clock
  * and child of the scope, with no refusal, while calls at different keys never wait on each other.
  *
  * Its budget, derived:
  *
  * @limitKind derived
- * @owner test/pg/isolation/stamps.test.ts, this property's search
- * @unit cases: the rotating stream's runs, and the steered phase's most
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 1, as it ran before: the rotating stream explores for what no situation names, and no claim rests
- *   on it; steered, one case per situation: its space is aimed (stamps.fixtures.ts aimedStampRaces), a case whose turn
- *   aims at a situation the aimed race that reaches it, whatever order its sessions end in, and the runner's turns aim
- *   a window's cases at distinct pending situations (the toolchain's features.ts Turns), so none is pending after as
- *   many steered cases as there are situations. Each kill's witness is the floor's case, aimed at the first situation,
- *   the sitting: a writer generate refuses installs no shape, failing any race; and a later-begun Mark at kid 0 stamping
- *   first, before two committed Events at its part 0, is stamped the same instant again by a head left at itself, the
- *   second Event's place 0 again by a place head that stays, and an Event below the Mark by its own child's head
+ * @derivation runs 1, as it ran before: the rotating stream explores for what no situation names, and no claim rests on
+ *   it
  */
 export const callsThatStampOneScopesKeyTakeTurnsAndStampAsTheirSerialRunInCommitOrderDoesAcrossItsClocksWhileCallsAtDifferentKeysNeverWaitOnEachOther =
 	property.explore(aimedStampRaces, {
 		needs: { shape: Substrate.fresh(generatedShape) },
-		situations: raceSituations,
 		check:
 			({ shape }, c: Case<StampFeature>) =>
 			(race) =>
@@ -114,7 +87,7 @@ export const callsThatStampOneScopesKeyTakeTurnsAndStampAsTheirSerialRunInCommit
 			kind: "specification",
 			name: "the serial run of the committed calls in commit order: each scope key's instants rise from the first call's clock across every clock and child of the scope, each the greater of its clock and one past the one before, each group's places from 0, no stamp lost or repeated; every call succeeds; a call at one key waits on an open one before it, and one at another key waits on none"
 		},
-		budget: { floor: 1, steered: raceSituations.length },
+		budget: { floor: 1 },
 		kept: [],
 		kills: [
 			{

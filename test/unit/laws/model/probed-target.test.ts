@@ -1,12 +1,10 @@
 import { assert } from "@bjornpagen/testing/assert"
-import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
 	checkIndexes,
 	checkReports,
 	type Feature,
-	FEATURES,
 	featuresOf,
 	installationOf,
 	objectsOf,
@@ -22,20 +20,13 @@ import {
  * only where it saves one, and reports a key every duplicate breaks.
  *
  * @limitKind derived
- * @owner test/unit/laws/model/probed-target.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 75, a quarter of 300, its suite's before it was a property
- *   (test/unit/laws/model/probed-target.test.ts at 4ca3036a); steered, one case per situation: each steered case
- *   reaches the situation its turn aims at by construction (probed-target.fixtures.ts sketchSpace, a sketch written for
- *   each), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts
- *   Turns), so no situation is pending after as many steered cases as there are situations
+ *   (test/unit/laws/model/probed-target.test.ts at 4ca3036a)
  */
 export const aFixedTargetsUNIQUEBesideTheReverseProbesOutOfItsSelectionPlansNoRedundantPairAUniqueIndexPerReferencedSetAndNoneBeyondTheKeysAndReferencesNoMoreObjectsThanTheImpliedKeysRestatedAConstantOnlyWhereItSavesOneAndReportsAKeyEveryDuplicateBreaks =
 	property.explore(sketchSpace, {
 		needs: {},
-		budget: { floor: 75, steered: FEATURES.length },
-		situations: FEATURES satisfies ReadonlyArray<Reached<Feature>>,
+		budget: { floor: 75 },
 		check: (_, c: Case<Feature>) => (s) =>
 			Effect.sync(() => {
 				c.noteAll(featuresOf(s))

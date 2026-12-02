@@ -19,9 +19,8 @@
  * stored value seen again meets itself under Seen's key.
  */
 
-import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect } from "effect"
+import { Effect } from "effect"
 import {
 	type ArmsCase,
 	armsCase,
@@ -37,9 +36,6 @@ import { baseSubstrate, Substrate } from "#test/support/substrate/substrate.ts"
 /** A variant's arms appended, renamed and their fields' rosters shrunk by migration keep every stored value. */
 export const aVariantsArmsGrowByMigrationKeepingEveryStoredValue = property.explore(armsCases, {
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
-	situations: Arr.map(armsCases.aims, ([situation]) => situation) satisfies ReadonlyArray<
-		Reached<ArmsFeature>
-	>,
 	check:
 		({ substrate }, c: Case<ArmsFeature>) =>
 		(k: ArmsCase) =>
@@ -54,9 +50,7 @@ export const aVariantsArmsGrowByMigrationKeepingEveryStoredValue = property.expl
 		kind: "second-implementation",
 		name: "the values written, under the second version's handles"
 	},
-	/** Every situation is aimed at by a case constructed to reach it (armsCases), so its steered phase is one case per
-	 * situation, derived. */
-	budget: { floor: 3, steered: armsCases.aims.length },
+	budget: { floor: 3 },
 	kept: [],
 	kills: [
 		{
@@ -96,9 +90,6 @@ export const aVariantsArmsGrowByMigrationKeepingEveryStoredValue = property.expl
  */
 export const aVariantsSubsetWidensAndNarrowsByMigration = property.explore(subsetCases, {
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
-	situations: Arr.map(subsetCases.aims, ([situation]) => situation) satisfies ReadonlyArray<
-		Reached<SubsetFeature>
-	>,
 	check:
 		({ substrate }, c: Case<SubsetFeature>) =>
 		(k: SubsetCase) =>
@@ -113,9 +104,7 @@ export const aVariantsSubsetWidensAndNarrowsByMigration = property.explore(subse
 		kind: "second-implementation",
 		name: "the values written, under the second version's subset"
 	},
-	/** Every situation is aimed at by a case constructed to reach it (subsetCases), so its steered phase is one case per
-	 * situation, derived. */
-	budget: { floor: 3, steered: subsetCases.aims.length },
+	budget: { floor: 3 },
 	kept: [],
 	kills: [
 		{

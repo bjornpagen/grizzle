@@ -1,7 +1,6 @@
 import { assert } from "@bjornpagen/testing/assert"
 import {
 	aimed,
-	type Aimed,
 	boolean,
 	element,
 	finite,
@@ -9,7 +8,6 @@ import {
 	type Gen,
 	int
 } from "@bjornpagen/testing/gen"
-import { Array as Arr } from "effect"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import { numericMaxPrecision, numericMaxScale } from "#compiler/scalar/values/fault.ts"
@@ -74,12 +72,6 @@ const admitted = ([a, b]: Pair): boolean => {
 	)
 }
 
-/** The property's situations: an admitted power evaluated, and one next to exp(6000) among them. */
-export const situations = [
-	"an admitted power evaluated",
-	"a power next to exp(6000) evaluated"
-] as const satisfies ReadonlyArray<WorkFeature>
-
 /** exp(6000)'s decimal weight, the bound power_var's exponential path meets PostgreSQL's limit at. */
 const expLimitWeight = 6000 / Math.LN10
 
@@ -118,10 +110,10 @@ const aimOf = (feature: WorkFeature): Gen<PowerBatch> => {
  * The work property's space: power-pairs.ts powerBatch, and a steered case whose turn aims at a pending situation drawn
  * at it (aimOf), so the steered phase reaches every situation in at most as many cases as there are.
  */
-export const batchSpace: Aimed<PowerBatch, WorkFeature> = aimed(
-	powerBatch,
-	Arr.map(situations, (feature) => [feature, aimOf(feature)] as const)
-)
+export const batchSpace = aimed(powerBatch, {
+	"an admitted power evaluated": aimOf("an admitted power evaluated"),
+	"a power next to exp(6000) evaluated": aimOf("a power next to exp(6000) evaluated")
+})
 
 /**
  * The suites' fixed powers: the costliest power the proof admits that they know, and their edges, each a point of the

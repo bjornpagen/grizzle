@@ -293,22 +293,6 @@ export type ReverseFeature =
 	| "a run cut short by a set"
 	| "a key led by a prefix of the referencing columns"
 
-export const reverseFeatures: Arr.NonEmptyReadonlyArray<ReverseFeature> = [
-	"free text first",
-	"free text between",
-	"free text last",
-	"only free text",
-	"a run cut short by width",
-	"a B-tree",
-	"a hash index",
-	"covered by a declared key",
-	"a selected source",
-	"into a superkey",
-	"a set referencing column",
-	"a run cut short by a set",
-	"a key led by a prefix of the referencing columns"
-]
-
 /** Whether a case's target is keyed by fewer columns than the containment references. */
 const intoSuperkey = (c: ReverseCase): boolean => c.superkey && c.types.length > 1
 

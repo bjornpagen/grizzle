@@ -22,19 +22,13 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { type Case as CaseOf, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
-import {
-	caseGen,
-	executesSituations,
-	type Feature,
-	servedRoles
-} from "#test/unit/cli/served-executes.fixtures.ts"
+import { caseGen, type Feature, servedRoles } from "#test/unit/cli/served-executes.fixtures.ts"
 
 /** Every function of the installation's own a role's served file calls is granted to the role. */
 export const everyFunctionOfTheInstallationsOwnARolesServedFileCallsIsGrantedToTheRole =
 	property.explore(caseGen, {
 		needs: {},
-		situations: executesSituations,
-		budget: { floor: 4, steered: executesSituations.length },
+		budget: { floor: 4 },
 		check: (_, notes: CaseOf<Feature>) => (c) =>
 			Effect.gen(function* () {
 				if (c.roles.length === 2) {

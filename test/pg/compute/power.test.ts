@@ -189,32 +189,18 @@ export const numericPowerAgainstPostgreSQL19AgreesOnTheValueDisplayScaleAndFailu
 		]
 	})
 
-/** A guarded power refused, and one proved. */
-const guardedSituations = [
-	"guarded power refused",
-	"guarded power proved"
-] as const satisfies ReadonlyArray<Reached<GuardedFeature>>
-
 /**
  * Numeric power against PostgreSQL 19 never proves a power over a guarded base that PostgreSQL fails at its guard's ends.
  *
  * Its budget, derived:
  *
  * @limitKind derived
- * @owner test/pg/compute/power.test.ts, this property's search
- * @unit cases: the rotating stream's runs, and the steered phase's most
- * @scope one run of the property, on any run seed: its kept case, its floor, its steered phase and its rotating stream
- * @derivation runs 1, as it ran before: the rotating stream explores for what no situation names, and no claim rests
- *   on it; steered, one case per situation: its space is aimed (power.fixtures.ts guardedBatches), a case whose turn
- *   aims at a refusal or a proof a drawn batch beside a power the proof refuses or proves, so it reaches it by
- *   construction, and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
- *   features.ts Turns), so none is pending after as many steered cases as there are situations. Its kill's witness is
- *   its kept case, which replays before any stream, and the refusal's aim, which holds that power
+ * @derivation runs 1, as it ran before: the rotating stream explores for what no situation names, and no claim rests on
+ *   it
  */
 export const numericPowerAgainstPostgreSQL19NeverProvesAPowerOverAGuardedBaseThatPostgreSQLFailsAtItsGuardsEnds =
 	property.explore(guardedBatches, {
 		needs: { evaluator: Substrate.rolledBack(powerEvaluator) },
-		situations: guardedSituations,
 		check:
 			({ evaluator }, c: Case<GuardedFeature>) =>
 			(batch) =>
@@ -279,7 +265,7 @@ export const numericPowerAgainstPostgreSQL19NeverProvesAPowerOverAGuardedBaseTha
 					)
 				),
 		oracle: { kind: "postgresql", name: "power's failure at the guard's ends" },
-		budget: { floor: 1, steered: guardedSituations.length },
+		budget: { floor: 1 },
 		kept: [
 			{
 				token: ReplayToken(
@@ -300,34 +286,17 @@ export const numericPowerAgainstPostgreSQL19NeverProvesAPowerOverAGuardedBaseTha
 		]
 	})
 
-/** A float power admitted, one over a subnormal base, and a refusal where dpow underflows and where it overflows. */
-const floatSituations = [
-	"admitted",
-	"admitted over a subnormal base",
-	"refused where dpow underflows",
-	"refused where dpow overflows"
-] as const satisfies ReadonlyArray<Reached<FloatFeature>>
-
 /**
  * Numeric power against PostgreSQL 19 never proves a float power over bases of every binary exponent that PostgreSQL's dpow fails.
  *
  * Its budget, derived:
  *
  * @limitKind derived
- * @owner test/pg/compute/power.test.ts, this property's search
- * @unit cases: the rotating stream's runs, and the steered phase's most
- * @scope one run of the property, on any run seed: its kept case, its floor, its steered phase and its rotating stream
- * @derivation runs 1, as it ran before: the rotating stream explores for what no situation names, and no claim rests
- *   on it; steered, one case per situation: its space is aimed (power.fixtures.ts floatBatches), a case whose turn aims
- *   at a situation a drawn batch beside the power that reaches it, so it reaches it by construction, and the runner's
- *   turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so none is pending
- *   after as many steered cases as there are situations. Its kill's witness is its kept case, which replays before any
- *   stream, and the underflow's aim, which holds its second power
+ * @derivation runs 1, as it ran before: the rotating stream explores for what no situation names, and no claim rests on it
  */
 export const numericPowerAgainstPostgreSQL19NeverProvesAFloatPowerOverBasesOfEveryBinaryExponentThatPostgreSQLsDpowFails =
 	property.explore(floatBatches, {
 		needs: { evaluator: Substrate.rolledBack(powerEvaluator) },
-		situations: floatSituations,
 		check:
 			({ evaluator }, c: Case<FloatFeature>) =>
 			(batch) =>
@@ -406,7 +375,7 @@ export const numericPowerAgainstPostgreSQL19NeverProvesAFloatPowerOverBasesOfEve
 			kind: "postgresql",
 			name: "dpow's 22003 on a zero result of a nonzero base or an infinite one (float.c)"
 		},
-		budget: { floor: 1, steered: floatSituations.length },
+		budget: { floor: 1 },
 		kept: [
 			{
 				token: ReplayToken(

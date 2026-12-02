@@ -919,60 +919,90 @@ const no: Gen<boolean> = constant(false)
  * The aims of the construct cases: for each family, a drawn document with that family's plant; for each variant, the
  * document's line, the config's switch and the plant's choice that make it.
  */
-export const AIMS: ReadonlyArray<readonly [Feature, Space<ConstructCase>]> = [
-	...Arr.map(FAMILIES, (family): readonly [Feature, Space<ConstructCase>] => [
-		family,
-		aimedAt(Option.none(), asDrawn, (line, config) => familyPlant(family, line, config))
-	]),
-	[
-		"a required deepObject refused with its operation",
-		aimedAt(Option.none(), unswitched, (_, config) => deepScalarPlant(config, yes))
-	],
-	[
-		"a deepObject the scalar switch admits",
-		aimedAt(Option.none(), scalarsOn, (_, config) => deepScalarPlant(config, boolean))
-	],
-	[
-		"a required XML part refused with its operation",
-		aimedAt(Option.none(), asDrawn, () => xmlPartPlant(yes))
-	],
-	["a 3.0 default refused", aimedAt(Option.some("3.0"), asDrawn, (line) => defaultPlant(line, no))],
-	[
-		"a nonconforming default kept as an annotation",
-		aimedAt(Option.some("3.1"), asDrawn, (line) => defaultPlant(line, no))
-	],
-	[
-		"a 3.0 read-only property left out",
-		aimedAt(Option.some("3.0"), asDrawn, (line) => readOnlyPlant(line, boolean))
-	],
-	[
-		"a read-only property through a reference",
-		aimedAt(Option.none(), asDrawn, (line) => readOnlyPlant(line, yes))
-	],
-	["a described password", aimedAt(Option.none(), asDrawn, (line) => passwordPlant(line, yes))],
-	["a binary part", aimedAt(Option.none(), asDrawn, (line) => passwordPartPlant(line, no))],
-	["a 3.0 byte property", aimedAt(Option.some("3.0"), asDrawn, (line) => bytePlant(line, no))],
-	[
-		"a base64 contentEncoding",
-		aimedAt(Option.some("3.1"), asDrawn, (line) => bytePlant(line, yes))
-	],
-	[
-		"an int64 property",
-		aimedAt(Option.none(), asDrawn, (line) => numericPlant(line, constant<NumericKind>("int64")))
-	],
-	[
-		"an undeclared name beside a declared one",
-		aimedAt(Option.none(), asDrawn, (line) => undeclaredPlant(line, yes))
-	],
-	[
-		"a 3.2 undeclared name",
-		aimedAt(Option.some("3.2"), asDrawn, (line) => undeclaredPlant(line, boolean))
-	],
-	[
-		"a tag folding to servers",
-		aimedAt(Option.none(), asDrawn, () => reservedTagPlant(element(["servers", "Servers"])))
-	]
-]
+export const AIMS = {
+	"a deepObject over an object or a scalar": aimedAt(Option.none(), asDrawn, (line, config) =>
+		familyPlant("a deepObject over an object or a scalar", line, config)
+	),
+	"a deepObject over objects alone": aimedAt(Option.none(), asDrawn, (line, config) =>
+		familyPlant("a deepObject over objects alone", line, config)
+	),
+	"a discriminator with no composition": aimedAt(Option.none(), asDrawn, (line, config) =>
+		familyPlant("a discriminator with no composition", line, config)
+	),
+	"a discriminator over a composition": aimedAt(Option.none(), asDrawn, (line, config) =>
+		familyPlant("a discriminator over a composition", line, config)
+	),
+	"a schema-driven XML part": aimedAt(Option.none(), asDrawn, (line, config) =>
+		familyPlant("a schema-driven XML part", line, config)
+	),
+	"a JSON object part": aimedAt(Option.none(), asDrawn, (line, config) =>
+		familyPlant("a JSON object part", line, config)
+	),
+	"an opaque XML body": aimedAt(Option.none(), asDrawn, (line, config) =>
+		familyPlant("an opaque XML body", line, config)
+	),
+	"a default outside its type": aimedAt(Option.none(), asDrawn, (line, config) =>
+		familyPlant("a default outside its type", line, config)
+	),
+	"a read-only body property": aimedAt(Option.none(), asDrawn, (line, config) =>
+		familyPlant("a read-only body property", line, config)
+	),
+	"a password property": aimedAt(Option.none(), asDrawn, (line, config) =>
+		familyPlant("a password property", line, config)
+	),
+	"a password or binary part": aimedAt(Option.none(), asDrawn, (line, config) =>
+		familyPlant("a password or binary part", line, config)
+	),
+	"a byte or base64 property": aimedAt(Option.none(), asDrawn, (line, config) =>
+		familyPlant("a byte or base64 property", line, config)
+	),
+	"a numeric property": aimedAt(Option.none(), asDrawn, (line, config) =>
+		familyPlant("a numeric property", line, config)
+	),
+	"an undeclared requirement name": aimedAt(Option.none(), asDrawn, (line, config) =>
+		familyPlant("an undeclared requirement name", line, config)
+	),
+	"a tag folding to a fixed api module": aimedAt(Option.none(), asDrawn, (line, config) =>
+		familyPlant("a tag folding to a fixed api module", line, config)
+	),
+	"a required deepObject refused with its operation": aimedAt(
+		Option.none(),
+		unswitched,
+		(_, config) => deepScalarPlant(config, yes)
+	),
+	"a deepObject the scalar switch admits": aimedAt(Option.none(), scalarsOn, (_, config) =>
+		deepScalarPlant(config, boolean)
+	),
+	"a required XML part refused with its operation": aimedAt(Option.none(), asDrawn, () =>
+		xmlPartPlant(yes)
+	),
+	"a 3.0 default refused": aimedAt(Option.some("3.0"), asDrawn, (line) => defaultPlant(line, no)),
+	"a nonconforming default kept as an annotation": aimedAt(Option.some("3.1"), asDrawn, (line) =>
+		defaultPlant(line, no)
+	),
+	"a 3.0 read-only property left out": aimedAt(Option.some("3.0"), asDrawn, (line) =>
+		readOnlyPlant(line, boolean)
+	),
+	"a read-only property through a reference": aimedAt(Option.none(), asDrawn, (line) =>
+		readOnlyPlant(line, yes)
+	),
+	"a described password": aimedAt(Option.none(), asDrawn, (line) => passwordPlant(line, yes)),
+	"a binary part": aimedAt(Option.none(), asDrawn, (line) => passwordPartPlant(line, no)),
+	"a 3.0 byte property": aimedAt(Option.some("3.0"), asDrawn, (line) => bytePlant(line, no)),
+	"a base64 contentEncoding": aimedAt(Option.some("3.1"), asDrawn, (line) => bytePlant(line, yes)),
+	"an int64 property": aimedAt(Option.none(), asDrawn, (line) =>
+		numericPlant(line, constant<NumericKind>("int64"))
+	),
+	"an undeclared name beside a declared one": aimedAt(Option.none(), asDrawn, (line) =>
+		undeclaredPlant(line, yes)
+	),
+	"a 3.2 undeclared name": aimedAt(Option.some("3.2"), asDrawn, (line) =>
+		undeclaredPlant(line, boolean)
+	),
+	"a tag folding to servers": aimedAt(Option.none(), asDrawn, () =>
+		reservedTagPlant(element(["servers", "Servers"]))
+	)
+} satisfies { readonly [S in Feature]?: Space<ConstructCase> }
 
 const isObject = (value: Json | undefined): value is JsonObject =>
 	Predicate.isObject(value) && !Arr.isArray(value)

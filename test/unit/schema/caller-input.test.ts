@@ -15,7 +15,7 @@
  */
 
 import { type Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAt, type Space } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { carrierUnion } from "#compiler/schema/record.ts"
@@ -31,17 +31,17 @@ import {
 	literalCarrier,
 	meet,
 	rosterName,
-	type UnionCase,
 	unionCaseGen,
-	type UnionFeature
+	type UnionFeature,
+	type UnionCase
 } from "#test/unit/schema/caller-input.fixtures.ts"
 
 /** Caller input refuses a union of carriers that meet no column, and unites every other pair. Its budget is its suite's before it was a property (test/unit/schema/caller-input.test.ts at 4ca3036a): 200 runs and 200 steered cases. */
 export const callerInputRefusesAUnionOfCarriersThatMeetNoColumnAndUnitesEveryOtherPair =
 	property.explore(
-		aimed<UnionCase, UnionFeature>(unionCaseGen, [
-			["closed ids of two rosters", closedIdsOfTwoRostersGen]
-		]),
+		steeredAt(unionCaseGen, {
+			"closed ids of two rosters": closedIdsOfTwoRostersGen
+		} satisfies { readonly [S in UnionFeature]?: Space<UnionCase> }),
 		{
 			needs: {},
 			budget: { floor: 50, steered: 200 },

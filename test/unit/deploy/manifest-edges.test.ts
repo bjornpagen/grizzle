@@ -15,7 +15,6 @@
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
-import type { Reached } from "@bjornpagen/testing/features"
 import { aimed, int, type Space } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
@@ -43,26 +42,19 @@ const setsSpace: Space<DeploySubject> = (source) => {
 /** A generated schema, as a draft reads it. */
 const generatedSpace: Space<DeploySubject> = (source) => generatedGen(source)
 
-/** The situations the property must reach. */
-const edgeSituations: Arr.NonEmptyReadonlyArray<EdgeFeature> = [
-	"an object naming another",
-	"a set's domain a table's cast names"
-]
-
 /**
  * Generated schemas, aimed at each situation at a set's schema: its table's CHECK names the roster's bits domain, so an
  * object names another and a set's domain a table's cast names, in every version.
  */
-const edgeSpace = aimed(
-	generatedSpace,
-	Arr.map(edgeSituations, (feature) => [feature, setsSpace] as const)
-)
+const edgeSpace = aimed(generatedSpace, {
+	"an object naming another": setsSpace,
+	"a set's domain a table's cast names": setsSpace
+})
 
 /** Every object a manifest's statements name is one its edges create it after, and the install order keeps every edge. Its rotating stream runs 40 cases, its count when it was written; its space is aimed at each of its situations (edgeSpace), so its steered phase is one case per situation, derived. */
 export const everyObjectAStatementNamesIsOneItsEdgesCreateItAfter = property.explore(edgeSpace, {
 	needs: {},
-	budget: { floor: 10, steered: edgeSituations.length },
-	situations: edgeSituations satisfies ReadonlyArray<Reached<EdgeFeature>>,
+	budget: { floor: 10 },
 	check: (_, c: Case<EdgeFeature>) => (desc) =>
 		Effect.sync(() => {
 			const [drafted] = draftChain(

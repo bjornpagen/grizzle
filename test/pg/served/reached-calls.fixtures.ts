@@ -393,40 +393,37 @@ const aimedAt =
  * volatility that stores or keeps live what it reads; for a call only another role reaches, a drawn case of two roles
  * or more whose first reads Item with ownFn and whose second does not.
  */
-export const aims: ReadonlyArray<readonly [ReachedFeature, Gen<ReachedCase>]> = [
-	["a call in a program's own Description, granted", aimedAt((rc) => reading(rc, "own"), {})],
-	[
-		"a call in a live derived relation's definition, granted",
-		aimedAt((rc) => reading(rc, "derived"), { derived: "stable" })
-	],
-	[
-		"a call in a stored derived relation's definition, granted",
-		aimedAt((rc) => reading(rc, "derived"), { derived: "immutable" })
-	],
-	["a call two derived relations down, granted", aimedAt((rc) => reading(rc, "nested"), {})],
-	["a call in a query entry's definition, granted", aimedAt((rc) => reading(rc, "entry"), {})],
-	[
-		"a call only another role's programs reach, withheld",
-		(source) => {
-			const c = source.draw(caseGen)
-			const [first, ...rest] = c.roles
-			const [second = source.draw(roleGen("second")), ...others] = rest
-			const withoutOwn: RoleCase = {
-				...second,
-				readings: Arr.filter(second.readings, (r) => r !== "own")
-			}
-			return { ...c, roles: [reading(first, "own"), withoutOwn, ...others] }
+export const aims = {
+	"a call in a program's own Description, granted": aimedAt((rc) => reading(rc, "own"), {}),
+	"a call in a live derived relation's definition, granted": aimedAt(
+		(rc) => reading(rc, "derived"),
+		{ derived: "stable" }
+	),
+	"a call in a stored derived relation's definition, granted": aimedAt(
+		(rc) => reading(rc, "derived"),
+		{ derived: "immutable" }
+	),
+	"a call two derived relations down, granted": aimedAt((rc) => reading(rc, "nested"), {}),
+	"a call in a query entry's definition, granted": aimedAt((rc) => reading(rc, "entry"), {}),
+	"a call only another role's programs reach, withheld": (source) => {
+		const c = source.draw(caseGen)
+		const [first, ...rest] = c.roles
+		const [second = source.draw(roleGen("second")), ...others] = rest
+		const withoutOwn: RoleCase = {
+			...second,
+			readings: Arr.filter(second.readings, (r) => r !== "own")
 		}
-	],
-	[
-		"a role reading only a live derived relation over its call, run as the role",
-		aimedAt((rc) => ({ ...rc, readings: ["derived"], writes: false }), { derived: "stable" })
-	],
-	[
-		"a writer of a holder reading a stored relation through its definition, run as the role",
-		aimedAt((rc) => ({ ...reading(rc, "derived"), writes: true }), { derived: "immutable" })
-	]
-]
+		return { ...c, roles: [reading(first, "own"), withoutOwn, ...others] }
+	},
+	"a role reading only a live derived relation over its call, run as the role": aimedAt(
+		(rc) => ({ ...rc, readings: ["derived"], writes: false }),
+		{ derived: "stable" }
+	),
+	"a writer of a holder reading a stored relation through its definition, run as the role": aimedAt(
+		(rc) => ({ ...reading(rc, "derived"), writes: true }),
+		{ derived: "immutable" }
+	)
+} satisfies { readonly [S in ReachedFeature]?: Gen<ReachedCase> }
 
 /** A case's facts, as the installation loads them. */
 export const factsOf = (c: ReachedCase) => ({

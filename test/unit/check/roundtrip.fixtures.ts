@@ -19,7 +19,7 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { TextBounds } from "@bjornpagen/grizzle-text/regex/dfa"
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { aimed, type Aimed, type Gen, map } from "@bjornpagen/testing/gen"
+import { type Gen, map, steeredAtList, type Steered } from "@bjornpagen/testing/gen"
 import {
 	type Broken,
 	type Corrupted,
@@ -1478,7 +1478,7 @@ const rewrittenIn: { readonly [W in Rewritten]: Gen<ProgramSketch> } = {
  * The drawn cases, and each situation aimed at a case that reaches it on every draw: the planted case live, each
  * rewrite's program live, and each rule's program broken by it.
  */
-export const caseSpace: Aimed<CaseSource, Feature> = aimed(drawnCase, [
+export const caseSpace: Steered<CaseSource, Feature> = steeredAtList(drawnCase, [
 	["live", aimedAt(plantedSketchGen, { kind: "live" })],
 	...Arr.map(
 		rewrites,

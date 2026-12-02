@@ -1,6 +1,6 @@
 /** What the properties of ecma.test.ts read: its spaces, models and helpers. */
 
-import { type Aimed, aimed, array, element, type Gen, int } from "@bjornpagen/testing/gen"
+import { array, element, type Gen, int, steeredAt, type Steered } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, String as Str } from "effect"
 import {
 	families,
@@ -87,7 +87,7 @@ const astralEndGen: Gen<PatternCase> = (source) => {
  * Patterns of a family's alphabet, aimed while pending at an end anchor beside a line feed and at one matched after an
  * astral code point.
  */
-export const patternSpace: Aimed<PatternCase, Feature> = aimed(caseGen, [
-	["an end anchor beside a line feed", lineFeedGen],
-	["an end anchor matched after an astral code point", astralEndGen]
-])
+export const patternSpace: Steered<PatternCase, Feature> = steeredAt(caseGen, {
+	"an end anchor beside a line feed": lineFeedGen,
+	"an end anchor matched after an astral code point": astralEndGen
+})

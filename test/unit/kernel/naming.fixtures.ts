@@ -436,7 +436,16 @@ const namingCaseOf: { readonly [S in (typeof namingSituations)[number]]: NamingC
  * the case that holds it (namingCaseOf), so the steered phase reaches every situation in at most as many cases as there
  * are.
  */
-export const namingSpace: Aimed<NamingCase, NamingFeature> = aimed(
-	namingCaseGen,
-	Arr.map(namingSituations, (situation) => [situation, constant(namingCaseOf[situation])] as const)
-)
+export const namingSpace: Aimed<NamingCase, NamingFeature> = aimed(namingCaseGen, {
+	"named native": constant(namingCaseOf["named native"]),
+	"a containment over a selected side": constant(
+		namingCaseOf["a containment over a selected side"]
+	),
+	"checked domain": constant(namingCaseOf["checked domain"]),
+	"text domain": constant(namingCaseOf["text domain"]),
+	"a key statement": constant(namingCaseOf["a key statement"]),
+	"a readable row check": constant(namingCaseOf["a readable row check"]),
+	"a hashed law column": constant(namingCaseOf["a hashed law column"]),
+	"an empty level above": constant(namingCaseOf["an empty level above"]),
+	"a rule's trigger": constant(namingCaseOf["a rule's trigger"])
+})

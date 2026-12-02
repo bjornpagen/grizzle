@@ -32,7 +32,7 @@ import { Matcher } from "@bjornpagen/grizzle-text/regex/match"
 import { buildNfa, configurationsOf } from "@bjornpagen/grizzle-text/regex/nfa"
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { aimed, element } from "@bjornpagen/testing/gen"
+import { element, steeredAt, steeredAtList, type Space } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, String as Str } from "effect"
 import { analyzeText } from "#compiler/text/refinement.ts"
@@ -58,7 +58,6 @@ import {
 	familyPatterns,
 	type GeneratedFeature,
 	keyedByIr,
-	type KeyCase,
 	keyCaseGen,
 	type KeyFeature,
 	testLoc,
@@ -74,13 +73,14 @@ import {
 	twoSpellings,
 	utf8Bytes,
 	workCaseGen,
-	type WorkFeature
+	type WorkFeature,
+	type KeyCase
 } from "#test/unit/text/membership.fixtures.ts"
 
 /** Host NFA membership equals ECMAScript on the handwritten family patterns, over their families' strings and walks of their own NFA, every pattern accepting and refusing. Its budget is its suite's before it was a property (test/unit/text/membership.test.ts at 4ca3036a): 6000 runs and 6000 steered cases. */
 export const hostNFAMembershipEqualsECMAScriptOnTheHandwrittenFamilyPatternsOverTheirFamiliesStringsAndWalksOfTheirOwnNFAEveryPatternAcceptingAndRefusing =
 	property.explore(
-		aimed(familyCaseGen, [
+		steeredAtList(familyCaseGen, [
 			...Arr.map(
 				acceptances,
 				([p, subject]) => [`${p.label} accepts`, (): FamilyCase => [p, subject]] as const
@@ -295,9 +295,9 @@ export const everyClaimedFactHoldsOnTheSamplesTautologiesAcceptFiniteLanguagesAr
 
 /** Every claimed fact holds on the samples equal canonical keys never disagree. Its budget is its suite's before it was a property (test/unit/text/membership.test.ts at 4ca3036a): 2000 runs and 2000 steered cases. */
 export const everyClaimedFactHoldsOnTheSamplesEqualCanonicalKeysNeverDisagree = property.explore(
-	aimed<KeyCase, KeyFeature>(keyCaseGen, [
-		["distinct keys of patterns one code point apart", oneLiteralChangedGen]
-	]),
+	steeredAt(keyCaseGen, {
+		"distinct keys of patterns one code point apart": oneLiteralChangedGen
+	} satisfies { readonly [S in KeyFeature]?: Space<KeyCase> }),
 	{
 		needs: {},
 		budget: { floor: 500, steered: 2000 },

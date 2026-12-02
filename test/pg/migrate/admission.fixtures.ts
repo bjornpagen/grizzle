@@ -1,7 +1,7 @@
 /** What the properties of admission.test.ts read: its spaces, models and helpers. */
 
 import { assert, assertVariant, defined } from "@bjornpagen/testing/assert"
-import { aimed, boolean, constant, element, type Gen } from "@bjornpagen/testing/gen"
+import { boolean, constant, element, type Gen, steeredAtList } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { readLedger } from "#adapter/migrate/apply.ts"
 import { statementsFor } from "#adapter/migrate/ledger.ts"
@@ -141,7 +141,7 @@ const editOf =
 
 /** The edits: drawn among every kind, and while a kind's feature is pending an edit of that kind, which the case runs
  * and notes. */
-export const editSpace = aimed<Edit, EditFeature>(
+export const editSpace = steeredAtList<Edit, EditFeature>(
 	editOf(element(editKinds)),
 	Arr.map(editKinds, (kind) => [featureOf(kind), editOf(constant(kind))] as const)
 )

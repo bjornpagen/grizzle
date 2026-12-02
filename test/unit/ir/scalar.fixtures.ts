@@ -876,21 +876,16 @@ const typmodAt =
  * value the typmod cannot store (typmodBoundary), which overflows it; one digit past the scale under 1, which rounds to
  * a value the typmod stores; and 0, which every typmod stores.
  */
-export const typmodAims: Arr.NonEmptyReadonlyArray<readonly [TypmodFeature, Gen<TypmodCase>]> = [
-	["an infinity refused", typmodAt(() => element(["Infinity", "-Infinity"]))],
-	["NaN admitted", typmodAt(() => constant("NaN"))],
-	[
-		"a negative scale",
-		(source) => [decimal(source), source.draw(int(1, 14)), source.draw(int(-4, -1))] as const
-	],
-	[
-		"a scale above the precision",
-		(source) => {
-			const precision = source.draw(int(1, 14))
-			return [decimal(source), precision, source.draw(int(precision + 1, 16))] as const
-		}
-	],
-	["an overflow refused", typmodBoundary],
-	["a rounding refused", typmodAt((scale) => constant(`0.${Str.repeat(scale)("0")}1`))],
-	["a value admitted", typmodAt(() => constant("0"))]
-]
+export const typmodAims = {
+	"an infinity refused": typmodAt(() => element(["Infinity", "-Infinity"])),
+	"NaN admitted": typmodAt(() => constant("NaN")),
+	"a negative scale": (source) =>
+		[decimal(source), source.draw(int(1, 14)), source.draw(int(-4, -1))] as const,
+	"a scale above the precision": (source) => {
+		const precision = source.draw(int(1, 14))
+		return [decimal(source), precision, source.draw(int(precision + 1, 16))] as const
+	},
+	"an overflow refused": typmodBoundary,
+	"a rounding refused": typmodAt((scale) => constant(`0.${Str.repeat(scale)("0")}1`)),
+	"a value admitted": typmodAt(() => constant("0"))
+} satisfies { readonly [S in TypmodFeature]?: Gen<TypmodCase> }

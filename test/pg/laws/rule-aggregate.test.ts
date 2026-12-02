@@ -48,7 +48,7 @@
  *   groups beside it, as the plan it carries reads it.
  */
 import type { Reached } from "@bjornpagen/testing/features"
-import { aimed, recorded } from "@bjornpagen/testing/gen"
+import { recorded, steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect, Formatter } from "effect"
 import {
@@ -72,7 +72,7 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
  * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
 export const aRuleOverAnAggregatingDerivedRelationCommitsExactlyTheWritesWhoseStateKeepsEveryLawRecomputedOverTheWholeState =
-	property.explore(aimed(recorded(caseGen, keptCases), aims), {
+	property.explore(steeredAt(recorded(caseGen, keptCases), aims), {
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
 		situations: [
 			refusedAcrossUnits,

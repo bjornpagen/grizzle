@@ -12,7 +12,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
@@ -34,17 +34,17 @@ import {
  * deprecated-flag.test.ts); its budget is that count, 41 drawn lines, and up to 48 steered while a situation is unreached.
  */
 export const commandLine = property.explore(
-	aimed(lines.space, [
-		["help requested", lines.help],
-		["version requested", lines.version],
-		["a short alias typed", lines.alias],
-		["an integer past 2^53 handed on", lines.pastSafe],
-		["a dash-led value in its own token", lines.dashToken],
-		["a dash-led value after =", lines.dashEquals],
-		["a repeated flag refused by one item", lines.repeatedRefused],
-		["two deprecated flags given", lines.twoDeprecated],
-		["an argument refused", lines.argumentRefused]
-	]),
+	steeredAt(lines.space, {
+		"help requested": lines.help,
+		"version requested": lines.version,
+		"a short alias typed": lines.alias,
+		"an integer past 2^53 handed on": lines.pastSafe,
+		"a dash-led value in its own token": lines.dashToken,
+		"a dash-led value after =": lines.dashEquals,
+		"a repeated flag refused by one item": lines.repeatedRefused,
+		"two deprecated flags given": lines.twoDeprecated,
+		"an argument refused": lines.argumentRefused
+	}),
 	{
 		needs: {},
 		situations: [
@@ -182,14 +182,14 @@ export const commandLine = property.explore(
  * settings, and up to 16 steered while a situation is unreached.
  */
 export const wholeNumbers = property.explore(
-	aimed(settings, [
-		["leading zeros taken", settingArms.leadingZeros],
-		["zero idle seconds refused", settingArms.zeroIdle],
-		["past the safe integers refused", settingArms.pastSafe],
-		["a fraction refused", settingArms.fraction],
-		["a sign refused", settingArms.sign],
-		["a negative number refused", settingArms.negative]
-	]),
+	steeredAt(settings, {
+		"leading zeros taken": settingArms.leadingZeros,
+		"zero idle seconds refused": settingArms.zeroIdle,
+		"past the safe integers refused": settingArms.pastSafe,
+		"a fraction refused": settingArms.fraction,
+		"a sign refused": settingArms.sign,
+		"a negative number refused": settingArms.negative
+	}),
 	{
 		needs: {},
 		situations: [

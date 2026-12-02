@@ -11,7 +11,9 @@ import {
 	int,
 	map,
 	string,
-	weighted
+	weighted,
+	steeredAtList,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, String as Str } from "effect"
 import { maxIdentifierBytes } from "#compiler/core/identity.ts"
@@ -110,14 +112,6 @@ export type ByteFeature = "under the limit" | "at the limit" | "one byte past" |
 
 export type LimitFeature = ByteFeature | "two at the limit apart"
 
-export const limitSituations = [
-	"under the limit",
-	"at the limit",
-	"one byte past",
-	"far past",
-	"two at the limit apart"
-] as const satisfies ReadonlyArray<LimitFeature>
-
 /** A declared name and its conversion. */
 type Named = { readonly declared: string; readonly converted: string }
 
@@ -169,10 +163,13 @@ const limitAim = (feature: LimitFeature): Gen<readonly [Named, Named]> => {
  * case whose turn aims at a pending situation drawn at it (limitAim), so the steered phase reaches every situation in
  * at most as many cases as there are.
  */
-export const limitSpace: Aimed<readonly [Named, Named], LimitFeature> = aimed(
-	namesAt(targetGen),
-	Arr.map(limitSituations, (feature) => [feature, limitAim(feature)] as const)
-)
+export const limitSpace: Aimed<readonly [Named, Named], LimitFeature> = aimed(namesAt(targetGen), {
+	"under the limit": limitAim("under the limit"),
+	"at the limit": limitAim("at the limit"),
+	"one byte past": limitAim("one byte past"),
+	"far past": limitAim("far past"),
+	"two at the limit apart": limitAim("two at the limit apart")
+})
 
 export const situationOf = (bytes: number): ByteFeature =>
 	bytes < maxIdentifierBytes
@@ -266,7 +263,7 @@ const systemColumnOf = (feature: `${SystemColumn} refused`): SystemColumn => {
  * The system-column property's space: fieldNamedGen, and a steered case whose turn aims at a pending situation drawn at
  * it (fieldNamedAim), so the steered phase reaches every situation in at most as many cases as there are.
  */
-export const fieldNamedSpace: Aimed<FieldNamed, SystemColumnFeature> = aimed(
+export const fieldNamedSpace: Steered<FieldNamed, SystemColumnFeature> = steeredAtList(
 	fieldNamedGen,
 	Arr.map(systemColumnSituations, (feature) => [feature, fieldNamedAim(feature)] as const)
 )
@@ -348,7 +345,7 @@ export const builderSituations: ReadonlyArray<BuilderFeature> = [
  * the same rosters builderSituations is, so the steered phase reaches every situation in at most as many cases as
  * there are.
  */
-export const builderSpace: Aimed<BuilderCase, BuilderFeature> = aimed(builderCaseGen, [
+export const builderSpace: Steered<BuilderCase, BuilderFeature> = steeredAtList(builderCaseGen, [
 	...Arr.flatMap(nameBuilders, (builder) => [
 		[
 			`${builder} built`,

@@ -4,8 +4,6 @@ import { indices } from "@bjornpagen/grizzle-text/base/array"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import {
-	type Aimed,
-	aimed,
 	array,
 	constant,
 	element,
@@ -14,7 +12,9 @@ import {
 	shuffled,
 	subarray,
 	subset,
-	weighted
+	weighted,
+	steeredAtList,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { regex } from "arkregex"
 import { Array as Arr, Option, Order, Record as Rec } from "effect"
@@ -947,7 +947,7 @@ export const loweringSituations = [
  * The drawn definitions, and a steered case whose turn aims at a pending situation drawn at it (aimOf, a pair at its
  * lowered shape's case), so the steered phase reaches every situation in at most as many cases as there are.
  */
-export const caseSpace: Aimed<LoweringCase, Shape> = aimed(
+export const caseSpace: Steered<LoweringCase, Shape> = steeredAtList(
 	drawnGen,
 	Arr.map(
 		loweringSituations,

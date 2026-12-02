@@ -50,15 +50,12 @@ import {
 	declaration,
 	type DeclaredFeature,
 	type EvidenceFeature,
-	evidenceSituations,
 	evidenceSpace,
 	extra,
 	type FactsFeature,
-	factsSituations,
 	factsSpace,
 	carrierOf,
 	type IdentityFeature,
-	identitySituations,
 	identitySpace,
 	idsNeed,
 	kt,
@@ -67,9 +64,7 @@ import {
 	named,
 	nameKey,
 	type NamedFeature,
-	namedSituations,
 	namedSpace,
-	pairingSituations,
 	pairingSpace,
 	people,
 	rt,
@@ -150,20 +145,13 @@ export const rangeLawsRefusesAContainmentPairingMoreThanOneRangeFieldWhateverEls
  * steered phase reaches every situation the floor left in at most as many cases as there are situations.
  *
  * @limitKind derived
- * @owner test/unit/analysis/logical/theory.test.ts, this property's search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 75, a quarter of 300, what its suite stated before it became a property
- *   (test/unit/analysis/logical/theory.test.ts:284 at 8cad5bce, its runs and its coverage's cases); steered, one case
- *   per situation: each steered case reaches the situation its turn aims at by construction (theory.fixtures.ts
- *   pairingAim, a case for every situation), and the runner's turns aim a window's cases at distinct pending situations
- *   (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ *   (test/unit/analysis/logical/theory.test.ts:284 at 8cad5bce, its runs and its coverage's cases)
  */
 export const fieldCompatibilityClassesAdmitAContainmentsPairingOfTwoFieldsExactlyWhenTheirBaseCarriersAreOneKeepingADomainATypmodAndARefinementInsideOneClass =
 	property.explore(pairingSpace, {
 		needs: {},
-		budget: { floor: 75, steered: pairingSituations.length },
-		situations: pairingSituations,
+		budget: { floor: 75 },
 		check:
 			(_, c: Case<ClassFeature>) =>
 			([a, pairing, b]) =>
@@ -232,20 +220,13 @@ export const fieldCompatibilityClassesAdmitAContainmentsPairingOfTwoFieldsExactl
  * steered phase reaches every situation the floor left in at most as many cases as there are situations.
  *
  * @limitKind derived
- * @owner test/unit/analysis/logical/theory.test.ts, this property's search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 75, a quarter of 300, what its suite stated before it became a property
- *   (test/unit/analysis/logical/theory.test.ts:539 at 8cad5bce, its runs and its coverage's cases); steered, one case
- *   per situation: each steered case reaches the situation its turn aims at by construction (theory.fixtures.ts
- *   factsAim, a case for every situation), and the runner's turns aim a window's cases at distinct pending situations
- *   (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ *   (test/unit/analysis/logical/theory.test.ts:539 at 8cad5bce, its runs and its coverage's cases)
  */
 export const violationQueriesMeanWhatTheirLawsSayEveryLawsViolationQueryNamesExactlyTheWitnessesItsStatementsMeaningGivesOverDrawnFactsOfWork =
 	property.explore(factsSpace, {
 		needs: {},
-		budget: { floor: 75, steered: factsSituations.length },
-		situations: factsSituations,
+		budget: { floor: 75 },
 		check: (_, c: Case<FactsFeature>) => (facts) =>
 			Effect.sync(() => {
 				const expected = new Map(
@@ -392,21 +373,13 @@ export const violationQueriesMeanWhatTheirLawsSayACandidateKeysWitnessesAreTheVa
  * steered phase reaches every situation the floor left in at most as many cases as there are situations.
  *
  * @limitKind derived
- * @owner test/unit/analysis/logical/theory.test.ts, this property's search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 38, a quarter of 150, what its suite stated before it became a property
- *   (test/unit/analysis/logical/theory.test.ts:795 at 8cad5bce, its runs and its coverage's cases); steered, one case
- *   per situation: each steered case reaches the situation its turn aims at by construction (theory.fixtures.ts
- *   evidenceAim, a case for every situation), and the runner's turns aim a window's cases at distinct pending
- *   situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are
- *   situations
+ *   (test/unit/analysis/logical/theory.test.ts:795 at 8cad5bce, its runs and its coverage's cases)
  */
 export const evidenceAndItsValidityContextKeysAndChecksAreImmediateStorageFactsUnderOwnershipsConstraintNamesAContainmentIntoAClosedRelationHoldsAtEveryStatementAndAnyOtherInCommittedSnapshots =
 	property.explore(evidenceSpace, {
 		needs: {},
-		budget: { floor: 38, steered: evidenceSituations.length },
-		situations: evidenceSituations,
+		budget: { floor: 38 },
 		check: (_, c: Case<EvidenceFeature>) => (desc) =>
 			Effect.sync(() => {
 				const owned = ownedFixture(desc).owned
@@ -479,20 +452,13 @@ export const evidenceAndItsValidityContextKeysAndChecksAreImmediateStorageFactsU
  * steered phase reaches every situation the floor left in at most as many cases as there are situations.
  *
  * @limitKind derived
- * @owner test/unit/analysis/logical/theory.test.ts, this property's search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 25, a quarter of 100, what its suite stated before it became a property
- *   (test/unit/analysis/logical/theory.test.ts:867 at 8cad5bce, its runs and its coverage's cases); steered, one case
- *   per situation: each steered case reaches the situation its turn aims at by construction (theory.fixtures.ts
- *   namedAim, a case for every situation), and the runner's turns aim a window's cases at distinct pending situations
- *   (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ *   (test/unit/analysis/logical/theory.test.ts:867 at 8cad5bce, its runs and its coverage's cases)
  */
 export const evidenceAndItsValidityContextLawSpecializationStatesWhichContainmentsAreImmediateThroughTheImmediateSetTheoryEvidenceReads =
 	property.explore(namedSpace, {
 		needs: {},
-		budget: { floor: 25, steered: namedSituations.length },
-		situations: namedSituations,
+		budget: { floor: 25 },
 		check:
 			(_, c: Case<NamedFeature>) =>
 			([desc, named]) =>
@@ -559,21 +525,13 @@ const sameStatements = Arr.makeEquivalence((a: number, b: number) => a === b)
  * steered phase reaches every situation the floor left in at most as many cases as there are situations.
  *
  * @limitKind derived
- * @owner test/unit/analysis/logical/theory.test.ts, this property's search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 13, a quarter of 50, what its suite stated before it became a property
- *   (test/unit/analysis/logical/theory.test.ts:942 at 8cad5bce, its runs and its coverage's cases); steered, one case
- *   per situation: each steered case reaches the situation its turn aims at by construction (theory.fixtures.ts
- *   identityAim, a case for every situation), and the runner's turns aim a window's cases at distinct pending
- *   situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are
- *   situations
+ *   (test/unit/analysis/logical/theory.test.ts:942 at 8cad5bce, its runs and its coverage's cases)
  */
 export const lawIdentitiesAreDeterministicIndependentOfDeclarationOrderAndOfUnrelatedStatements =
 	property.explore(identitySpace, {
 		needs: {},
-		budget: { floor: 13, steered: identitySituations.length },
-		situations: identitySituations,
+		budget: { floor: 13 },
 		check:
 			(_, c: Case<IdentityFeature>) =>
 			([order, added, at]) =>

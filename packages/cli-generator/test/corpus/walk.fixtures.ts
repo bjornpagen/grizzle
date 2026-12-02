@@ -7,8 +7,6 @@
 
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import {
-	type Aimed,
-	aimed,
 	array,
 	boolean,
 	constant,
@@ -16,7 +14,9 @@ import {
 	type Gen,
 	map,
 	oneOf,
-	uniqueKeys
+	uniqueKeys,
+	steeredAt,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Option, Order, Record, String as Str } from "effect"
@@ -591,32 +591,26 @@ const inlineOperation = (parameters: ReadonlyArray<ParameterSketch>): Gen<Operat
  * Documents, aimed at the two parameter situations a drawn document reaches rarely: a path item's header overridden by
  * an operation's header named in another case, and an operation's two parameters of one name in two locations.
  */
-export const documentSpace: Aimed<DocumentSketch, Feature> = aimed(documentGen, [
-	[
-		"a header overridden in another case",
-		holdingItem((source) => ({
-			path: "/a",
-			form: "inline",
-			parameters: [{ in: "header", name: "id", form: "inline" }],
-			servers: Option.none(),
-			operations: [source.draw(inlineOperation([{ in: "header", name: "Id", form: "inline" }]))]
-		}))
-	],
-	[
-		"the same name in two locations",
-		holdingItem((source) => ({
-			path: "/a",
-			form: "inline",
-			parameters: [],
-			servers: Option.none(),
-			operations: [
-				source.draw(
-					inlineOperation([
-						{ in: "query", name: "id", form: "inline" },
-						{ in: "header", name: "id", form: "inline" }
-					])
-				)
-			]
-		}))
-	]
-])
+export const documentSpace: Steered<DocumentSketch, Feature> = steeredAt(documentGen, {
+	"a header overridden in another case": holdingItem((source) => ({
+		path: "/a",
+		form: "inline",
+		parameters: [{ in: "header", name: "id", form: "inline" }],
+		servers: Option.none(),
+		operations: [source.draw(inlineOperation([{ in: "header", name: "Id", form: "inline" }]))]
+	})),
+	"the same name in two locations": holdingItem((source) => ({
+		path: "/a",
+		form: "inline",
+		parameters: [],
+		servers: Option.none(),
+		operations: [
+			source.draw(
+				inlineOperation([
+					{ in: "query", name: "id", form: "inline" },
+					{ in: "header", name: "id", form: "inline" }
+				])
+			)
+		]
+	}))
+})

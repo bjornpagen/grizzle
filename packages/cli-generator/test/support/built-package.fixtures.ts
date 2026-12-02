@@ -1,5 +1,4 @@
 import {
-	aimed,
 	array,
 	bytes,
 	characterOf,
@@ -9,7 +8,9 @@ import {
 	oneOf,
 	option,
 	string,
-	weighted
+	weighted,
+	steeredAt,
+	type Space
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, FileSystem, Option, Path } from "effect"
 import { type CaptureServer, captureServer } from "#test/support/capture-server.ts"
@@ -255,12 +256,9 @@ export const bodyNotJson = (c: Invocation): boolean =>
  * Invocations, aimed at a body that is no JSON text, the usage error the runtime raises (errors.ts UsageError) where
  * every other usage exit is the parser's.
  */
-export const invocations = aimed<Invocation, ExitFeature>(invocation, [
-	[
-		"a body that is no JSON text",
-		(source) => ({
-			...invocation(source),
-			argv: { kind: "update", id: text(source), items: ["--body", element(NOT_JSON)(source)] }
-		})
-	]
-])
+export const invocations = steeredAt(invocation, {
+	"a body that is no JSON text": (source) => ({
+		...invocation(source),
+		argv: { kind: "update", id: text(source), items: ["--body", element(NOT_JSON)(source)] }
+	})
+} satisfies { readonly [S in ExitFeature]?: Space<Invocation> })

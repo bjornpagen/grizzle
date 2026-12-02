@@ -1,6 +1,6 @@
 import { nonEmpty } from "@bjornpagen/testing/assert"
 import { keyOf, type Reached } from "@bjornpagen/testing/features"
-import { aimed, element, type Gen } from "@bjornpagen/testing/gen"
+import { element, type Gen, steeredAtList } from "@bjornpagen/testing/gen"
 import type { Source } from "@bjornpagen/testing/source"
 import { keep, type Swarm, swarm, swarmChoice } from "@bjornpagen/testing/swarm"
 import { Array as Arr, Effect, Option, Record as Rec, Result, String as Str } from "effect"
@@ -3460,7 +3460,7 @@ const prerequisites: { readonly [F in ChangeSetFeature]?: ReadonlyArray<ChangeSe
  * The drawn ChangeSets aimed at the required situations: a case whose turn aims at a requirement is drawn toward the
  * features it names (aimOf), every other case from the swarm aimed at none.
  */
-export const changeSetAimed = aimed(
+export const changeSetAimed = steeredAtList(
 	changeSetCases,
 	Arr.map(changeSetRequired, (situation) => [situation, caseGen(aimOf(situation))] as const)
 )

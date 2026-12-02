@@ -289,37 +289,33 @@ const quiet = { plain: "zymurgy", take: 8 } as const
  * holds; two lessons titled "graph" probed with a take of 1; a note "graph" probed plainly by "graph"; and lessons
  * titled "graph" and "cat" probed by "graph or cat", which websearch reads as either and plainto_tsquery as both.
  */
-export const searchCaseGen = aimed<SearchCase, MatchFeature>(drawnCase, [
-	[
-		"a query some lessons match",
-		probedWith([titled("graph")], [], { ...quiet, websearch: "graph" })
-	],
-	["a query no lesson matches", probedWith([], [], { ...quiet, websearch: "zymurgy" })],
-	[
-		"a take cut short of its matches",
-		probedWith([titled("graph"), titled("graphs")], [], {
-			plain: "zymurgy",
-			take: 1,
-			websearch: "graph"
-		})
-	],
-	[
-		"a plain query some note matches",
-		probedWith([], ["graph"], { websearch: "zymurgy", plain: "graph", take: 8 })
-	],
-	[
-		"a websearch query whose matches a plain parse reads otherwise",
-		probedWith([titled("graph"), titled("cat")], [], { ...quiet, websearch: "graph or cat" })
-	],
-	[
-		"a match whose rank and cover density differ",
-		probedWith([titled("graph")], [], { ...quiet, websearch: "graph" })
-	],
-	[
-		"a stored document weighting its title's lexemes A",
-		probedWith([titled("graph")], [], { ...quiet, websearch: "graph" })
-	]
-])
+export const searchCaseGen = aimed<SearchCase, MatchFeature>(drawnCase, {
+	"a query some lessons match": probedWith([titled("graph")], [], { ...quiet, websearch: "graph" }),
+	"a query no lesson matches": probedWith([], [], { ...quiet, websearch: "zymurgy" }),
+	"a take cut short of its matches": probedWith([titled("graph"), titled("graphs")], [], {
+		plain: "zymurgy",
+		take: 1,
+		websearch: "graph"
+	}),
+	"a plain query some note matches": probedWith([], ["graph"], {
+		websearch: "zymurgy",
+		plain: "graph",
+		take: 8
+	}),
+	"a websearch query whose matches a plain parse reads otherwise": probedWith(
+		[titled("graph"), titled("cat")],
+		[],
+		{ ...quiet, websearch: "graph or cat" }
+	),
+	"a match whose rank and cover density differ": probedWith([titled("graph")], [], {
+		...quiet,
+		websearch: "graph"
+	}),
+	"a stored document weighting its title's lexemes A": probedWith([titled("graph")], [], {
+		...quiet,
+		websearch: "graph"
+	})
+})
 
 /** A population's facts: each lesson and note by its position. */
 export const populationFacts = (p: Population): FactSet => ({

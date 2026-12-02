@@ -35,7 +35,6 @@
  * a planted fault of a realization, fails it. Features: every faithful outcome and every mutant above.
  */
 import { assert } from "@bjornpagen/testing/assert"
-import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Result } from "effect"
 import { ExecutionFailure } from "#adapter/errors/execution.ts"
@@ -56,7 +55,6 @@ import {
 	otherKey,
 	plantedAimed,
 	refusedOutcome,
-	situations,
 	someKey,
 	unreported,
 	violatingKey,
@@ -74,7 +72,6 @@ import {
 export const theWriteOraclesJudgementPassesAFaithfulRealizationAndRefusesEveryPlantedMutantOfIt =
 	property.explore(writeSpace, {
 		needs: {},
-		situations: situations satisfies ReadonlyArray<Reached<WriteExpectFeature>>,
 		check:
 			(_, n: Case<WriteExpectFeature>) =>
 			([schemaSketch, groupPick, factsSketch, changesSketch, arm]) =>
@@ -262,7 +259,7 @@ export const theWriteOraclesJudgementPassesAFaithfulRealizationAndRefusesEveryPl
 			kind: "specification",
 			name: "the expectation's faithful realization passes the judge and every planted mutant of it fails"
 		},
-		budget: { floor: 100, steered: situations.length },
+		budget: { floor: 100 },
 		kept: [],
 		kills: [
 			{

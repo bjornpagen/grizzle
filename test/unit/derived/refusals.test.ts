@@ -26,7 +26,6 @@
  *   above the root, reads only lower levels, reads no parameter and matches no context. Features: each mutation.
  */
 
-import { type Reached } from "@bjornpagen/testing/features"
 import { assertThat, fieldsAre } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
@@ -43,11 +42,9 @@ import {
 	entries,
 	type LawFeature,
 	lawOf,
-	lawSituations,
 	lawSpace,
 	mutated,
 	type Mutation,
-	mutationKinds,
 	ownedAtDoor,
 	refusalsEverywhere,
 	twinned,
@@ -60,20 +57,13 @@ import {
  * aggregate whose groups cross their units where the laws compile.
  *
  * @limitKind derived
- * @owner test/unit/derived/refusals.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 25, a quarter of 100, what its suite stated before it became a property
- *   (test/unit/derived/refusals.test.ts:528 at 8cad5bce); steered, one case per situation: each steered case reaches
- *   the situation its turn aims at by construction (refusals.fixtures.ts lawSpace, a law written for each), and the
- *   runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
- *   situation is pending after as many steered cases as there are situations
+ *   (test/unit/derived/refusals.test.ts:528 at 8cad5bce)
  */
 export const derivedRelationRefusalsRefuseAStatementWritingADerivedRelationsRowsAtEveryEntryAndARuleOverAnAggregateAcrossUnitsWhereTheLawsCompile =
 	property.explore(lawSpace, {
 		needs: {},
-		budget: { floor: 25, steered: lawSituations.length },
-		situations: lawSituations satisfies ReadonlyArray<Reached<LawFeature>>,
+		budget: { floor: 25 },
 		check: (_, c: Case<LawFeature>) => (law) =>
 			Effect.sync(() => {
 				c.note(`law ${law.kind}`)
@@ -153,20 +143,13 @@ export const derivedRelationRefusalsRefuseAStatementWritingADerivedRelationsRows
  * Derived relation refusals refuse a level, parameter or context an unchecked description can still write down.
  *
  * @limitKind derived
- * @owner test/unit/derived/refusals.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 10, a quarter of 40, what its suite stated before it became a property
- *   (test/unit/derived/refusals.test.ts:598 at 8cad5bce); steered, one case per situation: each steered case reaches
- *   the situation its turn aims at by construction (refusals.fixtures.ts unwritableSpace, a drawn schema under a
- *   mutation of the kind aimed at), and the runner's turns aim a window's cases at distinct pending situations (the
- *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ *   (test/unit/derived/refusals.test.ts:598 at 8cad5bce)
  */
 export const derivedRelationRefusalsRefuseALevelParameterOrContextAnUncheckedDescriptionCanStillWriteDown =
 	property.explore(unwritableSpace, {
 		needs: {},
-		budget: { floor: 10, steered: mutationKinds.length },
-		situations: mutationKinds satisfies ReadonlyArray<Reached<Mutation["kind"]>>,
+		budget: { floor: 10 },
 		check: (_, c: Case<Mutation["kind"]>) => (sketch) =>
 			Effect.gen(function* () {
 				const { gen, mutation } = ((s) => ({

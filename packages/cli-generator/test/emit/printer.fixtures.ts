@@ -3,8 +3,6 @@
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import { assert } from "@bjornpagen/testing/assert"
 import {
-	type Aimed,
-	aimed,
 	array,
 	boolean,
 	characterOf,
@@ -19,7 +17,9 @@ import {
 	subarray,
 	uniqueArray,
 	weighted,
-	type Weighted
+	type Weighted,
+	steeredAt,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { syntaxDiagnosticsOf } from "@bjornpagen/testing/syntax"
 import { regex } from "arkregex"
@@ -692,9 +692,9 @@ const brokenArrayModule: Gen<Module> = (s) => {
 }
 
 /** Modules, aimed at an array always broken while it is pending. */
-export const moduleSpace: Aimed<Module, Feature> = aimed(moduleGen, [
-	["an array always broken", brokenArrayModule]
-])
+export const moduleSpace: Steered<Module, Feature> = steeredAt(moduleGen, {
+	"an array always broken": brokenArrayModule
+})
 
 /** What reading a parsed module gives, or where it met a node the printer never prints. */
 type Read<A> = Result.Result<A, string>

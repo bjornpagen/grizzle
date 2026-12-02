@@ -23,9 +23,9 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect } from "effect"
+import { Effect } from "effect"
 import { memberBorrows } from "#compiler/analysis/isolation/borrows.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import {
@@ -66,10 +66,12 @@ const placings = {
  */
 export const theBorrowRulesPlaceEachReadOfAStatementOnceForEveryModeItTakesHoweverManyInstancesOfItsQueryCteReadIt =
 	property.explore(
-		aimed(
-			drawnGen,
-			Arr.map(situations, (s) => [s, situationAim(s)] as const)
-		),
+		steeredAt(drawnGen, {
+			"a read of a query CTE taking one mode at two instances": situationAim(
+				"a read of a query CTE taking one mode at two instances"
+			),
+			"a case of no such read": situationAim("a case of no such read")
+		}),
 		{
 			needs: {},
 			budget: { floor: 15, steered: situations.length },

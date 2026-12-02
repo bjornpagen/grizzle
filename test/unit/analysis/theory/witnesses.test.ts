@@ -29,7 +29,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { touches, witnesses } from "#compiler/analysis/theory/query.ts"
@@ -77,10 +77,22 @@ const situations = [
  */
 export const aRuleOverAQuerysWitnessesAreTheShapesItsArmsGiveItsViolationEveryOccurrenceCountedAndNameExactlyTheWritesItsTriggersFireOn =
 	property.explore(
-		aimed(
-			planGen,
-			Arr.map(situations, (f) => [f, featureAim(f)] as const)
-		),
+		steeredAt(planGen, {
+			"a check": featureAim("a check"),
+			"a contained": featureAim("a contained"),
+			"a key": featureAim("a key"),
+			"a match": featureAim("a match"),
+			"a negated match": featureAim("a negated match"),
+			"a match under two negations": featureAim("a match under two negations"),
+			"a target match": featureAim("a target match"),
+			"a target negation": featureAim("a target negation"),
+			"a target's match under two negations": featureAim("a target's match under two negations"),
+			"a self-join": featureAim("a self-join"),
+			"a relation an insert and a delete can both break": featureAim(
+				"a relation an insert and a delete can both break"
+			),
+			"a relation the rule never reads": featureAim("a relation the rule never reads")
+		}),
 		{
 			needs: {},
 			budget: { floor: 50, steered: situations.length },

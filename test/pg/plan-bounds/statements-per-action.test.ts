@@ -13,7 +13,7 @@
  * drawn shape reaches only where one of its members draws a parent.
  */
 import type { Reached } from "@bjornpagen/testing/features"
-import { aimed, boolean, element, type Gen } from "@bjornpagen/testing/gen"
+import { boolean, element, type Gen, steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Formatter, Option } from "effect"
 import { type BoundFeature, boundCase } from "#test/pg/plan-bounds/observed.ts"
@@ -61,7 +61,9 @@ const strataShapeGen: Gen<ShapeSketch> = (source) => ({
 
 /** A call sends its prologue, a statement per stratum and a fill per carried binding, and nothing else. */
 export const aCallSendsItsPrologueAStatementPerStratumAndAFillPerCarriedBinding = property.explore(
-	aimed(shapeGen, [["a two-strata write", strataShapeGen]] as const),
+	steeredAt(shapeGen, {
+		"a two-strata write": strataShapeGen
+	}),
 	{
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
 		situations: ["a carried binding", "a two-strata write"] satisfies ReadonlyArray<

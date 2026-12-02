@@ -358,39 +358,36 @@ export type BoundFeature =
  * an unsuspended visit of it and no end; no stage of the child's, so no sitting of its; the operator among the admins;
  * and the operator none of them.
  */
-export const boundCaseGen = aimed<BoundCase, BoundFeature>(drawnCase, [
-	[
-		"a child with open visits",
-		map(drawnCase, (c) => {
-			const at = { child: c.child, stage: 1 }
-			const visit = { ...at, k: 1 }
-			const same = (x: { readonly child: number; readonly stage: number }) =>
-				x.child === at.child && x.stage === at.stage
-			return {
-				...c,
-				stages: [
-					...Arr.filter(c.stages, (s) => !(s.child === at.child && s.key === at.stage)),
-					{ child: at.child, key: at.stage }
-				],
-				visits: [...Arr.filter(c.visits, (x) => !(same(x) && x.k === visit.k)), visit],
-				suspended: Arr.filter(c.suspended, (x) => !same(x)),
-				ended: Arr.filter(c.ended, (e) => !same(e))
-			}
-		})
-	],
-	[
-		"a child none of whose sittings is open",
-		map(drawnCase, (c) => ({ ...c, stages: Arr.filter(c.stages, (s) => s.child !== c.child) }))
-	],
-	[
-		"an admitted operator",
-		map(drawnCase, (c) => ({ ...c, admins: Arr.dedupe([...c.admins, c.operator]) }))
-	],
-	[
-		"an operator Admin does not hold",
-		map(drawnCase, (c) => ({ ...c, admins: Arr.filter(c.admins, (a) => a !== c.operator) }))
-	]
-])
+export const boundCaseGen = aimed<BoundCase, BoundFeature>(drawnCase, {
+	"a child with open visits": map(drawnCase, (c) => {
+		const at = { child: c.child, stage: 1 }
+		const visit = { ...at, k: 1 }
+		const same = (x: { readonly child: number; readonly stage: number }) =>
+			x.child === at.child && x.stage === at.stage
+		return {
+			...c,
+			stages: [
+				...Arr.filter(c.stages, (s) => !(s.child === at.child && s.key === at.stage)),
+				{ child: at.child, key: at.stage }
+			],
+			visits: [...Arr.filter(c.visits, (x) => !(same(x) && x.k === visit.k)), visit],
+			suspended: Arr.filter(c.suspended, (x) => !same(x)),
+			ended: Arr.filter(c.ended, (e) => !same(e))
+		}
+	}),
+	"a child none of whose sittings is open": map(drawnCase, (c) => ({
+		...c,
+		stages: Arr.filter(c.stages, (s) => s.child !== c.child)
+	})),
+	"an admitted operator": map(drawnCase, (c) => ({
+		...c,
+		admins: Arr.dedupe([...c.admins, c.operator])
+	})),
+	"an operator Admin does not hold": map(drawnCase, (c) => ({
+		...c,
+		admins: Arr.filter(c.admins, (a) => a !== c.operator)
+	}))
+})
 
 /** The child's own sittings, the rows the app's guard returns. */
 export const sittingsOfCase = (c: BoundCase) =>

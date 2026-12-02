@@ -385,13 +385,46 @@ export const conservativeAgreement = (
 	budget: Budget
 ) =>
 	oracleProperty(
-		aimed(
-			population,
-			Arr.map(
-				conservativeSituations,
-				(situation) => [situation, conservativeAims[situation]] as const
-			)
-		),
+		aimed(population, {
+			"relations:1": conservativeAims["relations:1"],
+			"relations:2": conservativeAims["relations:2"],
+			"relations:3": conservativeAims["relations:3"],
+			"relations:4": conservativeAims["relations:4"],
+			"composite primary key": conservativeAims["composite primary key"],
+			"candidate key": conservativeAims["candidate key"],
+			"composite candidate key": conservativeAims["composite candidate key"],
+			"pure set": conservativeAims["pure set"],
+			"closed roster": conservativeAims["closed roster"],
+			containment: conservativeAims["containment"],
+			"NaN fact": conservativeAims["NaN fact"],
+			"-0 fact": conservativeAims["-0 fact"],
+			"scaled numeric fact": conservativeAims["scaled numeric fact"],
+			"numeric spelling mismatch": conservativeAims["numeric spelling mismatch"],
+			"supplementary-plane text fact": conservativeAims["supplementary-plane text fact"],
+			MatchRegion: conservativeAims["MatchRegion"],
+			Filter: conservativeAims["Filter"],
+			ProjectSet: conservativeAims["ProjectSet"],
+			SemiJoin: conservativeAims["SemiJoin"],
+			AntiJoin: conservativeAims["AntiJoin"],
+			Union: conservativeAims["Union"],
+			Intersect: conservativeAims["Intersect"],
+			Difference: conservativeAims["Difference"],
+			Group: conservativeAims["Group"],
+			Take: conservativeAims["Take"],
+			Attach: conservativeAims["Attach"],
+			Recursive: conservativeAims["Recursive"],
+			Closed: conservativeAims["Closed"],
+			InputSet: conservativeAims["InputSet"],
+			"scalar parameter": conservativeAims["scalar parameter"],
+			"relation parameter": conservativeAims["relation parameter"],
+			"parameter take bound": conservativeAims["parameter take bound"],
+			"nested attach": conservativeAims["nested attach"],
+			"text domain": conservativeAims["text domain"],
+			"deferred foreign key": conservativeAims["deferred foreign key"],
+			nonempty: conservativeAims["nonempty"],
+			"facts reordered": conservativeAims["facts reordered"],
+			"a fact respelled": conservativeAims["a fact respelled"]
+		}),
 		{
 			situations: conservativeSituations,
 			perturb: "all",

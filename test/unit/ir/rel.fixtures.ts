@@ -1,7 +1,7 @@
 /** What the properties of rel.test.ts read: its spaces, models and helpers. */
 
 import { type Reached } from "@bjornpagen/testing/features"
-import { aimed, type Aimed, constant, type Gen, weighted } from "@bjornpagen/testing/gen"
+import { constant, type Gen, weighted, steeredAtList, type Steered } from "@bjornpagen/testing/gen"
 import { Array as Arr, Record } from "effect"
 import { makeIdSupply } from "#compiler/core/ids.ts"
 import { isRecord } from "#compiler/core/record.ts"
@@ -24,8 +24,8 @@ export const dags = weighted([
  */
 export const aimedDags = <const F extends string>(
 	situations: ReadonlyArray<Reached<F>>
-): Aimed<ValidDag, F> =>
-	aimed(
+): Steered<ValidDag, F> =>
+	steeredAtList(
 		dags,
 		Arr.map(situations, (situation) => [situation, everyKindDag] as const)
 	)

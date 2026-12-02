@@ -3,7 +3,15 @@
  * design 4.4's folds written as a walk over code points, apart from the module's own patterns.
  */
 
-import { aimed, type Aimed, array, constant, element, type Gen, map } from "@bjornpagen/testing/gen"
+import {
+	array,
+	constant,
+	element,
+	type Gen,
+	map,
+	steeredAt,
+	type Steered
+} from "@bjornpagen/testing/gen"
 import { regex } from "arkregex"
 import { Array as Arr, Option, Order, Result, String as Str } from "effect"
 import {
@@ -314,88 +322,66 @@ const of = (fold: Fold, pieces: Gen<ReadonlyArray<string>>): Gen<FoldCase> =>
 const separators = array(element(["", "-", "日本", "😀", "\u202E", " "]), { min: 0, max: 2 })
 
 /** Names under each fold, aimed at every fold's success and refusal and at each rule the fold applies. */
-export const foldSpace: Aimed<FoldCase, Feature> = aimed(caseGen(anyFold, anyPieces), [
-	...Arr.map(
-		["kebab", "camel", "pascal", "segment"] as const,
-		(fold) =>
-			[
-				`a ${fold} fold`,
-				of(
-					fold,
-					map(pieceGen, (piece) => ["list", "-", "Users", piece])
-				)
-			] as const
+export const foldSpace: Steered<FoldCase, Feature> = steeredAt(caseGen(anyFold, anyPieces), {
+	"a kebab fold": of(
+		"kebab",
+		map(pieceGen, (piece) => ["list", "-", "Users", piece])
 	),
-	...Arr.map(
-		["kebab", "camel", "pascal", "segment"] as const,
-		(fold) => [`an empty ${fold} fold refused`, of(fold, separators)] as const
+	"a camel fold": of(
+		"camel",
+		map(pieceGen, (piece) => ["list", "-", "Users", piece])
 	),
-	[
-		"a leading digit prefixed",
-		caseGen(
-			element<Fold>(["kebab", "camel", "pascal"]),
-			map(anyPieces, (pieces) => ["2", "fa", ...pieces])
-		)
-	],
-	[
-		"a reserved word suffixed",
-		caseGen(
-			element<Fold>(["camel", "pascal"]),
-			map(element(["class", "delete", "error", "keyof"]), (word) => [word])
-		)
-	],
-	[
-		"a named device refused",
-		of(
-			"segment",
-			map(element(["con", "Nul", "prn", "aux.txt"]), (word) => [word])
-		)
-	],
-	[
-		"a COM port refused",
-		of(
-			"segment",
-			map(element(["COM1", "com0", "Com9"]), (word) => [word])
-		)
-	],
-	[
-		"an LPT port refused",
-		of(
-			"segment",
-			map(element(["lpt9", "LPT0", "lpt5"]), (word) => [word])
-		)
-	],
-	[
-		"a segment over 64 characters refused",
-		of(
-			"segment",
-			constant(["abcdefghijklmnopqrstuvwxyzabcdefghijkl", "abcdefghijklmnopqrstuvwxyzabcdefghijkl"])
-		)
-	],
-	["a mark dropped", caseGen(anyFold, constant(["Crème", "é"]))],
-	[
-		"a compatibility character decomposed",
-		caseGen(
-			anyFold,
-			map(element(["ﬁ", "ｆｕｌｌ", "①"]), (piece) => ["list", "-", "Users", piece])
-		)
-	],
-	["a lower-to-upper boundary split", caseGen(anyFold, constant(["list", "Users"]))],
-	[
-		"a reserved word as a raw identifier",
-		caseGen(
-			anyFold,
-			map(element(["class", "delete", "keyof"]), (word) => [word])
-		)
-	],
-	[
-		"a device name as a raw segment",
-		caseGen(
-			anyFold,
-			map(element(["con", "prn", "lpt9"]), (word) => [word])
-		)
-	]
-])
+	"a pascal fold": of(
+		"pascal",
+		map(pieceGen, (piece) => ["list", "-", "Users", piece])
+	),
+	"a segment fold": of(
+		"segment",
+		map(pieceGen, (piece) => ["list", "-", "Users", piece])
+	),
+	"an empty kebab fold refused": of("kebab", separators),
+	"an empty camel fold refused": of("camel", separators),
+	"an empty pascal fold refused": of("pascal", separators),
+	"an empty segment fold refused": of("segment", separators),
+	"a leading digit prefixed": caseGen(
+		element<Fold>(["kebab", "camel", "pascal"]),
+		map(anyPieces, (pieces) => ["2", "fa", ...pieces])
+	),
+	"a reserved word suffixed": caseGen(
+		element<Fold>(["camel", "pascal"]),
+		map(element(["class", "delete", "error", "keyof"]), (word) => [word])
+	),
+	"a named device refused": of(
+		"segment",
+		map(element(["con", "Nul", "prn", "aux.txt"]), (word) => [word])
+	),
+	"a COM port refused": of(
+		"segment",
+		map(element(["COM1", "com0", "Com9"]), (word) => [word])
+	),
+	"an LPT port refused": of(
+		"segment",
+		map(element(["lpt9", "LPT0", "lpt5"]), (word) => [word])
+	),
+	"a segment over 64 characters refused": of(
+		"segment",
+		constant(["abcdefghijklmnopqrstuvwxyzabcdefghijkl", "abcdefghijklmnopqrstuvwxyzabcdefghijkl"])
+	),
+	"a mark dropped": caseGen(anyFold, constant(["Crème", "é"])),
+	"a compatibility character decomposed": caseGen(
+		anyFold,
+		map(element(["ﬁ", "ｆｕｌｌ", "①"]), (piece) => ["list", "-", "Users", piece])
+	),
+	"a lower-to-upper boundary split": caseGen(anyFold, constant(["list", "Users"])),
+	"a reserved word as a raw identifier": caseGen(
+		anyFold,
+		map(element(["class", "delete", "keyof"]), (word) => [word])
+	),
+	"a device name as a raw segment": caseGen(
+		anyFold,
+		map(element(["con", "prn", "lpt9"]), (word) => [word])
+	)
+})
 
 /** A case's whole answer: its fold, the laws the fold's name breaks, and the brands' membership of the raw input. */
 export type Outcome = Readonly<{
@@ -556,17 +542,14 @@ const keysGen = (words: Gen<string>): Gen<DomainCase> => array(words, { min: 1, 
 const keyWord = element(KEY_WORDS)
 
 /** Key lists, aimed at alike folds, held names, reserved words, unfoldable keys, inline pointers and taken suffixes. */
-export const domainSpace: Aimed<DomainCase, DomainFeature> = aimed(keysGen(keyWord), [
-	["keys folding alike", map(keysGen(keyWord), (keys) => ["user", "User", ...keys])],
-	["a held name", map(keysGen(keyWord), (keys) => [...keys, "Schema", "args"])],
-	["a reserved word", map(keysGen(keyWord), (keys) => ["Error", "string", ...keys])],
-	["a key with nothing to fold", map(keysGen(keyWord), (keys) => ["_", "$", ...keys])],
-	[
-		"an inline pointer key",
-		map(keysGen(keyWord), (keys) => [
-			"/paths/~1users/post/requestBody/content/application~1json/schema",
-			...keys
-		])
-	],
-	["a suffixed name already taken", constant(["user", "User", "User2", "USER"])]
-])
+export const domainSpace: Steered<DomainCase, DomainFeature> = steeredAt(keysGen(keyWord), {
+	"keys folding alike": map(keysGen(keyWord), (keys) => ["user", "User", ...keys]),
+	"a held name": map(keysGen(keyWord), (keys) => [...keys, "Schema", "args"]),
+	"a reserved word": map(keysGen(keyWord), (keys) => ["Error", "string", ...keys]),
+	"a key with nothing to fold": map(keysGen(keyWord), (keys) => ["_", "$", ...keys]),
+	"an inline pointer key": map(keysGen(keyWord), (keys) => [
+		"/paths/~1users/post/requestBody/content/application~1json/schema",
+		...keys
+	]),
+	"a suffixed name already taken": constant(["user", "User", "User2", "USER"])
+})

@@ -19,7 +19,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { aimed, constant, element, finite, weighted } from "@bjornpagen/testing/gen"
+import { constant, element, finite, weighted, steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { double } from "@bjornpagen/testing/values"
 import { Array as Arr, Effect, Formatter, String as Str } from "effect"
@@ -62,7 +62,6 @@ import {
 	tagFeature,
 	triggerFunction,
 	wideAt,
-	widePositions,
 	type WriteFeature
 } from "#test/unit/sql/print.fixtures.ts"
 
@@ -75,10 +74,12 @@ import {
  */
 export const pLPgSQLThroughTheLineSinkWritesABlockOfEveryWidthWiderThanOneCallsArgumentLimitAndItsStatementsLinesCompose =
 	property.explore(
-		aimed(
-			blockSketch,
-			Arr.map(widePositions, (at) => [`wide ${at}`, sketchOf(wideAt(constant(at)))] as const)
-		),
+		steeredAt(blockSketch, {
+			"wide statement list": sketchOf(wideAt(constant("statement list"))),
+			"wide IF branch body": sketchOf(wideAt(constant("IF branch body"))),
+			"wide CASE arm body": sketchOf(wideAt(constant("CASE arm body"))),
+			"wide DECLARE list": sketchOf(wideAt(constant("DECLARE list")))
+		}),
 		{
 			needs: {},
 			budget: { floor: 24, steered: 96 },

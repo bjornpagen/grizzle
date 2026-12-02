@@ -1107,10 +1107,42 @@ const cutoverAims: { readonly [F in Feature]: Cutover } = {
 }
 
 /** A case: drawn (cutoverGen), and while a situation is pending the case that reaches it (cutoverAims). */
-export const cutoverSpace = aimed<Cutover, Feature>(
-	cutoverGen,
-	Arr.map(features, (f) => [f, constant(cutoverAims[f])] as const)
-)
+export const cutoverSpace = aimed<Cutover, Feature>(cutoverGen, {
+	"a relation re-keyed": constant(cutoverAims["a relation re-keyed"]),
+	"several relations re-keyed in one migration": constant(
+		cutoverAims["several relations re-keyed in one migration"]
+	),
+	"a re-keyed relation referenced by two relations": constant(
+		cutoverAims["a re-keyed relation referenced by two relations"]
+	),
+	"a re-keyed relation referenced by a re-keyed relation": constant(
+		cutoverAims["a re-keyed relation referenced by a re-keyed relation"]
+	),
+	"an ordered family's owner re-keyed": constant(cutoverAims["an ordered family's owner re-keyed"]),
+	"an ordered member re-keyed": constant(cutoverAims["an ordered member re-keyed"]),
+	"an ordered family switched to counted": constant(
+		cutoverAims["an ordered family switched to counted"]
+	),
+	"an ordered family with a fold switched to counted": constant(
+		cutoverAims["an ordered family with a fold switched to counted"]
+	),
+	"an ordered family's position dropped": constant(
+		cutoverAims["an ordered family's position dropped"]
+	),
+	"a dropped position a fold read": constant(cutoverAims["a dropped position a fold read"]),
+	"stored generated columns added in bulk to stored rows": constant(
+		cutoverAims["stored generated columns added in bulk to stored rows"]
+	),
+	"a field filled by a data step over stored rows": constant(
+		cutoverAims["a field filled by a data step over stored rows"]
+	),
+	"a key near BTMaxItemSize admitted": constant(cutoverAims["a key near BTMaxItemSize admitted"]),
+	"a key past BTMaxItemSize refused": constant(cutoverAims["a key past BTMaxItemSize refused"]),
+	"a version with all six deltas": constant(cutoverAims["a version with all six deltas"]),
+	"a reference re-pointed under its own name": constant(
+		cutoverAims["a reference re-pointed under its own name"]
+	)
+})
 
 /** What a history runs on: its schema, the folders applied, the snapshot they reached, the installation the next
  * writes are served from, and how many drafts it made. */

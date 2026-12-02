@@ -77,7 +77,6 @@ import {
 	joinedPlaces,
 	type Met,
 	metGen,
-	metSituations,
 	paramName,
 	reachedOf,
 	refusalMet,
@@ -304,7 +303,6 @@ export const everySourcesReadingReadsItsFailuresAsExactlyTheKindsTheEventModelGi
 export const aSessionNeverHadReadsAsTheOracleTablesKindAndReasonByItsSQLSTATEOrItsCodeAlikeOnEveryPathAndTheWireCarriesIt =
 	property.explore(metGen, {
 		needs: {},
-		situations: metSituations satisfies ReadonlyArray<Reached<ConnectFeature>>,
 		check:
 			(_, notes: Case<ConnectFeature>) =>
 			({ failure, path }) =>
@@ -329,7 +327,7 @@ export const aSessionNeverHadReadsAsTheOracleTablesKindAndReasonByItsSQLSTATEOrI
 			kind: "specification",
 			name: 'PostgreSQL 19\'s errcodes.txt and docs/errors-and-concurrency.md "Errors and outcomes", as a table of kinds and reasons'
 		},
-		budget: { floor: 100, steered: metSituations.length },
+		budget: { floor: 100 },
 		kept: [],
 		kills: [
 			{

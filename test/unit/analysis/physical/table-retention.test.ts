@@ -18,7 +18,7 @@
 import { queryObjects } from "node:v8"
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { aimed, type Gen, type GenValue } from "@bjornpagen/testing/gen"
+import { type Gen, type GenValue, steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import {
@@ -69,10 +69,12 @@ const liveCounts = (): number => queryObjects(Int32Array, { format: "count" })
  *   features.ts Turns), so no situation is pending after as many steered cases as there are situations
  */
 export const aDependencyTableKeepsNoQuestionsClosureStateAndItsEmptyListsAreOne = property.explore(
-	aimed(
-		specGen,
-		Arr.map(situations, (s) => [s, situationAim(s)] as const)
-	),
+	steeredAt(specGen, {
+		"a table whose dependencies hold an empty list": situationAim(
+			"a table whose dependencies hold an empty list"
+		),
+		"a batch of tables each asked a key": situationAim("a batch of tables each asked a key")
+	}),
 	{
 		needs: {},
 		budget: { floor: 5, steered: situations.length },

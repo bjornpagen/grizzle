@@ -22,7 +22,7 @@
  */
 
 import type { Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAtList } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
 import {
@@ -49,7 +49,7 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
  * more digits than x holds is refused at compile now and every literal the space reads fits its field.
  */
 export const aContainmentIntoASideALiteralSelectsBareAtItsFieldsTypeOrAtAnotherOnPostgreSQL19CommitExactlyTheStatesWhoseEverySourceRowsBRowHoldsAnXTheLiteralEqualsAsTheSelectionComparesThemRefusingTheRestBy23503 =
-	property.explore(aimed(sketchGen, aims), {
+	property.explore(steeredAtList(sketchGen, aims), {
 		needs: { fresh: Substrate.fresh(selectorLiteralTemplate) },
 		situations: FEATURES satisfies ReadonlyArray<Reached<Feature>>,
 		check:

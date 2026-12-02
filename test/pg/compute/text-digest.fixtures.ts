@@ -1,6 +1,14 @@
 /** What the property of text-digest.test.ts reads: its schema and template, its space, and each case's run. */
 
-import { aimed, array, constant, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
+import {
+	array,
+	constant,
+	element,
+	type Gen,
+	int,
+	weighted,
+	steeredAt
+} from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
 import { Array as Arr, Data, Effect, Formatter, Option, Result, String as Str } from "effect"
@@ -118,15 +126,15 @@ const writtenOf =
  * a quote; a run of 65 bytes, past a block; one of a B-tree entry's bytes and one more; and a capital, which case folding
  * changes.
  */
-export const writtenGen = aimed(writtenOf(textGen), [
-	["the empty text", writtenOf(constant(""))],
-	["a multibyte character", writtenOf(constant("é"))],
-	["a character past the BMP", writtenOf(constant("😀"))],
-	["a quote or a backslash", writtenOf(constant("'"))],
-	["a text past a SHA-256 block", writtenOf(constant(Str.repeat(65)("a")))],
-	["a text past a B-tree entry", writtenOf(constant(Str.repeat(btreeMaxItemSize + 1)("a")))],
-	["a capital letter", writtenOf(constant("Z"))]
-])
+export const writtenGen = steeredAt(writtenOf(textGen), {
+	"the empty text": writtenOf(constant("")),
+	"a multibyte character": writtenOf(constant("é")),
+	"a character past the BMP": writtenOf(constant("😀")),
+	"a quote or a backslash": writtenOf(constant("'")),
+	"a text past a SHA-256 block": writtenOf(constant(Str.repeat(65)("a"))),
+	"a text past a B-tree entry": writtenOf(constant(Str.repeat(btreeMaxItemSize + 1)("a"))),
+	"a capital letter": writtenOf(constant("Z"))
+})
 
 export type DigestFeature =
 	| "the empty text"

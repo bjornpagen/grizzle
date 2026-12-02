@@ -1,7 +1,7 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { defined, nonEmpty } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { type Aimed, aimed, element, type Gen } from "@bjornpagen/testing/gen"
+import { element, type Gen, steeredAt, type Steered, steeredAtList } from "@bjornpagen/testing/gen"
 import type { Source } from "@bjornpagen/testing/source"
 import { fullSwarm, keep, type Swarm, swarm, swarmChoice } from "@bjornpagen/testing/swarm"
 import { Array as Arr, Data, Effect, Option, pipe, Record as Rec, String as Str } from "effect"
@@ -4751,15 +4751,44 @@ const planting =
  * (faultsRequired), a case aimed at it: a rangeEndpoints query over a domain's range and its base's (EndpointAim), a
  * case planting the fault a refusal or an admission of it names, and a refiningBinding case for each misbinding.
  */
-export const faultSpace: Aimed<AgreementCase, AgreementNote | FaultNote> = aimed(faultCases, [
-	[
-		"a domain's range refused against its base's",
-		(source) => caseOf(drawnGen("rangeEndpoints", "domainAgainstBase")(source))
-	],
-	...Arr.map(agreementFaults, (fault) => [`${fault} refused`, planting(fault)] as const),
-	...Arr.map(admissibleFaults, (fault) => [`${fault} admitted`, planting(fault)] as const),
-	...Arr.map(misbindingNotes, (note) => [note, planting("refiningBinding")] as const)
-])
+export const faultSpace: Steered<AgreementCase, AgreementNote | FaultNote> = steeredAt(faultCases, {
+	"a domain's range refused against its base's": (source) =>
+		caseOf(drawnGen("rangeEndpoints", "domainAgainstBase")(source)),
+	"scopeName refused": planting("scopeName"),
+	"unnamedScope refused": planting("unnamedScope"),
+	"widenedName refused": planting("widenedName"),
+	"stranger refused": planting("stranger"),
+	"stray refused": planting("stray"),
+	"unkeyedFold refused": planting("unkeyedFold"),
+	"unionTypes refused": planting("unionTypes"),
+	"emptyRelation refused": planting("emptyRelation"),
+	"strayRows refused": planting("strayRows"),
+	"unboundImport refused": planting("unboundImport"),
+	"allenTerm refused": planting("allenTerm"),
+	"cosineDims refused": planting("cosineDims"),
+	"cosineTerm refused": planting("cosineTerm"),
+	"orderHidden refused": planting("orderHidden"),
+	"rangeEndpoints refused": planting("rangeEndpoints"),
+	"packTerm refused": planting("packTerm"),
+	"producerHead refused": planting("producerHead"),
+	"nearestBy refused": planting("nearestBy"),
+	"nearestSource refused": planting("nearestSource"),
+	"refiningBinding refused": planting("refiningBinding"),
+	"scopeName admitted": planting("scopeName"),
+	"stranger admitted": planting("stranger"),
+	"unkeyedFold admitted": planting("unkeyedFold"),
+	"unionTypes admitted": planting("unionTypes"),
+	"cosineDims admitted": planting("cosineDims"),
+	"cosineTerm admitted": planting("cosineTerm"),
+	"orderHidden admitted": planting("orderHidden"),
+	"rangeEndpoints admitted": planting("rangeEndpoints"),
+	"packTerm admitted": planting("packTerm"),
+	"nearestBy admitted": planting("nearestBy"),
+	"nearestSource admitted": planting("nearestSource"),
+	"a domain variable refused at a base field": planting("refiningBinding"),
+	"a base variable refused at a domain field": planting("refiningBinding"),
+	"a domain variable refused at another domain's field": planting("refiningBinding")
+})
 
 /** What a case reached: its notes, and each required pair of them it notes together (agreementPairs). */
 export const agreementReached = (
@@ -4794,7 +4823,7 @@ type EvidenceSituation = (typeof evidenceRequired)[number]
  * turn aims at a pending situation is drawn as its aim says (evidenceAim), a query that reaches it on every draw, so
  * the steered phase reaches every situation the floor left in at most as many cases as there are situations.
  */
-export const evidenceSpace: Aimed<AgreementCase, AgreementNote> = aimed(
+export const evidenceSpace: Steered<AgreementCase, AgreementNote> = steeredAtList(
 	agreementCases,
 	Arr.map(evidenceRequired, (situation) => [situation, aimedCase(evidenceAim(situation))] as const)
 )

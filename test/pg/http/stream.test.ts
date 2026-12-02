@@ -1,6 +1,6 @@
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAtList } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Stream } from "effect"
 import { memberCalls } from "#adapter/db/handles.ts"
@@ -37,7 +37,7 @@ import { testVerify } from "#test/support/worlds.ts"
  * the member's in-process answer, which holds no watch either; a write's is its outcome, then its end.
  */
 export const anAnsweredLoginIsServedOverHTTPWithNoLiveSourceEachReadAnsweredOnceThenEnded =
-	property.explore(aimed(caseGen, aims), {
+	property.explore(steeredAtList(caseGen, aims), {
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
 		situations: [
 			"a read in its key order",

@@ -33,17 +33,15 @@
  * installation registers.
  */
 
-import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
-import { caseGen, type Feature, swapSituations, swaps } from "#test/unit/deploy/swaps.fixtures.ts"
+import { caseGen, type Feature, swaps } from "#test/unit/deploy/swaps.fixtures.ts"
 
 /** Keys over a retyped field, and key swaps add a retyped key again in the conversion's transaction, and build a moved primary key under a swap name no installation registers. Its rotating stream runs its suite's 60 runs from before it was a property (test/unit/deploy/swaps.test.ts at 4ca3036a); every case reaches both its situations (caseGen, aimed at each by itself), so its steered phase is one case per situation, derived. */
 export const keysOverARetypedFieldAndKeySwapsAddARetypedKeyAgainInTheConversionsTransactionAndBuildAMovedPrimaryKeyUnderASwapNameNoInstallationRegisters =
 	property.explore(caseGen, {
 		needs: {},
-		budget: { floor: 15, steered: swapSituations.length },
-		situations: swapSituations satisfies ReadonlyArray<Reached<Feature>>,
+		budget: { floor: 15 },
 		check: (_, c: Case<Feature>) => (value) => Effect.sync(() => swaps(c, value)),
 		oracle: {
 			kind: "specification",

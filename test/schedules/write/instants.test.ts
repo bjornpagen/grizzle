@@ -40,7 +40,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Fiber, Formatter, Result } from "effect"
 import { openServed } from "#adapter/db/served.ts"
@@ -76,7 +76,7 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
  * Its pre-conversion budget: runs 200, coverage cases 200 (test/schedules/write/instants.test.ts at 8cd874bb0).
  */
 export const twoWritersStampingOneClockStampEachChildsInstantsInTheOrderItsCallsCommit =
-	property.explore(aimed(stampingGen, aims), {
+	property.explore(steeredAt(stampingGen, aims), {
 		needs: { rigged: Substrate.fresh(clocksRig) },
 		situations: [
 			"a child over no head",

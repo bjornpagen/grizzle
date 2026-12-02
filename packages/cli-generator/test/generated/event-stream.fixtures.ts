@@ -1,6 +1,5 @@
 import { jsonText, type Json } from "@bjornpagen/grizzle-text/utf8"
 import {
-	aimed,
 	array,
 	boolean,
 	constant,
@@ -10,7 +9,8 @@ import {
 	type Gen,
 	int,
 	map,
-	weighted
+	weighted,
+	steeredAt
 } from "@bjornpagen/testing/gen"
 import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner"
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
@@ -553,10 +553,17 @@ export const streamFixture = workerFixture(
  * The streams a search draws: the floor's and the rotating stream's from FEED_FOCUS, a feature's stream or any stream,
  * each half the time; a case aimed at a required feature still pending, from the stream made to reach it (feedFor).
  */
-export const feeds = aimed(
+export const feeds = steeredAt(
 	(source) =>
 		Option.match(source.draw(FEED_FOCUS), { onNone: () => feed, onSome: feedFor })(source),
-	Arr.map(FEED_FEATURES, (feature) => [feature, feedFor(feature)] as const)
+	{
+		"stopped at ready": feedFor("stopped at ready"),
+		"followed to its end": feedFor("followed to its end"),
+		"interrupted while following": feedFor("interrupted while following"),
+		"data across lines": feedFor("data across lines"),
+		"a comment": feedFor("a comment"),
+		"a write that splits an event": feedFor("a write that splits an event")
+	}
 )
 
 /** Every pairing of the error event's verdict, a --retries budget or none, and the read or the write. */

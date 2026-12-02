@@ -6,7 +6,6 @@
  */
 
 import {
-	aimed,
 	array,
 	boolean,
 	characterOf,
@@ -17,7 +16,9 @@ import {
 	map,
 	oneOf,
 	string,
-	weighted
+	weighted,
+	steeredAt,
+	type Space
 } from "@bjornpagen/testing/gen"
 import { regex } from "arkregex"
 import {
@@ -1180,23 +1181,20 @@ const pathDrawn: Gen<PathCase> = (source) => {
 }
 
 /** A path, aimed at a matrix parameter's exploded list of several items, which a plain draw reaches rarely. */
-export const pathSpace = aimed<PathCase, PathFeature>(pathDrawn, [
-	[
-		"matrix list of several items exploded",
-		(source) => ({
-			segments: [[{ kind: "placeholder", name: "id" }]],
-			parameters: [
-				{
-					style: "matrix",
-					name: "id",
-					value: array(element(["a", "b", "x y", "1"]), { min: 2, max: 3 })(source),
-					explode: true,
-					allowReserved: false
-				}
-			]
-		})
-	]
-])
+export const pathSpace = steeredAt(pathDrawn, {
+	"matrix list of several items exploded": (source) => ({
+		segments: [[{ kind: "placeholder", name: "id" }]],
+		parameters: [
+			{
+				style: "matrix",
+				name: "id",
+				value: array(element(["a", "b", "x y", "1"]), { min: 2, max: 3 })(source),
+				explode: true,
+				allowReserved: false
+			}
+		]
+	})
+} satisfies { readonly [S in PathFeature]?: Space<PathCase> })
 
 /** The situations a path reaches. */
 export type PathFeature =
@@ -1387,32 +1385,26 @@ const bracketed: Gen<string> = (source) =>
  * A query parameter, aimed at a non-exploded list whose item holds a delimiter, and at a deepObject member name
  * holding a bracket, which plain draws reach rarely.
  */
-export const querySpace = aimed<QueryCase, QueryFeature>(queryDrawn, [
-	[
-		"delimiter refused",
-		(source) => ({
-			...queryDrawn(source),
-			style: element<QueryStyle>(["spaceDelimited", "pipeDelimited", "form"])(source),
-			explode: false,
-			allowReserved: true,
-			brackets: false,
-			scalars: false,
-			value: array(delimited, { min: 1, max: 2 })(source)
-		})
-	],
-	[
-		"bracket in a member name refused",
-		(source) => ({
-			...queryDrawn(source),
-			style: "deepObject",
-			brackets: boolean(source),
-			value: weighted<Nested>([
-				[1, (inner) => ({ [bracketed(inner)]: text(inner) })],
-				[1, (inner) => ({ x: { [bracketed(inner)]: text(inner) } })]
-			])(source)
-		})
-	]
-])
+export const querySpace = steeredAt(queryDrawn, {
+	"delimiter refused": (source) => ({
+		...queryDrawn(source),
+		style: element<QueryStyle>(["spaceDelimited", "pipeDelimited", "form"])(source),
+		explode: false,
+		allowReserved: true,
+		brackets: false,
+		scalars: false,
+		value: array(delimited, { min: 1, max: 2 })(source)
+	}),
+	"bracket in a member name refused": (source) => ({
+		...queryDrawn(source),
+		style: "deepObject",
+		brackets: boolean(source),
+		value: weighted<Nested>([
+			[1, (inner) => ({ [bracketed(inner)]: text(inner) })],
+			[1, (inner) => ({ x: { [bracketed(inner)]: text(inner) } })]
+		])(source)
+	})
+} satisfies { readonly [S in QueryFeature]?: Space<QueryCase> })
 
 /** The situations a query parameter reaches. */
 export type QueryFeature =
@@ -1603,32 +1595,23 @@ export const headerFeatures = (parameter: HeaderCase): ReadonlyArray<HeaderFeatu
  * A header parameter, aimed at latin-1 text sent as it is, at text no header line carries, and at a comma inside an
  * item or member, each of which a plain draw reaches rarely.
  */
-export const headerSpace = aimed<HeaderCase, HeaderFeature>(headerDrawn, [
-	[
-		"latin-1 text sent",
-		(source) => ({
-			...headerDrawn(source),
-			name: "X-Test",
-			value: `${element(["caf", "na", ""])(source)}${element(["\u00E9", "\u0080"])(source)}x`
-		})
-	],
-	[
-		"unsafe text refused",
-		(source) => ({
-			...headerDrawn(source),
-			name: "X-Test",
-			value: `x${element(["\r\n", "\n", "\u0000", "\u20AC"])(source)}y`
-		})
-	],
-	[
-		"comma refused",
-		(source) => ({
-			...headerDrawn(source),
-			name: "X-Test",
-			value: element<Nested>([["a,b", "c"], { k: "a,b" }])(source)
-		})
-	]
-])
+export const headerSpace = steeredAt(headerDrawn, {
+	"latin-1 text sent": (source) => ({
+		...headerDrawn(source),
+		name: "X-Test",
+		value: `${element(["caf", "na", ""])(source)}${element(["\u00E9", "\u0080"])(source)}x`
+	}),
+	"unsafe text refused": (source) => ({
+		...headerDrawn(source),
+		name: "X-Test",
+		value: `x${element(["\r\n", "\n", "\u0000", "\u20AC"])(source)}y`
+	}),
+	"comma refused": (source) => ({
+		...headerDrawn(source),
+		name: "X-Test",
+		value: element<Nested>([["a,b", "c"], { k: "a,b" }])(source)
+	})
+} satisfies { readonly [S in HeaderFeature]?: Space<HeaderCase> })
 
 /** Names a cookie is drawn under: a token, and ones that are none. */
 const COOKIE_NAMES: Arr.NonEmptyReadonlyArray<string> = ["c", "a b", "a;b"]
@@ -1665,72 +1648,54 @@ const octets: Gen<string> = string(characterOf(["a", "b", "0", "/", "=", "%", "!
  * cookie-style text refused for a character no cookie-octet admits, and at a 3.2 cookie refused for its `explode: false`
  * alone.
  */
-export const cookieSpace = aimed<CookieCase, CookieFeature>(cookieDrawn, [
-	[
-		"form reserved character encoded before 3.2",
-		(source) => ({
-			...cookieDrawn(source),
-			name: "c",
-			style: "form",
-			line: element<CookieCase["line"]>(["3.0", "3.1"])(source),
-			allowReserved: true,
-			value: reservedText(source)
-		})
-	],
-	[
-		"form reserved character passed on 3.2",
-		(source) => ({
-			...cookieDrawn(source),
-			name: "c",
-			style: "form",
-			line: "3.2",
-			explode: true,
-			allowReserved: true,
-			value: reservedText(source)
-		})
-	],
-	[
-		"explode false refused on 3.2",
-		(source) => ({
-			...cookieDrawn(source),
-			name: "c",
-			line: "3.2",
-			explode: false,
-			value: octets(source)
-		})
-	],
-	[
-		"cookie style text refused",
-		(source) => ({
-			...cookieDrawn(source),
-			name: "c",
-			style: "cookie",
-			line: "3.2",
-			explode: true,
-			value: `${octets(source)}${characterOf([" ", ";", ",", '"', "\\"])(source)}${octets(source)}`
-		})
-	],
-	[
-		"cookie style list exploded",
-		(source) => ({
-			...cookieDrawn(source),
-			style: "cookie",
-			line: "3.2",
-			explode: true,
-			value: array(octets, { min: 1, max: 3 })(source)
-		})
-	],
-	[
-		"cookie style object exploded",
-		(source) => ({
-			...cookieDrawn(source),
-			style: "cookie",
-			line: "3.2",
-			explode: true,
-			value: objectWith(string(characterOf(["a", "b", "0"]), { min: 1, max: 2 }), octets)(source)
-		})
-	]
-])
+export const cookieSpace = steeredAt(cookieDrawn, {
+	"form reserved character encoded before 3.2": (source) => ({
+		...cookieDrawn(source),
+		name: "c",
+		style: "form",
+		line: element<CookieCase["line"]>(["3.0", "3.1"])(source),
+		allowReserved: true,
+		value: reservedText(source)
+	}),
+	"form reserved character passed on 3.2": (source) => ({
+		...cookieDrawn(source),
+		name: "c",
+		style: "form",
+		line: "3.2",
+		explode: true,
+		allowReserved: true,
+		value: reservedText(source)
+	}),
+	"explode false refused on 3.2": (source) => ({
+		...cookieDrawn(source),
+		name: "c",
+		line: "3.2",
+		explode: false,
+		value: octets(source)
+	}),
+	"cookie style text refused": (source) => ({
+		...cookieDrawn(source),
+		name: "c",
+		style: "cookie",
+		line: "3.2",
+		explode: true,
+		value: `${octets(source)}${characterOf([" ", ";", ",", '"', "\\"])(source)}${octets(source)}`
+	}),
+	"cookie style list exploded": (source) => ({
+		...cookieDrawn(source),
+		style: "cookie",
+		line: "3.2",
+		explode: true,
+		value: array(octets, { min: 1, max: 3 })(source)
+	}),
+	"cookie style object exploded": (source) => ({
+		...cookieDrawn(source),
+		style: "cookie",
+		line: "3.2",
+		explode: true,
+		value: objectWith(string(characterOf(["a", "b", "0"]), { min: 1, max: 2 }), octets)(source)
+	})
+} satisfies { readonly [S in CookieFeature]?: Space<CookieCase> })
 
 /** The situations a cookie parameter reaches. */
 export type CookieFeature =
@@ -1877,18 +1842,15 @@ const unheaded: Gen<string> = (source) =>
 	`${element(["", " ", "\t"])(source)}${text(source)}${element(["\r", "\n", "\u0000", "ā", "😀"])(source)}${text(source)}`
 
 /** A content-based parameter, aimed at a header whose text no header line carries. */
-export const contentSpace = aimed<ContentCase, ContentFeature>(contentDrawn, [
-	[
-		"header line break refused",
-		(source) => ({
-			...contentDrawn(source),
-			location: "header",
-			name: "X-Note",
-			mediaType: "text/plain",
-			value: Option.some(unheaded(source))
-		})
-	]
-])
+export const contentSpace = steeredAt(contentDrawn, {
+	"header line break refused": (source) => ({
+		...contentDrawn(source),
+		location: "header",
+		name: "X-Note",
+		mediaType: "text/plain",
+		value: Option.some(unheaded(source))
+	})
+} satisfies { readonly [S in ContentFeature]?: Space<ContentCase> })
 
 /**
  * A content-based parameter's expansion (PRM-23, PRM-24, STY-42, STY-43), none, or its refusal: its location's name
@@ -2242,28 +2204,22 @@ const bodyDrawn: Gen<BodyCase> = (source) => ({
  * A request body, aimed at a JSON number kept as its digit text, and at text holding half a surrogate pair under text
  * media.
  */
-export const bodySpace = aimed<BodyCase, BodyFeature>(bodyDrawn, [
-	[
-		"digit text kept",
-		(source) => ({
-			mediaType: "application/json",
-			payload: {
-				kind: "json",
-				value: { count: new JsonNumber(element(NUMBER_DIGITS)(source)) }
-			}
-		})
-	],
-	[
-		"lone surrogate in text refused",
-		(source) => ({
-			mediaType: "text/plain",
-			payload: {
-				kind: "json",
-				value: `${text(source)}${element(["\uD800", "\uDC00"])(source)}${text(source)}`
-			}
-		})
-	]
-])
+export const bodySpace = steeredAt(bodyDrawn, {
+	"digit text kept": (source) => ({
+		mediaType: "application/json",
+		payload: {
+			kind: "json",
+			value: { count: new JsonNumber(element(NUMBER_DIGITS)(source)) }
+		}
+	}),
+	"lone surrogate in text refused": (source) => ({
+		mediaType: "text/plain",
+		payload: {
+			kind: "json",
+			value: `${text(source)}${element(["\uD800", "\uDC00"])(source)}${text(source)}`
+		}
+	})
+} satisfies { readonly [S in BodyFeature]?: Space<BodyCase> })
 
 /** What a body sends: its text, bytes passed through as given, or nothing at all, under its Content-Type or none. */
 export type BodySent =

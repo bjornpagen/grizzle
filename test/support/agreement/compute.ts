@@ -1,5 +1,5 @@
 import type { Reached } from "@bjornpagen/testing/features"
-import { aimed, element, type Gen } from "@bjornpagen/testing/gen"
+import { element, type Gen, steeredAtList } from "@bjornpagen/testing/gen"
 import type { Source } from "@bjornpagen/testing/source"
 import { keep, type Swarm, swarm, swarmChoice } from "@bjornpagen/testing/swarm"
 import { regex } from "arkregex"
@@ -4682,7 +4682,7 @@ const computeCases: Gen<ComputeCase> = (source) => caseOf(drawnGen(source))
  * constructed to reach it (computeAims), so the steered phase reaches every situation the floor left in at most as
  * many cases as there are situations; an unaimed case is drawn as the swarm chooses.
  */
-export const computeAimed = aimed(
+export const computeAimed = steeredAtList(
 	computeCases,
 	Arr.map(computeAims, ([situation, aim]) => [situation, () => caseOf(aim)] as const)
 )

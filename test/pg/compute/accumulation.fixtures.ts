@@ -1,12 +1,12 @@
 import {
-	aimed,
 	array,
 	constant,
 	element,
 	type Gen,
 	int,
 	recorded,
-	weighted
+	weighted,
+	steeredAt
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect } from "effect"
 import { floatLiteral } from "#compiler/ir/carriers.ts"
@@ -432,21 +432,18 @@ const issueLedgers: Arr.NonEmptyReadonlyArray<AccumulationCase> = [
  * one of overflowingGroups; or every plan forced parallel. The situations are computed from the case, so a note never
  * claims what the case does not hold.
  */
-export const accumulationCases = aimed(recorded(caseGen, issueLedgers), [
-	["float sum whose IEEE orders disagree", thirdGroup(constant(disagreeing))],
-	["float mean whose IEEE orders disagree", thirdGroup(constant(disagreeing))],
-	["money sum overflowing in some order but not in total", thirdGroup(constant(overflowingCents))],
-	[
-		"float sum overflowing in some order but not in total",
-		thirdGroup((source) =>
-			Arr.map(source.draw(element(overflowingGroups)), (x) => [x, 0n] as const)
-		)
-	],
-	[
-		"aggregate under forced parallel plans",
-		(source) => ({ ...source.draw(caseGen), perturbation: forcedParallel })
-	]
-])
+export const accumulationCases = steeredAt(recorded(caseGen, issueLedgers), {
+	"float sum whose IEEE orders disagree": thirdGroup(constant(disagreeing)),
+	"float mean whose IEEE orders disagree": thirdGroup(constant(disagreeing)),
+	"money sum overflowing in some order but not in total": thirdGroup(constant(overflowingCents)),
+	"float sum overflowing in some order but not in total": thirdGroup((source) =>
+		Arr.map(source.draw(element(overflowingGroups)), (x) => [x, 0n] as const)
+	),
+	"aggregate under forced parallel plans": (source) => ({
+		...source.draw(caseGen),
+		perturbation: forcedParallel
+	})
+})
 
 /**
  * Judges a lowering's delivery of a labelled case against the exact reference, under the case's perturbation, in the

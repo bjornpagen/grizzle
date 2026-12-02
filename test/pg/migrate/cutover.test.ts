@@ -66,10 +66,9 @@
  * Each case runs in a database of its own (Substrate.fresh): the rewrite observer's event trigger is the database's.
  */
 
-import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
-import { cutoverSpace, type Feature, features, history } from "#test/pg/migrate/cutover.fixtures.ts"
+import { cutoverSpace, type Feature, history } from "#test/pg/migrate/cutover.fixtures.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /**
@@ -80,7 +79,6 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 export const theMigratorUnderTheIdentityCutoversDeltasEveryMigrationOfACutoverHistoryRewritesEachTableAtMostOnceReachesAFreshInstallsCatalogKeepsEveryFactThroughTheModelsKeyMappingAndLeavesNothingToGenerateAndAKeyPastBTMaxItemSizeIsRefusedByTheDraft =
 	property.explore(cutoverSpace, {
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
-		situations: features satisfies ReadonlyArray<Reached<Feature>>,
 		check:
 			({ substrate }, c: Case<Feature>) =>
 			(cutover) =>
@@ -95,7 +93,7 @@ export const theMigratorUnderTheIdentityCutoversDeltasEveryMigrationOfACutoverHi
 		},
 		/** Every situation is aimed at by the case that reaches it (cutover.fixtures.ts cutoverAims), so its steered phase
 		 * is one case per situation, derived, where its measured cap was 32. */
-		budget: { floor: 1, steered: features.length },
+		budget: { floor: 1 },
 		kept: [],
 		kills: [
 			{

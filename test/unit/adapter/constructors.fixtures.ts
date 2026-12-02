@@ -3,7 +3,6 @@
 import * as gRuntime from "@bjornpagen/grizzle/runtime"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import {
-	aimed,
 	array,
 	characterOf,
 	codePoint,
@@ -13,7 +12,9 @@ import {
 	int,
 	map,
 	oneOf,
-	string
+	string,
+	steeredAt,
+	type Space
 } from "@bjornpagen/testing/gen"
 import { bigint } from "@bjornpagen/testing/values"
 import { Array as Arr, Option, String as Str } from "effect"
@@ -607,6 +608,6 @@ export const allFeatures: Arr.NonEmptyReadonlyArray<Feature> = [
  * Every case, aimed at a report the fence reads as stale (the lock's 55P03, the guard's 55Z02 or 55Z01), which a report
  * of a drawn SQLSTATE seldom is.
  */
-export const constructorCases = aimed<Case, Feature>(caseGen, [
-	["report stale", reportCaseOf(element([lockNotAvailable, migrating, migrated]))]
-])
+export const constructorCases = steeredAt(caseGen, {
+	"report stale": reportCaseOf(element([lockNotAvailable, migrating, migrated]))
+} satisfies { readonly [S in Feature]?: Space<Case> })

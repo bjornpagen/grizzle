@@ -22,7 +22,6 @@
  * Features: a key the compiler accepts, and one sized within a word of the item limit.
  */
 import { indices } from "@bjornpagen/grizzle-text/base/array"
-import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
 import { btreeMaxItemSize } from "#compiler/schema/representability.ts"
@@ -37,12 +36,6 @@ import {
 } from "#test/pg/oracle/representability.fixtures.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
-
-const reprSituations = [
-	"accepted key",
-	"key at the computed maximum",
-	"a text bounded by its characters at the computed maximum"
-] as const satisfies ReadonlyArray<Reached<ReprFeature>>
 
 /** The widest fact of every generated key the compiler accepts is one PostgreSQL's B-tree accepts. */
 export const acceptsTheWidestFact = property.explore(keyGen, {
@@ -63,8 +56,7 @@ export const acceptsTheWidestFact = property.explore(keyGen, {
 	 *   bounded by its characters at the computed maximum, of four-byte code points, which a bound of three bytes a code
 	 *   point sizes past the item limit
 	 */
-	budget: { floor: 8, steered: reprSituations.length },
-	situations: reprSituations,
+	budget: { floor: 8 },
 	check:
 		({ tx }, k: Case<ReprFeature>) =>
 		(sketch) =>

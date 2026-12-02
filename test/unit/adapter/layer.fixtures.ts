@@ -12,7 +12,8 @@ import {
 	map,
 	oneOf,
 	string,
-	weighted
+	weighted,
+	steeredAtList
 } from "@bjornpagen/testing/gen"
 import { uuid as uuidValue } from "@bjornpagen/testing/values"
 import {
@@ -555,31 +556,6 @@ const configCaseGen: Gen<ConfigCase> = (source) => {
 	return [drawn, source.draw(faultGen(drawn.config.transport.kind))] as const
 }
 
-/** The situations the config property must reach: each config shape built, and each fault's refusal. */
-export const configSituations: Arr.NonEmptyReadonlyArray<LayerFeature> = [
-	"valid built",
-	"valid built over a Unix socket",
-	"refused DbConfig.driver",
-	"refused DbConfig.transport",
-	"refused DbConfig.transport.kind",
-	"refused DbConfig.transport.host",
-	"refused DbConfig.transport.directory",
-	"refused DbConfig.transport.port",
-	"refused DbConfig.transport.open",
-	"refused DbConfig.transport.ca",
-	"refused DbConfig.transport.servername",
-	"refused DbConfig.database",
-	"refused DbConfig.password",
-	"refused DbConfig.pool",
-	"refused DbConfig.pool.max",
-	"refused DbConfig.login",
-	"refused DbConfig.verify",
-	"refused an unknown setting",
-	"refused a setting of the other transport",
-	"refused a host that is a path",
-	"refused a password beside a Unix socket"
-]
-
 /** A valid config of each transport kind. */
 const drawnOf = (kind: Transport["kind"]): Gen<Drawn> =>
 	kind === "sslRequest" ? networkDrawnGen : socketDrawnGen
@@ -615,10 +591,29 @@ const configAt = (feature: LayerFeature): Gen<ConfigCase> => {
 }
 
 /** The valid configs and their faults, aimed at each situation (configAt). */
-export const configSpace = aimed(
-	configCaseGen,
-	Arr.map(configSituations, (feature) => [feature, configAt(feature)] as const)
-)
+export const configSpace = aimed(configCaseGen, {
+	"valid built": configAt("valid built"),
+	"valid built over a Unix socket": configAt("valid built over a Unix socket"),
+	"refused DbConfig.driver": configAt("refused DbConfig.driver"),
+	"refused DbConfig.transport": configAt("refused DbConfig.transport"),
+	"refused DbConfig.transport.kind": configAt("refused DbConfig.transport.kind"),
+	"refused DbConfig.transport.host": configAt("refused DbConfig.transport.host"),
+	"refused DbConfig.transport.directory": configAt("refused DbConfig.transport.directory"),
+	"refused DbConfig.transport.port": configAt("refused DbConfig.transport.port"),
+	"refused DbConfig.transport.open": configAt("refused DbConfig.transport.open"),
+	"refused DbConfig.transport.ca": configAt("refused DbConfig.transport.ca"),
+	"refused DbConfig.transport.servername": configAt("refused DbConfig.transport.servername"),
+	"refused DbConfig.database": configAt("refused DbConfig.database"),
+	"refused DbConfig.password": configAt("refused DbConfig.password"),
+	"refused DbConfig.pool": configAt("refused DbConfig.pool"),
+	"refused DbConfig.pool.max": configAt("refused DbConfig.pool.max"),
+	"refused DbConfig.login": configAt("refused DbConfig.login"),
+	"refused DbConfig.verify": configAt("refused DbConfig.verify"),
+	"refused an unknown setting": configAt("refused an unknown setting"),
+	"refused a setting of the other transport": configAt("refused a setting of the other transport"),
+	"refused a host that is a path": configAt("refused a host that is a path"),
+	"refused a password beside a Unix socket": configAt("refused a password beside a Unix socket")
+})
 
 /** A layer, whatever it provides, built in a scope of its own and closed: its exit. */
 export const built = (
@@ -852,7 +847,7 @@ const tokenAt = (feature: TokenFeature): Gen<TokenCase> => {
 }
 
 /** A valid config over the network and a token case, aimed at each situation (tokenAt). */
-export const tokenSpace = aimed(
+export const tokenSpace = steeredAtList(
 	(source) => [source.draw(networkDrawnGen), source.draw(tokenCaseGen)] as const,
 	Arr.map(tokenSituations, (feature) => {
 		const at = tokenAt(feature)

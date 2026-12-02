@@ -21,14 +21,12 @@
  * variable another match binds, and a second occurrence of the touched relation.
  */
 
-import { type Reached } from "@bjornpagen/testing/features"
 import { aimed } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect } from "effect"
+import { Effect } from "effect"
 import {
 	type Feature,
 	featureAim,
-	features,
 	judged,
 	shapeGen
 } from "#test/unit/analysis/theory/probe-held.fixtures.ts"
@@ -37,25 +35,27 @@ import {
  * A rule's probe of the rows a transaction adds reads them from its net write, never from its table.
  *
  * @limitKind derived
- * @owner test/unit/analysis/theory/probe-held.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 15, a quarter of 60, what its suite stated before it became a property
- *   (test/unit/analysis/theory/probe-held.test.ts:247 at 8cad5bce); steered, one case per situation: its space is aimed
- *   (probe-held.fixtures.ts featureAim), each steered case reaching the situation its turn aims at by construction, and
- *   the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
- *   situation is pending after as many steered cases as there are situations
+ *   (test/unit/analysis/theory/probe-held.test.ts:247 at 8cad5bce)
  */
 export const aRulesProbeOfTheRowsATransactionAddsReadsThemFromItsNetWriteNeverFromItsTable =
 	property.explore(
-		aimed(
-			shapeGen,
-			Arr.map(features, (f) => [f, featureAim(f)] as const)
-		),
+		aimed(shapeGen, {
+			"a composite key": featureAim("a composite key"),
+			"a key field bound by a literal": featureAim("a key field bound by a literal"),
+			"a non-key field held by a literal binding": featureAim(
+				"a non-key field held by a literal binding"
+			),
+			"a non-key field held by a variable another match binds": featureAim(
+				"a non-key field held by a variable another match binds"
+			),
+			"a second occurrence of the touched relation": featureAim(
+				"a second occurrence of the touched relation"
+			)
+		}),
 		{
 			needs: {},
-			budget: { floor: 15, steered: features.length },
-			situations: features satisfies ReadonlyArray<Reached<Feature>>,
+			budget: { floor: 15 },
 			check: (_, c: Case<Feature>) => (shape) => Effect.sync(() => judged(shape, c.note)),
 			oracle: {
 				kind: "specification",

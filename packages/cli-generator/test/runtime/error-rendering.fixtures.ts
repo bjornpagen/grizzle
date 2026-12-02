@@ -3,8 +3,6 @@
 import { utf8Text } from "@bjornpagen/grizzle-text/utf8"
 import { defined } from "@bjornpagen/testing/assert"
 import {
-	type Aimed,
-	aimed,
 	array,
 	constant,
 	element,
@@ -13,7 +11,9 @@ import {
 	map,
 	oneOf,
 	option,
-	weighted
+	weighted,
+	steeredAtList,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { regex } from "arkregex"
 import {
@@ -493,7 +493,7 @@ const withKind =
 	})
 
 /** Failings, aimed at each pending situation by one built to reach it. */
-export const aimedFailings: Aimed<Failing, FailingFeature> = aimed(failings, [
+export const aimedFailings: Steered<Failing, FailingFeature> = steeredAtList(failings, [
 	...Arr.flatMap(KINDS, (kind) => [
 		[`${kind}, text` as const, withKind(kind, "text")] as const,
 		[`${kind}, json` as const, withKind(kind, "json")] as const

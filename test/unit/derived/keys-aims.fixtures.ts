@@ -7,7 +7,14 @@
  * (test/support/witnesses/search.ts).
  */
 
-import { type Aimed, aimed, constant, type Gen } from "@bjornpagen/testing/gen"
+import {
+	type Aimed,
+	aimed,
+	constant,
+	type Gen,
+	steeredAtList,
+	type Steered
+} from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import {
 	type CaseSketch,
@@ -62,10 +69,14 @@ const keyAim = (situation: (typeof keySituations)[number]): Gen<CaseSketch> => {
 }
 
 /** The unit-local keys property's space: unitLocalSketchGen, each situation aimed (keyAim). */
-export const unitLocalSpace: Aimed<CaseSketch, KeyFeature> = aimed(
-	unitLocalSketchGen,
-	Arr.map(keySituations, (situation) => [situation, keyAim(situation)] as const)
-)
+export const unitLocalSpace: Aimed<CaseSketch, KeyFeature> = aimed(unitLocalSketchGen, {
+	"the whole heading": keyAim("the whole heading"),
+	"at most one fact": keyAim("at most one fact"),
+	"a level over a derived relation": keyAim("a level over a derived relation"),
+	"a negation over a level whose conditional count is numeric": keyAim(
+		"a negation over a level whose conditional count is numeric"
+	)
+})
 
 /** A join that reaches `situation` on every draw: a key of two factors (twoFactorSketchGen), or its witness. */
 const joinAim = (situation: (typeof joinSituations)[number]): Gen<JoinSketch> => {
@@ -86,7 +97,7 @@ const joinAim = (situation: (typeof joinSituations)[number]): Gen<JoinSketch> =>
 }
 
 /** The join keys property's space: joinSketchGen, each situation aimed (joinAim). */
-export const joinSpace: Aimed<JoinSketch, JoinFeature> = aimed(
+export const joinSpace: Steered<JoinSketch, JoinFeature> = steeredAtList(
 	joinSketchGen,
 	Arr.map(joinSituations, (situation) => [situation, joinAim(situation)] as const)
 )
@@ -146,7 +157,7 @@ const productAim = (situation: (typeof productSituations)[number]): Gen<ProductS
 }
 
 /** The product keys property's space: productSketchGen, each situation aimed (productAim). */
-export const productSpace: Aimed<ProductSketch, ProductFeature> = aimed(
+export const productSpace: Steered<ProductSketch, ProductFeature> = steeredAtList(
 	productSketchGen,
 	Arr.map(productSituations, (situation) => [situation, productAim(situation)] as const)
 )
@@ -174,7 +185,16 @@ const storableAim = (situation: (typeof storableSituations)[number]): Gen<Storab
 }
 
 /** The storable property's space: storableCaseGen, each situation aimed (storableAim). */
-export const storableSpace: Aimed<StorableCase, StorableFeature> = aimed(
-	storableCaseGen,
-	Arr.map(storableSituations, (situation) => [situation, storableAim(situation)] as const)
-)
+export const storableSpace: Aimed<StorableCase, StorableFeature> = aimed(storableCaseGen, {
+	attachment: storableAim("attachment"),
+	headingGroups: storableAim("headingGroups"),
+	emptyHeading: storableAim("emptyHeading"),
+	wholeHeading: storableAim("wholeHeading"),
+	inheritedKey: storableAim("inheritedKey"),
+	oneFact: storableAim("oneFact"),
+	admitted: storableAim("admitted"),
+	"fault unboundedText": storableAim("fault unboundedText"),
+	"fault btreeEntry": storableAim("fault btreeEntry"),
+	"fault columns": storableAim("fault columns"),
+	"one fact keyed past its first column": storableAim("one fact keyed past its first column")
+})

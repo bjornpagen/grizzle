@@ -335,13 +335,6 @@ export type NamingFeature =
 	| "a value named"
 	| "a column reached by a row that names nothing"
 
-/** The situations the closure order property requires. */
-export const closureSituations = [
-	"a closure that adds nothing",
-	"a closure of three passes or more",
-	"a dependency that never fires"
-] as const satisfies ReadonlyArray<Reached<ClosureFeature>>
-
 /**
  * A closure that reaches `feature` on every draw: a drawn table closed from every column; c0 closed through c1 → c2
  * listed before c0 → c1, so each pass fires one row and a third adds nothing; or c0 closed beside c1 → c0, which never
@@ -371,10 +364,11 @@ const closureAim = (feature: ClosureFeature): Gen<Started> => {
 }
 
 /** The closure order property's space: startedGen, and a steered case aimed at a pending situation drawn at it. */
-export const closureSpace: Aimed<Started, ClosureFeature> = aimed(
-	startedGen,
-	Arr.map(closureSituations, (feature) => [feature, closureAim(feature)] as const)
-)
+export const closureSpace: Aimed<Started, ClosureFeature> = aimed(startedGen, {
+	"a closure that adds nothing": closureAim("a closure that adds nothing"),
+	"a closure of three passes or more": closureAim("a closure of three passes or more"),
+	"a dependency that never fires": closureAim("a dependency that never fires")
+})
 
 /** The situations the naming closure property requires. */
 export const namingSituations = [
@@ -418,17 +412,13 @@ const namingAim = (feature: NamingFeature): Gen<NamedStart> => {
 }
 
 /** The naming closure property's space: namedStartGen, and a steered case aimed at a pending situation drawn at it. */
-export const namingSpace: Aimed<NamedStart, NamingFeature> = aimed(
-	namedStartGen,
-	Arr.map(namingSituations, (feature) => [feature, namingAim(feature)] as const)
-)
-
-/** The situations the shared table property requires. */
-export const sharedSituations = [
-	"a named closure after an unnamed one",
-	"a closure after one that reached every column",
-	"a closure that fires a row the one before it spent"
-] as const satisfies ReadonlyArray<Reached<SharedFeature>>
+export const namingSpace: Aimed<NamedStart, NamingFeature> = aimed(namedStartGen, {
+	"a row asked again once a value is named": namingAim("a row asked again once a value is named"),
+	"a value named": namingAim("a value named"),
+	"a column reached by a row that names nothing": namingAim(
+		"a column reached by a row that names nothing"
+	)
+})
 
 /**
  * Closures over one table that reach `feature` on every draw: over a drawn table, an unnamed closure then a named one,
@@ -468,17 +458,15 @@ const sharedAim = (feature: SharedFeature): Gen<SharedStarts> => {
 }
 
 /** The shared table property's space: sharedStartsGen, and a steered case aimed at a pending situation drawn at it. */
-export const sharedSpace: Aimed<SharedStarts, SharedFeature> = aimed(
-	sharedStartsGen,
-	Arr.map(sharedSituations, (feature) => [feature, sharedAim(feature)] as const)
-)
-
-/** The situations the staged closure property requires. */
-export const stagedSituations = [
-	"a row a stage does not admit that the whole table fires",
-	"a stage admitting every row",
-	"a row of the stage itself that fires"
-] as const satisfies ReadonlyArray<Reached<StagedFeature>>
+export const sharedSpace: Aimed<SharedStarts, SharedFeature> = aimed(sharedStartsGen, {
+	"a named closure after an unnamed one": sharedAim("a named closure after an unnamed one"),
+	"a closure after one that reached every column": sharedAim(
+		"a closure after one that reached every column"
+	),
+	"a closure that fires a row the one before it spent": sharedAim(
+		"a closure that fires a row the one before it spent"
+	)
+})
 
 /** c0 → c1 closed from c0, its one row of `stage`, through stage 0. */
 const oneRowThroughStageZero = (stage: number): StagedStart => ({
@@ -505,10 +493,13 @@ const stagedAim = (feature: StagedFeature): Gen<StagedStart> => {
 }
 
 /** The staged closure property's space: stagedStartGen, and a steered case aimed at a pending situation drawn at it. */
-export const stagedSpace: Aimed<StagedStart, StagedFeature> = aimed(
-	stagedStartGen,
-	Arr.map(stagedSituations, (feature) => [feature, stagedAim(feature)] as const)
-)
+export const stagedSpace: Aimed<StagedStart, StagedFeature> = aimed(stagedStartGen, {
+	"a row a stage does not admit that the whole table fires": stagedAim(
+		"a row a stage does not admit that the whole table fires"
+	),
+	"a stage admitting every row": stagedAim("a stage admitting every row"),
+	"a row of the stage itself that fires": stagedAim("a row of the stage itself that fires")
+})
 
 /** A key search's tests of a candidate against the keys found: a scan's subset tests, or a set-trie's node visits. */
 export const keySearchSites = Object.freeze({

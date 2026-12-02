@@ -34,13 +34,11 @@
  */
 
 import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
-import { type Reached } from "@bjornpagen/testing/features"
 import { subset } from "@bjornpagen/testing/gen"
 import { type Case as CaseOf, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import {
 	caseGen,
-	certificationSituations,
 	draftOf,
 	type Feature,
 	platformBillingReads,
@@ -58,7 +56,6 @@ import {
 export const theBorrowsOfALoginsServedWritesAreTheSameWithTheLiveSourceOfAnyReadsAsWithNoneForTheQTIShapedLearnerAndThePlatform =
 	property.explore(caseGen, {
 		needs: {},
-		situations: certificationSituations satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, notes: CaseOf<Feature>) => (c) =>
 			Effect.gen(function* () {
 				notes.note(c.fixture.kind === "platform" ? "the platform" : "the sitting shape")
@@ -105,7 +102,7 @@ export const theBorrowsOfALoginsServedWritesAreTheSameWithTheLiveSourceOfAnyRead
 			kind: "second-implementation",
 			name: "the borrow rules' proof over the same logins' draft with no read, which holds no live source"
 		},
-		budget: { floor: 3, steered: certificationSituations.length },
+		budget: { floor: 3 },
 		kept: [],
 		kills: [
 			{

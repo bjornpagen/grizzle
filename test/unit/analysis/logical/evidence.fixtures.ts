@@ -1,7 +1,15 @@
 /** What the properties of evidence.test.ts read: the proving shapes, the contexts a case is read under, and the harnesses each property is one call of. */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { aimed, array, boolean, constant, element, type Gen, map } from "@bjornpagen/testing/gen"
+import {
+	array,
+	boolean,
+	constant,
+	element,
+	type Gen,
+	map,
+	steeredAtList
+} from "@bjornpagen/testing/gen"
 import {
 	type Case,
 	type Kept,
@@ -785,7 +793,7 @@ const aimedAt = <S, const F extends string>(
 	situations: ReadonlyArray<F>,
 	aim: (feature: F) => Built
 ) =>
-	aimed(
+	steeredAtList(
 		map(draw.generator, ([sketch, context]) => [sketchedOf(sketch), context] as const),
 		Arr.map(situations, (feature) => {
 			const [built, context] = aim(feature)

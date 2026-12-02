@@ -82,13 +82,11 @@ import {
 	keyedBase,
 	type KeyFeature,
 	keyName,
-	keySituations,
 	keyRules,
 	type NamedKey,
 	ordinalUses,
 	productSituations,
 	type ProductFeature,
-	storableSituations,
 	type StorableFeature,
 	viewStated,
 	judgeJoin,
@@ -102,21 +100,13 @@ import {
  * only alone.
  *
  * @limitKind derived
- * @owner test/unit/derived/keys.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 25, a quarter of 100, what its suite stated before it became a property
- *   (test/unit/derived/keys.test.ts:1450 at 8cad5bce); steered, one case per situation: each steered case reaches the
- *   situation its turn aims at by construction (keys-aims.fixtures.ts unitLocalSpace, a level over a numeric
- *   conditional count beneath a negation, or a witness for each), and the runner's turns aim a window's cases at
- *   distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many steered
- *   cases as there are situations
+ *   (test/unit/derived/keys.test.ts:1450 at 8cad5bce)
  */
 export const derivedRelationKeysAreProvenKeysInHeadingOrderNarrowestFirstNoneImpliedByAnotherTheWholeHeadingOnlyAlone =
 	property.explore(unitLocalSpace, {
 		needs: {},
-		budget: { floor: 25, steered: keySituations.length },
-		situations: keySituations satisfies ReadonlyArray<Reached<KeyFeature>>,
+		budget: { floor: 25 },
 		check: (_, c: Case<KeyFeature>) => (sketch) => judgeUnitLocal(sketch, c),
 		oracle: {
 			kind: "specification",
@@ -216,20 +206,13 @@ export const derivedRelationKeysIndexAProductOfRelationsKeyedByEitherOfTwoFields
  * proves.
  *
  * @limitKind derived
- * @owner test/unit/derived/keys.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 50, a quarter of 200, what its suite stated before it became a property
- *   (test/unit/derived/keys.test.ts:1689 at 8cad5bce); steered, one case per situation: each steered case reaches the
- *   situation its turn aims at by construction (keys-aims.fixtures.ts storableSpace, one fact keyed past its first
- *   column, or a witness for each cause), and the runner's turns aim a window's cases at distinct pending situations
- *   (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ *   (test/unit/derived/keys.test.ts:1689 at 8cad5bce)
  */
 export const derivedRelationKeysRefuseADefinitionNoViewCanStoreOrIndexWithItsTypedCauseAndKeyEveryOtherAsItProves =
 	property.explore(storableSpace, {
 		needs: {},
-		budget: { floor: 50, steered: storableSituations.length },
-		situations: storableSituations satisfies ReadonlyArray<Reached<StorableFeature>>,
+		budget: { floor: 50 },
 		check: (_, k: Case<StorableFeature>) => (c) => judgeStorable(c, k),
 		oracle: {
 			kind: "specification",

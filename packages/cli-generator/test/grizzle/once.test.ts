@@ -39,13 +39,13 @@ import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import type { Reached } from "@bjornpagen/testing/features"
 import {
-	aimed,
 	constant,
 	element,
 	type Gen,
 	int,
 	shuffled,
-	weighted
+	weighted,
+	steeredAt
 } from "@bjornpagen/testing/gen"
 import { exact, ordered, set, structuralHash } from "@bjornpagen/testing/oracle"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
@@ -938,10 +938,26 @@ const differs = (
 
 /** A generated CLI answers every call as grizzle's own HTTP door answers it (see the header). */
 export const grizzleOnce = property.explore(
-	aimed(
-		caseGen,
-		Arr.map(FEATURES, (feature) => [feature, caseFor(feature)] as const)
-	),
+	steeredAt(caseGen, {
+		"field flags": caseFor("field flags"),
+		"a whole body": caseFor("a whole body"),
+		"a set read": caseFor("a set read"),
+		"an empty read": caseFor("an empty read"),
+		"a key": caseFor("a key"),
+		"an ordered read from its start": caseFor("an ordered read from its start"),
+		"an ordered read from its end": caseFor("an ordered read from its end"),
+		"an ordered read from a key": caseFor("an ordered read from a key"),
+		"an ordered read at a position": caseFor("an ordered read at a position"),
+		"an instant read": caseFor("an instant read"),
+		"a write accepted": caseFor("a write accepted"),
+		"a write unchanged": caseFor("a write unchanged"),
+		"a deletion": caseFor("a deletion"),
+		"a write a law refuses": caseFor("a write a law refuses"),
+		"an input the server refuses": caseFor("an input the server refuses"),
+		"an input the CLI refuses": caseFor("an input the CLI refuses"),
+		"an int8 past 2^53": caseFor("an int8 past 2^53"),
+		"a live change reaching a followed read": caseFor("a live change reaching a followed read")
+	}),
 	{
 		needs: { twins: twinsNeed, checkout: Checkout.dir },
 		situations: FEATURES satisfies ReadonlyArray<Reached<Feature>>,
@@ -1175,10 +1191,10 @@ type FollowFeature = "a live read's command" | "an answered read's command"
  * live read's lists it.
  */
 export const grizzleFollowsLiveReadsAlone = property.explore(
-	aimed(readGen, [
-		["a live read's command", liveGen],
-		["an answered read's command", answeredGen]
-	] as const),
+	steeredAt(readGen, {
+		"a live read's command": liveGen,
+		"an answered read's command": answeredGen
+	}),
 	{
 		needs: { twins: twinsNeed },
 		situations: ["a live read's command", "an answered read's command"] satisfies ReadonlyArray<

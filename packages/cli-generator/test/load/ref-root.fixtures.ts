@@ -8,9 +8,11 @@ import {
 	int,
 	map,
 	uniqueArray,
-	weighted
+	weighted,
+	steeredAt,
+	type Steered,
+	steeredAtList
 } from "@bjornpagen/testing/gen"
-import { type Aimed, aimed } from "@bjornpagen/testing/gen"
 import type { ScratchDir } from "@bjornpagen/testing/resources"
 import { regex } from "arkregex"
 import {
@@ -153,9 +155,40 @@ const treeOf =
 	(s) => ({ files: s.draw(filesGen), hazard: s.draw(hazards) })
 
 /** Trees of drawn spec files with one drawn hazard, aimed at each hazard while its situation is pending. */
-export const trees: Aimed<Tree, Hazard["kind"]> = aimed(
+export const trees: Steered<Tree, Hazard["kind"]> = steeredAt(
 	treeOf((s) => s.draw(hazardOf(s.draw(element(HAZARDS))))),
-	Arr.map(HAZARDS, (kind) => [kind, treeOf(hazardOf(kind))] as const)
+	{
+		none: treeOf(hazardOf("none")),
+		"a link to a member": treeOf(hazardOf("a link to a member")),
+		"a directory link inside the root": treeOf(hazardOf("a directory link inside the root")),
+		"a spec-named link to an outside file": treeOf(
+			hazardOf("a spec-named link to an outside file")
+		),
+		"a spec-named link to an outside directory": treeOf(
+			hazardOf("a spec-named link to an outside directory")
+		),
+		"a directory link to outside, not spec-named": treeOf(
+			hazardOf("a directory link to outside, not spec-named")
+		),
+		"skipped entries: dangling, escaping and special": treeOf(
+			hazardOf("skipped entries: dangling, escaping and special")
+		),
+		"a spec-named FIFO": treeOf(hazardOf("a spec-named FIFO")),
+		"directory links closing a cycle": treeOf(hazardOf("directory links closing a cycle")),
+		"a spec file deep below the root": treeOf(hazardOf("a spec file deep below the root")),
+		"pairs beside the root": treeOf(hazardOf("pairs beside the root")),
+		"a pair under a member's URI": treeOf(hazardOf("a pair under a member's URI")),
+		"a member swapped for an outside link at its open": treeOf(
+			hazardOf("a member swapped for an outside link at its open")
+		),
+		"a parent swapped for an outside link at its member's open": treeOf(
+			hazardOf("a parent swapped for an outside link at its member's open")
+		),
+		"a parent swapped out and back around its member's open": treeOf(
+			hazardOf("a parent swapped out and back around its member's open")
+		),
+		"a ../ path": treeOf(hazardOf("a ../ path"))
+	}
 )
 
 /** The relative path of a spec file. */
@@ -529,7 +562,7 @@ const caseOf = (uri: EntryCase["uri"], file: EntryCase["file"]) =>
 	[featureOf({ uri, file }), constant<EntryCase>({ uri, file })] as const
 
 /** Members drawn against the entry, aimed at each pending situation by its own case. */
-export const entryCases: Aimed<EntryCase, EntryFeature> = aimed(drawnEntryCases, [
+export const entryCases: Steered<EntryCase, EntryFeature> = steeredAtList(drawnEntryCases, [
 	caseOf("exact", "the entry's"),
 	caseOf("exact", "another"),
 	caseOf("a dot segment", "the entry's"),

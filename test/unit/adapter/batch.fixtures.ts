@@ -3,7 +3,7 @@
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { aimed, constant, element, type Gen, int, map } from "@bjornpagen/testing/gen"
+import { constant, element, type Gen, int, map, steeredAtList } from "@bjornpagen/testing/gen"
 import { exact } from "@bjornpagen/testing/oracle"
 import type { Space, Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
@@ -336,7 +336,7 @@ const prologueFault = (step: FenceStep, fault: PrologueFault): Gen<FlightCase> =
  * without an interruption and sends one under it; a stuck one on a server no CancelRequest reaches, which its
  * destruction drains; and a change of a role certified READ COMMITTED.
  */
-export const drawnFlights = aimed<FlightCase, FlightFeature>(caseGen(space), [
+export const drawnFlights = steeredAtList<FlightCase, FlightFeature>(caseGen(space), [
 	["prologue lock refused", framedUnder({ kind: "fault", step: "lock", fault: "refused" })],
 	["prologue lock migrating", framedUnder({ kind: "fault", step: "lock", fault: "migrating" })],
 	["prologue lock fatal", framedUnder({ kind: "fault", step: "lock", fault: "fatal" })],

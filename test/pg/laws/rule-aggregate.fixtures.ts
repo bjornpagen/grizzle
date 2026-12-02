@@ -1105,33 +1105,36 @@ const countedExtra = (shape: Shape): Write => [
  * which a later write of ItemMode alone brings back; one of Attempt alone under a negated aggregate opens on a group
  * Extra states and an attempt counts (countedExtra).
  */
-export const aims: ReadonlyArray<readonly [Feature, Gen<AggregateCase>]> = [
-	[
-		"a containment into the aggregate refused by a fold its write changed",
-		aimedCase("intoFact", { kind: "relation", relation: "Attempt" }, none)
-	],
-	["a write of deletes alone refused", aimedCase("free", { kind: "deletes" }, none)],
-	["a put of a score alone refused", aimedCase("scored", { kind: "scores" }, none)],
-	[
-		"a write of ItemMode alone refused",
-		aimedCase("negated", { kind: "relation", relation: "ItemMode" }, () => [
-			{ kind: "insert", relation: "ItemMode", row: [1, true] }
-		])
-	],
-	[
-		"a write of Topic alone refused",
-		aimedCase("topic", { kind: "relation", relation: "Topic" }, none)
-	],
-	["a write of Cap alone refused", aimedCase("under", { kind: "relation", relation: "Cap" }, none)],
-	[
-		"a write of Extra alone refused",
-		aimedCase("extra", { kind: "relation", relation: "Extra" }, none)
-	],
-	[
-		"a write of Attempt alone refused through the aggregate's negation",
-		aimedCase("absent", { kind: "relation", relation: "Attempt" }, countedExtra)
-	]
-]
+export const aims = {
+	"a containment into the aggregate refused by a fold its write changed": aimedCase(
+		"intoFact",
+		{ kind: "relation", relation: "Attempt" },
+		none
+	),
+	"a write of deletes alone refused": aimedCase("free", { kind: "deletes" }, none),
+	"a put of a score alone refused": aimedCase("scored", { kind: "scores" }, none),
+	"a write of ItemMode alone refused": aimedCase(
+		"negated",
+		{ kind: "relation", relation: "ItemMode" },
+		() => [{ kind: "insert", relation: "ItemMode", row: [1, true] }]
+	),
+	"a write of Topic alone refused": aimedCase(
+		"topic",
+		{ kind: "relation", relation: "Topic" },
+		none
+	),
+	"a write of Cap alone refused": aimedCase("under", { kind: "relation", relation: "Cap" }, none),
+	"a write of Extra alone refused": aimedCase(
+		"extra",
+		{ kind: "relation", relation: "Extra" },
+		none
+	),
+	"a write of Attempt alone refused through the aggregate's negation": aimedCase(
+		"absent",
+		{ kind: "relation", relation: "Attempt" },
+		countedExtra
+	)
+} satisfies { readonly [S in Feature]?: Gen<AggregateCase> }
 
 /**
  * edullm's minimal trigger (AGGRULE-BISECT, out/aggrule-bisect/minimal/grizzle.config.ts, 2026-11-21): Attempt(child,

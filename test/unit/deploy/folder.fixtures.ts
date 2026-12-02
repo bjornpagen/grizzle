@@ -16,7 +16,8 @@ import {
 	string,
 	subarray,
 	weighted,
-	type Weighted
+	type Weighted,
+	steeredAt
 } from "@bjornpagen/testing/gen"
 import { matching } from "@bjornpagen/testing/pattern"
 import { regex } from "arkregex"
@@ -154,18 +155,14 @@ export const monthPastRange = (digits: string): boolean =>
  * timestamp's month is one past its range, its other fields a second's (monthPastRange), which a drawn near miss reaches
  * about one name in two hundred.
  */
-export const folderNameSpace = aimed(folderNameGen, [
-	[
-		"a month one past its range",
-		(source) => `${source.draw(pastRangeGen(["month"]))}_${source.draw(plainWordsGen)}`
-	],
-	["a folder name", (source) => `${source.draw(secondDigitsGen)}_${source.draw(plainWordsGen)}`],
-	["no folder name", (source) => `${source.draw(timestampGen)}-${source.draw(plainWordsGen)}`],
-	[
-		"fourteen digits naming no second",
-		(source) => `${source.draw(noSecondGen)}_${source.draw(plainWordsGen)}`
-	]
-])
+export const folderNameSpace = steeredAt(folderNameGen, {
+	"a month one past its range": (source) =>
+		`${source.draw(pastRangeGen(["month"]))}_${source.draw(plainWordsGen)}`,
+	"a folder name": (source) => `${source.draw(secondDigitsGen)}_${source.draw(plainWordsGen)}`,
+	"no folder name": (source) => `${source.draw(timestampGen)}-${source.draw(plainWordsGen)}`,
+	"fourteen digits naming no second": (source) =>
+		`${source.draw(noSecondGen)}_${source.draw(plainWordsGen)}`
+})
 
 /** The situations of a drawn folder name, each reached by its aim in folderNameSpace on every draw. */
 export const folderNameSituations = [
@@ -194,21 +191,15 @@ export const stampedNameSituations: Arr.NonEmptyReadonlyArray<StampedNameFeature
  * bound does too (four words of six bytes at most); plain words with a space between, which it refuses; and plain words
  * after fourteen digits naming no second, which folderName refuses.
  */
-export const stampedNameSpace = aimed(stampedNameGen, [
-	["a name admitted", (source) => [source.draw(timestampGen), source.draw(plainWordsGen)] as const],
-	[
-		"a name refused",
-		(source) =>
-			[
-				source.draw(timestampGen),
-				`${source.draw(plainWordsGen)} ${source.draw(plainWordsGen)}`
-			] as const
-	],
-	[
-		"a timestamp refused",
-		(source) => [source.draw(noSecondGen), source.draw(plainWordsGen)] as const
-	]
-])
+export const stampedNameSpace = aimed(stampedNameGen, {
+	"a name admitted": (source) => [source.draw(timestampGen), source.draw(plainWordsGen)] as const,
+	"a name refused": (source) =>
+		[
+			source.draw(timestampGen),
+			`${source.draw(plainWordsGen)} ${source.draw(plainWordsGen)}`
+		] as const,
+	"a timestamp refused": (source) => [source.draw(noSecondGen), source.draw(plainWordsGen)] as const
+})
 
 /** The phases a drafted file is named after. */
 const draftedPhases = ["structure", "setup", "backfill_rows"] as const
@@ -341,26 +332,20 @@ const relabeledGen: Gen<readonly [ReadonlyArray<Slug>, ReadonlyArray<Slug>]> = (
  * labelsGen aimed at each situation: one label changed to another slug and none appended; the labels kept and one
  * appended; one changed and one appended.
  */
-export const labelsSpace = aimed(labelsGen, [
-	[
-		"a refined payload changed alone",
-		map(relabeledGen, ([before, after]): Labels => ({ before, after }))
-	],
-	[
-		"a handle appended",
-		(source): Labels => {
-			const before = [source.draw(element(slugs)), source.draw(element(slugs))]
-			return { before, after: [...before, source.draw(element(slugs))] }
-		}
-	],
-	[
-		"both at once",
-		(source): Labels => {
-			const [before, after] = source.draw(relabeledGen)
-			return { before, after: [...after, source.draw(element(slugs))] }
-		}
-	]
-])
+export const labelsSpace = aimed(labelsGen, {
+	"a refined payload changed alone": map(relabeledGen, ([before, after]): Labels => ({
+		before,
+		after
+	})),
+	"a handle appended": (source): Labels => {
+		const before = [source.draw(element(slugs)), source.draw(element(slugs))]
+		return { before, after: [...before, source.draw(element(slugs))] }
+	},
+	"both at once": (source): Labels => {
+		const [before, after] = source.draw(relabeledGen)
+		return { before, after: [...after, source.draw(element(slugs))] }
+	}
+})
 
 /** A schema of Tier and TierLabel, a closed relation whose refined payload a slug is, each handle's label `labels`. */
 export const labelSchema = (labels: ReadonlyArray<Slug>) => {
@@ -580,16 +565,16 @@ const someDeclared: Gen<Declarations> = map(declaredGen, (d) =>
 const noFault: Fault = { kind: "none" }
 
 /** metaCaseGen aimed at each situation: a drafted meta, unfaulted, whose record holds a loss, or which declares. */
-export const metaSpace = aimed(metaCaseGen, [
-	[
-		"a drafted meta with a loss, read",
-		map(metaOf(constant(false), declaredGen, constant(true)), (meta) => [meta, noFault] as const)
-	],
-	[
-		"declarations, read",
-		map(metaOf(constant(false), someDeclared, boolean), (meta) => [meta, noFault] as const)
-	]
-])
+export const metaSpace = aimed(metaCaseGen, {
+	"a drafted meta with a loss, read": map(
+		metaOf(constant(false), declaredGen, constant(true)),
+		(meta) => [meta, noFault] as const
+	),
+	"declarations, read": map(
+		metaOf(constant(false), someDeclared, boolean),
+		(meta) => [meta, noFault] as const
+	)
+})
 
 /** The values a field must not hold, by field: a custom migration's meta holds no declarations or files at all. */
 const wrong: Arr.NonEmptyReadonlyArray<{
@@ -747,35 +732,29 @@ const besideMeta =
  * namesGen aimed at each situation: meta.json or nothing; drafted files of distinct ordinals; those beside a one-digit
  * ordinal's, which the grammar refuses; and those beside two files of one ordinal none of them holds, under phases apart.
  */
-export const namesSpace = aimed(namesGen, [
-	["no file", map(boolean, (meta): ReadonlyArray<string> => (meta ? [metaFileName] : []))],
-	["files in order", besideMeta(filesOfGen(ordinalsGen({ min: 1, max: 5 })))],
-	[
-		"a file's name refused",
-		besideMeta((source) => {
-			const files = source.draw(filesOfGen(ordinalsGen({ min: 0, max: 4 })))
-			const at = source.draw(int(0, files.length))
-			const refused = `${source.draw(int(1, 9))}-${source.draw(element(draftedPhases))}.sql`
-			return [...files.slice(0, at), refused, ...files.slice(at)]
-		})
-	],
-	[
-		"an ordinal twice refused",
-		besideMeta((source) => {
-			const [twice, ...others] = source.draw(ordinalsGen({ min: 1, max: 4 }))
-			const ordinal = Str.padStart(2, "0")(String(defined(twice, "the ordinal held twice")))
-			const first = source.draw(int(0, draftedPhases.length - 1))
-			const second = (first + source.draw(int(1, draftedPhases.length - 1))) % draftedPhases.length
-			const twins = [
-				`${ordinal}-${defined(draftedPhases[first], "a drafted phase")}.sql`,
-				`${source.draw(element([ordinal, `0${ordinal}`]))}-${defined(draftedPhases[second], "a drafted phase")}.sql`
-			]
-			const files = source.draw(filesOfGen(constant(others)))
-			const at = source.draw(int(0, files.length))
-			return [...files.slice(0, at), ...twins, ...files.slice(at)]
-		})
-	]
-])
+export const namesSpace = aimed(namesGen, {
+	"no file": map(boolean, (meta): ReadonlyArray<string> => (meta ? [metaFileName] : [])),
+	"files in order": besideMeta(filesOfGen(ordinalsGen({ min: 1, max: 5 }))),
+	"a file's name refused": besideMeta((source) => {
+		const files = source.draw(filesOfGen(ordinalsGen({ min: 0, max: 4 })))
+		const at = source.draw(int(0, files.length))
+		const refused = `${source.draw(int(1, 9))}-${source.draw(element(draftedPhases))}.sql`
+		return [...files.slice(0, at), refused, ...files.slice(at)]
+	}),
+	"an ordinal twice refused": besideMeta((source) => {
+		const [twice, ...others] = source.draw(ordinalsGen({ min: 1, max: 4 }))
+		const ordinal = Str.padStart(2, "0")(String(defined(twice, "the ordinal held twice")))
+		const first = source.draw(int(0, draftedPhases.length - 1))
+		const second = (first + source.draw(int(1, draftedPhases.length - 1))) % draftedPhases.length
+		const twins = [
+			`${ordinal}-${defined(draftedPhases[first], "a drafted phase")}.sql`,
+			`${source.draw(element([ordinal, `0${ordinal}`]))}-${defined(draftedPhases[second], "a drafted phase")}.sql`
+		]
+		const files = source.draw(filesOfGen(constant(others)))
+		const at = source.draw(int(0, files.length))
+		return [...files.slice(0, at), ...twins, ...files.slice(at)]
+	})
+})
 
 /** A draft's files, a near miss of its proof planted or none (missed): what generate's proof of a record reads. */
 interface ProofCase {
@@ -824,30 +803,24 @@ const unplantedGen: Gen<ProofCase> = map(boolean, (loss) => ({
  * proofCaseGen aimed at each situation: a draft holding a loss, its loss's statement planted again; a draft holding a
  * confirmed group, as every draft does, its first statement planted again; and a draft planted with none.
  */
-export const proofSpace = aimed(proofCaseGen, [
-	[
-		"a loss written as another statement",
-		constant<ProofCase>({
-			files: defined(
-				missed(draftedOf(true), "a loss written as another statement"),
-				"a draft with a loss"
-			),
-			miss: Option.some("a loss written as another statement")
-		})
-	],
-	[
-		"a confirmed statement written twice",
-		map(boolean, (loss): ProofCase => ({
-			files: defined(
-				missed(draftedOf(loss), "a confirmed statement written twice"),
-				"a draft's confirmed group"
-			),
-			miss: Option.some("a confirmed statement written twice")
-		}))
-	],
-	["a record proved, each statement by its digest", unplantedGen],
-	["a placeholder kept by its text", unplantedGen]
-])
+export const proofSpace = aimed(proofCaseGen, {
+	"a loss written as another statement": constant<ProofCase>({
+		files: defined(
+			missed(draftedOf(true), "a loss written as another statement"),
+			"a draft with a loss"
+		),
+		miss: Option.some("a loss written as another statement")
+	}),
+	"a confirmed statement written twice": map(boolean, (loss): ProofCase => ({
+		files: defined(
+			missed(draftedOf(loss), "a confirmed statement written twice"),
+			"a draft's confirmed group"
+		),
+		miss: Option.some("a confirmed statement written twice")
+	})),
+	"a record proved, each statement by its digest": unplantedGen,
+	"a placeholder kept by its text": unplantedGen
+})
 
 /** A drafted meta of a record: its other fields fixed, as no reader of its record reads them. */
 export const draftedMetaOf = (files: ReadonlyArray<MetaFile>): MigrationMeta => ({

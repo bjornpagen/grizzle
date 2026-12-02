@@ -1,6 +1,6 @@
 import { maxOf } from "@bjornpagen/grizzle-text/base/array"
 import type { Reached } from "@bjornpagen/testing/features"
-import { type Aimed, array, element, type Gen, int, type Space } from "@bjornpagen/testing/gen"
+import { array, element, type Gen, int, type Space, type Steered } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import type {
 	Budget,
@@ -556,7 +556,7 @@ const differentialOf = (c: QueryCase, placement: Placement, k: PropertyCase<Opti
  * own database and run through differentialOf, with `situations` required and `kills`.
  */
 export const differentialProperty = <S>(
-	space: Space<S> | Aimed<S, OptimizedFeature>,
+	space: Space<S> | Steered<S, OptimizedFeature>,
 	resolve: (sketch: S) => QueryCase,
 	placing: Effect.Effect<Placement, SqlError, Scope.Scope | OracleSeat>,
 	spec: {

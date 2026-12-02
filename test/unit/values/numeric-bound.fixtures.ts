@@ -1,6 +1,6 @@
 /** What the properties of numeric-bound.test.ts read: drawn bounds and values about them, and the bound's model. */
 
-import { aimed, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
+import { element, type Gen, int, weighted, steeredAt } from "@bjornpagen/testing/gen"
 import type { NumericBound } from "#compiler/ir/scalar.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import { numericMaxFractionDigits, numericMaxIntegerDigits } from "#compiler/scalar/values/fault.ts"
@@ -66,7 +66,9 @@ export type BoundFeature =
 	| "numeric's own limits admitted"
 
 /** The space, aimed: numeric's own limits, which no drawn bound reaches. */
-export const boundSpace = aimed(cases, [["numeric's own limits admitted", ownLimits]])
+export const boundSpace = steeredAt(cases, {
+	"numeric's own limits admitted": ownLimits
+})
 
 /**
  * The model: whether `value` is within `b`, read in exact rational arithmetic apart from the digit count withinBound

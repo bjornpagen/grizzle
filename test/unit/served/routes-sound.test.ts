@@ -34,7 +34,7 @@
  */
 
 import { type Reached } from "@bjornpagen/testing/features"
-import { aimed, element } from "@bjornpagen/testing/gen"
+import { element, steeredAtList } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { caseSketchGen, resolveCase } from "#test/support/oracle/public/generate.ts"
@@ -57,7 +57,7 @@ import {
  * Vitest at grizzle 4ca3036a).
  */
 export const aReadsRoutesReachEveryChangeOfARowThatAltersTheReadsAnswer = property.explore(
-	aimed(sketchGen("drawn"), [
+	steeredAtList(sketchGen("drawn"), [
 		[routedChange, sketchGen("routed")],
 		[takeChange, sketchGen("past a take")]
 	]),

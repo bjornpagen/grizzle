@@ -2,8 +2,6 @@
 
 import { assert, nonEmpty } from "@bjornpagen/testing/assert"
 import {
-	type Aimed,
-	aimed,
 	array,
 	boolean,
 	bytes,
@@ -15,7 +13,9 @@ import {
 	oneOf,
 	string,
 	subset,
-	unicodeScalar
+	unicodeScalar,
+	steeredAt,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { bigint, double, uuid } from "@bjornpagen/testing/values"
 import { Array as Arr, Record as Rec, String as Str } from "effect"
@@ -605,61 +605,65 @@ const numericCaseGen =
  * set of handles; a numeric of a negative scale, one whose scale passes its precision, and zero of a numeric below one:
  * a computed numeric whose integer digits and scale sum to none, whose every value is zero.
  */
-export const caseSpace: Aimed<WireCase, Feature> = aimed(caseGen, [
-	...Arr.map(
-		carriers,
-		(carrier) => [`the carrier ${carrier}` as const, carrierCaseGen(carrier)] as const
-	),
-	[
-		"a numeric under a typmod",
-		numericCaseGen((source) => {
-			const precision = source.draw(int(1, 30))
-			return { kind: "typmod", precision, scale: source.draw(int(1, precision)) }
-		})
-	],
-	[
-		"a computed numeric",
-		numericCaseGen((source) => {
-			const digits = source.draw(int(0, 20))
-			return { kind: "bound", digits, scale: source.draw(int(0, 10)) }
-		})
-	],
-	[
-		"a float's NaN or infinity",
-		floatCaseGen([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])
-	],
-	[
-		"a fixed-width range",
-		(source): WireCase => {
-			const spec: WireScalar = {
-				carrier: source.draw(element(["range4", "range8", "rangeDate"] as const)),
-				width: { kind: "fixed", units: String(source.draw(int(1, 40))) }
-			}
-			return { spec, value: source.draw(valueOf(spec)) }
+export const caseSpace: Steered<WireCase, Feature> = steeredAt(caseGen, {
+	"the carrier int2": carrierCaseGen("int2"),
+	"the carrier int4": carrierCaseGen("int4"),
+	"the carrier int8": carrierCaseGen("int8"),
+	"the carrier numeric": carrierCaseGen("numeric"),
+	"the carrier float4": carrierCaseGen("float4"),
+	"the carrier float8": carrierCaseGen("float8"),
+	"the carrier money": carrierCaseGen("money"),
+	"the carrier bool": carrierCaseGen("bool"),
+	"the carrier uuid": carrierCaseGen("uuid"),
+	"the carrier date": carrierCaseGen("date"),
+	"the carrier inet": carrierCaseGen("inet"),
+	"the carrier cidr": carrierCaseGen("cidr"),
+	"the carrier text": carrierCaseGen("text"),
+	"the carrier bytes": carrierCaseGen("bytes"),
+	"the carrier code": carrierCaseGen("code"),
+	"the carrier bits": carrierCaseGen("bits"),
+	"the carrier range4": carrierCaseGen("range4"),
+	"the carrier range8": carrierCaseGen("range8"),
+	"the carrier rangeDate": carrierCaseGen("rangeDate"),
+	"the carrier vector": carrierCaseGen("vector"),
+	"the carrier tsvector": carrierCaseGen("tsvector"),
+	"the carrier exactInteger": carrierCaseGen("exactInteger"),
+	"the carrier exactMoney": carrierCaseGen("exactMoney"),
+	"the carrier sha256": carrierCaseGen("sha256"),
+	"the carrier variant": carrierCaseGen("variant"),
+	"a numeric under a typmod": numericCaseGen((source) => {
+		const precision = source.draw(int(1, 30))
+		return { kind: "typmod", precision, scale: source.draw(int(1, precision)) }
+	}),
+	"a computed numeric": numericCaseGen((source) => {
+		const digits = source.draw(int(0, 20))
+		return { kind: "bound", digits, scale: source.draw(int(0, 10)) }
+	}),
+	"a float's NaN or infinity": floatCaseGen([
+		Number.NaN,
+		Number.POSITIVE_INFINITY,
+		Number.NEGATIVE_INFINITY
+	]),
+	"a fixed-width range": (source): WireCase => {
+		const spec: WireScalar = {
+			carrier: source.draw(element(["range4", "range8", "rangeDate"] as const)),
+			width: { kind: "fixed", units: String(source.draw(int(1, 40))) }
 		}
-	],
-	["a set of handles", carrierCaseGen("bits")],
-	["a negative zero", floatCaseGen([-0])],
-	[
-		"a negative scale",
-		numericCaseGen((source) => ({
-			kind: "typmod",
-			precision: source.draw(int(1, 30)),
-			scale: source.draw(int(-4, -1))
-		}))
-	],
-	[
-		"a scale past the precision",
-		numericCaseGen((source) => {
-			const precision = source.draw(int(1, 30))
-			return { kind: "typmod", precision, scale: source.draw(int(precision + 1, 34)) }
-		})
-	],
-	[
-		"zero of a numeric below one",
-		numericCaseGen((source) => {
-			const digits = source.draw(int(-3, -1))
-			return { kind: "bound", digits, scale: source.draw(int(0, -digits)) }
-		})
-	]
-])
+		return { spec, value: source.draw(valueOf(spec)) }
+	},
+	"a set of handles": carrierCaseGen("bits"),
+	"a negative zero": floatCaseGen([-0]),
+	"a negative scale": numericCaseGen((source) => ({
+		kind: "typmod",
+		precision: source.draw(int(1, 30)),
+		scale: source.draw(int(-4, -1))
+	})),
+	"a scale past the precision": numericCaseGen((source) => {
+		const precision = source.draw(int(1, 30))
+		return { kind: "typmod", precision, scale: source.draw(int(precision + 1, 34)) }
+	}),
+	"zero of a numeric below one": numericCaseGen((source) => {
+		const digits = source.draw(int(-3, -1))
+		return { kind: "bound", digits, scale: source.draw(int(0, -digits)) }
+	})
+})

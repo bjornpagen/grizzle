@@ -1,7 +1,7 @@
 /** What the properties of cli.test.ts read: its spaces, models and helpers. */
 
 import { array, constant, element, type Gen, map, oneOf } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, FileSystem, Option, pipe, String as Str } from "effect"
+import { Effect, FileSystem, Option, pipe, String as Str } from "effect"
 import { statementsFor } from "#adapter/migrate/ledger.ts"
 import { Db } from "#adapter/public/db.ts"
 
@@ -63,17 +63,18 @@ export const configGen: Gen<ConfigSketch> = (source) => ({
  * (aimed). The steered phase reaches each refusal so, which a draw of the executor and the connection apart reaches
  * rarely.
  */
-export const refusalAims: ReadonlyArray<readonly [CliFeature, Gen<ConfigSketch>]> = Arr.map(
-	executors,
-	(executor): readonly [CliFeature, Gen<ConfigSketch>] => [
-		`a role that does not own the schemas refused, run by ${executor}`,
-		map(configGen, (sketch) => ({
-			...sketch,
-			executor,
-			connection: "a role that does not own the schemas"
-		}))
-	]
-)
+export const refusalAims = {
+	"a role that does not own the schemas refused, run by the bin": map(configGen, (sketch) => ({
+		...sketch,
+		executor: "the bin",
+		connection: "a role that does not own the schemas"
+	})),
+	"a role that does not own the schemas refused, run by in process": map(configGen, (sketch) => ({
+		...sketch,
+		executor: "in process",
+		connection: "a role that does not own the schemas"
+	}))
+} satisfies { readonly [S in CliFeature]?: Gen<ConfigSketch> }
 
 export type CliFeature =
 	| `run by ${Executor}`

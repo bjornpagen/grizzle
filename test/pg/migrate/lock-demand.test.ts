@@ -21,7 +21,6 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
-import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record } from "effect"
 import { fileLockSets, lockTargetText, migrationCatalog } from "#compiler/deploy/locks/demand.ts"
@@ -62,12 +61,7 @@ const tightness = 2
 /** The locks a drafted migration states bound what PostgreSQL holds while each of its files runs, within twice. */
 export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
-	situations: Arr.map(pathSpace.aims, ([situation]) => situation) satisfies ReadonlyArray<
-		Reached<Feature>
-	>,
-	/** Every situation is aimed at by a path that reaches it (lock-demand.fixtures.ts pathSpace), so its steered phase
-	 * is one case per situation, derived. */
-	budget: { floor: 1, steered: pathSpace.aims.length },
+	budget: { floor: 1 },
 	check:
 		({ substrate }, notes: Case<Feature>) =>
 		(draw) =>

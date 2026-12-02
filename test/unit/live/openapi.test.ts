@@ -58,7 +58,7 @@
  */
 
 import { type Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAtList } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { caseSketchGen } from "#test/support/oracle/public/generate.ts"
@@ -185,7 +185,7 @@ export const aLoginsOpenAPIDocumentValidatesIsCanonicalAndHoldsOneOperationPerPr
  * the situation to the tape: its fixed floor witnesses missed it once bbf0a29d drew a law level's order.
  */
 export const aLoginsOpenAPIDocumentIsShortEachTextDependingOnWhatItMayDependOnAloneAcrossDocuments =
-	property.explore(aimed(documentsGen, [[tagSeenAgain, sharedDocumentsGen]]), {
+	property.explore(steeredAtList(documentsGen, [[tagSeenAgain, sharedDocumentsGen]]), {
 		needs: {},
 		situations: [
 			"a summary seen again under what it may depend on",

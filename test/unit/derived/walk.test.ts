@@ -17,7 +17,6 @@
  */
 
 import { defined } from "@bjornpagen/testing/assert"
-import { type Reached } from "@bjornpagen/testing/features"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
@@ -27,7 +26,6 @@ import {
 	expectedInputs,
 	featuresOf,
 	importCaseSpace,
-	importFeatures,
 	importerOf,
 	type ImportFeature
 } from "#test/unit/derived/walk.fixtures.ts"
@@ -37,21 +35,13 @@ import {
  * reads the import's relations.
  *
  * @limitKind derived
- * @owner test/unit/derived/walk.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 50, a quarter of 200, what its suite stated before it became a property
- *   (test/unit/derived/walk.test.ts:195 at 8cad5bce); steered, one case per situation: each steered case reaches the
- *   situation its turn aims at by construction (walk.fixtures.ts importCaseSpace, an import of one parameter under each
- *   binding, matched itself, or beside an importer's parameter of its name), and the runner's turns aim a window's
- *   cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many
- *   steered cases as there are situations
+ *   (test/unit/derived/walk.test.ts:195 at 8cad5bce)
  */
 export const queryUsesOverImportsNeedsExactlyTheParametersAnImportsBindingLeavesOpenOrUsesBesideItsOwnAndReadsTheImportsRelations =
 	property.explore(importCaseSpace, {
 		needs: {},
-		budget: { floor: 50, steered: importFeatures.length },
-		situations: importFeatures satisfies ReadonlyArray<Reached<ImportFeature>>,
+		budget: { floor: 50 },
 		check: (_, k: Case<ImportFeature>) => (c) =>
 			Effect.sync(() => {
 				const desc = defined(queryValueDesc(importerOf(c)), "a query value the builder made")

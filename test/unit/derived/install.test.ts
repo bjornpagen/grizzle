@@ -28,7 +28,6 @@
 
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { assert } from "@bjornpagen/testing/assert"
-import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { installOptions } from "#compiler/physical/install/compile.ts"
@@ -37,34 +36,20 @@ import { own } from "#compiler/schema/own.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { decodedSchema } from "#test/support/fixtures/ir/desc.ts"
 import { installationNamesOf } from "#test/support/kernel/naming.ts"
-import {
-	type Feature,
-	installFeatures,
-	pairSpace,
-	pairs,
-	spell
-} from "#test/unit/derived/install.fixtures.ts"
+import { type Feature, pairSpace, pairs, spell } from "#test/unit/derived/install.fixtures.ts"
 
 /**
  * Derived relation view columns keep live a relation of two head names converting to one column identifier, and
  * install names converting apart.
  *
  * @limitKind derived
- * @owner test/unit/derived/install.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 25, a quarter of 100, what its suite stated before it became a property
- *   (test/unit/derived/install.test.ts:185 at 8cad5bce); steered, one case per situation: each steered case reaches the
- *   situation its turn aims at by construction (install.fixtures.ts pairSpace: one word's or two words' collision, a
- *   drawn changed or appended word, or a changed word under one spelling twice), and the runner's turns aim a window's
- *   cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many
- *   steered cases as there are situations
+ *   (test/unit/derived/install.test.ts:185 at 8cad5bce)
  */
 export const derivedRelationViewColumnsKeepLiveTwoHeadNamesConvertingToOneColumnIdentifierAndInstallNamesConvertingApart =
 	property.explore(pairSpace, {
 		needs: {},
-		budget: { floor: 25, steered: installFeatures.length },
-		situations: installFeatures satisfies ReadonlyArray<Reached<Feature>>,
+		budget: { floor: 25 },
 		check: (_, c: Case<Feature>) => (p) =>
 			Effect.sync(() => {
 				const a = spell(p.left, p.spelled[0])

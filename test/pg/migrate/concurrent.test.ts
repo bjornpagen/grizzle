@@ -32,20 +32,18 @@
  * aimed at while pending.
  */
 
-import type { Reached } from "@bjornpagen/testing/features"
 import { aimed } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect } from "effect"
+import { Effect } from "effect"
 import { aims, caseGen, type Feature, walk } from "#test/pg/migrate/concurrent.fixtures.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /** Installations migrating into one database at once every installation sent at once, by either door, installs whole, and the rows they share hold what each wrote. */
 export const concurrent = property.explore(aimed(caseGen, aims), {
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
-	situations: Arr.map(aims, ([situation]) => situation) satisfies ReadonlyArray<Reached<Feature>>,
 	/** Every situation is aimed at by a case constructed to reach it (aims), so its steered phase is one case per
 	 * situation, derived. */
-	budget: { floor: 2, steered: aims.length },
+	budget: { floor: 2 },
 	check:
 		({ substrate }, cx: Case<Feature>) =>
 		(c) =>

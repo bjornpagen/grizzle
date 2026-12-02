@@ -1,6 +1,6 @@
 /** What the properties of unwritten-read-backs.test.ts read: its spaces, models and helpers. */
 
-import { aimed, element, type Gen, map, shuffled, subarray } from "@bjornpagen/testing/gen"
+import { element, type Gen, map, shuffled, subarray, steeredAt } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option } from "effect"
 import { isRecord } from "#compiler/core/record.ts"
 import { workload } from "#compiler/program/workload/value.ts"
@@ -164,13 +164,13 @@ const oneParent = (tag: boolean, badge: boolean): Gen<FamilyCase> =>
  * A drawn case, aimed at each situation by the drawn one made to reach it: no parent; one parent with a tag and a
  * badge, with neither, with a tag alone; and a tag of the stray id 7.
  */
-export const caseGen = aimed<FamilyCase, Feature>(drawnCase, [
-	["no parent", map(drawnCase, (c) => ({ ...c, parents: [] }))],
-	["a parent with a tag and a badge", oneParent(true, true)],
-	["a parent with neither", oneParent(false, false)],
-	["a parent with one of them", oneParent(true, false)],
-	["a tag of no parent", map(drawnCase, (c) => ({ ...c, strays: [7] }))]
-])
+export const caseGen = steeredAt<FamilyCase, Feature>(drawnCase, {
+	"no parent": map(drawnCase, (c) => ({ ...c, parents: [] })),
+	"a parent with a tag and a badge": oneParent(true, true),
+	"a parent with neither": oneParent(false, false),
+	"a parent with one of them": oneParent(true, false),
+	"a tag of no parent": map(drawnCase, (c) => ({ ...c, strays: [7] }))
+})
 
 /** The features a case reaches. */
 export const featuresOf = (c: FamilyCase): ReadonlyArray<Feature> => [

@@ -43,6 +43,7 @@ import { Array as Arr, Effect } from "effect"
 import {
 	featuresOf,
 	type FixtureFeature,
+	historyAims,
 	historySpace,
 	migrates
 } from "#test/pg/migrate/fixtures.fixtures.ts"
@@ -51,10 +52,9 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 /** The worked examples migrate version by version every history: every apply admitted and checked, the history the fresh install and the installer agree, the ledger complete and Db.open admits every role. */
 /** Every family's label, an extension added and one dropped, and a version drafted again, each aimed at by a history
  * constructed to reach it (fixtures.fixtures.ts historySpace). */
-const fixtureSituations = Arr.map(
-	historySpace.aims,
-	([situation]) => situation
-) satisfies ReadonlyArray<Reached<FixtureFeature>>
+const fixtureSituations = Arr.map(historyAims, ([situation]) => situation) satisfies ReadonlyArray<
+	Reached<FixtureFeature>
+>
 
 export const workedExamples = property.explore(historySpace, {
 	needs: { substrate: Substrate.fresh(baseSubstrate) },

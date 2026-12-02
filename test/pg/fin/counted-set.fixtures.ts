@@ -621,10 +621,33 @@ const aimedWritesGen =
  * the case it runs, prints and keeps, so the steered phase reaches every situation by construction and the cases of one
  * window reach distinct ones.
  */
-export const aims: ReadonlyArray<readonly [Situation, Gen<ReadonlyArray<Write>>]> = Arr.map(
-	situations,
-	(situation) => [situation, aimedWritesGen(situation)] as const
-)
+export const aims = {
+	"owners inserted with their members": aimedWritesGen("owners inserted with their members"),
+	"a member appended to an owner with members": aimedWritesGen(
+		"a member appended to an owner with members"
+	),
+	"a member appended to an owner with none": aimedWritesGen(
+		"a member appended to an owner with none"
+	),
+	"an owner inserted again with a subset of its members": aimedWritesGen(
+		"an owner inserted again with a subset of its members"
+	),
+	"an owner inserted again with a new member": aimedWritesGen(
+		"an owner inserted again with a new member"
+	),
+	"the only member deleted": aimedWritesGen("the only member deleted"),
+	"a member of several deleted": aimedWritesGen("a member of several deleted"),
+	"a member moved to an owner differing in the third key field alone": aimedWritesGen(
+		"a member moved to an owner differing in the third key field alone"
+	),
+	"a member moved to another owner": aimedWritesGen("a member moved to another owner"),
+	"a member's steps put": aimedWritesGen("a member's steps put"),
+	"an owner's label put": aimedWritesGen("an owner's label put"),
+	"a member naming no owner refused": aimedWritesGen("a member naming no owner refused"),
+	"a member at a stored key with other steps refused": aimedWritesGen(
+		"a member at a stored key with other steps refused"
+	)
+} satisfies { readonly [S in Situation]?: Gen<ReadonlyArray<Write>> }
 
 const declared = declaredSchema("CountedSet")
 

@@ -1,6 +1,5 @@
 import { jsonText } from "@bjornpagen/grizzle-text/utf8"
 import {
-	aimed,
 	bytes,
 	characterOf,
 	constant,
@@ -10,7 +9,8 @@ import {
 	oneOf,
 	option,
 	string,
-	weighted
+	weighted,
+	steeredAt
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Duration, Effect, Option, Order, Record as Rec, String as Str } from "effect"
 import {
@@ -516,7 +516,17 @@ export const partsFixture = workerFixture(
 const unsteered: Gen<Run> = (source) =>
 	Option.match(FOCUS(source), { onNone: () => runOf, onSome: caseFor })(source)
 
-export const parts = aimed(
-	unsteered,
-	Arr.map(FEATURES, (feature) => [feature, caseFor(feature)] as const)
-)
+export const parts = steeredAt(unsteered, {
+	"a PNG upload": caseFor("a PNG upload"),
+	"a JPEG upload": caseFor("a JPEG upload"),
+	"an upload without its file": caseFor("an upload without its file"),
+	"a document with its trace": caseFor("a document with its trace"),
+	"a document without its trace": caseFor("a document without its trace"),
+	"a document without its file": caseFor("a document without its file"),
+	"a part without its content type": caseFor("a part without its content type"),
+	"a content type without its part": caseFor("a content type without its part"),
+	"a content type the part does not list": caseFor("a content type the part does not list"),
+	"a part without its required header": caseFor("a part without its required header"),
+	"a header flag without its part": caseFor("a header flag without its part"),
+	"a header value with a line break": caseFor("a header value with a line break")
+})

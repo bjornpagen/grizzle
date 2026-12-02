@@ -1,7 +1,15 @@
 /** What the properties of soundness.test.ts read: its spaces, models and helpers. */
 
 import { assert, nonEmpty } from "@bjornpagen/testing/assert"
-import { type Aimed, aimed, boolean, element, type Gen, map, oneOf } from "@bjornpagen/testing/gen"
+import {
+	boolean,
+	element,
+	type Gen,
+	map,
+	oneOf,
+	steeredAtList,
+	type Steered
+} from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Record as Rec, Result } from "effect"
 import { propsUnder, unplaced } from "#compiler/analysis/physical/analyze.ts"
@@ -119,7 +127,7 @@ const soundCaseOf =
  * The population, aimed at its sources: a case whose turn aims at a source no case has reached yet draws from that
  * source alone, so every rooted form, an eleventh of a third of the population each, is reached within the witnesses.
  */
-export const soundCases: Aimed<SoundCase, DedupFeature> = aimed(
+export const soundCases: Steered<SoundCase, DedupFeature> = steeredAtList(
 	soundCaseOf(sourceGen),
 	Arr.map(
 		[generatedSource, ...rootedSources, noninjectiveSource],

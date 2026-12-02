@@ -114,15 +114,12 @@ const windowOf =
 	(width: Gen<number>): Gen<{ readonly start: number; readonly width: number }> =>
 	(source) => ({ start: source.draw(int(-1000, 1000)), width: source.draw(width) })
 
-/** The situations the width property must reach: the column's width of 15, one off it, and another. */
-const widthSituations = ["the column's width", "a width one unit off it", "another width"] as const
-
 /** Windows of any width, aimed at each situation: 15, 14 or 16, and a width two or more off 15. */
-const widthSpace = aimed(windowOf(oneOf([constant(15), int(14, 16), int(1, 60)])), [
-	["the column's width", windowOf(constant(15))],
-	["a width one unit off it", windowOf(element([14, 16]))],
-	["another width", windowOf(oneOf([int(1, 13), int(17, 60)]))]
-])
+const widthSpace = aimed(windowOf(oneOf([constant(15), int(14, 16), int(1, 60)])), {
+	"the column's width": windowOf(constant(15)),
+	"a width one unit off it": windowOf(element([14, 16])),
+	"another width": windowOf(oneOf([int(1, 13), int(17, 60)]))
+})
 
 /**
  * Range parameters and windows binds a window or an equated value of a fixed-width range at its declared width, and
@@ -135,10 +132,7 @@ const widthSpace = aimed(windowOf(oneOf([constant(15), int(14, 16), int(1, 60)])
 export const rangeParametersAndWindowsBindsAWindowOrAnEquatedValueOfAFixedWidthRangeAtItsDeclaredWidthAndRefusesAnotherWidthAtBind =
 	property.explore(widthSpace, {
 		needs: { equatedChecksNeed },
-		budget: { floor: 25, steered: widthSituations.length },
-		situations: widthSituations satisfies ReadonlyArray<
-			Reached<"the column's width" | "a width one unit off it" | "another width">
-		>,
+		budget: { floor: 25 },
 		check:
 			(
 				{ equatedChecksNeed },

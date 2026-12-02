@@ -8,8 +8,6 @@
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import { deepEquals } from "@bjornpagen/testing/assert"
 import {
-	aimed,
-	type Aimed,
 	array,
 	boolean,
 	constant,
@@ -19,7 +17,9 @@ import {
 	map,
 	option,
 	type Space,
-	weighted
+	weighted,
+	steeredAt,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Order, Record, Result, String as Str } from "effect"
 import { fixedDocumentUri, fixedMediaRange, isWireName } from "#model/brands.ts"
@@ -856,50 +856,41 @@ const multipartText: Space<BodyCase> = map(
 )
 
 /** Bodies, aimed at every flag kind, every codec and every rule that keeps, drops or reshapes a field. */
-export const bodySpace: Aimed<BodyCase, Feature> = aimed(caseGen(anyCodec, anyLine), [
-	["a string flag", reaching("a string flag", json)],
-	["an integer flag", reaching("an integer flag", json)],
-	["a number flag", reaching("a number flag", json)],
-	["a boolean flag", reaching("a boolean flag", json)],
-	["a repeated scalar flag", reaching("a repeated scalar flag", json)],
-	["a JSON flag", reaching("a JSON flag", json)],
-	["a dotted flag two deep", reaching("a dotted flag two deep", json)],
-	["a field through a reference", reaching("a field through a reference", json)],
-	["an allOf merged into fields", reaching("an allOf merged into fields", json)],
-	["a base64 file flag", reaching("a base64 file flag", json)],
-	["a multipart text part", multipartText],
-	["a file part", reaching("a file part", codecOf("multipart"))],
-	["a repeated file part", reaching("a repeated file part", codecOf("multipart"))],
-	["a password part", reaching("a password part", codecOf("multipart"))],
-	[
-		"a part skipped as unsupported",
-		reaching("a part skipped as unsupported", codecOf("multipart"))
-	],
-	["a name folding to nothing", reaching("a name folding to nothing", caseGen(anyCodec, anyLine))],
-	["a reserved flag clash", reaching("a reserved flag clash", json)],
-	["a negation clash", reaching("a negation clash", json)],
-	[
+export const bodySpace: Steered<BodyCase, Feature> = steeredAt(caseGen(anyCodec, anyLine), {
+	"a string flag": reaching("a string flag", json),
+	"an integer flag": reaching("an integer flag", json),
+	"a number flag": reaching("a number flag", json),
+	"a boolean flag": reaching("a boolean flag", json),
+	"a repeated scalar flag": reaching("a repeated scalar flag", json),
+	"a JSON flag": reaching("a JSON flag", json),
+	"a dotted flag two deep": reaching("a dotted flag two deep", json),
+	"a field through a reference": reaching("a field through a reference", json),
+	"an allOf merged into fields": reaching("an allOf merged into fields", json),
+	"a base64 file flag": reaching("a base64 file flag", json),
+	"a multipart text part": multipartText,
+	"a file part": reaching("a file part", codecOf("multipart")),
+	"a repeated file part": reaching("a repeated file part", codecOf("multipart")),
+	"a password part": reaching("a password part", codecOf("multipart")),
+	"a part skipped as unsupported": reaching("a part skipped as unsupported", codecOf("multipart")),
+	"a name folding to nothing": reaching("a name folding to nothing", caseGen(anyCodec, anyLine)),
+	"a reserved flag clash": reaching("a reserved flag clash", json),
+	"a negation clash": reaching("a negation clash", json),
+	"a read-only member left out on 3.0": reaching(
 		"a read-only member left out on 3.0",
-		reaching(
-			"a read-only member left out on 3.0",
-			caseGen(element<Codec>(["json", "form", "multipart"]), constant("3.0"))
-		)
-	],
-	[
+		caseGen(element<Codec>(["json", "form", "multipart"]), constant("3.0"))
+	),
+	"a read-only member kept on 3.1 or 3.2": reaching(
 		"a read-only member kept on 3.1 or 3.2",
-		reaching(
-			"a read-only member kept on 3.1 or 3.2",
-			caseGen(element<Codec>(["json", "form", "multipart"]), element<Line>(["3.1", "3.2"]))
-		)
-	],
-	[
+		caseGen(element<Codec>(["json", "form", "multipart"]), element<Line>(["3.1", "3.2"]))
+	),
+	"a refused field": reaching(
 		"a refused field",
-		reaching("a refused field", caseGen(element<Codec>(["json", "form", "multipart"]), anyLine))
-	],
-	["a body constant", reaching("a body constant", json)],
-	["a scalar-switch field", reaching("a scalar-switch field", codecOf("form"))],
-	["a base64 rule's part", reaching("a base64 rule's part", codecOf("multipart"))],
-	["a binary body", codecOf("binary")],
-	["an xml body", codecOf("xml")],
-	["a text body", codecOf("text")]
-])
+		caseGen(element<Codec>(["json", "form", "multipart"]), anyLine)
+	),
+	"a body constant": reaching("a body constant", json),
+	"a scalar-switch field": reaching("a scalar-switch field", codecOf("form")),
+	"a base64 rule's part": reaching("a base64 rule's part", codecOf("multipart")),
+	"a binary body": codecOf("binary"),
+	"an xml body": codecOf("xml"),
+	"a text body": codecOf("text")
+})

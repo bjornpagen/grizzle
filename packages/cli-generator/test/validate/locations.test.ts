@@ -19,19 +19,6 @@ import {
 /** A drawn run's errors group as the model says. It replaces locations' three groupErrors examples. */
 export const groupedLocations = property.explore(groupSpace, {
 	needs: {},
-	situations: [
-		"a deepest pointer reported twice",
-		"a context owned by the first of its leaves",
-		"the root as context",
-		"leaves out of report order",
-		"a leaf with no context",
-		"a location percent-encoded",
-		"a property name's location",
-		"an escaped token",
-		"no hash refused",
-		"a broken percent escape refused",
-		"a fragment that is no pointer refused"
-	],
 	check: (_, c: Case<GroupFeature>) => (run) =>
 		Effect.gen(function* () {
 			c.noteAll(groupFeaturesOf(run))

@@ -5,7 +5,6 @@ import { createServer, type Server, Socket } from "node:net"
 import { TLSSocket } from "node:tls"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import {
-	aimed,
 	array,
 	bytes,
 	codePoint,
@@ -14,7 +13,8 @@ import {
 	type Gen,
 	int,
 	string,
-	weighted
+	weighted,
+	steeredAtList
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Cause, Effect, Exit, Option, Result, type Scope } from "effect"
 import pgDriver from "pg"
@@ -539,7 +539,7 @@ export const features: Arr.NonEmptyReadonlyArray<BoundFeature> = [
  * which refuses it one byte past its bound; and for each runner, its call under a bound short of the flight, which
  * refuses it, or at or past it, which admits it.
  */
-export const caseGen = aimed<FlightCase, BoundFeature>(flightCaseGen, [
+export const caseGen = steeredAtList<FlightCase, BoundFeature>(flightCaseGen, [
 	["admitted at exactly the bound", flightCaseOf(element(runners), constant("at"), int(1, 64))],
 	[
 		"refused one byte past the bound",
@@ -625,7 +625,7 @@ export const resetFeatures: Arr.NonEmptyReadonlyArray<ResetFeature> = Arr.flatMa
 )
 
 /** The reset cases, aimed at each of resetFeatures: its runner's call, broken its way. */
-export const resetGen = aimed(
+export const resetGen = steeredAtList(
 	resetCaseGen,
 	Arr.flatMap(resets, (reset) =>
 		Arr.map(

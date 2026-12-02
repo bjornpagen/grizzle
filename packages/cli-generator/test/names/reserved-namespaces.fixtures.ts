@@ -6,13 +6,13 @@
 import { jsonText } from "@bjornpagen/grizzle-text/utf8"
 import { word } from "@bjornpagen/testing/dictionary"
 import {
-	aimed,
-	type Aimed,
 	boolean,
 	constant,
 	element,
 	type Gen,
-	oneOf
+	oneOf,
+	steeredAt,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, FileSystem, JsonPointer, Option, Path, Stream } from "effect"
 import type { Schema } from "effect"
@@ -247,19 +247,19 @@ const positional =
 	(s) => ({ ...s.draw(caseGen(constant("positional"))), beside, renamed })
 
 /** Name cases, aimed at each site admitting and refusing and at the namespaces' edges. */
-export const nameSpace: Aimed<NameCase, NamespaceFeature> = aimed(caseGen(anySite), [
-	["command admitted", at("command", ordinary)],
-	["command refused", at("command", word(reservedCommands))],
-	["group admitted", at("group", ordinary)],
-	["group refused", at("group", word(reservedCommands))],
-	["parameter admitted", at("parameter", ordinary)],
-	["parameter refused", at("parameter", word(reservedFlags))],
-	["body admitted", at("body", ordinary)],
-	["body refused", at("body", word(reservedFlags))],
-	["positional admitted", positional("none", false)],
-	["positional refused", positional("same name", false)],
-	["a runtime flag's name as a command", at("command", constant("follow"))],
-	["a runtime flag's name as a group", at("group", constant("follow"))],
-	["a positional renamed past a body field", positional("same name", true)],
-	["a positional and a field sharing a leading word", positional("leading word", false)]
-])
+export const nameSpace: Steered<NameCase, NamespaceFeature> = steeredAt(caseGen(anySite), {
+	"command admitted": at("command", ordinary),
+	"command refused": at("command", word(reservedCommands)),
+	"group admitted": at("group", ordinary),
+	"group refused": at("group", word(reservedCommands)),
+	"parameter admitted": at("parameter", ordinary),
+	"parameter refused": at("parameter", word(reservedFlags)),
+	"body admitted": at("body", ordinary),
+	"body refused": at("body", word(reservedFlags)),
+	"positional admitted": positional("none", false),
+	"positional refused": positional("same name", false),
+	"a runtime flag's name as a command": at("command", constant("follow")),
+	"a runtime flag's name as a group": at("group", constant("follow")),
+	"a positional renamed past a body field": positional("same name", true),
+	"a positional and a field sharing a leading word": positional("leading word", false)
+})

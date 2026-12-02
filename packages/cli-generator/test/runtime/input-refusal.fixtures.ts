@@ -1,7 +1,14 @@
 /** What input-refusal.test.ts's property reads: the body's reader, the planted faults, and the stdin the body check claims. */
 
 import { jsonText, type Json } from "@bjornpagen/grizzle-text/utf8"
-import { aimed, type Aimed, constant, element, type Gen, weighted } from "@bjornpagen/testing/gen"
+import {
+	constant,
+	element,
+	type Gen,
+	weighted,
+	steeredAt,
+	type Steered
+} from "@bjornpagen/testing/gen"
 import {
 	Array as Arr,
 	Effect,
@@ -242,10 +249,13 @@ const stdin = Layer.succeed(
 )
 
 /** Faults, aimed at each pending feature by a fault built to reach it. */
-export const faults: Aimed<Fault, RefusalFeature> = aimed(
-	faultGen,
-	Arr.map(FEATURES, (feature) => [feature, faultFor(feature)] as const)
-)
+export const faults: Steered<Fault, RefusalFeature> = steeredAt(faultGen, {
+	"a member left out": faultFor("a member left out"),
+	"a value of another type": faultFor("a value of another type"),
+	"a member no property declares": faultFor("a member no property declares"),
+	"a nested place": faultFor("a nested place"),
+	"an escaped name": faultFor("an escaped name")
+})
 
 /** The refusal the body check gives a body holding `fault`, with `items` list items, on the case's own stdin. */
 export const refusalOf = (fault: Fault, items: number) =>

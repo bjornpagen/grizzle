@@ -38,7 +38,7 @@
 
 import { assert, assertVariant } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { aimed, finite } from "@bjornpagen/testing/gen"
+import { finite, steeredAtList } from "@bjornpagen/testing/gen"
 import { passed } from "@bjornpagen/testing/lsw"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Result, String as Str } from "effect"
@@ -76,7 +76,7 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
  * Its pre-conversion budget: runs 200, coverage cases 200 (test/pg/api-errors/apply-errors.test.ts at 8ad8d5b2c).
  */
 export const applyErrorThroughThePublicAPIAValueItsCodecRefusesIsRefusedAsInputNamingItsFaultAndSlotBeforeAnySQLOneItAdmitsIsAnswered =
-	property.explore(aimed(encodingCaseGen, encodingAims), {
+	property.explore(steeredAtList(encodingCaseGen, encodingAims), {
 		needs: { fixture: Substrate.fresh(applyTemplate) },
 		situations: [
 			...Arr.map(plantedPairs, ({ field, form }): EncodingFeature => `refused ${field} as ${form}`),

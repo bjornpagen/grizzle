@@ -317,12 +317,6 @@ export const aStatementThatReadsSeveralFieldsOfOneCallCallsItOnce = property.exp
 	}
 )
 
-const attachedFeatures = [
-	"one session",
-	"two sessions whose rows of a field differ",
-	"a refused call, every read refused"
-] as const satisfies ReadonlyArray<Reached<AttachedFeature>>
-
 /**
  * A read whose attachments read one call at their parent's key answers what a read of each field over the parents
  * answers, and plans one call of machine: `attached`, each session with its attachments a and c each reading machine's
@@ -331,22 +325,12 @@ const attachedFeatures = [
  * Its budget:
  *
  * @limitKind derived
- * @owner test/pg/served/call-fields.test.ts, this property's search
- * @unit cases: the rotating stream's runs, and the steered phase's most
- * @scope one search of this property in one run, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 16, the rotating stream's exploration as it stood, which no claim reads; steered, one case per
- *   situation: each steered case reaches the situation its turn aims at by construction (call-fields.fixtures.ts
- *   attachedCaseGen, an aim for every situation), and the runner's turns aim a window's cases at distinct pending
- *   situations (the toolchain's features.ts Turns), so none is pending after as many steered cases as there are
- *   situations. Each kill's witness is a situation's case: one session's, answered, whose attachments then call
- *   machine each; and two sessions' whose rows of a field differ, so that an attachment holding every session's rows
- *   holds more than its own in one of them
+ * @derivation runs 16, the rotating stream's exploration as it stood, which no claim reads
  */
 export const aReadWhoseAttachmentsReadOneCallAtTheirParentsKeyAnswersWhatEachFieldsReadAnswersInOneCall =
 	property.explore(attachedCaseGen, {
 		needs: Substrate.oneOf({ fields: fieldsTemplate }, Substrate.fresh),
-		situations: attachedFeatures,
-		budget: { floor: 4, steered: attachedFeatures.length },
+		budget: { floor: 4 },
 		check: (templates, notes: Case<AttachedFeature>) => (c) =>
 			Effect.scoped(
 				Effect.gen(function* () {

@@ -627,60 +627,41 @@ const fileBody = (text: Text, media: TextMedia): Body => ({
 })
 
 /** Bodies, aimed at each pending situation by one built to reach it. */
-export const aimedBodies: Aimed<Body, BodyFeature> = aimed(bodies, [
-	[
-		"a text body in memory",
-		constant<Body>({
-			kind: "text in memory",
-			media: "application/json",
-			text: [plainOf("{"), recordedThen("}")]
-		})
-	],
-	[
-		"a text body from a file",
-		constant(fileBody([plainOf("id"), credentialThen(" ")], "text/plain"))
-	],
-	[
-		"a sequential body",
-		constant(fileBody([plainOf("{"), recordedThen("}\n")], "application/x-ndjson"))
-	],
-	["a text body from stdin", constant<Body>({ kind: "stdin", media: "application/json" })],
-	[
-		"a binary body from stdin",
-		constant<Body>({ kind: "stdin", media: "application/octet-stream" })
-	],
-	["a binary body in memory", constant<Body>({ kind: "binary in memory", size: 7 })],
-	[
-		"a binary body from a file",
-		constant<Body>({ kind: "binary from a file", media: "image/png", size: 7 })
-	],
-	[
-		"a multipart text part",
-		constant<Body>({
-			kind: "multipart",
-			parts: [textPart([plainOf("name"), recordedThen(" "), credentialThen("1")])]
-		})
-	],
-	[
-		"a multipart file part",
-		constant<Body>({
-			kind: "multipart",
-			parts: [{ kind: "file", name: "file", filename: "photo.png", media: "image/png", size: 7 }]
-		})
-	],
-	[
-		"a multipart binary part",
-		constant<Body>({
-			kind: "multipart",
-			parts: [{ kind: "binary", name: "file", media: "application/octet-stream", size: 3 }]
-		})
-	],
-	[
-		"a recorded value cut across chunks",
-		constant(fileBody([plainOf("id"), recordedThen("1")], "text/plain"))
-	],
-	["a credential cut across chunks", constant(fileBody([credentialThen(",")], "application/json"))]
-])
+export const aimedBodies: Aimed<Body, BodyFeature> = aimed(bodies, {
+	"a text body in memory": constant<Body>({
+		kind: "text in memory",
+		media: "application/json",
+		text: [plainOf("{"), recordedThen("}")]
+	}),
+	"a text body from a file": constant(fileBody([plainOf("id"), credentialThen(" ")], "text/plain")),
+	"a sequential body": constant(
+		fileBody([plainOf("{"), recordedThen("}\n")], "application/x-ndjson")
+	),
+	"a text body from stdin": constant<Body>({ kind: "stdin", media: "application/json" }),
+	"a binary body from stdin": constant<Body>({ kind: "stdin", media: "application/octet-stream" }),
+	"a binary body in memory": constant<Body>({ kind: "binary in memory", size: 7 }),
+	"a binary body from a file": constant<Body>({
+		kind: "binary from a file",
+		media: "image/png",
+		size: 7
+	}),
+	"a multipart text part": constant<Body>({
+		kind: "multipart",
+		parts: [textPart([plainOf("name"), recordedThen(" "), credentialThen("1")])]
+	}),
+	"a multipart file part": constant<Body>({
+		kind: "multipart",
+		parts: [{ kind: "file", name: "file", filename: "photo.png", media: "image/png", size: 7 }]
+	}),
+	"a multipart binary part": constant<Body>({
+		kind: "multipart",
+		parts: [{ kind: "binary", name: "file", media: "application/octet-stream", size: 3 }]
+	}),
+	"a recorded value cut across chunks": constant(
+		fileBody([plainOf("id"), recordedThen("1")], "text/plain")
+	),
+	"a credential cut across chunks": constant(fileBody([credentialThen(",")], "application/json"))
+})
 
 const BOUNDARY = "BOUNDARY"
 
@@ -1050,53 +1031,40 @@ const only = (decorated: Partial<Decorated>): Space<Decorated> =>
 	constant<Decorated>({ header: Option.none(), cookie: [], query: [], ...decorated })
 
 /** Decorations, aimed at each pending situation by one built to reach it. */
-export const aimedDecorations: Aimed<Decorated, DecoratedFeature> = aimed(decorations, [
-	[
-		"a redacted header kept as a placeholder form",
-		only({
-			header: Option.some({ name: "x-api-key", carried: "the run's placeholder after Bearer" })
-		})
-	],
-	[
-		"a redacted header hidden",
-		only({ header: Option.some({ name: "x-api-key", carried: "a canary" }) })
-	],
-	["a plain header shown", only({ header: Option.some({ name: "x-trace", carried: "a canary" }) })],
-	[
-		"a cookie pair kept",
-		only({
-			cookie: [
-				{ kind: "pair", name: "a", carried: "the run's placeholder" },
-				{ kind: "pair", name: "session", carried: "a canary" }
-			]
-		})
-	],
-	[
-		"a cookie pair hidden",
-		only({ cookie: [{ kind: "pair", name: "session", carried: "a canary" }] })
-	],
-	["a bare cookie pair", only({ cookie: [{ kind: "bare" }] })],
-	[
-		"another scheme's placeholder hidden",
-		only({ cookie: [{ kind: "pair", name: "a", carried: "another scheme's placeholder" }] })
-	],
-	[
-		"a Redacted query value",
-		only({ query: [{ held: "Redacted", name: "note", carried: "a canary" }] })
-	],
-	[
-		"a query value under a redacted name hidden",
-		only({ query: [{ held: "plain", name: "sig", carried: "a canary" }] })
-	],
-	[
-		"a query placeholder kept",
-		only({ query: [{ held: "plain", name: "Signature", carried: "the run's placeholder" }] })
-	],
-	[
-		"a plain query value shown",
-		only({ query: [{ held: "plain", name: "note", carried: "a canary" }] })
-	]
-])
+export const aimedDecorations: Aimed<Decorated, DecoratedFeature> = aimed(decorations, {
+	"a redacted header kept as a placeholder form": only({
+		header: Option.some({ name: "x-api-key", carried: "the run's placeholder after Bearer" })
+	}),
+	"a redacted header hidden": only({
+		header: Option.some({ name: "x-api-key", carried: "a canary" })
+	}),
+	"a plain header shown": only({ header: Option.some({ name: "x-trace", carried: "a canary" }) }),
+	"a cookie pair kept": only({
+		cookie: [
+			{ kind: "pair", name: "a", carried: "the run's placeholder" },
+			{ kind: "pair", name: "session", carried: "a canary" }
+		]
+	}),
+	"a cookie pair hidden": only({
+		cookie: [{ kind: "pair", name: "session", carried: "a canary" }]
+	}),
+	"a bare cookie pair": only({ cookie: [{ kind: "bare" }] }),
+	"another scheme's placeholder hidden": only({
+		cookie: [{ kind: "pair", name: "a", carried: "another scheme's placeholder" }]
+	}),
+	"a Redacted query value": only({
+		query: [{ held: "Redacted", name: "note", carried: "a canary" }]
+	}),
+	"a query value under a redacted name hidden": only({
+		query: [{ held: "plain", name: "sig", carried: "a canary" }]
+	}),
+	"a query placeholder kept": only({
+		query: [{ held: "plain", name: "Signature", carried: "the run's placeholder" }]
+	}),
+	"a plain query value shown": only({
+		query: [{ held: "plain", name: "note", carried: "a canary" }]
+	})
+})
 
 /** Where a run prints a one-character credential's surroundings. */
 export type OutputPath = "a dry run" | "a verbose send" | "a JSON error"

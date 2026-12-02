@@ -14,13 +14,11 @@
  * Features: a law column and a key or CHECK in its table's CREATE TABLE; a foreign key added after every table.
  */
 
-import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
 	judgedWhole,
 	type WholeFeature,
-	wholeSituations,
 	wholeSpace
 } from "#test/support/unit/deploy/whole-tables.fixtures.ts"
 
@@ -28,8 +26,7 @@ import {
 export const aFirstMigrationCreatesEachTableWholeEveryColumnAndOwnConstraintInItsOneCreateTable =
 	property.explore(wholeSpace, {
 		needs: {},
-		budget: { floor: 15, steered: wholeSituations.length },
-		situations: wholeSituations satisfies ReadonlyArray<Reached<WholeFeature>>,
+		budget: { floor: 15 },
 		check: (_, c: Case<WholeFeature>) => (spec) => Effect.sync(() => judgedWhole(spec, c.note)),
 		oracle: {
 			kind: "second-implementation",

@@ -60,10 +60,12 @@ const chainOf =
  * The step-count property's space: chains of any step kind, and a steered case whose turn aims at a pending kind drawn
  * as a chain of it, so the steered phase reaches every situation in at most as many cases as there are.
  */
-export const chainSpace: Aimed<Chain, StepKind> = aimed(
-	chainOf(element(stepKinds)),
-	Arr.map(stepKinds, (kind) => [kind, chainOf(constant(kind))] as const)
-)
+export const chainSpace: Aimed<Chain, StepKind> = aimed(chainOf(element(stepKinds)), {
+	rule: chainOf(constant("rule")),
+	named: chainOf(constant("named")),
+	attach: chainOf(constant("attach")),
+	import: chainOf(constant("import"))
+})
 
 /** Generated steps and how many rows a page of the chain takes. */
 export type Steps = readonly [ReadonlyArray<StepKind>, number]
@@ -81,14 +83,24 @@ const stepsOf =
  */
 export const stepsSpace: Aimed<Steps, StepKind> = aimed(
 	stepsOf(array(element(stepKinds), { min: 0, max: 8 })),
-	Arr.map(
-		stepKinds,
-		(kind) =>
-			[
-				kind,
-				stepsOf((source) => [kind, ...source.draw(array(element(stepKinds), { min: 0, max: 7 }))])
-			] as const
-	)
+	{
+		rule: stepsOf((source) => [
+			"rule",
+			...source.draw(array(element(stepKinds), { min: 0, max: 7 }))
+		]),
+		named: stepsOf((source) => [
+			"named",
+			...source.draw(array(element(stepKinds), { min: 0, max: 7 }))
+		]),
+		attach: stepsOf((source) => [
+			"attach",
+			...source.draw(array(element(stepKinds), { min: 0, max: 7 }))
+		]),
+		import: stepsOf((source) => [
+			"import",
+			...source.draw(array(element(stepKinds), { min: 0, max: 7 }))
+		])
+	}
 )
 
 /** The i-th step of `kind` on `q`, and the Descriptions built before it that the step's Description holds. */

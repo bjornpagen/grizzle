@@ -1,6 +1,5 @@
 /** What the property of keys.test.ts reads: its space of name pairs and the features of a case. */
 
-import type { Reached } from "@bjornpagen/testing/features"
 import { array, element, type Gen, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import type { ObjectName } from "#compiler/sql/ast.ts"
@@ -104,11 +103,11 @@ export const pairGen: Gen<NamePair> = weighted([
 	[1, joinedGen]
 ])
 
-export const keyAims: ReadonlyArray<readonly [Reached<KeyFeature>, Gen<NamePair>]> = [
-	["one name twice", sameGen],
-	["two names one dotted text spells", dottedGen],
-	["two columns one joined text spells", joinedGen]
-]
+export const keyAims = {
+	"one name twice": sameGen,
+	"two names one dotted text spells": dottedGen,
+	"two columns one joined text spells": joinedGen
+} satisfies { readonly [S in KeyFeature]?: Gen<NamePair> }
 
 /** Whether two names are one: their schemas' identifiers and their own alike. */
 export const sameName = (a: ObjectName, b: ObjectName): boolean =>

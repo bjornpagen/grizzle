@@ -1,7 +1,6 @@
 import { jsonText } from "@bjornpagen/grizzle-text/utf8"
 import { assert } from "@bjornpagen/testing/assert"
 import {
-	aimed,
 	boolean,
 	characterOf,
 	constant,
@@ -9,7 +8,8 @@ import {
 	finite,
 	type FiniteSpace,
 	type Gen,
-	string
+	string,
+	steeredAt
 } from "@bjornpagen/testing/gen"
 import {
 	Array as Arr,
@@ -578,11 +578,17 @@ export const FAULT_FEATURES: ReadonlyArray<CredentialFeature> = [
 ]
 
 /** Any value a drawn scheme's carrier admits; a case aimed at a pending scheme or value, from one made to reach it. */
-export const valueCases = aimed(anyValueCase, [
-	...Arr.map(SCHEMES, (scheme) => [scheme, valueCaseOf(scheme, validText(scheme))] as const),
-	["a value holding a space", headerValueCase(headerTextOf(constant(true), false))],
-	["a value beyond ASCII", headerValueCase(headerTextOf(boolean, true))]
-])
+export const valueCases = steeredAt(anyValueCase, {
+	bearerAuth: valueCaseOf("bearerAuth", validText("bearerAuth")),
+	basicAuth: valueCaseOf("basicAuth", validText("basicAuth")),
+	headerKey: valueCaseOf("headerKey", validText("headerKey")),
+	queryKey: valueCaseOf("queryKey", validText("queryKey")),
+	cookieKey: valueCaseOf("cookieKey", validText("cookieKey")),
+	oauth: valueCaseOf("oauth", validText("oauth")),
+	oidc: valueCaseOf("oidc", validText("oidc")),
+	"a value holding a space": headerValueCase(headerTextOf(constant(true), false)),
+	"a value beyond ASCII": headerValueCase(headerTextOf(boolean, true))
+})
 
 /** A prompt's run: the scheme it asks for and the text typed. */
 type Typed = Readonly<{ scheme: Scheme; text: string }>
@@ -596,10 +602,15 @@ const typedOf =
 	}
 
 /** A drawn scheme's prompt run; a case aimed at a pending scheme, from that scheme's. */
-export const typedCases = aimed(
-	typedOf(element(SCHEMES)),
-	Arr.map(SCHEMES, (scheme) => [scheme, typedOf(constant(scheme))] as const)
-)
+export const typedCases = steeredAt(typedOf(element(SCHEMES)), {
+	bearerAuth: typedOf(constant("bearerAuth")),
+	basicAuth: typedOf(constant("basicAuth")),
+	headerKey: typedOf(constant("headerKey")),
+	queryKey: typedOf(constant("queryKey")),
+	cookieKey: typedOf(constant("cookieKey")),
+	oauth: typedOf(constant("oauth")),
+	oidc: typedOf(constant("oidc"))
+})
 
 /** The one help page the box holds: the root's. */
 export const rootHelp: FiniteSpace<"--help"> = finite(constant("--help"))

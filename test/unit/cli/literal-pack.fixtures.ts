@@ -160,10 +160,12 @@ const gridsAt = (situation: Feature): Gen<Drawn> => {
 }
 
 /** Grids, every case editing both arrays, aimed at each kind of fault by edits picked for it. */
-export const grids: Aimed<Drawn, Feature> = aimed(
-	editedGrids(Option.none()),
-	Arr.map(gridSituations, (situation) => [situation, gridsAt(situation)] as const)
-)
+export const grids: Aimed<Drawn, Feature> = aimed(editedGrids(Option.none()), {
+	"the cells' literal edited": gridsAt("the cells' literal edited"),
+	"the payloads' literal edited": gridsAt("the payloads' literal edited"),
+	"an edit out of order or range": gridsAt("an edit out of order or range"),
+	"an edit of another constant": gridsAt("an edit of another constant")
+})
 
 /** The schema of a drawn grid's marks. */
 export const gridSchemaOf = (marks: ReadonlyArray<number | undefined>) =>

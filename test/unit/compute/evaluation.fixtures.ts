@@ -205,7 +205,7 @@ const aimOf = (feature: PowerFeature): Gen<PowerCase> => {
  * The power property's space: drawn operands and planted declines, and a steered case whose turn aims at a pending
  * situation drawn at it (aimOf), so the steered phase reaches every situation in at most as many cases as there are.
  */
-export const powerSpace: Aimed<PowerCase, PowerFeature> = aimed(
-	caseGen,
-	Arr.map(situations, (feature) => [feature, aimOf(feature)] as const)
-)
+export const powerSpace: Aimed<PowerCase, PowerFeature> = aimed(caseGen, {
+	"outcome claimed at both ends": aimOf("outcome claimed at both ends"),
+	declined: aimOf("declined")
+})

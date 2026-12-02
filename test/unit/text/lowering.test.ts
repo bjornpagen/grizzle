@@ -20,7 +20,7 @@ import { parsePattern } from "@bjornpagen/grizzle-text/regex/parse"
 import { toAre } from "@bjornpagen/grizzle-text/regex/print"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { aimed, constant, oneOf } from "@bjornpagen/testing/gen"
+import { constant, oneOf, steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Formatter } from "effect"
 import { analyzeText } from "#compiler/text/refinement.ts"
@@ -218,9 +218,11 @@ export const readingAPrintedAREBackAdmitsAPatternExactlyWhenItAdmitsTheAREItPrin
 /** The enforcement of a finite language prints no longer than its other form, the IN list on a tie, and both forms recognize the language. Its budget is its suite's before it was a property (test/unit/text/lowering.test.ts at 4ca3036a): 1000 runs and 1000 steered cases. */
 export const theEnforcementOfAFiniteLanguagePrintsNoLongerThanItsOtherFormTheINListOnATieAndBothFormsRecognizeTheLanguage =
 	property.explore(
-		aimed(
+		steeredAt(
 			finiteCaseOf((alphabet) => finiteLanguageOver(alphabet, mostFiniteMembers)),
-			[["tie", finiteCaseOf(() => constant(tie))]]
+			{
+				tie: finiteCaseOf(() => constant(tie))
+			}
 		),
 		{
 			needs: {},

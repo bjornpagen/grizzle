@@ -26,7 +26,6 @@ import {
 	Claiming,
 	ClaimingServed,
 	closingMaterial,
-	configSituations,
 	configSpace,
 	drawnGen,
 	type EnvironmentFeature,
@@ -56,7 +55,6 @@ import {
 export const dbLayerMakeBuildsEveryValidConfigAndRefusesEveryFaultInjectedIntoOneAtStageConfigNamingIt =
 	property.explore(configSpace, {
 		needs: {},
-		situations: configSituations satisfies ReadonlyArray<Reached<LayerFeature>>,
 		check:
 			(_, k: Case<LayerFeature>) =>
 			([d, f]) =>
@@ -118,7 +116,7 @@ export const dbLayerMakeBuildsEveryValidConfigAndRefusesEveryFaultInjectedIntoOn
 			kind: "specification",
 			name: "DbConfig's documented settings: a valid config builds, each injected fault is DbConfigRefused naming its setting"
 		},
-		budget: { floor: 100, steered: configSituations.length },
+		budget: { floor: 100 },
 		kept: [],
 		kills: [
 			{

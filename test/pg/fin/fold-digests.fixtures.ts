@@ -1,7 +1,6 @@
 /** What the properties of fold-digests.test.ts read: its spaces, models and helpers. */
 import { nonEmpty } from "@bjornpagen/testing/assert"
 import {
-	aimed,
 	array,
 	boolean,
 	constant,
@@ -9,7 +8,8 @@ import {
 	type Gen,
 	int,
 	map,
-	weighted
+	weighted,
+	steeredAt
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Order, Record as Rec, String as Str } from "effect"
 import { Digest } from "effect/crypto"
@@ -277,60 +277,50 @@ const piecesOf = (min: number): Gen<ReadonlyArray<string>> => array(pieceGen, { 
  * of one piece past the B-tree entry, whose running text and end are past it; a tree of one node past it; an unstepped
  * node; an empty document; and the copy of a document of the pieces each junk needs, carrying that junk.
  */
-const digestAims: ReadonlyArray<readonly [Feature, Gen<Sketch>]> = [
-	[
-		"a running text past the B-tree entry",
-		copying(
-			(source) => [pastPiece(source)],
-			() => constant({ kind: "none" })
-		)
-	],
-	[
-		"an owner's end past the B-tree entry",
-		copying(
-			(source) => [pastPiece(source)],
-			() => constant({ kind: "none" })
-		)
-	],
-	[
-		"a tree node's string value past the B-tree entry",
-		growing((source) => ({ piece: pastPiece(source), stepped: true, children: [] }))
-	],
-	[
-		"an unstepped node",
-		growing((source) => ({ piece: pieceGen(source), stepped: false, children: [] }))
-	],
-	["an empty family", copying(constant([]), () => constant({ kind: "none" }))],
-	["none", copying(piecesOf(0), () => constant({ kind: "none" }))],
-	[
-		"a member's running texts off its predecessor's",
-		copying(piecesOf(2), (pieces) => (source) => ({
-			kind: "a member's running texts off its predecessor's",
-			slot: int(1, pieces.length - 1)(source)
-		}))
-	],
-	[
-		"a first member's before off the empty text",
-		copying(piecesOf(1), () => constant({ kind: "a first member's before off the empty text" }))
-	],
-	[
-		"an owner's end off its last member's after",
-		copying(piecesOf(1), () => constant({ kind: "an owner's end off its last member's after" }))
-	],
-	[
-		"an empty owner's end off the empty text",
-		copying(constant([]), () => constant({ kind: "an empty owner's end off the empty text" }))
-	]
-]
+const digestAims = {
+	"a running text past the B-tree entry": copying(
+		(source) => [pastPiece(source)],
+		() => constant({ kind: "none" })
+	),
+	"an owner's end past the B-tree entry": copying(
+		(source) => [pastPiece(source)],
+		() => constant({ kind: "none" })
+	),
+	"a tree node's string value past the B-tree entry": growing((source) => ({
+		piece: pastPiece(source),
+		stepped: true,
+		children: []
+	})),
+	"an unstepped node": growing((source) => ({
+		piece: pieceGen(source),
+		stepped: false,
+		children: []
+	})),
+	"an empty family": copying(constant([]), () => constant({ kind: "none" })),
+	none: copying(piecesOf(0), () => constant({ kind: "none" })),
+	"a member's running texts off its predecessor's": copying(piecesOf(2), (pieces) => (source) => ({
+		kind: "a member's running texts off its predecessor's",
+		slot: int(1, pieces.length - 1)(source)
+	})),
+	"a first member's before off the empty text": copying(piecesOf(1), () =>
+		constant({ kind: "a first member's before off the empty text" })
+	),
+	"an owner's end off its last member's after": copying(piecesOf(1), () =>
+		constant({ kind: "an owner's end off its last member's after" })
+	),
+	"an empty owner's end off the empty text": copying(constant([]), () =>
+		constant({ kind: "an empty owner's end off the empty text" })
+	)
+} satisfies { readonly [S in Feature]?: Gen<Sketch> }
 
 /** The features the search requires, each aimed at by sketches that reach it (digestAims). */
 export const digestSituations: Arr.NonEmptyReadonlyArray<Feature> = nonEmpty(
-	Arr.map(digestAims, ([feature]) => feature),
+	Rec.keys(digestAims),
 	"the digest situations"
 )
 
 /** The sketches: drawn whole, and while a feature is pending one constructed to reach it (digestAims). */
-export const digestSpace = aimed(sketchGen, digestAims)
+export const digestSpace = steeredAt(sketchGen, digestAims)
 
 /** A document's id: the case's documents in order. */
 export const docId = (i: number) => uuidOf(i + 1)

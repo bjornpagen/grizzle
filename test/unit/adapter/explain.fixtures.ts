@@ -361,10 +361,19 @@ const planAt = (feature: PlanFeature): Gen<Case> => {
 }
 
 /** The cases, aimed at each situation (planAt). */
-export const caseGen = aimed(
-	anyCaseGen,
-	Arr.map(planSituations, (feature) => [feature, planAt(feature)] as const)
-)
+export const caseGen = aimed(anyCaseGen, {
+	"a leaf": planAt("a leaf"),
+	"a node with several children": planAt("a node with several children"),
+	"nested three deep": planAt("nested three deep"),
+	"members dropped": planAt("members dropped"),
+	"a table read whole": planAt("a table read whole"),
+	"an index scan": planAt("an index scan"),
+	"a bitmap index scan under its heap": planAt("a bitmap index scan under its heap"),
+	"a scan of one function": planAt("a scan of one function"),
+	"a scan of several functions": planAt("a scan of several functions"),
+	"a plan refused": planAt("a plan refused"),
+	"a temporary table refused": planAt("a temporary table refused")
+})
 
 const estimatesJson = (e: Estimates): Readonly<Record<string, Json>> => ({
 	"Startup Cost": e.startup,

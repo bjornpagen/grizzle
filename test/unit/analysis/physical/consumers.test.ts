@@ -1,6 +1,6 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { unplaced } from "#compiler/analysis/physical/analyze.ts"
@@ -32,10 +32,10 @@ const situations = ["an end that observes", "an end that ignores"] as const sati
  *   situation is pending after as many steered cases as there are situations
  */
 export const theObservedNodesAreThoseAnObservationPathsLastStepObserves = property.explore(
-	aimed(
-		endsSpace,
-		Arr.map(situations, (s) => [s, endsAim(s)] as const)
-	),
+	steeredAt(endsSpace, {
+		"an end that observes": endsAim("an end that observes"),
+		"an end that ignores": endsAim("an end that ignores")
+	}),
 	{
 		needs: {},
 		budget: { floor: 50, steered: situations.length },

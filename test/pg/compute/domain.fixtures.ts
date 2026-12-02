@@ -1,5 +1,5 @@
 /** What the property of domain.test.ts reads: its domain Rate, its literals and its evaluator schema. */
-import { aimed, array, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
+import { array, element, type Gen, int, weighted, steeredAt } from "@bjornpagen/testing/gen"
 import { pipe, String as Str } from "effect"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
 import { evaluatorTemplate } from "#test/support/pg/compute/support.ts"
@@ -71,8 +71,8 @@ const besides =
  * The batches, aimed: a turn aimed at what the cast does is a drawn batch beside an edge it does that to, so it reaches
  * that situation, whatever the batch drew.
  */
-export const roundingBatch = aimed(drawnBatch, [
-	["a literal the cast admits as written", besides(writtenEdges)],
-	["a literal past Rate's scale the cast rounds into Rate", besides(roundedEdges)],
-	["a literal the cast refuses", besides(refusedEdges)]
-])
+export const roundingBatch = steeredAt(drawnBatch, {
+	"a literal the cast admits as written": besides(writtenEdges),
+	"a literal past Rate's scale the cast rounds into Rate": besides(roundedEdges),
+	"a literal the cast refuses": besides(refusedEdges)
+})

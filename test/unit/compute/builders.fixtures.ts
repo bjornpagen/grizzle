@@ -1,7 +1,14 @@
 /** What the properties of builders.test.ts read: its spaces, models and helpers. */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { aimed, type Aimed, constant, element, type Gen, oneOf } from "@bjornpagen/testing/gen"
+import {
+	constant,
+	element,
+	type Gen,
+	oneOf,
+	steeredAtList,
+	type Steered
+} from "@bjornpagen/testing/gen"
 import {
 	type Drawn,
 	type DrawnFeature,
@@ -325,7 +332,7 @@ export const boundarySituations: ReadonlyArray<BoundaryFeature> = Arr.map(
  * The boundary property's space: boundaryCaseGen, and a steered case whose turn aims at a pending situation drawn at it
  * (boundaryAims), so the steered phase reaches every situation in at most as many cases as there are.
  */
-export const boundarySpace: Aimed<BoundaryCase, BoundaryFeature> = aimed(
+export const boundarySpace: Steered<BoundaryCase, BoundaryFeature> = steeredAtList(
 	boundaryCaseGen,
 	boundaryAims
 )

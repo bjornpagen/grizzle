@@ -1,7 +1,7 @@
 /** What the property of rule-withdrawn.test.ts reads: the schema and its template, the space, and each case's run. */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { aimed, array, element, type Gen, weighted } from "@bjornpagen/testing/gen"
+import { array, element, type Gen, weighted, steeredAt } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Data, Effect, Formatter, Option } from "effect"
 import type { LawId } from "#compiler/core/ids.ts"
@@ -199,46 +199,34 @@ const started = (child: number, number: number): ReadonlyArray<Op> => [
 ]
 
 /** For each situation, a case constructed to reach it. */
-const withdrawnAims: ReadonlyArray<readonly [WithdrawnFeature, Gen<Schedule>]> = [
-	[
-		"an assignment deleted",
-		(s) => {
-			const { child, number } = at(s)
-			return {
-				transactions: [
-					started(child, number),
-					[{ kind: "remove", relation: "Assignment", child, number }]
-				]
-			}
+const withdrawnAims = {
+	"an assignment deleted": (s) => {
+		const { child, number } = at(s)
+		return {
+			transactions: [
+				started(child, number),
+				[{ kind: "remove", relation: "Assignment", child, number }]
+			]
 		}
-	],
-	[
-		"a start deleted under its assignment",
-		(s) => {
-			const { child, number } = at(s)
-			return {
-				transactions: [
-					started(child, number),
-					[{ kind: "remove", relation: "Event", child, number }]
-				]
-			}
+	},
+	"a start deleted under its assignment": (s) => {
+		const { child, number } = at(s)
+		return {
+			transactions: [started(child, number), [{ kind: "remove", relation: "Event", child, number }]]
 		}
-	],
-	[
-		"a start's kind changed under its assignment",
-		(s) => {
-			const { child, number } = at(s)
-			return {
-				transactions: [
-					started(child, number),
-					[{ kind: "put", relation: "Event", child, number, event: 0 }]
-				]
-			}
+	},
+	"a start's kind changed under its assignment": (s) => {
+		const { child, number } = at(s)
+		return {
+			transactions: [
+				started(child, number),
+				[{ kind: "put", relation: "Event", child, number, event: 0 }]
+			]
 		}
-	]
-]
+	}
+} satisfies { readonly [S in WithdrawnFeature]?: Gen<Schedule> }
 
-export const withdrawnSpace = aimed(scheduleGen, withdrawnAims)
+export const withdrawnSpace = steeredAt(scheduleGen, withdrawnAims)
 
 /** The statement of one write, on the installation's names. */
 const statementOf = (installed: Installed, op: Op): string => {

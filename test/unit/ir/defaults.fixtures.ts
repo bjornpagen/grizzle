@@ -201,7 +201,8 @@ const aimOf = (feature: Feature): Gen<QuerySketch> => {
  * pending situation drawn at it (aimOf), so the steered phase reaches every situation in at most as many cases as
  * there are.
  */
-export const querySpace: Aimed<QuerySketch, Feature> = aimed(
-	(source) => source.draw(queryGen(2)),
-	Arr.map(situations, (feature) => [feature, aimOf(feature)] as const)
-)
+export const querySpace: Aimed<QuerySketch, Feature> = aimed((source) => source.draw(queryGen(2)), {
+	"bind omitted": aimOf("bind omitted"),
+	"bind stated": aimOf("bind stated"),
+	"bind nonempty": aimOf("bind nonempty")
+})

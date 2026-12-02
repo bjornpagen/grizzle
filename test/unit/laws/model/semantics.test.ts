@@ -16,7 +16,6 @@
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { installOptions } from "#compiler/physical/install/compile.ts"
@@ -24,31 +23,20 @@ import { compileInstallation } from "#compiler/program/install.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { closed, closedRelation, f } from "#test/support/fixtures/ir/desc.ts"
 import { owning } from "#test/support/policy.ts"
-import {
-	rostersSpace,
-	type SemanticsFeature,
-	semanticsSituations
-} from "#test/unit/laws/model/semantics.fixtures.ts"
+import { rostersSpace, type SemanticsFeature } from "#test/unit/laws/model/semantics.fixtures.ts"
 import { modelOf, schemaOf } from "#test/unit/laws/model/support.ts"
 
 /**
  * A schema that states no law compiles rosters and closed relations to natural's law model alone, and installs.
  *
  * @limitKind derived
- * @owner test/unit/laws/model/semantics.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 8, a quarter of 30, its suite's before it was a property (test/unit/laws/model/semantics.test.ts at
- *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
- *   construction (semantics.fixtures.ts rostersSpace: no roster, or a first roster alone or with its closed relation),
- *   and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so
- *   no situation is pending after as many steered cases as there are situations
+ *   4ca3036a)
  */
 export const aSchemaThatStatesNoLawCompilesRostersAndClosedRelationsToNaturalsLawModelAloneAndInstalls =
 	property.explore(rostersSpace, {
 		needs: {},
-		budget: { floor: 8, steered: semanticsSituations.length },
-		situations: semanticsSituations satisfies ReadonlyArray<Reached<SemanticsFeature>>,
+		budget: { floor: 8 },
 		check: (_, n: Case<SemanticsFeature>) => (sketch) =>
 			Effect.gen(function* () {
 				const desc = ((rosters) =>

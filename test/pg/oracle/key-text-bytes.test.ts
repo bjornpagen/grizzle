@@ -29,7 +29,6 @@
 
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { assert, defined } from "@bjornpagen/testing/assert"
-import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Record as Rec, String as Str } from "effect"
 import { quoteIdent } from "#compiler/core/text.ts"
@@ -60,22 +59,6 @@ import { ownerSession, Substrate, baseSubstrate } from "#test/support/substrate/
 
 const keyTextKey = Symbol("KeyText")
 
-const bytesSituations = [
-	"text first",
-	"text last",
-	"text between",
-	"tight budget",
-	"a closed id beside it",
-	"last code point of 1 bytes",
-	"last code point of 2 bytes",
-	"last code point of 3 bytes",
-	"last code point of 4 bytes",
-	"accumulated companion",
-	"generated companion",
-	"drawn companion",
-	"slot companion"
-] as const satisfies ReadonlyArray<Reached<BytesFeature>>
-
 /**
  * A key's text bounded by keyTextBytes against PostgreSQL's B-tree item limit: a text of exactly keyTextBytes bytes in a
  * key beside its companions is inserted, and one byte more is refused by its domain.
@@ -98,8 +81,7 @@ export const exactlyKeyTextBytes = property.explore(caseSpace, {
 	 *   the null bitmap a budget one byte past its room overflows; and a slot companion's, which a slot read as itself
 	 *   refuses
 	 */
-	budget: { floor: 1, steered: bytesSituations.length },
-	situations: bytesSituations,
+	budget: { floor: 1 },
 	check:
 		({ substrate }, k: Case<BytesFeature>) =>
 		(c) =>

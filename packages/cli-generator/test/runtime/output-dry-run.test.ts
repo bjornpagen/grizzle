@@ -21,12 +21,10 @@ import {
 	aimedBodies,
 	aimedDecorations,
 	BEARER,
-	BODY_FEATURES,
 	type BodyFeature,
 	bodyFeatures,
 	bodyOf,
 	bodyWorld,
-	DECORATED_FEATURES,
 	type DecoratedFeature,
 	decoratedFeatures,
 	decoratedWorld,
@@ -173,7 +171,6 @@ export const refusedLikeTheRealRun = property.exhaust(refusals, {
  */
 export const printedBodies = property.explore(aimedBodies, {
 	needs: {},
-	situations: BODY_FEATURES satisfies ReadonlyArray<Reached<BodyFeature>>,
 	check: (_, c: Case<BodyFeature>) => (body) =>
 		Effect.gen(function* () {
 			c.noteAll(bodyFeatures(body))
@@ -262,7 +259,6 @@ export const printedBodies = property.explore(aimedBodies, {
  */
 export const printedRedactedNames = property.explore(aimedDecorations, {
 	needs: {},
-	situations: DECORATED_FEATURES satisfies ReadonlyArray<Reached<DecoratedFeature>>,
 	check: (_, c: Case<DecoratedFeature>) => (decorated) =>
 		Effect.gen(function* () {
 			c.noteAll(decoratedFeatures(decorated))

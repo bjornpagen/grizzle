@@ -6,7 +6,6 @@
 
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import {
-	aimed,
 	array,
 	boolean,
 	constant,
@@ -17,7 +16,8 @@ import {
 	oneOf,
 	option,
 	subarray,
-	subset
+	subset,
+	steeredAt
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Order, Record as Rec, String as Str } from "effect"
 import { checkGrammar } from "#check/grammar.ts"
@@ -1170,9 +1170,9 @@ const aroundACycleGraph: Gen<GraphSketch> = (source) => ({
 	]
 })
 
-export const graphSpace = aimed(anyGraph, [
-	["a requirement reached around a cycle, met first while its schema is walked", aroundACycleGraph]
-])
+export const graphSpace = steeredAt(anyGraph, {
+	"a requirement reached around a cycle, met first while its schema is walked": aroundACycleGraph
+})
 
 const nodeName = (index: number): string => `S${String(index)}`
 

@@ -1,6 +1,6 @@
 /** What param-names.test.ts reads beside the optimized suite: the case its named relation parameter is aimed by. */
 
-import { aimed, element, type Gen, int } from "@bjornpagen/testing/gen"
+import { element, type Gen, int, steeredAtList } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { type OptimizedFeature, optimizedAims } from "#test/pg/oracle/optimized/suite.ts"
 import { paramNameGenConfig, type QueryCase, queryCaseGen } from "#test/support/oracle/gen/case.ts"
@@ -48,7 +48,7 @@ const namedParameterGen: Gen<QueryCase> = (source) =>
  * The population whose parameters the dictionary names, aimed at the optimized suite's situations (optimizedAims) and
  * at a relation parameter named from the dictionary, by a case of one (namedParameterCase).
  */
-export const namedSpace = aimed<QueryCase, OptimizedFeature>(queryCaseGen(paramNameGenConfig), [
-	...optimizedAims,
-	["relation parameter named from the dictionary", namedParameterGen]
-])
+export const namedSpace = steeredAtList<QueryCase, OptimizedFeature>(
+	queryCaseGen(paramNameGenConfig),
+	[...optimizedAims, ["relation parameter named from the dictionary", namedParameterGen]]
+)

@@ -1040,28 +1040,38 @@ const builtFor = (situation: Feature): DagTable => {
 	}
 }
 
-/** The scope property's required situations. */
-export const scopeSituations = [
-	"a free variable",
-	"a reference to a node that is no region",
-	"a reference inside an expression tree",
-	"a reference its maker binds",
-	"a reference bound at the node it names",
-	"a reference bound at a region's source",
-	"a reference bound on one path and carried on another",
-	"a reference bound at an attachment",
-	"a reference bound at an attachment below its parent",
-	"a reference an attachment carries from its parent",
-	"a reference bound at a semi-join",
-	"a reference a semi-join carries from below its left",
-	"a scope shared with an input"
-] as const satisfies ReadonlyArray<Feature>
-
 /**
  * The population, a steered case whose turn aims at a pending situation drawn as the DAG built for it (builtFor), so
  * it reaches the situation on every draw.
  */
-export const aimedPopulation: Aimed<DagTable, Feature> = aimed(
-	population,
-	Arr.map(scopeSituations, (s) => [s, constant(builtFor(s))] as const)
-)
+export const aimedPopulation: Aimed<DagTable, Feature> = aimed(population, {
+	"a free variable": constant(builtFor("a free variable")),
+	"a reference to a node that is no region": constant(
+		builtFor("a reference to a node that is no region")
+	),
+	"a reference inside an expression tree": constant(
+		builtFor("a reference inside an expression tree")
+	),
+	"a reference its maker binds": constant(builtFor("a reference its maker binds")),
+	"a reference bound at the node it names": constant(
+		builtFor("a reference bound at the node it names")
+	),
+	"a reference bound at a region's source": constant(
+		builtFor("a reference bound at a region's source")
+	),
+	"a reference bound on one path and carried on another": constant(
+		builtFor("a reference bound on one path and carried on another")
+	),
+	"a reference bound at an attachment": constant(builtFor("a reference bound at an attachment")),
+	"a reference bound at an attachment below its parent": constant(
+		builtFor("a reference bound at an attachment below its parent")
+	),
+	"a reference an attachment carries from its parent": constant(
+		builtFor("a reference an attachment carries from its parent")
+	),
+	"a reference bound at a semi-join": constant(builtFor("a reference bound at a semi-join")),
+	"a reference a semi-join carries from below its left": constant(
+		builtFor("a reference a semi-join carries from below its left")
+	),
+	"a scope shared with an input": constant(builtFor("a scope shared with an input"))
+})

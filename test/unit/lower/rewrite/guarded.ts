@@ -1,12 +1,13 @@
 import { type ClosedVocabulary, type Reached, type Situations } from "@bjornpagen/testing/features"
-import { type Aimed, aimed } from "@bjornpagen/testing/gen"
+import { type Steered, steeredAtList } from "@bjornpagen/testing/gen"
 import {
 	type Case,
 	type ExploreStated,
 	type Kept,
 	type Kill,
 	type Needs,
-	type Property
+	type Property,
+	type RequiredSituations
 } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import type { NodeId } from "#compiler/core/ids.ts"
@@ -219,12 +220,13 @@ export const guardSearch = <const F extends string>(
 		readonly kills: ReadonlyArray<Kill>
 	},
 	explore: (
-		space: Aimed<QueryCaseSketch, GuardFeature | F>,
-		spec: ExploreStated<QueryCaseSketch, GuardFeature | F, Needs, never>
+		space: Steered<QueryCaseSketch, GuardFeature | F>,
+		spec: ExploreStated<QueryCaseSketch, GuardFeature | F, Needs, never> &
+			RequiredSituations<GuardFeature | F>
 	) => Property
 ): Property =>
 	explore(
-		aimed(
+		steeredAtList(
 			queryCaseSketchGen(guardPopulation),
 			Arr.map(
 				spec.aims,

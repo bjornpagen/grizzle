@@ -1,7 +1,15 @@
 /** What the properties of sql.test.ts read: its spaces, models and helpers. */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { aimed, type Aimed, constant, type Gen, map } from "@bjornpagen/testing/gen"
+import {
+	aimed,
+	type Aimed,
+	constant,
+	type Gen,
+	map,
+	steeredAt,
+	type Steered
+} from "@bjornpagen/testing/gen"
 import { regex } from "arkregex"
 import { Array as Arr, Record } from "effect"
 import type {
@@ -373,26 +381,31 @@ const clauseAim = (clause: Clause): Gen<Select> => {
  * The query property's space: generated queries, and a steered case whose turn aims at a pending situation drawn at it
  * (clauseAim), so the steered phase reaches every situation in at most as many cases as there are.
  */
-export const clauseSpace: Aimed<Select, Clause> = aimed(
-	selectGen(catalog),
-	Arr.map(clauseSituations, (clause) => [clause, clauseAim(clause)] as const)
-)
+export const clauseSpace: Aimed<Select, Clause> = aimed(selectGen(catalog), {
+	"from table": clauseAim("from table"),
+	join: clauseAim("join"),
+	"union all": clauseAim("union all"),
+	distinct: clauseAim("distinct"),
+	"order by": clauseAim("order by"),
+	"limit param": clauseAim("limit param"),
+	"count(*)": clauseAim("count(*)")
+})
 
 /**
  * The renaming property's space: generated queries, and aimed at its one situation a query of no swarm, which reads a
  * table under an alias.
  */
-export const renamingSpace: Aimed<Select, "a relation alias renamed"> = aimed(selectGen(catalog), [
-	["a relation alias renamed", selectUnder(catalog, {})]
-])
+export const renamingSpace: Aimed<Select, "a relation alias renamed"> = aimed(selectGen(catalog), {
+	"a relation alias renamed": selectUnder(catalog, {})
+})
 
 /**
  * The one-hole property's space: generated queries, and aimed at its one situation a joined query, whose join holds the
  * literal true as its condition.
  */
-export const literalSpace: Aimed<Select, "a literal rewritten"> = aimed(selectGen(catalog), [
-	["a literal rewritten", queryWith("join")]
-])
+export const literalSpace: Aimed<Select, "a literal rewritten"> = aimed(selectGen(catalog), {
+	"a literal rewritten": queryWith("join")
+})
 
 /** The statement kinds the root-hole property requires. */
 const statementKinds = [
@@ -410,12 +423,15 @@ export const kindSituations = Arr.map(statementKinds, (kind) => `statement ${kin
  * drawn as a statement of it (sqlgen.ts statementOfKind), so the steered phase reaches every situation in at most as
  * many cases as there are.
  */
-export const kindSpace: Aimed<SqlStatement, AuditedStatementFeature> = aimed(
+export const kindSpace: Steered<SqlStatement, AuditedStatementFeature> = steeredAt(
 	statementGen(statementCatalog),
-	Arr.map(
-		statementKinds,
-		(kind) => [`statement ${kind}`, statementOfKind(statementCatalog, kind)] as const
-	)
+	{
+		"statement select": statementOfKind(statementCatalog, "select"),
+		"statement insert": statementOfKind(statementCatalog, "insert"),
+		"statement update": statementOfKind(statementCatalog, "update"),
+		"statement delete": statementOfKind(statementCatalog, "delete"),
+		"statement merge": statementOfKind(statementCatalog, "merge")
+	}
 )
 
 /** A column of the statement catalog read under its alias. */
@@ -794,8 +810,52 @@ const builtStatements: { readonly [S in StatementSituation]: SqlStatement } = {
  */
 export const statementSpace: Aimed<SqlStatement, AuditedStatementFeature> = aimed(
 	statementGen(statementCatalog),
-	Arr.map(
-		requiredStatementFeatures,
-		(situation) => [situation, constant(builtStatements[situation])] as const
-	)
+	{
+		"statement select": constant(builtStatements["statement select"]),
+		"statement insert": constant(builtStatements["statement insert"]),
+		"statement update": constant(builtStatements["statement update"]),
+		"statement delete": constant(builtStatements["statement delete"]),
+		"statement merge": constant(builtStatements["statement merge"]),
+		with: constant(builtStatements["with"]),
+		"with recursive": constant(builtStatements["with recursive"]),
+		"cte materialized": constant(builtStatements["cte materialized"]),
+		"cte insert": constant(builtStatements["cte insert"]),
+		"cte update": constant(builtStatements["cte update"]),
+		"cte delete": constant(builtStatements["cte delete"]),
+		"cte merge": constant(builtStatements["cte merge"]),
+		"from derived": constant(builtStatements["from derived"]),
+		"from values": constant(builtStatements["from values"]),
+		"from arrays": constant(builtStatements["from arrays"]),
+		"from cte": constant(builtStatements["from cte"]),
+		lateral: constant(builtStatements["lateral"]),
+		join: constant(builtStatements["join"]),
+		"cross join": constant(builtStatements["cross join"]),
+		"group by": constant(builtStatements["group by"]),
+		having: constant(builtStatements["having"]),
+		distinct: constant(builtStatements["distinct"]),
+		"distinct on": constant(builtStatements["distinct on"]),
+		"order by": constant(builtStatements["order by"]),
+		"limit param": constant(builtStatements["limit param"]),
+		"limit literal": constant(builtStatements["limit literal"]),
+		union: constant(builtStatements["union"]),
+		"union all": constant(builtStatements["union all"]),
+		intersect: constant(builtStatements["intersect"]),
+		except: constant(builtStatements["except"]),
+		exists: constant(builtStatements["exists"]),
+		"scalar subquery": constant(builtStatements["scalar subquery"]),
+		"in list": constant(builtStatements["in list"]),
+		between: constant(builtStatements["between"]),
+		case: constant(builtStatements["case"]),
+		"count(*)": constant(builtStatements["count(*)"]),
+		"aggregate sum": constant(builtStatements["aggregate sum"]),
+		"aggregate mode": constant(builtStatements["aggregate mode"]),
+		"window row_number": constant(builtStatements["window row_number"]),
+		"window lead": constant(builtStatements["window lead"]),
+		"derived of no column": constant(builtStatements["derived of no column"]),
+		"function of no column": constant(builtStatements["function of no column"]),
+		"arrays of no column": constant(builtStatements["arrays of no column"]),
+		"cte of no column": constant(builtStatements["cte of no column"]),
+		"core of no target": constant(builtStatements["core of no target"]),
+		"insert of no column": constant(builtStatements["insert of no column"])
+	}
 )

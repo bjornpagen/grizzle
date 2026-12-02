@@ -1,9 +1,16 @@
 /** What the properties of total.test.ts read: its spaces, models and helpers. */
 
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { type Aimed, aimed, constant, element, type Gen, weighted } from "@bjornpagen/testing/gen"
+import {
+	constant,
+	element,
+	type Gen,
+	weighted,
+	steeredAt,
+	type Steered
+} from "@bjornpagen/testing/gen"
 import { bigint } from "@bjornpagen/testing/values"
-import { Array as Arr } from "effect"
+import { Array as Arr, Record as Rec } from "effect"
 import type { CompileError, CompileReasonTag } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
@@ -480,50 +487,44 @@ const readingCase =
  * and sign of a float; round of a numeric; float and money arithmetic over VALUE; and a parameter and a variable read
  * where VALUE is. The situations are read off it, so none lacks its aim.
  */
-const fragmentAims = [
-	["agreed: admitted", valuePredicate("bigint", constant(value))],
-	["agreed: PartialOperation", zeroDivisorGen],
-	["agreed: ResourceBound", resourceBoundGen],
-	["agreed: MalformedDescription", valuePredicate("bigint", besideLiteral("bigint", "least"))],
-	["a zero divisor refused", zeroDivisorGen],
-	[
-		"a conditional admitted",
-		valuePredicate("bigint", (source) => ({
-			kind: "cond",
-			op: source.draw(element(["lt", "eq"] as const)),
-			left: value,
-			whenTrue: { kind: "literal", value: 1n },
-			whenFalse: value
-		}))
-	],
-	["least admitted", valuePredicate("bigint", constant(ofValueTwice("least")))],
-	["greatest admitted", valuePredicate("bigint", constant(ofValueTwice("greatest")))],
-	[
-		"abs and sign of a float admitted",
-		valuePredicate("double", (source) => ({
-			kind: "unary",
-			fn: source.draw(element(["abs", "sign"] as const)),
-			arg: value
-		}))
-	],
-	[
-		"round refused in a check",
-		valuePredicate("numeric", constant<Term>({ kind: "unary", fn: "round", arg: value }))
-	],
-	["float arithmetic refused in a check", valuePredicate("double", besideLiteral("double", "add"))],
-	["money arithmetic refused in a check", valuePredicate("money", besideLiteral("money", "add"))],
-	["a parameter refused in a check", readingCase("parameter")],
-	["a variable refused in a check", readingCase("variable")]
-] as const satisfies ReadonlyArray<readonly [FragmentFeature, Gen<PredicateCase>]>
+const fragmentAims = {
+	"agreed: admitted": valuePredicate("bigint", constant(value)),
+	"agreed: PartialOperation": zeroDivisorGen,
+	"agreed: ResourceBound": resourceBoundGen,
+	"agreed: MalformedDescription": valuePredicate("bigint", besideLiteral("bigint", "least")),
+	"a zero divisor refused": zeroDivisorGen,
+	"a conditional admitted": valuePredicate("bigint", (source) => ({
+		kind: "cond",
+		op: source.draw(element(["lt", "eq"] as const)),
+		left: value,
+		whenTrue: { kind: "literal", value: 1n },
+		whenFalse: value
+	})),
+	"least admitted": valuePredicate("bigint", constant(ofValueTwice("least"))),
+	"greatest admitted": valuePredicate("bigint", constant(ofValueTwice("greatest"))),
+	"abs and sign of a float admitted": valuePredicate("double", (source) => ({
+		kind: "unary",
+		fn: source.draw(element(["abs", "sign"] as const)),
+		arg: value
+	})),
+	"round refused in a check": valuePredicate(
+		"numeric",
+		constant<Term>({ kind: "unary", fn: "round", arg: value })
+	),
+	"float arithmetic refused in a check": valuePredicate("double", besideLiteral("double", "add")),
+	"money arithmetic refused in a check": valuePredicate("money", besideLiteral("money", "add")),
+	"a parameter refused in a check": readingCase("parameter"),
+	"a variable refused in a check": readingCase("variable")
+} satisfies { readonly [S in FragmentFeature]?: Gen<PredicateCase> }
 
 /** The check fragment's property's situations, one per aim. */
-export const fragmentSituations: ReadonlyArray<FragmentFeature> = Arr.map(fragmentAims, ([f]) => f)
+export const fragmentSituations: ReadonlyArray<FragmentFeature> = Rec.keys(fragmentAims)
 
 /**
  * The predicates, and a steered case whose turn aims at a pending situation drawn at it (fragmentAims), so the steered
  * phase reaches every situation in at most as many cases as there are.
  */
-export const predicateSpace: Aimed<PredicateCase, FragmentFeature> = aimed(
+export const predicateSpace: Steered<PredicateCase, FragmentFeature> = steeredAt(
 	predicateGen,
 	fragmentAims
 )
@@ -552,22 +553,22 @@ const refusedLiteral = bigint(-1000n, -1n)
  * Each situation of the DomainLiteral property beside the case that reaches it on every draw: a literal Cents admits,
  * at least zero, or one it refuses, below, at each site; the situations are read off it, so none lacks its aim.
  */
-const literalAims = [
-	["compare admitted", literalCase(admittedLiteral, constant<LiteralSite>("compare"))],
-	["compare refused", literalCase(refusedLiteral, constant<LiteralSite>("compare"))],
-	["arithmetic admitted", literalCase(admittedLiteral, constant<LiteralSite>("arithmetic"))],
-	["arithmetic refused", literalCase(refusedLiteral, constant<LiteralSite>("arithmetic"))]
-] as const satisfies ReadonlyArray<readonly [LiteralFeature, Gen<LiteralCase>]>
+const literalAims = {
+	"compare admitted": literalCase(admittedLiteral, constant<LiteralSite>("compare")),
+	"compare refused": literalCase(refusedLiteral, constant<LiteralSite>("compare")),
+	"arithmetic admitted": literalCase(admittedLiteral, constant<LiteralSite>("arithmetic")),
+	"arithmetic refused": literalCase(refusedLiteral, constant<LiteralSite>("arithmetic"))
+} satisfies { readonly [S in LiteralFeature]?: Gen<LiteralCase> }
 
 /** The DomainLiteral property's situations, one per aim. */
-export const literalSituations: ReadonlyArray<LiteralFeature> = Arr.map(literalAims, ([f]) => f)
+export const literalSituations: ReadonlyArray<LiteralFeature> = Rec.keys(literalAims)
 
 /**
  * The DomainLiteral property's space: a literal of -1000 to 1000 at either site, and a steered case whose turn aims at
  * a pending situation drawn at it (literalAims), so the steered phase reaches every situation in at most as many cases
  * as there are.
  */
-export const literalSpace: Aimed<LiteralCase, LiteralFeature> = aimed(
+export const literalSpace: Steered<LiteralCase, LiteralFeature> = steeredAt(
 	literalCase(bigint(-1000n, 1000n), element<LiteralSite>(["compare", "arithmetic"])),
 	literalAims
 )

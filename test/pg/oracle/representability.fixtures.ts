@@ -92,14 +92,14 @@ const keyOf =
  * The drawn keys, aimed at each situation by a key constructed to reach it: an int4 alone, which the compiler accepts;
  * a text bounded by its octets, sized to the computed maximum; and one bounded by its characters, so sized.
  */
-export const keyGen = aimed<KeySketch, ReprFeature>(drawnKey, [
-	["accepted key", keyOf([{ kind: "int4" }], false)],
-	["key at the computed maximum", keyOf([{ kind: "text", bound: "octetLength", length: 0 }], true)],
-	[
-		"a text bounded by its characters at the computed maximum",
-		keyOf([{ kind: "text", bound: "charLength", length: 0 }], true)
-	]
-])
+export const keyGen = aimed<KeySketch, ReprFeature>(drawnKey, {
+	"accepted key": keyOf([{ kind: "int4" }], false),
+	"key at the computed maximum": keyOf([{ kind: "text", bound: "octetLength", length: 0 }], true),
+	"a text bounded by its characters at the computed maximum": keyOf(
+		[{ kind: "text", bound: "charLength", length: 0 }],
+		true
+	)
+})
 
 /** A domain over the wildcard pattern bounding its value's `measure` at `length`. */
 const lengthDomain = (measure: "charLength" | "octetLength", length: number): FieldDesc => ({

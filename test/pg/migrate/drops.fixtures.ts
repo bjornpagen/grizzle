@@ -33,7 +33,7 @@ import { migrated } from "#test/support/installed.ts"
 import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import type { Placeholder } from "#test/support/migrate/review.ts"
-import { type Aim, sameCatalog } from "#test/support/pg/migrate/support.ts"
+import { sameCatalog } from "#test/support/pg/migrate/support.ts"
 import { attempt, refusalText } from "#test/support/substrate.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
 
@@ -650,70 +650,55 @@ const ontoXb: GeneratedFate = { kind: "reexpressed", reads: ["xb"] }
 
 /** The cases each required situation is aimed at while it is pending: the generator draws the one a case's turn aims
  * at (aimed) in place of its plain draw. */
-export const aims: ReadonlyArray<Aim<DropCase, Feature>> = [
-	[
-		"a dropped generated field declared after a dropped field it reads",
-		adding({ last: [xa("dropped"), xg(keptGeneration)] })
-	],
-	[
-		"a dropped generated field declared before a dropped field it reads",
-		adding({ first: [xg(keptGeneration)], last: [xa("dropped")] })
-	],
-	[
-		"a dropped generated field over a field set aside",
-		adding({ last: [xa("widened"), xg(droppedGeneration)] })
-	],
-	[
-		"a dropped generated field over a field converted in place",
-		adding({ last: [xa("constrained"), xg(droppedGeneration)] })
-	],
-	[
-		"a kept generated field declared before a field set aside it reads",
-		adding({ first: [xg(keptGeneration)], last: [xa("widened")] })
-	],
-	[
-		"a kept generated field over a field converted in place",
-		adding({ last: [xa("constrained"), xg(keptGeneration)] })
-	],
-	[
-		"a dropped generated field over a field turned generated",
-		adding({ last: [xa("generated"), xg(droppedGeneration)] })
-	],
-	[
-		"a generated field re-expressed off a field set aside",
-		adding({ last: [xa("widened"), xb, xg(ontoXb)] })
-	],
-	[
-		"a generated field re-expressed off a field converted in place",
-		adding({ last: [xa("constrained"), xb, xg(ontoXb)] })
-	],
-	[
-		"a generated field re-expressed off a field turned generated",
-		adding({ last: [xa("generated"), xb, xg(ontoXb)] })
-	],
-	[
-		"a generated field re-expressed beside a field converted in place",
-		adding({ last: [xa("constrained"), xb, xc, xgBeside] })
-	],
-	[
-		"a dropped CHECK over a dropped field",
-		adding({ last: [xa("dropped")], checks: [{ reads: ["xa"], kept: true }] })
-	],
-	[
-		"a dropped law column over a dropped field",
-		adding({
-			last: [xa("dropped"), xb],
-			containments: [{ term: "xa", where: Option.some("xb"), kept: true }]
-		})
-	],
-	[
-		"a dropped foreign key over a dropped field",
-		adding({
-			last: [xa("dropped")],
-			containments: [{ term: "xa", where: Option.none(), kept: true }]
-		})
-	]
-]
+export const aims = {
+	"a dropped generated field declared after a dropped field it reads": adding({
+		last: [xa("dropped"), xg(keptGeneration)]
+	}),
+	"a dropped generated field declared before a dropped field it reads": adding({
+		first: [xg(keptGeneration)],
+		last: [xa("dropped")]
+	}),
+	"a dropped generated field over a field set aside": adding({
+		last: [xa("widened"), xg(droppedGeneration)]
+	}),
+	"a dropped generated field over a field converted in place": adding({
+		last: [xa("constrained"), xg(droppedGeneration)]
+	}),
+	"a kept generated field declared before a field set aside it reads": adding({
+		first: [xg(keptGeneration)],
+		last: [xa("widened")]
+	}),
+	"a kept generated field over a field converted in place": adding({
+		last: [xa("constrained"), xg(keptGeneration)]
+	}),
+	"a dropped generated field over a field turned generated": adding({
+		last: [xa("generated"), xg(droppedGeneration)]
+	}),
+	"a generated field re-expressed off a field set aside": adding({
+		last: [xa("widened"), xb, xg(ontoXb)]
+	}),
+	"a generated field re-expressed off a field converted in place": adding({
+		last: [xa("constrained"), xb, xg(ontoXb)]
+	}),
+	"a generated field re-expressed off a field turned generated": adding({
+		last: [xa("generated"), xb, xg(ontoXb)]
+	}),
+	"a generated field re-expressed beside a field converted in place": adding({
+		last: [xa("constrained"), xb, xc, xgBeside]
+	}),
+	"a dropped CHECK over a dropped field": adding({
+		last: [xa("dropped")],
+		checks: [{ reads: ["xa"], kept: true }]
+	}),
+	"a dropped law column over a dropped field": adding({
+		last: [xa("dropped"), xb],
+		containments: [{ term: "xa", where: Option.some("xb"), kept: true }]
+	}),
+	"a dropped foreign key over a dropped field": adding({
+		last: [xa("dropped")],
+		containments: [{ term: "xa", where: Option.none(), kept: true }]
+	})
+}
 
 /** A case migrated: the first version installed and its rows stored, the second migrated over them by the real runner,
  * and its catalog compared with a fresh installation's of the second version. */

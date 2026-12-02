@@ -30,7 +30,7 @@
  * write of an open holder, each way a fact is lost or given back, and each stored relation kept by its form.
  */
 import type { Reached } from "@bjornpagen/testing/features"
-import { property, ReplayToken } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
 	type DeltaFeature,
@@ -68,7 +68,7 @@ export const aStoredRelationKeptByItsDeltaProgramEqualsItsDefinitionAfterEveryCo
 			"Standing kept by its checked form"
 		] satisfies ReadonlyArray<Reached<DeltaFeature>>,
 		check:
-			({ substrate }, c) =>
+			({ substrate }, c: Case<DeltaFeature>) =>
 			(value) =>
 				Effect.provideServiceEffect(
 					Effect.scoped(deltaRun(value, c)),

@@ -16,7 +16,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { nameKey, storedColumnKey } from "#compiler/sql/ast.ts"
@@ -30,7 +30,7 @@ import {
 
 /** Two names share a key exactly where they are one name, and two columns exactly where they are one column of one name. */
 export const twoNamesShareAKeyExactlyWhereTheyAreOneNameAndTwoColumnsExactlyWhereTheyAreOneColumnOfOneName =
-	property.explore(aimed(pairGen, keyAims), {
+	property.explore(steeredAt(pairGen, keyAims), {
 		needs: {},
 		situations: [
 			"one name twice",

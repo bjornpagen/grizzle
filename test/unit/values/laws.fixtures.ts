@@ -1,9 +1,8 @@
 /** What the properties of laws.test.ts read: its spaces, models and helpers. */
 
 import * as Result from "@bjornpagen/grizzle-text/base/result"
+import { nonEmpty } from "@bjornpagen/testing/assert"
 import {
-	aimed,
-	type Aimed,
 	array,
 	constant,
 	element,
@@ -11,10 +10,12 @@ import {
 	int,
 	map,
 	oneOf,
-	option
+	option,
+	steeredAt,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { bigint } from "@bjornpagen/testing/values"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import { type FieldDesc, pgScalarNames } from "#compiler/ir/desc.ts"
 import { type DeclaredType, languageOfText, languageWithin, textOf } from "#compiler/ir/scalar.ts"
 import { int4, int8, numeric } from "#compiler/public/fields.ts"
@@ -200,9 +201,9 @@ const lastRedrawn: Gen<Judged> = (source) => {
 }
 
 /** The pairs, aimed at two vectors apart in their last component alone. */
-export const pairSpace: Aimed<Judged, EqualityFeature> = aimed(pairGen, [
-	["vector unequal in its last component alone", lastRedrawn]
-])
+export const pairSpace: Steered<Judged, EqualityFeature> = steeredAt(pairGen, {
+	"vector unequal in its last component alone": lastRedrawn
+})
 
 /**
  * Every object a value reaches through its own properties, the value first; a typed array's elements are no objects,
@@ -320,18 +321,18 @@ type Typed = Extract<Constructor, `scalarTypeOf${string}`>
  * bound cutting a bounded pattern below the eight bytes it bounds (beside its check) or cutting every text (alone), and
  * every text's.
  */
-const typedSpaces: Arr.NonEmptyReadonlyArray<readonly [Typed, Gen<Constructed>]> = [
-	["scalarTypeOf", map(element(otherDescs), typedOf)],
-	["scalarTypeOf, a finite check", map(constant(textDesc("^x$", "u")), typedOf)],
-	["scalarTypeOf, a bounded regex check", map(constant(textDesc("^[a-z]{1,8}$", "u")), typedOf)],
-	[
-		"scalarTypeOf, a regex check of no bound",
-		map(constant(textDesc("^(a|b)*a(a|b){12}$", "u")), typedOf)
-	],
-	["scalarTypeOf, a byte bound beside a check", map(cutText("^[a-z]{1,8}$", "u", 7), typedOf)],
-	["scalarTypeOf, a byte bound alone", map(cutText("^.*$", "su", 16), typedOf)],
-	["scalarTypeOf, every text", map(constant(f.wildcard), typedOf)]
-]
+const typedSpaces = {
+	scalarTypeOf: map(element(otherDescs), typedOf),
+	"scalarTypeOf, a finite check": map(constant(textDesc("^x$", "u")), typedOf),
+	"scalarTypeOf, a bounded regex check": map(constant(textDesc("^[a-z]{1,8}$", "u")), typedOf),
+	"scalarTypeOf, a regex check of no bound": map(
+		constant(textDesc("^(a|b)*a(a|b){12}$", "u")),
+		typedOf
+	),
+	"scalarTypeOf, a byte bound beside a check": map(cutText("^[a-z]{1,8}$", "u", 7), typedOf),
+	"scalarTypeOf, a byte bound alone": map(cutText("^.*$", "su", 16), typedOf),
+	"scalarTypeOf, every text": map(constant(f.wildcard), typedOf)
+} satisfies { readonly [S in Typed]?: Gen<Constructed> }
 
 const constructedGen: Gen<Constructed> = oneOf<Constructed>([
 	map(numericTextGen, (text): Constructed => ({
@@ -348,7 +349,7 @@ const constructedGen: Gen<Constructed> = oneOf<Constructed>([
 		by: "Vector.canonical",
 		value: succeeded(Vector.canonical(vectorOf(xs)))
 	})),
-	oneOf(Arr.map(typedSpaces, ([, space]) => space)),
+	oneOf(nonEmpty(Rec.values(typedSpaces), "the typed spaces")),
 	element<Constructed>([
 		{ by: "a public field descriptor", value: Id },
 		{ by: "a public field descriptor", value: int4 },
@@ -433,17 +434,11 @@ const offeredGen: Gen<Offered> = oneOf(
 )
 
 /** The offered payloads, aimed at each tag's payload offered with a leading zero, which no canonical text holds. */
-export const offeredSpace: Aimed<Offered, RevivalFeature> = aimed(
-	offeredGen,
-	Arr.map(
-		tags,
-		(tag) =>
-			[
-				`${tag} refused, a leading zero`,
-				offeredOf(tag, constant(Option.some(leadingZero)))
-			] as const
-	)
-)
+export const offeredSpace: Steered<Offered, RevivalFeature> = steeredAt(offeredGen, {
+	"d refused, a leading zero": offeredOf("d", constant(Option.some(leadingZero))),
+	"m refused, a leading zero": offeredOf("m", constant(Option.some(leadingZero))),
+	"v refused, a leading zero": offeredOf("v", constant(Option.some(leadingZero)))
+})
 
 /** The payload a revived value writes again, or why the payload was not revived. */
 export const rewritten = (tag: Tag, payload: string): Result.Result<string, string> => {
@@ -464,4 +459,7 @@ export const rewritten = (tag: Tag, payload: string): Result.Result<string, stri
 }
 
 /** The constructed values, each type scalarTypeOf makes aimed at the descriptors drawn to make it. */
-export const constructedSpace: Aimed<Constructed, Constructor> = aimed(constructedGen, typedSpaces)
+export const constructedSpace: Steered<Constructed, Constructor> = steeredAt(
+	constructedGen,
+	typedSpaces
+)

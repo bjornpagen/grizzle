@@ -30,7 +30,7 @@
  */
 
 import type { Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAtList } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
@@ -48,7 +48,7 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
  * Its pre-conversion budget: runs runs, coverage cases runs (test/schedules/queue/queue.test.ts at d8eed1786).
  */
 export const theWorkQueuesRacesEveryRaceOfTwoWorkersClaimsAndSettlementsIsSerializable =
-	property.explore(aimed(raceGen, raceAims), {
+	property.explore(steeredAtList(raceGen, raceAims), {
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
 		situations: ["a write waited", "a write refused"] satisfies ReadonlyArray<
 			Reached<QueueFeature>

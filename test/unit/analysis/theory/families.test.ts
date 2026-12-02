@@ -124,22 +124,6 @@ export const ridingAFamilyAxis21AContainmentRidesAnAxisExactlyWhen21sRuleHoldsCa
 		]
 	})
 
-const theoryRideSituations = [
-	"rides owner",
-	"rides predecessor",
-	"rides last",
-	"a wrong selection",
-	"a reordered key",
-	"a carried pred term",
-	"no axis",
-	"a pair two laws carry",
-	"a key carried alone",
-	"an accumulated field one statement fills",
-	"an accumulated field no statement fills",
-	"an accumulated field two statements fill",
-	"an accumulated field its filler copies from its own predecessor"
-] as const satisfies ReadonlyArray<Reached<TheoryRideFeature>>
-
 /** The riding property's space: whether F holds `was`, and one or two containments of the box. */
 const theoryRideSpace: Gen<readonly [boolean, ReadonlyArray<RideCase>]> = (source) => {
 	const was = source.draw(boolean)
@@ -154,39 +138,42 @@ const theoryRideSpace: Gen<readonly [boolean, ReadonlyArray<RideCase>]> = (sourc
 	] as const
 }
 
-const treeSituations = [
-	"rides",
-	"a wrong selection",
-	"another spelling of the members"
-] as const satisfies ReadonlyArray<
-	Reached<"rides" | "a wrong selection" | "another spelling of the members">
->
-
 /**
  * Riding a family axis (§2.1) the theory lowers each containment onto the axis §2.1's rule names, its axes carrying
  * exactly the riding pairs, and fills an accumulated field by exactly one.
  *
  * @limitKind derived
- * @owner test/unit/analysis/theory/families.test.ts's riding property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 50, a quarter of 200, what its suite stated before it became a property
- *   (test/unit/analysis/theory/families.test.ts:509 at 8cad5bce); steered, one case per situation: its space is aimed
- *   (families.fixtures.ts theoryRideAim), each steered case reaching the situation its turn aims at by construction,
- *   and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so
- *   no situation is pending after as many steered cases as there are situations, where 2000 measured ones bounded a
- *   search the floor's misses needed
+ *   (test/unit/analysis/theory/families.test.ts:509 at 8cad5bce)
  */
 export const ridingAFamilyAxis21TheTheoryLowersEachContainmentOntoTheAxis21sRuleNamesItsAxesCarryingExactlyTheRidingPairsAndFillsAnAccumulatedFieldByExactlyOne =
 	property.explore(
-		aimed(
-			theoryRideSpace,
-			Arr.map(theoryRideSituations, (f) => [f, theoryRideAim(f)] as const)
-		),
+		aimed(theoryRideSpace, {
+			"rides owner": theoryRideAim("rides owner"),
+			"rides predecessor": theoryRideAim("rides predecessor"),
+			"rides last": theoryRideAim("rides last"),
+			"a wrong selection": theoryRideAim("a wrong selection"),
+			"a reordered key": theoryRideAim("a reordered key"),
+			"a carried pred term": theoryRideAim("a carried pred term"),
+			"no axis": theoryRideAim("no axis"),
+			"a pair two laws carry": theoryRideAim("a pair two laws carry"),
+			"a key carried alone": theoryRideAim("a key carried alone"),
+			"an accumulated field one statement fills": theoryRideAim(
+				"an accumulated field one statement fills"
+			),
+			"an accumulated field no statement fills": theoryRideAim(
+				"an accumulated field no statement fills"
+			),
+			"an accumulated field two statements fill": theoryRideAim(
+				"an accumulated field two statements fill"
+			),
+			"an accumulated field its filler copies from its own predecessor": theoryRideAim(
+				"an accumulated field its filler copies from its own predecessor"
+			)
+		}),
 		{
 			needs: {},
-			budget: { floor: 50, steered: theoryRideSituations.length },
-			situations: theoryRideSituations,
+			budget: { floor: 50 },
 			check:
 				(_, k: Case<TheoryRideFeature>) =>
 				([was, cases]) =>
@@ -329,25 +316,19 @@ export const ridingAFamilyAxis21TheTheoryLowersEachContainmentOntoTheAxis21sRule
  * of start with zero that selects the members.
  *
  * @limitKind derived
- * @owner test/unit/analysis/theory/families.test.ts's tree property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 75, a quarter of 300, what its suite stated before it became a property
- *   (test/unit/analysis/theory/families.test.ts:749 at 8cad5bce); steered, one case per situation: its space is aimed
- *   (families.fixtures.ts treeSelectionAim), each steered case reaching the situation its turn aims at by construction,
- *   and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so
- *   no situation is pending after as many steered cases as there are situations
+ *   (test/unit/analysis/theory/families.test.ts:749 at 8cad5bce)
  */
 export const ridingAFamilyAxis21ATreesParentCopyRidesItsOwnerAxisExactlyWhenItsSelectionIsOneComparisonOfStartWithZeroThatSelectsTheMembers =
 	property.explore(
-		aimed(
-			array(comparisonGen, { min: 0, max: 2 }),
-			Arr.map(treeSituations, (f) => [f, treeSelectionAim(f)] as const)
-		),
+		aimed(array(comparisonGen, { min: 0, max: 2 }), {
+			rides: treeSelectionAim("rides"),
+			"a wrong selection": treeSelectionAim("a wrong selection"),
+			"another spelling of the members": treeSelectionAim("another spelling of the members")
+		}),
 		{
 			needs: {},
-			budget: { floor: 75, steered: treeSituations.length },
-			situations: treeSituations,
+			budget: { floor: 75 },
 			check:
 				(_, k: Case<"rides" | "a wrong selection" | "another spelling of the members">) =>
 				(conjuncts) =>

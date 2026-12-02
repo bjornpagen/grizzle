@@ -21,7 +21,7 @@
  */
 
 import { type Reached } from "@bjornpagen/testing/features"
-import { aimed, type Gen } from "@bjornpagen/testing/gen"
+import { type Gen, steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
@@ -53,7 +53,9 @@ const sketchGen =
  * grizzle 4ca3036a).
  */
 export const theHTTPSurfacesRoutesAreExactlyTheLoginsServedMembersOneRouteEach = property.explore(
-	aimed(sketchGen("drawn"), [["a paged member", sketchGen("paged")]]),
+	steeredAt(sketchGen("drawn"), {
+		"a paged member": sketchGen("paged")
+	}),
 	{
 		needs: {},
 		situations: [

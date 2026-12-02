@@ -61,13 +61,21 @@ const caseGen: Gen<Case> = (source) => ({
 })
 
 /** The cases: drawn, and while a place is pending one refusing the first statement at it (`placed`). */
-export const lockSpace = aimed<Case, LockPlace>(
-	caseGen,
-	Arr.map(
-		places,
-		(place) => [place, constant<Case>({ kind: "placed", place, versions: 2 })] as const
-	)
-)
+export const lockSpace = aimed<Case, LockPlace>(caseGen, {
+	"the file's advice": constant<Case>({ kind: "placed", place: "the file's advice", versions: 2 }),
+	"the ledger's lock": constant<Case>({ kind: "placed", place: "the ledger's lock", versions: 2 }),
+	"a file's statement": constant<Case>({
+		kind: "placed",
+		place: "a file's statement",
+		versions: 2
+	}),
+	"a ledger row": constant<Case>({ kind: "placed", place: "a ledger row", versions: 2 }),
+	"the drift check's replay": constant<Case>({
+		kind: "placed",
+		place: "the drift check's replay",
+		versions: 2
+	})
+})
 
 /** Whether a case refuses a statement of the drift check's replay. */
 export const atReplay = (x: Case): boolean =>
@@ -329,7 +337,10 @@ const preflightAt =
 /** The preflight's cases: drawn, and while a place is pending one sized at it, which the case notes. */
 export const preflightSpace = aimed<PreflightCase, PreflightPlace>(
 	preflightAt(element(preflightPlaces)),
-	Arr.map(preflightPlaces, (place) => [place, preflightAt(constant(place))] as const)
+	{
+		"the demand": preflightAt(constant("the demand")),
+		"one below": preflightAt(constant("one below"))
+	}
 )
 
 /**

@@ -21,7 +21,7 @@
  */
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Scratch } from "@bjornpagen/testing/resources"
 import { Effect } from "effect"
@@ -42,7 +42,7 @@ import { digestService } from "#test/support/digest.ts"
  * so its budget is 48 independent cases; every required situation has an aimed arm, so 2 steered cases a situation
  * reach them.
  */
-export const constructs = property.explore(aimed(caseGen, AIMS), {
+export const constructs = property.explore(steeredAt(caseGen, AIMS), {
 	needs: { dir: Scratch.dir, digest: digestService },
 	situations: [
 		"a deepObject over an object or a scalar",

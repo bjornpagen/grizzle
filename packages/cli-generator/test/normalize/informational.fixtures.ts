@@ -2,14 +2,15 @@
 
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import {
-	aimed,
 	array,
 	boolean,
 	constant,
 	type Gen,
 	oneOf,
 	option,
-	subarray
+	subarray,
+	steeredAt,
+	type Space
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Exit, Option, Order, Record as Rec } from "effect"
 import { evaluatePointer } from "#model/pointer.ts"
@@ -151,9 +152,9 @@ const bareDocument: Gen<InformationalSketch> = (source) => ({
 })
 
 /** Documents with their informational elements drawn, aimed at a bare one while none has run. */
-export const informationalSpace = aimed<InformationalSketch, InformationalFeature>(drawnDocument, [
-	["nothing but info", bareDocument]
-])
+export const informationalSpace = steeredAt(drawnDocument, {
+	"nothing but info": bareDocument
+} satisfies { readonly [S in InformationalFeature]?: Space<InformationalSketch> })
 
 /** The names a map of `size` entries holds. */
 const names = (prefix: string, size: MapSize): ReadonlyArray<string> =>

@@ -18,7 +18,6 @@ import {
 	aimedBodies,
 	aimedInvalids,
 	aimedScenes,
-	BODY_SITUATIONS,
 	type BodyFeature,
 	bodyFeatures,
 	bodyPrintsOf,
@@ -122,7 +121,6 @@ export const scrubbedRuns = property.explore(aimedScenes, {
  */
 export const errorBodyWhole = property.explore(aimedBodies, {
 	needs: {},
-	situations: BODY_SITUATIONS satisfies ReadonlyArray<Reached<BodyFeature>>,
 	check: (_, c: Case<BodyFeature>) => (body) =>
 		Effect.gen(function* () {
 			c.noteAll(bodyFeatures(body))

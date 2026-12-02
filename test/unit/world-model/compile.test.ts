@@ -46,7 +46,6 @@ import {
 	type CompileFeature,
 	installOf,
 	refusalOf,
-	situations,
 	sketchSpace
 } from "#test/unit/world-model/compile.fixtures.ts"
 
@@ -58,7 +57,6 @@ import {
 export const theWorldsModelsCompileRulesCompileAWriteExactlyWhereTheModelAdmitsItPastItsCompile =
 	property.explore(sketchSpace, {
 		needs: {},
-		situations: situations,
 		check: (_, c: Case<CompileFeature>) => (sketch) =>
 			Effect.gen(function* () {
 				const install = installOf(sketch)
@@ -130,7 +128,7 @@ export const theWorldsModelsCompileRulesCompileAWriteExactlyWhereTheModelAdmitsI
 			kind: "second-implementation",
 			name: "the worlds model's compile rules, against grizzle's served compile of the write"
 		},
-		budget: { floor: 20, steered: situations.length },
+		budget: { floor: 20 },
 		kept: [
 			{
 				token: ReplayToken(

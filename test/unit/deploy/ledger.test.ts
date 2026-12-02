@@ -15,7 +15,6 @@
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { ledgerState } from "#compiler/deploy/ledger/ledger.ts"
@@ -23,7 +22,6 @@ import { artifactRefusal, refused, succeeded } from "#test/support/assert.ts"
 import {
 	empty,
 	type LedgerFeature,
-	ledgerSituations,
 	ledgerSpace,
 	modelState,
 	notesOf,
@@ -34,8 +32,7 @@ import {
 export const theLedgersStateIsTheModelsForEveryLedgerAnApplyLeavesInAnyRowOrderAndRefusesEveryDamageNoApplyLeavesNamingItsFolder =
 	property.explore(ledgerSpace, {
 		needs: {},
-		budget: { floor: 75, steered: ledgerSituations.length },
-		situations: ledgerSituations satisfies ReadonlyArray<Reached<LedgerFeature>>,
+		budget: { floor: 75 },
 		check: (_, c: Case<LedgerFeature>) => (l) =>
 			Effect.sync(() => {
 				c.noteAll(notesOf(l))

@@ -158,13 +158,16 @@ export const fieldFeaturesOf = (text: string): ReadonlyArray<FieldFeature> => [
 ]
 
 /** Field texts, aimed at each kind of character. */
-export const fieldSpace: Aimed<string, FieldFeature> = aimed(anyText, [
-	...Arr.map(UNSAFE_KINDS, (kind) => [`a ${kind} escaped`, textWith(unsafeOf(kind))] as const),
-	["an ANSI escape made inert", (s) => `${s.draw(printableText)}\u001B[31m${s.draw(anyText)}`],
-	["an astral character kept whole", (s) => `${s.draw(anyText)}${ASTRAL}${s.draw(anyText)}`],
-	["a space separator kept", (s) => `${s.draw(anyText)}\u00A0${s.draw(printableText)}`],
-	["text with nothing to escape", (s) => `a${s.draw(printableText)}`]
-])
+export const fieldSpace: Aimed<string, FieldFeature> = aimed(anyText, {
+	"a control escaped": textWith(unsafeOf("control")),
+	"a format escaped": textWith(unsafeOf("format")),
+	"a separator escaped": textWith(unsafeOf("separator")),
+	"a surrogate escaped": textWith(unsafeOf("surrogate")),
+	"an ANSI escape made inert": (s) => `${s.draw(printableText)}\u001B[31m${s.draw(anyText)}`,
+	"an astral character kept whole": (s) => `${s.draw(anyText)}${ASTRAL}${s.draw(anyText)}`,
+	"a space separator kept": (s) => `${s.draw(anyText)}\u00A0${s.draw(printableText)}`,
+	"text with nothing to escape": (s) => `a${s.draw(printableText)}`
+})
 
 type Scope = DiagnosticInput["scope"]
 
@@ -385,50 +388,40 @@ const fieldLine =
 	(s) => ({ ...s.draw(anyLine), place: s.draw(place), scope: "field" })
 
 /** Line sketches, aimed at each part of the line and each place a hostile character can stand. */
-export const lineSpace: Aimed<LineSketch, LineFeature> = aimed(anyLine, [
-	["a refusal", map(anyLine, (sketch): LineSketch => ({ ...sketch, severity: "refusal" }))],
-	["a notice", map(anyLine, (sketch): LineSketch => ({ ...sketch, severity: "notice" }))],
-	["no operation", map(anyLine, (sketch) => ({ ...sketch, operation: Option.none() }))],
-	[
-		"an operation with its id",
-		(s) => ({
-			...s.draw(anyLine),
-			operation: Option.some({ ...s.draw(operationGen(anyText)), operationId: Option.some("list") })
-		})
-	],
-	[
-		"an operation without its id",
-		(s) => ({
-			...s.draw(anyLine),
-			operation: Option.some({ ...s.draw(operationGen(anyText)), operationId: Option.none() })
-		})
-	],
-	["a field at its Encoding entry", fieldLine(entryPlace(mediaGen, nameGen))],
-	["a field off an Encoding entry", fieldLine(plainPlace(tokenGen, { min: 1, max: 4 }))],
-	[
-		"an Encoding pointer outside a field refusal",
-		(s) => ({
-			...s.draw(anyLine),
-			place: s.draw(entryPlace(mediaGen, nameGen)),
-			scope: s.draw(element<Scope>(["document", "operation", "element"]))
-		})
-	],
-	[
-		"a field name with pointer escapes",
-		fieldLine(entryPlace(mediaGen, element(["a/b~c", "~", "m~n"])))
-	],
-	[
-		"a hostile pointer",
-		(s) => ({ ...s.draw(anyLine), place: s.draw(plainPlace(hostileToken, { min: 1, max: 3 })) })
-	],
-	["a hostile message", (s) => ({ ...s.draw(anyLine), message: s.draw(hostileText) })],
-	[
-		"a hostile operation",
-		(s) => ({ ...s.draw(anyLine), operation: Option.some(s.draw(operationGen(hostileText))) })
-	],
-	["a hostile field", fieldLine(entryPlace((s) => `a/${s.draw(hostileText)}`, hostileToken))],
-	[
-		"the fields beside the line",
-		(s) => ({ ...s.draw(anyLine), beside: Option.some(s.draw(besideGen)) })
-	]
-])
+export const lineSpace: Aimed<LineSketch, LineFeature> = aimed(anyLine, {
+	"a refusal": map(anyLine, (sketch): LineSketch => ({ ...sketch, severity: "refusal" })),
+	"a notice": map(anyLine, (sketch): LineSketch => ({ ...sketch, severity: "notice" })),
+	"no operation": map(anyLine, (sketch) => ({ ...sketch, operation: Option.none() })),
+	"an operation with its id": (s) => ({
+		...s.draw(anyLine),
+		operation: Option.some({ ...s.draw(operationGen(anyText)), operationId: Option.some("list") })
+	}),
+	"an operation without its id": (s) => ({
+		...s.draw(anyLine),
+		operation: Option.some({ ...s.draw(operationGen(anyText)), operationId: Option.none() })
+	}),
+	"a field at its Encoding entry": fieldLine(entryPlace(mediaGen, nameGen)),
+	"a field off an Encoding entry": fieldLine(plainPlace(tokenGen, { min: 1, max: 4 })),
+	"an Encoding pointer outside a field refusal": (s) => ({
+		...s.draw(anyLine),
+		place: s.draw(entryPlace(mediaGen, nameGen)),
+		scope: s.draw(element<Scope>(["document", "operation", "element"]))
+	}),
+	"a field name with pointer escapes": fieldLine(
+		entryPlace(mediaGen, element(["a/b~c", "~", "m~n"]))
+	),
+	"a hostile pointer": (s) => ({
+		...s.draw(anyLine),
+		place: s.draw(plainPlace(hostileToken, { min: 1, max: 3 }))
+	}),
+	"a hostile message": (s) => ({ ...s.draw(anyLine), message: s.draw(hostileText) }),
+	"a hostile operation": (s) => ({
+		...s.draw(anyLine),
+		operation: Option.some(s.draw(operationGen(hostileText)))
+	}),
+	"a hostile field": fieldLine(entryPlace((s) => `a/${s.draw(hostileText)}`, hostileToken)),
+	"the fields beside the line": (s) => ({
+		...s.draw(anyLine),
+		beside: Option.some(s.draw(besideGen))
+	})
+})

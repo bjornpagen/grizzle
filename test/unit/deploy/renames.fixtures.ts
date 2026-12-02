@@ -909,14 +909,6 @@ const respellingGen: Gen<Respelling> = (source) => {
 /** What a respelling reached: each name it spelled again, and every one of them at once. */
 export type RespelledFeature = Respelled | "every name respelled"
 
-/** The situations the respelling property must reach: each name respelled, and all three at once. */
-export const respelledSituations: Arr.NonEmptyReadonlyArray<RespelledFeature> = [
-	"relation",
-	"field",
-	"roster",
-	"every name respelled"
-]
-
 /** The places of the alias groups of two spellings or more, which a name respelled is spelled from. */
 const respellable = nonEmpty(
 	Arr.filter(
@@ -965,21 +957,12 @@ const respellingOf =
 	}
 
 /** respellingGen aimed at each situation: its name respelled, or every name. */
-export const respellingSpace = aimed(
-	respellingGen,
-	Arr.map(
-		respelledSituations,
-		(feature) =>
-			[
-				feature,
-				respellingOf(
-					new Set<Respelled>(
-						feature === "every name respelled" ? ["relation", "field", "roster"] : [feature]
-					)
-				)
-			] as const
-	)
-)
+export const respellingSpace = aimed(respellingGen, {
+	relation: respellingOf(new Set<Respelled>(["relation"])),
+	field: respellingOf(new Set<Respelled>(["field"])),
+	roster: respellingOf(new Set<Respelled>(["roster"])),
+	"every name respelled": respellingOf(new Set<Respelled>(["relation", "field", "roster"]))
+})
 
 /** The relation with its field, a closed id of the roster, and its key over the facts whose field is the roster's Low,
  * a law column that reads all three, each named as `respelling` spells it `at` one side. */

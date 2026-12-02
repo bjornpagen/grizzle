@@ -75,7 +75,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAt } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Order } from "effect"
@@ -101,7 +101,9 @@ import {
 /** A change member's facts name every read by its mode, its own, its group and its binding, and every write by the positive reads that feed it, as the specification restated over the drawn statements says. Its budget is its suite's before it was a property (test/unit/program/isolation/extract.test.ts at 4ca3036a): 500 runs and 500 steered cases. */
 export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindingAndEveryWriteByThePositiveReadsThatFeedItAsTheSpecificationRestatedOverTheDrawnStatementsSays =
 	property.explore(
-		aimed(caseGen, [["a group bound by the row a query CTE's read finds", cteStoredGen]]),
+		steeredAt(caseGen, {
+			"a group bound by the row a query CTE's read finds": cteStoredGen
+		}),
 		{
 			needs: {},
 			budget: { floor: 125, steered: 500 },

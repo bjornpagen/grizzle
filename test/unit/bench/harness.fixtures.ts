@@ -1,7 +1,15 @@
 /** What the properties of harness.test.ts read: its spaces, models and helpers. */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { aimed, array, boolean, element, type Gen, int } from "@bjornpagen/testing/gen"
+import {
+	array,
+	boolean,
+	element,
+	type Gen,
+	int,
+	steeredAt,
+	type Space
+} from "@bjornpagen/testing/gen"
 import { type Need, NeedFailed } from "@bjornpagen/testing/property"
 import { Array as Arr, Cause, Effect, Option, Path, String as Str } from "effect"
 import { repoRoot } from "#bench/cold/identity.ts"
@@ -273,9 +281,9 @@ const flagsRead = (
 }
 
 /** An operation with as many scripted attempts as its policy allows, aimed at a unique abort retried. */
-export const retriedCases = aimed<Retried, RetryFeature>(retriedGen, [
-	["a deadlock retried", deadlockGen]
-])
+export const retriedCases = steeredAt(retriedGen, {
+	"a deadlock retried": deadlockGen
+} satisfies { readonly [S in RetryFeature]?: Space<Retried> })
 
 /** What the search built once before its cases (path, discovered, listed), now once per worker: every case on it reads them. */
 export const gatesNeed = {

@@ -16,7 +16,6 @@
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
@@ -25,7 +24,6 @@ import {
 	chainSpace,
 	counts,
 	type StepKind,
-	stepKinds,
 	stepsSpace
 } from "#test/unit/query/build/scaling.fixtures.ts"
 
@@ -34,20 +32,13 @@ import {
  * length.
  *
  * @limitKind derived
- * @owner test/unit/query/build/scaling.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 4, a quarter of 16, what its suite stated before it became a property
- *   (test/unit/query/build/scaling.test.ts:190 at 8cad5bce); steered, one case per situation: each steered case reaches
- *   the situation its turn aims at by construction (scaling.fixtures.ts chainSpace, a chain of the step kind), and the
- *   runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
- *   situation is pending after as many steered cases as there are situations
+ *   (test/unit/query/build/scaling.test.ts:190 at 8cad5bce)
  */
 export const aQueryBuilderStepReadsOnlyWhatItAddsBuildsAFixedNumberOfContainersAStepWhateverTheChainsLength =
 	property.explore(chainSpace, {
 		needs: {},
-		budget: { floor: 4, steered: stepKinds.length },
-		situations: stepKinds satisfies ReadonlyArray<Reached<StepKind>>,
+		budget: { floor: 4 },
 		check:
 			(_, c: Case<StepKind>) =>
 			({ kind, steps }) =>
@@ -78,20 +69,13 @@ export const aQueryBuilderStepReadsOnlyWhatItAddsBuildsAFixedNumberOfContainersA
  * A query builder step reads only what it adds gives the Description the whole decode gives, over generated chains.
  *
  * @limitKind derived
- * @owner test/unit/query/build/scaling.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 50, a quarter of 200, what its suite stated before it became a property
- *   (test/unit/query/build/scaling.test.ts:226 at 8cad5bce); steered, one case per situation: each steered case reaches
- *   the situation its turn aims at by construction (scaling.fixtures.ts stepsSpace, a chain whose first step is of the
- *   kind), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts
- *   Turns), so no situation is pending after as many steered cases as there are situations
+ *   (test/unit/query/build/scaling.test.ts:226 at 8cad5bce)
  */
 export const aQueryBuilderStepReadsOnlyWhatItAddsGivesTheDescriptionTheWholeDecodeGivesOverGeneratedChains =
 	property.explore(stepsSpace, {
 		needs: {},
-		budget: { floor: 50, steered: stepKinds.length },
-		situations: stepKinds satisfies ReadonlyArray<Reached<StepKind>>,
+		budget: { floor: 50 },
 		check:
 			(_, c: Case<StepKind>) =>
 			([kinds, take]) =>

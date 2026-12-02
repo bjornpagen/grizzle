@@ -19,7 +19,6 @@
  * of the referencing columns.
  */
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { firstCodebook } from "#compiler/ir/codes.ts"
@@ -34,7 +33,6 @@ import {
 	expectedOf,
 	featuresOf,
 	type ReverseFeature,
-	reverseFeatures,
 	reverseSchema
 } from "#test/support/laws/reverse.ts"
 import { ownedInput } from "#test/support/policy.ts"
@@ -45,20 +43,13 @@ import { reverseSpace } from "#test/unit/laws/model/reverse-index.fixtures.ts"
  * never refuses the containment.
  *
  * @limitKind derived
- * @owner test/unit/laws/model/reverse-index.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 75, a quarter of 300, its suite's before it was a property
- *   (test/unit/laws/model/reverse-index.test.ts at 4ca3036a); steered, one case per situation: each steered case
- *   reaches the situation its turn aims at by construction (reverse-index.fixtures.ts reverseSpace, referencing columns
- *   written for each), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
- *   features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ *   (test/unit/laws/model/reverse-index.test.ts at 4ca3036a)
  */
 export const aContainmentsReverseIndexIsABTreeOverTheLongestLeadingBoundedRunThatFitsElseAHashIndexAndNeverRefusesTheContainment =
 	property.explore(reverseSpace, {
 		needs: {},
-		budget: { floor: 75, steered: reverseFeatures.length },
-		situations: reverseFeatures satisfies ReadonlyArray<Reached<ReverseFeature>>,
+		budget: { floor: 75 },
 		check: (_, k: Case<ReverseFeature>) => (c) =>
 			Effect.sync(() => {
 				const owned = succeeded(ownedInput(reverseSchema([c])))

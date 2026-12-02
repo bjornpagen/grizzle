@@ -2,8 +2,6 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import {
-	type Aimed,
-	aimed,
 	array,
 	boolean,
 	constant,
@@ -12,7 +10,9 @@ import {
 	int,
 	map,
 	shuffled,
-	weighted
+	weighted,
+	steeredAt,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { matching } from "@bjornpagen/testing/pattern"
 import { regex } from "arkregex"
@@ -515,11 +515,11 @@ const membershipGen: Gen<EngineSketch> = (source) => {
 	}
 }
 
-export const engineSpace: Aimed<EngineSketch, IndexFeature> = aimed(engineGen, [
-	["two indexes on one column list", twoClassesGen],
-	["a law request's blocks in another order than an index of its columns", reversedBlocksGen],
-	["a membership lookup, served by a B-tree alone", membershipGen]
-])
+export const engineSpace: Steered<EngineSketch, IndexFeature> = steeredAt(engineGen, {
+	"two indexes on one column list": twoClassesGen,
+	"a law request's blocks in another order than an index of its columns": reversedBlocksGen,
+	"a membership lookup, served by a B-tree alone": membershipGen
+})
 
 /**
  * The columns of each of a law request's blocks, in order, by their key texts, a suffix key's column none of them;

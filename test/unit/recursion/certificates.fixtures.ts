@@ -2,8 +2,6 @@
 
 import { indices, maxOf } from "@bjornpagen/grizzle-text/base/array"
 import {
-	type Aimed,
-	aimed,
 	array,
 	boolean,
 	constant,
@@ -13,7 +11,9 @@ import {
 	map,
 	oneOf,
 	recorded,
-	weighted
+	weighted,
+	steeredAtList,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Order, pipe, Record as Rec, String as Str } from "effect"
 import type { RecursionRefusal } from "#compiler/core/causes.ts"
@@ -1487,7 +1487,7 @@ const keptCases: Arr.NonEmptyReadonlyArray<CertificateCase> = [
  * situation drawn as the case built to hold it (certificateCases), so the steered phase reaches every situation in at
  * most as many cases as there are.
  */
-export const certificateSpace: Aimed<CertificateCase, CertificateFeature> = aimed(
+export const certificateSpace: Steered<CertificateCase, CertificateFeature> = steeredAtList(
 	recorded(certificateCaseOf(specGen), keptCases),
 	Arr.map(
 		certificateSituations,

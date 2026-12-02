@@ -1,7 +1,15 @@
 /** What the properties of rule-whole.test.ts read: the schemas and their templates, the spaces, and each case's run. */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { aimed, array, boolean, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
+import {
+	array,
+	boolean,
+	element,
+	type Gen,
+	int,
+	weighted,
+	steeredAt
+} from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Data, Effect, Formatter, Option, Record as Rec } from "effect"
 import { type PlanNode, planNodes, rowsRead } from "#bench/harness/explain.ts"
@@ -791,194 +799,150 @@ const writtenAtStanding: Gen<Schedule> = shaped((s) => {
 })
 
 /** The aims: a case constructed to reach each rare situation, its document drawn. */
-const aims: ReadonlyArray<readonly [WholeFeature, Gen<Schedule>]> = [
-	[
-		"refused by One type",
-		shaped((s) => {
-			const doc = s.draw(docGen)
-			return [
-				s.draw(boolean)
-					? lawful(doc, 0)
-					: [
-							...lawful(doc, 1),
-							{ kind: "unexpr", doc, start: 2 },
-							{ kind: "expr", doc, start: 2, type: 0 }
-						]
-			]
-		})
-	],
-	[
-		"refused by Fanout",
-		shaped((s) => {
-			const doc = s.draw(docGen)
-			const changed: ReadonlyArray<Op> = s.draw(boolean)
-				? [{ kind: "node", doc, start: 3, parent: 0, nodeKind: 0 }]
+const aims = {
+	"refused by One type": shaped((s) => {
+		const doc = s.draw(docGen)
+		return [
+			s.draw(boolean)
+				? lawful(doc, 0)
 				: [
-						{ kind: "unexpr", doc, start: 1 },
+						...lawful(doc, 1),
 						{ kind: "unexpr", doc, start: 2 },
-						{ kind: "unnode", doc, start: 1 },
-						{ kind: "unnode", doc, start: 2 }
+						{ kind: "expr", doc, start: 2, type: 0 }
 					]
-			return [lawful(doc, 1), changed]
-		})
-	],
-	[
-		"refused by Reached",
-		shaped((s) => {
-			const doc = s.draw(docGen)
-			const changed: ReadonlyArray<Op> = s.draw(boolean)
-				? [
-						{ kind: "unexpr", doc, start: 0 },
-						{ kind: "unnode", doc, start: 0 }
-					]
-				: [
-						{ kind: "node", doc, start: 3, parent: 3, nodeKind: 0 },
-						{ kind: "unnode", doc, start: 3 },
-						{ kind: "node", doc, start: 3, parent: 2, nodeKind: 0 },
-						{ kind: "unnode", doc, start: 2 },
-						{ kind: "expr", doc, start: 3, type: 1 }
-					]
-			return [lawful(doc, 1), changed]
-		})
-	],
-	[
-		"refused by Leafed",
-		shaped((s) => {
-			const doc = s.draw(docGen)
-			const changed: ReadonlyArray<Op> = s.draw(boolean)
-				? [
-						{ kind: "unexpr", doc, start: 2 },
-						{ kind: "unnode", doc, start: 2 },
-						{ kind: "node", doc, start: 3, parent: 1, nodeKind: 0 }
-					]
-				: [
-						{ kind: "node", doc, start: 3, parent: 1, nodeKind: 0 },
-						{ kind: "unexpr", doc, start: 2 },
-						{ kind: "unnode", doc, start: 2 }
-					]
-			return [lawful(doc, 1), changed]
-		})
-	],
-	[
-		"refused by Kinded",
-		shaped((s) => {
-			const doc = s.draw(docGen)
-			return [
-				[
-					...lawful(doc, 0),
+		]
+	}),
+	"refused by Fanout": shaped((s) => {
+		const doc = s.draw(docGen)
+		const changed: ReadonlyArray<Op> = s.draw(boolean)
+			? [{ kind: "node", doc, start: 3, parent: 0, nodeKind: 0 }]
+			: [
 					{ kind: "unexpr", doc, start: 1 },
-					{ kind: "expr", doc, start: 1, type: 0 }
-				]
-			]
-		})
-	],
-	[
-		"refused by Rooted",
-		shaped((s) => {
-			const doc = s.draw(docGen)
-			return [
-				lawful(doc, 1),
-				[
 					{ kind: "unexpr", doc, start: 2 },
+					{ kind: "unnode", doc, start: 1 },
+					{ kind: "unnode", doc, start: 2 }
+				]
+		return [lawful(doc, 1), changed]
+	}),
+	"refused by Reached": shaped((s) => {
+		const doc = s.draw(docGen)
+		const changed: ReadonlyArray<Op> = s.draw(boolean)
+			? [
+					{ kind: "unexpr", doc, start: 0 },
+					{ kind: "unnode", doc, start: 0 }
+				]
+			: [
+					{ kind: "node", doc, start: 3, parent: 3, nodeKind: 0 },
+					{ kind: "unnode", doc, start: 3 },
 					{ kind: "node", doc, start: 3, parent: 2, nodeKind: 0 },
+					{ kind: "unnode", doc, start: 2 },
 					{ kind: "expr", doc, start: 3, type: 1 }
 				]
-			]
-		})
-	],
-	[
-		"refused by Expressed",
-		shaped((s) => {
-			const doc = s.draw(docGen)
-			return [lawful(doc, 1), [{ kind: "unexpr", doc, start: 1 }]]
-		})
-	],
-	[
-		"refused by Parented",
-		shaped((s) => {
-			const doc = s.draw(docGen)
-			return [
-				lawful(doc, 1),
-				[
+		return [lawful(doc, 1), changed]
+	}),
+	"refused by Leafed": shaped((s) => {
+		const doc = s.draw(docGen)
+		const changed: ReadonlyArray<Op> = s.draw(boolean)
+			? [
+					{ kind: "unexpr", doc, start: 2 },
+					{ kind: "unnode", doc, start: 2 },
+					{ kind: "node", doc, start: 3, parent: 1, nodeKind: 0 }
+				]
+			: [
 					{ kind: "node", doc, start: 3, parent: 1, nodeKind: 0 },
-					{ kind: "expr", doc, start: 3, type: 0 }
+					{ kind: "unexpr", doc, start: 2 },
+					{ kind: "unnode", doc, start: 2 }
 				]
+		return [lawful(doc, 1), changed]
+	}),
+	"refused by Kinded": shaped((s) => {
+		const doc = s.draw(docGen)
+		return [
+			[
+				...lawful(doc, 0),
+				{ kind: "unexpr", doc, start: 1 },
+				{ kind: "expr", doc, start: 1, type: 0 }
 			]
-		})
-	],
-	[
-		"refused by Tagged",
-		shaped((s) => {
-			const doc = s.draw(docGen)
-			return [
-				lawful(doc, 1),
-				[
-					s.draw(boolean)
-						? { kind: "tag", doc, start: 3, mark: 0 }
-						: { kind: "unnode", doc, start: 2 }
-				],
-				...(s.draw(boolean) ? [] : [[{ kind: "tag", doc, start: 2, mark: 0 } as const]])
+		]
+	}),
+	"refused by Rooted": shaped((s) => {
+		const doc = s.draw(docGen)
+		return [
+			lawful(doc, 1),
+			[
+				{ kind: "unexpr", doc, start: 2 },
+				{ kind: "node", doc, start: 3, parent: 2, nodeKind: 0 },
+				{ kind: "expr", doc, start: 3, type: 1 }
 			]
-		})
-	],
-	[
-		"refused by Marked",
-		shaped((s) => {
-			const doc = s.draw(docGen)
-			return [lawful(doc, 1), [{ kind: "tag", doc, start: 1, mark: 1 }]]
-		})
-	],
-	[
-		"a node replaced under its tag",
-		shaped((s) => {
-			const doc = s.draw(docGen)
-			return [
-				[...lawful(doc, 1), { kind: "tag", doc, start: 2, mark: 1 }],
-				[{ kind: "renode", doc, start: 2, parent: 0, nodeKind: s.draw(element(kinds)) }]
+		]
+	}),
+	"refused by Expressed": shaped((s) => {
+		const doc = s.draw(docGen)
+		return [lawful(doc, 1), [{ kind: "unexpr", doc, start: 1 }]]
+	}),
+	"refused by Parented": shaped((s) => {
+		const doc = s.draw(docGen)
+		return [
+			lawful(doc, 1),
+			[
+				{ kind: "node", doc, start: 3, parent: 1, nodeKind: 0 },
+				{ kind: "expr", doc, start: 3, type: 0 }
 			]
-		})
-	],
-	["an expression written at a node that stood before", writtenAtStanding],
-	[
-		"Rooted refusing an expression written at a node outside Expressed's selection that stood before",
-		writtenAtStanding
-	],
-	[
-		"an expression removed under its member",
-		shaped((s) => {
-			const doc = s.draw(docGen)
-			return [lawful(doc, 1), [{ kind: "unexpr", doc, start: 0 }]]
-		})
-	],
-	[
-		"two units written in one transaction",
-		shaped((s) => [
-			[...lawful(1, 1), ...lawful(2, s.draw(element(types)))],
-			[{ kind: "drop", doc: s.draw(docGen) }]
-		])
-	],
-	[
-		"the judge run inside a transaction that writes on",
-		shaped((s) => {
-			const doc = s.draw(docGen)
-			return [
-				[
-					...lawful(doc, 1),
-					{ kind: "judge" },
-					{
-						kind: "node",
-						doc,
-						start: 3,
-						parent: s.draw(startGen),
-						nodeKind: s.draw(element(kinds))
-					}
-				]
+		]
+	}),
+	"refused by Tagged": shaped((s) => {
+		const doc = s.draw(docGen)
+		return [
+			lawful(doc, 1),
+			[
+				s.draw(boolean)
+					? { kind: "tag", doc, start: 3, mark: 0 }
+					: { kind: "unnode", doc, start: 2 }
+			],
+			...(s.draw(boolean) ? [] : [[{ kind: "tag", doc, start: 2, mark: 0 } as const]])
+		]
+	}),
+	"refused by Marked": shaped((s) => {
+		const doc = s.draw(docGen)
+		return [lawful(doc, 1), [{ kind: "tag", doc, start: 1, mark: 1 }]]
+	}),
+	"a node replaced under its tag": shaped((s) => {
+		const doc = s.draw(docGen)
+		return [
+			[...lawful(doc, 1), { kind: "tag", doc, start: 2, mark: 1 }],
+			[{ kind: "renode", doc, start: 2, parent: 0, nodeKind: s.draw(element(kinds)) }]
+		]
+	}),
+	"an expression written at a node that stood before": writtenAtStanding,
+	"Rooted refusing an expression written at a node outside Expressed's selection that stood before":
+		writtenAtStanding,
+	"an expression removed under its member": shaped((s) => {
+		const doc = s.draw(docGen)
+		return [lawful(doc, 1), [{ kind: "unexpr", doc, start: 0 }]]
+	}),
+	"two units written in one transaction": shaped((s) => [
+		[...lawful(1, 1), ...lawful(2, s.draw(element(types)))],
+		[{ kind: "drop", doc: s.draw(docGen) }]
+	]),
+	"the judge run inside a transaction that writes on": shaped((s) => {
+		const doc = s.draw(docGen)
+		return [
+			[
+				...lawful(doc, 1),
+				{ kind: "judge" },
+				{
+					kind: "node",
+					doc,
+					start: 3,
+					parent: s.draw(startGen),
+					nodeKind: s.draw(element(kinds))
+				}
 			]
-		})
-	]
-]
+		]
+	})
+} satisfies { readonly [S in WholeFeature]?: Gen<Schedule> }
 
-export const wholeSpace = aimed(scheduleGen, aims)
+export const wholeSpace = steeredAt(scheduleGen, aims)
 
 /** The statements of one write, on an installation's tables. */
 export const statementsOf = (

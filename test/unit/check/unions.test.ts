@@ -13,7 +13,6 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
 import { topoOrder } from "#compiler/ir/dag.ts"
@@ -23,7 +22,6 @@ import { schemaDescOf } from "#test/unit/check/drawn.ts"
 import {
 	admittedFeatures,
 	unionCaseSpace,
-	unionSituations,
 	type UnionFeature
 } from "#test/unit/check/unions.fixtures.ts"
 import { caseDesc, verdictOf } from "#test/unit/check/unions.ts"
@@ -33,20 +31,13 @@ import { caseDesc, verdictOf } from "#test/unit/check/unions.ts"
  * narrowed by a match's constants, as the model of its rules decides.
  *
  * @limitKind derived
- * @owner test/unit/check/unions.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 100, a quarter of 400, its suite's count before it was a property (test/unit/check/unions.test.ts
- *   at 4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
- *   construction (unions.fixtures.ts unionCaseSpace, a union built for each situation over one schema), and the
- *   runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so no
- *   situation is pending after as many steered cases as there are situations
+ *   at 4ca3036a)
  */
 export const aUnionOfRulesIsGroupedByHeadingTypedPerColumnToldApartByItsDiscriminantOrderedGroupByGroupAndNarrowedByAMatchsConstantsAsTheModelOfItsRulesDecides =
 	property.explore(unionCaseSpace, {
 		needs: {},
-		budget: { floor: 100, steered: unionSituations.length },
-		situations: unionSituations satisfies ReadonlyArray<Reached<UnionFeature>>,
+		budget: { floor: 100 },
 		check: (_, k: Case<UnionFeature>) => (c) =>
 			Effect.sync(() => {
 				const v = verdictOf(c)

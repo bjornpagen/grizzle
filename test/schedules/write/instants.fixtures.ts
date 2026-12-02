@@ -1,6 +1,5 @@
 /** What the properties of instants.test.ts read: its spaces, models and helpers. */
 
-import type { Reached } from "@bjornpagen/testing/features"
 import { constant, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { matches, multisetOf } from "@bjornpagen/testing/matcher"
 import { Array as Arr, Formatter, Option, Order } from "effect"
@@ -110,17 +109,14 @@ export const stampingGen: Gen<Stamping> = (source) => ({
  * A case constructed to reach the situation a draw rarely meets: B waiting for A at a child, both stamping child 1
  * concurrently, over a head the clock is below.
  */
-export const aims: ReadonlyArray<readonly [Reached<StampFeature>, Gen<Stamping>]> = [
-	[
-		"B waited for A at a child",
-		constant<Stamping>({
-			mode: "concurrent",
-			heads: { 1: "future", 2: "none" },
-			a: [{ child: 1, note: 0 }],
-			b: [{ child: 1, note: 1 }]
-		})
-	]
-]
+export const aims = {
+	"B waited for A at a child": constant<Stamping>({
+		mode: "concurrent",
+		heads: { 1: "future", 2: "none" },
+		a: [{ child: 1, note: 0 }],
+		b: [{ child: 1, note: 1 }]
+	})
+} satisfies { readonly [S in StampFeature]?: Gen<Stamping> }
 
 export const childrenOf = (rows: ReadonlyArray<Row>): ReadonlyArray<1 | 2> =>
 	Arr.dedupe(Arr.map(rows, (r) => r.child))

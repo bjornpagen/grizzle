@@ -1614,11 +1614,14 @@ const emptiedAt =
  * Each situation of the empty connective property and a case built to reach it on every draw: an empty and, an empty
  * or, and an empty connective at each place.
  */
-export const emptiedAims: Arr.NonEmptyReadonlyArray<readonly [EmptyFeature, Gen<Emptied>]> = [
-	["an empty conjunction", emptiedAt("and", undefined)],
-	["an empty disjunction", emptiedAt("or", undefined)],
-	...Arr.map(emptyPlaces, (place) => [place, emptiedAt(undefined, place)] as const)
-]
+export const emptiedAims = {
+	"an empty conjunction": emptiedAt("and", undefined),
+	"an empty disjunction": emptiedAt("or", undefined),
+	alone: emptiedAt(undefined, "alone"),
+	"a first operand": emptiedAt(undefined, "a first operand"),
+	"a second operand": emptiedAt(undefined, "a second operand"),
+	negated: emptiedAt(undefined, "negated")
+} satisfies { readonly [S in EmptyFeature]?: Gen<Emptied> }
 
 /** A located-kind case: a description, its kind, and the path of the node a location is stated at, or none. */
 export interface LocatedCase {
@@ -1696,13 +1699,14 @@ export type ChainCase = readonly [boolean, ReadonlyArray<Combinator>, ReadonlyAr
  * take of 2 beside the same order and a take of 5; a chain beside itself; any pair over a recursion; and a take with no
  * order before it, which take only after an order refuses.
  */
-export const chainAims: Arr.NonEmptyReadonlyArray<readonly [ChainFeature, Gen<ChainCase>]> = [
-	["two chains told apart", constant([false, [], ["order"]] as const)],
-	[
-		"two chains told apart by a take's count alone",
-		constant([false, ["order", "take 2"], ["order", "take 5"]] as const)
-	],
-	["one chain", constant([false, [], []] as const)],
-	["over a recursion", map(chain, (a): ChainCase => [true, a, Arr.map(a, countSwapped)])],
-	["a chain refused", constant([false, ["take 2"], []] as const)]
-]
+export const chainAims = {
+	"two chains told apart": constant([false, [], ["order"]] as const),
+	"two chains told apart by a take's count alone": constant([
+		false,
+		["order", "take 2"],
+		["order", "take 5"]
+	] as const),
+	"one chain": constant([false, [], []] as const),
+	"over a recursion": map(chain, (a): ChainCase => [true, a, Arr.map(a, countSwapped)]),
+	"a chain refused": constant([false, ["take 2"], []] as const)
+} satisfies { readonly [S in ChainFeature]?: Gen<ChainCase> }

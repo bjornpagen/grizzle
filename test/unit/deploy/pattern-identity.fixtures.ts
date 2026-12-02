@@ -156,10 +156,14 @@ const spellingAt = (feature: SpellingCaseFeature): Gen<SpellingCase> => {
 }
 
 /** spellingCaseGen aimed at each situation (spellingAt). */
-export const spellingCases = aimed(
-	spellingCaseGen,
-	Arr.map(spellingSituations, (feature) => [feature, spellingAt(feature)] as const)
-)
+export const spellingCases = aimed(spellingCaseGen, {
+	"a group": spellingAt("a group"),
+	"an empty piece": spellingAt("an empty piece"),
+	"an alternation of itself": spellingAt("an alternation of itself"),
+	"another language": spellingAt("another language"),
+	"one language, two spellings": spellingAt("one language, two spellings"),
+	"two languages": spellingAt("two languages")
+})
 
 /**
  * A case of an installation's spellings (ir/pattern.ts installedSpellings): the spellings of one or two languages, each
@@ -314,7 +318,9 @@ const renameCaseGen: Gen<RenameCase> = (source) => {
 }
 
 /** The rename cases, aimed at their one situation by themselves: every case declares u's rename, so it renames u. */
-export const renameCases = aimed(renameCaseGen, [["renamed", renameCaseGen]])
+export const renameCases = aimed(renameCaseGen, {
+	renamed: renameCaseGen
+})
 
 /**
  * The draft from the snapshot `first` installed of the case's schema over `pattern` with T's field u renamed to

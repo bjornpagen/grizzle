@@ -1,7 +1,7 @@
 /** What the properties of lemmas.test.ts read: the box of states, the seats' families and the model's settling. */
 
 import { program } from "@bjornpagen/testing/commands"
-import { aimed, constant, element, type Gen, int } from "@bjornpagen/testing/gen"
+import { constant, element, type Gen, int, steeredAtList } from "@bjornpagen/testing/gen"
 import type { Oracle } from "@bjornpagen/testing/property"
 import { fullSwarm } from "@bjornpagen/testing/swarm"
 import { Array as Arr } from "effect"
@@ -136,7 +136,7 @@ export const stateSituations: Arr.NonEmptyReadonlyArray<StateFeature> = nonEmpty
 )
 
 /** The box's states: drawn whole, and while a situation is pending one constructed to reach it (stateAims). */
-export const statesGen = aimed(stateGen, stateAims)
+export const statesGen = steeredAtList(stateGen, stateAims)
 
 /**
  * The stored state of a sketch: each present owner's count, and each row the successor the host draws at its slot in
@@ -378,4 +378,4 @@ export const programSituations: Arr.NonEmptyReadonlyArray<ProgramFeature> = nonE
 )
 
 /** Programs: drawn whole, and while a situation is pending one constructed to reach it (programAims). */
-export const programs = aimed(ended(programGenOf, endGen), programAims)
+export const programs = steeredAtList(ended(programGenOf, endGen), programAims)

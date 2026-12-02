@@ -183,21 +183,6 @@ const ledgerGen: Gen<Ledger> = (source) => {
 	return { folders, damage, order }
 }
 
-/** The situations the property must reach: each ledger shape an apply leaves, and each damage. */
-export const ledgerSituations: Arr.NonEmptyReadonlyArray<LedgerFeature> = [
-	"an empty ledger",
-	"a custom folder of no file",
-	"a custom folder of files",
-	"a partial folder",
-	"a partial folder of its folder row alone",
-	"three complete folders",
-	"folder row removed",
-	"partial before another",
-	"a row disagreeing on its source",
-	"a row disagreeing on its target",
-	"a row disagreeing on its files"
-]
-
 /**
  * A ledger of a first folder `first` draws and `rest` more after it, each drawn as ledgerGen draws one, the last of them
  * partial where `partial` draws true, `damage`'s damage planted and its rows read in a drawn order.
@@ -306,10 +291,19 @@ const ledgerAt = (feature: LedgerFeature): Gen<Ledger> => {
 }
 
 /** ledgerGen aimed at each situation (ledgerAt). */
-export const ledgerSpace = aimed(
-	ledgerGen,
-	Arr.map(ledgerSituations, (feature) => [feature, ledgerAt(feature)] as const)
-)
+export const ledgerSpace = aimed(ledgerGen, {
+	"an empty ledger": ledgerAt("an empty ledger"),
+	"a custom folder of no file": ledgerAt("a custom folder of no file"),
+	"a custom folder of files": ledgerAt("a custom folder of files"),
+	"a partial folder": ledgerAt("a partial folder"),
+	"a partial folder of its folder row alone": ledgerAt("a partial folder of its folder row alone"),
+	"three complete folders": ledgerAt("three complete folders"),
+	"folder row removed": ledgerAt("folder row removed"),
+	"partial before another": ledgerAt("partial before another"),
+	"a row disagreeing on its source": ledgerAt("a row disagreeing on its source"),
+	"a row disagreeing on its target": ledgerAt("a row disagreeing on its target"),
+	"a row disagreeing on its files": ledgerAt("a row disagreeing on its files")
+})
 
 /** The rows of the folders with the damage planted, read in the drawn order. */
 export const plantedRows = (l: Ledger): ReadonlyArray<LedgerRow> => {

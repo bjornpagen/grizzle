@@ -163,24 +163,18 @@ export const featuresOf = (drawnCase: FlagCase): ReadonlyArray<Feature> => {
  * The aims of the flag cases: an integer field given an exponent or a fraction, which the integer grammar refuses, and
  * a number field given more digits than a double keeps, which reach the body as given.
  */
-export const AIMS: ReadonlyArray<readonly [Feature, Space<FlagCase>]> = [
-	[
-		"an integer text the grammar refuses",
-		(s) => ({
-			kind: "integer",
-			name: s.draw(element(FIELD_NAMES)),
-			text: s.draw(element(["1e2", "1.0", "-0.5", "+1", "01"]))
-		})
-	],
-	[
-		"a number's digits past a double's precision",
-		(s) => ({
-			kind: "number",
-			name: s.draw(element(FIELD_NAMES)),
-			text: s.draw(element(["0.10000000000000000001", "-9007199254740993", "9007199254740993e2"]))
-		})
-	]
-]
+export const AIMS = {
+	"an integer text the grammar refuses": (s) => ({
+		kind: "integer",
+		name: s.draw(element(FIELD_NAMES)),
+		text: s.draw(element(["1e2", "1.0", "-0.5", "+1", "01"]))
+	}),
+	"a number's digits past a double's precision": (s) => ({
+		kind: "number",
+		name: s.draw(element(FIELD_NAMES)),
+		text: s.draw(element(["0.10000000000000000001", "-9007199254740993", "9007199254740993e2"]))
+	})
+} satisfies { readonly [S in Feature]?: Space<FlagCase> }
 
 /** The flag the emitter writes for a numeric field, carried as a JsonNumber as the emitted command carries it. */
 const numericFieldFlag = (kind: "integer" | "number" | "int64", name: string) =>

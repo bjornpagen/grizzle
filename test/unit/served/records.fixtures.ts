@@ -32,7 +32,6 @@ import {
 	type RecordsShape,
 	shapeAt,
 	type ShapeFeature,
-	shapeFeatures,
 	shapeGen,
 	shapeQuery
 } from "#test/support/agreement/records.ts"
@@ -42,10 +41,13 @@ import { shelvesNamed } from "#test/support/fixtures/records/shelves.ts"
 import { Id, toId } from "#test/support/ids.ts"
 
 /** The shapes of a records' query over Shelves, aimed at each feature a shape holds (shapeAt). */
-export const recordsShapeGen: Aimed<RecordsShape, ShapeFeature> = aimed(
-	shapeGen,
-	Arr.map(shapeFeatures, (feature) => [feature, shapeAt(feature)] as const)
-)
+export const recordsShapeGen: Aimed<RecordsShape, ShapeFeature> = aimed(shapeGen, {
+	"an option": shapeAt("an option"),
+	"one child": shapeAt("one child"),
+	"a nested array": shapeAt("a nested array"),
+	"a third level": shapeAt("a third level"),
+	"an owner of two fields": shapeAt("an owner of two fields")
+})
 
 /** A relation beside the records that no program of the login reads: its records the served file carries none of. */
 const Aside = (base: ReturnType<typeof shelvesNamed>) =>

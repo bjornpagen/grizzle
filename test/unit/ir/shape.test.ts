@@ -37,19 +37,16 @@ import { pickFrom } from "#test/support/pick.ts"
 import type { ConsumerRecord } from "#test/unit/ir/shape-record.child.ts"
 import {
 	type Break,
-	breakNames,
 	breakSketches,
 	breaksOf,
 	built,
 	consumerRun,
 	CycleReads,
-	cycleSituations,
 	cycleSketches,
 	cyclic,
 	type Decoded,
 	type DecodedIn,
 	decodedLives,
-	decodedSituations,
 	Defect,
 	defective,
 	type DefectKind,
@@ -59,21 +56,17 @@ import {
 	edited,
 	formShape,
 	keysOf,
-	nestedSituations,
 	nestedSketches,
 	type NestingFeature,
 	placeAt,
 	placed,
-	recordSituations,
 	recordSketches,
 	type RefinementFeature,
-	refinementSituations,
 	refinementSketches,
 	shape,
 	sitesOf,
 	stepOf,
 	type UnreadableFeature,
-	unreadableSituations,
 	unreadableSketches
 } from "#test/unit/ir/shape.fixtures.ts"
 
@@ -81,20 +74,13 @@ import {
  * Shapes decode a live value into an equal fresh copy, and refuse one broken at one site, naming that site.
  *
  * @limitKind derived
- * @owner test/unit/ir/shape.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 75, a quarter of 300, what its suite stated before it became a property
- *   (test/unit/ir/shape.test.ts:341 at 8cad5bce); steered, one case per situation: each steered case reaches the
- *   situation its turn aims at by construction (shape.fixtures.ts breakSketches), and the runner's turns aim a window's
- *   cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many
- *   steered cases as there are situations
+ *   (test/unit/ir/shape.test.ts:341 at 8cad5bce)
  */
 export const shapesDecodeALiveValueIntoAnEqualFreshCopyAndRefuseOneBrokenAtOneSiteNamingThatSite =
 	property.explore(breakSketches, {
 		needs: {},
-		budget: { floor: 75, steered: breakNames.length },
-		situations: breakNames satisfies ReadonlyArray<Reached<Break>>,
+		budget: { floor: 75 },
 		check:
 			(_, c: Case<Break>) =>
 			({ live, kind, site }) =>
@@ -193,21 +179,14 @@ export const shapesDecodeALiveValueIntoAnEqualFreshCopyAndRefuseOneBrokenAtOneSi
  * Shapes decode a decoded value again into an equal fresh copy, key order included.
  *
  * @limitKind derived
- * @owner test/unit/ir/shape.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 25, a quarter of 100, what its suite stated before it became a property
- *   (test/unit/ir/shape.test.ts:394 at 8cad5bce); steered, one case per situation: each steered case reaches the
- *   situation its turn aims at by construction (shape.fixtures.ts decodedLives), and the runner's turns aim a window's
- *   cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many
- *   steered cases as there are situations
+ *   (test/unit/ir/shape.test.ts:394 at 8cad5bce)
  */
 export const shapesDecodeADecodedValueAgainIntoAnEqualFreshCopyKeyOrderIncluded = property.explore(
 	decodedLives,
 	{
 		needs: {},
-		budget: { floor: 25, steered: decodedSituations.length },
-		situations: decodedSituations,
+		budget: { floor: 25 },
 		check: (_, c: Case<Decoded>) => (live) =>
 			Effect.sync(() => {
 				const out = succeeded(S.decodeWith(shape, live, "v"))
@@ -240,19 +219,12 @@ export const shapesDecodeADecodedValueAgainIntoAnEqualFreshCopyKeyOrderIncluded 
  * Shapes refuse a value whose reading throws, at its path.
  *
  * @limitKind derived
- * @owner test/unit/ir/shape.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 50, a quarter of 200, what its suite stated before it became a property
- *   (test/unit/ir/shape.test.ts:431 at 8cad5bce); steered, one case per situation: each steered case reaches the
- *   situation its turn aims at by construction (shape.fixtures.ts unreadableSketches), and the runner's turns aim a
- *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
- *   as many steered cases as there are situations
+ *   (test/unit/ir/shape.test.ts:431 at 8cad5bce)
  */
 export const shapesRefuseAValueWhoseReadingThrowsAtItsPath = property.explore(unreadableSketches, {
 	needs: {},
-	budget: { floor: 50, steered: unreadableSituations.length },
-	situations: unreadableSituations,
+	budget: { floor: 50 },
 	check:
 		(_, c: Case<UnreadableFeature>) =>
 		({ live, site, wild: drawnWild }) =>
@@ -346,20 +318,13 @@ export const shapesLetADecodersOwnDefectEscape = property.exhaust(
  * Shapes accept exactly the distinct nonempty names, the nonempty lists and the safe and positive integers.
  *
  * @limitKind derived
- * @owner test/unit/ir/shape.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 50, a quarter of 200, what its suite stated before it became a property
- *   (test/unit/ir/shape.test.ts:532 at 8cad5bce); steered, one case per situation: each steered case reaches the
- *   situation its turn aims at by construction (shape.fixtures.ts refinementSketches), and the runner's turns aim a
- *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
- *   as many steered cases as there are situations
+ *   (test/unit/ir/shape.test.ts:532 at 8cad5bce)
  */
 export const shapesAcceptExactlyTheDistinctNonemptyNamesTheNonemptyListsAndTheSafeAndPositiveIntegers =
 	property.explore(refinementSketches, {
 		needs: {},
-		budget: { floor: 50, steered: refinementSituations.length },
-		situations: refinementSituations,
+		budget: { floor: 50 },
 		check:
 			(_, c: Case<RefinementFeature>) =>
 			({ names, list, n }) =>
@@ -418,20 +383,13 @@ export const shapesAcceptExactlyTheDistinctNonemptyNamesTheNonemptyListsAndTheSa
  * exists.
  *
  * @limitKind derived
- * @owner test/unit/ir/shape.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 25, a quarter of 100, what its suite stated before it became a property
- *   (test/unit/ir/shape.test.ts:826 at 8cad5bce); steered, one case per situation: each steered case reaches the
- *   situation its turn aims at by construction (shape.fixtures.ts recordSketches), and the runner's turns aim a
- *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
- *   as many steered cases as there are situations
+ *   (test/unit/ir/shape.test.ts:826 at 8cad5bce)
  */
 export const aRecordsKeysKeepProtoAnOrdinaryKeyOfARecordInThisProcessAndWhereObjectPrototypeProtoExists =
 	property.explore(recordSketches, {
 		needs: { checkout: Checkout.dir },
-		budget: { floor: 25, steered: recordSituations.length },
-		situations: recordSituations,
+		budget: { floor: 25 },
 		check:
 			({ checkout }, c: Case<`an own __proto__ key in ${DecodedIn}`>) =>
 			([entries, where]) =>
@@ -496,20 +454,13 @@ export const aRecordsKeysKeepProtoAnOrdinaryKeyOfARecordInThisProcessAndWhereObj
  * A value nested through a recursive shape decode at any depth, the call stack no deeper for it: a fresh copy decoded.
  *
  * @limitKind derived
- * @owner test/unit/ir/shape.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 3, a quarter of 12, what its suite stated before it became a property
- *   (test/unit/ir/shape.test.ts:924 at 8cad5bce); steered, one case per situation: each steered case reaches the
- *   situation its turn aims at by construction (shape.fixtures.ts nestedSketches), and the runner's turns aim a
- *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
- *   as many steered cases as there are situations
+ *   (test/unit/ir/shape.test.ts:924 at 8cad5bce)
  */
 export const aValueNestedThroughARecursiveShapeDecodeAtAnyDepthTheCallStackNoDeeperForItAFreshCopyDecoded =
 	property.explore(nestedSketches, {
 		needs: {},
-		budget: { floor: 3, steered: nestedSituations.length },
-		situations: nestedSituations,
+		budget: { floor: 3 },
 		check:
 			(_, c: Case<NestingFeature>) =>
 			([depth, form]) =>
@@ -545,20 +496,13 @@ export const aValueNestedThroughARecursiveShapeDecodeAtAnyDepthTheCallStackNoDee
  * long the cycle.
  *
  * @limitKind derived
- * @owner test/unit/ir/shape.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 3, a quarter of 12, what its suite stated before it became a property
- *   (test/unit/ir/shape.test.ts:980 at 8cad5bce); steered, one case per situation: each steered case reaches the
- *   situation its turn aims at by construction (shape.fixtures.ts cycleSketches), and the runner's turns aim a window's
- *   cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after as many
- *   steered cases as there are situations
+ *   (test/unit/ir/shape.test.ts:980 at 8cad5bce)
  */
 export const aValueNestedThroughARecursiveShapeRefuseAValueThatHoldsItselfAsACycleWhereItMeetsItselfHoweverLongTheCycle =
 	property.explore(cycleSketches, {
 		needs: {},
-		budget: { floor: 3, steered: cycleSituations.length },
-		situations: cycleSituations,
+		budget: { floor: 3 },
 		check:
 			(_, c: Case<NestingFeature>) =>
 			([length, back, form]) =>

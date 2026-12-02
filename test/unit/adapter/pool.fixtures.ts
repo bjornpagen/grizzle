@@ -4,15 +4,15 @@ import { Buffer } from "node:buffer"
 import type { TLSSocket } from "node:tls"
 import { assert } from "@bjornpagen/testing/assert"
 import {
-	type Aimed,
-	aimed,
 	array,
 	constant,
 	element,
 	type Gen,
 	int,
 	map,
-	oneOf
+	oneOf,
+	steeredAt,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Clock, Duration, Effect, Exit, Result, type Scope } from "effect"
 import type { PgSocket } from "#adapter/types/driver.ts"
@@ -216,55 +216,40 @@ const idled: ReadonlyArray<StepSketch> = [{ kind: "lease" }, { kind: "release", 
  * in an idle session's, and as a release hands its lease the permit a turn or three before; a refused startup and one
  * without a cancellation key.
  */
-export const sequenceSpace: Aimed<Sequence, PoolFeature> = aimed(sequenceGen, [
-	["cut mid-acquisition", earlyCutGen],
-	["leased a new session", sequenceFrom(stepsOf([{ kind: "lease" }]))],
-	["leased an idle session", sequenceFrom(stepsOf(Arr.append(idled, { kind: "lease" })))],
-	["released", sequenceFrom(stepsOf(idled))],
-	[
-		"lost a leased connection",
-		sequenceFrom(stepsOf([{ kind: "lease" }, { kind: "lose", pick: 0 }]))
-	],
-	["lost an idle connection", sequenceFrom(stepsOf(Arr.append(idled, { kind: "lose", pick: 0 })))],
-	["a released session kept open while idle", sequenceFrom(stepsOf([{ kind: "pause" }]))],
-	["no waiter", sequenceFrom(stepsOf([{ kind: "starve", leases: { kind: "one" } }]))],
-	[
-		"a waiter queued",
-		sequenceFrom(stepsOf([{ kind: "starve", leases: { kind: "one past the size" } }]))
-	],
-	[
-		"a waiter queued behind another waiter",
-		sequenceFrom((max) =>
-			map(int(2, max + 1), (by): ReadonlyArray<StepSketch> => [
-				{ kind: "starve", leases: { kind: "past the size", by } }
-			])
-		)
-	],
-	["abandoned while connecting", sequenceFrom(stepsOf([{ kind: "abandon" }]))],
-	[
-		"abandoned while pg handed over an idle session",
-		sequenceFrom(stepsOf(Arr.append(idled, { kind: "abandon" })))
-	],
-	[
-		"cut holding its session",
-		sequenceFrom(() => (source) => [
-			...idled,
-			{ kind: "cut", at: source.draw(int(12, 24)), ops: source.draw(opsGen) }
+export const sequenceSpace: Steered<Sequence, PoolFeature> = steeredAt(sequenceGen, {
+	"cut mid-acquisition": earlyCutGen,
+	"leased a new session": sequenceFrom(stepsOf([{ kind: "lease" }])),
+	"leased an idle session": sequenceFrom(stepsOf(Arr.append(idled, { kind: "lease" }))),
+	released: sequenceFrom(stepsOf(idled)),
+	"lost a leased connection": sequenceFrom(stepsOf([{ kind: "lease" }, { kind: "lose", pick: 0 }])),
+	"lost an idle connection": sequenceFrom(stepsOf(Arr.append(idled, { kind: "lose", pick: 0 }))),
+	"a released session kept open while idle": sequenceFrom(stepsOf([{ kind: "pause" }])),
+	"no waiter": sequenceFrom(stepsOf([{ kind: "starve", leases: { kind: "one" } }])),
+	"a waiter queued": sequenceFrom(
+		stepsOf([{ kind: "starve", leases: { kind: "one past the size" } }])
+	),
+	"a waiter queued behind another waiter": sequenceFrom((max) =>
+		map(int(2, max + 1), (by): ReadonlyArray<StepSketch> => [
+			{ kind: "starve", leases: { kind: "past the size", by } }
 		])
-	],
-	[
-		"cut as a release handed it the permit",
-		sequenceFrom(() => (source) => {
-			const freeAt = source.draw(turnGen)
-			return [{ kind: "race", at: freeAt + source.draw(leadGen), freeAt, ops: source.draw(opsGen) }]
-		})
-	],
-	["a refused connection", sequenceFrom(stepsOf([{ kind: "refuse", startup: "refused" }]))],
-	[
-		"a connection without a cancellation key",
-		sequenceFrom(stepsOf([{ kind: "refuse", startup: "no key" }]))
-	]
-])
+	),
+	"abandoned while connecting": sequenceFrom(stepsOf([{ kind: "abandon" }])),
+	"abandoned while pg handed over an idle session": sequenceFrom(
+		stepsOf(Arr.append(idled, { kind: "abandon" }))
+	),
+	"cut holding its session": sequenceFrom(() => (source) => [
+		...idled,
+		{ kind: "cut", at: source.draw(int(12, 24)), ops: source.draw(opsGen) }
+	]),
+	"cut as a release handed it the permit": sequenceFrom(() => (source) => {
+		const freeAt = source.draw(turnGen)
+		return [{ kind: "race", at: freeAt + source.draw(leadGen), freeAt, ops: source.draw(opsGen) }]
+	}),
+	"a refused connection": sequenceFrom(stepsOf([{ kind: "refuse", startup: "refused" }])),
+	"a connection without a cancellation key": sequenceFrom(
+		stepsOf([{ kind: "refuse", startup: "no key" }])
+	)
+})
 
 /** A backend message: its type byte, its length counting itself, and its body. */
 export const frame = (type: string, body: Uint8Array): Buffer => {

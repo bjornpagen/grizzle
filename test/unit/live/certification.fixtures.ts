@@ -110,21 +110,18 @@ const everyRead = constant<ReadonlyArray<SittingRead>>(sittingReads)
  * the sitting shape given every read, whose draft keeps reads over every relation its roles write, a borrowing role's
  * and one's that borrows none among them; and given none, which keeps no read.
  */
-export const caseGen = aimed<Case, Feature>(anyCaseGen, [
-	["the sitting shape", sittingWith(subset(sittingReads, { min: 0, max: sittingReads.length }))],
-	[
-		"the platform",
-		(source) => ({
-			fixture: { kind: "platform" },
-			sitting: source.draw(subset(sittingReads, { min: 0, max: sittingReads.length }))
-		})
-	],
-	["a role whose writes borrow a lock", sittingWith(everyRead)],
-	["a role whose writes borrow none", sittingWith(everyRead)],
-	["a live table a role writes", sittingWith(everyRead)],
-	["no read kept", sittingWith(constant([]))],
-	["a read kept", sittingWith(everyRead)]
-])
+export const caseGen = aimed<Case, Feature>(anyCaseGen, {
+	"the sitting shape": sittingWith(subset(sittingReads, { min: 0, max: sittingReads.length })),
+	"the platform": (source) => ({
+		fixture: { kind: "platform" },
+		sitting: source.draw(subset(sittingReads, { min: 0, max: sittingReads.length }))
+	}),
+	"a role whose writes borrow a lock": sittingWith(everyRead),
+	"a role whose writes borrow none": sittingWith(everyRead),
+	"a live table a role writes": sittingWith(everyRead),
+	"no read kept": sittingWith(constant([])),
+	"a read kept": sittingWith(everyRead)
+})
 
 export type Feature =
 	| "the sitting shape"

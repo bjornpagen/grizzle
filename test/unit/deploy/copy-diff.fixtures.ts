@@ -100,14 +100,6 @@ export type Change =
 	| { readonly kind: "add generated" | "remove generated" }
 	| { readonly kind: "retarget"; readonly copy: string; readonly target: string }
 
-const changeKinds = [
-	"remove copy",
-	"add copy",
-	"add generated",
-	"remove generated",
-	"retarget"
-] as const satisfies ReadonlyArray<Change["kind"]>
-
 /** A case: a version and the one change the next version makes of it. */
 export interface CopyCase {
 	readonly before: Version
@@ -523,18 +515,6 @@ export type CopyFeature =
 	| "folded"
 	| "selected"
 
-/** The situations the property must reach: every shape, placement and change, two carriers, chains, folds, selections. */
-export const copySituations: Arr.NonEmptyReadonlyArray<CopyFeature> = [
-	...shapes,
-	...placements,
-	...changeKinds,
-	"two carriers",
-	"a copy of a copy",
-	"a retarget another copy reads",
-	"folded",
-	"selected"
-]
-
 /** The space that reaches `feature` on every draw (notesOf): a chain down a tree for a copy read, else copyCaseAt. */
 const copyAt = (feature: CopyFeature): Gen<CopyCase> => {
 	switch (feature) {
@@ -564,10 +544,23 @@ const copyAt = (feature: CopyFeature): Gen<CopyCase> => {
 }
 
 /** The space of cases, aimed at each situation (copyAt). */
-export const copyCases = aimed(
-	copyCaseGen,
-	Arr.map(copySituations, (feature) => [feature, copyAt(feature)] as const)
-)
+export const copyCases = aimed(copyCaseGen, {
+	counted: copyAt("counted"),
+	ordered: copyAt("ordered"),
+	tree: copyAt("tree"),
+	"at the root": copyAt("at the root"),
+	"at a level": copyAt("at a level"),
+	"remove copy": copyAt("remove copy"),
+	"add copy": copyAt("add copy"),
+	"add generated": copyAt("add generated"),
+	"remove generated": copyAt("remove generated"),
+	retarget: copyAt("retarget"),
+	"two carriers": copyAt("two carriers"),
+	"a copy of a copy": copyAt("a copy of a copy"),
+	"a retarget another copy reads": copyAt("a retarget another copy reads"),
+	folded: copyAt("folded"),
+	selected: copyAt("selected")
+})
 
 export const notesOf = (c: CopyCase): ReadonlyArray<CopyFeature> => [
 	c.before.shape,

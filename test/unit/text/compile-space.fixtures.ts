@@ -11,8 +11,6 @@ import { buildNfa } from "@bjornpagen/grizzle-text/regex/nfa"
 import { parsePattern } from "@bjornpagen/grizzle-text/regex/parse"
 import { defined } from "@bjornpagen/testing/assert"
 import {
-	type Aimed,
-	aimed,
 	array,
 	element,
 	type Gen,
@@ -20,7 +18,9 @@ import {
 	map,
 	oneOf,
 	string,
-	subset
+	subset,
+	steeredAt,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order, String as Str } from "effect"
 import type { RegexSpaceMeasure } from "#compiler/core/errors.ts"
@@ -322,9 +322,9 @@ const anchorsAtLimitGen: Gen<Shape> = (s) => ({
 })
 
 /** The drawn shapes, aimed at a pattern at the anchors limit. */
-export const shapeSpace: Aimed<Shape, Verdict> = aimed(shapeGen, [
-	["anchors at the limit", anchorsAtLimitGen]
-])
+export const shapeSpace: Steered<Shape, Verdict> = steeredAt(shapeGen, {
+	"anchors at the limit": anchorsAtLimitGen
+})
 
 /**
  * The strict URI-reference grammar of RFC 3986 Appendix A, each rule spelled as the pattern of its ABNF and composed

@@ -1,6 +1,6 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { defined, nonEmpty } from "@bjornpagen/testing/assert"
-import { aimed, constant, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
+import { constant, element, type Gen, int, steeredAt, weighted } from "@bjornpagen/testing/gen"
 import type { Source } from "@bjornpagen/testing/source"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
 import { catchCompileError } from "#compiler/core/canonical.ts"
@@ -1470,10 +1470,43 @@ type AttachRequired = (typeof attachRequired)[number]
  * its attachment (attachAim), so the steered phase reaches every situation the floor left in at most as many cases as
  * there are situations.
  */
-export const attachAimed = aimed(
-	attachCases,
-	Arr.map(attachRequired, (note) => [note, () => caseOf(attachAim(note))] as const)
-)
+export const attachAimed = steeredAt(attachCases, {
+	"refused: an Option needs a child the evidence proves at most one per parent": () =>
+		caseOf(
+			attachAim("refused: an Option needs a child the evidence proves at most one per parent")
+		),
+	"refused: the one child needs a child the evidence proves exactly one per parent": () =>
+		caseOf(
+			attachAim("refused: the one child needs a child the evidence proves exactly one per parent")
+		),
+	"refused: a new field name for the attachment": () =>
+		caseOf(attachAim("refused: a new field name for the attachment")),
+	"refused: an attached heterogeneous union; one attachment statement delivers one heading": () =>
+		caseOf(
+			attachAim(
+				"refused: an attached heterogeneous union; one attachment statement delivers one heading"
+			)
+		),
+	"array admitted": () => caseOf(attachAim("array admitted")),
+	"option admitted": () => caseOf(attachAim("option admitted")),
+	"one admitted": () => caseOf(attachAim("one admitted")),
+	"one into an ordinary relation": () => caseOf(attachAim("one into an ordinary relation")),
+	"one into a closed relation": () => caseOf(attachAim("one into a closed relation")),
+	"one through a composite containment": () =>
+		caseOf(attachAim("one through a composite containment")),
+	"one by a reflexive count": () => caseOf(attachAim("one by a reflexive count")),
+	"a self-join parent": () => caseOf(attachAim("a self-join parent")),
+	"a child filter": () => caseOf(attachAim("a child filter")),
+	"an ordered child": () => caseOf(attachAim("an ordered child")),
+	"a child taken once": () => caseOf(attachAim("a child taken once")),
+	"a child of two rules": () => caseOf(attachAim("a child of two rules")),
+	"a derived parent": () => caseOf(attachAim("a derived parent")),
+	"a nested attachment admitted": () => caseOf(attachAim("a nested attachment admitted")),
+	"a nested attachment refused": () => caseOf(attachAim("a nested attachment refused")),
+	"a foreign child refused": () => caseOf(attachAim("a foreign child refused")),
+	"a closed relation's facts decide the delivery": () =>
+		caseOf(attachAim("a closed relation's facts decide the delivery"))
+})
 
 /**
  * Where a case's read-back delivery is one the engine does not prove in the transaction context: nowhere, since a read

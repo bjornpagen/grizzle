@@ -11,7 +11,6 @@ import { check, relation, schema } from "#compiler/public/schema.ts"
 import { migrated } from "#test/support/installed.ts"
 import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
-import type { Aim } from "#test/support/pg/migrate/support.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { upTo } from "#test/support/up-to.ts"
@@ -79,13 +78,10 @@ export const storedGen: Gen<Stored> = storedOf(anyB)
 
 /** The stored rows each required situation is aimed at while it is pending: the generator draws the one a case's turn
  * aims at (aimed) in place of its plain draw. */
-export const aims: ReadonlyArray<Aim<Stored, Feature>> = [
-	[
-		"a row the new expression takes past the first CHECK",
-		storedOf(int(firstBound + 1, secondBound))
-	],
-	["a row the new expression keeps within the first CHECK", storedOf(int(0, firstBound))]
-]
+export const aims = {
+	"a row the new expression takes past the first CHECK": storedOf(int(firstBound + 1, secondBound)),
+	"a row the new expression keeps within the first CHECK": storedOf(int(0, firstBound))
+}
 
 /** The installed identifiers of a schema's relations and fields. */
 const namesOf = (schemaName: string) => {

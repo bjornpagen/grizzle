@@ -1,6 +1,4 @@
 import {
-	type Aimed,
-	aimed,
 	array,
 	constant,
 	element,
@@ -9,7 +7,9 @@ import {
 	map,
 	oneOf,
 	uniqueArray,
-	weighted
+	weighted,
+	steeredAt,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { type Direction, directions } from "#compiler/core/order.ts"
@@ -434,7 +434,12 @@ const variantAims: { readonly [S in VariantSituation]: Gen<Sketch> } = {
  * The cases the property draws: sketchGen's, and while a situation is pending, a case aimed at it (variantAims), the
  * case built to reach it on every draw.
  */
-export const variantCases: Aimed<Sketch, OptimizedFeature> = aimed(
-	sketchGen,
-	Arr.map(variantSituations, (situation) => [situation, variantAims[situation]] as const)
-)
+export const variantCases: Steered<Sketch, OptimizedFeature> = steeredAt(sketchGen, {
+	"R20.lateral": variantAims["R20.lateral"],
+	nonempty: variantAims["nonempty"],
+	"pipelined attachment": variantAims["pipelined attachment"],
+	"fused attachment": variantAims["fused attachment"],
+	"approximateNearest.indexed": variantAims["approximateNearest.indexed"],
+	"approximateNearest.deduplicated": variantAims["approximateNearest.deduplicated"],
+	"R17.placement": variantAims["R17.placement"]
+})

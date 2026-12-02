@@ -712,23 +712,6 @@ const servingEvery =
 		]
 	}
 
-/** The situations the login property must reach. */
-export const loginSituations = [
-	"a shape shared",
-	"a file without its table refused",
-	"a table cut short refused",
-	"a read",
-	"a paged read",
-	"an attachment",
-	"a change",
-	"a roster with a hole",
-	"an unordered roster served",
-	"a dropped member that does not read back",
-	"a file a host reads that loads",
-	"a stale program named",
-	"a list holding a Map"
-] as const satisfies ReadonlyArray<Feature>
-
 /**
  * Login cases: drawn ones; and where a witness's turn aims at a pending situation, a login serving every member over a
  * case whose reads are delivered in order, attaching what they can (orderedCaseSketchGen), under a law level with a
@@ -736,11 +719,29 @@ export const loginSituations = [
  */
 export const loginSpace: Aimed<LoginCase, Feature> = aimed(
 	loginCasesOf(caseSketchGen, lawLevelGen, loginGen),
-	Arr.map(
-		loginSituations,
-		(situation) =>
-			[situation, loginCasesOf(orderedCaseSketchGen, holedLevel, servingEvery)] as const
-	)
+	{
+		"a shape shared": loginCasesOf(orderedCaseSketchGen, holedLevel, servingEvery),
+		"a file without its table refused": loginCasesOf(
+			orderedCaseSketchGen,
+			holedLevel,
+			servingEvery
+		),
+		"a table cut short refused": loginCasesOf(orderedCaseSketchGen, holedLevel, servingEvery),
+		"a read": loginCasesOf(orderedCaseSketchGen, holedLevel, servingEvery),
+		"a paged read": loginCasesOf(orderedCaseSketchGen, holedLevel, servingEvery),
+		"an attachment": loginCasesOf(orderedCaseSketchGen, holedLevel, servingEvery),
+		"a change": loginCasesOf(orderedCaseSketchGen, holedLevel, servingEvery),
+		"a roster with a hole": loginCasesOf(orderedCaseSketchGen, holedLevel, servingEvery),
+		"an unordered roster served": loginCasesOf(orderedCaseSketchGen, holedLevel, servingEvery),
+		"a dropped member that does not read back": loginCasesOf(
+			orderedCaseSketchGen,
+			holedLevel,
+			servingEvery
+		),
+		"a file a host reads that loads": loginCasesOf(orderedCaseSketchGen, holedLevel, servingEvery),
+		"a stale program named": loginCasesOf(orderedCaseSketchGen, holedLevel, servingEvery),
+		"a list holding a Map": loginCasesOf(orderedCaseSketchGen, holedLevel, servingEvery)
+	}
 )
 
 /**
@@ -827,11 +828,37 @@ const plantedSchemas: Gen<SchemaSketch> = map(schemaSketchGen, (sketch) => ({
 /** ChangeSet cases: drawn ones; and where a witness's turn aims at a pending situation, the planted arm reaching it. */
 export const changeSpace: Aimed<ChangeCase, ChangeFeature> = aimed(
 	changeCasesOf(schemaSketchGen, Option.none()),
-	Arr.map(
-		changeSituations,
-		(situation) =>
-			[situation, changeCasesOf(plantedSchemas, Option.some(changeArmOf[situation]))] as const
-	)
+	{
+		"a shape shared": changeCasesOf(plantedSchemas, Option.some(changeArmOf["a shape shared"])),
+		"a file without its table refused": changeCasesOf(
+			plantedSchemas,
+			Option.some(changeArmOf["a file without its table refused"])
+		),
+		"a table cut short refused": changeCasesOf(
+			plantedSchemas,
+			Option.some(changeArmOf["a table cut short refused"])
+		),
+		"a served write": changeCasesOf(plantedSchemas, Option.some(changeArmOf["a served write"])),
+		"an array member": changeCasesOf(plantedSchemas, Option.some(changeArmOf["an array member"])),
+		"a query member": changeCasesOf(plantedSchemas, Option.some(changeArmOf["a query member"])),
+		"a read-back": changeCasesOf(plantedSchemas, Option.some(changeArmOf["a read-back"])),
+		"more than one stratum": changeCasesOf(
+			plantedSchemas,
+			Option.some(changeArmOf["more than one stratum"])
+		),
+		"a dropped member that does not read back": changeCasesOf(
+			plantedSchemas,
+			Option.some(changeArmOf["a dropped member that does not read back"])
+		),
+		"a file a host reads that loads": changeCasesOf(
+			plantedSchemas,
+			Option.some(changeArmOf["a file a host reads that loads"])
+		),
+		"a stale program named": changeCasesOf(
+			plantedSchemas,
+			Option.some(changeArmOf["a stale program named"])
+		)
+	}
 )
 
 /** A drawn vector's components, the place the caller writes after the bind and what, the member dropped, the account. */
@@ -888,17 +915,6 @@ const otherLater =
 		return Object.is(Math.fround(later), Math.fround(bound === 0 ? 0 : bound)) ? later + 1 : later
 	}
 
-/** The situations the bound vector property must reach. */
-export const boundSituations = [
-	"a vector served bit for bit",
-	"a vector component of -0",
-	"a vector written after it was bound",
-	"a vector that is not finite refused",
-	"a vector not finite when bound and finite after",
-	"a dropped member that does not read back",
-	"a file a host reads that loads"
-] as const satisfies ReadonlyArray<BoundFeature>
-
 /**
  * The bound cases that reach each situation on every draw: finite components (served bit for bit, a member dropped, a
  * host's read), one of them -0, one rewritten after the bind to another value, one that is not finite, and that one
@@ -930,5 +946,15 @@ export const boundSpace: Aimed<BoundCase, BoundFeature> = aimed(
 		source.draw(int(0, 1_000_000)),
 		source.draw(uuid(4))
 	],
-	Arr.map(boundSituations, (situation) => [situation, boundAt(situation)] as const)
+	{
+		"a vector served bit for bit": boundAt("a vector served bit for bit"),
+		"a vector component of -0": boundAt("a vector component of -0"),
+		"a vector written after it was bound": boundAt("a vector written after it was bound"),
+		"a vector that is not finite refused": boundAt("a vector that is not finite refused"),
+		"a vector not finite when bound and finite after": boundAt(
+			"a vector not finite when bound and finite after"
+		),
+		"a dropped member that does not read back": boundAt("a dropped member that does not read back"),
+		"a file a host reads that loads": boundAt("a file a host reads that loads")
+	}
 )

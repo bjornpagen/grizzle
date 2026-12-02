@@ -16,7 +16,6 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
-import type { Reached } from "@bjornpagen/testing/features"
 import { assertThat, elementsAre, fieldsAre } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Formatter, Result } from "effect"
@@ -37,14 +36,6 @@ import { loadMigrated } from "#test/support/install-migrate.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
-const features = [
-	"an open session graded",
-	"a closed session left unwritten",
-	"no such session",
-	"an open session of no line",
-	"values of several lines"
-] as const satisfies ReadonlyArray<Reached<GradingFeature>>
-
 /**
  * One stratum's writes from one call of a declared function, guarded by a derived relation, call it once and write the
  * guarded rows alone.
@@ -52,21 +43,12 @@ const features = [
  * Its budget:
  *
  * @limitKind derived
- * @owner test/pg/served/call-writes.test.ts, this property's search
- * @unit cases: the rotating stream's runs, and the steered phase's most
- * @scope one search of this property in one run, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 16, the rotating stream's exploration as it stood, which no claim reads; steered, one case per
- *   situation: each steered case reaches the situation its turn aims at by construction (call-writes.fixtures.ts
- *   gradingCases, an aim for every situation), and the runner's turns aim a window's cases at distinct pending
- *   situations (the toolchain's features.ts Turns), so none is pending after as many steered cases as there are
- *   situations. The kill's witness is every case's, whose plan the check reads first: without the copy of graded each
- *   member's statement calls grade
+ * @derivation runs 16, the rotating stream's exploration as it stood, which no claim reads
  */
 export const writesFromACallGuardedByADerivedRelationCallItOnceAndWriteTheGuardedRows =
 	property.explore(gradingCases, {
 		needs: Substrate.oneOf({ grading: gradingTemplate }, Substrate.fresh),
-		situations: features,
-		budget: { floor: 4, steered: features.length },
+		budget: { floor: 4 },
 		check: (templates, notes: Case<GradingFeature>) => (c) =>
 			Effect.scoped(
 				Effect.gen(function* () {

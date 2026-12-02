@@ -363,37 +363,31 @@ const endingIn = (width: Width): Gen<KeyCase> => map(caseGen, (c) => ({ ...c, la
  * companions of its key's order; the tight layout (tightFieldsGen); a closed id beside it; each width of the last code
  * point; and each kind of field a companion is handed as, over a type that has it.
  */
-export const caseSpace: Aimed<KeyCase, BytesFeature> = aimed(caseGen, [
-	["text first", textAt(() => 0)],
-	["text last", textAt((companions) => companions)],
-	[
-		"text between",
-		(source) => {
-			const c = source.draw(twoCompanions)
-			const others = Arr.filter(c.order, (p) => p !== c.companions.length)
-			return { ...c, order: [...Arr.take(others, 1), c.companions.length, ...Arr.drop(others, 1)] }
+export const caseSpace: Aimed<KeyCase, BytesFeature> = aimed(caseGen, {
+	"text first": textAt(() => 0),
+	"text last": textAt((companions) => companions),
+	"text between": (source) => {
+		const c = source.draw(twoCompanions)
+		const others = Arr.filter(c.order, (p) => p !== c.companions.length)
+		return { ...c, order: [...Arr.take(others, 1), c.companions.length, ...Arr.drop(others, 1)] }
+	},
+	"tight budget": caseOver(tightFieldsGen),
+	"a closed id beside it": caseOver((source) => {
+		const { companions, textLast } = source.draw(freeFieldsGen)
+		return {
+			companions: [source.draw(companionOf("closedId")), ...Arr.drop(companions, 1)],
+			textLast
 		}
-	],
-	["tight budget", caseOver(tightFieldsGen)],
-	[
-		"a closed id beside it",
-		caseOver((source) => {
-			const { companions, textLast } = source.draw(freeFieldsGen)
-			return {
-				companions: [source.draw(companionOf("closedId")), ...Arr.drop(companions, 1)],
-				textLast
-			}
-		})
-	],
-	["last code point of 1 bytes", endingIn(1)],
-	["last code point of 2 bytes", endingIn(2)],
-	["last code point of 3 bytes", endingIn(3)],
-	["last code point of 4 bytes", endingIn(4)],
-	["accumulated companion", caseOver(withCompanion("integer", "accumulated"))],
-	["generated companion", caseOver(withCompanion("uuid", "generated"))],
-	["drawn companion", caseOver(withCompanion("natural", "drawn"))],
-	["slot companion", caseOver(withCompanion("closedId", "slot"))]
-])
+	}),
+	"last code point of 1 bytes": endingIn(1),
+	"last code point of 2 bytes": endingIn(2),
+	"last code point of 3 bytes": endingIn(3),
+	"last code point of 4 bytes": endingIn(4),
+	"accumulated companion": caseOver(withCompanion("integer", "accumulated")),
+	"generated companion": caseOver(withCompanion("uuid", "generated")),
+	"drawn companion": caseOver(withCompanion("natural", "drawn")),
+	"slot companion": caseOver(withCompanion("closedId", "slot"))
+})
 
 /** Where the text stands in the key: its place among the key's fields, `companions.length` its own position. */
 export const textPosition = (c: KeyCase): number =>

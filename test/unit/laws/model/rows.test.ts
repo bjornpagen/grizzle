@@ -17,7 +17,6 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record as Rec } from "effect"
 import { heapTupleMaxBytes } from "#compiler/laws/model/model.ts"
@@ -28,12 +27,10 @@ import { compiledModel, modelOf } from "#test/support/unit/laws/model/natives.ts
 import { upTo } from "#test/support/up-to.ts"
 import {
 	type BoundFeature,
-	boundFeatures,
 	boundSpace,
 	type Column,
 	columnsSpace,
 	type Feature,
-	features,
 	int8,
 	specified,
 	uuidKind
@@ -43,20 +40,13 @@ import {
  * A relation's rows fit one heap tuple a row is refused exactly when it takes more than the limit, at the boundary.
  *
  * @limitKind derived
- * @owner test/unit/laws/model/rows.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 75, a quarter of 300, its suite's before it was a property (test/unit/laws/model/rows.test.ts at
- *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
- *   construction (rows.fixtures.ts columnsSpace: a NULL-able bigint, a text, a bigint beside a smallint, or no column,
- *   first), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts
- *   Turns), so no situation is pending after as many steered cases as there are situations
+ *   4ca3036a)
  */
 export const aRelationsRowsFitOneHeapTupleARowIsRefusedExactlyWhenItTakesMoreThanTheLimitAtTheBoundary =
 	property.explore(columnsSpace, {
 		needs: {},
-		budget: { floor: 75, steered: features.length },
-		situations: features satisfies ReadonlyArray<Reached<Feature>>,
+		budget: { floor: 75 },
 		check: (_, c: Case<Feature>) => (columns) =>
 			Effect.sync(() => {
 				if (Arr.some(columns, (x) => x.nullable)) {
@@ -97,20 +87,13 @@ export const aRelationsRowsFitOneHeapTupleARowIsRefusedExactlyWhenItTakesMoreTha
  * one a bigint past it.
  *
  * @limitKind derived
- * @owner test/unit/laws/model/rows.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 10, a quarter of 40, its suite's before it was a property (test/unit/laws/model/rows.test.ts at
- *   4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
- *   construction (rows.fixtures.ts boundSpace: the offset aimed at, or a text, or a bigint beside a smallint, first
- *   among the fields), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
- *   features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ *   4ca3036a)
  */
 export const aRelationsRowsFitOneHeapTupleTheLawModelAdmitsARelationWhoseRowReachesMaxHeapTupleSizeAndRefusesOneABigintPastIt =
 	property.explore(boundSpace, {
 		needs: {},
-		budget: { floor: 10, steered: boundFeatures.length },
-		situations: boundFeatures satisfies ReadonlyArray<Reached<BoundFeature>>,
+		budget: { floor: 10 },
 		check:
 			(_, c: Case<BoundFeature>) =>
 			([prefix, offset]) =>

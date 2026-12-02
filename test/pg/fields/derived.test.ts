@@ -56,7 +56,7 @@
 import { defined } from "@bjornpagen/testing/assert"
 import { runProgram } from "@bjornpagen/testing/commands"
 import type { Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAtList } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
@@ -96,7 +96,7 @@ import {
 
 /** Generated fields on PostgreSQL 19 every generated column holds what the host evaluator computes from its row, PostgreSQL refuses a writer's value for one and an absent key, and a changed expression migrates in place. */
 export const generatedFieldsOnPostgreSQL19EveryGeneratedColumnHoldsWhatTheHostEvaluatorComputesFromItsRowPostgreSQLRefusesAWritersValueForOneAndAnAbsentKeyAndAChangedExpressionMigratesInPlace =
-	property.explore(aimed(runGen, runAims), {
+	property.explore(steeredAtList(runGen, runAims), {
 		needs: { substrate2: Substrate.fresh(baseSubstrate) },
 		situations: [
 			"a roster with a hole",

@@ -28,7 +28,7 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Redacted } from "effect"
 import { readSnapshot } from "#adapter/boundary/snapshot.ts"
@@ -63,7 +63,7 @@ import {
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /** Grizzle generate, check and migrate over drawn configurations every declared schema keeps its own directory, snapshot and ledger, is admitted and round-trips, by every executor and connection. */
-export const configurations = property.explore(aimed(configGen, refusalAims), {
+export const configurations = property.explore(steeredAt(configGen, refusalAims), {
 	needs: { caseSubstrate: Substrate.fresh(baseSubstrate) },
 	situations: [
 		"run by the bin",

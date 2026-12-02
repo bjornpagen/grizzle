@@ -76,7 +76,6 @@ import {
 	type Bound,
 	type CounterCarrier,
 	type CountdownFeature,
-	countdownSituations,
 	covered,
 	declared,
 	delivered,
@@ -945,20 +944,13 @@ export const unboundedComputedStateThroughACorrelatedImportRefusesACounterLaunde
  * refuses the step over a seed that may be bigint's least value.
  *
  * @limitKind derived
- * @owner test/unit/recursion/refusals.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 16, a quarter of 64, what its suite stated before it became a property
- *   (test/unit/recursion/refusals.test.ts:1419 at 8cad5bce); steered, one case per situation: each steered case reaches
- *   the situation its turn aims at by construction (refusals.fixtures.ts seedSpace, a seed of the literal or the
- *   parameter the situation names), and the runner's turns aim a window's cases at distinct pending situations (the
- *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ *   (test/unit/recursion/refusals.test.ts:1419 at 8cad5bce)
  */
 export const theSeenStateEstimateCountsACountdownsStatesFromItsSeedToItsBoundAndAdmitsEveryEstimateAndRefusesTheStepOverASeedThatMayBeBigintsLeastValue =
 	property.explore(seedSpace, {
 		needs: {},
-		budget: { floor: 16, steered: countdownSituations.length },
-		situations: countdownSituations satisfies ReadonlyArray<Reached<CountdownFeature>>,
+		budget: { floor: 16 },
 		check: (_, c: Case<CountdownFeature>) => (seeded) =>
 			Effect.sync(() => {
 				const desc = recursive(

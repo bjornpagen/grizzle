@@ -8,14 +8,14 @@
 import type * as Engine from "@bjornpagen/grizzle-text/base/result"
 import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import {
-	aimed,
 	boolean,
 	element,
 	type Gen,
 	int,
 	map,
 	subset,
-	weighted
+	weighted,
+	steeredAt
 } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import {
@@ -348,50 +348,40 @@ const withoutDabs = (k: PreviewCase): PreviewCase => {
 	return first === undefined ? k : { ...k, swatches: [{ ...first, dabs: [] }, ...rest] }
 }
 
+/** The cases drawn unsteered: mostly faultless, now and then a fault. */
+export const drawnCaseGen = caseOf(
+	weighted([
+		[12, element(["none"] as const)],
+		[
+			1,
+			element(["dropped handle", "key conflict", "dark tone", "orphan dab", "long label"] as const)
+		]
+	])
+)
+
 /**
  * The cases: mostly faultless, now and then a fault, and each refusal aimed at by a case constructed to reach it, the
  * dark tone with dabs and without.
  */
-export const caseGen = aimed(
-	caseOf(
-		weighted([
-			[12, element(["none"] as const)],
-			[
-				1,
-				element([
-					"dropped handle",
-					"key conflict",
-					"dark tone",
-					"orphan dab",
-					"long label"
-				] as const)
-			]
-		])
+export const caseGen = steeredAt(drawnCaseGen, {
+	"a handle the history dropped, refused as input": caseOf(element(["dropped handle"] as const)),
+	"two rows at one key, refused by the key": caseOf(element(["key conflict"] as const)),
+	"a generated NULL a fill reads, refused before any SQL": map(
+		caseOf(element(["dark tone"] as const)),
+		withDab
 	),
-	[
-		[
-			"a handle the history dropped, refused as input",
-			caseOf(element(["dropped handle"] as const))
-		],
-		["two rows at one key, refused by the key", caseOf(element(["key conflict"] as const))],
-		[
-			"a generated NULL a fill reads, refused before any SQL",
-			map(caseOf(element(["dark tone"] as const)), withDab)
-		],
-		[
-			"a generated NULL no fill reads, refused by PostgreSQL alone",
-			map(caseOf(element(["dark tone"] as const)), withoutDabs)
-		],
-		[
-			"a counted member whose owner the call does not insert, refused",
-			caseOf(element(["orphan dab"] as const))
-		],
-		[
-			"a drawn value past its target domain, refused by the domain's law",
-			map(caseOf(element(["long label"] as const)), withDab)
-		]
-	] as const
-)
+	"a generated NULL no fill reads, refused by PostgreSQL alone": map(
+		caseOf(element(["dark tone"] as const)),
+		withoutDabs
+	),
+	"a counted member whose owner the call does not insert, refused": caseOf(
+		element(["orphan dab"] as const)
+	),
+	"a drawn value past its target domain, refused by the domain's law": map(
+		caseOf(element(["long label"] as const)),
+		withDab
+	)
+})
 
 /** The uuid a palette row's number is written as, apart from the families' rows' (fill.ts uuidOfRow). */
 const paletteUuid = (n: number): string =>

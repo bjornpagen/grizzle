@@ -2,8 +2,6 @@
 
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import {
-	type Aimed,
-	aimed,
 	array,
 	boolean,
 	characterOf,
@@ -17,7 +15,9 @@ import {
 	recursive,
 	string,
 	uniqueArray,
-	weighted
+	weighted,
+	steeredAt,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import type { ScratchDir } from "@bjornpagen/testing/resources"
 import {
@@ -168,43 +168,34 @@ const carriedBy = (carriers: Gen<Carrier>): Gen<Delivery> => deliveryOf(jsonValu
  * Deliveries of any value by any carrier, aimed at each pending situation by a delivery built to reach it: a format by
  * its value's kind, the brace after whitespace, and each carrier.
  */
-export const deliveries: Aimed<Delivery, DeliveryFeature> = aimed(
+export const deliveries: Steered<Delivery, DeliveryFeature> = steeredAt(
 	deliveryOf(jsonValue, lead, carrier),
-	[
-		["a JSON document", deliveryOf(objectValue, lead, carrier)],
-		["a YAML document", deliveryOf(otherValue, lead, carrier)],
-		["leading whitespace before a brace", deliveryOf(objectValue, someLead, carrier)],
-		["a regular file", carriedBy(constant<Carrier>({ kind: "file" }))],
-		[
-			"a chain of symlinks",
-			carriedBy(map(int(1, 3), (hops): Carrier => ({ kind: "symlinks", hops })))
-		],
-		["a missing name", carriedBy(constant<Carrier>({ kind: "missing" }))],
-		["a directory", carriedBy(constant<Carrier>({ kind: "directory" }))],
-		["a FIFO", carriedBy(constant<Carrier>({ kind: "fifo" }))],
-		[
-			"a stream cut into chunks",
-			carriedBy(
-				map(array(int(0, 1000), { min: 1, max: 4 }), (cuts): Carrier => ({ kind: "stream", cuts }))
-			)
-		],
-		[
-			"a file grown past its stat",
-			deliveryOf(
-				objectValue,
-				lead,
-				map(int(1, 999), (share): Carrier => ({ kind: "grown", share }))
-			)
-		],
-		[
-			"a special file left unopened",
-			carriedBy(map(specialType, (type): Carrier => ({ kind: "special", type })))
-		],
-		[
-			"a file swapped between its stat and its open",
-			carriedBy(constant<Carrier>({ kind: "swapped" }))
-		]
-	]
+	{
+		"a JSON document": deliveryOf(objectValue, lead, carrier),
+		"a YAML document": deliveryOf(otherValue, lead, carrier),
+		"leading whitespace before a brace": deliveryOf(objectValue, someLead, carrier),
+		"a regular file": carriedBy(constant<Carrier>({ kind: "file" })),
+		"a chain of symlinks": carriedBy(
+			map(int(1, 3), (hops): Carrier => ({ kind: "symlinks", hops }))
+		),
+		"a missing name": carriedBy(constant<Carrier>({ kind: "missing" })),
+		"a directory": carriedBy(constant<Carrier>({ kind: "directory" })),
+		"a FIFO": carriedBy(constant<Carrier>({ kind: "fifo" })),
+		"a stream cut into chunks": carriedBy(
+			map(array(int(0, 1000), { min: 1, max: 4 }), (cuts): Carrier => ({ kind: "stream", cuts }))
+		),
+		"a file grown past its stat": deliveryOf(
+			objectValue,
+			lead,
+			map(int(1, 999), (share): Carrier => ({ kind: "grown", share }))
+		),
+		"a special file left unopened": carriedBy(
+			map(specialType, (type): Carrier => ({ kind: "special", type }))
+		),
+		"a file swapped between its stat and its open": carriedBy(
+			constant<Carrier>({ kind: "swapped" })
+		)
+	}
 )
 
 /**
@@ -548,23 +539,21 @@ const admission: Gen<boolean> = weighted([
 ])
 
 /** Members of any layout, size and admission, aimed at each pending situation by a member built to reach it. */
-export const members: Aimed<Member, MemberFeature> = aimed(
+export const members: Steered<Member, MemberFeature> = steeredAt(
 	memberOf(anyLayout, memberSize, admission),
-	[
-		["a regular member admitted", memberOf(constant("file"), memberSize, constant(true))],
-		["a member the check refuses", memberOf(constant("file"), memberSize, constant(false))],
-		["an empty member", memberOf(constant("file"), constant(0), admission)],
-		[
-			"a member past a megabyte",
-			memberOf(constant("file"), int(1024 * 1024, 1024 * 1024 + 64), admission)
-		],
-		[
-			"a symlink at the final component",
-			memberOf(constant("final symlink"), memberSize, admission)
-		],
-		["a directory member", memberOf(constant("directory"), memberSize, admission)],
-		["a FIFO member", memberOf(constant("fifo"), memberSize, admission)]
-	]
+	{
+		"a regular member admitted": memberOf(constant("file"), memberSize, constant(true)),
+		"a member the check refuses": memberOf(constant("file"), memberSize, constant(false)),
+		"an empty member": memberOf(constant("file"), constant(0), admission),
+		"a member past a megabyte": memberOf(
+			constant("file"),
+			int(1024 * 1024, 1024 * 1024 + 64),
+			admission
+		),
+		"a symlink at the final component": memberOf(constant("final symlink"), memberSize, admission),
+		"a directory member": memberOf(constant("directory"), memberSize, admission),
+		"a FIFO member": memberOf(constant("fifo"), memberSize, admission)
+	}
 )
 
 /** What reading a member gives: its bytes and the handle the check saw, or the code it was refused with. */
@@ -717,10 +706,10 @@ const askedWith =
 	})
 
 /** Refusals of any code and pointer, with a place or without, aimed at each while it is pending. */
-export const askedRefusals: Aimed<Asked, AskedFeature> = aimed(askedWith(option(placeOf)), [
-	["a placed refusal", askedWith(map(placeOf, Option.some))],
-	["a refusal without a place", askedWith(constant(Option.none()))]
-])
+export const askedRefusals: Steered<Asked, AskedFeature> = steeredAt(askedWith(option(placeOf)), {
+	"a placed refusal": askedWith(map(placeOf, Option.some)),
+	"a refusal without a place": askedWith(constant(Option.none()))
+})
 
 export type AskedFeature = "a placed refusal" | "a refusal without a place"
 

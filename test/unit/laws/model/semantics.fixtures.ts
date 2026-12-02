@@ -11,7 +11,6 @@ import {
 	oneOf
 } from "@bjornpagen/testing/gen"
 import { bigint } from "@bjornpagen/testing/values"
-import { Array as Arr } from "effect"
 
 /** A closed relation over a roster: none, or one value of a bigint payload per handle that has a row. */
 type Payload =
@@ -65,5 +64,9 @@ const aimOf = (feature: SemanticsFeature): Gen<ReadonlyArray<RosterSketch>> => {
  */
 export const rostersSpace: Aimed<ReadonlyArray<RosterSketch>, SemanticsFeature> = aimed(
 	array(rosterGen, { min: 0, max: 3 }),
-	Arr.map(semanticsSituations, (feature) => [feature, aimOf(feature)] as const)
+	{
+		"no relation": aimOf("no relation"),
+		"a roster alone": aimOf("a roster alone"),
+		"a closed relation": aimOf("a closed relation")
+	}
 )

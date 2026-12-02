@@ -218,42 +218,42 @@ const minute = 60_000n
  * least and greatest instants; Kathmandu's +5:45 in 2000; one of metis's instants; and Los Angeles an hour past the
  * epoch, seven hours before its local one.
  */
-export const caseGen = aimed(drawnCaseGen, [
-	[
-		"an instant short of a transition into daylight time",
-		beside("America/Chicago", { kind: "at", ms: chicagoGap - minute })
-	],
-	[
-		"an instant past a transition into daylight time",
-		beside("America/Chicago", { kind: "at", ms: chicagoGap + minute })
-	],
-	[
-		"an instant short of a transition out of daylight time",
-		beside("America/Chicago", { kind: "at", ms: chicagoOverlap - minute })
-	],
-	[
-		"an instant past a transition out of daylight time",
-		beside("America/Chicago", { kind: "at", ms: chicagoOverlap + minute })
-	],
-	["an instant before 1970", beside("Etc/UTC", { kind: "at", ms: -3_031_000_000_123n })],
-	[
-		"an instant of the first Gregorian cycle of the range",
-		beside("Etc/UTC", { kind: "at", ms: clockReadingRange.millis.low })
-	],
-	[
-		"an instant of the last Gregorian cycle of the range",
-		beside("Etc/UTC", { kind: "at", ms: clockReadingRange.millis.high })
-	],
-	[
-		"a zone of an offset not of whole hours",
-		beside("Asia/Kathmandu", { kind: "at", ms: 946_684_800_000n })
-	],
-	["one of metis's instants", beside("America/Chicago", { kind: "metis", ms: chicagoGap })],
-	[
-		"a wall clock before the local epoch within a day of it",
-		beside("America/Los_Angeles", { kind: "at", ms: 3_600_000n })
-	]
-])
+export const caseGen = aimed(drawnCaseGen, {
+	"an instant short of a transition into daylight time": beside("America/Chicago", {
+		kind: "at",
+		ms: chicagoGap - minute
+	}),
+	"an instant past a transition into daylight time": beside("America/Chicago", {
+		kind: "at",
+		ms: chicagoGap + minute
+	}),
+	"an instant short of a transition out of daylight time": beside("America/Chicago", {
+		kind: "at",
+		ms: chicagoOverlap - minute
+	}),
+	"an instant past a transition out of daylight time": beside("America/Chicago", {
+		kind: "at",
+		ms: chicagoOverlap + minute
+	}),
+	"an instant before 1970": beside("Etc/UTC", { kind: "at", ms: -3_031_000_000_123n }),
+	"an instant of the first Gregorian cycle of the range": beside("Etc/UTC", {
+		kind: "at",
+		ms: clockReadingRange.millis.low
+	}),
+	"an instant of the last Gregorian cycle of the range": beside("Etc/UTC", {
+		kind: "at",
+		ms: clockReadingRange.millis.high
+	}),
+	"a zone of an offset not of whole hours": beside("Asia/Kathmandu", {
+		kind: "at",
+		ms: 946_684_800_000n
+	}),
+	"one of metis's instants": beside("America/Chicago", { kind: "metis", ms: chicagoGap }),
+	"a wall clock before the local epoch within a day of it": beside("America/Los_Angeles", {
+		kind: "at",
+		ms: 3_600_000n
+	})
+})
 
 /** An instant clamped into timestamptz's range in milliseconds, every instant Time.wall is defined on. */
 const clamped = (ms: bigint): bigint =>
@@ -445,15 +445,15 @@ const firstProbe =
  * The batches, aimed: a turn aimed at a situation is a drawn batch whose first probe reaches it: a date of 1967, one of
  * 1972, 2000-02-29, and an integer a day before grizzle's first date.
  */
-export const dayCaseGen = aimed(drawnDays, [
-	["a date before 1970", firstProbe((p) => ({ ...p, day: -1000 }))],
-	["a date of 1970 or after", firstProbe((p) => ({ ...p, day: 1000 }))],
-	["a leap day", firstProbe((p) => ({ ...p, day: Number(daysFromCivil(2000n, 2n, 29n)) }))],
-	[
-		"an integer epoch day of no date grizzle holds",
-		firstProbe((p) => ({ ...p, n: Number(firstDay) - 1 }))
-	]
-])
+export const dayCaseGen = aimed(drawnDays, {
+	"a date before 1970": firstProbe((p) => ({ ...p, day: -1000 })),
+	"a date of 1970 or after": firstProbe((p) => ({ ...p, day: 1000 })),
+	"a leap day": firstProbe((p) => ({ ...p, day: Number(daysFromCivil(2000n, 2n, 29n)) })),
+	"an integer epoch day of no date grizzle holds": firstProbe((p) => ({
+		...p,
+		n: Number(firstDay) - 1
+	}))
+})
 
 /**
  * Days: a date and an integer, and three fields PostgreSQL generates of them: the date's epoch day, the date of that

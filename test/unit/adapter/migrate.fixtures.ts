@@ -4,7 +4,6 @@ import { indices } from "@bjornpagen/grizzle-text/base/array"
 import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { defined, nonEmpty } from "@bjornpagen/testing/assert"
 import {
-	aimed,
 	array,
 	boolean,
 	constant,
@@ -14,7 +13,8 @@ import {
 	map,
 	oneOf,
 	shuffled,
-	weighted
+	weighted,
+	steeredAt
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, pipe, String as Str } from "effect"
 import type { ParsedTarget } from "#adapter/migrate/input.ts"
@@ -573,23 +573,51 @@ export const inputSituations: Arr.NonEmptyReadonlyArray<InputFeature> = [
  * order reversed), no fault; every version, whose drafts hold the file outside a transaction, no fault; and one version
  * or more with a fault of each kind.
  */
-export const inputSpace = aimed<InputCase, InputFeature>(inputCaseGen, [
-	["the empty snapshot with no folders", inputCaseOf(constant(0), false, noFault)],
-	["folders handed over out of order", inputCaseOf(int(2, shopChain.length), true, noFault)],
-	["a file outside a transaction", inputCaseOf(constant(shopChain.length), false, noFault)],
-	...Arr.map(
-		inputFaultKinds,
-		(kind) =>
-			[
-				`refused ${kind}` as const,
-				inputCaseOf(
-					int(1, shopChain.length),
-					false,
-					() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff)))[kind])
-				)
-			] as const
+export const inputSpace = steeredAt<InputCase, InputFeature>(inputCaseGen, {
+	"the empty snapshot with no folders": inputCaseOf(constant(0), false, noFault),
+	"folders handed over out of order": inputCaseOf(int(2, shopChain.length), true, noFault),
+	"a file outside a transaction": inputCaseOf(constant(shopChain.length), false, noFault),
+	"refused folderName": inputCaseOf(
+		int(1, shopChain.length),
+		false,
+		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff)))["folderName"])
+	),
+	"refused repeatedFolder": inputCaseOf(
+		int(1, shopChain.length),
+		false,
+		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff)))["repeatedFolder"])
+	),
+	"refused malformedMeta": inputCaseOf(
+		int(1, shopChain.length),
+		false,
+		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff)))["malformedMeta"])
+	),
+	"refused foreignMeta": inputCaseOf(
+		int(1, shopChain.length),
+		false,
+		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff)))["foreignMeta"])
+	),
+	"refused repeatedFile": inputCaseOf(
+		int(1, shopChain.length),
+		false,
+		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff)))["repeatedFile"])
+	),
+	"refused metaAmongFiles": inputCaseOf(
+		int(1, shopChain.length),
+		false,
+		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff)))["metaAmongFiles"])
+	),
+	"refused fileNames": inputCaseOf(
+		int(1, shopChain.length),
+		false,
+		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff)))["fileNames"])
+	),
+	"refused transactionControl": inputCaseOf(
+		int(1, shopChain.length),
+		false,
+		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff)))["transactionControl"])
 	)
-])
+})
 
 /** A folder as the command line hands it over. */
 type FolderTexts = ReturnType<typeof source>
@@ -1027,131 +1055,119 @@ const transactionStops = shopStops(
  * first folder partial, a file it completed edited, the one recorded file there is to edit; a recorded file edited; a recorded folder of another target; a known snapshot short of the last; every folder left
  * unreviewed, its markers in; and the abandoned schema's first migration unreviewed, its losses undecided.
  */
-export const planCases = aimed<PlanCase, PlanFeature>(planCaseGen, [
-	["every folder run from the empty snapshot", shopCase(constant(0), noPartial, noEdit, lastKnown)],
-	[
-		"the applied folders skipped",
-		shopCase(int(1, shopChain.length - 1), noPartial, noEdit, lastKnown)
-	],
-	["a partial folder resumed", partialAt(anyShopStop, ownDraft, "kept", noExtra, noEdit)],
-	[
-		"a partial folder resumed under a redraft of another target",
-		partialAt(transactionStops, redraft(constant("another")), "kept", noExtra, noEdit)
-	],
-	[
-		"a partial folder resumed under a redraft of its target",
-		partialAt(transactionStops, redraft(constant("kept")), "kept", noExtra, noEdit)
-	],
-	[
-		"a partial folder resumed under a redraft past a database-wide statement",
-		redraftAt(
-			shopStops(
-				"a stop past a database-wide statement",
-				(completed, next) => next.transaction && holdsDatabaseWide(completed)
-			)
+export const planCases = steeredAt<PlanCase, PlanFeature>(planCaseGen, {
+	"every folder run from the empty snapshot": shopCase(constant(0), noPartial, noEdit, lastKnown),
+	"the applied folders skipped": shopCase(
+		int(1, shopChain.length - 1),
+		noPartial,
+		noEdit,
+		lastKnown
+	),
+	"a partial folder resumed": partialAt(anyShopStop, ownDraft, "kept", noExtra, noEdit),
+	"a partial folder resumed under a redraft of another target": partialAt(
+		transactionStops,
+		redraft(constant("another")),
+		"kept",
+		noExtra,
+		noEdit
+	),
+	"a partial folder resumed under a redraft of its target": partialAt(
+		transactionStops,
+		redraft(constant("kept")),
+		"kept",
+		noExtra,
+		noEdit
+	),
+	"a partial folder resumed under a redraft past a database-wide statement": redraftAt(
+		shopStops(
+			"a stop past a database-wide statement",
+			(completed, next) => next.transaction && holdsDatabaseWide(completed)
 		)
-	],
-	[
-		"a redraft of another source refused",
-		partialAt(
-			anyShopStop,
-			map(element(["kept", "another"] as const), (target): PartialDraft => ({
-				kind: "a redraft",
-				source: "another",
-				target
-			})),
-			"kept",
-			noExtra,
-			noEdit
-		)
-	],
-	[
-		"a redraft not recording a completed file refused",
-		partialAt(
-			shopStops("a stop past a completed file", (completed) => completed.length > 0),
-			redraft(element(["kept", "another"] as const)),
-			"kept",
-			map(int(0, 0xffff), Option.some),
-			noEdit
-		)
-	],
-	[
-		"a partial folder of another file count refused",
-		partialAt(anyShopStop, ownDraft, "one more", noExtra, noEdit)
-	],
-	[
-		"a redraft resuming at a no-transaction file refused",
-		redraftAt(shopStops("a stop at a no-transaction file", (_, next) => !next.transaction))
-	],
-	[
-		"a folder started after a resumed one",
-		partialAt(
-			nonEmpty(
-				Arr.filter(anyShopStop, (stop) => stop.complete < shopChain.length - 1),
-				"a stop before another folder"
-			),
-			ownDraft,
-			"kept",
-			noExtra,
-			noEdit
-		)
-	],
-	["nothing to run", shopCase(constant(shopChain.length), noPartial, noEdit, lastKnown)],
-	[
-		"refused AppliedEdited",
-		shopCase(
-			int(1, shopChain.length),
-			noPartial,
-			map(int(0, 0xffff), (pick): Edit => ({ kind: "a recorded file edited", pick })),
-			lastKnown
-		)
-	],
-	[
-		"a partial folder's completed file edited",
-		partialAt(
-			nonEmpty(
-				Arr.filter(anyShopStop, (stop) => stop.complete === 0 && stop.recorded > 0),
-				"a first folder stopped past a completed file"
-			),
-			ownDraft,
-			"kept",
-			noExtra,
-			map(int(0, 0xffff), (pick): Edit => ({ kind: "a recorded file edited", pick }))
-		)
-	],
-	[
-		"refused FolderRefused",
-		shopCase(
-			int(1, shopChain.length),
-			noPartial,
-			map(int(0, 0xffff), (pick): Edit => ({ kind: "a recorded folder of another target", pick })),
-			lastKnown
-		)
-	],
-	[
-		"refused SnapshotUnreached",
-		shopCase(constant(0), noPartial, noEdit, int(-1, shopChain.length - 2))
-	],
-	[
-		"refused MarkersUnresolved",
-		map(shopCase(constant(0), noPartial, noEdit, lastKnown), (c): PlanCase => ({
+	),
+	"a redraft of another source refused": partialAt(
+		anyShopStop,
+		map(element(["kept", "another"] as const), (target): PartialDraft => ({
+			kind: "a redraft",
+			source: "another",
+			target
+		})),
+		"kept",
+		noExtra,
+		noEdit
+	),
+	"a redraft not recording a completed file refused": partialAt(
+		shopStops("a stop past a completed file", (completed) => completed.length > 0),
+		redraft(element(["kept", "another"] as const)),
+		"kept",
+		map(int(0, 0xffff), Option.some),
+		noEdit
+	),
+	"a partial folder of another file count refused": partialAt(
+		anyShopStop,
+		ownDraft,
+		"one more",
+		noExtra,
+		noEdit
+	),
+	"a redraft resuming at a no-transaction file refused": redraftAt(
+		shopStops("a stop at a no-transaction file", (_, next) => !next.transaction)
+	),
+	"a folder started after a resumed one": partialAt(
+		nonEmpty(
+			Arr.filter(anyShopStop, (stop) => stop.complete < shopChain.length - 1),
+			"a stop before another folder"
+		),
+		ownDraft,
+		"kept",
+		noExtra,
+		noEdit
+	),
+	"nothing to run": shopCase(constant(shopChain.length), noPartial, noEdit, lastKnown),
+	"refused AppliedEdited": shopCase(
+		int(1, shopChain.length),
+		noPartial,
+		map(int(0, 0xffff), (pick): Edit => ({ kind: "a recorded file edited", pick })),
+		lastKnown
+	),
+	"a partial folder's completed file edited": partialAt(
+		nonEmpty(
+			Arr.filter(anyShopStop, (stop) => stop.complete === 0 && stop.recorded > 0),
+			"a first folder stopped past a completed file"
+		),
+		ownDraft,
+		"kept",
+		noExtra,
+		map(int(0, 0xffff), (pick): Edit => ({ kind: "a recorded file edited", pick }))
+	),
+	"refused FolderRefused": shopCase(
+		int(1, shopChain.length),
+		noPartial,
+		map(int(0, 0xffff), (pick): Edit => ({ kind: "a recorded folder of another target", pick })),
+		lastKnown
+	),
+	"refused SnapshotUnreached": shopCase(
+		constant(0),
+		noPartial,
+		noEdit,
+		int(-1, shopChain.length - 2)
+	),
+	"refused MarkersUnresolved": map(
+		shopCase(constant(0), noPartial, noEdit, lastKnown),
+		(c): PlanCase => ({
 			...c,
 			reviewed: upTo(shopChain.length, () => false)
-		}))
-	],
-	[
-		"refused LossesUndecided",
-		constant<PlanCase>({
-			chain: "a first migration beside an abandoned schema",
-			held: [true],
-			reviewed: [false],
-			known: 0,
-			complete: 0,
-			partial: { kind: "none" },
-			edit: { kind: "none" }
 		})
-	]
-])
+	),
+	"refused LossesUndecided": constant<PlanCase>({
+		chain: "a first migration beside an abandoned schema",
+		held: [true],
+		reviewed: [false],
+		known: 0,
+		complete: 0,
+		partial: { kind: "none" },
+		edit: { kind: "none" }
+	})
+})
 
 /** The situations the plan property must reach, in the order its aims are stated. */
 export const planSituations: Arr.NonEmptyReadonlyArray<PlanFeature> = [

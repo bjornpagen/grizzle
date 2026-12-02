@@ -1,6 +1,6 @@
 /** What the properties of lock-demand.test.ts read: the probing session, the lock names and the drafted paths. */
 
-import { aimed, type Gen } from "@bjornpagen/testing/gen"
+import { type Gen, type Space, aimed } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import {
 	migrationSession,
@@ -269,7 +269,7 @@ const overRows: Gen<RenamedDraw> = (source) => {
  * The paths: drawn, and while a situation is pending one that reaches it: every path's first folder installs A fresh,
  * and a path whose A loads a row (overRows) migrates over it.
  */
-export const pathSpace = aimed<RenamedDraw, Feature>(renamedDrawGen, [
-	["a fresh install", renamedDrawGen],
-	["a migration over rows", overRows]
-])
+export const pathSpace = aimed(renamedDrawGen, {
+	"a fresh install": renamedDrawGen,
+	"a migration over rows": overRows
+} satisfies { readonly [S in Feature]?: Space<RenamedDraw> })

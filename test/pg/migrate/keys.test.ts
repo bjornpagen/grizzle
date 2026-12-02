@@ -23,20 +23,18 @@
  * two pending folders, each a steered case constructs while it is pending.
  */
 
-import type { Reached } from "@bjornpagen/testing/features"
 import { aimed } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect } from "effect"
+import { Effect } from "effect"
 import { aims, caseGen, type Feature, walk } from "#test/pg/migrate/keys.fixtures.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /** A primary key moved over stored rows migrate a primary key to another field exactly when the stored rows keep it, naming its law when they do not. */
 export const movedKeys = property.explore(aimed(caseGen, aims), {
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
-	situations: Arr.map(aims, ([situation]) => situation) satisfies ReadonlyArray<Reached<Feature>>,
 	/** Every situation is aimed at by a case constructed to reach it (aims), so its steered phase is one case per
 	 * situation, derived. */
-	budget: { floor: 3, steered: aims.length },
+	budget: { floor: 3 },
 	check:
 		({ substrate }, cx: Case<Feature>) =>
 		(c) =>

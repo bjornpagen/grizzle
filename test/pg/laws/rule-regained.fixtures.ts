@@ -1,7 +1,7 @@
 /** What the property of rule-regained.test.ts reads: the schema and its template, the space, and each case's run. */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { aimed, array, element, type Gen, weighted } from "@bjornpagen/testing/gen"
+import { array, element, type Gen, weighted, steeredAt } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Data, Effect, Formatter, Option } from "effect"
 import { identifierOf } from "#compiler/core/identity.ts"
@@ -188,24 +188,21 @@ const endedUnder = (why: number): Schedule => ({
 })
 
 /** For each situation, a case constructed to reach it. */
-const regainedAims: ReadonlyArray<readonly [RegainedFeature, Gen<Schedule>]> = [
-	["an end added under a response that stood", () => endedUnder(1)],
-	["an end of kind 0 added under a response that stood", () => endedUnder(0)],
-	[
-		"a response added after its session's end",
-		(s) => ({
-			transactions: [
-				[
-					{ kind: "sitting", k: 1 },
-					{ kind: "end", k: 1, why: s.draw(element(whys)) }
-				],
-				[{ kind: "snap", k: 1, n: 1 }]
-			]
-		})
-	]
-]
+const regainedAims = {
+	"an end added under a response that stood": () => endedUnder(1),
+	"an end of kind 0 added under a response that stood": () => endedUnder(0),
+	"a response added after its session's end": (s) => ({
+		transactions: [
+			[
+				{ kind: "sitting", k: 1 },
+				{ kind: "end", k: 1, why: s.draw(element(whys)) }
+			],
+			[{ kind: "snap", k: 1, n: 1 }]
+		]
+	})
+} satisfies { readonly [S in RegainedFeature]?: Gen<Schedule> }
 
-export const regainedSpace = aimed(scheduleGen, regainedAims)
+export const regainedSpace = steeredAt(scheduleGen, regainedAims)
 
 /**
  * The statements of one write, on the installation's names, each instant its transaction's stamp at the sitting's key

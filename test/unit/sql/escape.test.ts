@@ -34,8 +34,7 @@ import {
 	holdsInvisible,
 	pairGen,
 	readBack,
-	type ShownFeature,
-	shownFeatures
+	type ShownFeature
 } from "#test/unit/sql/escape.fixtures.ts"
 
 /** The code units of context the report shows on either side of a difference, as sql/escape.ts states them. */
@@ -45,7 +44,6 @@ const context = 60
 export const twoDifferentTextsAreShownByTheCodePointTheyFirstDifferAtEachAroundItEscapedSoNothingIsInvisible =
 	property.explore(aimed(pairGen, aims), {
 		needs: {},
-		situations: shownFeatures,
 		check:
 			(_, c: Case<ShownFeature>) =>
 			({ first, second }) =>

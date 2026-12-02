@@ -1,4 +1,4 @@
-import { aimed, array, type Gen, int } from "@bjornpagen/testing/gen"
+import { aimed, array, type Gen, int, type Space } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { conservativeMeta } from "#compiler/ir/rel.ts"
 import { flight } from "#compiler/lower/conservative/types.ts"
@@ -102,6 +102,6 @@ const attachedGen: Gen<QueryCase> = (source) =>
 	)
 
 /** The optimizer's population, aimed at an attachment's part planted by a case that has one (attachedGen). */
-export const typePlantSpace = aimed<QueryCase, PlantFeature>(queryCaseGen(optimizerGenConfig), [
-	["a part planted", attachedGen]
-])
+export const typePlantSpace = aimed(queryCaseGen(optimizerGenConfig), {
+	"a part planted": attachedGen
+} satisfies { readonly [S in PlantFeature]?: Space<QueryCase> })

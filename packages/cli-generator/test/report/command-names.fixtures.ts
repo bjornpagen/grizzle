@@ -9,14 +9,14 @@
 
 import { jsonText, type Json } from "@bjornpagen/grizzle-text/utf8"
 import {
-	aimed,
-	type Aimed,
 	constant,
 	element,
 	type Gen,
 	option,
 	subset,
-	weighted
+	weighted,
+	steeredAt,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, FileSystem, Option, Path, Record } from "effect"
 import { generate } from "#generate.ts"
@@ -588,85 +588,64 @@ const primaryOnly = (primary: Primary): Gen<NamesCase> =>
 	single(() => ({ primary, aliases: [], refused: false }))
 
 /** Cases aimed at every naming source, each alias placement, nesting, the walk's order, a refusal and a scheme. */
-export const namesSpace: Aimed<NamesCase, NamesFeature> = aimed(anyCase, [
-	["a command named by config", primaryOnly({ source: "config" })],
-	["a command named by operationId", primaryOnly({ source: "tag" })],
-	["a command named by route", primaryOnly({ source: "route", tagged: false })],
-	["a command named by x-fern", primaryOnly({ source: "x-fern" })],
-	["a command named by x-forge", primaryOnly({ source: "x-forge", nested: false })],
-	["a group named by config", primaryOnly({ source: "config" })],
-	["a group named by none", primaryOnly({ source: "operationId" })],
-	["a group named by tag", primaryOnly({ source: "route", tagged: true })],
-	["a group named by x-fern", primaryOnly({ source: "x-fern" })],
-	["a group named by x-forge", primaryOnly({ source: "x-forge", nested: false })],
-	["a nested group", primaryOnly({ source: "x-forge", nested: true })],
-	[
-		"an alias in a group of its own",
-		single((words) => ({
-			primary: { source: "tag" },
-			aliases: [{ source: "x-forge", group: [words.aliases[0].group] }],
-			refused: false
-		}))
-	],
-	[
-		"an alias at the root",
-		single(() => ({
-			primary: { source: "x-fern" },
-			aliases: [{ source: "operationId" }],
-			refused: false
-		}))
-	],
-	[
-		"an alias beside its primary",
-		single((words) => ({
-			primary: { source: "x-fern" },
-			aliases: [{ source: "x-forge", group: [words.fern.group] }],
-			refused: false
-		}))
-	],
-	[
-		"a second alias",
-		single((words) => ({
-			primary: { source: "x-forge", nested: false },
-			aliases: [
-				{ source: "x-forge", group: [words.aliases[0].group] },
-				{ source: "x-fern", group: [words.aliases[1].group] }
-			],
-			refused: false
-		}))
-	],
-	[
-		"a group's commands before its child group",
-		single((words) => ({
-			primary: { source: "x-forge", nested: true },
-			aliases: [{ source: "x-fern", group: [words.forge.nested[0]] }],
-			refused: false
-		}))
-	],
-	[
-		"a root command before a group's in plan order",
-		(s) => ({
-			operations: [
-				{ slot: 0, primary: { source: "operationId" }, aliases: [], refused: false },
-				{ slot: 1, primary: { source: "tag" }, aliases: [], refused: false }
-			],
-			scheme: s.draw(anyScheme)
-		})
-	],
-	[
-		"an operation emitCli refuses",
-		(s) => ({
-			operations: [
-				{
-					slot: 0,
-					primary: { source: "tag" },
-					aliases: [{ source: "x-forge", group: [WORDS[0].aliases[0].group] }],
-					refused: true
-				},
-				s.draw(operationAt(1))
-			],
-			scheme: s.draw(anyScheme)
-		})
-	],
-	["an author-supplied scheme", (s) => ({ ...s.draw(anyCase), scheme: Option.some("token") })]
-])
+export const namesSpace: Steered<NamesCase, NamesFeature> = steeredAt(anyCase, {
+	"a command named by config": primaryOnly({ source: "config" }),
+	"a command named by operationId": primaryOnly({ source: "tag" }),
+	"a command named by route": primaryOnly({ source: "route", tagged: false }),
+	"a command named by x-fern": primaryOnly({ source: "x-fern" }),
+	"a command named by x-forge": primaryOnly({ source: "x-forge", nested: false }),
+	"a group named by config": primaryOnly({ source: "config" }),
+	"a group named by none": primaryOnly({ source: "operationId" }),
+	"a group named by tag": primaryOnly({ source: "route", tagged: true }),
+	"a group named by x-fern": primaryOnly({ source: "x-fern" }),
+	"a group named by x-forge": primaryOnly({ source: "x-forge", nested: false }),
+	"a nested group": primaryOnly({ source: "x-forge", nested: true }),
+	"an alias in a group of its own": single((words) => ({
+		primary: { source: "tag" },
+		aliases: [{ source: "x-forge", group: [words.aliases[0].group] }],
+		refused: false
+	})),
+	"an alias at the root": single(() => ({
+		primary: { source: "x-fern" },
+		aliases: [{ source: "operationId" }],
+		refused: false
+	})),
+	"an alias beside its primary": single((words) => ({
+		primary: { source: "x-fern" },
+		aliases: [{ source: "x-forge", group: [words.fern.group] }],
+		refused: false
+	})),
+	"a second alias": single((words) => ({
+		primary: { source: "x-forge", nested: false },
+		aliases: [
+			{ source: "x-forge", group: [words.aliases[0].group] },
+			{ source: "x-fern", group: [words.aliases[1].group] }
+		],
+		refused: false
+	})),
+	"a group's commands before its child group": single((words) => ({
+		primary: { source: "x-forge", nested: true },
+		aliases: [{ source: "x-fern", group: [words.forge.nested[0]] }],
+		refused: false
+	})),
+	"a root command before a group's in plan order": (s) => ({
+		operations: [
+			{ slot: 0, primary: { source: "operationId" }, aliases: [], refused: false },
+			{ slot: 1, primary: { source: "tag" }, aliases: [], refused: false }
+		],
+		scheme: s.draw(anyScheme)
+	}),
+	"an operation emitCli refuses": (s) => ({
+		operations: [
+			{
+				slot: 0,
+				primary: { source: "tag" },
+				aliases: [{ source: "x-forge", group: [WORDS[0].aliases[0].group] }],
+				refused: true
+			},
+			s.draw(operationAt(1))
+		],
+		scheme: s.draw(anyScheme)
+	}),
+	"an author-supplied scheme": (s) => ({ ...s.draw(anyCase), scheme: Option.some("token") })
+})

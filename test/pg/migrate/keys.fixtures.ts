@@ -25,12 +25,7 @@ import {
 } from "#test/support/migrate/kit.ts"
 import type { RealInstallPlan } from "#test/support/oracle/install/real.ts"
 import { transaction } from "#test/support/oracle/install/transaction.ts"
-import {
-	type Aim,
-	apply,
-	checkedAdmission,
-	openMigrator
-} from "#test/support/pg/migrate/support.ts"
+import { apply, checkedAdmission, openMigrator } from "#test/support/pg/migrate/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /** The fields of Item, each the one field a version keys it by. */
@@ -217,14 +212,12 @@ const twoRows =
 
 /** The cases each required situation is aimed at while it is pending: the generator draws the one a case's turn aims
  * at (aimed) in place of its plain draw. */
-export const aims: ReadonlyArray<Aim<KeyCase, Feature>> = [
-	["a primary key moved over rows that keep it", movedOver(twoRows("distinct"), "each alone")],
-	[
-		"a primary key moved over rows that repeat it, refused naming its law",
-		movedOver(twoRows("shared"), "each alone")
-	],
-	[
-		"a primary key moved over rows that repeat it in the first of two pending folders, refused naming its law",
+export const aims = {
+	"a primary key moved over rows that keep it": movedOver(twoRows("distinct"), "each alone"),
+	"a primary key moved over rows that repeat it, refused naming its law": movedOver(
+		twoRows("shared"),
+		"each alone"
+	),
+	"a primary key moved over rows that repeat it in the first of two pending folders, refused naming its law":
 		movedOver(twoRows("shared"), "the last two together")
-	]
-]
+}

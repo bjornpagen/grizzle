@@ -1,14 +1,14 @@
 /** What the properties of domain.test.ts read: its spaces, models and helpers. */
 
 import {
-	aimed,
 	array,
 	codePoint,
 	element,
 	type Gen,
 	map,
 	string,
-	weighted
+	weighted,
+	steeredAtList
 } from "@bjornpagen/testing/gen"
 import {
 	type Drawn,
@@ -148,7 +148,7 @@ const admissionCaseOf =
  * Calls of domain()(name, base) over live names near the rule's edges, live descriptors, and every wild kind as name and
  * as base, aimed at each wild kind still pending: a name or a base of that kind alone.
  */
-export const admissionSpace = aimed<AdmissionCase, AdmissionFeature>(
+export const admissionSpace = steeredAtList<AdmissionCase, AdmissionFeature>(
 	admissionCaseOf(admissionName(WILD_KINDS), admissionBase(WILD_KINDS)),
 	Arr.flatMap(
 		WILD_KINDS,
@@ -356,7 +356,7 @@ const mintedWith =
  * The held space, aimed at each situation by construction: a clock of each target, a clock handed each kind of keys,
  * a result of each shape of each target, and a result handed each kind of mints, the rest of each case drawn.
  */
-export const heldSpace = aimed<HeldCase, HeldFeature>(heldDrawn, [
+export const heldSpace = steeredAtList<HeldCase, HeldFeature>(heldDrawn, [
 	...Arr.map(
 		heldTargets,
 		(target) => [`a clock of ${target}`, (): HeldCase => ({ kind: "clock", target })] as const

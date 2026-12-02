@@ -11,7 +11,6 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Result } from "effect"
 import { CompileError, type CompileReasonTag, prose } from "#compiler/core/errors.ts"
@@ -20,11 +19,9 @@ import { refusalLoc, refused, succeeded, throwsRefused } from "#test/support/ass
 import {
 	assertionFails,
 	type PlantedFeature,
-	plantedSituations,
 	plantedSpace,
 	type ThunkFeature,
 	thunkOutcomeOf,
-	thunkSituations,
 	thunkSpace
 } from "#test/unit/kernel/assert.fixtures.ts"
 
@@ -32,19 +29,12 @@ import {
  * The assertion door holds refused exactly for a failure of its reason, and succeeded exactly for a success.
  *
  * @limitKind derived
- * @owner test/unit/kernel/assert.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 50, a quarter of 200, its suite's count before the conversion (unit/kernel/refused, Vitest at
- *   grizzle 4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
- *   construction (assert.fixtures.ts plantedSpace, a success, or a failure naming its reason or the prose tag after
- *   it), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts
- *   Turns), so no situation is pending after as many steered cases as there are situations
+ *   grizzle 4ca3036a)
  */
 export const theAssertionDoorHoldsRefusedExactlyForAFailureOfItsReasonAndSucceededExactlyForASuccess =
 	property.explore(plantedSpace, {
 		needs: {},
-		situations: plantedSituations satisfies ReadonlyArray<Reached<PlantedFeature>>,
 		check:
 			(_, c: Case<PlantedFeature>) =>
 			({ outcome, same, other, named: reason }) =>
@@ -79,7 +69,7 @@ export const theAssertionDoorHoldsRefusedExactlyForAFailureOfItsReasonAndSucceed
 					}
 				}),
 		oracle: { kind: "specification", name: "the planted outcome and its reason" },
-		budget: { floor: 50, steered: plantedSituations.length },
+		budget: { floor: 50 },
 		kept: [],
 		kills: [
 			{
@@ -95,19 +85,12 @@ export const theAssertionDoorHoldsRefusedExactlyForAFailureOfItsReasonAndSucceed
  * The assertion door holds throwsRefused exactly for a thunk that throws a CompileError of its reason.
  *
  * @limitKind derived
- * @owner test/unit/kernel/assert.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 75, a quarter of 300, its suite's count before the conversion (unit/kernel/throws-refused, Vitest
- *   at grizzle 4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
- *   construction (assert.fixtures.ts thunkSpace, a thunk of the outcome naming the reason it throws, or the prose tag
- *   after it), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts
- *   Turns), so no situation is pending after as many steered cases as there are situations
+ *   at grizzle 4ca3036a)
  */
 export const theAssertionDoorHoldsThrowsRefusedExactlyForAThunkThatThrowsACompileErrorOfItsReason =
 	property.explore(thunkSpace, {
 		needs: {},
-		situations: thunkSituations satisfies ReadonlyArray<Reached<ThunkFeature>>,
 		check:
 			(_, c: Case<ThunkFeature>) =>
 			({ outcome, same, located, named }) =>
@@ -140,7 +123,7 @@ export const theAssertionDoorHoldsThrowsRefusedExactlyForAThunkThatThrowsACompil
 					}
 				}),
 		oracle: { kind: "specification", name: "the planted thunk's outcome and its reason" },
-		budget: { floor: 75, steered: thunkSituations.length },
+		budget: { floor: 75 },
 		kept: [],
 		kills: [
 			{

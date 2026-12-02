@@ -205,17 +205,23 @@ const pgMemberOf = {
  * it, a line of the one field of the kind it names (declaredOf), so the steered phase reaches every situation in at
  * most as many cases as there are.
  */
-export const declaredSpace: Aimed<DeclaredCase, DeclaredFeature> = aimed(
-	declaredGen,
-	Arr.map(
-		declaredSituations,
-		(situation) =>
-			[
-				situation,
-				constant<DeclaredCase>({ rosters: [1], fields: [declaredOf(situation)] })
-			] as const
-	)
-)
+export const declaredSpace: Aimed<DeclaredCase, DeclaredFeature> = aimed(declaredGen, {
+	"pg int2": constant<DeclaredCase>({ rosters: [1], fields: [declaredOf("pg int2")] }),
+	"pg int4": constant<DeclaredCase>({ rosters: [1], fields: [declaredOf("pg int4")] }),
+	"pg int8": constant<DeclaredCase>({ rosters: [1], fields: [declaredOf("pg int8")] }),
+	"pg float4": constant<DeclaredCase>({ rosters: [1], fields: [declaredOf("pg float4")] }),
+	"pg float8": constant<DeclaredCase>({ rosters: [1], fields: [declaredOf("pg float8")] }),
+	"pg money": constant<DeclaredCase>({ rosters: [1], fields: [declaredOf("pg money")] }),
+	"pg bool": constant<DeclaredCase>({ rosters: [1], fields: [declaredOf("pg bool")] }),
+	"kind numeric": constant<DeclaredCase>({ rosters: [1], fields: [declaredOf("kind numeric")] }),
+	"kind uuid": constant<DeclaredCase>({ rosters: [1], fields: [declaredOf("kind uuid")] }),
+	"kind text": constant<DeclaredCase>({ rosters: [1], fields: [declaredOf("kind text")] }),
+	"kind domain": constant<DeclaredCase>({ rosters: [1], fields: [declaredOf("kind domain")] }),
+	"kind range": constant<DeclaredCase>({ rosters: [1], fields: [declaredOf("kind range")] }),
+	"kind closedId": constant<DeclaredCase>({ rosters: [1], fields: [declaredOf("kind closedId")] }),
+	"kind bits": constant<DeclaredCase>({ rosters: [1], fields: [declaredOf("kind bits")] }),
+	"kind vector": constant<DeclaredCase>({ rosters: [1], fields: [declaredOf("kind vector")] })
+})
 
 /** The cast-domain property's situations: who declares the domain, and where the cast stands. */
 export const castSituations = [
@@ -250,10 +256,13 @@ const castAim = (situation: CastDomainFeature): Gen<DomainCase> => {
  * The cast-domain property's space: domainCaseGen, and a steered case whose turn aims at a pending situation drawn at
  * it (castAim), so the steered phase reaches every situation in at most as many cases as there are.
  */
-export const domainCaseSpace: Aimed<DomainCase, CastDomainFeature> = aimed(
-	domainCaseGen,
-	Arr.map(castSituations, (situation) => [situation, castAim(situation)] as const)
-)
+export const domainCaseSpace: Aimed<DomainCase, CastDomainFeature> = aimed(domainCaseGen, {
+	"by a relation": castAim("by a relation"),
+	"by the cast alone": castAim("by the cast alone"),
+	head: castAim("head"),
+	max: castAim("max"),
+	import: castAim("import")
+})
 
 /** The stored-kind property's situations, each a stored kind's. */
 export const storedSituations = [
@@ -286,7 +295,9 @@ const storedAim = (situation: StoredKindFeature): Gen<StoredKind> => {
  * The stored-kind property's space: storedKindGen, and a steered case whose turn aims at a pending situation drawn at
  * it (storedAim), so the steered phase reaches every situation in at most as many cases as there are.
  */
-export const storedKindSpace: Aimed<StoredKind, StoredKindFeature> = aimed(
-	storedKindGen,
-	Arr.map(storedSituations, (situation) => [situation, storedAim(situation)] as const)
-)
+export const storedKindSpace: Aimed<StoredKind, StoredKindFeature> = aimed(storedKindGen, {
+	"a search document": storedAim("a search document"),
+	"a computed numeric": storedAim("a computed numeric"),
+	"numeric's own limits": storedAim("numeric's own limits"),
+	"an instant stored as it is": storedAim("an instant stored as it is")
+})

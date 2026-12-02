@@ -593,8 +593,8 @@ const closedOf =
  * The closed relations, aimed at each situation: a row of a handle, a domain whose CHECK refines its cell; a row of a
  * plain bigint, whose cell no CHECK refines; and no row.
  */
-export const closedCaseSpace: Aimed<ClosedCase, ConstantFeature> = aimed(closedCaseGen, [
-	["a refined cell", closedOf("handle", ["K0"])],
-	["an unrefined cell", closedOf("plain", ["K0"])],
-	["no row", closedOf("plain", [])]
-])
+export const closedCaseSpace: Aimed<ClosedCase, ConstantFeature> = aimed(closedCaseGen, {
+	"a refined cell": closedOf("handle", ["K0"]),
+	"an unrefined cell": closedOf("plain", ["K0"]),
+	"no row": closedOf("plain", [])
+})

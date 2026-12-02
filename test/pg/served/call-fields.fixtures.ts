@@ -1,6 +1,14 @@
 /** What the properties of call-fields.test.ts read: its schema, its programs, its space, its model and its oracle. */
 
-import { aimed, array, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
+import {
+	aimed,
+	array,
+	element,
+	type Gen,
+	int,
+	weighted,
+	steeredAtList
+} from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Order, Record as Rec, Result } from "effect"
 import { checkQuery } from "#compiler/check/index.ts"
 import { isRecord } from "#compiler/core/record.ts"
@@ -420,7 +428,7 @@ const programAims = <P extends Program>(programs: Arr.NonEmptyReadonlyArray<P>) 
  * repeated row and an empty field by a case of the item that makes it (markedOf, plainOf); rows answered by a case of
  * plain items in every field it reads.
  */
-export const readCaseGen = aimed(caseOf(readPrograms), [
+export const readCaseGen = steeredAtList(caseOf(readPrograms), [
 	...programAims(readPrograms),
 	["an empty field, the empty source", plainOf(readPrograms, false)],
 	["rows answered", plainOf(readPrograms, true)],
@@ -435,7 +443,7 @@ export const readCaseGen = aimed(caseOf(readPrograms), [
  * A case of a statement that reads several fields of one call (sharingPrograms), aimed at each of its situations: each
  * statement, each refusal (markedOf), and rows answered by a `land` of plain items in every field it writes.
  */
-export const sharingCaseGen = aimed(caseOf(sharingPrograms), [
+export const sharingCaseGen = steeredAtList(caseOf(sharingPrograms), [
 	...programAims(sharingPrograms),
 	["a NULL row, refused", markedOf(sharingPrograms, marks.nullRow)],
 	["a NULL field, refused", markedOf(sharingPrograms, marks.nullField)],
@@ -806,11 +814,11 @@ const differingSessions: Gen<FieldsCase<"each">> = (source) => {
  */
 export const attachedCaseGen = aimed<FieldsCase<"each">, AttachedFeature>(
 	caseOf(["each"] as const),
-	[
-		["one session", plainOf(["each"] as const, true)],
-		["two sessions whose rows of a field differ", differingSessions],
-		["a refused call, every read refused", markedOf(["each"] as const, marks.nullRow)]
-	]
+	{
+		"one session": plainOf(["each"] as const, true),
+		"two sessions whose rows of a field differ": differingSessions,
+		"a refused call, every read refused": markedOf(["each"] as const, marks.nullRow)
+	}
 )
 
 /** Each session's rows of one field, as texts, sorted, by its session: an `each` program's answer grouped. */

@@ -204,7 +204,10 @@ const aimOf = (feature: Feature): Gen<NamePair> => {
  * The property's space: pairGen, and a steered case whose turn aims at a pending situation drawn at it (aimOf), so the
  * steered phase reaches every situation in at most as many cases as there are.
  */
-export const pairSpace: Aimed<NamePair, Feature> = aimed(
-	pairGen,
-	Arr.map(installFeatures, (feature) => [feature, aimOf(feature)] as const)
-)
+export const pairSpace: Aimed<NamePair, Feature> = aimed(pairGen, {
+	"a collision of one word's spellings": aimOf("a collision of one word's spellings"),
+	"a collision of several words' spellings": aimOf("a collision of several words' spellings"),
+	"names apart by a changed word": aimOf("names apart by a changed word"),
+	"names apart by an appended word": aimOf("names apart by an appended word"),
+	"names apart in one spelling": aimOf("names apart in one spelling")
+})

@@ -22,7 +22,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { aimed, finite } from "@bjornpagen/testing/gen"
+import { finite, steeredAtList } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { monoidSpecs } from "#compiler/ir/monoid.ts"
@@ -89,7 +89,7 @@ export const theClosedMonoidsKeepTheMonoidLawsOnEveryAdmittedCarrier = property.
  *   coverage count
  */
 export const theClosedMonoidsAdmitExactlyTheCarriersWhoseIdentityAndCombineTheirValidatorsAdmitCountNaturalAlone =
-	property.explore(aimed(admitsCaseGen, admitsAims), {
+	property.explore(steeredAtList(admitsCaseGen, admitsAims), {
 		needs: {},
 		budget: { floor: 100, steered: admitsSituations.length },
 		situations: admitsSituations satisfies ReadonlyArray<Reached<AdmitsFeature>>,

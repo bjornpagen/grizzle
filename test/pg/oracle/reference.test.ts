@@ -20,7 +20,6 @@
  */
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
-import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect, Formatter } from "effect"
 import {
@@ -29,7 +28,6 @@ import {
 	planted,
 	plantOf,
 	type StructureFeature,
-	structureSituations,
 	structureSpace
 } from "#test/pg/oracle/reference.fixtures.ts"
 import {
@@ -45,7 +43,6 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 /** The comparison reports exactly the structure a lowering drops, renames or narrows, planted in a generated case's program. */
 export const structure = property.explore(structureSpace, {
 	needs: { tx: Substrate.rolledBack(baseSubstrate) },
-	situations: structureSituations satisfies ReadonlyArray<Reached<StructureFeature>>,
 	/**
 	 * Its budget:
 	 *
@@ -63,7 +60,7 @@ export const structure = property.explore(structureSpace, {
 	 *   parent of one column, whose parent's statement a delivered heading of one column read as the unit's no longer
 	 *   delivers as itself
 	 */
-	budget: { floor: 2, steered: structureSituations.length },
+	budget: { floor: 2 },
 	check:
 		({ tx }, c: Case<StructureFeature>) =>
 		(sketch) =>

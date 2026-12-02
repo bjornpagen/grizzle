@@ -23,7 +23,6 @@ import { messageOf } from "#test/support/message.ts"
 import {
 	type CompileErrorFeature,
 	compileErrorOf,
-	compileErrorSituations,
 	compileErrorSpace,
 	type EndFeature,
 	endSituations,
@@ -32,7 +31,6 @@ import {
 	innerStated,
 	Statement,
 	type TaggedFeature,
-	taggedSituations,
 	taggedSpace
 } from "#test/unit/kernel/message.fixtures.ts"
 
@@ -41,19 +39,12 @@ import {
  * artifact's path.
  *
  * @limitKind derived
- * @owner test/unit/kernel/message.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 20, a quarter of 80, its suite's count before the conversion (unit/kernel/compile-error-message,
- *   Vitest at grizzle 4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims
- *   at by construction (message.fixtures.ts compileErrorSpace, a CompileError of the kind, or a prose refusal found
- *   within a path of one to three steps), and the runner's turns aim a window's cases at distinct pending situations
- *   (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ *   Vitest at grizzle 4ca3036a)
  */
 export const aFailuresMessageStatesACompileErrorByItsReasonLocationAndSentenceACollisionsOtherLocationAndAnArtifactsPath =
 	property.explore(compileErrorSpace, {
 		needs: {},
-		situations: compileErrorSituations satisfies ReadonlyArray<Reached<CompileErrorFeature>>,
 		check: (_, c: Case<CompileErrorFeature>) => (k) =>
 			Effect.sync(() => {
 				c.note(k.kind)
@@ -82,7 +73,7 @@ export const aFailuresMessageStatesACompileErrorByItsReasonLocationAndSentenceAC
 			kind: "specification",
 			name: "the reason's tag, its location formatted, its sentence (compileReasonText) and a collision's other location, each in the report"
 		},
-		budget: { floor: 20, steered: compileErrorSituations.length },
+		budget: { floor: 20 },
 		kept: [],
 		kills: [
 			{
@@ -99,19 +90,12 @@ export const aFailuresMessageStatesACompileErrorByItsReasonLocationAndSentenceAC
  * fields.
  *
  * @limitKind derived
- * @owner test/unit/kernel/message.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 20, a quarter of 80, its suite's count before the conversion (unit/kernel/tagged-message, Vitest at
- *   grizzle 4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims at by
- *   construction (message.fixtures.ts taggedSpace, a cause of the kind, or a plain Error cause in the chain or in a
- *   field), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts
- *   Turns), so no situation is pending after as many steered cases as there are situations
+ *   grizzle 4ca3036a)
  */
 export const aFailuresMessageStatesATaggedFailureByItsTagAndEveryFieldDownTheChainOfItsCausesAndThroughItsFields =
 	property.explore(taggedSpace, {
 		needs: {},
-		situations: taggedSituations satisfies ReadonlyArray<Reached<TaggedFeature>>,
 		check: (_, c: Case<TaggedFeature>) => (k) =>
 			Effect.sync(() => {
 				const inner = innerOf(k.inner)
@@ -139,7 +123,7 @@ export const aFailuresMessageStatesATaggedFailureByItsTagAndEveryFieldDownTheCha
 			kind: "specification",
 			name: "the tag, every field and every cause's facts, each in the report"
 		},
-		budget: { floor: 20, steered: taggedSituations.length },
+		budget: { floor: 20 },
 		kept: [],
 		kills: [
 			{

@@ -177,21 +177,18 @@ const prefixOf = (feature: GroundsFeature): ReadonlyArray<ItemRecipe> => {
 	}
 }
 
-export const groundsSituations = [
-	"a derivation carried by several proofs",
-	"a proof carried by a derivation",
-	"a context stronger than query-local",
-	"a premise"
-] as const satisfies ReadonlyArray<GroundsFeature>
-
 /**
  * The grounds property's space: recipes, and a steered case whose turn aims at a pending situation grown from the
  * items that reach it (prefixOf), so the steered phase reaches every situation in at most as many cases as there are.
  */
-export const groundsSpace: Aimed<ReadonlyArray<ItemRecipe>, GroundsFeature> = aimed(
-	recipes,
-	Arr.map(groundsSituations, (feature) => [feature, grown(prefixOf(feature))] as const)
-)
+export const groundsSpace: Aimed<ReadonlyArray<ItemRecipe>, GroundsFeature> = aimed(recipes, {
+	"a derivation carried by several proofs": grown(
+		prefixOf("a derivation carried by several proofs")
+	),
+	"a proof carried by a derivation": grown(prefixOf("a proof carried by a derivation")),
+	"a context stronger than query-local": grown(prefixOf("a context stronger than query-local")),
+	"a premise": grown(prefixOf("a premise"))
+})
 
 /** The built items of a recipe: each derivation by implication, each proof by rowsKey, over the items before it. */
 export const built = (

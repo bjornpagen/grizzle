@@ -15,7 +15,7 @@
  */
 
 import { type Reached } from "@bjornpagen/testing/features"
-import { aimed, array, element } from "@bjornpagen/testing/gen"
+import { array, element, steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { refused } from "#test/support/assert.ts"
@@ -44,10 +44,10 @@ import {
  */
 export const normalizationAgainstTheAddWinsMeaningRefusesOnlyWhatAddWinsRejectsWithThatKeyLawAndKeepsTheMeaningOfWhatItPasses =
 	property.explore(
-		aimed(caseGen, [
-			["a later stratum restates an earlier stratum's key", restatingGen],
-			["a fact a stratum both deletes and adds, netted", nettingGen]
-		]),
+		steeredAt(caseGen, {
+			"a later stratum restates an earlier stratum's key": restatingGen,
+			"a fact a stratum both deletes and adds, netted": nettingGen
+		}),
 		{
 			needs: {},
 			budget: { floor: 375, steered: 300 },

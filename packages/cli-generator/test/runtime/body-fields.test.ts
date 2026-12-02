@@ -10,7 +10,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Scratch } from "@bjornpagen/testing/resources"
 import { Effect } from "effect"
@@ -31,21 +31,21 @@ import {
  * count, 32 drawn merges, and up to 48 steered while a situation is unreached.
  */
 export const bodyMerge = property.explore(
-	aimed(merges, [
-		["a file past one read chunk", mergeArms.large],
-		["two stdin consumers refused", mergeArms.twoStdin],
-		["a secret from stdin", mergeArms.secretStdin],
-		["a secret's CRLF line end stripped", mergeArms.secretCrlf],
-		["a secret not UTF-8 refused", mergeArms.secretNotUtf8],
-		["__proto__ as an own key", mergeArms.proto],
-		["a schema admits the merge", mergeArms.person],
-		["a non-object body under fields refused", mergeArms.nonObject],
-		["a field number refused", mergeArms.badNumber],
-		["invalid JSON refused", mergeArms.invalidJson],
-		["a number kept as its text", mergeArms.keptNumber],
-		["a verbatim body", mergeArms.verbatim],
-		["a file from stdin", mergeArms.fileStdin]
-	]),
+	steeredAt(merges, {
+		"a file past one read chunk": mergeArms.large,
+		"two stdin consumers refused": mergeArms.twoStdin,
+		"a secret from stdin": mergeArms.secretStdin,
+		"a secret's CRLF line end stripped": mergeArms.secretCrlf,
+		"a secret not UTF-8 refused": mergeArms.secretNotUtf8,
+		"__proto__ as an own key": mergeArms.proto,
+		"a schema admits the merge": mergeArms.person,
+		"a non-object body under fields refused": mergeArms.nonObject,
+		"a field number refused": mergeArms.badNumber,
+		"invalid JSON refused": mergeArms.invalidJson,
+		"a number kept as its text": mergeArms.keptNumber,
+		"a verbatim body": mergeArms.verbatim,
+		"a file from stdin": mergeArms.fileStdin
+	}),
 	{
 		needs: { dir: Scratch.dir },
 		situations: [

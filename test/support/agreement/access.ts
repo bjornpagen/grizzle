@@ -1,7 +1,7 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { defined } from "@bjornpagen/testing/assert"
 import type { Situations } from "@bjornpagen/testing/features"
-import { type Aimed, aimed, array, element, type Gen, int } from "@bjornpagen/testing/gen"
+import { array, element, type Gen, int, steeredAt, type Steered } from "@bjornpagen/testing/gen"
 import type { Source } from "@bjornpagen/testing/source"
 import { Array as Arr, Effect, Result as EffectResult, Record as Rec } from "effect"
 import { openOptions } from "#adapter/db/served.ts"
@@ -829,9 +829,9 @@ const casesOf =
  * Logins of drawn roles, the engine's verdict on each probe of each and what it reaches; aimed at "verify optional" by
  * logins whose roles read no context, which roles drawn anywhere reach about once in 27 logins.
  */
-export const accessCases: Aimed<AccessCase, AccessNote> = aimed(casesOf(specOf(anyRole)), [
-	["verify optional", casesOf(specOf(contextFreeRole))]
-])
+export const accessCases: Steered<AccessCase, AccessNote> = steeredAt(casesOf(specOf(anyRole)), {
+	"verify optional": casesOf(specOf(contextFreeRole))
+})
 
 /** The refusal a full role's lists take when they name a relation twice. */
 const repeatRefusal: Refused =

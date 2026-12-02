@@ -16,13 +16,11 @@
  * and a descending key.
  */
 
-import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
 	featuresOf,
 	installsNoOrder,
-	situations,
 	sketchSpace,
 	type TakeFeature
 } from "#test/unit/derived/take.fixtures.ts"
@@ -31,21 +29,14 @@ import {
  * A definition that ends in a take installs its take's order and no order beside it.
  *
  * @limitKind derived
- * @owner test/unit/derived/take.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 30, a quarter of 120, what its suite stated before it became a property
- *   (test/unit/derived/take.test.ts:228 at 8cad5bce); steered, one case per situation: each steered case reaches the
- *   situation its turn aims at by construction (take.fixtures.ts sketchSpace, a drawn case at the form, the take or the
- *   descending key aimed at), and the runner's turns aim a window's cases at distinct pending situations (the
- *   toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ *   (test/unit/derived/take.test.ts:228 at 8cad5bce)
  */
 export const aDefinitionThatEndsInATakeInstallsItsTakesOrderAndNoOrderBesideIt = property.explore(
 	sketchSpace,
 	{
 		needs: {},
-		budget: { floor: 30, steered: situations.length },
-		situations: situations satisfies ReadonlyArray<Reached<TakeFeature>>,
+		budget: { floor: 30 },
 		check: (_, k: Case<TakeFeature>) => (s) =>
 			Effect.sync(() => {
 				k.noteAll(featuresOf(s.world))

@@ -19,7 +19,7 @@
  */
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAtList } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { Vector } from "#compiler/scalar/values/vector.ts"
@@ -51,7 +51,7 @@ import { asVector } from "#test/unit/codec/values.ts"
  * Vitest at grizzle 4ca3036a).
  */
 export const eachCarriersCodecWritesPostgreSQLsOutputFormReadsItBackAndRefusesEachPlantedValueAndTextWithItsWord =
-	property.explore(aimed(carrierCases, formAims), {
+	property.explore(steeredAtList(carrierCases, formAims), {
 		needs: {},
 		situations: formFeatures,
 		check:

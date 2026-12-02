@@ -77,21 +77,16 @@ import {
 	isWordsOracle,
 	type LabelFeature,
 	labelSchema,
-	labelSituations,
 	labelsSpace,
 	type MetaFeature,
-	metaSituations,
 	metaSpace,
 	monthPastRange,
 	nameBound,
 	type NamesFeature,
-	namesSituations,
 	namesSpace,
 	type ProofFeature,
-	proofSituations,
 	proofSpace,
 	type StampedNameFeature,
-	stampedNameSituations,
 	stampedNameSpace,
 	writtenText
 } from "#test/unit/deploy/folder.fixtures.ts"
@@ -144,8 +139,7 @@ export const migrationFoldersGeneratedAFolderNameIsFourteenASCIIDigitsAnUndersco
 export const migrationFoldersGeneratedParseMigrationNameAdmitsExactlyTheWordsOfAtMostMaxMigrationNameLengthBytesAndFolderNameBuildsFromEachExactlyTheNamesIsFolderNameAccepts =
 	property.explore(stampedNameSpace, {
 		needs: {},
-		budget: { floor: 100, steered: stampedNameSituations.length },
-		situations: stampedNameSituations satisfies ReadonlyArray<Reached<StampedNameFeature>>,
+		budget: { floor: 100 },
 		check:
 			(_, c: Case<StampedNameFeature>) =>
 			([timestamp, name]) =>
@@ -195,8 +189,7 @@ export const migrationFoldersGeneratedParseMigrationNameAdmitsExactlyTheWordsOfA
 export const migrationFoldersGeneratedAFoldersFilesAreNNWordsSqlBesideMetaJsonOnePerPositiveOrdinalInOrdinalOrder =
 	property.explore(namesSpace, {
 		needs: {},
-		budget: { floor: 100, steered: namesSituations.length },
-		situations: namesSituations satisfies ReadonlyArray<Reached<NamesFeature>>,
+		budget: { floor: 100 },
 		check: (_, c: Case<NamesFeature>) => (names) =>
 			Effect.sync(() => {
 				const files = Arr.filter(names, (n) => n !== metaFileName)
@@ -245,8 +238,7 @@ export const migrationFoldersGeneratedAFoldersFilesAreNNWordsSqlBesideMetaJsonOn
 export const migrationFoldersGeneratedNamesADraftAfterItsFirstChangeAClosedRelationsRefinedPayloadChangedOrAHandleAppendedInAFoldersName =
 	property.explore(labelsSpace, {
 		needs: {},
-		budget: { floor: 15, steered: labelSituations.length },
-		situations: labelSituations satisfies ReadonlyArray<Reached<LabelFeature>>,
+		budget: { floor: 15 },
 		check: (_, c: Case<LabelFeature>) => (l) =>
 			Effect.sync(() => {
 				const changed = Arr.some(l.before, (label, i) => l.after[i] !== label)
@@ -329,8 +321,7 @@ export const migrationFoldersGeneratedNamesADraftAfterItsFirstChangeAClosedRelat
 export const metaJsonGeneratedReadsBackExactlyWhatItWritesByteForByteItsDeclarationsAndEveryDecisionAndRefusesAValueShortOfTheFormat =
 	property.explore(metaSpace, {
 		needs: {},
-		budget: { floor: 100, steered: metaSituations.length },
-		situations: metaSituations satisfies ReadonlyArray<Reached<MetaFeature>>,
+		budget: { floor: 100 },
 		check:
 			(_, c: Case<MetaFeature>) =>
 			([meta, fault]) =>
@@ -405,8 +396,7 @@ const recordedAs = (s: DraftedStep): MetaStep =>
 export const generateProvesADraftsRecordRefusingADecisionWrittenAsAnotherStatementAndRecordingEveryOtherStatementByItsTokensDigest =
 	property.explore(proofSpace, {
 		needs: {},
-		budget: { floor: 10, steered: proofSituations.length },
-		situations: proofSituations satisfies ReadonlyArray<Reached<ProofFeature>>,
+		budget: { floor: 10 },
 		check:
 			(_, c: Case<ProofFeature>) =>
 			({ files, miss }) =>
@@ -502,8 +492,7 @@ export const generateProvesADraftsRecordRefusingADecisionWrittenAsAnotherStateme
 export const aDraftDraftedAgainRecordsAlikeByteForByteAndItsMetaJsonHoldsEveryFileOfTheRedraftAsWritten =
 	property.explore(labelsSpace, {
 		needs: {},
-		budget: { floor: 5, steered: labelSituations.length },
-		situations: labelSituations satisfies ReadonlyArray<Reached<LabelFeature>>,
+		budget: { floor: 5 },
 		check: (_, c: Case<LabelFeature>) => (l) =>
 			Effect.sync(() => {
 				const changed = Arr.some(l.before, (label, i) => l.after[i] !== label)

@@ -721,14 +721,6 @@ const seedGen: Gen<Seed> = oneOf<Seed>([
 	map(bigintIn(int8Min, int8Max), literal)
 ])
 
-export const countdownSituations = [
-	"admitted from zero or above",
-	"admitted from below zero",
-	"admitted from bigint's greatest value",
-	"refused a parameter",
-	"refused from bigint's least value"
-] as const satisfies ReadonlyArray<CountdownFeature>
-
 /**
  * A seed reaching `feature` on every draw: a literal of zero to three, of minus three to minus one, bigint's greatest
  * value, the parameter, or bigint's least value.
@@ -752,10 +744,13 @@ const seedAim = (feature: CountdownFeature): Gen<Seed> => {
  * The countdown property's space: seedGen, and a steered case whose turn aims at a pending situation drawn at it
  * (seedAim), so the steered phase reaches every situation in at most as many cases as there are.
  */
-export const seedSpace: Aimed<Seed, CountdownFeature> = aimed(
-	seedGen,
-	Arr.map(countdownSituations, (feature) => [feature, seedAim(feature)] as const)
-)
+export const seedSpace: Aimed<Seed, CountdownFeature> = aimed(seedGen, {
+	"admitted from zero or above": seedAim("admitted from zero or above"),
+	"admitted from below zero": seedAim("admitted from below zero"),
+	"admitted from bigint's greatest value": seedAim("admitted from bigint's greatest value"),
+	"refused a parameter": seedAim("refused a parameter"),
+	"refused from bigint's least value": seedAim("refused from bigint's least value")
+})
 
 export const heads = element<Head>(["exact", "missing", "extra"])
 

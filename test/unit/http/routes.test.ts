@@ -37,7 +37,7 @@
 
 import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAtList } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Result as Answered, Array as Arr, Effect, Formatter } from "effect"
 import { served } from "#adapter/served/served.ts"
@@ -88,7 +88,7 @@ import { testVerify } from "#test/support/worlds.ts"
  */
 export const anHTTPHandlersRoutesAreExactlyTheServedMembersAndEveryRequestIsAnsweredAsOneStreamOfEvents =
 	property.explore(
-		aimed(sketchGen("drawn"), [
+		steeredAtList(sketchGen("drawn"), [
 			[noBearer, sketchGen("no bearer")],
 			[pagedRoute, sketchGen("paged")],
 			[noJson, sketchGen("no JSON")]

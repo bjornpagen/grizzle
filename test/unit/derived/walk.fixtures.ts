@@ -183,17 +183,6 @@ export const featuresOf = (
 	]
 }
 
-/** The property's situations, each its own. */
-export const importFeatures = [
-	"an input bound to a variable",
-	"an input bound to an importer's parameter",
-	"an input bound to a literal",
-	"an input the binding leaves open",
-	"the import matched itself",
-	"an importer's parameter named as an import's",
-	"a parameterless importer of a parameterized import"
-] as const satisfies ReadonlyArray<ImportFeature>
-
 /**
  * R1 importing R0's query of one parameter, p0 at f1, under `binding` for it (or matching it itself where `binds` is
  * false), with `own` a parameter of its own.
@@ -239,7 +228,16 @@ const aimOf = (feature: ImportFeature): Gen<ImportCase> => {
  * The property's space: importCaseGen, and a steered case whose turn aims at a pending situation drawn at it (aimOf),
  * so the steered phase reaches every situation in at most as many cases as there are.
  */
-export const importCaseSpace: Aimed<ImportCase, ImportFeature> = aimed(
-	importCaseGen,
-	Arr.map(importFeatures, (feature) => [feature, aimOf(feature)] as const)
-)
+export const importCaseSpace: Aimed<ImportCase, ImportFeature> = aimed(importCaseGen, {
+	"an input bound to a variable": aimOf("an input bound to a variable"),
+	"an input bound to an importer's parameter": aimOf("an input bound to an importer's parameter"),
+	"an input bound to a literal": aimOf("an input bound to a literal"),
+	"an input the binding leaves open": aimOf("an input the binding leaves open"),
+	"the import matched itself": aimOf("the import matched itself"),
+	"an importer's parameter named as an import's": aimOf(
+		"an importer's parameter named as an import's"
+	),
+	"a parameterless importer of a parameterized import": aimOf(
+		"a parameterless importer of a parameterized import"
+	)
+})

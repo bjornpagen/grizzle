@@ -1,7 +1,7 @@
 /** What the property of zero-quotient.test.ts reads: its dividends, its terms of each float carrier and its SQL. */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { aimed, array, constant, element, type Gen, int, map } from "@bjornpagen/testing/gen"
+import { array, constant, element, type Gen, int, map, steeredAt } from "@bjornpagen/testing/gen"
 import { Array as Arr, Formatter } from "effect"
 import type { ExprDesc } from "#compiler/ir/desc.ts"
 import { predicateTable, type ScalarExpr } from "#compiler/ir/expr.ts"
@@ -80,10 +80,10 @@ const batchOf =
  * The batches, aimed: a turn aimed at a carrier's quotient is a batch of that carrier, so it reaches its situation and,
  * every special in every batch, each dividend's class (classOf).
  */
-export const batchGen = aimed(batchOf(element(["float8", "float4"] as const)), [
-	["a double's quotient", batchOf(constant("float8"))],
-	["a real's quotient", batchOf(constant("float4"))]
-])
+export const batchGen = steeredAt(batchOf(element(["float8", "float4"] as const)), {
+	"a double's quotient": batchOf(constant("float8")),
+	"a real's quotient": batchOf(constant("float4"))
+})
 
 /** The least normal magnitude of each carrier: below it, a nonzero value is subnormal. */
 const leastNormal: { readonly [C in FloatCarrier]: number } = {

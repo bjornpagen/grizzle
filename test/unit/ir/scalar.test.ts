@@ -24,17 +24,19 @@ import {
 	codePoint,
 	element,
 	finite,
-	type Gen,
 	int,
 	map,
 	oneOf,
 	string,
-	weighted
+	weighted,
+	steeredAt,
+	steeredAtList,
+	type Gen
 } from "@bjornpagen/testing/gen"
 import { corrupted, type CorruptedFeature, corruptedFeature } from "@bjornpagen/testing/lsw"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { bigint, float } from "@bjornpagen/testing/values"
-import { Array as Arr, Effect, String as Str } from "effect"
+import { Array as Arr, Effect, String as Str, Record as Rec } from "effect"
 import { canonicalTag, encode, everyProperty } from "#compiler/core/canonical.ts"
 import { ExprId } from "#compiler/core/ids.ts"
 import { isMoneyPayload, isVectorPayload, MoneyText, VectorText } from "#compiler/ir/carriers.ts"
@@ -84,41 +86,35 @@ const scalarCorruptionSituations = Arr.map(scalarCorruptionAims, ([s]) => s)
 const literalSituations = Arr.map(literalAims, ([s]) => s)
 
 /** The typmod property's required situations: each one typmodAims aims at. */
-const typmodSituations = Arr.map(typmodAims, ([s]) => s)
+const typmodSituations = Rec.keys(typmodAims)
 
 /** A money count of each sign: below zero, and zero or above. */
-const moneyAims = [
-	["a negative count", bigint(-(2n ** 63n), -1n)],
-	["a count of no sign", bigint(0n, 2n ** 63n - 1n)]
-] as const satisfies ReadonlyArray<
-	readonly [Reached<"a negative count" | "a count of no sign">, Gen<bigint>]
->
+const moneyAims = {
+	"a negative count": bigint(-(2n ** 63n), -1n),
+	"a count of no sign": bigint(0n, 2n ** 63n - 1n)
+} satisfies { readonly [S in "a negative count" | "a count of no sign"]?: Gen<bigint> }
 
 /** A count's text, a money payload; a count's digits after a leading zero, no payload. */
-const reviverAims = [
-	["a payload", map(bigint(-(2n ** 63n), 2n ** 63n - 1n), String)],
-	["no payload", map(bigint(1n, 10n ** 17n), (units) => `0${String(units)}`)]
-] as const satisfies ReadonlyArray<readonly [Reached<"a payload" | "no payload">, Gen<string>]>
+const reviverAims = {
+	"a payload": map(bigint(-(2n ** 63n), 2n ** 63n - 1n), String),
+	"no payload": map(bigint(1n, 10n ** 17n), (units) => `0${String(units)}`)
+} satisfies { readonly [S in "a payload" | "no payload"]?: Gen<string> }
 
 /** A vector of one component, and of two to eight. */
-const vectorAims = [
-	["one component", array(float(-floatMax, floatMax), { min: 1, max: 1 })],
-	["several components", array(float(-floatMax, floatMax), { min: 2, max: 8 })]
-] as const satisfies ReadonlyArray<
-	readonly [Reached<"one component" | "several components">, Gen<ReadonlyArray<number>>]
->
+const vectorAims = {
+	"one component": array(float(-floatMax, floatMax), { min: 1, max: 1 }),
+	"several components": array(float(-floatMax, floatMax), { min: 2, max: 8 })
+} satisfies { readonly [S in "one component" | "several components"]?: Gen<ReadonlyArray<number>> }
 
 /**
  * numeric_out's text of an integer, a payload; a special value; an integer's text with the fraction .50, whose trailing
  * fractional zero no payload holds.
  */
-const decimalAims = [
-	["a payload", map(bigint(-(10n ** 20n), 10n ** 20n), String)],
-	["a special value", map(element(["NaN", "Infinity", "-Infinity"]), String)],
-	["no payload", map(bigint(-(10n ** 19n), 10n ** 19n), (units) => `${String(units)}.50`)]
-] as const satisfies ReadonlyArray<
-	readonly [Reached<"a payload" | "a special value" | "no payload">, Gen<string>]
->
+const decimalAims = {
+	"a payload": map(bigint(-(10n ** 20n), 10n ** 20n), String),
+	"a special value": map(element(["NaN", "Infinity", "-Infinity"]), String),
+	"no payload": map(bigint(-(10n ** 19n), 10n ** 19n), (units) => `${String(units)}.50`)
+} satisfies { readonly [S in "a payload" | "a special value" | "no payload"]?: Gen<string> }
 
 /**
  * ScalarType decodes every generated type as itself, and refuses each corruption of one at the type it breaks.
@@ -139,7 +135,7 @@ const decimalAims = [
  */
 export const scalarTypeDecodesEveryGeneratedTypeAsItselfAndRefusesEachCorruptionOfOneAtTheTypeItBreaks =
 	property.explore(
-		aimed(
+		steeredAtList(
 			(source) => source.draw(corrupted(source.draw(scalarTypeGen), scalarCorruptions)),
 			scalarCorruptionAims
 		),
@@ -198,7 +194,7 @@ export const scalarTypeDecodesEveryGeneratedTypeAsItselfAndRefusesEachCorruption
  *   as many steered cases as there are situations, where 3000 was the suite's measured coverage count
  */
 export const literalsAdmitsExactlyTheLiteralsEachTypeHoldsADomainsByItsBase = property.explore(
-	aimed(literalCaseGen, literalAims),
+	steeredAtList(literalCaseGen, literalAims),
 	{
 		needs: {},
 		budget: { floor: 750, steered: literalSituations.length },
@@ -281,7 +277,7 @@ export const literalsAdmitsExactlyTheLiteralsEachTypeHoldsADomainsByItsBase = pr
  */
 export const literalsNumericLiteralsUnderATypmodAdmitsExactlyTheValuesNumericPSStoresUnchanged =
 	property.explore(
-		aimed(
+		steeredAt(
 			weighted<TypmodCase>([
 				[
 					5,
@@ -418,21 +414,14 @@ export const domainPredicatesNormalizesAnyAllocationToTheOneTableNumberedFromThe
  * Its space is aimed: a steered case aimed at a sign is a count of it.
  *
  * @limitKind derived
- * @owner test/unit/ir/scalar.test.ts's money property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 125, a quarter of 500, what its suite stated before it became a property
- *   (test/unit/ir/scalar.test.ts:902 at 8cad5bce); steered, one case per situation: each steered case reaches the
- *   situation its turn aims at by construction (moneyAims, an aim for every situation), and the runner's turns aim a
- *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
- *   as many steered cases as there are situations, where 100 was the suite's measured coverage count
+ *   (test/unit/ir/scalar.test.ts:902 at 8cad5bce)
  */
 export const moneyAndVectorValuesAgreeWithTheOwnedMoneyCarrier = property.explore(
 	aimed(bigint(-(2n ** 63n), 2n ** 63n - 1n), moneyAims),
 	{
 		needs: {},
-		budget: { floor: 125, steered: moneyAims.length },
-		situations: Arr.map(moneyAims, ([s]) => s),
+		budget: { floor: 125 },
 		check: (_, c: Case<"a negative count" | "a count of no sign">) => (units) =>
 			Effect.sync(() => {
 				c.note(units < 0n ? "a negative count" : "a count of no sign")
@@ -466,14 +455,8 @@ export const moneyAndVectorValuesAgreeWithTheOwnedMoneyCarrier = property.explor
  * Its space is aimed: a steered case aimed at a payload is a count's text, and at no payload one with a leading zero.
  *
  * @limitKind derived
- * @owner test/unit/ir/scalar.test.ts's reviver property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 250, a quarter of 1000, what its suite stated before it became a property
- *   (test/unit/ir/scalar.test.ts:902 at 8cad5bce); steered, one case per situation: each steered case reaches the
- *   situation its turn aims at by construction (reviverAims, an aim for every situation), and the runner's turns aim a
- *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
- *   as many steered cases as there are situations, where 200 was the suite's measured coverage count
+ *   (test/unit/ir/scalar.test.ts:902 at 8cad5bce)
  */
 export const moneyAndVectorValuesAgreeWithTheOwnedMoneyCarriersReviver = property.explore(
 	aimed(
@@ -502,8 +485,7 @@ export const moneyAndVectorValuesAgreeWithTheOwnedMoneyCarriersReviver = propert
 	),
 	{
 		needs: {},
-		budget: { floor: 250, steered: reviverAims.length },
-		situations: Arr.map(reviverAims, ([s]) => s),
+		budget: { floor: 250 },
 		check: (_, c: Case<"a payload" | "no payload">) => (text) =>
 			Effect.sync(() => {
 				const payload = isMoneyPayload(text)
@@ -533,21 +515,14 @@ export const moneyAndVectorValuesAgreeWithTheOwnedMoneyCarriersReviver = propert
  * Its space is aimed: a steered case aimed at a count of components is a vector of that many.
  *
  * @limitKind derived
- * @owner test/unit/ir/scalar.test.ts's vector property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 125, a quarter of 500, what its suite stated before it became a property
- *   (test/unit/ir/scalar.test.ts:989 at 8cad5bce); steered, one case per situation: each steered case reaches the
- *   situation its turn aims at by construction (vectorAims, an aim for every situation), and the runner's turns aim a
- *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
- *   as many steered cases as there are situations, where 100 was the suite's measured coverage count
+ *   (test/unit/ir/scalar.test.ts:989 at 8cad5bce)
  */
 export const moneyAndVectorValuesAgreeWithTheVectorCarrier = property.explore(
 	aimed(array(float(-floatMax, floatMax), { min: 1, max: 8 }), vectorAims),
 	{
 		needs: {},
-		budget: { floor: 125, steered: vectorAims.length },
-		situations: Arr.map(vectorAims, ([s]) => s),
+		budget: { floor: 125 },
 		check: (_, c: Case<"one component" | "several components">) => (components) =>
 			Effect.sync(() => {
 				c.note(components.length === 1 ? "one component" : "several components")
@@ -585,20 +560,13 @@ export const moneyAndVectorValuesAgreeWithTheVectorCarrier = property.explore(
  * them, and at no payload that text with a trailing fractional zero.
  *
  * @limitKind derived
- * @owner test/unit/ir/scalar.test.ts's decimals property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 500, a quarter of 2000, what its suite stated before it became a property
- *   (test/unit/ir/scalar.test.ts:1031 at 8cad5bce); steered, one case per situation: each steered case reaches the
- *   situation its turn aims at by construction (decimalAims, an aim for every situation), and the runner's turns aim a
- *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so no situation is pending after
- *   as many steered cases as there are situations, where 2000 was the suite's measured coverage count
+ *   (test/unit/ir/scalar.test.ts:1031 at 8cad5bce)
  */
 export const decimalsAdmitOnlyTheCanonicalNumericOutTextAndTheSpecialValuesAndKeepAndCarryItByteForByte =
 	property.explore(aimed(texts, decimalAims), {
 		needs: {},
-		budget: { floor: 500, steered: decimalAims.length },
-		situations: Arr.map(decimalAims, ([s]) => s),
+		budget: { floor: 500 },
 		check: (_, c: Case<"a payload" | "a special value" | "no payload">) => (text) =>
 			Effect.sync(() => {
 				assert.equal(isDecimalPayload(text), Numeric.fromCanonical(text).ok, text)

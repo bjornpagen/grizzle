@@ -2,8 +2,6 @@
 
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import {
-	type Aimed,
-	aimed,
 	array,
 	constant,
 	element,
@@ -11,7 +9,9 @@ import {
 	int,
 	map,
 	oneOf,
-	weighted
+	weighted,
+	steeredAt,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import type { ScratchDir } from "@bjornpagen/testing/resources"
 import { Array as Arr, Cause, Effect, Exit, FileSystem, Option, Path, String as Str } from "effect"
@@ -430,99 +430,75 @@ const respelled =
 	}
 
 /** Loads of drawn pairs, aimed at each pending situation by a load built to reach it. */
-export const pairLoads: Aimed<Pairs, PairsFeature> = aimed(drawnPairs, [
-	[
-		"a JSON member and a YAML member",
-		constant<Pairs>({
-			pairs: [
-				{
-					uri: { kind: "absolute", host: "example.com", name: "pet.json", spelling: "canonical" },
-					layout: "json",
-					directory: "plain"
+export const pairLoads: Steered<Pairs, PairsFeature> = steeredAt(drawnPairs, {
+	"a JSON member and a YAML member": constant<Pairs>({
+		pairs: [
+			{
+				uri: { kind: "absolute", host: "example.com", name: "pet.json", spelling: "canonical" },
+				layout: "json",
+				directory: "plain"
+			},
+			{
+				uri: {
+					kind: "absolute",
+					host: "example.com",
+					name: "a/owner.yaml",
+					spelling: "canonical"
 				},
-				{
-					uri: {
-						kind: "absolute",
-						host: "example.com",
-						name: "a/owner.yaml",
-						spelling: "canonical"
-					},
-					layout: "yaml",
-					directory: "plain"
-				}
-			],
-			entry: { kind: "none" }
-		})
-	],
-	[
-		"a symlinked pair",
-		map(pairOf(absolute, constant<Layout>("symlink")), (pair): Pairs => ({
+				layout: "yaml",
+				directory: "plain"
+			}
+		],
+		entry: { kind: "none" }
+	}),
+	"a symlinked pair": map(pairOf(absolute, constant<Layout>("symlink")), (pair): Pairs => ({
+		pairs: [pair],
+		entry: { kind: "none" }
+	})),
+	"a relative URI": map(
+		pairOf(
+			map(element(NAMES), (name): DrawnUri => ({ kind: "relative", name })),
+			layout
+		),
+		(pair): Pairs => ({
 			pairs: [pair],
 			entry: { kind: "none" }
-		}))
-	],
-	[
-		"a relative URI",
-		map(
-			pairOf(
-				map(element(NAMES), (name): DrawnUri => ({ kind: "relative", name })),
-				layout
-			),
-			(pair): Pairs => ({
-				pairs: [pair],
-				entry: { kind: "none" }
-			})
-		)
-	],
-	[
-		"a relative URI under a path with a space, % and #",
-		map(element(NAMES), (name): Pairs => ({
-			pairs: [
-				{ uri: { kind: "relative", name }, layout: "missing", directory: "no such dir 100% #1 é" }
-			],
-			entry: { kind: "none" }
-		}))
-	],
-	[
-		"an unreadable path",
-		map(pairOf(absolute, constant<Layout>("missing")), (pair): Pairs => ({
-			pairs: [pair],
-			entry: { kind: "none" }
-		}))
-	],
-	["a repeated retrieval URI", respelled("canonical")],
-	["a resource spelled with upper case", respelled("upper scheme and host")],
-	["a resource spelled with a dot segment", respelled("a dot segment")],
-	["a resource spelled with a fragment", respelled("a fragment")],
-	[
-		"a pair spelling the entry differently",
-		map(absolute, (uri): Pairs => ({
-			pairs: [
-				{ uri: { ...uri, spelling: "upper scheme and host" }, layout: "json", directory: "plain" }
-			],
-			entry: { kind: "named", uri: { ...uri, spelling: "canonical" } }
-		}))
-	],
-	[
-		"the entry among the pairs",
-		map(absolute, (uri): Pairs => ({
-			pairs: [{ uri, layout: "json", directory: "plain" }],
-			entry: { kind: "named", uri }
-		}))
-	],
-	[
-		"a refusal before a later pair's refusal",
-		constant<Pairs>({
-			pairs: [
-				{ uri: { kind: "relative", name: "a/owner.yaml" }, layout: "yaml", directory: "plain" },
-				{
-					uri: { kind: "absolute", host: "example.com", name: "pet.json", spelling: "canonical" },
-					layout: "missing",
-					directory: "plain"
-				}
-			],
-			entry: { kind: "none" }
 		})
-	],
-	["thirty pairs or more", manyPairs]
-])
+	),
+	"a relative URI under a path with a space, % and #": map(element(NAMES), (name): Pairs => ({
+		pairs: [
+			{ uri: { kind: "relative", name }, layout: "missing", directory: "no such dir 100% #1 é" }
+		],
+		entry: { kind: "none" }
+	})),
+	"an unreadable path": map(pairOf(absolute, constant<Layout>("missing")), (pair): Pairs => ({
+		pairs: [pair],
+		entry: { kind: "none" }
+	})),
+	"a repeated retrieval URI": respelled("canonical"),
+	"a resource spelled with upper case": respelled("upper scheme and host"),
+	"a resource spelled with a dot segment": respelled("a dot segment"),
+	"a resource spelled with a fragment": respelled("a fragment"),
+	"a pair spelling the entry differently": map(absolute, (uri): Pairs => ({
+		pairs: [
+			{ uri: { ...uri, spelling: "upper scheme and host" }, layout: "json", directory: "plain" }
+		],
+		entry: { kind: "named", uri: { ...uri, spelling: "canonical" } }
+	})),
+	"the entry among the pairs": map(absolute, (uri): Pairs => ({
+		pairs: [{ uri, layout: "json", directory: "plain" }],
+		entry: { kind: "named", uri }
+	})),
+	"a refusal before a later pair's refusal": constant<Pairs>({
+		pairs: [
+			{ uri: { kind: "relative", name: "a/owner.yaml" }, layout: "yaml", directory: "plain" },
+			{
+				uri: { kind: "absolute", host: "example.com", name: "pet.json", spelling: "canonical" },
+				layout: "missing",
+				directory: "plain"
+			}
+		],
+		entry: { kind: "none" }
+	}),
+	"thirty pairs or more": manyPairs
+})

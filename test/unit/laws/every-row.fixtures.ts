@@ -205,7 +205,11 @@ const aimOf = (feature: Feature): Gen<Case> => {
  * The property's space: caseGen, and a steered case whose turn aims at a pending situation drawn at it (aimOf), so the
  * steered phase reaches every situation in at most as many cases as there are.
  */
-export const caseSpace: Aimed<Case, Feature> = aimed(
-	caseGen,
-	Arr.map(features, (feature) => [feature, aimOf(feature)] as const)
-)
+export const caseSpace: Aimed<Case, Feature> = aimed(caseGen, {
+	"a check that finds a row": aimOf("a check that finds a row"),
+	"a check that finds none": aimOf("a check that finds none"),
+	"a fact only a later arm derives": aimOf("a fact only a later arm derives"),
+	"a containment": aimOf("a containment"),
+	"a row check": aimOf("a row check"),
+	"a key": aimOf("a key")
+})

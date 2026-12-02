@@ -300,14 +300,14 @@ export const familyGen: Gen<Family> = familyOf(countsGen, anyOrder, boolean)
 
 /** The family each required situation of a family is aimed at while it is pending: the generator draws the one a
  * case's turn aims at (aimed) in place of its plain draw. */
-export const familyAims: ReadonlyArray<Aim<Family, FamilyFeature>> = [
-	["an empty family", familyOf(leading(constant(0)), anyOrder, boolean)],
-	["a family of one", familyOf(leading(constant(1)), anyOrder, boolean)],
-	["a family of several", familyOf(leading(int(2, 4)), anyOrder, boolean)],
-	["members written out of their key order", familyOf(leading(int(2, 4)), descending, boolean)],
-	["tags copied", familyOf(countsGen, anyOrder, constant(true))],
-	["a fold without a copy", familyOf(countsGen, anyOrder, constant(false))]
-]
+export const familyAims = {
+	"an empty family": familyOf(leading(constant(0)), anyOrder, boolean),
+	"a family of one": familyOf(leading(constant(1)), anyOrder, boolean),
+	"a family of several": familyOf(leading(int(2, 4)), anyOrder, boolean),
+	"members written out of their key order": familyOf(leading(int(2, 4)), descending, boolean),
+	"tags copied": familyOf(countsGen, anyOrder, constant(true)),
+	"a fold without a copy": familyOf(countsGen, anyOrder, constant(false))
+}
 
 /** A forest as stored: each tree under its root value (doc, page), its shape and kinds, numbered as NP numbers it. */
 export interface StoredForest {
@@ -358,12 +358,12 @@ const chain: Gen<ReadonlyArray<number>> = constant([0, 1])
 
 /** The forest each required situation of a tree is aimed at while it is pending: the generator draws the one a case's
  * turn aims at (aimed) in place of its plain draw. */
-export const treeAims: ReadonlyArray<Aim<StoredForest, TreeFeature>> = [
-	["two trees", forestOf(constant(2), treeShape)],
-	["a root alone", forestOf(int(1, 2), parents({ min: 1, max: 1 }))],
-	["a node of several children", forestOf(int(1, 2), twoChildren)],
-	["a grandchild", forestOf(int(1, 2), chain)]
-]
+export const treeAims = {
+	"two trees": forestOf(constant(2), treeShape),
+	"a root alone": forestOf(int(1, 2), parents({ min: 1, max: 1 })),
+	"a node of several children": forestOf(int(1, 2), twoChildren),
+	"a grandchild": forestOf(int(1, 2), chain)
+}
 
 /**
  * A relation's stored rows, each a value per field, a number or a literal's text, or per `‹s›`, its family's successor
@@ -1027,20 +1027,19 @@ export const vectorKeyFeatures = (f: VectorKeyedFamily): ReadonlyArray<VectorKey
 
 /** The vector-keyed family each required situation is aimed at while it is pending: the generator draws the one a
  * case's turn aims at (aimed) in place of its plain draw. */
-export const vectorKeyAims: ReadonlyArray<Aim<VectorKeyedFamily, VectorKeyFeature>> = [
-	...Arr.map(vectorKeyFates, (fate): Aim<VectorKeyedFamily, VectorKeyFeature> => [
-		`the key ${fate}`,
-		vectorKeyedOf(familyGen, constant(fate))
-	]),
-	[
-		"a family of several",
-		vectorKeyedOf(familyOf(leading(int(2, 4)), anyOrder, boolean), element(vectorKeyFates))
-	],
-	[
-		"members written out of their key order",
-		vectorKeyedOf(familyOf(leading(int(2, 4)), descending, boolean), element(vectorKeyFates))
-	]
-]
+export const vectorKeyAims = {
+	"the key kept": vectorKeyedOf(familyGen, constant("kept")),
+	"the key renamed": vectorKeyedOf(familyGen, constant("renamed")),
+	"the key dropped": vectorKeyedOf(familyGen, constant("dropped")),
+	"a family of several": vectorKeyedOf(
+		familyOf(leading(int(2, 4)), anyOrder, boolean),
+		element(vectorKeyFates)
+	),
+	"members written out of their key order": vectorKeyedOf(
+		familyOf(leading(int(2, 4)), descending, boolean),
+		element(vectorKeyFates)
+	)
+}
 
 /** A field of the re-keyed owner's key, and of each member's group that pairs with it: text, a bigint or a uuid. */
 const keyTypes = ["text", "int8", "uuid"] as const
@@ -1652,43 +1651,34 @@ export const rekeyFeatures = (r: Rekey): ReadonlyArray<RekeyFeature> => {
 
 /** Each required situation of a re-key, aimed at by a re-key constructed to reach it: the generator draws the one a
  * case's turn aims at (aimed) in place of its plain draw. */
-export const rekeyAims: ReadonlyArray<Aim<Rekey, RekeyFeature>> = [
-	["two ordered families on one owner", rekeyOf({ ...anyRekey, families: constant(2) })],
-	[
-		"a fold over a kept order out of member-key order",
-		rekeyOf({
-			...anyRekey,
-			first: {
-				...anySequence,
-				counts: leadingCounts(int(2, 4)),
-				keys: descending,
-				fate: () => constant("kept")
-			}
-		})
-	],
-	[
-		"a regroup refused",
-		rekeyOf({
-			...anyRekey,
-			owners: int(2, 3),
-			first: {
-				...anySequence,
-				counts: leadingCounts(int(2, 4)),
-				fate: () => constant("regrouped"),
-				moved: () => constant(0),
-				stays: constant(true)
-			}
-		})
-	],
-	[
-		"a regroup redrawn as declared",
-		rekeyOf({
-			...anyRekey,
-			owners: int(2, 3),
-			first: { ...anySequence, counts: leadingCounts(int(1, 4)), fate: () => constant("redrawn") }
-		})
-	]
-]
+export const rekeyAims = {
+	"two ordered families on one owner": rekeyOf({ ...anyRekey, families: constant(2) }),
+	"a fold over a kept order out of member-key order": rekeyOf({
+		...anyRekey,
+		first: {
+			...anySequence,
+			counts: leadingCounts(int(2, 4)),
+			keys: descending,
+			fate: () => constant("kept")
+		}
+	}),
+	"a regroup refused": rekeyOf({
+		...anyRekey,
+		owners: int(2, 3),
+		first: {
+			...anySequence,
+			counts: leadingCounts(int(2, 4)),
+			fate: () => constant("regrouped"),
+			moved: () => constant(0),
+			stays: constant(true)
+		}
+	}),
+	"a regroup redrawn as declared": rekeyOf({
+		...anyRekey,
+		owners: int(2, 3),
+		first: { ...anySequence, counts: leadingCounts(int(1, 4)), fate: () => constant("redrawn") }
+	})
+}
 
 /**
  * A re-key migrated over its stored families: the reference fold of each family after the data step where every

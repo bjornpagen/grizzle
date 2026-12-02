@@ -47,7 +47,6 @@
 
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { assert, defined } from "@bjornpagen/testing/assert"
-import type { Reached } from "@bjornpagen/testing/features"
 import { aimed } from "@bjornpagen/testing/gen"
 import { assertThat, isEmpty, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -120,12 +119,9 @@ const worldsOf = (b: Built) => [b.login, ...Arr.map(Rec.values(b.login.roles), (
 /** Worlds across migrations every history of the changes a world rests on migrates with its roles kept and its catalog admitted. */
 export const worlds = property.explore(aimed(historyGen, aims), {
 	needs: { caseSubstrate: Substrate.fresh(baseSubstrate) },
-	situations: Arr.map(aims, ([situation]) => situation) satisfies ReadonlyArray<
-		Reached<WorldsFeature>
-	>,
 	/** Every situation is aimed at by a case constructed to reach it (aims), so its steered phase is one case per
 	 * situation, derived. */
-	budget: { floor: 1, steered: aims.length },
+	budget: { floor: 1 },
 	check:
 		({ caseSubstrate }, reached: Case<WorldsFeature>) =>
 		(h) =>

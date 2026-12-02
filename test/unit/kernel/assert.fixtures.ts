@@ -137,10 +137,11 @@ const plantedAim = (feature: PlantedFeature): Gen<Planted<ProseTag>> => {
  * pending situation drawn at it (plantedAim), so the steered phase reaches every situation in at most as many cases as
  * there are.
  */
-export const plantedSpace: Aimed<Planted<ProseTag>, PlantedFeature> = aimed(
-	plantedGen(proseTags),
-	Arr.map(plantedSituations, (feature) => [feature, plantedAim(feature)] as const)
-)
+export const plantedSpace: Aimed<Planted<ProseTag>, PlantedFeature> = aimed(plantedGen(proseTags), {
+	success: plantedAim("success"),
+	"same reason": plantedAim("same reason"),
+	"other reason": plantedAim("other reason")
+})
 
 /** A thunk's case: its outcome, whether it names the reason thrown, the located reason and another named reason. */
 export interface ThunkCase {
@@ -208,5 +209,13 @@ export const thunkSpace: Aimed<ThunkCase, ThunkFeature> = aimed(
 		located: source.draw(element(proseTags)),
 		named: source.draw(element(namedTags))
 	}),
-	Arr.map(thunkSituations, (feature) => [feature, thunkAim(feature)] as const)
+	{
+		"returns fails": thunkAim("returns fails"),
+		"a refusal holds": thunkAim("a refusal holds"),
+		"a refusal fails": thunkAim("a refusal fails"),
+		"a collision holds": thunkAim("a collision holds"),
+		"a collision fails": thunkAim("a collision fails"),
+		"a look-alike fails": thunkAim("a look-alike fails"),
+		"an Error fails": thunkAim("an Error fails")
+	}
 )

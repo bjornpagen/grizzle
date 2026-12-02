@@ -1,13 +1,13 @@
 import { jsonText } from "@bjornpagen/grizzle-text/utf8"
 import {
-	aimed,
 	array,
 	boolean,
 	constant,
 	element,
 	type Gen,
 	map,
-	option
+	option,
+	steeredAt
 } from "@bjornpagen/testing/gen"
 import { regex } from "arkregex"
 import { Array as Arr, Duration, Effect, Option, Order, Record as Rec, String as Str } from "effect"
@@ -491,7 +491,17 @@ const caseFor = (focus: RouteFeature): Gen<Run> => {
  * The runs a case draws: the rotating stream's as the suite drew them (runOf); a case aimed at a required feature still
  * pending, from the run made to reach it (caseFor).
  */
-export const runs = aimed(
-	runOf,
-	Arr.map(FEATURES, (feature) => [feature, caseFor(feature)] as const)
-)
+export const runs = steeredAt(runOf, {
+	"a loopback hop": caseFor("a loopback hop"),
+	"a proxied hop": caseFor("a proxied hop"),
+	"a hop with no route": caseFor("a hop with no route"),
+	"a no-proxy list sparing a host": caseFor("a no-proxy list sparing a host"),
+	"every host spared": caseFor("every host spared"),
+	"proxy userinfo": caseFor("proxy userinfo"),
+	"the lower-case variable": caseFor("the lower-case variable"),
+	"an unbound base the flag admits": caseFor("an unbound base the flag admits"),
+	"the plaintext warning": caseFor("the plaintext warning"),
+	"a redirect from a proxied host to a loopback one": caseFor(
+		"a redirect from a proxied host to a loopback one"
+	)
+})

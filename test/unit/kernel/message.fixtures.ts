@@ -10,7 +10,9 @@ import {
 	int,
 	map,
 	option,
-	weighted
+	weighted,
+	steeredAt,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { matching } from "@bjornpagen/testing/pattern"
 import { regex } from "arkregex"
@@ -167,7 +169,14 @@ const taggedAim = (feature: TaggedFeature): Gen<TaggedSketch> => {
  */
 export const taggedSpace: Aimed<TaggedSketch, TaggedFeature> = aimed(
 	taggedOf(innerGen, element<At>(["the chain", "a field"])),
-	Arr.map(taggedSituations, (feature) => [feature, taggedAim(feature)] as const)
+	{
+		"caused: tagged": taggedAim("caused: tagged"),
+		"caused: fieldless": taggedAim("caused: fieldless"),
+		"caused: error": taggedAim("caused: error"),
+		"caused: none": taggedAim("caused: none"),
+		"inner in the chain": taggedAim("inner in the chain"),
+		"inner in a field": taggedAim("inner in a field")
+	}
 )
 
 /** What a case ended with that carries no message: a value that is no Error, or an Error whose message is empty. */
@@ -214,10 +223,12 @@ export const endSituations = Arr.map(endKinds, (kind) => `ended with ${kind}` as
  * The end property's space: every end, and a steered case whose turn aims at a pending situation drawn at it, an end
  * of that kind, so the steered phase reaches every situation in at most as many cases as there are.
  */
-export const endSpace: Aimed<End, EndFeature> = aimed(
-	endGen,
-	Arr.map(endKinds, (kind) => [`ended with ${kind}`, endOfKind(kind)] as const)
-)
+export const endSpace: Steered<End, EndFeature> = steeredAt(endGen, {
+	"ended with undefined": endOfKind("undefined"),
+	"ended with text": endOfKind("text"),
+	"ended with object": endOfKind("object"),
+	"ended with empty Error": endOfKind("empty Error")
+})
 
 /** A path into a value: words and indices. */
 const pathGen: Gen<ReadonlyArray<string | number>> = array(
@@ -330,13 +341,6 @@ const compileErrorGen: Gen<CompileErrorSketch> = (source) => {
 /** What the CompileError property requires: each kind of CompileError, and one found within a value. */
 export type CompileErrorFeature = CompileErrorSketch["kind"] | "found within a value"
 
-export const compileErrorSituations = [
-	"prose",
-	"collision",
-	"artifact",
-	"found within a value"
-] as const satisfies ReadonlyArray<CompileErrorFeature>
-
 /** A path of one to three steps: a value an error is found within. */
 const withinPathGen: Gen<ReadonlyArray<string | number>> = array(
 	weighted<string | number>([
@@ -364,7 +368,12 @@ const compileErrorAim = (feature: CompileErrorFeature): Gen<CompileErrorSketch> 
  */
 export const compileErrorSpace: Aimed<CompileErrorSketch, CompileErrorFeature> = aimed(
 	compileErrorGen,
-	Arr.map(compileErrorSituations, (feature) => [feature, compileErrorAim(feature)] as const)
+	{
+		prose: compileErrorAim("prose"),
+		collision: compileErrorAim("collision"),
+		artifact: compileErrorAim("artifact"),
+		"found within a value": compileErrorAim("found within a value")
+	}
 )
 
 export const compileErrorOf = (k: CompileErrorSketch): CompileError => {

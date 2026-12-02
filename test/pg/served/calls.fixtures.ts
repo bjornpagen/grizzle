@@ -215,28 +215,25 @@ const seededAt =
  * pos agree, 0 and 1, one row; a line of empty text, its row NULL; and one line of text, a row answered. Every case
  * explains twice, its call read twice.
  */
-export const caseGen = aimed<CallsCase, CallsFeature>(drawnCase, [
-	["a PL/pgSQL body", seededAt([{ pos: 0, txt: "a" }], constant("plpgsql"))],
-	["an SQL body", seededAt([{ pos: 0, txt: "a" }], constant("sql"))],
-	["no seed", (source) => ({ ...source.draw(drawnCase), seeds: [] })],
-	["a seed of no line, an empty rows argument", seededAt([], element(languages))],
-	[
-		"two lines giving one row",
-		seededAt(
-			[
-				{ pos: 0, txt: "a" },
-				{ pos: 1, txt: "a" }
-			],
-			element(languages)
-		)
-	],
-	["a row holding NULL, refused", seededAt([{ pos: 0, txt: "" }], element(languages))],
-	["rows answered", seededAt([{ pos: 0, txt: "ab" }], element(languages))],
-	[
-		"a call read twice that no value restricts, evaluated once",
-		seededAt([{ pos: 0, txt: "a" }], element(languages))
-	]
-])
+export const caseGen = aimed<CallsCase, CallsFeature>(drawnCase, {
+	"a PL/pgSQL body": seededAt([{ pos: 0, txt: "a" }], constant("plpgsql")),
+	"an SQL body": seededAt([{ pos: 0, txt: "a" }], constant("sql")),
+	"no seed": (source) => ({ ...source.draw(drawnCase), seeds: [] }),
+	"a seed of no line, an empty rows argument": seededAt([], element(languages)),
+	"two lines giving one row": seededAt(
+		[
+			{ pos: 0, txt: "a" },
+			{ pos: 1, txt: "a" }
+		],
+		element(languages)
+	),
+	"a row holding NULL, refused": seededAt([{ pos: 0, txt: "" }], element(languages)),
+	"rows answered": seededAt([{ pos: 0, txt: "ab" }], element(languages)),
+	"a call read twice that no value restricts, evaluated once": seededAt(
+		[{ pos: 0, txt: "a" }],
+		element(languages)
+	)
+})
 
 export type CallsFeature =
 	| "a PL/pgSQL body"

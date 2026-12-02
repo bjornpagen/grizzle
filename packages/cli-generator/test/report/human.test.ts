@@ -25,16 +25,6 @@ import {
 /** A drawn field sanitizes as the escapes design 8.1 writes say. It replaces human's two sanitizeField examples. */
 export const sanitizedFields = property.explore(fieldSpace, {
 	needs: {},
-	situations: [
-		"a control escaped",
-		"a format escaped",
-		"a separator escaped",
-		"a surrogate escaped",
-		"an ANSI escape made inert",
-		"an astral character kept whole",
-		"a space separator kept",
-		"text with nothing to escape"
-	],
 	check: (_, c: Case<FieldFeature>) => (text) =>
 		Effect.sync(() => {
 			c.noteAll(fieldFeaturesOf(text))
@@ -92,22 +82,6 @@ export const sanitizedFields = property.explore(fieldSpace, {
  */
 export const humanLines = property.explore(lineSpace, {
 	needs: {},
-	situations: [
-		"a refusal",
-		"a notice",
-		"no operation",
-		"an operation with its id",
-		"an operation without its id",
-		"a field at its Encoding entry",
-		"a field off an Encoding entry",
-		"an Encoding pointer outside a field refusal",
-		"a field name with pointer escapes",
-		"a hostile pointer",
-		"a hostile message",
-		"a hostile operation",
-		"a hostile field",
-		"the fields beside the line"
-	],
 	check: (_, c: Case<LineFeature>) => (sketch) =>
 		Effect.gen(function* () {
 			c.noteAll(lineFeaturesOf(sketch))

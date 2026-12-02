@@ -197,10 +197,16 @@ const sketchAt =
 	})
 
 /** sketchGen aimed at each feature: a sketch whose first changes reach it. */
-export const sketchSpace = aimed(
-	sketchGen,
-	Arr.map(featureNames, (feature) => [feature, sketchAt(feature)] as const)
-)
+export const sketchSpace = aimed(sketchGen, {
+	"a roster renamed over a middle hole": sketchAt("a roster renamed over a middle hole"),
+	"a roster respelled over a middle hole": sketchAt("a roster respelled over a middle hole"),
+	"a dropped roster's name taken": sketchAt("a dropped roster's name taken"),
+	"rosters swapped": sketchAt("rosters swapped"),
+	"a roster renamed undeclared": sketchAt("a roster renamed undeclared"),
+	"a handle renamed": sketchAt("a handle renamed"),
+	"a field moved between rosters": sketchAt("a field moved between rosters"),
+	"a field moved to or from smallint": sketchAt("a field moved to or from smallint")
+})
 
 const nameOf = (r: RosterState): string => r.group[r.spelled]
 

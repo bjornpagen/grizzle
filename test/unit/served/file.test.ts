@@ -46,15 +46,12 @@ import { Scratch } from "@bjornpagen/testing/resources"
 import { Effect } from "effect"
 import {
 	type BoundFeature,
-	boundSituations,
 	boundSpace,
 	boundTrip,
 	type ChangeFeature,
-	changeSituations,
 	changeSpace,
 	changeTrip,
 	type Feature,
-	loginSituations,
 	loginSpace,
 	loginTrip
 } from "#test/unit/served/file.fixtures.ts"
@@ -69,7 +66,6 @@ import {
 export const aServedFileReadsBackEveryDrawnLoginsFileAsTheRuntimeReadsItAndNoMemberIsDroppedUnseen =
 	property.explore(loginSpace, {
 		needs: { dir: Scratch.dir },
-		situations: loginSituations,
 		check: (resources, notes: Case<Feature>) => (loginCase) =>
 			Effect.flatMap(resources.dir, (dir) => loginTrip(dir, loginCase, notes.note)).pipe(
 				Effect.scoped,
@@ -79,7 +75,7 @@ export const aServedFileReadsBackEveryDrawnLoginsFileAsTheRuntimeReadsItAndNoMem
 			kind: "specification",
 			name: "the file the compile served, compared as the runtime reads it"
 		},
-		budget: { floor: 15, steered: loginSituations.length },
+		budget: { floor: 15 },
 		kept: [
 			{
 				token: ReplayToken(
@@ -145,7 +141,6 @@ export const aServedFileReadsBackEveryDrawnLoginsFileAsTheRuntimeReadsItAndNoMem
 export const aServedFileReadsBackEveryServedChangeSetAsTheRuntimeReadsItAndNoMemberIsDroppedUnseen =
 	property.explore(changeSpace, {
 		needs: { dir: Scratch.dir },
-		situations: changeSituations,
 		check: (resources, notes: Case<ChangeFeature>) => (changeCase) =>
 			Effect.gen(function* () {
 				if (changeCase.kind === "none") {
@@ -165,7 +160,7 @@ export const aServedFileReadsBackEveryServedChangeSetAsTheRuntimeReadsItAndNoMem
 			kind: "specification",
 			name: "the served change forms, compared as the runtime reads them"
 		},
-		budget: { floor: 15, steered: changeSituations.length },
+		budget: { floor: 15 },
 		kept: [],
 		kills: [
 			{
@@ -211,7 +206,6 @@ export const aServedFileReadsBackEveryServedChangeSetAsTheRuntimeReadsItAndNoMem
 export const aServedFileReadsBackEveryVectorAServedChangeSetBindsBitForBitAsItWasBoundAndRefusesOneThatIsNotFiniteByName =
 	property.explore(boundSpace, {
 		needs: { dir: Scratch.dir },
-		situations: boundSituations,
 		check:
 			(resources, notes: Case<BoundFeature>) =>
 			([components, at, later, pick, account]) =>
@@ -222,7 +216,7 @@ export const aServedFileReadsBackEveryVectorAServedChangeSetBindsBitForBitAsItWa
 			kind: "specification",
 			name: "the vector bound, bit for bit with -0 as 0, or its refusal by name where it is not finite"
 		},
-		budget: { floor: 15, steered: boundSituations.length },
+		budget: { floor: 15 },
 		kept: [
 			{
 				token: ReplayToken(

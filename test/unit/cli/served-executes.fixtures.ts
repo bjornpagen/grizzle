@@ -112,10 +112,18 @@ const casesAt = (situation: Feature): Gen<Case> => {
 }
 
 /** The box's logins, aimed at each situation (casesAt). */
-export const caseGen: Aimed<Case, Feature> = aimed(
-	casesOf,
-	Arr.map(executesSituations, (situation) => [situation, casesAt(situation)] as const)
-)
+export const caseGen: Aimed<Case, Feature> = aimed(casesOf, {
+	"a role that writes nothing whose served file calls the refusal function": casesAt(
+		"a role that writes nothing whose served file calls the refusal function"
+	),
+	"a writer whose served file calls the refusal function": casesAt(
+		"a writer whose served file calls the refusal function"
+	),
+	"a served file calling none of the installation's functions": casesAt(
+		"a served file calling none of the installation's functions"
+	),
+	"two roles": casesAt("two roles")
+})
 
 const Kind = closed.ordered("Kind", ["Low", "High"])
 const R = relation("R", { k: int4, v: int4, kind: closedId(Kind) }, ["k"])

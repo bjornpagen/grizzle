@@ -1,14 +1,14 @@
 /** What response-headers.test.ts's property reads: drawn required-header tables, answers, and the runs they make. */
 
 import {
-	type Aimed,
-	aimed,
 	constant,
 	element,
 	type Gen,
 	map,
 	subarray,
-	uniqueArray
+	uniqueArray,
+	steeredAt,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Exit, Option, Record, String as Str } from "effect"
 import { HttpClientRequest } from "effect/http"
@@ -206,23 +206,22 @@ const fixed = (
 ): Gen<Exchange> => constant<Exchange>({ required, status, present })
 
 /** Exchanges, aimed at each pending situation by one built to reach it. */
-export const aimedExchanges: Aimed<Exchange, ExchangeFeature> = aimed(exchanges, [
-	["a required header missing", fixed({ "200": ["X-Required"] }, 200, [])],
-	[
-		"two required headers missing",
-		fixed({ "200": ["X-Required", "X-Second"], "4XX": ["X-Trace"] }, 200, [])
-	],
-	[
-		"a required header present in another case",
-		fixed({ "200": ["X-Required", "X-Second"] }, 200, [
-			["X-Second", "upper case"],
-			["X-Required", "lower case"]
-		])
-	],
-	["a non-2xx key checked", fixed({ "200": ["X-Required"], "4XX": ["X-Trace"] }, 400, [])],
-	["a key that requires nothing", fixed({ "200": ["X-Required"] }, 409, [])],
-	[
-		"an operation without required headers",
-		map(element(STATUSES), (status): Exchange => ({ required: {}, status, present: [] }))
-	]
-])
+export const aimedExchanges: Steered<Exchange, ExchangeFeature> = steeredAt(exchanges, {
+	"a required header missing": fixed({ "200": ["X-Required"] }, 200, []),
+	"two required headers missing": fixed(
+		{ "200": ["X-Required", "X-Second"], "4XX": ["X-Trace"] },
+		200,
+		[]
+	),
+	"a required header present in another case": fixed({ "200": ["X-Required", "X-Second"] }, 200, [
+		["X-Second", "upper case"],
+		["X-Required", "lower case"]
+	]),
+	"a non-2xx key checked": fixed({ "200": ["X-Required"], "4XX": ["X-Trace"] }, 400, []),
+	"a key that requires nothing": fixed({ "200": ["X-Required"] }, 409, []),
+	"an operation without required headers": map(element(STATUSES), (status): Exchange => ({
+		required: {},
+		status,
+		present: []
+	}))
+})

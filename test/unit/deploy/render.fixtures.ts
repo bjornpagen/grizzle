@@ -336,28 +336,6 @@ const fileGen: Gen<File> = (source) => {
 	return { lines: [...first, ...Arr.flatten(body), ...tail], crlf: source.draw(boolean) }
 }
 
-/** The situations the markers property must reach: each feature of MarkerFeature. */
-export const markerSituations: Arr.NonEmptyReadonlyArray<MarkerFeature> = [
-	"a placeholder marker line",
-	"a confirm marker line",
-	"a token in a word",
-	"a token in a string across lines",
-	"a token in a quoted identifier",
-	"a token in a dollar-quoted body",
-	"a run PostgreSQL refuses",
-	"a token in a run PostgreSQL refuses",
-	"a token in a line comment, uncounted",
-	"a token in a line comment after a run PostgreSQL refuses, uncounted",
-	"a token in a block comment across lines, uncounted",
-	"a token in a nested block comment, uncounted",
-	"a token past an unterminated quote",
-	"a token past an unterminated block comment",
-	"a marker line inside a block comment",
-	"a file run statement by statement",
-	"a no-transaction marker below the first line",
-	"CRLF line ends"
-]
-
 /**
  * A file whose body holds `aimed`'s lines among drawn ones, its first line, its tail and its line ends drawn as fileGen
  * draws them, unless given: `first` its first line, `tail` its tail, `crlf` its line ends.
@@ -472,10 +450,36 @@ const fileAt = (feature: MarkerFeature): Gen<File> => {
 }
 
 /** fileGen aimed at each situation (fileAt). */
-export const fileSpace = aimed(
-	fileGen,
-	Arr.map(markerSituations, (feature) => [feature, fileAt(feature)] as const)
-)
+export const fileSpace = aimed(fileGen, {
+	"a placeholder marker line": fileAt("a placeholder marker line"),
+	"a confirm marker line": fileAt("a confirm marker line"),
+	"a token in a word": fileAt("a token in a word"),
+	"a token in a string across lines": fileAt("a token in a string across lines"),
+	"a token in a quoted identifier": fileAt("a token in a quoted identifier"),
+	"a token in a dollar-quoted body": fileAt("a token in a dollar-quoted body"),
+	"a run PostgreSQL refuses": fileAt("a run PostgreSQL refuses"),
+	"a token in a run PostgreSQL refuses": fileAt("a token in a run PostgreSQL refuses"),
+	"a token in a line comment, uncounted": fileAt("a token in a line comment, uncounted"),
+	"a token in a line comment after a run PostgreSQL refuses, uncounted": fileAt(
+		"a token in a line comment after a run PostgreSQL refuses, uncounted"
+	),
+	"a token in a block comment across lines, uncounted": fileAt(
+		"a token in a block comment across lines, uncounted"
+	),
+	"a token in a nested block comment, uncounted": fileAt(
+		"a token in a nested block comment, uncounted"
+	),
+	"a token past an unterminated quote": fileAt("a token past an unterminated quote"),
+	"a token past an unterminated block comment": fileAt(
+		"a token past an unterminated block comment"
+	),
+	"a marker line inside a block comment": fileAt("a marker line inside a block comment"),
+	"a file run statement by statement": fileAt("a file run statement by statement"),
+	"a no-transaction marker below the first line": fileAt(
+		"a no-transaction marker below the first line"
+	),
+	"CRLF line ends": fileAt("CRLF line ends")
+})
 
 export const textOf = (f: File): string =>
 	Arr.join(

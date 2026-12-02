@@ -19,7 +19,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { RecordsUnserved } from "#adapter/errors/failures.ts"
-import { featuresOf, type ShapeFeature, shapeFeatures } from "#test/support/agreement/records.ts"
+import { featuresOf, type ShapeFeature } from "#test/support/agreement/records.ts"
 import { recordsCase, recordsShapeGen } from "#test/unit/served/records.fixtures.ts"
 
 /**
@@ -30,8 +30,7 @@ export const aServedLoginsRecordsReadEveryRowAsTheirQueryAndValueDo = property.e
 	recordsShapeGen,
 	{
 		needs: {},
-		situations: shapeFeatures,
-		budget: { floor: 6, steered: shapeFeatures.length },
+		budget: { floor: 6 },
 		check: (_, notes: Case<ShapeFeature>) => (shape) =>
 			Effect.sync(() => {
 				for (const feature of featuresOf(shape)) {

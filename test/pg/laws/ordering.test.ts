@@ -23,7 +23,7 @@
  * bound met exactly, committed.
  */
 import { type Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Formatter } from "effect"
 import {
@@ -43,7 +43,7 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
  * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
 export const commitExactlyTheTransactionsWhoseVisitsLieWithinTheirSittingsStartAndEnd =
-	property.explore(aimed(caseGen, aims), {
+	property.explore(steeredAt(caseGen, aims), {
 		needs: { fresh: Substrate.fresh(orderingTemplate) },
 		situations: required satisfies ReadonlyArray<Reached<Feature>>,
 		check:

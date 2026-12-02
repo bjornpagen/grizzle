@@ -2,7 +2,6 @@
 
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import {
-	aimed,
 	array,
 	boolean,
 	constant,
@@ -11,7 +10,9 @@ import {
 	option,
 	subarray,
 	uniqueArray,
-	weighted
+	weighted,
+	steeredAt,
+	type Space
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Order, Record as Rec, String as Str } from "effect"
 import { Digest } from "effect/crypto"
@@ -222,213 +223,159 @@ const reaching =
 	(source) => ({ ...drawnMultipart(source), ghost: false, extra: "none", ...fields, parts: [part] })
 
 /** Multipart bodies, aimed at the situations a draw reaches rarely. */
-export const multipartSpace = aimed<MultipartSketch, MultipartFeature>(drawnMultipart, [
-	[
-		"3.0 format byte sent base64",
-		reaching(
-			{ name: "file", schema: "byte", required: false, entry: Option.none() },
-			{ line: "3.0" }
-		)
-	],
-	[
-		"3.1 contentEncoding base64",
-		reaching(
-			{ name: "file", schema: "base64", required: false, entry: Option.none() },
-			{ line: "3.1" }
-		)
-	],
-	[
-		"unsupported contentEncoding refused",
-		reaching(
-			{ name: "file", schema: "quoted", required: false, entry: Option.none() },
-			{ line: "3.2" }
-		)
-	],
-	[
-		"transfer header conflict refused",
-		reaching(
-			{
-				name: "file",
-				schema: "base64",
-				required: false,
-				entry: Option.some({
-					...plainEntry,
-					headers: ["Content-Transfer-Encoding"],
-					transfer: Option.some({ keyword: "const", admits: false })
-				})
-			},
-			{ line: "3.1" }
-		)
-	],
-	[
-		"object part typed as XML refused",
-		reaching(
-			{
-				name: "meta",
-				schema: "object",
-				required: false,
-				entry: Option.some({ ...plainEntry, contentType: Option.some("application/xml") })
-			},
-			{}
-		)
-	],
-	[
-		"header name no token refused",
-		reaching(
-			{
-				name: "note",
-				schema: "string",
-				required: false,
-				entry: Option.some({ ...plainEntry, headers: ["bad name"] })
-			},
-			{}
-		)
-	],
-	[
-		"unsupported part style refused at field scope",
-		reaching(
-			{
-				name: "tags",
-				schema: "strings",
-				required: false,
-				entry: Option.some({
-					...plainEntry,
-					styled: Option.some({ style: Option.some("spaceDelimited"), explode: Option.none() })
-				})
-			},
-			{ line: "3.1" }
-		)
-	],
-	[
-		"unsupported part style drops the alternative",
-		reaching(
-			{
-				name: "tags",
-				schema: "strings",
-				required: true,
-				entry: Option.some({
-					...plainEntry,
-					styled: Option.some({ style: Option.some("form"), explode: Option.some(false) })
-				})
-			},
-			{ line: "3.2" }
-		)
-	],
-	[
-		"3.0 multipart style ignored",
-		reaching(
-			{
-				name: "note",
-				schema: "string",
-				required: false,
-				entry: Option.some({
-					...plainEntry,
-					styled: Option.some({ style: Option.some("form"), explode: Option.none() })
-				})
-			},
-			{ line: "3.0" }
-		)
-	],
-	[
-		"contentType that is no list refused",
-		reaching(
-			{
-				name: "note",
-				schema: "string",
-				required: false,
-				entry: Option.some({ ...plainEntry, contentType: Option.some("image png") })
-			},
-			{}
-		)
-	],
-	[
-		"transfer header admits base64",
-		reaching(
-			{
-				name: "file",
-				schema: "base64",
-				required: false,
-				entry: Option.some({
-					...plainEntry,
-					headers: ["Content-Transfer-Encoding"],
-					transfer: Option.some({ keyword: "const", admits: true })
-				})
-			},
-			{ line: "3.2" }
-		)
-	],
-	[
-		"array of base64 items",
-		reaching(
-			{ name: "file", schema: "base64s", required: false, entry: Option.none() },
-			{ line: "3.1" }
-		)
-	],
-	[
-		"identity contentEncoding sent raw",
-		reaching(
-			{ name: "file", schema: "identity", required: false, entry: Option.none() },
-			{ line: "3.1" }
-		)
-	],
-	[
-		"typed part header",
-		reaching(
-			{
-				name: "note",
-				schema: "string",
-				required: false,
-				entry: Option.some({
-					...plainEntry,
-					headers: ["X-Rate", "Content-Type", "Content-Disposition"],
-					required: true
-				})
-			},
-			{}
-		)
-	],
-	[
-		"comma-separated contentType",
-		reaching(
-			{
-				name: "file",
-				schema: "binary",
-				required: false,
-				entry: Option.some({ ...plainEntry, contentType: Option.some("image/png, image/*") })
-			},
-			{}
-		)
-	],
-	[
-		"form pairs style",
-		reaching(
-			{
-				name: "tags",
-				schema: "strings",
-				required: true,
-				entry: Option.some({
-					...plainEntry,
-					styled: Option.some({ style: Option.none(), explode: Option.none() })
-				})
-			},
-			{ line: "3.2" }
-		)
-	],
-	[
-		"unknown encoding key",
-		reaching(
-			{ name: "note", schema: "string", required: false, entry: Option.none() },
-			{ ghost: true }
-		)
-	],
-	[
-		"additionalProperties map refused",
-		reaching(
-			{ name: "file", schema: "binary", required: false, entry: Option.none() },
-			{ extra: "map" }
-		)
-	]
-])
+export const multipartSpace = steeredAt(drawnMultipart, {
+	"3.0 format byte sent base64": reaching(
+		{ name: "file", schema: "byte", required: false, entry: Option.none() },
+		{ line: "3.0" }
+	),
+	"3.1 contentEncoding base64": reaching(
+		{ name: "file", schema: "base64", required: false, entry: Option.none() },
+		{ line: "3.1" }
+	),
+	"unsupported contentEncoding refused": reaching(
+		{ name: "file", schema: "quoted", required: false, entry: Option.none() },
+		{ line: "3.2" }
+	),
+	"transfer header conflict refused": reaching(
+		{
+			name: "file",
+			schema: "base64",
+			required: false,
+			entry: Option.some({
+				...plainEntry,
+				headers: ["Content-Transfer-Encoding"],
+				transfer: Option.some({ keyword: "const", admits: false })
+			})
+		},
+		{ line: "3.1" }
+	),
+	"object part typed as XML refused": reaching(
+		{
+			name: "meta",
+			schema: "object",
+			required: false,
+			entry: Option.some({ ...plainEntry, contentType: Option.some("application/xml") })
+		},
+		{}
+	),
+	"header name no token refused": reaching(
+		{
+			name: "note",
+			schema: "string",
+			required: false,
+			entry: Option.some({ ...plainEntry, headers: ["bad name"] })
+		},
+		{}
+	),
+	"unsupported part style refused at field scope": reaching(
+		{
+			name: "tags",
+			schema: "strings",
+			required: false,
+			entry: Option.some({
+				...plainEntry,
+				styled: Option.some({ style: Option.some("spaceDelimited"), explode: Option.none() })
+			})
+		},
+		{ line: "3.1" }
+	),
+	"unsupported part style drops the alternative": reaching(
+		{
+			name: "tags",
+			schema: "strings",
+			required: true,
+			entry: Option.some({
+				...plainEntry,
+				styled: Option.some({ style: Option.some("form"), explode: Option.some(false) })
+			})
+		},
+		{ line: "3.2" }
+	),
+	"3.0 multipart style ignored": reaching(
+		{
+			name: "note",
+			schema: "string",
+			required: false,
+			entry: Option.some({
+				...plainEntry,
+				styled: Option.some({ style: Option.some("form"), explode: Option.none() })
+			})
+		},
+		{ line: "3.0" }
+	),
+	"contentType that is no list refused": reaching(
+		{
+			name: "note",
+			schema: "string",
+			required: false,
+			entry: Option.some({ ...plainEntry, contentType: Option.some("image png") })
+		},
+		{}
+	),
+	"transfer header admits base64": reaching(
+		{
+			name: "file",
+			schema: "base64",
+			required: false,
+			entry: Option.some({
+				...plainEntry,
+				headers: ["Content-Transfer-Encoding"],
+				transfer: Option.some({ keyword: "const", admits: true })
+			})
+		},
+		{ line: "3.2" }
+	),
+	"array of base64 items": reaching(
+		{ name: "file", schema: "base64s", required: false, entry: Option.none() },
+		{ line: "3.1" }
+	),
+	"identity contentEncoding sent raw": reaching(
+		{ name: "file", schema: "identity", required: false, entry: Option.none() },
+		{ line: "3.1" }
+	),
+	"typed part header": reaching(
+		{
+			name: "note",
+			schema: "string",
+			required: false,
+			entry: Option.some({
+				...plainEntry,
+				headers: ["X-Rate", "Content-Type", "Content-Disposition"],
+				required: true
+			})
+		},
+		{}
+	),
+	"comma-separated contentType": reaching(
+		{
+			name: "file",
+			schema: "binary",
+			required: false,
+			entry: Option.some({ ...plainEntry, contentType: Option.some("image/png, image/*") })
+		},
+		{}
+	),
+	"form pairs style": reaching(
+		{
+			name: "tags",
+			schema: "strings",
+			required: true,
+			entry: Option.some({
+				...plainEntry,
+				styled: Option.some({ style: Option.none(), explode: Option.none() })
+			})
+		},
+		{ line: "3.2" }
+	),
+	"unknown encoding key": reaching(
+		{ name: "note", schema: "string", required: false, entry: Option.none() },
+		{ ghost: true }
+	),
+	"additionalProperties map refused": reaching(
+		{ name: "file", schema: "binary", required: false, entry: Option.none() },
+		{ extra: "map" }
+	)
+} satisfies { readonly [S in MultipartFeature]?: Space<MultipartSketch> })
 
 /** A part schema as written. */
 const schemaJson = (value: PartSchema): Json => {
@@ -1120,75 +1067,60 @@ const drawnPositional: Gen<PositionalSketch> = oneOf([
 ])
 
 /** Positional bodies and nesting parts, aimed at the refusals a draw reaches rarely. */
-export const positionalSpace = aimed<PositionalSketch, PositionalFeature>(drawnPositional, [
-	[
-		"nested base64 part refused",
-		oneOf([
-			constant<PositionalSketch>({
-				kind: "nested",
-				part: "object",
-				base64Note: true,
-				byName: Option.some({ contentType: Option.none(), deeper: false }),
-				byPosition: Option.none(),
-				item: Option.none()
-			}),
-			constant<PositionalSketch>({
-				kind: "nested",
-				part: "array",
-				base64Note: true,
-				byName: Option.none(),
-				byPosition: Option.none(),
-				item: Option.some({ contentType: Option.none(), deeper: false })
-			})
-		])
-	],
-	[
-		"nesting part sent base64",
+export const positionalSpace = steeredAt(drawnPositional, {
+	"nested base64 part refused": oneOf([
+		constant<PositionalSketch>({
+			kind: "nested",
+			part: "object",
+			base64Note: true,
+			byName: Option.some({ contentType: Option.none(), deeper: false }),
+			byPosition: Option.none(),
+			item: Option.none()
+		}),
 		constant<PositionalSketch>({
 			kind: "nested",
 			part: "array",
 			base64Note: true,
 			byName: Option.none(),
-			byPosition: Option.some([Option.none()]),
-			item: Option.none()
-		})
-	],
-	[
-		"second nested level refused",
-		constant<PositionalSketch>({
-			kind: "nested",
-			part: "object",
-			base64Note: false,
-			byName: Option.some({ contentType: Option.none(), deeper: true }),
 			byPosition: Option.none(),
-			item: Option.none()
+			item: Option.some({ contentType: Option.none(), deeper: false })
 		})
-	],
-	[
-		"encoding beside positional fields refused",
-		constant<PositionalSketch>({
-			kind: "positional",
-			key: "multipart/mixed",
-			schema: Option.none(),
-			itemSchema: Option.none(),
-			prefixEncoding: Option.none(),
-			itemEncoding: Option.some(Option.none()),
-			conflict: true
-		})
-	],
-	[
-		"closed items give no item rule",
-		constant<PositionalSketch>({
-			kind: "positional",
-			key: "multipart/mixed",
-			schema: Option.some({ prefixItems: ["string"], items: Option.some("closed") }),
-			itemSchema: Option.none(),
-			prefixEncoding: Option.none(),
-			itemEncoding: Option.none(),
-			conflict: false
-		})
-	]
-])
+	]),
+	"nesting part sent base64": constant<PositionalSketch>({
+		kind: "nested",
+		part: "array",
+		base64Note: true,
+		byName: Option.none(),
+		byPosition: Option.some([Option.none()]),
+		item: Option.none()
+	}),
+	"second nested level refused": constant<PositionalSketch>({
+		kind: "nested",
+		part: "object",
+		base64Note: false,
+		byName: Option.some({ contentType: Option.none(), deeper: true }),
+		byPosition: Option.none(),
+		item: Option.none()
+	}),
+	"encoding beside positional fields refused": constant<PositionalSketch>({
+		kind: "positional",
+		key: "multipart/mixed",
+		schema: Option.none(),
+		itemSchema: Option.none(),
+		prefixEncoding: Option.none(),
+		itemEncoding: Option.some(Option.none()),
+		conflict: true
+	}),
+	"closed items give no item rule": constant<PositionalSketch>({
+		kind: "positional",
+		key: "multipart/mixed",
+		schema: Option.some({ prefixItems: ["string"], items: Option.some("closed") }),
+		itemSchema: Option.none(),
+		prefixEncoding: Option.none(),
+		itemEncoding: Option.none(),
+		conflict: false
+	})
+} satisfies { readonly [S in PositionalFeature]?: Space<PositionalSketch> })
 
 const itemJson = (value: ItemKind): Json => {
 	switch (value) {

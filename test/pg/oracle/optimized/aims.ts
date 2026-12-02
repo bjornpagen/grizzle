@@ -6,7 +6,7 @@
  * steered phase reaches each of its situations in at most as many cases as it requires (aimedAt).
  */
 import { casesToTarget, RISK_TARGET } from "@bjornpagen/testing/features"
-import { type Aimed, aimed, type Gen, int } from "@bjornpagen/testing/gen"
+import { type Gen, int, steeredAtList, type Steered } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { int4Max } from "#compiler/core/canonical.ts"
 import { trusted } from "#compiler/core/trusted.ts"
@@ -675,7 +675,7 @@ const strataWidth = Math.ceil(1 / (1 - RISK_TARGET ** (1 / casesToTarget(0, 0)))
 
 /**
  * `population` with each feature of strataFeatures a stratum of its own, drawn as its aim (situationAims) in one case of
- * strataWidth: a stream misses a stratum over the fewest cases any stream runs (casesToTarget(0, 0), 451) with chance at
+ * strataWidth: a stream misses a stratum over the fewest cases any stream runs (casesToTarget(0, 0), 183) with chance at
  * most RISK_TARGET, its own bound, so its every feature's first sighting falls among its first hundred or so cases and
  * its length is the convergence of the drawn population's own features, where the dense population's last first
  * sighting was case 2,302 of 3,000. The draw shrinks toward the population: strata take its last values.
@@ -763,8 +763,8 @@ const situationAims: { readonly [S in AimedSituation]: Gen<QueryCase> } = {
 export const aimedAt = (
 	space: Gen<QueryCase>,
 	situations: ReadonlyArray<AimedSituation>
-): Aimed<QueryCase, OptimizedFeature> =>
-	aimed(
+): Steered<QueryCase, OptimizedFeature> =>
+	steeredAtList(
 		space,
 		Arr.map(situations, (situation) => [situation, situationAims[situation]] as const)
 	)

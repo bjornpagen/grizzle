@@ -1,5 +1,4 @@
 import { defined } from "@bjornpagen/testing/assert"
-import type { Reached } from "@bjornpagen/testing/features"
 import { array, boolean, constant, element, type Gen, weighted } from "@bjornpagen/testing/gen"
 import type { Case, NeedFailed, Resources } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
@@ -893,99 +892,71 @@ const claiming = (
  * A case constructed to reach each required situation, which a witness whose turn aims at it draws (aimed): the drawn
  * cases reach most of them a few times a run, these every run.
  */
-export const curriculumAims: ReadonlyArray<
-	readonly [Reached<CurriculumFeature>, Gen<CurriculumCase>]
-> = [
-	[
-		"a publish's second stratum writes a membership",
-		constant({
-			registered: [["course", "c1"]],
-			ops: [{ kind: "publish", package: "p", relations: [claiming("course", "c1", "whole")] }]
-		})
-	],
-	[
-		"a state breaking the key over the derived union refused",
-		constant({
-			registered: [
-				["course", "c1"],
-				["assessment", "a1"]
-			],
-			ops: [
-				{ kind: "publish", package: "p", relations: [claiming("course", "c1", "whole")] },
-				{ kind: "join", package: "p", home: "assessment", slug: "a1" }
-			]
-		})
-	],
-	[
-		"a claim and the memberships disagreeing refused",
-		constant({
-			registered: [["course", "c1"]],
-			ops: [
-				{ kind: "publish", package: "p", relations: [claiming("course", "Not_A_Slug", "whole")] }
-			]
-		})
-	],
-	[
-		"a second claim of a package refused",
-		constant({
-			registered: [
-				["course", "c1"],
-				["assessment", "a1"]
-			],
-			ops: [
-				{
-					kind: "publish",
-					package: "p",
-					relations: [claiming("course", "c1", "whole"), claiming("assessment", "a1", "whole")]
-				}
-			]
-		})
-	],
-	[
-		"a package without a home refused",
-		constant({ registered: [], ops: [{ kind: "publish", package: "p", relations: [] }] })
-	],
-	[
-		"a registry delete of a home with members refused at COMMIT",
-		constant({
-			registered: [["course", "c1"]],
-			ops: [
-				{ kind: "publish", package: "p", relations: [claiming("course", "c1", "whole")] },
-				{ kind: "remove", home: "course", slug: "c1" }
-			]
-		})
-	],
-	[
-		"a registry delete of an empty home accepted",
-		constant({
-			registered: [["course", "c2"]],
-			ops: [{ kind: "remove", home: "course", slug: "c2" }]
-		})
-	],
-	[
-		"a catalog split by a comment claims nothing",
-		constant({
-			registered: [
-				["course", "c1"],
-				["assessment", "a1"]
-			],
-			ops: [
-				{
-					kind: "publish",
-					package: "p",
-					relations: [claiming("course", "c1", "trailed"), claiming("assessment", "a1", "whole")]
-				}
-			]
-		})
-	],
-	[
-		"a membership in an unregistered home refused",
-		constant({
-			registered: [],
-			ops: [{ kind: "publish", package: "p", relations: [claiming("course", "c2", "whole")] }]
-		})
-	]
-]
+export const curriculumAims = {
+	"a publish's second stratum writes a membership": constant({
+		registered: [["course", "c1"]],
+		ops: [{ kind: "publish", package: "p", relations: [claiming("course", "c1", "whole")] }]
+	}),
+	"a state breaking the key over the derived union refused": constant({
+		registered: [
+			["course", "c1"],
+			["assessment", "a1"]
+		],
+		ops: [
+			{ kind: "publish", package: "p", relations: [claiming("course", "c1", "whole")] },
+			{ kind: "join", package: "p", home: "assessment", slug: "a1" }
+		]
+	}),
+	"a claim and the memberships disagreeing refused": constant({
+		registered: [["course", "c1"]],
+		ops: [{ kind: "publish", package: "p", relations: [claiming("course", "Not_A_Slug", "whole")] }]
+	}),
+	"a second claim of a package refused": constant({
+		registered: [
+			["course", "c1"],
+			["assessment", "a1"]
+		],
+		ops: [
+			{
+				kind: "publish",
+				package: "p",
+				relations: [claiming("course", "c1", "whole"), claiming("assessment", "a1", "whole")]
+			}
+		]
+	}),
+	"a package without a home refused": constant({
+		registered: [],
+		ops: [{ kind: "publish", package: "p", relations: [] }]
+	}),
+	"a registry delete of a home with members refused at COMMIT": constant({
+		registered: [["course", "c1"]],
+		ops: [
+			{ kind: "publish", package: "p", relations: [claiming("course", "c1", "whole")] },
+			{ kind: "remove", home: "course", slug: "c1" }
+		]
+	}),
+	"a registry delete of an empty home accepted": constant({
+		registered: [["course", "c2"]],
+		ops: [{ kind: "remove", home: "course", slug: "c2" }]
+	}),
+	"a catalog split by a comment claims nothing": constant({
+		registered: [
+			["course", "c1"],
+			["assessment", "a1"]
+		],
+		ops: [
+			{
+				kind: "publish",
+				package: "p",
+				relations: [claiming("course", "c1", "trailed"), claiming("assessment", "a1", "whole")]
+			}
+		]
+	}),
+	"a membership in an unregistered home refused": constant({
+		registered: [],
+		ops: [{ kind: "publish", package: "p", relations: [claiming("course", "c2", "whole")] }]
+	})
+} satisfies { readonly [S in CurriculumFeature]?: Gen<CurriculumCase> }
 
 /** Thrown into a case's failure when the real system answered a call otherwise than the host. */
 class Disagreed extends Data.TaggedError("Disagreed")<{ readonly message: string }> {}

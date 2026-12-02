@@ -31,20 +31,18 @@
  * turn aims at one is drawn by the generator as a folder, a regeneration and a point that reach it (aims).
  */
 
-import type { Reached } from "@bjornpagen/testing/features"
 import { aimed } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect } from "effect"
+import { Effect } from "effect"
 import { aims, caseGen, type Feature, runCase } from "#test/pg/migrate/redraft.fixtures.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /** A partial folder resumed under a regeneration cases of the rotating stream, steered until every feature is reached: the regeneration resumes exactly when it keeps the folder's source, file count and completed files, its re-record rides its next file, and the result is a fresh install's. */
 export const redraft = property.explore(aimed(caseGen, aims), {
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
-	situations: Arr.map(aims, ([situation]) => situation) satisfies ReadonlyArray<Reached<Feature>>,
 	/** Every situation is aimed at by a case constructed to reach it (aims), so its steered phase is one case per
 	 * situation, derived. */
-	budget: { floor: 3, steered: aims.length },
+	budget: { floor: 3 },
 	check:
 		({ substrate }, c2: Case<Feature>) =>
 		(value) =>

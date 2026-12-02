@@ -49,7 +49,7 @@
 import type { Reached } from "@bjornpagen/testing/features"
 import { aimed } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect } from "effect"
+import { Effect } from "effect"
 import {
 	changeAims,
 	changeCase,
@@ -146,12 +146,9 @@ export const declaredRenames = property.explore(renameSpace, {
 /** A family over stored rows renamed or refilled through grizzle's migrations on PostgreSQL 19 a fold's step, an axis copy's target or a counted family's group changed over stored rows, or a fold added, trees included, is drawn again, and an ordered family's group change keeps every stored index or is refused naming its law, unless the index is declared dropped: the migration commits with every law validated. */
 export const changedFills = property.explore(aimed(changeCaseGen, changeAims), {
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
-	situations: Arr.map(changeAims, ([situation]) => situation) satisfies ReadonlyArray<
-		Reached<ChangeFeature>
-	>,
 	/** Every situation is aimed at by a case constructed to reach it (family-renames.fixtures.ts changeAims), so its
 	 * steered phase is one case per situation, derived. */
-	budget: { floor: 1, steered: changeAims.length },
+	budget: { floor: 1 },
 	check:
 		({ substrate }, c: Case<ChangeFeature>) =>
 		(value) =>
@@ -194,12 +191,9 @@ export const changedFills = property.explore(aimed(changeCaseGen, changeAims), {
 /** A family over stored rows renamed or refilled through grizzle's migrations on PostgreSQL 19 a fold's step, an axis copy's target or a counted family's group changed over stored rows, a fold added, or the closed relation of weights a fold's selection by weight reads given other rows, is drawn again in place and writes exactly the rows whose values it changes: none where the new filler draws every row as the old one did, k where it moves k rows' values, every law validated over what it leaves, and builds again no constraint the target holds as it is that no state of the backfill can break. */
 export const redrawWrites = property.explore(aimed(redrawCaseGen, redrawAims), {
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
-	situations: Arr.map(redrawAims, ([situation]) => situation) satisfies ReadonlyArray<
-		Reached<RedrawFeature>
-	>,
 	/** Every situation is aimed at by a case constructed to reach it (family-renames.fixtures.ts redrawAims), so its
 	 * steered phase is one case per situation, derived. */
-	budget: { floor: 1, steered: redrawAims.length },
+	budget: { floor: 1 },
 	check:
 		({ substrate }, c: Case<RedrawFeature>) =>
 		(value) =>

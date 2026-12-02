@@ -63,39 +63,18 @@ const weightsA = (document: string): boolean => {
 	})
 }
 
-const matchSituations = [
-	"a query some lessons match",
-	"a query no lesson matches",
-	"a take cut short of its matches",
-	"a plain query some note matches",
-	"a websearch query whose matches a plain parse reads otherwise",
-	"a match whose rank and cover density differ",
-	"a stored document weighting its title's lexemes A"
-] as const satisfies ReadonlyArray<Reached<MatchFeature>>
-
 /**
  * A match and its ranks are what PostgreSQL's own parse of the stored texts answers, its take that set best first, and every stored document the text PostgreSQL's parse prints.
  *
  * Its budget:
  *
  * @limitKind derived
- * @owner test/pg/search/search.test.ts, this property's search
- * @unit cases: the rotating stream's runs, and the steered phase's most
- * @scope one search of this property in one run, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 21, the rotating stream's exploration as it stood, which no claim reads; steered, one case per
- *   situation: each steered case reaches the situation its turn aims at by construction (search.fixtures.ts
- *   searchCaseGen, an aim for every situation), and the runner's turns aim a window's cases at distinct pending
- *   situations (the toolchain's features.ts Turns), so none is pending after as many steered cases as there are
- *   situations, where it was 48. Each kill's witness is a situation's case, each noted only where PostgreSQL's own
- *   reference says the kill's answer differs: a websearch query whose matches a plain parse reads otherwise; a match
- *   whose ts_rank and ts_rank_cd differ; and a stored document weighting its title's lexemes A, which every part
- *   weighted D prints otherwise
+ * @derivation runs 21, the rotating stream's exploration as it stood, which no claim reads
  */
 export const aMatchAndItsRanksAreWhatPostgreSQLsOwnParseOfTheStoredTextsAnswersItsTakeThatSetBestFirstAndEveryStoredDocumentTheTextPostgreSQLsParsePrints =
 	property.explore(searchCaseGen, {
 		needs: { fixture: Substrate.fresh(searchTemplate) },
-		situations: matchSituations,
-		budget: { floor: 6, steered: matchSituations.length },
+		budget: { floor: 6 },
 		check:
 			({ fixture }, k: Case<MatchFeature>) =>
 			(c: SearchCase) =>

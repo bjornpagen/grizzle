@@ -7,8 +7,6 @@
 
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import {
-	aimed,
-	type Aimed,
 	array,
 	boolean,
 	constant,
@@ -16,7 +14,9 @@ import {
 	type Gen,
 	int,
 	option,
-	uniqueKeys
+	uniqueKeys,
+	steeredAt,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Record, Result, String as Str } from "effect"
 import { emitDomainSchemas } from "#emit/domain.ts"
@@ -648,120 +648,90 @@ const get = (
 })
 
 /** APIs, aimed at each refusal, rename and reservation the plan makes. */
-export const planSpace: Aimed<PlanCase, Feature> = aimed(
+export const planSpace: Steered<PlanCase, Feature> = steeredAt(
 	caseGen(operationsGen(operationGen(idGen, tagsGen), { min: 1, max: 5 })),
-	[
-		[
-			"a command collision refused",
-			fixed([get("things_get", "/a", []), get("things/get", "/b", [])])
-		],
-		[
-			"a group collision refused",
-			fixed([get("things", "/things", []), get("things-list", "/things/all", ["things"])])
-		],
-		["an empty name refused", fixed([get("!!!", "/plain", [])])],
-		[
-			"a reserved segment refused",
-			fixed([
-				get("a", "/a", ["Root"]),
-				get("b", "/b", ["servers"]),
-				get("c", "/c", ["SECURITY"]),
-				get("d", "/d", ["roots"])
-			])
-		],
-		[
-			"a flag collision refused",
-			fixed([
-				{
-					...get("make", "/things", []),
-					method: "POST",
-					parameters: [{ location: "query", name: "name", boolean: false }],
-					body: Option.some({ codec: "json", schema: "Users" })
-				}
-			])
-		],
-		[
-			"an identifier suffixed",
-			fixed([
-				get("users-update", "/u1", ["users"]),
-				get("users-update-meta", "/u2", ["users"]),
-				get("users-group", "/u3", ["users"]),
-				get("users-set-avatar-input", "/u5", ["users"])
-			])
-		],
-		[
-			"a namespace suffixed",
-			fixed([
-				get("list-effect", "/e", ["effect"]),
-				get("list-groups", "/g", ["Groups"]),
-				get("list-schema", "/s", ["schema"]),
-				get("list-users", "/u", ["users"])
-			])
-		],
-		[
-			"a root binding avoided",
-			fixed([
-				get("services", "/services", []),
-				get("table", "/table", []),
-				get("args", "/args", []),
-				get("status", "/status", [])
-			])
-		],
-		[
-			"a parent chain nested",
-			(s) => ({
-				...s.draw(
-					fixed([
-						{
-							...get("avatar-put", "/users/{id}/avatar", ["users"]),
-							parameters: [{ location: "path", name: "id", boolean: false }]
-						}
-					])
-				),
-				parents: [["users", "things"]]
-			})
-		],
-		[
-			"a renamed command",
-			(s) => ({ ...s.draw(fixed([get("list", "/l", [])])), renames: [["list", "fetch"]] })
-		],
-		[
-			"a skipped operation",
-			(s) => ({
-				...s.draw(fixed([get("talk", "/talk", []), get("list", "/l", [])])),
-				skips: ["talk"]
-			})
-		],
-		[
-			"an unmatched override",
-			(s) => ({
-				...s.draw(fixed([get("list", "/l", [])])),
-				strays: ["missing"],
-				strict: s.draw(boolean)
-			})
-		],
-		[
-			"a multipart body's schema import",
-			fixed([
-				{
-					...get("imports-create", "/imports", ["imports"]),
-					method: "POST",
-					body: Option.some({ codec: "multipart", schema: "Imports" })
-				}
-			])
-		],
-		[
-			"a positional and a boolean flag",
-			fixed([
-				{
-					...get("get-pair", "/parents/{parentId}/things/{itemId}", []),
-					parameters: [
-						{ location: "path", name: "itemId", boolean: false },
-						{ location: "path", name: "parentId", boolean: false },
-						{ location: "query", name: "is-ready", boolean: true }
-					]
-				}
-			])
-		]
-	]
+	{
+		"a command collision refused": fixed([
+			get("things_get", "/a", []),
+			get("things/get", "/b", [])
+		]),
+		"a group collision refused": fixed([
+			get("things", "/things", []),
+			get("things-list", "/things/all", ["things"])
+		]),
+		"an empty name refused": fixed([get("!!!", "/plain", [])]),
+		"a reserved segment refused": fixed([
+			get("a", "/a", ["Root"]),
+			get("b", "/b", ["servers"]),
+			get("c", "/c", ["SECURITY"]),
+			get("d", "/d", ["roots"])
+		]),
+		"a flag collision refused": fixed([
+			{
+				...get("make", "/things", []),
+				method: "POST",
+				parameters: [{ location: "query", name: "name", boolean: false }],
+				body: Option.some({ codec: "json", schema: "Users" })
+			}
+		]),
+		"an identifier suffixed": fixed([
+			get("users-update", "/u1", ["users"]),
+			get("users-update-meta", "/u2", ["users"]),
+			get("users-group", "/u3", ["users"]),
+			get("users-set-avatar-input", "/u5", ["users"])
+		]),
+		"a namespace suffixed": fixed([
+			get("list-effect", "/e", ["effect"]),
+			get("list-groups", "/g", ["Groups"]),
+			get("list-schema", "/s", ["schema"]),
+			get("list-users", "/u", ["users"])
+		]),
+		"a root binding avoided": fixed([
+			get("services", "/services", []),
+			get("table", "/table", []),
+			get("args", "/args", []),
+			get("status", "/status", [])
+		]),
+		"a parent chain nested": (s) => ({
+			...s.draw(
+				fixed([
+					{
+						...get("avatar-put", "/users/{id}/avatar", ["users"]),
+						parameters: [{ location: "path", name: "id", boolean: false }]
+					}
+				])
+			),
+			parents: [["users", "things"]]
+		}),
+		"a renamed command": (s) => ({
+			...s.draw(fixed([get("list", "/l", [])])),
+			renames: [["list", "fetch"]]
+		}),
+		"a skipped operation": (s) => ({
+			...s.draw(fixed([get("talk", "/talk", []), get("list", "/l", [])])),
+			skips: ["talk"]
+		}),
+		"an unmatched override": (s) => ({
+			...s.draw(fixed([get("list", "/l", [])])),
+			strays: ["missing"],
+			strict: s.draw(boolean)
+		}),
+		"a multipart body's schema import": fixed([
+			{
+				...get("imports-create", "/imports", ["imports"]),
+				method: "POST",
+				body: Option.some({ codec: "multipart", schema: "Imports" })
+			}
+		]),
+		"a positional and a boolean flag": fixed([
+			{
+				...get("get-pair", "/parents/{parentId}/things/{itemId}", []),
+				parameters: [
+					{ location: "path", name: "itemId", boolean: false },
+					{ location: "path", name: "parentId", boolean: false },
+					{ location: "query", name: "is-ready", boolean: true }
+				]
+			}
+		])
+	}
 )

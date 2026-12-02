@@ -1,5 +1,5 @@
 import type { Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAtList } from "@bjornpagen/testing/gen"
 import { exact } from "@bjornpagen/testing/oracle"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Fiber, Formatter, Option } from "effect"
@@ -43,7 +43,7 @@ import { backendCount, queriesSent, tappedSession } from "#test/support/wire-tap
  * Its pre-conversion budget: runs 25, coverage cases 200 (test/pg/adapter/flight.test.ts at 991e0f9ab).
  */
 export const theScriptedSessionAgainstPostgreSQLObservesWhatTheServerObservesForEveryFlightAndInterruptionPointTheServerCanBeMadeToShow =
-	property.explore(aimed(caseGen(space), flightAims), {
+	property.explore(steeredAtList(caseGen(space), flightAims), {
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
 		situations: situations satisfies ReadonlyArray<Reached<ScriptedFeature>>,
 		check:

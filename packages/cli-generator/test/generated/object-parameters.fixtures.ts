@@ -1,6 +1,5 @@
 import { jsonText, type Json } from "@bjornpagen/grizzle-text/utf8"
 import {
-	aimed,
 	boolean,
 	characterOf,
 	constant,
@@ -14,7 +13,8 @@ import {
 	option,
 	string,
 	uniqueArray,
-	weighted
+	weighted,
+	steeredAtList
 } from "@bjornpagen/testing/gen"
 import { regex } from "arkregex"
 import { Array as Arr, Duration, Effect, Option, Record as Rec, String as Str } from "effect"
@@ -1135,7 +1135,7 @@ const casesOf = <C, F extends string>(
 	features: Arr.NonEmptyReadonlyArray<F>,
 	caseFor: (focus: Option.Option<F>) => Gen<C>
 ) =>
-	aimed(
+	steeredAtList(
 		(source) => source.draw(caseFor(source.draw(focusOf(features)))),
 		Arr.map(features, (feature) => [feature, caseFor(Option.some(feature))] as const)
 	)

@@ -1,6 +1,6 @@
 /** What the property of fact-sets.test.ts reads: its observers, the case each builds and the count it must deliver. */
 
-import { aimed, constant, element, type Gen } from "@bjornpagen/testing/gen"
+import { constant, element, type Gen, steeredAtList } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { floatLiteral } from "#compiler/ir/carriers.ts"
 import { conservativeMeta, type Heading, type RelNode } from "#compiler/ir/rel.ts"
@@ -46,7 +46,7 @@ const drawnCase: Gen<FactSetCase> = (source) => ({
 })
 
 /** The drawn cases, aimed at each situation by its one case: its observer over its carrier. */
-export const factSetCaseGen = aimed<FactSetCase, FactSetFeature>(
+export const factSetCaseGen = steeredAtList<FactSetCase, FactSetFeature>(
 	drawnCase,
 	Arr.flatMap(observers, (observer) =>
 		Arr.map(

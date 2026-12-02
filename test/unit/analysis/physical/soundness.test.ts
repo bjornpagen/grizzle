@@ -20,7 +20,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { aimed, boolean } from "@bjornpagen/testing/gen"
+import { aimed, boolean, steeredAtList } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { type PhysicalEnv, unplaced } from "#compiler/analysis/physical/analyze.ts"
@@ -41,14 +41,12 @@ import {
 import {
 	check,
 	claimAim,
-	claimFeatures,
 	type CounterexampleRoot,
 	counterexampleRoots,
 	inputOf,
 	orderAim,
 	type OrderFeature,
 	populationAim,
-	populationFeatures,
 	rootedAim,
 	rootedCases,
 	type PhysicalSoundnessFeature
@@ -58,25 +56,20 @@ import {
  * Every physical claim holds on the delivered rows generated cases, plain realization.
  *
  * @limitKind derived
- * @owner test/unit/analysis/physical/soundness.test.ts's plain property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 100, a quarter of 400, what its suite stated before it became a property
- *   (test/unit/analysis/physical/soundness.test.ts:194 at 8cad5bce); steered, one case per situation: its space is
- *   aimed (soundness.fixtures.ts claimAim), each steered case reaching the situation its turn aims at by construction,
- *   and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so
- *   no situation is pending after as many steered cases as there are situations
+ *   (test/unit/analysis/physical/soundness.test.ts:194 at 8cad5bce)
  */
 export const everyPhysicalClaimHoldsOnTheDeliveredRowsGeneratedCasesPlainRealization =
 	property.explore(
-		aimed(
-			queryCaseGen(defaultGenConfig),
-			Arr.map(claimFeatures, (f) => [f, claimAim(defaultGenConfig)(f)] as const)
-		),
+		aimed(queryCaseGen(defaultGenConfig), {
+			"a key claimed": claimAim(defaultGenConfig)("a key claimed"),
+			"nothing owed": claimAim(defaultGenConfig)("nothing owed"),
+			"an obligation discharged": claimAim(defaultGenConfig)("an obligation discharged"),
+			"a bound claimed": claimAim(defaultGenConfig)("a bound claimed")
+		}),
 		{
 			needs: {},
-			budget: { floor: 100, steered: claimFeatures.length },
-			situations: claimFeatures satisfies ReadonlyArray<Reached<PhysicalSoundnessFeature>>,
+			budget: { floor: 100 },
 			check: (_, c: Case<PhysicalSoundnessFeature>) => (q) =>
 				Effect.sync(() => {
 					check(q.query.dag, inputOf(q), undefined, c)
@@ -101,25 +94,20 @@ export const everyPhysicalClaimHoldsOnTheDeliveredRowsGeneratedCasesPlainRealiza
  * Every physical claim holds on the delivered rows generated cases, every node deduplicated.
  *
  * @limitKind derived
- * @owner test/unit/analysis/physical/soundness.test.ts's deduplicated property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 50, a quarter of 200, what its suite stated before it became a property
- *   (test/unit/analysis/physical/soundness.test.ts:221 at 8cad5bce); steered, one case per situation: its space is
- *   aimed (soundness.fixtures.ts claimAim), each steered case reaching the situation its turn aims at by construction,
- *   and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so
- *   no situation is pending after as many steered cases as there are situations
+ *   (test/unit/analysis/physical/soundness.test.ts:221 at 8cad5bce)
  */
 export const everyPhysicalClaimHoldsOnTheDeliveredRowsGeneratedCasesEveryNodeDeduplicated =
 	property.explore(
-		aimed(
-			queryCaseGen(defaultGenConfig),
-			Arr.map(claimFeatures, (f) => [f, claimAim(defaultGenConfig)(f)] as const)
-		),
+		aimed(queryCaseGen(defaultGenConfig), {
+			"a key claimed": claimAim(defaultGenConfig)("a key claimed"),
+			"nothing owed": claimAim(defaultGenConfig)("nothing owed"),
+			"an obligation discharged": claimAim(defaultGenConfig)("an obligation discharged"),
+			"a bound claimed": claimAim(defaultGenConfig)("a bound claimed")
+		}),
 		{
 			needs: {},
-			budget: { floor: 50, steered: claimFeatures.length },
-			situations: claimFeatures satisfies ReadonlyArray<Reached<PhysicalSoundnessFeature>>,
+			budget: { floor: 50 },
 			check: (_, c: Case<PhysicalSoundnessFeature>) => (q) =>
 				Effect.sync(() => {
 					check(q.query.dag, inputOf(q), "distinct", c)
@@ -155,35 +143,38 @@ export const everyPhysicalClaimHoldsOnTheDeliveredRowsGeneratedCasesEveryNodeDed
 		}
 	)
 
-const populationSituations = [
-	...claimFeatures,
-	...populationFeatures
-] as const satisfies ReadonlyArray<Reached<PhysicalSoundnessFeature>>
-
 /**
  * Every physical claim holds on the delivered rows the soundness population, both realizations: lateral sources,
  * correlated variables and takes, shared nodes, windows and approximate searches.
  *
  * @limitKind derived
- * @owner test/unit/analysis/physical/soundness.test.ts's soundness population property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 100, a quarter of 400, what its suite stated before it became a property
- *   (test/unit/analysis/physical/soundness.test.ts:248 at 8cad5bce); steered, one case per situation: its space is
- *   aimed (soundness.fixtures.ts populationAim), each steered case reaching the situation its turn aims at by
- *   construction, and the runner's turns aim a window's cases at distinct pending situations (the toolchain's
- *   features.ts Turns), so no situation is pending after as many steered cases as there are situations
+ *   (test/unit/analysis/physical/soundness.test.ts:248 at 8cad5bce)
  */
 export const everyPhysicalClaimHoldsOnTheDeliveredRowsTheSoundnessPopulationBothRealizationsLateralSourcesCorrelatedVariablesAndTakesSharedNodesWindowsAndApproximateSearches =
 	property.explore(
 		aimed(
 			(source) => [source.draw(queryCaseGen(soundnessGenConfig)), source.draw(boolean)] as const,
-			Arr.map(populationSituations, (f) => [f, populationAim(f)] as const)
+			{
+				"a key claimed": populationAim("a key claimed"),
+				"nothing owed": populationAim("nothing owed"),
+				"an obligation discharged": populationAim("an obligation discharged"),
+				"a bound claimed": populationAim("a bound claimed"),
+				"a constant read laterally": populationAim("a constant read laterally"),
+				"a correlated MatchRegion evaluated per outer tuple": populationAim(
+					"a correlated MatchRegion evaluated per outer tuple"
+				),
+				"a correlated Take evaluated per outer tuple": populationAim(
+					"a correlated Take evaluated per outer tuple"
+				),
+				"a node read by two consumers": populationAim("a node read by two consumers"),
+				"evaluated Window": populationAim("evaluated Window"),
+				"evaluated ApproximateNearest": populationAim("evaluated ApproximateNearest")
+			}
 		),
 		{
 			needs: {},
-			budget: { floor: 100, steered: populationSituations.length },
-			situations: populationSituations,
+			budget: { floor: 100 },
 			check:
 				(_, c: Case<PhysicalSoundnessFeature>) =>
 				([q, distinct]) =>
@@ -253,7 +244,7 @@ export const everyPhysicalClaimHoldsOnTheDeliveredRowsTheSoundnessPopulationBoth
  */
 export const everyPhysicalClaimHoldsOnTheDeliveredRowsTheCounterexampleRootsProjectionsJoinsWitnessesGroupsUnionsBoundsUnderEXISTS =
 	property.explore(
-		aimed(
+		steeredAtList(
 			rootedCases,
 			Arr.map(counterexampleRoots, ([root]) => [`root ${root}` as const, rootedAim(root)] as const)
 		),
@@ -331,34 +322,22 @@ export const everyPhysicalClaimHoldsOnTheDeliveredRowsNoninjectiveKeyExpressions
 	}
 )
 
-const orderSituations = [
-	"a filter of two conjuncts",
-	"a column fixed to two values"
-] as const satisfies ReadonlyArray<Reached<OrderFeature>>
-
 /**
  * Neither analysis reads the order of a filter's conjuncts generated cases, every filter's conjuncts reversed.
  *
  * @limitKind derived
- * @owner test/unit/analysis/physical/soundness.test.ts's conjunct-order property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 100, a quarter of 400, what its suite stated before it became a property
- *   (test/unit/analysis/physical/soundness.test.ts:363 at 8cad5bce); steered, one case per situation: its space is
- *   aimed (soundness.fixtures.ts orderAim), each steered case reaching the situation its turn aims at by construction,
- *   and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so
- *   no situation is pending after as many steered cases as there are situations
+ *   (test/unit/analysis/physical/soundness.test.ts:363 at 8cad5bce)
  */
 export const neitherAnalysisReadsTheOrderOfAFiltersConjunctsGeneratedCasesEveryFiltersConjunctsReversed =
 	property.explore(
-		aimed(
-			queryCaseGen(soundnessGenConfig),
-			Arr.map(orderSituations, (f) => [f, orderAim(f)] as const)
-		),
+		aimed(queryCaseGen(soundnessGenConfig), {
+			"a filter of two conjuncts": orderAim("a filter of two conjuncts"),
+			"a column fixed to two values": orderAim("a column fixed to two values")
+		}),
 		{
 			needs: {},
-			budget: { floor: 100, steered: orderSituations.length },
-			situations: orderSituations,
+			budget: { floor: 100 },
 			check: (_, c: Case<OrderFeature>) => (q) =>
 				Effect.sync(() => {
 					const dag = twiceFixed(q.query.dag)

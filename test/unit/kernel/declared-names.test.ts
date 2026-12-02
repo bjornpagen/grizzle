@@ -49,7 +49,6 @@ import {
 	builtNamed,
 	fieldNamedSpace,
 	type LimitFeature,
-	limitSituations,
 	limitSpace,
 	pgSystemColumns,
 	situationOf,
@@ -62,20 +61,12 @@ import {
  * conversion, whole.
  *
  * @limitKind derived
- * @owner test/unit/kernel/declared-names.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 100, a quarter of 400, its suite's count before the conversion (unit/kernel/declared-name-limit,
- *   Vitest at grizzle 4ca3036a); steered, one case per situation: each steered case reaches the situation its turn aims
- *   at by construction (declared-names.fixtures.ts limitSpace, two names whose conversions fall where the situation
- *   does, or two at the limit a last letter apart), and the runner's turns aim a window's cases at distinct pending
- *   situations (the toolchain's features.ts Turns), so no situation is pending after as many steered cases as there are
- *   situations
+ *   Vitest at grizzle 4ca3036a)
  */
 export const theNamingDoorsByteLimitAdmitsADeclaredNameExactlyWhenItsConversionFitsAndNamesItsTableByThatConversionWhole =
 	property.explore(limitSpace, {
 		needs: {},
-		situations: limitSituations satisfies ReadonlyArray<Reached<LimitFeature>>,
 		check: (_, c: Case<LimitFeature>) => (names) =>
 			Effect.sync(() => {
 				const identifiers = Arr.map(names, ({ declared, converted }) => {
@@ -108,7 +99,7 @@ export const theNamingDoorsByteLimitAdmitsADeclaredNameExactlyWhenItsConversionF
 			kind: "specification",
 			name: "the generator's own segments, lowercased and joined by underscores, and the limit on their bytes"
 		},
-		budget: { floor: 100, steered: limitSituations.length },
+		budget: { floor: 100 },
 		kept: [],
 		kills: [
 			{

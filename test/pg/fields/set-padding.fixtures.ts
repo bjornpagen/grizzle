@@ -1,7 +1,7 @@
 /** What the properties of set-padding.test.ts read: its spaces, models and helpers. */
 
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import { aimed, array, boolean, type Gen, int, map, subarray } from "@bjornpagen/testing/gen"
+import { array, boolean, type Gen, int, map, subarray, steeredAt } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order, String as Str } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Bit, bit, closedId, generated, int4 } from "#compiler/public/fields.ts"
@@ -52,13 +52,13 @@ const cases: Gen<Drawn> = casesOf(int(1, 9))
 const paddedBy = (pad: number): Gen<Drawn> => casesOf(map(int(1, 2), (bytes) => 8 * bytes - pad))
 
 /** The cases, aimed: a case whose turn aims at a padding draws a roster of a size that pads that many bits. */
-export const space = aimed(cases, [
-	["no pad bit", paddedBy(0)],
-	["one pad bit", paddedBy(1)],
-	["two pad bits", paddedBy(2)],
-	["three pad bits", paddedBy(3)],
-	["four to seven pad bits", paddedBy(5)]
-])
+export const space = steeredAt(cases, {
+	"no pad bit": paddedBy(0),
+	"one pad bit": paddedBy(1),
+	"two pad bits": paddedBy(2),
+	"three pad bits": paddedBy(3),
+	"four to seven pad bits": paddedBy(5)
+})
 
 export type Feature =
 	| "one pad bit"

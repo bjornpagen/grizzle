@@ -43,13 +43,6 @@ export type WholeFeature =
 	| "a key or CHECK in its table's CREATE TABLE"
 	| "a foreign key added after every table"
 
-/** The situations the property must reach: each of WholeFeature. */
-export const wholeSituations: Arr.NonEmptyReadonlyArray<WholeFeature> = [
-	"a law column in its table's CREATE TABLE",
-	"a key or CHECK in its table's CREATE TABLE",
-	"a foreign key added after every table"
-]
-
 /**
  * A family of R1 under R0, counted or ordered, folding or not, over two relations of a caller's fields alone: its
  * owner's count is a law column of R0, its member's key over the owner and the index, or the count's CHECK, an own
@@ -73,10 +66,11 @@ const familyOfTwo: Gen<FillSpec> = (source) => ({
 })
 
 /** wholeCaseGen aimed at each situation at a family of two relations (familyOfTwo). */
-export const wholeSpace = aimed(
-	wholeCaseGen,
-	Arr.map(wholeSituations, (feature) => [feature, familyOfTwo] as const)
-)
+export const wholeSpace = aimed(wholeCaseGen, {
+	"a law column in its table's CREATE TABLE": familyOfTwo,
+	"a key or CHECK in its table's CREATE TABLE": familyOfTwo,
+	"a foreign key added after every table": familyOfTwo
+})
 
 /** The installation of a drawn schema, with no login. */
 export const installationOf = (spec: FillSpec): Installation => {

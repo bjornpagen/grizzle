@@ -2,7 +2,7 @@
 
 import { jsonText } from "@bjornpagen/grizzle-text/utf8"
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { aimed, element, type Gen, int, map } from "@bjornpagen/testing/gen"
+import { aimed, element, type Gen, int, map, steeredAt } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, FileSystem, Option, String as Str } from "effect"
@@ -116,31 +116,16 @@ export type Twins = RunPair
 const twinsGen: Gen<Twins> = runPairGen
 
 /** Twins, or, for a witness while a situation is pending, twins aimed at it. */
-export const twinsSpace = aimed(twinsGen, [
-	[
-		"run from the project",
-		map(twinsGen, (t) => ({ ...t, runs: firstFrom(t.runs, "the project") }))
-	],
-	[
-		"run from the workspace",
-		map(twinsGen, (t) => ({ ...t, runs: firstFrom(t.runs, "the workspace") }))
-	],
-	[
-		"run from the checkout",
-		map(twinsGen, (t) => ({ ...t, runs: firstFrom(t.runs, "the checkout") }))
-	],
-	[
-		"a project nested in a path with a space",
-		map(twinsGen, (t) => ({
+export const twinsSpace = aimed(twinsGen, {
+	"run from the project": map(twinsGen, (t) => ({ ...t, runs: firstFrom(t.runs, "the project") })),
+	"run from the workspace": map(twinsGen, (t) => ({ ...t, runs: firstFrom(t.runs, "the workspace") })),
+	"run from the checkout": map(twinsGen, (t) => ({ ...t, runs: firstFrom(t.runs, "the checkout") })),
+	"a project nested in a path with a space": map(twinsGen, (t) => ({
 			...t,
 			runs: [{ ...t.runs[0], nesting: ["with space"] }, t.runs[1]] as const
-		}))
-	],
-	[
-		"a configuration file of another name",
-		map(twinsGen, (t) => ({ ...t, config: otherConfigName }))
-	]
-])
+		})),
+	"a configuration file of another name": map(twinsGen, (t) => ({ ...t, config: otherConfigName }))
+})
 
 /** The trace test/support/read-trace-probe.ts wrote to `file`. */
 const traceAt = (file: string) =>
@@ -260,7 +245,17 @@ const changedGen: Gen<Changed> = (source) => ({
 /** A change of any kind, or, for a witness while a kind is pending, one of that kind. */
 export const changedSpace = aimed(
 	changedGen,
-	Arr.map(changes, (change) => [change, map(changedGen, (d) => ({ ...d, change }))] as const)
+	{
+	flags: map(changedGen, (d) => ({ ...d, change: "flags" })),
+	configuration: map(changedGen, (d) => ({ ...d, change: "configuration" })),
+	lockfile: map(changedGen, (d) => ({ ...d, change: "lockfile" })),
+	migrations: map(changedGen, (d) => ({ ...d, change: "migrations" })),
+	grizzle: map(changedGen, (d) => ({ ...d, change: "grizzle" })),
+	node: map(changedGen, (d) => ({ ...d, change: "node" })),
+	"a hidden entry": map(changedGen, (d) => ({ ...d, change: "a hidden entry" })),
+	"a file beside the configuration": map(changedGen, (d) => ({ ...d, change: "a file beside the configuration" })),
+	"a file beside grizzle's sources": map(changedGen, (d) => ({ ...d, change: "a file beside grizzle's sources" }))
+}
 )
 
 /**

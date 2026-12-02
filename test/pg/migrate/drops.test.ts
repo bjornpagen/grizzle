@@ -28,14 +28,14 @@
  */
 
 import type { Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { aims, caseGen, dropCase, type Feature, features } from "#test/pg/migrate/drops.fixtures.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /** Column steps in dependency order migrate a second version that drops generated fields with the fields they read, converts or rewrites what they read, and drops what else reads them, over stored rows. */
-export const drops = property.explore(aimed(caseGen, aims), {
+export const drops = property.explore(steeredAt(caseGen, aims), {
 	needs: { substrate: Substrate.fresh(baseSubstrate) },
 	situations: features satisfies ReadonlyArray<Reached<Feature>>,
 	budget: { floor: 6, steered: 2 * features.length },

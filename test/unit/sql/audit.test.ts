@@ -34,7 +34,7 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { aimed } from "@bjornpagen/testing/gen"
+import { steeredAtList } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { costChosenStatement } from "#compiler/sql/bind.ts"
@@ -240,7 +240,7 @@ export const everyStatementAGeneratedWriteProgramPlacesPassesBothAuditsPrintsAsI
  */
 export const aStatementBrokenAtOneSiteIsRefusedByTheAuditForExactlyTheRuleItBreaksUnderThatRulesReason =
 	property.explore(
-		aimed(
+		steeredAtList(
 			breakCaseOf<BreakFeature>(breakSketchGen, statementBreaks.length, []),
 			breakAims(breakReaching, breakSituations)
 		),
@@ -352,7 +352,7 @@ export const aStatementBrokenAtOneSiteIsRefusedByTheAuditForExactlyTheRuleItBrea
  */
 export const aStatementBrokenAtOneSiteIsAdmittedWhenTheRewriteIsFaithfulAndPrintsAsTheRewriteDeclares =
 	property.explore(
-		aimed(
+		steeredAtList(
 			breakCaseOf<FaithfulFeature>(liveSketchGen, faithfulRewrites.length, []),
 			breakAims(faithfulReaching, faithfulSituations)
 		),
@@ -415,7 +415,7 @@ export const aStatementBrokenAtOneSiteIsAdmittedWhenTheRewriteIsFaithfulAndPrint
  */
 export const aPrintedStatementBrokenAtOneTokenIsRefusedByTheTextAuditForExactlyTheRuleItBreaks =
 	property.explore(
-		aimed(
+		steeredAtList(
 			breakCaseOf<TextBreakFeature>(breakSketchGen, textBreaks.length, []),
 			breakAims(textReaching, textBreakSituations)
 		),

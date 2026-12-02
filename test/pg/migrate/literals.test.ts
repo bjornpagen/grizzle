@@ -32,20 +32,13 @@
 import { aimed } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
-import {
-	aims,
-	caseGen,
-	type LiteralFeature,
-	literalFeatures,
-	runCase
-} from "#test/pg/migrate/literals.fixtures.ts"
+import { aims, caseGen, type LiteralFeature, runCase } from "#test/pg/migrate/literals.fixtures.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 
 /** A drafted folder read and written back by a text tool applies, passes the drift check and installs the constants drafted, every control character and long constant among them. */
 export const aDraftedFolderReadAndWrittenBackByATextToolAppliesPassesTheDriftCheckAndInstallsTheConstantsDrafted =
 	property.explore(aimed(caseGen, aims), {
 		needs: { substrate: Substrate.fresh(baseSubstrate) },
-		situations: literalFeatures,
 		check:
 			({ substrate }, c: Case<LiteralFeature>) =>
 			(value) =>

@@ -27,7 +27,6 @@
  * term's, its parts' texts joined in order.
  */
 
-import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
@@ -36,7 +35,6 @@ import {
 	runEquation,
 	runTerm,
 	runWritten,
-	type SplitFeature,
 	splitTemplate,
 	writtenGen
 } from "#test/pg/compute/concat-equation.fixtures.ts"
@@ -46,23 +44,6 @@ import {
 	type TermFeature
 } from "#test/support/unit/compute/concat-equation.fixtures.ts"
 
-/** Each count of parts and bracketing, each verdict of a row, and the two shapes its kills turn on. */
-const equationSituations = [
-	"two parts",
-	"three parts",
-	"four parts",
-	"five parts",
-	"a concatenation nested two deep",
-	"a concatenation nested in a second operand",
-	"the equation holds",
-	"the lengths hold and a middle part differs",
-	"a NULL operand",
-	"a part of multibyte characters",
-	"an empty part",
-	"a concatenation nested in a side over a column of no bound",
-	"the equation holds over a part of no bound and a whole of some bytes"
-] as const satisfies ReadonlyArray<Reached<EquationCaseFeature>>
-
 /**
  * An equation of a text with a concatenation of any number of parts, lowered as a query and as a check lowers it, is on
  * PostgreSQL the whole against the parts in order, NULL at a NULL operand, as the host evaluates it.
@@ -70,21 +51,12 @@ const equationSituations = [
  * Its budget, derived:
  *
  * @limitKind derived
- * @owner test/pg/compute/concat-equation.test.ts, this property's search
- * @unit cases: the rotating stream's runs, and the steered phase's most
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 1, as it ran before: the rotating stream explores for what no situation names, and no claim rests
- *   on it; steered, one case per situation: its space is aimed (concat-equation.fixtures.ts equationCases), a case whose
- *   turn aims at a situation an equation stated to reach it, so it reaches it by construction, and the runner's turns
- *   aim a window's cases at distinct pending situations (the toolchain's features.ts Turns), so none is pending after as
- *   many steered cases as there are situations. Each kill's witness is a situation's: a concatenation nested in a side
- *   over a column of no bound, which an equation flattened into two parts types as a term a query refuses; and the
- *   equation holding over a part of no bound and a whole of some bytes, which a guard of zero bytes refuses
+ * @derivation runs 1, as it ran before: the rotating stream explores for what no situation names, and no claim rests on
+ *   it
  */
 export const anEquationWithAConcatenationOfAnyNumberOfPartsIsOnPostgreSQLTheWholeAgainstThePartsInOrderInAQueryAndACheck =
 	property.explore(equationCases, {
 		needs: { tx: Substrate.rolledBack(baseSubstrate) },
-		situations: equationSituations,
 		check:
 			({ tx }, k: Case<EquationCaseFeature>) =>
 			(c) =>
@@ -93,7 +65,7 @@ export const anEquationWithAConcatenationOfAnyNumberOfPartsIsOnPostgreSQLTheWhol
 			kind: "specification",
 			name: "the equation's plain meaning, the whole against the parts' texts joined in order, NULL at a NULL operand"
 		},
-		budget: { floor: 1, steered: equationSituations.length },
+		budget: { floor: 1 },
 		kept: [],
 		kills: [
 			{
@@ -113,16 +85,6 @@ export const anEquationWithAConcatenationOfAnyNumberOfPartsIsOnPostgreSQLTheWhol
 		]
 	})
 
-/** A package accepted, refused by the judge and by Inline split, and the parts a lexical form turns on. */
-const splitSituations = [
-	"accepted",
-	"refused by a split over the join",
-	"refused by Inline split",
-	"the lengths hold and a middle part differs",
-	"a part of multibyte characters",
-	"an empty part"
-] as const satisfies ReadonlyArray<SplitFeature>
-
 /**
  * pantry's reference split, a check over the join of each reference with its attribute's lexical form and a row check,
  * each the lexical form against its four parts in order, refuses exactly the references whose lexical form is not them.
@@ -130,20 +92,12 @@ const splitSituations = [
  * Its budget, derived:
  *
  * @limitKind derived
- * @owner test/pg/compute/concat-equation.test.ts, this property's search
- * @unit cases: the rotating stream's runs, and the steered phase's most
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
- * @derivation runs 1, as it ran before: the rotating stream explores for what no situation names, and no claim rests
- *   on it; steered, one case per situation: its space is aimed (concat-equation.fixtures.ts writtenGen), a case whose
- *   turn aims at a situation a package that reaches it, so it reaches it by construction, and the runner's turns aim a
- *   window's cases at distinct pending situations (the toolchain's features.ts Turns), so none is pending after as many
- *   steered cases as there are situations. Its kill's witness is the property's need: a judge whose parts are built in
- *   reverse is refused at the schema's install, before any case
+ * @derivation runs 1, as it ran before: the rotating stream explores for what no situation names, and no claim rests on
+ *   it
  */
 export const aReferenceSplitOverAJoinAndARowCheckRefuseExactlyTheReferencesWhoseLexicalFormIsNotTheirFourPartsInOrder =
 	property.explore(writtenGen, {
 		needs: { substrate: Substrate.rolledBack(splitTemplate) },
-		situations: splitSituations,
 		check:
 			({ substrate }, c) =>
 			(written) =>
@@ -155,7 +109,7 @@ export const aReferenceSplitOverAJoinAndARowCheckRefuseExactlyTheReferencesWhose
 			kind: "specification",
 			name: "a reference split as its lexical form is exactly where that form is its lead, target, params and trail joined in order: the judge and the CHECK refuse exactly the others, each naming its law"
 		},
-		budget: { floor: 1, steered: splitSituations.length },
+		budget: { floor: 1 },
 		kept: [],
 		kills: [
 			{

@@ -13,7 +13,9 @@ import {
 	int,
 	map,
 	string,
-	weighted
+	weighted,
+	steeredAt,
+	type Steered
 } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Order } from "effect"
@@ -275,11 +277,17 @@ const chainAim = <A>(gen: Grammar<A>, feature: (typeof chainFeatures)[number]): 
  * where to cut it, and a steered case whose turn aims at a pending situation drawn at it (chainAim), so the steered
  * phase reaches every situation in at most as many cases as there are.
  */
-export const generatedChains = <A>(gen: Grammar<A>): Aimed<Chain<A>, ChainFeature> =>
-	aimed(
-		chainOf(gen, anyOps, endingGen, anyCut),
-		Arr.map(chainFeatures, (feature) => [feature, chainAim(gen, feature)] as const)
-	)
+export const generatedChains = <A>(gen: Grammar<A>): Steered<Chain<A>, ChainFeature> =>
+	steeredAt(chainOf(gen, anyOps, endingGen, anyCut), {
+		"op rule": chainAim(gen, "op rule"),
+		"op named": chainAim(gen, "op named"),
+		"op attach": chainAim(gen, "op attach"),
+		"op take": chainAim(gen, "op take"),
+		"op import": chainAim(gen, "op import"),
+		"ending set": chainAim(gen, "ending set"),
+		"ending ordered": chainAim(gen, "ending ordered"),
+		"a cut inside the chain": chainAim(gen, "a cut inside the chain")
+	})
 
 /**
  * The round trip of one generated chain over a grammar: its Description decodes and is canonical, is built alike twice,
@@ -559,11 +567,6 @@ export const handles: ReadonlyArray<string> = Kind.handles
 
 export type Handle = "a roster handle" | "no handle"
 
-export const handleSituations = [
-	"a roster handle",
-	"no handle"
-] as const satisfies ReadonlyArray<Handle>
-
 /** A text a match compares a rebuilt row's handle with: one of Kind's handles, or a printable text of up to eight. */
 const handleGen: Gen<string> = weighted([
 	[1, element(nonEmpty(handles, "Kind's handles"))],
@@ -587,7 +590,7 @@ const handleAim = (situation: Handle): Gen<string> => {
  * The rebuilt-row property's space: handleGen, and a steered case whose turn aims at a pending situation drawn at it
  * (handleAim), so the steered phase reaches every situation in at most as many cases as there are.
  */
-export const handleSpace: Aimed<string, Handle> = aimed(
-	handleGen,
-	Arr.map(handleSituations, (situation) => [situation, handleAim(situation)] as const)
-)
+export const handleSpace: Aimed<string, Handle> = aimed(handleGen, {
+	"a roster handle": handleAim("a roster handle"),
+	"no handle": handleAim("no handle")
+})

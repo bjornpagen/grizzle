@@ -36,7 +36,6 @@ import {
 	chainRoundTrip,
 	generatedChains,
 	type Handle,
-	handleSituations,
 	handleSpace,
 	handles,
 	matchingKind,
@@ -111,20 +110,13 @@ export const rebuildingFromADescriptionKeepsTheAttachmentNamesOfARebuiltQueryRef
  * Rebuilding from a Description types a rebuilt recursive row under the schema's rosters, as the original was typed.
  *
  * @limitKind derived
- * @owner test/unit/query/roundtrip.test.ts's property, its search
- * @unit cases: the floor stream's and the steered phase's most; the rotating stream runs to its bound
- * @scope one run of the property, on any run seed: its floor, its steered phase and its rotating stream
  * @derivation floor 15, a quarter of 60, what its suite stated before it became a property
- *   (test/unit/query/roundtrip.test.ts:545 at 8cad5bce); steered, one case per situation: each steered case reaches the
- *   situation its turn aims at by construction (roundtrip.fixtures.ts handleSpace, one of Kind's handles or the empty
- *   text), and the runner's turns aim a window's cases at distinct pending situations (the toolchain's features.ts
- *   Turns), so no situation is pending after as many steered cases as there are situations
+ *   (test/unit/query/roundtrip.test.ts:545 at 8cad5bce)
  */
 export const rebuildingFromADescriptionTypesARebuiltRecursiveRowUnderTheSchemasRostersAsTheOriginalWasTyped =
 	property.explore(handleSpace, {
 		needs: {},
-		budget: { floor: 15, steered: handleSituations.length },
-		situations: handleSituations satisfies ReadonlyArray<Reached<Handle>>,
+		budget: { floor: 15 },
 		check: (_, c: Case<Handle>) => (handle) =>
 			Effect.sync(() => {
 				assert.deepEqual(
