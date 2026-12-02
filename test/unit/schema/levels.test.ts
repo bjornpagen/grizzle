@@ -24,7 +24,10 @@ import { Array as Arr, Effect } from "effect"
 import { checkedSchema } from "#compiler/analysis/schema.ts"
 import { buildTheory } from "#compiler/analysis/theory/theory.ts"
 import { conversionOf, identifierOf } from "#compiler/core/identity.ts"
+import { lawChecks } from "#compiler/deploy/snapshot/violation.ts"
 import {
+	installedAlone,
+	judgedLevels,
 	ownedLo,
 	ownedUp,
 	statementTexts,
@@ -230,3 +233,38 @@ export const aLevelsOwnStatementsAreAPrefixOfTheStatementsOfEverySchemaOverIt = 
 		]
 	}
 )
+
+/** Every law's check, at every level, is served by an index its level's installation plans: Lo installed alone and Up
+ * over it each compile their judge and their laws' checks with no missed index, an upper law's over a lower relation
+ * among them. */
+export const everyLawsCheckAtEveryLevelIsServedByAnIndexItsLevelsInstallationPlans =
+	property.exhaust(finite(shapeGen), {
+		needs: {},
+		situations: ["admitted", "refused"] satisfies ReadonlyArray<Reached<Situation>>,
+		check: (_, c: Case<"admitted" | "refused">) => (shape) =>
+			Effect.sync(() => {
+				const { lo, mid, up } = judgedLevels(shape)
+				if (!up.ok) {
+					c.note("refused")
+					return
+				}
+				c.note("admitted")
+				lawChecks(unwrapped(installedAlone(unwrapped(lo))))
+				lawChecks(unwrapped(installedAlone(unwrapped(mid))))
+				lawChecks(unwrapped(installedAlone(up.value)))
+			}),
+		oracle: {
+			kind: "specification",
+			name: "a missed index is an internal compiler error (physical/indexes/coverage.ts resolverOf), restated"
+		},
+		box: "a key, a check, mutable and a counted family over each level; every containment of four sources into eight targets",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/physical/install/compile.ts",
+				original: "\t\t\t...extensionRequests,\n\t\t\t...routineAsks,\n",
+				replacement: "\t\t\t...extensionRequests,\n",
+				why: "The judge's reads ask no index: its probe of a law's rows at a written key lands on none."
+			}
+		]
+	})

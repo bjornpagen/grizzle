@@ -1,11 +1,18 @@
 /** What the properties of levels.test.ts read: its spaces, models and helpers. */
 
+import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import { defined } from "@bjornpagen/testing/assert"
 import { boolean, element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order } from "effect"
+import type { CompileError } from "#compiler/core/errors.ts"
+import { firstCodebook } from "#compiler/ir/codes.ts"
+import { completeInstallOptions } from "#compiler/physical/complete.ts"
+import type { Installation } from "#compiler/physical/install/compile.ts"
+import { compileInstallation } from "#compiler/program/install.ts"
 import { drawn, natural } from "#compiler/public/fields.ts"
-import { key, on, relation, schema, unit } from "#compiler/public/schema.ts"
-import { own } from "#compiler/schema/own.ts"
+import { query, v } from "#compiler/public/query.ts"
+import { derived, key, on, relation, schema, unit } from "#compiler/public/schema.ts"
+import { installationsOf, type Owned, own, rostersOf } from "#compiler/schema/own.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
 import {
 	checkBuilder,
@@ -195,6 +202,46 @@ export const ownedUp = (statement: Statement) => {
 	return own(defined(schemaDescOf(Up), "Up's description"))
 }
 
+/** P, a relation of Mid, its y contained in Ay's: a rule over a query, which the judge holds by probes. */
+const P = relation("P", { id: Id, y: Id }, ["id"])
+
+/** Ay, Mid's view of each row of Lo's A at its y. */
+const Ay = derived(
+	"Ay",
+	query(Lo).rule((r) => {
+		const { id, y } = v(A, "a")
+		return r.match(A, { id, y }).find({ id, y })
+	})
+)
+
+/** Mid over Lo: P's y contained in Ay's, whose judge probes Lo's A at y. */
+const Mid = schema.extend(
+	[Lo],
+	"Mid",
+	[P, Ay],
+	[containedBuilder(onBuilder(P, ["y"]), onBuilder(Ay, ["y"]))]
+)
+
+/**
+ * The levels of the judged box, each owned alone: Lo; Mid over it, with a rule the judge holds over a lower relation
+ * (Mid); and Up over Mid stating the shape's statement, U among its relations only for a counted family, the one
+ * statement that names U's drawn count.
+ */
+export const judgedLevels = (shape: Shape) => ({
+	lo: own(defined(schemaDescOf(Lo), "Lo's description")),
+	mid: own(defined(schemaDescOf(Mid), "Mid's description")),
+	up: own(
+		defined(
+			schemaDescOf(
+				schema.extend([Mid], "Up", shape.kind === "counted" ? [C, U, UM] : [C, UM], [
+					statementOf(shape)
+				])
+			),
+			"Up's description"
+		)
+	)
+})
+
 /** Lo owned alone, as a process over Lo owns it. */
 export const ownedLo = () => own(defined(schemaDescOf(Lo), "Lo's description"))
 
@@ -208,4 +255,11 @@ export const statementTexts = (owned: {
 			Order.mapInput(Order.Number, ([, at]: readonly [string, number]) => at)
 		),
 		([text]) => text
+	)
+
+/** An owned level installed alone, as a fresh installation of it compiles: its own levels, no login, its own codes. */
+export const installedAlone = (owned: Owned): Result.Result<Installation, CompileError> =>
+	compileInstallation(
+		owned,
+		completeInstallOptions(owned, installationsOf(owned), [], [], firstCodebook(rostersOf(owned)))
 	)
