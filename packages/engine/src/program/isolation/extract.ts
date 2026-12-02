@@ -28,6 +28,7 @@ import {
 	type WriteFact
 } from "#compiler/analysis/isolation/facts.ts"
 import type { InputField } from "#compiler/core/certificate.ts"
+import type { LiteralValue } from "#compiler/core/literal.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import {
 	type Assignment,
@@ -1090,13 +1091,21 @@ const ownColumns = (
 	if (defined === undefined) {
 		return new Map()
 	}
-	const carried = statement.columnBindings(
-		defined.query,
-		defined.columns,
-		defined.ctes,
-		defined.scope
+	return throughSource(
+		statement.columnBindings(defined.query, defined.columns, defined.ctes, defined.scope),
+		source
 	)
-	return source.kind === "derived"
+}
+
+/**
+ * The bindings a source's query carries (Statement.columnBindings) as the source carries them: a derived table's
+ * themselves, a query CTE's each through the source (carriedThrough).
+ */
+const throughSource = (
+	carried: ReadonlyMap<string, BoundTo>,
+	source: FromSource
+): ReadonlyMap<string, BoundTo> =>
+	source.kind === "derived"
 		? carried
 		: new Map(
 				[...carried].map(([column, by]): readonly [string, BoundTo] => [
@@ -1104,7 +1113,6 @@ const ownColumns = (
 					carriedThrough(by, source)
 				])
 			)
-}
 
 /**
  * An UPDATE's or a DELETE's target as its walk reads it, one source per statement, so a reader of its RETURNING names
@@ -1431,6 +1439,77 @@ const unionOf = (arms: ReadonlyArray<BoundTo | undefined>): BoundTo | undefined 
 			? { kind: "union", members: [only, ...more] }
 			: only
 }
+
+/**
+ * The binding a value carries where each of several holds of it, as each row of an INTERSECT is a row of every arm:
+ * one the call holds or its own rows carry before a stored row's; none where none does.
+ */
+const anyHeld = (values: ReadonlyArray<BoundTo | undefined>): BoundTo | undefined =>
+	values.find((v) => callOf(v) !== undefined) ?? values.find((v) => v !== undefined)
+
+/** A literal some row of every group a HAVING keeps holds in a column of an own source of its core (heldLiterals). */
+interface HeldLiteral {
+	readonly alias: string
+	readonly column: string
+	readonly literal: LiteralValue
+}
+
+/**
+ * The literal some row of every group a HAVING keeps holds in a column of an own source of its core (`named`), each
+ * conjunct `bool_or(<alias>.<column> = <literal>)`'s, either side of its `=`: an aggregate true of a group only where
+ * one of its rows holds its argument (write/family/keyset.ts `tagged`'s `holds`). None of any other conjunct, a NOT of
+ * one among them, which keeps a group no row of which holds it.
+ */
+const heldLiterals = (
+	having: Expr | undefined,
+	named: ReadonlyMap<string, Named>
+): ReadonlyArray<HeldLiteral> =>
+	conjunctsOf(having).flatMap((c) => {
+		if (
+			c.kind !== "call" ||
+			c.star ||
+			c.over !== undefined ||
+			c.fn.kind !== "builtin" ||
+			c.fn.name !== "bool_or"
+		) {
+			return []
+		}
+		const [arg] = c.args
+		if (arg?.kind !== "binary" || arg.op !== "=") {
+			return []
+		}
+		const held = (column: Expr, literal: Expr): ReadonlyArray<HeldLiteral> =>
+			column.kind === "column" &&
+			column.table !== undefined &&
+			named.get(column.table)?.kind === "own" &&
+			literal.kind === "literal"
+				? [{ alias: column.table, column: column.column, literal: literal.value }]
+				: []
+		return [...held(arg.left, arg.right), ...held(arg.right, arg.left)]
+	})
+
+/**
+ * Whether a target yields no row whose value is `literal`: it is a literal of another integer, or of the other boolean,
+ * which no type either is of makes equal; any other target may.
+ */
+const otherLiteral = (target: Expr | undefined, literal: LiteralValue): boolean => {
+	if (target?.kind !== "literal") {
+		return false
+	}
+	const { value } = target
+	return (
+		(value.kind === "int" && literal.kind === "int" && value.value !== literal.value) ||
+		(value.kind === "bool" && literal.kind === "bool" && value.value !== literal.value)
+	)
+}
+
+/** The target of a set operation's arm at a place, where its body is a core; none else. */
+const armTarget = (arm: SetOperand, at: number): Expr | undefined =>
+	arm.kind === "core"
+		? arm.targets[at]?.expr
+		: arm.body.kind === "core"
+			? arm.body.targets[at]?.expr
+			: undefined
 
 /** The field a column of a stored table's source is (Stored `field`), or its row's identity, the ctid (rowIdentity). */
 const storedField = (source: Stored, column: string): string | undefined =>
@@ -2887,7 +2966,8 @@ export class Statement {
 	 * itself, or is a column its conditions equate with one, its WHERE's and its inner joins', through any chain of
 	 * their equalities (equalityClosure, the one closure grizzle reads a conjunction's equalities by, a row equality
 	 * each of its items', equalitiesOf), a value the call holds once before any its own rows carry, a column of each own
-	 * source among them the binding its source carries there; a UNION's or UNION ALL's where every arm carries the same,
+	 * source among them the binding its source carries there, of a source whose rows its HAVING holds a literal in only
+	 * some of, those rows' (#heldNames); a UNION's or UNION ALL's where every arm carries the same,
 	 * or each its own binding the call holds (unionOf), an arm that yields no row whatever the tables hold (emptyQuery)
 	 * adding none; an EXCEPT's its left arm's, each row of which it is; an
 	 * INTERSECT's any arm's, each row of which it is, one the call holds or its own rows carry before a stored row's. A
@@ -2931,7 +3011,7 @@ export class Statement {
 		switch (body.kind) {
 			case "core": {
 				const sources = sourcesOf(body.from)
-				const named = namedAfter(sources, ctes, this, scope)
+				const named = this.#heldNames(body.having, sources, ctes, scope)
 				const equalities = [...conjunctsOf(body.where), ...innerConditions(sources)].flatMap(
 					equalitiesOf
 				)
@@ -2998,6 +3078,103 @@ export class Statement {
 				)
 			}
 		}
+	}
+
+	/**
+	 * The names a core's sources add (namedAfter), where its HAVING holds a literal in a column of an own source
+	 * (heldLiterals) that source naming the rows of only those arms of its query's UNION or UNION ALL that may yield
+	 * the literal there (#yielding): every group the core keeps holds such a row, which holds each column the core
+	 * groups by, so a grouped column carries what those arms carry, and each column a WHERE or a join equates with it in
+	 * that row what those arms carry there; of several such conjuncts, any one's, as an INTERSECT's any arm's (anyHeld).
+	 * write/family/keyset.ts `tagged`'s `HAVING bool_or(tag = 0) AND bool_or(tag = 1) AND NOT bool_or(tag = 2)` keeps a
+	 * key keysets 0 and 1 hold and keyset 2 does not, which carries keyset 0's binding or keyset 1's, never only keyset
+	 * 2's, as a binding of all three's union would say.
+	 */
+	#heldNames(
+		having: Expr | undefined,
+		sources: ReadonlyArray<JoinedSource>,
+		ctes: Ctes,
+		scope: Scope
+	): ReadonlyMap<string, Named> {
+		const named = namedAfter(sources, ctes, this, scope)
+		const held = heldLiterals(having, named)
+		if (held.length === 0) {
+			return named
+		}
+		return new Map(
+			[...named].map(([alias, n]): readonly [string, Named] => {
+				const source = sources.find((s) => nameOf(s.source)[0] === alias)?.source
+				const literals = held.filter((h) => h.alias === alias)
+				if (n.kind !== "own" || source === undefined || literals.length === 0) {
+					return [alias, n]
+				}
+				const views = literals.map((h) => this.#yielding(source, h, ctes, scope) ?? n.bound)
+				const columns = new Set(views.flatMap((v) => [...v.keys()]))
+				const bound = new Map(
+					[...columns].flatMap((column): ReadonlyArray<readonly [string, BoundTo]> => {
+						const by = anyHeld(views.map((v) => v.get(column)))
+						return by === undefined ? [] : [[column, by]]
+					})
+				)
+				return [alias, { ...n, bound }]
+			})
+		)
+	}
+
+	/**
+	 * The binding each column of an own source carries in the rows that may hold `held`'s literal in its column: those
+	 * its query's UNION or UNION ALL carries less each arm whose target there is another literal (otherLiteral), as
+	 * #targetBindings reads a UNION of the arms left, or the one arm left; none for a source of no such query, a LATERAL
+	 * derived table, whose query sees the sources before it, or one whose every arm yields another literal there.
+	 */
+	#yielding(
+		source: FromSource,
+		held: HeldLiteral,
+		ctes: Ctes,
+		scope: Scope
+	): ReadonlyMap<string, BoundTo> | undefined {
+		const defined =
+			source.kind === "derived" && source.lateral ? undefined : definedOf(source, ctes, scope)
+		if (defined === undefined) {
+			return undefined
+		}
+		const names = defined.columns.length > 0 ? defined.columns : targetNames(defined.query.body)
+		const at = names.indexOf(held.column)
+		const arms = (
+			q: OperandSelect,
+			inner: Ctes
+		): ReadonlyArray<BoundTo | undefined> | undefined => {
+			const body = q.body
+			if (body.kind === "select") {
+				return arms(body, queryCtes(body.with, inner))
+			}
+			if (body.kind !== "setOp" || (body.op !== "UNION ALL" && body.op !== "UNION")) {
+				return undefined
+			}
+			const [one, two, ...more] = body.arms.filter(
+				(arm) => !otherLiteral(armTarget(arm, at), held.literal)
+			)
+			return one === undefined
+				? undefined
+				: this.#targetBindings(
+						two === undefined ? one : { kind: "setOp", op: "UNION", arms: [one, two, ...more] },
+						inner,
+						defined.scope
+					)
+		}
+		const targets =
+			at < 0 ? undefined : arms(defined.query, queryCtes(defined.query.with, defined.ctes))
+		return targets === undefined
+			? undefined
+			: throughSource(
+					new Map(
+						names.flatMap((name, i): ReadonlyArray<readonly [string, BoundTo]> => {
+							const by = targets[i]
+							return by === undefined || name === undefined ? [] : [[name, by]]
+						})
+					),
+					source
+				)
 	}
 
 	/**
