@@ -19,8 +19,9 @@
  *   holds the targets it judges, so over m redundant dependencies beside m of no determinant its firings grow as m,
  *   never m². Oracle: that growth bound, and the factors each a_i and b_i alone.
  * - A node's steps' sources (logical/props.ts readingIndex, stepSource) and a source column's class (regionProps):
- *   read off its reading indexed once and the source's classes, so over m bindings and outputs with a step of m
- *   targets each the analysis's calls are affine in m. Oracle: that growth.
+ *   read off its reading indexed once and the source's classes, so over a projection of 3m outputs and a region of 2m
+ *   bindings, each with a live step of m targets or more, the analysis's calls are affine in m. Oracle: that growth,
+ *   and each node's step live.
  * - A compile's later analysis of a shared sub-DAG (logical/annotate.ts SharedAnalyses): an analysis reading a sub-DAG
  *   an earlier analysis of the compile recorded annotates and walks none of its nodes, so over a shared chain of n
  *   nodes the later query's analysis makes the same calls at every n. Oracle: that count, constant in n.
@@ -722,9 +723,11 @@ export const aKeySearchAllocatesItsScratchOnceHoweverManySearchesItRuns = proper
 /**
  * A node's steps read what they fix off its reading indexed once (logical/props.ts readingIndex, stepSource): a
  * projection's outputs by name and a region's bindings by variable, each target of each step one lookup, and a region
- * finds a source column's class in the source's classes: so over projections of m outputs and a region of m bindings
- * between them, each with a step of m targets, the analysis's calls are affine in m, where each target scanned the
- * outputs or bindings and each column the source's heading, m² of them.
+ * finds a source column's class in the source's classes: so over a projection of 3m outputs and a region of 2m
+ * bindings over it, each with a live step of m targets or more, the analysis's calls are affine in m, where each target
+ * scanned the outputs or bindings and each column the source's heading, m² of them. Each heading copies what its
+ * node's steps read, so the steps are live (logical/props.ts liveTable) and their sources read: a step from hidden
+ * attributes its heading does not determine is left out, and its sources never read.
  */
 export const aNodesStepsReadTheirSourcesOffItsReadingIndexedOnceAffineInItsColumns =
 	property.exhaust(finite(int(2, 3)), {
@@ -743,13 +746,22 @@ export const aNodesStepsReadTheirSourcesOffItsReadingIndexedOnceAffineInItsColum
 						}),
 						Str.endsWith("logical/props.ts")
 					)
-					const root = defined(analysis.dag.roots[0], "the projection")
+					const root = defined(analysis.dag.roots[0], "the region")
 					assert.equal(
-						defined(analysis.analyzed.props.get(root), "the projection's properties, kept").columns
-							.length,
-						m,
-						"the projection's m outputs"
+						defined(analysis.analyzed.props.get(root), "the region's properties, kept").columns.length,
+						2 * m,
+						"the region's 2m variables"
 					)
+					for (const node of topoOrder(analysis.dag)) {
+						if (node.kind !== "ProjectSet" && node.kind !== "MatchRegion") {
+							continue
+						}
+						const props = defined(analysis.analyzed.props.get(node), "the node's properties, kept")
+						assert.ok(
+							props.stated.rows.some((row) => row.to.length >= m),
+							`the ${node.kind}'s step of m targets is live, so the analysis reads its sources`
+						)
+					}
 					counted.set(
 						m,
 						Arr.reduce([...counts.values()], 0, (n, k) => n + k)

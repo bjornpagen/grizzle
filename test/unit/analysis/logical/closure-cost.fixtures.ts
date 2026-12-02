@@ -568,11 +568,13 @@ export const redundantTable = (m: number) => {
 export type FactorPoint = "from m = 4" | "from m = 6"
 
 /**
- * Over a relation parameter of m columns c_i, a projection of m computed outputs p_i = c_i + 1, a region binding each
- * p_i to a variable v_i, and a projection of m computed outputs o_i = v_i + 1: each projection's step from what its
- * input's key reaches determines its every output, and the region's from the hidden attributes the first projection's
- * outputs are computed from binds its every variable, so each node has one step of m targets, each read off a reading
- * of m outputs or bindings.
+ * Over a relation parameter of m columns c_i, a projection copying each c_i twice, as c_i and d_i, beside m computed
+ * outputs p_i = c_i + 1, and a region binding each d_i to a variable w_i and each p_i to a variable v_i, each c_i to
+ * none. Each heading copies what its node's steps read, so it determines their determinants and every step is live
+ * (logical/props.ts liveTable): the projection's step from its input's key, the c_i, determines its every output, and
+ * the region's from that key, each c_i given by the d_i of its class the scan binds, binds its every variable. So each
+ * node has a step of m targets or more, each read off a reading of m outputs or bindings or more, and the region finds
+ * a c_i's class once for each determinant of the projection reading it.
  */
 export const indexedReading = (m: number): ValidDag => {
 	const q = new Ir(workModel())
@@ -583,26 +585,24 @@ export const indexedReading = (m: number): ValidDag => {
 	)
 	const computed = q.project(
 		rows,
-		Arr.map(columns, (c) => [`p_${c}`, q.op("add", [q.col(rows, c), q.lit(1, int4)])] as const),
-		conservativeMeta
-	)
-	const region = q.region(
 		[
-			{
-				source: computed,
-				bind: Rec.fromEntries(Arr.map(columns, (c) => [`p_${c}`, `v${c}`] as const)),
-				constants: {}
-			}
+			...Arr.map(columns, (c) => [c, c] as const),
+			...Arr.map(columns, (c) => [`d_${c}`, c] as const),
+			...Arr.map(columns, (c) => [`p_${c}`, q.op("add", [q.col(rows, c), q.lit(1, int4)])] as const)
 		],
 		conservativeMeta
 	)
 	return q.build(
-		q.project(
-			region,
-			Arr.map(
-				columns,
-				(c) => [`o_${c}`, q.op("add", [q.col(region, `v${c}`), q.col(region, `v${c}`)])] as const
-			),
+		q.region(
+			[
+				{
+					source: computed,
+					bind: Rec.fromEntries(
+						Arr.flatMap(columns, (c) => [[`d_${c}`, `w${c}`] as const, [`p_${c}`, `v${c}`] as const])
+					),
+					constants: {}
+				}
+			],
 			conservativeMeta
 		)
 	).dag
