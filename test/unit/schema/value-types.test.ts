@@ -15,6 +15,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record as Rec } from "effect"
+import { compileReasonText } from "#compiler/core/errors.ts"
 import { accumulated, drawn, natural, int8 } from "#compiler/public/fields.ts"
 import { rows } from "#compiler/public/schema.ts"
 import { admitClosedRelation, generatedField } from "#compiler/schema/relation.ts"
@@ -66,14 +67,6 @@ const cases = nonEmpty(
 	"the box's cases"
 )
 
-/** The text a refusal states its reason in: a rule's refusal, or a malformed description's rule. */
-const reasonText = (reason: { readonly _tag: string }): string | undefined =>
-	"refusal" in reason && typeof reason.refusal === "string"
-		? reason.refusal
-		: "what" in reason && typeof reason.what === "string"
-			? reason.what
-			: undefined
-
 /** Every admission of a value type refuses a field a field builder made, by its own reason, before describing it. */
 export const everyAdmissionOfAValueTypeRefusesAFieldAFieldBuilderMadeByItsOwnReasonBeforeDescribingIt =
 	property.exhaust(
@@ -91,7 +84,7 @@ export const everyAdmissionOfAValueTypeRefusesAFieldAFieldBuilderMadeByItsOwnRea
 					const { admit, tag, reason } = admissions[admission]
 					const e = throwsRefused(() => admit(writtenFields[written]()), tag)
 					assert.equal(
-						reasonText(e.reason),
+						compileReasonText(e.reason),
 						reason,
 						`${admission} refuses ${written} by its own reason`
 					)
