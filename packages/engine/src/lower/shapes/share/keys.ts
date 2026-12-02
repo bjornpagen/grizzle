@@ -1528,7 +1528,7 @@ export const keysPast = (keys: Keys, blocked: (node: RelNode) => boolean): KeyRe
 			})
 			const steps = s.steps.flatMap((a) => {
 				const read = atom(a)
-				return read === undefined || read.kind !== "read" ? [] : [read]
+				return read?.kind === "read" ? [read] : []
 			})
 			const kept = { ...s, seeds, steps }
 			return seeds.length === s.seeds.length && steps.length === s.steps.length && restricting(kept)
