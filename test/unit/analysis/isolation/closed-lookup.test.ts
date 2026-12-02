@@ -13,7 +13,9 @@
  *
  * Oracle: the specification. Closed, the delete borrows Test exclusively at the test the learned Assignment holds, and
  * the read of Assignment holds Learner at the child its key determines. Open, no lookup at number holds the row, so the
- * delete and the reads of Assignment and TestContent are each a `key` fault.
+ * read of Assignment is a `key` fault, and the read and the delete of TestContent, at no key of Test, are one: the same
+ * record whichever of its statement's reads and writes finds it, which a member states once
+ * (analysis/isolation/borrows.ts memberBorrows).
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -146,7 +148,7 @@ const expected = (
 					"Test exclusive learned Assignment(number=param).test"
 				]
 			}
-		: { faults: ["key TestContent", "key Assignment", "key TestContent"], borrows: [] }
+		: { faults: ["key TestContent", "key Assignment"], borrows: [] }
 
 export const aClosedRelationsLookupAtAnyWholeDeclaredKeyIsLearned = property.exhaust(
 	finite(closedGen),
@@ -178,6 +180,12 @@ export const aClosedRelationsLookupAtAnyWholeDeclaredKeyIsLearned = property.exh
 				original: "\t\tif (held[0] !== undefined) {\n\t\t\treturn held[0]\n\t\t}\n",
 				replacement: "\t\treturn held[0]\n",
 				why: "A unit's relation is looked up only where a unit key holds it, as before CLOSED-LOOKUP: closed Assignment at number finds no site, and the TestContent its row keys is read and deleted at no key of Test, `key` faults (metis start#2 Test, L4)."
+			},
+			{
+				file: "packages/engine/src/analysis/isolation/borrows.ts",
+				original: "\t\tfaults.getOrInsert(canonicalTextOf(f), f)\n",
+				replacement: "\t\tfaults.getOrInsert(JSON.stringify(f), f)\n",
+				why: "A member's faults are kept once by their JSON text, as distinctFaults kept them before: open, the key fault of TestContent's delete and the same of its read, whose record states its keys in another order, are both kept, and the open case's faults name TestContent twice."
 			}
 		]
 	}

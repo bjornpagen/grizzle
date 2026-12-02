@@ -371,7 +371,8 @@ export type ServedDeletion =
 
 /**
  * A field a whole deletion equates to a value its call holds once, by the value's text: `:name` for a parameter, as a
- * statement spells it, and `literal <JSON>` for a literal, so two fields of one call equated to one value carry one text.
+ * statement spells it, and `literal <text>` for a literal, `<text>` its canonical text (core/canonical.ts
+ * canonicalTextOf), so two fields of one call equated to one value carry one text.
  */
 export interface EqualedField {
 	readonly field: string

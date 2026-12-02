@@ -15,6 +15,7 @@ import {
 	borrowInstallation,
 	type UnitPlace
 } from "#compiler/analysis/isolation/borrows.ts"
+import { canonicalTextOf } from "#compiler/core/canonical.ts"
 import {
 	type EqualedField,
 	type GroupedReference,
@@ -103,14 +104,18 @@ export const installationWrites = <S extends ParamSource>(
 	)
 }
 
-/** A field-equality member's fields as a whole deletion states them (EqualedField), in field order. */
+/**
+ * A field-equality member's fields as a whole deletion states them (EqualedField), in field order: a literal by its
+ * canonical text (core/canonical.ts canonicalTextOf), which spells every literal a selection holds, a bigint, a Numeric
+ * and a Money among them, one text per value.
+ */
 const equaledFields = (
 	fields: Readonly<Record<string, EqualedDesc>>
 ): ReadonlyArray<EqualedField> =>
 	Object.entries(fields)
 		.map(([field, e]): EqualedField => ({
 			field,
-			value: e.kind === "param" ? `:${e.name}` : `literal ${JSON.stringify(e.value)}`
+			value: e.kind === "param" ? `:${e.name}` : `literal ${canonicalTextOf(e.value)}`
 		}))
 		.toSorted((a, b) => compareStrings(a.field, b.field))
 

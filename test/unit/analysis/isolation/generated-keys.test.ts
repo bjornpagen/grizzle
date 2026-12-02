@@ -189,6 +189,12 @@ export const aReadAtALawColumnGeneratedFromAUnitKeysFieldBindsTheKeyWhereTheValu
 				original: "\treturn bound.find((b) => columns.has(b.field))?.by\n",
 				replacement: "\treturn bound.find((b) => columns.has(b.field) && columns.size < 0)?.by\n",
 				why: "A generated column binds no field: an arbitration at `__package_sel = :package` binds no unit key of Package, a `key` fault (qti-pie's ledger at hub trunk ae1c5a38: publish, statement 101, Attribute's probe at its selected key's `__package_<h> = :package` under unit Package)."
+			},
+			{
+				file: "packages/engine/src/analysis/isolation/borrows.ts",
+				original: "\t\tfaults.getOrInsert(canonicalTextOf(f), f)\n",
+				replacement: "\t\tfaults.getOrInsert(JSON.stringify(f), f)\n",
+				why: "A member's faults are kept once by their JSON text, as distinctFaults kept them before: a key fault of Attribute's write and the same of its read, whose record states its keys in another order, are both kept, and the property's one `key` fault is two."
 			}
 		]
 	})

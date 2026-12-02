@@ -9,14 +9,19 @@
  * members sat in no unit faulted `insert`, `update` and `borrow` (test/schedules/fin/contention.test.ts, census B12).
  *
  * The box: Owner keyed (id) in the unit Holder at id, and Member keyed (mid) in no unit, the member of a family of
- * Owner at its group field owner, every privilege granted on both; one member, its statement updating Owner at
- * id = :o beside: an insert of Member at mid = :m and owner = :o, its probe arbitrating mid = :m alone too; an update of Member at mid bound to the mid of a group
- * read of Member at owner = :o; or an update of Member at mid = :m alone: 3 cases.
+ * Owner at its group field owner, every privilege granted on both, each written by served calls alone (core/certificate.ts
+ * WrittenBy `served`); one member, its statement updating Owner at id = :o beside: an insert of Member at mid = :m and
+ * owner = :o, its probe arbitrating mid = :m alone too; an update of Member at mid bound to the mid of a group read of
+ * Member at owner = :o; or an update of Member at mid = :m alone: 3 cases. Each is proved as the installation proves it
+ * (program/isolation/borrows.ts regroupedChanges): once with no group read, then again with Member's served writes
+ * borrowing each group of Member the first proof read (`grouped`).
  *
  * Oracle: the specification. The insert and the predecessor's update borrow Holder exclusively at :o, the owner's
  * update's key and theirs, and fault nothing; the update at :m alone binds no key of Holder: a `key` fault of the write,
- * and its read of Member at its whole primary key, a relation a role changes outside every declared unit, locks that
- * row shared, Member's derived unit (core/certificate.ts BorrowLock `rows`).
+ * and nothing else, its read of Member at its whole primary key, a relation a role changes outside every declared unit,
+ * a group of Member's derived unit at mid (core/certificate.ts GroupedReference, Member referencing itself), which
+ * every served write of Member borrows exclusively there, its own update among them: the member locks that row
+ * exclusively at :m.
  *
  * Features: each member.
  */
@@ -26,7 +31,11 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case as PropertyCase, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
-import { borrowInstallation, memberBorrows } from "#compiler/analysis/isolation/borrows.ts"
+import {
+	type BorrowInstallation,
+	borrowInstallation,
+	memberBorrows
+} from "#compiler/analysis/isolation/borrows.ts"
 import {
 	bindingText,
 	type MemberFacts,
@@ -34,7 +43,12 @@ import {
 	type RelationFacts,
 	type WriteFact
 } from "#compiler/analysis/isolation/facts.ts"
-import type { Borrow, BorrowFault } from "#compiler/core/certificate.ts"
+import type {
+	Borrow,
+	BorrowFault,
+	GroupedReference,
+	WrittenBy
+} from "#compiler/core/certificate.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
 
 type Member = "an append" | "a predecessor's update" | "an update at its own key alone"
@@ -70,20 +84,22 @@ const all: ReadonlySet<TablePrivilege> = new Set<TablePrivilege>([
 	"DELETE"
 ])
 
-const installation = borrowInstallation(
-	relations,
-	[
-		new Map([
-			["Owner", all],
-			["Member", all]
-		])
-	],
-	new Map([["Owner", { unit: "Holder", fields: [{ key: "id", field: "id" }] }]]),
-	new Map(),
-	new Set(),
-	new Set(),
-	new Map()
-)
+/** The installation, the member's writes served as `by` states them. */
+const installationOf = (by: ReadonlyMap<string, WrittenBy>): BorrowInstallation =>
+	borrowInstallation(
+		relations,
+		[
+			new Map([
+				["Owner", all],
+				["Member", all]
+			])
+		],
+		new Map([["Owner", { unit: "Holder", fields: [{ key: "id", field: "id" }] }]]),
+		new Map(),
+		new Set(),
+		new Set(),
+		by
+	)
 
 const read = (relation: string, mode: ReadFact["mode"], bound: ReadFact["group"]): ReadFact => ({
 	relation,
@@ -179,7 +195,7 @@ const expectedOf = (
 	readonly borrows: ReadonlyArray<string>
 } =>
 	m === "an update at its own key alone"
-		? { faults: ["key"], borrows: ["shared mid=:m", "exclusive id=:o"] }
+		? { faults: ["key"], borrows: ["exclusive mid=:m", "exclusive id=:o"] }
 		: { faults: [], borrows: ["exclusive id=:o"] }
 
 /** A borrow as the comparison reads it: its mode and each bound site's fields with what binds them. */
@@ -216,7 +232,38 @@ export const aFamilyMemberOutsideEveryUnitIsWrittenUnderItsOwnersUnitAtItsGroup 
 		check: (_, k: PropertyCase<Member>) => (m: Member) =>
 			Effect.sync(() => {
 				k.note(m)
-				const proof = memberBorrows(memberOf(m), installation)
+				const member = memberOf(m)
+				/** As the pipeline compiles it (program/isolation/borrows.ts regroupedChanges): once with no group
+				 * read, then again with Member's writes borrowing each group the first compile read (groupedWrites). */
+				const servedBy = (
+					grouped: ReadonlyArray<GroupedReference>
+				): ReadonlyMap<string, WrittenBy> =>
+					new Map<string, WrittenBy>([
+						["Owner", { kind: "served", inserts: false, updates: true, deletes: [], grouped: [] }],
+						[
+							"Member",
+							{
+								kind: "served",
+								inserts: m === "an append",
+								updates: m !== "an append",
+								deletes: [],
+								grouped
+							}
+						]
+					])
+				const first = memberBorrows(member, installationOf(servedBy([])))
+				const proof = memberBorrows(
+					member,
+					installationOf(
+						servedBy(
+							Arr.flatMap(first.groups, (g): ReadonlyArray<GroupedReference> =>
+								g.child === "Member"
+									? [{ relation: g.relation, fields: g.fields, columns: g.columns }]
+									: []
+							)
+						)
+					)
+				)
 				const expected = expectedOf(m)
 				assert.deepEqual(
 					Arr.map(proof.faults, (f) => f.kind),
@@ -226,7 +273,7 @@ export const aFamilyMemberOutsideEveryUnitIsWrittenUnderItsOwnersUnitAtItsGroup 
 				assert.deepEqual(
 					Arr.map(proof.borrows, borrowText),
 					[...expected.borrows],
-					`${m}: the member's borrows of Holder`
+					`${m}: the member's borrows`
 				)
 			}),
 		oracle: {
@@ -253,7 +300,7 @@ export const aFamilyMemberOutsideEveryUnitIsWrittenUnderItsOwnersUnitAtItsGroup 
 				original:
 					"\t\t\tconst by = fieldBinding(at, site.read, f.field) ?? sameRowBinding(at, reach, site, f.field)\n",
 				replacement: "\t\t\tconst by = fieldBinding(at, site.read, f.field)\n",
-				why: "A read at a whole key bound to the row another read finds binds none of that row's other fields: the predecessor's update, found at the group, faults `key` and `borrow` (the family successor's update of contention.test.ts)."
+				why: "A read at a whole key bound to the row another read finds binds none of that row's other fields: the predecessor's update, found at the group, faults `borrow` (the family successor's update of contention.test.ts)."
 			}
 		]
 	}

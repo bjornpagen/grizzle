@@ -238,7 +238,9 @@ export const faultText = (f: BorrowFault): string =>
  * The member's faults, each a read or a write of a relation its family write leaves unkeyed (BorrowFault `key`): none
  * apart; under one unit, where each key the old owner and the members after the moved one are read and written at is
  * learned under that unit at another, an order no call keeps (lockOrder's cycle of one), the old owner's update and
- * reads and the members' reads and writes again, each of the two relations faulted twice.
+ * reads and the members' reads and writes again: one fault of each of the two relations, the same record whichever of
+ * its statement's reads and writes finds it, and a member states each fault once (analysis/isolation/borrows.ts
+ * memberBorrows).
  */
 export const faultsOf = (c: Case): ReadonlyArray<string> => {
 	if (c.units === "apart") {
@@ -246,7 +248,7 @@ export const faultsOf = (c: Case): ReadonlyArray<string> => {
 	}
 	const owner = `key ${OWNER} Holder id`
 	const member = `key ${MEMBER} Holder id`
-	return [member, member, owner, owner]
+	return [member, owner]
 }
 
 /** Whether a key site holds its key by the call's own input or parameters alone. */

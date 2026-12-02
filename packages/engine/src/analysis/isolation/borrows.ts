@@ -130,6 +130,7 @@ import {
 } from "#compiler/analysis/isolation/seals.ts"
 import type { Witness, WitnessOccurrence } from "#compiler/analysis/theory/query.ts"
 import type { HolderSide, Lineage } from "#compiler/analysis/theory/unit.ts"
+import { canonicalTextOf } from "#compiler/core/canonical.ts"
 import type {
 	Borrow,
 	BorrowFault,
@@ -1879,7 +1880,11 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 		const s = member.statements[p.statement]
 		return s !== undefined && decides(s)
 	})
-	const faults: Array<BorrowFault> = []
+	/** The member's faults, each once whatever order its record's keys were written in: by its canonical text. */
+	const faults = new Map<string, BorrowFault>()
+	const fault = (f: BorrowFault): void => {
+		faults.getOrInsert(canonicalTextOf(f), f)
+	}
 	const sweeps: Array<SealedSweep> = []
 	const gathered = new Map<string, Gathered>()
 	/** The bound sites each write of a unit's relation keys its written rows at, by the write. */
@@ -1977,7 +1982,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			 * index arbitrating it, and an update or a delete changes rows no unit holds. */
 			const place = at.units.get(w.relation) ?? ownerPlaces(at, w.relation)[0]
 			if (!at.relations.has(w.relation)) {
-				faults.push({ kind: "facts", statement, relation: w.relation })
+				fault({ kind: "facts", statement, relation: w.relation })
 				continue
 			}
 			/**
@@ -2012,7 +2017,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 						take(grouped.lock, "exclusive", site)
 					}
 				} else {
-					faults.push({
+					fault({
 						kind: "key",
 						statement,
 						relation: w.relation,
@@ -2027,7 +2032,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 				for (const { owner, sets } of kept) {
 					const sites = keptSites(owner, sets, statement, w)
 					if (!isNonEmpty(sites)) {
-						faults.push({
+						fault({
 							kind: "key",
 							statement,
 							relation: w.relation,
@@ -2047,7 +2052,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			}
 			if (place === undefined) {
 				if (w.op !== "insert") {
-					faults.push({
+					fault({
 						kind: w.op === "update" ? "update" : "delete",
 						statement,
 						relation: w.relation
@@ -2091,7 +2096,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 					continue
 				}
 				const [first] = keys
-				faults.push({
+				fault({
 					kind: "key",
 					statement,
 					relation: w.relation,
@@ -2208,7 +2213,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 				for (const owner of ownerPlace(at, family)) {
 					const sites = ownerDataSites(p, family, owner)
 					if (sites === undefined) {
-						faults.push({
+						fault({
 							kind: "key",
 							statement: p.statement,
 							relation: p.read.relation,
@@ -2266,7 +2271,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			} else if (!sealed(p.seal)) {
 				const site = { statement: p.statement, relation: p.read.relation, unit: place.unit }
 				if (!at.sealed.has(place.unit) || at.foundedDirectly.has(place.unit)) {
-					faults.push({ ...site, kind: "key", missing: key.fields, binds: key.binds })
+					fault({ ...site, kind: "key", missing: key.fields, binds: key.binds })
 				} else if (
 					!sweeps.some((x) => x.statement === site.statement && x.relation === site.relation)
 				) {
@@ -2303,15 +2308,15 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 		}
 		const site = { statement: p.statement, relation: p.read.relation }
 		if (p.seal.kind === "factless") {
-			faults.push({ ...site, kind: "facts" })
+			fault({ ...site, kind: "facts" })
 		} else if (at.changed.has(p.read.relation)) {
-			faults.push({
+			fault({
 				...site,
 				kind: "borrow",
 				detail: "a role updates or deletes it outside every unit"
 			})
 		} else if (!foundedGroups(member, p, at)) {
-			faults.push(
+			fault(
 				p.mode === "negated" || p.mode === "counted" || p.mode === "arbiter"
 					? { ...site, kind: "absence", mode: p.mode }
 					: {
@@ -2322,16 +2327,15 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			)
 		}
 	}
-	appendAll(
-		faults,
-		gateFaults(
-			member,
-			reach,
-			placed.filter((p) => !heldFacts.has(p)),
-			read,
-			at
-		)
-	)
+	for (const f of gateFaults(
+		member,
+		reach,
+		placed.filter((p) => !heldFacts.has(p)),
+		read,
+		at
+	)) {
+		fault(f)
+	}
 	/**
 	 * The keys write `w` of statement `statement` binds at `through`, a place as the row it makes `makes` holds it in its
 	 * own fields (writtenRow): at each read that finds the rows it writes (writtenKeys), the key that row's fields bind
@@ -2436,7 +2440,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 						take(unitKey(place).lock, "shared", site)
 					}
 				} else {
-					faults.push({ kind: "check", statement, relation: r.relation, unit: place.unit })
+					fault({ kind: "check", statement, relation: r.relation, unit: place.unit })
 				}
 			}
 		}
@@ -2478,7 +2482,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 											take(through.lock, "shared", site)
 										}
 									} else {
-										faults.push({
+										fault({
 											kind: "law",
 											statement,
 											relation: w.relation,
@@ -2504,10 +2508,9 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			}
 		}
 	}
-	appendAll(
-		faults,
-		lawFaults(member, at, borrowedAt, (w) => writeSites.has(w))
-	)
+	for (const f of lawFaults(member, at, borrowedAt, (w) => writeSites.has(w))) {
+		fault(f)
+	}
 	const series = [...serieses].map((relation): Gathered => ({
 		lock: { kind: "series", relation },
 		mode: "exclusive",
@@ -2523,7 +2526,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 		}))
 	return {
 		borrows,
-		faults: distinctFaults(faults),
+		faults: [...faults.values()],
 		groups: [...groups.values()],
 		facts: relationSet(facts),
 		...sweepFactsOf(member, at, sweeps)
@@ -2693,17 +2696,6 @@ const cycleAmong = (
 		at = from[0]
 	}
 	defect("the locks no order places are some")
-}
-
-/** Faults each once, in their order. */
-const distinctFaults = (faults: ReadonlyArray<BorrowFault>): ReadonlyArray<BorrowFault> => {
-	const seen = new Set<string>()
-	return faults.filter((f) => {
-		const key = JSON.stringify(f)
-		const fresh = !seen.has(key)
-		seen.add(key)
-		return fresh
-	})
 }
 
 /**
