@@ -81,9 +81,10 @@ export const generatedLoginOf = ({ unique, source }: Drawn) => {
 }
 
 /**
- * What the compared side of `w.c_g = <side>` is, where W's column c_g is generated as `app.f(c_a)` and c_h as
- * `app.f2(c_a, c_a)`: a generation over a parameter, over a literal, over the read's own column; another function over a
- * parameter; a generation over too many arguments; c_h's over one parameter twice, or over two parameters.
+ * What the compared side of `w.c_g = <side>` is, where W's column c_g is generated as `app.f(c_a)`, c_h as
+ * `app.f2(c_a, c_a)` and c_i as a copy of c_a: a generation over a parameter, over a literal, over the read's own column;
+ * another function over a parameter; a generation over too many arguments; c_h's over one parameter twice, or over two
+ * parameters; c_i's compared with a function of a parameter, which a copy's generation spells whole.
  */
 export type Side =
 	| "f over a parameter"
@@ -93,6 +94,7 @@ export type Side =
 	| "f over two arguments"
 	| "f2 over one parameter twice"
 	| "f2 over two parameters"
+	| "a copy over a function of a parameter"
 
 const sides = [
 	"f over a parameter",
@@ -101,7 +103,8 @@ const sides = [
 	"another function over a parameter",
 	"f over two arguments",
 	"f2 over one parameter twice",
-	"f2 over two parameters"
+	"f2 over two parameters",
+	"a copy over a function of a parameter"
 ] as const satisfies ReadonlyArray<Side>
 
 export const sideGen: Gen<Side> = element(sides)
@@ -116,10 +119,11 @@ const fnRef = (name: string): QualifiedFunctionRef => ({
 /** A column of the row a generation expression reads: a column of no table. */
 const input = (column: string): Expr => ({ kind: "column", table: undefined, column })
 
-/** W's generated columns: c_g = app.f(c_a), c_h = app.f2(c_a, c_a). */
+/** W's generated columns: c_g = app.f(c_a), c_h = app.f2(c_a, c_a), c_i = c_a. */
 const GENERATIONS: ReadonlyArray<Generation> = [
 	{ column: "c_g", expr: qualifiedCall(fnRef("f"), [input("c_a")]) },
-	{ column: "c_h", expr: qualifiedCall(fnRef("f2"), [input("c_a"), input("c_a")]) }
+	{ column: "c_h", expr: qualifiedCall(fnRef("f2"), [input("c_a"), input("c_a")]) },
+	{ column: "c_i", expr: input("c_a") }
 ]
 
 const P1 = param(1, types.integer)
@@ -143,6 +147,8 @@ const comparedOf = (side: Side): readonly [string, Expr] => {
 			return ["c_h", qualifiedCall(fnRef("f2"), [P1, P1])]
 		case "f2 over two parameters":
 			return ["c_h", qualifiedCall(fnRef("f2"), [P1, P2])]
+		case "a copy over a function of a parameter":
+			return ["c_i", qualifiedCall(fnRef("other"), [P1])]
 	}
 }
 
@@ -166,7 +172,8 @@ export const SIDE_NAMES: ExtractNames = {
 					["c_a", "a"],
 					["c_b", "b"],
 					["c_g", "g"],
-					["c_h", "h"]
+					["c_h", "h"],
+					["c_i", "i"]
 				]).get(column)
 			: undefined,
 	readsNoTable: () => true,
@@ -179,7 +186,7 @@ export const SIDE_NAMES: ExtractNames = {
 /**
  * The model: the field a side binds and its binding, where it binds one. A generation over values the call holds binds
  * its column to that generation (ReadBinding `computed`), its column read once per input; a generation over the read's
- * own column, another function or another shape binds nothing.
+ * own column, another function or another shape binds nothing, and so does a copy's: it computes nothing of its input.
  */
 export const expectedOf = (
 	side: Side
@@ -221,6 +228,7 @@ export const expectedOf = (
 		case "another function over a parameter":
 		case "f over two arguments":
 		case "f2 over two parameters":
+		case "a copy over a function of a parameter":
 			return undefined
 	}
 }

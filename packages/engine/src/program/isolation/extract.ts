@@ -3202,13 +3202,17 @@ const computedBinding = (
  * outermost first (levelPreorder): `pattern`'s, walked beside them, meet a node of `e` of their own kind at each place
  * but a column they read, where the subexpression of `e` at that place stands, skipped whole. The substituted pattern is
  * then printed against `e`, which settles every member a kind leaves open, every node of `e` the walk left over, and
- * each column read twice as one input.
+ * each column read twice as one input. None where `pattern` is one column, which stands for all of `e`: a generation that
+ * copies a column computes nothing, so `e` is bound only as `e` itself is, never through it.
  */
 const generationInputs = (
 	pattern: Expr,
 	e: Expr,
 	target: ReadonlyArray<Expr>
 ): ReadonlyMap<string, Expr> | undefined => {
+	if (pattern.kind === "column") {
+		return undefined
+	}
 	const inputs = new Map<string, Expr>()
 	let at = 0
 	for (const node of levelPreorder(pattern)) {

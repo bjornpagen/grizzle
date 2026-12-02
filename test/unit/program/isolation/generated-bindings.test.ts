@@ -83,11 +83,12 @@ export const anInsertsProbeOfAKeyOverAGeneratedColumnArbitratesThatWholeKey = pr
 /**
  * A condition equating a generated column with its generation over values the call holds binds the column to that
  * generation (ReadBinding `computed`), each column it reads once, by what it is bound to; a generation over the read's
- * own column, another function, or the generation's shape over other arguments binds nothing.
+ * own column, another function, the generation's shape over other arguments, or a copy's generation, which computes
+ * nothing, binds nothing.
  */
 export const aConditionEquatingAGeneratedColumnWithItsGenerationOverHeldValuesBindsIt =
 	property.exhaust(finite(sideGen), {
-		box: "SELECT 1 FROM app.w AS w WHERE w.c_g = <side> or w.c_h = <side>, c_g = app.f(c_a) and c_h = app.f2(c_a, c_a), each side drawn",
+		box: "SELECT 1 FROM app.w AS w WHERE w.c_g, w.c_h or w.c_i = <side>, c_g = app.f(c_a), c_h = app.f2(c_a, c_a) and c_i = c_a, each side drawn",
 		needs: {},
 		situations: [
 			"f over a parameter",
@@ -96,7 +97,8 @@ export const aConditionEquatingAGeneratedColumnWithItsGenerationOverHeldValuesBi
 			"another function over a parameter",
 			"f over two arguments",
 			"f2 over one parameter twice",
-			"f2 over two parameters"
+			"f2 over two parameters",
+			"a copy over a function of a parameter"
 		] satisfies ReadonlyArray<Reached<Side>>,
 		check: (_, c: Case<Side>) => (side: Side) =>
 			Effect.sync(() => {
@@ -129,6 +131,12 @@ export const aConditionEquatingAGeneratedColumnWithItsGenerationOverHeldValuesBi
 				original: "\t\tif (held.length === inputs.size) {",
 				replacement: "\t\tif (held.length >= 0) {",
 				why: "A generation over the read's own column, which the call holds no value of, binds the column; the property fails."
+			},
+			{
+				file: "packages/engine/src/program/isolation/extract.ts",
+				original: '\tif (pattern.kind === "column") {\n\t\treturn undefined\n\t}\n',
+				replacement: "",
+				why: "A copy's generation, one column, stands for all of the side it is compared with, so binding the side binds that side again, without end: c_i compared with a function of a parameter overflows the stack (test/pg/write/reinsert's kept case, a counted member whose generated g copies its v, died so); the property fails."
 			}
 		]
 	})
