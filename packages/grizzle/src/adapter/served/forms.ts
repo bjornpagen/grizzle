@@ -18,6 +18,7 @@ import type { RoleContext } from "#adapter/served/role.ts"
 import type { InstallationWitness } from "#adapter/witness/index.ts"
 import { paramDomainsOf } from "#compiler/plan/catalog.ts"
 import {
+	borrowRefused,
 	type ChangeEntry,
 	type CompiledWrite,
 	compiledFacts,
@@ -40,12 +41,11 @@ import {
 	catchRefusal,
 	type CallerParamDecl,
 	type Codebook,
-	CompileError,
+	type CompileError,
 	Engine,
 	type InstalledSource,
 	noClock,
 	type ParamSource,
-	SourceLoc,
 	type QueryDesc,
 	recordsReader,
 	type RowDecoder,
@@ -299,14 +299,7 @@ const provedEntry = <S extends ParamSource>(
 ): Engine.Result<ChangeEntry<S>, CompileError> => {
 	const faults = entry.compiled.locks.faults
 	if (Arr.isReadonlyArrayNonEmpty(faults)) {
-		return Engine.err(
-			CompileError.make({
-				_tag: "BorrowRefused",
-				at: SourceLoc("db.apply", []),
-				member: at,
-				faults
-			})
-		)
+		return Engine.err(borrowRefused([{ member: at, faults }], "db.apply"))
 	}
 	return Engine.map(lockRanks(entry.compiled.locks.borrows, order), (ranks) => ({
 		...entry,

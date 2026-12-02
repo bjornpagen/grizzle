@@ -3879,6 +3879,12 @@ class Binder {
 	 * a stored read the binding made the derived table of its seeks (`tableEntry`).
 	 */
 	readonly #delivered = new Map<Alias, ReadonlyMap<string, string>>()
+	/**
+	 * Every missed index the binding met (`#keyedWhole`), each its defect's text, in the order met: the binding goes on
+	 * past each to the next, so its one defect names every missed index of the statement (`settle`), where it named the
+	 * first.
+	 */
+	readonly #missed = new Set<string>()
 
 	constructor(scope: Scope, catalog: ReadCatalog, reads: BinderReads) {
 		this.#scope = scope
@@ -3900,7 +3906,7 @@ class Binder {
 
 	/**
 	 * A keyed binding's whole read of the stored table `table`, written `alias`, in a write's target or an item of a
-	 * level: an internal compiler error where one of `conjuncts` equates its columns with a value its level drives
+	 * level: an internal compiler error, kept to the binding's end (`#missed`, `settle`), where one of `conjuncts` equates its columns with a value its level drives
 	 * (`driving`, of the value's qualifiers) that no binding states (`undecomposedEquality`), since that read asks no
 	 * index, so index planning never refuses the index it lacks, and its advice holds PostgreSQL to a sequential scan
 	 * at each row that drives it: a keyed read without an index covering its bound columns is an internal compiler error
@@ -3921,9 +3927,20 @@ class Binder {
 			[...freeQualifiersOf(value)].every(driving)
 		)
 		if (missed !== undefined) {
-			defect(
+			this.#missed.add(
 				`a keyed read of ${table.relation} as ${alias} read whole beside ${printExpr(missed)}, an equality of its columns with a value its level drives that no binding reads, which asks no index of the read: a missed index`
 			)
+		}
+	}
+
+	/**
+	 * The binding's end: an internal compiler error naming every missed index it met (`#missed`), each a keyed read
+	 * without an index covering its bound columns (the missed-index law, physical/indexes/coverage.ts); nothing where it
+	 * met none.
+	 */
+	settle(): void {
+		if (this.#missed.size > 0) {
+			defect([...this.#missed].join("; and "))
 		}
 	}
 
@@ -3941,6 +3958,12 @@ class Binder {
 	 * error naming it (Law 3).
 	 */
 	plan(): ReadPlan<AccessIndexRequest> {
+		this.settle()
+		return this.#unsettled()
+	}
+
+	/** The plan of what the binding bound (`plan`), the missed indexes it met left to the binding that holds it. */
+	#unsettled(): ReadPlan<AccessIndexRequest> {
 		const named = new Set<Alias>()
 		for (const level of this.#levels) {
 			if (level.name.kind === "named") {
@@ -5492,12 +5515,15 @@ class Binder {
 			nested.#whole = this.#whole
 			nested.#restrictions = restrictions
 			nested.query(query, apartEnv, { kind: "named", name: alias })
+			for (const missed of nested.#missed) {
+				this.#missed.add(missed)
+			}
 			if (scope.minted() !== view.minted) {
 				defect(
 					`the world view ${view.name.schema}.${view.name.name}'s body bound again under its view scope mints ${scope.minted()} names, its installation's ${view.minted}`
 				)
 			}
-			return nested.plan().levels
+			return nested.#unsettled().levels
 		}
 		const first = levelsAt(view.ordinal)
 		if (first.length <= 1) {
@@ -6426,7 +6452,9 @@ export const bindView = (
 		? once
 		: defect("a view's body after its logical rewrites a set still")
 	const scope = new ViewScope(ordinal)
-	const bound = new Binder(scope, catalog, keyedReads).selectOf(prepared)
+	const binder = new Binder(scope, catalog, keyedReads)
+	const bound = binder.selectOf(prepared)
+	binder.settle()
 	return { prepared, bound, minted: scope.minted() }
 }
 

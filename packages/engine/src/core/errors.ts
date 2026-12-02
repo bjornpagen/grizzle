@@ -49,8 +49,8 @@ import type {
 	BorrowFault,
 	BorrowLock,
 	JoinedField,
-	MemberAt,
-	OrderEdge
+	OrderEdge,
+	RefusedMember
 } from "#compiler/core/certificate.ts"
 import {
 	type FormattedFile,
@@ -562,9 +562,10 @@ const keyRefusalText = (key: KeyRefusal): string => keyFaultText(key.subject, ke
  * - `Misdeclared`: a declaration of the draft names what the previous snapshot and the target do not bear out, as
  *   `misdeclared` says (Misdeclaration): the converse of UndeclaredDrop, each declaration standing for exactly the
  *   change it names.
- * - `BorrowRefused`: the change member `member` (MemberAt) has sites the borrow rules do not prove
- *   (analysis/isolation/borrows.ts memberBorrows), each `faults`' (core/certificate.ts BorrowFault): every write runs
- *   READ COMMITTED, so a site no borrow holds is a race another call can win, and generate serves no such member.
+ * - `BorrowRefused`: every change member of `refused` (core/certificate.ts RefusedMember), in login, role and member
+ *   order, has sites the borrow rules do not prove (analysis/isolation/borrows.ts memberBorrows), each of its `faults`'
+ *   (BorrowFault): every write runs READ COMMITTED, so a site no borrow holds is a race another call can win, and
+ *   generate serves no such member. One refusal names them all, so one run of generate reports every member to fix.
  * - `UnrankedLock`: a write compiled beside the installation's served writes, a test's ChangeSet, borrows `lock`, which
  *   the installation's lock order ranks not at all, or, held under `under`, ranks at or below it (core/certificate.ts
  *   LockOrder), so no rank of it keeps every call's locks in one order: serve the ChangeSet from a workload of the
@@ -819,8 +820,7 @@ export type CompileReason =
 	| {
 			readonly _tag: "BorrowRefused"
 			readonly at: SourceLoc
-			readonly member: MemberAt
-			readonly faults: NonEmptyReadonlyArray<BorrowFault>
+			readonly refused: NonEmptyReadonlyArray<RefusedMember>
 	  }
 	| {
 			readonly _tag: "UnrankedLock"
@@ -1085,6 +1085,10 @@ const fieldsText = (
 	pick: (j: JoinedField) => string
 ): string => joined.map(pick).join(", ")
 
+/** A refused change member (core/certificate.ts RefusedMember): where it is, then every site of it no borrow proves. */
+const refusedMemberText = ({ member, faults }: RefusedMember): string =>
+	`change member ${member.member} of login ${member.login}, role ${member.role}, runs READ COMMITTED with sites no borrow proves: ${faults.map(borrowFaultText).join("; ")}`
+
 /** What one unproven site of a member is (core/certificate.ts BorrowFault), its statement first, and its one fix. */
 const borrowFaultText = (fault: BorrowFault): string => {
 	const at = `statement ${fault.statement + 1}, ${fault.relation}`
@@ -1208,7 +1212,7 @@ export const compileReasonText = (reason: CompileReason): string => {
 		case "ReadBackCrossesStatements":
 			return readBackCrossingText(reason.read, reason.delta)
 		case "BorrowRefused":
-			return `change member ${reason.member.member} of login ${reason.member.login}, role ${reason.member.role}, runs READ COMMITTED with sites no borrow proves: ${reason.faults.map(borrowFaultText).join("; ")}`
+			return reason.refused.map(refusedMemberText).join("\n")
 		case "LockOrderCycle":
 			return lockCycleText(reason.cycle)
 		case "UnrankedLock":

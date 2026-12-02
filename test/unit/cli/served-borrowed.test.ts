@@ -18,7 +18,7 @@
  *
  * Properties, over the draft's own plan as generate and check compile it (draftSchema, then eachServedFile):
  *
- * - Proof: the draft is served, or refused at one of the writer's members (BorrowRefused) exactly where the writer
+ * - Proof: the draft is served, or refused at the writer's members (BorrowRefused) exactly where the writer
  *   inserts Ban or Bar beside a write of the other, every fault of it the law's at Ban or Bar, naming a relation of the
  *   box, never a table, a function or a statement the names grizzle installs leave unresolved (`?"schema"."name"`,
  *   `?function:...`, `?statement:...`), so every object a compiled write of a whole entry reaches is one the borrow
@@ -162,20 +162,22 @@ export const everyServedWriteRunsReadCommittedWithTheBorrowsItsProofNamesAndNoth
 						error?._tag === "BorrowRefused",
 						`the draft is served or refused by the borrow rules, not ${drafted.failure.message}`
 					)
-					assert.deepEqual(
-						[error.member.login, error.member.role],
-						["app", "writer"],
-						"the refused member is the writer's: no other role has a change member"
-					)
-					for (const fault of error.faults) {
-						assert.ok(
-							!Str.startsWith("?")(fault.relation),
-							`${fault.relation} is an object the installed names resolve`
+					for (const { member, faults } of error.refused) {
+						assert.deepEqual(
+							[member.login, member.role],
+							["app", "writer"],
+							"every refused member is the writer's: no other role has a change member"
 						)
-						assert.ok(
-							fault.kind === "law" && (fault.relation === "Ban" || fault.relation === "Bar"),
-							`the refusal is the law's at Ban or Bar, not ${fault.kind} at ${fault.relation}`
-						)
+						for (const fault of faults) {
+							assert.ok(
+								!Str.startsWith("?")(fault.relation),
+								`${fault.relation} is an object the installed names resolve`
+							)
+							assert.ok(
+								fault.kind === "law" && (fault.relation === "Ban" || fault.relation === "Bar"),
+								`the refusal is the law's at Ban or Bar, not ${fault.kind} at ${fault.relation}`
+							)
+						}
 					}
 					notes.note("a member refused by the borrow rules")
 					return

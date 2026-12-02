@@ -196,8 +196,12 @@ export const aLawFaultNamesTheFieldsItsWitnessJoinsTheWrittenRowAtAndTheUnitThat
 						: CompileError.make({
 								_tag: "BorrowRefused",
 								at: SourceLoc("law-joins", []),
-								member: { login: "proctoring", role: "writer", member: `admit${c.judged}` },
-								faults: [fault]
+								refused: [
+									{
+										member: { login: "proctoring", role: "writer", member: `admit${c.judged}` },
+										faults: [fault]
+									}
+								]
 							}).message
 				assert.deepEqual(
 					Str.includes(`declare a unit holding ${c.judged} at (room) and ${other(c)} at (room)`)(

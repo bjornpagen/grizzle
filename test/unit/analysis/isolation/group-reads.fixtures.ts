@@ -142,11 +142,17 @@ export const runDrafted = (drawn: Drawn, c: Case<GroupReadFeature>) =>
 		const expected = refusedAs[drawn.shape]
 		assert.ok(
 			error?._tag === "BorrowRefused" &&
-				error.member.member === "copy" &&
 				Arr.some(
-					error.faults,
-					(f) =>
-						f.kind === "borrow" && f.relation === expected.relation && f.detail === expected.detail
+					error.refused,
+					({ member, faults }) =>
+						member.member === "copy" &&
+						Arr.some(
+							faults,
+							(f) =>
+								f.kind === "borrow" &&
+								f.relation === expected.relation &&
+								f.detail === expected.detail
+						)
 				),
 			`${Formatter.format(drawn)}: a racy read is refused at ${expected.relation}, "${expected.detail}", where ${Result.isFailure(draft) ? draft.failure.message : "it is served"}`
 		)

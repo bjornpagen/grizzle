@@ -230,6 +230,12 @@ export interface MemberAt {
 	readonly member: string
 }
 
+/** A change member generate refuses (core/errors.ts BorrowRefused): where it is, and every site of it no borrow proves. */
+export interface RefusedMember {
+	readonly member: MemberAt
+	readonly faults: NonEmptyReadonlyArray<BorrowFault>
+}
+
 /**
  * One edge of the lock order (LockOrder), as a member's borrows need it: `from` ranks before `to`, a lock `by` borrows in
  * flight before one it borrows at the judge (`flight`), or a held site's `under` before the lock that site keys

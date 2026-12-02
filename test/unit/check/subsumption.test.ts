@@ -252,8 +252,8 @@ export const anUpCastIsADefectWhereItIsBuilt = property.exhaust(
 		kills: [
 			{
 				file: "packages/text/src/base/invariant.ts",
-				original: `export const defect: (what: string) => never = (what) => {\n\tthrow new Error(\`grizzle internal invariant: \${what}\`)\n}\n`,
-				replacement: `export const defect = (what: string): Error => new Error(\`grizzle internal invariant: \${what}\`)\n`,
+				original: `export const defect: (what: string) => never = (what) => {\n\tthrow broken(what)\n}\n`,
+				replacement: `export const defect = (what: string): Error => broken(what)\n`,
 				why: "defect returns the Error it builds again, and every statement that calls it drops it, as SUBMITKEY's up-cast refusal did: builtExpr builds the up-cast it refuses; the property fails."
 			}
 		]

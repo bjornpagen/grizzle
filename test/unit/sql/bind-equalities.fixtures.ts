@@ -4,6 +4,7 @@
  * one item at literals, a DELETE's target using S), and the statement of each.
  */
 
+import { assert } from "@bjornpagen/testing/assert"
 import { type FiniteSpace, element, finite } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order } from "effect"
 import type { Delete, Expr, Select } from "#compiler/sql/ast.ts"
@@ -79,9 +80,12 @@ export const equalityCases: FiniteSpace<EqualityCase> = finite((source) => ({
 }))
 
 /** The conjunct of `form` over T's a and b and the values `x` and `y`. */
-const conjunctOf = (form: EqualityForm, x: Expr, y: Expr): Expr => {
-	const a = col("t", "a")
-	const b = col("t", "b")
+const conjunctOf = (form: EqualityForm, x: Expr, y: Expr): Expr => conjunctOver("t", form, x, y)
+
+/** The conjunct of `form` over the a and b of T read as `alias` and the values `x` and `y`. */
+const conjunctOver = (alias: string, form: EqualityForm, x: Expr, y: Expr): Expr => {
+	const a = col(alias, "a")
+	const b = col(alias, "b")
 	switch (form) {
 		case "two column equalities":
 			return and([eq(a, x), eq(b, y)])
@@ -343,4 +347,41 @@ export const caseOutcome = (c: EqualityCase): EqualityOutcome =>
 		c.place === "a level's one item at literals"
 			? conjunctOf(c.form, lit.int(1, types.integer), lit.int(2, types.integer))
 			: conjunctOf(c.form, col("s", "k"), col("s", "w"))
+	)
+
+/** The forms the binder cannot read at a level's item after S: each an internal compiler error there, a missed index. */
+export const missedForms: Arr.NonEmptyReadonlyArray<EqualityForm> = (() => {
+	const missed = Arr.filter(
+		equalityForms,
+		(form) => caseOutcome({ form, place: "a level's item after S" }).kind === "refused"
+	)
+	return Arr.isReadonlyArrayNonEmpty(missed)
+		? missed
+		: assert.fail("some form of an equality is one the binder cannot read")
+})()
+
+/** Two reads of T in one level after S, as `t` and as `t2`, each at a form the binder cannot read. */
+export interface MissedPair {
+	readonly first: EqualityForm
+	readonly second: EqualityForm
+}
+
+/** Every missed form at the first read beside every missed form at the second. */
+export const missedPairs: FiniteSpace<MissedPair> = finite((source) => ({
+	first: element(missedForms)(source),
+	second: element(missedForms)(source)
+}))
+
+/** The statement of a pair: S, then T as t at the first form and T as t2 at the second, each at S's k and w. */
+export const missedPairStatement = (pair: MissedPair): Select =>
+	select(
+		keyedSet(
+			[target(col("t", "b"))],
+			[table("app", "s", "s"), table("app", "t", "t"), table("app", "t", "t2")],
+			and([
+				conjunctOver("t", pair.first, col("s", "k"), col("s", "w")),
+				conjunctOver("t2", pair.second, col("s", "k"), col("s", "w"))
+			]),
+			"two reads of T after S"
+		)
 	)

@@ -1,3 +1,4 @@
+import { defectsKept } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { sameContent } from "#compiler/core/canonical.ts"
 import { CompileError, prose } from "#compiler/core/errors.ts"
@@ -18,7 +19,11 @@ import {
 	type ExecutionRequest,
 	templateFor
 } from "#compiler/program/template.ts"
-import type { ChangeRefused, ServableRole } from "#compiler/program/workload/change.ts"
+import {
+	type ChangeRefused,
+	changeRefusals,
+	type ServableRole
+} from "#compiler/program/workload/change.ts"
 import { programsOn } from "#compiler/program/workload/roles.ts"
 import type { ReadDesc, WorkloadProgram } from "#compiler/program/workload/value.ts"
 import { queryState } from "#compiler/query/build/state.ts"
@@ -284,7 +289,9 @@ export type RoleReads = ReadonlyMap<string, CompiledRead>
  * role's reader over the login's artifacts `base` (ReadCompiles), once for every role that reads alike, its clocked
  * readings counting from `clock` (reads.ts compiledRead), by the role's name, in the roles' order: what the installation asks the indexes of a login's reads for (servedWorkload), before any of them is
  * projected, so the served file each is projected into later resolves every read it makes, and what that served file
- * projects. A read that does not compile on a role is that role's ChangeRefused at the program.
+ * projects. A read that does not compile on a role is that role's ChangeRefused at the program. A read whose compile
+ * dies of a defect is kept at its role and program, and the reads go on without it: every read's defect is thrown as
+ * one once every role compiled, beside the refusal it met (core invariant.ts defectsKept).
  */
 export const loginReads = (
 	workload: ReadonlyArray<unknown>,
@@ -292,26 +299,32 @@ export const loginReads = (
 	clock: ClockSource,
 	base: SchemaArtifacts,
 	compiles: ReadCompiles
-): Result.Result<ReadonlyMap<string, RoleReads>, ChangeRefused> => {
-	const out = new Map<string, RoleReads>()
-	for (const [name, role] of roles) {
-		const running = programsOn(role.input, workload)
-		if (!running.ok) {
-			return Result.err({ role: name, program: undefined, error: running.error })
-		}
-		const compile = readerCompile(compiles.readerOf(role, base), role.input)
-		const reads = new Map<string, CompiledRead>()
-		for (const member of running.value) {
-			if (member.kind === "changeSet") {
-				continue
+): Result.Result<ReadonlyMap<string, RoleReads>, ChangeRefused> =>
+	defectsKept((log): Result.Result<ReadonlyMap<string, RoleReads>, ChangeRefused> => {
+		const out = new Map<string, RoleReads>()
+		for (const [name, role] of roles) {
+			const running = programsOn(role.input, workload)
+			if (!running.ok) {
+				return Result.err({ role: name, program: undefined, error: running.error })
 			}
-			const read = compiledRead(member, compile, clock)
-			if (!read.ok) {
-				return Result.err({ role: name, program: member.name, error: read.error })
+			const compile = readerCompile(compiles.readerOf(role, base), role.input)
+			const reads = new Map<string, CompiledRead>()
+			for (const member of running.value) {
+				if (member.kind === "changeSet") {
+					continue
+				}
+				const read = log.kept(`role ${name}, program ${member.name}`, () =>
+					compiledRead(member, compile, clock)
+				)
+				if (!read.ok) {
+					continue
+				}
+				if (!read.value.ok) {
+					return Result.err({ role: name, program: member.name, error: read.value.error })
+				}
+				reads.set(member.name, read.value.value)
 			}
-			reads.set(member.name, read.value)
+			out.set(name, reads)
 		}
-		out.set(name, reads)
-	}
-	return Result.ok(out)
-}
+		return Result.ok(out)
+	}, changeRefusals)

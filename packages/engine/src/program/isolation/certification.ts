@@ -1,16 +1,23 @@
 /**
  * The borrow certification of an installation's served writes (docs/schema.md "Units"): every change member of every
  * login compiles at READ COMMITTED with the borrows the borrow rules prove its flight needs (write/program/compile.ts
- * LockProof), and here generate refuses any member with a site they do not prove (core/errors.ts BorrowRefused), orders
+ * LockProof), and here generate finds every member with a site they do not prove, which it refuses all at once
+ * (core/errors.ts BorrowRefused), orders
  * every lock kind the members and the judge borrow into one order (analysis/isolation/borrows.ts lockOrder), refusing
  * an order that cycles (LockOrderCycle), and ranks every served write under it (write/borrow/plan.ts lockRanks). No
  * write runs SERIALIZABLE, so no write is lowered again and no role has a level.
  */
-import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { installationOrder } from "#compiler/analysis/isolation/borrows.ts"
 import { catchRefusal, unwrap } from "#compiler/core/canonical.ts"
-import type { Borrow, BorrowsAt, LockOrder, MemberAt } from "#compiler/core/certificate.ts"
+import type {
+	Borrow,
+	BorrowsAt,
+	LockOrder,
+	MemberAt,
+	RefusedMember
+} from "#compiler/core/certificate.ts"
 import { CompileError } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
@@ -27,24 +34,33 @@ import { lockRanks } from "#compiler/write/borrow/plan.ts"
 /**
  * The served writes of every login, by login and then role, as certified: every write ranked under the installation's
  * lock order, over `members`, every served write's borrows, which the installation orders its judge's locks over too
- * (physical/install/extension.ts InstallExtension `borrows`).
+ * (physical/install/extension.ts InstallExtension `borrows`); and `refused`, every member, in login, role and member
+ * order, with a site no borrow proves, which generate refuses all at once (borrowRefused) once it compiled every read
+ * of every login over the rest, so one run reports every refused member beside every internal compiler error.
  */
 export interface Certification<S extends ParamSource = ParamSource> {
 	readonly served: ReadonlyMap<string, ReadonlyMap<string, ServableRole<S>>>
 	readonly members: ReadonlyArray<BorrowsAt>
+	readonly refused: ReadonlyArray<RefusedMember>
 }
+
+/** Where generate refuses the members of its served writes (borrowRefused). */
+export const servedWrites = "the installation's served writes"
 
 /**
  * The certification of `changes`, every login's roles with their change members compiled (program/workload/change.ts
- * servableChanges), by login then role, over the law model `laws`: the first member, in login, role and member order,
- * with a site no borrow proves is refused (BorrowRefused, every such site of it); else the lock order of every member's
- * borrows and the judge's (installationOrder), and every served write ranked under it.
+ * servableChanges), by login then role, over the law model `laws`: every member, in login, role and member order, with
+ * a site no borrow proves, each with every such site of it (Certification `refused`); the lock order of every member's
+ * borrows and the judge's (installationOrder), and every served write ranked under it. An order that does not stand,
+ * or a write it does not rank, beside a refused member is the refused members' refusal (borrowRefused): an order over
+ * a borrow its rules do not prove orders no served write.
  */
 export const certification = <S extends ParamSource>(
 	laws: LawModel,
 	changes: ReadonlyMap<string, ReadonlyMap<string, ServableRole<S>>>
 ): Result.Result<Certification<S>, CompileError> => {
 	const members: Array<BorrowsAt> = []
+	const refused: Array<RefusedMember> = []
 	for (const [login, roles] of changes) {
 		for (const [role, served] of roles) {
 			for (const [member, variants] of served.members) {
@@ -52,24 +68,31 @@ export const certification = <S extends ParamSource>(
 				for (const entry of variantsEntries(variants)) {
 					const faults = entry.compiled.locks.faults
 					if (isNonEmpty(faults)) {
-						return Result.err(
-							CompileError.make({
-								_tag: "BorrowRefused",
-								at: SourceLoc("the installation's served writes", []),
-								member: at,
-								faults
-							})
-						)
+						refused.push({ member: at, faults })
 					}
 					members.push({ at, borrows: entry.compiled.locks.borrows })
 				}
 			}
 		}
 	}
-	return Result.flatMap(installationOrder(laws, members), (order) =>
-		catchRefusal(() => certified(changes, members, order))
+	return Result.mapError(
+		Result.flatMap(installationOrder(laws, members), (order) =>
+			catchRefusal((): Certification<S> => ({ ...certified(changes, members, order), refused }))
+		),
+		(error) => (isNonEmpty(refused) ? borrowRefused(refused, servedWrites) : error)
 	)
 }
+
+/** The one refusal of every member of `refused` (BorrowRefused), each with a site no borrow proves, located at `where`. */
+export const borrowRefused = (
+	refused: NonEmptyReadonlyArray<RefusedMember>,
+	where: string
+): CompileError =>
+	CompileError.make({
+		_tag: "BorrowRefused",
+		at: SourceLoc(where, []),
+		refused
+	})
 
 /**
  * `roles`, a login's roles with their change members compiled, every write ranked under `order` (write/borrow/plan.ts
@@ -113,7 +136,7 @@ const certified = <S extends ParamSource>(
 	changes: ReadonlyMap<string, ReadonlyMap<string, ServableRole<S>>>,
 	members: ReadonlyArray<BorrowsAt>,
 	order: LockOrder
-): Certification<S> => {
+): Omit<Certification<S>, "refused"> => {
 	const served = new Map<string, ReadonlyMap<string, ServableRole<S>>>()
 	for (const [login, roles] of changes) {
 		served.set(login, unwrap(rankedRoles(roles, order)))

@@ -26,13 +26,16 @@ import { AdviceScope } from "#compiler/sql/naming.ts"
 import { planRequests } from "#compiler/sql/plan.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { keyTermText } from "#compiler/sql/requests.ts"
+import { throwsDefect } from "#test/support/assert.ts"
 import {
 	type EqualityCase,
 	equalityCases,
 	equalityForms,
 	equalityPlaces,
 	caseOutcome,
-	equalityStatement
+	equalityStatement,
+	missedPairs,
+	missedPairStatement
 } from "#test/unit/sql/bind-equalities.fixtures.ts"
 import { catalog } from "#test/unit/sql/bind.fixtures.ts"
 
@@ -166,3 +169,48 @@ export const everyEqualityOfAStoredTablesColumnsWithDrivingValuesBindsItsReadOrI
 			}
 		]
 	})
+
+/**
+ * A statement of two missed indexes is one internal compiler error that names both (Binder `#missed`, `settle`), where
+ * the binding stopped at the first: a consumer met one missed index per run of generate (metis's census, seven sites in
+ * one run once every one was reported).
+ *
+ * Property: over T read twice in one level after S, as t and as t2, each at a form the binder cannot read
+ * (bind-equalities.fixtures.ts `missedForms`), the binding's one defect names T's read as t and its read as t2.
+ * Oracle: the specification: each read is a missed index (the property above), and the binding reports each it met.
+ */
+export const aStatementsEveryMissedIndexIsNamedByItsOneInternalCompilerError = property.exhaust(
+	missedPairs,
+	{
+		needs: {},
+		situations: ["two reads of T, each a missed index"],
+		check: (_, c: Case<"two reads of T, each a missed index">) => (pair) =>
+			Effect.sync(() => {
+				c.note("two reads of T, each a missed index")
+				const what = throwsDefect(
+					() => bindStatement(missedPairStatement(pair), new AdviceScope(), catalog, keyedReads),
+					`${pair.first} at t beside ${pair.second} at t2 is one internal compiler error`
+				)
+				for (const alias of ["t", "t2"]) {
+					assert.ok(
+						Str.includes(`as ${alias} read whole beside`)(what),
+						`${pair.first} at t beside ${pair.second} at t2: the defect names the read of T as ${alias}, where it is ${what}`
+					)
+				}
+			}),
+		oracle: {
+			kind: "specification",
+			name: "each read of T at a form the binder cannot read is a missed index, and the binding's one defect names every one"
+		},
+		box: "every pair of the forms the binder cannot read, at two reads of T after S",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t\tthis.#missed.add(\n\t\t\t\t`a keyed read of",
+				replacement: "\t\t\tdefect(\n\t\t\t\t`a keyed read of",
+				why: "The binding stops at its first missed index, as before: the defect names T's read as t alone, and the read as t2 is met only once t is fixed, a run of generate later."
+			}
+		]
+	}
+)

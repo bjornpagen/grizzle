@@ -1,4 +1,4 @@
-import { defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { type DefectLog, defectsKept, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { BorrowInstallation } from "#compiler/analysis/isolation/borrows.ts"
 import type { CheckedSchema } from "#compiler/analysis/schema.ts"
@@ -460,6 +460,14 @@ export interface ChangeRefused {
 	readonly error: CompileError
 }
 
+/** A role's or program's refusal as a die reports it beside the defects met with it (core invariant.ts Defect). */
+export const changeRefusedText = (refused: ChangeRefused): string =>
+	`role ${refused.role}${refused.program === undefined ? "" : `, program ${refused.program}`}: ${refused.error.message}`
+
+/** Each refusal of `answer`, a compile's that may refuse, as changeRefusedText writes it: none where it compiled. */
+export const changeRefusals = <A>(answer: Result.Result<A, ChangeRefused>): ReadonlyArray<string> =>
+	answer.ok ? [] : [changeRefusedText(answer.error)]
+
 /**
  * One role of `login` before its change members compile: the role parsed, its owned role as the installation named it,
  * its artifacts over its login's, and each ChangeSet of the login's workloads that runs on it, its variants over its
@@ -552,7 +560,9 @@ const roleBase = <S extends ParamSource>(
  * (`changeSet`), each member's flight proved and borrowed over `installation` (write/program/compile.ts LockPlan), its
  * facts read back by the role's names (program/isolation/member-facts.ts compiledFacts), or the first that refuses; each
  * entry kept as `keep` makes it in its member's phase, so a member's compile holds only what `keep` keeps of it past the
- * next member's, and its prepared write (PreparedMember) dies with its compile.
+ * next member's, and its prepared write (PreparedMember) dies with its compile. A member whose compile dies of a defect
+ * is kept in `log` at its role and program, and the members go on without it (core invariant.ts DefectLog), so the
+ * login's compile reports every member's defect.
  */
 const membersOf = <S extends ParamSource, E>(
 	name: string,
@@ -560,7 +570,8 @@ const membersOf = <S extends ParamSource, E>(
 	installation: BorrowInstallation,
 	phases: Phases,
 	keep: (entry: ChangeEntry<S>) => E,
-	kept: (program: string) => Variants<E> | undefined
+	kept: (program: string) => Variants<E> | undefined,
+	log: DefectLog
 ): Result.Result<RoleMembers<S, E>, ChangeRefused> => {
 	const names = extractNames(base.artifacts)
 	if (!names.ok) {
@@ -573,23 +584,28 @@ const membersOf = <S extends ParamSource, E>(
 			members.set(program.name, earlier)
 			continue
 		}
-		const prepared = phased(phases, { name: "frontEnd", of: [name, program.name] }, () =>
-			program.prepare()
-		)
-		if (!prepared.ok) {
-			return Result.err({ role: name, program: program.name, error: prepared.error })
+		const compiled = log.kept(`role ${name}, program ${program.name}`, () => {
+			const prepared = phased(phases, { name: "frontEnd", of: [name, program.name] }, () =>
+				program.prepare()
+			)
+			if (!prepared.ok) {
+				return prepared
+			}
+			const locks: LockPlan = {
+				installation,
+				facts: (artifact) => compiledFacts(program.name, artifact, names.value)
+			}
+			return phased(phases, { name: "changeSet", of: [name, program.name] }, () =>
+				Result.map(prepared.value.compile(locks), (variants) => variantsMap(variants, keep))
+			)
+		})
+		if (!compiled.ok) {
+			continue
 		}
-		const locks: LockPlan = {
-			installation,
-			facts: (artifact) => compiledFacts(program.name, artifact, names.value)
+		if (!compiled.value.ok) {
+			return Result.err({ role: name, program: program.name, error: compiled.value.error })
 		}
-		const variants = phased(phases, { name: "changeSet", of: [name, program.name] }, () =>
-			Result.map(prepared.value.compile(locks), (compiled) => variantsMap(compiled, keep))
-		)
-		if (!variants.ok) {
-			return Result.err({ role: name, program: program.name, error: variants.error })
-		}
-		members.set(program.name, variants.value)
+		members.set(program.name, compiled.value.value)
 	}
 	return Result.ok({
 		input: base.input,
@@ -605,7 +621,8 @@ const membersOf = <S extends ParamSource, E>(
  * `installation` (program/isolation/borrows.ts borrowInstallationOf), each entry kept as `keep` makes it: whole
  * (RoleChanges) for a compile that reads them past the served file, servable (ServableRole) for generate's, which keeps
  * no compile past its member's. A role or program that does not compile is ChangeRefused. Each ChangeSet's preparation
- * and its compile are phases reported to `phases` (`frontEnd`, `changeSet`).
+ * and its compile are phases reported to `phases` (`frontEnd`, `changeSet`). Every member's defect is thrown as one once
+ * every role compiled, at its role and program, beside the refusal it met (core invariant.ts defectsKept).
  */
 const loginMembers = <S extends ParamSource, E>(
 	login: ChangeLogin<S>,
@@ -613,21 +630,28 @@ const loginMembers = <S extends ParamSource, E>(
 	phases: Phases,
 	keep: (entry: ChangeEntry<S>) => E,
 	kept: RoleKept<E>
-): Result.Result<ReadonlyMap<string, RoleMembers<S, E>>, ChangeRefused> => {
-	const roles = new Map<string, RoleMembers<S, E>>()
-	for (const parsed of login.roles) {
-		const role = Result.flatMap(roleBase(parsed, login), (base) =>
-			membersOf(parsed.desc.name, base, installation, phases, keep, (program) =>
-				kept(parsed.desc.name, program)
+): Result.Result<ReadonlyMap<string, RoleMembers<S, E>>, ChangeRefused> =>
+	defectsKept((log): Result.Result<ReadonlyMap<string, RoleMembers<S, E>>, ChangeRefused> => {
+		const roles = new Map<string, RoleMembers<S, E>>()
+		for (const parsed of login.roles) {
+			const role = Result.flatMap(roleBase(parsed, login), (base) =>
+				membersOf(
+					parsed.desc.name,
+					base,
+					installation,
+					phases,
+					keep,
+					(program) => kept(parsed.desc.name, program),
+					log
+				)
 			)
-		)
-		if (!role.ok) {
-			return role
+			if (!role.ok) {
+				return role
+			}
+			roles.set(parsed.desc.name, role.value)
 		}
-		roles.set(parsed.desc.name, role.value)
-	}
-	return Result.ok(roles)
-}
+		return Result.ok(roles)
+	}, changeRefusals)
 
 /** Every role of a login with its change members compiled whole (loginMembers, RoleChanges). */
 export const loginChanges = <S extends ParamSource>(

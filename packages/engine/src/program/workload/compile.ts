@@ -1,5 +1,6 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
-import { defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { defectsKept, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { checkedRoleOver, type CheckedSchema, type RoleWorld } from "#compiler/analysis/schema.ts"
 import { type AdmittedQuery, checkQuery } from "#compiler/check/index.ts"
@@ -53,11 +54,16 @@ import {
 	installedBorrows,
 	regroupedChanges
 } from "#compiler/program/isolation/borrows.ts"
-import { certification } from "#compiler/program/isolation/certification.ts"
+import {
+	borrowRefused,
+	certification,
+	servedWrites
+} from "#compiler/program/isolation/certification.ts"
 import type { SchemaArtifacts } from "#compiler/program/schema.ts"
 import {
 	type ChangeLogin,
 	type ChangeRefused,
+	changeRefusedText,
 	servableChanges,
 	type ServableEntry,
 	type ServableRole,
@@ -1007,6 +1013,21 @@ export type ServedWorkloadRefused =
 	| { readonly kind: "workload"; readonly error: CompileError }
 	| { readonly kind: "login"; readonly login: string; readonly refused: ChangeRefused }
 
+/** A refusal of the logins' plan as a die reports it beside the defects met with it (core invariant.ts Defect). */
+const servedRefusals = <A>(
+	answer: Result.Result<A, ServedWorkloadRefused>
+): ReadonlyArray<string> => {
+	if (answer.ok) {
+		return []
+	}
+	const refused = answer.error
+	return [
+		refused.kind === "workload"
+			? refused.error.message
+			: `login ${refused.login}, ${changeRefusedText(refused.refused)}`
+	]
+}
+
 /**
  * The plan of `logins` as generate compiles it (ServedWorkloadPlan): `planned`, their workloads' plan under the options'
  * artifacts (compileWorkload), then each login's change members, in the logins' order, each over the artifacts the
@@ -1017,7 +1038,10 @@ export type ServedWorkloadRefused =
  * (reads.ts ReadCompiles), every program's plans (`programs`) what the installation indexes and every compiled read (`reads`)
  * what the login's served file projects. Each login's change compile, the
  * certification and each login's reads are phases reported to `phases` (`loginChanges`, `certification`,
- * `loginReads`).
+ * `loginReads`). Every member the certification refuses is refused at once (BorrowRefused) once every login's reads
+ * compiled over the rest, and every defect a login's compile dies of is kept at its login and every login compiled
+ * past it, each thrown as one, beside the refusal met, once the plan answers (core invariant.ts defectsKept): one run
+ * of generate reports every refused member and every internal compiler error, each where it was met.
  */
 export const servedWorkload = <S extends ParamSource>(
 	planned: WorkloadPlan,
@@ -1029,86 +1053,97 @@ export const servedWorkload = <S extends ParamSource>(
 	if (!writes.ok) {
 		return Result.err({ kind: "workload", error: writes.error })
 	}
-	const compiled = regroupedChanges<ServableEntry<S>, ServableRole<S>, ServedWorkloadRefused>(
-		writes.value,
-		(w) => installedBorrows(options.artifacts, w),
-		(
-			installation,
-			kept
-		): Result.Result<
-			ReadonlyMap<string, ReadonlyMap<string, ServableRole<S>>>,
-			ServedWorkloadRefused
-		> => {
-			const each = new Map<string, ReadonlyMap<string, ServableRole<S>>>()
-			for (const login of logins) {
-				const roles = phased(phases, { name: "loginChanges", of: [login.name] }, () =>
-					servableChanges(login, installation, phases, (role, program) =>
-						kept(login.name, role, program)
+	return defectsKept((log): Result.Result<ServedWorkloadPlan<S>, ServedWorkloadRefused> => {
+		const compiled = regroupedChanges<ServableEntry<S>, ServableRole<S>, ServedWorkloadRefused>(
+			writes.value,
+			(w) => installedBorrows(options.artifacts, w),
+			(
+				installation,
+				kept
+			): Result.Result<
+				ReadonlyMap<string, ReadonlyMap<string, ServableRole<S>>>,
+				ServedWorkloadRefused
+			> => {
+				const each = new Map<string, ReadonlyMap<string, ServableRole<S>>>()
+				for (const login of logins) {
+					const roles = log.kept(`login ${login.name}`, () =>
+						phased(phases, { name: "loginChanges", of: [login.name] }, () =>
+							servableChanges(login, installation, phases, (role, program) =>
+								kept(login.name, role, program)
+							)
+						)
 					)
-				)
-				if (!roles.ok) {
-					return Result.err({ kind: "login", login: login.name, refused: roles.error })
+					if (!roles.ok) {
+						continue
+					}
+					if (!roles.value.ok) {
+						return Result.err({ kind: "login", login: login.name, refused: roles.value.error })
+					}
+					each.set(login.name, roles.value.value)
 				}
-				each.set(login.name, roles.value)
+				return Result.ok(each)
 			}
-			return Result.ok(each)
+		)
+		if (!compiled.ok) {
+			return compiled
 		}
-	)
-	if (!compiled.ok) {
-		return compiled
-	}
-	const changes = compiled.value.changes
-	const calls = servedCalls(logins)
-	if (!calls.ok) {
-		return calls
-	}
-	return Result.flatMap(
-		Result.mapError(
-			phased(phases, { name: "certification", of: [] }, () =>
-				certification(options.artifacts.laws, changes)
-			),
-			(error): ServedWorkloadRefused => ({
-				kind: "workload",
-				error
-			})
-		),
-		(certified) => {
-			const programs: Array<ServedProgram> = []
-			const compiledReads = new Map<string, ReadonlyMap<string, RoleReads>>()
-			const readCompiles = new ReadCompiles()
-			for (const login of [...logins].toSorted((a, b) => compareStrings(a.name, b.name))) {
-				const roles = defined(
-					certified.served.get(login.name),
-					`the certified roles of login ${login.name}, a login it certified`
-				)
-				const reads = phased(phases, { name: "loginReads", of: [login.name] }, () =>
+		const changes = compiled.value.changes
+		const calls = servedCalls(logins)
+		if (!calls.ok) {
+			return calls
+		}
+		const certified = phased(phases, { name: "certification", of: [] }, () =>
+			certification(options.artifacts.laws, changes)
+		)
+		if (!certified.ok) {
+			return Result.err({ kind: "workload", error: certified.error })
+		}
+		const programs: Array<ServedProgram> = []
+		const compiledReads = new Map<string, ReadonlyMap<string, RoleReads>>()
+		const readCompiles = new ReadCompiles()
+		const compiledLogins = logins.filter((login) => changes.has(login.name))
+		for (const login of compiledLogins.toSorted((a, b) => compareStrings(a.name, b.name))) {
+			const roles = defined(
+				certified.value.served.get(login.name),
+				`the certified roles of login ${login.name}, a login it certified`
+			)
+			const reads = log.kept(`login ${login.name}`, () =>
+				phased(phases, { name: "loginReads", of: [login.name] }, () =>
 					loginReads(login.workload, roles, login.clock, login.artifacts, readCompiles)
 				)
-				if (!reads.ok) {
-					return Result.err({ kind: "login", login: login.name, refused: reads.error })
-				}
-				compiledReads.set(login.name, reads.value)
-				appendAll(
-					programs,
-					servedPrograms(login.name, login.workload, [
-						...loginWrites(roles),
-						...readsPlans(reads.value)
-					])
-				)
+			)
+			if (!reads.ok) {
+				continue
 			}
-			return Result.ok<ServedWorkloadPlan<S>>({
-				...planned,
-				changes: certified.served,
-				reads: compiledReads,
-				borrows: certified.members,
-				writes: compiled.value.writes,
-				carriers: servedCarriers(certified.served),
-				calls: calls.value,
+			if (!reads.value.ok) {
+				return Result.err({ kind: "login", login: login.name, refused: reads.value.error })
+			}
+			compiledReads.set(login.name, reads.value.value)
+			appendAll(
 				programs,
-				worldViews: servedWorldViews(certified.served, programs)
-			})
+				servedPrograms(login.name, login.workload, [
+					...loginWrites(roles),
+					...readsPlans(reads.value.value)
+				])
+			)
 		}
-	)
+		const refused = certified.value.refused
+		if (isNonEmpty(refused)) {
+			return Result.err({ kind: "workload", error: borrowRefused(refused, servedWrites) })
+		}
+		const { served, members } = certified.value
+		return Result.ok<ServedWorkloadPlan<S>>({
+			...planned,
+			changes: served,
+			reads: compiledReads,
+			borrows: members,
+			writes: compiled.value.writes,
+			carriers: servedCarriers(served),
+			calls: calls.value,
+			programs,
+			worldViews: servedWorldViews(served, programs)
+		})
+	}, servedRefusals)
 }
 
 /**

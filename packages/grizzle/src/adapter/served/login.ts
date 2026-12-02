@@ -9,6 +9,7 @@ import type { InstallationWitness } from "#adapter/witness/index.ts"
 import type { LawsAbove } from "#adapter/witness/keylaw.ts"
 import {
 	type BorrowInstallation,
+	borrowRefused,
 	type ChangeEntry,
 	type ChangeRefused,
 	extractNames,
@@ -23,6 +24,7 @@ import {
 	programsOn,
 	rankedRoles,
 	readCalled,
+	type RefusedMember,
 	type RoleChanges,
 	type ServableRole,
 	servableRoles,
@@ -577,29 +579,28 @@ export const loginChangesOver = <S extends ParamSource>(
 		changeRefused
 	)
 
-/** `changes`, refused at the first member, in role and member order, a site of which no borrow proves (BorrowRefused). */
+/**
+ * `changes`, refused at every member, in role and member order, a site of which no borrow proves, each with every such
+ * site of it, as one refusal (BorrowRefused).
+ */
 const proved = <S extends ParamSource>(
 	login: string,
 	changes: ReadonlyMap<string, RoleChanges<S>>
 ): Engine.Result<ReadonlyMap<string, RoleChanges<S>>, CompileError> => {
+	const refused: Array<RefusedMember> = []
 	for (const [role, compiled] of changes) {
 		for (const [member, variants] of compiled.members) {
 			for (const entry of variantsEntries(variants)) {
 				const faults = entry.compiled.locks.faults
 				if (Arr.isReadonlyArrayNonEmpty(faults)) {
-					return Engine.err(
-						CompileError.make({
-							_tag: "BorrowRefused",
-							at: SourceLoc("the login's served writes", []),
-							member: { login, role, member },
-							faults
-						})
-					)
+					refused.push({ member: { login, role, member }, faults })
 				}
 			}
 		}
 	}
-	return Engine.ok(changes)
+	return Arr.isReadonlyArrayNonEmpty(refused)
+		? Engine.err(borrowRefused(refused, "the login's served writes"))
+		: Engine.ok(changes)
 }
 
 /** `changes`, a login's change compile, every write ranked under `order` (engine certification.ts rankedRoles). */

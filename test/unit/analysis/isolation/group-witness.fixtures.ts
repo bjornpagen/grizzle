@@ -245,8 +245,12 @@ export const runProved = (drawn: Drawn, c: Case<GroupWitnessFeature>) =>
 						: undefined
 				assert.ok(
 					error?._tag === "BorrowRefused" &&
-						error.member.member === "addT" &&
-						Arr.some(error.faults, (f) => f.kind === "law" && f.relation === "T"),
+						Arr.some(
+							error.refused,
+							({ member, faults }) =>
+								member.member === "addT" &&
+								Arr.some(faults, (f) => f.kind === "law" && f.relation === "T")
+						),
 					`${Formatter.format(drawn)}: a writer of rows a whole check reads as a group is refused at T's law, where ${Result.isFailure(draft) ? draft.failure.message : "it is served"}`
 				)
 				return
