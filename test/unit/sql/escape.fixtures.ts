@@ -168,4 +168,4 @@ export const aims = {
 	})),
 	"a window cut after": placed((_, long) => ({ first: `x${long}`, second: `y${long}` })),
 	"one text a prefix of the other": placed((p) => ({ first: p.first, second: `${p.first}z` }))
-} satisfies { readonly [S in ShownFeature]?: Gen<Pair> }
+} as const satisfies { readonly [S in ShownFeature]?: Gen<Pair> }

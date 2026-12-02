@@ -385,7 +385,7 @@ const deltaAims = {
 			]
 		}
 	}
-} satisfies { readonly [S in DeltaFeature]?: Gen<DeltaCase> }
+} as const satisfies { readonly [S in DeltaFeature]?: Gen<DeltaCase> }
 
 export const deltaCaseGen = steeredAt(caseGen, deltaAims)
 

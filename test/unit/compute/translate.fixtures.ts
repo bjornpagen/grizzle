@@ -582,7 +582,7 @@ const translationAims = {
 	"a supplementary character replaced": translationOf([0x1f600], [0x61], ["\u{1f600}"]),
 	"a capital lowered": translationOf([], [], ["A"]),
 	"a non-ASCII letter kept": translationOf([], [], ["\u00c9"])
-} satisfies { readonly [S in TranslationFeature]?: Gen<TranslationCase> }
+} as const satisfies { readonly [S in TranslationFeature]?: Gen<TranslationCase> }
 
 /** The translation property's situations, one per aim. */
 export const translationSituations: ReadonlyArray<TranslationFeature> = Rec.keys(translationAims)
@@ -624,7 +624,7 @@ const imageAims = {
 		const [pattern, flags] = source.draw(deep(f.alphabet))
 		return { family: 0, source: pattern, flags, map: { from: [0x61], to: [0x62] }, texts: ["a"] }
 	}
-} satisfies { readonly [S in ImageFeature]?: Gen<ImageCase> }
+} as const satisfies { readonly [S in ImageFeature]?: Gen<ImageCase> }
 
 /** The image property's situations, one per aim. */
 export const imageSituations: ReadonlyArray<ImageFeature> = Rec.keys(imageAims)
@@ -719,7 +719,7 @@ const castAims = {
 			{ kind: "a text type", source: periodicSources(operand.x, operand.y)[1] }
 		] as const
 	}
-} satisfies { readonly [S in TranslatedInclusion]?: Gen<readonly [Operand, Target]> }
+} as const satisfies { readonly [S in TranslatedInclusion]?: Gen<readonly [Operand, Target]> }
 
 /** The cast property's situations, one per aim. */
 export const castSituations: ReadonlyArray<TranslatedInclusion> = Rec.keys(castAims)
@@ -742,7 +742,7 @@ const spaceAims = {
 	"an end trimmed": constant([" a"]),
 	"a no-break space kept": constant(["a\u00a0b"]),
 	"a character replaced": constant(["a\tb"])
-} satisfies { readonly [S in CollapseFeature]?: Gen<ReadonlyArray<string>> }
+} as const satisfies { readonly [S in CollapseFeature]?: Gen<ReadonlyArray<string>> }
 
 /** The XML white space property's situations, one per aim. */
 export const spaceSituations: ReadonlyArray<CollapseFeature> = Rec.keys(spaceAims)
@@ -777,7 +777,7 @@ const collapseAims = {
 	"an exact image": lettersCase,
 	"a bounded image": lettersCase,
 	"an image with no white space": lettersCase
-} satisfies { readonly [S in CollapseImageFeature]?: Gen<CollapseCase> }
+} as const satisfies { readonly [S in CollapseImageFeature]?: Gen<CollapseCase> }
 
 /** The collapse image property's situations, one per aim. */
 export const collapseSituations: ReadonlyArray<CollapseImageFeature> = Rec.keys(collapseAims)

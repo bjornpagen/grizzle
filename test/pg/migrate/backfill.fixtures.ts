@@ -307,7 +307,7 @@ export const familyAims = {
 	"members written out of their key order": familyOf(leading(int(2, 4)), descending, boolean),
 	"tags copied": familyOf(countsGen, anyOrder, constant(true)),
 	"a fold without a copy": familyOf(countsGen, anyOrder, constant(false))
-}
+} as const
 
 /** A forest as stored: each tree under its root value (doc, page), its shape and kinds, numbered as NP numbers it. */
 export interface StoredForest {
@@ -363,7 +363,7 @@ export const treeAims = {
 	"a root alone": forestOf(int(1, 2), parents({ min: 1, max: 1 })),
 	"a node of several children": forestOf(int(1, 2), twoChildren),
 	"a grandchild": forestOf(int(1, 2), chain)
-}
+} as const
 
 /**
  * A relation's stored rows, each a value per field, a number or a literal's text, or per `‹s›`, its family's successor
@@ -1039,7 +1039,7 @@ export const vectorKeyAims = {
 		familyOf(leading(int(2, 4)), descending, boolean),
 		element(vectorKeyFates)
 	)
-}
+} as const
 
 /** A field of the re-keyed owner's key, and of each member's group that pairs with it: text, a bigint or a uuid. */
 const keyTypes = ["text", "int8", "uuid"] as const
@@ -1678,7 +1678,7 @@ export const rekeyAims = {
 		owners: int(2, 3),
 		first: { ...anySequence, counts: leadingCounts(int(1, 4)), fate: () => constant("redrawn") }
 	})
-}
+} as const
 
 /**
  * A re-key migrated over its stored families: the reference fold of each family after the data step where every

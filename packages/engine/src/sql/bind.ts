@@ -717,23 +717,25 @@ const rowValued: ReadonlySet<Expr["kind"]> = new Set<Expr["kind"]>([
  * node a value of its operands (`rowValued`), so no parameter, clock, sublink or outer value; and it reads a column.
  */
 const rowFunction = (e: Expr, alias: string): boolean => {
-	let row = true
+	const visited: Array<Expr> = []
 	visitExpr(e, {
 		...inertVisitor,
 		expr: (x) => {
-			row &&=
-				x.kind === "column"
-					? x.table === alias
-					: x.kind === "call"
-						? !x.star &&
-							x.over === undefined &&
-							(x.fn.kind === "qualified"
-								? x.fn.volatility === "IMMUTABLE"
-								: builtinFunctions[x.fn.name].reach === "row" &&
-									builtinFunctions[x.fn.name].volatility === "IMMUTABLE")
-						: rowValued.has(x.kind)
+			visited.push(x)
 		}
 	})
+	const row = visited.every((x) =>
+		x.kind === "column"
+			? x.table === alias
+			: x.kind === "call"
+				? !x.star &&
+					x.over === undefined &&
+					(x.fn.kind === "qualified"
+						? x.fn.volatility === "IMMUTABLE"
+						: builtinFunctions[x.fn.name].reach === "row" &&
+							builtinFunctions[x.fn.name].volatility === "IMMUTABLE")
+				: rowValued.has(x.kind)
+	)
 	return row && qualifiersOf(e).has(alias)
 }
 

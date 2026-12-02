@@ -53,21 +53,31 @@ export const floorOfExact = (x: Exact): bigint => {
 }
 
 /**
- * 10^n for n at least zero, each power made once, by n: n is a count of digits a type or a bound holds, which a compile
- * meets few of, where every term typed over a type of numeric's own limit made 10^131072 again for its bounds (about
- * 54 KB and 2 ms a power; metis's installation import: ~0.3 s).
+ * 10^n for each count of digits PostgreSQL's numeric limits name (numericMaxIntegerDigits, numericMaxFractionDigits),
+ * greatest first, made once as the module loads: every term typed over a type of numeric's own limit reads them for
+ * its bounds, where each made 10^131072 again (about 54 KB and 2 ms a power; metis's installation import: ~0.3 s).
  */
-const powers = new Map<number, bigint>()
+const limitPowers: ReadonlyArray<readonly [number, bigint]> = [
+	[numericMaxIntegerDigits, pow10(numericMaxIntegerDigits)],
+	[numericMaxFractionDigits, pow10(numericMaxFractionDigits)]
+]
 
-/** 10^n, n at least zero, made the first time it is asked for and kept (`powers`). */
-const madePower = (n: number): bigint => {
-	const made = pow10(n)
-	powers.set(n, made)
-	return made
+/** 10^n, n at least zero, made outright: below every limit, where a power is a few kilobytes at most (powerOfTen). */
+const madePower = (n: number): bigint => pow10(n)
+
+/**
+ * 10^n, n at least zero: a limit's own power where n is a limit; else the power of the greatest limit below n
+ * (`limitPowers`) times 10 to the digits past it, each made the same way, so no power a limit names is made again;
+ * made outright below every limit.
+ */
+const powerOfTen = (n: number): bigint => {
+	const below = limitPowers.find(([digits]) => digits <= n)
+	if (below === undefined) {
+		return madePower(n)
+	}
+	const [digits, power] = below
+	return digits === n ? power : power * powerOfTen(n - digits)
 }
-
-/** 10^n, n at least zero, made once (`powers`). */
-const powerOfTen = (n: number): bigint => powers.get(n) ?? madePower(n)
 
 /** 10^digits, exactly, a negative count of digits a fraction: 10^-3 is 1 at scale 3. */
 export const tenTo = (digits: number): Exact =>

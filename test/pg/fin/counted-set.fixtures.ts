@@ -647,7 +647,7 @@ export const aims = {
 	"a member at a stored key with other steps refused": aimedWritesGen(
 		"a member at a stored key with other steps refused"
 	)
-} satisfies { readonly [S in Situation]?: Gen<ReadonlyArray<Write>> }
+} as const satisfies { readonly [S in Situation]?: Gen<ReadonlyArray<Write>> }
 
 const declared = declaredSchema("CountedSet")
 

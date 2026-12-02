@@ -74,7 +74,7 @@ export const refusalAims = {
 		executor: "in process",
 		connection: "a role that does not own the schemas"
 	}))
-} satisfies { readonly [S in CliFeature]?: Gen<ConfigSketch> }
+} as const satisfies { readonly [S in CliFeature]?: Gen<ConfigSketch> }
 
 export type CliFeature =
 	| `run by ${Executor}`

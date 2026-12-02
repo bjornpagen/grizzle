@@ -116,7 +116,7 @@ export const aims = {
 		a: [{ child: 1, note: 0 }],
 		b: [{ child: 1, note: 1 }]
 	})
-} satisfies { readonly [S in StampFeature]?: Gen<Stamping> }
+} as const satisfies { readonly [S in StampFeature]?: Gen<Stamping> }
 
 export const childrenOf = (rows: ReadonlyArray<Row>): ReadonlyArray<1 | 2> =>
 	Arr.dedupe(Arr.map(rows, (r) => r.child))

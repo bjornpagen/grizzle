@@ -81,7 +81,7 @@ export const storedGen: Gen<Stored> = storedOf(anyB)
 export const aims = {
 	"a row the new expression takes past the first CHECK": storedOf(int(firstBound + 1, secondBound)),
 	"a row the new expression keeps within the first CHECK": storedOf(int(0, firstBound))
-}
+} as const
 
 /** The installed identifiers of a schema's relations and fields. */
 const namesOf = (schemaName: string) => {

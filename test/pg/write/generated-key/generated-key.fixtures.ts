@@ -872,7 +872,7 @@ const aims = {
 	"two signs of zero held apart": signedZerosGen,
 	"entry key refused against a stored entry spelled with a minus": appendedTwiceGen,
 	"an entry appended to a stored mapping": appendedGen
-} satisfies { readonly [S in Feature]?: Gen<Case> }
+} as const satisfies { readonly [S in Feature]?: Gen<Case> }
 
 /** Whether a violation names an entry of a mapping the case does not store, nested under a new mapping, which meets the
  * entry key at its index alone. */

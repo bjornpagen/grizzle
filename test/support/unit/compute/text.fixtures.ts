@@ -474,7 +474,7 @@ const matchAims = {
 	"no match": letterCase(["a"], ["b"]),
 	"dictionary of two": letterCase(["a", "b"], ["a", "b"]),
 	"the empty language": letterCase(["a^b"], ["a", "ab"])
-} satisfies { readonly [S in MatchFeature]?: Gen<MatchCase> }
+} as const satisfies { readonly [S in MatchFeature]?: Gen<MatchCase> }
 
 /** The matches property's situations, one per aim. */
 export const matchSituations: ReadonlyArray<MatchFeature> = Rec.keys(matchAims)
@@ -519,7 +519,7 @@ const affixAims = {
 	"containment refused": emptyAgainstPart,
 	"equation held": builtAffix("prefix"),
 	"equation refused": emptyAgainstPart
-} satisfies { readonly [S in AffixFeature]?: Gen<Affix> }
+} as const satisfies { readonly [S in AffixFeature]?: Gen<Affix> }
 
 /** The affix property's situations, one per aim. */
 export const affixSituations: ReadonlyArray<AffixFeature> = Rec.keys(affixAims)
@@ -560,7 +560,7 @@ const spellingAims = {
 	"a literal's ARE": map(twoPatterns, ([first]) => literalSpelling(first)),
 	"a conditional of one value": map(twoPatterns, ([first]) => condSpelling(first, first)),
 	"a conditional of two values": map(twoPatterns, ([first, second]) => condSpelling(first, second))
-} satisfies { readonly [S in Spelling]?: Gen<PatternSpelling> }
+} as const satisfies { readonly [S in Spelling]?: Gen<PatternSpelling> }
 
 /** The spelling property's situations, one per aim. */
 export const spellingSituations: ReadonlyArray<Spelling> = Rec.keys(spellingAims)

@@ -350,7 +350,7 @@ const aims = {
 		constant("declaration" as const),
 		constant("missing" as const)
 	)
-} satisfies { readonly [S in Situation]?: Gen<Plant> }
+} as const satisfies { readonly [S in Situation]?: Gen<Plant> }
 
 /** The situations a case must reach, each one an aim reaches. */
 export const servedSituations = Rec.keys(aims)

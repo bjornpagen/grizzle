@@ -147,7 +147,7 @@ export const aims = {
 		b: [1],
 		marks: { A: 2, B: 1 }
 	})
-} satisfies { readonly [S in PlaceFeature]?: Gen<Placing> }
+} as const satisfies { readonly [S in PlaceFeature]?: Gen<Placing> }
 
 /** Whether A and B stamp one item, whose group's head B waits for A at in `concurrent`. */
 export const meets = (c: Placing): boolean => Arr.some(c.a, (item) => Arr.contains(c.b, item))

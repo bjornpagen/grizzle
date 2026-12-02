@@ -1191,7 +1191,10 @@ const createIndex = (
 		fail("MalformedDescription", label, `a field ${keyTermText(column)} of ${request.relation}`)
 	const proposed = keysOf(
 		draft,
-		(k) => Math.max(...readColumns(k.column).map((c) => planned.target.place(c))),
+		(k) =>
+			readColumns(k.column)
+				.map((c) => planned.target.place(c))
+				.reduce((most, place) => Math.max(most, place)),
 		planned.columns
 	)
 	/** The index refused for `fault`, its keys the proposed ones. */
@@ -1223,7 +1226,9 @@ const createIndex = (
 						field: keyTermText(k.column),
 						desc: targetField(
 							k.column.kind === "computed"
-								? defect(`a GiST key of the computed key ${keyTermText(k.column)}, which no request asks`)
+								? defect(
+										`a GiST key of the computed key ${keyTermText(k.column)}, which no request asks`
+									)
 								: readColumn(k.column)
 						).desc
 					}))
@@ -1298,7 +1303,9 @@ const createIndex = (
 		const typeName = objectName(identifierOf(level), b.name(typed))
 		const columnOfRow = (k: IndexKey): IndexColumn =>
 			k.column.kind === "computed"
-				? defect(`a hashed row of the computed key ${keyTermText(k.column)}, which a row equality states of no column`)
+				? defect(
+						`a hashed row of the computed key ${keyTermText(k.column)}, which a row equality states of no column`
+					)
 				: readColumn(k.column)
 		const attributes = mapNonEmpty(members, (k): ColumnDefinition => {
 			const { type, collation } = lawColumnType(b.names, targetField(columnOfRow(k)).type)

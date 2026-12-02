@@ -103,7 +103,7 @@ export const aims = {
 			{ shape: "vector", door: "script" }
 		]
 	})
-}
+} as const
 
 /** An installation of a case, drafted and given its owner login: what is sent, and as whom. */
 interface Prepared {

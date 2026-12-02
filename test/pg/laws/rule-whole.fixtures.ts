@@ -940,7 +940,7 @@ const aims = {
 			]
 		]
 	})
-} satisfies { readonly [S in WholeFeature]?: Gen<Schedule> }
+} as const satisfies { readonly [S in WholeFeature]?: Gen<Schedule> }
 
 export const wholeSpace = steeredAt(scheduleGen, aims)
 

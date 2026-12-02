@@ -201,8 +201,6 @@ interface SharedRecord {
 	/** How many of the record's own nodes read each node they read. */
 	readonly reads: ReadonlyMap<RelNode, number>
 	readonly below: ReadonlyArray<SharedRecord>
-	/** The record of the nodes the recording analysis made of the record's own: this one, its rebuilt twin, or none. */
-	readonly annotated: SharedRecord | undefined
 }
 
 /**
@@ -237,13 +235,18 @@ interface DagReaders {
 
 /**
  * What a compile's shared analyses hold: the nodes the compile shares, and each recorded node's entry, an analysis's
- * input and the node it made of it alike (SharedRecord annotated). Every entry is the store's own environment's
+ * input and the node it made of it alike (SharedState annotated). Every entry is the store's own environment's
  * (SharedAnalyses env): a store is made with one environment and read under no other, so no annotation one environment
  * made is read under another.
  */
 interface SharedState {
 	readonly shares: (node: RelNode) => boolean
 	readonly entries: WeakMap<RelNode, SharedEntry>
+	/**
+	 * Each record's annotated record, the record of the nodes the recording analysis made of the record's own: the
+	 * record itself, or its rebuilt twin; none for a record whose nodes it made no record of.
+	 */
+	readonly annotated: WeakMap<SharedRecord, SharedRecord>
 }
 
 /**
@@ -263,7 +266,7 @@ export class SharedAnalyses {
 
 	constructor(env: LogicalEnv, shares: (node: RelNode) => boolean) {
 		this.env = env
-		this.state = { shares, entries: new WeakMap() }
+		this.state = { shares, entries: new WeakMap(), annotated: new WeakMap() }
 	}
 }
 
@@ -279,7 +282,7 @@ const entryOf = (state: SharedState, node: RelNode): SharedEntry | undefined =>
  * read as recorded (`agreed`). Inputs come first, so a shared node inside another is recorded under its own record.
  * A sub-DAG is not recorded where it reads a recorded node the analysis annotated again, whose annotation there is
  * not the recorded one, or a recorded node inside a record, not its root, whose record holds nodes outside the
- * sub-DAG. Each record made is recorded too as the record of the nodes the analysis made of its own (SharedRecord
+ * sub-DAG. Each record made is recorded too as the record of the nodes the analysis made of its own (SharedState
  * annotated), each an exclusive child's revision (`revised`) or its annotated node (`of`).
  */
 const recordInto = (
@@ -337,8 +340,7 @@ const recordInto = (
 			exclusive,
 			shared,
 			reads,
-			below: [...below],
-			annotated: undefined
+			below: [...below]
 		}
 		made.add(record)
 		for (const node of own) {
@@ -359,7 +361,7 @@ const recordInto = (
 }
 
 /**
- * The record of the nodes an analysis made of each record it made (`made`, SharedRecord annotated), its nodes visited
+ * The record of the nodes an analysis made of each record it made (`made`, SharedState annotated), its nodes visited
  * inputs first (`annotated`): the record itself where the analysis rebuilt none of its own nodes; where it rebuilt every
  * one, and each record below is held in the annotated DAG as the record of the nodes made of it, a record of its own
  * keyed by the node each own node stands as in the annotated DAG (`out`, an exclusive child's revision, else its
@@ -376,20 +378,20 @@ const recordAnnotated = (
 ): void => {
 	const out = (node: RelNode): RelNode => revised.get(node)?.node ?? of(node).node
 	for (const record of made) {
-		const mutable = record as { annotated: SharedRecord | undefined }
 		const own = annotated.filter((node) => state.entries.get(node)?.record === record)
 		if (own.every((node) => out(node) === node)) {
-			mutable.annotated = record
+			state.annotated.set(record, record)
 			continue
 		}
 		const below: Array<SharedRecord> = []
 		const held = new Set<RelNode>()
 		for (const r of record.below) {
-			if (r.annotated === undefined || out(r.root) !== r.annotated.root) {
+			const madeOf = state.annotated.get(r)
+			if (madeOf === undefined || out(r.root) !== madeOf.root) {
 				break
 			}
-			below.push(r.annotated)
-			held.add(r.annotated.root)
+			below.push(madeOf)
+			held.add(madeOf.root)
 		}
 		const keys = own.map(out)
 		for (const key of keys) {
@@ -408,16 +410,15 @@ const recordAnnotated = (
 				reads.set(input, (reads.get(input) ?? 0) + 1)
 			}
 		}
-		const twin = {
+		const twin: SharedRecord = {
 			root: out(record.root),
 			exclusive: new Map(Array.from(record.exclusive.values(), (r) => [r.node, r] as const)),
 			shared: record.shared.map(out),
 			reads,
-			below,
-			annotated: undefined as SharedRecord | undefined
+			below
 		}
-		twin.annotated = twin
-		mutable.annotated = twin
+		state.annotated.set(twin, twin)
+		state.annotated.set(record, twin)
 		for (const node of own) {
 			const entry = defined(state.entries.get(node), "an own node of a record made, recorded")
 			const key = out(node)

@@ -600,4 +600,4 @@ export const aims = {
 		"same kind",
 		() => ({ docs: [], extras: [0], uses: [0] })
 	)
-} satisfies { readonly [S in Feature]?: Gen<WalkCase> }
+} as const satisfies { readonly [S in Feature]?: Gen<WalkCase> }

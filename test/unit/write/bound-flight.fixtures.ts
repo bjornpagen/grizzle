@@ -35,7 +35,7 @@ const Boxed = schema(
 const artifacts = {
 	open: succeeded(testArtifacts(Open, testCompile)),
 	boxed: succeeded(testArtifacts(Boxed, testCompile))
-}
+} as const
 
 /** How the call writes its own items, a member slot of its facts: inserted, deleted, put, or not at all; a closed
  * relation's are inserted alone. */

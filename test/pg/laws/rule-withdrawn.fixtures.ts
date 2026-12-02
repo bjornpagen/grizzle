@@ -224,7 +224,7 @@ const withdrawnAims = {
 			]
 		}
 	}
-} satisfies { readonly [S in WithdrawnFeature]?: Gen<Schedule> }
+} as const satisfies { readonly [S in WithdrawnFeature]?: Gen<Schedule> }
 
 export const withdrawnSpace = steeredAt(scheduleGen, withdrawnAims)
 

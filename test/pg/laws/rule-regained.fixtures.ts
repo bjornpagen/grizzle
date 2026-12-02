@@ -200,7 +200,7 @@ const regainedAims = {
 			[{ kind: "snap", k: 1, n: 1 }]
 		]
 	})
-} satisfies { readonly [S in RegainedFeature]?: Gen<Schedule> }
+} as const satisfies { readonly [S in RegainedFeature]?: Gen<Schedule> }
 
 export const regainedSpace = steeredAt(scheduleGen, regainedAims)
 

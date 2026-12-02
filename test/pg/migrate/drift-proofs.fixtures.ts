@@ -99,7 +99,7 @@ const proofAims = {
 	"hand edit: an index dropped": editCase("an index dropped", (held) => held),
 	"hand edit: a check dropped": editCase("a check dropped", (held) => held),
 	"hand edit: a trigger disabled": editCase("a trigger disabled", (held) => held)
-} satisfies { readonly [S in ProofFeature]?: Gen<ProofCase> }
+} as const satisfies { readonly [S in ProofFeature]?: Gen<ProofCase> }
 
 /** The features every case requires, each aimed at (proofAims). */
 export const proofSituations: Arr.NonEmptyReadonlyArray<ProofFeature> = nonEmpty(

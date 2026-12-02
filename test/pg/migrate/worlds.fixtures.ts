@@ -288,7 +288,7 @@ export const aims = {
 	),
 	"several knobs turn at once": once(startOf(anyKnobs), (at) => nextGen(at, 2)),
 	"a history of two migrations": twice(startOf(anyKnobs), (at) => nextGen(at, 1))
-}
+} as const
 
 /** What turning `from` into `to` changes, by feature. */
 const turnedOf = (from: Knobs, to: Knobs): ReadonlyArray<WorldsFeature> => [

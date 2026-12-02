@@ -1621,7 +1621,7 @@ export const emptiedAims = {
 	"a first operand": emptiedAt(undefined, "a first operand"),
 	"a second operand": emptiedAt(undefined, "a second operand"),
 	negated: emptiedAt(undefined, "negated")
-} satisfies { readonly [S in EmptyFeature]?: Gen<Emptied> }
+} as const satisfies { readonly [S in EmptyFeature]?: Gen<Emptied> }
 
 /** A located-kind case: a description, its kind, and the path of the node a location is stated at, or none. */
 export interface LocatedCase {
@@ -1709,4 +1709,4 @@ export const chainAims = {
 	"one chain": constant([false, [], []] as const),
 	"over a recursion": map(chain, (a): ChainCase => [true, a, Arr.map(a, countSwapped)]),
 	"a chain refused": constant([false, ["take 2"], []] as const)
-} satisfies { readonly [S in ChainFeature]?: Gen<ChainCase> }
+} as const satisfies { readonly [S in ChainFeature]?: Gen<ChainCase> }

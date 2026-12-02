@@ -423,7 +423,7 @@ export const aims = {
 		(rc) => ({ ...reading(rc, "derived"), writes: true }),
 		{ derived: "immutable" }
 	)
-} satisfies { readonly [S in ReachedFeature]?: Gen<ReachedCase> }
+} as const satisfies { readonly [S in ReachedFeature]?: Gen<ReachedCase> }
 
 /** A case's facts, as the installation loads them. */
 export const factsOf = (c: ReachedCase) => ({

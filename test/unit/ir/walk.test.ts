@@ -401,7 +401,7 @@ const callAims = {
 		function: "f",
 		args: { a: arg }
 	}))
-} satisfies { readonly [S in "a call named"]?: Gen<InferredExpr> }
+} as const satisfies { readonly [S in "a call named"]?: Gen<InferredExpr> }
 
 /**
  * The declared functions a Description calls (ir/desc.ts callsOf) are every function a call of it names, and the walk

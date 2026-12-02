@@ -1393,7 +1393,7 @@ export const changeAims = {
 	"group refused, moved onto a family, on an ordered family": regroupedAs("broken onto a family"),
 	"group refused, moved onto no family, on an ordered family": regroupedAs("broken onto no family"),
 	"group redrawn as declared on an ordered family": regroupedAs("redrawn")
-}
+} as const
 
 /** What a reshaping history's second version is: its family without the fold it adds, or as it is. */
 const shapeBefore = (c: ChangeCase): Shape =>
@@ -1841,7 +1841,7 @@ export const redrawAims = {
 	tree: redrawCaseOf(["fold step", "copy target", "fold added", "weights"], ["tree"], "drawn"),
 	"a fold over the copy": redrawCaseOf(["copy target"], kinds, "always"),
 	"a family emptied by its regroup": emptiedByRegroup
-} satisfies { readonly [S in RedrawFeature]?: Gen<RedrawCase> }
+} as const satisfies { readonly [S in RedrawFeature]?: Gen<RedrawCase> }
 
 export type RedrawFeature =
 	| Kind

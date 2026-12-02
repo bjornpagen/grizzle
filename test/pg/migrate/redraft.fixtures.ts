@@ -375,7 +375,7 @@ export const aims = {
 		failNext: false,
 		trailing: true
 	})
-} satisfies { readonly [S in Feature]?: Gen<RedraftCase> }
+} as const satisfies { readonly [S in Feature]?: Gen<RedraftCase> }
 
 /** A statement that fails when it runs (22012). */
 const failingStatement = "SELECT 1 / 0;"

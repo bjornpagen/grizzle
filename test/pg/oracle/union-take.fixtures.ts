@@ -259,7 +259,7 @@ export const aims = {
 	"a heading group the take cuts": cutOutOfOrderGen,
 	"a cut group stored out of its order": cutOutOfOrderGen,
 	"a done task without a memo": doneWithoutMemoGen
-} satisfies { readonly [S in Feature]?: Gen<UnionCase> }
+} as const satisfies { readonly [S in Feature]?: Gen<UnionCase> }
 
 /**
  * Whether the take cuts a heading group whose first `k` rows as stored are not its first `k` in the completed order, so

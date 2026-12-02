@@ -490,7 +490,7 @@ export const bindAims = {
 	"a reader's conjunct over a column its derived table fixes, placed where the value is": caseAt({
 		kind: "fixed through"
 	})
-} satisfies { readonly [S in BindFeature]?: Gen<BindCase> }
+} as const satisfies { readonly [S in BindFeature]?: Gen<BindCase> }
 
 /** The conjunct of T's WHERE fixing `column`: a literal's, a placeholder's, and v's through pgvector's `=`. */
 const fixing = (column: FixedColumn): Expr =>

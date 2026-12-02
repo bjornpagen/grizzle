@@ -107,7 +107,7 @@ export const keyAims = {
 	"one name twice": sameGen,
 	"two names one dotted text spells": dottedGen,
 	"two columns one joined text spells": joinedGen
-} satisfies { readonly [S in KeyFeature]?: Gen<NamePair> }
+} as const satisfies { readonly [S in KeyFeature]?: Gen<NamePair> }
 
 /** Whether two names are one: their schemas' identifiers and their own alike. */
 export const sameName = (a: ObjectName, b: ObjectName): boolean =>

@@ -174,7 +174,7 @@ export const AIMS = {
 		name: s.draw(element(FIELD_NAMES)),
 		text: s.draw(element(["0.10000000000000000001", "-9007199254740993", "9007199254740993e2"]))
 	})
-} satisfies { readonly [S in Feature]?: Space<FlagCase> }
+} as const satisfies { readonly [S in Feature]?: Space<FlagCase> }
 
 /** The flag the emitter writes for a numeric field, carried as a JsonNumber as the emitted command carries it. */
 const numericFieldFlag = (kind: "integer" | "number" | "int64", name: string) =>

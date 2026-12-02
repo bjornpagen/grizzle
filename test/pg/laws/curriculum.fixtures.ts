@@ -956,7 +956,7 @@ export const curriculumAims = {
 		registered: [],
 		ops: [{ kind: "publish", package: "p", relations: [claiming("course", "c2", "whole")] }]
 	})
-} satisfies { readonly [S in CurriculumFeature]?: Gen<CurriculumCase> }
+} as const satisfies { readonly [S in CurriculumFeature]?: Gen<CurriculumCase> }
 
 /** Thrown into a case's failure when the real system answered a call otherwise than the host. */
 class Disagreed extends Data.TaggedError("Disagreed")<{ readonly message: string }> {}

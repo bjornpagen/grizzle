@@ -245,7 +245,7 @@ const edgeAims = {
 	matchStates: shapeOf["matchStates"],
 	matchCells: shapeOf["matchCells"],
 	anchors: shapeOf["anchors"]
-} satisfies { readonly [S in EdgeFeature]?: Gen<Growth> }
+} as const satisfies { readonly [S in EdgeFeature]?: Gen<Growth> }
 
 /** A drawn shape, each limit's among them. */
 const growthGen: Gen<Growth> = weighted<Growth>([

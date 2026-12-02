@@ -1305,7 +1305,8 @@ class Specializer {
 			}
 		}
 		/** Each implied key's law joins the object of the key that discharges it, which refuses every state breaking it. */
-		for (const [implied, by] of this.recognizer.impliedKeys) {
+		const discharged = this.recognizer.impliedKeys
+		for (const [implied, by] of discharged) {
 			defined(
 				keyObjects.get(by),
 				`the object of the key ${by}, which discharges the implied key ${implied}`

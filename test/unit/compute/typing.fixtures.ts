@@ -695,7 +695,7 @@ const aims = {
 			args: [overColumnTwice("add")(column), overColumnTwice("sub")(column)]
 		}
 	}
-} satisfies { readonly [S in Feature]?: Gen<ExprDesc> }
+} as const satisfies { readonly [S in Feature]?: Gen<ExprDesc> }
 
 /** The property's situations, one per aim. */
 export const situations: ReadonlyArray<Feature> = Rec.keys(aims)

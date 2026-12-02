@@ -311,7 +311,7 @@ const digestAims = {
 	"an empty owner's end off the empty text": copying(constant([]), () =>
 		constant({ kind: "an empty owner's end off the empty text" })
 	)
-} satisfies { readonly [S in Feature]?: Gen<Sketch> }
+} as const satisfies { readonly [S in Feature]?: Gen<Sketch> }
 
 /** The features the search requires, each aimed at by sketches that reach it (digestAims). */
 export const digestSituations: Arr.NonEmptyReadonlyArray<Feature> = nonEmpty(

@@ -543,7 +543,7 @@ const untypedAims = {
 	"branches bigint and bigint": branches("bigint", "bigint"),
 	"branches number and bigint": branches("number", "bigint"),
 	"branches bigint and number": branches("bigint", "number")
-} satisfies { readonly [S in UntypedFeature]?: Gen<UntypedCase> }
+} as const satisfies { readonly [S in UntypedFeature]?: Gen<UntypedCase> }
 
 /** The untyped leaves property's situations, one per aim. */
 export const untypedSituations: ReadonlyArray<UntypedFeature> = Rec.keys(untypedAims)
@@ -595,7 +595,7 @@ const castAims = {
 	}),
 	"domain cast into a checked domain": domainCast(element<DomainColumn>(["cents", "rate"])),
 	"domain cast into an unchecked domain": domainCast(constant<DomainColumn>("tag"))
-} satisfies { readonly [S in CastFeature]?: Gen<CastCase> }
+} as const satisfies { readonly [S in CastFeature]?: Gen<CastCase> }
 
 /** The casts property's situations, one per aim. */
 export const castSituations: ReadonlyArray<CastFeature> = Rec.keys(castAims)
@@ -668,7 +668,7 @@ const combinedAims = {
 	}),
 	"an exact value beside a plain value of its family refused, exact first": exactCase,
 	"an exact value beside a plain value of its family refused, plain first": exactCase
-} satisfies { readonly [S in CombinedFeature]?: Gen<CombinedCase> }
+} as const satisfies { readonly [S in CombinedFeature]?: Gen<CombinedCase> }
 
 /** The common type property's situations, one per aim. */
 export const combinedSituations: ReadonlyArray<CombinedFeature> = Rec.keys(combinedAims)

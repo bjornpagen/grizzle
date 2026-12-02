@@ -1254,7 +1254,9 @@ const withBorrows = (
  * rows before the borrow that holds the unit is taken, rows another call may change under READ COMMITTED before this
  * call's lock is held: an internal compiler error, never a program.
  */
-const borrowsLead = (statements: ReadonlyArray<FlightStatement>): ReadonlyArray<FlightStatement> => {
+const borrowsLead = (
+	statements: ReadonlyArray<FlightStatement>
+): ReadonlyArray<FlightStatement> => {
 	const last = statements.findLastIndex((p) => p.kind !== "readBack" && p.step.kind === "borrow")
 	const early = statements
 		.slice(0, Math.max(last, 0))
@@ -1731,7 +1733,7 @@ const optimizedPlacement = (
 					step.writes.flatMap((x) => actionDeps(x.action))
 				)
 				/** Placed unbound, sent by its units, and bound once as the flight settles (artifact.ts UnboundStatement). */
-				b.statements.push({
+				const unbound: FlightStatement = {
 					kind: "unbound",
 					step: Object.freeze({
 						kind: "single",
@@ -1746,7 +1748,8 @@ const optimizedPlacement = (
 					names: single.names,
 					text: Object.freeze({ kind: "parted", units: single.units }),
 					riders
-				})
+				}
+				b.statements.push(unbound)
 				for (const x of step.writes) {
 					record(x.action, position)
 				}

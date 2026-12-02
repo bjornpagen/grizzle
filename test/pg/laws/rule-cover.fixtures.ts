@@ -746,7 +746,7 @@ const coverAims = {
 	"a row of Kin added at a group a row of Kid stood in": (s) => ({
 		transactions: [[put("Kin", 2, 10), put("Kid", 2, 0)], [put("Kin", 1, s.draw(element(caps)))]]
 	})
-} satisfies { readonly [S in CoverFeature]?: Gen<Schedule> }
+} as const satisfies { readonly [S in CoverFeature]?: Gen<Schedule> }
 
 export const coverSpace = steeredAt(scheduleGen, coverAims)
 

@@ -226,7 +226,7 @@ export const aims = {
 			]
 		}
 	}
-} satisfies { readonly [S in Feature]?: Gen<Case> }
+} as const satisfies { readonly [S in Feature]?: Gen<Case> }
 
 /** The situations the search must reach. */
 export const required: NonEmptyReadonlyArray<Feature> = [

@@ -24,7 +24,11 @@ import { callCounts } from "#test/support/kernel/calls.ts"
 const offsets = [-1n, 0n, 1n] as const
 
 /** What the box reaches: a value one below a power of ten, one at numeric's own limit, a fraction and a negative. */
-type Feature = "one below a power of ten" | "numeric's own limit" | "a fraction" | "a negative value"
+type Feature =
+	| "one below a power of ten"
+	| "numeric's own limit"
+	| "a fraction"
+	| "a negative value"
 
 /** Every count of digits drawn: 0 to 40, and numeric's own limit and the count below it. */
 const digitCounts = [
@@ -85,17 +89,17 @@ export const anExactValuesIntegerDigitsAreItsWholePartsDecimalDigits = property.
 	]
 })
 
-/** The calls a type's bounds are counted by: each power of ten tenTo makes (scalar/compute/bounds.ts madePower). */
+/** The calls a type's bounds are counted by: each power of ten tenTo makes outright (scalar/compute/bounds.ts madePower). */
 const powerWork = Object.freeze({
 	powers: { file: "packages/engine/src/scalar/compute/bounds.ts", name: "madePower" }
 })
 
 /**
- * The bounds of a type at numeric's own limit make its power of ten once, however many terms are typed over it
- * (tenTo): an exact integer's bounds of numeric's own limit read twice make 10^131072 at most once, where each read
- * made it for each of its two ends.
+ * The bounds of a type at numeric's own limit make no power of ten, however many terms are typed over it (tenTo): the
+ * limit's power is made once, as bounds.ts loads (limitPowers), so an exact integer's bounds of numeric's own limit
+ * read twice make none, where each read made 10^131072 for each of its two ends.
  */
-export const aTypesBoundsMakeItsPowerOfTenOnceHoweverOftenTheyAreRead = property.exhaust(
+export const aTypesBoundsAtALimitMakeNoPowerOfTenHoweverOftenTheyAreRead = property.exhaust(
 	finite((source) => source.draw(int(1, 1))),
 	{
 		box: "an exact integer of numeric's own limit, its bounds read twice",
@@ -108,19 +112,23 @@ export const aTypesBoundsMakeItsPowerOfTenOnceHoweverOftenTheyAreRead = property
 					Effect.sync(() => [boundsOfType(type), boundsOfType(type)]),
 					powerWork
 				)
-				assert.ok(work.powers <= 1, `10^${numericMaxIntegerDigits} is made ${work.powers} times`)
+				assert.equal(
+					work.powers,
+					0,
+					`powers of ten made reading 10^${numericMaxIntegerDigits}'s bounds`
+				)
 			}),
 		oracle: {
 			kind: "specification",
-			name: "the powers of ten two reads of a type's bounds make, counted (kernel/calls.ts callCounts): at most one"
+			name: "the powers of ten two reads of a type's bounds make, counted (kernel/calls.ts callCounts): none"
 		},
 		kept: [],
 		kills: [
 			{
 				file: "packages/engine/src/scalar/compute/bounds.ts",
-				original: "const powerOfTen = (n: number): bigint => powers.get(n) ?? madePower(n)\n",
-				replacement: "const powerOfTen = (n: number): bigint => madePower(n)\n",
-				why: "No power of ten is kept, so each read of a type's bounds makes 10^131072 again for each of its ends."
+				original: "\tconst below = limitPowers.find(([digits]) => digits <= n)\n",
+				replacement: "\tconst below = limitPowers.find(([digits]) => digits > n)\n",
+				why: "No limit's power is read at the limit, so each read of a type's bounds makes 10^131072 again for each of its ends."
 			}
 		]
 	}

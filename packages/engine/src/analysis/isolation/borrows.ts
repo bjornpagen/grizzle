@@ -965,7 +965,7 @@ const rebased = (
 			const members = by.members.map((m) => rebased(m, uses))
 			const [one, ...more] = members
 			return one !== undefined && more.every((m) => m !== undefined)
-				? { kind: "union", members: [one, ...more.filter((m) => m !== undefined)] }
+				? { kind: "union", members: [one, ...more] }
 				: undefined
 		}
 		case "own":
@@ -1007,7 +1007,7 @@ const keyOf = (
 	if (key.kind === "site") {
 		return key
 	}
-	const values = heldValues(at, reach, site, place.unit)
+	const values = heldValues(at, reach, site, place.lock)
 	const determined = determinedSite(at, site.read.relation, values, place)
 	return determined === undefined
 		? { kind: "missing", fields: key.fields, binds: [...values.keys()].toSorted(compareStrings) }
@@ -1033,18 +1033,18 @@ const choicesKey = (
 
 /**
  * The fields a read binds to values the call holds, each with its value (keyValue): a binding it holds before its first
- * snapshot, or the column of a row a lookup finds at a key site of its own, none found under `unit`, the unit the read
- * keys.
+ * snapshot, or the column of a row a lookup finds at a key site of its own, none found under `under`, the lock of the
+ * key the read keys (KeyPlace).
  */
 const heldValues = (
 	at: BorrowInstallation,
 	reach: Reach,
 	site: SiteRead,
-	unit: string
+	under: BorrowLock
 ): ReadonlyMap<string, KeySource | FoundKey> => {
 	const values = new Map<string, KeySource | FoundKey>()
 	for (const b of site.read.group?.bound ?? []) {
-		const value = keyValue(at, reach, site.reads, b.by, new Set([site.read]), unit)
+		const value = keyValue(at, reach, site.reads, b.by, new Set([site.read]), under)
 		if (value !== undefined) {
 			values.set(b.field, value)
 		}
@@ -1070,7 +1070,7 @@ const determinedSite = (
 	at: BorrowInstallation,
 	relation: string,
 	values: ReadonlyMap<string, KeySource | FoundKey>,
-	place: UnitPlace
+	place: KeyPlace
 ): LookupSite | undefined => {
 	const start = new Map<string, string>(
 		[...place.fields.map((f) => f.field), ...values.keys()].map((f) => [f, f])
@@ -1173,13 +1173,13 @@ const keyAt = (
 				f.ats.find((a) => a.kind === "lookup" && a.lookup.read === one.lookup.read)
 			)
 			const found = others.flatMap((o) => (o?.kind === "lookup" ? [o.field] : []))
-			const site =
+			const learnedSite =
 				found.length === rest.length
 					? lookupSite(at, reach, one.lookup, [one.field, ...found], new Set())
 					: undefined
-			return site !== undefined && !foundUnder(site, place.lock) ? [site] : []
+			return learnedSite !== undefined && !foundUnder(learnedSite, place.lock) ? [learnedSite] : []
 		}),
-		(site) => site
+		(l) => l
 	)
 	if (learned !== undefined) {
 		return { kind: "site", sites: [learned] }
@@ -1268,10 +1268,10 @@ const lookupSite = (
 ): LookupSite | undefined => {
 	const memo = lookupSites.getOrInsertComputed(at, () => ({ sites: new WeakMap(), searching: [] }))
 	const found = memo.sites.get(lookup.read)
-	if (found !== undefined && found.site !== undefined) {
+	if (found?.site !== undefined) {
 		return { ...found.site, columns }
 	}
-	if (found !== undefined && found.cut.every((r) => seen.has(r))) {
+	if (found?.cut.every((r) => seen.has(r)) === true) {
 		for (const r of found.cut) {
 			cutShort(at, r)
 		}
@@ -1597,7 +1597,8 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			 * its reads bind there, or the keys the rows its reads find hold, each such read a held lookup of the written
 			 * relation at a whole key (lookupSite), as a write of a unit's rows finds them below.
 			 */
-			for (const grouped of groupPlaces(at, w.relation)) {
+			const readGroups = groupPlaces(at, w.relation)
+			for (const grouped of readGroups) {
 				const reads = writtenKeys(statement, w.relation, w.keyedBy)
 				const keys = reads.map((p) => keyOf(at, reach, siteOf(member, p), unitKey(grouped)))
 				const stated = keys.flatMap((key) => (key.kind === "site" ? key.sites : []))
@@ -1624,21 +1625,26 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			}
 			const keepers = keepingPlaces(at, w)
 			if (isNonEmpty(keepers)) {
-				const kept = keepers.flatMap((owner) => {
-					const sites = writtenKeys(statement, w.relation, w.keyedBy).flatMap((p) => {
-						const key = keyOf(at, reach, siteOf(member, p), unitKey(owner))
-						return key.kind === "site" ? key.sites : []
-					})
+				const owned = mapNonEmpty(keepers, (owner) => ({
+					owner,
+					keys: writtenKeys(statement, w.relation, w.keyedBy).map((p) =>
+						keyOf(at, reach, siteOf(member, p), unitKey(owner))
+					)
+				}))
+				const kept = owned.flatMap(({ owner, keys }) => {
+					const sites = keys.flatMap((key) => (key.kind === "site" ? key.sites : []))
 					return isNonEmpty(sites) ? [{ owner, sites }] : []
 				})[0]
 				if (kept === undefined) {
-					const [owner] = keepers
+					const [{ owner, keys }] = owned
+					const [first] = keys
 					faults.push({
 						kind: "key",
 						statement,
 						relation: w.relation,
 						unit: owner.unit,
-						missing: heldBy(owner)
+						missing: heldBy(owner),
+						binds: first?.kind === "missing" ? first.binds : []
 					})
 					continue
 				}
@@ -1742,9 +1748,9 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 		/** Where no unit key, family owner or seal holds the read: its group gathered (groupOf), and the group lock
 		 * that holds it there, none where no served member's read of that group is the installation's. */
 		const grouped = () => {
-			const read = groupOf(at, reach, siteOf(member, p))
-			if (read !== undefined) {
-				groups.set(groupReadText(read), read)
+			const groupRead = groupOf(at, reach, siteOf(member, p))
+			if (groupRead !== undefined) {
+				groups.set(groupReadText(groupRead), groupRead)
 			}
 			return ownerHeld(p, groupPlaces(at, p.read.relation))
 		}

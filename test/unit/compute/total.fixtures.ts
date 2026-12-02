@@ -515,7 +515,7 @@ const fragmentAims = {
 	"money arithmetic refused in a check": valuePredicate("money", besideLiteral("money", "add")),
 	"a parameter refused in a check": readingCase("parameter"),
 	"a variable refused in a check": readingCase("variable")
-} satisfies { readonly [S in FragmentFeature]?: Gen<PredicateCase> }
+} as const satisfies { readonly [S in FragmentFeature]?: Gen<PredicateCase> }
 
 /** The check fragment's property's situations, one per aim. */
 export const fragmentSituations: ReadonlyArray<FragmentFeature> = Rec.keys(fragmentAims)
@@ -558,7 +558,7 @@ const literalAims = {
 	"compare refused": literalCase(refusedLiteral, constant<LiteralSite>("compare")),
 	"arithmetic admitted": literalCase(admittedLiteral, constant<LiteralSite>("arithmetic")),
 	"arithmetic refused": literalCase(refusedLiteral, constant<LiteralSite>("arithmetic"))
-} satisfies { readonly [S in LiteralFeature]?: Gen<LiteralCase> }
+} as const satisfies { readonly [S in LiteralFeature]?: Gen<LiteralCase> }
 
 /** The DomainLiteral property's situations, one per aim. */
 export const literalSituations: ReadonlyArray<LiteralFeature> = Rec.keys(literalAims)

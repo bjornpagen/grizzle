@@ -888,4 +888,4 @@ export const typmodAims = {
 	"an overflow refused": typmodBoundary,
 	"a rounding refused": typmodAt((scale) => constant(`0.${Str.repeat(scale)("0")}1`)),
 	"a value admitted": typmodAt(() => constant("0"))
-} satisfies { readonly [S in TypmodFeature]?: Gen<TypmodCase> }
+} as const satisfies { readonly [S in TypmodFeature]?: Gen<TypmodCase> }

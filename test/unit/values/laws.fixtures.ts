@@ -332,7 +332,7 @@ const typedSpaces = {
 	"scalarTypeOf, a byte bound beside a check": map(cutText("^[a-z]{1,8}$", "u", 7), typedOf),
 	"scalarTypeOf, a byte bound alone": map(cutText("^.*$", "su", 16), typedOf),
 	"scalarTypeOf, every text": map(constant(f.wildcard), typedOf)
-} satisfies { readonly [S in Typed]?: Gen<Constructed> }
+} as const satisfies { readonly [S in Typed]?: Gen<Constructed> }
 
 const constructedGen: Gen<Constructed> = oneOf<Constructed>([
 	map(numericTextGen, (text): Constructed => ({

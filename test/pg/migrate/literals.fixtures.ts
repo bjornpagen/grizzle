@@ -220,7 +220,7 @@ export const aims = {
 	"a long function body constant": withLong("selected"),
 	"the selected text judged in D": judged,
 	"the selected text rewritten judged out of D": judged
-} satisfies { readonly [S in LiteralFeature]?: Gen<LiteralCase> }
+} as const satisfies { readonly [S in LiteralFeature]?: Gen<LiteralCase> }
 
 /** Whether a character is a line boundary of Python's str.splitlines other than the line feed and the CR LF pair. */
 const isBoundary = (ch: string): boolean =>

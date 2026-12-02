@@ -1134,7 +1134,7 @@ export const aims = {
 		{ kind: "relation", relation: "Attempt" },
 		countedExtra
 	)
-} satisfies { readonly [S in Feature]?: Gen<AggregateCase> }
+} as const satisfies { readonly [S in Feature]?: Gen<AggregateCase> }
 
 /**
  * edullm's minimal trigger (AGGRULE-BISECT, out/aggrule-bisect/minimal/grizzle.config.ts, 2026-11-21): Attempt(child,

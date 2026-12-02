@@ -1002,7 +1002,7 @@ export const AIMS = {
 	"a tag folding to servers": aimedAt(Option.none(), asDrawn, () =>
 		reservedTagPlant(element(["servers", "Servers"]))
 	)
-} satisfies { readonly [S in Feature]?: Space<ConstructCase> }
+} as const satisfies { readonly [S in Feature]?: Space<ConstructCase> }
 
 const isObject = (value: Json | undefined): value is JsonObject =>
 	Predicate.isObject(value) && !Arr.isArray(value)

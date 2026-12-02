@@ -698,7 +698,7 @@ export const aims = {
 		last: [xa("dropped")],
 		containments: [{ term: "xa", where: Option.none(), kept: true }]
 	})
-}
+} as const
 
 /** A case migrated: the first version installed and its rows stored, the second migrated over them by the real runner,
  * and its catalog compared with a fresh installation's of the second version. */

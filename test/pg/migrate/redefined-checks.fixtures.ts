@@ -109,7 +109,7 @@ export const aims = {
 	),
 	"an owner the second fold keeps within the first CHECK": storedOf(ownerOf(int(1, 3), int(0, 3))),
 	"an owner of no members": storedOf(ownerOf(constant(0), anyY))
-}
+} as const
 
 /** The installed identifiers of a schema's relations and fields. */
 const namesOf = (schemaName: string) => {

@@ -492,7 +492,7 @@ const netAims = {
 			]
 		}
 	}
-} satisfies { readonly [S in NetFeature]?: Gen<Schedule> }
+} as const satisfies { readonly [S in NetFeature]?: Gen<Schedule> }
 
 export const netSpace = steeredAt(scheduleGen, netAims)
 

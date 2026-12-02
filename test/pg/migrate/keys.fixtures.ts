@@ -220,4 +220,4 @@ export const aims = {
 	),
 	"a primary key moved over rows that repeat it in the first of two pending folders, refused naming its law":
 		movedOver(twoRows("shared"), "the last two together")
-}
+} as const

@@ -92,19 +92,21 @@ const typmodSituations = Rec.keys(typmodAims)
 const moneyAims = {
 	"a negative count": bigint(-(2n ** 63n), -1n),
 	"a count of no sign": bigint(0n, 2n ** 63n - 1n)
-} satisfies { readonly [S in "a negative count" | "a count of no sign"]?: Gen<bigint> }
+} as const satisfies { readonly [S in "a negative count" | "a count of no sign"]?: Gen<bigint> }
 
 /** A count's text, a money payload; a count's digits after a leading zero, no payload. */
 const reviverAims = {
 	"a payload": map(bigint(-(2n ** 63n), 2n ** 63n - 1n), String),
 	"no payload": map(bigint(1n, 10n ** 17n), (units) => `0${String(units)}`)
-} satisfies { readonly [S in "a payload" | "no payload"]?: Gen<string> }
+} as const satisfies { readonly [S in "a payload" | "no payload"]?: Gen<string> }
 
 /** A vector of one component, and of two to eight. */
 const vectorAims = {
 	"one component": array(float(-floatMax, floatMax), { min: 1, max: 1 }),
 	"several components": array(float(-floatMax, floatMax), { min: 2, max: 8 })
-} satisfies { readonly [S in "one component" | "several components"]?: Gen<ReadonlyArray<number>> }
+} as const satisfies {
+	readonly [S in "one component" | "several components"]?: Gen<ReadonlyArray<number>>
+}
 
 /**
  * numeric_out's text of an integer, a payload; a special value; an integer's text with the fraction .50, whose trailing
@@ -114,7 +116,9 @@ const decimalAims = {
 	"a payload": map(bigint(-(10n ** 20n), 10n ** 20n), String),
 	"a special value": map(element(["NaN", "Infinity", "-Infinity"]), String),
 	"no payload": map(bigint(-(10n ** 19n), 10n ** 19n), (units) => `${String(units)}.50`)
-} satisfies { readonly [S in "a payload" | "a special value" | "no payload"]?: Gen<string> }
+} as const satisfies {
+	readonly [S in "a payload" | "a special value" | "no payload"]?: Gen<string>
+}
 
 /**
  * ScalarType decodes every generated type as itself, and refuses each corruption of one at the type it breaks.

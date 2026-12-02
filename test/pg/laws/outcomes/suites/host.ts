@@ -246,7 +246,7 @@ const accountAims = {
 	"witnessed among several breaking accounts": writeOf(
 		array(accountGen("bronze", pastBronze, inPattern, inPattern, "apart"), { min: 2, max: 4 })
 	)
-} satisfies { readonly [S in AccountFeature]?: Gen<AccountCase> }
+} as const satisfies { readonly [S in AccountFeature]?: Gen<AccountCase> }
 
 const idOf = (n: number): IdValue =>
 	toId(

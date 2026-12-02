@@ -189,7 +189,32 @@ const computedDatum = (e: Expr): DatumBound | undefined => {
 			const fixed = e.fn.kind === "builtin" ? fixedResults[e.fn.name] : undefined
 			return fixed === undefined ? undefined : pgDatumBound(fixed)
 		}
-		default:
+		case "access":
+		case "array":
+		case "attribute":
+		case "case":
+		case "clock":
+		case "coalesce":
+		case "collate":
+		case "column":
+		case "complement":
+		case "domainValue":
+		case "excluded":
+		case "exists":
+		case "field":
+		case "greatest":
+		case "least":
+		case "lowerAscii":
+		case "nullif":
+		case "param":
+		case "plSpecial":
+		case "plVar":
+		case "regclass":
+		case "returning":
+		case "row":
+		case "subquery":
+		case "subscript":
+		case "user":
 			return undefined
 	}
 }

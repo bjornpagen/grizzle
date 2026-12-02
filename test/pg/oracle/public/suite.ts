@@ -304,7 +304,7 @@ const aims = {
 		...source.draw(negatedImportCaseSketchGen),
 		readsRun: "sketched"
 	})
-} satisfies { readonly [S in PublicFeature]?: Gen<PublicSketch> }
+} as const satisfies { readonly [S in PublicFeature]?: Gen<PublicSketch> }
 
 /**
  * The case a sketch runs, resolved on the case's own decisions: the sketch's, or, where it runs a key left out,
