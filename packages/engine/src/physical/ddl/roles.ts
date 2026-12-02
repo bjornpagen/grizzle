@@ -13,7 +13,6 @@ import type { WorldAnalysis } from "#compiler/analysis/derived/world.ts"
 import {
 	checkedRoleOver,
 	type CheckedSchema,
-	derivedAnalysis,
 	type CheckedEntry,
 	type RoleEntry,
 	type RoleWorld,
@@ -57,7 +56,7 @@ import { baseTypeRef, missing } from "#compiler/ir/physical.ts"
 import type { DeployPhase } from "#compiler/ir/products.ts"
 import type { HeadingColumn } from "#compiler/ir/rel.ts"
 import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
-import { derivedEvidence, evidenceCatalog } from "#compiler/laws/model/catalog.ts"
+import { evidenceCatalog, modelViews } from "#compiler/laws/model/catalog.ts"
 import type { LawModel, NamedNative } from "#compiler/laws/model/model.ts"
 import { lawCatalog, servedCatalog, wholeViewAliases } from "#compiler/physical/access/catalog.ts"
 import {
@@ -308,7 +307,7 @@ const worldsContext = (b: InstallBuilder): WorldsContext => {
 	const checked = b.checked
 	const catalog = evidenceCatalog({
 		laws: b.model,
-		views: derivedEvidence(derivedAnalysis(checked), b.model.existence)
+		views: modelViews(b.model)
 	})
 	return { checked, catalog }
 }

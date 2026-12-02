@@ -144,9 +144,14 @@ export const aLoginsServedFileIsTheSameTextFromTheDraftsWorkloadPlanAndFromTheCo
 	})
 
 /** The calls a draft's collection of its law model's artifact objects is counted by: the write of the model's violation
- * queries (laws/model/violations.ts theoryViolations), which a level's own collection wrote once more for each level. */
+ * queries (laws/model/violations.ts theoryViolations), which a level's own collection wrote once more for each level;
+ * and each law model it compiles (laws/model/model.ts dischargedLaws) with each derivation of a model's derived
+ * relations' evidence (laws/model/catalog.ts derivedEvidence), once a model (modelViews), where generate's configured
+ * artifacts, its served ones and the draft's installation over one basis each derived it again. */
 const objectsWork = Object.freeze({
-	violations: { file: "packages/engine/src/laws/model/violations.ts", name: "theoryViolations" }
+	violations: { file: "packages/engine/src/laws/model/violations.ts", name: "theoryViolations" },
+	models: { file: "packages/engine/src/laws/model/model.ts", name: "dischargedLaws" },
+	views: { file: "packages/engine/src/laws/model/catalog.ts", name: "derivedEvidence" }
 })
 
 /** The configured schema of `config`, Reports over Work, compiled (compileSchema). */
@@ -166,6 +171,8 @@ const compiledOver = (config: Parameters<typeof resolveConfig>[0]) =>
  * plan.ts artifactObjects), where each level wrote its law model's violation queries to collect them (metis's suite:
  * ~60 s of its generate over its levels). The draft with a login over Work beside the one over Reports writes its
  * violation queries (laws/model/violations.ts theoryViolations) as often as the draft with the Reports login alone.
+ * Each draft derives each law model's view evidence once (laws/model/catalog.ts modelViews), however many artifacts
+ * and installations read it.
  */
 export const aDraftCollectsItsInstallationsArtifactObjectsOnceHoweverManyLevelsBelowItsLoginsStandOn =
 	property.explore(caseGen, {
@@ -216,10 +223,20 @@ export const aDraftCollectsItsInstallationsArtifactObjectsOnceHoweverManyLevelsB
 					alone.violations,
 					"a login over the level below writes no violation queries of its own"
 				)
+				for (const [draft, work] of [
+					["alone", alone],
+					["with the level below", levels]
+				] as const) {
+					assert.equal(
+						work.views,
+						work.models,
+						`the draft ${draft} derives each law model's view evidence once`
+					)
+				}
 			}),
 		oracle: {
 			kind: "specification",
-			name: "a draft's writes of its violation queries, counted (kernel/calls.ts callCounts) the same with and without a login over a level below"
+			name: "a draft's writes of its violation queries, counted (kernel/calls.ts callCounts) the same with and without a login over a level below, and its derivations of view evidence one for each law model it compiles"
 		},
 		budget: { floor: 4, steered: 0 },
 		kept: [],
@@ -229,6 +246,13 @@ export const aDraftCollectsItsInstallationsArtifactObjectsOnceHoweverManyLevelsB
 				original: '\t\t\tartifactsOver(basis, { kind: "recorded", installed: derived.params })\n',
 				replacement: '\t\t\tartifactsOver(basis, { kind: "planned", types: noServedTypes })\n',
 				why: "A level's artifacts are planned from its own law model's objects, as generate planned each level below the configured schema: each level writes its violation queries again to collect them."
+			},
+			{
+				file: "packages/engine/src/laws/model/catalog.ts",
+				original: "\tconst known = viewsOfModel.get(model)\n",
+				replacement: "\tconst known: ViewEvidence | undefined = undefined\n",
+				why: "Each reader of a law model's view evidence derives it again: generate's configured artifacts, its served ones and the draft's installation over one basis."
 			}
 		]
 	})
+

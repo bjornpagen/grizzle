@@ -28,7 +28,6 @@ import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
 import { closedTableOf } from "#compiler/analysis/schema.ts"
-import { derivedAnalysis } from "#compiler/analysis/schema.ts"
 import { lawDescription } from "#compiler/analysis/theory/description.ts"
 import type { CompileError, EncodingFailure } from "#compiler/core/errors.ts"
 import type { StoredRelationName } from "#compiler/core/ids.ts"
@@ -38,7 +37,7 @@ import type { PublicResult } from "#compiler/core/public-result.ts"
 import { noClock, transactionClock } from "#compiler/ir/clock.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { type FieldWriting, columnKeyOf } from "#compiler/ir/law.ts"
-import { derivedEvidence } from "#compiler/laws/model/catalog.ts"
+import { modelViews } from "#compiler/laws/model/catalog.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import { parseBuiltSchema } from "#compiler/program/input.ts"
 import { type CompiledSchema, compiledSchema } from "#compiler/program/schema.ts"
@@ -189,7 +188,7 @@ const previewWrite = (
 		compileChangeSet(model.checked, parsed.desc, {
 			claims: { kind: "facts", present: new Set() },
 			laws: model,
-			views: derivedEvidence(derivedAnalysis(model.checked), model.existence),
+			views: modelViews(model),
 			codes,
 			clock: noClock,
 			source: transactionClock

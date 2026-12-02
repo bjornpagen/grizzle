@@ -3,7 +3,7 @@ import { unwrap } from "#compiler/core/canonical.ts"
 import { rooted, rowsDigestWithin, StatedFacts } from "#compiler/ir/dag.ts"
 import { servedQuery } from "#compiler/ir/derived.ts"
 import { makePassContext } from "#compiler/ir/pass.ts"
-import { derivedEvidence, evidenceCatalog } from "#compiler/laws/model/catalog.ts"
+import { evidenceCatalog, modelViews } from "#compiler/laws/model/catalog.ts"
 import { conservativeInput } from "#compiler/lower/conservative/types.ts"
 import { sourcePrunePass } from "#compiler/lower/optimize/prune/index.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
@@ -26,7 +26,7 @@ export const definitionMeanings = (installation: Installation): ReadonlyMap<stri
 	const analysis = derivedAnalysis(installation.checked)
 	const catalog = evidenceCatalog({
 		laws: installation.laws,
-		views: derivedEvidence(analysis, installation.laws.existence)
+		views: modelViews(installation.laws)
 	})
 	/** The closed facts every definition's meaning reads, each read once for all of them (ir/dag.ts StatedFacts). */
 	const stated = new StatedFacts(installation.checked.closed)

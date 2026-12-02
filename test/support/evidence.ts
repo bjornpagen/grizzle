@@ -1,10 +1,8 @@
-import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { Array as Arr } from "effect"
-import { checkedSchema, derivedAnalysis } from "#compiler/analysis/schema.ts"
 import type { ConstraintName } from "#compiler/core/ids.ts"
 import type { EvidenceCatalog } from "#compiler/ir/evidence.ts"
 import type { KeySet } from "#compiler/ir/rel.ts"
-import { derivedEvidence, evidenceCatalog } from "#compiler/laws/model/catalog.ts"
+import { evidenceCatalog, modelViews } from "#compiler/laws/model/catalog.ts"
 import { compileLaws, type LawModel } from "#compiler/laws/model/model.ts"
 import type { Owned } from "#compiler/schema/own.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
@@ -27,16 +25,8 @@ import { ownedInput } from "#test/support/policy.ts"
 export const installedCatalog = (installation: {
 	readonly owned: Owned
 	readonly laws: LawModel
-}): EvidenceCatalog => {
-	const views = Result.map(
-		Result.map(checkedSchema(installation.owned), derivedAnalysis),
-		(analysis) => derivedEvidence(analysis, installation.laws.existence)
-	)
-	if (!views.ok) {
-		throw new Error(`the derived analysis refuses the test's schema: ${views.error.message}`)
-	}
-	return evidenceCatalog({ laws: installation.laws, views: views.value })
-}
+}): EvidenceCatalog =>
+	evidenceCatalog({ laws: installation.laws, views: modelViews(installation.laws) })
 
 /**
  * A fixture schema parsed the production way: owned, its law model compiled, its catalog built. Its one failure is the

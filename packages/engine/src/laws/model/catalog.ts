@@ -1,7 +1,7 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { viewContainments } from "#compiler/analysis/derived/drawn.ts"
 import { type CatalogKey, theoryCatalog } from "#compiler/analysis/physical/evidence.ts"
-import type { DerivedAnalysis } from "#compiler/analysis/schema.ts"
+import { type DerivedAnalysis, derivedAnalysis } from "#compiler/analysis/schema.ts"
 import type { EvidencedTheory } from "#compiler/analysis/theory/theory.ts"
 import { type EvidenceCatalog, type ExistenceConstraint, strongest } from "#compiler/ir/evidence.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
@@ -60,7 +60,7 @@ export const noViewEvidence: ViewEvidence = { keys: [], containments: [] }
  *   holds its definition's rows: every committed state's. A draw riding on a containment no existence evidence states
  *   (a coverage or a selected side) proves nothing and is dropped.
  */
-export const derivedEvidence = (
+const derivedEvidence = (
 	analysis: DerivedAnalysis,
 	existence: ReadonlyArray<ExistenceConstraint>
 ): ViewEvidence => ({
@@ -96,6 +96,25 @@ export const derivedEvidence = (
 		)
 	)
 })
+
+/** Each law model's view evidence, derived once whatever reads it (modelViews). */
+const viewsOfModel = new WeakMap<LawModel, ViewEvidence>()
+
+/**
+ * The evidence of a law model's derived relations (derivedEvidence): those of its checked schema, their containments
+ * grounded on its own (LawModel.existence), so a pure function of the model, derived once per model however many
+ * readers read it (generate's configured artifacts and its served ones over one basis, an installation's worlds, its
+ * views' meanings), where each derived it again.
+ */
+export const modelViews = (model: LawModel): ViewEvidence => {
+	const known = viewsOfModel.get(model)
+	if (known !== undefined) {
+		return known
+	}
+	const views = derivedEvidence(derivedAnalysis(model.checked), model.existence)
+	viewsOfModel.set(model, views)
+	return views
+}
 
 /** What a catalog is built from: the schema's law model, and its derived relations' evidence (derivedEvidence). */
 export interface CatalogSchema {

@@ -15,11 +15,7 @@ import type { Codebook } from "#compiler/ir/codes.ts"
 import type { RelationInfo } from "#compiler/ir/law.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import { rosterOf, type ScalarType } from "#compiler/ir/scalar.ts"
-import {
-	derivedEvidence,
-	evidenceCatalog,
-	type ViewEvidence
-} from "#compiler/laws/model/catalog.ts"
+import { evidenceCatalog, modelViews, type ViewEvidence } from "#compiler/laws/model/catalog.ts"
 import {
 	changedBy,
 	compileLaws,
@@ -275,7 +271,7 @@ export const plannedArtifacts = <S extends ParamSource>(
 			world: reality,
 			laws: basis.model,
 			derived,
-			views: derivedEvidence(derived, plan.laws.existence),
+			views: modelViews(plan.laws),
 			constraintLaws: plan.constraintLaws,
 			theoryLaws: plan.theoryLaws,
 			described: plan.described,
