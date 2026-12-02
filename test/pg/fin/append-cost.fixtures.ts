@@ -31,18 +31,24 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
 import { programWrites } from "#test/support/worlds.ts"
 
 /** A sequence's owner, its count the slots of its lines. */
-const Doc = relation("Doc", { id: int8, lines: drawn(natural) }, ["id"])
+const Doc = relation("Doc", { doc: int8, lines: drawn(natural) }, ["doc"])
 
-/** A sequence's member at its drawn slot, keyed apart from its place, so a put moves it to another doc's end. */
-const Line = relation("Line", { id: int8, doc: int8, at: drawn(natural), payload: int8 }, ["id"])
+/**
+ * A sequence's member at its drawn slot, keyed apart from its place, in a unit of its own, so a put at the line's key
+ * moves it to another doc's end.
+ */
+const Line = relation("Line", { line: int8, doc: int8, at: drawn(natural), payload: int8 }, ["line"])
 
 /** A counted family's owner. */
-const Group = relation("Group", { id: int8, size: drawn(natural) }, ["id"])
+const Group = relation("Group", { grp: int8, size: drawn(natural) }, ["grp"])
 
-/** A counted family's member, a row of its own naming its group. */
-const Tag = relation("Tag", { id: int8, grp: int8, payload: int8 }, ["id"])
+/** A counted family's member, a row of its own keyed by its group first, so it lies in its group's unit. */
+const Tag = relation("Tag", { grp: int8, tag: int8, payload: int8 }, ["grp", "tag"])
 
-/** The box's schema: a sequence and a counted family, each of a mutable owner, the sequence's lines mutable too. */
+/**
+ * The box's schema: a sequence and a counted family, each of a mutable owner, the sequence's lines mutable too; each doc,
+ * each line and each group with its tags one unit, at the key a write of its rows binds.
+ */
 const build = (name: string) =>
 	schema(
 		name,
@@ -53,7 +59,9 @@ const build = (name: string) =>
 			mutable(Doc),
 			mutable(Line),
 			mutable(Group),
-			unit("Id", { id: int8 })
+			unit("Doc", { doc: int8 }),
+			unit("Line", { line: int8 }),
+			unit("Group", { grp: int8 })
 		]
 	)
 
@@ -93,17 +101,17 @@ const storedFamily = (s: Schema, kind: Kind, n: number) => {
 		case "a sequence":
 			return ChangeSet.empty(s).insert(Doc, [
 				{
-					id: 1n,
-					lines: Arr.map(indices(n), (k) => ({ id: BigInt(k), payload: BigInt(k) }))
+					doc: 1n,
+					lines: Arr.map(indices(n), (k) => ({ line: BigInt(k), payload: BigInt(k) }))
 				},
-				{ id: 2n, lines: [{ id: BigInt(n), payload: BigInt(n) }] }
+				{ doc: 2n, lines: [{ line: BigInt(n), payload: BigInt(n) }] }
 			])
 		case "a counted family":
 			return ChangeSet.empty(s)
-				.insert(Group, [{ id: 1n }])
+				.insert(Group, [{ grp: 1n }])
 				.insert(
 					Tag,
-					Arr.map(indices(n), (k) => ({ id: BigInt(k), grp: 1n, payload: BigInt(k) }))
+					Arr.map(indices(n), (k) => ({ grp: 1n, tag: BigInt(k), payload: BigInt(k) }))
 				)
 	}
 }
@@ -112,9 +120,9 @@ const storedFamily = (s: Schema, kind: Kind, n: number) => {
 const appendOne = (s: Schema, kind: Kind, n: number) => {
 	switch (kind) {
 		case "a sequence":
-			return ChangeSet.empty(s).put(Line, [{ id: BigInt(n), doc: 1n, payload: BigInt(n) }])
+			return ChangeSet.empty(s).put(Line, [{ line: BigInt(n), doc: 1n, payload: BigInt(n) }])
 		case "a counted family":
-			return ChangeSet.empty(s).insert(Tag, [{ id: BigInt(n), grp: 1n, payload: BigInt(n) }])
+			return ChangeSet.empty(s).insert(Tag, [{ grp: 1n, tag: BigInt(n), payload: BigInt(n) }])
 	}
 }
 
@@ -194,13 +202,13 @@ const danglingOf = (fx: Fixture<Schema>, kind: Kind, n: number): string => {
 	const next = quoteIdent(family.next)
 	switch (kind) {
 		case "a sequence":
-			return `INSERT INTO ${fx.table(member)} (${fx.column(member, "id")}, ${fx.column(member, "doc")}, ${fx.column(member, "at")}, ${fx.column(member, "payload")}, ${next}) VALUES (${n + 1}, 1, ${slot}, 0, ${slot})`
+			return `INSERT INTO ${fx.table(member)} (${fx.column(member, "line")}, ${fx.column(member, "doc")}, ${fx.column(member, "at")}, ${fx.column(member, "payload")}, ${next}) VALUES (${n + 1}, 1, ${slot}, 0, ${slot})`
 		case "a counted family": {
 			const index = family.shape.index
 			if (index.kind !== "law") {
 				throw new Error("a counted family's index is a law column")
 			}
-			return `INSERT INTO ${fx.table(member)} (${fx.column(member, "id")}, ${fx.column(member, "grp")}, ${fx.column(member, "payload")}, ${quoteIdent(index.column)}, ${next}) VALUES (${n + 1}, 1, 0, ${slot}, ${slot})`
+			return `INSERT INTO ${fx.table(member)} (${fx.column(member, "tag")}, ${fx.column(member, "grp")}, ${fx.column(member, "payload")}, ${quoteIdent(index.column)}, ${next}) VALUES (${n + 1}, 1, 0, ${slot}, ${slot})`
 		}
 	}
 }
