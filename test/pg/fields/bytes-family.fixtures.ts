@@ -106,9 +106,11 @@ export const notes = (d: Drawn): ReadonlyArray<Feature> => {
 	return out
 }
 
-const Owner = relation("Owner", { id: Id, badge: bytea, members: drawnField(natural) }, ["id"])
+const Owner = relation("Owner", { owner: Id, badge: bytea, members: drawnField(natural) }, ["owner"])
 
-const Member = relation("Member", { id: Id, owner: Id, at: drawnField(natural), body: bytea }, [
+/** A member, keyed by its owner first, so an owner and its members are one unit: a delete re-places its siblings there. */
+const Member = relation("Member", { owner: Id, id: Id, at: drawnField(natural), body: bytea }, [
+	"owner",
 	"id"
 ])
 
@@ -119,7 +121,7 @@ export const Files = schema(
 		ordered(on(Member, "owner", "at"), fin(Owner, "members")),
 		mutable(Owner),
 		mutable(Member),
-		unit("File", { id: Id })
+		unit("File", { owner: Id })
 	]
 )
 
@@ -130,8 +132,8 @@ export const Files = schema(
 const programs = Object.freeze({
 	insertOwner: ChangeSet.empty(Files).insert(Owner, []),
 	owners: query(Files).rule((r) => {
-		const { id, badge } = v(Owner, "o")
-		return r.match(Owner, { id, badge }).find({ id, badge })
+		const { owner, badge } = v(Owner, "o")
+		return r.match(Owner, { owner, badge }).find({ owner, badge })
 	}),
 	members: query(Files).rule((r) => {
 		const { id, owner, at, body } = v(Member, "m")

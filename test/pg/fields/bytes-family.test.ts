@@ -74,7 +74,7 @@ export const aFamilysBytesMembersReadTheirStoredSuffixInChunksAndWriteEachRePlac
 									const inserted = yield* writeAnswerOf(
 										db.workload.insertOwner.once({
 											params: {},
-											facts: { insert: { Owner: [{ id: owner, badge, members }] } }
+											facts: { insert: { Owner: [{ owner, badge, members }] } }
 										})
 									)
 									assert.equal(inserted._tag, "accepted", "the owner and its members are written")
