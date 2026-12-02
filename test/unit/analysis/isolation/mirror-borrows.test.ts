@@ -29,8 +29,9 @@ import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonemp
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite, type Gen } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case as PropertyCase, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option, Order, String as Str } from "effect"
+import { Array as Arr, Effect, Option, Order } from "effect"
 import {
 	borrowInstallation,
 	memberBorrows,
@@ -115,7 +116,7 @@ const within = (from: Rel, to: Rel): TriggerLaw => ({
 	witnesses: [{ rows: [occurrenceOf(from)], present: [], absent: [occurrenceOf(to)] }]
 })
 
-const laws = [within("A", "B"), within("B", "A")]
+const laws: ReadonlyArray<TriggerLaw> = [within("A", "B"), within("B", "A")]
 
 const facts = (keys: ReadonlyArray<ReadonlyArray<string>>): RelationFacts => ({
 	triggerLaws: laws,
@@ -350,21 +351,18 @@ export const aMirrorsWriteBorrowsTheOthersUnitSharedAtTheKeyTheWrittenRowsFields
 					k.note("other unit read")
 				}
 				const proof = memberBorrows(memberOf(c), installation)
-				const faulted = Arr.flatMap(proof.faults, (f) =>
-					f.kind === "law" ? [Str.replace(/^~/u, "")(f.law)] : []
-				)
-				assert.deepEqual(
-					Arr.sort(faulted, Order.String),
-					[...expectedFaults(c)],
+				assertThat(
+					Arr.flatMap(proof.faults, (f) => (f.kind === "law" ? [f.law] : [])),
+					multisetOf<string>(Arr.map(expectedFaults(c), (law) => wild.lawId(law))),
 					`${caseText(c)}: the laws left unheld`
 				)
 				const unit = unitOf(other(c.written))
 				const unitBorrow = (b: Borrow): boolean => b.lock.kind === "unit" && b.lock.unit === unit
 				const borrowed = Option.getOrUndefined(Arr.findFirst(proof.borrows, unitBorrow))
-				const keys = Arr.sort(Arr.map(borrowed?.keys ?? [], keyText), Order.String)
-				assert.deepEqual(
+				const keys = Arr.map(borrowed?.keys ?? [], keyText)
+				assertThat(
 					keys,
-					[...expectedKeys(c)],
+					multisetOf([...expectedKeys(c)]),
 					`${caseText(c)}: the keys it borrows ${unit} at`
 				)
 				assert.deepEqual(

@@ -762,7 +762,8 @@ const runRule = (
 		const value = literalOf(x.kind, p.n + shift)
 		if (typeof value === "boolean") {
 			/** A boolean variable is the predicate it is itself: held where its comparison holds, negated where not. */
-			predicates.push((op === "eq") === value ? x.term : computeCore.not(x.term))
+			const itself = (op === "eq") === value ? x.term : computeCore.not(x.term)
+			predicates.push(itself)
 			continue
 		}
 		predicates.push(r[op](x.term, value))

@@ -47,7 +47,9 @@ import { NAMES } from "#test/unit/program/isolation/extract.fixtures.ts"
 
 const CARRIER = carrierName(0)
 
-const COLUMNS = [{ name: "c1", type: types.bigint, collation: undefined, generated: undefined }]
+const COLUMNS = [
+	{ name: "c1", type: types.bigint, collation: undefined, generated: undefined }
+] as const
 
 /** Statement 0: the carrier filled with app.r's c_a at c_id = $1. */
 const filling = select(
@@ -143,12 +145,12 @@ export const aCarriersFillIsFedByItsCoresReadsAndALaterWriteComesThroughTheCarri
 				}))
 				const [fill, insert] = facts.statements
 				assert.deepEqual(
-					fill?.fills,
+					fill.fills,
 					[{ carrier: CARRIER, from: [{ cte: undefined, read: 0 }], carriers: [] }],
 					"statement 0's fill"
 				)
 				assert.deepEqual(
-					Arr.map(fill?.reads ?? [], (r) => r.mode),
+					Arr.map(fill.reads, (r) => r.mode),
 					["positive"],
 					"the mode of statement 0's read"
 				)

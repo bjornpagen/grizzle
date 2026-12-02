@@ -82,7 +82,11 @@ export const equalityCases: FiniteSpace<EqualityCase> = finite((source) => ({
 /** The conjunct of `form` over T's a and b and the values `x` and `y`. */
 const conjunctOf = (form: EqualityForm, x: Expr, y: Expr): Expr => conjunctOver("t", form, x, y)
 
-/** The conjunct of `form` over the a and b of T read as `alias` and the values `x` and `y`. */
+/**
+ * The conjunct of `form` over the a and b of T read as `alias` and the values `x` and `y`. A held comparison of a column
+ * with a parameter is metis UserEmailStored's search (R40's held boolean), `(strpos(email, $1) > 0) = true`: its side
+ * reads T beside a parameter, no key an index holds, so a filter.
+ */
 const conjunctOver = (alias: string, form: EqualityForm, x: Expr, y: Expr): Expr => {
 	const a = col(alias, "a")
 	const b = col(alias, "b")
@@ -122,8 +126,6 @@ const conjunctOver = (alias: string, form: EqualityForm, x: Expr, y: Expr): Expr
 		case "a computed column's membership in a list":
 			return isIn(binary("*", a, lit.int(2, types.integer)), [x, y])
 		case "a held comparison of a column with a parameter":
-			// metis UserEmailStored's search (R40's held boolean): `(strpos(email, $1) > 0) = true`, its side reading T
-			// beside a parameter, no key an index holds, so a filter.
 			return eq(
 				binary(
 					">",

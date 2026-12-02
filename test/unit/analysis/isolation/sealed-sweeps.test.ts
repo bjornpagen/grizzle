@@ -103,9 +103,9 @@ const read = (
 	bound: NonEmptyReadonlyArray<FieldBinding>
 ): ReadFact => ({ relation, mode, base: mode, probes: [], own: false, group: { bound } })
 
-const param = (field: string, name: string = field): FieldBinding => ({
+const param = (field: string): FieldBinding => ({
 	field,
-	by: { kind: "param", name }
+	by: { kind: "param", name: field }
 })
 
 const statementOf = (

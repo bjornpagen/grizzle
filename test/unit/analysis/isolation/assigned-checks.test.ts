@@ -27,8 +27,9 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case as PropertyCase, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { borrowInstallation, memberBorrows } from "#compiler/analysis/isolation/borrows.ts"
 import {
 	bindingText,
@@ -235,9 +236,9 @@ export const aForeignKeyCheckOfAnUpdatedRowReadsTheReferencedRowAtTheValuesTheUp
 						[...expected.faults],
 						`${a}: the member's faults`
 					)
-					assert.deepEqual(
-						Arr.sort(Arr.map(proof.borrows, borrowText), Order.String),
-						[...expected.borrows],
+					assertThat(
+						Arr.map(proof.borrows, borrowText),
+						multisetOf([...expected.borrows]),
 						`${a}: the member's borrows`
 					)
 				}),

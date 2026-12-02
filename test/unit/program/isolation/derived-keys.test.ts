@@ -21,6 +21,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { boolean, element, finite, type Gen } from "@bjornpagen/testing/gen"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Order } from "effect"
 import { relationFacts } from "#compiler/program/isolation/input.ts"
@@ -39,9 +40,7 @@ interface Case {
 }
 
 const caseGen: Gen<Case> = (s) => ({
-	stage: s.draw(
-		element(["the number cast into Stage", "half the number"] as const)
-	),
+	stage: s.draw(element(["the number cast into Stage", "half the number"] as const)),
 	contained: s.draw(boolean)
 })
 
@@ -60,7 +59,9 @@ const schemaOf = (c: Case) => {
 		[Assignment, Form, Note, Session],
 		[
 			unit("Learner", { child: int4 }),
-			...(c.contained ? [contained(on(Form, "child", "number"), on(Assignment, "child", "number"))] : [])
+			...(c.contained
+				? [contained(on(Form, "child", "number"), on(Assignment, "child", "number"))]
+				: [])
 		]
 	)
 	const S = derived(
@@ -86,17 +87,16 @@ const schemaOf = (c: Case) => {
 	return schema.extend([base], "derived_keys_1", [S], [check("Placed", S, (s) => s.ge(s.child, 0))])
 }
 
-/** The keys of `keys` no other within it, each sorted, sorted. */
-const minimal = (keys: ReadonlyArray<ReadonlyArray<string>>): ReadonlyArray<ReadonlyArray<string>> => {
+/** The keys of `keys` no other within it, each once, its fields sorted. */
+const minimal = (
+	keys: ReadonlyArray<ReadonlyArray<string>>
+): ReadonlyArray<ReadonlyArray<string>> => {
 	const sorted = Arr.map(keys, (k) => Arr.sort(Arr.dedupe(k), Order.String))
 	const kept = Arr.filter(
 		sorted,
 		(k) => !Arr.some(sorted, (o) => o.length < k.length && Arr.every(o, (f) => Arr.contains(k, f)))
 	)
-	return Arr.sort(
-		Arr.dedupeWith(kept, (a, b) => Arr.join(a, ",") === Arr.join(b, ",")),
-		Order.mapInput(Order.String, (k: ReadonlyArray<string>) => Arr.join(k, ","))
-	)
+	return Arr.dedupeWith(kept, (a, b) => Arr.join(a, ",") === Arr.join(b, ","))
 }
 
 const expected = (c: Case): ReadonlyArray<ReadonlyArray<string>> => {
@@ -104,10 +104,7 @@ const expected = (c: Case): ReadonlyArray<ReadonlyArray<string>> => {
 	return minimal(
 		c.contained
 			? [["number"], ...(image ? [["stage"]] : [])]
-			: [
-					["child", "number"],
-					...(image ? [["child", "stage"]] : [])
-				]
+			: [["child", "number"], ...(image ? [["child", "stage"]] : [])]
 	)
 }
 
@@ -123,7 +120,7 @@ export const aStoredDerivedRelationStatesEveryKeyItsDefinitionProves = property.
 				const artifacts = succeeded(testArtifacts(schemaOf(c), testCompile), label)
 				const facts = relationFacts(artifacts.laws, () => []).get("S")
 				assert.ok(facts !== undefined, `${label}: S's facts are stated`)
-				assert.deepEqual(minimal(facts.keys), expected(c), `${label}: S's minimal keys`)
+				assertThat(minimal(facts.keys), setOf(expected(c)), `${label}: S's minimal keys`)
 			}),
 		oracle: {
 			kind: "specification",

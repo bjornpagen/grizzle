@@ -76,9 +76,9 @@ export const anUpdatesWriteBindsEachFieldItAssignsToWhatItsValueIsBoundTo = prop
 				}))
 				const [statement] = facts.statements
 				const readOf = (relation: string): number =>
-					Option.getOrElse(
+					Option.getOrThrowWith(
 						Arr.findFirstIndex(statement.reads, (r) => r.relation === relation),
-						() => -1
+						() => new Error(`the statement reads ${relation}`)
 					)
 				const binding = (b: ReadBinding): AssignedValue => ({ kind: "bound", binding: b })
 				const expected: AssignedValue =

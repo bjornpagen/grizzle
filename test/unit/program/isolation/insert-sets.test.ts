@@ -96,17 +96,18 @@ export const anInsertsWriteSetsEachColumnItProposesAtWhatItsValueIsBoundTo = pro
 					name: `p${n}`
 				}))
 				const [statement] = facts.statements
-				const r = Option.getOrElse(
-					Arr.findFirstIndex(statement.reads, (read) => read.relation === "R"),
-					() => -1
-				)
+				const readOfR = (): number =>
+					Option.getOrThrowWith(
+						Arr.findFirstIndex(statement.reads, (read) => read.relation === "R"),
+						() => new Error("the statement reads R")
+					)
 				const a: AssignedValue =
 					v === "a parameter"
 						? { kind: "bound", binding: { kind: "param", name: "p2" } }
 						: v === "a read row's field"
 							? {
 									kind: "bound",
-									binding: { kind: "stored", at: [{ uses: [], read: r, field: "id" }] }
+									binding: { kind: "stored", at: [{ uses: [], read: readOfR(), field: "id" }] }
 								}
 							: { kind: "unbound" }
 				assert.deepEqual(

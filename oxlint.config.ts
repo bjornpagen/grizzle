@@ -100,6 +100,7 @@ const DICTIONARY_MINTS = [
 	"test/types/text/regex.dictionary.ts",
 	"test/unit/bench/harness.dictionary.ts",
 	"test/unit/cli/draft-key.dictionary.ts",
+	"test/unit/cli/served-types.dictionary.ts",
 	"test/unit/cli/skill.dictionary.ts",
 	"test/unit/client/document.dictionary.ts",
 	"test/unit/compute/bits.dictionary.ts",

@@ -107,15 +107,9 @@ const writeProject = (dir: string, config: string, version: 1 | 2) =>
 		yield* fs.writeFileString(`${dir}/${config}`, configText)
 	})
 
-/**
- * A case of the twin runs: two projects' processes, apart in every way a run can be, their configuration file of one
- * name, an input of the draft.
- */
-export type Twins = RunPair
+const twinsGen: Gen<RunPair> = runPairGen
 
-const twinsGen: Gen<Twins> = runPairGen
-
-/** Twins, or, for a witness while a situation is pending, twins aimed at it. */
+/** Twin runs (RunPair), or, for a witness while a situation is pending, twins aimed at it. */
 export const twinsSpace = aimed(twinsGen, {
 	"run from the project": map(twinsGen, (t) => ({ ...t, runs: firstFrom(t.runs, "the project") })),
 	"run from the workspace": map(twinsGen, (t) => ({
@@ -191,7 +185,7 @@ const outsideRoster = (trace: ReadTrace, p: Project, checkout: string): Readonly
  * and locale from its own directory, prints one key; and `grizzle generate` in the first, under the read trace, reads
  * nothing outside the roster.
  */
-export const twinKeysAndTrace = (checkout: string, t: Twins, c: Case<RunFeature>) =>
+export const twinKeysAndTrace = (checkout: string, t: RunPair, c: Case<RunFeature>) =>
 	Effect.scoped(
 		Effect.gen(function* () {
 			c.noteAll(runNotes(t))

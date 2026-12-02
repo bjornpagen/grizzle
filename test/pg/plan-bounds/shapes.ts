@@ -129,7 +129,7 @@ const derivedGen =
 						/** The first member at or after the drawn one, cyclically, that the join does not match. */
 						const unmatched = (at: number): Option.Option<number> =>
 							Arr.findFirst(
-								Arr.map(Arr.range(0, count - 1), (i) => (at + i) % count),
+								Array.from({ length: count }, (_, i) => (at + i) % count),
 								(i) => !members.includes(i)
 							)
 						return {

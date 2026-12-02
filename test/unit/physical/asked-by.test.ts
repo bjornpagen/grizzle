@@ -112,9 +112,8 @@ export const aRefusedRequestNamesEveryReadThatAskedForIt = property.exhaust(case
 		},
 		{
 			file: "packages/engine/src/core/loc.ts",
-			original: '\treturn path === "" ? loc.label : `${loc.label} at ${path}`',
-			replacement:
-				'\tconst site = siteText(loc.site, process.cwd())\n\tconst head = path === "" ? loc.label : `${loc.label} at ${path}`\n\treturn site === undefined ? head : `${head} (${site})`',
+			original: `\treturn path === "" ? loc.label : \`\${loc.label} at \${path}\``,
+			replacement: `\tconst site = siteText(loc.site, process.cwd())\n\tconst head = path === "" ? loc.label : \`\${loc.label} at \${path}\`\n\treturn site === undefined ? head : \`\${head} (\${site})\``,
 			why: "A location's text names its call site again: the refusal names each asker's file and line, so a recorded refusal changes wherever the checkout stands or a line moves (ruling (a), 46ad1d911e)."
 		},
 		{
