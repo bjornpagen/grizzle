@@ -1,20 +1,22 @@
 /**
- * A read of a relation's rows at a group no unit key or family owner holds, at a foreign key into a whole declared
- * key of a relation under a declared unit, is held under that unit shared at the group, where the installation's
- * served writes of the relation borrow it exclusively there (analysis/isolation/borrows.ts groupPlaces, groupOf,
- * core/certificate.ts WrittenBy `grouped`); and only there: a write of a relation no member reads a group of takes no
- * lock of the row it references.
+ * A read of a relation's rows at a group no unit key or family owner holds, at a foreign key into the whole key of the
+ * referenced row's place, is held under that place shared at the group, where the installation's served writes of the
+ * relation borrow it exclusively there (analysis/isolation/borrows.ts groupPlaces, parentPlace, groupOf,
+ * core/certificate.ts WrittenBy `grouped`): the referenced relation's declared unit, or, where it sits in none, its
+ * derived unit, the referenced row's own tuple lock (BorrowLock `rows`); and only there: a write of a relation no member
+ * reads a group of takes no lock of the row it references.
  *
- * The box, the brief's seats (derived-units-brief.md "The FK-parent group lock"): Team(team) under unit Squad(team),
- * Seat(id, team) outside every unit, insert-only, its team a foreign key into Team's key. Three members: `seat`,
- * counting Seat at :team and inserting a Seat there ("at most 2 seats per team"); `enrol`, inserting a Seat at its
- * input's team, reading no group; and `badge`, inserting a Badge(id), which references nothing. Seat's writes grouped
- * at team or not, as the installation's pre-pass would find them: 3 × 2 = 6 cases.
+ * The box, the brief's seats (derived-units-brief.md "The FK-parent group lock"): Team(team) under unit Squad(team) or
+ * in no unit, Seat(id, team) outside every unit, insert-only, its team a foreign key into Team's key. Three members:
+ * `seat`, counting Seat at :team and inserting a Seat there ("at most 2 seats per team"); `enrol`, inserting a Seat at
+ * its input's team, reading no group; and `badge`, inserting a Badge(id), which references nothing. Seat's writes
+ * grouped at team or not, as the installation's pre-pass would find them: 3 × 2 × 2 = 12 cases.
  *
  * Oracle: the specification. `seat` reads the group Seat(team) -> Team(team) whether or not the installation groups
- * it; it is held, borrowing Squad exclusively at :team, exactly where it does, and faults on its count's absence
- * otherwise. `enrol` reads no group; it borrows Squad exclusively at its input's team exactly where the installation
- * groups Seat, and takes no borrow otherwise. `badge` reads no group and takes no borrow either way.
+ * it; it is held, borrowing Team's place (Squad, or Team's own rows) exclusively at :team, exactly where it does, and
+ * faults on its count's absence otherwise. `enrol` reads no group; it borrows Team's place exclusively at its input's
+ * team exactly where the installation groups Seat, and takes no borrow otherwise. `badge` reads no group and takes no
+ * borrow either way.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -36,13 +38,21 @@ import type { TablePrivilege } from "#compiler/core/privilege.ts"
 interface Case {
 	readonly judged: "seat" | "enrol" | "badge"
 	readonly grouped: boolean
+	readonly squad: boolean
 }
 
-type Feature = "seat judged" | "enrol judged" | "badge judged" | "Seat grouped at team"
+type Feature =
+	| "seat judged"
+	| "enrol judged"
+	| "badge judged"
+	| "Seat grouped at team"
+	| "Team under Squad"
+	| "Team in no unit"
 
 const caseGen: Gen<Case> = (s) => ({
 	judged: s.draw(element(["seat", "enrol", "badge"] as const)),
-	grouped: s.draw(element([false, true] as const))
+	grouped: s.draw(element([false, true] as const)),
+	squad: s.draw(element([false, true] as const))
 })
 
 const facts = (
@@ -64,8 +74,8 @@ const facts = (
 
 const relations = ["Badge", "Seat", "Team"] as const
 
-/** The installation: Team under Squad(team), Seat and Badge outside every unit, every relation inserted by served
- * writes alone; Seat's writes grouped at team as drawn. */
+/** The installation: Team under Squad(team) or in no unit, Seat and Badge outside every unit, every relation inserted
+ * by served writes alone; Seat's writes grouped at team as drawn. */
 const installationOf = (c: Case) =>
 	borrowInstallation(
 		new Map([
@@ -84,7 +94,7 @@ const installationOf = (c: Case) =>
 				Arr.map(relations, (r) => [r, new Set<TablePrivilege>(["SELECT", "INSERT"])] as const)
 			)
 		],
-		new Map([["Team", { unit: "Squad", fields: [{ key: "team", field: "team" }] }]]),
+		new Map(c.squad ? [["Team", { unit: "Squad", fields: [{ key: "team", field: "team" }] }]] : []),
 		new Set(),
 		new Set(),
 		new Set(),
@@ -158,7 +168,8 @@ const memberOf = (c: Case): MemberFacts => {
 	}
 }
 
-/** The judged member's borrows, each as `unit mode field=source` texts, and its fault kinds, as the oracle states them. */
+/** The judged member's borrows, each as `place mode field=source` texts, a unit's by its name, a derived unit's by its
+ * relation's, and its fault kinds, as the oracle states them. */
 const expected = (
 	c: Case
 ): {
@@ -175,7 +186,7 @@ const expected = (
 	}
 	return {
 		borrows: [
-			`Squad exclusive ${c.judged === "seat" ? "team=param team; team=input row.team" : "team=input row.team"}`
+			`${c.squad ? "Squad" : "Team"} exclusive ${c.judged === "seat" ? "team=param team; team=input row.team" : "team=input row.team"}`
 		],
 		faults: [],
 		groups: reads
@@ -192,13 +203,15 @@ const sourceText = (s: KeyField["source"]): string =>
 /** A group read is held under the referenced row's unit exactly where the installation's writes of its rows borrow it. */
 export const aGroupReadAtAForeignKeyIsHeldUnderTheReferencedRowsUnitExactlyWhereEveryWriteOfItsRowsBorrowsIt =
 	property.exhaust(finite(caseGen), {
-		box: "the brief's seats: Team(team) under Squad(team), Seat(id, team) outside every unit referencing it, Badge(id); seat counting Seat at :team and inserting one, enrol inserting a Seat, badge inserting a Badge; Seat's writes grouped at team or not",
+		box: "the brief's seats: Team(team) under Squad(team) or in no unit, Seat(id, team) outside every unit referencing it, Badge(id); seat counting Seat at :team and inserting one, enrol inserting a Seat, badge inserting a Badge; Seat's writes grouped at team or not",
 		needs: {},
 		situations: [
 			"seat judged",
 			"enrol judged",
 			"badge judged",
-			"Seat grouped at team"
+			"Seat grouped at team",
+			"Team under Squad",
+			"Team in no unit"
 		] satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, k: PropertyCase<Feature>) => (c: Case) =>
 			Effect.sync(() => {
@@ -206,6 +219,7 @@ export const aGroupReadAtAForeignKeyIsHeldUnderTheReferencedRowsUnitExactlyWhere
 				if (c.grouped) {
 					k.note("Seat grouped at team")
 				}
+				k.note(c.squad ? "Team under Squad" : "Team in no unit")
 				const proof = memberBorrows(memberOf(c), installationOf(c))
 				const shown: ReturnType<typeof expected> = {
 					borrows: Arr.map(
@@ -233,7 +247,7 @@ export const aGroupReadAtAForeignKeyIsHeldUnderTheReferencedRowsUnitExactlyWhere
 				assert.deepEqual(
 					shown,
 					expected(c),
-					`${c.judged} judged, Seat ${c.grouped ? "" : "not "}grouped at team`
+					`${c.judged} judged, Seat ${c.grouped ? "" : "not "}grouped at team, Team ${c.squad ? "under Squad" : "in no unit"}`
 				)
 			}),
 		oracle: {
@@ -244,9 +258,16 @@ export const aGroupReadAtAForeignKeyIsHeldUnderTheReferencedRowsUnitExactlyWhere
 		kills: [
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\t\t? by.grouped.flatMap((g): ReadonlyArray<UnitPlace> => {\n",
+				original:
+					"\tconst place = unit === undefined ? rowsPlace(at, stated.relation) : unitKey(unit)\n",
+				replacement: "\tconst place = unit === undefined ? undefined : unitKey(unit)\n",
+				why: "A group whose referenced row sits in no declared unit has no lock that holds it: seat's count of Seat at a Team in no unit is refused on its absence though every write of Seat could lock the Team row there, and enrol locks nothing where Seat is grouped."
+			},
+			{
+				file: "packages/engine/src/analysis/isolation/borrows.ts",
+				original: "\t\t? by.grouped.flatMap((g): ReadonlyArray<KeyPlace> => {\n",
 				replacement:
-					"\t\t? (at.relations.get(relation)?.references ?? []).flatMap((g): ReadonlyArray<UnitPlace> => {\n",
+					"\t\t? (at.relations.get(relation)?.references ?? []).flatMap((g): ReadonlyArray<KeyPlace> => {\n",
 				why: "Every write of a relation locking the row each of its foreign keys references, whether or not any member reads a group there, serializes writes no proof needs: enrol borrows Squad at its team though Seat is grouped nowhere (metis's Learner rows would serialize per Package)."
 			},
 			{

@@ -202,78 +202,75 @@ const writtenPlaces = (at: BorrowInstallation, relation: string): ReadonlyArray<
 	return [
 		...(own === undefined ? [] : [own]),
 		...ownerPlaces(at, relation),
-		...groupPlaces(at, relation)
+		...groupPlaces(at, relation).flatMap((p): ReadonlyArray<UnitPlace> =>
+			p.lock.kind === "unit" ? [{ unit: p.lock.unit, fields: p.fields }] : []
+		)
 	]
 }
 
 /**
- * The units a write of `relation`'s rows holds at a group some served member reads them at (core/certificate.ts
- * WrittenBy `grouped`): for each such foreign key into a relation that sits in a declared unit, that unit's place as
- * the key carries it to `relation`'s fields (referencingPlace). Every served write of the relation's rows borrows it
- * exclusively at the group its rows hold (memberBorrows), so a read of the group under it shared, a check of the
- * referenced row, and a law's row of that unit at that key are each held by it. A relation a role with no change
- * member writes has none: its writes take no borrow, so no read of its groups is held by one.
+ * Where a write of `relation`'s rows locks each group some served member reads them at (core/certificate.ts WrittenBy
+ * `grouped`): for each such foreign key, the referenced row's place (parentPlace), its declared unit's or, where it sits
+ * in none, its derived unit's, its own row's tuple lock (BorrowLock `rows`), as the key carries it to `relation`'s
+ * fields. Every served write of the relation's rows borrows it exclusively at the group its rows hold (memberBorrows),
+ * so a read of the group under it shared, a check of the referenced row, and a law's row of that unit at that key are
+ * each held by it. A relation a role with no change member writes has none: its writes take no borrow, so no read of
+ * its groups is held by one.
  */
-const groupPlaces = (at: BorrowInstallation, relation: string): ReadonlyArray<UnitPlace> => {
+const groupPlaces = (at: BorrowInstallation, relation: string): ReadonlyArray<KeyPlace> => {
 	const by = at.by(relation)
 	return by.kind === "served"
-		? by.grouped.flatMap((g): ReadonlyArray<UnitPlace> => {
-				const place = at.units.get(g.relation)
-				const carried =
-					place === undefined
-						? undefined
-						: referencingPlace(
-								unitKey(place),
-								carriedReference(at, relation, { ...g, checked: "immediate" })
-							)
-				return place === undefined || carried === undefined
-					? []
-					: [{ unit: place.unit, fields: carried.fields }]
+		? by.grouped.flatMap((g): ReadonlyArray<KeyPlace> => {
+				const place = parentPlace(at, relation, { ...g, checked: "immediate" })
+				return place === undefined ? [] : [place]
 			})
 		: []
 }
 
 /**
+ * The place of the row a foreign key `stated` of `relation` references, as the key carries it to `relation`'s fields
+ * (referencingPlace): the referenced relation's declared unit's (unitKey), or, where it sits in none, its derived
+ * unit's (rowsPlace), the referenced row's own tuple lock at its primary key. None where the key references a column
+ * of no field of that unit's key, a unique key other than a derived unit's primary one among them: such a group has no
+ * one row whose lock holds it.
+ */
+const parentPlace = (
+	at: BorrowInstallation,
+	relation: string,
+	stated: Reference
+): KeyPlace | undefined => {
+	const unit = at.units.get(stated.relation)
+	const place = unit === undefined ? rowsPlace(at, stated.relation) : unitKey(unit)
+	return place === undefined
+		? undefined
+		: referencingPlace(place, carriedReference(at, relation, stated))
+}
+
+/**
  * The group of `relation`'s rows a read binds at one of its foreign keys (facts.ts Reference) into a whole declared
- * key of the relation it references (GroupRead), the first in its references' order whose referencing fields the read
- * binds: those holding the referenced relation's unit key where it sits in a declared unit (referencingPlace), every
- * referencing field where it sits in none; none where it binds no such key. What a read no unit key or family owner
- * holds needs, so that every write of the rows at that group borrows the referenced row's unit there
+ * key of the relation it references (GroupRead), the first in its references' order whose referencing fields at the
+ * referenced row's place (parentPlace) the read binds; none where it binds no such key. What a read no unit key or
+ * family owner holds needs, so that every write of the rows at that group borrows the referenced row's place there
  * (WrittenBy `grouped`).
  */
 const groupOf = (at: BorrowInstallation, reach: Reach, site: SiteRead): GroupRead | undefined => {
 	const relation = site.read.relation
 	for (const stated of at.relations.get(relation)?.references ?? []) {
 		const target = at.relations.get(stated.relation)
-		const r = carriedReference(at, relation, stated)
-		const [field, ...fields] = r.fields
-		const [column, ...columns] = r.columns
+		const [field, ...fields] = stated.fields
+		const [column, ...columns] = stated.columns
+		const place = parentPlace(at, relation, stated)
 		if (
 			target === undefined ||
-			keyIn(target, r.columns) === undefined ||
+			keyIn(target, carriedReference(at, relation, stated).columns) === undefined ||
 			field === undefined ||
-			column === undefined
+			column === undefined ||
+			place === undefined
 		) {
 			continue
 		}
-		const unit = at.units.get(stated.relation)
-		const place =
-			unit === undefined
-				? {
-						lock: { kind: "rows", relation: stated.relation } as const,
-						fields: mapNonEmpty([field, ...fields] as const, (f, k) => ({
-							key: defined(r.columns[k], "a referenced column for each referencing field"),
-							field: f
-						}))
-					}
-				: referencingPlace(unitKey(unit), r)
-		if (place !== undefined && keyOf(at, reach, site, place).kind === "site") {
-			return {
-				child: relation,
-				relation: stated.relation,
-				fields: [defined(stated.fields[0], "a referencing field"), ...stated.fields.slice(1)],
-				columns: [column, ...columns]
-			}
+		if (keyOf(at, reach, site, place).kind === "site") {
+			return { child: relation, relation: stated.relation, fields: [field, ...fields], columns: [column, ...columns] }
 		}
 	}
 	return undefined
@@ -1593,31 +1590,31 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 				continue
 			}
 			/**
-			 * Each group its rows hold that a served member reads (groupPlaces), the unit borrowed exclusively at the key
-			 * its reads bind there, or the keys the rows its reads find hold, each such read a held lookup of the written
+			 * Each group its rows hold that a served member reads (groupPlaces), the referenced row's place, its declared
+			 * unit or its own tuple lock, borrowed exclusively at the key its reads bind there, or the keys the rows its reads find hold, each such read a held lookup of the written
 			 * relation at a whole key (lookupSite), as a write of a unit's rows finds them below.
 			 */
 			const readGroups = groupPlaces(at, w.relation)
 			for (const grouped of readGroups) {
 				const reads = writtenKeys(statement, w.relation, w.keyedBy)
-				const keys = reads.map((p) => keyOf(at, reach, siteOf(member, p), unitKey(grouped)))
+				const keys = reads.map((p) => keyOf(at, reach, siteOf(member, p), grouped))
 				const stated = keys.flatMap((key) => (key.kind === "site" ? key.sites : []))
 				const sites = isNonEmpty(stated)
 					? stated
 					: reads.flatMap((p) => {
 							const found = lookupSite(at, reach, siteOf(member, p), heldBy(grouped), new Set())
-							return found !== undefined && !foundUnder(found, unitKey(grouped).lock) ? [found] : []
+							return found !== undefined && !foundUnder(found, grouped.lock) ? [found] : []
 						})
 				if (isNonEmpty(sites)) {
 					for (const site of sites) {
-						take(unitKey(grouped).lock, "exclusive", site)
+						take(grouped.lock, "exclusive", site)
 					}
 				} else {
 					faults.push({
 						kind: "key",
 						statement,
 						relation: w.relation,
-						unit: grouped.unit,
+						unit: grouped.lock.kind === "unit" ? grouped.lock.unit : grouped.lock.relation,
 						missing: heldBy(grouped),
 						binds: keys.find((key) => key.kind === "missing")?.binds ?? []
 					})
@@ -1715,12 +1712,12 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 		}
 	}
 	/** A read of a family's members at the group, held under its owner's unit there (ownerPlaces), or of a relation's
-	 * rows at a group a served member reads, under the referenced row's unit there (groupPlaces): the unit and its
+	 * rows at a group a served member reads, under the referenced row's place there (groupPlaces): the lock and its
 	 * sites, the first of `places` whose key the read binds whole; none where it binds none. */
-	const ownerHeld = (p: PlacedRead, places: ReadonlyArray<UnitPlace>) =>
+	const ownerHeld = (p: PlacedRead, places: ReadonlyArray<KeyPlace>) =>
 		places.flatMap((owner) => {
-			const key = keyOf(at, reach, siteOf(member, p), unitKey(owner))
-			return key.kind === "site" ? [{ lock: unitKey(owner).lock, sites: key.sites }] : []
+			const key = keyOf(at, reach, siteOf(member, p), owner)
+			return key.kind === "site" ? [{ lock: owner.lock, sites: key.sites }] : []
 		})[0]
 	/** The groups the member's reads read that nothing else holds (MemberBorrows `groups`), by their texts. */
 	const groups = new Map<string, GroupRead>()
@@ -1744,7 +1741,9 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			continue
 		}
 		const place = at.units.get(p.read.relation)
-		const family = p.read.own ? undefined : ownerHeld(p, ownerPlaces(at, p.read.relation))
+		const family = p.read.own
+			? undefined
+			: ownerHeld(p, ownerPlaces(at, p.read.relation).map(unitKey))
 		/** Where no unit key, family owner or seal holds the read: its group gathered (groupOf), and the group lock
 		 * that holds it there, none where no served member's read of that group is the installation's. */
 		const grouped = () => {
