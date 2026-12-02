@@ -13,9 +13,11 @@
  *   Task's unit fields (id), so a probe of a touched group would fold again every row of a group that ranges Task's
  *   units, and the entry that compiles the laws refuses each as UnsupportedLawFamily, naming the remedy, to group within
  *   a unit (analysis/theory/query.ts refuseAggregatesAcrossUnits: lane NOSETTINGS's 37b7e030f2 and 51aa55e1f8), where
- *   it installed each, its probes reading the groups a write touched (GroupedMatch). Oracle: that rule, restated per
- *   law shape. Features: each law shape, a law naming both derived relations, a containment out of and into a derived
- *   relation.
+ *   it installed each, its probes reading the groups a write touched (GroupedMatch). A key naming the derived
+ *   relation's whole heading is no law, since it states only that the facts are a set, which every relation's are
+ *   (schema/own.ts OwnedKeyLaw `heading`), so it installs. Oracle: that rule, restated per law shape. Features: each
+ *   law shape, a key over the whole heading, a law naming both derived relations, a containment out of and into a
+ *   derived relation.
  * - Unwritable definitions: levels, parameters and contexts an unchecked description can still write down are refused
  *   as MalformedDescription, a derived definition reading no parameter and holding no session. Each case draws a schema
  *   of the derived oracle (drawn levels and definitions over drawn base relations), which ownership admits, and one
@@ -40,6 +42,7 @@ import { Id } from "#test/support/ids.ts"
 import { buildSchema } from "#test/support/pg/derived/oracle/gen.ts"
 import {
 	entries,
+	keysWholeHeading,
 	type LawFeature,
 	lawOf,
 	lawSpace,
@@ -89,6 +92,14 @@ export const derivedRelationRefusalsRefuseAStatementWritingADerivedRelationsRows
 				const [owned, analyzed, installed] = entries(desc)
 				assert.ok(owned?.ok === true, "ownership owns a rule over a derived relation")
 				assert.ok(analyzed?.ok === true, "the analysis of derived relations reads it")
+				if (keysWholeHeading(law)) {
+					c.note("a key over the whole heading")
+					succeeded(
+						defined(installed, "the installation's entry"),
+						"a key over the whole heading is no law: it states only that the facts are a set, and installs"
+					)
+					return
+				}
 				const why =
 					"the entry that compiles the laws refuses the rule, naming the remedy: its groups, by account, range Task's units, keyed by id, so it groups within a unit, adding id"
 				const { reason } = refused(

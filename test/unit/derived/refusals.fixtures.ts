@@ -219,6 +219,21 @@ export const entries = (desc: SchemaDesc): ReadonlyArray<Result.Result<unknown, 
 export const refusalsEverywhere = (desc: SchemaDesc): ReadonlyArray<CompileError> =>
 	Arr.map(entries(desc), (entry) => failed(entry, "every entry refuses it"))
 
+/**
+ * Whether a drawn key names its derived relation's whole heading: it states only that the relation's facts are a set,
+ * which every relation's are, so it is no law and nothing judges it (schema/own.ts OwnedKeyLaw `heading`).
+ */
+export const keysWholeHeading = (law: LawSketch): boolean => {
+	if (law.kind !== "key") {
+		return false
+	}
+	const d = derivedAt(law.derived)
+	return (
+		Arr.dedupe(Arr.map(law.fields, (pick) => pickIndex(pick, d.fields.length))).length ===
+		d.fields.length
+	)
+}
+
 /** Whether a drawn statement names the rows grizzle writes, which ownership refuses over a derived relation. */
 export const writesRows = (law: LawSketch): boolean =>
 	law.kind === "mutable" || law.kind === "family"
@@ -228,6 +243,7 @@ export type LawFeature =
 	| "a law naming both derived relations"
 	| "a containment out of a derived relation"
 	| "a containment into a derived relation"
+	| "a key over the whole heading"
 
 /** A mutation of a drawn derived relation, by a pick, of a generated schema. */
 export type Mutation =
@@ -491,7 +507,8 @@ export const lawSituations = [
 	"law family",
 	"a law naming both derived relations",
 	"a containment out of a derived relation",
-	"a containment into a derived relation"
+	"a containment into a derived relation",
+	"a key over the whole heading"
 ] as const satisfies ReadonlyArray<LawFeature>
 
 const derivedPicked = (pick: number): Slot => ({ kind: "derived", pick })
@@ -530,6 +547,14 @@ const lawAim = (situation: (typeof lawSituations)[number]): Gen<LawSketch> => {
 				member: derivedPicked(0),
 				owner: basePicked(0)
 			})
+		case "a key over the whole heading": {
+			const n = derivedAt(0).fields.length
+			return constant<LawSketch>({
+				kind: "key",
+				derived: 0,
+				fields: Array.from({ length: n }, (_, i) => pickOf(i, n))
+			})
+		}
 		case "a law naming both derived relations":
 			return constant<LawSketch>({
 				kind: "contained",
@@ -551,7 +576,8 @@ export const lawSpace: Aimed<LawSketch, LawFeature> = aimed(lawSketchGen, {
 	"law family": lawAim("law family"),
 	"a law naming both derived relations": lawAim("a law naming both derived relations"),
 	"a containment out of a derived relation": lawAim("a containment out of a derived relation"),
-	"a containment into a derived relation": lawAim("a containment into a derived relation")
+	"a containment into a derived relation": lawAim("a containment into a derived relation"),
+	"a key over the whole heading": lawAim("a key over the whole heading")
 })
 
 /** A drawn schema under a mutation of `kind`, at its first target. */
