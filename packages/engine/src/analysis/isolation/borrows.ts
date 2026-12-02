@@ -1626,7 +1626,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			if (isNonEmpty(keepers)) {
 				const kept = keepers.flatMap((owner) => {
 					const sites = writtenKeys(statement, w.relation, w.keyedBy).flatMap((p) => {
-						const key = keyOf(at, reach, siteOf(member, p), owner)
+						const key = keyOf(at, reach, siteOf(member, p), unitKey(owner))
 						return key.kind === "site" ? key.sites : []
 					})
 					return isNonEmpty(sites) ? [{ owner, sites }] : []
