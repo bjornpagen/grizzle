@@ -11,7 +11,7 @@
 # is laid over the copy's vendored grizzle, the copy checked current (consumer-check.sh), and `grizzle generate` run for
 # each of the consumer's configs (CONSUMERS below), each a fresh draft, every migrations folder beside it set aside, so
 # no snapshot of another format is read. Each consumer's generates run as one systemd unit of their own in
-# grizzle.slice, grizzle-consumer-leg-<consumer>-<the commit's first 8 hex digits>, Type=exec and MemoryMax=24G, the
+# grizzle.slice, grizzle-consumer-leg-<consumer>-<the commit's first 8 hex digits>-<this run's pid>, Type=exec and MemoryMax=24G, the
 # consumers at once; each config's verdict prints as its consumer's unit ends: pass, or FAIL and the end of its log.
 # Logs: ${XDG_STATE_HOME:-~/.local/state}/grizzle-consumer-leg/<UTC start>/. It exits 1 when any config fails.
 set -u
@@ -90,7 +90,7 @@ leg() {
 	fi
 	work="$base/runs/$(basename "$logs")-$consumer"
 	cp -a --reflink=auto "$pristine" "$work"
-	unit="grizzle-consumer-leg-$consumer-${commit:0:8}"
+	unit="grizzle-consumer-leg-$consumer-${commit:0:8}-$$"
 	# shellcheck disable=SC2016 # the script reaches the unit's shell as its text, its arguments as $1 and on
 	systemd-run --user --quiet --wait --collect --slice=grizzle.slice -u "$unit" -p Type=exec -p MemoryMax=24G \
 		--working-directory="$work" -E PATH="$PATH" ${TMPDIR:+-E TMPDIR="$TMPDIR"} \
