@@ -232,6 +232,7 @@ export const rangeReadsOf = (box: Box): ReadonlyArray<ReadonlyArray<string>> => 
 	const analysis = new KeyAnalysis(
 		nodes,
 		new Map(Arr.map(dag.roots, (r) => [r, whole] as const)),
+		[],
 		() => new Map(),
 		new Lookups(() => false),
 		noPagedReads

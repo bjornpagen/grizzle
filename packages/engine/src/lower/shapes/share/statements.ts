@@ -493,8 +493,9 @@ export const planStatementShares = (
 
 /**
  * The carried sub-queries of a single statement, each held at the keys every read of its copies reads them at
- * (keys.ts KeyAnalysis over the program's DAG, its roots whole: magic sets) where its reads key it at a column the
- * statement's values leave free (keys.ts beyondValues), every read restricts it, and no cycle closes (keyedOrder):
+ * (keys.ts KeyAnalysis over the program's DAG, its roots whole: magic sets, each share's copies one computation) where
+ * its reads key it at a column the statement's values leave free (keys.ts beyondValues), every read restricts it, and
+ * no cycle closes (keyedOrder):
  * computed once at its key set's rows, a union's each arm at them, a fold's below its aggregate, a join's LATERAL per
  * key into it (keyed.ts KeyedLowering body); and each join no value of the
  * statement restricts (ShareIndex restrictable) that the statements read twice or more, its copies one share key's,
@@ -512,13 +513,6 @@ const keyedShares = (
 	fixed: FixedOf
 ): ReadonlyArray<CarriedShare> => {
 	const carried = new Set(whole.flatMap((share) => share.copies))
-	const analysis = new KeyAnalysis(
-		topoOrder(index.dag),
-		new Map(index.dag.roots.map((r) => [r, wholeKeys] as const)),
-		fixed,
-		new Lookups((node) => carried.has(node)),
-		noPagedReads
-	)
 	const roots = new Set(read.flatMap((statement) => statement.slice(0, 1)))
 	/** The joins the statements read, by share key: their copies and how many reads read one. */
 	const joins = new Map<string, { readonly copies: Array<RelNode>; reads: number }>()
@@ -546,6 +540,14 @@ const keyedShares = (
 				: [{ key, node, copies, restriction: wholeKeys, height: index.height(node) }]
 		})
 	const shares = [...whole, ...joined]
+	const analysis = new KeyAnalysis(
+		topoOrder(index.dag),
+		new Map(index.dag.roots.map((r) => [r, wholeKeys] as const)),
+		shares.map((share) => share.copies),
+		fixed,
+		new Lookups((node) => carried.has(node)),
+		noPagedReads
+	)
 	const order = keyedOrder(
 		(node) => index.inputs(node),
 		shares.map((share) => ({

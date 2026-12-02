@@ -194,16 +194,23 @@ export class KeyAnalysis {
 	 * read no key set.
 	 */
 	readonly #rowReads: ReadonlyMap<RelNode, ReadonlySet<RelNode>>
+	/**
+	 * Each copy of a sub-query the statement computes once, by node: every copy of that sub-query, the one computation
+	 * that serves them all (#over).
+	 */
+	readonly #copiesOf = new Map<RelNode, ReadonlyArray<RelNode>>()
 
 	/**
 	 * The key sets of `nodes`, a statement's, each read by those of them that read it, each of `roots` at the key set it
 	 * is given: whole for a statement's own, the keys every read of a share reads it at for the statement that fills it;
-	 * a correlated read's columns equal to the outer columns `fixed` fixes them to; each step of a key source a node
-	 * `lookups` reads by an index lookup; each page's rows `paged` reads per window row (rowReads).
+	 * each of `once` a sub-query the statement computes once, its copies, one computation (#over); a correlated read's
+	 * columns equal to the outer columns `fixed` fixes them to; each step of a key source a node `lookups` reads by an
+	 * index lookup; each page's rows `paged` reads per window row (rowReads).
 	 */
 	constructor(
 		nodes: Iterable<RelNode>,
 		roots: ReadonlyMap<RelNode, KeyRestriction>,
+		once: ReadonlyArray<ReadonlyArray<RelNode>>,
 		fixed: FixedOf,
 		lookups: Lookups,
 		paged: ReadonlyArray<PagedRead>
@@ -211,6 +218,11 @@ export class KeyAnalysis {
 		this.#fixed = fixed
 		this.#lookups = lookups
 		this.#rowReads = rowReading(nodes, paged).readers
+		for (const copies of once) {
+			for (const copy of copies) {
+				this.#copiesOf.set(copy, copies)
+			}
+		}
 		for (const node of nodes) {
 			this.#byId.set(node.id, node)
 			for (const input of inputsOf(node)) {
@@ -247,26 +259,41 @@ export class KeyAnalysis {
 		return keyed
 	}
 
-	/** Each node's nodes computed over it (#over). */
+	/** Each node's nodes computed over it (#over), one set for every copy of a sub-query computed once. */
 	readonly #overOf = new Map<RelNode, ReadonlySet<RelNode>>()
 
 	/**
-	 * `node` and every node of the statement's that reads it, through the readers of each: what is computed over it. No key
-	 * set of `node` reads one, as `node` computed at it would read `node` before it is computed, a cycle no order computes
-	 * first (keyedOrder), which computed `node` whole.
+	 * What is computed over `node`: `node`, every copy of the sub-query it is a copy of where the statement computes one
+	 * once (`once`), every node of the statement's that reads one of them, and so on through the readers of each, and
+	 * through every copy of each sub-query computed once met, as its one computation reads what each copy reads. No key
+	 * set of `node` reads one (#readAt), as `node` computed at it would read `node` before it is computed, a cycle no
+	 * order computes first (keyedOrder), which computed `node` whole: metis's showItem read the ends of an item's parts at
+	 * two copies, and the key set of one read the sessions not yet ended, an anti-join over the other. Computed once per
+	 * sub-query and memoized for each of its copies, each node met once (`meet`, its copies added), so its work is at
+	 * most the nodes and the copies it meets and the reads of each.
 	 */
 	#over(node: RelNode): ReadonlySet<RelNode> {
 		const known = this.#overOf.get(node)
 		if (known !== undefined) {
 			return known
 		}
-		const over = new Set<RelNode>([node])
-		for (const at of over) {
-			for (const reader of this.#readers.get(at) ?? []) {
-				over.add(reader)
+		const over = new Set<RelNode>()
+		const meet = (at: RelNode): void => {
+			for (const copy of this.#copiesOf.get(at) ?? [at]) {
+				over.add(copy)
 			}
 		}
-		this.#overOf.set(node, over)
+		meet(node)
+		for (const at of over) {
+			for (const reader of this.#readers.get(at) ?? []) {
+				if (!over.has(reader)) {
+					meet(reader)
+				}
+			}
+		}
+		for (const copy of this.#copiesOf.get(node) ?? [node]) {
+			this.#overOf.set(copy, over)
+		}
 		return over
 	}
 
@@ -312,10 +339,24 @@ export class KeyAnalysis {
 	}
 
 	/**
+	 * The keys `reader` reads `node` at (#readBy), read past each node computed over `node` (#over) where they read one,
+	 * through the inputs below it holding its rows (keysPast), whole where none holds them: every read of every node's,
+	 * so no key set reads a node computed over the node it keys.
+	 */
+	#readAt(reader: RelNode, node: RelNode, wanted: ReadonlySet<string> | undefined): KeyRestriction {
+		const keys = this.#readBy(reader, node, wanted)
+		if (keys.kind !== "keys") {
+			return keys
+		}
+		const over = this.#over(node)
+		return keySetReads(keys).some((n) => over.has(n)) ? keysPast(keys, (n) => over.has(n)) : keys
+	}
+
+	/**
 	 * The keys `reader` reads `node` at (KeyAnalysis), whole where it keeps none; a region's crossing to the `wanted`
 	 * columns alone where given, the columns every read restricts, so no occurrence joins in for a column the union drops.
 	 */
-	#readAt(reader: RelNode, node: RelNode, wanted: ReadonlySet<string> | undefined): KeyRestriction {
+	#readBy(reader: RelNode, node: RelNode, wanted: ReadonlySet<string> | undefined): KeyRestriction {
 		switch (reader.kind) {
 			case "MatchRegion": {
 				const reads = reader.occurrences.flatMap((o) =>
@@ -1452,9 +1493,10 @@ const noStops: Stops = { any: undefined, restricted: undefined }
  * where some path reaches one, so the source it seeds still restricts. Each node is followed at each list of columns
  * once (`met`), and each key set read past once (`past`), however many paths reach them, so its steps are at most the
  * pairs of a node and the columns a read reaches it at. A key set that reads a node computed over the node it keys
- * keys it at rows only that node's computation delivers, where a node below it holds each of them: metis's showItem
- * computed its parts' ends whole, the key set of one read of them its anti-join of the sessions not yet ended, which
- * itself reads the parts' ends.
+ * (KeyAnalysis #over, through every copy of a sub-query computed once) keys it at rows only that node's computation
+ * delivers, where a node below it holds each of them: metis's showItem computed its parts' ends whole, the key set of
+ * one read of them its anti-join of the sessions not yet ended, which itself reads the parts' ends, at the read's copy
+ * or at another.
  */
 export const keysPast = (keys: Keys, blocked: (node: RelNode) => boolean): KeyRestriction => {
 	const met = new Map<RelNode, Map<string, Stops>>()
@@ -2247,6 +2289,7 @@ export const keyPlan = (statement: {
 	const analysis = new KeyAnalysis(
 		statement.nodes,
 		statement.roots,
+		statement.once,
 		statement.fixed,
 		new Lookups((node) => computedOnce.has(node)),
 		statement.paged

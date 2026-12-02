@@ -88,6 +88,7 @@ export const callKeysOf = (
 	const analysis = new KeyAnalysis(
 		nodes,
 		new Map(Arr.map(dag.roots, (r) => [r, whole] as const)),
+		[],
 		() => new Map(),
 		new Lookups(() => false),
 		noPagedReads

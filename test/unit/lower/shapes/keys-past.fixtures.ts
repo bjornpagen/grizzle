@@ -101,6 +101,7 @@ export const shareKeysOf = (box: Box): ShareKeys => {
 	const analysis = new KeyAnalysis(
 		topoOrder(dag),
 		new Map(Arr.map(dag.roots, (r) => [r, whole] as const)),
+		[],
 		() => new Map(),
 		new Lookups(() => false),
 		noPagedReads
