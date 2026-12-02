@@ -1,8 +1,9 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
-import { Effect } from "effect"
+import { Effect, Random } from "effect"
 import { query, v } from "#compiler/public/query.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
+import { templateNeedBudget } from "#test/support/budgets.ts"
 import { Account, Work, type WorkNamed, workWorlds } from "#test/support/fixtures/api/work.ts"
 import { generatedTemplate, type Installed, type Version } from "#test/support/install-migrate.ts"
 import { rebuild } from "#test/support/installed.ts"
@@ -10,8 +11,11 @@ import { namesOf } from "#test/support/kernel/naming.ts"
 import type { PgConnection, SqlError } from "#test/support/pg.ts"
 import {
 	claimsOfNoFact,
+	installTemplate,
 	roleSession,
+	Substrate,
 	type SubstrateShape,
+	type SubstrateTemplate,
 	worldSession
 } from "#test/support/substrate/substrate.ts"
 import { fullWorld } from "#test/support/worlds.ts"
@@ -160,4 +164,33 @@ export const olderSessions = (connection: PgConnection): Effect.Effect<number, S
 			[]
 		),
 		(rows) => Number(rows[0]?.[0])
+	)
+
+/**
+ * A template whose plan is a number it draws (Random.next, which two runs of a plan draw alike with chance 2^-52),
+ * which its build installs as the one row of `public.planned_once` and each case is bound by: a case reads its clone's
+ * row (plannedIn), the number of the plan its build installed, beside the one it is bound by, which are one number
+ * exactly when the build and the cases read one plan. Its content is its process's id and start, which no other process
+ * shares, so no member holds a build of it before this process opens it, and the worker that opens it builds it.
+ */
+export const plannedOnceTemplate: SubstrateTemplate<string> = installTemplate({
+	budget: templateNeedBudget,
+	declaredIn: import.meta,
+	name: "planned once",
+	content: { process: `${String(process.pid)} ${String(performance.timeOrigin)}` },
+	plan: () => Effect.map(Random.next, String),
+	install: (drawn) =>
+		Effect.flatMap(Substrate, (substrate) =>
+			Effect.andThen(
+				substrate.admin.queryValues("CREATE TABLE public.planned_once (drawn text NOT NULL)", []),
+				substrate.admin.queryValues("INSERT INTO public.planned_once (drawn) VALUES ($1)", [drawn])
+			)
+		),
+	bind: (drawn) => drawn
+})
+
+/** The number of the plan a clone of plannedOnceTemplate's build installed, read on its admin connection. */
+export const plannedIn = (substrate: SubstrateShape): Effect.Effect<string, SqlError> =>
+	Effect.map(substrate.admin.queryValues("SELECT drawn FROM public.planned_once", []), (rows) =>
+		String(rows[0]?.[0])
 	)

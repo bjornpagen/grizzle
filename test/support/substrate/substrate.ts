@@ -1059,8 +1059,11 @@ const substrateHeld = (cluster: BudgetedCluster): Effect.Effect<void, never, Sco
 
 /**
  * A template of an installation over the base template (InstallSpec): its database is built by planning under the
- * template's schema name and installing the plan on a substrate over the template database, each worker plans it once
- * to bind its cases, and its cases clone it by either form (Substrate.fresh, rolledBack). Its identity is the
+ * template's schema name and installing the plan on a substrate over the template database, and its cases clone it by
+ * either form (Substrate.fresh, rolledBack), each bound by the same plan. A process plans it once (`planned`, its plan
+ * memoized), what its build installs and what its cases are bound by alike, where the worker that built it planned it
+ * twice, once for the build and once more to bind its cases: a compile of the whole installation, half a building
+ * worker's readying (judge-entry's three templates, 12.9 s of CPU, 2026-12-01). Its identity is the
  * toolchain's: the declaring module's import closure, the name and the content, so an install that changes is a new
  * template, under new names. Its build first gives its database the test database settings (pg.ts configureDatabase),
  * as the base template's build does, since a derived template is made from its origin with no database setting of the
@@ -1072,13 +1075,6 @@ const substrateHeld = (cluster: BudgetedCluster): Effect.Effect<void, never, Sco
 export const installTemplate = <P, T, E1, E2>(
 	spec: InstallSpec<P, T, E1, E2>
 ): SubstrateTemplate<T> => {
-	const planned = (template: DatabaseTemplate) =>
-		Effect.flatMap(templateDigest(template), (digest) =>
-			Effect.map(needFailedBy(spec.name, spec.plan(templateNames(digest))), (plan) => ({
-				digest,
-				plan
-			}))
-		)
 	const database: DatabaseTemplate = Template.database({
 		declaredIn: spec.declaredIn,
 		name: spec.name,
@@ -1088,7 +1084,7 @@ export const installTemplate = <P, T, E1, E2>(
 		build: (target) =>
 			builtThenEnded(
 				Effect.gen(function* () {
-					const { digest, plan } = yield* planned(database)
+					const { digest, plan } = yield* planned
 					const cluster = yield* memberBudget(target.member)
 					yield* substrateHeld(cluster)
 					const failed = sqlNeedFailed(spec.name, `the install in ${target.name}`)
@@ -1127,10 +1123,20 @@ export const installTemplate = <P, T, E1, E2>(
 				)
 			)
 	})
+	const planned = Effect.runSync(
+		Effect.cached(
+			Effect.flatMap(templateDigest(database), (digest) =>
+				Effect.map(needFailedBy(spec.name, spec.plan(templateNames(digest))), (plan) => ({
+					digest,
+					plan
+				}))
+			)
+		)
+	)
 	return {
 		database,
 		bound: Effect.map(
-			planned(database),
+			planned,
 			({ plan }) =>
 				(binding) =>
 					spec.bind(plan, binding)

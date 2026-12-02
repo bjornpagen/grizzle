@@ -24,6 +24,8 @@ import {
 	heldWorkTemplates,
 	olderSessions,
 	oneOfCase,
+	plannedIn,
+	plannedOnceTemplate,
 	workTemplate,
 	writtenAccounts
 } from "#test/pg/substrate/forms.fixtures.ts"
@@ -59,6 +61,48 @@ export const freshInstalled = property.exhaust(finite(int(1, 4)), {
 		}
 	]
 })
+
+/**
+ * A worker plans an installed template once, what it builds and what each case over a clone of it is bound by alike
+ * (substrate.ts installTemplate, its plan memoized), where the worker that built a template planned it twice: once for
+ * its build and once more to bind its cases, a compile of the whole installation each time. The template is one this
+ * process alone opens, whose plan is a number it draws (forms.fixtures.ts plannedOnceTemplate), so its worker builds
+ * it, and a case reads the number its clone holds beside the one it is bound by.
+ */
+export const aWorkerPlansATemplateOnceForItsBuildAndEveryCase = property.exhaust(
+	finite(int(1, 2)),
+	{
+		needs: { planned: Substrate.fresh(plannedOnceTemplate) },
+		situations: [],
+		check:
+			({ planned }) =>
+			() =>
+				Effect.gen(function* () {
+					const { substrate, value } = yield* planned
+					const installed = yield* plannedIn(substrate)
+					assert.equal(
+						installed,
+						value,
+						"the plan the template's build installed is the plan the worker binds its cases by"
+					)
+				}),
+		oracle: {
+			kind: "specification",
+			name: "one plan a template a worker, its build's and its cases'"
+		},
+		box: "a worker's first and second case over its clone",
+		kept: [],
+		kills: [
+			{
+				file: "test/support/substrate/substrate.ts",
+				original: "\t\t\t\t\tconst { digest, plan } = yield* planned\n",
+				replacement:
+					"\t\t\t\t\tconst { digest, plan } = yield* Effect.flatMap(templateDigest(database), (digest) => Effect.map(needFailedBy(spec.name, spec.plan(templateNames(digest))), (plan) => ({ digest, plan })))\n",
+				why: "The build plans the template again rather than reading the worker's plan, so the worker that builds it plans it twice."
+			}
+		]
+	}
+)
 
 /**
  * One owner transaction a case on the worker's own clone, rolled back after it, so the next finds no row of it, and
