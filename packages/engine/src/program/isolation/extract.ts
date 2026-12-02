@@ -1703,6 +1703,10 @@ const mergeOp = (w: MergeWhen): WriteFact["op"] | undefined => {
 	}
 }
 
+/** Whether an assignment gives its column the value the row `target` names holds there: `SET c = target.c`. */
+const keeps = (a: Assignment, target: string | undefined): boolean =>
+	a.value.kind === "column" && a.value.table === target && a.value.column === a.column
+
 /** The values a MERGE's WHEN clause assigns. */
 const assignmentsOf = (w: MergeWhen): ReadonlyArray<Assignment> => {
 	switch (w.action.kind) {
@@ -1868,15 +1872,23 @@ export class Walk<Top extends Arrival> {
 	}
 
 	/**
-	 * The assignments of the update `at` writes, each column with what its value binds under `scope` (carriedBinding),
-	 * none for a value it binds to nothing (WriteFact `sets`).
+	 * The assignments of the update `at` writes of the row `target` names, each column with what its value binds under
+	 * `scope` (carriedBinding), none for a value it binds to nothing (WriteFact `sets`); a column assigned that row's own
+	 * value, as a generation anchor is (sql/generation.ts assignments), sets nothing, the row keeping it.
 	 */
-	#assigns(at: number | undefined, assignments: ReadonlyArray<Assignment>, scope: Scope): void {
+	#assigns(
+		at: number | undefined,
+		assignments: ReadonlyArray<Assignment>,
+		target: string | undefined,
+		scope: Scope
+	): void {
 		this.#sets(
 			at,
 			new Map(
-				assignments.map(
-					(a) => [a.column, carriedBinding(a.value, scope, this.#statement.slotOf)] as const
+				assignments.flatMap((a) =>
+					keeps(a, target)
+						? []
+						: [[a.column, carriedBinding(a.value, scope, this.#statement.slotOf)] as const]
 				)
 			)
 		)
@@ -1914,7 +1926,7 @@ export class Walk<Top extends Arrival> {
 		const after: Context<Top> = { ...inner, scope }
 		const updated = conflict?.action
 		if (updated?.kind === "doUpdate") {
-			this.#assigns(at[1], updated.set, scope)
+			this.#assigns(at[1], updated.set, s.alias, scope)
 		}
 		this.#feedingWrites(at, () => {
 			if (s.source.kind === "query") {
@@ -1966,6 +1978,7 @@ export class Walk<Top extends Arrival> {
 		this.#assigns(
 			at[0],
 			s.set,
+			s.alias,
 			new Map([
 				...inner.scope,
 				...sourcesOf(from).map(({ source }) =>
@@ -2032,7 +2045,7 @@ export class Walk<Top extends Arrival> {
 		for (const [i, w] of s.whens.entries()) {
 			const write = written[i]
 			if (write !== undefined) {
-				this.#assigns(write.at[0], assignmentsOf(w), scope)
+				this.#assigns(write.at[0], assignmentsOf(w), s.alias, scope)
 			}
 		}
 		const on = [...conjunctsOf(s.on), ...innerConditions(using)]

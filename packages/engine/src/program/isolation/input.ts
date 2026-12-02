@@ -13,6 +13,7 @@ import type {
 } from "#compiler/analysis/isolation/facts.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
+import type { Family } from "#compiler/ir/family.ts"
 import { columnKey } from "#compiler/ir/law.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import type { OwnedRelation } from "#compiler/schema/own.ts"
@@ -186,10 +187,26 @@ const familyGroups = (model: LawModel): ReadonlyMap<string, ReadonlyArray<Family
 			family.member.name,
 			{
 				owner: family.owner.name,
-				group: mapNonEmpty(family.group, (g) => ({ field: g.member.name, owner: g.owner.name }))
+				group: mapNonEmpty(family.group, (g) => ({ field: g.member.name, owner: g.owner.name })),
+				kept: keptColumns(family)
 			}
 		])
 	)
+
+/**
+ * The member columns `family` alone keeps (FamilyGroup `kept`), by their identifiers: its successor, a counted
+ * family's index, and each fold plane's running values that are drawn law columns, a plane over named fields keeping
+ * none.
+ */
+const keptColumns = (family: Family): ReadonlyArray<string> => [
+	family.next,
+	...(family.shape.kind === "counted" ? [family.shape.index.column] : []),
+	...family.folds.flatMap((fold) =>
+		fold.planes.flatMap((plane) =>
+			[plane.before, plane.after].flatMap((c) => (c.kind === "law" ? [c.column] : []))
+		)
+	)
+]
 
 /**
  * The counted groups of each member relation by its declared name: for each family whose owner is immutable, so the

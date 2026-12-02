@@ -179,19 +179,22 @@ export interface UnitField {
  * each held by it.
  */
 const ownerPlaces = (at: BorrowInstallation, relation: string): ReadonlyArray<UnitPlace> =>
-	(at.relations.get(relation)?.families ?? []).flatMap((family): ReadonlyArray<UnitPlace> => {
-		const owner = at.units.get(family.owner)
-		if (owner === undefined) {
-			return []
-		}
-		const fields = owner.fields.flatMap((f): ReadonlyArray<UnitField> => {
-			const carried = family.group.find((g) => g.owner === f.field)
-			return carried === undefined ? [] : [{ key: f.key, field: carried.field }]
-		})
-		return isNonEmpty(fields) && fields.length === owner.fields.length
-			? [{ unit: owner.unit, fields }]
-			: []
+	(at.relations.get(relation)?.families ?? []).flatMap((family) => ownerPlace(at, family))
+
+/** One family's owner place (ownerPlaces): none where its owner sits in no unit or its group carries no whole key of it. */
+const ownerPlace = (at: BorrowInstallation, family: FamilyGroup): ReadonlyArray<UnitPlace> => {
+	const owner = at.units.get(family.owner)
+	if (owner === undefined) {
+		return []
+	}
+	const fields = owner.fields.flatMap((f): ReadonlyArray<UnitField> => {
+		const carried = family.group.find((g) => g.owner === f.field)
+		return carried === undefined ? [] : [{ key: f.key, field: carried.field }]
 	})
+	return isNonEmpty(fields) && fields.length === owner.fields.length
+		? [{ unit: owner.unit, fields }]
+		: []
+}
 
 /** The units a write of `relation` holds at the written row's fields: its own unit's place, and each owner's
  * (ownerPlaces). */
@@ -275,6 +278,40 @@ const groupOf = (at: BorrowInstallation, reach: Reach, site: SiteRead): GroupRea
 		}
 	}
 	return undefined
+}
+
+/**
+ * The owner places (ownerPlaces) of the families of a write's relation that keep every field it sets (WriteFact
+ * `sets`, FamilyGroup `kept`): an UPDATE of a member's successor, index or drawn running values alone, which an append writes
+ * of the member it follows, is a write of the family at the group, which only the family reads, there, under the
+ * owner's unit. So it borrows the owner's unit exclusively at the group its rows lie in, and no key of the member's own
+ * unit, which holds the member's fields, none of which it changes. None for any other write, an update that sets
+ * nothing among them.
+ */
+const keepingPlaces = (at: BorrowInstallation, w: WriteFact): ReadonlyArray<UnitPlace> => {
+	if (w.op !== "update" || !isNonEmpty(w.sets)) {
+		return []
+	}
+	return (at.relations.get(w.relation)?.families ?? []).flatMap((family) =>
+		w.sets.every((set) => family.kept.includes(set.field)) ? ownerPlace(at, family) : []
+	)
+}
+
+/**
+ * Whether a placed read finds the rows of writes of the columns a family keeps alone (keepingPlaces): every write of
+ * its statement it feeds (WriteFact `from`) is one, of its own relation, the UPDATE whose target it is, and it feeds
+ * one. Those rows are the write's, which borrows the owner's unit exclusively at their group, where every write of
+ * their family's columns borrows it, so the read needs no borrow of its own: reading them at their own unit's key would
+ * take that unit at a key it learns only under the owner's, which is that very unit where the two are one.
+ */
+const findsKeptRows = (member: MemberFacts, at: BorrowInstallation, p: PlacedRead): boolean => {
+	const fed = (member.statements[p.statement]?.writes ?? []).filter((w) =>
+		w.from.some((f) => f.cte === p.at.cte && f.read === p.at.read)
+	)
+	return (
+		isNonEmpty(fed) &&
+		fed.every((w) => w.relation === p.read.relation && isNonEmpty(keepingPlaces(at, w)))
+	)
 }
 
 /** The relation's fields that hold a unit's key, in the key's order. */
@@ -1535,6 +1572,31 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 					})
 				}
 			}
+			const keepers = keepingPlaces(at, w)
+			if (isNonEmpty(keepers)) {
+				const kept = keepers.flatMap((owner) => {
+					const sites = writtenKeys(statement, w.relation, w.keyedBy).flatMap((p) => {
+						const key = keyOf(at, reach, siteOf(member, p), owner)
+						return key.kind === "site" ? key.sites : []
+					})
+					return isNonEmpty(sites) ? [{ owner, sites }] : []
+				})[0]
+				if (kept === undefined) {
+					const [owner] = keepers
+					faults.push({
+						kind: "key",
+						statement,
+						relation: w.relation,
+						unit: owner.unit,
+						missing: heldBy(owner)
+					})
+					continue
+				}
+				for (const site of kept.sites) {
+					take(kept.owner.unit, "exclusive", site)
+				}
+				continue
+			}
 			if (place === undefined) {
 				if (w.op === "insert") {
 					continue
@@ -1622,6 +1684,9 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 				writeSites.has(w)
 		)
 	for (const p of placed) {
+		if (findsKeptRows(member, at, p)) {
+			continue
+		}
 		const place = at.units.get(p.read.relation)
 		const family = p.read.own ? undefined : ownerHeld(p, ownerPlaces(at, p.read.relation))
 		/** Where no unit key, family owner or seal holds the read: its group gathered (groupOf), and the group lock

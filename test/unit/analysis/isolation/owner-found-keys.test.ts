@@ -64,7 +64,9 @@ const installationOf = (c: Case) => {
 				"Hold",
 				{
 					...facts([["root", "res", "n"]]),
-					families: c.family ? [{ owner: "Claim", group: [{ field: "root", owner: "root" }] }] : []
+					families: c.family
+						? [{ owner: "Claim", group: [{ field: "root", owner: "root" }], kept: [] }]
+						: []
 				}
 			],
 			["Claim", facts([["root"]])]

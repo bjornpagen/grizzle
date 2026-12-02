@@ -68,6 +68,13 @@ export interface RelationFacts {
 export interface FamilyGroup {
 	readonly owner: string
 	readonly group: NonEmptyReadonlyArray<{ readonly field: string; readonly owner: string }>
+	/**
+	 * The member's columns the family alone keeps, which no field of the member names, by their identifiers: its
+	 * successor ‹s›, a counted family's index ‹i›, and each fold plane's drawn running values. Only the family reads
+	 * them, at a group, and every write of them at a group writes its owner there, so they change under the owner's unit
+	 * at the group alone.
+	 */
+	readonly kept: ReadonlyArray<string>
 }
 
 /**

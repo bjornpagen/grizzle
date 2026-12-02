@@ -121,7 +121,8 @@ const relations: ReadonlyMap<string, RelationFacts> = new Map<string, RelationFa
 					group: [
 						{ field: "pkg", owner: "pkg" },
 						{ field: "owner", owner: "id" }
-					]
+					],
+					kept: []
 				}
 			]
 		}

@@ -81,7 +81,7 @@ type Rel = "W" | "R" | "S" | "X"
 
 const RELS: Arr.NonEmptyReadonlyArray<Rel> = ["W", "R", "S", "X"]
 
-const TABLES: Readonly<Record<Rel, ObjectName>> = {
+export const TABLES: Readonly<Record<Rel, ObjectName>> = {
 	W: objectName("app", "w"),
 	R: objectName("app", "r"),
 	S: objectName("app", "s"),

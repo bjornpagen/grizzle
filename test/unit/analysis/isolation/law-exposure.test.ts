@@ -184,7 +184,8 @@ const relationsOf = (c: Case): ReadonlyMap<string, RelationFacts> =>
 						group: [
 							{ field: "root", owner: "root" },
 							{ field: "step", owner: "step" }
-						]
+						],
+						kept: []
 					}
 				]
 			}

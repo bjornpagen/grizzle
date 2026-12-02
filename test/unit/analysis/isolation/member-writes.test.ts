@@ -57,7 +57,7 @@ const relations: ReadonlyMap<string, RelationFacts> = new Map<string, RelationFa
 			...base,
 			keys: [["mid"]],
 			primary: ["mid"],
-			families: [{ owner: "Owner", group: [{ field: "owner", owner: "id" }] }]
+			families: [{ owner: "Owner", group: [{ field: "owner", owner: "id" }], kept: [] }]
 		}
 	]
 ])
