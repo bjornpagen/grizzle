@@ -66,7 +66,6 @@ const facts = (keys: ReadonlyArray<ReadonlyArray<string>>): RelationFacts => ({
 	countedGroups: [],
 	families: [],
 	references: [],
-	containments: [],
 	inserts: { kind: "repeatable" },
 	upkept: []
 })
@@ -129,6 +128,7 @@ const memberOf = (c: Case): MemberFacts => ({
 					base: "positive",
 					probes: [],
 					own: false,
+					columns: [],
 					group: { bound: [{ field: "shelf", by: { kind: "param", name: "shelf" } }] }
 				},
 				{
@@ -137,6 +137,7 @@ const memberOf = (c: Case): MemberFacts => ({
 					base: "positive",
 					probes: [],
 					own: false,
+					columns: [],
 					group: {
 						bound: [
 							{ field: "id", by: { kind: "stored", at: [{ uses: [], read: 0, field: "id" }] } }
@@ -239,6 +240,12 @@ export const anUpdateOfTheColumnsAFamilyKeepsBorrowsItsOwnersUnitAtTheGroupAndNo
 				original: "\t\tisNonEmpty(fed) &&\n",
 				replacement: "\t\tisNonEmpty(fed) && fed.length === 0 &&\n",
 				why: "The target read of an append's re-pointing, at the id its lookup at the group finds, reads under the unit it keys where the owner's is its own: a `key` fault at Book, as the live slot-wait box's book insert was refused after the write alone was judged by its family (lane TYPE-UNITS)."
+			},
+			{
+				file: "packages/engine/src/analysis/isolation/borrows.ts",
+				original: "\t\t\t\t\t\t\t\t\ts.writes.some((o) => o.relation === family.owner)\n",
+				replacement: "\t\t\t\t\t\t\t\t\ts.writes.length >= 0\n",
+				why: "A write of a member's rows at keys a lookup under its owner's unit finds is held there whatever it writes, not only in an edit of its family: setting shelf, a field of Book, under one unit borrows Entity at :shelf alone, so a reader holding Book's own unit at its id sees the field change."
 			}
 		]
 	})

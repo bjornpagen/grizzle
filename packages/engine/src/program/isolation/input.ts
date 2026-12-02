@@ -14,7 +14,7 @@ import type {
 import { compareStrings } from "#compiler/core/order.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
 import type { Family } from "#compiler/ir/family.ts"
-import { columnKey } from "#compiler/ir/law.ts"
+import { columnKey, type NativeColumn } from "#compiler/ir/law.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import type { OwnedRelation } from "#compiler/schema/own.ts"
 
@@ -194,19 +194,24 @@ const familyGroups = (model: LawModel): ReadonlyMap<string, ReadonlyArray<Family
 	)
 
 /**
- * The member columns `family` alone keeps (FamilyGroup `kept`), by their identifiers: its successor, a counted
- * family's index, and each fold plane's running values that are drawn law columns, a plane over named fields keeping
- * none.
+ * The member columns `family` alone writes (FamilyGroup `kept`), a field by its name and a law column by its
+ * identifier: its successor, its index, an ordered family's or a tree's drawn field and a counted family's law column,
+ * each fold plane's running values, and every column its owner and predecessor axes fill on the member from the row
+ * they reference, each a value the host draws from its family's rows and no write states.
  */
-const keptColumns = (family: Family): ReadonlyArray<string> => [
-	family.next,
-	...(family.shape.kind === "counted" ? [family.shape.index.column] : []),
-	...family.folds.flatMap((fold) =>
-		fold.planes.flatMap((plane) =>
-			[plane.before, plane.after].flatMap((c) => (c.kind === "law" ? [c.column] : []))
-		)
-	)
-]
+const keptColumns = (family: Family): ReadonlyArray<string> => {
+	const named = (c: NativeColumn): string => (c.kind === "law" ? c.column : c.field.name)
+	return [
+		...new Set([
+			family.next,
+			named(family.shape.index),
+			...family.folds.flatMap((fold) =>
+				fold.planes.flatMap((plane) => [named(plane.before), named(plane.after)])
+			),
+			...[...family.axes.owner, ...family.axes.predecessor].map((pair) => named(pair.from))
+		])
+	]
+}
 
 /**
  * The counted groups of each member relation by its declared name: for each family whose owner is immutable, so the

@@ -97,6 +97,7 @@ const readAt = (relation: string, bound: NonNullable<ReadFact["group"]>["bound"]
 	base: "positive",
 	probes: [],
 	own: false,
+	columns: [],
 	group: { bound }
 })
 

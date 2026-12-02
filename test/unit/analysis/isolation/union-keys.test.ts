@@ -87,6 +87,7 @@ const srcRead = (keyed: boolean): ReadFact => ({
 	base: "positive",
 	probes: [],
 	own: false,
+	columns: [],
 	group: {
 		bound: [
 			keyed
@@ -130,6 +131,7 @@ const memberOf = (pair: readonly [Member, Member]): MemberFacts => ({
 					base: "arbiter",
 					probes: [],
 					own: false,
+					columns: [],
 					group: {
 						bound: [
 							{

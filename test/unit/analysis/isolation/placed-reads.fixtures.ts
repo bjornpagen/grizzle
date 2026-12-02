@@ -145,6 +145,7 @@ const readOf = (rel: Rel, mode: ReadMode, by: By): ReadFact => ({
 	base: mode,
 	probes: [],
 	own: false,
+	columns: [],
 	group: { bound: [{ field: "k", by: { kind: "param", name: by === ":k" ? "k" : "n" } }] }
 })
 

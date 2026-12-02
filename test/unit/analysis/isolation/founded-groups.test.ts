@@ -199,6 +199,7 @@ const insertOf = (relation: string, key: Arr.NonEmptyReadonlyArray<string>): Sta
 			base: "arbiter",
 			probes: [],
 			own: false,
+			columns: [],
 			group: {
 				bound: Arr.map(key, (field) => ({
 					field,
@@ -237,6 +238,7 @@ const readingOf = (c: Case): StatementFacts => {
 		base: c.mode,
 		probes: [],
 		own: false,
+		columns: [],
 		group: {
 			bound: [
 				{ field: c.reader === "a read of the members" ? "owner" : "id", by: bindingOf(c.binding) },

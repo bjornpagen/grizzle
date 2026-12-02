@@ -160,8 +160,10 @@ export interface OpenedDb extends ServedDb {
  * login's base owned, the snapshot `installed` reached read over the base's level as that compile reads it, the
  * installation's artifacts planned from what the snapshot records over every relation, its parameters cast to the
  * types the snapshot records the installation installs (ParamSource `recorded`), and the login's roles compiled over
- * them (adapter/served/login.ts loginRoles), its own workload left out: a gate compiles its programs one at a time
- * (observedChange). A role of no login login(...) built, or of none the login holds, is a defect of the gate's setup.
+ * them (adapter/served/login.ts loginRoles), its workload among them, so a write compiled through it now is ranked
+ * under the installation's lock order, every served write's borrows ordered as generate orders them (a gate compiles
+ * its programs one at a time, observedChange). A role of no login login(...) built, or of none the login holds, is a
+ * defect of the gate's setup.
  */
 const servedRoleOf = (
 	installed: Installed,
@@ -185,7 +187,7 @@ const servedRoleOf = (
 		)
 		const roles = yield* Effect.mapError(
 			loginRoles(
-				{ ...login, workload: [] },
+				login,
 				owned,
 				artifacts,
 				lawsAbove(snapshot),

@@ -141,6 +141,7 @@ const read = (
 		base: mode,
 		probes: [],
 		own: false,
+		columns: [],
 		group: first === undefined ? undefined : { bound: [first, ...rest] }
 	}
 }

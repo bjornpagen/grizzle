@@ -1305,10 +1305,15 @@ const redraw = (
 	const ownerReads = ownerReadsOf(drawnColumns)
 	/**
 	 * A member's value of each column as the edit leaves it: the put's where it updates the member, else stored, read as
-	 * COALESCE since a column is never NULL (rule 0).
+	 * COALESCE since a column is never NULL (rule 0). A field of its primary key is the stored one itself: the put
+	 * updates the member it holds at that key, so its value there is the member's own, and the value is the stored row's
+	 * column, which binds whatever the read of that row binds.
 	 */
 	const memberColumn = (m: string, k: ColumnKey): Expr => {
 		const stored = col(m, installed(w, name, layoutColumn(member.layout, k).column))
+		if (member.relation.primaryFields.some((f) => columnKeyOf(f.name) === k)) {
+			return stored
+		}
 		/** The put's update of the member, read as `u`. */
 		const uAt = (u: string): Expr =>
 			fieldsEq(

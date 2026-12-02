@@ -234,6 +234,7 @@ const readOf = (r: DrawnRead): ReadFact => {
 		base: r.mode,
 		probes: [],
 		own: false,
+		columns: [],
 		group: Arr.isReadonlyArrayNonEmpty(bound) ? { bound } : undefined
 	}
 }

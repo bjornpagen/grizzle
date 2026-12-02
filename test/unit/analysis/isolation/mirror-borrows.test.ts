@@ -173,6 +173,7 @@ const read = (
 	base: mode,
 	probes: [],
 	own: false,
+	columns: [],
 	group: { bound: Arr.sort(fields, byField) }
 })
 

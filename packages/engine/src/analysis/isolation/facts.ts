@@ -69,10 +69,12 @@ export interface FamilyGroup {
 	readonly owner: string
 	readonly group: NonEmptyReadonlyArray<{ readonly field: string; readonly owner: string }>
 	/**
-	 * The member's columns the family alone keeps, which no field of the member names, by their identifiers: its
-	 * successor ‹s›, a counted family's index ‹i›, and each fold plane's drawn running values. Only the family reads
-	 * them, at a group, and every write of them at a group writes its owner there, so they change under the owner's unit
-	 * at the group alone.
+	 * The member's columns the family alone writes, each a field by its name and a law column by its identifier: its
+	 * successor ‹s›, its index, each fold plane's running values and every column its axes fill from the row they
+	 * reference (program/isolation/input.ts keptColumns), the owner's data, which no write states. Every write of them
+	 * at a group writes its owner there, so they change under the owner's unit at the group alone, and every read of them
+	 * borrows that unit shared at its rows' group, whatever unit the member sits in (analysis/isolation/borrows.ts
+	 * ownerDataFaults).
 	 */
 	readonly kept: ReadonlyArray<string>
 }
@@ -226,6 +228,9 @@ export interface FillFact extends Joined {
  *   writer in progress, so every later statement's snapshot sees it;
  * - `own`: whether the read can see only rows the call's own earlier statements wrote;
  * - `group`: the group it binds (ReadGroup), or none where it reads the relation otherwise;
+ * - `columns`: the columns of its relation its statement names of the rows it finds, each a field by its name and a law
+ *   column by its identifier, sorted (program/isolation/extract.ts statementColumns), a column the statement names
+ *   bare among them; none for an arbitration, whose rows are its statement's to judge, or a read no statement shows;
  * - `probes`: the probes it stands beneath, outermost first, by their places in its statement's `probes`;
  * - `base`: its mode were every one of those probes a function of positive reads, which `mode` composes them over.
  *
@@ -240,6 +245,7 @@ export interface ReadFact {
 	readonly probes: ReadonlyArray<number>
 	readonly own: boolean
 	readonly group: ReadGroup | undefined
+	readonly columns: ReadonlyArray<string>
 }
 
 /**

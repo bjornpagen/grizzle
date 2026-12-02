@@ -143,6 +143,7 @@ const memberOf = (c: Case): MemberFacts => {
 						base: "arbiter",
 						probes: [],
 						own: false,
+						columns: [],
 						group: {
 							bound: [
 								{

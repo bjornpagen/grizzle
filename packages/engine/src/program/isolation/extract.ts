@@ -63,9 +63,12 @@ import { namedQuery } from "#compiler/sql/naming.ts"
 import { printExpr, printObjectName } from "#compiler/sql/print.ts"
 import {
 	identityHooks,
+	inertVisitor,
 	probedKeyAt,
 	transformExpr,
-	visitLevelExpr
+	visitDml,
+	visitLevelExpr,
+	visitSelect
 } from "#compiler/sql/transform.ts"
 
 /**
@@ -3273,6 +3276,48 @@ const laterOf = (by: ReadBinding, position: number): CallBinding => {
 }
 
 /** One statement's facts (analysis/isolation/facts.ts StatementFacts). */
+/**
+ * The columns a statement names, by the alias of the source it names them of, and those it names bare (`bare`), of
+ * whichever source in scope holds them: every column expression of the statement, a RETURNING's old and new rows'
+ * apart, which are the rows its own write changed.
+ */
+const statementColumns = (
+	sent: SqlStatement
+): {
+	readonly of: ReadonlyMap<string, ReadonlySet<string>>
+	readonly bare: ReadonlySet<string>
+} => {
+	const of = new Map<string, Set<string>>()
+	const bare = new Set<string>()
+	const visitor = {
+		...inertVisitor,
+		expr: (e: Expr): void => {
+			if (e.kind !== "column") {
+				return
+			}
+			if (e.table === undefined) {
+				bare.add(e.column)
+			} else {
+				of.getOrInsertComputed(e.table, () => new Set()).add(e.column)
+			}
+		}
+	}
+	switch (sent.kind) {
+		case "select":
+			visitSelect(sent, visitor)
+			break
+		case "insert":
+		case "update":
+		case "delete":
+		case "merge":
+			visitDml(sent, visitor)
+			break
+		default:
+			break
+	}
+	return { of, bare }
+}
+
 const statementFacts = (
 	sent: SqlStatement,
 	statement: Statement,
@@ -3282,6 +3327,21 @@ const statementFacts = (
 	const walk = new Walk<undefined>(statement, [])
 	walk.statement(sent)
 	const relation = (t: ObjectName): string => names.relationOf(t) ?? `?${printObjectName(t)}`
+	const columns = statementColumns(sent)
+	/**
+	 * The columns the statement names of the rows a read finds (ReadFact `columns`), each a field by its name, a law
+	 * column by its identifier, a bare column among them: of a projection read as its table (Found `columns`), the
+	 * table's column each of the projection's columns it names is.
+	 */
+	const readColumns = (rel: string, f: TableFound<Arrival>): ReadonlyArray<string> =>
+		[
+			...new Set(
+				[...(columns.of.get(f.alias) ?? []), ...columns.bare].map((c) => {
+					const column = f.columns === undefined ? c : (f.columns.get(c) ?? c)
+					return names.fieldOf(rel, column) ?? column
+				})
+			)
+		].toSorted(compareStrings)
 	/** Each read's columns' bindings (bindingsOf), stated once per read. */
 	const boundOf = new Map<Found, ReadonlyArray<Bound>>()
 	const boundAt = (f: TableFound<Arrival>): ReadonlyArray<Bound> =>
@@ -3592,7 +3652,8 @@ const statementFacts = (
 					base: "negated",
 					probes: f.probes,
 					own: false,
-					group: undefined
+					group: undefined,
+					columns: []
 				},
 				feeds: []
 			}
@@ -3609,7 +3670,8 @@ const statementFacts = (
 				base: baseOf(arbiter),
 				probes: f.context.probes,
 				own: false,
-				group: boundGroup(fields(body, rel, boundAt(f), arbiter))
+				group: boundGroup(fields(body, rel, boundAt(f), arbiter)),
+				columns: readColumns(rel, f)
 			},
 			feeds: f.feeds
 		}
@@ -3635,6 +3697,7 @@ const statementFacts = (
 			base: "arbiter",
 			probes: [],
 			own: false,
+			columns: [],
 			group: boundGroup(
 				(a.columns ?? []).flatMap((column) => {
 					const proposed = fields(walk, rel, [{ column, by: { kind: "proposed", column } }], true)

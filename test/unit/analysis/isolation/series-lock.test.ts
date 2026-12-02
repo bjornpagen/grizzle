@@ -128,6 +128,7 @@ const readOf = (mode: Exclude<ReadMode, "arbiter">, by: By): ReadFact => ({
 	base: mode,
 	probes: [],
 	own: false,
+	columns: [],
 	group:
 		by === "nothing"
 			? undefined

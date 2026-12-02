@@ -75,6 +75,7 @@ const member: MemberFacts = {
 					base: "arbiter",
 					probes: [],
 					own: false,
+					columns: [],
 					group: {
 						bound: [
 							{ field: "during", by: { kind: "param", name: "d" } },

@@ -9,7 +9,7 @@ import {
 	attemptLabel,
 	installWrites,
 	observedChange,
-	openFull,
+	openDb,
 	type ProbeSession
 } from "#bench/write/support/writes.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
@@ -28,7 +28,7 @@ import {
 } from "#compiler/public/schema.ts"
 import { reportedOwnerOf } from "#test/support/substrate/errors.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
-import { programWrites } from "#test/support/worlds.ts"
+import { programWrites, writingWorld } from "#test/support/worlds.ts"
 
 /** A sequence's owner, its count the slots of its lines. */
 const Doc = relation("Doc", { doc: int8, lines: drawn(natural) }, ["doc"])
@@ -37,7 +37,9 @@ const Doc = relation("Doc", { doc: int8, lines: drawn(natural) }, ["doc"])
  * A sequence's member at its drawn slot, keyed apart from its place, in a unit of its own, so a put at the line's key
  * moves it to another doc's end.
  */
-const Line = relation("Line", { line: int8, doc: int8, at: drawn(natural), payload: int8 }, ["line"])
+const Line = relation("Line", { line: int8, doc: int8, at: drawn(natural), payload: int8 }, [
+	"line"
+])
 
 /** A counted family's owner. */
 const Group = relation("Group", { grp: int8, size: drawn(natural) }, ["grp"])
@@ -125,6 +127,17 @@ const appendOne = (s: Schema, kind: Kind, n: number) => {
 			return ChangeSet.empty(s).insert(Tag, [{ grp: 1n, tag: BigInt(n), payload: BigInt(n) }])
 	}
 }
+
+/** The installation's served appends, one of each kind: a sequence's put of a line and a counted family's insert of a tag. */
+const appends = (s: Schema) => ({
+	putLine: ChangeSet.empty(s).put(Line, []),
+	insertTag: ChangeSet.empty(s).insert(Tag, [])
+})
+
+/** A Db of the installation's login, which serves its appends (openDb): a write it compiles now is ranked under their
+ * lock order. */
+const opened = (fx: Fixture<Schema>, s: Schema) =>
+	openDb(fx, writingWorld(s, appends(s), [], fx.writes).server.roles.app)
 
 /**
  * What one append cost: the pages it read of its family's tables and their indexes, the rows it read of them and the
@@ -250,7 +263,8 @@ const danglingAnswer = (fx: Fixture<Schema>, kind: Kind, n: number) =>
 
 /**
  * The cost of appending one member to a stored family of `n` of kind `kind`, on a fresh installation whose tables
- * autovacuum leaves alone: the family stored through one Db, then the append through a Db of its own, whose session
+ * autovacuum leaves alone, which serves each kind's append (appends), so its lock order ranks the locks an append
+ * borrows, a sequence's owner under the moved line's own: the family stored through one Db, then the append through a Db of its own, whose session
  * reads none of the family's tables before it, so every page counted is the append's. The append's deferred checks are
  * fired before its COMMIT (SET CONSTRAINTS ALL IMMEDIATE), so they are counted too.
  */
@@ -259,7 +273,7 @@ export const costOf = (kind: Kind, n: number) =>
 		Effect.gen(function* () {
 			const declared: Schema = build("AppendCost")
 			const fx = yield* installWrites(declared, "appendcost", {
-				programs: {},
+				programs: appends(declared),
 				writes: programWrites(declared, {
 					stored: storedFamily(declared, kind, n),
 					append: appendOne(declared, kind, n)
@@ -276,7 +290,7 @@ export const costOf = (kind: Kind, n: number) =>
 			)
 			const stored = yield* Effect.scoped(
 				Effect.gen(function* () {
-					const db = yield* openFull(fx, S)
+					const db = yield* opened(fx, S)
 					const observed = yield* observedChange(db, storedFamily(S, kind, n), attemptLabel, {
 						kind: "none"
 					})
@@ -288,7 +302,7 @@ export const costOf = (kind: Kind, n: number) =>
 			const readings: Array<Omit<Cost, "n" | "dangling">> = []
 			const appended = yield* Effect.scoped(
 				Effect.gen(function* () {
-					const db = yield* openFull(fx, S)
+					const db = yield* opened(fx, S)
 					const observed = yield* observedChange(db, appendOne(S, kind, n), attemptLabel, {
 						kind: "probe",
 						run: (session) =>
