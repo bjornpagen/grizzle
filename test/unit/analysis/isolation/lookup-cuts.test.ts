@@ -1,11 +1,12 @@
 /**
- * A lookup's site is kept for every later search only where its search cut no chain short at a read on its own path
- * (analysis/isolation/borrows.ts lookupSites, cutShort): a chain of stored bindings that reaches a read the search has
- * already passed through (fieldAts) is left unexplored there, so what the search found is what that path allows, and a
- * search reaching the lookup by another path may find more. metis's bookmark: TestSession was first searched as a
- * lookup inside the search of the Valid row its child is learned from, the chain back to Valid cut there, and kept as no
- * site; TestMember, keyed by the package of that TestSession row, then read the kept nothing and was refused at Package,
- * though TestSession's child is found through Valid at the account the call's clerk holds (lane GREEN7).
+ * A lookup that meets one still under way, a cycle among them, is decided at what it finds with that one cut only once
+ * no lookup its search meets is decided otherwise, and at none only where none of them finds a site, a none kept for
+ * every later search only then (analysis/isolation/borrows.ts searchedSites, lookupSites): a site found with the cycle
+ * cut is a chain of lookups at keys the call holds, which holds on every path to the lookup. metis's bookmark:
+ * TestSession was first searched as a lookup inside the search of the Valid row its child is learned from, the chain
+ * back to Valid cut there, and kept as no site; TestMember, keyed by the package of that TestSession row, then read the
+ * kept nothing and was refused at Package, though TestSession's child is found through Valid at the account the call's
+ * clerk holds (lane GREEN7).
  *
  * The box: Account(clerk, person) and Valid(child, number, test) no role writes; Session(child, stage, package) under
  * unit Learner(child), keyed (child, stage); Content(test) under unit Test(test); Member(package, item) under unit
@@ -176,9 +177,9 @@ export const aLookupFoundOnOnePathIsFoundOnEvery = property.exhaust(finite(boole
 		{
 			file: "packages/engine/src/analysis/isolation/borrows.ts",
 			original:
-				"\t\t\t\tif (lookup !== undefined && seen.has(lookup.read)) {\n\t\t\t\t\tcutShort(installation, lookup.read)\n\t\t\t\t}\n",
-			replacement: "",
-			why: "A search a chain of stored bindings cut short keeps its site, as before GREEN7: Content first, Session is searched inside Valid's search, cut at Valid and kept as no site, and Member is refused at Package; the property fails."
+				"\t\t\t\tif (!decided.has(read) && (cut.size === 0 || cut.has(read))) {\n\t\t\t\t\tdecided.set(read, cut.get(read))\n",
+			replacement: "\t\t\t\tif (!decided.has(read)) {\n\t\t\t\t\tdecided.set(read, undefined)\n",
+			why: "A cycle of lookups under way decided at none, as a search cut short at its own path was kept as no site before GREEN7: Valid and Session each meet the other under way and find a site with it cut, both are decided none, and Member is refused at Package; the property fails."
 		}
 	]
 })

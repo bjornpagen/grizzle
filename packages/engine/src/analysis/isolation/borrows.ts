@@ -749,7 +749,6 @@ interface Via {
  * never reached the one that holds the key.
  */
 const fieldAts = (
-	installation: BorrowInstallation,
 	reach: Reach,
 	reads: ReadonlyArray<ReadFact>,
 	by: FieldBinding["by"],
@@ -767,9 +766,6 @@ const fieldAts = (
 		for (const stored of at) {
 			const lookup = storedRead(reach, body, stored)
 			if (lookup === undefined || visited.has(lookup.read)) {
-				if (lookup !== undefined && seen.has(lookup.read)) {
-					cutShort(installation, lookup.read)
-				}
 				continue
 			}
 			visited.add(lookup.read)
@@ -834,11 +830,11 @@ const onceAt = (
 	reads: ReadonlyArray<ReadFact>,
 	by: FieldBinding["by"]
 ): boolean => {
-	return fieldAts(at, reach, reads, by, new Set()).some((field) =>
+	return fieldAts(reach, reads, by, new Set()).some((field) =>
 		field.kind === "source"
 			? field.source.kind !== "input"
 			: field.kind === "lookup" &&
-				(lookupSite(at, reach, field.lookup, [field.field], new Set())?.every(
+				(lookupSite(at, reach, field.lookup, [field.field])?.every(
 					(site) => site.kind === "learned"
 				) ??
 					false)
@@ -916,29 +912,39 @@ const groupText = (
 }
 
 /**
+ * The sites of a lookup a key's values reach (keyValues), at `columns`: lookupSite's, or, within a search, the sites the
+ * search has decided (searchedSites).
+ */
+type SitesOf = (
+	lookup: SiteRead,
+	columns: NonEmptyReadonlyArray<string>
+) => NonEmptyReadonlyArray<LookupSite> | undefined
+
+/**
  * What the call holds a field a lookup binds at, from the body the lookup stands in (`reads`), as the values one of
  * which each row holds there: a binding it holds before its first snapshot (KeySource), a stored row's field bound to
- * one included (fieldAts); or the column of the row another point lookup finds at each of its key sites (FoundKey), in
- * turn (lookupSite), the lookups `seen` on the way to it apart, which closes a cycle of stored bindings, and, for a field
+ * one included (fieldAts); or the column of the row another point lookup finds at each of its key sites (FoundKey), as
+ * the search asking holds them (`sitesOf`: lookupSite's, or a search's own under way, searchedSites), and, for a field
  * of its unit's key, none read under `under` (foundUnder), the unit the lookup is held under, which the call would take
  * at a key it learns only under the unit at another; of several such, the one read under the fewest held lookups
  * (leastHeldOf); else, a field held by neither that a UNION holds (FieldAt `union`), each member's values, where every
- * member holds some, each row holding one member's. A member's chain stands apart from the reads the chain to its UNION
- * passed through (`path`, Standing `seen`), which it walks no further, so the members end; the lookups it looks up
- * stay those `seen`, the searches under way. None for a constant, which keys no lock, or any other.
+ * member holds some, each row holding one member's, every member's lookups met (`sitesOf`) though one before it holds
+ * none, so a search meets them all in one round (searchedSites). A member's chain stands apart from the reads the chain
+ * to its UNION passed through (`path`, Standing `seen`), which it walks no further, so the members end. None for a
+ * constant, which keys no lock, or any other.
  */
 const keyValues = (
 	at: BorrowInstallation,
 	reach: Reach,
 	reads: ReadonlyArray<ReadFact>,
 	by: FieldBinding["by"],
-	seen: ReadonlySet<ReadFact>,
 	under: BorrowLock | undefined,
-	path: ReadonlySet<ReadFact>
+	path: ReadonlySet<ReadFact>,
+	sitesOf: SitesOf
 ): NonEmptyReadonlyArray<KeySource | FoundKey> | undefined => {
 	const found: Array<NonEmptyReadonlyArray<FoundKey>> = []
 	const unions: Array<Extract<FieldAt, { readonly kind: "union" }>> = []
-	for (const field of fieldAts(at, reach, reads, by, path)) {
+	for (const field of fieldAts(reach, reads, by, path)) {
 		if (field.kind === "source") {
 			return [field.source]
 		}
@@ -946,7 +952,7 @@ const keyValues = (
 			unions.push(field)
 			continue
 		}
-		const sites = lookupSite(at, reach, field.lookup, [field.field], seen)
+		const sites = sitesOf(field.lookup, [field.field])
 		if (
 			sites !== undefined &&
 			(under === undefined || !sites.some((site) => foundUnder(site, under)))
@@ -960,26 +966,31 @@ const keyValues = (
 		return least
 	}
 	const values: Array<KeySource | FoundKey> = []
+	let every = true
 	for (const member of union.members) {
-		const each = keyValues(at, reach, member.reads, member.by, seen, under, member.seen)
-		if (each === undefined) {
-			return undefined
-		}
-		values.push(...each)
+		const each = keyValues(at, reach, member.reads, member.by, under, member.seen, sitesOf)
+		every &&= each !== undefined
+		values.push(...(each ?? []))
 	}
-	return isNonEmpty(values) ? values : undefined
+	return every && isNonEmpty(values) ? values : undefined
 }
 
-/** The one value the call holds a field a lookup binds at (keyValues), none where its rows hold several. */
+/**
+ * The one value the call holds a field a lookup binds at (keyValues), none where its rows hold several, the reads
+ * `path` apart, each lookup's sites lookupSite's.
+ */
 const keyValue = (
 	at: BorrowInstallation,
 	reach: Reach,
 	reads: ReadonlyArray<ReadFact>,
 	by: FieldBinding["by"],
-	seen: ReadonlySet<ReadFact>,
+	path: ReadonlySet<ReadFact>,
 	under: BorrowLock | undefined
 ): KeySource | FoundKey | undefined => {
-	const [one, ...more] = keyValues(at, reach, reads, by, seen, under, seen) ?? []
+	const [one, ...more] =
+		keyValues(at, reach, reads, by, under, path, (lookup, columns) =>
+			lookupSite(at, reach, lookup, columns)
+		) ?? []
 	return isNonEmpty(more) ? undefined : one
 }
 
@@ -1269,7 +1280,7 @@ const keyAt = (
 ): ChoiceKey => {
 	const fields = mapNonEmpty(place.fields, (f, i) => {
 		const by = bys[i]
-		const ats = by === undefined ? [] : fieldAts(at, reach, by.reads, by.by, by.seen)
+		const ats = by === undefined ? [] : fieldAts(reach, by.reads, by.by, by.seen)
 		const source = ats.find((a) => a.kind === "source")
 		return { ...f, ats, at: source ?? ats.find((a) => a.kind === "lookup") }
 	})
@@ -1319,7 +1330,7 @@ const keyAt = (
 			const found = others.flatMap((o) => (o?.kind === "lookup" ? [o.field] : []))
 			const sites =
 				found.length === rest.length
-					? lookupSite(at, reach, one.lookup, [one.field, ...found], new Set())
+					? lookupSite(at, reach, one.lookup, [one.field, ...found])
 					: undefined
 			return sites !== undefined && !sites.some((site) => foundUnder(site, place.lock))
 				? [sites]
@@ -1384,7 +1395,7 @@ const ownerHeldKey = (
 			const by = bys[i]
 			return {
 				field: f.field,
-				ats: by === undefined ? [] : fieldAts(at, reach, by.reads, by.by, by.seen)
+				ats: by === undefined ? [] : fieldAts(reach, by.reads, by.by, by.seen)
 			}
 		})
 		const [first, ...rest] = fields
@@ -1405,8 +1416,7 @@ const ownerHeldKey = (
 				at,
 				reach,
 				one.lookup,
-				mapNonEmpty(fields, (f) => f.field),
-				new Set()
+				mapNonEmpty(fields, (f) => f.field)
 			)
 			const held = found?.flatMap((site): ReadonlyArray<LockSite> => {
 				const owner =
@@ -1493,88 +1503,114 @@ const fieldBinding = (
  * whole declared key to what the call holds (keyValue: bindings, or the columns of rows other lookups find at key sites
  * of their own, a chain of lookups, each row fixed once the borrows before it are taken, a `held` site's none read
  * under the unit it is held under), or its row may change while
- * the call holds no borrow of it. `seen` are the lookups a chain has passed through to it, none of which it reads again.
+ * the call holds no borrow of it. Each read's sites are searched once, by the search that first reaches it
+ * (searchedSites), and kept (lookupSites).
  */
 const lookupSite = (
 	at: BorrowInstallation,
 	reach: Reach,
 	lookup: SiteRead,
-	columns: NonEmptyReadonlyArray<string>,
-	seen: ReadonlySet<ReadFact>
+	columns: NonEmptyReadonlyArray<string>
 ): NonEmptyReadonlyArray<LookupSite> | undefined => {
-	const memo = lookupSites.getOrInsertComputed(at, () => ({ sites: new WeakMap(), searching: [] }))
-	const found = memo.sites.get(lookup.read)
-	if (found?.site !== undefined) {
-		return mapNonEmpty(found.site, (site) => ({ ...site, columns }))
-	}
-	if (found?.cut.every((r) => seen.has(r)) === true) {
-		for (const r of found.cut) {
-			cutShort(at, r)
+	const kept = lookupSites.getOrInsertComputed(at, () => new WeakMap())
+	const known = kept.get(lookup.read) ?? { site: searchedSites(at, reach, lookup, columns, kept) }
+	return atColumns(known.site, columns)
+}
+
+/** A lookup's sites (lookupSite), each at `columns`, the columns of the rows it finds the unit key at. */
+const atColumns = (
+	sites: NonEmptyReadonlyArray<LookupSite> | undefined,
+	columns: NonEmptyReadonlyArray<string>
+): NonEmptyReadonlyArray<LookupSite> | undefined =>
+	sites === undefined ? undefined : mapNonEmpty(sites, (site) => ({ ...site, columns }))
+
+/** Each read's sites as a search decided them (searchedSites), none where it found none. */
+type KeptSites = WeakMap<ReadFact, { readonly site: NonEmptyReadonlyArray<LookupSite> | undefined }>
+
+/**
+ * Each lookup's sites, by the installation and the read (lookupSite), as the search that first reached the read decided
+ * them (searchedSites). A site is a chain of lookups each at a key the call holds, whatever search found it, so it holds
+ * wherever the read is looked up again; a none is kept only once its search has decided every read it reaches, none
+ * left under way that could yet find a site, so a later search would find none either.
+ */
+const lookupSites = new WeakMap<BorrowInstallation, KeptSites>()
+
+/**
+ * The sites of `start` (lookupSite), every lookup its search reaches decided and kept (`kept`): the lookups a key's values
+ * reach (keyValues `sitesOf`) are met breadth first and searched in rounds, each read once a round (siteOfLookup)
+ * against the sites the rounds before decided, a read still under way holding none, which cuts each cycle among the
+ * reads under way. A read is decided where its search met no read under way: each site it reads is final, so its own
+ * are those a search of every path to it finds, the least held of them (leastHeldOf). Where a round decides none so, the
+ * reads under way are bound around a cycle, and each that finds a site with those under way cut is decided at it, a
+ * key the call holds whatever it lacks; where none does, none under way can find one, and each is decided at none.
+ * Each round decides a read, so the rounds are at most the reads, and each read is searched at most once a round:
+ * linear in the reads and the rounds, where a search of every path to each read, cut at the reads of its path and kept
+ * by the cuts it took (lane M-ALLOC), searched each read again for every set of reads its paths cut it at, exponential
+ * in the reads a class or a UNION joins (metis's showItem, a sequence of resumeActing and a union of its two arms,
+ * whose lookups each arm's chain reached by many paths: 99 million searches in two minutes).
+ */
+const searchedSites = (
+	at: BorrowInstallation,
+	reach: Reach,
+	start: SiteRead,
+	columns: NonEmptyReadonlyArray<string>,
+	kept: KeptSites
+): NonEmptyReadonlyArray<LookupSite> | undefined => {
+	const searched = new Map([[start.read, { lookup: start, columns }]])
+	const decided = new Map<ReadFact, NonEmptyReadonlyArray<LookupSite> | undefined>()
+	while (decided.size < searched.size) {
+		const round = new Map(decided)
+		const cut = new Map<ReadFact, NonEmptyReadonlyArray<LookupSite>>()
+		for (const [read, one] of searched) {
+			if (round.has(read)) {
+				continue
+			}
+			let open = false
+			const site = siteOfLookup(at, reach, one.lookup, one.columns, (lookup, its) => {
+				const known = kept.get(lookup.read)
+				if (known !== undefined) {
+					return atColumns(known.site, its)
+				}
+				if (!round.has(lookup.read)) {
+					if (!searched.has(lookup.read)) {
+						searched.set(lookup.read, { lookup, columns: its })
+					}
+					open = true
+				}
+				return atColumns(round.get(lookup.read), its)
+			})
+			if (!open) {
+				decided.set(read, site)
+			} else if (site !== undefined) {
+				cut.set(read, site)
+			}
 		}
-		return undefined
+		if (decided.size === round.size) {
+			for (const read of searched.keys()) {
+				if (!decided.has(read) && (cut.size === 0 || cut.has(read))) {
+					decided.set(read, cut.get(read))
+				}
+			}
+		}
 	}
-	if (seen.has(lookup.read)) {
-		cutShort(at, lookup.read)
-		return undefined
+	for (const [read, site] of decided) {
+		kept.set(read, { site })
 	}
-	const cuts = new Set<ReadFact>()
-	memo.searching.push(cuts)
-	const site = siteOfLookup(at, reach, lookup, columns, seen)
-	memo.searching.pop()
-	if (site !== undefined) {
-		memo.sites.set(lookup.read, { site })
-		return site
-	}
-	cuts.delete(lookup.read)
-	memo.sites.set(lookup.read, { site, cut: [...cuts] })
-	for (const r of cuts) {
-		cutShort(at, r)
-	}
-	return site
+	return decided.get(start.read)
 }
 
 /**
- * Each lookup's site, by the installation and the read (lookupSite), found once: a site found is a chain of lookups
- * each at a key the call holds, whatever chain reached it, so it holds wherever the read is looked up again. No site
- * is kept with the reads of its search's path the search was cut short at (`cut`, cutShort): its own read apart, which
- * is on every path to it, those of the path it was reached by. A search reaching the read again by a path that holds
- * every one of them explores what that search did or less, cut there again, so it finds no site either and reads the
- * kept none, taking on its cuts; any other search searches again, since it may find more. A path holds only searches
- * under way (lookupSite `seen`), none of which has a site kept, so a read the kept none was cut at is cut at again. So each read's site is searched once for every set of reads it is cut at, where a search of every path to it,
- * or every path past a search cut anywhere (a count of cuts, which kept no site a cut search found), searched again
- * every lookup its key's classes reach, exponential in the reads a class joins.
+ * A lookup's sites (lookupSite), searched once a round (searchedSites), the sites of each lookup its key's values reach
+ * as `sitesOf` holds them.
  */
-const lookupSites = new WeakMap<
-	BorrowInstallation,
-	{
-		readonly sites: WeakMap<
-			ReadFact,
-			| { readonly site: NonEmptyReadonlyArray<LookupSite> }
-			| { readonly site: undefined; readonly cut: ReadonlyArray<ReadFact> }
-		>
-		/** The searches under way, innermost last, each with the reads of its path it has been cut at. */
-		readonly searching: Array<Set<ReadFact>>
-	}
->()
-
-/**
- * A search cut short at `read`, a read on its own path (lookupSites `cut`): a lookup it reaches again, or a stored
- * binding's read a chain of bindings reaches again (fieldAts), whose chain the search so leaves unexplored, so what the
- * innermost search under way finds there holds only on a path through `read`.
- */
-const cutShort = (at: BorrowInstallation, read: ReadFact): void => {
-	lookupSites.get(at)?.searching.at(-1)?.add(read)
-}
-
-/** A lookup's site (lookupSite), searched: see there. */
 const siteOfLookup = (
 	at: BorrowInstallation,
 	reach: Reach,
 	lookup: SiteRead,
 	columns: NonEmptyReadonlyArray<string>,
-	seen: ReadonlySet<ReadFact>
+	sitesOf: SitesOf
 ): NonEmptyReadonlyArray<LookupSite> | undefined => {
-	const within = new Set([...seen, lookup.read])
+	const within = new Set([lookup.read])
 	const relation = lookup.read.relation
 	const facts = at.relations.get(relation)
 	/** The fields the lookup binds to what the call holds, the fields of `place` (the unit's key there) none found
@@ -1589,7 +1625,7 @@ const siteOfLookup = (
 				keyFields.has(b.field) && place !== undefined
 					? { kind: "unit", unit: place.unit }
 					: undefined
-			const sources = keyValues(at, reach, lookup.reads, b.by, within, under, within)
+			const sources = keyValues(at, reach, lookup.reads, b.by, under, within, sitesOf)
 			return sources === undefined ? [] : [{ field: b.field, sources }]
 		})
 		const declared =
@@ -1936,7 +1972,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 				const found = isNonEmpty(stated)
 					? stated
 					: reads.flatMap((p) => {
-							const lookup = lookupSite(at, reach, siteOf(member, p), heldBy(grouped), new Set())
+							const lookup = lookupSite(at, reach, siteOf(member, p), heldBy(grouped))
 							return lookup === undefined || lookup.some((site) => foundUnder(site, grouped.lock))
 								? []
 								: lookup
@@ -2005,7 +2041,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			const bound = isNonEmpty(stated)
 				? stated
 				: writtenKeys(statement, w.relation, w.keyedBy).flatMap((p) => {
-						const found = lookupSite(at, reach, siteOf(member, p), heldBy(place), new Set())
+						const found = lookupSite(at, reach, siteOf(member, p), heldBy(place))
 						return found === undefined ||
 							found.some((site) => site.kind !== "held" || foundUnder(site, unitKey(place).lock))
 							? []
@@ -2089,7 +2125,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 		if (key.kind === "site") {
 			return key.sites
 		}
-		const found = lookupSite(at, reach, site, heldBy(owner), new Set())
+		const found = lookupSite(at, reach, site, heldBy(owner))
 		if (found !== undefined && !found.some((one) => foundUnder(one, lock))) {
 			return found
 		}

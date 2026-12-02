@@ -110,9 +110,9 @@ export const aMemberWhoseKeyARowAnotherReadFindsHoldsBorrowsAtThatRowsFieldLearn
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\t\tconst sites = lookupSite(at, reach, field.lookup, [field.field], seen)\n",
+				original: "\t\tconst sites = sitesOf(field.lookup, [field.field])\n",
 				replacement:
-					"\t\tconst sites = seen.size < 0 ? lookupSite(at, reach, field.lookup, [field.field], seen) : undefined\n",
+					"\t\tconst sites = reads.length < 0 ? sitesOf(field.lookup, [field.field]) : undefined\n",
 				why: "A lookup is a key site only at bindings the call holds, never at a column another lookup's row holds: the current stage's session, read at the stage the learner's Current row holds, is no lookup, so the documents are read at no key (qti-pie's ledger: 217 of its 320 unit reads binding no unit key, Package content at a package learned through a chain of the learner's rows)."
 			}
 		]

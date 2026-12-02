@@ -264,10 +264,8 @@ export const aLookupAtAUnionKeyIsASiteAtEveryMember = property.exhaust(cases, {
 		},
 		{
 			file: "packages/engine/src/analysis/isolation/borrows.ts",
-			original:
-				"\t\tconst each = keyValues(at, reach, member.reads, member.by, seen, under, member.seen)\n\t\tif (each === undefined) {\n\t\t\treturn undefined\n\t\t}\n",
-			replacement:
-				"\t\tconst each = keyValues(at, reach, member.reads, member.by, seen, under, member.seen)\n\t\tif (each === undefined) {\n\t\t\tcontinue\n\t\t}\n",
+			original: "\t\tevery &&= each !== undefined\n",
+			replacement: "",
 			why: "A UNION key's value is taken where any member has one, not every: Note's person reaches no site, yet the delete borrows Package at the lookup at :child alone, leaving the Note person's Session rows' packages unlocked; the property fails."
 		}
 	]
